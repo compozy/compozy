@@ -1,6 +1,7 @@
+import type { Locale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/workspace";
 import { useLocale } from "@compozy/i18n/react";
-import { useId } from "react";
+import { useId, useState } from "react";
 import {
   ArrowRight,
   GitCommitHorizontalIcon,
@@ -50,7 +51,7 @@ export interface WorktreeRemoveDialogProps {
   /** Opt-in: also delete the local branch once the checkout is removed. */
   deleteBranch: boolean;
   onDeleteBranchChange: (deleteBranch: boolean) => void;
-  onConfirm: (force: boolean) => void;
+  onConfirm: (force: boolean, confirmSubmodules?: boolean) => void;
   /** The alternative to destroying the work: the assisted exit flow. */
   onCommitAndPush?: () => void;
   onOpenSession?: () => void;
@@ -64,10 +65,47 @@ function confirmIconForStage(stage: WorktreeRemoveStage): LucideIcon {
     case "bound-running":
       return ArrowRight;
     case "force":
+    case "submodules":
     case "orphaned":
       return TriangleAlert;
     default:
       return Trash2;
+  }
+}
+
+function confirmLabelForStage(stage: WorktreeRemoveStage, locale: Locale) {
+  switch (stage) {
+    case "bound-running":
+      return m.workspace_open_session({}, { locale });
+    case "dirty-refusal":
+      return m.workspace_commit_push_first({}, { locale });
+    case "orphaned":
+      return m.workspace_force_remove({}, { locale });
+    case "submodules":
+    case "force":
+      return m.workspace_force_remove_9({}, { locale });
+    default:
+      return m.workspace_remove_worktree({}, { locale });
+  }
+}
+
+function removalNote(
+  stage: WorktreeRemoveStage,
+  locale: Locale,
+  idle: number,
+  keepsBranch: boolean
+) {
+  switch (stage) {
+    case "downgrade":
+      return m.workspace_branch_has_unique_local_commits_but_the_branch({}, { locale });
+    case "bound-idle":
+      return boundIdleNote(idle, locale);
+    case "force":
+      return m.workspace_this_deletes_work_that_was_never_pushed_anywhere({}, { locale });
+    default:
+      return keepsBranch
+        ? m.workspace_branch_and_run_history_stay_in_the_workspace({}, { locale })
+        : m.workspace_run_history_stays_in_the_workspace({}, { locale });
   }
 }
 
@@ -95,9 +133,16 @@ export function WorktreeRemoveDialog({
   const locale = useLocale();
 
   const branchId = useId();
+  const consentId = useId();
+  const [acceptedWorktree, setAcceptedWorktree] = useState<string | null>(null);
   const stage = resolveRemoveStage(refusal, forceRequested, boundSessions);
   const risk = refusal?.risk ?? null;
-  const isRefusal = stage === "dirty-refusal" || stage === "orphaned" || stage === "bound-running";
+  const needsConsent = stage === "submodules" && acceptedWorktree !== worktree.id;
+  const isRefusal =
+    stage === "submodules" ||
+    stage === "dirty-refusal" ||
+    stage === "orphaned" ||
+    stage === "bound-running";
   // These two primaries leave the checkout as it is, so they do not wear the destructive fill.
   const keepsWork = stage === "dirty-refusal" || stage === "bound-running";
   const branchOptIn =
@@ -149,21 +194,19 @@ export function WorktreeRemoveDialog({
   return (
     <ConfirmDialog
       open={open}
-      onOpenChange={onOpenChange}
-      tone={stage === "force" ? "destructive" : isRefusal ? "warning" : "destructive"}
+      onOpenChange={next => {
+        if (!next) setAcceptedWorktree(null);
+        onOpenChange(next);
+      }}
+      tone={isRefusal && stage !== "submodules" ? "warning" : "destructive"}
       title={removeDialogTitle(stage, worktree.name, locale)}
       description={removeDialogDescription(stage, worktree.branch, risk, deleteBranch, locale)}
-      note={
-        stage === "downgrade"
-          ? m.workspace_branch_has_unique_local_commits_but_the_branch({}, { locale })
-          : stage === "bound-idle"
-            ? boundIdleNote(boundSessions.idle, locale)
-            : stage === "force"
-              ? m.workspace_this_deletes_work_that_was_never_pushed_anywhere({}, { locale })
-              : deleteBranch || !worktree.branch
-                ? m.workspace_run_history_stays_in_the_workspace({}, { locale })
-                : m.workspace_branch_and_run_history_stay_in_the_workspace({}, { locale })
-      }
+      note={removalNote(
+        stage,
+        locale,
+        boundSessions.idle,
+        Boolean(worktree.branch) && (stage === "submodules" || !deleteBranch)
+      )}
       noteTone={stage === "downgrade" ? "info" : stage === "force" ? "warning" : "neutral"}
       body={
         <div className="flex flex-col gap-4">
@@ -177,6 +220,21 @@ export function WorktreeRemoveDialog({
           ) : null}
           {facts}
           {branchOptIn}
+          {stage === "submodules" ? (
+            <Field orientation="horizontal">
+              <Checkbox
+                id={consentId}
+                checked={!needsConsent}
+                disabled={isRemoving}
+                onCheckedChange={checked =>
+                  setAcceptedWorktree(checked === true ? worktree.id : null)
+                }
+              />
+              <FieldLabel htmlFor={consentId}>
+                {m.workspace_acknowledge_submodule_loss({}, { locale })}
+              </FieldLabel>
+            </Field>
+          ) : null}
           {stage === "bound-running" ? (
             <Alert variant="warning" data-testid="worktree-remove-session-running">
               <AlertDescription>
@@ -203,28 +261,25 @@ export function WorktreeRemoveDialog({
           ) : null}
         </div>
       }
-      confirmLabel={
-        stage === "bound-running"
-          ? m.workspace_open_session({}, { locale })
-          : stage === "dirty-refusal"
-            ? m.workspace_commit_push_first({}, { locale })
-            : stage === "orphaned"
-              ? m.workspace_force_remove({}, { locale })
-              : stage === "force"
-                ? m.workspace_force_remove_9({}, { locale })
-                : m.workspace_remove_worktree({}, { locale })
-      }
+      confirmLabel={confirmLabelForStage(stage, locale)}
       cancelLabel={m.workspace_cancel({}, { locale })}
       isPending={isRemoving}
       error={isRefusal || stage === "downgrade" ? null : error}
       confirmIcon={confirmIconForStage(stage)}
       onConfirm={() => {
+        if (isRemoving) return;
         if (stage === "bound-running") return onOpenSession?.();
         // The refusal's primary is the way out that keeps the work.
         if (stage === "dirty-refusal") return onCommitAndPush?.();
         // Nothing can be committed without Git metadata; force is the only way on,
         // and it still passes the second confirm that re-states the loss.
         if (stage === "orphaned") return onRequestForce();
+        if (stage === "submodules") {
+          if (needsConsent) return;
+          setAcceptedWorktree(null);
+          // Older daemons ignore confirm_submodules. Never grant unrestricted force.
+          return onConfirm(false, true);
+        }
         onConfirm(stage === "force");
       }}
       contentProps={{ "data-testid": "worktree-remove-dialog", "data-stage": stage }}
@@ -232,6 +287,8 @@ export function WorktreeRemoveDialog({
         "data-testid": "worktree-remove-submit",
         ...(keepsWork ? { variant: "default" as const } : {}),
         disabled:
+          isRemoving ||
+          needsConsent ||
           (stage === "bound-running" && !onOpenSession) ||
           (stage === "dirty-refusal" && !onCommitAndPush),
         title:

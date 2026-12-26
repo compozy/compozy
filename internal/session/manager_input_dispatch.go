@@ -11,6 +11,7 @@ import (
 	"github.com/compozy/compozy/internal/acp"
 	"github.com/compozy/compozy/internal/admission"
 	commandpkg "github.com/compozy/compozy/internal/command"
+	"github.com/compozy/compozy/internal/diagnostics"
 	"github.com/compozy/compozy/internal/mention"
 	"github.com/compozy/compozy/internal/store"
 	"github.com/compozy/compozy/internal/transcript"
@@ -370,37 +371,32 @@ func (m *Manager) handleQueuedInputDispatchError(
 		m.holdQueuedInputForProvider(session, target, &entry, cause)
 		return
 	}
-	if err := m.inputQueue.MarkFailed(m.fallbackLifecycleContext(), target, entry.id, cause.Error()); err != nil {
+	ctx := m.fallbackLifecycleContext()
+	summary := diagnostics.RedactAndBound(cause.Error(), m.queueFailureSummaryBytes)
+	if err := m.inputQueue.MarkFailed(ctx, target, entry.id, summary); err != nil {
 		m.sessionLogger(session).Warn("session: mark queued input failed", "entry_id", entry.id, "error", err)
 	}
 	if service := m.ReplyWatches(); service != nil {
-		service.OnSteerResolved(m.fallbackLifecycleContext(), target, entry.messageID)
+		service.OnSteerResolved(ctx, target, entry.messageID)
 		for index := range entry.batch {
-			service.OnSteerResolved(m.fallbackLifecycleContext(), target, entry.batch[index].messageID)
+			service.OnSteerResolved(ctx, target, entry.batch[index].messageID)
 		}
 	}
 	if req.meta.Synthetic != nil && req.meta.Synthetic.Kind == subagentWakeKind {
 		if service := m.subagentService(); service != nil {
-			m.logSubagentError(service.OnWakeFailed(m.fallbackLifecycleContext(), target, entry.messageID))
+			m.logSubagentError(service.OnWakeFailed(ctx, target, entry.messageID))
 		}
 	}
 	marker := "Queued input failed before dispatch."
 	if errors.Is(cause, errSpawnWakeStale) && req.meta.Synthetic != nil {
 		meta := req.meta.Synthetic
-		m.logSpawnWakeSuppressed(m.fallbackLifecycleContext(), target, SpawnWakeEvent{
+		m.logSpawnWakeSuppressed(ctx, target, SpawnWakeEvent{
 			ChildSessionID: meta.ChildSessionID, WakeEventID: meta.WakeEventID,
 			Reason: SpawnWakeReason(meta.Reason), Badge: Badge(meta.Badge),
 		}, "stale", nil)
 		marker = "Stale child wake discarded before dispatch."
 	}
-	m.emitTranscriptMarker(
-		m.fallbackLifecycleContext(),
-		session,
-		req.turnID,
-		transcript.MarkerPromptDropped,
-		marker,
-		queueEntryEvidence(entry.id, entry.sessionGeneration, entry.status, entry.mode, 0),
-	)
+	m.emitQueuedInputFailure(ctx, session, &entry, req.turnID, marker, cause)
 	m.startNextQueuedInputPrompt(target)
 }
 

@@ -39,6 +39,8 @@ func StatusForWorktreeError(err error) int {
 		return http.StatusUnprocessableEntity
 	case errors.Is(err, worktree.ErrDeniedByHook):
 		return http.StatusForbidden
+	case errors.Is(err, worktree.ErrSubmodulesRequireConfirmation):
+		return http.StatusConflict
 	case errors.Is(err, worktree.ErrRemovalFailed),
 		errors.Is(err, worktree.ErrPerRunMaterialization):
 		return http.StatusInternalServerError
@@ -77,10 +79,12 @@ var worktreeErrorCodes = []struct {
 	{worktree.ErrDiscoveredChanged, "worktree_discovered_changed"},
 	{worktree.ErrOperationInProgress, "worktree_operation_in_progress"},
 	{worktree.ErrSessionActive, "worktree_session_active"},
+	{worktree.ErrSessionBound, "worktree_session_bound"},
 	{worktree.ErrStatusUnreadable, "worktree_status_unreadable"},
 	{worktree.ErrDirtyRequiresForce, "worktree_dirty_requires_force"},
 	{worktree.ErrUnpushedRequiresForce, "worktree_unpushed_requires_force"},
 	{worktree.ErrSafetyCheckFailed, "worktree_safety_check_failed"},
+	{worktree.ErrSubmodulesRequireConfirmation, "worktree_submodules_require_confirmation"},
 	{worktree.ErrRemovalFailed, "worktree_removal_failed"},
 	{worktree.ErrCheckoutOrphaned, "worktree_checkout_orphaned"},
 	{worktree.ErrPerRunMaterialization, "per_run_materialization_failed"},

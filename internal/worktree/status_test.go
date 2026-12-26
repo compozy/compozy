@@ -83,7 +83,7 @@ func TestServiceStatus(t *testing.T) {
 		}
 		runner := &recordingGitRunner{run: func(call gitInvocation) gitResponse {
 			switch strings.Join(call.args, " ") {
-			case "status --porcelain=v2 --branch --untracked-files=normal -z":
+			case "status --porcelain=v2 --branch --untracked-files=all -z":
 				return gitResponse{stdout: []byte("# branch.oid abc\x00# branch.head feature/status\x00" +
 					"# branch.upstream origin/feature/status\x00# branch.ab +1 -0\x00" +
 					"1 M. N... a.txt\x001 .M N... b.txt\x00? c.txt\x00")}
@@ -127,7 +127,7 @@ func TestServiceStatus(t *testing.T) {
 		t.Parallel()
 		item := statusTestWorktree()
 		runner := &recordingGitRunner{run: func(call gitInvocation) gitResponse {
-			if strings.Join(call.args, " ") != "status --porcelain=v2 --branch --untracked-files=normal -z" {
+			if strings.Join(call.args, " ") != "status --porcelain=v2 --branch --untracked-files=all -z" {
 				return gitResponse{err: errors.New("unexpected clean-checkout command")}
 			}
 			return gitResponse{stdout: []byte("# branch.oid abc\x00# branch.head feature/status\x00" +
@@ -174,6 +174,25 @@ func TestServiceStatus(t *testing.T) {
 		}
 	})
 
+	for _, tc := range []struct {
+		name, tail, diagnostic string
+	}{
+		{"Should reject an incomplete status record", "? incomplete", "incomplete Git record"},
+		{"Should reject a rename without its source", "2 R. N... new.txt\x00", "missing rename source"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			runner := &recordingGitRunner{responses: []gitResponse{{
+				stdout: []byte("# branch.oid abc\x00# branch.head topic\x00? valid.txt\x00" + tc.tail),
+			}}}
+			service := NewService(newMemoryWorktreeStore(), runner)
+			status := service.collectStatus(t.Context(), statusTestWorktree())
+			if !strings.Contains(status.ReadError, tc.diagnostic) || status.DirtyFiles != nil || status.Branch != nil {
+				t.Fatalf("incomplete status %q = %#v, want %q and no counts or branch", tc.tail, status, tc.diagnostic)
+			}
+		})
+	}
+
 	t.Run("Should map malformed porcelain into read_error instead of returning a parser failure", func(t *testing.T) {
 		t.Parallel()
 		store := newMemoryWorktreeStore()
@@ -200,7 +219,7 @@ func TestServiceStatus(t *testing.T) {
 		}
 		runner := &recordingGitRunner{run: func(call gitInvocation) gitResponse {
 			switch strings.Join(call.args, " ") {
-			case "status --porcelain=v2 --branch --untracked-files=normal -z":
+			case "status --porcelain=v2 --branch --untracked-files=all -z":
 				return gitResponse{stdout: []byte("# branch.oid abc\x00# branch.head feature/status\x00")}
 			case "diff --numstat -z", "diff --cached --numstat -z":
 				return gitResponse{}

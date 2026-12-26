@@ -74,8 +74,11 @@ CREATE TABLE transcript_entry_parts (
 		sequence INTEGER NOT NULL,
 		content TEXT NOT NULL,
 		content_encoding INTEGER NOT NULL DEFAULT 0,
+		updated_sequence INTEGER NOT NULL DEFAULT 0,
 		PRIMARY KEY (entry_key, part_index, field, sequence)
 	) WITHOUT ROWID;
+
+CREATE INDEX idx_transcript_changed_parts ON transcript_entry_parts(entry_key, updated_sequence, part_index);
 
 CREATE TABLE transcript_projection_state (
 		singleton INTEGER PRIMARY KEY CHECK(singleton = 1),

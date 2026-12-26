@@ -174,6 +174,7 @@ type TranscriptEntryPart struct {
 	Sequence        int64  `json:"sequence"`
 	Content         string `json:"content"`
 	ContentEncoding int64  `json:"content_encoding"`
+	UpdatedSequence int64  `json:"updated_sequence"`
 }
 
 type TranscriptProjectionState struct {

@@ -244,7 +244,7 @@ func (g moveGit) inspectUnpushedObjects(ctx context.Context, tip string) (int64,
 	var possiblePointers []string
 	for oid, info := range objects {
 		size += info.bytes
-		if info.kind == "blob" && info.bytes > 0 && info.bytes <= 1024 {
+		if info.kind == gitBlob && info.bytes > 0 && info.bytes <= 1024 {
 			possiblePointers = append(possiblePointers, oid)
 		}
 	}

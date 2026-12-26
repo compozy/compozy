@@ -721,9 +721,13 @@ func TestConfigSetReportsMutationLifecycle(t *testing.T) {
 		wantRestartScope string
 	}{
 		{
-			name:             "Should report daemon restart for persisted log config",
-			path:             "log.level",
-			value:            "debug",
+			name: "Should apply a new log level without a daemon restart",
+			path: "log.level", value: "debug", wantLifecycle: "live", wantApplied: true,
+		},
+		{
+			name:             "Should report daemon restart for persisted log rotation",
+			path:             "log.max_size_mb",
+			value:            "20",
 			wantLifecycle:    "restart-required",
 			wantRestart:      true,
 			wantRestartScope: "daemon",
@@ -3626,17 +3630,17 @@ func TestConfigSetCarriesDaemonReloadWarnings(t *testing.T) {
 		deps.processAlive = func(pid int) bool { return pid == 42 }
 		deps.processMatchesStartTime = func(int, time.Time) bool { return true }
 
-		out, _, err := executeRootCommand(t, deps, "config", "set", "log.level", "debug", "-o", "json")
+		out, _, err := executeRootCommand(t, deps, "config", "set", "log.max_size_mb", "20", "-o", "json")
 		if err != nil {
-			t.Fatalf("config set log.level error = %v", err)
+			t.Fatalf("config set log.max_size_mb error = %v", err)
 		}
 		var record configSetRecord
 		if err := json.Unmarshal([]byte(out), &record); err != nil {
-			t.Fatalf("json.Unmarshal(config set log.level) error = %v", err)
+			t.Fatalf("json.Unmarshal(config set log.max_size_mb) error = %v", err)
 		}
 		if record.ApplyRecordID != "cfgapp-other-edit" || record.Applied || !record.RestartRequired ||
 			record.Lifecycle != "restart-required" || record.NextAction != "restart-daemon" {
-			t.Fatalf("config set log.level record = %#v, want a pending restart", record)
+			t.Fatalf("config set log.max_size_mb record = %#v, want a pending restart", record)
 		}
 	})
 }

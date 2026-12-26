@@ -16,6 +16,7 @@ export type WorktreeRemoveStage =
   | "bound-idle"
   | "bound-running"
   | "dirty-refusal"
+  | "submodules"
   | "orphaned"
   | "force"
   | "downgrade";
@@ -25,6 +26,7 @@ export function resolveRemoveStage(
   forceRequested: boolean,
   boundSessions: { running: number; idle: number }
 ): WorktreeRemoveStage {
+  if (refusal?.code === WORKTREE_ERROR_CODES.submodulesRequireConfirmation) return "submodules";
   if (forceRequested) return "force";
   if (refusal?.code === WORKTREE_ERROR_CODES.sessionActive) return "bound-running";
   if (refusal?.code === WORKTREE_ERROR_CODES.checkoutOrphaned) return "orphaned";
@@ -88,6 +90,8 @@ export function removeDialogDescription(
       return m.workspace_nothing_was_removed_removal_waits_until_the_turn({}, { locale });
     case "dirty-refusal":
       return m.workspace_nothing_was_removed_commit_push_the_work_out({}, { locale });
+    case "submodules":
+      return m.workspace_confirm_populated_submodules({}, { locale });
     case "orphaned":
       return m.workspace_nothing_was_removed_its_git_link_is_gone({}, { locale });
     case "force":

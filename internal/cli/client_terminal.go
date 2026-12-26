@@ -14,10 +14,12 @@ import (
 type TerminalCreateRequest = contract.TerminalCreateRequest
 
 type TerminalExitRecord struct {
-	Cause  string    `json:"cause"`
-	Code   *int      `json:"code,omitzero"`
-	Signal *string   `json:"signal,omitzero"`
-	At     time.Time `json:"at"`
+	BackgroundCleanupFailed    bool      `json:"background_cleanup_failed,omitzero"`
+	BackgroundProcessesStopped bool      `json:"background_processes_stopped,omitzero"`
+	Cause                      string    `json:"cause"`
+	Code                       *int      `json:"code,omitzero"`
+	Signal                     *string   `json:"signal,omitzero"`
+	At                         time.Time `json:"at"`
 }
 
 type TerminalAttachOptions struct {
@@ -44,7 +46,7 @@ func (c *daemonClient) CreateTerminal(
 	workspace, sessionID string,
 	request TerminalCreateRequest,
 ) (contract.TerminalInfoPayload, error) {
-	query := terminalContextQuery()
+	query := terminalInfoQuery()
 	setTerminalString(query, "session_id", strings.TrimSpace(sessionID))
 	var response contract.TerminalResponse
 	if err := c.doJSON(ctx, http.MethodPost, terminalClientPath(workspace), query, request, &response); err != nil {
@@ -59,7 +61,7 @@ func (c *daemonClient) ListTerminals(
 ) ([]contract.TerminalInfoPayload, error) {
 	var response contract.TerminalListResponse
 	if err := c.doJSON(
-		ctx, http.MethodGet, terminalClientPath(workspace), terminalContextQuery(), nil, &response,
+		ctx, http.MethodGet, terminalClientPath(workspace), terminalInfoQuery(), nil, &response,
 	); err != nil {
 		return nil, err
 	}
@@ -72,7 +74,7 @@ func (c *daemonClient) GetTerminal(
 ) (contract.TerminalInfoPayload, error) {
 	var response contract.TerminalResponse
 	path := terminalClientPath(workspace) + "/" + url.PathEscape(strings.TrimSpace(id))
-	if err := c.doJSON(ctx, http.MethodGet, path, terminalContextQuery(), nil, &response); err != nil {
+	if err := c.doJSON(ctx, http.MethodGet, path, terminalInfoQuery(), nil, &response); err != nil {
 		return contract.TerminalInfoPayload{}, err
 	}
 	return response.Terminal, nil
@@ -85,7 +87,7 @@ func (c *daemonClient) DeleteTerminal(
 	var response contract.TerminalExitResponse
 	path := terminalClientPath(workspace) + "/" + url.PathEscape(strings.TrimSpace(id))
 	request := contract.TerminalCloseRequest{Signal: contract.TerminalSignal(signal)}
-	if err := c.doJSON(ctx, http.MethodDelete, path, nil, request, &response); err != nil {
+	if err := c.doJSON(ctx, http.MethodDelete, path, terminalCleanupQuery(), request, &response); err != nil {
 		return TerminalExitRecord{}, err
 	}
 	if response.Exit == nil {
@@ -96,13 +98,30 @@ func (c *daemonClient) DeleteTerminal(
 		exitSignal = new(string(*response.Exit.Signal))
 	}
 	return TerminalExitRecord{
-		Cause: string(response.Exit.Cause), Code: response.Exit.Code, Signal: exitSignal, At: response.Exit.At,
+		BackgroundCleanupFailed:    response.Exit.BackgroundCleanupFailed,
+		BackgroundProcessesStopped: response.Exit.BackgroundProcessesStopped,
+		Cause: string(
+			response.Exit.Cause,
+		),
+		Code:   response.Exit.Code,
+		Signal: exitSignal,
+		At:     response.Exit.At,
 	}, nil
 }
 
 // terminalContextQuery asks for the owner, the program, and the input state of a terminal.
 func terminalContextQuery() url.Values {
 	return url.Values{"include_context": {toolBoolTrue}}
+}
+
+func terminalCleanupQuery() url.Values {
+	return url.Values{"include_cleanup": {toolBoolTrue}}
+}
+
+func terminalInfoQuery() url.Values {
+	query := terminalCleanupQuery()
+	query.Set("include_context", toolBoolTrue)
+	return query
 }
 
 func terminalClientPath(workspace string) string {

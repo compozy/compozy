@@ -19,6 +19,7 @@ func (h *BaseHandlers) writeTranscriptChangePages(
 	afterSequence int64,
 	limit int,
 	first *transcript.ChangePage,
+	patches *transcriptRevisions,
 ) (int64, int64, error) {
 	cursor := afterSequence
 	var generation int64
@@ -26,7 +27,7 @@ func (h *BaseHandlers) writeTranscriptChangePages(
 	page := first
 	for {
 		if page == nil {
-			next, err := h.queryTranscriptChangesPage(ctx, sessionID, info, cursor, limit)
+			next, err := h.queryTranscriptChangesPage(ctx, patches, sessionID, info, cursor, limit)
 			if err != nil {
 				return cursor, generation, err
 			}
@@ -63,7 +64,7 @@ func (h *BaseHandlers) writeTranscriptChangePages(
 			)
 		}
 		if nextCursor > cursor || len(page.Entries) > 0 {
-			if err := h.writeTranscriptDeltaPage(ctx, writer, sessionID, info, *page, nextCursor); err != nil {
+			if err := h.writeTranscriptDeltaPage(ctx, writer, sessionID, info, *page, nextCursor, patches); err != nil {
 				return cursor, generation, err
 			}
 			cursor = nextCursor
@@ -75,15 +76,48 @@ func (h *BaseHandlers) writeTranscriptChangePages(
 	}
 }
 
+// Each opted-in connection retains one delivered revision, independent of the writer for each frame.
+type transcriptRevisions struct {
+	base *transcript.PatchBase
+}
+
+func (patches *transcriptRevisions) remember(entries []transcript.Entry, generation int64, reset bool) {
+	if patches == nil {
+		return
+	}
+	if reset {
+		patches.base = nil
+	}
+	for _, entry := range entries {
+		if entry.Message.Role != transcript.UIRoleAssistant ||
+			(patches.base != nil && patches.base.StartSequence > entry.StartSequence) {
+			continue
+		}
+		count := len(entry.Message.Parts)
+		if entry.PartsPatch != nil {
+			count = entry.PartsPatch.PartCount
+		}
+		patches.base = &transcript.PatchBase{
+			StartSequence: entry.StartSequence, Sequence: entry.Sequence, PartCount: count, Generation: generation,
+		}
+	}
+}
+
 func (h *BaseHandlers) queryTranscriptChangesPage(
 	ctx context.Context,
+	patches *transcriptRevisions,
 	sessionID string,
 	info *session.Info,
 	afterSequence int64,
 	limit int,
 ) (transcript.ChangePage, error) {
 	startedAt := time.Now()
+	var base *transcript.PatchBase
+	if patches != nil {
+		base = patches.base
+	}
 	page, err := h.Sessions.TranscriptChanges(ctx, sessionID, transcript.ChangeQuery{
+		PatchBase:     base,
 		AfterSequence: afterSequence,
 		Limit:         limit,
 	})
@@ -111,10 +145,11 @@ func (h *BaseHandlers) writeTranscriptDeltaPage(
 	info *session.Info,
 	page transcript.ChangePage,
 	cursor int64,
+	patches *transcriptRevisions,
 ) error {
 	workspaceID, workspacePath := h.streamWorkspaceFields(info)
 	entries := transcriptEntriesFor(ctx, page.Entries)
-	return WriteSSE(writer, SSEMessage{
+	err := WriteSSE(writer, SSEMessage{
 		ID:   strconv.FormatInt(cursor, 10),
 		Name: contract.SessionStreamEventTranscriptDelta,
 		Data: contract.TranscriptDeltaPayload{
@@ -129,4 +164,8 @@ func (h *BaseHandlers) writeTranscriptDeltaPage(
 			HasMore:       page.HasMore,
 		},
 	})
+	if err == nil {
+		patches.remember(entries, page.Generation, false)
+	}
+	return err
 }

@@ -234,11 +234,12 @@ func (c *Client) RemoveVoiceLocalModel(ctx context.Context) (*VoiceLocalModelRes
 
 // RemoveWorktreeParams carries the path, query, and header parameters.
 type RemoveWorktreeParams struct {
-	WorkspaceID  string  `url:"workspace_id"`
-	WorktreeID   string  `url:"worktree_id"`
-	Force        *bool   `url:"force"`
-	DeleteBranch *bool   `url:"delete_branch"`
-	Profile      *string `url:"profile"`
+	WorkspaceID       string  `url:"workspace_id"`
+	WorktreeID        string  `url:"worktree_id"`
+	Force             *bool   `url:"force"`
+	ConfirmSubmodules *bool   `url:"confirm_submodules"`
+	DeleteBranch      *bool   `url:"delete_branch"`
+	Profile           *string `url:"profile"`
 }
 
 // RemoveWorktree Remove a worktree
@@ -249,6 +250,9 @@ func (c *Client) RemoveWorktree(ctx context.Context, params RemoveWorktreeParams
 	query := url.Values{}
 	if params.Force != nil {
 		query.Set("force", strconv.FormatBool(*params.Force))
+	}
+	if params.ConfirmSubmodules != nil {
+		query.Set("confirm_submodules", strconv.FormatBool(*params.ConfirmSubmodules))
 	}
 	if params.DeleteBranch != nil {
 		query.Set("delete_branch", strconv.FormatBool(*params.DeleteBranch))

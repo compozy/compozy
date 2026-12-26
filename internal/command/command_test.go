@@ -292,6 +292,33 @@ func TestParseSkillInvocations(t *testing.T) {
 		}
 	})
 
+	t.Run("Should allow references to unavailable commands without granting them", func(t *testing.T) {
+		t.Parallel()
+		for _, tc := range []struct{ name, text string }{
+			{"Should permit a mention before an available command", "Explain /run before /review"},
+			{"Should permit a mention in a question", "What is /run? Use /review."},
+			{"Should permit a quoted token with punctuation", "/run, then /review"},
+			{"Should scan a long space prefix once", strings.Repeat("\u2003", 256) + "x " + strings.Repeat("/run ", 256) + "/review"},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				t.Parallel()
+				refs, err := commandpkg.ParseSkillInvocations(tc.text, catalog)
+				if err != nil || len(refs) != 1 || refs[0].Token != "/review" {
+					t.Fatalf("parse %q = %#v, %v", tc.text, refs, err)
+				}
+			})
+		}
+		if _, err := commandpkg.ParseSkillInvocations(
+			" \t/run now",
+			catalog,
+		); !errors.Is(
+			err,
+			commandpkg.ErrUnavailable,
+		) {
+			t.Fatalf("indented command error = %v", err)
+		}
+	})
+
 	t.Run("Should reject a recognized reserved command", func(t *testing.T) {
 		t.Parallel()
 		_, parseErr := commandpkg.ParseSkillInvocations("/run now", catalog)

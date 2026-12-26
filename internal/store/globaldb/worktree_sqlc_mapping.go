@@ -13,6 +13,7 @@ import (
 
 // worktreeRemovalKeepBranch is the removal_mode of a removal that keeps its branch.
 const worktreeRemovalKeepBranch = "keep_branch"
+const worktreeRemovalSubmodules = "confirm_submodules"
 const worktreeRemovalGuardedPrefix = "guarded:"
 
 func worktreeFromSQLC(row sqlcgen.Worktree) (*worktree.Worktree, error) {
@@ -28,20 +29,35 @@ func worktreeFromSQLC(row sqlcgen.Worktree) (*worktree.Worktree, error) {
 	if !guarded {
 		landedIn = ""
 	}
+	needsConfirmation := row.RemovalMode == worktreeRemovalSubmodules
 	return &worktree.Worktree{
-		ID: row.ID, ProfileID: row.ProfileID, WorkspaceID: row.WorkspaceID, Name: row.Name, Branch: row.Branch,
-		Path: row.Path, GitDir: row.GitDir, State: worktree.State(row.State),
-		PendingPhase: worktree.PendingPhase(row.PendingPhase), Origin: worktree.Origin(row.Origin),
-		SetupState: worktree.SetupState(row.SetupState), SetupError: row.SetupError, CreateError: row.CreateError,
-		CreateRollbackError: row.CreateRollbackError,
-		BaseRef:             row.BaseRef, CreatedBranch: row.CreatedBranch != 0,
-		ChildBaseMode: worktree.ChildBaseMode(row.ChildBaseMode),
-		RunNamespace:  row.RunNamespace, CreatedHead: row.CreatedHead, RunID: row.RunID,
-		ExtensionOwner:     row.ExtensionOwner,
-		RemovalLandedIn:    landedIn,
-		RemovalGuarded:     guarded,
-		RemovalKeepsBranch: row.RemovalMode == worktreeRemovalKeepBranch,
-		CreatedAt:          createdAt, UpdatedAt: updatedAt,
+		ID:                       row.ID,
+		ProfileID:                row.ProfileID,
+		WorkspaceID:              row.WorkspaceID,
+		Name:                     row.Name,
+		Branch:                   row.Branch,
+		Path:                     row.Path,
+		GitDir:                   row.GitDir,
+		State:                    worktree.State(row.State),
+		PendingPhase:             worktree.PendingPhase(row.PendingPhase),
+		Origin:                   worktree.Origin(row.Origin),
+		SetupState:               worktree.SetupState(row.SetupState),
+		SetupError:               row.SetupError,
+		CreateError:              row.CreateError,
+		CreateRollbackError:      row.CreateRollbackError,
+		BaseRef:                  row.BaseRef,
+		CreatedBranch:            row.CreatedBranch != 0,
+		ChildBaseMode:            worktree.ChildBaseMode(row.ChildBaseMode),
+		RunNamespace:             row.RunNamespace,
+		CreatedHead:              row.CreatedHead,
+		RunID:                    row.RunID,
+		ExtensionOwner:           row.ExtensionOwner,
+		RemovalLandedIn:          landedIn,
+		RemovalGuarded:           guarded,
+		RemovalKeepsBranch:       row.RemovalMode == worktreeRemovalKeepBranch || needsConfirmation,
+		RemovalNeedsConfirmation: needsConfirmation,
+		CreatedAt:                createdAt,
+		UpdatedAt:                updatedAt,
 	}, nil
 }
 

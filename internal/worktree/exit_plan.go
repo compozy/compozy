@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 
@@ -60,16 +61,12 @@ func (s *Service) exitPlan(ctx context.Context, workspaceID, id string, action b
 	if item.State != StateReady {
 		return nil, ErrNotReady
 	}
-	status, err := s.readExitStatus(ctx, item.WorkspaceID, item.ID)
+	status, scope, err := s.readExitStatus(ctx, item.WorkspaceID, item.ID)
 	if err != nil {
 		return nil, err
 	}
 	if status.ReadError != "" {
 		return s.unreadableExitPlan(ctx, *item, status)
-	}
-	scope, err := s.readExitCommitScope(ctx, *item, status)
-	if err != nil {
-		return nil, err
 	}
 	remotes, err := s.readExitRemotes(ctx, item.Path)
 	if err != nil {
@@ -128,15 +125,27 @@ func (s *Service) exitPlan(ctx context.Context, workspaceID, id string, action b
 // The target is reread right before the refresh, as an explicit refresh does,
 // so a checkout that went missing after the readiness check gets ErrMissing
 // instead of a plan and a persisted status.
-func (s *Service) readExitStatus(ctx context.Context, workspaceID, id string) (*Status, error) {
+func (s *Service) readExitStatus(ctx context.Context, workspaceID, id string) (*Status, ExitCommitScope, error) {
 	item, err := s.statusTarget(ctx, workspaceID, id)
 	if err != nil {
-		return nil, err
+		return nil, ExitCommitScope{}, err
 	}
 	if _, err := s.capability.Check(ctx); err != nil {
-		return nil, err
+		return nil, ExitCommitScope{}, err
 	}
-	return s.persistStatus(ctx, *item)
+	preview := untrackedPreview{names: []string{}}
+	parsed, stderr, err := s.readCheckoutStatus(ctx, item.Path, preview.add)
+	var status Status
+	if err != nil {
+		status = s.statusReadFailure(*item, stderr, err)
+	} else {
+		status = s.statusFromSnapshot(ctx, *item, parsed)
+	}
+	saved, err := s.saveCheckoutStatus(ctx, *item, status)
+	if err != nil || status.ReadError != "" {
+		return saved, ExitCommitScope{}, err
+	}
+	return saved, preview.commitScope(saved), nil
 }
 
 func (s *Service) remoteUnreadableExitPlan(
@@ -447,25 +456,30 @@ func (s *Service) readExitRemotes(ctx context.Context, path string) (forgeRemote
 	return forgeRemotes(ctx, s.runner, s.hosts, path, remotes), nil
 }
 
-func (s *Service) readExitCommitScope(ctx context.Context, item Worktree, status *Status) (ExitCommitScope, error) {
-	stdout, stderr, err := s.runner.Run(ctx, item.Path, "status", "--porcelain=v2", "-z", "--untracked-files=all")
-	if err != nil {
-		return ExitCommitScope{}, refusal(
-			ErrStatusUnreadable,
-			diagnostics.RedactAndBound(strings.TrimSpace(string(stderr)), 2048),
-		)
+type untrackedPreview struct {
+	names []string
+	total int
+}
+
+// Keep the lexicographically first names even if Git changes the record order.
+func (p *untrackedPreview) add(path []byte) {
+	p.total++
+	if len(p.names) == exitUntrackedFileLimit {
+		if string(path) >= p.names[len(p.names)-1] {
+			return
+		}
+		p.names = p.names[:len(p.names)-1]
 	}
-	untracked, err := ParseUntrackedStatusV2(stdout)
-	if err != nil {
-		return ExitCommitScope{}, refusal(ErrStatusUnreadable, err.Error())
-	}
-	total := len(untracked)
-	if len(untracked) > exitUntrackedFileLimit {
-		untracked = untracked[:exitUntrackedFileLimit]
-	}
+	name := string(path)
+	index, _ := slices.BinarySearch(p.names, name)
+	p.names = slices.Insert(p.names, index, name)
+}
+
+func (p *untrackedPreview) commitScope(status *Status) ExitCommitScope {
+	truncated := p.total > len(p.names)
 	return ExitCommitScope{
 		ChangedFiles: valueOrZero(status.DirtyFiles), Insertions: valueOrZero(status.Insertions),
-		Deletions: valueOrZero(status.Deletions), UntrackedFiles: untracked,
-		UntrackedTotal: total, UntrackedTruncated: total > len(untracked), Complete: total <= len(untracked),
-	}, nil
+		Deletions: valueOrZero(status.Deletions), UntrackedFiles: p.names,
+		UntrackedTotal: p.total, UntrackedTruncated: truncated, Complete: !truncated,
+	}
 }

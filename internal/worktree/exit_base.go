@@ -150,8 +150,11 @@ func (s *Service) baseRevision(ctx context.Context, item Worktree, base, parent 
 		if revision == "" {
 			continue
 		}
-		_, _, err := s.runner.Run(ctx, item.Path, "rev-parse", "--verify", "--quiet", revision+"^{commit}")
+		output, _, err := s.runner.Run(ctx, item.Path, "rev-parse", "--verify", "--quiet", revision+"^{commit}")
 		if err == nil {
+			if oid := strings.TrimSpace(string(output)); fullCommitID.MatchString(oid) {
+				return oid
+			}
 			return revision
 		}
 	}

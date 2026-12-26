@@ -1377,11 +1377,28 @@ func TestGlobalDBWorktreeStore(t *testing.T) {
 		}
 		recoverable, err := globalDB.Worktrees.ListRecoverable(ctx)
 		if err != nil || len(recoverable) != 1 || recoverable[0].State != worktreepkg.StateRemoving ||
-			!recoverable[0].RemovalKeepsBranch {
+			!recoverable[0].RemovalKeepsBranch || recoverable[0].RemovalNeedsConfirmation {
 			t.Fatalf("ListRecoverable() = %#v, %v; want the removing row with its keep-branch mode", recoverable, err)
 		}
 		if err := globalDB.Worktrees.SetState(ctx, workspaceID, "wt_keep", worktreepkg.StateReady, now); err != nil {
 			t.Fatalf("SetState(ready) error = %v", err)
+		}
+		if fenced, err := globalDB.Worktrees.FenceSubmoduleRemoval(
+			ctx,
+			workspaceID,
+			"wt_keep",
+			now,
+		); err != nil ||
+			!fenced {
+			t.Fatalf("FenceSubmoduleRemoval() = %t, %v", fenced, err)
+		}
+		recoverable, err = globalDB.Worktrees.ListRecoverable(ctx)
+		if err != nil || len(recoverable) != 1 || recoverable[0].State != worktreepkg.StateRemoving ||
+			!recoverable[0].RemovalKeepsBranch || !recoverable[0].RemovalNeedsConfirmation {
+			t.Fatalf("submodule recovery = %#v, %v, want branch retention and fresh consent", recoverable, err)
+		}
+		if err := globalDB.Worktrees.SetState(ctx, workspaceID, "wt_keep", worktreepkg.StateReady, now); err != nil {
+			t.Fatalf("SetState(ready) after submodule refusal: %v", err)
 		}
 		if fenced, err := globalDB.Worktrees.FenceRemoval(
 			ctx,
@@ -1393,7 +1410,8 @@ func TestGlobalDBWorktreeStore(t *testing.T) {
 			!fenced {
 			t.Fatalf("FenceRemoval(default) = %t, %v", fenced, err)
 		}
-		if item, err := globalDB.Worktrees.Get(ctx, workspaceID, "wt_keep"); err != nil || item.RemovalKeepsBranch {
+		if item, err := globalDB.Worktrees.Get(ctx, workspaceID, "wt_keep"); err != nil ||
+			item.RemovalKeepsBranch || item.RemovalNeedsConfirmation {
 			t.Fatalf("Get() after a default fence = %#v, %v; want the keep-branch mode cleared", item, err)
 		}
 		if err := globalDB.Worktrees.InsertExitOperation(ctx, worktreepkg.ExitOperation{

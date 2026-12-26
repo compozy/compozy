@@ -1,6 +1,6 @@
 import { useCurrentComputerId } from "@/hooks/use-current-computer-id";
 import type { ComputerId } from "@/lib/computer-scope";
-import { useWorktrees, type WorktreePayload } from "@/systems/workspace";
+import { useWorktreeDetail, useWorktrees, type WorktreePayload } from "@/systems/workspace";
 
 import type { SessionPayload } from "../types";
 
@@ -49,12 +49,23 @@ export function useSessionWorktreeBinding({
   });
   const command = findSessionCommand(commandCatalog, WORKTREE_COMMAND_TOKEN);
   const listing = worktrees.data?.worktrees ?? [];
+  const listed = boundId === "" ? undefined : listing.find(entry => entry.id === boundId);
+  // A session can outlive its checkout. Read only its record when it leaves the catalog.
+  const detail = useWorktreeDetail(workspaceId, boundId, {
+    enabled: enabled && worktrees.isSuccess && boundId !== "" && !listed,
+    computerId: scopedComputerId,
+  });
+  const record = detail.data?.worktree;
+  const removed =
+    record?.id === boundId && (record.state === "removed" || record.state === "dismissed")
+      ? record
+      : undefined;
 
   return {
     bindingAvailable: availability?.available === true,
     bindingUnavailableReason: availability?.unavailable_reason,
     worktreeId: boundId,
-    worktree: boundId === "" ? undefined : listing.find(entry => entry.id === boundId),
+    worktree: listed ?? removed,
     bound: boundId !== "",
     worktrees: listing,
     forkAvailable: command?.available === true,

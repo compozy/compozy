@@ -344,7 +344,30 @@ func (h *BaseHandlers) RemoveWorktree(c *gin.Context) {
 	if !ok {
 		return
 	}
-	refusal, err := h.Worktrees.Remove(c.Request.Context(), scope.RegistryID, id, force)
+	confirm, ok := h.worktreeBoolQuery(c, "confirm_submodules")
+	if !ok {
+		return
+	}
+	var refusal *worktree.RemovalRefusal
+	var err error
+	if confirm {
+		if force || deleteBranch {
+			h.respondError(
+				c,
+				http.StatusBadRequest,
+				errors.New("api: confirm_submodules cannot include force or delete_branch"),
+			)
+			return
+		}
+		remover, supported := h.Worktrees.(worktreeSubmoduleRemover)
+		if !supported {
+			h.respondError(c, http.StatusConflict, worktree.ErrSafetyCheckFailed)
+			return
+		}
+		refusal, err = remover.RemoveWithSubmodules(c.Request.Context(), scope.RegistryID, id)
+	} else {
+		refusal, err = h.Worktrees.Remove(c.Request.Context(), scope.RegistryID, id, force)
+	}
 	if refusal != nil {
 		c.JSON(http.StatusConflict, WorktreeRemovalRefusalPayload(*refusal))
 		return

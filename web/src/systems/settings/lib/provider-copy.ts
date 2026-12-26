@@ -12,6 +12,26 @@ function credentialReference(provider: SettingsProviderEntry): string {
   ).trim();
 }
 
+// ClassifyDeclared and live diagnostics share a code. Only the daemon's exact fallback is UI copy.
+const DECLARED_NATIVE_CLI_MESSAGE =
+  "Provider owns authentication through its native CLI; run a provider auth probe for live status.";
+
+export function providerAuthMessage(
+  status: SettingsProviderEntry["auth_status"] | null,
+  locale: Locale = getLocale()
+): string | undefined {
+  if (
+    status?.mode === "native_cli" &&
+    status.state === "unknown" &&
+    status.code === "provider_classification_unknown" &&
+    !status.last_probe_at &&
+    status.message === DECLARED_NATIVE_CLI_MESSAGE
+  ) {
+    return m.settings_providers_native_cli_sign_in_hint({}, { locale });
+  }
+  return status?.message;
+}
+
 /** Plain-language sign-in summary derived from both auth mode and real credential source. */
 export function providerAuthSummary(
   provider: SettingsProviderEntry,

@@ -47,6 +47,7 @@ func appendProjectionPartRows(
 	add := func(field, seq int64, content string) {
 		rows = append(rows, sqlcgen.UpsertTranscriptEntryPartParams{
 			EntryKey: key, PartIndex: int64(change.Index), Field: field, Sequence: seq, Content: content,
+			UpdatedSequence: sequence,
 		})
 	}
 	before, part := change.Before, change.Part

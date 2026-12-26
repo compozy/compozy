@@ -9,9 +9,10 @@ import (
 )
 
 const (
-	worktreeListFormat = "worktree-list"
-	statusV2Format     = "status-v2"
-	numstatFormat      = "numstat"
+	worktreeListFormat  = "worktree-list"
+	statusV2Format      = "status-v2"
+	missingRenameSource = "missing rename source"
+	numstatFormat       = "numstat"
 )
 
 type ParseError struct {
@@ -23,21 +24,11 @@ type ParseError struct {
 // snapshot. Ignored records are deliberately absent from the result.
 func ParseUntrackedStatusV2(output []byte) ([]string, error) {
 	files := make([]string, 0)
-	for record := range bytes.SplitSeq(output, []byte{0}) {
-		if len(record) == 0 || record[0] == '#' || record[0] == '!' {
-			continue
-		}
-		if record[0] != '?' {
-			continue
-		}
-		if len(record) < 3 || record[1] != ' ' {
-			return nil, &ParseError{Format: "status-v2-untracked", Record: string(record)}
-		}
-		name := string(record[2:])
-		if name == "" {
-			return nil, &ParseError{Format: "status-v2-untracked", Record: string(record)}
-		}
-		files = append(files, name)
+	decoder := statusV2Decoder{untracked: func(path []byte) {
+		files = append(files, string(path))
+	}}
+	if err := decoder.read(output); err != nil {
+		return nil, err
 	}
 	slices.Sort(files)
 	return files, nil
@@ -144,19 +135,85 @@ type GitStatus struct {
 }
 
 func ParseStatusV2(output []byte) (GitStatus, error) {
-	var result GitStatus
-	remaining := output
-	headOIDSeen, headNameSeen, remaining, err := parseStatusHeaders(&result, remaining)
-	if err != nil {
+	var decoder statusV2Decoder
+	if err := decoder.read(output); err != nil {
 		return GitStatus{}, err
 	}
-	if !headOIDSeen || !headNameSeen {
+	return decoder.finish()
+}
+
+// A rename consumes two NUL-delimited records even if its source looks like
+// a header or an untracked path. Both buffered and streamed reads use this state.
+type statusV2Decoder struct {
+	status                     GitStatus
+	oidSeen, branchSeen        bool
+	readingFiles, renameSource bool
+	ignoredSeen                bool
+	untracked                  func([]byte)
+}
+
+func (d *statusV2Decoder) read(output []byte) error {
+	for record := range bytes.SplitSeq(output, []byte{0}) {
+		if err := d.record(record); err != nil {
+			return err
+		}
+	}
+	if d.renameSource {
+		return &ParseError{Format: statusV2Format, Record: missingRenameSource}
+	}
+	return nil
+}
+
+func (d *statusV2Decoder) record(raw []byte) error {
+	if !d.readingFiles {
+		oid, branch, rest, err := parseStatusHeaders(&d.status, raw)
+		if err != nil {
+			return err
+		}
+		d.oidSeen, d.branchSeen = d.oidSeen || oid, d.branchSeen || branch
+		raw = rest
+	}
+	if d.renameSource {
+		if len(raw) == 0 {
+			return &ParseError{Format: statusV2Format, Record: missingRenameSource}
+		}
+		d.renameSource = false
+		return nil
+	}
+	if len(raw) == 0 {
+		return nil
+	}
+	d.readingFiles = true
+	switch raw[0] {
+	case '1', 'u':
+		// Ordinary and unmerged records each count as one dirty file.
+	case '?':
+		if len(raw) < 3 || raw[1] != ' ' {
+			return &ParseError{Format: "status-v2-untracked", Record: string(raw)}
+		}
+		if d.untracked != nil {
+			d.untracked(raw[2:])
+		}
+	case '2':
+		d.renameSource = true
+	case '!':
+		d.ignoredSeen = true
+		return nil
+	default:
+		return &ParseError{Format: statusV2Format, Record: string(raw)}
+	}
+	d.status.DirtyFiles++
+	return nil
+}
+
+func (d *statusV2Decoder) finish() (GitStatus, error) {
+	if !d.oidSeen || !d.branchSeen {
 		return GitStatus{}, &ParseError{Format: statusV2Format, Record: "missing branch identity headers"}
 	}
-	if err := parseStatusRecords(&result, remaining); err != nil {
-		return GitStatus{}, err
+	if d.renameSource {
+		return GitStatus{}, &ParseError{Format: statusV2Format, Record: missingRenameSource}
 	}
-	return result, nil
+	return d.status, nil
 }
 
 func parseStatusHeaders(result *GitStatus, remaining []byte) (bool, bool, []byte, error) {
@@ -198,31 +255,6 @@ func parseStatusHeaders(result *GitStatus, remaining []byte) (bool, bool, []byte
 		}
 	}
 	return headOIDSeen, headNameSeen, remaining, nil
-}
-
-func parseStatusRecords(result *GitStatus, remaining []byte) error {
-	records := bytes.Split(remaining, []byte{0})
-	for index := 0; index < len(records); index++ {
-		raw := records[index]
-		if len(raw) == 0 {
-			continue
-		}
-		switch raw[0] {
-		case '1', 'u', '?':
-			result.DirtyFiles++
-		case '2':
-			if index+1 >= len(records) || len(records[index+1]) == 0 {
-				return &ParseError{Format: statusV2Format, Record: string(raw)}
-			}
-			result.DirtyFiles++
-			index++
-		case '!':
-			continue
-		default:
-			return &ParseError{Format: statusV2Format, Record: string(raw)}
-		}
-	}
-	return nil
 }
 
 func nextStatusSeparator(value []byte) int {

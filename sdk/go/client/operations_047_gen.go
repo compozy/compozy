@@ -62,6 +62,9 @@ func (c *Client) StreamGlobalSession(ctx context.Context, params StreamGlobalSes
 	if params.Limit != nil {
 		query.Set("limit", strconv.Itoa(*params.Limit))
 	}
+	if params.PartsPatch != nil {
+		query.Set("parts_patch", strconv.FormatBool(*params.PartsPatch))
+	}
 	if params.ToolImages != nil {
 		query.Set("tool_images", *params.ToolImages)
 	}
@@ -281,6 +284,7 @@ type StreamSessionParams struct {
 	Epoch         *int64  `url:"epoch"`
 	Generation    *int64  `url:"generation"`
 	Limit         *int    `url:"limit"`
+	PartsPatch    *bool   `url:"parts_patch"`
 	ToolImages    *string `url:"tool_images"`
 	Profile       *string `url:"profile"`
 	AllProfiles   *bool   `url:"all_profiles"`
@@ -402,44 +406,4 @@ func (f StreamSessionFrame) AsErrorPayload() (*ErrorPayload, error) {
 		return nil, err
 	}
 	return &out, nil
-}
-
-// StreamSession Stream raw session events or fenced transcript changes
-func (c *Client) StreamSession(ctx context.Context, params StreamSessionParams) (*Stream[StreamSessionFrame], error) {
-	path := "/api/workspaces/{workspace_id}/sessions/{session_id}/stream"
-	path = strings.ReplaceAll(path, "{workspace_id}", url.PathEscape(params.WorkspaceID))
-	path = strings.ReplaceAll(path, "{session_id}", url.PathEscape(params.SessionID))
-	headers := http.Header{}
-	if params.LastEventID != nil {
-		headers.Set("Last-Event-ID", *params.LastEventID)
-	}
-	query := url.Values{}
-	if params.AfterSequence != nil {
-		query.Set("after_sequence", strconv.FormatInt(*params.AfterSequence, 10))
-	}
-	if params.Frames != nil {
-		query.Set("frames", *params.Frames)
-	}
-	if params.Epoch != nil {
-		query.Set("epoch", strconv.FormatInt(*params.Epoch, 10))
-	}
-	if params.Generation != nil {
-		query.Set("generation", strconv.FormatInt(*params.Generation, 10))
-	}
-	if params.Limit != nil {
-		query.Set("limit", strconv.Itoa(*params.Limit))
-	}
-	if params.ToolImages != nil {
-		query.Set("tool_images", *params.ToolImages)
-	}
-	if params.Profile != nil {
-		query.Set("profile", *params.Profile)
-	}
-	if params.AllProfiles != nil {
-		query.Set("all_profiles", strconv.FormatBool(*params.AllProfiles))
-	}
-	if len(query) > 0 {
-		path += "?" + query.Encode()
-	}
-	return newStream[StreamSessionFrame](ctx, c, "GET", path, headers, nil, "streamSession")
 }

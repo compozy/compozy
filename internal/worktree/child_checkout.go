@@ -34,14 +34,10 @@ func (s *Service) ChildCheckoutBase(ctx context.Context, path, base string) (str
 	if _, err := s.commonDir(ctx, path); err != nil {
 		return "", 0, err
 	}
-	raw, stderr, err := s.runner.Run(ctx, path, "status", "--porcelain=v2", "--branch", "--untracked-files=all", "-z")
+	status, stderr, err := s.readCheckoutStatus(ctx, path, nil)
 	if err != nil {
 		return "", 0, fmt.Errorf("worktree: read caller status: %s: %w",
 			diagnostics.RedactAndBound(string(stderr), setupDiagnosticLimit), err)
-	}
-	status, err := ParseStatusV2(raw)
-	if err != nil {
-		return "", 0, err
 	}
 	if base == CallerHeadBase {
 		base = status.HeadSHA

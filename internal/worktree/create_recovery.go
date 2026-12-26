@@ -101,7 +101,7 @@ func (s *Service) retryCreationArtifacts(
 				item.Path,
 			)
 		}
-		if _, err := s.cleanCreationGitDir(ctx, commonDir, item); err != nil {
+		if err := s.checkCreationRollback(ctx, commonDir, item); err != nil {
 			return err
 		}
 		if err := s.removeCreatedCheckout(ctx, workspace.Root, commonDir, item.Path, 2); err != nil {
@@ -118,6 +118,28 @@ func (s *Service) retryCreationArtifacts(
 			return fmt.Errorf("worktree: retry creation rollback: branch %s is checked out elsewhere", item.Branch)
 		}
 		if err := s.retryCreatedBranchRollback(ctx, workspace.Root, item); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// The extra force unlocks an interrupted add. It does not grant permission
+// to erase a populated submodule or unpublished history after deinitialization.
+func (s *Service) checkCreationRollback(ctx context.Context, commonDir string, item Worktree) error {
+	gitDir, err := s.cleanCreationGitDir(ctx, commonDir, item)
+	if err != nil || gitDir == "" {
+		return err
+	}
+	if _, err := s.checkSubmoduleConsent(ctx, item, RemovalRisk{}); err != nil {
+		return err
+	}
+	repositories, err := retainedModuleRepositories(ctx, gitDir)
+	if err != nil {
+		return errors.Join(ErrSafetyCheckFailed, err)
+	}
+	for repository := range repositories {
+		if err := s.checkSubmoduleHistory(ctx, item.Path, repository); err != nil {
 			return err
 		}
 	}
@@ -197,7 +219,8 @@ func (s *Service) cleanCreationGitDir(ctx context.Context, commonDir string, ite
 	if item.GitDir != "" && identity.adminGitDir != item.GitDir {
 		return "", errCheckoutReplaced
 	}
-	raw, stderr, err := s.runner.Run(ctx, item.Path, "status", "--porcelain=v2", "--branch",
+	var decoder statusV2Decoder
+	stderr, err := s.readGitRecordsWithStderr(ctx, item.Path, decoder.record, "status", "--porcelain=v2", "--branch",
 		"--untracked-files=all", "--ignore-submodules=none", "--ignored=matching", "-z")
 	if err != nil {
 		return "", fmt.Errorf("%w: inspect incomplete checkout: %w", ErrStatusUnreadable, err)
@@ -206,7 +229,7 @@ func (s *Service) cleanCreationGitDir(ctx context.Context, commonDir string, ite
 	if len(bytes.TrimSpace(stderr)) != 0 {
 		return "", ErrStatusUnreadable
 	}
-	status, err := ParseStatusV2(raw)
+	status, err := decoder.finish()
 	if err != nil {
 		return "", fmt.Errorf("%w: %w", ErrStatusUnreadable, err)
 	}
@@ -214,7 +237,7 @@ func (s *Service) cleanCreationGitDir(ctx context.Context, commonDir string, ite
 		return "", errCheckoutReplaced
 	}
 	// Normal dirty counts exclude ignored files. A rollback would erase them too.
-	if status.DirtyFiles != 0 || bytes.Contains(raw, []byte("\x00! ")) {
+	if status.DirtyFiles != 0 || decoder.ignoredSeen {
 		return "", ErrDirtyRequiresForce
 	}
 	return identity.adminGitDir, nil

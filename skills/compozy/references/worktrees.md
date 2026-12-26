@@ -53,6 +53,16 @@ Git leaves submodule folders empty in a new worktree, and CompozyOS does not fil
 files in the project folder and none in the worktree. When a build needs them, run
 `git submodule update --init --recursive` in the worktree. Git then refuses a removal without force, also
 when the submodules have no changes. Push the work in each submodule before a forced removal deletes it.
+For a clean registered checkout, `worktree_submodules_require_confirmation` asks for separate approval.
+A stopped session that still uses the checkout blocks confirmation with `worktree_session_bound` until you archive or move it.
+Stop all writes to the checkout and its submodules. Git can delete files and submodule commits written after inspection.
+Get explicit approval for that risk before you select **Force remove** or send `confirm_submodules=true` on the DELETE request.
+Omit `force` and `delete_branch`. The pre-removal hook receives `force: true` and can deny removal.
+CompozyOS checks populated submodules recursively. It also checks repositories the linked worktree retains after submodule deinitialization.
+Changes or commits outside remote-tracking branches block confirmation.
+Ignored files in the worktree or any submodule also block confirmation. Use `git status --ignored` in each checkout.
+Move these files outside the worktree with the owner's approval.
+Preserve that work before you retry.
 
 Creation is asynchronous. Follow the catalog/per-worktree streams or inspect the record while it is
 `pending`; success reaches `ready`. A failed accepted creation rolls back in order — the linked
@@ -123,7 +133,9 @@ Run one action from the current plan:
     compozy worktree pr <ref> --title "Title" --body "Body" --base main --draft -o json
 
 The default commit stages the whole worktree with `git add -A`; Git ignore rules remain authoritative.
-The untracked preview can be truncated and is informational, never a reviewed allowlist.
+Status and the exit plan count individual untracked files, including files in new directories.
+The plan lists up to 200 paths. Read `untracked_total` for the full count.
+Use the preview for information only. It does not restrict the files in the commit.
 For selective delivery, read and review an explicit scope first:
 
     compozy worktree exit <ref> --include src/change.go --include docs/change.md -o json

@@ -2,10 +2,13 @@ package daemon
 
 import (
 	"context"
+	"errors"
+	"log/slog"
 	"reflect"
 
 	compozyconfig "github.com/compozy/compozy/internal/config"
 	"github.com/compozy/compozy/internal/deadentity"
+	compozylogger "github.com/compozy/compozy/internal/logger"
 	settingspkg "github.com/compozy/compozy/internal/settings"
 )
 
@@ -24,15 +27,14 @@ func (a daemonSettingsRuntimeApplier) ApplyActiveConfig(
 	next := *snap
 	previous, err := a.previousActiveConfig(ctx)
 	if err != nil {
-		return []settingspkg.ApplyFailure{
-			configApplyFailure(
-				"active_config",
-				"Active config snapshot unavailable",
-				err,
-			),
-		}
+		failure := configApplyFailure("active_config", "Active config snapshot unavailable", err)
+		return []settingspkg.ApplyFailure{failure}
 	}
 
+	level, failure := a.logLevelForApply(previous.Log.Level, next.Log.Level)
+	if failure != nil {
+		return []settingspkg.ApplyFailure{*failure}
+	}
 	failures := a.applyRuntimeDependencies(ctx, &previous, &next)
 	if len(failures) > 0 {
 		return a.rollbackRuntimeDependencies(ctx, &previous, &next, failures)
@@ -62,6 +64,9 @@ func (a daemonSettingsRuntimeApplier) ApplyActiveConfig(
 	if nextLoopTargetHealth != nil {
 		a.state.loopTargetHealth.Swap(nextLoopTargetHealth)
 	}
+	if a.state.logLevel != nil {
+		a.state.logLevel.Set(level)
+	}
 	a.state.activeCfg.Store(&next)
 	a.daemon.config = next
 	a.daemon.localComputers.Store(new(next.Computers))
@@ -82,19 +87,42 @@ func (a daemonSettingsRuntimeApplier) ApplyActiveConfig(
 	if preStarter != nil {
 		preStarter.Clear()
 	}
-	a.daemon.providerAuthVerdicts.Forget(changedProviderNames(&previous, &next)...)
-	if a.state.providerUsage != nil {
-		a.state.providerUsage.ApplyConsent(ctx, previous.ProviderUsage, next.ProviderUsage)
-	}
-	if a.state.providerAdapters != nil {
-		a.state.providerAdapters.SetAutoUpdate(next.ProviderAdapters.AutoUpdate)
-	}
+	a.refreshProviderSettings(ctx, &previous, &next)
 	if a.state.toolProjectionEpoch != nil {
 		a.state.toolProjectionEpoch.Advance()
 	}
 	a.state.signalMCPCatalogRefresh()
 	a.recoverHeartbeatConfig(ctx, &previous, &next)
 	return nil
+}
+
+func (a daemonSettingsRuntimeApplier) logLevelForApply(previous, next string) (slog.Level, *settingspkg.ApplyFailure) {
+	level, err := compozylogger.ParseLevel(next)
+	if err != nil {
+		failure := configApplyFailure("log", "Invalid log level", err)
+		return 0, &failure
+	}
+	if a.state.logLevel == nil {
+		current, err := compozylogger.ParseLevel(previous)
+		if err != nil || current != level {
+			failure := configApplyFailure("log", "Log level change unavailable",
+				errors.New("the injected logger does not support live level changes"))
+			return 0, &failure
+		}
+	}
+	return level, nil
+}
+
+func (a daemonSettingsRuntimeApplier) refreshProviderSettings(
+	ctx context.Context, previous, next *compozyconfig.Config,
+) {
+	a.daemon.providerAuthVerdicts.Forget(changedProviderNames(previous, next)...)
+	if a.state.providerUsage != nil {
+		a.state.providerUsage.ApplyConsent(ctx, previous.ProviderUsage, next.ProviderUsage)
+	}
+	if a.state.providerAdapters != nil {
+		a.state.providerAdapters.SetAutoUpdate(next.ProviderAdapters.AutoUpdate)
+	}
 }
 
 // previousActiveConfig uses the fully projected Settings snapshot, including user sidecars at boot.

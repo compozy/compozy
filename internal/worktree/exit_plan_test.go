@@ -150,9 +150,9 @@ func TestExitPlan(t *testing.T) {
 		}
 		runner := &recordingGitRunner{run: func(call gitInvocation) gitResponse {
 			switch strings.Join(call.args, " ") {
-			case "status --porcelain=v2 --branch --untracked-files=normal -z":
+			case "status --porcelain=v2 --branch --untracked-files=all -z":
 				return gitResponse{stdout: []byte("# branch.oid abc\x00# branch.head feature/quiet\x00" +
-					"# branch.upstream origin/feature/quiet\x00# branch.ab +1 -0\x001 M. N... a.txt\x00")}
+					"# branch.upstream origin/feature/quiet\x00# branch.ab +1 -0\x001 M. N... a.txt\x00? src/new.go\x00")}
 			case "diff --numstat -z", "diff --cached --numstat -z":
 				return gitResponse{stdout: []byte("1\t0\ta.txt\x00")}
 			default:
@@ -170,8 +170,18 @@ func TestExitPlan(t *testing.T) {
 			t.Fatalf("plan worktree = %q, want %q", plan.WorktreeID, item.ID)
 		}
 		persisted, err := store.GetStatus(t.Context(), item.WorkspaceID, item.ID)
-		if err != nil || persisted == nil || persisted.RefreshedAt == nil || valueOrZero(persisted.DirtyFiles) != 1 {
+		if err != nil || persisted == nil || persisted.RefreshedAt == nil || valueOrZero(persisted.DirtyFiles) != 2 {
 			t.Fatalf("persisted status = %#v, %v, want the plan's fresh status cached", persisted, err)
+		}
+		statusCalls := 0
+		for _, call := range runner.invocations() {
+			if call.args[0] == "status" {
+				statusCalls++
+			}
+		}
+		if statusCalls != 1 || plan.CommitScope.UntrackedTotal != 1 ||
+			plan.CommitScope.UntrackedFiles[0] != "src/new.go" {
+			t.Fatalf("status calls = %d, scope = %+v", statusCalls, plan.CommitScope)
 		}
 		if got := events.count(EventStatusRefreshed); got != 0 {
 			t.Fatalf("status refreshed events = %d, want none: the Web ladder rereads the plan on that frame", got)
@@ -323,19 +333,23 @@ func TestExitPlan(t *testing.T) {
 	t.Run("Should bound named untracked scope without counting ignored entries", func(t *testing.T) {
 		t.Parallel()
 		var fixture strings.Builder
-		for index := range exitUntrackedFileLimit + 5 {
+		fixture.WriteString("# branch.oid abc\x00# branch.head topic\x00")
+		for index := exitUntrackedFileLimit + 4; index >= 0; index-- {
 			fmt.Fprintf(&fixture, "? file-%03d.txt\x00", index)
 		}
-		fixture.WriteString("! ignored.txt\x00")
-		service := NewService(newMemoryWorktreeStore(), &recordingGitRunner{responses: []gitResponse{{
-			stdout: []byte(fixture.String()),
-		}}})
-		scope, err := service.readExitCommitScope(t.Context(), Worktree{Path: "/repo"}, &Status{})
-		if err != nil {
-			t.Fatalf("readExitCommitScope() error = %v", err)
+		fixture.WriteString("! ignored.txt\x002 R. N... renamed.txt\x00? 000-old-name\x00")
+		runner := &recordingGitRunner{responses: []gitResponse{{stdout: []byte(fixture.String())}}}
+		service := NewService(newMemoryWorktreeStore(), runner)
+		var preview untrackedPreview
+		parsed, _, err := service.readCheckoutStatus(t.Context(), "/repo", preview.add)
+		if err != nil || parsed.DirtyFiles != exitUntrackedFileLimit+6 {
+			t.Fatalf("readCheckoutStatus() = %#v, %v", parsed, err)
 		}
+		scope := preview.commitScope(&Status{DirtyFiles: &parsed.DirtyFiles})
 		if len(scope.UntrackedFiles) != exitUntrackedFileLimit || scope.UntrackedTotal != exitUntrackedFileLimit+5 ||
-			!scope.UntrackedTruncated || strings.Contains(strings.Join(scope.UntrackedFiles, "\n"), "ignored.txt") {
+			!scope.UntrackedTruncated || scope.Complete || scope.UntrackedFiles[0] != "file-000.txt" ||
+			scope.UntrackedFiles[exitUntrackedFileLimit-1] != fmt.Sprintf("file-%03d.txt", exitUntrackedFileLimit-1) ||
+			strings.Contains(strings.Join(scope.UntrackedFiles, "\n"), "ignored.txt") {
 			t.Fatalf("scope = %#v, want bounded non-ignored names", scope)
 		}
 	})
@@ -573,12 +587,11 @@ func TestExitPlan(t *testing.T) {
 			return &recordingGitRunner{run: func(call gitInvocation) gitResponse {
 				command := strings.Join(call.args, " ")
 				switch command {
-				case "status --porcelain=v2 --branch --untracked-files=normal -z":
+				case "status --porcelain=v2 --branch --untracked-files=all -z":
 					return gitResponse{stdout: []byte("# branch.oid abc\x00# branch.head feature/prefill\x00" +
 						"# branch.upstream origin/feature/prefill\x00# branch.ab +0 -0\x00")}
 				case "diff --numstat -z",
-					"diff --cached --numstat -z",
-					"status --porcelain=v2 -z --untracked-files=all":
+					"diff --cached --numstat -z":
 					return gitResponse{}
 				case "remote get-url --all origin":
 					return gitResponse{stdout: []byte(remote + "\n")}
@@ -587,7 +600,7 @@ func TestExitPlan(t *testing.T) {
 				case "rev-list --count main..HEAD",
 					"rev-list --count HEAD --not --remotes --exclude=feature/prefill --branches":
 					return gitResponse{stdout: []byte("1\n")}
-				case "ls-tree -r -z main":
+				case "ls-tree -z main":
 					return gitResponse{stdout: []byte("100644 blob abc\t.github/pull_request_template.md\x00")}
 				case "show main:.github/pull_request_template.md":
 					return gitResponse{stdout: []byte("## Summary\nDescribe the change.\n")}

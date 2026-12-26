@@ -12,6 +12,8 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/compozy/compozy/internal/diagnostics"
+
 	"github.com/compozy/compozy/internal/browser/driver/headless"
 )
 
@@ -144,7 +146,14 @@ func (p *popupPage) Close(ctx context.Context) error {
 		p.opener.workers.Go(func() {
 			err := headless.ClosePausedPage(context.WithoutCancel(ctx), p.targetDriver(), p.sid, p.closeTarget)
 			if err != nil && !errors.Is(err, os.ErrClosed) {
-				slog.WarnContext(ctx, "Cannot close the rejected browser popup.", fieldTabID, p.opener.id)
+				slog.WarnContext(
+					ctx,
+					"Cannot close the rejected browser popup.",
+					fieldTabID,
+					p.opener.id,
+					"cause",
+					diagnostics.FailureReason(err),
+				)
 				p.opener.failEventWorker(p.opener.media.life, pageFailure(err))
 			}
 		})
@@ -261,44 +270,6 @@ func (t *liveTab) retirePopup(reason CloseReason) {
 	t.retirePopupAt(reason, "")
 }
 
-// Chromium emits windowOpen before target attachment. Only a registered child has a usable tab ID.
-func (t *liveTab) expectPopup(raw json.RawMessage) {
-	var event struct{ URL string }
-	if json.Unmarshal(raw, &event) != nil {
-		return
-	}
-	open := &windowOpen{address: event.URL, result: make(chan string, 1), cause: t.control.effect(effectPage, nil)}
-	// Chromium can reject a window without attaching a target. A request
-	// without a gesture already has a final decision if it has an address.
-	open.reported = open.cause == nil && open.address != ""
-	t.mu.Lock()
-	open.document = t.media.document
-	t.popupResult = open.result
-	t.media.windowOpen = open
-	t.mu.Unlock()
-	if open.reported {
-		t.popupNotice(*open, "")
-		open.result <- ""
-	}
-}
-
-func (t *liveTab) pendingPopup() chan string {
-	t.mu.Lock()
-	defer t.mu.Unlock()
-	return t.popupResult
-}
-
-func actionPopupID(ctx context.Context, result <-chan string) string {
-	wait, cancel := context.WithTimeout(ctx, popupTimeout)
-	defer cancel()
-	select {
-	case id := <-result:
-		return id
-	case <-wait.Done():
-		return ""
-	}
-}
-
 func (t *liveTab) attachPopup(ctx context.Context, event pageEvent) error {
 	p := &popupPage{
 		PageDriver: t.driver, opener: t, sid: event.SessionID, target: event.TargetInfo.TargetID,
@@ -347,7 +318,14 @@ func (t *liveTab) startDependent(p *popupPage, resumed bool) {
 		clean, stop := context.WithTimeout(context.WithoutCancel(ctx), popupTimeout)
 		defer stop()
 		if closeErr := p.Close(clean); closeErr != nil {
-			slog.WarnContext(ctx, "Cannot close the rejected popup.", fieldTabID, t.id)
+			slog.WarnContext(
+				ctx,
+				"Cannot close the rejected popup.",
+				fieldTabID,
+				t.id,
+				"cause",
+				diagnostics.FailureReason(closeErr),
+			)
 		}
 		return
 	}

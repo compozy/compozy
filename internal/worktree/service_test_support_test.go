@@ -358,6 +358,7 @@ func (s *memoryWorktreeStore) CompareAndSwapState(
 	}
 	item.State, item.UpdatedAt = next, updatedAt
 	item.RemovalKeepsBranch = item.RemovalKeepsBranch && next == StateRemoving
+	item.RemovalNeedsConfirmation = item.RemovalNeedsConfirmation && next == StateRemoving
 	s.items[key] = item
 	return true, nil
 }
@@ -369,6 +370,18 @@ func (s *memoryWorktreeStore) FenceRemoval(
 	keepBranch bool,
 	updatedAt time.Time,
 ) (bool, error) {
+	return s.fenceRemoval(ctx, workspaceID, id, keepBranch, false, updatedAt)
+}
+
+func (s *memoryWorktreeStore) FenceSubmoduleRemoval(
+	ctx context.Context, workspaceID, id string, updatedAt time.Time,
+) (bool, error) {
+	return s.fenceRemoval(ctx, workspaceID, id, true, true, updatedAt)
+}
+
+func (s *memoryWorktreeStore) fenceRemoval(
+	ctx context.Context, workspaceID, id string, keepBranch, confirm bool, updatedAt time.Time,
+) (bool, error) {
 	swapped, err := s.CompareAndSwapState(ctx, workspaceID, id, StateReady, StateRemoving, updatedAt)
 	if err != nil || !swapped {
 		return swapped, err
@@ -378,6 +391,7 @@ func (s *memoryWorktreeStore) FenceRemoval(
 	key := worktreeStoreKey(workspaceID, id)
 	item := s.items[key]
 	item.RemovalKeepsBranch = keepBranch
+	item.RemovalNeedsConfirmation = confirm
 	s.items[key] = item
 	return true, nil
 }
@@ -469,6 +483,7 @@ func (s *memoryWorktreeStore) SetState(
 	}
 	item.State, item.UpdatedAt = state, updatedAt
 	item.RemovalKeepsBranch = item.RemovalKeepsBranch && state == StateRemoving
+	item.RemovalNeedsConfirmation = item.RemovalNeedsConfirmation && state == StateRemoving
 	s.items[key] = item
 	return nil
 }

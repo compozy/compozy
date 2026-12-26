@@ -12,6 +12,8 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/compozy/compozy/internal/diagnostics"
+
 	"github.com/coder/websocket"
 
 	"github.com/compozy/compozy/internal/cloudclient"
@@ -65,7 +67,7 @@ func (c *controlLink) report(kind remoteproto.ControlType, epoch uint64, value a
 	}
 	message, err := controlMessage(kind, epoch, value)
 	if err != nil {
-		c.logger.Warn("Could not encode remote control report", "type", kind)
+		c.logger.Warn("Could not encode remote control report", "type", kind, "cause", diagnostics.FailureReason(err))
 		return
 	}
 	select {

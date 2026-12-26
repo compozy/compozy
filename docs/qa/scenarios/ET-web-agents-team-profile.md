@@ -46,6 +46,9 @@ Steps:
    Command field, and survives a reload. Choose Use default; the row reads "Uses your default"
    again. Open Tools, save a change, close with unsaved edits and confirm the guard.
 6. Open Instructions. An agent with no SOUL.md leads with Starting instructions, which stay editable.
+   Check that the cursor starts in the editable Instructions field, including in development with StrictMode.
+   Immediately type a rule in **Things it must never do** and press Enter.
+   Confirm the rule appears in the list and the Instructions text does not change.
 7. Open Heartbeat. Change How often, When and What it looks at, then open Advanced and confirm the
    file. Turn the heartbeat on and off per project.
 8. Open Memory. Add, edit and remove a note, go back to a version, and force a conflict by writing

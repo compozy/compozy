@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log/slog"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -20,6 +21,8 @@ import (
 	"testing"
 	"testing/synctest"
 	"time"
+
+	"github.com/compozy/compozy/internal/diagnostics"
 
 	"github.com/compozy/compozy/internal/acp"
 	compozyconfig "github.com/compozy/compozy/internal/config"
@@ -656,7 +659,8 @@ func TestAgentExitClassification(t *testing.T) {
 					),
 				},
 			)
-			h := newHarness(t, WithHookSet(fullHookSet(hooks)))
+			logs := diagnostics.NewTailBuffer(64 << 10)
+			h := newHarness(t, WithHookSet(fullHookSet(hooks)), WithLogger(slog.New(slog.NewJSONHandler(logs, nil))))
 			session := createSession(t, h)
 			if tc.shutdown {
 				if err := h.manager.PrepareDaemonShutdown(t.Context(), tc.restart); err != nil {
@@ -694,6 +698,10 @@ func TestAgentExitClassification(t *testing.T) {
 			wantHooks := int32(0)
 			if tc.wantCrash {
 				wantHooks = 1
+			}
+			if contents := logs.String(); strings.Count(contents, `"msg":"session.stopped"`) != 1 ||
+				!strings.Contains(contents, `"stop_reason":"`+string(tc.wantReason)+`"`) {
+				t.Fatalf("missing classified stop log: %s", contents)
 			}
 			if got := crashedHooks.Load(); got != wantHooks {
 				t.Fatalf("agent.crashed hook calls = %d, want %d", got, wantHooks)

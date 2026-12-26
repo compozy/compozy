@@ -5,6 +5,8 @@ import (
 	"net/http"
 	"time"
 
+	"github.com/compozy/compozy/internal/diagnostics"
+
 	"github.com/compozy/compozy/internal/cloudclient"
 	"github.com/compozy/compozy/internal/remoteproto"
 )
@@ -61,7 +63,7 @@ func (s *Service) DeleteAccount(ctx context.Context, confirmEmail string) (remot
 		if deleted == s.generation {
 			return result, err
 		}
-		s.logger.Warn("Deleted account credential could not be removed")
+		s.logger.Warn("Deleted account credential could not be removed", "cause", diagnostics.FailureReason(err))
 	}
 	return result, nil
 }

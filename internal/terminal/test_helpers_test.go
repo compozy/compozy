@@ -318,11 +318,15 @@ func (p *fakeProc) emit(input []byte) error {
 }
 
 func (p *fakeProc) complete(exit terminalpty.Exit) {
+	p.completeWithError(exit, nil)
+}
+
+func (p *fakeProc) completeWithError(exit terminalpty.Exit, waitErr error) {
 	p.completeOnce.Do(func() {
 		p.mu.Lock()
 		p.exit = exit
 		p.mu.Unlock()
-		p.completeErr = p.output.Close()
+		p.completeErr = errors.Join(waitErr, p.output.Close())
 		close(p.done)
 	})
 }

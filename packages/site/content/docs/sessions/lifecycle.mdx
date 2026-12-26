@@ -945,6 +945,9 @@ Archiving a session archives its subagents and leaves its other child sessions i
 in one transaction. Continued and forked sessions are never included, and the walk stays inside the
 session's workspace and profile. With `--stop`, live children stop first and a failed stop archives
 nothing. `GET /api/workspaces/:workspace/sessions/:id/descendants` lists what the option includes.
+The daemon requests sibling stops in order. A refusal leaves later siblings running.
+Up to four accepted stops can finish together. If termination fails, the daemon cannot resume turns it already interrupted.
+
 Unarchiving restores subagents with their parent; restore other children one by one.
 
 ### Archiving every stopped thread
@@ -1045,6 +1048,8 @@ the daemon finishes the cleanup in the background, also after a restart.
 Removing a session leaves its child sessions in place as top-level sessions. Add `--with-children`
 (`with_children=true` over HTTP and UDS) to remove them too, deepest first. Removal is not atomic: on
 a failure, the sessions it did not reach remain and the error names the child that failed.
+The daemon requests sibling stops in order before it deletes history. A refusal leaves later siblings running.
+Up to four accepted stops can finish together. A failure does not restart a stopped session.
 
 ### Cleaning up archived history
 

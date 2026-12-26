@@ -22,29 +22,7 @@ func (c checkout) ignoreRules(ctx context.Context, dirs map[string]bool) ([]stri
 	if err := c.excludes(ctx, &rules); err != nil {
 		return nil, err
 	}
-	// A directory can contain only ignored files, including its own .gitignore.
-	ignored, err := c.source.run(
-		ctx,
-		"ls-files",
-		"--others",
-		"--ignored",
-		"--directory",
-		"--exclude-standard",
-		"-z",
-		"--",
-		".",
-	)
-	if err != nil {
-		return nil, err
-	}
-	for name := range strings.SplitSeq(string(ignored), "\x00") {
-		if name == "" {
-			continue
-		}
-		for dir := path.Dir(strings.TrimSuffix(name, "/")); !dirs[dir]; dir = path.Dir(dir) {
-			dirs[dir] = true
-		}
-	}
+	// Status and the index already identify the local rule files, including ignored rules.
 	locations := make(map[string]bool)
 	for dir := range dirs {
 		locations[path.Join(c.scope, dir)] = true
@@ -56,7 +34,7 @@ func (c checkout) ignoreRules(ctx context.Context, dirs map[string]bool) ([]stri
 		if err := ctx.Err(); err != nil {
 			return nil, err
 		}
-		name := path.Join(dir, ".gitignore")
+		name := path.Join(dir, gitIgnoreFile)
 		local, err := localPath(name)
 		if err != nil {
 			return nil, err
@@ -146,8 +124,13 @@ func absent(file string) bool {
 
 func appendRule(rules *[]string, name, file string, required bool) error {
 	data, _, err := fileutil.ReadRegularFile(file)
-	// Git skips symlinked .gitignore files.
-	if (!required && errors.Is(err, os.ErrNotExist)) || (name != "" && errors.Is(err, fileutil.ErrSymlink)) {
+	if !required && errors.Is(err, os.ErrNotExist) {
+		return nil
+	}
+	// The index and status can still name .gitignore below a directory that became a file.
+	// Skip only local rules. A broken global or repository excludes path must fail capture.
+	if name != "" && (errors.Is(err, fileutil.ErrSymlink) ||
+		(path.Dir(name) != "." && errors.Is(err, fileutil.ErrNotDirectory))) {
 		return nil
 	}
 	if err != nil {
@@ -251,7 +234,7 @@ func (g *gitRepo) ruleFile(scratch, name string, index int) (string, error) {
 		}
 	}
 	local, err := localPath(name)
-	if err != nil || path.Base(name) != ".gitignore" {
+	if err != nil || path.Base(name) != gitIgnoreFile {
 		return "", ErrSkippedPathConflict
 	}
 	return filepath.Join(g.workTree, local), nil

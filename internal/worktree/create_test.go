@@ -129,6 +129,8 @@ func newCreateTestFixture(t *testing.T, worktreesConfig config.WorktreesConfig) 
 			return gitResponse{err: errors.New("checkout is not registered")}
 		case command == "rev-parse --verify HEAD":
 			return gitResponse{stdout: []byte("root-head\n")}
+		case strings.HasPrefix(command, "for-each-ref --count=1 --format=%(refname) refs/heads/"):
+			return gitResponse{}
 		case command == "show-ref --verify --quiet refs/heads/feature/existing":
 			return gitResponse{}
 		case strings.HasPrefix(command, "show-ref --verify --quiet refs/heads/"):
@@ -164,6 +166,8 @@ func newCreateTestFixture(t *testing.T, worktreesConfig config.WorktreesConfig) 
 		case command == "rev-parse --path-format=absolute --git-dir":
 			return gitResponse{stdout: []byte(adminGitDir + "\n")}
 		case strings.HasPrefix(command, "config branch."):
+			return gitResponse{}
+		case command == "ls-files --stage -z":
 			return gitResponse{}
 		case strings.HasPrefix(command, "ls-files --others --ignored --exclude-standard -z --"):
 			return gitResponse{stdout: []byte(".env\x00")}
@@ -1047,7 +1051,7 @@ func TestServiceCreate(t *testing.T) {
 		baseRun := fixture.runner.run
 		fixture.runner.run = func(call gitInvocation) gitResponse {
 			switch strings.Join(call.args, " ") {
-			case "status --porcelain=v2 --branch --untracked-files=normal -z":
+			case "status --porcelain=v2 --branch --untracked-files=all -z":
 				return gitResponse{
 					stdout: []byte("# branch.oid created-head\x00# branch.head canceled-after-ready\x00"),
 				}
@@ -1624,6 +1628,25 @@ func TestServiceCreate(t *testing.T) {
 		})
 	}
 
+	t.Run("Should select a platform shell and preserve the command as one argument", func(t *testing.T) {
+		t.Parallel()
+		for _, tc := range []struct {
+			platform, configured, shell string
+			args                        []string
+		}{
+			{"windows", "", "powershell.exe", []string{"-NoProfile", "-NonInteractive", "-Command", "tool 'two words'"}},
+			{"darwin", "/bin/zsh", "/bin/zsh", []string{"-c", "tool 'two words'"}},
+			{"linux", "", "/bin/sh", []string{"-c", "tool 'two words'"}},
+		} {
+			t.Run("Should preserve the command on "+tc.platform, func(t *testing.T) {
+				t.Parallel()
+				shell, args := bootstrapShell(tc.platform, tc.configured, "tool 'two words'")
+				if shell != tc.shell || !slices.Equal(args, tc.args) {
+					t.Fatalf("shell on %s = %q %q", tc.platform, shell, args)
+				}
+			})
+		}
+	})
 	t.Run(
 		"Should allowlist setup environment and report timeout without exposing unrelated values",
 		func(t *testing.T) {
@@ -1632,11 +1655,13 @@ func TestServiceCreate(t *testing.T) {
 			item := Worktree{ID: "wt-setup", Path: t.TempDir(), Branch: "feature/setup"}
 			got := setupEnvironment([]string{
 				"PATH=/bin", "HOME=/operator", "LANG=en_US.UTF-8", "LC_ALL=C", "TMPDIR=/tmp",
+				"REQUESTS_CA_BUNDLE=/ca", "NODE_EXTRA_CA_CERTS=/ca", "SSL_CERT_FILE=/ca", "SSL_CERT_DIR=/certs",
 				"SHELL=/bad", "GIT_TOKEN=secret", "CLAIM_TOKEN=secret", "UNRELATED=value",
 			}, workspace, item, "/bin/sh")
 			joined := strings.Join(got, "\n")
 			for _, required := range []string{
 				"PATH=/bin", "HOME=/operator", "LANG=en_US.UTF-8", "LC_ALL=C", "TMPDIR=/tmp",
+				"REQUESTS_CA_BUNDLE=/ca", "NODE_EXTRA_CA_CERTS=/ca", "SSL_CERT_FILE=/ca", "SSL_CERT_DIR=/certs",
 				"SHELL=/bin/sh", "COMPOZY_WORKSPACE_ROOT=" + workspace.Root,
 				"COMPOZY_WORKTREE_PATH=" + item.Path, "COMPOZY_WORKTREE_ID=wt-setup",
 				"COMPOZY_WORKTREE_BRANCH=feature/setup",

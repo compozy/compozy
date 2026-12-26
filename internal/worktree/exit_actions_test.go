@@ -419,7 +419,7 @@ func TestExitActions(t *testing.T) {
 		}
 		runner := &recordingGitRunner{run: func(call gitInvocation) gitResponse {
 			switch strings.Join(call.args, " ") {
-			case "status --porcelain=v2 --branch --untracked-files=normal -z":
+			case "status --porcelain=v2 --branch --untracked-files=all -z":
 				return gitResponse{stdout: []byte("# branch.oid deadbeef\x00# branch.head feature/refresh\x00" +
 					"# branch.upstream origin/feature/refresh\x00# branch.ab +0 -0\x00")}
 			case "remote get-url origin":
@@ -692,7 +692,7 @@ func TestExitActions(t *testing.T) {
 		t.Parallel()
 		runner := &recordingGitRunner{run: func(call gitInvocation) gitResponse {
 			switch strings.Join(call.args, " ") {
-			case "status --porcelain=v2 --branch --untracked-files=normal -z":
+			case "status --porcelain=v2 --branch --untracked-files=all -z":
 				return gitResponse{stdout: []byte("# branch.oid abc123\x00# branch.head feature/exit\x00")}
 			case "diff --cached --name-only -z":
 				return gitResponse{stdout: []byte("new.txt\x00")}
@@ -1222,7 +1222,7 @@ func (r *scriptedExitRunner) Run(ctx context.Context, _ string, args ...string) 
 	committed, pushed := r.committed, r.pushed
 	r.mu.Unlock()
 	switch {
-	case command == "status --porcelain=v2 --branch --untracked-files=normal -z":
+	case command == "status --porcelain=v2 --branch --untracked-files=all -z":
 		if !committed {
 			return []byte("# branch.oid old\x00# branch.head feature/exit\x00? new.txt\x00"), nil, nil
 		}
@@ -1239,11 +1239,6 @@ func (r *scriptedExitRunner) Run(ctx context.Context, _ string, args ...string) 
 		return []byte("git@github.com:acme/repo.git\n"), nil, nil
 	case strings.HasPrefix(command, "config --get branch."):
 		return nil, nil, errors.New("not configured")
-	case command == "status --porcelain=v2 -z --untracked-files=all":
-		if committed {
-			return nil, nil, nil
-		}
-		return []byte("? new.txt\x00! ignored.env\x00"), nil, nil
 	case strings.HasPrefix(command, "rev-list --count HEAD --not"):
 		return []byte("1\n"), nil, nil
 	case command == "rev-parse --path-format=absolute --git-common-dir":

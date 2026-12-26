@@ -184,8 +184,48 @@ func TestCheckpointGC(t *testing.T) {
 	)
 }
 
+type failedBaselineHistory struct {
+	store.CheckoutHistory
+	calls, failAt int
+	err           error
+}
+
+func (h *failedBaselineHistory) ListCheckoutActivity(
+	ctx context.Context, since time.Time,
+) ([]store.CheckoutActivity, error) {
+	h.calls++
+	if h.calls == h.failAt {
+		return nil, h.err
+	}
+	return h.CheckoutHistory.ListCheckoutActivity(ctx, since)
+}
+
 func TestCheckpointCaptureBoundaries(t *testing.T) {
 	t.Parallel()
+	for i, phase := range []string{"before", "after"} {
+		t.Run("Should identify writer history failures "+phase+" baseline capture", func(t *testing.T) {
+			t.Parallel()
+			h, s, root := newCheckpointHarness(t)
+			stopCheckpointHarness(t, h, s.ID)
+			m := h.manager
+			failure := &os.PathError{Op: "read", Path: "activity", Err: context.DeadlineExceeded}
+			m.checkpoints.history = &failedBaselineHistory{
+				CheckoutHistory: m.checkpoints.history, failAt: i + 1, err: failure,
+			}
+			c := &turnCheckpoint{session: s, root: root, options: checkpointOptions(m.checkpoints.settings.Load())}
+			row := store.SessionCheckpoint{MessageID: "capture"}
+			cause := m.captureBaseline(t.Context(), c, &row)
+			got, ok := errors.AsType[*os.PathError](cause)
+			if !ok || got != failure || !errors.Is(cause, context.DeadlineExceeded) ||
+				!strings.Contains(cause.Error(), phase+" baseline capture") ||
+				!strings.Contains(cause.Error(), "read checkout activity") {
+				t.Fatalf("writer history cause = %v", cause)
+			}
+			if row.FileState != checkpointFilesFailed || row.UnavailableReason != checkpointCaptureTimeout {
+				t.Fatalf("writer history failure changed checkpoint status: %+v", row)
+			}
+		})
+	}
 	t.Run("Should keep conversation rewind when capture cannot preserve global excludes", func(t *testing.T) {
 		t.Parallel()
 		h, s, root := newCheckpointHarness(t)
@@ -215,6 +255,48 @@ func TestCheckpointCaptureBoundaries(t *testing.T) {
 		requireCheckpointFile(t, root, "notes.private", "existing")
 	})
 
+	t.Run("Should shorten only the affected checkout budget until success or a new full probe", func(t *testing.T) {
+		t.Parallel()
+		m := &Manager{}
+		WithSessionCheckpoints(CheckpointDependencies{})(m)
+		services := m.checkpoints
+		now := time.Now()
+		const full = 5 * time.Second
+		assertBudget := func(root string, at time.Time, want time.Duration) {
+			t.Helper()
+			if got := services.baselineBudget(root, at, full); got != want {
+				t.Fatalf("budget for %s at %s = %s, want %s", root, at, got, want)
+			}
+		}
+		services.recordCapture("slow", now, "capture_timeout")
+		assertBudget("slow", now, 500*time.Millisecond)
+		assertBudget("other", now, full)
+		services.recordCapture("slow", now.Add(time.Second), "capture_timeout")
+		assertBudget("slow", now.Add(30*time.Second), full)
+		services.recordCapture("slow", now, "capture_timeout")
+		services.recordCapture("slow", now, "")
+		assertBudget("slow", now, full)
+	})
+
+	t.Run("Should honor the checkpoint probe options without extending the configured timeout", func(t *testing.T) {
+		t.Parallel()
+		const budget = 350 * time.Millisecond
+		const window = 6 * time.Second
+		m := &Manager{}
+		WithSessionCheckpoints(CheckpointDependencies{ProbeBudget: budget, ProbeWindow: window})(m)
+		now := time.Now()
+		m.checkpoints.recordCapture("slow", now, "capture_timeout")
+		if got := m.checkpoints.baselineBudget("slow", now, time.Second); got != budget {
+			t.Fatalf("custom probe budget = %s", got)
+		}
+		if got := m.checkpoints.baselineBudget("slow", now, budget/2); got != budget/2 {
+			t.Fatalf("probe extended the configured capture timeout to %s", got)
+		}
+		if got := m.checkpoints.baselineBudget("slow", now.Add(window), time.Second); got != time.Second {
+			t.Fatalf("probe budget remained active after the window: %s", got)
+		}
+	})
+
 	t.Run("Should dispatch after a lock timeout and persist the degraded state", func(t *testing.T) {
 		t.Parallel()
 		h, s, root := newCheckpointHarness(t)
@@ -234,6 +316,13 @@ func TestCheckpointCaptureBoundaries(t *testing.T) {
 			t.Fatal(err)
 		}
 		cp := checkpointPage(t, h.manager, s.ID, 1).Checkpoints[0]
+		if budget := h.manager.checkpoints.baselineBudget(
+			root,
+			h.manager.now(),
+			5*time.Second,
+		); budget != 500*time.Millisecond {
+			t.Fatalf("budget after a real checkout timeout = %s", budget)
+		}
 		if cp.FileState != "failed" || cp.UnavailableReason != "capture_timeout" || len(h.driver.promptCalls) != 1 {
 			t.Fatalf("capture = %+v", cp)
 		}

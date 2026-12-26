@@ -13,6 +13,10 @@ func terminalContextQueryParam() ParameterSpec {
 	)
 }
 
+func terminalCleanupQueryParam() ParameterSpec {
+	return boolQueryParam("include_cleanup", "Include background process cleanup results on exit")
+}
+
 func terminalCatalogOperation(transports []Transport, workspace ParameterSpec) OperationSpec {
 	return OperationSpec{
 		Method:      httpMethodGet,
@@ -26,6 +30,7 @@ func terminalCatalogOperation(transports []Transport, workspace ParameterSpec) O
 			optionalLastEventIDHeaderParam("Resume after the last terminal catalog event"),
 			lastEventIDQueryParam(),
 			terminalContextQueryParam(),
+			terminalCleanupQueryParam(),
 		),
 		Responses: terminalResponseMatrix([]ResponseSpec{
 			{Status: 101, Description: specEventStreamUpgrade},
@@ -48,7 +53,7 @@ func terminalListOperation(transports []Transport, workspace ParameterSpec) Oper
 		"listTerminals",
 		"List workspace terminals",
 		transports,
-		withProfileScope(workspace, terminalContextQueryParam()),
+		withProfileScope(workspace, terminalContextQueryParam(), terminalCleanupQueryParam()),
 		nil,
 		[]ResponseSpec{
 			{Status: 200, Description: "OK", Body: contract.TerminalListResponse{}},
@@ -71,6 +76,7 @@ func terminalCreateOperation(transports []Transport, workspace ParameterSpec) Op
 			clientWorkspaceHeaderParam(),
 			queryParam("session_id", "Session in this workspace and profile that owns the terminal", false),
 			terminalContextQueryParam(),
+			terminalCleanupQueryParam(),
 		),
 		contract.TerminalCreateRequest{},
 		[]ResponseSpec{
@@ -90,7 +96,7 @@ func terminalGetOperation(transports []Transport, workspace, id ParameterSpec) O
 		"getTerminal",
 		"Read one terminal",
 		transports,
-		withProfileScope(workspace, id, terminalContextQueryParam()),
+		withProfileScope(workspace, id, terminalContextQueryParam(), terminalCleanupQueryParam()),
 		nil,
 		[]ResponseSpec{
 			{Status: 200, Description: "OK", Body: contract.TerminalResponse{}},
@@ -125,7 +131,7 @@ func terminalDeleteOperation(transports []Transport, workspace, id ParameterSpec
 		"deleteTerminal",
 		"Terminate one terminal. Supply if_idle_revision with HUP to require the same idle prompt.",
 		transports,
-		withProfileSelector(workspace, id),
+		withProfileSelector(workspace, id, terminalCleanupQueryParam()),
 		contract.TerminalCloseRequest{},
 		[]ResponseSpec{
 			{Status: 200, Description: "Terminated", Body: contract.TerminalExitResponse{}},

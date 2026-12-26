@@ -44,6 +44,10 @@ Para alterações locais com um remoto acessível, espere um resultado semelhant
 }
 ```
 
+O status e o plano de saída contam cada arquivo não rastreado, inclusive em diretórios novos.
+O plano lista até 200 caminhos em `untracked_files`.
+Quando `untracked_truncated` é verdadeiro, `untracked_total` ainda informa a contagem completa.
+
 Exiba `blocked_reason` exatamente como recebido. Branches atrasadas ou divergentes exigem pull, merge ou rebase sob controle do operador. O CompozyOS não faz essa correção.
 
 ### 3. Execute uma das ações disponíveis

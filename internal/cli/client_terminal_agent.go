@@ -81,7 +81,7 @@ func (c *daemonClient) ExecTerminal(
 	var response contract.TerminalExecResponse
 	yield := cmp.Or(time.Duration(request.YieldMs)*time.Millisecond, defaultTerminalExecYield)
 	if err := c.doJSONWithWait(
-		ctx, yield, http.MethodPost, terminalClientPath(workspace)+"/exec", nil,
+		ctx, yield, http.MethodPost, terminalClientPath(workspace)+"/exec", terminalCleanupQuery(),
 		terminalExecRequestContract(request), &response,
 	); err != nil {
 		return terminalpkg.ExecResult{}, err

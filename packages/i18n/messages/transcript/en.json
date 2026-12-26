@@ -1,4 +1,9 @@
 {
+    "transcript_queue_failure_provider": "Queued message not sent. The provider could not start.",
+    "transcript_queue_failure_timeout": "Queued message not sent. The request timed out.",
+    "transcript_queue_failure_canceled": "Queued message not sent. The request was canceled.",
+    "transcript_queue_failure_input": "Queued message not sent. Check the input.",
+    "transcript_queue_failure_dispatch": "Queued message not sent. The session could not start the turn.",
     "transcript_cancel": "Cancel",
     "transcript_mark_as_seen": "Mark as seen",
     "transcript_paused": "Paused",

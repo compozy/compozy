@@ -380,6 +380,7 @@ func (m *Manager) commitConversationRewind(
 	ctx context.Context,
 	sessionID string,
 	cut store.ConversationRewindRequest,
+	restored *sessioncheckpoint.RestorePlan,
 ) (_ store.ConversationRewindResult, retErr error) {
 	recorder, cleanup, err := m.openMutationRecorder(ctx, sessionID)
 	if err != nil {
@@ -413,6 +414,12 @@ func (m *Manager) commitConversationRewind(
 		return store.ConversationRewindResult{}, fmt.Errorf("session: marshal retained conversation prefix: %w", err)
 	}
 	cut.BaselineJSON = string(baseline)
+	// Read the restored paths after assembling the prefix, immediately before the durable cut.
+	if restored != nil {
+		if err := restored.VerifyRestoredPaths(ctx); err != nil {
+			return store.ConversationRewindResult{}, errors.Join(ErrRewindRecoveryIncomplete, err)
+		}
+	}
 	result, err := rewinder.RewindConversation(ctx, cut)
 	if err != nil && cut.FilesRestored {
 		// An expired caller can leave a write queued on this recorder. Fence that

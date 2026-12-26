@@ -44,6 +44,11 @@ Use an isolated home and an isolated npm cache. Do not send a prompt and do not 
     status shows the reason of npm, and that each later check tries the release again.
 11. Compare CLI, HTTP, UDS, both native tools, and Settings → Providers for one provider in both
     languages.
+12. Set `prefix` in the user `.npmrc`. Add `proxy` and `node-options` to `<prefix>/etc/npmrc`.
+    Confirm both values in a new session. Set `proxy=null` and `node-options=` in the project `.npmrc`.
+    Confirm that the next adapter process receives neither global value.
+13. Remove both project overrides. Set `globalconfig` in the user file and confirm that the selected file supplies the proxy.
+    Set `npm_config_globalconfig` in the launch environment. Confirm that the new file takes priority.
 
 Owning checks: `TestCandidates`, `TestMatch`, `TestUpdates`, `TestNPMRegistryAnswers`,
 `TestLaunchEnvironment`, `TestLocalLauncherManagedAdapter`, `TestProviderAdapterService`,

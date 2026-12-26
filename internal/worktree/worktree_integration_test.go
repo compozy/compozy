@@ -31,55 +31,208 @@ import (
 func TestWorktreeLifecycleIntegration(t *testing.T) {
 	t.Parallel()
 
+	t.Run("Should exclude unregistered local branches only when deriving a branch", func(t *testing.T) {
+		t.Parallel()
+		f := newRealGitFixture(t)
+		root := f.workspace.Root
+		head := f.git(root, "rev-parse", "HEAD")
+		var input strings.Builder
+		for i := range len(nameAdjectives) * len(nameNouns) {
+			fmt.Fprintf(&input, "create refs/heads/%s %s\n", availableName(i, nil), head)
+		}
+		if _, stderr, err := f.runner.RunWithInput(
+			t.Context(),
+			root,
+			input.String(),
+			"update-ref",
+			"--stdin",
+		); err != nil {
+			t.Fatalf("prepare local branches: %v, %s", err, stderr)
+		}
+		item, err := f.service.Create(t.Context(), f.workspace.ID, CreateOptions{ProfileID: testWorktreeProfileID})
+		if err != nil || item.Branch != item.Name || !strings.HasSuffix(item.Branch, "-2") {
+			t.Fatalf("unnamed creation = %#v, %v", item, err)
+		}
+		existing := availableName(0, nil)
+		item, err = f.service.Create(t.Context(), f.workspace.ID, CreateOptions{
+			ProfileID: testWorktreeProfileID, ExistingBranch: existing,
+		})
+		if err != nil || item.Branch != existing {
+			t.Fatalf("existing branch creation = %#v, %v", item, err)
+		}
+	})
+
+	t.Run("Should count individual untracked files across status and exit plan refreshes", func(t *testing.T) {
+		t.Parallel()
+		f := newRealGitFixture(t)
+		item, err := f.service.Create(t.Context(), f.workspace.ID, CreateOptions{
+			ProfileID: testWorktreeProfileID, Name: "Untracked files",
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Mkdir(filepath.Join(item.Path, "newdir"), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		files := []string{"newdir/a.txt", "newdir/b.txt"}
+		for _, file := range files {
+			if err := os.WriteFile(filepath.Join(item.Path, file), []byte("draft"), 0o600); err != nil {
+				t.Fatal(err)
+			}
+		}
+		plan, err := f.service.ExitPlan(t.Context(), f.workspace.ID, item.ID)
+		if err != nil || plan.CommitScope.ChangedFiles != 2 || !slices.Equal(plan.CommitScope.UntrackedFiles, files) {
+			t.Fatalf("exit plan = %#v, %v", plan, err)
+		}
+		for _, refresh := range []bool{false, true, false} {
+			status, err := f.service.Status(t.Context(), f.workspace.ID, item.ID, refresh)
+			if err != nil || status.DirtyFiles == nil || *status.DirtyFiles != 2 {
+				t.Fatalf("status with refresh %t = %#v, %v", refresh, status, err)
+			}
+		}
+	})
+
+	t.Run(
+		"Should find a fallback template below intermediate folders and reject ambiguous choices",
+		func(t *testing.T) {
+			t.Parallel()
+			f := newRealGitFixture(t)
+			root := f.workspace.Root
+			first := ".github/team/PULL_REQUEST_TEMPLATE/review.md"
+			second := "teams/design/Pull_Request_Template/nested/review.txt"
+			writeCloneFixture(t, root, first, "Review the change.\n", 0o644)
+			f.git(root, "add", first)
+			f.git(root, "commit", "-m", "add the team template")
+			if got := f.service.detectPRTemplate(t.Context(), root, "HEAD", nil); got != "Review the change." {
+				t.Fatalf("team template = %q", got)
+			}
+			writeCloneFixture(t, root, second, "Design review.\n", 0o644)
+			f.git(root, "add", second)
+			f.git(root, "commit", "-m", "add another template")
+			if got := f.service.detectPRTemplate(t.Context(), root, "HEAD", nil); got != "" {
+				t.Fatalf("ambiguous template = %q, want abstention", got)
+			}
+			if got := f.service.detectPRTemplate(t.Context(), root, "HEAD", []string{second}); got != "Design review." {
+				t.Fatalf("explicit template = %q", got)
+			}
+		},
+	)
+
+	t.Run("Should read a template beyond the Git output buffer", func(t *testing.T) {
+		t.Parallel()
+		f := newRealGitFixture(t)
+		root := f.workspace.Root
+		blob := f.git(root, "rev-parse", "HEAD:README.md")
+		var input strings.Builder
+		for index := 0; input.Len() < maxGitOutputBytes; index++ {
+			fmt.Fprintf(&input, "100644 blob %s\ta%06d-%s\x00", blob, index, strings.Repeat("a", 140))
+		}
+		fmt.Fprintf(&input, "100644 blob %s\tpull_request_template.md\x00", blob)
+		tree, stderr, err := f.runner.RunWithInput(t.Context(), root, input.String(), "mktree", "-z")
+		if err != nil {
+			t.Fatalf("make large tree: %v, %s", err, stderr)
+		}
+		if body := f.service.detectPRTemplate(
+			t.Context(),
+			root,
+			strings.TrimSpace(string(tree)),
+			nil,
+		); body != "initial" {
+			t.Fatalf("large tree template = %q", body)
+		}
+	})
+
+	failedChild := func(t *testing.T, f *realGitFixture) Worktree {
+		t.Helper()
+		root, ctx := f.workspace.Root, t.Context()
+		path := filepath.Join(f.worktreesRoot, "child")
+		f.git(root, "worktree", "add", "--lock", "--reason", gitAddLockReason, "-b", "child", path, "HEAD")
+		f.git(path, "config", "status.showUntrackedFiles", "no")
+		canonical, err := filepath.EvalSymlinks(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		head := f.git(path, "rev-parse", "HEAD")
+		item := Worktree{
+			ID: "wt-child", WorkspaceID: f.workspace.ID, ProfileID: testWorktreeProfileID,
+			Name: "child", Branch: "child", Path: canonical, GitDir: f.git(path, "rev-parse", "--absolute-git-dir"),
+			State: StateFailed, Origin: OriginManual, ExtensionOwner: "swarm", SetupState: SetupNone,
+			CreateError: "interrupted", CreateRollbackError: "incomplete", CreatedAt: time.Now().UTC(),
+			CreatedHead: head, CreatedBranch: true, BaseRef: head, ChildBaseMode: ChildBaseCallerHead,
+		}
+		if err := f.store.Insert(ctx, item); err != nil {
+			t.Fatal(err)
+		}
+		return item
+	}
+	requireChildRollbackRefusal := func(t *testing.T, f *realGitFixture, item Worktree, want error) {
+		t.Helper()
+		ctx := t.Context()
+		opts := CreateOptions{
+			ProfileID: item.ProfileID, ID: item.ID, Name: item.Name, Branch: item.Branch,
+			ExtensionOwner: item.ExtensionOwner, BaseRef: "later", BaseFromCallerHead: true,
+		}
+		_, _, retryErr := f.service.CreateOrAdoptChild(ctx, item.WorkspaceID, opts)
+		discardErr := f.service.RemoveForExtension(ctx, &item, "")
+		for _, refusal := range []error{retryErr, discardErr} {
+			if !errors.Is(refusal, ErrNotReady) || !errors.Is(refusal, want) {
+				t.Fatalf("rollback error = %v, want not ready and %v", refusal, want)
+			}
+		}
+		if got, err := f.store.Get(ctx, item.WorkspaceID, item.ID); err != nil || got.CreateRollbackError == "" {
+			t.Fatalf("failed attempt = %#v, %v", got, err)
+		}
+		if got := f.git(f.workspace.Root, "rev-parse", "refs/heads/child"); got != item.CreatedHead {
+			t.Fatalf("branch moved to %s", got)
+		}
+	}
 	for _, filename := range []string{"README.md", "notes.txt", ".env"} {
 		t.Run("Should preserve "+filename+" during failed child retry and discard", func(t *testing.T) {
 			t.Parallel()
 			f := newRealGitFixture(t)
-			root, ctx := f.workspace.Root, t.Context()
-			path := filepath.Join(f.worktreesRoot, "child")
-			f.git(root, "worktree", "add", "--lock", "--reason", gitAddLockReason, "-b", "child", path, "HEAD")
-			f.git(path, "config", "status.showUntrackedFiles", "no")
-			canonical, err := filepath.EvalSymlinks(path)
-			if err != nil {
-				t.Fatal(err)
-			}
-			head := f.git(path, "rev-parse", "HEAD")
-			item := Worktree{
-				ID: "wt-child", WorkspaceID: f.workspace.ID, ProfileID: testWorktreeProfileID,
-				Name: "child", Branch: "child", Path: canonical, GitDir: f.git(path, "rev-parse", "--absolute-git-dir"),
-				State: StateFailed, Origin: OriginManual, ExtensionOwner: "swarm", SetupState: SetupNone,
-				CreateError: "interrupted", CreateRollbackError: "incomplete", CreatedAt: time.Now().UTC(),
-				CreatedHead: head, CreatedBranch: true, BaseRef: head, ChildBaseMode: ChildBaseCallerHead,
-			}
-			if err := f.store.Insert(ctx, item); err != nil {
-				t.Fatal(err)
-			}
-			file := filepath.Join(path, filename)
+			item := failedChild(t, f)
+			file := filepath.Join(item.Path, filename)
 			if err := os.WriteFile(file, []byte("saved locally"), 0o600); err != nil {
 				t.Fatal(err)
 			}
-			opts := CreateOptions{
-				ProfileID: item.ProfileID, ID: item.ID, Name: item.Name, Branch: item.Branch,
-				ExtensionOwner: item.ExtensionOwner, BaseRef: "later", BaseFromCallerHead: true,
-			}
-			_, _, retryErr := f.service.CreateOrAdoptChild(ctx, item.WorkspaceID, opts)
-			discardErr := f.service.RemoveForExtension(ctx, &item, "")
-			for _, refusal := range []error{retryErr, discardErr} {
-				if !errors.Is(refusal, ErrNotReady) || !errors.Is(refusal, ErrDirtyRequiresForce) {
-					t.Fatalf("rollback error = %v, want not ready and local changes", refusal)
-				}
-			}
+			requireChildRollbackRefusal(t, f, item, ErrDirtyRequiresForce)
 			if content, err := os.ReadFile(file); err != nil || string(content) != "saved locally" {
 				t.Fatalf("local file = %q, %v", content, err)
 			}
-			if got, err := f.store.Get(ctx, item.WorkspaceID, item.ID); err != nil || got.CreateRollbackError == "" {
-				t.Fatalf("failed attempt = %#v, %v", got, err)
-			}
-			if got := f.git(root, "rev-parse", "refs/heads/child"); got != head {
-				t.Fatalf("branch moved to %s", got)
-			}
 		})
 	}
+
+	t.Run("Should preserve submodules during failed child retry and discard", func(t *testing.T) {
+		t.Parallel()
+		f, module := newRealGitFixture(t), newRealGitFixture(t)
+		const allowLocal = "protocol.file.allow=always"
+		root := f.workspace.Root
+		f.git(root, "-c", allowLocal, "submodule", "add", module.workspace.Root, "module")
+		f.git(root, "commit", "-am", "add submodule")
+		item := failedChild(t, f)
+		f.git(item.Path, "-c", allowLocal, "submodule", "update", "--init")
+		requireChildRollbackRefusal(t, f, item, ErrSubmodulesRequireConfirmation)
+		checkout := filepath.Join(item.Path, "module")
+		assertFileContent(t, filepath.Join(checkout, "README.md"), "initial\n")
+		moduleDir := f.git(checkout, "rev-parse", "--absolute-git-dir")
+		private := f.git(checkout, "-c", "user.name=Compozy Integration",
+			"-c", "user.email=integration@compozy.test", "commit-tree", "HEAD^{tree}",
+			"-p", "HEAD", "-m", "private work")
+		f.git(checkout, "branch", "private", private)
+		f.git(item.Path, "submodule", "deinit", "--", "module")
+		requireChildRollbackRefusal(t, f, item, ErrSafetyCheckFailed)
+		if got := f.git(
+			root,
+			"--git-dir",
+			moduleDir,
+			"--work-tree",
+			root,
+			"rev-parse",
+			"refs/heads/private",
+		); got != private {
+			t.Fatalf("private submodule commit = %q, want %q", got, private)
+		}
+	})
 
 	t.Run("Should remove a large real checkout before deleting dependency files", func(t *testing.T) {
 		t.Parallel()
@@ -97,15 +250,45 @@ func TestWorktreeLifecycleIntegration(t *testing.T) {
 			t.Fatal(err)
 		}
 		content := []byte(strings.Repeat("dependency bytes", 512))
+		// The untracked status exceeds the command's buffered output limit.
+		f.git(item.Path, "config", "core.excludesFile", filepath.Join(item.Path, ".gitignore"))
+		f.git(item.Path, "config", "status.showUntrackedFiles", "no")
 		const files = 8192
+		name := func(index int) string { return fmt.Sprintf("file-%05d-%s", index, strings.Repeat("z", 128)) }
 		for index := range files {
 			if err := os.WriteFile(
-				filepath.Join(dependencies, fmt.Sprintf("file-%05d", index)),
+				filepath.Join(dependencies, name(index)),
 				content,
 				0o600,
 			); err != nil {
 				t.Fatal(err)
 			}
+		}
+		ctx := t.Context()
+		base, dirty, err := f.service.ChildCheckoutBase(ctx, item.Path, CallerHeadBase)
+		if err != nil || base != f.git(item.Path, "rev-parse", "HEAD") || dirty != files {
+			t.Fatalf("child base = %q, dirty = %d, error = %v", base, dirty, err)
+		}
+		for _, refresh := range []bool{true, false} {
+			status, err := f.service.Status(ctx, f.workspace.ID, item.ID, refresh)
+			if err != nil || status.ReadError != "" || valueOrZero(status.DirtyFiles) != files ||
+				status.Branch == nil || *status.Branch != item.Branch || status.HeadSHA == nil || *status.HeadSHA == "" {
+				t.Fatalf("large status (refresh %t) = %#v, %v", refresh, status, err)
+			}
+		}
+		plan, err := f.service.ExitPlan(ctx, f.workspace.ID, item.ID)
+		if err != nil || plan.GlobalPauseCause != "" {
+			t.Fatalf("large plan = %#v, %v", plan, err)
+		}
+		scope := plan.CommitScope
+		if scope.ChangedFiles != files || scope.UntrackedTotal != files || !scope.UntrackedTruncated ||
+			scope.Complete || len(scope.UntrackedFiles) != exitUntrackedFileLimit ||
+			scope.UntrackedFiles[0] != "node_modules/"+name(0) {
+			t.Fatalf("large scope = %#v", scope)
+		}
+		risk, refusal, err := f.service.PreviewRemoval(ctx, f.workspace.ID, RemovalTarget{Ref: item.ID}, false)
+		if !errors.Is(err, ErrDirtyRequiresForce) || refusal == nil || risk.ChangedFiles != files {
+			t.Fatalf("large removal preview = %#v, %#v, %v", risk, refusal, err)
 		}
 		started := time.Now()
 		if refusal, err := f.service.Remove(t.Context(), f.workspace.ID, item.ID, true); err != nil || refusal != nil {
@@ -117,7 +300,7 @@ func TestWorktreeLifecycleIntegration(t *testing.T) {
 			files,
 			files*len(content),
 		)
-		staged := filepath.Join(f.worktreesRoot, trashDirectory, item.ID, "node_modules", "file-00000")
+		staged := filepath.Join(f.worktreesRoot, trashDirectory, item.ID, "node_modules", name(0))
 		assertFileContent(t, staged, string(content))
 		if listing := f.git(f.workspace.Root, "worktree", "list", "--porcelain"); strings.Contains(listing, item.Path) {
 			t.Fatalf("registration remains: %s", listing)
@@ -326,6 +509,109 @@ func TestWorktreeLifecycleIntegration(t *testing.T) {
 		}
 	})
 
+	for _, tc := range []struct {
+		name       string
+		detach     bool
+		keepBranch bool
+	}{
+		{name: "Should preserve detached private commits after an interrupted submodule confirmation", detach: true},
+		{name: "Should require new consent for a branch with private commits after restart"},
+		{name: "Should refuse detached private commits during interrupted keep-branch removal", detach: true, keepBranch: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			f := newRealGitFixture(t)
+			item, err := f.service.Create(t.Context(), f.workspace.ID, CreateOptions{
+				ProfileID: testWorktreeProfileID, Name: "Interrupted removal",
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if tc.detach {
+				f.git(item.Path, "switch", "--detach", "HEAD")
+			}
+			writeCloneFixture(t, item.Path, "private.txt", "private work\n", 0o644)
+			f.git(item.Path, "add", "private.txt")
+			f.git(item.Path, "commit", "-m", "local work")
+			head := f.git(item.Path, "rev-parse", "HEAD")
+			mode := removalMode{forceSubmodules: !tc.keepBranch, keepBranch: tc.keepBranch}
+			fenced, err := f.service.fenceRemoval(t.Context(), *item, mode)
+			if err != nil || !fenced || f.item(item.ID).State != StateRemoving {
+				t.Fatalf("removal fence = %t, %v", fenced, err)
+			}
+			restarted := f.newService(f.runner)
+			if err := restarted.RecoverCreations(t.Context()); err != nil {
+				t.Fatal(err)
+			}
+			if got := f.item(item.ID); got.State != StateReady || got.RemovalNeedsConfirmation {
+				t.Fatalf("interrupted removal = %#v, want a ready checkout with the fence cleared", got)
+			}
+			refused, err := restarted.RemoveWithSubmodules(t.Context(), f.workspace.ID, item.ID)
+			if !errors.Is(err, ErrUnpushedRequiresForce) || refused == nil || refused.Risk.UnpushedCommits != 1 {
+				t.Fatalf("fresh submodule confirmation = %#v, %v, want private commit refusal", refused, err)
+			}
+			if got := f.git(item.Path, "rev-parse", "HEAD"); got != head || f.item(item.ID).State != StateReady {
+				t.Fatalf("recovered HEAD = %q, want %q in a ready checkout", got, head)
+			}
+			assertFileContent(t, filepath.Join(item.Path, "private.txt"), "private work\n")
+		})
+	}
+
+	t.Run(
+		"Should expire submodule consent even when no private commits or populated submodules remain",
+		func(t *testing.T) {
+			t.Parallel()
+			f := newRealGitFixture(t)
+			item, err := f.service.Create(t.Context(), f.workspace.ID, CreateOptions{
+				ProfileID: testWorktreeProfileID, Name: "Expired confirmation",
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			fenced, err := f.service.fenceRemoval(t.Context(), *item, removalMode{forceSubmodules: true})
+			if err != nil || !fenced {
+				t.Fatalf("submodule fence = %t, %v", fenced, err)
+			}
+			if err := f.newService(f.runner).RecoverCreations(t.Context()); err != nil {
+				t.Fatal(err)
+			}
+			if got := f.item(item.ID); got.State != StateReady || got.RemovalNeedsConfirmation {
+				t.Fatalf("expired confirmation = %#v, want a ready checkout with the fence cleared", got)
+			}
+			assertFileContent(t, filepath.Join(item.Path, "README.md"), "initial\n")
+		},
+	)
+
+	t.Run(
+		"Should restore a private detached commit created immediately before keep-branch staging",
+		func(t *testing.T) {
+			t.Parallel()
+			f := newRealGitFixture(t)
+			item, err := f.service.Create(t.Context(), f.workspace.ID, CreateOptions{
+				ProfileID: testWorktreeProfileID, Name: "Late detached commit",
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			var head string
+			f.service.renameCheckout = func(from, to string) error {
+				if from == item.Path {
+					f.git(from, "switch", "--detach", "HEAD")
+					f.git(from, "commit", "--allow-empty", "-m", "private detached commit")
+					head = f.git(from, "rev-parse", "HEAD")
+				}
+				return os.Rename(from, to)
+			}
+			refused, err := f.service.RemoveKeepingBranch(t.Context(), f.workspace.ID, item.ID)
+			if !errors.Is(err, ErrUnpushedRequiresForce) || refused == nil || refused.Risk.UnpushedCommits != 1 {
+				t.Fatalf("late detached commit = %#v, %v, want private commit refusal", refused, err)
+			}
+			if got := f.git(item.Path, "rev-parse", "HEAD"); got != head || f.item(item.ID).State != StateReady {
+				t.Fatalf("restored HEAD = %q, want %q in a ready checkout", got, head)
+			}
+		},
+	)
+
 	t.Run("Should synchronously remove a real checkout with a relative Git pointer", func(t *testing.T) {
 		t.Parallel()
 		f := newRealGitFixture(t)
@@ -408,8 +694,10 @@ func TestWorktreeLifecycleIntegration(t *testing.T) {
 			t.Fatal(err)
 		}
 		f.git(item.Path, "-c", "protocol.file.allow=always", "submodule", "update", "--init")
-		if _, err := f.service.Remove(t.Context(), f.workspace.ID, item.ID, false); !errors.Is(err, ErrRemovalFailed) {
-			t.Fatalf("Remove(submodule) = %v, want Git refusal", err)
+		refused, err := f.service.Remove(t.Context(), f.workspace.ID, item.ID, false)
+		if !errors.Is(err, ErrRemovalFailed) || !errors.Is(err, ErrSubmodulesRequireConfirmation) ||
+			refused == nil || refused.Code != ErrSubmodulesRequireConfirmation.Error() {
+			t.Fatalf("Remove(submodule) = %#v, %v, want confirmation", refused, err)
 		}
 		assertFileContent(t, filepath.Join(item.Path, "module", "README.md"), "initial\n")
 		if f.item(item.ID).State != StateReady {
@@ -422,6 +710,263 @@ func TestWorktreeLifecycleIntegration(t *testing.T) {
 			t.Fatalf("forced synchronous removal left checkout: %v", err)
 		}
 		assertFileContent(t, filepath.Join(module.workspace.Root, "README.md"), "initial\n")
+	})
+
+	t.Run("Should require consent for a populated Git link without a declaration", func(t *testing.T) {
+		t.Parallel()
+		f := newCleanWorktreeFixture(t)
+		module := newRealGitFixture(t)
+		head := module.git(module.workspace.Root, "rev-parse", "HEAD")
+		root := f.workspace.Root
+		f.git(root, "update-index", "--add", "--cacheinfo", "160000,"+head+",module")
+		f.git(root, "commit", "-m", "add a Git link without a declaration")
+		item, err := f.service.Create(t.Context(), f.workspace.ID, CreateOptions{
+			ProfileID: testWorktreeProfileID, Name: "Unlisted module",
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		f.git(item.Path, "-c", "protocol.file.allow=always", "clone", module.workspace.Root, "module")
+		refused, err := f.service.Remove(t.Context(), f.workspace.ID, item.ID, false)
+		if !errors.Is(err, ErrSubmodulesRequireConfirmation) ||
+			refused == nil || refused.Code != ErrSubmodulesRequireConfirmation.Error() {
+			t.Fatalf("unlisted module removal = %#v, %v, want confirmation", refused, err)
+		}
+		assertFileContent(t, filepath.Join(item.Path, "module", "README.md"), "initial\n")
+		WithSessionGuard(fixedSessionGuard{bound: true})(f.service)
+		refused, err = f.service.RemoveWithSubmodules(t.Context(), f.workspace.ID, item.ID)
+		if !errors.Is(err, ErrSessionBound) || refused != nil || f.item(item.ID).State != StateReady {
+			t.Fatalf("confirmed removal with a stopped session = %#v, %v, want a bound checkout", refused, err)
+		}
+		assertFileContent(t, filepath.Join(item.Path, "module", "README.md"), "initial\n")
+		WithSessionGuard(fixedSessionGuard{})(f.service)
+		if refused, err = f.service.RemoveWithSubmodules(t.Context(), f.workspace.ID, item.ID); err != nil ||
+			refused != nil || f.item(item.ID).State != StateRemoved {
+			t.Fatalf("confirmed unlisted module removal = %#v, %v", refused, err)
+		}
+		if _, err := os.Stat(item.Path); !errors.Is(err, os.ErrNotExist) {
+			t.Fatalf("confirmed removal left checkout: %v", err)
+		}
+		assertFileContent(t, filepath.Join(module.workspace.Root, "README.md"), "initial\n")
+	})
+
+	t.Run("Should remove an ordinary folder despite a stale submodule declaration", func(t *testing.T) {
+		t.Parallel()
+		f := newRealGitFixture(t)
+		root := f.workspace.Root
+		writeCloneFixture(t, root, ".gitmodules", "[submodule \"module\"]\npath = module\nurl = ./old\n", 0o644)
+		writeCloneFixture(t, root, "module/README.md", "ordinary\n", 0o644)
+		f.git(root, "add", ".gitmodules", "module/README.md")
+		f.git(root, "commit", "-m", "keep a stale declaration")
+		item, err := f.service.Create(t.Context(), f.workspace.ID, CreateOptions{
+			ProfileID: testWorktreeProfileID, Name: "Stale declaration",
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		assertFileContent(t, filepath.Join(item.Path, "module", "README.md"), "ordinary\n")
+		if refused, err := f.service.Remove(t.Context(), f.workspace.ID, item.ID, false); err != nil ||
+			refused != nil || f.item(item.ID).State != StateRemoved {
+			t.Fatalf("ordinary folder removal = %#v, %v", refused, err)
+		}
+		assertFileContent(t, filepath.Join(root, "module", "README.md"), "ordinary\n")
+	})
+
+	t.Run("Should limit submodule confirmation to a clean checkout even if Git hides module edits", func(t *testing.T) {
+		t.Parallel()
+		f := newCleanWorktreeFixture(t)
+		module := newRealGitFixture(t)
+		f.git(f.workspace.Root, "-c", "protocol.file.allow=always", "submodule", "add", module.workspace.Root, "module")
+		f.git(f.workspace.Root, "commit", "-am", "add submodule")
+		item, err := f.service.Create(t.Context(), f.workspace.ID, CreateOptions{
+			ProfileID: testWorktreeProfileID, Name: "Confirm clean submodules",
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		f.git(item.Path, "-c", "protocol.file.allow=always", "submodule", "update", "--init")
+		f.git(item.Path, "config", "submodule.module.ignore", "all")
+		var forced []bool
+		f.service.hooks = removalHookDispatcher{dispatch: func(request HookRequest) (HookVerdict, error) {
+			if payload, ok := request.Payload.(HookPreRemovePayload); ok {
+				forced = append(forced, payload.Force)
+			}
+			return HookVerdict{}, nil
+		}}
+		draft := filepath.Join(item.Path, "module", "draft.txt")
+		if err := os.WriteFile(draft, []byte("draft"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		_, err = f.service.RemoveWithSubmodules(t.Context(), f.workspace.ID, item.ID)
+		if !errors.Is(err, ErrSafetyCheckFailed) {
+			t.Fatalf("dirty submodule removal = %v, want ErrSafetyCheckFailed", err)
+		}
+		assertFileContent(t, draft, "draft")
+		if err := os.Remove(draft); err != nil {
+			t.Fatal(err)
+		}
+		if refused, err := f.service.RemoveWithSubmodules(
+			t.Context(),
+			f.workspace.ID,
+			item.ID,
+		); err != nil ||
+			refused != nil {
+			t.Fatalf("RemoveWithSubmodules(clean) = %#v, %v", refused, err)
+		}
+		if _, err := os.Stat(item.Path); !errors.Is(err, os.ErrNotExist) {
+			t.Fatalf("confirmed removal left the checkout: %v", err)
+		}
+		if !slices.Equal(forced, []bool{true, true}) {
+			t.Fatalf("pre-remove hook force = %v, want both scoped force requests", forced)
+		}
+		f.git(f.workspace.Root, "rev-parse", "--verify", "refs/heads/"+item.Branch)
+		assertFileContent(t, filepath.Join(module.workspace.Root, "README.md"), "initial\n")
+	})
+
+	for _, privateInLink := range []bool{true, false} {
+		location := "project"
+		if privateInLink {
+			location = "linked worktree"
+		}
+		t.Run("Should scope deinitialized submodule history to the "+location, func(t *testing.T) {
+			t.Parallel()
+			f := newCleanWorktreeFixture(t)
+			module := newRealGitFixture(t)
+			const allowLocal = "protocol.file.allow=always"
+			root := f.workspace.Root
+			f.git(root, "-c", allowLocal, "submodule", "add", "--name", "libs/retained",
+				module.workspace.Root, "inactive")
+			f.git(root, "-c", allowLocal, "submodule", "add", module.workspace.Root, "active")
+			f.git(root, "commit", "-am", "add both modules")
+			item, err := f.service.Create(t.Context(), f.workspace.ID, CreateOptions{
+				ProfileID: testWorktreeProfileID, Name: "Retained modules",
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			f.git(item.Path, "-c", allowLocal, "submodule", "update", "--init")
+			if got := f.git(item.Path, "rev-parse", "--absolute-git-dir"); got != item.GitDir {
+				t.Fatalf("linked Git directory = %q, recorded %q", got, item.GitDir)
+			}
+			privateRoot := root
+			if privateInLink {
+				privateRoot = item.Path
+			}
+			privateCheckout := filepath.Join(privateRoot, "inactive")
+			privateRepo := f.git(privateCheckout, "rev-parse", "--absolute-git-dir")
+			private := f.git(privateCheckout, "-c", "user.name=Compozy Integration",
+				"-c", "user.email=integration@compozy.test", "commit-tree", "HEAD^{tree}",
+				"-p", "HEAD", "-m", "private work")
+			f.git(privateCheckout, "branch", "private", private)
+			f.git(item.Path, "submodule", "deinit", "--", "inactive")
+			if _, err := os.Lstat(filepath.Join(item.Path, "inactive", ".git")); !errors.Is(err, os.ErrNotExist) {
+				t.Fatalf("inactive checkout still has Git metadata: %v", err)
+			}
+			assertFileContent(t, filepath.Join(item.Path, "active", "README.md"), "initial\n")
+			refused, err := f.service.RemoveWithSubmodules(t.Context(), f.workspace.ID, item.ID)
+			if privateInLink {
+				if !errors.Is(err, ErrSafetyCheckFailed) || f.item(item.ID).State != StateReady {
+					t.Fatalf("retained private branch removal = %#v, %v", refused, err)
+				}
+				assertFileContent(t, filepath.Join(item.Path, "active", "README.md"), "initial\n")
+			} else if err != nil || refused != nil || f.item(item.ID).State != StateRemoved {
+				t.Fatalf("unrelated project branch blocked clean checkout removal = %#v, %v", refused, err)
+			}
+			if got := f.git(
+				root,
+				"--git-dir",
+				privateRepo,
+				"--work-tree",
+				root,
+				"rev-parse",
+				"refs/heads/private",
+			); got != private {
+				t.Fatalf("private branch = %s, want %s", got, private)
+			}
+		})
+	}
+
+	t.Run("Should protect hidden changes and private history in nested submodules", func(t *testing.T) {
+		t.Parallel()
+		f := newCleanWorktreeFixture(t)
+		module := newRealGitFixture(t)
+		nested := newRealGitFixture(t)
+		const allowLocal = "protocol.file.allow=always"
+		module.git(module.workspace.Root, "-c", allowLocal, "submodule", "add", nested.workspace.Root, "nested")
+		module.git(module.workspace.Root, "commit", "-am", "add child")
+		f.git(f.workspace.Root, "-c", allowLocal, "submodule", "add", module.workspace.Root, "module")
+		f.git(f.workspace.Root, "commit", "-am", "add parent")
+		item, err := f.service.Create(t.Context(), f.workspace.ID, CreateOptions{
+			ProfileID: testWorktreeProfileID, Name: "Nested submodules",
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		f.git(item.Path, "-c", allowLocal, "submodule", "update", "--init", "--recursive")
+		parent := filepath.Join(item.Path, "module")
+		child := filepath.Join(parent, "nested")
+		f.git(item.Path, "config", "submodule.module.ignore", "all")
+		f.git(parent, "config", "submodule.nested.ignore", "all")
+		f.git(child, "config", "status.showUntrackedFiles", "no")
+		draft := filepath.Join(child, "draft.txt")
+		if err := os.WriteFile(draft, []byte("nested draft"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		refuse := func() {
+			t.Helper()
+			_, err := f.service.RemoveWithSubmodules(t.Context(), f.workspace.ID, item.ID)
+			if !errors.Is(err, ErrSafetyCheckFailed) || f.item(item.ID).State != StateReady {
+				t.Fatalf("protected submodule removal = %v, want a safety refusal and a ready worktree", err)
+			}
+		}
+		refuse()
+		assertFileContent(t, draft, "nested draft")
+		if err := os.Remove(draft); err != nil {
+			t.Fatal(err)
+		}
+		for _, checkout := range []string{item.Path, parent, child} {
+			ignored := filepath.Join(checkout, ".env")
+			if err := os.WriteFile(ignored, []byte("keep local settings"), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			if got := f.git(checkout, "check-ignore", "--", ".env"); got != ".env" {
+				t.Fatalf("check-ignore in %q = %q, want .env", checkout, got)
+			}
+			refuse()
+			assertFileContent(t, ignored, "keep local settings")
+			if err := os.Remove(ignored); err != nil {
+				t.Fatal(err)
+			}
+		}
+		clean, err := f.service.confirmCleanSubmodules(t.Context(), *item, removalMode{forceSubmodules: true})
+		if err != nil || !clean {
+			t.Fatalf("nested checkout after saving ignored files = %t, %v, want clean", clean, err)
+		}
+		// Leave the gitlink checkout unchanged. Only a private branch reaches this commit.
+		private := f.git(child, "-c", "user.name=Compozy Integration", "-c", "user.email=integration@compozy.test",
+			"commit-tree", "HEAD^{tree}", "-p", "HEAD", "-m", "private child work")
+		f.git(child, "branch", "private", private)
+		if status := f.git(child, "status", "--porcelain=v2", "--untracked-files=all"); status != "" {
+			t.Fatalf("private branch changed the checked-out files: %s", status)
+		}
+		refuse()
+		if got := f.git(child, "rev-parse", "refs/heads/private"); got != private {
+			t.Fatalf("private commit = %s, want %s", got, private)
+		}
+		privateRepo := f.git(child, "rev-parse", "--absolute-git-dir")
+		f.git(parent, "submodule", "deinit", "--", "nested")
+		refuse()
+		if got := f.git(
+			parent,
+			"--git-dir",
+			privateRepo,
+			"--work-tree",
+			parent,
+			"rev-parse",
+			"refs/heads/private",
+		); got != private {
+			t.Fatalf("retained nested commit = %s, want %s", got, private)
+		}
 	})
 
 	t.Run("Should tear down external resources before removing the real checkout", func(t *testing.T) {
@@ -570,6 +1115,12 @@ func TestWorktreeLifecycleIntegration(t *testing.T) {
 		if action := exitActionRow(t, plan.Actions, ExitActionOpenPR); !action.Enabled {
 			t.Fatalf("origin/main matches HEAD but source/main does not: %#v", action)
 		}
+		f.git(item.Path, "update-ref", "refs/remotes/source/main", "refs/remotes/source/release")
+		moved, err := f.service.ExitPlan(ctx, f.workspace.ID, item.ID)
+		if err != nil || moved.PRPrefill == nil || moved.PRPrefill.Body != "Parent release" {
+			t.Fatalf("moved parent plan = %#v, %v", moved, err)
+		}
+		f.git(item.Path, "update-ref", "refs/remotes/source/main", parentMain)
 		if _, err := f.service.runExitPR(ctx, *item, plan, ExitActionRequest{Base: "release"}); err != nil {
 			t.Fatal(err)
 		}
@@ -1763,7 +2314,7 @@ func TestWorktreeLifecycleIntegration(t *testing.T) {
 			t.Fatal(err)
 		}
 		if _, _, err := f.service.runFencedRemoval(
-			t.Context(), f.workspace.Root, *item, commonDir, false,
+			t.Context(), f.workspace.Root, *item, commonDir, removalMode{},
 		); !errors.Is(err, ErrRemovalFailed) {
 			t.Fatalf("runFencedRemoval(hidden file) error = %v, want the refusal of Git", err)
 		}
@@ -1965,6 +2516,26 @@ func TestWorktreeLifecycleIntegration(t *testing.T) {
 				t.Fatalf("Remove(%s) = (%#v, %v), want one-commit unpushed refusal", item.Name, refusalResult, err)
 			}
 		}
+		renamedHead := f.git(renamed.Path, "rev-parse", "HEAD")
+		refused, err := f.service.RemoveWithSubmodules(t.Context(), f.workspace.ID, renamed.ID)
+		if !errors.Is(err, ErrUnpushedRequiresForce) || refused == nil || refused.Risk.UnpushedCommits != 1 {
+			t.Fatalf(
+				"submodule confirmation on renamed branch = %#v, %v, want unpublished commit refusal",
+				refused,
+				err,
+			)
+		}
+		if refused, err = f.service.RemoveKeepingBranch(
+			t.Context(),
+			f.workspace.ID,
+			renamed.ID,
+		); err != nil ||
+			refused != nil {
+			t.Fatalf("profile move on renamed branch = %#v, %v", refused, err)
+		}
+		if got := f.git(f.workspace.Root, "rev-parse", "refs/heads/slice-after-rename"); got != renamedHead {
+			t.Fatalf("renamed branch = %q, want unpublished commit %q", got, renamedHead)
+		}
 		assertFileContent(t, filepath.Join(orphaned.Path, "orphaned.txt"), "orphaned.txt\n")
 		refusalResult, err := f.service.Remove(t.Context(), f.workspace.ID, orphaned.ID, true)
 		if err != nil || refusalResult != nil {
@@ -1977,7 +2548,7 @@ func TestWorktreeLifecycleIntegration(t *testing.T) {
 				t.Fatalf("Remove(%s) = (%#v, %v), want success", item.Name, refusalResult, err)
 			}
 		}
-		for _, item := range []*Worktree{merged, orphaned, tagged} {
+		for _, item := range []*Worktree{merged, orphaned, renamed, tagged} {
 			if _, err := os.Stat(item.Path); !errors.Is(err, os.ErrNotExist) {
 				t.Fatalf("Stat(%s) error = %v, want not-exist", item.Name, err)
 			}
@@ -3801,6 +4372,16 @@ func newRealGitFixture(t *testing.T) *realGitFixture {
 	return newRealGitFixtureWithCommit(t, true)
 }
 
+// Keep the ignored .env and setup marker out of tests that need a clean linked checkout.
+func newCleanWorktreeFixture(t *testing.T) *realGitFixture {
+	t.Helper()
+	f := newRealGitFixture(t)
+	f.settings.CopyList = nil
+	f.settings.SetupCommand = ""
+	f.service.Reconfigure(f.settings, f.worktreesRoot)
+	return f
+}
+
 func newRealGitFixtureWithCommit(t *testing.T, withCommit bool) *realGitFixture {
 	t.Helper()
 	runner, err := NewRealGitRunner(10 * time.Second)
@@ -4582,10 +5163,7 @@ func newCloneIntegrationFixture(t *testing.T) (*realGitFixture, *lockedLogBuffer
 	if runtime.GOOS != "darwin" && runtime.GOOS != "linux" {
 		t.Skip("clone path requires macOS or Linux")
 	}
-	f := newRealGitFixture(t)
-	f.settings.CopyList = nil
-	f.settings.SetupCommand = ""
-	f.service.Reconfigure(f.settings, f.worktreesRoot)
+	f := newCleanWorktreeFixture(t)
 	f.service.cloneFile = copyCloneFixture
 	logs := &lockedLogBuffer{}
 	f.service.logger = slog.New(slog.NewJSONHandler(logs, nil))

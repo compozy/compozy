@@ -414,7 +414,8 @@ func TestWindowsPipeRuntime(t *testing.T) { // IT-038
 			t.Fatalf("ReadAll() error = %v", readErr)
 		}
 		exit, waitErr := proc.Wait(t.Context())
-		if waitErr != nil || exit.Code == nil || *exit.Code != 0 || !strings.Contains(string(output), "pipe-ok") {
+		if waitErr != nil || exit.Code == nil || *exit.Code != 0 || !strings.Contains(string(output), "pipe-ok") ||
+			exit.BackgroundProcessesStopped || exit.BackgroundCleanupFailed {
 			t.Fatalf("output = %q exit=%#v error=%v", output, exit, waitErr)
 		}
 		if err := proc.Close(); err != nil {

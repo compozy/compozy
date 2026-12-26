@@ -56,6 +56,9 @@ func (m *Manager) loop() {
 
 // maintain runs the due work of one adapter and returns the time to its next check.
 func (m *Manager) maintain(u *unit) time.Duration {
+	if m.configured != nil && !m.configured(u.adapter.ID) {
+		return checkInterval
+	}
 	m.clean(u, false)
 	wanted := m.wanted() == u.adapter.ID
 	u.mu.Lock()
@@ -121,7 +124,7 @@ func (m *Manager) refresh(ctx context.Context, u *unit) (registryAnswer, error) 
 		u.mu.Unlock()
 		// A rollback holds back the automatic update, not the information.
 		rec.Rejected = ""
-		available, err = m.newest(ctx, u, rec, found, 0)
+		available, err = m.newest(ctx, u, rec, found, 0, false)
 	}
 	if err != nil {
 		err = fmt.Errorf("%w: %w", ErrRegistry, err)
@@ -146,24 +149,34 @@ func (m *Manager) refresh(ctx context.Context, u *unit) (registryAnswer, error) 
 	return found, errors.Join(err, writeErr)
 }
 
-// newest returns the newest candidate that its author did not deprecate.
+// newest considers at most maxReleaseReads candidates. npm can impose a
+// longer minimum age than the daemon. A policy refusal leaves no defect.
 func (m *Manager) newest(
-	ctx context.Context, u *unit, rec record, found registryAnswer, minAge time.Duration,
+	ctx context.Context, u *unit, rec record, found registryAnswer, minAge time.Duration, install bool,
 ) (string, error) {
 	for i, version := range rec.candidates(found, u.adapter.Baseline, m.now(), minAge) {
-		if version == u.adapter.Baseline {
-			return version, nil
-		}
-		if i == maxReleaseReads {
+		if i >= maxReleaseReads {
 			break
 		}
-		deprecated, err := m.npm.deprecated(ctx, u.adapter.Package, version)
-		if err != nil {
-			return "", err
+		if version != u.adapter.Baseline {
+			deprecated, err := m.npm.deprecated(ctx, u.adapter.Package, version)
+			if isReleaseAgeRefusal(err) || deprecated {
+				continue
+			}
+			if err != nil {
+				return "", err
+			}
 		}
-		if !deprecated {
-			return version, nil
+		if install {
+			if _, err := u.receipt(version); err != nil {
+				err = m.install(ctx, u.store, version, backgroundNiceness)
+				if isReleaseAgeRefusal(err) {
+					continue
+				}
+				return version, err
+			}
 		}
+		return version, nil
 	}
 	return "", nil
 }
@@ -177,21 +190,15 @@ func (m *Manager) advance(ctx context.Context, u *unit, found registryAnswer, mi
 		rec.Rejected = ""
 	}
 	u.mu.Unlock()
-	target, err := m.newest(ctx, u, rec, found, minAge)
+	target, err := m.newest(ctx, u, rec, found, minAge, true)
 	if err != nil {
-		return m.fail(u, "", err)
+		if _, defect := errors.AsType[*defectError](err); defect {
+			return m.rejectAttempt(u, target, err, false)
+		}
+		return m.fail(u, target, err)
 	}
 	if target == "" {
 		return nil
-	}
-	if _, err := u.receipt(target); err != nil {
-		if err := m.install(ctx, u.store, target, backgroundNiceness); err != nil {
-			if _, defect := errors.AsType[*defectError](err); defect {
-				return m.rejectAttempt(u, target, err, false)
-			}
-			// The next check tries this version again. The interval limits the retries.
-			return m.fail(u, target, err)
-		}
 	}
 	if err := m.verifyHandshake(ctx, u, target); err != nil {
 		// The host or the configuration can also cause this failure. Only a pass of

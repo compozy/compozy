@@ -499,10 +499,11 @@ func TestTerminalCLIJSONShouldMatchHTTPAcrossProfileSelectors(t *testing.T) { //
 		Capabilities: contract.TerminalCapabilitiesPayload{Interactive: true},
 		CreatedAt:    fixed,
 		Exit: &contract.TerminalExitPayload{
-			Cause:  "signal",
-			Code:   &exitCode,
-			Signal: &exitSignal,
-			At:     fixed.Add(time.Minute),
+			BackgroundProcessesStopped: true,
+			Cause:                      "signal",
+			Code:                       &exitCode,
+			Signal:                     &exitSignal,
+			At:                         fixed.Add(time.Minute),
 		},
 	}
 	journalPayload := contract.TerminalJournalResponse{
@@ -546,7 +547,12 @@ func TestTerminalCLIJSONShouldMatchHTTPAcrossProfileSelectors(t *testing.T) { //
 			writeRemoteCLIJSON(writer, http.StatusOK, WorkspaceDetailRecord{Workspace: WorkspaceRecord{
 				ID: "workspace-a", Name: "workspace-a", RootDir: "/workspace", CreatedAt: fixed, UpdatedAt: fixed,
 			}})
-		case request.Method == http.MethodGet && path == "/api/workspaces/workspace-a/terminals":
+		case request.Method == http.MethodGet && path == "/api/workspaces":
+			writeRemoteCLIJSON(writer, http.StatusOK, map[string][]WorkspaceRecord{
+				"workspaces": {{ID: "workspace-a", Name: "workspace-a", RootDir: "/workspace"}},
+			})
+		case request.Method == http.MethodGet &&
+			(path == "/api/workspaces/workspace-a/terminals" || path == "/api/terminals"):
 			requestMu.Lock()
 			terminalRequests = append(terminalRequests, path+"?"+request.URL.Query().Encode())
 			requestMu.Unlock()
@@ -560,6 +566,11 @@ func TestTerminalCLIJSONShouldMatchHTTPAcrossProfileSelectors(t *testing.T) { //
 			terminalRequests = append(terminalRequests, path+"?"+request.URL.Query().Encode())
 			requestMu.Unlock()
 			writeRemoteCLIJSON(writer, http.StatusOK, contract.TerminalResponse{Terminal: terminalPayload})
+		case request.Method == http.MethodDelete && path == "/api/workspaces/workspace-a/terminals/term-a":
+			if request.URL.Query().Get("include_cleanup") != "true" {
+				t.Errorf("terminal kill did not request cleanup details: %s", request.URL)
+			}
+			writeRemoteCLIJSON(writer, http.StatusOK, contract.TerminalExitResponse{Exit: terminalPayload.Exit})
 		case request.Method == http.MethodGet && path == "/api/workspaces/workspace-a/terminals/journal":
 			requestMu.Lock()
 			terminalRequests = append(terminalRequests, path+"?"+request.URL.Query().Encode())
@@ -587,28 +598,34 @@ func TestTerminalCLIJSONShouldMatchHTTPAcrossProfileSelectors(t *testing.T) { //
 		wantRequest string
 	}{
 		{
+			name:        "list across projects and profiles",
+			args:        []string{"terminal", "list", "--all-workspaces", "--all-profiles", "-o", "json"},
+			wantPayload: contract.TerminalListResponse{Terminals: []contract.TerminalInfoPayload{terminalPayload}},
+			wantRequest: "/api/terminals?all_profiles=true&all_workspaces=true&include_cleanup=true&include_context=true",
+		},
+		{
 			name:        "list with the default profile",
 			args:        []string{"terminal", "list", "--workspace", "workspace-a", "-o", "json"},
 			wantPayload: contract.TerminalListResponse{Terminals: []contract.TerminalInfoPayload{terminalPayload}},
-			wantRequest: "/api/workspaces/workspace-a/terminals?include_context=true&profile=default",
+			wantRequest: "/api/workspaces/workspace-a/terminals?include_cleanup=true&include_context=true&profile=default",
 		},
 		{
 			name:        "list with an explicit profile",
 			args:        []string{"terminal", "list", "--workspace", "workspace-a", "--profile", "work", "-o", "json"},
 			wantPayload: contract.TerminalListResponse{Terminals: []contract.TerminalInfoPayload{terminalPayload}},
-			wantRequest: "/api/workspaces/workspace-a/terminals?include_context=true&profile=work",
+			wantRequest: "/api/workspaces/workspace-a/terminals?include_cleanup=true&include_context=true&profile=work",
 		},
 		{
 			name:        "list across profiles",
 			args:        []string{"terminal", "list", "--workspace", "workspace-a", "--all-profiles", "-o", "json"},
 			wantPayload: contract.TerminalListResponse{Terminals: []contract.TerminalInfoPayload{terminalPayload}},
-			wantRequest: "/api/workspaces/workspace-a/terminals?all_profiles=true&include_context=true",
+			wantRequest: "/api/workspaces/workspace-a/terminals?all_profiles=true&include_cleanup=true&include_context=true",
 		},
 		{
 			name:        "get with the default profile",
 			args:        []string{"terminal", "get", "--workspace", "workspace-a", "term-a", "-o", "json"},
 			wantPayload: contract.TerminalResponse{Terminal: terminalPayload},
-			wantRequest: "/api/workspaces/workspace-a/terminals/term-a?include_context=true&profile=default",
+			wantRequest: "/api/workspaces/workspace-a/terminals/term-a?include_cleanup=true&include_context=true&profile=default",
 		},
 		{
 			name: "get with an explicit profile",
@@ -624,7 +641,7 @@ func TestTerminalCLIJSONShouldMatchHTTPAcrossProfileSelectors(t *testing.T) { //
 				"json",
 			},
 			wantPayload: contract.TerminalResponse{Terminal: terminalPayload},
-			wantRequest: "/api/workspaces/workspace-a/terminals/term-a?include_context=true&profile=work",
+			wantRequest: "/api/workspaces/workspace-a/terminals/term-a?include_cleanup=true&include_context=true&profile=work",
 		},
 		{
 			name:        "journal with the default profile",
@@ -684,6 +701,23 @@ func TestTerminalCLIJSONShouldMatchHTTPAcrossProfileSelectors(t *testing.T) { //
 			}
 		})
 	}
+
+	t.Run("Should preserve the cleanup outcome, signal and code of a terminal kill", func(t *testing.T) {
+		stdout, stderr, err := executeRootCommand(
+			t, deps, "terminal", "kill", "term-a", "--workspace", "workspace-a", "--profile", "work", "-o", "json",
+		)
+		if err != nil {
+			t.Fatalf("terminal kill returned %v, stderr=%s", err, stderr)
+		}
+		var response contract.TerminalExitResponse
+		if err := json.Unmarshal(
+			[]byte(stdout),
+			&response,
+		); err != nil ||
+			!reflect.DeepEqual(response.Exit, terminalPayload.Exit) {
+			t.Fatalf("terminal kill returned %s, error = %v, want %+v", stdout, err, terminalPayload.Exit)
+		}
+	})
 
 	t.Run("Should reject conflicting read selectors with structured JSON", func(t *testing.T) {
 		exit, stdout, stderr := executeRootCommandWithExit(
@@ -781,12 +815,12 @@ func TestTerminalAgentHTTPClientShouldHonorBoundaryContract(t *testing.T) {
 			name:   "Should accept a completed terminal exec response without terminal ownership",
 			method: http.MethodPost,
 			path:   basePath + "/exec",
-			query:  "profile=work+profile",
+			query:  "include_cleanup=true&profile=work+profile",
 			body:   `{"command":"printf","args":["%s","ok"],"cwd":"sub dir","env":{"MODE":"test"},"yield_ms":250,"visible":true,"output":{"max_bytes":1024,"strategy":"head_tail","grep":"warn"}}`,
 			status: http.StatusOK,
 			response: string(mustJSON(t, contract.TerminalExecResponse{
 				ExitCode: &exitCode, Output: "ok", Untrusted: true, DurationMs: 12,
-				CommandID: "command-a",
+				CommandID: "command-a", BackgroundCleanupFailed: true,
 			})),
 			invoke: func(ctx context.Context, client *daemonClient) error {
 				result, err := client.ExecTerminal(ctx, workspaceID, TerminalExecRequest{
@@ -796,7 +830,8 @@ func TestTerminalAgentHTTPClientShouldHonorBoundaryContract(t *testing.T) {
 				})
 				if err == nil && (result.CommandID != "command-a" || result.Output != "ok" ||
 					result.ExitCode == nil || *result.ExitCode != exitCode || result.DurationMs != 12 ||
-					result.TerminalID != nil || result.StillRunning || !result.Untrusted) {
+					result.TerminalID != nil || result.StillRunning || !result.Untrusted ||
+					!result.BackgroundCleanupFailed || result.BackgroundProcessesStopped) {
 					return fmt.Errorf("exec result = %#v, want complete command-a response", result)
 				}
 				return err
@@ -806,7 +841,7 @@ func TestTerminalAgentHTTPClientShouldHonorBoundaryContract(t *testing.T) {
 			name:   "Should require terminal ownership for a running terminal exec response",
 			method: http.MethodPost,
 			path:   basePath + "/exec",
-			query:  "profile=work+profile",
+			query:  "include_cleanup=true&profile=work+profile",
 			body:   `{"command":"sleep","args":["30"],"yield_ms":250,"visible":true}`,
 			status: http.StatusAccepted,
 			response: string(mustJSON(t, contract.TerminalExecResponse{
@@ -827,7 +862,7 @@ func TestTerminalAgentHTTPClientShouldHonorBoundaryContract(t *testing.T) {
 			name:   "Should reject a running terminal exec response without terminal ownership",
 			method: http.MethodPost,
 			path:   basePath + "/exec",
-			query:  "profile=work+profile",
+			query:  "include_cleanup=true&profile=work+profile",
 			body:   `{"command":"sleep","args":["30"],"yield_ms":250,"visible":true}`,
 			status: http.StatusAccepted,
 			response: string(mustJSON(t, contract.TerminalExecResponse{
@@ -844,7 +879,7 @@ func TestTerminalAgentHTTPClientShouldHonorBoundaryContract(t *testing.T) {
 		{
 			name:   "Should open a terminal for the named session",
 			method: http.MethodPost, path: basePath,
-			query: "include_context=true&profile=work+profile&session_id=sess-child",
+			query: "include_cleanup=true&include_context=true&profile=work+profile&session_id=sess-child",
 			body:  `{"shell":"zsh"}`, status: http.StatusCreated,
 			response: string(mustJSON(t, contract.TerminalResponse{Terminal: contract.TerminalInfoPayload{
 				ID: terminalIDPayload,

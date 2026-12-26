@@ -6,6 +6,7 @@
 //   - pinned row location lines truncate project folder, then session folder, then project (#2136);
 //   - OS menubar fits 390 px / 320 px viewports without compressing indicators or clipping controls (#2214);
 //   - Marketplace displays the warning for an input available only in the daemon;
+//   - worktree removal requires consent to the risk of concurrent writes in each language and theme.
 //   - Settings shows the managed provider adapter and its automatic update switch in each language
 //     and theme, and keeps a capture of each for the review.
 // Boundary IN: Web Storybook dev server, preview iframe, Service Worker/MSW, and real Chromium layout.
@@ -54,6 +55,13 @@ const ADAPTER_VIEWS = [
   {
     locale: "pt-BR",
     theme: "dark",
+    state: "Atualização disponível",
+    actions: ["Atualizar para 1.3.0", "Verificar atualizações", "Reverter para 1.1.0"],
+    autoUpdate: "Atualizar adaptadores automaticamente",
+  },
+  {
+    locale: "pt-BR",
+    theme: "light",
     state: "Atualização disponível",
     actions: ["Atualizar para 1.3.0", "Verificar atualizações", "Reverter para 1.1.0"],
     autoUpdate: "Atualizar adaptadores automaticamente",
@@ -399,6 +407,59 @@ test.describe("Web Storybook", () => {
     });
   });
 
+  test.describe("Populated submodules", () => {
+    for (const { locale, theme } of ADAPTER_VIEWS) {
+      test(`requires consent before forced removal in ${locale}, ${theme}`, async ({
+        page,
+      }, testInfo) => {
+        const server = requireStorybook(storybook);
+        await page.addInitScript(value => {
+          window.localStorage.setItem("compozy.locale", value);
+        }, locale);
+        await waitForStoryModule(
+          server,
+          "/src/systems/workspace/components/stories/worktree-dialogs.stories.tsx",
+          "RemoveSubmodules"
+        );
+        const id = "systems-workspace-components-worktreelifecycledialogs--remove-submodules";
+        await page.goto(`${storyURL(server.baseURL, id)}&globals=theme:${theme}`, {
+          waitUntil: "domcontentloaded",
+        });
+        const dialog = page.getByTestId("worktree-remove-dialog");
+        const consent = dialog.getByRole("checkbox", {
+          name:
+            locale === "pt-BR"
+              ? "Parei as gravações e aceito esse risco."
+              : "I stopped all writes and accept this risk.",
+        });
+        const submit = dialog.getByRole("button", {
+          name: locale === "pt-BR" ? "Forçar remoção" : "Force remove",
+          exact: true,
+        });
+        await expect(consent).toBeVisible();
+        await expect(consent).not.toBeChecked();
+        await expect(submit).toBeDisabled();
+        await expect(page.locator("html")).toHaveAttribute("data-theme", theme);
+        await page.evaluate(() => document.fonts.ready);
+        for (const width of [320, 2560]) {
+          await page.setViewportSize({ width, height: 900 });
+          await expect(consent).toBeInViewport({ ratio: 1 });
+          await expect(submit).toBeInViewport({ ratio: 1 });
+          await page.screenshot({
+            animations: "disabled",
+            path: testInfo.outputPath(
+              `language-worktree-submodules-${width}-${locale}-${theme}.png`
+            ),
+          });
+        }
+        await consent.click();
+        await expect(submit).toBeEnabled();
+        await consent.click();
+        await expect(submit).toBeDisabled();
+      });
+    }
+  });
+
   test.describe("Marketplace extension setup", () => {
     for (const locale of ["en", "pt-BR"]) {
       test(`shows the daemon-only input warning in ${locale}`, async ({ page }, testInfo) => {
@@ -468,6 +529,15 @@ test.describe("Web Storybook", () => {
         await waitForStoryModule(server, ADAPTER_STORY_MODULE_PATH, "InspectManagedAdapter");
 
         await openStory(ADAPTER_STORY);
+        const hint = page
+          .getByTestId("provider-detail-summary")
+          .getByText(
+            locale === "pt-BR"
+              ? "A CLI do provedor gerencia o login. Verifique o login para ver o status atual."
+              : "The provider manages sign-in through its CLI. Check sign-in for the current status.",
+            { exact: true }
+          );
+        await expect(hint).toBeVisible();
         const adapter = page.getByTestId("provider-detail-adapter");
         await expect(adapter.getByTestId("provider-detail-adapter-state")).toHaveText(state);
         await expect(adapter.getByText("1.2.0", { exact: true })).toBeVisible();
@@ -479,6 +549,20 @@ test.describe("Web Storybook", () => {
           await expect(action).toBeEnabled();
         }
         await capture("update-available");
+        const packageName = adapter.getByText("@agentclientprotocol/claude-agent-acp", {
+          exact: true,
+        });
+        for (const width of [320, 2560]) {
+          await page.setViewportSize({ width, height: 900 });
+          await hint.scrollIntoViewIfNeeded();
+          await expect(hint).toBeInViewport({ ratio: 1 });
+          await expect(packageName).toBeInViewport({ ratio: 1 });
+          expect(await packageName.evaluate(node => node.scrollWidth <= node.clientWidth + 1)).toBe(
+            true
+          );
+          await capture(`sign-in-${width}`);
+        }
+        await page.setViewportSize({ width: 1440, height: 900 });
 
         await openStory(PROVIDERS_PAGE_STORY);
         const automatic = page.getByRole("switch", { name: autoUpdate, exact: true });

@@ -133,6 +133,7 @@ export type {
   PanelSubmit,
   PanelTab,
   PanelWindow,
+  PartsPatch,
   PatchOp,
   PickFilesEffect,
   ProfileError,

@@ -24,6 +24,13 @@ default branch. With an old local `main`, verify that the commit count and the t
 `origin/main`. Then request a base that does not exist on GitHub. Verify that the error includes the
 reason of GitHub and no credential.
 
+Use a base tree whose root listing exceeds 1 MiB. Put the only template at `.github/PULL_REQUEST_TEMPLATE/nested/review.md`.
+Confirm that the PR dialog contains its text. Add a second template beside the nested directory.
+Confirm that the dialog leaves the body empty.
+Use `.github/team/PULL_REQUEST_TEMPLATE/review.md` as the only template. Verify that the dialog uses it.
+Add another template at `teams/design/Pull_Request_Template/nested/review.txt`. Expect an empty body unless the provider selects one explicitly.
+Live walk pending.
+
 ## Compare a fork with its parent
 
 1. Use a fork as `origin`. Configure the parent as `source` with a Git `insteadOf` alias.
@@ -32,6 +39,7 @@ reason of GitHub and no credential.
    Prepare the plan without `source/main`. Verify that Open PR reports an unavailable comparison.
    Verify that the plan omits the fork template. Fetch `source/main`.
 4. Prepare the exit plan. Verify that Open PR is available and uses the template from `source/main`.
+   Update the template on the parent and fetch the new commit. Verify the next plan shows the revised template.
 5. Track `source/release` without a recorded merge base. Verify the plan targets `release` and reads its template.
 6. Make a commit and push. Verify only the fork receives it and the tracked base remains `source/release`.
 7. Override the base. Verify the PR uses the specified parent branch and its template.

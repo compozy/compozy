@@ -461,3 +461,6 @@ Existing behavior outside this change:
 2. Commit on the lead branch and retry the same member. Verify the original base commit.
 3. Repeat without a retry. Verify that recovery releases the slot after a safe rollback.
 4. Repeat with a new commit on the member branch. Verify that recovery keeps the branch and reports the incomplete rollback.
+5. Initialize a submodule in a failed member checkout. Retry creation, then request removal. Verify both operations preserve the checkout.
+6. Commit locally in that submodule. Restore the recorded submodule commit and deinitialize the submodule. Repeat both operations.
+7. Verify recovery preserves the unpublished commit, the member branch and the original reservation.

@@ -8,6 +8,8 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/compozy/compozy/internal/diagnostics"
+
 	"github.com/compozy/compozy/internal/browser"
 	"github.com/compozy/compozy/internal/browser/driver/desktoprelay"
 	"github.com/compozy/compozy/internal/hooks"
@@ -223,7 +225,16 @@ func (s *browserRelaySession) handleNotices(ctx context.Context) {
 					continue
 				}
 				if err := s.applyNotice(ctx, b, e); err != nil {
-					slog.WarnContext(ctx, "Cannot apply a desktop browser event.", "tab_id", e.TabID, "event", e.Type)
+					slog.WarnContext(
+						ctx,
+						"Cannot apply a desktop browser event.",
+						"tab_id",
+						e.TabID,
+						"event",
+						e.Type,
+						"cause",
+						diagnostics.FailureReason(err),
+					)
 				}
 			}
 		}

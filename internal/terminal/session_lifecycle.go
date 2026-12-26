@@ -22,7 +22,14 @@ func (s *session) waitProcess(outputDone <-chan struct{}) {
 		}
 		<-outputDone
 	}
-	exit := Exit{Cause: ptyExit.Cause, Code: ptyExit.Code, Signal: ptyExit.Signal, At: s.manager.now()}
+	exit := Exit{
+		BackgroundCleanupFailed:    ptyExit.BackgroundCleanupFailed,
+		BackgroundProcessesStopped: ptyExit.BackgroundProcessesStopped,
+		Cause:                      ptyExit.Cause,
+		Code:                       ptyExit.Code,
+		Signal:                     ptyExit.Signal,
+		At:                         s.manager.now(),
+	}
 	if waitErr != nil {
 		s.manager.logger.Warn("terminal: wait process", "terminal_id", s.info.ID, "error", waitErr)
 		if exit.Cause == "" {

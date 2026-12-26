@@ -47,9 +47,11 @@ type ProcSpec struct {
 }
 
 type Exit struct {
-	Cause  string
-	Code   *int
-	Signal *string
+	BackgroundCleanupFailed    bool
+	BackgroundProcessesStopped bool
+	Cause                      string
+	Code                       *int
+	Signal                     *string
 }
 
 type RedactedWriteResult struct {

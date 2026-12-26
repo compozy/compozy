@@ -65,9 +65,18 @@ O CompozyOS captura o diretório de trabalho da sessão. Se a sessão começar a
 
 A primeira captura em um repositório copia os arquivos dos commits para o armazenamento de snapshots. Em um repositório grande, essa cópia pode demorar mais que o limite de tempo da captura. Nesse caso, ela continua em segundo plano, e seus prompts não esperam por ela. Até a cópia terminar, os novos checkpoints ficam sem snapshot de arquivos: `file_state` é `failed` e `unavailable_reason` é `capture_timeout`. Ainda é possível restaurar a conversa.
 
+Após um timeout, o daemon limita a 500 ms cada nova tentativa de captura inicial nesse checkout.
+O limite configurado volta a valer após uma captura bem-sucedida ou 30 segundos.
+O daemon conclui a tentativa antes que o provider possa alterar arquivos.
+Ele registra o fim do turno em segundo plano. O próximo turno espera esse registro.
+
 - A restauração preserva o HEAD do Git, o índice, as branches, os stashes e os commits. Ela não desfaz um push, uma gravação no banco de dados, uma solicitação de rede nem outros efeitos externos.
 - Arquivos ignorados na captura ou na restauração continuam protegidos. Repositórios aninhados e caminhos ignorados, inclusive arquivos não rastreados grandes demais, permanecem protegidos mesmo que a regra de exclusão ou o tamanho do arquivo mude. O arquivo global de exclusão do Git pode ser um link simbólico para um arquivo comum. Se o daemon não conseguir ler esse arquivo com segurança, por exemplo porque o link está quebrado, ele pula a captura de arquivos. Se a restauração não for segura, escolha **Somente conversa**.
-- O diretório atual deve corresponder ao checkout original. Outra sessão no mesmo diretório, em um diretório pai ou em um subdiretório pode impedir a restauração. Isso inclui processos que gravaram antes e processos que continuam ativos após o arquivamento da sessão. Uma worktree isolada evita a maioria dos conflitos.
+- O diretório atual deve corresponder ao checkout original. Outra sessão no mesmo diretório, em um diretório pai ou em um subdiretório pode impedir a restauração. Isso inclui processos que gravaram antes e processos que continuam ativos após o arquivamento da sessão. Uma sessão arquivada e inativa, por si só, não impede a restauração. Um processo em segundo plano da sessão de destino impede a restauração mesmo se mudar de diretório. Um processo independente no diretório pai não impede a restauração.
+- Pare os programas externos que podem editar o checkout, inclusive os que são executados em um diretório pai.
+  O daemon verifica cada caminho restaurado antes de alterar a conversa. Ele não pode bloquear gravações externas.
+  Se essa verificação falhar, o daemon preserva a conversa e o snapshot de segurança. Inspecione o checkout antes de tentar novamente.
+- Se outra sessão puder gravar no mesmo checkout durante a captura, o CompozyOS não cria o snapshot de arquivos. O checkpoint indica `shared_workspace`. Você ainda pode restaurar a conversa. Use uma worktree separada para edições simultâneas.
 - O escopo do usuário (`@user`), os diretórios fora do Git e os ambientes sem suporte ao Git permitem restaurar apenas a conversa. Mensagens anteriores à ativação das capturas, capturas com falha e snapshots removidos também continuam válidos para restaurar a conversa. Uma mensagem posterior de um lote ou uma orientação enviada durante o turno não tem uma referência própria (`mid_turn_boundary`).
 
 Confira `file_state` e `unavailable_reason` no checkpoint. Até um snapshot com status `ready` exige uma prévia atual. Se `file_restore_eligible` for falso, leia `file_restore_ineligible_reason`. Um checkout compartilhado retorna `shared_workspace`. O campo `conflicting_sessions` lista apenas as sessões que você pode ler. O campo `has_hidden_conflicts` indica outros conflitos sem revelar as identidades.
