@@ -42,6 +42,7 @@ type tombstone struct {
 
 // Service is the daemon-owned terminal domain authority.
 type Service struct {
+	credentials          CredentialLeaser
 	sessionWriteGuard    func(context.Context, string) (context.Context, func(), error)
 	pty                  terminalpty.PTY
 	workspaces           WorkspaceResolver

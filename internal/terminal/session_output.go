@@ -6,6 +6,7 @@ import (
 	"errors"
 	"io"
 	"slices"
+	"time"
 
 	terminalvt "github.com/compozy/compozy/internal/terminal/vt"
 	terminalwire "github.com/compozy/compozy/internal/terminal/wire"
@@ -17,6 +18,8 @@ func (s *session) readOutput() {
 	reads := make(chan outputRead, 1)
 	go readProcessOutput(s.ctx, s.proc.Reader(), reads)
 	coalescer := newOutputCoalescer(s.acceptOutput)
+	var deadline <-chan time.Time
+	var timer *time.Timer
 	answersDeviceQueries := s.Info().Mode == ModePTY
 	for {
 		select {
@@ -29,6 +32,26 @@ func (s *session) readOutput() {
 				final := s.filter.Flush()
 				filtered.DisplayBytes = append(filtered.DisplayBytes, final.DisplayBytes...)
 				filtered.MarkerFacts = append(filtered.MarkerFacts, final.MarkerFacts...)
+			}
+			if secrets := s.secrets.Load(); secrets != nil {
+				for i := range filtered.MarkerFacts {
+					fact := &filtered.MarkerFacts[i]
+					fact.Command = secrets.field(fact.Command)
+					fact.Cwd = secrets.field(fact.Cwd)
+				}
+				var held bool
+				filtered.DisplayBytes, held = secrets.filter(filtered.DisplayBytes, read.err != nil)
+				if held && deadline == nil {
+					if timer == nil {
+						timer = time.NewTimer(credentialHold)
+					} else {
+						timer.Reset(credentialHold)
+					}
+					deadline = timer.C
+				} else if !held && deadline != nil {
+					timer.Stop()
+					deadline = nil
+				}
 			}
 			if len(filtered.MarkerFacts) > 0 {
 				s.consumeMarkerFacts(filtered.MarkerFacts)
@@ -45,6 +68,11 @@ func (s *session) readOutput() {
 				s.markReaderEnded()
 				return
 			}
+		case <-deadline:
+			deadline = nil
+			data, _ := s.secrets.Load().filter(nil, true)
+			coalescer.Push(data)
+			coalescer.Flush()
 		case <-coalescer.Ready():
 			coalescer.Flush()
 		}
@@ -185,6 +213,9 @@ func (s *session) acceptFilteredOutput() {
 }
 
 func (s *session) programTitleChanged(title string) {
+	if secrets := s.secrets.Load(); secrets != nil {
+		title = secrets.field(title)
+	}
 	if title == "" {
 		return
 	}

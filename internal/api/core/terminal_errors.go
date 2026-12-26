@@ -7,6 +7,7 @@ import (
 	"net/http"
 
 	"github.com/compozy/compozy/internal/api/contract"
+	"github.com/compozy/compozy/internal/credential"
 	terminalpkg "github.com/compozy/compozy/internal/terminal"
 	"github.com/compozy/compozy/internal/windowmanager"
 	"github.com/gin-gonic/gin"
@@ -35,6 +36,12 @@ func terminalRequestError(err error) error {
 }
 
 func (h *BaseHandlers) respondTerminalError(c *gin.Context, err error) {
+	if typed, ok := errors.AsType[*credential.Error](err); ok {
+		c.AbortWithStatusJSON(FailureStatus(c, typed.Status, err), gin.H{"error": gin.H{
+			"code": typed.Code, "message": terminalpkg.CredentialMessage(typed), "details": typed.Details,
+		}})
+		return
+	}
 	if isProfileDomainError(err) {
 		h.respondTerminalProfileError(c, err)
 		return

@@ -18,14 +18,15 @@ import (
 const defaultTerminalExecYield = 10 * time.Second
 
 type TerminalExecRequest struct {
-	Worktree string                  `json:"worktree,omitempty"`
-	Command  string                  `json:"command"`
-	Args     []string                `json:"args,omitempty"`
-	Cwd      string                  `json:"cwd,omitempty"`
-	Env      map[string]string       `json:"env,omitempty"`
-	YieldMs  int                     `json:"yield_ms,omitzero"`
-	Visible  bool                    `json:"visible,omitzero"`
-	Output   terminalpkg.OutputShape `json:"output"`
+	Credentials []contract.CredentialBinding `json:"credentials,omitempty"`
+	Worktree    string                       `json:"worktree,omitempty"`
+	Command     string                       `json:"command"`
+	Args        []string                     `json:"args,omitempty"`
+	Cwd         string                       `json:"cwd,omitempty"`
+	Env         map[string]string            `json:"env,omitempty"`
+	YieldMs     int                          `json:"yield_ms,omitzero"`
+	Visible     bool                         `json:"visible,omitzero"`
+	Output      terminalpkg.OutputShape      `json:"output"`
 }
 
 type TerminalReadOptions struct {
@@ -80,6 +81,12 @@ func (c *daemonClient) ExecTerminal(
 ) (terminalpkg.ExecResult, error) {
 	var response contract.TerminalExecResponse
 	yield := cmp.Or(time.Duration(request.YieldMs)*time.Millisecond, defaultTerminalExecYield)
+	if request.Credentials != nil {
+		if len(request.Credentials) == 0 {
+			return terminalpkg.ExecResult{}, terminalBindingError()
+		}
+		yield += terminalCredentialWait
+	}
 	if err := c.doJSONWithWait(
 		ctx, yield, http.MethodPost, terminalClientPath(workspace)+"/exec", terminalCleanupQuery(),
 		terminalExecRequestContract(request), &response,
@@ -177,7 +184,7 @@ func (c *daemonClient) AnswerTerminalInputRequest(
 		http.MethodPost,
 		path,
 		nil,
-		contract.TerminalAnswerInputRequest{Input: string(input)},
+		map[string]string{"input": string(input)},
 		&response,
 	); err != nil {
 		return 0, false, err

@@ -25,6 +25,7 @@ import (
 
 	"github.com/compozy/compozy/internal/workspaceaccess"
 
+	"github.com/compozy/compozy/internal/credential"
 	"github.com/compozy/compozy/internal/procutil"
 	"github.com/compozy/compozy/internal/redact"
 	"github.com/compozy/compozy/internal/store"
@@ -6250,6 +6251,72 @@ func TestTerminalWatch(t *testing.T) {
 		}
 	})
 
+	// IT-008. The receipt follows bytes written, even when the request disappears.
+	for _, tc := range []struct {
+		name  string
+		count int
+		want  credential.ReceiptOutcome
+	}{
+		{"Should release the claim after zero bytes", 0, credential.NotStarted},
+		{"Should consume the claim after a partial answer", 2, credential.Delivered},
+		{"Should consume the claim after a lost resolution", -1, credential.Delivered},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			m, target, proc, clock, _ := setup(t)
+			lease := &terminalLeaseStub{manager: m, binding: credential.Binding{Prompt: true}}
+			m.credentials = lease
+			req := detectHidden(t, m, target, proc, clock)
+			ref := credential.Ref("op://test/login/password")
+			answer := func() error {
+				_, err := target.AnswerInput(t.Context(), testAgentActor(), req.ID, InputAnswer{Credential: &ref})
+				return err
+			}
+			var err error
+			switch tc.count {
+			case 0:
+				proc.blockWrites(nil, nil, io.ErrClosedPipe)
+				err = answer()
+			case 2:
+				proc.failNextWriteAfter(tc.count, io.ErrClosedPipe)
+				err = answer()
+			default:
+				started, release, done := make(chan struct{}), make(chan struct{}), make(chan error, 1)
+				proc.blockWrites(started, release, nil)
+				go func() { done <- answer() }()
+				<-started
+				lost := InputOutcome{Outcome: InputResolutionOutcomeSuperseded, Redacted: true}
+				m.inputs.mu.Lock()
+				pending := m.inputs.resolveLocked(m.inputs.pending[req.ID], lost, testAgentActor(), "")
+				m.inputs.mu.Unlock()
+				m.inputs.finishResolution(pending, lost)
+				close(release)
+				err = <-done
+			}
+			if err == nil || lease.receipt.Outcome != tc.want {
+				t.Fatalf("unexpected receipt %q", lease.receipt.Outcome)
+			}
+			if tc.count < 0 && proc.inputString() != lease.Values()[0].Value.Reveal()+"\n" {
+				t.Fatal("lost resolution did not follow a full write")
+			}
+		})
+	}
+	t.Run("Should reject a credential for a visible question", func(t *testing.T) {
+		t.Parallel()
+		m, target, proc, clock, _ := setup(t)
+		proc.setForeground(42)
+		emitPrompt(t, target, proc, "\r\nOverwrite the file? [y/N] ", "Overwrite the file? [y/N]")
+		tick(t, m, clock, visiblePromptQuiet)
+		m.SessionRunEnded(t.Context(), "workspace-a", "profile-a", "session-child", "run-a", 1)
+		tick(t, m, clock, activityWatchPeriod)
+		req := waitForInputRequests(t, m, "workspace-a", scope, 1)[0]
+		ref := credential.Ref("op://test/login/password")
+		_, err := target.AnswerInput(t.Context(), testAgentActor(), req.ID, InputAnswer{Credential: &ref})
+		if !errors.Is(err, credential.ErrPromptVisible) || proc.inputString() != "" {
+			t.Fatal("visible prompt accepted a credential")
+		}
+	})
+
 	t.Run("Should ask again after a wrong hidden answer", func(t *testing.T) {
 		t.Parallel()
 		manager, target, proc, clock, events := setup(t)
@@ -6604,4 +6671,250 @@ func waitForInput(t *testing.T, proc *fakeProc, want string) {
 		}
 		time.Sleep(5 * time.Millisecond)
 	}
+}
+
+type terminalLeaseStub struct {
+	manager *Service
+	binding credential.Binding
+	once    string
+	receipt credential.Receipt
+}
+
+func (l *terminalLeaseStub) ResolveUse(
+	ctx context.Context,
+	c credential.Caller,
+	d credential.Destination,
+	_ []credential.FieldBinding,
+) (credential.Use, []credential.Field, credential.Prompt, error) {
+	var prompt credential.Prompt
+	var err error
+	if d.TerminalID != "" {
+		prompt, err = l.manager.CredentialPrompt(ctx, c, d.TerminalID)
+	}
+	return credential.Use{
+		SessionID: c.SessionID,
+		Terminal:  d.TerminalID,
+		Input:     prompt.InputRequestID,
+	}, nil, prompt, err
+}
+func (l *terminalLeaseStub) Lease(_ context.Context, use credential.Use) (credential.Lease, error) {
+	if l.once != "" && l.once != use.Input {
+		return nil, credential.ErrUseMismatch
+	}
+	return l, nil
+}
+func (l *terminalLeaseStub) Values() []credential.BoundSecret {
+	return []credential.BoundSecret{{Binding: l.binding, Value: credential.NewSecret("714803")}}
+}
+func (*terminalLeaseStub) Start(context.Context) error { return nil }
+func (l *terminalLeaseStub) Finish(_ context.Context, r credential.Receipt) error {
+	l.receipt = r
+	return nil
+}
+
+// IT-008. The second prompt has a new identity even in the same foreground process.
+func TestCredentialPromptIdentity(t *testing.T) {
+	t.Parallel()
+	if runtime.GOOS == "windows" {
+		t.Skip("requires POSIX termios")
+	}
+	ctx, cancel := context.WithTimeout(t.Context(), 15*time.Second)
+	defer cancel()
+	bus := NewNotifier(nil)
+	prompts := make(chan InputRequestID, 4)
+	bus.Observe(func(_ context.Context, e Event) {
+		if e.Kind == EventKindInputRequested && e.Detail != nil && e.Detail.Redacted {
+			prompts <- e.Detail.RequestID
+		}
+	})
+	next := func() InputRequestID {
+		select {
+		case id := <-prompts:
+			return id
+		case <-ctx.Done():
+			t.Fatal("no hidden prompt")
+			return ""
+		}
+	}
+	l := &terminalLeaseStub{binding: credential.Binding{Prompt: true}}
+	m, _, _ := newTestManager(
+		t,
+		DefaultSettings(),
+		WithPTY(terminalpty.New()),
+		WithCredentialLeaser(l),
+		WithNotifier(bus),
+	)
+	l.manager = m
+	if err := m.Start(ctx); err != nil {
+		t.Fatal(err)
+	}
+	actor := testAgentActor()
+	result, err := m.Exec(
+		ctx,
+		ExecRequest{
+			WS:       "workspace-a",
+			Actor:    actor,
+			Approval: "approved_once",
+			Visible:  true,
+			YieldMs:  250,
+			Command:  "/bin/sh",
+			Args: []string{
+				"-c",
+				"stty -echo; printf 'Password: '; IFS= read -r a; test -n \"$a\" || exit 1; printf '\\nPassword: '; IFS= read -r b; stty echo; test \"$a\" = \"$b\"",
+			},
+		},
+	)
+	if err != nil || result.TerminalID == nil {
+		t.Fatalf("start PTY: %v", err)
+	}
+	h, err := m.Handle(ctx, "workspace-a", actor.ProfileID, *result.TerminalID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ref := credential.Ref("op://test/login/password")
+	answer := InputAnswer{Credential: &ref}
+	first := next()
+	peer := actor
+	peer.SessionID = "other"
+	if _, err := h.AnswerInput(ctx, peer, first, answer); !errors.Is(err, credential.ErrPromptMissing) {
+		t.Fatal("peer saw a prompt")
+	}
+	l.once = string(first)
+	if out, err := h.AnswerInput(
+		ctx,
+		actor,
+		first,
+		answer,
+	); err != nil || !out.Redacted || out.DeliveredBytes != 0 ||
+		out.Length != 0 {
+		t.Fatalf("first delivery: %v", err)
+	}
+	second := next()
+	if _, err := h.AnswerInput(ctx, actor, second, answer); !errors.Is(err, credential.ErrUseMismatch) {
+		t.Fatal("reused a prompt approval")
+	}
+	l.once = ""
+	if _, err := h.AnswerInput(ctx, actor, "", answer); err != nil || l.receipt.Outcome != credential.Delivered {
+		t.Fatalf("session delivery: %v", err)
+	}
+	exited, err := h.Wait(ctx, WaitCondition{Until: "exit"})
+	if err != nil || exited.ExitCode == nil || *exited.ExitCode != 0 {
+		t.Fatal("the PTY did not receive both answers")
+	}
+}
+
+type blockedCredentialPipe struct {
+	*fakeProc
+	unblock func()
+}
+
+func (p *blockedCredentialPipe) CloseInput() error { p.unblock(); return nil }
+
+func TestCredentialProcessDelivery(t *testing.T) {
+	t.Parallel()
+	t.Run("Should close blocked stdin after thirty seconds", func(t *testing.T) {
+		t.Parallel()
+		synctest.Test(t, func(t *testing.T) {
+			m, _, _ := newTestManager(t, DefaultSettings())
+			started, release := make(chan struct{}), make(chan struct{})
+			p := &blockedCredentialPipe{fakeProc: newFakeProc(1002), unblock: sync.OnceFunc(func() { close(release) })}
+			p.blockWrites(started, release, io.ErrClosedPipe)
+			l := &terminalLeaseStub{}
+			item := &session{
+				ctx:     t.Context(),
+				manager: m,
+				proc:    p,
+				stdin: &credentialDelivery{
+					lease:   l,
+					input:   l.Values()[0].Value,
+					receipt: credential.Receipt{Outcome: credential.Delivered},
+				},
+			}
+			done := item.startCredentialInput()
+			<-started
+			time.Sleep(30*time.Second - time.Millisecond)
+			select {
+			case <-done:
+				t.Fatal("early stdin close")
+			default:
+			}
+			time.Sleep(time.Millisecond)
+			synctest.Wait()
+			select {
+			case <-done:
+			default:
+				t.Fatal("stdin writer did not stop")
+			}
+			if l.receipt.Outcome != credential.Delivered || l.receipt.ErrorCode == "" {
+				t.Fatal("missing incomplete stdin receipt")
+			}
+			if err := p.Close(); err != nil {
+				t.Fatal(err)
+			}
+		})
+	})
+
+	t.Run("Should distinguish creation from a preflight failure and an unknown outcome", func(t *testing.T) {
+		t.Parallel()
+		m, _, _ := newTestManager(t, DefaultSettings())
+		_, err := terminalpty.New().Start(t.Context(), ProcSpec{Mode: terminalpty.ModePipe})
+		if fact, ok := errors.AsType[*terminalpty.StartError](err); !ok || fact.Started {
+			t.Fatal("missing preflight fact")
+		}
+		for _, tc := range []struct {
+			failure error
+			want    credential.ReceiptOutcome
+		}{
+			{err, credential.NotStarted},
+			{fmt.Errorf("observe: %w", &terminalpty.StartError{Started: true, Err: io.ErrUnexpectedEOF}), credential.Delivered},
+			{io.ErrUnexpectedEOF, credential.Unknown},
+		} {
+			l := &terminalLeaseStub{}
+			d := &credentialDelivery{lease: l, filter: &credentialFilter{}}
+			d.startFailure(t.Context(), m, tc.failure)
+			if l.receipt.Outcome != tc.want || l.receipt.ErrorCode == "" {
+				t.Fatalf("receipt = %q, want %q", l.receipt.Outcome, tc.want)
+			}
+		}
+	})
+	t.Run("Should consume the approval if registration fails after creation", func(t *testing.T) {
+		t.Parallel()
+		l := &terminalLeaseStub{binding: credential.Binding{Env: "KEY"}}
+		m, starter, _ := newTestManager(t, DefaultSettings(), WithCredentialLeaser(l))
+		failure := errors.New("registration failed")
+		m.registerProcess = func(context.Context, toolruntime.RegisterConfig) (processCheckpoint, error) { return nil, failure }
+		_, err := m.Exec(
+			t.Context(),
+			ExecRequest{
+				WS:          "workspace-a",
+				Actor:       testAgentActor(),
+				Approval:    "approved_once",
+				Command:     "sh",
+				Credentials: []credential.FieldBinding{{Ref: "op://test/login/password", Env: "KEY"}},
+			},
+		)
+		if !errors.Is(err, failure) || l.receipt.Outcome != credential.Delivered ||
+			starter.latest().spec.Env["KEY"] != l.Values()[0].Value.Reveal() {
+			t.Fatal("incorrect delivery after process creation")
+		}
+	})
+	t.Run("Should refuse reserved names and conflicting destinations", func(t *testing.T) {
+		t.Parallel()
+		for _, key := range []string{"PATH", "HOME", "SHELL", "BROWSER", "LD_A", "DYLD_A", "COMPOZY_A", "9VAR", "A=B", "EXISTING"} {
+			req := ExecRequest{
+				Env:         map[string]string{"EXISTING": "plain"},
+				Credentials: []credential.FieldBinding{{Env: key, Ref: "op://test/login/password"}},
+			}
+			if !errors.Is(validateCredentialBindings(req), credential.ErrBindingInvalid) {
+				t.Errorf("accepted %q", key)
+			}
+		}
+		req := ExecRequest{
+			Env:         map[string]string{"Key": "plain"},
+			Credentials: []credential.FieldBinding{{Env: "KEY", Ref: "op://test/login/password"}},
+		}
+		if (validateCredentialBindings(req) != nil) != (runtime.GOOS == "windows") {
+			t.Fatal("incorrect platform comparison")
+		}
+	})
 }

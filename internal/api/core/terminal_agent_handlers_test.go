@@ -9,7 +9,10 @@ import (
 	"testing"
 	"time"
 
+	"github.com/compozy/compozy/internal/agentidentity"
 	"github.com/compozy/compozy/internal/api/contract"
+	"github.com/compozy/compozy/internal/apptoken"
+	"github.com/compozy/compozy/internal/session"
 	"github.com/compozy/compozy/internal/store"
 	terminalpkg "github.com/compozy/compozy/internal/terminal"
 	"github.com/compozy/compozy/internal/testutil"
@@ -140,8 +143,8 @@ func TestTerminalJournalOutput(t *testing.T) {
 func TestTerminalAgentHandlersShouldExecuteEveryUnregisteredBody(t *testing.T) { // IT-009, IT-029, IT-034, IT-037
 	t.Parallel()
 	gin.SetMode(gin.TestMode)
-	handle := &terminalAgentHandleStub{
-		pending: &terminalpkg.PendingInputRequest{ID: "input-a", Redacted: true}}
+	handle := &terminalAgentHandleStub{terminalHandleStub: terminalHandleStub{
+		pending: &terminalpkg.PendingInputRequest{ID: "input-a", Redacted: true}}}
 	journal := &terminalAgentJournalStub{}
 	manager := &terminalAgentManagerStub{terminalManagerStub: terminalManagerStub{}, handle: handle, journal: journal}
 	provider := &terminalProviderStub{Manager: manager}
@@ -623,4 +626,114 @@ func (h *terminalContextHandleStub) Wait(
 		}, nil
 	}
 	return &terminalpkg.WaitResult{Reason: "still_running", Screen: "term-a", InputPending: true}, nil
+}
+
+// IT-007, IT-008. Both transports enforce session identity before credential delivery.
+func TestTerminalCredentialCallers(t *testing.T) {
+	t.Parallel()
+	for _, transport := range []string{"httpapi", "udsapi"} {
+		t.Run(transport, func(t *testing.T) {
+			t.Parallel()
+			handle := terminalHandleStub{
+				pending: &terminalpkg.PendingInputRequest{ID: "input-a"},
+				answer:  &terminalpkg.InputOutcome{Outcome: "answered"},
+			}
+			manager := &terminalAgentManagerStub{handle: &terminalAgentHandleStub{terminalHandleStub: handle}}
+			provider := &terminalProviderStub{Manager: manager}
+			sessions := sessionManagerStub{
+				status: func(_ context.Context, id string) (*session.Info, error) {
+					return &session.Info{
+						ID:          id,
+						State:       session.StateActive,
+						ProfileID:   store.DefaultProfileID,
+						WorkspaceID: "workspace-a",
+						AgentName:   "coder",
+					}, nil
+				},
+				activePromptRun: func(_ context.Context, id string) (session.PromptRunIdentity, error) {
+					return session.PromptRunIdentity{
+						WorkspaceID: "workspace-a",
+						ProfileID:   store.DefaultProfileID,
+						SessionID:   id,
+						RunID:       "run-a",
+						Generation:  1,
+					}, nil
+				},
+			}
+			workspaces := workspaceResolveServiceStub{
+				resolve: func(_ context.Context, id string) (workspacepkg.ResolvedWorkspace, error) {
+					return workspacepkg.ResolvedWorkspace{ID: id, WorkspaceID: id}, nil
+				},
+			}
+			h := NewBaseHandlers(
+				&BaseHandlerConfig{
+					TransportName: transport,
+					Terminal:      provider,
+					Sessions:      sessions,
+					Workspaces:    workspaces,
+				},
+			)
+			router := gin.New()
+			router.POST("/api/workspaces/:workspace_id/terminals/exec", h.ExecTerminal)
+			router.POST(
+				"/api/workspaces/:workspace_id/terminals/:id/input-requests/:request_id/answer",
+				h.AnswerTerminalInputRequest,
+			)
+			post := func(ctx context.Context, path, body string, agent bool) *httptest.ResponseRecorder {
+				req := httptest.NewRequestWithContext(
+					ctx,
+					http.MethodPost,
+					"/api/workspaces/workspace-a/terminals/"+path,
+					strings.NewReader(body),
+				)
+				req.Header.Set("Content-Type", "application/json")
+				if agent {
+					req.Header.Set(agentidentity.HeaderSessionID, "session-a")
+					req.Header.Set(agentidentity.HeaderAgent, "coder")
+				}
+				res := httptest.NewRecorder()
+				router.ServeHTTP(res, req)
+				return res
+			}
+			const answer = "term-a/input-requests/input-a/answer"
+			ctx := testutil.Context(t)
+			for _, caller := range []context.Context{ctx, ContextWithAppToken(ctx, apptoken.Token{})} {
+				for _, tc := range []struct{ path, body string }{
+					{"exec", "{\"command\":\"tool\",\"credentials\":[{\"env\":\"KEY\",\"ref\":\"op://a/b/c\"}]}"},
+					{answer, "{\"credential\":{\"ref\":\"op://a/b/c\"}}"},
+				} {
+					assertTerminalResponseCode(
+						t,
+						post(caller, tc.path, tc.body, false),
+						http.StatusBadRequest,
+						"credential_session_required",
+					)
+				}
+			}
+
+			exec := post(
+				ctx,
+				"exec",
+				"{\"command\":\"tool\",\"credentials\":[{\"ref\":\"op://a/b/c\",\"env\":\"KEY\"}]}",
+				true,
+			)
+			if exec.Code != http.StatusAccepted || len(manager.exec.Credentials) != 1 ||
+				manager.exec.Credentials[0].Env != "KEY" ||
+				manager.exec.Actor.SessionID != "session-a" {
+				t.Fatalf("session exec: %d %s", exec.Code, exec.Body)
+			}
+			res := post(ctx, answer, "{\"credential\":{\"ref\":\"op://a/b/c\"}}", true)
+			if res.Code != http.StatusOK || !strings.Contains(res.Body.String(), "\"delivered\":true") ||
+				!strings.Contains(res.Body.String(), "\"redacted\":true") ||
+				strings.Contains(res.Body.String(), "delivered_bytes") {
+				t.Fatalf("credential answer: %s", res.Body)
+			}
+			mixed := post(ctx, answer, "{\"input\":\"\",\"credential\":{\"ref\":\"op://a/b/c\"}}", true)
+			assertTerminalResponseCode(t, mixed, http.StatusBadRequest, "credential_binding_invalid")
+			plain := post(ctx, answer, "{\"input\":\"\"}", false)
+			if plain.Code != http.StatusOK || !strings.Contains(plain.Body.String(), "\"delivered_bytes\":0") {
+				t.Fatalf("plain answer: %s", plain.Body.String())
+			}
+		})
+	}
 }
