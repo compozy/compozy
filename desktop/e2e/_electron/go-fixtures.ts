@@ -122,9 +122,23 @@ export async function installRuntimeFixture(outputPath: string, version: string)
     "-X github.com/compozy/compozy/internal/version.BuildDate=2026-08-16T00:00:00Z",
     "-X github.com/compozy/compozy/internal/version.MinAppVersion=0.0.0",
   ].join(" ");
+  // The version-skew fixture needs the earlier Forge manifest. Typed inputs require 0.7.9.
+  const overlay =
+    version === "0.3.0-beta.1"
+      ? ["-overlay=desktop/e2e/fixtures/runtime-0.3.0-beta.1/overlay.json"]
+      : [];
   const cached = await ensureCachedGoBinary(
     `compozy-${version}`,
-    target => ["build", "-trimpath", "-ldflags", ldflags, "-o", target, "./cmd/compozy"],
+    target => [
+      "build",
+      ...overlay,
+      "-trimpath",
+      "-ldflags",
+      ldflags,
+      "-o",
+      target,
+      "./cmd/compozy",
+    ],
     `Runtime fixture (${version})`
   );
   await copyExecutable(cached, outputPath);

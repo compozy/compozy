@@ -1,0 +1,5 @@
+{
+    "Replace": {
+        "extensions/forge/github/extension.json": "desktop/e2e/fixtures/runtime-0.3.0-beta.1/forge-github.json"
+    }
+}
