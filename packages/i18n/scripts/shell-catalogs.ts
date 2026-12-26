@@ -34,7 +34,7 @@ function shellSource(file: string) {
 
 function shellKeys() {
   const keys = new Set<string>();
-  for (const path of readdirSync(source, { recursive: true })) {
+  for (const path of readdirSync(source, { encoding: "utf8", recursive: true })) {
     if (!shellSource(path.replaceAll("\\", "/"))) continue;
     const text = readFileSync(join(source, path), "utf8");
     if (!text.includes("@compozy/i18n/messages/")) continue;
