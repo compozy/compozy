@@ -118,3 +118,11 @@ export function nativeSpeechSynthesis(): SpeechSynthesis | null {
     return null;
   }
 }
+
+/** Capture the current renderer locale for each newly started playback. */
+export function nativeSpeechEngine(locale: string): SpeechEngine | null {
+  const synth = nativeSpeechSynthesis();
+  return synth
+    ? createNativeSpeechEngine(synth, text => new SpeechSynthesisUtterance(text), locale)
+    : null;
+}

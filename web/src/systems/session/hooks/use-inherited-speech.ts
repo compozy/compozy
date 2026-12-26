@@ -31,4 +31,5 @@ export function useGuardInheritedSpeech(
       return;
     if (!available || (messageIds && !messageIds.includes(key.messageId))) sessionSpeech.stop(key);
   }, [available, context, key, messageIds, sourceSessionId]);
+  return available ? context : null;
 }

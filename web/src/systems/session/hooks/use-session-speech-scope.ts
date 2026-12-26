@@ -1,0 +1,60 @@
+import { use, useId, useLayoutEffect, useMemo } from "react";
+import { useSelector } from "@xstate/store-react";
+
+import { useCurrentComputerId } from "@/hooks/use-current-computer-id";
+import { onAccountScopeEvicted } from "@/lib/computer-scope";
+import { useSessionSpeechDevice } from "./use-session-speech-device";
+import { sessionSpeech } from "../lib/session-speech-coordinator";
+import { SpeechContext } from "../lib/session-speech-context";
+import { sameSpeechScope } from "../lib/session-speech-types";
+import {
+  SessionTransportContext,
+  SessionTranscriptHasOlderContext,
+  SessionTranscriptMessagesContext,
+  SessionTranscriptStatusContext,
+} from "../lib/session-transcript-thread-context-value";
+
+/** Owner lifetime is the pane, not the virtualized message row. */
+export function useSessionSpeechScope(sessionId: string, workspaceId: string) {
+  const computerId = useCurrentComputerId();
+  const ownerId = useId();
+  const scope = useMemo(
+    () => ({ ownerId, computerId, workspaceId, sessionId }),
+    [ownerId, computerId, workspaceId, sessionId]
+  );
+  const device = useSessionSpeechDevice();
+  const value = useMemo(() => ({ scope, device }), [scope, device]);
+  const resetAt = use(SessionTransportContext)?.historyReset?.at;
+  useLayoutEffect(() => {
+    if (resetAt !== undefined) sessionSpeech.stopScope(scope);
+  }, [resetAt, scope]);
+  useLayoutEffect(() => {
+    const stop = () => sessionSpeech.stopScope(scope);
+    const unregister = onAccountScopeEvicted(stop);
+    window.addEventListener("pagehide", stop);
+    return () => {
+      unregister();
+      window.removeEventListener("pagehide", stop);
+      stop();
+    };
+  }, [scope]);
+  return value;
+}
+
+export function useSpeechHistoryGuard() {
+  const context = use(SpeechContext);
+  const messages = use(SessionTranscriptMessagesContext);
+  const hasOlder = use(SessionTranscriptHasOlderContext);
+  const status = use(SessionTranscriptStatusContext);
+  const key = useSelector(sessionSpeech.store, snapshot => snapshot.context.key);
+  useLayoutEffect(() => {
+    if (!context || !key || !sameSpeechScope(key, context.scope) || key.sourceSessionId) return;
+    // A bounded page window may evict the playing message while it still exists.
+    // Only a complete history can establish absence; transport resets stop the scope separately.
+    if (
+      status === "error" ||
+      (hasOlder === false && messages && !messages.some(message => message.id === key.messageId))
+    )
+      sessionSpeech.stop(key);
+  }, [context, hasOlder, key, messages, status]);
+}

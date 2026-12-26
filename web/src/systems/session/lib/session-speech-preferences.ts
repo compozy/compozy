@@ -11,6 +11,17 @@ export const DEFAULT_SPEECH_PREFERENCES: SpeechPreferences = {
   language: null,
   rate: 1,
 };
+function validLanguage(value: unknown): string | null {
+  if (typeof value !== "string" || !/^[a-z]{2,8}(?:-[a-z0-9]{1,8})*$/i.test(value)) return null;
+  try {
+    // Reject structurally invalid tags before they can reach Intl.Segmenter.
+    Intl.getCanonicalLocales(value);
+    return value;
+  } catch {
+    return null;
+  }
+}
+
 export function normalizeSpeechPreferences(value: unknown): SpeechPreferences {
   if (!value || typeof value !== "object" || !("version" in value) || value.version !== 1)
     return DEFAULT_SPEECH_PREFERENCES;
@@ -21,11 +32,7 @@ export function normalizeSpeechPreferences(value: unknown): SpeechPreferences {
       typeof candidate.voiceURI === "string" && candidate.voiceURI.length > 0
         ? candidate.voiceURI
         : null,
-    language:
-      typeof candidate.language === "string" &&
-      /^[a-z]{2,8}(?:-[a-z0-9]{1,8})*$/i.test(candidate.language)
-        ? candidate.language
-        : null,
+    language: validLanguage(candidate.language),
     rate: SPEECH_RATES.find(rate => rate === candidate.rate) ?? 1,
   };
 }
@@ -33,7 +40,11 @@ export const speechPreferences = createStore({
   context: DEFAULT_SPEECH_PREFERENCES,
   on: { changed: (_context, event: { preferences: SpeechPreferences }) => event.preferences },
 });
+let hydrated = false;
+
 export function loadSpeechPreferences() {
+  if (hydrated) return;
+  hydrated = true;
   try {
     const value = window.localStorage.getItem(STORAGE_KEY);
     if (value)
@@ -45,6 +56,7 @@ export function loadSpeechPreferences() {
   }
 }
 export function saveSpeechPreferences(patch: Partial<SpeechPreferences>) {
+  loadSpeechPreferences();
   const preferences = normalizeSpeechPreferences({
     ...speechPreferences.getSnapshot().context,
     ...patch,

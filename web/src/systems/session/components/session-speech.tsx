@@ -3,25 +3,14 @@ import { useLocale } from "@compozy/i18n/react";
 import { Button, toast } from "@compozy/ui";
 import { Volume2, VolumeOff } from "@compozy/ui/icons";
 import { useSelector } from "@xstate/store-react";
-import { use, useId, useLayoutEffect, useMemo, type ReactNode } from "react";
+import { use, useMemo, type ReactNode } from "react";
 
-import { useCurrentComputerId } from "@/hooks/use-current-computer-id";
-import { onAccountScopeEvicted } from "@/lib/computer-scope";
-import { useSessionSpeechDevice } from "../hooks/use-session-speech-device";
+import { useSessionSpeechScope, useSpeechHistoryGuard } from "../hooks/use-session-speech-scope";
 import { sessionSpeech } from "../lib/session-speech-coordinator";
 import { SpeechContext, SessionSpeechSourceContext } from "../lib/session-speech-context";
-import {
-  createNativeSpeechEngine,
-  nativeSpeechSynthesis,
-  selectLocalSpeechVoice,
-} from "../lib/session-speech-native";
+import { nativeSpeechEngine, selectLocalSpeechVoice } from "../lib/session-speech-native";
 import { extractSpeechText, segmentSpeechText } from "../lib/session-speech-text";
 import { sameSpeechKey, sameSpeechScope, type SpeechKey } from "../lib/session-speech-types";
-import {
-  SessionTranscriptMessagesContext,
-  SessionTranscriptStatusContext,
-  SessionTransportContext,
-} from "../lib/session-transcript-thread-context-value";
 import { SessionSpeechControlsView } from "./session-speech-controls-view";
 
 /** Owner lifetime is the pane, not the virtualized message row. */
@@ -34,28 +23,7 @@ export function SessionSpeechScope({
   workspaceId: string;
   children: ReactNode;
 }) {
-  const computerId = useCurrentComputerId();
-  const ownerId = useId();
-  const scope = useMemo(
-    () => ({ ownerId, computerId, workspaceId, sessionId }),
-    [ownerId, computerId, workspaceId, sessionId]
-  );
-  const device = useSessionSpeechDevice();
-  const value = useMemo(() => ({ scope, device }), [scope, device]);
-  const resetAt = use(SessionTransportContext)?.historyReset?.at;
-  useLayoutEffect(() => {
-    if (resetAt !== undefined) sessionSpeech.stopScope(scope);
-  }, [resetAt, scope]);
-  useLayoutEffect(() => {
-    const stop = () => sessionSpeech.stopScope(scope);
-    const unregister = onAccountScopeEvicted(stop);
-    window.addEventListener("pagehide", stop);
-    return () => {
-      unregister();
-      window.removeEventListener("pagehide", stop);
-      stop();
-    };
-  }, [scope]);
+  const value = useSessionSpeechScope(sessionId, workspaceId);
   return (
     <SpeechContext value={value}>
       <SpeechHistoryGuard />
@@ -65,15 +33,7 @@ export function SessionSpeechScope({
 }
 
 function SpeechHistoryGuard() {
-  const context = use(SpeechContext);
-  const messages = use(SessionTranscriptMessagesContext);
-  const status = use(SessionTranscriptStatusContext);
-  const key = useSelector(sessionSpeech.store, snapshot => snapshot.context.key);
-  useLayoutEffect(() => {
-    if (!context || !key || !sameSpeechScope(key, context.scope) || key.sourceSessionId) return;
-    if (status === "error" || (messages && !messages.some(message => message.id === key.messageId)))
-      sessionSpeech.stop(key);
-  }, [context, key, messages, status]);
+  useSpeechHistoryGuard();
   return null;
 }
 
@@ -108,14 +68,11 @@ export function SessionSpeechAction({
           ? m.web_chat_speech_read_aloud({}, { locale })
           : m.web_chat_speech_unavailable({}, { locale });
   const start = () => {
-    const synth = nativeSpeechSynthesis();
-    if (!synth) return;
+    const engine = nativeSpeechEngine(locale);
+    if (!engine) return;
     try {
       const segments = segmentSpeechText(text, device.preferences.language || locale);
-      sessionSpeech.start(
-        { key, segments, preferences: device.preferences },
-        createNativeSpeechEngine(synth, value => new SpeechSynthesisUtterance(value), locale)
-      );
+      sessionSpeech.start({ key, segments, preferences: device.preferences }, engine);
     } catch {
       toast.error(m.web_chat_speech_too_long({}, { locale }));
     }
@@ -144,10 +101,16 @@ export function SessionSpeechAction({
 }
 
 export function SessionSpeechControls() {
+  const locale = useLocale();
   const context = use(SpeechContext);
   const state = useSelector(sessionSpeech.store, snapshot => snapshot.context);
   const key = state.key;
   if (!context || !key || !sameSpeechScope(key, context.scope)) return null;
+  const replay = () => {
+    const engine = nativeSpeechEngine(locale);
+    if (engine) sessionSpeech.replay(key, context.device.preferences, engine);
+    else toast.error(m.web_chat_speech_unavailable({}, { locale }));
+  };
   return (
     <SessionSpeechControlsView
       phase={state.phase}
@@ -155,7 +118,7 @@ export function SessionSpeechControls() {
       onPause={() => sessionSpeech.pause(key)}
       onResume={() => sessionSpeech.resume(key)}
       onStop={() => sessionSpeech.stop(key)}
-      onReplay={() => sessionSpeech.replay(key)}
+      onReplay={replay}
     />
   );
 }

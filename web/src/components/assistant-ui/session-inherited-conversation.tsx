@@ -13,7 +13,10 @@ import {
 import { SessionFilePathLinksProvider } from "@/systems/session/components/session-file-path-links-provider";
 import { SessionRuntimeRenderProvider } from "@/systems/session/lib/session-runtime-render-context";
 import { SessionThreadReadOnlyProvider } from "./session-thread-read-only-provider";
-import { SessionSpeechSourceContext } from "@/systems/session/lib/session-speech-context";
+import {
+  SpeechContext,
+  SessionSpeechSourceContext,
+} from "@/systems/session/lib/session-speech-context";
 import { useGuardInheritedSpeech } from "@/systems/session/hooks/use-inherited-speech";
 
 type MessageComponents = ComponentProps<typeof ThreadPrimitive.Unstable_MessageById>["components"];
@@ -213,9 +216,11 @@ function InheritedBody({
 }) {
   const locale = useLocale();
 
-  useGuardInheritedSpeech(
+  const speechContext = useGuardInheritedSpeech(
     sourceSessionId,
-    transcript.status !== "error" && transcript.status !== "unavailable",
+    transcript.status !== "error" &&
+      transcript.status !== "unavailable" &&
+      !(transcript.status === "ready" && transcript.olderUnavailable),
     transcript.status === "ready" ? transcript.messages.map(message => message.id) : undefined
   );
 
@@ -247,19 +252,21 @@ function InheritedBody({
         {/* A path written in the source session opens against that session's root. */}
         <SessionFilePathLinksProvider>
           <SessionThreadReadOnlyProvider readOnly>
-            <SessionSpeechSourceContext value={sourceSessionId}>
-              <ReadonlyThreadProvider messages={transcript.messages}>
-                <div data-testid={`session-inherited-messages${testSuffix}`}>
-                  {transcript.messages.map(message => (
-                    <ThreadPrimitive.Unstable_MessageById
-                      components={messageComponents}
-                      key={message.id}
-                      messageId={message.id}
-                    />
-                  ))}
-                </div>
-              </ReadonlyThreadProvider>
-            </SessionSpeechSourceContext>
+            <SpeechContext value={speechContext}>
+              <SessionSpeechSourceContext value={sourceSessionId}>
+                <ReadonlyThreadProvider messages={transcript.messages}>
+                  <div data-testid={`session-inherited-messages${testSuffix}`}>
+                    {transcript.messages.map(message => (
+                      <ThreadPrimitive.Unstable_MessageById
+                        components={messageComponents}
+                        key={message.id}
+                        messageId={message.id}
+                      />
+                    ))}
+                  </div>
+                </ReadonlyThreadProvider>
+              </SessionSpeechSourceContext>
+            </SpeechContext>
           </SessionThreadReadOnlyProvider>
         </SessionFilePathLinksProvider>
       </SessionRuntimeRenderProvider>

@@ -51,7 +51,7 @@ export function SessionSpeechControlsView({
       className="flex flex-wrap items-center gap-1.5 text-transcript-meta text-muted-foreground"
       data-testid="session-speech-controls"
     >
-      <span role={phase === "error" ? "alert" : "status"}>{status}</span>
+      <span role="status">{status}</span>
       <Button
         aria-label={label}
         title={label}

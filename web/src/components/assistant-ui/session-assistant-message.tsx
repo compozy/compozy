@@ -8,6 +8,7 @@ import { cn } from "@/lib/utils";
 import { Marker } from "@compozy/ui";
 import { GOAL_FAILURE_MARKER } from "@/systems/session/lib/session-goal-chat-transport";
 import { SessionSentReplies } from "@/systems/session/components/session-messages/session-sent-replies";
+import { SessionSpeechSourceContext } from "@/systems/session/lib/session-speech-context";
 import { assistantMessageHasContent } from "@/systems/session/lib/session-thinking-state";
 import {
   SessionActiveTurnContext,
@@ -73,6 +74,7 @@ export function AssistantMessage() {
   } = useAssistantMessagePlacement();
   const activeTurnId = use(SessionActiveTurnContext);
   const threadRunning = use(SessionThreadRunningContext);
+  const inheritedSource = use(SessionSpeechSourceContext);
   const hasContent = useAuiState(state => assistantMessageHasContent(state.message.content));
   const isRunning = useAuiState(state => {
     const status = state.message.status;
@@ -118,7 +120,9 @@ export function AssistantMessage() {
             align="start"
             copyLabel={m.web_chat_copy_message({}, { locale })}
             testId="assistant-message-actions"
-            speechEligible={!isActiveTail && !isSteerReceiptOnly}
+            speechEligible={
+              !isRunning && !isSteerReceiptOnly && (inheritedSource !== null || !isActiveTail)
+            }
           />
         ) : null}
       </div>

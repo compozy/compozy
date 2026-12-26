@@ -2,6 +2,12 @@ import { fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { SessionSpeechAction, SessionSpeechControls, SessionSpeechScope } from "../session-speech";
+import { SpeechContext, SessionSpeechSourceContext } from "../../lib/session-speech-context";
+import { useGuardInheritedSpeech } from "../../hooks/use-inherited-speech";
+import {
+  SessionTranscriptHasOlderContext,
+  SessionTranscriptMessagesContext,
+} from "../../lib/session-transcript-thread-context-value";
 import { sessionSpeech } from "../../lib/session-speech-coordinator";
 
 function installSpeech(localService: boolean) {
@@ -42,6 +48,36 @@ function Pane({
   );
 }
 
+function WindowedPane({ hasOlder, showRow }: { hasOlder: boolean; showRow: boolean }) {
+  return (
+    <SessionTranscriptHasOlderContext value={hasOlder}>
+      <SessionTranscriptMessagesContext value={[]}>
+        <Pane showRow={showRow} />
+      </SessionTranscriptMessagesContext>
+    </SessionTranscriptHasOlderContext>
+  );
+}
+
+function CachedInheritedResponse({ available }: { available: boolean }) {
+  const context = useGuardInheritedSpeech("source-session", available, ["inherited"]);
+  return (
+    <SpeechContext value={context}>
+      <SessionSpeechSourceContext value="source-session">
+        <SessionSpeechAction messageId="inherited" content="Inherited text." />
+      </SessionSpeechSourceContext>
+    </SpeechContext>
+  );
+}
+
+function InheritedPane({ available }: { available: boolean }) {
+  return (
+    <SessionSpeechScope sessionId="session" workspaceId="workspace">
+      <CachedInheritedResponse available={available} />
+      <SessionSpeechControls />
+    </SessionSpeechScope>
+  );
+}
+
 afterEach(() => {
   sessionSpeech.dispose();
   vi.unstubAllGlobals();
@@ -69,9 +105,32 @@ describe("session read aloud surface", () => {
     expect(screen.queryByTestId("session-speech-controls")).not.toBeInTheDocument();
   });
 
+  it("continues when an older page leaves the cache, but stops when complete history proves absence", () => {
+    const synth = installSpeech(true);
+    const view = render(<WindowedPane hasOlder showRow />);
+    fireEvent.click(screen.getByTestId("assistant-message-read-aloud"));
+    view.rerender(<WindowedPane hasOlder showRow={false} />);
+    expect(synth.cancel).not.toHaveBeenCalled();
+    expect(screen.getByTestId("session-speech-controls")).toBeInTheDocument();
+    view.rerender(<WindowedPane hasOlder={false} showRow={false} />);
+    expect(synth.cancel).toHaveBeenCalledOnce();
+    expect(screen.queryByTestId("session-speech-controls")).not.toBeInTheDocument();
+  });
+
+  it("revokes cached inherited speech without removing the displayed history", () => {
+    const synth = installSpeech(true);
+    const view = render(<InheritedPane available />);
+    fireEvent.click(screen.getByTestId("assistant-message-read-aloud"));
+    expect(sessionSpeech.store.getSnapshot().context.key?.sourceSessionId).toBe("source-session");
+    view.rerender(<InheritedPane available={false} />);
+    expect(synth.cancel).toHaveBeenCalledOnce();
+    expect(screen.queryByTestId("assistant-message-read-aloud")).not.toBeInTheDocument();
+    expect(screen.queryByTestId("session-speech-controls")).not.toBeInTheDocument();
+  });
+
   it("offers no action for code-only content and disables speech when only remote voices exist", () => {
     const synth = installSpeech(false);
-    const view = render(<Pane content="```sh\nls\n```" />);
+    const view = render(<Pane content={"```sh\nls\n```"} />);
     expect(screen.queryByTestId("assistant-message-read-aloud")).not.toBeInTheDocument();
     view.rerender(<Pane />);
     expect(screen.getByTestId("assistant-message-read-aloud")).toBeDisabled();

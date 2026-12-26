@@ -11,10 +11,32 @@ describe("assistant speech text", () => {
       { type: "text", text: "# Hello **world**. [Docs](https://secret.test)\n\n`identifier`" },
       {
         type: "text",
-        text: "```js\nprivateCode()\n```\n\n![secret](image.png)\n\n<div>hidden</div>",
+        text: "\n\n```js\nprivateCode()\n```\n\n![secret](image.png)\n\n<div>hidden</div>",
       },
     ]);
     expect(text).toBe("Hello world. Docs\n\nidentifier");
+  });
+
+  it("reassembles fragments inside words and fenced code across invisible events", () => {
+    expect(
+      extractSpeechText([
+        { type: "text", text: "Hel" },
+        { type: "data-compozy-event", data: { type: "runtime_progress" } },
+        { type: "text", text: "lo.\n\n``" },
+        { type: "text", text: "`sh\nprivateCode()\n`" },
+        { type: "text", text: "``\n\nDone." },
+      ])
+    ).toBe("Hello.\n\nDone.");
+  });
+
+  it("keeps a separate Markdown block across visible work without reading tool text", () => {
+    expect(
+      extractSpeechText([
+        { type: "text", text: "Before." },
+        { type: "reasoning", text: "private reasoning" },
+        { type: "text", text: "After." },
+      ])
+    ).toBe("Before.\n\nAfter.");
   });
 
   it("does not turn a non-text or code-only answer into speech", () => {

@@ -2,10 +2,11 @@ import remarkGfm from "remark-gfm";
 import remarkParse from "remark-parse";
 import { unified } from "unified";
 import { isAgentEventPayload } from "@compozy/client-core";
+import { deriveSessionRows } from "@/components/assistant-ui/session-timeline.logic";
 
 import { isSessionErrorEvent } from "./runtime-activity-notice";
 import type { SpeechSegment } from "./session-speech-types";
-import { isRecord } from "./timeline-message-parts";
+import { isRecord, toTimelineParts } from "./timeline-message-parts";
 
 const parser = unified().use(remarkParse).use(remarkGfm);
 const MAX_SEGMENT = 600;
@@ -67,20 +68,14 @@ export function speechMessageHasFailure(content: unknown): boolean {
 /** Only typed, visible assistant text is passed to this extractor by the message action. */
 export function extractSpeechText(content: unknown): string {
   if (speechMessageHasFailure(content)) return "";
+  // Use the transcript's own projection to preserve split words, Markdown fences,
+  // and boundaries at rendered tool/reasoning rows while skipping invisible receipts.
   const parts =
     typeof content === "string"
       ? [content]
-      : Array.isArray(content)
-        ? content.flatMap((part: unknown) => {
-            if (!isRecord(part) || part.type !== "text" || typeof part.text !== "string") return [];
-            const provider = isRecord(part.providerMetadata)
-              ? part.providerMetadata.compozy
-              : undefined;
-            if (part.parentToolCallId || (isRecord(provider) && provider.parentToolCallId))
-              return [];
-            return [part.text];
-          })
-        : [];
+      : deriveSessionRows(toTimelineParts({ content })).flatMap(row =>
+          row.kind === "text" && !row.part.parentToolCallId ? [row.part.text] : []
+        );
   const chunks: string[] = [];
   for (const part of parts) {
     const text = prose(parser.parse(part)).trim();

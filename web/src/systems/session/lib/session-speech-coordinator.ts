@@ -9,6 +9,7 @@ import {
   type SpeechJob,
   type SpeechKey,
   type SpeechPhase,
+  type SpeechPreferences,
   type SpeechScope,
 } from "./session-speech-types";
 
@@ -132,9 +133,9 @@ export class SpeechCoordinator {
       run.attempt?.handle?.resume();
     }
   }
-  replay(key: SpeechKey) {
+  replay(key: SpeechKey, preferences: SpeechPreferences, engine: SpeechEngine) {
     const run = this.run;
-    if (run && sameSpeechKey(run.job.key, key)) this.start(run.job, run.engine);
+    if (run && sameSpeechKey(run.job.key, key)) this.start({ ...run.job, preferences }, engine);
   }
   stop(key: SpeechKey) {
     if (this.run && sameSpeechKey(this.run.job.key, key)) this.dispose();

@@ -1,7 +1,13 @@
 import { describe, expect, it, vi } from "vitest";
 
 import { SpeechCoordinator } from "../session-speech-coordinator";
-import type { SpeechCallbacks, SpeechEngine, SpeechJob, SpeechKey } from "../session-speech-types";
+import type {
+  SpeechCallbacks,
+  SpeechEngine,
+  SpeechJob,
+  SpeechKey,
+  SpeechPreferences,
+} from "../session-speech-types";
 
 const key: SpeechKey = {
   ownerId: "pane-1",
@@ -25,15 +31,16 @@ function job(messageId = "a", ownerId = "pane-1"): SpeechJob {
 function fakeEngine() {
   const calls: {
     events: SpeechCallbacks;
+    preferences: SpeechPreferences;
     signal: AbortSignal;
     pause: ReturnType<typeof vi.fn>;
     resume: ReturnType<typeof vi.fn>;
     stop: ReturnType<typeof vi.fn>;
   }[] = [];
   const engine: SpeechEngine = {
-    startSegment: (_segment, _prefs, signal, events) => {
+    startSegment: (_segment, preferences, signal, events) => {
       const handle = { pause: vi.fn(), resume: vi.fn(), stop: vi.fn() };
-      calls.push({ events, signal, ...handle });
+      calls.push({ events, preferences, signal, ...handle });
       return handle;
     },
   };
@@ -54,8 +61,14 @@ describe("shared speech coordinator", () => {
     calls[1]!.events.onEnded();
     await Promise.resolve();
     expect(player.store.getSnapshot().context.phase).toBe("ended");
-    player.replay(key);
-    expect(calls).toHaveLength(3);
+    const updated = { ...job().preferences, voiceURI: "new-voice", language: "pt-BR", rate: 1.25 };
+    const replay = fakeEngine();
+    player.replay(key, updated, replay.engine);
+    expect(calls).toHaveLength(2);
+    expect(replay.calls).toHaveLength(1);
+    expect(calls[0]!.preferences).toEqual(job().preferences);
+    expect(calls[1]!.preferences).toEqual(job().preferences);
+    expect(replay.calls[0]!.preferences).toEqual(updated);
     expect(player.store.getSnapshot().context.segmentIndex).toBe(0);
     player.dispose();
   });
