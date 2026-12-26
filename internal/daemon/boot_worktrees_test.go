@@ -1755,11 +1755,12 @@ func TestSessionPullRequestAdapters(t *testing.T) {
 			branch.OriginOnly = false
 			source.status.PRURL = upstream + pull
 			parent, err := reader.RefreshBranch(ctx, branch)
-			if err != nil || parent.PullRequest == nil || parent.PullRequest.URL != upstream+pull ||
-				len(
-					source.remotes,
-				) != 2 || !slices.Equal(source.remotes[1], []string{origin + ".git", upstream + ".git"}) {
-				t.Fatalf("parent lookup = %+v, %v, remotes = %v", parent, err, source.remotes)
+			if err != nil || parent.PullRequest == nil || parent.PullRequest.URL != upstream+pull {
+				t.Fatalf("parent lookup = %+v, %v", parent, err)
+			}
+			wantRemotes := []string{origin + ".git", upstream + ".git"}
+			if len(source.remotes) != 2 || !slices.Equal(source.remotes[1], wantRemotes) {
+				t.Fatalf("parent remotes = %v, want %v on the second call", source.remotes, wantRemotes)
 			}
 			assertRetained := func(label string) {
 				t.Helper()
@@ -1775,13 +1776,17 @@ func TestSessionPullRequestAdapters(t *testing.T) {
 					reader.PullRequests(ctx, keys), reader.PullRequestsWithRefresh(ctx, keys, nil),
 				} {
 					saved, other := views[key], views[branch]
-					if saved.CanonicalOrigin != canonical || saved.PullRequest == nil || saved.PullRequest.URL != renamedURL ||
-						!saved.Lookup.Stale ||
-						saved.PullRequest.Checks.Passed != 3 ||
-						other.PullRequest == nil ||
-						other.PullRequest.URL != upstream+pull ||
-						len(source.remotes) != calls {
-						t.Fatalf("%s: cached projections = %+v, requests = %v", label, views, source.remotes)
+					if saved.CanonicalOrigin != canonical || saved.PullRequest == nil || !saved.Lookup.Stale {
+						t.Fatalf("%s: cached origin = %+v", label, saved)
+					}
+					if saved.PullRequest.URL != renamedURL || saved.PullRequest.Checks.Passed != 3 {
+						t.Fatalf("%s: cached origin PR = %+v", label, saved.PullRequest)
+					}
+					if other.PullRequest == nil || other.PullRequest.URL != upstream+pull {
+						t.Fatalf("%s: cached parent = %+v", label, other)
+					}
+					if len(source.remotes) != calls {
+						t.Fatalf("%s: cached reads triggered a lookup, requests = %v", label, source.remotes)
 					}
 				}
 			}
