@@ -166,7 +166,7 @@ func (h *BaseHandlers) createCredential(c *gin.Context) {
 	if r.Created {
 		status = 201
 	}
-	c.JSON(status, contract.CreateCredentialResponse{Request: new(h.credentialPayload(c, r, true))})
+	c.JSON(status, contract.CreateCredentialResponse{Request: new(h.credentialPayload(c, r, false))})
 }
 func (h *BaseHandlers) credentialRequest(c *gin.Context) {
 	cancel := strings.HasSuffix(c.FullPath(), "/cancel")
@@ -197,7 +197,7 @@ func (h *BaseHandlers) credentialRequest(c *gin.Context) {
 		RespondCredentialError(c, err)
 		return
 	}
-	c.JSON(200, contract.CredentialRequestResponse{Request: h.credentialPayload(c, r, true)})
+	c.JSON(200, contract.CredentialRequestResponse{Request: h.credentialPayload(c, r, read)})
 }
 
 func (h *BaseHandlers) credentialFilter(c *gin.Context, agent bool) (credential.Filter, bool) {
@@ -206,6 +206,11 @@ func (h *BaseHandlers) credentialFilter(c *gin.Context, agent bool) (credential.
 		return credential.Filter{}, false
 	}
 	f := credential.Filter{Session: c.Query("session"), Status: c.Query("status"), Limit: 100}
+	if caller.SessionID != "" &&
+		(c.Query("all_profiles") == "true" || f.Session != "" && f.Session != caller.SessionID) {
+		RespondCredentialError(c, credential.ErrNotFound)
+		return f, false
+	}
 	if actor.Kind != remoteproto.DeviceKindMobile {
 		scope, err := h.resolveProfileReadScope(c)
 		if err != nil {
@@ -215,7 +220,7 @@ func (h *BaseHandlers) credentialFilter(c *gin.Context, agent bool) (credential.
 		f.Profile = scope.ProfileID
 	}
 	if caller.SessionID != "" {
-		if (f.Session != "" && f.Session != caller.SessionID) || f.Profile != caller.ProfileID {
+		if f.Profile != caller.ProfileID {
 			RespondCredentialError(c, credential.ErrNotFound)
 			return f, false
 		}
@@ -247,9 +252,6 @@ func (h *BaseHandlers) credentialRequests(c *gin.Context) {
 	f, ok := h.credentialFilter(c, true)
 	if !ok {
 		return
-	}
-	if f.Status == "" {
-		f.Status = "pending"
 	}
 	rows, recent, err := h.Credentials.List(c.Request.Context(), f)
 	if err != nil {

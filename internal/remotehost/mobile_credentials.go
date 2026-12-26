@@ -37,7 +37,18 @@ func (h *Host) CredentialDeviceAllowed(id remoteproto.DeviceID) bool {
 	if run == nil {
 		return false
 	}
-	snapshot := run.sessions.Snapshot()
+	return run.sessions.CredentialDeviceAllowed(id)
+}
+
+// Approval runs under the global writer. Snapshot reconciliation also needs that writer,
+// so read the published admission state without acquiring the reconciliation lock.
+func (s *Sessions) CredentialDeviceAllowed(id remoteproto.DeviceID) bool {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	if s.admission.blocked {
+		return false
+	}
+	snapshot := s.admission.snapshot
 	return snapshot.Linked && slices.ContainsFunc(snapshot.Devices, func(d remoteproto.SnapshotDevice) bool {
 		return d.DeviceID == id && len(d.JKTs) > 0 && slices.Contains(d.Scopes, remoteproto.ScopeSessions)
 	})

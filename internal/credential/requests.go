@@ -107,7 +107,7 @@ func (e *Engine) Request(ctx context.Context, c Caller, in RequestInput) (Reques
 	computer := e.opts.ComputerName()
 	err = e.transact(ctx, func(tx Transaction, now time.Time) error {
 		s, err := tx.Session(c.SessionID)
-		if err != nil || s.Ended || s.Caller != c {
+		if err != nil || !s.Active || s.Ended || s.Caller != c {
 			return ErrSessionRequired
 		}
 		rev, err := tx.SourceID(c.ProfileID)

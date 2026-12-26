@@ -77,6 +77,9 @@ func (e *Engine) Publish(ctx context.Context, change Change) {
 }
 
 func (e *Engine) Sweep(ctx context.Context, boot bool, input string) (time.Time, error) {
+	if !boot && input == "" {
+		e.retry(ctx)
+	}
 	var next time.Time
 	var changes []Change
 	err := e.transact(ctx, func(tx Transaction, now time.Time) error {
@@ -139,7 +142,6 @@ func (e *Engine) Run(ctx context.Context) {
 		case <-timer.C:
 		case <-e.notify:
 		}
-		e.retry(ctx)
 		next, err := e.Sweep(ctx, false, "")
 		delay := 30 * time.Second
 		if err != nil {
@@ -180,6 +182,9 @@ func visible(r Request, c Caller) bool {
 		(c.WorkspaceID == "" || r.WorkspaceID == c.WorkspaceID)
 }
 func (e *Engine) List(ctx context.Context, f Filter) (rows, recent []Request, err error) {
+	if f.Status == "" {
+		f.Status = "pending"
+	}
 	if _, err = e.Sweep(ctx, false, ""); err != nil {
 		return
 	}

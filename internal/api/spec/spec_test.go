@@ -3068,6 +3068,9 @@ func TestDocumentPreservesSchemaSemantics(t *testing.T) {
 		addMobileAppSchemas(t, baseline)
 		addToolReadAgentNotFoundBody(t, baseline)
 		addToolAndMCPReadParameters(t, baseline)
+		if addCredentialSchemas(t, baseline) == 0 {
+			t.Fatal("approved credential count: no historical session schemas found")
+		}
 		compareDocumentSchemas(t, baseline["paths"], current["paths"], "#/paths", oldComponents, newComponents)
 		for name, oldSchema := range oldComponents {
 			compareSchemaContract(
@@ -8468,5 +8471,56 @@ func addAutomationJobUpdateLoopInputCommandSchema(value any) int {
 		properties["loop_input_command"] = map[string]any{"nullable": true, "type": "string"}
 		count++
 	}
+	return count
+}
+
+// The credential form replaces input and delivered_bytes only for a field reference.
+func addCredentialSchemas(t *testing.T, baseline map[string]any) int {
+	t.Helper()
+	field := map[string]any{"pending_credential_count": map[string]any{"type": "integer"}}
+	count := addSchemaPropertiesBySignature(
+		baseline,
+		[]string{"id", "agent_name", "attachable", "runtime", "state"},
+		0,
+		[]string{"pending_credential_count"},
+		field,
+		nil,
+	)
+	paths := baseline["paths"].(map[string]any)
+	exec := paths[terminalPath+"/exec"].(map[string]any)["post"].(map[string]any)
+	answer := paths[terminalPath+"/{id}/input-requests/{request_id}/answer"].(map[string]any)["post"].(map[string]any)
+	schema := func(body any) map[string]any {
+		return body.(map[string]any)["content"].(map[string]any)["application/json"].(map[string]any)["schema"].(map[string]any)
+	}
+	command := schema(exec["requestBody"])["properties"].(map[string]any)
+	command["credentials"] = map[string]any{"type": "array", "items": map[string]any{
+		"type": "object", "required": []any{"ref"}, "properties": map[string]any{
+			"ref": map[string]any{
+				"type": "string",
+			},
+			"env":    map[string]any{"type": "string"},
+			"stdin":  map[string]any{"type": "boolean"},
+			"prompt": map[string]any{"type": "boolean"},
+		},
+	}}
+	input := schema(answer["requestBody"])
+	response := schema(answer["responses"].(map[string]any)["200"])
+	if !reflect.DeepEqual(input["required"], []any{"input"}) ||
+		!reflect.DeepEqual(response["required"], []any{"delivered_bytes", "redacted"}) {
+		t.Fatal("unexpected historical terminal answer contract")
+	}
+	delete(input, "required")
+	props := input["properties"].(map[string]any)
+	props["input"].(map[string]any)["nullable"] = true
+	props["credential"] = map[string]any{
+		"type":       "object",
+		"nullable":   true,
+		"required":   []any{"ref"},
+		"properties": map[string]any{"ref": map[string]any{"type": "string"}},
+	}
+	response["required"] = []any{"redacted"}
+	output := response["properties"].(map[string]any)
+	output["delivered_bytes"].(map[string]any)["nullable"] = true
+	output["delivered"] = map[string]any{"type": "boolean"}
 	return count
 }

@@ -109,6 +109,16 @@ built-in default while the harness is `acp`. Switching to `pi_acp` with an empty
 inherited ACP method without changing `native_cli` ownership; an explicit nonempty method is rejected.
 Clearing a custom value under `acp` removes the local override so the built-in default applies again.
 
+### Credential Approval
+
+Set `[credentials]` only in the user configuration. `request_ttl` defaults to `"24h"` and accepts `"10m"` through `"72h"`.
+`max_grant` defaults to `"8h"` and accepts `"0"` through `"24h"`. Use `"0"` for single uses only.
+
+In an active session, use `compozy credential request` with field references and a purpose.
+Use `compozy credential status` to read the decision. Never ask for a value in chat.
+Only a registered device can approve a request. A session grant covers any command or hidden prompt in that session.
+Use `compozy credential cancel <request-id>` to cancel your own request.
+
 ### Declared Session Environment
 
 `[providers.<id>.session_env]` explicitly passes named environment variables to launched agents,

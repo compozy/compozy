@@ -96,12 +96,16 @@ func newCredentialCommand(deps commandDeps) *cobra.Command {
 					}
 					var lines []string
 					for _, k := range out.Approvers {
-						lines = append(lines, fmt.Sprintf("%s  %s  %q  %s", k.KeyID, k.State, k.Name, k.Code))
+						code := k.Code
+						if len(code) == 12 {
+							code = code[:4] + "-" + code[4:8] + "-" + code[8:]
+						}
+						lines = append(lines, fmt.Sprintf("%s  %s  %q  %s", k.KeyID, k.State, k.Name, code))
 					}
 					return credentialOutput(cmd, out, lines)
 				case "confirm":
 					if code == "" {
-						return fmt.Errorf("--code is required")
+						return cliErrorf("--code is required")
 					}
 					var out contract.CredentialApproverResponse
 					if err := client.doJSON(
@@ -117,7 +121,14 @@ func newCredentialCommand(deps commandDeps) *cobra.Command {
 					return credentialOutput(
 						cmd,
 						out,
-						[]string{fmt.Sprintf("%q can approve credential requests.", out.Approver.Name)},
+						[]string{
+							fmt.Sprintf(
+								humanLabel(
+									"%q can approve credential requests. Add a second device in case you lose this one.",
+								),
+								out.Approver.Name,
+							),
+						},
 					)
 				case "remove", "revoke":
 					collection := "grants"
@@ -178,13 +189,13 @@ func credentialLists(
 		if days, ok := strings.CutSuffix(since, "d"); ok {
 			n, err := strconv.Atoi(days)
 			if err != nil || n < 1 || n > 90 {
-				return fmt.Errorf("--since requires 1 to 90 days")
+				return cliErrorf("--since requires 1 to 90 days")
 			}
 			since = strconv.Itoa(n*24) + "h"
 		}
 		d, err := time.ParseDuration(since)
 		if err != nil || d <= 0 {
-			return fmt.Errorf("--since requires a positive duration")
+			return cliErrorf("--since requires a positive duration")
 		}
 		query.Set("since", time.Now().Add(-d).UTC().Format(time.RFC3339))
 	}
@@ -293,6 +304,9 @@ func newCredentialRequestCommand(deps commandDeps) *cobra.Command {
 			req.Env, err = terminalEnvironment(env)
 			if err != nil {
 				return err
+			}
+			if duration < 0 || duration%time.Second != 0 {
+				return credential.ErrBindingInvalid
 			}
 			req.DurationSeconds = int64(duration / time.Second)
 			if req.TerminalID != "" {

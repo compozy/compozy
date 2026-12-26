@@ -10,7 +10,7 @@ import (
 type Session struct {
 	Caller
 	Name, Workspace, Profile, Agent, ParentSessionID string
-	Ended                                            bool
+	Ended, Active                                    bool
 	Pending                                          int64
 }
 

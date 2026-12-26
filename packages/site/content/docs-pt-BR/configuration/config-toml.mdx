@@ -2434,6 +2434,26 @@ Um comando que instala ou atualiza uma extensão, ou que adiciona, ativa ou atua
 
 Perfis e configurações de workspace rejeitam `client.*`, pois a CLI resolve o prazo antes de selecionar o perfil do comando.
 
+## `[credentials]`
+
+```toml
+[credentials]
+request_ttl = "24h"
+max_grant = "8h"
+```
+
+Use esta seção apenas na configuração do usuário. O daemon recusa arquivos de projeto ou perfil que incluam esta seção.
+
+- `request_ttl` define por quanto tempo uma solicitação fica aberta. Use uma duração de `10m` a `72h`.
+- `max_grant` limita o acesso da sessão. Use uma duração de `0` a `24h`. Defina `"0"` para permitir apenas um uso.
+
+O dispositivo oferece 1, 4 ou 8 horas dentro desse limite. A aprovação para um uso expira após uma hora.
+O acesso da sessão permite usar os campos aprovados em qualquer comando ou prompt de entrada oculta da sessão.
+
+Consulte a decisão com `compozy credential status`. Use `compozy credential history` para ver os últimos 90 dias, do mais recente ao mais antigo.
+Somente um dispositivo cadastrado pode aprovar uma solicitação. Qualquer programa executado pelo seu usuário pode cadastrar o primeiro dispositivo enquanto o cadastro estiver aberto.
+Se você não reconhecer um dispositivo, redefina os dispositivos de aprovação no Vault antes de continuar.
+
 ## `[computers]`
 
 Estas chaves entram em vigor imediatamente a partir do arquivo global `config.toml` da instalação.

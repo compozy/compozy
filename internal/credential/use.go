@@ -123,7 +123,7 @@ func (e *Engine) source(ctx context.Context, caller Caller) (string, error) {
 	var revision string
 	err := e.transact(ctx, func(tx Transaction, _ time.Time) error {
 		s, err := tx.Session(caller.SessionID)
-		if err != nil || s.Ended || s.Caller != caller {
+		if err != nil || !s.Active || s.Ended || s.Caller != caller {
 			return ErrSessionRequired
 		}
 		revision, err = tx.SourceID(s.ProfileID)

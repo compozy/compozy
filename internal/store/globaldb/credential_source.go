@@ -7,8 +7,8 @@ import (
 	"time"
 
 	"github.com/compozy/compozy/internal/credential"
+	"github.com/compozy/compozy/internal/store"
 	"github.com/compozy/compozy/internal/store/globaldb/sqlcgen"
-	"github.com/compozy/compozy/internal/vault"
 )
 
 type CredentialSource struct {
@@ -55,108 +55,112 @@ type CredentialSourceChange struct {
 	Source                                   *CredentialSource
 	Reset                                    bool
 	// Keep accepts the IDs in a replacement. A metadata check keeps every item.
-	Keep  func(credential.FieldID) bool
-	Vault func(context.Context, vault.Store, []CredentialSource) error
+	Keep func(credential.FieldID) bool
+	// WriteConnections saves or removes Vault tokens and source rows in this transaction.
+	WriteConnections func(context.Context, *store.WriteTx, []CredentialSource) error
 }
 
 // ChangeCredentialSource runs the token write and its access changes under the same writer.
 // Publish returned changes only after the new source client is visible.
 func (g *GlobalDB) ChangeCredentialSource(ctx context.Context, in CredentialSourceChange) ([]credential.Change, error) {
 	var changes []credential.Change
-	err := g.SessionRepo.withImmediateTransaction(ctx, "change credential source", func(exec globalSQLExecutor) error {
-		t := &credentialTx{ctx, sqlcgen.New(exec), g.SessionRepo.now().UTC()}
-		a, err := t.Admission()
-		if err != nil {
-			return err
-		}
-		revision, err := t.SourceID(in.ProfileID)
-		if err != nil && !errors.Is(err, credential.ErrSourceMissing) {
-			return err
-		}
-		if a.Generation != in.Generation || revision != in.ExpectedSourceID {
-			return credential.ErrSourceChanged
-		}
-		if in.Source != nil &&
-			(in.Source.ProfileID != in.ProfileID || in.Source.SourceID == "" || in.AuthorityID == "" && a.State == "never") {
-			return credential.ErrSourceChanged
-		}
-		if in.Reset && in.Source == nil {
-			return credential.ErrSourceMissing
-		}
-		rows, err := t.q.CredentialSources(ctx)
-		if err != nil {
-			return err
-		}
-		var affected []CredentialSource
-		for _, r := range rows {
-			if in.Reset || r.ProfileID == in.ProfileID {
-				affected = append(affected, credentialSourceRow(r))
-			}
-		}
-		if in.Vault != nil {
-			if err := in.Vault(ctx, transactionVaultStore{owner: g.VaultRepo, exec: exec}, affected); err != nil {
-				return err
-			}
-		}
-		if in.Source != nil && a.State == "never" {
-			if err := t.q.OpenCredentialAdmission(ctx, in.AuthorityID); err != nil {
-				return err
-			}
-		}
-		if in.Reset {
-			keys, err := t.Keys()
+	err := store.ExecuteWriteOperation(
+		ctx,
+		g.db,
+		"change credential source",
+		func(ctx context.Context, exec *store.WriteTx) error {
+			t := &credentialTx{ctx, sqlcgen.New(exec), g.SessionRepo.now().UTC()}
+			a, err := t.Admission()
 			if err != nil {
 				return err
 			}
-			for _, k := range keys {
-				if err := t.RemoveKey(k.Key.KeyID); err != nil {
-					return err
-				}
-			}
-			if err := t.q.ResetCredentialAdmission(ctx); err != nil {
+			revision, err := t.SourceID(in.ProfileID)
+			if err != nil && !errors.Is(err, credential.ErrSourceMissing) {
 				return err
 			}
-		}
-		reason := "source_changed"
-		if in.Reset {
-			reason = "source_reset"
-		} else if in.Source == nil {
-			reason = "source_disconnected"
-		}
-		for _, r := range affected {
-			if in.Source == nil || in.Reset {
-				if err := t.q.RemoveCredentialSource(ctx, r.ProfileID); err != nil {
+			if a.Generation != in.Generation || revision != in.ExpectedSourceID {
+				return credential.ErrSourceChanged
+			}
+			if in.Source != nil &&
+				(in.Source.ProfileID != in.ProfileID || in.Source.SourceID == "" || in.AuthorityID == "" && a.State == "never") {
+				return credential.ErrSourceChanged
+			}
+			if in.Reset && in.Source == nil {
+				return credential.ErrSourceMissing
+			}
+			rows, err := t.q.CredentialSources(ctx)
+			if err != nil {
+				return err
+			}
+			var affected []CredentialSource
+			for _, r := range rows {
+				if in.Reset || r.ProfileID == in.ProfileID {
+					affected = append(affected, credentialSourceRow(r))
+				}
+			}
+			if in.Source != nil && a.State == "never" {
+				if err := t.q.OpenCredentialAdmission(ctx, in.AuthorityID); err != nil {
 					return err
 				}
 			}
-			if in.Reset || in.Source == nil || in.Source.SourceID != revision {
-				keep := in.Keep
-				if in.Reset || in.Source == nil {
-					keep = nil
-				}
-				batch, err := t.endAccess(r.ProfileID, "", reason, keep)
+			if in.Reset {
+				keys, err := t.Keys()
 				if err != nil {
 					return err
 				}
-				changes = append(changes, batch...)
+				for _, k := range keys {
+					if err := t.RemoveKey(k.Key.KeyID); err != nil {
+						return err
+					}
+				}
+				if err := t.q.ResetCredentialAdmission(ctx); err != nil {
+					return err
+				}
 			}
-		}
-		if s := in.Source; s != nil {
-			return t.q.SaveCredentialSource(
-				ctx,
-				sqlcgen.SaveCredentialSourceParams{
-					ProfileID:     s.ProfileID,
-					SourceID:      s.SourceID,
-					TokenRef:      s.TokenRef,
-					VaultsJson:    s.VaultsJSON,
-					LastErrorCode: s.LastErrorCode,
-					ConnectedAt:   s.ConnectedAt.Unix(),
-					CheckedAt:     s.CheckedAt.Unix(),
-				},
-			)
-		}
-		return nil
-	})
+			reason := "source_changed"
+			if in.Reset {
+				reason = "source_reset"
+			} else if in.Source == nil {
+				reason = "source_disconnected"
+			}
+			for _, r := range affected {
+				if in.WriteConnections == nil && (in.Source == nil || in.Reset) {
+					if err := t.q.RemoveCredentialSource(ctx, r.ProfileID); err != nil {
+						return err
+					}
+				}
+				if in.Reset || in.Source == nil || in.Source.SourceID != revision {
+					keep := in.Keep
+					if in.Reset || in.Source == nil {
+						keep = nil
+					}
+					batch, err := t.endAccess(r.ProfileID, "", reason, keep)
+					if err != nil {
+						return err
+					}
+					changes = append(changes, batch...)
+				}
+			}
+			if in.WriteConnections != nil {
+				return in.WriteConnections(ctx, exec, affected)
+			}
+			if s := in.Source; s != nil {
+				return t.q.SaveCredentialSource(
+					ctx,
+					sqlcgen.SaveCredentialSourceParams{
+						ProfileID:     s.ProfileID,
+						SourceID:      s.SourceID,
+						TokenRef:      s.TokenRef,
+						VaultsJson:    s.VaultsJSON,
+						LastErrorCode: s.LastErrorCode,
+						ConnectedAt:   s.ConnectedAt.Unix(),
+						CheckedAt:     s.CheckedAt.Unix(),
+					},
+				)
+			}
+			return nil
+		},
+	)
 	if err != nil {
 		return nil, err
 	}

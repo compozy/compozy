@@ -3191,6 +3191,26 @@ ignored files. Log and terminal streams also have no limit. Press Ctrl-C to stop
 Profiles and workspace config reject `client.*`, because the CLI resolves the budget before it selects
 a profile for the command.
 
+## `[credentials]`
+
+```toml
+[credentials]
+request_ttl = "24h"
+max_grant = "8h"
+```
+
+Only the user configuration accepts this section. A project or profile that sets it fails to load.
+
+- `request_ttl` sets how long a request stays open. Use a duration from `10m` to `72h`.
+- `max_grant` limits session access. Use a duration from `0` to `24h`. Set `"0"` to allow one use only.
+
+A device offers 1, 4, or 8 hours within this limit. An unused single approval expires after one hour.
+Session access covers any command or hidden prompt in that session for the approved fields.
+
+Use `compozy credential status` to read a decision. Use `compozy credential history` to review the last 90 days, newest first.
+Only a registered device can approve a request. While the first device slot is open, any program running as your user can register it.
+If you do not recognize a device, reset approval devices in Vault before you continue.
+
 ## `[computers]`
 
 These keys apply live from the installation's global `config.toml`.

@@ -62,6 +62,7 @@ func (t *credentialTx) Session(id string) (credential.Session, error) {
 		Agent:           r.AgentName,
 		ParentSessionID: r.ParentSessionID.String,
 		Pending:         r.PendingCredentialCount,
+		Active:          r.State == "active",
 		Ended: r.ArchivedAt.Valid ||
 			(r.State == "stopped" && r.StopReason.String != "shutdown" && r.StopReason.String != "agent_crashed"),
 	}, credentialFound(
