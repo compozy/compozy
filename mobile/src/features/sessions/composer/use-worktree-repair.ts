@@ -43,8 +43,10 @@ export function useWorktreeRepair(
   // The user can also unbind during a fork. Unsent prompts then keep their normal Retry action.
   if (!id) return repair?.status === "changed" ? { failure: "changed" } : undefined;
   if (!summary.worktree_missing && waiting.length === 0) {
-    if (!outgoing.some(item => item.missingWorktreeId !== undefined)) return undefined;
-    return { failure: "changed" };
+    const refused = outgoing.find(item => item.missingWorktreeId !== undefined);
+    if (!refused) return undefined;
+    // An older computer cannot confirm which worktree refused an early send.
+    return { failure: refused.missingWorktreeId === null ? "computer" : "changed" };
   }
 
   const otherProfile = summary.profile_name && summary.profile_name !== "default";

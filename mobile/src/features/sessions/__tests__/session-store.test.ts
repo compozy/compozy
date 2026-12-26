@@ -506,6 +506,62 @@ describe("SessionStore prompts (US-014)", () => {
     }
   );
 
+  it.each(["missing", "older", "changed"])(
+    "Should use only the first binding when send precedes session detail (%s)",
+    async scenario => {
+      const { stop, open, computer, api, sent } = setup(createMemoryStore(), []);
+      stop();
+      const first = {
+        ...RUNNING,
+        worktree_id: "wt_first",
+        worktree_missing: scenario === "older" ? undefined : true,
+      };
+      computer.summary = scenario === "changed" ? { ...RUNNING, worktree_id: "wt_new" } : first;
+      jest.spyOn(api, "get").mockImplementationOnce(async () => {
+        await new Promise(resolve => setTimeout(resolve, 100));
+        return first;
+      });
+      const opened = open();
+      const { store } = opened;
+      await advance(0);
+      expect(store.getSnapshot().status).toBe("ready");
+      expect(store.getSnapshot().summary).toBeNull();
+      computer.send = async () => {
+        throw new ComputerApiError({ status: 409, code: "worktree_missing" });
+      };
+      store.send(DRAFT);
+      await advance(100);
+      computer.send = async () => ({ disposition: "direct" });
+      const unbind = jest.fn(async () => {
+        computer.summary = RUNNING;
+        return RUNNING;
+      });
+      api.unbindWorktree = unbind;
+      const { result } = await renderHook(() =>
+        useWorktreeRepair(
+          api as SessionsApi,
+          REF,
+          store,
+          openSessionViewReader(store.getSnapshot)()
+        )
+      );
+      await act(async () => {
+        result.current?.onContinue?.();
+        await advance(0);
+      });
+      if (scenario === "missing") {
+        expect(unbind).toHaveBeenCalledWith(REF, "wt_first");
+        expect(sent).toHaveLength(2);
+        expect(sent[1]!.idempotencyKey).toBe(sent[0]!.idempotencyKey);
+      } else {
+        expect(result.current?.failure).toBe(scenario === "older" ? "computer" : "changed");
+        expect(unbind).not.toHaveBeenCalled();
+        expect(sent).toHaveLength(1);
+      }
+      opened.stop();
+    }
+  );
+
   it("Should leave a refused prompt for manual retry when a fork changes folders", async () => {
     const { store, stop, computer, api, sent } = setup();
     await advance(0);

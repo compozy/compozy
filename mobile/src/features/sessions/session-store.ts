@@ -122,16 +122,20 @@ export class SessionStore {
 
   send = (draft: ComposerDraft, options?: SendOptions) => {
     this.clearFeedback();
-    this.outbox.add(draft, { ...options, worktreeId: this.snapshot.summary?.worktree_id });
+    this.outbox.add(draft, { ...options, worktreeId: this.currentBinding() });
   };
+
+  private currentBinding() {
+    const { summary } = this.snapshot;
+    return summary ? (summary.worktree_id ?? null) : undefined;
+  }
 
   /** The user writes the next message, so the result of the last one is old. */
   clearFeedback = () => {
     if (this.snapshot.feedback) this.showFeedback(null);
   };
 
-  retryPrompt = (messageId: string) =>
-    this.outbox.retry(messageId, this.snapshot.summary?.worktree_id);
+  retryPrompt = (messageId: string) => this.outbox.retry(messageId, this.currentBinding());
 
   acceptWorktreeChange(expected: string, updated: SessionSummary, messageIds: string[]) {
     const current = this.snapshot.summary?.worktree_id;
@@ -436,6 +440,9 @@ export class SessionStore {
       // These frames are older than the answer, and a stopped session closes its stream.
       this.frames.drain();
       const wasStopped = this.snapshot.summary?.state === "stopped";
+      if (!this.snapshot.summary) {
+        this.outbox.captureFirstBinding(summary.worktree_missing ? summary.worktree_id : undefined);
+      }
       if (queue) {
         this.queue = queue;
         this.outbox.syncQueue(queue, queuedBefore);

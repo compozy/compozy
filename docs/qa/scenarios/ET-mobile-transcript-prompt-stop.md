@@ -194,6 +194,8 @@ app build numbers, the CompozyOS version on each computer, and the `cloud-v*` ta
 7. Repeat with a busy session, a different binding and an offline computer. Check each explanation and the retained message.
 8. Try an older computer that refuses phone unbind. Check the instructions for **Use project root** on the computer.
 9. Send two messages before the first refusal appears. Confirm once. Check one accepted copy of each message.
-10. Repeat in English and Brazilian Portuguese.
+10. Send before session detail arrives. Confirm the missing folder. Verify one accepted copy and the original request key.
+11. Change the binding after the first response. Verify that the phone keeps the new binding and the unsent message.
+12. Repeat in English and Brazilian Portuguese.
 
 QA impact 2026-12-26 (#2595). Not walked.

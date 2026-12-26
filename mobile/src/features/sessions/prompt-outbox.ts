@@ -28,7 +28,7 @@ import {
 import type { OutgoingPrompt } from "./transcript/outgoing-message";
 
 export interface SendOptions {
-  worktreeId?: string;
+  worktreeId?: string | null;
   /** The user's explicit choice for a busy session. Without it the computer's default applies. */
   mode?: PromptSendMode;
   /** Takes the draft back after a final refusal. False when the field already has another one. */
@@ -37,7 +37,8 @@ export interface SendOptions {
 
 interface OutboxItem {
   send: PromptSend;
-  worktreeId?: string;
+  /** Undefined until the first session read. Null means no verified worktree binding. */
+  worktreeId?: string | null;
   missingWorktree?: boolean;
   /** Its local images show until the transcript has the message. */
   draft: ComposerDraft;
@@ -120,12 +121,19 @@ export class PromptOutbox {
     void this.deliver(send);
   }
 
-  retry(messageId: string, worktreeId?: string) {
+  retry(messageId: string, worktreeId?: string | null) {
     const item = this.find(messageId);
     if (item?.send.status !== "failed") return;
     const send = retryPromptSend(item.send);
     this.update(send, { worktreeId });
     void this.deliver(send);
+  }
+
+  /** An early send can only use a binding that the first session read confirms is missing. */
+  captureFirstBinding(missingId: string | undefined) {
+    for (const item of this.items) {
+      if (item.worktreeId === undefined) item.worktreeId = missingId ?? null;
+    }
   }
 
   /** Gives the refused prompts, with their images, to the composer of a screen that opens. */
