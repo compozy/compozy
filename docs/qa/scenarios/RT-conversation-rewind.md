@@ -88,6 +88,19 @@ Use a disposable clone for each case. Read `file_state` and `unavailable_reason`
 10. Preview the checkpoint. Expect `skipped_path_conflict` and no restore digest.
 11. Rewind the conversation only. Verify the replacement file stays unchanged.
 
+### Check capture timeouts and Git LFS
+
+1. Capture unchanged Git LFS files that total at most 256 MiB. Edit one and restore its original bytes.
+2. Increase the unchanged Git LFS set above 256 MiB. Capture a new checkpoint.
+3. Edit an ordinary file. Confirm that the preview permits its restore and that Git LFS files stay unchanged.
+4. Edit a protected file. Expect `skipped_path_conflict` and no restore digest. Verify the edit remains.
+5. Force a timeout during private hashing. Check that no ref appears for the expired capture.
+6. After the probe window, repeat the capture. Check `tree_reused` and confirm a later edit prevents reuse.
+7. Compare stage durations for both phases in the daemon log. Check the `total` histogram with metric export enabled.
+8. In a fresh daemon, cause five failures in ten eligible attempts within 15 minutes.
+9. Run `compozy doctor --only runtime.checkpoints -o json`. Expect a warning with five failures and ten attempts.
+10. Confirm the warning disappears after the sample expires.
+
 ### Check other clients and recovery
 
 - Compare CLI, HTTP, UDS and `compozy__session_checkpoints` search results. Check `compozy__session_rewind_preview` before `compozy__session_rewind`.
