@@ -82,9 +82,13 @@ func (c *Config) AddProjectHook(path string, h hooks.HookDecl) {
 		Digest:  ProjectHookDigest(h),
 		Details: hookDetails(h),
 	}
-	repeated := 1
+	names := make(map[string]bool)
 	for i, item := range c.project.items {
-		if item.path != path || item.hook == nil || item.hook.Name != h.Name {
+		if item.path != path || item.hook == nil {
+			continue
+		}
+		names[item.declaration.Name] = true
+		if item.hook.Name != h.Name {
 			continue
 		}
 		if h.Source == hooks.HookSourceConfig {
@@ -94,10 +98,9 @@ func (c *Config) AddProjectHook(path string, h hooks.HookDecl) {
 		if item.declaration.Digest == d.Digest {
 			return
 		}
-		repeated++
 	}
-	if repeated > 1 {
-		d.Name = fmt.Sprintf("%s (%d)", h.Name, repeated)
+	for n := 2; names[d.Name]; n++ {
+		d.Name = fmt.Sprintf("%s (%d)", h.Name, n)
 	}
 	c.project.items = append(c.project.items, projectCandidate{path: path, declaration: d, hook: &h})
 }

@@ -623,12 +623,18 @@ func TestProjectHookDigest(t *testing.T) {
 			first.Source = source
 			second := first.Clone()
 			second.Event = hookspkg.HookToolPreCall
-			decls := []hookspkg.HookDecl{first, second}
-			for _, decl := range []hookspkg.HookDecl{first, second, second} {
+			third := first.Clone()
+			third.Name = h.Name + " (2)"
+			decls := []hookspkg.HookDecl{first, second, third}
+			for _, decl := range []hookspkg.HookDecl{first, second, second, third} {
 				cfg.AddProjectHook(path, decl)
 			}
 			items := cfg.ProjectDeclarations(root)
-			if len(items) != 2 || items[0].ID == items[1].ID {
+			ids := make(map[string]bool)
+			for _, item := range items {
+				ids[item.ID] = true
+			}
+			if len(items) != 3 || len(ids) != 3 {
 				t.Fatalf("%s declarations = %+v", source, items)
 			}
 			agents := []AgentDef{{SourcePath: path}}
@@ -637,11 +643,12 @@ func TestProjectHookDigest(t *testing.T) {
 			if source == hookspkg.HookSourceSkill {
 				active = cfg.ApprovedProjectHooks(path, decls)
 			}
-			if len(active) != 2 || active[0].Event != first.Event || active[1].Event != second.Event {
+			if len(active) != 3 || active[0].Event != first.Event || active[1].Event != second.Event ||
+				active[2].Name != third.Name {
 				t.Fatalf("%s active hooks = %+v", source, active)
 			}
 			cfg.ApplyProjectApprovals(root, []AgentDef{{SourcePath: path}}, items[:1])
-			if waiting := cfg.WaitingProjectHooks(); len(waiting) != 1 {
+			if waiting := cfg.WaitingProjectHooks(); len(waiting) != 2 {
 				t.Fatalf("%s waiting hooks = %+v", source, waiting)
 			}
 		}
