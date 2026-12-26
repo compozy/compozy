@@ -1701,6 +1701,8 @@ func newRemovalTestFixture(t *testing.T) *removalTestFixture {
 		switch {
 		case command == "rev-parse --path-format=absolute --git-common-dir":
 			return gitResponse{stdout: []byte(commonDir + "\n")}
+		case command == "config --get core.worktree":
+			return gitResponse{err: gitExitCodeError(1)}
 		case command == "rev-parse --abbrev-ref HEAD":
 			if call.dir == fixture.switchedCheckout {
 				return gitResponse{stdout: []byte("someone-else\n")}
