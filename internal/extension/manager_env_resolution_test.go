@@ -157,7 +157,8 @@ func TestManagerResolveInstanceEnvMap(t *testing.T) {
 		}
 		getenv := func(key string) string { return values[key] }
 		ready := InputReadiness(manifest, InputState{}, getenv)
-		if ready.RequiredError(manifest) != nil || !slices.Equal(ready.BareDaemonEnv, []string{"LANG", "UNTEMPLATED"}) ||
+		if ready.RequiredError(manifest) != nil ||
+			!slices.Equal(ready.BareDaemonEnv, []string{"LANG", "UNTEMPLATED"}) ||
 			len(
 				ready.DaemonEnvInputs,
 			) != 0 ||
