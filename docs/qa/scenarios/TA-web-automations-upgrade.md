@@ -36,6 +36,8 @@ overlaps: TA-web-automations-listing; ET-palette-domain-views
 18. Set the local Automations binding to `[""]`. Keep the old Jobs shortcut. Verify that Automations stays unbound locally.
 19. Repeat with `[]` and `""`. Change the history limit. Verify that the settings file retains both old global shortcuts.
 20. Restore an open and a closed Automations window with old navigation paths. Check both app IDs after Undo and Redo.
+21. Import saved Jobs and Triggers tabs into an empty desktop. Set the Jobs tab as active in the document.
+22. Verify that both tab IDs and the active tab survive import. Repeat with an existing active tab.
 
 The daemon migrates saved routes during an upgrade or layout import. Its migration fixtures cover old filters and nested paths.
 

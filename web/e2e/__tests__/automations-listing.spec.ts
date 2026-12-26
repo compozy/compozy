@@ -201,6 +201,8 @@ test("Automations E2E-007: retired Jobs and Triggers windows reopen as Automatio
     ];
     for (const entry of entries) {
       const tabId = "tab-" + entry.id;
+      // An empty desktop has no active tab until it receives its first window.
+      if (desktop.tabs.length === 0) desktop.active_tab_id = tabId;
       desktop.tabs.push({
         id: tabId,
         pinned: false,
@@ -221,12 +223,15 @@ test("Automations E2E-007: retired Jobs and Triggers windows reopen as Automatio
       },
     });
     const snapshot = await windowManagerSnapshot(runtime, workspaceId);
+    expect(snapshot.desktops[0]?.active_tab_id).toBe(desktop.active_tab_id);
     expect(snapshot.windows[jobsWindowId]).toMatchObject({
       app: "automations",
+      tab_id: layout.windows[jobsWindowId]?.tab_id,
       route: { pathname: `/automations/jobs/${job.id}` },
     });
     expect(snapshot.windows[triggersWindowId]).toMatchObject({
       app: "automations",
+      tab_id: layout.windows[triggersWindowId]?.tab_id,
       route: { pathname: "/automations", search: { start: "event", q: "session.stopped" } },
     });
     // Select the imported tab before the restart. An import keeps the current selection.
