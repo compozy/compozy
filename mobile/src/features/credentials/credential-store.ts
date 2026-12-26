@@ -194,12 +194,17 @@ export class CredentialStore {
         )
       );
     } catch (cause) {
-      this.setPhase(key, { kind: "ready", problem: signProblem(cause) });
       void this.refreshPhone(computerId);
+      if (!this.isConfirming(key)) return;
+      this.setPhase(key, { kind: "ready", problem: signProblem(cause) });
+      // Another device can have decided, and the change can have come before the check closed.
+      void this.check(key);
       return;
     } finally {
       this.confirming = false;
     }
+    // The request ended or left while the system check was open. The proof must not leave the phone.
+    if (!this.isConfirming(key)) return;
     await this.send(key, "approve", () => this.api.approve(computerId, request.request_id, proof));
   };
 
@@ -222,6 +227,10 @@ export class CredentialStore {
       .catch(() => ({ ...entry.request, grant: { ...grant, state: "revoked" } }));
     this.update(key, { request: ended });
   };
+
+  private isConfirming(key: string): boolean {
+    return this.entries.get(key)?.phase.kind === "confirming";
+  }
 
   private async send(
     key: string,
@@ -252,7 +261,7 @@ export class CredentialStore {
     try {
       const request = await this.api.request(entry.computerId, entry.request.request_id);
       const { kind } = this.entries.get(key)?.phase ?? {};
-      if (kind !== "checking" && kind !== "ready") return;
+      if (kind === undefined || kind === "sending" || kind === "settled") return;
       if (request.status !== PENDING) this.update(key, { request, phase: this.settled(request) });
       else if (kind === "checking") this.setPhase(key, READY);
     } catch (cause) {
@@ -297,7 +306,7 @@ export class CredentialStore {
         const { kind } = this.entries.get(key)?.phase ?? {};
         const now = listed.get(request.request_id);
         if (kind === "checking" || !now) return this.check(key);
-        if (kind === "ready" && now.status !== PENDING) {
+        if ((kind === "ready" || kind === "confirming") && now.status !== PENDING) {
           this.update(key, { request: now, phase: this.settled(now) });
         }
       })
@@ -305,10 +314,17 @@ export class CredentialStore {
     if (requests.length > 0 && !this.phones.has(computerId)) await this.refreshPhone(computerId);
   }
 
-  /** Adds a request. One that is here keeps its bytes and its phase: a subject never changes. */
+  /**
+   * Adds a request. One that is here keeps its bytes and its phase: a subject never changes. The
+   * times that the computer offers can change.
+   */
   private put(computerId: string, request: CredentialRequest): void {
     const key = requestKey(computerId, request.request_id);
-    if (this.entries.has(key)) return;
+    const known = this.entries.get(key);
+    if (known) {
+      if (isWaiting(known) && !isEqual(known.request, request)) this.update(key, { request });
+      return;
+    }
     const bytes = subjectBytes(request.subject);
     const subject = parseRequestSubject(bytes);
     this.entries.set(key, {
@@ -359,6 +375,11 @@ export class CredentialStore {
     const byId = new Map(computers.map(computer => [computer.id, computer]));
     for (const [key, entry] of this.entries) {
       const computer = byId.get(entry.computerId);
+      // The computer is back with a version that has no requests. This also drops a late answer.
+      if (computer?.online && !computer.supported) {
+        this.entries.delete(key);
+        continue;
+      }
       const online = computer?.online === true;
       const computerName = computer?.name ?? entry.computerName;
       if (entry.online === online && entry.computerName === computerName) continue;

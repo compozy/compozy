@@ -22,9 +22,11 @@ import { CredentialStore } from "@/features/credentials/credential-store";
 import {
   CredentialStoreProvider,
   usePasswordActions,
+  usePasswordRequest,
   useSessionPasswords,
 } from "@/features/credentials/credentials-context";
 import { PasswordRow } from "@/features/credentials/password-row";
+import { PasswordScreen } from "@/features/credentials/password-screen";
 import { PasswordSheet } from "@/features/credentials/password-sheet";
 import { usePasswordCards } from "@/features/credentials/use-queue-cards";
 import {
@@ -61,6 +63,7 @@ afterEach(() => jest.useRealTimers());
 
 /** Failures of a decision that was sent. */
 const LOST = { status: 0, code: "timeout" };
+const CANCELED = { status: 0, code: "approval_cancelled" };
 const RESOLVED = { status: 409, code: "credential_already_resolved" };
 
 const wait = (ms: number) => act(async () => void (await jest.advanceTimersByTimeAsync(ms)));
@@ -121,6 +124,12 @@ const passwordOf = (item: string, variable: string) => ({
   bind: { env: variable },
 });
 
+/** Format characters, the two separators, a tab, and the controls after the ASCII pictures. */
+const HIDDEN_CHARACTERS = "\u0600\u00ad\u200b\ufeff\u{e0061}\u2028\u2029\t\u007f\u0085";
+const COMMAND =
+  "./migrate.sh --note 'two words' 'safe<U+202E>fdp.exe␇' " +
+  "'<U+0600><U+00AD><U+200B><U+FEFF><U+E0061><U+2028><U+2029>␉<U+007F><U+0085>'";
+
 /** The text continues past the edge of the screen, and nothing shows that. */
 function scrollsSideways(text: string): boolean {
   let element = screen.getByText(text).parent;
@@ -138,7 +147,7 @@ describe("UT-010: the password request card", () => {
         use: {
           kind: "command",
           command: "./migrate.sh",
-          args: ["--note", "two words", "safe\u202efdp.exe\u0007"],
+          args: ["--note", "two words", "safe\u202efdp.exe\u0007", HIDDEN_CHARACTERS],
           cwd: "/srv/api",
           env: { PGHOST: "db.internal", MODE: "a\nb" },
           visible: false,
@@ -158,7 +167,7 @@ describe("UT-010: the password request card", () => {
       "Cache · Agents",
       "to PGPASSWORD",
       "to REDIS_PASSWORD",
-      "./migrate.sh --note 'two words' 'safe<U+202E>fdp.exe␇'",
+      COMMAND,
       "PGHOST=db.internal\nMODE=a␊\nb",
       `in /srv/api on ${COMPUTER.name}`,
       "“Move the orders”",
@@ -167,7 +176,7 @@ describe("UT-010: the password request card", () => {
     ]) {
       expect(screen.getByText(text)).toBeOnTheScreen();
     }
-    expect(scrollsSideways("./migrate.sh --note 'two words' 'safe<U+202E>fdp.exe␇'")).toBe(false);
+    expect(scrollsSideways(COMMAND)).toBe(false);
     expect(scrollsSideways("PGHOST=db.internal\nMODE=a␊\nb")).toBe(false);
     // Two items with the same label stay apart, also for a screen reader.
     expect(screen.getAllByText("password")).toHaveLength(2);
@@ -232,10 +241,68 @@ describe("UT-010: the password request card", () => {
     expect(screen.getByText(/^Approved until \d+:\d\d\s[AP]M$/)).toBeOnTheScreen();
   });
 
+  it("Should select one use when the computer stops offering the selected time", async () => {
+    let offered = aws.offered_seconds;
+    let changed: (computerId: string) => void = () => undefined;
+    const { sign } = await renderQueue(aws, {
+      watch: onChange => {
+        changed = onChange;
+        return () => undefined;
+      },
+      requests: async () => ({ requests: [{ ...aws, offered_seconds: offered }], recent: [] }),
+    });
+    await passGuard();
+    await fireEvent.press(screen.getByRole("radio", { name: "4 hours" }));
+    expect(screen.getByRole("radio", { name: "4 hours" })).toBeChecked();
+
+    offered = [];
+    await act(async () => changed(COMPUTER.id));
+    await wait(10);
+    expect(screen.getAllByRole("radio")).toHaveLength(1);
+    expect(screen.getByRole("radio", { name: "Once" })).toBeChecked();
+    await passGuard();
+    await press("Approve");
+    expect(sign.mock.calls[0]?.[1]).toMatchObject({ scope: "once", seconds: 0 });
+  });
+
+  it.each([
+    ["cancels the check", () => Promise.reject(new ComputerApiError(CANCELED))],
+    ["completes the check", () => Promise.resolve("late-proof")],
+  ])("Should keep the decision of the computer when the person then %s", async (_case, outcome) => {
+    let close: (answer: Promise<string>) => void = () => undefined;
+    const { api, approve } = await renderWith(
+      <Queue />,
+      { requests: [aws], deniedBy: fixtureOperator },
+      { sign: () => new Promise<string>(resolve => (close = resolve)) }
+    );
+    await passGuard();
+    await press("Approve");
+    await denyElsewhere(api, aws.request_id);
+    expect(screen.getByText("Denied on the computer")).toBeOnTheScreen();
+
+    await act(async () => close(outcome()));
+    await wait(10);
+    expect(screen.getByText("Denied on the computer")).toBeOnTheScreen();
+    expect(screen.queryByRole("button", { name: "Approve" })).toBeNull();
+    expect(approve).not.toHaveBeenCalled();
+  });
+
+  it("Should read the request after a canceled check that hid its last change", async () => {
+    await renderQueue(aws, {
+      sign: async () => {
+        throw new ComputerApiError(CANCELED);
+      },
+      request: async () => ({ ...aws, status: "denied", decided_by: fixtureOperator }),
+    });
+    await passGuard();
+    await press("Approve");
+    expect(screen.getByText("Denied on the computer")).toBeOnTheScreen();
+  });
+
   it("Should send nothing when the person cancels the check", async () => {
     const { approve } = await renderQueue(aws, {
       sign: async () => {
-        throw new ComputerApiError({ status: 0, code: "approval_cancelled" });
+        throw new ComputerApiError(CANCELED);
       },
     });
     await passGuard();
@@ -333,6 +400,41 @@ describe("UT-010: the password request card", () => {
     expect(button("Set up")).toBeEnabled();
     expect(screen.queryByRole("button", { name: "Approve" })).toBeNull();
     expect(button("Deny")).toBeEnabled();
+  });
+});
+
+describe("UT-010: the password request of a notification", () => {
+  function Detail() {
+    const { lookup, retry } = usePasswordRequest(COMPUTER.id, aws.request_id);
+    return <PasswordScreen lookup={lookup} onRetry={retry} />;
+  }
+
+  it("Should say that an open request left, and offer no decision for it", async () => {
+    let requests = [aws];
+    let changed: (computerId: string) => void = () => undefined;
+    await renderWith(
+      <Detail />,
+      {},
+      {
+        watch: onChange => {
+          changed = onChange;
+          return () => undefined;
+        },
+        requests: async () => ({ requests, recent: [] }),
+        request: async () => {
+          const [request] = requests;
+          if (!request) throw new ComputerApiError({ status: 404, code: "credential_not_found" });
+          return request;
+        },
+      }
+    );
+    expect(button("Deny")).toBeOnTheScreen();
+
+    requests = [];
+    await act(async () => changed(COMPUTER.id));
+    await wait(10);
+    expect(screen.getByText("This request is no longer open.")).toBeOnTheScreen();
+    expect(screen.queryByRole("button", { name: "Deny" })).toBeNull();
   });
 });
 
@@ -443,6 +545,46 @@ describe("UT-010: a computer with an older version", () => {
     expect(
       screen.getByText("Confirm this code on a device that already approves.")
     ).toBeOnTheScreen();
+  });
+
+  it("Should drop the requests of a computer that returns with an older version", async () => {
+    let computers: CredentialComputer[] = [COMPUTER];
+    let changed: (computerId: string) => void = () => undefined;
+    let answer = Promise.resolve({ requests: [aws], recent: [] });
+    await renderWith(
+      <Queue />,
+      {},
+      {
+        computers: () => computers,
+        watch: onChange => {
+          changed = onChange;
+          return () => undefined;
+        },
+        requests: () => answer,
+      }
+    );
+    const report = async (computer: CredentialComputer) => {
+      computers = [computer];
+      await act(async () => changed(COMPUTER.id));
+      await wait(10);
+    };
+    await report({ ...COMPUTER, online: false });
+    expect(screen.getByText("Use AWS Production?")).toBeOnTheScreen();
+
+    // A read starts before the update leaves, and its answer comes after.
+    let finish: () => void = () => undefined;
+    const last = answer;
+    answer = new Promise(resolve => (finish = () => resolve(last)));
+    await report(COMPUTER);
+    await report({ ...COMPUTER, supported: false });
+    expect(screen.queryByText("Use AWS Production?")).toBeNull();
+    await act(async () => finish());
+    await wait(10);
+    expect(screen.queryByText("Use AWS Production?")).toBeNull();
+
+    answer = last;
+    await report(COMPUTER);
+    expect(screen.getByText("Use AWS Production?")).toBeOnTheScreen();
   });
 });
 

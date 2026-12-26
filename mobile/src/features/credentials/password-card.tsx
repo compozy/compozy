@@ -132,6 +132,9 @@ function OpenRequest({ entry, phone, now, guard, onApprove, onDeny, onSetUp }: C
   const clock = useNow();
   const [scope, setScope] = useState<ApprovalScope>(ONCE);
   const { subject, request, phase, computerName } = entry;
+  const offered = request.offered_seconds ?? [];
+  // The computer can stop offering the selected time while the request waits.
+  if (scope.kind === "session" && !offered.includes(scope.seconds)) setScope(ONCE);
   const current = now ?? clock;
   const problem = phase.kind === "ready" ? phase.problem : null;
   const setup = missingSetup(phone, problem);
@@ -141,7 +144,7 @@ function OpenRequest({ entry, phone, now, guard, onApprove, onDeny, onSetUp }: C
       {subject ? (
         <ReadableRequest
           subject={subject}
-          offered={request.offered_seconds ?? []}
+          offered={offered}
           scope={scope}
           now={current}
           disabled={phase.kind !== "ready"}

@@ -57,11 +57,15 @@ Preconditions:
    the message field, and you can send a message. **Review** shows the list. Deny one. The other stays.
 8. Leave a request open for 30 minutes. One reminder arrives and opens the same card.
 9. Approve one request on the Mac while the card is open on the iPhone. The card says where it was
-   approved.
+   approved. Repeat, but approve on the Mac while Face ID shows on the iPhone, then cancel Face ID. The
+   card still shows the result of the Mac. Then delete the session of an open request while its
+   notification card shows. The card says that the request is no longer open.
 10. Turn on airplane mode directly after Face ID passes. The card says that it checks the result.
     Turn the network on. The result shows without a tap, and the history on the Mac has one approval.
 11. Turn off the network before you select **Approve**. The card says that the computer is offline and
     that nothing was approved.
+    Then set `credentials.max_grant` to `"0"` on the Mac and restart the daemon while a request waits
+    and **4 hours** is selected. The card offers only **Once**, and **Once** is selected.
 12. Set the clock of the iPhone 10 minutes ahead and approve. The card asks you to correct the clock.
 13. Add an alternate appearance to Face ID. The card and **Password approvals** ask for a new setup.
     **Approve** does not show, and **Deny** works. Set the phone up again.
@@ -70,7 +74,8 @@ Preconditions:
 15. Change the app to Brazilian Portuguese. Repeat one setup and one approval with VoiceOver.
 16. Connect to a computer with an older version of CompozyOS. **Password approvals** has one disabled
     row, **Update CompozyOS on {computer}**. No request and no row shows for that computer. Update the
-    computer. The row becomes active without a new start of the app.
+    computer. The row becomes active without a new start of the app. Then install the older version
+    again while a request shows. The request leaves **Needs you**, its session and the badge.
 
 ## Android section (QA-002)
 
