@@ -26,9 +26,16 @@ true:
 - a long-running process may need supervision or human intervention;
 - the task uses a full-screen program or demo.
 
-When a hidden `terminal_exec` command exits, CompozyOS stops remaining processes in its group.
-The exec or wait result includes `background_processes_stopped: true` after forced cleanup.
-Run long jobs in the foreground. Use `terminal_open` for an interactive shell.
+When a hidden `terminal_exec` command exits, CompozyOS tries to stop the remaining processes in its group.
+The exit code describes the command. Check the cleanup result separately.
+
+- `background_processes_stopped: true` means that CompozyOS forced the remaining processes to stop.
+- `background_cleanup_failed: true` means that processes can still run, even with exit code 0.
+
+The flags appear in exec and wait results and in the exit record for list and close.
+Use `compozy terminal kill <id> -o json` to read the exit record from the CLI.
+A repeated wait or close reports the recorded result. It does not retry cleanup.
+Older daemons can omit both flags. Run long jobs in the foreground. Use `terminal_open` for an interactive shell.
 
 Interactive terminals you open (`terminal_open`, or `terminal_exec` with `visible: true`) remain
 available in the Terminal catalog. They do not automatically open desktop windows; the operator

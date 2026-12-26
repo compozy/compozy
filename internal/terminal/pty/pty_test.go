@@ -719,19 +719,38 @@ func TestPipeRunnerContract(t *testing.T) {
 			ProcSpec{Argv: []string{"sh", "-c", "sleep 300 </dev/null >/dev/null 2>&1 & exit 0"}, Mode: ModePipe},
 		)
 		exit, err := proc.Wait(t.Context())
-		if err != nil || !exit.BackgroundProcessesStopped || exit.Code == nil || *exit.Code != 0 {
+		if err != nil || !exit.BackgroundProcessesStopped || exit.BackgroundCleanupFailed || exit.Code == nil ||
+			*exit.Code != 0 {
 			t.Fatalf("exit=%+v err=%v", exit, err)
 		}
 		if err := proc.Close(); err != nil {
 			t.Fatal(err)
 		}
 	})
+	t.Run("Should retain a failed group cleanup separately from a successful command", func(t *testing.T) {
+		t.Parallel()
+		proc := &pipeProc{waiter: newProcessWaiter()}
+		cleanupErr := errors.New("process group survived")
+		proc.waiter.start(func() waitResult {
+			proc.recordCommandExit(&exec.Cmd{}, Exit{Cause: exitCauseExited, Code: new(0)}, true, cleanupErr)
+			err := pipeCommandError("command", nil, cleanupErr)
+			return waitResult{exit: proc.pipeExit(err), err: err}
+		})
+		for range 2 {
+			exit, err := proc.Wait(t.Context())
+			if !errors.Is(err, cleanupErr) || !exit.BackgroundCleanupFailed || exit.BackgroundProcessesStopped ||
+				exit.Code == nil || *exit.Code != 0 || exit.Cause != exitCauseExited {
+				t.Fatalf("Wait() = %+v, error = %v", exit, err)
+			}
+		}
+	})
+
 	t.Run("Should report normal signal and unknown exit causes honestly [UT-010]", func(t *testing.T) {
 		t.Parallel()
 		normal := startTestProc(t, ProcSpec{Argv: []string{"sh", "-c", "exit 7"}, Mode: ModePipe})
 		exit, err := normal.Wait(t.Context())
 		if err != nil || exit.Cause != "exited" || exit.Code == nil || *exit.Code != 7 ||
-			exit.BackgroundProcessesStopped {
+			exit.BackgroundProcessesStopped || exit.BackgroundCleanupFailed {
 			t.Fatalf("normal exit = %#v error=%v", exit, err)
 		}
 		if closeErr := normal.Close(); closeErr != nil {

@@ -60,21 +60,26 @@ func addTerminalScreenModes(t *testing.T, baseline map[string]any) {
 	properties["mode_preamble"] = map[string]any{"type": "string"}
 }
 
-// Terminal exec and wait return the cleanup flag immediately. Later reads carry it on the exit payload.
+// Exec and wait report cleanup independently from the command status. Later reads carry the same optional flags.
 func addTerminalBackgroundCleanup(t *testing.T, baseline map[string]any) {
 	t.Helper()
-	const field = "background_processes_stopped"
-	flag := map[string]any{"type": "boolean"}
+	fields := []string{"background_processes_stopped", "background_cleanup_failed"}
+	flags := map[string]any{
+		"background_processes_stopped": map[string]any{"type": "boolean"},
+		"background_cleanup_failed":    map[string]any{"type": "boolean"},
+	}
 	for _, response := range [][2]string{{"/exec", "200"}, {"/exec", "202"}, {"/{id}/wait", "200"}} {
 		properties := nodeAt(t, baseline, "paths", terminalPath+response[0], "post", "responses", response[1],
 			"content", "application/json", "schema", "properties")
-		if _, exists := properties[field]; exists {
-			t.Fatalf("duplicate %s in %v", field, response)
+		for _, field := range fields {
+			if _, exists := properties[field]; exists {
+				t.Fatalf("duplicate %s in %v", field, response)
+			}
+			properties[field] = flags[field]
 		}
-		properties[field] = flag
 	}
 	count := addSchemaPropertiesBySignature(baseline, []string{"at", "cause", "code", "signal"}, 4,
-		[]string{field}, map[string]any{field: flag}, nil)
+		fields, flags, nil)
 	if count != 5 {
 		t.Fatalf("found %d historical terminal exit schemas, want 5", count)
 	}

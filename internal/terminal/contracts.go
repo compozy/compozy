@@ -94,6 +94,7 @@ type OutputShape struct {
 }
 
 type ExecResult struct {
+	BackgroundCleanupFailed    bool      `json:"background_cleanup_failed,omitzero"`
 	BackgroundProcessesStopped bool      `json:"background_processes_stopped,omitzero"`
 	ExitCode                   *int      `json:"exit_code"`
 	Signal                     *string   `json:"signal"`
@@ -136,6 +137,7 @@ type Foreground struct {
 }
 
 type Exit struct {
+	BackgroundCleanupFailed    bool      `json:"background_cleanup_failed,omitzero"`
 	BackgroundProcessesStopped bool      `json:"background_processes_stopped,omitzero"`
 	Cause                      string    `json:"cause"`
 	Code                       *int      `json:"code,omitzero"`
@@ -218,6 +220,7 @@ type WaitCondition struct {
 }
 
 type WaitResult struct {
+	BackgroundCleanupFailed    bool   `json:"background_cleanup_failed,omitzero"`
 	BackgroundProcessesStopped bool   `json:"background_processes_stopped,omitzero"`
 	Reason                     string `json:"reason"`
 	ExitCode                   *int   `json:"exit_code,omitzero"`

@@ -410,10 +410,11 @@ func TestTerminalCLIJSONShouldMatchHTTPAcrossProfileSelectors(t *testing.T) { //
 		Capabilities: contract.TerminalCapabilitiesPayload{Interactive: true},
 		CreatedAt:    fixed,
 		Exit: &contract.TerminalExitPayload{
-			Cause:  "signal",
-			Code:   &exitCode,
-			Signal: &exitSignal,
-			At:     fixed.Add(time.Minute),
+			BackgroundProcessesStopped: true,
+			Cause:                      "signal",
+			Code:                       &exitCode,
+			Signal:                     &exitSignal,
+			At:                         fixed.Add(time.Minute),
 		},
 	}
 	journalPayload := contract.TerminalJournalResponse{
@@ -471,6 +472,8 @@ func TestTerminalCLIJSONShouldMatchHTTPAcrossProfileSelectors(t *testing.T) { //
 			terminalRequests = append(terminalRequests, path+"?"+request.URL.Query().Encode())
 			requestMu.Unlock()
 			writeRemoteCLIJSON(writer, http.StatusOK, contract.TerminalResponse{Terminal: terminalPayload})
+		case request.Method == http.MethodDelete && path == "/api/workspaces/workspace-a/terminals/term-a":
+			writeRemoteCLIJSON(writer, http.StatusOK, contract.TerminalExitResponse{Exit: terminalPayload.Exit})
 		case request.Method == http.MethodGet && path == "/api/workspaces/workspace-a/terminals/journal":
 			requestMu.Lock()
 			terminalRequests = append(terminalRequests, path+"?"+request.URL.Query().Encode())
@@ -596,6 +599,23 @@ func TestTerminalCLIJSONShouldMatchHTTPAcrossProfileSelectors(t *testing.T) { //
 		})
 	}
 
+	t.Run("Should preserve the cleanup outcome, signal and code of a terminal kill", func(t *testing.T) {
+		stdout, stderr, err := executeRootCommand(
+			t, deps, "terminal", "kill", "term-a", "--workspace", "workspace-a", "--profile", "work", "-o", "json",
+		)
+		if err != nil {
+			t.Fatalf("terminal kill returned %v, stderr=%s", err, stderr)
+		}
+		var response contract.TerminalExitResponse
+		if err := json.Unmarshal(
+			[]byte(stdout),
+			&response,
+		); err != nil ||
+			!reflect.DeepEqual(response.Exit, terminalPayload.Exit) {
+			t.Fatalf("terminal kill returned %s, error = %v, want %+v", stdout, err, terminalPayload.Exit)
+		}
+	})
+
 	t.Run("Should reject conflicting read selectors with structured JSON", func(t *testing.T) {
 		exit, stdout, stderr := executeRootCommandWithExit(
 			t,
@@ -697,7 +717,7 @@ func TestTerminalAgentHTTPClientShouldHonorBoundaryContract(t *testing.T) {
 			status: http.StatusOK,
 			response: string(mustJSON(t, contract.TerminalExecResponse{
 				ExitCode: &exitCode, Output: "ok", Untrusted: true, DurationMs: 12,
-				CommandID: "command-a",
+				CommandID: "command-a", BackgroundCleanupFailed: true,
 			})),
 			invoke: func(ctx context.Context, client *daemonClient) error {
 				result, err := client.ExecTerminal(ctx, workspaceID, TerminalExecRequest{
@@ -707,7 +727,8 @@ func TestTerminalAgentHTTPClientShouldHonorBoundaryContract(t *testing.T) {
 				})
 				if err == nil && (result.CommandID != "command-a" || result.Output != "ok" ||
 					result.ExitCode == nil || *result.ExitCode != exitCode || result.DurationMs != 12 ||
-					result.TerminalID != nil || result.StillRunning || !result.Untrusted) {
+					result.TerminalID != nil || result.StillRunning || !result.Untrusted ||
+					!result.BackgroundCleanupFailed || result.BackgroundProcessesStopped) {
 					return fmt.Errorf("exec result = %#v, want complete command-a response", result)
 				}
 				return err

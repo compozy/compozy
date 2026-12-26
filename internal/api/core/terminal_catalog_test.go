@@ -21,7 +21,7 @@ func TestTerminalCatalogShouldReplayExactlyOnceAndResetOldCursors(t *testing.T) 
 	t.Parallel()
 	t.Run("Should project every named event from its carried fields", func(t *testing.T) {
 		exitCode := 7
-		exit := &terminalpkg.Exit{Cause: "exit", Code: &exitCode}
+		exit := &terminalpkg.Exit{Cause: "exit", Code: &exitCode, BackgroundProcessesStopped: true}
 		openedInfo := &terminalpkg.Info{
 			ID: "term-a", WS: "workspace-a", ProfileID: "profile-a", Title: "build",
 			Mode: terminalpkg.ModePTY,
@@ -54,7 +54,7 @@ func TestTerminalCatalogShouldReplayExactlyOnceAndResetOldCursors(t *testing.T) 
 					"profile_id":   "",
 					"terminal_id":  terminalpkg.ID("term-a"),
 					"exit": &terminalExitPayload{
-						Cause: "exit", Code: &exitCode,
+						Cause: "exit", Code: &exitCode, BackgroundProcessesStopped: true,
 					},
 				},
 			},

@@ -23,6 +23,7 @@ func (s *session) waitProcess(outputDone <-chan struct{}) {
 		<-outputDone
 	}
 	exit := Exit{
+		BackgroundCleanupFailed:    ptyExit.BackgroundCleanupFailed,
 		BackgroundProcessesStopped: ptyExit.BackgroundProcessesStopped,
 		Cause:                      ptyExit.Cause,
 		Code:                       ptyExit.Code,

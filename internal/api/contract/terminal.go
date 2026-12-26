@@ -33,6 +33,7 @@ type TerminalRunPayload struct {
 }
 
 type TerminalExitPayload struct {
+	BackgroundCleanupFailed    bool              `json:"background_cleanup_failed,omitzero"`
 	BackgroundProcessesStopped bool              `json:"background_processes_stopped,omitzero"`
 	Cause                      TerminalExitCause `json:"cause"`
 	Code                       *int              `json:"code,omitzero"`
@@ -83,14 +84,20 @@ func TerminalInfoPayloadFromDomain(info terminalpkg.Info, profileName string) Te
 		}
 	}
 	payload.Owner, payload.Foreground = terminalContextFromDomain(info)
-	if info.Exit != nil {
-		payload.Exit = &TerminalExitPayload{
-			BackgroundProcessesStopped: info.Exit.BackgroundProcessesStopped,
-			Cause:                      TerminalExitCause(info.Exit.Cause), Code: info.Exit.Code,
-			Signal: terminalSignalFromString(info.Exit.Signal), At: info.Exit.At,
-		}
-	}
+	payload.Exit = TerminalExitPayloadFromDomain(info.Exit)
 	return payload
+}
+
+func TerminalExitPayloadFromDomain(exit *terminalpkg.Exit) *TerminalExitPayload {
+	if exit == nil {
+		return nil
+	}
+	return &TerminalExitPayload{
+		BackgroundCleanupFailed:    exit.BackgroundCleanupFailed,
+		BackgroundProcessesStopped: exit.BackgroundProcessesStopped,
+		Cause:                      TerminalExitCause(exit.Cause), Code: exit.Code,
+		Signal: terminalSignalFromString(exit.Signal), At: exit.At,
+	}
 }
 
 type TerminalCommandActorPayload struct {
@@ -201,6 +208,7 @@ type TerminalExecRequest struct {
 }
 
 type TerminalExecResponse struct {
+	BackgroundCleanupFailed    bool                  `json:"background_cleanup_failed,omitzero"`
 	BackgroundProcessesStopped bool                  `json:"background_processes_stopped,omitzero"`
 	ExitCode                   *int                  `json:"exit_code"`
 	Signal                     *TerminalSignal       `json:"signal"`
@@ -221,7 +229,8 @@ func TerminalExecResponseFromDomain(result terminalpkg.ExecResult) TerminalExecR
 		Truncated: result.Truncated, Untrusted: result.Untrusted, Spill: terminalSpillFromDomain(result.Spill),
 		DurationMs: result.DurationMs, CommandID: result.CommandID, StillRunning: result.StillRunning,
 		InputPending: result.InputPending, BackgroundProcessesStopped: result.BackgroundProcessesStopped,
-		TerminalID: terminalIDFromDomain(result.TerminalID),
+		BackgroundCleanupFailed: result.BackgroundCleanupFailed,
+		TerminalID:              terminalIDFromDomain(result.TerminalID),
 	}
 }
 
@@ -232,6 +241,7 @@ type TerminalWaitRequest struct {
 }
 
 type TerminalWaitResponse struct {
+	BackgroundCleanupFailed    bool   `json:"background_cleanup_failed,omitzero"`
 	BackgroundProcessesStopped bool   `json:"background_processes_stopped,omitzero"`
 	Reason                     string `json:"reason"`
 	ExitCode                   *int   `json:"exit_code,omitzero"`
@@ -244,6 +254,7 @@ func TerminalWaitResponseFromDomain(result terminalpkg.WaitResult) TerminalWaitR
 	return TerminalWaitResponse{
 		Reason: result.Reason, ExitCode: result.ExitCode, Screen: result.Screen, Untrusted: result.Untrusted,
 		InputPending: result.InputPending, BackgroundProcessesStopped: result.BackgroundProcessesStopped,
+		BackgroundCleanupFailed: result.BackgroundCleanupFailed,
 	}
 }
 

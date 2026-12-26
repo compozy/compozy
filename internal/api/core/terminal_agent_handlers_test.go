@@ -281,6 +281,70 @@ func TestTerminalAgentHandlersShouldExecuteEveryUnregisteredBody(t *testing.T) {
 
 // Invariant: released clients reject unknown fields, so a terminal read without include_context keeps
 // the released shape. The same read with include_context=true carries every session and activity field.
+func TestTerminalExitCleanupOutcomes(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name            string
+		stopped, failed bool
+	}{
+		{"plain exit", false, false},
+		{"forced cleanup", true, false},
+		{"failed cleanup", false, true},
+	} {
+		t.Run("Should retain the command status after "+tc.name, func(t *testing.T) {
+			t.Parallel()
+			exit := &terminalpkg.Exit{
+				Cause: "exited", Code: new(0), At: time.Unix(1, 0).UTC(),
+				BackgroundProcessesStopped: tc.stopped, BackgroundCleanupFailed: tc.failed,
+			}
+			manager := &terminalContextManagerStub{info: terminalpkg.Info{
+				ID:        "term-a",
+				WS:        "workspace-a",
+				ProfileID: store.DefaultProfileID,
+				Mode:      terminalpkg.ModePipe,
+				Exit:      exit,
+			}}
+			handlers := NewBaseHandlers(&BaseHandlerConfig{
+				TransportName: "udsapi", Terminal: &terminalProviderStub{Manager: manager},
+			})
+			router := gin.New()
+			router.DELETE("/api/workspaces/:workspace_id/terminals/:id", handlers.DeleteTerminal)
+			response := httptest.NewRecorder()
+			router.ServeHTTP(response, httptest.NewRequestWithContext(
+				t.Context(), http.MethodDelete, "/api/workspaces/workspace-a/terminals/term-a", http.NoBody,
+			))
+			var closeResult contract.TerminalExitResponse
+			if err := json.Unmarshal(response.Body.Bytes(), &closeResult); err != nil ||
+				response.Code != http.StatusOK || closeResult.Exit == nil {
+				t.Fatalf("close returned %d %s, error = %v", response.Code, response.Body, err)
+			}
+			list := contract.TerminalInfoPayloadFromDomain(manager.info, "default")
+			for _, got := range []*contract.TerminalExitPayload{closeResult.Exit, list.Exit} {
+				if got == nil || got.Code == nil || *got.Code != 0 || got.Cause != "exited" ||
+					got.BackgroundProcessesStopped != tc.stopped || got.BackgroundCleanupFailed != tc.failed {
+					t.Fatalf("exit = %+v, want %+v", got, exit)
+				}
+			}
+			exec := contract.TerminalExecResponseFromDomain(terminalpkg.ExecResult{
+				ExitCode: exit.Code, BackgroundProcessesStopped: tc.stopped, BackgroundCleanupFailed: tc.failed,
+			})
+			wait := contract.TerminalWaitResponseFromDomain(terminalpkg.WaitResult{
+				Reason:                     "exit",
+				ExitCode:                   exit.Code,
+				BackgroundProcessesStopped: tc.stopped,
+				BackgroundCleanupFailed:    tc.failed,
+			})
+			if exec.BackgroundCleanupFailed != tc.failed || wait.BackgroundCleanupFailed != tc.failed ||
+				exec.BackgroundProcessesStopped != tc.stopped || wait.BackgroundProcessesStopped != tc.stopped {
+				t.Fatalf("exec = %+v, wait = %+v, want %+v", exec, wait, exit)
+			}
+			if !tc.stopped && !tc.failed && strings.Contains(response.Body.String(), "background_") {
+				t.Fatalf("plain exit acquired cleanup fields: %s", response.Body)
+			}
+		})
+	}
+}
+
 func TestTerminalContextIsOptIn(t *testing.T) {
 	t.Parallel()
 	gin.SetMode(gin.TestMode)
@@ -396,6 +460,12 @@ type terminalContextManagerStub struct {
 	info   terminalpkg.Info
 	wait   terminalpkg.WaitCondition
 	opened int
+}
+
+func (m *terminalContextManagerStub) Close(
+	context.Context, string, terminalpkg.ID, terminalpkg.Actor, terminalpkg.Signal,
+) (*terminalpkg.Exit, error) {
+	return m.info.Exit, nil
 }
 
 func (m *terminalContextManagerStub) Open(

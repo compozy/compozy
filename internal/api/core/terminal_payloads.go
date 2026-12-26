@@ -42,14 +42,5 @@ func terminalInfoForClient(
 }
 
 func terminalExitFromDomain(exit *terminalpkg.Exit) *terminalExitPayload {
-	if exit == nil {
-		return nil
-	}
-	var signal *contract.TerminalSignal
-	if exit.Signal != nil {
-		signal = new(contract.TerminalSignal(*exit.Signal))
-	}
-	return &terminalExitPayload{
-		Cause: contract.TerminalExitCause(exit.Cause), Code: exit.Code, Signal: signal, At: exit.At,
-	}
+	return contract.TerminalExitPayloadFromDomain(exit)
 }

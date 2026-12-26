@@ -39,5 +39,6 @@ func reportedExitForSignal(requested Signal, exit Exit) Exit {
 	if requested == "" {
 		return exit
 	}
-	return Exit{Cause: "signaled", Signal: new(string(requested))}
+	exit.Cause, exit.Code, exit.Signal = "signaled", nil, new(string(requested))
+	return exit
 }

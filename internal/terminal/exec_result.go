@@ -18,6 +18,7 @@ func (m *Service) execResult(ctx context.Context, run *execRun, request ExecRequ
 		return nil, err
 	}
 	result := &ExecResult{
+		BackgroundCleanupFailed:    info.Exit.BackgroundCleanupFailed,
 		BackgroundProcessesStopped: info.Exit.BackgroundProcessesStopped,
 		ExitCode:                   info.Exit.Code, Signal: info.Exit.Signal, Output: output,
 		Truncated: truncated || captureTruncated, Untrusted: true,

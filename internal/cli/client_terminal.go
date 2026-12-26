@@ -14,10 +14,12 @@ import (
 type TerminalCreateRequest = contract.TerminalCreateRequest
 
 type TerminalExitRecord struct {
-	Cause  string    `json:"cause"`
-	Code   *int      `json:"code,omitzero"`
-	Signal *string   `json:"signal,omitzero"`
-	At     time.Time `json:"at"`
+	BackgroundCleanupFailed    bool      `json:"background_cleanup_failed,omitzero"`
+	BackgroundProcessesStopped bool      `json:"background_processes_stopped,omitzero"`
+	Cause                      string    `json:"cause"`
+	Code                       *int      `json:"code,omitzero"`
+	Signal                     *string   `json:"signal,omitzero"`
+	At                         time.Time `json:"at"`
 }
 
 type TerminalAttachOptions struct {
@@ -96,7 +98,14 @@ func (c *daemonClient) DeleteTerminal(
 		exitSignal = new(string(*response.Exit.Signal))
 	}
 	return TerminalExitRecord{
-		Cause: string(response.Exit.Cause), Code: response.Exit.Code, Signal: exitSignal, At: response.Exit.At,
+		BackgroundCleanupFailed:    response.Exit.BackgroundCleanupFailed,
+		BackgroundProcessesStopped: response.Exit.BackgroundProcessesStopped,
+		Cause: string(
+			response.Exit.Cause,
+		),
+		Code:   response.Exit.Code,
+		Signal: exitSignal,
+		At:     response.Exit.At,
 	}, nil
 }
 

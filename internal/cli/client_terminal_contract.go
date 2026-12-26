@@ -54,6 +54,7 @@ func terminalExecResultFromContract(response contract.TerminalExecResponse) (ter
 		DurationMs: response.DurationMs, CommandID: response.CommandID,
 		StillRunning: response.StillRunning, TerminalID: terminalID,
 		InputPending: response.InputPending, BackgroundProcessesStopped: response.BackgroundProcessesStopped,
+		BackgroundCleanupFailed: response.BackgroundCleanupFailed,
 	}, nil
 }
 

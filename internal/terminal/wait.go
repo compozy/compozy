@@ -182,6 +182,7 @@ func (s *session) waitStateResult(ctx context.Context, reason string) (*WaitResu
 
 func (s *session) waitExitResult(ctx context.Context, exit *Exit) (*WaitResult, error) {
 	result, err := s.waitStateResult(ctx, terminalWaitExit)
+	result.BackgroundCleanupFailed = exit.BackgroundCleanupFailed
 	result.BackgroundProcessesStopped = exit.BackgroundProcessesStopped
 	result.ExitCode, result.InputPending = exit.Code, false
 	return result, err

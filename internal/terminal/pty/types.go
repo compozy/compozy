@@ -47,6 +47,7 @@ type ProcSpec struct {
 }
 
 type Exit struct {
+	BackgroundCleanupFailed    bool
 	BackgroundProcessesStopped bool
 	Cause                      string
 	Code                       *int

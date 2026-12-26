@@ -74,6 +74,9 @@ func terminalExecPreview(result *terminalpkg.ExecResult) string {
 	if result != nil && result.StillRunning && result.TerminalID != nil {
 		return fmt.Sprintf("terminal command still running in %s", *result.TerminalID)
 	}
+	if result != nil && result.BackgroundCleanupFailed {
+		return "terminal command ended with incomplete background cleanup"
+	}
 	if result != nil && result.BackgroundProcessesStopped {
 		return "terminal command completed and stopped background processes"
 	}

@@ -110,4 +110,8 @@ PROGRAM columns. Check the text and JSON output.
 
 1. Run a hidden shell command that starts a background job and exits.
 2. Check the JSON result for `background_processes_stopped: true`. Check that the job ended.
-3. Run a plain foreground command. Check that the field is absent and that stdout is unchanged.
+3. Run a plain foreground command. Confirm that both cleanup flags are absent and stdout stays unchanged.
+4. Let a hidden command return a terminal ID before it exits. Check its wait result and catalog exit.
+5. Check the same cleanup flag in the close result and in `compozy terminal kill <id> -o json`.
+6. Use the process fixture to simulate failed cleanup after a successful command. Check for `background_cleanup_failed: true`.
+7. Repeat wait and close. Check that the command code remains 0 and the failure flag remains true.

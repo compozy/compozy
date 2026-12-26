@@ -4010,45 +4010,88 @@ func TestManagerExecShapesAndOutputContract(t *testing.T) {
 		}
 	})
 
-	t.Run("Should return a completed plain command without a terminal object [IT-027]", func(t *testing.T) {
+	t.Run("Should report failed background cleanup on each later wait and close", func(t *testing.T) {
 		t.Parallel()
-		journal := &fakeRecordingJournal{}
-		manager, starter, _ := newTestManager(t, DefaultSettings(), WithJournal(journal))
-		type execCompletion struct {
-			result *ExecResult
-			err    error
+		manager, starter, _ := newTestManager(t, DefaultSettings())
+		result, err := manager.Exec(t.Context(), ExecRequest{
+			WS: "workspace-a", Command: "server", YieldMs: 250, Actor: actor,
+		})
+		if err != nil || result == nil || result.TerminalID == nil || !result.StillRunning {
+			t.Fatalf("Exec() = %+v, error = %v", result, err)
 		}
-		completed := make(chan execCompletion, 1)
-		go func() {
-			result, err := manager.Exec(t.Context(), ExecRequest{
-				WS: "workspace-a", Command: "printf", Args: []string{"ok"}, YieldMs: 1000,
-				Output: OutputShape{MaxBytes: 64, Strategy: "head_tail"}, Actor: actor,
-			})
-			completed <- execCompletion{result: result, err: err}
-		}()
+		handle, err := manager.Handle(t.Context(), "workspace-a", "profile-a", *result.TerminalID)
+		if err != nil {
+			t.Fatal(err)
+		}
 		proc := receiveStartedProc(t, starter)
-		if err := proc.emit([]byte("plain output")); err != nil {
-			t.Fatalf("emit() error = %v", err)
+		exit := terminalExit("exited", new(0), nil)
+		exit.BackgroundCleanupFailed = true
+		proc.completeWithError(exit, errors.New("process group survived"))
+		for range 2 {
+			wait, err := handle.Wait(t.Context(), WaitCondition{Until: "exit"})
+			if err != nil || wait == nil || wait.Reason != "exit" || wait.ExitCode == nil || *wait.ExitCode != 0 ||
+				!wait.BackgroundCleanupFailed || wait.BackgroundProcessesStopped {
+				t.Fatalf("Wait() = %+v, error = %v", wait, err)
+			}
 		}
-		code := 0
-		exit := terminalExit("exited", &code, nil)
-		exit.BackgroundProcessesStopped = true
-		proc.complete(exit)
-		completion := <-completed
-		if completion.err != nil || !completion.result.BackgroundProcessesStopped ||
-			completion.result.TerminalID != nil ||
-			completion.result.Output != "plain output" ||
-			len(completion.result.CommandID) != 20 ||
-			!completion.result.Untrusted ||
-			completion.result.StillRunning {
-			t.Fatalf("Exec(plain) = %#v error=%v", completion.result, completion.err)
-		}
-		journal.mu.Lock()
-		defer journal.mu.Unlock()
-		if len(journal.rows) != 1 || journal.rows[0].TerminalID != nil || journal.rows[0].DetectedBy != "exact" {
-			t.Fatalf("plain journal rows = %#v", journal.rows)
+		closed, err := handle.(*session).close(t.Context(), SignalHUP, closeReasonOperator, actor)
+		if err != nil || closed == nil || !closed.BackgroundCleanupFailed || closed.BackgroundProcessesStopped ||
+			closed.Code == nil || *closed.Code != 0 {
+			t.Fatalf("close() = %+v, error = %v", closed, err)
 		}
 	})
+
+	for _, tc := range []struct {
+		name       string
+		cleanupErr error
+	}{
+		{"Should return a completed plain command without a terminal object [IT-027]", nil},
+		{"Should report failed cleanup separately from the code of a completed command", errors.New("group survived")},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			journal := &fakeRecordingJournal{}
+			manager, starter, _ := newTestManager(t, DefaultSettings(), WithJournal(journal))
+			type execCompletion struct {
+				result *ExecResult
+				err    error
+			}
+			completed := make(chan execCompletion, 1)
+			go func() {
+				result, err := manager.Exec(t.Context(), ExecRequest{
+					WS: "workspace-a", Command: "printf", Args: []string{"ok"}, YieldMs: 1000,
+					Output: OutputShape{MaxBytes: 64, Strategy: "head_tail"}, Actor: actor,
+				})
+				completed <- execCompletion{result: result, err: err}
+			}()
+			proc := receiveStartedProc(t, starter)
+			if err := proc.emit([]byte("plain output")); err != nil {
+				t.Fatalf("emit() error = %v", err)
+			}
+			code := 0
+			exit := terminalExit("exited", &code, nil)
+			exit.BackgroundProcessesStopped = tc.cleanupErr == nil
+			exit.BackgroundCleanupFailed = tc.cleanupErr != nil
+			proc.completeWithError(exit, tc.cleanupErr)
+			completion := <-completed
+			if completion.err != nil || completion.result == nil ||
+				completion.result.BackgroundProcessesStopped != exit.BackgroundProcessesStopped ||
+				completion.result.BackgroundCleanupFailed != exit.BackgroundCleanupFailed ||
+				completion.result.ExitCode == nil || *completion.result.ExitCode != code ||
+				completion.result.TerminalID != nil ||
+				completion.result.Output != "plain output" ||
+				len(completion.result.CommandID) != 20 ||
+				!completion.result.Untrusted ||
+				completion.result.StillRunning {
+				t.Fatalf("Exec(plain) = %#v error=%v", completion.result, completion.err)
+			}
+			journal.mu.Lock()
+			defer journal.mu.Unlock()
+			if len(journal.rows) != 1 || journal.rows[0].TerminalID != nil || journal.rows[0].DetectedBy != "exact" {
+				t.Fatalf("plain journal rows = %#v", journal.rows)
+			}
+		})
+	}
 
 	t.Run("Should finish spill persistence with a bounded context after caller cancellation", func(t *testing.T) {
 		t.Parallel()
