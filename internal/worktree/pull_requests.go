@@ -350,15 +350,11 @@ func (s *PullRequestService) refresh(key PullRequestKey, flight *pullRequestFlig
 	if s.forge == nil {
 		err = NewForgeFailure(ErrForgeUnavailable, "provider_disabled", nil)
 	} else {
-		remotes := []string{"https://" + key.RepoKey + ".git"}
-		if !key.OriginOnly {
-			remotes = s.ForgeRemotes(ctx, key.WorkspaceID, key.RepoKey)
-		}
 		facts, err = s.forge.Status(
 			ctx,
 			ForgeStatusRequest{
 				WorkspaceID: key.WorkspaceID,
-				RemoteURLs:  remotes,
+				RemoteURLs:  s.statusRemotes(ctx, key),
 				OriginOnly:  key.OriginOnly,
 				Branch:      key.Branch,
 			},

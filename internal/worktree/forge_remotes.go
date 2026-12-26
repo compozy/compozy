@@ -114,14 +114,17 @@ func (s *PullRequestService) rememberWorkspaceRoot(workspaceID, root string) {
 	s.forgeRoots[workspaceID] = root
 }
 
-// ForgeRemotes resolves optional parent candidates only when a forge request runs.
-func (s *PullRequestService) ForgeRemotes(ctx context.Context, workspaceID, key string) []string {
-	origin := []string{"https://" + key + ".git"}
+// Only branch observations can select a parent. A numbered link always uses the origin.
+func (s *PullRequestService) statusRemotes(ctx context.Context, key PullRequestKey) []string {
+	origin := []string{"https://" + key.RepoKey + ".git"}
+	if key.OriginOnly {
+		return origin
+	}
 	s.mu.Lock()
-	root := s.forgeRoots[workspaceID]
+	root := s.forgeRoots[key.WorkspaceID]
 	fact := s.repoFacts[repoLookup{root: root}]
 	s.mu.Unlock()
-	if fact.value != key || root == "" {
+	if fact.value != key.RepoKey || root == "" {
 		return origin
 	}
 	return forgeRemotes(ctx, s.runner, s.hosts, root, origin).urls
