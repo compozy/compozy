@@ -1,6 +1,6 @@
 import { getLocale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/desktop_boot";
-import type { CommandLine } from "electron";
+import type { CommandLine, Dialog } from "electron";
 import { homedir } from "node:os";
 import { join } from "node:path";
 
@@ -29,6 +29,17 @@ export function sandboxWarning(command: Pick<CommandLine, "hasSwitch">) {
   return {
     title: m.desktop_boot_sandbox_disabled({}, { locale }),
     detail: m.desktop_boot_sandbox_warning({}, { locale }),
+  };
+}
+
+/** The first warning precedes the first window. Playwright cannot attach an observer yet. */
+export function sandboxAlert(dialog: Pick<Dialog, "showErrorBox">, e2eBuild: boolean) {
+  return (title: string, detail: string) => {
+    if (e2eBuild && process.env.COMPOZY_DESKTOP_E2E === "1") {
+      Reflect.set(globalThis, "__compozySandboxWarning", { title, detail });
+      return;
+    }
+    dialog.showErrorBox(title, detail);
   };
 }
 

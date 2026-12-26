@@ -1,4 +1,4 @@
-import { enableShortcutPortal, sandboxWarning } from "../../window/linux-desktop";
+import { enableShortcutPortal, sandboxAlert, sandboxWarning } from "../../window/linux-desktop";
 import { getLocalePreference, setLocalePreference } from "@compozy/i18n";
 import { chmod, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -219,6 +219,20 @@ exec sleep 60
     expect(() => process.kill(pid, 0)).toThrowError(expect.objectContaining({ code: "ESRCH" }));
     childStopped = true;
   });
+});
+
+it.each([
+  { e2eBuild: false, runner: "1" },
+  { e2eBuild: true, runner: "0" },
+])("keeps the native sandbox warning for %o", ({ e2eBuild, runner }) => {
+  const dialog = { showErrorBox: vi.fn() };
+  vi.stubEnv("COMPOZY_DESKTOP_E2E", runner);
+  try {
+    sandboxAlert(dialog, e2eBuild)("Title", "Detail");
+    expect(dialog.showErrorBox).toHaveBeenCalledWith("Title", "Detail");
+  } finally {
+    vi.unstubAllEnvs();
+  }
 });
 
 it("preserves existing Chromium features and warns only when the sandbox is off", () => {

@@ -1,4 +1,4 @@
-import { configureWayland, prepareLinuxDesktop } from "./window/linux-desktop";
+import { configureWayland, prepareLinuxDesktop, sandboxAlert } from "./window/linux-desktop";
 
 import { randomUUID } from "node:crypto";
 import { mkdir } from "node:fs/promises";
@@ -195,7 +195,7 @@ async function start(): Promise<void> {
       resources.icon,
       app.getVersion(),
       app.commandLine,
-      (title, detail) => dialog.showErrorBox(title, detail),
+      sandboxAlert(dialog, __COMPOZY_DESKTOP_E2E_BUILD__),
       (message, error) => logger.error(message, error)
     );
   }

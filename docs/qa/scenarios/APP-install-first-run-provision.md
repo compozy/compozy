@@ -105,6 +105,9 @@ projection tests own attempt propagation; Desktop first-run E2E owns real startu
 
 ## Ubuntu AppImage
 
+The Linux E2E package records the warning before the first window opens.
+E2E-001 checks the title and AppArmor guidance. Release packages always display the native dialog when the sandbox is off.
+
 - Open an AppImage with an active Chromium sandbox. Verify that the app starts without a sandbox warning.
 - On an isolated Ubuntu 24.04 installation where AppArmor blocks the sandbox, check the warning before opening any page.
 - Install the signed Debian package. Check the sandbox state before you use Browser.

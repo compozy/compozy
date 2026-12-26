@@ -456,6 +456,27 @@ test("E2E-001 E2E-002: first run provisions offline and exposes every boot phase
       NO_PROXY: "127.0.0.1,localhost,::1",
     },
   });
+  if (process.platform === "linux") {
+    // Playwright starts packaged Electron with --no-sandbox. The warning predates its first window.
+    const warning = await desktop.app.evaluate(() =>
+      Reflect.get(globalThis, "__compozySandboxWarning")
+    );
+    const warnings = await Promise.all(
+      ["en", "pt-BR"].map(async language => {
+        const file = join(
+          repositoryRoot,
+          "packages/i18n/messages/desktop_boot",
+          language + ".json"
+        );
+        const messages = JSON.parse(await readFile(file, "utf8")) as Record<string, string>;
+        return {
+          title: messages.desktop_boot_sandbox_disabled,
+          detail: messages.desktop_boot_sandbox_warning,
+        };
+      })
+    );
+    expect(warnings).toContainEqual(warning);
+  }
   expect(
     await desktop.app.evaluate(
       ({ BrowserWindow }) =>
