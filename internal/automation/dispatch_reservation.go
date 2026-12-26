@@ -37,16 +37,20 @@ func (d *Dispatcher) checkLocalExecution() error {
 	return d.localExecution()
 }
 
+func (d *Dispatcher) handleLocalExecutionError(ctx context.Context, req DispatchRequest, err error) (*Run, error) {
+	if errors.Is(err, account.ErrSignInRequired) && req.Trigger != nil && req.ReservedRun == nil &&
+		req.Envelope != nil && req.Envelope.Source != ActivationSourceWebhook {
+		return d.recordEventSkip(ctx, req, string(SchedulerSkipReasonSignInRequired))
+	}
+	if req.Kind == DispatchKindSchedule {
+		return req.ReservedRun, errors.Join(errScheduledAdmissionDeferred, err)
+	}
+	return nil, err
+}
+
 func (d *Dispatcher) dispatchAttempt(ctx context.Context, req DispatchRequest, attempt int) (*Run, error) {
 	if err := d.checkLocalExecution(); err != nil {
-		if errors.Is(err, account.ErrSignInRequired) && req.Trigger != nil && req.ReservedRun == nil &&
-			req.Envelope != nil && req.Envelope.Source != ActivationSourceWebhook {
-			return d.recordEventSkip(ctx, req, string(SchedulerSkipReasonSignInRequired))
-		}
-		if req.Kind == DispatchKindSchedule {
-			return req.ReservedRun, errors.Join(errScheduledAdmissionDeferred, err)
-		}
-		return nil, err
+		return d.handleLocalExecutionError(ctx, req, err)
 	}
 	if !d.tryAcquire() {
 		return nil, fmt.Errorf(
