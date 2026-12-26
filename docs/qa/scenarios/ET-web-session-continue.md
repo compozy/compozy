@@ -94,10 +94,14 @@ commands:
     - Open Continue in both scopes. Confirm the runtime selector uses the source profile's providers.
     - Refuse the remote project provider read. Confirm the dialog explains that it cannot load the profile's providers.
     - Open Continue from a local User session in another profile. Confirm the selector uses that profile's providers.
-    - Use a device with `sessions:operate` and without `settings:write`. Confirm the composer lists the on-demand agents and a switch starts the child.
-      Confirm the dialog lists the agents and the declared routes. Confirm an always-on main has no picker and no always-on panel.
+    - Grant only `sessions:operate` to a device. Wait for the controller to report the new grant.
+      Choose another remote agent in the composer and send a message. Confirm that the new agent answers in the same window.
+      Open **Continue** from the new session row. Confirm the dialog lists the agents and the declared routes.
+      Select the first agent again. Confirm that the next session opens on the same computer and project.
+      Confirm an always-on main has no picker and no always-on panel.
       Read `GET /c/{computer}/api/sessions/agent-choices`. Confirm it has no instructions, environment, MCP servers, commands, or permission data.
-      Confirm `GET /c/{computer}/api/agents` answers `403 remote_scope_denied`.
+      Confirm that both `/api/agents` and `/api/agent-instances` on the remote computer return `403 remote_scope_denied`.
+      Restore the original grant. Wait until the controller reports the connected computer with its original permissions.
     - Repeat with a remote daemon that has no agent choices read. Confirm the composer and dialog show the refused catalog read.
     - Check that an always-on main, an archived session, and a spawned session have no picker.
     - Repeat the switch on a remote daemon without source replacement support.
