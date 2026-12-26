@@ -1541,5 +1541,11 @@
     "Return calls that started before this RFC 3339 time": "Retornar chamadas que começaram antes deste horário RFC 3339",
     "Session or workspace not found": "Sessão ou workspace não encontrado",
     "Agent instances are unavailable": "As instâncias de agente estão indisponíveis",
-    "Agent or profile not found": "Agente ou perfil não encontrado"
+    "Agent or profile not found": "Agente ou perfil não encontrado",
+    "Credential record ID": "ID do registro de credencial",
+    "Existing request or grant": "Solicitação ou acesso existente",
+    "Item reference": "Referência do item",
+    "Page size up to 200": "Tamanho da página, até 200",
+    "Request status": "Status da solicitação",
+    "Start time in RFC 3339": "Hora inicial em RFC 3339"
 }
