@@ -7419,7 +7419,7 @@ args = ["-c", "printf '{}'"]
 		if err != nil || revoked.Active || revoked.State != "waiting" || active(item.Name) {
 			t.Fatalf("revoked = %v, %v", revoked, err)
 		}
-		put := func(ctx context.Context, name string) {
+		put := func(ctx context.Context, name, command string, priority int32) {
 			t.Helper()
 			_, err := settings.PutCollectionItem(ctx, settingspkg.CollectionItemPutRequest{
 				Collection:  settingspkg.CollectionHooks,
@@ -7427,20 +7427,37 @@ args = ["-c", "printf '{}'"]
 				WorkspaceID: resolved.ID,
 				Name:        name,
 				Hook: &hookspkg.HookDecl{
-					Source:  hookspkg.HookSourceConfig,
-					Event:   hookspkg.HookSessionPostCreate,
-					Mode:    hookspkg.HookModeSync,
-					Command: "/bin/echo",
+					Source:      hookspkg.HookSourceConfig,
+					Event:       hookspkg.HookSessionPostCreate,
+					Mode:        hookspkg.HookModeSync,
+					Command:     command,
+					Priority:    priority,
+					PrioritySet: true,
 				},
 			})
 			if err != nil {
 				t.Fatal(err)
 			}
 		}
-		put(ctx, "from-agent")
-		put(operator, "from-operator")
+		put(ctx, "from-agent", "/bin/echo", 10)
+		put(operator, "from-operator", "/bin/echo", 10)
 		if items := list(); len(items) != 3 || !active("from-operator") || active("from-agent") || active(item.Name) {
 			t.Fatalf("operator write = %v", items)
+		}
+		for _, d := range list() {
+			if d.Name == "from-operator" {
+				if _, err := consent.RevokeProjectDeclaration(operator, resolved.ID, "default", d.ID); err != nil {
+					t.Fatal(err)
+				}
+			}
+		}
+		put(operator, "from-operator", "/bin/echo", 20)
+		if active("from-operator") {
+			t.Fatal("priority change approved the revoked hook")
+		}
+		put(operator, "from-operator", "/bin/true", 20)
+		if !active("from-operator") {
+			t.Fatal("command change did not approve the hook")
 		}
 		recorder, ok := settings.(settingspkg.ProjectAgentRecorder)
 		if !ok {
