@@ -447,27 +447,52 @@ test.describe("A page that the app hosts", () => {
     await expect(product.locator('[data-slot="os-menubar-workspace"]')).toContainText(
       "All projects"
     );
+    const launch = performance.now();
     const browser = await openAppWindow(product, "Browser", "browser");
     const original = await windowID(browser);
     const address = browser.getByRole("combobox", { name: "Address", exact: true });
+    await expect(address).toBeEditable();
+    const dockToAddressMs = Math.round(performance.now() - launch);
     await address.fill(site.url("/personal"));
+    const submit = performance.now();
     await address.press("Enter");
     const item = browser.locator('[data-slot="tab-strip-tab"]');
     await expect(item).toHaveCount(1);
     const id = await item.getAttribute("data-tab-id");
     if (!id) throw new Error("The Browser tab has no ID.");
-    await desktopPageOnScreen(product, id, "/personal");
+    const guest = await desktopPageOnScreen(product, id, "/personal");
+    const enterToPageMs = Math.round(performance.now() - submit);
     expect(await windowID(browser)).toBe(original);
     await expect(
       product.locator('[data-slot="os-window-surface"][data-app="browser"]')
     ).toHaveCount(1);
     await expect(product.locator("[data-browser-guest] webview")).toHaveCount(1);
+    // A burst of network events must keep the same guest and document.
+    const start = await inPage<number>(desktop, guest, "performance.timeOrigin");
+    const after = await inPage<number>(
+      desktop,
+      guest,
+      `Promise.all(Array.from({ length: 50 }, (_, i) => fetch("/part" + i).then(r => r.text())))
+        .then(() => performance.timeOrigin)`
+    );
+    expect(after).toBe(start);
+    expect(await desktopPageOnScreen(product, id, "/personal")).toBe(guest);
     await product.screenshot({ path: testInfo.outputPath("browser-ui-desktop-user-page.png") });
+    const close = performance.now();
     await closeAppWindow(product, browser);
     await expect(product.locator("[data-browser-guest] webview")).toHaveCount(0);
+    const closeToReleaseMs = Math.round(performance.now() - close);
+    const reopen = performance.now();
     await openAppWindow(product, "Browser", "browser");
     await expect(address).toBeEditable();
     await expect(item).toHaveCount(0);
+    const reopenToStartMs = Math.round(performance.now() - reopen);
+    const path = testInfo.outputPath("browser-window-timing.json");
+    await writeFile(
+      path,
+      JSON.stringify({ dockToAddressMs, enterToPageMs, closeToReleaseMs, reopenToStartMs })
+    );
+    await testInfo.attach("browser-window-timing", { path, contentType: "application/json" });
   });
 
   // E2E-010 and the desktop part of UT-041

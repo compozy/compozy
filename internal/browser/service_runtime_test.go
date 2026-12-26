@@ -2267,6 +2267,38 @@ func TestServiceRuntime(t *testing.T) {
 		}
 	})
 
+	t.Run("Should keep a private page in its own layout before the guest attaches", func(t *testing.T) {
+		t.Parallel()
+		ctx := t.Context()
+		m, op, desktop, _ := runtimeService(t)
+		page, err := m.Open(ctx, op, OpenRequest{
+			Runtime: RuntimeDesktop, Ephemeral: true, Reveal: true, Background: true, URL: firstVisitURL,
+		})
+		requireOK(t, err)
+		if page.State != tabDormant || len(desktop.pages) != 0 {
+			t.Fatal("The private page started before selection.")
+		}
+		scope := actorScope(op)
+		layout := m.BrowserLayoutTabs(scope)[page.TabID]
+		if layout == nil || layout.TabID != page.TabID || layout.Position != page.Position ||
+			layout.URL != "" || layout.Title != "" || layout.Origin != nil {
+			t.Fatal("The reserved page lost its place or exposed private data in the layout.")
+		}
+		for _, other := range []SessionScope{
+			{ProfileID: "beta", WorkspaceID: scope.WorkspaceID},
+			{ProfileID: scope.ProfileID, WorkspaceID: "another-workspace"},
+		} {
+			if m.BrowserLayoutTabs(other)[page.TabID] != nil {
+				t.Fatal("A different profile or workspace received the private page.")
+			}
+		}
+		ready, err := m.Get(ctx, op, page.TabID)
+		requireOK(t, err)
+		if ready.State != tabReady || ready.BrowserProfile != profileIncognito || len(desktop.pages) != 1 {
+			t.Fatal("The selected private page did not attach to one guest.")
+		}
+	})
+
 	t.Run("Should report a fresh open and its opener only while the new guest attaches", func(t *testing.T) {
 		t.Parallel()
 		ctx := t.Context()
