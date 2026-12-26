@@ -1,8 +1,10 @@
 package store
 
 import (
+	"context"
 	"log/slog"
 	"strconv"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -30,6 +32,7 @@ func SetStatementObserver(observer func(StatementObservation)) {
 type statementTiming struct {
 	started time.Time
 	id      statementIdentity
+	sql     string
 }
 
 func (c *stmtCacheConn) finishStatement(timing statementTiming, query bool) {
@@ -42,13 +45,17 @@ func (c *stmtCacheConn) finishStatement(timing statementTiming, query bool) {
 	if !observeSlowOperation("statement", sample.Duration) {
 		return
 	}
-	if slowStatementLogs.allow(time.Now(), statementLogKey{sample.Database, sample.ID}) {
-		slog.Warn(
+	logger := slog.Default()
+	key := statementLogKey{sample.Database, sample.ID}
+	if logger.Enabled(context.Background(), slog.LevelWarn) && slowStatementLogs.allow(time.Now(), key) {
+		logger.Warn(
 			"slow SQLite statement",
 			"database",
 			sample.Database,
 			"statement_id",
 			strconv.FormatUint(sample.ID, 16),
+			"statement_shape",
+			statementPreview(timing.sql),
 			"read",
 			sample.Read,
 			"elapsed_ms",
@@ -101,58 +108,6 @@ type statementIdentity struct {
 	read bool
 }
 
-// Hash the statement shape once per cache entry. Comments and literal values never enter the fingerprint.
-func statementID(query string) statementIdentity {
-	// FNV-1a over normalized bytes avoids a temporary SQL buffer.
-	const prime uint64 = 1099511628211
-	var h uint64 = 14695981039346656037
-	for i := 0; i < len(query); {
-		b := query[i]
-		switch {
-		case isSQLSpace(b) || b == ';':
-			i++
-			continue
-		case b == '-' && i+1 < len(query) && query[i+1] == '-':
-			i = skipSQLLineComment(query, i+2)
-			continue
-		case b == '/' && i+1 < len(query) && query[i+1] == '*':
-			i, _ = skipSQLBlockComment(query, i+2)
-			continue
-		case b == '\'' || b == '"' || b == '`':
-			i = skipSQLQuoted(query, i+1, b)
-			b = '?'
-		case b == '[':
-			i = skipSQLBracketed(query, i+1)
-			b = '?'
-		case b >= '0' && b <= '9':
-			i = skipStatementNumber(query, i)
-			b = '?'
-		default:
-			i++
-			if b >= 'a' && b <= 'z' {
-				b -= 'a' - 'A'
-			}
-		}
-		h = (h ^ uint64(b)) * prime
-	}
-	return statementIdentity{hash: h, read: isSQLiteRead(query)}
-}
-
-func skipStatementNumber(query string, i int) int {
-	for i < len(query) {
-		b := query[i]
-		switch {
-		case b >= '0' && b <= '9', b == '.', b == '_', isSQLIdentAlpha(b):
-			i++
-		case (b == '+' || b == '-') && (query[i-1] == 'e' || query[i-1] == 'E'):
-			i++
-		default:
-			return i
-		}
-	}
-	return i
-}
-
 // Writes with RETURNING also use QueryContext. Only the operation outside a CTE determines the metric.
 func isSQLiteRead(query string) bool {
 	i, _ := skipSQLLeadingTrivia(query)
@@ -161,11 +116,25 @@ func isSQLiteRead(query string) bool {
 		word = sqliteOuterOperation(query[next:])
 	}
 	switch word {
-	case sqliteSelect, "VALUES", "PRAGMA", "EXPLAIN":
+	case "PRAGMA":
+		return isReadPragma(query[next:])
+	case sqliteSelect, "VALUES", "EXPLAIN":
 		return true
 	default:
 		return false
 	}
+}
+
+func isReadPragma(query string) bool {
+	name, rest := nextStatementToken(query)
+	next, rest := nextStatementToken(rest)
+	if next == "." {
+		name, rest = nextStatementToken(rest)
+		next, _ = nextStatementToken(rest)
+	}
+	name = strings.Trim(name, "'\"[]`")
+	return name != "" && next != "=" && !strings.EqualFold(name, "wal_checkpoint") &&
+		!strings.EqualFold(name, "optimize") && !strings.EqualFold(name, "incremental_vacuum")
 }
 
 func sqliteOuterOperation(query string) string {

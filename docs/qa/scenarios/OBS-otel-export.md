@@ -311,7 +311,8 @@ Status: not run. Use an isolated lab.
 2. Restart the lab daemon. Request the session list twice within one minute.
 3. Check for successful GET lines at `info` with route templates. Check that event streams stay at `debug`.
 4. Find `slow SQLite statement` warnings. Check for at most one line per database kind and statement ID.
-5. Check that the warnings omit SQL text, arguments, paths and session content.
+5. Check that `statement_shape` shows at most 400 bytes. Check for placeholders instead of literals, quoted identifiers and `IN` lists.
+   Confirm that warnings omit comments, arguments, paths and session content.
 6. Enable metric export as in walk 1. Restart the lab daemon and request the session list again.
 7. Inspect `compozy.db.read.duration`, `compozy.db.pool.wait.count` and `compozy.db.pool.wait.duration` at the collector.
 8. Confirm that only `compozy.db.kind` identifies the database. Both wait counters can stay at zero without contention.

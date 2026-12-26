@@ -337,14 +337,16 @@ Prometheus renames dots to underscores and adds the unit, so `compozy.session.tu
 
 #### SQLite
 
-Read duration includes row iteration until the result closes.
+Read duration ends when the result closes. It includes the time that the caller spends between rows.
+The read metric excludes the maintenance commands `PRAGMA wal_checkpoint`, `PRAGMA optimize` and `PRAGMA incremental_vacuum`.
 Pool counters total the waits for a connection and the seconds spent waiting since process start.
 Compare the increase in both counters with read duration over the same interval.
 These three metrics use only `compozy.db.kind` with values `core`, `telemetry`, `search`, `session` or `other`.
 
 The local log uses the [slow thresholds](/docs/configuration/config-toml#observabilityslow) even when export is off.
 Find `slow SQLite statement` and group the lines by `database` and `statement_id`.
-The identifier represents the statement structure. The warning omits SQL text, arguments and file paths.
+The identifier covers the full normalized statement. Use `statement_shape` to find the query in the code.
+This field shows up to 400 bytes. The daemon removes comments and replaces literals, quoted identifiers, parameters and `IN` lists with placeholders.
 The daemon logs at most one warning per group per minute, with a limit of 256 groups per minute.
 
 #### Runtime metrics
