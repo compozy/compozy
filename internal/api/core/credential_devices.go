@@ -70,7 +70,7 @@ func (h *BaseHandlers) credentialPayload(c *gin.Context, r credential.Request, f
 	if r.DecidedBy != "" {
 		out.DecidedBy = new(h.credentialDecider(c, r.DecidedBy))
 	}
-	if full || r.Status == "pending" {
+	if full || r.Status == credential.RequestPending {
 		out.Subject = base64.RawURLEncoding.EncodeToString(r.Subject)
 		out.OfferedSeconds = &r.OfferedSeconds
 	}
@@ -89,7 +89,7 @@ func credentialDevice(a credential.Actor, k credential.Approver) contract.Creden
 		LastUsedAt:  credentialDate(k.LastUsedAt),
 		ConfirmedBy: k.ConfirmedBy,
 	}
-	if k.State == "pending" {
+	if k.State == credential.ApproverPending {
 		out.ExpiresAt = &k.ExpiresAt
 		out.Code = remoteproto.ComparisonCode(k.Subject)
 		out.Subject = base64.RawURLEncoding.EncodeToString(k.Subject)

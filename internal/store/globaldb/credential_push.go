@@ -6,6 +6,7 @@ import (
 	"slices"
 	"time"
 
+	"github.com/compozy/compozy/internal/credential"
 	"github.com/compozy/compozy/internal/store"
 	"github.com/compozy/compozy/internal/store/globaldb/sqlcgen"
 )
@@ -24,8 +25,8 @@ func (g *SessionRepo) CredentialPushes(
 	}
 	first, retry := w.FirstCutoff.Unix(), w.RetryCutoff.Unix()
 	if slices.ContainsFunc(rows, func(r sqlcgen.ListCredentialPushesRow) bool {
-		return !r.DecidedAt.Valid && ((r.ReminderState == "none" && r.CreatedAt <= first) ||
-			(r.ReminderState == "due" && r.ReminderAt.Valid && r.ReminderAt.Int64 <= retry))
+		return !r.DecidedAt.Valid && ((r.ReminderState == credential.ReminderNone && r.CreatedAt <= first) ||
+			(r.ReminderState == credential.ReminderDue && r.ReminderAt.Valid && r.ReminderAt.Int64 <= retry))
 	}) {
 		err = g.withImmediateTransaction(ctx, "schedule credential reminders", func(exec globalSQLExecutor) error {
 			q := sqlcgen.New(exec)

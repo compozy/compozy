@@ -32,7 +32,7 @@ func (g *GlobalDB) CredentialSource(
 	ctx context.Context,
 	profile string,
 ) (source CredentialSource, generation int64, err error) {
-	err = g.SessionRepo.readCredentials(ctx, func(q *sqlcgen.Queries) error {
+	err = g.readCredentials(ctx, func(q *sqlcgen.Queries) error {
 		a, err := q.CredentialAdmissionState(ctx)
 		if err != nil && !errors.Is(err, sql.ErrNoRows) {
 			return err
@@ -69,23 +69,9 @@ func (g *GlobalDB) ChangeCredentialSource(ctx context.Context, in CredentialSour
 		"change credential source",
 		func(ctx context.Context, exec *store.WriteTx) error {
 			t := &credentialTx{ctx, sqlcgen.New(exec), g.SessionRepo.now().UTC()}
-			a, err := t.Admission()
+			a, err := t.checkSourceChange(in)
 			if err != nil {
 				return err
-			}
-			revision, err := t.SourceID(in.ProfileID)
-			if err != nil && !errors.Is(err, credential.ErrSourceMissing) {
-				return err
-			}
-			if a.Generation != in.Generation || revision != in.ExpectedSourceID {
-				return credential.ErrSourceChanged
-			}
-			if in.Source != nil &&
-				(in.Source.ProfileID != in.ProfileID || in.Source.SourceID == "" || in.AuthorityID == "" && a.State == "never") {
-				return credential.ErrSourceChanged
-			}
-			if in.Reset && in.Source == nil {
-				return credential.ErrSourceMissing
 			}
 			rows, err := t.q.CredentialSources(ctx)
 			if err != nil {
@@ -97,48 +83,12 @@ func (g *GlobalDB) ChangeCredentialSource(ctx context.Context, in CredentialSour
 					affected = append(affected, credentialSourceRow(r))
 				}
 			}
-			if in.Source != nil && a.State == "never" {
-				if err := t.q.OpenCredentialAdmission(ctx, in.AuthorityID); err != nil {
-					return err
-				}
+			if err := t.updateAdmission(in, a); err != nil {
+				return err
 			}
-			if in.Reset {
-				keys, err := t.Keys()
-				if err != nil {
-					return err
-				}
-				for _, k := range keys {
-					if err := t.RemoveKey(k.Key.KeyID); err != nil {
-						return err
-					}
-				}
-				if err := t.q.ResetCredentialAdmission(ctx); err != nil {
-					return err
-				}
-			}
-			reason := "source_changed"
-			if in.Reset {
-				reason = "source_reset"
-			} else if in.Source == nil {
-				reason = "source_disconnected"
-			}
-			for _, r := range affected {
-				if in.WriteConnections == nil && (in.Source == nil || in.Reset) {
-					if err := t.q.RemoveCredentialSource(ctx, r.ProfileID); err != nil {
-						return err
-					}
-				}
-				if in.Reset || in.Source == nil || in.Source.SourceID != revision {
-					keep := in.Keep
-					if in.Reset || in.Source == nil {
-						keep = nil
-					}
-					batch, err := t.endAccess(r.ProfileID, "", reason, keep)
-					if err != nil {
-						return err
-					}
-					changes = append(changes, batch...)
-				}
+			changes, err = t.endSourceAccess(in, affected)
+			if err != nil {
+				return err
 			}
 			if in.WriteConnections != nil {
 				return in.WriteConnections(ctx, exec, affected)
@@ -162,6 +112,84 @@ func (g *GlobalDB) ChangeCredentialSource(ctx context.Context, in CredentialSour
 	)
 	if err != nil {
 		return nil, err
+	}
+	return changes, nil
+}
+
+func (t *credentialTx) checkSourceChange(in CredentialSourceChange) (credential.Admission, error) {
+	a, err := t.Admission()
+	if err != nil {
+		return credential.Admission{}, err
+	}
+	revision, err := t.SourceID(in.ProfileID)
+	if err != nil && !errors.Is(err, credential.ErrSourceMissing) {
+		return credential.Admission{}, err
+	}
+	if a.Generation != in.Generation || revision != in.ExpectedSourceID {
+		return credential.Admission{}, credential.ErrSourceChanged
+	}
+	if in.Source != nil &&
+		(in.Source.ProfileID != in.ProfileID || in.Source.SourceID == "" ||
+			in.AuthorityID == "" && a.State == credential.AdmissionNever) {
+		return credential.Admission{}, credential.ErrSourceChanged
+	}
+	if in.Reset && in.Source == nil {
+		return credential.Admission{}, credential.ErrSourceMissing
+	}
+	return a, nil
+}
+
+func (t *credentialTx) updateAdmission(in CredentialSourceChange, a credential.Admission) error {
+	if in.Source != nil && a.State == credential.AdmissionNever {
+		if err := t.q.OpenCredentialAdmission(t.ctx, in.AuthorityID); err != nil {
+			return err
+		}
+	}
+	if in.Reset {
+		keys, err := t.Keys()
+		if err != nil {
+			return err
+		}
+		for _, k := range keys {
+			if err := t.RemoveKey(k.Key.KeyID); err != nil {
+				return err
+			}
+		}
+		if err := t.q.ResetCredentialAdmission(t.ctx); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func (t *credentialTx) endSourceAccess(
+	in CredentialSourceChange,
+	affected []CredentialSource,
+) ([]credential.Change, error) {
+	var changes []credential.Change
+	reason := "source_changed"
+	if in.Reset {
+		reason = "source_reset"
+	} else if in.Source == nil {
+		reason = "source_disconnected"
+	}
+	for _, r := range affected {
+		if in.WriteConnections == nil && (in.Source == nil || in.Reset) {
+			if err := t.q.RemoveCredentialSource(t.ctx, r.ProfileID); err != nil {
+				return nil, err
+			}
+		}
+		if in.Reset || in.Source == nil || in.Source.SourceID != in.ExpectedSourceID {
+			keep := in.Keep
+			if in.Reset || in.Source == nil {
+				keep = nil
+			}
+			batch, err := t.endAccess(r.ProfileID, "", reason, keep)
+			if err != nil {
+				return nil, err
+			}
+			changes = append(changes, batch...)
+		}
 	}
 	return changes, nil
 }
@@ -198,7 +226,10 @@ func (t *credentialTx) endAccess(
 		if retained(r.Fields) {
 			continue
 		}
-		r, err = t.settle(r.RequestID, credential.Decision{Status: "canceled", Actor: "system", Reason: reason})
+		r, err = t.settle(
+			r.RequestID,
+			credential.Decision{Status: credential.RequestCanceled, Actor: credential.ActorSystem, Reason: reason},
+		)
 		if err != nil {
 			return nil, err
 		}
@@ -216,7 +247,7 @@ func (t *credentialTx) endAccess(
 	}
 	for _, g := range grants {
 		if !retained(g.Fields) {
-			if err := t.EndGrant(g.GrantID, "ended", reason); err != nil {
+			if err := t.EndGrant(g.GrantID, credential.GrantEnded, reason); err != nil {
 				return nil, err
 			}
 		}
@@ -236,7 +267,7 @@ func (g *SessionRepo) DueCredentialWakes(ctx context.Context) ([]credential.Requ
 	return t.requests(t.q.DueCredentialWakes(ctx))
 }
 func (g *SessionRepo) CompleteCredentialWake(ctx context.Context, id, state string) error {
-	if state != "sent" && state != "dropped" {
+	if state != credential.WakeSent && state != credential.WakeDropped {
 		return credential.ErrBindingInvalid
 	}
 	return g.executeWriteQuery(ctx, "complete credential wake", func(ctx context.Context, q *sqlcgen.Queries) error {

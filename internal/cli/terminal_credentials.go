@@ -160,7 +160,7 @@ func respondWithTerminalCredential(
 	return writeCommandOutput(cmd, outputBundle{
 		jsonValue: map[string]any{
 			terminalRequestIDKey: requestID,
-			"outcome":            terminalOutcomeAnswered,
+			cliOutcomeKey:        terminalOutcomeAnswered,
 			"delivered":          true,
 			"redacted":           true,
 		},

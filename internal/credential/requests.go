@@ -9,6 +9,11 @@ import (
 	"github.com/compozy/compozy/internal/remoteproto"
 )
 
+const (
+	subjectKind = "kind"
+	subjectName = "name"
+)
+
 func offered(limit time.Duration) []int64 {
 	values := make([]int64, 0, 3)
 	for _, n := range []int64{3600, 14400, 28800} {
@@ -19,9 +24,9 @@ func offered(limit time.Duration) []int64 {
 	return values
 }
 func destination(u Use, p Prompt) map[string]any {
-	if u.Kind == "prompt" {
+	if u.Kind == UsePrompt {
 		return map[string]any{
-			"kind":             "prompt",
+			subjectKind:        UsePrompt,
 			"terminal_id":      u.Terminal,
 			"input_request_id": u.Input,
 			"program":          p.Program,
@@ -29,12 +34,12 @@ func destination(u Use, p Prompt) map[string]any {
 		}
 	}
 	return map[string]any{
-		"kind":    "command",
-		"command": u.Command,
-		"args":    u.Args,
-		"cwd":     u.Cwd,
-		"env":     u.Env,
-		"visible": u.Visible,
+		subjectKind: UseCommand,
+		"command":   u.Command,
+		"args":      u.Args,
+		"cwd":       u.Cwd,
+		"env":       u.Env,
+		"visible":   u.Visible,
 	}
 }
 func subject(r Request, s Session, u Use, p Prompt, input RequestInput, computer, authority string) ([]byte, error) {
@@ -55,7 +60,7 @@ func subject(r Request, s Session, u Use, p Prompt, input RequestInput, computer
 			"vault":      f.Vault,
 			"item":       f.Item,
 			"label":      f.Label,
-			"kind":       f.Kind,
+			subjectKind:  f.Kind,
 			"bind":       bind,
 		}
 	}
@@ -67,13 +72,13 @@ func subject(r Request, s Session, u Use, p Prompt, input RequestInput, computer
 			"request_id":   r.RequestID,
 			"computer":     computer,
 			"profile": map[string]string{
-				"id":   r.ProfileID,
-				"name": r.Profile,
+				"id":        r.ProfileID,
+				subjectName: r.Profile,
 			},
-			"workspace": map[string]string{"id": r.WorkspaceID, "name": s.Workspace},
+			"workspace": map[string]string{"id": r.WorkspaceID, subjectName: s.Workspace},
 			"session": map[string]string{
-				"id":   r.SessionID,
-				"name": s.Name,
+				"id":        r.SessionID,
+				subjectName: s.Name,
 			},
 			"agent":         r.Agent,
 			"fields":        fields,
@@ -85,6 +90,71 @@ func subject(r Request, s Session, u Use, p Prompt, input RequestInput, computer
 		},
 	)
 }
+func existingAccess(tx Transaction, c Caller, u Use, digest string) (Request, bool, error) {
+	grants, err := tx.Active(c.SessionID, c.ProfileID)
+	if err != nil {
+		return Request{}, false, err
+	}
+	if g, _, err := selectGrant(grants, u, digest); err == nil {
+		return Request{Status: RequestApproved, Grant: &g}, true, nil
+	}
+	prior, err := tx.Repeat(c.SessionID, digest)
+	if err != nil {
+		return Request{}, false, err
+	}
+	switch prior.Status {
+	case RequestPending:
+		return prior, true, nil
+	case RequestDenied:
+		return Request{}, false, ErrRecentlyDenied.With(
+			map[string]any{"retry_at": prior.DecidedAt.Add(15 * time.Minute)},
+		)
+	}
+	return Request{}, false, nil
+}
+
+func (e *Engine) requireApprover(ctx context.Context, tx Transaction) error {
+	keys, err := tx.Keys()
+	if err != nil {
+		return err
+	}
+	for _, k := range keys {
+		if k.State == ApproverActive &&
+			e.authorized(ctx, Actor{DeviceID: k.Key.DeviceID, LocalOperator: k.Key.DeviceID == LocalDeviceID}) {
+			return nil
+		}
+	}
+	return ErrApproverMissing
+}
+
+func requestSession(tx Transaction, c Caller, u Use) (Session, error) {
+	s, err := tx.Session(c.SessionID)
+	if err != nil || !s.Active || s.Ended || s.Caller != c {
+		return Session{}, ErrSessionRequired
+	}
+	rev, err := tx.SourceID(c.ProfileID)
+	if err != nil || rev != u.SourceID {
+		return Session{}, ErrSourceChanged
+	}
+	return s, nil
+}
+
+func (e *Engine) validateApproval(
+	tx Transaction,
+	st remoteproto.CredentialStatement,
+	r Request,
+	now time.Time,
+) error {
+	_, limit := e.opts.Limits()
+	if err := st.Validate(now, r.SubjectDigest, r.OfferedSeconds); err != nil {
+		return proofError(err, now)
+	}
+	if st.Seconds > int64(limit/time.Second) {
+		return ErrApprovalInvalid
+	}
+	return tx.Touch(st.KeyID)
+}
+
 func (e *Engine) Request(ctx context.Context, c Caller, in RequestInput) (Request, error) {
 	if c.SessionID == "" || in.SessionID != c.SessionID {
 		return Request{}, ErrSessionRequired
@@ -106,47 +176,17 @@ func (e *Engine) Request(ctx context.Context, c Caller, in RequestInput) (Reques
 	var r Request
 	computer := e.opts.ComputerName()
 	err = e.transact(ctx, func(tx Transaction, now time.Time) error {
-		s, err := tx.Session(c.SessionID)
-		if err != nil || !s.Active || s.Ended || s.Caller != c {
-			return ErrSessionRequired
-		}
-		rev, err := tx.SourceID(c.ProfileID)
-		if err != nil || rev != u.SourceID {
-			return ErrSourceChanged
-		}
-		grants, err := tx.Active(c.SessionID, c.ProfileID)
+		s, err := requestSession(tx, c, u)
 		if err != nil {
 			return err
 		}
-		if g, _, err := selectGrant(grants, u, digest); err == nil {
-			r = Request{Status: "approved", Grant: &g}
-			return nil
-		}
-		prior, err := tx.Repeat(c.SessionID, digest)
-		if err != nil {
-			return err
-		}
-		switch prior.Status {
-		case "pending":
+		prior, found, err := existingAccess(tx, c, u, digest)
+		if err != nil || found {
 			r = prior
-			return nil
-		case "denied":
-			return ErrRecentlyDenied.With(map[string]any{"retry_at": prior.DecidedAt.Add(15 * time.Minute)})
-		}
-		keys, err := tx.Keys()
-		if err != nil {
 			return err
 		}
-		active := false
-		for _, k := range keys {
-			if k.State == "active" &&
-				e.authorized(ctx, Actor{DeviceID: k.Key.DeviceID, LocalOperator: k.Key.DeviceID == "local"}) {
-				active = true
-				break
-			}
-		}
-		if !active {
-			return ErrApproverMissing
+		if err := e.requireApprover(ctx, tx); err != nil {
+			return err
 		}
 		if s.Pending >= 5 {
 			return ErrRequestLimit
@@ -164,7 +204,7 @@ func (e *Engine) Request(ctx context.Context, c Caller, in RequestInput) (Reques
 			Profile:         s.Profile,
 			Agent:           s.Agent,
 			ParentSessionID: s.ParentSessionID,
-			Status:          "pending",
+			Status:          RequestPending,
 			CreatedAt:       now.Truncate(time.Second),
 			ExpiresAt:       now.Add(ttl).Truncate(time.Second),
 			OfferedSeconds:  offered(maxGrant),
@@ -186,7 +226,11 @@ func (e *Engine) Request(ctx context.Context, c Caller, in RequestInput) (Reques
 	if r.Created {
 		e.Publish(ctx, Change{Request: &r})
 	}
-	if u.Input != "" && r.Status == "pending" {
+	return e.checkRequestPrompt(ctx, c, u, r)
+}
+
+func (e *Engine) checkRequestPrompt(ctx context.Context, c Caller, u Use, r Request) (Request, error) {
+	if u.Input != "" && r.Status == RequestPending {
 		current, err := e.opts.Prompt(ctx, c, u.Terminal)
 		if err != nil || current.InputRequestID != u.Input {
 			cleanup, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
@@ -201,16 +245,17 @@ func (e *Engine) Request(ctx context.Context, c Caller, in RequestInput) (Reques
 }
 
 func (e *Engine) Approve(ctx context.Context, actor Actor, id string, p remoteproto.ApprovalProof) (Request, error) {
-	return e.decide(ctx, id, actor, Caller{}, Decision{Status: "approved"}, &p)
+	return e.decide(ctx, id, actor, Caller{}, Decision{Status: RequestApproved}, &p)
 }
 func (e *Engine) Deny(ctx context.Context, actor Actor, id string) (Request, error) {
-	return e.decide(ctx, id, actor, Caller{}, Decision{Status: "denied", Actor: "operator"}, nil)
+	return e.decide(ctx, id, actor, Caller{}, Decision{Status: RequestDenied, Actor: ActorOperator}, nil)
 }
 func (e *Engine) Cancel(ctx context.Context, c Caller, id string) (Request, error) {
 	if c.SessionID == "" {
 		return Request{}, ErrSessionRequired
 	}
-	return e.decide(ctx, id, Actor{}, c, Decision{Status: "canceled", Reason: "agent", Actor: "session"}, nil)
+	decision := Decision{Status: RequestCanceled, Reason: "agent", Actor: ActorSession}
+	return e.decide(ctx, id, Actor{}, c, decision, nil)
 }
 
 func (e *Engine) decide(
@@ -243,21 +288,11 @@ func (e *Engine) decide(
 		if !visible(r, c) {
 			return ErrNotFound
 		}
-		if r.Status != "pending" {
-			if proof != nil && r.DecidedBy == d.Actor && r.DecisionJTI == d.JTI {
-				return nil
-			}
-			return resolved(r)
+		if r.Status != RequestPending {
+			return replayDecision(r, d, proof)
 		}
 		if proof != nil && now.Before(r.ExpiresAt) {
-			_, limit := e.opts.Limits()
-			if err := st.Validate(now, r.SubjectDigest, r.OfferedSeconds); err != nil {
-				return proofError(err, now)
-			}
-			if st.Seconds > int64(limit/time.Second) {
-				return ErrApprovalInvalid
-			}
-			if err := tx.Touch(st.KeyID); err != nil {
+			if err := e.validateApproval(tx, st, r, now); err != nil {
 				return err
 			}
 		}
@@ -266,7 +301,7 @@ func (e *Engine) decide(
 			return err
 		}
 		changed = true
-		if r.Status == "approved" {
+		if r.Status == RequestApproved {
 			g := newGrant(r, st, now)
 			if err := tx.CreateGrant(g); err != nil {
 				return err
@@ -286,12 +321,19 @@ func (e *Engine) decide(
 	}
 	return r, nil
 }
+func replayDecision(r Request, d Decision, proof *remoteproto.ApprovalProof) error {
+	if proof != nil && r.DecidedBy == d.Actor && r.DecisionJTI == d.JTI {
+		return nil
+	}
+	return resolved(r)
+}
+
 func resolved(r Request) error {
 	return ErrAlreadyResolved.With(map[string]any{"status": r.Status, "decided_by": r.DecidedBy})
 }
 func newGrant(r Request, st remoteproto.CredentialStatement, now time.Time) Grant {
 	lifetime := time.Duration(st.Seconds) * time.Second
-	if st.Scope == "once" {
+	if st.Scope == ScopeOnce {
 		lifetime = time.Hour
 	}
 	return Grant{
@@ -300,7 +342,7 @@ func newGrant(r Request, st remoteproto.CredentialStatement, now time.Time) Gran
 		SessionID: r.SessionID,
 		Profile:   r.Profile,
 		Scope:     st.Scope,
-		State:     "active",
+		State:     GrantActive,
 		Fields:    r.Fields,
 		UseDigest: r.UseDigest,
 		CreatedAt: now.Truncate(time.Second),
@@ -312,6 +354,6 @@ func (e *Engine) Revoke(ctx context.Context, actor Actor, id string) error {
 		if !e.authorized(ctx, actor) {
 			return ErrOperatorOnly
 		}
-		return tx.EndGrant(id, "revoked", "operator")
+		return tx.EndGrant(id, GrantRevoked, ActorOperator)
 	})
 }

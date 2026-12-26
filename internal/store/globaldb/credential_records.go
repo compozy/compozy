@@ -52,7 +52,7 @@ func (t *credentialTx) request(r sqlcgen.CredentialRequest) (credential.Request,
 	} else if !errors.Is(err, credential.ErrNotFound) {
 		return row, err
 	}
-	if row.Status == "approved" {
+	if row.Status == credential.RequestApproved {
 		g, err := t.q.CredentialGrantForRequest(t.ctx, row.RequestID)
 		if err == nil {
 			grant, err := t.grant(g)
@@ -178,8 +178,9 @@ func (t *credentialTx) grant(g sqlcgen.CredentialGrant) (credential.Grant, error
 		CreatedAt:    time.Unix(g.CreatedAt, 0).UTC(),
 		ExpiresAt:    time.Unix(g.ExpiresAt, 0).UTC(),
 	}
-	if (grant.State == "active" || grant.State == "claimed") && !t.now.Before(grant.ExpiresAt) {
-		grant.State = "expired"
+	if (grant.State == credential.GrantActive || grant.State == credential.GrantClaimed) &&
+		!t.now.Before(grant.ExpiresAt) {
+		grant.State = credential.GrantExpired
 	}
 	if err := json.Unmarshal([]byte(g.FieldsJson), &grant.Fields); err != nil {
 		return grant, err
@@ -254,7 +255,7 @@ func (t *credentialTx) EndGrant(id, state, by string) error {
 	)
 }
 func (t *credentialTx) Claim(g credential.Grant, u credential.UseRecord) error {
-	if g.Scope == "once" {
+	if g.Scope == credential.ScopeOnce {
 		if err := credentialAffected(
 			t.q.ClaimCredentialGrant(
 				t.ctx,
@@ -314,7 +315,7 @@ func (t *credentialTx) Recover() error {
 	}
 	for _, u := range rows {
 		outcome := credential.Unknown
-		if u.Result == "reading" {
+		if u.Result == credential.UseReading {
 			outcome = credential.NotStarted
 		}
 		if err := t.Finish(

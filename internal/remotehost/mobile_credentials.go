@@ -1,35 +1,45 @@
 package remotehost
 
 import (
+	"net/http"
 	"slices"
 
 	"github.com/compozy/compozy/internal/remoteproto"
 )
 
+const (
+	credentialProofField = "proof"
+	credentialJWSField   = "jws"
+)
+
 var credentialListQuery = []string{"all_profiles", "session", "cursor", "limit"}
 var mobileCredentialOperations = []MobileOperation{
-	{Method: "GET", Fields: []string{}, Route: "/api/credentials/requests", Query: credentialListQuery},
-	{Method: "GET", Fields: []string{}, Route: "/api/credentials/requests/:id", Query: []string{}},
+	{Method: http.MethodGet, Fields: []string{}, Route: "/api/credentials/requests", Query: credentialListQuery},
+	{Method: http.MethodGet, Fields: []string{}, Route: "/api/credentials/requests/:id", Query: []string{}},
 	{
-		Method: "POST",
+		Method: http.MethodPost,
 		Route:  "/api/credentials/requests/:id/approve",
-		Fields: []string{"proof"},
-		Nested: map[string][]string{"proof": {"jws"}},
+		Fields: []string{credentialProofField},
+		Nested: map[string][]string{credentialProofField: {credentialJWSField}},
 	},
-	{Method: "POST", Route: "/api/credentials/requests/:id/deny", Fields: []string{}},
-	{Method: "GET", Fields: []string{}, Route: "/api/credentials/grants", Query: credentialListQuery},
-	{Method: "DELETE", Route: "/api/credentials/grants/:id", Fields: []string{}},
-	{Method: "GET", Fields: []string{}, Route: "/api/credentials/signing-context", Query: []string{}},
-	{Method: "GET", Fields: []string{}, Route: "/api/credentials/approvers", Query: []string{}},
-	{Method: "POST", Route: "/api/credentials/approvers/challenges", Fields: []string{"kind"}},
-	{Method: "POST", Route: "/api/credentials/approvers", Fields: []string{"name", "registration", "jws"}},
+	{Method: http.MethodPost, Route: "/api/credentials/requests/:id/deny", Fields: []string{}},
+	{Method: http.MethodGet, Fields: []string{}, Route: "/api/credentials/grants", Query: credentialListQuery},
+	{Method: http.MethodDelete, Route: "/api/credentials/grants/:id", Fields: []string{}},
+	{Method: http.MethodGet, Fields: []string{}, Route: "/api/credentials/signing-context", Query: []string{}},
+	{Method: http.MethodGet, Fields: []string{}, Route: "/api/credentials/approvers", Query: []string{}},
+	{Method: http.MethodPost, Route: "/api/credentials/approvers/challenges", Fields: []string{"kind"}},
 	{
-		Method: "POST",
-		Route:  "/api/credentials/approvers/:id/confirm",
-		Fields: []string{"code", "proof"},
-		Nested: map[string][]string{"proof": {"jws"}},
+		Method: http.MethodPost,
+		Route:  "/api/credentials/approvers",
+		Fields: []string{"name", "registration", credentialJWSField},
 	},
-	{Method: "DELETE", Route: "/api/credentials/approvers/:id", Fields: []string{}},
+	{
+		Method: http.MethodPost,
+		Route:  "/api/credentials/approvers/:id/confirm",
+		Fields: []string{"code", credentialProofField},
+		Nested: map[string][]string{credentialProofField: {credentialJWSField}},
+	},
+	{Method: http.MethodDelete, Route: "/api/credentials/approvers/:id", Fields: []string{}},
 }
 
 func (h *Host) CredentialDeviceAllowed(id remoteproto.DeviceID) bool {

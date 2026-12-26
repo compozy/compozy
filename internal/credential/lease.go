@@ -69,7 +69,7 @@ func (e *Engine) Lease(ctx context.Context, u Use) (Lease, error) {
 			SessionID:   s.SessionID,
 			Fields:      fields,
 			Destination: redact.String(string(dest)),
-			Result:      "reading",
+			Result:      UseReading,
 			UsedAt:      now,
 		}
 		return tx.Claim(g, l.record)
@@ -154,8 +154,8 @@ func (l *lease) gate(ctx context.Context) error {
 			return ErrSourceChanged
 		}
 		if !now.Before(g.ExpiresAt) ||
-			(g.Scope == "once" && (g.State != "claimed" || g.ClaimedUseID != l.record.UseID)) ||
-			(g.Scope == "session" && g.State != "active") {
+			(g.Scope == ScopeOnce && (g.State != GrantClaimed || g.ClaimedUseID != l.record.UseID)) ||
+			(g.Scope == ScopeSession && g.State != GrantActive) {
 			return ErrApprovalRequired
 		}
 		s, err := tx.Session(l.record.SessionID)
@@ -171,7 +171,7 @@ func (l *lease) gate(ctx context.Context) error {
 func (l *lease) Start(ctx context.Context) error {
 	l.mu.Lock()
 	defer l.mu.Unlock()
-	if l.done || l.record.Result != "reading" {
+	if l.done || l.record.Result != UseReading {
 		return ErrApprovalRequired
 	}
 	refresh, cancel := context.WithTimeout(ctx, 15*time.Second)
@@ -180,7 +180,7 @@ func (l *lease) Start(ctx context.Context) error {
 		if l.fresh(l.engine.opts.Clock()) {
 			err := l.gate(refresh)
 			if err == nil {
-				l.record.Result = "starting"
+				l.record.Result = UseStarting
 				l.closeSource()
 				return nil
 			}
@@ -224,7 +224,7 @@ func (l *lease) Finish(ctx context.Context, r Receipt) error {
 	if l.done {
 		return nil
 	}
-	if l.record.Result == "reading" {
+	if l.record.Result == UseReading {
 		r.Outcome = NotStarted
 	}
 	return l.finish(ctx, r)

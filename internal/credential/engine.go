@@ -28,7 +28,7 @@ func New(opts Options) *Engine {
 		opts.Limits = func() (time.Duration, time.Duration) { return 24 * time.Hour, 8 * time.Hour }
 	}
 	if opts.ComputerName == nil {
-		opts.ComputerName = func() string { return "local" }
+		opts.ComputerName = func() string { return LocalDeviceID }
 	}
 	if opts.HostedName == nil {
 		opts.HostedName = func() string { return "" }
@@ -57,9 +57,9 @@ func (e *Engine) Publish(ctx context.Context, change Change) {
 	if change.Request != nil {
 		r := change.Request
 		event := "credential.request.decided"
-		if r.Status == "pending" {
+		if r.Status == RequestPending {
 			event = "credential.request.created"
-		} else if r.Status == "expired" {
+		} else if r.Status == RequestExpired {
 			event = "credential.request.expired"
 		}
 		slog.InfoContext(ctx, event, "request_id", r.RequestID, "session_id", r.SessionID, "status", r.Status)
@@ -128,9 +128,9 @@ func (e *Engine) settleDue(ctx context.Context, boot bool, input string) (time.T
 			return err
 		}
 		for _, row := range rows {
-			d := Decision{Status: "expired", Actor: "system"}
+			d := Decision{Status: RequestExpired, Actor: ActorSystem}
 			if row.InputRequestID != "" && (boot || input != "") {
-				d.Status = "canceled"
+				d.Status = RequestCanceled
 				d.Reason = "prompt_closed"
 			} else if now.Before(row.ExpiresAt) {
 				continue
@@ -213,7 +213,7 @@ func (e *Engine) Read(ctx context.Context, id string, caller Caller) (Request, e
 			return ErrNotFound
 		}
 		row = r
-		due = r.Status == "pending" && !now.Before(r.ExpiresAt)
+		due = r.Status == RequestPending && !now.Before(r.ExpiresAt)
 		return nil
 	}
 	err := e.read(ctx, load)
@@ -226,7 +226,7 @@ func (e *Engine) Read(ctx context.Context, id string, caller Caller) (Request, e
 			return err
 		}
 		if due {
-			row, err = tx.Settle(id, Decision{Status: "expired", Actor: "system"})
+			row, err = tx.Settle(id, Decision{Status: RequestExpired, Actor: ActorSystem})
 			changed = err == nil
 		}
 		return err
@@ -242,7 +242,7 @@ func visible(r Request, c Caller) bool {
 }
 func (e *Engine) List(ctx context.Context, f Filter) (rows, recent []Request, err error) {
 	if f.Status == "" {
-		f.Status = "pending"
+		f.Status = RequestPending
 	}
 	page := func(tx Reader, _ time.Time) error {
 		var err error

@@ -43,17 +43,33 @@ func credentialOperations() []OperationSpec {
 			},
 		)
 	}
-	profile := withProfileSelector()
-	page := func(extra ...ParameterSpec) []ParameterSpec {
-		return withProfileScope(
-			append(
-				extra,
-				queryParam("session", "Session ID", false),
-				queryParam("cursor", "Next page cursor", false),
-				intQueryParam("limit", "Page size up to 200"),
-			)...)
-	}
 	id := []ParameterSpec{pathParam("id", "Credential record ID")}
+	credentialSourceOperations(add)
+	credentialRequestOperations(add, id)
+	credentialAccessOperations(add, id)
+	credentialApproverOperations(add, id)
+	return ops
+}
+
+type addCredentialOperation func(
+	method, path, id, summary string,
+	params []ParameterSpec,
+	body, response any,
+	status int,
+)
+
+func credentialPage(extra ...ParameterSpec) []ParameterSpec {
+	return withProfileScope(
+		append(
+			extra,
+			queryParam("session", "Session ID", false),
+			queryParam("cursor", "Next page cursor", false),
+			intQueryParam("limit", "Page size up to 200"),
+		)...)
+}
+
+func credentialSourceOperations(add addCredentialOperation) {
+	profile := withProfileSelector()
 	add(
 		"GET",
 		"source",
@@ -96,6 +112,9 @@ func credentialOperations() []OperationSpec {
 		contract.CredentialFieldsResponse{},
 		200,
 	)
+}
+
+func credentialRequestOperations(add addCredentialOperation, id []ParameterSpec) {
 	add(
 		"POST",
 		"/api/workspaces/{workspace_id}/sessions/{id}/credential-requests",
@@ -114,7 +133,7 @@ func credentialOperations() []OperationSpec {
 		"requests",
 		"listCredentialRequests",
 		"List credential requests",
-		page(queryParam("status", "Request status", false)),
+		credentialPage(queryParam("status", "Request status", false)),
 		nil,
 		contract.CredentialRequestsResponse{},
 		200,
@@ -159,12 +178,15 @@ func credentialOperations() []OperationSpec {
 		contract.CredentialRequestResponse{},
 		200,
 	)
+}
+
+func credentialAccessOperations(add addCredentialOperation, id []ParameterSpec) {
 	add(
 		"GET",
 		"grants",
 		"listCredentialGrants",
 		"List active access",
-		page(),
+		credentialPage(),
 		nil,
 		contract.CredentialGrantsResponse{},
 		200,
@@ -175,11 +197,14 @@ func credentialOperations() []OperationSpec {
 		"uses",
 		"listCredentialUses",
 		"Read the access history",
-		page(queryParam("since", "Start time in RFC 3339", false)),
+		credentialPage(queryParam("since", "Start time in RFC 3339", false)),
 		nil,
 		contract.CredentialUsesResponse{},
 		200,
 	)
+}
+
+func credentialApproverOperations(add addCredentialOperation, id []ParameterSpec) {
 	add(
 		"GET",
 		"signing-context",
@@ -231,5 +256,4 @@ func credentialOperations() []OperationSpec {
 		200,
 	)
 	add("DELETE", "approvers/{id}", "removeCredentialApprover", "Remove an approval device", id, nil, nil, 204)
-	return ops
 }
