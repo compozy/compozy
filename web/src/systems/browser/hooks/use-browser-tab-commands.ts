@@ -288,7 +288,7 @@ async function windowPages(scope: BrowserScope) {
       const page = await browserApi.list(scope, { cursor, limit: 100, session_id: "" }, signal);
       signal.throwIfAborted();
       // Older daemons ignore the query parameter and would close a protected page.
-      if (!page.window_close) return null;
+      if (page.window_close !== true) return null;
       for (const tab of page.tabs ?? []) pages.set(tab.tab_id, tab);
       cursor = page.next_cursor ?? "";
     } while (cursor);

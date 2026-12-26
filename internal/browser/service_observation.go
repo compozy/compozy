@@ -76,7 +76,8 @@ func (m *Manager) SubscribeBrowser(ctx context.Context, s monitor.Spec) (<-chan 
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	t := m.tabs[s.BrowserTabID]
-	if t == nil || !t.ready || m.stoppingLocked(t) || !t.same(a) || m.removing[a.WorkspaceID] != "" || m.closed {
+	if t == nil || !t.ready || m.stoppingLocked(t) || !t.same(a) || m.removing[a.WorkspaceID] != "" ||
+		m.closed || t.windowCloseCommitted() {
 		return nil, nil, missingTab()
 	}
 	return t.subscribeBrowser(ctx, s)

@@ -832,13 +832,22 @@ func TestServiceRuntime(t *testing.T) {
 		requireOK(t, err)
 		page.tab, err = m.lookup(ctx, a, tab.TabID)
 		requireOK(t, err)
-		var pinErr error
+		var pinErr, watchErr, useErr error
 		page.beforeUnload = func() {
 			_, pinErr = m.UpdateTab(ctx, a, tab.TabID, UpdateTabRequest{Pinned: new(true)})
+			_, _, watchErr = m.SubscribeBrowser(ctx, monitor.Spec{
+				SessionID: "session", BrowserTabID: tab.TabID, ProfileID: a.ProfileID,
+				WorkspaceID: a.WorkspaceID, Until: monitor.UntilHTTPError,
+			})
+			agent := Actor{Kind: ActorAgent, ID: "session", WorkspaceID: a.WorkspaceID,
+				ProfileID: a.ProfileID, RunID: "run", RunGeneration: 1}
+			_, useErr = m.Execute(ctx, agent, opGet, tab.TabID, nil)
 		}
 		result, err := m.closeLife(ctx, a, tab.TabID, tab.Life, nil, closeWindow)
 		requireOK(t, err)
 		requireCode(t, pinErr, ErrorCodePermissionDenied)
+		requireCode(t, watchErr, ErrorCodeTabNotFound)
+		requireCode(t, useErr, ErrorCodeTabNotFound)
 		if !result.Closed || page.requests != 1 {
 			t.Fatal(result, page.requests)
 		}
@@ -891,9 +900,17 @@ func TestServiceRuntime(t *testing.T) {
 			t.Fatal(next)
 		}
 		dialog = next.Tab.PendingDialog
-		var pinErr error
+		spec := monitor.Spec{
+			SessionID: "session", BrowserTabID: tab.TabID, ProfileID: a.ProfileID,
+			WorkspaceID: a.WorkspaceID, Until: monitor.UntilHTTPError,
+		}
+		_, release, err := m.SubscribeBrowser(ctx, spec)
+		requireOK(t, err)
+		release()
+		var pinErr, watchErr error
 		page.beforeUnload = func() {
 			_, pinErr = m.UpdateTab(ctx, a, tab.TabID, UpdateTabRequest{Pinned: new(true)})
+			_, _, watchErr = m.SubscribeBrowser(ctx, spec)
 		}
 		reply, err = page.answer(
 			t,
@@ -902,6 +919,7 @@ func TestServiceRuntime(t *testing.T) {
 		)
 		requireOK(t, err)
 		requireCode(t, pinErr, ErrorCodePermissionDenied)
+		requireCode(t, watchErr, ErrorCodeTabNotFound)
 		if !page.left || reply.Leave != leaveContinued {
 			t.Fatal(reply)
 		}

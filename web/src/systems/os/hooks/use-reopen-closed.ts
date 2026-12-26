@@ -57,18 +57,17 @@ export function useReopenClosed() {
     });
     void Promise.all([selection, pageToReopen])
       .then(async ([initial, closed]) => {
-        if (!initial || !closed) return;
-        const unchanged = () => {
-          const current = restoredBrowser();
-          return (
-            current &&
-            sameOsWindowRoute(current.route, initial.route) &&
-            shownPage(current) === initial.page
-          );
-        };
-        if (!unchanged()) return;
+        if (!initial || !closed || !restoredBrowser()) return;
         const tab = await reopenBrowserWindowPage(client, browserHomeScope(home, profile), closed);
-        if (!tab || !unchanged()) return;
+        // Keep the recovered tab in the strip when the operator has already selected another page.
+        const current = restoredBrowser();
+        if (
+          !tab ||
+          !current ||
+          !sameOsWindowRoute(current.route, initial.route) ||
+          shownPage(current) !== initial.page
+        )
+          return;
         browserWindowsStore.trigger.pageSelected({ windowId });
         manager.navigateWindow(windowId, browserHomeRoute(home, tab.tab_id), "replace");
       })
