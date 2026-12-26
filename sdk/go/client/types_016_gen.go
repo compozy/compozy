@@ -7,6 +7,12 @@ import (
 	"time"
 )
 
+// LoopGateBlockingIssuePayload is a daemon API value.
+type LoopGateBlockingIssuePayload struct {
+	ID   string `json:"id"`
+	Note string `json:"note"`
+}
+
 // LoopGateCriterion is a daemon API value.
 type LoopGateCriterion struct {
 	ID       string          `json:"id"`

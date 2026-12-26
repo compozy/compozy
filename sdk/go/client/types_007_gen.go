@@ -7,6 +7,22 @@ import (
 	"time"
 )
 
+// CheckInToolSummary is a daemon API value.
+type CheckInToolSummary struct {
+	Errors      int64 `json:"errors"`
+	Total       int64 `json:"total"`
+	WritesDone  int64 `json:"writes_done"`
+	WritesMaybe int64 `json:"writes_maybe"`
+	Denied      int64 `json:"denied"`
+}
+
+// CheckInsPolicy is a daemon API value.
+type CheckInsPolicy struct {
+	AllowWrites   []string `json:"allow_writes,omitempty"`
+	MaxToolCalls  *int     `json:"max_tool_calls,omitempty"`
+	MaxWriteCalls *int     `json:"max_write_calls,omitempty"`
+}
+
 // CheckSummary is a daemon API value.
 type CheckSummary struct {
 	Title    string   `json:"title"`
@@ -429,18 +445,4 @@ type ComputerMoveBranch struct {
 	Name       string `json:"name"`
 	TargetName string `json:"target_name"`
 	State      string `json:"state"`
-}
-
-// ComputerMoveCapture is a daemon API value.
-type ComputerMoveCapture struct {
-	Branch                    string   `json:"branch"`
-	UnpushedCommits           int      `json:"unpushed_commits"`
-	StagedFiles               int      `json:"staged_files"`
-	UnstagedFiles             int      `json:"unstaged_files"`
-	EstimatedBytes            int64    `json:"estimated_bytes"`
-	RunsInWorkspaceRoot       bool     `json:"runs_in_workspace_root"`
-	IgnoredEntries            int      `json:"ignored_entries"`
-	IgnoredBytes              int64    `json:"ignored_bytes"`
-	IgnoredBytesPartial       bool     `json:"ignored_bytes_partial"`
-	IgnoredRegenerablePresent []string `json:"ignored_regenerable_present"`
 }

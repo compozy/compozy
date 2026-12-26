@@ -163,7 +163,7 @@ func TestCaseAttemptContext(t *testing.T) {
 		id := seedCaseLifecycleAttempt(t, db, workspace, parent, at, false)
 		if err := db.SessionRepo.withImmediateTransaction(t.Context(), "lost writes", func(tx globalSQLExecutor) error {
 			for _, source := range []string{"one", "two"} {
-				missing := caseMissingWrite{caseID: id, transition: "stall", sourceID: source}
+				missing := caseWriteKey{caseID: id, transition: "stall", sourceID: source}
 				if err := recordCaseMissingWrite(t.Context(), sqlcgen.New(tx), missing, at); err != nil {
 					return err
 				}

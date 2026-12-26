@@ -7,6 +7,43 @@ import (
 	"time"
 )
 
+// HostedPeer is a daemon API value.
+type HostedPeer struct {
+	ComputerID ComputerID `json:"computer_id"`
+	Name       string     `json:"name"`
+	HostedURL  string     `json:"hosted_url"`
+}
+
+// HostedStatus is a daemon API value.
+type HostedStatus struct {
+	Enabled       bool    `json:"enabled"`
+	State         string  `json:"state"`
+	Hostname      *string `json:"hostname"`
+	Diagnosis     string  `json:"diagnosis,omitempty"`
+	DiagnosisCode string  `json:"diagnosis_code,omitempty"`
+}
+
+// Identity is a daemon API value.
+type Identity struct {
+	Kind ActorKind2 `json:"kind"`
+	Ref  string     `json:"ref"`
+}
+
+// IgnoredMoveEntry is a daemon API value.
+type IgnoredMoveEntry struct {
+	Path  string
+	Bytes int64
+}
+
+// IgnoredMoveInventory is a daemon API value.
+type IgnoredMoveInventory struct {
+	Entries            []IgnoredMoveEntry
+	Count              int
+	Bytes              int64
+	BytesPartial       bool
+	RegenerablePresent []string
+}
+
 // Image is a daemon API value.
 type Image struct {
 	URL   string `json:"url,omitempty"`
@@ -409,21 +446,4 @@ type LoginImportSite struct {
 	Site        string `json:"site"`
 	CookieCount int    `json:"cookie_count"`
 	Selected    bool   `json:"selected"`
-}
-
-// LoginImportSites is a daemon API value.
-type LoginImportSites struct {
-	Sites []LoginImportSite `json:"sites"`
-}
-
-// LoginImportSource is a daemon API value.
-type LoginImportSource struct {
-	ID               string `json:"id"`
-	NeedsMacOSPrompt bool   `json:"needs_macos_prompt"`
-}
-
-// LoginImportSourceProfile is a daemon API value.
-type LoginImportSourceProfile struct {
-	ID   string `json:"id"`
-	Name string `json:"name"`
 }

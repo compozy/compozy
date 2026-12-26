@@ -7,6 +7,43 @@ import (
 	"time"
 )
 
+// DiagnosticItem is a daemon API value.
+type DiagnosticItem struct {
+	ID               string         `json:"id"`
+	Code             string         `json:"code"`
+	Severity         string         `json:"severity"`
+	Category         string         `json:"category"`
+	Title            string         `json:"title"`
+	Message          string         `json:"message"`
+	SuggestedCommand string         `json:"suggested_command,omitempty"`
+	DocURL           string         `json:"doc_url,omitempty"`
+	DataFreshness    string         `json:"data_freshness"`
+	Evidence         map[string]any `json:"evidence,omitempty"`
+}
+
+// Dialog is a daemon API value.
+type Dialog struct {
+	DialogID      string `json:"dialog_id,omitempty"`
+	DocumentGen   uint64 `json:"document_gen,omitempty"`
+	Type          string `json:"type"`
+	Message       string `json:"message"`
+	DefaultPrompt string `json:"default_prompt"`
+}
+
+// DialogResponse is a daemon API value.
+type DialogResponse struct {
+	DialogID    string `json:"dialog_id,omitempty"`
+	DocumentGen uint64 `json:"document_gen,omitempty"`
+	Accept      bool   `json:"accept"`
+	PromptText  string `json:"prompt_text,omitempty"`
+}
+
+// DirectStatus is a daemon API value.
+type DirectStatus struct {
+	Enabled   bool     `json:"enabled"`
+	Addresses []string `json:"addresses,omitempty"`
+}
+
 // DiscoveredWorktreePayload is a daemon API value.
 type DiscoveredWorktreePayload struct {
 	Name        string `json:"name"`
@@ -409,37 +446,4 @@ type ExtensionCommandPayload struct {
 type ExtensionCommandsResponse struct {
 	Commands []ExtensionCommandPayload      `json:"commands"`
 	Groups   []ExtensionCommandGroupPayload `json:"groups"`
-}
-
-// ExtensionComponent is a daemon API value.
-type ExtensionComponent struct {
-	ID          string                   `json:"id"`
-	OpenUIName  string                   `json:"openui_name"`
-	Live        bool                     `json:"live"`
-	Status      ExtensionComponentStatus `json:"status"`
-	Title       string                   `json:"title"`
-	Description string                   `json:"description"`
-	Tools       []string                 `json:"tools"`
-	Args        []string                 `json:"args"`
-}
-
-// ExtensionComponentListItem is a daemon API value.
-type ExtensionComponentListItem struct {
-	Extension   string                   `json:"extension"`
-	ID          string                   `json:"id"`
-	OpenUIName  string                   `json:"openui_name"`
-	Live        bool                     `json:"live"`
-	Status      ExtensionComponentStatus `json:"status"`
-	Title       string                   `json:"title"`
-	Description string                   `json:"description"`
-	Tools       []string                 `json:"tools"`
-	Args        []string                 `json:"args"`
-}
-
-// ExtensionComponentStatus is a daemon API value.
-type ExtensionComponentStatus string
-
-// ExtensionComponentsResponse is a daemon API value.
-type ExtensionComponentsResponse struct {
-	Components []ExtensionComponentListItem `json:"components"`
 }

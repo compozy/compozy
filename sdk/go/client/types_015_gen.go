@@ -7,6 +7,23 @@ import (
 	"time"
 )
 
+// LoginImportSites is a daemon API value.
+type LoginImportSites struct {
+	Sites []LoginImportSite `json:"sites"`
+}
+
+// LoginImportSource is a daemon API value.
+type LoginImportSource struct {
+	ID               string `json:"id"`
+	NeedsMacOSPrompt bool   `json:"needs_macos_prompt"`
+}
+
+// LoginImportSourceProfile is a daemon API value.
+type LoginImportSourceProfile struct {
+	ID   string `json:"id"`
+	Name string `json:"name"`
+}
+
 // LoginImportStatus is a daemon API value.
 type LoginImportStatus struct {
 	Supported            bool                      `json:"supported"`
@@ -429,10 +446,4 @@ type LoopExecutionHealthPayload struct {
 type LoopForkRef struct {
 	RunID      string `json:"run_id"`
 	Generation int64  `json:"generation"`
-}
-
-// LoopGateBlockingIssuePayload is a daemon API value.
-type LoopGateBlockingIssuePayload struct {
-	ID   string `json:"id"`
-	Note string `json:"note"`
 }
