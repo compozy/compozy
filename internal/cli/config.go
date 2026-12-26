@@ -249,6 +249,15 @@ var configScalarMutationKinds = mergeConfigSetValueKinds(map[string]configSetVal
 
 	"observability.slow.statement_threshold": configSetDuration,
 	"observability.slow.request_threshold":   configSetDuration,
+
+	"observability.capture.enabled":     configSetBool,
+	"observability.capture.cpu_percent": configSetInt,
+	"observability.capture.sustained":   configSetDuration,
+	"observability.capture.seconds":     configSetInt,
+	"observability.capture.heap":        configSetBool,
+	"observability.capture.cooldown":    configSetDuration,
+	"observability.capture.max_count":   configSetInt,
+	"observability.capture.max_bytes":   configSetInt64,
 },
 	roleConfigSetPathKinds(),
 	loopAndGoalConfigSetPathKinds(),

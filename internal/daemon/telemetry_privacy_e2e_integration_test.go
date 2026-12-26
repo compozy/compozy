@@ -309,8 +309,9 @@ func waitForTurnSpans(ctx context.Context, t *testing.T, collector *otlptest.Col
 // exportPolicy checks decoded OTLP requests against the exported catalog: registered names and keys, and each
 // value its key's registry or owner validator admits.
 type exportPolicy struct {
-	values map[string]func(string) bool
-	routes []string
+	values       map[string]func(string) bool
+	metricValues map[string]map[string]func(string) bool
+	routes       []string
 }
 
 func newExportPolicy(agents []e2etest.MockAgentSpec) exportPolicy {
@@ -327,7 +328,90 @@ func newExportPolicy(agents []e2etest.MockAgentSpec) exportPolicy {
 	}
 	key := func(k attribute.Key) string { return string(k) }
 	routes := mountedRouteTemplates()
-	return exportPolicy{routes: routes, values: map[string]func(string) bool{
+	clientRoute := oneOf(
+		"/", "/activity", "/agents", "/agents/$name", "/agents/$name/$page", "/agents/$name/sessions/$id",
+		"/agents/$name/settings", "/automations", "/automations/jobs/$jobId", "/automations/triggers/$triggerId",
+		"/browser", "/browser/$tabId", "/browser/journal", "/cases", "/cases/$id", "/design-system", "/files",
+		"/files/$workspaceId", "/loop-runs", "/loop-runs/$runId", "/loop-runs/$runId/diff", "/loops",
+		"/loops/$name", "/loops/$name/configure", "/loops/$name/editor", "/loops/$name/run", "/marketplace",
+		"/marketplace/$entryId", "/marketplace/categories/$category", "/marketplace/installed", "/new-tab",
+		"/quiet-heartbeats", "/session/$id", "/sessions", "/settings", "/settings/account",
+		"/settings/appearance", "/settings/attention", "/settings/automation", "/settings/browser",
+		"/settings/computers", "/settings/defaults", "/settings/extensions", "/settings/gateway",
+		"/settings/general", "/settings/hooks", "/settings/labels", "/settings/layouts", "/settings/marketplace",
+		"/settings/mcp", "/settings/observability", "/settings/palette", "/settings/profiles",
+		"/settings/provider-usage", "/settings/providers", "/settings/roles", "/settings/shortcuts",
+		"/settings/skills", "/settings/terminal", "/sign-in", "/tasks", "/tasks/$", "/terminal",
+		"/terminal/$terminalId", "/usage", "/vault", "other",
+	)
+	desktop := map[string]func(string) bool{
+		"compozy.desktop.process.type": oneOf(
+			"browser",
+			"renderer",
+			"gpu",
+			"utility",
+			"sandbox",
+			"zygote",
+			"plugin",
+			"other",
+		),
+	}
+	database := map[string]func(string) bool{
+		"compozy.db.kind": oneOf("core", "telemetry", "search", "session", "other"),
+	}
+	metricValues := map[string]map[string]func(string) bool{
+		"go.memory.used":              {"go.memory.type": oneOf("stack", "other")},
+		"go.memory.limit":             {},
+		"go.memory.allocated":         {},
+		"go.memory.allocations":       {},
+		"go.memory.gc.goal":           {},
+		"go.goroutine.count":          {},
+		"go.processor.limit":          {},
+		"go.config.gogc":              {},
+		"go.schedule.duration":        {},
+		"go.memory.gc.pause.duration": {},
+		telemetry.MetricSQLiteMemory:  {},
+		telemetry.MetricProfileCaptures: {
+			"compozy.outcome": oneOf(telemetry.OutcomeOK, telemetry.OutcomeError, telemetry.OutcomeCancelled),
+		},
+		telemetry.MetricDBReadDuration:     database,
+		telemetry.MetricDBPoolWaitCount:    database,
+		telemetry.MetricDBPoolWaitDuration: database,
+		telemetry.MetricCheckpointCaptureDuration: {
+			"compozy.checkpoint.stage": oneOf(
+				"prepare",
+				"lock",
+				"discovery",
+				"seed",
+				"inventory",
+				"tree",
+				"pin",
+				"finalize",
+				"total",
+			),
+			"compozy.outcome": oneOf("ok", "error", "timeout", "skipped"),
+		},
+		"compozy.client.interaction.duration": {
+			"compozy.client.route":  clientRoute,
+			"compozy.client.source": oneOf("pointer", "keyboard", "other"),
+		},
+		"compozy.client.long_frame.duration": {
+			"compozy.client.route": clientRoute,
+			"compozy.client.source": oneOf(
+				"event-listener",
+				"user-callback",
+				"resolve-promise",
+				"reject-promise",
+				"classic-script",
+				"module-script",
+				"layout",
+				"other",
+			),
+		},
+		"compozy.desktop.process.cpu":    desktop,
+		"compozy.desktop.process.memory": desktop,
+	}
+	return exportPolicy{routes: routes, metricValues: metricValues, values: map[string]func(string) bool{
 		key(telemetry.AttrProfileID):    profile.IsProfileID,
 		key(telemetry.AttrWorkspaceID):  workspacepkg.IsWorkspaceIdentifier,
 		key(telemetry.AttrSessionID):    sessionid.IsSessionID,
@@ -392,6 +476,7 @@ var (
 		telemetry.ScopeHTTP, telemetry.ScopeSession, telemetry.ScopeACP, telemetry.ScopeMCP, telemetry.ScopeTools,
 		telemetry.ScopeStore, telemetry.ScopeObserve, telemetry.ScopeHooks, telemetry.ScopeLoop,
 		telemetry.ScopeAutomation, telemetry.ScopeScheduler, telemetry.UnknownName,
+		"go.opentelemetry.io/contrib/instrumentation/runtime",
 	}
 	privacySpanNames = []string{
 		telemetry.SpanSessionTurn, telemetry.SpanACPProcessSpawn, telemetry.SpanACPPermissionWait,
@@ -430,7 +515,11 @@ func (p exportPolicy) checkScope(t *testing.T, scope *commonpb.InstrumentationSc
 func (p exportPolicy) checkAttributes(t *testing.T, owner string, attrs []*commonpb.KeyValue) {
 	t.Helper()
 	for _, kv := range attrs {
-		valid, registered := p.values[kv.GetKey()]
+		values := p.values
+		if metric, ok := p.metricValues[owner]; ok {
+			values = metric
+		}
+		valid, registered := values[kv.GetKey()]
 		if !registered {
 			t.Errorf("%s: attribute key %q is not registered", owner, kv.GetKey())
 			continue
@@ -517,7 +606,8 @@ func (p exportPolicy) checkMetrics(t *testing.T, payload []byte) {
 		for _, scopeMetrics := range resourceMetrics.GetScopeMetrics() {
 			p.checkScope(t, scopeMetrics.GetScope())
 			for _, metric := range scopeMetrics.GetMetrics() {
-				if !slices.Contains(privacyMetricNames, metric.GetName()) {
+				if _, registered := p.metricValues[metric.GetName()]; !registered &&
+					!slices.Contains(privacyMetricNames, metric.GetName()) {
 					t.Errorf("metric %q is not registered", metric.GetName())
 				}
 				p.checkPoints(t, metric)

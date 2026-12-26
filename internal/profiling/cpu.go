@@ -73,7 +73,7 @@ func CaptureBackgroundCPU(ctx context.Context, dst io.Writer, seconds int) error
 		c.interrupt = nil
 		c.mu.Unlock()
 	}()
-	err := sampleCPU(run, dst, seconds)
+	err := writeProfile(dst, true, func(out io.Writer) error { return sampleCPU(run, out, seconds) })
 	if cause := context.Cause(run); cause != nil {
 		return cause
 	}

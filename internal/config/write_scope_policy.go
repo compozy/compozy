@@ -36,6 +36,7 @@ func bootConsumedGlobalPath(clean []string) bool {
 		hasPrefix(sessionAuthRecoverySegments) ||
 		hasPrefix(sessionSpawnSegments) ||
 		hasPrefix([]string{"observability", "slow"}) ||
+		hasPrefix([]string{"observability", "capture"}) ||
 		hasPrefix(otelConfigSegments)
 }
 

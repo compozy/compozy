@@ -147,19 +147,22 @@ compozy daemon profile cpu --seconds 30 --file cpu.pprof -o json
 compozy daemon profile heap --file heap.pprof
 compozy daemon profile goroutine --file goroutine.pprof
 compozy daemon profile goroutineleak --file leaks.pprof
+compozy daemon profile trace --seconds 5 --file execution.trace
+compozy daemon profile list -o json
+go tool trace execution.trace
 go tool pprof -top cpu.pprof
 go tool pprof -http :0 cpu.pprof
 go tool pprof -tagfocus session_id=sess-example cpu.pprof
 ```
 
 The experimental `GET /api/daemon/profile/{kind}` route exists only on UDS, never HTTP or
-remote listeners. Kinds are `cpu`, `heap`, `allocs`, `goroutine`, `goroutineleak`, `mutex`, `block`, and
-`threadcreate`. CPU, mutex and block use `seconds` (default 30, range 1–120); snapshots
-reject `seconds`. A concurrent CPU capture returns `409 profile_busy`; mutex/block
+remote listeners. Kinds are `cpu`, `heap`, `allocs`, `goroutine`, `goroutineleak`, `mutex`, `block`,
+`threadcreate` and `trace`. CPU, mutex, block and trace use `seconds` (default 30, range 1–120).
+Snapshots reject `seconds`. A concurrent CPU capture returns `409 profile_busy`; mutex/block
 captures share a separate exclusive sampling window. Cancellation stops sampling.
 Mutex/block sampling is off outside capture windows; returned contention counters are
 runtime-cumulative, including earlier sampled windows. Heap/allocs use Go's default
-memory sampling. No background collector or profiling configuration is added.
+memory sampling. A trace larger than 64 MiB fails. Request a shorter trace.
 
 Background work has fixed `operation` labels during captures. Check them with `go tool pprof -tags cpu.pprof`.
 The OTLP metric `compozy.sqlite.memory.used` sums page cache samples from open wrapped connections.
@@ -171,3 +174,30 @@ dispatch, hosted-MCP projection and HTTP/UDS handlers. Keys include `session_id`
 file contents, tool arguments, query strings or message text. Profiles contain runtime stack,
 allocation and binary metadata, so review them before sharing. `--file` writes a mode-0600
 artifact atomically; `-o json` reports its kind and path, not the binary payload.
+
+### Automatic capture
+
+Use `compozy daemon profile list -o json` to read local archive metadata without a running daemon.
+Each item has `name`, `trigger`, `created_at` and `bytes`. Items appear in time order.
+Read the ZIP files in `$COMPOZY_HOME/captures` locally. They can contain session IDs.
+Each mode-0600 archive has `cpu.pprof`, `execution.trace` and optionally `heap.pprof`.
+
+The global `[observability.capture]` table requires a daemon restart. It has these defaults.
+
+```toml
+[observability.capture]
+enabled = false
+cpu_percent = 80
+sustained = "10s"
+seconds = 10
+heap = false
+cooldown = "5m"
+max_count = 5
+max_bytes = 268435456
+```
+
+The flight recorder runs only with observability and capture on. OTLP is optional.
+One core equals 100%. CPU must reach the threshold each second for the full window.
+Requests and writes use `[observability.slow]`. The trace precedes the trigger. CPU sampling follows it.
+The daemon ignores triggers during capture and cooldown. It removes the oldest archives first.
+Use `compozy.profile.captures` by `compozy.outcome` to check attempts.

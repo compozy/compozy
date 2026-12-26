@@ -92,7 +92,7 @@ func drainStateOperation(method string, path string, operationID string, summary
 func daemonProfileOperation() OperationSpec {
 	seconds := intQueryParam(
 		"seconds",
-		"Capture window for cpu, mutex and block only; snapshot profiles reject this parameter",
+		"Capture window for cpu, mutex, block and trace only",
 	)
 	seconds.Minimum, seconds.Maximum, seconds.Default = new(float64(1)), new(float64(120)), 30
 	return OperationSpec{
@@ -116,6 +116,7 @@ func daemonProfileOperation() OperationSpec {
 					"mutex",
 					"block",
 					"threadcreate",
+					"trace",
 				},
 			},
 			seconds,
@@ -123,7 +124,7 @@ func daemonProfileOperation() OperationSpec {
 		Responses: []ResponseSpec{
 			{
 				Status:      200,
-				Description: "Raw gzip-compressed pprof protobuf",
+				Description: "Go execution trace or gzip-compressed pprof protobuf",
 				Body:        binaryResponse{},
 				ContentType: "application/octet-stream",
 			},
@@ -134,7 +135,7 @@ func daemonProfileOperation() OperationSpec {
 			},
 			{
 				Status:      409,
-				Description: "profile_busy: CPU or contention capture already active",
+				Description: "profile_busy: CPU, trace or contention capture already active",
 				Body:        contract.ErrorPayload{},
 			},
 			{Status: 500, Description: "profile_failed: capture canceled or failed", Body: contract.ErrorPayload{}},
