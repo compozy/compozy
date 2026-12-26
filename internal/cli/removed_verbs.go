@@ -15,7 +15,7 @@ func isRemovedGatewayCommand(name string) bool {
 	return slices.Contains(removedGatewayVerbs, name)
 }
 
-// The 0.8.0 tombstones are removed in 0.9.0.
+// Remove the gateway command tombstones in v0.9.0.
 func registerRemovedGatewayCommands(root *cobra.Command) {
 	for _, name := range removedGatewayVerbs {
 		root.AddCommand(&cobra.Command{

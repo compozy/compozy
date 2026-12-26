@@ -358,6 +358,11 @@ jobs:
           scripts/publish-sdk-package.sh --dry-run sdk/typescript 0.0.0-beta.0 beta
           scripts/publish-sdk-package.sh --dry-run sdk/client 0.0.0-beta.0 beta
 
+      - name: Check compatibility deadlines for the release candidate
+        env:
+          RELEASE_VERSION: ${{ needs.dry-run-identity.outputs.release_version }}
+        run: go run github.com/magefile/mage@v1.17.2 releaseShims "${RELEASE_VERSION}"
+
       - name: Validate prospective release body
         id: prospective
         env:
