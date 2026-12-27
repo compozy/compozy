@@ -6654,6 +6654,11 @@ func TestOpenSessionDBReadOnly(t *testing.T) {
 				{query: store.EventQuery{AfterSequence: 1, Limit: 2}, sequences: []int64{2, 3}},
 				{query: store.EventQuery{BeforeSequence: 3, Limit: 1}, sequences: []int64{2}},
 				{query: store.EventQuery{AfterSequence: 1, Limit: 1}, sequences: []int64{2}},
+				{query: store.EventQuery{SequenceFloor: 1, Limit: 1}, sequences: []int64{3}},
+				{query: store.EventQuery{SequenceFloor: 1, BeforeSequence: 3, Limit: 2}, sequences: []int64{2}},
+				{query: store.EventQuery{SequenceFloor: 2, BeforeSequence: 3, Limit: 2}},
+				{query: store.EventQuery{SequenceFloor: 2, AfterSequence: 1, Limit: 2}, sequences: []int64{3}},
+				{query: store.EventQuery{SequenceFloor: 1, AfterSequence: 2, Limit: 2}, sequences: []int64{3}},
 				{query: store.EventQuery{TurnID: "turn-2"}, sequences: []int64{2}},
 				{query: store.EventQuery{Type: "agent_message", AgentName: "coder", Forward: true, Limit: 2}, sequences: []int64{1, 2}},
 				{query: store.EventQuery{AfterSequence: 3}},
@@ -6682,6 +6687,9 @@ func TestOpenSessionDBReadOnly(t *testing.T) {
 						t.Fatalf("metadata[%d]=%#v, want=%#v", index, metadata[index], want)
 					}
 				}
+			}
+			if _, err := reader.QueryEventMetadata(ctx, store.EventQuery{SequenceFloor: -1}); err == nil {
+				t.Fatal("QueryEventMetadata accepted a negative sequence floor")
 			}
 			canceled, cancel := context.WithCancel(ctx)
 			cancel()

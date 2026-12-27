@@ -99,8 +99,9 @@ func (s *replyWatchService) latestReplyTerminal(
 	ctx context.Context, w store.ReplyWatch,
 ) (store.EventMetadata, error) {
 	query := store.EventQuery{
-		Types:        []string{acp.EventTypeDone, acp.EventTypeError, EventTypeSessionStopped},
-		TopLevelOnly: true, ExcludeTurnID: w.TurnID, Limit: 16,
+		Types:         []string{acp.EventTypeDone, acp.EventTypeError, EventTypeSessionStopped},
+		SequenceFloor: w.FollowUpAfter,
+		TopLevelOnly:  true, ExcludeTurnID: w.TurnID, Limit: 16,
 	}
 	for {
 		events, err := s.manager.EventMetadata(ctx, w.TargetSessionID, query)

@@ -32,7 +32,6 @@ func (s *Session) metaLocked() store.SessionMeta {
 		Model:                  s.Model,
 		ReasoningEffort:        s.ReasoningEffort,
 		Speed:                  s.Speed,
-		SpeedResolution:        speedpkg.CloneResolution(s.SpeedResolution),
 		RuntimeStatus:          s.RuntimeStatus,
 		RuntimeTransition:      s.RuntimeTransition,
 		RuntimeGeneration:      s.RuntimeGeneration,
@@ -71,7 +70,12 @@ func (s *Session) metaLocked() store.SessionMeta {
 		meta.StopReason, meta.StopDetail = stopReasonPointer(reason), detail
 	}
 	if s.process != nil {
-		meta.SpeedResolution = s.speedResolutionForCapsLocked(s.process.CapsSnapshot())
+		caps := s.process.CapsSnapshot()
+		meta.SpeedResolution = s.speedResolutionForCapsLocked(caps)
+		meta.PermissionModeDegraded = caps.PermissionModeDegraded
+	} else {
+		meta.SpeedResolution = speedpkg.CloneResolution(s.SpeedResolution)
+		meta.PermissionModeDegraded = s.ACPCaps.PermissionModeDegraded
 	}
 	meta.SetPendingResumeReplay(s.pendingResumeReplay)
 	meta.SetRuntimeFailure(s.RuntimeFailure)
@@ -86,8 +90,6 @@ func (s *Session) metaLocked() store.SessionMeta {
 	meta.PermissionRules = append([]store.SessionPermissionRule(nil), s.PermissionRules...)
 	meta.InitiatorKind, meta.InitiatorID = s.InitiatorKind, s.InitiatorID
 	meta.SetEffectivePermissions(s.EffectivePermissions)
-	caps, _ := s.capabilitiesSnapshotLocked()
-	meta.PermissionModeDegraded = caps.PermissionModeDegraded
 	meta.SetEffectiveProviderAuthMode(string(s.effectiveProviderAuthMode))
 	meta.SetWorktreeID(s.WorktreeID)
 	meta.SetCWD(s.CWD)

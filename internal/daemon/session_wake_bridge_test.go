@@ -710,6 +710,30 @@ func (stub *monitorTargetManagerStub) SubscribeSessionCatalogEvents(
 	return stub.events, func() {}, nil
 }
 
+type monitorBindingCatalog struct {
+	store.SessionCatalog
+	reads            atomic.Int64
+	ownerUnavailable atomic.Bool
+}
+
+func (c *monitorBindingCatalog) ListSessions(context.Context, store.SessionListQuery) ([]store.SessionInfo, error) {
+	if c.ownerUnavailable.Load() {
+		return nil, store.ErrClosed
+	}
+	return []store.SessionInfo{{ID: "sess-stored", WorkspaceID: "ws-1", ProfileID: store.DefaultProfileID}}, nil
+}
+
+func (c *monitorBindingCatalog) SessionInstanceID(context.Context, string) (string, error) {
+	c.reads.Add(1)
+	return "", nil
+}
+
+type routedMonitorManager struct{ *session.Manager }
+
+func (*routedMonitorManager) Status(_ context.Context, id string) (*session.Info, error) {
+	return &session.Info{ID: id, Name: "Routed", State: session.StateStarting}, nil
+}
+
 type countingMCPAuthority struct{ reads atomic.Int64 }
 
 func (c *countingMCPAuthority) EffectiveMCPAuthority(
@@ -874,6 +898,15 @@ func TestMonitorSessionTargets(t *testing.T) {
 		}
 	})
 
+	t.Run("Should use a wrapper's Status even when it embeds a session manager", func(t *testing.T) {
+		t.Parallel()
+		wrapper := &routedMonitorManager{Manager: &session.Manager{}}
+		got := readMonitorTarget(t.Context(), wrapper, "sess-a", monitorpkg.Spec{})
+		if got.Name != "Routed" || got.State != string(session.BadgeRunning) {
+			t.Fatalf("target = %+v, want the running session from the wrapper", got)
+		}
+	})
+
 	// Invariant: daemon decisions about a session never pay for its display-only MCP authority.
 	t.Run("Should read session state without resolving display authority", func(t *testing.T) {
 		t.Parallel()
@@ -893,7 +926,10 @@ func TestMonitorSessionTargets(t *testing.T) {
 		); err != nil {
 			t.Fatal(err)
 		}
-		manager, err := session.NewManager(session.WithHomePaths(homePaths), session.WithLogger(discardLogger()))
+		catalog := &monitorBindingCatalog{}
+		manager, err := session.NewManager(
+			session.WithHomePaths(homePaths), session.WithLogger(discardLogger()), session.WithSessionCatalog(catalog),
+		)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -906,11 +942,15 @@ func TestMonitorSessionTargets(t *testing.T) {
 		manager.SetMCPAuthorityResolver(authority)
 
 		targets := monitorSessionTargets{sessions: func() any { return manager }}
-		got := targets.ReadTargets(ctx, monitorpkg.Spec{
+		spec := monitorpkg.Spec{
 			WorkspaceID: "ws-1", ProfileID: store.DefaultProfileID, Targets: []string{"sess-stored"},
-		})
+		}
+		got := targets.ReadTargets(ctx, spec)
 		if len(got) != 1 || got[0].State != monitorpkg.TargetStateStopped {
 			t.Fatalf("targets = %+v, want one stopped target", got)
+		}
+		if reads := catalog.reads.Load(); reads != 0 {
+			t.Fatalf("monitor binding reads = %d, want 0", reads)
 		}
 		profileID, err := daemonSessionProfileResolver(manager, "unavailable")(ctx, "sess-stored")
 		if err != nil || profileID != store.DefaultProfileID {
@@ -924,6 +964,10 @@ func TestMonitorSessionTargets(t *testing.T) {
 		}
 		if reads := authority.reads.Load(); reads != 0 {
 			t.Fatalf("display authority reads = %d, want 0", reads)
+		}
+		catalog.ownerUnavailable.Store(true)
+		if got := targets.ReadTargets(ctx, spec); len(got) != 1 || got[0].State != monitorpkg.TargetStateUnknown {
+			t.Fatalf("targets = %+v, want unknown when the catalog cannot confirm ownership", got)
 		}
 	})
 

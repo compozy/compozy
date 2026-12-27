@@ -71,6 +71,29 @@ func BenchmarkRuntimeCatalogPage(b *testing.B) {
 	}
 }
 
+// Each historical human input belongs to the same generation as the pending steer.
+func BenchmarkRuntimeSessionInputSummary(b *testing.B) {
+	db := runtimeCatalogFixture(b)
+	ctx := b.Context()
+	const id = "perf-session-0001"
+	_, err := db.db.ExecContext(ctx, `INSERT INTO session_input_queue
+ (id,session_id,status,mode,origin_class,steer_delivery,text,enqueued_at,updated_at)
+ SELECT id, ?1, 'sent', 'steer',
+        CASE WHEN id = ?1 THEN 'agent' ELSE 'human' END,
+        'pending_injection', 'text', created_at, updated_at FROM sessions`, id)
+	if err != nil {
+		b.Fatal(err)
+	}
+	b.ReportAllocs()
+	for b.Loop() {
+		got, err := db.SessionInputQueueSummary(ctx, id)
+		if err != nil || got.SessionID != id || got.PendingActive != 1 || got.PendingSteer != 1 ||
+			got.PendingLeased != 0 {
+			b.Fatalf("summary = %+v, error = %v", got, err)
+		}
+	}
+}
+
 func BenchmarkRuntimeAttentionSummary(b *testing.B) {
 	db := runtimeCatalogFixture(b)
 	ctx := b.Context()

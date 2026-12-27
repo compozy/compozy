@@ -83,6 +83,34 @@ func TestSessionInvalidTransitionRejected(t *testing.T) {
 func TestSessionInfoCopiesCapabilities(t *testing.T) {
 	t.Parallel()
 
+	t.Run("Should persist speed and permissions from one capability snapshot", func(t *testing.T) {
+		t.Parallel()
+		reads := 0
+		session := &Session{
+			Speed:           speedpkg.SpeedFast,
+			SpeedResolution: &speedpkg.Resolution{Requested: speedpkg.SpeedFast, Status: speedpkg.ResolutionApplied},
+			process: NewAgentProcess(AgentProcessOptions{CapsSnapshot: func() acp.Caps {
+				reads++
+				if reads > 1 {
+					return acp.Caps{}
+				}
+				return acp.Caps{
+					SpeedResolution:        &speedpkg.Resolution{Requested: speedpkg.SpeedFast, Status: speedpkg.ResolutionRejected},
+					PermissionModeDegraded: true,
+				}
+			}}),
+		}
+		meta := session.Meta()
+		if reads != 1 || meta.SpeedResolution == nil || meta.SpeedResolution.Status != speedpkg.ResolutionRejected ||
+			!meta.PermissionModeDegraded {
+			t.Fatalf("reads = %d, speed = %+v, degraded = %t", reads, meta.SpeedResolution, meta.PermissionModeDegraded)
+		}
+		meta = session.Meta()
+		if reads != 2 || meta.SpeedResolution != nil || meta.PermissionModeDegraded {
+			t.Fatalf("reads = %d, speed = %+v, degraded = %t", reads, meta.SpeedResolution, meta.PermissionModeDegraded)
+		}
+	})
+
 	t.Run("Should report provider runtime changes without losing requested intent", func(t *testing.T) {
 		t.Parallel()
 		applied := &speedpkg.Resolution{Requested: speedpkg.SpeedFast, Status: speedpkg.ResolutionApplied}

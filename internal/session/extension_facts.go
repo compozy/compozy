@@ -354,7 +354,7 @@ func (m *Manager) SetExtensionSessionCatalogObserver(observe func(CatalogEvent))
 
 // ExtensionSessionInfo reads a session snapshot with annotation ownership and archive state.
 func (m *Manager) ExtensionSessionInfo(ctx context.Context, id string) (*Info, error) {
-	info, err := m.StoredStatus(ctx, id)
+	info, err := m.StoredStatusWithoutInstance(ctx, id)
 	if err != nil {
 		return nil, err
 	}

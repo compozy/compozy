@@ -9184,6 +9184,51 @@ func TestSessionCatalogReadFailures(t *testing.T) {
 
 func TestSessionLabelThreads(t *testing.T) {
 	t.Parallel()
+	t.Run("Should sort labeled rows by the live display title when stored titles are stale", func(t *testing.T) {
+		t.Parallel()
+		m := newWorkspaceSessionReadFixture(t, 3, 1)
+		const ws = "ws-read-00"
+		for index, name := range []string{"Zulu", "Echo", "coder"} {
+			id := fmt.Sprintf("sess-read-%03d", index)
+			m.sessions[id] = &Session{
+				ID:            id,
+				AgentName:     "coder",
+				Name:          name,
+				Provider:      "claude",
+				ProfileID:     store.DefaultProfileID,
+				WorkspaceID:   ws,
+				State:         StateActive,
+				RuntimeStatus: store.SessionRuntimeReady,
+				CreatedAt:     benchmarkSessionTime.Add(time.Duration(index) * time.Minute),
+				UpdatedAt:     benchmarkSessionTime,
+			}
+		}
+		page, err := m.ListPage(t.Context(), ListQuery{
+			ReadScope:   store.ReadScope{ProfileID: store.DefaultProfileID},
+			WorkspaceID: ws,
+			Labels:      &store.LabelQuery{Include: true, View: "rows"},
+			Sort:        ListSortName,
+			Limit:       3,
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		// The agent name uses the fallback title "New session", between Echo and Zulu.
+		want := []string{"sess-read-001", "sess-read-002", "sess-read-000"}
+		if len(page.Sessions) != len(want) || page.Total != len(want) || page.HasMore {
+			t.Fatalf(
+				"got %d rows, total %d, has more %t, want three rows on one page",
+				len(page.Sessions),
+				page.Total,
+				page.HasMore,
+			)
+		}
+		for index, id := range want {
+			if got := page.Sessions[index]; got.ID != id || got.State != StateActive {
+				t.Fatalf("row %d = %q in state %q, want active session %q", index, got.ID, got.State, id)
+			}
+		}
+	})
 	t.Run("Should signal stale labels before issuing an oversized continuation", func(t *testing.T) {
 		t.Parallel()
 		position := store.SessionCatalogPosition{

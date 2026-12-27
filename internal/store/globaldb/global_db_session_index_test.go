@@ -6973,6 +6973,77 @@ func (p *labelPageProbe) QueryRowContext(ctx context.Context, query string, args
 
 func TestSessionLabelPopulation(t *testing.T) {
 	t.Parallel()
+	t.Run("Should preserve label buckets and cursors when the page omits live and durable counts", func(t *testing.T) {
+		t.Parallel()
+		ctx := t.Context()
+		f := newSessionLabelFixture(t)
+		group := f.edit(store.SessionLabelEdit{Op: "create_group", Name: new("Priority"), Mode: new("single")}).Group
+		high := f.label("High", &group.ID)
+		f.seed("A", high)
+		live := f.seed("B", high)
+		if _, err := f.db.DB().
+			ExecContext(ctx, "UPDATE sessions SET pending_clarify_count=1 WHERE id='A'"); err != nil {
+			t.Fatal(err)
+		}
+		stamp := store.FormatTimestamp(time.Date(2026, 11, 2, 12, 0, 0, 0, time.UTC))
+		q := store.SessionCatalogPageQuery{
+			ReadScope: store.ReadScope{ProfileID: live.ProfileID}, WorkspaceID: live.WorkspaceID,
+			Sort: "created", Limit: 1, Labels: &store.LabelQuery{View: "threads", GroupBy: group.ID},
+			ExcludeIDs: []string{live.SessionID},
+			Overlay: &store.SessionCatalogOverlay{LabelLive: []store.LabelLiveRow{{
+				ID: live.SessionID, Profile: live.ProfileID, Workspace: live.WorkspaceID, Match: true,
+				Badge: "running", Created: stamp, Primary: stamp, Secondary: stamp,
+			}}},
+		}
+		head, err := f.db.PageSessions(ctx, q)
+		if err != nil || head.Total != 2 || head.Working != 1 || head.NeedsYou != 1 ||
+			!slices.Equal(sessionIDsFromInfos(head.Sessions), []string{"B"}) ||
+			head.Labels.Next == nil || head.Labels.Next.LabelTuple != fmt.Sprintf(`[%q,"B"]`, stamp) ||
+			len(head.Labels.Buckets) != 2 || head.Labels.Buckets[0].Total != 2 {
+			t.Fatalf("first page %+v, err %v", head, err)
+		}
+		q.SkipTotal = true
+		skipped, err := f.db.PageSessions(ctx, q)
+		if err != nil || skipped.Working != 0 || skipped.NeedsYou != 0 ||
+			!slices.Equal(sessionIDsFromInfos(skipped.Sessions), []string{"B"}) ||
+			!reflect.DeepEqual(skipped.Labels.Next, head.Labels.Next) ||
+			!reflect.DeepEqual(skipped.Labels.Buckets, head.Labels.Buckets) {
+			t.Fatalf("first page without counts %+v, err %v", skipped, err)
+		}
+		legacy := *head.Labels.Next
+		legacy.LabelTuple = ""
+		q.After = &legacy
+		tail, err := f.db.PageSessions(ctx, q)
+		if err != nil || tail.Working != 0 || tail.NeedsYou != 0 || tail.Labels.Next != nil ||
+			!slices.Equal(sessionIDsFromInfos(tail.Sessions), []string{"A"}) ||
+			!reflect.DeepEqual(tail.Labels.Buckets, head.Labels.Buckets) {
+			t.Fatalf("digest-only continuation %+v, err %v", tail, err)
+		}
+	})
+	t.Run("Should filter pinned label rows by badge without counting signals", func(t *testing.T) {
+		t.Parallel()
+		ctx := t.Context()
+		f := newSessionLabelFixture(t)
+		for _, id := range []string{"waiting", "stopped"} {
+			root := f.seed(id)
+			if _, err := f.db.PinSession(ctx, root.WorkspaceID, root.SessionID); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if _, err := f.db.DB().
+			ExecContext(ctx, "UPDATE sessions SET pending_permission_count=1 WHERE id='waiting'"); err != nil {
+			t.Fatal(err)
+		}
+		page, err := f.db.PageSessions(ctx, store.SessionCatalogPageQuery{
+			ReadScope: store.ReadScope{ProfileID: f.scope.ProfileID}, WorkspaceID: f.scope.WorkspaceID,
+			Sort: "pinned", Pinned: store.SessionPinnedOnly, Limit: 1,
+			Badges: []string{"waiting-for-auth"}, Labels: &store.LabelQuery{Include: true},
+		})
+		if err != nil || page.Total != 1 || page.Working != 0 || page.NeedsYou != 0 ||
+			page.Labels.Next != nil || !slices.Equal(sessionIDsFromInfos(page.Sessions), []string{"waiting"}) {
+			t.Fatalf("filtered pins %+v, err %v", page, err)
+		}
+	})
 	t.Run("Should keep the same number of reads when unrelated roots grow beyond the first page", func(t *testing.T) {
 		t.Parallel()
 		f := newSessionLabelFixture(t)
