@@ -1,6 +1,8 @@
 import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { createRequire } from "node:module";
+import type { SignOptions } from "@electron/osx-sign";
 import { parse as parseYAML } from "yaml";
 
 import { describe, expect, it } from "vitest";
@@ -58,21 +60,58 @@ describe("desktop release policy", () => {
     });
   });
 
-  it("Should point stable builds at the stable channel feed", () => {
-    expect(
-      buildReleaseConfig({
-        arch: "x64",
-        channel: "stable",
-        notarize: true,
-        platform: "mac",
-        version: "0.4.0",
-      })
-    ).toMatchObject({
-      publish: {
-        provider: "generic",
-        url: "https://raw.githubusercontent.com/compozy/compozy/channel-stable/desktop/",
-      },
+  it("Should isolate the signed stable Mac feed and preserve the other feeds", () => {
+    const base = { arch: "x64", channel: "stable", version: "1.2.0" } as const;
+    const stable = "https://raw.githubusercontent.com/compozy/compozy/channel-stable/desktop/";
+    const signed = buildReleaseConfig({ ...base, platform: "mac", notarize: true });
+    expect(signed).toMatchObject({
+      mac: { sign: "./scripts/sign-mac.cjs" },
+      publish: { provider: "generic", url: `${stable}mac/` },
     });
+    for (const platform of ["mac", "win", "linux"] as const) {
+      const other = buildReleaseConfig({ ...base, platform, notarize: false });
+      expect(other).toMatchObject({ publish: { provider: "generic", url: stable } });
+      expect(other).not.toHaveProperty("mac.sign");
+    }
+  });
+
+  it("Should change only the outer requirement and retain the profile and per-file entitlements", () => {
+    const { bridgeOptions } = createRequire(import.meta.url)("../../../scripts/sign-mac.cjs") as {
+      bridgeOptions(
+        options: SignOptions
+      ): Required<Pick<SignOptions, "optionsForFile">> & SignOptions;
+    };
+    const app = "/out/CompozyOS.app";
+    const options = bridgeOptions({
+      app,
+      identity: "signer",
+      provisioningProfile: "app.provisionprofile",
+      optionsForFile: file => ({
+        hardenedRuntime: true,
+        entitlements: file === app ? "app.plist" : "inherit.plist",
+      }),
+    });
+    expect(options.identity).toBe("signer");
+    expect(options.provisioningProfile).toBe("app.provisionprofile");
+    expect(options.optionsForFile(app)).toEqual({
+      hardenedRuntime: true,
+      entitlements: "app.plist",
+      requirements:
+        '=designated => identifier "com.compozy.os" and anchor apple generic' +
+        " and certificate 1[field.1.2.840.113635.100.6.2.6]" +
+        " and certificate leaf[field.1.2.840.113635.100.6.1.13]" +
+        ' and (certificate leaf[subject.OU] = "B652LX5VLB" or certificate leaf[subject.OU] = "2TRP2P2Q2A")',
+    });
+    for (const path of [
+      "Frameworks/CompozyOS Helper.app",
+      "Frameworks/Squirrel.framework",
+      "Resources/runtime/compozy",
+    ]) {
+      expect(options.optionsForFile(`${app}/Contents/${path}`)).toEqual({
+        hardenedRuntime: true,
+        entitlements: "inherit.plist",
+      });
+    }
   });
 
   // Invariant: the cookie store changes one way, so only a build that keeps its signature encrypts it.

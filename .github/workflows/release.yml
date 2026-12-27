@@ -33,7 +33,7 @@ on:
           - beta
           - stable
       desktop_feed:
-        description: Update feed the desktop app reads; stable only for the bridge beta that moves beta installs onto channel-stable
+        description: Select the desktop update channel. Signed stable Mac builds read desktop/mac on channel-stable.
         required: false
         default: release
         type: choice
@@ -1840,6 +1840,18 @@ jobs:
             test -s "${ARTIFACT_DIR}/latest-linux.yml"
           fi
 
+      - name: Verify the macOS bridge in the updater ZIP
+        if: matrix.platform == 'mac'
+        env:
+          RELEASE_VERSION: ${{ needs.release-plan.outputs.release_version }}
+          ARTIFACT_DIR: desktop/.artifacts/release/${{ matrix.id }}
+        run: |
+          set -euo pipefail
+          unpacked="$(mktemp -d)"
+          trap 'rm -rf "${unpacked}"' EXIT
+          ditto -x -k "${ARTIFACT_DIR}/CompozyOS-${RELEASE_VERSION}-mac-${{ matrix.arch }}.zip" "${unpacked}"
+          bash desktop/scripts/verify-mac-bridge.sh "${unpacked}/CompozyOS.app"
+
       - name: Upload exact desktop artifacts
         if: ${{ !inputs.windows_signing_check && !inputs.macos_signing_check }}
         uses: actions/upload-artifact@v7
@@ -2131,8 +2143,8 @@ jobs:
           release_id="$(jq -r '.[0].id' <<<"$matching_releases")"
           release_draft="$(jq -r '.[0].draft' <<<"$matching_releases")"
           if [[ "${release_draft}" == "true" ]]; then
-            # Match the exact Developer ID requirement in internal/macsec/backend_darwin.go.
-            requirement='identifier "compozy" and anchor apple generic and certificate 1[field.1.2.840.113635.100.6.2.6] and certificate leaf[field.1.2.840.113635.100.6.1.13] and certificate leaf[subject.OU] = "B652LX5VLB"'
+            requirement="$(<internal/macsec/daemon.requirement)"
+            test -n "${requirement}"
             for arch in arm64 x86_64; do
               asset="compozy_darwin_${arch}.tar.gz"
               id=$(jq -er --arg name "$asset" '.[0].assets[] | select(.name == $name) | .id' <<<"$matching_releases")

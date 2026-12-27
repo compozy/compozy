@@ -74,3 +74,10 @@ func removePreviousWindowsManifest(files, previous map[string][]byte) {
 		files[name] = nil
 	}
 }
+
+// Both Mac feeds start with the same verified ZIPs in one channel commit.
+func seedMacBridgeFeed(channel string, files map[string][]byte) {
+	if channel == ChannelStable {
+		files[path.Join(ChannelDirectory, "mac", ManifestMac)] = files[path.Join(ChannelDirectory, ManifestMac)]
+	}
+}

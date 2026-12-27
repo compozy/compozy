@@ -16,15 +16,15 @@ func (m *Manager) PlanOperation(
 	actor Actor,
 	targets []Target,
 	holder Holder,
-) (request OperationRequest, returnErr error) {
+) (OperationRequest, error) {
 	if err := validateOperationRequestIdentity(actor, targets, holder); err != nil {
 		return OperationRequest{}, err
 	}
-	state, release, err := m.CheckAll(ctx, CheckOptions{ForceRefresh: true})
+	state, releases, err := m.checkAll(ctx, CheckOptions{ForceRefresh: true}, slices.Contains(targets, TargetApp))
 	if err != nil {
 		return OperationRequest{}, err
 	}
-	if release == nil {
+	if releases.runtime == nil {
 		return OperationRequest{}, errors.New("update: release metadata is unavailable")
 	}
 	if err := validatePlanTargets(state, targets); err != nil {
@@ -35,13 +35,42 @@ func (m *Manager) PlanOperation(
 		// The replacement app provisions its owned runtime during bootstrap.
 		targets = []Target{TargetApp}
 	}
+	request := OperationRequest{
+		RequestedBy: actor,
+		Targets:     slices.Clone(targets),
+		Holder:      holder,
+	}
+	// A joint operation can use two signed catalogs. Verify a shared catalog only once.
+	if len(targets) == 2 && releases.runtime != releases.app {
+		if err := m.planRelease(ctx, &request, state, releases.runtime, []Target{TargetRuntime}); err != nil {
+			return OperationRequest{}, err
+		}
+		targets = []Target{TargetApp}
+	}
+	release := releases.runtime
+	if targets[0] == TargetApp {
+		release = releases.app
+	}
+	if err := m.planRelease(ctx, &request, state, release, targets); err != nil {
+		return OperationRequest{}, err
+	}
+	request.Deadline = m.now().Add(DefaultOperationDeadline)
+	return request, nil
+}
+
+func (m *Manager) planRelease(
+	ctx context.Context, request *OperationRequest, state MultiState, release *Release, targets []Target,
+) (returnErr error) {
+	if release == nil {
+		return errors.New("update: release metadata is unavailable")
+	}
 	assets, err := m.resolvePlanReleaseAssets(release, slices.Contains(targets, TargetRuntime))
 	if err != nil {
-		return OperationRequest{}, err
+		return err
 	}
 	tempDir, err := os.MkdirTemp("", "compozy-update-plan-*")
 	if err != nil {
-		return OperationRequest{}, fmt.Errorf("update: create plan temp directory: %w", err)
+		return fmt.Errorf("update: create plan temp directory: %w", err)
 	}
 	defer func() {
 		returnErr = errors.Join(returnErr, os.RemoveAll(tempDir))
@@ -52,28 +81,38 @@ func (m *Manager) PlanOperation(
 	catalog.archive = ReleaseAsset{}
 	downloaded, err := m.downloadReleaseArtifacts(ctx, tempDir, catalog, nil)
 	if err != nil {
-		return OperationRequest{}, err
+		return err
 	}
 	if err := m.verifyReleaseArtifacts(ctx, downloaded, ""); err != nil {
-		return OperationRequest{}, err
+		return err
 	}
 	compatibility, err := readCompatibility(downloaded.compatibilityPath)
 	if err != nil {
-		return OperationRequest{}, err
+		return err
 	}
 	if err := validateCompatibilityRelease(compatibility, release.Version); err != nil {
-		return OperationRequest{}, err
+		return err
 	}
 
-	request = OperationRequest{
-		RequestedBy: actor,
-		Targets:     append([]Target(nil), targets...),
-		Holder:      holder,
-		Deadline:    m.now().Add(DefaultOperationDeadline),
+	if slices.Contains(targets, TargetRuntime) && slices.Contains(request.Targets, TargetApp) {
+		deferred, err := deferRuntime(compatibility, state.App.CurrentVersion)
+		if err != nil {
+			return err
+		}
+		if deferred {
+			request.Targets = []Target{TargetApp}
+			if !slices.Contains(targets, TargetApp) {
+				return nil
+			}
+			targets = request.Targets
+		}
 	}
-	archivedApp, err := m.operationStore.LatestArchivedApp(ctx)
-	if err != nil {
-		return OperationRequest{}, err
+	var archivedApp *Operation
+	if slices.Contains(targets, TargetApp) {
+		archivedApp, err = m.operationStore.LatestArchivedApp(ctx)
+		if err != nil {
+			return err
+		}
 	}
 	plan := operationPlan{
 		state:       state,
@@ -83,11 +122,21 @@ func (m *Manager) PlanOperation(
 		archivedApp: archivedApp,
 	}
 	for _, target := range targets {
-		if err := m.addPlannedTarget(ctx, &request, target, plan); err != nil {
-			return OperationRequest{}, &TargetError{Target: target, Err: err}
+		if err := m.addPlannedTarget(ctx, request, target, plan); err != nil {
+			return &TargetError{Target: target, Err: err}
 		}
 	}
-	return request, nil
+	return nil
+}
+
+// deferRuntime reports that the installed app is too old for this runtime. A joint operation installs the runtime
+// first, and the app installation can fail. The next check offers the runtime after the app installs.
+func deferRuntime(compatibility Compatibility, installedApp string) (bool, error) {
+	err := CheckRuntimeCompatibility(compatibility, InstalledApp{Present: true, Version: installedApp})
+	if _, tooOld := errors.AsType[*appTooOldError](err); tooOld {
+		return true, nil
+	}
+	return false, err
 }
 
 func validatePlanTargets(state MultiState, targets []Target) error {

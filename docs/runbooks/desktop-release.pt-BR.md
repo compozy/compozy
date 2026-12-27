@@ -98,13 +98,78 @@ Referências: [Developer ID](https://developer.apple.com/support/developer-id/),
 Use esta verificação para testar um aplicativo assinado para macOS antes de uma release. O acesso às Chaves do macOS, por exemplo, depende da assinatura.
 
 1. Inicie o workflow Release com `macos_signing_check=true` e a referência, a versão e o canal desejados. Deixe `windows_signing_check` desativado. Com as duas verificações ativas, não resta nenhum aplicativo para gerar.
-2. Confirme que `Verify macOS provenance and updater archive` passou.
+2. Confirme que `Verify macOS provenance and updater archive` e `Verify the macOS bridge in the updater ZIP` passaram.
 3. Baixe o artefato `macos-signing-check-<version>` da execução. O GitHub o mantém por sete dias.
 4. Confirme que `Open the signed macOS app` passou. A etapa abre o aplicativo assinado e espera o runtime iniciar.
 
 A verificação gera, assina e notariza somente o aplicativo para macOS arm64. Ela não cria uma release ou tag nem envia artefatos de release. Uma segunda execução com a mesma versão, iniciada na mesma branch, cancela a primeira.
 
 O artefato contém o arquivo do aplicativo e `web-dist.zip`. O aplicativo inclui os recursos web fixados no repositório, que podem ser mais antigos que a referência da release. Para testar a interface web dessa referência, extraia `web-dist.zip` e defina `COMPOZY_WEB_DIST_DIR` com a pasta `dist` antes de iniciar o daemon.
+
+## Migração do app para Mac para a Compozy, LLC
+
+Assine e publique a ponte antes de **1º de fevereiro de 2027 às 19h12 em São Paulo** (22h12 UTC).
+O certificado da Gennera vence nesse horário. Não temos acesso para renová-lo. Mantenha a ponte com timestamp disponível após o vencimento.
+A Apple verifica o [perfil Developer ID](https://developer.apple.com/help/account/certificates/create-developer-id-certificates/) incorporado a cada abertura do app.
+
+### Release 1 — Ponte da Gennera
+
+1. Mantenha os secrets da Gennera e o bundle ID `com.compozy.os`. Deixe o provisioning profile opcional sem valor.
+2. Execute a verificação de assinatura do macOS para a versão estável com `desktop_feed=stable`.
+3. Confirme que o app atende ao próprio designated requirement (DR) e mantém a assinatura da equipe `B652LX5VLB`.
+4. Publique com `release_channel=stable` e `desktop_feed=stable`. Registre a versão, a tag e o commit do canal.
+5. Confirme que o GitHub Latest aponta para a ponte. Compare os dois manifestos do Mac em `channel-stable`.
+6. Teste a atualização pelo app estável anterior em Intel e Apple silicon. Inclua um Mac sem acesso a `raw.githubusercontent.com`.
+7. Suspenda novas releases até concluir as mudanças da segunda etapa.
+
+A publicação estável grava os mesmos ZIPs verificados em `desktop/latest-mac.yml` e `desktop/mac/latest-mac.yml` no mesmo commit.
+A ponte assinada lê o segundo caminho. Linux e Windows mantêm os caminhos atuais.
+
+O daemon antigo consulta o GitHub Latest. O app pode baixar a release registrada mesmo quando o feed indica outra versão.
+A beta `0.3.0-beta.39` escolhe a maior versão estável entre as primeiras 100 releases.
+Congelar apenas o manifesto antigo deixa esses dois caminhos abertos.
+A partir da ponte, os binários estáveis oficiais leem `desktop/generation.json` pela API do GitHub e consultam a tag exata.
+Isso vale para todas as plataformas porque o GitHub Latest é global. O catálogo assinado continua protegendo cada download.
+
+A CLI e o daemon independentes seguem a versão promovida, mesmo quando o arquivo de estado permanece após a remoção do app.
+Depois que o canal promove a ponte, o app antigo no Mac recebe primeiro a ponte. O daemon incluído no app segue a versão do app.
+Antes dessa promoção, os dois componentes ficam na versão promovida.
+Em uma atualização conjunta, cada componente usa a tag, o artefato e o digest do seu catálogo assinado.
+Se o runtime promovido exige um app mais novo que o instalado, a atualização conjunta instala só o app. A próxima verificação oferece o runtime.
+Depois da instalação da ponte, os dois componentes seguem a versão promovida.
+
+### Release 2 — Compozy, LLC
+
+Estas mudanças pertencem à próxima release. Não use o publicador da ponte com a nova assinatura.
+
+1. Fixe `internal/update.appleTeamBridge` na versão da ponte sem `v` nos dois comandos de build.
+   Substitua os valores dinâmicos em `.goreleaser.yml` e `desktop/scripts/build-runtime.ts`.
+2. Altere a publicação, a verificação e o reparo do canal estável para usar `desktop/mac/latest-mac.yml` no Mac.
+   Mantenha `desktop/latest-mac.yml` na ponte e `channel-beta` congelado. Preserve os artefatos e o catálogo assinado da ponte.
+3. Obtenha autorização para mudar o rótulo público no GitHub. Mantenha o GitHub Latest na ponte.
+   Defina `github_make_latest=false` e `github_prerelease=true` antes de cada publicação com a nova equipe, inclusive nas repetições.
+   [O GitHub exclui prereleases do Latest](https://docs.github.com/en/rest/releases/releases#get-the-latest-release).
+   A beta antiga também ignora tags estáveis com esse rótulo. Mantenha SemVer estável, npm, Homebrew e o canal estável.
+   Confira os downloads do site e as automações que filtram prereleases. Use a tag da geração ativa nesses links.
+4. Substitua o hook e a verificação da ponte pelo DR padrão exclusivo da Compozy e pela verificação da nova equipe.
+   Preserve as duas identidades do daemon, o bundle ID, o hardened runtime e a criptografia de cookies.
+5. Como Account Holder, crie um certificado Developer ID Application para a Compozy, LLC com uma nova solicitação de assinatura.
+   [Substitua os cinco secrets](desktop-release-credentials.md#change-the-apple-team) de assinatura e notarização juntos. Execute a verificação de assinatura com a equipe `2TRP2P2Q2A`.
+6. Teste o ZIP novo contra o DR da ponte nas duas arquiteturas. Confirme que o DR anterior rejeita o ZIP.
+7. Publique após o ensaio real. Confirme a sequência do app antigo para a ponte e da ponte para a Compozy.
+   Repita com a CLI independente e a beta de transição. Se a lista omitir a ponte, instale o DMG verificado dela.
+
+### Recuperação e avisos do macOS
+
+1. Suspenda a publicação em caso de falha. Preserve a última ponte funcional no feed antigo e no GitHub Latest.
+2. Antes da troca, restaure todas as credenciais anteriores somente enquanto forem válidas.
+3. Após a troca, [repare o canal ativo](#como-corrigir-o-canal) com a geração verificada da ponte.
+   Use o publicador que preserva o feed antigo. O reparo não rebaixa versões instaladas.
+4. Publique uma versão superior corrigida com a equipe Compozy para quem já atualizou. Evite revogar o certificado antigo durante a rotação.
+
+O macOS pode pedir novamente acesso ao microfone, à câmera, à automação ou às Chaves. Confira o app antes de permitir.
+Talvez seja necessário entrar na conta ou cadastrar o Touch ID novamente. Preserve as Chaves, os dados do navegador e o workspace.
+O DR não transfere grupos de acesso entre equipes. Consulte as [referências da assinatura](desktop-release.md#signing-evidence).
 
 ## Como publicar uma geração
 
@@ -185,11 +250,12 @@ git fetch origin channel-stable channel-beta
 git rev-parse origin/channel-stable origin/channel-beta
 git show origin/channel-stable:desktop/generation.json
 git show origin/channel-stable:desktop/latest-mac.yml
+git show origin/channel-stable:desktop/mac/latest-mac.yml
 git show origin/channel-stable:desktop/latest-linux.yml
 # If the release includes Windows:
 git show origin/channel-stable:desktop/latest.yml
 ```
 
-O SHA da branch deve coincidir com `channel_ref_after` e `audit_commit` do comando. Os manifestos devem indicar uma única versão e apontar apenas para artefatos imutáveis de `https://github.com/<owner>/<repo>/releases/download/v<version>/...`.
+O SHA da branch deve coincidir com `channel_ref_after` e `audit_commit` do comando. Os manifestos ativos devem indicar uma única versão e apontar apenas para artefatos imutáveis de `https://github.com/<owner>/<repo>/releases/download/v<version>/...`.
 
 A migração para o Electron já removeu o bucket de distribuição antigo e o registro DNS. As operações de rotina não usam esses recursos. Não os recrie como alternativa. As instalações desatualizadas continuam com falhas de verificação até o operador baixar a versão atual no GitHub.

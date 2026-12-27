@@ -15,6 +15,17 @@ type Compatibility struct {
 	MinAppVersion  string `json:"min_app_version"`
 }
 
+// appTooOldError reports that the runtime needs a newer desktop app.
+type appTooOldError struct {
+	runtime, minimum, installed string
+}
+
+func (e *appTooOldError) Error() string {
+	return fmt.Sprintf(
+		"update: runtime %s requires CompozyOS app %s or newer; installed app is %s", e.runtime, e.minimum, e.installed,
+	)
+}
+
 // CheckRuntimeCompatibility enforces the coordinator's runtime-only backstop.
 func CheckRuntimeCompatibility(compatibility Compatibility, installedApp InstalledApp) error {
 	if !installedApp.Present {
@@ -29,12 +40,9 @@ func CheckRuntimeCompatibility(compatibility Compatibility, installedApp Install
 		return fmt.Errorf("update: compare installed app against runtime requirement: %w", err)
 	}
 	if comparison < 0 {
-		return fmt.Errorf(
-			"update: runtime %s requires CompozyOS app %s or newer; installed app is %s",
-			compatibility.RuntimeVersion,
-			compatibility.MinAppVersion,
-			strings.TrimSpace(installedAppVersion),
-		)
+		return &appTooOldError{
+			runtime: compatibility.RuntimeVersion, minimum: compatibility.MinAppVersion, installed: installedAppVersion,
+		}
 	}
 	return nil
 }

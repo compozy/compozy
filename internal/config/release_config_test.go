@@ -56,6 +56,7 @@ func TestGoReleaserConfigPreservesTrustArtifactsAndPackageTargets(t *testing.T) 
 			final := workflowJobSection(t, workflow, "desktop-finalize", "cli-public-install-smoke")
 			assertContainsText(t, "both Darwin architectures", final, "for arch in arm64 x86_64")
 			assertContainsText(t, "Developer ID", final, "codesign --verify --strict")
+			assertContainsText(t, "daemon signing policy", final, "internal/macsec/daemon.requirement")
 			if strings.Index(final, "codesign --verify") >= strings.Index(final, "-F draft=false") {
 				t.Fatal("signature verification must precede publication")
 			}
@@ -1576,9 +1577,17 @@ printf 'compozy %s\n' "${FAKE_COMPOZY_VERSION:?}"
 			"release:finalize-mac",
 			`".artifacts/builder/latest-mac.yml"`,
 			"release:verify-mac-zip",
+			"name: Verify the macOS bridge in the updater ZIP\n        if: matrix.platform == 'mac'",
+			`bash desktop/scripts/verify-mac-bridge.sh "${unpacked}/CompozyOS.app"`,
 			"--notarize ${{ matrix.platform == 'mac' }}",
 		} {
 			assertContainsText(t, "macOS provenance lane", build, required)
+		}
+		bridge := strings.Index(build, "bash desktop/scripts/verify-mac-bridge.sh")
+		if bridge < strings.Index(build, "name: Verify reused artifact version") ||
+			bridge >= strings.Index(build, "name: Upload exact desktop artifacts") ||
+			bridge >= strings.Index(build, "name: Upload the macOS signing check bundle") {
+			t.Fatal("both uploads must follow the bridge check for new and reused archives")
 		}
 		assertNotContainsText(t, "platform-scoped notarization", build, "--notarize true")
 
@@ -1942,6 +1951,61 @@ func TestDesktopReleaseSupportScripts(t *testing.T) {
 	t.Parallel()
 
 	root := findRepoRootForReleaseConfigTest(t)
+
+	const wrongRequirement = "The signed app does not have the Apple team bridge requirement."
+	for _, tc := range []struct {
+		name, designated string
+		satisfies        bool
+		signer           string
+		wantError        string
+	}{
+		{"Should accept the exact bridge requirement on a matching app", "bridge", true, "B652LX5VLB", ""},
+		{"Should reject a single-team requirement", "old", true, "B652LX5VLB", wrongRequirement},
+		{"Should reject an extra alternative after the bridge requirement", "bridge or true", true, "B652LX5VLB", wrongRequirement},
+		{
+			"Should reject an app that fails its own requirement",
+			"bridge", false, "B652LX5VLB", "fixture: code failed to satisfy",
+		},
+		{
+			"Should reject a bridge that another team signed",
+			"bridge", true, "2TRP2P2Q2A", "fixture: the signer is 2TRP2P2Q2A",
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			bin := t.TempDir()
+			// The signing job runs the real Apple tools. These fixtures exercise the shell failure paths.
+			for name, script := range map[string]string{
+				"csreq": "#!/bin/bash\necho 'designated => bridge'\n",
+				"codesign": `#!/bin/bash
+if [[ "$1" == "-d" ]]; then
+  echo "Executable=fixture" >&2
+  echo "designated => ${DR}"
+elif [[ " $* " == *" -R=bridge "* ]]; then
+  if [[ "${SATISFIES}" != true ]]; then
+    echo "fixture: code failed to satisfy the requirement" >&2
+    exit 3
+  fi
+elif [[ " $* " == *" -R=certificate leaf[subject.OU] = "* && " $* " != *"\"${SIGNER}\""* ]]; then
+  echo "fixture: the signer is ${SIGNER}" >&2
+  exit 3
+fi
+`,
+			} {
+				if err := os.WriteFile(filepath.Join(bin, name), []byte(script), 0o700); err != nil {
+					t.Fatal(err)
+				}
+			}
+			cmd := exec.CommandContext(t.Context(), "bash", "desktop/scripts/verify-mac-bridge.sh", "CompozyOS.app")
+			cmd.Dir = root
+			cmd.Env = append(os.Environ(), "PATH="+bin+string(os.PathListSeparator)+os.Getenv("PATH"),
+				"DR="+tc.designated, "SATISFIES="+strconv.FormatBool(tc.satisfies), "SIGNER="+tc.signer)
+			output, err := cmd.CombinedOutput()
+			if (err != nil) != (tc.wantError != "") || !strings.Contains(string(output), tc.wantError) {
+				t.Fatalf("bridge check: %v, output %s, want error %q", err, output, tc.wantError)
+			}
+		})
+	}
 
 	t.Run("Should restore the AppImage executable bit after artifact transfer", func(t *testing.T) {
 		t.Parallel()
