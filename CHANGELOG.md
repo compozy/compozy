@@ -5,6 +5,37 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## 0.8.20 - 2026-12-27
+
+### Bug Fixes
+
+- Preserve installer settings and make release and cloud checks reliable (#2572)
+- Recover Loop events, bind project approvals and drain extension requests (#2571)
+- Preserve process results, transcript updates and checkpoint history (#2574)
+- Defer idle migrations, bound activity storage and retire expired API aliases (#2576)
+- Keep session drafts, remote controls and navigation consistent across clients (#2573)
+- Preserve catalog releases and reconcile extension, Git and operator workflows (#2575)
+- Close the gaps of the case tracking view (#2569)
+- Compile the case ledger tests and refresh generated clients (#2584)
+- List Dia profiles in the order that Dia shows (#2583)
+- Send side chat questions at once and keep the ones the agent did not get (#2586)
+- Keep the session list filters of the phone app between visits and restarts (#2597)
+- Continue a session from the phone after its worktree was removed (#2596)
+- Approve project changes in Settings and ask only for sensitive home edits (#2587)
+- Reuse Browser windows and reduce delays when opening and closing pages (#2585)
+- Inherit effective native tools in spawned sessions (#2603)
+- Register the v0.9.0 compatibility removals
+- Reuse the session attention summary for desktop tray activity
+
+### Features
+
+- Hide a terminal window without stopping its command (#2590)
+- Open an empty session from the phone and choose the runtime before the first message (#2598)
+- Expose performance data across the daemon, Web and desktop (#2589)
+- Approve 1Password credentials from any confirmed device (#2600)
+- Bridge macOS updates between Apple teams (#2602)
+- Preview CompozyOS mobile routes in Proto with Expo fixtures (#2604)
+
 ## 0.8.19 - 2026-12-25
 
 ### Bug Fixes
@@ -2474,6 +2505,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - _(repo)_ Many improvements
 - _(repo)_ Add cy prefix for skills and memory system
 
+[0.8.20]: https://github.com/compozy/compozy/compare/v0.8.19...v0.8.20
 [0.8.19]: https://github.com/compozy/compozy/compare/v0.8.18...v0.8.19
 [0.8.18]: https://github.com/compozy/compozy/compare/v0.8.17...v0.8.18
 [0.8.17]: https://github.com/compozy/compozy/compare/v0.8.16...v0.8.17
