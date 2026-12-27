@@ -386,7 +386,9 @@ independently of whether the stop caller or process watcher finalizes it.
 4. Repeat after the parent becomes a top-level session. Check that the worker cannot call a tool the parent agent denies.
 5. Repeat with an explicit empty tool list. Confirm that the worker cannot read the skill.
 6. Resume an older worker with an empty inherited tool list in the same profile and workspace as its parent.
-7. Confirm that the worker can read the skill if both agents permit it. Repeat with a missing parent. Access must stay closed.
+7. Confirm that the worker can read the skill when both agents permit it and the parent tool rules have not changed.
+8. Remove the parent provider. Confirm that the worker resumes with no native tools. Repeat with a missing parent.
+9. Remove a denial from the parent agent after spawn. Confirm that the old worker cannot use the newly permitted tool.
 
 The automated cases use `TestManagerSpawnResolvesPermissionSelection`, `TestCreateSpawnedAndCoordinatorSessionsValidateLineage` and `TestDaemonHostedCatalog`.
 

@@ -391,12 +391,14 @@ func TestCreateSpawnedAndCoordinatorSessionsValidateLineage(t *testing.T) {
 	t.Parallel()
 
 	for _, tc := range []struct {
-		name         string
-		mode         store.PermissionIntent
-		materialized bool
-		deleteParent bool
-		removeAgent  bool
-		want         []string
+		name           string
+		mode           store.PermissionIntent
+		materialized   bool
+		deleteParent   bool
+		removeAgent    bool
+		removeProvider bool
+		relaxDeny      bool
+		want           []string
 	}{
 		{
 			name: "Should recover missing inherited native tools on worker resume",
@@ -408,10 +410,17 @@ func TestCreateSpawnedAndCoordinatorSessionsValidateLineage(t *testing.T) {
 		{name: "Should preserve a resolved empty worker ceiling", mode: store.PermissionInherit, materialized: true},
 		{name: "Should keep a worker closed after parent deletion", mode: store.PermissionInherit, deleteParent: true},
 		{name: "Should keep a worker closed after parent agent removal", mode: store.PermissionInherit, removeAgent: true},
+		{name: "Should resume without grants after parent provider removal", mode: store.PermissionInherit, removeProvider: true},
+		{name: "Should not inherit a tool denied at parent creation", mode: store.PermissionInherit, relaxDeny: true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			h := newHostedMCPHarness(t)
+			if tc.relaxDeny {
+				editResumeAgent(t, h, "coder", func(agent *compozyconfig.AgentDef) {
+					agent.DenyTools = []string{toolspkg.ToolIDSkillView.String()}
+				})
+			}
 			parent := createSpawnParent(t, h, store.SessionPermissionPolicy{
 				ToolsMode: store.PermissionInherit, Tools: []string{toolspkg.ToolIDSkillView.String()},
 			}, store.SessionSpawnBudget{})
@@ -436,15 +445,28 @@ func TestCreateSpawnedAndCoordinatorSessionsValidateLineage(t *testing.T) {
 			if err := h.manager.Stop(t.Context(), child.ID); err != nil {
 				t.Fatal(err)
 			}
-			if tc.deleteParent {
+			switch {
+			case tc.removeProvider:
+				if err := h.manager.Stop(t.Context(), parent.ID); err != nil {
+					t.Fatal(err)
+				}
+				meta := readMeta(t, parent.MetaPath())
+				meta.Provider = "removed-provider"
+				if err := store.WriteSessionMeta(parent.MetaPath(), &meta); err != nil {
+					t.Fatal(err)
+				}
+			case tc.deleteParent:
 				if err := h.manager.Delete(t.Context(), parent.ID); err != nil {
 					t.Fatal(err)
 				}
-			} else {
+			default:
 				cleanupSessionStop(t, h, parent.ID)
 			}
 			if tc.removeAgent {
 				editResumeAgent(t, h, "coder", func(agent *compozyconfig.AgentDef) { agent.Name = "removed" })
+			}
+			if tc.relaxDeny {
+				editResumeAgent(t, h, "coder", func(agent *compozyconfig.AgentDef) { agent.DenyTools = nil })
 			}
 			resumed, err := h.manager.Resume(t.Context(), child.ID)
 			if err != nil {
