@@ -2,7 +2,10 @@
 
 package client
 
-import "time"
+import (
+	"encoding/json"
+	"time"
+)
 
 // SubagentPayload is a daemon API value.
 type SubagentPayload struct {
@@ -188,6 +191,27 @@ type SupportBundleOperationPayload struct {
 // SupportBundleOperationResponse is a daemon API value.
 type SupportBundleOperationResponse struct {
 	Operation SupportBundleOperationPayload `json:"operation"`
+}
+
+// SurfaceActionRequest is a daemon API value.
+type SurfaceActionRequest struct {
+	Action           json.RawMessage `json:"action"`
+	ExpectedRevision int             `json:"expected_revision"`
+	IdempotencyKey   string          `json:"idempotency_key"`
+}
+
+// SurfaceInspectionPayload is a daemon API value.
+type SurfaceInspectionPayload struct {
+	SurfaceID      string `json:"surface_id"`
+	CatalogID      string `json:"catalog_id"`
+	Origin         string `json:"origin"`
+	Revision       int    `json:"revision"`
+	ComponentCount int    `json:"component_count"`
+}
+
+// SurfaceInventoryResponse is a daemon API value.
+type SurfaceInventoryResponse struct {
+	Surfaces []SurfaceInspectionPayload `json:"surfaces"`
 }
 
 // SwitchRuntimeRequest is a daemon API value.
@@ -414,36 +438,3 @@ type TerminalCreateRequest struct {
 type TerminalDeliveredResponse struct {
 	Delivered bool `json:"delivered"`
 }
-
-// TerminalExecRequest is a daemon API value.
-type TerminalExecRequest struct {
-	Credentials []CredentialBinding `json:"credentials,omitempty"`
-	Worktree    string              `json:"worktree,omitempty"`
-	Command     string              `json:"command"`
-	Args        []string            `json:"args,omitempty"`
-	Cwd         string              `json:"cwd,omitempty"`
-	Env         map[string]string   `json:"env,omitempty"`
-	YieldMs     int                 `json:"yield_ms,omitzero"`
-	Visible     bool                `json:"visible,omitzero"`
-	Output      TerminalOutputShape `json:"output,omitzero"`
-}
-
-// TerminalExecResponse is a daemon API value.
-type TerminalExecResponse struct {
-	BackgroundCleanupFailed    bool                  `json:"background_cleanup_failed,omitzero"`
-	BackgroundProcessesStopped bool                  `json:"background_processes_stopped,omitzero"`
-	ExitCode                   *int                  `json:"exit_code"`
-	Signal                     *TerminalSignal       `json:"signal"`
-	Output                     string                `json:"output"`
-	Truncated                  bool                  `json:"truncated"`
-	Untrusted                  bool                  `json:"untrusted"`
-	Spill                      *TerminalSpillPayload `json:"spill,omitzero"`
-	DurationMs                 int64                 `json:"duration_ms"`
-	CommandID                  string                `json:"command_id"`
-	StillRunning               bool                  `json:"still_running,omitzero"`
-	InputPending               bool                  `json:"input_pending,omitzero"`
-	TerminalID                 *TerminalID           `json:"terminal_id"`
-}
-
-// TerminalExitCause is a daemon API value.
-type TerminalExitCause string

@@ -9,6 +9,65 @@ import (
 	"strings"
 )
 
+// ListAgentInstanceCheckIns List instance wake events
+func (c *Client) ListAgentInstanceCheckIns(ctx context.Context, params ListAgentInstanceCheckInsParams) (*AgentInstanceCheckInsResponse, error) {
+	path := "/api/agent-instances/{id}/check-ins"
+	path = strings.ReplaceAll(path, "{id}", url.PathEscape(params.ID))
+	query := url.Values{}
+	if params.Occurrence != nil {
+		query.Set("occurrence", *params.Occurrence)
+	}
+	if params.QuietReason != nil {
+		query.Set("quiet_reason", *params.QuietReason)
+	}
+	if params.RawReason != nil {
+		query.Set("raw_reason", *params.RawReason)
+	}
+	if params.Evidence != nil {
+		query.Set("evidence", *params.Evidence)
+	}
+	if params.FailedSource != nil {
+		query.Set("failed_source", *params.FailedSource)
+	}
+	if params.Since != nil {
+		query.Set("since", *params.Since)
+	}
+	if params.Until != nil {
+		query.Set("until", *params.Until)
+	}
+	if params.Cursor != nil {
+		query.Set("cursor", *params.Cursor)
+	}
+	if params.Limit != nil {
+		query.Set("limit", strconv.Itoa(*params.Limit))
+	}
+	if params.Profile != nil {
+		query.Set("profile", *params.Profile)
+	}
+	if params.AllProfiles != nil {
+		query.Set("all_profiles", strconv.FormatBool(*params.AllProfiles))
+	}
+	if len(query) > 0 {
+		path += "?" + query.Encode()
+	}
+	var out AgentInstanceCheckInsResponse
+	if err := c.doContent(ctx, "GET", path, nil, nil, &out, "", ""); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+// ListAgentInstanceQuietCheckInsParams carries the path, query, and header parameters.
+type ListAgentInstanceQuietCheckInsParams struct {
+	Instance    *string `url:"instance"`
+	Workspace   *string `url:"workspace"`
+	Since       *string `url:"since"`
+	Until       *string `url:"until"`
+	Reason      *string `url:"reason"`
+	Profile     *string `url:"profile"`
+	AllProfiles *bool   `url:"all_profiles"`
+}
+
 // ListAgentInstanceQuietCheckIns Read quiet groups and failed sources across recorded check-ins
 func (c *Client) ListAgentInstanceQuietCheckIns(ctx context.Context, params ListAgentInstanceQuietCheckInsParams) (*QuietCheckInsResponse, error) {
 	path := "/api/agent-instances/quiet-check-ins"
@@ -384,58 +443,4 @@ func (c *Client) ListAppTokens(ctx context.Context, params ListAppTokensParams) 
 		return nil, err
 	}
 	return &out, nil
-}
-
-// ListAttentionNotificationsParams carries the path, query, and header parameters.
-type ListAttentionNotificationsParams struct {
-	ReceiptProfile *string `url:"receipt_profile"`
-	Workspace      *string `url:"workspace"`
-	AllWorkspaces  *bool   `url:"all_workspaces"`
-	Profile        *string `url:"profile"`
-	AllProfiles    *bool   `url:"all_profiles"`
-	BellPage       *int    `url:"bell_page"`
-}
-
-// ListAttentionNotifications List unread operator notifications across all workspaces and source profiles
-func (c *Client) ListAttentionNotifications(ctx context.Context, params ListAttentionNotificationsParams) (*AttentionNotificationsResponse, error) {
-	path := "/api/notifications/attention"
-	query := url.Values{}
-	if params.ReceiptProfile != nil {
-		query.Set("receipt_profile", *params.ReceiptProfile)
-	}
-	if params.Workspace != nil {
-		query.Set("workspace", *params.Workspace)
-	}
-	if params.AllWorkspaces != nil {
-		query.Set("all_workspaces", strconv.FormatBool(*params.AllWorkspaces))
-	}
-	if params.Profile != nil {
-		query.Set("profile", *params.Profile)
-	}
-	if params.AllProfiles != nil {
-		query.Set("all_profiles", strconv.FormatBool(*params.AllProfiles))
-	}
-	if params.BellPage != nil {
-		query.Set("bell_page", strconv.Itoa(*params.BellPage))
-	}
-	if len(query) > 0 {
-		path += "?" + query.Encode()
-	}
-	var out AttentionNotificationsResponse
-	if err := c.doContent(ctx, "GET", path, nil, nil, &out, "", ""); err != nil {
-		return nil, err
-	}
-	return &out, nil
-}
-
-// ListAutomationJobRunsParams carries the path, query, and header parameters.
-type ListAutomationJobRunsParams struct {
-	ID          string  `url:"id"`
-	Status      *string `url:"status"`
-	Since       *string `url:"since"`
-	Until       *string `url:"until"`
-	Cursor      *string `url:"cursor"`
-	Limit       *int    `url:"limit"`
-	Profile     *string `url:"profile"`
-	AllProfiles *bool   `url:"all_profiles"`
 }

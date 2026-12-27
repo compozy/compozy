@@ -296,6 +296,30 @@ func (c *Client) ClearSessionRuntime(ctx context.Context, params ClearSessionRun
 	return &out, nil
 }
 
+// ClearSessionSurfaceParams carries the path, query, and header parameters.
+type ClearSessionSurfaceParams struct {
+	WorkspaceID string  `url:"workspace_id"`
+	SessionID   string  `url:"session_id"`
+	SurfaceID   string  `url:"surface_id"`
+	Profile     *string `url:"profile"`
+}
+
+// ClearSessionSurface Clear a live session surface
+func (c *Client) ClearSessionSurface(ctx context.Context, params ClearSessionSurfaceParams, body ClearSurfaceRequest) error {
+	path := "/api/workspaces/{workspace_id}/sessions/{session_id}/surfaces/{surface_id}/clear"
+	path = strings.ReplaceAll(path, "{workspace_id}", url.PathEscape(params.WorkspaceID))
+	path = strings.ReplaceAll(path, "{session_id}", url.PathEscape(params.SessionID))
+	path = strings.ReplaceAll(path, "{surface_id}", url.PathEscape(params.SurfaceID))
+	query := url.Values{}
+	if params.Profile != nil {
+		query.Set("profile", *params.Profile)
+	}
+	if len(query) > 0 {
+		path += "?" + query.Encode()
+	}
+	return c.doContent(ctx, "POST", path, nil, body, nil, "", "")
+}
+
 // CloseCmdPaletteViewSessionParams carries the path, query, and header parameters.
 type CloseCmdPaletteViewSessionParams struct {
 	Session             string `url:"session"`
@@ -413,36 +437,4 @@ func (c *Client) CompleteOnboarding(ctx context.Context) (*OnboardingStatusRespo
 // CompletePeerComputerMoveParams carries the path, query, and header parameters.
 type CompletePeerComputerMoveParams struct {
 	MoveID string `url:"move_id"`
-}
-
-// CompletePeerComputerMove Computer move peer operation. Required scopes: sessions:operate, files:write Experimental: pin the exact SDK version.
-func (c *Client) CompletePeerComputerMove(ctx context.Context, params CompletePeerComputerMoveParams, body CompleteRequest) (*AbortPeerComputerMoveResponse, error) {
-	path := "/api/session-moves/peer/{move_id}/complete"
-	path = strings.ReplaceAll(path, "{move_id}", url.PathEscape(params.MoveID))
-	var out AbortPeerComputerMoveResponse
-	if err := c.doContent(ctx, "POST", path, nil, body, &out, "", ""); err != nil {
-		return nil, err
-	}
-	return &out, nil
-}
-
-// ConfirmComputerMoveParams carries the path, query, and header parameters.
-type ConfirmComputerMoveParams struct {
-	MoveID string `url:"move_id"`
-}
-
-// ConfirmComputerMove Confirm a changed writer list
-func (c *Client) ConfirmComputerMove(ctx context.Context, params ConfirmComputerMoveParams, body ConfirmComputerMoveRequest) (*ComputerMoveStatusResponse, error) {
-	path := "/api/session-moves/{move_id}/confirm"
-	path = strings.ReplaceAll(path, "{move_id}", url.PathEscape(params.MoveID))
-	var out ComputerMoveStatusResponse
-	if err := c.doContent(ctx, "POST", path, nil, body, &out, "", ""); err != nil {
-		return nil, err
-	}
-	return &out, nil
-}
-
-// ConfirmCredentialApproverParams carries the path, query, and header parameters.
-type ConfirmCredentialApproverParams struct {
-	ID string `url:"id"`
 }

@@ -10,6 +10,55 @@ import (
 	"strings"
 )
 
+// GetAgentDefinitionSoul Inspect the resolved Soul read model for an agent definition
+func (c *Client) GetAgentDefinitionSoul(ctx context.Context, params GetAgentDefinitionSoulParams) (*AgentSoulPayload, error) {
+	path := "/api/agents/{name}/soul"
+	path = strings.ReplaceAll(path, "{name}", url.PathEscape(params.Name))
+	query := url.Values{}
+	if params.WorkspaceID != nil {
+		query.Set("workspace_id", *params.WorkspaceID)
+	}
+	if params.Profile != nil {
+		query.Set("profile", *params.Profile)
+	}
+	if len(query) > 0 {
+		path += "?" + query.Encode()
+	}
+	var out AgentSoulPayload
+	if err := c.doContent(ctx, "GET", path, nil, nil, &out, "", ""); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+// GetAgentHeartbeatParams carries the path, query, and header parameters.
+type GetAgentHeartbeatParams struct {
+	Name        string  `url:"name"`
+	WorkspaceID *string `url:"workspace_id"`
+	Profile     *string `url:"profile"`
+}
+
+// GetAgentHeartbeat Inspect the resolved Heartbeat policy for an agent definition
+func (c *Client) GetAgentHeartbeat(ctx context.Context, params GetAgentHeartbeatParams) (*HeartbeatPolicyPayload, error) {
+	path := "/api/agents/{name}/heartbeat"
+	path = strings.ReplaceAll(path, "{name}", url.PathEscape(params.Name))
+	query := url.Values{}
+	if params.WorkspaceID != nil {
+		query.Set("workspace_id", *params.WorkspaceID)
+	}
+	if params.Profile != nil {
+		query.Set("profile", *params.Profile)
+	}
+	if len(query) > 0 {
+		path += "?" + query.Encode()
+	}
+	var out HeartbeatPolicyPayload
+	if err := c.doContent(ctx, "GET", path, nil, nil, &out, "", ""); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
 // GetAgentHeartbeatAuthorityParams carries the path, query, and header parameters.
 type GetAgentHeartbeatAuthorityParams struct {
 	Name        string  `url:"name"`
@@ -393,42 +442,4 @@ func (c *Client) GetBrowserStatus(ctx context.Context) (*BrowserStatus, error) {
 		return nil, err
 	}
 	return &out, nil
-}
-
-// GetCaseParams carries the path, query, and header parameters.
-type GetCaseParams struct {
-	ID        string  `url:"id"`
-	AttemptID *string `url:"attempt_id"`
-	Profile   *string `url:"profile"`
-}
-
-// GetCase Read a case and its work history
-func (c *Client) GetCase(ctx context.Context, params GetCaseParams) (*Case, error) {
-	path := "/api/cases/{id}"
-	path = strings.ReplaceAll(path, "{id}", url.PathEscape(params.ID))
-	query := url.Values{}
-	if params.AttemptID != nil {
-		query.Set("attempt_id", *params.AttemptID)
-	}
-	if params.Profile != nil {
-		query.Set("profile", *params.Profile)
-	}
-	if len(query) > 0 {
-		path += "?" + query.Encode()
-	}
-	var out Case
-	if err := c.doContent(ctx, "GET", path, nil, nil, &out, "", ""); err != nil {
-		return nil, err
-	}
-	return &out, nil
-}
-
-// GetCaseAttemptsParams carries the path, query, and header parameters.
-type GetCaseAttemptsParams struct {
-	ID        string  `url:"id"`
-	Cursor    *string `url:"cursor"`
-	Limit     *int    `url:"limit"`
-	StepID    string  `url:"step_id"`
-	AttemptID *string `url:"attempt_id"`
-	Profile   *string `url:"profile"`
 }

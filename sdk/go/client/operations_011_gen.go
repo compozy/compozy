@@ -9,6 +9,29 @@ import (
 	"strings"
 )
 
+// CreateWorkspaceFolder Create a root workspace folder
+func (c *Client) CreateWorkspaceFolder(ctx context.Context, params CreateWorkspaceFolderParams, body CreateWorkspaceFolderRequest) (*WorkspaceFolderResponse, error) {
+	path := "/api/workspace-folders"
+	query := url.Values{}
+	if params.Profile != nil {
+		query.Set("profile", *params.Profile)
+	}
+	if len(query) > 0 {
+		path += "?" + query.Encode()
+	}
+	var out WorkspaceFolderResponse
+	if err := c.doContent(ctx, "POST", path, nil, body, &out, "", ""); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+// CreateWorktreeParams carries the path, query, and header parameters.
+type CreateWorktreeParams struct {
+	WorkspaceID string  `url:"workspace_id"`
+	Profile     *string `url:"profile"`
+}
+
 // CreateWorktree Accept a worktree creation
 func (c *Client) CreateWorktree(ctx context.Context, params CreateWorktreeParams, body CreateWorktreeRequest) (*WorktreeResponse, error) {
 	path := "/api/workspaces/{workspace_id}/worktrees"
@@ -418,32 +441,4 @@ type DeleteSessionFolderParams struct {
 	WorkspaceID string  `url:"workspace_id"`
 	FolderID    string  `url:"folder_id"`
 	Profile     *string `url:"profile"`
-}
-
-// DeleteSessionFolder Delete a session folder; its sessions return to the workspace root
-func (c *Client) DeleteSessionFolder(ctx context.Context, params DeleteSessionFolderParams) (*SessionFoldersResponse, error) {
-	path := "/api/workspaces/{workspace_id}/session-folders/{folder_id}"
-	path = strings.ReplaceAll(path, "{workspace_id}", url.PathEscape(params.WorkspaceID))
-	path = strings.ReplaceAll(path, "{folder_id}", url.PathEscape(params.FolderID))
-	query := url.Values{}
-	if params.Profile != nil {
-		query.Set("profile", *params.Profile)
-	}
-	if len(query) > 0 {
-		path += "?" + query.Encode()
-	}
-	var out SessionFoldersResponse
-	if err := c.doContent(ctx, "DELETE", path, nil, nil, &out, "", ""); err != nil {
-		return nil, err
-	}
-	return &out, nil
-}
-
-// DeleteSessionSideParams carries the path, query, and header parameters.
-type DeleteSessionSideParams struct {
-	WorkspaceID            string  `url:"workspace_id"`
-	SessionID              string  `url:"session_id"`
-	SideID                 string  `url:"side_id"`
-	ExpectedFamilyRevision string  `url:"expected_family_revision"`
-	Profile                *string `url:"profile"`
 }
