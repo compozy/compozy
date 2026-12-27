@@ -530,7 +530,7 @@ func TestDeletePreparedSessionHoldsSubagentLockAcrossExport(t *testing.T) {
 		if err := h.manager.Stop(t.Context(), created.ID); err != nil {
 			t.Fatalf("Stop() error = %v", err)
 		}
-		info, err := h.manager.prepareSessionDelete(t.Context(), created.ID)
+		info, _, err := h.manager.prepareSessionDelete(t.Context(), created.ID)
 		if err != nil {
 			t.Fatalf("prepareSessionDelete() error = %v", err)
 		}
