@@ -117,6 +117,9 @@ Integrated Browser · US-007, US-009, US-010 · E2E-004, E2E-005
       Repeat with **Leave**. Verify that Reopen retries the first page even after the second page closes.
     - Close two pages. Fail the second close and select **Retry**. After it succeeds, verify that Reopen restores the second page.
     - Refuse the first window restore. Repeat the shortcut. Verify that the window and its original page return together.
+    - Close a Browser window. On another client, close Settings. Press Reopen twice on the first client.
+      Verify that Settings returns first. Then verify that the Browser returns with its original page.
+      Repeat with the second client restoring the Browser between attempts. Verify that no older window opens.
     - Interrupt the request to reopen a page. Repeat the shortcut. Verify that it restores the same page and no other window.
     - Let another client close the last page first. Verify that the shortcut restores only the window.
     - Close two pages. Make one close fail. Verify that the shortcut restores the page that closed.

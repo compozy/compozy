@@ -2688,6 +2688,9 @@ func TestServiceRuntime(t *testing.T) {
 		if ready.State != tabReady || ready.BrowserProfile != profileIncognito || len(desktop.pages) != 1 {
 			t.Fatal("The selected private page did not attach to one guest.")
 		}
+		if ready.URL != firstVisitURL {
+			t.Fatal("The private page lost its address when the guest attached.")
+		}
 	})
 
 	t.Run("Should report a fresh open and its opener only while the new guest attaches", func(t *testing.T) {

@@ -1279,31 +1279,55 @@ describe("Closing Browser pages (UT-026)", () => {
     expect(harness.reopenWindow).toHaveBeenCalledOnce();
   });
 
-  it("retries a refused window restore with the exact page that closed", async () => {
-    const { closeTab, reopenClosed, unmountWindow } = await openPages([first]);
-    const reopen = vi
-      .spyOn(browserApi, "reopenTab")
-      .mockResolvedValue({ ...first, life: life + 2 });
-    const settle = await closeView();
-    unmountWindow();
-    await settle(true);
-    await waitFor(() => expect(closeTab).toHaveBeenCalledOnce());
-    harness.reopenWindow.mockReturnValueOnce({
-      accepted: false,
-      completion: Promise.resolve(false),
-    });
-    await act(async () => reopenClosed(null));
-    await waitFor(() => expect(browserWindowsStore.getSnapshot().context.restoring).toBeNull());
-    expect(reopen).not.toHaveBeenCalled();
-    await act(async () => reopenClosed(null));
-    await waitFor(() =>
+  it.each([
+    { outcome: "refuses the command", opened: false, restoredElsewhere: false },
+    { outcome: "restores a newer window", opened: true, restoredElsewhere: false },
+    {
+      outcome: "restores the Browser on another client before retry",
+      opened: true,
+      restoredElsewhere: true,
+    },
+  ])(
+    "keeps the exact page when the Window Manager $outcome",
+    async ({ opened, restoredElsewhere }) => {
+      const { closeTab, reopenClosed, unmountWindow } = await openPages([first]);
+      const reopen = vi
+        .spyOn(browserApi, "reopenTab")
+        .mockResolvedValue({ ...first, life: life + 2 });
+      const settle = await closeView();
+      unmountWindow();
+      await settle(true);
+      await waitFor(() => expect(closeTab).toHaveBeenCalledOnce());
+      harness.reopenWindow.mockImplementationOnce(() => {
+        if (opened) harness.windows.settings = { id: "settings", app: "settings" };
+        return { accepted: opened, completion: Promise.resolve(opened) };
+      });
+      await act(async () => reopenClosed(null));
+      await waitFor(() => expect(browserWindowsStore.getSnapshot().context.restoring).toBeNull());
+      expect(reopen).not.toHaveBeenCalled();
+      expect(harness.navigate).not.toHaveBeenCalled();
+      if (restoredElsewhere) {
+        harness.windows.browser = {
+          id: "browser",
+          app: "browser",
+          route: { pathname: "/browser", search: home },
+        };
+      }
+      await act(async () => reopenClosed(opened ? "settings" : null));
+      await waitFor(() =>
+        expect(harness.navigate).toHaveBeenCalledExactlyOnceWith(
+          "browser",
+          { pathname: "/browser/brw_1", search: home },
+          "replace"
+        )
+      );
       expect(reopen).toHaveBeenCalledExactlyOnceWith(expect.objectContaining(scope), {
         tab_id: first.tab_id,
         life,
-      })
-    );
-    expect(harness.reopenWindow).toHaveBeenCalledTimes(2);
-  });
+      });
+      expect(harness.reopenWindow).toHaveBeenCalledTimes(restoredElsewhere ? 1 : 2);
+    }
+  );
 
   it("retries the same page without consuming a second window history entry", async () => {
     const { reopenClosed, current } = await openPages([first]);

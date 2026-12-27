@@ -20,7 +20,8 @@
   A successful close through Retry updates the original window's recovery target.
   Only the window ID reserved for this prompt allows Leave to close other pages after a conflict.
   A guarded close returns `closed: false` without a tab if another client already closed the page.
-  If the Window Manager refuses Reopen, the next attempt restores the window with the same page ID and lifetime.
+  Reopen keeps the page ID and lifetime if the Window Manager refuses the command or restores another window.
+  If another client restores the original window first, Retry uses it without a second window command.
   The shortcut retries a failed page request without consuming another window from history.
   Reopen accepts an optional `life` parameter. It identifies the tab lifetime immediately before the close.
   The OpenAPI document and the Go and TypeScript SDKs include the new fields. Explicit page closes keep their previous behavior.

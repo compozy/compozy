@@ -30,8 +30,11 @@ export function useReopenClosed() {
     const { lastClose, restoring } = browserWindowsStore.getSnapshot().context;
     const partition = manager.getState().client?.workspaceId ?? null;
     const inScope = lastClose && lastClose.partition === partition && lastClose.profile === profile;
-    const pageOnly = inScope && (lastClose.retry?.selection || lastClose.promptShown);
-    if (browser && !(pageOnly && lastClose.windowId === focusedWindowId)) {
+    const retryHere =
+      inScope &&
+      lastClose.windowId === focusedWindowId &&
+      (lastClose.retry || lastClose.promptShown);
+    if (browser && !retryHere) {
       browser.reopenPage();
       return;
     }
@@ -42,8 +45,6 @@ export function useReopenClosed() {
     const { home, windowId, pageToReopen } = lastClose;
     if (restoring?.pageToReopen === pageToReopen) return;
     browserWindowsStore.trigger.restoreStarted();
-    // A refused command leaves the window history entry available for the next attempt.
-    const restored = pageOnly ? Promise.resolve(true) : manager.reopenWindow().completion;
     const restoredBrowser = () => {
       const state = manager.getState();
       const window = state.windows[windowId];
@@ -53,8 +54,11 @@ export function useReopenClosed() {
         ? window
         : undefined;
     };
+    // Another client can restore the expected Browser between attempts.
+    const pageOnly = lastClose.promptShown || (lastClose.retry && restoredBrowser());
+    const restored = pageOnly ? Promise.resolve(true) : manager.reopenWindow().completion;
     const selection = restored.then(opened => {
-      if (!opened) return false as const;
+      if (!opened) return undefined;
       if (lastClose.retry?.selection) return lastClose.retry.selection;
       const window = restoredBrowser();
       return window ? { route: window.route, page: shownPage(window) } : undefined;
@@ -66,13 +70,13 @@ export function useReopenClosed() {
     void Promise.all([selection, target])
       .then(async ([initial, closed]) => {
         if (!closed) return;
-        if (initial === false) {
+        if (lastClose.consumed?.tab_id === closed.tab_id && lastClose.consumed.life === closed.life)
+          return;
+        // A successful command can restore a different window from shared history.
+        if (!initial || !restoredBrowser()) {
           retry = { target: closed };
           return;
         }
-        if (!initial || !restoredBrowser()) return;
-        if (lastClose.consumed?.tab_id === closed.tab_id && lastClose.consumed.life === closed.life)
-          return;
         retry = { target: closed, selection: initial };
         const tab = await reopenBrowserWindowPage(client, browserHomeScope(home, profile), closed);
         retry = undefined;
