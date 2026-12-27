@@ -48,6 +48,7 @@ Uma versão anterior do CompozyOS recusa um `config.toml` com uma chave que ela 
 | `[session.auth_recovery]`                                  | Tempo que um turno aguarda a recuperação do login no provedor antes de falhar.                                                     | ativado, janela de 10 minutos, primeira tentativa após 15 segundos e limite de 1 minuto                                                                               |
 | `[session]`                                                | Catálogo de criação de conteúdo OpenUI no prompt de inicialização.                                                                 | `component_catalog = true`                                                                                                                                            |
 | `[session.derive]`                                         | Limites de tamanho de cada reprodução de transcrição em uma nova sessão de agente.                                                 | `max_replay_bytes = 131072`, `max_message_bytes = 16384`                                                                                                              |
+| `[session.surface]`                                        | Eventos duráveis de superfície A2UI lidos por uma página de reprodução. Só na configuração global.                                 | `replay_page_size = 500`                                                                                                                                              |
 | `[session.spawn]`                                          | Limite padrão de sessões filhas ativas de uma sessão sem limite salvo. Só na configuração global.                                  | `max_children = 5`                                                                                                                                                    |
 | `[session.checkpoints]`                                    | Captura e retenção do estado da árvore de trabalho para voltar a um ponto anterior da sessão.                                      | ativada, 5 segundos, 2 MiB por arquivo não rastreado, 100 pontos de restauração por sessão e 14 dias                                                                  |
 | `[session.move]`                                           | Limites de tamanho e tempo para transferir uma sessão para outro computador.                                                       | pacote de 200 MiB, transcrição de 8 MiB, retenção de 14 dias e limite de 10 minutos por fase                                                                          |
@@ -348,6 +349,11 @@ max_delay = "1m"
 max_replay_bytes = 131072
 # Per-message cap on replayed message bodies; longer bodies end with " [content truncated]".
 max_message_bytes = 16384
+
+[session.surface]
+# Global-only. Durable A2UI surface events one replay page reads. The read limit and the termination
+# check read the same value, so a replay never stops early nor loops on a full page.
+replay_page_size = 500
 
 [session.spawn]
 # Global-only. Live governed children a session may hold when its stored budget has no cap
@@ -1433,6 +1439,26 @@ Use `compozy config get`, `set` e `unset` ou as ferramentas `compozy__config_*` 
 compozy config set session.checkpoints.capture_timeout 8s
 compozy config get session.checkpoints.capture_timeout -o json
 ```
+
+## `[session.surface]`
+
+`[session.surface]` limita a reprodução durável das superfícies A2UI. Quando o CompozyOS reconstrói o
+estado vivo das superfícies de uma sessão, ele lê os eventos duráveis `session.surface` em páginas, dobra
+eles e valida o resultado confirmado. O tamanho da página é o ajuste operacional: uma página maior lê mais
+eventos por ida e volta, uma página menor mantém cada leitura curta.
+
+| Campo              | Tipo    | Padrão | Valores válidos   | Descrição                                            |
+| ------------------ | ------- | ------ | ----------------- | ---------------------------------------------------- |
+| `replay_page_size` | inteiro | `500`  | `10` até `10000`. | Eventos duráveis de superfície lidos por uma página. |
+
+Valores inválidos falham na validação da configuração com
+`session.surface.replay_page_size must be between 10 and 10000`.
+
+O limite de leitura e a verificação de término leem o mesmo valor configurado, então uma reprodução nunca
+para antes da hora nem entra em laço com uma página cheia.
+
+O limite vale para todo o daemon: a reprodução lê o valor global do daemon, então uma escrita no escopo do
+projeto é recusada e um overlay de projeto que defina a chave falha ao carregar.
 
 ## `[session.move]`
 
