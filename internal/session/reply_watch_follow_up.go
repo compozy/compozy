@@ -97,33 +97,33 @@ func (s *replyWatchService) replyAfterTargetStop(ctx context.Context, w store.Re
 
 func (s *replyWatchService) latestReplyTerminal(
 	ctx context.Context, w store.ReplyWatch,
-) (store.SessionEvent, error) {
+) (store.EventMetadata, error) {
 	query := store.EventQuery{
 		Types:        []string{acp.EventTypeDone, acp.EventTypeError, EventTypeSessionStopped},
 		TopLevelOnly: true, ExcludeTurnID: w.TurnID, Limit: 16,
 	}
 	for {
-		events, err := s.manager.Events(ctx, w.TargetSessionID, query)
+		events, err := s.manager.EventMetadata(ctx, w.TargetSessionID, query)
 		if err != nil {
-			return store.SessionEvent{}, err
+			return store.EventMetadata{}, err
 		}
 		for _, event := range slices.Backward(events) {
 			if event.Sequence <= w.FollowUpAfter {
-				return store.SessionEvent{}, nil
+				return store.EventMetadata{}, nil
 			}
 			if event.TurnID == "" {
 				return event, nil
 			}
 			eligible, err := s.canAnswerFollowUp(ctx, w.TargetSessionID, event.TurnID)
 			if err != nil {
-				return store.SessionEvent{}, err
+				return store.EventMetadata{}, err
 			}
 			if eligible {
 				return event, nil
 			}
 		}
 		if len(events) < query.Limit {
-			return store.SessionEvent{}, nil
+			return store.EventMetadata{}, nil
 		}
 		query.BeforeSequence = events[0].Sequence
 	}

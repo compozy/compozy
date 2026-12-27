@@ -52,6 +52,33 @@ func (m *Manager) projectActiveCatalogRows(
 			return nil, nil, nil, err
 		}
 	}
+	if err := m.projectCatalogBoard(ctx, query, infos, decorate); err != nil {
+		return nil, nil, nil, err
+	}
+	active, ids, matches := m.activeSessionCatalogRowsFromInfos(query, infos, excludedIDs)
+	matches, err := m.dropAutomationRunMatches(ctx, query, matches)
+	if err != nil {
+		return nil, nil, nil, err
+	}
+	matches, err = m.filterInstanceThreadMatches(ctx, query, matches)
+	if err != nil {
+		return nil, nil, nil, err
+	}
+	return active, ids, matches, nil
+}
+
+func (m *Manager) projectCatalogBoard(
+	ctx context.Context,
+	query ListQuery,
+	infos []*Info,
+	decorate func(*Info) bool,
+) error {
+	if query.SkipDecorations && len(query.Columns) == 0 && query.Search == "" {
+		for _, info := range infos {
+			overlayCatalogInstance(info, query.InstanceSignals)
+		}
+		return nil
+	}
 	visible := make([]*Info, 0, len(infos))
 	for _, info := range infos {
 		overlayCatalogInstance(info, query.InstanceSignals)
@@ -62,7 +89,7 @@ func (m *Manager) projectActiveCatalogRows(
 	// The board and catalog search use direct links. Displayed summaries include descendants.
 	linked, err := m.sessionLinkedWork(ctx, visible, directCatalogWork)
 	if err != nil {
-		return nil, nil, nil, err
+		return err
 	}
 	m.mu.RLock()
 	_, hasLinks := m.branchSnapshots.(WorkLinkStore)
@@ -71,7 +98,7 @@ func (m *Manager) projectActiveCatalogRows(
 	if !hasLinks {
 		views, err = m.SessionPullRequests(ctx, visible)
 		if err != nil {
-			return nil, nil, nil, fmt.Errorf("session: active catalog pull requests: %w", err)
+			return fmt.Errorf("session: active catalog pull requests: %w", err)
 		}
 	}
 	for _, info := range visible {
@@ -90,16 +117,7 @@ func (m *Manager) projectActiveCatalogRows(
 			linked[info.ID].Pending,
 		)
 	}
-	active, ids, matches := m.activeSessionCatalogRowsFromInfos(query, infos, excludedIDs)
-	matches, err = m.dropAutomationRunMatches(ctx, query, matches)
-	if err != nil {
-		return nil, nil, nil, err
-	}
-	matches, err = m.filterInstanceThreadMatches(ctx, query, matches)
-	if err != nil {
-		return nil, nil, nil, err
-	}
-	return active, ids, matches, nil
+	return nil
 }
 
 // dropAutomationRunMatches applies the durable ExcludeAutomation rule to live

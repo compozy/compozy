@@ -164,6 +164,7 @@ func addSessionFacet(facets *store.SessionCatalogFacets, badge Badge) {
 }
 
 func normalizeCatalogFacetQuery(query ListQuery) (ListQuery, error) {
+	query.SkipDecorations = false
 	query.Search = ""
 	query.Badges = nil
 	query.Columns = nil

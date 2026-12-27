@@ -7655,6 +7655,36 @@ func (r *refreshingLinkedWorkReader) RefreshBranch(_ context.Context, key Branch
 
 func TestSessionLinkedWorkProjection(t *testing.T) {
 	t.Parallel()
+	t.Run("Should skip linked work only for undecorated pages without board or search filters", func(t *testing.T) {
+		t.Parallel()
+		m := newWorkspaceSessionReadFixture(t, 1, 1)
+		m.sessions["live"] = &Session{
+			ID: "live", ProfileID: store.DefaultProfileID, WorkspaceID: "ws-read-00", AgentName: "coder",
+			State: StateActive, PendingClarifyCount: 1, CreatedAt: benchmarkSessionTime,
+		}
+		branches := &linkedWorkQueryStore{}
+		m.ConfigurePullRequests(&pullRequestQueryReader{}, branches)
+		q := ListQuery{
+			ReadScope:       store.ReadScope{AllProfiles: true},
+			AllWorkspaces:   true,
+			AttentionOnly:   true,
+			SkipDecorations: true,
+			SkipTotal:       true,
+		}
+		page, err := m.ListPage(t.Context(), q)
+		if err != nil || len(page.Sessions) != 1 || page.Sessions[0].ID != "live" || branches.familyCalls != 0 {
+			t.Fatalf("notification page = %+v, family reads = %d, error = %v", page, branches.familyCalls, err)
+		}
+		q.AttentionOnly = false
+		q.Search = "coder"
+		if _, err := m.ListPage(t.Context(), q); err != nil || branches.familyCalls != 1 {
+			t.Fatalf("search family reads = %d, error = %v", branches.familyCalls, err)
+		}
+		q.Search, q.Columns = "", []string{"in_review"}
+		if _, err := m.ListPage(t.Context(), q); err != nil || branches.familyCalls != 2 {
+			t.Fatalf("board family reads = %d, error = %v", branches.familyCalls, err)
+		}
+	})
 	t.Run("Should skip storage and forge reads for an empty displayed page", func(t *testing.T) {
 		t.Parallel()
 		manager := &Manager{}
@@ -8098,7 +8128,10 @@ func (s *linkedWorkQueryStore) SessionWorkFamily(
 		}
 	}
 	if !includeDescendants {
-		members = slices.DeleteFunc(slices.Clone(members), func(m store.SessionWorkMember) bool { return m.RootID != m.ID })
+		members = slices.DeleteFunc(
+			slices.Clone(members),
+			func(m store.SessionWorkMember) bool { return m.RootID != m.ID },
+		)
 	}
 	return members, nil
 }

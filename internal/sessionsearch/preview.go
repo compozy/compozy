@@ -121,7 +121,13 @@ func (x *Indexer) indexedPreview(
 	if err == nil {
 		// Only a text search needs the complete conversation to count matches.
 		if len(builder.terms) == 0 {
-			err = database.VisitConversationWindow(ctx, request.SessionID, request.Sequence, previewMessages, builder.add)
+			err = database.VisitConversationWindow(
+				ctx,
+				request.SessionID,
+				request.Sequence,
+				previewMessages,
+				builder.add,
+			)
 		} else {
 			err = database.VisitConversation(ctx, request.SessionID, builder.add)
 		}
