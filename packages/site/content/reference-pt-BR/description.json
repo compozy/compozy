@@ -1557,5 +1557,14 @@
     "Invalid performance batch": "Lote de desempenho inválido",
     "Sign in required": "É necessário entrar na conta",
     "profile_busy: CPU, trace or contention capture already active": "profile_busy. Já existe uma captura de CPU, trace ou contenção em andamento",
-  "Surface id": "Identificador da superfície"
+  "Surface id": "Identificador da superfície",
+  "Live session surfaces": "Superfícies ativas da sessão",
+  "Surface action accepted by the idle session": "Ação de superfície aceita pela sessão ociosa",
+  "Surface action queued": "Ação de superfície enfileirada",
+  "Invalid surface action": "Ação de superfície inválida",
+  "Action requires an authenticated operator": "A ação exige um operador autenticado",
+  "Stale revision or an undeclared action": "Revisão obsoleta ou ação não declarada",
+  "Unsupported A2UI feature": "Recurso A2UI não suportado",
+  "Invalid revision": "Revisão inválida",
+  "Surface revision changed": "A revisão da superfície mudou"
 }
