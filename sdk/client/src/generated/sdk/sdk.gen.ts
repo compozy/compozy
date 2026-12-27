@@ -427,6 +427,9 @@ import type {
   ClearSessionRuntimeData,
   ClearSessionRuntimeErrors,
   ClearSessionRuntimeResponses,
+  ClearSessionSurfaceData,
+  ClearSessionSurfaceErrors,
+  ClearSessionSurfaceResponses,
   CloseCmdPaletteViewSessionData,
   CloseCmdPaletteViewSessionErrors,
   CloseCmdPaletteViewSessionResponses,
@@ -1480,6 +1483,9 @@ import type {
   ListSessionSubagentsData,
   ListSessionSubagentsErrors,
   ListSessionSubagentsResponses,
+  ListSessionSurfacesData,
+  ListSessionSurfacesErrors,
+  ListSessionSurfacesResponses,
   ListSessionToolGrantsData,
   ListSessionToolGrantsErrors,
   ListSessionToolGrantsResponses,
@@ -1633,6 +1639,9 @@ import type {
   PlanSessionHistoryCleanupData,
   PlanSessionHistoryCleanupErrors,
   PlanSessionHistoryCleanupResponses,
+  PostSessionSurfaceActionData,
+  PostSessionSurfaceActionErrors,
+  PostSessionSurfaceActionResponses,
   PreflightComputerMoveData,
   PreflightComputerMoveErrors,
   PreflightComputerMoveResponses,
@@ -16428,6 +16437,73 @@ export class sessions extends HeyApiClient {
       responseStyle: "data",
       url: "/api/workspaces/{workspace_id}/sessions/{session_id}/subagents",
       ...options,
+    });
+  }
+
+  /**
+   * List live session surfaces
+   */
+  public listSessionSurfaces<ThrowOnError extends boolean = true>(
+    options: Options<ListSessionSurfacesData, ThrowOnError>
+  ): RequestResult<ListSessionSurfacesResponses, ListSessionSurfacesErrors, ThrowOnError, "data"> {
+    return (options.client ?? this.client).get<
+      ListSessionSurfacesResponses,
+      ListSessionSurfacesErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/workspaces/{workspace_id}/sessions/{session_id}/surfaces",
+      ...options,
+    });
+  }
+
+  /**
+   * Queue an authenticated A2UI surface action as the next session prompt
+   */
+  public postSessionSurfaceAction<ThrowOnError extends boolean = true>(
+    options: Options<PostSessionSurfaceActionData, ThrowOnError>
+  ): RequestResult<
+    PostSessionSurfaceActionResponses,
+    PostSessionSurfaceActionErrors,
+    ThrowOnError,
+    "data"
+  > {
+    return (options.client ?? this.client).post<
+      PostSessionSurfaceActionResponses,
+      PostSessionSurfaceActionErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/workspaces/{workspace_id}/sessions/{session_id}/surfaces/{surface_id}/actions",
+      ...options,
+      headers: {
+        "Content-Type": "application/json",
+        ...options.headers,
+      },
+    });
+  }
+
+  /**
+   * Clear a live session surface
+   */
+  public clearSessionSurface<ThrowOnError extends boolean = true>(
+    options: Options<ClearSessionSurfaceData, ThrowOnError>
+  ): RequestResult<ClearSessionSurfaceResponses, ClearSessionSurfaceErrors, ThrowOnError, "data"> {
+    return (options.client ?? this.client).post<
+      ClearSessionSurfaceResponses,
+      ClearSessionSurfaceErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/workspaces/{workspace_id}/sessions/{session_id}/surfaces/{surface_id}/clear",
+      ...options,
+      headers: {
+        "Content-Type": "application/json",
+        ...options.headers,
+      },
     });
   }
 

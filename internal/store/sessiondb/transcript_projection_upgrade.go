@@ -138,8 +138,12 @@ func collectTranscriptUpgradeEntryKeys(
 			keys[key] = struct{}{}
 		}
 	}
-	if err := collectToolUpgradeEntries(ctx, queries, keys, hints); err != nil {
-		return nil, err
+	// Version 6 re-projected tool entries with unified identities; version 7 adds the
+	// surface part kinds. Both replay through the same full-entry repair below.
+	if projectionVersion < transcript.ProjectionVersion {
+		if err := collectToolUpgradeEntries(ctx, queries, keys, hints); err != nil {
+			return nil, err
+		}
 	}
 	orderedKeys := slices.AppendSeq(make([]string, 0, len(keys)), maps.Keys(keys))
 	slices.Sort(orderedKeys)

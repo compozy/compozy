@@ -22,6 +22,7 @@ func checkAllCodegenArtifacts(ctx context.Context, paths codegenArtifactPaths) e
 		func() error { return runBrowserWire(ctx, browserWirePathFor(paths.openapi), true) },
 		func() error { return checkLifecycleMatrix(paths.lifecycleMatrix) },
 		func() error { return checkNativeToolCatalog(paths.nativeToolCatalog) },
+		func() error { return checkA2UICatalog(ctx, a2uiCatalogPathFor(paths.openapi)) },
 		func() error { return checkSDKClient(sdkClientPathFor(paths.openapi)) },
 		func() error { return checkSDKTypeScript(ctx, paths.openapi) },
 		func() error { return checkSDKSamples(ctx, paths.openapi) },

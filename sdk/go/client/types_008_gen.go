@@ -4,6 +4,13 @@ package client
 
 import "time"
 
+// ComputerEvent is a daemon API value.
+type ComputerEvent struct {
+	ID    string         `json:"id"`
+	Event string         `json:"event"`
+	Data  ComputerChange `json:"data"`
+}
+
 // ComputerID is a daemon API value.
 type ComputerID string
 

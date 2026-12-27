@@ -34,6 +34,7 @@ func bootConsumedGlobalPath(clean []string) bool {
 		slices.Equal(clean, mcpToolCallTimeoutSegments) ||
 		hasPrefix(mcpStdioConfigSegments) ||
 		hasPrefix(sessionAuthRecoverySegments) ||
+		hasPrefix(sessionSurfaceConfigSegments) ||
 		hasPrefix(sessionSpawnSegments) ||
 		hasPrefix([]string{observabilityConfigKey, "pyroscope"}) ||
 		hasPrefix([]string{observabilityConfigKey, "slow"}) ||

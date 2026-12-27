@@ -68,6 +68,7 @@ type SessionConfig struct {
 	Checkpoints      SessionCheckpointsConfig  `toml:"checkpoints"`
 	Move             SessionMoveConfig         `toml:"move"`
 	Derive           SessionDeriveConfig       `toml:"derive"`
+	Surface          SessionSurfaceConfig      `toml:"surface"`
 	Spawn            SessionSpawnConfig        `toml:"spawn"`
 	ComponentCatalog bool                      `toml:"component_catalog"`
 	Voice            SessionVoiceConfig        `toml:"voice"`

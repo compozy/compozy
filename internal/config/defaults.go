@@ -25,6 +25,7 @@ func defaultSessionConfig() SessionConfig {
 		Move:             DefaultSessionMoveConfig(),
 		Checkpoints:      DefaultSessionCheckpointsConfig(),
 		Attachments:      DefaultSessionAttachmentsConfig(),
+		Surface:          DefaultSessionSurfaceConfig(),
 		Voice:            DefaultSessionVoiceConfig(),
 	}
 }

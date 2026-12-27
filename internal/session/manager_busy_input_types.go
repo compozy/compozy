@@ -77,8 +77,16 @@ const (
 	BusyInputModeSteer     BusyInputMode = "steer"
 )
 
+// SurfaceActionAdmission binds prompt admission to a validated surface revision.
+type SurfaceActionAdmission struct {
+	SurfaceID        string
+	ExpectedRevision int
+	Action           []byte
+}
+
 // SendPromptOpts carries one user-facing prompt plus optional busy-input mode.
 type SendPromptOpts struct {
+	SurfaceAction      *SurfaceActionAdmission
 	BrowserAnnotations []PromptBrowserAnnotation
 	// ExtensionReplayBinding identifies the host-authorized instance and request for a reserved prompt.
 	ExtensionReplayBinding string `json:"-"`

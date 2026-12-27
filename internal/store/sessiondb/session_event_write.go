@@ -80,6 +80,52 @@ func (s *SessionDB) RecordPersistedBatch(
 	})
 }
 
+// AppendEventsIfAbsent inserts a batch of deterministic events in one
+// writer-owned transaction. It returns the persisted rows and whether the
+// batch was inserted; a batch whose events all already exist byte-identically
+// is a no-op. A partially existing batch is an identity collision because the
+// caller's batch boundary can no longer be reconstructed.
+func (s *SessionDB) AppendEventsIfAbsent(
+	ctx context.Context,
+	events []store.SessionEvent,
+) ([]store.SessionEvent, bool, error) {
+	if s == nil {
+		return nil, false, errors.New("store: session database is required")
+	}
+	if ctx == nil {
+		return nil, false, errors.New("store: append events context is required")
+	}
+	if len(events) == 0 {
+		return nil, false, nil
+	}
+	normalized := make([]store.SessionEvent, 0, len(events))
+	for _, event := range events {
+		prepared, err := s.normalizeSessionEvent(event)
+		if err != nil {
+			return nil, false, err
+		}
+		prepared.ID = strings.TrimSpace(prepared.ID)
+		if prepared.ID == "" {
+			return nil, false, errors.New("store: append-if-absent batch event id is required")
+		}
+		normalized = append(normalized, prepared)
+	}
+	return s.enqueueWritePersistedBatchInserted(ctx, sessionWriteRequest{
+		ctx:    ctx,
+		kind:   sessionWriteEventBatchIfAbsent,
+		events: normalized,
+		result: make(chan sessionWriteResult, 1),
+	})
+}
+
+func (s *SessionDB) enqueueWritePersistedBatchInserted(
+	ctx context.Context,
+	req sessionWriteRequest,
+) ([]store.SessionEvent, bool, error) {
+	result, err := s.enqueueSessionWrite(ctx, req)
+	return result.events, result.inserted, err
+}
+
 func (s *SessionDB) recordSessionEvent(
 	ctx context.Context,
 	event store.SessionEvent,
@@ -200,6 +246,18 @@ func (s *SessionDB) writeEventIfAbsent(
 		return store.SessionEvent{}, false, err
 	}
 	return persisted[0], inserted, nil
+}
+
+func (s *SessionDB) writeEventsIfAbsent(
+	ctx context.Context,
+	events []store.SessionEvent,
+) ([]store.SessionEvent, bool, error) {
+	for index := range events {
+		if events[index].Timestamp.IsZero() {
+			events[index].Timestamp = s.now()
+		}
+	}
+	return s.writeProjectedEvents(ctx, events, true)
 }
 
 func sessionEventsHaveIdenticalIdentity(existing store.SessionEvent, candidate store.SessionEvent) bool {

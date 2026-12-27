@@ -25,6 +25,7 @@
         "terminal",
         "tool-approvals",
         "tool-artifacts",
+        "ui",
         "window-manager",
         "workspace",
         "worktree",

@@ -2,13 +2,13 @@ import {
   appendSyntheticTranscriptMessage,
   applyTranscriptDelta,
   applyTranscriptSnapshot,
-  numberFromEventID,
   parseStreamPayload,
   reconcileTranscriptTail,
   transcriptFrameCanApply,
   transcriptPageFromResponse,
   transcriptStreamCursor,
   withoutSupersededEntries,
+  numberFromEventID,
 } from "@compozy/client-core";
 import type { QueryClient } from "@tanstack/react-query";
 
@@ -50,6 +50,7 @@ import type {
 } from "../types";
 import { applySessionMoveEventsToCache } from "../lib/session-move-events";
 import {
+  entriesContainSurface,
   createWakeSignalReader,
   expandTranscriptPatches,
   terminalFailureMessage,
@@ -85,11 +86,9 @@ interface CreateSessionLiveTailRuntimeOptions {
 /** The catalog-stream wake's own throttle: the drawer's board rereads no more often than it. */
 export const SESSION_BOARD_DRAWER_CATALOG_REFRESH_MS = 5_000;
 
-function normalizeEntries(
+const normalizeEntries = (
   entries: TranscriptSnapshotPayload["entries"] | TranscriptDeltaPayload["entries"]
-): Promise<NormalizedSessionTranscriptEntry[]> {
-  return normalizeTranscriptEntries(entries);
-}
+): Promise<NormalizedSessionTranscriptEntry[]> => normalizeTranscriptEntries(entries);
 
 interface NormalizedFrames {
   /** Normalized entries for the in-order prefix of frames that normalized. */
@@ -321,6 +320,8 @@ export function createSessionLiveTailRuntime({
       const message = event as MessageEvent;
       const payload = parseStreamPayload<TranscriptSnapshotPayload>(message.data);
       if (!payload) return;
+      if (entriesContainSurface(payload.entries))
+        invalidateExact(keys.surfaces(workspaceId, sessionId), "session surfaces");
       handlers.frame({
         ...readWakeSignals(payload.entries),
         cursor: Math.max(payload.max_sequence, numberFromEventID(message.lastEventId) ?? 0),
@@ -332,6 +333,8 @@ export function createSessionLiveTailRuntime({
       const message = event as MessageEvent;
       const payload = parseStreamPayload<TranscriptDeltaPayload>(message.data);
       if (!payload) return;
+      if (entriesContainSurface(payload.entries))
+        invalidateExact(keys.surfaces(workspaceId, sessionId), "session surfaces");
       handlers.frame({
         ...readWakeSignals(payload.entries),
         cursor: Math.max(payload.cursor, numberFromEventID(message.lastEventId) ?? 0),

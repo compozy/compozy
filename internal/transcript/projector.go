@@ -2,6 +2,7 @@ package transcript
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"maps"
@@ -9,6 +10,7 @@ import (
 
 	"github.com/compozy/compozy/internal/acp"
 	"github.com/compozy/compozy/internal/store"
+	"github.com/compozy/compozy/internal/ui/a2ui"
 )
 
 // Projector routes ordered events to deterministic, independently rebuildable entries.
@@ -144,6 +146,7 @@ func (p *Projector) completeActiveBoundary(
 ) ([]string, error) {
 	// Auxiliary entries can land beside a running turn without ending its assistant message.
 	if kind == EntryKindAssistant || kind == EntryKindReport || kind == EntryKindComponent ||
+		kind == EntryKindSurface || kind == EntryKindSurfaceRef ||
 		strings.TrimSpace(p.state.ActiveEntryKey) == "" {
 		return nil, nil
 	}
@@ -171,15 +174,44 @@ func (p *Projector) routeExisting(
 	if decoded.stored.Type == store.SessionReplySentEvent {
 		return p.routeSentReply(ctx, decoded)
 	}
-	if kind == EntryKindCompaction {
-		return p.resolveIdentity(ctx, p.compactionEntryKey(decoded))
-	}
-	if kind == EntryKindComponent {
-		return p.routeComponent(ctx, decoded)
+	if identity, ok, err := p.routeExistingKind(ctx, decoded, kind); ok || err != nil {
+		return identity, ok, err
 	}
 	if kind != EntryKindAssistant {
 		return EntryIdentity{}, false, nil
 	}
+	return p.routeExistingAssistant(ctx, decoded, kind)
+}
+
+// routeExistingKind routes the kinds with their own entry key derivation. Only a
+// matched kind reports a hit; an unmatched kind falls through to the assistant path.
+func (p *Projector) routeExistingKind(
+	ctx context.Context,
+	decoded *decodedStoredEvent,
+	kind EntryKind,
+) (EntryIdentity, bool, error) {
+	switch kind {
+	case EntryKindCompaction:
+		return p.resolveIdentity(ctx, p.compactionEntryKey(decoded))
+	case EntryKindSurface:
+		return p.resolveIdentity(ctx, p.surfaceEntryKey(decoded))
+	case EntryKindSurfaceRef:
+		return p.resolveIdentity(ctx, p.surfaceRefEntryKey(decoded))
+	case EntryKindComponent:
+		return p.routeComponent(ctx, decoded)
+	default:
+		return EntryIdentity{}, false, nil
+	}
+}
+
+// routeExistingAssistant keeps a live assistant entry together: its tool events
+// follow the owning entry, an open active entry keeps absorbing its message, and
+// a done or error event joins the latest entry of its turn.
+func (p *Projector) routeExistingAssistant(
+	ctx context.Context,
+	decoded *decodedStoredEvent,
+	_ EntryKind,
+) (EntryIdentity, bool, error) {
 	toolKey := strings.TrimSpace(toolLifecycleKey(decoded.parsed))
 	if toolKey != "" && followsToolRoute(decoded) {
 		identity, ok, err := p.resolveTool(ctx, toolKey)
@@ -247,6 +279,12 @@ func (p *Projector) newIdentity(decoded *decodedStoredEvent, kind EntryKind) Ent
 	case EntryKindReport, EntryKindComponent:
 		logicalID = strings.TrimSpace(decoded.stored.ID)
 		baseID = logicalID
+	case EntryKindSurface:
+		logicalID = "surface:" + surfaceIDFromStored(decoded.stored)
+		baseID = logicalID
+	case EntryKindSurfaceRef:
+		logicalID = "surface-ref:" + surfaceRefKeyFromStored(decoded.stored)
+		baseID = logicalID
 	case EntryKindMarker:
 		message := runtimeMarkerUIMessage(decoded)
 		logicalID = message.ID
@@ -258,6 +296,12 @@ func (p *Projector) newIdentity(decoded *decodedStoredEvent, kind EntryKind) Ent
 	key := fmt.Sprintf("g%d:s%d", p.state.Generation, sequence)
 	if kind == EntryKindCompaction {
 		key = p.compactionEntryKey(decoded)
+	}
+	if kind == EntryKindSurface {
+		key = p.surfaceEntryKey(decoded)
+	}
+	if kind == EntryKindSurfaceRef {
+		key = p.surfaceRefEntryKey(decoded)
 	}
 	return EntryIdentity{
 		Key:             key,
@@ -341,6 +385,12 @@ func (p *Projector) resolveLatest(
 }
 
 func classifyProjectionEvent(decoded *decodedStoredEvent) EntryKind {
+	if decoded.stored.Type == a2ui.SurfaceRefEventType {
+		return EntryKindSurfaceRef
+	}
+	if decoded.stored.Type == a2ui.SurfaceEventType {
+		return EntryKindSurface
+	}
 	if decoded.stored.Type == store.ComponentBlockEvent {
 		return EntryKindComponent
 	}
@@ -367,6 +417,38 @@ func classifyProjectionEvent(decoded *decodedStoredEvent) EntryKind {
 
 func (p *Projector) compactionEntryKey(decoded *decodedStoredEvent) string {
 	return fmt.Sprintf("g%d:compaction:%s", p.state.Generation, decoded.agent.Compaction.CompactionID)
+}
+
+func (p *Projector) surfaceEntryKey(decoded *decodedStoredEvent) string {
+	return fmt.Sprintf("g%d:surface:%s", p.state.Generation, surfaceIDFromStored(decoded.stored))
+}
+
+func surfaceIDFromStored(stored store.SessionEvent) string {
+	var envelope a2ui.Envelope
+	if err := json.Unmarshal([]byte(stored.Content), &envelope); err != nil {
+		return strings.TrimSpace(stored.ID)
+	}
+	if strings.TrimSpace(envelope.SurfaceID) == "" {
+		return strings.TrimSpace(stored.ID)
+	}
+	return envelope.SurfaceID
+}
+
+func (p *Projector) surfaceRefEntryKey(decoded *decodedStoredEvent) string {
+	return fmt.Sprintf("g%d:surface-ref:%s", p.state.Generation, surfaceRefKeyFromStored(decoded.stored))
+}
+
+func surfaceRefKeyFromStored(stored store.SessionEvent) string {
+	var ref a2ui.SurfaceRef
+	if err := json.Unmarshal([]byte(stored.Content), &ref); err != nil {
+		return strings.TrimSpace(stored.ID)
+	}
+	child := strings.TrimSpace(ref.ChildSessionID)
+	surfaceID := strings.TrimSpace(ref.SurfaceID)
+	if child == "" || surfaceID == "" {
+		return strings.TrimSpace(stored.ID)
+	}
+	return child + ":" + surfaceID
 }
 
 // Decisions returns only cross-entry hints. The receipt stays in its assigned entry.

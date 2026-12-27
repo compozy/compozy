@@ -70,6 +70,9 @@ func (m *Manager) clearStoppedConversation(
 	if err := familyLease.PublishFreshOwnedDatabase(ctx, owner, dbPath); err != nil {
 		return nil, fmt.Errorf("session: publish fresh event store for %q: %w", target, err)
 	}
+	// The reset committed: the folded surface snapshot belonged to the replaced
+	// database, so it must not seed the restarted session. A rollback skips this.
+	m.invalidateSurfaceCache(target)
 	familyLease.Release()
 
 	restarted, err := m.prepareClearedConversationStart(ctx, spec, target, dbPath, manifest.Generation)

@@ -153,6 +153,11 @@ type ClarifyItemAnswerRequest struct {
 	Text          string `json:"text,omitempty"`
 }
 
+// ClearSurfaceRequest is a daemon API value.
+type ClearSurfaceRequest struct {
+	ExpectedRevision int `json:"expected_revision"`
+}
+
 // ClientID is a daemon API value.
 type ClientID string
 
@@ -438,11 +443,4 @@ type ComputerDiagnosis struct {
 	Code    string    `json:"code"`
 	Message string    `json:"message"`
 	At      time.Time `json:"at"`
-}
-
-// ComputerEvent is a daemon API value.
-type ComputerEvent struct {
-	ID    string         `json:"id"`
-	Event string         `json:"event"`
-	Data  ComputerChange `json:"data"`
 }

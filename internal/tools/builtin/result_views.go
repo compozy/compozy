@@ -54,6 +54,7 @@ var singleResultFamilies = []map[toolspkg.ToolID]SingleResultReason{
 	singleResultSubagent,
 	singleResultMonitor,
 	singleResultClarify,
+	singleResultUI,
 	singleResultNotify,
 	singleResultAgent,
 	singleResultAutomation,

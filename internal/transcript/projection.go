@@ -111,6 +111,10 @@ func ProjectAssignedEntry(
 		return projectCompactionEntry(sorted, identity)
 	case EntryKindReport:
 		return projectReportEntry(sorted[0], identity), nil
+	case EntryKindSurface:
+		return projectSurfaceEntry(sorted, identity)
+	case EntryKindSurfaceRef:
+		return projectSurfaceRefEntry(sorted, identity)
 	case EntryKindUser:
 		message := inputUIMessage(decodeStoredEvent(sorted[0]), UIRoleUser)
 		return projectedInputEntry(message, identity), nil

@@ -24,6 +24,18 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
+export function entriesContainSurface(entries: readonly unknown[] | undefined): boolean {
+  return (
+    entries?.some(entry => {
+      if (!isRecord(entry) || !isRecord(entry.message) || !Array.isArray(entry.message.parts))
+        return false;
+      return entry.message.parts.some(
+        (part: unknown) => isRecord(part) && part.type === "data-compozy-surface"
+      );
+    }) ?? false
+  );
+}
+
 /**
  * A patch and a later full turn can carry the same event. Only the first frame that carries an
  * event wakes its reader. The event is evidence only: the reader always rereads the exact record.

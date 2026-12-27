@@ -218,6 +218,9 @@ func (c SessionConfig) Validate() error {
 	if err := c.Attachments.Validate(); err != nil {
 		return err
 	}
+	if err := c.Surface.Validate(); err != nil {
+		return err
+	}
 	if err := c.Checkpoints.Validate(); err != nil {
 		return err
 	}

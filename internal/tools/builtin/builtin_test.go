@@ -1755,6 +1755,10 @@ func nativeDescriptorExpectations() []nativeDescriptorExpectation {
 			readOnly: false, destructive: false, openWorld: false},
 		{id: "compozy__clarify", risk: toolspkg.RiskRead,
 			readOnly: true, destructive: false, openWorld: false},
+		{id: "compozy__ui", risk: toolspkg.RiskMutating,
+			readOnly: false, destructive: false, openWorld: false},
+		{id: "compozy__ui_catalog", risk: toolspkg.RiskRead,
+			readOnly: true, destructive: false, openWorld: false},
 		{id: "compozy__cmd_palette_invoke", risk: toolspkg.RiskMutating,
 			readOnly: false, destructive: false, openWorld: false},
 		{id: "compozy__cmd_palette_list", risk: toolspkg.RiskRead,
@@ -4251,6 +4255,7 @@ func TestBuiltinEditLevelAutoApprovals(t *testing.T) {
 			"compozy__subagent_unarchive",
 			"compozy__terminal_request_input",
 			"compozy__tool_call", // Only the target can execute. Its own approval policy still applies.
+			"compozy__ui",
 			"compozy__window_activate",
 			"compozy__window_focus",
 			"compozy__window_move",
@@ -4366,6 +4371,7 @@ func TestCheckInWritableInventory(t *testing.T) {
 	t.Run("Should confine native check-in writes to operator notifications [UT-005]", func(t *testing.T) {
 		t.Parallel()
 		classified := map[toolspkg.ToolID]bool{
+			"compozy__ui":                                     false,
 			toolspkg.ToolIDMCPAllow:                           false,
 			toolspkg.ToolIDMCPImport:                          false,
 			"compozy__agent_create":                           false,

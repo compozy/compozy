@@ -12,6 +12,7 @@ import { SessionActivitySection, type SessionActivityView } from "./session-acti
 import { SessionInspectorCommandsSection } from "./session-inspector-commands-section";
 import { SessionInspectorOriginSection } from "./session-inspector-origin-section";
 import { SessionInspectorSubagents } from "./session-inspector-subagents";
+import { SessionInspectorSurfaces } from "./session-inspector-surfaces";
 import { SessionInspectorUsageSection } from "./session-inspector-sections";
 import type { InspectorUsage } from "./session-inspector-types";
 import type { SubagentOpenOptions } from "./subagents/subagent-card";
@@ -89,6 +90,7 @@ export function SessionInspector({
           defaultOpen={turnsDefaultOpen}
         />
         <SessionActivitySection activity={activity} />
+        {session ? <SessionInspectorSurfaces session={session} /> : null}
         {session ? (
           <SessionInspectorCommandsSection
             catalog={commands}

@@ -162,6 +162,9 @@ type Manager struct {
 	databaseUpgrades              sessionDatabaseUpgrades
 	pendingSidePromotions         sync.Map
 	checkpoints                   *checkpointServices
+	surfacesMu                    sync.Mutex
+	surfaces                      map[string]*surfaceSessionState
+	surfacesHighWater             int64
 	childWakePending              sync.Map
 	deferredSpawnWakes            sync.Map
 	checkInToolsDisabled          bool
@@ -360,6 +363,7 @@ type Manager struct {
 	busyInputMu                  sync.RWMutex
 	messaging                    compozyconfig.SessionMessagingConfig
 	deriveConfig                 compozyconfig.SessionDeriveConfig
+	surfaceConfig                compozyconfig.SessionSurfaceConfig
 	spawnMaxChildren             int
 	sessionHealthStaleAfter      time.Duration
 	lifecycleCtx                 context.Context
