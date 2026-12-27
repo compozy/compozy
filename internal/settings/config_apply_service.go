@@ -136,7 +136,7 @@ func (s *service) Reload(ctx context.Context) (ApplyResult, error) {
 	// whether a restart is owed.
 	globalChanges := append(
 		reloadChangedPaths(&state.global, &desired.global),
-		configChangedPaths(&state.global, &desired.global)...,
+		globalChangedPaths(&state.global, &desired.global)...,
 	)
 	changed := append([]string(nil), globalChanges...)
 	if viewDiverged {

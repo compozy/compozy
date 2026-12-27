@@ -34,11 +34,9 @@ func reloadChangedPaths(current *compozyconfig.Config, desired *compozyconfig.Co
 	if current.Client.RequestTimeout != desired.Client.RequestTimeout {
 		changed = append(changed, "client.request_timeout")
 	}
-	// Log settings are restart-required, so they must appear in the diff: otherwise a
-	// live change next to a log change would report the whole reload as applied.
-	if current.Log != desired.Log {
-		changed = append(changed, "log.*")
-	}
+	// The log level applies live; the rotation settings need a restart. Reporting the
+	// concrete fields keeps a level-only edit from asking the operator to restart.
+	changed = append(changed, diffLogSettings(current.Log, desired.Log)...)
 	changed = append(changed, diffProviderUsageSettings(current.ProviderUsage, desired.ProviderUsage)...)
 	if current.Subagents.ResultMaxChars != desired.Subagents.ResultMaxChars {
 		changed = append(changed, "subagents.result_max_chars")
@@ -104,12 +102,12 @@ func diffMarketplaceCatalog(
 // liveReloadPaths returns the changed paths the running daemon can take without a restart.
 // A path without a lifecycle rule stays pending: an unknown path never applies live.
 //
-// A provider path covers the whole provider entry, so a provider whose runtime MCP only
-// differs because the profile overlay set it is not a live change of the global layer.
+// A wildcard path covers a whole section, so it never applies live: the section it names
+// still owns a restart-required field. The concrete paths decide.
 func liveReloadPaths(changed []string) []string {
 	live := make([]string, 0, len(changed))
 	for _, path := range changed {
-		if strings.HasPrefix(path, "providers.") && strings.HasSuffix(path, ".runtime_mcp") {
+		if strings.Contains(path, "*") {
 			continue
 		}
 		rule, err := lifecycle.ClassifyPath(path)
@@ -130,6 +128,27 @@ func configChangedPaths(current, desired *compozyconfig.Config) []string {
 	return changed
 }
 
+// globalChangedPaths names the paths whose global value really changed. A path whose
+// effective value stayed the same is not a change: materializing a default, such as the
+// "load" runtime MCP choice, writes the same behavior into the file.
+func globalChangedPaths(current, desired *compozyconfig.Config) []string {
+	changed := configChangedPaths(current, desired)
+	kept := make([]string, 0, len(changed))
+	for _, path := range changed {
+		if strings.HasPrefix(path, "providers.") && strings.HasSuffix(path, ".runtime_mcp") {
+			providerID := strings.TrimSuffix(strings.TrimPrefix(path, "providers."), ".runtime_mcp")
+			currentProvider, currentOK := current.Providers[providerID]
+			desiredProvider, desiredOK := desired.Providers[providerID]
+			if currentOK && desiredOK &&
+				currentProvider.EffectiveRuntimeMCP() == desiredProvider.EffectiveRuntimeMCP() {
+				continue
+			}
+		}
+		kept = append(kept, path)
+	}
+	return kept
+}
+
 // pendingRestartPaths returns the changed paths that wait for a restart.
 func pendingRestartPaths(changed []string) []string {
 	pending := make([]string, 0, len(changed))
@@ -140,4 +159,26 @@ func pendingRestartPaths(changed []string) []string {
 		}
 	}
 	return pending
+}
+
+// diffLogSettings names the log fields that changed. The level applies live, so it is
+// reported alone; the rotation settings need a restart.
+func diffLogSettings(current compozyconfig.LogConfig, desired compozyconfig.LogConfig) []string {
+	changed := make([]string, 0, 5)
+	if current.Level != desired.Level {
+		changed = append(changed, "log.level")
+	}
+	if current.MaxSizeMB != desired.MaxSizeMB {
+		changed = append(changed, "log.max_size_mb")
+	}
+	if current.MaxBackups != desired.MaxBackups {
+		changed = append(changed, "log.max_backups")
+	}
+	if current.MaxAgeDays != desired.MaxAgeDays {
+		changed = append(changed, "log.max_age_days")
+	}
+	if current.CompressBackups != desired.CompressBackups {
+		changed = append(changed, "log.compress_backups")
+	}
+	return changed
 }
