@@ -3,6 +3,7 @@ package profile
 import (
 	"context"
 	"errors"
+	"os"
 	"path/filepath"
 	"strings"
 
@@ -173,14 +174,29 @@ func (m *Manager) rememberedLayerReadable(
 
 // renameStepSource returns the directory a pending rename step moves the profile's layer
 // from, or an empty string when no rename step names one.
+// renameStepSource names the directory the renamed layer actually lives at.
+//
+// The rename step moves the directory before it rewrites the secret references, so an
+// unfinished step may already carry the layer at the new path. The source is only the
+// layer's home when the old path still exists.
 func renameStepSource(steps []lifecycleStep) string {
 	for _, step := range steps {
 		if step.Action != stepRenameProfile {
 			continue
 		}
-		if source := strings.TrimSpace(step.PathOld); source != "" {
+		source := strings.TrimSpace(step.PathOld)
+		if source == "" {
+			continue
+		}
+		if _, err := os.Stat(source); err == nil {
 			return source
 		}
+		if destination := strings.TrimSpace(step.PathNew); destination != "" {
+			if _, err := os.Stat(destination); err == nil {
+				return destination
+			}
+		}
+		return source
 	}
 	return ""
 }

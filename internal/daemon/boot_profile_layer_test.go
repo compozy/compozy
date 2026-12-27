@@ -59,7 +59,9 @@ func TestBootAppliesProfileLayerAfterSettlingInterruptedRename(t *testing.T) {
 		interruptDaemonRename(t, database, homePaths, created.ID)
 
 		state := &bootState{cfg: compozyconfig.DefaultWithHome(homePaths), profiles: manager}
-		settleBootRememberedProfile(t.Context(), state)
+		if err := settleBootRememberedProfile(t.Context(), state); err != nil {
+			t.Fatalf("settleBootRememberedProfile() error = %v", err)
+		}
 		if err := applyBootRuntimeProfile(t.Context(), homePaths, manager, &state.cfg); err != nil {
 			t.Fatalf("applyBootRuntimeProfile() error = %v", err)
 		}

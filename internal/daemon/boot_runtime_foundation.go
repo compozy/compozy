@@ -221,7 +221,9 @@ func applyBootRuntimeProfileWithLogger(
 			return fmt.Errorf("daemon: resolve active profile at boot: %w", err)
 		}
 		if layer.Unresolved {
-			applyUnresolvedBootProfileLayer(ctx, layer, cfg, logger)
+			if err := applyUnresolvedBootProfileLayer(ctx, layer, cfg, logger); err != nil {
+				return fmt.Errorf("daemon: apply unresolved profile layer at boot: %w", err)
+			}
 		} else if layer.ProfileName != "" {
 			result, err := compozyconfig.ApplyProfileLayerWithPresence(ctx, homePaths, layer.ProfileName, cfg)
 			if err != nil {
@@ -263,7 +265,7 @@ func applyUnresolvedBootProfileLayer(
 	layer profilepkg.ActiveLayer,
 	cfg *compozyconfig.Config,
 	logger *slog.Logger,
-) {
+) error {
 	directory := strings.TrimSpace(layer.LayerDirectory)
 	if directory == "" {
 		warnUnresolvedBootProfile(
@@ -272,17 +274,22 @@ func applyUnresolvedBootProfileLayer(
 			layer,
 			"the profile's layer directory is unknown; the boot continues with the global layer",
 		)
-		return
+		return nil
 	}
 	resolved := compozyconfig.CloneConfig(cfg)
 	if err := compozyconfig.ApplyProfileLayerFromDirectory(ctx, directory, &resolved); err != nil {
+		if ctxErr := ctx.Err(); ctxErr != nil {
+			// A canceled boot must not freeze the fallback redaction setting: the boot
+			// is stopping, and the snapshot would outlive it.
+			return ctxErr
+		}
 		warnUnresolvedBootProfile(
 			ctx,
 			logger,
 			layer,
 			"the profile's layer could not be read from its previous directory",
 		)
-		return
+		return nil
 	}
 	if err := resolved.Validate(); err != nil {
 		warnUnresolvedBootProfile(
@@ -291,7 +298,7 @@ func applyUnresolvedBootProfileLayer(
 			layer,
 			"the profile's layer read from its previous directory does not validate",
 		)
-		return
+		return nil
 	}
 	*cfg = resolved
 	warnUnresolvedBootProfile(
@@ -300,6 +307,7 @@ func applyUnresolvedBootProfileLayer(
 		layer,
 		"the boot applied the profile's layer from the directory the operation left it in",
 	)
+	return nil
 }
 
 // warnUnresolvedBootProfile reports the operation that reserves the remembered profile, so

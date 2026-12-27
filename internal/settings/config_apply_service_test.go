@@ -1924,7 +1924,7 @@ func TestReloadChangedPaths(t *testing.T) {
 				desired.Marketplace.Catalog.Timeout = "5s"
 				desired.Marketplace.PluginSources = append(
 					slices.Clone(desired.Marketplace.PluginSources),
-					compozyconfig.MarketplacePluginSourceConfig{},
+					compozyconfig.MarketplacePluginSourceConfig{Name: "extra", Source: "github:example/plugins"},
 				)
 			},
 			wantApplied: []string{
@@ -2042,6 +2042,38 @@ func TestReloadChangedPaths(t *testing.T) {
 			if !slices.Equal(applied, tt.wantApplied) || !slices.Equal(pending, tt.wantPending) {
 				t.Fatalf("reload applies %v and keeps %v pending, want %v and %v",
 					applied, pending, tt.wantApplied, tt.wantPending)
+			}
+			// The production projector must produce the same outcome: the applied
+			// fields take the desired value and the pending fields keep the active one.
+			projected, err := projectActiveConfig(&current, &desired)
+			if err != nil {
+				t.Fatalf("projectActiveConfig() error = %v", err)
+			}
+			for _, path := range tt.wantApplied {
+				if got, want := projectionField(
+					&projected,
+					&desired,
+					path,
+				), projectionField(
+					&desired,
+					&desired,
+					path,
+				); got != want {
+					t.Fatalf("projected %s = %v, want the desired value %v", path, got, want)
+				}
+			}
+			for _, path := range tt.wantPending {
+				if got, want := projectionField(
+					&projected,
+					&desired,
+					path,
+				), projectionField(
+					&current,
+					&desired,
+					path,
+				); got != want {
+					t.Fatalf("projected %s = %v, want the active value %v", path, got, want)
+				}
 			}
 		})
 	}
@@ -3344,6 +3376,39 @@ func (c *failedProjectConsent) ChangeProjectConsent(
 
 // classifyProjectionPaths splits every changed path between the live and pending sets, the same
 // classification projectActiveConfig applies. It exists only for assertions on that split.
+// projectionField reads one dotted TOML path from a projected configuration.
+func projectionField(cfg *compozyconfig.Config, desired *compozyconfig.Config, path string) any {
+	parts := strings.Split(path, ".")
+	value := any(desired)
+	_ = value
+	current := reflect.ValueOf(*cfg)
+	for _, part := range parts {
+		for current.Kind() == reflect.Pointer || current.Kind() == reflect.Interface {
+			if current.IsNil() {
+				return nil
+			}
+			current = current.Elem()
+		}
+		switch current.Kind() {
+		case reflect.Struct:
+			field := current.FieldByName(part)
+			if !field.IsValid() {
+				return nil
+			}
+			current = field
+		case reflect.Map:
+			value := current.MapIndex(reflect.ValueOf(part))
+			if !value.IsValid() {
+				return nil
+			}
+			current = value
+		default:
+			return nil
+		}
+	}
+	return current.Interface()
+}
+
 func classifyProjectionPaths(current, desired *compozyconfig.Config) (applied, pending []string) {
 	projection := compozyconfig.ProjectConfig(current, desired, isLiveConfigPath)
 	return projection.Applied, projection.Pending

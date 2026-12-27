@@ -80,7 +80,7 @@ func validateEffectiveConfigWriteLocked(
 		// A write that introduces a disabled default provider is refused: the file
 		// would not load on the next boot. Only a combination that was already on
 		// disk stays writable, and the operator resolves it with a restart.
-		if !pendingProviderDefaultOnly(err) || !pendingProviderDefaultBeforeWrite(homePaths, target) {
+		if !pendingProviderDefaultOnly(err) || !pendingProviderDefaultBeforeWrite(homePaths) {
 			return Config{}, fmt.Errorf("validate config write for %q: %w", target.Kind(), err)
 		}
 	}
@@ -97,7 +97,7 @@ func pendingProviderDefaultOnly(err error) bool {
 // pendingProviderDefaultBeforeWrite reports whether the persisted configuration already
 // carries a disabled default provider. Only then does a write keep the combination
 // pending instead of refusing it.
-func pendingProviderDefaultBeforeWrite(homePaths HomePaths, target WriteTarget) bool {
+func pendingProviderDefaultBeforeWrite(homePaths HomePaths) bool {
 	persisted, err := loadPersistedConfigOverlayLocked(homePaths.ConfigFile, loadConfigOverlayBytes)
 	if err != nil {
 		return false
