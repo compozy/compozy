@@ -111,6 +111,26 @@ func (s *service) ApplyCollectionDelete(
 	)
 }
 
+// BootReload reconciles the desired config at boot. It reads the active profile the way
+// the boot does: an unresolved layer leaves the boot running with the global layer.
+func (s *service) BootReload(ctx context.Context) (ApplyResult, error) {
+	s.applyMu.Lock()
+	defer s.applyMu.Unlock()
+
+	state, err := s.ensureBootActiveConfigState(ctx)
+	if err != nil {
+		return ApplyResult{}, err
+	}
+	desired, err := s.desiredStateForProfile(ctx, activeLayerFromState(&state))
+	if err != nil {
+		return ApplyResult{}, err
+	}
+	if desired.globalHash == state.globalHash && desired.viewHash == state.reconciledHash {
+		return skippedReloadResult(&state, desired.viewHash), nil
+	}
+	return s.reloadWithState(ctx, &state, &desired)
+}
+
 // Reload reconciles desired config.toml with the daemon active generation.
 func (s *service) Reload(ctx context.Context) (ApplyResult, error) {
 	s.applyMu.Lock()
@@ -124,12 +144,22 @@ func (s *service) Reload(ctx context.Context) (ApplyResult, error) {
 	if err != nil {
 		return s.recordFailedApply(ctx, "", ScopeUser, "", lifecycle.RestartRequired, err)
 	}
+	return s.reloadWithState(ctx, &state, &desired)
+}
+
+// reloadWithState advances the layers a reload owns. The caller holds the apply lock and
+// supplies the snapshot the desired state is compared against.
+func (s *service) reloadWithState(
+	ctx context.Context,
+	state *activeSnapshot,
+	desired *desiredConfigState,
+) (ApplyResult, error) {
 	// Compare the candidate to the last reconciled snapshot, and check the global divergence
 	// separately so a profile overlay cannot mask a pending restart-required global write.
 	globalDiverged := desired.globalHash != state.globalHash
 	viewDiverged := desired.viewHash != state.reconciledHash
 	if !globalDiverged && !viewDiverged {
-		return skippedReloadResult(&state, desired.viewHash), nil
+		return skippedReloadResult(state, desired.viewHash), nil
 	}
 	// Both sources name the changed paths: the diff helpers cover the sections they know, and
 	// the projection covers every mapped path. A path only one of them sees still decides
@@ -151,27 +181,27 @@ func (s *service) Reload(ctx context.Context) (ApplyResult, error) {
 	// projection that moved no layer keeps the whole reload pending; it must not fall through
 	// to the generic live projection.
 	if pendingRestart {
-		if ids := reloadEnabledProjectionIDs(&state, &desired); len(ids) > 0 {
-			split, splitWarnings, applied, splitErr := s.reloadWithEnabledProjection(ctx, &state, &desired, ids)
+		if ids := reloadEnabledProjectionIDs(state, desired); len(ids) > 0 {
+			split, splitWarnings, applied, splitErr := s.reloadWithEnabledProjection(ctx, state, desired, ids)
 			if splitErr != nil {
 				return ApplyResult{}, splitErr
 			}
 			if applied {
 				return split, nil
 			}
-			return s.pendingReloadResult(ctx, &state, &desired, splitWarnings)
+			return s.pendingReloadResult(ctx, state, desired, splitWarnings)
 		}
 	}
 
 	// A reload that still owes a restart takes only live edits of the global file over the
 	// three layers. View-only differences (a profile overlay) stay pending with the restart.
 	projection, err := s.projectReload(
-		ctx, &state, &desired, globalChanges, pendingRestart,
+		ctx, state, desired, globalChanges, pendingRestart,
 	)
 	if err != nil {
 		if isProjectionValidationError(err) {
 			warning := fmt.Sprintf("configuration changes were not applied live: %v", err)
-			return s.pendingReloadResult(ctx, &state, &desired, []string{warning})
+			return s.pendingReloadResult(ctx, state, desired, []string{warning})
 		}
 		return ApplyResult{}, err
 	}
@@ -184,7 +214,7 @@ func (s *service) Reload(ctx context.Context) (ApplyResult, error) {
 		configLifecycle = lifecycleForChangedPaths(appliedPaths, lifecycle.RestartRequired)
 	}
 	record, plan, err := s.persistRuntimeApply(
-		ctx, &state, desired.viewHash, &projection, configLifecycle, false, "", "",
+		ctx, state, desired.viewHash, &projection, configLifecycle, false, "", "",
 	)
 	if err != nil {
 		return ApplyResult{}, err

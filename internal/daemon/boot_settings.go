@@ -68,7 +68,9 @@ func (d *Daemon) bootSettings(ctx context.Context, state *bootState, cleanup *bo
 		return fmt.Errorf("daemon: create settings service: %w", err)
 	}
 	if applyRecords != nil {
-		if _, err := service.Reload(settingspkg.WithMutationSource(ctx, "boot")); err != nil {
+		// The boot reconciles through the boot path: an unresolved profile layer must not
+		// stop the daemon, because the operator's only recovery needs it running.
+		if _, err := service.BootReload(settingspkg.WithMutationSource(ctx, "boot")); err != nil {
 			return fmt.Errorf("daemon: reconcile desired config with active generation: %w", err)
 		}
 	}
