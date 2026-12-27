@@ -8,9 +8,9 @@ expected: "A catalog row whose session directory is gone opens in the session de
 entry_points: web session detail; compozy session status/remove; compozy doctor; HTTP/UDS GET /api/sessions/{id} and DELETE /api/workspaces/{workspace_id}/sessions/{session_id}
 qa_status: fail
 bug_ids: [BUG-20260712-budget-unresolved-unreachable]
-fix_status: fixed-pending-commit
+fix_status: fixed
 retest_status: pending
-fix_commits: 42046cfc3; 2152be713; 0988ee175
+fix_commits: 8befb906e; 2346c578c; b2c61fee1; 7a57fe715; 4c1dbc515; 9deae88f0
 evidence: docs/qa/reports/2026-12-12-pr-2223-orphaned-session-catalog-row.md
 last_report: docs/qa/reports/2026-12-12-pr-2223-orphaned-session-catalog-row.md
 overlaps: RT-session-clarification-roundtrip; ET-session-move-to-profile
@@ -23,6 +23,12 @@ The operator walk was run in an isolated lab against the pushed head `c7bea3fc3`
 and the lab artifacts are under that run's `qa-artifacts/qa/` tree. The previous gap
 record (`docs/qa/reports/2026-12-11-pr-2223-orphaned-session-catalog-row.md`) is kept as
 history.
+
+The walk covered every step the operator path reaches. Step 2 stays unwalked: the state it
+needs is not reachable through ordinary operator action, and `BUG-20260712-budget-unresolved-unreachable`
+records it as a database state a lab must prepare directly. The retest after the branch was
+rebased onto the current `main` is still pending: the rebase changed the doctor's `sweep_pending`
+message and the monitor's orphaned-target read, and neither has been re-walked yet.
 
 Verdict per step:
 

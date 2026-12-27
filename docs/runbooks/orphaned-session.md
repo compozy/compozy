@@ -43,7 +43,7 @@ A retained row appears in `compozy doctor` with one of these reasons:
 | --- | --- |
 | `budget_unresolved` | The row owns a token receipt whose budget owner cannot be resolved from the session's **current** ancestry: the parent edge it needs is missing from both the session catalog and the retained deleted-lineage ledger, and the owning profile holds an agent instance. The check is re-derived on every read, so a receipt whose ancestry broke after the receipt was written is retained too. The row is kept until that ownership resolves. |
 | `instance_main` | The row is the main session of a live agent instance. Rotate or archive the instance first. |
-| `sweep_pending` | The row could not be removed, and the daemon's boot sweep meets the same refusal. The refusal is not a pending cleanup: the actionable blocker is in the refusal text of `compozy session remove`, so clear it and then remove the row explicitly. |
+| `sweep_pending` | The row is still waiting for the daemon's boot sweep to remove it. The sweep owns the removal, so restarting the daemon retries it; remove the row explicitly with `compozy session remove` when it must go before the next boot. |
 
 ## Remove
 
