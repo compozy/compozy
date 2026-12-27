@@ -993,14 +993,13 @@ LEFT JOIN session_input_queue AS q INDEXED BY idx_session_input_queue_generation
 WHERE s.id = ?1
 GROUP BY s.input_generation, q.mode, lease_id
 UNION ALL
-SELECT s.input_generation, q.mode, '' AS lease_id, COUNT(q.id) AS count
+SELECT s.input_generation, q.mode, '' AS lease_id, COUNT(*) AS count
 FROM sessions AS s
-CROSS JOIN session_input_queue AS q INDEXED BY idx_session_input_queue_pending
+CROSS JOIN session_input_queue AS q INDEXED BY idx_session_input_queue_pending_injection
   ON q.session_id = s.id AND q.session_generation = s.input_generation
 WHERE s.id = ?1
-  AND q.status = 'sent' AND q.origin_class IN ('agent', 'synthetic')
-  AND q.steer_delivery = 'pending_injection'
-  AND (q.owner_kind IS NULL OR q.owner_kind != 'goal')
+  AND q.status = 'sent' AND q.steer_delivery = 'pending_injection'
+  AND q.origin_class <> 'human' AND COALESCE(q.owner_kind, '') <> 'goal'
 GROUP BY s.input_generation, q.mode
 `
 

@@ -46,7 +46,7 @@ The captures contain no Web renderer profile. No production speedup follows from
 | --- | --- | --- |
 | Board, labels and search | Avoid descendant traversal for candidate state. | Only direct work sets the column and search fields. Displayed links still include descendants. |
 | Label pages | Reuse live rows. Encode cursor tuples only for the selected page and the previous anchor. Skip unused badge totals. | Keep ancestor order, group counts and cursor continuity. |
-| Input queue | Use separate indexes for active leases and pending injections. | Keep generation, origin and goal filters. Distinguish an empty queue from a missing session. |
+| Input queue | Use separate indexes for active leases and pending injections in the current generation. | Keep generation, origin and goal filters. Distinguish an empty queue from a missing session. |
 | Monitors and extension events | Omit the instance lookup when the reader only needs state or annotations. | Preserve status routing through wrappers and annotation ownership. |
 | Notifications and workspace activity | Skip board reads on undecorated pages without search or column filters. | Keep instance signals, visibility, annotations, pins and selection order. |
 | Tray | Exclude inactive rows without attention signals. Avoid board joins and Later totals. | Count approvals even for live sessions. Keep instance activity separate from attention. |
@@ -63,7 +63,10 @@ The captures contain no Web renderer profile. No production speedup follows from
 | Terminal | Borrow complete output batches and transfer owned replay frames. Trim the queue in batches. Read only the last line for eligible prompt patterns. | Preserve live buffer ownership, replay order, credit, loss accounting and multiline matches. |
 | Browser | Select the session home before tab snapshots and sorting. Transfer private JPEG buffers to the viewer. | Preserve viewer restrictions, borrowed buffers and dormant tabs. |
 
-The change keeps the SQLite schema, pool sizes, stream cadence and retention rules.
+Global migration 00279 adds a partial index for pending nonhuman injections outside goals.
+SQLite reads the queue once to create the index. The migration preserves all rows.
+The index includes the session, generation and mode. It excludes sent inputs that no longer need injection.
+The change keeps pool sizes, stream cadence and retention rules.
 Checkpoint collection used 41.40 CPU seconds on the MacBook. It requires complete reference ownership before pruning.
 The checkpoint file stamp shortcut still applies only to sessions without references.
 Readers that need an instance binding or queue state still consult the current durable state.
@@ -75,7 +78,8 @@ Use the runtime benchmark workflow on the pull request. It compares identical wo
 The warm context benchmark measures projection after a recorder returns no new rows. It excludes storage, network and rendering.
 The catalog publish benchmark measures one replacement in a full window without subscribers.
 The attention benchmark measures the store with 2,048 rows. The full facets workload remains separate.
-The queue benchmark uses 2,048 sent inputs with one pending agent injection and 2,047 human inputs.
+Each queue benchmark counts one pending agent injection among 2,048 sent inputs.
+One case adds 2,047 human inputs in the current generation. The other adds 2,047 agent inputs in a previous generation.
 
 Use the SQLite contention workflow for the 30-session daemon exercise.
 For the paired run, set `workspace_baseline` to the base commit and enable `board_profile`.
