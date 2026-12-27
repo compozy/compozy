@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 
 	"github.com/compozy/compozy/internal/attachments"
 	"github.com/compozy/compozy/internal/store"
@@ -127,11 +128,45 @@ func (m *Manager) commitOwnedSideDelete(
 	members []*Info,
 	opts sessionDeleteOptions,
 ) error {
+	// The family cascade erases the members' subagent rows, so a member's completed
+	// results are exported to the audit ledger first, under the member's own
+	// finalization lock. A failed export leaves the family intact: a result is never
+	// lost silently.
+	unlock, err := m.exportSideFamilyResults(ctx, members)
+	if err != nil {
+		return err
+	}
+	defer unlock()
 	committed, err := m.commitSideFamilyRows(ctx, repo, chain, members, opts)
 	if err != nil {
 		return err
 	}
 	return m.finishOwnedSideDelete(committed, opts)
+}
+
+// exportSideFamilyResults exports every member's subagent results and holds each
+// member's finalization lock until the family cascade commits. The locks are taken
+// before the cascade, so a child result committed in between is exported rather
+// than erased by the cascade.
+func (m *Manager) exportSideFamilyResults(ctx context.Context, members []*Info) (func(), error) {
+	unlocks := make([]func(), 0, len(members))
+	release := func() {
+		for _, unlock := range slices.Backward(unlocks) {
+			unlock()
+		}
+	}
+	for _, member := range members {
+		if member == nil {
+			continue
+		}
+		unlock, err := m.exportSubagentsUnderLock(ctx, member.ID, member)
+		if err != nil {
+			release()
+			return nil, err
+		}
+		unlocks = append(unlocks, unlock)
+	}
+	return release, nil
 }
 
 func (m *Manager) commitSideFamilyRows(
