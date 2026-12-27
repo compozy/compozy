@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"maps"
 	"slices"
 	"time"
 
@@ -132,36 +133,57 @@ func compactionMarkers(ctx context.Context, read sessionEventsByType) ([]Compact
 	if err != nil {
 		return nil, err
 	}
-	return compactionMarkersFromRows(rows, usage)
-}
-
-// compactionMarkersFromRows takes the usage events of the same rows, so their payloads decode once.
-func compactionMarkersFromRows(rows []store.SessionEvent, usage []UsageEventEnvelope) ([]CompactionEnvelope, error) {
-	boundaries, err := firstCompactionBoundaries(rows)
+	projection, err := (compactionProjection{}).extend(rows)
 	if err != nil {
 		return nil, err
 	}
-	observations := contextAfterObservations(usage)
-	attributed := make(map[string]CompactionFiredPayload)
-	latest := make(map[string]CompactionEnvelope)
+	return projection.markers(usage), nil
+}
+
+// Each terminal ends the observation window of the preceding compaction, even without attribution.
+type compactionProjection struct {
+	attributed map[string]CompactionFiredPayload
+	latest     map[string]CompactionEnvelope
+	boundaries map[string]int64
+	order      []int64
+}
+
+func (p compactionProjection) extend(rows []store.SessionEvent) (compactionProjection, error) {
+	// Publish the new maps only after the whole batch decodes.
+	if p.latest == nil {
+		p.boundaries = make(map[string]int64)
+		p.attributed = make(map[string]CompactionFiredPayload)
+		p.latest = make(map[string]CompactionEnvelope)
+	} else {
+		p.boundaries = maps.Clone(p.boundaries)
+		p.attributed = maps.Clone(p.attributed)
+		p.latest = maps.Clone(p.latest)
+	}
 	for _, row := range rows {
 		if row.Type != events.SessionCompactionFired && row.Type != acp.EventTypeCompaction {
 			continue
 		}
 		event, err := transcript.UnmarshalAgentEvent(row.Content)
 		if err != nil {
-			return nil, fmt.Errorf("session: decode compaction event %d: %w", row.Sequence, err)
+			return compactionProjection{}, fmt.Errorf("session: decode compaction event %d: %w", row.Sequence, err)
 		}
 		if row.Type == events.SessionCompactionFired {
 			var payload CompactionFiredPayload
 			if err := json.Unmarshal(event.Raw, &payload); err != nil {
-				return nil, fmt.Errorf("session: decode compaction payload %d: %w", row.Sequence, err)
+				return compactionProjection{}, fmt.Errorf(
+					"session: decode compaction payload %d: %w",
+					row.Sequence,
+					err,
+				)
 			}
 			if payload.CompactionID != "" {
-				attributed[payload.CompactionID] = payload
+				p.attributed[payload.CompactionID] = payload
 			}
 		} else if event.Compaction != nil && event.Compaction.CompactionID != "" {
-			latest[event.Compaction.CompactionID] = CompactionEnvelope{
+			if event.Compaction.Terminal {
+				recordFirstTerminal(p.boundaries, event.Compaction.CompactionID, row.Sequence)
+			}
+			p.latest[event.Compaction.CompactionID] = CompactionEnvelope{
 				Sequence: row.Sequence,
 				At:       row.Timestamp,
 				TurnID:   row.TurnID,
@@ -169,15 +191,33 @@ func compactionMarkersFromRows(rows []store.SessionEvent, usage []UsageEventEnve
 			}
 		}
 	}
-	result := make([]CompactionEnvelope, 0, len(latest))
-	for id, marker := range latest {
-		payload, ok := attributed[id]
+	p.order = make([]int64, 0, len(p.boundaries))
+	for _, seq := range p.boundaries {
+		p.order = append(p.order, seq)
+	}
+	slices.Sort(p.order)
+	return p, nil
+}
+
+func (p compactionProjection) markers(usage []UsageEventEnvelope) []CompactionEnvelope {
+	if p.latest == nil {
+		return nil
+	}
+	result := make([]CompactionEnvelope, 0, len(p.latest))
+	for id, marker := range p.latest {
+		payload, ok := p.attributed[id]
 		if !ok {
 			continue
 		}
 		marker.Payload = payload
-		if boundary, terminal := boundaries[id]; terminal {
-			marker.ContextAfter = firstContextAfter(boundary, boundaries, observations)
+		if payload.ContextUsed != nil {
+			marker.Payload.ContextUsed = new(*payload.ContextUsed)
+		}
+		if payload.ContextSize != nil {
+			marker.Payload.ContextSize = new(*payload.ContextSize)
+		}
+		if boundary, terminal := p.boundaries[id]; terminal {
+			marker.ContextAfter = p.firstContextAfter(boundary, usage)
 		}
 		result = append(result, marker)
 	}
@@ -209,37 +249,29 @@ func readCompactionEventRows(ctx context.Context, read sessionEventsByType) ([]s
 	return rows, nil
 }
 
-func contextAfterObservations(usage []UsageEventEnvelope) []contextusage.ContextAfter {
-	observations := make([]contextusage.ContextAfter, 0)
-	for _, event := range usage {
-		if event.Usage.ContextUsed != nil {
-			observations = append(observations, contextusage.ContextAfter{
-				Used: *event.Usage.ContextUsed, Size: event.Usage.ContextSize, Sequence: event.Sequence,
-			})
+// Both the ledger and the merged read above supply usage in sequence order.
+func (p compactionProjection) firstContextAfter(boundary int64, usage []UsageEventEnvelope) *contextusage.ContextAfter {
+	index, _ := slices.BinarySearch(p.order, boundary)
+	start, _ := slices.BinarySearchFunc(usage, boundary, func(row UsageEventEnvelope, seq int64) int {
+		return cmp.Compare(row.Sequence, seq)
+	})
+	for _, row := range usage[start:] {
+		if index+1 < len(p.order) && row.Sequence >= p.order[index+1] {
+			break
+		}
+		if row.Sequence > boundary && row.Usage.ContextUsed != nil {
+			return &contextusage.ContextAfter{
+				Used: *row.Usage.ContextUsed, Size: row.Usage.ContextSize, Sequence: row.Sequence,
+			}
 		}
 	}
-	return observations
+	return nil
 }
 
-func firstContextAfter(
-	boundary int64,
-	boundaries map[string]int64,
-	observations []contextusage.ContextAfter,
-) *contextusage.ContextAfter {
-	var next int64
-	for _, sequence := range boundaries {
-		if sequence > boundary && (next == 0 || sequence < next) {
-			next = sequence
-		}
+func recordFirstTerminal(boundaries map[string]int64, id string, sequence int64) {
+	if previous, found := boundaries[id]; !found || sequence < previous {
+		boundaries[id] = sequence
 	}
-	var after *contextusage.ContextAfter
-	for _, observation := range observations {
-		if observation.Sequence > boundary && (next == 0 || observation.Sequence < next) &&
-			(after == nil || observation.Sequence < after.Sequence) {
-			after = new(observation)
-		}
-	}
-	return after
 }
 
 func firstCompactionBoundaries(rows []store.SessionEvent) (map[string]int64, error) {
@@ -255,10 +287,7 @@ func firstCompactionBoundaries(rows []store.SessionEvent) (map[string]int64, err
 		if event.Compaction == nil || !event.Compaction.Terminal || event.Compaction.CompactionID == "" {
 			continue
 		}
-		id := event.Compaction.CompactionID
-		if previous, found := boundaries[id]; !found || row.Sequence < previous {
-			boundaries[id] = row.Sequence
-		}
+		recordFirstTerminal(boundaries, event.Compaction.CompactionID, row.Sequence)
 	}
 	return boundaries, nil
 }
@@ -268,21 +297,21 @@ func (m *Manager) CompactionClearBoundary(ctx context.Context, id string) (*cont
 	if err != nil {
 		return nil, err
 	}
-	return compactionClearBoundaryFromRows(rows)
-}
-
-func compactionClearBoundaryFromRows(rows []store.SessionEvent) (*contextusage.ClearedBy, error) {
 	boundaries, err := firstCompactionBoundaries(rows)
 	if err != nil {
 		return nil, err
 	}
+	return latestClearBoundary(boundaries), nil
+}
+
+func latestClearBoundary(boundaries map[string]int64) *contextusage.ClearedBy {
 	var boundary *contextusage.ClearedBy
 	for compactionID, sequence := range boundaries {
 		if boundary == nil || sequence > boundary.Sequence {
 			boundary = &contextusage.ClearedBy{CompactionID: compactionID, Sequence: sequence}
 		}
 	}
-	return boundary, nil
+	return boundary
 }
 
 func (m *Manager) CompactionBoundary(ctx context.Context, id string) (*int64, error) {

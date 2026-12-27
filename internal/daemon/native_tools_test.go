@@ -20089,6 +20089,50 @@ func startCredentialPushTest(t *testing.T, state *bootState) func() {
 	return stop
 }
 
+type reconnectingPushRelay struct {
+	credentialPushRelay
+	connected bool
+}
+
+func (r *reconnectingPushRelay) HasPushPhones() bool {
+	previous := r.connected
+	r.connected = true
+	return previous
+}
+
+func TestMobilePushCatalogChanges(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name  string
+		relay mobilePushTransport
+		want  []string
+	}{
+		{"Should forward requests but skip turn progress", &credentialPushRelay{}, []string{"request"}},
+		{"Should close the stream for replay when a phone reconnects during progress", &reconnectingPushRelay{}, nil},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			catalog := &credentialPushSessions{events: make(chan session.CatalogEvent, 3)}
+			for _, id := range []string{"tool", "progress", "request"} {
+				catalog.events <- session.CatalogEvent{Name: session.CatalogEventNameChanged, Kind: session.CatalogEventUpserted,
+					SessionID: id, TurnProgress: id != "request"}
+			}
+			close(catalog.events)
+			changes, err := mobilePushChanges(catalog, tc.relay, nil)(t.Context())
+			if err != nil {
+				t.Fatal(err)
+			}
+			var got []string
+			for id := range changes {
+				got = append(got, id)
+			}
+			if !slices.Equal(got, tc.want) {
+				t.Fatalf("mobile push changes = %v, want %v", got, tc.want)
+			}
+		})
+	}
+}
+
 // UT-011: the daemon couples committed requests to the phone worker and reads the keys again on replay.
 func TestDaemonCredentialPush(t *testing.T) {
 	t.Parallel()

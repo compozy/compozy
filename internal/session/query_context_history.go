@@ -2,10 +2,12 @@ package session
 
 import (
 	"context"
+	"slices"
 	"sync"
 
 	"github.com/compozy/compozy/internal/acp"
 	"github.com/compozy/compozy/internal/events"
+	"github.com/compozy/compozy/internal/session/contextusage"
 	"github.com/compozy/compozy/internal/store"
 )
 
@@ -13,12 +15,15 @@ import (
 // decodes only the events that are newer than the previous read. The ledger only appends while a recorder
 // is open, and a clear or a rewind binds another recorder, which starts an empty history.
 type contextHistory struct {
-	mu         sync.Mutex
-	last       int64
-	usage      []UsageEventEnvelope
-	deliveries []DeliveryEventEnvelope
-	// boundaries holds the rows that end a turn, without their content, and the compaction rows.
-	boundaries []store.SessionEvent
+	mu           sync.Mutex
+	last         int64
+	usage        []UsageEventEnvelope
+	deliveries   []DeliveryEventEnvelope
+	turnEnds     []store.SessionEvent
+	workTime     contextusage.WorkTime
+	settled      SettledTurn
+	pendingFired []store.SessionEvent
+	compactions  compactionProjection
 }
 
 func newContextHistory() *contextHistory {
@@ -68,21 +73,41 @@ func (h *contextHistory) extend(rows []store.SessionEvent) (ContextEvents, error
 	if err != nil {
 		return ContextEvents{}, err
 	}
-	last, boundaries := h.last, h.boundaries
+	last, ends, settled := h.last, h.turnEnds, h.settled
+	// A fired event has no visible marker until the first ACP observation.
+	compactionRows := h.pendingFired
 	for _, row := range rows {
 		last = max(last, row.Sequence)
 		switch row.Type {
 		case acp.EventTypeDone, acp.EventTypeError, events.SessionTurnQuiesced:
+			if row.Type == acp.EventTypeDone {
+				settled = SettledTurn{TurnID: row.TurnID, Sequence: row.Sequence}
+			}
 			row.Content = ""
-			boundaries = append(boundaries, row)
+			ends = append(ends, row)
 		case acp.EventTypeCompaction, events.SessionCompactionFired:
-			boundaries = append(boundaries, row)
+			compactionRows = append(compactionRows, row)
 		}
 	}
-	result, err := contextEventsFromHistory(boundaries, usage, deliveries)
-	if err != nil {
-		return ContextEvents{}, err
+	// A usage update can change ContextAfter without changing any compaction marker.
+	if len(compactionRows) != len(h.pendingFired) && (h.compactions.latest != nil ||
+		slices.ContainsFunc(compactionRows, func(row store.SessionEvent) bool {
+			return row.Type == acp.EventTypeCompaction
+		})) {
+		projection, err := h.compactions.extend(compactionRows)
+		if err != nil {
+			return ContextEvents{}, err
+		}
+		h.compactions = projection
+		compactionRows = nil
 	}
-	h.last, h.usage, h.deliveries, h.boundaries = last, usage, deliveries, boundaries
-	return result, nil
+	if len(ends) != len(h.turnEnds) || len(deliveries) != len(h.deliveries) {
+		h.workTime = sessionWorkTime(ends, deliveries)
+	}
+	h.last, h.usage, h.deliveries = last, usage, deliveries
+	h.turnEnds, h.settled, h.pendingFired = ends, settled, compactionRows
+	return ContextEvents{
+		WorkTime: h.workTime, Settled: settled, Usage: slices.Clip(usage), Deliveries: slices.Clip(deliveries),
+		Compactions: h.compactions.markers(usage), ClearedBy: latestClearBoundary(h.compactions.boundaries),
+	}, nil
 }

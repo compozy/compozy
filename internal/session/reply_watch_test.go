@@ -2922,6 +2922,36 @@ func TestReplyWatchPeriodicSettlement(t *testing.T) {
 
 // Invariant: a watch remains visible and sends exactly one follow-up for the last settled turn.
 func TestReplyWatchFollowUp(t *testing.T) {
+	t.Run("Should read only metadata to identify the terminal after an interim reply", func(t *testing.T) {
+		t.Parallel()
+		h := newHarness(t)
+		target := createSession(t, h)
+		if err := target.recorderHandle().Close(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+		stub := &queryRecorderStub{
+			events: []store.SessionEvent{{ID: "end", Type: EventTypeSessionStopped, Sequence: 7}},
+		}
+		target.setRecorder(stub)
+		t.Cleanup(func() { reportSessionStop(t, h, target.ID) })
+		service := &replyWatchService{manager: h.manager}
+		w := store.ReplyWatch{TargetSessionID: target.ID, TurnID: "initial", FollowUpAfter: 6}
+		terminal, err := service.latestReplyTerminal(t.Context(), w)
+		if err != nil || terminal.ID != "end" || terminal.Sequence != 7 || len(stub.queryCalls) != 0 ||
+			len(stub.metadataCalls) != 1 {
+			t.Fatalf(
+				"terminal = %+v, queries = %v, metadata = %v, error = %v",
+				terminal,
+				stub.queryCalls,
+				stub.metadataCalls,
+				err,
+			)
+		}
+		w.FollowUpAfter = 7
+		if got, err := service.latestReplyTerminal(t.Context(), w); err != nil || got.ID != "" {
+			t.Fatalf("terminal at the boundary = %+v, error = %v", got, err)
+		}
+	})
 	t.Run("Should exclude a later direct message from a monitor reply", func(t *testing.T) {
 		t.Parallel()
 		h, db, service, sender, target, w, open := replyFollowUpFixture(t)

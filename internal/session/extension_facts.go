@@ -158,7 +158,7 @@ func (m *Manager) readExtensionTurnSingleOpen(ctx context.Context, target string
 func queryExtensionTurnFromRecorder(
 	ctx context.Context, sessionID string, recorder EventReadCloser,
 ) (*ExtensionSessionTurn, error) {
-	input, err := recorder.Query(ctx, store.EventQuery{
+	input, err := recorder.QueryEventMetadata(ctx, store.EventQuery{
 		Types: []string{acp.EventTypeUserMessage, acp.EventTypeSyntheticReentry}, Limit: 1,
 	})
 	if err != nil || len(input) == 0 || input[0].TurnID == "" {

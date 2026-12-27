@@ -4131,6 +4131,57 @@ func TestManagerEventsAndHistoryUseStoredEvents(t *testing.T) {
 		assertRefused("sess-missing", sess.WorkspaceID)
 	})
 
+	t.Run("Should preserve compaction boundaries across usage updates and a rejected batch", func(t *testing.T) {
+		t.Parallel()
+		history := newContextHistory()
+		event := func(seq int64, e acp.AgentEvent) store.SessionEvent {
+			t.Helper()
+			content, err := transcript.MarshalAgentEvent(e)
+			if err != nil {
+				t.Fatal(err)
+			}
+			return store.SessionEvent{Sequence: seq, Type: e.Type, Content: content}
+		}
+		fired := event(
+			1,
+			acp.AgentEvent{
+				Type: events.SessionCompactionFired,
+				Raw:  []byte(`{"compaction_id":"one","context_used":70}`),
+			},
+		)
+		if result, err := history.extend([]store.SessionEvent{fired}); err != nil || result.Compactions != nil {
+			t.Fatalf("fired alone = %+v, error = %v", result, err)
+		}
+		terminal := func(seq int64, id, status string) store.SessionEvent {
+			return event(seq, acp.AgentEvent{Type: acp.EventTypeCompaction, Compaction: &acp.CompactionObservation{
+				CompactionID: id, Status: status, Terminal: true,
+			}})
+		}
+		first, err := history.extend([]store.SessionEvent{terminal(2, "one", "completed")})
+		if err != nil || len(first.Compactions) != 1 || first.Compactions[0].Payload.ContextUsed == nil {
+			t.Fatalf("initial marker = %+v, error = %v", first, err)
+		}
+		*first.Compactions[0].Payload.ContextUsed = 0
+		if _, err := history.extend([]store.SessionEvent{terminal(3, "one", "failed"),
+			{Type: acp.EventTypeCompaction, Sequence: 4, Content: "{"}}); err == nil {
+			t.Fatal("invalid compaction succeeded")
+		}
+		if got, err := history.extend(nil); err != nil || len(got.Compactions) != 1 ||
+			got.Compactions[0].Status != "completed" || got.ClearedBy == nil || got.ClearedBy.Sequence != 2 {
+			t.Fatalf("rejected batch changed history = %+v, error = %v", got, err)
+		}
+		next, err := history.extend([]store.SessionEvent{
+			terminal(3, "unattributed", "completed"),
+			event(4, acp.AgentEvent{Type: acp.EventTypeUsage, Usage: &acp.TokenUsage{ContextUsed: new(int64(10))}}),
+			terminal(5, "one", "failed"),
+		})
+		if err != nil || len(next.Compactions) != 1 || next.Compactions[0].Status != "failed" ||
+			next.Compactions[0].ContextAfter != nil || next.ClearedBy == nil || next.ClearedBy.CompactionID != "unattributed" ||
+			next.ClearedBy.Sequence != 3 || next.Compactions[0].Payload.ContextUsed == nil || *next.Compactions[0].Payload.ContextUsed != 70 ||
+			first.Compactions[0].Status != "completed" {
+			t.Fatalf("corrected markers = %+v, error = %v", next, err)
+		}
+	})
 	t.Run("Should read a settled context snapshot through one stopped recorder", func(t *testing.T) {
 		t.Parallel()
 		h := newHarness(t)

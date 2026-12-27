@@ -184,8 +184,39 @@ func BenchmarkRuntimePromptEventReads(b *testing.B) {
 	})
 }
 
-// A compaction makes the context read use each usage row for the usage list and for the marker.
-func BenchmarkRuntimeCompactedContextRows(b *testing.B) {
+// Each publish replaces one entry in a full replay window.
+func BenchmarkRuntimeCatalogPublish(b *testing.B) {
+	stream := newSessionCatalogBroadcaster()
+	event := CatalogEvent{Name: CatalogEventNameChanged, Kind: CatalogEventUpserted,
+		SessionID: "row", WorkspaceID: "ws", ProfileID: store.DefaultProfileID}
+	for range sessionCatalogReplayLimit {
+		stream.publish(event)
+	}
+	b.ReportAllocs()
+	for b.Loop() {
+		stream.publish(event)
+	}
+}
+
+// Compare an open session with its next read after the client consumes the ledger.
+func BenchmarkRuntimeWarmContext(b *testing.B) {
+	history := newContextHistory()
+	if _, err := history.extend(runtimeContextRows(b)); err != nil {
+		b.Fatal(err)
+	}
+	b.ReportAllocs()
+	for b.Loop() {
+		result, err := history.extend(nil)
+		if err != nil || len(result.Usage) != 398 || len(result.Compactions) != 1 ||
+			result.Compactions[0].ContextAfter == nil || result.Compactions[0].ContextAfter.Used != 102 ||
+			result.ClearedBy == nil || result.ClearedBy.Sequence != 102 {
+			b.Fatalf("warm context = %+v, error = %v", result, err)
+		}
+	}
+}
+
+func runtimeContextRows(b *testing.B) []store.SessionEvent {
+	b.Helper()
 	const total = 400
 	rows := make([]store.SessionEvent, 0, total)
 	for index := range total {
@@ -214,6 +245,13 @@ func BenchmarkRuntimeCompactedContextRows(b *testing.B) {
 			Content: content, Timestamp: event.Timestamp,
 		})
 	}
+	return rows
+}
+
+// A compaction makes the context read use each usage row for the usage list and for the marker.
+func BenchmarkRuntimeCompactedContextRows(b *testing.B) {
+	const total = 400
+	rows := runtimeContextRows(b)
 	b.ReportAllocs()
 	for b.Loop() {
 		result, err := newContextHistory().extend(rows)

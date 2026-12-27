@@ -71,6 +71,28 @@ func BenchmarkRuntimeCatalogPage(b *testing.B) {
 	}
 }
 
+func BenchmarkRuntimeAttentionSummary(b *testing.B) {
+	db := runtimeCatalogFixture(b)
+	ctx := b.Context()
+	if _, err := db.db.ExecContext(
+		ctx,
+		"UPDATE sessions SET pending_permission_count = 1 WHERE id = 'perf-session-0001'",
+	); err != nil {
+		b.Fatal(err)
+	}
+	query := store.SessionCatalogPageQuery{
+		ReadScope: store.ReadScope{ProfileID: store.DefaultProfileID}, Limit: 50, Sort: "recent",
+		Overlay: &store.SessionCatalogOverlay{WorkingSignals: store.SessionInstanceSignals{}},
+	}
+	b.ReportAllocs()
+	for b.Loop() {
+		got, err := db.SessionCatalogFacets(ctx, query)
+		if err != nil || got.Facets.NeedsYou != 1 || got.Facets.Finished != 0 || len(got.WorkingProfiles) != 0 {
+			b.Fatalf("summary = %+v, error = %v", got, err)
+		}
+	}
+}
+
 func BenchmarkRuntimeCatalogFacets(b *testing.B) {
 	ctx := b.Context()
 	db := runtimeCatalogFixture(b)
