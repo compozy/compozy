@@ -365,6 +365,7 @@ func (t *liveTab) submitDialog(
 		}
 	}()
 	if auth == "" {
+		answer.Accept = t.confirmWindowLeave(ctx, intent, answer.Accept)
 		if err := t.answerPageDialog(ctx, sid, epoch, answer, releases, result); err != nil {
 			return err
 		}

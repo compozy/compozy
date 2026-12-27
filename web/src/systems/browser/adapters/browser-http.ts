@@ -6,6 +6,7 @@ import {
   computerApiPath,
   daemonFetch,
 } from "@/lib/api-client";
+import { notifyUser } from "@/lib/user-feedback";
 import type { OperationResponse } from "@/lib/api-contract";
 import { isAutoComputerId, isRemoteComputerId } from "@/lib/computer-scope";
 import type { BrowserCloseReason, BrowserScope, BrowserProfileScope } from "../types";
@@ -190,6 +191,17 @@ export async function json<T>(
       response.status,
       "invalid_response"
     );
+  }
+  if (
+    "journal_warning" in value &&
+    value.journal_warning &&
+    (("closed" in value && value.closed === true) ||
+      ("leave" in value && value.leave === "continued"))
+  ) {
+    notifyUser({
+      tone: "warning",
+      message: m.browser_close_unrecorded({}, { locale: getLocale() }),
+    });
   }
   return value as T;
 }

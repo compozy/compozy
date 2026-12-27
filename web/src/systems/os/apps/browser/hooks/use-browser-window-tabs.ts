@@ -21,7 +21,10 @@ import { GLOBAL_DESKTOP_WORKSPACE_ID } from "@/systems/workspace";
 
 import { useDesktop } from "../../../hooks/use-desktop";
 import { useOsShell } from "../../../hooks/use-os-shell";
-import { registerBrowserWindowCommands } from "../../../lib/browser-window-commands";
+import {
+  registerBrowserWindowCommands,
+  type BeginCloseWatch,
+} from "../../../lib/browser-window-commands";
 import {
   BROWSER_JOURNAL_PATH,
   browserHomeKey,
@@ -32,6 +35,7 @@ import {
   type BrowserHome,
 } from "../../../lib/browser-window-identity";
 import type { OsWindowRoute } from "../../../lib/os-types";
+import { randomOsWindowId } from "../../../lib/window-instance-lookup";
 import { sameOsWindowRoute } from "../../../lib/window-manager-route";
 import { browserWindowsStore } from "../../../stores/browser-windows-store";
 
@@ -109,8 +113,21 @@ export function useBrowserWindowTabs({
       // Wake the page at once. A window that shows it already has no other sign of the choice.
       void client.prefetchQuery({ ...browserQueries.tab(ownerScope, tabId), staleTime: 0 });
     }
-    if (!journal && browserHomeKey(target) === browserHomeKey(home)) select(tabId);
-    else void coordinator.userOpen({ app: "browser", route: browserHomeRoute(target, tabId) });
+    if (!journal && browserHomeKey(target) === browserHomeKey(home)) return select(tabId);
+    const destination = browserHomeRoute(target, tabId);
+    if (!journal && home.workspaceId === GLOBAL_DESKTOP_WORKSPACE_ID) {
+      const existing = browserHomeWindows(manager.getState().windows, partition, target);
+      if (!existing.length) {
+        browserWindowsStore.trigger.pageSelected({ windowId });
+        void coordinator.userRetarget(windowId, {
+          app: "browser",
+          instanceKey: browserHomeKey(target),
+          route: destination,
+        });
+        return;
+      }
+    }
+    void coordinator.userOpen({ app: "browser", route: destination });
   }
 
   // The pop-up that this window followed, until the window shows another page.
@@ -175,7 +192,7 @@ export function useBrowserWindowTabs({
   /** The window closed with its last page, but that page asks the operator before it closes. */
   function returnWindow(tabId: string) {
     if (!home) return;
-    browserWindowsStore.trigger.emptiedRestored();
+    browserWindowsStore.trigger.closeRestored();
     void coordinator.userOpen({ app: "browser", route: browserHomeRoute(home, tabId) });
   }
 
@@ -194,15 +211,23 @@ export function useBrowserWindowTabs({
     // layout refuses the close of the window.
     leaving.current = true;
     const windowClose = coordinator.userClose(windowId);
-    if (page) commands.closeWithWindow(page, windowClose, returnWindow);
+    const pageToReopen =
+      page && commands.closeWithWindow([page], windowClose, tabId => returnWindow(tabId));
     void windowClose.then(closed => {
       if (!closed) {
         leaving.current = false;
         latest.current.dropPage(activeTabId, page);
         return;
       }
-      if (page)
-        browserWindowsStore.trigger.browserEmptied({ home, partition, profile: scope.profile });
+      if (pageToReopen)
+        browserWindowsStore.trigger.browserClosed({
+          windowId,
+          home,
+          partition,
+          profile: scope.profile,
+          // Older daemons ignore the lifetime on Reopen. Restore only the layout there.
+          pageToReopen: () => (list.supportsWindowClose ? pageToReopen : Promise.resolve(null)),
+        });
     });
     return true;
   }
@@ -235,6 +260,81 @@ export function useBrowserWindowTabs({
     else select(next.tab_id);
   }
 
+  const onWindowClose = useEffectEvent(async (closed: Promise<boolean>, begin: BeginCloseWatch) => {
+    // The last-page shortcut already owns its close. A session keeps its pages for the agent.
+    if (
+      leaving.current ||
+      readOnly ||
+      !home ||
+      sessionId ||
+      home.workspaceId === GLOBAL_DESKTOP_WORKSPACE_ID
+    )
+      return;
+    const watch = begin();
+    const pages = [...tabs];
+    if (activeTabId && !order.includes(activeTabId)) {
+      const active = cachedBrowserTab(client, scope, activeTabId);
+      if (active) pages.push(active);
+    }
+    // An incomplete window needs a full list before it can close. A complete visible
+    // window can close at once and check its original pages in the background.
+    const snapshot = visible && list.ready ? undefined : await commands.windowPages();
+    if (snapshot === null) return;
+    // Leave may continue in the view that we opened for the prompt, but never in a new user view.
+    let promptWindow: string | null = null;
+    const stillClosed = () => {
+      const state = manager.getState();
+      return (
+        watch.current() &&
+        (state.client?.workspaceId ?? null) === partition &&
+        browserHomeWindows(state.windows, partition, home).every(view => view.id === promptWindow)
+      );
+    };
+    // A prompt can split this close into several batches. Read the latest batch at Reopen.
+    let pending: ReturnType<typeof commands.closePersonalPages>;
+    let opening: Promise<void> | undefined;
+    const pageToReopen = async () => {
+      const page = await pending;
+      // Reopen can start while the prompt is still finding its window.
+      await opening;
+      return page;
+    };
+    pending = commands.closePersonalPages(
+      pages,
+      closed,
+      tabId => {
+        const newWindowId = randomOsWindowId();
+        watch.reservePrompt(newWindowId);
+        opening = coordinator
+          .userOpen({ app: "browser", route: browserHomeRoute(home, tabId), newWindowId })
+          .then(id => {
+            if (!id) return;
+            // A conflict can put the prompt in a view that another client just opened.
+            if (id === newWindowId) promptWindow = id;
+            browserWindowsStore.trigger.promptShown({ windowId: id, pageToReopen });
+          });
+      },
+      {
+        stillClosed,
+        continued(next) {
+          const previous = pending;
+          pending = next.then(page => page ?? previous);
+        },
+      },
+      snapshot
+    );
+    void closed.then(last => {
+      if (last)
+        browserWindowsStore.trigger.browserClosed({
+          windowId,
+          home,
+          partition,
+          profile: scope.profile,
+          pageToReopen,
+        });
+    });
+  });
+
   const onNewPage = useEffectEvent(newPage);
   const onClosePage = useEffectEvent(closePage);
   const onReopenPage = useEffectEvent(reopenPage);
@@ -243,6 +343,7 @@ export function useBrowserWindowTabs({
     return registerBrowserWindowCommands(windowId, {
       newPage: () => onNewPage(),
       closePage: () => onClosePage(),
+      closeWithWindow: (closed, beginWatch) => onWindowClose(closed, beginWatch),
       reopenPage: () => onReopenPage(),
     });
   }, [journal, windowId]);

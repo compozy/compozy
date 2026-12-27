@@ -27,6 +27,7 @@ export function useBrowserHomeTabs(
     tabs,
     /** The list is whole. Before that it can miss tabs. */
     ready: data !== undefined && !hasNextPage,
+    supportsWindowClose: data?.pages[0]?.window_close === true,
     /** When this client last read the list. A list that is not enabled can be old. */
     readAt: dataUpdatedAt,
     reading: isFetching,

@@ -1,3 +1,41 @@
+## Browser window selection and close behavior — 2026-12-26
+
+- **Web.** Select a page in All Projects in the current window. Reuse an existing owner window when available.
+  Reserve local desktop pages before the app requests a guest. Keep explicit splits.
+- **Latency.** Preload the Start list for its actual owner. Refresh only the affected Browser lists after a page opens.
+  The daemon reuses the validated layout only for an identical stored value. It still checks the revision on every write.
+  Reconciliation copies changed collections. A layout update counts workspace keys only when it inserts a new key.
+  The desktop and headless drivers now accept the same event burst. An overflow still stops a page before it can lose a required event.
+- **User data.** Close personal pages only after the last window for that Browser closes. Preserve pinned, shared and session pages.
+  Keep the existing leave prompt, tab identity, recovery policy and workspace, profile and computer boundaries.
+- **HTTP and SDKs.** The operator tab list advertises optional `window_close` support. The optional close parameter requires the tab lifetime.
+  The daemon checks the current protection again before it closes the page. Clients keep pages on computers without this support.
+  The daemon refuses new monitors and agent activity after it grants native close permission.
+  A window waits for each native prompt or acknowledgment before closing another page.
+  A lost response stops the sequence. The daemon keeps the guard until a prompt, an acknowledgment or the end of the page.
+  A desktop guest without dialog support keeps the document. A journal failure preserves the close result and returns a warning.
+  The native close waits for the caller or the desktop. The cleanup deadline applies after acknowledgment.
+  Reopen tracks the prompt even when a window restore starts first.
+  After a failed restore, the shortcut retries the same page ID and lifetime in the prompt window after Stay or Leave.
+  A successful close through Retry updates the original window's recovery target.
+  Only the window ID reserved for this prompt allows Leave to close other pages after a conflict.
+  A new view of the same Browser stops further automatic closes even if that view closes before the next response.
+  A guarded close returns `closed: false` without a tab if another client already closed the page.
+  Reopen keeps the page ID and lifetime if the Window Manager refuses the command or restores another window.
+  If another client restores the original window first, Retry uses it without a second window command.
+  The shortcut retries a failed page request without consuming another window from history.
+  After a lost Reopen reply, Retry reads the matching catalog page again before it selects a tab.
+  If the tab moves to the next batch, Retry follows the new cursor. It checks the ID, lifetime and Browser home.
+  Older computers without lifetime support restore only the layout. The latest closed page can belong to another client.
+  The operator can select the saved page under **All tabs** > **Recently closed**.
+  After a lost Leave reply, closed history can confirm the page for Reopen. Other pages stay open.
+  A journal warning after a committed close appears in the operator's language without a retry action.
+  Reopen accepts an optional `life` parameter. It identifies the tab lifetime immediately before the close.
+  The OpenAPI document and the Go and TypeScript SDKs include the new fields. Explicit page closes keep their previous behavior.
+- **Native tools, hooks, extensions and config.** Existing open, close, wake and window commands keep their behavior.
+  The official skill already tells agents to respect operator closes. No agent instruction changes.
+- **Docs and QA.** Both Browser guides explain the behavior. The close and restore scenarios cover the new paths.
+
 ## Performance observability (PR #2589) — 2026-12-26
 
 - **Behavior.** The daemon logs slow SQLite statements and slow requests with a time limit from the config. A log line shows the masked statement

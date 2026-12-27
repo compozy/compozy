@@ -26224,6 +26224,7 @@ export interface components {
       pending_logins: number;
       tabs: components["schemas"]["TabSnapshot"][];
       total: number;
+      window_close?: boolean;
     };
     TabSnapshot: {
       /**
@@ -68397,6 +68398,8 @@ export interface operations {
       query?: {
         /** @description Tab lifetime at the time of selection */
         life?: number;
+        /** @description Close only an unprotected personal page when its last window closes. Requires life. */
+        window_close?: boolean;
         /** @description Act as this profile by name */
         profile?: string;
       };
@@ -70993,6 +70996,8 @@ export interface operations {
   browserReopen: {
     parameters: {
       query?: {
+        /** @description Tab lifetime before the close */
+        life?: number;
         /** @description Act as this profile by name */
         profile?: string;
       };

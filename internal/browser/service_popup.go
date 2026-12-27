@@ -460,7 +460,8 @@ func (t *liveTab) registerPopup(ctx context.Context, p *popupPage) (err error) {
 	if err := m.savePending(ctx, child, saveNewTab); err != nil {
 		return err
 	}
-	if m.closed || m.tabs[t.id] != t || (!t.ready && !t.opening) || m.removing[t.owner.WorkspaceID] != "" {
+	if m.closed || m.tabs[t.id] != t || (!t.ready && !t.opening) || t.windowCloseCommitted() ||
+		m.removing[t.owner.WorkspaceID] != "" {
 		m.mu.Unlock()
 		if !child.profile.Ephemeral {
 			return errors.Join(denied(), m.closePending(ctx, child))

@@ -9,7 +9,8 @@ export type BrowserCloseFailure = NonNullable<
 >[number];
 type CloseTarget = Pick<BrowserTab, "tab_id" | "life">;
 /** Without `life`, the close applies to the tab as it is now. */
-type CloseOneTarget = Pick<BrowserTab, "tab_id"> & Partial<CloseTarget>;
+type CloseOneTarget = Pick<BrowserTab, "tab_id"> &
+  Partial<CloseTarget> & { window_close?: boolean };
 
 /** What a remote computer on an older release does not send. */
 const LEGACY_TAB = {
@@ -48,23 +49,25 @@ function bulkCloseMissing(scope: BrowserScope, error: unknown) {
   );
 }
 
-/** Closes one tab. It returns the tab when its page asks the operator before it closes. */
+/** A window gets the retained page, null for a close by another client, or undefined for its own close. */
 async function closeTab(
   scope: BrowserScope,
   tab: CloseOneTarget,
   signal?: AbortSignal
-): Promise<BrowserTab | undefined> {
+): Promise<BrowserTab | null | undefined> {
   try {
     const result = await json<OperationResponse<"browserClose", 200>>(scope, tabPath(tab.tab_id), {
       method: "DELETE",
-      params: { life: tab.life },
+      params: { life: tab.life, window_close: tab.window_close },
       signal,
     });
-    // A tab with another life reopened after the operator saw it, so this close is settled.
-    if (!result.closed && result.tab && result.tab.life === tab.life)
+    // Only a window must also account for a page that reopened during the close.
+    if (!result.closed && result.tab && (tab.window_close || result.tab.life === tab.life))
       return readBrowserTab(result.tab);
+    if (tab.window_close && !result.closed) return null;
   } catch (error) {
     if (!(error instanceof BrowserApiError) || !closeSettled(error.code)) throw error;
+    if (tab.window_close) return null;
   }
 }
 
@@ -114,9 +117,17 @@ export const browserHomeApi = {
       return closeEach(scope, tabs, signal);
     }
   },
-  async reopenTab(scope: BrowserScope, tabId: string, signal?: AbortSignal) {
+  async reopenTab(scope: BrowserScope, target: string | CloseTarget, signal?: AbortSignal) {
+    const tabId = typeof target === "string" ? target : target.tab_id;
+    const life = typeof target === "string" ? undefined : target.life;
     const path = tabPath(tabId) + "/reopen";
-    return readBrowserTab(await json<BrowserTab>(scope, path, { method: "POST", signal }));
+    return readBrowserTab(
+      await json<BrowserTab>(scope, path, {
+        method: "POST",
+        params: { life },
+        signal,
+      })
+    );
   },
   /** Returns the newest closed tab of one Browser, or null when it has none to return. */
   async reopenLast(scope: BrowserScope, sessionId: string, signal?: AbortSignal) {

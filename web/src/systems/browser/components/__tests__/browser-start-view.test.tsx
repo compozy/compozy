@@ -195,7 +195,8 @@ function start(
   recentError?: Error,
   workspaceId = "start-test",
   profiles: BrowserProfile[] = [],
-  logins = loginStatusFixture({ offer: false })
+  logins = loginStatusFixture({ offer: false }),
+  defaultRuntime = "headless"
 ) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   const props: BrowserWindowAppProps = {
@@ -203,7 +204,7 @@ function start(
     workspaceId,
     sessions: [{ id: "one", title: "Build storefront" }],
     searchUrl: "https://search.example/?q=%s",
-    defaultRuntime: "headless",
+    defaultRuntime,
     defaultViewport: { mode: "fixed", width: 800, height: 600 },
     onOpenJournal: vi.fn(),
     onOpenTab: vi.fn(),
@@ -404,6 +405,47 @@ describe("Browser start controller", () => {
       });
     }
   });
+  it.each(["auto", "desktop"])(
+    "reserves the page before All projects requests a guest with runtime %s",
+    async runtime => {
+      vi.stubGlobal("compozyDesktop", { browser: { on: () => () => {} } });
+      try {
+        const { open, props, client } = start(
+          "installed",
+          [],
+          undefined,
+          "global",
+          [],
+          undefined,
+          runtime
+        );
+        const other = browserKeys.tabList({ workspaceId: "ws_b" }, "");
+        const owner = browserKeys.tabList({ workspaceId: "@user" }, "");
+        const data = { pages: [browserTabPageFixture()], pageParams: [""] };
+        const user = userEvent.setup();
+        act(() => {
+          client.setQueryData(other, data);
+          client.setQueryData(owner, data);
+        });
+        const field = screen.getByRole("combobox", { name: "Address" });
+        await user.type(field, "example.org");
+        await act(async () => {
+          await user.keyboard("{Enter}");
+        });
+        await waitFor(() =>
+          expect(props.onOpenTab).toHaveBeenCalledExactlyOnceWith("new", "@user")
+        );
+        expect(client.getQueryState(other)?.isInvalidated).toBe(false);
+        expect(client.getQueryState(owner)?.isInvalidated).toBe(true);
+        expect(open).toHaveBeenCalledExactlyOnceWith(
+          expect.objectContaining({ workspaceId: "@user" }),
+          expect.objectContaining({ runtime, background: true, reveal: true, reuse_existing: true })
+        );
+      } finally {
+        vi.unstubAllGlobals();
+      }
+    }
+  );
   it("opens a typed address under User and a server under its project in All Projects", async () => {
     const user = userEvent.setup();
     const { open, props } = start("installed", [], undefined, "global");

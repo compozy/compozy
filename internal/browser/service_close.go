@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"log/slog"
+	"strings"
 	"time"
 
 	"github.com/compozy/compozy/internal/monitor"
@@ -72,12 +73,46 @@ func openingCloseView(t *liveTab) TabSnapshot {
 	}
 }
 
+type closeMode uint8
+
+const (
+	closeSingle closeMode = iota
+	closeBatch
+	closeWindow
+)
+
+// Wait for any pin that is still saving. The next pin needs Manager.mu to read
+// the page, so we can release placements before the desktop receives a request.
+func (m *Manager) lockClose(ctx context.Context, a Actor, windowClose bool) error {
+	if windowClose {
+		if err := m.placements.LockContext(ctx); err != nil {
+			return err
+		}
+		defer m.placements.Unlock()
+	}
+	return m.lockIndexed(ctx, a)
+}
+
+// Explicit close also closes dependent popups. A window must close each child
+// on its own merits before the shared driver can leave with its opener.
+func (m *Manager) canCloseWithWindowLocked(v *TabSnapshot) bool {
+	if t := m.tabs[v.TabID]; t != nil && len(m.popupChildrenLocked(t)) != 0 {
+		return false
+	}
+	return v.HomeSessionID == "" && v.Group.Key == operatorGroup &&
+		(v.Origin == nil || v.Origin.CreatorKind == ActorHuman) &&
+		!v.Pinned && !v.MonitorPinned && v.Control.LoginReqID == "" &&
+		!strings.HasPrefix(v.Control.Owner, "agent:") &&
+		len(v.Use.Acting) == 0 && len(v.Use.Waiting) == 0 &&
+		(v.Viewer == nil || v.Viewer.CanClose)
+}
+
 func (m *Manager) CloseLife(ctx context.Context, a Actor, id string, life int64) (CloseResult, error) {
-	return m.closeLife(ctx, a, id, life, nil, true)
+	return m.closeLife(ctx, a, id, life, nil, closeSingle)
 }
 
 func (m *Manager) closeLife(
-	ctx context.Context, a Actor, id string, life int64, home *string, single bool,
+	ctx context.Context, a Actor, id string, life int64, home *string, mode closeMode,
 ) (CloseResult, error) {
 	out := CloseResult{TabID: id}
 	if id == "" || life < 0 {
@@ -86,7 +121,7 @@ func (m *Manager) closeLife(
 	if err := m.authorize(ctx, a); err != nil {
 		return out, err
 	}
-	if err := m.lockIndexed(ctx, a); err != nil {
+	if err := m.lockClose(ctx, a, mode == closeWindow); err != nil {
 		return out, err
 	}
 	target, err := m.closeTargetLocked(ctx, a, id)
@@ -95,13 +130,7 @@ func (m *Manager) closeLife(
 		return out, err
 	}
 	if target.view.TabID == "" {
-		recent := m.closeReasonLocked(a, id) != ""
-		m.mu.Unlock()
-		if recent && a.Kind != ActorApp {
-			out.Closed = true
-			return out, nil
-		}
-		return m.closedResult(ctx, a, id)
+		return m.missingCloseLocked(ctx, a, id, mode)
 	}
 	if life != 0 && life != max(1, target.view.Life) {
 		m.mu.Unlock()
@@ -112,16 +141,42 @@ func (m *Manager) closeLife(
 		m.mu.Unlock()
 		return out, invalidAction()
 	}
-	if single {
+	if mode == closeWindow && (target.view.PendingDialog != nil || !m.canCloseWithWindowLocked(&target.view)) {
+		m.mu.Unlock()
+		out.Tab = &target.view
+		return out, nil
+	}
+	if mode != closeBatch {
 		if guest := target.interactiveGuest(a); guest != nil {
-			return m.requestCloseLocked(ctx, a, &target, guest)
+			return m.requestCloseLocked(ctx, a, &target, guest, mode == closeWindow)
+		}
+		// Older desktop guests cannot ask about unsaved changes.
+		if mode == closeWindow && target.ready && target.view.Runtime == RuntimeDesktop {
+			m.mu.Unlock()
+			out.Tab = &target.view
+			return out, nil
 		}
 	}
 	reason := CloseByAgent
 	if a.Kind == ActorHuman {
 		reason = CloseByUser
 	}
-	return m.commitCloseLocked(ctx, a, &target, reason)
+	return m.commitCloseLocked(ctx, a, &target, reason, mode == closeWindow)
+}
+
+// A repeated manual close is idempotent. A window can only restore its own close.
+func (m *Manager) missingCloseLocked(ctx context.Context, a Actor, id string, mode closeMode) (CloseResult, error) {
+	recent := mode != closeWindow && m.closeReasonLocked(a, id) != ""
+	m.mu.Unlock()
+	out := CloseResult{TabID: id}
+	if mode == closeWindow {
+		return out, nil
+	}
+	if recent && a.Kind != ActorApp {
+		out.Closed = true
+		return out, nil
+	}
+	return m.closedResult(ctx, a, id)
 }
 
 func (m *Manager) closedResult(ctx context.Context, a Actor, id string) (CloseResult, error) {
@@ -168,6 +223,7 @@ func (m *Manager) commitCloseLocked(
 	a Actor,
 	target *closeTarget,
 	reason CloseReason,
+	windowClose bool,
 ) (CloseResult, error) {
 	id := target.view.TabID
 	out := CloseResult{TabID: id}
@@ -180,7 +236,7 @@ func (m *Manager) commitCloseLocked(
 	m.cleanup.Add(1)
 	m.mu.Unlock()
 	defer m.cleanup.Done()
-	stored, err := m.storeClose(ctx, a, target, reason)
+	stored, applied, err := m.storeClose(ctx, a, target, reason)
 	m.mu.Lock()
 	release()
 	if err != nil || !stored {
@@ -194,6 +250,9 @@ func (m *Manager) commitCloseLocked(
 				return out, readErr
 			}
 			if current.view.TabID == "" {
+				if windowClose {
+					return out, nil
+				}
 				return m.closedResult(ctx, a, id)
 			}
 			out.Tab = &current.view
@@ -225,7 +284,8 @@ func (m *Manager) commitCloseLocked(
 	m.publishCatalog(CatalogEvent{Kind: catalogRemoved, ProfileID: a.ProfileID, WorkspaceID: a.WorkspaceID,
 		TabID: id, HomeSessionID: target.view.HomeSessionID, Reason: reason})
 	m.mu.Unlock()
-	out.Closed = true
+	// Only the window that committed this close can restore the page.
+	out.Closed = !windowClose || applied
 	target.tab = t
 	return out, m.finishClose(ctx, a, target, reason, children)
 }
@@ -278,39 +338,41 @@ func (m *Manager) finishClose(
 	return err
 }
 
-func (m *Manager) storeClose(ctx context.Context, a Actor, target *closeTarget, reason CloseReason) (bool, error) {
+func (m *Manager) storeClose(
+	ctx context.Context, a Actor, target *closeTarget, reason CloseReason,
+) (stored, applied bool, err error) {
 	if target.private {
-		return true, nil
+		return true, true, nil
 	}
 	if target.ready && target.tab != nil && !target.unloading {
 		if err := m.flushHistory(ctx, target.tab); err != nil && !errors.Is(err, sql.ErrNoRows) {
-			return false, err
+			return false, false, err
 		}
 	}
 	db, _, err := m.storage(ctx, a)
 	if err != nil {
-		return false, err
+		return false, false, err
 	}
 	var row workspacedb.BrowserTab
 	if target.opening && target.tab.restore == nil {
 		tab, err := openingRow(target)
 		if err != nil {
-			return false, err
+			return false, false, err
 		}
 		row, err = db.CloseOpeningBrowserTab(ctx, tab, string(reason))
 		if err != nil {
-			return false, err
+			return false, false, err
 		}
 	} else {
 		row, err = db.CloseBrowserTabLife(ctx, a.ProfileID, target.view.TabID, max(1, target.view.Life), string(reason))
 		if target.ready && errors.Is(err, sql.ErrNoRows) {
-			return true, nil
+			return true, false, nil
 		}
 		if err != nil {
-			return false, err
+			return false, false, err
 		}
 	}
-	return row.Closed, nil
+	return row.Closed, row.CloseApplied, nil
 }
 
 func openingRow(target *closeTarget) (workspacedb.BrowserTab, error) {

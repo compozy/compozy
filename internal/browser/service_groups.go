@@ -99,6 +99,9 @@ func (m *Manager) planUpdateLocked(ctx context.Context, a Actor, id string, r Up
 	}
 	target := tabUpdate{view: &v, previousMute: v.Muted}
 	if r.Pinned != nil {
+		if t := m.tabs[id]; *r.Pinned && t != nil && t.windowCloseCommitted() {
+			return nil, denied()
+		}
 		v.Pinned = *r.Pinned
 	}
 	if r.Muted != nil {

@@ -400,6 +400,7 @@ type TabOrigin struct {
 
 // TabPage is a daemon API value.
 type TabPage struct {
+	WindowClose   bool          `json:"window_close,omitempty"`
 	Awake         int           `json:"awake"`
 	AgentsActive  int           `json:"agents_active"`
 	Audible       int           `json:"audible"`

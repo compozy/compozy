@@ -272,7 +272,13 @@ vi.mock("@/systems/loops/adapters/loop-run-reads-api", async importOriginal => (
 }));
 
 import { Route as AppRoute } from "../../_app";
-import { ensureRouteQueryData } from "../-route-preload";
+import { browserApi } from "@/systems/browser/adapters/browser-api";
+import { browserQueries } from "@/systems/browser/queries";
+import {
+  browserStatusFixture,
+  browserTabPageFixture,
+} from "@/systems/browser/mocks/browser-wire-fixtures";
+import { ensureRouteQueryData, preloadBrowserRoute } from "../-route-preload";
 import { Route as AgentDetailRoute } from "../agents.$name.index";
 import { Route as AgentPageRoute } from "../agents.$name.$page";
 import { Route as AgentsRoute } from "../agents.index";
@@ -1114,6 +1120,28 @@ describe("route query preloading", () => {
       }
       unmount();
       queryClient.clear();
+    }
+  );
+
+  it.each(["global", "@user", workspace.id])(
+    "Should reuse the Browser Start list for %s",
+    async workspaceId => {
+      const client = createQueryClient();
+      const scope = { workspaceId, profile: readActingProfile(client) };
+      const status = vi.spyOn(browserApi, "status").mockResolvedValue(browserStatusFixture());
+      const list = vi.spyOn(browserApi, "list").mockResolvedValue(browserTabPageFixture());
+      try {
+        await preloadBrowserRoute(client, workspaceId);
+        await client.ensureInfiniteQueryData(browserQueries.tabs(scope, ""));
+        expect(list).toHaveBeenCalledTimes(1);
+        expect(list.mock.calls[0]?.[1]).toMatchObject({ session_id: "" });
+        expect(status).toHaveBeenCalledTimes(1);
+        expect(client.getQueryState(browserQueries.tabs(scope).queryKey)).toBeUndefined();
+      } finally {
+        list.mockRestore();
+        status.mockRestore();
+        client.clear();
+      }
     }
   );
 

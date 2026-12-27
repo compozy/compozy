@@ -763,12 +763,47 @@ func TestRelay(t *testing.T) {
 		}
 		must(t, r.Close())
 	})
+	t.Run("Should keep a burst of page requests in order until the subscriber runs", func(t *testing.T) {
+		t.Parallel()
+		r, socket := connect(t, &Hub{})
+		d := attach(t, r, socket)
+		events, err := d.SubscribeEvents(t.Context())
+		must(t, err)
+		methods := []string{"Network.requestWillBeSent", "Network.responseReceived", "Network.loadingFinished"}
+		payload := func(i int) json.RawMessage { return json.RawMessage(`{"requestId":"` + strconv.Itoa(i) + `"}`) }
+		for i := range 50 {
+			for _, method := range methods {
+				must(
+					t,
+					send(
+						t,
+						r,
+						&Envelope{Type: "cdp_event", TabID: "tab", DriverGen: 1, Method: method, Params: payload(i)},
+					),
+				)
+			}
+		}
+		if got := len(events); got != 50*len(methods) {
+			t.Fatalf("received %d events for 50 page requests", got)
+		}
+		for i := range 50 {
+			for _, method := range methods {
+				if event := <-events; event.Method != method || string(event.Params) != string(payload(i)) {
+					t.Fatalf("received %s %s, want %s %s", event.Method, event.Params, method, payload(i))
+				}
+			}
+		}
+	})
 	t.Run("Should reserve event capacity and isolate a stalled subscriber", func(t *testing.T) {
 		t.Parallel()
-		r, s := connect(t, &Hub{})
+		hub := &Hub{EventCapacity: 48}
+		r, s := connect(t, hub)
 		d := attach(t, r, s)
 		events, err := d.SubscribeEvents(t.Context())
 		must(t, err)
+		if cap(events) != hub.EventCapacity {
+			t.Fatalf("Subscriber capacity = %d, want %d.", cap(events), hub.EventCapacity)
+		}
 		event := Envelope{Type: "cdp_event", TabID: "tab", DriverGen: 1, Method: "Network.dataReceived"}
 		for range 2 * cap(events) {
 			must(t, send(t, r, &event))

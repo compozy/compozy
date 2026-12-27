@@ -36,6 +36,7 @@ type Driver struct {
 	documents               map[string]document
 	closed                  bool
 	droppedTelemetry        uint64
+	eventCapacity           int
 }
 
 type attachment struct {
@@ -219,7 +220,7 @@ func (d *Driver) SubscribeEvents(ctx context.Context) (<-chan cdp.Event, error) 
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
-	ch := make(chan cdp.Event, 256)
+	ch := make(chan cdp.Event, driver.EventCapacity(d.eventCapacity))
 	d.subscribers[ch] = struct{}{}
 	context.AfterFunc(ctx, func() {
 		d.mu.Lock()

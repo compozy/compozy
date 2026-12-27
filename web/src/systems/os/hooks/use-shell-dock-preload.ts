@@ -6,12 +6,13 @@ import { preloadSessionEntry } from "@/systems/session";
 import { useActiveWorkspace } from "@/systems/workspace";
 
 import { getOsApp, preloadOsAppCode } from "../lib/app-registry";
+import { desktopBrowserHome } from "../lib/browser-window-identity";
 import type { DockPreload } from "./use-desktop-dock";
 
 /** Warms an app's code and first read on rail intent, within the current profile lens. */
 export function useShellDockPreload(): DockPreload {
   const queryClient = useQueryClient();
-  const { runtimeWorkspaceId, pending } = useActiveWorkspace();
+  const { runtimeWorkspaceId, desktopWorkspaceId, pending } = useActiveWorkspace();
   const { key: profileKey } = useProfileReadScope();
   return useCallback<DockPreload>(
     (appId, session) => {
@@ -21,10 +22,14 @@ export function useShellDockPreload(): DockPreload {
         reads.push(preloadSessionEntry(queryClient, session));
       } else {
         const preload = getOsApp(appId).preload;
-        if (preload) reads.push(preload(queryClient, { workspaceId: runtimeWorkspaceId }));
+        const workspaceId =
+          appId === "browser"
+            ? (desktopBrowserHome(desktopWorkspaceId)?.workspaceId ?? null)
+            : runtimeWorkspaceId;
+        if (preload) reads.push(preload(queryClient, { workspaceId }));
       }
       return Promise.allSettled(reads);
     },
-    [pending, profileKey, queryClient, runtimeWorkspaceId]
+    [desktopWorkspaceId, pending, profileKey, queryClient, runtimeWorkspaceId]
   );
 }

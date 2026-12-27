@@ -93,6 +93,8 @@ export interface OsOpenTarget {
   instanceKey?: string;
   /** The live instance to use when more than one has this identity. */
   windowId?: string;
+  /** A reserved ID for a new window. Focus and conflict recovery keep the existing window's ID. */
+  newWindowId?: string;
   route?: OsWindowRoute;
   /** Open as a new tab right after the tab holding this window. */
   afterWindowId?: string;
