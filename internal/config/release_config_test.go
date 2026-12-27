@@ -1944,12 +1944,20 @@ func TestDesktopReleaseSupportScripts(t *testing.T) {
 	for _, tc := range []struct {
 		name, designated string
 		satisfies        bool
+		signer           string
 		wantError        string
 	}{
-		{"Should accept the exact bridge requirement on a matching app", "bridge", true, ""},
-		{"Should reject a single-team requirement", "old", true, wrongRequirement},
-		{"Should reject an extra alternative after the bridge requirement", "bridge or true", true, wrongRequirement},
-		{"Should reject an app that fails its own requirement", "bridge", false, "fixture: code failed to satisfy"},
+		{"Should accept the exact bridge requirement on a matching app", "bridge", true, "B652LX5VLB", ""},
+		{"Should reject a single-team requirement", "old", true, "B652LX5VLB", wrongRequirement},
+		{"Should reject an extra alternative after the bridge requirement", "bridge or true", true, "B652LX5VLB", wrongRequirement},
+		{
+			"Should reject an app that fails its own requirement",
+			"bridge", false, "B652LX5VLB", "fixture: code failed to satisfy",
+		},
+		{
+			"Should reject a bridge that another team signed",
+			"bridge", true, "2TRP2P2Q2A", "fixture: the signer is 2TRP2P2Q2A",
+		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
@@ -1966,6 +1974,9 @@ elif [[ " $* " == *" -R=bridge "* ]]; then
     echo "fixture: code failed to satisfy the requirement" >&2
     exit 3
   fi
+elif [[ " $* " == *" -R=certificate leaf[subject.OU] = "* && " $* " != *"\"${SIGNER}\""* ]]; then
+  echo "fixture: the signer is ${SIGNER}" >&2
+  exit 3
 fi
 `,
 			} {
@@ -1976,7 +1987,7 @@ fi
 			cmd := exec.CommandContext(t.Context(), "bash", "desktop/scripts/verify-mac-bridge.sh", "CompozyOS.app")
 			cmd.Dir = root
 			cmd.Env = append(os.Environ(), "PATH="+bin+string(os.PathListSeparator)+os.Getenv("PATH"),
-				"DR="+tc.designated, "SATISFIES="+strconv.FormatBool(tc.satisfies))
+				"DR="+tc.designated, "SATISFIES="+strconv.FormatBool(tc.satisfies), "SIGNER="+tc.signer)
 			output, err := cmd.CombinedOutput()
 			if (err != nil) != (tc.wantError != "") || !strings.Contains(string(output), tc.wantError) {
 				t.Fatalf("bridge check: %v, output %s, want error %q", err, output, tc.wantError)
