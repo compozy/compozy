@@ -65,6 +65,10 @@ Integrated Browser · US-007, US-009, US-010 · E2E-004, E2E-005
     Verify that the pinned page stays open. Repeat with a hidden window and pin the page from another client.
     Close a window before the last part of the list loads. Verify that all eligible pages close.
     Interrupt the list request. Verify that all pages remain open and that Browser shows one error.
+    Delay the list for a hidden window. Open and close another view of the same Browser before the response.
+    Verify that both pages stay open. Repeat on a different computer. Verify that the original close continues.
+    Delay the first page close. Open and close another view of the same Browser.
+    Release the first response. Verify that the second page stays open.
     Delay the list beyond one second. Verify that a second window can close and that the original pages remain open.
     Pin the page with the prompt. Select **Leave**. Verify that the original page and its unsaved form text remain.
     Pin a popup that shares its opener's driver. Close the window. Verify that the popup and its opener remain.
@@ -127,7 +131,10 @@ Integrated Browser · US-007, US-009, US-010 · E2E-004, E2E-005
     - Drop the response after the daemon reopens a page. Repeat the shortcut. Verify that it selects the restored page.
       Repeat after another client closes and reopens that page again. Verify that the shortcut leaves the later page alone.
     - Close the restored page from another client during the retry list read. Verify that the shortcut does not select it.
+    - Retry a page in the last slot of a full batch. Insert a lower tab ID before the second read.
+      Verify that Browser uses the new cursor and selects the original page in the next batch.
     - Close the last page with the keyboard on an older computer without guarded closes. Verify that only the layout returns.
+      Open **All tabs**. Select the page under **Recently closed**. Verify that the correct page returns.
     - Let another client close the last page first. Verify that the shortcut restores only the window.
     - Close two pages. Make one close fail. Verify that the shortcut restores the page that closed.
     - Close a personal page on another client. Verify that Reopen still selects the page that closed with this window.

@@ -21,7 +21,10 @@ import { GLOBAL_DESKTOP_WORKSPACE_ID } from "@/systems/workspace";
 
 import { useDesktop } from "../../../hooks/use-desktop";
 import { useOsShell } from "../../../hooks/use-os-shell";
-import { registerBrowserWindowCommands } from "../../../lib/browser-window-commands";
+import {
+  registerBrowserWindowCommands,
+  type BeginCloseWatch,
+} from "../../../lib/browser-window-commands";
 import {
   BROWSER_JOURNAL_PATH,
   browserHomeKey,
@@ -257,7 +260,7 @@ export function useBrowserWindowTabs({
     else select(next.tab_id);
   }
 
-  const onWindowClose = useEffectEvent(async (closed: Promise<boolean>) => {
+  const onWindowClose = useEffectEvent(async (closed: Promise<boolean>, begin: BeginCloseWatch) => {
     // The last-page shortcut already owns its close. A session keeps its pages for the agent.
     if (
       leaving.current ||
@@ -267,6 +270,7 @@ export function useBrowserWindowTabs({
       home.workspaceId === GLOBAL_DESKTOP_WORKSPACE_ID
     )
       return;
+    const watch = begin();
     const pages = [...tabs];
     if (activeTabId && !order.includes(activeTabId)) {
       const active = cachedBrowserTab(client, scope, activeTabId);
@@ -281,6 +285,7 @@ export function useBrowserWindowTabs({
     const stillClosed = () => {
       const state = manager.getState();
       return (
+        watch.current() &&
         (state.client?.workspaceId ?? null) === partition &&
         browserHomeWindows(state.windows, partition, home).every(view => view.id === promptWindow)
       );
@@ -299,6 +304,7 @@ export function useBrowserWindowTabs({
       closed,
       tabId => {
         const newWindowId = randomOsWindowId();
+        watch.reservePrompt(newWindowId);
         opening = coordinator
           .userOpen({ app: "browser", route: browserHomeRoute(home, tabId), newWindowId })
           .then(id => {
@@ -337,7 +343,7 @@ export function useBrowserWindowTabs({
     return registerBrowserWindowCommands(windowId, {
       newPage: () => onNewPage(),
       closePage: () => onClosePage(),
-      closeWithWindow: closed => onWindowClose(closed),
+      closeWithWindow: (closed, beginWatch) => onWindowClose(closed, beginWatch),
       reopenPage: () => onReopenPage(),
     });
   }, [journal, windowId]);

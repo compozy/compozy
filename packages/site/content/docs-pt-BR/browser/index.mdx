@@ -99,7 +99,8 @@ Ao fechar a última janela do Navegador de um workspace, você também fecha sua
 O Navegador aguarda a resposta de cada página. Se a conexão falhar, as abas seguintes permanecem abertas.
 Se uma página pedir confirmação, selecione **Ficar** para manter essa aba e as seguintes abertas.
 Selecione **Sair** para continuar fechando as abas.
-Se você abrir outra janela do mesmo Navegador durante a confirmação, **Sair** fecha apenas a aba que pediu confirmação.
+Abrir outra janela do mesmo Navegador interrompe o fechamento automático das abas seguintes, mesmo que você feche essa janela logo depois.
+Se você abrir outra janela durante a confirmação, **Sair** fecha apenas a aba que pediu confirmação.
 Abas de sessões, de agentes, fixadas, com monitor ativo ou com solicitação de login continuam abertas.
 Se um popup depender da página que o abriu, o Navegador também mantém essa página aberta.
 Fechar a tela inicial de **Todos os projetos** mantém abertas as abas de cada projeto e do Usuário.
@@ -116,6 +117,8 @@ Clique com o botão direito em uma aba e selecione **Reabrir aba fechada**.
 O Navegador recupera a última aba fechada que ainda pode reabrir.
 Você também pode pressionar Cmd+Shift+T no macOS ou Ctrl+Shift+T no Windows e no Linux.
 O atalho recupera a janela e a última aba que ela fechou e que ainda pode reabrir.
+Com um daemon antigo, o atalho pode recuperar apenas a janela depois que você fecha a última aba.
+Abra **Todas as abas** e selecione a página salva em **Fechadas recentemente**.
 Se a solicitação falhar, pressione o atalho de novo para recuperar a mesma aba.
 Se você selecionar outra aba durante a recuperação, o Navegador mantém sua seleção.
 O Navegador não salva abas privadas. A janela volta sem recuperar uma aba anterior no lugar da aba privada.

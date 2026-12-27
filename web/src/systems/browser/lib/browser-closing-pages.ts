@@ -57,7 +57,12 @@ export async function readWindowPages(
         // Reread the matching batch. A detail GET would wake a dormant guest before selection.
         const current = await browserApi.list(scope, filters, signal);
         signal.throwIfAborted();
-        return current.window_close ? (current.tabs ?? []) : null;
+        if (current.window_close !== true) return null;
+        const match = current.tabs?.find(tab => tab.tab_id === recoverId);
+        if (match) return [match];
+        // A new lower ID can move the target past this batch. Only the fresh cursor still applies.
+        cursor = current.next_cursor ?? "";
+        continue;
       }
     } else {
       for (const tab of page.tabs ?? []) pages.set(tab.tab_id, tab);

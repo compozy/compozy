@@ -1,5 +1,5 @@
 import { browserWindowsStore } from "../stores/browser-windows-store";
-import { browserWindowCommands } from "./browser-window-commands";
+import { browserWindowCommands, type BeginCloseWatch } from "./browser-window-commands";
 import { browserWindowInstanceKey, isBrowserHomeRoute } from "./browser-window-identity";
 import type { OsWindow } from "./os-types";
 import type { WindowCloseGuard, WindowCloseSettled } from "./window-close-targets";
@@ -11,7 +11,16 @@ import type { WindowCloseGuard, WindowCloseSettled } from "./window-close-target
 export function browserWindowCloseMemory(read: {
   windows: () => Readonly<Record<string, OsWindow>>;
   partition: () => string | null;
-}): { guard: WindowCloseGuard; settled: WindowCloseSettled } {
+}): {
+  guard: WindowCloseGuard;
+  settled: WindowCloseSettled;
+  observe(
+    windows: Readonly<Record<string, OsWindow>>,
+    previous: Readonly<Record<string, OsWindow>>
+  ): void;
+  dispose(): void;
+} {
+  const watches = new Map<string, { promptId?: string }>();
   let closing: readonly OsWindow[] = [];
   const pending = new Map<string, (last: boolean) => void>();
   let at = 0;
@@ -19,7 +28,36 @@ export function browserWindowCloseMemory(read: {
     window.app === "browser" && isBrowserHomeRoute(window.route)
       ? browserWindowInstanceKey(window.route, read.partition())
       : null;
+  function beginWatch(key: string): ReturnType<BeginCloseWatch> {
+    const watch: { promptId?: string } = {};
+    watches.set(key, watch);
+    return {
+      current: () => watches.get(key) === watch,
+      reservePrompt: id => {
+        watch.promptId = id;
+      },
+    };
+  }
   return {
+    observe(windows, previous) {
+      if (!watches.size || windows === previous) return;
+      for (const window of Object.values(windows)) {
+        const prior = previous[window.id];
+        if (window.app !== "browser" || (prior?.app === window.app && prior.route === window.route))
+          continue;
+        const key = browserOf(window);
+        if (!key) continue;
+        const watch = watches.get(key);
+        if (!watch) continue;
+        if (prior && browserOf(prior) === key) continue;
+        // Consume the exception once. A later Reopen can reuse the same window ID.
+        if (window.id === watch.promptId) delete watch.promptId;
+        else watches.delete(key);
+      }
+    },
+    dispose() {
+      watches.clear();
+    },
     guard: async targets => {
       closing = targets;
       at = Date.now();
@@ -33,7 +71,8 @@ export function browserWindowCloseMemory(read: {
           close(
             new Promise<boolean>(resolve => {
               pending.set(key, resolve);
-            })
+            }),
+            () => beginWatch(key)
           )
         );
       }
@@ -48,7 +87,11 @@ export function browserWindowCloseMemory(read: {
       const open = new Set(
         Object.values(read.windows()).map(window => (ids.has(window.id) ? null : browserOf(window)))
       );
-      for (const [key, resolve] of pending) resolve(closed && !open.has(key));
+      for (const [key, resolve] of pending) {
+        const last = closed && !open.has(key);
+        if (!last) watches.delete(key);
+        resolve(last);
+      }
       pending.clear();
       if (!closed) return;
       browserWindowsStore.trigger.windowsClosed({

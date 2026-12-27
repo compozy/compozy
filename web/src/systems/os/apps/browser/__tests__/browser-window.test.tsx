@@ -1016,6 +1016,7 @@ describe("Closing Browser pages (UT-026)", () => {
     second = { ...page, tab_id: "brw_2", life, position: 2 };
   });
 
+  let showView: (id: string, computer?: string) => () => void;
   async function closeView(another = false) {
     const window: OsWindow = {
       id: "browser",
@@ -1033,6 +1034,12 @@ describe("Closing Browser pages (UT-026)", () => {
     };
     const views: Record<string, OsWindow> = another ? { other: { ...window, id: "other" } } : {};
     const memory = browserWindowCloseMemory({ windows: () => views, partition: () => "ws_a" });
+    showView = (id, computer = home.computer) => {
+      const view = { ...window, id, route: { ...window.route, search: { ...home, computer } } };
+      const next = { ...views, [id]: view };
+      memory.observe(next, views);
+      return () => memory.observe(views, next);
+    };
     await memory.guard([window], () => true);
     return (closed: boolean) => act(async () => memory.settled(closed));
   }
@@ -1155,6 +1162,39 @@ describe("Closing Browser pages (UT-026)", () => {
     await act(async () => reply.resolve(browserTabPageFixture([first, second])));
     expect(closeTab).not.toHaveBeenCalled();
     expect(pages()).toEqual(["brw_1", "brw_2"]);
+  });
+
+  it.each([
+    { computer: "remote-a", expected: 0 },
+    { computer: "remote-b", expected: 2 },
+  ])(
+    "remembers a brief view on $computer during a hidden close",
+    async ({ computer, expected }) => {
+      const { closeTab, list, present } = await openPages([first, second], { fresh: true });
+      present({ shown: false });
+      const reply = createDeferred<ReturnType<typeof browserTabPageFixture>>();
+      list.mockReturnValueOnce(reply.promise);
+      const closing = closeView();
+      const hide = showView("next", computer);
+      hide();
+      reply.resolve(browserTabPageFixture([first, second]));
+      const settle = await closing;
+      await settle(true);
+      expect(closeTab).toHaveBeenCalledTimes(expected);
+    }
+  );
+
+  it("stops before the second close even when the new view has already closed", async () => {
+    const { closeTab } = await openPages([first, second]);
+    const response = createDeferred<undefined>();
+    closeTab.mockReturnValueOnce(response.promise);
+    const settle = await closeView();
+    await settle(true);
+    await waitFor(() => expect(closeTab).toHaveBeenCalledOnce());
+    const hide = showView("next");
+    hide();
+    await act(async () => response.resolve(undefined));
+    expect(closeTab).toHaveBeenCalledOnce();
   });
 
   it("releases a hidden window when the list deadline expires and keeps its pages", async () => {
@@ -1372,19 +1412,26 @@ describe("Closing Browser pages (UT-026)", () => {
   });
 
   it.each([
-    { result: "the recovered page", advance: 2, session: "", select: true, removed: false },
+    { result: "the recovered page", advance: 2, session: "", select: true, reread: "same" },
+    {
+      result: "a page shifted into the next batch",
+      advance: 2,
+      session: "",
+      select: true,
+      reread: "shifted",
+    },
     {
       result: "a page closed during pagination",
       advance: 2,
       session: "",
       select: false,
-      removed: true,
+      reread: "gone",
     },
-    { result: "a later lifetime", advance: 4, session: "", select: false, removed: false },
-    { result: "a different session", advance: 2, session: "other", select: false, removed: false },
+    { result: "a later lifetime", advance: 4, session: "", select: false, reread: "same" },
+    { result: "a different session", advance: 2, session: "other", select: false, reread: "same" },
   ])(
     "checks $result after losing a Reopen response",
-    async ({ advance, session, select, removed }) => {
+    async ({ advance, session, select, reread }) => {
       const { list, reopenClosed, current, unmountWindow } = await openPages([first]);
       const failure = vi.spyOn(toast, "error").mockReturnValue("failure");
       const reopen = vi
@@ -1397,16 +1444,30 @@ describe("Closing Browser pages (UT-026)", () => {
       await waitFor(() => expect(failure).toHaveBeenCalledOnce());
       await waitFor(() => expect(browserWindowsStore.getSnapshot().context.restoring).toBeNull());
       const returned = { ...first, life: life + advance, home_session_id: session };
+      const shifted = reread === "shifted";
       list
         .mockResolvedValueOnce(browserTabPageFixture([second], { next_cursor: "next" }))
         .mockResolvedValueOnce(browserTabPageFixture([returned], { next_cursor: "later" }))
-        .mockResolvedValueOnce(browserTabPageFixture(removed ? [] : [returned]));
+        .mockResolvedValueOnce(
+          browserTabPageFixture(reread === "same" ? [returned] : [], {
+            next_cursor: shifted ? "shifted" : "",
+          })
+        );
+      if (shifted) {
+        list
+          .mockResolvedValueOnce(browserTabPageFixture([returned]))
+          .mockResolvedValueOnce(browserTabPageFixture([returned]));
+      }
       await act(async () => reopenClosed(null));
       await waitFor(() => expect(browserWindowsStore.getSnapshot().context.restoring).toBeNull());
       expect(reopen).toHaveBeenCalledTimes(2);
       expect(harness.reopenWindow).toHaveBeenCalledOnce();
       expect(list.mock.calls.filter(([, filters]) => filters?.cursor === "next")).toHaveLength(2);
       expect(list.mock.calls.some(([, filters]) => filters?.cursor === "later")).toBe(false);
+      if (shifted)
+        expect(list.mock.calls.filter(([, filters]) => filters?.cursor === "shifted")).toHaveLength(
+          2
+        );
       if (select) {
         expect(harness.navigate).toHaveBeenCalledExactlyOnceWith(
           "browser",
@@ -1586,6 +1647,7 @@ describe("Closing Browser pages (UT-026)", () => {
       route: { pathname: "/browser/brw_1", search: home },
     };
     harness.windows[prompt.id] = prompt;
+    showView(prompt.id);
     if (view === "split") harness.windows.other = { ...prompt, id: "other" };
     const added = { ...third, tab_id: "brw_4", position: 4 };
     list.mockResolvedValue(browserTabPageFixture([second, { ...third, pinned: true }, added]));

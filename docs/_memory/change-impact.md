@@ -19,12 +19,15 @@
   After a failed restore, the shortcut retries the same page ID and lifetime in the prompt window after Stay or Leave.
   A successful close through Retry updates the original window's recovery target.
   Only the window ID reserved for this prompt allows Leave to close other pages after a conflict.
+  A new view of the same Browser stops further automatic closes even if that view closes before the next response.
   A guarded close returns `closed: false` without a tab if another client already closed the page.
   Reopen keeps the page ID and lifetime if the Window Manager refuses the command or restores another window.
   If another client restores the original window first, Retry uses it without a second window command.
   The shortcut retries a failed page request without consuming another window from history.
   After a lost Reopen reply, Retry reads the matching catalog page again before it selects a tab.
-  It checks the ID, lifetime and Browser home. Older computers without lifetime support restore only the layout.
+  If the tab moves to the next batch, Retry follows the new cursor. It checks the ID, lifetime and Browser home.
+  Older computers without lifetime support restore only the layout. The latest closed page can belong to another client.
+  The operator can select the saved page under **All tabs** > **Recently closed**.
   After a lost Leave reply, closed history can confirm the page for Reopen. Other pages stay open.
   A journal warning after a committed close appears in the operator's language without a retry action.
   Reopen accepts an optional `life` parameter. It identifies the tab lifetime immediately before the close.
