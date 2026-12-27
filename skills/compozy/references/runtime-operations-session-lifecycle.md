@@ -213,3 +213,14 @@ archive marker. Use `session list --archived` for only archived sessions or
 `session list --include-archived` for both catalog sections. `compozy session remove`
 is destructive: it stops an active runtime when necessary, then removes the catalog row and persisted
 session directory. Use removal only when the operator intends to discard that history.
+
+## Session Surface Replay Bounds
+
+`[session.surface]` sets `replay_page_size` (default `500`, between `10` and `10000`). It bounds the
+durable A2UI surface replay: the daemon reads the `session.surface` events in pages, folds them and
+validates the committed result. The read limit and the termination check read the same value, so a
+replay never stops early nor loops on a full page. The path is agent-mutable and restart-required;
+set it with `compozy config set session.surface.replay_page_size 500`, `compozy__config_set`, or
+edit the global `config.toml`. The key is global-only: the replay reads the daemon's global value,
+so a workspace-scope write is rejected and a workspace overlay that sets it fails to load. An invalid
+value fails validation with `session.surface.replay_page_size must be between 10 and 10000`.

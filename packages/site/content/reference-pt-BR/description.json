@@ -1556,5 +1556,6 @@
     "Go execution trace or gzip-compressed pprof protobuf": "Trace de execução do Go ou protobuf do pprof compactado com gzip",
     "Invalid performance batch": "Lote de desempenho inválido",
     "Sign in required": "É necessário entrar na conta",
-    "profile_busy: CPU, trace or contention capture already active": "profile_busy. Já existe uma captura de CPU, trace ou contenção em andamento"
+    "profile_busy: CPU, trace or contention capture already active": "profile_busy. Já existe uma captura de CPU, trace ou contenção em andamento",
+  "Surface id": "Identificador da superfície"
 }

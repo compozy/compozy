@@ -22,31 +22,7 @@ func (n *daemonNativeTools) bindings() map[toolspkg.ToolID]nativeToolBinding {
 	addNativeToolBindings(bindings, n.clarifyToolBindings(availability.clarify))
 	addNativeToolBindings(bindings, n.uiToolBindings(availability.uiSurfaces))
 	addNativeToolBindings(bindings, n.skillToolBindings(availability.skills))
-	addNativeToolBindings(
-		bindings,
-		n.sessionToolBindings(availability.sessions, availability.sessionCatalog, availability.sessionRuntime),
-	)
-	addNativeToolBindings(bindings, n.sessionComputerMoveToolBindings(availability.sessionCatalog))
-	addNativeToolBindings(bindings, n.sessionPanelBindings())
-	addNativeToolBindings(bindings, n.sessionToolGrantBindings())
-	addNativeToolBindings(bindings, n.sessionLaterToolBindings(availability.sessionCatalog))
-	addNativeToolBindings(bindings, n.sessionWorktreeToolBindings())
-	addNativeToolBindings(bindings, n.sessionLayoutToolBindings(availability.sessionCatalog))
-	addNativeToolBindings(bindings, n.workspaceLayoutToolBindings(availability.sessionCatalog))
-	addNativeToolBindings(bindings, n.sessionAttentionToolBindings(availability.notifications))
-	addNativeToolBindings(bindings, n.sessionMonitorToolBindings(availability.sessionMonitors))
-	addNativeToolBindings(bindings, n.sessionProcessToolBindings())
-	addNativeToolBindings(bindings, n.sessionInputToolBindings(availability.sessions))
-	addNativeToolBindings(bindings, n.sessionNavigationToolBindings(availability.sessions, availability.sessionCatalog))
-	addNativeToolBindings(
-		bindings,
-		n.sessionOrchestrationToolBindings(
-			availability.sessionOrchestration,
-			availability.sessionWait,
-			availability.sessionSpawn,
-			availability.sessionClarifyAnswer,
-		),
-	)
+	n.addSessionNativeToolBindings(bindings, availability)
 	addNativeToolBindings(
 		bindings,
 		n.authoredContextToolBindings(
@@ -87,6 +63,39 @@ func (n *daemonNativeTools) bindings() map[toolspkg.ToolID]nativeToolBinding {
 	addNativeToolBindings(bindings, n.mcpListToolBindings())
 	addNativeToolBindings(bindings, n.mcpAuthToolBindings(availability.mcpStatus, availability.mcpAuth))
 	return bindings
+}
+
+// addSessionNativeToolBindings registers every tool that acts on one session. The group keeps
+// the session surface of the map readable as the session tool set grows.
+func (n *daemonNativeTools) addSessionNativeToolBindings(
+	bindings map[toolspkg.ToolID]nativeToolBinding,
+	availability nativeToolAvailabilitySet,
+) {
+	addNativeToolBindings(
+		bindings,
+		n.sessionToolBindings(availability.sessions, availability.sessionCatalog, availability.sessionRuntime),
+	)
+	addNativeToolBindings(bindings, n.sessionComputerMoveToolBindings(availability.sessionCatalog))
+	addNativeToolBindings(bindings, n.sessionPanelBindings())
+	addNativeToolBindings(bindings, n.sessionToolGrantBindings())
+	addNativeToolBindings(bindings, n.sessionLaterToolBindings(availability.sessionCatalog))
+	addNativeToolBindings(bindings, n.sessionWorktreeToolBindings())
+	addNativeToolBindings(bindings, n.sessionLayoutToolBindings(availability.sessionCatalog))
+	addNativeToolBindings(bindings, n.workspaceLayoutToolBindings(availability.sessionCatalog))
+	addNativeToolBindings(bindings, n.sessionAttentionToolBindings(availability.notifications))
+	addNativeToolBindings(bindings, n.sessionMonitorToolBindings(availability.sessionMonitors))
+	addNativeToolBindings(bindings, n.sessionProcessToolBindings())
+	addNativeToolBindings(bindings, n.sessionInputToolBindings(availability.sessions))
+	addNativeToolBindings(bindings, n.sessionNavigationToolBindings(availability.sessions, availability.sessionCatalog))
+	addNativeToolBindings(
+		bindings,
+		n.sessionOrchestrationToolBindings(
+			availability.sessionOrchestration,
+			availability.sessionWait,
+			availability.sessionSpawn,
+			availability.sessionClarifyAnswer,
+		),
+	)
 }
 
 func (n *daemonNativeTools) mcpListToolBindings() map[toolspkg.ToolID]nativeToolBinding {
