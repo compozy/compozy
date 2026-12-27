@@ -160,13 +160,7 @@ export function useDesktopChrome(
     recoverClient: rejectedToken => recoverClient.current?.(rejectedToken),
   }));
   useEffect(() => {
-    const browserCloses = browserWindowCloseMemory({
-      windows: () => manager.getState().windows,
-      partition: () => activeWorkspaceId,
-    });
-    const unsubscribe = manager.subscribe((state, previous) => {
-      browserCloses.observe(state.windows, previous.windows);
-    });
+    const browserCloses = browserWindowCloseMemory(manager, activeWorkspaceId);
     // Unsaved edits ask first: keeping them must not leave a terminal already terminated.
     manager.setCloseGuard(
       composeCloseGuards(
@@ -180,7 +174,6 @@ export function useDesktopChrome(
       }
     );
     return () => {
-      unsubscribe();
       browserCloses.dispose();
       unsavedClose.cancel();
       terminalClose.cancel();

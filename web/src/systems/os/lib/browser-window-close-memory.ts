@@ -1,23 +1,24 @@
 import { browserWindowsStore } from "../stores/browser-windows-store";
 import { browserWindowCommands, type BeginCloseWatch } from "./browser-window-commands";
 import { browserWindowInstanceKey, isBrowserHomeRoute } from "./browser-window-identity";
-import type { OsWindow } from "./os-types";
+import type { OsDesktopRuntimeStore, OsWindow } from "./os-types";
 import type { WindowCloseGuard, WindowCloseSettled } from "./window-close-targets";
+
+type WindowView = Pick<OsDesktopRuntimeStore, "windows">;
 
 /**
  * Remembers which Browsers the operator closed in this client, so an agent cannot bring one back
  * in the same turn. Capture the pages before the view unmounts. Only the last view owns their close.
  */
-export function browserWindowCloseMemory(read: {
-  windows: () => Readonly<Record<string, OsWindow>>;
-  partition: () => string | null;
-}): {
+export function browserWindowCloseMemory(
+  manager: {
+    getState(): WindowView;
+    subscribe(listener: (state: WindowView, previous: WindowView) => void): () => void;
+  },
+  partition: string | null
+): {
   guard: WindowCloseGuard;
   settled: WindowCloseSettled;
-  observe(
-    windows: Readonly<Record<string, OsWindow>>,
-    previous: Readonly<Record<string, OsWindow>>
-  ): void;
   dispose(): void;
 } {
   const watches = new Map<string, { promptId?: string }>();
@@ -26,7 +27,7 @@ export function browserWindowCloseMemory(read: {
   let at = 0;
   const browserOf = (window: OsWindow) =>
     window.app === "browser" && isBrowserHomeRoute(window.route)
-      ? browserWindowInstanceKey(window.route, read.partition())
+      ? browserWindowInstanceKey(window.route, partition)
       : null;
   function beginWatch(key: string): ReturnType<BeginCloseWatch> {
     const watch: { promptId?: string } = {};
@@ -38,24 +39,25 @@ export function browserWindowCloseMemory(read: {
       },
     };
   }
+  const unsubscribe = manager.subscribe(({ windows }, { windows: previous }) => {
+    if (!watches.size || windows === previous) return;
+    for (const window of Object.values(windows)) {
+      const prior = previous[window.id];
+      if (window.app !== "browser" || (prior?.app === window.app && prior.route === window.route))
+        continue;
+      const key = browserOf(window);
+      if (!key) continue;
+      const watch = watches.get(key);
+      if (!watch) continue;
+      if (prior && browserOf(prior) === key) continue;
+      // Consume the exception once. A later Reopen can reuse the same window ID.
+      if (window.id === watch.promptId) delete watch.promptId;
+      else watches.delete(key);
+    }
+  });
   return {
-    observe(windows, previous) {
-      if (!watches.size || windows === previous) return;
-      for (const window of Object.values(windows)) {
-        const prior = previous[window.id];
-        if (window.app !== "browser" || (prior?.app === window.app && prior.route === window.route))
-          continue;
-        const key = browserOf(window);
-        if (!key) continue;
-        const watch = watches.get(key);
-        if (!watch) continue;
-        if (prior && browserOf(prior) === key) continue;
-        // Consume the exception once. A later Reopen can reuse the same window ID.
-        if (window.id === watch.promptId) delete watch.promptId;
-        else watches.delete(key);
-      }
-    },
     dispose() {
+      unsubscribe();
       watches.clear();
     },
     guard: async targets => {
@@ -85,7 +87,9 @@ export function browserWindowCloseMemory(read: {
       if (!targets.length) return;
       const ids = new Set(targets.map(window => window.id));
       const open = new Set(
-        Object.values(read.windows()).map(window => (ids.has(window.id) ? null : browserOf(window)))
+        Object.values(manager.getState().windows).map(window =>
+          ids.has(window.id) ? null : browserOf(window)
+        )
       );
       for (const [key, resolve] of pending) {
         const last = closed && !open.has(key);

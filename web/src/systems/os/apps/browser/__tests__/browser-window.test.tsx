@@ -1033,13 +1033,30 @@ describe("Closing Browser pages (UT-026)", () => {
       shown: true,
     };
     const views: Record<string, OsWindow> = another ? { other: { ...window, id: "other" } } : {};
-    const memory = browserWindowCloseMemory({ windows: () => views, partition: () => "ws_a" });
-    showView = (id, computer = home.computer) => {
-      const view = { ...window, id, route: { ...window.route, search: { ...home, computer } } };
-      const next = { ...views, [id]: view };
-      memory.observe(next, views);
-      return () => memory.observe(views, next);
-    };
+    const unsubscribe = vi.fn();
+    const memory = browserWindowCloseMemory(
+      {
+        getState: () => ({ windows: views }),
+        subscribe(observe) {
+          showView = (id, computer = home.computer) => {
+            const view = {
+              ...window,
+              id,
+              route: { ...window.route, search: { ...home, computer } },
+            };
+            const next = { ...views, [id]: view };
+            observe({ windows: next }, { windows: views });
+            return () => observe({ windows: views }, { windows: next });
+          };
+          return unsubscribe;
+        },
+      },
+      "ws_a"
+    );
+    onTestFinished(() => {
+      memory.dispose();
+      expect(unsubscribe).toHaveBeenCalledOnce();
+    });
     await memory.guard([window], () => true);
     return (closed: boolean) => act(async () => memory.settled(closed));
   }
