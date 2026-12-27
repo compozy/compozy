@@ -117,11 +117,14 @@ func (s *service) BootReload(ctx context.Context) (ApplyResult, error) {
 	s.applyMu.Lock()
 	defer s.applyMu.Unlock()
 
-	state, err := s.ensureBootActiveConfigState(ctx)
+	state, layer, err := s.ensureBootActiveConfigState(ctx)
 	if err != nil {
 		return ApplyResult{}, err
 	}
-	desired, err := s.desiredStateForProfile(ctx, activeLayerFromState(&state))
+	// The boot reload reads the same layer the snapshot was initialized with: an unresolved
+	// layer keeps its journaled directory instead of falling back to the profile's current
+	// name, which would silently drop the profile's overrides from the reconciled snapshot.
+	desired, err := s.desiredStateForProfile(ctx, layer)
 	if err != nil {
 		return ApplyResult{}, err
 	}
@@ -271,15 +274,7 @@ func (s *service) pendingReloadResult(
 	desired *desiredConfigState,
 	warnings []string,
 ) (ApplyResult, error) {
-	projection := activeProjection{
-		global:         state.global,
-		globalHash:     state.globalHash,
-		reconciled:     state.reconciled,
-		reconciledHash: state.reconciledHash,
-		view:           state.config,
-		viewHash:       state.hash,
-		profileName:    state.profileName,
-	}
+	projection := unchangedActiveProjection(state)
 	record, plan, err := s.persistRuntimeApply(
 		ctx, state, desired.viewHash, &projection, lifecycle.RestartRequired, false, "", "",
 	)

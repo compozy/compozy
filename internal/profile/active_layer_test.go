@@ -106,6 +106,63 @@ func TestActiveProfileLayerReportsUnresolvedLayer(t *testing.T) {
 		}
 	})
 
+	t.Run(
+		"Should report the layer as resolved when the interrupted rename already moved the directory",
+		func(t *testing.T) {
+			t.Parallel()
+
+			manager, database, home := newTestManager(t)
+			ctx := t.Context()
+
+			created, err := manager.Create(ctx, CreateInput{Name: "growth"})
+			if err != nil {
+				t.Fatalf("Create() error = %v", err)
+			}
+			if err := manager.PutSelection(ctx, Selection{
+				Lens: SelectionLensGlobal, ProfileID: created.ID,
+			}); err != nil {
+				t.Fatalf("PutSelection() error = %v", err)
+			}
+			plan, err := manager.PrepareRename(ctx, created.Name, "expansion")
+			if err != nil {
+				t.Fatalf("PrepareRename() error = %v", err)
+			}
+			if _, err := manager.Rename(ctx, created.Name, RenameOptions{
+				NewName: "expansion", PlanRevision: plan.Revision, Repos: RepoChoice{None: true},
+			}); err != nil {
+				t.Fatalf("Rename() error = %v", err)
+			}
+			// The crash window after the directory move: the step moved the layer to the new
+			// directory but still waits for its secret-reference rewrite to complete.
+			now := formatTimestamp(time.Now())
+			if _, err := database.DB().ExecContext(ctx, `
+			UPDATE profile_lifecycle_ops SET status = 'applied', completed_at = NULL, updated_at = ?
+			WHERE profile_id = ? AND kind = 'rename'`, now, created.ID); err != nil {
+				t.Fatalf("reset lifecycle operation error = %v", err)
+			}
+			if _, err := database.DB().ExecContext(ctx, `
+			UPDATE profile_lifecycle_op_steps SET status = 'pending', updated_at = ?
+			WHERE op_id IN (SELECT id FROM profile_lifecycle_ops WHERE profile_id = ? AND kind = 'rename')`,
+				now, created.ID); err != nil {
+				t.Fatalf("reset lifecycle operation steps error = %v", err)
+			}
+			if _, err := os.Stat(filepath.Join(home.ProfilesDir, "expansion")); err != nil {
+				t.Fatalf("Stat(expansion) error = %v, want the moved directory", err)
+			}
+
+			layer, err := manager.ActiveProfileLayer(ctx)
+			if err != nil {
+				t.Fatalf("ActiveProfileLayer() error = %v", err)
+			}
+			if layer.Unresolved {
+				t.Fatal("ActiveProfileLayer().Unresolved = true, want the moved layer readable")
+			}
+			if layer.ProfileName != "expansion" {
+				t.Fatalf("ActiveProfileLayer().ProfileName = %q, want the renamed profile", layer.ProfileName)
+			}
+		},
+	)
+
 	t.Run("Should name the unresolved operation in the layer error", func(t *testing.T) {
 		t.Parallel()
 

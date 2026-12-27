@@ -196,6 +196,20 @@ type activeSnapshot struct {
 	scopedRestartRequired bool
 }
 
+// unchangedActiveProjection keeps every active layer as it is, so a change that cannot
+// validate live stays pending without advancing any snapshot.
+func unchangedActiveProjection(state *activeSnapshot) activeProjection {
+	return activeProjection{
+		global:         state.global,
+		globalHash:     state.globalHash,
+		reconciled:     state.reconciled,
+		reconciledHash: state.reconciledHash,
+		view:           state.config,
+		viewHash:       state.hash,
+		profileName:    state.profileName,
+	}
+}
+
 // advanceActiveConfig installs one applied transition. A partial apply projects its allowed
 // change onto both the global base and the reconciled snapshot and then derives the profile view.
 func (s *service) advanceActiveConfig(projection *activeProjection, generation int64) {

@@ -10,21 +10,26 @@ import (
 )
 
 // ensureBootActiveConfigState prepares the boot snapshot the way the boot does: an
-// unresolved profile layer leaves the boot running with the global layer.
-func (s *service) ensureBootActiveConfigState(ctx context.Context) (activeSnapshot, error) {
+// unresolved profile layer leaves the boot running with the global layer. It returns the
+// layer it resolved so the boot reload reads the same layer directory the snapshot carries.
+func (s *service) ensureBootActiveConfigState(
+	ctx context.Context,
+) (activeSnapshot, profilepkg.ActiveLayer, error) {
 	layer, err := s.bootProfileLayer(ctx)
 	if err != nil {
-		return activeSnapshot{}, err
+		return activeSnapshot{}, profilepkg.ActiveLayer{}, err
 	}
 	s.activeConfig.mu.Lock()
 	defer s.activeConfig.mu.Unlock()
 	if s.activeConfig.initialized && s.activeConfig.profileName == layer.ProfileName {
-		return s.activeConfigSnapshotLocked(), nil
+		return s.activeConfigSnapshotLocked(), layer, nil
 	}
 	if !s.activeConfig.initialized {
-		return s.initializeActiveConfigLocked(ctx, layer)
+		snapshot, initErr := s.initializeActiveConfigLocked(ctx, layer)
+		return snapshot, layer, initErr
 	}
-	return s.switchActiveProfileLocked(ctx, layer)
+	snapshot, switchErr := s.switchActiveProfileLocked(ctx, layer)
+	return snapshot, layer, switchErr
 }
 
 // bootProfileLayer resolves the active profile for the boot. An unresolved layer is not an

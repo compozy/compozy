@@ -2050,29 +2050,15 @@ func TestReloadChangedPaths(t *testing.T) {
 				t.Fatalf("projectActiveConfig() error = %v", err)
 			}
 			for _, path := range tt.wantApplied {
-				if got, want := projectionField(
-					&projected,
-					&desired,
-					path,
-				), projectionField(
-					&desired,
-					&desired,
-					path,
-				); got != want {
-					t.Fatalf("projected %s = %v, want the desired value %v", path, got, want)
+				if got, want := projectionField(t, &projected, path),
+					projectionField(t, &desired, path); !reflect.DeepEqual(got, want) {
+					t.Fatalf("projected %s = %#v, want the desired value %#v", path, got, want)
 				}
 			}
 			for _, path := range tt.wantPending {
-				if got, want := projectionField(
-					&projected,
-					&desired,
-					path,
-				), projectionField(
-					&current,
-					&desired,
-					path,
-				); got != want {
-					t.Fatalf("projected %s = %v, want the active value %v", path, got, want)
+				if got, want := projectionField(t, &projected, path),
+					projectionField(t, &current, path); !reflect.DeepEqual(got, want) {
+					t.Fatalf("projected %s = %#v, want the active value %#v", path, got, want)
 				}
 			}
 		})
@@ -3376,13 +3362,13 @@ func (c *failedProjectConsent) ChangeProjectConsent(
 
 // classifyProjectionPaths splits every changed path between the live and pending sets, the same
 // classification projectActiveConfig applies. It exists only for assertions on that split.
-// projectionField reads one dotted TOML path from a projected configuration.
-func projectionField(cfg *compozyconfig.Config, desired *compozyconfig.Config, path string) any {
-	parts := strings.Split(path, ".")
-	value := any(desired)
-	_ = value
-	current := reflect.ValueOf(*cfg)
-	for _, part := range parts {
+// projectionField reads one dotted TOML path from a projected configuration. A path that names
+// no TOML field fails the test: returning nil for both sides would make the assertion pass
+// even when the value is wrong.
+func projectionField(t *testing.T, cfg *compozyconfig.Config, path string) any {
+	t.Helper()
+	current := reflect.ValueOf(cfg).Elem()
+	for part := range strings.SplitSeq(path, ".") {
 		for current.Kind() == reflect.Pointer || current.Kind() == reflect.Interface {
 			if current.IsNil() {
 				return nil
@@ -3391,22 +3377,57 @@ func projectionField(cfg *compozyconfig.Config, desired *compozyconfig.Config, p
 		}
 		switch current.Kind() {
 		case reflect.Struct:
-			field := current.FieldByName(part)
-			if !field.IsValid() {
-				return nil
+			field, ok := projectionStructField(current, part)
+			if !ok {
+				t.Fatalf("projectionField(%q): unknown TOML field %q in %s", path, part, current.Type())
 			}
 			current = field
 		case reflect.Map:
-			value := current.MapIndex(reflect.ValueOf(part))
-			if !value.IsValid() {
+			if current.Type().Key().Kind() != reflect.String {
+				t.Fatalf("projectionField(%q): map key is not a string: %s", path, current.Type())
+			}
+			entry := current.MapIndex(reflect.ValueOf(part))
+			if !entry.IsValid() {
+				// A pending map entry is absent on the active side; both sides resolve to
+				// nil, while an applied entry stays a non-nil value.
 				return nil
 			}
-			current = value
+			current = entry
 		default:
-			return nil
+			t.Fatalf("projectionField(%q): cannot traverse %s with %q", path, current.Kind(), part)
 		}
 	}
 	return current.Interface()
+}
+
+// projectionStructField finds the Go struct field that carries one TOML key, recursing into
+// embedded structs the way the config encoder does.
+func projectionStructField(value reflect.Value, name string) (reflect.Value, bool) {
+	valueType := value.Type()
+	for i := 0; i < valueType.NumField(); i++ {
+		field := valueType.Field(i)
+		if field.PkgPath != "" {
+			continue
+		}
+		tag := field.Tag.Get("toml")
+		if tag == "-" {
+			continue
+		}
+		if field.Anonymous && tag == "" {
+			if found, ok := projectionStructField(value.Field(i), name); ok {
+				return found, true
+			}
+			continue
+		}
+		fieldName := strings.TrimSpace(strings.Split(tag, ",")[0])
+		if fieldName == "" {
+			fieldName = strings.ToLower(field.Name)
+		}
+		if fieldName == name {
+			return value.Field(i), true
+		}
+	}
+	return reflect.Value{}, false
 }
 
 func classifyProjectionPaths(current, desired *compozyconfig.Config) (applied, pending []string) {

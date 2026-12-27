@@ -148,14 +148,19 @@ func (m *Manager) rememberedLayerReadable(
 	for _, step := range steps {
 		switch step.Action {
 		case stepRenameProfile:
-			// The layer moves to the new name only when the step completes. Until then it
-			// lives under the previous directory, so it is resolvable under the current
-			// name only when the previous directory carries the current name. A step that
-			// records no previous directory leaves the layer where the current name points.
+			// The layer moves to the new name only when the step completes, but the step
+			// moves the directory before it rewrites the secret references. An unfinished
+			// step therefore carries the layer under the previous directory, or already
+			// under the new one when the move ran. The layer is readable under the current
+			// name only when the directory it actually lives at carries that name.
 			source := strings.TrimSpace(step.PathOld)
-			if source != "" && filepath.Base(source) != profileName {
-				return false, source, nil
+			if source == "" {
+				continue
 			}
+			if filepath.Base(directory) == profileName {
+				return true, "", nil
+			}
+			return false, directory, nil
 		case stepRemoveProfile:
 			// The layer is on its way out: there is nothing left to read.
 			return false, "", nil
@@ -172,8 +177,6 @@ func (m *Manager) rememberedLayerReadable(
 	return true, "", nil
 }
 
-// renameStepSource returns the directory a pending rename step moves the profile's layer
-// from, or an empty string when no rename step names one.
 // renameStepSource names the directory the renamed layer actually lives at.
 //
 // The rename step moves the directory before it rewrites the secret references, so an

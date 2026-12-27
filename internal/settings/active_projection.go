@@ -2,6 +2,7 @@ package settings
 
 import (
 	"context"
+	"fmt"
 	"slices"
 	"strings"
 
@@ -173,8 +174,16 @@ func (s *service) recordProjectedMutationApply(
 			return projectActiveConfig(active, desiredConfig, liveRoots...)
 		},
 	)
+	var projectionWarning string
 	if err != nil {
-		return ApplyResult{}, nil, err
+		// A partial configuration that does not validate is a pending change, not a broken
+		// file: the mutation stays pending with a warning and still records its apply. An
+		// operational failure (unreadable profile layer, canceled request) stays an error.
+		if !isProjectionValidationError(err) {
+			return ApplyResult{}, nil, err
+		}
+		projection = unchangedActiveProjection(&state)
+		projectionWarning = fmt.Sprintf("configuration changes were not applied live: %v", err)
 	}
 	ctx, err = s.withSkillSourceEventCorrelation(ctx, result)
 	if err != nil {
@@ -182,6 +191,10 @@ func (s *service) recordProjectedMutationApply(
 	}
 	configLifecycle := mutationLifecycle(result)
 	warnings := append([]string(nil), result.Warnings...)
+	if projectionWarning != "" {
+		configLifecycle = lifecycle.RestartRequired
+		warnings = append(warnings, projectionWarning)
+	}
 	noChanges := mutationResultHasNoChanges(result) && projection.viewHash == state.hash
 	record, plan, err := s.persistRuntimeApply(
 		ctx, &state, desired.viewHash, &projection, configLifecycle, noChanges,

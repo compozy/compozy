@@ -62,6 +62,24 @@ func TestBootAppliesProfileLayerAfterSettlingInterruptedRename(t *testing.T) {
 		if err := settleBootRememberedProfile(t.Context(), state); err != nil {
 			t.Fatalf("settleBootRememberedProfile() error = %v", err)
 		}
+		if _, err := os.Stat(
+			filepath.Join(homePaths.ProfilesDir, "expansion", compozyconfig.ConfigName),
+		); err != nil {
+			t.Fatalf("settled profile config layer is not under the new directory: %v", err)
+		}
+		if _, err := os.Stat(filepath.Join(homePaths.ProfilesDir, "growth")); !os.IsNotExist(err) {
+			t.Fatalf("old profile directory stat error = %v, want os.ErrNotExist", err)
+		}
+		layer, err := manager.ActiveProfileLayer(t.Context())
+		if err != nil {
+			t.Fatalf("ActiveProfileLayer() error = %v", err)
+		}
+		if layer.Unresolved {
+			t.Fatal("settlement left the remembered profile layer unresolved")
+		}
+		if layer.ProfileName != "expansion" {
+			t.Fatalf("ActiveProfileLayer().ProfileName = %q, want expansion", layer.ProfileName)
+		}
 		if err := applyBootRuntimeProfile(t.Context(), homePaths, manager, &state.cfg); err != nil {
 			t.Fatalf("applyBootRuntimeProfile() error = %v", err)
 		}

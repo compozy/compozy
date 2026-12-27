@@ -77,27 +77,22 @@ func validateEffectiveConfigWriteLocked(
 		return value
 	})
 	if err := cfg.validateWithEnv(lookup); err != nil {
+		defaultDisableErr, isDefaultDisable := errors.AsType[*ProviderDefaultDisableError](err)
 		// A write that introduces a disabled default provider is refused: the file
-		// would not load on the next boot. Only a combination that was already on
-		// disk stays writable, and the operator resolves it with a restart.
-		if !pendingProviderDefaultOnly(err) || !pendingProviderDefaultBeforeWrite(homePaths) {
+		// would not load on the next boot. Only the same disabled default provider
+		// already on disk stays writable, and the operator resolves it with a restart.
+		if !isDefaultDisable || defaultDisableErr.PendingDefault ||
+			!pendingProviderDefaultBeforeWrite(homePaths, defaultDisableErr.Provider) {
 			return Config{}, fmt.Errorf("validate config write for %q: %w", target.Kind(), err)
 		}
 	}
 	return cfg, nil
 }
 
-// pendingProviderDefaultOnly reports whether the failure is only the disabled default
-// provider, the combination a pending defaults.provider change owns.
-func pendingProviderDefaultOnly(err error) bool {
-	defaultDisableErr, ok := errors.AsType[*ProviderDefaultDisableError](err)
-	return ok && !defaultDisableErr.PendingDefault
-}
-
 // pendingProviderDefaultBeforeWrite reports whether the persisted configuration already
-// carries a disabled default provider. Only then does a write keep the combination
-// pending instead of refusing it.
-func pendingProviderDefaultBeforeWrite(homePaths HomePaths) bool {
+// carries the disabled default provider named by the rejected write. Only then does a
+// write keep that exact combination pending instead of refusing it.
+func pendingProviderDefaultBeforeWrite(homePaths HomePaths, providerName string) bool {
 	persisted, err := loadPersistedConfigOverlayLocked(homePaths.ConfigFile, loadConfigOverlayBytes)
 	if err != nil {
 		return false
@@ -107,7 +102,8 @@ func pendingProviderDefaultBeforeWrite(homePaths HomePaths) bool {
 		return false
 	}
 	provider := CanonicalProviderName(strings.TrimSpace(cfg.Defaults.Provider))
-	if provider == "" {
+	rejected := CanonicalProviderName(strings.TrimSpace(providerName))
+	if provider == "" || rejected == "" || provider != rejected {
 		return false
 	}
 	return cfg.providerExplicitlyDisabled(provider)

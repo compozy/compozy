@@ -1,6 +1,7 @@
 package settings
 
 import (
+	"errors"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -186,6 +187,13 @@ port = 9002
 		result, err := settingsService.Reload(t.Context())
 		if err == nil {
 			t.Fatalf("Reload() = %#v, want the profile loading failure", result)
+		}
+		validation, ok := errors.AsType[compozyconfig.ValidationError](err)
+		if !ok || validation.Code != "profile_config_key_denied" || validation.Path != "http" {
+			t.Fatalf(
+				"Reload() error = %v, want ValidationError profile_config_key_denied for http",
+				err,
+			)
 		}
 		if result.Applied {
 			t.Fatal("Reload() applied = true, want the operational failure to abort the reload")
