@@ -8,12 +8,12 @@ import { SESSION_THREAD_CONTENT_INSET_DEFAULT } from "@/components/assistant-ui/
 import { computerRegistryKeys } from "@/systems/computers";
 import {
   type SessionPayload,
-  SessionDiagnosticsNotice,
   SessionResumeFailure,
   SessionRuntimeRecoveryNotice,
   SessionStopAttentionNotice,
   hasUnrecoverableRuntime,
 } from "@/systems/session";
+import { SessionDiagnosticsNotice } from "@/systems/session/components/session-diagnostics-notice";
 import { RemoteEntitlementPausedBanner } from "@/systems/session/components/remote-entitlement-paused-banner";
 import { RemoteOfflineComposerBanner } from "@/systems/session/components/remote-offline-composer-banner";
 
