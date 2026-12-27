@@ -420,20 +420,26 @@ func TestSearchDatabaseSessions(t *testing.T) {
 		apply(t, database, "sess-a", message("selected", 256, "second"), message("last", 512, "extra"))
 		apply(t, database, "sess-b", message("foreign", 256, "other"), message("outside", 513, "other"))
 		for _, tc := range []struct {
+			name   string
 			anchor *int64
 			limit  int
 			want   []string
 		}{
-			{nil, 5, []string{"m509", "m510", "m511", "m512", "last"}},
-			{new(int64(256)), 2, []string{"m254", "m255", "selected", "m257", "m258"}},
+			{"Should keep both entries at the last sequence", nil, 5, []string{"m509", "m510", "m511", "m512", "last"}},
+			{
+				"Should select the last entry at the anchor and two neighbors on each side",
+				new(int64(256)), 2, []string{"m254", "m255", "selected", "m257", "m258"},
+			},
 		} {
-			var got []string
-			err := database.VisitConversationWindow(t.Context(), "sess-a", tc.anchor, tc.limit, func(row *Message) {
-				got = append(got, row.EntryKey)
+			t.Run(tc.name, func(t *testing.T) {
+				var got []string
+				err := database.VisitConversationWindow(t.Context(), "sess-a", tc.anchor, tc.limit, func(row *Message) {
+					got = append(got, row.EntryKey)
+				})
+				if err != nil || !slices.Equal(got, tc.want) {
+					t.Fatalf("VisitConversationWindow() = %v, %v, want %v", got, err, tc.want)
+				}
 			})
-			if err != nil || !slices.Equal(got, tc.want) {
-				t.Fatalf("VisitConversationWindow() = %v, %v, want %v", got, err, tc.want)
-			}
 		}
 		ctx, cancel := context.WithCancel(t.Context())
 		cancel()
