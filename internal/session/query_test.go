@@ -4162,9 +4162,13 @@ func TestManagerEventsAndHistoryUseStoredEvents(t *testing.T) {
 			t.Fatalf("initial marker = %+v, error = %v", first, err)
 		}
 		*first.Compactions[0].Payload.ContextUsed = 0
-		if _, err := history.extend([]store.SessionEvent{terminal(3, "one", "failed"),
-			{Type: acp.EventTypeCompaction, Sequence: 4, Content: "{"}}); err == nil {
-			t.Fatal("invalid compaction succeeded")
+		_, err = history.extend([]store.SessionEvent{
+			terminal(3, "one", "failed"),
+			{Type: acp.EventTypeCompaction, Sequence: 4, Content: "{"},
+		})
+		_, malformed := errors.AsType[*json.SyntaxError](err)
+		if !malformed || !strings.Contains(err.Error(), "decode compaction event 4:") {
+			t.Fatalf("invalid compaction error = %v, want JSON syntax error at event 4", err)
 		}
 		if got, err := history.extend(nil); err != nil || len(got.Compactions) != 1 ||
 			got.Compactions[0].Status != "completed" || got.ClearedBy == nil || got.ClearedBy.Sequence != 2 {
