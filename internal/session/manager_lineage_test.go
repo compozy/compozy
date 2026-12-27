@@ -398,32 +398,35 @@ func TestCreateSpawnedAndCoordinatorSessionsValidateLineage(t *testing.T) {
 		removeAgent    bool
 		removeProvider bool
 		relaxDeny      bool
-		want           []string
+		saved          []string
 	}{
 		{
-			name: "Should recover missing inherited native tools on worker resume",
-			mode: store.PermissionInherit,
-			want: []string{toolspkg.ToolIDSkillView.String()},
+			name:  "Should retain the original native tools on worker resume",
+			mode:  store.PermissionInherit,
+			saved: []string{toolspkg.ToolIDSkillView.String()},
 		},
+		{name: "Should keep an empty inherited worker list closed on resume", mode: store.PermissionInherit},
 		{name: "Should preserve an authored empty worker list on resume", mode: store.PermissionList},
 		{name: "Should preserve an unmarked legacy worker restriction on resume"},
 		{name: "Should preserve a resolved empty worker ceiling", mode: store.PermissionInherit, materialized: true},
 		{name: "Should keep a worker closed after parent deletion", mode: store.PermissionInherit, deleteParent: true},
 		{name: "Should keep a worker closed after parent agent removal", mode: store.PermissionInherit, removeAgent: true},
 		{name: "Should resume without grants after parent provider removal", mode: store.PermissionInherit, removeProvider: true},
-		{name: "Should not inherit a tool denied at parent creation", mode: store.PermissionInherit, relaxDeny: true},
+		{name: "Should not inherit a tool denied only during spawn", mode: store.PermissionInherit, relaxDeny: true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			h := newHostedMCPHarness(t)
+			parent := createSpawnParent(t, h, store.SessionPermissionPolicy{
+				ToolsMode: store.PermissionInherit,
+				Tools:     []string{toolspkg.ToolIDSkillView.String(), toolspkg.ToolIDSessionSpawn.String()},
+			}, store.SessionSpawnBudget{})
 			if tc.relaxDeny {
 				editResumeAgent(t, h, "coder", func(agent *compozyconfig.AgentDef) {
 					agent.DenyTools = []string{toolspkg.ToolIDSkillView.String()}
 				})
 			}
-			parent := createSpawnParent(t, h, store.SessionPermissionPolicy{
-				ToolsMode: store.PermissionInherit, Tools: []string{toolspkg.ToolIDSkillView.String()},
-			}, store.SessionSpawnBudget{})
+			// Reproduce the persisted worker policy from the old release, before the parent rules change.
 			deadline := h.manager.now().Add(time.Hour)
 			child, err := h.manager.Create(t.Context(), &CreateOpts{
 				AgentName: compozyconfig.DefaultAgentName, Workspace: h.workspaceID, Type: SessionTypeSpawned,
@@ -434,7 +437,7 @@ func TestCreateSpawnedAndCoordinatorSessionsValidateLineage(t *testing.T) {
 					SpawnRole:       DefaultSpawnRole,
 					TTLExpiresAt:    &deadline,
 					PermissionPolicy: store.SessionPermissionPolicy{
-						ToolsMode: tc.mode, MaterializedTools: tc.materialized,
+						Tools: tc.saved, ToolsMode: tc.mode, MaterializedTools: tc.materialized,
 						MCPServersMode: store.PermissionInherit,
 					},
 				},
@@ -477,8 +480,21 @@ func TestCreateSpawnedAndCoordinatorSessionsValidateLineage(t *testing.T) {
 				t.Fatal(err)
 			}
 			got := readMeta(t, resumed.MetaPath()).Lineage.PermissionPolicy
-			if !slices.Equal(got.Tools, tc.want) {
-				t.Fatalf("resumed tools = %v, want %v", got.Tools, tc.want)
+			if !slices.Equal(got.Tools, tc.saved) {
+				t.Fatalf("resumed tools = %v, want %v", got.Tools, tc.saved)
+			}
+			if tc.relaxDeny {
+				fresh, err := h.manager.Spawn(t.Context(), &SpawnOpts{
+					ParentSessionID: parent.ID, AgentName: compozyconfig.DefaultAgentName,
+					TTL: time.Hour, InheritPermissions: true,
+				})
+				if err != nil {
+					t.Fatal(err)
+				}
+				cleanupSessionStop(t, h, fresh.ID)
+				if !slices.Contains(fresh.Info().Lineage.PermissionPolicy.Tools, toolspkg.ToolIDSkillView.String()) {
+					t.Fatal("new worker did not inherit skill_view after the parent denial ended")
+				}
 			}
 		})
 	}

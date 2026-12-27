@@ -2,15 +2,12 @@ package session
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"slices"
 	"strings"
 
-	compozyconfig "github.com/compozy/compozy/internal/config"
 	"github.com/compozy/compozy/internal/store"
 	toolspkg "github.com/compozy/compozy/internal/tools"
-	workspacepkg "github.com/compozy/compozy/internal/workspace"
 	"github.com/compozy/compozy/internal/workspaceaccess"
 )
 
@@ -136,8 +133,6 @@ func bindSpawnPermissionIntent(
 		if sameScope && stored.ToolsMode == store.PermissionInherit {
 			policy.ToolsMode = store.PermissionInherit
 			policy.Tools = inheritedNativeTools(ceiling.Tools)
-			// Distinguish a resolved empty ceiling from a missing snapshot on resume.
-			policy.MaterializedTools = policy.MaterializedTools || len(policy.Tools) == 0
 		}
 	}
 	if policy.MCPServersMode == store.PermissionInherit {
@@ -156,71 +151,6 @@ func inheritedNativeTools(tools []string) []string {
 		}
 	}
 	return native
-}
-
-// Older workers could inherit an empty snapshot from a parent created with a provenance link.
-func (m *Manager) recoverInheritedSpawnTools(ctx context.Context, spec *sessionStartSpec) error {
-	if spec.startAction != sessionStartActionResume || spec.sessionType != SessionTypeSpawned ||
-		spec.instancePermissionCeiling != nil || !restartResumeOwns(spec.sessionType, spec.lineage) ||
-		spec.lineage.Kind != store.LineageKindSpawn || spec.lineage.ParentSessionID == "" {
-		return nil
-	}
-	policy := &spec.lineage.PermissionPolicy
-	if policy.ToolsMode != store.PermissionInherit || policy.MaterializedTools || len(policy.Tools) != 0 {
-		return nil
-	}
-	meta, err := m.readSessionMetaReadOnly(ctx, spec.lineage.ParentSessionID)
-	if errors.Is(err, ErrSessionNotFound) {
-		return nil
-	}
-	if err != nil {
-		return fmt.Errorf("session: read parent for tool inheritance: %w", err)
-	}
-	parent := sessionInfoFromMeta(&meta)
-	if parent.Type != SessionTypeUser || parent.ProfileID != spec.profileID || parent.WorkspaceID != spec.workspace.ID {
-		return nil
-	}
-	stored := parent.Lineage.PermissionPolicy
-	if meta.CreationProfile == nil || parent.VerdictOnly || stored.ToolsMode != store.PermissionInherit ||
-		(stored.MaterializedTools && len(stored.Tools) == 0) {
-		return nil
-	}
-	return m.restoreParentNativeTools(ctx, spec, parent, meta.CreationProfile)
-}
-
-func (m *Manager) restoreParentNativeTools(
-	ctx context.Context, spec *sessionStartSpec, parent *Info, profile *store.SessionCreationProfile,
-) error {
-	// The worker can resume without new grants if the parent runtime no longer exists.
-	agent, err := resolveWorkspaceSessionAgentForType(
-		parent.AgentName, parent.Provider, parent.Type, &spec.workspace, m.agentResolver,
-	)
-	if errors.Is(err, workspacepkg.ErrAgentNotAvailable) || errors.Is(err, compozyconfig.ErrProviderUnavailable) {
-		return nil
-	}
-	if err != nil {
-		return fmt.Errorf("session: resolve parent agent for tool inheritance: %w", err)
-	}
-	// The old worker has no spawn-time snapshot. Require the same tool rules recorded at parent creation.
-	current := store.NormalizeSessionCreationProfile(store.SessionCreationProfile{
-		AgentTools: agent.Tools, AgentToolsets: agent.Toolsets, DeniedTools: agent.DenyTools,
-	})
-	if !agent.SessionMCP || profile.AgentName != agent.Name || len(profile.AllowedTools) != 0 ||
-		!slices.Equal(profile.AgentTools, current.AgentTools) ||
-		!slices.Equal(profile.AgentToolsets, current.AgentToolsets) ||
-		!slices.Equal(profile.DeniedTools, current.DeniedTools) {
-		return nil
-	}
-	ceiling, err := m.resolveSpawnParentAuthority(ctx, parent, nil)
-	if err != nil {
-		return fmt.Errorf("session: resolve inherited native tools: %w", err)
-	}
-	if ceiling.ToolsMode == store.PermissionInherit {
-		policy := &spec.lineage.PermissionPolicy
-		policy.Tools = inheritedNativeTools(ceiling.Tools)
-		policy.MaterializedTools = true
-	}
-	return nil
 }
 
 // expandSpawnToolsets returns the parent-granted members of the named toolsets.

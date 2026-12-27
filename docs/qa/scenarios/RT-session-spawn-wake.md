@@ -385,10 +385,11 @@ independently of whether the stop caller or process watcher finalizes it.
 3. Call `compozy__skill_view` with `name: "compozy"` in the worker. Confirm that the result contains the skill text.
 4. Repeat after the parent becomes a top-level session. Check that the worker cannot call a tool the parent agent denies.
 5. Repeat with an explicit empty tool list. Confirm that the worker cannot read the skill.
-6. Resume an older worker with an empty inherited tool list in the same profile and workspace as its parent.
-7. Confirm that the worker can read the skill when both agents permit it and the parent tool rules have not changed.
-8. Remove the parent provider. Confirm that the worker resumes with no native tools. Repeat with a missing parent.
-9. Remove a denial from the parent agent after spawn. Confirm that the old worker cannot use the newly permitted tool.
+6. Resume a worker from the previous release with an empty inherited tool list. Confirm that it still cannot read the skill.
+7. Repeat after removing a parent denial that applied only at spawn. The old worker must retain its original limits.
+8. Spawn a new worker from the same parent. Confirm that it can read the skill when both agents permit it.
+
+Older workers lack a record of the tools their parent could delegate at spawn. Resume preserves the stored list, even when empty.
 
 The automated cases use `TestManagerSpawnResolvesPermissionSelection`, `TestCreateSpawnedAndCoordinatorSessionsValidateLineage` and `TestDaemonHostedCatalog`.
 

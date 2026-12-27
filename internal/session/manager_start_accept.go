@@ -218,11 +218,6 @@ func (m *Manager) refreshAcceptedStartAuthority(
 	if err := m.applyInstanceCeiling(acceptCtx, spec, &runtime.agent); err != nil {
 		return err
 	}
-	if runtime.agent.SessionMCP {
-		if err := m.recoverInheritedSpawnTools(acceptCtx, spec); err != nil {
-			return err
-		}
-	}
 	// The launch checks the paths again after the hooks. This check refuses a create before it leaves
 	// a failed session behind.
 	if spec.instancePermissionCeiling != nil && spec.startAction == sessionStartActionCreate {
