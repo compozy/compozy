@@ -88,6 +88,7 @@ func loadWithHomeCached(
 		trimmedProfile,
 		options.skipWorkspaceOverlayFiles,
 		options.skipValidate,
+		options.allowPendingProviderDefault,
 		procLookup,
 		lookup,
 		options.windowManagerWarning,

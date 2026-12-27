@@ -446,21 +446,36 @@ func (s *service) loadConfig(
 		return compozyconfig.Config{}, nil, err
 	}
 
+	options := make([]compozyconfig.LoadOption, 0, 3)
 	if resolved != nil {
-		options := []compozyconfig.LoadOption{compozyconfig.WithWorkspaceRoot(resolved.RootDir)}
-		if profileName != "" {
-			options = append(options, compozyconfig.WithProfile(profileName))
-		}
-		cfg, loadErr := compozyconfig.LoadForHome(s.homePaths, options...)
-		return cfg, resolved, loadErr
+		options = append(options, compozyconfig.WithWorkspaceRoot(resolved.RootDir))
 	}
-
-	options := make([]compozyconfig.LoadOption, 0, 1)
 	if profileName != "" {
 		options = append(options, compozyconfig.WithProfile(profileName))
 	}
+	cfg, loadErr := s.loadConfigWithOptions(options)
+	return cfg, resolved, loadErr
+}
+
+// loadConfigWithOptions reads the configuration layers. A configuration whose default
+// provider is disabled while another provider waits to become the default only validates
+// after the restart that applies it, so the reader keeps the pending state instead of
+// failing every unrelated read.
+func (s *service) loadConfigWithOptions(
+	options []compozyconfig.LoadOption,
+) (compozyconfig.Config, error) {
 	cfg, loadErr := compozyconfig.LoadForHome(s.homePaths, options...)
-	return cfg, nil, loadErr
+	if loadErr == nil {
+		return cfg, nil
+	}
+	pending, pendingErr := compozyconfig.LoadForHome(
+		s.homePaths,
+		append(options, compozyconfig.WithPendingProviderDefault())...,
+	)
+	if pendingErr != nil {
+		return compozyconfig.Config{}, loadErr
+	}
+	return pending, nil
 }
 
 func workspaceConfigPath(root string) string {

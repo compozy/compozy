@@ -77,9 +77,21 @@ func validateEffectiveConfigWriteLocked(
 		return value
 	})
 	if err := cfg.validateWithEnv(lookup); err != nil {
-		return Config{}, fmt.Errorf("validate config write for %q: %w", target.Kind(), err)
+		if !pendingProviderDefaultOnly(err) {
+			return Config{}, fmt.Errorf("validate config write for %q: %w", target.Kind(), err)
+		}
+		// The default provider is disabled while another provider waits to become the
+		// default. The combination only validates after the restart that applies it, so
+		// the write keeps it pending instead of failing an unrelated edit.
 	}
 	return cfg, nil
+}
+
+// pendingProviderDefaultOnly reports whether the failure is only the disabled default
+// provider, the combination a pending defaults.provider change owns.
+func pendingProviderDefaultOnly(err error) bool {
+	defaultDisableErr, ok := errors.AsType[*ProviderDefaultDisableError](err)
+	return ok && !defaultDisableErr.PendingDefault
 }
 
 func applyProfileWriteLayer(

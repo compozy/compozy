@@ -2,6 +2,7 @@ package config
 
 import (
 	"context"
+	"errors"
 	"fmt"
 
 	"os"
@@ -9,12 +10,13 @@ import (
 )
 
 type loadOptions struct {
-	windowManagerWarning      func(string, bool)
-	workspaceRoot             string
-	profileName               string
-	skipDotEnv                bool
-	skipValidate              bool
-	skipWorkspaceOverlayFiles bool
+	windowManagerWarning        func(string, bool)
+	workspaceRoot               string
+	profileName                 string
+	skipDotEnv                  bool
+	skipValidate                bool
+	skipWorkspaceOverlayFiles   bool
+	allowPendingProviderDefault bool
 }
 
 type envLookup func(string) (string, bool)
@@ -71,6 +73,15 @@ func withoutDotEnv() LoadOption {
 func withoutValidation() LoadOption {
 	return func(opts *loadOptions) {
 		opts.skipValidate = true
+	}
+}
+
+// WithPendingProviderDefault keeps a configuration whose default provider is disabled. The
+// combination only validates once a restart applies the defaults.provider change that owns
+// it, so a reader that must see the pending state loads it instead of failing.
+func WithPendingProviderDefault() LoadOption {
+	return func(opts *loadOptions) {
+		opts.allowPendingProviderDefault = true
 	}
 }
 
@@ -212,6 +223,7 @@ func loadWithHomeContext(
 		strings.TrimSpace(options.profileName),
 		options.skipWorkspaceOverlayFiles,
 		options.skipValidate,
+		options.allowPendingProviderDefault,
 		processEnvLookup,
 		lookup,
 		options.windowManagerWarning,
@@ -236,6 +248,7 @@ func loadWithHome(
 		profileName,
 		skipWorkspaceOverlayFiles,
 		skipValidate,
+		false,
 		processEnvLookup,
 		lookup,
 		warning,
@@ -250,6 +263,7 @@ func loadWithHomeTracked(
 	profileName string,
 	skipWorkspaceOverlayFiles bool,
 	skipValidate bool,
+	allowPendingProviderDefault bool,
 	procLookup envLookup,
 	lookup envLookup,
 	warning func(string, bool),
@@ -287,7 +301,13 @@ func loadWithHomeTracked(
 
 	if !skipValidate {
 		if err := cfg.validateWithEnv(lookup); err != nil {
-			return Config{}, fmt.Errorf("validate config: %w", err)
+			defaultDisableErr, isDefaultDisable := errors.AsType[*ProviderDefaultDisableError](err)
+			if !allowPendingProviderDefault || !isDefaultDisable || defaultDisableErr.PendingDefault {
+				return Config{}, fmt.Errorf("validate config: %w", err)
+			}
+			// The default provider is disabled while another provider waits to become the
+			// default. The combination only validates after the restart that applies it,
+			// so the reader keeps the pending state instead of failing.
 		}
 	}
 
