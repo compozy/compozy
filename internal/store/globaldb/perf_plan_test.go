@@ -361,7 +361,9 @@ func TestHotQueryPlansStayIndexedWithAndWithoutAnalyze(t *testing.T) {
 			if !found || !strings.Contains(page, tc.want) || (!tc.sorts && strings.Contains(page, "TEMP B-TREE")) {
 				t.Fatalf("[%s] event page of %s degraded, want %s:\n%s", phase, tc.name, tc.want, plan)
 			}
-			if !strings.Contains(owners, "SEARCH e USING INTEGER PRIMARY KEY") || strings.Contains(owners, "SCAN") {
+			if !strings.Contains(owners, "SEARCH e USING INTEGER PRIMARY KEY") ||
+				!strings.Contains(owners, "SEARCH event_profile USING INDEX sqlite_autoindex_profiles_1 (id=?)") ||
+				strings.Contains(owners, "SCAN") {
 				t.Fatalf("[%s] event page of %s does not look its rows up by key:\n%s", phase, tc.name, plan)
 			}
 		}
