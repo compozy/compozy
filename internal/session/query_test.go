@@ -2845,6 +2845,55 @@ VALUES
 		assertWorking(nil, store.DefaultProfileID)
 	})
 
+	t.Run("Should count live attention without reading board data", func(t *testing.T) {
+		t.Parallel()
+		manager := newWorkspaceSessionReadFixture(t, 0, 2)
+		db := manager.sessionCatalog.(*globaldb.GlobalDB)
+		ctx := t.Context()
+		execSessionListFixture(ctx, t, db, `
+INSERT INTO sessions (id, profile_id, agent_name, workspace_id, state, pending_permission_count, created_at, updated_at)
+VALUES ('live', ?, 'coder', 'ws-read-00', 'active', 1, ?, ?),
+       ('saved', ?, 'coder', 'ws-read-01', 'stopped', 1, ?, ?)`, sessionListFixtureOwners(2)...)
+		reader := &pullRequestQueryReader{repositories: map[string]string{"ws-read-00": "example.com/a/b"}}
+		branches := &linkedWorkQueryStore{}
+		manager.ConfigurePullRequests(reader, branches)
+		manager.sessions["live"] = &Session{
+			ID: "live", ProfileID: store.DefaultProfileID, WorkspaceID: "ws-read-00", AgentName: "coder",
+			State: StateActive, InstanceID: "inst", LastSettledRevision: 2, CreatedAt: benchmarkSessionTime,
+		}
+		manager.sessions["foreign"] = &Session{
+			ID: "foreign", ProfileID: "other", WorkspaceID: "ws-read-01", AgentName: "coder",
+			State: StateActive, PendingClarifyCount: 1, CreatedAt: benchmarkSessionTime,
+		}
+		for i := range MaxListLimit + 1 {
+			id := fmt.Sprintf("idle-%d", i)
+			manager.sessions[id] = &Session{
+				ID: id, ProfileID: store.DefaultProfileID, WorkspaceID: "ws-read-01", AgentName: "coder",
+				State: StateActive, CreatedAt: benchmarkSessionTime,
+			}
+		}
+		signals := store.SessionInstanceSignals{"live": {
+			InstanceID: "inst", ProfileID: store.DefaultProfileID, WorkspaceID: "ws-read-00",
+			AgentName: "coder", Column: string(BoardWorking),
+		}}
+		summary, err := manager.AttentionSummary(ctx, store.ReadScope{ProfileID: store.DefaultProfileID}, signals)
+		if err != nil {
+			t.Fatal(err)
+		}
+		want := []store.WorkspaceAttentionSummary{
+			{WorkspaceID: "ws-read-00", Finished: 1},
+			{WorkspaceID: "ws-read-01", NeedsYou: 1},
+		}
+		if summary.NeedsYou != 1 || summary.Finished != 1 || !slices.Equal(summary.ByWorkspace, want) ||
+			!slices.Equal(summary.WorkingProfileIDs, []string{store.DefaultProfileID}) {
+			t.Fatalf("attention summary = %+v, want one live finish and one stored approval", summary)
+		}
+		if reader.repoCalls != 0 || reader.calls != 0 || branches.familyCalls != 0 {
+			t.Fatalf("board reads = %d repositories, %d pull requests, %d families, want none",
+				reader.repoCalls, reader.calls, branches.familyCalls)
+		}
+	})
+
 	t.Run("Should return exact summary counts beyond one catalog page", func(t *testing.T) {
 		t.Parallel()
 

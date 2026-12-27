@@ -786,6 +786,56 @@ func TestPageSessionsVisibilityExclusion(t *testing.T) {
 		}
 	})
 
+	t.Run("Should keep actionable stopped sessions without board joins in attention summaries", func(t *testing.T) {
+		t.Parallel()
+		ctx := t.Context()
+		db := openTestGlobalDB(t)
+		ws := registerWorkspaceForGlobalTests(t, db, "attention", t.TempDir())
+		at := time.Date(2026, 12, 1, 12, 0, 0, 0, time.UTC)
+		for _, id := range []string{"permission", "credential", "clarify", "returned", "failed", "main", "quiet", "parked"} {
+			info := sessionInfoForWorkspaceStateIndexTest(id, ws, globalDBSessionStateStopped, at)
+			if err := db.RegisterSession(ctx, &info); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if _, err := db.db.ExecContext(ctx, `UPDATE sessions SET
+ pending_permission_count = (id = 'permission'), pending_credential_count = (id = 'credential'),
+ pending_clarify_count = (id IN ('clarify', 'parked')), parked_at = CASE WHEN id = 'parked' THEN updated_at END,
+ later_returned_at = CASE WHEN id = 'returned' THEN updated_at END,
+ failure_kind = CASE WHEN id = 'failed' THEN ? END, instance_id = CASE WHEN id = 'main' THEN 'inst' END`,
+			string(store.FailureProcess)); err != nil {
+			t.Fatal(err)
+		}
+		query := store.SessionCatalogPageQuery{
+			ReadScope: store.ReadScope{ProfileID: store.DefaultProfileID}, WorkspaceID: ws,
+			Archive: store.SessionArchiveExclude, Later: store.SessionLaterExclude, Sort: sessionCatalogSortRecent,
+			RepositoryKeys: map[string]string{ws: "example.com/a/b"}, Limit: 1,
+		}
+		full, err := db.SessionCatalogFacets(ctx, query)
+		if err != nil || full.Facets.NeedsYou != 5 || full.Facets.Board.Total() != 7 || full.Later != 1 {
+			t.Fatalf("catalog facets = %+v, %v", full, err)
+		}
+		query.Overlay = &store.SessionCatalogOverlay{WorkingSignals: store.SessionInstanceSignals{"main": {
+			InstanceID: "inst", ProfileID: store.DefaultProfileID, WorkspaceID: ws,
+			AgentName: "coder", Column: store.SessionBoardWorking,
+		}}}
+		summary, err := db.SessionCatalogFacets(ctx, query)
+		if err != nil || summary.Facets.NeedsYou != full.Facets.NeedsYou ||
+			summary.Facets.Finished != full.Facets.Finished || !summary.WorkingProfiles[store.DefaultProfileID] {
+			t.Fatalf("attention facets = %+v, %v", summary, err)
+		}
+		selection, args, err := sessionBadgeFacetSelection(query, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		plan := explainQueryPlan(t, db.db, selection+" GROUP BY workspace_id,profile_id,4,5", args...)
+		for _, table := range []string{"board_worktree", "board_status", "board_pr", "session_input_queue", "session_work_links"} {
+			if strings.Contains(plan, table) {
+				t.Fatalf("attention plan reads %s: %s", table, plan)
+			}
+		}
+	})
+
 	t.Run("Should count all scoped terminal approvals without excluding live durable records", func(t *testing.T) {
 		t.Parallel()
 		ctx := testutil.Context(t)
@@ -867,6 +917,15 @@ func TestPageSessionsVisibilityExclusion(t *testing.T) {
 			WorkspaceID: workspace, ProfileID: store.DefaultProfileID, Count: 110,
 		}) {
 			t.Fatalf("scoped terminal approval groups = %#v", facets.TerminalApprovals)
+		}
+		summaryQuery := query
+		summaryQuery.Overlay = &store.SessionCatalogOverlay{
+			FacetIDs: query.Overlay.FacetIDs, WorkingSignals: store.SessionInstanceSignals{},
+		}
+		summary, err := db.SessionCatalogFacets(ctx, summaryQuery)
+		if err != nil || !slices.Equal(summary.TerminalApprovals, facets.TerminalApprovals) ||
+			summary.Facets.NeedsYou != facets.Facets.NeedsYou || summary.Facets.Finished != facets.Facets.Finished {
+			t.Fatalf("attention counts = %+v, %v, want full catalog counts %+v", summary, err, facets)
 		}
 		query.ExcludeIDs = []string{"terminal-count-000"}
 		facets, err = db.SessionCatalogFacets(ctx, query)

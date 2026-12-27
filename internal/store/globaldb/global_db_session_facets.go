@@ -13,8 +13,7 @@ import (
 
 const sessionCatalogFacetsOperation = "session catalog facets"
 
-// SessionCatalogFacets counts eligible durable badge and approval metadata.
-// It never scans rich rows, per-session databases, or health/transcript payloads.
+// SessionCatalogFacets returns only attention counts and working profiles when WorkingSignals is set.
 func (g *SessionRepo) SessionCatalogFacets(
 	ctx context.Context,
 	query store.SessionCatalogPageQuery,
@@ -75,9 +74,7 @@ func (g *SessionRepo) SessionCatalogFacets(
 	return result, nil
 }
 
-// Read badges, approvals and Later against the same eligible relation. Only
-// aggregate counts and live overlay membership leave SQLite. The grouped
-// buckets apply the additional row search and badge filters.
+// All counts use the same transaction and visibility filters.
 func readSessionFacetCounts(
 	ctx context.Context, tx *sql.Tx, q store.SessionCatalogPageQuery, now string,
 	approvalExclusions []string, filter *labelFilter, result *store.SessionCatalogFacetResult,
@@ -87,10 +84,8 @@ func readSessionFacetCounts(
 	if err != nil {
 		return err
 	}
-	q.Badges = nil
-	q.Columns = nil
-	q.AttentionOnly = false
-	q.Search = ""
+	q.Badges, q.Columns = nil, nil
+	q.AttentionOnly, q.Search = false, ""
 	filters := func(query store.SessionCatalogPageQuery) ([]string, []any, error) {
 		where, params, err := sessionCatalogPageFilters(query, now)
 		if filter != nil {
@@ -98,15 +93,15 @@ func readSessionFacetCounts(
 		}
 		return where, params, err
 	}
-	selection, sourceArgs, err := sessionBadgeFacetSelection(q)
-	if err != nil {
-		return err
-	}
 	where, params, err := filters(q)
 	if err != nil {
 		return err
 	}
-	statement.WriteString(store.AppendWhere(selection, where) + " GROUP BY workspace_id,profile_id,4,5")
+	selection, sourceArgs, err := sessionBadgeFacetSelection(q, where)
+	if err != nil {
+		return err
+	}
+	statement.WriteString(selection + " GROUP BY workspace_id,profile_id,4,5")
 	args = append(args, sourceArgs...)
 	args = append(args, params...)
 
@@ -121,17 +116,18 @@ func readSessionFacetCounts(
 		sessionTerminalApprovalFacetStatement(where) + ")")
 	args = append(args, params...)
 
-	// The explicit Later shelf includes pinned sessions and automation.
-	q.Later = store.SessionLaterOnly
-	q.Pinned = ""
-	q.ExcludeFinishedAutomation = false
-	q.ExcludeAutomation = false
-	where, params, err = filters(q)
-	if err != nil {
-		return err
+	if q.Overlay.WorkingSignals == nil {
+		// The explicit Later shelf includes pinned sessions and automation.
+		q.Later, q.Pinned = store.SessionLaterOnly, ""
+		q.ExcludeFinishedAutomation, q.ExcludeAutomation = false, false
+		where, params, err = filters(q)
+		if err != nil {
+			return err
+		}
+		const countLater = "SELECT 'later','','','','',COUNT(1) FROM sessions"
+		statement.WriteString(" UNION ALL " + store.AppendWhere(countLater, where))
+		args = append(args, params...)
 	}
-	statement.WriteString(" UNION ALL " + store.AppendWhere("SELECT 'later','','','','',COUNT(1) FROM sessions", where))
-	args = append(args, params...)
 
 	if filter != nil {
 		statement.WriteString(" UNION ALL SELECT 'cycle','','','',''," + labelCycleSQL)
@@ -149,7 +145,7 @@ func readSessionFacetCounts(
 			args = append(args, string(ids))
 		}
 	}
-	// dynamic-sql: the catalog filters and optional owner partition apply to all three counts.
+	// dynamic-sql: the catalog filters and optional owner partition apply to each count.
 	rows, err := tx.QueryContext(ctx, statement.String()+" ORDER BY 2,3", args...)
 	if err != nil {
 		return fmt.Errorf("store: query session catalog facets: %w", err)
@@ -158,22 +154,32 @@ func readSessionFacetCounts(
 	return scanSessionFacetCounts(rows, filter, result)
 }
 
-func sessionBadgeFacetSelection(q store.SessionCatalogPageQuery) (string, []any, error) {
-	sourceQuery := q
-	kind := "'badge'"
-	if q.Overlay.WorkingSignals != nil {
-		// Only the tray applies instance signals and excludes subagents from the working badge.
-		sourceQuery.InstanceSignals = q.Overlay.WorkingSignals
-		kind = "CASE WHEN MAX(spawn_role IS NOT '" + store.SubagentSpawnRole + "' AND " +
-			catalogInstanceBadgeSQL(sourceQuery, "board_badge") + " = 'running') THEN 'working' ELSE 'badge' END"
+// Stopped sessions can still need attention or carry a running instance.
+const sessionAttentionCandidate = `(state <> 'stopped' OR instance_id IS NOT NULL OR later_returned_at IS NOT NULL
+ OR pending_credential_count > 0 OR pending_permission_count > 0 OR pending_clarify_count > 0
+ OR COALESCE(failure_kind, '') <> '')`
+
+func sessionBadgeFacetSelection(q store.SessionCatalogPageQuery, where []string) (string, []any, error) {
+	if signals := q.Overlay.WorkingSignals; signals != nil {
+		// Instance signals affect only the working flag. Attention counts retain the durable badge.
+		q.InstanceSignals = signals
+		source, args, err := catalogInstanceSource(q, "sessions", nil)
+		if err != nil {
+			return "", nil, err
+		}
+		kind := "CASE WHEN MAX(spawn_role IS NOT '" + store.SubagentSpawnRole + "' AND " +
+			catalogInstanceBadgeSQL(q, sessionCatalogBadgeExpression) + " = 'running') THEN 'working' ELSE 'badge' END"
+		selection := "SELECT " + kind + " AS kind,workspace_id,profile_id," +
+			sessionCatalogBadgeExpression + ",'',COUNT(1) FROM " + source
+		return store.AppendWhere(selection, append([]string{sessionAttentionCandidate}, where...)), args, nil
 	}
-	source, args, err := catalogBoardPageSource(sourceQuery)
+	source, args, err := catalogBoardPageSource(q)
 	if err != nil {
 		return "", nil, err
 	}
-	selection := "SELECT " + kind + " AS kind,workspace_id,profile_id," +
+	selection := "SELECT 'badge' AS kind,workspace_id,profile_id," +
 		catalogInstanceBadgeSQL(q, "board_badge") + "," + catalogPageColumn(q) + ",COUNT(1) FROM " + source
-	return selection, args, nil
+	return store.AppendWhere(selection, where), args, nil
 }
 
 // Unlike the badge chips, buckets use actual row filters including search.

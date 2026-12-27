@@ -31,7 +31,7 @@ func (m *Manager) catalogFacets(
 		return store.SessionCatalogFacetResult{}, errors.New("session: metadata catalog facets are required")
 	}
 	activeQuery := withoutCatalogKind(normalized)
-	activeByID, activeIDs, activeMatches, err := m.activeBoardSessionCatalogRows(ctx, activeQuery)
+	activeByID, activeIDs, activeMatches, err := m.activeFacetRows(ctx, activeQuery, workingSignals != nil)
 	if err != nil {
 		return store.SessionCatalogFacetResult{}, err
 	}
@@ -61,13 +61,27 @@ func (m *Manager) catalogFacets(
 		}
 		durableQuery.Overlay.LabelLive = labelLiveRows(rows, activeByID, matches)
 	}
-	durableQuery.RepositoryKeys, durableQuery.DefaultBranches = m.catalogRepositories(ctx, normalized)
+	if workingSignals == nil {
+		durableQuery.RepositoryKeys, durableQuery.DefaultBranches = m.catalogRepositories(ctx, normalized)
+	}
 	durable, err := reader.SessionCatalogFacets(ctx, durableQuery)
 	if err != nil {
 		return store.SessionCatalogFacetResult{}, fmt.Errorf("session: durable catalog facets: %w", err)
 	}
 	mergeActiveCatalogFacets(&durable, &normalized, activeByID, activeMatches, workingSignals)
 	return durable, nil
+}
+
+func (m *Manager) activeFacetRows(
+	ctx context.Context, query ListQuery, summaryOnly bool,
+) (map[string]*Info, []string, []store.SessionInfo, error) {
+	if !summaryOnly {
+		return m.activeBoardSessionCatalogRows(ctx, query)
+	}
+	// Attention depends on live badges and visibility, independent of board decorations.
+	infos, excluded := m.activeCatalogSnapshots(ctx, query)
+	active, ids, matches := m.activeSessionCatalogRowsFromInfos(query, infos, excluded)
+	return active, ids, matches, nil
 }
 
 func mergeActiveCatalogFacets(
