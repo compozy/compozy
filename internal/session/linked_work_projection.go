@@ -31,16 +31,24 @@ type linkedWorkReads struct {
 	keys       []BranchKey
 }
 
+type linkedWorkMode uint8
+
+const (
+	directCatalogWork linkedWorkMode = iota
+	familyWork
+	displayedFamilyWork
+)
+
 // SessionLinkedWork projects a bounded catalog page and its scoped descendants
 // with batch storage/cache reads. No forge request is made per item.
 func (m *Manager) SessionLinkedWork(ctx context.Context, infos []*Info) (map[string]LinkedWorkProjection, error) {
-	return m.sessionLinkedWork(ctx, infos, false)
+	return m.sessionLinkedWork(ctx, infos, familyWork)
 }
 
 func (m *Manager) sessionLinkedWork(
 	ctx context.Context,
 	infos []*Info,
-	refresh bool,
+	mode linkedWorkMode,
 ) (map[string]LinkedWorkProjection, error) {
 	m.mu.RLock()
 	links, ok := m.branchSnapshots.(WorkLinkStore)
@@ -52,7 +60,7 @@ func (m *Manager) sessionLinkedWork(
 		return out, nil
 	}
 	ids := make([]string, 0, len(infos))
-	roots := make(map[string]*Info)
+	roots := make(map[string]*Info, len(infos))
 	for _, info := range infos {
 		if info != nil {
 			ids = append(ids, info.ID)
@@ -62,11 +70,11 @@ func (m *Manager) sessionLinkedWork(
 	if len(ids) == 0 {
 		return out, nil
 	}
-	reads, refreshedInline, err := readLinkedWork(ctx, links, branches, reader, infos, ids, roots, refresh)
+	reads, refreshedInline, err := readLinkedWork(ctx, links, branches, reader, infos, ids, roots, mode)
 	if err != nil {
 		return nil, err
 	}
-	if refresh && !refreshedInline && len(reads.keys) != 0 {
+	if mode == displayedFamilyWork && !refreshedInline && len(reads.keys) != 0 {
 		requestDisplayedLinkedWork(ctx, reader, reads, roots)
 	}
 	for _, member := range reads.family {
@@ -90,9 +98,9 @@ func readLinkedWork(
 	infos []*Info,
 	ids []string,
 	roots map[string]*Info,
-	refresh bool,
+	mode linkedWorkMode,
 ) (linkedWorkReads, bool, error) {
-	family, err := links.SessionWorkFamily(ctx, ids)
+	family, err := links.SessionWorkFamily(ctx, ids, mode != directCatalogWork)
 	if err != nil || len(family) == 0 {
 		return linkedWorkReads{}, false, err
 	}
@@ -115,7 +123,7 @@ func readLinkedWork(
 	if len(stored) == 0 && !hasAnyBranch {
 		return reads, false, nil
 	}
-	return resolveLinkedWorkPullRequests(ctx, reader, infos, roots, reads, refresh)
+	return resolveLinkedWorkPullRequests(ctx, reader, infos, roots, reads, mode == displayedFamilyWork)
 }
 
 func collectWorkFamilyIDs(family []store.SessionWorkMember) ([]string, bool) {

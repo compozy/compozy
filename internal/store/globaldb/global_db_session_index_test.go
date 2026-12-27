@@ -6464,12 +6464,35 @@ func TestSessionAttentionReplay(t *testing.T) {
 // Owner: SQLite catalog; canonical session catalog suite, on a fresh migrated database without ANALYZE.
 func TestSessionLinkedWorkCatalogReview(t *testing.T) {
 	t.Parallel()
+	t.Run("Should read only direct work for board and search candidates", func(t *testing.T) {
+		t.Parallel()
+		db, encoded := sessionWorkFamilyFixture(t)
+		var ids []string
+		if err := json.Unmarshal([]byte(encoded), &ids); err != nil {
+			t.Fatal(err)
+		}
+		ids = append(ids, ids[0], "family-0001", "absent")
+		rows, err := db.SessionWorkFamily(t.Context(), ids, false)
+		if err != nil || len(rows) != 121 {
+			t.Fatalf("direct rows = %d, error = %v, want 121 distinct roots", len(rows), err)
+		}
+		seen := make(map[string]bool)
+		for _, row := range rows {
+			if row.ID != row.RootID || !slices.Contains(ids, row.ID) || seen[row.ID] ||
+				row.ProfileID != store.DefaultProfileID || row.WorkspaceID != "ws-family" || !row.HasBranch {
+				t.Fatalf("unexpected direct work member %v", row)
+			}
+			seen[row.ID] = true
+		}
+	})
 	// Invariant: family traversal seeks parents without statistics and preserves each requested root.
 	t.Run("Should seek parent edges without SQLite statistics", func(t *testing.T) {
 		t.Parallel()
 		db, ids := sessionWorkFamilyFixture(t)
 		recorder := &sessionFamilyQueryRecorder{DB: db.readDB}
-		rows, err := sqlcgen.New(recorder).ReadSessionWorkFamily(t.Context(), ids)
+		rows, err := sqlcgen.New(recorder).ReadSessionWorkFamily(t.Context(), sqlcgen.ReadSessionWorkFamilyParams{
+			Ids: ids, IncludeDescendants: true,
+		})
 		if err != nil || len(rows) != 840 {
 			t.Fatalf("family rows = %d, error = %v, want 840", len(rows), err)
 		}
@@ -6488,7 +6511,7 @@ func TestSessionLinkedWorkCatalogReview(t *testing.T) {
 				t.Fatalf("root %s has %d members, want 7", root, count)
 			}
 		}
-		plan := explainQueryPlan(t, db.readDB, recorder.query, ids)
+		plan := explainQueryPlan(t, db.readDB, recorder.query, ids, true)
 		t.Log(plan)
 		if !strings.Contains(
 			plan,
@@ -6684,7 +6707,9 @@ func BenchmarkSessionWorkFamily(b *testing.B) {
 	db, ids := sessionWorkFamilyFixture(b)
 	b.ReportAllocs()
 	for b.Loop() {
-		rows, err := db.SessionRepo.readQueries.ReadSessionWorkFamily(b.Context(), ids)
+		rows, err := db.SessionRepo.readQueries.ReadSessionWorkFamily(b.Context(), sqlcgen.ReadSessionWorkFamilyParams{
+			Ids: ids, IncludeDescendants: true,
+		})
 		if err != nil || len(rows) != 840 {
 			b.Fatalf("family rows = %d, error = %v, want 840", len(rows), err)
 		}

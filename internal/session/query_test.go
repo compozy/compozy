@@ -7220,7 +7220,7 @@ func TestManagerBoardCatalog(t *testing.T) {
 		); err != nil {
 			t.Fatal(err)
 		}
-		family, err := catalog.SessionWorkFamily(ctx, []string{parent.ID})
+		family, err := catalog.SessionWorkFamily(ctx, []string{parent.ID}, true)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -8036,16 +8036,22 @@ type linkedWorkQueryStore struct {
 	pending     map[string]bool
 }
 
-func (s *linkedWorkQueryStore) SessionWorkFamily(_ context.Context, ids []string) ([]store.SessionWorkMember, error) {
+func (s *linkedWorkQueryStore) SessionWorkFamily(
+	_ context.Context, ids []string, includeDescendants bool,
+) ([]store.SessionWorkMember, error) {
 	s.familyCalls++
 	s.familyIDs = slices.Clone(ids)
-	if s.members != nil {
-		return s.members, nil
+	members := s.members
+	if members == nil {
+		members = []store.SessionWorkMember{
+			{RootID: "root", ID: "root", WorkspaceID: "ws"},
+			{RootID: "root", ID: "child", WorkspaceID: "ws", Name: "Child work"},
+		}
 	}
-	return []store.SessionWorkMember{
-		{RootID: "root", ID: "root", WorkspaceID: "ws"},
-		{RootID: "root", ID: "child", WorkspaceID: "ws", Name: "Child work"},
-	}, nil
+	if !includeDescendants {
+		members = slices.DeleteFunc(slices.Clone(members), func(m store.SessionWorkMember) bool { return m.RootID != m.ID })
+	}
+	return members, nil
 }
 
 func (s *linkedWorkQueryStore) SessionWorkLinks(

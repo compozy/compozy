@@ -59,7 +59,8 @@ func (m *Manager) projectActiveCatalogRows(
 			visible = append(visible, info)
 		}
 	}
-	linked, err := m.SessionLinkedWork(ctx, visible)
+	// The board and catalog search use direct links. Displayed summaries include descendants.
+	linked, err := m.sessionLinkedWork(ctx, visible, directCatalogWork)
 	if err != nil {
 		return nil, nil, nil, err
 	}
@@ -253,7 +254,7 @@ func (m *Manager) PopulateSessionRelations(ctx context.Context, info *Info) erro
 		}
 	}
 	if len(children) > 0 {
-		linked, err := m.SessionLinkedWork(ctx, children)
+		linked, err := m.sessionLinkedWork(ctx, children, directCatalogWork)
 		if err != nil {
 			return err
 		}

@@ -50,7 +50,8 @@ WITH RECURSIVE family(root_id, id, workspace_id, profile_id, name, worktree_id, 
  SELECT f.root_id, s.id, s.workspace_id, s.profile_id, s.name, s.worktree_id, s.branch
  FROM family f
  CROSS JOIN sessions s INDEXED BY idx_sessions_parent ON s.parent_session_id = f.id
- WHERE s.workspace_id = f.workspace_id AND s.profile_id = f.profile_id AND COALESCE(s.lineage_kind, '') NOT IN ('fork', 'continue')
+ WHERE ?2 AND s.workspace_id = f.workspace_id AND s.profile_id = f.profile_id
+  AND COALESCE(s.lineage_kind, '') NOT IN ('fork', 'continue')
 )
 SELECT f.root_id, f.id, f.workspace_id, f.profile_id, CAST(COALESCE(f.name, '') AS TEXT) AS name,
  CAST(COALESCE(f.worktree_id, '') AS TEXT) AS worktree_id, COALESCE(w.name, '') AS worktree_name,
@@ -61,6 +62,11 @@ FROM family f
 LEFT JOIN worktrees w ON COALESCE(f.worktree_id, '') <> '' AND w.id = f.worktree_id AND w.workspace_id = f.workspace_id
 LEFT JOIN worktree_status ws ON w.id IS NOT NULL AND ws.worktree_id = w.id
 `
+
+type ReadSessionWorkFamilyParams struct {
+	Ids                any `json:"ids"`
+	IncludeDescendants any `json:"include_descendants"`
+}
 
 type ReadSessionWorkFamilyRow struct {
 	RootID       string `json:"root_id"`
@@ -73,8 +79,8 @@ type ReadSessionWorkFamilyRow struct {
 	Branch       string `json:"branch"`
 }
 
-func (q *Queries) ReadSessionWorkFamily(ctx context.Context, ids any) ([]ReadSessionWorkFamilyRow, error) {
-	rows, err := q.db.QueryContext(ctx, readSessionWorkFamily, ids)
+func (q *Queries) ReadSessionWorkFamily(ctx context.Context, arg ReadSessionWorkFamilyParams) ([]ReadSessionWorkFamilyRow, error) {
+	rows, err := q.db.QueryContext(ctx, readSessionWorkFamily, arg.Ids, arg.IncludeDescendants)
 	if err != nil {
 		return nil, err
 	}

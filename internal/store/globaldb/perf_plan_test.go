@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/compozy/compozy/internal/store"
+	"github.com/compozy/compozy/internal/store/globaldb/sqlcgen"
 )
 
 // TestHotQueryPlansStayIndexedWithAndWithoutAnalyze verifies that every hot query
@@ -88,30 +89,12 @@ func TestHotQueryPlansStayIndexedWithAndWithoutAnalyze(t *testing.T) {
 		}
 
 		// 1. ReadSessionWorkFamily: covering parent index, never SCAN sessions.
-		familyPlan := explainQueryPlan(
-			t,
-			db.readDB,
-			`WITH RECURSIVE family(root_id, id, workspace_id, profile_id, name, worktree_id, branch) AS (
-			 SELECT s.id AS root_id, s.id AS id, s.workspace_id AS workspace_id, s.profile_id AS profile_id,
-			  s.name AS name, s.worktree_id AS worktree_id, s.branch AS branch
-			 FROM json_each(?) i
-			 CROSS JOIN sessions s INDEXED BY sqlite_autoindex_sessions_1 ON s.id = i.value
-			 UNION
-			 SELECT f.root_id, s.id, s.workspace_id, s.profile_id, s.name, s.worktree_id, s.branch
-			 FROM family f
-			 CROSS JOIN sessions s INDEXED BY idx_sessions_parent ON s.parent_session_id = f.id
-			 WHERE s.workspace_id = f.workspace_id AND s.profile_id = f.profile_id AND COALESCE(s.lineage_kind, '') NOT IN ('fork', 'continue')
-			)
-			SELECT f.root_id, f.id, f.workspace_id, f.profile_id, CAST(COALESCE(f.name, '') AS TEXT) AS name,
-			 CAST(COALESCE(f.worktree_id, '') AS TEXT) AS worktree_id, COALESCE(w.name, '') AS worktree_name,
-			 CAST(CASE WHEN COALESCE(f.worktree_id, '') <> '' THEN
-			  CASE WHEN w.state IN ('pending','ready') THEN CASE WHEN ws.detached = 1 THEN '' ELSE COALESCE(ws.branch,w.branch,'') END ELSE '' END
-			  ELSE f.branch END AS TEXT) AS branch
-			FROM family f
-			LEFT JOIN worktrees w ON COALESCE(f.worktree_id, '') <> '' AND w.id = f.worktree_id AND w.workspace_id = f.workspace_id
-			LEFT JOIN worktree_status ws ON w.id IS NOT NULL AND ws.worktree_id = w.id`,
-			`["tree-0-0"]`,
-		)
+		familyQuery := &sessionFamilyQueryRecorder{DB: db.readDB}
+		familyArgs := sqlcgen.ReadSessionWorkFamilyParams{Ids: `["tree-0-0"]`, IncludeDescendants: true}
+		if _, err := sqlcgen.New(familyQuery).ReadSessionWorkFamily(ctx, familyArgs); err != nil {
+			t.Fatal(err)
+		}
+		familyPlan := explainQueryPlan(t, db.readDB, familyQuery.query, familyArgs.Ids, familyArgs.IncludeDescendants)
 		if !strings.Contains(familyPlan, "USING COVERING INDEX idx_sessions_parent") ||
 			strings.Contains(familyPlan, "SCAN s") {
 			t.Fatalf("[%s] ReadSessionWorkFamily degraded plan:\n%s", phase, familyPlan)
@@ -476,7 +459,9 @@ func BenchmarkSessionFailureSummaryAndLatestTelemetry(b *testing.B) {
 		ids := `["tree-0-0","tree-1-0","tree-2-0","tree-3-0","tree-4-0","tree-5-0","tree-6-0","tree-7-0","tree-8-0","tree-9-0"]`
 		b.ReportAllocs()
 		for b.Loop() {
-			rows, err := db.SessionRepo.readQueries.ReadSessionWorkFamily(ctx, ids)
+			rows, err := db.SessionRepo.readQueries.ReadSessionWorkFamily(ctx, sqlcgen.ReadSessionWorkFamilyParams{
+				Ids: ids, IncludeDescendants: true,
+			})
 			if err != nil || len(rows) != 170 {
 				b.Fatalf("ReadSessionWorkFamily() = (%d, %v)", len(rows), err)
 			}
