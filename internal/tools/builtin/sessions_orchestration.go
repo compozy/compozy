@@ -226,7 +226,7 @@ const sessionStopInputSchema = `{
 const sessionStopOutputSchema = `{
  "type":"object","required":["session_id","state"],
  "properties":{
-  "session_id":{"type":"string"},"state":{"enum":["stopping","stopped"]},
+  "session_id":{"type":"string"},"state":{"enum":["stopping","stopped","orphaned"]},
   "status":{"type":"string"},
   "verified":{"type":"boolean"},"escalated":{"type":"boolean"},
   "stop_cause":{"type":"string"},"phase":{"enum":["cooperative","forced","killed"]},

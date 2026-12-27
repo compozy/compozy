@@ -11,8 +11,8 @@ import (
 	toolspkg "github.com/compozy/compozy/internal/tools"
 )
 
-func TestNativeSessionStopLegacyPayloadKeepsTerminalState(t *testing.T) {
-	// Invariant: the legacy stop response reports the target's own terminal
+func TestNativeSessionStopKeepsTerminalState(t *testing.T) {
+	// Invariant: the stop response reports the target's own terminal
 	// state, so an orphaned residual row is not reported as "stopped".
 	// Owner: native session stop contract; canonical suite: native tool session stop.
 	const (
@@ -60,7 +60,7 @@ func TestNativeSessionStopLegacyPayloadKeepsTerminalState(t *testing.T) {
 
 			result, err := registry.Call(t.Context(), scope, toolspkg.CallRequest{
 				ToolID: toolspkg.ToolIDSessionStop,
-				Input:  json.RawMessage(`{"session_id":"` + targetID + `"}`),
+				Input:  json.RawMessage(`{"session_id":"` + targetID + `","wait":false}`),
 			})
 			if err != nil {
 				t.Fatalf("Registry.Call(session_stop) error = %v", err)
@@ -68,8 +68,8 @@ func TestNativeSessionStopLegacyPayloadKeepsTerminalState(t *testing.T) {
 			if !strings.Contains(string(result.Structured), `"state":"`+testCase.wantState+`"`) {
 				t.Fatalf("session_stop result = %s, want state %q", result.Structured, testCase.wantState)
 			}
-			if !strings.Contains(string(result.Structured), `"outcome":"already-stopped"`) {
-				t.Fatalf("session_stop result = %s, want the already-stopped outcome", result.Structured)
+			if !strings.Contains(string(result.Structured), `"status":"already-stopped"`) {
+				t.Fatalf("session_stop result = %s, want the already-stopped status", result.Structured)
 			}
 		})
 	}
