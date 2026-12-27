@@ -431,6 +431,23 @@ func (p *closingGuest) answer(t *testing.T, a Actor, answer *DialogResponse) (Ac
 	return reply, errors.Join(err, <-done)
 }
 
+func openWithUnavailableJournal(t *testing.T) (*Manager, Actor, TabSnapshot, *closingGuest) {
+	t.Helper()
+	m, a, desktop, _ := runtimeService(t)
+	m.cfg.Journal = &serviceJournal{
+		observed: make(chan observedJournalEntry, 16),
+		err:      errors.New("journal unavailable"),
+	}
+	ctx := t.Context()
+	page := &closingGuest{runtimeTestPage: &runtimeTestPage{runtime: RuntimeDesktop}}
+	m.cfg.Runtime.Desktop = &closingDesktop{runtimeTestDesktop: desktop, page: page}
+	tab, err := m.Open(ctx, a, OpenRequest{Runtime: RuntimeDesktop, Reveal: true})
+	requireOK(t, err)
+	page.tab, err = m.lookup(ctx, a, tab.TabID)
+	requireOK(t, err)
+	return m, a, tab, page
+}
+
 func TestServiceRuntime(t *testing.T) {
 	t.Parallel()
 	testBlockedOpeningRedirect(t)
@@ -860,20 +877,29 @@ func TestServiceRuntime(t *testing.T) {
 			t.Fatal(explicit)
 		}
 	})
+	t.Run("Should report the committed window close when the journal fails", func(t *testing.T) {
+		t.Parallel()
+		m, a, tab, page := openWithUnavailableJournal(t)
+		page.onRequest = page.acknowledgeClose
+		raw := fmt.Appendf(nil, `{"life":%d,"window_close":true}`, tab.Life)
+		response, err := m.Execute(t.Context(), a, opClose, tab.TabID, raw)
+		requireOK(t, err)
+		data, err := json.Marshal(response)
+		requireOK(t, err)
+		var reply struct {
+			CloseResult
+			Warning JournalWarning `json:"journal_warning"`
+		}
+		requireOK(t, json.Unmarshal(data, &reply))
+		if !reply.Closed || reply.TabID != tab.TabID || reply.Warning.Code != string(journalUnrecorded) ||
+			reply.Warning.Retryable {
+			t.Fatalf("Window close result = %s", data)
+		}
+	})
 	t.Run("Should preserve confirmed Leave when the journal cannot record the close", func(t *testing.T) {
 		t.Parallel()
-		m, a, desktop, _ := runtimeService(t)
-		m.cfg.Journal = &serviceJournal{
-			observed: make(chan observedJournalEntry, 16),
-			err:      errors.New("journal unavailable"),
-		}
+		m, a, tab, _ := openWithUnavailableJournal(t)
 		ctx := t.Context()
-		page := &closingGuest{runtimeTestPage: &runtimeTestPage{runtime: RuntimeDesktop}}
-		m.cfg.Runtime.Desktop = &closingDesktop{runtimeTestDesktop: desktop, page: page}
-		tab, err := m.Open(ctx, a, OpenRequest{Runtime: RuntimeDesktop, Reveal: true})
-		requireOK(t, err)
-		page.tab, err = m.lookup(ctx, a, tab.TabID)
-		requireOK(t, err)
 		result, err := m.closeLife(ctx, a, tab.TabID, tab.Life, nil, closeWindow)
 		requireOK(t, err)
 		if result.Tab == nil || result.Tab.PendingDialog == nil {

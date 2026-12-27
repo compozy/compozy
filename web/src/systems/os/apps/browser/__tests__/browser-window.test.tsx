@@ -1279,6 +1279,32 @@ describe("Closing Browser pages (UT-026)", () => {
     expect(harness.reopenWindow).toHaveBeenCalledOnce();
   });
 
+  it("retries a refused window restore with the exact page that closed", async () => {
+    const { closeTab, reopenClosed, unmountWindow } = await openPages([first]);
+    const reopen = vi
+      .spyOn(browserApi, "reopenTab")
+      .mockResolvedValue({ ...first, life: life + 2 });
+    const settle = await closeView();
+    unmountWindow();
+    await settle(true);
+    await waitFor(() => expect(closeTab).toHaveBeenCalledOnce());
+    harness.reopenWindow.mockReturnValueOnce({
+      accepted: false,
+      completion: Promise.resolve(false),
+    });
+    await act(async () => reopenClosed(null));
+    await waitFor(() => expect(browserWindowsStore.getSnapshot().context.restoring).toBeNull());
+    expect(reopen).not.toHaveBeenCalled();
+    await act(async () => reopenClosed(null));
+    await waitFor(() =>
+      expect(reopen).toHaveBeenCalledExactlyOnceWith(expect.objectContaining(scope), {
+        tab_id: first.tab_id,
+        life,
+      })
+    );
+    expect(harness.reopenWindow).toHaveBeenCalledTimes(2);
+  });
+
   it("retries the same page without consuming a second window history entry", async () => {
     const { reopenClosed, current } = await openPages([first]);
     const failure = vi.spyOn(toast, "error").mockReturnValue("failure");

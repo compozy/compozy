@@ -27,7 +27,7 @@ interface BrowserClose {
   /** The prompt can still report another close after the first page returns. */
   consumed?: ClosedPage;
   promptShown?: boolean;
-  /** A retry owns the page only. The window already consumed its history entry. */
+  /** Keep the exact target across retries. A selection means the window already reopened. */
   retry?: {
     target: ClosedPage;
     selection?: { route: OsWindowRoute; page: string | undefined };

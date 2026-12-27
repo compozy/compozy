@@ -30,7 +30,7 @@ export function useReopenClosed() {
     const { lastClose, restoring } = browserWindowsStore.getSnapshot().context;
     const partition = manager.getState().client?.workspaceId ?? null;
     const inScope = lastClose && lastClose.partition === partition && lastClose.profile === profile;
-    const pageOnly = inScope && (lastClose.retry || lastClose.promptShown);
+    const pageOnly = inScope && (lastClose.retry?.selection || lastClose.promptShown);
     if (browser && !(pageOnly && lastClose.windowId === focusedWindowId)) {
       browser.reopenPage();
       return;
@@ -42,7 +42,7 @@ export function useReopenClosed() {
     const { home, windowId, pageToReopen } = lastClose;
     if (restoring?.pageToReopen === pageToReopen) return;
     browserWindowsStore.trigger.restoreStarted();
-    // Consume the window history entry once. Only the page can need another attempt.
+    // A refused command leaves the window history entry available for the next attempt.
     const restored = pageOnly ? Promise.resolve(true) : manager.reopenWindow().completion;
     const restoredBrowser = () => {
       const state = manager.getState();
@@ -54,8 +54,9 @@ export function useReopenClosed() {
         : undefined;
     };
     const selection = restored.then(opened => {
+      if (!opened) return false as const;
       if (lastClose.retry?.selection) return lastClose.retry.selection;
-      const window = opened && restoredBrowser();
+      const window = restoredBrowser();
       return window ? { route: window.route, page: shownPage(window) } : undefined;
     });
     let retry: typeof lastClose.retry;
@@ -64,7 +65,12 @@ export function useReopenClosed() {
     const target = lastClose.retry?.target ?? pageToReopen();
     void Promise.all([selection, target])
       .then(async ([initial, closed]) => {
-        if (!initial || !closed || !restoredBrowser()) return;
+        if (!closed) return;
+        if (initial === false) {
+          retry = { target: closed };
+          return;
+        }
+        if (!initial || !restoredBrowser()) return;
         if (lastClose.consumed?.tab_id === closed.tab_id && lastClose.consumed.life === closed.life)
           return;
         retry = { target: closed, selection: initial };
