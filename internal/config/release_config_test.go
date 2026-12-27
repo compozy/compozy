@@ -92,6 +92,7 @@ func TestGoReleaserConfigPreservesTrustArtifactsAndPackageTargets(t *testing.T) 
 		if !stringSliceContains(sliceAt(t, firstSign, "args"), "--bundle=${signature}") {
 			t.Fatalf("signs[0].args = %#v, want --bundle=${signature}", firstSign["args"])
 		}
+		assertEqualString(t, "signs[0].if", stringAt(t, firstSign, "if"), "{{ not .IsSnapshot }}")
 	})
 
 	t.Run("Should preserve SBOM artifact coverage", func(t *testing.T) {
@@ -1227,6 +1228,10 @@ func TestDesktopReleaseWorkflowFailsClosedAndPublishesDraftLast(t *testing.T) {
 			job := workflowJobSection(t, workflow, section[0], section[1])
 			assertNotContainsText(t, section[0], job, "secrets.RELEASE_TOKEN")
 		}
+		// The read-only token cannot write the PR comment that releasepr sends from GitHub Actions.
+		dryRunJob := workflowJobSection(t, workflow, "dry-run", "desktop-dry-run")
+		assertContainsText(t, "dry-run without a PR comment", dryRunJob,
+			`run: GITHUB_ACTIONS=false go run "${{ env.PR_RELEASE_MODULE }}" dry-run --ci-output`)
 	})
 
 	t.Run("Should keep desktop artifacts in the signed draft before public installation", func(t *testing.T) {

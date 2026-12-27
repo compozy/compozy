@@ -482,7 +482,8 @@ jobs:
           HOMEBREW_SKIP_UPLOAD: ${{ steps.prospective.outputs.homebrew_skip_upload }}
           GORELEASER_KEY: ${{ secrets.GORELEASER_KEY }}
           GOTMPDIR: ${{ runner.temp }}/go-tmp
-        run: go run "${{ env.PR_RELEASE_MODULE }}" dry-run --ci-output
+        # The token is read-only. releasepr comments on the PR only when GITHUB_ACTIONS is true.
+        run: GITHUB_ACTIONS=false go run "${{ env.PR_RELEASE_MODULE }}" dry-run --ci-output
 
   # Validate Electron bundles on every shipping architecture without publication.
   desktop-dry-run:

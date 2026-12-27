@@ -176,7 +176,9 @@ checksum:
     - glob: ./.artifacts/desktop/compat.json
 
 signs:
-  - cmd: cosign
+  # The dry-run builds a snapshot in a job that cannot request a signing identity.
+  - if: "{{ not .IsSnapshot }}"
+    cmd: cosign
     signature: "${artifact}.sigstore.json"
     args:
       - sign-blob
