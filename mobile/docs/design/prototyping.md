@@ -20,6 +20,7 @@ Run `bunx proto check` from `mobile/` before review.
 ## Review the app
 
 Run `bun install --frozen-lockfile` at the repository root.
+From the same directory, run `bun packages/i18n/scripts/generate.ts --ensure` to generate the current translations.
 In `mobile/`, run `bunx proto dev` to start the gallery with `@protohq/cli` 0.3.10.
 Open **App** in the gallery. Select **Sessions by computer**, then open **Partner replay analysis**.
 Select **Sign-in options** to start without an account.
