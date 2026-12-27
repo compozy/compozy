@@ -85,6 +85,7 @@ func sessionCatalogBadge(row *store.SessionInfo) Badge {
 		RuntimeRecovery:        row.RuntimeRecoveryValue(),
 	}
 	if attention := row.Attention; attention != nil {
+		info.PendingCredentialCount = attention.PendingCredentialCount
 		info.PendingPermissionCount = attention.PendingPermissionCount
 		info.PendingClarifyCount = attention.PendingClarifyCount
 		info.EndedEarlyTurnID = attention.EndedEarlyTurnID

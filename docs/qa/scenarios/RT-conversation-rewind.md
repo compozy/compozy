@@ -44,6 +44,15 @@ Confirm and verify the turn and its decision stop, partial output disappears and
 With queued input, verify rewind stays blocked. Submit an older turn ID after a newer turn starts.
 Expect `rewind_fence_conflict` and verify the newer turn continues.
 
+### Check pending password requests between turns
+
+1. Give a session temporary password access. Leave another password request open after the turn ends.
+2. Select **Rewind to here**. Check that the preview warns about request cancellation and loss of password access.
+3. Verify that **Rewind** stays available and the notice does not mention a running turn.
+4. Cancel the preview. Verify that the request and access remain active.
+5. Open the preview again and confirm. Verify that the pending request closes and password access ends.
+6. Repeat after an agent crash with a pending password request. Verify the warning without restarting the session.
+
 ### Confirm file changes
 
 1. Modify, add and delete files across two turns. Include a manual edit, an ignored file and a large untracked file.

@@ -320,7 +320,7 @@ a tool call from the agent. It finds two kinds:
 `terminal_read`, `terminal_wait`, and a `terminal_exec` with `still_running` then return
 `input_pending: true`. The field is absent when no request is open. When you see it:
 
-1. Do not write an answer to the prompt.
+1. Wait for the operator unless an approved 1Password field covers this detected hidden prompt. See [credentials.md](credentials.md).
 2. Do not call `compozy__terminal_request_input` for the same prompt.
 3. Continue other work, or call `terminal_wait` again.
 

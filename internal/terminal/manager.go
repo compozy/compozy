@@ -42,6 +42,10 @@ type tombstone struct {
 
 // Service is the daemon-owned terminal domain authority.
 type Service struct {
+	credentials          CredentialLeaser
+	credentialUses       sync.WaitGroup
+	credentialCtx        context.Context
+	cancelCredentials    context.CancelFunc
 	sessionWriteGuard    func(context.Context, string) (context.Context, func(), error)
 	pty                  terminalpty.PTY
 	workspaces           WorkspaceResolver
@@ -360,6 +364,9 @@ func (m *Service) Shutdown(ctx context.Context) error {
 		return m.waitForShutdown(ctx, done)
 	}
 	m.closing = true
+	if m.cancelCredentials != nil {
+		m.cancelCredentials()
+	}
 	reaperStop := m.reaperStop
 	done := m.shutdownDone
 	m.mu.Unlock()
@@ -393,7 +400,7 @@ func (m *Service) drain(ctx context.Context, reaperStop chan struct{}) {
 	closeErrors := []error{m.archiveTerminals(ctx, "shutdown", "daemon-shutdown", func(terminalKey) bool {
 		return true
 	})}
-	closeErrors = append(closeErrors, m.waitAllProducers(ctx))
+	closeErrors = append(closeErrors, m.waitAllProducers(ctx), m.WaitCredentialDeliveries(ctx))
 	journalCtx, cancelJournal := context.WithTimeout(ctx, defaultJournalShutdownTimeout)
 	closeErrors = append(closeErrors, m.journal.Shutdown(journalCtx))
 	cancelJournal()

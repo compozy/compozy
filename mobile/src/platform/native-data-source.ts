@@ -1,3 +1,4 @@
+import * as Crypto from "expo-crypto";
 import * as Device from "expo-device";
 import { File } from "expo-file-system";
 import { AppState, Linking, Platform } from "react-native";
@@ -29,6 +30,7 @@ import { AUTH_REDIRECT_URI, createRedirectWaiter } from "./auth/redirect";
 import { createCloudBilling } from "./billing/cloud-billing";
 import { createRevenueCatStore } from "./billing/revenuecat-store";
 import { ComputersService } from "./computers/computers-service";
+import { createComputerCredentialsApi } from "./credentials/computer-credentials";
 import { createE2EClock } from "./e2e-clock";
 import { createE2EPush } from "./e2e-push";
 import { deleteImageFiles } from "./image-files";
@@ -165,12 +167,27 @@ export function createNativeDataSource(): CompozyDataSource {
     deleteLocalAccount: () => auth.signOut(),
   });
 
+  const calls = createComputerCalls(bridgeFetch, computers.reportFailure);
   const needsYou = createComputerNeedsYouApi({
     canAnswerSet: computers.canAnswerSet,
     computers,
     sessions,
-    calls: createComputerCalls(bridgeFetch, computers.reportFailure),
+    calls,
     account,
+  });
+  const credentials = createComputerCredentialsApi({
+    computers,
+    sessions,
+    calls,
+    bridge: CompozyBridge,
+    store,
+    // Without the copy, the types do not accept a view of a shared buffer.
+    sha256: async bytes =>
+      new Uint8Array(
+        await Crypto.digest(Crypto.CryptoDigestAlgorithm.SHA256, new Uint8Array(bytes))
+      ),
+    randomBytes: Crypto.getRandomBytes,
+    deviceName: () => deviceInfo().name,
   });
   const e2ePush = createE2EPush({
     needsYou,
@@ -210,6 +227,7 @@ export function createNativeDataSource(): CompozyDataSource {
     },
     computers,
     needsYou,
+    credentials,
     sessions,
     biometrics: expoBiometrics,
     notifications: notifications.api,

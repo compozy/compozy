@@ -31,34 +31,73 @@ export function CardHeader({
   onOpenSession?(): void;
 }) {
   const locale = useLocale();
-  const clock = useNow();
   const { session, computerId, computerName, interaction } = entry.item;
-  const title = sessionTitle(entry) ?? untitledSession(locale);
-  const asked = formatShortTime(
-    new Date(parseTimestamp(interaction.created_at)),
-    now ?? clock,
-    locale
-  );
   const project = session && sessionPlace(session, locale);
-  const place = [project, computerName].filter(Boolean).join(" · ");
-  const waiting = entry.phase.kind !== "settled";
+  return (
+    <SessionLine
+      computerId={computerId}
+      workspaceId={session?.workspace_id ?? ""}
+      agentName={session?.agent_name || "agent"}
+      title={sessionTitle(entry)}
+      place={[project, computerName].filter(Boolean).join(" · ")}
+      askedAt={interaction.created_at}
+      waiting={entry.phase.kind !== "settled"}
+      now={now}
+      onOpenSession={onOpenSession}
+    />
+  );
+}
+
+export interface SessionLineProps {
+  computerId: string;
+  workspaceId: string;
+  agentName: string;
+  /** Null while the session has no title. */
+  title: string | null;
+  place: string;
+  askedAt: string;
+  waiting: boolean;
+  /** Shows each name in full. A signed request hides no part of what it says. */
+  complete?: boolean;
+  now?: Date;
+  onOpenSession?(): void;
+}
+
+/** The session at the top of a request card. */
+export function SessionLine({
+  computerId,
+  workspaceId,
+  agentName,
+  title: sessionName,
+  place,
+  askedAt,
+  waiting,
+  complete = false,
+  now,
+  onOpenSession,
+}: SessionLineProps) {
+  const locale = useLocale();
+  const clock = useNow();
+  const title = sessionName || untitledSession(locale);
+  const asked = formatShortTime(new Date(parseTimestamp(askedAt)), now ?? clock, locale);
+  const lines = complete ? undefined : 1;
   const content = (
     <>
       <SessionAgentFace
         computerId={computerId}
-        workspaceId={session?.workspace_id ?? ""}
-        agentName={session?.agent_name || "agent"}
+        workspaceId={workspaceId}
+        agentName={agentName}
         size={34}
         state={waiting ? "needs-you" : "idle"}
         decorative
       />
       <View className="min-w-0 flex-1">
-        <Text variant="item" tone="strong" numberOfLines={1}>
+        <Text variant="item" tone="strong" numberOfLines={lines}>
           {title}
         </Text>
         <View className="flex-row">
           {/* A long place gives way. The time never does. */}
-          <Text variant="meta" tone="muted" numberOfLines={1} className="shrink">
+          <Text variant="meta" tone="muted" numberOfLines={lines} className="shrink">
             {place}
           </Text>
           <Text variant="meta" tone="muted" tabular className="shrink-0">

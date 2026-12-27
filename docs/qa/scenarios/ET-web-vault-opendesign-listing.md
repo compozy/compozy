@@ -52,3 +52,10 @@ then close it without saving or deleting. Check the session panel with long synt
 QA impact 2026-12-24: at 390px a row shows the location and the date on two lines, without a dot. The
 loading rows have a place for the kind and for Delete, so the list keeps its height when it loads. The
 head shows no count until the list is read. Not walked.
+
+### Parts of the page
+
+1. Connect a computer that supports password requests. Check that the page head has **Secrets** and **1Password**.
+2. Filter the secrets, open **1Password**, then go back. Check that the filter stays correct.
+3. Open the link of each part directly. Reload each one.
+4. Connect a computer without that support. Check that the page shows only the secrets.

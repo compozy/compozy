@@ -17,6 +17,7 @@ import { useProfileReadScope, useProfileReadScopeParams } from "@/systems/profil
 import { USER_SCOPE_SELECTOR } from "@/systems/workspace";
 
 import { sessionKeys } from "../lib/query-keys";
+import { createCredentialRequestReconciler } from "../lib/session-credential-reconciler";
 import {
   sessionCatalogStreamStatusOptions,
   sessionCatalogStreamURL,
@@ -208,6 +209,7 @@ function openSessionCatalogStream(
   const subagentLists = createSubagentListReconciler(queryClient);
   const sideChats = createSideChatReconciler(queryClient);
   const sessionReads = createSessionReadReconciler(queryClient);
+  const credentialRequests = createCredentialRequestReconciler(queryClient);
   let staleTimer: ReturnType<typeof setTimeout> | undefined;
   const clearStaleTimer = () => {
     if (staleTimer !== undefined) clearTimeout(staleTimer);
@@ -228,6 +230,7 @@ function openSessionCatalogStream(
     markLive();
     reconciler.wake();
     sessionReads.reconnect();
+    credentialRequests.wake();
     // Monitor changes missed while disconnected can fall outside the replay
     // window, so an open monitor popover re-reads on every (re)connect.
     void queryClient.invalidateQueries({ predicate: isSessionMonitorsQuery });
@@ -309,6 +312,7 @@ function openSessionCatalogStream(
     }
     sessionReads.wake(payload.session_id, payload);
     subagentLists.wake(payload.workspace_id, payload.session_id);
+    credentialRequests.wake();
     // Only an open monitor popover observes this small read; elsewhere it is just
     // marked stale. An in-flight read may predate the change, so it is replaced.
     void invalidateSessionMonitorsQueries(queryClient, payload.workspace_id, payload.session_id);
@@ -397,6 +401,7 @@ function openSessionCatalogStream(
     subagentLists.close();
     sideChats.close();
     sessionReads.close();
+    credentialRequests.close();
     for (const [type, listener] of listeners) source.removeEventListener(type, listener);
   };
   handleStreamError();

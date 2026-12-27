@@ -322,12 +322,31 @@ func TestOpenGlobalDBAppliesGlobalMigrationsAndEnablesWAL(t *testing.T) {
 			"worktree_forge_status_legacy",
 			"forge_pull_requests",
 			"worktree_exit_ops",
+			"credential_sources",
+			"credential_admission",
+			"credential_approval_keys",
+			"credential_requests",
+			"credential_grants",
+			"credential_uses",
 		)
+		assertIndexesPresent(t, globalDB.db, "credential_approval_keys", "idx_credential_keys_slot")
+		assertIndexesPresent(
+			t,
+			globalDB.db,
+			"credential_requests",
+			"idx_credential_requests_open",
+			"idx_credential_requests_due",
+			"idx_credential_requests_wake",
+			"idx_credential_requests_session",
+		)
+		assertIndexesPresent(t, globalDB.db, "credential_grants", "idx_credential_grants_active")
+		assertIndexesPresent(t, globalDB.db, "credential_uses", "idx_credential_uses_time")
 		assertTableHasColumns(t, globalDB.db, "sessions", []string{
 			"worktree_id",
 			"notify_creator",
 			"pending_permission_count",
 			"pending_clarify_count",
+			"pending_credential_count",
 			"attention_revision",
 			"last_settled_revision",
 			"last_seen_revision",
@@ -2860,6 +2879,7 @@ func TestGlobalDBRegisterAndListSessionsUseWorkspaceID(t *testing.T) {
 				"failure_seen_at",
 				"pinned_at",
 				"pin_position",
+				"pending_credential_count",
 				"annotation_namespace",
 				"annotation_key",
 				"annotation_kind",

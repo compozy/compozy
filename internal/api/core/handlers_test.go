@@ -6,6 +6,7 @@ import (
 	"compress/gzip"
 	"context"
 	"crypto/sha256"
+	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -24,6 +25,9 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
+
+	"github.com/compozy/compozy/internal/credential"
+	"github.com/compozy/compozy/internal/credential/onepassword"
 
 	"github.com/compozy/compozy/internal/apptoken"
 	loggerpkg "github.com/compozy/compozy/internal/logger"
@@ -8492,6 +8496,10 @@ func TestDaemonDrainProjectsStatusAndDoctor(t *testing.T) {
 				!reflect.DeepEqual(payload.Daemon.Readiness, controller.DaemonReadiness()) {
 				t.Fatalf("identity readiness=%+v", payload.Daemon.Readiness)
 			}
+			// IT-014. Both transports advertise the credential contract.
+			if !slices.Contains(payload.Capabilities, contract.CapabilityCredentials) {
+				t.Fatal("missing credentials capability")
+			}
 			if payload.Daemon.OS != runtime.GOOS {
 				t.Fatalf("identity daemon.os=%q, want %q", payload.Daemon.OS, runtime.GOOS)
 			}
@@ -9929,4 +9937,275 @@ func (s *sessionMCPSummaryHandlerStub) SessionMCPSummary(context.Context, string
 		return nil, s.summaryErr
 	}
 	return &s.summary, nil
+}
+
+func TestCredentialCallerBoundaries(t *testing.T) {
+	t.Parallel()
+	t.Run("Should limit pending choices without changing the signed request", func(t *testing.T) {
+		t.Parallel()
+		ctx := t.Context()
+		fixture := newHandlerFixture(
+			t,
+			&testutil.StubSessionManager{},
+			testutil.StubObserver{},
+			testutil.StubWorkspaceService{},
+		)
+		db, err := globaldb.OpenGlobalDB(ctx, filepath.Join(t.TempDir(), "compozy.db"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() {
+			if err := db.Close(context.WithoutCancel(ctx)); err != nil {
+				t.Error(err)
+			}
+		})
+		if err := db.InsertWorkspace(
+			ctx,
+			workspacepkg.Workspace{ID: "ws", Name: "project", RootDir: t.TempDir()},
+		); err != nil {
+			t.Fatal(err)
+		}
+		if err := db.RegisterSession(ctx, &store.SessionInfo{
+			ID: "s", ProfileID: store.DefaultProfileID, WorkspaceID: "ws", AgentName: "coder",
+			Provider: "claude", State: "active", RuntimeStatus: store.SessionRuntimeUnbound,
+		}); err != nil {
+			t.Fatal(err)
+		}
+		const id = "crq_offer"
+		subject := []byte(`{"type":"request","request_id":"crq_offer","asked_seconds":14400}`)
+		digest := remoteproto.CredentialDigest(subject)
+		original := []int64{3600, 14400}
+		if err := db.CredentialTransaction(ctx, time.Now, func(tx credential.Transaction, at time.Time) error {
+			return tx.Insert(credential.Request{
+				RequestID: id, SessionID: "s", WorkspaceID: "ws", ProfileID: store.DefaultProfileID,
+				Subject: subject, SubjectDigest: digest, UseDigest: "use", OfferedSeconds: original,
+				CreatedAt: at, ExpiresAt: at.Add(time.Hour),
+			})
+		}); err != nil {
+			t.Fatal(err)
+		}
+		var limit time.Duration
+		fixture.Handlers.Credentials = credential.New(credential.Options{
+			Store: db, Limits: func() (time.Duration, time.Duration) { return time.Hour, limit },
+		})
+		core.RegisterCredentialRoutes(fixture.Engine.Group("/api"), fixture.Handlers)
+		get := func(ctx context.Context, path string, result any) {
+			t.Helper()
+			reply := httptest.NewRecorder()
+			fixture.Engine.ServeHTTP(
+				reply,
+				httptest.NewRequestWithContext(ctx, http.MethodGet, "/api/credentials/requests"+path, nil),
+			)
+			if reply.Code != http.StatusOK {
+				t.Fatalf("GET requests%s returned %d", path, reply.Code)
+			}
+			if err := json.Unmarshal(reply.Body.Bytes(), result); err != nil {
+				t.Fatal(err)
+			}
+		}
+		assertOffer := func(r contract.CredentialRequest, want []int64) {
+			t.Helper()
+			if r.RequestID != id || r.Subject != base64.RawURLEncoding.EncodeToString(subject) {
+				t.Fatal("the request identity or subject changed")
+			}
+			if r.OfferedSeconds == nil || !reflect.DeepEqual(*r.OfferedSeconds, want) {
+				t.Fatalf("expected offered_seconds %v at limit %s", want, limit)
+			}
+		}
+		phone := testutil.MobileRemoteRequestContext(t, remoteproto.ScopeSessions)
+		for _, tc := range []struct {
+			limit time.Duration
+			want  []int64
+		}{
+			{4 * time.Hour, original},
+			{time.Hour, []int64{3600}},
+			{0, []int64{}},
+			{8 * time.Hour, original},
+		} {
+			limit = tc.limit
+			var detail contract.CredentialRequestResponse
+			get(ctx, "/"+id, &detail)
+			assertOffer(detail.Request, tc.want)
+			var list contract.CredentialRequestsResponse
+			get(phone, "", &list)
+			if len(list.Requests) != 1 {
+				t.Fatal("expected one pending request")
+			}
+			assertOffer(list.Requests[0], tc.want)
+		}
+		limit = 0
+		actor := credential.Actor{LocalOperator: true, DeviceID: credential.LocalDeviceID}
+		resolved, err := fixture.Handlers.Credentials.Deny(ctx, actor, id)
+		if err != nil || resolved.SubjectDigest != digest || !bytes.Equal(resolved.Subject, subject) {
+			t.Fatal("the stored subject or digest changed", err)
+		}
+		var detail contract.CredentialRequestResponse
+		get(ctx, "/"+id, &detail)
+		assertOffer(detail.Request, original)
+	})
+	t.Run(
+		"Should require a current caller and an approval proof on the credential routes (IT-004)",
+		func(t *testing.T) {
+			t.Parallel()
+			info := testutil.NewSessionInfo("session")
+			manager := &testutil.StubSessionManager{
+				StatusFn: func(context.Context, string) (*session.Info, error) { return info, nil },
+				ActivePromptRunFn: func(context.Context, string) (session.PromptRunIdentity, error) {
+					return session.PromptRunIdentity{
+						RunID:       "run",
+						Generation:  1,
+						SessionID:   info.ID,
+						ProfileID:   info.ProfileID,
+						WorkspaceID: info.WorkspaceID,
+					}, nil
+				},
+			}
+			fixture := newHandlerFixture(t, manager, testutil.StubObserver{}, testutil.StubWorkspaceService{})
+			db, err := globaldb.OpenGlobalDB(t.Context(), filepath.Join(t.TempDir(), "compozy.db"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			t.Cleanup(func() {
+				if err := db.Close(context.WithoutCancel(t.Context())); err != nil {
+					t.Error(err)
+				}
+			})
+			fixture.Handlers.Credentials = credential.New(
+				credential.Options{
+					Store:      db,
+					Authorized: func(context.Context, remoteproto.DeviceID) bool { return true },
+				},
+			)
+			core.RegisterCredentialRoutes(fixture.Engine.Group("/api"), fixture.Handlers)
+			sources := onepassword.NewManager(db, nil, nil)
+			t.Cleanup(sources.Close)
+			fixture.Handlers.CredentialSources = sources
+			core.RegisterCredentialSourceRoutes(fixture.Engine.Group("/api"), fixture.Handlers)
+			local := t.Context()
+			app := core.ContextWithAppToken(local, apptoken.Token{})
+			desktop := testutil.RemoteRequestContext(t, remoteproto.ScopeSessions)
+			unscoped := testutil.RemoteRequestContext(t, remoteproto.ScopeTerminal)
+			phone := testutil.MobileRemoteRequestContext(t, remoteproto.ScopeSessions)
+			call := func(ctx context.Context, agent bool, method, path string) int {
+				t.Helper()
+				req := httptest.NewRequestWithContext(ctx, method, "/api/credentials/"+path, strings.NewReader("{}"))
+				req.Header.Set("Content-Type", "application/json")
+				if agent {
+					req.Header.Set(agentidentity.HeaderSessionID, info.ID)
+					req.Header.Set(agentidentity.HeaderAgent, info.AgentName)
+				}
+				reply := httptest.NewRecorder()
+				fixture.Engine.ServeHTTP(reply, req)
+				return reply.Code
+			}
+			for _, tc := range []struct {
+				method, path string
+				session      bool
+			}{
+				{"GET", "requests", true}, {"GET", "requests/missing", true}, {"GET", "grants", true}, {"GET", "uses", false}, {"POST", "requests/id/approve", false}, {"POST", "requests/id/deny", false}, {"POST", "requests/id/cancel", true}, {"DELETE", "grants/id", false}, {"GET", "signing-context", false}, {"GET", "approvers", false}, {"POST", "approvers/challenges", false}, {"POST", "approvers", false}, {"POST", "approvers/id/confirm", false}, {"DELETE", "approvers/id", false},
+			} {
+				for _, ctx := range []context.Context{app, unscoped} {
+					if code := call(ctx, false, tc.method, tc.path); code != 403 {
+						t.Errorf("unauthorized %s = %d", tc.path, code)
+					}
+				}
+				if got := call(
+					local,
+					true,
+					tc.method,
+					tc.path,
+				); !tc.session && got != 403 ||
+					tc.session && got != 200 && got != 404 {
+					t.Errorf("agent %s = %d", tc.path, got)
+				}
+			}
+			assertCredentialSourceCallers(t, call, fixture.Engine)
+			for _, ctx := range []context.Context{local, desktop, phone} {
+				if got := call(ctx, false, "GET", "signing-context"); got != 200 {
+					t.Error("context", got)
+				}
+				if got := call(ctx, false, "POST", "requests/id/approve"); got != 403 {
+					t.Error("unsigned approval", got)
+				}
+				if got := call(ctx, false, "POST", "requests/id/cancel"); got != 400 {
+					t.Error("operator cancellation", got)
+				}
+			}
+			if got := call(local, true, "GET", "requests?session=other"); got != 404 {
+				t.Error("foreign session", got)
+			}
+		},
+	)
+	t.Run("Should preserve an explicit empty input and a zero delivery count (IT-014)", func(t *testing.T) {
+		t.Parallel()
+		var input contract.TerminalAnswerInputRequest
+		if err := json.Unmarshal(
+			[]byte(`{"input":""}`),
+			&input,
+		); err != nil || input.Input == nil || *input.Input != "" ||
+			input.Credential != nil {
+			t.Fatal("empty input", err)
+		}
+		for _, value := range []*int{new(0), nil} {
+			data, err := json.Marshal(
+				contract.TerminalInputAnswerResponse{DeliveredBytes: value, Delivered: value == nil},
+			)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if bytes.Contains(data, []byte(`"delivered_bytes":0`)) != (value != nil) {
+				t.Error("delivery count presence")
+			}
+		}
+	})
+}
+
+func assertCredentialSourceCallers(
+	t *testing.T,
+	call func(context.Context, bool, string, string) int,
+	router http.Handler,
+) {
+	t.Helper()
+	local := t.Context()
+	app := core.ContextWithAppToken(local, apptoken.Token{})
+	admin := testutil.RemoteRequestContext(t, remoteproto.ScopeAdmin)
+	desktop := testutil.RemoteRequestContext(t, remoteproto.ScopeSessions)
+	phone := testutil.MobileRemoteRequestContext(t, remoteproto.ScopeSessions)
+	for _, tc := range []struct {
+		method, path    string
+		operator, agent int
+	}{
+		{"GET", "source", 200, 403}, {"PUT", "source", 409, 403}, {"POST", "source/check", 409, 403},
+		{"DELETE", "source", 204, 403}, {"GET", "items", 409, 409}, {"GET", "items/fields?ref=op://v/i", 409, 409},
+	} {
+		for _, ctx := range []context.Context{app, desktop, phone} {
+			if got := call(ctx, false, tc.method, tc.path); got != 403 {
+				t.Errorf("unauthorized %s %s = %d", tc.method, tc.path, got)
+			}
+		}
+		for _, ctx := range []context.Context{local, admin} {
+			if got := call(ctx, false, tc.method, tc.path); got != tc.operator {
+				t.Errorf("operator %s %s = %d", tc.method, tc.path, got)
+			}
+		}
+		if got := call(local, true, tc.method, tc.path); got != tc.agent {
+			t.Errorf("agent %s %s = %d", tc.method, tc.path, got)
+		}
+	}
+	for _, path := range []string{"items?profile=foreign", "items?all_profiles=true", "items/fields?profile=foreign"} {
+		if got := call(local, true, "GET", path); got != 404 {
+			t.Error("foreign profile", got)
+		}
+	}
+	request := httptest.NewRequestWithContext(
+		admin,
+		"PUT",
+		"/api/credentials/source",
+		strings.NewReader(`{"reset_approvers":true}`),
+	)
+	response := httptest.NewRecorder()
+	router.ServeHTTP(response, request)
+	if response.Code != 403 {
+		t.Error("remote reset", response.Code)
+	}
 }

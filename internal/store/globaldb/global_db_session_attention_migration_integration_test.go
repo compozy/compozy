@@ -9,6 +9,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/compozy/compozy/internal/credential"
+
 	"github.com/compozy/compozy/internal/store"
 	"github.com/compozy/compozy/internal/testutil"
 )
@@ -259,6 +261,292 @@ func TestPermissionInitiatorMigration(t *testing.T) {
 			if kind != "" || actor != "" {
 				t.Fatalf("%s attribution = %q/%q", table, kind, actor)
 			}
+		}
+	})
+}
+
+func TestCredentialAttentionMigration(t *testing.T) {
+	t.Parallel()
+	t.Run("Should group boot cancellations per session and count expiry separately (IT-012)", func(t *testing.T) {
+		t.Parallel()
+		db := openTestGlobalDB(t)
+		const session = "primary"
+		ws := registerSessionForGlobalTests(t, db, session)
+		otherWS := registerSessionForGlobalTests(t, db, "other")
+		ctx := t.Context()
+		now := time.Now().UTC().Truncate(time.Second)
+		clock := func() time.Time { return now }
+		if err := db.CredentialTransaction(ctx, clock, func(tx credential.Transaction, at time.Time) error {
+			for _, id := range []string{"first", "second", "expired", "command", "other"} {
+				r := credentialRow(ws, session, id, at)
+				if id != "command" {
+					r.InputRequestID = id
+				}
+				if id == "other" {
+					r.SessionID, r.WorkspaceID = "other", otherWS
+				}
+				if id == "expired" {
+					r.CreatedAt, r.ExpiresAt = at.Add(-time.Hour), at
+				}
+				if err := tx.Insert(r); err != nil {
+					return err
+				}
+			}
+			return nil
+		}); err != nil {
+			t.Fatal(err)
+		}
+		before, err := db.GetSessionAttention(ctx, session)
+		if err != nil || before.PendingCredentialCount != 4 {
+			t.Fatal("initial session attention", err)
+		}
+		other, err := db.GetSessionAttention(ctx, "other")
+		if err != nil || other.PendingCredentialCount != 1 {
+			t.Fatal("initial attention for the other session", err)
+		}
+		var published []credential.Request
+		engine := credential.New(credential.Options{
+			Store: db, Clock: clock,
+			AfterCommit: func(_ context.Context, change credential.Change) {
+				published = append(published, *change.Request)
+			},
+		})
+		next, err := engine.Sweep(ctx, true, "")
+		if err != nil || !next.Equal(now.Add(time.Hour)) {
+			t.Fatal("expected the command to remain pending", next, err)
+		}
+		after, err := db.GetSessionAttention(ctx, session)
+		if err != nil || after.PendingCredentialCount != 1 || after.AttentionRevision != before.AttentionRevision+2 {
+			t.Fatal("expected one expiry and one cancellation batch", after, err)
+		}
+		after, err = db.GetSessionAttention(ctx, "other")
+		if err != nil || after.PendingCredentialCount != 0 || after.AttentionRevision != other.AttentionRevision+1 {
+			t.Fatal("expected one cancellation in the other session", after, err)
+		}
+		want := map[string]string{
+			"first": credential.RequestCanceled, "second": credential.RequestCanceled,
+			"other": credential.RequestCanceled, "expired": credential.RequestExpired,
+		}
+		for _, r := range published {
+			if r.Status != want[r.RequestID] || r.WakeState != credential.WakeDue ||
+				r.Status == credential.RequestCanceled && r.Reason != "prompt_closed" {
+				t.Fatal("unexpected boot decision", r.RequestID, r.Status, r.Reason)
+			}
+			delete(want, r.RequestID)
+		}
+		if len(want) != 0 {
+			t.Fatal("missing boot decisions", want)
+		}
+	})
+	t.Run("Should preserve catalog order and advance attention once per committed change (IT-012)", func(t *testing.T) {
+		t.Parallel()
+		path := filepath.Join(t.TempDir(), GlobalDatabaseName)
+		prior, err := openGlobalMigrationPrefixDatabase(t, path, globalMigrationPrefixBefore(t, "00278_schema.sql"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		ctx := globalMigrationTestContext(t)
+		now := time.Now().UTC().Truncate(time.Second)
+		stamp := store.FormatTimestamp(now)
+		if _, err := prior.ExecContext(
+			ctx,
+			`INSERT INTO workspaces(id,root_dir,add_dirs,name,created_at,updated_at) VALUES ('cred',?,'[]','test',?,?)`,
+			t.TempDir(),
+			stamp,
+			stamp,
+		); err != nil {
+			t.Fatal(err)
+		}
+		for _, row := range []struct {
+			id, activity        string
+			permission, clarify int
+		}{{"running", `{"turn_id":"turn"}`, 0, 0}, {"auth", "{}", 1, 0}, {"question", "{}", 0, 1}, {"idle", "{}", 0, 0}} {
+			if _, err := prior.ExecContext(
+				ctx,
+				`INSERT INTO sessions(profile_id,id,name,agent_name,workspace_id,session_type,state,created_at,updated_at,activity_json,pending_permission_count,pending_clarify_count) VALUES (?,?,?,'coder','cred','user','active',?,?,?,?,?)`,
+				store.DefaultProfileID,
+				row.id,
+				row.id,
+				stamp,
+				stamp,
+				row.activity,
+				row.permission,
+				row.clarify,
+			); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if err := bindGlobalMigrationFixtureTelemetry(ctx, prior, path); err != nil {
+			t.Fatal(err)
+		}
+		if err := prior.Close(); err != nil {
+			t.Fatal(err)
+		}
+		db, err := openGlobalMigrationUpgrade(t, path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() {
+			if err := db.Close(testutil.Context(t)); err != nil {
+				t.Error(err)
+			}
+		})
+		ctx = globalMigrationTestContext(t)
+		projection := func(id, badge string, rank, band int) {
+			t.Helper()
+			var got string
+			var r, b int
+			if err := db.DB().
+				QueryRowContext(ctx, "SELECT "+sessionCatalogBadgeExpression+","+sessionCatalogAttentionRankExpression+","+sessionCatalogNavigatorBandExpression+" FROM sessions WHERE id=?", id).
+				Scan(&got, &r, &b); err != nil || got != badge || r != rank ||
+				b != band {
+				t.Fatalf("%s: %s %d %d %v", id, got, r, b, err)
+			}
+		}
+		projection("running", "running", 2, 2)
+		projection("idle", "idle", 2, 3)
+		projection("auth", "waiting-for-auth", 0, 0)
+		projection("question", "waiting-for-input", 0, 0)
+		at := now.Add(time.Second)
+		insert := func(id string) error {
+			return db.CredentialTransaction(
+				ctx,
+				func() time.Time { return at },
+				func(tx credential.Transaction, _ time.Time) error {
+					return tx.Insert(credentialRow("cred", "running", id, at))
+				},
+			)
+		}
+		done := make(chan error, 2)
+		for _, id := range []string{"one", "two"} {
+			go func() { done <- insert(id) }()
+		}
+		for range 2 {
+			if err := <-done; err != nil {
+				t.Fatal(err)
+			}
+		}
+		projection("running", "waiting-for-auth", 0, 0)
+		check := func(n int, revision int64) {
+			t.Helper()
+			a, err := db.GetSessionAttention(ctx, "running")
+			if err != nil || a.PendingCredentialCount != n || a.AttentionRevision != revision {
+				t.Fatalf("count %d revision %d: %v", a.PendingCredentialCount, a.AttentionRevision, err)
+			}
+		}
+		check(2, 2)
+		if _, err := db.DB().
+			ExecContext(ctx, "UPDATE sessions SET state='stopped',stop_reason='agent_crashed',failure_kind='process_exit' WHERE id='running'"); err != nil {
+			t.Fatal(err)
+		}
+		projection("running", "failed", 0, 0)
+		if _, err := db.DB().
+			ExecContext(ctx, "UPDATE sessions SET failure_seen_at=? WHERE id='running'", store.FormatTimestamp(at)); err != nil {
+			t.Fatal(err)
+		}
+		projection("running", "waiting-for-auth", 0, 0)
+		scope := store.ReadScope{ProfileID: store.DefaultProfileID}
+		rows, err := db.SessionStatusRows(ctx, scope)
+		if err != nil || rows["running"] == nil || rows["running"].Attention.PendingCredentialCount != 2 {
+			t.Fatal("summary", err)
+		}
+		for _, order := range []string{"navigator", "attention"} {
+			q := store.SessionCatalogPageQuery{
+				ReadScope:   scope,
+				WorkspaceID: "cred",
+				Archive:     store.SessionArchiveExclude,
+				Later:       store.SessionLaterExclude,
+				Sort:        order,
+				Limit:       1,
+			}
+			page, err := db.PageSessions(ctx, q)
+			if err != nil || len(page.Sessions) == 0 || page.Sessions[0].ID != "running" {
+				t.Fatal(order, err)
+			}
+			q.After = &store.SessionCatalogPosition{
+				ID:            "running",
+				PrimaryAt:     at,
+				SecondaryAt:   now,
+				CreatedAt:     now,
+				NavigatorBand: new(0),
+			}
+			page, err = db.PageSessions(ctx, q)
+			if err != nil || len(page.Sessions) == 0 || page.Sessions[0].ID == "running" {
+				t.Fatal("second page", order, err)
+			}
+		}
+		if _, err := db.MarkSessionSeen(ctx, "running", at); err != nil {
+			t.Fatal(err)
+		}
+		check(2, 2)
+		if _, err := db.DB().
+			ExecContext(ctx, "UPDATE sessions SET state='stopped',stop_reason='user_canceled' WHERE id='running'"); err != nil {
+			t.Fatal(err)
+		}
+		check(0, 3)
+		if err := db.CredentialTransaction(ctx, time.Now, func(tx credential.Transaction, _ time.Time) error {
+			_, err := tx.Settle("one", credential.Decision{Status: "denied"})
+			return err
+		}); err == nil {
+			t.Fatal("second decision succeeded")
+		}
+		check(0, 3)
+	})
+}
+
+func TestCredentialFamilyArchiveCursor(t *testing.T) {
+	t.Parallel()
+	t.Run("Should preserve both tied rows after a family archive (IT-012)", func(t *testing.T) {
+		t.Parallel()
+		ctx := t.Context()
+		db, ws, parent, now := subagentFixture(t)
+		const child = "child"
+		registerSubagentSession(t, db, ws, child, parent, store.SubagentSpawnRole, now)
+		reserveSubagent(t, db, ws, parent, "job", now)
+		if _, err := db.LinkChild(ctx, "job", child, now); err != nil {
+			t.Fatal(err)
+		}
+		finalizeSubagent(t, db, "job", now)
+		if err := db.CredentialTransaction(ctx, time.Now, func(tx credential.Transaction, at time.Time) error {
+			for _, id := range []string{parent, child} {
+				if err := tx.Insert(credentialRow(ws, id, "request-"+id, at)); err != nil {
+					return err
+				}
+			}
+			return nil
+		}); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := db.SetSessionArchived(ctx, ws, parent, true); err != nil {
+			t.Fatal(err)
+		}
+		q := store.SessionCatalogPageQuery{
+			ReadScope: store.ReadScope{ProfileID: store.DefaultProfileID}, WorkspaceID: ws,
+			Archive: store.SessionArchiveOnly, Later: store.SessionLaterExclude, Sort: "navigator", Limit: 1,
+		}
+		first, err := db.PageSessions(ctx, q)
+		if err != nil || len(first.Sessions) == 0 || first.Sessions[0].ID != child {
+			t.Fatalf("first archived session: %+v, %v", first, err)
+		}
+		anchor := first.Sessions[0]
+		at := anchor.AttentionSnapshot().AttentionChangedAt
+		if at == nil {
+			t.Fatal("missing archive attention time")
+		}
+		q.After = &store.SessionCatalogPosition{
+			ID:            child,
+			PrimaryAt:     *at,
+			SecondaryAt:   anchor.UpdatedAt,
+			CreatedAt:     anchor.CreatedAt,
+			NavigatorBand: new(3),
+		}
+		second, err := db.PageSessions(ctx, q)
+		if err != nil || len(second.Sessions) != 1 || second.Sessions[0].ID != parent {
+			t.Fatalf("second archived session: %+v, %v", second, err)
+		}
+		tied := second.Sessions[0].AttentionSnapshot().AttentionChangedAt
+		if tied == nil || !at.Equal(*tied) {
+			t.Fatal("family archive timestamps differ")
 		}
 	})
 }

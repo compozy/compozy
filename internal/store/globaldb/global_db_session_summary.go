@@ -33,7 +33,7 @@ func (g *SessionRepo) SessionStatusRows(
 	where, args := store.BuildClauses(store.ReadScopeClause("profile_id", scope))
 	// dynamic-sql: the owner/attention snapshot follows the caller's profile selection.
 	rows, err := g.readDB.QueryContext(ctx, store.AppendWhere(`SELECT id, profile_id, workspace_id,
- pending_permission_count, pending_clarify_count, last_settled_revision, last_seen_revision,
+ pending_credential_count, pending_permission_count, pending_clarify_count, last_settled_revision, last_seen_revision,
  ended_early_turn_id, failure_seen_at FROM sessions`, where), args...)
 	if err != nil {
 		return nil, fmt.Errorf("store: query status rows: %w", err)
@@ -46,7 +46,7 @@ func (g *SessionRepo) SessionStatusRows(
 		var info store.SessionStatusRow
 		attention := &info.Attention
 		if err := rows.Scan(&id, &info.ProfileID, &info.WorkspaceID,
-			&attention.PendingPermissionCount, &attention.PendingClarifyCount,
+			&attention.PendingCredentialCount, &attention.PendingPermissionCount, &attention.PendingClarifyCount,
 			&attention.LastSettledRevision, &attention.LastSeenRevision,
 			&attention.EndedEarlyTurnID, &failureSeen); err != nil {
 			return nil, err

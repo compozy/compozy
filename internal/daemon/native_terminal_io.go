@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"strconv"
 
+	"github.com/compozy/compozy/internal/credential"
 	terminalpkg "github.com/compozy/compozy/internal/terminal"
 	toolspkg "github.com/compozy/compozy/internal/tools"
 )
@@ -22,11 +23,24 @@ func (n *daemonNativeTools) terminalWrite(
 	if err := decodeNativeInput(req, &input); err != nil {
 		return toolspkg.ToolResult{}, err
 	}
+	if (input.Data == nil) == (input.Credential == nil) || (input.Data != nil && *input.Data == "") {
+		return toolspkg.ToolResult{}, nativeRequiredInputError(req.ToolID, "data or credential")
+	}
 	handle, err := manager.Handle(ctx, workspaceID, actor.ProfileID, terminalpkg.ID(input.TerminalID))
 	if err != nil {
 		return toolspkg.ToolResult{}, terminalToolError(req.ToolID, err)
 	}
-	if err := handle.Write(ctx, actor, []byte(input.Data)); err != nil {
+	if input.Credential != nil {
+		_, err = handle.AnswerInput(
+			ctx,
+			actor,
+			"",
+			terminalpkg.InputAnswer{Credential: new(credential.Ref(input.Credential.Ref))},
+		)
+	} else {
+		err = handle.Write(ctx, actor, []byte(*input.Data))
+	}
+	if err != nil {
 		return toolspkg.ToolResult{}, terminalToolError(req.ToolID, err)
 	}
 	return untrustedTerminalResult(map[string]any{daemonAcceptedValue: true}, "terminal input accepted")

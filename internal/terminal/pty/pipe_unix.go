@@ -5,6 +5,8 @@ package pty
 import (
 	"errors"
 	"fmt"
+	"io"
+	"os"
 	"os/exec"
 	"syscall"
 
@@ -65,3 +67,5 @@ func reportedExitForSignal(requested Signal, exit Exit) Exit {
 	exit.Cause, exit.Code, exit.Signal = "signaled", nil, new(string(SignalKILL))
 	return exit
 }
+
+func credentialPipeWriter(file *os.File) (io.WriteCloser, error) { return file, nil }

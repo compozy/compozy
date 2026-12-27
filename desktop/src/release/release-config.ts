@@ -1,3 +1,5 @@
+import { KEYCHAIN_GROUP_METADATA, type MacKeychainSigning } from "./mac-keychain";
+
 export type ReleaseArch = "arm64" | "x64";
 export type ReleasePlatform = "linux" | "mac" | "win";
 export type ReleaseChannel = "stable" | "beta";
@@ -11,6 +13,7 @@ export interface WindowsAzureSigning {
 
 export interface ReleaseConfigInput {
   readonly windowsAzureSigning?: WindowsAzureSigning;
+  readonly macKeychain?: MacKeychainSigning;
   readonly arch: ReleaseArch;
   readonly channel: ReleaseChannel;
   readonly notarize: boolean;
@@ -43,6 +46,9 @@ export function validateReleaseConfig(input: ReleaseConfigInput): void {
   if (input.platform !== "mac" && input.notarize) {
     throw new Error("Notarization applies only to macOS releases.");
   }
+  if (input.macKeychain && !input.notarize) {
+    throw new Error("The keychain entitlement applies only to signed macOS releases.");
+  }
 }
 
 export function buildReleaseConfig(input: ReleaseConfigInput): Record<string, unknown> {
@@ -55,7 +61,10 @@ export function buildReleaseConfig(input: ReleaseConfigInput): Record<string, un
         : ["AppImage", "deb"];
   return {
     extends: "./electron-builder.yml",
-    extraMetadata: { version: input.version },
+    extraMetadata: {
+      version: input.version,
+      ...(input.macKeychain ? { [KEYCHAIN_GROUP_METADATA]: input.macKeychain.accessGroup } : {}),
+    },
     publish: {
       provider: "generic",
       url: `https://raw.githubusercontent.com/compozy/compozy/channel-${input.channel}/desktop/`,
@@ -68,6 +77,13 @@ export function buildReleaseConfig(input: ReleaseConfigInput): Record<string, un
           mac: {
             detectUpdateChannel: false,
             hardenedRuntime: true,
+            // The helpers and the runtime keep the base entitlements of `entitlementsInherit`.
+            ...(input.macKeychain
+              ? {
+                  entitlements: input.macKeychain.entitlements,
+                  provisioningProfile: input.macKeychain.provisioningProfile,
+                }
+              : {}),
             notarize: input.notarize,
             target,
           },

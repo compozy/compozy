@@ -414,6 +414,9 @@ func spawnWakeDetail(info *Info, badge Badge) string {
 		if infoProviderAuthRecovery(info) || info.Failure != nil && info.Failure.Kind == store.FailureProviderAuth {
 			return "Waiting for the provider sign-in."
 		}
+		if info.PendingCredentialCount > 0 && !info.PendingPermission && info.PendingPermissionCount == 0 {
+			return "Waiting for a decision on a password request."
+		}
 		return "Waiting for permission."
 	case BadgeFailed:
 		if info.Failure != nil {

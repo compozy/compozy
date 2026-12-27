@@ -420,6 +420,12 @@ type ConfirmComputerMoveRequest struct {
 	ConfirmedWriters []string `json:"confirmed_writers"`
 }
 
+// ConfirmCredentialApproverRequest is a daemon API value.
+type ConfirmCredentialApproverRequest struct {
+	Code  string         `json:"code"`
+	Proof *ApprovalProof `json:"proof,omitzero"`
+}
+
 // Confirmation is a daemon API value.
 type Confirmation struct {
 	Title   string `json:"title"`
@@ -429,17 +435,3 @@ type Confirmation struct {
 
 // ContextKey is a daemon API value.
 type ContextKey string
-
-// ContinueSessionRequest is a daemon API value.
-type ContinueSessionRequest struct {
-	AgentName           string                         `json:"agent_name"`
-	Runtime             *PromptRuntimeSelectionPayload `json:"runtime,omitzero"`
-	Route               int                            `json:"route,omitzero"`
-	Name                string                         `json:"name,omitempty"`
-	Message             string                         `json:"message,omitempty"`
-	IdempotencyKey      string                         `json:"idempotency_key"`
-	ReplaceSource       bool                           `json:"replace_source,omitempty"`
-	ExpectedEpoch       *int64                         `json:"expected_epoch,omitzero"`
-	ExpectedGeneration  *int64                         `json:"expected_generation,omitzero"`
-	ExpectedMaxSequence *int64                         `json:"expected_max_sequence,omitzero"`
-}

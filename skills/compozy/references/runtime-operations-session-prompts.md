@@ -23,6 +23,10 @@ degraded health, pending interactions, and terminal states outrank `waiting`. Un
 sources yield `needs-attention`, never a false completion. Closing the last waiting signal emits
 the normal finished transition once when the settled turn is unseen; already-seen work becomes idle.
 
+An open password request also gives `waiting-for-auth`. The person answers it above the message box of
+the session, with the system check of a device from Vault → 1Password. No session tool, permission mode
+or approval answer can approve it. Do not ask the person for the value in chat.
+
 `waiting-for-auth`, `waiting-for-input`, and
 `failed` form the `needs-you` class together with `needs-attention` for unverified stop failures,
 early stops and failed turns. A turn that ends with a provider error keeps the session active and reads

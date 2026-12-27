@@ -515,7 +515,9 @@ func TestManagerBusyInputQueue(t *testing.T) {
 		release := make(chan struct{})
 		unblock := sync.OnceFunc(func() { close(release) })
 		t.Cleanup(unblock)
+		var started atomic.Pointer[time.Time]
 		h.driver.promptHook = func(_ *fakeProcess, req acp.PromptRequest) (<-chan acp.AgentEvent, error) {
+			started.Store(new(h.manager.now()))
 			events := make(chan acp.AgentEvent, 1)
 			go func() {
 				defer close(events)
@@ -540,6 +542,10 @@ func TestManagerBusyInputQueue(t *testing.T) {
 		stored, err := database.GetSessionInputQueueEntry(t.Context(), sess.ID, entry.ID)
 		if err != nil || turnID == "" || stored.TurnID != turnID {
 			t.Fatalf("entry = %#v, %v; want sent in the live turn %q", stored, err, turnID)
+		}
+		// The turn of a case starts at this time, so a late receipt must not come after the first tool call.
+		if stored.SentAt == nil || stored.SentAt.After(*started.Load()) || queueStore.mixedSentAt.Load() {
+			t.Fatalf("sent at = %v, want one time before the prompt at %v", stored.SentAt, started.Load())
 		}
 		unblock()
 		if err := h.manager.WaitForPromptDrains(t.Context()); err != nil {
@@ -4645,8 +4651,11 @@ func equalIntPointers(left *int, right *int) bool {
 // queueSentFailureStore fails every sent receipt, or only the first failures receipts when set.
 type queueSentFailureStore struct {
 	*globaldb.GlobalDB
-	failures int32
-	attempts atomic.Int32
+	failures    int32
+	attempts    atomic.Int32
+	firstSentAt atomic.Pointer[time.Time]
+	// mixedSentAt reports receipts of one dispatch that carried different times.
+	mixedSentAt atomic.Bool
 }
 
 var _ store.SessionInputQueueStore = (*queueSentFailureStore)(nil)
@@ -4658,6 +4667,9 @@ func (s *queueSentFailureStore) MarkSessionInputSent(context.Context, string, st
 func (s *queueSentFailureStore) MarkSessionInputSentInTurn(
 	ctx context.Context, sessionID, entryID, turnID string, now time.Time,
 ) error {
+	if !s.firstSentAt.CompareAndSwap(nil, &now) && !s.firstSentAt.Load().Equal(now) {
+		s.mixedSentAt.Store(true)
+	}
 	if attempt := s.attempts.Add(1); s.failures == 0 || attempt <= s.failures {
 		return errors.New("sent receipt unavailable")
 	}

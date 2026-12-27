@@ -91,6 +91,8 @@ func httpRuntimeOptions(deps *RuntimeDeps) []httpapi.Option {
 	return []httpapi.Option{
 		httpapi.WithRuntimeMemorySnapshotSource(deps.RuntimeMemory),
 		httpapi.WithHostLoadSnapshotSource(deps.HostLoad),
+		httpapi.WithCredentials(deps.Credentials),
+		httpapi.WithCredentialSources(deps.CredentialSources),
 		httpapi.WithTelemetryStatus(deps.TelemetryStatus),
 		httpapi.WithHeldSources(deps.HeldSources),
 		httpapi.WithDeadEntitySource(deps.DeadEntities),
@@ -157,6 +159,8 @@ func udsServerOptions(deps *RuntimeDeps) []udsapi.Option {
 		udsapi.WithAccountService(deps.Account),
 		udsapi.WithRemoteHost(deps.Remote),
 		udsapi.WithComputers(deps.Computers),
+		udsapi.WithCredentials(deps.Credentials),
+		udsapi.WithCredentialSources(deps.CredentialSources),
 		udsapi.WithSessionMoveCoordinator(deps.MoveCoordinator),
 		udsapi.WithProviderUsageService(deps.ProviderUsage),
 		udsapi.WithProviderAdapterService(deps.ProviderAdapters),

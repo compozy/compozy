@@ -175,6 +175,8 @@ var Matrix = []Rule{
 	// Launch settings apply to the next Chromium process without a daemon restart.
 	{Pattern: "browser.*", Lifecycle: Live, DiffClass: DiffClassLive},
 	{Pattern: "terminal.*", Lifecycle: Live, DiffClass: DiffClassLive},
+	// Each request and approval reads the active limits.
+	{Pattern: "credentials.*", Lifecycle: Live, DiffClass: DiffClassLive},
 	// The CLI resolves the client budget per invocation, so a change applies live.
 	{Pattern: "client.*", Lifecycle: Live, DiffClass: DiffClassLive},
 	{Pattern: "skills.*", Lifecycle: RestartRequired, DiffClass: DiffClassRestartRequired},

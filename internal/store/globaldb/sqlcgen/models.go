@@ -1213,6 +1213,106 @@ type ConfigApplyRecord struct {
 	UpdatedAt         string         `json:"updated_at"`
 }
 
+type CredentialAdmission struct {
+	ID          int64  `json:"id"`
+	AuthorityID string `json:"authority_id"`
+	Generation  int64  `json:"generation"`
+	State       string `json:"state"`
+}
+
+type CredentialApprovalKey struct {
+	KeyID         string         `json:"key_id"`
+	DeviceID      string         `json:"device_id"`
+	Generation    int64          `json:"generation"`
+	DeviceKind    string         `json:"device_kind"`
+	DeviceName    string         `json:"device_name"`
+	Proof         string         `json:"proof"`
+	KeyThumbprint string         `json:"key_thumbprint"`
+	PublicKey     []byte         `json:"public_key"`
+	CredentialID  sql.NullString `json:"credential_id"`
+	RpID          string         `json:"rp_id"`
+	Origin        string         `json:"origin"`
+	Subject       []byte         `json:"subject"`
+	State         string         `json:"state"`
+	CreatedAt     int64          `json:"created_at"`
+	ExpiresAt     sql.NullInt64  `json:"expires_at"`
+	ConfirmedAt   sql.NullInt64  `json:"confirmed_at"`
+	ConfirmedBy   string         `json:"confirmed_by"`
+	ConfirmJti    string         `json:"confirm_jti"`
+	LastUsedAt    sql.NullInt64  `json:"last_used_at"`
+	RevokedAt     sql.NullInt64  `json:"revoked_at"`
+}
+
+type CredentialGrant struct {
+	GrantID      string        `json:"grant_id"`
+	RequestID    string        `json:"request_id"`
+	SessionID    string        `json:"session_id"`
+	Scope        string        `json:"scope"`
+	FieldsJson   string        `json:"fields_json"`
+	UseDigest    string        `json:"use_digest"`
+	State        string        `json:"state"`
+	ClaimedUseID string        `json:"claimed_use_id"`
+	CreatedAt    int64         `json:"created_at"`
+	ExpiresAt    int64         `json:"expires_at"`
+	EndedAt      sql.NullInt64 `json:"ended_at"`
+	EndedBy      string        `json:"ended_by"`
+}
+
+type CredentialRequest struct {
+	RequestID      string        `json:"request_id"`
+	ProfileID      string        `json:"profile_id"`
+	WorkspaceID    string        `json:"workspace_id"`
+	SessionID      string        `json:"session_id"`
+	Status         string        `json:"status"`
+	Subject        []byte        `json:"subject"`
+	OfferedSeconds string        `json:"offered_seconds"`
+	SubjectDigest  string        `json:"subject_digest"`
+	FieldsJson     string        `json:"fields_json"`
+	UseDigest      string        `json:"use_digest"`
+	InputRequestID string        `json:"input_request_id"`
+	CreatedAt      int64         `json:"created_at"`
+	ExpiresAt      int64         `json:"expires_at"`
+	ReminderState  string        `json:"reminder_state"`
+	ReminderAt     sql.NullInt64 `json:"reminder_at"`
+	DecidedAt      sql.NullInt64 `json:"decided_at"`
+	DecidedBy      string        `json:"decided_by"`
+	Reason         string        `json:"reason"`
+	DecisionJti    string        `json:"decision_jti"`
+	WakeState      string        `json:"wake_state"`
+}
+
+type CredentialSource struct {
+	ProfileID     string        `json:"profile_id"`
+	SourceID      string        `json:"source_id"`
+	Kind          string        `json:"kind"`
+	TokenRef      string        `json:"token_ref"`
+	VaultsJson    string        `json:"vaults_json"`
+	LastErrorCode string        `json:"last_error_code"`
+	ConnectedAt   int64         `json:"connected_at"`
+	CheckedAt     int64         `json:"checked_at"`
+	LastReadAt    sql.NullInt64 `json:"last_read_at"`
+}
+
+type CredentialUse struct {
+	UseID       string `json:"use_id"`
+	GrantID     string `json:"grant_id"`
+	SessionID   string `json:"session_id"`
+	FieldsJson  string `json:"fields_json"`
+	Destination string `json:"destination"`
+	TerminalID  string `json:"terminal_id"`
+	Result      string `json:"result"`
+	ErrorCode   string `json:"error_code"`
+	UsedAt      int64  `json:"used_at"`
+}
+
+type CredentialWithdrawal struct {
+	RequestID   string `json:"request_id"`
+	ProfileID   string `json:"profile_id"`
+	WorkspaceID string `json:"workspace_id"`
+	SessionID   string `json:"session_id"`
+	DeletedAt   int64  `json:"deleted_at"`
+}
+
 type DailyBudgetRecoveryCursor struct {
 	SessionID     string `json:"session_id"`
 	AfterSequence int64  `json:"after_sequence"`
@@ -2602,6 +2702,7 @@ type Session struct {
 	FailureSeenAt            sql.NullString `json:"failure_seen_at"`
 	PinnedAt                 sql.NullString `json:"pinned_at"`
 	PinPosition              sql.NullInt64  `json:"pin_position"`
+	PendingCredentialCount   int64          `json:"pending_credential_count"`
 	AnnotationNamespace      sql.NullString `json:"annotation_namespace"`
 	AnnotationKey            sql.NullString `json:"annotation_key"`
 	AnnotationKind           sql.NullString `json:"annotation_kind"`

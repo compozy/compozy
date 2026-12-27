@@ -41,13 +41,14 @@ func (s *Service) ClaimBatch(
 	return owner.ClaimSessionInputBatch(ctx, sessionID, limit, accept, s.now())
 }
 
-// MarkSentInTurn records successful dispatch together with the turn that consumed the entry.
-func (s *Service) MarkSentInTurn(ctx context.Context, sessionID, entryID, turnID string) error {
+// MarkSentInTurn records successful dispatch together with the turn that consumed the entry. A retry passes
+// the time of the dispatch again, because the turn of a case starts at that time.
+func (s *Service) MarkSentInTurn(ctx context.Context, sessionID, entryID, turnID string, sentAt time.Time) error {
 	owner, ok := s.store.(batchDispatchStore)
 	if !ok {
 		return s.MarkSent(ctx, sessionID, entryID)
 	}
-	return owner.MarkSessionInputSentInTurn(ctx, sessionID, entryID, turnID, s.now())
+	return owner.MarkSessionInputSentInTurn(ctx, sessionID, entryID, turnID, sentAt)
 }
 
 // PromoteQueuedAgentToSteer stages one queued agent message as steering for targetTurnID while

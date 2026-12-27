@@ -89,6 +89,55 @@ bun run --cwd desktop build
 Local packages are unsigned unless signing credentials are supplied. The production release job
 requires signing; it does not silently publish an unsigned Windows package.
 
+## Touch ID and the provisioning profile
+
+The Mac app keeps the key that approves password requests in a keychain group. macOS lets an app use
+that group only if a Developer ID provisioning profile authorizes it. The release adds the entitlement
+and the profile together, or neither of them:
+
+- Without the secret `APPLE_PROVISIONING_PROFILE`, the release continues. The Mac app has no keychain
+  entitlement, and its setup page tells the person to approve in a browser or on a phone.
+- With the secret, `Generate release builder configuration` checks the team, the app, the keychain
+  group, the profile type, and the expiry date. A wrong profile stops the build before the signature.
+
+Create the profile in the Compozy, LLC team, after the release signs with that team. A release signed by the
+Gennera team ships without a profile.
+
+An Account Holder or Admin of the Apple Developer team creates the profile one time:
+
+1. Open [Certificates, Identifiers & Profiles](https://developer.apple.com/account/resources) and select
+   **Identifiers**.
+2. Find the explicit App ID `com.compozy.os`. If it does not exist, select **+**, **App IDs**, **App**,
+   **Explicit**, and register it. Do not create a different bundle ID.
+3. Leave the capabilities as they are. The keychain group needs no capability in the portal, because each
+   profile authorizes the groups that start with the team ID.
+4. Select **Profiles**, then **+**. Under **Distribution**, select **Developer ID**, then **Continue**.
+   Do not select a development or a Mac App Store profile.
+5. Select the App ID `com.compozy.os`.
+6. Select the **Developer ID Application** certificate that `APPLE_CERTIFICATE` contains. If the list
+   shows more than one, compare the expiry dates. A profile with a different certificate stops the app.
+7. Give the profile the name `CompozyOS Developer ID`, select **Generate**, and download it.
+8. Encode the file and save it as the GitHub Actions secret `APPLE_PROVISIONING_PROFILE`, in the same
+   place as `APPLE_CERTIFICATE`:
+
+   ```bash
+   base64 -i CompozyOS_Developer_ID.provisionprofile | gh secret set APPLE_PROVISIONING_PROFILE --repo compozy/compozy
+   ```
+
+9. Run the [macOS signing check](#macos-signing-check). Open the downloaded app on a Mac, go to
+   **Vault → 1Password**, and set up the device.
+
+macOS checks the profile at each start of the app. An app with an expired profile does not start, also
+when it is already installed. Apple gives a Developer ID profile 18 years. Record the date. Create a new
+profile when you replace the certificate.
+
+After a release with the profile, do not remove the secret. The next version could not use the keys that
+the Mac app keeps, and each Mac would need another way to approve.
+
+References: [Developer ID](https://developer.apple.com/support/developer-id/),
+[provisioning profiles (TN3125)](https://developer.apple.com/documentation/technotes/tn3125-inside-code-signing-provisioning-profiles),
+[Electron `app.configureWebAuthn`](https://www.electronjs.org/docs/latest/api/app#appconfigurewebauthnoptions-macos).
+
 ## macOS signing check
 
 Use this check to test a signed macOS app before a release. For example, macOS keychain access depends on the signature.
@@ -97,6 +146,7 @@ Use this check to test a signed macOS app before a release. For example, macOS k
    Leave `windows_signing_check` off. Together, the two checks leave no app to build.
 2. Confirm `Verify macOS provenance and updater archive` passed.
 3. Download the run artifact `macos-signing-check-<version>`. GitHub keeps it for seven days.
+4. Confirm `Open the signed macOS app` passed. The step starts the signed app and waits for its runtime.
 
 The check builds, signs, and notarizes only the macOS arm64 app. It creates no release or tag and
 uploads no release artifacts. A second run with the same version from the same branch cancels the first.

@@ -8,6 +8,7 @@ import (
 	"crypto/rand"
 	"net/http"
 	"path/filepath"
+	"slices"
 	"testing"
 	"time"
 
@@ -50,6 +51,7 @@ func remoteRequestContext(t *testing.T, kind remoteproto.DeviceKind, scopes ...r
 		AccountID: identity.AccountID, SecurityEpoch: 7, Linked: true,
 		Devices: []remoteproto.SnapshotDevice{{
 			DeviceID: deviceID, JKTs: []string{jkt}, Kind: kind, Scopes: scopes,
+			Admin: slices.Contains(scopes, remoteproto.ScopeAdmin),
 		}},
 	})
 	must(err)

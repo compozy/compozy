@@ -335,6 +335,14 @@ type AddComputerRequest struct {
 	TrustHostFingerprint string     `json:"trust_host_fingerprint,omitempty"`
 }
 
+// AddCredentialApproverRequest is a daemon API value.
+type AddCredentialApproverRequest struct {
+	Name         string                `json:"name"`
+	Registration string                `json:"registration"`
+	WebAuthn     *WebAuthnRegistration `json:"webauthn,omitzero"`
+	JWS          string                `json:"jws,omitempty"`
+}
+
 // AddMarketplaceSourceRequest is a daemon API value.
 type AddMarketplaceSourceRequest struct {
 	Ref  string `json:"ref"`

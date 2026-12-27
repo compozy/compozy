@@ -10,6 +10,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/compozy/compozy/internal/credential"
 	"github.com/compozy/compozy/internal/redact"
 	terminalpty "github.com/compozy/compozy/internal/terminal/pty"
 )
@@ -281,23 +282,35 @@ func (m *Service) startExec(
 			release()
 		}
 	}()
+	delivery, err := m.prepareCredentials(ctx, request, id, &spec)
+	if err != nil {
+		return nil, err
+	}
 	proc, err := m.startTerminalProcess(ctx, request.Actor, spec)
 	if err != nil {
+		if delivery != nil {
+			delivery.startFailure(ctx, m, err)
+		}
 		return nil, fmt.Errorf("terminal: start exec %q: %w", argv[0], err)
 	}
 	startedProc = proc
+	if delivery != nil {
+		delivery.receipt.Outcome = credential.Delivered
+		request.Cwd = spec.Cwd
+	}
 	info := m.execInfo(id, mode, request, argv)
 	profileName := m.eventProfileName(ctx, request.Actor.ProfileID)
 	item := newSession(ctx, m, proc, info, request.Actor, settings, nonce, profileName, 80, 24, true)
+	if delivery != nil {
+		item.secrets.Store(delivery.filter)
+	}
 	item.captureOutput = true
 	item.runsCommand = true
 	item.activity.command = true
 	item.environmentRelease = release
-	processRecord, err := m.processRegistration(ctx, item, spec)
-	if err != nil {
-		return nil, errors.Join(err, cleanupUnregisteredProcess(ctx, proc))
+	if err := m.registerExec(ctx, item, spec, delivery); err != nil {
+		return nil, err
 	}
-	item.processRecord = processRecord
 	item.worktreeRelease = releaseWorktree
 	releaseWorktree = nil
 	releaseCommandID = false

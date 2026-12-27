@@ -34,6 +34,7 @@ Also read the applicable references below before the operation. Paths are relati
 - Background roles, builtin identities and fallback routing: references/runtime-operations-daemon.md; references/agent-definitions.md.
 - Virtual desktops, windows and layouts: references/window-management.md.
 - Terminals, command execution, input and journal: references/terminal.md.
+- Passwords and one-time codes from 1Password, `op://` references and approval requests: references/credentials.md.
 - Browser tabs, page actions, login handoff, browser monitors and evidence: [references/browser.md](references/browser.md).
 - Skill proposals, installation scope and operator review: references/skill-authoring.md.
 - Explicit always-on notes/memory: references/agent-memory.md.

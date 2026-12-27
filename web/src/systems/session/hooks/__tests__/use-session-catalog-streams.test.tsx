@@ -21,9 +21,12 @@ import { USER_SCOPE_SELECTOR } from "@/systems/workspace";
 import { primarySessionFixture } from "../../mocks/fixtures";
 import { filesKeys } from "@/systems/files";
 
+import { credentialKeysFor } from "@/systems/credentials/lib/query-keys";
+
 import { sessionKeys } from "../../lib/query-keys";
 import { sessionCatalogOptions } from "../../lib/session-catalog-options";
 import { sessionChangesKeys } from "../../lib/session-changes-query";
+import { CREDENTIAL_REQUESTS_WAKE_MS } from "../../lib/session-credential-reconciler";
 import { SIDE_CHAT_REREAD_MS } from "../../lib/session-side-reconciler";
 import { sessionRightRegionStore } from "@/systems/session-panels/right-region";
 import {
@@ -480,6 +483,41 @@ describe("useSessionCatalogStreams", () => {
     expect(queryClient.getQueryState(sideDetail)?.isInvalidated).toBe(true);
     expect(queryClient.getQueryState(otherList)?.isInvalidated).toBe(false);
     unmount();
+  });
+
+  // The dock shows the requests of subagents too, so a change of any session reads its list again.
+  it("Should reread the credential requests on the screen once for a burst of changes", async () => {
+    vi.useFakeTimers();
+    const client = createQueryClient();
+    const read = vi.fn().mockResolvedValue({ requests: [], recent: [] });
+    let source: FakeCatalogEventSource | undefined;
+    // A new factory opens a new stream, so all renders share this one, as in the app.
+    const factory = (url: string) => (source = new FakeCatalogEventSource(url));
+    const { unmount } = renderHook(
+      () => {
+        useSessionCatalogStreams({ eventSourceFactory: factory });
+        useQuery({
+          queryKey: credentialKeysFor().sessionRequests(SESSION_ID),
+          queryFn: read,
+          staleTime: Infinity,
+        });
+      },
+      { wrapper: wrapper(client) }
+    );
+    const settle = (ms: number) => act(async () => void (await vi.advanceTimersByTimeAsync(ms)));
+    await settle(1);
+    expect(read).toHaveBeenCalledTimes(1);
+
+    const change = { kind: "upserted", workspace_id: WORKSPACE_ID, session_id: "sess_child" };
+    act(() => {
+      source!.emit("session_catalog_changed", change);
+      source!.emit("session_catalog_changed", change);
+    });
+    await settle(CREDENTIAL_REQUESTS_WAKE_MS);
+    expect(read).toHaveBeenCalledTimes(2);
+
+    unmount();
+    client.clear();
   });
 
   // A side chat reports each tool call of its turn: the lists read once at the start and once per

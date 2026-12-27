@@ -9,6 +9,21 @@ import (
 	"strings"
 )
 
+// AnswerComputerSetup Answer an SSH setup prompt
+func (c *Client) AnswerComputerSetup(ctx context.Context, params AnswerComputerSetupParams, body ComputerSetupAnswer) error {
+	path := "/api/computers/setups/{setup_id}/answer"
+	path = strings.ReplaceAll(path, "{setup_id}", url.PathEscape(params.SetupID))
+	return c.doContent(ctx, "POST", path, nil, body, nil, "", "")
+}
+
+// AnswerSessionClarificationParams carries the path, query, and header parameters.
+type AnswerSessionClarificationParams struct {
+	WorkspaceID string  `url:"workspace_id"`
+	SessionID   string  `url:"session_id"`
+	RequestID   string  `url:"request_id"`
+	Profile     *string `url:"profile"`
+}
+
 // AnswerSessionClarification Answer or cancel a live session questionnaire
 func (c *Client) AnswerSessionClarification(ctx context.Context, params AnswerSessionClarificationParams, body ClarificationAnswerRequest) (*ClarifyAnswer, error) {
 	path := "/api/workspaces/{workspace_id}/sessions/{session_id}/clarifications/{request_id}/answer"
@@ -139,6 +154,22 @@ func (c *Client) ApproveAgentSkillReview(ctx context.Context, params ApproveAgen
 		path += "?" + query.Encode()
 	}
 	var out AgentSkillReviewResponse
+	if err := c.doContent(ctx, "POST", path, nil, body, &out, "", ""); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+// ApproveCredentialRequestParams carries the path, query, and header parameters.
+type ApproveCredentialRequestParams struct {
+	ID string `url:"id"`
+}
+
+// ApproveCredentialRequest Approve access with a signature
+func (c *Client) ApproveCredentialRequest(ctx context.Context, params ApproveCredentialRequestParams, body ApproveCredentialRequest) (*CredentialRequestResponse, error) {
+	path := "/api/credentials/requests/{id}/approve"
+	path = strings.ReplaceAll(path, "{id}", url.PathEscape(params.ID))
+	var out CredentialRequestResponse
 	if err := c.doContent(ctx, "POST", path, nil, body, &out, "", ""); err != nil {
 		return nil, err
 	}
@@ -406,39 +437,4 @@ type BeginSettingsMCPAuthParams struct {
 	WorkspaceID *string `url:"workspace_id"`
 	Profile     *string `url:"profile"`
 	Owner       *string `url:"owner"`
-}
-
-// BeginSettingsMCPAuth Begin daemon-mediated OAuth for one MCP server
-func (c *Client) BeginSettingsMCPAuth(ctx context.Context, params BeginSettingsMCPAuthParams, body SettingsMCPAuthBeginRequest) (*SettingsMCPAuthBeginResponse, error) {
-	path := "/api/settings/mcp-servers/{name}/auth/begin"
-	path = strings.ReplaceAll(path, "{name}", url.PathEscape(params.Name))
-	query := url.Values{}
-	query.Set("scope", params.Scope)
-	if params.WorkspaceID != nil {
-		query.Set("workspace_id", *params.WorkspaceID)
-	}
-	if params.Profile != nil {
-		query.Set("profile", *params.Profile)
-	}
-	if params.Owner != nil {
-		query.Set("owner", *params.Owner)
-	}
-	if len(query) > 0 {
-		path += "?" + query.Encode()
-	}
-	var out SettingsMCPAuthBeginResponse
-	if err := c.doContent(ctx, "POST", path, nil, body, &out, "", ""); err != nil {
-		return nil, err
-	}
-	return &out, nil
-}
-
-// BindIngress Confirm one subject against the verified public endpoint
-func (c *Client) BindIngress(ctx context.Context, body IngressBindRequest) (*IngressBindingResponse, error) {
-	path := "/api/ingress/bindings"
-	var out IngressBindingResponse
-	if err := c.doContent(ctx, "POST", path, nil, body, &out, "", ""); err != nil {
-		return nil, err
-	}
-	return &out, nil
 }

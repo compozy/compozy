@@ -399,6 +399,11 @@ type ChangeTotalsPayload struct {
 	Partial   bool `json:"partial,omitzero"`
 }
 
+// CheckCredentialSourceResponse is a daemon API value.
+type CheckCredentialSourceResponse struct {
+	Source CredentialSource `json:"source"`
+}
+
 // CheckInCase is a daemon API value.
 type CheckInCase struct {
 	ID            string `json:"id"`

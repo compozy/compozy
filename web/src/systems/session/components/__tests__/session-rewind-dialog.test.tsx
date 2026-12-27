@@ -8,6 +8,7 @@
 // invalidates checkpoints and preview caches and emits conditional Copy discarded prompt toast.
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { LocaleProvider } from "@compozy/i18n/react";
 import { toast, UIProvider } from "@compozy/ui";
 import { useState } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -209,6 +210,7 @@ describe("SessionRewindDialog [UT-026]", () => {
     );
     expect(screen.getByTestId("rewind-mode-files")).toHaveAttribute("aria-pressed", "true");
     expect(screen.getByTestId("rewind-files-list")).toHaveTextContent("tokens.css");
+    expect(screen.queryByTestId("rewind-stop-notice")).not.toBeInTheDocument();
 
     fireEvent.click(screen.getByTestId("session-rewind-confirm"));
 
@@ -566,6 +568,45 @@ describe("SessionRewindDialog [UT-026]", () => {
     expect(screen.queryByTestId("rewind-refresh-preview")).not.toBeInTheDocument();
   });
 
+  it("warns about open requests between turns without requiring a turn stop", async () => {
+    const queryClient = createQueryClient();
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => jsonResponse(previewFixture({ has_open_decision: true })))
+    );
+    const view = (locale: "en" | "pt-BR") => (
+      <UIProvider>
+        <LocaleProvider locale={locale}>
+          <QueryClientProvider client={queryClient}>
+            <SessionRewindDialog
+              onOpenChange={vi.fn()}
+              open
+              sessionId={SESSION_ID}
+              target={{ messageId: "msg-003", promptPreview: "Update tokens", attachmentCount: 0 }}
+              workspaceId={WORKSPACE_ID}
+            />
+          </QueryClientProvider>
+        </LocaleProvider>
+      </UIProvider>
+    );
+    const { rerender } = render(view("en"));
+    const notice = await screen.findByTestId("rewind-stop-notice");
+    expect(notice).toHaveTextContent("The session will stop before rewinding.");
+    expect(notice).toHaveTextContent("password requests");
+    expect(notice).toHaveTextContent("ends any password access");
+    expect(notice).not.toHaveTextContent("current turn");
+    const confirm = screen.getByTestId("session-rewind-confirm");
+    expect(confirm).toBeEnabled();
+    expect(confirm).toHaveTextContent(/^Rewind$/);
+
+    rerender(view("pt-BR"));
+    expect(notice).toHaveTextContent("A sessão vai parar antes de voltar a este ponto.");
+    expect(notice).toHaveTextContent("cancela os pedidos pendentes, inclusive os de senha");
+    expect(notice).toHaveTextContent("encerra o acesso às senhas");
+    expect(notice).not.toHaveTextContent("turno atual");
+    expect(confirm).toHaveTextContent(/^Voltar a este ponto$/);
+  });
+
   it("renders generic shared-checkout copy on has_hidden_conflicts and supports Stop and rewind & checkout recovery", async () => {
     const queryClient = createQueryClient();
     const recoverPayloads: unknown[] = [];
@@ -639,6 +680,7 @@ describe("SessionRewindDialog [UT-026]", () => {
     expect(screen.getByTestId("rewind-stop-notice")).toHaveTextContent(
       "The current turn will stop before rewinding."
     );
+    expect(screen.getByTestId("rewind-stop-notice")).toHaveTextContent("cancels pending requests");
     expect(screen.getByTestId("session-rewind-confirm")).toHaveTextContent("Stop and rewind");
 
     fireEvent.click(screen.getByTestId("session-rewind-confirm"));

@@ -64,6 +64,7 @@ import { BootWindow } from "./window/boot-window";
 import { ProductWindow } from "./window/product-window";
 import { operatorQuit, updateRestart } from "./window/unload-prompt";
 import { DesktopLocale } from "./window/desktop-locale";
+import { deviceKeySetup } from "./window/device-keys";
 import { WindowTheme } from "./window/window-theme";
 import { recoveryPresentation, type WindowPresentation } from "./window/window-presentation";
 import { applyDefaultDenyPermissions, removeDebugSwitches } from "./window/security";
@@ -181,7 +182,9 @@ async function start(): Promise<void> {
     path: join(paths.home, "desktop-theme.json"),
   });
   let tray: TrayStatus | undefined;
+  const configureDeviceKeys = await deviceKeySetup(app, logger);
   const menu = () => {
+    configureDeviceKeys();
     installApplicationMenu(() => product, commandLineTool?.install);
     tray?.refresh();
   };

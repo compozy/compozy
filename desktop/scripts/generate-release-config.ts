@@ -13,6 +13,7 @@ import {
   parseReleaseScriptFlags,
   requiredReleaseFlag,
 } from "../src/release/release-script-flags";
+import { prepareMacKeychain } from "./prepare-mac-keychain";
 
 const values = parseReleaseScriptFlags(
   process.argv.slice(2),
@@ -23,12 +24,16 @@ const output = resolve(values.get("output") ?? ".artifacts/release-config.json")
 const platform = parseReleasePlatform(values.get("platform"));
 const windowsAzureSigning =
   platform === "win" ? windowsAzureSigningFromEnvironment(process.env) : undefined;
+const notarize = parseBooleanFlag(values.get("notarize"), "notarize");
+const macKeychain =
+  platform === "mac" && notarize ? await prepareMacKeychain(process.env) : undefined;
 const config = buildReleaseConfig({
   arch: parseReleaseArch(values.get("arch")),
   channel: parseReleaseChannel(values.get("channel")),
-  notarize: parseBooleanFlag(values.get("notarize"), "notarize"),
+  notarize,
   platform,
   ...(windowsAzureSigning ? { windowsAzureSigning } : {}),
+  ...(macKeychain ? { macKeychain } : {}),
   version: requiredReleaseFlag(values, "version"),
 });
 await mkdir(dirname(output), { recursive: true });

@@ -61,6 +61,38 @@ bun run --cwd desktop build
 
 Os pacotes locais só recebem assinatura se você fornecer as credenciais. O job de produção exige assinatura e impede a publicação de pacotes para Windows sem assinatura.
 
+## Touch ID e o perfil de provisionamento
+
+O aplicativo para macOS guarda em um grupo das Chaves do macOS a chave que aprova pedidos de senha. O macOS só permite usar esse grupo se um perfil de provisionamento Developer ID o autorizar. A release inclui a permissão e o perfil juntos, ou nenhum dos dois:
+
+- Sem o secret `APPLE_PROVISIONING_PROFILE`, a release continua. O aplicativo não recebe a permissão, e a página de configuração orienta a pessoa a aprovar em um navegador ou no celular.
+- Com o secret, `Generate release builder configuration` confere a equipe, o aplicativo, o grupo, o tipo do perfil e a data de validade. Um perfil incorreto interrompe o build antes da assinatura.
+
+Crie o perfil na equipe Compozy, LLC, depois que a release passar a usar a assinatura dela. Uma release assinada pela equipe Gennera sai sem perfil.
+
+Uma pessoa com a função Account Holder ou Admin na equipe do Apple Developer cria o perfil uma única vez:
+
+1. Abra [Certificates, Identifiers & Profiles](https://developer.apple.com/account/resources) e selecione **Identifiers**.
+2. Encontre o App ID explícito `com.compozy.os`. Se ele não existir, selecione **+**, **App IDs**, **App** e **Explicit** para registrá-lo. Não crie outro bundle ID.
+3. Mantenha as capabilities como estão. O grupo das Chaves não exige uma capability no portal, porque cada perfil autoriza os grupos que começam com o ID da equipe.
+4. Selecione **Profiles** e depois **+**. Em **Distribution**, selecione **Developer ID** e depois **Continue**. Não selecione um perfil de desenvolvimento nem da Mac App Store.
+5. Selecione o App ID `com.compozy.os`.
+6. Selecione o certificado **Developer ID Application** contido em `APPLE_CERTIFICATE`. Se a lista mostrar mais de um, compare as datas de validade. Um perfil com outro certificado impede a abertura do aplicativo.
+7. Dê ao perfil o nome `CompozyOS Developer ID`, selecione **Generate** e baixe o arquivo.
+8. Codifique o arquivo e salve-o como o secret `APPLE_PROVISIONING_PROFILE` do GitHub Actions, no mesmo local de `APPLE_CERTIFICATE`:
+
+   ```bash
+   base64 -i CompozyOS_Developer_ID.provisionprofile | gh secret set APPLE_PROVISIONING_PROFILE --repo compozy/compozy
+   ```
+
+9. Execute a [verificação de assinatura no macOS](#verificação-de-assinatura-no-macos). Abra o aplicativo baixado em um Mac, acesse **Cofre → 1Password** e configure o dispositivo.
+
+O macOS confere o perfil sempre que o aplicativo abre. Com o perfil vencido, o aplicativo não abre, mesmo que já esteja instalado. A Apple define validade de 18 anos para um perfil Developer ID. Registre a data. Crie outro perfil quando substituir o certificado.
+
+Depois de uma release com o perfil, não remova o secret. A versão seguinte não conseguiria usar as chaves guardadas pelo aplicativo, e cada Mac precisaria de outra forma de aprovação.
+
+Referências: [Developer ID](https://developer.apple.com/support/developer-id/), [perfis de provisionamento (TN3125)](https://developer.apple.com/documentation/technotes/tn3125-inside-code-signing-provisioning-profiles) e [`app.configureWebAuthn` do Electron](https://www.electronjs.org/docs/latest/api/app#appconfigurewebauthnoptions-macos).
+
 ## Verificação de assinatura no macOS
 
 Use esta verificação para testar um aplicativo assinado para macOS antes de uma release. O acesso às Chaves do macOS, por exemplo, depende da assinatura.
@@ -68,6 +100,7 @@ Use esta verificação para testar um aplicativo assinado para macOS antes de um
 1. Inicie o workflow Release com `macos_signing_check=true` e a referência, a versão e o canal desejados. Deixe `windows_signing_check` desativado. Com as duas verificações ativas, não resta nenhum aplicativo para gerar.
 2. Confirme que `Verify macOS provenance and updater archive` passou.
 3. Baixe o artefato `macos-signing-check-<version>` da execução. O GitHub o mantém por sete dias.
+4. Confirme que `Open the signed macOS app` passou. A etapa abre o aplicativo assinado e espera o runtime iniciar.
 
 A verificação gera, assina e notariza somente o aplicativo para macOS arm64. Ela não cria uma release ou tag nem envia artefatos de release. Uma segunda execução com a mesma versão, iniciada na mesma branch, cancela a primeira.
 

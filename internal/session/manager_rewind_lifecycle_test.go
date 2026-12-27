@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/compozy/compozy/internal/acp"
+	"github.com/compozy/compozy/internal/credential"
 	"github.com/compozy/compozy/internal/events"
 	"github.com/compozy/compozy/internal/store"
 )
@@ -228,6 +229,89 @@ func TestRewindTranscriptCheckpoints(t *testing.T) {
 
 func TestRewindTurnFences(t *testing.T) {
 	t.Parallel()
+	t.Run("Should report a pending password request between turns until it settles", func(t *testing.T) {
+		t.Parallel()
+		h := newHarness(t)
+		s := createSession(t, h)
+		stopCheckpointHarness(t, h, s.ID)
+		checkpointPrompts(t, h, s.ID, "target")
+		id := checkpointPage(t, h.manager, s.ID, 1).Checkpoints[0].MessageID
+
+		h.manager.applyAttentionProjection(s.ID, store.SessionAttention{PendingCredentialCount: 1})
+		p := checkpointPreviewFor(t, h.manager, s.ID, id)
+		if !p.HasOpenDecision || p.ActiveTurnRunning || p.ActiveTurnID != "" || p.PendingInputs != 0 {
+			t.Fatalf("idle preview with a pending password request = %+v", p)
+		}
+		h.manager.applyAttentionProjection(s.ID, store.SessionAttention{})
+		if checkpointPreviewFor(t, h.manager, s.ID, id).HasOpenDecision {
+			t.Fatal("preview still reports an open decision after the password request settled")
+		}
+	})
+	t.Run("Should preview only surviving password requests after an agent crash", func(t *testing.T) {
+		t.Parallel()
+		ctx := t.Context()
+		db := openManagerInputQueueStore(t)
+		var fault deriveAttentionFault
+		h := newHarness(t, fault.option(db))
+		registerManagerInputQueueWorkspace(t, db, h)
+		cleanupTestManager(t, h.manager)
+		s := createSession(t, h)
+		checkpointPrompts(t, h, s.ID, "target")
+		const requestID = "crq_rewind"
+		if err := db.CredentialTransaction(ctx, time.Now, func(tx credential.Transaction, at time.Time) error {
+			return tx.Insert(credential.Request{
+				RequestID: requestID, ProfileID: s.ProfileID, WorkspaceID: s.WorkspaceID, SessionID: s.ID,
+				Subject: []byte("{}"), UseDigest: requestID, CreatedAt: at, ExpiresAt: at.Add(time.Hour),
+			})
+		}); err != nil {
+			t.Fatal(err)
+		}
+
+		proc := h.driver.lastProcess()
+		proc.crash(errors.New("agent crashed"), "")
+		h.notifier.waitForStopped(t, s.ID)
+		if _, resident := h.manager.Get(s.ID); resident {
+			t.Fatal("crashed session is still resident")
+		}
+		if meta := readMeta(t, s.MetaPath()); meta.StopReason == nil || *meta.StopReason != store.StopAgentCrashed {
+			t.Fatalf("unexpected stop reason: %v", meta.StopReason)
+		}
+		id := checkpointPage(t, h.manager, s.ID, 1).Checkpoints[0].MessageID
+		if p := checkpointPreviewFor(t, h.manager, s.ID, id); !p.HasOpenDecision || p.ActiveTurnRunning {
+			t.Fatalf("preview after crash = %+v", p)
+		}
+		if err := db.CredentialTransaction(ctx, time.Now, func(tx credential.Transaction, _ time.Time) error {
+			_, err := tx.Settle(requestID, credential.Decision{
+				Status: credential.RequestDenied, Actor: credential.ActorOperator,
+			})
+			return err
+		}); err != nil {
+			t.Fatal(err)
+		}
+		// Simulate stale provider counts after the password request settles.
+		if _, err := db.DB().ExecContext(ctx,
+			"UPDATE sessions SET pending_permission_count=1, pending_clarify_count=1 WHERE id=?", s.ID,
+		); err != nil {
+			t.Fatal(err)
+		}
+		if checkpointPreviewFor(t, h.manager, s.ID, id).HasOpenDecision {
+			t.Fatal("preview reported a stale decision after the password request settled")
+		}
+
+		fault.armed.Store(true)
+		checkpointPage(t, h.manager, s.ID, 1)
+		if fault.failed.Load() != 0 {
+			t.Fatal("the checkpoint list read session attention")
+		}
+		_, err := h.manager.PreviewRewind(ctx, s.ID, PreviewRewindOptions{MessageID: id})
+		fault.armed.Store(false)
+		if !errors.Is(err, errDeriveInjectedCrash) {
+			t.Fatalf("preview with unavailable attention = %v", err)
+		}
+		if _, resident := h.manager.Get(s.ID); resident || h.driver.lastProcess() != proc {
+			t.Fatal("preview restarted the crashed session")
+		}
+	})
 	t.Run("Should replay a finalized idle receipt without stopping a newer turn", func(t *testing.T) {
 		t.Parallel()
 		ctx := t.Context()

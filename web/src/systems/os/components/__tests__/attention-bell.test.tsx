@@ -6,7 +6,7 @@
 // Needs you, approve or open Heartbeat without acknowledging anything, and keep the bell from
 // reading as all quiet. A layout-upgrade row is news with nowhere to open: it lists under
 // Finished (visible, never counted), and activating it marks it read and leaves the bell where
-// it is.
+// it is. A device that waits for its confirmation is decided in place, above the scripts.
 // Boundary IN: AttentionBell props, section shape, and row union.
 // Boundary OUT: menubar navigation and the cross-workspace jump.
 import { render, screen, within } from "@testing-library/react";
@@ -17,6 +17,8 @@ import { LocaleProvider } from "@compozy/i18n/react";
 import { Popover } from "@compozy/ui";
 
 import { ScriptApprovalsBellSection, type ScriptApprovalItem } from "@/systems/agent";
+import { DeviceConfirmationsBellSection } from "@/systems/credentials";
+import { pendingApproverFixture } from "@/systems/credentials/mocks/fixtures";
 
 import type {
   OsAttentionSections,
@@ -338,6 +340,48 @@ describe("AttentionBell sections", () => {
     await user.click(within(scripts).getByRole("button", { name: "Review in Heartbeat" }));
     expect(onReview).toHaveBeenCalledWith(script);
     expect(onAcknowledge).not.toHaveBeenCalled();
+  });
+
+  it("Should list a device that waits for its confirmation, and not read as all quiet", async () => {
+    const user = userEvent.setup();
+    const confirm = vi.fn();
+    const approver = pendingApproverFixture();
+    const device = {
+      computerId: "local",
+      computerName: "Mac Studio",
+      keyId: approver.key_id,
+      name: approver.name,
+      code: approver.code ?? "",
+      approver,
+    };
+    render(
+      <Popover open>
+        <AttentionBell
+          deviceCount={1}
+          devices={
+            <DeviceConfirmationsBellSection
+              busyKeyId={null}
+              checking={false}
+              confirm={confirm}
+              devices={[device]}
+              error={null}
+              failedKeyId={null}
+              refuse={vi.fn()}
+            />
+          }
+          loading={false}
+          onSelect={vi.fn()}
+          sections={{ needsYou: [], finished: [] }}
+          sessionsDisconnected={false}
+        />
+      </Popover>
+    );
+
+    const section = within(screen.getByTestId("os-bell-credential-devices"));
+    expect(section.getByText("Let MacBook Pro approve passwords?")).toBeInTheDocument();
+    expect(screen.queryByTestId("os-bell-empty")).not.toBeInTheDocument();
+    await user.click(section.getByRole("button", { name: "Codes match" }));
+    expect(confirm).toHaveBeenCalledWith(device);
   });
 
   it("Should not read as all quiet while only a script waits", () => {

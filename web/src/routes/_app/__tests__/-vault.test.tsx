@@ -1,4 +1,4 @@
-import { fireEvent, screen } from "@testing-library/react";
+import { fireEvent, screen, within } from "@testing-library/react";
 import { renderWithTopbar as render } from "@/test/render-with-topbar";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -11,6 +11,7 @@ import {
   type VaultEditorState,
   type VaultNamespaceFilter,
 } from "@/systems/vault";
+import type { VaultTab } from "@/systems/vault/lib/vault-route-search";
 
 import type { ListingViewMode } from "@compozy/ui";
 
@@ -52,6 +53,9 @@ type PageState = {
   saveEditor: ReturnType<typeof vi.fn>;
   updateDraft: ReturnType<typeof vi.fn>;
   view: ListingViewMode;
+  hasOnePassword: boolean;
+  tab: VaultTab;
+  setTab: ReturnType<typeof vi.fn>;
 };
 
 const { mockUseVaultPage } = vi.hoisted(() => ({
@@ -114,6 +118,9 @@ function makeState(overrides: Partial<PageState> = {}): PageState {
     saveEditor: vi.fn(),
     updateDraft: vi.fn(),
     view: "rows",
+    hasOnePassword: false,
+    tab: "secrets",
+    setTab: vi.fn(),
     ...overrides,
   };
 }
@@ -127,6 +134,26 @@ function headCount() {
 }
 
 describe("VaultPage", () => {
+  it("shows the 1Password view in place of the secrets, and leads back to them", () => {
+    const setTab = vi.fn();
+    mockUseVaultPage.mockReturnValue(makeState({ hasOnePassword: true, setTab, tab: "1password" }));
+
+    render(<VaultPage />);
+
+    expect(screen.getByTestId("vault-one-password")).toBeInTheDocument();
+    expect(screen.queryByTestId("vault-page-create")).not.toBeInTheDocument();
+    expect(headCount()).toBeNull();
+    const tabs = within(screen.getByRole("group", { name: "Parts of Vault" }));
+    fireEvent.click(tabs.getByRole("button", { name: "Secrets" }));
+    expect(setTab).toHaveBeenCalledWith("secrets");
+  });
+
+  it("shows no 1Password tab on a computer without credential approval", () => {
+    render(<VaultPage />);
+
+    expect(screen.queryByText("1Password")).not.toBeInTheDocument();
+  });
+
   it("renders the security note, filters, and friendly secret rows", () => {
     render(<VaultPage />);
 

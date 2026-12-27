@@ -75,7 +75,7 @@ func startInteractive(ctx context.Context, spec ProcSpec) (Proc, error) {
 	// #nosec G204 -- argv is the resolved shell command from the validated terminal request.
 	command := exec.CommandContext(context.WithoutCancel(ctx), setup.argv[0], setup.argv[1:]...)
 	command.Dir = spec.Cwd
-	command.Env = environment(setup.env, spec.UnsetEnv)
+	command.Env = launchEnvironment(setup.env, spec.CredentialKeys, spec.UnsetEnv)
 	procutil.ConfigureCommandTerminalSession(command)
 	if err := ctx.Err(); err != nil {
 		return nil, errors.Join(
@@ -83,8 +83,7 @@ func startInteractive(ctx context.Context, spec ProcSpec) (Proc, error) {
 			setup.cleanup(), closeUnixFiles(writer, reader.File, device),
 		)
 	}
-	start := func() error { return device.Start(command) }
-	if err := subprocess.StartWithLaunchNiceness(spec.Logger, spec.Niceness, command, start); err != nil {
+	if err := startUnixCommand(device, command, spec); err != nil {
 		return nil, errors.Join(
 			fmt.Errorf("terminal pty: start %q: %w", spec.Argv[0], err),
 			setup.cleanup(), closeUnixFiles(writer, reader.File, device),
@@ -121,6 +120,15 @@ func startInteractive(ctx context.Context, spec ProcSpec) (Proc, error) {
 		return waitResult{exit: classifyExit(err, command), err: waitError(err)}
 	})
 	return proc, nil
+}
+
+func startUnixCommand(device *xpty.UnixPty, command *exec.Cmd, spec ProcSpec) error {
+	start := func() error {
+		err := device.Start(command)
+		*spec.created = command.Process != nil
+		return err
+	}
+	return subprocess.StartWithLaunchNiceness(spec.Logger, spec.Niceness, command, start)
 }
 
 func makeUnixMasterNonblocking(device *xpty.UnixPty) error {

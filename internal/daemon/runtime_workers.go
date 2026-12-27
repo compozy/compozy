@@ -49,8 +49,11 @@ type daemonRuntimeWorkers struct {
 	mcpStatusRefresh      *ownedWorkerGroup
 	terminalWindows       *ownedWorkerGroup
 	archivedTerminals     *ownedWorkerGroup
+	credentials           *ownedWorkerGroup
 	sessionMoves          *ownedWorkerGroup
 	sessionStorage        *ownedWorkerGroup
+
+	closeCredentialSources func()
 }
 
 func (w daemonRuntimeWorkers) shutdown(ctx context.Context, errs *[]error) {

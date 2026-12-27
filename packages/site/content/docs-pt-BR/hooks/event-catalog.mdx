@@ -478,6 +478,20 @@ Essa família permite apenas observação e dispara após a confirmação da alt
 
 [Hooks do navegador](/docs/browser/automation#browser-hooks) explica o controle de navegação.
 
+## Eventos de credenciais
+
+| Evento                 | Síncrono      | Payload             | Patch                        | Quando dispara                                     |
+| ---------------------- | ------------- | ------------------- | ---------------------------- | -------------------------------------------------- |
+| `credential.requested` | Só assíncrono | `CredentialPayload` | `CredentialObservationPatch` | Depois que a sessão cria um pedido.                |
+| `credential.decided`   | Só assíncrono | `CredentialPayload` | `CredentialObservationPatch` | Após uma decisão, cancelamento ou expiração.       |
+| `credential.used`      | Só assíncrono | `CredentialPayload` | `CredentialObservationPatch` | Depois que o daemon registra uma tentativa de uso. |
+
+Quando uma sessão termina, o CompozyOS envia um evento `credential.decided` para cada pedido que fecha. Essas decisões não reativam a sessão.
+
+Esses hooks observam alterações já gravadas. Eles não podem aprovar pedidos, alterar decisões ou bloquear a entrega.
+O payload contém `event`, `session_id`, `fields` (títulos dos itens e nomes dos campos) e `result`.
+Quando aplicável, inclui `request_id`, `grant_id`, `use_id` e `scope`. Omitimos a finalidade, o comando e os valores.
+
 ## Eventos do terminal
 
 | Evento                        | Síncrono      | Payload                            | Patch                      | Quando dispara                                                                               |

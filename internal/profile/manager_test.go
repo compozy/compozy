@@ -63,6 +63,39 @@ func reportProfileTestMainError(format string, args ...any) {
 
 func TestManagerProfileLifecycle(t *testing.T) {
 	t.Parallel()
+
+	t.Run("Should remove the credential token of only the deleted profile", func(t *testing.T) {
+		t.Parallel()
+		ctx := t.Context()
+		manager, db, _ := newTestManager(t)
+		created, err := manager.Create(ctx, CreateInput{Name: "dev"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, id := range []string{created.ID, store.DefaultProfileID} {
+			ref, err := vault.CredentialTokenRef(id)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if _, err := db.DB().ExecContext(ctx, `INSERT INTO vault_secrets(ref,encrypted_value,created_at,updated_at)
+				VALUES (?, 'fixture-ciphertext','2026-01-01T00:00:00Z','2026-01-01T00:00:00Z')`, ref); err != nil {
+				t.Fatal(err)
+			}
+		}
+		plan, err := manager.PrepareDelete(ctx, created.Name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := manager.Delete(ctx, created.Name, plan.Revision); err != nil {
+			t.Fatal(err)
+		}
+		records, err := db.ListVaultSecrets(ctx, "vault:credentials/")
+		if err != nil || len(records) != 1 ||
+			records[0].Ref != "vault:credentials/"+store.DefaultProfileID+"/onepassword" {
+			t.Fatal("profile deletion crossed the token boundary")
+		}
+	})
+
 	t.Run("Should preserve agent session environment references through profile rename and replay", func(t *testing.T) {
 		t.Parallel()
 		manager, database, home := newTestManager(t)

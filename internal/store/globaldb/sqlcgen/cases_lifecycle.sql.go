@@ -249,7 +249,7 @@ func (q *Queries) GetCaseOpenTurn(ctx context.Context, sessionID string) (string
 }
 
 const getCaseSession = `-- name: GetCaseSession :one
-SELECT id, profile_id, name, agent_name, provider, model, reasoning_effort, speed, acp_options_json, speed_resolution_json, runtime_status, runtime_transition, runtime_failure, runtime_generation, runtime_recovery_json, selected_provider, selected_model, selected_reasoning_effort, selected_speed, selected_acp_options_json, runtime_selection_revision, workspace_id, scope, worktree_id, session_type, state, archived_at, acp_session_id, stop_reason, stop_escalated, stop_verification_failed, stop_detail, subprocess_pid, subprocess_started_at, last_update_at, stall_state, stall_reason, activity_json, attached_to, attach_expires_at, transcript_epoch, pending_permission_count, pending_clarify_count, attention_revision, last_settled_revision, last_seen_revision, last_seen_at, attention_changed_at, created_at, updated_at, failure_kind, failure_summary, crash_bundle_path, parent_session_id, root_session_id, spawn_depth, spawn_role, ttl_expires_at, auto_stop_on_parent, notify_creator, spawn_budget_json, permission_policy_json, soul_snapshot_id, soul_digest, parent_soul_digest, input_generation, creation_digest, policy_spec_digest, creation_profile_ref, lineage_kind, origin_message_id, origin_agent_name, effective_workspace_access, branch, ended_early_turn_id, parked_at, park_reason, park_until, later_returned_at, instance_id, initiator_kind, initiator_id, failure_seen_at, pinned_at, pin_position, annotation_namespace, annotation_key, annotation_kind, annotation_name, annotation_fold, annotation_intent, annotation_outcome, annotation_left, stop_actor, stop_seq FROM sessions WHERE id = ?
+SELECT id, profile_id, name, agent_name, provider, model, reasoning_effort, speed, acp_options_json, speed_resolution_json, runtime_status, runtime_transition, runtime_failure, runtime_generation, runtime_recovery_json, selected_provider, selected_model, selected_reasoning_effort, selected_speed, selected_acp_options_json, runtime_selection_revision, workspace_id, scope, worktree_id, session_type, state, archived_at, acp_session_id, stop_reason, stop_escalated, stop_verification_failed, stop_detail, subprocess_pid, subprocess_started_at, last_update_at, stall_state, stall_reason, activity_json, attached_to, attach_expires_at, transcript_epoch, pending_permission_count, pending_clarify_count, attention_revision, last_settled_revision, last_seen_revision, last_seen_at, attention_changed_at, created_at, updated_at, failure_kind, failure_summary, crash_bundle_path, parent_session_id, root_session_id, spawn_depth, spawn_role, ttl_expires_at, auto_stop_on_parent, notify_creator, spawn_budget_json, permission_policy_json, soul_snapshot_id, soul_digest, parent_soul_digest, input_generation, creation_digest, policy_spec_digest, creation_profile_ref, lineage_kind, origin_message_id, origin_agent_name, effective_workspace_access, branch, ended_early_turn_id, parked_at, park_reason, park_until, later_returned_at, instance_id, initiator_kind, initiator_id, failure_seen_at, pinned_at, pin_position, pending_credential_count, annotation_namespace, annotation_key, annotation_kind, annotation_name, annotation_fold, annotation_intent, annotation_outcome, annotation_left, stop_actor, stop_seq FROM sessions WHERE id = ?
 `
 
 func (q *Queries) GetCaseSession(ctx context.Context, id string) (Session, error) {
@@ -341,6 +341,7 @@ func (q *Queries) GetCaseSession(ctx context.Context, id string) (Session, error
 		&i.FailureSeenAt,
 		&i.PinnedAt,
 		&i.PinPosition,
+		&i.PendingCredentialCount,
 		&i.AnnotationNamespace,
 		&i.AnnotationKey,
 		&i.AnnotationKind,
@@ -782,6 +783,35 @@ func (q *Queries) ListCaseWakeAttempts(ctx context.Context, wakeMessageID sql.Nu
 			return nil, err
 		}
 		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listSessionCredentialCases = `-- name: ListSessionCredentialCases :many
+SELECT DISTINCT a.case_id FROM case_attempts a WHERE a.session_id = ? AND a.session_id <> ''
+AND NOT EXISTS (SELECT 1 FROM session_input_queue w WHERE (w.id = a.admission_id OR w.prompt_admission_id = a.admission_id) AND w.status <> 'sent')
+`
+
+// A password request can outlive a turn. Each case with started work in the session has one current attempt.
+func (q *Queries) ListSessionCredentialCases(ctx context.Context, sessionID string) ([]string, error) {
+	rows, err := q.db.QueryContext(ctx, listSessionCredentialCases, sessionID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []string{}
+	for rows.Next() {
+		var case_id string
+		if err := rows.Scan(&case_id); err != nil {
+			return nil, err
+		}
+		items = append(items, case_id)
 	}
 	if err := rows.Close(); err != nil {
 		return nil, err

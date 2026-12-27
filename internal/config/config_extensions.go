@@ -55,6 +55,7 @@ type Config struct {
 	UserScope        UserScopeConfig           `toml:"user_scope"`
 	ProviderUsage    ProviderUsageConfig       `toml:"provider_usage"`
 	ProviderAdapters ProviderAdaptersConfig    `toml:"provider_adapters"`
+	Credentials      CredentialsConfig         `toml:"credentials"`
 	Vault            VaultConfig               `toml:"vault"`
 	Subagents        SubagentsConfig           `toml:"subagents"`
 	Daemon           DaemonConfig              `toml:"daemon"`

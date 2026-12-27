@@ -4,6 +4,11 @@ package client
 
 import "time"
 
+// AutomationSuggestionsResponse is a daemon API value.
+type AutomationSuggestionsResponse struct {
+	Suggestions []AutomationSuggestionPayload `json:"suggestions"`
+}
+
 // AutonomyMatcher is a daemon API value.
 type AutonomyMatcher struct {
 	TaskID               string `json:"task_id,omitempty"`

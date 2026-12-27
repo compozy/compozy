@@ -310,6 +310,7 @@ func pendingInteractionIsActionable(status string) bool {
 }
 
 func applyAttentionProjectionLocked(target *Session, projection store.SessionAttention) {
+	target.PendingCredentialCount = projection.PendingCredentialCount
 	target.PendingPermissionCount = projection.PendingPermissionCount
 	target.PendingClarifyCount = projection.PendingClarifyCount
 	target.AttentionRevision = projection.AttentionRevision

@@ -28,6 +28,9 @@ func (s transactionVaultStore) PutVaultSecret(ctx context.Context, record vault.
 	if s.exec == nil {
 		return errors.New("store: vault transaction is required")
 	}
+	if vault.IsCredentialTokenRecord(record.Ref, record.Kind) && record.EncryptedValue != "" {
+		return putVaultSecretWithExecutor(ctx, s.exec, record)
+	}
 	normalized, err := s.owner.normalizeVaultRecord(record)
 	if err != nil {
 		return err

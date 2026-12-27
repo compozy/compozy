@@ -92,6 +92,7 @@ func (m *Manager) liveSessionStatusTokens(s *Session) (string, Badge, string) {
 	failure := s.failure
 	pendingPermission := s.process != nil && s.process.HasPendingPermission()
 	pendingPermissionCount := s.PendingPermissionCount
+	pendingCredential := s.PendingCredentialCount > 0
 	pendingClarifyCount := s.PendingClarifyCount
 	providerAuthRecovery := s.RuntimeRecovery != nil &&
 		s.RuntimeRecovery.Reason == store.SessionRuntimeRecoveryProviderAuth
@@ -114,6 +115,7 @@ func (m *Manager) liveSessionStatusTokens(s *Session) (string, Badge, string) {
 		StopVerificationFailed: stopVerificationFailed,
 		SupervisionAttention:   supervisionAttention,
 		Failure:                failure,
+		PendingCredential:      pendingCredential,
 		PendingAuth: pendingPermission || pendingPermissionCount > 0 ||
 			failureKindIsAuth(failure) || providerAuthRecovery,
 		PendingClarify: pendingClarifyCount > 0,
@@ -256,6 +258,7 @@ func (m *Manager) countStatusEntry(
 			return errors.Join(errInventoryHydration, err)
 		}
 		attention = store.SessionAttention{
+			PendingCredentialCount: tmp.PendingCredentialCount,
 			PendingPermissionCount: tmp.PendingPermissionCount,
 			PendingClarifyCount:    tmp.PendingClarifyCount,
 			AttentionRevision:      tmp.AttentionRevision,
@@ -314,6 +317,7 @@ func countStatusFromMeta(
 		State:                  meta.state,
 		StopVerificationFailed: meta.stopVerificationFailed,
 		Failure:                failure,
+		PendingCredential:      attention.PendingCredentialCount > 0,
 		PendingAuth: attention.PendingPermissionCount > 0 ||
 			failureKindIsAuth(failure) || meta.providerAuthRecovery,
 		PendingClarify: attention.PendingClarifyCount > 0,

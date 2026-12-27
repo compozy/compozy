@@ -1,3 +1,36 @@
+## 1Password credential approval (spec `onepassword`) — 2026-12-26
+
+- **Behavior.** An agent asks for a password or a one-time code from 1Password. The operator approves on a confirmed phone, desktop app or
+  browser after the system check of that device. Open requests stay above the composer. The daemon gives the value to one command or one detected
+  hidden prompt, and removes it from the terminal output. No call without a device proof can approve. An approval is for one use, or for up to 8
+  hours of one session. The approved process can still disclose the value.
+- **Rewind.** The existing `has_open_decision` field includes pending password requests. The web preview warns about cancellation and loss of password access
+  even between turns.
+- **User state (L-040).** Global `00278` is additive: seven `credential_*` tables, two triggers and `sessions.pending_credential_count`. It rebuilds the
+  attention index and the four navigator indexes with equal results for existing rows. New Vault namespace `vault:credentials/`. No user data is
+  deleted. An older binary refuses the upgraded global database.
+- **Public surfaces, additive.** `/api/credentials/*` and the session route for requests, over HTTP and UDS. `compozy credential`. New optional
+  inputs on `terminal exec`, `terminal respond`, the exec route and the input answer route. Doctor probe `runtime.credentials`. OpenAPI and both SDK
+  clients carry the routes. App tokens are refused.
+- **Compatibility (SD-013).** No removal and no changed meaning. A phone shows the feature only for a computer with `mobile_credentials.v1`. For an older
+  computer, it shows one disabled row in Settings. The web app, the desktop app and the CLI use it only with `credentials.v1`.
+- **Desktop release.** The build embeds a provisioning profile and a keychain access group when the release supplies the profile. This release
+  supplies none, so the Mac app starts and cannot hold an approval key. The bundle ID does not change.
+- **Native tools.** New: `compozy__credential_list`, `_request`, `_status` and `_cancel`. `compozy__terminal_exec` takes `credentials` and
+  `compozy__terminal_write` takes `credential`. No tool approves, connects 1Password or revokes access.
+- **Extensibility, hooks and config.** Hooks `credential.requested`, `credential.decided` and `credential.used` observe only. When a session ends, CompozyOS sends
+  one `credential.decided` event per request it closes, without a wake. New table `[credentials]` with `request_ttl` and `max_grant`, user scope only. A change applies
+  live. No extension Host API.
+- **Isolation.** A connection belongs to a profile. A request and its access belong to one session on one computer. Approval devices belong to the
+  computer. The token resolves only in the credential service. Session environments, hooks, MCP servers and extensions cannot read the namespace.
+- **Web, phone and docs.** Both locales: Vault → 1Password, the request above the composer, device setup, the phone card, row and setup, the guide
+  `guides/approve-1password-passwords` and the reference pages. The official skill adds `credentials.md` and updates `SKILL.md`, `terminal.md`,
+  `computers.md`, `configuration.md` and `runtime-operations-session-prompts.md`.
+- **QA.** New: `ET-credential-approval-phone`, `ET-credential-approval-mac`, `ET-credential-delivery-terminal` and `ET-credential-setup-1password`. Changed:
+  `ET-mobile-needs-you-answers`, `ET-mobile-operation-boundary`, `ET-mobile-push-notifications`, `ET-terminal-redaction-boundaries`,
+  `ET-web-session-permission-dock`, `ET-web-vault-opendesign-listing`, `RT-conversation-rewind`, `RT-session-attention-catalog` and
+  `RT-web-attention-bell-jump`. No walk has run with a real vault, phone, Touch ID or Windows Hello.
+
 ## Browser window selection and close behavior — 2026-12-26
 
 - **Web.** Select a page in All Projects in the current window. Reuse an existing owner window when available.

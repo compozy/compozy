@@ -189,6 +189,16 @@ func (c *Client) AddAgentMemory(ctx context.Context, params AddAgentMemoryParams
 	return &out, nil
 }
 
+// AddCredentialApprover Register an approval device
+func (c *Client) AddCredentialApprover(ctx context.Context, body AddCredentialApproverRequest) (*CredentialApproverResponse, error) {
+	path := "/api/credentials/approvers"
+	var out CredentialApproverResponse
+	if err := c.doContent(ctx, "POST", path, nil, body, &out, "", ""); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
 // AddMarketplaceSourceParams carries the path, query, and header parameters.
 type AddMarketplaceSourceParams struct {
 	DryRun *bool `url:"dry_run"`
@@ -432,19 +442,4 @@ func (c *Client) AmendLoopNode(ctx context.Context, params AmendLoopNodeParams, 
 // AnswerComputerSetupParams carries the path, query, and header parameters.
 type AnswerComputerSetupParams struct {
 	SetupID string `url:"setup_id"`
-}
-
-// AnswerComputerSetup Answer an SSH setup prompt
-func (c *Client) AnswerComputerSetup(ctx context.Context, params AnswerComputerSetupParams, body ComputerSetupAnswer) error {
-	path := "/api/computers/setups/{setup_id}/answer"
-	path = strings.ReplaceAll(path, "{setup_id}", url.PathEscape(params.SetupID))
-	return c.doContent(ctx, "POST", path, nil, body, nil, "", "")
-}
-
-// AnswerSessionClarificationParams carries the path, query, and header parameters.
-type AnswerSessionClarificationParams struct {
-	WorkspaceID string  `url:"workspace_id"`
-	SessionID   string  `url:"session_id"`
-	RequestID   string  `url:"request_id"`
-	Profile     *string `url:"profile"`
 }

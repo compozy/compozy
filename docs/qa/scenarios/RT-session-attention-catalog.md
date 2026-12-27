@@ -117,3 +117,14 @@ Repeat the reads as the second agent with catalog access.
 The first main must contribute no instance attention or `instance_summary` to that agent.
 As the operator, mark a delivered failure as seen. Verify that the pending proposal and skill review remain open.
 A quiet check must preserve the last activity order and cursor.
+
+## Credential requests
+
+1. Open two credential requests from an active session. Keep the command running during the catalog read.
+2. Check the `waiting-for-auth` badge, navigator band 0 and `pending_credential_count` of 2 through HTTP and UDS.
+3. Mark the session as seen. Check the count again across a page boundary.
+4. Approve one request. Restart the daemon before the session receives the decision.
+5. Verify that the other request stays open. Check that the grant and the pending notification survive the restart.
+6. Stop the session explicitly. Check that the count clears, access ends and no notification reaches a different session.
+7. Enable creator notifications for a child session. End its turn with a pending password request.
+8. Check that the creator receives a password request notice. The child must have no early-stop warning.

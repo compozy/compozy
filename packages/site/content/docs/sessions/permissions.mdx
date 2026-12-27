@@ -148,6 +148,31 @@ Extension-authored grants are ignored. Agents cannot edit these grants or set pe
 grants. Expired approvals remain denied, produce an `approval_expired` report, and notify the operator
 unless muted. Repeating the same expired request is denied immediately until human engagement clears it.
 
+## Password requests
+
+An agent can ask to use a password from your 1Password agent vault. The request is not a permission
+decision, so no permission mode approves it. Only the system check of a device that you set up can
+approve it.
+
+The request stays above the message box until a device answers it or it expires. A reload or a second
+window shows the same request. The card shows:
+
+- the agent that asks and the purpose that it gives
+- each item and field, and where its value goes
+- the complete command, folder, and computer, or the terminal prompt that waits
+- the time that the approval lasts
+
+Select **Approve**, then complete the check of the device. For example, use Touch ID, the Mac password,
+or Windows Hello. Select **Deny** to refuse. If you choose a time instead of **Once**, any command or
+hidden prompt in that session can use the same fields until the time ends.
+
+If the answer of the computer is lost, the card reads the result and does not send your approval again.
+Read-only session views show the request without **Approve** and **Deny**.
+
+The session list shows the session as waiting for you. Set up a device in
+[Vault → 1Password](/docs/configuration/vault#1password-on-the-vault-page). The guide
+[Approve 1Password passwords from any device](/docs/guides/approve-1password-passwords) has all the steps.
+
 ## What the static policy actually covers
 
 | Operation                                                 | `deny-all` | `approve-reads` | `approve-edits` | `auto`  | `approve-all` |

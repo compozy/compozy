@@ -341,6 +341,27 @@ func assertRegisteredRouteContract(t *testing.T) {
 		"GET /api/automation/triggers/:id",
 		"GET /api/automation/triggers/:id/runs",
 		"GET /api/workspaces/:workspace_id/automation/suggestions",
+		"POST /api/workspaces/:workspace_id/sessions/:session_id/credential-requests",
+		"GET /api/credentials/requests",
+		"GET /api/credentials/requests/:id",
+		"POST /api/credentials/requests/:id/approve",
+		"POST /api/credentials/requests/:id/deny",
+		"POST /api/credentials/requests/:id/cancel",
+		"GET /api/credentials/grants",
+		"DELETE /api/credentials/grants/:id",
+		"GET /api/credentials/uses",
+		"GET /api/credentials/signing-context",
+		"GET /api/credentials/approvers",
+		"POST /api/credentials/approvers/challenges",
+		"POST /api/credentials/approvers",
+		"POST /api/credentials/approvers/:id/confirm",
+		"DELETE /api/credentials/approvers/:id",
+		"DELETE /api/credentials/source",
+		"GET /api/credentials/source",
+		"PUT /api/credentials/source",
+		"POST /api/credentials/source/check",
+		"GET /api/credentials/items",
+		"GET /api/credentials/items/fields",
 		"GET /api/doctor",
 		"GET /api/drain",
 		"POST /api/drain",
@@ -2003,11 +2024,16 @@ func TestRuntimeIdentityHandlerStaysIndependentFromRuntimeAggregation(t *testing
 
 		var response map[string]json.RawMessage
 		decodeJSONResponse(t, recorder, &response)
-		if len(response) != 2 || response["schema_version"] == nil || response["daemon"] == nil {
+		if len(response) != 3 || response["schema_version"] == nil || response["daemon"] == nil {
 			t.Fatalf(
-				"identity response keys = %v, want schema_version and daemon only",
+				"identity response keys = %v, want schema_version, capabilities and daemon only",
 				slices.Sorted(maps.Keys(response)),
 			)
+		}
+		var capabilities []string
+		if err := json.Unmarshal(response["capabilities"], &capabilities); err != nil ||
+			!slices.Equal(capabilities, []string{contract.CapabilityCredentials}) {
+			t.Fatalf("identity capabilities = %v, error = %v", capabilities, err)
 		}
 		var daemon contract.DaemonIdentityPayload
 		if err := json.Unmarshal(response["daemon"], &daemon); err != nil {

@@ -222,10 +222,21 @@ type ApprovalGrantManagementScope string
 // ApprovalOutcome is a daemon API value.
 type ApprovalOutcome string
 
+// ApprovalProof is a daemon API value.
+type ApprovalProof struct {
+	JWS      string             `json:"jws,omitzero"`
+	WebAuthn *WebAuthnAssertion `json:"webauthn,omitzero"`
+}
+
 // ApprovalResult is a daemon API value.
 type ApprovalResult struct {
 	ID     string `json:"id"`
 	Result string `json:"result"`
+}
+
+// ApproveCredentialRequest is a daemon API value.
+type ApproveCredentialRequest struct {
+	Proof ApprovalProof `json:"proof"`
 }
 
 // ApproveLoopRunRequest is a daemon API value.
@@ -436,9 +447,4 @@ type AutomationSuggestionPayload struct {
 // AutomationSuggestionResponse is a daemon API value.
 type AutomationSuggestionResponse struct {
 	Suggestion AutomationSuggestionPayload `json:"suggestion"`
-}
-
-// AutomationSuggestionsResponse is a daemon API value.
-type AutomationSuggestionsResponse struct {
-	Suggestions []AutomationSuggestionPayload `json:"suggestions"`
 }

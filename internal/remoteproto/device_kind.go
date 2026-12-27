@@ -74,3 +74,5 @@ func CapScopes(kind DeviceKind, scopes []Scope) []Scope {
 	}
 	return capped
 }
+
+const CapabilityMobileCredentials = "mobile_credentials.v1" // #nosec G101 -- Public mobile capability name.

@@ -30,11 +30,16 @@ import (
 	"github.com/compozy/compozy/internal/agentidentity"
 	compozycontract "github.com/compozy/compozy/internal/api/contract"
 	compozyconfig "github.com/compozy/compozy/internal/config"
+	"github.com/compozy/compozy/internal/credential"
 	eventspkg "github.com/compozy/compozy/internal/events"
 	mcppkg "github.com/compozy/compozy/internal/mcp"
 	mcpauth "github.com/compozy/compozy/internal/mcp/auth"
+	"github.com/compozy/compozy/internal/profile"
+	"github.com/compozy/compozy/internal/remoteproto"
 	"github.com/compozy/compozy/internal/session"
 	"github.com/compozy/compozy/internal/store"
+	"github.com/compozy/compozy/internal/store/globaldb"
+	"github.com/compozy/compozy/internal/testutil"
 	"github.com/compozy/compozy/internal/testutil/acpmock"
 	e2etest "github.com/compozy/compozy/internal/testutil/e2e"
 	"github.com/compozy/compozy/internal/testutil/extfixture"
@@ -5191,5 +5196,491 @@ func assertSessionMCPConsentReadParity(
 	if !reflect.DeepEqual(httpBody, nativeBody) || len(httpBody.CompozyServers) != 1 ||
 		httpBody.CompozyServers[0].State != wantState {
 		t.Fatalf("MCP bodies: HTTP=%+v native=%+v want=%s", httpBody, nativeBody, state)
+	}
+}
+
+// IT-010 and IT-011 exercise hosted tools, session recovery and the durable queue in the same daemon.
+type credentialMockDaemon struct {
+	*terminalApprovals
+	daemon       *Daemon
+	deps         RuntimeDeps
+	sessions     *session.Manager
+	home         compozyconfig.HomePaths
+	registration acpmock.Registration
+	binary       string
+}
+
+func newCredentialMockDaemon(t *testing.T, binary string, disconnected bool) *credentialMockDaemon {
+	t.Helper()
+	home := testHomePaths(t)
+	fixture, err := acpmock.LoadFixture(mockFixturePath(t, "browser_credential_dock_fixture.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	agent := &fixture.Agents[0]
+	if disconnected {
+		agent.Turns[1].Steps = []acpmock.Step{{Kind: acpmock.StepKindAssistant, Text: "The connection closed."}}
+	}
+	agent.Turns = append(agent.Turns, acpmock.TurnFixture{
+		Name: "inspect", Match: acpmock.TurnMatch{UserText: "inspect access"},
+		Steps: []acpmock.Step{
+			{
+				Kind:       acpmock.StepKindNativeToolCall,
+				ToolID:     string(toolspkg.ToolIDCredentialList),
+				ToolCallID: "list",
+				RawInput:   json.RawMessage(`{}`),
+			},
+			{
+				Kind:       acpmock.StepKindNativeToolCall,
+				ToolID:     string(toolspkg.ToolIDCredentialStatus),
+				ToolCallID: "status",
+				RawInput:   json.RawMessage(`{}`),
+			},
+			{Kind: acpmock.StepKindAssistant, Text: "I checked access."},
+		},
+	})
+	path := filepath.Join(t.TempDir(), "credential.json")
+	writeSessionOriginFixture(t, path, fixture)
+	reg, err := acpmock.Register(
+		home,
+		acpmock.RegisterOptions{FixturePath: path, FixtureAgent: agent.Name, ProviderName: acpmock.ProviderName},
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	h := &credentialMockDaemon{home: home, registration: reg, binary: binary, terminalApprovals: &terminalApprovals{
+		actor: credential.Actor{
+			DeviceID:      credential.LocalDeviceID,
+			LocalOperator: true,
+			Kind:          remoteproto.DeviceKindMobile,
+		},
+		root: filepath.Join(t.TempDir(), "workspace"),
+	}}
+	h.boot(t, nil)
+	h.clock.Store(time.Now().Unix())
+	h.registerPhone(t)
+	ws := resolveDaemonWorkspace(t, h.daemon.workspaceResolver, h.root)
+	s, err := h.sessions.Create(
+		t.Context(),
+		&session.CreateOpts{AgentName: reg.AgentName, Workspace: ws.ID, Type: session.SessionTypeUser},
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	h.caller = credential.Caller{SessionID: s.ID, WorkspaceID: ws.ID, ProfileID: s.ProfileID}
+	return h
+}
+
+func (h *credentialMockDaemon) boot(t *testing.T, beforeWakes func(RuntimeDeps) error) {
+	t.Helper()
+	cfg := e2etest.SeedConfig(t, h.home, e2etest.ConfigSeedOptions{
+		SocketPath: h.home.DaemonSocket,
+		Providers: map[string]compozyconfig.ProviderConfig{
+			acpmock.ProviderName: acpmock.ProviderConfig(h.registration.DriverPath),
+		},
+		Mutate: func(c *compozyconfig.Config) {
+			c.Automation.Enabled = false
+			c.Roles.AutoTitle.Enabled = false
+			c.ModelCatalog.Sources.ModelsDev.Enabled = new(false)
+			c.ProviderUsage.Enabled = false
+			c.Tools.Enabled = true
+			c.Tools.HostedMCPEnabled = true
+			c.Session.Supervision.IdleReleaseAfter = time.Minute
+		},
+	})
+	d := newTestDaemon(t, h.home, &cfg)
+	d.executable = func() (string, error) { return h.binary, nil }
+	server := d.udsFactory
+	d.udsFactory = func(ctx context.Context, deps RuntimeDeps) (Server, error) {
+		h.deps = deps
+		// Boot repairs session metadata before it creates the server. Wake delivery starts later.
+		if beforeWakes != nil {
+			if err := beforeWakes(deps); err != nil {
+				return nil, err
+			}
+		}
+		return server(ctx, deps)
+	}
+	if err := d.boot(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		if h.daemon == d {
+			if err := d.Shutdown(testutil.Context(t)); err != nil {
+				t.Error(err)
+			}
+		}
+	})
+	h.daemon = d
+	h.db = d.registry.(*globaldb.GlobalDB)
+	h.sessions = d.sessions.(*session.Manager)
+	h.engine = h.deps.Credentials
+	if h.engine == nil || h.deps.CredentialSources == nil {
+		t.Fatal("missing integration credential source")
+	}
+}
+
+// Cross the worker loop once before approval. No earlier delivery pass can race the test boundary.
+func (h *credentialMockDaemon) pauseWakes(t *testing.T) {
+	t.Helper()
+	paused := make(chan struct{})
+	signal := sync.OnceFunc(func() { close(paused) })
+	h.engine.EnableWakes(func(context.Context) error { signal(); return nil })
+	ctx := testutil.Context(t)
+	select {
+	case <-paused:
+	case <-ctx.Done():
+		t.Fatal(ctx.Err())
+	}
+}
+
+func (h *credentialMockDaemon) stopForRestart(t *testing.T) {
+	t.Helper()
+	// An operator stop ends credential access before the next boot can recover the session.
+	h.daemon.restartRequested = true
+	if err := h.daemon.Shutdown(testutil.Context(t)); err != nil {
+		t.Fatal(err)
+	}
+	h.daemon = nil
+}
+
+func (h *credentialMockDaemon) restart(t *testing.T) {
+	t.Helper()
+	h.stopForRestart(t)
+	h.boot(t, nil)
+}
+
+func (h *credentialMockDaemon) prompt(t *testing.T, msg string) {
+	t.Helper()
+	ctx := testutil.Context(t)
+	stream, err := h.sessions.Prompt(ctx, h.caller.SessionID, msg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for {
+		select {
+		case _, ok := <-stream:
+			if !ok {
+				return
+			}
+		case <-ctx.Done():
+			t.Fatal(ctx.Err())
+		}
+	}
+}
+
+func (h *credentialMockDaemon) read(t *testing.T, id string) credential.Request {
+	t.Helper()
+	r, err := h.engine.Read(t.Context(), id, h.caller)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return r
+}
+
+func (h *credentialMockDaemon) filter() credential.Filter {
+	return credential.Filter{Session: h.caller.SessionID, Profile: h.caller.ProfileID, Limit: 10}
+}
+
+func (h *credentialMockDaemon) ask(t *testing.T) credential.Request {
+	t.Helper()
+	ctx := t.Context()
+	h.prompt(t, "inspect access")
+	if _, err := h.deps.CredentialSources.Check(ctx, h.caller.ProfileID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := h.engine.Sweep(ctx, false, ""); err != nil {
+		t.Fatal(err)
+	}
+	rows, recent, err := h.engine.List(ctx, h.filter())
+	if err != nil || len(rows)+len(recent) != 0 {
+		t.Fatalf("reads created a request or failed: %v", err)
+	}
+	h.prompt(t, "log in to the demo")
+	rows, _, err = h.engine.List(ctx, h.filter())
+	if err != nil || len(rows) != 1 {
+		t.Fatalf("pending requests = %d, want one: %v", len(rows), err)
+	}
+	return rows[0]
+}
+
+// Fail the final write after the real queue commits. The next boot must find its receipt.
+type interruptedCredentialMark struct{ credentialWakeStore }
+
+func (interruptedCredentialMark) CompleteCredentialWake(context.Context, string, string) error {
+	return context.Canceled
+}
+
+func (h *credentialMockDaemon) waker() credentialWaker {
+	return credentialWaker{
+		db:       h.db,
+		engine:   h.engine,
+		sessions: h.sessions,
+		recovery: session.NewCheckpointResumeFilter(),
+	}
+}
+
+func (h *credentialMockDaemon) awaitWake(t *testing.T, id, reason string) {
+	t.Helper()
+	testutil.Eventually(t, "one credential turn", 20*time.Second, func() bool {
+		records, err := acpmock.ReadDiagnostics(h.registration.DiagnosticsPath)
+		if err != nil {
+			return false
+		}
+		var count int
+		for _, turn := range acpmock.PromptDiagnostics(records) {
+			_, wake, ok := strings.Cut(turn.Prompt, "[COMPOZY CREDENTIAL - NOT USER INPUT]")
+			if !ok {
+				continue
+			}
+			count++
+			if strings.Contains(wake, probePrompt) || strings.Contains(wake, "DEMO_PASSWORD") {
+				t.Fatal("credential wake exposed command or field data")
+			}
+			if !strings.Contains(wake, id) || !strings.Contains(wake, reason) {
+				t.Fatal("wake omitted the request ID or decision")
+			}
+		}
+		if count > 1 {
+			t.Fatal("duplicate credential turn")
+		}
+		_, err = h.sessions.ActivePromptRun(t.Context(), h.caller.SessionID)
+		return count == 1 && errors.Is(err, session.ErrPromptNotActive)
+	})
+}
+
+func TestDaemonCredentialWake(t *testing.T) {
+	acpmock.RequireDriver(t)
+	t.Setenv("COMPOZY_TEST_CREDENTIAL_SOURCE", "1")
+	t.Setenv("COMPOZY_VAULT_KEY", "")
+	binary := e2etest.BuildCompozyBinary(t)
+	for _, boundary := range []string{"without restart", "before decision", "before queue", "before mark"} {
+		t.Run("Should run the approved command once "+boundary, func(t *testing.T) {
+			h := newCredentialMockDaemon(t, binary, false)
+			ctx := t.Context()
+			r := h.ask(t)
+			switch boundary {
+			case "before decision":
+				h.restart(t)
+			case "before queue", "before mark":
+				h.pauseWakes(t)
+			}
+			h.clock.Store(time.Now().Unix())
+			grant := h.approve(t, r, credential.ScopeOnce)
+			if boundary == "before mark" {
+				w := h.waker()
+				w.db = interruptedCredentialMark{h.db}
+				if err := w.deliver(ctx); !errors.Is(err, context.Canceled) {
+					t.Fatalf("interrupt after enqueue: %v", err)
+				}
+				h.awaitWake(t, r.RequestID, "approved for one use")
+			}
+			if boundary == "before queue" || boundary == "before mark" {
+				if h.read(t, r.RequestID).WakeState != credential.WakeDue {
+					t.Fatal("lost due wake before restart")
+				}
+				h.restart(t)
+			}
+			testutil.Eventually(t, "wake receipt", 20*time.Second, func() bool {
+				return h.read(t, r.RequestID).WakeState == credential.WakeSent
+			})
+			if err := h.waker().deliver(ctx); err != nil {
+				t.Fatal(err)
+			}
+			h.awaitWake(t, r.RequestID, "approved for one use")
+			uses, err := h.engine.History(ctx, h.filter())
+			if err != nil || len(uses) != 1 || uses[0].GrantID != grant.GrantID ||
+				uses[0].Result != string(credential.Delivered) {
+				t.Fatalf("expected one delivery for the approved command, got %d uses: %v", len(uses), err)
+			}
+		})
+	}
+	t.Run("Should explain a disconnected source without running a command", func(t *testing.T) {
+		h := newCredentialMockDaemon(t, binary, true)
+		r := h.ask(t)
+		changes, err := h.deps.CredentialSources.Disconnect(t.Context(), h.caller.ProfileID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, change := range changes {
+			h.engine.Publish(t.Context(), change)
+		}
+		h.awaitWake(t, r.RequestID, "source_disconnected")
+		if uses, err := h.engine.History(t.Context(), h.filter()); err != nil || len(uses) != 0 {
+			t.Fatalf("unexpected use after disconnect: %v", err)
+		}
+	})
+}
+
+// IT-011. A runtime exit and a session end have different effects on the same three durable records.
+func TestDaemonCredentialLifetime(t *testing.T) {
+	acpmock.RequireDriver(t)
+	t.Setenv("COMPOZY_TEST_CREDENTIAL_SOURCE", "1")
+	t.Setenv("COMPOZY_VAULT_KEY", "")
+	binary := e2etest.BuildCompozyBinary(t)
+	for _, action := range []string{
+		"shutdown", "crash", "agent crash", "idle release", "operator stop", "archive", "delete", "profile move",
+	} {
+		t.Run("Should enforce credential lifetime on "+action, func(t *testing.T) {
+			ctx := t.Context()
+			h := newCredentialMockDaemon(t, binary, false)
+			r := h.ask(t)
+			h.pauseWakes(t)
+			id := h.caller.SessionID
+			if action == "idle release" {
+				moves := session.NewMoveService(
+					h.sessions,
+					h.db,
+					nil,
+					compozyconfig.SessionMoveConfig{},
+					session.MoveEnvironment{},
+				)
+				_, err := moves.Inspect(ctx, id, "")
+				if moveErr, ok := errors.AsType[*session.MoveError](
+					err,
+				); !ok ||
+					moveErr.Code != "move_session_busy_interaction" {
+					t.Fatalf("move with pending request: %v", err)
+				}
+			}
+			open := h.request(t, credential.Destination{Command: &credential.Command{Command: "true", Cwd: h.root}},
+				[]credential.FieldBinding{{Ref: probePasswordRef, Env: "DEMO_PASSWORD"}})
+			h.clock.Store(time.Now().Unix())
+			h.approve(t, r, credential.ScopeOnce)
+			preserved := func(engine *credential.Engine) error {
+				decided, err := engine.Read(ctx, r.RequestID, h.caller)
+				if err != nil {
+					return err
+				}
+				pending, err := engine.Read(ctx, open.RequestID, h.caller)
+				if err != nil {
+					return err
+				}
+				if pending.Status != credential.RequestPending ||
+					decided.WakeState != credential.WakeDue ||
+					decided.Grant == nil ||
+					decided.Grant.State != credential.GrantActive {
+					return errors.New("lost request, due wake or grant")
+				}
+				return nil
+			}
+			requirePreserved := func() {
+				t.Helper()
+				if err := preserved(h.engine); err != nil {
+					t.Fatal(err)
+				}
+			}
+			requirePreserved()
+			switch action {
+			case "idle release":
+				// The first idle observation must follow the last progress signal's validity window.
+				policy := h.daemon.config.Session.Supervision
+				idle := time.Now().Add(2*policy.ActivityHeartbeatInterval + time.Second)
+				for _, at := range []time.Time{idle, idle.Add(policy.IdleReleaseAfter)} {
+					if err := h.sessions.Supervise(ctx, at); err != nil {
+						t.Fatal(err)
+					}
+				}
+				info, err := h.sessions.Status(ctx, id)
+				if err != nil || info.RuntimeStatus != session.RuntimeStatusUnbound {
+					t.Fatalf("runtime was not released: %v", err)
+				}
+				requirePreserved()
+				return
+			case "crash", "agent crash":
+				// Restore the active metadata only after the fixture process exits.
+				active, ok := h.sessions.Get(id)
+				if !ok {
+					t.Fatal("missing active session")
+				}
+				meta := active.Meta()
+				h.stopForRestart(t)
+				want := store.StopShutdown
+				if action == "agent crash" {
+					// The daemon recorded the process failure before it could settle the session.
+					meta.Failure = &store.SessionFailure{
+						Kind: store.FailureProcess, Summary: "agent exited unexpectedly",
+					}
+					want = store.StopAgentCrashed
+				}
+				if err := store.WriteSessionMeta(active.MetaPath(), &meta); err != nil {
+					t.Fatal(err)
+				}
+				h.boot(t, func(deps RuntimeDeps) error {
+					info, err := deps.Sessions.Status(ctx, id)
+					if err != nil {
+						return err
+					}
+					if info.State != session.StateStopped || info.StopReason != want {
+						return fmt.Errorf("recovered %s/%s, want stopped/%s", info.State, info.StopReason, want)
+					}
+					return preserved(deps.Credentials)
+				})
+				if action == "agent crash" {
+					requirePreserved()
+				}
+				return
+			case "operator stop":
+				if err := h.sessions.Stop(ctx, id); err != nil {
+					t.Fatal(err)
+				}
+			default:
+				if err := h.sessions.StopWithCause(ctx, id, session.CauseShutdown, ""); err != nil {
+					t.Fatal(err)
+				}
+				requirePreserved()
+				switch action {
+				case "shutdown":
+					return
+				case "archive":
+					if _, err := h.sessions.Archive(ctx, h.caller.WorkspaceID, id); err != nil {
+						t.Fatal(err)
+					}
+				case "delete":
+					if err := h.sessions.Delete(ctx, id); err != nil {
+						t.Fatal(err)
+					}
+					for _, requestID := range []string{open.RequestID, r.RequestID} {
+						if _, err := h.engine.Read(ctx, requestID, h.caller); !errors.Is(err, credential.ErrNotFound) {
+							t.Fatalf("request after deletion: %v", err)
+						}
+					}
+					grants, err := h.engine.Grants(ctx, h.filter())
+					if err != nil || len(grants) != 0 {
+						t.Fatalf("grant after deletion: %v", err)
+					}
+					return
+				case "profile move":
+					target, err := h.deps.Profiles.Create(ctx, profile.CreateInput{Name: "target"})
+					if err != nil {
+						t.Fatal(err)
+					}
+					_, err = h.sessions.MoveToProfile(ctx, session.MoveToProfileOpts{WorkspaceID: h.caller.WorkspaceID,
+						SessionID: id, ProfileID: h.caller.ProfileID, TargetProfileID: target.ID})
+					if err != nil {
+						t.Fatal(err)
+					}
+				}
+			}
+			// Use the stale decision too. A stop must win even if the worker already selected this row.
+			if err := h.waker().deliverOne(ctx, r); err != nil {
+				t.Fatal(err)
+			}
+			decided := h.read(t, r.RequestID)
+			if h.read(t, open.RequestID).Status != credential.RequestCanceled ||
+				decided.WakeState != credential.WakeDropped ||
+				decided.Grant == nil ||
+				decided.Grant.State != credential.GrantEnded {
+				t.Fatal("session end retained access or wake")
+			}
+			admitted, err := h.sessions.SyntheticWakeAdmitted(
+				ctx,
+				id,
+				credential.WakePrefix+r.RequestID+":"+credential.RequestApproved,
+			)
+			if err != nil || admitted {
+				t.Fatalf("unexpected wake after session end: %v", err)
+			}
+		})
 	}
 }

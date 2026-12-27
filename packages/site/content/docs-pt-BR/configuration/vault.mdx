@@ -11,6 +11,49 @@ O cofre do CompozyOS armazena de forma criptografada os segredos gerenciados pel
   um segredo em texto aberto.
 </OperatorNote>
 
+## Conexões com o 1Password
+
+Cada perfil tem sua própria conexão com o 1Password. O cofre criptografa o token da conta de serviço.
+Só o serviço de credenciais pode ler esse token. A API do cofre oculta o namespace `credentials`
+e os metadados dele. Ambientes de sessão, hooks, extensões e servidores MCP não podem usá-lo.
+Quando você exclui um perfil, o CompozyOS exclui o token desse perfil.
+
+Para a configuração completa, consulte [Aprove senhas do 1Password de qualquer dispositivo](/docs/guides/approve-1password-passwords).
+
+Use uma conta de serviço com acesso de leitura a um cofre para os agentes.
+Use `op://<cofre>/<item>/<campo>` nas solicitações de credenciais. Se o campo estiver em uma seção,
+inclua a seção antes do campo. Use IDs se vários itens tiverem o mesmo nome
+ou se um nome tiver caracteres além de letras sem acento, números, espaços, `-`, `_` e `.`.
+`compozy credential list` retorna referências com IDs.
+A configuração do cofre não aceita referências `op://`.
+
+Antes da aprovação, o 1Password envia o item completo ao adapter para identificar o campo.
+O adapter retorna apenas nomes, IDs e tipos de campo. Para um código de uso único, uma leitura aprovada
+retorna o código atual. A chave de configuração permanece privada.
+
+### Gerenciar uma conexão pela CLI
+
+Execute estes comandos como operador no computador que executa a sessão.
+Forneça o token da conta de serviço pela entrada padrão. No macOS, você pode usar a área de transferência.
+
+```sh
+pbpaste | compozy credential source connect --token-stdin
+compozy credential source status --check
+compozy credential list
+compozy credential list "op://Agents/Demo"
+compozy doctor --only runtime.credentials
+```
+
+As listas contêm apenas metadados. O diagnóstico mostra erros de conexão, dispositivos de aprovação ativos e a rota hospedada para aprovações pelo celular.
+Use `compozy credential source status -o json` para ler a revisão. Se a revisão mudou após um timeout, o daemon salvou uma alteração.
+A CLI consulta o status uma vez após um timeout. Ela nunca reenvia o token.
+
+Use `compozy credential source disconnect` para remover o token e encerrar os acessos no perfil selecionado.
+Para recomeçar, execute o comando de conexão nesse computador com `--reset-approvers`. Envie um token válido da conta de serviço por um pipe.
+O comando não lê um token que você digita ou cola em um terminal. Para usar SSH, consulte [Se nenhum dispositivo puder aprovar](/docs/guides/approve-1password-passwords#if-no-device-can-approve).
+O CompozyOS verifica o token primeiro. Se o 1Password rejeitar o token, nada muda.
+Essa opção remove todos os dispositivos e conexões e encerra os acessos em todos os perfis. Só o perfil atual se reconecta.
+
 ## Modelo de referências
 
 O CompozyOS aceita duas famílias de referências a segredos.
@@ -157,6 +200,55 @@ A lista oferece os seguintes recursos.
 - Estados de carregamento, lista vazia, erro, gravação pendente e exclusão pendente
 
 As páginas de sessão têm uma aba Cofre no inspetor. Ela mostra apenas as entradas abaixo de `vault:sessions/<session_id>/` e abrevia o rótulo para exibir apenas o sufixo local da sessão.
+
+### 1Password na página do cofre
+
+Selecione **1Password** no topo da página do cofre para ver a conexão com o 1Password do perfil atual e os dispositivos que podem aprovar [pedidos de senha](/docs/sessions/permissions#password-requests). A página mostra os cofres, o número de itens e o horário da última verificação. Se o 1Password atingir o limite de solicitações, a página também mostra o horário da última leitura correta. Ela nunca mostra o token da conta de serviço nem um valor.
+
+#### Conectar e desconectar
+
+Sem uma conexão, a página mostra os comandos `op` que criam o cofre e uma conta de serviço só de leitura. Cole o token da conta de serviço e selecione **Conectar**. O CompozyOS verifica o token com o 1Password antes de salvar a conexão. A página não guarda o token depois da resposta.
+
+- **Verificar agora** lê o 1Password novamente.
+- **Substituir token** verifica o novo token primeiro. O acesso ativo e os pedidos abertos continuam para os itens que o novo token pode ler. Se o 1Password recusar o token, a conexão antiga continua.
+- **Desconectar** termina o acesso ativo e fecha os pedidos abertos do perfil. Os dispositivos de aprovação continuam.
+
+A página mostra um aviso se o token também puder alterar o cofre. Substitua por um token só de leitura. Se nenhuma resposta chegar, o CompozyOS nunca envia o token de novo. Verifique a conexão primeiro.
+
+Uma página que abre outro computador só pode mudar a conexão se tiver o direito de gerenciar esse computador. Se não tiver, mude a conexão no próprio computador.
+
+#### Dispositivos de aprovação
+
+Se a página mostrar **Configurar este dispositivo**, selecione essa opção para permitir que o navegador ou app atual aprove pedidos.
+
+1. Configure o primeiro dispositivo no computador que executa os agentes. Ele já pode aprovar em seguida.
+2. Nos outros dispositivos, conclua a verificação do sistema. O dispositivo mostra um código.
+3. Compare o código em um dispositivo que já aprova. Se nenhum dispositivo aprova ainda, compare no computador que executa os agentes. Selecione **Os códigos são iguais** somente se os dois códigos forem iguais. Selecione **Não é meu dispositivo** se você não iniciou a configuração.
+
+Se a página não mostrar **Configurar este dispositivo**, ela informa o que fazer. Se este app ou navegador não puder guardar uma chave, deixe o celular ser o primeiro dispositivo. Compare o código dele no computador que executa os agentes e selecione **Os códigos são iguais**. Essa primeira confirmação não pede verificação do sistema.
+
+Abra o CompozyOS em `localhost` para configurar um navegador naquele computador. Um endereço IP como `127.0.0.1` não pode guardar a chave. Cada porta de `localhost` precisa de uma configuração própria. O navegador precisa manter a chave no dispositivo. Se ele não puder, aprove em outro dispositivo.
+
+O app CompozyOS no Mac precisa do Secure Enclave, presente nos Macs com chip da Apple e nos modelos Intel com chip T2. Sem Touch ID, o macOS pede a senha do Mac ou o Apple Watch. Algumas versões do app não podem guardar a chave em nenhum Mac, por exemplo um app que você mesmo compilou.
+
+Configure o primeiro dispositivo logo depois de conectar o 1Password. Até lá, um programa executado pelo seu usuário pode ocupar o primeiro lugar.
+
+**Dispositivos de aprovação** lista cada celular, app e navegador que pode aprovar, e também os que aguardam confirmação. Configure um segundo dispositivo para poder aprovar se você perder o primeiro. Selecione **Remover** para um dispositivo deixar de aprovar, por exemplo um que você não conhece. O acesso que ele aprovou continua ativo até o tempo acabar ou até você revogar em **Ativo**.
+
+**Começar de novo** aparece no computador que executa os agentes em um destes casos:
+
+- A lista não tem nenhum dispositivo de aprovação ativo.
+- O único dispositivo é este app ou navegador, em um endereço que ele não tem mais.
+
+Um celular continua na lista depois que o rosto ou a impressão digital dele muda, mas não pode mais aprovar. Selecione **Remover** em cada dispositivo que não pode mais aprovar. **Começar de novo** aparece em seguida.
+
+Selecione **Começar de novo** e cole o token do 1Password. Isso remove todos os dispositivos de aprovação e as conexões com o 1Password de todos os perfis. Também termina todo o acesso ativo e fecha os pedidos abertos. Depois, configure o primeiro dispositivo de novo.
+
+#### Acesso e histórico
+
+**Ativo** lista os campos que os agentes do perfil podem usar agora, a sessão, o número de usos e o tempo que resta. Selecione **Revogar** para terminar um acesso antes do tempo.
+
+**Histórico** lista cada uso dos últimos 90 dias, com os campos, o comando ou prompt, a sessão, o dispositivo que aprovou e o resultado. O histórico nunca contém um valor.
 
 ## Observações operacionais
 

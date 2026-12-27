@@ -115,6 +115,14 @@ built-in default while the harness is `acp`. Switching to `pi_acp` with an empty
 inherited ACP method without changing `native_cli` ownership; an explicit nonempty method is rejected.
 Clearing a custom value under `acp` removes the local override so the built-in default applies again.
 
+### Credential Approval
+
+Set `[credentials]` only in the user configuration. `request_ttl` defaults to `"24h"` and accepts `"10m"` through `"72h"`.
+`max_grant` defaults to `"8h"` and accepts `"0"` through `"24h"`. Use `"0"` for single uses only.
+A change applies without a daemon restart. Open requests keep their time limit.
+
+For 1Password references, requests and approved uses, read [credentials.md](credentials.md).
+
 ### Declared Session Environment
 
 `[providers.<id>.session_env]` explicitly passes named environment variables to launched agents,

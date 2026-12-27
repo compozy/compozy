@@ -6,6 +6,7 @@ import { useReducedMotionConfig } from "motion/react";
 
 import { Button, StateGlyph, cn } from "@compozy/ui";
 
+import { ComposerEdgeBanner } from "../composer-edge-banner";
 import { getSubagentBannerStopFailed } from "./subagent-format";
 import type { SubagentView } from "./types";
 import { useSubagentStop } from "./use-subagent-stop";
@@ -109,14 +110,11 @@ export function SubagentWaitingBanner({
   // A labeled region holds the controls; only the title is announced, so no
   // live region wraps interactive content (n6).
   return (
-    <section
+    <ComposerEdgeBanner
       aria-label={title}
       data-slot="subagent-waiting-banner"
       data-stopping={busy ? "true" : undefined}
-      className={cn(
-        "relative mx-2.5 -mb-px flex min-h-10 items-center gap-2.5 rounded-t-lg border border-b-0 border-line bg-canvas-soft py-1.75 pr-2 pl-3",
-        className
-      )}
+      className={cn("flex min-h-10 items-center gap-2.5 py-1.75 pr-2 pl-3", className)}
     >
       <StateGlyph
         state="delegated"
@@ -148,6 +146,6 @@ export function SubagentWaitingBanner({
           ? m.session_subagents_stopping({}, { locale })
           : m.session_subagents_stop({}, { locale })}
       </Button>
-    </section>
+    </ComposerEdgeBanner>
   );
 }

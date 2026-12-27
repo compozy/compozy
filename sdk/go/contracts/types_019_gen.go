@@ -7,6 +7,27 @@ import (
 	"time"
 )
 
+type PanelStage struct {
+	ID       string   `json:"id"`
+	Label    string   `json:"label"`
+	Status   string   `json:"status"`
+	Meta     string   `json:"meta,omitempty"`
+	Detail   string   `json:"detail,omitempty"`
+	Duration string   `json:"duration,omitempty"`
+	Progress *float64 `json:"progress,omitempty"`
+}
+
+type PanelState struct {
+	Word string `json:"word"`
+	Tone string `json:"tone"`
+	Code string `json:"code,omitempty"`
+}
+
+type PanelStop struct {
+	Code  string `json:"code"`
+	Label string `json:"label,omitempty"`
+}
+
 type PanelSubmit struct {
 	Action PanelAction `json:"action"`
 	Field  string      `json:"field,omitempty"`
@@ -268,21 +289,4 @@ ID is either one stable profile ULID or the reserved aggregate identity @all.
 type ProfileLens struct {
 	ID   ProfileLensID `json:"profile_lens_id"`
 	Name string        `json:"profile_name"`
-}
-
-// ProfileLensID partitions personalization by one real profile or the explicit aggregate lens.
-type ProfileLensID string
-
-type PromptAdmissionState string
-
-// PromptAttachmentRef is one provider-neutral attachment on a prompt request.
-type PromptAttachmentRef struct {
-	ID       string `json:"id"`
-	Name     string `json:"name"`
-	MIMEType string `json:"mime_type"`
-	Bytes    int64  `json:"bytes"`
-	SHA256   string `json:"sha256"`
-	Kind     string `json:"kind"`
-	Width    int    `json:"width"`
-	Height   int    `json:"height"`
 }

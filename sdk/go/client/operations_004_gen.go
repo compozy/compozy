@@ -10,6 +10,54 @@ import (
 	"strings"
 )
 
+// BrowserDownload Browser download
+func (c *Client) BrowserDownload(ctx context.Context, params BrowserDownloadParams) (*[]byte, error) {
+	path := "/api/workspaces/{workspace_id}/browsers/{tab_id}/downloads/{download_id}"
+	path = strings.ReplaceAll(path, "{workspace_id}", url.PathEscape(params.WorkspaceID))
+	path = strings.ReplaceAll(path, "{tab_id}", url.PathEscape(params.TabID))
+	path = strings.ReplaceAll(path, "{download_id}", url.PathEscape(params.DownloadID))
+	query := url.Values{}
+	if params.Profile != nil {
+		query.Set("profile", *params.Profile)
+	}
+	if len(query) > 0 {
+		path += "?" + query.Encode()
+	}
+	var out []byte
+	if err := c.doContent(ctx, "GET", path, nil, nil, &out, "", "application/octet-stream"); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+// BrowserDownloadDismissParams carries the path, query, and header parameters.
+type BrowserDownloadDismissParams struct {
+	WorkspaceID string  `url:"workspace_id"`
+	TabID       string  `url:"tab_id"`
+	DownloadID  string  `url:"download_id"`
+	Profile     *string `url:"profile"`
+}
+
+// BrowserDownloadDismiss Dismiss a download. This operation is idempotent.
+func (c *Client) BrowserDownloadDismiss(ctx context.Context, params BrowserDownloadDismissParams) (*BrowserOK, error) {
+	path := "/api/workspaces/{workspace_id}/browsers/{tab_id}/downloads/{download_id}/dismiss"
+	path = strings.ReplaceAll(path, "{workspace_id}", url.PathEscape(params.WorkspaceID))
+	path = strings.ReplaceAll(path, "{tab_id}", url.PathEscape(params.TabID))
+	path = strings.ReplaceAll(path, "{download_id}", url.PathEscape(params.DownloadID))
+	query := url.Values{}
+	if params.Profile != nil {
+		query.Set("profile", *params.Profile)
+	}
+	if len(query) > 0 {
+		path += "?" + query.Encode()
+	}
+	var out BrowserOK
+	if err := c.doContent(ctx, "POST", path, nil, nil, &out, "", ""); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
 // BrowserDownloadsParams carries the path, query, and header parameters.
 type BrowserDownloadsParams struct {
 	WorkspaceID string  `url:"workspace_id"`
@@ -392,52 +440,4 @@ type BrowserJournalListParams struct {
 	Cursor      *string `url:"cursor"`
 	Limit       *int    `url:"limit"`
 	Profile     *string `url:"profile"`
-}
-
-// BrowserJournalList Browser journal list
-func (c *Client) BrowserJournalList(ctx context.Context, params BrowserJournalListParams) (*JournalPage, error) {
-	path := "/api/workspaces/{workspace_id}/browser-journal"
-	path = strings.ReplaceAll(path, "{workspace_id}", url.PathEscape(params.WorkspaceID))
-	query := url.Values{}
-	if params.Kind != nil {
-		query.Set("kind", *params.Kind)
-	}
-	if params.TabID != nil {
-		query.Set("tab_id", *params.TabID)
-	}
-	if params.SessionID != nil {
-		query.Set("session_id", *params.SessionID)
-	}
-	if params.Q != nil {
-		query.Set("q", *params.Q)
-	}
-	if params.Since != nil {
-		query.Set("since", *params.Since)
-	}
-	if params.Until != nil {
-		query.Set("until", *params.Until)
-	}
-	if params.ActorKind != nil {
-		query.Set("actor_kind", *params.ActorKind)
-	}
-	if params.Outcome != nil {
-		query.Set("outcome", *params.Outcome)
-	}
-	if params.Cursor != nil {
-		query.Set("cursor", *params.Cursor)
-	}
-	if params.Limit != nil {
-		query.Set("limit", strconv.Itoa(*params.Limit))
-	}
-	if params.Profile != nil {
-		query.Set("profile", *params.Profile)
-	}
-	if len(query) > 0 {
-		path += "?" + query.Encode()
-	}
-	var out JournalPage
-	if err := c.doContent(ctx, "GET", path, nil, nil, &out, "", ""); err != nil {
-		return nil, err
-	}
-	return &out, nil
 }

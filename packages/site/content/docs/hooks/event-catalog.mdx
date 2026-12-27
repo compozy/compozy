@@ -563,6 +563,20 @@ focus changes and desktop switching emit no window-manager hooks. `compozy hooks
 
 [Browser hooks](/docs/browser/automation#browser-hooks) explains the navigation guard.
 
+## Credential Events
+
+| Event                  | Sync       | Payload             | Patch                        | Fires when                                |
+| ---------------------- | ---------- | ------------------- | ---------------------------- | ----------------------------------------- |
+| `credential.requested` | async only | `CredentialPayload` | `CredentialObservationPatch` | After the session creates a request.      |
+| `credential.decided`   | async only | `CredentialPayload` | `CredentialObservationPatch` | After a decision, cancellation or expiry. |
+| `credential.used`      | async only | `CredentialPayload` | `CredentialObservationPatch` | After the daemon records a use attempt.   |
+
+When a session ends, CompozyOS sends one `credential.decided` event for each request it closes. These decisions do not wake the session.
+
+These hooks observe committed changes. They cannot approve a request, change a decision or block delivery.
+The payload contains `event`, `session_id`, `fields` (item titles and field labels) and `result`.
+It includes `request_id`, `grant_id`, `use_id` and `scope` when applicable. It omits the purpose, command and values.
+
 ## Terminal Events
 
 | Event                         | Sync       | Payload                            | Patch                      | Fires when                                                                          |

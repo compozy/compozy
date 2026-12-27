@@ -246,6 +246,8 @@ func (m *Manager) dispatchQueuedInput(
 		req.batch = &queuedPromptBatch{entries: entry.batch, dropped: dropped}
 	}
 	req.queuedLinks = m.queuedTurnLinks.linksFor(entry)
+	// Each receipt of the batch carries this time, so no receipt can start the turn after its first tool call.
+	sentAt := m.now()
 	events, err := m.submitPromptRequest(m.fallbackLifecycleContext(), req)
 	entry.batch = withoutDroppedQueuedInputs(entry.batch, dropped)
 	if err != nil {
@@ -253,7 +255,7 @@ func (m *Manager) dispatchQueuedInput(
 		return
 	}
 	m.queuedTurnLinks.forget(entry)
-	m.acceptQueuedInputDispatch(session, target, entry, req)
+	m.acceptQueuedInputDispatch(session, target, entry, req, sentAt)
 	m.startTrackedPromptTask(func() {
 		canceled, failed, limited := m.drainSubagentInputEvents(events)
 		if req.meta.Synthetic != nil && req.meta.Synthetic.Kind == subagentWakeKind {
@@ -405,21 +407,24 @@ func (m *Manager) acceptQueuedInputDispatch(
 	target string,
 	entry queuedInput,
 	req promptRequest,
+	sentAt time.Time,
 ) {
-	m.acceptQueuedInputEntry(session, target, entry, req.turnID)
+	m.acceptQueuedInputEntry(session, target, entry, req.turnID, sentAt)
 	for index := range entry.batch {
-		m.acceptQueuedInputEntry(session, target, entry.batch[index], req.turnID)
+		m.acceptQueuedInputEntry(session, target, entry.batch[index], req.turnID, sentAt)
 	}
 }
 
-func (m *Manager) acceptQueuedInputEntry(session *Session, target string, entry queuedInput, turnID string) {
-	if err := m.markQueuedInputSent(target, entry.id, turnID); err != nil {
+func (m *Manager) acceptQueuedInputEntry(
+	session *Session, target string, entry queuedInput, turnID string, sentAt time.Time,
+) {
+	if err := m.markQueuedInputSent(target, entry.id, turnID, sentAt); err != nil {
 		// The turn already started with this input, so the entry must not become failed: a failed row
 		// invites a retry that duplicates the turn. The receipt is retried in the background instead.
 		m.sessionLogger(session).Warn(
 			"session: mark queued input sent failed after dispatch; retrying", "entry_id", entry.id, "error", err,
 		)
-		m.retryQueuedInputSent(session, target, entry, turnID)
+		m.retryQueuedInputSent(session, target, entry, turnID, sentAt)
 		return
 	}
 	m.emitQueuedInputAccepted(session, entry, turnID)
@@ -450,10 +455,11 @@ const (
 	queuedInputSentRetryMaxDelay = 5 * time.Second
 )
 
-func (m *Manager) markQueuedInputSent(target, entryID, turnID string) error {
+func (m *Manager) markQueuedInputSent(target, entryID, turnID string, sentAt time.Time) error {
 	var err error
+	ctx := m.fallbackLifecycleContext()
 	for range queuedInputSentAttempts {
-		if err = m.inputQueue.MarkSentInTurn(m.fallbackLifecycleContext(), target, entryID, turnID); err == nil {
+		if err = m.inputQueue.MarkSentInTurn(ctx, target, entryID, turnID, sentAt); err == nil {
 			return nil
 		}
 	}
@@ -464,14 +470,16 @@ func (m *Manager) markQueuedInputSent(target, entryID, turnID string) error {
 // until it lands, so the row stops holding a cap slot, blocking promotions, and reading as sending. It
 // gives up after the first failed attempt once the consuming turn settled, or on shutdown; boot recovery
 // settles a row still dispatching then.
-func (m *Manager) retryQueuedInputSent(session *Session, target string, entry queuedInput, turnID string) {
+func (m *Manager) retryQueuedInputSent(
+	session *Session, target string, entry queuedInput, turnID string, sentAt time.Time,
+) {
 	m.startTrackedPromptTask(func() {
 		ctx := m.fallbackLifecycleContext()
 		for delay := queuedInputSentRetryDelay; ; delay = min(2*delay, queuedInputSentRetryMaxDelay) {
 			if !waitForQueuedInputRetry(ctx, delay) {
 				return
 			}
-			err := m.inputQueue.MarkSentInTurn(ctx, target, entry.id, turnID)
+			err := m.inputQueue.MarkSentInTurn(ctx, target, entry.id, turnID, sentAt)
 			if err == nil {
 				m.emitQueuedInputAccepted(session, entry, turnID)
 				m.startNextQueuedInputPrompt(target)

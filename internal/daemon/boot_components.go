@@ -43,6 +43,7 @@ func (d *Daemon) bootComponents(ctx context.Context, state *bootState, cleanup *
 		{name: "recoverBootProfileMoves", run: func() error { return recoverBootProfileMoves(ctx, state) }},
 		{name: "bootSubagents", run: func() error { return d.bootSubagents(ctx, state) }},
 		{name: "bootReplyWatches", run: func() error { return d.bootReplyWatches(ctx, state) }},
+		{name: "bootCredentials", run: func() error { return bootCredentials(ctx, state, cleanup) }},
 		{name: "bootToolRegistry", run: func() error { return d.bootToolRegistry(ctx, state, cleanup) }},
 		{name: "bootCmdPalette", run: func() error { return d.bootCmdPalette(ctx, state, cleanup) }},
 		{name: "bootLoopEffectRelay", run: func() error { return d.bootLoopEffectRelay(ctx, state, cleanup) }},
@@ -150,6 +151,7 @@ func (d *Daemon) servingBootSteps(
 					if state.browser != nil {
 						state.browser.sessionRecovery.Store(blocked)
 					}
+					enableCredentialWakes(state, blocked)
 					return nil
 				})
 			},

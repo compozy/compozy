@@ -3257,6 +3257,29 @@ ignored files. Log and terminal streams also have no limit. Press Ctrl-C to stop
 Profiles and workspace config reject `client.*`, because the CLI resolves the budget before it selects
 a profile for the command.
 
+## `[credentials]`
+
+```toml
+[credentials]
+request_ttl = "24h"
+max_grant = "8h"
+```
+
+Only the user configuration accepts this section. A project or profile that sets it fails to load.
+A change applies without a daemon restart. Open requests keep their time limit, but they offer no session access above the new `max_grant`.
+
+- `request_ttl` sets how long a request stays open. Use a duration from `10m` to `72h`.
+- `max_grant` limits session access. Use a duration from `0` to `24h`. Set `"0"` to allow one use only.
+  A value below `1h` also leaves only one use, because the shortest session access is 1 hour.
+
+A device offers 1, 4, or 8 hours within this limit. An unused single approval expires after one hour.
+Session access covers any command or hidden prompt in that session for the approved fields.
+
+Use `compozy credential status <request-id>` to read a decision. Without an ID, the command lists only pending requests and active access. Use `compozy credential history` to review the last 90 days, newest first.
+Only a registered device can approve a request. While the first device slot is open, any program running as your user can register it.
+If you do not recognize a device, open **Vault → 1Password** before you continue. Select **Not my device** if the page shows its code. Select **Remove** if the device is in the list, then revoke its access in **Active**.
+**Start again** appears on the computer that runs the agents when no device can approve, for example after you remove the last one. See the [setup guide](/docs/guides/approve-1password-passwords).
+
 ## `[computers]`
 
 These keys apply live from the installation's global `config.toml`.
@@ -3292,6 +3315,10 @@ preview = "full"    # "full": session title and request; "title": session title 
 - `preview` sets what the encrypted text holds. `full` sends the session title and the request.
   `title` sends the session title only. `none` sends no encrypted text. The phone then shows
   "CompozyOS: a session needs you", without the computer name.
+
+For 1Password alerts and reminders, `full` and `title` include only the computer name and session title.
+The phone supplies the notification text in the app language. The request ID never appears in the preview.
+The phone uses the request ID in the routing data to open the card in all three modes.
 
 Both keys are global-only, like the other `remote.*` keys. Set them in the global `config.toml`. A
 change applies without a daemon restart.

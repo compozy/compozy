@@ -179,3 +179,19 @@ func pathWithin(root, path string) bool {
 	relative, err := filepath.Rel(root, path)
 	return err == nil && relative != ".." && !strings.HasPrefix(relative, ".."+string(filepath.Separator))
 }
+
+// CredentialCwd resolves an approval destination without retaining worktree usage.
+func (m *Service) CredentialCwd(ctx context.Context, workspace, worktree, cwd string, actor Actor) (string, error) {
+	path, _, release, err := m.resolveOpenWorkspace(
+		ctx,
+		workspace,
+		strings.TrimSpace(worktree),
+		cwd,
+		actor.ProfileID,
+		&actor,
+	)
+	if release != nil {
+		release()
+	}
+	return path, err
+}

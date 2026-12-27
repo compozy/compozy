@@ -3,6 +3,7 @@ package com.compozy.bridge
 import android.app.Activity
 import android.os.Build
 import android.view.WindowManager
+import androidx.fragment.app.FragmentActivity
 import expo.modules.kotlin.functions.Coroutine
 import expo.modules.kotlin.functions.Queues
 import expo.modules.kotlin.modules.Module
@@ -135,6 +136,19 @@ class CompozyBridgeModule : Module() {
     }
 
     AsyncFunction("deletePushKey") { PushKey.delete(context) }
+
+    AsyncFunction("createApprovalKey") { ref: String -> jsonToMap(ApprovalKey.create(context, ref)) }
+
+    AsyncFunction("approvalKeyState") { ref: String -> ApprovalKey.state(ref) }
+
+    AsyncFunction("signWithApprovalKey") Coroutine
+      { ref: String, signingInput: String, reason: String, cancelLabel: String ->
+        val activity = appContext.currentActivity as? FragmentActivity
+          ?: throw BridgeFailure("approval_cancelled", "The app has no window for the biometric check.")
+        ApprovalKey.sign(activity, ref, signingInput, reason, cancelLabel)
+      }
+
+    AsyncFunction("deleteApprovalKey") { ref: String -> ApprovalKey.delete(ref) }
 
     Function("setVisibleSession") { computerId: String?, sessionId: String? ->
       VisibleSession.set(computerId, sessionId)

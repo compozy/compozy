@@ -2,10 +2,35 @@
 
 package contracts
 
-import (
-	"encoding/json"
-	"time"
-)
+import "time"
+
+type FormBody struct {
+	Fields   []FormField `json:"fields"`
+	Submit   *RowAction  `json:"submit,omitempty"`
+	OnSubmit string      `json:"on_submit,omitempty"`
+}
+
+type FormField struct {
+	ID          string            `json:"id"`
+	Type        string            `json:"type"`
+	Label       string            `json:"label"`
+	Placeholder string            `json:"placeholder,omitempty"`
+	Required    bool              `json:"required,omitempty"`
+	Options     []string          `json:"options,omitempty"`
+	Directories bool              `json:"directories,omitempty"`
+	Default     any               `json:"default,omitempty"`
+	Error       string            `json:"error,omitempty"`
+	EmptyHint   string            `json:"empty_hint,omitempty"`
+	OnChange    string            `json:"on_change,omitempty"`
+	OnBlur      string            `json:"on_blur,omitempty"`
+	EventCount  int64             `json:"event_count,omitempty"`
+	Requires    map[string]string `json:"requires,omitempty"`
+	Fallback    string            `json:"fallback,omitempty"`
+}
+
+type GridBody struct {
+	Sections []GridSection `json:"sections"`
+}
 
 type GridSection struct {
 	Title string     `json:"title,omitempty"`
@@ -198,31 +223,4 @@ type HeartbeatRevisionPayload struct {
 	NewSnapshotID  string                     `json:"new_snapshot_id,omitempty"`
 	Actor          HeartbeatActorPayload      `json:"actor"`
 	CreatedAt      time.Time                  `json:"created_at"`
-}
-
-// HeartbeatRollbackRequest restores a prior HEARTBEAT.md revision or snapshot body.
-type HeartbeatRollbackRequest struct {
-	WorkspaceID    string `json:"workspace_id,omitempty"`
-	AgentName      string `json:"agent_name"`
-	RevisionID     string `json:"revision_id,omitempty"`
-	TargetDigest   string `json:"target_digest,omitempty"`
-	ExpectedDigest string `json:"expected_digest"`
-	IdempotencyKey string `json:"idempotency_key,omitempty"`
-}
-
-type HeartbeatSourceItem struct {
-	CaseKey    string          `json:"case_key,omitempty"`
-	Status     string          `json:"status,omitempty"`
-	Key        string          `json:"key"`
-	Title      string          `json:"title"`
-	Summary    string          `json:"summary,omitempty"`
-	URL        string          `json:"url,omitempty"`
-	Attributes json.RawMessage `json:"attributes,omitempty"`
-}
-
-type HeartbeatSourceKind struct {
-	Kind         string          `json:"kind"`
-	Title        string          `json:"title"`
-	Description  string          `json:"description,omitempty"`
-	ParamsSchema json.RawMessage `json:"params_schema,omitempty"`
 }

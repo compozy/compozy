@@ -57,6 +57,7 @@ type Observer func(ctx context.Context, observation Observation)
 
 type Options struct {
 	Source      Source
+	Credentials *CredentialSource
 	Eligibility Eligibility
 	Relay       Relay
 	Config      config.RemotePushConfig

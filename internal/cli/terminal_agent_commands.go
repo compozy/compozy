@@ -32,7 +32,7 @@ func terminalAgentClientAndWorkspace(
 
 func newTerminalExecCommand(deps commandDeps) *cobra.Command {
 	var workspace, worktree, cwd, yield, grep string
-	var env []string
+	var env, bindings, stdin []string
 	var visible bool
 	var tail int
 	command := &cobra.Command{
@@ -46,6 +46,10 @@ func newTerminalExecCommand(deps commandDeps) *cobra.Command {
 			if err != nil {
 				return err
 			}
+			fields, err := terminalCredentialFields(cmd, client, bindings, stdin)
+			if err != nil {
+				return err
+			}
 			yieldMS, err := terminalYieldMilliseconds(yield)
 			if err != nil {
 				return err
@@ -55,7 +59,7 @@ func newTerminalExecCommand(deps commandDeps) *cobra.Command {
 				return err
 			}
 			result, err := client.ExecTerminal(cmd.Context(), workspaceID, TerminalExecRequest{
-				Worktree: strings.TrimSpace(worktree), Command: args[0], Args: args[1:], Cwd: cwd,
+				Credentials: fields, Worktree: strings.TrimSpace(worktree), Command: args[0], Args: args[1:], Cwd: cwd,
 				Env: environment, YieldMs: yieldMS, Visible: visible,
 				Output: terminalpkg.OutputShape{Grep: grep},
 			})
@@ -75,6 +79,9 @@ func newTerminalExecCommand(deps commandDeps) *cobra.Command {
 	command.Flags().StringVar(&cwd, "cwd", "", "Working directory under the workspace")
 	command.Flags().StringVar(&yield, "yield", "10s", "Return control while a longer command continues")
 	command.Flags().StringVar(&grep, "grep", "", "Keep matching output lines")
+	command.Flags().StringArrayVar(&bindings, "credential", nil, "Bind an approved field as NAME=op://vault/item/field")
+	command.Flags().
+		StringArrayVar(&stdin, "credential-stdin", nil, "Send one approved field to stdin of a hidden command")
 	command.Flags().StringArrayVar(&env, "env", nil, "Set an environment variable as K=V")
 	command.Flags().BoolVar(&visible, "visible", false, "Run in a watchable interactive terminal")
 	command.Flags().IntVar(&tail, "tail", 0, "Keep the last N output lines")
@@ -129,6 +136,7 @@ func newTerminalInputRequestsCommand(deps commandDeps) *cobra.Command {
 
 func newTerminalRespondCommand(deps commandDeps) *cobra.Command {
 	var workspace, requestID, reason string
+	var credentials []string
 	var reject bool
 	command := &cobra.Command{
 		Use: "respond <id>", Short: "Answer or reject a pending input request", Args: terminalArgs(cobra.ExactArgs(1)),
@@ -136,6 +144,9 @@ func newTerminalRespondCommand(deps commandDeps) *cobra.Command {
 			client, workspaceID, err := terminalAgentClientAndWorkspace(cmd, deps, workspace)
 			if err != nil {
 				return err
+			}
+			if cmd.Flags().Changed("credential") {
+				return respondWithTerminalCredential(cmd, client, workspaceID, args[0], requestID, credentials)
 			}
 			resolvedID, err := resolveTerminalRequestID(cmd, client, workspaceID, args[0], requestID)
 			if err != nil {
@@ -163,6 +174,8 @@ func newTerminalRespondCommand(deps commandDeps) *cobra.Command {
 		},
 	}
 	addTerminalWorkspaceFlag(command, &workspace)
+	command.Flags().
+		StringArrayVar(&credentials, "credential", nil, "Answer a detected hidden prompt with an approved field")
 	command.Flags().StringVar(&requestID, "request", "", "Pending request id")
 	command.Flags().BoolVar(&reject, "reject", false, "Reject the request without sending input")
 	command.Flags().StringVar(&reason, "reason", "rejected by operator", "Rejection reason")

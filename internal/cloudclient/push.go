@@ -14,7 +14,8 @@ func (c *Client) RelayPush(
 	ctx context.Context, id remoteproto.ComputerID, key ed25519.PrivateKey, request remoteproto.PushRelayRequest,
 ) (remoteproto.PushRelayResult, error) {
 	var result remoteproto.PushRelayResult
-	err := c.computerJSON(ctx, http.MethodPost, computerPath(id)+"/notifications", request, &result, Credentials{}, key)
+	path := computerPath(id) + "/notifications"
+	err := c.computerJSON(ctx, http.MethodPost, path, request, &result, Credentials{}, key)
 	return result, err
 }
 

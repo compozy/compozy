@@ -3,6 +3,9 @@
 package pty
 
 import (
+	"errors"
+	"io"
+	"os"
 	"os/exec"
 	"syscall"
 
@@ -41,4 +44,22 @@ func reportedExitForSignal(requested Signal, exit Exit) Exit {
 	}
 	exit.Cause, exit.Code, exit.Signal = "signaled", nil, new(string(requested))
 	return exit
+}
+
+// A synchronous Windows pipe write needs cancellation on its own thread before Close.
+type credentialWriter struct {
+	file   *os.File
+	worker *windowsSyncIO
+}
+
+func credentialPipeWriter(file *os.File) (io.WriteCloser, error) {
+	worker, err := newWindowsSyncIO("credential input", file.Write)
+	if err != nil {
+		return nil, err
+	}
+	return &credentialWriter{file, worker}, nil
+}
+func (w *credentialWriter) Write(data []byte) (int, error) { return w.worker.do(data) }
+func (w *credentialWriter) Close() error {
+	return errors.Join(w.worker.cancel(), w.worker.stop(), w.file.Close())
 }

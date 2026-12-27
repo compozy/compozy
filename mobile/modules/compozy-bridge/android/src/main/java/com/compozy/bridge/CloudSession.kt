@@ -89,6 +89,7 @@ class CloudSession private constructor(private val context: Context) {
     endSession()
     DeviceKey.delete()
     PushKey.delete(context)
+    ApprovalKey.deleteAll()
     BridgeClientHolder.forget()
     val key = DeviceKey.create()
     // The mark belongs to the former session, and the next start must keep the new one.
@@ -211,6 +212,7 @@ class CloudSession private constructor(private val context: Context) {
       val ended = runCatching { endSession() }.isSuccess
       DeviceKey.delete()
       runCatching { PushKey.delete(context) }
+      ApprovalKey.deleteAll()
       runCatching { BridgeClientHolder.forget() }
       if (ended) signOutMark.clear()
     }

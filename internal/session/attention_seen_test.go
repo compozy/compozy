@@ -160,6 +160,26 @@ func TestAttentionBlockerForInfo(t *testing.T) {
 			dismissible: true,
 		},
 		{
+			name:        "Should dismiss an unseen failure with a pending credential request",
+			info:        Info{State: StateStopped, Failure: failure, PendingCredentialCount: 2},
+			dismissible: true,
+		},
+		{
+			name: "Should refuse a second dismissal while credential requests remain open",
+			info: Info{
+				State:                  StateStopped,
+				Failure:                failure,
+				FailureSeenAt:          new(time.Now()),
+				PendingCredentialCount: 2,
+			},
+			want: AttentionBlockerPendingCredential,
+		},
+		{
+			name: "Should refuse a pending credential request in an active session",
+			info: Info{State: StateActive, PendingCredentialCount: 1},
+			want: AttentionBlockerPendingCredential,
+		},
+		{
 			name:        "Should dismiss a return from Later",
 			info:        Info{State: StateStopped, LaterReturnedAt: new(time.Now())},
 			dismissible: true,
@@ -210,6 +230,13 @@ func TestAttentionBlockerForInfo(t *testing.T) {
 			}
 			if got := AttentionDismissible(&info); got != test.dismissible {
 				t.Fatalf("AttentionDismissible() = %v, want %v", got, test.dismissible)
+			}
+			if info.PendingCredentialCount != test.info.PendingCredentialCount {
+				t.Fatalf(
+					"pending credentials = %d, want %d",
+					info.PendingCredentialCount,
+					test.info.PendingCredentialCount,
+				)
 			}
 		})
 	}

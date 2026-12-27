@@ -4168,3 +4168,28 @@ func TestAgentLeanEnvironment(t *testing.T) {
 		})
 	}
 }
+
+func TestCredentialsConfig(t *testing.T) {
+	t.Parallel()
+	t.Run("Should bound request and grant durations in user config (UT-005)", func(t *testing.T) {
+		t.Parallel()
+		for _, tc := range []struct {
+			ttl, maxGrant string
+			valid         bool
+		}{{"10m", "0", true}, {"72h", "24h", true}, {"9m", "0", false}, {"73h", "8h", false}, {"24h", "-1m", false}, {"24h", "25h", false}, {"bad", "0", false}, {"24h", "bad", false}} {
+			if err := (CredentialsConfig{RequestTTL: tc.ttl, MaxGrant: tc.maxGrant}).validate(); (err == nil) != tc.valid {
+				t.Errorf("unexpected result for %v", tc)
+			}
+		}
+	})
+	t.Run("Should refuse project and profile overrides (UT-005)", func(t *testing.T) {
+		t.Parallel()
+		data := []byte("[credentials]\nmax_grant = '1h'\n")
+		if _, err := loadWorkspaceConfigOverlayBytes(data, "project"); err == nil {
+			t.Error("project accepted")
+		}
+		if _, err := loadProfileConfigOverlayBytes(data, "profile"); err == nil {
+			t.Error("profile accepted")
+		}
+	})
+}

@@ -27,6 +27,9 @@ type doctorCaseFacts struct {
 // humanDoctorText gives the title and the message of an item for a person. The daemon writes both in English,
 // so the case ledger is written again from its evidence. Without that evidence the daemon text stays.
 func humanDoctorText(item *contract.DiagnosticItem) (title, message string) {
+	if strings.HasPrefix(item.ID, "runtime.credentials.") {
+		return item.Title, humanLabel(item.Message)
+	}
 	if item.ID == "runtime.checkpoints" {
 		return humanLabel(item.Title), humanLabel(item.Message)
 	}

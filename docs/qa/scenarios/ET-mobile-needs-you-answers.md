@@ -13,7 +13,7 @@ retest_status:
 fix_commits:
 evidence:
 last_report:
-overlaps: ET-web-session-permission-dock; ET-mobile-push-notifications
+overlaps: ET-web-session-permission-dock; ET-mobile-push-notifications; ET-credential-approval-phone
 ---
 
 Preconditions:
@@ -67,6 +67,9 @@ Walk (E2E-006, US-017–US-019, US-008.AC-2, Business Rule 24):
     an offline computer does not show for a computer that the Computers tab calls online. Repeat, and
     leave the app and return while the daemon is frozen. The request and the badge stay again.
 
+QA impact 2026-12-26: the queue also shows password requests and devices that wait for a confirmation.
+The section "Next to a password request" is new. Not walked.
+
 QA impact 2026-12-24: step 10 added for a decision that finishes after the app leaves the screen, and
 step 11 for a computer that answers too late. Not walked.
 
@@ -94,3 +97,16 @@ added **More choices**. On 2026-12-22 the card changed to show the complete inpu
 3. Use **Back** to review the saved answers. Send once. Confirm one ordered answer on the computer.
 4. Repeat with a group of one and a separate multiple-choice request in the session dock.
 5. Connect an older computer without `mobile_answers.v1`. Check that the card directs you to that computer.
+
+### Next to a password request
+
+[ET-credential-approval-phone](ET-credential-approval-phone.md) covers the password request itself.
+
+1. Create a permission request, then a password request, then a question. The queue shows the three in
+   that order, and the badge reads 3.
+2. Open the session with the question and the password request. The question takes the place of the
+   message field, and the password row shows above it. Answer the question. The row stays.
+3. Answer the permission request. The biometric rule of app lock is the same as before.
+4. Deny the password request. The badge reads 0. The denied card stays until you leave the tab.
+5. Stop the computer. Its permission requests hide as before. The password card stays, and
+   **Approve** says that the computer is offline.

@@ -9,6 +9,41 @@ import (
 	"strings"
 )
 
+// BeginSettingsMCPAuth Begin daemon-mediated OAuth for one MCP server
+func (c *Client) BeginSettingsMCPAuth(ctx context.Context, params BeginSettingsMCPAuthParams, body SettingsMCPAuthBeginRequest) (*SettingsMCPAuthBeginResponse, error) {
+	path := "/api/settings/mcp-servers/{name}/auth/begin"
+	path = strings.ReplaceAll(path, "{name}", url.PathEscape(params.Name))
+	query := url.Values{}
+	query.Set("scope", params.Scope)
+	if params.WorkspaceID != nil {
+		query.Set("workspace_id", *params.WorkspaceID)
+	}
+	if params.Profile != nil {
+		query.Set("profile", *params.Profile)
+	}
+	if params.Owner != nil {
+		query.Set("owner", *params.Owner)
+	}
+	if len(query) > 0 {
+		path += "?" + query.Encode()
+	}
+	var out SettingsMCPAuthBeginResponse
+	if err := c.doContent(ctx, "POST", path, nil, body, &out, "", ""); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+// BindIngress Confirm one subject against the verified public endpoint
+func (c *Client) BindIngress(ctx context.Context, body IngressBindRequest) (*IngressBindingResponse, error) {
+	path := "/api/ingress/bindings"
+	var out IngressBindingResponse
+	if err := c.doContent(ctx, "POST", path, nil, body, &out, "", ""); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
 // BindSessionWorktreeParams carries the path, query, and header parameters.
 type BindSessionWorktreeParams struct {
 	WorkspaceID string  `url:"workspace_id"`
@@ -395,52 +430,4 @@ type BrowserDownloadParams struct {
 	TabID       string  `url:"tab_id"`
 	DownloadID  string  `url:"download_id"`
 	Profile     *string `url:"profile"`
-}
-
-// BrowserDownload Browser download
-func (c *Client) BrowserDownload(ctx context.Context, params BrowserDownloadParams) (*[]byte, error) {
-	path := "/api/workspaces/{workspace_id}/browsers/{tab_id}/downloads/{download_id}"
-	path = strings.ReplaceAll(path, "{workspace_id}", url.PathEscape(params.WorkspaceID))
-	path = strings.ReplaceAll(path, "{tab_id}", url.PathEscape(params.TabID))
-	path = strings.ReplaceAll(path, "{download_id}", url.PathEscape(params.DownloadID))
-	query := url.Values{}
-	if params.Profile != nil {
-		query.Set("profile", *params.Profile)
-	}
-	if len(query) > 0 {
-		path += "?" + query.Encode()
-	}
-	var out []byte
-	if err := c.doContent(ctx, "GET", path, nil, nil, &out, "", "application/octet-stream"); err != nil {
-		return nil, err
-	}
-	return &out, nil
-}
-
-// BrowserDownloadDismissParams carries the path, query, and header parameters.
-type BrowserDownloadDismissParams struct {
-	WorkspaceID string  `url:"workspace_id"`
-	TabID       string  `url:"tab_id"`
-	DownloadID  string  `url:"download_id"`
-	Profile     *string `url:"profile"`
-}
-
-// BrowserDownloadDismiss Dismiss a download. This operation is idempotent.
-func (c *Client) BrowserDownloadDismiss(ctx context.Context, params BrowserDownloadDismissParams) (*BrowserOK, error) {
-	path := "/api/workspaces/{workspace_id}/browsers/{tab_id}/downloads/{download_id}/dismiss"
-	path = strings.ReplaceAll(path, "{workspace_id}", url.PathEscape(params.WorkspaceID))
-	path = strings.ReplaceAll(path, "{tab_id}", url.PathEscape(params.TabID))
-	path = strings.ReplaceAll(path, "{download_id}", url.PathEscape(params.DownloadID))
-	query := url.Values{}
-	if params.Profile != nil {
-		query.Set("profile", *params.Profile)
-	}
-	if len(query) > 0 {
-		path += "?" + query.Encode()
-	}
-	var out BrowserOK
-	if err := c.doContent(ctx, "POST", path, nil, nil, &out, "", ""); err != nil {
-		return nil, err
-	}
-	return &out, nil
 }

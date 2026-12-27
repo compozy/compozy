@@ -2500,6 +2500,29 @@ Um comando que instala ou atualiza uma extensão, ou que adiciona, ativa ou atua
 
 Perfis e configurações de workspace rejeitam `client.*`, pois a CLI resolve o prazo antes de selecionar o perfil do comando.
 
+## `[credentials]`
+
+```toml
+[credentials]
+request_ttl = "24h"
+max_grant = "8h"
+```
+
+Use esta seção apenas na configuração do usuário. O daemon recusa arquivos de projeto ou perfil que incluam esta seção.
+Uma alteração vale sem reiniciar o daemon. As solicitações abertas mantêm o prazo delas, mas não oferecem acesso da sessão acima do novo `max_grant`.
+
+- `request_ttl` define por quanto tempo uma solicitação fica aberta. Use uma duração de `10m` a `72h`.
+- `max_grant` limita o acesso da sessão. Use uma duração de `0` a `24h`. Defina `"0"` para permitir apenas um uso.
+  Um valor abaixo de `1h` também permite apenas um uso, pois o menor acesso da sessão é de 1 hora.
+
+O dispositivo oferece 1, 4 ou 8 horas dentro desse limite. A aprovação para um uso expira após uma hora.
+O acesso da sessão permite usar os campos aprovados em qualquer comando ou prompt de entrada oculta da sessão.
+
+Consulte a decisão com `compozy credential status <request-id>`. Sem um ID, o comando lista só os pedidos pendentes e o acesso ativo. Use `compozy credential history` para ver os últimos 90 dias, do mais recente ao mais antigo.
+Somente um dispositivo cadastrado pode aprovar uma solicitação. Qualquer programa executado pelo seu usuário pode cadastrar o primeiro dispositivo enquanto o cadastro estiver aberto.
+Se você não reconhecer um dispositivo, abra **Cofre → 1Password** antes de continuar. Selecione **Não é meu dispositivo** se a página mostrar o código dele. Selecione **Remover** se o dispositivo estiver na lista e depois revogue o acesso dele em **Ativo**.
+**Começar de novo** aparece no computador que executa os agentes quando nenhum dispositivo pode aprovar, por exemplo depois que você remove o último. Consulte o [guia de configuração](/docs/guides/approve-1password-passwords).
+
 ## `[computers]`
 
 Estas chaves entram em vigor imediatamente a partir do arquivo global `config.toml` da instalação.
@@ -2535,6 +2558,10 @@ preview = "full"    # "full": título da sessão e pedido; "title": só o títul
 - `preview` define o conteúdo do texto criptografado. `full` envia o título da sessão e o pedido.
   `title` envia só o título da sessão. `none` não envia texto criptografado. O celular então mostra
   "CompozyOS: uma sessão precisa de você", sem o nome do computador.
+
+Nos alertas e lembretes do 1Password, `full` e `title` incluem apenas o nome do computador e o título da sessão.
+O celular mostra o texto da notificação no idioma do app. O ID do pedido nunca aparece na prévia.
+Nos três modos, o celular usa o ID do pedido nos dados de roteamento para abrir o cartão.
 
 As duas chaves são somente globais, como as outras chaves `remote.*`. Defina-as no `config.toml`
 global. Uma mudança entra em vigor sem reiniciar o daemon.

@@ -3,11 +3,14 @@ import { useNavigate } from "@tanstack/react-router";
 
 import type { ListingViewMode } from "@compozy/ui";
 
+import { LOCAL_COMPUTER_ID } from "@/lib/computer-scope";
 import { normalizeListingSearchValue } from "@/lib/listing-search";
+import { useCredentialSupport } from "@/systems/credentials";
 import {
   normalizeVaultPrefixForNamespace,
   type VaultNamespaceFilter,
   type VaultRouteSearch,
+  type VaultTab,
 } from "../lib/vault-route-search";
 import type { VaultSecret } from "../types";
 import { useVaultSecrets } from "./use-vault";
@@ -45,9 +48,22 @@ function vaultSearchSetters(updateSearch: VaultSearchUpdater) {
     },
     setPrefix: (next: string) =>
       updateSearch(current => ({ ...current, q: normalizeListingSearchValue(next) })),
+    setTab: (next: VaultTab) =>
+      updateSearch(current => ({
+        ...current,
+        ref: undefined,
+        tab: next === "secrets" ? undefined : next,
+      })),
     setView: (next: ListingViewMode) =>
       updateSearch(current => ({ ...current, view: next === "rows" ? undefined : next })),
   };
+}
+
+/** Vault is only the secrets on a computer without credential approval. */
+function useVaultTab(requested: VaultTab = "secrets") {
+  const hasOnePassword = useCredentialSupport(LOCAL_COMPUTER_ID);
+  const tab: VaultTab = hasOnePassword ? requested : "secrets";
+  return { hasOnePassword, tab };
 }
 
 export function useVaultPage(search: VaultRouteSearch = {}) {
@@ -58,6 +74,7 @@ export function useVaultPage(search: VaultRouteSearch = {}) {
   const namespace: VaultNamespaceFilter = search.namespace ?? "all";
   const routeRef = search.ref?.trim() || null;
   const view: ListingViewMode = search.view ?? "rows";
+  const vaultTab = useVaultTab(search.tab);
   const pageFlow = useVaultPageFlow();
   const { flow } = pageFlow;
 
@@ -114,6 +131,7 @@ export function useVaultPage(search: VaultRouteSearch = {}) {
     selectionError: vaultSelectionError(routeRef, allSecretsQuery, selectedSecret, locale),
     secrets,
     selectedSecret,
+    ...vaultTab,
     view,
   };
 }

@@ -9,6 +9,8 @@ import (
 	"sync"
 )
 
+const caseInsensitiveEnvironment = runtime.GOOS == "windows"
+
 // LaunchEnvironment contains resolved declarations and their redaction lifetime.
 // Release is retained until terminal removal so retained output remains protected.
 type LaunchEnvironment struct {
@@ -51,7 +53,7 @@ func (m *Service) prepareEnvironment(
 		}
 		for _, name := range declared.Unset {
 			for key := range spec.Env {
-				if key == name || (runtime.GOOS == "windows" && strings.EqualFold(key, name)) {
+				if key == name || (caseInsensitiveEnvironment && strings.EqualFold(key, name)) {
 					delete(spec.Env, key)
 				}
 			}
@@ -70,6 +72,9 @@ func (m *Service) prepareEnvironment(
 }
 
 func (s *session) releaseEnvironment() {
+	if filter := s.secrets.Load(); filter != nil {
+		filter.close()
+	}
 	if s.environmentRelease != nil {
 		s.environmentRelease()
 	}

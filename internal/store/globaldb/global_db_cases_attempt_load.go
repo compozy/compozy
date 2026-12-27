@@ -3,6 +3,7 @@ package globaldb
 import (
 	"cmp"
 	"context"
+	"slices"
 
 	"github.com/compozy/compozy/internal/cases"
 	"github.com/compozy/compozy/internal/diagnostics"
@@ -24,8 +25,9 @@ type caseAttemptLoader struct {
 	links     []sqlcgen.CaseAttemptSignal
 	turns     []sqlcgen.CaseAttemptTurn
 	// interactions and native are the requests to the operator and the provider subagents of the sessions.
-	interactions []sqlcgen.ListCaseInteractionsRow
-	native       []sqlcgen.ListCaseNativeSubagentsRow
+	interactions       []sqlcgen.ListCaseInteractionsRow
+	native             []sqlcgen.ListCaseNativeSubagentsRow
+	credentialSessions []string
 	// work holds the start of each row and whether later work of its session replaced it.
 	work []cases.AttemptRecord
 }
@@ -281,7 +283,7 @@ func (l *caseAttemptLoader) applySession(row *sqlcgen.CaseAttempt, a *cases.Atte
 		}
 		l.snapshot.Summary.UpdatedAt = max(l.snapshot.Summary.UpdatedAt, updated)
 	}
-	applyCaseSessionStatus(row, a, session, l.current[session.ID])
+	l.applyCaseSessionStatus(row, a, session)
 	a.ProfileID, a.WorkspaceID = session.ProfileID, session.WorkspaceID
 	a.Session = &cases.SessionRef{
 		Accessible:  true,
@@ -302,12 +304,12 @@ func (l *caseAttemptLoader) applySession(row *sqlcgen.CaseAttempt, a *cases.Atte
 	l.applyCreatorGap(row, session)
 }
 
-func applyCaseSessionStatus(
+func (l *caseAttemptLoader) applyCaseSessionStatus(
 	row *sqlcgen.CaseAttempt,
 	a *cases.AttemptRecord,
 	session *sqlcgen.Session,
-	turn string,
 ) {
+	turn := l.current[session.ID]
 	activity := caseActivity(session.ActivityJson)
 	active := caseAttemptActive(row, a, session, turn)
 	if !active && a.EndedAt == "" && a.Status == goalJudgeStatusRunning && row.Kind != caseKindDelegated {
@@ -321,15 +323,23 @@ func applyCaseSessionStatus(
 		a.StallSince = store.FormatTimestamp(*activity.LastActivityAt)
 	}
 	if !active {
+		if l.waitsForCasePassword(a, session) {
+			a.WaitingOn = caseActorOperator
+		}
 		return
 	}
 	if session.StallState == caseStatusStalled {
 		a.Status = caseStatusStalled
 	}
-	if session.PendingPermissionCount > 0 || session.PendingClarifyCount > 0 {
+	if session.PendingCredentialCount > 0 || session.PendingPermissionCount > 0 || session.PendingClarifyCount > 0 {
 		a.Status = "waiting"
 		a.WaitingOn = caseActorOperator
 	}
+}
+
+// After a turn ends, the current attempt carries the wait for requests from any attempt of this case.
+func (l *caseAttemptLoader) waitsForCasePassword(a *cases.AttemptRecord, session *sqlcgen.Session) bool {
+	return !a.Superseded && !a.NotStarted && slices.Contains(l.credentialSessions, session.ID)
 }
 
 func caseAttemptActive(

@@ -25,6 +25,52 @@ func (q *Queries) GetCaseTurnReceiptAt(ctx context.Context, arg GetCaseTurnRecei
 	return created_at, err
 }
 
+const listCaseCredentialSessions = `-- name: ListCaseCredentialSessions :many
+SELECT DISTINCT a.session_id
+FROM case_attempts a
+JOIN credential_requests r ON r.session_id = a.session_id AND r.status = 'pending'
+LEFT JOIN case_attempt_turns t ON t.attempt_id = a.id AND t.session_id = a.session_id
+WHERE a.case_id = ? AND (t.attempt_id IS NOT NULL OR a.kind IN ('check', 'delegated'))
+AND (a.whole_session = 1 OR NOT EXISTS (
+  SELECT 1 FROM session_input_queue m WHERE (m.id = a.admission_id OR m.prompt_admission_id = a.admission_id)
+  AND m.turn_id NOT IN ('', t.turn_id) AND m.sent_at > t.started_at
+))
+AND r.created_at BETWEEN unixepoch(substr(CASE WHEN a.whole_session = 1 THEN a.started_at ELSE MAX(COALESCE(t.started_at, ''), a.started_at) END, 1, 19))
+                     AND unixepoch(substr(COALESCE(NULLIF(COALESCE(t.ended_at, a.ended_at), ''), (
+                       SELECT MIN(q.sent_at) FROM session_input_queue q
+                       WHERE q.session_id = t.session_id AND q.turn_id NOT IN ('', t.turn_id) AND q.sent_at > t.started_at
+                     ), '9999-12-31T23:59:59'), 1, 19))
+`
+
+// Requests have no turn ID. Their one-second precision cannot distinguish work in the same second.
+// Truncate both UTC bounds before conversion because SQLite can round fractional seconds up.
+// A whole session does no unrelated work, so its interval starts with the attempt. Another message can join a
+// turn that already runs, so its interval never starts before the attempt.
+// A turn that rejected the message before its delivery is no work of the case.
+// A crash can leave a turn without an end. The next turn from the queue then ends its interval.
+func (q *Queries) ListCaseCredentialSessions(ctx context.Context, caseID string) ([]string, error) {
+	rows, err := q.db.QueryContext(ctx, listCaseCredentialSessions, caseID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []string{}
+	for rows.Next() {
+		var session_id string
+		if err := rows.Scan(&session_id); err != nil {
+			return nil, err
+		}
+		items = append(items, session_id)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listCaseInteractions = `-- name: ListCaseInteractions :many
 SELECT p.session_id, p.turn_id, p.kind, p.title, p.status, p.created_at, CAST(COALESCE(p.resolved_at, '') AS TEXT) AS resolved_at
 FROM session_pending_interactions p

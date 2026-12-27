@@ -25,6 +25,8 @@ func publicShims() []Shim {
 		return Shim{ID: id, Regime: PublicShim, Files: files, Replacement: replacement, Removal: removal}
 	}
 	return []Shim{
+		public("push-relay-deadline", "v0.8.21", "Use a notification relay that accepts expires_at.",
+			"internal/mobilepush/relay.go"),
 		public(
 			"window-result-deprecations",
 			"v0.8.21",

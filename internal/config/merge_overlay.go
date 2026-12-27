@@ -8,6 +8,7 @@ type configOverlay struct {
 	} `toml:"user_scope"`
 	ProviderUsage    *providerUsageOverlay      `toml:"provider_usage"`
 	ProviderAdapters *providerAdaptersOverlay   `toml:"provider_adapters"`
+	Credentials      *credentialsOverlay        `toml:"credentials"`
 	Vault            *VaultConfig               `toml:"vault"`
 	Subagents        subagentsOverlay           `toml:"subagents"`
 	Daemon           daemonOverlay              `toml:"daemon"`
@@ -60,6 +61,9 @@ func (o *configOverlay) Apply(dst *Config) error {
 	}
 	if o.ProviderAdapters != nil {
 		o.ProviderAdapters.Apply(&dst.ProviderAdapters)
+	}
+	if o.Credentials != nil {
+		o.Credentials.apply(&dst.Credentials)
 	}
 	if o.Vault != nil {
 		dst.Vault = *o.Vault

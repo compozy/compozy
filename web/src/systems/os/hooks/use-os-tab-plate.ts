@@ -3,6 +3,7 @@ import { useLocale } from "@compozy/i18n/react";
 import { useSyncExternalStore } from "react";
 import {
   pendingClarifyCount,
+  pendingCredentialCount,
   pendingPermissionCount,
   type SessionPayload,
 } from "@/systems/session";
@@ -32,7 +33,9 @@ function pendingCount(
     return (
       sum +
       (member.app === "session" && session
-        ? pendingClarifyCount(session) + pendingPermissionCount(session)
+        ? pendingClarifyCount(session) +
+          pendingPermissionCount(session) +
+          pendingCredentialCount(session)
         : 0)
     );
   }, 0);

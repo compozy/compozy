@@ -4,6 +4,7 @@ import (
 	"errors"
 	"net/http"
 	"net/url"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -323,6 +324,9 @@ func mobileGateBody(op MobileOperation) []byte {
 	members := make([]string, 0, len(op.Fields))
 	for _, field := range op.Fields {
 		value := `"value"`
+		if op.Route == "/api/credentials/approvers/challenges" && field == "kind" {
+			value = `"mobile"`
+		}
 		if nested := op.Nested[field]; len(nested) > 0 {
 			value = `{"` + strings.Join(nested, `":"value","`) + `":"value"}`
 		}
@@ -335,4 +339,39 @@ func mobileGateBody(op MobileOperation) []byte {
 		members = append(members, `"`+field+`":`+value)
 	}
 	return []byte("{" + strings.Join(members, ",") + "}")
+}
+
+func TestMobileCredentials(t *testing.T) {
+	t.Parallel()
+	t.Run("Should advertise credential approval with existing phone operations (IT-014)", func(t *testing.T) {
+		t.Parallel()
+		if !slices.Contains(controlCapabilities(), remoteproto.CapabilityMobileCredentials) {
+			t.Fatal("missing mobile capability")
+		}
+		for _, path := range []string{"/approve", "/clarifications/:request_id/answer"} {
+			if _, ok := MobileOperationFor("POST", "/api/workspaces/:workspace_id/sessions/:session_id"+path); !ok {
+				t.Error(path)
+			}
+		}
+	})
+	t.Run("Should admit only phone operations and phone proofs (IT-004)", func(t *testing.T) {
+		t.Parallel()
+		phone := Principal{Kind: remoteproto.DeviceKindMobile}
+		for _, op := range mobileCredentialOperations {
+			if err := AdmitMobile(phone, op.Method, op.Route, mobileGateQuery(op), mobileGateBody(op)); err != nil {
+				t.Error(op.Route, err)
+			}
+			if AdmitMobile(phone, op.Method, op.Route, url.Values{"profile": {"other"}}, nil) == nil ||
+				AdmitMobile(phone, op.Method, op.Route, nil, []byte(`{"extra":true}`)) == nil {
+				t.Error(op.Route)
+			}
+		}
+		for _, tc := range []struct{ method, path, body string }{
+			{"GET", "/uses", ""}, {"GET", "/source", ""}, {"GET", "/items", ""}, {"POST", "/requests/:id/cancel", ""}, {"POST", "/approvers/challenges", `{"kind":"desktop"}`}, {"POST", "/requests/:id/approve", `{"proof":{"webauthn":{}}}`}, {"POST", "/approvers/:id/confirm", `{"proof":{"webauthn":{}}}`}, {"POST", "/requests/:id/deny", `{"code":"x"}`},
+		} {
+			if AdmitMobile(phone, tc.method, "/api/credentials"+tc.path, nil, []byte(tc.body)) == nil {
+				t.Error(tc.path)
+			}
+		}
+	})
 }

@@ -1,10 +1,12 @@
 package mobilepush_test
 
 import (
+	"bytes"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
+	"log/slog"
 	"net/http"
 	"slices"
 	"sync"
@@ -14,6 +16,7 @@ import (
 	"time"
 
 	"github.com/compozy/compozy/internal/config"
+	"github.com/compozy/compozy/internal/credential"
 	"github.com/compozy/compozy/internal/mobilepush"
 	"github.com/compozy/compozy/internal/remoteproto"
 	"github.com/compozy/compozy/internal/store"
@@ -191,10 +194,11 @@ type sentPush struct {
 
 // relayRecorder is the cloud boundary. It records every request, including the ones that fail.
 type relayRecorder struct {
-	mu       sync.Mutex
-	sent     []sentPush
-	failure  error
-	outcomes []remoteproto.PushDeviceOutcome
+	onFirstSend func() error
+	mu          sync.Mutex
+	sent        []sentPush
+	failure     error
+	outcomes    []remoteproto.PushDeviceOutcome
 }
 
 func (r *relayRecorder) Send(
@@ -203,6 +207,9 @@ func (r *relayRecorder) Send(
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	r.sent = append(r.sent, sentPush{PushRelayRequest: request, at: time.Now()})
+	if len(r.sent) == 1 && r.onFirstSend != nil {
+		return remoteproto.PushRelayResult{}, r.onFirstSend()
+	}
 	if r.failure != nil {
 		return remoteproto.PushRelayResult{}, r.failure
 	}
@@ -251,12 +258,13 @@ func (o *pushObservations) all() []mobilepush.Observation {
 }
 
 type pushFixture struct {
-	state    *durableSessions
-	phones   *pushPhones
-	relay    *relayRecorder
-	observed *pushObservations
-	settings config.RemotePushConfig
-	watched  func(sessionID string) bool
+	credentials *mobilepush.CredentialSource
+	state       *durableSessions
+	phones      *pushPhones
+	relay       *relayRecorder
+	observed    *pushObservations
+	settings    config.RemotePushConfig
+	watched     func(sessionID string) bool
 }
 
 func newPushFixture() *pushFixture {
@@ -270,7 +278,7 @@ func newPushFixture() *pushFixture {
 
 func (f *pushFixture) emitter() *mobilepush.Emitter {
 	return mobilepush.NewEmitter(mobilepush.Options{
-		Source: f.state.source(), Eligibility: f.phones, Relay: f.relay, Config: f.settings,
+		Source: f.state.source(), Credentials: f.credentials, Eligibility: f.phones, Relay: f.relay, Config: f.settings,
 		Observe: f.observed.add, Now: time.Now, Watched: f.watched,
 	})
 }
@@ -309,6 +317,20 @@ func wantEventID(kind, source string) string {
 func TestEmitterTransitions(t *testing.T) {
 	t.Parallel()
 
+	t.Run("Should keep a shorter deadline when the relay refuses the alert", func(t *testing.T) {
+		t.Parallel()
+		synctest.Test(t, func(t *testing.T) {
+			f := newPushFixture()
+			f.state.ask(pushSession, pushRequest, time.Now())
+			deadline := time.Now().Add(time.Minute)
+			f.state.interactions[0].ExpiresAt = &deadline
+			f.relay.fail(&mobilepush.RelayError{Status: http.StatusBadRequest, Code: "invalid_request"})
+			f.run(t)
+			if sent := f.relay.requests(); len(sent) != 1 || !sent[0].ExpiresAt.Equal(deadline) {
+				t.Fatalf("relay received %d calls for a bounded request", len(sent))
+			}
+		})
+	})
 	t.Run("Should send one alert per request and one resolution for its answer", func(t *testing.T) {
 		t.Parallel()
 		// UT-070, UT-077.
@@ -834,6 +856,9 @@ func TestSessionEvents(t *testing.T) {
 			info.Attention.LaterReturnedAt = &now
 		}, want: []mobilepush.Kind{mobilepush.KindReminder}},
 		{name: "Should report an unseen settled turn", want: []mobilepush.Kind{mobilepush.KindFinished}},
+		{name: "Should keep a password alert above an unseen turn", change: func(info *store.SessionInfo, _ *store.PendingInteraction) {
+			info.Attention.PendingCredentialCount = 1
+		}},
 		{name: "Should report the request and not the turn that waits for it", ask: true,
 			want: []mobilepush.Kind{mobilepush.KindNeedsYou}},
 		{name: "Should skip a seen turn", change: func(info *store.SessionInfo, _ *store.PendingInteraction) {
@@ -872,6 +897,526 @@ func TestSessionEvents(t *testing.T) {
 			if !slices.Equal(kinds, tt.want) {
 				t.Fatalf("events = %v, want %v", kinds, tt.want)
 			}
+		})
+	}
+}
+
+const (
+	credentialCard  = "crq_card"
+	reminderSent    = "sent"
+	reminderDropped = "dropped"
+)
+
+type credentialRows struct {
+	mu        sync.Mutex
+	row       store.CredentialPush
+	active    string
+	failRead  bool
+	failWrite bool
+	deleted   bool
+	reminder  string
+}
+
+func (f *pushFixture) credentialRequest(created time.Time) *credentialRows {
+	rows := &credentialRows{row: store.CredentialPush{
+		RequestID:   credentialCard,
+		SessionID:   pushSession,
+		WorkspaceID: "ws-1",
+		ProfileID:   "other",
+		SessionName: f.state.sessions[pushSession].Name,
+		CreatedAt:   created,
+		ExpiresAt:   created.Add(2 * time.Hour),
+	}, active: "dev_phone", reminder: credential.ReminderNone}
+	f.credentials = mobilepush.NewCredentialSource(rows, time.Now, nil)
+	f.phones.recipients = append(
+		f.phones.recipients,
+		mobilepush.Recipient{DeviceID: "dev_other"},
+		mobilepush.Recipient{DeviceID: "dev_unconfirmed"},
+	)
+	f.phones.names = map[remoteproto.DeviceID]string{
+		"dev_phone":       "First",
+		"dev_other":       "Other",
+		"dev_unconfirmed": "Unconfirmed",
+	}
+	return rows
+}
+
+func (r *credentialRows) CredentialPushes(
+	_ context.Context,
+	w store.CredentialPushWindow,
+) ([]store.CredentialPush, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.failRead {
+		return nil, errors.New("database is locked")
+	}
+	if r.deleted {
+		return nil, nil
+	}
+	if r.row.DecidedAt.IsZero() &&
+		((r.reminder == credential.ReminderNone && !r.row.CreatedAt.After(w.FirstCutoff)) ||
+			(r.reminder == credential.ReminderDue && !r.row.ReminderAt.After(w.RetryCutoff))) {
+		r.reminder, r.row.ReminderAt = credential.ReminderDue, w.Now
+	}
+	row := r.row
+	row.AwaitingReminder = r.reminder == credential.ReminderNone
+	if r.reminder != credential.ReminderDue {
+		row.ReminderAt = time.Time{}
+	}
+	return []store.CredentialPush{row}, nil
+}
+
+func (r *credentialRows) CredentialPushPhones(
+	_ context.Context,
+	id string,
+	now time.Time,
+	reminder, resolved bool,
+) ([]string, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if id != r.row.RequestID {
+		return nil, errors.New("unknown request")
+	}
+	if resolved {
+		return []string{"dev_phone", "dev_other", "dev_unlinked"}, nil
+	}
+	if r.deleted || !now.Before(r.row.ExpiresAt) || !r.row.DecidedAt.IsZero() || r.active == "" ||
+		(reminder && r.reminder != credential.ReminderDue) {
+		return nil, nil
+	}
+	return []string{r.active}, nil
+}
+
+func (r *credentialRows) CompleteCredentialReminder(_ context.Context, id string, _ time.Time) error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.failWrite {
+		return errors.New("commit interrupted")
+	}
+	if r.row.RequestID == id && r.reminder == credential.ReminderDue {
+		r.reminder = reminderSent
+	}
+	return nil
+}
+
+func (r *credentialRows) CompleteCredentialWithdrawal(_ context.Context, id string) error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.row.RequestID == id && r.row.Withdrawal {
+		r.deleted = true
+	}
+	return nil
+}
+
+func (r *credentialRows) state() string {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.reminder
+}
+
+// The emitter delivers one reminder identity across restarts and withdraws both attempts by request ID.
+func TestCredentialPush(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name                                  string
+		expire, revoke, withdrawal, replayEnd bool
+	}{
+		{name: "read the new approval key before a legacy retry"},
+		{name: "skip a legacy retry after key removal", revoke: true},
+		{name: "skip a legacy retry after request expiry", expire: true},
+		{name: "skip a legacy retry after the replay window", replayEnd: true},
+		{name: "withdraw a legacy alert from linked former approvers", withdrawal: true},
+	} {
+		t.Run("Should "+tc.name, func(t *testing.T) {
+			t.Parallel()
+			synctest.Test(t, func(t *testing.T) {
+				f := newPushFixture()
+				created := time.Now()
+				if tc.replayEnd {
+					created = created.Add(-mobilepush.ReplayWindow + time.Second)
+				}
+				rows := f.credentialRequest(created)
+				rows.row.Withdrawal = tc.withdrawal
+				if tc.expire {
+					rows.row.ExpiresAt = time.Now().Add(time.Second)
+				}
+				f.relay.onFirstSend = func() error {
+					rows.mu.Lock()
+					switch {
+					case tc.revoke, tc.withdrawal:
+						rows.active = ""
+					case !tc.expire && !tc.replayEnd:
+						rows.active = "dev_other"
+					}
+					rows.mu.Unlock()
+					time.Sleep(2 * time.Second)
+					return &mobilepush.RelayError{Status: http.StatusBadRequest, Code: "invalid_request"}
+				}
+				f.run(t)
+				time.Sleep(3 * time.Second)
+				synctest.Wait()
+				sent := f.relay.requests()
+				if len(sent) == 0 || !sent[0].ExpiresAt.Equal(created.Add(remoteproto.PushDeliveryLifetime)) {
+					t.Fatal("missing initial delivery deadline")
+				}
+				if tc.expire || tc.revoke || tc.replayEnd {
+					if len(sent) != 1 {
+						t.Fatalf("stale notification reached the relay in %d calls", len(sent))
+					}
+					return
+				}
+				if len(sent) != 2 || sent[1].EventID != sent[0].EventID || !sent[1].ExpiresAt.IsZero() {
+					t.Fatalf("invalid legacy retry in %d calls", len(sent))
+				}
+				if tc.withdrawal {
+					if !sent[1].Silent || sent[1].Kind != remoteproto.PushKindResolved || len(sent[1].Envelopes) != 2 {
+						t.Fatal("missing silent withdrawal for former approvers")
+					}
+				} else if len(sent[1].Envelopes) != 1 || sent[1].Envelopes[0].DeviceID != "dev_other" {
+					t.Fatal("legacy retry used an old approval key")
+				}
+			})
+		})
+	}
+	t.Run("Should log a failed credential read and deliver other alerts during recovery", func(t *testing.T) {
+		t.Parallel()
+		synctest.Test(t, func(t *testing.T) {
+			f := newPushFixture()
+			rows := f.credentialRequest(time.Now().Add(-30*time.Minute + time.Second))
+			var warnings bytes.Buffer
+			logger := slog.New(slog.NewTextHandler(&warnings, &slog.HandlerOptions{Level: slog.LevelWarn}))
+			f.credentials = mobilepush.NewCredentialSource(rows, time.Now, logger)
+			f.run(t)
+			rows.mu.Lock()
+			rows.failRead = true
+			rows.mu.Unlock()
+			time.Sleep(time.Second)
+			synctest.Wait()
+			if warnings.Len() == 0 {
+				t.Fatal("missing warning for the failed credential read")
+			}
+			f.state.finish("sess-2", store.DefaultProfileID, 1, time.Now())
+			f.commit("sess-2")
+			if sent := f.relay.requests(); len(sent) != 1 || sent[0].Kind != remoteproto.PushKindFinished {
+				t.Fatalf("expected a finished notification during the failure, got %d sends", len(sent))
+			}
+			rows.mu.Lock()
+			rows.failRead = false
+			rows.mu.Unlock()
+			time.Sleep(time.Second)
+			synctest.Wait()
+			if sent := f.relay.requests(); len(sent) != 2 || sent[1].RequestID != credentialCard ||
+				rows.state() != reminderSent {
+				t.Fatal("the retry did not deliver the due reminder")
+			}
+		})
+	})
+	t.Run(
+		"Should bypass the watched delay only for credential requests and remind the current approver",
+		func(t *testing.T) {
+			t.Parallel()
+			synctest.Test(t, func(t *testing.T) {
+				f := newPushFixture()
+				f.watched = func(string) bool { return true }
+				created := time.Now()
+				rows := f.credentialRequest(created)
+				f.state.ask(pushSession, pushRequest, created)
+				f.run(t)
+				f.credentials.Notify()
+				synctest.Wait()
+				sent := f.relay.requests()
+				if len(sent) != 1 || sent[0].RequestID != credentialCard ||
+					sent[0].EventID != wantEventID("needs_you", credentialCard) ||
+					sent[0].Seq != created.UnixMilli() ||
+					len(sent[0].Envelopes) != 1 ||
+					sent[0].Envelopes[0].DeviceID != "dev_phone" {
+					t.Fatalf("initial alerts = %+v", sent)
+				}
+				time.Sleep(30*time.Minute - time.Second)
+				synctest.Wait()
+				sent = f.relay.requests()
+				if len(sent) != 2 || sent[1].RequestID != pushRequest || sent[1].at.Sub(created) != 30*time.Second {
+					t.Fatalf("watched alerts = %+v", sent)
+				}
+				rows.mu.Lock()
+				rows.active = "dev_other"
+				rows.mu.Unlock()
+				time.Sleep(time.Second)
+				synctest.Wait()
+				sent = f.relay.requests()
+				if len(sent) != 3 || rows.state() != reminderSent {
+					t.Fatalf("reminder count = %d, state = %s", len(sent)-2, rows.state())
+				}
+				reminder := sent[2]
+				if reminder.Kind != "needs_you" || reminder.RequestID != credentialCard ||
+					reminder.EventID != wantEventID("needs_you", credentialCard+"#1") ||
+					reminder.GroupKey != sent[0].GroupKey ||
+					reminder.Seq != time.Now().UnixMilli() ||
+					!reminder.ExpiresAt.Equal(time.Now().Add(remoteproto.PushDeliveryLifetime)) ||
+					len(reminder.Envelopes) != 1 ||
+					reminder.Envelopes[0].DeviceID != "dev_other" {
+					t.Fatalf("wrong reminder for %s", reminder.RequestID)
+				}
+				time.Sleep(31 * time.Minute)
+				synctest.Wait()
+				if len(f.relay.requests()) != 3 {
+					t.Fatal("duplicate reminder")
+				}
+			})
+		},
+	)
+	t.Run(
+		"Should replay a reminder after a stop before the send or before its acknowledgement commits",
+		func(t *testing.T) {
+			t.Parallel()
+			synctest.Test(t, func(t *testing.T) {
+				f := newPushFixture()
+				rows := f.credentialRequest(time.Now().Add(-30 * time.Minute))
+				f.phones.refuse(mobilepush.ErrAccessUnconfirmed)
+				_, stop := f.run(t)
+				stop()
+				if rows.state() != credential.ReminderDue || len(f.relay.requests()) != 0 {
+					t.Fatal("an unavailable route consumed a reminder")
+				}
+				first, err := f.credentials.Since(t.Context(), time.Now().Add(-mobilepush.ReplayWindow))
+				if err != nil || len(first) != 1 || first[0].Attempt != 1 || first[0].RequestID != credentialCard ||
+					first[0].Body != "" {
+					t.Fatalf("replay = %+v, %v", first, err)
+				}
+				f.phones.refuse(nil)
+				rows.failWrite = true
+				_, stop = f.run(t)
+				stop()
+				if rows.state() != credential.ReminderDue || len(f.relay.requests()) != 1 {
+					t.Fatal("lost durable reminder before acknowledgement")
+				}
+				rows.failWrite = false
+				time.Sleep(time.Minute)
+				f.run(t)
+				sent := f.relay.requests()
+				if len(sent) != 2 || rows.state() != reminderSent || sent[0].EventID != sent[1].EventID ||
+					sent[0].Seq != sent[1].Seq ||
+					sent[1].EventID != wantEventID("needs_you", credentialCard+"#1") {
+					t.Fatalf("replay = %+v", sent)
+				}
+			})
+		},
+	)
+	t.Run("Should expire a queued reminder even when the next database read fails", func(t *testing.T) {
+		t.Parallel()
+		synctest.Test(t, func(t *testing.T) {
+			f := newPushFixture()
+			created := time.Now().Add(-23*time.Hour - 30*time.Minute)
+			rows := f.credentialRequest(created)
+			rows.row.ExpiresAt = created.Add(72 * time.Hour)
+			f.relay.fail(&mobilepush.RelayError{Status: http.StatusServiceUnavailable})
+			emitter, _ := f.run(t)
+			rows.mu.Lock()
+			rows.failRead = true
+			rows.mu.Unlock()
+			f.relay.fail(nil)
+			time.Sleep(6 * time.Second)
+			synctest.Wait()
+			if len(f.relay.requests()) != 1 || emitter.Status(t.Context()).Backlog != 0 {
+				t.Fatal("the queued retry outlived the original reminder window")
+			}
+		})
+	})
+	t.Run("Should renew the window without changing the reminder identity during a long outage", func(t *testing.T) {
+		t.Parallel()
+		synctest.Test(t, func(t *testing.T) {
+			f := newPushFixture()
+			start := time.Now()
+			rows := f.credentialRequest(start.Add(-30 * time.Minute))
+			f.relay.fail(&mobilepush.RelayError{Status: http.StatusServiceUnavailable})
+			f.run(t)
+			time.Sleep(11 * time.Minute)
+			synctest.Wait()
+			if rows.state() != credential.ReminderDue {
+				t.Fatal("outage consumed the reminder")
+			}
+			rows.mu.Lock()
+			rows.active = "dev_other"
+			rows.mu.Unlock()
+			f.relay.fail(nil)
+			time.Sleep(time.Minute)
+			synctest.Wait()
+			sent := f.relay.requests()
+			if len(sent) < 2 || rows.state() != reminderSent {
+				t.Fatalf("reminder state = %s after %d attempts", rows.state(), len(sent))
+			}
+			for _, request := range sent {
+				if request.EventID != wantEventID("needs_you", credentialCard+"#1") ||
+					request.RequestID != credentialCard {
+					t.Fatal("retry changed identity")
+				}
+			}
+			last := sent[len(sent)-1]
+			if len(last.Envelopes) != 1 || last.Envelopes[0].DeviceID != "dev_other" {
+				t.Fatal("the retry used a stale approval key")
+			}
+			if last.Seq != start.Add(mobilepush.ReplayWindow).UnixMilli() ||
+				!last.ExpiresAt.Equal(time.UnixMilli(last.Seq).Add(remoteproto.PushDeliveryLifetime)) {
+				t.Fatalf("retry did not renew the window at %d", last.Seq)
+			}
+		})
+	})
+	for _, tc := range []struct {
+		name             string
+		failure          error
+		noPhones, retire bool
+	}{
+		{name: "retire a withdrawal with no linked recipient", noPhones: true, retire: true},
+		{name: "retire a withdrawal after a permanent refusal", failure: &mobilepush.RelayError{Status: http.StatusBadRequest}, retire: true},
+		{name: "retain a withdrawal while the route is off", failure: mobilepush.ErrRouteOff},
+		{name: "retain a withdrawal until access is confirmed", failure: mobilepush.ErrAccessUnconfirmed},
+	} {
+		t.Run("Should "+tc.name, func(t *testing.T) {
+			t.Parallel()
+			synctest.Test(t, func(t *testing.T) {
+				f := newPushFixture()
+				rows := f.credentialRequest(time.Now())
+				rows.row.Withdrawal = true
+				if tc.noPhones {
+					f.phones.names = nil
+				}
+				f.relay.fail(tc.failure)
+				_, stop := f.run(t)
+				stop()
+				if rows.deleted != tc.retire || (len(f.relay.requests()) == 0) != tc.noPhones {
+					t.Fatalf("withdrawal retired = %v, sends = %d", rows.deleted, len(f.relay.requests()))
+				}
+			})
+		})
+	}
+	t.Run("Should retry a deletion after restart until the relay accepts the withdrawal", func(t *testing.T) {
+		t.Parallel()
+		synctest.Test(t, func(t *testing.T) {
+			f := newPushFixture()
+			rows := f.credentialRequest(time.Now())
+			rows.row.Withdrawal = true
+			f.relay.fail(&mobilepush.RelayError{Status: http.StatusServiceUnavailable})
+			emitter, stop := f.run(t)
+			// Each sweep has a new timestamp but must leave one delivery until the first retry.
+			for range 2 {
+				time.Sleep(time.Second)
+				f.credentials.Notify()
+				synctest.Wait()
+			}
+			if got := len(f.relay.requests()); got != 1 || emitter.Status(t.Context()).Backlog != 1 {
+				t.Fatalf("duplicate withdrawal before retry: %d sends", got)
+			}
+
+			stop()
+			rows.mu.Lock()
+			lost := rows.deleted
+			rows.mu.Unlock()
+			if lost {
+				t.Fatal("failed send consumed the withdrawal")
+			}
+			f.relay.fail(nil)
+			f.credentials = mobilepush.NewCredentialSource(rows, time.Now, nil)
+			f.run(t)
+			rows.mu.Lock()
+			accepted := rows.deleted
+			rows.mu.Unlock()
+			sent := f.relay.requests()
+			if !accepted || len(sent) != 2 {
+				t.Fatal("relay acceptance did not retire the withdrawal")
+			}
+			for _, r := range sent {
+				if r.EventID != wantEventID("resolved", credentialCard) || !r.Silent ||
+					r.Kind != remoteproto.PushKindResolved ||
+					r.RequestID != credentialCard {
+					t.Fatalf("withdrawal = %+v", r)
+				}
+			}
+		})
+	})
+	t.Run("Should withdraw a deleted request after its reminder was sent", func(t *testing.T) {
+		t.Parallel()
+		synctest.Test(t, func(t *testing.T) {
+			f := newPushFixture()
+			rows := f.credentialRequest(time.Now().Add(-30 * time.Minute))
+			f.run(t)
+			time.Sleep(mobilepush.ReplayWindow + time.Minute)
+			synctest.Wait()
+			if rows.state() != reminderSent || len(f.relay.requests()) != 1 {
+				t.Fatal("the sent reminder must remain open")
+			}
+			rows.mu.Lock()
+			rows.deleted = true
+			rows.mu.Unlock()
+			f.credentials.NotifySession(pushSession)
+			synctest.Wait()
+			sent := f.relay.requests()
+			if len(sent) != 2 || sent[1].Kind != remoteproto.PushKindResolved || !sent[1].Silent ||
+				sent[1].RequestID != credentialCard || sent[1].SessionID != pushSession ||
+				sent[1].WorkspaceID != "ws-1" || len(sent[1].Envelopes) != 2 {
+				t.Fatalf("withdrawal = %+v", sent)
+			}
+			time.Sleep(mobilepush.ReplayWindow + time.Minute)
+			synctest.Wait()
+			if len(f.relay.requests()) != 2 {
+				t.Fatal("repeated withdrawal")
+			}
+		})
+	})
+	t.Run(
+		"Should cancel the retry and withdraw silently from linked phones including a former approver",
+		func(t *testing.T) {
+			t.Parallel()
+			synctest.Test(t, func(t *testing.T) {
+				f := newPushFixture()
+				rows := f.credentialRequest(time.Now().Add(-30 * time.Minute))
+				f.relay.fail(&mobilepush.RelayError{Status: http.StatusServiceUnavailable})
+				emitter, _ := f.run(t)
+				rows.mu.Lock()
+				rows.active = "dev_other"
+				rows.row.DecidedAt, rows.reminder = time.Now(), reminderDropped
+				rows.mu.Unlock()
+				f.relay.fail(nil)
+				f.credentials.Notify()
+				synctest.Wait()
+				if got := emitter.Status(t.Context()).Backlog; got != 0 {
+					t.Fatalf("pending sends = %d", got)
+				}
+				time.Sleep(11 * time.Minute)
+				synctest.Wait()
+				sent := f.relay.requests()
+				want := []remoteproto.PushEnvelope{{DeviceID: "dev_phone"}, {DeviceID: "dev_other"}}
+				if len(sent) != 2 || sent[1].Kind != "resolved" || !sent[1].Silent ||
+					sent[1].RequestID != credentialCard ||
+					!slices.Equal(sent[1].Envelopes, want) ||
+					rows.state() != reminderDropped {
+					t.Fatalf("withdrawal = %+v", sent)
+				}
+			})
+		},
+	)
+	for _, tc := range []struct {
+		name    string
+		active  string
+		failure error
+		want    int
+	}{
+		{"Should complete a reminder with no recipient", "", nil, 0},
+		{"Should complete a permanently refused reminder", "dev_phone", &mobilepush.RelayError{Status: http.StatusBadRequest}, 1},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			synctest.Test(t, func(t *testing.T) {
+				f := newPushFixture()
+				rows := f.credentialRequest(time.Now().Add(-30 * time.Minute))
+				rows.active = tc.active
+				f.relay.fail(tc.failure)
+				f.run(t)
+				time.Sleep(11 * time.Minute)
+				synctest.Wait()
+				if rows.state() != reminderSent || len(f.relay.requests()) != tc.want {
+					t.Fatalf("state = %s, sends = %d", rows.state(), len(f.relay.requests()))
+				}
+			})
 		})
 	}
 }
