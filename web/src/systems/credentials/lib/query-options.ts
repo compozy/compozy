@@ -69,6 +69,9 @@ export function credentialSigningContextOptions(computerId: ComputerId, enabled:
     enabled,
     staleTime: 0,
     refetchOnWindowFocus: "always",
+    // No stream event reports the confirmation on another device. This page can approve only after it.
+    refetchInterval: query =>
+      query.state.data?.this_device.some(key => key.state === "pending") ? SETUP_REREAD_MS : false,
   });
 }
 

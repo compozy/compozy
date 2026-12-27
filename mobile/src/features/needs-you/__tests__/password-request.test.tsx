@@ -341,6 +341,33 @@ describe("UT-010: the password request card", () => {
     expect(approve).toHaveBeenCalledTimes(1);
   });
 
+  it("Should read a lost result again when no change comes", async () => {
+    let reads = 0;
+    let online = false;
+    await renderQueue(aws, {
+      watch: () => () => undefined,
+      deny: async () => {
+        throw new ComputerApiError(LOST);
+      },
+      request: async () => {
+        reads += 1;
+        if (!online) throw new ComputerApiError(LOST);
+        return aws;
+      },
+    });
+    await passGuard();
+    await press("Deny");
+    await wait(6_000);
+    expect(screen.getByText("Checking the result…")).toBeOnTheScreen();
+    expect(reads).toBe(3);
+
+    online = true;
+    await wait(3_000);
+    expect(button("Deny")).toBeEnabled();
+    await wait(6_000);
+    expect(reads).toBe(4);
+  });
+
   it("Should not open the card again for a read from before the decision", async () => {
     const lost = async () => {
       throw new ComputerApiError(LOST);

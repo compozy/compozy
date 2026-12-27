@@ -606,6 +606,27 @@ describe("OnePasswordView devices", () => {
     expect(await screen.findByTestId("credential-device-confirm-cak_macbook")).toBeInTheDocument();
   });
 
+  it("Should approve from this page soon after another device confirms it", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    daemonHas({
+      context: signingContextFixture({ this_device: [pageKeyFixture({ state: "pending" })] }),
+      approvers: [activeApproverFixture(), own(), pendingApproverFixture()],
+    });
+    renderVault();
+    expect(await screen.findByRole("button", { name: "Set up this device" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Codes match" })).not.toBeInTheDocument();
+
+    daemonHas({
+      context: signingContextFixture(),
+      approvers: [activeApproverFixture(), own({ state: "active" }), pendingApproverFixture()],
+    });
+    await act(() => vi.advanceTimersByTimeAsync(3_000));
+
+    // Only a page with an active key can confirm another device.
+    expect(await screen.findByRole("button", { name: "Codes match" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Set up this device" })).not.toBeInTheDocument();
+  });
+
   it("Should mark this device and ask before it removes one that approves", async () => {
     const page = activeApproverFixture({
       key_id: "cak_page",

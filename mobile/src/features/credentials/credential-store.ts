@@ -56,6 +56,8 @@ export type WhileChecking = <T>(work: () => Promise<T>) => Promise<T>;
 const PENDING = "pending";
 const READY: RequestPhase = { kind: "ready", problem: null };
 const HTTP_NOT_FOUND = 404;
+/** A lost answer changes nothing on the computer, so no change can wake its next read. */
+const RESULT_REREAD_MS = 3_000;
 
 export const requestKey = (computerId: string, requestId: string) => `${computerId}/${requestId}`;
 
@@ -89,6 +91,9 @@ export class CredentialStore {
   private appState: NativeEventSubscription | null = null;
   /** The phone shows one system check at a time. */
   private confirming = false;
+
+  /** The next read of each decision that has no result. */
+  private readonly rereads = new Map<string, ReturnType<typeof setTimeout>>();
 
   /** Computers that did not answer. Their return can bring another state of this phone. */
   private readonly away = new Set<string>();
@@ -232,6 +237,10 @@ export class CredentialStore {
     return this.entries.get(key)?.phase.kind === "confirming";
   }
 
+  private isChecking(key: string): boolean {
+    return this.entries.get(key)?.phase.kind === "checking";
+  }
+
   private async send(
     key: string,
     action: "approve" | "deny",
@@ -266,11 +275,20 @@ export class CredentialStore {
       // A read from before the decision was sent cannot say that the decision did not arrive.
       else if (phase.kind === "checking" && phase === entry.phase) this.setPhase(key, READY);
     } catch (cause) {
-      // The next change, or the return to the app, reads again.
-      if (toComputerApiError(cause).status !== HTTP_NOT_FOUND) return;
+      if (toComputerApiError(cause).status !== HTTP_NOT_FOUND) return this.rereadLater(key);
       this.entries.delete(key);
       this.publish();
     }
+  }
+
+  /** Repeats the read of a decision without a result. In the background, the return to the app reads. */
+  private rereadLater(key: string): void {
+    if (!this.unwatch || this.rereads.has(key) || !this.isChecking(key)) return;
+    const timer = setTimeout(() => {
+      this.rereads.delete(key);
+      if (this.isChecking(key)) void this.check(key);
+    }, RESULT_REREAD_MS);
+    this.rereads.set(key, timer);
   }
 
   /** One read at a time for each computer. A change during a read starts one more. */
@@ -442,6 +460,8 @@ export class CredentialStore {
   private pause(): void {
     this.unwatch?.();
     this.unwatch = null;
+    for (const timer of this.rereads.values()) clearTimeout(timer);
+    this.rereads.clear();
   }
 }
 
