@@ -470,6 +470,11 @@ Uma sessão filha pode terminar normalmente quando a sessão que a criou tem um 
 
 Use `compozy session list --attention` para ver sessões que requerem atenção ou `--badge done` para ver as concluídas com resultados ainda não vistos. A opção `--all-workspaces` remove o filtro de workspace. A opção `--summary` retorna os totais exatos de sessões que requerem atenção e das concluídas por workspace. Os resultados que requerem atenção usam `attention_changed_at` para manter a ordem da ocorrência mais recente para a mais antiga. As referências geradas de [`compozy session list`](/docs/cli/session/list) e da [API de sessões](/docs/api/sessions) especificam as flags, os caminhos e os esquemas de resposta.
 
+A saída JSON de `compozy session list --summary` inclui `working_profile_ids`.
+Esse array lista cada perfil com uma sessão em execução em qualquer workspace. Ele exclui subagentes.
+Um array vazio indica que nenhuma sessão atende a esses critérios.
+Daemons anteriores omitem esse campo. O daemon também o omite se não conseguir ler a atividade dos agentes always-on.
+
 Perguntas e pedidos de permissão são registros persistentes de interação. Liste as interações que admitem ação com [`compozy session interactions <session-id>`](/docs/cli/session/interactions) ou `GET /api/workspaces/{workspace_id}/sessions/{session_id}/interactions`. Antes de enviar a resposta, o sistema limita o tamanho de títulos, opções e resoluções e remove dados sensíveis. Registros pendentes persistem após a reinicialização do daemon. Quando o turno do provider já não existe, a requisição retorna como órfã e mantém o mesmo ID de interação para resolução explícita.
 
 Os resultados distinguem resoluções em execução das posteriores à reinicialização. Uma decisão de permissão em execução informa `applied` e uma resposta de esclarecimento informa `answered`. Resolver um pedido órfão retorna `resolved-after-restart`. Repetir a operação retorna `already-resolved` com a decisão ou resposta original que prevaleceu. O resultado `queue-full` mantém a interação pendente e permite outra tentativa com segurança. O status estruturado da sessão retorna o indicador oficial e a mesma projeção limitada das interações.

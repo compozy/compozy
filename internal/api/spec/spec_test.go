@@ -2821,7 +2821,7 @@ func TestDocumentPreservesSchemaSemantics(t *testing.T) {
 		addAgentMCPAttachmentSchemas(t, baseline)
 		addInstanceReadSchemas(t, baseline)
 		addProfileRemovalInstanceCounts(t, baseline)
-		addAttentionTerminalApprovalSchema(t, baseline)
+		addAttentionSummaryFields(t, baseline)
 		correctProviderSettingsCommandAuthorship(t, baseline)
 		addProviderUsageSettingsSection(t, baseline)
 		addAlwaysOnHardeningSchemas(t, baseline)
@@ -3466,7 +3466,7 @@ func addAttentionNotificationSessionOrigin(value any) int {
 	return count
 }
 
-func addAttentionTerminalApprovalSchema(t *testing.T, baseline map[string]any) {
+func addAttentionSummaryFields(t *testing.T, baseline map[string]any) {
 	t.Helper()
 	properties := baseline
 	for _, key := range []string{
@@ -3478,6 +3478,12 @@ func addAttentionTerminalApprovalSchema(t *testing.T, baseline map[string]any) {
 			t.Fatalf("approved attention summary addition: missing object %q", key)
 		}
 		properties = next
+	}
+	if _, exists := properties["working_profile_ids"]; exists {
+		t.Fatal("working_profile_ids already exists in the historical summary baseline")
+	}
+	properties["working_profile_ids"] = map[string]any{
+		"type": "array", "items": map[string]any{"type": "string"},
 	}
 	if _, exists := properties["terminal_approvals"]; exists {
 		t.Fatal("terminal_approvals already exists in the historical summary baseline")

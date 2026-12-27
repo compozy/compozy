@@ -68,6 +68,8 @@ func (p SessionCatalogPosition) Validate() error {
 
 // SessionCatalogOverlay contains the live rows that replace durable matches for one read.
 type SessionCatalogOverlay struct {
+	// Only the attention summary needs a separate projection for work outside subagents.
+	WorkingSignals SessionInstanceSignals
 	// FacetIDs removes durable copies of live sessions while retaining their pending approvals.
 	FacetIDs    []string
 	LabelLive   []LabelLiveRow

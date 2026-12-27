@@ -2,6 +2,7 @@ package core
 
 import (
 	"errors"
+	"log/slog"
 	"net/http"
 	"strconv"
 	"strings"
@@ -127,11 +128,20 @@ func (h *BaseHandlers) SessionAttentionSummary(c *gin.Context) {
 		h.respondError(c, http.StatusServiceUnavailable, errors.New("api: session attention is required"))
 		return
 	}
-	readScope := store.ReadScope{AllProfiles: true}
-	summary, err := manager.AttentionSummary(c.Request.Context(), readScope)
+	query := session.ListQuery{ReadScope: store.ReadScope{AllProfiles: true}, AllWorkspaces: true}
+	_, instanceErr := h.instanceFacets(c, &query, false)
+	if instanceErr != nil && c.Writer.Written() {
+		return
+	}
+	summary, err := manager.AttentionSummary(c.Request.Context(), query.ReadScope, query.InstanceSignals)
 	if err != nil {
 		h.respondError(c, http.StatusInternalServerError, err)
 		return
+	}
+	if instanceErr != nil {
+		// Preserve the independent attention counts. The tray can use its scoped facets fallback.
+		slog.WarnContext(c.Request.Context(), "session working profiles unavailable", "error", instanceErr)
+		summary.WorkingProfileIDs = nil
 	}
 	workspaces := make([]contract.WorkspaceAttentionSummaryPayload, 0, len(summary.ByWorkspace))
 	for _, workspace := range summary.ByWorkspace {
@@ -148,6 +158,7 @@ func (h *BaseHandlers) SessionAttentionSummary(c *gin.Context) {
 		})
 	}
 	c.JSON(http.StatusOK, contract.SessionAttentionSummaryPayload{
+		WorkingProfileIDs: summary.WorkingProfileIDs,
 		TerminalApprovals: approvals,
 		NeedsYou:          summary.NeedsYou, Finished: summary.Finished, ByWorkspace: workspaces,
 	})

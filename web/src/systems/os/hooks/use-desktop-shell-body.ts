@@ -207,7 +207,6 @@ export function useDesktopShellBody(model: DesktopShellModel, options: DesktopSh
     enabled: tray,
     select: settings => settings.config.desktop?.close_behavior,
   });
-  const workingSessionsByWorkspace = useWorkspaceWorkingSessions(switcherOpen || tray);
   const attention = useOsAttention(
     model.runtimeWorkspace,
     model.sessionCatalogStreamStatus,
@@ -216,11 +215,11 @@ export function useDesktopShellBody(model: DesktopShellModel, options: DesktopSh
     false
   );
   const jumpToSession = useAttentionJump();
-  useDocumentTitleBadge(
-    attention.notificationCount,
-    tray && Object.keys(workingSessionsByWorkspace).length > 0,
-    closeBehavior.data
+  const { workingSessionsByWorkspace, trayWorking } = useWorkspaceWorkingSessions(
+    switcherOpen,
+    tray ? attention.workingProfileIds : undefined
   );
+  useDocumentTitleBadge(attention.notificationCount, trayWorking, closeBehavior.data);
   useAttentionNotifier({
     sections: attention.sections,
     sectionsComplete: attention.notificationsComplete,

@@ -11257,6 +11257,7 @@ export type SessionAttentionSummaryPayload = {
   finished: number;
   needs_you: number;
   terminal_approvals?: Array<TerminalApprovalCountPayload>;
+  working_profile_ids?: Array<string>;
 };
 
 export type SessionBoardCountsPayload = {

@@ -555,7 +555,7 @@ func TestSubagentDaemonIntegration(t *testing.T) {
 			t.Fatal(page, err)
 		}
 		// IT-030: the root is the only unseen-done item after all three children finish.
-		summary, err := manager.AttentionSummary(ctx, store.ReadScope{AllProfiles: true})
+		summary, err := manager.AttentionSummary(ctx, store.ReadScope{AllProfiles: true}, nil)
 		if err != nil || summary.Finished != 1 {
 			t.Fatal(summary, err)
 		}

@@ -98,7 +98,7 @@ func readSessionFacetCounts(
 		}
 		return where, params, err
 	}
-	source, sourceArgs, err := catalogBoardPageSource(q)
+	selection, sourceArgs, err := sessionBadgeFacetSelection(q)
 	if err != nil {
 		return err
 	}
@@ -106,8 +106,6 @@ func readSessionFacetCounts(
 	if err != nil {
 		return err
 	}
-	selection := "SELECT 'badge' AS kind,workspace_id,profile_id," + catalogInstanceBadgeSQL(q, "board_badge") + "," +
-		catalogPageColumn(q) + ",COUNT(1) FROM " + source
 	statement.WriteString(store.AppendWhere(selection, where) + " GROUP BY workspace_id,profile_id,4,5")
 	args = append(args, sourceArgs...)
 	args = append(args, params...)
@@ -160,6 +158,24 @@ func readSessionFacetCounts(
 	return scanSessionFacetCounts(rows, filter, result)
 }
 
+func sessionBadgeFacetSelection(q store.SessionCatalogPageQuery) (string, []any, error) {
+	sourceQuery := q
+	kind := "'badge'"
+	if q.Overlay.WorkingSignals != nil {
+		// Only the tray applies instance signals and excludes subagents from the working badge.
+		sourceQuery.InstanceSignals = q.Overlay.WorkingSignals
+		kind = "CASE WHEN MAX(spawn_role IS NOT '" + store.SubagentSpawnRole + "' AND " +
+			catalogInstanceBadgeSQL(sourceQuery, "board_badge") + " = 'running') THEN 'working' ELSE 'badge' END"
+	}
+	source, args, err := catalogBoardPageSource(sourceQuery)
+	if err != nil {
+		return "", nil, err
+	}
+	selection := "SELECT " + kind + " AS kind,workspace_id,profile_id," +
+		catalogInstanceBadgeSQL(q, "board_badge") + "," + catalogPageColumn(q) + ",COUNT(1) FROM " + source
+	return selection, args, nil
+}
+
 // Unlike the badge chips, buckets use actual row filters including search.
 // Active rows replace their durable versions on both sides of the join.
 func labelFacetBuckets(q store.SessionCatalogPageQuery, now string) (string, []any, error) {
@@ -197,6 +213,8 @@ func scanSessionFacetCounts(rows *sql.Rows, filter *labelFilter, result *store.S
 			return fmt.Errorf("store: scan session catalog facets: %w", err)
 		}
 		switch kind {
+		case "working":
+			result.MarkWorkingProfile(profileID)
 		case "cycle":
 			if count != 0 {
 				return errLabelCycle

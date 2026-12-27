@@ -14,7 +14,11 @@ type SessionAttentionManager interface {
 		sessionID string,
 		statuses []string,
 	) ([]store.PendingInteraction, error)
-	AttentionSummary(ctx context.Context, readScope store.ReadScope) (store.SessionAttentionSummary, error)
+	AttentionSummary(
+		ctx context.Context,
+		readScope store.ReadScope,
+		signals store.SessionInstanceSignals,
+	) (store.SessionAttentionSummary, error)
 }
 
 type SessionDescendantInteractionManager interface {

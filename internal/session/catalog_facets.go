@@ -13,6 +13,12 @@ import (
 // CatalogFacets combines exact durable metadata with authoritative active badges.
 // Search and selected badge do not change population chips; row queries own them.
 func (m *Manager) CatalogFacets(ctx context.Context, query ListQuery) (store.SessionCatalogFacetResult, error) {
+	return m.catalogFacets(ctx, query, nil)
+}
+
+func (m *Manager) catalogFacets(
+	ctx context.Context, query ListQuery, workingSignals store.SessionInstanceSignals,
+) (store.SessionCatalogFacetResult, error) {
 	if ctx == nil {
 		return store.SessionCatalogFacetResult{}, fmt.Errorf("%w: context is required", ErrListQueryInvalid)
 	}
@@ -42,7 +48,7 @@ func (m *Manager) CatalogFacets(ctx context.Context, query ListQuery) (store.Ses
 		}
 	}
 	durableQuery := sessionCatalogPageQuery(rows, nil, excludedIDs)
-	durableQuery.Overlay = &store.SessionCatalogOverlay{FacetIDs: activeIDs}
+	durableQuery.Overlay = &store.SessionCatalogOverlay{FacetIDs: activeIDs, WorkingSignals: workingSignals}
 	if normalized.Labels.Enabled() {
 		durableQuery.Overlay.LabelHidden = excludedIDs
 		matches := activeMatches
@@ -60,7 +66,7 @@ func (m *Manager) CatalogFacets(ctx context.Context, query ListQuery) (store.Ses
 	if err != nil {
 		return store.SessionCatalogFacetResult{}, fmt.Errorf("session: durable catalog facets: %w", err)
 	}
-	mergeActiveCatalogFacets(&durable, &normalized, activeByID, activeMatches)
+	mergeActiveCatalogFacets(&durable, &normalized, activeByID, activeMatches, workingSignals)
 	return durable, nil
 }
 
@@ -69,6 +75,7 @@ func mergeActiveCatalogFacets(
 	query *ListQuery,
 	activeByID map[string]*Info,
 	activeMatches []store.SessionInfo,
+	workingSignals store.SessionInstanceSignals,
 ) {
 	query.catalogMains = durable.OverlayMains
 	workspaces := make(map[string]store.SessionCatalogFacets, len(durable.ByWorkspace))
@@ -92,6 +99,9 @@ func mergeActiveCatalogFacets(
 		}
 		facets := workspaces[info.WorkspaceID]
 		badge, column := BadgeForInfo(info), string(info.BoardColumn)
+		if workingSignals != nil && workingOutsideSubagents(info, badge, workingSignals) {
+			durable.MarkWorkingProfile(info.ProfileID)
+		}
 		addSessionFacet(&facets, badge)
 		facets.Board.Add(column, 1)
 		addSessionFacet(&durable.Facets, badge)

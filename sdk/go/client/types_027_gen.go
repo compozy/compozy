@@ -383,6 +383,7 @@ type SessionAttentionEventPayload struct {
 
 // SessionAttentionSummaryPayload is a daemon API value.
 type SessionAttentionSummaryPayload struct {
+	WorkingProfileIDs []string                           `json:"working_profile_ids,omitzero"`
 	TerminalApprovals []TerminalApprovalCountPayload     `json:"terminal_approvals,omitempty"`
 	NeedsYou          int                                `json:"needs_you"`
 	Finished          int                                `json:"finished"`
@@ -437,14 +438,3 @@ type SessionCatalogFacetsResponse struct {
 
 // SessionCatalogInstanceThreads is a daemon API value.
 type SessionCatalogInstanceThreads string
-
-// SessionCatalogPagePayload is a daemon API value.
-type SessionCatalogPagePayload struct {
-	Unit       string `json:"unit,omitempty"`
-	NextCursor string `json:"next_cursor,omitempty"`
-	HasMore    bool   `json:"has_more"`
-	Total      *int   `json:"total,omitzero"`
-	Working    *int   `json:"working,omitzero"`
-	NeedsYou   *int   `json:"needs_you,omitzero"`
-	Limit      int    `json:"limit"`
-}

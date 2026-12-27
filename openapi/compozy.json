@@ -41059,6 +41059,12 @@
               "$ref": "#/components/schemas/TerminalApprovalCountPayload"
             },
             "type": "array"
+          },
+          "working_profile_ids": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
           }
         },
         "required": [

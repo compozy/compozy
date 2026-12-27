@@ -7,6 +7,17 @@ import (
 	"time"
 )
 
+// SessionCatalogPagePayload is a daemon API value.
+type SessionCatalogPagePayload struct {
+	Unit       string `json:"unit,omitempty"`
+	NextCursor string `json:"next_cursor,omitempty"`
+	HasMore    bool   `json:"has_more"`
+	Total      *int   `json:"total,omitzero"`
+	Working    *int   `json:"working,omitzero"`
+	NeedsYou   *int   `json:"needs_you,omitzero"`
+	Limit      int    `json:"limit"`
+}
+
 // SessionCatalogResponse is a daemon API value.
 type SessionCatalogResponse struct {
 	LabelBuckets         []SessionLabelBucket          `json:"label_buckets,omitempty"`

@@ -22,6 +22,10 @@ sanitized interaction discovery across CLI, HTTP, and UDS. Confirm cross-workspa
 a workspace-scoped page or cache, and agent identity receives the documented scope denial outside
 same-workspace interaction discovery.
 
+QA impact 2026-12-27. Compare `working_profile_ids` over HTTP and UDS with the JSON output of `compozy session list --summary`.
+Start a turn in another workspace. Check that the summary lists its profile ID once.
+Verify that a running subagent alone does not include its profile. Expect an empty array when all work stops.
+
 QA impact 2026-08-16: Task 01 added the canonical attention catalog, cross-workspace operator view,
 exact summary, status badge, and interaction discovery surfaces. Flag only; task_08 owns execution.
 

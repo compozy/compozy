@@ -22512,6 +22512,7 @@ export interface components {
       finished: number;
       needs_you: number;
       terminal_approvals?: components["schemas"]["TerminalApprovalCountPayload"][];
+      working_profile_ids?: string[];
     };
     SessionBoardCountsPayload: {
       done: number;

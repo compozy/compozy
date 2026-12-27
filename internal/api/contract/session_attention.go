@@ -71,6 +71,8 @@ type SessionInteractionsResponse struct {
 
 // SessionAttentionSummaryPayload carries exact operator-wide attention counts.
 type SessionAttentionSummaryPayload struct {
+	// An empty list means no session outside the subagent population is working.
+	WorkingProfileIDs []string                           `json:"working_profile_ids,omitzero"`
 	TerminalApprovals []TerminalApprovalCountPayload     `json:"terminal_approvals,omitempty"`
 	NeedsYou          int                                `json:"needs_you"`
 	Finished          int                                `json:"finished"`

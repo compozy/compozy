@@ -1038,6 +1038,7 @@ describe("useOsAttention", () => {
       needs_you: 0,
       finished: 0,
       by_workspace: [],
+      working_profile_ids: ["profile-work"],
       terminal_approvals: [{ workspace_id: workspace.id, profile_id: "profile-work", count: 1 }],
     });
     let status: SessionCatalogStreamStatus = "live";
@@ -1050,6 +1051,7 @@ describe("useOsAttention", () => {
     });
     expect(fetchSessionAttentionSummary).toHaveBeenCalledTimes(1);
     expect(result.current.badges.terminal).toBe(1);
+    expect(result.current.workingProfileIds).toEqual(["profile-work"]);
     await act(async () => {
       await vi.advanceTimersByTimeAsync(6_000);
     });
@@ -1058,6 +1060,7 @@ describe("useOsAttention", () => {
       needs_you: 0,
       finished: 0,
       by_workspace: [],
+      working_profile_ids: [],
       terminal_approvals: [{ workspace_id: workspace.id, profile_id: "profile-work", count: 2 }],
     });
     await act(async () => {
@@ -1069,6 +1072,7 @@ describe("useOsAttention", () => {
     });
     expect(fetchSessionAttentionSummary).toHaveBeenCalledTimes(2);
     expect(result.current.badges.terminal).toBe(2);
+    expect(result.current.workingProfileIds).toEqual([]);
     await act(async () => {
       await vi.advanceTimersByTimeAsync(6_000);
     });

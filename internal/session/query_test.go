@@ -1466,7 +1466,7 @@ VALUES ('context-instance', ?, 'parent', 'ws-read-00', 'active', 'human', 'opera
 				page.Sessions[0].Type != SessionTypeUser {
 				t.Fatalf("default catalog = %#v, %v", page, err)
 			}
-			summary, err := h.manager.AttentionSummary(ctx, query.ReadScope)
+			summary, err := h.manager.AttentionSummary(ctx, query.ReadScope, nil)
 			if err != nil || summary.NeedsYou != 0 || summary.Finished != 0 {
 				t.Fatalf("attention = %#v, %v", summary, err)
 			}
@@ -2811,6 +2811,40 @@ func TestNormalizeListQuery(t *testing.T) {
 func TestManagerAttentionCatalogUsesCanonicalBadgesAcrossPages(t *testing.T) {
 	t.Parallel()
 
+	t.Run("Should report working profiles across workspaces without counting subagents", func(t *testing.T) {
+		t.Parallel()
+		manager := newWorkspaceSessionReadFixture(t, 0, 2)
+		db := manager.sessionCatalog.(*globaldb.GlobalDB)
+		execSessionListFixture(t.Context(), t, db, `
+INSERT INTO sessions (id, profile_id, name, agent_name, workspace_id, state, lineage_kind,
+ parent_session_id, spawn_role, created_at, updated_at)
+VALUES
+ ('root', ?, 'Root', 'coder', 'ws-read-00', 'active', '', NULL, NULL, ?, ?),
+ ('child', ?, 'Child', 'coder', 'ws-read-00', 'starting', 'spawn', 'root', 'subagent', ?, ?),
+ ('other', ?, 'Other', 'coder', 'ws-read-01', 'starting', '', NULL, NULL, ?, ?)
+`, sessionListFixtureOwners(3)...)
+		assertWorking := func(signals store.SessionInstanceSignals, want ...string) {
+			t.Helper()
+			summary, err := manager.AttentionSummary(t.Context(), store.ReadScope{AllProfiles: true}, signals)
+			if err != nil || summary.WorkingProfileIDs == nil || !slices.Equal(summary.WorkingProfileIDs, want) {
+				t.Fatalf("working profiles = %#v, %v, want %v", summary.WorkingProfileIDs, err, want)
+			}
+		}
+		assertWorking(nil, store.DefaultProfileID)
+		execSessionListFixture(t.Context(), t, db, "UPDATE sessions SET state = 'stopped' WHERE id = 'other'")
+		assertWorking(nil)
+		execSessionListFixture(t.Context(), t, db, "UPDATE sessions SET instance_id = 'inst' WHERE id = 'root'")
+		assertWorking(store.SessionInstanceSignals{"root": {
+			InstanceID: "inst", ProfileID: store.DefaultProfileID, WorkspaceID: "ws-read-00",
+			AgentName: "coder", Column: string(BoardWorking),
+		}}, store.DefaultProfileID)
+		manager.sessions["live"] = &Session{
+			ID: "live", ProfileID: store.DefaultProfileID, WorkspaceID: "ws-read-01",
+			AgentName: "coder", Provider: "claude", State: StateStarting, CreatedAt: benchmarkSessionTime,
+		}
+		assertWorking(nil, store.DefaultProfileID)
+	})
+
 	t.Run("Should return exact summary counts beyond one catalog page", func(t *testing.T) {
 		t.Parallel()
 
@@ -2823,6 +2857,7 @@ func TestManagerAttentionCatalogUsesCanonicalBadgesAcrossPages(t *testing.T) {
 		summary, err := h.manager.AttentionSummary(
 			testutil.Context(t),
 			store.ReadScope{AllProfiles: true},
+			nil,
 		)
 		if err != nil {
 			t.Fatalf("AttentionSummary() error = %v", err)

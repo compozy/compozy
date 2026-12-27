@@ -13,6 +13,8 @@ import type { OsAttentionSummary } from "../lib/attention-model";
 const ATTENTION_SUMMARY_REFETCH_INTERVAL_MS = 5_000;
 
 export interface OsAttentionSummaryModel {
+  /** Undefined during the initial read. Null when the daemon lacks the projection. */
+  workingProfileIds?: readonly string[] | null;
   terminalApprovals: SessionAttentionSummary["terminal_approvals"];
   summary: OsAttentionSummary | null;
   stale: boolean;
@@ -42,6 +44,8 @@ export function useAttentionSummary(
   });
   const payload = query.data;
   return {
+    workingProfileIds:
+      payload === undefined && !query.isError ? undefined : (payload?.working_profile_ids ?? null),
     terminalApprovals:
       query.isError || payload === undefined ? undefined : (payload.terminal_approvals ?? []),
     summary:

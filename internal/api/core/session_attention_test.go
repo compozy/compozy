@@ -171,6 +171,22 @@ func TestBaseHandlersSessionAttentionSurfaces(t *testing.T) {
 		}
 	})
 
+	t.Run("Should send an empty working profile list when the tray is idle", func(t *testing.T) {
+		t.Parallel()
+
+		manager := attentionRouteSessionManager()
+		manager.Attention.SummaryFn = func(context.Context, store.ReadScope) (store.SessionAttentionSummary, error) {
+			return store.SessionAttentionSummary{WorkingProfileIDs: []string{}}, nil
+		}
+		fixture := newHandlerFixture(t, manager, testutil.StubObserver{}, testutil.StubWorkspaceService{})
+		response := performRequest(t, fixture.Engine, http.MethodGet, "/sessions/attention-summary", nil)
+		var payload contract.SessionAttentionSummaryPayload
+		testutil.DecodeJSONResponse(t, response, &payload)
+		if response.Code != http.StatusOK || payload.WorkingProfileIDs == nil || len(payload.WorkingProfileIDs) != 0 {
+			t.Fatalf("idle summary = %d %s, want an empty working profile list", response.Code, response.Body.String())
+		}
+	})
+
 	t.Run("Should return exact totals and workspace counts", func(t *testing.T) {
 		t.Parallel()
 
@@ -183,6 +199,7 @@ func TestBaseHandlersSessionAttentionSurfaces(t *testing.T) {
 				t.Fatalf("AttentionSummary() read scope = %#v, want all profiles", readScope)
 			}
 			return store.SessionAttentionSummary{
+				WorkingProfileIDs: []string{"profile-personal"},
 				TerminalApprovals: []store.TerminalApprovalCount{
 					{WorkspaceID: "ws-1", ProfileID: "profile-work", Count: 110},
 					{WorkspaceID: "ws-1", ProfileID: "profile-personal", Count: 3},
@@ -204,6 +221,9 @@ func TestBaseHandlersSessionAttentionSurfaces(t *testing.T) {
 		testutil.DecodeJSONResponse(t, response, &payload)
 		if payload.NeedsYou != 101 || payload.Finished != 17 || len(payload.ByWorkspace) != 2 {
 			t.Fatalf("attention summary payload = %#v, want exact aggregate", payload)
+		}
+		if !slices.Equal(payload.WorkingProfileIDs, []string{"profile-personal"}) {
+			t.Fatalf("working profiles = %v, want only profile-personal", payload.WorkingProfileIDs)
 		}
 		if len(payload.TerminalApprovals) != 2 ||
 			payload.TerminalApprovals[0] != (contract.TerminalApprovalCountPayload{WorkspaceID: "ws-1", ProfileID: "profile-work", Count: 110}) ||

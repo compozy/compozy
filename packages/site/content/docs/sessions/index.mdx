@@ -889,6 +889,11 @@ returns exact needs-you and finished totals for every workspace. Attention resul
 [`compozy session list`](/docs/cli/session/list) and [Sessions API](/docs/api/sessions) references own
 the exact flags, paths, and response schemas.
 
+The JSON output of `compozy session list --summary` includes `working_profile_ids`.
+This array lists each profile with a running session in any workspace. It excludes subagents.
+An empty array means no matching session is running.
+Older daemons omit this field. The daemon also omits it if it cannot read always-on agent activity.
+
 Questions and permission requests are durable interaction records. List the actionable projection
 with [`compozy session interactions <session-id>`](/docs/cli/session/interactions) or
 `GET /api/workspaces/{workspace_id}/sessions/{session_id}/interactions`. Titles, choices, and

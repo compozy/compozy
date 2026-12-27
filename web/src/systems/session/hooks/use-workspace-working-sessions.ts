@@ -24,13 +24,14 @@ export function workingSessionsByWorkspace(
   return counts;
 }
 
-/**
- * Which workspaces have sessions working right now, from the one exact
- * cross-workspace aggregate the grouped sidebar already reads. Catalog wakes
- * re-read it, so a turn starting or settling anywhere updates every switcher.
- */
-export function useWorkspaceWorkingSessions(enabled: boolean): WorkspaceWorkingSessions {
-  const { params } = useProfileReadScope();
+/** The switcher needs counts per workspace. The tray only needs the active profile's status. */
+export function useWorkspaceWorkingSessions(
+  switcherOpen: boolean,
+  trayProfileIds?: readonly string[] | null
+) {
+  const { params, aggregate, destinationOwner } = useProfileReadScope();
+  // Wait for the first summary. Fall back to facets if the working profile list is unavailable.
+  const fallback = trayProfileIds === null;
   const facets = useQuery({
     ...sessionFacetsOptions({
       all_workspaces: true,
@@ -38,7 +39,11 @@ export function useWorkspaceWorkingSessions(enabled: boolean): WorkspaceWorkingS
       subagents: sessionListSubagentsParam(undefined),
       ...params,
     }),
-    enabled,
+    enabled: switcherOpen || fallback,
   });
-  return workingSessionsByWorkspace(facets.data);
+  const counts = workingSessionsByWorkspace(facets.data);
+  const trayWorking = fallback
+    ? Object.keys(counts).length > 0
+    : (trayProfileIds?.some(id => aggregate || id === destinationOwner?.id) ?? false);
+  return { workingSessionsByWorkspace: counts, trayWorking };
 }

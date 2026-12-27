@@ -396,6 +396,7 @@ type SessionAttentionCommit struct {
 
 // SessionAttentionSummary is the exact operator-wide attention aggregate.
 type SessionAttentionSummary struct {
+	WorkingProfileIDs []string
 	TerminalApprovals []TerminalApprovalCount
 	NeedsYou          int
 	Finished          int
