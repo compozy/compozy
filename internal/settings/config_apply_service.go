@@ -117,21 +117,32 @@ func (s *service) BootReload(ctx context.Context) (ApplyResult, error) {
 	s.applyMu.Lock()
 	defer s.applyMu.Unlock()
 
-	state, layer, err := s.ensureBootActiveConfigState(ctx)
-	if err != nil {
-		return ApplyResult{}, err
+	for {
+		state, layer, err := s.ensureBootActiveConfigState(ctx)
+		if err != nil {
+			return ApplyResult{}, err
+		}
+		// The boot reload reads the same layer the snapshot was initialized with: an unresolved
+		// layer keeps its journaled directory instead of falling back to the profile's current
+		// name, which would silently drop the profile's overrides from the reconciled snapshot.
+		desired, err := s.bootDesiredStateForProfile(ctx, layer)
+		if err != nil {
+			return ApplyResult{}, err
+		}
+		// A rename can move the layer after the boot resolution; revalidate the identity and
+		// location before comparing and publishing so a moved directory is not read as empty.
+		changed, err := s.activeProfileLayerChanged(ctx, layer, s.bootProfileLayer)
+		if err != nil {
+			return ApplyResult{}, err
+		}
+		if changed {
+			continue
+		}
+		if desired.globalHash == state.globalHash && desired.viewHash == state.reconciledHash {
+			return skippedReloadResult(&state, desired.viewHash), nil
+		}
+		return s.reloadWithState(ctx, &state, &desired)
 	}
-	// The boot reload reads the same layer the snapshot was initialized with: an unresolved
-	// layer keeps its journaled directory instead of falling back to the profile's current
-	// name, which would silently drop the profile's overrides from the reconciled snapshot.
-	desired, err := s.desiredStateForProfile(ctx, layer)
-	if err != nil {
-		return ApplyResult{}, err
-	}
-	if desired.globalHash == state.globalHash && desired.viewHash == state.reconciledHash {
-		return skippedReloadResult(&state, desired.viewHash), nil
-	}
-	return s.reloadWithState(ctx, &state, &desired)
 }
 
 // Reload reconciles desired config.toml with the daemon active generation.
@@ -180,12 +191,15 @@ func (s *service) reloadWithState(
 	// stays pending conservatively.
 	pendingRestart := len(changed) == 0 || len(pendingRestartPaths(changed)) > 0
 
-	// The enabled split owns providers.*.enabled on a restart-required reload. A warning or a
-	// projection that moved no layer keeps the whole reload pending; it must not fall through
-	// to the generic live projection.
+	// The enabled split owns providers.*.enabled on a restart-required reload, and composes
+	// the remaining live global edits over its projection. A warning or a projection that
+	// moved no layer keeps the whole reload pending; it must not fall through to the generic
+	// live projection.
 	if pendingRestart {
 		if ids := reloadEnabledProjectionIDs(state, desired); len(ids) > 0 {
-			split, splitWarnings, applied, splitErr := s.reloadWithEnabledProjection(ctx, state, desired, ids)
+			split, splitWarnings, applied, splitErr := s.reloadWithEnabledProjection(
+				ctx, state, desired, ids, liveReloadPaths(globalChanges),
+			)
 			if splitErr != nil {
 				return ApplyResult{}, splitErr
 			}

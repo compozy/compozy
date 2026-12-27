@@ -130,13 +130,7 @@ func (d *Daemon) bootRegistryState(
 			)
 		}
 	}
-	if err := applyBootRuntimeProfileWithLogger(
-		ctx,
-		d.homePaths,
-		profileResolver,
-		&state.cfg,
-		state.logger,
-	); err != nil {
+	if err := applyBootRuntimeProfileAtBoot(ctx, d, state, profileResolver); err != nil {
 		return err
 	}
 	workspaceResolver, err := d.newBootWorkspaceResolver(state, registry)
@@ -194,11 +188,14 @@ func applyBootRuntimeProfile(
 	resolver activeBootProfileResolver,
 	cfg *compozyconfig.Config,
 ) error {
-	return applyBootRuntimeProfileWithLogger(ctx, homePaths, resolver, cfg, nil)
+	_, err := applyBootRuntimeProfileWithLogger(ctx, homePaths, resolver, cfg, nil)
+	return err
 }
 
 // applyBootRuntimeProfileWithLogger layers the active installation profile onto the boot config
-// and freezes process redaction from the snapshot the boot actually applied.
+// and freezes process redaction from the snapshot the boot actually applied. It also reports
+// whether the boot fell back to the global snapshot because an unresolved profile layer could
+// not be applied, so settings initialization preserves that same snapshot.
 //
 // An unresolved layer never becomes a silent global layer. The boot applies the layer that is
 // actually readable — the directory the journaled step says the layer still lives at — and
@@ -214,20 +211,23 @@ func applyBootRuntimeProfileWithLogger(
 	resolver activeBootProfileResolver,
 	cfg *compozyconfig.Config,
 	logger *slog.Logger,
-) error {
+) (bool, error) {
 	if resolver != nil {
 		layer, err := resolver.ActiveProfileLayer(ctx)
 		if err != nil {
-			return fmt.Errorf("daemon: resolve active profile at boot: %w", err)
+			return false, fmt.Errorf("daemon: resolve active profile at boot: %w", err)
 		}
 		if layer.Unresolved {
-			if err := applyUnresolvedBootProfileLayer(ctx, layer, cfg, logger); err != nil {
-				return fmt.Errorf("daemon: apply unresolved profile layer at boot: %w", err)
+			if fallback, err := applyUnresolvedBootProfileLayer(ctx, layer, cfg, logger); err != nil {
+				return false, fmt.Errorf("daemon: apply unresolved profile layer at boot: %w", err)
+			} else if fallback {
+				redact.SnapshotEnabled(cfg.Redact.Enabled)
+				return true, nil
 			}
 		} else if layer.ProfileName != "" {
 			result, err := compozyconfig.ApplyProfileLayerWithPresence(ctx, homePaths, layer.ProfileName, cfg)
 			if err != nil {
-				return fmt.Errorf("daemon: load active profile at boot: %w", err)
+				return false, fmt.Errorf("daemon: load active profile at boot: %w", err)
 			}
 			if !result.Present {
 				// The profile's directory disappeared between the resolution and the read,
@@ -240,14 +240,16 @@ func applyBootRuntimeProfileWithLogger(
 					layer,
 					"the profile's config layer directory is gone; the boot continues with the global layer",
 				)
+				redact.SnapshotEnabled(cfg.Redact.Enabled)
+				return true, nil
 			}
 			if err := cfg.Validate(); err != nil {
-				return fmt.Errorf("daemon: validate active profile at boot: %w", err)
+				return false, fmt.Errorf("daemon: validate active profile at boot: %w", err)
 			}
 		}
 	}
 	redact.SnapshotEnabled(cfg.Redact.Enabled)
-	return nil
+	return false, nil
 }
 
 // applyUnresolvedBootProfileLayer applies the layer an unresolved profile still owns and
@@ -258,14 +260,15 @@ func applyBootRuntimeProfileWithLogger(
 // layer the profile actually owns instead of the global layer alone — and the operator sees
 // the operation that needs a retry.
 //
-// The overlay is applied to a copy, so a layer that cannot be read leaves the boot config
-// untouched: the boot continues with the global layer instead of a half-applied profile.
+// Returns whether the boot fell back to the global snapshot. The overlay is applied to a
+// copy, so a layer that cannot be read leaves the boot config untouched: the boot continues
+// with the global layer instead of a half-applied profile.
 func applyUnresolvedBootProfileLayer(
 	ctx context.Context,
 	layer profilepkg.ActiveLayer,
 	cfg *compozyconfig.Config,
 	logger *slog.Logger,
-) error {
+) (bool, error) {
 	directory := strings.TrimSpace(layer.LayerDirectory)
 	if directory == "" {
 		warnUnresolvedBootProfile(
@@ -274,14 +277,14 @@ func applyUnresolvedBootProfileLayer(
 			layer,
 			"the profile's layer directory is unknown; the boot continues with the global layer",
 		)
-		return nil
+		return true, nil
 	}
 	resolved := compozyconfig.CloneConfig(cfg)
 	if err := compozyconfig.ApplyProfileLayerFromDirectory(ctx, directory, &resolved); err != nil {
 		if ctxErr := ctx.Err(); ctxErr != nil {
 			// A canceled boot must not freeze the fallback redaction setting: the boot
 			// is stopping, and the snapshot would outlive it.
-			return ctxErr
+			return false, ctxErr
 		}
 		warnUnresolvedBootProfile(
 			ctx,
@@ -289,7 +292,7 @@ func applyUnresolvedBootProfileLayer(
 			layer,
 			"the profile's layer could not be read from its previous directory",
 		)
-		return nil
+		return true, nil
 	}
 	if err := resolved.Validate(); err != nil {
 		warnUnresolvedBootProfile(
@@ -298,7 +301,7 @@ func applyUnresolvedBootProfileLayer(
 			layer,
 			"the profile's layer read from its previous directory does not validate",
 		)
-		return nil
+		return true, nil
 	}
 	*cfg = resolved
 	warnUnresolvedBootProfile(
@@ -307,7 +310,7 @@ func applyUnresolvedBootProfileLayer(
 		layer,
 		"the boot applied the profile's layer from the directory the operation left it in",
 	)
-	return nil
+	return false, nil
 }
 
 // warnUnresolvedBootProfile reports the operation that reserves the remembered profile, so
@@ -385,6 +388,24 @@ func (d *Daemon) newBootWorkspaceResolver(state *bootState, registry Registry) (
 	// the snapshot TTL so one discovery pass serves all of them.
 	resolver.HoldSnapshots()
 	return resolver, nil
+}
+
+// applyBootRuntimeProfileAtBoot applies the boot profile layer and records whether the boot
+// kept the global snapshot as a fallback for settings initialization.
+func applyBootRuntimeProfileAtBoot(
+	ctx context.Context,
+	d *Daemon,
+	state *bootState,
+	resolver activeBootProfileResolver,
+) error {
+	fallback, err := applyBootRuntimeProfileWithLogger(
+		ctx, d.homePaths, resolver, &state.cfg, state.logger,
+	)
+	if err != nil {
+		return err
+	}
+	state.profileLayerFallback = fallback
+	return nil
 }
 
 func (d *Daemon) bootRuntimeResourceGraph(state *bootState) error {

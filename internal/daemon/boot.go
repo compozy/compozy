@@ -201,6 +201,11 @@ type bootState struct {
 	deps                  RuntimeDeps
 
 	replyWatchRecoveryGate chan struct{}
+
+	// profileLayerFallback records that the boot kept the global config because the remembered
+	// profile's unresolved layer could not be applied. Settings initialization preserves that
+	// same snapshot instead of failing startup.
+	profileLayerFallback bool
 }
 
 type daemonMCPToolProvider interface {

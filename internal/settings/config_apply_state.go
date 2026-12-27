@@ -29,9 +29,10 @@ type activeConfigState struct {
 	// reconciled is the last full snapshot handed to runtime reconciliation.
 	reconciled     compozyconfig.Config
 	reconciledHash string
-	// profileName is the profile layer the read view was derived with. A different active profile
-	// only rebuilds the view and advances the generation.
+	// profileName and profileID are the profile layer the read view was derived with. A
+	// different active profile identity only rebuilds the view and advances the generation.
 	profileName string
+	profileID   string
 	// Scoped overlays are outside the global config hash and become active on daemon boot.
 	scopedRestartRequired bool
 }
@@ -57,6 +58,7 @@ type activeProjection struct {
 	view           compozyconfig.Config
 	viewHash       string
 	profileName    string
+	profileID      string
 }
 
 type activeConfigProjector func(
@@ -67,20 +69,10 @@ type activeConfigProjector func(
 func (s *service) ensureActiveConfigState(ctx context.Context) (activeSnapshot, error) {
 	// The active profile is read per request: `compozy profile use` must apply to the next
 	// config read, and the cached generation is only reusable while it names the same profile.
-	layer, err := s.activeProfileLayer(ctx)
-	if err != nil {
-		return activeSnapshot{}, err
-	}
-	profileName := layer.ProfileName
-	s.activeConfig.mu.Lock()
-	defer s.activeConfig.mu.Unlock()
-	if s.activeConfig.initialized && s.activeConfig.profileName == profileName {
-		return s.activeConfigSnapshotLocked(), nil
-	}
-	if !s.activeConfig.initialized {
-		return s.initializeActiveConfigLocked(ctx, layer)
-	}
-	return s.switchActiveProfileLocked(ctx, layer)
+	snapshot, _, err := s.ensureProfileConfigStateWithLayer(
+		ctx, s.activeProfileLayer, s.desiredStateForProfile, s.profileView,
+	)
+	return snapshot, err
 }
 
 func (s *service) activeConfigSnapshotLocked() activeSnapshot {
@@ -95,6 +87,7 @@ func (s *service) activeConfigSnapshotLocked() activeSnapshot {
 		reconciled:            cloneActiveConfig(&s.activeConfig.reconciled),
 		reconciledHash:        s.activeConfig.reconciledHash,
 		profileName:           s.activeConfig.profileName,
+		profileID:             s.activeConfig.profileID,
 		scopedRestartRequired: s.activeConfig.scopedRestartRequired,
 	}
 }
@@ -103,14 +96,23 @@ func (s *service) activeConfigSnapshotLocked() activeSnapshot {
 func (s *service) initializeActiveConfigLocked(
 	ctx context.Context,
 	layer profilepkg.ActiveLayer,
-) (activeSnapshot, error) {
-	desired, err := s.desiredStateForProfile(ctx, layer)
+	resolve profileLayerResolver,
+	loadDesired desiredConfigStateLoader,
+) (activeSnapshot, bool, error) {
+	desired, err := loadDesired(ctx, layer)
 	if err != nil {
-		return activeSnapshot{}, err
+		return activeSnapshot{}, false, err
+	}
+	changed, err := s.activeProfileLayerChanged(ctx, layer, resolve)
+	if err != nil {
+		return activeSnapshot{}, false, err
+	}
+	if changed {
+		return activeSnapshot{}, true, nil
 	}
 	generation, err := s.latestApplyGeneration(ctx, desired.viewHash)
 	if err != nil {
-		return activeSnapshot{}, err
+		return activeSnapshot{}, false, err
 	}
 	s.activeConfig.initialized = true
 	s.activeConfig.global = cloneActiveConfig(&desired.global)
@@ -121,7 +123,8 @@ func (s *service) initializeActiveConfigLocked(
 	s.activeConfig.hash = desired.viewHash
 	s.activeConfig.generation = generation
 	s.activeConfig.profileName = layer.ProfileName
-	return s.activeConfigSnapshotLocked(), nil
+	s.activeConfig.profileID = layer.ProfileID
+	return s.activeConfigSnapshotLocked(), false, nil
 }
 
 // switchActiveProfileLocked changes only the read view and its generation. The active global
@@ -141,28 +144,38 @@ func (s *service) initializeActiveConfigLocked(
 func (s *service) switchActiveProfileLocked(
 	ctx context.Context,
 	layer profilepkg.ActiveLayer,
-) (activeSnapshot, error) {
+	resolve profileLayerResolver,
+	viewLayer profileViewBuilder,
+) (activeSnapshot, bool, error) {
 	if err := validateEnabledProjection(&s.activeConfig.global); err != nil {
-		return activeSnapshot{}, fmt.Errorf("settings: validate active global config: %w", err)
+		return activeSnapshot{}, false, fmt.Errorf("settings: validate active global config: %w", err)
 	}
-	view, err := s.profileView(ctx, &s.activeConfig.global, layer)
+	view, err := viewLayer(ctx, &s.activeConfig.global, layer)
 	if err != nil {
-		return activeSnapshot{}, err
+		return activeSnapshot{}, false, err
 	}
 	hash, err := hashConfigSnapshot(&view)
 	if err != nil {
-		return activeSnapshot{}, err
+		return activeSnapshot{}, false, err
+	}
+	changed, err := s.activeProfileLayerChanged(ctx, layer, resolve)
+	if err != nil {
+		return activeSnapshot{}, false, err
+	}
+	if changed {
+		return activeSnapshot{}, true, nil
 	}
 	if ctx != nil {
 		if err := ctx.Err(); err != nil {
-			return activeSnapshot{}, fmt.Errorf("settings: switch active profile: %w", err)
+			return activeSnapshot{}, false, fmt.Errorf("settings: switch active profile: %w", err)
 		}
 	}
 	s.activeConfig.config = view
 	s.activeConfig.hash = hash
 	s.activeConfig.generation++
 	s.activeConfig.profileName = layer.ProfileName
-	return s.activeConfigSnapshotLocked(), nil
+	s.activeConfig.profileID = layer.ProfileID
+	return s.activeConfigSnapshotLocked(), false, nil
 }
 
 // latestApplyGeneration derives the boot generation from apply records. A daemon boot makes the
@@ -193,6 +206,7 @@ type activeSnapshot struct {
 	reconciled            compozyconfig.Config
 	reconciledHash        string
 	profileName           string
+	profileID             string
 	scopedRestartRequired bool
 }
 
@@ -207,6 +221,7 @@ func unchangedActiveProjection(state *activeSnapshot) activeProjection {
 		view:           state.config,
 		viewHash:       state.hash,
 		profileName:    state.profileName,
+		profileID:      state.profileID,
 	}
 }
 
@@ -224,6 +239,7 @@ func (s *service) advanceActiveConfig(projection *activeProjection, generation i
 	s.activeConfig.hash = projection.viewHash
 	s.activeConfig.generation = generation
 	s.activeConfig.profileName = projection.profileName
+	s.activeConfig.profileID = projection.profileID
 }
 
 // projectionValidationError reports that a projected configuration failed validation.
@@ -314,6 +330,7 @@ func (s *service) projectedActiveProjection(
 		view:           nextView,
 		viewHash:       viewHash,
 		profileName:    state.profileName,
+		profileID:      state.profileID,
 	}, nil
 }
 

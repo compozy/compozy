@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	compozyconfig "github.com/compozy/compozy/internal/config"
+	"github.com/compozy/compozy/internal/config/lifecycle"
 )
 
 // providerEnabledProjectionTestService builds a settings service whose active profile is pv1,
@@ -33,6 +34,53 @@ func providerEnabledProjectionTestService(
 // an enabled change takes the split path instead of applying the whole desired file.
 func restartRequiredPortConfig() string {
 	return strings.Replace(enabledBaseConfig(), "port = 9001", "port = 9002", 1)
+}
+
+// Invariant: a restart-required reload that takes the enabled split must also apply the
+// other live global edits in the same reload. The split projects providers.*.enabled, and
+// composing the remaining live global paths over that projection keeps an enabled toggle
+// from hiding a live edit such as log.level. Owner: Settings provider-enabled reload;
+// canonical suite: provider_enabled_projection_test.go.
+func TestReloadEnabledProjectionComposesRemainingLiveGlobalEdits(t *testing.T) {
+	t.Parallel()
+
+	t.Run("Should apply log level live alongside the enabled split and keep the port pending", func(t *testing.T) {
+		t.Parallel()
+		settingsService, homePaths := providerEnabledProjectionTestService(t, enabledBaseConfig(), "")
+		desired := restartRequiredPortConfig() + `
+[log]
+level = "debug"
+
+[providers.claude]
+enabled = false
+`
+		writeFile(t, homePaths.ConfigFile, desired)
+
+		result, err := settingsService.Reload(t.Context())
+		if err != nil {
+			t.Fatalf("Reload() error = %v", err)
+		}
+		if !result.Applied || !result.RestartRequired ||
+			result.NextAction != lifecycle.NextActionRestartDaemon {
+			t.Fatalf("Reload() = %#v, want the live edits applied with the restart pending", result)
+		}
+		if len(result.Warnings) != 0 {
+			t.Fatalf("Reload() warnings = %v, want none", result.Warnings)
+		}
+		active, err := settingsService.ActiveConfig(t.Context())
+		if err != nil {
+			t.Fatalf("ActiveConfig() error = %v", err)
+		}
+		if got, want := active.Log.Level, "debug"; got != want {
+			t.Fatalf("active log level = %q, want the live level %q", got, want)
+		}
+		if !active.IsProviderDisabled("claude") {
+			t.Fatal("active config keeps claude enabled, want the live disable")
+		}
+		if got, want := active.HTTP.Port, 9001; got != want {
+			t.Fatalf("active http port = %d, want the pending port %d", got, want)
+		}
+	})
 }
 
 // Invariant: a live partial apply owns exactly one allowed mutation, so the read view it

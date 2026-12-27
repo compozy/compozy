@@ -1,6 +1,7 @@
 package daemon
 
 import (
+	"context"
 	"os"
 	"path/filepath"
 	"testing"
@@ -142,6 +143,98 @@ func rewindDaemonRename(
 	); err != nil {
 		t.Fatalf("rewind profile directory error = %v", err)
 	}
+}
+
+// unresolvedBootProfileResolver answers one fixed unresolved active profile layer.
+type unresolvedBootProfileResolver struct {
+	layer profilepkg.ActiveLayer
+}
+
+func (r unresolvedBootProfileResolver) ActiveProfileLayer(
+	context.Context,
+) (profilepkg.ActiveLayer, error) {
+	return r.layer, nil
+}
+
+// Invariant: the boot tells settings whether an unresolved profile layer fell back to the
+// global snapshot, so settings initialization preserves the actual boot config instead of
+// failing startup on the unreadable directory. Owner: daemon boot; canonical suite: boot
+// unresolved profile layer.
+func TestBootRuntimeProfileReportsGlobalFallback(t *testing.T) {
+	t.Parallel()
+
+	profileLayer := func() profilepkg.ActiveLayer {
+		return profilepkg.ActiveLayer{
+			ProfileName:     "growth",
+			ProfileID:       "profile-one",
+			Unresolved:      true,
+			OperationID:     "op_failed_rename",
+			OperationKind:   "rename",
+			OperationStatus: "failed",
+			OperationError:  "rename failed",
+		}
+	}
+
+	t.Run("Should report fallback when the unresolved layer directory is unreadable", func(t *testing.T) {
+		t.Parallel()
+		homePaths := testHomePaths(t)
+		cfg := compozyconfig.DefaultWithHome(homePaths)
+		layer := profileLayer()
+		layer.LayerDirectory = filepath.Join(homePaths.ProfilesDir, "growth")
+
+		fallback, err := applyBootRuntimeProfileWithLogger(
+			t.Context(), homePaths, unresolvedBootProfileResolver{layer: layer}, &cfg, nil,
+		)
+		if err != nil {
+			t.Fatalf("applyBootRuntimeProfileWithLogger() error = %v, want the boot to stay up", err)
+		}
+		if !fallback {
+			t.Fatal("applyBootRuntimeProfileWithLogger() fallback = false, want the global fallback")
+		}
+	})
+
+	t.Run("Should report no fallback when the unresolved layer directory applies", func(t *testing.T) {
+		t.Parallel()
+		homePaths := testHomePaths(t)
+		writeDaemonFile(
+			t,
+			filepath.Join(homePaths.ProfilesDir, "growth", compozyconfig.ConfigName),
+			"[agents.overrides.librarian]\nmodel = \"PROFILE-MODEL\"\n",
+		)
+		cfg := compozyconfig.DefaultWithHome(homePaths)
+		layer := profileLayer()
+		layer.LayerDirectory = filepath.Join(homePaths.ProfilesDir, "growth")
+
+		fallback, err := applyBootRuntimeProfileWithLogger(
+			t.Context(), homePaths, unresolvedBootProfileResolver{layer: layer}, &cfg, nil,
+		)
+		if err != nil {
+			t.Fatalf("applyBootRuntimeProfileWithLogger() error = %v", err)
+		}
+		if fallback {
+			t.Fatal("applyBootRuntimeProfileWithLogger() fallback = true, want the layer applied")
+		}
+		override, ok := cfg.Agents.Overrides["librarian"]
+		if !ok || override.Model != "PROFILE-MODEL" {
+			t.Fatalf("boot librarian override = %#v, want the profile layer value", override)
+		}
+	})
+
+	t.Run("Should carry the boot snapshot and fallback decision into settings", func(t *testing.T) {
+		t.Parallel()
+		homePaths := testHomePaths(t)
+		state := &bootState{
+			cfg:                  compozyconfig.DefaultWithHome(homePaths),
+			profileLayerFallback: true,
+		}
+		snapshot := bootProfileStateForSettings(state)
+		if snapshot == nil || !snapshot.Fallback {
+			t.Fatalf("bootProfileStateForSettings() = %#v, want the fallback snapshot", snapshot)
+		}
+		if bootProfileStateForSettings(nil) != nil {
+			t.Fatal("bootProfileStateForSettings(nil) != nil")
+		}
+	})
 }
 
 // reserveUnreadableProfile records a reservation whose journaled step takes the profile's

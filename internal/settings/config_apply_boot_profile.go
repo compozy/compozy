@@ -9,27 +9,23 @@ import (
 	profilepkg "github.com/compozy/compozy/internal/profile"
 )
 
+// BootProfileState carries the config the daemon applied at boot and the fallback decision
+// it made when an unresolved profile layer could not be applied. Settings initialization
+// preserves the boot snapshot when the boot chose the global fallback.
+type BootProfileState struct {
+	Config   compozyconfig.Config
+	Fallback bool
+}
+
 // ensureBootActiveConfigState prepares the boot snapshot the way the boot does: an
 // unresolved profile layer leaves the boot running with the global layer. It returns the
 // layer it resolved so the boot reload reads the same layer directory the snapshot carries.
 func (s *service) ensureBootActiveConfigState(
 	ctx context.Context,
 ) (activeSnapshot, profilepkg.ActiveLayer, error) {
-	layer, err := s.bootProfileLayer(ctx)
-	if err != nil {
-		return activeSnapshot{}, profilepkg.ActiveLayer{}, err
-	}
-	s.activeConfig.mu.Lock()
-	defer s.activeConfig.mu.Unlock()
-	if s.activeConfig.initialized && s.activeConfig.profileName == layer.ProfileName {
-		return s.activeConfigSnapshotLocked(), layer, nil
-	}
-	if !s.activeConfig.initialized {
-		snapshot, initErr := s.initializeActiveConfigLocked(ctx, layer)
-		return snapshot, layer, initErr
-	}
-	snapshot, switchErr := s.switchActiveProfileLocked(ctx, layer)
-	return snapshot, layer, switchErr
+	return s.ensureProfileConfigStateWithLayer(
+		ctx, s.bootProfileLayer, s.bootDesiredStateForProfile, s.bootProfileView,
+	)
 }
 
 // bootProfileLayer resolves the active profile for the boot. An unresolved layer is not an

@@ -48,6 +48,28 @@ func (s *service) desiredStateForProfile(
 	ctx context.Context,
 	layer profilepkg.ActiveLayer,
 ) (desiredConfigState, error) {
+	return s.desiredStateWithProfileView(ctx, layer, s.profileView)
+}
+
+// bootDesiredStateForProfile loads the desired snapshot the boot reconciliation compares
+// against, using the layer and fallback the daemon actually applied at boot.
+func (s *service) bootDesiredStateForProfile(
+	ctx context.Context,
+	layer profilepkg.ActiveLayer,
+) (desiredConfigState, error) {
+	return s.desiredStateWithProfileView(ctx, layer, s.bootProfileView)
+}
+
+func (s *service) desiredStateWithProfileView(
+	ctx context.Context,
+	layer profilepkg.ActiveLayer,
+	viewProfile profileViewBuilder,
+) (desiredConfigState, error) {
+	if ctx != nil {
+		if err := ctx.Err(); err != nil {
+			return desiredConfigState{}, fmt.Errorf("settings: load desired config: %w", err)
+		}
+	}
 	global, err := compozyconfig.LoadForHome(s.homePaths)
 	if err != nil {
 		return desiredConfigState{}, fmt.Errorf("settings: load desired config: %w", err)
@@ -56,7 +78,7 @@ func (s *service) desiredStateForProfile(
 	if err != nil {
 		return desiredConfigState{}, err
 	}
-	view, err := s.bootProfileView(ctx, &global, layer)
+	view, err := viewProfile(ctx, &global, layer)
 	if err != nil {
 		return desiredConfigState{}, err
 	}
@@ -115,11 +137,29 @@ func (s *service) activeProfileLayer(ctx context.Context) (profilepkg.ActiveLaye
 // bootProfileView overlays the layer an unresolved profile still owns. The boot applied
 // that layer from the directory the journaled step names, so the settings read uses the
 // same directory: the reconciled snapshot matches the config the daemon runs.
+//
+// When the boot chose to preserve the global configuration because the journaled directory
+// could not be read or validated, settings initialization preserves the actual boot snapshot
+// instead of failing startup: the operator's recovery path needs a running daemon. A
+// canceled boot still returns its context error, and a readable layer whose application
+// fails still returns that failure rather than a silent global fallback.
 func (s *service) bootProfileView(
 	ctx context.Context,
 	base *compozyconfig.Config,
 	layer profilepkg.ActiveLayer,
 ) (compozyconfig.Config, error) {
+	if s.bootProfile != nil && s.bootProfile.Fallback {
+		if ctx != nil {
+			if err := ctx.Err(); err != nil {
+				return compozyconfig.Config{}, fmt.Errorf("settings: apply active profile: %w", err)
+			}
+		}
+		snapshot := compozyconfig.CloneConfig(&s.bootProfile.Config)
+		if err := snapshot.Validate(); err != nil {
+			return compozyconfig.Config{}, fmt.Errorf("settings: validate boot profile config: %w", err)
+		}
+		return snapshot, nil
+	}
 	if !layer.Unresolved {
 		return s.profileView(ctx, base, layer)
 	}
@@ -139,13 +179,13 @@ func (s *service) bootProfileView(
 
 // activeLayerFromState rebuilds the resolved layer of an active snapshot.
 //
-// The snapshot only carries the profile's name, and it only exists because the read that
-// produced it resolved the layer successfully: an unresolved layer fails the read before
-// any snapshot is published or reused. The mutation paths therefore read the layer of the
-// profile the snapshot names.
+// The snapshot only carries the profile's name and identity, and it only exists because the
+// read that produced it resolved the layer successfully: an unresolved layer fails the read
+// before any snapshot is published or reused. The mutation paths therefore read the layer
+// of the profile the snapshot names.
 func activeLayerFromState(state *activeSnapshot) profilepkg.ActiveLayer {
 	if state == nil {
 		return profilepkg.ActiveLayer{}
 	}
-	return profilepkg.ActiveLayer{ProfileName: state.profileName}
+	return profilepkg.ActiveLayer{ProfileName: state.profileName, ProfileID: state.profileID}
 }

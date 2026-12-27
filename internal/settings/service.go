@@ -245,6 +245,7 @@ type Dependencies struct {
 	ProviderSecrets             ProviderSecretStore
 	EventSummaries              store.EventSummaryStore
 	ApplyRecords                ApplyRecordStore
+	BootProfile                 *BootProfileState
 	RestartActionAvailable      bool
 	LogTailAvailable            bool
 	CommandLookPath             func(string) (string, error)
@@ -293,6 +294,7 @@ type service struct {
 	providerSecrets             ProviderSecretStore
 	eventSummaries              store.EventSummaryStore
 	applyRecords                ApplyRecordStore
+	bootProfile                 *BootProfileState
 	activeConfig                activeConfigState
 	attentionMu                 sync.RWMutex
 	applyMu                     sync.Mutex
@@ -336,6 +338,12 @@ func NewService(homePaths compozyconfig.HomePaths, deps Dependencies) (Service, 
 	if mcpDefinitionWriter == nil {
 		mcpDefinitionWriter = writeMCPDefinition
 	}
+	var bootProfile *BootProfileState
+	if deps.BootProfile != nil {
+		cloned := *deps.BootProfile
+		cloned.Config = compozyconfig.CloneConfig(&cloned.Config)
+		bootProfile = &cloned
+	}
 
 	return &service{
 		runtimeMCP:                  deps.RuntimeMCPInventory,
@@ -367,6 +375,7 @@ func NewService(homePaths compozyconfig.HomePaths, deps Dependencies) (Service, 
 		providerSecrets:             deps.ProviderSecrets,
 		eventSummaries:              deps.EventSummaries,
 		applyRecords:                deps.ApplyRecords,
+		bootProfile:                 bootProfile,
 		restartActionAvailable:      deps.RestartActionAvailable,
 		logTailAvailable:            deps.LogTailAvailable,
 		commandLookPath:             commandLookPath,

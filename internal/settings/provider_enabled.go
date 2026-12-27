@@ -286,9 +286,11 @@ func reloadEnabledProjectionIDs(state *activeSnapshot, desired *desiredConfigSta
 }
 
 // reloadWithEnabledProjection splits a restart-required reload (B-008): the changed
-// providers.*.enabled values apply live while every other path stays pending. An invalid
-// projection is skipped with a warning, and a projection that changes nothing is skipped
-// silently; either way the whole reload stays pending.
+// providers.*.enabled values apply live, and the remaining live global edits of the same
+// reload are composed over that projection so one live edit never hides another. Every
+// restart-required change and profile-only difference stays pending. An invalid projection
+// is skipped with a warning, and a projection that changes nothing is skipped silently;
+// either way the whole reload stays pending.
 //
 // A projection that fails validation is a partial configuration, so it warns instead of
 // failing the whole reload. A projection that cannot be built at all — an unreadable profile
@@ -298,6 +300,7 @@ func (s *service) reloadWithEnabledProjection(
 	state *activeSnapshot,
 	desired *desiredConfigState,
 	providerIDs []string,
+	livePaths []string,
 ) (ApplyResult, []string, bool, error) {
 	projection, err := s.projectedActiveProjection(
 		ctx,
@@ -332,6 +335,16 @@ func (s *service) reloadWithEnabledProjection(
 			strings.Join(providerIDs, ", "), err)
 		return ApplyResult{}, []string{warning}, false, nil
 	}
+	if len(livePaths) > 0 {
+		projection, err = s.projectLiveEditsOverProjection(ctx, desired, &projection, livePaths)
+		if err != nil {
+			if !isProjectionValidationError(err) {
+				return ApplyResult{}, nil, false, err
+			}
+			warning := fmt.Sprintf("configuration changes were not applied live: %v", err)
+			return ApplyResult{}, []string{warning}, false, nil
+		}
+	}
 	// The split is skipped only when no layer moved: the read view, the global base and the
 	// last applied snapshot. A profile overlay can hide a global enabled change in the read
 	// view, so comparing the view alone would discard that change and leave the global base
@@ -361,6 +374,56 @@ func (s *service) reloadWithEnabledProjection(
 		RestartScope:    restartScopeForLifecycle(lifecycle.RestartRequired),
 		PartialFailures: plan.partialFailures,
 	}, nil, true, nil
+}
+
+// projectLiveEditsOverProjection composes the remaining live global edits of a reload over
+// the enabled projection. Only the live paths the global reload changed are allowed; a
+// restart-required path and a profile-only difference stay pending.
+func (s *service) projectLiveEditsOverProjection(
+	ctx context.Context,
+	desired *desiredConfigState,
+	current *activeProjection,
+	livePaths []string,
+) (activeProjection, error) {
+	if ctx != nil {
+		if err := ctx.Err(); err != nil {
+			return activeProjection{}, fmt.Errorf("settings: project active config: %w", err)
+		}
+	}
+	nextGlobal, err := projectAllowedConfig(&current.global, &desired.global, livePaths)
+	if err != nil {
+		return activeProjection{}, err
+	}
+	nextReconciled, err := projectAllowedConfig(&current.reconciled, &desired.view, livePaths)
+	if err != nil {
+		return activeProjection{}, err
+	}
+	nextView, err := projectAllowedConfig(&current.view, &desired.view, livePaths)
+	if err != nil {
+		return activeProjection{}, err
+	}
+	globalHash, err := hashConfigSnapshot(&nextGlobal)
+	if err != nil {
+		return activeProjection{}, err
+	}
+	reconciledHash, err := hashConfigSnapshot(&nextReconciled)
+	if err != nil {
+		return activeProjection{}, err
+	}
+	viewHash, err := hashConfigSnapshot(&nextView)
+	if err != nil {
+		return activeProjection{}, err
+	}
+	return activeProjection{
+		global:         nextGlobal,
+		globalHash:     globalHash,
+		reconciled:     nextReconciled,
+		reconciledHash: reconciledHash,
+		view:           nextView,
+		viewHash:       viewHash,
+		profileName:    current.profileName,
+		profileID:      current.profileID,
+	}, nil
 }
 
 func (s *service) providerItemByName(ctx context.Context, providerID string) (ProviderItem, error) {

@@ -58,6 +58,66 @@ func TestActiveProfileLayerReportsUnresolvedLayer(t *testing.T) {
 		}
 	})
 
+	t.Run(
+		"Should report the destination directory when the rename step completed but the operation failed",
+		func(t *testing.T) {
+			t.Parallel()
+
+			manager, database, home := newTestManager(t)
+			ctx := t.Context()
+
+			created, err := manager.Create(ctx, CreateInput{Name: "growth"})
+			if err != nil {
+				t.Fatalf("Create() error = %v", err)
+			}
+			if err := manager.PutSelection(ctx, Selection{
+				Lens: SelectionLensGlobal, ProfileID: created.ID,
+			}); err != nil {
+				t.Fatalf("PutSelection() error = %v", err)
+			}
+			plan, err := manager.PrepareRename(ctx, created.Name, "expansion")
+			if err != nil {
+				t.Fatalf("PrepareRename() error = %v", err)
+			}
+			if _, err := manager.Rename(ctx, created.Name, RenameOptions{
+				NewName: "expansion", PlanRevision: plan.Revision, Repos: RepoChoice{None: true},
+			}); err != nil {
+				t.Fatalf("Rename() error = %v", err)
+			}
+			// The move finished and the rename step is done, but writing the operation
+			// completion failed, so the operation stays failed and unresolved.
+			now := formatTimestamp(time.Now())
+			if _, err := database.DB().ExecContext(ctx, `
+			UPDATE profile_lifecycle_ops SET status = 'failed', completed_at = NULL,
+				error_code = 'profile_finalize_failed', error_message = 'finalize failed', updated_at = ?
+			WHERE profile_id = ? AND kind = 'rename'`, now, created.ID); err != nil {
+				t.Fatalf("fail background lifecycle operation error = %v", err)
+			}
+
+			layer, err := manager.ActiveProfileLayer(ctx)
+			if err != nil {
+				t.Fatalf("ActiveProfileLayer() error = %v", err)
+			}
+			if !layer.Unresolved {
+				t.Fatal("ActiveProfileLayer().Unresolved = false, want the failed operation reported")
+			}
+			if layer.ProfileName != "expansion" {
+				t.Fatalf("ActiveProfileLayer().ProfileName = %q, want expansion", layer.ProfileName)
+			}
+			want := filepath.Join(home.ProfilesDir, "expansion")
+			if layer.LayerDirectory != want {
+				t.Fatalf(
+					"ActiveProfileLayer().LayerDirectory = %q, want the renamed destination %q",
+					layer.LayerDirectory,
+					want,
+				)
+			}
+			if status := lifecycleOperationStatus(t, database, created.ID); status != opStatusFailed {
+				t.Fatalf("lifecycle operation status = %q, want %q", status, opStatusFailed)
+			}
+		},
+	)
+
 	t.Run("Should report the layer as unresolved when the rename did not move the directory", func(t *testing.T) {
 		t.Parallel()
 

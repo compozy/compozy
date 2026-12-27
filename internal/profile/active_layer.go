@@ -132,20 +132,24 @@ func (m *Manager) rememberedLayerReadable(
 	op LifecycleOp,
 	profileName string,
 ) (bool, string, error) {
-	steps, err := m.pendingSteps(ctx, op.ID)
+	allSteps, err := m.operationSteps(ctx, op.ID)
 	if err != nil {
 		return false, "", err
 	}
-	// The journaled step of a rename names the directory the layer leaves from. That
-	// directory is where the layer still lives while the step is unfinished.
-	directory := renameStepSource(steps)
+	// The journaled step of a rename names the directory the layer leaves from, or the
+	// destination when the move already completed. The layer's location is read from the
+	// whole journal, including a completed step whose finalization failed afterwards.
+	directory := renameStepSource(allSteps)
 	if op.Status == opStatusFailed {
 		// A failed operation needs an explicit retry. Until the operator retries it, the
 		// profile's layer cannot be trusted: the database and the directory disagree about
-		// where the profile lives.
+		// where the profile lives. Locating the layer never completes the operation.
 		return false, directory, nil
 	}
-	for _, step := range steps {
+	for _, step := range allSteps {
+		if step.Status == opStatusDone {
+			continue
+		}
 		switch step.Action {
 		case stepRenameProfile:
 			// The layer moves to the new name only when the step completes, but the step
@@ -179,22 +183,30 @@ func (m *Manager) rememberedLayerReadable(
 
 // renameStepSource names the directory the renamed layer actually lives at.
 //
-// The rename step moves the directory before it rewrites the secret references, so an
-// unfinished step may already carry the layer at the new path. The source is only the
-// layer's home when the old path still exists.
+// A completed step already moved the layer to its destination. The rename step moves the
+// directory before it rewrites the secret references, so an unfinished step may already
+// carry the layer at the new path too. The source is only the layer's home when the old
+// path still exists.
 func renameStepSource(steps []lifecycleStep) string {
 	for _, step := range steps {
 		if step.Action != stepRenameProfile {
 			continue
 		}
 		source := strings.TrimSpace(step.PathOld)
+		destination := strings.TrimSpace(step.PathNew)
+		if step.Status == opStatusDone {
+			if destination != "" {
+				return destination
+			}
+			return source
+		}
 		if source == "" {
 			continue
 		}
 		if _, err := os.Stat(source); err == nil {
 			return source
 		}
-		if destination := strings.TrimSpace(step.PathNew); destination != "" {
+		if destination != "" {
 			if _, err := os.Stat(destination); err == nil {
 				return destination
 			}

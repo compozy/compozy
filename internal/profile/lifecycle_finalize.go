@@ -146,11 +146,15 @@ func (m *Manager) finalizeOperationSteps(ctx context.Context, opID string, recov
 	return nil
 }
 
-func (m *Manager) pendingSteps(ctx context.Context, opID string) (steps []lifecycleStep, err error) {
+// operationSteps returns every journaled step of one operation, including the completed
+// steps. The layer resolution needs the completed rename step: a finalization that failed
+// after the directory move leaves the step done and the operation failed, and the layer
+// lives at the step's destination.
+func (m *Manager) operationSteps(ctx context.Context, opID string) (steps []lifecycleStep, err error) {
 	rows, err := m.store.ReadDB().QueryContext(
 		ctx,
 		`SELECT seq, action, COALESCE(path_old, ''), COALESCE(path_new, ''), status
-		 FROM profile_lifecycle_op_steps WHERE op_id = ? AND status <> 'done' ORDER BY seq`,
+		 FROM profile_lifecycle_op_steps WHERE op_id = ? ORDER BY seq`,
 		opID,
 	)
 	if err != nil {
@@ -169,6 +173,20 @@ func (m *Manager) pendingSteps(ctx context.Context, opID string) (steps []lifecy
 		steps = append(steps, step)
 	}
 	return steps, rows.Err()
+}
+
+func (m *Manager) pendingSteps(ctx context.Context, opID string) ([]lifecycleStep, error) {
+	steps, err := m.operationSteps(ctx, opID)
+	if err != nil {
+		return nil, err
+	}
+	pending := make([]lifecycleStep, 0, len(steps))
+	for _, step := range steps {
+		if step.Status != opStatusDone {
+			pending = append(pending, step)
+		}
+	}
+	return pending, nil
 }
 
 func (m *Manager) executeStep(ctx context.Context, opID string, step lifecycleStep) error {

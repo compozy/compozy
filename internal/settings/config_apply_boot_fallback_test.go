@@ -1,0 +1,178 @@
+package settings
+
+import (
+	"context"
+	"errors"
+	"path/filepath"
+	"testing"
+
+	compozyconfig "github.com/compozy/compozy/internal/config"
+	profilepkg "github.com/compozy/compozy/internal/profile"
+)
+
+func loadBootProfileState(t *testing.T, homePaths compozyconfig.HomePaths, fallback bool) *BootProfileState {
+	t.Helper()
+	cfg, err := compozyconfig.LoadForHome(homePaths)
+	if err != nil {
+		t.Fatalf("LoadForHome() error = %v", err)
+	}
+	return &BootProfileState{Config: cfg, Fallback: fallback}
+}
+
+// Invariant: the boot reconciliation must not fail startup when the boot already chose the
+// global fallback for an unresolved profile layer that could not be read or validated. The
+// operator's only recovery needs a running daemon. Regular settings reads and canceled boots
+// still fail, and a readable layer whose application fails still reports its error. Owner:
+// Settings boot profile layer; canonical suite: config_apply_boot_fallback_test.go.
+func TestBootReloadPreservesBootFallbackForUnresolvedLayer(t *testing.T) {
+	t.Parallel()
+
+	t.Run("Should preserve the boot snapshot when the journaled directory is unreadable", func(t *testing.T) {
+		t.Parallel()
+		homePaths := testHomePaths(t)
+		writeFile(t, homePaths.ConfigFile, baseSettingsConfig())
+		resolver := &activeProfileStub{}
+		resolver.setLayer(profilepkg.ActiveLayer{
+			ProfileName:     "pv1",
+			ProfileID:       "profile-one",
+			Unresolved:      true,
+			OperationID:     "op_failed_rename",
+			OperationKind:   "rename",
+			OperationStatus: "failed",
+			OperationError:  "rename failed",
+			LayerDirectory:  filepath.Join(homePaths.ProfilesDir, "missing"),
+		})
+		service := testService(t, homePaths, Dependencies{
+			ActiveProfileResolver: resolver,
+			BootProfile:           loadBootProfileState(t, homePaths, true),
+		}).(*service)
+
+		result, err := service.BootReload(t.Context())
+		if err != nil {
+			t.Fatalf("BootReload() error = %v, want the boot fallback preserved", err)
+		}
+		if !result.Applied {
+			t.Fatalf("BootReload() = %#v, want the reconciled global snapshot", result)
+		}
+		state, _, err := service.ensureBootActiveConfigState(t.Context())
+		if err != nil {
+			t.Fatalf("ensureBootActiveConfigState() error = %v", err)
+		}
+		if got, want := state.config.Defaults.Agent, "writer"; got != want {
+			t.Fatalf("boot active agent = %q, want the global fallback %q", got, want)
+		}
+		if _, err := service.ActiveConfig(t.Context()); !errors.Is(err, profilepkg.ErrLayerUnresolved) {
+			t.Fatalf("ActiveConfig() error = %v, want regular reads to keep failing", err)
+		}
+	})
+
+	t.Run("Should preserve the boot snapshot when the journaled layer does not validate", func(t *testing.T) {
+		t.Parallel()
+		homePaths := testHomePaths(t)
+		writeFile(t, homePaths.ConfigFile, baseSettingsConfig())
+		profileDir := filepath.Join(homePaths.ProfilesDir, "pv1")
+		writeFile(t, filepath.Join(profileDir, compozyconfig.ConfigName), `
+[http]
+port = 9002
+`)
+		resolver := &activeProfileStub{}
+		resolver.setLayer(profilepkg.ActiveLayer{
+			ProfileName:     "pv1",
+			ProfileID:       "profile-one",
+			Unresolved:      true,
+			OperationID:     "op_failed_rename",
+			OperationKind:   "rename",
+			OperationStatus: "failed",
+			OperationError:  "rename failed",
+			LayerDirectory:  profileDir,
+		})
+		service := testService(t, homePaths, Dependencies{
+			ActiveProfileResolver: resolver,
+			BootProfile:           loadBootProfileState(t, homePaths, true),
+		}).(*service)
+
+		if _, err := service.BootReload(t.Context()); err != nil {
+			t.Fatalf("BootReload() error = %v, want the boot fallback preserved", err)
+		}
+		state, _, err := service.ensureBootActiveConfigState(t.Context())
+		if err != nil {
+			t.Fatalf("ensureBootActiveConfigState() error = %v", err)
+		}
+		if got, want := state.config.Defaults.Agent, "writer"; got != want {
+			t.Fatalf("boot active agent = %q, want the global fallback %q", got, want)
+		}
+	})
+
+	t.Run("Should return the cancellation error for a canceled boot", func(t *testing.T) {
+		t.Parallel()
+		homePaths := testHomePaths(t)
+		writeFile(t, homePaths.ConfigFile, baseSettingsConfig())
+		resolver := &activeProfileStub{}
+		resolver.setLayer(profilepkg.ActiveLayer{
+			ProfileName:     "pv1",
+			ProfileID:       "profile-one",
+			Unresolved:      true,
+			OperationID:     "op_failed_rename",
+			OperationKind:   "rename",
+			OperationStatus: "failed",
+			OperationError:  "rename failed",
+			LayerDirectory:  filepath.Join(homePaths.ProfilesDir, "missing"),
+		})
+		service := testService(t, homePaths, Dependencies{
+			ActiveProfileResolver: resolver,
+			BootProfile:           loadBootProfileState(t, homePaths, true),
+		})
+		canceledCtx, cancel := context.WithCancel(t.Context())
+		cancel()
+
+		if _, err := service.BootReload(canceledCtx); !errors.Is(err, context.Canceled) {
+			t.Fatalf("BootReload(canceled) error = %v, want context.Canceled", err)
+		}
+	})
+
+	for _, tc := range []struct {
+		name       string
+		unresolved bool
+	}{
+		{name: "Should keep the error when a resolved profile layer fails to apply"},
+		{
+			name:       "Should keep the error when a readable unresolved layer fails to apply",
+			unresolved: true,
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			homePaths := testHomePaths(t)
+			writeFile(t, homePaths.ConfigFile, baseSettingsConfig())
+			profileDir := filepath.Join(homePaths.ProfilesDir, "pv1")
+			writeFile(t, filepath.Join(profileDir, compozyconfig.ConfigName), `
+[http]
+port = 9002
+`)
+			resolver := &activeProfileStub{}
+			layer := profilepkg.ActiveLayer{ProfileName: "pv1", ProfileID: "profile-one"}
+			if tc.unresolved {
+				layer.Unresolved = true
+				layer.OperationID = "op_failed_rename"
+				layer.OperationKind = "rename"
+				layer.OperationStatus = "failed"
+				layer.OperationError = "rename failed"
+				layer.LayerDirectory = profileDir
+			}
+			resolver.setLayer(layer)
+			service := testService(t, homePaths, Dependencies{
+				ActiveProfileResolver: resolver,
+				BootProfile:           loadBootProfileState(t, homePaths, false),
+			})
+
+			_, err := service.BootReload(t.Context())
+			if err == nil {
+				t.Fatal("BootReload() error = nil, want the readable layer failure preserved")
+			}
+			validation, ok := errors.AsType[compozyconfig.ValidationError](err)
+			if !ok || validation.Code != "profile_config_key_denied" {
+				t.Fatalf("BootReload() error = %v, want the profile layer validation failure", err)
+			}
+		})
+	}
+}

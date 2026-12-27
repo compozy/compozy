@@ -7,6 +7,7 @@ import (
 	"strings"
 	"time"
 
+	compozyconfig "github.com/compozy/compozy/internal/config"
 	profilepkg "github.com/compozy/compozy/internal/profile"
 	settingspkg "github.com/compozy/compozy/internal/settings"
 )
@@ -61,6 +62,7 @@ func (d *Daemon) bootSettings(ctx context.Context, state *bootState, cleanup *bo
 		ProviderSecrets:        settingsProviderVaultDependency(state.providerVault),
 		EventSummaries:         state.registry,
 		ApplyRecords:           applyRecords,
+		BootProfile:            bootProfileStateForSettings(state),
 		RestartActionAvailable: true,
 		LogTailAvailable:       strings.TrimSpace(d.homePaths.LogFile) != "",
 	})
@@ -101,6 +103,19 @@ func settingsActiveProfileResolver(profiles *profilepkg.Manager) settingspkg.Act
 		return nil
 	}
 	return profiles
+}
+
+// bootProfileStateForSettings carries the config the boot actually applied and the fallback
+// decision into settings initialization, so BootReload preserves the boot snapshot when the
+// unresolved profile layer fell back to the global config.
+func bootProfileStateForSettings(state *bootState) *settingspkg.BootProfileState {
+	if state == nil {
+		return nil
+	}
+	return &settingspkg.BootProfileState{
+		Config:   compozyconfig.CloneConfig(&state.cfg),
+		Fallback: state.profileLayerFallback,
+	}
 }
 
 func settingsApplyRecords(registry Registry) settingspkg.ApplyRecordStore {
