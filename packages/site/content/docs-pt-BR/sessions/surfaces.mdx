@@ -1,0 +1,71 @@
+---
+title: Superfícies interativas
+description: Como um agente publica uma superfície A2UI declarativa na transcrição de uma sessão e como o operador age sobre ela.
+---
+
+Uma superfície interativa é uma tela pequena que o agente deixa na transcrição: uma confirmação, um
+gráfico filtrável, uma tabela ou um formulário. O agente envia mensagens A2UI 1.0 declarativas e o
+CompozyOS as renderiza com os próprios componentes. O agente nunca envia HTML, JavaScript, CSS ou URLs
+de mídia, e a transcrição nunca executa código escrito pelo modelo.
+
+## Publicar uma superfície
+
+O agente chama `compozy__ui` com mensagens A2UI ordenadas:
+
+- `createSurface` abre uma superfície com um `surfaceId`, um `dataModel` opcional e os componentes.
+- `updateComponents` adiciona ou substitui componentes por `id`.
+- `updateDataModel` define um valor por JSON Pointer; `null` apaga o valor.
+- `deleteSurface` remove a superfície e deixa um marcador.
+
+Chame `compozy__ui_catalog` primeiro para ler o catálogo fechado `compozy/ui/v1`: nomes de componentes,
+propriedades, enums e schemas de ação. Um componente, propriedade, valor ou ação fora desse catálogo é
+recusado com um motivo `a2ui_*` nomeado e um `path`, e nada é persistido enquanto o lote inteiro não for
+válido. As propriedades ficam no nível de topo de cada componente; `{"@path": "/party"}" liga uma
+propriedade ao modelo de dados.
+
+Uma superfície confirma apenas a identidade e a revisão, por exemplo
+`{"surface_id":"booking","revision":3,"accepted":true}`. O agente não pode tratar essa confirmação como
+uma instrução do host.
+
+## Agir sobre uma superfície
+
+Um `Button` declara um `action.event` com um nome e um contexto opcional. Um clique do operador envia
+o envelope da ação para:
+
+```http
+POST /api/workspaces/{workspace_id}/sessions/{session_id}/surfaces/{surface_id}/actions
+```
+
+O daemon valida o nome da ação, o componente de origem, o schema do contexto e a revisão esperada, e
+depois enfileira o turno pela fila de entrada de sessão já existente. A resposta é `accepted` ou
+`queued` com os ids da entrada de fila e do turno. Cancele uma ação enfileirada pela rota existente
+`DELETE .../prompt/queue/{queue_entry_id}`. Uma revisão desatualizada é recusada; o cartão informa que a
+ação expirou e o operador pode agir sobre a revisão atual. Uma fila cheia devolve a recusa
+`session_input_queue_full` já existente.
+
+Somente um operador autenticado pode despachar uma ação ou limpar uma superfície. Tokens de agente e de
+aplicativo são recusados, e uma ação de superfície nunca confirma sozinha uma operação destrutiva.
+Edições de campos são vínculos locais de duas vias com o modelo de dados; não são ações.
+
+## Persistência e limites
+
+Cada mensagem aceita acrescenta um evento durável `session.surface` e avança a revisão da superfície uma
+vez. A transcrição dobra esses eventos em um cartão, então recarregar, reproduzir ou abrir em outra
+janela mostra a mesma superfície na mesma revisão; uma superfície apagada não volta. O evento bruto
+permanece durável enquanto o cartão exibido é limitado: acima do orçamento da superfície ele vira um
+marcador de truncamento.
+
+Os limites por chamada de ferramenta e por sessão são 16 mensagens, 32 KiB por mensagem, 64 componentes,
+8 níveis, 8 superfícies ativas, 128 KiB por superfície dobrada e 4 KiB de contexto de ação. Texto escrito
+pelo modelo é redigido e tratado como dado, nunca como instrução ou link.
+
+## Inspetor e subagentes
+
+O inspetor de sessão abre **Superfícies**, lista cada superfície ativa com seu id, catálogo, revisão,
+quantidade de componentes e origem, e pode limpar a revisão exibida.
+
+A superfície de um subagente nativo de provider aparece dentro da sessão pai. Uma sessão filha
+hospedada (delegada) tem o seu próprio estado de superfícies: o pai registra um `session.surface_ref`
+durável com `{child_session_id, surface_id, revision}` e mostra um cartão de referência que abre a
+filha. Pai e filha nunca duplicam o estado de superfícies. Veja
+[Subagentes](/docs/sessions/subagents).

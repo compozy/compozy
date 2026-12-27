@@ -82,6 +82,7 @@ granted through agent definitions or inspected through `compozy toolsets info`.
 | `compozy__mcp`               | MCP server probe/status diagnostics without login or logout tool calls.                                                                                |
 | `compozy__mcp_auth`          | Redacted MCP OAuth status for configured servers.                                                                                                      |
 | `compozy__clarify`           | Ask up to 20 questions together. Wait by default or use `nonblocking` to continue independent work.                                                    |
+| `compozy__ui`                | Publish a declarative A2UI surface into the session transcript and read the closed component catalog.                                                  |
 
 Toolsets expose current canonical tool IDs only. `compozy__session_compact` (risk `mutating`, input
 `{session_id}`, **experimental**) asks the agent of an idle session in the caller's workspace to

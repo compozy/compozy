@@ -72,6 +72,7 @@ O CompozyOS agrupa os recursos do runtime pelo subsistema responsável. Os conju
 | `compozy__mcp`               | Verificações e diagnósticos de status de servidores MCP, sem chamadas de login ou saída da conta.                                                                                  |
 | `compozy__mcp_auth`          | Status do OAuth MCP com dados sensíveis ocultos para servidores configurados.                                                                                                      |
 | `compozy__clarify`           | Faça até 20 perguntas de uma vez. Por padrão, o agente aguarda. Use `nonblocking` para continuar tarefas independentes.                                                            |
+| `compozy__ui`                | Publica uma superfície A2UI declarativa na transcrição da sessão e lê o catálogo fechado de componentes.                                                                           |
 
 Os conjuntos só disponibilizam IDs canônicos atuais. `compozy__session_compact` (risco `mutating`, entrada `{session_id}`, **experimental**) solicita ao agente de uma sessão ociosa no workspace de quem fez a chamada que compacte o próprio contexto. A ferramenta usa o comando anunciado pelo agente e depende de um contrato externo instável. Se a sessão estiver ocupada ou o agente não anunciar um comando de compactação, a ferramenta retorna o código de erro estruturado `session_busy` ou `compaction_unsupported`. Consulte [Compactação de sessão](/docs/sessions/compaction#native-tool).
 

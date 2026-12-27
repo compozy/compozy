@@ -759,7 +759,7 @@
     "Revoke access": "Revogar o acesso",
     "Start device registration": "Iniciar o registro de um dispositivo",
     "Record a local batch of Web timings or desktop process samples": "Registrar um lote local de tempos da Web ou amostras de processos do desktop",
-  "List live session surfaces": "Listar as superfícies ativas da sessão",
-  "Queue an authenticated A2UI surface action as the next session prompt": "Enfileirar uma ação de superfície A2UI autenticada como o próximo prompt da sessão",
-  "Clear a live session surface": "Limpar uma superfície ativa da sessão"
+    "List live session surfaces": "Listar as superfícies ativas da sessão",
+    "Queue an authenticated A2UI surface action as the next session prompt": "Enfileirar uma ação de superfície A2UI autenticada como o próximo prompt da sessão",
+    "Clear a live session surface": "Limpar uma superfície ativa da sessão"
 }
