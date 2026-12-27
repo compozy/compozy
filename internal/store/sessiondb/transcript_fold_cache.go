@@ -203,10 +203,12 @@ func (s *SessionDB) prepareFoldedEntry(
 	}
 	fold, ok := cached.fold.(*transcript.EntryFold)
 	useDecoded := len(addedDecoded) == len(added)
-	if ok && fold != nil {
-		// A reused assistant fold may miss a permission refusal: the receipt can be
-		// assigned to another entry, so the stored outcomes are read again before
-		// a later result overwrites the saved refusal.
+	if ok && fold != nil && cached.verifiedThrough != nextSequence-1 {
+		// Another handle wrote to this entry since the fold was verified, so it may
+		// miss a permission refusal: the receipt can be assigned to another entry.
+		// The stored outcomes are read again before a later result overwrites the
+		// saved refusal. A verified fold keeps its decisions: the scan would repeat
+		// on every append of a growing turn.
 		decisions = append(decisions, s.storedToolDecisions(ctx, tx, identity)...)
 	}
 	if !ok || fold == nil {

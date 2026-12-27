@@ -138,6 +138,27 @@ func TestApplyBatchRecreateAfterDeleteResumesRevision(t *testing.T) {
 	}
 }
 
+// TestValidationAcceptsOrdinaryContentNames covers names the protocol reserves elsewhere.
+//
+// Invariant: a data model or an action schema may carry a name the protocol reserves,
+// such as "theme". The exclusion applies to the protocol position only.
+// Owner: A2UI message validation; canonical suite: validate_test.go.
+func TestValidationAcceptsOrdinaryContentNames(t *testing.T) {
+	t.Parallel()
+
+	validator, err := NewValidator()
+	if err != nil {
+		t.Fatalf("NewValidator() error = %v", err)
+	}
+	raw := json.RawMessage(
+		`{"version":"1.0","createSurface":{"surfaceId":"s1","dataModel":{"theme":"dark"},` +
+			`"components":[{"id":"root","component":"Column","children":[]}]}}`,
+	)
+	if _, _, err := validator.Validate(raw); err != nil {
+		t.Fatalf("Validate(theme in the data model) error = %v, want the content accepted", err)
+	}
+}
+
 func TestValidationReasons(t *testing.T) {
 	t.Parallel()
 	validator := mustValidator(t)

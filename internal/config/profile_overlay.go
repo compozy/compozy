@@ -78,6 +78,11 @@ func loadProfileConfigOverlayBytes(contents []byte, source string) (configOverla
 		denied := profileOverlayPathError(sessionSpawnSegments)
 		return configOverlay{}, fmt.Errorf("profile config %q: %w", source, denied)
 	}
+	// The same holds for the surface replay bound, which is global-only.
+	if overlay.Session.Surface != (sessionSurfaceOverlay{}) {
+		denied := profileOverlayPathError(sessionSurfaceConfigSegments)
+		return configOverlay{}, fmt.Errorf("profile config %q: %w", source, denied)
+	}
 	if overlay.Remote.Push.Enabled != nil || overlay.Remote.Push.Preview != nil {
 		denied := profileOverlayPathError(remotePushSegments)
 		return configOverlay{}, fmt.Errorf("profile config %q: %w", source, denied)

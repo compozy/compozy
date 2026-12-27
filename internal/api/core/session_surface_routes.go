@@ -37,6 +37,13 @@ func (h *BaseHandlers) ListSessionSurfaces(c *gin.Context) {
 	if !ok {
 		return
 	}
+	// The inventory names the surfaces, their revisions and their origin, so only an
+	// authenticated human operator reads it: an app token or an agent never may.
+	caller, err := h.PromptCallerForWorkspace(c, c.Param("workspace_id"))
+	if err != nil || !h.surfaceOperatorCaller(caller) {
+		h.respondError(c, http.StatusForbidden, errors.New("only an authenticated operator may list surfaces"))
+		return
+	}
 	inspector, ok := h.Sessions.(surfaceInspector)
 	if !ok {
 		h.respondError(c, http.StatusNotImplemented, errors.New("session surfaces are unavailable"))

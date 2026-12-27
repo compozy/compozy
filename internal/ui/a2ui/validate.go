@@ -207,14 +207,51 @@ func checkEnvelopeKeys(instance any) error {
 	return nil
 }
 
+// protocolExclusion reports the v1 exclusion a protocol key carries, and the two keys
+// whose presence the message reports separately. An empty name means the key is allowed.
+func protocolExclusion(key string) (excluded string, callRenderer bool, agentFunction bool) {
+	switch key {
+	case "@checks":
+		return "@checks", false, false
+	case "@call":
+		return "@call", false, false
+	case "functionCall":
+		return "functionCall", false, false
+	case "theme":
+		return "theme", false, false
+	case "callRendererFunction":
+		return "", true, false
+	case "agentFunctionResponse":
+		return "", false, true
+	default:
+		return "", false, false
+	}
+}
+
+// isProtocolKey reports whether the key names a protocol position, where the v1
+// exclusions apply. A data model, a schema property or a model value is ordinary
+// content: a name such as "theme" stays valid there.
+//
+// The component envelope is the protocol position: its props describe the surface
+// and bind the data model. The content positions are the data model itself and the
+// schemas an action declares.
+func isProtocolKey(key string) bool {
+	switch key {
+	case "dataModel", "properties", "items", "params", "context", "required":
+		return false
+	default:
+		return true
+	}
+}
+
 // rejectUnsupported reports v1 exclusions before schema validation so the agent
 // sees the product decision rather than a generic schema failure.
 func rejectUnsupported(instance any) error {
 	callRenderer := false
 	agentFunction := false
 	unsupported := ""
-	var walk func(node any, path string)
-	walk = func(node any, path string) {
+	var walk func(node any, path string, protocolPosition bool)
+	walk = func(node any, path string, protocolPosition bool) {
 		if unsupported != "" {
 			return
 		}
@@ -229,39 +266,29 @@ func rejectUnsupported(instance any) error {
 						}
 					}
 				}
-				switch key {
-				case "@checks":
-					unsupported = path + "/@checks"
-					return
-				case "@call":
-					unsupported = path + "/@call"
-					return
-				case "functionCall":
-					unsupported = path + "/functionCall"
-					return
-				case "theme":
-					unsupported = path + "/theme"
-					return
-				case "callRendererFunction":
-					callRenderer = true
-				case "agentFunctionResponse":
-					agentFunction = true
+				// The exclusions belong to the protocol positions only. A data model or a
+				// schema property named "theme" is ordinary content and stays valid.
+				if protocolPosition {
+					excluded, renderer, agent := protocolExclusion(key)
+					if excluded != "" {
+						unsupported = path + "/" + excluded
+						return
+					}
+					callRenderer = callRenderer || renderer
+					agentFunction = agentFunction || agent
 				}
-				walk(value, path+"/"+escapePointer(key))
-				if unsupported != "" {
-					return
-				}
+				walk(value, path+"/"+escapePointer(key), protocolPosition && isProtocolKey(key))
 			}
 		case []any:
 			for i, item := range typed {
-				walk(item, fmt.Sprintf("%s/%d", path, i))
+				walk(item, fmt.Sprintf("%s/%d", path, i), protocolPosition)
 				if unsupported != "" {
 					return
 				}
 			}
 		}
 	}
-	walk(instance, "")
+	walk(instance, "", true)
 	switch {
 	case unsupported != "":
 		return Errorf(

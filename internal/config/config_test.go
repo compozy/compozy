@@ -3212,6 +3212,7 @@ func TestProfileConfigOverlayRejectsMachineOnlyKeys(t *testing.T) {
 			"[tools.clarify]\ntimeout = \"5m\"\n",
 			"[client]\nrequest_timeout = \"2m\"\n",
 			"[session.surface]\nreplay_page_size = 250\n",
+			"session = { surface = { replay_page_size = 250 } }\n",
 		}
 		for _, input := range inputs {
 			_, err := loadProfileConfigOverlayBytes([]byte(input), "profile.toml")

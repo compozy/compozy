@@ -72,6 +72,13 @@ func (m *Manager) PublishSurface(ctx context.Context, batch SurfaceBatch) (Surfa
 	if err != nil {
 		return SurfacePublishResult{}, err
 	}
+	// A surface write follows the session: a moved or exported session must not keep
+	// a surface the destination never received.
+	ctx, releaseMove, err := m.guardMove(ctx, sessionID, moveWrite)
+	if err != nil {
+		return SurfacePublishResult{}, err
+	}
+	defer releaseMove()
 	ctx, release, err := m.lockSurfaces(ctx, sessionID)
 	if err != nil {
 		return SurfacePublishResult{}, err
