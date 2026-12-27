@@ -95,7 +95,10 @@ func TestSessionInfoCopiesCapabilities(t *testing.T) {
 					return acp.Caps{}
 				}
 				return acp.Caps{
-					SpeedResolution:        &speedpkg.Resolution{Requested: speedpkg.SpeedFast, Status: speedpkg.ResolutionRejected},
+					SpeedResolution: &speedpkg.Resolution{
+						Requested: speedpkg.SpeedFast,
+						Status:    speedpkg.ResolutionRejected,
+					},
 					PermissionModeDegraded: true,
 				}
 			}}),

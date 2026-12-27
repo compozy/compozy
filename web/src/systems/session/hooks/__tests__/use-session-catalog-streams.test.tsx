@@ -917,13 +917,14 @@ describe("useSessionCatalogStreams", () => {
     vi.useFakeTimers();
     const client = createQueryClient();
     const scope = { workspace_id: WORKSPACE_ID, profile: "default" };
-    const page = {
+    const listOptions = sessionCatalogPageQueryOptions(scope);
+    const page: InferDataFromTag<unknown, typeof listOptions.queryKey> = {
       sessions: [primarySessionFixture],
       page: { limit: SESSION_BOARD_PAGE_SIZE, has_more: false, next_cursor: "" },
     };
     const read = vi.fn(async () => page);
     const observer = new QueryObserver(client, {
-      ...sessionCatalogPageQueryOptions(scope),
+      ...listOptions,
       initialData: page,
       queryFn: read,
     });
