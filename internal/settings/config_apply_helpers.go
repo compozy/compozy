@@ -168,3 +168,9 @@ func cloneActiveConfig(cfg *compozyconfig.Config) compozyconfig.Config {
 	cloned.Attention = cloneAttentionConfig(cfg.Attention)
 	return cloned
 }
+
+func storedAutomationSettings(cfg *compozyconfig.Config) AutomationSettings {
+	settings := automationSettingsFromConfig(cfg)
+	settings.Timezone = cfg.Automation.Timezone
+	return settings
+}

@@ -11,7 +11,6 @@ import (
 
 	compozyconfig "github.com/compozy/compozy/internal/config"
 	compozylogger "github.com/compozy/compozy/internal/logger"
-	"github.com/compozy/compozy/internal/redact"
 	"github.com/compozy/compozy/internal/version"
 )
 
@@ -23,7 +22,6 @@ func (d *Daemon) bootConfig(state *bootState, cleanup *bootCleanup) (err error) 
 	if err := cfg.Validate(); err != nil {
 		return fmt.Errorf("daemon: validate config: %w", err)
 	}
-	redact.SnapshotEnabled(cfg.Redact.Enabled)
 	if err := compozyconfig.EnsureHomeLayout(d.homePaths); err != nil {
 		return fmt.Errorf("daemon: ensure home layout: %w", err)
 	}
@@ -66,6 +64,7 @@ func (d *Daemon) bootConfig(state *bootState, cleanup *bootCleanup) (err error) 
 	compozyconfig.RouteRetiredProviderWarnings(logger)
 	cfg.WarnRetiredProviderReferences()
 
+	state.profileFreeCfg = compozyconfig.CloneConfig(&cfg)
 	state.cfg = cfg
 	d.localComputers.Store(new(cfg.Computers))
 	state.logger = logger

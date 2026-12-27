@@ -4,11 +4,13 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
 	"reflect"
 	"slices"
 	"strings"
 
 	compozyconfig "github.com/compozy/compozy/internal/config"
+	"github.com/compozy/compozy/internal/config/lifecycle"
 )
 
 // SetProviderEnabled edits only providers.<name>.enabled in the global overlay, under the settings
@@ -44,8 +46,19 @@ func (s *service) SetProviderEnabled(
 	if err := nextConfig.Validate(); err != nil {
 		return ProviderItem{}, ApplyResult{}, unprocessableError(err)
 	}
-	projected := projectProviderEnabled(&state.config, &nextConfig, providerID)
+	projected := projectProvidersEnabled(&state.global, &nextConfig, []string{providerID})
 	if err := validateEnabledProjection(&projected); err != nil {
+		return ProviderItem{}, ApplyResult{}, unprocessableError(err)
+	}
+	reconciled := projectProvidersEnabled(&state.reconciled, &nextConfig, []string{providerID})
+	if err := validateEnabledProjection(&reconciled); err != nil {
+		return ProviderItem{}, ApplyResult{}, unprocessableError(err)
+	}
+	profileProjected, err := s.profileView(ctx, &projected, activeLayerFromState(&state))
+	if err != nil {
+		return ProviderItem{}, ApplyResult{}, unprocessableError(err)
+	}
+	if err := validateEnabledProjection(&profileProjected); err != nil {
 		return ProviderItem{}, ApplyResult{}, unprocessableError(err)
 	}
 	target, err := compozyconfig.ResolveConfigWriteTarget(s.homePaths, "", compozyconfig.WriteScopeUser, "")
@@ -54,7 +67,7 @@ func (s *service) SetProviderEnabled(
 	}
 	mutation := mutationResultAtPath(mutationResultForProvider(target.Kind(), true), target.Path())
 	fileCurrent := reflect.DeepEqual(currentConfig.Providers[providerID].Enabled, authored)
-	activeCurrent := reflect.DeepEqual(state.config.Providers[providerID].Enabled, authored)
+	activeCurrent := reflect.DeepEqual(state.global.Providers[providerID].Enabled, authored)
 	switch {
 	case fileCurrent && activeCurrent:
 		mutation.Warnings = []string{sectionsNoChangesValue}
@@ -69,12 +82,9 @@ func (s *service) SetProviderEnabled(
 			return ProviderItem{}, ApplyResult{}, err
 		}
 	}
-	apply, pending, err := s.recordProjectedMutationApply(ctx, mutation)
+	apply, err := s.recordProviderEnabledApply(ctx, mutation, []string{providerID})
 	if err != nil {
 		return ProviderItem{}, ApplyResult{}, err
-	}
-	if len(pending) > 0 {
-		reportPendingRestart(&apply)
 	}
 	item, err := s.providerItemByName(ctx, providerID)
 	if err != nil {
@@ -126,6 +136,30 @@ func writeProviderEnabled(
 
 // withProviderEnabled clones cfg with providers.<id>.enabled set to authored. An override entry
 // left with no fields is removed so the projection hashes like a config without that block.
+// projectProvidersEnabled copies only the desired enabled values of providerIDs that both the
+// active and desired configs declare; every other pending field stays pending.
+func projectProvidersEnabled(
+	active *compozyconfig.Config,
+	desired *compozyconfig.Config,
+	providerIDs []string,
+) compozyconfig.Config {
+	projected := cloneActiveConfig(active)
+	for _, providerID := range providerIDs {
+		if !providerDeclared(active, providerID) {
+			// The provider's definition is still pending; its enabled value applies with it, and an
+			// enabled-only entry would fail validation for every other toggle in the projection.
+			continue
+		}
+		if !providerDeclared(desired, providerID) {
+			// The provider's removal is still pending; it keeps its active enabled value until the
+			// removal applies, so a disabled provider never reappears enabled before restart.
+			continue
+		}
+		projected = withProviderEnabled(&projected, providerID, desired.Providers[providerID].Enabled)
+	}
+	return projected
+}
+
 func withProviderEnabled(cfg *compozyconfig.Config, providerID string, authored *bool) compozyconfig.Config {
 	projected := cloneActiveConfig(cfg)
 	if projected.Providers == nil {
@@ -141,17 +175,18 @@ func withProviderEnabled(cfg *compozyconfig.Config, providerID string, authored 
 	return projected
 }
 
-// projectProviderEnabled takes only the desired enabled value of a provider that both configs declare.
-// A provider whose definition is still pending keeps its active state.
-func projectProviderEnabled(
-	active *compozyconfig.Config,
-	desired *compozyconfig.Config,
-	providerID string,
-) compozyconfig.Config {
-	enabledPath := []string{string(CollectionProviders), providerID, sectionsEnabledKey}
-	return compozyconfig.ProjectConfig(active, desired, func(path []string) bool {
-		return slices.Equal(path, enabledPath)
-	}).Config
+// isProjectionValidationError reports whether the projection failed validation rather than
+// failing to build.
+//
+// The two kinds must not be confused: a partial configuration that does not validate is a
+// pending change the caller warns about, while an unreadable profile layer or a canceled
+// request is an operational failure that must reach the caller as an error.
+func isProjectionValidationError(err error) bool {
+	if err == nil {
+		return false
+	}
+	_, ok := errors.AsType[*projectionValidationError](err)
+	return ok
 }
 
 // validateEnabledProjection validates a partially applied active config (B-013). A default
@@ -162,6 +197,170 @@ func validateEnabledProjection(projected *compozyconfig.Config) error {
 		return &compozyconfig.ProviderDefaultDisableError{Provider: defaultErr.Provider, PendingDefault: true}
 	}
 	return err
+}
+
+// changedProviderEnabledIDs lists providers whose authored enabled value differs.
+func changedProviderEnabledIDs(active *compozyconfig.Config, desired *compozyconfig.Config) []string {
+	ids := slices.Sorted(maps.Keys(active.Providers))
+	for id := range desired.Providers {
+		if _, ok := active.Providers[id]; !ok {
+			ids = append(ids, id)
+		}
+	}
+	slices.Sort(ids)
+	changed := make([]string, 0, len(ids))
+	for _, id := range ids {
+		if !reflect.DeepEqual(active.Providers[id].Enabled, desired.Providers[id].Enabled) {
+			changed = append(changed, id)
+		}
+	}
+	return changed
+}
+
+func (s *service) recordProviderEnabledApply(
+	ctx context.Context,
+	result MutationResult,
+	providerIDs []string,
+) (ApplyResult, error) {
+	state, err := s.ensureActiveConfigState(ctx)
+	if err != nil {
+		return ApplyResult{}, err
+	}
+	desired, err := s.desiredStateForProfile(ctx, activeLayerFromState(&state))
+	if err != nil {
+		return ApplyResult{}, err
+	}
+	projection, err := s.projectedActiveProjection(
+		ctx,
+		&state,
+		&desired,
+		func(active, desiredConfig *compozyconfig.Config) (compozyconfig.Config, error) {
+			return projectProvidersEnabled(active, desiredConfig, providerIDs), nil
+		},
+	)
+	if err != nil {
+		if isProjectionValidationError(err) {
+			return ApplyResult{}, unprocessableError(err)
+		}
+		return ApplyResult{}, err
+	}
+	if err := validateEnabledProjection(&projection.view); err != nil {
+		return ApplyResult{}, unprocessableError(err)
+	}
+	apply, err := s.recordProjectedMutationApplyFrom(ctx, result, &state, desired.viewHash, &projection)
+	if err != nil {
+		return ApplyResult{}, err
+	}
+	reportPendingRestart(&apply, &projection.view, &desired.view, projection.viewHash != desired.viewHash)
+	reportPendingRestart(&apply, &projection.global, &desired.global, projection.globalHash != desired.globalHash)
+	return apply, nil
+}
+
+// reportPendingRestart keeps the enabled apply live but reports restart-required edits that the
+// projection left pending, so callers still see the restart next action.
+func reportPendingRestart(
+	apply *ApplyResult,
+	active *compozyconfig.Config,
+	desired *compozyconfig.Config,
+	diverged bool,
+) {
+	if !diverged || apply.NextAction == lifecycle.NextActionRetry ||
+		classifyReloadLifecycle(active, desired) != lifecycle.RestartRequired {
+		return
+	}
+	apply.RestartRequired = true
+	apply.RestartScope = restartScopeForLifecycle(lifecycle.RestartRequired)
+	apply.NextAction = lifecycle.NextActionRestartDaemon
+}
+
+// reloadEnabledProjectionIDs lists the enabled values a split reload may project live. The
+// comparison covers the reconciled view and, separately, the global base so a profile
+// overlay cannot hide a pending global enabled change.
+func reloadEnabledProjectionIDs(state *activeSnapshot, desired *desiredConfigState) []string {
+	ids := changedProviderEnabledIDs(&state.reconciled, &desired.view)
+	if state.globalHash != desired.globalHash {
+		ids = append(ids, changedProviderEnabledIDs(&state.global, &desired.global)...)
+	}
+	slices.Sort(ids)
+	return slices.Compact(ids)
+}
+
+// reloadWithEnabledProjection splits a restart-required reload (B-008): the changed
+// providers.*.enabled values apply live while every other path stays pending. An invalid
+// projection is skipped with a warning, and a projection that changes nothing is skipped
+// silently; either way the whole reload stays pending.
+//
+// A projection that fails validation is a partial configuration, so it warns instead of
+// failing the whole reload. A projection that cannot be built at all — an unreadable profile
+// layer, a canceled request — is an operational failure and still propagates.
+func (s *service) reloadWithEnabledProjection(
+	ctx context.Context,
+	state *activeSnapshot,
+	desired *desiredConfigState,
+	providerIDs []string,
+) (ApplyResult, []string, bool, error) {
+	projection, err := s.projectedActiveProjection(
+		ctx,
+		state,
+		desired,
+		func(active, desiredConfig *compozyconfig.Config) (compozyconfig.Config, error) {
+			return projectProvidersEnabled(active, desiredConfig, providerIDs), nil
+		},
+	)
+	if err != nil {
+		if !isProjectionValidationError(err) {
+			return ApplyResult{}, nil, false, err
+		}
+		warning := fmt.Sprintf("providers %s enabled change was not applied live: %v",
+			strings.Join(providerIDs, ", "), err)
+		return ApplyResult{}, []string{warning}, false, nil
+	}
+	if err := validateEnabledProjection(&projection.view); err != nil {
+		warning := fmt.Sprintf("providers %s enabled change was not applied live: %v",
+			strings.Join(providerIDs, ", "), err)
+		return ApplyResult{}, []string{warning}, false, nil
+	}
+	if err := validateEnabledProjection(&projection.reconciled); err != nil {
+		warning := fmt.Sprintf("providers %s enabled change was not applied live: %v",
+			strings.Join(providerIDs, ", "), err)
+		return ApplyResult{}, []string{warning}, false, nil
+	}
+	// The global base is validated too: it is the layer a later profile switch rebuilds the
+	// view from, so an invalid base would be published as the read view without an error.
+	if err := validateEnabledProjection(&projection.global); err != nil {
+		warning := fmt.Sprintf("providers %s enabled change was not applied live: %v",
+			strings.Join(providerIDs, ", "), err)
+		return ApplyResult{}, []string{warning}, false, nil
+	}
+	// The split is skipped only when no layer moved: the read view, the global base and the
+	// last applied snapshot. A profile overlay can hide a global enabled change in the read
+	// view, so comparing the view alone would discard that change and leave the global base
+	// stale until the next boot.
+	if projection.viewHash == state.hash &&
+		projection.globalHash == state.globalHash &&
+		projection.reconciledHash == state.reconciledHash {
+		// Every changed provider is still pending its definition, so nothing applies live and the
+		// whole reload stays pending for restart.
+		return ApplyResult{}, nil, false, nil
+	}
+	record, plan, err := s.persistRuntimeApply(
+		ctx, state, desired.viewHash, &projection, lifecycle.Live, false, "", "",
+	)
+	if err != nil {
+		return ApplyResult{}, nil, false, err
+	}
+	nextAction := lifecycle.NextActionRestartDaemon
+	if plan.status == lifecycle.StatusFailed {
+		nextAction = lifecycle.NextActionRetry
+	}
+	return ApplyResult{
+		Record:          record,
+		Applied:         plan.applied,
+		NextAction:      nextAction,
+		RestartRequired: true,
+		RestartScope:    restartScopeForLifecycle(lifecycle.RestartRequired),
+		PartialFailures: plan.partialFailures,
+	}, nil, true, nil
 }
 
 func (s *service) providerItemByName(ctx context.Context, providerID string) (ProviderItem, error) {

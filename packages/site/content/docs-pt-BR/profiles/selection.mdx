@@ -26,6 +26,29 @@ Nesse caso, as consultas de seleção por HTTP e UDS (`GET /api/profiles/selecti
 
 Versões anteriores à v0.5.0 guardavam uma escolha por workspace. A atualização usa a mais recente como escolha compartilhada e ignora as outras. `/api/profiles/selection` aceita apenas `scope: "global"` e responde `400` a `scope: "workspace"`.
 
+## O perfil lembrado também é uma camada de configuração
+
+A escolha lembrada (passo 3 acima) não é apenas um escopo de recurso. O daemon lê a camada
+`config.toml` do perfil lembrado sempre que resolve o runtime efetivo de um agente, então o modelo,
+o provedor, o nível de raciocínio, as permissões e a cadeia de fallback que `compozy agent info`
+informa correspondem ao preset que `compozy config get --scope profile` lê para esse perfil:
+
+```bash
+compozy config set agents.overrides.librarian.model PROFILE-MODEL --scope profile --profile pv1
+compozy profile use pv1
+compozy agent info librarian -o json   # effective_runtime.model == "PROFILE-MODEL"
+```
+
+O daemon lê o perfil lembrado a cada leitura de configuração, então `compozy profile use` vale para a
+próxima leitura: não precisa de `compozy daemon restart` nem de `compozy config reload` para fazer
+efeito. A camada do perfil fica entre a configuração global e os overlays do workspace, como na ordem
+das camadas, então um workspace vinculado ao seu próprio perfil mantém a configuração do workspace e a
+camada de workspace-profile acima da lembrada.
+
+A flag raiz `--profile` continua sendo um escopo de recurso: ela seleciona quais agentes existem para
+aquele comando, não de qual camada de configuração o runtime resolve. O perfil `default` não tem camada
+própria, e `compozy config set --scope profile` continua recusando-o.
+
 ## Seleção no app web
 
 O seletor da barra de menus mantém uma única seleção para todo o cliente web. Trocar de workspace ou alternar o alcance global preserva a seleção. Sessões, terminais, Loops, automações, painel e extensões leem o mesmo perfil. Escolher um perfil salva a seleção para todos os workspaces. **Todos os perfis** controla apenas a visualização. O navegador guarda essa opção entre recarregamentos e preserva a escolha salva.

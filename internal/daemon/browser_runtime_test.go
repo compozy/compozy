@@ -300,7 +300,7 @@ func TestBrowserRuntimeStorage(t *testing.T) {
 		next.Browser.IdleBrowserTimeout = 2 * time.Minute
 		next.Browser.JournalRetentionDays = 7
 		next.Browser.CookieImportEnabled = false
-		if failures := applier.ApplyActiveConfig(t.Context(), &next); len(failures) != 0 {
+		if failures := applier.ApplyActiveConfig(t.Context(), &next, &next); len(failures) != 0 {
 			t.Fatalf("ApplyActiveConfig failed: %v", failures)
 		}
 		cfg := settings.liveConfig()

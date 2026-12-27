@@ -84,6 +84,7 @@ func isDaemonTestHelperProcess() bool {
 		deadEntityMCPHelperEnv,
 		systemdServiceHelperEnv,
 		settingsMCPStdioCrashHelperEnv,
+		bootProfileRedactionHelperEnv,
 		"COMPOZY_TEST_NIGHTLY_COMBINED_HELPER",
 	} {
 		if os.Getenv(name) == "1" {

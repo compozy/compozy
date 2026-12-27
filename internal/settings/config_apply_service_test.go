@@ -2038,13 +2038,10 @@ func TestReloadChangedPaths(t *testing.T) {
 			current := compozyconfig.DefaultWithHome(homePaths)
 			desired := compozyconfig.DefaultWithHome(homePaths)
 			tt.change(&current, &desired)
-			projection, err := projectActiveConfig(&activeSnapshot{config: current}, "sha256:desired", &desired)
-			if err != nil {
-				t.Fatalf("projectActiveConfig() error = %v", err)
-			}
-			if !slices.Equal(projection.applied, tt.wantApplied) || !slices.Equal(projection.pending, tt.wantPending) {
+			applied, pending := classifyProjectionPaths(&current, &desired)
+			if !slices.Equal(applied, tt.wantApplied) || !slices.Equal(pending, tt.wantPending) {
 				t.Fatalf("reload applies %v and keeps %v pending, want %v and %v",
-					projection.applied, projection.pending, tt.wantApplied, tt.wantPending)
+					applied, pending, tt.wantApplied, tt.wantPending)
 			}
 		})
 	}
@@ -2980,6 +2977,7 @@ type providerModelCurationRuntimeApplier struct {
 func (a *providerModelCurationRuntimeApplier) ApplyActiveConfig(
 	_ context.Context,
 	cfg *compozyconfig.Config,
+	_ *compozyconfig.Config,
 ) []ApplyFailure {
 	a.calls++
 	if cfg == nil {
@@ -3138,6 +3136,7 @@ func providerModelCurationTestService(
 func (f *fakeConfigRuntimeApplier) ApplyActiveConfig(
 	_ context.Context,
 	cfg *compozyconfig.Config,
+	_ *compozyconfig.Config,
 ) []ApplyFailure {
 	f.calls++
 	if cfg != nil {
@@ -3341,4 +3340,11 @@ func (c *failedProjectConsent) ChangeProjectConsent(
 ) error {
 	c.item = item
 	return errors.New("approval unavailable")
+}
+
+// classifyProjectionPaths splits every changed path between the live and pending sets, the same
+// classification projectActiveConfig applies. It exists only for assertions on that split.
+func classifyProjectionPaths(current, desired *compozyconfig.Config) (applied, pending []string) {
+	projection := compozyconfig.ProjectConfig(current, desired, isLiveConfigPath)
+	return projection.Applied, projection.Pending
 }

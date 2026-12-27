@@ -51,7 +51,31 @@ func (m *Manager) Recover(ctx context.Context) error {
 	return m.pruneDoneOperations(ctx, lifecycleOperationRetentionLimit)
 }
 
+// finalizeOperation runs the journaled steps of one operation.
+//
+// A rename moves the profile's directory, and that directory carries the profile's config
+// layer. The database name and the directory must move together, so a rename runs under the
+// name write lock: a reader that resolves the remembered profile never observes the new name
+// while the layer still lives under the previous directory name.
+//
+// A caller that already holds the name write lock — the rename path, which updates the
+// database name before it runs the journaled steps — calls finalizeOperationSteps directly.
 func (m *Manager) finalizeOperation(ctx context.Context, opID string, recovered bool) error {
+	op, err := m.getOperation(ctx, opID)
+	if err != nil {
+		return err
+	}
+	if op.Kind != opKindRename {
+		return m.finalizeOperationSteps(ctx, opID, recovered)
+	}
+	m.nameMu.Lock()
+	defer m.nameMu.Unlock()
+	return m.finalizeOperationSteps(ctx, opID, recovered)
+}
+
+// finalizeOperationSteps runs the journaled steps of one operation. The caller holds the name
+// write lock when the operation is a rename.
+func (m *Manager) finalizeOperationSteps(ctx context.Context, opID string, recovered bool) error {
 	if err := m.write(ctx, "begin profile lifecycle finalization", func(exec globaldb.ProfileWriteExecutor) error {
 		result, err := exec.ExecContext(
 			ctx,

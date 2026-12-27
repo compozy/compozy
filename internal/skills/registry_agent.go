@@ -102,7 +102,13 @@ func (r *Registry) ForAgentDefSession(
 	if strings.TrimSpace(agent.SourcePath) == "" {
 		protectBundledRuntimeSkillMap(skillsByName, r.bundledRuntimeSkillsSnapshot())
 		applyForcedDisabledSkills(skillsByName, agent.Skills.Disabled)
-		return r.projectAgentSkillActivation(ctx, resolved, agent, sessionID, sortedOwnedSkillList(skillsByName))
+		return r.projectAgentSkillActivation(
+			ctx,
+			resolved,
+			agent,
+			sessionID,
+			r.applyProfileSkillsScope(sortedOwnedSkillList(skillsByName), resolved),
+		)
 	}
 
 	agentSkillsDir := filepath.Join(filepath.Dir(agent.SourcePath), compozyconfig.SkillsDirName)
@@ -136,7 +142,18 @@ func (r *Registry) ForAgentDefSession(
 	protectBundledRuntimeSkillMap(skillsByName, r.bundledRuntimeSkillsSnapshot())
 	applyForcedDisabledSkills(skillsByName, agent.Skills.Disabled)
 
-	return r.projectAgentSkillActivation(ctx, resolved, agent, sessionID, sortedOwnedSkillList(skillsByName))
+	// The scope's own layer decides whether its skills are on, exactly as it does for the
+	// workspace projection: a profile that turned skills off reaches only the scopes resolved
+	// under that profile. The switch lands last, after the bundled runtime skill is restored
+	// and after the agent's own disabled list is applied, so neither the reserved runtime
+	// skill nor an agent-local declaration can outlive an explicit skills-off.
+	return r.projectAgentSkillActivation(
+		ctx,
+		resolved,
+		agent,
+		sessionID,
+		r.applyProfileSkillsScope(sortedOwnedSkillList(skillsByName), resolved),
+	)
 }
 
 func (r *Registry) projectAgentSkillActivation(

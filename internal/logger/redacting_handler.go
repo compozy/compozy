@@ -11,9 +11,12 @@ import (
 	"github.com/compozy/compozy/internal/redact"
 )
 
+// redactingHandler resolves the process engine per record instead of capturing it at
+// construction. The daemon builds its logger before it can read the active profile's
+// config layer, and the profile can change redact.enabled, so the handler must follow the
+// snapshot taken from the effective boot config.
 type redactingHandler struct {
 	next     slog.Handler
-	engine   *redact.Engine
 	parent   *redactingHandler
 	attrs    []slog.Attr
 	original *boundLogPrefix
@@ -36,7 +39,7 @@ type boundLogPrefix struct {
 }
 
 func newRedactingHandler(next slog.Handler) slog.Handler {
-	return &redactingHandler{next: next, engine: redact.New(redact.Options{Disabled: !redact.Enabled()})}
+	return &redactingHandler{next: next}
 }
 
 func (h *redactingHandler) Enabled(ctx context.Context, level slog.Level) bool {
@@ -44,7 +47,8 @@ func (h *redactingHandler) Enabled(ctx context.Context, level slog.Level) bool {
 }
 
 func (h *redactingHandler) Handle(ctx context.Context, record slog.Record) error {
-	redacted := slog.NewRecord(record.Time, record.Level, h.engine.RedactString(record.Message), record.PC)
+	engine := redact.ProcessEngine()
+	redacted := slog.NewRecord(record.Time, record.Level, engine.RedactString(record.Message), record.PC)
 	// Keep common events on the stack and let AddAttrs grow wide records once.
 	var inline [8]slog.Attr
 	attrs := inline[:0]
@@ -52,7 +56,7 @@ func (h *redactingHandler) Handle(ctx context.Context, record slog.Record) error
 		attrs = make([]slog.Attr, 0, n)
 	}
 	record.Attrs(func(attr slog.Attr) bool {
-		attrs = append(attrs, h.engine.RedactLogAttr(attr))
+		attrs = append(attrs, engine.RedactLogAttr(attr))
 		return true
 	})
 	redacted.AddAttrs(attrs...)
@@ -68,10 +72,10 @@ func (h *redactingHandler) WithAttrs(attrs []slog.Attr) slog.Handler {
 		// Transfer the owned slice to the sink, retaining one copy to replay ReplaceAttr on policy changes.
 		snapshot = slices.Clone(attrs)
 	} else {
-		bound = h.engine.RedactLogAttrs(attrs)
+		bound = redact.ProcessEngine().RedactLogAttrs(attrs)
 		snapshot, ends = snapshotLogAttrs(bound, h.next)
 	}
-	child := &redactingHandler{next: h.next, parent: h, engine: h.engine, attrs: snapshot}
+	child := &redactingHandler{next: h.next, parent: h, attrs: snapshot}
 	handler := h.handler()
 	// A parent may already be masking a value at this point. Reusing that
 	// rendering after deregistration would keep the parent's value hidden.
@@ -93,7 +97,7 @@ func (h *redactingHandler) WithGroup(name string) slog.Handler {
 	if name == "" {
 		return h
 	}
-	return &redactingHandler{next: h.next, parent: h, engine: h.engine, group: name}
+	return &redactingHandler{next: h.next, parent: h, group: name}
 }
 
 func (h *redactingHandler) handler() slog.Handler {
@@ -118,7 +122,7 @@ func (h *redactingHandler) handler() slog.Handler {
 // detached values from the last retained boundary before the first change,
 // even when that means losing a type-specific ReplaceAttr presentation.
 func (h *redactingHandler) rebindAttrs() slog.Handler {
-	attrs := h.engine.RedactLogAttrs(h.attrs)
+	attrs := redact.ProcessEngine().RedactLogAttrs(h.attrs)
 	if h.original == nil || len(attrs) != len(h.attrs) || !h.parent.bindingUnchanged() {
 		return h.parent.handler().WithAttrs(attrs)
 	}
@@ -138,7 +142,7 @@ func (h *redactingHandler) rebindAttrs() slog.Handler {
 
 func (h *redactingHandler) bindingUnchanged() bool {
 	for level := h; level.parent != nil; level = level.parent {
-		if !slices.EqualFunc(level.attrs, h.engine.RedactLogAttrs(level.attrs), sameLogAttr) {
+		if !slices.EqualFunc(level.attrs, redact.ProcessEngine().RedactLogAttrs(level.attrs), sameLogAttr) {
 			return false
 		}
 	}

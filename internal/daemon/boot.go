@@ -71,39 +71,42 @@ type bootState struct {
 	subagents            session.SubagentService
 	cfg                  compozyconfig.Config // Boot configuration; read it through currentConfig.
 	activeCfg            atomic.Pointer[compozyconfig.Config]
-	logger               *slog.Logger
-	logLevel             *slog.LevelVar
-	closeLogger          func() error
-	lock                 *Lock
-	harnessResolver      *HarnessContextResolver
-	harnessRecorder      *harnessLifecycleRecorder
-	runtimeWorkers       daemonRuntimeWorkers
-	accountToken         string
-	signInDeferred       []func(context.Context) error
-	idleUpgrades         []idleSessionUpgrade
-	sessionWatermarks    *bootSessionWatermarks             // Read last by the restart resume, which releases it.
-	heldSessions         map[string]session.RecoveryFailure // Written only by the start itself.
-	remoteOperator       *remoteOperatorHandler
-	proactiveChecksMu    sync.RWMutex
-	skillsRegistry       *skills.Registry
-	mcpResolver          *skills.MCPResolver
-	situationContext     *situation.Service
-	standingContext      *standingContextAugmenter
-	promptAssembler      session.PromptAssembler
-	startupOverlay       session.StartupPromptOverlay
-	promptAugmenter      session.PromptInputAugmenter
-	commandService       session.CommandService
-	notifier             *hooksNotifier
-	registry             Registry
-	profiles             *profile.Manager
-	deadEntities         *deadentity.Service
-	loopTargetHealth     *loopTargetHealthSlot
-	processRegistry      *toolruntime.Registry
-	terminals            *terminalpkg.Service
-	browser              *browserRuntime
-	terminalPermissions  *terminalPermissionBridge
-	workspaceResolver    *workspacepkg.Resolver
-	worktrees            *worktree.Service
+	// profileFreeCfg is the boot config before the remembered profile layer. The shared skills
+	// registry reads this base so one profile cannot disable skills for another.
+	profileFreeCfg      compozyconfig.Config
+	logger              *slog.Logger
+	logLevel            *slog.LevelVar
+	closeLogger         func() error
+	lock                *Lock
+	harnessResolver     *HarnessContextResolver
+	harnessRecorder     *harnessLifecycleRecorder
+	runtimeWorkers      daemonRuntimeWorkers
+	accountToken        string
+	signInDeferred      []func(context.Context) error
+	idleUpgrades        []idleSessionUpgrade
+	sessionWatermarks   *bootSessionWatermarks             // Read last by the restart resume, which releases it.
+	heldSessions        map[string]session.RecoveryFailure // Written only by the start itself.
+	remoteOperator      *remoteOperatorHandler
+	proactiveChecksMu   sync.RWMutex
+	skillsRegistry      *skills.Registry
+	mcpResolver         *skills.MCPResolver
+	situationContext    *situation.Service
+	standingContext     *standingContextAugmenter
+	promptAssembler     session.PromptAssembler
+	startupOverlay      session.StartupPromptOverlay
+	promptAugmenter     session.PromptInputAugmenter
+	commandService      session.CommandService
+	notifier            *hooksNotifier
+	registry            Registry
+	profiles            *profile.Manager
+	deadEntities        *deadentity.Service
+	loopTargetHealth    *loopTargetHealthSlot
+	processRegistry     *toolruntime.Registry
+	terminals           *terminalpkg.Service
+	browser             *browserRuntime
+	terminalPermissions *terminalPermissionBridge
+	workspaceResolver   *workspacepkg.Resolver
+	worktrees           *worktree.Service
 	windowManagerBootState
 	sessions              SessionManager
 	sessionWakeBridge     *sessionWakeBridge
@@ -329,21 +332,35 @@ func (d *Daemon) beginBoot() error {
 func (d *Daemon) bootPromptProviders(ctx context.Context, state *bootState) error {
 	var appendProviders []session.PromptProvider
 
-	if state.cfg.Skills.Enabled {
+	// The shared registry outlives one profile: every workspace and session reads from it,
+	// whatever profile they belong to. Its creation is therefore gated on whether ANY scope can
+	// have skills enabled, never on the remembered profile's layer — a profile that turns skills
+	// off must not strip the skills of every other profile, and the live updates that follow a
+	// profile switch cannot rebuild a registry that was never created.
+	if d.skillsEnabledForAnyScope(ctx, state) {
 		provider, err := d.bootSkillsPromptProvider(ctx, state)
 		if err != nil {
 			return err
 		}
 		appendProviders = append(appendProviders, provider)
 	}
-	return d.bootHarnessPromptRuntime(state, appendProviders)
+	if err := d.bootHarnessPromptRuntime(state, appendProviders); err != nil {
+		return err
+	}
+	if state.skillsRegistry != nil {
+		state.skillsRegistry.SetEventSummaryStore(state.registry)
+	}
+	if state.harnessRecorder != nil {
+		state.harnessRecorder.SetStore(state.registry)
+	}
+	return nil
 }
 
 func (d *Daemon) bootSkillsPromptProvider(
 	ctx context.Context,
 	state *bootState,
 ) (session.PromptProvider, error) {
-	skillsCfg := d.skillsRegistryConfig(&state.cfg)
+	skillsCfg := d.skillsRegistryConfig(&state.profileFreeCfg)
 	state.skillsRegistry = skills.NewRegistry(
 		skillsCfg,
 		skills.WithLogger(state.logger),
