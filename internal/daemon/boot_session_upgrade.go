@@ -130,42 +130,10 @@ func upgradeBootSessionDatabases(
 		}
 		info := infos[index]
 		group.Go(func() error {
-			outcome, err := upgradeBootSessionDatabaseCause(groupCtx, state, upgrader, info)
-			if outcome == bootSessionUpgradeRefused {
-				// A refused session keeps its files untouched, and the recovery holds it for
-				// the operator with the cause the refusal named.
-				refusals[index] = err
-				outcomes[index] = outcome
-				tracker.advance(1)
-				return nil
-			}
-			if err != nil {
-				// A cancellation ends the boot; every other failure belongs to one session.
-				if canceled := bootPassCanceled(groupCtx, err); canceled != nil {
-					return fmt.Errorf("daemon: retained session database upgrade canceled: %w", canceled)
-				}
-			}
-			if outcome == bootSessionUpgradeRefused {
-				// A refused session keeps its files untouched, and the recovery holds it for
-				// the operator with the cause the refusal named.
-				refusals[index] = err
-				outcomes[index] = outcome
-				tracker.advance(1)
-				return nil
-			}
-			if err != nil {
-				// One damaged session never stops the boot: the failure belongs to that
-				// session, and the recovery holds it for the operator.
-				refusals[index] = err
-				tracker.advance(1)
-				return nil
-			}
-			outcomes[index] = outcome
-			if outcome == bootSessionUpgradeOpened {
-				recordUpgradedBootSession(groupCtx, state, watermarks, info)
-			}
-			tracker.advance(1)
-			return nil
+			return upgradeOneBootSession(
+				groupCtx, state, upgrader, watermarks, tracker, info,
+				&outcomes[index], &refusals[index],
+			)
 		})
 	}
 	if err := group.Wait(); err != nil {
@@ -205,6 +173,42 @@ func upgradeBootSessionDatabases(
 		"duration_ms", time.Since(startedAt).Milliseconds(),
 	)
 	return ready, nil
+}
+
+// upgradeOneBootSession opens one retained history and records its outcome. A refused or
+// damaged session never stops the boot: the failure belongs to that session, and the
+// recovery holds it for the operator. A cancellation ends the boot.
+func upgradeOneBootSession(
+	ctx context.Context,
+	state *bootState,
+	upgrader sessionDatabaseUpgrader,
+	watermarks *bootSessionWatermarks,
+	tracker *bootSessionProgress,
+	info *session.Info,
+	outcome *bootSessionUpgradeOutcome,
+	refusal *error,
+) error {
+	opened, err := upgradeBootSessionDatabaseCause(ctx, state, upgrader, info)
+	if err != nil {
+		// A cancellation ends the boot; every other failure belongs to one session.
+		if canceled := bootPassCanceled(ctx, err); canceled != nil {
+			return fmt.Errorf("daemon: retained session database upgrade canceled: %w", canceled)
+		}
+	}
+	if opened == bootSessionUpgradeRefused || err != nil {
+		// A refused session keeps its files untouched, and the recovery holds it for the
+		// operator with the cause the refusal named.
+		*refusal = err
+		*outcome = opened
+		tracker.advance(1)
+		return nil
+	}
+	*outcome = opened
+	if opened == bootSessionUpgradeOpened {
+		recordUpgradedBootSession(ctx, state, watermarks, info)
+	}
+	tracker.advance(1)
+	return nil
 }
 
 // planBootSessionUpgrades finds the sessions without a current proof.
@@ -274,7 +278,7 @@ func upgradeBootSessionDatabase(
 // alongside its outcome.
 func upgradeBootSessionDatabaseCause(
 	ctx context.Context,
-	state *bootState,
+	_ *bootState,
 	upgrader sessionDatabaseUpgrader,
 	info *session.Info,
 ) (bootSessionUpgradeOutcome, error) {

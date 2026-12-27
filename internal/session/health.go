@@ -83,8 +83,9 @@ func (m *Manager) GetSessionHealth(ctx context.Context, id string) (heartbeat.Se
 	return m.storeSessionHealth(ctx, existing, health, meta.ProfileID)
 }
 
-// orphanedSessionHealth derives the health of a catalog row whose session// directory is gone. The row has no process and no runtime, so it reads as
-// detached and never as wake-eligible.
+// orphanedSessionHealth derives the health of a catalog row whose session directory is
+// gone. The row has no process and no runtime, so it reads as detached and never as
+// wake-eligible.
 func (m *Manager) orphanedSessionHealth(
 	ctx context.Context,
 	target string,
