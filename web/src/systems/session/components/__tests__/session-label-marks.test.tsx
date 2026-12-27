@@ -3,6 +3,7 @@
 //            rows in multi-selection mode render read-only marks with no picker editor; descendants
 //            never render marks.
 // Owning layer: component (systems/session/components/session-list & session-labels)
+import { Profiler } from "react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
@@ -90,26 +91,29 @@ function renderRow(
       }
     : undefined;
 
+  const onRender = vi.fn();
   const view = render(
     <QueryClientProvider client={qc}>
       <UIProvider reducedMotion="never" skipAnimations>
         <SessionLabelGroupsContext value={() => GROUPS}>
           <SessionLabelPickerContext value={openPicker}>
-            <SessionListRow
-              session={session}
-              contextRow={overrides.contextRow}
-              selection={selection}
-              onSelect={vi.fn()}
-              sessionActions={sessionLifecycleActionsFixture()}
-              testIdPrefix="parity"
-            />
+            <Profiler id="session-row" onRender={onRender}>
+              <SessionListRow
+                session={session}
+                contextRow={overrides.contextRow}
+                selection={selection}
+                onSelect={vi.fn()}
+                sessionActions={sessionLifecycleActionsFixture()}
+                testIdPrefix="parity"
+              />
+            </Profiler>
           </SessionLabelPickerContext>
         </SessionLabelGroupsContext>
       </UIProvider>
     </QueryClientProvider>
   );
 
-  return { view, openPicker, qc };
+  return { view, openPicker, qc, onRender };
 }
 
 // Invariant: a session row shows the needs-you mark while a terminal of its session waits, keeps
@@ -131,12 +135,24 @@ describe("SessionListRow terminal attention", () => {
     expect(badge()).not.toHaveAttribute("data-badge", "waiting-for-input");
   });
 
+  it("Should render only changes to the row's own terminal attention", () => {
+    const { onRender } = renderRow({ sessionOverrides: { badge: "running" } });
+    onRender.mockClear();
+    act(() => publishSessionTerminalInputWaiting(["other"]));
+    expect(onRender).not.toHaveBeenCalled();
+    act(() => publishSessionTerminalInputWaiting(["sess-root-1", "other"]));
+    expect(badge()).toHaveAttribute("data-badge", "waiting-for-input");
+    expect(onRender).toHaveBeenCalled();
+    onRender.mockClear();
+    act(() => publishSessionTerminalInputWaiting(["sess-root-1"]));
+    expect(onRender).not.toHaveBeenCalled();
+  });
+
   it("Should keep the session's own reason and leave a remote session alone", () => {
-    const waiting = new Set(["sess-root-1"]);
     const failed: SessionPayload = { ...primarySessionFixture, id: "sess-root-1", badge: "failed" };
     const remote: SessionPayload = { ...failed, badge: "running", computerId: "cmp_devbox" };
-    expect(withTerminalInputWaiting(failed, waiting)).toBe(failed);
-    expect(withTerminalInputWaiting(remote, waiting)).toBe(remote);
+    expect(withTerminalInputWaiting(failed, true)).toBe(failed);
+    expect(withTerminalInputWaiting(remote, true)).toBe(remote);
   });
 });
 

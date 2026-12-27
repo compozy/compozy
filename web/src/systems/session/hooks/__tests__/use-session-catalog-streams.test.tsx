@@ -211,6 +211,10 @@ describe("useSessionCatalogStreams", () => {
     );
     expect(result.current).toBe("connecting");
     act(() => sources[0]!.emit("open"));
+    const statusKey = sessionKeys.catalogStreamStatus(sources[0]!.url);
+    client.removeQueries({ queryKey: statusKey, exact: true });
+    act(() => sources[0]!.emit("open"));
+    expect(client.getQueryData(statusKey)).toBe("live");
     act(() => sources[0]!.emit("error"));
     rerender();
     expect(sources).toHaveLength(1);
@@ -781,6 +785,52 @@ describe("useSessionCatalogStreams", () => {
     expect(queryClient.getQueryState(foreign)?.isInvalidated).toBe(false);
     unmount();
     for (const stop of unsubscribe) stop();
+  });
+
+  it("Should invalidate idle layout reads in a bounded number of cache scans", () => {
+    const client = createQueryClient();
+    const source = new FakeCatalogEventSource("/events");
+    const factory = () => source;
+    const { unmount } = renderHook(
+      () => useSessionCatalogStreams({ eventSourceFactory: factory }),
+      {
+        wrapper: wrapper(client),
+      }
+    );
+    const keys = Array.from({ length: 200 }, (_, i) => {
+      const id = "retained-" + i;
+      const detail = sessionKeys.detail(WORKSPACE_ID, id);
+      const byId = sessionKeys.byId(id, "default");
+      const reads = [
+        detail,
+        byId,
+        sessionKeys.linkedWork(WORKSPACE_ID, id),
+        sessionKeys.processesForProfile(WORKSPACE_ID, id, "default"),
+      ];
+      for (const key of reads) client.setQueryData(key, { id, workspace_id: WORKSPACE_ID });
+      return reads;
+    }).flat();
+    const untouched = [
+      sessionKeys.transcript(WORKSPACE_ID, "retained-1"),
+      sessionKeys.detail("other", "retained-1"),
+      sessionKeys.forComputer("remote").byId("retained-1", "default"),
+      sessionKeys.linkedWork(WORKSPACE_ID, "unopened"),
+    ];
+    for (const key of untouched) client.setQueryData(key, { workspace_id: WORKSPACE_ID });
+    const scans = vi.spyOn(client.getQueryCache(), "getAll");
+    try {
+      act(() =>
+        source.emit("session_catalog_changed", { kind: "layout", workspace_id: WORKSPACE_ID })
+      );
+      expect(keys.every(key => client.getQueryState(key)?.isInvalidated)).toBe(true);
+      for (const key of untouched) expect(client.getQueryState(key)?.isInvalidated).toBe(false);
+      // The catalog also wakes the workspace, aggregate, attention and process reads.
+      expect(scans.mock.calls.length).toBeLessThanOrEqual(20);
+    } finally {
+      scans.mockRestore();
+      unmount();
+      client.clear();
+    }
   });
 
   it("Should reconcile the workspace lists on a layout change without touching a session", () => {
@@ -1361,6 +1411,8 @@ describe("useSessionCatalogStreams", () => {
         vi.advanceTimersByTime(1_000);
       });
     }
+    const statusKey = sessionKeys.catalogStreamStatus(source!.url);
+    expect(queryClient.getQueryState(statusKey)?.dataUpdateCount).toBe(1);
     const reads = invalidate.mock.calls.filter(
       ([filters]) =>
         JSON.stringify(filters?.queryKey) === JSON.stringify(sessionKeys.workspaceLists(""))

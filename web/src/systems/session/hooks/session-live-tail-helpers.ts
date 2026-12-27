@@ -112,10 +112,18 @@ export function expandTranscriptPatches(
   entries: NormalizedSessionTranscriptEntry[]
 ): NormalizedSessionTranscriptEntry[] | null {
   if (!entries.some(entry => entry.parts_patch)) return entries;
-  const previousByStart = new Map<number, NormalizedSessionTranscriptEntry>();
-  for (const previous of data?.pages[0]?.entries ?? []) {
-    previousByStart.set(previous.start_sequence, previous);
-  }
+  const head = data?.pages[0]?.entries ?? [];
+  const tail = head.at(-1);
+  let previousByStart: Map<number, NormalizedSessionTranscriptEntry> | undefined;
+  const previousEntry = (start: number) => {
+    // A patch normally revises the running turn at the end of the page.
+    if (tail?.start_sequence === start) return tail;
+    if (!previousByStart) {
+      previousByStart = new Map();
+      for (const previous of head) previousByStart.set(previous.start_sequence, previous);
+    }
+    return previousByStart.get(start);
+  };
   const expanded: NormalizedSessionTranscriptEntry[] = [];
   for (const entry of entries) {
     const { parts_patch: patch, ...full } = entry;
@@ -123,7 +131,7 @@ export function expandTranscriptPatches(
       expanded.push(entry);
       continue;
     }
-    const previous = previousByStart.get(entry.start_sequence);
+    const previous = previousEntry(entry.start_sequence);
     if (
       !previous ||
       previous.message.id !== entry.message.id ||

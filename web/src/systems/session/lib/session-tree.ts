@@ -9,6 +9,7 @@ import { readCurrentSessions } from "./session-batch";
 import { isSubagentSession } from "./session-hierarchy";
 import { sessionsRunningProcesses } from "./session-processes";
 import { sessionComputerOf, sessionRowKeyFor, withSessionsComputer } from "./session-row-ref";
+import { sessionQueryEntry } from "./session-query-policy";
 
 export type SessionTreeAction = "archive" | "delete";
 
@@ -102,9 +103,7 @@ export async function readSessionTrees(
         ? sessionDescendantsOptions(session, computerId)
         : sessionDescendantsOptions(session);
       // An already-running read may predate the click; let it settle before refreshing.
-      const existing = queryClient
-        .getQueryCache()
-        .find({ queryKey: options.queryKey, exact: true });
+      const existing = sessionQueryEntry(queryClient, options.queryKey);
       if (existing?.state.fetchStatus === "fetching") await existing.promise?.catch(() => {});
       const descendants = await queryClient.fetchQuery({ ...options, staleTime: 0 });
       return isRemoteComputerId(computerId)
