@@ -127,12 +127,19 @@ func TestSessionSurfaceRoutes(t *testing.T) {
 		fixture := newSurfaceFixture(t, newSurfaceSessionManager(t))
 		path := "/api/workspaces/ws-workspace/sessions/sess-123/surfaces/booking/clear"
 		for _, tc := range []struct {
-			body   string
-			status int
+			body    string
+			status  int
+			wantErr string
 		}{
 			{body: `{"expected_revision":2}`, status: http.StatusNoContent},
-			{body: `{"expected_revision":1}`, status: http.StatusConflict},
-			{body: `{"expected_revision":0}`, status: http.StatusBadRequest},
+			{
+				body: `{"expected_revision":1}`, status: http.StatusConflict,
+				wantErr: "stale",
+			},
+			{
+				body: `{"expected_revision":0}`, status: http.StatusBadRequest,
+				wantErr: "expected_revision must be positive",
+			},
 		} {
 			response := performRequest(t, fixture.Engine, http.MethodPost, path, []byte(tc.body))
 			if response.Code != tc.status {
@@ -142,6 +149,21 @@ func TestSessionSurfaceRoutes(t *testing.T) {
 					response.Code,
 					tc.status,
 					response.Body.String(),
+				)
+			}
+			if tc.wantErr == "" {
+				continue
+			}
+			var payload contract.ErrorPayload
+			if err := json.Unmarshal(response.Body.Bytes(), &payload); err != nil {
+				t.Fatalf("clear %s: body = %s", tc.body, response.Body.String())
+			}
+			if !strings.Contains(payload.Error, tc.wantErr) {
+				t.Fatalf(
+					"clear %s: error = %q, want it to name %q",
+					tc.body,
+					payload.Error,
+					tc.wantErr,
 				)
 			}
 		}
@@ -248,6 +270,13 @@ func TestSessionSurfaceRoutes(t *testing.T) {
 		)
 		if response.Code != http.StatusConflict {
 			t.Fatalf("status = %d, body = %s", response.Code, response.Body.String())
+		}
+		var payload contract.ErrorPayload
+		if err := json.Unmarshal(response.Body.Bytes(), &payload); err != nil {
+			t.Fatalf("body = %s", response.Body.String())
+		}
+		if !strings.Contains(payload.Error, "stale") {
+			t.Fatalf("error = %q, want it to name the stale revision", payload.Error)
 		}
 	})
 

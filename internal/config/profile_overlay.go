@@ -32,6 +32,7 @@ var profileOverlayDeniedPaths = [][]string{
 	mcpStatusProbeTimeoutSegments,
 	mcpToolCallTimeoutSegments,
 	sessionSpawnSegments,
+	sessionSurfaceConfigSegments,
 	remotePushSegments,
 }
 

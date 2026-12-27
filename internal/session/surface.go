@@ -110,11 +110,16 @@ func (m *Manager) PublishSurface(ctx context.Context, batch SurfaceBatch) (Surfa
 		agentName,
 		info.TranscriptEpoch,
 	)
-	if err != nil {
+	cleanupErr, isCleanupErr := errors.AsType[*DurableEventCleanupError](err)
+	if err != nil && !isCleanupErr {
 		return SurfacePublishResult{}, err
 	}
 	m.storeSurfaceState(sessionID, next, through)
 	m.publishHostedSurfaceRefs(ctx, sessionID, info.WorkspaceID, next, applied, info.TranscriptEpoch)
+	if cleanupErr != nil {
+		// The batch is committed and published; the recorder cleanup failed afterwards.
+		return SurfacePublishResult{}, cleanupErr
+	}
 	result := SurfacePublishResult{Surfaces: make([]SurfaceSummary, 0, len(applied))}
 	for _, item := range applied {
 		result.Surfaces = append(result.Surfaces, SurfaceSummary{
@@ -171,7 +176,8 @@ func (m *Manager) appendAppliedSurfaceEvents(
 	// The batch commits atomically: a failure leaves no durable prefix and
 	// nothing is broadcast before the commit.
 	persisted, inserted, err := m.appendDurableSessionEvents(ctx, sessionID, events)
-	if err != nil {
+	cleanupErr, isCleanupErr := errors.AsType[*DurableEventCleanupError](err)
+	if err != nil && !isCleanupErr {
 		if errors.Is(err, sessiondb.ErrEventIdentityCollision) {
 			return 0, a2ui.Errorf(
 				a2ui.ReasonIntegrityError,
@@ -187,11 +193,15 @@ func (m *Manager) appendAppliedSurfaceEvents(
 			through = event.Sequence
 		}
 	}
-	if !inserted {
-		return through, nil
+	if inserted {
+		// The rows are committed, so the live notification goes out even when the
+		// recorder cleanup failed afterwards.
+		for _, event := range persisted {
+			m.publishSessionEventByID(ctx, sessionID, event)
+		}
 	}
-	for _, event := range persisted {
-		m.publishSessionEventByID(ctx, sessionID, event)
+	if cleanupErr != nil {
+		return through, cleanupErr
 	}
 	return through, nil
 }

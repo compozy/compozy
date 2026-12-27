@@ -158,11 +158,30 @@ func (m *Manager) appendStoredSessionEvents(
 	}
 	persisted, inserted, appendErr := appendDurableSessionEventsWithRecorder(ctx, recorder, events)
 	closeErr := recorder.Close(ctx)
-	if appendErr != nil || closeErr != nil {
-		return nil, false, errors.Join(appendErr, closeErr)
+	if appendErr != nil {
+		// The append failed, so nothing was committed.
+		return nil, false, appendErr
+	}
+	// Cleanup can fail after the commit. The committed rows stay with the caller so it
+	// publishes them instead of losing a notification the storage already owns.
+	if closeErr != nil {
+		return persisted, inserted, &DurableEventCleanupError{Err: closeErr}
 	}
 	return persisted, inserted, nil
 }
+
+// DurableEventCleanupError reports a failure that happened after the durable events
+// were committed. The caller keeps the committed rows: the storage owns them, so the
+// live notification must still go out.
+type DurableEventCleanupError struct {
+	Err error
+}
+
+func (e *DurableEventCleanupError) Error() string {
+	return "session: durable event cleanup failed: " + e.Err.Error()
+}
+
+func (e *DurableEventCleanupError) Unwrap() error { return e.Err }
 
 func appendDurableSessionEventsWithRecorder(
 	ctx context.Context,

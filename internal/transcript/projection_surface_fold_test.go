@@ -2,6 +2,7 @@ package transcript
 
 import (
 	"encoding/json"
+	"errors"
 	"testing"
 
 	"github.com/compozy/compozy/internal/store"
@@ -99,8 +100,8 @@ func TestSurfaceFoldMatchesTheFullFold(t *testing.T) {
 		if err := fold.Append(events); err != nil {
 			t.Fatalf("Append() error = %v", err)
 		}
-		if err := fold.Append(events[:1]); err == nil {
-			t.Fatal("Append() accepted an out-of-order message")
+		if err := fold.Append(events[:1]); !errors.Is(err, ErrFoldOutOfOrder) {
+			t.Fatalf("Append() error = %v, want the out-of-order rejection", err)
 		}
 	})
 }
