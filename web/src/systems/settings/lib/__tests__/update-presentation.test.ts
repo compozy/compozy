@@ -277,7 +277,7 @@ describe("settingsUpdateTracks", () => {
 
     const [, app] = settingsUpdateTracks(unchecked, "pt-BR");
     expect(app.description).toBe(
-      "A verificação de atualização do aplicativo não foi concluída. Procure atualizações novamente."
+      "A verificação de atualização do aplicativo não foi concluída. Verifique as atualizações novamente."
     );
     expect(settingsProductUpdate(unchecked, "pt-BR").targets ?? []).not.toContain("app");
   });
