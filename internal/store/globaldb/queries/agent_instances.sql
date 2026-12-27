@@ -71,7 +71,7 @@ RETURNING main_session_id;
 
 -- name: ArchiveInstanceMain :execrows
 UPDATE sessions SET archived_at = COALESCE(archived_at, sqlc.arg(now)), pinned_at = NULL, pin_position = NULL
-WHERE id = sqlc.arg(session_id) AND state = 'stopped';
+WHERE id = sqlc.arg(session_id) AND state IN ('stopped', 'orphaned');
 
 -- name: UnarchiveAgentInstance :exec
 UPDATE agent_instances SET archived_at = NULL, state = 'active', pause_reason = '', updated_at = ?

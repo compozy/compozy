@@ -476,26 +476,13 @@ export * from "./board-drawer";
 export * from "./always-on";
 export { useRemoteSessionsFanout } from "./hooks/use-remote-sessions-fanout";
 export * from "./hooks/use-linked-search-scope";
-export { useSessionSearch } from "./hooks/use-session-search";
-export { useSessionSearchCounts, type SessionSearchCount } from "./hooks/use-session-search-counts";
-export {
-  useSessionSearchPreview,
-  type SessionSearchPreviewModel,
-  type SessionSearchPreviewTarget,
-} from "./hooks/use-session-search-preview";
-export { useSessionListAgentOptions } from "./hooks/use-session-list-filter-sources";
-export * from "./components/session-search";
-export { sessionCatalogScopedFilters } from "./lib/session-catalog-scope";
-export type {
-  SessionSearchComputer,
-  SessionSearchMessageRow,
-  SessionSearchResults,
-  SessionSearchSessionRow,
-  SessionSearchTargetRow,
-} from "./hooks/use-session-search";
+export * from "./session-search-exports";
 export { useRootTurnSettled, type SessionTurnRoot } from "./hooks/use-root-turn-settled";
 export { markSessionDraftSent, setSessionDraftComputer } from "./lib/session-create-draft";
-export { RemoteOfflineComposerBanner } from "./components/remote-offline-composer-banner";
-export { SessionDiagnosticsNotice, type SessionDiagnosticsNoticeProps } from "./components/session-notices";
+export {
+  RemoteOfflineComposerBanner,
+  SessionDiagnosticsNotice,
+  type SessionDiagnosticsNoticeProps,
+} from "./components/session-notices";
 export * from "./transcript-components";
 export * from "./labels";

@@ -165,7 +165,9 @@ func archiveTreeMemberIDs(
 			return nil, err
 		}
 	}
-	if root.State != globalDBSessionStateStopped {
+	// A catalog-only row whose directory is gone is terminal, so it archives
+	// like a stopped session. A live row still refuses.
+	if root.State != globalDBSessionStateStopped && root.State != sessionStateOrphaned {
 		return nil, &store.SessionArchiveLiveMemberError{SessionID: root.ID}
 	}
 	ids := make([]string, 1, len(members)+1)
@@ -174,7 +176,7 @@ func archiveTreeMemberIDs(
 		if members[i].SessionID == root.ID {
 			continue
 		}
-		if members[i].State != globalDBSessionStateStopped {
+		if members[i].State != globalDBSessionStateStopped && members[i].State != sessionStateOrphaned {
 			return nil, &store.SessionArchiveLiveMemberError{SessionID: members[i].SessionID}
 		}
 		ids = append(ids, members[i].SessionID)
