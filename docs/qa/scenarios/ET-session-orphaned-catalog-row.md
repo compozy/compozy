@@ -7,12 +7,12 @@ journey: J-15-operate-session-via-cli-api
 expected: "A catalog row whose session directory is gone opens in the session detail view with state `orphaned` and the diagnostic `session_directory_missing` instead of a 404; the operator can remove it through the row action, `compozy session remove`, or the DELETE route, and the row and its cascades disappear. Rows retained for unresolved budget ownership or because they are an instance main stay listed and are reported by `compozy doctor`."
 entry_points: web session detail; compozy session status/remove; compozy doctor; HTTP/UDS GET /api/sessions/{id} and DELETE /api/workspaces/{workspace_id}/sessions/{session_id}
 qa_status: fail
-bug_ids: [BUG-20260712-budget-unresolved-unreachable]
+bug_ids: [BUG-20260712-budget-unresolved-unreachable, BUG-20261227-orphaned-instance-main-unarchivable]
 fix_status: fixed
-retest_status: pending
-fix_commits: 8befb906e; 2346c578c; b2c61fee1; 7a57fe715; 4c1dbc515; 9deae88f0
-evidence: docs/qa/reports/2026-12-12-pr-2223-orphaned-session-catalog-row.md
-last_report: docs/qa/reports/2026-12-12-pr-2223-orphaned-session-catalog-row.md
+retest_status: pass
+fix_commits: 8befb906e; 2346c578c; b2c61fee1; 7a57fe715; 4c1dbc515; 9deae88f0; e3c8ad8e7
+evidence: docs/qa/reports/2026-12-12-pr-2223-orphaned-session-catalog-row.md; docs/qa/reports/2026-12-27-pr-2223-orphaned-session-catalog-row-retest.md
+last_report: docs/qa/reports/2026-12-27-pr-2223-orphaned-session-catalog-row-retest.md
 overlaps: RT-session-clarification-roundtrip; ET-session-move-to-profile
 ---
 
@@ -26,9 +26,17 @@ history.
 
 The walk covered every step the operator path reaches. Step 2 stays unwalked: the state it
 needs is not reachable through ordinary operator action, and `BUG-20260712-budget-unresolved-unreachable`
-records it as a database state a lab must prepare directly. The retest after the branch was
-rebased onto the current `main` is still pending: the rebase changed the doctor's `sweep_pending`
-message and the monitor's orphaned-target read, and neither has been re-walked yet.
+records it as a database state a lab must prepare directly.
+
+The retest after the branch was rebased onto the current `main` ran on 2026-12-27 against the
+head `e3c8ad8e7`; its report is
+`docs/qa/reports/2026-12-27-pr-2223-orphaned-session-catalog-row-retest.md`. It re-walked the
+paths the rebase touched — the doctor's `sweep_pending` message and the orphaned-target read —
+and confirmed steps 1, 3 and 5 on the shipped binary. It also found a defect the first walk
+never reached: the doctor told the operator to archive an instance whose orphaned main
+session the archive path refused, so the row had no way out. `BUG-20261227-orphaned-instance-main-unarchivable`
+records it, and `e3c8ad8e7` closes it. The web detail leg stays blocked: the lab has no
+browser driver on this host.
 
 Verdict per step:
 
