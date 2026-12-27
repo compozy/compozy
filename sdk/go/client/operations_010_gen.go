@@ -10,6 +10,24 @@ import (
 	"strings"
 )
 
+// ConfirmCredentialApprover Confirm an approval device
+func (c *Client) ConfirmCredentialApprover(ctx context.Context, params ConfirmCredentialApproverParams, body ConfirmCredentialApproverRequest) (*CredentialApproverResponse, error) {
+	path := "/api/credentials/approvers/{id}/confirm"
+	path = strings.ReplaceAll(path, "{id}", url.PathEscape(params.ID))
+	var out CredentialApproverResponse
+	if err := c.doContent(ctx, "POST", path, nil, body, &out, "", ""); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+// ContinueSessionParams carries the path, query, and header parameters.
+type ContinueSessionParams struct {
+	WorkspaceID string  `url:"workspace_id"`
+	SessionID   string  `url:"session_id"`
+	Profile     *string `url:"profile"`
+}
+
 // ContinueSession Continue a session with another agent, runtime, or declared route
 func (c *Client) ContinueSession(ctx context.Context, params ContinueSessionParams, body ContinueSessionRequest) (*SessionDeriveResponse, error) {
 	path := "/api/workspaces/{workspace_id}/sessions/{session_id}/continue"
@@ -414,30 +432,4 @@ func (c *Client) CreateWorkspaceFolder(ctx context.Context, params CreateWorkspa
 type CreateWorktreeParams struct {
 	WorkspaceID string  `url:"workspace_id"`
 	Profile     *string `url:"profile"`
-}
-
-// CreateWorktree Accept a worktree creation
-func (c *Client) CreateWorktree(ctx context.Context, params CreateWorktreeParams, body CreateWorktreeRequest) (*WorktreeResponse, error) {
-	path := "/api/workspaces/{workspace_id}/worktrees"
-	path = strings.ReplaceAll(path, "{workspace_id}", url.PathEscape(params.WorkspaceID))
-	query := url.Values{}
-	if params.Profile != nil {
-		query.Set("profile", *params.Profile)
-	}
-	if len(query) > 0 {
-		path += "?" + query.Encode()
-	}
-	var out WorktreeResponse
-	if err := c.doContent(ctx, "POST", path, nil, body, &out, "", ""); err != nil {
-		return nil, err
-	}
-	return &out, nil
-}
-
-// CreateWorktreeFilePreviewParams carries the path, query, and header parameters.
-type CreateWorktreeFilePreviewParams struct {
-	WorkspaceID string  `url:"workspace_id"`
-	WorktreeID  string  `url:"worktree_id"`
-	Profile     *string `url:"profile"`
-	AllProfiles *bool   `url:"all_profiles"`
 }

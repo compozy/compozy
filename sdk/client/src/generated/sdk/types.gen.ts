@@ -15461,6 +15461,7 @@ export type TabPage = {
   pending_logins: number;
   tabs: Array<TabSnapshot>;
   total: number;
+  window_close?: boolean;
 };
 
 export type TabSnapshot = {
@@ -47242,6 +47243,10 @@ export type BrowserCloseData = {
      */
     life?: number;
     /**
+     * Close only an unprotected personal page when its last window closes. Requires life.
+     */
+    window_close?: boolean;
+    /**
      * Act as this profile by name
      */
     profile?: string;
@@ -49050,6 +49055,10 @@ export type BrowserReopenData = {
     tab_id: string;
   };
   query?: {
+    /**
+     * Tab lifetime before the close
+     */
+    life?: number;
     /**
      * Act as this profile by name
      */

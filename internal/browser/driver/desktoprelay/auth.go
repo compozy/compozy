@@ -33,7 +33,7 @@ func (d *Driver) receiveAuthLocked(ctx context.Context, e *Envelope) error {
 	detached := d.detached
 	r.mu.Unlock()
 	if detached {
-		return d.send(ctx, &Envelope{Type: envelopeRelease})
+		return d.releaseOverflow(ctx)
 	}
 	return err
 }
@@ -96,7 +96,7 @@ func (d *Driver) receiveEventLocked(ctx context.Context, e *Envelope) error {
 	detached := d.detached
 	d.relay.mu.Unlock()
 	if detached {
-		return d.send(ctx, &Envelope{Type: envelopeRelease})
+		return d.releaseOverflow(ctx)
 	}
 	if cancelID != "" {
 		return d.send(ctx, &Envelope{Type: HTTPAuthResponse, RequestID: cancelID, Accept: new(false)})

@@ -328,6 +328,7 @@
     "browser_completed": "Completed",
     "browser_failed": "Failed",
     "browser_interrupted": "Interrupted",
+    "browser_close_unrecorded": "The tab closed, but the journal could not record it.",
     "browser_applied_without_a_record": "Applied without a record",
     "browser_opened_the_tab": "Opened the tab",
     "browser_closed_the_tab": "Closed the tab",

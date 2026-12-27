@@ -35,6 +35,27 @@ export function orderBrowserTabs(tabs: readonly BrowserTab[]): BrowserTab[] {
     .map(({ tab }) => tab);
 }
 
+/** A popup can share its opener's driver. Close children first, even after a drag in the strip. */
+export function windowCloseOrder(ordered: readonly BrowserTab[]) {
+  const children = new Map<string, BrowserTab[]>();
+  for (const tab of ordered) {
+    if (!tab.opener_tab_id) continue;
+    const siblings = children.get(tab.opener_tab_id) ?? [];
+    siblings.push(tab);
+    children.set(tab.opener_tab_id, siblings);
+  }
+  const result: BrowserTab[] = [];
+  const seen = new Set<string>();
+  function visit(tab: BrowserTab) {
+    if (seen.has(tab.tab_id)) return;
+    seen.add(tab.tab_id);
+    children.get(tab.tab_id)?.forEach(visit);
+    result.push(tab);
+  }
+  ordered.forEach(visit);
+  return result;
+}
+
 /** The page to show when `closing` leave the strip: the next one, else the previous one. */
 export function nextBrowserTab(
   ordered: readonly string[],

@@ -32,7 +32,13 @@ import {
   type StreamTraceReport,
 } from "../fixtures/browser-stream-trace";
 import { denyNextKeychainPrompt } from "../fixtures/login-import";
-import { appWindow, sessionWindow, windowID } from "../fixtures/os-navigation";
+import {
+  appWindow,
+  closeAppWindow,
+  openAppWindow,
+  sessionWindow,
+  windowID,
+} from "../fixtures/os-navigation";
 import {
   boxCenter,
   createNamedSessionForAgent,
@@ -1017,6 +1023,63 @@ test.describe("Browser of a session", () => {
 
     // Browser quality: the toolbar around a page that the operator uses.
     test.describe("control, load and address", () => {
+      test("uses one desktop tab for a User page and closes it with its window", async ({
+        appPage,
+      }, testInfo) => {
+        site.serve("/personal", browserRowPage(green, "Personal page"));
+        await completeOnboardingIfPrompted(appPage);
+        await expect(appPage.locator('[data-slot="os-menubar-workspace"]')).toContainText(
+          "All projects"
+        );
+        const browser = await openAppWindow(appPage, "Browser", "browser");
+        const original = await windowID(browser);
+        const address = browser.getByRole("combobox", { name: "Address" });
+        await address.fill(site.url("/personal"));
+        await address.press("Enter");
+        await browserPageOnScreen(browser, green);
+        expect(await windowID(browser)).toBe(original);
+        await expect(stripTabs(browser)).toHaveCount(1);
+        const id = await stripTabs(browser).getAttribute("data-tab-id");
+        if (!id) throw new Error("The Browser tab has no ID.");
+        const root = appPage.locator("html");
+        for (const width of [320, 2560]) {
+          await appPage.setViewportSize({ width, height: width === 320 ? 800 : 1440 });
+          for (const theme of ["dark", "light"]) {
+            if ((await root.getAttribute("data-theme")) !== theme)
+              await appPage.locator("button[data-resolved-theme]:visible").click();
+            await expect(root).toHaveAttribute("data-theme", theme);
+            await expect(browserStripTab(browser, id)).toBeVisible();
+            await browserPageOnScreen(browser, green);
+            expect(await windowID(browser)).toBe(original);
+            await appPage.screenshot({
+              animations: "disabled",
+              path: testInfo.outputPath(`browser-ui-user-page-${theme}-${width}.png`),
+            });
+          }
+        }
+        const closePageWindow = async () => {
+          const closed = appPage.waitForResponse(
+            response =>
+              response.request().method() === "DELETE" &&
+              new URL(response.url()).pathname.endsWith(`/browsers/${id}`)
+          );
+          await closeAppWindow(appPage, browser);
+          const response = await closed;
+          expect(response.ok()).toBe(true);
+          expect(await response.json()).toMatchObject({ closed: true, tab_id: id });
+        };
+        await closePageWindow();
+        await appPage.keyboard.press("ControlOrMeta+Shift+T");
+        await expect(browserStripTab(browser, id)).toBeVisible();
+        await browserPageOnScreen(browser, green);
+        expect(await windowID(browser)).toBe(original);
+        await expect(stripTabs(browser)).toHaveCount(1);
+        await closePageWindow();
+        const reopened = await openAppWindow(appPage, "Browser", "browser");
+        await expect(reopened.getByRole("combobox", { name: "Address" })).toBeEditable();
+        await expect(stripTabs(reopened)).toHaveCount(0);
+      });
+
       test("opens a tab from Start before the first byte or the last image arrives", async ({
         appPage,
         runtime,

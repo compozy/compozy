@@ -292,11 +292,15 @@ type closingGuest struct {
 	*runtimeTestPage
 	tab              *liveTab
 	closed           chan<- struct{}
+	acknowledged     atomic.Bool
 	requests         int
 	devToolsRequests int
+	left             bool
 	noDebugger       bool
 	replyFirst       bool
 	failReply        bool
+	beforeUnload     func()
+	onRequest        func()
 }
 
 // framedGuest records the commands that attach and prepare the frames of its page.
@@ -320,7 +324,7 @@ func (p *framedGuest) Call(ctx context.Context, sid string, epoch uint64, method
 }
 
 func (p *closingGuest) Supports(name string) bool { return name == pageDialogsCapability }
-func (p *closingGuest) PageClosed() bool          { return p.closed != nil }
+func (p *closingGuest) PageClosed() bool          { return p.acknowledged.Load() }
 func (p *closingGuest) CancelPageClose()          { p.closed = nil }
 func (p *closingGuest) CloseDevTools(ctx context.Context) error {
 	if !p.tab.control.Observe().DevTools {
@@ -339,8 +343,17 @@ func (p *closingGuest) CloseDevTools(ctx context.Context) error {
 func (p *closingGuest) RequestPageClose(ctx context.Context, closed chan<- struct{}) error {
 	p.requests++
 	p.closed = closed
+	if p.onRequest != nil {
+		p.onRequest()
+		return nil
+	}
+	if p.beforeUnload != nil {
+		p.beforeUnload()
+		p.acknowledgeClose()
+		return nil
+	}
 	if p.tab.control.Observe().DevTools {
-		close(closed)
+		p.acknowledgeClose()
 		return nil
 	}
 	_, err := p.tab.mediaEvent(ctx, CDPEvent{Method: "Page.javascriptDialogOpening",
@@ -361,6 +374,10 @@ func (p *closingGuest) Call(ctx context.Context, sid string, epoch uint64, metho
 		return errors.Join(errors.New("dialog reply failed"), p.finishDialog(ctx, false))
 	}
 	if args["accept"] == true {
+		if p.beforeUnload != nil {
+			p.beforeUnload()
+		}
+		p.left = true
 		reply.Leave = "continued"
 		if p.replyFirst {
 			return nil
@@ -379,8 +396,13 @@ func (p *closingGuest) finishDialog(ctx context.Context, leave bool) error {
 	if p.closed == nil {
 		return errors.New("the dialog event canceled the accepted close")
 	}
-	close(p.closed)
+	p.acknowledgeClose()
 	return nil
+}
+
+func (p *closingGuest) acknowledgeClose() {
+	p.acknowledged.Store(true)
+	close(p.closed)
 }
 
 func (p *closingGuest) answer(t *testing.T, a Actor, answer *DialogResponse) (ActResult, error) {
@@ -407,6 +429,23 @@ func (p *closingGuest) answer(t *testing.T, a Actor, answer *DialogResponse) (Ac
 	}()
 	reply, err := m.Act(ctx, a, p.tab.id, req)
 	return reply, errors.Join(err, <-done)
+}
+
+func openWithUnavailableJournal(t *testing.T) (*Manager, Actor, TabSnapshot, *closingGuest) {
+	t.Helper()
+	m, a, desktop, _ := runtimeService(t)
+	m.cfg.Journal = &serviceJournal{
+		observed: make(chan observedJournalEntry, 16),
+		err:      errors.New("journal unavailable"),
+	}
+	ctx := t.Context()
+	page := &closingGuest{runtimeTestPage: &runtimeTestPage{runtime: RuntimeDesktop}}
+	m.cfg.Runtime.Desktop = &closingDesktop{runtimeTestDesktop: desktop, page: page}
+	tab, err := m.Open(ctx, a, OpenRequest{Runtime: RuntimeDesktop, Reveal: true})
+	requireOK(t, err)
+	page.tab, err = m.lookup(ctx, a, tab.TabID)
+	requireOK(t, err)
+	return m, a, tab, page
 }
 
 func TestServiceRuntime(t *testing.T) {
@@ -777,6 +816,358 @@ func TestServiceRuntime(t *testing.T) {
 					t.Fatal(reply, page.requests)
 				}
 			}
+		}
+	})
+	t.Run("Should preserve a page pinned after the window read its tab list", func(t *testing.T) {
+		t.Parallel()
+		m, a, _, _ := runtimeService(t)
+		ctx := t.Context()
+		tab, err := m.Open(ctx, a, OpenRequest{Runtime: RuntimeDesktop, Reveal: true})
+		requireOK(t, err)
+		list, err := m.List(ctx, a, ListRequest{})
+		requireOK(t, err)
+		if !list.WindowClose || len(list.Tabs) != 1 || list.Tabs[0].Pinned {
+			t.Fatal(list)
+		}
+		raw := fmt.Appendf(nil, `{"life":%d,"window_close":true}`, tab.Life)
+		_, err = m.executeCloseSelection(ctx, a, tab.TabID, []byte(`{"window_close":true}`))
+		requireCode(t, err, ErrorCodeInvalidRequest)
+		other := a
+		other.IsOperator = false
+		_, err = m.executeCloseSelection(ctx, other, tab.TabID, raw)
+		requireCode(t, err, ErrorCodeInvalidRequest)
+		_, err = m.UpdateTab(ctx, a, tab.TabID, UpdateTabRequest{Pinned: new(true)})
+		requireOK(t, err)
+		got, err := m.executeCloseSelection(ctx, a, tab.TabID, raw)
+		requireOK(t, err)
+		result, ok := got.(CloseResult)
+		if !ok || result.Closed || result.Tab == nil || !result.Tab.Pinned {
+			t.Fatal(got)
+		}
+		explicit, err := m.CloseLife(ctx, a, tab.TabID, tab.Life)
+		requireOK(t, err)
+		if !explicit.Closed {
+			t.Fatal(explicit)
+		}
+		otherClose, err := m.closeLife(ctx, a, tab.TabID, tab.Life, nil, closeWindow)
+		requireOK(t, err)
+		if otherClose.Closed || otherClose.Tab != nil {
+			t.Fatal(otherClose)
+		}
+		retry, err := m.CloseLife(ctx, a, tab.TabID, tab.Life)
+		requireOK(t, err)
+		if !retry.Closed {
+			t.Fatal(retry)
+		}
+	})
+	t.Run("Should keep a live desktop page without native dialog support on window close", func(t *testing.T) {
+		t.Parallel()
+		m, a, desktop, _ := runtimeService(t)
+		ctx := t.Context()
+		tab, err := m.Open(ctx, a, OpenRequest{Runtime: RuntimeDesktop, Reveal: true})
+		requireOK(t, err)
+		result, err := m.closeLife(ctx, a, tab.TabID, tab.Life, nil, closeWindow)
+		requireOK(t, err)
+		if result.Closed || result.Tab == nil || result.Tab.Life != tab.Life || desktop.pages[0].isClosed() {
+			t.Fatal(result)
+		}
+		explicit, err := m.CloseLife(ctx, a, tab.TabID, tab.Life)
+		requireOK(t, err)
+		if !explicit.Closed {
+			t.Fatal(explicit)
+		}
+	})
+	t.Run("Should report the committed window close when the journal fails", func(t *testing.T) {
+		t.Parallel()
+		m, a, tab, page := openWithUnavailableJournal(t)
+		page.onRequest = page.acknowledgeClose
+		raw := fmt.Appendf(nil, `{"life":%d,"window_close":true}`, tab.Life)
+		response, err := m.Execute(t.Context(), a, opClose, tab.TabID, raw)
+		requireOK(t, err)
+		data, err := json.Marshal(response)
+		requireOK(t, err)
+		var reply struct {
+			CloseResult
+			Warning JournalWarning `json:"journal_warning"`
+		}
+		requireOK(t, json.Unmarshal(data, &reply))
+		if !reply.Closed || reply.TabID != tab.TabID || reply.Warning.Code != string(journalUnrecorded) ||
+			reply.Warning.Retryable {
+			t.Fatalf("Window close result = %s", data)
+		}
+	})
+	t.Run("Should preserve confirmed Leave when the journal cannot record the close", func(t *testing.T) {
+		t.Parallel()
+		m, a, tab, _ := openWithUnavailableJournal(t)
+		ctx := t.Context()
+		result, err := m.closeLife(ctx, a, tab.TabID, tab.Life, nil, closeWindow)
+		requireOK(t, err)
+		if result.Tab == nil || result.Tab.PendingDialog == nil {
+			t.Fatal(result)
+		}
+		dialog := result.Tab.PendingDialog
+		raw, err := json.Marshal(ActRequest{Action: actionDialog, Dialog: &DialogResponse{
+			DialogID: dialog.DialogID, DocumentGen: dialog.DocumentGen, Accept: true,
+		}})
+		requireOK(t, err)
+		response, err := m.Execute(ctx, a, opAct, tab.TabID, raw)
+		requireOK(t, err)
+		warning, ok := response.(UnrecordedResult)
+		if !ok || warning.Warning.Retryable {
+			t.Fatal(response)
+		}
+		reply, ok := warning.Result.(ActResult)
+		if !ok || !reply.OK || reply.Leave != leaveContinued || reply.Outcome != journalUnrecorded {
+			t.Fatal(response)
+		}
+	})
+	t.Run("Should return a delayed Leave prompt to the original window close request", func(t *testing.T) {
+		t.Parallel()
+		m, a, desktop, _ := runtimeService(t)
+		ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+		defer cancel()
+		m.cfg.Runtime.CleanupTimeout = time.Second
+		page := &closingGuest{runtimeTestPage: &runtimeTestPage{runtime: RuntimeDesktop}}
+		m.cfg.Runtime.Desktop = &closingDesktop{runtimeTestDesktop: desktop, page: page}
+		tab, err := m.Open(ctx, a, OpenRequest{Runtime: RuntimeDesktop, Reveal: true})
+		requireOK(t, err)
+		page.tab, err = m.lookup(ctx, a, tab.TabID)
+		requireOK(t, err)
+		sent := make(chan error, 1)
+		page.onRequest = func() {
+			timer := time.AfterFunc(pageCloseTimeout+100*time.Millisecond, func() {
+				_, promptErr := page.tab.mediaEvent(ctx, CDPEvent{Method: "Page.javascriptDialogOpening",
+					Params: []byte(`{"type":"beforeunload"}`)})
+				sent <- promptErr
+			})
+			t.Cleanup(func() { timer.Stop() })
+		}
+		result, err := m.closeLife(ctx, a, tab.TabID, tab.Life, nil, closeWindow)
+		requireOK(t, err)
+		if result.Closed || result.Tab == nil || result.Tab.PendingDialog == nil || page.requests != 1 {
+			t.Fatal(result, page.requests)
+		}
+		requireOK(t, <-sent)
+	})
+	t.Run("Should keep the document when the window disconnects before a prompt or acknowledgment", func(t *testing.T) {
+		t.Parallel()
+		m, a, desktop, _ := runtimeService(t)
+		ctx := t.Context()
+		request, disconnect := context.WithCancel(ctx)
+		defer disconnect()
+		page := &closingGuest{runtimeTestPage: &runtimeTestPage{runtime: RuntimeDesktop}, onRequest: disconnect}
+		m.cfg.Runtime.Desktop = &closingDesktop{runtimeTestDesktop: desktop, page: page}
+		tab, err := m.Open(ctx, a, OpenRequest{Runtime: RuntimeDesktop, Reveal: true})
+		requireOK(t, err)
+		page.tab, err = m.lookup(ctx, a, tab.TabID)
+		requireOK(t, err)
+		result, err := m.closeLife(request, a, tab.TabID, tab.Life, nil, closeWindow)
+		requireCode(t, err, ErrorCodeTimeout)
+		current, err := m.lookup(ctx, a, tab.TabID)
+		requireOK(t, err)
+		if result.Closed || current != page.tab || page.closed == nil || page.isClosed() {
+			t.Fatal(result)
+		}
+		_, err = m.UpdateTab(ctx, a, tab.TabID, UpdateTabRequest{Pinned: new(true)})
+		requireCode(t, err, ErrorCodePermissionDenied)
+		_, err = page.tab.mediaEvent(ctx, CDPEvent{Method: "Page.javascriptDialogOpening",
+			Params: []byte(`{"type":"beforeunload"}`)})
+		requireOK(t, err)
+		dialog := page.tab.snapshot().PendingDialog
+		if dialog == nil {
+			t.Fatal("The late prompt did not reach the tab.")
+		}
+		_, err = m.UpdateTab(ctx, a, tab.TabID, UpdateTabRequest{Pinned: new(true)})
+		requireOK(t, err)
+		reply, err := page.answer(t, a, &DialogResponse{
+			DialogID: dialog.DialogID, DocumentGen: dialog.DocumentGen, Accept: true,
+		})
+		requireOK(t, err)
+		current, err = m.lookup(ctx, a, tab.TabID)
+		requireOK(t, err)
+		if current != page.tab || page.left || page.closed != nil || reply.Leave != "" {
+			t.Fatal(reply)
+		}
+		_, err = m.UpdateTab(ctx, a, tab.TabID, UpdateTabRequest{Pinned: new(false)})
+		requireOK(t, err)
+		page.onRequest = nil
+		retry, err := m.closeLife(ctx, a, tab.TabID, tab.Life, nil, closeWindow)
+		requireOK(t, err)
+		if retry.Closed || retry.Tab == nil || retry.Tab.PendingDialog == nil {
+			t.Fatal(retry)
+		}
+	})
+	t.Run("Should finish a delayed window close after a concurrent close releases the tab", func(t *testing.T) {
+		t.Parallel()
+		m, a, desktop, _ := runtimeService(t)
+		ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+		defer cancel()
+		request, disconnect := context.WithCancel(ctx)
+		defer disconnect()
+		bulk, abortWrite := context.WithCancel(ctx)
+		defer abortWrite()
+		requested := make(chan struct{})
+		result := make(chan error, 1)
+		page := &closingGuest{runtimeTestPage: &runtimeTestPage{runtime: RuntimeDesktop},
+			onRequest: func() { close(requested) }}
+		m.cfg.Runtime.Desktop = &closingDesktop{runtimeTestDesktop: desktop, page: page}
+		database := m.cfg.Database
+		var windowErr error
+		m.cfg.Database = func(call context.Context, ws string) (*workspacedb.DB, error) {
+			db, err := database(call, ws)
+			if call == bulk {
+				// The bulk close owns the reservation. Disconnect the window before the write fails.
+				disconnect()
+				select {
+				case windowErr = <-result:
+				case <-ctx.Done():
+					return nil, ctx.Err()
+				}
+				abortWrite()
+			}
+			return db, err
+		}
+		tab, err := m.Open(ctx, a, OpenRequest{Runtime: RuntimeDesktop, Reveal: true})
+		requireOK(t, err)
+		page.tab, err = m.lookup(ctx, a, tab.TabID)
+		requireOK(t, err)
+		go func() {
+			_, closeErr := m.closeLife(request, a, tab.TabID, tab.Life, nil, closeWindow)
+			result <- closeErr
+		}()
+		select {
+		case <-requested:
+		case <-ctx.Done():
+			t.Fatal(ctx.Err())
+		}
+		out, err := m.BulkClose(bulk, a, BulkCloseRequest{Tabs: []TabLife{{TabID: tab.TabID, Life: tab.Life}}})
+		requireOK(t, err)
+		requireCode(t, windowErr, ErrorCodeTimeout)
+		if len(out.Closed) != 0 || len(out.Failed) != 1 || out.Failed[0].TabID != tab.TabID {
+			t.Fatal(out)
+		}
+		current, err := m.Get(ctx, a, tab.TabID)
+		requireOK(t, err)
+		if current.State != tabReady || current.Life != tab.Life || page.isClosed() {
+			t.Fatal(current)
+		}
+		wait, cancel := context.WithTimeout(ctx, 5*time.Second)
+		defer cancel()
+		events, err := m.CatalogStream(wait, a, CatalogRequest{WorkspaceID: a.WorkspaceID})
+		requireOK(t, err)
+		if page.closed == nil {
+			t.Fatal("The disconnect removed the pending desktop close.")
+		}
+		page.acknowledgeClose()
+		for event := range events {
+			if event.Kind == catalogRemoved && event.TabID == tab.TabID && event.Reason == CloseByUser {
+				_, err = m.Get(ctx, a, tab.TabID)
+				requireCloseReason(t, err, CloseByUser)
+				return
+			}
+		}
+		t.Fatal("The desktop acknowledged the close, but the tab remained in the catalog.")
+	})
+	t.Run("Should reject a pin after native close starts without a prompt", func(t *testing.T) {
+		t.Parallel()
+		m, a, desktop, _ := runtimeService(t)
+		ctx := t.Context()
+		page := &closingGuest{runtimeTestPage: &runtimeTestPage{runtime: RuntimeDesktop}}
+		m.cfg.Runtime.Desktop = &closingDesktop{runtimeTestDesktop: desktop, page: page}
+		tab, err := m.Open(ctx, a, OpenRequest{Runtime: RuntimeDesktop, Reveal: true})
+		requireOK(t, err)
+		page.tab, err = m.lookup(ctx, a, tab.TabID)
+		requireOK(t, err)
+		var pinErr, watchErr, useErr error
+		page.beforeUnload = func() {
+			_, pinErr = m.UpdateTab(ctx, a, tab.TabID, UpdateTabRequest{Pinned: new(true)})
+			_, _, watchErr = m.SubscribeBrowser(ctx, monitor.Spec{
+				SessionID: "session", BrowserTabID: tab.TabID, ProfileID: a.ProfileID,
+				WorkspaceID: a.WorkspaceID, Until: monitor.UntilHTTPError,
+			})
+			agent := Actor{Kind: ActorAgent, ID: "session", WorkspaceID: a.WorkspaceID,
+				ProfileID: a.ProfileID, RunID: "run", RunGeneration: 1}
+			_, useErr = m.Execute(ctx, agent, opGet, tab.TabID, nil)
+		}
+		result, err := m.closeLife(ctx, a, tab.TabID, tab.Life, nil, closeWindow)
+		requireOK(t, err)
+		requireCode(t, pinErr, ErrorCodePermissionDenied)
+		requireCode(t, watchErr, ErrorCodeTabNotFound)
+		requireCode(t, useErr, ErrorCodeTabNotFound)
+		if !result.Closed || page.requests != 1 {
+			t.Fatal(result, page.requests)
+		}
+	})
+	t.Run("Should keep a page pinned during the native leave prompt", func(t *testing.T) {
+		t.Parallel()
+		m, a, desktop, _ := runtimeService(t)
+		ctx := t.Context()
+		page := &closingGuest{runtimeTestPage: &runtimeTestPage{runtime: RuntimeDesktop}}
+		m.cfg.Runtime.Desktop = &closingDesktop{runtimeTestDesktop: desktop, page: page}
+		tab, err := m.Open(ctx, a, OpenRequest{Runtime: RuntimeDesktop, Reveal: true})
+		requireOK(t, err)
+		page.tab, err = m.lookup(ctx, a, tab.TabID)
+		requireOK(t, err)
+		result, err := m.closeLife(ctx, a, tab.TabID, tab.Life, nil, closeWindow)
+		requireOK(t, err)
+		if result.Closed || result.Tab == nil || result.Tab.PendingDialog == nil {
+			t.Fatal(result)
+		}
+		err = page.tab.pinLogin(
+			ctx,
+			LoginReceipt{ID: "pending", TabID: tab.TabID, Requester: a},
+		)
+		requireCode(t, err, ErrorCodePermissionDenied)
+		_, err = m.UpdateTab(ctx, a, tab.TabID, UpdateTabRequest{Pinned: new(true)})
+		requireOK(t, err)
+		dialog := result.Tab.PendingDialog
+		reply, err := page.answer(
+			t,
+			a,
+			&DialogResponse{DialogID: dialog.DialogID, DocumentGen: dialog.DocumentGen, Accept: true},
+		)
+		requireOK(t, err)
+		list, err := m.List(ctx, a, ListRequest{})
+		requireOK(t, err)
+		if page.left || page.closed != nil || reply.Leave != "" || len(list.Tabs) != 1 || !list.Tabs[0].Pinned ||
+			list.Tabs[0].Life != tab.Life {
+			t.Fatal(reply, list)
+		}
+		current, err := m.lookup(ctx, a, tab.TabID)
+		requireOK(t, err)
+		if current != page.tab {
+			t.Fatal("The pin did not preserve the original document.")
+		}
+		_, err = m.UpdateTab(ctx, a, tab.TabID, UpdateTabRequest{Pinned: new(false)})
+		requireOK(t, err)
+		next, err := m.closeLife(ctx, a, tab.TabID, tab.Life, nil, closeWindow)
+		requireOK(t, err)
+		if next.Tab == nil || next.Tab.PendingDialog == nil {
+			t.Fatal(next)
+		}
+		dialog = next.Tab.PendingDialog
+		spec := monitor.Spec{
+			SessionID: "session", BrowserTabID: tab.TabID, ProfileID: a.ProfileID,
+			WorkspaceID: a.WorkspaceID, Until: monitor.UntilHTTPError,
+		}
+		_, release, err := m.SubscribeBrowser(ctx, spec)
+		requireOK(t, err)
+		release()
+		var pinErr, watchErr error
+		page.beforeUnload = func() {
+			_, pinErr = m.UpdateTab(ctx, a, tab.TabID, UpdateTabRequest{Pinned: new(true)})
+			_, _, watchErr = m.SubscribeBrowser(ctx, spec)
+		}
+		reply, err = page.answer(
+			t,
+			a,
+			&DialogResponse{DialogID: dialog.DialogID, DocumentGen: dialog.DocumentGen, Accept: true},
+		)
+		requireOK(t, err)
+		requireCode(t, pinErr, ErrorCodePermissionDenied)
+		requireCode(t, watchErr, ErrorCodeTabNotFound)
+		if !page.left || reply.Leave != leaveContinued {
+			t.Fatal(reply)
 		}
 	})
 	t.Run("Should preserve the native tab on Stay and close it once on Leave", func(t *testing.T) {
@@ -2264,6 +2655,45 @@ func TestServiceRuntime(t *testing.T) {
 		requireOK(t, err)
 		if len(visits) != 0 {
 			t.Fatal("The browser recorded a visit before the page loaded.")
+		}
+	})
+
+	t.Run("Should keep a private page in its own layout before the guest attaches", func(t *testing.T) {
+		t.Parallel()
+		ctx := t.Context()
+		m, op, desktop, _ := runtimeService(t)
+		page, err := m.Open(ctx, op, OpenRequest{
+			Runtime: RuntimeDesktop, Ephemeral: true, Reveal: true, Background: true, URL: firstVisitURL,
+		})
+		requireOK(t, err)
+		if page.State != tabDormant || len(desktop.pages) != 0 {
+			t.Fatal("The private page started before selection.")
+		}
+		scope := actorScope(op)
+		layout := m.BrowserLayoutTabs(scope)[page.TabID]
+		if layout == nil || layout.TabID != page.TabID || layout.Position != page.Position ||
+			layout.URL != "" || layout.Title != "" || layout.Origin != nil {
+			t.Fatal("The reserved page lost its place or exposed private data in the layout.")
+		}
+		for _, other := range []SessionScope{
+			{ProfileID: "beta", WorkspaceID: scope.WorkspaceID},
+			{ProfileID: scope.ProfileID, WorkspaceID: "another-workspace"},
+		} {
+			if m.BrowserLayoutTabs(other)[page.TabID] != nil {
+				t.Fatal("A different profile or workspace received the private page.")
+			}
+		}
+		ready, err := m.Get(ctx, op, page.TabID)
+		requireOK(t, err)
+		if ready.State != tabReady || ready.BrowserProfile != profileIncognito || len(desktop.pages) != 1 {
+			t.Fatal("The selected private page did not attach to one guest.")
+		}
+		guest := desktop.pages[0]
+		guest.mu.Lock()
+		addresses := slices.Clone(guest.navigations)
+		guest.mu.Unlock()
+		if ready.URL != firstVisitURL || !slices.Equal(addresses, []string{firstVisitURL}) {
+			t.Fatal("The private page must send its original address to the guest exactly once.")
 		}
 	})
 

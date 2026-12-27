@@ -562,15 +562,19 @@ func TestDriverEvents(t *testing.T) {
 	t.Run("Should route paused frames and popups only to their owner", func(t *testing.T) {
 		t.Parallel()
 		d := &Driver{
-			root:        "r",
-			sessions:    map[string]string{"r": "page"},
-			subscribers: make(map[chan cdp.Event]struct{}),
+			root:          "r",
+			eventCapacity: 48,
+			sessions:      map[string]string{"r": "page"},
+			subscribers:   make(map[chan cdp.Event]struct{}),
 		}
 		ctx, cancel := context.WithTimeout(t.Context(), time.Second)
 		defer cancel()
 		events, err := d.SubscribeEvents(ctx)
 		if err != nil {
 			t.Fatal(err)
+		}
+		if cap(events) != d.eventCapacity {
+			t.Fatalf("Subscriber capacity = %d, want %d.", cap(events), d.eventCapacity)
 		}
 		for _, e := range []cdp.Event{
 			{SessionID: "unrelated", Method: "Network.responseReceived"},

@@ -25,6 +25,7 @@ import (
 	"time"
 
 	"github.com/compozy/compozy/internal/browser/cdp"
+	"github.com/compozy/compozy/internal/browser/driver"
 	"github.com/compozy/compozy/internal/browser/driver/headless"
 	"github.com/compozy/compozy/internal/browser/wire"
 	"github.com/compozy/compozy/internal/monitor"
@@ -33,11 +34,12 @@ import (
 
 type servicePage struct {
 	PageDriver
-	mu      sync.Mutex
-	methods []string
-	network any
-	fail    string
-	closed  bool
+	mu          sync.Mutex
+	methods     []string
+	navigations []string
+	network     any
+	fail        string
+	closed      bool
 }
 
 func (*servicePage) NotifyPointer(context.Context, PointerEvent) error { return nil }
@@ -46,8 +48,12 @@ func (p *servicePage) Call(_ context.Context, _ string, _ uint64, method string,
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	p.methods = append(p.methods, method)
-	if method == "Network.enable" {
+	switch method {
+	case "Network.enable":
 		p.network = params
+	case "Page.navigate":
+		args, _ := params.(map[string]string)
+		p.navigations = append(p.navigations, args[fieldURL])
 	}
 	if method == p.fail {
 		return errors.New("CDP unavailable")
@@ -80,6 +86,7 @@ func (p *servicePage) resetMethods() {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	p.methods = nil
+	p.navigations = nil
 }
 
 func (p *servicePage) failOn(method string) {
@@ -2410,9 +2417,14 @@ func TestBrowserService(t *testing.T) {
 			t.Fatalf("Reopened tab = %+v, original = %+v", next, tab)
 		}
 		requireOK(t, m.Close(ctx, agent, tab.TabID))
-		next, err = m.Reopen(ctx, agent, tab.TabID, ReopenRequest{})
+		stale := fmt.Appendf(nil, `{"life":%d}`, tab.Life)
+		_, err = m.executeCatalog(ctx, agent, opReopen, tab.TabID, stale)
+		requireCode(t, err, ErrorCodeTabNotReopenable)
+		current := fmt.Appendf(nil, `{"life":%d}`, next.Life)
+		reopened, err := m.executeCatalog(ctx, agent, opReopen, tab.TabID, current)
 		requireOK(t, err)
-		if next.Life != tab.Life+4 {
+		next, ok := reopened.(TabSnapshot)
+		if !ok || next.Life != tab.Life+4 {
 			t.Fatalf("Tab life after two closes and reopens = %d", next.Life)
 		}
 	})
@@ -2433,10 +2445,10 @@ func TestBrowserService(t *testing.T) {
 			catalog.rows = append(catalog.rows, row)
 		}
 		catalog.rankByHome()
-		_, err := catalog.selectTab(agent, "tab-0", nil)
+		_, err := catalog.selectTab(agent, "tab-0", nil, nil)
 		requireCode(t, err, ErrorCodeTabNotReopenable)
 		for _, id := range []string{"tab-1", "tab-2"} {
-			_, err = catalog.selectTab(agent, id, nil)
+			_, err = catalog.selectTab(agent, id, nil, nil)
 			requireOK(t, err)
 		}
 	})
@@ -2540,6 +2552,35 @@ func TestBrowserService(t *testing.T) {
 		if page.fences != 1 {
 			t.Fatal("Disconnecting the detached popup interrupted the opener.")
 		}
+	})
+	t.Run("Should keep a pinned popup and its shared driver when the window closes", func(t *testing.T) {
+		t.Parallel()
+		ctx := t.Context()
+		m, _, operator, _ := loginService(t)
+		view, err := m.Open(ctx, operator, OpenRequest{})
+		requireOK(t, err)
+		opener, err := m.lookup(ctx, operator, view.TabID)
+		requireOK(t, err)
+		popup := &popupPage{
+			PageDriver: opener.driver, opener: opener, sid: "child", target: "target",
+			subs: make(map[chan CDPEvent]string),
+		}
+		requireOK(t, opener.registerPopup(ctx, popup))
+		_, err = m.UpdateTab(ctx, operator, popup.tab.id, UpdateTabRequest{Pinned: new(true)})
+		requireOK(t, err)
+		result, err := m.closeLife(ctx, operator, view.TabID, view.Life, nil, closeWindow)
+		requireOK(t, err)
+		if result.Closed || result.Tab == nil || result.Tab.TabID != view.TabID {
+			t.Fatal(result)
+		}
+		child, err := m.lookup(ctx, operator, popup.tab.id)
+		requireOK(t, err)
+		if child != popup.tab || !child.snapshot().Pinned {
+			t.Fatal("The window did not preserve the pinned popup.")
+		}
+		requireOK(t, m.Close(ctx, operator, view.TabID))
+		_, err = m.Get(ctx, operator, popup.tab.id)
+		requireCloseReason(t, err, CloseByUser)
 	})
 	t.Run("Should keep a popup when its opener cannot close and identify a later page close", func(t *testing.T) {
 		t.Parallel()
@@ -3492,10 +3533,22 @@ func TestBrowserService(t *testing.T) {
 		_, err = m.Get(ctx, a, other.TabID)
 		requireOK(t, err)
 	})
+	t.Run("Should reserve the same share of a smaller driver queue for required events", func(t *testing.T) {
+		t.Parallel()
+		q := eventQueue{capacity: 8}
+		for range 8 {
+			if !q.add(CDPEvent{Method: "Network.dataReceived"}, RuntimeDesktop) {
+				t.Fatal("Telemetry stopped the page.")
+			}
+		}
+		if !q.add(CDPEvent{Method: cdpFetchRequestPaused}, RuntimeDesktop) || len(q.pending) != 5 || q.dropped != 4 {
+			t.Fatal("The queue did not keep the paused request after four telemetry events.")
+		}
+	})
 	t.Run("Should refuse an event that takes the queue over its byte limit", func(t *testing.T) {
 		t.Parallel()
 		var q eventQueue
-		for range driverEventCapacity {
+		for range driver.DefaultEventCapacity {
 			if !q.add(CDPEvent{Method: cdpFetchRequestPaused}, RuntimeHeadless) {
 				t.Fatal("The queue refused an event below the driver capacity.")
 			}

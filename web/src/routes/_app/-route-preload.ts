@@ -91,6 +91,7 @@ export async function preloadBrowserRoute(queryClient: QueryClient, workspaceId:
   const scope = { workspaceId, profile: readActingProfile(queryClient) };
   return settleRouteQueries([
     queryClient.prefetchQuery(browserQueries.engine(scope)),
-    queryClient.prefetchInfiniteQuery(browserQueries.tabs(scope)),
+    // Start and the dock use the workspace Browser. An omitted home would read every session.
+    queryClient.prefetchInfiniteQuery(browserQueries.tabs(scope, "")),
   ]);
 }

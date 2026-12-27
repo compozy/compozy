@@ -10,6 +10,24 @@ import (
 	"strings"
 )
 
+// CaptureDaemonProfile Capture a runtime profile over the local socket Experimental: pin the exact SDK version.
+func (c *Client) CaptureDaemonProfile(ctx context.Context, params CaptureDaemonProfileParams) (*[]byte, error) {
+	path := "/api/daemon/profile/{kind}"
+	path = strings.ReplaceAll(path, "{kind}", url.PathEscape(params.Kind))
+	query := url.Values{}
+	if params.Seconds != nil {
+		query.Set("seconds", strconv.Itoa(*params.Seconds))
+	}
+	if len(query) > 0 {
+		path += "?" + query.Encode()
+	}
+	var out []byte
+	if err := c.doContent(ctx, "GET", path, nil, nil, &out, "", "application/octet-stream"); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
 // CheckAgentInstanceParams carries the path, query, and header parameters.
 type CheckAgentInstanceParams struct {
 	ID      string  `url:"id"`
@@ -427,22 +445,4 @@ func (c *Client) ConfirmComputerMove(ctx context.Context, params ConfirmComputer
 // ConfirmCredentialApproverParams carries the path, query, and header parameters.
 type ConfirmCredentialApproverParams struct {
 	ID string `url:"id"`
-}
-
-// ConfirmCredentialApprover Confirm an approval device
-func (c *Client) ConfirmCredentialApprover(ctx context.Context, params ConfirmCredentialApproverParams, body ConfirmCredentialApproverRequest) (*CredentialApproverResponse, error) {
-	path := "/api/credentials/approvers/{id}/confirm"
-	path = strings.ReplaceAll(path, "{id}", url.PathEscape(params.ID))
-	var out CredentialApproverResponse
-	if err := c.doContent(ctx, "POST", path, nil, body, &out, "", ""); err != nil {
-		return nil, err
-	}
-	return &out, nil
-}
-
-// ContinueSessionParams carries the path, query, and header parameters.
-type ContinueSessionParams struct {
-	WorkspaceID string  `url:"workspace_id"`
-	SessionID   string  `url:"session_id"`
-	Profile     *string `url:"profile"`
 }

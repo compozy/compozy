@@ -56312,6 +56312,9 @@
           },
           "total": {
             "type": "integer"
+          },
+          "window_close": {
+            "type": "boolean"
           }
         },
         "required": [
@@ -124164,6 +124167,14 @@
             }
           },
           {
+            "description": "Close only an unprotected personal page when its last window closes. Requires life.",
+            "in": "query",
+            "name": "window_close",
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
             "description": "Act as this profile by name",
             "in": "query",
             "name": "profile",
@@ -127866,6 +127877,15 @@
             "required": true,
             "schema": {
               "type": "string"
+            }
+          },
+          {
+            "description": "Tab lifetime before the close",
+            "in": "query",
+            "name": "life",
+            "schema": {
+              "format": "int32",
+              "type": "integer"
             }
           },
           {

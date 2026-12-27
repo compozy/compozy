@@ -60,6 +60,18 @@ func (m *Manager) BrowserLayoutTabs(scope SessionScope) map[string]*TabSnapshot 
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	out := make(map[string]*TabSnapshot)
+	// A reserved private page has no database row. Keep its place until the guest attaches.
+	owner := scope.systemActor()
+	for id, saved := range m.dormant {
+		if !saved.request.Ephemeral || !saved.listed(owner) {
+			continue
+		}
+		p := saved.request.placement
+		out[id] = &TabSnapshot{
+			TabID: id, HomeSessionID: p.home, Group: p.group,
+			Pinned: p.pinned, Position: p.position, LastActivityAt: saved.activity,
+		}
+	}
 	for id, t := range m.tabs {
 		if t.closing || actorScope(t.owner) != scope {
 			continue

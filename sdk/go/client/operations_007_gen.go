@@ -30,6 +30,7 @@ func (c *Client) BrowserRelayTicket(ctx context.Context, params BrowserRelayTick
 type BrowserReopenParams struct {
 	WorkspaceID string  `url:"workspace_id"`
 	TabID       string  `url:"tab_id"`
+	Life        *int    `url:"life"`
 	Profile     *string `url:"profile"`
 }
 
@@ -39,6 +40,9 @@ func (c *Client) BrowserReopen(ctx context.Context, params BrowserReopenParams) 
 	path = strings.ReplaceAll(path, "{workspace_id}", url.PathEscape(params.WorkspaceID))
 	path = strings.ReplaceAll(path, "{tab_id}", url.PathEscape(params.TabID))
 	query := url.Values{}
+	if params.Life != nil {
+		query.Set("life", strconv.Itoa(*params.Life))
+	}
 	if params.Profile != nil {
 		query.Set("profile", *params.Profile)
 	}
@@ -438,11 +442,4 @@ func (c *Client) BrowserVaultPutForProfile(ctx context.Context, params BrowserVa
 		return nil, err
 	}
 	return &out, nil
-}
-
-// BrowserWaitParams carries the path, query, and header parameters.
-type BrowserWaitParams struct {
-	WorkspaceID string  `url:"workspace_id"`
-	TabID       string  `url:"tab_id"`
-	Profile     *string `url:"profile"`
 }

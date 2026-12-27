@@ -146,10 +146,16 @@ func (c closedCatalog) eligibility(a Actor, r workspacedb.BrowserTab) error {
 }
 
 func (m *Manager) Reopen(ctx context.Context, a Actor, id string, r ReopenRequest) (TabSnapshot, error) {
+	return m.reopen(ctx, a, id, r, nil)
+}
+
+func (m *Manager) reopen(
+	ctx context.Context, a Actor, id string, r ReopenRequest, beforeClose *int64,
+) (TabSnapshot, error) {
 	if err := m.authorize(ctx, a); err != nil {
 		return TabSnapshot{}, err
 	}
-	if (id == "") != (r.SessionID != nil) {
+	if (id == "") != (r.SessionID != nil) || beforeClose != nil && (id == "" || *beforeClose < 1) {
 		return TabSnapshot{}, invalidAction()
 	}
 	if m.cfg.Database == nil {
@@ -168,7 +174,7 @@ func (m *Manager) Reopen(ctx context.Context, a Actor, id string, r ReopenReques
 		m.placements.Unlock()
 		return TabSnapshot{}, err
 	}
-	view, err := m.reopenSelected(ctx, a, id, r)
+	view, err := m.reopenSelected(ctx, a, id, r, beforeClose)
 	m.placements.Unlock()
 	if err == nil {
 		m.publishCatalogNow(catalogUpsert(a, view.TabID, view.HomeSessionID))
@@ -180,7 +186,9 @@ func (m *Manager) Reopen(ctx context.Context, a Actor, id string, r ReopenReques
 	return view, err
 }
 
-func (m *Manager) reopenSelected(ctx context.Context, a Actor, id string, r ReopenRequest) (TabSnapshot, error) {
+func (m *Manager) reopenSelected(
+	ctx context.Context, a Actor, id string, r ReopenRequest, beforeClose *int64,
+) (TabSnapshot, error) {
 	db, _, err := m.storage(ctx, a)
 	if err != nil {
 		return TabSnapshot{}, err
@@ -201,7 +209,7 @@ func (m *Manager) reopenSelected(ctx context.Context, a Actor, id string, r Reop
 		if err != nil {
 			return TabSnapshot{}, err
 		}
-		row, err := catalog.selectTab(a, id, r.SessionID)
+		row, err := catalog.selectTab(a, id, r.SessionID, beforeClose)
 		if err != nil {
 			if id != "" && a.Kind != ActorApp && errors.Is(err, missingTab()) && m.wasClosed(a, id) {
 				return TabSnapshot{}, cannotReopen("private tab")
@@ -251,7 +259,9 @@ func (m *Manager) reopenSelected(ctx context.Context, a Actor, id string, r Reop
 	}
 }
 
-func (c closedCatalog) selectTab(a Actor, id string, home *string) (workspacedb.BrowserTab, error) {
+func (c closedCatalog) selectTab(
+	a Actor, id string, home *string, beforeClose *int64,
+) (workspacedb.BrowserTab, error) {
 	for _, row := range c.rows {
 		if id != "" && row.ID != id || home != nil && row.HomeSessionID.String != *home {
 			continue
@@ -261,6 +271,10 @@ func (c closedCatalog) selectTab(a Actor, id string, home *string) (workspacedb.
 				return workspacedb.BrowserTab{}, err
 			}
 			continue
+		}
+		// Each close advances the lifetime once. A later close of the same ID belongs to another window.
+		if beforeClose != nil && row.Life-1 != *beforeClose {
+			return workspacedb.BrowserTab{}, cannotReopen("the tab has changed since the window closed")
 		}
 		if !row.HomeSessionID.Valid {
 			row.HomeSessionID = sql.NullString{Valid: true}

@@ -1687,6 +1687,7 @@ export interface CatalogCursor {
 }
 
 export interface BrowserTabPage {
+  window_close?: boolean;
   awake: number;
   agents_active: number;
   audible: number;

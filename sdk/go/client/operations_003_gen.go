@@ -319,6 +319,7 @@ type BrowserCloseParams struct {
 	WorkspaceID string  `url:"workspace_id"`
 	TabID       string  `url:"tab_id"`
 	Life        *int    `url:"life"`
+	WindowClose *bool   `url:"window_close"`
 	Profile     *string `url:"profile"`
 }
 
@@ -330,6 +331,9 @@ func (c *Client) BrowserClose(ctx context.Context, params BrowserCloseParams) (*
 	query := url.Values{}
 	if params.Life != nil {
 		query.Set("life", strconv.Itoa(*params.Life))
+	}
+	if params.WindowClose != nil {
+		query.Set("window_close", strconv.FormatBool(*params.WindowClose))
 	}
 	if params.Profile != nil {
 		query.Set("profile", *params.Profile)
@@ -426,24 +430,4 @@ type BrowserDownloadParams struct {
 	TabID       string  `url:"tab_id"`
 	DownloadID  string  `url:"download_id"`
 	Profile     *string `url:"profile"`
-}
-
-// BrowserDownload Browser download
-func (c *Client) BrowserDownload(ctx context.Context, params BrowserDownloadParams) (*[]byte, error) {
-	path := "/api/workspaces/{workspace_id}/browsers/{tab_id}/downloads/{download_id}"
-	path = strings.ReplaceAll(path, "{workspace_id}", url.PathEscape(params.WorkspaceID))
-	path = strings.ReplaceAll(path, "{tab_id}", url.PathEscape(params.TabID))
-	path = strings.ReplaceAll(path, "{download_id}", url.PathEscape(params.DownloadID))
-	query := url.Values{}
-	if params.Profile != nil {
-		query.Set("profile", *params.Profile)
-	}
-	if len(query) > 0 {
-		path += "?" + query.Encode()
-	}
-	var out []byte
-	if err := c.doContent(ctx, "GET", path, nil, nil, &out, "", "application/octet-stream"); err != nil {
-		return nil, err
-	}
-	return &out, nil
 }

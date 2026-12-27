@@ -10,6 +10,34 @@ import (
 	"strings"
 )
 
+// GetAgentHeartbeatAuthorityParams carries the path, query, and header parameters.
+type GetAgentHeartbeatAuthorityParams struct {
+	Name        string  `url:"name"`
+	WorkspaceID *string `url:"workspace_id"`
+	Profile     *string `url:"profile"`
+}
+
+// GetAgentHeartbeatAuthority show check-in authority
+func (c *Client) GetAgentHeartbeatAuthority(ctx context.Context, params GetAgentHeartbeatAuthorityParams) (*HeartbeatAuthorityPayload, error) {
+	path := "/api/agents/{name}/heartbeat/authority"
+	path = strings.ReplaceAll(path, "{name}", url.PathEscape(params.Name))
+	query := url.Values{}
+	if params.WorkspaceID != nil {
+		query.Set("workspace_id", *params.WorkspaceID)
+	}
+	if params.Profile != nil {
+		query.Set("profile", *params.Profile)
+	}
+	if len(query) > 0 {
+		path += "?" + query.Encode()
+	}
+	var out HeartbeatAuthorityPayload
+	if err := c.doContent(ctx, "GET", path, nil, nil, &out, "", ""); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
 // GetAgentHeartbeatSourcesParams carries the path, query, and header parameters.
 type GetAgentHeartbeatSourcesParams struct {
 	Name        string  `url:"name"`
@@ -403,42 +431,4 @@ type GetCaseAttemptsParams struct {
 	StepID    string  `url:"step_id"`
 	AttemptID *string `url:"attempt_id"`
 	Profile   *string `url:"profile"`
-}
-
-// GetCaseAttempts Read attempts of a case step
-func (c *Client) GetCaseAttempts(ctx context.Context, params GetCaseAttemptsParams) (*CaseAttemptsPage, error) {
-	path := "/api/cases/{id}/attempts"
-	path = strings.ReplaceAll(path, "{id}", url.PathEscape(params.ID))
-	query := url.Values{}
-	if params.Cursor != nil {
-		query.Set("cursor", *params.Cursor)
-	}
-	if params.Limit != nil {
-		query.Set("limit", strconv.Itoa(*params.Limit))
-	}
-	query.Set("step_id", params.StepID)
-	if params.AttemptID != nil {
-		query.Set("attempt_id", *params.AttemptID)
-	}
-	if params.Profile != nil {
-		query.Set("profile", *params.Profile)
-	}
-	if len(query) > 0 {
-		path += "?" + query.Encode()
-	}
-	var out CaseAttemptsPage
-	if err := c.doContent(ctx, "GET", path, nil, nil, &out, "", ""); err != nil {
-		return nil, err
-	}
-	return &out, nil
-}
-
-// GetCaseEventsParams carries the path, query, and header parameters.
-type GetCaseEventsParams struct {
-	ID      string    `url:"id"`
-	Cursor  *string   `url:"cursor"`
-	Limit   *int      `url:"limit"`
-	Kind    *[]string `url:"kind"`
-	From    *string   `url:"from"`
-	Profile *string   `url:"profile"`
 }

@@ -9,6 +9,32 @@ import (
 	"strings"
 )
 
+// CreateWorktree Accept a worktree creation
+func (c *Client) CreateWorktree(ctx context.Context, params CreateWorktreeParams, body CreateWorktreeRequest) (*WorktreeResponse, error) {
+	path := "/api/workspaces/{workspace_id}/worktrees"
+	path = strings.ReplaceAll(path, "{workspace_id}", url.PathEscape(params.WorkspaceID))
+	query := url.Values{}
+	if params.Profile != nil {
+		query.Set("profile", *params.Profile)
+	}
+	if len(query) > 0 {
+		path += "?" + query.Encode()
+	}
+	var out WorktreeResponse
+	if err := c.doContent(ctx, "POST", path, nil, body, &out, "", ""); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+// CreateWorktreeFilePreviewParams carries the path, query, and header parameters.
+type CreateWorktreeFilePreviewParams struct {
+	WorkspaceID string  `url:"workspace_id"`
+	WorktreeID  string  `url:"worktree_id"`
+	Profile     *string `url:"profile"`
+	AllProfiles *bool   `url:"all_profiles"`
+}
+
 // CreateWorktreeFilePreview Create or renew the isolated preview of a worktree HTML file
 func (c *Client) CreateWorktreeFilePreview(ctx context.Context, params CreateWorktreeFilePreviewParams, body FilePreviewRequest) (*FilePreviewResponse, error) {
 	path := "/api/workspaces/{workspace_id}/worktrees/{worktree_id}/files/previews"
@@ -420,25 +446,4 @@ type DeleteSessionSideParams struct {
 	SideID                 string  `url:"side_id"`
 	ExpectedFamilyRevision string  `url:"expected_family_revision"`
 	Profile                *string `url:"profile"`
-}
-
-// DeleteSessionSide Delete a side chat, its replaced predecessors and their delegated subagents
-func (c *Client) DeleteSessionSide(ctx context.Context, params DeleteSessionSideParams) (*DeleteSideFamilyResponse, error) {
-	path := "/api/workspaces/{workspace_id}/sessions/{session_id}/sides/{side_id}"
-	path = strings.ReplaceAll(path, "{workspace_id}", url.PathEscape(params.WorkspaceID))
-	path = strings.ReplaceAll(path, "{session_id}", url.PathEscape(params.SessionID))
-	path = strings.ReplaceAll(path, "{side_id}", url.PathEscape(params.SideID))
-	query := url.Values{}
-	query.Set("expected_family_revision", params.ExpectedFamilyRevision)
-	if params.Profile != nil {
-		query.Set("profile", *params.Profile)
-	}
-	if len(query) > 0 {
-		path += "?" + query.Encode()
-	}
-	var out DeleteSideFamilyResponse
-	if err := c.doContent(ctx, "DELETE", path, nil, nil, &out, "", ""); err != nil {
-		return nil, err
-	}
-	return &out, nil
 }

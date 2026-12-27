@@ -3,6 +3,17 @@ package driver
 
 import "log/slog"
 
+// DefaultEventCapacity holds one burst while the worker handles earlier requests.
+const DefaultEventCapacity = 256
+
+// EventCapacity reserves room for both telemetry and required page events.
+func EventCapacity(configured int) int {
+	if configured < 2 {
+		return DefaultEventCapacity
+	}
+	return configured
+}
+
 // Keep capacity for guard decisions, input fences and document changes.
 // Network start and completion events must stay paired.
 func DiscardTelemetry(method string, queued, capacity int) bool {

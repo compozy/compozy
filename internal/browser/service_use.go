@@ -29,6 +29,8 @@ func (t *liveTab) useLocked() AgentUse {
 	return out
 }
 
+// A nil release means that native close already owns this page. New agent
+// work cannot protect a document after the desktop can destroy it.
 func (m *Manager) trackUse(a Actor, id, op string, raw []byte) func() {
 	var wait WaitRequest
 	waiting := op == opWait && json.Unmarshal(raw, &wait) == nil && wait.ControlAvailable
@@ -37,6 +39,9 @@ func (m *Manager) trackUse(a Actor, id, op string, raw []byte) func() {
 	t := m.tabs[id]
 	if t == nil || !t.ready || !t.same(a) {
 		return func() {}
+	}
+	if t.windowCloseCommitted() {
+		return nil
 	}
 	if t.agents == nil {
 		t.agents = make(map[string]*agentActivity)
