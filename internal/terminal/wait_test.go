@@ -170,11 +170,80 @@ func TestWaitEngineContract(t *testing.T) {
 		}
 	})
 
+	for _, tc := range []struct {
+		name    string
+		pattern string
+		chunks  []string
+		window  matchWindow
+	}{
+		{
+			name:    "Should match the final prompt after trimming a colored line and splitting UTF-8",
+			pattern: `pronto-€[0-9]+$`, window: matchFinalLine,
+			chunks: []string{"\x1b[32mold output that exceeds the ring capacity\x1b[0m\npronto-\xe2", "\x82\xac42"},
+		},
+		{
+			name:    "Should recognize an empty final line after a newline",
+			pattern: `(?m)^\z`, window: matchFinalLine,
+			chunks: []string{"old\npartial", "\n"},
+		},
+		{
+			name:    "Should retain earlier matches with a multiline dollar anchor",
+			pattern: `(?m)ready$`, window: matchEachLine,
+			chunks: []string{"ready\nmore"},
+		},
+		{
+			name:    "Should retain earlier matches when only one alternative has an end anchor",
+			pattern: `ready|done\z`, window: matchEachLine,
+			chunks: []string{"ready\nmore"},
+		},
+		{
+			name:    "Should preserve a required newline before the end anchor",
+			pattern: `ready\nmore\z`, window: matchFullOutput,
+			chunks: []string{"ready\n", "more"},
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			ring := NewRing(32)
+			matcher := regexp.MustCompile(tc.pattern)
+			scan := newMatchScanner(matcher)
+			if scan.window != tc.window {
+				t.Fatalf("match window = %d, want %d", scan.window, tc.window)
+			}
+			for i, chunk := range tc.chunks {
+				ring.Append([]byte(chunk))
+				full, _ := ring.Snapshot()
+				want := i == len(tc.chunks)-1
+				if got := scan.matches(ring); got != want || got != matcher.Match(full) {
+					t.Fatalf("chunk %d matches = %v, want %v (full scan %v)", i, got, want, matcher.Match(full))
+				}
+			}
+		})
+	}
+
+	t.Run("Should match the final line across a new hidden input marker", func(t *testing.T) {
+		t.Parallel()
+		ring := NewRing(256)
+		ring.Append([]byte("earlier\nresult: "))
+		matcher := regexp.MustCompile(`result: hidden input · 4 characters ready\z`)
+		scan := newMatchScanner(matcher)
+		if scan.matches(ring) {
+			t.Fatal("matched before the hidden input")
+		}
+		ring.AppendRedactedInput(4)
+		ring.Append([]byte(" ready"))
+		full, _ := ring.Snapshot()
+		if got := scan.matches(ring); !got || got != matcher.Match(full) {
+			t.Fatalf("marker match = %v, full scan = %v", got, matcher.Match(full))
+		}
+	})
+
 	t.Run("Should rescan only from the last line start for line-local patterns", func(t *testing.T) {
 		t.Parallel()
-		if !lineLocalPattern(`ready-[0-9]+$`) || lineLocalPattern(`(?s)a.*b`) || lineLocalPattern(`a\sb`) ||
-			lineLocalPattern(`\Astart`) || lineLocalPattern(`[^x]+`) {
-			t.Fatal("lineLocalPattern misclassified a pattern")
+		if patternWindow(`ready-[0-9]+$`) != matchFinalLine || patternWindow(`(?s)a.*b`) != matchFullOutput ||
+			patternWindow(`a\sb`) != matchFullOutput || patternWindow(`\Astart`) != matchFullOutput ||
+			patternWindow(`[^x]+`) != matchFullOutput {
+			t.Fatal("patternWindow misclassified a pattern")
 		}
 		ring := NewRing(1 << 20)
 		scan := newMatchScanner(regexp.MustCompile(`ready`))

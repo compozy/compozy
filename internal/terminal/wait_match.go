@@ -7,17 +7,25 @@ import (
 	"strings"
 )
 
+type matchWindow uint8
+
+const (
+	matchFullOutput matchWindow = iota
+	matchEachLine
+	matchFinalLine
+)
+
 // matchScanner evaluates a match wait against the retained output without
 // re-rendering the whole ring on every revision when that is provably safe.
 //
 // A pattern that cannot match a newline and has no begin-of-text anchor only
 // ever matches inside one line, so after a scan only the last (possibly
 // incomplete) line and the output appended since can produce a new match. The
-// scanner rescans from that line start: exact, and O(new output) per revision.
-// Every other pattern scans the full retained output each revision.
+// scanner rescans from that line start. A required end-of-text anchor restricts
+// even the first scan to the final line. Other patterns need the full output.
 type matchScanner struct {
 	matcher   *regexp.Regexp
-	lineLocal bool
+	window    matchWindow
 	scanned   bool
 	next      uint64
 	lineStart uint64
@@ -27,20 +35,27 @@ func newMatchScanner(matcher *regexp.Regexp) *matchScanner {
 	if matcher == nil {
 		return &matchScanner{}
 	}
-	return &matchScanner{matcher: matcher, lineLocal: lineLocalPattern(matcher.String())}
+	return &matchScanner{matcher: matcher, window: patternWindow(matcher.String())}
 }
 
 func (m *matchScanner) matches(ring *Ring) bool {
 	if m.matcher == nil {
 		return false
 	}
-	if !m.lineLocal {
+	if m.window == matchFullOutput {
 		output, _ := ring.Snapshot()
 		return m.matcher.Match(output)
 	}
 	oldest, next := ring.Bounds()
 	if m.scanned && next == m.next {
 		return false
+	}
+	if m.window == matchFinalLine {
+		if line, seq, ok := ring.lastLineSnapshot(); ok {
+			m.scanned, m.next = true, seq
+			m.lineStart = seq - uint64(len(line))
+			return m.matcher.MatchString(line)
+		}
 	}
 	from := max(m.lineStart, oldest)
 	replay := ring.ReplayFrom(from)
@@ -67,14 +82,19 @@ func replayLastLineStart(replay Replay, from uint64) uint64 {
 	return from
 }
 
-// lineLocalPattern reports whether every match of pattern lies inside a
-// single line and does not depend on where the scanned text begins.
-func lineLocalPattern(pattern string) bool {
+func patternWindow(pattern string) matchWindow {
 	parsed, err := syntax.Parse(pattern, syntax.Perl)
-	if err != nil {
-		return false
+	if err != nil || !lineLocalRegexp(parsed) {
+		return matchFullOutput
 	}
-	return lineLocalRegexp(parsed)
+	// Only a mandatory final anchor qualifies. In multiline mode $ ends a line.
+	if parsed.Op == syntax.OpConcat {
+		parsed = parsed.Sub[len(parsed.Sub)-1]
+	}
+	if parsed.Op == syntax.OpEndText {
+		return matchFinalLine
+	}
+	return matchEachLine
 }
 
 func lineLocalRegexp(re *syntax.Regexp) bool {

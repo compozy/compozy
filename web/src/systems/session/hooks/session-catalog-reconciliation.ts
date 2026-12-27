@@ -248,6 +248,7 @@ export function createCatalogReconciler(queryClient: QueryClient) {
   // A manual rename can refresh an already visible row before the next full reconciliation.
   const renamedPages = new Map<Query, Promise<unknown> | undefined>();
   let renameTimer: ReturnType<typeof setTimeout> | undefined;
+  let nextRenameRead = 0;
   let everyWorkspace = false;
   let lastRead = -Infinity;
   let timer: ReturnType<typeof setTimeout> | undefined;
@@ -268,7 +269,8 @@ export function createCatalogReconciler(queryClient: QueryClient) {
   };
   const scheduleRenames = () => {
     if (renamedPages.size === 0 || renameTimer !== undefined || !visible()) return;
-    // Batch replayed renames and repeated edits to the same page without delaying single renames.
+    // The first read runs on the next tick. Only a burst waits for the rest of the 25 ms window.
+    const delay = Math.max(0, Math.ceil(nextRenameRead - performance.now()));
     renameTimer = setTimeout(() => {
       renameTimer = undefined;
       if (!visible()) return;
@@ -287,12 +289,13 @@ export function createCatalogReconciler(queryClient: QueryClient) {
         if (active && !hasRecentCatalogError(query)) ready.add(query);
       }
       if (ready.size === 0) return;
+      nextRenameRead = performance.now() + 25;
       // Scan the cache once. A replacement under the same key did not receive this wake.
       void queryClient.refetchQueries(
         { predicate: query => ready.has(query) && query.isActive() },
         { cancelRefetch: false }
       );
-    }, 25);
+    }, delay);
   };
   const flush = () => {
     timer = undefined;
@@ -410,10 +413,11 @@ export function createCatalogReconciler(queryClient: QueryClient) {
           queryKey: sessionKeys.lists(),
           type: "active",
           predicate: query =>
+            !renamedPages.has(query) &&
             catalogReadAffected(query.queryKey, change) &&
             !!sessionFromCatalogPages(query.state.data, renamedId),
         })) {
-          if (!renamedPages.has(query)) renamedPages.set(query, undefined);
+          renamedPages.set(query, undefined);
         }
       }
       schedule(!!renamedId);

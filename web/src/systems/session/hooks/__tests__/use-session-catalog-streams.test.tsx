@@ -913,6 +913,54 @@ describe("useSessionCatalogStreams", () => {
     queryClient.clear();
   });
 
+  it("Should refresh isolated renames on the next tick and batch repeated edits for 25 ms", async () => {
+    vi.useFakeTimers();
+    const client = createQueryClient();
+    const scope = { workspace_id: WORKSPACE_ID, profile: "default" };
+    const page = {
+      sessions: [primarySessionFixture],
+      page: { limit: SESSION_BOARD_PAGE_SIZE, has_more: false, next_cursor: "" },
+    };
+    const read = vi.fn(async () => page);
+    const observer = new QueryObserver(client, {
+      ...sessionCatalogPageQueryOptions(scope),
+      initialData: page,
+      queryFn: read,
+    });
+    const stop = observer.subscribe(() => {});
+    const reconciler = createCatalogReconciler(client);
+    const rename = () =>
+      reconciler.wake(WORKSPACE_ID, {
+        kind: "upserted",
+        workspace_id: WORKSPACE_ID,
+        profile_name: scope.profile,
+        session_id: SESSION_ID,
+        name_changed: true,
+      });
+    try {
+      rename();
+      rename();
+      expect(read).not.toHaveBeenCalled();
+      await vi.advanceTimersByTimeAsync(0);
+      expect(read).toHaveBeenCalledTimes(1);
+      await vi.advanceTimersByTimeAsync(10);
+      rename();
+      rename();
+      await vi.advanceTimersByTimeAsync(14);
+      expect(read).toHaveBeenCalledTimes(1);
+      await vi.advanceTimersByTimeAsync(1);
+      expect(read).toHaveBeenCalledTimes(2);
+      await vi.advanceTimersByTimeAsync(100);
+      rename();
+      await vi.advanceTimersByTimeAsync(0);
+      expect(read).toHaveBeenCalledTimes(3);
+    } finally {
+      reconciler.close();
+      stop();
+      client.clear();
+    }
+  });
+
   it("Should promptly refresh visible renamed rows and retain a rename during an older read", async () => {
     vi.useFakeTimers();
     const client = createQueryClient();
