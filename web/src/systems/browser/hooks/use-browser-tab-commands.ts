@@ -8,7 +8,7 @@ import { normalizeComputerId } from "@/lib/computer-scope";
 import { browserApi } from "../adapters/browser-api";
 import { BrowserApiError } from "../adapters/browser-http";
 import type { BrowserTabUpdate } from "../adapters/browser-home-api";
-import { pageCloses } from "../lib/browser-closing-pages";
+import { pageCloses, readWindowPages } from "../lib/browser-closing-pages";
 import { usedByAgent } from "../lib/browser-page-need";
 import { OPERATOR_GROUP, orderBrowserTabs, windowCloseOrder } from "../lib/browser-tab-order";
 import { refreshBrowserCatalog, writeBrowserTab } from "../lib/query-catalog";
@@ -272,6 +272,36 @@ function windowClosePrompt(scope: BrowserScope, tab: BrowserTab) {
   ]);
 }
 
+/** A lost Leave reply can confirm the page through history, but cannot authorize sibling closes. */
+export async function recoverWindowLeave(scope: BrowserScope, tab: BrowserTab) {
+  const key = browserTabKey(scope, tab.tab_id);
+  const close = browserTabViewStore.getSnapshot().context.heldCloses[key];
+  if (
+    !close ||
+    close.prompt !== windowClosePrompt(scope, tab) ||
+    tab.browser_profile === "incognito"
+  )
+    return false;
+  const history = await browserApi.list(
+    scope,
+    { closed: true, session_id: tab.home_session_id, limit: 100 },
+    AbortSignal.timeout(1_000)
+  );
+  const confirmed = history.tabs?.some(
+    row =>
+      row.closed_at &&
+      row.tab_id === tab.tab_id &&
+      row.life === tab.life + 1 &&
+      row.home_session_id === tab.home_session_id &&
+      (!row.workspace_id || row.workspace_id === scope.workspaceId)
+  );
+  if (!confirmed || browserTabViewStore.getSnapshot().context.heldCloses[key] !== close)
+    return false;
+  browserTabViewStore.trigger.windowCloseAnswered({ key });
+  close.windowClose.continued(Promise.resolve({ tab_id: tab.tab_id, life: tab.life }));
+  return true;
+}
+
 /** Only the answer to the original close can release its remaining pages. */
 export function answerWindowClose(
   client: QueryClient,
@@ -293,26 +323,6 @@ export function answerWindowClose(
       ? closePersonalPages(client, scope, onAsk, remaining, windowClose)
       : Promise.resolve(null);
   windowClose.continued(next.then(page => page ?? confirmed));
-}
-
-/** Read every part of the list. A hidden window can have no data or an old pin. */
-async function readWindowPages(scope: BrowserScope, home: BrowserHomeId) {
-  const pages = new Map<string, BrowserTab>();
-  // Use one deadline across all pages. A hidden view must not block other window closes.
-  const signal = AbortSignal.timeout(1_000);
-  const cursors = new Set<string>();
-  let cursor = "";
-  do {
-    if (cursors.has(cursor)) throw new Error("The Browser tab list repeated a cursor.");
-    cursors.add(cursor);
-    const page = await browserApi.list(scope, { cursor, limit: 100, session_id: home }, signal);
-    signal.throwIfAborted();
-    // Older daemons ignore the query parameter and would close a protected page.
-    if (page.window_close !== true) return null;
-    for (const tab of page.tabs ?? []) pages.set(tab.tab_id, tab);
-    cursor = page.next_cursor ?? "";
-  } while (cursor);
-  return [...pages.values()];
 }
 
 async function windowPages(scope: BrowserScope) {
@@ -385,21 +395,18 @@ export async function reopenBrowserWindowPage(
   closed: Pick<BrowserTab, "tab_id" | "life">,
   retryHome?: BrowserHomeId
 ) {
+  if (!closed.life) return null;
   try {
-    return restored(
-      client,
-      scope,
-      await browserApi.reopenTab(scope, closed.life ? closed : closed.tab_id)
-    );
+    return restored(client, scope, await browserApi.reopenTab(scope, closed));
   } catch (error) {
     if (
       !(error instanceof BrowserApiError) ||
       (error.code !== "browser_tab_not_found" && error.code !== "browser_tab_not_reopenable")
     )
       throw error;
-    if (retryHome === undefined || !closed.life) return null;
+    if (retryHome === undefined) return null;
     // A lost reply can hide a committed reopen. Close and Reopen each advance life once.
-    const pages = await readWindowPages(scope, retryHome);
+    const pages = await readWindowPages(scope, retryHome, closed.tab_id);
     const match = pages?.find(
       tab =>
         tab.tab_id === closed.tab_id &&

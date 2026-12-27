@@ -222,7 +222,8 @@ export function useBrowserWindowTabs({
           home,
           partition,
           profile: scope.profile,
-          pageToReopen: () => pageToReopen,
+          // Older daemons ignore the lifetime on Reopen. Restore only the layout there.
+          pageToReopen: () => (list.supportsWindowClose ? pageToReopen : Promise.resolve(null)),
         });
     });
     return true;

@@ -23,7 +23,10 @@
   Reopen keeps the page ID and lifetime if the Window Manager refuses the command or restores another window.
   If another client restores the original window first, Retry uses it without a second window command.
   The shortcut retries a failed page request without consuming another window from history.
-  If a reply was lost, Retry selects only the open page with the expected ID, lifetime and Browser home.
+  After a lost Reopen reply, Retry reads the matching catalog page again before it selects a tab.
+  It checks the ID, lifetime and Browser home. Older computers without lifetime support restore only the layout.
+  After a lost Leave reply, closed history can confirm the page for Reopen. Other pages stay open.
+  A journal warning after a committed close appears in the operator's language without a retry action.
   Reopen accepts an optional `life` parameter. It identifies the tab lifetime immediately before the close.
   The OpenAPI document and the Go and TypeScript SDKs include the new fields. Explicit page closes keep their previous behavior.
 - **Native tools, hooks, extensions and config.** Existing open, close, wake and window commands keep their behavior.

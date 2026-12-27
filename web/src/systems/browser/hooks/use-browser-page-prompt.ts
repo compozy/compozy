@@ -6,7 +6,7 @@ import { browserApi } from "../adapters/browser-api";
 import { BrowserApiError } from "../adapters/browser-http";
 import type { BrowserWireInput } from "../lib/browser-wire-client";
 import { browserKeys } from "../lib/query-keys";
-import { answerWindowClose } from "./use-browser-tab-commands";
+import { answerWindowClose, recoverWindowLeave } from "./use-browser-tab-commands";
 import type { BrowserScope, BrowserTab } from "../types";
 
 export interface BrowserPagePromptOptions {
@@ -197,7 +197,23 @@ export function useBrowserPagePrompt(
       return sent ? undefined : "disconnected";
     }
     // A native page has no stream, so its credentials go with the answer.
-    const result = await browserApi.answerDialog(scope, tab.tab_id, { ...fields, ...credentials });
+    let result;
+    try {
+      result = await browserApi.answerDialog(scope, tab.tab_id, { ...fields, ...credentials });
+    } catch (error) {
+      if (
+        dialog.type === "beforeunload" &&
+        fields.accept &&
+        (!(error instanceof BrowserApiError) ||
+          error.status >= 500 ||
+          error.code === "invalid_response") &&
+        (await recoverWindowLeave(scope, tab))
+      ) {
+        onRefresh();
+        return undefined;
+      }
+      throw error;
+    }
     if (result.ok && dialog.type === "beforeunload") {
       answerWindowClose(
         client,

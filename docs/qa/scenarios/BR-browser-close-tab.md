@@ -55,6 +55,9 @@ Integrated Browser · US-007, US-009, US-010 · E2E-004, E2E-005
     Use a desktop guest without dialog support. Verify that closing the window keeps its live page.
     Add a leave handler to the first page. Close the window. Select **Stay**. Confirm that both pages remain.
     Repeat with **Leave**. Verify that both pages close.
+    Drop the Leave reply after the first close commits. Verify that the second page stays open.
+    Press Reopen. Verify that the first page returns if the closed list confirms its ID and lifetime.
+    Fail the journal write after a close. Verify that the client warns once and does not repeat the close.
     Open another view during the prompt. Select **Leave**. Verify that the second page stays open.
     Open the same Browser from another client before the prompt window appears.
     Confirm that the prompt uses that window. Select **Leave**. Verify that the second page stays open.
@@ -123,6 +126,8 @@ Integrated Browser · US-007, US-009, US-010 · E2E-004, E2E-005
     - Interrupt the request to reopen a page. Repeat the shortcut. Verify that it restores the same page and no other window.
     - Drop the response after the daemon reopens a page. Repeat the shortcut. Verify that it selects the restored page.
       Repeat after another client closes and reopens that page again. Verify that the shortcut leaves the later page alone.
+    - Close the restored page from another client during the retry list read. Verify that the shortcut does not select it.
+    - Close the last page with the keyboard on an older computer without guarded closes. Verify that only the layout returns.
     - Let another client close the last page first. Verify that the shortcut restores only the window.
     - Close two pages. Make one close fail. Verify that the shortcut restores the page that closed.
     - Close a personal page on another client. Verify that Reopen still selects the page that closed with this window.

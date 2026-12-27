@@ -60,7 +60,7 @@ export const browserApi = {
   },
   async list(scope: BrowserScope, filters: BrowserTabFilters = {}, signal?: AbortSignal) {
     return readBrowserTabPage(
-      await json<BrowserTabPage>(scope, "/browsers", { params: filters, signal })
+      await json<BrowserTabPage>(scope, "/browsers", { params: filters, signal, cache: "no-store" })
     );
   },
   /** Opens a tab that shows its page while the page loads. */
