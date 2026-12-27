@@ -178,5 +178,7 @@
     "session_inspector_audit_active": "active",
     "session_inspector_audit_stopping": "stopping",
     "session_inspector_audit_stopped": "stopped",
-    "session_inspector_session_diagnostics_aria": "Session diagnostics"
+    "session_inspector_session_diagnostics_aria": "Session diagnostics",
+    "session_inspector_session_directory_missing_title": "Session folder is missing",
+    "session_inspector_session_directory_missing_message": "The session record exists but its folder is gone. You can inspect or remove the session."
 }

@@ -496,5 +496,6 @@ export type {
 export { useRootTurnSettled, type SessionTurnRoot } from "./hooks/use-root-turn-settled";
 export { markSessionDraftSent, setSessionDraftComputer } from "./lib/session-create-draft";
 export { RemoteOfflineComposerBanner } from "./components/remote-offline-composer-banner";
+export { SessionDiagnosticsNotice, type SessionDiagnosticsNoticeProps } from "./components/session-notices";
 export * from "./transcript-components";
 export * from "./labels";

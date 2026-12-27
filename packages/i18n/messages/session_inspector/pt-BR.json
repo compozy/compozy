@@ -178,5 +178,7 @@
     "session_inspector_audit_active": "ativa",
     "session_inspector_audit_stopping": "parando",
     "session_inspector_audit_stopped": "parada",
-    "session_inspector_session_diagnostics_aria": "Diagnósticos da sessão"
+    "session_inspector_session_diagnostics_aria": "Diagnósticos da sessão",
+    "session_inspector_session_directory_missing_title": "A pasta da sessão não existe",
+    "session_inspector_session_directory_missing_message": "O registro da sessão existe, mas a pasta dela sumiu. Você pode inspecionar ou remover a sessão."
 }

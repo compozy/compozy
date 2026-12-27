@@ -13,7 +13,6 @@ import {
   SessionStopAttentionNotice,
   hasUnrecoverableRuntime,
 } from "@/systems/session";
-import { SessionDiagnosticsNotice } from "@/systems/session/components/session-diagnostics-notice";
 import { RemoteEntitlementPausedBanner } from "@/systems/session/components/remote-entitlement-paused-banner";
 import { RemoteOfflineComposerBanner } from "@/systems/session/components/remote-offline-composer-banner";
 
@@ -51,7 +50,6 @@ export function SessionWindowNotice(props: SessionWindowNoticeProps) {
       inset={SESSION_THREAD_CONTENT_INSET_DEFAULT}
     >
       <SessionWindowNoticeContent {...props} />
-      <SessionDiagnosticsNotice className="mt-3" session={props.session} />
     </ThreadContentRail>
   );
 }

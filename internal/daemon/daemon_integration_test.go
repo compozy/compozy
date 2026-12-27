@@ -3336,6 +3336,10 @@ func TestBootRetainsCorruptSessionDatabaseIntegration(t *testing.T) {
 				if err != nil {
 					t.Fatal(err)
 				}
+				// These two queries read SQLite's own metadata, so sqlc cannot represent
+				// them: `sqlite_master` is a system relation and `page_size` is a
+				// pragma. The corruption fixture needs the page geometry to damage a
+				// page, so the static SQL lives here, in the package that owns the test.
 				var ownerPage, pageSize int
 				if err := db.QueryRowContext(ctx,
 					"SELECT rootpage FROM sqlite_master WHERE name = 'session_db_owner'").Scan(&ownerPage); err != nil {
@@ -3379,8 +3383,8 @@ func TestBootRetainsCorruptSessionDatabaseIntegration(t *testing.T) {
 			workspace := seedDaemonWorkspace(t, homePaths, filepath.Join(t.TempDir(), "corrupt-project"))
 			ctx := t.Context()
 			now := time.Date(2026, time.October, 28, 12, 0, 0, 0, time.UTC)
-			dir := filepath.Join(homePaths.SessionsDir, "damaged-history")
-			meta := &store.SessionMeta{ID: "damaged-history", ProfileID: store.DefaultProfileID,
+			dir := filepath.Join(homePaths.SessionsDir, "unreadable-history")
+			meta := &store.SessionMeta{ID: "unreadable-history", ProfileID: store.DefaultProfileID,
 				AgentName: "coder", Provider: "claude", WorkspaceID: workspace.ID,
 				SessionType: string(session.SessionTypeUser), State: string(session.StateStopping),
 				RuntimeStatus: store.SessionRuntimeUnbound, CreatedAt: now, UpdatedAt: now}
@@ -3415,6 +3419,9 @@ func TestBootRetainsCorruptSessionDatabaseIntegration(t *testing.T) {
 					t.Error(err)
 				}
 			})
+			// The assertion reads the diagnosis the daemon logs, never the session id:
+			// the held-session log carries the id, so an id-only match would pass even
+			// when the corruption went undiagnosed.
 			if !strings.Contains(logs.String(), "malformed") &&
 				!strings.Contains(logs.String(), "corruption confirmed") {
 				t.Fatalf("corruption not diagnosed: %s", logs.String())

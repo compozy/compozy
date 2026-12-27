@@ -4,6 +4,7 @@
 // missing" with the message the API delivered, never a restatement. A session
 // with no findings draws nothing at all, so the rail that holds it stays empty.
 // Owning layer: unit (systems/session/components)
+import { LocaleProvider } from "@compozy/i18n/react";
 import { render, screen } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 
@@ -63,5 +64,42 @@ describe("SessionDiagnosticsNotice", () => {
       <SessionDiagnosticsNotice session={{} as Pick<SessionPayload, "diagnostics">} />
     );
     expect(container).toBeEmptyDOMElement();
+  });
+
+  // Invariant: the known finding reaches the operator in the selected language,
+  // and a finding the web layer does not know keeps the daemon's own text.
+  it("Should show the known finding in the selected language", () => {
+    render(
+      <LocaleProvider locale="pt-BR">
+        <SessionDiagnosticsNotice
+          session={{ diagnostics: [MISSING_FOLDER] } as Pick<SessionPayload, "diagnostics">}
+        />
+      </LocaleProvider>
+    );
+    expect(screen.getByText("A pasta da sessão não existe")).toBeInTheDocument();
+    expect(
+      screen.getByText(
+        "O registro da sessão existe, mas a pasta dela sumiu. Você pode inspecionar ou remover a sessão."
+      )
+    ).toBeInTheDocument();
+  });
+
+  it("Should keep the daemon's text for a finding it does not know", () => {
+    const unknown = {
+      ...MISSING_FOLDER,
+      id: "workspace_root_missing:sess-orphan",
+      code: "workspace_root_missing",
+      title: "Workspace root is missing",
+      message: "The workspace folder is gone.",
+    };
+    render(
+      <LocaleProvider locale="pt-BR">
+        <SessionDiagnosticsNotice
+          session={{ diagnostics: [unknown] } as Pick<SessionPayload, "diagnostics">}
+        />
+      </LocaleProvider>
+    );
+    expect(screen.getByText("Workspace root is missing")).toBeInTheDocument();
+    expect(screen.getByText("The workspace folder is gone.")).toBeInTheDocument();
   });
 });
