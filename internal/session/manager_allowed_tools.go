@@ -97,18 +97,20 @@ func (s *sessionStartSpec) materializeRootDelegationPolicy(
 	if lineage.Kind == store.LineageKindProvenance {
 		return nil
 	}
-	// Only a missing generated budget is repaired on resume; authored empty lists stay closed.
-	if s.startAction == sessionStartActionResume &&
-		(!lineage.PermissionPolicy.MaterializedTools || len(lineage.PermissionPolicy.Tools) > 0) {
+	// Detached provenance sessions can have inherited tools without a generated budget.
+	policy := &lineage.PermissionPolicy
+	inherited := policy.ToolsMode == store.PermissionInherit || (policy.ToolsMode == "" && policy.MaterializedTools)
+	missing := inherited && len(policy.Tools) == 0
+	if s.startAction == sessionStartActionResume && !missing {
 		return nil
 	}
-	if len(lineage.PermissionPolicy.Tools) == 0 && resolved.SessionMCP {
+	if missing && resolved.SessionMCP {
 		tools, err := concreteDelegationTools(resolved, catalog, universe)
 		if err != nil {
 			return err
 		}
-		lineage.PermissionPolicy.Tools = tools
-		lineage.PermissionPolicy.MaterializedTools = true
+		policy.Tools = tools
+		policy.MaterializedTools = true
 	}
 	// Preserve authored resource grants after the existing native-tool materialization.
 	if s.preserveDelegationPolicy {

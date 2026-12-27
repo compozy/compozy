@@ -378,6 +378,18 @@ failure must retry, and a reply watch on an older turn must not cover the newer
 completion. Retry injection must fail the first notifier attempt for each child,
 independently of whether the stop caller or process watcher finalizes it.
 
+## Native tools after the first prompt
+
+1. Use `compozy__session_create` in the same workspace. Confirm that the new session has a provenance link and an unbound runtime.
+2. Send the first prompt. Use `compozy__session_spawn` with `inherit_permissions: true` from that session.
+3. Call `compozy__skill_view` with `name: "compozy"` in the worker. Confirm that the result contains the skill text.
+4. Repeat after the parent becomes a top-level session. Check that the worker cannot call a tool the parent agent denies.
+5. Repeat with an explicit empty tool list. Confirm that the worker cannot read the skill.
+6. Resume an older worker with an empty inherited tool list in the same profile and workspace as its parent.
+7. Confirm that the worker can read the skill if both agents permit it. Repeat with a missing parent. Access must stay closed.
+
+The automated cases use `TestManagerSpawnResolvesPermissionSelection`, `TestCreateSpawnedAndCoordinatorSessionsValidateLineage` and `TestDaemonHostedCatalog`.
+
 ## Report every child result (planned, not walked)
 
 1. Keep a parent in a long turn. Fill its input queue with agent messages up to `queue_cap`.

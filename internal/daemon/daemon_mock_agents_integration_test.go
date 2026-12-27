@@ -1445,7 +1445,19 @@ func TestDaemonHostedCatalog(t *testing.T) {
 			addServer(ctx, t, h, name, upstream.URL)
 			servers = append(servers, name)
 		}
-		parent := createFixtureBackedSession(t, ctx, h, agent, "catalog-parent")
+		creator := createFixtureBackedSession(t, ctx, h, agent, "catalog-creator")
+		parent, err := h.CreateSession(ctx, compozycontract.CreateSessionRequest{
+			AgentName: agent, WorkspacePath: h.WorkspaceRoot, Name: "catalog-parent", ParentSessionID: creator.ID,
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if parent.Lineage == nil || parent.Lineage.Kind != store.LineageKindProvenance {
+			t.Fatalf("created parent lineage = %+v", parent.Lineage)
+		}
+		if _, err := h.WaitForSessionActive(ctx, parent.ID); err != nil {
+			t.Fatal(err)
+		}
 		if _, err := h.PromptSession(ctx, parent.ID, "start both"); err != nil {
 			t.Fatal(err)
 		}

@@ -1802,15 +1802,20 @@ func TestManagerSpawnResolvesPermissionSelection(t *testing.T) {
 	for _, tc := range []struct {
 		name   string
 		linked bool
+		detach bool
 	}{
-		{"Should inherit live native tools from an initially unbound root", false},
-		{"Should inherit live native tools from an initially unbound provenance session", true},
+		{name: "Should inherit live native tools from an initially unbound root"},
+		{name: "Should inherit live native tools from an initially unbound provenance session", linked: true},
+		{name: "Should inherit live native tools after the parent detaches", linked: true, detach: true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			h := newHostedMCPHarness(t, WithToolUniverse([]toolspkg.ToolID{
 				toolspkg.ToolIDSkillView, toolspkg.ToolIDSessionSpawn, toolspkg.ToolIDTerminalExec,
 			}))
+			if tc.detach {
+				h = newReparentHarnessFrom(t, h).harness
+			}
 			opts := CreateOpts{AgentName: "coder", Workspace: h.workspaceID}
 			if tc.linked {
 				creator := createSession(t, h)
@@ -1830,16 +1835,23 @@ func TestManagerSpawnResolvesPermissionSelection(t *testing.T) {
 				t.Fatal(err)
 			}
 			collectEvents(t, events)
+			if tc.detach {
+				if _, err := h.manager.DetachSession(t.Context(), h.workspaceID, parent.ID); err != nil {
+					t.Fatal(err)
+				}
+			}
 			// The daemon projects the live root policy, including a denial absent from the stored budget.
 			want := []string{toolspkg.ToolIDSessionSpawn.String(), toolspkg.ToolIDSkillView.String()}
 			authority := h.manager.mcpAuthorityResolver()
-			h.manager.SetMCPAuthorityResolver(lineageAuthorityFunc(func(ctx context.Context, id string) (store.SessionPermissionPolicy, error) {
-				policy, err := authority.EffectiveMCPAuthority(ctx, id)
-				if id == parent.ID {
-					policy.Tools = slices.Clone(want)
-				}
-				return policy, err
-			}))
+			h.manager.SetMCPAuthorityResolver(
+				lineageAuthorityFunc(func(ctx context.Context, id string) (store.SessionPermissionPolicy, error) {
+					policy, err := authority.EffectiveMCPAuthority(ctx, id)
+					if id == parent.ID {
+						policy.Tools = slices.Clone(want)
+					}
+					return policy, err
+				}),
+			)
 			child, err := h.manager.Spawn(t.Context(), &SpawnOpts{
 				ParentSessionID: parent.ID, AgentName: "coder", TTL: time.Hour, InheritPermissions: true,
 			})
@@ -1857,7 +1869,12 @@ func TestManagerSpawnResolvesPermissionSelection(t *testing.T) {
 	t.Run("Should keep an authored empty root list closed at creation and spawn", func(t *testing.T) {
 		t.Parallel()
 		h := newHostedMCPHarness(t, WithToolUniverse([]toolspkg.ToolID{toolspkg.ToolIDSkillView}))
-		parent := createSpawnParent(t, h, store.SessionPermissionPolicy{ToolsMode: store.PermissionList}, store.SessionSpawnBudget{})
+		parent := createSpawnParent(
+			t,
+			h,
+			store.SessionPermissionPolicy{ToolsMode: store.PermissionList},
+			store.SessionSpawnBudget{},
+		)
 		cleanupSessionStop(t, h, parent.ID)
 		child, err := h.manager.Spawn(t.Context(), &SpawnOpts{
 			ParentSessionID: parent.ID, AgentName: "coder", TTL: time.Hour, InheritPermissions: true,

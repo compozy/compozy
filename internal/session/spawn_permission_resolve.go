@@ -2,12 +2,14 @@ package session
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"slices"
 	"strings"
 
 	"github.com/compozy/compozy/internal/store"
 	toolspkg "github.com/compozy/compozy/internal/tools"
+	workspacepkg "github.com/compozy/compozy/internal/workspace"
 	"github.com/compozy/compozy/internal/workspaceaccess"
 )
 
@@ -128,13 +130,13 @@ func bindSpawnPermissionIntent(
 		policy.MCPServersMode = store.PermissionList
 	}
 	policy.ToolsMode = store.PermissionList
-	if stored.ToolsMode == store.PermissionInherit && sameScope && !toolsNamed {
-		policy.ToolsMode = store.PermissionInherit
-	}
 	if !toolsNamed {
-		policy.Tools = stored.Tools
-		if !sameScope {
-			policy.Tools = ceiling.Tools
+		policy.Tools = ceiling.Tools
+		if sameScope && stored.ToolsMode == store.PermissionInherit {
+			policy.ToolsMode = store.PermissionInherit
+			policy.Tools = inheritedNativeTools(ceiling.Tools)
+			// Distinguish a resolved empty ceiling from a missing snapshot on resume.
+			policy.MaterializedTools = policy.MaterializedTools || len(policy.Tools) == 0
 		}
 	}
 	if policy.MCPServersMode == store.PermissionInherit {
@@ -142,6 +144,62 @@ func bindSpawnPermissionIntent(
 	}
 	policy.MaterializedMCPServers = false
 	return store.NormalizeSessionPermissionPolicy(policy), nil
+}
+
+// Only native tools need a snapshot. The child resolves MCP and extension tools in its own scope.
+func inheritedNativeTools(tools []string) []string {
+	var native []string
+	for _, id := range tools {
+		if strings.HasPrefix(id, "compozy__") {
+			native = append(native, id)
+		}
+	}
+	return native
+}
+
+// Older workers could inherit an empty snapshot from a parent created with a provenance link.
+func (m *Manager) recoverInheritedSpawnTools(ctx context.Context, spec *sessionStartSpec) error {
+	if spec.startAction != sessionStartActionResume || spec.sessionType != SessionTypeSpawned ||
+		spec.instancePermissionCeiling != nil || !restartResumeOwns(spec.sessionType, spec.lineage) ||
+		spec.lineage.Kind != store.LineageKindSpawn || spec.lineage.ParentSessionID == "" {
+		return nil
+	}
+	policy := &spec.lineage.PermissionPolicy
+	if policy.ToolsMode != store.PermissionInherit || policy.MaterializedTools || len(policy.Tools) != 0 {
+		return nil
+	}
+	parent, err := m.StoredStatus(ctx, spec.lineage.ParentSessionID)
+	if errors.Is(err, ErrSessionNotFound) {
+		return nil
+	}
+	if err != nil {
+		return fmt.Errorf("session: read parent for tool inheritance: %w", err)
+	}
+	if parent.ProfileID != spec.profileID || parent.WorkspaceID != spec.workspace.ID {
+		return nil
+	}
+	// A missing agent cannot authorize new grants through the stored-policy fallback.
+	agent, err := resolveWorkspaceSessionAgentForType(
+		parent.AgentName, parent.Provider, parent.Type, &spec.workspace, m.agentResolver,
+	)
+	if errors.Is(err, workspacepkg.ErrAgentNotAvailable) {
+		return nil
+	}
+	if err != nil {
+		return fmt.Errorf("session: resolve parent agent for tool inheritance: %w", err)
+	}
+	if !agent.SessionMCP {
+		return nil
+	}
+	ceiling, err := m.resolveSpawnParentAuthority(ctx, parent, nil)
+	if err != nil {
+		return fmt.Errorf("session: resolve inherited native tools: %w", err)
+	}
+	if ceiling.ToolsMode == store.PermissionInherit {
+		policy.Tools = inheritedNativeTools(ceiling.Tools)
+		policy.MaterializedTools = true
+	}
+	return nil
 }
 
 // expandSpawnToolsets returns the parent-granted members of the named toolsets.
