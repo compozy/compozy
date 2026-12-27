@@ -222,7 +222,7 @@ func (p compactionProjection) markers(usage []UsageEventEnvelope) []CompactionEn
 		result = append(result, marker)
 	}
 	slices.SortFunc(result, func(a, b CompactionEnvelope) int { return cmp.Compare(a.Sequence, b.Sequence) })
-	return result, nil
+	return result
 }
 
 type sessionEventsByType func(context.Context, string) ([]store.SessionEvent, error)
