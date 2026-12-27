@@ -39,7 +39,14 @@ func (s *service) bootProfileLayer(ctx context.Context) (profilepkg.ActiveLayer,
 		return profilepkg.ActiveLayer{}, fmt.Errorf("settings: resolve active profile: %w", err)
 	}
 	if layer.Unresolved {
-		return profilepkg.ActiveLayer{}, nil
+		// The boot applied the layer the profile still owns, from the directory the
+		// journaled step names. The settings read keeps that layer, so the reconciled
+		// snapshot matches the config the daemon runs.
+		layer.ProfileName = strings.TrimSpace(layer.ProfileName)
+		if layer.ProfileName == "" {
+			return profilepkg.ActiveLayer{}, nil
+		}
+		return layer, nil
 	}
 	layer.ProfileName = strings.TrimSpace(layer.ProfileName)
 	if layer.ProfileName == "" || layer.ProfileName == compozyconfig.DefaultProfileDirName {

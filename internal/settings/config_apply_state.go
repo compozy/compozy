@@ -350,7 +350,7 @@ func (s *service) desiredStateForProfile(
 	if err != nil {
 		return desiredConfigState{}, err
 	}
-	view, err := s.profileView(ctx, &global, layer)
+	view, err := s.bootProfileView(ctx, &global, layer)
 	if err != nil {
 		return desiredConfigState{}, err
 	}
@@ -406,6 +406,31 @@ func (s *service) activeProfileLayer(ctx context.Context) (profilepkg.ActiveLaye
 	return layer, nil
 }
 
+// bootProfileView overlays the layer an unresolved profile still owns. The boot applied
+// that layer from the directory the journaled step names, so the settings read uses the
+// same directory: the reconciled snapshot matches the config the daemon runs.
+func (s *service) bootProfileView(
+	ctx context.Context,
+	base *compozyconfig.Config,
+	layer profilepkg.ActiveLayer,
+) (compozyconfig.Config, error) {
+	if !layer.Unresolved {
+		return s.profileView(ctx, base, layer)
+	}
+	view := compozyconfig.CloneConfig(base)
+	directory := strings.TrimSpace(layer.LayerDirectory)
+	if directory == "" {
+		return view, nil
+	}
+	if err := compozyconfig.ApplyProfileLayerFromDirectory(ctx, directory, &view); err != nil {
+		return compozyconfig.Config{}, fmt.Errorf("settings: apply active profile layer: %w", err)
+	}
+	if err := view.Validate(); err != nil {
+		return compozyconfig.Config{}, fmt.Errorf("settings: validate active profile config: %w", err)
+	}
+	return view, nil
+}
+
 // activeLayerFromState rebuilds the resolved layer of an active snapshot.
 //
 // The snapshot only carries the profile's name, and it only exists because the read that
@@ -419,8 +444,16 @@ func activeLayerFromState(state *activeSnapshot) profilepkg.ActiveLayer {
 	return profilepkg.ActiveLayer{ProfileName: state.profileName}
 }
 
+// hashConfigSnapshot hashes the config with the effective provider choices normalized.
+// An unwritten runtime MCP choice and the "load" default are the same behavior, so
+// materializing the default must not read as a changed configuration.
 func hashConfigSnapshot(cfg *compozyconfig.Config) (string, error) {
-	bytes, err := json.Marshal(cfg)
+	normalized := compozyconfig.CloneConfig(cfg)
+	for id, provider := range normalized.Providers {
+		provider.RuntimeMCP = provider.EffectiveRuntimeMCP()
+		normalized.Providers[id] = provider
+	}
+	bytes, err := json.Marshal(normalized)
 	if err != nil {
 		return "", fmt.Errorf("settings: marshal config snapshot: %w", err)
 	}

@@ -32,6 +32,10 @@ func diffProviderSettings(
 			continue
 		}
 
+		// The effective MCP value decides, and it is read before the fields are cleared:
+		// the cleared copies always report the "load" default.
+		currentRuntimeMCP := currentProvider.EffectiveRuntimeMCP()
+		desiredRuntimeMCP := desiredProvider.EffectiveRuntimeMCP()
 		// The authored value decides: the effective value also carries the default, and a
 		// profile overlay must not look like a global change.
 		currentProvider.RuntimeMCP = ""
@@ -49,7 +53,7 @@ func diffProviderSettings(
 		}
 		// The effective value decides: an unwritten choice and the "load" default are the
 		// same behavior, so materializing the default is not a change of the MCP choice.
-		if currentProvider.EffectiveRuntimeMCP() != desiredProvider.EffectiveRuntimeMCP() {
+		if currentRuntimeMCP != desiredRuntimeMCP {
 			changed = append(changed, "providers."+providerID+".runtime_mcp")
 		}
 		if !reflect.DeepEqual(currentModels, desiredModels) {

@@ -45,12 +45,13 @@ func loadWithHomeCached(
 	trimmedProfile := strings.TrimSpace(options.profileName)
 	canCache := options.windowManagerWarning == nil
 	cacheKey := configLoadCacheKey{
-		homePaths:                 homePaths,
-		workspaceRoot:             workspaceRoot,
-		profileName:               trimmedProfile,
-		skipWorkspaceOverlayFiles: options.skipWorkspaceOverlayFiles,
-		skipValidate:              options.skipValidate,
-		skipDotEnv:                options.skipDotEnv,
+		homePaths:                   homePaths,
+		workspaceRoot:               workspaceRoot,
+		profileName:                 trimmedProfile,
+		skipWorkspaceOverlayFiles:   options.skipWorkspaceOverlayFiles,
+		skipValidate:                options.skipValidate,
+		skipDotEnv:                  options.skipDotEnv,
+		allowPendingProviderDefault: options.allowPendingProviderDefault,
 	}
 	if canCache {
 		if cached, ok := defaultConfigLoadCache.getWithContext(ctx, &cacheKey); ok {

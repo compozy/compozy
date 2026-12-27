@@ -113,6 +113,10 @@ type configLoadCacheKey struct {
 	skipWorkspaceOverlayFiles bool
 	skipValidate              bool
 	skipDotEnv                bool
+	// allowPendingProviderDefault marks the relaxed load that keeps a disabled default
+	// provider. It never shares a cache entry with a strict load: the same file must
+	// pass or fail the same way on every read.
+	allowPendingProviderDefault bool
 }
 
 // servesProfileLayer reports whether the key names a profile whose config layer must exist.
