@@ -59,7 +59,7 @@ func (scan *attributionScan) checkoutProcesses(terminals map[int]Terminal) []Pro
 		}
 		owner, leader := scan.leaders[p.PID]
 		if !leader {
-			owner = scan.next[identity(p)].Owner
+			owner = scan.next[identity(*p)].Owner
 		}
 		terminal, inTerminal := terminals[p.PGID]
 		if inTerminal {
@@ -79,7 +79,7 @@ func (scan *attributionScan) checkoutProcesses(terminals map[int]Terminal) []Pro
 			row.Owner.LeaderPID = 0
 		}
 		if !leader && !inTerminal {
-			if ancestor, attached := scan.lookupAncestorOwner(p); attached && ancestor.SessionID == owner.SessionID {
+			if ancestor, attached := scan.lookupAncestorOwner(*p); attached && ancestor.SessionID == owner.SessionID {
 				row.Kind = kindTool
 			}
 		}

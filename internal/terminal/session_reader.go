@@ -9,7 +9,7 @@ import (
 
 func (s *session) markReaderEnded() {
 	if len(s.vtCarry) > 0 {
-		_, end := s.ring.Snapshot()
+		_, end := s.ring.Bounds()
 		if _, err := s.vt.WriteAt(s.vtCarry, end); err != nil && !errors.Is(err, terminalvt.ErrClosed) {
 			s.manager.logger.Debug("terminal: flush emulator carry", "terminal_id", s.info.ID, "error", err)
 		}

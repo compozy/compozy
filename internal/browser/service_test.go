@@ -1488,6 +1488,48 @@ func TestBrowserService(t *testing.T) {
 			}
 		}
 	})
+	t.Run("Should build viewer state only for the resolved session home", func(t *testing.T) {
+		t.Parallel()
+		ctx := t.Context()
+		m, a, op, _ := loginService(t)
+		m.cfg.Sessions = browserHomes(a)
+		type listRead struct{}
+		var views atomic.Int32
+		m.cfg.Runtime.Remote = func(ctx context.Context) bool {
+			if ctx.Value(listRead{}) != nil {
+				views.Add(1)
+			}
+			return false
+		}
+		own, err := m.Open(ctx, a, OpenRequest{})
+		requireOK(t, err)
+		_, err = m.Open(ctx, op, OpenRequest{})
+		requireOK(t, err)
+		m.mu.Lock()
+		for i := range 100 {
+			m.dormant[fmt.Sprintf("other-home-%03d", i)] = dormantTab{
+				profile: a.ProfileID, workspace: a.WorkspaceID,
+				request: OpenRequest{
+					BrowserProfile: profileIncognito, Ephemeral: true,
+					origin: creatorOf(a), placement: tabPlacement{home: "next"},
+				},
+			}
+		}
+		m.mu.Unlock()
+		all, err := m.List(ctx, op, ListRequest{Limit: 100})
+		requireOK(t, err)
+		if all.Total != 102 || all.Awake != 2 || len(all.Tabs) != 100 || all.NextCursor == "" {
+			t.Fatalf("workspace totals = %d tabs, %d awake, cursor %q", all.Total, all.Awake, all.NextCursor)
+		}
+		page, err := m.List(context.WithValue(ctx, listRead{}, true), op, ListRequest{SessionID: &a.ID})
+		requireOK(t, err)
+		if page.Total != 1 || page.Awake != 1 || len(page.Tabs) != 1 || page.Tabs[0].TabID != own.TabID {
+			t.Fatalf("unexpected session page: %+v", page)
+		}
+		if got := views.Load(); got != 1 {
+			t.Fatalf("viewer checks = %d, want one", got)
+		}
+	})
 	t.Run("Should page scoped tabs by immutable id across reorder and pin changes", func(t *testing.T) {
 		t.Parallel()
 		ctx := t.Context()

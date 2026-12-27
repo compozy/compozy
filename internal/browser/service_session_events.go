@@ -30,7 +30,7 @@ func (m *Manager) SessionNamesChanged(ctx context.Context, scope SessionScope, r
 	}
 	a := scope.systemActor()
 	match := func(ref AgentRef) bool { return renamed[ref.SessionID] }
-	for _, id := range m.listedTabsLocked(a) {
+	for _, id := range m.listedTabsLocked(a, nil) {
 		v := m.listedTabLocked(ctx, a, id)
 		if v.Origin != nil && renamed[v.Origin.SessionID] ||
 			slices.ContainsFunc(v.Use.Acting, match) || slices.ContainsFunc(v.Use.Waiting, match) {
