@@ -12,6 +12,7 @@
     "desktop_update_attempt_mismatch": "app attempt id does not match the operation",
     "desktop_update_digest_mismatch": "app artifact digest does not match the operation",
     "desktop_update_version_incomparable": "The installed app version cannot be compared with the release.",
+    "desktop_update_check_incomplete": "The app update check did not complete. Check for updates again.",
     "desktop_update_current": "CompozyOS app is up to date.",
     "desktop_update_available": "CompozyOS app {version} is available."
 }

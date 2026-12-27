@@ -263,6 +263,25 @@ describe("settingsUpdateTracks", () => {
     }
   );
 
+  it("Should localize an app check that did not complete and offer no app update", () => {
+    const unchecked = {
+      ...settingsUpdateAppAvailableFixture,
+      app: {
+        ...settingsUpdateAppAvailableFixture.app!,
+        status: "unsupported" as const,
+        latest_version: "",
+        message: "The app update check did not complete. Check for updates again.",
+        last_error: "update: decode desktop app state: unexpected end of JSON input",
+      },
+    };
+
+    const [, app] = settingsUpdateTracks(unchecked, "pt-BR");
+    expect(app.description).toBe(
+      "A verificação de atualização do aplicativo não foi concluída. Procure atualizações novamente."
+    );
+    expect(settingsProductUpdate(unchecked, "pt-BR").targets ?? []).not.toContain("app");
+  });
+
   it("Should allow a failed app install to retry after its operation has settled", () => {
     const failed = {
       ...settingsUpdateAppAvailableFixture,

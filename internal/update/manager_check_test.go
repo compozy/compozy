@@ -752,7 +752,10 @@ func TestManagerCheck(t *testing.T) {
 			if err != nil || snapshot.Runtime.LatestVersion != "v1.2.0" || snapshot.Aggregate != StatusAvailable {
 				t.Fatalf("Refresh() = %+v, %v, want the standalone runtime", snapshot, err)
 			}
-			if snapshot.App == nil || snapshot.App.Status != StatusUnsupported || snapshot.App.LastError == "" {
+			// The Web catalog translates this exact text.
+			const incomplete = "The app update check did not complete. Check for updates again."
+			if snapshot.App == nil || snapshot.App.Status != StatusUnsupported || snapshot.App.LastError == "" ||
+				snapshot.App.Message != incomplete {
 				t.Fatalf("Refresh() app = %+v, want the failed app check", snapshot.App)
 			}
 		}

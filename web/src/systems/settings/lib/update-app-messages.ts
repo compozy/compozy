@@ -44,6 +44,9 @@ function trackMessage(app: AppTrack, locale: Locale): string {
   if (message === m.desktop_update_version_incomparable({}, { locale: "en" })) {
     return m.desktop_update_version_incomparable({}, { locale });
   }
+  if (message === m.desktop_update_check_incomplete({}, { locale: "en" })) {
+    return m.desktop_update_check_incomplete({}, { locale });
+  }
   if (message === m.desktop_update_current({}, { locale: "en" })) {
     return m.desktop_update_current({}, { locale });
   }
