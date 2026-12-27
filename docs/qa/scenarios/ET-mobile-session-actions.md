@@ -66,3 +66,18 @@ phone](ET-mobile-sessions-list.md).
 
 1. Open **Move to Later**. Select **Tomorrow**. Check the date and automatic return in both languages.
 2. Clear the date. Confirm that the text now describes manual return.
+
+### Fork after worktree removal
+
+1. Remove the worktree of a stopped session. Select **Fork** from the list, then cancel the folder change.
+2. Verify that the binding remains and that no child exists.
+3. Repeat and confirm. Check progress, the project folder and exactly one child from the original session.
+4. Repeat from the open session and **Fork from here**. Check the selected message and the original request key.
+5. Change the binding on the computer before confirmation. Check that the phone preserves that binding and creates no child.
+6. Repeat offline and on a computer without phone unbind support. Check the explanations in both languages.
+7. Confirm a fork while a message awaits repair. Return to the source. Verify manual retry without a conflict warning.
+8. Restore the same worktree between the fork refusal and the session read. Verify one child and no folder change prompt.
+9. Restore the worktree while the confirmation is open. Confirm and verify one child in the restored folder.
+10. Repeat with a different binding. Check that the phone keeps the new binding and cancels the fork.
+
+QA impact 2026-12-26 (#2595). Not walked.

@@ -10,7 +10,7 @@ import {
   useTopbarSlotValue,
   type TopbarSlotStore,
 } from "@compozy/ui";
-import { ArrowUpRight, X } from "@compozy/ui/icons";
+import { ArrowUpRight, Minus, X } from "@compozy/ui/icons";
 import * as React from "react";
 
 import { observeEdgeFade } from "@/lib/edge-fade";
@@ -116,18 +116,17 @@ function OsWindowHeadControl({
   );
 }
 
-/**
- * One window's head, toolbar and body. The head carries the window's identity and its controls:
- * Close, and inside a split "Move to new tab" (US-018.AC-2). There is no minimize or zoom.
- */
+/** One window's head, toolbar and body. */
 export interface OsWindowSurfaceProps extends Omit<React.ComponentProps<"section">, "title"> {
   title: React.ReactNode;
   glyph?: React.ReactNode;
   /** Host context before the identity: the item's project in the All projects desktop. */
   leading?: React.ReactNode;
   focused?: boolean;
-  /** Closes this window; omitted renders a head without controls. */
+  /** Closes this window through the app's close guard. */
   onClose?: () => void;
+  /** Removes the window from the layout and leaves the terminal running. */
+  onHideTerminal?: () => void;
   /** Inside a split: "Move to new tab" gives the window its own tab. Omitted outside a split. */
   onUnsplit?: () => void;
   /** Starts a drag by the head: the window moves inside its split, or its tab moves. */
@@ -148,6 +147,7 @@ export function OsWindowSurface({
   leading,
   focused = true,
   onClose,
+  onHideTerminal,
   onUnsplit,
   onHeadPointerDown,
   headClassName,
@@ -160,11 +160,19 @@ export function OsWindowSurface({
   const locale = useLocale();
   const [scrolled, setScrolled] = React.useState(false);
   const controls =
-    onClose || onUnsplit ? (
+    onClose || onUnsplit || onHideTerminal ? (
       <span className="flex items-center gap-0.5" data-slot="os-window-controls">
         {onUnsplit ? (
           <OsWindowHeadControl label={m.shell_move_to_new_tab({}, { locale })} onClick={onUnsplit}>
             <ArrowUpRight aria-hidden="true" className="size-3.75" />
+          </OsWindowHeadControl>
+        ) : null}
+        {onHideTerminal ? (
+          <OsWindowHeadControl
+            label={m.shell_hide_terminal({}, { locale })}
+            onClick={onHideTerminal}
+          >
+            <Minus aria-hidden="true" className="size-3.75" />
           </OsWindowHeadControl>
         ) : null}
         {onClose ? (

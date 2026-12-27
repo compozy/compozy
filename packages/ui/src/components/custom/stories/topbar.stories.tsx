@@ -178,6 +178,7 @@ function TasksDrillInSetup() {
       { id: "task", label: "Refresh marketplace index", onSelect: () => undefined },
     ],
     crumb: "Run #128",
+    instanceKey: "run-128",
     status: <span className="text-xs text-subtle">running</span>,
     actions: (
       <Button size="sm" variant="ghost">

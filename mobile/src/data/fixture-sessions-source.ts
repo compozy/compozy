@@ -196,7 +196,11 @@ export function createFixtureSessionsApi(latencyMs: number): SessionsApi {
       turn_running: true,
       activity: runningTurn(`turn_${send.messageId}`, Date.now()),
       available_commands: fixtureCommands,
-      runtime: { ...runtime, effective: runtime.selected ?? runtime.effective },
+      runtime: {
+        ...runtime,
+        status: "ready",
+        effective: runtime.selected ?? runtime.effective ?? runtime.last_known,
+      },
       provider: runtime.selected?.provider ?? provider,
     });
     const words = REPLY.split(" ");
@@ -408,6 +412,17 @@ export function createFixtureSessionsApi(latencyMs: number): SessionsApi {
           id: `ses_new_${created}`,
           agent_name: input.agentName,
           provider: agent?.provider ?? null,
+          runtime: {
+            status: "unbound",
+            selection_revision: 0,
+            last_known: agent?.provider
+              ? {
+                  provider: agent.provider,
+                  model: agent.model ?? undefined,
+                  reasoning_effort: agent.reasoningEffort ?? undefined,
+                }
+              : null,
+          },
           workspace_id: input.workspaceId,
           workspace_name: project?.name ?? null,
           workspace_path: null,

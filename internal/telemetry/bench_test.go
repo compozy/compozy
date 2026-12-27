@@ -2,7 +2,9 @@ package telemetry_test
 
 import (
 	"context"
+	"database/sql"
 	"testing"
+	"time"
 
 	"github.com/compozy/compozy/internal/telemetry"
 	"go.opentelemetry.io/otel"
@@ -94,5 +96,22 @@ func BenchmarkDurationHistogramDisabled(b *testing.B) {
 		if _, ok := telemetry.DurationHistogram(ctx, telemetry.ScopeACP, telemetry.MetricACPRPCDuration); ok {
 			b.Fatal("DurationHistogram() recorded with export disabled")
 		}
+	}
+}
+
+// BenchmarkDBReadExportEnabled measures recording after the SDK creates the histogram series.
+func BenchmarkDBReadExportEnabled(b *testing.B) {
+	harness := newMetricHarness(b, testRegistries(nil))
+	record, err := telemetry.RegisterDBReadMetrics(
+		harness.provider.Meter(telemetry.ScopeStore),
+		func() map[string]sql.DBStats { return nil },
+	)
+	if err != nil {
+		b.Fatal(err)
+	}
+	record("core", time.Millisecond)
+	b.ReportAllocs()
+	for b.Loop() {
+		record("core", time.Millisecond)
 	}
 }

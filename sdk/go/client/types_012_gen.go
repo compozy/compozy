@@ -7,6 +7,15 @@ import (
 	"time"
 )
 
+// FileEntriesResponse is a daemon API value.
+type FileEntriesResponse struct {
+	Root              FileRootPayload    `json:"root"`
+	Path              string             `json:"path"`
+	Entries           []FileEntryPayload `json:"entries"`
+	Truncated         bool               `json:"truncated"`
+	StatusUnavailable bool               `json:"status_unavailable,omitzero"`
+}
+
 // FileEntryPayload is a daemon API value.
 type FileEntryPayload struct {
 	Name            string `json:"name"`
@@ -435,15 +444,4 @@ type GridBody struct {
 type GridSection struct {
 	Title string     `json:"title,omitempty"`
 	Tiles []GridTile `json:"tiles"`
-}
-
-// GridTile is a daemon API value.
-type GridTile struct {
-	ID       string            `json:"id"`
-	Title    string            `json:"title"`
-	Image    Image             `json:"image"`
-	Badge    *ViewBadge        `json:"badge,omitempty"`
-	Actions  []RowAction       `json:"actions,omitempty"`
-	Requires map[string]string `json:"requires,omitempty"`
-	Fallback string            `json:"fallback,omitempty"`
 }

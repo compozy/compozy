@@ -58,9 +58,6 @@ export const sideChatCopy = (locale: Locale) =>
     get draftHint() {
       return m.composer_states_side_draft_hint({}, { locale });
     },
-    get draftKeptHint() {
-      return m.composer_states_side_draft_kept_hint({}, { locale });
-    },
     get rename() {
       return m.composer_states_side_rename({}, { locale });
     },
@@ -150,9 +147,6 @@ export const sideChatCopy = (locale: Locale) =>
     },
     get attach() {
       return m.composer_states_side_attach({}, { locale });
-    },
-    get opening() {
-      return m.composer_states_side_opening({}, { locale });
     },
     get openFailed() {
       return m.composer_states_side_open_failed({}, { locale });

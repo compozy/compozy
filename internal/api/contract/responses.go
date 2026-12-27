@@ -72,8 +72,10 @@ type AgentsResponse struct {
 
 // AgentResponse wraps one shared agent payload.
 type AgentResponse struct {
-	Warnings []string     `json:"warnings,omitempty"`
-	Agent    AgentPayload `json:"agent"`
+	// WarningCodes pairs each warning with its code by index. An empty code keeps the original text.
+	WarningCodes []string     `json:"warning_codes,omitempty"`
+	Warnings     []string     `json:"warnings,omitempty"`
+	Agent        AgentPayload `json:"agent"`
 }
 
 // AgentMeResponse wraps the resolved caller payload.

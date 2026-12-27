@@ -250,6 +250,7 @@ func TestAppAccessPolicy(t *testing.T) {
 			"waitForSession",
 		},
 		AppAccessDenied: {
+			"recordClientPerformance",
 			"listCases", "getCase", "getCaseAttempts", "getCaseEvents", "streamCases",
 			"stateCaseOutcome", "withdrawCaseOutcome",
 			"createFilePreview",
@@ -396,6 +397,9 @@ func TestAppAccessPolicy(t *testing.T) {
 			"startComputerUpdate",
 			"listRuntimeMCPServers",
 			"importRuntimeMCPServer",
+			"listProjectDeclarations",
+			"approveProjectDeclaration",
+			"revokeProjectDeclaration",
 			"putSettingsMCPApproval",
 			"deleteSettingsMCPApproval",
 			"getAgentHeartbeatAuthority",

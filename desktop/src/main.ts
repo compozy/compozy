@@ -3,7 +3,7 @@ import { configureWayland, prepareLinuxDesktop, sandboxAlert } from "./window/li
 import { randomUUID } from "node:crypto";
 import { mkdir } from "node:fs/promises";
 import { performance } from "node:perf_hooks";
-import { join, resolve } from "node:path";
+import { join } from "node:path";
 
 import {
   app,
@@ -34,12 +34,13 @@ import { ControlServer } from "./control/control-server";
 import { deleteControlToken, rotateControlToken } from "./control/control-token";
 import { publishLegacyControl, removeLegacyControl } from "./control/legacy-control";
 import {
-  desktopProtocolName,
   parseDeepLink,
   productDeepLink,
   DeepLinkQueue,
   lastDeepLink,
 } from "./deep-links/deep-link";
+import { registerProtocol } from "./deep-links/register-protocol";
+import { monitorProcessPerformance } from "./diagnostics/process-performance";
 import { exportDiagnostics } from "./diagnostics/export-diagnostics";
 import { MINIMUM_RUNTIME } from "./generated/build-config";
 import { resolveDesktopPaths } from "./home";
@@ -87,6 +88,7 @@ let boot: BootWindow | null = null;
 let controlServer: ControlServer | null = null;
 let operationWatcher: OperationWatcher | null = null;
 let updateConsumer: AppUpdateConsumer | null = null;
+let stopProcessMonitor: (() => void) | undefined;
 let runtimeMonitor: RuntimeHealthMonitor | null = null;
 let publisher: AppStatePublisher | null = null;
 let productBridge: ProductBridgeController | null = null;
@@ -128,6 +130,7 @@ async function cleanup(): Promise<void> {
   if (cleanupPromise) return await cleanupPromise;
   cleanupPromise = (async () => {
     bootstrapAbort.abort();
+    stopProcessMonitor?.();
     const steps = new ShutdownSteps(logger);
     try {
       await steps.run("bootstrap", async () => {
@@ -338,6 +341,7 @@ async function start(): Promise<void> {
       await statePublisher.setRuntime(runtime.version, runtime.owned);
       if (bootstrapAbort.signal.aborted) return;
       runtimeMonitor?.stop();
+      stopProcessMonitor?.();
       // One monitor follows one resolved runtime, however many windows a page crash replaces.
       const monitor = monitorProductRuntime(runtime, {
         stopped: () => bootstrapAbort.signal.aborted,
@@ -393,6 +397,7 @@ async function start(): Promise<void> {
       await candidate.create(bootstrapAbort.signal);
       if (bootstrapAbort.signal.aborted || product !== candidate || !candidate.current()) return;
       monitor.start();
+      stopProcessMonitor = monitorProcessPerformance(runtime.origin, () => app.getAppMetrics());
       boot?.close();
       commandLineTool?.firstRun();
     } catch (error) {
@@ -445,15 +450,6 @@ async function start(): Promise<void> {
   }
 
   await runBootstrap();
-}
-
-function registerProtocol(): void {
-  const scheme = desktopProtocolName(app.isPackaged);
-  if (process.defaultApp && process.argv[1]) {
-    app.setAsDefaultProtocolClient(scheme, process.execPath, [resolve(process.argv[1])]);
-  } else {
-    app.setAsDefaultProtocolClient(scheme);
-  }
 }
 
 registerProtocol();

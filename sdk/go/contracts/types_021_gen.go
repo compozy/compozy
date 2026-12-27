@@ -7,6 +7,9 @@ import (
 	"time"
 )
 
+// ResolutionStatus identifies the outcome of applying a speed request.
+type ResolutionStatus string
+
 // ResourceGetParams identifies one canonical resource record by kind and id.
 type ResourceGetParams struct {
 	Kind ResourceKind `json:"kind"`
@@ -173,5 +176,3 @@ type Run struct {
 
 // RunStatus identifies the current lifecycle state of an automation run.
 type RunStatus string
-
-type RuntimeKind string

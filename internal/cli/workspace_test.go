@@ -1045,3 +1045,94 @@ func TestWorkspaceResolutionLanguage(t *testing.T) {
 		}
 	})
 }
+
+type projectApprovalsTestClient struct {
+	*profileAwareStubClient
+	body   contract.ProjectDeclarationApprovalRequest
+	revoke bool
+	ids    []string
+}
+
+func (c *projectApprovalsTestClient) ListProjectDeclarations(
+	_ context.Context,
+	workspace, profile string,
+) (contract.ProjectDeclarationsResponse, error) {
+	if workspace != "ws-project" || profile != "default" {
+		return contract.ProjectDeclarationsResponse{}, errors.New("unexpected project scope")
+	}
+	return contract.ProjectDeclarationsResponse{Declarations: []contract.ProjectDeclarationPayload{
+		{
+			ID:      "hook-1",
+			Name:    "deploy",
+			State:   "waiting",
+			Digest:  "reviewed",
+			Details: []contract.ProjectDeclarationDetail{{Field: "command", Value: "deploy.sh"}},
+		},
+	}}, nil
+}
+
+func (c *projectApprovalsTestClient) ChangeProjectApproval(
+	_ context.Context,
+	id string,
+	body contract.ProjectDeclarationApprovalRequest,
+	revoke bool,
+) (contract.ProjectDeclarationResponse, error) {
+	c.body, c.revoke = body, revoke
+	c.ids = append(c.ids, id)
+	return contract.ProjectDeclarationResponse{
+		Declaration: contract.ProjectDeclarationPayload{ID: id, Active: !revoke},
+	}, nil
+}
+
+func TestWorkspaceApprovals(t *testing.T) {
+	t.Parallel()
+	for _, verb := range []string{"list", "allow", "revoke"} {
+		t.Run("Should scope "+verb+" to the selected project and profile", func(t *testing.T) {
+			t.Parallel()
+			client := &projectApprovalsTestClient{profileAwareStubClient: newDefaultProfileTestClient(&stubClient{
+				getWorkspaceFn: func(context.Context, string) (WorkspaceDetailRecord, error) {
+					return WorkspaceDetailRecord{Workspace: WorkspaceRecord{ID: "ws-project", Name: "project"}}, nil
+				},
+			})}
+			args := []string{"workspace", "approvals", verb, "--workspace", "project", "-o", "json"}
+			if verb != "list" {
+				args = append(args, "hook-1")
+			}
+			out, preview, err := executeRootCommand(t, newTestDeps(t, client), args...)
+			if err != nil || !json.Valid([]byte(out)) || !strings.Contains(out, "hook-1") {
+				t.Fatalf("output %s, error %v", out, err)
+			}
+			if verb == "list" {
+				if !strings.Contains(out, "reviewed") || !strings.Contains(out, "waiting") {
+					t.Fatalf("missing state or digest %s", out)
+				}
+				return
+			}
+			if client.body.WorkspaceID != "ws-project" || client.body.Profile != "default" ||
+				client.revoke != (verb == "revoke") {
+				t.Fatalf("request %+v, revoke %v", client.body, client.revoke)
+			}
+			if verb == "allow" && (client.body.Digest != "reviewed" || !strings.Contains(preview, "deploy.sh")) {
+				t.Fatalf("approval %+v, preview %q", client.body, preview)
+			}
+		})
+		if verb == "list" {
+			continue
+		}
+		t.Run("Should refuse "+verb+" from an agent session before any request", func(t *testing.T) {
+			t.Parallel()
+			deps := newTestDeps(t, &stubClient{})
+			deps.getenv = func(key string) string {
+				if key == agentidentity.EnvSessionID {
+					return "session"
+				}
+				return ""
+			}
+			_, _, err := executeRootCommand(t, deps, "workspace", "approvals", verb, "hook-1", "-o", "json")
+			failure, ok := errors.AsType[*daemonAPIError](err)
+			if !ok || failure.payload.Code != declarationOperatorOnly {
+				t.Fatalf("agent error %v", err)
+			}
+		})
+	}
+}

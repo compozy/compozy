@@ -222,7 +222,7 @@ func (n *daemonNativeTools) providerModelsCurate(
 	}
 	payload := contract.ProviderModelCurationResponse{
 		Model:        core.ProviderModelPayloadFromModel(result.Model),
-		Apply:        core.SettingsApplyResponseFromResult(result.Apply),
+		Apply:        core.SettingsApplyResponseFromResult(&result.Apply),
 		DefaultSpeed: result.DefaultSpeed,
 	}
 	return (resultViews[*contract.ProviderModelCurationResponse]{

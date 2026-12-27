@@ -236,8 +236,9 @@ type AgentRef struct {
 
 // AgentResponse is a daemon API value.
 type AgentResponse struct {
-	Warnings []string     `json:"warnings,omitempty"`
-	Agent    AgentPayload `json:"agent"`
+	WarningCodes []string     `json:"warning_codes,omitempty"`
+	Warnings     []string     `json:"warnings,omitempty"`
+	Agent        AgentPayload `json:"agent"`
 }
 
 // AgentRuntimeValueSource is a daemon API value.

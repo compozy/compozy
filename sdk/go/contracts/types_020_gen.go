@@ -7,6 +7,9 @@ import (
 	"time"
 )
 
+// PromptDelivery describes when the daemon will submit accepted input.
+type PromptDelivery string
+
 // PromptMode selects how prompt input is handled while the session is busy.
 type PromptMode string
 
@@ -184,6 +187,3 @@ type Resolution struct {
 
 // ResolutionReason explains why a speed request was not applied.
 type ResolutionReason string
-
-// ResolutionStatus identifies the outcome of applying a speed request.
-type ResolutionStatus string

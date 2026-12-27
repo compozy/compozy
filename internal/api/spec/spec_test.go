@@ -3047,6 +3047,8 @@ func TestDocumentPreservesSchemaSemantics(t *testing.T) {
 		addSessionQuestionnaireFields(t, baseline, newComponents)
 		addSessionLabelFields(t, baseline, newComponents)
 		addSessionRewindFields(t, baseline)
+		// #2586: a side chat reports its first message until its agent gets it.
+		addSideFirstMessageField(t, baseline, newComponents)
 		addTranscriptSearchWords(t, baseline, current)
 		// Insert the resume cursor first. It shifts the historical index of limit.
 		addOptionalStreamUpgrades(t, baseline, current)
@@ -3933,6 +3935,11 @@ func addNativeReadPagingSchemas(t *testing.T, baseline map[string]any) {
 
 func applyApprovedAdditiveSchemaChanges(t *testing.T, baseline map[string]any) {
 	t.Helper()
+	// Project hooks can report their approval state. The required fields stay unchanged.
+	hookProperties := nodeAt(t, baseline, "paths", "/api/hooks/catalog", "get", "responses", "200",
+		"content", "application/json", "schema", "properties", "hooks", "items", "properties")
+	hookProperties["approval_state"] = map[string]any{"type": "string"}
+
 	// Queue confirmation precedes the profile selector added by addSessionRouteProfileSelectors.
 	const queuePath = "/api/workspaces/{workspace_id}/sessions/{session_id}/prompt/queue"
 	clearQueue := baseline["paths"].(map[string]any)[queuePath].(map[string]any)["delete"].(map[string]any)
@@ -5705,7 +5712,7 @@ func addSessionWorktreeBindingSchemas(value any) int {
 	return count
 }
 
-// addSessionWorkingDir adds the optional `working_dir` string to every historical session payload schema.
+// addSessionWorkingDir adds the optional directory and missing worktree details to historical session payloads.
 func addSessionWorkingDir(value any) int {
 	count := 0
 	switch node := value.(type) {
@@ -5721,6 +5728,9 @@ func addSessionWorkingDir(value any) int {
 		if ok && properties["badge"] != nil && properties["attachable"] != nil && properties["workspace_id"] != nil &&
 			properties["worktree_id"] != nil && properties["id"] != nil && properties["working_dir"] == nil {
 			properties["working_dir"] = map[string]any{"type": "string"}
+			// #2595: only session detail reports a confirmed missing worktree and its display name.
+			properties["worktree_missing"] = map[string]any{"type": "boolean"}
+			properties["worktree_name"] = map[string]any{"type": "string"}
 			count++
 		}
 	}
@@ -6008,6 +6018,16 @@ func addSessionInstanceThreadMainField(t *testing.T, baseline, components map[st
 	if addSchemaPropertiesBySignature(baseline, []string{"id", "agent_name", "attachable", "runtime", "state"}, 0,
 		[]string{"instance_thread_main_session_id"}, source, components) == 0 {
 		t.Fatal("approved instance_thread_main_session_id: no historical session schemas found")
+	}
+}
+
+func addSideFirstMessageField(t *testing.T, baseline, components map[string]any) {
+	t.Helper()
+	source := components["SessionDerivationPayload"].(map[string]any)["properties"].(map[string]any)
+	if addSchemaPropertiesBySignature(baseline,
+		[]string{"kind", "source_session_id", "seed", "first_prompt", "inherited_message_count"}, 0,
+		[]string{"first_message"}, source, components) == 0 {
+		t.Fatal("approved derivation first_message: no historical derivation schemas found")
 	}
 }
 
@@ -7998,7 +8018,7 @@ func addDaemonOSAndSettingsRevisionSchemas(t *testing.T, baseline, components ma
 		{
 			"SettingsApplyResponse",
 			[]string{"active_config_hash", "active_generation", "apply_record_id", "write_target"},
-			[]string{"revision"},
+			[]string{"revision", "warning_codes"},
 		},
 	}
 	for _, target := range targets {
@@ -8327,6 +8347,7 @@ func addMCPHotActivationSchemas(t *testing.T, baseline, current map[string]any) 
 			}
 			if len(properties) == 1 && properties["agent"] != nil {
 				properties["warnings"] = map[string]any{"type": "array", "items": map[string]any{"type": "string"}}
+				properties["warning_codes"] = map[string]any{"type": "array", "items": map[string]any{"type": "string"}}
 			}
 			if properties["approve_scope_escalation"] != nil && properties["approved_scopes"] != nil &&
 				properties["mode"] != nil {

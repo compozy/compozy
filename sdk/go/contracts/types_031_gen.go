@@ -4,6 +4,32 @@ package contracts
 
 import "time"
 
+// WindowManagerDesktopDeletedPayload observes one durable topology mutation.
+type WindowManagerDesktopDeletedPayload struct {
+	Event       HookEvent            `json:"event"`
+	Timestamp   time.Time            `json:"timestamp"`
+	ProfileID   string               `json:"profile_id,omitempty"`
+	WorkspaceID string               `json:"workspace_id"`
+	Revision    uint64               `json:"revision"`
+	CommandID   string               `json:"command_id"`
+	Changes     WindowManagerChanges `json:"changes"`
+	Actor       WindowManagerActor   `json:"actor"`
+	Origin      string               `json:"origin,omitempty"`
+}
+
+// WindowManagerLayoutAppliedPayload observes one durable topology mutation.
+type WindowManagerLayoutAppliedPayload struct {
+	Event       HookEvent            `json:"event"`
+	Timestamp   time.Time            `json:"timestamp"`
+	ProfileID   string               `json:"profile_id,omitempty"`
+	WorkspaceID string               `json:"workspace_id"`
+	Revision    uint64               `json:"revision"`
+	CommandID   string               `json:"command_id"`
+	Changes     WindowManagerChanges `json:"changes"`
+	Actor       WindowManagerActor   `json:"actor"`
+	Origin      string               `json:"origin,omitempty"`
+}
+
 // WindowManagerObservationPatch is the no-op patch surface for durable observations.
 type WindowManagerObservationPatch struct{}
 

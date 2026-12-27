@@ -46,6 +46,7 @@ func RegisterRoutes(router gin.IRouter, handlers *Handlers) {
 		registerFilePreviewRoutes(router, handlers)
 	})
 	signIn.RequireSignedIn(core.SignInAccount, func() {
+		api.POST("/client-performance", handlers.privilegedMutationGuard(), handlers.ClientPerformanceHandler())
 		core.RegisterComputerRoutes(api, handlers.BaseHandlers, handlers.privilegedMutationGuard())
 		router.Any(core.ComputerBridgeRoute,
 			browserRequestProtectionMiddleware(handlers.boundHost), sameOriginFetchGuard,
@@ -310,6 +311,9 @@ func registerSettingsMCPRoutes(settings gin.IRouter, handlers *Handlers, privile
 	settings.GET("/mcp-servers", handlers.ListSettingsMCPServers)
 	settings.GET("/mcp-servers/:name", handlers.GetSettingsMCPServer)
 	settings.GET("/mcp-servers/:name/auth/status", handlers.GetSettingsMCPAuthStatus)
+	settings.GET("/project-declarations", privileged, handlers.ListProjectDeclarations)
+	settings.PUT("/project-declarations/:id/approval", privileged, handlers.ChangeProjectDeclarationApproval)
+	settings.DELETE("/project-declarations/:id/approval", privileged, handlers.ChangeProjectDeclarationApproval)
 	settings.PUT("/mcp-servers/:name/approval", privileged, handlers.PutSettingsMCPApproval)
 	settings.DELETE("/mcp-servers/:name/approval", privileged, handlers.DeleteSettingsMCPApproval)
 	settings.POST("/mcp-servers/:name/auth/begin", privileged, handlers.BeginSettingsMCPAuth)

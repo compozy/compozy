@@ -69,6 +69,8 @@ Walk (E2E-004, E2E-012, US-013–US-015, Decision D8):
     the runtime of the last message.
 18. Open the runtime sheet, change the model on the desktop, then save on the phone. "The runtime
     changed on the computer. This is its selection now." shows with the selection of the desktop.
+    In an empty session, interrupt the connection after the computer receives a runtime change.
+    Reconnect and compare the runtime on both devices before you send the first message.
 19. Turn the network off with a session open. The model is not a button, and queued messages have no
     menu.
 20. Tap the title. The details show the model, project, branch, pull request, labels, context, usage,
@@ -142,6 +144,14 @@ Walk (E2E-004, E2E-012, US-013–US-015, Decision D8):
     `adb shell am kill <package>`. Take a photo and accept it. The app starts again. Open the same
     session: the draft and the photo are in the field, and the prompt arrives with the photo. End the
     app and start it again: the photo does not come back. Repeat with the photo picker.
+42. Create an empty session. Type a draft and reopen the session from the list.
+    Attach a photo. Open the runtime sheet, change the selection and save it.
+    Check that the draft and photo remain. Send them and check the first turn on the computer.
+    In another empty session, enter a slash command. Check suggestions when the computer advertises commands.
+43. Send the first message with a provider that needs a login. Check the provider error and the computer name.
+    Restore access on the computer. Retry the message and check for one user message in the transcript.
+
+QA impact 2026-12-26: steps 42 and 43 cover the composer before the first turn. Not walked.
 
 QA impact 2026-12-25: step 23 now has an archive that ends after the user left. Not walked.
 
@@ -172,3 +182,25 @@ QA impact 2026-12-21: authored by the CompozyOS Mobile App spec (slice S11). Not
 needs a TestFlight build and a Play internal testing build from the release candidate, the staging
 or production cloud with real APNs and FCM credentials, and the always-on demo computer. Record the
 app build numbers, the CompozyOS version on each computer, and the `cloud-v*` tag in the report.
+
+### Continue after worktree removal
+
+1. Open a stopped session after worktree removal. Check the notice above the composer before you send anything.
+2. Verify the worktree name, conversation status, destination and file warning. Check that the phone starts no poll.
+3. Confirm **Continue in the project folder**. Verify that the session changes folders without a message.
+4. Repeat with the session already open. Remove the worktree on the computer. Send a message with an image.
+5. Check the unsent message and notice. Check the details and transcript for error codes, paths and session IDs.
+6. Tap the action twice during the change. Verify progress, one change and one accepted message with the original image and request key.
+7. Repeat with a busy session, a different binding and an offline computer. Check each explanation and the retained message.
+8. Try an older computer that refuses phone unbind. Check the instructions for **Use project root** on the computer.
+9. Send two messages before the first refusal appears. Confirm once. Check one accepted copy of each message.
+10. Send before session detail arrives. Confirm the missing folder. Verify one accepted copy and the original request key.
+11. Change the binding after the first response. Verify that the phone keeps the new binding and the unsent message.
+12. Restore the same worktree on the computer after a refusal. Check that the notice disappears and **Retry** returns.
+13. Verify that the phone sends nothing until you tap **Retry**. Check that the session keeps the restored worktree.
+14. Delay the second refusal until the folder change starts. Repeat with the refusal after the change ends.
+15. Check one retry per refused message with the original request keys. Verify that a repeated refusal stops automatic retries.
+16. Restore the folder just before confirmation. Check that **Retry** returns and the session keeps its folder.
+17. Repeat in English and Brazilian Portuguese.
+
+QA impact 2026-12-26 (#2595). Not walked.

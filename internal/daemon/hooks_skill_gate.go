@@ -38,7 +38,10 @@ func (g *skillHookGate) allowedSkills(active []*skills.Skill, cfg *compozyconfig
 		}
 		switch skill.Source {
 		case skills.SourceWorkspace, skills.SourceWorkspaceProfile, skills.SourceAdditional:
-			if !cfg.ProjectFileApproved(skill.FilePath, skill.DefinitionSHA256) {
+			filtered := *skill
+			filtered.Hooks = cfg.ApprovedProjectHooks(skill.FilePath, skill.Hooks)
+			skill = &filtered
+			if len(skill.Hooks) == 0 {
 				g.warnBlocked(skill)
 				continue
 			}

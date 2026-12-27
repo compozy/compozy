@@ -99,6 +99,8 @@ interface SessionThreadProps extends Omit<
   subagentNavigation?: SubagentNavigation | null;
   /** The parent of a delegated subagent session, for the "Subagent of" divider (S4). */
   subagentOrigin?: SubagentOriginContextValue | null;
+  /** The sent first message, until the transcript holds a message of the operator (side chats). */
+  undeliveredMessage?: ReactNode;
   /** Custom empty-state renderer for zero-message sessions (used by always-on main sessions). */
   renderEmptyState?: (actions: { prefillPrompt: (text: string) => void }) => ReactNode;
 }
@@ -199,6 +201,7 @@ export function SessionThread({
   moveDock,
   subagentNavigation = null,
   subagentOrigin = null,
+  undeliveredMessage,
   renderEmptyState,
   autoFocus = false,
 }: SessionThreadProps) {
@@ -273,6 +276,7 @@ export function SessionThread({
                     startupFailed={thread.startupFailed}
                     messageTrail={messageTrail}
                     emptyState={emptyState}
+                    undeliveredMessage={undeliveredMessage}
                   />
                   <ThreadContentRail
                     inset={contentInset}

@@ -5935,6 +5935,22 @@ export interface SessionLineagePayload {
   permission_policy: SpawnPermissionPolicyPayload;
 }
 
+export interface PromptAttachmentRef {
+  id: string;
+  name: string;
+  mime_type: string;
+  bytes: number;
+  sha256: string;
+  kind: string;
+  width: number;
+  height: number;
+}
+
+export interface SessionFirstMessagePayload {
+  text?: string;
+  attachments?: PromptAttachmentRef[];
+}
+
 export interface SessionDerivationPayload {
   forked_from_moved?: boolean;
   kind: LineageKind;
@@ -5944,6 +5960,7 @@ export interface SessionDerivationPayload {
   native_state?: string;
   native_fork_error?: string;
   first_prompt: string;
+  first_message?: SessionFirstMessagePayload;
   inherited_message_count?: number;
   replay_message_count?: number;
   replay_omitted_count?: number;

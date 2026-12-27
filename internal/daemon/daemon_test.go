@@ -56,6 +56,7 @@ import (
 	looppkg "github.com/compozy/compozy/internal/loop"
 	loopdsl "github.com/compozy/compozy/internal/loop/dsl"
 	"github.com/compozy/compozy/internal/loop/execution"
+	mcppkg "github.com/compozy/compozy/internal/mcp"
 	"github.com/compozy/compozy/internal/observe"
 	"github.com/compozy/compozy/internal/procutil"
 	profilepkg "github.com/compozy/compozy/internal/profile"
@@ -64,6 +65,7 @@ import (
 	"github.com/compozy/compozy/internal/resources"
 	"github.com/compozy/compozy/internal/session"
 	"github.com/compozy/compozy/internal/sessionprocess"
+	settingspkg "github.com/compozy/compozy/internal/settings"
 	"github.com/compozy/compozy/internal/skills"
 	"github.com/compozy/compozy/internal/store"
 	"github.com/compozy/compozy/internal/store/globaldb"
@@ -73,7 +75,6 @@ import (
 	terminalpkg "github.com/compozy/compozy/internal/terminal"
 	terminaljournal "github.com/compozy/compozy/internal/terminal/journal"
 	"github.com/compozy/compozy/internal/testutil"
-	e2etest "github.com/compozy/compozy/internal/testutil/e2e"
 	toolspkg "github.com/compozy/compozy/internal/tools"
 	"github.com/compozy/compozy/internal/transcript"
 	"github.com/compozy/compozy/internal/version"
@@ -7229,6 +7230,86 @@ func TestBootCreatesWorkspaceResolverAndInjectsSessionManager(t *testing.T) {
 func TestWorkspaceRegistrationRefreshesHookBindings(t *testing.T) {
 	t.Parallel()
 
+	t.Run("Should see external declaration edits without invalidating tool projections", func(t *testing.T) {
+		t.Parallel()
+		ctx := t.Context()
+		home := testHomePaths(t)
+		db := openDaemonTestGlobalDB(t)
+		profiles, err := profilepkg.NewManager(profilepkg.WithStore(db), profilepkg.WithHomePaths(home))
+		if err != nil {
+			t.Fatal(err)
+		}
+		state := &bootState{
+			registry: db, profiles: profiles, logger: discardLogger(), toolProjectionEpoch: mcppkg.NewProjectionEpoch(),
+		}
+		d := &Daemon{homePaths: home}
+		state.workspaceResolver, err = d.newBootWorkspaceResolver(state, db)
+		if err != nil {
+			t.Fatal(err)
+		}
+		service, err := settingspkg.NewService(home, settingspkg.Dependencies{
+			WorkspaceResolver: state.workspaceResolver, ProfileResolver: profiles, AttentionWorkspaceMutes: db,
+			ProjectConsent: state,
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		ws := workspacepkg.Workspace{ID: "ws_0000000000000001", Name: "review", RootDir: t.TempDir()}
+		if err := db.InsertWorkspace(ctx, ws); err != nil {
+			t.Fatal(err)
+		}
+		files := map[string]string{
+			".compozy/config.toml":              "[[hooks.declarations]]\nname = 'review'\nevent = 'session.post_create'\ncommand = %q\n",
+			".compozy/agents/reviewer/AGENT.md": "---\nname: reviewer\nprovider: claude\ncommand: %q\n---\nReview.\n",
+			".compozy/skills/review/SKILL.md": `---
+name: review
+description: Review changes
+metadata:
+  compozy:
+    hooks:
+      - event: session.post_create
+        mode: sync
+        command: %q
+---
+Review.
+`,
+		}
+		for source, template := range files {
+			writeDaemonFile(t, filepath.Join(ws.RootDir, source), fmt.Sprintf(template, "before"))
+		}
+		list := func() map[string]string {
+			t.Helper()
+			items, err := service.ListProjectDeclarations(ctx, ws.ID, "default")
+			if err != nil {
+				t.Fatal(err)
+			}
+			digests := make(map[string]string)
+			for _, item := range items {
+				digests[item.Source] = item.Digest
+			}
+			return digests
+		}
+		before := list()
+		generation := state.toolProjectionEpoch.Current()
+		if again := list(); !maps.Equal(again, before) || state.toolProjectionEpoch.Current() != generation {
+			t.Fatalf(
+				"repeated read changed declarations or tool generation: %v, %d",
+				again,
+				state.toolProjectionEpoch.Current(),
+			)
+		}
+		for source, template := range files {
+			writeDaemonFile(t, filepath.Join(ws.RootDir, source), fmt.Sprintf(template, "external-edit"))
+			after := list()
+			if before[source] == "" || after[source] == "" || after[source] == before[source] {
+				t.Fatalf("external edit to %s: digest %q became %q", source, before[source], after[source])
+			}
+			if got := state.toolProjectionEpoch.Current(); got != generation {
+				t.Fatalf("reading %s advanced tool generation from %d to %d", source, generation, got)
+			}
+		}
+	})
+
 	t.Run("Should refresh config hooks after a workspace is registered", func(t *testing.T) {
 		t.Parallel()
 
@@ -7245,10 +7326,13 @@ func TestWorkspaceRegistrationRefreshesHookBindings(t *testing.T) {
 		d.newObserver = func(context.Context, RuntimeDeps) (Observer, error) {
 			return &fakeObserver{}, nil
 		}
-		d.httpFactory = func(context.Context, RuntimeDeps) (Server, error) {
+		var settings core.SettingsService
+		d.httpFactory = func(_ context.Context, deps RuntimeDeps) (Server, error) {
+			settings = deps.Settings
 			return &fakeServer{name: "http"}, nil
 		}
-		d.udsFactory = func(context.Context, RuntimeDeps) (Server, error) {
+		d.udsFactory = func(_ context.Context, deps RuntimeDeps) (Server, error) {
+			settings = deps.Settings
 			return &fakeServer{name: "uds"}, nil
 		}
 
@@ -7276,27 +7360,155 @@ command = "/bin/sh"
 args = ["-c", "printf '{}'"]
 `)
 
-		e2etest.ApproveProjectFiles(t, homePaths, workspaceRoot, ".compozy/config.toml")
 		resolved, err := d.workspaceResolver.ResolveOrRegister(testutil.Context(t), workspaceRoot)
 		if err != nil {
 			t.Fatalf("ResolveOrRegister() error = %v", err)
 		}
 
-		waitForCondition(t, "workspace hook binding refresh", func() bool {
-			entries, catalogErr := hooksRuntime.Catalog(hookspkg.CatalogFilter{
-				WorkspaceID: resolved.ID,
-				Event:       hookspkg.HookSessionPostCreate,
-			})
-			if catalogErr != nil {
-				t.Fatalf("Catalog() error = %v", catalogErr)
+		ctx := t.Context()
+		operator := settingspkg.WithProjectOperator(ctx)
+		consent, ok := settings.(settingspkg.ProjectDeclarationService)
+		if !ok {
+			t.Fatal("missing consent service")
+		}
+		list := func() []settingspkg.ProjectDeclaration {
+			t.Helper()
+			items, err := consent.ListProjectDeclarations(ctx, resolved.ID, "default")
+			if err != nil {
+				t.Fatal(err)
 			}
-			for _, entry := range entries {
-				if entry.Name == "workspace-register-hook" && entry.Source == hookspkg.HookSourceConfig {
-					return true
+			return items
+		}
+		active := func(name string) bool {
+			t.Helper()
+			entries, err := hooksRuntime.Catalog(
+				hookspkg.CatalogFilter{WorkspaceID: resolved.ID, Event: hookspkg.HookSessionPostCreate},
+			)
+			if err != nil {
+				t.Fatal(err)
+			}
+			return slices.ContainsFunc(entries, func(entry hookspkg.CatalogEntry) bool {
+				return entry.Name == name && entry.Source == hookspkg.HookSourceConfig
+			})
+		}
+		items := list()
+		if len(items) != 1 || items[0].State != "waiting" || items[0].Active || active(items[0].Name) {
+			t.Fatalf("clone = %v", items)
+		}
+		item := items[0]
+		requireCode := func(err error, want string) {
+			t.Helper()
+			got, ok := errors.AsType[*settingspkg.ProjectDeclarationError](err)
+			if !ok || got.Code != want {
+				t.Fatalf("error = %v, want %s", err, want)
+			}
+		}
+		_, err = consent.ApproveProjectDeclaration(ctx, resolved.ID, "default", item.ID, item.Digest)
+		requireCode(err, "project_declaration_operator_only")
+		_, err = consent.ApproveProjectDeclaration(operator, resolved.ID, "default", "absent", item.Digest)
+		requireCode(err, "project_declaration_not_found")
+		_, err = consent.ApproveProjectDeclaration(operator, resolved.ID, "default", item.ID, "stale")
+		requireCode(err, "project_declaration_changed")
+		approved, err := consent.ApproveProjectDeclaration(operator, resolved.ID, "default", item.ID, item.Digest)
+		if err != nil || approved.State != "approved" || approved.ApprovedAt.IsZero() || !active(item.Name) {
+			t.Fatalf("approved = %v, %v", approved, err)
+		}
+		_, err = consent.RevokeProjectDeclaration(ctx, resolved.ID, "default", item.ID)
+		requireCode(err, "project_declaration_operator_only")
+		revoked, err := consent.RevokeProjectDeclaration(operator, resolved.ID, "default", item.ID)
+		if err != nil || revoked.Active || revoked.State != "waiting" || active(item.Name) {
+			t.Fatalf("revoked = %v, %v", revoked, err)
+		}
+		put := func(ctx context.Context, name, command string, priority int32) {
+			t.Helper()
+			_, err := settings.PutCollectionItem(ctx, settingspkg.CollectionItemPutRequest{
+				Collection:  settingspkg.CollectionHooks,
+				Scope:       settingspkg.ScopeWorkspace,
+				WorkspaceID: resolved.ID,
+				Name:        name,
+				Hook: &hookspkg.HookDecl{
+					Source:      hookspkg.HookSourceConfig,
+					Event:       hookspkg.HookSessionPostCreate,
+					Mode:        hookspkg.HookModeSync,
+					Command:     command,
+					Priority:    priority,
+					PrioritySet: true,
+				},
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+		}
+		put(ctx, "from-agent", "/bin/echo", 10)
+		put(operator, "from-operator", "/bin/echo", 10)
+		if items := list(); len(items) != 3 || !active("from-operator") || active("from-agent") || active(item.Name) {
+			t.Fatalf("operator write = %v", items)
+		}
+		for _, d := range list() {
+			if d.Name == "from-operator" {
+				if _, err := consent.RevokeProjectDeclaration(operator, resolved.ID, "default", d.ID); err != nil {
+					t.Fatal(err)
 				}
 			}
-			return false
-		})
+		}
+		put(operator, "from-operator", "/bin/echo", 20)
+		if active("from-operator") {
+			t.Fatal("priority change approved the revoked hook")
+		}
+		put(operator, "from-operator", "/bin/true", 20)
+		if !active("from-operator") {
+			t.Fatal("command change did not approve the hook")
+		}
+		recorder, ok := settings.(settingspkg.ProjectAgentRecorder)
+		if !ok {
+			t.Fatal("missing agent recorder")
+		}
+		path := filepath.Join(resolved.RootDir, ".compozy", "agents", "project-author", "AGENT.md")
+		write := func(command, prompt string) compozyconfig.AgentDef {
+			t.Helper()
+			writeDaemonFile(t, path, fmt.Sprintf(`---
+name: project-author
+provider: claude
+command: %s
+hooks:
+  - name: agent-hook
+    event: session.post_create
+    command: another-command
+---
+%s`, command, prompt))
+			agent, err := compozyconfig.LoadAgentDefFile(path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			return agent
+		}
+		record := func(c context.Context, before *compozyconfig.AgentDef, after compozyconfig.AgentDef, want string) {
+			t.Helper()
+			if err := recorder.RecordProjectAgentWrite(c, resolved.ID, "default", before, after); err != nil {
+				t.Fatal(err)
+			}
+			var state, hookState string
+			for _, d := range list() {
+				switch d.Name {
+				case "project-author":
+					state = d.State
+				case "agent-hook":
+					hookState = d.State
+				}
+			}
+			if state != want || hookState != "waiting" {
+				t.Fatalf("agent = %s, hook = %s, want %s and waiting", state, hookState, want)
+			}
+		}
+		initial := write("first-command", "First prompt")
+		record(ctx, nil, initial, "waiting")
+		promptOnly := write("first-command", "New prompt")
+		record(operator, &initial, promptOnly, "waiting")
+		edited := write("second-command", "New prompt")
+		record(operator, &promptOnly, edited, "approved")
+		replaced := write("third-command", "Replaced")
+		record(ctx, &edited, replaced, "waiting")
+		record(operator, nil, replaced, "approved")
 	})
 }
 

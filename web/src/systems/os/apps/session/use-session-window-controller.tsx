@@ -61,11 +61,17 @@ function toInspectorUsage(
 
 function buildWorktreeTopbarProps(
   workspaceId: string,
+  session: SessionPayload,
+  computerId: ReturnType<typeof useCurrentComputerId>,
   worktreeBinding: ReturnType<typeof useSessionWorktreeBinding>,
   onOpenWorktreeContext?: (workspaceId: string, worktree: WorktreePayload) => void,
   onResolveMissingWorktree?: (workspaceId: string, worktree: WorktreePayload) => void
 ) {
   const boundWorktree = worktreeBinding.worktree;
+  const missing =
+    session.worktree_missing ||
+    boundWorktree?.state === "removed" ||
+    boundWorktree?.state === "dismissed";
   return {
     worktreeAction: (item: { worktree_id?: string | null }) => {
       const worktree = worktreeBinding.worktrees.find(row => row.id === item.worktree_id);
@@ -77,6 +83,15 @@ function buildWorktreeTopbarProps(
       ? {
           worktreeId: worktreeBinding.worktreeId,
           worktree: boundWorktree,
+          recovery:
+            missing && worktreeBinding.bindingAvailable
+              ? {
+                  workspaceId,
+                  sessionId: session.id,
+                  computerId,
+                  name: session.worktree_name ?? boundWorktree?.name,
+                }
+              : undefined,
           onOpenContext:
             boundWorktree && onOpenWorktreeContext
               ? () => onOpenWorktreeContext(workspaceId, boundWorktree)
@@ -251,6 +266,8 @@ export function useSessionWindowController(input: {
   const remoteGuard = useRemoteSessionGuard();
   const worktreeSlot = buildWorktreeTopbarProps(
     workspaceId,
+    session,
+    computerId,
     worktreeBinding,
     onOpenWorktreeContext,
     onResolveMissingWorktree

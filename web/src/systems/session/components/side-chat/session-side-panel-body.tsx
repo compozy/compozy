@@ -2,14 +2,21 @@ import * as sideMessages from "@compozy/i18n/messages/composer_states";
 import { useLocale } from "@compozy/i18n/react";
 import type { ReactNode } from "react";
 
-import { Button, HelpTip, Spinner } from "@compozy/ui";
+import { Button, HelpTip } from "@compozy/ui";
 import { RotateCcw } from "@compozy/ui/icons";
 
+import { usePrefersReducedMotion } from "@/components/assistant-ui/hooks/use-prefers-reduced-motion";
+import { ThreadContentRail } from "@/components/assistant-ui/session-thread-content-rail";
+import { SESSION_THREAD_CONTENT_INSET_DEFAULT } from "@/components/assistant-ui/session-thread-content-rail-constants";
 import { AgentMark } from "@/systems/agent/components/agent-mark";
 import { humanizeAgentSlug } from "@compozy/client-core/identity";
 import { agentIdentityOf } from "@/systems/agent/lib/agent-identity";
 import type { AgentPayload } from "@/systems/agent/types";
 import { ProviderLogo } from "@/systems/settings/components/provider-logo";
+
+import { NO_STATUS_SESSION } from "../../lib/session-working-status";
+import { SessionThinkingRow } from "../session-thinking-row";
+import { SessionSideQuestionNotice } from "./session-side-question-notice";
 
 /** What the draft hero names: the agent the draft opens with and the runtime it will run on. */
 export interface SessionSideDraftHero {
@@ -21,15 +28,23 @@ export interface SessionSideDraftHero {
   quoted: boolean;
 }
 
+/** The question a draft sent, while its side chat opens or after the open failed. */
+interface SessionSideDraftQuestion {
+  error: string | null;
+  /** The sent message, bound by the host, with what happened to it below. */
+  render: (notice: ReactNode) => ReactNode;
+}
+
 /** What the side chat panel body shows (`_uiux.md` S2–S4). */
 export type SessionSidePanelBodyState =
-  /** A draft: its hero, or its question while it opens or after it failed, above its composer. */
+  /** A draft: its hero, or the question it sent, above its composer. */
   | {
       kind: "draft";
       hero: SessionSideDraftHero;
-      opening: { message: string; error: string | null } | null;
+      question: SessionSideDraftQuestion | null;
       onRetry: () => void;
-      retrying: boolean;
+      /** Puts a failed question back in the composer. */
+      onEdit: () => void;
       readOnly: boolean;
       composer: ReactNode;
     }
@@ -95,53 +110,66 @@ export function SessionSidePanelBody({ state }: { state: SessionSidePanelBodySta
 
 type DraftBodyState = Extract<SessionSidePanelBodyState, { kind: "draft" }>;
 
+/**
+ * The draft before its side chat exists. A sent question reads as in the side chat that replaces
+ * the draft: the same message, the same status line, the same composer below.
+ */
 function SessionSideDraftBody({ state }: { state: DraftBodyState }) {
+  const reducedMotion = usePrefersReducedMotion();
+  const { hero, question } = state;
+  if (!question) return <SessionSideDraftHeroView hero={hero} />;
+  return (
+    <>
+      <div className="min-h-0 min-w-0 flex-1 overflow-y-auto" data-testid="side-chat-sent">
+        <ThreadContentRail inset={SESSION_THREAD_CONTENT_INSET_DEFAULT}>
+          {question.render(
+            question.error === null ? null : (
+              <SessionSideQuestionNotice
+                actions={
+                  state.readOnly ? null : (
+                    <FailedQuestionActions onEdit={state.onEdit} onRetry={state.onRetry} />
+                  )
+                }
+                message={question.error}
+              />
+            )
+          )}
+        </ThreadContentRail>
+      </div>
+      {question.error === null ? (
+        <ThreadContentRail inset={SESSION_THREAD_CONTENT_INSET_DEFAULT}>
+          <SessionThinkingRow
+            lastTurn={null}
+            reducedMotion={reducedMotion}
+            running
+            session={NO_STATUS_SESSION}
+            thinking
+          />
+        </ThreadContentRail>
+      ) : null}
+    </>
+  );
+}
+
+function FailedQuestionActions({ onEdit, onRetry }: { onEdit: () => void; onRetry: () => void }) {
   const locale = useLocale();
 
-  const { opening } = state;
-  if (!opening) return <SessionSideDraftHeroView hero={state.hero} />;
-  if (opening.error === null) {
-    return (
-      <div
-        className="flex min-h-0 min-w-0 flex-1 flex-col gap-3 overflow-y-auto p-4 wrap-anywhere"
-        data-testid="side-chat-opening"
-      >
-        <SessionSideQuestion message={opening.message} />
-        <p className="flex items-center gap-2 text-small-body text-muted-foreground" role="status">
-          <Spinner aria-hidden="true" className="size-3.5" />
-          {sideMessages.composer_states_side_opening({}, { locale })}
-        </p>
-      </div>
-    );
-  }
   return (
-    <div
-      className="flex min-h-0 min-w-0 flex-1 flex-col gap-3 overflow-y-auto p-4 wrap-anywhere"
-      data-testid="side-chat-failed"
-    >
-      <SessionSideQuestion message={opening.message} />
-      <div className="mt-auto flex items-center gap-2" role="alert">
-        <p className="min-w-0 flex-1 text-small-body text-pretty text-destructive">
-          {opening.error}
-        </p>
-        <HelpTip label={sideMessages.composer_states_side_draft_kept_hint({}, { locale })}>
-          {sideMessages.composer_states_side_draft_kept_hint({}, { locale })}
-        </HelpTip>
-        {state.readOnly ? null : (
-          <Button
-            data-testid="side-chat-retry"
-            disabled={state.retrying}
-            onClick={state.onRetry}
-            size="sm"
-            type="button"
-            variant="outline"
-          >
-            <RotateCcw aria-hidden="true" data-icon="inline-start" />
-            {sideMessages.composer_states_side_retry({}, { locale })}
-          </Button>
-        )}
-      </div>
-    </div>
+    <>
+      <Button data-testid="side-chat-edit" onClick={onEdit} size="sm" type="button" variant="ghost">
+        {sideMessages.composer_states_side_edit_question({}, { locale })}
+      </Button>
+      <Button
+        data-testid="side-chat-retry"
+        onClick={onRetry}
+        size="sm"
+        type="button"
+        variant="outline"
+      >
+        <RotateCcw aria-hidden="true" data-icon="inline-start" />
+        {sideMessages.composer_states_side_retry({}, { locale })}
+      </Button>
+    </>
   );
 }
 
@@ -189,17 +217,5 @@ function SessionSideDraftHeroView({ hero }: { hero: SessionSideDraftHero }) {
         </p>
       </div>
     </div>
-  );
-}
-
-/** The question as the operator sent it, while the side chat has no transcript yet. */
-function SessionSideQuestion({ message }: { message: string }) {
-  return (
-    <p
-      className="max-w-full self-end rounded-lg bg-surface-2 px-3 py-2 text-body wrap-anywhere whitespace-pre-wrap text-fg"
-      data-testid="side-chat-question"
-    >
-      {message}
-    </p>
   );
 }

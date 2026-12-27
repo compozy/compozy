@@ -33,6 +33,7 @@ type HookEventsQuery struct {
 
 // HookCatalogPayload is the shared resolved-hook catalog response payload.
 type HookCatalogPayload struct {
+	ApprovalState         string               `json:"approval_state,omitempty"`
 	Order                 int                  `json:"order"`
 	Name                  string               `json:"name"`
 	Event                 string               `json:"event"`

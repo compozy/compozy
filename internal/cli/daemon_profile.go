@@ -29,25 +29,38 @@ func newDaemonProfileCommand(deps commandDeps) *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "profile <kind>",
 		Short: "Capture a runtime profile over the local daemon socket (experimental)",
-		Long: `Capture cpu, heap, allocs, goroutine, mutex, block or threadcreate as a raw .pprof file.
-Experimental; local UDS only. CPU, mutex and block captures sample for 1–120 seconds.
+		Long: `Capture cpu, heap, allocs, goroutine, goroutineleak, mutex, block or threadcreate as a raw .pprof file.
+Use trace to save an execution trace for go tool trace.
+Only the local socket supports captures. CPU, mutex, block and trace accept 1–120 seconds.
 Mutex/block sampling is enabled only during the capture. Profiles contain runtime stacks,
 counts and ID labels, without prompt or file contents. Concurrent CPU captures return
 profile_busy. Snapshot profiles reject --seconds. Inspect with go tool pprof; use -tags
 to list labels and -tagfocus session_id=<id> to select one active session.`,
 		Example: `  compozy daemon profile cpu --seconds 30 --file cpu.pprof
   compozy daemon profile heap --file heap.pprof
+  compozy daemon profile trace --seconds 5 --file execution.trace
+  compozy daemon profile list -o json
   go tool pprof -top cpu.pprof
   go tool pprof -http :0 cpu.pprof
   go tool pprof -tagfocus session_id=sess-example cpu.pprof`,
-		Args:      cobra.ExactArgs(1),
-		ValidArgs: []string{"cpu", "heap", "allocs", "goroutine", "mutex", "block", "threadcreate"},
+		Args: cobra.ExactArgs(1),
+		ValidArgs: []string{
+			"cpu",
+			"heap",
+			"allocs",
+			"goroutine",
+			"goroutineleak",
+			"mutex",
+			"block",
+			"threadcreate",
+			"trace",
+		},
 		RunE: func(cmd *cobra.Command, args []string) error {
 			if err := profiling.Validate(args[0], seconds); err != nil {
 				return daemonProfileFailure(err, args[0])
 			}
 			if cmd.Flags().Changed("seconds") && !profiling.Windowed(args[0]) {
-				return cliErrorf("cli: --seconds applies only to cpu, mutex and block")
+				return cliErrorf("cli: --seconds applies only to cpu, mutex, block and trace")
 			}
 			client, err := clientFromDeps(deps)
 			if err != nil {
@@ -67,9 +80,11 @@ to list labels and -tagfocus session_id=<id> to select one active session.`,
 		},
 	}
 	cmd.Flags().
-		IntVar(&seconds, "seconds", profiling.DefaultSeconds, "Capture duration for cpu, mutex and block (1–120 seconds)")
-	cmd.Flags().StringVar(&file, "file", "", "Destination .pprof file (required)")
+		IntVar(&seconds, "seconds", profiling.DefaultSeconds,
+			"Capture duration for cpu, mutex, block and trace (1–120 seconds)")
+	cmd.Flags().StringVar(&file, "file", "", "Destination .pprof or .trace file (required)")
 	mustMarkFlagRequired(cmd, "file")
+	cmd.AddCommand(newDaemonProfileListCommand(deps))
 	return cmd
 }
 
@@ -164,7 +179,9 @@ func daemonProfileFailure(err error, kind string) error {
 			return fmt.Sprintf(format.label(unknown), kind)
 		case fmt.Sprintf(duration, profiling.MaxSeconds):
 			return fmt.Sprintf(format.label(duration), profiling.MaxSeconds)
-		case "seconds requires an integer from 1 to 120 and a cpu, mutex or block profile":
+		case "profiling: capture exceeds the size limit":
+			return format.label(message)
+		case "seconds requires an integer from 1 to 120 and a cpu, mutex, block or trace profile":
 			return format.label(message)
 		}
 		if detail, ok := strings.CutPrefix(message, profiling.ErrBusy.Error()); ok {

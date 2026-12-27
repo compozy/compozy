@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/compozy/compozy/internal/doctor"
+	"github.com/compozy/compozy/internal/profiling"
 )
 
 const (
@@ -167,7 +168,12 @@ func (m *runtimeMemoryMonitor) run(
 		case <-ctx.Done():
 			return
 		case <-ticker.C():
-			m.capture(runtimeMemoryPhasePeriodic, true)
+			profiling.Do(
+				ctx,
+				func(context.Context) { m.capture(runtimeMemoryPhasePeriodic, true) },
+				"operation",
+				"runtime.memory",
+			)
 		}
 	}
 }

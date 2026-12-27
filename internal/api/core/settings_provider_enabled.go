@@ -48,6 +48,6 @@ func (h *BaseHandlers) SetSettingsProviderEnabled(c *gin.Context) {
 	}
 	c.JSON(http.StatusOK, contract.SettingsProviderEnabledResponse{
 		Provider: settingsProviderItemPayload(&item),
-		Apply:    SettingsApplyResponseFromResult(result),
+		Apply:    SettingsApplyResponseFromResult(&result),
 	})
 }

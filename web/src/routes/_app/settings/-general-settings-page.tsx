@@ -44,6 +44,7 @@ import {
   RedactionSection,
   TimezoneSection,
 } from "./-general-daemon-sections";
+import { ProjectApprovals } from "./-project-approvals";
 import { SessionDefaultsGroup } from "./-general-session-defaults";
 import { generalUpdateNeedsAttention } from "./-general-update-attention";
 import { GeneralUpdateSection } from "./-general-update-section";
@@ -356,6 +357,7 @@ export function GeneralSettingsPage() {
       }
       slug="general"
     >
+      <ProjectApprovals />
       <SessionDefaultsGroup
         disabled={save.isSaving}
         persona={sessionDefaults.persona}

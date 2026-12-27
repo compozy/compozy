@@ -7,7 +7,7 @@ import (
 
 // SettingsSkillsMutationResponseFromResult combines apply metadata with the refreshed skills section.
 func SettingsSkillsMutationResponseFromResult(
-	result settingspkg.ApplyResult,
+	result *settingspkg.ApplyResult,
 	response contract.SettingsSkillsResponse,
 ) contract.SettingsSkillsMutationResponse {
 	apply := SettingsApplyResponseFromResult(result)
@@ -23,6 +23,7 @@ func SettingsSkillsMutationResponseFromResult(
 		RestartRequired:        apply.RestartRequired,
 		RestartScope:           apply.RestartScope,
 		Warnings:               apply.Warnings,
+		WarningCodes:           apply.WarningCodes,
 		PartialFailures:        apply.PartialFailures,
 		Skipped:                apply.Skipped,
 		SkippedReason:          apply.SkippedReason,

@@ -26,6 +26,89 @@ import (
 	"github.com/compozy/compozy/internal/windowmanager"
 )
 
+func TestWorkspaceConfigApproval(t *testing.T) {
+	t.Parallel()
+	newFixture := func(t *testing.T) (commandDeps, *projectApprovalsTestClient) {
+		t.Helper()
+		root := t.TempDir()
+		client := &projectApprovalsTestClient{profileAwareStubClient: newDefaultProfileTestClient(&stubClient{
+			getWorkspaceRegistrationFn: func(context.Context, string) (WorkspaceRecord, error) {
+				return WorkspaceRecord{ID: "ws-project", RootDir: root}, nil
+			},
+		})}
+		return newTestDeps(t, client), client
+	}
+	run := func(t *testing.T, deps commandDeps, args ...string) (string, string) {
+		t.Helper()
+		args = append(args, "--workspace", "project", "--scope", "workspace", "-o", "json")
+		out, warnings, err := executeRootCommand(t, deps, append([]string{"config"}, args...)...)
+		if err != nil || !json.Valid([]byte(out)) {
+			t.Fatalf("config %v: %v, %s, %s", args, err, out, warnings)
+		}
+		return out, warnings
+	}
+	t.Run("Should approve only the changed workspace declaration and skip a repeated save", func(t *testing.T) {
+		t.Parallel()
+		deps, client := newFixture(t)
+		home, err := deps.resolveHome()
+		if err != nil {
+			t.Fatal(err)
+		}
+		writeFile(t, home.ConfigFile, "[permissions]\nmode = \"approve-edits\"\n")
+		run(t, deps, "set", "permissions.mode", "approve-all")
+		if client.body.WorkspaceID != "ws-project" || client.body.Profile != "default" ||
+			client.body.Digest == "" || client.revoke {
+			t.Fatalf("approval = %+v", client.body)
+		}
+		run(t, deps, "set", "permissions.mode", "approve-all")
+		run(t, deps, "unset", "permissions.mode")
+		want := []string{compozyconfig.ProjectDeclarationID("permissions", ".compozy/config.toml", "mode")}
+		if !slices.Equal(client.ids, want) {
+			t.Fatalf("approved declarations = %v, want %v", client.ids, want)
+		}
+	})
+	t.Run("Should leave an unchanged permission increase waiting in the selected profile", func(t *testing.T) {
+		t.Parallel()
+		deps, client := newFixture(t)
+		client.profiles = append(client.profiles, contract.Profile{Name: "marketing", State: "active"})
+		home, err := deps.resolveHome()
+		if err != nil {
+			t.Fatal(err)
+		}
+		profilePath := filepath.Join(home.ProfilesDir, "marketing", compozyconfig.ConfigName)
+		writeFile(t, profilePath, "[permissions]\nmode = \"approve-edits\"\n")
+		ws, err := client.GetWorkspaceRegistration(t.Context(), "project")
+		if err != nil {
+			t.Fatal(err)
+		}
+		path := filepath.Join(ws.RootDir, compozyconfig.DirName, compozyconfig.ConfigName)
+		writeFile(t, path, "[permissions]\nmode = \"approve-all\"\n")
+		_, stderr := run(t, deps, "set", "permissions.mode", "approve-all", "--profile", "marketing")
+		if client.body != (contract.ProjectDeclarationApprovalRequest{}) || client.revoke || stderr != "" {
+			t.Fatalf("unchanged save: approval = %+v, stderr = %q", client.body, stderr)
+		}
+		run(t, deps, "set", "permissions.mode", "auto", "--profile", "marketing")
+		if client.body.Profile != "marketing" || client.body.Digest == "" || client.revoke {
+			t.Fatalf("changed save: approval = %+v", client.body)
+		}
+	})
+	t.Run("Should save the default user permission level without approval or warnings", func(t *testing.T) {
+		t.Parallel()
+		deps, client := newFixture(t)
+		out, stderr := run(t, deps, "set", "permissions.mode", "approve-all")
+		var record configSetRecord
+		if err := json.Unmarshal([]byte(out), &record); err != nil {
+			t.Fatal(err)
+		}
+		if client.body != (contract.ProjectDeclarationApprovalRequest{}) || client.revoke {
+			t.Fatalf("unexpected approval = %+v", client.body)
+		}
+		if stderr != "" || len(record.Warnings) != 0 {
+			t.Fatalf("unexpected warnings: stderr = %q, JSON = %q", stderr, record.Warnings)
+		}
+	})
+}
+
 func TestConfigCommandsMutateValidateAndInspectTempHome(t *testing.T) {
 	t.Parallel()
 	t.Run("Should write only valid browser stream settings at user scope", func(t *testing.T) {
@@ -838,6 +921,34 @@ func TestConfigSetReportsMutationLifecycle(t *testing.T) {
 		if record.Lifecycle != "session-rebind" || record.NextAction != "new-session" ||
 			!record.Applied || record.RestartRequired {
 			t.Fatalf("config set permissions.mode record = %#v, want applied to new sessions", record)
+		}
+	})
+
+	t.Run("Should require a daemon restart for local CPU export", func(t *testing.T) {
+		t.Parallel()
+		deps := newDefaultProfileWorkspaceTestDeps(t, &stubClient{})
+		for key, value := range map[string]string{"observability.pyroscope.enabled": "true", "observability.pyroscope.port": "4041"} {
+			out, _, err := executeRootCommand(t, deps, "config", "set", key, value, "-o", "json")
+			if err != nil {
+				t.Fatal(err)
+			}
+			var record configSetRecord
+			if err := json.Unmarshal([]byte(out), &record); err != nil {
+				t.Fatal(err)
+			}
+			if !record.RestartRequired || record.Applied || record.NextAction != "restart-daemon" {
+				t.Fatalf("config set %s = %+v", key, record)
+			}
+		}
+		if _, _, err := executeRootCommand(
+			t,
+			deps,
+			"config",
+			"set",
+			"observability.pyroscope.port",
+			"65536",
+		); !errors.Is(err, compozyconfig.ErrPyroscopePort) {
+			t.Fatalf("invalid port error = %v", err)
 		}
 	})
 
@@ -2087,6 +2198,28 @@ func newStoppedDaemonTestDeps(t *testing.T) (commandDeps, compozyconfig.HomePath
 func TestConfigCommandsWithoutDaemon(t *testing.T) {
 	t.Parallel()
 
+	t.Run("Should show the workspace path when the profile database is unreadable", func(t *testing.T) {
+		t.Parallel()
+		deps, home := newStoppedDaemonTestDeps(t)
+		writeFile(t, home.DatabaseFile, "invalid SQLite database")
+		workspace := t.TempDir()
+
+		stdout, _, err := executeRootCommand(
+			t, deps, "config", "path", "--scope", "workspace", "--workspace", workspace, "-o", "json",
+		)
+		if err != nil {
+			t.Fatalf("config path error = %v", err)
+		}
+		var record configPathRecord
+		if err := json.Unmarshal([]byte(stdout), &record); err != nil {
+			t.Fatalf("decode config path: %v", err)
+		}
+		want := filepath.Join(workspace, compozyconfig.DirName, compozyconfig.ConfigName)
+		if record.Scope != "workspace" || record.WorkspaceConfig != want || record.SelectedConfigTarget != want {
+			t.Fatalf("config path = %#v, want workspace target %q", record, want)
+		}
+	})
+
 	t.Run("Should validate the user file and name the reduced scope once", func(t *testing.T) {
 		t.Parallel()
 		deps, homePaths := newStoppedDaemonTestDeps(t)
@@ -3263,6 +3396,18 @@ func TestConfigRenderingAndMutationHelpers(t *testing.T) {
 				wantAllowed: true,
 			},
 			{
+				name:        "Should allow the slow statement duration",
+				path:        "observability.slow.statement_threshold",
+				wantKind:    configSetDuration,
+				wantAllowed: true,
+			},
+			{
+				name:        "Should allow the slow request duration",
+				path:        "observability.slow.request_threshold",
+				wantKind:    configSetDuration,
+				wantAllowed: true,
+			},
+			{
 				name:        "Should allow the OTel metric interval [UT-008]",
 				path:        "observability.otel.metric_interval",
 				wantKind:    configSetDuration,
@@ -3757,6 +3902,27 @@ func TestConfigValueLanguage(t *testing.T) {
 		if !ok || !strings.Contains(got, "falha ao interpretar o número inteiro \"active\"") ||
 			!strings.Contains(err.Error(), "parse integer value \"active\"") || errors.Unwrap(err) == nil {
 			t.Fatalf("config integer = %q, machine = %v", got, err)
+		}
+	})
+	t.Run("Should localize rejected profiling limits and keep the machine error", func(t *testing.T) {
+		t.Setenv("COMPOZY_LANG", cliPortuguese)
+		deps := newDefaultProfileWorkspaceTestDeps(t, &stubClient{})
+		for key, value := range map[string]string{
+			"observability.capture.cpu_percent":      "0",
+			"observability.capture.sustained":        "1ms",
+			"observability.capture.seconds":          "121",
+			"observability.capture.cooldown":         "1ms",
+			"observability.capture.max_count":        "101",
+			"observability.capture.max_bytes":        "1",
+			"observability.slow.statement_threshold": "-1s",
+			"observability.slow.request_threshold":   "-1s",
+			"observability.pyroscope.port":           "65536",
+		} {
+			_, _, err := executeRootCommand(t, deps, "config", "set", "--", key, value)
+			got, ok := renderHumanExecutionError(err)
+			if !ok || !strings.Contains(got, key+" deve ") || !strings.Contains(err.Error(), key+" must be ") {
+				t.Errorf("%s = %q, machine = %v", key, got, err)
+			}
 		}
 	})
 	t.Run("Should describe valid Loop inputs without changing machine diagnostics", func(t *testing.T) {

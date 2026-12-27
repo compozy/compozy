@@ -3784,6 +3784,12 @@
           "agent": {
             "$ref": "#/components/schemas/AgentPayload"
           },
+          "warning_codes": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
           "warnings": {
             "items": {
               "type": "string"
@@ -9071,6 +9077,153 @@
         },
         "type": "object"
       },
+      "ClientPerformanceRequest": {
+        "additionalProperties": false,
+        "maxProperties": 1,
+        "minProperties": 1,
+        "properties": {
+          "processes": {
+            "items": {
+              "$ref": "#/components/schemas/DesktopProcessSample"
+            },
+            "maxItems": 64,
+            "minItems": 1,
+            "type": "array"
+          },
+          "timings": {
+            "items": {
+              "$ref": "#/components/schemas/ClientTimingSample"
+            },
+            "maxItems": 8,
+            "minItems": 1,
+            "type": "array"
+          }
+        },
+        "type": "object"
+      },
+      "ClientTimingSample": {
+        "additionalProperties": false,
+        "properties": {
+          "duration_ms": {
+            "maximum": 600000,
+            "minimum": 1,
+            "type": "integer"
+          },
+          "kind": {
+            "enum": [
+              "interaction",
+              "long_frame"
+            ],
+            "type": "string"
+          },
+          "layout_ms": {
+            "maximum": 600000,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "route": {
+            "enum": [
+              "/",
+              "/activity",
+              "/agents",
+              "/agents/$name",
+              "/agents/$name/$page",
+              "/agents/$name/sessions/$id",
+              "/agents/$name/settings",
+              "/automations",
+              "/automations/jobs/$jobId",
+              "/automations/triggers/$triggerId",
+              "/browser",
+              "/browser/$tabId",
+              "/browser/journal",
+              "/cases",
+              "/cases/$id",
+              "/design-system",
+              "/files",
+              "/files/$workspaceId",
+              "/loop-runs",
+              "/loop-runs/$runId",
+              "/loop-runs/$runId/diff",
+              "/loops",
+              "/loops/$name",
+              "/loops/$name/configure",
+              "/loops/$name/editor",
+              "/loops/$name/run",
+              "/marketplace",
+              "/marketplace/$entryId",
+              "/marketplace/categories/$category",
+              "/marketplace/installed",
+              "/new-tab",
+              "/quiet-heartbeats",
+              "/session/$id",
+              "/sessions",
+              "/settings",
+              "/settings/account",
+              "/settings/appearance",
+              "/settings/attention",
+              "/settings/automation",
+              "/settings/browser",
+              "/settings/computers",
+              "/settings/defaults",
+              "/settings/extensions",
+              "/settings/gateway",
+              "/settings/general",
+              "/settings/hooks",
+              "/settings/labels",
+              "/settings/layouts",
+              "/settings/marketplace",
+              "/settings/mcp",
+              "/settings/observability",
+              "/settings/palette",
+              "/settings/profiles",
+              "/settings/provider-usage",
+              "/settings/providers",
+              "/settings/roles",
+              "/settings/shortcuts",
+              "/settings/skills",
+              "/settings/terminal",
+              "/sign-in",
+              "/tasks",
+              "/tasks/$",
+              "/terminal",
+              "/terminal/$terminalId",
+              "/usage",
+              "/vault",
+              "other"
+            ],
+            "type": "string"
+          },
+          "script_ms": {
+            "maximum": 600000,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "source": {
+            "enum": [
+              "classic-script",
+              "event-listener",
+              "keyboard",
+              "layout",
+              "module-script",
+              "other",
+              "pointer",
+              "reject-promise",
+              "resolve-promise",
+              "user-callback"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "duration_ms",
+          "kind",
+          "layout_ms",
+          "route",
+          "script_ms",
+          "source"
+        ],
+        "type": "object"
+      },
       "CloseFailure": {
         "properties": {
           "code": {
@@ -13620,6 +13773,42 @@
           "message",
           "removal_release",
           "surface"
+        ],
+        "type": "object"
+      },
+      "DesktopProcessSample": {
+        "additionalProperties": false,
+        "properties": {
+          "cpu_percent": {
+            "format": "double",
+            "maximum": 100000,
+            "minimum": 0,
+            "type": "number"
+          },
+          "memory_bytes": {
+            "format": "int64",
+            "maximum": 1125899906842624,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "process_type": {
+            "enum": [
+              "browser",
+              "gpu",
+              "other",
+              "plugin",
+              "renderer",
+              "sandbox",
+              "utility",
+              "zygote"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "cpu_percent",
+          "memory_bytes",
+          "process_type"
         ],
         "type": "object"
       },
@@ -20537,6 +20726,9 @@
       },
       "HookCatalogPayload": {
         "properties": {
+          "approval_state": {
+            "type": "string"
+          },
           "event": {
             "type": "string"
           },
@@ -33595,6 +33787,110 @@
         ],
         "type": "object"
       },
+      "ProjectDeclarationApprovalRequest": {
+        "properties": {
+          "digest": {
+            "type": "string"
+          },
+          "profile": {
+            "type": "string"
+          },
+          "workspace_id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "digest",
+          "workspace_id"
+        ],
+        "type": "object"
+      },
+      "ProjectDeclarationDetail": {
+        "properties": {
+          "field": {
+            "type": "string"
+          },
+          "value": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "field",
+          "value"
+        ],
+        "type": "object"
+      },
+      "ProjectDeclarationPayload": {
+        "properties": {
+          "active": {
+            "type": "boolean"
+          },
+          "approved_at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "details": {
+            "items": {
+              "$ref": "#/components/schemas/ProjectDeclarationDetail"
+            },
+            "type": "array"
+          },
+          "digest": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
+          "kind": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "source": {
+            "type": "string"
+          },
+          "state": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "active",
+          "details",
+          "digest",
+          "id",
+          "kind",
+          "name",
+          "source",
+          "state"
+        ],
+        "type": "object"
+      },
+      "ProjectDeclarationResponse": {
+        "properties": {
+          "declaration": {
+            "$ref": "#/components/schemas/ProjectDeclarationPayload"
+          }
+        },
+        "required": [
+          "declaration"
+        ],
+        "type": "object"
+      },
+      "ProjectDeclarationsResponse": {
+        "properties": {
+          "declarations": {
+            "items": {
+              "$ref": "#/components/schemas/ProjectDeclarationPayload"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "declarations"
+        ],
+        "type": "object"
+      },
       "PromoteSessionInputRequest": {
         "properties": {
           "expected_turn_id": {
@@ -41467,6 +41763,19 @@
             "nullable": true,
             "type": "integer"
           },
+          "first_message": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/SessionFirstMessagePayload"
+              },
+              {
+                "enum": [
+                  null
+                ],
+                "nullable": true
+              }
+            ]
+          },
           "first_prompt": {
             "type": "string"
           },
@@ -42093,6 +42402,20 @@
           "entries",
           "truncated"
         ],
+        "type": "object"
+      },
+      "SessionFirstMessagePayload": {
+        "properties": {
+          "attachments": {
+            "items": {
+              "$ref": "#/components/schemas/PromptAttachmentRef"
+            },
+            "type": "array"
+          },
+          "text": {
+            "type": "string"
+          }
+        },
         "type": "object"
       },
       "SessionFolderPayload": {
@@ -44344,6 +44667,12 @@
             ]
           },
           "worktree_id": {
+            "type": "string"
+          },
+          "worktree_missing": {
+            "type": "boolean"
+          },
+          "worktree_name": {
             "type": "string"
           }
         },
@@ -47256,6 +47585,12 @@
           },
           "skipped_reason": {
             "type": "string"
+          },
+          "warning_codes": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
           },
           "warnings": {
             "items": {
@@ -50861,6 +51196,12 @@
           "skipped_reason": {
             "type": "string"
           },
+          "warning_codes": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
           "warnings": {
             "items": {
               "type": "string"
@@ -51384,6 +51725,12 @@
           "sources": {
             "items": {
               "$ref": "#/components/schemas/SettingsSkillSourcePayload"
+            },
+            "type": "array"
+          },
+          "warning_codes": {
+            "items": {
+              "type": "string"
             },
             "type": "array"
           },
@@ -83157,6 +83504,85 @@
         ]
       }
     },
+    "/api/client-performance": {
+      "post": {
+        "operationId": "recordClientPerformance",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ClientPerformanceRequest"
+              }
+            }
+          },
+          "description": "JSON request body",
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "No Content"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Invalid performance batch"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Sign in required"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "413": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Payload too large"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Rate limited"
+          }
+        },
+        "summary": "Record a local batch of Web timings or desktop process samples",
+        "tags": [
+          "diagnostics"
+        ],
+        "x-compozy-app-access": "denied",
+        "x-compozy-transports": [
+          "http"
+        ]
+      }
+    },
     "/api/cmd-palette/clients": {
       "get": {
         "operationId": "listCmdPaletteClients",
@@ -86358,15 +86784,17 @@
                 "heap",
                 "allocs",
                 "goroutine",
+                "goroutineleak",
                 "mutex",
                 "block",
-                "threadcreate"
+                "threadcreate",
+                "trace"
               ],
               "type": "string"
             }
           },
           {
-            "description": "Capture window for cpu, mutex and block only; snapshot profiles reject this parameter",
+            "description": "Capture window for cpu, mutex, block and trace only",
             "in": "query",
             "name": "seconds",
             "schema": {
@@ -86388,7 +86816,7 @@
                 }
               }
             },
-            "description": "Raw gzip-compressed pprof protobuf"
+            "description": "Go execution trace or gzip-compressed pprof protobuf"
           },
           "400": {
             "content": {
@@ -86408,7 +86836,7 @@
                 }
               }
             },
-            "description": "profile_busy: CPU or contention capture already active"
+            "description": "profile_busy: CPU, trace or contention capture already active"
           },
           "500": {
             "content": {
@@ -110748,6 +111176,331 @@
           }
         },
         "summary": "Update profile-layerable persona defaults",
+        "tags": [
+          "settings"
+        ],
+        "x-compozy-app-access": "denied",
+        "x-compozy-transports": [
+          "http",
+          "uds"
+        ]
+      }
+    },
+    "/api/settings/project-declarations": {
+      "get": {
+        "operationId": "listProjectDeclarations",
+        "parameters": [
+          {
+            "description": "Workspace ID",
+            "in": "query",
+            "name": "workspace_id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Profile name",
+            "in": "query",
+            "name": "profile",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProjectDeclarationsResponse"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Invalid declaration request"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Project or declaration not found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "The declaration changed"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Internal server error"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Settings are unavailable"
+          }
+        },
+        "summary": "List project declarations and their approval states",
+        "tags": [
+          "settings"
+        ],
+        "x-compozy-app-access": "denied",
+        "x-compozy-transports": [
+          "http",
+          "uds"
+        ]
+      }
+    },
+    "/api/settings/project-declarations/{id}/approval": {
+      "delete": {
+        "operationId": "revokeProjectDeclaration",
+        "parameters": [
+          {
+            "description": "Project declaration ID",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Workspace ID",
+            "in": "query",
+            "name": "workspace_id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Profile name",
+            "in": "query",
+            "name": "profile",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProjectDeclarationResponse"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Invalid declaration request"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Project or declaration not found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "The declaration changed"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Internal server error"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Settings are unavailable"
+          }
+        },
+        "summary": "Revoke approval for a project declaration",
+        "tags": [
+          "settings"
+        ],
+        "x-compozy-app-access": "denied",
+        "x-compozy-transports": [
+          "http",
+          "uds"
+        ]
+      },
+      "put": {
+        "operationId": "approveProjectDeclaration",
+        "parameters": [
+          {
+            "description": "Project declaration ID",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ProjectDeclarationApprovalRequest"
+              }
+            }
+          },
+          "description": "JSON request body",
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProjectDeclarationResponse"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Invalid declaration request"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Project or declaration not found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "The declaration changed"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Internal server error"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Settings are unavailable"
+          }
+        },
+        "summary": "Approve the reviewed version of a project declaration",
         "tags": [
           "settings"
         ],

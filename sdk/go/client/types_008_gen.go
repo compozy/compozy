@@ -4,6 +4,22 @@ package client
 
 import "time"
 
+// ComputerID is a daemon API value.
+type ComputerID string
+
+// ComputerListResponse is a daemon API value.
+type ComputerListResponse struct {
+	Computers []Computer    `json:"computers"`
+	Local     LocalComputer `json:"local"`
+}
+
+// ComputerMoveBranch is a daemon API value.
+type ComputerMoveBranch struct {
+	Name       string `json:"name"`
+	TargetName string `json:"target_name"`
+	State      string `json:"state"`
+}
+
 // ComputerMoveCapture is a daemon API value.
 type ComputerMoveCapture struct {
 	Branch                    string   `json:"branch"`

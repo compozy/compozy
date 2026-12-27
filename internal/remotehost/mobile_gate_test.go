@@ -49,6 +49,7 @@ func TestAdmitMobile(t *testing.T) {
 			{http.MethodGet, session + "/changes/contents"},
 			{http.MethodGet, session + "/changes/bases"},
 			{http.MethodPost, session + "/worktree-fork"},
+			{http.MethodPut, session + "/worktree"},
 			{http.MethodPost, "/api/session-labels/edits"},
 			{http.MethodGet, "/api/sessions/search"},
 			{http.MethodGet, "/api/sessions/search/preview"},
@@ -63,6 +64,33 @@ func TestAdmitMobile(t *testing.T) {
 				t.Fatalf("AdmitMobile(%s %s) error = %v, want operation_not_allowed_for_device_kind",
 					tc.method, tc.route, err)
 			}
+		}
+	})
+
+	t.Run("Should require the current worktree for a phone to unbind a session", func(t *testing.T) {
+		t.Parallel()
+		const route = session + "/worktree"
+		op, ok := MobileOperationFor(http.MethodDelete, route)
+		if !ok || !op.Managed {
+			t.Fatal("expected a managed operation")
+		}
+		for _, values := range [][]string{nil, {""}, {" "}, {"old", "new"}} {
+			query := url.Values{"expected_worktree_id": values}
+			failure := DescribeError(AdmitMobile(phone, http.MethodDelete, route, query, nil))
+			if _, hasField := failure.Details["field"]; failure.Status != http.StatusBadRequest ||
+				failure.Code != "invalid_remote_request" || hasField {
+				t.Fatalf(
+					"expected_worktree_id = %q: got %+v, want 400 invalid_remote_request without a field",
+					values,
+					failure,
+				)
+			}
+		}
+		query := url.Values{"expected_worktree_id": {"old"}}
+		failure := DescribeError(AdmitMobile(phone, http.MethodDelete, route, query, []byte(`{"force":true}`)))
+		if failure.Status != http.StatusForbidden || failure.Code != "field_not_allowed_for_device_kind" ||
+			failure.Details["field"] != "force" {
+			t.Fatalf("unbind body: got %+v, want 403 field_not_allowed_for_device_kind for force", failure)
 		}
 	})
 
@@ -141,6 +169,7 @@ func TestAdmitMobile(t *testing.T) {
 		}{
 			{http.MethodPost, session + "/pin", "profile=work", "profile"},
 			{http.MethodDelete, session, "all_profiles=true", "all_profiles"},
+			{http.MethodDelete, session + "/worktree", "expected_worktree_id=old&profile=work", "profile"},
 			{http.MethodGet, "/api/session-labels", "archived=true", "archived"},
 			{http.MethodGet, session + "/changes", "scope=session&base=main", "base"},
 			{http.MethodGet, session + "/changes/patches", "revision=r&path=a&reveal=true", "reveal"},

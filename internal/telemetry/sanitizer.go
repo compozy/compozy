@@ -130,6 +130,16 @@ func (s *sanitizer) attributes(attrs []attribute.KeyValue, allowed keySet) []att
 		if !allowed.has(kv.Key) {
 			continue
 		}
+		if allowed.has(AttrCheckpointStage) {
+			valid := checkpointStages
+			if kv.Key == AttrOutcome {
+				valid = checkpointOutcomes
+			}
+			if value, ok := s.matching(kv, valid.has); ok {
+				clean = append(clean, value)
+			}
+			continue
+		}
 		if value, ok := s.attribute(kv, provider); ok {
 			clean = append(clean, value)
 		}
@@ -147,6 +157,15 @@ func (s *sanitizer) attribute(kv attribute.KeyValue, provider string) (attribute
 		return s.member(kv, s.agents.has), true
 	case AttrGenAISystem:
 		return s.member(kv, s.reg.Providers), true
+	case AttrClientRoute:
+		return s.matching(kv, clientRoutes.has)
+	case AttrDesktopProcessType:
+		return s.matching(kv, desktopProcessTypes.has)
+	case AttrClientSource:
+		return s.matching(
+			kv,
+			func(value string) bool { return interactionSources.has(value) || frameSources.has(value) },
+		)
 	case AttrCaseTransition:
 		return s.member(kv, caseTransitions.has), true
 	case AttrTool:
@@ -161,6 +180,8 @@ func (s *sanitizer) attribute(kv attribute.KeyValue, provider string) (attribute
 	case AttrHTTPStatusCode:
 		value := kv.Value.AsInt64()
 		return kv.Key.Int64(value), kv.Value.Type() == attribute.INT64 && value >= 100 && value <= 599
+	case AttrDBKind:
+		return s.member(kv, databaseKinds.has), true
 	case AttrDBOperation:
 		return s.matching(kv, dbOperationPattern.MatchString)
 	default:
@@ -170,6 +191,8 @@ func (s *sanitizer) attribute(kv attribute.KeyValue, provider string) (attribute
 
 func (s *sanitizer) enum(key attribute.Key) valueSet {
 	switch key {
+	case goMemoryType:
+		return goMemoryTypes
 	case AttrOutcome:
 		return outcomes
 	case AttrMCPProjectionLoop:

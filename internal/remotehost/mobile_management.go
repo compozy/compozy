@@ -2,6 +2,8 @@ package remotehost
 
 import "net/http"
 
+const mobileUnbindRoute = mobileSessionPath + "/worktree"
+const fieldExpectedWorktreeID = "expected_worktree_id"
 const mobileQueueEntryPath = mobilePromptRoute + "/queue/:queue_entry_id"
 
 // mobileManagementOperations is the management part of the mobile operation set (Business Rule 18c,
@@ -9,6 +11,13 @@ const mobileQueueEntryPath = mobilePromptRoute + "/queue/:queue_entry_id"
 // profile, set ACP options, edit label definitions, or read files outside the changed ones.
 var mobileManagementOperations = []MobileOperation{
 	// Session actions.
+	{
+		Managed: true,
+		Method:  http.MethodDelete,
+		Route:   mobileUnbindRoute,
+		Fields:  []string{},
+		Query:   []string{fieldExpectedWorktreeID},
+	},
 	{Managed: true, Method: http.MethodPatch, Route: mobileSessionPath, Fields: []string{fieldName}},
 	{Managed: true, Method: http.MethodPost, Route: mobileSessionPath + "/pin", Fields: []string{}},
 	{Managed: true, Method: http.MethodDelete, Route: mobileSessionPath + "/pin", Fields: []string{}},

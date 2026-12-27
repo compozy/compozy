@@ -6,6 +6,7 @@ export type SessionNoticeText =
   | { kind: "archived"; count: number }
   | { kind: "later" }
   | { kind: "forking" }
+  | { kind: "changingFolder" }
   /** A new session started after the user closed its sheet. */
   | { kind: "started" };
 

@@ -641,8 +641,8 @@ client_secret_ref = "vault:mcp/profile/foreign/repair-cloud/oauth/client-secret"
 		ctx := context.Background()
 		homePaths := testHomePaths(t)
 		writeFile(t, homePaths.ConfigFile, baseSettingsConfig())
-		workspaceRoot := filepath.Join(t.TempDir(), "workspace")
-		workspaceID := "ws-roles"
+		workspaceRoot := t.TempDir()
+		workspaceID := "ws_0000000000000001"
 		db, err := openSettingsTestGlobalDB(ctx, t, homePaths.DatabaseFile)
 		if err != nil {
 			t.Fatalf("OpenGlobalDB() error = %v", err)
@@ -653,13 +653,19 @@ client_secret_ref = "vault:mcp/profile/foreign/repair-cloud/oauth/client-secret"
 			}
 		})
 
+		ws := workspacepkg.Workspace{ID: workspaceID, Name: "roles", RootDir: workspaceRoot}
+		if err := db.InsertWorkspace(ctx, ws); err != nil {
+			t.Fatal(err)
+		}
+		resolver, err := workspacepkg.NewResolver(db, workspacepkg.WithHomePaths(homePaths))
+		if err != nil {
+			t.Fatal(err)
+		}
+		consent := &failedProjectConsent{}
 		service := testService(t, homePaths, Dependencies{
-			ApplyRecords: NewConfigApplyRecordRepository(db.DB(), nil),
-			WorkspaceResolver: fakeWorkspaceResolver{resolved: map[string]workspacepkg.ResolvedWorkspace{
-				workspaceID: {
-					ID: workspaceID, RootDir: workspaceRoot,
-				},
-			}},
+			ApplyRecords:      NewConfigApplyRecordRepository(db.DB(), nil),
+			ProjectConsent:    consent,
+			WorkspaceResolver: resolver,
 		})
 		cfg, err := compozyconfig.LoadForHome(homePaths, compozyconfig.WithWorkspaceRoot(workspaceRoot))
 		if err != nil {
@@ -688,23 +694,11 @@ client_secret_ref = "vault:mcp/profile/foreign/repair-cloud/oauth/client-secret"
 		if err != nil {
 			t.Fatal(err)
 		}
-		pendingChain := pending.Roles.AutoTitle.FallbackChain
-		if len(pendingChain) != 1 || pendingChain[0].Command != "" ||
-			pendingChain[0].Model != roles.AutoTitle.FallbackChain[0].Model {
-			t.Fatalf("unapproved fallback must preserve the model and suppress the command: %#v", pendingChain)
+		items := pending.ProjectDeclarations(workspaceRoot)
+		if len(items) != 1 || items[0].Kind != "role" || items[0].State != "waiting" || !items[0].Active {
+			t.Fatalf("waiting role declarations = %v", items)
 		}
-
-		project, err := os.ReadFile(workspaceConfigPath(workspaceRoot))
-		if err != nil {
-			t.Fatal(err)
-		}
-		approval := fmt.Sprintf("\n[[project_approvals]]\nroot = %q\nfile = %q\nsha256 = %q\n",
-			workspaceRoot, filepath.ToSlash(workspaceConfigPath("")), compozyconfig.ProjectFileDigest(project))
-		writeFile(t, homePaths.ConfigFile, baseSettingsConfig()+approval)
-		persisted, err := compozyconfig.LoadForHome(homePaths, compozyconfig.WithWorkspaceRoot(workspaceRoot))
-		if err != nil {
-			t.Fatalf("LoadForHome(persisted workspace) error = %v", err)
-		}
+		persisted := pending
 		if !reflect.DeepEqual(persisted.Roles.AutoTitle.FallbackChain, roles.AutoTitle.FallbackChain) {
 			t.Fatalf(
 				"workspace fallback chain = %#v, want %#v",
@@ -722,6 +716,27 @@ client_secret_ref = "vault:mcp/profile/foreign/repair-cloud/oauth/client-secret"
 		if envelope.Scope != ScopeWorkspace ||
 			!reflect.DeepEqual(envelope.AvailableScopes, []ScopeKind{ScopeUser, ScopeWorkspace}) {
 			t.Fatalf("GetSection(workspace roles) envelope = %#v", envelope)
+		}
+		// The write succeeds even when the operator's approval cannot be recorded.
+		roles.AutoTitle.FallbackChain[0].Command = "codex acp"
+		result, err = service.ApplySection(WithProjectOperator(WithMutationSource(ctx, "uds")), SectionUpdateRequest{
+			Section: SectionRoles, Scope: ScopeWorkspace, WorkspaceID: workspaceID, Roles: &roles,
+		})
+		if err != nil || !result.Applied ||
+			!slices.Equal(result.WarningCodes, []string{"project_declaration_approval_failed"}) ||
+			len(result.Warnings) != 1 ||
+			result.Warnings[0] == "" {
+			t.Fatalf("approval warning = %v, %v, err = %v", result.WarningCodes, result.Warnings, err)
+		}
+		updated, err := compozyconfig.LoadForHome(homePaths, compozyconfig.WithWorkspaceRoot(workspaceRoot))
+		if err != nil {
+			t.Fatal(err)
+		}
+		changed := updated.ProjectDeclarations(workspaceRoot)
+		if len(changed) != 1 || changed[0].Digest == items[0].Digest || consent.item.Kind != "role" ||
+			consent.item.Name != string(compozyconfig.RoleAutoTitle) || consent.item.ID != changed[0].ID ||
+			consent.item.Digest != changed[0].Digest {
+			t.Fatalf("approval writer received %+v, want changed role %+v", consent.item, changed)
 		}
 	})
 
@@ -3315,4 +3330,15 @@ func TestApplyProviderAdaptersSection(t *testing.T) {
 			t.Fatalf("persisted = %#v, %v", persisted.ProviderAdapters, err)
 		}
 	})
+}
+
+type failedProjectConsent struct {
+	item ProjectDeclaration
+}
+
+func (c *failedProjectConsent) ChangeProjectConsent(
+	_ context.Context, _, _ string, item ProjectDeclaration, _ bool,
+) error {
+	c.item = item
+	return errors.New("approval unavailable")
 }

@@ -21,15 +21,15 @@ import (
 type CaptureOptions struct {
 	Timeout               time.Duration
 	MaxUntrackedFileBytes int64
+	protected             map[string]bool
+	cleanLFSBudget        int64
 }
 
 // CaptureStats separates Git and filesystem costs without retaining paths or content.
 type CaptureStats struct {
-	DiscoveryMS int64
-	SeedMS      int64
-	InventoryMS int64
-	TreeMS      int64
-	Reused      bool
+	Lock, Discovery, Seed, Inventory, Tree, Pin time.Duration
+	Reused                                      bool
+	SkippedCount                                int
 }
 
 type CaptureResult struct {
@@ -39,6 +39,8 @@ type CaptureResult struct {
 	TreeOID             string
 	RefName             string
 	SkippedPaths        []string
+	SkippedPathsJSON    string
+	omittedLFS          map[string]bool
 	BaselineIgnoreRules []string
 	UnavailableReason   string
 }
@@ -96,7 +98,7 @@ func checksum(value string) string {
 }
 
 func BaselineRef(sid, mid string) string {
-	return messageRef(sid, mid) + "/baseline"
+	return messageRef(sid, mid) + baselineRefSuffix
 }
 
 func AfterRef(sid, mid string) string {
@@ -239,6 +241,10 @@ func (s *Store) UnpinRefs(ctx context.Context, checkoutRoot string, refNames []s
 		}
 		seen[name] = true
 		fmt.Fprintf(&commands, "delete %s\x00\x00", name)
+		if checkpointRef.MatchString(name) && strings.HasSuffix(name, baselineRefSuffix) && !seen[skippedRef(name)] {
+			seen[skippedRef(name)] = true
+			fmt.Fprintf(&commands, "delete %s\x00\x00", skippedRef(name))
+		}
 	}
 	_, err := s.shadow(checkoutRoot).
 		input(ctx, strings.NewReader(commands.String()), "update-ref", "--no-deref", "-z", "--stdin")

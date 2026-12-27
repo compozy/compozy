@@ -167,6 +167,25 @@ const (
 	MetricUptime               = "compozy.uptime"
 )
 
+const (
+	MetricDBReadDuration                   = "compozy.db.read.duration"
+	MetricDBPoolWaitCount                  = "compozy.db.pool.wait.count"
+	MetricDBPoolWaitDuration               = "compozy.db.pool.wait.duration"
+	AttrDBKind               attribute.Key = "compozy.db.kind"
+)
+
+var databaseKinds = newValueSet("core", "telemetry", "search", "session", ValueOther)
+
+const (
+	MetricClientInteractionDuration               = "compozy.client.interaction.duration"
+	MetricClientLongFrameDuration                 = "compozy.client.long_frame.duration"
+	MetricDesktopProcessCPU                       = "compozy.desktop.process.cpu"
+	MetricDesktopProcessMemory                    = "compozy.desktop.process.memory"
+	AttrClientRoute                 attribute.Key = "compozy.client.route"
+	AttrClientSource                attribute.Key = "compozy.client.source"
+	AttrDesktopProcessType          attribute.Key = "compozy.desktop.process.type"
+)
+
 const MetricMCPProjectionObservations = "compozy.mcp.projection.observations"
 
 const (
@@ -216,7 +235,7 @@ func (s valueSet) has(value string) bool {
 var (
 	scopeNames = newValueSet(
 		ScopeHTTP, ScopeSession, ScopeACP, ScopeMCP, ScopeTools, ScopeStore, ScopeObserve, ScopeHooks,
-		ScopeLoop, ScopeAutomation, ScopeScheduler,
+		ScopeLoop, ScopeAutomation, ScopeScheduler, runtimeScope,
 	)
 	eventNames = newValueSet(EventFirstToken, EventRecovery)
 
@@ -283,14 +302,14 @@ func unionKeySets(named map[string]keySet, extra ...keySet) keySet {
 	return union
 }
 
-// instrumentKind is the catalog metric type: an explicit-bucket histogram, a counter (monotonic sum),
-// or a gauge (an OTel gauge, never an up-down counter).
+// Only Go runtime instruments use non-monotonic sums.
 type instrumentKind int
 
 const (
 	kindHistogram instrumentKind = iota + 1
 	kindCounter
 	kindGauge
+	kindUpDown
 )
 
 type instrument struct {
@@ -301,6 +320,22 @@ type instrument struct {
 
 // instruments is the metric catalog; metrics outside it, or of another type, are not exported.
 var instruments = map[string]instrument{
+	MetricCheckpointCaptureDuration: {
+		kind: kindHistogram, unit: "s", keys: newKeySet(AttrCheckpointStage, AttrOutcome),
+	},
+	"go.memory.used":        {kind: kindUpDown, unit: "By", keys: newKeySet(goMemoryType)},
+	"go.memory.limit":       {kind: kindUpDown, unit: "By", keys: newKeySet()},
+	"go.memory.allocated":   {kind: kindCounter, unit: "By", keys: newKeySet()},
+	"go.memory.allocations": {kind: kindCounter, unit: "{allocation}", keys: newKeySet()},
+	"go.memory.gc.goal":     {kind: kindUpDown, unit: "By", keys: newKeySet()},
+	"go.goroutine.count":    {kind: kindUpDown, unit: "{goroutine}", keys: newKeySet()},
+	"go.processor.limit":    {kind: kindUpDown, unit: "{thread}", keys: newKeySet()},
+	"go.config.gogc":        {kind: kindUpDown, unit: "%", keys: newKeySet()},
+	"go.schedule.duration":  {kind: kindHistogram, unit: "s", keys: newKeySet()},
+	gcPauseDuration:         {kind: kindHistogram, unit: "s", keys: newKeySet()},
+	MetricSQLiteMemory:      {kind: kindGauge, unit: "By", keys: newKeySet()},
+	MetricProfileCaptures:   {kind: kindCounter, unit: "{capture}", keys: newKeySet(AttrOutcome)},
+
 	MetricSessionTurnDuration: {
 		kind: kindHistogram, unit: "s", keys: newKeySet(AttrGenAISystem, AttrGenAIModel, AttrAgent, AttrOutcome),
 	},
@@ -315,7 +350,24 @@ var instruments = map[string]instrument{
 	MetricDBWriteDuration: {
 		kind: kindHistogram, unit: "s", keys: newKeySet(AttrDBOperation, AttrDBCoalesced, AttrOutcome),
 	},
+	MetricDBReadDuration:       {kind: kindHistogram, unit: "s", keys: newKeySet(AttrDBKind)},
+	MetricDBPoolWaitCount:      {kind: kindCounter, unit: "{wait}", keys: newKeySet(AttrDBKind)},
+	MetricDBPoolWaitDuration:   {kind: kindCounter, unit: "s", keys: newKeySet(AttrDBKind)},
 	MetricDBWriteAdmissionWait: {kind: kindHistogram, unit: "s", keys: newKeySet(AttrDBOperation)},
+
+	MetricClientInteractionDuration: {
+		kind: kindHistogram,
+		unit: "s",
+		keys: newKeySet(AttrClientRoute, AttrClientSource),
+	},
+	MetricClientLongFrameDuration: {
+		kind: kindHistogram,
+		unit: "s",
+		keys: newKeySet(AttrClientRoute, AttrClientSource),
+	},
+	MetricDesktopProcessCPU:    {kind: kindHistogram, unit: "%", keys: newKeySet(AttrDesktopProcessType)},
+	MetricDesktopProcessMemory: {kind: kindHistogram, unit: "By", keys: newKeySet(AttrDesktopProcessType)},
+
 	MetricTokens: {
 		kind: kindCounter, unit: "{token}",
 		keys: newKeySet(AttrGenAISystem, AttrGenAIModel, AttrAgent, AttrTokenType),

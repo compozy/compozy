@@ -812,7 +812,81 @@ func TestHomeRootEditPermissions(t *testing.T) {
 		compozyconfig.PermissionModeApproveEdits,
 		compozyconfig.PermissionModeAuto,
 	} {
-		t.Run("Should require an explicit decision for home edits in "+string(mode), func(t *testing.T) {
+		t.Run("Should protect both names of a linked home edit in "+string(mode), func(t *testing.T) {
+			home := t.TempDir()
+			t.Setenv("HOME", home)
+			t.Setenv("USERPROFILE", home)
+			policy, err := newPermissionPolicy(mode, home)
+			if err != nil {
+				t.Fatal(err)
+			}
+			host := &localToolHost{permissions: policy}
+			settings := filepath.Join(home, "settings")
+			if err := os.Mkdir(settings, 0o700); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.Symlink(settings, filepath.Join(home, "project")); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.Symlink(settings, filepath.Join(home, ".cargo")); err != nil {
+				t.Fatal(err)
+			}
+			for _, tc := range []struct {
+				path, target string
+				sensitive    bool
+				// The target of a known home location stays protected under its ordinary name.
+				location bool
+			}{
+				{filepath.Join(home, ".npmrc"), "npm", true, true},
+				{".netrc", "netrc", true, true},
+				{".gitconfig", "git", true, true},
+				{"project/.env", "environment", true, false},
+				{".cargo/sub/../credentials", "cargo", true, true},
+				{"notes", "text", false, false},
+				{".gitignore", "ignore", false, false},
+			} {
+				path := tc.path
+				link := path
+				if !filepath.IsAbs(link) {
+					link = filepath.Join(home, path)
+				}
+				target := filepath.Join(settings, tc.target)
+				if err := os.WriteFile(target, []byte("original"), 0o600); err != nil {
+					t.Fatal(err)
+				}
+				if err := os.Symlink(target, link); err != nil {
+					t.Fatal(err)
+				}
+				req := acpsdk.RequestPermissionRequest{ToolCall: acpsdk.ToolCallUpdate{
+					Kind: new(acpsdk.ToolKindEdit), Locations: []acpsdk.ToolCallLocation{{Path: path}},
+				}}
+				decision, ask := policy.permissionDecision(req)
+				err := host.WriteTextFile(t.Context(), path, "changed")
+				want := "original"
+				if !tc.sensitive {
+					want = "changed"
+					if decision != decisionAllowOnce || ask || err != nil {
+						t.Fatalf("ordinary link = %s, ask %v, write %v", decision, ask, err)
+					}
+				} else if decision != decisionPending || !ask || !errors.Is(err, ErrPermissionDenied) ||
+					!strings.Contains(err.Error(), filepath.Base(path)) {
+					t.Fatalf("%s = %s, ask %v, write %v", path, decision, ask, err)
+				}
+				if tc.location {
+					req.ToolCall.Locations[0].Path = target
+					decision, ask := policy.permissionDecision(req)
+					err := host.WriteTextFile(t.Context(), target, "changed")
+					if decision != decisionPending || !ask || !errors.Is(err, ErrPermissionDenied) {
+						t.Fatalf("target of %s = %s, ask %v, write %v", path, decision, ask, err)
+					}
+				}
+				got, err := os.ReadFile(target)
+				if err != nil || string(got) != want {
+					t.Fatalf("%s contains %q, %v, want %q", path, got, err, want)
+				}
+			}
+		})
+		t.Run("Should ask only for sensitive home edits in "+string(mode), func(t *testing.T) {
 			home := t.TempDir()
 			t.Setenv("HOME", home)
 			t.Setenv("USERPROFILE", home)
@@ -824,25 +898,145 @@ func TestHomeRootEditPermissions(t *testing.T) {
 				Kind:      new(acpsdk.ToolKindEdit),
 				Locations: []acpsdk.ToolCallLocation{{Path: "notes.txt"}},
 			}}
-			if decision, ask := policy.permissionDecision(req); decision != decisionPending || !ask {
+			if decision, ask := policy.permissionDecision(req); decision != decisionAllowOnce || ask {
 				t.Fatalf("home edit = %s, ask = %v", decision, ask)
 			}
+			t.Setenv("COMPOZY_HOME", filepath.Join(home, "custom"))
 			host := &localToolHost{permissions: policy}
-			if err := host.WriteTextFile(t.Context(), "notes.txt", "change"); !errors.Is(err, ErrPermissionDenied) {
-				t.Fatalf("direct write = %v, want denied", err)
+			if err := host.WriteTextFile(t.Context(), "notes.txt", "change"); err != nil {
+				t.Fatal(err)
 			}
 			if !policy.isAllowed(permissionReadTextFile) {
 				t.Fatal("read permission changed")
 			}
-			got := preferredSessionMode(
-				[]string{"default", "auto", "acceptEdits"},
-				policy.fileMode(mode),
-				true,
-				"claude",
-				"auto",
-			)
-			if got != "default" {
-				t.Fatalf("provider mode = %q, want default", got)
+			targets := []string{
+				"secret.env",
+				".ssh/config",
+				".aws/config",
+				".gnupg/trustdb",
+				".kube/account",
+				".docker/other",
+				".config/gh/hosts.yml",
+				".config/gcloud/a",
+				".bashrc",
+				".zshenv",
+				".profile",
+				".gitconfig",
+				"repo/.git/config",
+				"repo/.git/config.worktree",
+				"repo/.git/hooks/pre-commit",
+				"worktree/.git",
+				"dotfiles/autostart/job",
+				"Library/LaunchAgents/job",
+				".config/systemd/user/job",
+				".config/autostart/job",
+				"custom/compozy.db",
+				".compozy/config.toml",
+			}
+			if err := os.Mkdir(filepath.Join(home, "dotfiles"), 0o700); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.Symlink(filepath.Join(home, "dotfiles"), filepath.Join(home, ".config")); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.Mkdir(filepath.Join(home, ".ssh"), 0o700); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.Symlink(filepath.Join(home, ".ssh"), filepath.Join(home, "alias")); err == nil {
+				targets = append(targets, "alias/config")
+			}
+			for _, path := range targets {
+				req.ToolCall.Locations = []acpsdk.ToolCallLocation{{Path: "notes.txt"}, {Path: path}}
+				if decision, ask := policy.permissionDecision(req); decision != decisionPending || !ask {
+					t.Fatalf("%s: %s, ask %v", path, decision, ask)
+				}
+				if err := host.WriteTextFile(
+					t.Context(),
+					path,
+					"change",
+				); !errors.Is(err, ErrPermissionDenied) ||
+					!strings.Contains(err.Error(), filepath.Base(path)) {
+					t.Fatalf("%s: %v", path, err)
+				}
+			}
+			req.ToolCall.Locations = nil
+			if decision, ask := policy.permissionDecision(req); decision != decisionPending || !ask {
+				t.Fatalf("edit without locations = %s, ask %v", decision, ask)
+			}
+			req.ToolCall.Locations = []acpsdk.ToolCallLocation{{Path: ".ssh/config"}}
+			for _, kind := range []acpsdk.ToolKind{acpsdk.ToolKindDelete, "move"} {
+				req.ToolCall.Kind = &kind
+				if decision, ask := policy.permissionDecision(req); decision != decisionPending || !ask {
+					t.Fatalf("%s sensitive file = %s, ask %v", kind, decision, ask)
+				}
+			}
+			req.ToolCall.Kind = new(acpsdk.ToolKindEdit)
+			ruled := policy
+			ruled.rules = []compozyconfig.PermissionRule{{Kind: "edit", Path: ".ssh/config", Decision: "allow"}}
+			if decision, ask, source := ruled.permissionDecisionSource(
+				req,
+			); decision != decisionAllowOnce || ask ||
+				source != permissionSourceRule {
+				t.Fatalf("explicit allow = %s, ask %v, source %s", decision, ask, source)
+			}
+			if decision, ask, _ := ruled.daemonPermissionDecisionSource(req); decision != decisionPending || !ask {
+				t.Fatalf("daemon request used the provider rule: %s, ask %v", decision, ask)
+			}
+			guarded := &localToolHost{permissions: ruled}
+			if err := guarded.WriteTextFile(
+				t.Context(),
+				".ssh/config",
+				"change",
+			); !errors.Is(
+				err,
+				ErrPermissionDenied,
+			) {
+				t.Fatalf("direct write used the provider rule: %v", err)
+			}
+			ruled.rules[0].Decision = "deny"
+			if decision, ask, source := ruled.permissionDecisionSource(
+				req,
+			); decision != decisionRejectOnce || ask ||
+				source != permissionSourceRule {
+				t.Fatalf("explicit deny = %s, ask %v, source %s", decision, ask, source)
+			}
+			modes := []string{"default", "auto", "acceptEdits"}
+			want := "default"
+			if mode == compozyconfig.PermissionModeAuto {
+				want = "auto"
+			}
+			if got := policy.providerMode(modes, mode, true, "claude", "auto"); got != want {
+				t.Fatalf("provider = %q, want %q", got, want)
+			}
+			if got := policy.providerMode(modes, mode, false, "claude", "absent"); got != "default" {
+				t.Fatalf("fallback = %q", got)
+			}
+			for _, tc := range []struct {
+				provider, reviewer, want string
+				modes                    []string
+			}{
+				{"gemini", "", "default", []string{"plan", "default", "auto_edit"}},
+				{"opencode", "plan", "ask", []string{"plan", "ask"}},
+				{"claude", "", "acceptEdits", []string{"plan", "acceptEdits"}},
+				{"codex", "", "read-only", []string{"read-only", "workspace-write"}},
+				{"other", "", "workspace-write", []string{"read-only", "workspace-write"}},
+				{"codex", "agent", "read-only", []string{"read-only", "workspace-write", "agent", "agent-full-access"}},
+				{"cursor", "", "", []string{"plan"}},
+			} {
+				want := tc.want
+				if mode == compozyconfig.PermissionModeAuto && tc.reviewer == "agent" {
+					want = "agent"
+				}
+				if got := policy.providerMode(tc.modes, mode, true, tc.provider, tc.reviewer); got != want {
+					t.Fatalf("%s %v mode = %q, want %q", tc.provider, tc.modes, got, want)
+				}
+			}
+			unrestricted, err := newPermissionPolicy(compozyconfig.PermissionModeApproveAll, home)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if decision, ask := unrestricted.permissionDecision(req); decision != decisionAllowOnce || ask {
+				t.Fatal("approve-all changed")
 			}
 			dedicated := filepath.Join(home, "work")
 			if err := os.Mkdir(dedicated, 0o700); err != nil {

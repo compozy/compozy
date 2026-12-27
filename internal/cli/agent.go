@@ -426,7 +426,7 @@ func renderAgentEnvironment(item *AgentRecord, format OutputFormat) string {
 	if format == OutputToon {
 		return renderToonArray(
 			"session_env",
-			[]string{"name", "ref", cmdPaletteSourceFlag, "present", "required"},
+			[]string{cliNameKey, "ref", cmdPaletteSourceFlag, "present", "required"},
 			rows,
 		)
 	}

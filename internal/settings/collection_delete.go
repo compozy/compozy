@@ -61,11 +61,19 @@ func (s *service) putHook(
 		return MutationResult{}, err
 	}
 
-	if _, err := compozyconfig.EditConfigOverlay(
+	var previousDigest string
+	committed, err := compozyconfig.EditConfigOverlay(
 		s.homePaths,
 		root,
 		target,
 		func(editor *compozyconfig.OverlayEditor) error {
+			if root != "" && projectOperator(ctx) {
+				digest, err := editor.ProjectHookDigest(name)
+				if err != nil {
+					return fmt.Errorf("read previous hook %q: %w", name, err)
+				}
+				previousDigest = digest
+			}
 			return editor.UpsertArrayTableItem(
 				[]string{"hooks", "declarations"},
 				"name",
@@ -73,13 +81,19 @@ func (s *service) putHook(
 				hookDeclarationMap(normalized),
 			)
 		},
-	); err != nil {
+	)
+	if err != nil {
 		return MutationResult{}, fmt.Errorf("settings: write hook %q: %w", name, err)
 	}
 
 	result := mutationResultForCollection(CollectionHooks, scope, workspaceID, target.Kind())
 	result.ProfileName = profileName
 	result.writePath = target.Path()
+	result.projectWrite = projectConfigWrite(root, result.writePath, &committed, "hook", name)
+	if result.projectWrite != nil && result.projectWrite.Digest == previousDigest {
+		result.projectWrite = nil
+	}
+	s.recordProjectConfigWrite(ctx, &result)
 	return result, nil
 }
 
