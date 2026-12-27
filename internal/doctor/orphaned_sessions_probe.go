@@ -85,9 +85,8 @@ func orphanedSessionDiagnosticText(reason string) (string, string) {
 				"Rotate or archive the instance before removing it."
 	default:
 		return "Orphaned session cleanup pending",
-			fmt.Sprintf("The session folder is gone and the row could not be removed yet (%s). "+
-				"This is a refusal, not a pending cleanup: the daemon boot sweep meets the same refusal, "+
-				"so retrying the boot does not release the row. The refusal message names the blocker; "+
-				"clear it, then remove the session explicitly.", reason)
+			fmt.Sprintf("The session folder is gone and the row is still waiting for the daemon boot "+
+				"sweep to remove it (%s). The sweep owns the removal, so restarting the daemon retries it; "+
+				"remove the session explicitly if the row must go before the next boot.", reason)
 	}
 }

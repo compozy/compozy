@@ -83,9 +83,12 @@ func TestSessionOwnerResolvesAnOrphanedCatalogRow(t *testing.T) {
 		); err != nil {
 			t.Fatalf("WriteFile() error = %v", err)
 		}
-		if _, err := h.manager.SessionOwner(t.Context(), orphanSessionID); err == nil ||
-			errors.Is(err, ErrSessionNotFound) {
-			t.Fatalf("SessionOwner(damaged meta) error = %v, want the metadata read failure", err)
+		sentinel := errors.New("injected metadata read failure")
+		h.manager.readSessionMeta = func(string) (store.SessionMeta, error) {
+			return store.SessionMeta{}, sentinel
+		}
+		if _, err := h.manager.SessionOwner(t.Context(), orphanSessionID); !errors.Is(err, sentinel) {
+			t.Fatalf("SessionOwner(metadata read failure) error = %v, want the injected metadata read error", err)
 		}
 	})
 }

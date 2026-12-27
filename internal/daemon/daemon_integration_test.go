@@ -3379,8 +3379,8 @@ func TestBootRetainsCorruptSessionDatabaseIntegration(t *testing.T) {
 			workspace := seedDaemonWorkspace(t, homePaths, filepath.Join(t.TempDir(), "corrupt-project"))
 			ctx := t.Context()
 			now := time.Date(2026, time.October, 28, 12, 0, 0, 0, time.UTC)
-			dir := filepath.Join(homePaths.SessionsDir, "corrupt-history")
-			meta := &store.SessionMeta{ID: "corrupt-history", ProfileID: store.DefaultProfileID,
+			dir := filepath.Join(homePaths.SessionsDir, "damaged-history")
+			meta := &store.SessionMeta{ID: "damaged-history", ProfileID: store.DefaultProfileID,
 				AgentName: "coder", Provider: "claude", WorkspaceID: workspace.ID,
 				SessionType: string(session.SessionTypeUser), State: string(session.StateStopping),
 				RuntimeStatus: store.SessionRuntimeUnbound, CreatedAt: now, UpdatedAt: now}
@@ -3415,7 +3415,8 @@ func TestBootRetainsCorruptSessionDatabaseIntegration(t *testing.T) {
 					t.Error(err)
 				}
 			})
-			if !strings.Contains(logs.String(), "corrupt") {
+			if !strings.Contains(logs.String(), "malformed") &&
+				!strings.Contains(logs.String(), "corruption confirmed") {
 				t.Fatalf("corruption not diagnosed: %s", logs.String())
 			}
 			retained, err := os.ReadFile(path)
