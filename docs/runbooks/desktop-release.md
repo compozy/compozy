@@ -89,23 +89,6 @@ bun run --cwd desktop build
 Local packages are unsigned unless signing credentials are supplied. The production release job
 requires signing; it does not silently publish an unsigned Windows package.
 
-## macOS signing check
-
-Use this check to test a signed macOS app before a release. For example, macOS keychain access depends on the signature.
-
-1. Dispatch Release with `macos_signing_check=true` and the intended release ref, version, and channel.
-   Leave `windows_signing_check` off. Together, the two checks leave no app to build.
-2. Confirm `Verify macOS provenance and updater archive` passed.
-3. Confirm `Open the signed macOS app` passed. The step starts the signed app and waits for its runtime.
-4. Download the run artifact `macos-signing-check-<version>`. GitHub keeps it for seven days.
-
-The check builds, signs, and notarizes only the macOS arm64 app. It creates no release or tag and
-uploads no release artifacts. A second run with the same version from the same branch cancels the first.
-
-The artifact contains the app archive and `web-dist.zip`. The app embeds the pinned web assets, which can be
-older than the release ref. To test the web UI of that ref, extract `web-dist.zip` and set
-`COMPOZY_WEB_DIST_DIR` to its `dist` folder before you start the daemon.
-
 ## Touch ID and the provisioning profile
 
 The Mac app keeps the key that approves password requests in a keychain group. macOS lets an app use
@@ -116,6 +99,9 @@ and the profile together, or neither of them:
   entitlement, and its setup page tells the person to approve in a browser or on a phone.
 - With the secret, `Generate release builder configuration` checks the team, the app, the keychain
   group, the profile type, and the expiry date. A wrong profile stops the build before the signature.
+
+Create the profile in the Compozy, LLC team, after the release signs with that team. A release signed by the
+Gennera team ships without a profile.
 
 An Account Holder or Admin of the Apple Developer team creates the profile one time:
 
@@ -151,6 +137,23 @@ the Mac app keeps, and each Mac would need another way to approve.
 References: [Developer ID](https://developer.apple.com/support/developer-id/),
 [provisioning profiles (TN3125)](https://developer.apple.com/documentation/technotes/tn3125-inside-code-signing-provisioning-profiles),
 [Electron `app.configureWebAuthn`](https://www.electronjs.org/docs/latest/api/app#appconfigurewebauthnoptions-macos).
+
+## macOS signing check
+
+Use this check to test a signed macOS app before a release. For example, macOS keychain access depends on the signature.
+
+1. Dispatch Release with `macos_signing_check=true` and the intended release ref, version, and channel.
+   Leave `windows_signing_check` off. Together, the two checks leave no app to build.
+2. Confirm `Verify macOS provenance and updater archive` passed.
+3. Download the run artifact `macos-signing-check-<version>`. GitHub keeps it for seven days.
+4. Confirm `Open the signed macOS app` passed. The step starts the signed app and waits for its runtime.
+
+The check builds, signs, and notarizes only the macOS arm64 app. It creates no release or tag and
+uploads no release artifacts. A second run with the same version from the same branch cancels the first.
+
+The artifact contains the app archive and `web-dist.zip`. The app embeds the pinned web assets, which can be
+older than the release ref. To test the web UI of that ref, extract `web-dist.zip` and set
+`COMPOZY_WEB_DIST_DIR` to its `dist` folder before you start the daemon.
 
 ## Publish a generation
 

@@ -61,25 +61,14 @@ bun run --cwd desktop build
 
 Os pacotes locais só recebem assinatura se você fornecer as credenciais. O job de produção exige assinatura e impede a publicação de pacotes para Windows sem assinatura.
 
-## Verificação de assinatura no macOS
-
-Use esta verificação para testar um aplicativo assinado para macOS antes de uma release. O acesso às Chaves do macOS, por exemplo, depende da assinatura.
-
-1. Inicie o workflow Release com `macos_signing_check=true` e a referência, a versão e o canal desejados. Deixe `windows_signing_check` desativado. Com as duas verificações ativas, não resta nenhum aplicativo para gerar.
-2. Confirme que `Verify macOS provenance and updater archive` passou.
-3. Confirme que `Open the signed macOS app` passou. A etapa abre o aplicativo assinado e espera o runtime iniciar.
-4. Baixe o artefato `macos-signing-check-<version>` da execução. O GitHub o mantém por sete dias.
-
-A verificação gera, assina e notariza somente o aplicativo para macOS arm64. Ela não cria uma release ou tag nem envia artefatos de release. Uma segunda execução com a mesma versão, iniciada na mesma branch, cancela a primeira.
-
-O artefato contém o arquivo do aplicativo e `web-dist.zip`. O aplicativo inclui os recursos web fixados no repositório, que podem ser mais antigos que a referência da release. Para testar a interface web dessa referência, extraia `web-dist.zip` e defina `COMPOZY_WEB_DIST_DIR` com a pasta `dist` antes de iniciar o daemon.
-
 ## Touch ID e o perfil de provisionamento
 
 O aplicativo para macOS guarda em um grupo das Chaves do macOS a chave que aprova pedidos de senha. O macOS só permite usar esse grupo se um perfil de provisionamento Developer ID o autorizar. A release inclui a permissão e o perfil juntos, ou nenhum dos dois:
 
 - Sem o secret `APPLE_PROVISIONING_PROFILE`, a release continua. O aplicativo não recebe a permissão, e a página de configuração orienta a pessoa a aprovar em um navegador ou no celular.
 - Com o secret, `Generate release builder configuration` confere a equipe, o aplicativo, o grupo, o tipo do perfil e a data de validade. Um perfil incorreto interrompe o build antes da assinatura.
+
+Crie o perfil na equipe Compozy, LLC, depois que a release passar a usar a assinatura dela. Uma release assinada pela equipe Gennera sai sem perfil.
 
 Uma pessoa com a função Account Holder ou Admin na equipe do Apple Developer cria o perfil uma única vez:
 
@@ -103,6 +92,19 @@ O macOS confere o perfil sempre que o aplicativo abre. Com o perfil vencido, o a
 Depois de uma release com o perfil, não remova o secret. A versão seguinte não conseguiria usar as chaves guardadas pelo aplicativo, e cada Mac precisaria de outra forma de aprovação.
 
 Referências: [Developer ID](https://developer.apple.com/support/developer-id/), [perfis de provisionamento (TN3125)](https://developer.apple.com/documentation/technotes/tn3125-inside-code-signing-provisioning-profiles) e [`app.configureWebAuthn` do Electron](https://www.electronjs.org/docs/latest/api/app#appconfigurewebauthnoptions-macos).
+
+## Verificação de assinatura no macOS
+
+Use esta verificação para testar um aplicativo assinado para macOS antes de uma release. O acesso às Chaves do macOS, por exemplo, depende da assinatura.
+
+1. Inicie o workflow Release com `macos_signing_check=true` e a referência, a versão e o canal desejados. Deixe `windows_signing_check` desativado. Com as duas verificações ativas, não resta nenhum aplicativo para gerar.
+2. Confirme que `Verify macOS provenance and updater archive` passou.
+3. Baixe o artefato `macos-signing-check-<version>` da execução. O GitHub o mantém por sete dias.
+4. Confirme que `Open the signed macOS app` passou. A etapa abre o aplicativo assinado e espera o runtime iniciar.
+
+A verificação gera, assina e notariza somente o aplicativo para macOS arm64. Ela não cria uma release ou tag nem envia artefatos de release. Uma segunda execução com a mesma versão, iniciada na mesma branch, cancela a primeira.
+
+O artefato contém o arquivo do aplicativo e `web-dist.zip`. O aplicativo inclui os recursos web fixados no repositório, que podem ser mais antigos que a referência da release. Para testar a interface web dessa referência, extraia `web-dist.zip` e defina `COMPOZY_WEB_DIST_DIR` com a pasta `dist` antes de iniciar o daemon.
 
 ## Como publicar uma geração
 
