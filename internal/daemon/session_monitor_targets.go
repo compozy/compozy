@@ -79,23 +79,37 @@ func readMonitorTarget(
 			status.State = monitorpkg.TargetStateUnknown
 			return status
 		}
-		if len(spec.TargetScopes) == 0 &&
-			(info.WorkspaceID != spec.WorkspaceID || info.ProfileID != spec.ProfileID) {
+		foreign := len(spec.TargetScopes) == 0 &&
+			(info.WorkspaceID != spec.WorkspaceID || info.ProfileID != spec.ProfileID)
+		if foreign {
 			// A Loop wait has no stored target ownership, so it stays inside its run's workspace and
 			// profile: a foreign state could settle the wait and reveal work this scope cannot read.
 			// Report it unknown so it never satisfies a condition and the authored expiry decides.
 			status.State = monitorpkg.TargetStateUnknown
 		}
 		if info.State == session.StateOrphaned {
-			status.State = monitorpkg.TargetStateGone
+			// An orphaned row reads as gone only inside the scope that owns it. A foreign
+			// orphan stays unknown, so it never settles a wait the caller cannot read.
+			if !foreign {
+				status.State = monitorpkg.TargetStateGone
+				return status
+			}
 			return status
 		}
-		status.Name = info.Name
-		if info.WorkspaceID != spec.WorkspaceID || info.ProfileID != spec.ProfileID {
+		if len(spec.TargetScopes) > 0 {
 			// A native monitor authorized this target explicitly; only its name is cross-scope.
-			status.Name = redact.CrossScopeString(status.Name)
+			status.Name = redact.CrossScopeString(info.Name)
+		} else if !foreign {
+			status.Name = info.Name
 		}
 		status.State, status.TurnFailed = monitorTargetState(info)
+		if foreign {
+			// A foreign target never settles: its state stays unknown so the wait keeps
+			// observing and the authored expiry decides.
+			status.State = monitorpkg.TargetStateUnknown
+			status.TurnFailed = false
+			return status
+		}
 		if slices.Contains(spec.States, monitorpkg.TargetStateNextIdle) {
 			status.SettledRevision = info.LastSettledRevision
 		}

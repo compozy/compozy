@@ -117,6 +117,7 @@ func upgradeBootSessionDatabases(
 	tracker := startBootSessionProgress(progress, globaldb.MigrationStageSessionHistoryUpgrade, len(infos))
 	defer tracker.finish()
 
+	refusals := make([]error, len(infos))
 	outcomes, pending := planBootSessionUpgrades(infos, watermarks)
 	pending = state.queueIdleUpgrades(infos, outcomes, pending, watermarks)
 	tracker.advance(int64(len(infos) - len(pending)))
@@ -129,9 +130,35 @@ func upgradeBootSessionDatabases(
 		}
 		info := infos[index]
 		group.Go(func() error {
-			outcome, err := upgradeBootSessionDatabase(groupCtx, state, upgrader, info)
+			outcome, err := upgradeBootSessionDatabaseCause(groupCtx, state, upgrader, info)
+			if outcome == bootSessionUpgradeRefused {
+				// A refused session keeps its files untouched, and the recovery holds it for
+				// the operator with the cause the refusal named.
+				refusals[index] = err
+				outcomes[index] = outcome
+				tracker.advance(1)
+				return nil
+			}
 			if err != nil {
-				return err
+				// A cancellation ends the boot; every other failure belongs to one session.
+				if canceled := bootPassCanceled(groupCtx, err); canceled != nil {
+					return fmt.Errorf("daemon: retained session database upgrade canceled: %w", canceled)
+				}
+			}
+			if outcome == bootSessionUpgradeRefused {
+				// A refused session keeps its files untouched, and the recovery holds it for
+				// the operator with the cause the refusal named.
+				refusals[index] = err
+				outcomes[index] = outcome
+				tracker.advance(1)
+				return nil
+			}
+			if err != nil {
+				// One damaged session never stops the boot: the failure belongs to that
+				// session, and the recovery holds it for the operator.
+				refusals[index] = err
+				tracker.advance(1)
+				return nil
 			}
 			outcomes[index] = outcome
 			if outcome == bootSessionUpgradeOpened {
@@ -152,9 +179,20 @@ func upgradeBootSessionDatabases(
 	counts := make(map[bootSessionUpgradeOutcome]int, 4)
 	for index, outcome := range outcomes {
 		counts[outcome]++
-		if outcome == bootSessionUpgradeUnchanged || outcome == bootSessionUpgradeOpened {
+		// A refused session leaves the set: its files stay untouched and the recovery holds
+		// it for the operator, while the other sessions keep serving. A deferred session stays
+		// in the set: the idle worker opens it later.
+		if outcome != bootSessionUpgradeSkipped && outcome != bootSessionUpgradeRefused {
 			ready = append(ready, infos[index])
 		}
+	}
+	failures := bootSessionFailures(infos, refusals)
+	// An unchanged session counts as readable, because its boot proof reads the database file.
+	if err := sharedSessionStorageFailure(len(ready)-counts[bootSessionUpgradeDeferred], failures); err != nil {
+		return nil, err
+	}
+	for index := range failures {
+		state.holdSession(ctx, bootStepDatabaseUpgrade, failures[index])
 	}
 	// A refused session counts as ready-but-held: its files stay untouched and the recovery owns it.
 	state.logger.InfoContext(ctx, "daemon: retained session databases ready",
@@ -163,6 +201,7 @@ func upgradeBootSessionDatabases(
 		"opened_sessions", counts[bootSessionUpgradeOpened],
 		"deferred_sessions", counts[bootSessionUpgradeDeferred],
 		"refused_sessions", counts[bootSessionUpgradeRefused],
+		"failed_sessions", len(failures),
 		"duration_ms", time.Since(startedAt).Milliseconds(),
 	)
 	return ready, nil
@@ -222,6 +261,23 @@ func upgradeBootSessionDatabase(
 	upgrader sessionDatabaseUpgrader,
 	info *session.Info,
 ) (bootSessionUpgradeOutcome, error) {
+	outcome, err := upgradeBootSessionDatabaseCause(ctx, state, upgrader, info)
+	if outcome == bootSessionUpgradeRefused {
+		// A refusal isolates the session: its files stay untouched and the caller records the
+		// cause for the recovery.
+		return outcome, nil
+	}
+	return outcome, err
+}
+
+// upgradeBootSessionDatabaseCause opens one retained history and names the cause of a refusal
+// alongside its outcome.
+func upgradeBootSessionDatabaseCause(
+	ctx context.Context,
+	state *bootState,
+	upgrader sessionDatabaseUpgrader,
+	info *session.Info,
+) (bootSessionUpgradeOutcome, error) {
 	if err := ctx.Err(); err != nil {
 		return bootSessionUpgradeSkipped, fmt.Errorf("daemon: retained session database upgrade canceled: %w", err)
 	}
@@ -233,27 +289,19 @@ func upgradeBootSessionDatabase(
 		return bootSessionUpgradeSkipped,
 			fmt.Errorf("daemon: retained session database upgrade canceled: %w", ctxErr)
 	}
+	// A cancellation ends the boot, even when the identity was refused too.
+	if canceled := bootPassCanceled(ctx, err); canceled != nil {
+		return bootSessionUpgradeSkipped, canceled
+	}
 	identityRefused := errors.Is(err, sessiondb.ErrSessionDBOwnerMismatch) ||
 		errors.Is(err, sessiondb.ErrSessionDBOwnerMissing) ||
 		errors.Is(err, sessiondb.ErrSessionDBFamilyChanged)
 	corrupt := errors.Is(err, store.ErrSQLiteCorrupt)
 	if (identityRefused || corrupt) &&
 		!errors.Is(err, context.Canceled) && !errors.Is(err, context.DeadlineExceeded) {
-		if corrupt {
-			state.logger.WarnContext(ctx, "daemon: session database corrupt; retained for diagnosis",
-				"session_id", info.ID,
-				"workspace_id", info.WorkspaceID,
-				"reason", "session_database_corrupt",
-				"error", err,
-			)
-		} else {
-			state.logger.WarnContext(ctx, "daemon: retained session database refused",
-				"session_id", info.ID,
-				"workspace_id", info.WorkspaceID,
-				"error", err,
-			)
-		}
-		return bootSessionUpgradeRefused, nil
+		// The refusal keeps the session and its files untouched; the recovery holds it and
+		// names the cause for the operator.
+		return bootSessionUpgradeRefused, err
 	}
 	return bootSessionUpgradeSkipped, fmt.Errorf("daemon: upgrade retained session database %q: %w", info.ID, err)
 }
