@@ -7,27 +7,23 @@ import (
 	"strings"
 )
 
-// prepareSurfaceAction admits a surface action and returns its conversation
-// lock release. Non-surface prompts return a no-op release.
+// prepareSurfaceAction admits a surface action and returns the context that owns its
+// conversation lock plus the lock release. Non-surface prompts return a no-op release.
 func (m *Manager) prepareSurfaceAction(
 	ctx context.Context,
 	id string,
 	opts SendPromptOpts,
-) (func(), error) {
+) (context.Context, func(), error) {
 	if opts.SurfaceAction == nil {
-		return func() {}, nil
+		return ctx, func() {}, nil
 	}
 	if !humanPromptCaller(opts.Caller) || opts.Caller.AppIngress {
-		return nil, errors.New("session: surface actions require a human caller")
+		return nil, nil, errors.New("session: surface actions require a human caller")
 	}
 	if opts.AllowCommands || opts.InstanceTarget != nil {
-		return nil, errors.New("session: surface actions cannot target commands or agent instances")
+		return nil, nil, errors.New("session: surface actions cannot target commands or agent instances")
 	}
-	release, err := m.lockSurfaces(ctx, id)
-	if err != nil {
-		return nil, err
-	}
-	return release, nil
+	return m.lockSurfaces(ctx, id)
 }
 
 // prepareForcedAgentCommand admits a forced agent command. The forced path

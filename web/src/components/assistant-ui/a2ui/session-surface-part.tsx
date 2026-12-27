@@ -65,7 +65,10 @@ export function SessionSurfacePart({ data }: { data: SurfacePayload }) {
       </Card>
     );
   }
-  return <SurfaceCard key={data.surface_id} data={data} />;
+  // The instance names one creation of the surface id. A surface deleted and
+  // recreated under the same id starts a new instance, so the renderer and its
+  // local form values are rebuilt instead of kept.
+  return <SurfaceCard key={`${data.surface_id}:${data.instance ?? ""}`} data={data} />;
 }
 
 /**

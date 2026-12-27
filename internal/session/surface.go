@@ -72,7 +72,7 @@ func (m *Manager) PublishSurface(ctx context.Context, batch SurfaceBatch) (Surfa
 	if err != nil {
 		return SurfacePublishResult{}, err
 	}
-	release, err := m.lockSurfaces(ctx, sessionID)
+	ctx, release, err := m.lockSurfaces(ctx, sessionID)
 	if err != nil {
 		return SurfacePublishResult{}, err
 	}
@@ -400,7 +400,7 @@ func (m *Manager) Surface(ctx context.Context, sessionID, surfaceID string) (*a2
 	if sessionID == "" || surfaceID == "" {
 		return nil, errors.New("session: surface session id and surface id are required")
 	}
-	release, err := m.lockSurfaces(ctx, sessionID)
+	ctx, release, err := m.lockSurfaces(ctx, sessionID)
 	if err != nil {
 		return nil, err
 	}
@@ -416,12 +416,15 @@ func (m *Manager) Surface(ctx context.Context, sessionID, surfaceID string) (*a2
 	return surface.Clone(), nil
 }
 
-func (m *Manager) lockSurfaces(ctx context.Context, sessionID string) (func(), error) {
-	_, release, err := m.lockConversationOperation(ctx, sessionID)
+// lockSurfaces takes the conversation lock of one session and returns the context that
+// records its ownership. The ownership context must travel with the lock: a rewind
+// recovery that runs under this lock would otherwise wait for the lock it already holds.
+func (m *Manager) lockSurfaces(ctx context.Context, sessionID string) (context.Context, func(), error) {
+	locked, release, err := m.lockConversationOperation(ctx, sessionID)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
-	return release, nil
+	return locked, release, nil
 }
 
 func (m *Manager) validateSurfaceAdmission(

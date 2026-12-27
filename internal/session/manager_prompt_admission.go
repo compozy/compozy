@@ -149,7 +149,7 @@ func (m *Manager) submitAdmittedPromptByTarget(
 		replayed.TargetInLater = parked && replayed.Status == store.SessionPromptResultStatusQueued
 		return *replayed, nil
 	}
-	if err := m.validateAdmittedPrompt(ctx, &target, preparation, admissionReq, parked, sender, found); err != nil {
+	if err := m.validateAdmittedPrompt(ctx, &target, &preparation, &admissionReq, parked, sender, found); err != nil {
 		return SendPromptResult{}, err
 	}
 	if parked {
@@ -167,11 +167,15 @@ func (m *Manager) submitAdmittedPromptByTarget(
 // validateAdmittedPrompt gates a fresh admission after the replay check: the
 // surface action identity, the session guards and the delivery preparation all
 // see the same replayed-or-fresh decision under the admission lock.
+//
+// The preparation and the admission request travel by pointer: the delivery preparation
+// canonicalizes the attachment metadata it reads from storage, and the caller must
+// dispatch the prepared details rather than the submitted ones.
 func (m *Manager) validateAdmittedPrompt(
 	ctx context.Context,
 	target *promptAdmissionTarget,
-	preparation sendPromptPreparation,
-	admissionReq store.SessionPromptAdmissionRequest,
+	preparation *sendPromptPreparation,
+	admissionReq *store.SessionPromptAdmissionRequest,
 	_ bool,
 	sender string,
 	found bool,
@@ -188,7 +192,7 @@ func (m *Manager) validateAdmittedPrompt(
 	if err := m.checkPromptAdmissionGuards(ctx, target, preparation.request.target, sender, found); err != nil {
 		return err
 	}
-	return m.preparePromptAdmissionDelivery(ctx, target, &preparation.request, &admissionReq, found)
+	return m.preparePromptAdmissionDelivery(ctx, target, &preparation.request, admissionReq, found)
 }
 
 func promptBudgetSender(req promptRequest) string {

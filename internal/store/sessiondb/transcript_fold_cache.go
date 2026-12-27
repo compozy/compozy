@@ -152,6 +152,28 @@ func takeMatchingStagedFold(
 	return nil
 }
 
+// storedToolDecisions reads the durable tool outcomes of one entry. A refusal saved
+// by another handle belongs to the tool it settled, so the reused fold takes it again.
+func (s *SessionDB) storedToolDecisions(
+	ctx context.Context,
+	tx projectionDB,
+	identity transcript.EntryIdentity,
+) []transcript.ToolDecision {
+	terminal, err := terminalTools(ctx, tx, identity.Key)
+	if err != nil {
+		return nil
+	}
+	decisions := make([]transcript.ToolDecision, 0, len(terminal))
+	for _, tool := range terminal {
+		outcome := toolmeta.ToolOutcome(tool.Outcome)
+		switch outcome {
+		case toolmeta.OutcomeDeclined, toolmeta.OutcomeTimedOut, toolmeta.OutcomeCanceled:
+			decisions = append(decisions, transcript.ToolDecision{CallID: tool.CallID, Outcome: outcome})
+		}
+	}
+	return decisions
+}
+
 func takeMatchingCachedFold(
 	folds *[]cachedTranscriptFold,
 	identity transcript.EntryIdentity,
@@ -181,6 +203,12 @@ func (s *SessionDB) prepareFoldedEntry(
 	}
 	fold, ok := cached.fold.(*transcript.EntryFold)
 	useDecoded := len(addedDecoded) == len(added)
+	if ok && fold != nil {
+		// A reused assistant fold may miss a permission refusal: the receipt can be
+		// assigned to another entry, so the stored outcomes are read again before
+		// a later result overwrites the saved refusal.
+		decisions = append(decisions, s.storedToolDecisions(ctx, tx, identity)...)
+	}
 	if !ok || fold == nil {
 		if identity.StartSequence < nextSequence {
 			// Assigned events omit split receipts. Recover their durable outcomes after eviction or reopen.

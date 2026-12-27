@@ -234,14 +234,22 @@ func (v *Validator) applyCreate(previous *Surface, message *Message) (*Surface, 
 		catalogID = CatalogID
 	}
 	revision := 1
+	instance := ""
 	if previous != nil {
 		revision = previous.Revision + 1
+		// A recreated surface under the same id starts a new instance: the old
+		// renderer kept its form values, so the two must not share an identity.
+		instance = previous.Instance
+	}
+	if instance == "" {
+		instance = fmt.Sprintf("%s:%d", create.SurfaceID, revision)
 	}
 	surface := &Surface{
 		ID:        create.SurfaceID,
 		CatalogID: catalogID,
 		Revision:  revision,
 		Actions:   registry,
+		Instance:  instance,
 	}
 	if len(create.DataModel) > 0 {
 		var dataModel any

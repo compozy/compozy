@@ -215,9 +215,10 @@ function mergedServerValue(
   const previousHasKey = Object.prototype.hasOwnProperty.call(previousServer, key);
   const previousValue = previousHasKey ? previousServer[key] : undefined;
   if (!previousHasKey) {
-    // The server never carried this key, so it is the operator's own field and
-    // it stays as the operator typed it.
-    return localHasKey ? cloneJSON(localValue) : cloneJSON(serverValue);
+    // The server supplies this key for the first time, so its value is the
+    // server's. A key the server still never carries is the operator's own
+    // field and stays as the operator typed it.
+    return cloneJSON(serverValue);
   }
   if (JSON.stringify(previousValue) === JSON.stringify(serverValue)) {
     // The server did not change this key, so the live value wins.

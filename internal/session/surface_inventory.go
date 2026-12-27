@@ -22,7 +22,7 @@ type SurfaceInspection struct {
 // InspectSurfaces reads the authoritative session surface state, including older transcript pages.
 func (m *Manager) InspectSurfaces(ctx context.Context, sessionID string) ([]SurfaceInspection, error) {
 	sessionID = strings.TrimSpace(sessionID)
-	release, err := m.lockSurfaces(ctx, sessionID)
+	ctx, release, err := m.lockSurfaces(ctx, sessionID)
 	if err != nil {
 		return nil, err
 	}

@@ -10,6 +10,8 @@ export interface SurfacePayload {
   surface_id: string;
   revision: number;
   catalog_id?: string;
+  /** Names one creation of the surface id; a recreated surface gets a new one. */
+  instance?: string;
   components?: SurfaceComponent[];
   data_model?: unknown;
   deleted?: boolean;
@@ -26,6 +28,7 @@ export function isSurfacePayload(value: unknown): value is SurfacePayload {
     typeof value.revision === "number" &&
     Number.isFinite(value.revision) &&
     (value.catalog_id === undefined || typeof value.catalog_id === "string") &&
+    (value.instance === undefined || typeof value.instance === "string") &&
     (value.components === undefined ||
       (Array.isArray(value.components) && value.components.every(isSurfaceComponent))) &&
     (value.deleted === undefined || typeof value.deleted === "boolean") &&

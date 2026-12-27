@@ -39,7 +39,7 @@ func (m *Manager) SendPrompt(ctx context.Context, id string, opts SendPromptOpts
 		return SendPromptResult{}, err
 	}
 	defer releaseMove()
-	releaseSurface, err := m.prepareSurfaceAction(ctx, id, opts)
+	ctx, releaseSurface, err := m.prepareSurfaceAction(ctx, id, opts)
 	if err != nil {
 		return SendPromptResult{}, err
 	}

@@ -506,6 +506,39 @@ describe("SessionSurfacePart", () => {
     expect(screen.getByRole("textbox", { name: "Name" })).toHaveValue("Bia");
   });
 
+  it("Should apply a server value the server only started to supply", async () => {
+    const components: SurfacePayload["components"] = [
+      { id: "root", component: "Column", children: ["name", "text"] },
+      { id: "name", component: "TextField", label: "Name", value: { "@path": "/name" } },
+      { id: "text", component: "Text", text: "First" },
+    ];
+    const view = render(
+      <UIProvider>
+        <SessionSurfaceScopeProvider workspaceId="session" sessionId="session">
+          <SessionSurfacePart data={payload({ components, data_model: { note: "a" } })} />
+        </SessionSurfaceScopeProvider>
+      </UIProvider>
+    );
+    // The server clears a sibling, which forces the whole model to be replaced,
+    // and starts to supply "name" in the same revision. The server owns the
+    // value it supplies now, even when the operator had typed one.
+    view.rerender(
+      <UIProvider>
+        <SessionSurfaceScopeProvider workspaceId="session" sessionId="session">
+          <SessionSurfacePart
+            data={payload({
+              revision: 2,
+              components,
+              data_model: { note: null, name: "Server" },
+            })}
+          />
+        </SessionSurfaceScopeProvider>
+      </UIProvider>
+    );
+    expect(await screen.findByText("First")).toBeInTheDocument();
+    expect(screen.getByRole("textbox", { name: "Name" })).toHaveValue("Server");
+  });
+
   it("Should apply the server change to a sibling the ancestor replacement also touched", async () => {
     const components: SurfacePayload["components"] = [
       { id: "root", component: "Column", children: ["name", "extra", "text"] },

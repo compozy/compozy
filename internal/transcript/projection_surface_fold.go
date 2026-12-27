@@ -160,6 +160,7 @@ func (f *SurfaceFold) entry(surface *a2ui.Surface, identity EntryIdentity) (*Ent
 			SurfaceID: surface.ID,
 			Revision:  surface.Revision,
 			CatalogID: surface.CatalogID,
+			Instance:  surface.Instance,
 			Deleted:   surface.Deleted,
 		}
 		data, err = json.Marshal(marker)

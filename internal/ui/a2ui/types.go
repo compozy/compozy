@@ -143,6 +143,10 @@ type Surface struct {
 	DataModel  any
 	Actions    ActionRegistry
 	Deleted    bool
+	// Instance names one creation of the surface id. A deleted surface recreated
+	// under the same id starts a new instance, so a renderer that kept the old
+	// form values can tell the two apart.
+	Instance string
 }
 
 // Component returns the component with id, when present.
@@ -168,6 +172,7 @@ func (s *Surface) Clone() *Surface {
 		CatalogID: s.CatalogID,
 		Revision:  s.Revision,
 		Deleted:   s.Deleted,
+		Instance:  s.Instance,
 	}
 	clone.Components = make([]Component, len(s.Components))
 	for i, component := range s.Components {
@@ -194,6 +199,7 @@ type Payload struct {
 	SurfaceID  string            `json:"surface_id"`
 	Revision   int               `json:"revision"`
 	CatalogID  string            `json:"catalog_id,omitempty"`
+	Instance   string            `json:"instance,omitempty"`
 	Components []json.RawMessage `json:"components,omitempty"`
 	DataModel  any               `json:"data_model,omitempty"`
 	Deleted    bool              `json:"deleted,omitempty"`
@@ -205,6 +211,7 @@ func (s *Surface) Payload() Payload {
 		SurfaceID: s.ID,
 		Revision:  s.Revision,
 		CatalogID: s.CatalogID,
+		Instance:  s.Instance,
 		Deleted:   s.Deleted,
 		DataModel: s.DataModel,
 	}
