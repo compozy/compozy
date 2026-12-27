@@ -1,5 +1,8 @@
 import { definePrototype } from "@protohq/cli";
-import { ExpoApp } from "@protohq/cli/expo";
+// Proto 0.3.10 detects an Expo app from a runtime import. A re-export alone misses the route table.
+import "@protohq/cli/expo";
+
+export { ExpoApp as default } from "@protohq/cli/expo";
 
 export const meta = definePrototype({
   title: "App",
@@ -24,7 +27,3 @@ export const meta = definePrototype({
     { id: "sign-in", label: "Sign-in options", route: "/sign-in" },
   ],
 });
-
-export default function App() {
-  return <ExpoApp />;
-}
