@@ -2688,8 +2688,12 @@ func TestServiceRuntime(t *testing.T) {
 		if ready.State != tabReady || ready.BrowserProfile != profileIncognito || len(desktop.pages) != 1 {
 			t.Fatal("The selected private page did not attach to one guest.")
 		}
-		if ready.URL != firstVisitURL {
-			t.Fatal("The private page lost its address when the guest attached.")
+		guest := desktop.pages[0]
+		guest.mu.Lock()
+		addresses := slices.Clone(guest.navigations)
+		guest.mu.Unlock()
+		if ready.URL != firstVisitURL || !slices.Equal(addresses, []string{firstVisitURL}) {
+			t.Fatal("The private page must send its original address to the guest exactly once.")
 		}
 	})
 

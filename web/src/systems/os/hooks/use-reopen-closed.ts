@@ -78,7 +78,12 @@ export function useReopenClosed() {
           return;
         }
         retry = { target: closed, selection: initial };
-        const tab = await reopenBrowserWindowPage(client, browserHomeScope(home, profile), closed);
+        const tab = await reopenBrowserWindowPage(
+          client,
+          browserHomeScope(home, profile),
+          closed,
+          lastClose.retry ? home.sessionId : undefined
+        );
         retry = undefined;
         consumed = closed;
         // Keep the recovered tab in the strip when the operator has already selected another page.

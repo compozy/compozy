@@ -34,11 +34,12 @@ import (
 
 type servicePage struct {
 	PageDriver
-	mu      sync.Mutex
-	methods []string
-	network any
-	fail    string
-	closed  bool
+	mu          sync.Mutex
+	methods     []string
+	navigations []string
+	network     any
+	fail        string
+	closed      bool
 }
 
 func (*servicePage) NotifyPointer(context.Context, PointerEvent) error { return nil }
@@ -47,8 +48,12 @@ func (p *servicePage) Call(_ context.Context, _ string, _ uint64, method string,
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	p.methods = append(p.methods, method)
-	if method == "Network.enable" {
+	switch method {
+	case "Network.enable":
 		p.network = params
+	case "Page.navigate":
+		args, _ := params.(map[string]string)
+		p.navigations = append(p.navigations, args[fieldURL])
 	}
 	if method == p.fail {
 		return errors.New("CDP unavailable")
@@ -81,6 +86,7 @@ func (p *servicePage) resetMethods() {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	p.methods = nil
+	p.navigations = nil
 }
 
 func (p *servicePage) failOn(method string) {

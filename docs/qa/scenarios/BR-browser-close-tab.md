@@ -121,6 +121,8 @@ Integrated Browser · US-007, US-009, US-010 · E2E-004, E2E-005
       Verify that Settings returns first. Then verify that the Browser returns with its original page.
       Repeat with the second client restoring the Browser between attempts. Verify that no older window opens.
     - Interrupt the request to reopen a page. Repeat the shortcut. Verify that it restores the same page and no other window.
+    - Drop the response after the daemon reopens a page. Repeat the shortcut. Verify that it selects the restored page.
+      Repeat after another client closes and reopens that page again. Verify that the shortcut leaves the later page alone.
     - Let another client close the last page first. Verify that the shortcut restores only the window.
     - Close two pages. Make one close fail. Verify that the shortcut restores the page that closed.
     - Close a personal page on another client. Verify that Reopen still selects the page that closed with this window.

@@ -296,28 +296,32 @@ export function answerWindowClose(
 }
 
 /** Read every part of the list. A hidden window can have no data or an old pin. */
-async function windowPages(scope: BrowserScope) {
+async function readWindowPages(scope: BrowserScope, home: BrowserHomeId) {
   const pages = new Map<string, BrowserTab>();
   // Use one deadline across all pages. A hidden view must not block other window closes.
   const signal = AbortSignal.timeout(1_000);
   const cursors = new Set<string>();
   let cursor = "";
+  do {
+    if (cursors.has(cursor)) throw new Error("The Browser tab list repeated a cursor.");
+    cursors.add(cursor);
+    const page = await browserApi.list(scope, { cursor, limit: 100, session_id: home }, signal);
+    signal.throwIfAborted();
+    // Older daemons ignore the query parameter and would close a protected page.
+    if (page.window_close !== true) return null;
+    for (const tab of page.tabs ?? []) pages.set(tab.tab_id, tab);
+    cursor = page.next_cursor ?? "";
+  } while (cursor);
+  return [...pages.values()];
+}
+
+async function windowPages(scope: BrowserScope) {
   try {
-    do {
-      if (cursors.has(cursor)) throw new Error("The Browser tab list repeated a cursor.");
-      cursors.add(cursor);
-      const page = await browserApi.list(scope, { cursor, limit: 100, session_id: "" }, signal);
-      signal.throwIfAborted();
-      // Older daemons ignore the query parameter and would close a protected page.
-      if (page.window_close !== true) return null;
-      for (const tab of page.tabs ?? []) pages.set(tab.tab_id, tab);
-      cursor = page.next_cursor ?? "";
-    } while (cursor);
+    return await readWindowPages(scope, "");
   } catch {
     toast.error(m.browser_tabs_could_not_load({}, { locale: getLocale() }));
     return null;
   }
-  return [...pages.values()];
 }
 
 /** The list can shrink after admission. New pages and new lifetimes never join the close. */
@@ -378,7 +382,8 @@ async function reopenLastBrowserTab(client: QueryClient, scope: BrowserScope, ho
 export async function reopenBrowserWindowPage(
   client: QueryClient,
   scope: BrowserScope,
-  closed: Pick<BrowserTab, "tab_id" | "life">
+  closed: Pick<BrowserTab, "tab_id" | "life">,
+  retryHome?: BrowserHomeId
 ) {
   try {
     return restored(
@@ -388,11 +393,21 @@ export async function reopenBrowserWindowPage(
     );
   } catch (error) {
     if (
-      error instanceof BrowserApiError &&
-      (error.code === "browser_tab_not_found" || error.code === "browser_tab_not_reopenable")
+      !(error instanceof BrowserApiError) ||
+      (error.code !== "browser_tab_not_found" && error.code !== "browser_tab_not_reopenable")
     )
-      return null;
-    throw error;
+      throw error;
+    if (retryHome === undefined || !closed.life) return null;
+    // A lost reply can hide a committed reopen. Close and Reopen each advance life once.
+    const pages = await readWindowPages(scope, retryHome);
+    const match = pages?.find(
+      tab =>
+        tab.tab_id === closed.tab_id &&
+        tab.life === closed.life + 2 &&
+        tab.home_session_id === retryHome &&
+        (!tab.workspace_id || tab.workspace_id === scope.workspaceId)
+    );
+    return match ? restored(client, scope, match) : null;
   }
 }
 

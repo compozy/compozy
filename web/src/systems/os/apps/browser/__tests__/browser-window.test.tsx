@@ -1350,6 +1350,41 @@ describe("Closing Browser pages (UT-026)", () => {
     expect(harness.reopenWindow).toHaveBeenCalledOnce();
   });
 
+  it.each([
+    { result: "the recovered page", advance: 2, session: "", select: true },
+    { result: "a later lifetime", advance: 4, session: "", select: false },
+    { result: "a different session", advance: 2, session: "other", select: false },
+  ])("checks $result after losing a Reopen response", async ({ advance, session, select }) => {
+    const { list, reopenClosed, current, unmountWindow } = await openPages([first]);
+    const failure = vi.spyOn(toast, "error").mockReturnValue("failure");
+    const reopen = vi
+      .spyOn(browserApi, "reopenTab")
+      .mockRejectedValueOnce(new BrowserApiError("Offline", 500, "browser_failed"))
+      .mockRejectedValueOnce(new BrowserApiError("Already open", 404, "browser_tab_not_found"));
+    await act(async () => current().onClose?.());
+    unmountWindow();
+    await act(async () => reopenClosed(null));
+    await waitFor(() => expect(failure).toHaveBeenCalledOnce());
+    await waitFor(() => expect(browserWindowsStore.getSnapshot().context.restoring).toBeNull());
+    const returned = { ...first, life: life + advance, home_session_id: session };
+    list
+      .mockResolvedValueOnce(browserTabPageFixture([second], { next_cursor: "next" }))
+      .mockResolvedValueOnce(browserTabPageFixture([returned]));
+    await act(async () => reopenClosed(null));
+    await waitFor(() => expect(browserWindowsStore.getSnapshot().context.restoring).toBeNull());
+    expect(reopen).toHaveBeenCalledTimes(2);
+    expect(harness.reopenWindow).toHaveBeenCalledOnce();
+    if (select) {
+      expect(harness.navigate).toHaveBeenCalledExactlyOnceWith(
+        "browser",
+        { pathname: "/browser/brw_1", search: home },
+        "replace"
+      );
+    } else {
+      expect(harness.navigate).not.toHaveBeenCalled();
+    }
+  });
+
   it("keeps a new pin without interrupting the other closes or opening an older page", async () => {
     const { closeTab, pages, reopenClosed } = await openPages([first, second]);
     const reopen = vi
