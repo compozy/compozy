@@ -134,7 +134,7 @@ A standalone CLI or daemon follows the promoted version, even if an old app stat
 After the channel promotes the bridge, an older Mac app receives it first. Its bundled daemon follows the app.
 Before that promotion, both tracks keep the promoted version.
 A joint update records each target's tag, asset and digest from its signed catalog.
-If the promoted runtime needs the bridge, the joint update installs only the app. The next check offers the runtime.
+If the promoted runtime needs a newer app than the installed one, the joint update installs only the app. The next check offers the runtime.
 After the app installs the bridge, both tracks use the promoted version.
 
 ### Release 2 — Compozy, LLC

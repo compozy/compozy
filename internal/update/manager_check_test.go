@@ -1470,6 +1470,10 @@ func TestManagerCheck(t *testing.T) {
 				targets: []Target{TargetRuntime, TargetApp}, wantTargets: []Target{TargetRuntime, TargetApp},
 			},
 			{
+				name: "Should plan only the app when the runtime needs a newer app", appVersion: "v0.9.0",
+				targets: []Target{TargetRuntime, TargetApp}, wantTargets: []Target{TargetApp},
+			},
+			{
 				name:    "Should preserve a standalone runtime update",
 				targets: []Target{TargetRuntime}, wantTargets: []Target{TargetRuntime},
 			},

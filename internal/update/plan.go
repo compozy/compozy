@@ -95,13 +95,16 @@ func (m *Manager) planRelease(
 	}
 
 	if slices.Contains(targets, TargetRuntime) && slices.Contains(request.Targets, TargetApp) {
-		deferred, err := deferRuntime(compatibility, state.App, slices.Contains(targets, TargetApp))
+		deferred, err := deferRuntime(compatibility, state.App.CurrentVersion)
 		if err != nil {
 			return err
 		}
 		if deferred {
 			request.Targets = []Target{TargetApp}
-			return nil
+			if !slices.Contains(targets, TargetApp) {
+				return nil
+			}
+			targets = request.Targets
 		}
 	}
 	var archivedApp *Operation
@@ -126,13 +129,10 @@ func (m *Manager) planRelease(
 	return nil
 }
 
-// deferRuntime reports that the app must install before this runtime. A joint operation installs the runtime first.
-func deferRuntime(compatibility Compatibility, app *AppTrackState, sameRelease bool) (bool, error) {
-	if sameRelease {
-		return false, CheckRuntimeCompatibility(compatibility, InstalledApp{Present: true, Version: app.LatestVersion})
-	}
-	// Another release supplies the app, and its installation can fail. The runtime must work with the current app.
-	err := CheckRuntimeCompatibility(compatibility, InstalledApp{Present: true, Version: app.CurrentVersion})
+// deferRuntime reports that the installed app is too old for this runtime. A joint operation installs the runtime
+// first, and the app installation can fail. The next check offers the runtime after the app installs.
+func deferRuntime(compatibility Compatibility, installedApp string) (bool, error) {
+	err := CheckRuntimeCompatibility(compatibility, InstalledApp{Present: true, Version: installedApp})
 	if _, tooOld := errors.AsType[*appTooOldError](err); tooOld {
 		return true, nil
 	}

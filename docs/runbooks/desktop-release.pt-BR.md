@@ -102,7 +102,7 @@ A CLI e o daemon independentes seguem a versão promovida, mesmo quando o arquiv
 Depois que o canal promove a ponte, o app antigo no Mac recebe primeiro a ponte. O daemon incluído no app segue a versão do app.
 Antes dessa promoção, os dois componentes ficam na versão promovida.
 Em uma atualização conjunta, cada componente usa a tag, o artefato e o digest do seu catálogo assinado.
-Se o runtime promovido exige a ponte, a atualização conjunta instala só o app. A próxima verificação oferece o runtime.
+Se o runtime promovido exige um app mais novo que o instalado, a atualização conjunta instala só o app. A próxima verificação oferece o runtime.
 Depois da instalação da ponte, os dois componentes seguem a versão promovida.
 
 ### Release 2 — Compozy, LLC
