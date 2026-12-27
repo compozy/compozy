@@ -1799,6 +1799,81 @@ func TestSubagentSpawn(t *testing.T) {
 func TestManagerSpawnResolvesPermissionSelection(t *testing.T) {
 	t.Parallel()
 
+	for _, tc := range []struct {
+		name   string
+		linked bool
+	}{
+		{"Should inherit live native tools from an initially unbound root", false},
+		{"Should inherit live native tools from an initially unbound provenance session", true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			h := newHostedMCPHarness(t, WithToolUniverse([]toolspkg.ToolID{
+				toolspkg.ToolIDSkillView, toolspkg.ToolIDSessionSpawn, toolspkg.ToolIDTerminalExec,
+			}))
+			opts := CreateOpts{AgentName: "coder", Workspace: h.workspaceID}
+			if tc.linked {
+				creator := createSession(t, h)
+				cleanupSessionStop(t, h, creator.ID)
+				opts.Lineage = &store.SessionLineage{ParentSessionID: creator.ID}
+			}
+			parent, err := h.manager.CreateAccepted(t.Context(), &CreateAcceptedOpts{Session: opts})
+			if err != nil {
+				t.Fatal(err)
+			}
+			cleanupSessionStop(t, h, parent.ID)
+			if parent.RuntimeStatus != RuntimeStatusUnbound {
+				t.Fatalf("initial runtime = %s", parent.RuntimeStatus)
+			}
+			events, err := h.manager.Prompt(t.Context(), parent.ID, "Delegate this task")
+			if err != nil {
+				t.Fatal(err)
+			}
+			collectEvents(t, events)
+			// The daemon projects the live root policy, including a denial absent from the stored budget.
+			want := []string{toolspkg.ToolIDSessionSpawn.String(), toolspkg.ToolIDSkillView.String()}
+			authority := h.manager.mcpAuthorityResolver()
+			h.manager.SetMCPAuthorityResolver(lineageAuthorityFunc(func(ctx context.Context, id string) (store.SessionPermissionPolicy, error) {
+				policy, err := authority.EffectiveMCPAuthority(ctx, id)
+				if id == parent.ID {
+					policy.Tools = slices.Clone(want)
+				}
+				return policy, err
+			}))
+			child, err := h.manager.Spawn(t.Context(), &SpawnOpts{
+				ParentSessionID: parent.ID, AgentName: "coder", TTL: time.Hour, InheritPermissions: true,
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			cleanupSessionStop(t, h, child.ID)
+			got := readMeta(t, child.MetaPath()).Lineage.PermissionPolicy
+			if got.ToolsMode != store.PermissionInherit || !slices.Equal(got.Tools, want) {
+				t.Fatalf("inherited tools = %v (%s), want %v (inherit)", got.Tools, got.ToolsMode, want)
+			}
+		})
+	}
+
+	t.Run("Should keep an authored empty root list closed at creation and spawn", func(t *testing.T) {
+		t.Parallel()
+		h := newHostedMCPHarness(t, WithToolUniverse([]toolspkg.ToolID{toolspkg.ToolIDSkillView}))
+		parent := createSpawnParent(t, h, store.SessionPermissionPolicy{ToolsMode: store.PermissionList}, store.SessionSpawnBudget{})
+		cleanupSessionStop(t, h, parent.ID)
+		child, err := h.manager.Spawn(t.Context(), &SpawnOpts{
+			ParentSessionID: parent.ID, AgentName: "coder", TTL: time.Hour, InheritPermissions: true,
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		cleanupSessionStop(t, h, child.ID)
+		for _, session := range []*Session{parent, child} {
+			got := session.Info().Lineage.PermissionPolicy
+			if got.ToolsMode != store.PermissionList || len(got.Tools) != 0 {
+				t.Fatalf("authored empty list changed for %s: %+v", session.ID, got)
+			}
+		}
+	})
+
 	const testToolWrite = "compozy__write"
 	parentPolicy := store.SessionPermissionPolicy{
 		ToolsMode:      store.PermissionInherit,

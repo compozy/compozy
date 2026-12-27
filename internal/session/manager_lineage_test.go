@@ -359,6 +359,49 @@ func TestCreateAllowedToolsOverrideNarrowsAgentProfile(t *testing.T) {
 func TestCreateSpawnedAndCoordinatorSessionsValidateLineage(t *testing.T) {
 	t.Parallel()
 
+	for _, tc := range []struct {
+		name string
+		mode store.PermissionIntent
+		want []string
+	}{
+		{"Should recover missing inherited native tools on worker resume", store.PermissionInherit, []string{toolspkg.ToolIDSkillView.String()}},
+		{"Should preserve an authored empty worker list on resume", store.PermissionList, nil},
+		{"Should preserve an unmarked legacy worker restriction on resume", "", nil},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			h := newHostedMCPHarness(t)
+			parent := createSpawnParent(t, h, store.SessionPermissionPolicy{
+				ToolsMode: store.PermissionInherit, Tools: []string{toolspkg.ToolIDSkillView.String()},
+			}, store.SessionSpawnBudget{})
+			cleanupSessionStop(t, h, parent.ID)
+			deadline := h.manager.now().Add(time.Hour)
+			child, err := h.manager.Create(t.Context(), &CreateOpts{
+				AgentName: "coder", Workspace: h.workspaceID, Type: SessionTypeSpawned,
+				Lineage: &store.SessionLineage{
+					ParentSessionID: parent.ID, RootSessionID: parent.ID, SpawnDepth: 1,
+					SpawnRole: DefaultSpawnRole, TTLExpiresAt: &deadline,
+					PermissionPolicy: store.SessionPermissionPolicy{ToolsMode: tc.mode, MCPServersMode: store.PermissionInherit},
+				},
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := h.manager.Stop(t.Context(), child.ID); err != nil {
+				t.Fatal(err)
+			}
+			resumed, err := h.manager.Resume(t.Context(), child.ID)
+			if err != nil {
+				t.Fatal(err)
+			}
+			cleanupSessionStop(t, h, resumed.ID)
+			got := readMeta(t, resumed.MetaPath()).Lineage.PermissionPolicy
+			if !slices.Equal(got.Tools, tc.want) {
+				t.Fatalf("resumed tools = %v, want %v", got.Tools, tc.want)
+			}
+		})
+	}
+
 	t.Run("Should validate spawned and coordinator lineage", func(t *testing.T) {
 		t.Parallel()
 
