@@ -128,13 +128,11 @@ func bindSpawnPermissionIntent(
 		policy.MCPServersMode = store.PermissionList
 	}
 	policy.ToolsMode = store.PermissionList
-	if stored.ToolsMode == store.PermissionInherit && sameScope && !toolsNamed {
-		policy.ToolsMode = store.PermissionInherit
-	}
 	if !toolsNamed {
-		policy.Tools = stored.Tools
-		if !sameScope {
-			policy.Tools = ceiling.Tools
+		policy.Tools = ceiling.Tools
+		if sameScope && stored.ToolsMode == store.PermissionInherit {
+			policy.ToolsMode = store.PermissionInherit
+			policy.Tools = inheritedNativeTools(ceiling.Tools)
 		}
 	}
 	if policy.MCPServersMode == store.PermissionInherit {
@@ -142,6 +140,17 @@ func bindSpawnPermissionIntent(
 	}
 	policy.MaterializedMCPServers = false
 	return store.NormalizeSessionPermissionPolicy(policy), nil
+}
+
+// Only native tools need a snapshot. The child resolves MCP and extension tools in its own scope.
+func inheritedNativeTools(tools []string) []string {
+	var native []string
+	for _, id := range tools {
+		if strings.HasPrefix(id, "compozy__") {
+			native = append(native, id)
+		}
+	}
+	return native
 }
 
 // expandSpawnToolsets returns the parent-granted members of the named toolsets.

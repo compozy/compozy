@@ -54,6 +54,9 @@ Steps:
    descendant of a depth-one instance with no intent or spawn marker: its own stored tool/server
    lists stay restricted, including for a grandchild with only a parent-session link.
 
+8. Repeat the [native tool inheritance scenario](RT-session-spawn-wake.md#native-tools-after-the-first-prompt) with a worker from the previous release.
+   Verify that resume preserves the MCP server ceiling and the original native tool list, even when empty.
+
 Pass: C and every seeded non-delegated session retain tools and call echo without recreation; narrowed sessions keep their limits.
 Same-workspace instance creation preserves stored intent, while cross-workspace creation freezes its
 inherited bounds. Release repair validation is pending in main CI; no local QA lab was run.
