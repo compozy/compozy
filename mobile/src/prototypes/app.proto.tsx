@@ -1,6 +1,4 @@
 import { definePrototype } from "@protohq/cli";
-// Proto 0.3.10 detects an Expo app from a runtime import. A re-export alone misses the route table.
-import "@protohq/cli/expo";
 
 export { ExpoApp as default } from "@protohq/cli/expo";
 

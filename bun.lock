@@ -146,7 +146,7 @@
       },
       "devDependencies": {
         "@expo/fingerprint": "~0.22.0",
-        "@protohq/cli": "0.3.10",
+        "@protohq/cli": "0.3.11",
         "@react-native/jest-preset": "0.88.2",
         "@storybook/react-native": "11.0.1",
         "@tailwindcss/vite": "4.3.5",
@@ -1752,7 +1752,7 @@
 
     "@protobufjs/utf8": ["@protobufjs/utf8@1.1.2", "", {}, "sha512-b1UQwcEZ4yCnMCD8DAL1VlbvBJE9/IX4FTIp7BG1xYpf29SLazLSrqUkj4w7Y5y7cCVP6E5tcqqcI0xemPkHug=="],
 
-    "@protohq/cli": ["@protohq/cli@0.3.10", "", { "dependencies": { "@agentclientprotocol/sdk": "2.15.0", "citty": "0.2.2", "tldts": "7.4.19", "typescript": "6.0.3", "zod": "4.6.7" }, "peerDependencies": { "@modelcontextprotocol/sdk": "^1.32.2", "@storybook/react-vite": "~10.6.0 || ^11.0.0", "@tailwindcss/vite": "^4", "playwright": "^1.64.0", "postgres": "^3.4.0", "react": "^19.2.0", "react-dom": "^19.2.0", "react-native-web": "~0.21.4", "storybook": "~10.6.0 || ^11.0.0", "vite": "^8", "vite-plugin-rnw": "0.0.13" }, "optionalPeers": ["@modelcontextprotocol/sdk", "@storybook/react-vite", "@tailwindcss/vite", "playwright", "postgres", "react-native-web", "storybook", "vite-plugin-rnw"], "bin": { "proto": "dist/node/cli.js" } }, "sha512-hnJcaVxwWbvNB+2r581pxQtVcOhJcxDSixw4HgoR0WOlduWstC+KsEJ/1AG9j1Jrkaj03r4n+qz1Wh1Or5TMQA=="],
+    "@protohq/cli": ["@protohq/cli@0.3.11", "", { "dependencies": { "@agentclientprotocol/sdk": "2.15.0", "citty": "0.2.2", "tldts": "7.4.19", "typescript": "6.0.3", "zod": "4.6.7" }, "peerDependencies": { "@modelcontextprotocol/sdk": "^1.32.2", "@storybook/react-vite": "~10.6.0 || ^11.0.0", "@tailwindcss/vite": "^4", "playwright": "^1.64.0", "postgres": "^3.4.0", "react": "^19.2.0", "react-dom": "^19.2.0", "react-native-web": "~0.21.4", "storybook": "~10.6.0 || ^11.0.0", "vite": "^8", "vite-plugin-rnw": "0.0.13" }, "optionalPeers": ["@modelcontextprotocol/sdk", "@storybook/react-vite", "@tailwindcss/vite", "playwright", "postgres", "react-native-web", "storybook", "vite-plugin-rnw"], "bin": { "proto": "dist/node/cli.js" } }, "sha512-lMR0RjhE2WIMsx1LTPPhN7AuDb516rIECJf+N5xi0VgvHRT1N9Q93v9diKop+leZ+C4MKNB7Rw4OzLkfsiznmA=="],
 
     "@radix-ui/react-accessible-icon": ["@radix-ui/react-accessible-icon@1.2.3", "", { "dependencies": { "@radix-ui/react-visually-hidden": "1.2.16" }, "peerDependencies": { "@types/react": "*", "@types/react-dom": "*", "react": "^16.8 || ^17.0 || ^18.0 || ^19.0 || ^19.0.0-rc", "react-dom": "^16.8 || ^17.0 || ^18.0 || ^19.0 || ^19.0.0-rc" }, "optionalPeers": ["@types/react", "@types/react-dom"] }, "sha512-ZhLTtj/qy90MCEH3iP0kkLiV1IfTtDNm2tonJaz7Jx5UIMTk2Tuf7zc89l7RGI7OYmHnqJRxViKB9wZNRtQ+Vw=="],
 

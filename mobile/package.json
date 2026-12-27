@@ -81,7 +81,7 @@
     },
     "devDependencies": {
         "@expo/fingerprint": "~0.22.0",
-        "@protohq/cli": "0.3.10",
+        "@protohq/cli": "0.3.11",
         "@react-native/jest-preset": "0.88.2",
         "@storybook/react-native": "11.0.1",
         "@tailwindcss/vite": "4.3.5",
