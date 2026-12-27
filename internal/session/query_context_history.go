@@ -94,20 +94,23 @@ func (h *contextHistory) extend(rows []store.SessionEvent) (ContextEvents, error
 		slices.ContainsFunc(compactionRows, func(row store.SessionEvent) bool {
 			return row.Type == acp.EventTypeCompaction
 		})) {
-		projection, err := h.compactions.extend(compactionRows)
+		projection, err := h.compactions.extend(compactionRows, usage)
 		if err != nil {
 			return ContextEvents{}, err
 		}
 		h.compactions = projection
 		compactionRows = nil
+	} else {
+		h.compactions.observe(usage[len(h.usage):])
 	}
 	if len(ends) != len(h.turnEnds) || len(deliveries) != len(h.deliveries) {
 		h.workTime = sessionWorkTime(ends, deliveries)
 	}
 	h.last, h.usage, h.deliveries = last, usage, deliveries
 	h.turnEnds, h.settled, h.pendingFired = ends, settled, compactionRows
+	markers, clearedBy := h.compactions.snapshot()
 	return ContextEvents{
 		WorkTime: h.workTime, Settled: settled, Usage: slices.Clip(usage), Deliveries: slices.Clip(deliveries),
-		Compactions: h.compactions.markers(usage), ClearedBy: latestClearBoundary(h.compactions.boundaries),
+		Compactions: markers, ClearedBy: clearedBy,
 	}, nil
 }

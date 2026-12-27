@@ -50,7 +50,8 @@ The captures contain no Web renderer profile. No production speedup follows from
 | Catalog stream | Replace the oldest replay entry in place. | Retain sequence gaps, scope checks and the last 32 eligible events. |
 | Mobile push | Skip interaction reloads for tool and progress events. | Preserve operator requests, credential notices and replay after a phone reconnects. |
 | Reply watches and extension turns | Read metadata for terminal selection and input identity. | Keep full reads for input origin, terminal outcome and cancellation. |
-| Context history | Reuse work time and decoded compactions. Locate occupancy by sequence. | Preserve corrections, first terminal boundaries and failed batch rollback. Each recorder owns its history. |
+| Context history | Reuse work time and ordered compaction markers. Only the latest terminal window can receive later usage. | Preserve corrections, first terminal boundaries and failed batch rollback. Each recorder owns its history. |
+| Event pages | Use the profile primary key after the page query selects its events. | Check the event and profile keys before and after SQLite collects statistics. |
 | Indexed previews | Read five tail messages or at most five messages on each side of the anchor. | Keep full text match counts, tool anchors and transcript fallback. |
 | Web | Use exact cache access, group idle layout invalidations and resolve the last transcript entry first. | Keep profile and computer scope, trailing reads, active observers and patch recovery. |
 | Processes | Share the previous index, reuse ancestry and count tree roots directly. | Preserve process identity, per-session ownership and port ordering. |

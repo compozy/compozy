@@ -4261,7 +4261,9 @@ func TestManagerEventsAndHistoryUseStoredEvents(t *testing.T) {
 			t.Fatalf("first context = %+v, want turn A before an occupancy after the compaction", first)
 		}
 		record("B",
-			acp.AgentEvent{Type: acp.EventTypeUsage, Usage: &acp.TokenUsage{ContextUsed: new(int64(42))}},
+			acp.AgentEvent{Type: acp.EventTypeUsage, Usage: &acp.TokenUsage{
+				ContextUsed: new(int64(42)), ContextSize: new(int64(200)),
+			}},
 			acp.AgentEvent{Type: acp.EventTypeDone},
 		)
 		second := read()
@@ -4269,11 +4271,23 @@ func TestManagerEventsAndHistoryUseStoredEvents(t *testing.T) {
 			second.Compactions[0].ContextAfter == nil || second.Compactions[0].ContextAfter.Used != 42 {
 			t.Fatalf("second context = %+v, want turn B and the occupancy after the compaction", second)
 		}
-		if len(first.Usage) != 1 {
+		if len(first.Usage) != 1 || first.Compactions[0].ContextAfter != nil {
 			t.Fatalf("first context changed after a later read: %+v", first)
 		}
-		if unchanged := read(); !reflect.DeepEqual(unchanged, second) {
+		unchanged := read()
+		if !reflect.DeepEqual(unchanged, second) {
 			t.Fatalf("context without a new event = %+v, want %+v", unchanged, second)
+		}
+
+		after := unchanged.Compactions[0].ContextAfter
+		if after.Size == nil || *after.Size != 200 || unchanged.ClearedBy == nil {
+			t.Fatalf("missing context size or clear boundary: %+v", unchanged)
+		}
+		after.Used, *after.Size, unchanged.ClearedBy.Sequence = 0, 0, 0
+		unchanged.Compactions[0].Status = "failed"
+		if got := read(); !reflect.DeepEqual(got, second) || got.Compactions[0].ContextAfter.Used != 42 ||
+			*got.Compactions[0].ContextAfter.Size != 200 || got.Compactions[0].Status != "completed" || got.ClearedBy.Sequence == 0 {
+			t.Fatalf("a caller changed the next context snapshot: %+v", got)
 		}
 
 		seen := make(map[int64]bool)

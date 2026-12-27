@@ -133,11 +133,11 @@ func compactionMarkers(ctx context.Context, read sessionEventsByType) ([]Compact
 	if err != nil {
 		return nil, err
 	}
-	projection, err := (compactionProjection{}).extend(rows)
+	projection, err := (compactionProjection{}).extend(rows, usage)
 	if err != nil {
 		return nil, err
 	}
-	return projection.markers(usage), nil
+	return projection.visible, nil
 }
 
 // Each terminal ends the observation window of the preceding compaction, even without attribution.
@@ -145,10 +145,14 @@ type compactionProjection struct {
 	attributed map[string]CompactionFiredPayload
 	latest     map[string]CompactionEnvelope
 	boundaries map[string]int64
-	order      []int64
+	visible    []CompactionEnvelope
+	clearedBy  *contextusage.ClearedBy
+	awaiting   *CompactionEnvelope
 }
 
-func (p compactionProjection) extend(rows []store.SessionEvent) (compactionProjection, error) {
+func (p compactionProjection) extend(
+	rows []store.SessionEvent, usage []UsageEventEnvelope,
+) (compactionProjection, error) {
 	// Publish the new maps only after the whole batch decodes.
 	if p.latest == nil {
 		p.boundaries = make(map[string]int64)
@@ -191,38 +195,73 @@ func (p compactionProjection) extend(rows []store.SessionEvent) (compactionProje
 			}
 		}
 	}
-	p.order = make([]int64, 0, len(p.boundaries))
-	for _, seq := range p.boundaries {
-		p.order = append(p.order, seq)
-	}
-	slices.Sort(p.order)
+	p.rebuild(usage)
 	return p, nil
 }
 
-func (p compactionProjection) markers(usage []UsageEventEnvelope) []CompactionEnvelope {
-	if p.latest == nil {
-		return nil
+// Only a new compaction event can change marker order, attribution or a terminal boundary.
+func (p *compactionProjection) rebuild(usage []UsageEventEnvelope) {
+	order := make([]int64, 0, len(p.boundaries))
+	for _, seq := range p.boundaries {
+		order = append(order, seq)
 	}
-	result := make([]CompactionEnvelope, 0, len(p.latest))
+	slices.Sort(order)
+	p.clearedBy = latestClearBoundary(p.boundaries)
+	p.visible = make([]CompactionEnvelope, 0, len(p.latest))
 	for id, marker := range p.latest {
 		payload, ok := p.attributed[id]
 		if !ok {
 			continue
 		}
 		marker.Payload = payload
-		if payload.ContextUsed != nil {
-			marker.Payload.ContextUsed = new(*payload.ContextUsed)
-		}
-		if payload.ContextSize != nil {
-			marker.Payload.ContextSize = new(*payload.ContextSize)
-		}
 		if boundary, terminal := p.boundaries[id]; terminal {
-			marker.ContextAfter = p.firstContextAfter(boundary, usage)
+			marker.ContextAfter = firstContextAfter(boundary, order, usage)
 		}
-		result = append(result, marker)
+		p.visible = append(p.visible, marker)
 	}
-	slices.SortFunc(result, func(a, b CompactionEnvelope) int { return cmp.Compare(a.Sequence, b.Sequence) })
-	return result
+	slices.SortFunc(p.visible, func(a, b CompactionEnvelope) int { return cmp.Compare(a.Sequence, b.Sequence) })
+	p.awaiting = nil
+	for i := range p.visible {
+		marker := &p.visible[i]
+		if p.clearedBy != nil && marker.Payload.CompactionID == p.clearedBy.CompactionID && marker.ContextAfter == nil {
+			p.awaiting = marker
+		}
+	}
+}
+
+// Later usage can fill only the most recent terminal window. Previous windows are closed.
+func (p *compactionProjection) observe(added []UsageEventEnvelope) {
+	if p.awaiting == nil || len(added) == 0 {
+		return
+	}
+	if after := firstContextAfter(p.clearedBy.Sequence, nil, added); after != nil {
+		p.awaiting.ContextAfter = after
+		p.awaiting = nil
+	}
+}
+
+// Callers can change their markers without changing the recorder's projection.
+func (p *compactionProjection) snapshot() ([]CompactionEnvelope, *contextusage.ClearedBy) {
+	result := slices.Clone(p.visible)
+	for i := range result {
+		marker := &result[i]
+		if used := marker.Payload.ContextUsed; used != nil {
+			marker.Payload.ContextUsed = new(*used)
+		}
+		if size := marker.Payload.ContextSize; size != nil {
+			marker.Payload.ContextSize = new(*size)
+		}
+		if after := marker.ContextAfter; after != nil {
+			marker.ContextAfter = new(*after)
+			if after.Size != nil {
+				marker.ContextAfter.Size = new(*after.Size)
+			}
+		}
+	}
+	if p.clearedBy == nil {
+		return result, nil
+	}
+	return result, new(*p.clearedBy)
 }
 
 type sessionEventsByType func(context.Context, string) ([]store.SessionEvent, error)
@@ -250,13 +289,13 @@ func readCompactionEventRows(ctx context.Context, read sessionEventsByType) ([]s
 }
 
 // Both the ledger and the merged read above supply usage in sequence order.
-func (p compactionProjection) firstContextAfter(boundary int64, usage []UsageEventEnvelope) *contextusage.ContextAfter {
-	index, _ := slices.BinarySearch(p.order, boundary)
+func firstContextAfter(boundary int64, order []int64, usage []UsageEventEnvelope) *contextusage.ContextAfter {
+	index, _ := slices.BinarySearch(order, boundary)
 	start, _ := slices.BinarySearchFunc(usage, boundary, func(row UsageEventEnvelope, seq int64) int {
 		return cmp.Compare(row.Sequence, seq)
 	})
 	for _, row := range usage[start:] {
-		if index+1 < len(p.order) && row.Sequence >= p.order[index+1] {
+		if index+1 < len(order) && row.Sequence >= order[index+1] {
 			break
 		}
 		if row.Sequence > boundary && row.Usage.ContextUsed != nil {
