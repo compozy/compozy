@@ -47,9 +47,7 @@ export function useActiveAccess() {
   // An access names its session only through its request, and that request never changes.
   const names = useRef(new Map<string, string | null>());
   const targets = JSON.stringify(
-    computers
-      .filter(({ online, supported }) => online && supported)
-      .map(({ id, name }) => [id, name])
+    computers.filter(({ supported }) => supported).map(({ id, name, online }) => [id, name, online])
   );
 
   const load = useCallback(async () => {
@@ -57,32 +55,38 @@ export function useActiveAccess() {
     const call = latest.current;
     const unread: string[] = [];
     const lists = await Promise.all(
-      (JSON.parse(targets) as [string, string][]).map(async ([computerId, computerName]) => {
-        try {
-          const grants = await api.grants(computerId);
-          return await Promise.all(
-            grants.map(async (grant): Promise<Loaded> => {
-              const key = `${computerId}/${grant.grant_id}`;
-              if (!names.current.has(key)) {
-                const name = await sessionName(api, computerId, grant.request_id).catch(
-                  () => undefined
-                );
-                if (name !== undefined) names.current.set(key, name);
-              }
-              return {
-                key,
-                computerId,
-                computerName,
-                grant,
-                session: names.current.get(key) ?? null,
-              };
-            })
-          );
-        } catch {
-          unread.push(computerName);
-          return [];
+      (JSON.parse(targets) as [string, string, boolean][]).map(
+        async ([computerId, computerName, online]) => {
+          if (!online) {
+            unread.push(computerName);
+            return [];
+          }
+          try {
+            const grants = await api.grants(computerId);
+            return await Promise.all(
+              grants.map(async (grant): Promise<Loaded> => {
+                const key = `${computerId}/${grant.grant_id}`;
+                if (!names.current.has(key)) {
+                  const name = await sessionName(api, computerId, grant.request_id).catch(
+                    () => undefined
+                  );
+                  if (name !== undefined) names.current.set(key, name);
+                }
+                return {
+                  key,
+                  computerId,
+                  computerName,
+                  grant,
+                  session: names.current.get(key) ?? null,
+                };
+              })
+            );
+          } catch {
+            unread.push(computerName);
+            return [];
+          }
         }
-      })
+      )
     );
     if (call === latest.current) setLoaded({ entries: lists.flat(), unread });
   }, [api, targets]);

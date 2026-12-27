@@ -56,8 +56,8 @@ export type WhileChecking = <T>(work: () => Promise<T>) => Promise<T>;
 const PENDING = "pending";
 const READY: RequestPhase = { kind: "ready", problem: null };
 const HTTP_NOT_FOUND = 404;
-/** A lost answer changes nothing on the computer, so no change can wake its next read. */
-const RESULT_REREAD_MS = 3_000;
+/** A failed read changes nothing on the computer, so no change can wake the next one. */
+const REREAD_MS = 3_000;
 
 export const requestKey = (computerId: string, requestId: string) => `${computerId}/${requestId}`;
 
@@ -92,7 +92,7 @@ export class CredentialStore {
   /** The phone shows one system check at a time. */
   private confirming = false;
 
-  /** The next read of each decision that has no result. */
+  /** The next read of each computer that did not answer, and of each decision without a result. */
   private readonly rereads = new Map<string, ReturnType<typeof setTimeout>>();
 
   /** Computers that did not answer. Their return can bring another state of this phone. */
@@ -158,7 +158,7 @@ export class CredentialStore {
   hasEnded = async (computerId: string, requestId: string): Promise<boolean> => {
     const known = this.entries.get(requestKey(computerId, requestId));
     if (known) return !isWaiting(known);
-    if (!this.readable().some(({ id }) => id === computerId)) return false;
+    if (!this.isReadable(computerId)) return false;
     try {
       return (await this.api.request(computerId, requestId)).status !== PENDING;
     } catch (cause) {
@@ -275,19 +275,25 @@ export class CredentialStore {
       // A read from before the decision was sent cannot say that the decision did not arrive.
       else if (phase.kind === "checking" && phase === entry.phase) this.setPhase(key, READY);
     } catch (cause) {
-      if (toComputerApiError(cause).status !== HTTP_NOT_FOUND) return this.rereadLater(key);
+      if (toComputerApiError(cause).status !== HTTP_NOT_FOUND) {
+        return this.rereadLater(
+          key,
+          () => this.isChecking(key),
+          () => this.check(key)
+        );
+      }
       this.entries.delete(key);
       this.publish();
     }
   }
 
-  /** Repeats the read of a decision without a result. In the background, the return to the app reads. */
-  private rereadLater(key: string): void {
-    if (!this.unwatch || this.rereads.has(key) || !this.isChecking(key)) return;
+  /** Repeats a failed read while it is needed. In the background, the return to the app reads. */
+  private rereadLater(key: string, needed: () => boolean, read: () => Promise<void>): void {
+    if (!this.unwatch || this.rereads.has(key) || !needed()) return;
     const timer = setTimeout(() => {
       this.rereads.delete(key);
-      if (this.isChecking(key)) void this.check(key);
-    }, RESULT_REREAD_MS);
+      if (needed()) void read();
+    }, REREAD_MS);
     this.rereads.set(key, timer);
   }
 
@@ -306,7 +312,12 @@ export class CredentialStore {
         await this.read(computerId);
       }
     } catch {
-      // The last known requests stay. The next change reads again.
+      // The last known requests stay. A new one must not wait for the next change.
+      this.rereadLater(
+        computerId,
+        () => this.isReadable(computerId),
+        () => this.load(computerId)
+      );
     } finally {
       this.loads.delete(computerId);
     }
@@ -389,6 +400,10 @@ export class CredentialStore {
     return this.api.computers().filter(({ online, supported }) => online && supported);
   }
 
+  private isReadable(computerId: string): boolean {
+    return this.readable().some(({ id }) => id === computerId);
+  }
+
   private publish(): void {
     const computers = this.api.computers();
     const byId = new Map(computers.map(computer => [computer.id, computer]));
@@ -445,7 +460,7 @@ export class CredentialStore {
   private resume(): void {
     this.unwatch ??= this.api.watch(computerId => {
       this.publish();
-      if (!this.readable().some(({ id }) => id === computerId)) {
+      if (!this.isReadable(computerId)) {
         this.away.add(computerId);
         return;
       }

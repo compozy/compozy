@@ -368,6 +368,28 @@ describe("UT-010: the password request card", () => {
     expect(reads).toBe(4);
   });
 
+  it("Should show a request after a failed read when no change comes", async () => {
+    let online = false;
+    let reads = 0;
+    await renderQueue(aws, {
+      watch: () => () => undefined,
+      requests: async () => {
+        reads += 1;
+        if (!online) throw new ComputerApiError(LOST);
+        return { requests: [aws], recent: [] };
+      },
+    });
+    await wait(3_000);
+    expect(screen.queryByText("Use AWS Production?")).toBeNull();
+
+    online = true;
+    await wait(3_000);
+    expect(screen.getByText("Use AWS Production?")).toBeOnTheScreen();
+    const answered = reads;
+    await wait(9_000);
+    expect(reads).toBe(answered);
+  });
+
   it("Should not open the card again for a read from before the decision", async () => {
     const lost = async () => {
       throw new ComputerApiError(LOST);
@@ -555,6 +577,18 @@ describe("UT-010: the password requests of a session", () => {
     expect(screen.getByText("Denied on the computer")).toBeOnTheScreen();
     await wait(8_000);
     expect(screen.queryByText("Denied on the computer")).toBeNull();
+  });
+});
+
+describe("UT-010: the access on a computer that is offline", () => {
+  it("Should say that the access is unknown and not that nothing is open", async () => {
+    await renderWith(
+      <PasswordApprovalsRoute />,
+      {},
+      { computers: () => [{ ...COMPUTER, online: false }] }
+    );
+    expect(screen.getByText(`Can't read the access on ${COMPUTER.name}.`)).toBeOnTheScreen();
+    expect(screen.queryByText("Nothing is open now.")).toBeNull();
   });
 });
 

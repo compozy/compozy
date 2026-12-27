@@ -187,34 +187,38 @@ function Access({
   onRevoke(entry: AccessEntry): void;
 }) {
   const locale = useLocale();
+  // A computer that did not answer can still have access, so the empty message would be wrong.
+  const unknown = entries?.length === 0 && unread.length > 0;
   return (
     <View className="gap-3">
-      <Section title={m.mobile_credentials_active_access({}, { locale })}>
-        {entries === null && (
-          <View
-            accessible
-            accessibilityLabel={m.mobile_credentials_active_access_loading({}, { locale })}
-            accessibilityState={{ busy: true }}
-          >
-            <SettingsRowSkeleton last />
-          </View>
-        )}
-        {entries?.length === 0 && (
-          <Text variant="callout" tone="muted" className="px-4 py-3">
-            {m.mobile_credentials_nothing_open({}, { locale })}
-          </Text>
-        )}
-        {entries?.map((entry, index) => (
-          <AccessRow
-            key={entry.key}
-            entry={entry}
-            place={manyComputers ? entry.computerName : null}
-            now={now}
-            last={index === entries.length - 1}
-            onRevoke={() => onRevoke(entry)}
-          />
-        ))}
-      </Section>
+      {!unknown && (
+        <Section title={m.mobile_credentials_active_access({}, { locale })}>
+          {entries === null && (
+            <View
+              accessible
+              accessibilityLabel={m.mobile_credentials_active_access_loading({}, { locale })}
+              accessibilityState={{ busy: true }}
+            >
+              <SettingsRowSkeleton last />
+            </View>
+          )}
+          {entries?.length === 0 && (
+            <Text variant="callout" tone="muted" className="px-4 py-3">
+              {m.mobile_credentials_nothing_open({}, { locale })}
+            </Text>
+          )}
+          {entries?.map((entry, index) => (
+            <AccessRow
+              key={entry.key}
+              entry={entry}
+              place={manyComputers ? entry.computerName : null}
+              now={now}
+              last={index === entries.length - 1}
+              onRevoke={() => onRevoke(entry)}
+            />
+          ))}
+        </Section>
+      )}
       {unread.map(computer => (
         <Notice
           key={computer}
