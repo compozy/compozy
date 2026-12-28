@@ -679,6 +679,150 @@ describe("SessionStore prompts (US-014)", () => {
     stop();
   });
 
+  describe("after the computer confirms the folder (#2601)", () => {
+    const refuse = async (): Promise<Partial<SendPromptResult>> => {
+      throw new ComputerApiError({ status: 409, code: "worktree_missing" });
+    };
+    const offline = new ComputerApiError({ status: 0 });
+    const later = <T>(ms: number, value: T) =>
+      new Promise<T>(resolve => setTimeout(() => resolve(value), ms));
+    const awaiting = (store: SessionStore) => {
+      const state = screenState(store);
+      if (state.status !== "ready") throw new Error("Expected an open session");
+      return state.outgoing.map(({ awaitingRepair }) => Boolean(awaitingRepair));
+    };
+
+    it("Should keep the unbind when an older read answers late and the next read fails", async () => {
+      const { store, stop, computer, api, sent } = setup();
+      await advance(0);
+      const missing = { ...RUNNING, worktree_id: "wt_1", worktree_missing: true };
+      computer.summary = missing;
+      store.refresh();
+      await advance(0);
+      computer.send = refuse;
+      store.send(DRAFT);
+      await advance(0);
+      const markSeen = jest.fn(async () => undefined);
+      api.markSeen = markSeen;
+      const get = jest.spyOn(api, "get");
+      // This read began before the unbind, so its answer still has the missing folder.
+      get.mockImplementationOnce(() => later(100, { ...missing, badge: "done" as const }));
+      store.refresh();
+      computer.send = async () => ({ disposition: "direct" });
+      api.unbindWorktree = async () => {
+        computer.summary = RUNNING;
+        return RUNNING;
+      };
+      const { result, rerender } = await renderHook(() =>
+        useWorktreeRepair(api as SessionsApi, REF, store, openSessionViewReader(store.getSnapshot)())
+      );
+      await act(async () => {
+        result.current?.onContinue?.();
+        await advance(0);
+      });
+      expect(sent).toHaveLength(2);
+      get.mockRejectedValue(offline);
+      await act(async () => {
+        await advance(100);
+      });
+      await rerender(undefined);
+      expect(get).toHaveBeenCalledTimes(3);
+      expect(store.getSnapshot().summary?.worktree_id).toBeUndefined();
+      expect(result.current).toBeUndefined();
+      expect(markSeen).not.toHaveBeenCalled();
+      // A new prompt records the confirmed binding, not the one of the late answer.
+      computer.send = refuse;
+      store.send({ ...DRAFT, text: "Next" });
+      await advance(0);
+      const next = store.getSnapshot().outgoing.find(({ text }) => text === "Next");
+      expect(next).toMatchObject({ status: "failed", missingWorktreeId: null });
+      expect(sent).toHaveLength(3);
+      stop();
+    });
+
+    it("Should show Retry at once for a confirmed restore when the next read fails", async () => {
+      const { store, stop, computer, api, sent, discarded } = setup();
+      await advance(0);
+      const missing = { ...RUNNING, worktree_id: "wt_topic", worktree_missing: true };
+      const restored = { ...missing, worktree_missing: false };
+      computer.summary = missing;
+      store.refresh();
+      await advance(0);
+      computer.send = refuse;
+      const photo = "file:///cache/shot.jpg";
+      store.send({ ...DRAFT, imageUris: [photo] });
+      await advance(0);
+      const unbind = jest.fn(async () => RUNNING);
+      api.unbindWorktree = unbind;
+      const get = jest.spyOn(api, "get");
+      // This read began before the restore, so its answer still has the missing folder.
+      get.mockImplementationOnce(() => later(100, missing));
+      store.refresh();
+      computer.summary = restored;
+      get.mockImplementationOnce(async () => restored).mockRejectedValue(offline);
+      const { result, rerender } = await renderHook(() =>
+        useWorktreeRepair(api as SessionsApi, REF, store, openSessionViewReader(store.getSnapshot)())
+      );
+      expect(result.current?.onContinue).toBeDefined();
+      await act(async () => {
+        result.current?.onContinue?.();
+        await advance(0);
+      });
+      await rerender(undefined);
+      expect(result.current).toBeUndefined();
+      expect(awaiting(store)).toEqual([false]);
+      expect(store.getSnapshot().feedback).toBeNull();
+      await act(async () => {
+        await advance(100);
+      });
+      await rerender(undefined);
+      expect(get).toHaveBeenCalledTimes(3);
+      expect(result.current).toBeUndefined();
+      expect(awaiting(store)).toEqual([false]);
+      expect(store.getSnapshot().outgoing).toMatchObject([{ images: [photo], status: "failed" }]);
+      expect(unbind).not.toHaveBeenCalled();
+      expect(sent).toHaveLength(1);
+      expect(discarded).toEqual([]);
+      computer.send = async () => ({ disposition: "direct" });
+      store.retryPrompt(sent[0]!.messageId);
+      await advance(0);
+      expect(sent).toHaveLength(2);
+      expect(sent[1]!.idempotencyKey).toBe(sent[0]!.idempotencyKey);
+      stop();
+    });
+
+    it("Should release only a prompt refused before the check, for the same folder", async () => {
+      const { store, stop, computer, sent } = setup();
+      await advance(0);
+      const missing = { ...RUNNING, worktree_id: "wt_topic", worktree_missing: true };
+      const restored = { ...missing, worktree_missing: false };
+      computer.summary = missing;
+      store.refresh();
+      await advance(0);
+      computer.send = refuse;
+      store.send(DRAFT);
+      await advance(0);
+      // A restore of another binding cannot release the prompt.
+      store.acceptWorktreeRestore(store.checkWorktree(), { ...restored, worktree_id: "wt_other" });
+      expect(store.getSnapshot().summary?.worktree_id).toBe("wt_topic");
+      expect(awaiting(store)).toEqual([true]);
+      const check = store.checkWorktree();
+      store.send({ ...DRAFT, text: "Second" });
+      await advance(0);
+      store.acceptWorktreeRestore(check, restored);
+      await advance(0);
+      expect(awaiting(store)).toEqual([false, true]);
+      // A check that began before a fork changed folders is old. The fork sends nothing.
+      const late = store.checkWorktree();
+      store.acceptWorktreeChange("wt_topic", RUNNING, "fork");
+      store.acceptWorktreeRestore(late, restored);
+      await advance(0);
+      expect(store.getSnapshot().summary?.worktree_id).toBeUndefined();
+      expect(sent).toHaveLength(2);
+      stop();
+    });
+  });
+
   it("Should leave a refused prompt for manual retry when a fork changes folders", async () => {
     const { store, stop, computer, api, sent } = setup();
     await advance(0);

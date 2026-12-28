@@ -11,7 +11,7 @@ export type RepairFailure = "busy" | "changed" | "offline" | "computer" | "faile
 export async function repairWorktree(api: SessionsApi, session: SessionRef, expected: string) {
   const current = await api.get(session);
   if (current.worktree_id !== expected) return { kind: "changed" } as const;
-  if (current.worktree_missing === false) return { kind: "restored" } as const;
+  if (current.worktree_missing === false) return { kind: "restored", current } as const;
   const updated = await api.unbindWorktree(session, expected);
   return { kind: "unbound", updated } as const;
 }
