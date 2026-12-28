@@ -248,6 +248,22 @@ func (f *approvalFixture) stop(ctx context.Context) error {
 }
 func TestCredentialDecisions(t *testing.T) {
 	t.Parallel()
+	t.Run("Should cancel a pending credential at stop commit before process exit", func(t *testing.T) {
+		t.Parallel()
+		f := newApprovalFixture(t)
+		r := f.request(t)
+		ctx := t.Context()
+		if _, err := f.db.DB().ExecContext(ctx, "UPDATE sessions SET state='stopping' WHERE id='s'"); err != nil {
+			t.Fatal(err)
+		}
+		if err := f.Engine.CancelSessionRequests(ctx, "s"); err != nil {
+			t.Fatal(err)
+		}
+		got, err := f.Engine.Read(ctx, r.RequestID, f.caller)
+		if err != nil || got.Status != credential.RequestCanceled || got.Reason != "session_ended" {
+			t.Fatalf("request=%+v, error=%v", got, err)
+		}
+	})
 	t.Run("Should read committed requests while a decision holds the writer (IT-002)", func(t *testing.T) {
 		t.Parallel()
 		f := newApprovalFixture(t)

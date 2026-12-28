@@ -47,7 +47,7 @@ func sessionOrchestrationDescriptors() []toolspkg.Descriptor {
 		), sessionSpawnCompactOutputSchema, sessionSpawnOutputSchema),
 		orchestrationDescriptor(
 			toolspkg.ToolIDSessionStop, "session_stop", "Session Stop",
-			"Stop one session other than the caller, subject to workspace access policy.",
+			"Stop another authorized session. Set include_children to stop all live descendants in its workspace and profile.",
 			sessionStopInputSchema, sessionStopOutputSchema, toolspkg.RiskDestructive, false, true,
 		),
 		orchestrationDescriptor(
@@ -213,7 +213,7 @@ const sessionSpawnOutputSchema = `{
 
 const sessionStopInputSchema = `{
  "type":"object","required":["session_id","wait"],
- "properties":{"session_id":{"type":"string","minLength":1},"wait":{"type":"boolean"},"processes":` + sessionProcessPolicySchema + `},
+ "properties":{"session_id":{"type":"string","minLength":1},"wait":{"type":"boolean"},"include_children":{"type":"boolean"},"processes":` + sessionProcessPolicySchema + `},
  "additionalProperties":false
 }`
 

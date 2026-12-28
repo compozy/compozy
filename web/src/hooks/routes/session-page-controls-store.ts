@@ -111,6 +111,8 @@ export interface SessionPageControlsState {
    * chosen terminate is not lost; it clears once the session leaves `stopping`.
    */
   stopProcesses: SessionProcessPolicy | null;
+  stopChildren: boolean;
+  stoppedTurn: string | null;
   nextRequestId: number;
   /** The cap the daemon last named in a `queue_full` refusal; unknown until then. */
   queueCap: number | null;
@@ -144,6 +146,7 @@ export type SessionPageControlsEventPayloadMap = {
     retry?: boolean;
     /** The session stop's answer about running processes; absent when none ran. */
     processes?: SessionProcessPolicy;
+    includeChildren?: boolean;
     scope: SessionStopScope;
     turnId: string;
   };
@@ -177,6 +180,8 @@ export function createSessionPageControlsLogic() {
       stop: { phase: "idle", requestId: 0 },
       stopCompletion: null,
       stopProcesses: null,
+      stopChildren: false,
+      stoppedTurn: null,
       nextRequestId: 0,
       queueCap: null,
       unconfirmedSends: [],
@@ -254,11 +259,20 @@ export function createSessionPageControlsLogic() {
         // once the session leaves `stopping`, so a later stop never inherits it.
         // `stopped` is definitive and clears it even before the request settles;
         // any other read (a stale `active`) waits for the request, keeping Retry's answer.
-        const stopProcesses =
-          lifecycle.state === "stopped" || (stop.phase === "idle" && lifecycle.state !== "stopping")
-            ? null
-            : context.stopProcesses;
-        return { ...context, lifecycle, stop, stopProcesses };
+        const clearStop =
+          lifecycle.state === "stopped" ||
+          (stop.phase === "idle" && lifecycle.state !== "stopping");
+        return {
+          ...context,
+          lifecycle,
+          stop,
+          stopProcesses: clearStop ? null : context.stopProcesses,
+          stopChildren: !clearStop && context.stopChildren,
+          stoppedTurn:
+            lifecycle.running && lifecycle.turnId && lifecycle.turnId !== context.stoppedTurn
+              ? null
+              : context.stoppedTurn,
+        };
       },
       stopFailed: (context, event, enqueue) => {
         if (context.stop.phase !== "pending" || context.stop.requestId !== event.requestId) return;
@@ -295,6 +309,9 @@ export function createSessionPageControlsLogic() {
           },
           // A fresh request supersedes any completion note still showing.
           stopCompletion: null,
+          stopChildren:
+            event.scope === "session" ? event.includeChildren === true : context.stopChildren,
+          stoppedTurn: null,
           stopProcesses:
             event.scope === "session" ? (event.processes ?? null) : context.stopProcesses,
         };
@@ -316,11 +333,13 @@ export function createSessionPageControlsLogic() {
             ...context,
             stop: { phase: "idle", requestId },
             stopCompletion: { requestId, at: Date.now() },
+            stoppedTurn: context.stop.turnId,
           };
         }
         const stopping: StopStopping = { ...context.stop, phase: "stopping" };
         return {
           ...context,
+          stoppedTurn: context.stop.scope === "turn" ? context.stop.turnId : null,
           stop: hasStopLanded(stopping, context.lifecycle)
             ? { phase: "idle", requestId: context.stop.requestId }
             : stopping,

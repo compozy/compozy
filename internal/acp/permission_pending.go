@@ -101,6 +101,17 @@ func (p *AgentProcess) clearPendingPermission(requestID string) {
 	delete(p.pendingPermissions, strings.TrimSpace(requestID))
 }
 
+// CancelPendingPermissions releases interactive requests before the stop grace period.
+func (p *AgentProcess) CancelPendingPermissions() {
+	p.pendingPermissionMu.Lock()
+	defer p.pendingPermissionMu.Unlock()
+	for id, pending := range p.pendingPermissions {
+		delete(p.pendingPermissions, id)
+		pending.resolvedBy = permissionActorSystem
+		pending.response <- decisionCanceled
+	}
+}
+
 // HasPendingPermission reports whether this process is waiting for an
 // interactive permission decision.
 func (p *AgentProcess) HasPendingPermission() bool {

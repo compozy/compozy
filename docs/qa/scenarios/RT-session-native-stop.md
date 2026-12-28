@@ -22,6 +22,18 @@ the terminal event over CLI, HTTP, and UDS. Confirm destructive approval policy,
 self-action denial, cross-workspace denial, and that prompt cancellation remains the non-terminal
 choice when only the current turn should end.
 
+Give the target two bound workers, a created child and a live grandchild. Keep the caller outside this tree.
+Hold the parent in cooperative grace. Request `wait: false` over HTTP and repeat over UDS.
+Expect 202 before any child exits. Both bound workers must start stopping before the parent exits.
+Verify that permission, clarification and credential requests close at commit. Shutdown and crash recovery retain eligible credentials.
+Make one child fail verification. Its diagnostic belongs to that child. The parent must still report its own outcome.
+Check the stopped parent mark and the remaining child count in Web.
+
+Verify the created child stays active by default. Repeat on the stopped parent with `include_children: true`.
+Check every live descendant in the same workspace and profile. Independent sessions outside that scope must remain active.
+Repeat with `compozy session stop <id> --include-children` and the native tool. Check `human` and `agent_session` attribution respectively.
+In Web, verify both child choices from the session menu and list. Keep processes running in one run.
+
 QA impact 2026-08-16: Task 04 added `compozy__session_stop` as one of the seven Herdr parity native
 tools. The earlier QA flags covered the other six tools but no scenario owned native stop, so this
 content-addressed row closes that journey-derived gap for Task 08.

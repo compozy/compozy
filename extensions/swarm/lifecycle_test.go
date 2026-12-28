@@ -23,6 +23,32 @@ func TestLifecycle(t *testing.T) {
 		"Should stop the whole roster before archiving and continue after a stop fails [UT-032]",
 		testFinishStopFailure,
 	)
+	t.Run("Should stop all live members regardless of turn activity or pending requests", func(t *testing.T) {
+		t.Parallel()
+		c, _, _ := messageFixture(t, "idle", "starting", "failed", "waiting", "stopped")
+		catalog := map[string]contracts.AnnotatedSessionSummary{}
+		var members []lifecycleMember
+		for _, name := range []string{"idle", "starting", "failed", "waiting", "stopped"} {
+			id := "sess-" + name
+			members = append(members, lifecycleMember{name: name, sessionID: id})
+			row := contracts.AnnotatedSessionSummary{Activity: name}
+			row.State = "active"
+			switch name {
+			case "starting":
+				row.State = "starting"
+			case "waiting":
+				row.Pending = contracts.SessionAnnotationPending{Questions: 1, Approvals: 1, Credentials: 1}
+			case "stopped":
+				row.State = "stopped"
+				row.Activity = activityWorking
+			}
+			catalog[id] = row
+		}
+		got, err := stopCatalogMembers(t.Context(), c, stopResult{}, members, catalog)
+		if err != nil || !slices.Equal(got.Stopped, []string{"idle", "starting", "failed", "waiting"}) {
+			t.Fatal(got, err)
+		}
+	})
 	t.Run("Should stop an adding member and report missing catalog entries [UT-032]", testStopAdding)
 	t.Run("Should list kept checkouts in the final result and feed [UT-032]", testFinishKeptWorktrees)
 	t.Run("Should journal retirement and retain the exact safe-removal refusal [UT-033]", testRetireWorktree)
@@ -832,6 +858,9 @@ func TestStopCause(t *testing.T) {
 		t.Run("Should "+tc.name+" [UT-012]", func(t *testing.T) {
 			t.Parallel()
 			cause, details := memberStopCause(tc.facts)
+			if tc.facts.stoppedBy != "" && needsRecovery(&memberSummary{Activity: activityStopped, Cause: cause, Assignment: &assignment{State: taskOpen}}) {
+				t.Fatal("intentional stop raised a recovery need")
+			}
 			var code, until string
 			if cause != nil {
 				code = cause.Code

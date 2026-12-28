@@ -12,6 +12,10 @@ import { sessionComputerOf, sessionRowKeyFor, withSessionsComputer } from "./ses
 
 export type SessionTreeAction = "archive" | "delete";
 
+export function isLiveChild(child: Pick<SessionPayload, "archived_at" | "state">) {
+  return !child.archived_at && child.state !== "stopped";
+}
+
 /** Each target's child sessions, recursively, as the daemon reports them. */
 export type SessionTrees = ReadonlyMap<string, readonly SessionPayload[]>;
 
@@ -45,7 +49,7 @@ export interface SessionChildrenScope {
  * choice there; delete leaves both behind unless asked.
  */
 export function sessionChildrenScope(
-  action: SessionTreeAction,
+  action: SessionTreeAction | "stop",
   targets: readonly Pick<SessionPayload, "id" | "computerId">[],
   trees: SessionTrees
 ): SessionChildrenScope {
@@ -59,6 +63,10 @@ export function sessionChildrenScope(
       const childKey = sessionRowKeyFor(child);
       if (targetKeys.has(childKey)) {
         covered.add(childKey);
+        continue;
+      }
+      if (action === "stop") {
+        if (isLiveChild(child)) members.set(childKey, child);
         continue;
       }
       if (action === "delete" || !child.archived_at) reached.set(childKey, child);
@@ -123,16 +131,14 @@ export async function readSessionTrees(
 }
 
 /**
- * Fresh targets, then their trees; a stop has no children to offer. A root whose tree cannot be
+ * Read fresh targets and their trees. A root whose tree cannot be
  * read joins the read errors, so it fails on its own without its children going unasked.
  */
 export async function readSessionChoiceTargets(
   queryClient: QueryClient,
-  action: "stop" | "archive",
   sessions: readonly SessionPayload[]
 ) {
   const current = await readCurrentSessions(queryClient, sessions);
-  if (action === "stop") return { current, trees: new Map() as SessionTrees };
   const { trees, errors } = await readSessionTrees(queryClient, current.sessions);
   if (sessions.length === 1 && errors.size > 0) {
     throw new SessionTreeReadError(

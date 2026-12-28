@@ -55336,6 +55336,9 @@
       },
       "StopSessionRequest": {
         "properties": {
+          "include_children": {
+            "type": "boolean"
+          },
           "processes": {
             "enum": [
               "keep",

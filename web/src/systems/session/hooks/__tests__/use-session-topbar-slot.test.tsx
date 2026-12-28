@@ -16,6 +16,11 @@ import type { AgentInstancePayload } from "@/systems/agent";
 import { agentInstanceFixture } from "@/systems/agent/mocks/instance-fixtures";
 import type { SessionPayload } from "../../types";
 
+import { listSessionDescendants } from "../../adapters/session-archive-api";
+vi.mock("../../adapters/session-archive-api", async importOriginal => ({
+  ...(await importOriginal<typeof import("../../adapters/session-archive-api")>()),
+  listSessionDescendants: vi.fn(async () => []),
+}));
 import { primarySessionFixture } from "../../mocks/fixtures";
 import { SESSION_LINKS_DOZEN, SESSION_LINK_SETS } from "../../mocks/session-links-fixtures";
 import { leadLink, linkCount, type SessionLinkedWorkItem } from "../../lib/session-linked-work";
@@ -67,8 +72,10 @@ function openActions() {
   return within(screen.getByRole("menu", { name: "Session actions" }));
 }
 
-function stopFromMenu() {
-  fireEvent.click(openActions().getByRole("menuitem", { name: "Stop session" }));
+async function stopFromMenu() {
+  await act(async () => {
+    fireEvent.click(openActions().getByRole("menuitem", { name: "Stop session" }));
+  });
 }
 
 function SessionPublisher({
@@ -258,12 +265,40 @@ describe("useSessionTopbarSlot", () => {
     expect(within(unread.item).getByTestId("session-side-toggle-unread")).toBeInTheDocument();
     expect(within(unread.item).getByTestId("session-side-toggle-count")).toHaveTextContent("3");
   });
+  it.each([true, false])(
+    "Should offer live children separately from the process choice (include %s)",
+    async include => {
+      const onStop = vi.fn();
+      vi.mocked(listSessionDescendants).mockResolvedValueOnce([
+        { ...primarySessionFixture, id: "member", state: "active" },
+        { ...primarySessionFixture, id: "ended", state: "stopped" },
+      ]);
+      renderWithTopbar(
+        <SessionPublisher
+          onStop={onStop}
+          session={withSessionProcessSummary(primarySessionFixture)}
+        />
+      );
+      await stopFromMenu();
+      const dialog = within(await screen.findByRole("dialog", { name: "Stop this session?" }));
+      expect(dialog.getByText(/Active child sessions: 1/)).toBeInTheDocument();
+      expect(onStop).not.toHaveBeenCalled();
+      fireEvent.click(dialog.getByRole("checkbox", { name: "Keep processes running" }));
+      fireEvent.click(
+        dialog.getByRole("button", {
+          name: include ? "Stop session and children" : "Stop session only",
+        })
+      );
+      expect(onStop).toHaveBeenCalledExactlyOnceWith("terminate", include);
+    }
+  );
+
   // Invariant: stopping a Goal session explains its pause and requires confirmation before mutation.
   // Owner: session lifecycle header; canonical suite: use-session-topbar-slot.
-  it("Should confirm session stop and explain that its Goal needs an explicit resume", () => {
+  it("Should confirm session stop and explain that its Goal needs an explicit resume", async () => {
     const onStop = vi.fn();
     renderWithTopbar(<SessionPublisher onStop={onStop} hasLiveGoal />);
-    stopFromMenu();
+    await stopFromMenu();
     const dialog = screen.getByRole("dialog", { name: "Stop this session?" });
     expect(dialog).toHaveTextContent("goal will be paused");
     expect(dialog).toHaveTextContent("Sending a message reopens the session");
@@ -275,10 +310,10 @@ describe("useSessionTopbarSlot", () => {
 
   // Invariant: an external lifecycle change invalidates a pending stop confirmation.
   // Owner: session lifecycle header; canonical suite: use-session-topbar-slot.
-  it("Should require a new confirmation after a stopped session becomes active again", () => {
+  it("Should require a new confirmation after a stopped session becomes active again", async () => {
     const onStop = vi.fn();
     const { rerender } = renderWithTopbar(<SessionPublisher onStop={onStop} hasLiveGoal />);
-    stopFromMenu();
+    await stopFromMenu();
     expect(screen.getByRole("dialog", { name: "Stop this session?" })).toBeInTheDocument();
 
     rerender(
@@ -293,7 +328,7 @@ describe("useSessionTopbarSlot", () => {
     expect(screen.queryByRole("dialog", { name: "Stop this session?" })).not.toBeInTheDocument();
     expect(onStop).not.toHaveBeenCalled();
 
-    stopFromMenu();
+    await stopFromMenu();
     const dialog = screen.getByRole("dialog", { name: "Stop this session?" });
     fireEvent.click(within(dialog).getByRole("button", { name: "Stop session" }));
     expect(onStop).toHaveBeenCalledTimes(1);
@@ -301,7 +336,7 @@ describe("useSessionTopbarSlot", () => {
 
   // Invariant: an unread Goal never bypasses session-stop confirmation.
   // Owner: session lifecycle header; canonical suite: use-session-topbar-slot.
-  it("Should explain conditional Goal pause while its presence is unknown", () => {
+  it("Should explain conditional Goal pause while its presence is unknown", async () => {
     const onStop = vi.fn();
     const UnknownGoalPublisher = () => {
       useSessionTopbarSlot({
@@ -322,7 +357,7 @@ describe("useSessionTopbarSlot", () => {
       return null;
     };
     renderWithTopbar(<UnknownGoalPublisher />);
-    stopFromMenu();
+    await stopFromMenu();
     const dialog = screen.getByRole("dialog", { name: "Stop this session?" });
     expect(dialog).toHaveTextContent("Any active goal will be paused");
     expect(dialog).toHaveTextContent("Sending a message reopens the session.");
@@ -335,11 +370,11 @@ describe("useSessionTopbarSlot", () => {
   // Invariant: a stop asks what happens to the processes the session left running, even
   // without a Goal, and answers keep or terminate; at zero it stays a one-click stop.
   // Owner: session lifecycle header; canonical suite: use-session-topbar-slot.
-  it("Should ask whether a stop also ends the processes the session left running", () => {
+  it("Should ask whether a stop also ends the processes the session left running", async () => {
     const onStop = vi.fn();
     const session = withSessionProcessSummary(primarySessionFixture);
     const { rerender } = renderWithTopbar(<SessionPublisher onStop={onStop} session={session} />);
-    stopFromMenu();
+    await stopFromMenu();
     const dialog = screen.getByRole("dialog", { name: "Stop this session?" });
     expect(dialog).toHaveTextContent("This session started 3 processes that are still running.");
     expect(dialog).toHaveTextContent(
@@ -348,7 +383,7 @@ describe("useSessionTopbarSlot", () => {
     fireEvent.click(within(dialog).getByRole("button", { name: "Keep processes running" }));
     expect(onStop).toHaveBeenLastCalledWith("keep");
 
-    stopFromMenu();
+    await stopFromMenu();
     fireEvent.click(
       within(screen.getByRole("dialog", { name: "Stop this session?" })).getByRole("button", {
         name: "Stop session and 3 processes",
@@ -357,13 +392,13 @@ describe("useSessionTopbarSlot", () => {
     expect(onStop).toHaveBeenLastCalledWith("terminate");
 
     rerender(<SessionPublisher onStop={onStop} session={primarySessionFixture} />);
-    stopFromMenu();
+    await stopFromMenu();
     expect(screen.queryByRole("dialog", { name: "Stop this session?" })).not.toBeInTheDocument();
     expect(onStop).toHaveBeenCalledTimes(3);
     expect(onStop).toHaveBeenLastCalledWith();
   });
 
-  it("Should publish the complete document head through one slot owner", () => {
+  it("Should publish the complete document head through one slot owner", async () => {
     const onStop = vi.fn();
     renderWithTopbar(<SessionPublisher onStop={onStop} />);
 
@@ -378,7 +413,7 @@ describe("useSessionTopbarSlot", () => {
     expect(screen.getByText("Session status: Working")).toHaveClass("sr-only");
     expect(document.querySelector('[data-slot="topbar-crumbs"]')).toBeNull();
 
-    stopFromMenu();
+    await stopFromMenu();
     expect(onStop).toHaveBeenCalledTimes(1);
   });
 
@@ -600,7 +635,7 @@ describe("useSessionTopbarSlot", () => {
     expect(onSidebarToggle).toHaveBeenCalledTimes(1);
   });
 
-  it("Should stop an idle session without asking for confirmation", () => {
+  it("Should stop an idle session without asking for confirmation", async () => {
     const onStop = vi.fn();
 
     function IdlePublisher() {
@@ -624,7 +659,7 @@ describe("useSessionTopbarSlot", () => {
 
     renderWithTopbar(<IdlePublisher />);
 
-    stopFromMenu();
+    await stopFromMenu();
     expect(onStop).toHaveBeenCalledTimes(1);
   });
 

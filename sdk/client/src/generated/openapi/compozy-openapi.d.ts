@@ -26489,6 +26489,7 @@ export interface components {
       steps_total: number;
     };
     StopSessionRequest: {
+      include_children?: boolean;
       /** @enum {string} */
       processes?: "keep" | "terminate";
       wait: boolean;

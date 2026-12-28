@@ -29,7 +29,7 @@ type sessionClientAPI interface {
 	GetSessionUsageTurns(context.Context, string) (contract.SessionUsageTurnsResponse, error)
 	InspectSession(context.Context, string, SessionInspectQuery) (SessionInspectRecord, error)
 	RefreshSessionSoul(context.Context, string, SessionSoulRefreshRequest) (AgentSoulRecord, error)
-	StopSession(context.Context, string, bool, contract.SessionProcessPolicy) (SessionStopRecord, error)
+	StopSession(context.Context, string, bool, bool, contract.SessionProcessPolicy) (SessionStopRecord, error)
 	ArchiveSession(context.Context, string, bool, bool, contract.SessionProcessPolicy) (SessionRecord, error)
 	MoveSessionToLater(context.Context, string, contract.MoveSessionToLaterRequest) (SessionRecord, error)
 	ResumeSessionFromLater(context.Context, string, bool) (SessionRecord, error)

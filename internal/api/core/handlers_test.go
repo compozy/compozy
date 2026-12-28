@@ -73,9 +73,14 @@ type sessionCommandCatalogManagerStub struct {
 }
 
 type sessionStopManagerStub struct {
+	treeTarget string
 	testutil.StubSessionManager
 	request func(context.Context, string, session.StopCause) error
 	await   func(context.Context, string) (session.StopOutcome, error)
+}
+
+func (s *sessionStopManagerStub) RequestStopDescendants(_ context.Context, workspace, id string) {
+	s.treeTarget = workspace + "/" + id
 }
 
 func (s *sessionStopManagerStub) RequestStop(ctx context.Context, id string, cause session.StopCause) error {
@@ -1147,8 +1152,11 @@ func TestBaseHandlersSessionEndpoints(t *testing.T) {
 			status          int
 			wantState       session.State
 			requests, waits int
+			treeTarget      string
 			attention       string
 		}{
+			{name: "also stop descendants", body: `{"wait":false,"include_children":true}`, state: session.StateActive, status: http.StatusAccepted, wantState: session.StateStopping, requests: 1, treeTarget: "ws-workspace/sess-a"},
+			{name: "stop descendants of a stopped parent", body: `{"wait":false,"include_children":true}`, state: session.StateStopped, status: http.StatusOK, wantState: session.StateStopped, treeTarget: "ws-workspace/sess-a"},
 			{name: "accept without waiting", body: `{"wait":false}`, state: session.StateActive,
 				status: http.StatusAccepted, wantState: session.StateStopping, requests: 1},
 			{name: "return verified escalation", body: `{"wait":true}`, state: session.StateActive,
@@ -1212,6 +1220,9 @@ func TestBaseHandlersSessionEndpoints(t *testing.T) {
 					"/workspaces/ws-workspace/sessions/sess-a/stop", []byte(tt.body))
 				if response.Code != tt.status {
 					t.Fatalf("status = %d, body=%s", response.Code, response.Body.String())
+				}
+				if got := fixture.Handlers.Sessions.(*sessionStopManagerStub).treeTarget; got != tt.treeTarget {
+					t.Fatalf("tree target=%q, want %q", got, tt.treeTarget)
 				}
 				if requests != tt.requests || waits != tt.waits {
 					t.Fatalf("stop calls = %d/%d", requests, waits)

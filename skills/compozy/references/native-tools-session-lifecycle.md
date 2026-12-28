@@ -13,9 +13,14 @@ governance) when the new session lands in the caller's workspace; the link is no
 
 ## Stop A Session
 
-`compozy__session_stop` stops another policy-authorized session and is destructive/approval-gated. It is
-idempotent for an already stopped target. `compozy__session_prompt_cancel` cancels only another
-session's active prompt and returns `canceled` or `nothing-in-flight` without stopping the session.
+`compozy__session_stop` stops another authorized session. The destructive action requires approval.
+Set `wait` to `false` for acceptance or `true` for the target's final outcome.
+Bound children start to stop together when the target commits its stop.
+Set `include_children: true` to also stop independent descendants in the same workspace and profile.
+This option works after the target stops. The calling session must be outside the target tree.
+The result covers the target only. Inspect each child's status for its own outcome.
+`compozy__session_prompt_cancel` cancels only another session's active prompt and returns
+`canceled` or `nothing-in-flight`.
 
 ## Compact A Session
 

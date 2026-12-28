@@ -57,6 +57,17 @@ func startCredentialEngine(ctx context.Context, state *bootState, cleanup *bootC
 		}
 	}
 	state.deps.Credentials = engine
+	if manager, ok := state.sessions.(interface {
+		SetStopWaitCanceler(func(context.Context, string) error)
+	}); ok {
+		clarify := state.clarify
+		manager.SetStopWaitCanceler(func(ctx context.Context, id string) error {
+			if clarify != nil {
+				clarify.CancelSession(id)
+			}
+			return engine.CancelSessionRequests(ctx, id)
+		})
+	}
 	// The daemon cancels other workers while sessions can still use terminals.
 	workerCtx, cancel := context.WithCancel(context.WithoutCancel(ctx))
 	worker := newOwnedWorkerGroup(cancel)

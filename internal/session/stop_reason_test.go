@@ -461,14 +461,116 @@ func (s *subagentChildSettledSpy) calls() []string {
 func TestStopSubagentSettlementFence(t *testing.T) {
 	t.Parallel()
 
-	t.Run("Should report a subagent cascade failure after settling the parent", func(t *testing.T) {
+	t.Run("Should start bound siblings before the parent exits and cancel waits before grace", func(t *testing.T) {
+		t.Parallel()
+		h := newSpawnReparentHarness(t)
+		parent := h.spawnParent(t)
+		first, second := h.spawnBoundWorker(t, parent), h.spawnBoundWorker(t, parent)
+		started := make(chan string, 2)
+		release := make(chan struct{})
+		unblock := sync.OnceFunc(func() { close(release) })
+		defer unblock()
+		h.manager.SetSpawnStopHandler(func(ctx context.Context, _, child *Info) error {
+			started <- child.ID
+			select {
+			case <-release:
+			case <-ctx.Done():
+				return ctx.Err()
+			}
+			_, err := h.manager.StopIfParentStopped(ctx, child.ID, "spawn_reaper:parent_stopped", nil)
+			return err
+		})
+		h.manager.SetStopWaitCanceler(func(ctx context.Context, id string) error {
+			if id != parent.ID {
+				return nil
+			}
+			if parent.Info().State != StateStopping {
+				t.Error("parent not stopping at wait cancellation")
+			}
+			for range 2 {
+				select {
+				case <-started:
+				case <-ctx.Done():
+					t.Error("sibling stop delayed until after parent exit")
+					return ctx.Err()
+				}
+			}
+			return nil
+		})
+		ctx, cancel := context.WithCancel(t.Context())
+		err := h.manager.RequestStop(ctx, parent.ID, CauseUserRequested)
+		cancel()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if outcome, err := h.manager.AwaitStopped(t.Context(), parent.ID); err != nil || !outcome.Verified {
+			t.Fatal(outcome, err)
+		}
+		unblock()
+		if err := h.manager.WaitForPromptDrains(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+		for _, child := range []*Session{first, second} {
+			if info := child.Info(); info.State != StateStopped || info.StopActor != "human" {
+				t.Fatalf("child after cascade = %+v", info)
+			}
+		}
+	})
+
+	t.Run("Should spare a resumed worker until the operator includes children", func(t *testing.T) {
+		t.Parallel()
+		h := newSpawnReparentHarness(t)
+		parent := h.spawnParent(t)
+		worker := h.spawnBoundWorker(t, parent)
+		h.mustStop(t, parent.ID, worker.ID)
+		resumed, err := h.manager.Resume(t.Context(), worker.ID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if resumed.Info().Lineage.AutoStopOnParent {
+			t.Fatal("resume retained the parent stop binding")
+		}
+		h.assertRunning(t, worker.ID)
+		h.manager.RequestStopDescendants(t.Context(), h.workspaceID, parent.ID)
+		if err := h.manager.WaitForPromptDrains(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+		if info := resumed.Info(); info.State != StateStopped || info.StopActor != "human" {
+			t.Fatal(info)
+		}
+	})
+
+	t.Run("Should stop independent descendants only on explicit request and preserve the caller", func(t *testing.T) {
+		t.Parallel()
+		h := newReparentHarness(t)
+		root := h.create(t, "")
+		child := h.create(t, root.ID)
+		grandchild := h.create(t, child.ID)
+		other := h.create(t, "")
+		h.mustStop(t, root.ID)
+		h.assertRunning(t, child.ID)
+		ctx, cancel := context.WithCancel(WithActingSession(t.Context(), other.ID))
+		h.manager.RequestStopDescendants(ctx, h.workspaceID, root.ID)
+		cancel()
+		if err := h.manager.WaitForPromptDrains(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+		for _, target := range []*Session{child, grandchild} {
+			if info := target.Info(); info.State != StateStopped || info.StopActor != actingSessionActorKind {
+				t.Fatalf("descendant after explicit stop = %+v", info)
+			}
+		}
+		h.assertRunning(t, other.ID)
+	})
+
+	t.Run("Should settle the parent even when a delegate stop fails", func(t *testing.T) {
 		t.Parallel()
 		h := newHarness(t)
 		parent := createSession(t, h)
 		failure := errors.New("cannot inspect delegate")
 		h.manager.SetSubagentService(&subagentChildSettledSpy{cascadeErr: failure})
-		if err := h.manager.Stop(t.Context(), parent.ID); !errors.Is(err, failure) {
-			t.Fatalf("Stop() = %v, want %v", err, failure)
+		if err := h.manager.Stop(t.Context(), parent.ID); err != nil {
+			t.Fatal(err)
 		}
 		if parent.Info().State != StateStopped {
 			t.Fatalf("parent state = %s, want stopped", parent.Info().State)

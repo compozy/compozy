@@ -136,11 +136,11 @@ export async function loadSessionProcessChoice(
   isCurrent: () => boolean
 ): Promise<void> {
   try {
-    const { current, trees } = await readSessionChoiceTargets(queryClient, action, sessions);
+    const { current, trees } = await readSessionChoiceTargets(queryClient, sessions);
     if (!isCurrent()) return;
     const runChecked = (processes?: SessionProcessPolicy, withChildren = false) =>
       run(processes, current.errors, withChildren ? trees : undefined);
-    const scope = sessionChildrenScope("archive", current.sessions, trees);
+    const scope = sessionChildrenScope(action, current.sessions, trees);
     if (sessionsRunningProcesses(current.sessions) === 0 && scope.members.length === 0) {
       onChoice(null);
       runChecked();
@@ -149,14 +149,14 @@ export async function loadSessionProcessChoice(
     }
   } catch (error) {
     if (!isCurrent()) return;
-    if (action !== "archive" || !(error instanceof SessionTreeReadError)) {
+    if (!(error instanceof SessionTreeReadError)) {
       reportActionError(action, error, getLocale());
       return;
     }
     const failed: SessionProcessChoice = {
       action,
       sessions,
-      scope: sessionChildrenScope("archive", sessions, new Map()),
+      scope: sessionChildrenScope(action, sessions, new Map()),
       read: { pending: true },
       run: () => {},
     };

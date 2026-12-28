@@ -6,6 +6,9 @@
 // draws `waiting` from the daemon's `waiting_on`, and narrows unrecognized tokens
 // to the honesty state.
 // Owning layer: unit (systems/session/lib)
+import { createElement } from "react";
+import { render } from "@testing-library/react";
+import { SessionBadgeMark } from "../../components/session-badge-mark";
 import { describe, expect, it } from "vitest";
 
 import {
@@ -239,4 +242,17 @@ describe("needs-attention reason (#760)", () => {
     expect(sessionAttentionReason(back, "idle")?.summary).toBe("Back from Later");
     expect(sessionAttentionReason({ ...back, returned_from_later_at: null }, "idle")).toBeNull();
   });
+});
+
+it("Should keep the stopped mark when descendants work or need attention", () => {
+  const { getByRole } = render(
+    createElement(SessionBadgeMark, {
+      badge: "stopped",
+      descendantsRunning: true,
+      descendantsEscalation: "attention",
+    })
+  );
+  const mark = getByRole("img", { name: "Session badge: stopped" });
+  expect(mark).not.toHaveAttribute("data-descendants");
+  expect(mark.querySelector("[data-state]")).toHaveAttribute("data-state", "stopped");
 });

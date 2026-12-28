@@ -18,21 +18,36 @@ type SessionStopManager interface {
 	AwaitStopped(context.Context, string) (session.StopOutcome, error)
 }
 
+// SessionDescendantStopper starts an independent stop for each live descendant.
+type SessionDescendantStopper interface {
+	RequestStopDescendants(context.Context, string, string)
+}
+
+var _ SessionDescendantStopper = (*session.Manager)(nil)
+
 func (h *BaseHandlers) stopSessionWithResult(
 	c *gin.Context,
 	info *session.Info,
-	wait bool,
-	policies ...contract.SessionProcessPolicy,
+	req contract.StopSessionRequest,
 ) {
-	policy := contract.SessionProcessesKeep
-	if len(policies) > 0 {
-		policy = policies[0]
+	policy := req.Processes
+	var children SessionDescendantStopper
+	if req.IncludeChildren {
+		var ok bool
+		children, ok = h.Sessions.(SessionDescendantStopper)
+		if !ok {
+			h.respondError(c, http.StatusServiceUnavailable, errors.New("api: session tree stop is unavailable"))
+			return
+		}
 	}
 	pending := false
 	if settlements, ok := h.Sessions.(interface{ HasPendingStopSettlement(string) bool }); ok {
 		pending = settlements.HasPendingStopSettlement(info.ID)
 	}
 	if info.State == session.StateStopped && !pending {
+		if children != nil {
+			children.RequestStopDescendants(c.Request.Context(), info.WorkspaceID, info.ID)
+		}
 		if !h.finishProcessPolicy(c, info, policy) {
 			return
 		}
@@ -52,7 +67,10 @@ func (h *BaseHandlers) stopSessionWithResult(
 		h.respondError(c, StatusForSessionError(err), err)
 		return
 	}
-	if !wait {
+	if children != nil {
+		children.RequestStopDescendants(ctx, info.WorkspaceID, info.ID)
+	}
+	if !*req.Wait {
 		if policy == contract.SessionProcessesTerminate {
 			h.SessionProcesses.AfterStop(
 				info.ID,

@@ -24,9 +24,8 @@ interface ProcessAsk {
 const NO_ASKS: readonly ProcessAsk[] = [];
 
 /**
- * Stop and archive ask first while their targets have processes running; at zero
- * they run immediately with the daemon default (keep). Archive also asks while
- * its targets have child sessions to include. Single rows read side by side, and
+ * Stop and archive ask about running processes and eligible children.
+ * The daemon keeps processes by default. Single rows read side by side, and
  * their questions come one after the other.
  */
 export function useSessionProcessChoice(options: {
@@ -106,10 +105,10 @@ export function useSessionProcessChoice(options: {
     onOpenChange: open => {
       if (!open && asked) settle(asked.id);
     },
-    onChoose: processes => {
+    onChoose: (processes, includeChildren) => {
       if (!asked || !processChoice || processChoice.read?.pending) return;
       settle(asked.id);
-      processChoice.run(processes, archiveChoice?.included ?? false);
+      processChoice.run(processes, includeChildren ?? archiveChoice?.included ?? false);
     },
   };
 

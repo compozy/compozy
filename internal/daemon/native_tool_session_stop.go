@@ -13,9 +13,10 @@ import (
 )
 
 type nativeSessionStopInput struct {
-	Processes contract.SessionProcessPolicy `json:"processes"`
-	SessionID string                        `json:"session_id"`
-	Wait      *bool                         `json:"wait,omitzero"`
+	IncludeChildren bool                          `json:"include_children,omitempty"`
+	Processes       contract.SessionProcessPolicy `json:"processes"`
+	SessionID       string                        `json:"session_id"`
+	Wait            *bool                         `json:"wait,omitzero"`
 }
 
 type nativeSessionStopper interface {
@@ -45,7 +46,25 @@ func (n *daemonNativeTools) sessionStop(
 	if input.Wait == nil {
 		return toolspkg.ToolResult{}, nativeCommandInvalidInputError(req.ToolID, "set wait to true or false")
 	}
+	var children core.SessionDescendantStopper
+	if input.IncludeChildren {
+		within, err := n.nativeCallerWithinHierarchy(ctx, scope.SessionID, target)
+		if err != nil {
+			return toolspkg.ToolResult{}, err
+		}
+		if within {
+			return toolspkg.ToolResult{}, nativeSelfTargetError(req.ToolID)
+		}
+		var ok bool
+		children, ok = n.deps.Sessions.(core.SessionDescendantStopper)
+		if !ok {
+			return toolspkg.ToolResult{}, errors.New("native session tree stop is unavailable")
+		}
+	}
 	if info.State == session.StateStopped {
+		if children != nil {
+			children.RequestStopDescendants(ctx, info.WorkspaceID, target)
+		}
 		if err := n.finishSessionProcessPolicy(ctx, input.Processes, info); err != nil {
 			return toolspkg.ToolResult{}, err
 		}
@@ -60,6 +79,9 @@ func (n *daemonNativeTools) sessionStop(
 	}
 	if err := manager.RequestStopWithCause(ctx, target, session.CauseUserRequested, detail); err != nil {
 		return toolspkg.ToolResult{}, nativeSessionOrchestrationError(req.ToolID, err)
+	}
+	if children != nil {
+		children.RequestStopDescendants(ctx, info.WorkspaceID, target)
 	}
 	if !*input.Wait {
 		if input.Processes == contract.SessionProcessesTerminate {

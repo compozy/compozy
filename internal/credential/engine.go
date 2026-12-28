@@ -159,6 +159,38 @@ func (e *Engine) settleDue(ctx context.Context, boot bool, input string) (time.T
 	}
 	return next, err
 }
+
+// CancelSessionRequests retires pending decisions before the session process exits.
+func (e *Engine) CancelSessionRequests(ctx context.Context, id string) error {
+	if id == "" {
+		return ErrNotFound
+	}
+	var changes []Change
+	err := e.transact(ctx, func(tx Transaction, _ time.Time) error {
+		owner, err := tx.Session(id)
+		if err != nil || owner.Pending == 0 || owner.Active {
+			return err
+		}
+		rows, err := tx.Requests(Filter{Profile: owner.ProfileID, Session: id, Status: RequestPending, Limit: int(owner.Pending)}, false)
+		if err != nil {
+			return err
+		}
+		ids := make([]string, 0, len(rows))
+		for _, row := range rows {
+			ids = append(ids, row.RequestID)
+		}
+		changes, err = tx.CancelRequests(ids, "session_ended")
+		return err
+	})
+	if err != nil {
+		return err
+	}
+	for _, change := range changes {
+		e.Publish(ctx, change)
+	}
+	return nil
+}
+
 func (e *Engine) PromptClosed(ctx context.Context, input string) error {
 	if input == "" {
 		return ErrPromptMissing

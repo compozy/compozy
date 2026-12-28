@@ -145,7 +145,7 @@ export interface SessionProcessChoiceConfirmation {
   /** Present when the targets have child sessions to include. */
   childSessions?: SessionChildrenChoice;
   onOpenChange: (open: boolean) => void;
-  onChoose: (processes?: SessionProcessPolicy) => void;
+  onChoose: (processes?: SessionProcessPolicy, includeChildren?: boolean) => void;
 }
 
 export interface SessionRenameConfirmation {

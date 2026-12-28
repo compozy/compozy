@@ -3775,6 +3775,33 @@ describe("session lifecycle batches", () => {
     }
   );
 
+  it.each([true, false])(
+    "Should ask about live descendants before a row stop (include %s)",
+    async include => {
+      vi.mocked(listSessionDescendants).mockResolvedValue([
+        { ...createdSession, id: "member", state: "starting" },
+        { ...createdSession, id: "done", state: "stopped" },
+      ]);
+      const { result } = lifecycle();
+      act(() => result.current.actions.onStop(createdSession));
+      await waitFor(() => expect(result.current.processDialog.open).toBe(true));
+      expect(result.current.processDialog.childSessions).toMatchObject({
+        count: 1,
+        included: true,
+      });
+      expect(stopSession).not.toHaveBeenCalled();
+      act(() => result.current.processDialog.onChoose(undefined, include));
+      await waitFor(() =>
+        expect(stopSession).toHaveBeenCalledExactlyOnceWith(
+          WORKSPACE_ID,
+          createdSession.id,
+          "default",
+          { wait: undefined, ...(include ? { includeChildren: true } : {}) }
+        )
+      );
+    }
+  );
+
   it("stops eligible independent sessions concurrently and announces verified completion once", async () => {
     const stopped = { ...createdSession, id: "stopped", state: "stopped" as const };
     const starting = {

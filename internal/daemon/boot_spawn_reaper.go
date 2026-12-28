@@ -4,6 +4,8 @@ import (
 	"context"
 	"errors"
 	"log/slog"
+
+	"github.com/compozy/compozy/internal/session"
 )
 
 func (d *Daemon) bootSpawnReaper(
@@ -32,6 +34,13 @@ func (d *Daemon) bootSpawnReaper(
 	}
 	if cleanup != nil {
 		cleanup.add(reaper.shutdown)
+	}
+	if manager, ok := state.sessions.(*session.Manager); ok {
+		manager.SetSpawnStopHandler(func(ctx context.Context, parent, child *session.Info) error {
+			return reaper.reapParentStopped(ctx, manager, spawnReapCandidate{
+				child: child, parent: parent, reason: spawnReapReasonParentStopped,
+			}, nil)
+		})
 	}
 	report, err := reaper.Sweep(ctx)
 	if ctxErr := ctx.Err(); ctxErr != nil {

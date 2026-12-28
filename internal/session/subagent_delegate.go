@@ -264,18 +264,12 @@ func (s *subagentService) startDelegation(
 	if current, err := s.store.GetSubagentByID(ctx, id); err != nil {
 		return s.failDelegation(ctx, row, child, err)
 	} else if store.IsSubagentStatusTerminal(current.Status) {
-		if row.Isolation == SubagentIsolationWorktree {
-			return s.stopCanceledDelegation(ctx, row, &current, child)
-		}
-		return presentSubagent(&current), nil
+		return s.stopCanceledDelegation(ctx, row, &current, child)
 	}
 	if err = s.runtime.Admit(ctx, row, s.firstPrompt(ctx, row, req.Task), false); err != nil {
 		if current, readErr := s.store.GetSubagentByID(ctx, id); readErr == nil &&
 			store.IsSubagentStatusTerminal(current.Status) {
-			if row.Isolation == SubagentIsolationWorktree {
-				return s.stopCanceledDelegation(ctx, row, &current, child)
-			}
-			return presentSubagent(&current), nil
+			return s.stopCanceledDelegation(ctx, row, &current, child)
 		}
 		return s.failDelegation(ctx, row, child, err)
 	}
@@ -306,7 +300,7 @@ func (s *subagentService) stopCanceledDelegation(
 		if _, err := s.compensateIsolation(cleanup, row, child); err != nil {
 			return Subagent{}, err
 		}
-	} else if err := s.runtime.Stop(ctx, child); err != nil {
+	} else if err := s.stopChildSession(ctx, child); err != nil {
 		return Subagent{}, err
 	}
 	return presentSubagent(current), nil

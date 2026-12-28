@@ -10,6 +10,7 @@ import { fireEvent, render, renderHook, screen, waitFor, within } from "@testing
 import { act, createElement, Profiler, use, type ReactNode } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
+import { getLocalePreference, setLocalePreference } from "@compozy/i18n";
 import { UIProvider } from "@compozy/ui";
 import { SubagentDrawerContext, sessionWindowDrawerLogic } from "@/systems/session";
 
@@ -23,6 +24,21 @@ vi.mock("@/systems/session/adapters/session-api", async importOriginal => ({
   fetchSession: vi.fn(),
 }));
 
+import { listSessionDescendants } from "@/systems/session/adapters/session-archive-api";
+import { stopSession } from "@/systems/session/adapters/session-lifecycle-api";
+import { fetchSessionSides } from "@/systems/session/adapters/session-side-api";
+vi.mock("@/systems/session/adapters/session-archive-api", async importOriginal => ({
+  ...(await importOriginal<typeof import("@/systems/session/adapters/session-archive-api")>()),
+  listSessionDescendants: vi.fn(),
+}));
+vi.mock("@/systems/session/adapters/session-side-api", async importOriginal => ({
+  ...(await importOriginal<typeof import("@/systems/session/adapters/session-side-api")>()),
+  fetchSessionSides: vi.fn(),
+}));
+vi.mock("@/systems/session/adapters/session-lifecycle-api", async importOriginal => ({
+  ...(await importOriginal<typeof import("@/systems/session/adapters/session-lifecycle-api")>()),
+  stopSession: vi.fn(),
+}));
 import { fetchSession } from "@/systems/session/adapters/session-api";
 import {
   cancelSubagent,
@@ -612,6 +628,59 @@ describe("roster updates re-render only the card they change (m19)", () => {
 });
 
 describe("composer waiting banner (UT-W13 wiring)", () => {
+  it("Should offer one Stop all after a turn stop and never target the parent", async () => {
+    vi.mocked(listSessionDescendants).mockResolvedValue([
+      { ...primarySessionFixture, id: "sess-sub-a", state: "active" },
+      { ...primarySessionFixture, id: "member", state: "active" },
+      { ...primarySessionFixture, id: "done", state: "stopped" },
+    ]);
+    vi.mocked(fetchSessionSides).mockResolvedValue({ sides: [] });
+    vi.mocked(stopSession).mockResolvedValue({
+      session_id: "member",
+      state: "stopped",
+      status: "stopped",
+      verified: true,
+      escalated: false,
+      stop_cause: "user_requested",
+    });
+    vi.mocked(cancelSubagent).mockResolvedValue({
+      subagent_id: "sub-a",
+      status: "cancel_requested",
+    });
+    render(<SessionSubagentBanner parentTurnRunning={false} stoppedTurnProfile="design" />, {
+      wrapper: harness([view("sub-a")]),
+    });
+    expect(await screen.findByText("Still active: 2 child sessions")).toBeInTheDocument();
+    const previous = getLocalePreference();
+    try {
+      act(() => {
+        setLocalePreference("pt-BR");
+      });
+      expect(screen.getByRole("button", { name: "Parar todos" })).toBeInTheDocument();
+    } finally {
+      act(() => {
+        setLocalePreference(previous);
+      });
+    }
+    expect(stopSession).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("button", { name: "Stop all" }));
+    await waitFor(() =>
+      expect(stopSession).toHaveBeenCalledExactlyOnceWith(
+        WORKSPACE_ID,
+        "member",
+        "design",
+        { wait: true, includeChildren: true },
+        "local"
+      )
+    );
+    expect(cancelSubagent).toHaveBeenCalledExactlyOnceWith(
+      WORKSPACE_ID,
+      "sub-a",
+      "design",
+      "",
+      "local"
+    );
+  });
   it("Should show live delegated subagents of an idle parent and stop each through the cancel route", async () => {
     vi.mocked(fetchSession).mockResolvedValue({
       ...primarySessionFixture,

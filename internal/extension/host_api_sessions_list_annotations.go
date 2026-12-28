@@ -120,6 +120,9 @@ func annotatedSessionSummary(info *session.Info) extensioncontract.AnnotatedSess
 	activity := "idle"
 	var providerError string
 	switch {
+	case info.State == session.StateStopped && (info.StopActor == "human" || info.StopActor == "agent_session" ||
+		strings.HasPrefix(info.StopActor, "extension:")):
+		activity = "stopped"
 	case info.Failure != nil && info.Failure.Kind != store.FailureCanceled:
 		activity = "failed"
 		providerError = cmp.Or(string(info.Failure.ReasonCode), string(info.Failure.Kind))
@@ -140,7 +143,7 @@ func annotatedSessionSummary(info *session.Info) extensioncontract.AnnotatedSess
 		WorktreeID:        info.WorktreeID,
 		LastProviderError: providerError,
 		Pending: extensioncontract.SessionAnnotationPending{
-			Questions: info.PendingClarifyCount, Approvals: info.PendingPermissionCount,
+			Questions: info.PendingClarifyCount, Approvals: info.PendingPermissionCount, Credentials: info.PendingCredentialCount,
 		},
 	}
 }

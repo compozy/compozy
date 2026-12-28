@@ -71,7 +71,11 @@ that Swarm withdraws the original queued notice without sending it again.
    outstanding wakes, archived member sessions, and no kept working copies.
    Verify the invoice file exists in the lead checkout and the invoices
    working copy path is gone.
-5. Start another swarm. Stop its lead with normal session controls. Verify
+5. Start another swarm. Stop its lead with `include_children: true`. Verify the swarm pauses.
+   Verify all members and their helpers stop. Confirm the roster agrees with each session's status.
+   Check that the lead and members record the same actor. No intentional stop should raise **Member stopped**.
+   Repeat from the native tool with a caller outside the swarm. Expect `agent_session` on each session.
+   Start another swarm. Stop only its lead with normal session controls. Verify
    the swarm pauses and holds a member mention. Prompt the lead and confirm
    the swarm stays paused until an explicit resume. Resume from the lead.
    Follow `next` to read the held mention and verify no duplicate turn starts.
@@ -233,6 +237,9 @@ that Swarm withdraws the original queued notice without sending it again.
     Compare an earlier lost wake with a later completion. Verify the notice
     identifies the affected message and reports delivery as unknown.
 18. Start stopping a roster while a member is admitting its first turn.
+    Run `ext__swarm__stop` with starting, idle, working and failed members that still have live sessions.
+    Include pending permissions, questions and credential requests. Verify each live session stops and the swarm pauses.
+    Verify no stopped member receives another stop. Check that no intentional stop raises a recovery need.
     Verify Stop includes that member. When a member is missing from the
     catalog, verify Stop returns a warning. If one member fails to stop
     during Finish, verify the remaining members stop and retire and that

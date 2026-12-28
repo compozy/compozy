@@ -15207,6 +15207,7 @@ export type StepProgress = {
 };
 
 export type StopSessionRequest = {
+  include_children?: boolean;
   processes?: "keep" | "terminate";
   wait: boolean;
 };

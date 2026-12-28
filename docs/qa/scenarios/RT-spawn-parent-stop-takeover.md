@@ -17,11 +17,15 @@ overlaps: RT-spawn-ttl-cleanup; RT-session-list-row-actions
 ---
 
 Spawn a worker from a user session in workspace X into workspace Y with the default
-`auto_stop_on_parent`. Prompt it once, then stop the parent. Within one reaper sweep the worker is
-stopped with `spawn_reaper:parent_stopped` and a canceled (not process) failure.
+`auto_stop_on_parent`. Add a sibling and a bound grandchild. Hold the parent in cooperative grace.
+Stop the parent. Both workers must start stopping before the next reaper sweep and before the parent exits.
+Verify the grandchild follows its parent. Expect `spawn_reaper:parent_stopped` and a resumable cancellation.
 
 Prompt the worker again. It resumes and stays running across at least two reaper sweeps; its
 lineage keeps the parent, TTL, and permission narrowing, with `auto_stop_on_parent: false`.
+
+Repeat in one workspace. Resume the worker after its parent stops. A normal parent stop must leave it active.
+Run `compozy session stop <parent-id> --include-children`. Verify the worker stops. Resume it before the next step.
 
 While it runs, `session reparent <id> --top-level` is refused with
 `session_reparent_source_running`. Stop it and repeat: the worker becomes `type=user` with a root

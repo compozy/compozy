@@ -8,6 +8,7 @@ import (
 	"sync"
 
 	"github.com/compozy/compozy/internal/store"
+	"golang.org/x/sync/errgroup"
 )
 
 const defaultTreeStopConcurrency = 4
@@ -181,4 +182,55 @@ func deleteStopLevels(rows []store.SessionInfo, seen map[string]bool) [][]string
 		levels[level] = append(levels[level], id)
 	}
 	return levels
+}
+
+// RequestStopDescendants also works when the root already stopped. Its receipt covers only the root.
+func (m *Manager) RequestStopDescendants(ctx context.Context, workspaceID, rootID string) {
+	m.startTrackedPromptTask(func() {
+		ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), TerminationBudget(m.stopConfig))
+		defer cancel()
+		if err := m.stopLiveDescendants(ctx, workspaceID, rootID); err != nil {
+			m.logger.ErrorContext(ctx, "session.tree.stop", "session_id", rootID, "error", err)
+		}
+	})
+}
+
+func (m *Manager) stopLiveDescendants(ctx context.Context, workspaceID, rootID string) error {
+	tree, err := m.sessionTreeStore()
+	if err != nil {
+		return err
+	}
+	seen := make(map[string]bool)
+	for range maxDeleteTreePasses {
+		if err := m.waitForAdmittedSpawnsContext(ctx); err != nil {
+			return err
+		}
+		rows, err := projectedSessionDescendants(ctx, tree, workspaceID, rootID)
+		if err != nil {
+			return err
+		}
+		before := len(seen)
+		var workers errgroup.Group
+		workers.SetLimit(m.treeStopConcurrency())
+		for i := range rows {
+			row := &rows[i]
+			if seen[row.ID] || !liveState(State(row.State)) || row.ID == rootID || row.ID == actingSessionID(ctx) {
+				continue
+			}
+			seen[row.ID] = true
+			workers.Go(func() error {
+				if err := m.RequestStop(ctx, row.ID, CauseUserRequested); err != nil {
+					m.logger.ErrorContext(ctx, "session.tree.stop_child", "session_id", row.ID, "root_session_id", rootID, "error", err)
+				}
+				return nil
+			})
+		}
+		if err := workers.Wait(); err != nil {
+			return err
+		}
+		if len(seen) == before {
+			return nil
+		}
+	}
+	return fmt.Errorf("session: stop %q: the session tree kept growing", rootID)
 }

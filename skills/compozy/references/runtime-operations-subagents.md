@@ -23,8 +23,9 @@ start at the same time. This
 the CLI or explicit `notify_creator: false` in the HTTP/UDS or native-tool request to opt out for that
 child.
 
-`auto_stop_on_parent` also defaults to on, including for a child spawned into another workspace: the
-spawn reaper stops the child (`spawn_reaper:parent_stopped`) when its parent stops. A stop that lands
+`auto_stop_on_parent` defaults to on, including for a child spawned into another workspace.
+Bound siblings start to stop together at the parent stop commit (`spawn_reaper:parent_stopped`).
+The periodic reaper retries missed stops. A stop that lands
 while a launch is still starting settles as a canceled stop, never a failed runtime, so the child
 stays resumable. Resuming a child whose parent is no longer live releases its `auto_stop_on_parent`
 binding before launch (lineage, TTL, and permission narrowing stay), so the reaper does not cancel a
@@ -92,9 +93,9 @@ Use the child session's existing mark-seen action.
 
 Lifecycle rules that matter for operations:
 
-- Stopping a parent cancels its live delegated subagents depth-first in the same stop, and no wake
-  follows. Interrupting a parent turn keeps that turn's subagents running, but their results no longer
-  wake the parent; read them with `compozy session subagents show`.
+- Stopping a parent cancels live delegations and stops bound child sessions concurrently, including those with settled results.
+  A late result cannot wake the parent after an operator stop or a subsequent resume.
+  A turn interrupt keeps the children running and suppresses their wakes. Read results with `compozy session subagents show`.
 - To archive a subagent directly, its delegation must be terminal. Archive stops an idle child session first.
   A live delegation or a child with a turn in flight returns 409 `subagent_archive_requires_settled`.
   The parent still receives a pending result. Archiving the parent also archives its delegated subagents.

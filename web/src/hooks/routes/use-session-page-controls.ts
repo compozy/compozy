@@ -138,13 +138,14 @@ export function useSessionPageControls(
   // unverified stop is the same session stop, waited on (`wait: true`) so the
   // request resolves with the daemon's settled answer; that answer only says
   // this request settled — the session read model still owns the truth.
-  const handleStop = (processes?: SessionProcessPolicy) => {
+  const handleStop = (processes?: SessionProcessPolicy, includeChildren?: boolean) => {
     if (controlsBusy || !userControllable) {
       return;
     }
 
     const retry = stopAttention !== null;
     // A retry repeats the answer the stop it retries gave about running processes.
+    const withChildren = includeChildren ?? (retry && controlsState.stopChildren);
     const policy = processes ?? (retry ? (controlsState.stopProcesses ?? undefined) : undefined);
     store.trigger.stopRequested({
       execute: () =>
@@ -153,10 +154,12 @@ export function useSessionPageControls(
           workspace_id: session.workspace_id,
           profile_name: session.profile_name,
           wait: retry,
+          ...(withChildren ? { includeChildren: true } : {}),
           ...(remote ? { computerId } : {}),
           ...(policy ? { processes: policy } : {}),
         }),
       failureMessage: null,
+      includeChildren: withChildren,
       ...(policy ? { processes: policy } : {}),
       retry,
       scope: "session",
@@ -220,6 +223,7 @@ export function useSessionPageControls(
     queuedPrompts: busyInput.queuedPrompts,
     resetClear: () => clearMutation.reset(),
     stopAttention,
+    showStoppedTurnChildren: controlsState.stoppedTurn !== null && !effectiveRunning,
     /** The daemon answered the last turn stop with `nothing-in-flight` (US-009.EC-2); cleared by the store after a few seconds. */
     stopCompletionNote: controlsState.stopCompletion !== null,
     stopPhase: isStopping ? ("stopping" as const) : ("idle" as const),

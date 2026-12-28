@@ -63,6 +63,12 @@ that explicitly selects an unrestricted mode with narrower permissions is refuse
    `canceled`, delivery `disposed`, no wake. Stopping the parent session stops a child and grandchild
    in the same operation (no reaper tick), rows `canceled`, no wake. Interrupting a parent turn keeps
    that turn's children running; their results are readable but never wake the parent.
+   Let a bound child finish its task and keep its runtime idle. Stop the parent with `wait: false`.
+   Expect immediate acceptance. The idle child stops and keeps its completed result.
+   Settle a second child during the parent's cooperative grace. Resume the parent and verify no late wake.
+   Interrupt a turn with a live delegation, a spawned worker and a created child.
+   Expect one composer banner with three children. Select **Stop all** and verify the parent stays active.
+   Repeat with a shared child that links during cancellation. Its process must exit even after the caller disconnects.
    `compozy session subagents delete <sub-id>` (or `DELETE
    /api/workspaces/{workspace_id}/subagents/{subagent_id}`) removes the child session's transcript and
    history and then the roster row, prints `Deleted subagent …`, answers 204, and the parent stream

@@ -855,6 +855,33 @@ func TestSubagentDelegate(t *testing.T) {
 	})
 }
 func TestSubagentDeliveryPlanner(t *testing.T) {
+	t.Run("Should not wake a resumed parent for a child settled during an operator stop", func(t *testing.T) {
+		t.Parallel()
+		s, db, r := newSubagentTestService(t)
+		row := requireSubagent(t, s, subagentTestRequest())
+		parent := r.snapshots["parent"].Info
+		parent.State, parent.StopCause = StateStopping, CauseUserRequested
+		settleTestChild(t, s, r, &row)
+		parent.State, parent.StopCause = StateActive, CauseNone
+		if err := s.OnParentResumed(t.Context(), "parent"); err != nil {
+			t.Fatal(err)
+		}
+		if db.rows[row.ID].Delivery != store.SubagentDeliveryDisposed || len(r.queues) != 0 {
+			t.Fatalf("delivery = %q, queued wakes = %d", db.rows[row.ID].Delivery, len(r.queues))
+		}
+	})
+	t.Run("Should suppress a late wake only for an operator stop", func(t *testing.T) {
+		t.Parallel()
+		row := store.SessionSubagent{Delivery: store.SubagentDeliveryPending}
+		parent := subagentSnapshot{Info: &Info{State: StateStopping, StopCause: CauseUserRequested}}
+		if got := planSubagentDelivery(&row, parent, false); got != "dispose" {
+			t.Fatal(got)
+		}
+		parent.Info.StopCause = CauseShutdown
+		if got := planSubagentDelivery(&row, parent, false); got != store.SubagentDeliveryPending {
+			t.Fatal(got)
+		}
+	})
 	t.Run("Should include isolated branch and pull request facts UT-033", func(t *testing.T) {
 		t.Parallel()
 		for _, tc := range []struct{ status, url, suffix string }{{"open", "https://x/pull/7", "Branch run/a-1; PR https://x/pull/7."}, {"unknown", "", "Branch run/a-1; PR status unknown."}, {"none", "", "Branch run/a-1."}} {
@@ -6742,6 +6769,65 @@ func TestSubagentCancelLifetime(t *testing.T) {
 }
 
 func TestSubagentCancelStopsChild(t *testing.T) {
+	t.Run("Should stop settled bound children concurrently and spare a takeover", func(t *testing.T) {
+		t.Parallel()
+		s, db, runtime := newSubagentTestService(t)
+		for _, id := range []string{"one", "two", "taken"} {
+			db.rows[id] = store.SessionSubagent{ID: id, WorkspaceID: "ws", ParentSessionID: "parent", ChildSessionID: &id, Origin: store.SubagentOriginDelegated, Status: store.SubagentStatusCompleted}
+			runtime.snapshots[id] = subagentSnapshot{Info: &Info{ID: id, WorkspaceID: "ws", State: StateActive, Lineage: &store.SessionLineage{
+				Kind: store.LineageKindSpawn, SpawnRole: store.SubagentSpawnRole, ParentSessionID: "parent", AutoStopOnParent: id != "taken",
+			}}}
+		}
+		started := make(chan string, 3)
+		release := make(chan struct{})
+		var wg sync.WaitGroup
+		s.launch = wg.Go
+		defer func() {
+			close(release)
+			wg.Wait()
+			if len(started) != 0 {
+				t.Error("unexpected additional stop")
+			}
+		}()
+		s.runtime = cancelStopRuntime{subagentTestRuntime: runtime, stopErr: errors.New("child stop failed"), onStop: func(ctx context.Context, id string) {
+			if _, ok := ctx.Deadline(); !ok || ctx.Err() != nil || id == "taken" {
+				t.Errorf("invalid stop for %s: %v", id, ctx.Err())
+			}
+			started <- id
+			select {
+			case <-release:
+			case <-ctx.Done():
+				t.Error("stop was not concurrent")
+			}
+		}}
+		ctx, cancel := context.WithCancel(t.Context())
+		cancel()
+		if err := s.OnParentStopped(ctx, "parent"); err != nil {
+			t.Fatal(err)
+		}
+		for range 2 {
+			select {
+			case <-started:
+			case <-time.After(5 * time.Second):
+				t.Fatal("missing concurrent child stop")
+			}
+		}
+	})
+	t.Run("Should retire a shared child even after the delegation context ends", func(t *testing.T) {
+		t.Parallel()
+		s, _, runtime := newSubagentTestService(t)
+		s.runtime = cancelStopRuntime{subagentTestRuntime: runtime, onStop: func(ctx context.Context, _ string) {
+			if _, ok := ctx.Deadline(); !ok || ctx.Err() != nil {
+				t.Errorf("stop context = %v", ctx)
+			}
+		}}
+		ctx, cancel := context.WithCancel(t.Context())
+		cancel()
+		row := store.SessionSubagent{Status: store.SubagentStatusCanceled}
+		if _, err := s.stopCanceledDelegation(ctx, &row, &row, "child"); err != nil || !slices.Equal(runtime.stopped, []string{"child"}) {
+			t.Fatal(err, runtime.stopped)
+		}
+	})
 	for _, edge := range []string{"cancel", "parent stop"} {
 		t.Run("Should freeze descendants through a terminal intermediary on "+edge, func(t *testing.T) {
 			t.Parallel()
@@ -6773,6 +6859,7 @@ func TestSubagentCancelStopsChild(t *testing.T) {
 			if edge == "cancel" {
 				_, err = s.Cancel(t.Context(), SubagentActor{Kind: "operator"}, root.ID, "")
 			} else {
+				s.launch = func(task func()) { task() }
 				err = s.OnParentStopped(t.Context(), *root.ChildSessionID)
 			}
 			if err != nil {
@@ -7341,6 +7428,7 @@ func TestSubagentIsolationRetention(t *testing.T) {
 					t.Fatal(err)
 				}
 			case "cascade":
+				s.launch = func(task func()) { task() }
 				if err := s.OnParentStopped(t.Context(), "parent"); err != nil {
 					t.Fatal(err)
 				}
@@ -7643,6 +7731,7 @@ func TestSideSubagentDelegation(t *testing.T) {
 				}}
 				parent = id
 			}
+			s.launch = func(task func()) { task() }
 			if err := s.OnParentStopped(t.Context(), "parent"); err != nil {
 				t.Fatal(err)
 			}
@@ -7653,7 +7742,7 @@ func TestSideSubagentDelegation(t *testing.T) {
 	)
 
 	for _, failed := range []string{"child", "parent"} {
-		t.Run("Should report a failed "+failed+" snapshot without stopping an unverified delegate", func(t *testing.T) {
+		t.Run("Should isolate a failed "+failed+" snapshot and still stop a verified sibling", func(t *testing.T) {
 			t.Parallel()
 			s, db, runtime := newSubagentTestService(t)
 			runtime.snapshots["parent"].Info.Lineage = &store.SessionLineage{
@@ -7689,8 +7778,9 @@ func TestSideSubagentDelegation(t *testing.T) {
 				}
 				return err
 			}
+			s.launch = func(task func()) { task() }
 			err := s.OnParentStopped(t.Context(), "parent")
-			if !errors.Is(err, failure) || !slices.Equal(runtime.stopped, []string{"sibling"}) {
+			if err != nil || !slices.Equal(runtime.stopped, []string{"sibling"}) {
 				t.Fatalf("stop = %v, %v", runtime.stopped, err)
 			}
 		})
@@ -7745,6 +7835,7 @@ func TestSideSubagentDelegation(t *testing.T) {
 		}
 		settleTestChild(t, s, runtime, &row)
 		requireSideEvent()
+		s.launch = func(task func()) { task() }
 		if err := s.OnParentStopped(ctx, side.ID); err != nil {
 			t.Fatal(err)
 		}

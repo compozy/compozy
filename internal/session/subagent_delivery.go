@@ -17,9 +17,17 @@ import (
 const subagentPlanNone = string(ChecksNone)
 const subagentWakeKind = "subagent_wake"
 
+func parentStoppingByRequest(info *Info) bool {
+	return info != nil && info.State == StateStopping &&
+		(info.StopCause == CauseUserRequested || info.StopReason == store.StopUserCanceled)
+}
+
 func planSubagentDelivery(row *store.SessionSubagent, parent subagentSnapshot, dispatched bool) string {
 	if store.IsSubagentDeliveryFinal(row.Delivery) {
 		return subagentPlanNone
+	}
+	if parentStoppingByRequest(parent.Info) {
+		return "dispose"
 	}
 	if parent.Info != nil && (parent.Info.State == StateStopping || parent.Info.State == StateStarting) {
 		return store.SubagentDeliveryPending

@@ -651,6 +651,7 @@
     "Manage session Soul snapshots": "Gerenciar snapshots de Soul da sessão",
     "Refresh an idle session's Soul snapshot": "Atualizar o snapshot de Soul de uma sessão ociosa",
     "Show session status": "Mostrar o status da sessão",
+    "Also stop all live descendants in this workspace and profile": "Parar também todas as sessões descendentes ativas neste workspace e perfil",
     "Stop a session": "Parar uma sessão",
     "Archive settled subagents": "Arquivar subagentes que concluíram o trabalho",
     "Cancel delegated subagents": "Cancelar subagentes delegados",

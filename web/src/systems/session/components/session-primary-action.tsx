@@ -1,9 +1,13 @@
 import { type Locale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/transcript";
 import { useLocale } from "@compozy/i18n/react";
-import { useState } from "react";
+import { useId, useState } from "react";
+import * as dialogs from "@compozy/i18n/messages/session_dialogs";
 import {
   Button,
+  Checkbox,
+  Field,
+  FieldLabel,
   ConfirmDialog,
   Spinner,
   Tooltip,
@@ -23,7 +27,7 @@ interface SessionPrimaryActionProps {
   isStopping: boolean;
   onUnarchive: () => void;
   /** `processes` answers what happens to running processes; absent when none run. */
-  onStop: (processes?: SessionProcessPolicy) => void;
+  onStop: (processes?: SessionProcessPolicy, includeChildren?: boolean) => void;
   hasLiveGoal?: boolean;
   /** Processes the session left running; above zero the stop asks about them. */
   runningProcesses?: number;
@@ -112,6 +116,8 @@ type SessionStopDialogProps = Pick<
   SessionPrimaryActionProps,
   "onStop" | "hasLiveGoal" | "runningProcesses" | "processPorts"
 > & {
+  childCount?: number;
+  sessionCount?: number;
   open: boolean;
   onOpenChange: (open: boolean) => void;
 };
@@ -119,35 +125,76 @@ type SessionStopDialogProps = Pick<
 export function SessionStopDialog(props: SessionStopDialogProps) {
   const locale = useLocale();
 
+  const [keepProcesses, setKeepProcesses] = useState(true);
+  const choiceId = useId();
   const runningProcesses = props.runningProcesses ?? 0;
+  const sessions = props.sessionCount ?? 1;
+  const children = props.childCount ?? 0;
+  const multiple = sessions > 1;
   const processChoice =
-    runningProcesses > 0 ? sessionProcessChoiceCopy("stop", 1, runningProcesses, locale) : null;
-  const stop = (processes?: SessionProcessPolicy) => {
+    runningProcesses > 0
+      ? sessionProcessChoiceCopy("stop", sessions, runningProcesses, locale)
+      : null;
+  const stop = (processes?: SessionProcessPolicy, includeChildren?: boolean) => {
+    if (children > 0)
+      props.onStop(
+        processChoice ? (keepProcesses ? "keep" : "terminate") : undefined,
+        includeChildren
+      );
+    else props.onStop(processes);
     props.onOpenChange(false);
-    props.onStop(processes);
   };
   return (
     <ConfirmDialog
       open={props.open}
       onOpenChange={props.onOpenChange}
-      title={m.transcript_stop_this_session({}, { locale })}
+      title={
+        multiple
+          ? dialogs.session_dialogs_stop_selected_title({ count: sessions }, { locale })
+          : m.transcript_stop_this_session({}, { locale })
+      }
+      body={
+        children > 0 && processChoice ? (
+          <Field orientation="horizontal">
+            <Checkbox
+              id={choiceId}
+              checked={keepProcesses}
+              onCheckedChange={value => setKeepProcesses(value === true)}
+            />
+            <FieldLabel htmlFor={choiceId}>{processChoice.keepLabel}</FieldLabel>
+          </Field>
+        ) : undefined
+      }
       description={[
-        props.hasLiveGoal === true
-          ? m.transcript_the_current_work_will_be_interrupted_and_this({}, { locale })
-          : props.hasLiveGoal === false
-            ? m.transcript_the_current_work_will_be_interrupted({}, { locale })
-            : m.transcript_the_current_work_will_be_interrupted_any_active({}, { locale }),
+        children > 0
+          ? dialogs.session_dialogs_stop_children_detail({ count: children }, { locale })
+          : undefined,
+        multiple
+          ? undefined
+          : props.hasLiveGoal === true
+            ? m.transcript_the_current_work_will_be_interrupted_and_this({}, { locale })
+            : props.hasLiveGoal === false
+              ? m.transcript_the_current_work_will_be_interrupted({}, { locale })
+              : m.transcript_the_current_work_will_be_interrupted_any_active({}, { locale }),
         processChoice?.description,
         processPortsSentence(props.processPorts ?? [], locale),
       ]
         .filter(Boolean)
         .join(" ")}
       note={
-        props.hasLiveGoal === true
-          ? m.transcript_sending_a_message_reopens_the_session_the_goal({}, { locale })
-          : m.transcript_sending_a_message_reopens_the_session({}, { locale })
+        multiple
+          ? undefined
+          : props.hasLiveGoal === true
+            ? m.transcript_sending_a_message_reopens_the_session_the_goal({}, { locale })
+            : m.transcript_sending_a_message_reopens_the_session({}, { locale })
       }
-      confirmLabel={processChoice?.confirmLabel ?? m.transcript_stop_session({}, { locale })}
+      confirmLabel={
+        children
+          ? (multiple
+              ? dialogs.session_dialogs_stop_selected_with_children
+              : dialogs.session_dialogs_stop_with_children)({}, { locale })
+          : (processChoice?.confirmLabel ?? m.transcript_stop_session({}, { locale }))
+      }
       cancelLabel={
         processChoice
           ? m.transcript_cancel({}, { locale })
@@ -155,19 +202,27 @@ export function SessionStopDialog(props: SessionStopDialogProps) {
       }
       tone="warning"
       icon={Square}
-      className={processChoice ? "sm:max-w-lg" : undefined}
+      className={children || processChoice ? "sm:max-w-lg" : undefined}
       contentProps={{ "data-testid": "stop-session-dialog" }}
       confirmButtonProps={{ "data-testid": "stop-session-confirm" }}
       alternateAction={
-        processChoice
+        children
           ? {
-              label: processChoice.keepLabel,
-              onSelect: () => stop("keep"),
-              buttonProps: { "data-testid": "stop-session-keep-processes" },
+              label: (multiple
+                ? dialogs.session_dialogs_stop_selected_only
+                : dialogs.session_dialogs_stop_parent_only)({}, { locale }),
+              onSelect: () => stop(undefined, false),
+              buttonProps: { "data-testid": "stop-session-only" },
             }
-          : undefined
+          : processChoice
+            ? {
+                label: processChoice.keepLabel,
+                onSelect: () => stop("keep"),
+                buttonProps: { "data-testid": "stop-session-keep-processes" },
+              }
+            : undefined
       }
-      onConfirm={() => stop(processChoice ? "terminate" : undefined)}
+      onConfirm={() => stop(processChoice ? "terminate" : undefined, true)}
     />
   );
 }

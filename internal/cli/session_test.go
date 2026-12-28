@@ -3902,11 +3902,11 @@ func TestSessionStopFetchesUpdatedSession(t *testing.T) {
 
 		client := &profileTestDaemonClient{
 			DaemonClient: withWorkspaceResolution(&stubClient{
-				stopSessionFn: func(ctx context.Context, id string, wait bool, _ contract.SessionProcessPolicy) (SessionStopRecord, error) {
+				stopSessionFn: func(ctx context.Context, id string, wait, includeChildren bool, _ contract.SessionProcessPolicy) (SessionStopRecord, error) {
 					if got := profileQueryValues(ctx, nil).Get(profileFlagName); got != "research" {
 						t.Fatalf("StopSession() profile query = %q, want research", got)
 					}
-					if wait {
+					if wait || includeChildren {
 						t.Fatal("default stop must accept asynchronously")
 					}
 					stoppedID = id
@@ -3972,8 +3972,8 @@ func TestSessionStopFetchesUpdatedSession(t *testing.T) {
 					want.Verified, want.State, want.Status, want.Attention = true, session.StateStopped, "stopped", ""
 				}
 				client := withWorkspaceResolution(&stubClient{
-					stopSessionFn: func(_ context.Context, id string, wait bool, _ contract.SessionProcessPolicy) (SessionStopRecord, error) {
-						if id != "sess-1" || !wait {
+					stopSessionFn: func(_ context.Context, id string, wait, includeChildren bool, _ contract.SessionProcessPolicy) (SessionStopRecord, error) {
+						if id != "sess-1" || !wait || !includeChildren {
 							t.Fatalf("stop request = %s, wait=%t", id, wait)
 						}
 						return want, nil
@@ -3985,6 +3985,7 @@ func TestSessionStopFetchesUpdatedSession(t *testing.T) {
 					"session",
 					"stop",
 					"sess-1",
+					"--include-children",
 					"--wait",
 					"-o",
 					"json",
@@ -7572,7 +7573,7 @@ func TestSessionLifecycleProcessPolicy(t *testing.T) {
 				record := SessionRecord{ID: "sess-1", State: session.StateStopped}
 				client := &stubClient{
 					getSessionFn: func(context.Context, string) (SessionRecord, error) { return record, nil },
-					stopSessionFn: func(_ context.Context, _ string, _ bool, p contract.SessionProcessPolicy) (SessionStopRecord, error) {
+					stopSessionFn: func(_ context.Context, _ string, _, _ bool, p contract.SessionProcessPolicy) (SessionStopRecord, error) {
 						got, called = p, true
 						return SessionStopRecord{Verified: true, State: session.StateStopped}, nil
 					},

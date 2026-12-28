@@ -717,11 +717,11 @@ Read one runtime session snapshot through the existing session status surface. R
 
 **Session Stop**
 
-Stop one session other than the caller, subject to workspace access policy.
+Stop another authorized session. Set include_children to stop all live descendants in its workspace and profile.
 
 - Risk · `destructive`
 - Approval · required
-- Inputs · `processes`, **`session_id`**, **`wait`**
+- Inputs · `include_children`, `processes`, **`session_id`**, **`wait`**
 - CLI · `compozy tool info compozy__session_stop`
 
 ## `compozy__session_unarchive`

@@ -88,6 +88,7 @@ const webDomTsTests = [
   "src/systems/session/lib/__tests__/always-on-scope.test.ts",
   "src/systems/session/lib/__tests__/file-path-links.test.ts",
   "src/systems/session/lib/__tests__/query-options.test.ts",
+  "src/systems/session/lib/__tests__/session-badge.test.ts",
   "src/systems/session/lib/__tests__/session-board-card.test.ts",
   "src/systems/session/lib/__tests__/session-board-label-query.test.ts",
   "src/systems/session/lib/__tests__/session-catalog-auto-fill.test.ts",

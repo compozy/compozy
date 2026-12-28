@@ -3309,6 +3309,7 @@ func TestUnixSocketClientMethods(t *testing.T) {
 		ctx,
 		"sess-1",
 		false,
+		false,
 		"",
 	); err != nil ||
 		result.State != session.StateStopping {
@@ -5735,6 +5736,9 @@ func TestUnixSocketClientSessionProcessPolicy(t *testing.T) {
 							if present != (policy != "") || (present && actual != string(policy)) {
 								t.Fatalf("stop process policy: %#v", body)
 							}
+							if included, present := body["include_children"]; present != choice.flag || present && included != true {
+								t.Fatalf("stop children option: %#v", body)
+							}
 							if body["wait"] != choice.flag || req.URL.Query().Has("processes") {
 								t.Fatalf("stop request: %#v %s", body, req.URL)
 							}
@@ -5766,7 +5770,7 @@ func TestUnixSocketClientSessionProcessPolicy(t *testing.T) {
 				var err error
 				switch operation {
 				case "stop":
-					_, err = client.StopSession(t.Context(), "sess-1", choice.flag, policy)
+					_, err = client.StopSession(t.Context(), "sess-1", choice.flag, choice.flag, policy)
 				case "archive":
 					_, err = client.ArchiveSession(t.Context(), "sess-1", choice.flag, !choice.flag, policy)
 				case "delete":

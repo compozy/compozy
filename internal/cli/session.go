@@ -49,7 +49,7 @@ const (
 
 func newSessionStopCommand(deps commandDeps) *cobra.Command {
 	flags := processPolicyFlags{}
-	var wait bool
+	var wait, includeChildren bool
 	cmd := &cobra.Command{
 		Use:   "stop <id>",
 		Short: "Stop a session",
@@ -64,7 +64,7 @@ func newSessionStopCommand(deps commandDeps) *cobra.Command {
 			if err != nil {
 				return err
 			}
-			result, err := client.StopSession(cmd.Context(), args[0], wait, flags.policy())
+			result, err := client.StopSession(cmd.Context(), args[0], wait, includeChildren, flags.policy())
 			if err != nil {
 				return err
 			}
@@ -80,6 +80,7 @@ func newSessionStopCommand(deps commandDeps) *cobra.Command {
 		},
 	}
 	flags.bind(cmd)
+	cmd.Flags().BoolVar(&includeChildren, "include-children", false, "Also stop all live descendants in this workspace and profile")
 	cmd.Flags().BoolVar(&wait, "wait", false, "Wait for verified termination or a verification failure")
 	return cmd
 }

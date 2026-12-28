@@ -164,7 +164,7 @@ type stubClient struct {
 	getSessionUsageFn          func(context.Context, string) (SessionUsageRecord, error)
 	inspectSessionFn           func(context.Context, string, SessionInspectQuery) (SessionInspectRecord, error)
 	refreshSessionSoulFn       func(context.Context, string, SessionSoulRefreshRequest) (AgentSoulRecord, error)
-	stopSessionFn              func(context.Context, string, bool, contract.SessionProcessPolicy) (SessionStopRecord, error)
+	stopSessionFn              func(context.Context, string, bool, bool, contract.SessionProcessPolicy) (SessionStopRecord, error)
 	archiveSessionFn           func(
 		context.Context, string, bool, bool, contract.SessionProcessPolicy,
 	) (SessionRecord, error)
@@ -1392,11 +1392,11 @@ func (s *stubClient) RefreshSessionSoul(
 func (s *stubClient) StopSession(
 	ctx context.Context,
 	id string,
-	wait bool,
+	wait, includeChildren bool,
 	policy contract.SessionProcessPolicy,
 ) (SessionStopRecord, error) {
 	if s.stopSessionFn != nil {
-		return s.stopSessionFn(ctx, id, wait, policy)
+		return s.stopSessionFn(ctx, id, wait, includeChildren, policy)
 	}
 	return SessionStopRecord{}, errors.New("unexpected StopSession call")
 }

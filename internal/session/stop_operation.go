@@ -19,6 +19,7 @@ type sessionStopRun struct {
 	outcome             StopOutcome
 	err                 error
 	childSettled        atomic.Bool
+	delegatesNotified   atomic.Bool
 	// guard and onCommitted belong to the claiming caller. stopCommitted records that
 	// the guard admitted the stop; joiners read it only after ready closes.
 	guard         *stopGuard

@@ -3,8 +3,11 @@ package daemon
 import (
 	"context"
 	"errors"
+	"fmt"
 	"slices"
+	"sync"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	actorpkg "github.com/compozy/compozy/internal/actor"
@@ -16,6 +19,37 @@ import (
 
 func TestSpawnReaperSweepClassifiesReasonsReleasesLeasesAndStopsChildren(t *testing.T) {
 	t.Parallel()
+	t.Run("Should bound concurrent stops and drain all candidates", func(t *testing.T) {
+		t.Parallel()
+		synctest.Test(t, func(t *testing.T) {
+			now := time.Now()
+			manager := &blockingSweepManager{
+				fakeSessionManager: &fakeSessionManager{infos: []*session.Info{rootReaperInfo("parent", session.StateStopped)}},
+				entered:            make(chan struct{}, spawnReaperConcurrency+1),
+				release:            make(chan struct{}),
+			}
+			for i := range spawnReaperConcurrency + 1 {
+				child := spawnedReaperInfo(fmt.Sprintf("child-%d", i), "parent", now.Add(time.Hour), true)
+				manager.infos = append(manager.infos, child)
+			}
+			r, err := newSpawnReaper(t.Context(), manager, &fakeSpawnLeaseReleaser{}, nil,
+				discardLogger(), func() time.Time { return now }, time.Hour)
+			if err != nil {
+				t.Fatal(err)
+			}
+			done := make(chan error, 1)
+			go func() {
+				_, sweepErr := r.Sweep(t.Context())
+				done <- sweepErr
+			}()
+			synctest.Wait()
+			peak := len(manager.entered)
+			close(manager.release)
+			if err := <-done; err != nil || peak != spawnReaperConcurrency || len(manager.entered) != spawnReaperConcurrency+1 {
+				t.Fatalf("blocked = %d, total = %d, error = %v", peak, len(manager.entered), err)
+			}
+		})
+	})
 	t.Run("Should classify reasons, release leases, and stop children", func(t *testing.T) {
 		t.Parallel()
 
@@ -23,6 +57,7 @@ func TestSpawnReaperSweepClassifiesReasonsReleasesLeasesAndStopsChildren(t *test
 		expired := now.Add(-time.Minute)
 		future := now.Add(time.Hour)
 		sequence := make([]string, 0)
+		var leases *fakeSpawnLeaseReleaser
 		sessions := &fakeSessionManager{
 			infos: []*session.Info{
 				rootReaperInfo("parent-live", session.StateActive),
@@ -38,11 +73,13 @@ func TestSpawnReaperSweepClassifiesReasonsReleasesLeasesAndStopsChildren(t *test
 					Lineage: &store.SessionLineage{ParentSessionID: "parent-stopped", Kind: store.LineageKindSide}},
 			},
 			stopWithCauseErr: func(id string, _ session.StopCause, _ string) error {
+				leases.mu.Lock()
+				defer leases.mu.Unlock()
 				sequence = append(sequence, "stop:"+id)
 				return nil
 			},
 		}
-		leases := &fakeSpawnLeaseReleaser{
+		leases = &fakeSpawnLeaseReleaser{
 			resultCountBySession: map[string]int{
 				"child-ttl":    2,
 				"child-parent": 1,
@@ -103,15 +140,11 @@ func TestSpawnReaperSweepClassifiesReasonsReleasesLeasesAndStopsChildren(t *test
 			session.CauseUserRequested,
 			"spawn_reaper:orphaned",
 		)
-		if got, want := sequence, []string{
-			"release:child-ttl",
-			"stop:child-ttl",
-			"release:child-parent",
-			"stop:child-parent",
-			"release:child-orphan",
-			"stop:child-orphan",
-		}; !equalStrings(got, want) {
-			t.Fatalf("sequence = %#v, want release before stop for each child %#v", got, want)
+		for _, id := range []string{"child-ttl", "child-parent", "child-orphan"} {
+			release := slices.Index(sequence, "release:"+id)
+			if release < 0 || release >= slices.Index(sequence, "stop:"+id) {
+				t.Fatalf("sequence = %v, want release before stop for %s", sequence, id)
+			}
 		}
 		assertReleaseReason(t, leases.releases, "child-ttl", spawnReapReasonTTLExpired)
 		assertReleaseReason(t, leases.releases, "child-parent", spawnReapReasonParentStopped)
@@ -278,6 +311,7 @@ func roleReaperInfo(id string) *session.Info {
 }
 
 type fakeSpawnLeaseReleaser struct {
+	mu                   sync.Mutex
 	resultCountBySession map[string]int
 	releases             []execution.SessionRelease
 	sequence             *[]string
@@ -288,6 +322,8 @@ func (f *fakeSpawnLeaseReleaser) ReleaseSession(
 	release execution.SessionRelease,
 	_ actorpkg.Context,
 ) ([]execution.Key, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
 	f.releases = append(f.releases, release)
 	if f.sequence != nil {
 		*f.sequence = append(*f.sequence, "release:"+release.SessionID)
@@ -306,6 +342,7 @@ func (f *fakeSpawnLeaseReleaser) ReleaseSession(
 }
 
 type recordingSpawnHooks struct {
+	mu            sync.Mutex
 	ttlExpired    []hookspkg.SpawnTTLExpiredPayload
 	parentStopped []hookspkg.SpawnParentStoppedPayload
 	reaped        []hookspkg.SpawnReapedPayload
@@ -329,6 +366,8 @@ func (h *recordingSpawnHooks) DispatchSpawnParentStopped(
 	_ context.Context,
 	payload hookspkg.SpawnParentStoppedPayload,
 ) (hookspkg.SpawnParentStoppedPayload, error) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
 	h.parentStopped = append(h.parentStopped, payload)
 	return payload, nil
 }
@@ -337,6 +376,8 @@ func (h *recordingSpawnHooks) DispatchSpawnTTLExpired(
 	_ context.Context,
 	payload hookspkg.SpawnTTLExpiredPayload,
 ) (hookspkg.SpawnTTLExpiredPayload, error) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
 	h.ttlExpired = append(h.ttlExpired, payload)
 	return payload, nil
 }
@@ -345,6 +386,8 @@ func (h *recordingSpawnHooks) DispatchSpawnReaped(
 	_ context.Context,
 	payload hookspkg.SpawnReapedPayload,
 ) (hookspkg.SpawnReapedPayload, error) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
 	h.reaped = append(h.reaped, payload)
 	return payload, nil
 }
@@ -732,6 +775,7 @@ func TestBootSpawnReaper(t *testing.T) {
 }
 
 type liveInventoryReaperManager struct {
+	mu sync.Mutex
 	*fakeSessionManager
 	live        []*session.Info
 	liveErr     error
@@ -751,6 +795,8 @@ func (m *liveInventoryReaperManager) ListAll(ctx context.Context) ([]*session.In
 }
 func (m *liveInventoryReaperManager) Status(ctx context.Context, id string) (*session.Info, error) {
 	if !slices.ContainsFunc(m.live, func(info *session.Info) bool { return info.ID == id }) {
+		m.mu.Lock()
+		defer m.mu.Unlock()
 		m.parentsRead++
 		if m.parentErr != nil && (m.unreadable == "" || m.unreadable == id) {
 			return nil, m.parentErr
@@ -886,4 +932,21 @@ func (m *conditionalStopReaperManager) StopIfParentStopped(
 		*m.sequence = append(*m.sequence, "stopped:"+id)
 	}
 	return m.outcome, m.stopErr
+}
+
+type blockingSweepManager struct {
+	*fakeSessionManager
+	entered, release chan struct{}
+}
+
+func (m *blockingSweepManager) StopIfParentStopped(
+	_ context.Context,
+	_ string,
+	_ string,
+	committed func(),
+) (session.ParentStopOutcome, error) {
+	m.entered <- struct{}{}
+	<-m.release
+	committed()
+	return session.ParentStopCommitted, nil
 }

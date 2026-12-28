@@ -1,5 +1,9 @@
 import * as m from "@compozy/i18n/messages/composer";
 import { useLocale } from "@compozy/i18n/react";
+import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { sessionDescendantsOptions } from "../lib/query-options";
+import { isLiveChild } from "../lib/session-tree";
+import { reportActionError } from "../hooks/session-lifecycle-helpers";
 import { useState, type ReactNode, type Ref } from "react";
 import {
   Button,
@@ -183,14 +187,24 @@ export function SessionActionsMenu(props: SessionActionsMenuProps) {
   const { input, instance, computerId, canStop, remote } = props;
   const { session } = input;
   const [details, setDetails] = useState(false);
-  const [confirmStop, setConfirmStop] = useState(false);
-  if (!canStop && confirmStop) setConfirmStop(false);
+  const [childCount, setChildCount] = useState<number | null>(null);
+  if (!canStop && childCount !== null) setChildCount(null);
   const processes = sessionRunningProcesses(session);
   const StopIcon = input.isStopping ? Spinner : sessionMenuActions(locale).stop.icon;
-  const stop = () => {
-    if (input.hasLiveGoal !== false || processes > 0) setConfirmStop(true);
-    else input.onStop();
-  };
+  const client = useQueryClient();
+  const children = useMutation({
+    mutationFn: () =>
+      client.fetchQuery({ ...sessionDescendantsOptions(session, computerId), retry: false }),
+    onError: error => reportActionError("stop", error, locale),
+  });
+  const stop = () =>
+    children.mutate(undefined, {
+      onSuccess: rows => {
+        const count = rows.filter(isLiveChild).length + (input.sideChatsControl?.runningCount ?? 0);
+        if (input.hasLiveGoal !== false || processes > 0 || count > 0) setChildCount(count);
+        else input.onStop();
+      },
+    });
   return (
     <>
       <DropdownMenu>
@@ -214,7 +228,7 @@ export function SessionActionsMenu(props: SessionActionsMenuProps) {
               <DropdownMenuSeparator />
               <DropdownMenuItem
                 data-testid="stop-button"
-                disabled={input.isStopping || input.isUnarchiving}
+                disabled={children.isPending || input.isStopping || input.isUnarchiving}
                 onClick={stop}
               >
                 <StopIcon aria-hidden />
@@ -227,10 +241,13 @@ export function SessionActionsMenu(props: SessionActionsMenuProps) {
       <Sheet open={details} onOpenChange={setDetails}>
         <SessionDetails {...props} />
       </Sheet>
-      {canStop && (
+      {canStop && childCount !== null && (
         <SessionStopDialog
-          open={confirmStop}
-          onOpenChange={setConfirmStop}
+          open
+          childCount={childCount}
+          onOpenChange={open => {
+            if (!open) setChildCount(null);
+          }}
           hasLiveGoal={input.hasLiveGoal}
           runningProcesses={processes}
           processPorts={sessionProcessPorts(session)}

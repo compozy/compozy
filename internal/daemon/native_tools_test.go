@@ -901,6 +901,7 @@ type nativeNotificationSessionManager struct {
 }
 
 type nativeOrchestrationSessionManager struct {
+	treeTarget string
 	apitest.StubSessionManager
 	requestStopFn  func(context.Context, string, session.StopCause, string) error
 	awaitStoppedFn func(context.Context, string) (session.StopOutcome, error)
@@ -908,6 +909,10 @@ type nativeOrchestrationSessionManager struct {
 	spawnFn        func(context.Context, *session.SpawnOpts) (*session.Session, error)
 	spawnPromptFn  func(context.Context, session.SpawnPromptRequest) (session.SendPromptResult, error)
 	spawnWsFn      func(context.Context, string, string) (string, error)
+}
+
+func (m *nativeOrchestrationSessionManager) RequestStopDescendants(_ context.Context, workspace, id string) {
+	m.treeTarget = workspace + "/" + id
 }
 
 func (m *nativeOrchestrationSessionManager) ResolveSpawnWorkspace(
@@ -2232,7 +2237,7 @@ func TestDaemonNativeTools(t *testing.T) {
 				`{"agent_name":"researcher","provider":"codex","model":"gpt-test","reasoning_effort":"high","speed":"fast","acp_options":[{"id":"context","value_id":"1m"},{"id":"thinking","bool_value":true}],"ttl_seconds":3600,"notify_creator":false}`,
 				`"session_id":"sess-child"`,
 			},
-			{toolspkg.ToolIDSessionStop, `{"session_id":"sess-target","wait":false}`, `"status":"stopping"`},
+			{toolspkg.ToolIDSessionStop, `{"session_id":"sess-target","wait":false,"include_children":true}`, `"status":"stopping"`},
 			{toolspkg.ToolIDSessionStop, `{"session_id":"sess-target","wait":true}`, `"verified":true`},
 			{
 				toolspkg.ToolIDSessionApprove,
@@ -2257,6 +2262,9 @@ func TestDaemonNativeTools(t *testing.T) {
 			if !bytes.Contains(result.Structured, []byte(call.want)) {
 				t.Fatalf("Registry.Call(%s) result = %s, want %s", call.id, result.Structured, call.want)
 			}
+		}
+		if manager.treeTarget != workspaceID+"/"+targetID {
+			t.Fatalf("tree target=%q", manager.treeTarget)
 		}
 		if stopRequests != 2 || stopWaits != 1 {
 			t.Fatalf("stop acceptance/wait calls = %d/%d", stopRequests, stopWaits)

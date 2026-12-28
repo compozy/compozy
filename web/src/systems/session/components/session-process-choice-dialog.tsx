@@ -1,3 +1,4 @@
+import * as transcript from "@compozy/i18n/messages/transcript";
 import * as m from "@compozy/i18n/messages/session_dialogs";
 import { useLocale } from "@compozy/i18n/react";
 import { Archive, Square, Trash2 } from "@compozy/ui/icons";
@@ -7,6 +8,7 @@ import { ConfirmDialog } from "@compozy/ui";
 import type { SessionProcessPolicy } from "../adapters/session-processes-api";
 import type { SessionChildrenChoice } from "../lib/session-tree";
 import { sessionArchiveChildrenCopy } from "../lib/session-tree";
+import { SessionStopDialog } from "./session-primary-action";
 import { SessionChildrenCheckbox } from "./session-children-checkbox";
 import {
   processPortsSentence,
@@ -29,7 +31,7 @@ export interface SessionProcessChoiceDialogProps {
   childSessions?: SessionChildrenChoice;
   onOpenChange: (open: boolean) => void;
   /** `processes` is absent when none run and the dialog only asked about children. */
-  onChoose: (processes?: SessionProcessPolicy) => void;
+  onChoose: (processes?: SessionProcessPolicy, includeChildren?: boolean) => void;
 }
 
 const ACTION_ICONS = { stop: Square, archive: Archive, delete: Trash2 } as const;
@@ -54,6 +56,35 @@ export function SessionProcessChoiceDialog({
 }: SessionProcessChoiceDialogProps) {
   const locale = useLocale();
 
+  if (action === "stop" && childSessions && !childSessions.pending) {
+    return (
+      <SessionStopDialog
+        open={open}
+        onOpenChange={onOpenChange}
+        childCount={childSessions.count}
+        sessionCount={sessionCount}
+        runningProcesses={processCount}
+        processPorts={ports}
+        onStop={onChoose}
+      />
+    );
+  }
+  if (action === "stop" && childSessions?.pending) {
+    return (
+      <ConfirmDialog
+        open={open}
+        onOpenChange={onOpenChange}
+        title={transcript.transcript_stop_this_session({}, { locale })}
+        description={transcript.transcript_couldnt_read_child_sessions({}, { locale })}
+        confirmLabel={m.session_dialogs_try_again({}, { locale })}
+        cancelLabel={m.session_dialogs_cancel({}, { locale })}
+        isPending={!childSessions.onRetryRead}
+        onConfirm={() => childSessions.onRetryRead?.()}
+        icon={Square}
+        tone="warning"
+      />
+    );
+  }
   const childrenBody = childSessions ? (
     <SessionChildrenCheckbox action="archive" choice={childSessions} disabled={pending} />
   ) : undefined;

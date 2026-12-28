@@ -6155,6 +6155,7 @@ export interface SessionsAnnotateResult {
 }
 
 export interface SessionAnnotationPending {
+  credentials?: number;
   questions: number;
   approvals: number;
 }

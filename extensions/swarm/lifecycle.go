@@ -326,7 +326,7 @@ func stopCatalogMembers(ctx context.Context, c call, result stopResult, members 
 	}
 	var stopErr error
 	stopMember := func(ctx context.Context, m lifecycleMember) (stopMemberResult, error) {
-		return stopWorkingMember(ctx, c, m, catalog[m.sessionID])
+		return stopMemberSession(ctx, c, m, catalog[m.sessionID], true)
 	}
 	for _, outcome := range stopMemberBatch(ctx, c.db.limits(), available, stopMember) {
 		stopErr = errors.Join(stopErr, outcome.err)
@@ -392,18 +392,20 @@ func stopMember(ctx context.Context, c call, in memberInput) (stopMemberResult, 
 	if err != nil {
 		return stopMemberResult{}, err
 	}
-	result, err := stopWorkingMember(ctx, c, m, catalog[m.sessionID])
+	result, err := stopMemberSession(ctx, c, m, catalog[m.sessionID], false)
 	if err == nil && result.Stopped {
 		err = recordStopCaller(ctx, c.db, a, result.Name)
 	}
 	return result, err
 }
 
-func stopWorkingMember(
-	ctx context.Context, c call, m lifecycleMember, row contracts.AnnotatedSessionSummary,
+func stopMemberSession(
+	ctx context.Context, c call, m lifecycleMember, row contracts.AnnotatedSessionSummary, wholeSwarm bool,
 ) (stopMemberResult, error) {
 	r := stopMemberResult{Name: m.name, Activity: firstNonempty(activity(row), activityStopped)}
-	if row.Archived || (row.Activity != activityWorking && (row.Turn == nil || row.Turn.State != turnStateRunning)) {
+	working := row.Activity == activityWorking || (row.Turn != nil && row.Turn.State == turnStateRunning)
+	live := row.State == "active" || row.State == "starting" || row.State == "stopping"
+	if row.Archived || row.State == "stopped" || (!working && !(wholeSwarm && live)) {
 		return r, nil
 	}
 	var reply struct{}

@@ -192,6 +192,7 @@ describe("session page controls store", () => {
       [snapshot] = store.transition(snapshot, { type: "stopSucceeded", requestId });
       expect(snapshot.context.stop.phase).toBe("stopping");
 
+      expect(snapshot.context.stoppedTurn).toBe("turn-1");
       // Running with no turn identity is unknown, not a replacement: the guard holds.
       const [unknownTurn] = store.transition(snapshot, {
         type: "lifecycleObserved",
@@ -209,6 +210,7 @@ describe("session page controls store", () => {
         turnId: "turn-2",
       });
       expect(rebound.context.stop.phase).toBe("idle");
+      expect(rebound.context.stoppedTurn).toBeNull();
 
       // When the daemon already read idle before the acknowledgement, acceptance settles at once.
       let early = store.getInitialSnapshot();

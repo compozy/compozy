@@ -1198,12 +1198,12 @@ describe("stopSession", () => {
     };
     mockJsonResponse(unverified);
 
-    await expect(stopSession(WORKSPACE_ID, "sess-001", "studio", { wait: true })).resolves.toEqual(
-      unverified
-    );
+    await expect(
+      stopSession(WORKSPACE_ID, "sess-001", "studio", { wait: true, includeChildren: true })
+    ).resolves.toEqual(unverified);
 
     await expectFetchRequest({
-      body: { wait: true },
+      body: { wait: true, include_children: true },
       method: "POST",
       path: "/api/workspaces/ws_alpha/sessions/sess-001/stop?profile=studio",
     });
