@@ -19,17 +19,17 @@ type restartRequest struct {
 
 type restartIntent struct {
 	restartResult
-	id, started                                    int64
-	epoch, step                                    int
-	swarmID, caller, child, state, cleanup, prompt string
-	agent, worktreeID, path                        string
-	input                                          restartRequest
-	runtime                                        *contracts.PromptRuntimeSelectionPayload
-	noChild                                        bool
+	id, started                                         int64
+	epoch, step                                         int
+	swarmID, caller, key, child, state, cleanup, prompt string
+	agent, worktreeID, path                             string
+	input                                               restartRequest
+	runtime                                             *contracts.PromptRuntimeSelectionPayload
+	noChild, background                                 bool
 }
 
 func loadRestart(ctx context.Context, q rowQuery, id, caller, key string) (restartIntent, error) {
-	r := restartIntent{swarmID: id, caller: caller}
+	r := restartIntent{swarmID: id, caller: caller, key: key}
 	var input, runtime, checkout, result string
 	err := q.QueryRowContext(ctx, `SELECT r.id, r.member_name, r.state, r.step, r.epoch, r.started_ms, r.child_name,
 		r.previous_session_id, COALESCE(r.session_id, ''), COALESCE(r.brief_seq, 0), COALESCE(r.prompt_text, ''),
@@ -38,12 +38,13 @@ func loadRestart(ctx context.Context, q rowQuery, id, caller, key string) (resta
 		COALESCE(json_extract(m.request_json, '$.agent'), 'swarm-member')
 		FROM member_restarts r JOIN members m ON m.swarm_id = r.swarm_id AND m.name = r.member_name
 		WHERE r.swarm_id = ? AND r.requested_by = ? AND r.request_id = ?`, id, caller, key).
-		Scan(&r.id, &r.Name, &r.state, &r.step, &r.epoch, &r.started, &r.child, &r.PreviousSessionID, &r.SessionID, &r.BriefSeq,
+		Scan(&r.id, &r.Name, &r.state, &r.step, &r.epoch, &r.started, &r.child,
+			&r.PreviousSessionID, &r.SessionID, &r.BriefSeq,
 			&r.prompt, &r.cleanup, &input, &runtime, &checkout, &result, &r.Restarts, &r.worktreeID, &r.path, &r.agent)
 	if err != nil {
 		return r, err
 	}
-	if r.state == "done" {
+	if r.state == restartDone {
 		var saved restartResult
 		err = json.Unmarshal([]byte(result), &saved)
 		r.restartResult = saved
@@ -56,13 +57,14 @@ func loadRestart(ctx context.Context, q rowQuery, id, caller, key string) (resta
 
 func reserveRestart(ctx context.Context, c call, a actor, in restartInput) (restartIntent, error) {
 	r := restartIntent{
+		Name:    in.Name,
 		swarmID: a.swarmID,
 		caller:  a.name,
+		key:     a.addKey(in.RequestID),
 		step:    restartReserved,
-		state:   "running",
+		state:   restartRunning,
 		started: time.Now().UnixMilli(),
 	}
-	r.Name = in.Name
 	m, err := readLifecycleMember(ctx, c.db, r.swarmID, in.Name)
 	if errors.Is(err, sql.ErrNoRows) {
 		return r, invalid(fieldName, "use a member name from the swarm roster")
@@ -76,7 +78,8 @@ func reserveRestart(ctx context.Context, c call, a actor, in restartInput) (rest
 	}
 	r.PreviousSessionID, r.worktreeID, r.path = m.sessionID, m.worktreeID, m.path
 	var title string
-	err = c.db.QueryRowContext(ctx, `SELECT s.epoch, m.assignment_title, COALESCE(json_extract(m.request_json, '$.agent'), 'swarm-member')
+	err = c.db.QueryRowContext(ctx, `SELECT s.epoch, m.assignment_title,
+		COALESCE(json_extract(m.request_json, '$.agent'), 'swarm-member')
 		FROM members m JOIN swarms s ON s.id = m.swarm_id WHERE m.swarm_id = ? AND m.name = ?`, r.swarmID, in.Name).
 		Scan(&r.epoch, &title, &r.agent)
 	if err != nil {
@@ -97,19 +100,24 @@ func reserveRestart(ctx context.Context, c call, a actor, in restartInput) (rest
 	if err := r.checkCheckout(ctx, c, m); err != nil {
 		return r, err
 	}
+	err = r.reserve(ctx, c.db, a)
+	return r, err
+}
+
+func (r *restartIntent) reserve(ctx context.Context, db *swarmStore, a actor) error {
 	input, err := json.Marshal(r.input)
 	if err != nil {
-		return r, err
+		return err
 	}
 	runtime, err := json.Marshal(r.runtime)
 	if err != nil {
-		return r, err
+		return err
 	}
 	checkout, err := json.Marshal(r.Worktree)
 	if err != nil {
-		return r, err
+		return err
 	}
-	err = c.db.write(ctx, func(tx *sql.Tx) error {
+	return db.write(ctx, func(tx *sql.Tx) error {
 		if err := a.checkSession(ctx, tx); err != nil {
 			return err
 		}
@@ -126,7 +134,7 @@ func reserveRestart(ctx context.Context, c call, a actor, in restartInput) (rest
 			r.swarmID,
 			r.Name,
 			a.name,
-			in.RequestID,
+			r.key,
 			string(input),
 			string(runtime),
 			r.epoch,
@@ -136,7 +144,6 @@ func reserveRestart(ctx context.Context, c call, a actor, in restartInput) (rest
 		).
 			Scan(&r.id, &r.child)
 	})
-	return r, err
 }
 
 func (r *restartIntent) checkFence(ctx context.Context, q rowQuery) error {
@@ -167,7 +174,7 @@ func (r *restartIntent) checkFence(ctx context.Context, q rowQuery) error {
 		return failure(
 			"member_has_helpers",
 			fmt.Sprintf("Retire the helpers of %s before you restart it: %s.", r.Name, helpers),
-			details{"helpers": strings.Split(helpers, ", ")},
+			details{fieldHelpers: strings.Split(helpers, ", ")},
 		)
 	}
 	return nil
@@ -182,10 +189,10 @@ func switchRestart(ctx context.Context, db *swarmStore, r *restartIntent, baseli
 		seq, err := appendMessage(ctx, tx, r.swarmID, messageDraft{
 			author:    r.caller,
 			role:      role,
-			kind:      "brief",
+			kind:      kindBrief,
 			body:      r.input.Brief,
 			mention:   r.Name,
-			requestID: "restart:" + r.input.RequestID,
+			requestID: "restart:" + r.key,
 		})
 		if err != nil {
 			return err
@@ -215,17 +222,20 @@ func switchRestart(ctx context.Context, db *swarmStore, r *restartIntent, baseli
 		FROM members m JOIN messages next ON next.swarm_id = m.swarm_id AND next.seq = ?1
 		LEFT JOIN messages prior ON prior.swarm_id = m.swarm_id AND prior.seq = m.brief_seq
 		WHERE r.id = ?3 AND r.step = 3 AND r.state = 'running' AND m.swarm_id = r.swarm_id
-		AND m.name = r.member_name AND m.session_id = r.previous_session_id RETURNING id`, seq, r.prompt, r.id).Scan(&switched)
+		AND m.name = r.member_name AND m.session_id = r.previous_session_id
+		RETURNING id`, seq, r.prompt, r.id).Scan(&switched)
 		if err != nil {
 			return err
 		}
+		// A finish can mark the member for retirement while the durable stop decision still needs a switch.
 		err = tx.QueryRowContext(ctx, `UPDATE members SET session_id = ?, restarts = restarts+1,
 		brief_seq = ?, assignment_title = ?, runtime_json = (SELECT runtime_json FROM member_restarts WHERE id = ?),
 		assignment_state = 'open', done_summary_seq = NULL, read_seq = ?, events_cursor = 0, latest_turn_id = NULL,
 		last_stop_seq = 0, operator_stopped = 0, stopped_by = NULL, last_provider_error = NULL, activity = 'standing_by',
 		pending_questions = 0, pending_approvals = 0, pending_credentials = 0, attention_seen = 0, attention_acknowledged = 0,
 		usage_baseline_tokens = ?, usage_baseline_cost = ?, usage_baseline_currency = ?
-		WHERE swarm_id = ? AND name = ? AND session_id = ? AND state = 'live' RETURNING restarts`,
+		WHERE swarm_id = ? AND name = ? AND session_id = ?
+		AND (state = 'live' OR (state = 'retiring' AND finish_member = 1)) RETURNING restarts`,
 			r.SessionID, seq, r.input.Assignment, r.id, cursor, baseline.tokens, baseline.cost, baseline.currency,
 			r.swarmID, r.Name, r.PreviousSessionID).Scan(&r.Restarts)
 		if err != nil {

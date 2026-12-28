@@ -131,7 +131,7 @@ func (p *provider) reconcileSwarm(
 		return p.recoverStart(ctx, c, s, catalog[s.lead], now)
 	}
 	if s.state == stateFinished {
-		return reconcileKeptWorktrees(ctx, c, s.id, catalog)
+		return errors.Join(reconcileRestarts(ctx, c, s.id, now), reconcileKeptWorktrees(ctx, c, s.id, catalog))
 	}
 	usage, usageErr := readSwarmUsage(ctx, c, s.id)
 	lead := catalog[s.lead]
@@ -149,9 +149,9 @@ func (p *provider) reconcileSwarm(
 		_, err := finishSwarm(ctx, c, s.id, finishInput{Summary: *s.summary})
 		return err
 	}
-	var fenceErr error
+	fenceErr := reconcileRestarts(ctx, c, s.id, now)
 	if s.state == statePaused {
-		fenceErr = takeBackQueuedWakes(ctx, c, s.id)
+		fenceErr = errors.Join(fenceErr, takeBackQueuedWakes(ctx, c, s.id))
 	}
 	if !isSwarmLead(s.id, lead.Annotation) {
 		return fenceErr

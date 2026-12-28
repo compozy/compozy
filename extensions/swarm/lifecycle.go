@@ -274,25 +274,28 @@ func stop(ctx context.Context, c call, in controlInput) (stopResult, error) {
 		return stopResult{}, err
 	}
 	defer release()
-	members, err := prepareSwarmStop(ctx, c.db, a.swarmID)
+	members, settleErr, err := prepareSwarmStop(ctx, c, a.swarmID)
 	if err != nil {
-		return stopResult{}, err
+		return stopResult{}, errors.Join(settleErr, err)
 	}
 	fenceErr := takeBackQueuedWakes(ctx, c, a.swarmID)
 	stopped, err := stopWorkingMembers(ctx, c, a.swarmID, members)
-	return stopped, errors.Join(fenceErr, err, recordStopCaller(ctx, c.db, a, stopped.Stopped...))
+	return stopped, errors.Join(settleErr, fenceErr, err, recordStopCaller(ctx, c.db, a, stopped.Stopped...))
 }
 
-func prepareSwarmStop(ctx context.Context, db *swarmStore, id string) ([]lifecycleMember, error) {
+func prepareSwarmStop(ctx context.Context, c call, id string) (members []lifecycleMember, settleErr, err error) {
+	db := c.db
 	unlock, err := db.lockLifecycle(ctx, id)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	defer unlock()
+	_, settleErr = settleRestart(ctx, c, id, "", false)
 	if err := recordSwarmPause(ctx, db, id, pauseStopped, nil); err != nil {
-		return nil, err
+		return nil, settleErr, err
 	}
-	return lifecycleMembers(ctx, db, id, "", stateAdding, stateRetiring)
+	members, err = lifecycleMembers(ctx, db, id, "", stateAdding, stateRetiring)
+	return members, settleErr, err
 }
 
 func stopWorkingMembers(ctx context.Context, c call, id string, members []lifecycleMember) (stopResult, error) {
@@ -388,11 +391,20 @@ func stopMember(ctx context.Context, c call, in memberInput) (stopMemberResult, 
 	if err != nil {
 		return stopMemberResult{}, err
 	}
+	accepted, err := settleRestart(ctx, c, a.swarmID, m.name, false)
+	if err != nil {
+		return stopMemberResult{}, err
+	}
+	m, err = liveControlTarget(ctx, c.db, a, in.Name)
+	if err != nil {
+		return stopMemberResult{}, err
+	}
 	catalog, err := annotatedSessions(ctx, c, a.swarmID)
 	if err != nil {
 		return stopMemberResult{}, err
 	}
-	result, err := stopMemberSession(ctx, c, m, catalog[m.sessionID], false)
+	// An accepted prompt can still be queued on an idle session.
+	result, err := stopMemberSession(ctx, c, m, catalog[m.sessionID], accepted)
 	if err == nil && result.Stopped {
 		err = recordStopCaller(ctx, c.db, a, result.Name)
 	}
@@ -400,12 +412,12 @@ func stopMember(ctx context.Context, c call, in memberInput) (stopMemberResult, 
 }
 
 func stopMemberSession(
-	ctx context.Context, c call, m lifecycleMember, row contracts.AnnotatedSessionSummary, wholeSwarm bool,
+	ctx context.Context, c call, m lifecycleMember, row contracts.AnnotatedSessionSummary, includeIdle bool,
 ) (stopMemberResult, error) {
 	r := stopMemberResult{Name: m.name, Activity: firstNonempty(activity(row), activityStopped)}
 	working := row.Activity == activityWorking || (row.Turn != nil && row.Turn.State == turnStateRunning)
 	live := row.State == "active" || row.State == stateStarting || row.State == "stopping"
-	if row.Archived || row.State == "stopped" || (!working && (!wholeSwarm || !live)) {
+	if row.Archived || row.State == "stopped" || (!working && (!includeIdle || !live)) {
 		return r, nil
 	}
 	var reply struct{}

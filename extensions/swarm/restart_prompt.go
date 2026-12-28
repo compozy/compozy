@@ -194,24 +194,10 @@ func deliverRestart(ctx context.Context, c call, r *restartIntent, invocation st
 }
 
 func completeRestart(ctx context.Context, db *swarmStore, r *restartIntent, w wakeSettlement) error {
-	r.Warnings = cleanupWarnings(r.cleanup)
-	r.MessageSent = w.state == promptAdmitted
+	r.setDeliveryResult(w)
 	delivery := w.state
 	if r.MessageSent {
 		delivery = "sent"
-		r.Next = fmt.Sprintf(
-			"Swarm restarted %s with brief #%d. Its earlier session is archived. "+
-				"End your turn and wait for its report. Do not poll.",
-			r.Name,
-			r.BriefSeq,
-		)
-	} else {
-		r.Next = fmt.Sprintf(
-			"Swarm restarted %s, but did not send its first message: %s. Mention it to start. Its brief #%d is unread.",
-			r.Name,
-			w.reason,
-			r.BriefSeq,
-		)
 	}
 	result, err := json.Marshal(r.restartResult)
 	if err != nil {
@@ -246,10 +232,21 @@ func completeRestart(ctx context.Context, db *swarmStore, r *restartIntent, w wa
 			string(result),
 			r.id,
 		)
-		return err
+		if err != nil {
+			return err
+		}
+		if w.reason == wakeRefusalStopped {
+			if err := restartStopNotice(ctx, tx, r); err != nil {
+				return err
+			}
+		}
+		if r.background {
+			return restartNotice(ctx, tx, r, true)
+		}
+		return nil
 	})
 	if err == nil {
-		r.step, r.state = 6, "done"
+		r.step, r.state = 6, restartDone
 		slog.InfoContext(
 			ctx,
 			"swarm member restarted",
@@ -268,4 +265,25 @@ func completeRestart(ctx context.Context, db *swarmStore, r *restartIntent, w wa
 		)
 	}
 	return err
+}
+
+func (r *restartIntent) setDeliveryResult(w wakeSettlement) {
+	r.Warnings = cleanupWarnings(r.cleanup)
+	r.MessageSent = w.state == promptAdmitted
+
+	if r.MessageSent {
+		r.Next = fmt.Sprintf(
+			"Swarm restarted %s with brief #%d. Its earlier session is archived. "+
+				"End your turn and wait for its report. Do not poll.",
+			r.Name,
+			r.BriefSeq,
+		)
+	} else {
+		r.Next = fmt.Sprintf(
+			"Swarm restarted %s, but did not send its first message: %s. Mention it to start. Its brief #%d is unread.",
+			r.Name,
+			w.reason,
+			r.BriefSeq,
+		)
+	}
 }

@@ -21,8 +21,16 @@ const (
 	restartSwitched
 	restartClosed
 )
+const (
+	restartRunning = "running"
+	restartFailed  = "failed"
+	restartDone    = "done"
+)
+
 const restartTimeout = 2 * time.Minute
 const restartAuthority = "the lead for a member, or the member that added this helper"
+
+var errRestartDeadline = errors.New("swarm: restart time limit reached")
 
 type restartInput struct {
 	Name       string                                   `json:"name"`
@@ -51,7 +59,7 @@ type restartWorktree struct {
 }
 
 func (p *provider) restart(ctx context.Context, c call, in restartInput) (restartResult, error) {
-	ctx, cancel := context.WithTimeout(ctx, restartTimeout)
+	ctx, cancel := context.WithTimeoutCause(ctx, restartTimeout, errRestartDeadline)
 	defer cancel()
 	result, err := restartMember(ctx, c, in)
 	if errors.Is(err, context.DeadlineExceeded) {
@@ -75,12 +83,13 @@ func restartMember(ctx context.Context, c call, in restartInput) (restartResult,
 	if err := validateRestart(in); err != nil {
 		return restartResult{}, err
 	}
-	unlock, err := lockRestartTarget(ctx, c, a, in.Name, in.RequestID)
+	key := a.addKey(in.RequestID)
+	unlock, err := lockRestartTarget(ctx, c, a, in.Name, key)
 	if err != nil {
 		return restartResult{}, err
 	}
 	defer unlock()
-	r, err := loadRestart(ctx, c.db, a.swarmID, a.name, in.RequestID)
+	r, err := loadRestart(ctx, c.db, a.swarmID, a.name, key)
 	fresh := errors.Is(err, sql.ErrNoRows)
 	if fresh {
 		r, err = reserveRestart(ctx, c, a, in)
@@ -89,9 +98,9 @@ func restartMember(ctx context.Context, c call, in restartInput) (restartResult,
 		return restartResult{}, err
 	}
 	switch r.state {
-	case "done":
+	case restartDone:
 		return r.restartResult, nil
-	case "failed":
+	case restartFailed:
 		return restartResult{}, r.interrupted()
 	}
 	if r.step < restartStopping {
@@ -217,6 +226,8 @@ func prepareRestart(ctx context.Context, c call, r *restartIntent) error {
 		})
 	}
 	if err != nil {
+		// Only a disconnected caller needs the lead notice. A local timeout still returns an error to the caller.
+		r.background = ctx.Err() != nil && !errors.Is(context.Cause(ctx), errRestartDeadline)
 		cleanup, stop := context.WithTimeout(context.WithoutCancel(ctx), wakeHostTimeout)
 		defer stop()
 		return errors.Join(err, cancelRestart(cleanup, c, r))
@@ -302,18 +313,30 @@ func createRestartChild(ctx context.Context, c call, r *restartIntent) error {
 
 // cancelRestart requires both locks. A failed archive remains eligible for repair.
 func cancelRestart(ctx context.Context, c call, r *restartIntent) error {
-	res, err := c.db.ExecContext(
-		ctx,
-		`UPDATE member_restarts SET state = 'failed', failure_code = 'restart_interrupted',
-		child_archived = ?, session_id = NULLIF(?, ''), prompt_text = NULL WHERE id = ? AND state = 'running' AND step<3`,
-		r.noChild,
-		r.SessionID,
-		r.id,
-	)
-	if err != nil {
-		return err
-	}
-	if n, err := res.RowsAffected(); err != nil || n == 0 {
+	var changed bool
+	err := c.db.write(ctx, func(tx *sql.Tx) error {
+		res, err := tx.ExecContext(
+			ctx,
+			`UPDATE member_restarts SET state = 'failed', failure_code = 'restart_interrupted',
+			child_archived = ?, session_id = NULLIF(?, ''), prompt_text = NULL WHERE id = ? AND state = 'running' AND step<3`,
+			r.noChild,
+			r.SessionID,
+			r.id,
+		)
+		if err != nil {
+			return err
+		}
+		n, err := res.RowsAffected()
+		if err != nil || n == 0 {
+			return err
+		}
+		changed = true
+		if r.background {
+			return restartNotice(ctx, tx, r, false)
+		}
+		return nil
+	})
+	if err != nil || !changed {
 		return err
 	}
 	slog.WarnContext(ctx, "swarm member restart canceled", "swarm_id", r.swarmID, "member", r.Name, "step", r.step)
@@ -334,6 +357,10 @@ func archiveRestartChild(ctx context.Context, c call, r *restartIntent) error {
 			if row.CreatedByExtension && row.Annotation.Name == r.child && row.Annotation.Kind == roleMember &&
 				row.Annotation.Key == r.swarmID {
 				r.SessionID = row.ID
+				if _, err := c.db.ExecContext(ctx, `UPDATE member_restarts SET session_id=?, child_archived=0
+					WHERE id=? AND state='failed'`, row.ID, r.id); err != nil {
+					return err
+				}
 				break
 			}
 		}
@@ -342,7 +369,7 @@ func archiveRestartChild(ctx context.Context, c call, r *restartIntent) error {
 		if r.SessionID == r.PreviousSessionID {
 			return errors.New("swarm: the previous session cannot be the replacement")
 		}
-		if _, err := archiveMemberSession(ctx, c, r.SessionID); err != nil && !isMissingWakeSession(err) {
+		if _, err := archiveRestartSession(ctx, c, r.SessionID); err != nil && !isMissingWakeSession(err) {
 			return err
 		}
 	}
@@ -382,7 +409,7 @@ func closePreviousSession(ctx context.Context, c call, r *restartIntent) error {
 	if r.step != restartSwitched {
 		return nil
 	}
-	reason, err := archiveMemberSession(ctx, c, r.PreviousSessionID)
+	reason, err := archiveRestartSession(ctx, c, r.PreviousSessionID)
 	if err != nil && !isMissingWakeSession(err) {
 		if ctx.Err() != nil {
 			return ctx.Err()

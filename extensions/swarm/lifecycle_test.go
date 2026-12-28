@@ -1273,6 +1273,7 @@ func TestMemberRestart(t *testing.T) {
 	t.Run("Should detect a switch during the checkout read [UT-008 UT-009]", testRestartDuringCheckout)
 	t.Run("Should preserve unread mentions across two switches [UT-011]", testRestartMentions)
 	t.Run("Should scope post, done and helper IDs to the current session [UT-019]", testRestartRequests)
+	t.Run("Should expose only the caller ID during helper recovery [UT-019]", testRestartHelperConflict)
 	t.Run("Should recover the helper admission of the new session [UT-019]", testRestartHelperRecovery)
 	t.Run("Should keep admitted work after provider failure [UT-020]", testRestartProviderError)
 	t.Run("Should include usage from the interrupted turn in the limit and final total [UT-021]", testRestartUsage)
@@ -1632,6 +1633,7 @@ func TestRestartFailures(t *testing.T) {
 			t.Parallel()
 			p, c, h, in := restartFixture(t, checkoutOwn)
 			h.sessionActivities = map[string]string{"sess-stream": activityWorking}
+			systemMessages := number(t, c.db, "SELECT COUNT(*) FROM messages WHERE kind='system'")
 			want := code
 			if code == "read" {
 				want = "checkout_unavailable"
@@ -1643,6 +1645,10 @@ func TestRestartFailures(t *testing.T) {
 			}
 			_, err := p.restart(t.Context(), c, in)
 			wantCode(t, err, want)
+			if number(t, c.db, "SELECT COUNT(*) FROM messages WHERE kind='system'") != systemMessages ||
+				number(t, c.db, "SELECT COUNT(*) FROM provider_notice_events") != 0 {
+				t.Fatal("a live caller received an interruption notice")
+			}
 			if code != "read" {
 				_, err = p.restart(t.Context(), c, in)
 				wantCode(t, err, "restart_interrupted")
@@ -1656,6 +1662,39 @@ func TestRestartFailures(t *testing.T) {
 			}
 		})
 	}
+	t.Run("Should notify the lead when the caller disconnects before the stop decision", func(t *testing.T) {
+		t.Parallel()
+		p, c, h, in := restartFixture(t, checkoutShared)
+		ctx, cancel := context.WithCancel(t.Context())
+		defer cancel()
+		h.onCreate = cancel
+		if _, err := p.restart(ctx, c, in); !errors.Is(err, context.Canceled) {
+			t.Fatal(err)
+		}
+		now := time.Now()
+		requireReconciliation(t, p, c, now)
+		requireReconciliation(t, p, c, now.Add(2*time.Minute))
+		assertRestartNotice(
+			t,
+			c,
+			h,
+			"Swarm canceled the restart of stream, because it was interrupted. stream continues in its present session.",
+		)
+	})
+	t.Run("Should return an expired step deadline to the live caller without a notice", func(t *testing.T) {
+		t.Parallel()
+		p, c, _, in, _ := interruptedRestart(t, 2, true)
+		applySQL(t, c.db, "UPDATE member_restarts SET started_ms=0")
+		_, err := p.restart(t.Context(), c, in)
+		wantCode(t, err, "restart_timeout")
+		assertNoRestartCancellation(t, c)
+	})
+	runRestartCleanupFailures(t)
+	runRestartDeliveryFailures(t)
+}
+
+func runRestartCleanupFailures(t *testing.T) {
+	t.Helper()
 	t.Run("Should recover a lost create reply by name and never reuse that name", func(t *testing.T) {
 		t.Parallel()
 		p, c, h, in := restartFixture(t, checkoutShared)
@@ -1699,6 +1738,10 @@ func TestRestartFailures(t *testing.T) {
 			t.Fatal("lost the child or changed the old session")
 		}
 	})
+}
+
+func runRestartDeliveryFailures(t *testing.T) {
+	t.Helper()
 	t.Run("Should resume after archive failure and use the missing receipt policy", func(t *testing.T) {
 		t.Parallel()
 		p, c, h, in := restartFixture(t, checkoutShared)
@@ -1797,6 +1840,12 @@ func testRestartRequests(t *testing.T) {
 		child, err := p.add(ctx, caller, input)
 		if err != nil || child.Name != name {
 			t.Fatalf("helper = %+v, %v", child, err)
+		}
+		restart := restartInput{Name: name, Brief: "Review the helper work.", RequestID: key}
+		replacement := requireRestart(t, p, caller, restart)
+		if replacement.Name != name || replacement.PreviousSessionID != child.SessionID ||
+			requireRestart(t, p, caller, restart).SessionID != replacement.SessionID {
+			t.Fatalf("helper restart reused another session's receipt: %+v", replacement)
 		}
 		if _, err := retire(ctx, caller, retireInput{Name: name}); err != nil {
 			t.Fatal(err)
@@ -2039,5 +2088,47 @@ func testRestartCleanupWarning(t *testing.T) {
 	if err != nil || len(result.Warnings) != 1 || retired.Worktree.KeptReason != cleanupUnsupported ||
 		!slices.Equal(result.Warnings, retired.Warnings) {
 		t.Fatalf("warning = %+v, retirement = %+v, %v", result.Warnings, retired, err)
+	}
+}
+
+func testRestartHelperConflict(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	p, c, h, in := restartFixture(t, checkoutShared)
+	requireRestart(t, p, c, in)
+	parent := memberCall(c, "stream#1")
+	helper := addTestInput("tests")
+	helper.Workspace = checkoutShared
+	if _, err := p.add(ctx, parent, helper); err != nil {
+		t.Fatal(err)
+	}
+	in.Name, in.RequestID = helper.Name, "original"
+	h.failPrompt = true
+	if _, err := p.restart(ctx, parent, in); !errors.Is(err, errInterrupted) {
+		t.Fatal(err)
+	}
+	other := in
+	other.RequestID = "other"
+	_, err := p.restart(ctx, parent, other)
+	wantCode(t, err, "restart_in_progress")
+	rpc, ok := errors.AsType[*sdk.RPCError](err)
+	if !ok || !strings.Contains(err.Error(), `request_id "original"`) ||
+		strings.Contains(string(rpc.Data), "r1:original:") {
+		t.Fatalf("restart conflict exposed the journal key: %v", err)
+	}
+	h.onPromptStatus = func(q contracts.SessionPromptStatusParams) (contracts.SessionPromptStatusResult, error) {
+		if h.admitted[q.IdempotencyKey] {
+			return contracts.SessionPromptStatusResult{State: promptStateCompleted}, nil
+		}
+		return contracts.SessionPromptStatusResult{State: promptStateUnknown, ReceiptMissing: true}, nil
+	}
+	requireReconciliation(t, p, c, time.Now())
+	if number(t, c.db, `SELECT COUNT(*) FROM member_restarts r JOIN messages f
+		ON f.swarm_id=r.swarm_id AND f.seq=r.brief_seq WHERE r.member_name='tests' AND r.state='done'
+		AND f.request_id='restart:' || r.request_id AND length(r.request_id)>256`) != 1 {
+		t.Fatal("recovery did not preserve the helper request key")
+	}
+	if reply := requireRestart(t, p, parent, in); !reply.MessageSent || reply.SessionID != "sess-tests#1" {
+		t.Fatalf("reply = %+v", reply)
 	}
 }

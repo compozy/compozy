@@ -16,6 +16,7 @@ import (
 const (
 	fieldRuntime     = "runtime"
 	fieldLiveMembers = "live_members"
+	fieldHelpers     = "helpers"
 	fieldSpendTokens = "spend_tokens"
 	liveMembersLabel = "Live members"
 )

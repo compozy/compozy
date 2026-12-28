@@ -49,10 +49,14 @@ func reserveWake(
 	if source.role == roleOperator || source.selectedByOperator {
 		origin = extensionWakeOrigin
 	}
+	// A restart blocks the first attempt. The original invocation cannot reserve a sender for recovery.
 	var id int64
 	err := tx.QueryRowContext(ctx, `INSERT INTO outbox
 		(swarm_id, target_name, first_unread_seq, reason, origin, state, idempotency_key, refuse_human_stop, covered_seq)
-		SELECT ?, m.name, MIN(f.seq), ?, ?, ?, 'reserving:' || ? || ':' || m.name, ?, MAX(MIN(f.seq), ?)
+		SELECT ?, m.name, MIN(f.seq), ?,
+			CASE WHEN EXISTS (SELECT 1 FROM member_restarts r WHERE r.swarm_id=m.swarm_id
+				AND r.member_name=m.name AND r.state='running') THEN 'extension' ELSE ? END,
+			?, 'reserving:' || ? || ':' || m.name, ?, MAX(MIN(f.seq), ?)
 		FROM members m JOIN messages f ON f.swarm_id = m.swarm_id AND f.seq > m.read_seq AND f.author_name <> m.name
 		WHERE m.swarm_id = ? AND m.name = ? GROUP BY m.name RETURNING id`,
 		source.swarmID, reason, origin, state, source.swarmID,

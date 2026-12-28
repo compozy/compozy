@@ -36,10 +36,12 @@ func lockRestartTarget(ctx context.Context, c call, a actor, name, request strin
 	check := func() error {
 		var id int64
 		var owner, key, state string
-		err := c.db.QueryRowContext(ctx, `SELECT id, requested_by, request_id, state FROM member_restarts
+		err := c.db.QueryRowContext(ctx, `SELECT id, requested_by, json_extract(request_json, '$.request_id'), state
+			FROM member_restarts
 			WHERE swarm_id = ?1 AND member_name = ?2
 			AND NOT EXISTS (SELECT 1 FROM member_restarts WHERE swarm_id = ?1 AND requested_by = ?3 AND request_id = ?4)
-			ORDER BY id DESC LIMIT 1`, a.swarmID, name, a.name, request).Scan(&id, &owner, &key, &state)
+			ORDER BY id DESC LIMIT 1`, a.swarmID, name, a.name, request).
+			Scan(&id, &owner, &key, &state)
 		if errors.Is(err, sql.ErrNoRows) {
 			seen = 0
 			return nil
@@ -47,7 +49,7 @@ func lockRestartTarget(ctx context.Context, c call, a actor, name, request strin
 		if err != nil {
 			return err
 		}
-		if state == "running" || seen >= 0 && id > seen && state == "done" {
+		if state == restartRunning || seen >= 0 && id > seen && state == restartDone {
 			if owner != a.name && (request != "" || a.role == roleMember) {
 				return forbidden(restartAuthority)
 			}
@@ -72,7 +74,7 @@ func lockRestartTarget(ctx context.Context, c call, a actor, name, request strin
 
 func checkRestartConflict(ctx context.Context, q rowQuery, id, name string) error {
 	var key string
-	err := q.QueryRowContext(ctx, `SELECT request_id FROM member_restarts
+	err := q.QueryRowContext(ctx, `SELECT json_extract(request_json, '$.request_id') FROM member_restarts
 		WHERE swarm_id = ? AND member_name = ? AND state = 'running'`, id, name).Scan(&key)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil
@@ -98,30 +100,50 @@ func reconcileCurrentMember(
 	m memberCheck,
 	row contracts.AnnotatedSessionSummary,
 ) error {
+	retiring := m.kind != roleLead && (m.state == stateRetiring || row.ID == "" || row.Archived)
+	if retiring {
+		release, err := c.db.controls.lock(ctx, id)
+		if err != nil {
+			return err
+		}
+		defer release()
+	}
 	unlock, err := c.db.lockLifecycle(ctx, id)
 	if err != nil {
 		return err
 	}
 	defer unlock()
 	var current bool
-	err = c.db.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM members WHERE swarm_id = ?1 AND name = ?2 AND session_id = ?3
-		AND NOT EXISTS(SELECT 1 FROM member_restarts WHERE swarm_id = ?1 AND member_name = ?2 AND state = 'running'))`, id, m.name, m.sessionID).
+	err = c.db.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM members
+		WHERE swarm_id = ?1 AND name = ?2 AND session_id = ?3
+		AND NOT EXISTS(SELECT 1 FROM member_restarts WHERE swarm_id = ?1 AND member_name = ?2 AND state = 'running'))`,
+		id, m.name, m.sessionID).
 		Scan(&current)
 	if err != nil || !current {
 		return err
+	}
+	if retiring {
+		if _, err := settleRestart(ctx, c, id, m.name, true); err != nil {
+			return err
+		}
 	}
 	return reconcileMember(ctx, c, id, m, row)
 }
 
 func protectRestartChild(ctx context.Context, c call, row contracts.AnnotatedSessionSummary) (bool, error) {
-	var owned bool
-	err := c.db.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM member_restarts WHERE swarm_id = ?1
-		AND (child_name = ?2 OR session_id = ?3 OR previous_session_id = ?3))`, row.Annotation.Key, row.Annotation.Name, row.ID).Scan(&owned)
+	var owned, late bool
+	err := c.db.QueryRowContext(ctx, `SELECT COUNT(*) > 0,
+		COUNT(*) FILTER (WHERE child_name=?2 AND state='failed' AND session_id IS NULL AND child_archived=1)>0
+		FROM member_restarts WHERE swarm_id = ?1 AND (child_name = ?2 OR session_id = ?3 OR previous_session_id = ?3)`,
+		row.Annotation.Key, row.Annotation.Name, row.ID).Scan(&owned, &late)
+	if err == nil && late && !row.Archived {
+		return true, repairLateRestartChild(ctx, c, row)
+	}
 	if err != nil || owned || !strings.Contains(row.Annotation.Name, "#") {
 		return owned, err
 	}
 	if !row.Archived {
-		_, err = archiveMemberSession(ctx, c, row.ID)
+		_, err = archiveRestartSession(ctx, c, row.ID)
 		if isMissingWakeSession(err) {
 			err = nil
 		}

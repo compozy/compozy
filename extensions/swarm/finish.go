@@ -33,9 +33,10 @@ func finishSwarm(ctx context.Context, c call, id string, in finishInput) (finish
 	if err != nil {
 		return finishResult{}, err
 	}
-	err = recordSwarmPause(ctx, c.db, id, "finish", &in)
+	_, settleErr := settleRestart(ctx, c, id, "", true)
+	pauseErr := recordSwarmPause(ctx, c.db, id, "finish", &in)
 	unlock()
-	if err != nil {
+	if err := errors.Join(settleErr, pauseErr); err != nil {
 		return finishResult{}, err
 	}
 	fenceErr := errors.Join(takeBackQueuedWakes(ctx, c, id), cancelFinishedNotices(ctx, c, id))

@@ -141,6 +141,9 @@ func retire(ctx context.Context, c call, in retireInput) (retireResult, error) {
 		if len(in.Reason) > maxMessageBytes {
 			return retireResult{}, tooLarge(fieldReason, "bytes", maxMessageBytes, len(in.Reason))
 		}
+		if _, err := settleRestart(ctx, c, a.swarmID, m.name, true); err != nil {
+			return retireResult{}, err
+		}
 		return retireMember(ctx, c, a.swarmID, m, in.Reason)
 	default:
 		return retireResult{}, invalidState(m.state)
