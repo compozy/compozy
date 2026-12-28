@@ -138,45 +138,50 @@ agent = "growth-agent"
 func TestReloadRevalidatesProfileLayerAfterReadingDesiredConfig(t *testing.T) {
 	t.Parallel()
 
-	homePaths := testHomePaths(t)
-	writeFile(t, homePaths.ConfigFile, baseSettingsConfig())
-	oldDir := filepath.Join(homePaths.ProfilesDir, "growth")
-	newDir := filepath.Join(homePaths.ProfilesDir, "expansion")
-	writeFile(t, filepath.Join(oldDir, compozyconfig.ConfigName), `
+	t.Run("Should retry reload after the active profile directory is renamed", func(t *testing.T) {
+		t.Parallel()
+
+		homePaths := testHomePaths(t)
+		writeFile(t, homePaths.ConfigFile, baseSettingsConfig())
+		oldDir := filepath.Join(homePaths.ProfilesDir, "growth")
+		newDir := filepath.Join(homePaths.ProfilesDir, "expansion")
+		writeFile(t, filepath.Join(oldDir, compozyconfig.ConfigName), `
 [skills]
 disabled_skills = ["profile-skill"]
 `)
-	initialResolver := &activeProfileStub{name: "growth", id: "profile-one"}
-	applier := &fakeConfigRuntimeApplier{}
-	service := testService(t, homePaths, Dependencies{
-		ActiveProfileResolver: initialResolver,
-		RuntimeApplier:        applier,
-	}).(*service)
-	if _, err := service.ActiveConfig(t.Context()); err != nil {
-		t.Fatalf("ActiveConfig(initial) error = %v", err)
-	}
-	service.activeProfileResolver = &racingActiveProfileResolver{
-		first: profilepkg.ActiveLayer{ProfileName: "growth", ProfileID: "profile-one"},
-		after: profilepkg.ActiveLayer{ProfileName: "expansion", ProfileID: "profile-one"},
-		onSecond: func() {
-			if err := os.Rename(oldDir, newDir); err != nil {
-				t.Fatalf("rename profile directory error = %v", err)
-			}
-			writeFile(t, filepath.Join(newDir, compozyconfig.ConfigName), `
+		initialResolver := &activeProfileStub{}
+		initialResolver.setLayer(profilepkg.ActiveLayer{ProfileName: "growth", ProfileID: "profile-one"})
+		applier := &fakeConfigRuntimeApplier{}
+		service := testService(t, homePaths, Dependencies{
+			ActiveProfileResolver: initialResolver,
+			RuntimeApplier:        applier,
+		}).(*service)
+		if _, err := service.ActiveConfig(t.Context()); err != nil {
+			t.Fatalf("ActiveConfig(initial) error = %v", err)
+		}
+		service.activeProfileResolver = &racingActiveProfileResolver{
+			first: profilepkg.ActiveLayer{ProfileName: "growth", ProfileID: "profile-one"},
+			after: profilepkg.ActiveLayer{ProfileName: "expansion", ProfileID: "profile-one"},
+			onSecond: func() {
+				if err := os.Rename(oldDir, newDir); err != nil {
+					t.Fatalf("rename profile directory error = %v", err)
+				}
+				writeFile(t, filepath.Join(newDir, compozyconfig.ConfigName), `
 [skills]
 disabled_skills = ["profile-skill-after-rename"]
 `)
-		},
-	}
+			},
+		}
 
-	result, err := service.Reload(t.Context())
-	if err != nil {
-		t.Fatalf("Reload() error = %v", err)
-	}
-	if !result.Applied || len(applier.snapshots) != 1 {
-		t.Fatalf("Reload() = %#v, runtime snapshots = %d, want applied after retry", result, len(applier.snapshots))
-	}
-	if got := applier.snapshots[0].Skills.DisabledSkills; len(got) != 1 || got[0] != "profile-skill-after-rename" {
-		t.Fatalf("runtime disabled skills = %#v, want the profile layer read after rename", got)
-	}
+		result, err := service.Reload(t.Context())
+		if err != nil {
+			t.Fatalf("Reload() error = %v", err)
+		}
+		if !result.Applied || len(applier.snapshots) != 1 {
+			t.Fatalf("Reload() = %#v, runtime snapshots = %d, want applied after retry", result, len(applier.snapshots))
+		}
+		if got := applier.snapshots[0].Skills.DisabledSkills; len(got) != 1 || got[0] != "profile-skill-after-rename" {
+			t.Fatalf("runtime disabled skills = %#v, want the profile layer read after rename", got)
+		}
+	})
 }
