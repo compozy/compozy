@@ -246,6 +246,7 @@ function SubagentCardTrail({
   return (
     <>
       <span className="inline-flex shrink-0 items-center gap-2">
+        <SubagentSeenAction subagent={subagent} />
         {pullRequest ? <SubagentPullRequestLink pr={pullRequest} /> : null}
         <SubagentRowTrail subagent={subagent} stale={stale} glyph />
       </span>
@@ -336,7 +337,6 @@ export function SubagentCard({
           <HoverCardTrigger render={trigger}>
             <SubagentCardMain subagent={subagent} settled={display.settled} notice={notice} />
           </HoverCardTrigger>
-          <SubagentSeenAction subagent={subagent} />
           <SubagentCardTrail subagent={subagent} stale={stale} mode={mode} open={open} />
         </div>
         <HoverCardContent>
