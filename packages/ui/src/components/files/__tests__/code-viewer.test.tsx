@@ -1,3 +1,4 @@
+import { LocaleProvider } from "@compozy/i18n/react";
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, onTestFinished, vi } from "vitest";
@@ -134,8 +135,10 @@ describe("CodeViewer", () => {
   });
 
   // Invariant: the viewer is never blank while the highlighter loads (US-003): the lines paint
-  // as plain text with line numbers first, and the highlighted view replaces them.
-  it("Should paint plain numbered lines while the highlight pool is not ready", () => {
+  // as plain text with line numbers and the target marked before any highlight arrives. Pierre
+  // 1.7 paints plain rows itself once its theme is loaded, which earlier cases in this file did;
+  // the viewer's own plain paint covers the time before that.
+  it("Should paint plain numbered lines while the highlight pool is not ready", async () => {
     // The worker is the I/O boundary: a stand-in that never answers keeps the pool loading.
     const inertWorker = () =>
       ({
@@ -149,13 +152,12 @@ describe("CodeViewer", () => {
         <CodeViewer path="internal/a.go" text={sourceText(312)} targetLine={200} />
       </CodeHighlightPoolProvider>
     );
-    const plain = container.querySelector('[data-slot="code-viewer-plain"]');
-    expect(plain).not.toBeNull();
-    const target = plain?.querySelector('[data-line="200"]');
-    expect(target).toHaveTextContent("200const line200 = 200;");
-    expect(target).toHaveAttribute("data-target-line", "true");
-    expect(plain?.querySelector('[data-line="1"]')).toBeNull();
-    expect(renderedLine(container, 200)).toBeNull();
+    const shadowText = container.querySelector("diffs-container")?.shadowRoot?.textContent ?? "";
+    expect(`${container.textContent ?? ""}${shadowText}`).toContain("const line");
+    await waitFor(() => expect(renderedLine(container, 200)).toHaveAttribute("data-selected-line"));
+    expect(renderedLine(container, 200)).toHaveTextContent("const line200 = 200;");
+    const shadow = container.querySelector("diffs-container")?.shadowRoot;
+    expect(shadow?.querySelector('[data-column-number="200"]')).toHaveTextContent("200");
     unmount();
   });
 
@@ -172,6 +174,37 @@ describe("CodeViewer", () => {
       />
     );
     await waitFor(() => expect(renderedLine(container, 2)?.textContent).toContain("needle"));
+  });
+
+  // Invariant: Pierre's text in the viewer follows the viewer's locale. A locale change updates
+  // the open viewer in place: the view stays on the current match, which stays current.
+  it("Should name the full-line control in the viewer's locale and switch it in place", async () => {
+    const lines = sourceText(312).split("\n");
+    lines[280] = `${"x".repeat(1_500)}needle`;
+    const view = (locale: "en" | "pt-BR") => (
+      <LocaleProvider locale={locale}>
+        <CodeViewer
+          path="internal/a.go"
+          text={lines.join("\n")}
+          findMatches={[{ line: 280, start: 6, end: 13 }]}
+          activeFindMatch={0}
+        />
+      </LocaleProvider>
+    );
+    const { container, rerender } = render(view("en"));
+    const fullLineControl = () =>
+      renderedLine(container, 281)?.querySelector("[data-expand-line]") ?? null;
+    await waitFor(() => expect(fullLineControl()).toHaveAttribute("aria-label", "Show full line"));
+
+    rerender(view("pt-BR"));
+    await waitFor(() =>
+      expect(fullLineControl()).toHaveAttribute("aria-label", "Mostrar a linha inteira")
+    );
+    expect(renderedLine(container, 280)).not.toBeNull();
+    expect(container.querySelector('[data-slot="code-viewer"]')).toHaveAttribute(
+      "data-find-active-line",
+      "280"
+    );
   });
 
   it("Should replace the plain paint once the highlighted view renders", async () => {

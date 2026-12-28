@@ -120,5 +120,13 @@
     "ui_content_tone_done": "concluído",
     "ui_content_tone_failed": "falhou",
     "ui_content_image_viewer": "Visualizador de imagem: {name}",
-    "ui_content_image_fit": "Ajustar"
+    "ui_content_image_fit": "Ajustar",
+    "ui_content_diff_unmodified_lines_one": "{count} linha sem alterações",
+    "ui_content_diff_unmodified_lines_other": "{count} linhas sem alterações",
+    "ui_content_diff_more_unchanged_context": "Pode haver mais contexto sem alterações",
+    "ui_content_diff_loading_lines": "Carregando linhas…",
+    "ui_content_diff_failed_to_load_lines": "Falha ao carregar as linhas",
+    "ui_content_diff_expand_all": "Expandir tudo",
+    "ui_content_diff_no_newline_at_end_of_file": "Sem quebra de linha no fim do arquivo",
+    "ui_content_code_show_full_line": "Mostrar a linha inteira"
 }

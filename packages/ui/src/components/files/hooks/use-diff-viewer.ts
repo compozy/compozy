@@ -25,6 +25,7 @@ import {
   withoutContextExpansion,
 } from "../diff-viewer-items";
 import { PIERRE_CODE_THEMES } from "../pierre-theme";
+import { usePierreLocale } from "./use-pierre-locale";
 
 export interface DiffViewerContents {
   /** `null` when the old side does not exist (pure rename loads only the new side). */
@@ -122,6 +123,7 @@ export function useDiffViewer({
 }: UseDiffViewerOptions) {
   const locale = useLocale();
 
+  usePierreLocale();
   const handleRef = React.useRef<Handle>(null);
   const themeType = useResolvedCodeTheme("auto");
   const { entries, load, reload } = usePatchEntries(items, loadPatch);

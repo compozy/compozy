@@ -11,6 +11,7 @@ import type { ResolvedTargetLine } from "../code-viewer-lines";
 import { PIERRE_CODE_THEMES } from "../pierre-theme";
 import { useCodeViewerFind, type CodeViewerMatch } from "./use-code-viewer-find";
 import { useScrollerFocus } from "./use-scroller-focus";
+import { usePierreLocale } from "./use-pierre-locale";
 
 export interface UseCodeViewerOptions {
   cacheKey?: string;
@@ -67,6 +68,7 @@ export function useCodeViewer({
   wrap,
 }: UseCodeViewerOptions) {
   const handleRef = React.useRef<CodeViewHandle<undefined, undefined>>(null);
+  usePierreLocale();
   const themeType = useResolvedCodeTheme("auto");
 
   // Pierre's VirtualizedFile compares the rendered file with the one it laid
