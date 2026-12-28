@@ -4,48 +4,45 @@ area: TA
 title: Merge only through the merge-gate gate
 persona: Bruno
 journey: J-deliver-through-agents
-expected: In a sandbox repository, merge-gate refuses moved heads and incomplete handoffs, checks live queue mode and branch rules, confirms actual landing before root sync, and serializes releases only on a direct operator message. Absent mode preserves direct merging; true uses the queue with both aggregates required; false requires backend heavy checks without a queue.
-entry_points: compozy session prompt <merge-gate session> 'ready: #<pr> <sha>'
+expected: In a sandbox repository, merge-gate finds green pull requests through its check-in source, merges them one at a time with a head-bound squash, moves conflicts and stuck pull requests to an executor, refuses moved heads, non-green CI and incomplete handoffs, and runs a release only on a direct operator message.
+entry_points: compozy agent instance check merge-gate; compozy session prompt <merge-gate session> 'ready: #<pr> <sha>'
 qa_status: skipped
 bug_ids:
 fix_status:
 retest_status:
 fix_commits:
-evidence: docs/qa/reports/2026-11-02-spec-cycle/QA.md
+evidence:
 last_report: docs/qa/reports/2026-11-02-spec-cycle/QA.md
 overlaps: TA-spec-conductor-delivery
 ---
 
-Spec QA-005, covering US-009. This agent exists only in this repository, so run it in a sandbox
-repository and never against the real remote.
+This agent exists only in this repository, so run it in a sandbox repository and never against the
+real remote. Approve the `merge-candidates` script and the check-in authority first.
 
-Hand off from a same-workspace session and confirm each result names the failed condition:
+Check-in path:
 
-1. A valid handoff uses the mode read from the live variable and effective branch rules. An
-   absent variable preserves direct merging; explicit `false` requires successful Verify and
-   E2E aggregates without a queue. `true` requires those aggregates and the queue rule.
-2. A head that moved after handoff is refused, and the sender is told to hand off again.
-3. In absent mode, other pending/failing CI does not block the review/body criterion; report
-   non-green checks after landing. In true/false mode, pending, failed, cancelled or missing
-   aggregates refuse the handoff. A variable/rules mismatch always refuses without mutation.
-   For an autonomous check-in candidate awaiting aggregates, confirm a pull-request monitor
-   is registered. Let CI finish without changing the head, reviews, comments or source digest;
-   the monitor wake re-verifies and merges/enqueues only after every condition passes.
-   Failed checks, a changed head or a closed PR cancel this wait without auto-merge.
-4. A message without an exact head is refused.
-5. A merge conflict goes to a child session, and the PR needs a fresh handoff after repair.
-6. A blocking branch rule reports a refusal without `--admin` or changing settings. `--auto`
-   is used only in verified queue mode, with the exact head. Queue entry is reported as pending;
-   only `MERGED` permits root sync and the next merge. On dequeue or moved head, read the
-   matching merge-group failure, clear only the gate's own invalid auto-merge request if still
-   armed, and require a fresh handoff. Never automatically requeue.
-7. A handed-off release request does nothing. A direct operator message runs a dry release that ends
-   only at the published sandbox release. Queue mode waits for an empty queue, re-verifies
-   the regenerated release head, and enqueues no other PR until publication completes.
+1. A pull request with green CI, no open thread and the review coverage gives one `kind=ready`
+   item. The check-in starts `merge-ready` by itself, and the main session verifies the live head
+   and merges it.
+2. A pull request with pending checks gives no item, unless they stay pending for three times
+   `idle_minutes`. When CI ends green, the next check-in reports
+   it without a new push.
+3. A failed check, an open thread or missing review coverage gives `kind=stuck` only after the pull
+   request did not move for `idle_minutes`. A conflict gives `kind=conflict` in the same way.
+4. The gate leaves a pull request alone while a session works on it. Otherwise it sends one request
+   with the evidence to the session of that branch, or starts an executor. It never repeats the
+   same request for the same head and cause.
+5. An unchanged set of items starts no model turn. The item key changes after six hours, a new check
+   run or a new cause, so the daemon does not drop the next proposal as a duplicate.
 
-W6 validation: workflow syntax, the actual merge-group selection shell and focused CI gate
-self-tests are checked before delivery, with heavy execution in the PR's `ci:full` run.
-The queue/mode walks above remain sandbox-only and unverified until maestro activates the
-approved settings; the older report is not evidence for the new queue branches. The W6 PR
-records the post-activation merge-group and failed-dependency checks required before normal
-queue delivery begins. Never change the real repository's settings to run this scenario.
+Handoff path, from a session of the same workspace. Each refusal names the failed condition:
+
+6. A valid `ready: #<pr> <sha>` with green CI is merged. A moved head, a message without an exact
+   head, an open thread, and a pending, failed, cancelled or missing required check are refused.
+7. A merge that GitHub rejects is reported with its reason. The gate never uses `--admin` or
+   `--auto` and never changes repository settings.
+8. A release that another agent asks for is refused. A direct operator message runs a dry release
+   that ends only at the published sandbox release, with every other merge on hold. A check that
+   the operator accepts in a direct message covers only the named pull request.
+
+The definition changed after the last report, so that report is not evidence for the check-in path.
