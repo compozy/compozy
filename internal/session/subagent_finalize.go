@@ -3,11 +3,16 @@ package session
 import (
 	"context"
 	"errors"
+	"fmt"
+	"time"
 
 	"github.com/compozy/compozy/internal/store"
 )
 
 const subagentCheckoutCleanupPending = "pending"
+
+// A stopped child may need 30 seconds for worktree observation before the result read.
+const stoppedChildSettlementBudget = time.Minute
 
 func deriveSubagentWorkState(active bool, queued, live int) string {
 	if active || queued > 0 {
@@ -39,12 +44,17 @@ func (s *subagentService) requireStoppedChildResult(ctx context.Context, child s
 		return nil
 	}
 	if err != nil {
-		return err
+		return fmt.Errorf("session: read stopped child %q for settlement: %w", child, err)
 	}
 	if store.IsSubagentStatusTerminal(row.Status) {
 		return nil
 	}
-	return ErrRecoveryPersistence
+	return fmt.Errorf(
+		"session: stopped child %q has pending settlement in state %s: %w",
+		child,
+		row.Status,
+		ErrRecoveryPersistence,
+	)
 }
 
 func (s *subagentService) onChildSettled(ctx context.Context, child string) (bool, error) {

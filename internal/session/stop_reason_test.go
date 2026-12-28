@@ -555,6 +555,61 @@ func TestStopSubagentSettlementFence(t *testing.T) {
 		requireStoppedSubagentAnswer(t, h, subagentID, answer)
 	})
 
+	t.Run("Should let the reply watch read the stopped transcript before a clear", func(t *testing.T) {
+		t.Parallel()
+		const id = "sub-stop-reply-watch"
+		h, _, child := createLinkedSubagentChildForStop(t, id, subagentIsolationShared)
+		ctx := testutil.Context(t)
+		answer := recordStoppedChildAnswer(t, h.harness, child)
+		entered, release := make(chan struct{}), make(chan struct{})
+		unblock := sync.OnceFunc(func() { close(release) })
+		defer unblock()
+		type transcriptRead struct {
+			answer string
+			err    error
+		}
+		read := make(chan transcriptRead, 1)
+		watches, err := NewReplyWatchService(h.db, h.manager)
+		if err != nil {
+			t.Fatal(err)
+		}
+		h.manager.SetReplyWatchService(stopReplyObserver{
+			ReplyWatchService: watches,
+			onSettled: func(ctx context.Context, sessionID string) {
+				if sessionID != child.ID {
+					return
+				}
+				close(entered)
+				<-release
+				result, err := (managerSubagentRuntime{m: h.manager}).Result(ctx, sessionID)
+				read <- transcriptRead{answer: result.Text, err: err}
+			},
+		})
+		if err := h.manager.RequestStop(ctx, child.ID, CauseCompleted); err != nil {
+			t.Fatal(err)
+		}
+		select {
+		case <-entered:
+		case <-ctx.Done():
+			t.Fatal(ctx.Err())
+		}
+		clearCtx, cancel := context.WithTimeout(ctx, testutil.Scaled(t, time.Second))
+		defer cancel()
+		cleared, err := h.manager.ClearConversation(clearCtx, child.ID)
+		if cleared != nil || !errors.Is(err, context.DeadlineExceeded) {
+			t.Fatalf("clear during reply read = %p, %v, want deadline exceeded", cleared, err)
+		}
+		unblock()
+		if err := h.manager.WaitForPromptDrains(ctx); err != nil {
+			t.Fatal(err)
+		}
+		result := <-read
+		if result.err != nil || result.answer != answer {
+			t.Fatalf("reply watch read = %+v, want %q", result, answer)
+		}
+		requireStoppedSubagentAnswer(t, h, id, answer)
+	})
+
 	t.Run("Should settle the stopped answer when worktree observation reaches its limit", func(t *testing.T) {
 		t.Parallel()
 		const id = "sub-stop-worktree-observation"
@@ -1302,9 +1357,18 @@ type stopWorktreeObserver struct {
 
 func (o stopWorktreeObserver) Observe(ctx context.Context, _, _, _ string) SubagentWorktreeFacts {
 	deadline, bounded := ctx.Deadline()
-	o.observed <- !bounded || time.Until(deadline) >= 30*time.Second
+	o.observed <- bounded && time.Until(deadline) >= 30*time.Second
 	// An expired observation yields unknown facts. The caller still needs to store the answer.
 	return SubagentWorktreeFacts{PRStatus: "unknown"}
+}
+
+type stopReplyObserver struct {
+	ReplyWatchService
+	onSettled func(context.Context, string)
+}
+
+func (s stopReplyObserver) OnTurnSettled(ctx context.Context, id, _ string) {
+	s.onSettled(ctx, id)
 }
 
 type stopResultTestRuntime struct {

@@ -436,7 +436,15 @@ func TestClearConversationSerializesReplacementStop(t *testing.T) {
 			return h.manager.sessions[active.ID] == nil && h.manager.finalizing[active.ID] == nil
 		})
 		stopDone := make(chan error, 1)
-		go func() { stopDone <- h.manager.StopWithCause(ctx, active.ID, CauseCompleted, "") }()
+		stopCtx := &joinSignalContext{Context: ctx, joined: make(chan struct{})}
+		go func() { stopDone <- h.manager.StopWithCause(stopCtx, active.ID, CauseCompleted, "") }()
+		select {
+		case <-stopCtx.joined:
+		case err := <-stopDone:
+			t.Fatalf("concurrent stop finished before the clear drain: %v", err)
+		case <-ctx.Done():
+			t.Fatal(ctx.Err())
+		}
 		unlock()
 		select {
 		case <-epochStarted:

@@ -125,15 +125,16 @@ func (m *Manager) finishStoppedFinalization(ctx context.Context, session *Sessio
 	m.finishFinalization(session.ID, nil)
 	m.markSearchPending(ctx, session.ID)
 	session.drainSupervisionInspection()
-	if childSettlement != nil {
-		// Worktree observation and result persistence each own their timeout.
-		settleErr := m.settleFinalizedChild(context.WithoutCancel(ctx), session, subagentService)
-		m.finishStoppedChildSettlement(childSettlement, settleErr)
-		m.logSubagentError(settleErr)
-	}
 	m.retryChildSettleWake(ctx, info)
 	if replyWatches != nil {
 		replyWatches.OnTurnSettled(ctx, session.ID, "")
+	}
+	if childSettlement != nil {
+		settleCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), stoppedChildSettlementBudget)
+		defer cancel()
+		settleErr := m.settleFinalizedChild(settleCtx, session, subagentService)
+		m.finishStoppedChildSettlement(childSettlement, settleErr)
+		m.logSubagentError(settleErr)
 	}
 }
 

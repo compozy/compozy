@@ -27,7 +27,7 @@ the parent, while a later unrelated completion still arrives.
 Stop a delegated child after it writes an answer. Read its transcript while the stop drains supervision.
 Request a resume during that drain. Confirm the resume waits until the subagent result records the stopped child's answer.
 Confirm the resumed session retains its ID and starts a new runtime instance.
-Repeat with Clear Conversation. Confirm the parent can still read the child's answer after the transcript clears.
+Repeat with Clear Conversation and an armed reply watch. Confirm both results keep the answer after the transcript clears.
 Make the result read fail during the stop. Confirm another resume retries the read before it starts a new instance.
 The stop settlement regressions in `internal/session/stop_reason_test.go` cover these requests.
 
