@@ -84,11 +84,15 @@ func TestManagerMarkAttentionSeen(t *testing.T) {
 		h, _ := newMentionHarness(t)
 		s := createSession(t, h)
 		t.Cleanup(func() { reportSessionStop(t, h, s.ID) })
+		healthy := "present"
 		install := func(status string) {
 			s.mu.Lock()
 			defer s.mu.Unlock()
 			s.installSupervisionLocked(
-				&SupervisionState{Sources: []SignalSourceState{{Kind: WorkSignalActiveMonitor, State: status}}},
+				&SupervisionState{Sources: []SignalSourceState{
+					{Kind: WorkSignalActiveMonitor, State: status},
+					{Kind: WorkSignalActiveChild, State: healthy},
+				}},
 			)
 		}
 		install(signalSourceUnknown)
@@ -97,13 +101,52 @@ func TestManagerMarkAttentionSeen(t *testing.T) {
 		if err != nil || !AttentionAcknowledged(seen) {
 			t.Fatalf("supervision %+v, %v", seen, err)
 		}
+		healthy = "absent"
 		install(signalSourceUnknown)
 		if !AttentionAcknowledged(s.Info()) {
 			t.Fatal("unchanged source raised attention")
 		}
+		rows, err := h.manager.AttentionTargets(t.Context(), seen.ProfileID, "", "", []string{s.ID})
+		if err != nil || len(rows) != 1 {
+			t.Fatalf("targets: %+v, %v", rows, err)
+		}
+		opts.Expected = &rows[0]
+		install("absent")
+		install(signalSourceUnknown)
+		_, err = h.manager.MarkAttentionSeenWithOptions(t.Context(), s.ID, opts)
+		if !errors.Is(err, ErrAttentionChanged) || !AttentionAcknowledgeable(s.Info()) {
+			t.Fatalf("batch cleared a later occurrence of the same error: %v", err)
+		}
+		opts.Expected = nil
+		if _, err := h.manager.MarkAttentionSeenWithOptions(t.Context(), s.ID, opts); err != nil {
+			t.Fatal(err)
+		}
 		install("stale")
 		if !AttentionAcknowledgeable(s.Info()) {
 			t.Fatal("new source state did not raise attention")
+		}
+	})
+	t.Run("Should skip independent forks and select descendants of archived predecessors", func(t *testing.T) {
+		t.Parallel()
+		h, db := newMentionHarness(t)
+		ctx := t.Context()
+		for _, id := range []string{"former", "current", "worker", "fork"} {
+			registerMentionCatalogSession(t, db, id, h.workspaceID)
+		}
+		for _, statement := range []string{
+			"UPDATE sessions SET parent_session_id='former',lineage_kind='spawn' WHERE id='worker'",
+			"UPDATE sessions SET parent_session_id='current',lineage_kind='fork',origin_agent_name='coder' WHERE id='fork'",
+			"UPDATE sessions SET parent_session_id='former',lineage_kind='continue',origin_agent_name='coder' WHERE id='current'",
+			"UPDATE sessions SET state='stopped',archived_at=updated_at WHERE id='former'",
+			"INSERT INTO session_replacements VALUES ('former','current')",
+		} {
+			if _, err := db.DB().ExecContext(ctx, statement); err != nil {
+				t.Fatal(err)
+			}
+		}
+		rows, err := h.manager.AttentionTargets(ctx, store.DefaultProfileID, "", "current", nil)
+		if err != nil || len(rows) != 2 || rows[0].ID != "current" || rows[1].ID != "worker" {
+			t.Fatalf("projected family: %+v, %v", rows, err)
 		}
 	})
 	t.Run("Should restrict family and all workspace marks to the selected profile", func(t *testing.T) {
@@ -410,6 +453,42 @@ func TestAttentionBlockerForInfo(t *testing.T) {
 // Owner: session manager; canonical suite: TestManagerAttentionCommitOrdering.
 func TestManagerAttentionCommitOrdering(t *testing.T) {
 	t.Parallel()
+	t.Run("Should retain the acknowledgement when an older hydration finishes late", func(t *testing.T) {
+		t.Parallel()
+		ctx := t.Context()
+		h, db := newMentionHarness(t)
+		s := createSession(t, h)
+		t.Cleanup(func() { reportSessionStop(t, h, s.ID) })
+		if _, err := h.manager.createPendingInteraction(ctx, store.PendingInteractionCreate{
+			SessionID:         s.ID,
+			InteractionID:     "first",
+			Kind:              store.PendingInteractionKindPermission,
+			ProviderRequestID: "first",
+		}); err != nil {
+			t.Fatal(err)
+		}
+		paused := &pausedHydrationStore{
+			SessionAttentionStore: db,
+			loaded:                make(chan struct{}),
+			release:               make(chan struct{}),
+		}
+		hydrator := &Manager{attentionStore: paused}
+		done := make(chan error, 1)
+		go func() { done <- hydrator.hydrateSessionAttention(ctx, s) }()
+		select {
+		case <-paused.loaded:
+		case err := <-done:
+			t.Fatalf("hydration finished before the mark: %v", err)
+		}
+		seen, err := h.manager.MarkAttentionSeenWithOptions(ctx, s.ID, AttentionSeenOptions{AcknowledgeBlockers: true})
+		close(paused.release)
+		if hydrateErr := <-done; hydrateErr != nil || err != nil {
+			t.Fatalf("mark: %v, hydrate: %v", err, hydrateErr)
+		}
+		if got := s.Info(); got.AttentionRevision != seen.AttentionRevision || !AttentionAcknowledged(got) {
+			t.Fatalf("hydration reverted the mark: %+v", got)
+		}
+	})
 	for _, source := range []string{"early stop", "Later return"} {
 		t.Run(
 			"Should publish a committed "+source+" dismissal even when the final Status read fails",
@@ -1085,6 +1164,25 @@ func TestManagerAttentionCommitOrdering(t *testing.T) {
 			t.Fatal("shutdown did not release lock waiter")
 		}
 	})
+}
+
+type pausedHydrationStore struct {
+	store.SessionAttentionStore
+	loaded, release chan struct{}
+	paused          atomic.Bool
+}
+
+func (s *pausedHydrationStore) ListPendingInteractions(
+	ctx context.Context,
+	id string,
+	states []string,
+) ([]store.PendingInteraction, error) {
+	rows, err := s.SessionAttentionStore.ListPendingInteractions(ctx, id, states)
+	if s.paused.CompareAndSwap(false, true) {
+		close(s.loaded)
+		<-s.release
+	}
+	return rows, err
 }
 
 type pausedDismissStore struct {

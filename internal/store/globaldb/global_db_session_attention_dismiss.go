@@ -87,17 +87,59 @@ func (g *SessionRepo) DismissSessionAttention(
 // AttentionTargets captures membership and occurrence revisions before any batch write.
 func (g *SessionRepo) AttentionTargets(
 	ctx context.Context,
-	profile, workspace string,
+	profile, workspace, root string,
 	ids []string,
-) ([]store.AttentionTarget, error) {
+) (targets []store.AttentionTarget, err error) {
 	if err := g.checkReady(ctx, "read session attention targets"); err != nil {
 		return nil, err
 	}
+	if root == "" {
+		return attentionTargets(ctx, g.readQueries, profile, workspace, ids)
+	}
+	// Read the projected family and its occurrence fences from one snapshot.
+	tx, err := g.readDB.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
+	if err != nil {
+		return nil, fmt.Errorf("store: begin attention family read: %w", err)
+	}
+	defer func() { err = errors.Join(err, rollbackTx(tx, "read attention family")) }()
+	q := sqlcgen.New(tx)
+	roots, err := attentionTargets(ctx, q, profile, workspace, []string{root})
+	if err != nil {
+		return nil, err
+	}
+	if len(roots) == 0 {
+		return nil, store.ErrSessionNotFound
+	}
+	workspace = roots[0].WorkspaceID
+	members, err := archiveTreeMembers(
+		ctx,
+		tx,
+		&store.SessionInfo{ID: root, ProfileID: profile, WorkspaceID: workspace},
+	)
+	if err != nil {
+		return nil, err
+	}
+	if len(members) == 0 {
+		return nil, store.ErrSessionNotFound
+	}
+	family := make([]string, 0, len(members))
+	for _, member := range members {
+		family = append(family, member.SessionID)
+	}
+	return attentionTargets(ctx, q, profile, workspace, family)
+}
+
+func attentionTargets(
+	ctx context.Context,
+	q *sqlcgen.Queries,
+	profile, workspace string,
+	ids []string,
+) ([]store.AttentionTarget, error) {
 	raw, err := subagentIDsJSON(ids)
 	if err != nil {
 		return nil, err
 	}
-	rows, err := g.readQueries.SessionAttentionTargets(
+	rows, err := q.SessionAttentionTargets(
 		ctx,
 		sqlcgen.SessionAttentionTargetsParams{ProfileID: profile, Workspace: workspace, Ids: raw},
 	)
@@ -112,7 +154,6 @@ func (g *SessionRepo) AttentionTargets(
 				ID:                r.ID,
 				ProfileID:         profile,
 				WorkspaceID:       r.WorkspaceID,
-				ParentID:          r.ParentSessionID.String,
 				AttentionRevision: r.AttentionRevision,
 				BlockerRevision:   r.BlockerRevision,
 			},
