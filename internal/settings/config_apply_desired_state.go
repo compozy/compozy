@@ -60,8 +60,10 @@ func (s *service) profileViewMode(
 	if strings.TrimSpace(layer.ProfileName) == "" {
 		return view, false, nil
 	}
-	layerPresent := compozyconfig.ProfileLayerPresent(ctx, s.homePaths, layer.ProfileName)
-	if err := compozyconfig.ApplyProfileLayer(ctx, s.homePaths, layer.ProfileName, &view); err != nil {
+	layerResult, err := compozyconfig.ApplyProfileLayerWithPresence(
+		ctx, s.homePaths, layer.ProfileName, &view,
+	)
+	if err != nil {
 		if ctx != nil {
 			if ctxErr := ctx.Err(); ctxErr != nil {
 				return compozyconfig.Config{}, false, fmt.Errorf("settings: apply active profile: %w", ctxErr)
@@ -75,7 +77,7 @@ func (s *service) profileViewMode(
 	if err := view.Validate(); err != nil {
 		return compozyconfig.Config{}, false, fmt.Errorf("settings: validate active profile config: %w", err)
 	}
-	if !layerPresent || !compozyconfig.ProfileLayerPresent(ctx, s.homePaths, layer.ProfileName) {
+	if !layerResult.Present || !compozyconfig.ProfileLayerPresent(ctx, s.homePaths, layer.ProfileName) {
 		return view, true, nil
 	}
 	return view, false, nil

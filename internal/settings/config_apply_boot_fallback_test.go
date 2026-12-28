@@ -387,8 +387,13 @@ func TestRecoveredProfileRejectsDisablingItsDefaultProvider(t *testing.T) {
 		if err != nil {
 			t.Fatalf("ReadFile(global config) error = %v", err)
 		}
-		if _, _, err := service.SetProviderEnabled(t.Context(), "claude", false); err == nil {
-			t.Fatal("SetProviderEnabled(claude, false) error = nil, want the recovered profile default rejected")
+		_, _, err = service.SetProviderEnabled(t.Context(), "claude", false)
+		if !errors.Is(err, compozyconfig.ErrProviderDefaultDisableRejected) {
+			t.Fatalf("SetProviderEnabled(claude, false) error = %v, want ErrProviderDefaultDisableRejected", err)
+		}
+		carrier, ok := errors.AsType[*compozyconfig.ProviderDefaultDisableError](err)
+		if !ok || carrier.Provider != "claude" {
+			t.Fatalf("SetProviderEnabled(claude, false) error = %#v, want ProviderDefaultDisableError for claude", err)
 		}
 		after, err := os.ReadFile(homePaths.ConfigFile)
 		if err != nil {
