@@ -95,7 +95,7 @@ export function useMarkSessionsSeen() {
             { locale }
           )
         : null;
-      const pending = acknowledged > 0 ? pendingAnswerCount(acknowledged, locale) : null;
+      const pending = pendingAnswerCount(acknowledged, locale);
       const description = [pending, note, ...errors].filter(Boolean).join(" ");
       if (errors.length) toast.error(title, { description });
       else toast.success(title, { description });

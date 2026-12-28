@@ -16,7 +16,9 @@ export function hasSessionFamily(session: SessionPayload) {
   );
 }
 
+/** Undefined at zero: nothing waits, so there is nothing to say. */
 export function pendingAnswerCount(count: number, locale: Locale) {
+  if (count === 0) return undefined;
   const value = { count: count.toLocaleString(locale) };
   return isSingular(count, locale)
     ? m.session_list_still_pending_one(value, { locale })

@@ -430,5 +430,6 @@
     "session_list_seen_one": "{count} session marked as seen",
     "session_list_seen_other": "{count} sessions marked as seen",
     "session_list_seen_skipped_one": "{count} session skipped.",
-    "session_list_seen_skipped_other": "{count} sessions skipped."
+    "session_list_seen_skipped_other": "{count} sessions skipped.",
+    "session_list_seen_needs_update": "Update CompozyOS on this computer to mark several sessions as seen."
 }

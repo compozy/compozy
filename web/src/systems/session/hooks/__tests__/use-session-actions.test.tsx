@@ -1805,6 +1805,24 @@ describe("session actions", () => {
       }
     );
 
+    // Invariant: a failed tree read never blocks a stop, because the daemon stops bound children.
+    // Owner and canonical suite: session lifecycle action hooks.
+    it("stops the session alone when its children cannot be read", async () => {
+      vi.mocked(listSessionDescendants).mockRejectedValue(new Error("Read failed"));
+      const { result } = renderHook(() => useSessionLifecycleActions(), {
+        wrapper: createWrapper(treeClient()),
+      });
+      act(() => result.current.actions.onStop(createdSession));
+      await waitFor(() =>
+        expect(result.current.processDialog.childSessions?.onRetryRead).toBeDefined()
+      );
+      act(() => result.current.processDialog.onChoose());
+      expect(stopSession).not.toHaveBeenCalled();
+      act(() => result.current.processDialog.onChoose(undefined, false));
+      await waitFor(() => expect(stopSession).toHaveBeenCalledOnce());
+      expect(result.current.processDialog.open).toBe(false);
+    });
+
     it("notifies only the children the daemon actually archived", async () => {
       const stayed = { ...createdSession, id: "sess-stayed" };
       vi.mocked(listSessionDescendants).mockResolvedValue([child, stayed]);

@@ -146,3 +146,11 @@ func queueUnreadReportNotice(ctx context.Context, tx *sql.Tx, id string) error {
 	}
 	return nil
 }
+
+func reportProviderError(ctx context.Context, tx *sql.Tx, id, body string) error {
+	seq, err := appendMessage(ctx, tx, id, messageDraft{author: system, role: system, kind: kindError, body: body})
+	if err != nil {
+		return err
+	}
+	return queueProviderNotice(ctx, tx, id, fmt.Sprintf("error:%d", seq), body)
+}

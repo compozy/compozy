@@ -11,6 +11,7 @@ import { AgentIdentityProvider } from "@/systems/agent/components/agent-identity
 
 import { SessionInspectorSubagentsSection } from "../session-inspector-subagents-section";
 import { SubagentCard } from "../subagent-card";
+import { SubagentSeenAction } from "../subagent-seen-action";
 import { SubagentComposerControl } from "../subagent-composer-control";
 import { SubagentDeleteDialog } from "../subagent-delete-dialog";
 import { SubagentOriginDivider } from "../subagent-origin-divider";
@@ -96,9 +97,9 @@ describe("SubagentCard", () => {
     const client = new QueryClient();
     renderUI(
       <QueryClientProvider client={client}>
-        <SubagentCard subagent={child} />
-        <SubagentCard subagent={{ ...child, id: "native", origin: "provider_native" }} />
-        <SubagentCard
+        <SubagentSeenAction subagent={child} />
+        <SubagentSeenAction subagent={{ ...child, id: "native", origin: "provider_native" }} />
+        <SubagentSeenAction
           subagent={{
             ...child,
             id: "seen",

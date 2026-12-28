@@ -80,6 +80,14 @@ export function SessionProcessChoiceDialog({
         cancelLabel={m.session_dialogs_cancel({}, { locale })}
         isPending={!childSessions.onRetryRead}
         onConfirm={() => childSessions.onRetryRead?.()}
+        alternateAction={{
+          label: (sessionCount > 1
+            ? m.session_dialogs_stop_selected_only
+            : m.session_dialogs_stop_parent_only)({}, { locale }),
+          onSelect: () => onChoose(undefined, false),
+          buttonProps: { "data-testid": "stop-session-only" },
+        }}
+        className="sm:max-w-lg"
         icon={Square}
         tone="warning"
       />

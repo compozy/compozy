@@ -2,15 +2,17 @@ import { getLocale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/session_api";
 import {
   apiClientFor,
+  apiErrorCode,
   apiRequestFailed,
   requireResponseData,
   type ComputerId,
 } from "@/lib/api-client";
 
 import type { OperationRequestBody, OperationResponse } from "@/lib/api-contract";
+import * as list from "@compozy/i18n/messages/session_list";
 import * as actions from "@compozy/i18n/messages/session_actions";
 import type { SessionPayload } from "../types";
-import { throwSessionRequestError } from "./session-api-errors";
+import { SessionApiError, throwSessionRequestError } from "./session-api-errors";
 import { sessionWorkspacePath } from "./session-workspace-path";
 
 /**
@@ -64,6 +66,15 @@ export async function markSessionsSeen(
     params: { query: { profile } },
     body: { ...scope, acknowledge_blockers: true },
   });
-  if (apiRequestFailed(response, error)) throwSessionRequestError(response, error, fallback);
+  if (apiRequestFailed(response, error)) {
+    const code = apiErrorCode(error);
+    // A computer on an older release has no batch route.
+    if (response.status === 404 && (!code || code === "route_not_found"))
+      throw new SessionApiError(
+        list.session_list_seen_needs_update({}, { locale: getLocale() }),
+        response.status
+      );
+    throwSessionRequestError(response, error, fallback);
+  }
   return requireResponseData(data, response, fallback);
 }

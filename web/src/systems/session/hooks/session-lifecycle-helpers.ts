@@ -158,7 +158,8 @@ export async function loadSessionProcessChoice(
       sessions,
       scope: sessionChildrenScope(action, sessions, new Map()),
       read: { pending: true },
-      run: () => {},
+      // The daemon stops the bound children itself, so an unread tree cannot hold a stop.
+      run: action === "stop" ? processes => run(processes) : () => {},
     };
     onChoice({
       ...failed,

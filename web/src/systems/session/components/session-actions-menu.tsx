@@ -206,6 +206,8 @@ export function SessionActionsMenu(props: SessionActionsMenuProps) {
         if (input.hasLiveGoal !== false || processes > 0 || count > 0) setChildCount(count);
         else input.onStop();
       },
+      // The daemon stops the bound children itself, so an unread tree cannot hold a stop.
+      onError: () => setChildCount(0),
     });
   return (
     <>

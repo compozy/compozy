@@ -299,7 +299,7 @@ function SessionListPriorityTabsSection({
       <PriorityTabsBar
         action={
           effectiveTab === "needs_you" && !view.readOnly && needsYou?.sessions.length ? (
-            <MarkAllNeedsSeen view={view} read={needsYou} filtering={filtering} />
+            <MarkAllNeedsSeen view={view} read={needsYou} />
           ) : null
         }
         collapsed={collapsed}

@@ -8164,11 +8164,11 @@ describe("Always-on unified session list (IT-006)", () => {
     expect(rowButton.querySelector("button")).toBeNull();
   });
 
-  it("Should mark unloaded pages in the current project without widening the request to other projects", async () => {
+  it("Should mark only the rows of the tab when the project also holds hidden sessions", async () => {
     const mark = vi.spyOn(seenApi, "markSessionsSeen").mockResolvedValue({
       dry_run: false,
-      matched: 101,
-      marked: 101,
+      matched: 1,
+      marked: 1,
       acknowledged: 1,
       skipped: 0,
       unchanged: 0,
@@ -8176,27 +8176,29 @@ describe("Always-on unified session list (IT-006)", () => {
       skip_counts: {},
     });
     const row = { ...primarySessionFixture, id: "pending", attention_acknowledgeable: true };
+    const page = vi.spyOn(catalogApi, "fetchSessionCatalogPage").mockResolvedValue({
+      sessions: [row],
+      page: { has_more: false, next_cursor: "", limit: 100 },
+    });
+    const filters = { workspace_id: "ws_alpha", profile: "design", exclude_automation: true };
     const view = sessionListViewFixture({
       sort: "last_activity",
       focusedWorkspaceId: "ws_alpha",
-      needsYou: {
-        sessions: [row],
-        more: true,
-        loading: false,
-        filters: { workspace_id: "ws_alpha", profile: "design" },
-      },
+      needsYou: { sessions: [row], more: true, loading: false, filters },
     });
     try {
       renderList({ sessions: [row], view });
       fireEvent.click(screen.getByRole("button", { name: "Mark all as seen" }));
       await waitFor(() =>
         expect(mark).toHaveBeenCalledExactlyOnceWith(
-          { workspace_id: "ws_alpha" },
-          "design",
+          { session_ids: ["pending"] },
+          row.profile_name,
           view.computerId
         )
       );
+      expect(page.mock.calls[0]?.[0]).toMatchObject(filters);
     } finally {
+      page.mockRestore();
       mark.mockRestore();
     }
   });

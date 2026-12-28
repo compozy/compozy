@@ -106,7 +106,9 @@ export function useSessionProcessChoice(options: {
       if (!open && asked) settle(asked.id);
     },
     onChoose: (processes, includeChildren) => {
-      if (!asked || !processChoice || processChoice.read?.pending) return;
+      if (!asked || !processChoice) return;
+      const unread = processChoice.read?.pending === true;
+      if (unread && !(processChoice.action === "stop" && includeChildren === false)) return;
       settle(asked.id);
       processChoice.run(processes, includeChildren ?? archiveChoice?.included ?? false);
     },

@@ -441,14 +441,6 @@ func sessionTurnID(row contracts.AnnotatedSessionSummary) string {
 	return row.Turn.ID
 }
 
-func reportProviderError(ctx context.Context, tx *sql.Tx, id, body string) error {
-	seq, err := appendMessage(ctx, tx, id, messageDraft{author: system, role: system, kind: kindError, body: body})
-	if err != nil {
-		return err
-	}
-	return queueProviderNotice(ctx, tx, id, fmt.Sprintf("error:%d", seq), body)
-}
-
 func (p *provider) repairOrphans(
 	ctx context.Context, c call, catalog map[string]contracts.AnnotatedSessionSummary,
 ) error {

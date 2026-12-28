@@ -430,5 +430,6 @@
     "session_list_seen_one": "{count} sessão marcada como vista",
     "session_list_seen_other": "{count} sessões marcadas como vistas",
     "session_list_seen_skipped_one": "{count} sessão ignorada.",
-    "session_list_seen_skipped_other": "{count} sessões ignoradas."
+    "session_list_seen_skipped_other": "{count} sessões ignoradas.",
+    "session_list_seen_needs_update": "Atualize o CompozyOS neste computador para marcar várias sessões como vistas."
 }

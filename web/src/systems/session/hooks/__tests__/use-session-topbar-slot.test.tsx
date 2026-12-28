@@ -73,8 +73,10 @@ function openActions() {
 }
 
 async function stopFromMenu() {
+  // The menu renders only after its own act ends.
+  const stop = openActions().getByRole("menuitem", { name: "Stop session" });
   await act(async () => {
-    fireEvent.click(openActions().getByRole("menuitem", { name: "Stop session" }));
+    fireEvent.click(stop);
   });
 }
 
@@ -292,6 +294,18 @@ describe("useSessionTopbarSlot", () => {
       expect(onStop).toHaveBeenCalledExactlyOnceWith("terminate", include);
     }
   );
+
+  // Invariant: a failed read of the children never blocks a stop.
+  // Owner: session lifecycle header; canonical suite: use-session-topbar-slot.
+  it("Should still offer the stop when the children cannot be read", async () => {
+    const onStop = vi.fn();
+    vi.mocked(listSessionDescendants).mockRejectedValueOnce(new Error("Read failed"));
+    renderWithTopbar(<SessionPublisher onStop={onStop} />);
+    await stopFromMenu();
+    const dialog = within(await screen.findByRole("dialog", { name: "Stop this session?" }));
+    fireEvent.click(dialog.getByRole("button", { name: "Stop session" }));
+    expect(onStop).toHaveBeenCalledOnce();
+  });
 
   // Invariant: stopping a Goal session explains its pause and requires confirmation before mutation.
   // Owner: session lifecycle header; canonical suite: use-session-topbar-slot.
