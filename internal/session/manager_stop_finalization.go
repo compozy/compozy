@@ -130,9 +130,7 @@ func (m *Manager) finishStoppedFinalization(ctx context.Context, session *Sessio
 		replyWatches.OnTurnSettled(ctx, session.ID, "")
 	}
 	if childSettlement != nil {
-		settleCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), stoppedChildSettlementBudget)
-		defer cancel()
-		settleErr := m.settleFinalizedChild(settleCtx, session, subagentService)
+		settleErr := m.settleFinalizedChild(context.WithoutCancel(ctx), session, subagentService)
 		m.finishStoppedChildSettlement(childSettlement, settleErr)
 		m.logSubagentError(settleErr)
 	}
@@ -161,7 +159,9 @@ func (m *Manager) settleFinalizedChild(ctx context.Context, session *Session, se
 		m.logSubagentError(err)
 		return nil
 	}
-	if resultErr := reporter.requireStoppedChildResult(ctx, session.ID); resultErr != nil {
+	readCtx, cancel := context.WithTimeout(ctx, defaultLifecycleTimeout)
+	defer cancel()
+	if resultErr := reporter.requireStoppedChildResult(readCtx, session.ID); resultErr != nil {
 		return errors.Join(err, resultErr)
 	}
 	m.logSubagentError(err)

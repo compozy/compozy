@@ -11,8 +11,8 @@ import (
 
 const subagentCheckoutCleanupPending = "pending"
 
-// A stopped child may need 30 seconds for worktree observation before the result read.
-const stoppedChildSettlementBudget = time.Minute
+// Worktree observation can take 30 seconds before each result read.
+const subagentSettlementBudget = time.Minute
 
 func deriveSubagentWorkState(active bool, queued, live int) string {
 	if active || queued > 0 {
@@ -58,30 +58,40 @@ func (s *subagentService) requireStoppedChildResult(ctx context.Context, child s
 }
 
 func (s *subagentService) onChildSettled(ctx context.Context, child string) (bool, error) {
-	// Deleting a child session settles it through the manager. That delete owns the
-	// row's removal, so it must not finalize the row or dispatch its settled hook.
-	if s.childSettlementSuppressed(child) {
-		return false, nil
-	}
-	row, err := s.store.GetSubagentByChild(ctx, child)
-	if errors.Is(err, store.ErrSubagentNotFound) {
-		return true, nil
-	}
+	settled, parent, err := s.settleChild(ctx, child)
 	if err != nil {
 		return false, err
 	}
-	observed := s.observeSettledWorktree(ctx, &row)
-	unlock := s.lock(observed.ParentSessionID)
-	settled, err := s.finalize(ctx, observed)
-	unlock()
-	if err != nil {
-		return false, err
+	if parent == "" {
+		return settled, nil
 	}
-	parentSettled, err := s.onChildSettled(ctx, observed.ParentSessionID)
+	parentSettled, err := s.onChildSettled(ctx, parent)
 	if err != nil {
 		return false, err
 	}
 	return settled && parentSettled, nil
+}
+
+func (s *subagentService) settleChild(ctx context.Context, child string) (bool, string, error) {
+	// Deleting a child session settles it through the manager. That delete owns the
+	// row's removal, so it must not finalize the row or dispatch its settled hook.
+	if s.childSettlementSuppressed(child) {
+		return false, "", nil
+	}
+	ctx, cancel := context.WithTimeout(ctx, subagentSettlementBudget)
+	defer cancel()
+	row, err := s.store.GetSubagentByChild(ctx, child)
+	if errors.Is(err, store.ErrSubagentNotFound) {
+		return true, "", nil
+	}
+	if err != nil {
+		return false, "", err
+	}
+	observed := s.observeSettledWorktree(ctx, &row)
+	unlock := s.lock(observed.ParentSessionID)
+	defer unlock()
+	settled, err := s.finalize(ctx, observed)
+	return settled, observed.ParentSessionID, err
 }
 
 func (s *subagentService) finalize(ctx context.Context, row *store.SessionSubagent) (bool, error) {

@@ -993,8 +993,61 @@ func (r failingSubagentChildInfo) subagentChildInfo(context.Context, string) (*I
 	return nil, r.err
 }
 
+type deadlineSubagentResultReader struct {
+	subagentRuntime
+}
+
+func (r deadlineSubagentResultReader) Result(ctx context.Context, child string) (subagentTurnResult, error) {
+	if _, ok := ctx.Deadline(); !ok {
+		return subagentTurnResult{}, errors.New("result read has no deadline")
+	}
+	if err := ctx.Err(); err != nil {
+		return subagentTurnResult{}, err
+	}
+	return r.subagentRuntime.Result(ctx, child)
+}
+
 func TestSubagentLifecycle(t *testing.T) {
 	t.Parallel()
+	t.Run("Should give each stopped delegation time to observe its worktree", func(t *testing.T) {
+		t.Parallel()
+		synctest.Test(t, func(t *testing.T) {
+			s, db, runtime := newSubagentTestService(t)
+			s.runtime = deadlineSubagentResultReader{runtime}
+			s.worktrees = &subagentWorktreeStub{
+				facts:   SubagentWorktreeFacts{PRStatus: "unknown"},
+				observe: func() { time.Sleep(30 * time.Second) },
+			}
+			for _, link := range []struct{ child, parent string }{
+				{"leaf", "delegate-parent"},
+				{"delegate-parent", "parent"},
+			} {
+				db.rows[link.child] = store.SessionSubagent{
+					ID:              link.child,
+					WorkspaceID:     "ws",
+					ParentSessionID: link.parent,
+					ChildSessionID:  &link.child,
+					Origin:          store.SubagentOriginDelegated,
+					Status:          store.SubagentStatusRunning,
+					Isolation:       SubagentIsolationWorktree,
+					Worktree:        &store.SubagentWorktreeState{ID: link.child + "-checkout"},
+				}
+				runtime.snapshots[link.child] = subagentSnapshot{Info: &Info{
+					ID: link.child, WorkspaceID: "ws", State: StateStopped, StopReason: store.StopCompleted,
+				}}
+				runtime.results[link.child] = link.child + " answer"
+			}
+			if err := s.OnChildSettled(t.Context(), "leaf"); err != nil {
+				t.Fatal(err)
+			}
+			for _, id := range []string{"leaf", "delegate-parent"} {
+				row := db.rows[id]
+				if row.Status != store.SubagentStatusCompleted || row.Result == nil || *row.Result != id+" answer" {
+					t.Fatalf("settled %s = %+v, want completed with its answer", id, row)
+				}
+			}
+		})
+	})
 	t.Run("Should archive a completed subagent with an idle child in one call", func(t *testing.T) {
 		t.Parallel()
 		ctx := testutil.Context(t)
