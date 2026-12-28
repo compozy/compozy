@@ -47,8 +47,17 @@ func finishedRetentionCutoff(ctx context.Context, q rowQuery, now time.Time) (ti
 	return cutoff, !cutoff.Before(started), err
 }
 
+// A lost create reply can leave only the reserved child name. Cancellation sets child_archived
+// to 1 when creation was impossible or the host confirms that no child remains.
+const pendingRestartRepair = `(step >= 4 AND events_read = 0)
+	OR (state = 'failed' AND child_archived = 0)`
+
+const swarmNeedsRepair = `EXISTS (SELECT 1 FROM member_restarts WHERE swarm_id = swarms.id
+	AND (` + pendingRestartRepair + `))`
+
 func expiredSwarmIDs(ctx context.Context, db *swarmStore, cutoff time.Time) ([]string, error) {
 	return retentionStrings(ctx, db, `SELECT id FROM swarms WHERE state = 'finished' AND finished_at <= ?
+		AND NOT `+swarmNeedsRepair+`
 		ORDER BY finished_at, id LIMIT ?`, cutoff.Format(finishedTimeLayout), db.limits().retentionBatch)
 }
 
@@ -64,9 +73,10 @@ func removeFinishedSwarm(ctx context.Context, db *swarmStore, id string, now tim
 			return err
 		}
 		var expired bool
-		if err := tx.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM swarms
-			WHERE id = ? AND state = 'finished' AND finished_at <= ?)`, id, cutoff.Format(finishedTimeLayout)).
-			Scan(&expired); err != nil || !expired {
+		err = tx.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM swarms
+			WHERE id = ? AND state = 'finished' AND finished_at <= ? AND NOT `+swarmNeedsRepair+`)`,
+			id, cutoff.Format(finishedTimeLayout)).Scan(&expired)
+		if err != nil || !expired {
 			return err
 		}
 		if _, err := tx.ExecContext(ctx, `INSERT OR IGNORE INTO capture_asset_deletes (asset_id)
@@ -87,6 +97,7 @@ func removeFinishedSwarm(ctx context.Context, db *swarmStore, id string, now tim
 			"DELETE FROM swarm_left WHERE swarm_id = ?",
 			"DELETE FROM message_receipts WHERE swarm_id = ?",
 			"DELETE FROM messages WHERE swarm_id = ?",
+			"DELETE FROM member_restarts WHERE swarm_id = ?",
 			"DELETE FROM members WHERE swarm_id = ?",
 			"DELETE FROM groups WHERE swarm_id = ?",
 		} {

@@ -149,7 +149,7 @@ func register[I, O any](
 		risk = sdk.RiskRead
 	}
 	switch name {
-	case "finish", "retire", "stop":
+	case "finish", "retire", "stop", "restart":
 		risk = sdk.RiskDestructive
 	}
 	opts := sdk.ToolOptions{

@@ -304,17 +304,9 @@ func (s *Service) inspectInterruptedCheckout(
 	if err != nil {
 		return 0, err
 	}
-	// Git records canonical paths, so compare against the resolved checkout.
-	canonical, err := filepath.EvalSymlinks(item.Path)
-	if err != nil {
-		return 0, fmt.Errorf("worktree: resolve interrupted checkout: %w", err)
-	}
-	identity, err := s.validateAdoptionIdentity(ctx, canonical, commonDir)
-	if err != nil || filepath.Clean(identity.adminGitDir) != filepath.Clean(item.GitDir) {
-		return interruptedCheckoutForeign, nil
-	}
-	if err := s.rejectCoreWorktreeRedirect(ctx, item.Path); err != nil {
-		return 0, fmt.Errorf("%w: %w", ErrSafetyCheckFailed, err)
+	presence, err := s.inspectLinkedCheckout(ctx, commonDir, item)
+	if err != nil || presence != interruptedCheckoutUsable {
+		return presence, err
 	}
 	// The row records its branch; a checkout switched elsewhere (or detached,
 	// which reads as HEAD) holds other files and is not this creation's.
@@ -327,6 +319,25 @@ func (s *Service) inspectInterruptedCheckout(
 	}
 	if strings.TrimSpace(string(head)) != item.Branch {
 		return interruptedCheckoutForeign, nil
+	}
+	return interruptedCheckoutUsable, nil
+}
+
+// inspectLinkedCheckout checks the recorded Git identity independently of the current branch.
+func (s *Service) inspectLinkedCheckout(
+	ctx context.Context, commonDir string, item Worktree,
+) (interruptedCheckout, error) {
+	// Git records canonical paths, so compare against the resolved checkout.
+	canonical, err := filepath.EvalSymlinks(item.Path)
+	if err != nil {
+		return 0, fmt.Errorf("worktree: resolve interrupted checkout: %w", err)
+	}
+	identity, err := s.validateAdoptionIdentity(ctx, canonical, commonDir)
+	if err != nil || filepath.Clean(identity.adminGitDir) != filepath.Clean(item.GitDir) {
+		return interruptedCheckoutForeign, nil
+	}
+	if err := s.rejectCoreWorktreeRedirect(ctx, item.Path); err != nil {
+		return 0, fmt.Errorf("%w: %w", ErrSafetyCheckFailed, err)
 	}
 	return interruptedCheckoutUsable, nil
 }

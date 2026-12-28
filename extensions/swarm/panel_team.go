@@ -37,6 +37,8 @@ const (
 	memberReady    = "ready"
 	memberFinished = "finished"
 	memberClosed   = "closed"
+	// An older host does not know this word and shows the secondary state.
+	memberRestarting = "restarting"
 )
 
 // panelTextLimit is the longest text of a list. A reader gets the rest as a part.
@@ -107,7 +109,7 @@ func taskProgress(r *statusResult) contracts.PanelBlock {
 func (r *panelRoster) overviewTeam() []contracts.PanelBlock {
 	groups := r.planGroups(func(m memberSummary) (contracts.PanelRow, bool) {
 		row := r.teamRow(m)
-		if m.Assignment != nil && m.Assignment.State != taskOpen {
+		if m.Assignment != nil && m.Assignment.State != taskOpen && row.Status != memberRestarting {
 			row.SecondaryState = r.taskWord(m.Assignment.State)
 		}
 		return row, true
@@ -177,7 +179,7 @@ func (r *panelRoster) teamRow(m memberSummary) contracts.PanelRow {
 	row := contracts.PanelRow{
 		ID: m.Name, Title: m.Name, SessionID: m.SessionID, SecondaryState: r.secondaryState(m),
 		Status: r.memberStatus(m), Group: m.Group, Since: m.LastTurnAt, Headline: messageLine(m.lastMessage),
-		Tokens: r.usage[m.SessionID].TotalTokens, Part: panelPartRef(partKindMember, r.SwarmID, m.Name),
+		Tokens: r.memberTokens(&m), Part: panelPartRef(partKindMember, r.SwarmID, m.Name),
 	}
 	if m.Assignment != nil {
 		row.Subtitle = m.Assignment.Title
@@ -219,9 +221,15 @@ func (m *memberSummary) seenAfterEnd() bool {
 	return m.attentionSeen && (m.Activity == activityFailed || m.Activity == activityStopped)
 }
 
+func (r *panelRoster) restarting(m memberSummary) bool {
+	return m.Restarting && m.State == stateLive && r.State != stateFinished
+}
+
 func (r *panelRoster) memberStatus(m memberSummary) string {
 	reported := m.Assignment != nil && m.Assignment.State == taskFinished
 	switch {
+	case r.restarting(m):
+		return memberRestarting
 	case r.State == stateFinished || r.retired(m):
 		if reported || m.Kind == roleLead && r.State == stateFinished {
 			return memberFinished

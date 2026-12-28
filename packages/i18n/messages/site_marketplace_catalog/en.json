@@ -45,6 +45,7 @@
     "site_marketplace_catalog_swarm_plan": "Set the title, objective line, or assignment groups of your open swarm.",
     "site_marketplace_catalog_swarm_post": "Post a numbered message to the feed and wake each addressed member or group.",
     "site_marketplace_catalog_swarm_read": "Read feed messages oldest first. Call without arguments to read unread messages and advance your participant cursor.",
+    "site_marketplace_catalog_swarm_restart": "Replace the session of a live member with a new one that has a fresh context. The name, working copy, branch, commits and uncommitted files stay. The earlier session is stopped and archived.",
     "site_marketplace_catalog_swarm_resume": "Reopen a paused swarm and deliver its held wakes.",
     "site_marketplace_catalog_swarm_retire": "Permanently stop and archive a member and its helpers. Remove its own working copy only when clean and merged into the landing checkout.",
     "site_marketplace_catalog_swarm_set_runtime": "Save a new runtime for a live member's next turn without retiring it.",

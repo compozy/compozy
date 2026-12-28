@@ -159,7 +159,15 @@ func (m *Manager) renameInactiveSession(
 	if err := m.refuseReplacedSession(ctx, target, false); err != nil {
 		return nil, err
 	}
-	info := m.sessionInfoFromMeta(ctx, &meta)
+	return m.renameStoredSession(ctx, &meta, name, meta.AgentName)
+}
+
+// renameStoredSession changes the name and the agent of a session without a live process in the metadata and the
+// catalog. The caller holds lifecycleMu and read meta under it.
+func (m *Manager) renameStoredSession(
+	ctx context.Context, meta *store.SessionMeta, name, agent string,
+) (*Info, error) {
+	info := m.sessionInfoFromMeta(ctx, meta)
 	if err := m.populateCatalogMetadata(ctx, info); err != nil {
 		return nil, err
 	}
@@ -168,17 +176,22 @@ func (m *Manager) renameInactiveSession(
 			return nil, err
 		}
 	}
-	if meta.Name == name && !isSubagentLineage(meta.Lineage) {
+	agentChanged := meta.AgentName != agent
+	if meta.Name == name && !agentChanged && !isSubagentLineage(meta.Lineage) {
 		return info, nil
 	}
 
-	previousMeta := meta
-	meta.Name = name
+	previousMeta := *meta
+	meta.Name, meta.AgentName = name, agent
 	meta.UpdatedAt = m.now()
-	info.Name = name
+	info.Name, info.AgentName = name, agent
 	info.UpdatedAt = meta.UpdatedAt
-	metaPath := store.SessionMetaFile(filepath.Join(m.homePaths.SessionsDir, target))
-	if err := m.persistInactiveRename(ctx, metaPath, &meta, info); err != nil {
+	metaPath := store.SessionMetaFile(filepath.Join(m.homePaths.SessionsDir, meta.ID))
+	err := m.persistInactiveRename(ctx, metaPath, meta, info)
+	if err == nil && agentChanged && isSubagentLineage(meta.Lineage) {
+		err = m.persistSessionCatalogSnapshot(ctx, meta, info)
+	}
+	if err != nil {
 		if rollbackErr := store.WriteSessionMeta(metaPath, &previousMeta); rollbackErr != nil {
 			return nil, errors.Join(err, fmt.Errorf("session: roll back rename: %w", rollbackErr))
 		}

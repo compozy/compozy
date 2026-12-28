@@ -691,6 +691,63 @@
                 "risk": "mutating",
                 "visibility": "model"
             },
+            "restart": {
+                "backend": {
+                    "handler": "restart",
+                    "kind": "extension_host"
+                },
+                "concurrency_safe": false,
+                "description": "Replace the session of a live member with a new one that has a fresh context. The name, working copy, branch, commits and uncommitted files stay. The earlier session is stopped and archived.",
+                "destructive": true,
+                "handler": "restart",
+                "input_schema": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": ["name", "brief", "request_id"],
+                    "properties": {
+                        "name": {
+                            "type": "string",
+                            "description": "Roster name of a live member or your own helper."
+                        },
+                        "brief": {
+                            "type": "string",
+                            "maxLength": 131072,
+                            "description": "Public instructions for the new session. Use 1 to 131,072 bytes."
+                        },
+                        "assignment": {
+                            "type": "string",
+                            "description": "Optional title. Swarm shortens it to 120 characters."
+                        },
+                        "runtime": {
+                            "type": ["object", "null"],
+                            "additionalProperties": false,
+                            "required": ["provider"],
+                            "description": "Optional runtime. The default is the present runtime of the member.",
+                            "properties": {
+                                "provider": {
+                                    "type": "string",
+                                    "description": "Provider name (for example claude, codex, or agy)."
+                                },
+                                "model": {
+                                    "type": "string",
+                                    "description": "Optional model identifier supported by the provider."
+                                },
+                                "reasoning_effort": {
+                                    "type": "string",
+                                    "description": "Optional reasoning effort level supported by the provider and model."
+                                }
+                            }
+                        },
+                        "request_id": {
+                            "type": "string",
+                            "description": "Unique request ID of up to 256 bytes. Use the same ID for each retry."
+                        }
+                    }
+                },
+                "read_only": false,
+                "risk": "destructive",
+                "visibility": "model"
+            },
             "resume": {
                 "backend": {
                     "handler": "resume",
@@ -904,7 +961,7 @@
                     "properties": {
                         "compact": {
                             "type": "boolean",
-                            "description": "Set true to omit the objective text and members in state retired or add_failed. The counts still include them."
+                            "description": "Set true to omit the objective text and members in state retired or add_failed. Omit previous session IDs. The counts still include them."
                         },
                         "swarm_id": {
                             "type": "string",

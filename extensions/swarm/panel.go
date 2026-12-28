@@ -248,7 +248,7 @@ func swarmPanelTabs(
 func selectPanelSwarm(ctx context.Context, db *swarmStore, sessionID, requested string) (string, error) {
 	var id string
 	err := db.QueryRowContext(ctx, `SELECT s.id FROM swarms s
-		JOIN members m ON m.swarm_id = s.id
+		JOIN member_sessions m ON m.swarm_id = s.id
 		WHERE m.session_id = ? AND s.state <> 'starting' AND (? = '' OR s.id = ?)
 		ORDER BY s.state = 'open' DESC, s.state = 'paused' DESC, s.created_at DESC, s.rowid DESC LIMIT 1`,
 		sessionID, requested, requested).Scan(&id)

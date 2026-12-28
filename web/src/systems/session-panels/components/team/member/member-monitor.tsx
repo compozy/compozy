@@ -38,6 +38,7 @@ const MONITOR_STATE: Record<WorkState, RunMonitorState> = {
   working: "work",
   waiting: "wait",
   idle: "idle",
+  restarting: "wait",
   unknown: "idle",
   ready: "idle",
   finished: "done",

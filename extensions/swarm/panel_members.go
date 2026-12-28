@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"context"
 	"fmt"
+	"math"
 	"slices"
 	"strings"
 
@@ -34,7 +35,7 @@ func (r *panelRoster) memberBlocks() []contracts.PanelBlock {
 			return contracts.PanelRow{}, false
 		}
 		row := r.row(m, helpers[m.Name])
-		if m.Kind == roleHelper && m.AddedBy != "" {
+		if m.Kind == roleHelper && m.AddedBy != "" && row.Status != memberRestarting {
 			row.SecondaryState = strings.TrimPrefix(
 				row.SecondaryState+r.locale.format("swarm_helper_of", map[string]any{paramMember: m.AddedBy}),
 				" · ",
@@ -167,6 +168,8 @@ func messageLine(text string) string {
 
 func (r *panelRoster) secondaryState(m memberSummary) string {
 	switch {
+	case r.restarting(m):
+		return r.locale.text("swarm_restarting")
 	case r.retired(m) && m.Assignment != nil && m.Assignment.State == taskClosed:
 		return r.taskWord(taskClosed)
 	case r.retired(m):
@@ -188,6 +191,29 @@ func (r *panelRoster) detail(m memberSummary, helpers []memberSummary) []contrac
 		return appendRosterMessages(blocks, r.recent, r.locale)
 	}
 	return appendMemberMessages(blocks, m, helpers, r.locale)
+}
+
+// memberTokens shows the reported subtotal. Only a member without any report has no number.
+func (r *panelRoster) memberTokens(m *memberSummary) *int64 {
+	current := r.usage[m.SessionID].TotalTokens
+	if len(m.previousSessionIDs) == 0 {
+		return current
+	}
+	var total int64
+	reported := current != nil
+	if reported {
+		total = *current
+	}
+	for _, id := range m.previousSessionIDs {
+		if tokens := r.usage[id].TotalTokens; tokens != nil {
+			reported = true
+			total += min(*tokens, math.MaxInt64-total)
+		}
+	}
+	if !reported {
+		return nil
+	}
+	return &total
 }
 
 // facts has the brief link, the working copy and the tokens of a member.
@@ -218,7 +244,7 @@ func (r *panelRoster) facts(m memberSummary) []contracts.PanelBlock {
 		blocks = append(blocks, panel.Text(contracts.PanelBlock{Spans: spans}))
 	}
 	usage := r.locale.text("swarm_usage_unavailable")
-	if tokens := r.usage[m.SessionID].TotalTokens; tokens != nil {
+	if tokens := r.memberTokens(&m); tokens != nil {
 		usage = r.locale.tokens(*tokens)
 	}
 	return append(blocks, panel.Text(contracts.PanelBlock{Text: usage}))

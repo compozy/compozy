@@ -33,19 +33,28 @@ func finishSwarm(ctx context.Context, c call, id string, in finishInput) (finish
 	if err != nil {
 		return finishResult{}, err
 	}
-	err = recordSwarmPause(ctx, c.db, id, "finish", &in)
-	unlock()
-	if err != nil {
+	if err := recordSwarmPause(ctx, c.db, id, "finish", &in); err != nil {
+		unlock()
 		return finishResult{}, err
 	}
-	fenceErr := errors.Join(takeBackQueuedWakes(ctx, c, id), cancelFinishedNotices(ctx, c, id))
+	settleErr := settleSwarmRestarts(ctx, c, id, true)
+	unlock()
+	fenceErr := withdrawBeforeStop(ctx, c, id, true)
 	members, err := lifecycleMembers(ctx, c.db, id, "", stateRetiring, stateRetiring)
+	if err == nil && settleErr != nil {
+		members, err = includeRestartSessions(ctx, c.db, id, members)
+	}
 	if err != nil {
-		return finishResult{}, err
+		return finishResult{}, errors.Join(settleErr, fenceErr, err)
 	}
 	var stopErr error
 	ready := members[:0]
 	stopMember := func(ctx context.Context, m lifecycleMember) (lifecycleMember, error) {
+		if m.unsettled {
+			// A checkpoint for the old session would skip the replacement on the next pass.
+			_, err := requestMemberStop(ctx, c, m, stopMemberResult{Name: m.name})
+			return m, err
+		}
 		return stopMemberForFinish(ctx, c, id, m)
 	}
 	for _, outcome := range stopMemberBatch(ctx, c.db.limits(), members, stopMember) {
@@ -54,6 +63,9 @@ func finishSwarm(ctx context.Context, c call, id string, in finishInput) (finish
 			continue
 		}
 		ready = append(ready, outcome.value)
+	}
+	if settleErr != nil {
+		return finishResult{}, errors.Join(settleErr, fenceErr, stopErr)
 	}
 	if err := errors.Join(fenceErr, stopErr, retireRoster(ctx, c, id, ready)); err != nil {
 		return finishResult{}, err

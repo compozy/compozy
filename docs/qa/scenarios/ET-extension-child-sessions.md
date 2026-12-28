@@ -5,7 +5,7 @@ title: Create and recover an extension-owned child session
 persona: Ada
 journey: J-extension-distribution
 depends_on: [ET-extension-host-api-grant-continuity]
-expected: An extension can create and recover an annotated provenance child from an active tool invocation in its workspace and profile.
+expected: An extension can create and recover an annotated provenance child from an active tool invocation in its workspace and profile. It can start a new child on a checkout that it created, with the current branch and the local files.
 entry_points: Extension Host API `sessions/children/create`, `sessions/annotate`, `sessions/list`, and `sessions/usage/summary`
 qa_status: pending
 ---
@@ -27,6 +27,37 @@ qa_status: pending
    `sessions/usage/summary` for their annotation group. Confirm both rows are present,
    including the archived child, and that `complete` is false. Compare the reported
    child's row with `sessions/usage` for that session.
+
+## Use an existing child checkout
+
+1. In the first child's checkout, change the branch to `topic`. Save a file without a commit.
+2. Call `sessions/children/create` with a new annotation name and the first checkout's `worktree_id`. Omit `worktree`.
+3. Verify a new session ID, the original path and base commit, branch `topic`, and the file contents.
+4. Detach HEAD. Repeat the same request. Verify the same session ID, branch `topic`, and `created: false`.
+5. Use another annotation name. Verify an empty branch and the same file contents.
+6. Send both `worktree` and `worktree_id`. Expect invalid parameters.
+7. Try a manual checkout and another extension's ID. Expect `worktree_not_found` without checkout details.
+8. Move the test checkout directory temporarily. Use a new annotation name. Expect `checkout_unavailable` with `data.reason`.
+9. Return the directory to its original path. Verify the local file and detached HEAD.
+10. Refuse a new child with the pre-create hook. Send the same `worktree_id` and a new annotation name. Verify the error.
+    Verify that the checkout, its branch and the local file stay. Allow the request and verify one new child.
+11. Use the ID from another profile and from another workspace. Expect `worktree_not_found` without checkout details.
+12. Put a directory of another repository at the path of a test checkout. Expect `checkout_unavailable` with
+    `data.reason`. Verify that the directory does not change.
+
+### Result 2026-12-28
+
+The walk ran at head `a7c5ca9ef7` in an isolated lab. Two development extensions called the Host API from the turns of a mock
+ACP agent. The front matter stays `pending`, because the other sections have no new result.
+
+| Step | Result | Evidence |
+| --- | --- | --- |
+| 1 to 5 | pass | The child got the path, the base commit, `topic` and the local file. The repeat gave the same session with `created: false`. A detached HEAD gave an empty branch. |
+| 6 | pass | Error -32602: "specify either worktree or worktree_id". |
+| 7, 11 | pass | A manual checkout, another extension, another workspace and another profile gave `worktree_not_found` without details. |
+| 8, 9 | pass | `checkout_unavailable` had the reason `worktree_missing`. The file and the detached HEAD stayed. |
+| 10 | pass | The error had the reason of the hook. The checkout stayed, and the permitted retry made one child. |
+| 12 | pass | `checkout_unavailable` had the reason `adoption_foreign_repository`. The directory did not change. |
 
 ## Retry an interrupted child checkout
 

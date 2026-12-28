@@ -64,6 +64,7 @@ func (p *provider) reconcileWorkspaceWithCatalog(
 		observePushedStop(catalog, frame)
 	}
 	for _, s := range swarms {
+		result = errors.Join(result, repairPreviousTurns(ctx, c, s.id))
 		result = errors.Join(result, p.reconcileSwarm(ctx, c, s, catalog, now))
 		if ctx.Err() != nil {
 			return nil, false, errors.Join(result, ctx.Err())
@@ -100,6 +101,7 @@ func workspaceHasActiveWork(ctx context.Context, db *swarmStore, now time.Time) 
 		EXISTS (SELECT 1 FROM swarms WHERE state <> 'finished')
 		OR EXISTS (SELECT 1 FROM members WHERE worktree_kept_reason IS NOT NULL)
 		OR EXISTS (SELECT 1 FROM orphan_checkout_cleanup WHERE disposition = '')
+		OR EXISTS (SELECT 1 FROM member_restarts WHERE `+pendingRestartRepair+`)
 		OR EXISTS (SELECT 1 FROM capture_asset_deletes)`).Scan(&active)
 	if err != nil || active {
 		return active, err
@@ -129,7 +131,7 @@ func (p *provider) reconcileSwarm(
 		return p.recoverStart(ctx, c, s, catalog[s.lead], now)
 	}
 	if s.state == stateFinished {
-		return reconcileKeptWorktrees(ctx, c, s.id, catalog)
+		return errors.Join(reconcileRestarts(ctx, c, s.id, now), reconcileKeptWorktrees(ctx, c, s.id, catalog))
 	}
 	usage, usageErr := readSwarmUsage(ctx, c, s.id)
 	lead := catalog[s.lead]
@@ -147,9 +149,9 @@ func (p *provider) reconcileSwarm(
 		_, err := finishSwarm(ctx, c, s.id, finishInput{Summary: *s.summary})
 		return err
 	}
-	var fenceErr error
+	fenceErr := reconcileRestarts(ctx, c, s.id, now)
 	if s.state == statePaused {
-		fenceErr = takeBackQueuedWakes(ctx, c, s.id)
+		fenceErr = errors.Join(fenceErr, takeBackQueuedWakes(ctx, c, s.id))
 	}
 	if !isSwarmLead(s.id, lead.Annotation) {
 		return fenceErr
@@ -263,7 +265,7 @@ func (p *provider) reconcileOpenRoster(
 			result = errors.Join(result, p.recoverAdd(ctx, c, s, m, byName[m.name], catalog[m.parentSession], now))
 			continue
 		}
-		result = errors.Join(result, reconcileMember(ctx, c, s.id, m, row))
+		result = errors.Join(result, reconcileCurrentMember(ctx, c, s.id, m, row))
 	}
 	wakeErr := errors.Join(recoverAbandonedWakes(ctx, c, s.id, catalog), refreshWakeStatuses(ctx, c, s.id, ""))
 	lead := catalog[s.lead]
@@ -297,31 +299,6 @@ func reconcileMember(
 		catchUpTurnSpans(ctx, c, id, m, row.Turn),
 		saveTurnRuntime(ctx, c.db, id, m, row),
 	)
-}
-
-func retireMissingMember(ctx context.Context, c call, id string, m memberCheck) error {
-	current, err := readLifecycleMember(ctx, c.db, id, m.name)
-	if err != nil || current.state != stateLive || current.kind == roleLead {
-		return err
-	}
-	if current.sessionID != m.sessionID {
-		return nil
-	}
-	current.step = retireArchived
-	current.state, current.keptReason = stateRetiring, externalRetirementReason
-	// The session is already gone or archived. Journal that progress before cascading to helpers.
-	updated, err := c.db.ExecContext(ctx, `UPDATE members SET state = 'retiring', retire_step = ?,
-		worktree_kept_reason = CASE WHEN workspace_mode = 'own' AND worktree_path <> '' THEN ? END
-		WHERE swarm_id = ? AND name = ? AND state = 'live' AND session_id = ?`,
-		current.step, current.keptReason, id, current.name, m.sessionID)
-	if err != nil {
-		return err
-	}
-	if count, err := updated.RowsAffected(); err != nil || count == 0 {
-		return err
-	}
-	_, err = retireMember(ctx, c, id, current, "")
-	return err
 }
 
 func reconcileKeptWorktrees(
@@ -359,7 +336,7 @@ func saveMemberSnapshot(
 		var previous, previousError, kind string
 		var seenStop int64
 		err := tx.QueryRowContext(ctx, `SELECT activity, COALESCE(last_provider_error, ''), kind, last_stop_seq
-			FROM members WHERE swarm_id = ? AND name = ? AND state = 'live'`, id, name).
+			FROM members WHERE swarm_id = ? AND name = ? AND state = 'live' AND session_id=?`, id, name, row.ID).
 			Scan(&previous, &previousError, &kind, &seenStop)
 		if errors.Is(err, sql.ErrNoRows) || row.StopSeq < seenStop {
 			return nil
@@ -415,7 +392,7 @@ func writeMemberSnapshot(
 		last_provider_error = NULLIF(?, ''), operator_stopped = operator_stopped OR (? > last_stop_seq AND ?),
 		attention_seen = ?, attention_acknowledged = ?,
 		last_stop_seq = ?, latest_turn_id = NULLIF(?, ''),
-		stopped_by = CASE WHEN ? THEN NULL ELSE stopped_by END WHERE swarm_id = ? AND name = ?`,
+		stopped_by = CASE WHEN ? THEN NULL ELSE stopped_by END WHERE swarm_id = ? AND name = ? AND session_id=?`,
 		activity(row),
 		row.Pending.Questions,
 		row.Pending.Approvals,
@@ -428,8 +405,7 @@ func writeMemberSnapshot(
 		row.StopSeq,
 		sessionTurnID(row),
 		row.Activity == activityWorking,
-		id,
-		name,
+		id, name, row.ID,
 	)
 	return err
 }
@@ -488,6 +464,10 @@ func retireOrphan(ctx context.Context, c call, row, parent contracts.AnnotatedSe
 		row.Annotation.Key, row.ID, retireArchived, row.Annotation.Name, row.Annotation.Key, row.ID).
 		Scan(&exists, &swarmExists, &pending)
 	if err != nil || exists || pending || row.Archived && !swarmExists {
+		return err
+	}
+	// A switch may have moved this session from the roster into the journal.
+	if owned, err := protectRestartChild(ctx, c, row); owned || err != nil {
 		return err
 	}
 	return reconcileOrphanCheckout(ctx, c, row, parent)

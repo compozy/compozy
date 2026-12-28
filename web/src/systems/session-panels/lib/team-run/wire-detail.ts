@@ -1,7 +1,7 @@
 /** The member view of a part. */
 import type { PanelBlock } from "../../types";
-import type { TeamMemberDetail } from "./part-types";
-import { blockOf, blocksOf, LIST_BLOCKS, textOf, type WireContext } from "./wire";
+import type { TeamEarlierSessions, TeamMemberDetail } from "./part-types";
+import { blockOf, blocksOf, countOf, LIST_BLOCKS, textOf, timeOf, type WireContext } from "./wire";
 import { wireImages, wireMessages } from "./wire-feed";
 import { wireAttention, wireTeam } from "./wire-members";
 
@@ -11,6 +11,25 @@ function modelFormOf(blocks: readonly PanelBlock[] | undefined): PanelBlock | un
     (block.groups ?? []).flatMap(group => group.rows)
   );
   return rows.flatMap(row => row.detail ?? []).find(block => block.type === "form");
+}
+
+/** The program sends the newest session first. */
+function earlierSessionsOf(
+  blocks: readonly PanelBlock[] | undefined
+): TeamEarlierSessions | undefined {
+  const block = blockOf(blocks, "sessions", "list");
+  if (!block) return undefined;
+  const rows = (block.groups ?? []).flatMap(group => group.rows);
+  return {
+    restarts: block.groups?.[0]?.count ?? rows.length,
+    sessions: rows.map(row => ({
+      id: row.id,
+      sessionId: row.session_id || undefined,
+      title: row.title,
+      endedAt: timeOf(row.since),
+      tokens: countOf(row.tokens),
+    })),
+  };
 }
 
 /** Nothing when the part has no row of a member. */
@@ -29,6 +48,7 @@ export function wireMemberDetail(
     result: result && textOf(result, context),
     messages: wireMessages(blockOf(blocks, "messages", "feed"), context),
     images: wireImages(blocks),
+    earlier: earlierSessionsOf(blocks),
     modelForm: modelFormOf(blocks),
   };
 }

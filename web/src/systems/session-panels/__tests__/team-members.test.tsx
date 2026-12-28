@@ -116,6 +116,8 @@ function tracedTurn(
   };
 }
 
+const openSession = vi.fn<(sessionId: string) => void>();
+
 type SelectTab = (tab: TeamTabId, item?: number) => void;
 
 interface PanelProps {
@@ -131,7 +133,7 @@ function Panel({ run, onSelectTab, firstTab }: PanelProps) {
       setTab(next);
       onSelectTab(next, item);
     },
-    openSession: () => undefined,
+    openSession,
   });
   return (
     <>
@@ -200,6 +202,7 @@ function writableRun(run: TeamRun): TeamRun {
 
 beforeEach(() => {
   io.sessions.clear();
+  openSession.mockReset();
   vi.mocked(fetchSessionTrace)
     .mockReset()
     .mockResolvedValue({ session_id: "", turns: [], has_more: false, next_after: "after-1" });
@@ -425,6 +428,85 @@ describe("member view [UT-054]", () => {
     );
     expect(selectTab).toHaveBeenCalledExactlyOnceWith("messages", 42);
     expect(screen.queryByTestId("team-member")).not.toBeInTheDocument();
+  });
+
+  it("Should list the earlier sessions of a member, and open one", async () => {
+    const { user, groups, parts } = renderTeam(WORKING_RUN);
+    await user.click(groups.getByRole("button", { name: "s1-stream" }));
+    const ref = WORKING_RUN.members.find(member => member.name === "s1-stream")?.part ?? "";
+    const row = { id: "s1-stream", title: "s1-stream", status: "working" };
+    const member: PanelBlock = { ...teamList(teamGroupOf("build", [row])), role: "member" };
+    const arrive = (...blocks: PanelBlock[]) =>
+      act(() => {
+        parts.trigger.treeArrived({ detail: { ref, blocks: [member, ...blocks] } });
+      });
+    arrive();
+    expect(screen.queryByRole("region", { name: "Earlier sessions" })).not.toBeInTheDocument();
+
+    const rows = [
+      { id: "old-2", title: "Second end", session_id: "old-2", tokens: 1_200 },
+      { id: "old-1", title: "First end" },
+    ];
+    arrive({
+      ...teamList({ title: "", count: 3, rows }),
+      id: "member-sessions",
+      role: "sessions",
+      title: "Earlier sessions",
+      text: "Restarts: 3",
+    });
+    const view = within(screen.getByRole("region", { name: "Earlier sessions" }));
+    expect(view.getByText("Restarts: 3")).toBeVisible();
+    expect(view.getAllByRole("listitem").map(item => item.textContent)).toEqual([
+      "Second end1.2K tokensOpen session",
+      "First endNot reported",
+    ]);
+
+    await user.click(view.getByRole("button", { name: "Open session Second end" }));
+    expect(openSession).toHaveBeenCalledExactlyOnceWith("old-2");
+  });
+
+  it("Should show the words of a restart in the active language while the member stays open", async () => {
+    const previous = getLocalePreference();
+    const { user, groups, parts } = renderTeam(WORKING_RUN);
+    await user.click(groups.getByRole("button", { name: "s1-stream" }));
+    const ref = WORKING_RUN.members.find(member => member.name === "s1-stream")?.part ?? "";
+    const row = {
+      id: "s1-stream",
+      title: "s1-stream",
+      status: "restarting",
+      secondary_state: "Restarting",
+    };
+    act(() => {
+      parts.trigger.treeArrived({
+        detail: {
+          ref,
+          blocks: [
+            { ...teamList(teamGroupOf("build", [row])), role: "member" },
+            {
+              ...teamList({ title: "", count: 1, rows: [{ id: "old-1", title: "First end" }] }),
+              id: "member-sessions",
+              role: "sessions",
+              title: "Earlier sessions",
+              text: "Restarts: 1",
+            },
+          ],
+        },
+      });
+    });
+    expect(screen.getAllByText("Restarting").length).toBeGreaterThan(0);
+    try {
+      act(() => {
+        setLocalePreference("pt-BR");
+      });
+      const view = within(screen.getByRole("region", { name: "Sessões anteriores" }));
+      expect(view.getByText("Reinícios: 1")).toBeVisible();
+      expect(screen.getAllByText("Reiniciando").length).toBeGreaterThan(0);
+      expect(screen.queryByText("Restarting")).not.toBeInTheDocument();
+    } finally {
+      act(() => {
+        setLocalePreference(previous);
+      });
+    }
   });
 
   it("Should name the tab of Back in the active language while the member stays open", async () => {

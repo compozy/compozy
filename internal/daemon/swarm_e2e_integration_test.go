@@ -608,3 +608,168 @@ func transcriptHasText(entries []transcript.Entry, role, want string) bool {
 	}
 	return false
 }
+
+// The active lead invokes restart. The CLI operator can inspect and retire the member.
+func TestDaemonSwarmMemberRestart(t *testing.T) {
+	t.Parallel()
+	for _, land := range []bool{false, true} {
+		name := "Should retain an unfinished checkout after restart [IT-005]"
+		if land {
+			name = "Should remove a landed checkout after restart [IT-005]"
+		}
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			ctx, cancel := context.WithTimeout(t.Context(), 2*time.Minute)
+			defer cancel()
+			h, lead, member := startRestartSwarm(t, ctx)
+			db := openSwarmIntegrationDB(t, h)
+			var path string
+			if err := db.QueryRowContext(ctx, "SELECT worktree_path FROM members WHERE session_id=?", member).
+				Scan(&path); err != nil {
+				t.Fatal(err)
+			}
+			original, err := h.GetSession(ctx, member)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(filepath.Join(path, "first"), []byte("durable\n"), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			runWorktreeE2EGit(t, ctx, path, "add", "first")
+			runWorktreeE2EGit(t, ctx, path, "commit", "-m", "Record the original work")
+			head := runWorktreeE2EGit(t, ctx, path, "rev-parse", "HEAD")
+			runWorktreeE2EGit(t, ctx, path, "switch", "-c", "topic")
+			pending := filepath.Join(path, "pending")
+			if err := os.WriteFile(pending, []byte("unfinished\n"), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			next := restartIntegrationMember(t, ctx, h, lead, member, "one")
+			current, err := h.GetSession(ctx, next)
+			if err != nil || current.WorktreeID == "" || current.WorktreeID != original.WorktreeID {
+				t.Fatalf("replacement = %+v, %v", current, err)
+			}
+			if runWorktreeE2EGit(t, ctx, path, "rev-parse", "HEAD") != head ||
+				strings.TrimSpace(runWorktreeE2EGit(t, ctx, path, "branch", "--show-current")) != "topic" {
+				t.Fatal("restart changed HEAD")
+			}
+			if data, err := os.ReadFile(pending); err != nil || string(data) != "unfinished\n" {
+				t.Fatalf("pending = %q, %v", data, err)
+			}
+			waitSwarmUserPrompt(t, ctx, h, next, path+" (branch topic, 1 uncommitted file)")
+			if land {
+				sendSwarmFixturePrompt(t, ctx, h, next, "Commit pending work")
+				runWorktreeE2EGit(t, ctx, h.WorkspaceRoot, "merge", "--ff-only", "topic")
+				if data, err := os.ReadFile(
+					filepath.Join(h.WorkspaceRoot, "pending"),
+				); err != nil ||
+					string(data) != "unfinished\n" {
+					t.Fatalf("landed = %q, %v", data, err)
+				}
+			}
+			var result struct {
+				Worktree struct {
+					Removed bool
+					Path    string
+					Kept    string `json:"kept_reason"`
+				}
+			}
+			invokeSwarmControl(t, ctx, h, lead, "retire", `{"name":"api"}`, &result)
+			_, err = os.Stat(path)
+			if result.Worktree.Removed != land || land && !errors.Is(err, os.ErrNotExist) ||
+				!land &&
+					(err != nil || result.Worktree.Path != path || result.Worktree.Kept != "worktree_dirty_requires_force") {
+				t.Fatalf("retire = %+v, path error = %v", result, err)
+			}
+		})
+	}
+	t.Run("Should terminate the original process and archive each session in order [IT-006]", func(t *testing.T) {
+		t.Parallel()
+		ctx, cancel := context.WithTimeout(t.Context(), 2*time.Minute)
+		defer cancel()
+		h, lead, old := startRestartSwarm(t, ctx)
+		pid := startSwarmMemberProcess(ctx, t, h, old)
+		owned := waitForSwarmMemberProcess(ctx, t, h, old, pid)
+		first := restartIntegrationMember(t, ctx, h, lead, old, "one")
+		observed, err := procutil.InspectProcess(owned.PID)
+		if !errors.Is(err, procutil.ErrProcessIdentityGone) &&
+			(err != nil || !observed.Zombie && observed.StartedAt.Equal(owned.StartedAt)) {
+			t.Fatalf("process still active = %+v, %v", observed, err)
+		}
+		second := restartIntegrationMember(t, ctx, h, lead, first, "two")
+		var result struct{ State string }
+		invokeSwarmControl(t, ctx, h, lead, "retire", `{"name":"api"}`, &result)
+		if result.State != "retired" {
+			t.Fatalf("retire = %+v", result)
+		}
+		assertArchivedSwarmMember(t, ctx, h, second)
+	})
+}
+
+func startRestartSwarm(t *testing.T, ctx context.Context) (*e2etest.RuntimeHarness, string, string) {
+	t.Helper()
+	driver := acpmock.RequireDriver(t)
+	h := e2etest.StartRuntimeHarness(t, &e2etest.RuntimeHarnessOptions{
+		Workspace: e2etest.WorkspaceSeedOptions{Root: initWorktreeE2ERepository(t)},
+		ConfigSeed: e2etest.ConfigSeedOptions{
+			DefaultProvider: acpmock.ProviderName,
+			PermissionMode:  config.PermissionModeApproveAll,
+			Providers:       map[string]config.ProviderConfig{acpmock.ProviderName: acpmock.ProviderConfig(driver)},
+		},
+	})
+	var extra []acpmock.TurnFixture
+	for _, key := range []string{"one", "two"} {
+		extra = append(
+			extra,
+			acpmock.TurnFixture{
+				Name:  "restart-" + key,
+				Match: acpmock.TurnMatch{UserText: "Restart API " + key},
+				Steps: []acpmock.Step{
+					billingTool(
+						"restart",
+						"restart-"+key,
+						`{"name":"api","brief":"Review existing files.","request_id":"`+key+`"}`,
+					),
+				},
+			},
+		)
+	}
+	extra = append(
+		extra,
+		acpmock.TurnFixture{Name: "replacement", Match: acpmock.TurnMatch{UserTextContains: "Review existing files."},
+			Steps: []acpmock.Step{{Kind: acpmock.StepKindAssistant, Text: "Existing files reviewed."}}},
+		acpmock.TurnFixture{
+			Name:  "commit",
+			Match: acpmock.TurnMatch{UserText: "Commit pending work"},
+			Steps: []acpmock.Step{
+				{Kind: acpmock.StepKindCommand, Command: "sh", ToolCallID: "commit-pending", ExpectExitCode: new(0),
+					Args: []string{"-ec", "git add pending && git commit -m 'Complete pending work'"}},
+			},
+		},
+	)
+	configureSwarmCheckoutFixture(t, ctx, h, driver, "own", extra...)
+	lead, member := startIntegrationSwarm(t, ctx, h)
+	return h, lead, member
+}
+
+func restartIntegrationMember(
+	t *testing.T,
+	ctx context.Context,
+	h *e2etest.RuntimeHarness,
+	lead, old, key string,
+) string {
+	t.Helper()
+	sendSwarmFixturePrompt(t, ctx, h, lead, "Restart API "+key)
+	var next string
+	db := openSwarmIntegrationDB(t, h)
+	const query = `SELECT session_id FROM member_restarts
+ WHERE previous_session_id=? AND state='done' AND delivery='sent'`
+	if err := db.QueryRowContext(ctx, query, old).
+		Scan(&next); err != nil ||
+		next == old {
+		t.Fatalf("restart of %s = %q, %v", old, next, err)
+	}
+	assertArchivedSwarmMember(t, ctx, h, old)
+	waitSwarmReply(t, ctx, h, next, "Existing files reviewed.")
+	waitSwarmIdle(t, ctx, h, next)
+	return next
+}
