@@ -245,18 +245,19 @@ func (h *HostAPIHandler) prepareChildCheckout(
 	if h.children.worktrees == nil {
 		return result, childCheckout{}, unavailableRPCError(errors.New("worktree service is not configured"))
 	}
-	if params.LandingWorktreeID != "" {
+	switch {
+	case params.LandingWorktreeID != "":
 		checkout.item, checkout.release, err = h.bindLanding(ctx, parent.WorkspaceID, params.LandingWorktreeID)
 		if err != nil {
 			return result, childCheckout{}, err
 		}
 		path = checkout.item.Path
-	} else if params.WorktreeID != "" {
+	case params.WorktreeID != "":
 		checkout.item, checkout.release, err = h.bindChildCheckout(ctx, parent.WorkspaceID, params.WorktreeID)
 		if err != nil {
 			return result, childCheckout{}, err
 		}
-	} else if parent.WorktreeID != "" {
+	case parent.WorktreeID != "":
 		checkout.item, err = h.children.worktrees.Get(ctx, parent.WorkspaceID, parent.WorktreeID)
 		if err != nil {
 			return result, childCheckout{}, err

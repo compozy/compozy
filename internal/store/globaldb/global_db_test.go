@@ -1108,6 +1108,15 @@ func TestGlobalDBRegisterUpdateAndListSessions(t *testing.T) {
 		if err := db.CompareAndSetSessionAnnotation(ctx, update); !errors.Is(err, store.ErrSessionAnnotationConflict) {
 			t.Fatalf("second claim = %v", err)
 		}
+		info.ID = "old-builder"
+		info.Annotation.Kind = "builder"
+		if err := db.RegisterSession(ctx, &info); err != nil {
+			t.Fatal(err)
+		}
+		update.SessionID = info.ID
+		if err := db.CompareAndSetSessionAnnotation(ctx, update); !errors.Is(err, store.ErrSessionAnnotationConflict) {
+			t.Fatalf("claim builder binding = %v", err)
+		}
 	})
 	t.Run("Should atomically store and filter workspace-scoped annotations", func(t *testing.T) {
 		t.Parallel()

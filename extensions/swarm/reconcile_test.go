@@ -67,7 +67,7 @@ func TestReconcileSwarm(t *testing.T) {
 	t.Run("Should let a post commit while reconciliation reads usage from the host", testReconcileHostDoesNotFencePost)
 	t.Run("Should preserve the caller across late work and notify once per crash", func(t *testing.T) {
 		t.Parallel()
-		_, c, id, _ := reconciliationFixture(t)
+		_, c, id, host := reconciliationFixture(t)
 		addLiveReconcileMember(t, c, id)
 		ctx := t.Context()
 		member := snapshot(id, "sess-api", roleMember, "api", activityWorking)
@@ -81,17 +81,21 @@ func TestReconcileSwarm(t *testing.T) {
 		member.State, member.Activity = stateStopping, activityStopped
 		save()
 		member.State, member.Activity = "active", activityWorking
+		completed := member
+		completed.State, completed.Activity = activityStopped, activityStopped
+		completed.StoppedBy, completed.StopSeq = "extension:swarm", 2
+		setReconcileCatalog(t, host, completed)
 		if err := recordStopCaller(
 			ctx,
-			c.db,
+			c,
 			actor{swarmID: id, role: roleOperator},
-			lifecycleMember{name: "api", sessionID: member.ID, stopSeq: 1},
+			lifecycleMember{name: "api", sessionID: member.ID, stopSeq: 0},
 		); err != nil {
 			t.Fatal(err)
 		}
 		save()
 		member.State = activityStopped
-		member.Activity, member.StoppedBy, member.StopSeq = activityStopped, "extension:swarm", 1
+		member.Activity, member.StoppedBy, member.StopSeq = activityStopped, "extension:swarm", 2
 		save()
 		if number(t, c.db, "SELECT COUNT(*) FROM members WHERE name='api' AND stopped_by='operator'") != 1 {
 			t.Fatal("late work cleared the stop caller")
@@ -99,7 +103,7 @@ func TestReconcileSwarm(t *testing.T) {
 		member.State, member.Activity = "active", activityWorking
 		save()
 		member.State = activityStopped
-		member.Activity, member.StoppedBy, member.StopSeq = activityStopped, "", 2
+		member.Activity, member.StoppedBy, member.StopSeq = activityStopped, "", 3
 		save()
 		member.Activity = activityIdle
 		save()
@@ -112,6 +116,26 @@ func TestReconcileSwarm(t *testing.T) {
 		save()
 		if number(t, c.db, "SELECT COUNT(*) FROM messages WHERE text LIKE 'api is stopped.%'") != 2 {
 			t.Fatal("missed a new stop")
+		}
+		member.StoppedBy = stopActorHuman
+		member.StopSeq++
+		setReconcileCatalog(t, host, member)
+		if err := recordStopCaller(
+			ctx,
+			c,
+			actor{swarmID: id, role: roleLead},
+			lifecycleMember{name: "api", sessionID: member.ID, stopSeq: 4},
+		); err != nil {
+			t.Fatal(err)
+		}
+		save()
+		if number(
+			t,
+			c.db,
+			"SELECT COUNT(*) FROM members WHERE name='api' AND operator_stopped=1 AND stopped_by IS NULL",
+		) != 1 ||
+			number(t, c.db, "SELECT COUNT(*) FROM messages WHERE text='api was stopped by the operator.'") != 1 {
+			t.Fatal("a concurrent operator stop must latch and notify once")
 		}
 	})
 	t.Run("Should ignore an extension stop and retire externally archived members", testReconcileMember)

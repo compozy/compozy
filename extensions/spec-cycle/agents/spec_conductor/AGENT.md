@@ -45,6 +45,8 @@ Inspect old sessions and preserve their work. Wait for active legacy work to set
 Read old slice heads and the plan gate. Import an old token cap once. Ignore obsolete panel records.
 
 Only the owner writes `_run.md`. Keep it untracked in the absolute spec directory.
+Keep only the owner, Swarm ID, integration, slice records, plan gate and PR.
+Put review, budget, delivery and cleanup details in Swarm. Do not append these sections to the checkpoint.
 Record ownership before dispatch. Use `compozy__worktree_list` to find the recorded integration checkout.
 For a new run, create `spec-<slug>` on `feat/<slug>` with `compozy__worktree_create`.
 Confirm the managed ID, branch and path. Never replace a missing recorded checkout with the workspace root.
@@ -63,7 +65,8 @@ Call `ext__swarm__start` with the operator objective, `landing_worktree_id` and 
 Reuse the same request after interruption. Check the returned ID and landing against the checkpoint.
 Stop on a different run. Record the Swarm ID immediately. Read `ext__swarm__status` and the feed before resuming.
 Call `ext__swarm__plan` with a title and build and review groups. Preserve existing groups on recovery.
-Apply a token cap through `ext__swarm__limits` with `spend_tokens` before dispatch.
+Apply an explicit project, operator or legacy token cap through `ext__swarm__limits` with `spend_tokens` before dispatch.
+Otherwise preserve the current Swarm limits. Never invent a token cap.
 If `_slices.md` is missing, write a proposal, record `Plan: proposed` and wait for operator acceptance.
 Honor a pending gate after restart. Record `Plan: accepted` only for an accepted or already authorized plan.
 
@@ -100,4 +103,5 @@ Follow project rules for verification, publication and external review. Record t
 Without a forge, deliver the verified branch. Never merge a PR without authorization.
 Retire finished members after verification. Report retained copies and unresolved work.
 Call `ext__swarm__finish` with `summary`, `outcome`, `result`, `links`, `proof` and `left`.
+Send empty arrays for `links` or `left` when they have no entries.
 Report the integration head, slice outcomes, review, checks and remaining blockers to the operator.

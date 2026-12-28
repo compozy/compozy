@@ -911,12 +911,25 @@ func testPanelStopCause(t *testing.T) {
 		activityWorking,
 	)
 	setReconcileCatalog(t, host, lead, api)
+	host.onRequest = func(method sdk.HostAPIMethod, _, _ any) (bool, error) {
+		if method == sdk.HostAPIMethodSessionsStop {
+			api.StopSeq++
+			api.State, api.Activity, api.StoppedBy = activityStopped, activityStopped, "extension:swarm"
+			setReconcileCatalog(t, host, lead, api)
+		}
+		return false, nil
+	}
 	operator := c
 	operator.caller, operator.subject, operator.invocation = sdk.ToolCaller{Kind: callerHuman}, "sess-lead", "stop"
 	var member contracts.PanelRow
 	cause := func(activity string) string {
 		t.Helper()
 		row := snapshot(id, "sess-api", roleMember, "api", activity)
+		row.StopSeq = api.StopSeq
+		if activity == activityWorking {
+			api.Activity, api.State = activityWorking, "active"
+			setReconcileCatalog(t, host, lead, api)
+		}
 		if err := saveMemberSnapshot(t.Context(), c.db, id, "api", row); err != nil {
 			t.Fatal(err)
 		}

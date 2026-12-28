@@ -90,6 +90,11 @@ func (h *testHost) CreateChildSession(
 				BaseCommit: "abc",
 			}
 			child.Worktree, child.UncommittedInCaller = &h.lastResult, 2
+		} else if p.LandingWorktreeID != "" {
+			child.Worktree = &contracts.SessionChildWorktreeInfo{
+				ID:   p.LandingWorktreeID,
+				Path: filepath.Join("test", "integration"),
+			}
 		}
 		h.children[key] = child
 	}
@@ -370,7 +375,22 @@ func TestStart(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		in.LandingWorktreeID = ""
+		var removals []contracts.WorktreesRemoveParams
+		h.onRequest = func(method sdk.HostAPIMethod, args, out any) (bool, error) {
+			switch method {
+			case sdk.HostAPIMethodWorktreesGet:
+				if args.(contracts.WorktreesGetParams).LandingInvocationID != "" {
+					return true, hostFailure(codeWorktreeNotFound, "")
+				}
+				out.(*contracts.WorktreesGetResult).Path = h.lastResult.Path
+				return true, nil
+			case sdk.HostAPIMethodWorktreesRemove:
+				removals = append(removals, args.(contracts.WorktreesRemoveParams))
+				out.(*contracts.WorktreesRemoveResult).Removed = true
+				return true, nil
+			}
+			return false, nil
+		}
 		resumed, err := freshProvider().start(ctx, c, in)
 		if err != nil || resumed.SwarmID != run.SwarmID || resumed.LandingWorktreeID != "wt-integration" {
 			t.Fatalf("resume = %+v, %v", resumed, err)
@@ -386,9 +406,15 @@ func TestStart(t *testing.T) {
 				t.Fatalf("child = %+v", got)
 			}
 		}
-		target, err := landingTarget(ctx, c, run.SwarmID, c.caller.SessionID)
-		if err != nil || target.WorktreeID != resumed.LandingWorktreeID || target.SessionID != "" {
-			t.Fatalf("landing = %+v, %v", target, err)
+		for _, mode := range []string{checkoutOwn, checkoutShared} {
+			result, err := retire(ctx, c, retireInput{memberInput: memberInput{Name: "worker-" + mode}})
+			if err != nil || result.State != stateRetired || result.Worktree.Removed != (mode == checkoutOwn) {
+				t.Fatalf("retire %s = %+v, %v", mode, result, err)
+			}
+		}
+		if len(removals) != 1 || removals[0].WorktreeID != h.lastResult.ID || removals[0].LandedIn == nil ||
+			*removals[0].LandedIn != (contracts.WorktreeLandedIn{WorktreeID: resumed.LandingWorktreeID}) {
+			t.Fatalf("retirement requests = %+v", removals)
 		}
 	})
 	t.Run("Should cancel a waiting start without blocking another workspace", func(t *testing.T) {

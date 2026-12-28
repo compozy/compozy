@@ -26,7 +26,8 @@ func readStatus(ctx context.Context, db *swarmStore, id string) (r statusResult,
 			err = errors.Join(err, rollbackErr)
 		}
 	}()
-	err = tx.QueryRowContext(ctx, `SELECT landing_worktree_id, epoch, title, state, lead_session_id, objective, objective_line,
+	err = tx.QueryRowContext(ctx, `SELECT landing_worktree_id, epoch, title, state, lead_session_id,
+		objective, objective_line,
 		limit_live_members, limit_spend_tokens, helpers_enabled, state = 'open' AND stalled_since IS NOT NULL,
 		COALESCE(pause_cause, ''), created_at, COALESCE(final_summary, ''), COALESCE(finished_at, ''),
 		COALESCE(stalled_since, ''),

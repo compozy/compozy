@@ -187,23 +187,28 @@ func (r *restartIntent) checkCheckout(ctx context.Context, c call, m lifecycleMe
 		}
 	}
 	if m.workspaceMode == checkoutShared {
-		landing, err := landingForChild(ctx, c.db, r.swarmID, r.caller)
-		if err != nil {
-			return err
-		}
-		if landing != "" {
-			if old.WorktreeID != landing || old.Workspace != m.path {
-				return r.checkoutError("the member no longer uses the landing checkout")
-			}
-			return nil
-		}
-		parent := catalog[m.landedIn]
-		if parent.ID == "" || parent.WorktreeID != old.WorktreeID || parent.Workspace != old.Workspace {
-			return r.checkoutError("the parent uses another checkout")
+		return r.checkSharedCheckout(ctx, c, m, old, catalog[m.landedIn])
+	}
+	return r.checkOwnCheckout(ctx, c, m)
+}
+
+func (r *restartIntent) checkSharedCheckout(
+	ctx context.Context, c call, m lifecycleMember, old, parent contracts.AnnotatedSessionSummary,
+) error {
+	landing, err := landingForChild(ctx, c.db, r.swarmID, r.caller)
+	if err != nil {
+		return err
+	}
+	if landing != "" {
+		if old.WorktreeID != landing || old.Workspace != m.path {
+			return r.checkoutError("the member no longer uses the landing checkout")
 		}
 		return nil
 	}
-	return r.checkOwnCheckout(ctx, c, m)
+	if parent.ID == "" || parent.WorktreeID != old.WorktreeID || parent.Workspace != old.Workspace {
+		return r.checkoutError("the parent uses another checkout")
+	}
+	return nil
 }
 
 func (r *restartIntent) checkOwnCheckout(ctx context.Context, c call, m lifecycleMember) error {
@@ -270,7 +275,7 @@ func prepareRestart(ctx context.Context, c call, r *restartIntent, fresh bool) e
 	return nil
 }
 
-func createRestartChild(ctx context.Context, c call, r *restartIntent) error {
+func (r *restartIntent) childParams(ctx context.Context, c call) (contracts.SessionsChildCreateParams, error) {
 	params := contracts.SessionsChildCreateParams{
 		InvocationID:  c.invocation,
 		Agent:         r.agent,
@@ -290,9 +295,17 @@ func createRestartChild(ctx context.Context, c call, r *restartIntent) error {
 	} else {
 		landing, err := landingForChild(ctx, c.db, r.swarmID, r.caller)
 		if err != nil {
-			return err
+			return params, err
 		}
 		params.LandingWorktreeID = landing
+	}
+	return params, nil
+}
+
+func createRestartChild(ctx context.Context, c call, r *restartIntent) error {
+	params, err := r.childParams(ctx, c)
+	if err != nil {
+		return err
 	}
 	child, err := c.host.CreateChildSession(ctx, params)
 	if err != nil {

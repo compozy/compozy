@@ -7,7 +7,9 @@ journey: J-extension-distribution
 depends_on: [ET-extension-host-api-grant-continuity]
 expected: An extension can create and recover an annotated provenance child from an active tool invocation in its workspace and profile. It can start a new child on a checkout that it created, with the current branch and the local files.
 entry_points: Extension Host API `sessions/children/create`, `sessions/annotate`, `sessions/list`, and `sessions/usage/summary`
-qa_status: pending
+qa_status: partial
+evidence: docs/qa/reports/2026-12-28-spec-cycle-on-swarm.md
+last_report: docs/qa/reports/2026-12-28-spec-cycle-on-swarm.md
 ---
 
 1. In a Git-backed workspace, put the parent session on a feature branch with a commit absent

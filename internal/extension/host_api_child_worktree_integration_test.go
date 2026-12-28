@@ -108,6 +108,12 @@ func TestHostAPIIntegrationChildWorktreeProvisioning(t *testing.T) {
 			if shared.Worktree == nil || shared.Worktree.ID != landing.ID || shared.Worktree.Path != landing.Path {
 				t.Fatalf("shared checkout = %+v", shared.Worktree)
 			}
+			for sessionID, checkoutID := range map[string]string{own.SessionID: own.Worktree.ID, shared.SessionID: landing.ID} {
+				info, err := env.sessions.Status(ctx, sessionID)
+				if err != nil || info.WorktreeID != checkoutID {
+					t.Fatalf("session %s = %+v, %v, want worktree %s", sessionID, info, err, checkoutID)
+				}
+			}
 		})
 	}
 

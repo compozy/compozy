@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"fmt"
 
 	sdk "github.com/compozy/compozy/sdk/go"
 	"github.com/compozy/compozy/sdk/go/contracts"
@@ -16,15 +17,18 @@ func landingForChild(ctx context.Context, q rowQuery, id, parent string) (string
 	}
 	var landing string
 	err := q.QueryRowContext(ctx, "SELECT landing_worktree_id FROM swarms WHERE id=?", id).Scan(&landing)
-	return landing, err
+	if err != nil {
+		return "", fmt.Errorf("swarm %s: read child landing checkout: %w", id, err)
+	}
+	return landing, nil
 }
 
 func landingTarget(ctx context.Context, c call, id, parent string) (*contracts.WorktreeLandedIn, error) {
 	var landing string
-	err := c.db.QueryRowContext(ctx, "SELECT landing_worktree_id FROM swarms WHERE id=? AND lead_session_id=?", id, parent).
-		Scan(&landing)
+	const query = "SELECT landing_worktree_id FROM swarms WHERE id = ? AND lead_session_id = ?"
+	err := c.db.QueryRowContext(ctx, query, id, parent).Scan(&landing)
 	if err != nil && !errors.Is(err, sql.ErrNoRows) {
-		return nil, err
+		return nil, fmt.Errorf("swarm %s: read retirement target: %w", id, err)
 	}
 	if landing != "" {
 		return &contracts.WorktreeLandedIn{WorktreeID: landing}, nil

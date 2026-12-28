@@ -2,7 +2,6 @@ package swarm
 
 import (
 	"context"
-	"database/sql"
 	"errors"
 	"fmt"
 	"strings"
@@ -127,19 +126,29 @@ func (r *statusResult) applyStopCauses() {
 	}
 }
 
-// recordStopCaller keeps who stopped the present session of each member. The host reports each of these stops as
-// the extension. A stop of the canceled replacement of a member does not change the member.
-func recordStopCaller(ctx context.Context, db *swarmStore, a actor, stopped ...lifecycleMember) error {
+// A successful request can join a concurrent operator stop. Reconcile the completed stop before
+// attributing it to a Swarm caller. The request itself neither proves the actor nor advances the sequence.
+func recordStopCaller(ctx context.Context, c call, a actor, stopped ...lifecycleMember) error {
 	if len(stopped) == 0 {
 		return nil
 	}
-	return db.write(ctx, func(tx *sql.Tx) error {
-		for _, m := range stopped {
-			if _, err := tx.ExecContext(ctx, `UPDATE members SET stopped_by = ?, last_stop_seq = ?
-				WHERE swarm_id = ? AND name = ? AND session_id = ? AND last_stop_seq <= ?`, a.role, m.stopSeq, a.swarmID, m.name, m.sessionID, m.stopSeq); err != nil {
-				return fmt.Errorf("swarm %s: record who stopped %s: %w", a.swarmID, m.name, err)
-			}
+	catalog, err := annotatedSessions(ctx, c, a.swarmID)
+	if err != nil {
+		return fmt.Errorf("swarm %s: read completed stops: %w", a.swarmID, err)
+	}
+	var result error
+	for _, m := range stopped {
+		row, ok := catalog[m.sessionID]
+		if !ok || row.Archived || row.State != activityStopped || row.StopSeq <= m.stopSeq {
+			continue
 		}
-		return nil
-	})
+		var caller string
+		if row.StoppedBy == "extension:"+Name {
+			caller = a.role
+		}
+		if err := reconcileMemberStop(ctx, c.db, a.swarmID, m.name, row, caller); err != nil {
+			result = errors.Join(result, fmt.Errorf("swarm %s: record stop of %s: %w", a.swarmID, m.name, err))
+		}
+	}
+	return result
 }

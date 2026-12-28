@@ -11,8 +11,8 @@ bug_ids:
 fix_status:
 retest_status:
 fix_commits:
-evidence: docs/qa/reports/2026-11-02-spec-cycle/QA.md
-last_report: docs/qa/reports/2026-11-02-spec-cycle/QA.md
+evidence: docs/qa/reports/2026-12-28-spec-cycle-on-swarm.md
+last_report: docs/qa/reports/2026-12-28-spec-cycle-on-swarm.md
 overlaps: RT-upgrade-spec-cycle-hard-cut
 ---
 

@@ -332,6 +332,12 @@ func reconcileKeptWorktrees(
 func saveMemberSnapshot(
 	ctx context.Context, db *swarmStore, id, name string, row contracts.AnnotatedSessionSummary,
 ) error {
+	return reconcileMemberStop(ctx, db, id, name, row, "")
+}
+
+func reconcileMemberStop(
+	ctx context.Context, db *swarmStore, id, name string, row contracts.AnnotatedSessionSummary, caller string,
+) error {
 	return db.write(ctx, func(tx *sql.Tx) error {
 		var previous, previousError, kind string
 		var seenStop int64
@@ -344,7 +350,7 @@ func saveMemberSnapshot(
 		if err != nil {
 			return err
 		}
-		if err := writeMemberSnapshot(ctx, tx, id, name, row); err != nil {
+		if err := writeMemberSnapshot(ctx, tx, id, name, row, caller); err != nil {
 			return err
 		}
 		if kind == roleLead {
@@ -388,7 +394,7 @@ func memberInterrupted(row contracts.AnnotatedSessionSummary, previous, previous
 }
 
 func writeMemberSnapshot(
-	ctx context.Context, tx *sql.Tx, id, name string, row contracts.AnnotatedSessionSummary,
+	ctx context.Context, tx *sql.Tx, id, name string, row contracts.AnnotatedSessionSummary, caller string,
 ) error {
 	_, err := tx.ExecContext(
 		ctx,
@@ -396,7 +402,8 @@ func writeMemberSnapshot(
 		last_provider_error = NULLIF(?, ''), operator_stopped = operator_stopped OR (? > last_stop_seq AND ?),
 		attention_seen = ?, attention_acknowledged = ?,
 		last_stop_seq = ?, latest_turn_id = NULLIF(?, ''),
-		stopped_by = CASE WHEN ? OR ? > last_stop_seq THEN NULL ELSE stopped_by END WHERE swarm_id = ? AND name = ? AND session_id=?`,
+		stopped_by = COALESCE(NULLIF(?, ''), CASE WHEN ? OR ? > last_stop_seq THEN NULL ELSE stopped_by END)
+		WHERE swarm_id = ? AND name = ? AND session_id = ?`,
 		activity(row),
 		row.Pending.Questions,
 		row.Pending.Approvals,
@@ -408,7 +415,7 @@ func writeMemberSnapshot(
 		row.AttentionAcknowledged,
 		row.StopSeq,
 		sessionTurnID(row),
-		row.Activity == activityWorking, row.StopSeq,
+		caller, row.Activity == activityWorking, row.StopSeq,
 		id, name, row.ID,
 	)
 	return err

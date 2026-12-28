@@ -61,6 +61,13 @@ func (p *provider) start(ctx context.Context, c call, in startInput) (startResul
 	}
 	defer unlock()
 	if in.LandingWorktreeID != "" {
+		saved, readErr := existingStart(ctx, c.db, c, in)
+		if readErr == nil && saved.State != stateStarting {
+			return saved.startResult, nil
+		}
+		if readErr != nil && !errors.Is(readErr, sql.ErrNoRows) {
+			return startResult{}, readErr
+		}
 		var facts contracts.WorktreesGetResult
 		if err := c.host.Request(
 			ctx,
@@ -125,7 +132,7 @@ func validateStart(in startInput) error {
 	return nil
 }
 
-func reserveStart(ctx context.Context, tx *sql.Tx, c call, in startInput) (startIntent, error) {
+func existingStart(ctx context.Context, tx rowQuery, c call, in startInput) (startIntent, error) {
 	var result startIntent
 	const selectStart = `SELECT id, state, limit_live_members, limit_spend_tokens,
 		helpers_enabled, expected_annotation_key, landing_worktree_id FROM swarms WHERE lead_session_id = ? AND `
@@ -144,6 +151,15 @@ func reserveStart(ctx context.Context, tx *sql.Tx, c call, in startInput) (start
 		result.Existing = true
 		return result, err
 	}
+	return result, sql.ErrNoRows
+}
+
+func reserveStart(ctx context.Context, tx *sql.Tx, c call, in startInput) (startIntent, error) {
+	result, err := existingStart(ctx, tx, c, in)
+	if !errors.Is(err, sql.ErrNoRows) {
+		return result, err
+	}
+	sessionID := c.caller.SessionID
 	a, err := lookupSession(ctx, tx, sessionID)
 	if err != nil {
 		return result, err

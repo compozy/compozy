@@ -6,13 +6,13 @@ persona: Ada
 journey: J-extension-kit-lifecycle
 expected: An operator starts a swarm with a restricted lead, lands a member branch, and keeps a readable feed after finish. Stops, extension disable and daemon restart preserve the documented swarm state. The lead can restart a member with a fresh context, and the member keeps its name, working copy and files.
 entry_points: /swarm in a session transcript; Swarm in a session header; compozy tool invoke ext__swarm__status -o json; compozy extension disable and enable
-qa_status: untested
+qa_status: partial
 bug_ids:
 fix_status:
 retest_status:
 fix_commits:
-evidence:
-last_report:
+evidence: docs/qa/reports/2026-12-28-spec-cycle-on-swarm.md
+last_report: docs/qa/reports/2026-12-28-spec-cycle-on-swarm.md
 overlaps: ET-session-composer-skill-chip, ET-session-mention-queued-input, ET-web-extensions-manage
 ---
 
