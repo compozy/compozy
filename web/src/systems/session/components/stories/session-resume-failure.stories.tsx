@@ -60,6 +60,15 @@ export const GenericFailure: Story = {
   },
 };
 
+export const Ended: Story = {
+  args: {
+    ...GenericFailure.args,
+    title: "Session ended",
+    message: "This session can't continue. Start a new session to keep working.",
+    retryLabel: "Restart in a new session",
+  },
+};
+
 /**
  * Retrying disables the retry button and swaps in a spinner.
  */
