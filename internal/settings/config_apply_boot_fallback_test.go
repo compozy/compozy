@@ -236,6 +236,15 @@ func TestProfileReadKeepsGlobalFallbackUntilInvalidLayerRecovers(t *testing.T) {
 	if got, want := active.Defaults.Agent, "writer"; got != want {
 		t.Fatalf("ActiveConfig().Defaults.Agent = %q, want global fallback %q", got, want)
 	}
+	writeFile(t, homePaths.ConfigFile,
+		strings.Replace(baseSettingsConfig(), `agent = "writer"`, `agent = "reviewer"`, 1))
+	if _, err := service.Reload(t.Context()); err != nil {
+		t.Fatalf("Reload() error = %v, want global config recovery while the layer is invalid", err)
+	}
+	active, err = service.ActiveConfig(t.Context())
+	if err != nil || active.Defaults.Agent != "reviewer" {
+		t.Fatalf("ActiveConfig() after global reload = %#v, %v; want reviewer", active, err)
+	}
 
 	writeFile(t, profilePath, "[agents.overrides.librarian]\nmodel = \"PROFILE-MODEL\"\n")
 	active, err = service.ActiveConfig(t.Context())
