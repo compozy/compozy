@@ -1073,6 +1073,12 @@ test.describe("A page that the app hosts", () => {
     site.serve("/other", `<body style="margin:0;background:#16a34a"><p>Other</p></body>`);
     const { browser, desktop, page, product, runtime, sessionId, subagent, tabId, workspaceId } =
       await openSessionPage(launchDesktop, { site, agents }, "/work");
+    // Playwright emulates focus in each guest, and Chromium then keeps a hidden guest drawing.
+    await desktop.app.evaluate(async ({ webContents }, id) => {
+      const guest = webContents.fromId(id);
+      if (!guest) throw new Error("The page has no contents.");
+      await guest.debugger.sendCommand("Emulation.setFocusEmulationEnabled", { enabled: false });
+    }, page);
     const frameRate = async () => {
       const start = await inPage<number>(desktop, page, "frames");
       await new Promise(resolve => setTimeout(resolve, 2_000));
@@ -1098,7 +1104,12 @@ test.describe("A page that the app hosts", () => {
       visibilityState: await inPage<string>(desktop, page, "document.visibilityState"),
       stage: await stage.evaluate(node => {
         const css = getComputedStyle(node);
-        return { visibility: css.visibility, opacity: css.opacity, clipPath: css.clipPath };
+        return {
+          display: css.display,
+          visibility: css.visibility,
+          opacity: css.opacity,
+          clipPath: css.clipPath,
+        };
       }),
     });
     const idleState = async () => {
