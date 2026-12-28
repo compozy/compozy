@@ -60,30 +60,11 @@ func (s *service) persistRuntimeApply(
 		return ApplyRecord{}, runtimeApplyPlan{}, err
 	}
 	defer unlock()
-	s.activeConfig.mu.Lock()
-	stale := s.activeConfig.initialized &&
-		(s.activeConfig.generation != state.generation ||
-			s.activeConfig.profileName != state.profileName ||
-			s.activeConfig.profileID != state.profileID)
-	if stale && !noChanges && configLifecycle == lifecycle.RestartRequired &&
-		writeTarget != "" && writeTarget != WriteTargetGlobalConfig {
-		s.activeConfig.scopedRestartRequired = true
-	}
-	s.activeConfig.mu.Unlock()
-	if stale {
-		return ApplyRecord{}, runtimeApplyPlan{}, fmt.Errorf(
-			"settings: active profile changed during config apply; retry the operation",
-		)
+	if err := s.validateRuntimeApplyState(state, noChanges, configLifecycle, writeTarget); err != nil {
+		return ApplyRecord{}, runtimeApplyPlan{}, err
 	}
 	plan := newRuntimeApplyPlan(state, projection.viewHash, configLifecycle, noChanges)
-	if !noChanges && plan.status == lifecycle.StatusBlocked &&
-		writeTarget != "" && writeTarget != WriteTargetGlobalConfig {
-		// The scoped file was already written. Retain its restart requirement even if
-		// recording the apply attempt fails or an unrelated global change applies live.
-		s.activeConfig.mu.Lock()
-		s.activeConfig.scopedRestartRequired = true
-		s.activeConfig.mu.Unlock()
-	}
+	s.retainScopedRestartRequirement(plan, noChanges, writeTarget)
 	pending, err := s.createPendingApplyRecord(ctx, applyRecordInput{
 		desiredHash: desiredHash,
 		activeHash:  state.hash,
@@ -126,6 +107,45 @@ func (s *service) persistRuntimeApply(
 		s.advanceActiveConfig(projection, plan.generation)
 	}
 	return record, plan, nil
+}
+
+func (s *service) validateRuntimeApplyState(
+	state *activeSnapshot,
+	noChanges bool,
+	configLifecycle lifecycle.Lifecycle,
+	writeTarget WriteTargetKind,
+) error {
+	s.activeConfig.mu.Lock()
+	stale := s.activeConfig.initialized &&
+		(s.activeConfig.generation != state.generation ||
+			s.activeConfig.profileName != state.profileName ||
+			s.activeConfig.profileID != state.profileID)
+	if stale && !noChanges && configLifecycle == lifecycle.RestartRequired && isScopedWriteTarget(writeTarget) {
+		s.activeConfig.scopedRestartRequired = true
+	}
+	s.activeConfig.mu.Unlock()
+	if !stale {
+		return nil
+	}
+	return fmt.Errorf("settings: active profile changed during config apply; retry the operation")
+}
+
+func (s *service) retainScopedRestartRequirement(
+	plan runtimeApplyPlan,
+	noChanges bool,
+	writeTarget WriteTargetKind,
+) {
+	if noChanges || plan.status != lifecycle.StatusBlocked || !isScopedWriteTarget(writeTarget) {
+		return
+	}
+	// The scoped file is already written. Retain its restart requirement if apply recording fails.
+	s.activeConfig.mu.Lock()
+	s.activeConfig.scopedRestartRequired = true
+	s.activeConfig.mu.Unlock()
+}
+
+func isScopedWriteTarget(writeTarget WriteTargetKind) bool {
+	return writeTarget != "" && writeTarget != WriteTargetGlobalConfig
 }
 
 func restartScopeForLifecycle(configLifecycle lifecycle.Lifecycle) string {
