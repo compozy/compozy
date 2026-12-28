@@ -379,7 +379,7 @@ func stopMember(ctx context.Context, c call, in memberInput) (stopMemberResult, 
 	if err != nil {
 		return stopMemberResult{}, err
 	}
-	unlock, err := c.db.lockLifecycle(ctx, a.swarmID)
+	unlock, err := lockMemberControl(ctx, c, a)
 	if err != nil {
 		return stopMemberResult{}, err
 	}

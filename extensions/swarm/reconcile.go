@@ -265,7 +265,7 @@ func (p *provider) reconcileOpenRoster(
 			result = errors.Join(result, p.recoverAdd(ctx, c, s, m, byName[m.name], catalog[m.parentSession], now))
 			continue
 		}
-		result = errors.Join(result, reconcileMember(ctx, c, s.id, m, row))
+		result = errors.Join(result, reconcileCurrentMember(ctx, c, s.id, m, row))
 	}
 	wakeErr := errors.Join(recoverAbandonedWakes(ctx, c, s.id, catalog), refreshWakeStatuses(ctx, c, s.id, ""))
 	lead := catalog[s.lead]
@@ -361,7 +361,7 @@ func saveMemberSnapshot(
 		var previous, previousError, kind string
 		var seenStop int64
 		err := tx.QueryRowContext(ctx, `SELECT activity, COALESCE(last_provider_error, ''), kind, last_stop_seq
-			FROM members WHERE swarm_id = ? AND name = ? AND state = 'live'`, id, name).
+			FROM members WHERE swarm_id = ? AND name = ? AND state = 'live' AND session_id=?`, id, name, row.ID).
 			Scan(&previous, &previousError, &kind, &seenStop)
 		if errors.Is(err, sql.ErrNoRows) || row.StopSeq < seenStop {
 			return nil
@@ -417,7 +417,7 @@ func writeMemberSnapshot(
 		last_provider_error = NULLIF(?, ''), operator_stopped = operator_stopped OR (? > last_stop_seq AND ?),
 		attention_seen = ?, attention_acknowledged = ?,
 		last_stop_seq = ?, latest_turn_id = NULLIF(?, ''),
-		stopped_by = CASE WHEN ? THEN NULL ELSE stopped_by END WHERE swarm_id = ? AND name = ?`,
+		stopped_by = CASE WHEN ? THEN NULL ELSE stopped_by END WHERE swarm_id = ? AND name = ? AND session_id=?`,
 		activity(row),
 		row.Pending.Questions,
 		row.Pending.Approvals,
@@ -430,8 +430,7 @@ func writeMemberSnapshot(
 		row.StopSeq,
 		sessionTurnID(row),
 		row.Activity == activityWorking,
-		id,
-		name,
+		id, name, row.ID,
 	)
 	return err
 }
@@ -490,6 +489,10 @@ func retireOrphan(ctx context.Context, c call, row, parent contracts.AnnotatedSe
 		row.Annotation.Key, row.ID, retireArchived, row.Annotation.Name, row.Annotation.Key, row.ID).
 		Scan(&exists, &swarmExists, &pending)
 	if err != nil || exists || pending || row.Archived && !swarmExists {
+		return err
+	}
+	// A switch may have moved this session from the roster into the journal.
+	if owned, err := protectRestartChild(ctx, c, row); owned || err != nil {
 		return err
 	}
 	return reconcileOrphanCheckout(ctx, c, row, parent)

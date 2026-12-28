@@ -175,8 +175,9 @@ func saveTurnRuntime(
 		return nil
 	}
 	_, err := db.ExecContext(ctx, `UPDATE turn_spans SET provider = ?, model = ?
-		WHERE swarm_id = ? AND member_name = ? AND turn_id = ? AND model IS NULL AND ended_at IS NULL`,
-		runtime.Provider, runtime.Model, id, m.name, row.Turn.ID)
+		WHERE swarm_id = ? AND member_name = ? AND turn_id = ? AND model IS NULL AND ended_at IS NULL
+		AND EXISTS(SELECT 1 FROM members WHERE swarm_id = ? AND name = ? AND session_id = ?)`,
+		runtime.Provider, runtime.Model, id, m.name, row.Turn.ID, id, m.name, row.ID)
 	if err != nil {
 		return fmt.Errorf("swarm %s: store the model of turn %s: %w", id, row.Turn.ID, err)
 	}

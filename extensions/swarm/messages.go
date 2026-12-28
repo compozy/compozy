@@ -225,13 +225,13 @@ func selectedReporter(ctx context.Context, c call, operator actor) (actor, error
 
 func prepareReport(ctx context.Context, c call, a actor, draft *messageDraft) (worktreeReport, error) {
 	if draft.kind == kindDone {
-		draft.requestID = "done:" + draft.requestID
+		draft.requestID = generationPrefix(a.restarts) + "done:" + draft.requestID
 		if _, found, err := lookupPost(ctx, c.db, a.swarmID, *draft); err != nil || found {
 			return worktreeReport{}, err
 		}
 		return readWorktreeReport(ctx, c, a)
 	}
-	draft.requestID = "post:" + draft.requestID
+	draft.requestID = generationPrefix(a.restarts) + "post:" + draft.requestID
 	return worktreeReport{}, nil
 }
 
@@ -254,6 +254,9 @@ func dispatchMessage(
 	var reserved []int64
 	err = c.db.write(ctx, func(tx *sql.Tx) error {
 		var err error
+		if err := a.checkSession(ctx, tx); err != nil {
+			return err
+		}
 		receipt, reserved, err = recordPost(ctx, tx, a, draft, captures, worktree, now)
 		return err
 	})

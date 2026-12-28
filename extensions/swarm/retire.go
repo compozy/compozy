@@ -125,7 +125,7 @@ func retire(ctx context.Context, c call, in retireInput) (retireResult, error) {
 	if err != nil {
 		return retireResult{}, err
 	}
-	unlock, err := c.db.lockLifecycle(ctx, a.swarmID)
+	unlock, err := lockMemberControl(ctx, c, a)
 	if err != nil {
 		return retireResult{}, err
 	}

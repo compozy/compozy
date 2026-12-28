@@ -119,7 +119,7 @@ func (p *provider) recoverAdd(
 	row, parent contracts.AnnotatedSessionSummary,
 	now time.Time,
 ) error {
-	unlock, locked := p.intents.tryLock("add\x00" + c.workspace + "\x00" + m.parentSession + "\x00" + m.requestID)
+	unlock, locked := p.intents.tryLock(addLockKey(c, m.parentSession, m.requestID))
 	if !locked {
 		return nil
 	}

@@ -50,7 +50,7 @@ func finishedRetentionCutoff(ctx context.Context, q rowQuery, now time.Time) (ti
 // A lost create reply can leave only the reserved child name. Cancellation sets child_archived
 // to 1 when creation was impossible or the host confirms that no child remains.
 const pendingRestartRepair = `(step >= 4 AND events_read = 0)
-	OR (state = 'failed' AND child_archived = 0 AND (COALESCE(session_id, '') <> '' OR child_name <> ''))`
+	OR (state = 'failed' AND child_archived = 0)`
 
 const swarmNeedsRepair = `EXISTS (SELECT 1 FROM member_restarts WHERE swarm_id = swarms.id
 	AND (` + pendingRestartRepair + `))`

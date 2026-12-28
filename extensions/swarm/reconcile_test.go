@@ -20,6 +20,7 @@ import (
 // existing Host API fake to inject complete and incomplete session snapshots.
 func TestReconcileSwarm(t *testing.T) {
 	t.Parallel()
+	t.Run("Should archive only unknown restart children and preserve their checkout", testRestartOrphans)
 	t.Run("Should count password requests and respect a stop from a session", func(t *testing.T) {
 		t.Parallel()
 		p, c, id, host := reconciliationFixture(t)
@@ -1046,7 +1047,7 @@ func TestReconcileTurnSpans(t *testing.T) {
 		c, id, _ := messageFixture(t, "api")
 		ctx := t.Context()
 		row := contracts.AnnotatedSessionSummary{
-			Activity: "idle", Turn: &contracts.ExtensionSessionTurn{ID: "older", State: "completed"},
+			ID: "sess-api", Activity: "idle", Turn: &contracts.ExtensionSessionTurn{ID: "older", State: "completed"},
 		}
 		if err := saveMemberSnapshot(ctx, c.db, id, "api", row); err != nil {
 			t.Fatal(err)
@@ -1648,5 +1649,35 @@ func testMissingPreviousSession(t *testing.T) {
 	); err != nil ||
 		number(t, c.db, "SELECT events_read FROM member_restarts") != 1 {
 		t.Fatalf("repair did not finish for a deleted session: %v", err)
+	}
+}
+
+func testRestartOrphans(t *testing.T) {
+	t.Parallel()
+	p, c, h, in := restartFixture(t, checkoutOwn)
+	id := h.creates[0].Annotation.Key
+	replacement := requireRestart(t, p, c, in)
+	lead := snapshot(id, "sess-lead", roleLead, roleLead, activityWorking)
+	old := snapshot(id, replacement.PreviousSessionID, roleMember, "stream", activityFailed)
+	current := snapshot(id, replacement.SessionID, roleMember, "stream#1", activityIdle)
+	orphan := snapshot(id, "sess-stray", roleMember, "stream#9", activityIdle)
+	for _, row := range []*contracts.AnnotatedSessionSummary{&old, &current, &orphan} {
+		row.CreatedByExtension, row.ParentSessionID, row.WorktreeID = true, lead.ID, h.lastResult.ID
+	}
+	setReconcileCatalog(t, h.testHost, lead, old, current, orphan)
+	var archived []string
+	h.onRequest = func(method sdk.HostAPIMethod, args, _ any) (bool, error) {
+		switch method {
+		case sdk.HostAPIMethodSessionsArchive:
+			archived = append(archived, lifecycleTargetID(t, args))
+		case sdk.HostAPIMethodWorktreesRemove:
+			t.Error("orphan cleanup attempted to remove the checkout")
+		}
+		return true, nil
+	}
+	requireReconciliation(t, p, c, time.Now())
+	if !slices.Equal(archived, []string{orphan.ID}) ||
+		number(t, c.db, "SELECT COUNT(*) FROM orphan_checkout_cleanup") != 0 {
+		t.Fatalf("archives = %v", archived)
 	}
 }

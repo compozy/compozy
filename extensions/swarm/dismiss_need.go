@@ -48,7 +48,8 @@ func (r *statusResult) occurrence(row *contracts.PanelRow) needOccurrence {
 		for i := range r.Members {
 			m := &r.Members[i]
 			if m.SessionID == row.SessionID {
-				source = strconv.FormatInt(m.stopSeq, 10) + "/" + firstNonempty(m.turnID, m.LastTurnAt)
+				turn := firstNonempty(m.turnID, m.LastTurnAt)
+				source = generationPrefix(m.Restarts) + strconv.FormatInt(m.stopSeq, 10) + "/" + turn
 				break
 			}
 		}

@@ -57,6 +57,10 @@ func repairPreviousTurns(ctx context.Context, c call, id string) error {
 }
 
 func readTurnPages(ctx context.Context, c call, id string, m memberCheck) error {
+	return readSessionTurns(ctx, c, id, m, false)
+}
+
+func readSessionTurns(ctx context.Context, c call, id string, m memberCheck, drain bool) error {
 	var cursor int64
 	var previous bool
 	err := c.db.QueryRowContext(ctx, `SELECT events_cursor, 0 FROM members
@@ -77,8 +81,8 @@ func readTurnPages(ctx context.Context, c call, id string, m memberCheck) error 
 			sdk.SessionEventUserMessage, sdk.SessionEventSyntheticReentry, sdk.SessionEventDone, sdk.SessionEventError,
 		},
 	}
-	// Bound per-session work. A subsequent check resumes at the committed cursor.
-	for range 4 {
+	// Bound each background pass. After a stop, read through the last event before the switch.
+	for page := 0; drain || page < 4; page++ {
 		var events []contracts.SessionEvent
 		err := c.host.Request(ctx, sdk.HostAPIMethodSessionsEvents, params, &events)
 		if err != nil {
