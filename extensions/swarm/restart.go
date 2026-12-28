@@ -104,7 +104,7 @@ func restartMember(ctx context.Context, c call, in restartInput) (restartResult,
 		return restartResult{}, r.interrupted()
 	}
 	if r.step < restartStopping {
-		if err := prepareRestart(ctx, c, &r); err != nil {
+		if err := prepareRestart(ctx, c, &r, fresh); err != nil {
 			return restartResult{}, err
 		}
 	}
@@ -218,18 +218,20 @@ func (r *restartIntent) checkOwnCheckout(ctx context.Context, c call, m lifecycl
 }
 
 // Before the stop decision every failure leaves the old session in place.
-func prepareRestart(ctx context.Context, c call, r *restartIntent) error {
+func prepareRestart(ctx context.Context, c call, r *restartIntent, fresh bool) error {
 	before, cancel := context.WithDeadline(ctx, time.UnixMilli(r.started).Add(restartTimeout))
 	defer cancel()
 	err := r.checkFence(before, c.db)
-	if err == nil && r.step == restartCreated {
+	if err == nil && r.step == restartReserved {
+		err = createRestartChild(before, c, r)
+	}
+	// A replayed creation receipt describes the original checkout, even if the child moved.
+	if err == nil && !fresh {
 		var m lifecycleMember
 		m, err = readLifecycleMember(before, c.db, r.swarmID, r.Name)
 		if err == nil {
 			err = r.checkCheckout(before, c, m)
 		}
-	} else if err == nil {
-		err = createRestartChild(before, c, r)
 	}
 	if err == nil {
 		err = c.db.write(before, func(tx *sql.Tx) error {
@@ -249,7 +251,7 @@ func prepareRestart(ctx context.Context, c call, r *restartIntent) error {
 		r.background = ctx.Err() != nil && !errors.Is(context.Cause(ctx), errRestartDeadline)
 		cleanup, stop := context.WithTimeout(context.WithoutCancel(ctx), wakeHostTimeout)
 		defer stop()
-		return errors.Join(err, cancelRestart(cleanup, c, r))
+		return errors.Join(err, cancelRestart(cleanup, c, r, restartChildren{}))
 	}
 	r.step = restartStopping
 	return nil
@@ -334,7 +336,7 @@ func createRestartChild(ctx context.Context, c call, r *restartIntent) error {
 }
 
 // cancelRestart requires both locks. A failed archive remains eligible for repair.
-func cancelRestart(ctx context.Context, c call, r *restartIntent) error {
+func cancelRestart(ctx context.Context, c call, r *restartIntent, children restartChildren) error {
 	var changed bool
 	err := c.db.write(ctx, func(tx *sql.Tx) error {
 		res, err := tx.ExecContext(
@@ -365,25 +367,22 @@ func cancelRestart(ctx context.Context, c call, r *restartIntent) error {
 	if r.noChild {
 		return nil
 	}
-	return archiveRestartChild(ctx, c, r)
+	return archiveRestartChild(ctx, c, r, children)
 }
 
-func archiveRestartChild(ctx context.Context, c call, r *restartIntent) error {
+func archiveRestartChild(ctx context.Context, c call, r *restartIntent, children restartChildren) error {
 	if r.SessionID == "" {
-		catalog, err := annotatedSessions(ctx, c, r.swarmID)
-		if err != nil {
-			return err
+		if children.byName == nil {
+			children = listRestartChildren(ctx, c, r.swarmID)
 		}
-		for id := range catalog {
-			row := catalog[id]
-			if row.CreatedByExtension && row.Annotation.Name == r.child && row.Annotation.Kind == roleMember &&
-				row.Annotation.Key == r.swarmID {
-				r.SessionID = row.ID
-				if _, err := c.db.ExecContext(ctx, `UPDATE member_restarts SET session_id=?, child_archived=0
-					WHERE id=? AND state='failed'`, row.ID, r.id); err != nil {
-					return err
-				}
-				break
+		if children.err != nil {
+			return children.err
+		}
+		r.SessionID = children.byName[r.child]
+		if r.SessionID != "" {
+			if _, err := c.db.ExecContext(ctx, `UPDATE member_restarts SET session_id=?, child_archived=0
+				WHERE id=? AND state='failed'`, r.SessionID, r.id); err != nil {
+				return err
 			}
 		}
 	}

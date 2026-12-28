@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"slices"
 	"sync"
 
 	sdk "github.com/compozy/compozy/sdk/go"
@@ -245,11 +246,11 @@ func reopenSwarm(ctx context.Context, c call, id string) error {
 			return err
 		}
 		// Recovery can run after this commit and before the first delivery claim.
-		if _, err := tx.ExecContext(ctx, `UPDATE outbox SET origin = ?
+		if _, err := tx.ExecContext(ctx, `UPDATE outbox SET origin =
+			CASE WHEN EXISTS (SELECT 1 FROM member_restarts r WHERE r.swarm_id = outbox.swarm_id
+				AND r.member_name = outbox.target_name AND r.state = 'running') THEN 'extension' ELSE ? END
 			WHERE swarm_id = ? AND state = 'held' AND reason IN ('mention', 'report')
-			AND (attempt = 0 OR origin = 'extension')
-			AND NOT EXISTS (SELECT 1 FROM member_restarts r WHERE r.swarm_id = outbox.swarm_id
-				AND r.member_name = outbox.target_name AND r.state = 'running')`, resumeWakeOrigin(c), id); err != nil {
+			AND (attempt = 0 OR origin = 'extension')`, resumeWakeOrigin(c), id); err != nil {
 			return fmt.Errorf("swarm %s: record sender policy on resume: %w", id, err)
 		}
 		// Resume acknowledges this lead stop. The host still guards a stopped or stopping session.
@@ -285,7 +286,7 @@ func stop(ctx context.Context, c call, in controlInput) (stopResult, error) {
 	if err != nil {
 		return stopResult{}, errors.Join(settleErr, err)
 	}
-	fenceErr := takeBackQueuedWakes(ctx, c, a.swarmID)
+	fenceErr := withdrawBeforeStop(ctx, c, a.swarmID, false)
 	stopped, err := stopWorkingMembers(ctx, c, a.swarmID, members)
 	return stopped, errors.Join(settleErr, fenceErr, err, recordStopCaller(ctx, c.db, a, stopped.Stopped...))
 }
@@ -302,7 +303,20 @@ func prepareSwarmStop(ctx context.Context, c call, id string) (members []lifecyc
 	}
 	settleErr = settleSwarmRestarts(ctx, c, id, false)
 	members, err = lifecycleMembers(ctx, db, id, "", stateAdding, stateRetiring)
+	if err == nil && settleErr != nil {
+		members, err = includeRestartSessions(ctx, db, id, members)
+	}
 	return members, settleErr, err
+}
+
+func withdrawBeforeStop(ctx context.Context, c call, id string, finish bool) error {
+	withdraw, cancel := controlPhase(ctx, c.db.limits().wakeBatch)
+	defer cancel()
+	err := takeBackQueuedWakes(withdraw, c, id)
+	if finish {
+		err = errors.Join(err, cancelFinishedNotices(withdraw, c, id))
+	}
+	return err
 }
 
 func stopWorkingMembers(ctx context.Context, c call, id string, members []lifecycleMember) (stopResult, error) {
@@ -312,9 +326,10 @@ func stopWorkingMembers(ctx context.Context, c call, id string, members []lifecy
 	}
 	catalog, err := annotatedSessions(ctx, c, id)
 	if err != nil {
-		return result, err
+		members = slices.DeleteFunc(members, func(m lifecycleMember) bool { return !m.unsettled })
 	}
-	return stopCatalogMembers(ctx, c, result, members, catalog)
+	stopped, stopErr := stopCatalogMembers(ctx, c, result, members, catalog)
+	return stopped, errors.Join(err, stopErr)
 }
 
 func stopCatalogMembers(ctx context.Context, c call, result stopResult, members []lifecycleMember,
@@ -325,7 +340,7 @@ func stopCatalogMembers(ctx context.Context, c call, result stopResult, members 
 		if m.sessionID == "" {
 			continue
 		}
-		if _, found := catalog[m.sessionID]; !found {
+		if _, found := catalog[m.sessionID]; !found && !m.unsettled {
 			result.Warnings = append(
 				result.Warnings,
 				fmt.Sprintf("Could not find %s in the swarm session catalog.", m.name),
@@ -336,11 +351,14 @@ func stopCatalogMembers(ctx context.Context, c call, result stopResult, members 
 	}
 	var stopErr error
 	stopMember := func(ctx context.Context, m lifecycleMember) (stopMemberResult, error) {
+		if m.unsettled {
+			return requestMemberStop(ctx, c, m, stopMemberResult{Name: m.name})
+		}
 		return stopMemberSession(ctx, c, m, catalog[m.sessionID], true)
 	}
 	for _, outcome := range stopMemberBatch(ctx, c.db.limits(), available, stopMember) {
 		stopErr = errors.Join(stopErr, outcome.err)
-		if outcome.value.Stopped {
+		if outcome.value.Stopped && !slices.Contains(result.Stopped, outcome.value.Name) {
 			result.Stopped = append(result.Stopped, outcome.value.Name)
 		}
 	}
@@ -427,6 +445,10 @@ func stopMemberSession(
 	if row.Archived || row.State == "stopped" || (!working && (!includeIdle || !live)) {
 		return r, nil
 	}
+	return requestMemberStop(ctx, c, m, r)
+}
+
+func requestMemberStop(ctx context.Context, c call, m lifecycleMember, r stopMemberResult) (stopMemberResult, error) {
 	var reply struct{}
 	err := c.host.Request(ctx, sdk.HostAPIMethodSessionsStop, target(c, m.sessionID), &reply)
 	if isMissingWakeSession(err) {

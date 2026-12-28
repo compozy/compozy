@@ -44,6 +44,7 @@ type lifecycleMember struct {
 	worktreeID, path, keptReason, landedIn string
 	runtimeJSON, workspaceMode             string
 	step                                   int
+	unsettled                              bool
 }
 
 const lifecycleSelect = `SELECT m.name, m.kind, m.state, COALESCE(m.session_id, ''), COALESCE(m.added_by, ''),
@@ -149,8 +150,6 @@ func retire(ctx context.Context, c call, in retireInput) (retireResult, error) {
 		return retireResult{}, invalidState(m.state)
 	}
 }
-
-const cleanupUnsupported = "processes_unsupported"
 
 func (m lifecycleMember) retiredResult() retireResult {
 	result := retireResult{Name: m.name, State: stateRetired, Warnings: cleanupWarnings(m.keptReason)}
@@ -333,8 +332,8 @@ func advanceMemberRetirement(ctx context.Context, c call, id string, m *lifecycl
 }
 
 func retireWorktree(ctx context.Context, c call, id string, m *lifecycleMember) (retirementWorktree, error) {
-	if incompleteProcessCleanup(m.keptReason) {
-		return retirementWorktree{Path: m.path, KeptReason: m.keptReason}, nil
+	if kept, err := retainAfterCleanup(ctx, c.db, id, m); err != nil || kept.KeptReason != "" {
+		return kept, err
 	}
 	if m.workspaceMode != checkoutOwn || m.worktreeID == "" || m.path == "" {
 		return retirementWorktree{}, nil

@@ -1312,40 +1312,52 @@ func testResumedRestartCheckout(t *testing.T) {
 			t.Fatalf("resumed switch = %+v, creates = %+v", reply, h.creates)
 		}
 	})
-	for _, change := range []string{"moved child", "moved member", "archived child", "missing child"} {
-		t.Run("Should preserve the old session after a "+change, func(t *testing.T) {
-			t.Parallel()
-			p, c, h, in, _ := interruptedRestart(t, restartCreated, true)
-			list := h.onList
-			h.onList = func(q contracts.SessionsListParams) (contracts.SessionsAnnotatedListResult, error) {
-				page, err := list(q)
-				for i := range page.Sessions {
-					row := &page.Sessions[i]
-					if row.ID == "sess-stream" && change == "moved member" {
-						row.WorktreeID = "other"
-					}
-					if row.ID == "sess-stream#1" {
-						switch change {
-						case "moved child":
+	for _, step := range []int{restartReserved, restartCreated} {
+		for _, change := range []string{"moved child", "moved member", "archived child", "missing child"} {
+			name := fmt.Sprintf("Should preserve the old session at step %d with a %s", step, change)
+			t.Run(name, func(t *testing.T) {
+				t.Parallel()
+				p, c, h, in, _ := interruptedRestart(t, step, true)
+				list := h.onList
+				h.onList = func(q contracts.SessionsListParams) (contracts.SessionsAnnotatedListResult, error) {
+					page, err := list(q)
+					for i := range page.Sessions {
+						row := &page.Sessions[i]
+						if row.ID == "sess-stream" && change == "moved member" {
 							row.WorktreeID = "other"
-						case "archived child":
-							row.Archived = true
-						case "missing child":
-							page.Sessions = slices.Delete(page.Sessions, i, i+1)
-							return page, err
+						}
+						if row.ID == "sess-stream#1" {
+							switch change {
+							case "moved child":
+								row.WorktreeID = "other"
+							case "archived child":
+								row.Archived = true
+							case "missing child":
+								page.Sessions = slices.Delete(page.Sessions, i, i+1)
+								return page, err
+							}
 						}
 					}
+					return page, err
 				}
-				return page, err
-			}
-			_, err := p.restart(t.Context(), c, in)
-			wantCode(t, err, "checkout_unavailable")
-			if !slices.Equal(h.retired, []sdk.HostAPIMethod{sdk.HostAPIMethodSessionsArchive}) ||
-				number(t, c.db, "SELECT COUNT(*) FROM members WHERE state='live' AND session_id='sess-stream'") != 1 ||
-				number(t, c.db, "SELECT COUNT(*) FROM member_restarts WHERE state='failed' AND child_archived=1") != 1 {
-				t.Fatalf("old session changed or child cleanup failed: %v", h.retired)
-			}
-		})
+				_, err := p.restart(t.Context(), c, in)
+				wantCode(t, err, "checkout_unavailable")
+				if len(h.prompts) != 1 ||
+					!slices.Equal(h.retired, []sdk.HostAPIMethod{sdk.HostAPIMethodSessionsArchive}) ||
+					number(
+						t,
+						c.db,
+						"SELECT COUNT(*) FROM members WHERE state='live' AND session_id='sess-stream'",
+					) != 1 ||
+					number(
+						t,
+						c.db,
+						"SELECT COUNT(*) FROM member_restarts WHERE state='failed' AND child_archived=1",
+					) != 1 {
+					t.Fatalf("old session changed or child cleanup failed: %v", h.retired)
+				}
+			})
+		}
 	}
 }
 

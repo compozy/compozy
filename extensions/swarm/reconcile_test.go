@@ -1776,7 +1776,97 @@ func testRestartCancellation(t *testing.T) {
 		}
 	})
 	t.Run("Should retry a failed archive", testRestartArchiveRetry)
+	t.Run("Should find late children with one catalog read at finish", testRestartCatalogAtFinish)
+	t.Run("Should retain the parent checkout after incomplete helper cleanup", testHelperRestartCleanup)
 	t.Run("Should repair a late child after finish even if it needs a stop", testLateRestartChild)
+}
+
+func testRestartCatalogAtFinish(t *testing.T) {
+	t.Parallel()
+	_, c, h, _, _ := interruptedRestart(t, restartReserved, true)
+	applySQL(t, c.db, "UPDATE member_restarts SET state='failed', child_archived=1")
+	applySQL(t, c.db, `WITH RECURSIVE n(i) AS (VALUES(2) UNION ALL SELECT i+1 FROM n WHERE i<251)
+		INSERT INTO member_restarts (swarm_id, member_name, requested_by, request_id, request_json, runtime_json,
+			state, step, epoch, started_ms, child_name, previous_session_id, child_archived)
+		SELECT swarm_id, member_name, requested_by, 'refused-' || i, request_json, runtime_json, 'failed', 1,
+			epoch, started_ms, 'stream#' || i, previous_session_id, 1 FROM member_restarts CROSS JOIN n
+		WHERE child_name='stream#1'`)
+	list, reads := h.onList, 0
+	h.onList = func(q contracts.SessionsListParams) (contracts.SessionsAnnotatedListResult, error) {
+		reads++
+		return list(q)
+	}
+	request, archives := h.onRequest, 0
+	h.onRequest = func(method sdk.HostAPIMethod, args, out any) (bool, error) {
+		if method == sdk.HostAPIMethodSessionsArchive && lifecycleTargetID(t, args) == "sess-stream#1" {
+			archives++
+		}
+		return request(method, args, out)
+	}
+	reply, err := finish(t.Context(), c, finishInput{Summary: "Complete"})
+	if err != nil || reply.State != stateFinished || reads != 1 || archives != 1 ||
+		number(t, c.db, "SELECT COUNT(*) FROM member_restarts WHERE child_archived=1") != 251 {
+		t.Fatalf("finish = %+v, reads = %d, archives = %d, error = %v", reply, reads, archives, err)
+	}
+}
+
+// Stop the fixture after the host reply and the step 2 commit, before the stop decision.
+func interruptAfterCreate(t *testing.T, c call, in restartInput) {
+	t.Helper()
+	ctx := t.Context()
+	a, err := c.actor(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	unlock, err := lockMemberControl(ctx, c, a)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer unlock()
+	r, err := reserveRestart(ctx, c, a, in)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := createRestartChild(ctx, c, &r); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func testHelperRestartCleanup(t *testing.T) {
+	t.Parallel()
+	p, c, h, in := restartFixture(t, checkoutOwn)
+	parent := memberCall(c, in.Name)
+	helper := addTestInput("tests")
+	helper.Workspace = checkoutShared
+	id := h.creates[0].Annotation.Key
+	for _, name := range []string{"tests", "tests#1"} {
+		h.children[id+"/"+name] = contracts.SessionsChildCreateResult{
+			SessionID: "sess-" + name,
+			Worktree:  &h.lastResult,
+		}
+	}
+	if _, err := p.add(t.Context(), parent, helper); err != nil {
+		t.Fatal(err)
+	}
+	in.Name = helper.Name
+	interruptAfterCreate(t, parent, in)
+	request := h.onRequest
+	h.onRequest = func(method sdk.HostAPIMethod, args, out any) (bool, error) {
+		if method == sdk.HostAPIMethodSessionsArchive {
+			if a, ok := args.(contracts.SessionArchiveParams); ok && a.SessionID == "sess-tests#1" {
+				return true, hostFailure(cleanupIncomplete, "")
+			}
+		}
+		if method == sdk.HostAPIMethodWorktreesRemove {
+			t.Error("removed the shared checkout despite incomplete helper cleanup")
+		}
+		return request(method, args, out)
+	}
+	result, err := retire(t.Context(), c, retireInput{Name: "stream"})
+	if err != nil || result.Worktree.Removed || result.Worktree.KeptReason != cleanupIncomplete ||
+		len(result.Warnings) != 1 || number(t, c.db, "SELECT COUNT(*) FROM members WHERE state='retired'") != 2 {
+		t.Fatalf("parent retirement = %+v, %v", result, err)
+	}
 }
 
 func testCanceledChildWarning(t *testing.T) {
@@ -2095,6 +2185,14 @@ func testMissingRestartChild(t *testing.T) {
 		number(t, c.db, "SELECT usage_baseline_tokens FROM members WHERE name='stream'") != 0 {
 		t.Fatalf("missing child = %+v", reply)
 	}
+	want := fmt.Sprintf("The new session of stream was deleted. Brief #%d is in the feed. "+
+		"Assign the work to another member or add a member.", reply.BriefSeq)
+	requireReconciliation(t, p, c, now.Add(2*time.Minute))
+	again := requireRestart(t, p, c, in)
+	if reply.Next != want || again.Next != want || again.MessageSent {
+		t.Fatalf("deleted session guidance = %q, replay = %+v", reply.Next, again)
+	}
+	assertRestartNotice(t, c, h, want)
 	retired, err := retire(t.Context(), c, retireInput{Name: in.Name})
 	if err != nil || retired.State != stateRetired {
 		t.Fatalf("retirement = %+v, %v", retired, err)
@@ -2103,6 +2201,7 @@ func testMissingRestartChild(t *testing.T) {
 
 func testResumeRestartMention(t *testing.T) {
 	t.Parallel()
+	t.Run("Should deliver a queued mention after a person resumes and step 2 is canceled", testResumePriorMention)
 	p, c, h, in, now := interruptedRestart(t, restartStopping, true)
 	ctx := t.Context()
 	if _, err := pause(ctx, c, controlInput{}); err != nil {
@@ -2132,6 +2231,51 @@ func testResumeRestartMention(t *testing.T) {
 	if !reply.MessageSent || len(keys) != 2 || !strings.HasSuffix(keys[0], ":first:stream#1") ||
 		!strings.Contains(keys[1], ":wake:") {
 		t.Fatalf("delivery order = %v", keys)
+	}
+}
+
+func testResumePriorMention(t *testing.T) {
+	t.Parallel()
+	p, c, h, in := restartFixture(t, checkoutOwn)
+	ctx := t.Context()
+	h.onPrompt = func(contracts.SessionsPromptParams) (contracts.SessionPromptResult, error) {
+		return contracts.SessionPromptResult{Disposition: "queued", QueueEntryID: "prior"}, nil
+	}
+	requirePost(t, c, postInput{Text: "@stream Check the invoice.", RequestID: "prior"})
+	if len(h.prompts) != 2 || h.prompts[1].InvocationID == "" || h.prompts[1].ExtensionNotice {
+		t.Fatalf("expected the original sender for the queued mention: %+v", h.prompts)
+	}
+	h.onPrompt = nil
+	interruptAfterCreate(t, c, in)
+	h.onPromptStatus = func(contracts.SessionPromptStatusParams) (contracts.SessionPromptStatusResult, error) {
+		return contracts.SessionPromptStatusResult{State: promptStateQueued, QueueEntryID: "prior"}, nil
+	}
+	if held, err := pause(ctx, c, controlInput{}); err != nil || held.HeldWakes != 1 {
+		t.Fatalf("pause = %+v, %v", held, err)
+	}
+	h.onPromptStatus = nil
+	if _, err := resume(ctx, operatorCall(c, "sess-lead"), controlInput{}); err != nil {
+		t.Fatal(err)
+	}
+	if len(h.prompts) != 2 {
+		t.Fatalf("wake before cancellation = %+v", h.prompts)
+	}
+	now := time.Now()
+	requireReconciliation(t, p, c, now)
+	requireReconciliation(t, p, c, now.Add(time.Minute))
+	deliveries := 0
+	for i := 2; i < len(h.prompts); i++ {
+		q := &h.prompts[i]
+		if q.SessionID == "sess-stream" {
+			if q.RequireSenderReservation || !h.admitted[q.IdempotencyKey] ||
+				!strings.Contains(q.IdempotencyKey, ":wake:") {
+				t.Fatalf("failed background delivery = %+v", q)
+			}
+			deliveries++
+		}
+	}
+	if deliveries != 1 || number(t, c.db, "SELECT COUNT(*) FROM member_restarts WHERE state='failed'") != 1 {
+		t.Fatalf("deliveries after cancellation = %d, prompts = %+v", deliveries, h.prompts)
 	}
 }
 
@@ -2294,6 +2438,7 @@ func testRestartSettlement(t *testing.T) {
 	t.Run("Should recover a finish after the old session failed to stop", testFinishDuringRestart)
 	t.Run("Should preserve suppression after a failed stop", testFailedRestartStop)
 	t.Run("Should reserve time to stop the roster", testRestartSettleDeadline)
+	t.Run("Should stop the roster after a blocked wake withdrawal", testWithdrawalDeadline)
 	t.Run("Should exclude the previous report from a committed restart", func(t *testing.T) {
 		t.Parallel()
 		_, c, _, _, _ := interruptedRestart(t, restartStopping, true)
@@ -2464,21 +2609,33 @@ func testFailedRestartStop(t *testing.T) {
 		t.Run("Should keep the brief unread after an interrupted "+op, func(t *testing.T) {
 			t.Parallel()
 			p, c, h, in, now := interruptedRestart(t, restartStopping, true)
-			h.sessionActivities = map[string]string{"sess-stream": activityWorking}
+			h.sessionActivities = map[string]string{"sess-stream": activityWorking, "sess-stream#1": activityWorking}
 			ctx := t.Context()
 			request := h.onRequest
 			failed := false
+			var stopped []string
 			h.onRequest = func(method sdk.HostAPIMethod, args, out any) (bool, error) {
-				if method == sdk.HostAPIMethodSessionsStop && !failed {
-					failed = true
-					return true, errInterrupted
+				if method == sdk.HostAPIMethodSessionsStop {
+					if !failed {
+						failed = true
+						return true, errInterrupted
+					}
+					session := lifecycleTargetID(t, args)
+					stopped = append(stopped, session)
+					h.sessionActivities[session] = activityIdle
 				}
 				return request(method, args, out)
 			}
 			var err error
 			switch op {
 			case "stop":
-				_, err = stop(ctx, c, controlInput{})
+				var result stopResult
+				result, err = stop(ctx, c, controlInput{})
+				slices.Sort(stopped)
+				if !slices.Equal(stopped, []string{"sess-stream", "sess-stream#1"}) ||
+					!slices.Equal(result.Stopped, []string{in.Name}) {
+					t.Fatalf("stopped sessions = %v, roster = %+v", stopped, result)
+				}
 			case "stop_member":
 				_, err = stopMember(ctx, c, memberInput{Name: in.Name})
 			case "retire":
@@ -2498,6 +2655,10 @@ func testFailedRestartStop(t *testing.T) {
 			}
 			requireReconciliation(t, p, c, now.Add(time.Minute))
 			reply := requireRestart(t, p, c, in)
+			if op == "stop" && (h.sessionActivities["sess-stream"] != activityIdle ||
+				h.sessionActivities[reply.SessionID] != activityIdle) {
+				t.Errorf("sessions after recovery = %v", h.sessionActivities)
+			}
 			if reply.MessageSent || len(h.prompts) != 1 ||
 				number(t, c.db, "SELECT COUNT(*) FROM members WHERE name='stream' AND read_seq < brief_seq") != 1 ||
 				number(
@@ -2507,6 +2668,77 @@ func testFailedRestartStop(t *testing.T) {
 				) != 1 {
 				t.Fatalf("replay = %+v, prompts = %+v", reply, h.prompts)
 			}
+		})
+	}
+}
+
+func acceptSecondRestart(t *testing.T, p *provider, c call, h *restartHost) {
+	t.Helper()
+	input := addTestInput("api")
+	input.Workspace = checkoutShared
+	if _, err := p.add(t.Context(), c, input); err != nil {
+		t.Fatal(err)
+	}
+	h.failPrompt = true
+	in := restartInput{Name: input.Name, Brief: "Check invoices", RequestID: "api-restart"}
+	if _, err := p.restart(t.Context(), c, in); !errors.Is(err, errInterrupted) {
+		t.Fatalf("expected an interrupted first prompt, got %v", err)
+	}
+	h.admitted["swarm:"+h.creates[0].Annotation.Key+":first:api#1"] = true
+}
+
+type blockedWithdrawal struct{ sessionHost }
+
+func (h blockedWithdrawal) SessionPromptStatus(
+	ctx context.Context, q contracts.SessionPromptStatusParams,
+) (contracts.SessionPromptStatusResult, error) {
+	if q.SessionID == "sess-api" && strings.Contains(q.IdempotencyKey, ":wake:") {
+		<-ctx.Done()
+		return contracts.SessionPromptStatusResult{}, ctx.Err()
+	}
+	return h.sessionHost.SessionPromptStatus(ctx, q)
+}
+
+func testWithdrawalDeadline(t *testing.T) {
+	t.Parallel()
+	for _, op := range []string{"stop", "finish"} {
+		t.Run("Should preserve "+op+" when a queued mention blocks", func(t *testing.T) {
+			t.Parallel()
+			p, c, h, _, _ := interruptedRestart(t, restartStopping, true)
+			input := addTestInput("api")
+			input.Workspace = checkoutShared
+			if _, err := p.add(t.Context(), c, input); err != nil {
+				t.Fatal(err)
+			}
+			h.onPrompt = func(contracts.SessionsPromptParams) (contracts.SessionPromptResult, error) {
+				return contracts.SessionPromptResult{Disposition: "queued", QueueEntryID: "blocked-mention"}, nil
+			}
+			requirePost(t, c, postInput{Text: "@api Check invoices.", RequestID: "queued-mention"})
+			c.host = blockedWithdrawal{sessionHost: h}
+			h.sessionActivities = map[string]string{"sess-stream#1": activityWorking}
+			request := h.onRequest
+			stopped := false
+			h.onRequest = func(method sdk.HostAPIMethod, args, out any) (bool, error) {
+				if method == sdk.HostAPIMethodSessionsStop && lifecycleTargetID(t, args) == "sess-stream#1" {
+					stopped = true
+				}
+				return request(method, args, out)
+			}
+			ctx, cancel := context.WithTimeout(t.Context(), 2*time.Second)
+			defer cancel()
+			var err error
+			if op == "finish" {
+				_, err = finish(ctx, c, finishInput{Summary: "Complete"})
+				if number(t, c.db, "SELECT COUNT(*) FROM swarms WHERE final_summary='Complete'") != 1 {
+					t.Error("missing finish summary")
+				}
+			} else {
+				_, err = stop(ctx, c, controlInput{})
+			}
+			if !errors.Is(err, context.DeadlineExceeded) || ctx.Err() != nil || !stopped {
+				t.Fatalf("withdrawal = %v, caller = %v, replacement stopped = %t", err, ctx.Err(), stopped)
+			}
+			assertReconcileState(t, c.db, h.creates[0].Annotation.Key, statePaused)
 		})
 	}
 }
@@ -2530,9 +2762,20 @@ func testRestartSettleDeadline(t *testing.T) {
 	for _, op := range []string{"stop", "finish"} {
 		t.Run("Should preserve "+op+" when settlement times out", func(t *testing.T) {
 			t.Parallel()
-			_, c, h, _, _ := interruptedRestart(t, restartStopping, true)
+			p, c, h, _, _ := interruptedRestart(t, restartStopping, true)
+			if op == "finish" {
+				acceptSecondRestart(t, p, c, h)
+			}
+			request := h.onRequest
+			var stopped []string
+			h.onRequest = func(method sdk.HostAPIMethod, args, out any) (bool, error) {
+				if method == sdk.HostAPIMethodSessionsStop {
+					stopped = append(stopped, lifecycleTargetID(t, args))
+				}
+				return request(method, args, out)
+			}
 			c.host = &blockedRestartStop{sessionHost: h}
-			h.sessionActivities = map[string]string{"sess-stream": activityWorking}
+			h.sessionActivities = map[string]string{"sess-stream": activityWorking, "sess-api#1": activityWorking}
 			ctx, cancel := context.WithTimeout(t.Context(), 2*time.Second)
 			defer cancel()
 			var err error
@@ -2546,6 +2789,16 @@ func testRestartSettleDeadline(t *testing.T) {
 				_, err = finish(ctx, c, finishInput{Summary: "Complete"})
 				if number(t, c.db, "SELECT COUNT(*) FROM swarms WHERE final_summary='Complete'") != 1 {
 					t.Error("missing finish decision")
+				}
+				slices.Sort(stopped)
+				if !slices.Equal(stopped, []string{"sess-api#1", "sess-stream", "sess-stream#1"}) ||
+					number(
+						t,
+						c.db,
+						"SELECT COUNT(*) FROM member_restarts WHERE state='done' AND delivery='sent'",
+					) != 1 ||
+					number(t, c.db, "SELECT retire_step FROM members WHERE name='stream'") != 0 {
+					t.Fatalf("finish did not settle and stop the second restart: %v", stopped)
 				}
 			}
 			if !errors.Is(err, context.DeadlineExceeded) || ctx.Err() != nil ||
@@ -2592,14 +2845,20 @@ func testPartialRestartFinish(t *testing.T) {
 		return request(method, args, out)
 	}
 	_, err := finish(t.Context(), c, finishInput{Summary: "Complete"})
-	if !errors.Is(err, errInterrupted) || !withdrawn || !slices.Equal(stopped, []string{"sess-stream", "sess-api"}) ||
+	// The failed settle comes first. The remaining stops run in parallel.
+	if len(stopped) != 4 || stopped[0] != "sess-stream" {
+		t.Fatalf("stop attempts = %v", stopped)
+	}
+	slices.Sort(stopped[1:])
+	want := []string{"sess-stream", "sess-api", "sess-stream", "sess-stream#1"}
+	if !errors.Is(err, errInterrupted) || !withdrawn || !slices.Equal(stopped, want) ||
 		number(t, c.db, "SELECT retire_step FROM members WHERE name='stream'") != 0 ||
 		number(t, c.db, "SELECT retire_step FROM members WHERE name='api'") != retireStopped {
 		t.Fatalf("finish = %v, stopped = %v, withdrawn = %t", err, stopped, withdrawn)
 	}
 	requireReconciliation(t, p, c, now)
 	assertReconcileState(t, c.db, id, stateFinished)
-	if !slices.Equal(stopped, []string{"sess-stream", "sess-api", "sess-stream", "sess-stream#1"}) {
+	if !slices.Equal(stopped, append(want, "sess-stream", "sess-stream#1")) {
 		t.Fatalf("stops after recovery = %v", stopped)
 	}
 }

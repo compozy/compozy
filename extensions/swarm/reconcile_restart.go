@@ -6,13 +6,35 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"slices"
 	"time"
 
 	sdk "github.com/compozy/compozy/sdk/go"
 	"github.com/compozy/compozy/sdk/go/contracts"
 )
 
-type restartKey struct{ caller, key string }
+type restartKey struct {
+	caller, key, unknownChild string
+	archived                  bool
+}
+
+// One snapshot per settlement. A later pass can still discover a child created after this snapshot.
+type restartChildren struct {
+	byName map[string]string
+	err    error
+}
+
+func listRestartChildren(ctx context.Context, c call, id string) restartChildren {
+	catalog, err := annotatedSessions(ctx, c, id)
+	children := restartChildren{byName: make(map[string]string), err: err}
+	for session := range catalog {
+		row := catalog[session]
+		if row.CreatedByExtension && row.Annotation.Kind == roleMember && row.Annotation.Key == id {
+			children.byName[row.Annotation.Name] = row.ID
+		}
+	}
+	return children
+}
 
 // The caller holds controls and lifecycle. Close the cursor before any host call or store write.
 func pendingRestarts(
@@ -21,7 +43,8 @@ func pendingRestarts(
 	id, name string,
 	cascade bool,
 ) (keys []restartKey, err error) {
-	rows, err := db.QueryContext(ctx, `SELECT requested_by, request_id FROM member_restarts
+	rows, err := db.QueryContext(ctx, `SELECT requested_by, request_id,
+		CASE WHEN session_id IS NULL THEN child_name ELSE '' END, child_archived FROM member_restarts
 		WHERE swarm_id = ?1 AND (?2 = '' OR member_name = ?2 OR (?3 AND requested_by = ?2))
 		AND (state = 'running' OR (state = 'failed' AND (child_archived = 0 OR (?3 AND session_id IS NULL))))
 		ORDER BY id`, id, name, cascade)
@@ -31,7 +54,7 @@ func pendingRestarts(
 	defer func() { err = errors.Join(err, rows.Close()) }()
 	for rows.Next() {
 		var k restartKey
-		if err := rows.Scan(&k.caller, &k.key); err != nil {
+		if err := rows.Scan(&k.caller, &k.key, &k.unknownChild, &k.archived); err != nil {
 			return nil, err
 		}
 		keys = append(keys, k)
@@ -46,16 +69,48 @@ func suppressRestartDelivery(ctx context.Context, q feedQuery, id, name string, 
 	return err
 }
 
-// Leave time for the roster even if a host call blocks.
-func settleSwarmRestarts(ctx context.Context, c call, id string, finish bool) error {
-	budget := c.db.limits().stopTimeout
+// Each phase leaves at least half of the remaining time for the next phase.
+func controlPhase(ctx context.Context, limit time.Duration) (context.Context, context.CancelFunc) {
 	if end, ok := ctx.Deadline(); ok {
-		budget = min(budget, time.Until(end)/2)
+		limit = min(limit, time.Until(end)/2)
 	}
-	settle, cancel := context.WithTimeout(ctx, budget)
+	return context.WithTimeout(ctx, limit)
+}
+
+func settleSwarmRestarts(ctx context.Context, c call, id string, finish bool) error {
+	settle, cancel := controlPhase(ctx, c.db.limits().stopTimeout)
 	defer cancel()
 	_, err := settleRestart(settle, c, id, "", finish)
 	return err
+}
+
+// Replace each unsettled roster entry with both known sessions. Neither can advance retirement.
+func includeRestartSessions(
+	ctx context.Context, db *swarmStore, id string, members []lifecycleMember,
+) (targets []lifecycleMember, err error) {
+	rows, err := db.QueryContext(ctx, `SELECT member_name, previous_session_id, COALESCE(session_id,'')
+		FROM member_restarts WHERE swarm_id = ? AND state = 'running' ORDER BY id`, id)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { err = errors.Join(err, rows.Close()) }()
+	running := make(map[string]bool)
+	seen := make(map[string]bool)
+	for rows.Next() {
+		var name, previous, next string
+		if err := rows.Scan(&name, &previous, &next); err != nil {
+			return nil, err
+		}
+		running[name] = true
+		for _, session := range []string{previous, next} {
+			if session != "" && !seen[session] {
+				seen[session] = true
+				targets = append(targets, lifecycleMember{name: name, sessionID: session, unsettled: true})
+			}
+		}
+	}
+	members = slices.DeleteFunc(members, func(m lifecycleMember) bool { return running[m.name] || seen[m.sessionID] })
+	return append(members, targets...), rows.Err()
 }
 
 // An empty name selects the swarm. Retirement includes the helpers of the target.
@@ -70,25 +125,48 @@ func settleRestart(ctx context.Context, c call, id, name string, cascade bool) (
 	if err != nil {
 		return false, err
 	}
-	var result error
-	for _, k := range keys {
-		r, err := loadRestart(ctx, c.db, id, k.caller, k.key)
-		if err == nil {
-			switch {
-			case r.state == restartFailed:
-				err = archiveRestartChild(ctx, c, &r)
-			case r.step < restartStopping:
-				err = cancelRestart(ctx, c, &r)
-			default:
-				if err = closePreviousSession(ctx, c, &r); err == nil {
-					err = deliverRestart(ctx, c, &r, "")
-					accepted = accepted || r.MessageSent
-				}
-			}
-		}
+	var children restartChildren
+	if slices.ContainsFunc(keys, func(k restartKey) bool { return k.unknownChild != "" }) {
+		lookup, cancel := controlPhase(ctx, c.db.limits().stopTimeout)
+		children = listRestartChildren(lookup, c, id)
+		cancel()
+		// A refused creation with no matching child needs no journal write or share of the budget.
+		keys = slices.DeleteFunc(keys, func(k restartKey) bool {
+			return k.archived && k.unknownChild != "" && children.byName[k.unknownChild] == ""
+		})
+	}
+	result := children.err
+	for i, k := range keys {
+		sent, err := settleOneRestart(ctx, c, id, k, children, len(keys)-i)
+		accepted = accepted || sent
 		result = errors.Join(result, err)
 	}
 	return accepted, result
+}
+
+func settleOneRestart(
+	ctx context.Context, c call, id string, k restartKey, children restartChildren, remaining int,
+) (bool, error) {
+	if end, ok := ctx.Deadline(); ok && remaining > 1 {
+		var cancel context.CancelFunc
+		ctx, cancel = context.WithTimeout(ctx, time.Until(end)/time.Duration(remaining))
+		defer cancel()
+	}
+	r, err := loadRestart(ctx, c.db, id, k.caller, k.key)
+	if err != nil {
+		return false, err
+	}
+	switch {
+	case r.state == restartFailed:
+		return false, archiveRestartChild(ctx, c, &r, children)
+	case r.step < restartStopping:
+		return false, cancelRestart(ctx, c, &r, children)
+	}
+	if err := closePreviousSession(ctx, c, &r); err != nil {
+		return false, err
+	}
+	err = deliverRestart(ctx, c, &r, "")
+	return r.MessageSent, err
 }
 
 func reconcileRestarts(ctx context.Context, c call, id string, now time.Time) error {
@@ -127,7 +205,7 @@ func reconcileRestarts(ctx context.Context, c call, id string, now time.Time) er
 
 func recoverRestart(ctx context.Context, c call, r *restartIntent, state string, epoch int, now time.Time) error {
 	if r.state == restartFailed {
-		return archiveRestartChild(ctx, c, r)
+		return archiveRestartChild(ctx, c, r, restartChildren{})
 	}
 	if state != stateOpen && state != statePaused {
 		return nil
@@ -137,7 +215,7 @@ func recoverRestart(ctx context.Context, c call, r *restartIntent, state string,
 			return nil
 		}
 		r.background = true
-		return cancelRestart(ctx, c, r)
+		return cancelRestart(ctx, c, r, restartChildren{})
 	}
 	step := r.step
 	if err := closePreviousSession(ctx, c, r); err != nil || state == statePaused && !r.suppressed {
@@ -179,7 +257,7 @@ func repairLateRestartChild(ctx context.Context, c call, row contracts.Annotated
 	if err != nil {
 		return err
 	}
-	return archiveRestartChild(ctx, c, &r)
+	return archiveRestartChild(ctx, c, &r, restartChildren{})
 }
 
 func restartNotice(ctx context.Context, tx *sql.Tx, r *restartIntent, finished bool) error {
@@ -188,7 +266,9 @@ func restartNotice(ctx context.Context, tx *sql.Tx, r *restartIntent, finished b
 		r.Name,
 		r.Name,
 	)
-	if finished {
+	if r.deleted {
+		body = r.Next
+	} else if finished {
 		body = fmt.Sprintf(
 			"Swarm finished the restart of %s after an interruption. Its new session has brief #%d.",
 			r.Name,

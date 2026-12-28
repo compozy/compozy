@@ -26,8 +26,33 @@ func archiveMemberSession(ctx context.Context, c call, id string) (string, error
 	return code, nil
 }
 
+const (
+	cleanupUnsupported = "processes_unsupported"
+	cleanupIncomplete  = "processes_capture_incomplete"
+)
+
+// A shared helper can leave processes in the parent's checkout even after the helper retires.
+func retainAfterCleanup(
+	ctx context.Context,
+	db *swarmStore,
+	id string,
+	m *lifecycleMember,
+) (retirementWorktree, error) {
+	if incompleteProcessCleanup(m.keptReason) {
+		return retirementWorktree{Path: m.path, KeptReason: m.keptReason}, nil
+	}
+	if m.workspaceMode != checkoutOwn || m.worktreeID == "" {
+		return retirementWorktree{}, nil
+	}
+	var reason string
+	err := db.QueryRowContext(ctx, `SELECT COALESCE((SELECT worktree_kept_reason FROM members
+		WHERE swarm_id = ? AND worktree_id = ? AND worktree_kept_reason IN (?, ?) ORDER BY rowid LIMIT 1), '')`,
+		id, m.worktreeID, cleanupUnsupported, cleanupIncomplete).Scan(&reason)
+	return retirementWorktree{Path: m.path, KeptReason: reason}, err
+}
+
 func incompleteProcessCleanup(reason string) bool {
-	return reason == cleanupUnsupported || reason == "processes_capture_incomplete"
+	return reason == cleanupUnsupported || reason == cleanupIncomplete
 }
 
 func cleanupWarnings(reason string) []string {

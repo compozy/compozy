@@ -25,7 +25,7 @@ type restartIntent struct {
 	agent, worktreeID, path                             string
 	input                                               restartRequest
 	runtime                                             *contracts.PromptRuntimeSelectionPayload
-	noChild, background, suppressed                     bool
+	noChild, background, suppressed, deleted            bool
 }
 
 func loadRestart(ctx context.Context, q rowQuery, id, caller, key string) (restartIntent, error) {

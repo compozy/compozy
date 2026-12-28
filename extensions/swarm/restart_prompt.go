@@ -160,6 +160,7 @@ func deliverRestart(ctx context.Context, c call, r *restartIntent, invocation st
 		status, err := promptStatus(ctx, c, wake{sessionID: r.SessionID, key: key})
 		switch {
 		case isMissingWakeSession(err):
+			r.deleted = isSessionNotFound(err)
 			if !r.suppressed {
 				return completeRestart(ctx, c.db, r, wakeSettlement{state: wakeRefused, reason: stateRetired})
 			}
@@ -198,6 +199,7 @@ func sendRestartPrompt(
 		if !final || rejection.state == wakeHeld || code == wakeIdentityConflict {
 			return err
 		}
+		r.deleted = isSessionNotFound(err)
 		rejection.state = wakeRefused
 		return completeRestart(settle, c.db, r, rejection)
 	}
@@ -283,7 +285,10 @@ func (r *restartIntent) setDeliveryResult(w wakeSettlement) {
 	r.Warnings = cleanupWarnings(r.cleanup)
 	r.MessageSent = w.state == promptAdmitted
 
-	if r.MessageSent {
+	if r.deleted {
+		r.Next = fmt.Sprintf("The new session of %s was deleted. Brief #%d is in the feed. "+
+			"Assign the work to another member or add a member.", r.Name, r.BriefSeq)
+	} else if r.MessageSent {
 		r.Next = fmt.Sprintf(
 			"Swarm restarted %s with brief #%d. Its earlier session is archived. "+
 				"End your turn and wait for its report. Do not poll.",

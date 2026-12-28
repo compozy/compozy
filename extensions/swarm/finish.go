@@ -3,7 +3,6 @@ package swarm
 import (
 	"context"
 	"errors"
-	"slices"
 )
 
 type finishResult struct {
@@ -40,23 +39,22 @@ func finishSwarm(ctx context.Context, c call, id string, in finishInput) (finish
 	}
 	settleErr := settleSwarmRestarts(ctx, c, id, true)
 	unlock()
-	fenceErr := errors.Join(takeBackQueuedWakes(ctx, c, id), cancelFinishedNotices(ctx, c, id))
+	fenceErr := withdrawBeforeStop(ctx, c, id, true)
 	members, err := lifecycleMembers(ctx, c.db, id, "", stateRetiring, stateRetiring)
+	if err == nil && settleErr != nil {
+		members, err = includeRestartSessions(ctx, c.db, id, members)
+	}
 	if err != nil {
 		return finishResult{}, errors.Join(settleErr, fenceErr, err)
-	}
-	if settleErr != nil {
-		// A stop checkpoint for the old session would skip the replacement on the next pass.
-		running, err := retentionStrings(ctx, c.db,
-			"SELECT member_name FROM member_restarts WHERE swarm_id = ? AND state = 'running'", id)
-		if err != nil {
-			return finishResult{}, errors.Join(settleErr, fenceErr, err)
-		}
-		members = slices.DeleteFunc(members, func(m lifecycleMember) bool { return slices.Contains(running, m.name) })
 	}
 	var stopErr error
 	ready := members[:0]
 	stopMember := func(ctx context.Context, m lifecycleMember) (lifecycleMember, error) {
+		if m.unsettled {
+			// A checkpoint for the old session would skip the replacement on the next pass.
+			_, err := requestMemberStop(ctx, c, m, stopMemberResult{Name: m.name})
+			return m, err
+		}
 		return stopMemberForFinish(ctx, c, id, m)
 	}
 	for _, outcome := range stopMemberBatch(ctx, c.db.limits(), members, stopMember) {
