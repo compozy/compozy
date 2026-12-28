@@ -169,6 +169,7 @@
     "daemon_errors_operator_credential_forbidden": "Não escreva uma credencial neste cabeçalho. Use um segredo.",
     "daemon_errors_oauth_authorization_owned": "O login OAuth fornece o cabeçalho Authorization. Remova o seu.",
     "daemon_errors_native_tool_policy_unsupported": "Este provedor não é compatível com a política de ferramentas da sessão.",
+    "daemon_errors_mark_seen_failed": "Não foi possível marcar a sessão como vista.",
     "daemon_errors_session_mcp_reload_failed": "Os servidores MCP desta sessão não foram recarregados. Envie a mensagem novamente.",
     "daemon_errors_pi_native_tools_materialization_failed": "Não foi possível preparar as ferramentas do CompozyOS para este agente.",
     "daemon_errors_migrations_pending": "Há migrações de banco de dados pendentes.",

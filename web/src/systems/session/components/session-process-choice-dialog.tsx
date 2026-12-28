@@ -34,6 +34,8 @@ export interface SessionProcessChoiceDialogProps {
   onChoose: (processes?: SessionProcessPolicy, includeChildren?: boolean) => void;
 }
 
+const NO_PORTS: NonNullable<SessionProcessChoiceDialogProps["ports"]> = [];
+
 const ACTION_ICONS = { stop: Square, archive: Archive, delete: Trash2 } as const;
 
 /**
@@ -47,7 +49,7 @@ export function SessionProcessChoiceDialog({
   action,
   sessionCount,
   processCount,
-  ports = [],
+  ports = NO_PORTS,
   detail,
   pending = false,
   childSessions,
