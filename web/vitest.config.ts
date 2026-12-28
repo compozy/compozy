@@ -147,6 +147,7 @@ export default defineConfig({
     maxWorkers: "50%",
     // Several UI integration suites legitimately exceed Vitest's default timeout
     // under full-suite load; use an explicit budget for stable CI/local verification.
+    // oxlint-disable-next-line landmines/no-flake-masking -- jsdom UI integration suites render real routes; this is a budget for that work, not a retry.
     testTimeout: 20_000,
     exclude: sharedExclude,
     projects: [

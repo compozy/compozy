@@ -28,6 +28,7 @@ export default defineConfig({
   ],
   fullyParallel: false,
   forbidOnly: Boolean(process.env.CI),
+  // oxlint-disable-next-line landmines/no-flake-masking -- CI reports each recovered flake (#1780); the perf census runs without retries.
   retries: perfCensus ? 0 : process.env.CI ? 1 : 0,
   repeatEach: perfCensus ? 5 : 1,
   grep: perfCensus ? /@perf/ : undefined,
@@ -40,6 +41,7 @@ export default defineConfig({
   // Weighted duration sharding selects each shard's exact spec files via
   // `testMatch` above, so Playwright must not re-shard the selected subset.
   shard: null,
+  // oxlint-disable-next-line landmines/no-flake-masking -- each test drives a real daemon and browser, which the default 30 seconds do not cover.
   timeout: 90_000,
   expect: {
     timeout: 20_000,
