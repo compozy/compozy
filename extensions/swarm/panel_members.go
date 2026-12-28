@@ -35,7 +35,7 @@ func (r *panelRoster) memberBlocks() []contracts.PanelBlock {
 			return contracts.PanelRow{}, false
 		}
 		row := r.row(m, helpers[m.Name])
-		if m.Kind == roleHelper && m.AddedBy != "" {
+		if m.Kind == roleHelper && m.AddedBy != "" && row.Status != memberRestarting {
 			row.SecondaryState = strings.TrimPrefix(
 				row.SecondaryState+r.locale.format("swarm_helper_of", map[string]any{paramMember: m.AddedBy}),
 				" · ",
@@ -168,6 +168,8 @@ func messageLine(text string) string {
 
 func (r *panelRoster) secondaryState(m memberSummary) string {
 	switch {
+	case r.restarting(m):
+		return r.locale.text("swarm_restarting")
 	case r.retired(m) && m.Assignment != nil && m.Assignment.State == taskClosed:
 		return r.taskWord(taskClosed)
 	case r.retired(m):

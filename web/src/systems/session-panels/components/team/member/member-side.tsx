@@ -1,14 +1,19 @@
 import { useLocale } from "@compozy/i18n/react";
+import * as overview from "@compozy/i18n/messages/swarm_overview";
 import * as m from "@compozy/i18n/messages/swarm_team";
-import { Button } from "@compozy/ui";
-import { Info, MessageSquare, ScrollText } from "@compozy/ui/icons";
-import { useState, type ReactNode } from "react";
+import { Button, formatAbsoluteTime } from "@compozy/ui";
+import { ExternalLink, History, Info, MessageSquare, ScrollText } from "@compozy/ui/icons";
+import { useId, useState, type ReactNode } from "react";
 
 import type { SessionPayload } from "@/systems/session/types";
 
 import { formatTeamClock, formatTeamTokens } from "../../../lib/team-run/format";
 import { lastSaid } from "../../../lib/team-run/member-facts";
-import type { TeamMemberDetail } from "../../../lib/team-run/part-types";
+import type {
+  TeamEarlierSession,
+  TeamEarlierSessions,
+  TeamMemberDetail,
+} from "../../../lib/team-run/part-types";
 import type { TeamMember, TeamNav, TeamText } from "../../../lib/team-run/types";
 import { MessageThumbs } from "../conversation/message-images";
 import { Fold } from "../parts/fold";
@@ -126,7 +131,64 @@ function Details({
   );
 }
 
-/** What the member said, what the lead asked for, and the technical facts. */
+function EarlierSessionRow({ session, nav }: { session: TeamEarlierSession; nav: TeamNav }) {
+  const locale = useLocale();
+  const id = useId();
+  const { sessionId, endedAt, tokens } = session;
+  const { openSession } = nav;
+  return (
+    <li className="flex min-h-10 items-center gap-3 py-1">
+      <div className="flex min-w-0 flex-1 flex-col">
+        <span className="text-small-body text-fg-2 tabular-nums" id={`${id}-time`}>
+          {endedAt === undefined
+            ? session.title
+            : formatAbsoluteTime(new Date(endedAt).toISOString(), locale)}
+        </span>
+        <span className="text-meta text-subtle tabular-nums">
+          {tokens === undefined
+            ? m.swarm_team_not_reported({}, { locale })
+            : m.swarm_team_tokens({ count: formatTeamTokens(tokens, locale) }, { locale })}
+        </span>
+      </div>
+      {sessionId && openSession ? (
+        <Button
+          aria-labelledby={`${id}-open ${id}-time`}
+          className="shrink-0"
+          onClick={() => openSession(sessionId)}
+          size="sm"
+          type="button"
+          variant="quiet"
+        >
+          <ExternalLink aria-hidden="true" />
+          <span id={`${id}-open`}>{overview.swarm_overview_open_session({}, { locale })}</span>
+        </Button>
+      ) : null}
+    </li>
+  );
+}
+
+/** The sessions that a restart replaced, from the newest. */
+function EarlierSessions({ earlier, nav }: { earlier: TeamEarlierSessions; nav: TeamNav }) {
+  return (
+    <section
+      aria-label={earlier.title}
+      className="flex flex-col gap-1.5"
+      data-testid="team-member-earlier-sessions"
+    >
+      <SectionHead icon={History} title={earlier.title} />
+      <p className="m-0 text-meta text-muted-foreground tabular-nums">{earlier.text}</p>
+      {earlier.sessions.length > 0 ? (
+        <ul className="m-0 flex list-none flex-col p-0">
+          {earlier.sessions.map(session => (
+            <EarlierSessionRow key={session.id} nav={nav} session={session} />
+          ))}
+        </ul>
+      ) : null}
+    </section>
+  );
+}
+
+/** What the member said, what the lead asked for, the technical facts, and the earlier sessions. */
 export function MemberSide({ member, detail, session, nav, modelForm }: MemberSideProps) {
   return (
     <>
@@ -135,6 +197,7 @@ export function MemberSide({ member, detail, session, nav, modelForm }: MemberSi
         {detail?.brief ? <Instructions brief={detail.brief} /> : null}
         <Details member={member} modelForm={modelForm} session={session} />
       </div>
+      {detail?.earlier ? <EarlierSessions earlier={detail.earlier} nav={nav} /> : null}
     </>
   );
 }
