@@ -39,8 +39,33 @@ func pendingRestarts(
 	return keys, rows.Err()
 }
 
+func suppressRestartDelivery(ctx context.Context, q feedQuery, id, name string, cascade bool) error {
+	_, err := q.ExecContext(ctx, `UPDATE member_restarts SET delivery='canceled'
+		WHERE swarm_id = ?1 AND (?2 = '' OR member_name = ?2 OR (?3 AND requested_by = ?2))
+		AND state='running' AND step >= 3`, id, name, cascade)
+	return err
+}
+
+// Leave time for the roster even if a host call blocks.
+func settleSwarmRestarts(ctx context.Context, c call, id string, finish bool) error {
+	budget := c.db.limits().stopTimeout
+	if end, ok := ctx.Deadline(); ok {
+		budget = min(budget, time.Until(end)/2)
+	}
+	settle, cancel := context.WithTimeout(ctx, budget)
+	defer cancel()
+	_, err := settleRestart(settle, c, id, "", finish)
+	return err
+}
+
 // An empty name selects the swarm. Retirement includes the helpers of the target.
 func settleRestart(ctx context.Context, c call, id, name string, cascade bool) (accepted bool, err error) {
+	// For the entire swarm, recordSwarmPause already saved suppression with the control decision.
+	if name != "" {
+		if err := suppressRestartDelivery(ctx, c.db, id, name, cascade); err != nil {
+			return false, err
+		}
+	}
 	keys, err := pendingRestarts(ctx, c.db, id, name, cascade)
 	if err != nil {
 		return false, err
@@ -56,7 +81,7 @@ func settleRestart(ctx context.Context, c call, id, name string, cascade bool) (
 				err = cancelRestart(ctx, c, &r)
 			default:
 				if err = closePreviousSession(ctx, c, &r); err == nil {
-					err = deliverRestart(ctx, c, &r, "", true)
+					err = deliverRestart(ctx, c, &r, "")
 					accepted = accepted || r.MessageSent
 				}
 			}
@@ -115,11 +140,11 @@ func recoverRestart(ctx context.Context, c call, r *restartIntent, state string,
 		return cancelRestart(ctx, c, r)
 	}
 	step := r.step
-	if err := closePreviousSession(ctx, c, r); err != nil || state == statePaused {
+	if err := closePreviousSession(ctx, c, r); err != nil || state == statePaused && !r.suppressed {
 		return err
 	}
-	r.background = true
-	if err := deliverRestart(ctx, c, r, "", false); err != nil {
+	r.background = !r.suppressed
+	if err := deliverRestart(ctx, c, r, ""); err != nil {
 		return err
 	}
 	slog.WarnContext(
@@ -146,7 +171,8 @@ func repairLateRestartChild(ctx context.Context, c call, row contracts.Annotated
 	r := restartIntent{swarmID: id, SessionID: row.ID}
 	err = c.db.QueryRowContext(ctx, `UPDATE member_restarts SET child_archived=0, session_id=?
 		WHERE swarm_id=? AND child_name=? AND state='failed' AND session_id IS NULL AND child_archived=1
-		RETURNING id,previous_session_id`, row.ID, id, row.Annotation.Name).Scan(&r.id, &r.PreviousSessionID)
+		RETURNING id,previous_session_id,member_name`, row.ID, id, row.Annotation.Name).
+		Scan(&r.id, &r.PreviousSessionID, &r.Name)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil
 	}

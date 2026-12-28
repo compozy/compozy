@@ -437,6 +437,33 @@ func testResultUpgrade(t *testing.T) {
 	}
 }
 
+func TestUnreadMentions(t *testing.T) {
+	t.Parallel()
+	t.Run("Should exclude the admitted add brief but keep the earlier mention", func(t *testing.T) {
+		t.Parallel()
+		p, c, h := newTestSwarm(t)
+		startTestSwarm(t, p, c)
+		h.onCreate = func() {
+			applySQL(t, c.db, `INSERT INTO messages (swarm_id,seq,author_name,author_kind,kind,text,mentions_json)
+				SELECT swarm_id, MAX(seq)+1, 'lead','lead','note','@api Review','["api"]' FROM messages`)
+		}
+		added, err := p.add(t.Context(), c, addTestInput("api"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		check := func(want ...int) {
+			t.Helper()
+			result, err := status(t.Context(), c, statusInput{})
+			if err != nil || len(result.Members) != 2 || !slices.Equal(result.Members[1].UnreadMentions, want) {
+				t.Fatalf("want mentions %v, members = %+v, error = %v", want, result.Members, err)
+			}
+		}
+		check(added.BriefSeq - 1)
+		applySQL(t, c.db, "UPDATE outbox SET state='refused', disposition=NULL WHERE reason='first_prompt'")
+		check(added.BriefSeq-1, added.BriefSeq)
+	})
+}
+
 func TestLeadFacts(t *testing.T) {
 	t.Parallel()
 	t.Run("Should publish a mark that commits while the finish send is slow [IT-016]", testLeadFactsSlowSend)

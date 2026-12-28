@@ -1266,6 +1266,8 @@ func TestMemberRestart(t *testing.T) {
 	t.Parallel()
 	t.Run("Should preserve the roster and checkout and replace only the session [UT-005]", testRestartRoster)
 	t.Run("Should restart a shared helper only for its parent [UT-005]", testRestartHelper)
+	t.Run("Should match a recovered shared checkout by ID", testRecoveredSharedRestart)
+	t.Run("Should check both sessions before a resumed switch", testResumedRestartCheckout)
 	t.Run("Should stop before switching and archive before prompting [UT-006]", testRestartOrder)
 	t.Run("Should replay the original receipt after a later switch and retirement [UT-008]", testRestartReplay)
 	t.Run("Should retain selected runtime and title unless overridden [UT-009]", testRestartRuntime)
@@ -1277,6 +1279,74 @@ func TestMemberRestart(t *testing.T) {
 	t.Run("Should recover the helper admission of the new session [UT-019]", testRestartHelperRecovery)
 	t.Run("Should keep admitted work after provider failure [UT-020]", testRestartProviderError)
 	t.Run("Should include usage from the interrupted turn in the limit and final total [UT-021]", testRestartUsage)
+}
+
+func testRecoveredSharedRestart(t *testing.T) {
+	t.Parallel()
+	p, c, h, in := restartFixture(t, checkoutShared)
+	id := h.creates[0].Annotation.Key
+	lead := snapshot(id, "sess-lead", roleLead, roleLead, activityIdle)
+	member := snapshot(id, "sess-stream", roleMember, in.Name, activityIdle)
+	lead.WorktreeID, member.WorktreeID = "wt-shared", "wt-shared"
+	lead.Workspace, member.Workspace = "/project", "/project"
+	setReconcileCatalog(t, h.testHost, lead, member)
+	applySQL(t, c.db, "UPDATE members SET worktree_id=?, worktree_path=? WHERE name=?",
+		member.WorktreeID, member.Workspace, in.Name)
+	h.children[id+"/stream#1"] = contracts.SessionsChildCreateResult{
+		SessionID: "sess-stream#1",
+		Worktree:  &contracts.SessionChildWorktreeInfo{ID: member.WorktreeID, Path: "/worktrees/topic"},
+	}
+	reply := requireRestart(t, p, c, in)
+	if !reply.MessageSent || reply.Worktree != nil || h.creates[1].WorktreeID != "" || h.creates[1].Worktree != nil {
+		t.Fatalf("shared restart = %+v, create = %+v", reply, h.creates[1])
+	}
+}
+
+func testResumedRestartCheckout(t *testing.T) {
+	t.Parallel()
+	t.Run("Should reuse the checked child and saved checkout when both sessions match", func(t *testing.T) {
+		t.Parallel()
+		p, c, h, in, _ := interruptedRestart(t, restartCreated, true)
+		reply := requireRestart(t, p, c, in)
+		if !reply.MessageSent || len(h.creates) != 1 || reply.Worktree == nil || reply.Worktree.Branch != "topic" {
+			t.Fatalf("resumed switch = %+v, creates = %+v", reply, h.creates)
+		}
+	})
+	for _, change := range []string{"moved child", "moved member", "archived child", "missing child"} {
+		t.Run("Should preserve the old session after a "+change, func(t *testing.T) {
+			t.Parallel()
+			p, c, h, in, _ := interruptedRestart(t, restartCreated, true)
+			list := h.onList
+			h.onList = func(q contracts.SessionsListParams) (contracts.SessionsAnnotatedListResult, error) {
+				page, err := list(q)
+				for i := range page.Sessions {
+					row := &page.Sessions[i]
+					if row.ID == "sess-stream" && change == "moved member" {
+						row.WorktreeID = "other"
+					}
+					if row.ID == "sess-stream#1" {
+						switch change {
+						case "moved child":
+							row.WorktreeID = "other"
+						case "archived child":
+							row.Archived = true
+						case "missing child":
+							page.Sessions = slices.Delete(page.Sessions, i, i+1)
+							return page, err
+						}
+					}
+				}
+				return page, err
+			}
+			_, err := p.restart(t.Context(), c, in)
+			wantCode(t, err, "checkout_unavailable")
+			if !slices.Equal(h.retired, []sdk.HostAPIMethod{sdk.HostAPIMethodSessionsArchive}) ||
+				number(t, c.db, "SELECT COUNT(*) FROM members WHERE state='live' AND session_id='sess-stream'") != 1 ||
+				number(t, c.db, "SELECT COUNT(*) FROM member_restarts WHERE state='failed' AND child_archived=1") != 1 {
+				t.Fatalf("old session changed or child cleanup failed: %v", h.retired)
+			}
+		})
+	}
 }
 
 func testRestartRoster(t *testing.T) {

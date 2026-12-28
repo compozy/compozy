@@ -105,6 +105,11 @@ func recordSwarmPause(ctx context.Context, db *swarmStore, id, cause string, end
 		if err := recordPause(ctx, tx, id, cause, update); err != nil {
 			return err
 		}
+		if end != nil || cause == pauseStopped {
+			if err := suppressRestartDelivery(ctx, tx, id, "", false); err != nil {
+				return err
+			}
+		}
 		if end != nil {
 			_, err := tx.ExecContext(ctx, `UPDATE members SET finish_member = 1, state = 'retiring'
 				WHERE swarm_id = ? AND kind <> 'lead' AND
@@ -242,7 +247,9 @@ func reopenSwarm(ctx context.Context, c call, id string) error {
 		// Recovery can run after this commit and before the first delivery claim.
 		if _, err := tx.ExecContext(ctx, `UPDATE outbox SET origin = ?
 			WHERE swarm_id = ? AND state = 'held' AND reason IN ('mention', 'report')
-			AND (attempt = 0 OR origin = 'extension')`, resumeWakeOrigin(c), id); err != nil {
+			AND (attempt = 0 OR origin = 'extension')
+			AND NOT EXISTS (SELECT 1 FROM member_restarts r WHERE r.swarm_id = outbox.swarm_id
+				AND r.member_name = outbox.target_name AND r.state = 'running')`, resumeWakeOrigin(c), id); err != nil {
 			return fmt.Errorf("swarm %s: record sender policy on resume: %w", id, err)
 		}
 		// Resume acknowledges this lead stop. The host still guards a stopped or stopping session.
@@ -290,10 +297,10 @@ func prepareSwarmStop(ctx context.Context, c call, id string) (members []lifecyc
 		return nil, nil, err
 	}
 	defer unlock()
-	_, settleErr = settleRestart(ctx, c, id, "", false)
 	if err := recordSwarmPause(ctx, db, id, pauseStopped, nil); err != nil {
-		return nil, settleErr, err
+		return nil, nil, err
 	}
+	settleErr = settleSwarmRestarts(ctx, c, id, false)
 	members, err = lifecycleMembers(ctx, db, id, "", stateAdding, stateRetiring)
 	return members, settleErr, err
 }

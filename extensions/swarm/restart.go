@@ -115,7 +115,7 @@ func restartMember(ctx context.Context, c call, in restartInput) (restartResult,
 	if fresh {
 		invocation = c.invocation
 	}
-	if err := deliverRestart(ctx, c, &r, invocation, false); err != nil {
+	if err := deliverRestart(ctx, c, &r, invocation); err != nil {
 		return restartResult{}, err
 	}
 	return r.restartResult, nil
@@ -167,6 +167,12 @@ func (r *restartIntent) checkCheckout(ctx context.Context, c call, m lifecycleMe
 	if old.ID == "" || old.Archived || old.WorktreeID != m.worktreeID {
 		return r.checkoutError("the session no longer uses the recorded checkout")
 	}
+	if r.step == restartCreated {
+		child := catalog[r.SessionID]
+		if child.ID == "" || child.Archived || child.WorktreeID != m.worktreeID {
+			return r.checkoutError("the new session is unavailable or uses another checkout")
+		}
+	}
 	r.input.Interrupted = old.Activity == activityWorking || old.Turn != nil && old.Turn.State == turnStateRunning
 	if r.runtime == nil {
 		r.runtime = old.Runtime.Selected
@@ -184,8 +190,12 @@ func (r *restartIntent) checkCheckout(ctx context.Context, c call, m lifecycleMe
 		}
 		return nil
 	}
+	return r.checkOwnCheckout(ctx, c, m)
+}
+
+func (r *restartIntent) checkOwnCheckout(ctx context.Context, c call, m lifecycleMember) error {
 	var facts contracts.WorktreesGetResult
-	err = c.host.Request(
+	err := c.host.Request(
 		ctx,
 		sdk.HostAPIMethodWorktreesGet,
 		contracts.WorktreesGetParams{WorkspaceID: c.workspace, WorktreeID: m.worktreeID},
@@ -197,10 +207,13 @@ func (r *restartIntent) checkCheckout(ctx context.Context, c call, m lifecycleMe
 		}
 		return r.checkoutError("the host cannot read the checkout")
 	}
-	if facts.ID != m.worktreeID || facts.Path != m.path || facts.Path == "" {
+	if facts.ID != m.worktreeID || facts.Path != m.path || facts.Path == "" ||
+		r.Worktree != nil && r.Worktree.Path != facts.Path {
 		return r.checkoutError("the checkout path changed")
 	}
-	r.Worktree = &restartWorktree{Path: facts.Path, Branch: facts.Branch, ChangedFiles: facts.ChangedFiles}
+	if r.step == restartReserved {
+		r.Worktree = &restartWorktree{Path: facts.Path, Branch: facts.Branch, ChangedFiles: facts.ChangedFiles}
+	}
 	return nil
 }
 
@@ -209,7 +222,13 @@ func prepareRestart(ctx context.Context, c call, r *restartIntent) error {
 	before, cancel := context.WithDeadline(ctx, time.UnixMilli(r.started).Add(restartTimeout))
 	defer cancel()
 	err := r.checkFence(before, c.db)
-	if err == nil && r.step == restartReserved {
+	if err == nil && r.step == restartCreated {
+		var m lifecycleMember
+		m, err = readLifecycleMember(before, c.db, r.swarmID, r.Name)
+		if err == nil {
+			err = r.checkCheckout(before, c, m)
+		}
+	} else if err == nil {
 		err = createRestartChild(before, c, r)
 	}
 	if err == nil {
@@ -285,12 +304,15 @@ func createRestartChild(ctx context.Context, c call, r *restartIntent) error {
 	}
 	r.SessionID = child.SessionID
 	if child.Worktree == nil && r.worktreeID != "" ||
-		child.Worktree != nil && (child.Worktree.ID != r.worktreeID || child.Worktree.Path != r.path) {
+		child.Worktree != nil && child.Worktree.ID != r.worktreeID {
 		return r.checkoutError("the child uses another checkout")
 	}
 	if r.Worktree != nil {
 		if child.Worktree == nil {
 			return r.checkoutError("the child has no checkout")
+		}
+		if child.Worktree.Path != r.path {
+			return r.checkoutError("the child uses another checkout")
 		}
 		r.Worktree.Branch = child.Worktree.Branch
 	}
@@ -365,21 +387,25 @@ func archiveRestartChild(ctx context.Context, c call, r *restartIntent) error {
 			}
 		}
 	}
+	var reason string
 	if r.SessionID != "" {
 		if r.SessionID == r.PreviousSessionID {
 			return errors.New("swarm: the previous session cannot be the replacement")
 		}
-		if _, err := archiveRestartSession(ctx, c, r.SessionID); err != nil && !isMissingWakeSession(err) {
+		var err error
+		reason, err = archiveRestartSession(ctx, c, r.SessionID)
+		if err != nil && !isMissingWakeSession(err) {
 			return err
 		}
 	}
-	_, err := c.db.ExecContext(
-		ctx,
-		"UPDATE member_restarts SET child_archived=1,session_id=NULLIF(?,'') WHERE id=? AND state='failed'",
-		r.SessionID,
-		r.id,
-	)
-	return err
+	return c.db.write(ctx, func(tx *sql.Tx) error {
+		if err := keepRestartCheckout(ctx, tx, r, reason); err != nil {
+			return err
+		}
+		_, err := tx.ExecContext(ctx, `UPDATE member_restarts SET child_archived=1, session_id=NULLIF(?, ''),
+			cleanup_reason=NULLIF(?, '') WHERE id=? AND state='failed'`, r.SessionID, reason, r.id)
+		return err
+	})
 }
 
 // closePreviousSession resumes from the durable stop decision. The caller holds both locks.
@@ -398,7 +424,7 @@ func closePreviousSession(ctx context.Context, c call, r *restartIntent) error {
 			return err
 		}
 		baseline, err := readUsageBaseline(ctx, c, r.SessionID)
-		if err != nil {
+		if err != nil && !isMissingWakeSession(err) {
 			return err
 		}
 		if err := switchRestart(ctx, c.db, r, baseline); err != nil {

@@ -238,8 +238,11 @@ func compactRuntimeLabel(label string) string {
 // unreadMentionsSQL lists the oldest unread messages that address the member in row m.
 const unreadMentionsSQL = `(SELECT json_group_array(seq) FROM (SELECT f.seq FROM messages f
 	WHERE f.swarm_id = m.swarm_id AND f.seq > m.read_seq AND f.author_name <> m.name
-		AND (f.kind <> 'brief' OR NOT EXISTS (SELECT 1 FROM member_restarts r
-			WHERE r.swarm_id = m.swarm_id AND r.member_name = m.name AND r.brief_seq = f.seq AND r.delivery = 'sent'))
+		AND (f.kind <> 'brief' OR (
+			NOT EXISTS (SELECT 1 FROM member_restarts r WHERE r.swarm_id = m.swarm_id
+				AND r.member_name = m.name AND r.brief_seq = f.seq AND r.delivery = 'sent')
+			AND NOT EXISTS (SELECT 1 FROM outbox o WHERE o.idempotency_key = 'swarm:' || m.swarm_id || ':first:' || m.name
+				AND o.first_unread_seq = f.seq AND (o.state IN ('admitted','consumed') OR o.disposition <> ''))))
 		AND f.mentions_json <> '[]' AND EXISTS (SELECT 1 FROM json_each(f.mentions_json) WHERE value = m.name)
 	ORDER BY f.seq LIMIT 16))`
 

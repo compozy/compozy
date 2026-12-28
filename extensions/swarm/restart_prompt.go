@@ -138,7 +138,7 @@ func withdrawRestartWake(ctx context.Context, c call, w wake) error {
 }
 
 // Only the original call supplies invocation. Settlement checks admission before it cancels an unsent prompt.
-func deliverRestart(ctx context.Context, c call, r *restartIntent, invocation string, suppress bool) error {
+func deliverRestart(ctx context.Context, c call, r *restartIntent, invocation string) error {
 	if r.step != restartClosed {
 		return errors.New("swarm: close the earlier session before prompt admission")
 	}
@@ -146,7 +146,7 @@ func deliverRestart(ctx context.Context, c call, r *restartIntent, invocation st
 	if err != nil {
 		return err
 	}
-	if !suppress && state != stateOpen {
+	if !r.suppressed && state != stateOpen {
 		return invalidState(state)
 	}
 	key := r.promptKey()
@@ -155,28 +155,40 @@ func deliverRestart(ctx context.Context, c call, r *restartIntent, invocation st
 		InvocationID: invocation, Wait: waitForAdmission, WhenBusy: whenBusyQueue, Message: r.prompt,
 		RefuseIfStoppedBy: []string{stopActorHuman, callerSession},
 	}
-	if invocation == "" || suppress {
+	var retryReservation bool
+	if invocation == "" || r.suppressed {
 		status, err := promptStatus(ctx, c, wake{sessionID: r.SessionID, key: key})
 		switch {
 		case isMissingWakeSession(err):
-			return completeRestart(ctx, c.db, r, wakeSettlement{state: wakeRefused, reason: stateRetired})
+			if !r.suppressed {
+				return completeRestart(ctx, c.db, r, wakeSettlement{state: wakeRefused, reason: stateRetired})
+			}
 		case err != nil:
 			return err
 		case status.State != promptStateUnknown:
 			return completeRestart(ctx, c.db, r, admissionSettlement(status))
 		case !canRetryWake(status):
 			return errors.New("swarm: first message admission is still in progress")
-		case suppress:
-			return completeRestart(ctx, c.db, r, wakeSettlement{state: wakeCanceled, reason: "canceled"})
 		}
-		params.RequireSenderReservation = status.ReservationRetryable
+		if r.suppressed {
+			return completeRestart(ctx, c.db, r, wakeSettlement{state: wakeCanceled, reason: wakeCanceled})
+		}
+		retryReservation = status.ReservationRetryable
 	}
-	_, err = c.db.ExecContext(ctx, `UPDATE outbox SET state = 'sending', attempt = attempt+1,
-		origin = CASE WHEN ? THEN 'extension' ELSE origin END WHERE idempotency_key = ?`,
-		invocation == "" && !params.RequireSenderReservation, key)
+	return sendRestartPrompt(ctx, c, r, params, retryReservation)
+}
+
+func sendRestartPrompt(
+	ctx context.Context, c call, r *restartIntent, params contracts.SessionsPromptParams, retryReservation bool,
+) error {
+	var origin string
+	err := c.db.QueryRowContext(ctx, `UPDATE outbox SET state = 'sending', attempt = attempt+1,
+		origin = CASE WHEN ? THEN 'extension' ELSE origin END WHERE idempotency_key = ? RETURNING origin`,
+		params.InvocationID == "" && !retryReservation, params.IdempotencyKey).Scan(&origin)
 	if err != nil {
 		return err
 	}
+	params.RequireSenderReservation = retryReservation && origin == invocationWakeOrigin
 	result, err := c.host.PromptSession(ctx, params)
 	settle, cancel := context.WithTimeout(context.WithoutCancel(ctx), wakeHostTimeout)
 	defer cancel()

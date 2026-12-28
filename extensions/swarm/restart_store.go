@@ -25,7 +25,7 @@ type restartIntent struct {
 	agent, worktreeID, path                             string
 	input                                               restartRequest
 	runtime                                             *contracts.PromptRuntimeSelectionPayload
-	noChild, background                                 bool
+	noChild, background, suppressed                     bool
 }
 
 func loadRestart(ctx context.Context, q rowQuery, id, caller, key string) (restartIntent, error) {
@@ -35,12 +35,13 @@ func loadRestart(ctx context.Context, q rowQuery, id, caller, key string) (resta
 		r.previous_session_id, COALESCE(r.session_id, ''), COALESCE(r.brief_seq, 0), COALESCE(r.prompt_text, ''),
 		COALESCE(r.cleanup_reason, ''), r.request_json, r.runtime_json, COALESCE(r.checkout_json, 'null'),
 		COALESCE(r.result_json, '{}'), m.restarts, COALESCE(m.worktree_id, ''), COALESCE(m.worktree_path, ''),
-		COALESCE(json_extract(m.request_json, '$.agent'), 'swarm-member')
+		COALESCE(json_extract(m.request_json, '$.agent'), 'swarm-member'), COALESCE(r.delivery='canceled', 0)
 		FROM member_restarts r JOIN members m ON m.swarm_id = r.swarm_id AND m.name = r.member_name
 		WHERE r.swarm_id = ? AND r.requested_by = ? AND r.request_id = ?`, id, caller, key).
 		Scan(&r.id, &r.Name, &r.state, &r.step, &r.epoch, &r.started, &r.child,
 			&r.PreviousSessionID, &r.SessionID, &r.BriefSeq,
-			&r.prompt, &r.cleanup, &input, &runtime, &checkout, &result, &r.Restarts, &r.worktreeID, &r.path, &r.agent)
+			&r.prompt, &r.cleanup, &input, &runtime, &checkout, &result, &r.Restarts, &r.worktreeID, &r.path,
+			&r.agent, &r.suppressed)
 	if err != nil {
 		return r, err
 	}
@@ -215,7 +216,7 @@ func switchRestart(ctx context.Context, db *swarmStore, r *restartIntent, baseli
 		}
 		var switched int64
 		err = tx.QueryRowContext(ctx, `UPDATE member_restarts AS r SET
-		step = 4, brief_seq = ?1, delivery = 'pending', prompt_text = ?2,
+		step = 4, brief_seq = ?1, delivery = COALESCE(r.delivery, 'pending'), prompt_text = ?2,
 		left_at = next.time, joined_at = prior.time,
 		usage_baseline_tokens = m.usage_baseline_tokens, usage_baseline_cost = m.usage_baseline_cost,
 		usage_baseline_currency = m.usage_baseline_currency, events_cursor = m.events_cursor
@@ -248,13 +249,20 @@ func switchRestart(ctx context.Context, db *swarmStore, r *restartIntent, baseli
 	})
 }
 
+// The checkout belongs to the member across sessions, including a replacement that arrived after cancellation.
+func keepRestartCheckout(ctx context.Context, tx *sql.Tx, r *restartIntent, reason string) error {
+	if reason == "" {
+		return nil
+	}
+	_, err := tx.ExecContext(ctx, `UPDATE members SET worktree_kept_reason = ?
+		WHERE swarm_id = ? AND name = ?`, reason, r.swarmID, r.Name)
+	return err
+}
+
 func recordRestartArchive(ctx context.Context, db *swarmStore, r *restartIntent, reason string) error {
 	return db.write(ctx, func(tx *sql.Tx) error {
-		if reason != "" {
-			if _, err := tx.ExecContext(ctx, `UPDATE members SET worktree_kept_reason = ?
-		WHERE swarm_id = ? AND name = ? AND session_id = ?`, reason, r.swarmID, r.Name, r.SessionID); err != nil {
-				return err
-			}
+		if err := keepRestartCheckout(ctx, tx, r, reason); err != nil {
+			return err
 		}
 		_, err := tx.ExecContext(
 			ctx,
