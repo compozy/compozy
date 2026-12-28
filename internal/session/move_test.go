@@ -1272,6 +1272,15 @@ func TestSessionMoveSourceRefusals(t *testing.T) {
 			assertMoveRefusal(t, h, source, service, input, tc.code)
 		})
 	}
+	t.Run("Should allow a terminal orphaned descendant during inspection", func(t *testing.T) {
+		t.Parallel()
+		h, source, service, _ := newMoveTestSource(t)
+		registerMoveChild(t, h, service, source.ID, store.LineageKindSpawn, SessionTypeSpawned, StateOrphaned)
+
+		if _, err := service.Inspect(t.Context(), source.ID, ""); err != nil {
+			t.Fatalf("Inspect() error = %v, want orphaned descendant treated as terminal", err)
+		}
+	})
 	t.Run("Should allow inspection while a move card is pending", func(t *testing.T) {
 		t.Parallel()
 		_, source, service, _ := newMoveTestSource(t)
