@@ -102,7 +102,9 @@ func TestLifecycle(t *testing.T) {
 		}
 	})
 	for _, tc := range []struct {
-		name, firstState, retryState, retryRole, want string
+		name                   string
+		firstState, retryState contracts.State
+		retryRole, want        string
 	}{
 		{"leave the caller unknown for overlapping roles", "active", "active", roleOperator, ""},
 		{"clear the caller when the operator joins a lead stop", "active", stateStopping, roleOperator, ""},
