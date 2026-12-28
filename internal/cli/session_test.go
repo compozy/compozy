@@ -1902,7 +1902,7 @@ func TestSessionMarkSeenCommandForwardsTheSession(t *testing.T) {
 	} {
 		t.Run("Should forward "+strings.Join(tc.args, " "), func(t *testing.T) {
 			t.Parallel()
-			client := &batchSeenClient{stubClient: &stubClient{}}
+			client := &batchSeenClient{stubClient: withWorkspaceResolution(&stubClient{})}
 			args := append([]string{"session", "mark-seen", "-o", "json"}, tc.args...)
 			_, _, err := executeRootCommand(t, newWorkspaceTestDeps(t, client), args...)
 			got := client.request
