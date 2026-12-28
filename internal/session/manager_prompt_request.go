@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"github.com/compozy/compozy/internal/acp"
+	"github.com/compozy/compozy/internal/store"
 )
 
 func (m *Manager) parsePromptRequest(ctx context.Context, id string, opts PromptOpts) (promptRequest, error) {
@@ -73,8 +74,7 @@ func (m *Manager) parsePromptRequestWithMessagePolicy(
 	}, nil
 }
 
-// lookupOrResumePromptSession resumes a stopped target. Only operator prompts
-// take a session out of Later; other resumes are refused while it is parked.
+// Only operator prompts can take a session out of Later.
 func (m *Manager) lookupOrResumePromptSession(ctx context.Context, target string, operator bool) (*Session, error) {
 	session, err := m.lookup(target)
 	if err == nil {
@@ -115,7 +115,7 @@ func (m *Manager) lookupOrResumePromptSession(ctx context.Context, target string
 	if err := checkPromptStopActor(ctx, State(meta.State), meta.StopActor, meta.PendingStopActor); err != nil {
 		return nil, err
 	}
-	if State(meta.State) != StateStopped {
+	if !canResumeStoredPrompt(&meta) {
 		return nil, fmt.Errorf("%w: %s (%s)", ErrSessionNotActive, target, meta.State)
 	}
 	resume := m.Resume
@@ -132,6 +132,12 @@ func (m *Manager) lookupOrResumePromptSession(ctx context.Context, target string
 		}
 	}
 	return m.lookupPromptSession(ctx, target)
+}
+
+func canResumeStoredPrompt(meta *store.SessionMeta) bool {
+	// An accepted session stays active across a crash before its first provider bind.
+	return State(meta.State) == StateStopped ||
+		State(meta.State) == StateActive && isUnboundLogicalResume(meta) && unboundRuntimeWithoutProcess(meta)
 }
 
 func (m *Manager) lookupPromptRequestSession(

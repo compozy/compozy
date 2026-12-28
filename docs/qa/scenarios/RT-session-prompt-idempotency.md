@@ -16,6 +16,18 @@ last_report: docs/qa/reports/2026-08-01-session-extension-boundary.md
 overlaps: RT-session-message-reload; RT-session-lifecycle-affordances
 ---
 
+## Recover before the first prompt
+
+1. Create two sessions in an isolated lab. Send no prompts.
+2. Verify that both sessions are active and unbound. Record both session IDs.
+3. Send `SIGKILL` only to the lab daemon. Restart it with the same home.
+4. From an extension, send the first session a prompt through `sessions/prompt`.
+5. Repeat the request with the same `message_id` and `idempotency_key`.
+6. Verify that the retry returns the original turn ID. Verify one ACP start and one provider turn.
+7. From the same extension, stop the second session through `sessions/stop`.
+8. Verify that the session stopped without an ACP start. Check that `stopped_by` identifies the extension.
+9. Archive the second session. Verify that it appears in the archive.
+
 ## Upgrade with an unacknowledged extension notice
 
 Start with a completed background Swarm admission from the previous release whose batch still
