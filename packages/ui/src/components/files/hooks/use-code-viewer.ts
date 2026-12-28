@@ -1,9 +1,11 @@
 "use client";
 
+import type { LineExpansion } from "@pierre/diffs";
 import type { CodeViewHandle, CodeViewItem, FileContents } from "@pierre/diffs/react";
 import * as React from "react";
 
 import { useResolvedCodeTheme } from "../../custom/hooks/use-code-block";
+import { CODE_LINE_CUT_LENGTH } from "../code-highlight-pool-store";
 import { contentVersion, countLines, resolveTargetLine } from "../code-viewer-lines";
 import type { ResolvedTargetLine } from "../code-viewer-lines";
 import { PIERRE_CODE_THEMES } from "../pierre-theme";
@@ -23,6 +25,21 @@ export interface UseCodeViewerOptions {
 }
 
 const NO_MATCHES: readonly CodeViewerMatch[] = [];
+
+/** A rendered Pierre file: it can show a cut line in full. */
+interface LineOpener {
+  expandLine(target: LineExpansion): void;
+}
+
+function isLineOpener(instance: unknown): instance is LineOpener {
+  return typeof (instance as Partial<LineOpener> | null)?.expandLine === "function";
+}
+
+/**
+ * The viewer owns Find in file, so Pierre's own Cmd/Ctrl+F panel stays off. Its root takes the
+ * shortcut in the capture phase and stops it, so the viewer's handler would never see it.
+ */
+const SEARCH_OPTIONS = { disableShortcuts: true };
 
 /**
  * Air above the first line and below the last one. Pierre adds its own 8 px above the code, so
@@ -52,9 +69,9 @@ export function useCodeViewer({
   const handleRef = React.useRef<CodeViewHandle<undefined, undefined>>(null);
   const themeType = useResolvedCodeTheme("auto");
 
-  // Pierre's VirtualizedFile asserts the rendered file is the exact object it
-  // laid out (`VirtualizedFile.render` identity check, unchanged in 1.6.4), so
-  // the file object only changes when its content does.
+  // Pierre's VirtualizedFile compares the rendered file with the one it laid
+  // out (`VirtualizedFile.render`) and lays out again when they differ, so the
+  // file object only changes when its content does.
   const file = React.useMemo<FileContents>(
     () => ({
       name: path,
@@ -108,16 +125,45 @@ export function useCodeViewer({
     });
   }, [path, activeFindLine, activeFindMatch, targetKey]);
 
+  // Pierre shows a line longer than the cut length only up to the cut, with a "Show full line"
+  // button. The current match must be in the DOM to paint and scroll into view, so a match past
+  // the cut opens its line. `expandedRef` keeps each viewer instance from opening a line twice.
+  const cutLine =
+    activeFind && activeFindLine !== null && activeFind.end >= CODE_LINE_CUT_LENGTH
+      ? activeFindLine
+      : null;
+  const cutLineRef = React.useRef<number | null>(null);
+  const expandedRef = React.useRef(new WeakMap<LineOpener, Set<number>>());
+  const expandCutLine = React.useCallback((instance: LineOpener) => {
+    const line = cutLineRef.current;
+    if (line === null) return;
+    const expanded = expandedRef.current.get(instance) ?? new Set<number>();
+    if (expanded.has(line)) return;
+    expanded.add(line);
+    expandedRef.current.set(instance, expanded);
+    // Opening a line renders again, so it waits until Pierre's current render ends.
+    queueMicrotask(() => instance.expandLine({ additionLineNumber: line }));
+  }, []);
+  React.useEffect(() => {
+    cutLineRef.current = cutLine;
+    for (const rendered of handleRef.current?.getInstance()?.getRenderedItems() ?? []) {
+      if (rendered.type === "file") expandCutLine(rendered.instance);
+    }
+  }, [cutLine, expandCutLine]);
+
   const { scheduleSync, unsafeCSS } = find;
   // Pierre paints nothing until its highlighter (or worker pool) is ready; until its first
   // render the viewer shows the lines as plain text, so it is never blank.
   const [painted, setPainted] = React.useState(false);
   const onPostRender = React.useCallback(
-    (_node: HTMLElement, _instance: unknown, phase: "mount" | "update" | "unmount") => {
-      if (phase !== "unmount") setPainted(true);
+    (_node: HTMLElement, instance: unknown, phase: "mount" | "update" | "unmount") => {
+      if (phase !== "unmount") {
+        setPainted(true);
+        if (isLineOpener(instance)) expandCutLine(instance);
+      }
       scheduleSync();
     },
-    [scheduleSync]
+    [expandCutLine, scheduleSync]
   );
   const options = React.useMemo(
     () => ({
@@ -126,6 +172,8 @@ export function useCodeViewer({
       disableFileHeader: true,
       layout: CODE_LAYOUT,
       overflow: wrap ? ("wrap" as const) : ("scroll" as const),
+      tokenizeMaxLineLength: CODE_LINE_CUT_LENGTH,
+      searchOptions: SEARCH_OPTIONS,
       onPostRender,
       unsafeCSS: `${VIEWER_CSS}\n${unsafeCSS}`,
     }),

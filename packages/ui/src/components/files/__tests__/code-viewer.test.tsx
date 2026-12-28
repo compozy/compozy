@@ -159,6 +159,21 @@ describe("CodeViewer", () => {
     unmount();
   });
 
+  // Invariant: the current match is in the DOM, so it can paint and scroll into view, even past
+  // the point where Pierre cuts a long line behind its "Show full line" button.
+  it("Should show the whole long line that holds the current find match", async () => {
+    const text = ["const a = 1;", `${"x".repeat(1_500)}needle`, "const b = 2;"].join("\n");
+    const { container } = render(
+      <CodeViewer
+        path="bundle.min.js"
+        text={text}
+        findMatches={[{ line: 2, start: 1_500, end: 1_506 }]}
+        activeFindMatch={0}
+      />
+    );
+    await waitFor(() => expect(renderedLine(container, 2)?.textContent).toContain("needle"));
+  });
+
   it("Should replace the plain paint once the highlighted view renders", async () => {
     const { container } = render(<CodeViewer path="internal/a.go" text={sourceText(40)} />);
     await waitFor(() => expect(renderedLine(container, 1)).not.toBeNull());

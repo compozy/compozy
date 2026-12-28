@@ -69,11 +69,17 @@ Walk:
     daemon log has no `workspacefiles.git_fallback` warning for that folder.
 19. In a repository with 25,000 files or more, run the same search twice. The second search ends in the
     time that `git grep` needs, and "Search stopped after 10 s" does not show.
+20. Open a minified file with a line longer than 1,000 characters. The line shows its first 1,000
+    characters and a **Show full line** button. Focus the viewer, press Cmd/Ctrl+F and type a word that
+    is only past the cut. The line opens in full, and the match is highlighted and scrolled into view.
+    With focus in the code, Cmd/Ctrl+F opens the CompozyOS find bar, not a second search panel.
 
 Owning automated coverage: web `use-files-search.test.tsx` (UT-091, UT-092), `search-text.test.ts`
 (UT-093), `file-viewer-pane.test.tsx` (UT-094, UT-095), `@compozy/ui` files suites, and
 `web/e2e/__tests__/files-explorer.spec.ts` E2E-009–E2E-011; server `TestFileSearch*` and the
 `TestDaemonSearchSessionFilesWorktreeBoundIT005` search case.
+
+QA impact 2026-12-28 (`@pierre/diffs` 1.7.3): step 20 is new and is not walked.
 
 QA impact 2026-12-24 (search in every language, cost of a search): steps 17 to 19 are new and are not
 walked.
