@@ -1077,6 +1077,38 @@ func TestRepositoryCheckReady(t *testing.T) {
 }
 
 func TestGlobalDBRegisterUpdateAndListSessions(t *testing.T) {
+	t.Run("Should retain a retired spec binding until the session leads a swarm", func(t *testing.T) {
+		t.Parallel()
+		ctx, db := t.Context(), openTestGlobalDB(t)
+		ws := registerWorkspaceForGlobalTests(t, db, "legacy-spec", t.TempDir())
+		info := sessionInfoForWorkspaceStateIndexTest("old-lead", ws, "stopped", time.Now().UTC())
+		info.Annotation = &store.SessionAnnotation{
+			Namespace: "spec-cycle",
+			Key:       "spec",
+			Kind:      "lead",
+			Name:      "conductor",
+		}
+		if err := db.RegisterSession(ctx, &info); err != nil {
+			t.Fatal(err)
+		}
+		rows, err := db.SessionAnnotationsByIDs(ctx, []string{info.ID})
+		if err != nil || rows[info.ID].Annotation != *info.Annotation {
+			t.Fatalf("old binding = %+v, %v", rows, err)
+		}
+		update := store.SessionAnnotationUpdate{
+			SessionID:   info.ID,
+			WorkspaceID: ws,
+			ProfileID:   store.DefaultProfileID,
+			Namespace:   "swarm",
+			Annotation:  &store.SessionAnnotation{Namespace: "swarm", Key: "sw_example", Kind: "lead", Name: "lead"},
+		}
+		if err := db.CompareAndSetSessionAnnotation(ctx, update); err != nil {
+			t.Fatal(err)
+		}
+		if err := db.CompareAndSetSessionAnnotation(ctx, update); !errors.Is(err, store.ErrSessionAnnotationConflict) {
+			t.Fatalf("second claim = %v", err)
+		}
+	})
 	t.Run("Should atomically store and filter workspace-scoped annotations", func(t *testing.T) {
 		t.Parallel()
 		testSessionAnnotationStore(t)

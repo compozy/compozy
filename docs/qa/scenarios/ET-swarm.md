@@ -16,6 +16,14 @@ last_report:
 overlaps: ET-session-composer-skill-chip, ET-session-mention-queued-input, ET-web-extensions-manage
 ---
 
+## Integrate a spec and recover a stopped member
+
+1. Follow [the conductor journey](TA-spec-conductor-delivery.md) with a managed integration checkout. Confirm status retains its ID after recovery.
+2. Stop a member during a tool call. Verify one terminal event and a closed turn in Activity.
+3. Repeat with an interrupted restart and an archive refusal. Refresh status and verify the original operator or lead attribution.
+4. Interrupt the daemon. Resume the lead. Check that a single stopped session produces one notice across repeated catalog reads.
+5. Resume that member by mention. Check that the next distinct stop can produce a new notice.
+
 ## Interrupted Antigravity setup
 
 1. Use an isolated workspace and an Antigravity lead. Start a new swarm with two groups.

@@ -135,8 +135,8 @@ func recordStopCaller(ctx context.Context, db *swarmStore, a actor, stopped ...l
 	}
 	return db.write(ctx, func(tx *sql.Tx) error {
 		for _, m := range stopped {
-			if _, err := tx.ExecContext(ctx, `UPDATE members SET stopped_by = ?
-				WHERE swarm_id = ? AND name = ? AND session_id = ?`, a.role, a.swarmID, m.name, m.sessionID); err != nil {
+			if _, err := tx.ExecContext(ctx, `UPDATE members SET stopped_by = ?, last_stop_seq = ?
+				WHERE swarm_id = ? AND name = ? AND session_id = ? AND last_stop_seq <= ?`, a.role, m.stopSeq, a.swarmID, m.name, m.sessionID, m.stopSeq); err != nil {
 				return fmt.Errorf("swarm %s: record who stopped %s: %w", a.swarmID, m.name, err)
 			}
 		}

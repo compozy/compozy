@@ -372,12 +372,16 @@ func saveMemberSnapshot(
 
 func memberInterrupted(row contracts.AnnotatedSessionSummary, previous, previousError string, seenStop int64) bool {
 	switch {
+	case row.State == stateStopping:
+		// The host still reports the previous stop sequence and actor during termination.
+		return false
 	case row.Activity == activityFailed:
 		return previous != activityFailed || previousError != row.LastProviderError
 	case row.StopSeq > seenStop && explicitStop(row.StoppedBy):
 		return true
 	case row.Activity == activityStopped && row.StoppedBy != "extension:"+Name && row.StoppedBy != "daemon":
-		return previous != activityStopped || row.StopSeq > seenStop
+		// Activity can change while a daemon restores the same stopped session.
+		return row.StopSeq > seenStop || (row.StopSeq == 0 && previous != activityStopped)
 	default:
 		return false
 	}
@@ -392,7 +396,7 @@ func writeMemberSnapshot(
 		last_provider_error = NULLIF(?, ''), operator_stopped = operator_stopped OR (? > last_stop_seq AND ?),
 		attention_seen = ?, attention_acknowledged = ?,
 		last_stop_seq = ?, latest_turn_id = NULLIF(?, ''),
-		stopped_by = CASE WHEN ? THEN NULL ELSE stopped_by END WHERE swarm_id = ? AND name = ? AND session_id=?`,
+		stopped_by = CASE WHEN ? OR ? > last_stop_seq THEN NULL ELSE stopped_by END WHERE swarm_id = ? AND name = ? AND session_id=?`,
 		activity(row),
 		row.Pending.Questions,
 		row.Pending.Approvals,
@@ -404,7 +408,7 @@ func writeMemberSnapshot(
 		row.AttentionAcknowledged,
 		row.StopSeq,
 		sessionTurnID(row),
-		row.Activity == activityWorking,
+		row.Activity == activityWorking, row.StopSeq,
 		id, name, row.ID,
 	)
 	return err

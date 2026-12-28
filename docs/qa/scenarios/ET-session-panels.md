@@ -83,7 +83,7 @@ QA impact 2026-12-23 (`swarm-ui`): new section, **not walked**.
 8. Set `warnings`. Verify them in the structured read and as the first lines of the text.
 9. Declare a tool with `operator` visibility. Verify that a panel action and the CLI can call it. Verify that an
    agent session does not list it and gets `tool_denied`.
-10. Open the Spec Cycle panel. Verify that it keeps the standard blocks.
+10. Reopen a layout with `ext.spec-cycle.spec-cycle` selected. Verify that the session opens and other panels still work.
 
 ## SDK development loop
 

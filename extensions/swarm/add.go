@@ -197,8 +197,13 @@ func provisionChild(ctx context.Context, c call, m *addIntent) error {
 			return err
 		}
 	}
+	landing, err := landingForChild(ctx, c.db, m.actor.swarmID, m.actor.name)
+	if err != nil {
+		return err
+	}
 	params := contracts.SessionsChildCreateParams{
-		InvocationID: c.invocation, Agent: m.input.Agent, Name: m.Name, Runtime: m.runtime, GrantOwnTools: true,
+		LandingWorktreeID: landing,
+		InvocationID:      c.invocation, Agent: m.input.Agent, Name: m.Name, Runtime: m.runtime, GrantOwnTools: true,
 		Annotation: contracts.SessionAnnotationPayload{
 			Namespace: Name, Key: m.actor.swarmID, Kind: roleMember, Name: m.Name, Fold: true,
 		},

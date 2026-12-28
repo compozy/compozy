@@ -1520,6 +1520,37 @@ func noticeFrames(t *testing.T, process processHandle) <-chan extensioncontract.
 // IT-009. This Host API boundary exercises production checkout operations against real Git and SQLite.
 func TestHostAPIIntegrationExtensionWorktreeFacts(t *testing.T) {
 	t.Parallel()
+	t.Run("Should check the managed landing branch independently of the root", func(t *testing.T) {
+		t.Parallel()
+		env, service, git := setupHostWorktreeFacts(t)
+		create := func(name, owner string) *worktree.Worktree {
+			t.Helper()
+			item, err := service.Create(
+				t.Context(),
+				env.workspaceID,
+				worktree.CreateOptions{ProfileID: storepkg.DefaultProfileID, Name: name, ExtensionOwner: owner},
+			)
+			if err != nil {
+				t.Fatal(err)
+			}
+			return item
+		}
+		landing := create("integration", "")
+		item := create("builder", "checkout-provider")
+		git(item.Path, "commit", "--allow-empty", "-m", "slice")
+		git(item.Path, "push", "origin", "HEAD:refs/heads/"+item.Branch)
+		target := extensioncontract.WorktreesRemoveParams{
+			WorkspaceID: env.workspaceID,
+			WorktreeID:  item.ID,
+			LandedIn:    &extensioncontract.WorktreeLandedIn{WorktreeID: landing.ID},
+		}
+		assertWorktreeRefusal(t, env, target, "worktree_unmerged")
+		git(landing.Path, "merge", "--no-ff", "-m", "merge slice", item.Branch)
+		value, err := env.call(t, "checkout-provider", "worktrees/remove", target)
+		if err != nil || value != (extensioncontract.WorktreesRemoveResult{Removed: true}) {
+			t.Fatalf("remove integrated checkout = %+v, %v", value, err)
+		}
+	})
 	env, service, git := setupHostWorktreeFacts(t)
 	item, err := service.Create(t.Context(), env.workspaceID, worktree.CreateOptions{
 		ProfileID: storepkg.DefaultProfileID, Name: "extension-checkout",

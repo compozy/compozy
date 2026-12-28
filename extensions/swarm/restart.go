@@ -187,6 +187,16 @@ func (r *restartIntent) checkCheckout(ctx context.Context, c call, m lifecycleMe
 		}
 	}
 	if m.workspaceMode == checkoutShared {
+		landing, err := landingForChild(ctx, c.db, r.swarmID, r.caller)
+		if err != nil {
+			return err
+		}
+		if landing != "" {
+			if old.WorktreeID != landing || old.Workspace != m.path {
+				return r.checkoutError("the member no longer uses the landing checkout")
+			}
+			return nil
+		}
 		parent := catalog[m.landedIn]
 		if parent.ID == "" || parent.WorktreeID != old.WorktreeID || parent.Workspace != old.Workspace {
 			return r.checkoutError("the parent uses another checkout")
@@ -277,6 +287,12 @@ func createRestartChild(ctx context.Context, c call, r *restartIntent) error {
 	}
 	if r.Worktree != nil {
 		params.WorktreeID = r.worktreeID
+	} else {
+		landing, err := landingForChild(ctx, c.db, r.swarmID, r.caller)
+		if err != nil {
+			return err
+		}
+		params.LandingWorktreeID = landing
 	}
 	child, err := c.host.CreateChildSession(ctx, params)
 	if err != nil {

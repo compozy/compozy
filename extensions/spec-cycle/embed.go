@@ -2,9 +2,10 @@ package speccycle
 
 import (
 	"embed"
-	"github.com/compozy/compozy/sdk/go/panel"
 	"io/fs"
 	"sync"
+
+	"github.com/compozy/compozy/sdk/go/panel"
 )
 
 //go:generate go run ./scripts/generate-manifest.go

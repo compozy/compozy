@@ -261,6 +261,11 @@ func (s *Session) stopCauseDetail() (StopCause, string) {
 	return s.stopCause, s.stopDetail
 }
 
+func (s *Session) userStopRequested() bool {
+	cause, _ := s.stopCauseDetail()
+	return cause == CauseUserRequested
+}
+
 func (s *Session) stopWasRequested() bool {
 	if s == nil {
 		return false

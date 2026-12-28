@@ -8,6 +8,8 @@ type SessionsChildCreateParams struct {
 	Name         string                                     `json:"name,omitempty"`
 	Runtime      *apicontract.PromptRuntimeSelectionPayload `json:"runtime,omitempty"`
 	Worktree     *SessionChildWorktree                      `json:"worktree,omitempty"`
+	// LandingWorktreeID selects the managed base for a new checkout or the shared checkout itself.
+	LandingWorktreeID string `json:"landing_worktree_id,omitempty"`
 	// WorktreeID binds the child to a checkout that this extension created. It excludes Worktree.
 	WorktreeID    string                               `json:"worktree_id,omitempty"`
 	Annotation    apicontract.SessionAnnotationPayload `json:"annotation"`

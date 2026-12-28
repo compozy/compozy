@@ -224,10 +224,14 @@ func removeExpiredAddCheckout(ctx context.Context, c call, m addIntent, parent s
 	if m.input.Workspace != checkoutOwn || m.worktreeID == "" || m.step < addStepCreating || m.SessionID != "" {
 		return nil, nil
 	}
+	target, err := landingTarget(ctx, c, m.actor.swarmID, parent)
+	if err != nil {
+		return nil, err
+	}
 	var result contracts.WorktreesRemoveResult
-	err := c.host.Request(ctx, sdk.HostAPIMethodWorktreesRemove, contracts.WorktreesRemoveParams{
+	err = c.host.Request(ctx, sdk.HostAPIMethodWorktreesRemove, contracts.WorktreesRemoveParams{
 		WorkspaceID: c.workspace, WorktreeID: m.worktreeID,
-		LandedIn: &contracts.WorktreeLandedIn{SessionID: parent},
+		LandedIn: target,
 	}, &result)
 	code, _ := hostError(err)
 	if (err == nil && result.Removed) || code == codeWorktreeNotFound {

@@ -9,6 +9,13 @@ Um membro pode usar uma cópia de trabalho separada a partir do commit atual do 
 
 No macOS com APFS e no Linux com btrfs ou XFS com reflink, uma cópia de trabalho separada compartilha com o checkout do chamador os blocos de disco dos arquivos inalterados. Nos outros sistemas, o Git grava um checkout completo. O membro sempre começa a partir do commit. As alterações sem commit e os arquivos não rastreados do chamador não são compartilhados. `du` continua contando o tamanho completo de cada cópia. Para desativar o compartilhamento ou verificar o método usado, consulte [Compartilhe arquivos inalterados com checkouts filhos](/docs/worktrees/configuration#share-unchanged-files-with-child-checkouts).
 
+Passe `landing_worktree_id` a `ext__swarm__start` para integrar o trabalho fora do checkout do líder.
+Escolha um worktree gerenciado no estado `ready`, no mesmo workspace e perfil, que não pertença a uma extensão.
+O resultado e o status identificam esse worktree mesmo após um reinício.
+Os membros diretos usam o commit atual dele em `own` e o checkout dele em `shared`.
+Ao retirar um membro, o Swarm verifica o merge nesse worktree. Os auxiliares continuam a usar o checkout do membro que os criou.
+Omita o campo para usar o checkout do líder.
+
 ## Acompanhe a transcrição
 
 Por exemplo, envie `/swarm Migrate the billing pages to the new table`. O líder pode planejar um grupo de tarefas, enviar instruções aos membros `invoices` e `receipts` e atribuir uma cópia de trabalho a cada um. A transcrição registra as chamadas das ferramentas e os resultados, incluindo ID da sessão, branch e número das instruções de cada membro.

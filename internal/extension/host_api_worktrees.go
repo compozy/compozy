@@ -35,6 +35,26 @@ func (h *HostAPIHandler) handleWorktreesGet(ctx context.Context, raw json.RawMes
 	if err := decodeHostAPIParams(raw, &params); err != nil {
 		return nil, err
 	}
+	if params.LandingInvocationID != "" {
+		parent, err := h.invocationSession(ctx, params.LandingInvocationID)
+		if err != nil {
+			return nil, err
+		}
+		if parent.WorkspaceID == "" || parent.WorkspaceID != params.WorkspaceID {
+			return nil, worktreeRPCError(worktree.ErrNotFound)
+		}
+		item, release, err := h.bindLanding(ctx, parent.WorkspaceID, params.WorktreeID)
+		if err != nil {
+			return nil, err
+		}
+		defer release()
+		return contract.WorktreesGetResult{
+			ID:         item.ID,
+			Path:       item.Path,
+			Branch:     item.Branch,
+			BaseCommit: item.CreatedHead,
+		}, nil
+	}
 	item, err := h.requireOwnedWorktree(ctx, params.WorkspaceID, params.WorktreeID)
 	if err != nil {
 		return nil, err
@@ -64,8 +84,10 @@ func (h *HostAPIHandler) handleWorktreesRemove(ctx context.Context, raw json.Raw
 	var landedIn string
 	if params.LandedIn != nil {
 		landedIn = strings.TrimSpace(params.LandedIn.SessionID)
-		if landedIn == "" {
-			return nil, invalidParamsRPCError(errors.New("landed_in.session_id is required"))
+		if id := strings.TrimSpace(params.LandedIn.WorktreeID); id != "" && landedIn == "" {
+			landedIn = worktree.LandingWorktreePrefix + id
+		} else if landedIn == "" || id != "" || strings.HasPrefix(landedIn, worktree.LandingWorktreePrefix) {
+			return nil, invalidParamsRPCError(errors.New("provide one landing session or worktree"))
 		}
 	}
 	if err := h.managedWorktrees.RemoveForExtension(ctx, item, landedIn); err != nil {
@@ -155,4 +177,28 @@ func worktreeRPCError(err error) error {
 		)
 	}
 	return err
+}
+
+// A landing checkout grants no ownership or removal rights. Only Swarm can select it.
+func (h *HostAPIHandler) bindLanding(ctx context.Context, workspaceID, id string) (*worktree.Worktree, func(), error) {
+	if hostAPIExtensionNameFromContext(ctx) != "swarm" || h.children.worktrees == nil || id == "" {
+		return nil, nil, worktreeRPCError(worktree.ErrNotFound)
+	}
+	item, err := h.children.worktrees.Get(ctx, workspaceID, id)
+	if err != nil {
+		return nil, nil, worktreeRPCError(err)
+	}
+	if item.ID != id || item.WorkspaceID != workspaceID || item.ProfileID != hostAPIProfileID(ctx) ||
+		item.ExtensionOwner != "" {
+		return nil, nil, worktreeRPCError(worktree.ErrNotFound)
+	}
+	current, release, err := h.children.worktrees.BindChild(ctx, workspaceID, id)
+	if err != nil {
+		return nil, nil, worktreeRPCError(err)
+	}
+	if current.ProfileID != item.ProfileID || current.ExtensionOwner != "" || !current.CreatedAt.Equal(item.CreatedAt) {
+		release()
+		return nil, nil, worktreeRPCError(worktree.ErrNotFound)
+	}
+	return current, release, nil
 }

@@ -95,7 +95,7 @@
                         "workspace": {
                             "type": "string",
                             "enum": ["own", "shared"],
-                            "description": "Working copy mode. Choose own for a separate Git working copy from the caller's current commit, which retire removes only after its HEAD merges into the landing checkout. Choose shared to use the caller's checkout directly."
+                            "description": "Working copy mode. Choose own for a separate Git working copy from the landing commit, which retire removes only after its HEAD merges into the landing checkout. Choose shared to use the landing checkout directly. The caller checkout is the default."
                         },
                         "runtime": {
                             "type": ["object", "null"],
@@ -927,6 +927,11 @@
                     "additionalProperties": false,
                     "required": ["objective", "request_id"],
                     "properties": {
+                        "landing_worktree_id": {
+                            "type": "string",
+                            "minLength": 1,
+                            "description": "Managed integration checkout for direct members and merge checks. Defaults to the lead checkout."
+                        },
                         "objective": {
                             "type": "string",
                             "maxLength": 8192,

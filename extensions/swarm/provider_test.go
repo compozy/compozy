@@ -350,6 +350,47 @@ func TestStart(t *testing.T) {
 			t.Fatalf("restart after resume = %+v, %v", fresh, err)
 		}
 	})
+	t.Run("Should preserve the landing checkout across replay, child creation and retirement", func(t *testing.T) {
+		t.Parallel()
+		p, c, h := newTestSwarm(t)
+		ctx := t.Context()
+		in := startInput{Objective: "Build invoices", RequestID: "spec", LandingWorktreeID: "wt-integration"}
+		h.onRequest = func(method sdk.HostAPIMethod, args, out any) (bool, error) {
+			if method == sdk.HostAPIMethodWorktreesGet {
+				params := args.(contracts.WorktreesGetParams)
+				if params.LandingInvocationID != c.invocation || params.WorkspaceID != c.workspace {
+					t.Errorf("landing scope = %+v", params)
+				}
+				out.(*contracts.WorktreesGetResult).ID = params.WorktreeID
+				return true, nil
+			}
+			return false, nil
+		}
+		run, err := p.start(ctx, c, in)
+		if err != nil {
+			t.Fatal(err)
+		}
+		in.LandingWorktreeID = ""
+		resumed, err := freshProvider().start(ctx, c, in)
+		if err != nil || resumed.SwarmID != run.SwarmID || resumed.LandingWorktreeID != "wt-integration" {
+			t.Fatalf("resume = %+v, %v", resumed, err)
+		}
+		for _, mode := range []string{checkoutOwn, checkoutShared} {
+			input := addTestInput("worker-" + mode)
+			input.Workspace = mode
+			if _, err := p.add(ctx, c, input); err != nil {
+				t.Fatal(err)
+			}
+			got := h.creates[len(h.creates)-1]
+			if got.LandingWorktreeID != resumed.LandingWorktreeID || (got.Worktree != nil) != (mode == checkoutOwn) {
+				t.Fatalf("child = %+v", got)
+			}
+		}
+		target, err := landingTarget(ctx, c, run.SwarmID, c.caller.SessionID)
+		if err != nil || target.WorktreeID != resumed.LandingWorktreeID || target.SessionID != "" {
+			t.Fatalf("landing = %+v, %v", target, err)
+		}
+	})
 	t.Run("Should cancel a waiting start without blocking another workspace", func(t *testing.T) {
 		t.Parallel()
 		p, c, _ := newTestSwarm(t)

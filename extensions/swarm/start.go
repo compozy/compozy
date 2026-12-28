@@ -9,6 +9,7 @@ import (
 	"strings"
 	"unicode/utf8"
 
+	sdk "github.com/compozy/compozy/sdk/go"
 	"github.com/compozy/compozy/sdk/go/contracts"
 )
 
@@ -20,9 +21,10 @@ const (
 )
 
 type startInput struct {
-	Objective string `json:"objective"`
-	Title     string `json:"title,omitempty"`
-	RequestID string `json:"request_id"`
+	LandingWorktreeID string `json:"landing_worktree_id,omitempty"`
+	Objective         string `json:"objective"`
+	Title             string `json:"title,omitempty"`
+	RequestID         string `json:"request_id"`
 }
 
 type limits struct {
@@ -32,12 +34,13 @@ type limits struct {
 }
 
 type startResult struct {
-	SwarmID  string `json:"swarm_id"`
-	State    string `json:"state"`
-	Lead     string `json:"lead"`
-	Limits   limits `json:"limits"`
-	Existing bool   `json:"existing,omitempty"`
-	NextStep string `json:"next_step,omitempty"`
+	LandingWorktreeID string `json:"landing_worktree_id,omitempty"`
+	SwarmID           string `json:"swarm_id"`
+	State             string `json:"state"`
+	Lead              string `json:"lead"`
+	Limits            limits `json:"limits"`
+	Existing          bool   `json:"existing,omitempty"`
+	NextStep          string `json:"next_step,omitempty"`
 }
 
 type startIntent struct {
@@ -57,6 +60,24 @@ func (p *provider) start(ctx context.Context, c call, in startInput) (startResul
 		return startResult{}, err
 	}
 	defer unlock()
+	if in.LandingWorktreeID != "" {
+		var facts contracts.WorktreesGetResult
+		if err := c.host.Request(
+			ctx,
+			sdk.HostAPIMethodWorktreesGet,
+			contracts.WorktreesGetParams{
+				WorkspaceID:         c.workspace,
+				WorktreeID:          in.LandingWorktreeID,
+				LandingInvocationID: c.invocation,
+			},
+			&facts,
+		); err != nil {
+			return startResult{}, err
+		}
+		if facts.ID != in.LandingWorktreeID {
+			return startResult{}, invalid("landing_worktree_id", "select a ready managed worktree in this workspace")
+		}
+	}
 	var intent startIntent
 	err = c.db.write(ctx, func(tx *sql.Tx) error {
 		var err error
@@ -107,12 +128,12 @@ func validateStart(in startInput) error {
 func reserveStart(ctx context.Context, tx *sql.Tx, c call, in startInput) (startIntent, error) {
 	var result startIntent
 	const selectStart = `SELECT id, state, limit_live_members, limit_spend_tokens,
-		helpers_enabled, expected_annotation_key FROM swarms WHERE lead_session_id = ? AND `
+		helpers_enabled, expected_annotation_key, landing_worktree_id FROM swarms WHERE lead_session_id = ? AND `
 	sessionID := c.caller.SessionID
 	query := func(predicate string, args ...any) error {
 		return tx.QueryRowContext(ctx, selectStart+predicate, append([]any{sessionID}, args...)...).Scan(
 			&result.SwarmID, &result.State, &result.Limits.LiveMembers, &result.Limits.SpendTokens,
-			&result.Limits.Helpers, &result.expectedKey,
+			&result.Limits.Helpers, &result.expectedKey, &result.LandingWorktreeID,
 		)
 	}
 	result.Lead = roleLead
@@ -148,7 +169,7 @@ func insertStart(ctx context.Context, tx *sql.Tx, c call, in startInput, expecte
 		return startIntent{}, err
 	}
 	result := startIntent{
-		State: stateStarting, Lead: roleLead, Limits: defaults.limits(),
+		State: stateStarting, Lead: roleLead, Limits: defaults.limits(), LandingWorktreeID: in.LandingWorktreeID,
 		expectedKey: expected,
 	}
 	for {
@@ -158,8 +179,8 @@ func insertStart(ctx context.Context, tx *sql.Tx, c call, in startInput, expecte
 			ctx,
 			`INSERT INTO swarms (
 			id, workspace_id, lead_session_id, objective, title, state, request_id, expected_annotation_key,
-			limit_live_members, limit_spend_tokens, helpers_enabled, stall_minutes
-		) VALUES (?, ?, ?, ?, ?, 'starting', ?, ?, ?, ?, ?, ?) ON CONFLICT(id) DO NOTHING RETURNING id`,
+			limit_live_members, limit_spend_tokens, helpers_enabled, stall_minutes, landing_worktree_id
+		) VALUES (?, ?, ?, ?, ?, 'starting', ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(id) DO NOTHING RETURNING id`,
 			result.SwarmID,
 			c.workspace,
 			c.caller.SessionID,
@@ -170,7 +191,7 @@ func insertStart(ctx context.Context, tx *sql.Tx, c call, in startInput, expecte
 			defaults.LiveMembers,
 			defaults.SpendTokens,
 			defaults.Helpers,
-			defaults.StallMinutes,
+			defaults.StallMinutes, in.LandingWorktreeID,
 		).Scan(&inserted)
 		if !errors.Is(err, sql.ErrNoRows) {
 			return result, err

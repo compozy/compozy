@@ -65,6 +65,55 @@ func TestReconcileSwarm(t *testing.T) {
 		testMissingLead,
 	)
 	t.Run("Should let a post commit while reconciliation reads usage from the host", testReconcileHostDoesNotFencePost)
+	t.Run("Should preserve the caller across late work and notify once per crash", func(t *testing.T) {
+		t.Parallel()
+		_, c, id, _ := reconciliationFixture(t)
+		addLiveReconcileMember(t, c, id)
+		ctx := t.Context()
+		member := snapshot(id, "sess-api", roleMember, "api", activityWorking)
+		save := func() {
+			t.Helper()
+			if err := saveMemberSnapshot(ctx, c.db, id, "api", member); err != nil {
+				t.Fatal(err)
+			}
+		}
+		save()
+		member.State, member.Activity = stateStopping, activityStopped
+		save()
+		member.State, member.Activity = "active", activityWorking
+		if err := recordStopCaller(
+			ctx,
+			c.db,
+			actor{swarmID: id, role: roleOperator},
+			lifecycleMember{name: "api", sessionID: member.ID, stopSeq: 1},
+		); err != nil {
+			t.Fatal(err)
+		}
+		save()
+		member.State = activityStopped
+		member.Activity, member.StoppedBy, member.StopSeq = activityStopped, "extension:swarm", 1
+		save()
+		if number(t, c.db, "SELECT COUNT(*) FROM members WHERE name='api' AND stopped_by='operator'") != 1 {
+			t.Fatal("late work cleared the stop caller")
+		}
+		member.State, member.Activity = "active", activityWorking
+		save()
+		member.State = activityStopped
+		member.Activity, member.StoppedBy, member.StopSeq = activityStopped, "", 2
+		save()
+		member.Activity = activityIdle
+		save()
+		member.Activity = activityStopped
+		save()
+		if number(t, c.db, "SELECT COUNT(*) FROM messages WHERE text LIKE 'api is stopped.%'") != 1 {
+			t.Fatal("duplicate stop notice")
+		}
+		member.StopSeq++
+		save()
+		if number(t, c.db, "SELECT COUNT(*) FROM messages WHERE text LIKE 'api is stopped.%'") != 2 {
+			t.Fatal("missed a new stop")
+		}
+	})
 	t.Run("Should ignore an extension stop and retire externally archived members", testReconcileMember)
 	t.Run("Should recover or expire journal entries and repair orphan annotations", testReconcileJournal)
 	t.Run("Should remove only an orphan checkout with a distinct landing checkout", testReconcileOrphanCheckout)

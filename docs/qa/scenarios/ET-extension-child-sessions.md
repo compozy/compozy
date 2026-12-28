@@ -82,3 +82,11 @@ ACP agent. The front matter stays `pending`, because the other sections have no 
 18. Verify guarded discard refuses removal. Check the note, Git files and initialization lock.
 19. Preserve the files and Git metadata separately. Reconcile the lab checkout with the recorded commit.
 20. Verify clean status. Retry the original request and check the ID, commit and saved note.
+
+## Managed integration checkout
+
+1. Start Swarm from a provenance child in the workspace root. Supply a ready managed worktree with a different HEAD.
+2. Check that a direct `own` member starts at that HEAD. Verify that a `shared` member uses the integration path.
+3. Check that retirement retains an unmerged branch. Merge another member into integration alone and verify guarded removal.
+4. Repeat with another workspace, another profile and an extension-owned checkout. Verify refusal before dispatch.
+5. Omit the landing ID. Verify the original caller checkout rules.

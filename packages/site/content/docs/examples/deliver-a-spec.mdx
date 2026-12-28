@@ -109,7 +109,6 @@ When the run ends, the conductor reports the integration head, how each slice en
 verified, and anything that still blocks delivery. Your project's own instructions decide what
 happens after that, such as opening a pull request. Without them, you get a verified branch.
 
-
 ## Read the spec page
 
 A spec has many long files. Before you approve it, read `_overview.html` in the spec directory.
@@ -174,7 +173,7 @@ gives you the session ID, and also prints the steps for `b`.
 | The conductor proposes a `_slices.md`     | The spec had no slices file              | Review the proposal and accept it so dispatch can start        |
 | It reports another active owner and stops | A conductor is already running this spec | Keep that session, or stop it before starting a replacement    |
 | A not found error for `spec_conductor`    | `spec-cycle` is disabled                 | Enable the extension, then start the session again             |
-| The conductor requests Swarm | Swarm is disabled or unavailable | Enable Swarm and continue in the same session |
+| The conductor requests Swarm              | Swarm is disabled or unavailable         | Enable Swarm and continue in the same session                  |
 | No `_overview.html` in the spec directory | The page tool is not available           | Enable `spec-cycle`, then ask for the page with `cy-spec-page` |
 
 ## Next steps

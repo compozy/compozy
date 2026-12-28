@@ -89,12 +89,12 @@ func (m *Manager) interruptStartForDaemonShutdown(
 	return true
 }
 
-// awaitDaemonShutdownTurnTerminal keeps the recorder open until the turn a shutdown stop interrupted
+// awaitStoppedTurnTerminal keeps the recorder open until the turn a stop interrupted
 // has recorded its terminal event. The prompt pump only learns of the exit once the process is gone,
 // and finalization closes the recorder, so finalizing first would drop that event. The wait ends
 // with the caller's stop budget or the grace, whichever comes first.
-func (m *Manager) awaitDaemonShutdownTurnTerminal(ctx context.Context, promptDone <-chan struct{}) {
-	if promptDone == nil || !m.daemonShuttingDown() {
+func (m *Manager) awaitStoppedTurnTerminal(ctx context.Context, promptDone <-chan struct{}) {
+	if promptDone == nil {
 		return
 	}
 	grace := m.daemonShutdownTurnGrace

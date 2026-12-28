@@ -15,6 +15,9 @@ WHERE id = sqlc.arg(session_id)
   AND workspace_id = sqlc.arg(workspace_id)
   AND profile_id = sqlc.arg(profile_id)
   AND ((sqlc.narg(expected_key) IS NULL AND annotation_namespace IS NULL)
+       -- A new Swarm lead can replace its own retired Spec Cycle binding on first use.
+       OR (sqlc.narg(expected_key) IS NULL AND sqlc.narg(namespace) = 'swarm' AND sqlc.narg(kind) = 'lead'
+           AND annotation_namespace = 'spec-cycle' AND annotation_intent IS NULL AND annotation_outcome IS NULL)
        OR (annotation_namespace = sqlc.arg(owner_namespace) AND annotation_key = sqlc.narg(expected_key)));
 
 -- name: ListSessionAnnotationsByIDs :many

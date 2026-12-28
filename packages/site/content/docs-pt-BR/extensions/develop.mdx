@@ -373,6 +373,11 @@ Declare `sessions/children/create` para criar uma sessão filha durante uma cham
 
 Omita `worktree` e `worktree_id` para compartilhar a cópia de trabalho da sessão pai.
 
+O Swarm pode validar o checkout de integração com `worktrees/get` e o `landing_invocation_id` ativo.
+Em `sessions/children/create`, ele usa `landing_worktree_id` sozinho para compartilhar o checkout ou com `worktree.base` igual a `caller_head` para criar uma cópia.
+O host verifica workspace, perfil, estado e repositório. Isso não transfere a propriedade.
+Na remoção protegida, `landed_in` aceita `session_id` ou `worktree_id`. A cópia de origem ainda deve pertencer à extensão.
+
 Para usar uma cópia existente, informe apenas `worktree_id` e escolha outro nome de anotação para a nova sessão filha.
 A cópia deve estar no estado `ready`. O host aplica as mesmas regras de propriedade de `worktrees/get`.
 Sua extensão deve ter criado a cópia no mesmo workspace e perfil.

@@ -367,6 +367,7 @@ func stopCatalogMembers(ctx context.Context, c call, result stopResult, members 
 		// The host also accepts a stop of a stopped session, so the reply does not prove who stopped it.
 		if row, found := catalog[m.sessionID]; found && !row.Archived && row.State != activityStopped &&
 			row.State != stateStopping {
+			m.stopSeq = row.StopSeq + 1
 			result.targets = append(result.targets, m)
 		}
 		if !slices.Contains(result.Stopped, m.name) {
@@ -446,6 +447,7 @@ func stopMember(ctx context.Context, c call, in memberInput) (stopMemberResult, 
 	// An accepted prompt can still be queued on an idle session.
 	result, err := stopMemberSession(ctx, c, m, catalog[m.sessionID], accepted)
 	if err == nil && result.Stopped {
+		m.stopSeq = catalog[m.sessionID].StopSeq + 1
 		err = recordStopCaller(ctx, c.db, a, m)
 	}
 	return result, errors.Join(settleErr, err)

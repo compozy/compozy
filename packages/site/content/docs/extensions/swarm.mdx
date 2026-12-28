@@ -18,6 +18,13 @@ files are not shared. `du` still counts the full size of each working copy. To t
 check which method was used, see
 [Share unchanged files with child checkouts](/docs/worktrees/configuration#share-unchanged-files-with-child-checkouts).
 
+Pass `landing_worktree_id` to `ext__swarm__start` to integrate work outside the lead's checkout.
+Select a ready managed worktree in the same workspace and profile. Use one that no extension owns.
+The start result and status identify this worktree, including after a restart.
+Direct members use its current commit for `own` and its checkout for `shared`.
+Retirement checks the merge there. Helpers still use their parent's checkout.
+Omit the field to use the lead's checkout.
+
 ## Follow the transcript
 
 For example, send `/swarm Migrate the billing pages to the new table`. A lead

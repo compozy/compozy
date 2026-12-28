@@ -321,7 +321,9 @@ func (m *Manager) startSessionStopTermination(
 			waitErr = proc.Wait()
 		}
 		reconcileObservedTerminalStop(session, requested, waitErr)
-		m.awaitDaemonShutdownTurnTerminal(ctx, promptDone)
+		if m.daemonShuttingDown() || outcome.Escalated && cause == CauseUserRequested {
+			m.awaitStoppedTurnTerminal(ctx, promptDone)
+		}
 		run.err = errors.Join(run.err, m.finalizeObservedStop(context.WithoutCancel(ctx), session, observed, waitErr))
 		if run.err == nil && session.Info().State == StateStopped {
 			session.drainSupervisionInspection()

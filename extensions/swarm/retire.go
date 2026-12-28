@@ -40,6 +40,7 @@ type retirementWorktree struct {
 }
 
 type lifecycleMember struct {
+	stopSeq                                int64
 	name, kind, state, sessionID, addedBy  string
 	worktreeID, path, keptReason, landedIn string
 	runtimeJSON, workspaceMode             string
@@ -360,7 +361,7 @@ func retireWorktree(ctx context.Context, c call, id string, m *lifecycleMember) 
 		}
 		m.step = retireRemoving
 	}
-	removed, err := removeRetiredCheckout(ctx, c, m.worktreeID, m.landedIn)
+	removed, err := removeRetiredCheckout(ctx, c, id, m.worktreeID, m.landedIn)
 	if ctx.Err() != nil {
 		return retirementWorktree{}, ctx.Err()
 	}
@@ -369,18 +370,6 @@ func retireWorktree(ctx context.Context, c call, id string, m *lifecycleMember) 
 	}
 	code, _ := hostError(err)
 	return retirementWorktree{Path: m.path, KeptReason: firstNonempty(code, "worktree_removal_failed")}, nil
-}
-
-func removeRetiredCheckout(ctx context.Context, c call, worktreeID, landedIn string) (bool, error) {
-	var result contracts.WorktreesRemoveResult
-	err := c.host.Request(ctx, sdk.HostAPIMethodWorktreesRemove, contracts.WorktreesRemoveParams{
-		WorkspaceID: c.workspace, WorktreeID: worktreeID,
-		LandedIn: &contracts.WorktreeLandedIn{SessionID: landedIn},
-	}, &result)
-	if code, _ := hostError(err); code == codeWorktreeNotFound {
-		return true, nil
-	}
-	return result.Removed && err == nil, err
 }
 
 func recordRetirement(

@@ -118,6 +118,9 @@ func promptStreamFailureWithoutTerminal(
 		return promptCancellationTerminalEvent(), true
 	}
 	info := run.session.Info()
+	if info != nil && info.State == StateStopping && run.session.userStopRequested() {
+		return promptCancellationTerminalEvent(), true
+	}
 	if info == nil || info.State != StateActive {
 		return acp.AgentEvent{}, false
 	}

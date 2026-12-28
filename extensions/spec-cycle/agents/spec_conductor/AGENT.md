@@ -70,7 +70,8 @@ Honor a pending gate after restart. Record `Plan: accepted` only for an accepted
 ## Dispatch and integrate
 
 Call `ext__swarm__add` once for each ready slice. Use the default `swarm-member` agent with `workspace: "own"`.
-Give each member its slice, dependencies, absolute contracts, ownership, authorized checks, commit permission and acceptance criteria.
+Give each member its slice, dependencies, absolute contract paths, ownership, authorized checks, commit permission and acceptance criteria.
+Other sessions in this workspace and profile can read the feed. Keep secrets and private content out of briefs and posts.
 For legacy work, supply the saved source head and inspect its diff before continuing.
 Use stable names and request IDs from the spec and slice or reviewer. Recover interrupted calls as the Swarm skill directs.
 Pass the operator or project runtime explicitly in each first `add`. Otherwise omit `runtime` for inheritance.
