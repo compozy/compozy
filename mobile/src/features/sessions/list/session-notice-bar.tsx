@@ -40,7 +40,7 @@ function noticeText(notice: SessionNoticeText, locale: Locale): string {
         ? list.session_list_seen_skipped_one
         : list.session_list_seen_skipped_other;
       return [
-        done({ count: number.format(notice.marked) }, { locale }),
+        `${done({ count: number.format(notice.marked) }, { locale })}.`,
         pending({ count: number.format(notice.acknowledged) }, { locale }),
         notice.skipped ? skipped({ count: number.format(notice.skipped) }, { locale }) : null,
         notice.failed ? m.mobile_list_couldnt_mark_as_seen({}, { locale }) : null,

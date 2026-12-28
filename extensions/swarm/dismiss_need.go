@@ -113,7 +113,7 @@ func dismissNeed(ctx context.Context, c call, in dismissNeedInput) (needOccurren
 				return err
 			}
 			_, err := tx.ExecContext(ctx, `INSERT INTO need_dismissals (swarm_id,need_key,occurrence)
-    VALUES (?,?,?) ON CONFLICT DO NOTHING`, id, in.Key, in.Occurrence)
+				VALUES (?,?,?) ON CONFLICT DO NOTHING`, id, in.Key, in.Occurrence)
 			return err
 		})
 		return in.needOccurrence, err

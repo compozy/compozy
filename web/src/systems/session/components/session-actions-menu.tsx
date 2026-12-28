@@ -388,7 +388,9 @@ function SessionItems(props: SessionActionsMenuProps & { onDetails: () => void }
         {m.composer_session_details({}, { locale })}
         {prNumber ? " · #" + prNumber : ""}
       </DropdownMenuItem>
-      {canOperate && <SessionMarkSeenAction session={session} />}
+      {canOperate && (canMarkSeen(session) || hasSessionFamily(session)) && (
+        <SessionMarkSeenAction session={session} />
+      )}
     </DropdownMenuGroup>
   );
 }

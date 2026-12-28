@@ -10,10 +10,7 @@ import { namesTurnEnd, sessionAttentionReason } from "../lib/session-attention-r
 import { sessionBadgeOf } from "../lib/session-badge";
 import type { SessionPayload } from "../types";
 
-/**
- * The session header's Mark as seen: shown only while the daemon reports a
- * Needs you the operator can clear, so a pending answer is never hidden here.
- */
+/** A parent can clear its family even when its own session needs no attention. */
 export function SessionMarkSeenAction({ session }: { session: SessionPayload }) {
   const locale = useLocale();
 

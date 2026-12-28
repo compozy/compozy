@@ -1,9 +1,9 @@
-import type { QueryClient } from "@tanstack/react-query";
+import { isCancelledError, type QueryClient } from "@tanstack/react-query";
 import type { ComputerId } from "@/lib/computer-scope";
 
-import { agentKeys } from "@/systems/agent/lib/query-keys";
-import { dashboardKeys } from "@/systems/dashboard/lib/query-keys";
-import { notificationKeys } from "@/systems/notifications/lib/query-keys";
+import { agentKeys } from "@/systems/agent";
+import { dashboardKeys } from "@/systems/dashboard";
+import { notificationKeys } from "@/systems/notifications";
 import { sessionKeys } from "./query-keys";
 import { queryKeyHasScope } from "./session-query-policy";
 import { sessionSubagentRosterPollOptions } from "./subagent-query-options";
@@ -37,7 +37,8 @@ async function refreshRoster(
         key,
         applySubagentsSnapshot({ session_id: parent, subagents: page.subagents })
       );
-  } catch {
+  } catch (error) {
+    if (isCancelledError(error)) return;
     // The cold paged reader takes over until the stream confirms a complete roster.
     if (client.getQueryData(key) === before)
       client.setQueryData(key, { ...before, snapshotPending: true });

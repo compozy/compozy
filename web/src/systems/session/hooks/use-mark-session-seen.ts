@@ -38,7 +38,7 @@ export function useMarkSessionSeen() {
         computerId,
         workspaceId: requireWorkspace(workspace_id ?? "", locale),
         sessionId: id,
-        parentId: data?.lineage?.parent_session_id ?? undefined,
+        parentId: data?.lineage?.parent_session_id ?? data?.tree_parent_session_id ?? undefined,
       });
     },
   });

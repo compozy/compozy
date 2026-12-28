@@ -65,8 +65,8 @@ import {
   workspaceLayoutOptions,
 } from "../session-catalog-options";
 import { invalidateSessionAttention } from "../session-seen-invalidation";
-import { dashboardKeys } from "@/systems/dashboard/lib/query-keys";
-import { notificationKeys } from "@/systems/notifications/lib/query-keys";
+import { dashboardKeys } from "@/systems/dashboard";
+import { notificationKeys } from "@/systems/notifications";
 import { sessionKeys } from "../query-keys";
 import {
   sessionArchivedLabelsOptions,
