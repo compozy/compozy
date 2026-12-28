@@ -395,7 +395,7 @@ func archiveRestartChild(ctx context.Context, c call, r *restartIntent, children
 			return errors.New("swarm: the previous session cannot be the replacement")
 		}
 		var err error
-		reason, err = archiveRestartSession(ctx, c, r.SessionID)
+		reason, _, err = archiveRestartSession(ctx, c, r.SessionID)
 		if err != nil && !isMissingWakeSession(err) {
 			return err
 		}
@@ -437,7 +437,7 @@ func closePreviousSession(ctx context.Context, c call, r *restartIntent) error {
 	if r.step != restartSwitched {
 		return nil
 	}
-	reason, err := archiveRestartSession(ctx, c, r.PreviousSessionID)
+	reason, archivedAt, err := archiveRestartSession(ctx, c, r.PreviousSessionID)
 	if err != nil && !isMissingWakeSession(err) {
 		if ctx.Err() != nil {
 			return ctx.Err()
@@ -445,7 +445,7 @@ func closePreviousSession(ctx context.Context, c call, r *restartIntent) error {
 		return failure("restart_incomplete", "Swarm could not close the earlier session of "+r.Name+
 			". The new session waits. Call ext__swarm__restart again with the same request_id.", details{fieldName: r.Name})
 	}
-	if err := recordRestartArchive(ctx, c.db, r, reason); err != nil {
+	if err := recordRestartArchive(ctx, c.db, r, reason, archivedAt); err != nil {
 		return err
 	}
 	r.step, r.cleanup = restartClosed, reason

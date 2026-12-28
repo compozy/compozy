@@ -255,8 +255,14 @@ func keepRestartCheckout(ctx context.Context, tx *sql.Tx, r *restartIntent, reas
 }
 
 // recordRestartArchive ends the membership of the earlier session at its archive. The session can end a turn after
-// the switch, and the usage of that turn belongs to the member.
-func recordRestartArchive(ctx context.Context, db *swarmStore, r *restartIntent, reason string) error {
+// the switch, and the usage of that turn belongs to the member. A deleted session has no archive time.
+func recordRestartArchive(
+	ctx context.Context, db *swarmStore, r *restartIntent, reason string, archivedAt *time.Time,
+) error {
+	var left any
+	if archivedAt != nil {
+		left = archivedAt.UTC().Format(time.RFC3339Nano)
+	}
 	return db.write(ctx, func(tx *sql.Tx) error {
 		if err := keepRestartCheckout(ctx, tx, r, reason); err != nil {
 			return err
@@ -264,8 +270,9 @@ func recordRestartArchive(ctx context.Context, db *swarmStore, r *restartIntent,
 		_, err := tx.ExecContext(
 			ctx,
 			`UPDATE member_restarts SET step = 5, cleanup_reason = NULLIF(?, ''),
-			left_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now') WHERE id = ? AND step = 4`,
+			left_at = COALESCE(?, strftime('%Y-%m-%dT%H:%M:%fZ', 'now')) WHERE id = ? AND step = 4`,
 			reason,
+			left,
 			r.id,
 		)
 		return err

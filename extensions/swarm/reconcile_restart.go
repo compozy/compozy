@@ -315,14 +315,14 @@ func restartStopNotice(ctx context.Context, tx *sql.Tx, r *restartIntent) error 
 }
 
 // A person can start a turn between the stop and the archive, or on an unprompted child.
-func archiveRestartSession(ctx context.Context, c call, id string) (string, error) {
-	reason, err := archiveMemberSession(ctx, c, id)
+func archiveRestartSession(ctx context.Context, c call, id string) (string, *time.Time, error) {
+	reason, at, err := archiveSessionTime(ctx, c, id)
 	if code, _ := hostError(err); code != "session_archive_requires_stopped" {
-		return reason, err
+		return reason, at, err
 	}
 	var reply struct{}
 	if err := c.host.Request(ctx, sdk.HostAPIMethodSessionsStop, target(c, id), &reply); err != nil {
-		return "", err
+		return "", nil, err
 	}
-	return archiveMemberSession(ctx, c, id)
+	return archiveSessionTime(ctx, c, id)
 }

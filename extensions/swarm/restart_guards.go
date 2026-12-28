@@ -145,7 +145,7 @@ func protectRestartChild(ctx context.Context, c call, row contracts.AnnotatedSes
 		return owned, err
 	}
 	if !row.Archived {
-		_, err = archiveRestartSession(ctx, c, row.ID)
+		_, _, err = archiveRestartSession(ctx, c, row.ID)
 		if isMissingWakeSession(err) {
 			err = nil
 		}
