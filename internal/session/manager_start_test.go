@@ -240,8 +240,19 @@ func TestFirstPromptAfterRuntimeSelectionSaveFailure(t *testing.T) {
 			if before.SelectedRuntime != nil {
 				wantProvider, wantModel = before.SelectedRuntime.Provider, before.SelectedRuntime.Model
 			}
-			if len(starts) != 1 || starts[0].ProviderName != wantProvider || starts[0].PreferredModel != wantModel {
-				t.Fatalf("driver starts = %+v, want one start with %s/%s", starts, wantProvider, wantModel)
+			if len(starts) != 1 {
+				t.Fatalf("driver start count = %d, want 1", len(starts))
+			}
+			start := starts[0]
+			wantPreferredModel := wantModel
+			if tc.agentDefault {
+				// Claude uses an ACP alias for the configured default model.
+				wantPreferredModel = "default"
+			}
+			model := envValue(start.Env, "COMPOZY_MODEL")
+			if start.ProviderName != wantProvider || start.PreferredModel != wantPreferredModel || model != wantModel {
+				t.Fatalf("driver start provider/model/ACP model = %q/%q/%q, want %q/%q/%q",
+					start.ProviderName, model, start.PreferredModel, wantProvider, wantModel, wantPreferredModel)
 			}
 
 			retry, err := tc.change(h.manager, ctx, active.ID, requested, revision)
