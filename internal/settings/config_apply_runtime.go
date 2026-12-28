@@ -16,29 +16,33 @@ type runtimePreviousConfigContextKey struct{}
 // WithRuntimePreviousConfig carries the reconciled snapshot into the runtime applier.
 func WithRuntimePreviousConfig(
 	ctx context.Context,
-	previous compozyconfig.Config,
+	previous *compozyconfig.Config,
 ) context.Context {
-	return context.WithValue(ctx, runtimePreviousConfigContextKey{}, cloneActiveConfig(&previous))
+	if previous == nil {
+		return ctx
+	}
+	cloned := cloneActiveConfig(previous)
+	return context.WithValue(ctx, runtimePreviousConfigContextKey{}, &cloned)
 }
 
 func withRuntimePreviousConfig(ctx context.Context, previous *compozyconfig.Config) context.Context {
 	if previous == nil {
 		return ctx
 	}
-	return WithRuntimePreviousConfig(ctx, *previous)
+	return WithRuntimePreviousConfig(ctx, previous)
 }
 
 // RuntimePreviousConfig returns the reconciled snapshot captured before a runtime apply.
-func RuntimePreviousConfig(ctx context.Context) (compozyconfig.Config, bool) {
+func RuntimePreviousConfig(ctx context.Context) (*compozyconfig.Config, bool) {
 	if ctx == nil {
-		return compozyconfig.Config{}, false
+		return nil, false
 	}
-	previous, ok := ctx.Value(runtimePreviousConfigContextKey{}).(compozyconfig.Config)
+	previous, ok := ctx.Value(runtimePreviousConfigContextKey{}).(*compozyconfig.Config)
 	if !ok {
-		return compozyconfig.Config{}, false
+		return nil, false
 	}
-	cloned := cloneActiveConfig(&previous)
-	return cloned, true
+	cloned := cloneActiveConfig(previous)
+	return &cloned, true
 }
 
 func (s *service) persistRuntimeApply(

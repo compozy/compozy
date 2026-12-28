@@ -545,7 +545,7 @@ func TestDaemonSettingsRuntimeApplier(t *testing.T) {
 		state := &bootState{cfg: boot, toolMCPResources: publisher}
 		state.deps.Settings = service
 		failures := (daemonSettingsRuntimeApplier{daemon: &Daemon{config: boot}, state: state}).ApplyActiveConfig(
-			settingspkg.WithRuntimePreviousConfig(t.Context(), boot),
+			settingspkg.WithRuntimePreviousConfig(t.Context(), &boot),
 			&active,
 			&active,
 		)
