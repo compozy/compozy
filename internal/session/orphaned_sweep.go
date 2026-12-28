@@ -20,7 +20,7 @@ import (
 
 const sessionSubagentExportWriteTimeout = 5 * time.Second
 
-var subagentExportRedactFields = redact.NewJSONFieldSet([]string{"error", "result"})
+var subagentExportRedactFields = redact.NewJSONFieldSet([]string{string(GoalOutcomeError), "result"})
 
 // OrphanedSessionSweepResult reports what a boot sweep did with residual catalog rows.
 type OrphanedSessionSweepResult struct {
