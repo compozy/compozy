@@ -235,18 +235,18 @@ export async function browserPageOnScreen(
           if (!(element instanceof HTMLCanvasElement)) return false;
           if (element.tabIndex !== (expected.agentControl ? -1 : 0)) return false;
           const page = element.getBoundingClientRect();
-          // The immediate wrapper follows the picture. The outer pane sets the requested size.
-          const area = element
+          // The pane sets the requested size and holds the page area.
+          const pane = element
             .closest('[data-slot="headless-browser-surface"]')
             ?.getBoundingClientRect();
-          if (!area) return false;
+          if (!pane) return false;
           if (expected.fit) {
-            if (page.left < area.left - 2 || page.right > area.right + 2) return false;
-            if (page.top < area.top - 2 || page.bottom > area.bottom + 2) return false;
+            if (page.left < pane.left - 2 || page.right > pane.right + 2) return false;
+            if (page.top < pane.top - 2 || page.bottom > pane.bottom + 2) return false;
           } else {
             // The Browser ignores clicks from a size change until it shows a picture of the new size.
-            if (Math.abs(area.width - page.width) > 2) return false;
-            if (Math.abs(area.height - page.height) > 2) return false;
+            if (Math.abs(pane.width - page.width) > 2) return false;
+            if (Math.abs(pane.height - page.height) > 2) return false;
           }
           const pixel = element.getContext("2d")?.getImageData(4, element.height - 4, 1, 1).data;
           // A frame is a JPEG image, so a color is not exact.
