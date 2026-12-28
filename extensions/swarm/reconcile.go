@@ -301,31 +301,6 @@ func reconcileMember(
 	)
 }
 
-func retireMissingMember(ctx context.Context, c call, id string, m memberCheck) error {
-	current, err := readLifecycleMember(ctx, c.db, id, m.name)
-	if err != nil || current.state != stateLive || current.kind == roleLead {
-		return err
-	}
-	if current.sessionID != m.sessionID {
-		return nil
-	}
-	current.step = retireArchived
-	current.state, current.keptReason = stateRetiring, externalRetirementReason
-	// The session is already gone or archived. Journal that progress before cascading to helpers.
-	updated, err := c.db.ExecContext(ctx, `UPDATE members SET state = 'retiring', retire_step = ?,
-		worktree_kept_reason = CASE WHEN workspace_mode = 'own' AND worktree_path <> '' THEN ? END
-		WHERE swarm_id = ? AND name = ? AND state = 'live' AND session_id = ?`,
-		current.step, current.keptReason, id, current.name, m.sessionID)
-	if err != nil {
-		return err
-	}
-	if count, err := updated.RowsAffected(); err != nil || count == 0 {
-		return err
-	}
-	_, err = retireMember(ctx, c, id, current, "")
-	return err
-}
-
 func reconcileKeptWorktrees(
 	ctx context.Context, c call, id string, catalog map[string]contracts.AnnotatedSessionSummary,
 ) error {

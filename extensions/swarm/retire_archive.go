@@ -51,6 +51,36 @@ func retainAfterCleanup(
 	return retirementWorktree{Path: m.path, KeptReason: reason}, err
 }
 
+func retireMissingMember(ctx context.Context, c call, id string, m memberCheck) error {
+	current, err := readLifecycleMember(ctx, c.db, id, m.name)
+	if err != nil || current.state != stateLive || current.kind == roleLead {
+		return err
+	}
+	if current.sessionID != m.sessionID {
+		return nil
+	}
+	current.step = retireArchived
+	current.state = stateRetiring
+	// A shared helper can hold the only warning about processes in its parent's checkout.
+	incomplete := incompleteProcessCleanup(current.keptReason)
+	if !incomplete {
+		current.keptReason = externalRetirementReason
+	}
+	// The session is already gone or archived. Journal that progress before cascading to helpers.
+	updated, err := c.db.ExecContext(ctx, `UPDATE members SET state = 'retiring', retire_step = ?,
+		worktree_kept_reason = CASE WHEN ? OR (workspace_mode = 'own' AND worktree_path <> '') THEN ? END
+		WHERE swarm_id = ? AND name = ? AND state = 'live' AND session_id = ?`,
+		current.step, incomplete, current.keptReason, id, current.name, m.sessionID)
+	if err != nil {
+		return err
+	}
+	if count, err := updated.RowsAffected(); err != nil || count == 0 {
+		return err
+	}
+	_, err = retireMember(ctx, c, id, current, "")
+	return err
+}
+
 func incompleteProcessCleanup(reason string) bool {
 	return reason == cleanupUnsupported || reason == cleanupIncomplete
 }

@@ -1638,32 +1638,49 @@ func TestManagerBusyInputActivationCleanup(t *testing.T) {
 func TestManagerPromptAdmissionReplay(t *testing.T) {
 	t.Parallel()
 
-	t.Run("Should admit the first extension prompt once after a daemon crash", func(t *testing.T) {
-		t.Parallel()
-		ctx := t.Context()
-		h, active := restartAfterAcceptance(t)
-		opts := SendPromptOpts{
-			Message: "Start work", MessageID: "first-message", IdempotencyKey: "first-admission",
-			Origin: acp.ExtensionPromptOrigin("swarm"), WhenBusyQueue: true,
-		}
-		first, err := h.manager.SendPrompt(ctx, active.ID, opts)
-		if err != nil {
-			t.Fatal(err)
-		}
-		t.Cleanup(func() { reportSessionStop(t, h.harness, active.ID) })
-		if first.Status != store.SessionPromptResultStatusAccepted ||
-			first.Delivery != store.SessionInputDeliveryDirect || first.NewTurnID == "" || first.Events == nil {
-			t.Fatalf("first admission = %+v", first)
-		}
-		collectEvents(t, first.Events)
-		replay, err := h.manager.SendPrompt(ctx, active.ID, opts)
-		if err != nil || !replay.Replayed || replay.Events != nil || replay.NewTurnID != first.NewTurnID {
-			t.Fatalf("retry = %+v, %v, want replay of turn %s", replay, err, first.NewTurnID)
-		}
-		if starts, turns := len(h.driver.startCalls), len(managerPromptCalls(h.harness)); starts != 1 || turns != 1 {
-			t.Fatalf("ACP starts = %d, turns = %d, want one each", starts, turns)
-		}
-	})
+	for _, tc := range []struct {
+		name string
+		opts SendPromptOpts
+	}{
+		{
+			name: "Should admit the first extension prompt once after a daemon crash",
+			opts: SendPromptOpts{Origin: acp.ExtensionPromptOrigin("swarm"), WhenBusyQueue: true},
+		},
+		{
+			name: "Should admit the first prompt with an explicit queue mode once after a daemon crash",
+			opts: SendPromptOpts{Mode: BusyInputModeQueue},
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			ctx := t.Context()
+			h, active := restartAfterAcceptance(t)
+			opts := tc.opts
+			opts.Message, opts.MessageID, opts.IdempotencyKey = "Start work", "first-message", "first-admission"
+			first, err := h.manager.SendPrompt(ctx, active.ID, opts)
+			if err != nil {
+				t.Fatal(err)
+			}
+			t.Cleanup(func() { reportSessionStop(t, h.harness, active.ID) })
+			if first.Status != store.SessionPromptResultStatusAccepted ||
+				first.Delivery != store.SessionInputDeliveryDirect || first.NewTurnID == "" || first.Events == nil {
+				t.Fatalf("first admission = %+v", first)
+			}
+			collectEvents(t, first.Events)
+			replay, err := h.manager.SendPrompt(ctx, active.ID, opts)
+			if err != nil || !replay.Replayed || replay.Events != nil || replay.NewTurnID != first.NewTurnID {
+				t.Fatalf("retry = %+v, %v, want replay of turn %s", replay, err, first.NewTurnID)
+			}
+			if starts, turns := len(
+				h.driver.startCalls,
+			), len(
+				managerPromptCalls(h.harness),
+			); starts != 1 ||
+				turns != 1 {
+				t.Fatalf("ACP starts = %d, turns = %d, want one each", starts, turns)
+			}
+		})
+	}
 
 	// Invariant: a retry uses admission defaults after the runtime selection changes and after replacement.
 	// Owner: daemon prompt admission. Suite: TestManagerPromptAdmissionReplay.

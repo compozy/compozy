@@ -1834,6 +1834,16 @@ func interruptAfterCreate(t *testing.T, c call, in restartInput) {
 
 func testHelperRestartCleanup(t *testing.T) {
 	t.Parallel()
+	for _, external := range []bool{false, true} {
+		t.Run(fmt.Sprintf("Should keep the warning with an external archive = %t", external), func(t *testing.T) {
+			t.Parallel()
+			testRetainedHelperCheckout(t, external)
+		})
+	}
+}
+
+func testRetainedHelperCheckout(t *testing.T, external bool) {
+	t.Helper()
 	p, c, h, in := restartFixture(t, checkoutOwn)
 	parent := memberCall(c, in.Name)
 	helper := addTestInput("tests")
@@ -1861,6 +1871,22 @@ func testHelperRestartCleanup(t *testing.T) {
 			t.Error("removed the shared checkout despite incomplete helper cleanup")
 		}
 		return request(method, args, out)
+	}
+	if external {
+		now := time.Now().Add(2 * restartTimeout)
+		requireReconciliation(t, p, c, now)
+		list := h.onList
+		h.onList = func(q contracts.SessionsListParams) (contracts.SessionsAnnotatedListResult, error) {
+			page, err := list(q)
+			for i := range page.Sessions {
+				page.Sessions[i].Archived = strings.HasPrefix(page.Sessions[i].ID, "sess-tests")
+			}
+			return page, err
+		}
+		requireReconciliation(t, p, c, now.Add(time.Minute))
+		if number(t, c.db, "SELECT COUNT(*) FROM members WHERE name='tests' AND state='retired'") != 1 {
+			t.Fatal("expected the reconciliation to retire the archived helper")
+		}
 	}
 	result, err := retire(t.Context(), c, retireInput{Name: "stream"})
 	if err != nil || result.Worktree.Removed || result.Worktree.KeptReason != cleanupIncomplete ||
@@ -1914,8 +1940,9 @@ func testRestartArchiveRetry(t *testing.T) {
 		t.Run("Should retry the lost child archive after a failed "+op, func(t *testing.T) {
 			t.Parallel()
 			p, c, h, _, now := interruptedRestart(t, 1, true)
+			h.sessionActivities = map[string]string{"sess-stream#1": activityWorking}
 			if op == "stop" {
-				h.sessionActivities = map[string]string{"sess-stream": activityWorking}
+				h.sessionActivities["sess-stream"] = activityWorking
 			}
 			request := h.onRequest
 			var stopped []string
@@ -1959,9 +1986,10 @@ func testRestartArchiveRetry(t *testing.T) {
 			}
 			if op == "stop" {
 				assertReconcileState(t, c.db, h.creates[0].Annotation.Key, statePaused)
-				if !slices.Equal(stopped, []string{"sess-stream"}) {
-					t.Fatalf("stopped = %v", stopped)
-				}
+			}
+			if (op == "stop" || op == "finish") &&
+				(!slices.Contains(stopped, "sess-stream") || !slices.Contains(stopped, "sess-stream#1")) {
+				t.Fatalf("stopped = %v, want the member and its canceled replacement", stopped)
 			}
 			if op == "finish" {
 				if number(
@@ -2459,6 +2487,7 @@ func testRestartSettlement(t *testing.T) {
 	t.Run("Should preserve suppression after a failed stop", testFailedRestartStop)
 	t.Run("Should reserve time to stop the roster", testRestartSettleDeadline)
 	t.Run("Should stop the roster after a blocked wake withdrawal", testWithdrawalDeadline)
+	t.Run("Should stop both known sessions after a blocked catalog read", testStopCatalogDeadline)
 	t.Run("Should exclude the previous report from a committed restart", func(t *testing.T) {
 		t.Parallel()
 		_, c, _, _, _ := interruptedRestart(t, restartStopping, true)
@@ -2760,6 +2789,55 @@ func testWithdrawalDeadline(t *testing.T) {
 			}
 			assertReconcileState(t, c.db, h.creates[0].Annotation.Key, statePaused)
 		})
+	}
+}
+
+type blockedCatalog struct {
+	sessionHost
+	stopFailed bool
+}
+
+func (h *blockedCatalog) Request(ctx context.Context, method sdk.HostAPIMethod, args, out any) error {
+	if method == sdk.HostAPIMethodSessionsStop && !h.stopFailed {
+		h.stopFailed = true
+		return errInterrupted
+	}
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	return h.sessionHost.Request(ctx, method, args, out)
+}
+
+func (h *blockedCatalog) ListAnnotatedSessions(
+	ctx context.Context, q contracts.SessionsListParams,
+) (contracts.SessionsAnnotatedListResult, error) {
+	if h.stopFailed {
+		<-ctx.Done()
+		return contracts.SessionsAnnotatedListResult{}, ctx.Err()
+	}
+	return h.sessionHost.ListAnnotatedSessions(ctx, q)
+}
+
+func testStopCatalogDeadline(t *testing.T) {
+	t.Parallel()
+	_, c, h, in, _ := interruptedRestart(t, restartStopping, true)
+	request := h.onRequest
+	var stopped []string
+	h.onRequest = func(method sdk.HostAPIMethod, args, out any) (bool, error) {
+		if method == sdk.HostAPIMethodSessionsStop {
+			stopped = append(stopped, lifecycleTargetID(t, args))
+		}
+		return request(method, args, out)
+	}
+	c.host = &blockedCatalog{sessionHost: h}
+	ctx, cancel := context.WithTimeout(t.Context(), 2*time.Second)
+	defer cancel()
+	result, err := stop(ctx, c, controlInput{})
+	slices.Sort(stopped)
+	if !errors.Is(err, context.DeadlineExceeded) || !errors.Is(err, errInterrupted) || ctx.Err() != nil ||
+		!slices.Equal(stopped, []string{"sess-stream", "sess-stream#1"}) ||
+		!slices.Equal(result.Stopped, []string{in.Name}) {
+		t.Fatalf("stop = %+v, %v, stopped = %v", result, err, stopped)
 	}
 }
 

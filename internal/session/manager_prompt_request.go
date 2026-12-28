@@ -136,8 +136,20 @@ func (m *Manager) lookupOrResumePromptSession(ctx context.Context, target string
 
 func canResumeStoredPrompt(meta *store.SessionMeta) bool {
 	// An accepted session stays active across a crash before its first provider bind.
-	return State(meta.State) == StateStopped ||
-		State(meta.State) == StateActive && isUnboundLogicalResume(meta) && unboundRuntimeWithoutProcess(meta)
+	return State(meta.State) == StateStopped || acceptedWithoutProcess(meta)
+}
+
+func acceptedWithoutProcess(meta *store.SessionMeta) bool {
+	return State(meta.State) == StateActive && isUnboundLogicalResume(meta) && unboundRuntimeWithoutProcess(meta)
+}
+
+// An explicit busy mode never reopens a stopped session. It can restore an accepted session after a crash.
+func (m *Manager) awaitsRestoreAfterCrash(ctx context.Context, target string) bool {
+	if _, err := m.lookup(target); !errors.Is(err, ErrSessionNotFound) {
+		return false
+	}
+	meta, err := m.readMetaWithContext(ctx, target)
+	return err == nil && acceptedWithoutProcess(&meta)
 }
 
 func (m *Manager) lookupPromptRequestSession(
@@ -148,7 +160,7 @@ func (m *Manager) lookupPromptRequestSession(
 		(req.meta.Synthetic == nil || req.meta.Synthetic.Kind != restartContinuationKind) {
 		return nil, fmt.Errorf("%w: restart recovery in progress", ErrPromptInProgress)
 	}
-	if req.resumeStopped {
+	if req.resumeStopped || m.awaitsRestoreAfterCrash(ctx, req.target) {
 		return m.lookupOrResumePromptSession(ctx, req.target, req.operatorAuthored())
 	}
 	return m.lookupPromptSession(ctx, req.target)

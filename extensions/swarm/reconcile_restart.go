@@ -84,12 +84,15 @@ func settleSwarmRestarts(ctx context.Context, c call, id string, finish bool) er
 	return err
 }
 
-// Replace each unsettled roster entry with both known sessions. Neither can advance retirement.
+// Replace the roster entry of each running restart with both known sessions. Neither can advance retirement.
+// A canceled restart keeps its roster entry and adds the new session that still needs an archive.
 func includeRestartSessions(
 	ctx context.Context, db *swarmStore, id string, members []lifecycleMember,
 ) (targets []lifecycleMember, err error) {
-	rows, err := db.QueryContext(ctx, `SELECT member_name, previous_session_id, COALESCE(session_id,'')
-		FROM member_restarts WHERE swarm_id = ? AND state = 'running' ORDER BY id`, id)
+	rows, err := db.QueryContext(ctx, `SELECT member_name, state = 'running',
+		CASE WHEN state = 'running' THEN previous_session_id ELSE '' END, COALESCE(session_id,'')
+		FROM member_restarts WHERE swarm_id = ? AND (state = 'running' OR (state = 'failed' AND child_archived = 0))
+		ORDER BY id`, id)
 	if err != nil {
 		return nil, err
 	}
@@ -98,10 +101,11 @@ func includeRestartSessions(
 	seen := make(map[string]bool)
 	for rows.Next() {
 		var name, previous, next string
-		if err := rows.Scan(&name, &previous, &next); err != nil {
+		var unfinished bool
+		if err := rows.Scan(&name, &unfinished, &previous, &next); err != nil {
 			return nil, err
 		}
-		running[name] = true
+		running[name] = running[name] || unfinished
 		for _, session := range []string{previous, next} {
 			if session != "" && !seen[session] {
 				seen[session] = true

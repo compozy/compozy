@@ -324,7 +324,9 @@ func stopWorkingMembers(ctx context.Context, c call, id string, members []lifecy
 	if len(members) == 0 {
 		return result, nil
 	}
-	catalog, err := annotatedSessions(ctx, c, id)
+	lookup, cancel := controlPhase(ctx, c.db.limits().stopTimeout)
+	defer cancel()
+	catalog, err := annotatedSessions(lookup, c, id)
 	if err != nil {
 		members = slices.DeleteFunc(members, func(m lifecycleMember) bool { return !m.unsettled })
 	}
