@@ -284,7 +284,7 @@ func (m *Manager) stopOwnedSessions(ctx context.Context, id string, run *session
 		return
 	}
 	cause := run.cause
-	if cause == CauseShutdown || cause == CauseProcessExited {
+	if cause == CauseNone || cause == CauseShutdown || cause == CauseProcessExited {
 		return
 	}
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), defaultLifecycleTimeout)

@@ -510,7 +510,12 @@ func TestStopSubagentSettlementFence(t *testing.T) {
 			t.Fatal(err)
 		}
 		service.launch = launch
-		cleanup := <-tasks
+		var cleanup func()
+		select {
+		case cleanup = <-tasks:
+		default:
+			t.Fatal("stop did not schedule delegate cleanup")
+		}
 		if _, err := h.manager.Resume(t.Context(), parent); err != nil {
 			t.Fatal(err)
 		}

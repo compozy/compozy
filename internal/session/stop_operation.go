@@ -115,8 +115,9 @@ func (m *Manager) requestGuardedSessionStop(
 	}
 	run.guard, run.onCommitted = guard, onCommitted
 	run.cause = cause
-	if run.recoveredSettlement != nil {
-		run.cause = run.recoveredSettlement.outcome.Cause
+	if run.outcome.Cause != CauseNone {
+		// A retry can inherit an already verified process or a recovered receipt.
+		run.cause = run.outcome.Cause
 	}
 	if run.session == nil {
 		m.prepareRecoveredStopRun(ctx, run, cause, detail)
