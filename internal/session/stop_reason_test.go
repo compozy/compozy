@@ -432,6 +432,7 @@ type subagentChildSettledSpy struct {
 	fail       atomic.Bool
 	failErr    error
 	cascadeErr error
+	cascades   atomic.Int32
 }
 
 func (s *subagentChildSettledSpy) OnChildSettled(_ context.Context, childSessionID string) error {
@@ -449,6 +450,7 @@ func (*subagentChildSettledSpy) OnParentTurnSettled(context.Context, string, str
 }
 
 func (s *subagentChildSettledSpy) OnParentStopped(context.Context, string) error {
+	s.cascades.Add(1)
 	return s.cascadeErr
 }
 
@@ -460,6 +462,47 @@ func (s *subagentChildSettledSpy) calls() []string {
 
 func TestStopSubagentSettlementFence(t *testing.T) {
 	t.Parallel()
+
+	t.Run("Should preserve delegates when an operator joins a shutdown", func(t *testing.T) {
+		t.Parallel()
+		h := newHarness(t)
+		parent := createSession(t, h)
+		spy := &subagentChildSettledSpy{}
+		h.manager.SetSubagentService(spy)
+		entered, release := make(chan struct{}), make(chan struct{})
+		unblock := sync.OnceFunc(func() { close(release) })
+		defer unblock()
+		h.driver.cancelWithContextHook = func(ctx context.Context, proc *fakeProcess) error {
+			close(entered)
+			select {
+			case <-release:
+				proc.exit()
+				return nil
+			case <-ctx.Done():
+				return ctx.Err()
+			}
+		}
+		ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+		defer cancel()
+		if err := h.manager.RequestStop(ctx, parent.ID, CauseShutdown); err != nil {
+			t.Fatal(err)
+		}
+		select {
+		case <-entered:
+		case <-ctx.Done():
+			t.Fatal(ctx.Err())
+		}
+		if err := h.manager.RequestStop(ctx, parent.ID, CauseUserRequested); err != nil {
+			t.Fatal(err)
+		}
+		unblock()
+		if err := h.manager.WaitForPromptDrains(ctx); err != nil {
+			t.Fatal(err)
+		}
+		if got := spy.cascades.Load(); got != 0 || parent.Info().StopCause != CauseShutdown {
+			t.Fatalf("joined shutdown: cascades = %d, cause = %v", got, parent.Info().StopCause)
+		}
+	})
 
 	t.Run("Should start bound siblings before the parent exits and cancel waits before grace", func(t *testing.T) {
 		t.Parallel()

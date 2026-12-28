@@ -22,6 +22,9 @@ func (m *Manager) SetStopWaitCanceler(cancel func(context.Context, string) error
 
 func (m *Manager) onStopCommitted(ctx context.Context, target *Session, run *sessionStopRun) {
 	parent := target.Info()
+	if parent.StopCause != CauseNone {
+		run.cause = parent.StopCause
+	}
 	if parent.State != StateStopping || parent.StopCause == CauseNone ||
 		parent.StopCause == CauseShutdown || parent.StopCause == CauseProcessExited {
 		return
