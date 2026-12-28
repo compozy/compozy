@@ -6,6 +6,8 @@ import (
 	"fmt"
 	"strings"
 	"time"
+
+	"github.com/compozy/compozy/sdk/go/contracts"
 )
 
 const (
@@ -126,15 +128,43 @@ func (r *statusResult) applyStopCauses() {
 	}
 }
 
-// A successful request can join a concurrent operator stop. Reconcile the completed stop before
-// attributing it to a Swarm caller. The request itself neither proves the actor nor advances the sequence.
-func recordStopCaller(ctx context.Context, c call, a actor, stopped ...lifecycleMember) error {
+// Persist the request before contacting the host. Only a later host stop can confirm it.
+// A missing catalog or a journal failure must not prevent an emergency stop.
+func requestAttributedStop(
+	ctx context.Context, c call, a actor, m lifecycleMember, row contracts.AnnotatedSessionSummary, r stopMemberResult,
+) (stopMemberResult, error) {
+	if c.db.readOnly || row.ID == "" || row.Archived || row.State == activityStopped || row.State == stateStopping {
+		return requestMemberStop(ctx, c, m, r)
+	}
+	_, journalErr := c.db.ExecContext(ctx, `UPDATE members SET pending_stop_role = ?, pending_stop_after = ?
+		WHERE swarm_id = ? AND name = ? AND session_id = ? AND state = 'live' AND last_stop_seq <= ?`,
+		a.role, row.StopSeq, a.swarmID, m.name, m.sessionID, row.StopSeq)
+	if journalErr != nil {
+		journalErr = fmt.Errorf("swarm %s: journal stop of %s: %w", a.swarmID, m.name, journalErr)
+	}
+	result, err := requestMemberStop(ctx, c, m, r)
+	// A transport interruption leaves the outcome unknown. Keep the request for reconciliation.
+	if code, _ := hostError(err); journalErr == nil && !result.Stopped && (err == nil || code != "") {
+		_, clearErr := c.db.ExecContext(ctx, `UPDATE members SET pending_stop_role = NULL, pending_stop_after = NULL
+			WHERE swarm_id = ? AND name = ? AND session_id = ? AND pending_stop_after = ?`,
+			a.swarmID, m.name, m.sessionID, row.StopSeq)
+		if clearErr != nil {
+			return result, errors.Join(
+				err,
+				fmt.Errorf("swarm %s: discard refused stop of %s: %w", a.swarmID, m.name, clearErr),
+			)
+		}
+	}
+	return result, errors.Join(journalErr, err)
+}
+
+func refreshStoppedMembers(ctx context.Context, c call, id string, stopped ...lifecycleMember) error {
 	if len(stopped) == 0 {
 		return nil
 	}
-	catalog, err := annotatedSessions(ctx, c, a.swarmID)
+	catalog, err := annotatedSessions(ctx, c, id)
 	if err != nil {
-		return fmt.Errorf("swarm %s: read completed stops: %w", a.swarmID, err)
+		return fmt.Errorf("swarm %s: read completed stops: %w", id, err)
 	}
 	var result error
 	for _, m := range stopped {
@@ -142,12 +172,8 @@ func recordStopCaller(ctx context.Context, c call, a actor, stopped ...lifecycle
 		if !ok || row.Archived || row.State != activityStopped || row.StopSeq <= m.stopSeq {
 			continue
 		}
-		var caller string
-		if row.StoppedBy == "extension:"+Name {
-			caller = a.role
-		}
-		if err := reconcileMemberStop(ctx, c.db, a.swarmID, m.name, row, caller); err != nil {
-			result = errors.Join(result, fmt.Errorf("swarm %s: record stop of %s: %w", a.swarmID, m.name, err))
+		if err := saveMemberSnapshot(ctx, c.db, id, m.name, row); err != nil {
+			result = errors.Join(result, fmt.Errorf("swarm %s: record stop of %s: %w", id, m.name, err))
 		}
 	}
 	return result

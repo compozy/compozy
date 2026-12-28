@@ -75,19 +75,25 @@ func (p *provider) recoverStart(
 		return nil
 	}
 	defer unlock()
-	var current string
-	err := c.db.QueryRowContext(ctx, "SELECT state FROM swarms WHERE id = ?", s.id).Scan(&current)
+	var current, landing string
+	err := c.db.QueryRowContext(ctx, "SELECT state, landing_worktree_id FROM swarms WHERE id = ?", s.id).
+		Scan(&current, &landing)
 	if errors.Is(err, sql.ErrNoRows) || (err == nil && current != stateStarting) {
 		return nil
 	}
 	if err != nil {
 		return err
 	}
-	if row.ID == "" || row.Annotation.Key != s.id || row.Annotation.Kind != roleLead {
-		if now.Sub(s.createdAt) >= addTimeout {
-			_, err := c.db.ExecContext(ctx, "DELETE FROM swarms WHERE id = ? AND state = 'starting'", s.id)
-			return err
-		}
+	annotated := row.ID != "" && isSwarmLead(s.id, row.Annotation)
+	if !annotated && now.Sub(s.createdAt) >= addTimeout {
+		_, err := c.db.ExecContext(ctx, "DELETE FROM swarms WHERE id = ? AND state = 'starting'", s.id)
+		return err
+	}
+	// Only a lead invocation can validate a managed landing. Resume it through start.
+	if landing != "" {
+		return nil
+	}
+	if !annotated {
 		if row.Archived {
 			return nil
 		}

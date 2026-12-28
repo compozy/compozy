@@ -20,7 +20,7 @@ check which method was used, see
 
 Pass `landing_worktree_id` to `ext__swarm__start` to integrate work outside the lead's checkout.
 Select a ready managed worktree in the same workspace and profile. Use one that no extension owns.
-The start result and status identify this worktree, including after a restart.
+The start result and status identify this worktree, including after a restart. If startup stops before completion, retry `start` from the same lead. The host checks the saved worktree again.
 Direct members use its current commit for `own` and its checkout for `shared`.
 Retirement checks the merge there. Helpers still use their parent's checkout.
 Omit the field to use the lead's checkout.

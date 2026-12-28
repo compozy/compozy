@@ -28,7 +28,7 @@ func TestLifecycle(t *testing.T) {
 	)
 	t.Run("Should stop all live members regardless of turn activity or pending requests", func(t *testing.T) {
 		t.Parallel()
-		c, _, _ := messageFixture(t, "idle", "starting", "failed", "waiting", "stopped")
+		c, id, _ := messageFixture(t, "idle", "starting", "failed", "waiting", "stopped")
 		catalog := map[string]contracts.AnnotatedSessionSummary{}
 		var members []lifecycleMember
 		for _, name := range []string{"idle", "starting", "failed", "waiting", "stopped"} {
@@ -47,7 +47,14 @@ func TestLifecycle(t *testing.T) {
 			}
 			catalog[id] = row
 		}
-		got, err := stopCatalogMembers(t.Context(), c, stopResult{}, members, catalog)
+		got, err := stopCatalogMembers(
+			t.Context(),
+			c,
+			actor{swarmID: id, role: roleLead},
+			stopResult{},
+			members,
+			catalog,
+		)
 		if err != nil || !slices.Equal(got.Stopped, []string{"idle", "starting", "failed", "waiting"}) {
 			t.Fatal(got, err)
 		}

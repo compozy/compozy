@@ -1537,16 +1537,25 @@ func TestHostAPIIntegrationExtensionWorktreeFacts(t *testing.T) {
 		}
 		landing := create("integration", "")
 		item := create("builder", "checkout-provider")
-		git(item.Path, "commit", "--allow-empty", "-m", "slice")
+		// Keep this branch at the landing HEAD so ancestry cannot cause the refusal.
 		git(item.Path, "push", "origin", "HEAD:refs/heads/"+item.Branch)
 		target := extensioncontract.WorktreesRemoveParams{
 			WorkspaceID: env.workspaceID,
 			WorktreeID:  item.ID,
 			LandedIn:    &extensioncontract.WorktreeLandedIn{WorktreeID: landing.ID},
 		}
-		assertWorktreeRefusal(t, env, target, "worktree_unmerged")
-		git(landing.Path, "merge", "--no-ff", "-m", "merge slice", item.Branch)
-		value, err := env.call(t, "checkout-provider", "worktrees/remove", target)
+		_, err := env.call(t, "checkout-provider", "worktrees/remove", target)
+		assertRPCErrorCode(t, err, HostAPIInvalidParamsCode)
+
+		env.grant("swarm", []string{"worktrees/remove"}, []string{"session.write"})
+		builder := create("swarm-builder", "swarm")
+		git(builder.Path, "commit", "--allow-empty", "-m", "swarm slice")
+		git(builder.Path, "push", "origin", "HEAD:refs/heads/"+builder.Branch)
+		target.WorktreeID = builder.ID
+		_, err = env.call(t, "swarm", "worktrees/remove", target)
+		assertPromptHostError(t, err, HostAPIInvalidParamsCode, "worktree_unmerged")
+		git(landing.Path, "merge", "--no-ff", "-m", "merge slice", builder.Branch)
+		value, err := env.call(t, "swarm", "worktrees/remove", target)
 		if err != nil || value != (extensioncontract.WorktreesRemoveResult{Removed: true}) {
 			t.Fatalf("remove integrated checkout = %+v, %v", value, err)
 		}

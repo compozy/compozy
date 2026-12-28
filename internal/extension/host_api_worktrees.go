@@ -85,6 +85,9 @@ func (h *HostAPIHandler) handleWorktreesRemove(ctx context.Context, raw json.Raw
 	if params.LandedIn != nil {
 		landedIn = strings.TrimSpace(params.LandedIn.SessionID)
 		if id := strings.TrimSpace(params.LandedIn.WorktreeID); id != "" && landedIn == "" {
+			if hostAPIExtensionNameFromContext(ctx) != "swarm" {
+				return nil, invalidParamsRPCError(errors.New("only Swarm can specify landed_in.worktree_id"))
+			}
 			landedIn = worktree.LandingWorktreePrefix + id
 		} else if landedIn == "" || id != "" || strings.HasPrefix(landedIn, worktree.LandingWorktreePrefix) {
 			return nil, invalidParamsRPCError(errors.New("provide one landing session or worktree"))

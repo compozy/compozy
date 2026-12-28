@@ -60,14 +60,17 @@ func (p *provider) start(ctx context.Context, c call, in startInput) (startResul
 		return startResult{}, err
 	}
 	defer unlock()
-	if in.LandingWorktreeID != "" {
-		saved, readErr := existingStart(ctx, c.db, c, in)
-		if readErr == nil && saved.State != stateStarting {
+	saved, readErr := existingStart(ctx, c.db, c, in)
+	if readErr == nil {
+		if saved.State != stateStarting {
 			return saved.startResult, nil
 		}
-		if readErr != nil && !errors.Is(readErr, sql.ErrNoRows) {
-			return startResult{}, readErr
-		}
+		// A retry cannot change the checkout of a reserved start.
+		in.LandingWorktreeID = saved.LandingWorktreeID
+	} else if !errors.Is(readErr, sql.ErrNoRows) {
+		return startResult{}, readErr
+	}
+	if in.LandingWorktreeID != "" {
 		var facts contracts.WorktreesGetResult
 		if err := c.host.Request(
 			ctx,

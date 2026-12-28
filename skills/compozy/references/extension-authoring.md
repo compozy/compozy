@@ -216,7 +216,7 @@ Add `turns: [{ session_id, turn_ids }]`, with at most 200 turn IDs, to get
 Swarm can validate a managed integration checkout with `worktrees/get` and the active `landing_invocation_id`.
 It can pass `landing_worktree_id` to `sessions/children/create` alone for shared work or with `worktree.base` set to `caller_head` for an isolated copy.
 The host checks the workspace, profile, state and repository. This grants no ownership.
-For guarded removal, `landed_in` accepts either `session_id` or `worktree_id`. The extension must still own the source.
+For guarded removal, use `landed_in.session_id`. Only Swarm can use `landed_in.worktree_id`. The extension must own the source.
 
 Use `worktrees/get` with `session.read` to inspect a working copy your extension created.
 Use `worktrees/remove` with `session.write` for guarded removal, and pass

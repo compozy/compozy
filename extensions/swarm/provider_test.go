@@ -489,6 +489,55 @@ func TestStart(t *testing.T) {
 		}
 	})
 	t.Run("Should repair a restart before and after lead annotation", testStartRepair)
+	t.Run("Should validate the reserved landing after an interrupted start", func(t *testing.T) {
+		t.Parallel()
+		p, c, h := newTestSwarm(t)
+		ctx := t.Context()
+		const landing = "wt-integration"
+		available := true
+		h.onRequest = func(method sdk.HostAPIMethod, args, out any) (bool, error) {
+			if method != sdk.HostAPIMethodWorktreesGet {
+				return false, nil
+			}
+			id := args.(contracts.WorktreesGetParams).WorktreeID
+			if id != landing {
+				t.Fatalf("retry selected %s instead of %s", id, landing)
+			}
+			if !available {
+				return true, hostFailure(codeWorktreeNotFound, "")
+			}
+			out.(*contracts.WorktreesGetResult).ID = id
+			return true, nil
+		}
+		in := startInput{Objective: "Build invoices", RequestID: "spec", LandingWorktreeID: landing}
+		h.annotateErr = errInterrupted
+		if _, err := p.start(ctx, c, in); !errors.Is(err, errInterrupted) {
+			t.Fatalf("start = %v", err)
+		}
+		h.annotateErr, available = nil, false
+		saved, err := existingStart(ctx, c.db, c, in)
+		if err != nil || saved.State != stateStarting {
+			t.Fatalf("reservation = %+v, %v", saved, err)
+		}
+		check := swarmCheck{id: saved.SwarmID, lead: c.caller.SessionID}
+		if err := p.recoverStart(ctx, c, check, contracts.AnnotatedSessionSummary{}, check.createdAt); err != nil {
+			t.Fatal(err)
+		}
+		for _, retry := range []string{"", "wt-alternate", landing} {
+			in.LandingWorktreeID = retry
+			_, err := freshProvider().start(ctx, c, in)
+			if code, _ := hostError(err); code != codeWorktreeNotFound || len(h.annotations) != 0 {
+				t.Fatalf("retry with %q = %v, annotations = %+v", retry, err, h.annotations)
+			}
+		}
+		available = true
+		in.LandingWorktreeID = ""
+		resumed, err := freshProvider().start(ctx, c, in)
+		if err != nil || resumed.SwarmID != saved.SwarmID ||
+			resumed.LandingWorktreeID != landing || resumed.State != stateOpen {
+			t.Fatalf("resumed = %+v, %v", resumed, err)
+		}
+	})
 }
 
 func testStartRepair(t *testing.T) {

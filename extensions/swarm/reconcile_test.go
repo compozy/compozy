@@ -84,18 +84,28 @@ func TestReconcileSwarm(t *testing.T) {
 		completed := member
 		completed.State, completed.Activity = activityStopped, activityStopped
 		completed.StoppedBy, completed.StopSeq = "extension:swarm", 2
-		setReconcileCatalog(t, host, completed)
-		if err := recordStopCaller(
-			ctx,
-			c,
-			actor{swarmID: id, role: roleOperator},
-			lifecycleMember{name: "api", sessionID: member.ID, stopSeq: 0},
-		); err != nil {
+		setReconcileCatalog(t, host, member)
+		host.onRequest = func(method sdk.HostAPIMethod, _, _ any) (bool, error) {
+			if method == sdk.HostAPIMethodSessionsStop {
+				host.onList = func(contracts.SessionsListParams) (contracts.SessionsAnnotatedListResult, error) {
+					return contracts.SessionsAnnotatedListResult{}, errInterrupted
+				}
+				return true, nil
+			}
+			return false, nil
+		}
+		operator := c
+		operator.caller, operator.subject = sdk.ToolCaller{Kind: callerHuman}, "sess-lead"
+		result, err := stopMember(ctx, operator, memberInput{Name: "api"})
+		if !result.Stopped || !errors.Is(err, errInterrupted) {
+			t.Fatalf("stop with interrupted catalog = %+v, %v", result, err)
+		}
+		save()
+		if err := saveMemberSnapshot(ctx, c.db, id, "api", completed); err != nil {
 			t.Fatal(err)
 		}
 		save()
-		member.State = activityStopped
-		member.Activity, member.StoppedBy, member.StopSeq = activityStopped, "extension:swarm", 2
+		member = completed
 		save()
 		if number(t, c.db, "SELECT COUNT(*) FROM members WHERE name='api' AND stopped_by='operator'") != 1 {
 			t.Fatal("late work cleared the stop caller")
@@ -117,15 +127,19 @@ func TestReconcileSwarm(t *testing.T) {
 		if number(t, c.db, "SELECT COUNT(*) FROM messages WHERE text LIKE 'api is stopped.%'") != 2 {
 			t.Fatal("missed a new stop")
 		}
+		member.State, member.Activity = "active", activityWorking
+		setReconcileCatalog(t, host, member)
+		member.State, member.Activity = activityStopped, activityStopped
 		member.StoppedBy = stopActorHuman
 		member.StopSeq++
-		setReconcileCatalog(t, host, member)
-		if err := recordStopCaller(
-			ctx,
-			c,
-			actor{swarmID: id, role: roleLead},
-			lifecycleMember{name: "api", sessionID: member.ID, stopSeq: 4},
-		); err != nil {
+		host.onRequest = func(method sdk.HostAPIMethod, _, _ any) (bool, error) {
+			if method == sdk.HostAPIMethodSessionsStop {
+				setReconcileCatalog(t, host, member)
+				return true, nil
+			}
+			return false, nil
+		}
+		if _, err := stopMember(ctx, c, memberInput{Name: "api"}); err != nil {
 			t.Fatal(err)
 		}
 		save()

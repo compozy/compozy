@@ -332,12 +332,6 @@ func reconcileKeptWorktrees(
 func saveMemberSnapshot(
 	ctx context.Context, db *swarmStore, id, name string, row contracts.AnnotatedSessionSummary,
 ) error {
-	return reconcileMemberStop(ctx, db, id, name, row, "")
-}
-
-func reconcileMemberStop(
-	ctx context.Context, db *swarmStore, id, name string, row contracts.AnnotatedSessionSummary, caller string,
-) error {
 	return db.write(ctx, func(tx *sql.Tx) error {
 		var previous, previousError, kind string
 		var seenStop int64
@@ -350,7 +344,7 @@ func reconcileMemberStop(
 		if err != nil {
 			return err
 		}
-		if err := writeMemberSnapshot(ctx, tx, id, name, row, caller); err != nil {
+		if err := writeMemberSnapshot(ctx, tx, id, name, row); err != nil {
 			return err
 		}
 		if kind == roleLead {
@@ -394,7 +388,7 @@ func memberInterrupted(row contracts.AnnotatedSessionSummary, previous, previous
 }
 
 func writeMemberSnapshot(
-	ctx context.Context, tx *sql.Tx, id, name string, row contracts.AnnotatedSessionSummary, caller string,
+	ctx context.Context, tx *sql.Tx, id, name string, row contracts.AnnotatedSessionSummary,
 ) error {
 	_, err := tx.ExecContext(
 		ctx,
@@ -402,7 +396,10 @@ func writeMemberSnapshot(
 		last_provider_error = NULLIF(?, ''), operator_stopped = operator_stopped OR (? > last_stop_seq AND ?),
 		attention_seen = ?, attention_acknowledged = ?,
 		last_stop_seq = ?, latest_turn_id = NULLIF(?, ''),
-		stopped_by = COALESCE(NULLIF(?, ''), CASE WHEN ? OR ? > last_stop_seq THEN NULL ELSE stopped_by END)
+		stopped_by = CASE WHEN ? AND ? > pending_stop_after THEN pending_stop_role
+			WHEN ? OR ? > last_stop_seq THEN NULL ELSE stopped_by END,
+		pending_stop_role = CASE WHEN ? > pending_stop_after THEN NULL ELSE pending_stop_role END,
+		pending_stop_after = CASE WHEN ? > pending_stop_after THEN NULL ELSE pending_stop_after END
 		WHERE swarm_id = ? AND name = ? AND session_id = ?`,
 		activity(row),
 		row.Pending.Questions,
@@ -415,7 +412,8 @@ func writeMemberSnapshot(
 		row.AttentionAcknowledged,
 		row.StopSeq,
 		sessionTurnID(row),
-		caller, row.Activity == activityWorking, row.StopSeq,
+		row.State == activityStopped && row.StoppedBy == "extension:"+Name, row.StopSeq,
+		row.Activity == activityWorking, row.StopSeq, row.StopSeq, row.StopSeq,
 		id, name, row.ID,
 	)
 	return err

@@ -40,6 +40,6 @@ func stopReadOnlySwarm(ctx context.Context, c call, in controlInput) (stopResult
 		}
 	}
 	slices.SortFunc(members, func(a, b lifecycleMember) int { return cmp.Compare(a.name, b.name) })
-	return stopCatalogMembers(ctx, c, stopResult{State: stateReadOnly, ReadOnly: true, Stopped: []string{},
+	return stopCatalogMembers(ctx, c, actor{}, stopResult{State: stateReadOnly, ReadOnly: true, Stopped: []string{},
 		Warnings: []string{readOnlySwarmNotice}}, members, catalog)
 }
