@@ -94,6 +94,8 @@ func TestScanSessionInfoReadsStopFields(t *testing.T) {
 			3,
 			2,
 			1,
+			9,
+			8,
 			7,
 			6,
 			5,
@@ -210,6 +212,9 @@ func TestScanSessionInfoReadsStopFields(t *testing.T) {
 		}
 		if got, want := attention.PendingClarifyCount, 1; got != want {
 			t.Fatalf("info.PendingClarifyCount = %d, want %d", got, want)
+		}
+		if attention.BlockerRevision != 9 || attention.BlockerAckRevision != 8 {
+			t.Fatalf("blocker revisions = %d/%d, want 9/8", attention.BlockerRevision, attention.BlockerAckRevision)
 		}
 		if got, want := attention.AttentionRevision, int64(7); got != want {
 			t.Fatalf("info.AttentionRevision = %d, want %d", got, want)
@@ -501,6 +506,8 @@ func TestScanSessionInfoRejectsStallStateWithoutReason(t *testing.T) {
 			'',
 			'',
 			NULL,
+			0,
+			0,
 			0,
 			0,
 			0,
