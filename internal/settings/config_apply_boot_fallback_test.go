@@ -233,7 +233,7 @@ func TestProfileReadKeepsGlobalFallbackUntilInvalidLayerRecovers(t *testing.T) {
 			t.Fatal(err)
 		}
 		t.Cleanup(func() {
-			if err := db.Close(t.Context()); err != nil {
+			if err := db.Close(context.Background()); err != nil {
 				t.Error(err)
 			}
 		})
@@ -361,7 +361,7 @@ func TestRecoveredProfileRejectsDisablingItsDefaultProvider(t *testing.T) {
 			t.Fatal(err)
 		}
 		t.Cleanup(func() {
-			if err := db.Close(t.Context()); err != nil {
+			if err := db.Close(context.Background()); err != nil {
 				t.Error(err)
 			}
 		})

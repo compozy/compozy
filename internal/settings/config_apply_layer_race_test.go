@@ -157,7 +157,7 @@ disabled_skills = ["profile-skill"]
 			t.Fatal(err)
 		}
 		t.Cleanup(func() {
-			if err := db.Close(t.Context()); err != nil {
+			if err := db.Close(context.Background()); err != nil {
 				t.Error(err)
 			}
 		})
