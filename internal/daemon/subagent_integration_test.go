@@ -1372,9 +1372,10 @@ func TestSubagentWaitDaemonIntegration(t *testing.T) {
 	}
 }
 
-// IT-008/IT-014: a real recursive ACP tree stops synchronously depth first and disposes its deliveries.
+// IT-008/IT-014: a parent stop reaches a real recursive ACP tree and disposes its deliveries.
+// It does not wait for the delegates: each stop starts the next level.
 func TestSubagentStopDaemonIntegration(t *testing.T) {
-	t.Run("Should synchronously stop the delegated tree", func(t *testing.T) {
+	t.Run("Should stop the delegated tree after the parent stop", func(t *testing.T) {
 		d, manager, workspace := newSubagentDaemonIntegration(t)
 		parent, caller := startSubagentIntegrationParent(t, manager, workspace)
 		child, err := d.SubagentService().
@@ -1401,10 +1402,10 @@ func TestSubagentStopDaemonIntegration(t *testing.T) {
 			t.Fatal(err)
 		}
 		for _, row := range []session.Subagent{child, grandchild} {
-			info, err := manager.Status(t.Context(), *row.ChildSessionID)
-			if err != nil || info.State != session.StateStopped {
-				t.Fatal(info, err)
-			}
+			waitForRuntimeCondition(t, row.Title+" stopped", 20*time.Second, func() bool {
+				info, err := manager.Status(t.Context(), *row.ChildSessionID)
+				return err == nil && info.State == session.StateStopped
+			})
 			current, err := d.SubagentService().Get(t.Context(), workspace, row.ID)
 			if err != nil || current.Status != "canceled" || current.Delivery != "disposed" ||
 				current.WakeMessageID != nil {
