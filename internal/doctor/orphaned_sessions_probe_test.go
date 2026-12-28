@@ -30,6 +30,8 @@ func TestOrphanedSessionsProbeReportsRetainedRows(t *testing.T) {
 			ProfileID: "profile-budget", UpdatedAt: time.Date(2026, 12, 8, 0, 0, 0, 0, time.UTC)},
 		{ID: "sess-main", Reason: "instance_main", WorkspaceID: "ws-main",
 			ProfileID: "profile-main"},
+		{ID: "sess-side-host", Reason: "side_chats", WorkspaceID: "ws-side",
+			ProfileID: "profile-side"},
 	}
 	probe := &OrphanedSessionsProbe{Source: orphanedSessionStub{rows: rows}}
 	items, err := probe.Run(t.Context(), &ProbeEnv{})

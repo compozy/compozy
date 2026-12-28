@@ -1,6 +1,7 @@
 package session
 
 import (
+	"bytes"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
@@ -296,7 +297,7 @@ func (m *Manager) exportSubagentResultsBeforeDelete(ctx context.Context, info *I
 		Type: eventspkg.SessionSubagentsExported, AgentName: info.AgentName,
 		Outcome:   string(eventspkg.OutcomeFor(eventspkg.SessionSubagentsExported)),
 		Summary:   fmt.Sprintf("%d subagent results preserved before session deletion", len(items)),
-		Timestamp: m.now(), ProfileID: strings.TrimSpace(info.ProfileID),
+		Timestamp: subagentResultsExportTimestamp(rows), ProfileID: strings.TrimSpace(info.ProfileID),
 		WorkspaceID: info.WorkspaceID,
 	}
 	if summary.ProfileID == "" {
@@ -306,9 +307,58 @@ func (m *Manager) exportSubagentResultsBeforeDelete(ctx context.Context, info *I
 	writeCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), sessionSubagentExportWriteTimeout)
 	defer cancel()
 	if err := m.eventLedger.WriteEventSummary(writeCtx, summary); err != nil {
+		if identical, verifyErr := m.hasIdenticalSubagentExport(writeCtx, summary); verifyErr == nil && identical {
+			return nil
+		}
 		return fmt.Errorf("session: export subagent results for %q: %w", info.ID, err)
 	}
 	return nil
+}
+
+func subagentResultsExportTimestamp(rows []store.SessionSubagent) time.Time {
+	timestamp := time.Unix(0, 0).UTC()
+	for i := range rows {
+		if rows[i].Result == nil && rows[i].Error == nil {
+			continue
+		}
+		if rows[i].UpdatedAt.After(timestamp) {
+			timestamp = rows[i].UpdatedAt
+		}
+	}
+	return timestamp
+}
+
+func (m *Manager) hasIdenticalSubagentExport(
+	ctx context.Context,
+	expected store.EventSummary,
+) (bool, error) {
+	query := store.EventSummaryQuery{
+		ReadScope:   store.ReadScope{AllProfiles: true},
+		WorkspaceID: expected.WorkspaceID,
+		Type:        expected.Type,
+		Limit:       100,
+	}
+	for {
+		rows, err := m.eventLedger.ListEventSummaries(ctx, query)
+		if err != nil {
+			return false, err
+		}
+		for i := range rows {
+			if rows[i].ID != expected.ID {
+				continue
+			}
+			return rows[i].ProfileID == expected.ProfileID &&
+				rows[i].WorkspaceID == expected.WorkspaceID &&
+				rows[i].AgentName == expected.AgentName &&
+				rows[i].Outcome == expected.Outcome &&
+				rows[i].Summary == expected.Summary &&
+				bytes.Equal(rows[i].ContentValue(), expected.ContentValue()), nil
+		}
+		if len(rows) < query.Limit {
+			return false, nil
+		}
+		query.AfterSequence = rows[len(rows)-1].Sequence
+	}
 }
 
 func subagentResultsExportID(content []byte) string {

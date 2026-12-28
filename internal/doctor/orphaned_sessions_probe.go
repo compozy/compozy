@@ -83,6 +83,10 @@ func orphanedSessionDiagnosticText(reason string) (string, string) {
 		return "Orphaned instance main session retained",
 			"The session folder is gone but the row is the main session of a live agent instance. " +
 				"Rotate or archive the instance before removing it."
+	case "side_chats":
+		return "Orphaned parent retained for side chats",
+			"The session folder is gone, but retained side chats still reference this session. " +
+				"Keep the parent row so those chats remain discoverable; close or remove the side chats first."
 	default:
 		return "Orphaned session cleanup pending",
 			fmt.Sprintf("The session folder is gone and the row is still waiting for the daemon boot "+

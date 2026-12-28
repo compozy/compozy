@@ -13,7 +13,7 @@ function childAction(child: MoveChild, locale: Locale) {
     case "subagent":
       return m.session_moves_stop_subagent({}, { locale });
     case "session":
-      return child.unverified
+      return child.orphaned
         ? m.session_moves_remove_orphaned_session({}, { locale })
         : m.session_moves_stop_session({}, { locale });
   }
@@ -88,7 +88,7 @@ export function SessionMoveChildrenView({
         const confirm = confirming === key;
         const confirmation = side
           ? m.session_moves_stop_and_close({}, { locale })
-          : child.kind === "session" && child.unverified
+          : child.kind === "session" && child.orphaned
             ? m.session_moves_confirm_remove_orphaned_session({}, { locale })
             : m.session_moves_confirm_stop({}, { locale });
         return (

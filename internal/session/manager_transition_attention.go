@@ -12,6 +12,9 @@ func (m *Manager) durableSessionInfoForLifecycleTransition(
 	ctx context.Context,
 	sessionID string,
 ) (*Info, error) {
+	if m == nil || m.sessionCatalog == nil {
+		return nil, fmt.Errorf("session: read lifecycle attention snapshot: %w", ErrSessionNotFound)
+	}
 	rows, err := m.sessionCatalog.ListSessions(ctx, store.SessionListQuery{
 		ReadScope: store.ReadScope{AllProfiles: true},
 		ID:        strings.TrimSpace(sessionID),

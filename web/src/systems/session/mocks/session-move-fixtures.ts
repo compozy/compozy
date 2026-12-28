@@ -481,6 +481,18 @@ export const MOVE_BLOCKING_CHILDREN: readonly MoveChild[] = [
     subagentId: "sub-review",
     title: "Review checkout changes",
   },
-  { kind: "session", id: "child-tests", title: "Run checkout tests", unverified: false },
-  { kind: "session", id: "nested-retry", title: "Verify the payment callback", unverified: true },
+  {
+    kind: "session",
+    id: "child-tests",
+    title: "Run checkout tests",
+    unverified: false,
+    orphaned: false,
+  },
+  {
+    kind: "session",
+    id: "nested-retry",
+    title: "Verify the payment callback",
+    unverified: true,
+    orphaned: false,
+  },
 ];

@@ -42,6 +42,7 @@ function blockingSessions(
       id: child.id,
       title: child.name || child.id,
       unverified,
+      orphaned: child.state === "orphaned",
     });
   }
   // Direct delegations have their own cancellation protocol. A failed stop needs
@@ -106,7 +107,7 @@ export function useSessionMoveChildren(
         await archiveSession(workspace, child.id, profile, undefined, true, undefined, computerId);
       } else if (child.kind === "subagent") {
         await cancelSubagent(workspace, child.subagentId, profile, "", computerId);
-      } else if (child.unverified) {
+      } else if (child.orphaned) {
         await deleteSession(workspace, child.id, profile, undefined, undefined, computerId);
       } else {
         const result = await stopSession(workspace, child.id, profile, { wait: true }, computerId);
@@ -121,6 +122,9 @@ export function useSessionMoveChildren(
       await Promise.all([
         client.invalidateQueries({ queryKey: tree.queryKey }),
         client.invalidateQueries({ queryKey: keys.detail(workspace, child.id) }),
+        error || child.kind !== "session" || !child.orphaned
+          ? undefined
+          : client.removeQueries({ queryKey: keys.byIdRoot(child.id) }),
         child.kind === "side"
           ? client.invalidateQueries({
               predicate: query => isSessionSidesQuery(query.queryKey, child.parentId, computerId),
