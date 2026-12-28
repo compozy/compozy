@@ -516,7 +516,8 @@ func TestHostAPIIntegrationChildWorktreeProvisioning(t *testing.T) {
 		second := mustCreateHostTestChild(t, env, ctx, params)
 		want := *first.Worktree
 		want.Branch = "topic"
-		if !second.Created || second.SessionID == first.SessionID || second.Worktree == nil || *second.Worktree != want {
+		if !second.Created || second.SessionID == first.SessionID || second.Worktree == nil ||
+			*second.Worktree != want {
 			t.Fatalf("bound child = %+v, checkout = %+v", second, second.Worktree)
 		}
 		info, err := env.sessions.Status(ctx, second.SessionID)
@@ -541,7 +542,8 @@ func TestHostAPIIntegrationChildWorktreeProvisioning(t *testing.T) {
 			t.Fatal(err)
 		}
 		replay := mustCreateHostTestChild(t, env, ctx, params)
-		if replay.Created || replay.SessionID != second.SessionID || replay.Worktree == nil || *replay.Worktree != want {
+		if replay.Created || replay.SessionID != second.SessionID || replay.Worktree == nil ||
+			*replay.Worktree != want {
 			t.Fatalf("replayed child = %+v, checkout = %+v", replay, replay.Worktree)
 		}
 		params.WorktreeID = "wt-other"
