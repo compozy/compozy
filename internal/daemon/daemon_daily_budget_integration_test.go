@@ -25,6 +25,7 @@ import (
 	"github.com/compozy/compozy/internal/store"
 	"github.com/compozy/compozy/internal/store/globaldb"
 	"github.com/compozy/compozy/internal/testutil/acpmock"
+	workspacepkg "github.com/compozy/compozy/internal/workspace"
 )
 
 func TestDaemonDailyBudgetRealDriverJourney(t *testing.T) {
@@ -39,6 +40,7 @@ func TestDaemonDailyBudgetRealDriverJourney(t *testing.T) {
 		realUDS := dailyBudgetUnixSocketAvailable(t, cfg.Daemon.Socket)
 		cfg.Defaults.Provider = acpmock.ProviderName
 		cfg.Providers[acpmock.ProviderName] = acpmock.ProviderConfig(driver)
+		const globalCap = 20_000_000
 		fixture := acpmock.Fixture{Version: acpmock.FixtureVersion, Agents: []acpmock.AgentFixture{{
 			Name: "budget", Provider: acpmock.ProviderName, Permissions: "approve-all",
 			Turns: []acpmock.TurnFixture{
@@ -48,6 +50,9 @@ func TestDaemonDailyBudgetRealDriverJourney(t *testing.T) {
 				{Match: acpmock.TurnMatch{UserTextContains: "second budget turn"},
 					Steps: []acpmock.Step{{Kind: acpmock.StepKindAssistant, Text: "second done"}},
 					Usage: &acpmock.TurnUsage{InputTokens: 14, OutputTokens: 6}},
+				{Match: acpmock.TurnMatch{UserTextContains: "global budget turn"},
+					Steps: []acpmock.Step{{Kind: acpmock.StepKindAssistant, Text: "global done"}},
+					Usage: &acpmock.TurnUsage{InputTokens: globalCap}},
 				{Match: acpmock.TurnMatch{UserTextContains: "isolated profile turn"},
 					Steps: []acpmock.Step{{Kind: acpmock.StepKindAssistant, Text: "isolated done without usage"}}},
 				{Match: acpmock.TurnMatch{UserTextContains: "after rollover"},
@@ -190,6 +195,39 @@ func TestDaemonDailyBudgetRealDriverJourney(t *testing.T) {
 		}
 		assertDailyBudgetPublicPause(t, d, instancePath, realUDS)
 
+		global, _, err := db.Instances().AdmitCreate(ctx, agentinstance.Instance{
+			ProfileID: instance.ProfileID, AgentName: instance.AgentName,
+			CreatedByKind: "human", PermissionCeiling: "{}",
+		}, 10)
+		if err != nil {
+			t.Fatal(err)
+		}
+		globalMain, err := d.sessions.Create(ctx, new(session.CreateOpts{
+			InstanceID: global.ID,
+			ProfileID:  global.ProfileID,
+			AgentName:  global.AgentName,
+			Scope:      workspacepkg.ScopeUser,
+		}))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := db.Instances().BindMain(ctx, global.ID, globalMain.ID); err != nil {
+			t.Fatal(err)
+		}
+		globalPath := "/api/agent-instances/" + global.ID
+		status, raw = instanceIntegrationHTTP(t, d, http.MethodPatch, globalPath,
+			[]byte(`{"daily_budget":{"tokens":20000000,"usd":null}}`), nil)
+		assertDailyBudgetPublicStatus(t, "Global PATCH", status, raw, globalCap, 0, "")
+		prompt(globalMain.ID, "global budget turn")
+		if _, err := d.sessions.Prompt(ctx, globalMain.ID, "must be denied at the Global cap"); !errors.Is(
+			err, store.ErrDailyBudgetTurnBlocked,
+		) {
+			t.Fatalf("Global turn at the token cap: %v", err)
+		}
+		status, raw = instanceIntegrationHTTP(t, d, http.MethodGet, globalPath, nil, nil)
+		assertDailyBudgetPublicStatus(t, "Global GET", status, raw, globalCap, globalCap, "daily_budget")
+		assertDailyBudgetPublicPause(t, d, instancePath, realUDS)
+
 		profiles, err := profilepkg.NewManager(profilepkg.WithStore(db), profilepkg.WithHomePaths(home))
 		if err != nil {
 			t.Fatal(err)
@@ -250,6 +288,8 @@ func TestDaemonDailyBudgetRealDriverJourney(t *testing.T) {
 			t.Fatalf("restart pause=%+v err=%v", paused, err)
 		}
 		assertReceipts(2) // boot replay must never count completed turns twice
+		status, raw = instanceIntegrationHTTP(t, d, http.MethodGet, globalPath, nil, nil)
+		assertDailyBudgetPublicStatus(t, "Global GET after restart", status, raw, globalCap, globalCap, "daily_budget")
 		var peerReceipts int
 		if err := db.DB().QueryRowContext(ctx,
 			`SELECT count(*) FROM token_usage_receipts WHERE instance_id=?`, other.ID).
@@ -277,6 +317,8 @@ func TestDaemonDailyBudgetRealDriverJourney(t *testing.T) {
 		if status != http.StatusOK {
 			t.Fatalf("next-day operator resume over HTTP = %d %s", status, raw)
 		}
+		status, raw = instanceIntegrationHTTP(t, d, http.MethodPost, globalPath+"/resume", nil, nil)
+		assertDailyBudgetPublicStatus(t, "Global resume after rollover", status, raw, globalCap, 0, "")
 		newUsage, err := db.Instances().ReadDailyBudgetUsage(ctx, instance.ID, time.Unix(clock.Load(), 0))
 		if err != nil || newUsage.Tokens != 0 {
 			t.Fatalf("next-day usage=%+v err=%v, want fresh window", newUsage, err)
@@ -313,24 +355,30 @@ func dailyBudgetUnixSocketAvailable(t *testing.T, path string) bool {
 func assertDailyBudgetPublicPause(t *testing.T, d *Daemon, path string, realUDS bool) {
 	t.Helper()
 	status, raw := instanceIntegrationHTTP(t, d, http.MethodGet, path, nil, nil)
-	assertDailyBudgetPublicPayload(t, "HTTP", status, raw)
+	assertDailyBudgetPublicStatus(t, "HTTP", status, raw, 100, 105, "daily_budget")
 	if realUDS {
 		client := daemonIntegrationUDSClient(d.homePaths.DaemonSocket)
 		defer client.CloseIdleConnections()
 		response := daemonIntegrationRequest(t, client, http.MethodGet, "http://unix"+path, "", nil)
-		assertDailyBudgetPublicPayload(t, "UDS", response.StatusCode, daemonIntegrationReadBody(t, response))
+		assertDailyBudgetPublicStatus(t, "UDS", response.StatusCode, daemonIntegrationReadBody(t, response),
+			100, 105, "daily_budget")
 	}
 }
 
-func assertDailyBudgetPublicPayload(t *testing.T, transport string, status int, raw []byte) {
+func assertDailyBudgetPublicStatus(
+	t *testing.T, operation string, status int, raw []byte, cap, tokens int64, pauseReason string,
+) {
 	t.Helper()
 	var payload contract.AgentInstanceResponse
 	if err := json.Unmarshal(raw, &payload); err != nil {
-		t.Fatalf("%s status payload=%s error=%v", transport, raw, err)
+		t.Fatalf("%s status payload=%s error=%v", operation, raw, err)
 	}
+	limits := payload.Instance.DailyBudget
 	usage := payload.Instance.DailyBudgetUsage
-	if status != http.StatusOK || payload.Instance.PauseReason != "daily_budget" ||
-		usage == nil || usage.Tokens != 105 {
-		t.Fatalf("%s status = %d %s, want daily budget pause with 105 confirmed tokens", transport, status, raw)
+	if status != http.StatusOK || payload.Instance.PauseReason != pauseReason ||
+		limits == nil || limits.Tokens == nil || *limits.Tokens != cap || limits.USD != nil ||
+		usage == nil || usage.Tokens != tokens {
+		t.Fatalf("%s = %d %s, want cap %d, USD off, %d tokens and pause reason %q",
+			operation, status, raw, cap, tokens, pauseReason)
 	}
 }

@@ -123,6 +123,14 @@ func (entry *SessionInfo) catalogOwner(target string) SessionOwner {
 	return owner
 }
 
+// ResolveCatalogOwner proves database ownership from an already selected durable catalog row.
+func (entry *SessionInfo) ResolveCatalogOwner(
+	ctx context.Context,
+	creations SessionCreationStore,
+) (SessionOwner, error) {
+	return entry.catalogOwner(strings.TrimSpace(entry.ID)).resolveDatabaseOwner(ctx, creations)
+}
+
 // BindCatalogMetadata uses a single row already selected by the durable
 // catalog. It applies the same creation witness and owner checks as a lookup.
 func (entry *SessionInfo) BindCatalogMetadata(
@@ -135,7 +143,7 @@ func (entry *SessionInfo) BindCatalogMetadata(
 	if entry == nil || id == "" || strings.TrimSpace(entry.ID) != id {
 		return fmt.Errorf("%w: %s", ErrSessionNotFound, id)
 	}
-	owner, err := entry.catalogOwner(id).resolveDatabaseOwner(ctx, creations)
+	owner, err := entry.ResolveCatalogOwner(ctx, creations)
 	if err != nil {
 		return err
 	}

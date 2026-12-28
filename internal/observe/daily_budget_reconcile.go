@@ -346,8 +346,17 @@ func (o *Observer) reconcileDailyBudgetSession(
 		return fmt.Errorf("observe: invalid budget recovery session id %q", sess.ID)
 	}
 	ledgerPath := store.SessionDBFile(filepath.Join(o.homePaths.SessionsDir, sess.ID))
-	owner := store.SessionDBOwner{SessionID: sess.ID, WorkspaceID: sess.WorkspaceID}
-	ledger, err := sessiondb.OpenExistingSessionReader(ctx, owner, ledgerPath)
+	creations, _ := o.registry.(store.SessionCreationStore)
+	owner, err := sess.ResolveCatalogOwner(ctx, creations)
+	if err != nil {
+		return fmt.Errorf(
+			"%w: resolve budget recovery ledger owner %q: %w",
+			errDailyBudgetLedgerUnreadable,
+			sess.ID,
+			err,
+		)
+	}
+	ledger, err := sessiondb.OpenExistingSessionReader(ctx, owner.DatabaseOwner, ledgerPath)
 	if err != nil {
 		return fmt.Errorf("%w: open budget recovery ledger %q: %w", errDailyBudgetLedgerUnreadable, sess.ID, err)
 	}
