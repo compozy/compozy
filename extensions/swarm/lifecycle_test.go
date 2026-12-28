@@ -2017,6 +2017,7 @@ func testRestartProviderError(t *testing.T) {
 func testRestartUsage(t *testing.T) {
 	t.Parallel()
 	p, c, h, in := restartFixture(t, checkoutShared)
+	id := h.creates[0].Annotation.Key
 	var tokens int64
 	h.onRequest = func(method sdk.HostAPIMethod, args, out any) (bool, error) {
 		switch method {
@@ -2024,6 +2025,17 @@ func testRestartUsage(t *testing.T) {
 			if lifecycleTargetID(t, args) == "sess-stream" {
 				tokens = 100
 			}
+		case sdk.HostAPIMethodSessionsArchive:
+			// The earlier session ends one more turn between the switch and its archive.
+			applySQL(
+				t,
+				c.db,
+				`UPDATE member_restarts SET joined_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now', '-1 minute'),
+				left_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now', '-10 seconds') WHERE step = 4`,
+			)
+			applySQL(t, c.db, `INSERT INTO turn_spans (swarm_id, member_name, turn_id, ended_at)
+				VALUES (?, 'stream', 'late', strftime('%Y-%m-%dT%H:%M:%fZ', 'now', '-5 seconds'))
+				ON CONFLICT DO NOTHING`, id)
 		case sdk.HostAPIMethodSessionsUsageSummary:
 			*out.(*contracts.SessionsUsageSummaryResult) = contracts.SessionsUsageSummaryResult{
 				Complete: true,
@@ -2038,6 +2050,12 @@ func testRestartUsage(t *testing.T) {
 	}
 	setTestSpendLimit(t, c, "100")
 	requireRestart(t, p, c, in)
+	turns, err := unreportedTurns(t.Context(), c.db, id)
+	if err != nil || !slices.ContainsFunc(turns, func(turn unreportedTurn) bool {
+		return turn.turn == "late" && turn.session == "sess-stream"
+	}) {
+		t.Fatalf("turns without a token report = %+v, %v, want the last turn of the earlier session", turns, err)
+	}
 	requireReconciliation(t, p, c, time.Now())
 	s, err := status(t.Context(), c, statusInput{})
 	if err != nil || s.State != statePaused || s.PauseCause != spendLimitCause || s.Usage.TotalTokens != 100 {
@@ -2050,6 +2068,27 @@ func testRestartUsage(t *testing.T) {
 	if err != nil || s.State != stateFinished || s.Usage.TotalTokens != 100 {
 		t.Fatalf("final usage = %+v, %v", s, err)
 	}
+	windows, _, err := finishedUsageWindows(t.Context(), c.db, id)
+	late := number(t, c.db, "SELECT unixepoch(ended_at) FROM turn_spans WHERE turn_id = 'late'")
+	if err != nil || int64(late) >= earlierWindowEnd(t, windows) {
+		t.Fatalf("final windows = %+v, %v, want the last turn of the earlier session", windows, err)
+	}
+}
+
+func earlierWindowEnd(t *testing.T, windows []contracts.SessionUsageWindow) int64 {
+	t.Helper()
+	for _, window := range windows {
+		if window.SessionID != "sess-stream" {
+			continue
+		}
+		end, err := time.Parse(time.RFC3339Nano, window.To)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return end.Unix()
+	}
+	t.Fatalf("windows = %+v, want the earlier session", windows)
+	return 0
 }
 
 func TestRestartAdmission(t *testing.T) {
