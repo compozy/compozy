@@ -64,31 +64,6 @@ func registrySessionOperations() []OperationSpec {
 	}, sessionHistoryCleanupOperations()...)
 }
 
-// renameSessionOperationSpec describes renaming within the selected session owner profile.
-func renameSessionOperationSpec() OperationSpec {
-	return OperationSpec{
-		Method:      httpMethodPatch,
-		Path:        specWorkspaceSessionPath,
-		AppAccess:   AppAccessAllowed,
-		OperationID: "renameSession",
-		Summary:     "Rename one user session",
-		Tags:        []string{specSessionsKey},
-		Transports:  []Transport{TransportHTTP, TransportUDS},
-		Parameters: withProfileSelector(
-			pathParam("workspace_id", "Workspace id"),
-			pathParam("session_id", "Session id"),
-		),
-		RequestBody: contract.RenameSessionRequest{},
-		Responses: []ResponseSpec{
-			{Status: 200, Description: "OK", Body: contract.SessionResponse{}},
-			{Status: 400, Description: "Invalid session name", Body: contract.ErrorPayload{}},
-			{Status: 404, Description: specSessionNotFoundDescription, Body: contract.ErrorPayload{}},
-			{Status: 503, Description: "Session rename unavailable", Body: contract.ErrorPayload{}},
-			{Status: 500, Description: specInternalServerErrorDescription, Body: contract.ErrorPayload{}},
-		},
-	}
-}
-
 func forkSessionWorktreeOperationSpec() OperationSpec {
 	return OperationSpec{
 		Method:      httpMethodPost,
