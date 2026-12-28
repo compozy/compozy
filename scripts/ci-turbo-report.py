@@ -23,6 +23,12 @@ def cached_tests(hits):
     return {task['package'] for task in hits if task.get('task') == 'test'}
 
 
+def write_output(name, value):
+    if path := os.environ.get('GITHUB_OUTPUT'):
+        with open(path, 'a') as output:
+            output.write(f'{name}={value}\n')
+
+
 def report_receipts(tasks, hits):
     lines = [f'Turbo: {len(hits)} cache hits across {len(tasks)} task receipts.']
     for task in tasks:
@@ -87,6 +93,8 @@ def report_lane():
         if len(files) != 1:
             raise RuntimeError(f'Expected one Turbo receipt for web shard {shard}: got {len(files)}')
         shutil.copyfile(files[0], 'web-shard-receipt.json')
+        hit = 'compozy-web' in cached_tests(hits)
+        write_output('web_test_cache_hit', 'true' if hit else 'false')
         return
     candidates = cached_tests(hits)
     if not candidates:
@@ -97,8 +105,7 @@ def report_lane():
 
 if len(sys.argv) == 3 and sys.argv[1] == '--select-web-shard':
     selected = select_web_shard(Path(sys.argv[2])) if audit_enabled() else ''
-    with open(os.environ['GITHUB_OUTPUT'], 'a') as output:
-        output.write(f'shard={selected}\n')
+    write_output('shard', selected)
 elif len(sys.argv) == 3 and sys.argv[1] == '--audit-web-shard':
     audit('compozy-web', '--shard=' + sys.argv[2], '--maxWorkers=75%')
 else:

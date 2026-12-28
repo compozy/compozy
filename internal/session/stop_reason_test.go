@@ -636,38 +636,50 @@ func TestStopSubagentSettlementFence(t *testing.T) {
 		requireStoppedSubagentAnswer(t, h, id, answer)
 	})
 
-	t.Run("Should settle the stopped answer when worktree observation reaches its limit", func(t *testing.T) {
-		t.Parallel()
-		const id = "sub-stop-worktree-observation"
-		h, service, child := createLinkedSubagentChildForStop(t, id, SubagentIsolationWorktree)
-		ctx := testutil.Context(t)
-		answer := recordStoppedChildAnswer(t, h.harness, child)
-		observed := make(chan bool, 1)
-		service.worktrees = stopWorktreeObserver{observed: observed}
-		if err := h.db.AssociateSubagentWorktree(ctx, &store.SessionSubagent{
-			ID: id, Worktree: &store.SubagentWorktreeState{ID: "checkout"},
-		}); err != nil {
-			t.Fatal(err)
-		}
-		if err := h.manager.RequestStop(ctx, child.ID, CauseCompleted); err != nil {
-			t.Fatal(err)
-		}
-		if _, err := h.manager.AwaitStopped(ctx, child.ID); err != nil {
-			t.Fatal(err)
-		}
-		if err := h.manager.WaitForPromptDrains(ctx); err != nil {
-			t.Fatal(err)
-		}
-		select {
-		case enoughTime := <-observed:
-			if !enoughTime {
-				t.Fatal("the stop context cut short the worktree observation budget")
+	for _, tc := range []struct {
+		name   string
+		expire bool
+		want   error
+	}{
+		{"Should allow the full worktree observation budget before settlement", false, nil},
+		{"Should store the stopped answer after worktree observation expires", true, context.DeadlineExceeded},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			const id = "sub-stop-worktree-observation"
+			h, service, child := createLinkedSubagentChildForStop(t, id, SubagentIsolationWorktree)
+			ctx := testutil.Context(t)
+			answer := recordStoppedChildAnswer(t, h.harness, child)
+			observed := make(chan error, 1)
+			service.worktrees = stopWorktreeObserver{observed: observed, expire: tc.expire}
+			if tc.expire {
+				WithSubagentSettlementBudget(testutil.Scaled(t, time.Second))(service)
 			}
-		default:
-			t.Fatal("the worktree observer did not run")
-		}
-		requireStoppedSubagentAnswer(t, h, id, answer)
-	})
+			if err := h.db.AssociateSubagentWorktree(ctx, &store.SessionSubagent{
+				ID: id, Worktree: &store.SubagentWorktreeState{ID: "checkout"},
+			}); err != nil {
+				t.Fatal(err)
+			}
+			if err := h.manager.RequestStop(ctx, child.ID, CauseCompleted); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := h.manager.AwaitStopped(ctx, child.ID); err != nil {
+				t.Fatal(err)
+			}
+			if err := h.manager.WaitForPromptDrains(ctx); err != nil {
+				t.Fatal(err)
+			}
+			select {
+			case err := <-observed:
+				if !errors.Is(err, tc.want) {
+					t.Fatalf("observation = %v, want %v", err, tc.want)
+				}
+			default:
+				t.Fatal("the worktree observer did not run")
+			}
+			requireStoppedSubagentAnswer(t, h, id, answer)
+		})
+	}
 
 	t.Run("Should suppress wakes and stop the parent while a child finalizer holds its lock", func(t *testing.T) {
 		t.Parallel()
@@ -1378,13 +1390,23 @@ func TestStopSubagentSettlementFence(t *testing.T) {
 
 type stopWorktreeObserver struct {
 	SubagentWorktrees
-	observed chan<- bool
+	observed chan<- error
+	expire   bool
 }
 
 func (o stopWorktreeObserver) Observe(ctx context.Context, _, _, _ string) SubagentWorktreeFacts {
 	deadline, bounded := ctx.Deadline()
-	o.observed <- bounded && time.Until(deadline) >= 30*time.Second
-	// An expired observation yields unknown facts. The caller still needs to store the answer.
+	switch {
+	case !bounded:
+		o.observed <- errors.New("worktree observation has no deadline")
+	case o.expire:
+		<-ctx.Done()
+		o.observed <- ctx.Err()
+	case time.Until(deadline) < 30*time.Second:
+		o.observed <- errors.New("worktree observation needs at least 30 seconds")
+	default:
+		o.observed <- nil
+	}
 	return SubagentWorktreeFacts{PRStatus: "unknown"}
 }
 

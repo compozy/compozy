@@ -6,6 +6,20 @@ import runpy
 from unittest.mock import patch
 
 
+def check_web_shard_receipt(root, report, receipt):
+    output = root / 'shard-report-output'
+    tasks = json.loads(receipt.read_text())['tasks']
+    for status, hit in [('MISS', 'false'), ('HIT', 'true')]:
+        tasks[0]['cache']['status'] = status
+        receipt.write_text(json.dumps({'tasks': tasks}))
+        output.write_text('')
+        with patch.dict(os.environ, GITHUB_OUTPUT=str(output)), patch('subprocess.run') as audit:
+            runpy.run_path(report)
+        audit.assert_not_called()
+        assert output.read_text() == f'web_test_cache_hit={hit}\n'
+        assert (root / 'web-shard-receipt.json').read_bytes() == receipt.read_bytes()
+
+
 def check_web_shard_audit(root, report, web_lanes):
     # abc123 samples shard 3. The planner sees all lane receipts before choosing.
     for event, forced, hits, selected in [

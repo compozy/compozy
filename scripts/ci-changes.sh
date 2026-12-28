@@ -280,7 +280,7 @@ import runpy
 import subprocess
 from pathlib import Path
 from unittest.mock import patch
-check_web_shard_audit = runpy.run_path("scripts/test-ci-turbo-report.py")["check_web_shard_audit"]
+cold_audit_tests = runpy.run_path("scripts/test-ci-turbo-report.py")
 spec = importlib.util.spec_from_file_location("ci_workspaces", "scripts/ci-workspaces.py")
 module = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(module)
@@ -427,13 +427,10 @@ with tempfile.TemporaryDirectory() as directory:
                     Path(receipts[0]).write_text(json.dumps({'tasks': [{
                         'taskId': 'compozy-web#test', 'package': 'compozy-web',
                         'task': 'test', 'cache': {'status': 'HIT'}}]}))
-                    with patch('subprocess.run') as audit:
-                        runpy.run_path(report)
-                        audit.assert_not_called()
+                    cold_audit_tests['check_web_shard_receipt'](root, report, Path(receipts[0]))
                     artifact = root / f"turbo-receipts-web-tests-{lane['shard_index']}"
                     artifact.mkdir()
                     staged = root / 'web-shard-receipt.json'
-                    assert staged.read_bytes() == Path(receipts[0]).read_bytes()
                     staged.replace(artifact / staged.name)
                     for effect in [None, subprocess.CalledProcessError(7, ['turbo', 'test'])]:
                         with patch('subprocess.run', side_effect=effect):
@@ -451,7 +448,7 @@ with tempfile.TemporaryDirectory() as directory:
                             raise AssertionError('multiple shard receipts were accepted')
                         except RuntimeError:
                             pass
-            check_web_shard_audit(root, report, web_lanes)
+            cold_audit_tests['check_web_shard_audit'](root, report, web_lanes)
         with patch.dict(os.environ, CI_WORKSPACES='["@compozy/lint-plugins"]'), patch('sys.argv', [frontend, 'web-tests']):
             with patch('subprocess.run') as execute:
                 runpy.run_path(frontend)

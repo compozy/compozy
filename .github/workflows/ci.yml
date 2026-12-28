@@ -428,8 +428,9 @@ jobs:
           retention-days: 7
           include-hidden-files: true
 
+      # A web test miss ran cold. Hit shards must not republish a result before the aggregate audit.
       - name: Save Turbo cache
-        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main' && (matrix.lane != 'web-tests' || steps.turbo-report.outputs.web_test_cache_hit == 'false')
         uses: actions/cache/save@v6
         with:
           path: .turbo/cache
