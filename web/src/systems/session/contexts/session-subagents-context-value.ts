@@ -1,5 +1,5 @@
 import type { ComputerId } from "@/lib/computer-scope";
-import { createContext, type ComponentType } from "react";
+import { createContext, type ReactNode } from "react";
 
 import type { SubagentOpenOptions } from "../components/subagents/subagent-card";
 import type { SubagentView } from "../components/subagents/types";
@@ -49,7 +49,7 @@ export const SessionSubagentsContext = createContext<SessionSubagentsContextValu
  * Mark as seen for one subagent. The cards, rosters and details stay plain views
  * that prototypes can render; the container that reads the session supplies the action.
  */
-export const SubagentSeenContext = createContext<ComponentType<{ subagent: SubagentView }> | null>(
+export const SubagentSeenContext = createContext<((subagent: SubagentView) => ReactNode) | null>(
   null
 );
 

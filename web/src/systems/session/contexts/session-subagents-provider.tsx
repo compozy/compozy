@@ -13,6 +13,8 @@ import {
   SubagentSeenContext,
 } from "./session-subagents-context-value";
 
+const renderSeenAction = (subagent: SubagentView) => <SubagentSeenAction subagent={subagent} />;
+
 /**
  * Names the rendered session's roster for the transcript's cards, the composer
  * banner and the status line (S1–S7), and wires card drill-in to the window.
@@ -46,7 +48,7 @@ export function SessionSubagentsProvider({
       : undefined;
   return (
     <SessionSubagentsContext value={{ workspaceId, sessionId, onOpen }}>
-      <SubagentSeenContext value={SubagentSeenAction}>{children}</SubagentSeenContext>
+      <SubagentSeenContext value={renderSeenAction}>{children}</SubagentSeenContext>
     </SessionSubagentsContext>
   );
 }

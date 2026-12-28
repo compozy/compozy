@@ -11,6 +11,8 @@ import { SessionInspectorSubagentsSection } from "./subagents/session-inspector-
 import type { SubagentOpenOptions } from "./subagents/subagent-card";
 import type { SubagentView } from "./subagents/types";
 
+const renderSeenAction = (subagent: SubagentView) => <SubagentSeenAction subagent={subagent} />;
+
 export interface SessionInspectorSubagentsProps {
   session: SessionPayload;
   /** Drill-in (S1 rule): this window, or a new one with ⌘/Ctrl. */
@@ -41,7 +43,7 @@ export function SessionInspectorSubagents({ session, onOpen }: SessionInspectorS
 
   return (
     <div ref={anchor}>
-      <SubagentSeenContext value={SubagentSeenAction}>
+      <SubagentSeenContext value={renderSeenAction}>
         <SessionInspectorSubagentsSection
           subagents={roster.subagents}
           pending={loading ? summary : undefined}
