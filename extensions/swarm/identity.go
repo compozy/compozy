@@ -87,8 +87,8 @@ func (a actor) checkSession(ctx context.Context, q rowQuery) error {
 		return nil
 	}
 	var current bool
-	err := q.QueryRowContext(ctx, "SELECT EXISTS(SELECT 1 FROM members WHERE swarm_id=? AND name=? AND session_id=?)", a.swarmID, a.name, a.sessionID).
-		Scan(&current)
+	err := q.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM members
+		WHERE swarm_id = ? AND name = ? AND session_id = ?)`, a.swarmID, a.name, a.sessionID).Scan(&current)
 	if err == nil && !current {
 		return failure("not_a_participant", "This action requires a live swarm participant.", nil)
 	}

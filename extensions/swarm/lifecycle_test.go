@@ -1403,7 +1403,7 @@ func testRestartReplay(t *testing.T) {
 	if second.Restarts != 2 || second.Worktree.Branch != "new-topic" {
 		t.Fatalf("second = %+v", second)
 	}
-	if _, err := retire(t.Context(), c, retireInput{memberInput: memberInput{Name: in.Name}}); err != nil {
+	if _, err := retire(t.Context(), c, retireInput{Name: in.Name}); err != nil {
 		t.Fatal(err)
 	}
 	c.host = nil
@@ -1798,7 +1798,7 @@ func testRestartRequests(t *testing.T) {
 		if err != nil || child.Name != name {
 			t.Fatalf("helper = %+v, %v", child, err)
 		}
-		if _, err := retire(ctx, caller, retireInput{memberInput: memberInput{Name: name}}); err != nil {
+		if _, err := retire(ctx, caller, retireInput{Name: name}); err != nil {
 			t.Fatal(err)
 		}
 		note := postInput{Text: name, RequestID: key}

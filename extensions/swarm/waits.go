@@ -83,7 +83,7 @@ func traceWaits(members []memberSummary, messages []waitMessage) []waitEdge {
 }
 
 func (e *waitEdge) endedBy(message *waitMessage) bool {
-	if message.kind == "brief" && slices.Contains(message.mentions, e.Member) {
+	if message.kind == kindBrief && slices.Contains(message.mentions, e.Member) {
 		return true
 	}
 	switch message.author {
