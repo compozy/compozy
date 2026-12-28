@@ -121,7 +121,7 @@ func authorizePanelRead(ctx context.Context, c call, in *panelReadInput) error {
 			in.SwarmID, err = resolveSwarm(a, in.SwarmID)
 			return err
 		}
-	case "daemon":
+	case callerDaemon:
 		if c.sessionID == in.SessionID {
 			return nil
 		}

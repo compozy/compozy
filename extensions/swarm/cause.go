@@ -197,7 +197,7 @@ func journalStop(
 		after.role = a.role
 		// Two requests can share one host stop. An idle release does not settle the first request.
 		unknown := row.ID == "" || row.StopSeq < seen
-		if before.seq.Valid && (unknown || row.StopSeq <= before.seq.Int64 || row.StoppedBy == "daemon") {
+		if before.seq.Valid && (unknown || row.StopSeq <= before.seq.Int64 || row.StoppedBy == callerDaemon) {
 			after = before
 			if before.role != a.role {
 				after.role = ""

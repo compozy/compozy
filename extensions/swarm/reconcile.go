@@ -379,7 +379,7 @@ func memberInterrupted(row contracts.AnnotatedSessionSummary, previous, previous
 		return false
 	case row.Activity == activityFailed:
 		return previous != activityFailed || previousError != row.LastProviderError
-	case row.Activity == activityStopped && row.StoppedBy != "extension:"+Name && row.StoppedBy != "daemon":
+	case row.Activity == activityStopped && row.StoppedBy != "extension:"+Name && row.StoppedBy != callerDaemon:
 		// Activity can change while a daemon restores the same stopped session.
 		return row.StopSeq > seenStop || (row.StopSeq == 0 && previous != activityStopped)
 	default:
