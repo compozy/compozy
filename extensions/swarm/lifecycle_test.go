@@ -1783,7 +1783,7 @@ func TestRestartFailures(t *testing.T) {
 			t,
 			c,
 			h,
-			"Swarm canceled the restart of stream, because it was interrupted. stream continues in its present session.",
+			"Swarm canceled the restart of stream, because it was interrupted. stream keeps its present session.",
 		)
 	})
 	t.Run("Should return an expired step deadline to the live caller without a notice", func(t *testing.T) {
@@ -2122,47 +2122,66 @@ func testRestartHelperRecovery(t *testing.T) {
 
 func testRestartDuringCheckout(t *testing.T) {
 	t.Parallel()
-	p, c, h, in := restartFixture(t, checkoutShared)
-	id := h.creates[0].Annotation.Key
-	started, release := make(chan struct{}), make(chan struct{})
-	unblock := sync.OnceFunc(func() { close(release) })
-	defer unblock()
-	list := h.onList
-	h.onList = func(q contracts.SessionsListParams) (contracts.SessionsAnnotatedListResult, error) {
-		close(started)
-		<-release
-		return list(q)
-	}
-	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
-	defer cancel()
-	first, writes := make(chan error, 1), make(chan error, 2)
-	go func() { _, err := p.restart(ctx, c, in); first <- err }()
-	select {
-	case <-started:
-	case <-ctx.Done():
-		t.Fatal(ctx.Err())
-	}
-	go func() {
-		other := in
-		other.RequestID = "other"
-		_, err := p.restart(ctx, c, other)
-		writes <- err
-	}()
-	go func() {
-		_, err := setRuntime(
-			ctx,
-			c,
-			runtimeInput{Name: in.Name, Runtime: contracts.SessionRuntimeSelectionPayload{Provider: "new"}},
+	for _, laterFailure := range []bool{false, true} {
+		t.Run(
+			fmt.Sprintf("Should refuse a waiting change with a later failed restart %t", laterFailure),
+			func(t *testing.T) {
+				t.Parallel()
+				p, c, h, in := restartFixture(t, checkoutShared)
+				if laterFailure {
+					applySQL(
+						t,
+						c.db,
+						`CREATE TRIGGER later_failure AFTER UPDATE OF state ON member_restarts WHEN NEW.state='done'
+			BEGIN INSERT INTO member_restarts (swarm_id,member_name,requested_by,request_id,request_json,runtime_json,
+				state,step,epoch,started_ms,child_name,child_archived,previous_session_id)
+			VALUES (NEW.swarm_id,NEW.member_name,NEW.requested_by,'later',NEW.request_json,NEW.runtime_json,
+				'failed',1,NEW.epoch,NEW.started_ms,'stream#later',1,NEW.session_id); END`,
+					)
+				}
+				id := h.creates[0].Annotation.Key
+				started, release := make(chan struct{}), make(chan struct{})
+				unblock := sync.OnceFunc(func() { close(release) })
+				defer unblock()
+				list := h.onList
+				h.onList = func(q contracts.SessionsListParams) (contracts.SessionsAnnotatedListResult, error) {
+					close(started)
+					<-release
+					return list(q)
+				}
+				ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+				defer cancel()
+				first, writes := make(chan error, 1), make(chan error, 2)
+				go func() { _, err := p.restart(ctx, c, in); first <- err }()
+				select {
+				case <-started:
+				case <-ctx.Done():
+					t.Fatal(ctx.Err())
+				}
+				go func() {
+					other := in
+					other.RequestID = "other"
+					_, err := p.restart(ctx, c, other)
+					writes <- err
+				}()
+				go func() {
+					_, err := setRuntime(
+						ctx,
+						c,
+						runtimeInput{Name: in.Name, Runtime: contracts.SessionRuntimeSelectionPayload{Provider: "new"}},
+					)
+					writes <- err
+				}()
+				waitForSwarmLock(t, &c.db.controls, id, 3)
+				unblock()
+				if err := <-first; err != nil {
+					t.Fatal(err)
+				}
+				for range 2 {
+					wantCode(t, <-writes, "restart_in_progress")
+				}
+			},
 		)
-		writes <- err
-	}()
-	waitForSwarmLock(t, &c.db.controls, id, 3)
-	unblock()
-	if err := <-first; err != nil {
-		t.Fatal(err)
-	}
-	for range 2 {
-		wantCode(t, <-writes, "restart_in_progress")
 	}
 }
 

@@ -1641,11 +1641,17 @@ func testMissingPreviousSession(t *testing.T) {
 	host.onRequest = func(method sdk.HostAPIMethod, _, _ any) (bool, error) {
 		return method == sdk.HostAPIMethodSessionsEvents, failure
 	}
-	if err := repairPreviousTurns(t.Context(), c, id); err == nil ||
+	if err := repairPreviousTurns(t.Context(), c, id); !errors.Is(err, failure) ||
 		number(t, c.db, "SELECT events_read FROM member_restarts") != 0 {
 		t.Fatal("an archive response ended the repair before the host confirmed deletion")
 	}
 	failure = sdk.NewRPCError(sdk.HostAPINotFoundCode, "not found", details{"resource": "session"})
+	applySQL(t, c.db, "UPDATE member_restarts SET step = 4")
+	if err := repairPreviousTurns(t.Context(), c, id); err != nil ||
+		number(t, c.db, "SELECT events_read FROM member_restarts") != 0 {
+		t.Fatalf("a read before the archive completed the history: %v", err)
+	}
+	applySQL(t, c.db, "UPDATE member_restarts SET step = 5")
 	if err := repairPreviousTurns(
 		t.Context(),
 		c,
@@ -1759,7 +1765,7 @@ func testRestartCancellation(t *testing.T) {
 				t,
 				c,
 				h,
-				"Swarm canceled the restart of stream, because it was interrupted. stream continues in its present session.",
+				"Swarm canceled the restart of stream, because it was interrupted. stream keeps its present session.",
 			)
 		})
 	}
@@ -2428,7 +2434,9 @@ func testRestartReceiptRecovery(t *testing.T) {
 			case "reserved":
 				h.reserveSender(t, original)
 			case "busy":
-				if err := p.reconcileWorkspace(ctx, c.workspace, h, now); err == nil || len(h.prompts) != 2 ||
+				err := p.reconcileWorkspace(ctx, c.workspace, h, now)
+				if err == nil || !strings.Contains(err.Error(), "first message admission is still in progress") ||
+					len(h.prompts) != 2 ||
 					number(t, c.db, "SELECT step FROM member_restarts") != 5 {
 					t.Fatalf("overlapping admission = %v, %+v", err, h.prompts)
 				}

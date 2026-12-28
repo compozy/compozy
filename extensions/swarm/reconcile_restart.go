@@ -280,7 +280,7 @@ func repairLateRestartChild(ctx context.Context, c call, row contracts.Annotated
 
 func restartNotice(ctx context.Context, tx *sql.Tx, r *restartIntent, finished bool) error {
 	body := fmt.Sprintf(
-		"Swarm canceled the restart of %s, because it was interrupted. %s continues in its present session.",
+		"Swarm canceled the restart of %s, because it was interrupted. %s keeps its present session.",
 		r.Name,
 		r.Name,
 	)

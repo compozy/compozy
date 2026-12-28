@@ -176,19 +176,23 @@ func (h *HostAPIHandler) acceptChild(
 	annotation *store.SessionAnnotation, intent childCreationIntent, opts *session.CreateOpts,
 	manager hostAPISessionAcceptanceManager,
 ) (_ any, err error) {
-	result, checkout, undo, err := h.prepareChildCheckout(ctx, parent, params)
+	result, checkout, err := h.prepareChildCheckout(ctx, parent, params)
 	if err != nil {
 		return nil, err
 	}
-	if undo {
+	if checkout.release != nil {
+		// After the acceptance, the removal guard finds the session that uses the checkout.
+		defer checkout.release()
+	}
+	if checkout.created {
 		defer func() {
 			if err != nil {
-				err = h.undoFailedChildCheckout(ctx, checkout, err)
+				err = h.undoFailedChildCheckout(ctx, checkout.item, err)
 			}
 		}()
 	}
-	if checkout != nil {
-		opts.Worktree = checkout.ID
+	if checkout.item != nil {
+		opts.Worktree = checkout.item.ID
 	}
 	accepted, err := childAcceptanceOptions(ctx, params, annotation, intent, opts, &result)
 	if err != nil {
@@ -211,65 +215,78 @@ func (h *HostAPIHandler) acceptChild(
 	return result, nil
 }
 
+// childCheckout is the checkout of a new child. The caller must call release after the acceptance, if it is set.
+type childCheckout struct {
+	item    *worktree.Worktree
+	created bool
+	release func()
+}
+
 func (h *HostAPIHandler) prepareChildCheckout(
 	ctx context.Context, parent *session.Info, params *extensioncontract.SessionsChildCreateParams,
-) (result extensioncontract.SessionsChildCreateResult, checkout *worktree.Worktree, created bool, err error) {
+) (result extensioncontract.SessionsChildCreateResult, checkout childCheckout, err error) {
 	result.ParentSessionID = parent.ID
 	path := parent.Workspace
 	if params.Worktree == nil && params.WorktreeID == "" && parent.WorktreeID == "" {
-		return result, nil, false, nil
+		return result, childCheckout{}, nil
 	}
 	if h.children.worktrees == nil {
-		return result, nil, false, unavailableRPCError(errors.New("worktree service is not configured"))
+		return result, childCheckout{}, unavailableRPCError(errors.New("worktree service is not configured"))
 	}
 	if params.WorktreeID != "" {
-		checkout, err = h.bindChildCheckout(ctx, parent.WorkspaceID, params.WorktreeID)
+		checkout.item, checkout.release, err = h.bindChildCheckout(ctx, parent.WorkspaceID, params.WorktreeID)
 		if err != nil {
-			return result, nil, false, err
+			return result, childCheckout{}, err
 		}
 	} else if parent.WorktreeID != "" {
-		checkout, err = h.children.worktrees.Get(ctx, parent.WorkspaceID, parent.WorktreeID)
+		checkout.item, err = h.children.worktrees.Get(ctx, parent.WorkspaceID, parent.WorktreeID)
 		if err != nil {
-			return result, nil, false, err
+			return result, childCheckout{}, err
 		}
-		path = checkout.Path
+		path = checkout.item.Path
 	}
 	if params.Worktree != nil {
-		checkout, created, result.UncommittedInCaller, err = h.provisionChildCheckout(
+		checkout.item, checkout.created, result.UncommittedInCaller, err = h.provisionChildCheckout(
 			ctx,
 			parent.WorkspaceID,
 			path,
 			params.Worktree,
 		)
 		if err != nil {
-			return result, nil, false, err
+			return result, childCheckout{}, err
 		}
 	}
 	result.Worktree = &extensioncontract.SessionChildWorktreeInfo{
-		ID: checkout.ID, Path: checkout.Path, Branch: checkout.Branch, BaseCommit: checkout.CreatedHead,
+		ID:         checkout.item.ID,
+		Path:       checkout.item.Path,
+		Branch:     checkout.item.Branch,
+		BaseCommit: checkout.item.CreatedHead,
 	}
-	return result, checkout, created, nil
+	return result, checkout, nil
 }
 
-func (h *HostAPIHandler) bindChildCheckout(ctx context.Context, workspaceID, id string) (*worktree.Worktree, error) {
+func (h *HostAPIHandler) bindChildCheckout(
+	ctx context.Context, workspaceID, id string,
+) (*worktree.Worktree, func(), error) {
 	owned, err := h.requireOwnedWorktree(ctx, workspaceID, id)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
-	checkout, err := h.children.worktrees.BindChild(ctx, workspaceID, id)
+	checkout, release, err := h.children.worktrees.BindChild(ctx, workspaceID, id)
 	if err == nil {
 		// A row can change while the caller waits for the repository lock.
 		if checkout.ProfileID != owned.ProfileID || checkout.ExtensionOwner != owned.ExtensionOwner ||
 			!checkout.CreatedAt.Equal(owned.CreatedAt) {
-			return nil, worktreeRPCError(worktree.ErrNotFound)
+			release()
+			return nil, nil, worktreeRPCError(worktree.ErrNotFound)
 		}
-		return checkout, nil
+		return checkout, release, nil
 	}
 	if ctx.Err() != nil {
-		return nil, ctx.Err()
+		return nil, nil, ctx.Err()
 	}
 	if errors.Is(err, worktree.ErrNotFound) {
-		return nil, worktreeRPCError(err)
+		return nil, nil, worktreeRPCError(err)
 	}
 	reason := worktree.ErrSafetyCheckFailed
 	for _, refusal := range []error{
@@ -281,7 +298,7 @@ func (h *HostAPIHandler) bindChildCheckout(ctx context.Context, workspaceID, id 
 			break
 		}
 	}
-	return nil, hostAPIStatusRPCError(HostAPIUnavailableCode, "The checkout is unavailable", map[string]string{
+	return nil, nil, hostAPIStatusRPCError(HostAPIUnavailableCode, "The checkout is unavailable", map[string]string{
 		hostAPIErrorCodeKey: "checkout_unavailable", "reason": reason.Error(),
 	})
 }

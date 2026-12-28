@@ -62,12 +62,12 @@ func readTurnPages(ctx context.Context, c call, id string, m memberCheck) error 
 
 func readSessionTurns(ctx context.Context, c call, id string, m memberCheck, drain bool) error {
 	var cursor int64
-	var previous bool
-	err := c.db.QueryRowContext(ctx, `SELECT events_cursor, 0 FROM members
+	var previous, archived bool
+	err := c.db.QueryRowContext(ctx, `SELECT events_cursor, 0, 0 FROM members
 		WHERE swarm_id = ?1 AND name = ?2 AND session_id = ?3
-		UNION ALL SELECT events_cursor, 1 FROM member_restarts
+		UNION ALL SELECT events_cursor, 1, step >= 5 FROM member_restarts
 		WHERE swarm_id = ?1 AND member_name = ?2 AND previous_session_id = ?3 AND step >= 4 AND events_read = 0`,
-		id, m.name, m.sessionID).Scan(&cursor, &previous)
+		id, m.name, m.sessionID).Scan(&cursor, &previous, &archived)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil
 	}
@@ -103,12 +103,12 @@ func readSessionTurns(ctx context.Context, c call, id string, m memberCheck, dra
 		if len(events) == params.Limit {
 			continue
 		}
-		// Only a read that started after the switch can prove the old session has no more events.
-		if !previous {
+		// An earlier session can start another turn until its archive. Only a later read completes its history.
+		if !archived {
 			return nil
 		}
 		_, err = c.db.ExecContext(ctx, `UPDATE member_restarts SET events_read = 1
-			WHERE swarm_id = ? AND member_name = ? AND previous_session_id = ? AND step >= 4`,
+			WHERE swarm_id = ? AND member_name = ? AND previous_session_id = ?`,
 			id, m.name, m.sessionID)
 		return err
 	}

@@ -30,7 +30,8 @@ func lockMemberControl(ctx context.Context, c call, a actor) (func(), error) {
 }
 
 // A competing restart can still be reading the checkout when this caller arrives.
-// Remember the last journal ID so a switch during the lock wait also counts as a conflict.
+// Remember the last journal ID so a switch during the lock wait also counts as a conflict,
+// also when a later restart failed.
 func lockRestartTarget(ctx context.Context, c call, a actor, name, request string) (func(), error) {
 	seen := int64(-1)
 	check := func() error {
@@ -40,7 +41,8 @@ func lockRestartTarget(ctx context.Context, c call, a actor, name, request strin
 			FROM member_restarts
 			WHERE swarm_id = ?1 AND member_name = ?2
 			AND NOT EXISTS (SELECT 1 FROM member_restarts WHERE swarm_id = ?1 AND requested_by = ?3 AND request_id = ?4)
-			ORDER BY id DESC LIMIT 1`, a.swarmID, name, a.name, request).
+			AND (?5 < 0 OR id > ?5 AND state <> 'failed')
+			ORDER BY id DESC LIMIT 1`, a.swarmID, name, a.name, request, seen).
 			Scan(&id, &owner, &key, &state)
 		if errors.Is(err, sql.ErrNoRows) {
 			seen = 0
@@ -49,7 +51,7 @@ func lockRestartTarget(ctx context.Context, c call, a actor, name, request strin
 		if err != nil {
 			return err
 		}
-		if state == restartRunning || seen >= 0 && id > seen && state == restartDone {
+		if state == restartRunning || seen >= 0 {
 			if owner != a.name && (request != "" || a.role == roleMember) {
 				return forbidden(restartAuthority)
 			}

@@ -631,8 +631,18 @@ func TestHostAPIIntegrationChildWorktreeProvisioning(t *testing.T) {
 			t.Fatal(err)
 		}
 		failure := errors.New("injected child accept failure")
-		env.handler.sessions = childTestFailingAccept{Manager: env.sessions, err: failure}
+		var removal error
+		env.handler.sessions = childTestFailingAccept{
+			Manager: env.sessions, err: failure,
+			beforeFailure: func(ctx context.Context, _ *session.CreateAcceptedOpts) error {
+				removal = trees.service.RemoveForExtension(ctx, item, "")
+				return nil
+			},
+		}
 		_, err := callChildHost(t, env, t.Context(), childTestExtension, "sessions/children/create", params)
+		if !errors.Is(removal, worktree.ErrOperationInProgress) {
+			t.Fatalf("removal during acceptance = %v, want %v", removal, worktree.ErrOperationInProgress)
+		}
 		if !errors.Is(err, failure) || errors.Is(err, worktree.ErrDirtyRequiresForce) ||
 			len(childHostTestRows(t, env)) != 0 {
 			t.Fatalf("expected only the acceptance failure, got %v", err)

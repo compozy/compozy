@@ -2023,44 +2023,47 @@ func testPanelEarlierSessions(t *testing.T) {
 		{name: "a finished swarm with a deleted session", state: stateFinished, deleted: "old-7", locale: "en"},
 		{name: "a finished swarm without a session list", state: stateFinished, failed: true, locale: "pt-BR"},
 	} {
-		applySQL(
-			t,
-			c.db,
-			"UPDATE swarms SET state = ?, finished_at = '2026-12-03T00:00:00Z' WHERE id = ?",
-			tc.state,
-			id,
-		)
-		setReconcileCatalog(t, host, slices.DeleteFunc(slices.Clone(sessions),
-			func(row contracts.AnnotatedSessionSummary) bool { return row.ID == tc.deleted })...)
-		if tc.failed {
-			host.onList = func(contracts.SessionsListParams) (contracts.SessionsAnnotatedListResult, error) {
-				return contracts.SessionsAnnotatedListResult{}, errInterrupted
+		// The cases share the store and the host, so they run in sequence.
+		t.Run("Should show the earlier sessions of "+tc.name, func(t *testing.T) {
+			applySQL(
+				t,
+				c.db,
+				"UPDATE swarms SET state = ?, finished_at = '2026-12-03T00:00:00Z' WHERE id = ?",
+				tc.state,
+				id,
+			)
+			setReconcileCatalog(t, host, slices.DeleteFunc(slices.Clone(sessions),
+				func(row contracts.AnnotatedSessionSummary) bool { return row.ID == tc.deleted })...)
+			if tc.failed {
+				host.onList = func(contracts.SessionsListParams) (contracts.SessionsAnnotatedListResult, error) {
+					return contracts.SessionsAnnotatedListResult{}, errInterrupted
+				}
 			}
-		}
-		shown := text[tc.locale]
-		block := earlierSessionsBlock(readMemberDetail(t, c, id, tc.locale))
-		if block == nil || block.Title != shown.title || block.Text != shown.count || len(block.Groups) != 1 ||
-			block.Groups[0].Count != restarts {
-			t.Fatalf("%s has the block %+v", tc.name, block)
-		}
-		var ids, opens []string
-		for i := range block.Groups[0].Rows {
-			row := &block.Groups[0].Rows[i]
-			ids, opens = append(ids, row.ID), append(opens, row.SessionID)
-		}
-		want := slices.DeleteFunc(slices.Clone(newest), func(session string) bool { return session == tc.deleted })
-		canOpen := want
-		if tc.failed {
-			canOpen = make([]string, restarts)
-		}
-		if !slices.Equal(ids, want) || !slices.Equal(opens, canOpen) {
-			t.Fatalf("%s has the rows %q that open %q", tc.name, ids, opens)
-		}
-		first, second := block.Groups[0].Rows[0], block.Groups[0].Rows[1]
-		if first.Title != shown.ended || first.Since != "2026-12-01T20:00:00Z" || first.Subtitle != shown.tokens ||
-			first.Tokens == nil || *first.Tokens != 1200 || second.Tokens != nil || second.Subtitle == "" {
-			t.Fatalf("%s has the first rows %+v and %+v", tc.name, first, second)
-		}
+			shown := text[tc.locale]
+			block := earlierSessionsBlock(readMemberDetail(t, c, id, tc.locale))
+			if block == nil || block.Title != shown.title || block.Text != shown.count || len(block.Groups) != 1 ||
+				block.Groups[0].Count != restarts {
+				t.Fatalf("%s has the block %+v", tc.name, block)
+			}
+			var ids, opens []string
+			for i := range block.Groups[0].Rows {
+				row := &block.Groups[0].Rows[i]
+				ids, opens = append(ids, row.ID), append(opens, row.SessionID)
+			}
+			want := slices.DeleteFunc(slices.Clone(newest), func(session string) bool { return session == tc.deleted })
+			canOpen := want
+			if tc.failed {
+				canOpen = make([]string, restarts)
+			}
+			if !slices.Equal(ids, want) || !slices.Equal(opens, canOpen) {
+				t.Fatalf("%s has the rows %q that open %q", tc.name, ids, opens)
+			}
+			first, second := block.Groups[0].Rows[0], block.Groups[0].Rows[1]
+			if first.Title != shown.ended || first.Since != "2026-12-01T20:00:00Z" || first.Subtitle != shown.tokens ||
+				first.Tokens == nil || *first.Tokens != 1200 || second.Tokens != nil || second.Subtitle == "" {
+				t.Fatalf("%s has the first rows %+v and %+v", tc.name, first, second)
+			}
+		})
 	}
 }
 

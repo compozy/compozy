@@ -142,8 +142,8 @@ func validateRestart(in restartInput) error {
 }
 
 func (r *restartIntent) interrupted() error {
-	return failure("restart_interrupted", "Swarm canceled this restart before the earlier session stopped. "+r.Name+
-		" continues in its present session. Use a new request_id.", details{fieldName: r.Name})
+	return failure("restart_interrupted", "Swarm canceled this restart before it replaced the session. "+r.Name+
+		" keeps its present session. Use a new request_id.", details{fieldName: r.Name})
 }
 
 func (r *restartIntent) checkoutError(reason string) error {
