@@ -4179,20 +4179,20 @@ func assertPhase0RebuiltGuards(ctx context.Context, t *testing.T, db *sql.DB) {
 	}
 }
 
-func TestGlobalDBMigration280AllowsOrphanedSessionArchive(t *testing.T) {
+func TestGlobalDBMigration281AllowsOrphanedSessionArchive(t *testing.T) {
 	t.Parallel()
 
 	t.Run("Should allow archiving an orphaned session and preserve it after reopen", func(t *testing.T) {
 		t.Parallel()
 
 		path := filepath.Join(t.TempDir(), GlobalDatabaseName)
-		stream := globalMigrationPrefixBefore(t, "00281_schema.sql")
+		stream := globalMigrationPrefixBefore(t, "00282_schema.sql")
 		db, err := openGlobalMigrationPrefixDatabase(t, path, stream)
 		if err != nil {
-			t.Fatalf("open migration-280 fixture error = %v", err)
+			t.Fatalf("open migration-281 fixture error = %v", err)
 		}
 		ctx := globalMigrationTestContext(t)
-		const sessionID = "migration-280-orphaned-archive-session"
+		const sessionID = "migration-281-orphaned-archive-session"
 		if _, err := db.ExecContext(ctx, `INSERT INTO sessions (
 			id, agent_name, scope, workspace_id, state, created_at, updated_at
 		) VALUES (?, 'default', 'global', '', 'orphaned', ?, ?)`,
@@ -4212,16 +4212,16 @@ func TestGlobalDBMigration280AllowsOrphanedSessionArchive(t *testing.T) {
 			t.Fatalf("change archived orphaned state error = %v, want archived guard", err)
 		}
 		if err := db.Close(); err != nil {
-			t.Fatalf("close migration-280 fixture error = %v", err)
+			t.Fatalf("close migration-281 fixture error = %v", err)
 		}
 
 		reopened, err := openGlobalMigrationPrefixDatabase(t, path, stream)
 		if err != nil {
-			t.Fatalf("reopen migration-280 fixture error = %v", err)
+			t.Fatalf("reopen migration-281 fixture error = %v", err)
 		}
 		t.Cleanup(func() {
 			if closeErr := reopened.Close(); closeErr != nil {
-				t.Errorf("close reopened migration-280 fixture error = %v", closeErr)
+				t.Errorf("close reopened migration-281 fixture error = %v", closeErr)
 			}
 		})
 		var archivedAt, state string
