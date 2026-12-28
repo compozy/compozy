@@ -92,9 +92,8 @@ export function useMarkSessionsSeen() {
             ? m.session_list_seen_skipped_one
             : m.session_list_seen_skipped_other)({ count: number.format(skipped) }, { locale })
         : null;
-      const description = [pendingAnswerCount(acknowledged, locale), note, ...errors]
-        .filter(Boolean)
-        .join(" ");
+      const pending = acknowledged > 0 ? pendingAnswerCount(acknowledged, locale) : null;
+      const description = [pending, note, ...errors].filter(Boolean).join(" ");
       if (errors.length) toast.error(title, { description });
       else toast.success(title, { description });
     },

@@ -60,6 +60,7 @@ import {
   RECONNECT_BASE_DELAY_MS,
   RECONNECT_MAX_DELAY_MS,
 } from "../session-live-tail-store-contract";
+import { expandTranscriptPatches } from "../session-live-tail-helpers";
 import { createCatalogReconciler } from "../session-catalog-reconciliation";
 import { useSessionLiveTail } from "../use-session-live-tail";
 import type { SessionStreamEventSource } from "../use-session-live-tail";
@@ -903,6 +904,29 @@ describe("useSessionLiveTail", () => {
     await waitFor(() =>
       expect(result.current.messages[0]?.content).toMatchObject([{ text: "first second third" }])
     );
+  });
+
+  it("Should read only the tail for its patch and still resolve a patch to an earlier turn", () => {
+    const page = transcriptPage(
+      Array.from({ length: 200 }, (_, index) => textMessage("turn-" + index, "start"))
+    );
+    const data = seededTranscriptData(page);
+    const patch = (index: number) => ({
+      start_sequence: index + 1,
+      sequence: 201,
+      parts_patch: { base_sequence: index + 1, base_count: 1, part_count: 1, indexes: [0] },
+      message: textMessage("turn-" + index, " end"),
+    });
+    const first = page.entries[0]!;
+    const readFirst = vi.fn(() => first);
+    Object.defineProperty(page.entries, 0, { get: readFirst });
+    const tail = expandTranscriptPatches(data, [patch(199)]);
+    expect(tail?.[0]?.message.parts).toEqual([{ type: "text", text: "start end" }]);
+    expect(readFirst).not.toHaveBeenCalled();
+    const mixed = expandTranscriptPatches(data, [patch(0), patch(199)]);
+    expect(mixed?.map(entry => entry.message.id)).toEqual(["turn-0", "turn-199"]);
+    expect(mixed?.[0]?.message.parts).toEqual([{ type: "text", text: "start end" }]);
+    expect(first.message.parts).toEqual([{ type: "text", text: "start" }]);
   });
 
   it("Should reconnect from the undamaged cursor when a patch base is absent", async () => {

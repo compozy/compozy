@@ -1613,7 +1613,11 @@ describe("SessionsBoard selection", () => {
       vi.mocked(useSessionRowRuntimeLabel).mock.calls.filter(([session]) => session.id === id)
         .length;
     await user.click(screen.getByTestId("session-board-card-select-a"));
+    const single = Object.fromEntries(ids.map(id => [id, renders(id)]));
     await user.click(cardOf("b"));
+    expect(selectedCount()).toHaveTextContent("2 selected");
+    for (const id of ["a", "b"]) expect(renders(id)).toBeGreaterThan(single[id]!);
+    for (const id of ["c", "d", "e"]) expect(renders(id)).toBe(single[id]);
     const before = Object.fromEntries(ids.map(id => [id, renders(id)]));
 
     await user.click(cardOf("c"));

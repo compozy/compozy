@@ -428,11 +428,15 @@ func TestSearchPreview(t *testing.T) {
 		if err != nil || len(result.Targets) != 1 || result.Targets[0].Match.Sequence != 4 {
 			t.Fatalf("Search() = %+v, %v, want the command at sequence 4", result.Targets, err)
 		}
+		reads := library.reads("sess-a")
 		preview, err := x.Preview(t.Context(), PreviewRequest{
 			SessionID: "sess-a", Sequence: &result.Targets[0].Match.Sequence,
 		})
 		if err != nil {
 			t.Fatalf("Preview() error = %v", err)
+		}
+		if got := library.reads("sess-a"); got != reads {
+			t.Fatalf("Preview() made %d extra transcript reads for an indexed command", got-reads)
 		}
 		// An indexer that did not start reads the session itself, as during a rebuild.
 		fallback, err := newTestIndexer(searchPath(t), library).Preview(t.Context(), PreviewRequest{
@@ -494,9 +498,28 @@ func TestSearchPreview(t *testing.T) {
 			if !errors.Is(err, ErrMatchGone) {
 				t.Fatalf("Preview() error = %v, want %v", err, ErrMatchGone)
 			}
+			reads := library.reads("sess-a")
 			last, err := x.Preview(t.Context(), PreviewRequest{SessionID: "sess-a"})
 			if err != nil || !slices.Equal(previewSequences(last.Messages), []int64{5, 6, 7, 8, 9}) {
 				t.Fatalf("Preview() = %+v, %v, want the last five messages", last.Messages, err)
+			}
+			first, err := x.Preview(t.Context(), PreviewRequest{
+				SessionID: "sess-a", Sequence: new(int64(1)), Text: "from:me",
+			})
+			if err != nil || first.MatchCount != 0 ||
+				!slices.Equal(previewSequences(first.Messages), []int64{1, 2, 3, 4, 5}) ||
+				!first.Messages[0].Selected {
+				t.Fatalf("Preview() = %+v, %v, want the first message selected and no matches", first, err)
+			}
+			if got := library.reads("sess-a"); tc.indexed && got != reads {
+				t.Fatalf("Preview() made %d extra transcript reads for indexed messages", got-reads)
+			}
+			// A selected message can arrive before the index receives the update.
+			library.say("sess-a", "newer")
+			fresh, err := x.Preview(t.Context(), PreviewRequest{SessionID: "sess-a", Sequence: new(int64(10))})
+			if err != nil || !slices.Equal(previewSequences(fresh.Messages), []int64{6, 7, 8, 9, 10}) ||
+				!fresh.Messages[4].Selected {
+				t.Fatalf("Preview() = %+v, %v, want the new message selected", fresh, err)
 			}
 		})
 	}

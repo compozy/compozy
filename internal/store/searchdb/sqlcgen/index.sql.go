@@ -151,6 +151,25 @@ func (q *Queries) GetLastMessageID(ctx context.Context) (int64, error) {
 	return id, err
 }
 
+const hasEntryToolUse = `-- name: HasEntryToolUse :one
+SELECT CAST(EXISTS (
+	SELECT 1 FROM tool_target_uses
+	WHERE session_id = ?1 AND sequence = ?2
+) AS BOOLEAN)
+`
+
+type HasEntryToolUseParams struct {
+	SessionID string
+	Sequence  int64
+}
+
+func (q *Queries) HasEntryToolUse(ctx context.Context, arg HasEntryToolUseParams) (bool, error) {
+	row := q.db.QueryRowContext(ctx, hasEntryToolUse, arg.SessionID, arg.Sequence)
+	var column_1 bool
+	err := row.Scan(&column_1)
+	return column_1, err
+}
+
 const insertToolTargetUses = `-- name: InsertToolTargetUses :exec
 INSERT INTO tool_target_uses (target_id, session_id, sequence, uses, used_at)
 VALUES (
@@ -175,6 +194,109 @@ func (q *Queries) InsertToolTargetUses(ctx context.Context, arg InsertToolTarget
 		arg.UsedAt,
 	)
 	return err
+}
+
+const listConversationNeighbors = `-- name: ListConversationNeighbors :many
+WITH earlier AS (
+	SELECT a.id FROM messages AS a
+	WHERE a.session_id = ?1 AND a.sequence < ?2
+	ORDER BY a.sequence DESC, a.id DESC LIMIT ?3
+), selected AS (
+	SELECT b.id FROM messages AS b
+	WHERE b.session_id = ?1 AND b.sequence = ?2
+	ORDER BY b.id DESC LIMIT 1
+), later AS (
+	SELECT c.id FROM messages AS c
+	WHERE c.session_id = ?1 AND c.sequence > ?2
+	ORDER BY c.sequence, c.id LIMIT ?3
+)
+SELECT m.id, m.session_id, m.entry_key, m.sequence, m.author, m.occurred_at, m.content, m.sender_title FROM (
+	SELECT id FROM earlier UNION ALL SELECT id FROM selected UNION ALL SELECT id FROM later
+) AS pick CROSS JOIN messages AS m ON m.id = pick.id
+ORDER BY m.sequence, m.id
+`
+
+type ListConversationNeighborsParams struct {
+	SessionID string
+	Anchor    int64
+	RowLimit  int64
+}
+
+// Each side can fill the window when a tool has no message at the selected sequence.
+func (q *Queries) ListConversationNeighbors(ctx context.Context, arg ListConversationNeighborsParams) ([]Message, error) {
+	rows, err := q.db.QueryContext(ctx, listConversationNeighbors, arg.SessionID, arg.Anchor, arg.RowLimit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []Message{}
+	for rows.Next() {
+		var i Message
+		if err := rows.Scan(
+			&i.ID,
+			&i.SessionID,
+			&i.EntryKey,
+			&i.Sequence,
+			&i.Author,
+			&i.OccurredAt,
+			&i.Content,
+			&i.SenderTitle,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listConversationTail = `-- name: ListConversationTail :many
+SELECT id, session_id, entry_key, sequence, author, occurred_at, content, sender_title FROM messages
+WHERE session_id = ?1
+ORDER BY sequence DESC, id DESC
+LIMIT ?2
+`
+
+type ListConversationTailParams struct {
+	SessionID string
+	RowLimit  int64
+}
+
+func (q *Queries) ListConversationTail(ctx context.Context, arg ListConversationTailParams) ([]Message, error) {
+	rows, err := q.db.QueryContext(ctx, listConversationTail, arg.SessionID, arg.RowLimit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []Message{}
+	for rows.Next() {
+		var i Message
+		if err := rows.Scan(
+			&i.ID,
+			&i.SessionID,
+			&i.EntryKey,
+			&i.Sequence,
+			&i.Author,
+			&i.OccurredAt,
+			&i.Content,
+			&i.SenderTitle,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const listEntryToolTargetIDs = `-- name: ListEntryToolTargetIDs :many

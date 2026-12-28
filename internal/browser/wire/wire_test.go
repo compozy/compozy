@@ -114,6 +114,47 @@ func TestFrameWindow(t *testing.T) {
 			}
 		}
 	})
+	for _, tc := range []struct {
+		name     string
+		owned    bool
+		spare    int
+		transfer bool
+	}{
+		{name: "Should isolate a borrowed JPEG from subsequent writes"},
+		{name: "Should transfer a private JPEG without a copy", owned: true, transfer: true},
+		{name: "Should transfer a private JPEG with Base64 padding", owned: true, spare: 2, transfer: true},
+		{name: "Should release an oversized encoder buffer", owned: true, spare: 8192},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			w := NewFrameWindow(nil)
+			now := time.Unix(10, 0)
+			want := sampleJPEG(t, 24)
+			input := make([]byte, len(want), len(want)+tc.spare)
+			copy(input, want)
+			start := &input[0]
+			offer := w.OfferFrame
+			if tc.owned {
+				offer = w.OfferOwnedFrame
+			}
+			if accepted, err := offer(input, false, now, FrameMeta{}, w.CaptureVersion()); err != nil || !accepted {
+				t.Fatalf("Frame accepted = %t, error = %v", accepted, err)
+			}
+			if !tc.owned {
+				clear(input)
+			}
+			out, err := w.Next(now)
+			if err != nil || len(out) != 2 || !out[1].Binary || !bytes.Equal(out[1].Data, want) {
+				t.Fatalf("Expected the original JPEG after the probe, got %d messages, error = %v", len(out), err)
+			}
+			if transferred := &out[1].Data[0] == start; transferred != tc.transfer {
+				t.Fatalf("Buffer transfer = %t, want %t", transferred, tc.transfer)
+			}
+			if tc.owned && !tc.transfer && cap(out[1].Data) >= cap(input) {
+				t.Fatalf("Retained %d bytes for a %d-byte JPEG", cap(out[1].Data), len(want))
+			}
+		})
+	}
 	t.Run("Should pair metadata with the latest raster and discard stale or hidden frames", func(t *testing.T) {
 		t.Parallel()
 		w := NewFrameWindow(nil)

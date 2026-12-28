@@ -2922,6 +2922,36 @@ func TestReplyWatchPeriodicSettlement(t *testing.T) {
 
 // Invariant: a watch remains visible and sends exactly one follow-up for the last settled turn.
 func TestReplyWatchFollowUp(t *testing.T) {
+	t.Run("Should read only metadata to identify the terminal after an interim reply", func(t *testing.T) {
+		t.Parallel()
+		h := newHarness(t)
+		target := createSession(t, h)
+		if err := target.recorderHandle().Close(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+		stub := &queryRecorderStub{
+			events: []store.SessionEvent{{ID: "end", Type: EventTypeSessionStopped, Sequence: 7}},
+		}
+		target.setRecorder(stub)
+		t.Cleanup(func() { reportSessionStop(t, h, target.ID) })
+		service := &replyWatchService{manager: h.manager}
+		w := store.ReplyWatch{TargetSessionID: target.ID, TurnID: "initial", FollowUpAfter: 6}
+		terminal, err := service.latestReplyTerminal(t.Context(), w)
+		if err != nil || terminal.ID != "end" || terminal.Sequence != 7 || len(stub.queryCalls) != 0 ||
+			len(stub.metadataCalls) != 1 || stub.metadataCalls[0].SequenceFloor != w.FollowUpAfter {
+			t.Fatalf(
+				"terminal = %+v, queries = %v, metadata = %v, error = %v",
+				terminal,
+				stub.queryCalls,
+				stub.metadataCalls,
+				err,
+			)
+		}
+		w.FollowUpAfter = 7
+		if got, err := service.latestReplyTerminal(t.Context(), w); err != nil || got.ID != "" {
+			t.Fatalf("terminal at the boundary = %+v, error = %v", got, err)
+		}
+	})
 	t.Run("Should exclude a later direct message from a monitor reply", func(t *testing.T) {
 		t.Parallel()
 		h, db, service, sender, target, w, open := replyFollowUpFixture(t)
@@ -3431,6 +3461,27 @@ func prepareAdmittedReplyTestInput(
 
 // Invariant: continuation reconciliation retains every top-level terminal that could answer the watch.
 func TestReplyWatchFollowUpTerminalSelection(t *testing.T) {
+	t.Run("Should select the newest eligible reply behind a page of peer turns", func(t *testing.T) {
+		t.Parallel()
+		h, db, service, _, target, w, open := replyFollowUpFixture(t)
+		recordReplyCompletion(t, h, target, "earlier", "first answer", acp.EventTypeDone)
+		recordReplyCompletion(t, h, target, "latest", "final answer", acp.EventTypeDone)
+		for i := range 17 {
+			turn := fmt.Sprintf("peer-%d", i)
+			recordReplyEvent(t, h, target, acp.AgentEvent{
+				Type: acp.EventTypeUserMessage, TurnID: turn, Text: "another task",
+			}.WithPromptOrigin(&acp.PromptOriginMeta{
+				Kind: "session", SessionID: "peer", WorkspaceID: h.workspaceID, Hop: 1,
+			}))
+			recordReplyCompletion(t, h, target, turn, "unrelated answer", acp.EventTypeDone)
+		}
+		open.Store(false)
+		service.(*replyWatchService).sweep(t.Context())
+		final := requireReplyWatchState(t, db, w.ID, store.ReplyWatchDelivered)
+		if final.TurnID != "latest" || final.ReplyText != "final answer" {
+			t.Fatalf("wrong continuation: %+v", final)
+		}
+	})
 	for _, tc := range []struct {
 		name   string
 		origin *acp.PromptOriginMeta

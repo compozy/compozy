@@ -54,6 +54,21 @@ func TestOutputCoalescerContract(t *testing.T) {
 		}
 	})
 
+	t.Run("Should keep pending output before a whole batch and flush each byte once", func(t *testing.T) {
+		t.Parallel()
+		var batches [][]byte
+		coalescer := newOutputCoalescer(func(output []byte) { batches = append(batches, bytes.Clone(output)) })
+		prefix := bytes.Repeat([]byte("a"), outputEchoBypass)
+		bulk := bytes.Repeat([]byte("b"), outputReadBytes)
+		coalescer.Push(prefix)
+		coalescer.Push(bulk)
+		coalescer.Push(bulk)
+		coalescer.Flush()
+		if len(batches) != 2 || !bytes.Equal(batches[0], append(prefix, bulk...)) || !bytes.Equal(batches[1], bulk) {
+			t.Fatalf("unexpected output order or batch count, got %d batches", len(batches))
+		}
+	})
+
 	t.Run("Should flush buffered bulk output after five milliseconds", func(t *testing.T) {
 		t.Parallel()
 		flushed := make(chan []byte, 1)

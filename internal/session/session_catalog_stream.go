@@ -127,6 +127,7 @@ type sessionCatalogBroadcaster struct {
 	subscribers  map[*sessionCatalogSubscriber]struct{}
 	nextSequence int64
 	replay       []CatalogEvent
+	replayStart  int
 }
 
 type sessionCatalogSubscriber struct {
@@ -155,7 +156,8 @@ func (b *sessionCatalogBroadcaster) subscribe(
 	}
 	b.mu.Lock()
 	if scope.Replay {
-		for _, event := range b.replay {
+		for i := range b.replay {
+			event := b.replay[(b.replayStart+i)%len(b.replay)]
 			if event.Sequence > scope.ReplayAfter && scope.matches(event) {
 				subscriber.ch <- event
 			}
@@ -194,9 +196,11 @@ func (b *sessionCatalogBroadcaster) publish(event CatalogEvent) int {
 	// during a brief disconnect (the client deduplicates by notification_id).
 	if event.Name != CatalogEventNameMCPAuthGrantRejected &&
 		event.Name != CatalogEventNameAttention {
-		b.replay = append(b.replay, event)
-		if len(b.replay) > sessionCatalogReplayLimit {
-			b.replay = append([]CatalogEvent(nil), b.replay[len(b.replay)-sessionCatalogReplayLimit:]...)
+		if len(b.replay) < sessionCatalogReplayLimit {
+			b.replay = append(b.replay, event)
+		} else {
+			b.replay[b.replayStart] = event
+			b.replayStart = (b.replayStart + 1) % sessionCatalogReplayLimit
 		}
 	}
 	delivered := 0

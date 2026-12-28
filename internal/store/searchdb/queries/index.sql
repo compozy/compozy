@@ -84,6 +84,12 @@ DELETE FROM messages WHERE session_id = sqlc.arg(session_id) AND entry_key = sql
 SELECT target_id FROM tool_target_uses
 WHERE session_id = sqlc.arg(session_id) AND sequence = sqlc.arg(sequence);
 
+-- name: HasEntryToolUse :one
+SELECT CAST(EXISTS (
+	SELECT 1 FROM tool_target_uses
+	WHERE session_id = sqlc.arg(session_id) AND sequence = sqlc.arg(sequence)
+) AS BOOLEAN);
+
 -- name: DeleteEntryToolTargetUses :exec
 DELETE FROM tool_target_uses
 WHERE session_id = sqlc.arg(session_id) AND sequence = sqlc.arg(sequence);
@@ -117,6 +123,32 @@ SELECT entry_key, sequence, author, occurred_at, content, sender_title
 FROM messages
 WHERE session_id = sqlc.arg(session_id)
 ORDER BY sequence;
+
+-- name: ListConversationTail :many
+SELECT * FROM messages
+WHERE session_id = sqlc.arg(session_id)
+ORDER BY sequence DESC, id DESC
+LIMIT sqlc.arg(row_limit);
+
+-- name: ListConversationNeighbors :many
+-- Each side can fill the window when a tool has no message at the selected sequence.
+WITH earlier AS (
+	SELECT a.id FROM messages AS a
+	WHERE a.session_id = sqlc.arg(session_id) AND a.sequence < sqlc.arg(anchor)
+	ORDER BY a.sequence DESC, a.id DESC LIMIT sqlc.arg(row_limit)
+), selected AS (
+	SELECT b.id FROM messages AS b
+	WHERE b.session_id = sqlc.arg(session_id) AND b.sequence = sqlc.arg(anchor)
+	ORDER BY b.id DESC LIMIT 1
+), later AS (
+	SELECT c.id FROM messages AS c
+	WHERE c.session_id = sqlc.arg(session_id) AND c.sequence > sqlc.arg(anchor)
+	ORDER BY c.sequence, c.id LIMIT sqlc.arg(row_limit)
+)
+SELECT m.* FROM (
+	SELECT id FROM earlier UNION ALL SELECT id FROM selected UNION ALL SELECT id FROM later
+) AS pick CROSS JOIN messages AS m ON m.id = pick.id
+ORDER BY m.sequence, m.id;
 
 -- name: ListMessagesByID :many
 SELECT id, session_id, entry_key, sequence, author, occurred_at, content, sender_title

@@ -62,8 +62,13 @@ func readMonitorTarget(
 	spec monitorpkg.Spec,
 ) monitorpkg.TargetStatus {
 	status := monitorpkg.TargetStatus{SessionID: target, State: monitorpkg.TargetStateUnknown}
+	// Wrappers can route Status to a different manager.
+	readStatus := manager.Status
+	if direct, ok := manager.(*session.Manager); ok {
+		readStatus = direct.StoredStatusWithoutInstance
+	}
 	for check := 1; ; check++ {
-		info, err := storedSessionStatus(ctx, manager, target)
+		info, err := readStatus(ctx, target)
 		switch {
 		case errors.Is(err, session.ErrSessionNotFound),
 			errors.Is(err, store.ErrSessionNotFound),

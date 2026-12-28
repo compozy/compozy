@@ -670,9 +670,73 @@ func (s *permissionTransitionFailOnce) TransitionPendingInteraction(
 	return s.SessionAttentionStore.TransitionPendingInteraction(ctx, req)
 }
 
+type extensionStatusCatalog struct {
+	*globaldb.GlobalDB
+	bindingReads int
+}
+
+func (c *extensionStatusCatalog) SessionInstanceID(context.Context, string) (string, error) {
+	c.bindingReads++
+	return "", store.ErrClosed
+}
+
 // TestManagerLifecycleCatalogTransitions keeps memory, persisted metadata, and catalog transitions consistent.
 func TestManagerLifecycleCatalogTransitions(t *testing.T) {
 	t.Parallel()
+	t.Run("Should read extension facts without resolving the instance binding", func(t *testing.T) {
+		t.Parallel()
+		ctx := t.Context()
+		manager := newWorkspaceSessionReadFixture(t, 1, 1)
+		db, ok := manager.sessionCatalog.(*globaldb.GlobalDB)
+		if !ok {
+			t.Fatal("expected SQLite catalog fixture")
+		}
+		catalog := &extensionStatusCatalog{GlobalDB: db}
+		manager.sessionCatalog = catalog
+		const workspaceID, id = "ws-read-00", "sess-read-000"
+		annotation := store.SessionAnnotation{Namespace: "ext-swarm", Key: "group", Kind: "member", Name: "worker"}
+		if err := db.CompareAndSetSessionAnnotation(ctx, store.SessionAnnotationUpdate{
+			SessionID: id, WorkspaceID: workspaceID, ProfileID: store.DefaultProfileID,
+			Namespace: annotation.Namespace, Annotation: &annotation,
+		}); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := db.SetSessionArchived(ctx, workspaceID, id, true); err != nil {
+			t.Fatal(err)
+		}
+
+		stopped, err := manager.ExtensionSessionInfo(ctx, id)
+		if err != nil || stopped == nil || stopped.State != StateStopped || stopped.ArchivedAt == nil ||
+			stopped.Annotation == nil || *stopped.Annotation != annotation || stopped.InstanceID != "" {
+			t.Fatalf("extension facts = %+v, %v, want the archived session with its annotation", stopped, err)
+		}
+
+		// The live owner differs from the owner of the stored annotation.
+		manager.sessions[id] = &Session{
+			ID: id, WorkspaceID: workspaceID, ProfileID: "marketing", State: StateActive, InstanceID: "stale",
+		}
+		live, err := manager.ExtensionSessionInfo(ctx, id)
+		if err != nil || live == nil || live.State != StateActive || live.Annotation != nil || live.InstanceID != "" {
+			t.Fatalf("extension facts = %+v, %v, want no stale binding or foreign annotation", live, err)
+		}
+		if catalog.bindingReads != 0 {
+			t.Fatalf("extension binding reads = %d, want 0", catalog.bindingReads)
+		}
+		if _, err := manager.StoredStatus(ctx, id); !errors.Is(err, store.ErrClosed) {
+			t.Fatalf("StoredStatus() error = %v, want the binding read error", err)
+		}
+
+		unavailable := &flakyAnnotationCatalog{GlobalDB: db}
+		unavailable.unavailable.Store(true)
+		manager.sessionCatalog = unavailable
+		if _, err := manager.ExtensionSessionInfo(
+			ctx,
+			id,
+		); err == nil ||
+			!strings.Contains(err.Error(), "temporary annotation read failure") {
+			t.Fatalf("ExtensionSessionInfo() error = %v, want the annotation read error", err)
+		}
+	})
 	t.Run("Should expose the managed Loop only during its own prompt", func(t *testing.T) {
 		t.Parallel()
 		ctx := testutil.Context(t)

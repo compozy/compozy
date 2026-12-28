@@ -28,6 +28,7 @@ import (
 	"sync"
 	"sync/atomic"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/compozy/compozy/internal/acp"
@@ -20169,6 +20170,76 @@ func startCredentialPushTest(t *testing.T, state *bootState) func() {
 	})
 	t.Cleanup(stop)
 	return stop
+}
+
+type reconnectingPushRelay struct {
+	credentialPushRelay
+	connected bool
+}
+
+func (r *reconnectingPushRelay) HasPushPhones() bool {
+	previous := r.connected
+	r.connected = true
+	return previous
+}
+
+func TestMobilePushCatalogChanges(t *testing.T) {
+	t.Parallel()
+	progress := func(id string) session.CatalogEvent {
+		return session.CatalogEvent{
+			Name: session.CatalogEventNameChanged, Kind: session.CatalogEventUpserted,
+			SessionID: id, TurnProgress: true,
+		}
+	}
+	t.Run("Should forward requests but skip turn progress", func(t *testing.T) {
+		t.Parallel()
+		catalog := &credentialPushSessions{events: make(chan session.CatalogEvent, 3)}
+		catalog.events <- progress("tool")
+		catalog.events <- progress("progress")
+		catalog.events <- session.CatalogEvent{
+			Name: session.CatalogEventNameChanged, Kind: session.CatalogEventUpserted, SessionID: "request",
+		}
+		close(catalog.events)
+		changes, err := mobilePushChanges(catalog, &credentialPushRelay{}, nil)(t.Context())
+		if err != nil {
+			t.Fatal(err)
+		}
+		var got []string
+		for id := range changes {
+			got = append(got, id)
+		}
+		if !slices.Equal(got, []string{"request"}) {
+			t.Fatalf("mobile push changes = %v, want only the request", got)
+		}
+	})
+	t.Run("Should close the stream for replay when a phone reconnects during progress", func(t *testing.T) {
+		t.Parallel()
+		synctest.Test(t, func(t *testing.T) {
+			catalog := &credentialPushSessions{events: make(chan session.CatalogEvent, 2)}
+			relay := &reconnectingPushRelay{}
+			changes, err := mobilePushChanges(catalog, relay, nil)(t.Context())
+			if err != nil {
+				t.Fatal(err)
+			}
+			catalog.events <- progress("disconnected")
+			synctest.Wait()
+			select {
+			case id, open := <-changes:
+				t.Fatalf("change = %q, open = %t, want an idle stream while disconnected", id, open)
+			default:
+			}
+			catalog.events <- progress("reconnected")
+			synctest.Wait()
+			select {
+			case id, open := <-changes:
+				if open {
+					t.Fatalf("unexpected change %q before replay", id)
+				}
+			default:
+				t.Fatal("the stream stayed open after the reconnect event")
+			}
+		})
+	})
 }
 
 // UT-011: the daemon couples committed requests to the phone worker and reads the keys again on replay.

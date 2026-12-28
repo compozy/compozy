@@ -73,7 +73,10 @@ func turnCost(amount, previous float64, semantics compozyconfig.ProviderCostRepo
 func previousReportedCost(ctx context.Context, recorder EventRecorder, turnID, currency string) (float64, error) {
 	// Read bounded ledger pages instead of trusting the independently rebuildable
 	// token_usage projection. A failed projection write must not lose the baseline.
-	query := store.EventQuery{Types: []string{acp.EventTypeUsage, acp.EventTypeDone}, Limit: 128}
+	// The newest report from another turn usually contains the counter.
+	query := store.EventQuery{
+		Types: []string{acp.EventTypeUsage, acp.EventTypeDone}, ExcludeTurnID: turnID, Limit: 1,
+	}
 	for {
 		rows, err := recorder.Query(ctx, query)
 		if err != nil {
@@ -103,5 +106,6 @@ func previousReportedCost(ctx context.Context, recorder EventRecorder, turnID, c
 			return 0, nil
 		}
 		query.BeforeSequence = rows[0].Sequence
+		query.Limit = 128
 	}
 }

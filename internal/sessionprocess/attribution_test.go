@@ -103,6 +103,31 @@ func TestGroupContinuity(t *testing.T) {
 func TestAgentStartupProtection(t *testing.T) {
 	t.Parallel()
 	start := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
+	t.Run("Should verify each parent age before reusing its ancestry without modifying the scan", func(t *testing.T) {
+		t.Parallel()
+		pid := os.Getpid() + 100
+		live := Owner{SessionID: "agent", LeaderPID: pid, LeaderStartedAt: start, Live: true}
+		input := []procutil.ScannedProcess{
+			{PID: pid, PPID: 1, PGID: pid, StartedAt: start},
+			{PID: pid + 1, PPID: pid, PGID: pid + 1, StartedAt: start.Add(time.Second)},
+			{PID: pid + 2, PPID: pid + 1, PGID: pid + 2, StartedAt: start.Add(2 * time.Second)},
+			{PID: pid + 3, PPID: pid + 1, PGID: pid + 3, StartedAt: start},
+		}
+		service := &Service{source: attributionSource{}}
+		raw := procutil.ProcessSnapshot{Supported: true, ScannedAt: start.Add(time.Minute), Processes: input}
+		_, rows, err := service.reconcile(t.Context(), raw, []Owner{live}, nil, true)
+		if err != nil || len(rows) != 2 {
+			t.Fatalf("rows = %+v, error = %v", rows, err)
+		}
+		for i, row := range rows {
+			if row.PID != pid+i+1 || row.Kind != kindTool || row.Owner.SessionID != live.SessionID {
+				t.Fatalf("unexpected ownership: %+v", row)
+			}
+			if input[i+1].SessionID != "" {
+				t.Fatal("projected ownership changed the source snapshot")
+			}
+		}
+	})
 	process := procutil.ScannedProcess{PID: 501, PPID: 1, PGID: 501, StartedAt: start, SessionID: "sess-starting"}
 	owner := Owner{SessionID: process.SessionID, ProfileID: "profile-test", Live: true, Starting: true}
 	for _, retained := range []bool{false, true} {
@@ -195,6 +220,23 @@ func TestProcessCatalogChanges(t *testing.T) {
 		Owner: Owner{SessionID: "sess-test"}, Kind: "background", Attribution: "env",
 		Command: "node server.js", CWD: "/project", Ports: []int{3000},
 	}
+	t.Run("Should retain details only for identical processes and report removed owners", func(t *testing.T) {
+		t.Parallel()
+		removed := Process{PID: 502, Owner: Owner{SessionID: "removed"}}
+		reused := Process{PID: 503, Owner: Owner{SessionID: "replacement"}, Ports: []int{8000}}
+		previous := indexProcesses([]Process{original, removed, reused})
+		next := []Process{original, reused}
+		next[0].CWD, next[0].Command, next[0].Ports = "", "", nil
+		next[1].StartedAt, next[1].Ports = original.StartedAt, nil
+		service := &Service{}
+		service.enrich(t.Context(), next, false, previous)
+		if !sameProcessView(&original, &next[0]) || len(next[1].Ports) != 0 {
+			t.Fatalf("unexpected process details: %+v", next)
+		}
+		if got := changedProcessSessions(previous, next); !slices.Equal(got, []string{"removed", "replacement"}) {
+			t.Fatalf("changed sessions = %v", got)
+		}
+	})
 	cases := []struct {
 		name   string
 		change func(*Process)
@@ -236,7 +278,7 @@ func TestProcessCatalogChanges(t *testing.T) {
 			t.Parallel()
 			next := original
 			tc.change(&next)
-			got := changedProcessSessions([]Process{original}, []Process{next})
+			got := changedProcessSessions(indexProcesses([]Process{original}), []Process{next})
 			if !slices.Equal(got, tc.want) {
 				t.Fatalf("changed sessions = %v, want %v", got, tc.want)
 			}
@@ -284,6 +326,26 @@ func (s *failingAuditSource) RecordTermination(context.Context, Process, Result)
 // Owning layer/canonical suite: sessionprocess summary projection.
 func TestProcessSummaryPorts(t *testing.T) {
 	t.Parallel()
+	t.Run("Should count only non-tool roots and merge the ports of their session", func(t *testing.T) {
+		t.Parallel()
+		a, b := Owner{SessionID: "a"}, Owner{SessionID: "b"}
+		rows := []Process{
+			{PID: 10, Owner: a, Kind: kindTool, Ports: []int{80}},
+			{PID: 11, Owner: a, PPID: 10, Kind: kindBackground, Ports: []int{8000}},
+			{PID: 12, Owner: a, Kind: kindTerminal, Ports: []int{8000, 4000}},
+			{PID: 13, Owner: b, Kind: kindBackground, Ports: []int{5000}},
+		}
+		assignTrees(rows)
+		got := summarize(Snapshot{Supported: true, Processes: rows})
+		if got["a"].Trees != 1 || got["b"].Trees != 1 ||
+			!slices.Equal(got["a"].Ports, []int{4000, 8000}) || !slices.Equal(got["b"].Ports, []int{5000}) {
+			t.Fatalf("summaries = %+v", got)
+		}
+		if rows[3].TreeRole != TreeRoleLead || rows[3].Tree != identity(rows[3].ScannedProcess) ||
+			!slices.Equal(rows[2].Ports, []int{8000, 4000}) {
+			t.Fatalf("unexpected process details: %+v", rows)
+		}
+	})
 	t.Run("Should leave foreground tool ports in the detailed list only", func(t *testing.T) {
 		t.Parallel()
 		owner := Owner{SessionID: "sess-test"}
@@ -1310,7 +1372,7 @@ func TestCheckoutSnapshot(t *testing.T) {
 		root := t.TempDir()
 		scan := &attributionScan{
 			selfPID: 2,
-			byPID: map[int]procutil.ScannedProcess{
+			byPID: map[int]*procutil.ScannedProcess{
 				1: {PID: 1, CWD: root, Command: "external"},
 				2: {PID: 2, CWD: t.TempDir()},
 			},

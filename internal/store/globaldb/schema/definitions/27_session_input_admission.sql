@@ -88,6 +88,11 @@
 CREATE INDEX idx_session_input_queue_generation
 			ON session_input_queue(session_id, session_generation, status);
 
+CREATE INDEX idx_session_input_queue_pending_injection
+ ON session_input_queue(session_id, session_generation, mode)
+ WHERE status = 'sent' AND steer_delivery = 'pending_injection'
+ AND origin_class <> 'human' AND COALESCE(owner_kind, '') <> 'goal';
+
 CREATE INDEX idx_session_input_queue_goal_owner
 			ON session_input_queue(loop_run_id, execution_id, owner_epoch, status, dispatchable, fence_kind);
 

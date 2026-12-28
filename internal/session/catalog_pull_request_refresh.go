@@ -10,7 +10,7 @@ func (m *Manager) SessionDisplayedLinkedWork(
 	ctx context.Context,
 	infos []*Info,
 ) (map[string]LinkedWorkProjection, error) {
-	return m.sessionLinkedWork(ctx, infos, true)
+	return m.sessionLinkedWork(ctx, infos, displayedFamilyWork)
 }
 
 // SessionDisplayedPullRequestsAndLinkedWork computes both pull-request and linked-work
@@ -45,7 +45,7 @@ func (m *Manager) SessionDisplayedPullRequestsAndLinkedWork(
 	if len(ids) == 0 {
 		return prOut, linkedOut, nil
 	}
-	reads, refreshedInline, err := readLinkedWork(ctx, links, branches, reader, infos, ids, roots, true)
+	reads, refreshedInline, err := readLinkedWork(ctx, links, branches, reader, infos, ids, roots, displayedFamilyWork)
 	if err != nil {
 		return nil, nil, err
 	}

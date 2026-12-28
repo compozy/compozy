@@ -88,7 +88,7 @@ func (m *Manager) tabPageLocked(ctx context.Context, a Actor, r ListRequest) Tab
 		WindowClose: a.Kind == ActorHuman && a.IsOperator,
 	}
 	active := make(map[string]bool)
-	for _, id := range m.listedTabsLocked(a) {
+	for _, id := range m.listedTabsLocked(a, r.SessionID) {
 		v := m.listedTabLocked(ctx, a, id)
 		if !matchesTab(a, r, &v) {
 			continue
@@ -119,14 +119,27 @@ func (m *Manager) tabPageLocked(ctx context.Context, a Actor, r ListRequest) Tab
 	return page
 }
 
-func (m *Manager) listedTabsLocked(a Actor) []string {
+// Filter by resolved home before sorting IDs or constructing viewer-specific snapshots.
+func (m *Manager) listedTabsLocked(a Actor, home *string) []string {
 	var ids []string
 	for id, t := range m.tabs {
-		if t.ready && t.same(a) {
-			ids = append(ids, id)
+		if !t.ready || !t.same(a) {
+			continue
 		}
+		if home != nil {
+			t.mu.Lock()
+			match := t.info.HomeSessionID == *home
+			t.mu.Unlock()
+			if !match {
+				continue
+			}
+		}
+		ids = append(ids, id)
 	}
 	for id, d := range m.dormant {
+		if home != nil && d.request.placement.home != *home {
+			continue
+		}
 		if t := m.tabs[id]; (t == nil || t.opening) && d.listed(a) {
 			ids = append(ids, id)
 		}

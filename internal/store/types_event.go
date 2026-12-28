@@ -123,6 +123,7 @@ type EventQuery struct {
 	Since          time.Time
 	Until          time.Time // An exclusive upper timestamp bound.
 	Limit          int
+	SequenceFloor  int64 // Excludes events at or below this sequence without changing the page direction.
 	AfterSequence  int64
 	BeforeSequence int64
 	Archive        EventArchiveFilter
@@ -132,6 +133,9 @@ type EventQuery struct {
 func (q EventQuery) Validate() error {
 	if err := requirePositiveLimit(q.Limit, "event limit"); err != nil {
 		return err
+	}
+	if q.SequenceFloor < 0 {
+		return fmt.Errorf("store: invalid event sequence floor %d", q.SequenceFloor)
 	}
 	if q.AfterSequence < 0 {
 		return fmt.Errorf("store: invalid event after sequence %d", q.AfterSequence)

@@ -987,6 +987,45 @@ func TestGlobalDBSessionInputQueueGeneration(t *testing.T) {
 		}
 	})
 
+	t.Run(
+		"Should combine queued inputs and nonhuman pending injections without counting sent history",
+		func(t *testing.T) {
+			t.Parallel()
+			ctx := t.Context()
+			db := openTestGlobalDB(t)
+			id := registerInputQueueSession(t, db)
+			if empty, err := db.SessionInputQueueSummary(ctx, id); err != nil || empty.SessionID != id ||
+				empty.Generation != 0 || empty.PendingActive != 0 {
+				t.Fatalf("empty queue = %+v, error = %v", empty, err)
+			}
+			if _, err := db.SessionInputQueueSummary(ctx, "missing"); !errors.Is(err, store.ErrSessionNotFound) {
+				t.Fatalf("missing session error = %v, want ErrSessionNotFound", err)
+			}
+			_, err := db.db.ExecContext(ctx, `INSERT INTO session_input_queue
+ (id, session_id, status, mode, origin_class, steer_delivery, owner_kind, session_generation, text, enqueued_at, updated_at)
+ VALUES ('queued', ?1, 'queued', 'queue', 'human', NULL, NULL, 0, 'text', ?2, ?2),
+        ('lease', ?1, 'dispatching', 'steer', 'agent', NULL, NULL, 0, 'text', ?2, ?2),
+        ('agent', ?1, 'sent', 'steer', 'agent', 'pending_injection', NULL, 0, 'text', ?2, ?2),
+        ('synthetic', ?1, 'sent', 'steer', 'synthetic', 'pending_injection', NULL, 0, 'text', ?2, ?2),
+        ('human', ?1, 'sent', 'steer', 'human', 'pending_injection', NULL, 0, 'text', ?2, ?2),
+        ('injected', ?1, 'sent', 'steer', 'agent', 'injected', NULL, 0, 'text', ?2, ?2),
+        ('goal', ?1, 'sent', 'steer', 'agent', 'pending_injection', 'goal', 0, 'text', ?2, ?2),
+        ('later', ?1, 'sent', 'steer', 'agent', 'pending_injection', NULL, 1, 'text', ?2, ?2)`,
+				id, store.FormatTimestamp(time.Date(2026, 5, 21, 12, 7, 0, 0, time.UTC)))
+			if err != nil {
+				t.Fatal(err)
+			}
+			got, err := db.SessionInputQueueSummary(ctx, id)
+			want := store.SessionInputQueueSummary{
+				SessionID: id, Generation: 0, PendingActive: 4, PendingQueued: 1, PendingSteer: 3,
+				PendingLeased: 1, PendingLeaseIDs: []string{"lease"},
+			}
+			if err != nil || !reflect.DeepEqual(got, want) {
+				t.Fatalf("queue summary = %+v, error = %v, want %+v", got, err, want)
+			}
+		},
+	)
+
 	t.Run("Should summarize only current generation pending input", func(t *testing.T) {
 		t.Parallel()
 

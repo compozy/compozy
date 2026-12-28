@@ -172,6 +172,18 @@ func (r *Ring) ReplayFrom(seq uint64) Replay {
 	return Replay{Preamble: preamble, Segments: segments, Seq: r.next, Truncated: truncated}
 }
 
+// Copy the final line and its cursor together. Marker sequences need the normal replay path.
+func (r *Ring) lastLineSnapshot() (line string, seq uint64, ok bool) {
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+	if len(r.segments) != 1 || r.segments[0].kind != OutputSegmentBytes {
+		return "", 0, false
+	}
+	data := r.segments[0].retained()
+	start := bytes.LastIndexByte(data, '\n') + 1
+	return string(data[start:]), r.next, true
+}
+
 func (r *Ring) Snapshot() ([]byte, uint64) {
 	r.mu.RLock()
 	defer r.mu.RUnlock()

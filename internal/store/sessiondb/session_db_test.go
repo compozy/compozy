@@ -6632,57 +6632,144 @@ func TestOpenSessionDBReadOnly(t *testing.T) {
 				t.Error(err)
 			}
 		})
-		for index, turnID := range []string{"turn-1", "turn-2", "turn-3"} {
+		for index, row := range []struct{ kind, agent string }{
+			{"agent_message", "coder"},
+			{"agent_message", "reviewer"},
+			{"user_message", "coder"},
+			{"agent_message", "coder"},
+			{"agent_message", "coder"},
+		} {
 			if err := writer.Record(ctx, SessionEvent{
-				ID: fmt.Sprintf("event-%d", index), TurnID: turnID, Type: "agent_message", AgentName: "coder",
+				ID: fmt.Sprintf("event-%d", index), TurnID: fmt.Sprintf("turn-%d", index+1),
+				Type: row.kind, AgentName: row.agent,
 				Content: `{"text":"persisted"}`, Timestamp: time.Date(2026, 10, 17, 0, index, 0, 0, time.UTC),
 			}); err != nil {
 				t.Fatal(err)
 			}
 		}
-		assertMetadata := func(reader interface {
+		assertMetadata := func(t *testing.T, reader interface {
 			store.EventReader
 			store.EventMetadataReader
 		}) {
 			t.Helper()
 			for _, tc := range []struct {
+				name      string
 				query     store.EventQuery
 				sequences []int64
 			}{
-				{query: store.EventQuery{Limit: 2}, sequences: []int64{2, 3}},
-				{query: store.EventQuery{BeforeSequence: 3, Limit: 2}, sequences: []int64{1, 2}},
-				{query: store.EventQuery{AfterSequence: 1, Limit: 2}, sequences: []int64{2, 3}},
-				{query: store.EventQuery{BeforeSequence: 3, Limit: 1}, sequences: []int64{2}},
-				{query: store.EventQuery{AfterSequence: 1, Limit: 1}, sequences: []int64{2}},
-				{query: store.EventQuery{TurnID: "turn-2"}, sequences: []int64{2}},
-				{query: store.EventQuery{Type: "agent_message", AgentName: "coder", Forward: true, Limit: 2}, sequences: []int64{1, 2}},
-				{query: store.EventQuery{AfterSequence: 3}},
+				{
+					name:      "Should return the newest page in ascending order",
+					query:     store.EventQuery{Limit: 2},
+					sequences: []int64{4, 5},
+				},
+				{
+					name:      "Should exclude the upper cursor",
+					query:     store.EventQuery{BeforeSequence: 3, Limit: 2},
+					sequences: []int64{1, 2},
+				},
+				{
+					name:      "Should exclude the lower cursor",
+					query:     store.EventQuery{AfterSequence: 1, Limit: 2},
+					sequences: []int64{2, 3},
+				},
+				{
+					name:      "Should take the nearest event before the upper cursor",
+					query:     store.EventQuery{BeforeSequence: 3, Limit: 1},
+					sequences: []int64{2},
+				},
+				{
+					name:      "Should take the nearest event after the lower cursor",
+					query:     store.EventQuery{AfterSequence: 1, Limit: 1},
+					sequences: []int64{2},
+				},
+				{
+					name:      "Should keep reverse pagination above the sequence floor",
+					query:     store.EventQuery{SequenceFloor: 1, Limit: 1},
+					sequences: []int64{5},
+				},
+				{
+					name:      "Should return only events between the floor and the upper cursor",
+					query:     store.EventQuery{SequenceFloor: 1, BeforeSequence: 3, Limit: 2},
+					sequences: []int64{2},
+				},
+				{
+					name:  "Should return no events for adjacent exclusive bounds",
+					query: store.EventQuery{SequenceFloor: 2, BeforeSequence: 3, Limit: 2},
+				},
+				{
+					name:      "Should prefer the higher floor on a forward page",
+					query:     store.EventQuery{SequenceFloor: 2, AfterSequence: 1, Limit: 2},
+					sequences: []int64{3, 4},
+				},
+				{
+					name:      "Should prefer the higher forward cursor over the floor",
+					query:     store.EventQuery{SequenceFloor: 1, AfterSequence: 2, Limit: 2},
+					sequences: []int64{3, 4},
+				},
+				{
+					name:      "Should filter by turn",
+					query:     store.EventQuery{TurnID: "turn-2"},
+					sequences: []int64{2},
+				},
+				{
+					name:      "Should filter forward pages by event type and agent",
+					query:     store.EventQuery{Type: "agent_message", AgentName: "coder", Forward: true, Limit: 2},
+					sequences: []int64{1, 4},
+				},
+				{
+					name:      "Should exclude events that match just one of the two filters",
+					query:     store.EventQuery{Type: "agent_message", AgentName: "coder", Forward: true, Limit: 5},
+					sequences: []int64{1, 4, 5},
+				},
+				{
+					name:  "Should return no events beyond the final sequence",
+					query: store.EventQuery{AfterSequence: 5},
+				},
 			} {
-				metadata, err := reader.QueryEventMetadata(ctx, tc.query)
-				if err != nil {
-					t.Fatal(err)
-				}
-				full, err := reader.Query(ctx, tc.query)
-				if err != nil {
-					t.Fatal(err)
-				}
-				if got := metadataEventSequences(metadata); !equalInt64Slices(got, tc.sequences) {
-					t.Fatalf("metadata sequences=%v, want %v", got, tc.sequences)
-				}
-				if got := eventSequences(full); !equalInt64Slices(got, tc.sequences) {
-					t.Fatalf("full sequences=%v, want %v", got, tc.sequences)
-				}
-				if len(metadata) != len(full) {
-					t.Fatalf("metadata=%#v, full=%#v", metadata, full)
-				}
-				for index, event := range full {
-					want := store.EventMetadata{ID: event.ID, SessionID: owner.SessionID, Sequence: event.Sequence,
-						TurnID: event.TurnID, Type: event.Type, AgentName: event.AgentName, Timestamp: event.Timestamp}
-					if metadata[index] != want {
-						t.Fatalf("metadata[%d]=%#v, want=%#v", index, metadata[index], want)
+				t.Run(tc.name, func(t *testing.T) {
+					metadata, err := reader.QueryEventMetadata(ctx, tc.query)
+					if err != nil {
+						t.Fatal(err)
 					}
-				}
+					full, err := reader.Query(ctx, tc.query)
+					if err != nil {
+						t.Fatal(err)
+					}
+					if got := metadataEventSequences(metadata); !equalInt64Slices(got, tc.sequences) {
+						t.Fatalf("metadata sequences=%v, want %v", got, tc.sequences)
+					}
+					if got := eventSequences(full); !equalInt64Slices(got, tc.sequences) {
+						t.Fatalf("full sequences=%v, want %v", got, tc.sequences)
+					}
+					if len(metadata) != len(full) {
+						t.Fatalf("metadata=%#v, full=%#v", metadata, full)
+					}
+					for index, event := range full {
+						want := store.EventMetadata{
+							ID:        event.ID,
+							SessionID: owner.SessionID,
+							Sequence:  event.Sequence,
+							TurnID:    event.TurnID,
+							Type:      event.Type,
+							AgentName: event.AgentName,
+							Timestamp: event.Timestamp,
+						}
+						if metadata[index] != want {
+							t.Fatalf("metadata[%d]=%#v, want=%#v", index, metadata[index], want)
+						}
+					}
+				})
 			}
+			t.Run("Should reject a negative sequence floor", func(t *testing.T) {
+				query := store.EventQuery{SequenceFloor: -1}
+				const want = "invalid event sequence floor -1"
+				if _, err := reader.QueryEventMetadata(ctx, query); err == nil || !strings.Contains(err.Error(), want) {
+					t.Fatalf("QueryEventMetadata error = %v, want a negative sequence floor error", err)
+				}
+				if _, err := reader.Query(ctx, query); err == nil || !strings.Contains(err.Error(), want) {
+					t.Fatalf("Query error = %v, want a negative sequence floor error", err)
+				}
+			})
 			canceled, cancel := context.WithCancel(ctx)
 			cancel()
 			if _, err := reader.Query(canceled, EventQuery{Limit: 2}); !errors.Is(err, context.Canceled) {
@@ -6692,11 +6779,11 @@ func TestOpenSessionDBReadOnly(t *testing.T) {
 				t.Fatalf("QueryEventMetadata(canceled) error = %v, want context.Canceled", err)
 			}
 			maximum, err := reader.MaxEventSequence(ctx)
-			if err != nil || maximum != 3 {
+			if err != nil || maximum != 5 {
 				t.Fatalf("MaxEventSequence()=%d/%v", maximum, err)
 			}
 		}
-		assertMetadata(writer)
+		t.Run("Should read through the active writer", func(t *testing.T) { assertMetadata(t, writer) })
 		reader, err := OpenSessionDBReadOnly(ctx, owner, path)
 		if err != nil {
 			t.Fatal(err)
@@ -6706,11 +6793,11 @@ func TestOpenSessionDBReadOnly(t *testing.T) {
 				t.Error(err)
 			}
 		})
-		assertMetadata(reader)
+		t.Run("Should read through a separate connection", func(t *testing.T) { assertMetadata(t, reader) })
 		if err := writer.Close(ctx); err != nil {
 			t.Fatal(err)
 		}
-		assertMetadata(reader)
+		t.Run("Should read after the writer closes", func(t *testing.T) { assertMetadata(t, reader) })
 		if _, err := writer.QueryEventMetadata(ctx, store.EventQuery{}); !errors.Is(err, store.ErrClosed) {
 			t.Fatalf("QueryEventMetadata(closed) error=%v", err)
 		}

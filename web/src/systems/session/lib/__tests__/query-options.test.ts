@@ -33,6 +33,7 @@ import {
   pruneInactiveToolArtifacts,
 } from "../session-cache-bounds";
 import { mirrorSessionDetailToScoped, mirrorSessionScopedToDetail } from "../session-detail-sync";
+import { sessionQueryEntry } from "../session-query-policy";
 import { indexTranscriptSequences } from "../session-navigation-transcript";
 import {
   expiredInteractionsByRequest,
@@ -901,6 +902,32 @@ describe("computer-scoped catalog, facets, folder and layout keys (T-F1)", () =>
 });
 
 describe("session detail cache deduplication, delta coalescing, bounds, and memoized derivations (#2295)", () => {
+  it("Should resolve exact session reads without walking other retained queries", () => {
+    const client = new QueryClient({
+      defaultOptions: {
+        queries: { queryKeyHashFn: key => "configured:" + JSON.stringify(key) },
+      },
+    });
+    const session = { ...primarySessionFixture, workspace_id: "ws", profile_name: "owner" };
+    for (let i = 0; i < 200; i++) client.setQueryData(sessionKeys.detail("ws", "other-" + i), i);
+    const scans = vi.spyOn(client.getQueryCache(), "getAll");
+    try {
+      mirrorSessionScopedToDetail(client, session);
+      mirrorSessionDetailToScoped(client, session);
+      expect(sessionQueryEntry(client, sessionKeys.detail("ws", session.id))?.state.data).toEqual(
+        session
+      );
+      expect(sessionQueryEntry(client, sessionKeys.byId(session.id, "owner"))?.state.data).toEqual(
+        session
+      );
+      expect(sessionQueryEntry(client, sessionKeys.byId(session.id, "other"))).toBeUndefined();
+      expect(scans).not.toHaveBeenCalled();
+    } finally {
+      scans.mockRestore();
+      client.clear();
+    }
+  });
+
   it("Should mirror scoped and workspace detail payloads without breaching profile or computer isolation", () => {
     const client = new QueryClient();
     const marketingSession: SessionPayload = {

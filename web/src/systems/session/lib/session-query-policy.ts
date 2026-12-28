@@ -1,3 +1,5 @@
+import type { QueryClient, QueryKey } from "@tanstack/react-query";
+
 /*
  * Cache policy shared by the session read models. Session detail + transcript
  * are the hot return path for `/agents/:name/sessions/:id`: kept inactive for
@@ -31,4 +33,9 @@ export function queryKeyHasScope(queryKey: readonly unknown[], scope: readonly u
     if (queryKey[index] !== scope[index]) return false;
   }
   return true;
+}
+
+/** QueryCache.find scans every key, even for an exact match. Use the client's configured hash. */
+export function sessionQueryEntry(client: QueryClient, queryKey: QueryKey) {
+  return client.getQueryCache().get(client.defaultQueryOptions({ queryKey }).queryHash);
 }

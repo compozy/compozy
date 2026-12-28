@@ -56,9 +56,9 @@ type mobilePushPresence interface{ SessionWatched(sessionID string) bool }
 
 var _ mobilePushPresence = (*session.Manager)(nil)
 
-// mobilePushChanges forwards the ID of each changed session. The catalog wakes on every committed row change,
-// so a computer without phones skips the reload. The first change after a phone appears closes the stream, and
-// the source then replays the window that holds the skipped changes.
+// mobilePushChanges forwards session changes that can affect a phone notification.
+// A computer without phones skips reloads. The first change after reconnection closes the stream
+// so the source replays the missed window.
 func mobilePushChanges(
 	catalog mobilePushCatalog,
 	host mobilePushTransport,
@@ -97,6 +97,10 @@ func mobilePushChanges(
 					}
 					if skipped {
 						return
+					}
+					// A progress event can trigger the reconnect replay above, but it cannot change an alert.
+					if event.TurnProgress {
+						continue
 					}
 					select {
 					case changes <- event.SessionID:

@@ -14,16 +14,11 @@ func identity(p procutil.ScannedProcess) Identity {
 	return Identity{PID: p.PID, StartedAt: p.StartedAt}
 }
 
-type ancestorResult struct {
-	owner    Owner
-	attached bool
-}
-
 type attributionScan struct {
 	selfPID         int
-	byPID           map[int]procutil.ScannedProcess
+	byPID           map[int]*procutil.ScannedProcess
 	leaders         map[int]Owner
-	ancestors       map[int]ancestorResult
+	ancestors       map[int]int // Verified leader PID, or zero for an unattached process.
 	protectedGroups map[int]bool
 	known           map[string]Owner
 	next            map[Identity]Observation
@@ -71,11 +66,13 @@ func newAttributionScan(snap procutil.ProcessSnapshot, owners []Owner, retained 
 	selfPID := os.Getpid()
 	scan := &attributionScan{
 		selfPID: selfPID,
-		byPID:   make(map[int]procutil.ScannedProcess, len(snap.Processes)), leaders: make(map[int]Owner),
+		byPID:   make(map[int]*procutil.ScannedProcess, len(snap.Processes)), leaders: make(map[int]Owner),
 		protectedGroups: make(map[int]bool), known: make(map[string]Owner, len(owners)),
 		next: make(map[Identity]Observation, retained), groups: make(map[int]Observation),
 	}
-	for _, p := range snap.Processes {
+	// The index borrows the immutable rows for this scan only.
+	for i := range snap.Processes {
+		p := &snap.Processes[i]
 		if !p.Zombie {
 			scan.byPID[p.PID] = p
 		}
@@ -115,7 +112,7 @@ func observationMatches(old Observation, p procutil.ScannedProcess) bool {
 func (scan *attributionScan) retain(ctx context.Context, source Source, previous map[Identity]Observation) error {
 	for id, old := range previous {
 		p, ok := scan.byPID[id.PID]
-		if !ok || !observationMatches(old, p) {
+		if !ok || !observationMatches(old, *p) {
 			continue
 		}
 		owner, known := scan.known[old.Owner.SessionID]
@@ -136,7 +133,7 @@ func (scan *attributionScan) retain(ctx context.Context, source Source, previous
 		if !old.GroupObservedAt.IsZero() {
 			old.GroupObservedAt = old.GroupObservedAt.Add(p.StartedAt.Sub(old.StartedAt))
 		}
-		id = identity(p)
+		id = identity(*p)
 		old.Identity = id
 		old.KernelToken = p.KernelToken
 		old.Owner = owner
@@ -263,7 +260,7 @@ func (scan *attributionScan) addTerminals(terminals []Terminal, now time.Time) m
 		if !ok || terminal.StartedAt.IsZero() || p.StartedAt.Sub(terminal.StartedAt).Abs() >= 2*time.Second {
 			continue
 		}
-		id := identity(p)
+		id := identity(*p)
 		if terminal.Owner.ProfileID == "" {
 			old, retained := scan.next[id]
 			if !retained {
@@ -285,7 +282,7 @@ func (scan *attributionScan) addTerminals(terminals []Terminal, now time.Time) m
 func (scan *attributionScan) processes(terminals map[int]Terminal) []Process {
 	rows := make([]Process, 0, len(scan.next))
 	for id, observation := range scan.next {
-		p := scan.byPID[id.PID]
+		p := *scan.byPID[id.PID]
 		if observation.Owner.Starting || scan.protectedGroups[p.PGID] || p.PID == scan.selfPID {
 			continue
 		}
@@ -313,25 +310,21 @@ func (scan *attributionScan) lookupAncestorOwner(p procutil.ScannedProcess) (Own
 	if len(scan.leaders) == 0 || p.PPID <= 1 {
 		return Owner{}, false
 	}
-	if cached, ok := scan.ancestors[p.PID]; ok {
-		return cached.owner, cached.attached
+	leader, ok := scan.ancestors[p.PID]
+	if !ok {
+		leader = scan.ancestorLeader(&p)
+		if scan.ancestors == nil {
+			scan.ancestors = make(map[int]int, len(scan.byPID))
+		}
+		scan.ancestors[p.PID] = leader
 	}
-	owner, attached := ancestorOwner(p, scan.byPID, scan.leaders)
-	if scan.ancestors == nil {
-		scan.ancestors = make(map[int]ancestorResult, len(scan.byPID))
-	}
-	scan.ancestors[p.PID] = ancestorResult{owner: owner, attached: attached}
-	return owner, attached
-}
-
-func ancestorOwner(
-	p procutil.ScannedProcess,
-	rows map[int]procutil.ScannedProcess,
-	leaders map[int]Owner,
-) (Owner, bool) {
-	if len(leaders) == 0 {
+	if leader == 0 {
 		return Owner{}, false
 	}
+	return scan.leaders[leader], true
+}
+
+func (scan *attributionScan) ancestorLeader(p *procutil.ScannedProcess) int {
 	var stackSeen [32]int
 	seenLen := 0
 	var overflowSeen map[int]bool
@@ -354,16 +347,19 @@ func ancestorOwner(
 			}
 			overflowSeen[p.PPID] = true
 		}
-		if owner, ok := leaders[p.PPID]; ok {
-			return owner, true
+		if _, ok := scan.leaders[p.PPID]; ok {
+			return p.PPID
 		}
-		parent, ok := rows[p.PPID]
+		parent, ok := scan.byPID[p.PPID]
 		if !ok || parent.StartedAt.After(p.StartedAt) {
 			break
 		}
+		if leader, known := scan.ancestors[p.PPID]; known {
+			return leader
+		}
 		p = parent
 	}
-	return Owner{}, false
+	return 0
 }
 
 func observationChanges(previous, next map[Identity]Observation) ([]Observation, []Identity) {
