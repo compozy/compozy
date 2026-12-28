@@ -403,10 +403,8 @@ export class GuestDriver {
         send: () => this.#send("Input.insertText", params, session),
       });
     if (!method) throw new Error("Missing browser command.");
-    // CDP can wait indefinitely for a background webview to paint. The app keeps the guest
-    // drawing while an agent uses it, so capturePage reads the current frame. A capture without
-    // stayHidden marks the guest as visible, and a hidden page then draws at full rate after the
-    // agent leaves it. Leave CDP clips and formats intact.
+    // CDP can wait indefinitely for a background webview to paint. Electron keeps the guest
+    // drawing during capturePage without selecting the tab. Leave CDP clips and formats intact.
     if (
       this.#agentActive &&
       !session &&
@@ -415,7 +413,7 @@ export class GuestDriver {
       params.fromSurface === true &&
       Object.keys(params).length === 2
     ) {
-      const image = await this.#guest.capturePage(undefined, { stayHidden: true });
+      const image = await this.#guest.capturePage();
       if (image.isEmpty()) throw new Error("The browser returned an empty image.");
       return { data: image.toPNG().toString("base64") };
     }
