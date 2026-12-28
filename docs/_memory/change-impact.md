@@ -8893,6 +8893,10 @@ Final entry for the whole spec. Slice IDs name the owner of each surface. The sp
 - **Interruption.** The restart is final when Swarm saves the decision to stop the earlier session. Before that point, a failure or 2 minutes
   without progress cancels it. After it, Swarm always finishes it, also after a daemon restart. Retire, finish, stop and stop of one member end an
   unfinished restart first.
+- **Sessions after a crash.** A session that the daemon accepted but that got no prompt stays active when the daemon ends without a clean stop.
+  The next prompt now starts it, and an explicit stop by an agent, an extension or an automation settles it. Both calls returned
+  `session_not_active` before, and only an operator stop worked. A stop by the daemon keeps the refusal. The boot, the schema, the DTOs and the
+  error codes do not change. Swarm needs this to send the first message, or to archive a canceled new session, after a crash.
 - **User state (L-040).** Swarm migration `00024` is additive: the column `members.restarts`, the table `member_restarts` and the view
   `member_sessions`. No row changes. An older binary refuses the upgraded Swarm store, as after each Swarm migration.
 - **Extension Host API and SDKs, additive.** `sessions/children/create` accepts `worktree_id`. It binds the child to a ready checkout that the same
@@ -8909,4 +8913,4 @@ Final entry for the whole spec. Slice IDs name the owner of each surface. The sp
   language change applies to an open panel. An older host shows the secondary state of the row. No new block type, shared primitive or token.
 - **Official skill and docs.** The Swarm lead skill, the `swarm-member` agent, `skills/compozy/references/swarm.md`, `extension-authoring.md` and
   `session-panels.md`, the Swarm and extension author guides in both languages, the site catalog and the glossary.
-- **QA.** `ET-swarm`, `ET-swarm-spend`, `ET-extension-child-sessions` and `ET-spec-cycle-panel`.
+- **QA.** `ET-swarm`, `ET-swarm-spend`, `ET-extension-child-sessions`, `ET-spec-cycle-panel` and `RT-session-prompt-idempotency`.
