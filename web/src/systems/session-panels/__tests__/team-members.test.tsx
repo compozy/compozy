@@ -430,7 +430,7 @@ describe("member view [UT-054]", () => {
     expect(screen.queryByTestId("team-member")).not.toBeInTheDocument();
   });
 
-  it("Should list the earlier sessions that the program sends, and open one", async () => {
+  it("Should list the earlier sessions of a member, and open one", async () => {
     const { user, groups, parts } = renderTeam(WORKING_RUN);
     await user.click(groups.getByRole("button", { name: "s1-stream" }));
     const ref = WORKING_RUN.members.find(member => member.name === "s1-stream")?.part ?? "";
@@ -463,6 +463,50 @@ describe("member view [UT-054]", () => {
 
     await user.click(view.getByRole("button", { name: "Open session Second end" }));
     expect(openSession).toHaveBeenCalledExactlyOnceWith("old-2");
+  });
+
+  it("Should show the words of a restart in the active language while the member stays open", async () => {
+    const previous = getLocalePreference();
+    const { user, groups, parts } = renderTeam(WORKING_RUN);
+    await user.click(groups.getByRole("button", { name: "s1-stream" }));
+    const ref = WORKING_RUN.members.find(member => member.name === "s1-stream")?.part ?? "";
+    const row = {
+      id: "s1-stream",
+      title: "s1-stream",
+      status: "restarting",
+      secondary_state: "Restarting",
+    };
+    act(() => {
+      parts.trigger.treeArrived({
+        detail: {
+          ref,
+          blocks: [
+            { ...teamList(teamGroupOf("build", [row])), role: "member" },
+            {
+              ...teamList({ title: "", count: 1, rows: [{ id: "old-1", title: "First end" }] }),
+              id: "member-sessions",
+              role: "sessions",
+              title: "Earlier sessions",
+              text: "Restarts: 1",
+            },
+          ],
+        },
+      });
+    });
+    expect(screen.getAllByText("Restarting").length).toBeGreaterThan(0);
+    try {
+      act(() => {
+        setLocalePreference("pt-BR");
+      });
+      const view = within(screen.getByRole("region", { name: "Sessões anteriores" }));
+      expect(view.getByText("Reinícios: 1")).toBeVisible();
+      expect(screen.getAllByText("Reiniciando").length).toBeGreaterThan(0);
+      expect(screen.queryByText("Restarting")).not.toBeInTheDocument();
+    } finally {
+      act(() => {
+        setLocalePreference(previous);
+      });
+    }
   });
 
   it("Should name the tab of Back in the active language while the member stays open", async () => {

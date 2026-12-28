@@ -15,10 +15,9 @@ export interface TeamEarlierSession {
   tokens?: number;
 }
 
-/** The title and the text are words of the program. The text counts the restarts, also of deleted sessions. */
 export interface TeamEarlierSessions {
-  title: string;
-  text: string;
+  /** Includes the restarts whose earlier session was deleted. */
+  restarts: number;
   sessions: readonly TeamEarlierSession[];
 }
 

@@ -37,7 +37,7 @@ const (
 	memberReady    = "ready"
 	memberFinished = "finished"
 	memberClosed   = "closed"
-	// memberRestarting is not a word of the contract, so a host shows the secondary state.
+	// An older host does not know this word and shows the secondary state.
 	memberRestarting = "restarting"
 )
 

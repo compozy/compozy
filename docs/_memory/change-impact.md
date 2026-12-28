@@ -8905,8 +8905,8 @@ Final entry for the whole spec. Slice IDs name the owner of each surface. The sp
   checkout, return `worktree_not_found`. The restart never creates, moves, cleans or removes a checkout.
 - **Usage.** The tokens and turns of all sessions of a member count in the member, the swarm and the spend limit.
 - **Panel.** The member view lists the earlier sessions of a member that restarted. Text is in English and Brazilian Portuguese. The Web team
-  presentation reads one more block role, `sessions`. A row can have the status `restarting`, and a host shows its secondary state. No new block
-  type, shared primitive or token.
+  presentation reads one more block role, `sessions`. The Web catalogs own its visible words and the word of the status `restarting`, so a
+  language change applies to an open panel. An older host shows the secondary state of the row. No new block type, shared primitive or token.
 - **Official skill and docs.** The Swarm lead skill, the `swarm-member` agent, `skills/compozy/references/swarm.md`, `extension-authoring.md` and
   `session-panels.md`, the Swarm and extension author guides in both languages, the site catalog and the glossary.
 - **QA.** `ET-swarm`, `ET-swarm-spend`, `ET-extension-child-sessions` and `ET-spec-cycle-panel`.

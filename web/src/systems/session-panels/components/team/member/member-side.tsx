@@ -169,14 +169,18 @@ function EarlierSessionRow({ session, nav }: { session: TeamEarlierSession; nav:
 
 /** The sessions that a restart replaced, from the newest. */
 function EarlierSessions({ earlier, nav }: { earlier: TeamEarlierSessions; nav: TeamNav }) {
+  const locale = useLocale();
+  const title = m.swarm_team_earlier_sessions({}, { locale });
   return (
     <section
-      aria-label={earlier.title}
+      aria-label={title}
       className="flex flex-col gap-1.5"
       data-testid="team-member-earlier-sessions"
     >
-      <SectionHead icon={History} title={earlier.title} />
-      <p className="m-0 text-meta text-muted-foreground tabular-nums">{earlier.text}</p>
+      <SectionHead icon={History} title={title} />
+      <p className="m-0 text-meta text-muted-foreground tabular-nums">
+        {m.swarm_team_restart_count({ count: earlier.restarts }, { locale })}
+      </p>
       {earlier.sessions.length > 0 ? (
         <ul className="m-0 flex list-none flex-col p-0">
           {earlier.sessions.map(session => (

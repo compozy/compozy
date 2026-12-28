@@ -89,8 +89,9 @@ export function outcomeWord(outcome: TeamOutcome | undefined, locale: Locale): s
 function nobodyWorks(run: TeamRun): boolean {
   if (run.state === "quiet") return true;
   const open = run.tasks.total - run.tasks.finished - run.tasks.closed;
-  // A member with an unknown state can be at work.
-  const mayWork = ({ state }: TeamMember) => state === "working" || state === "unknown";
+  // A member that restarts gets its brief next. A member with an unknown state can be at work.
+  const mayWork = ({ state }: TeamMember) =>
+    state === "working" || state === "restarting" || state === "unknown";
   return open > 0 && !run.members.some(mayWork);
 }
 

@@ -21,8 +21,7 @@ function earlierSessionsOf(
   if (!block) return undefined;
   const rows = (block.groups ?? []).flatMap(group => group.rows);
   return {
-    title: block.title ?? "",
-    text: block.text ?? "",
+    restarts: block.groups?.[0]?.count ?? rows.length,
     sessions: rows.map(row => ({
       id: row.id,
       sessionId: row.session_id || undefined,

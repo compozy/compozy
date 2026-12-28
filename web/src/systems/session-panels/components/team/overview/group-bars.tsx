@@ -21,6 +21,7 @@ const BAR_ORDER: readonly WorkState[] = [
   "needs_you",
   "failed",
   "waiting",
+  "restarting",
   "unknown",
   "idle",
   "closed",

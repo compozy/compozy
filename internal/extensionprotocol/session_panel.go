@@ -240,8 +240,8 @@ type PanelRow struct {
 	Actions        []PanelAction    `json:"actions,omitempty"`
 	Detail         []PanelBlock     `json:"detail,omitempty"`
 	Session        *PanelRowSession `json:"session,omitempty"`
-	// Status is one word of the team presentation: needs_you, failed, working, waiting, idle, ready, finished or
-	// closed. A ready member has no turn yet. An idle member began and now stands still.
+	// Status is one word of the team presentation: needs_you, failed, working, waiting, idle, ready, finished,
+	// closed or restarting. A ready member has no turn yet. An idle member began and now stands still.
 	// For another word, a host shows SecondaryState as the state.
 	Status     string      `json:"status,omitempty"`
 	Group      string      `json:"group,omitempty"`

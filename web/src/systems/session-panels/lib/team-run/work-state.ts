@@ -49,6 +49,12 @@ export const WORK_STATE_LOOK: Record<WorkState, WorkStateLook> = {
     ink: "text-subtle",
     badge: "bg-surface-2 text-fg-2",
   },
+  restarting: {
+    avatar: "paused",
+    segment: "bg-surface-2 ring-1 ring-line-strong ring-inset",
+    ink: "text-muted-foreground",
+    badge: "bg-surface-2 text-fg-2",
+  },
   unknown: {
     avatar: "idle",
     segment: "bg-surface-2 ring-1 ring-line-strong ring-inset",
@@ -81,6 +87,7 @@ export const WORK_STATE_ORDER: readonly WorkState[] = [
   "failed",
   "working",
   "waiting",
+  "restarting",
   "unknown",
   "idle",
   "ready",
@@ -97,6 +104,7 @@ const STATE_WORD: Record<WorkState, (locale: Locale) => string> = {
   ready: locale => m.swarm_overview_state_ready({}, { locale }),
   finished: locale => m.swarm_overview_state_finished({}, { locale }),
   closed: locale => m.swarm_overview_state_closed({}, { locale }),
+  restarting: locale => m.swarm_overview_state_restarting({}, { locale }),
   unknown: locale => m.swarm_overview_state_unknown({}, { locale }),
 };
 
@@ -121,6 +129,7 @@ const STATE_LEGEND: Record<WorkState, (locale: Locale) => string> = {
   ready: locale => m.swarm_overview_legend_ready({}, { locale }),
   finished: locale => m.swarm_overview_legend_finished({}, { locale }),
   closed: locale => m.swarm_overview_legend_closed({}, { locale }),
+  restarting: locale => m.swarm_overview_legend_restarting({}, { locale }),
   unknown: locale => m.swarm_overview_legend_unknown({}, { locale }),
 };
 
@@ -175,6 +184,7 @@ export function countWorkStates(members: readonly TeamMember[]): Record<WorkStat
     ready: 0,
     finished: 0,
     closed: 0,
+    restarting: 0,
     unknown: 0,
   };
   for (const member of members) {
