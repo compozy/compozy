@@ -59,6 +59,38 @@ func TestLifecycle(t *testing.T) {
 			t.Fatal(got, err)
 		}
 	})
+	t.Run("Should discard only undispatched stops and prevent stale attribution without a catalog", func(t *testing.T) {
+		t.Parallel()
+		c, id, h := messageFixture(t, "api")
+		member := lifecycleMember{name: "api", sessionID: "sess-api"}
+		row := snapshot(id, member.sessionID, roleMember, member.name, activityWorking)
+		lead := actor{swarmID: id, role: roleLead}
+		const pending = "SELECT COUNT(*) FROM members WHERE name='api' AND pending_stop_role IS NOT NULL"
+		for _, dispatched := range []bool{false, true} {
+			ctx, cancel := context.WithCancel(t.Context())
+			h.onRequest = func(method sdk.HostAPIMethod, _, _ any) (bool, error) {
+				if method != sdk.HostAPIMethodSessionsStop {
+					return false, nil
+				}
+				cancel()
+				if dispatched {
+					return true, ctx.Err()
+				}
+				return true, errors.Join(sdk.ErrCanceledBeforeDispatch, ctx.Err())
+			}
+			_, err := requestAttributedStop(ctx, c, lead, member, row, stopMemberResult{})
+			cancel()
+			if !errors.Is(err, context.Canceled) || (number(t, c.db, pending) == 1) != dispatched {
+				t.Fatalf("dispatched = %t, stop error = %v", dispatched, err)
+			}
+		}
+		h.onRequest = nil
+		operator := actor{swarmID: id, role: roleOperator}
+		got, err := stopCatalogMembers(t.Context(), c, operator, stopResult{}, []lifecycleMember{member}, nil)
+		if err != nil || !slices.Equal(got.Stopped, []string{"api"}) || number(t, c.db, pending) != 0 {
+			t.Fatalf("emergency stop = %+v, %v", got, err)
+		}
+	})
 	t.Run("Should stop an adding member and report missing catalog entries [UT-032]", testStopAdding)
 	t.Run("Should list kept checkouts in the final result and feed [UT-032]", testFinishKeptWorktrees)
 	t.Run("Should journal retirement and retain the exact safe-removal refusal [UT-033]", testRetireWorktree)

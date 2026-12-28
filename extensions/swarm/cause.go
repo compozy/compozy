@@ -7,6 +7,7 @@ import (
 	"strings"
 	"time"
 
+	sdk "github.com/compozy/compozy/sdk/go"
 	"github.com/compozy/compozy/sdk/go/contracts"
 )
 
@@ -133,8 +134,16 @@ func (r *statusResult) applyStopCauses() {
 func requestAttributedStop(
 	ctx context.Context, c call, a actor, m lifecycleMember, row contracts.AnnotatedSessionSummary, r stopMemberResult,
 ) (stopMemberResult, error) {
-	if c.db.readOnly || row.ID == "" || row.Archived || row.State == activityStopped || row.State == stateStopping {
+	if c.db.readOnly || row.Archived || row.State == activityStopped || row.State == stateStopping {
 		return requestMemberStop(ctx, c, m, r)
+	}
+	if row.ID == "" {
+		// Without a baseline we cannot distinguish this stop from an earlier interrupted request.
+		_, clearErr := c.db.ExecContext(ctx, `UPDATE members SET pending_stop_role = NULL, pending_stop_after = NULL
+			WHERE swarm_id = ? AND name = ? AND session_id = ? AND pending_stop_role IS NOT NULL`,
+			a.swarmID, m.name, m.sessionID)
+		result, err := requestMemberStop(ctx, c, m, r)
+		return result, errors.Join(clearErr, err)
 	}
 	_, journalErr := c.db.ExecContext(ctx, `UPDATE members SET pending_stop_role = ?, pending_stop_after = ?
 		WHERE swarm_id = ? AND name = ? AND session_id = ? AND state = 'live' AND last_stop_seq <= ?`,
@@ -144,10 +153,14 @@ func requestAttributedStop(
 	}
 	result, err := requestMemberStop(ctx, c, m, r)
 	// A transport interruption leaves the outcome unknown. Keep the request for reconciliation.
-	if code, _ := hostError(err); journalErr == nil && !result.Stopped && (err == nil || code != "") {
-		_, clearErr := c.db.ExecContext(ctx, `UPDATE members SET pending_stop_role = NULL, pending_stop_after = NULL
-			WHERE swarm_id = ? AND name = ? AND session_id = ? AND pending_stop_after = ?`,
-			a.swarmID, m.name, m.sessionID, row.StopSeq)
+	code, _ := hostError(err)
+	if journalErr == nil && !result.Stopped &&
+		(err == nil || code != "" || errors.Is(err, sdk.ErrCanceledBeforeDispatch)) {
+		cleanup, cancel := context.WithTimeout(context.WithoutCancel(ctx), c.db.limits().stopTimeout)
+		defer cancel()
+		_, clearErr := c.db.ExecContext(cleanup, `UPDATE members SET pending_stop_role = NULL, pending_stop_after = NULL
+			WHERE swarm_id = ? AND name = ? AND session_id = ? AND pending_stop_after = ? AND pending_stop_role = ?`,
+			a.swarmID, m.name, m.sessionID, row.StopSeq, a.role)
 		if clearErr != nil {
 			return result, errors.Join(
 				err,

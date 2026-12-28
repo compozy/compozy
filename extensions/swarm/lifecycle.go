@@ -438,7 +438,14 @@ func stopMember(ctx context.Context, c call, in memberInput) (stopMemberResult, 
 	catalog, err := annotatedSessions(lookup, c, a.swarmID)
 	if err != nil && settleErr != nil {
 		// The restart is not settled, so the stop of the present session must not depend on the session lookup.
-		result, stopErr := requestMemberStop(ctx, c, m, stopMemberResult{Name: m.name})
+		result, stopErr := requestAttributedStop(
+			ctx,
+			c,
+			a,
+			m,
+			contracts.AnnotatedSessionSummary{},
+			stopMemberResult{Name: m.name},
+		)
 		return result, errors.Join(settleErr, err, stopErr)
 	}
 	if err != nil {

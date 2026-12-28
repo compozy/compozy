@@ -141,8 +141,11 @@ func TestStdioTransportLifecycle(t *testing.T) {
 		transport := NewStdioTransport(StdioTransportOptions{Input: strings.NewReader(""), Output: &output})
 		ctx, cancel := context.WithCancel(t.Context())
 		cancel()
-		if err := transport.Call(ctx, "patch", nil, nil); !errors.Is(err, context.Canceled) || output.Len() != 0 {
-			t.Fatalf("Call() error = %v, output = %q", err, output.String())
+		host := newHostAPI(transport, nil)
+		for _, err := range []error{transport.Call(ctx, "patch", nil, nil), host.Request(ctx, "patch", nil, nil)} {
+			if !errors.Is(err, context.Canceled) || !errors.Is(err, ErrCanceledBeforeDispatch) || output.Len() != 0 {
+				t.Fatalf("canceled request error = %v, output = %q", err, output.String())
+			}
 		}
 	})
 
@@ -221,7 +224,7 @@ func TestStdioTransportLifecycle(t *testing.T) {
 		cancelFirst()
 		select {
 		case err := <-firstErr:
-			if !errors.Is(err, context.Canceled) {
+			if !errors.Is(err, context.Canceled) || errors.Is(err, ErrCanceledBeforeDispatch) {
 				t.Fatalf("first Call() error = %v, want context.Canceled", err)
 			}
 		case <-time.After(time.Second):

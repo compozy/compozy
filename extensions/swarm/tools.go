@@ -320,7 +320,8 @@ func registerResultTools(ext *sdk.Extension, p *provider) error {
 	return errors.Join(
 		register(ext, p, "finish",
 			"Close the swarm, retire remaining members, record the result, and leave the feed read-only. "+
-				"Give outcome, result, links, proof and left, so the operator sees what the swarm delivered.",
+				"Give outcome, result, links, proof and left, so the operator sees what the swarm delivered. "+
+				"The original lead can cancel an interrupted start with a landing worktree. Use outcome "+string(outcomeCancelled)+".",
 			json.RawMessage(schemaObjectStart+`"properties":{`+
 				operatorSwarmID+`,"summary":{"type":"string"`+schemaMaxLength(maxMessageBytes)+`,"description":"Final summary recorded in `+
 				`the feed and panel, up to 32,768 bytes. Required, unless the operator sets derive_outcome."},`+
@@ -340,7 +341,7 @@ func registerResultTools(ext *sdk.Extension, p *provider) error {
 				`"detail":{"type":"string","description":"Optional detail, up to 600 characters."}}}},`+
 				`"derive_outcome":{"type":"boolean","description":"Operator only. Write a standard summary and derive `+
 				`the outcome from the final task states. Do not combine it with outcome."}}}`),
-			false, finish),
+			false, p.finishOrCancelStart),
 		register(ext, p, "dismiss_need",
 			"Operator only. Dismiss one alert in an open or paused swarm. The request stays open.",
 			json.RawMessage(schemaObjectStart+`"required":["key","occurrence"],"properties":{`+

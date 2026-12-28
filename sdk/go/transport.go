@@ -16,6 +16,10 @@ const (
 	transportErrorKey = "error"
 )
 
+// ErrCanceledBeforeDispatch marks a cancellation before the SDK sent the request.
+// Use errors.Is to check this marker and the original context error.
+var ErrCanceledBeforeDispatch = errors.New("request canceled before dispatch")
+
 // DefaultMaxMessageBytes is the default JSON-RPC line size limit.
 const DefaultMaxMessageBytes = 10 * 1024 * 1024
 
@@ -174,7 +178,7 @@ func (t *StdioTransport) Call(ctx context.Context, method string, params any, re
 		return errors.New("transport: context is required")
 	}
 	if err := ctx.Err(); err != nil {
-		return err
+		return errors.Join(ErrCanceledBeforeDispatch, err)
 	}
 	cleanMethod := strings.TrimSpace(method)
 	if cleanMethod == "" {

@@ -344,6 +344,8 @@ Reserve stdout para JSON-RPC. Envie logs para stderr. O daemon registra linhas d
 Com o transporte stdio padrão, o SDK TypeScript redireciona a saída do console para stderr quando você chama `start()`.
 O React mantém acesso aos métodos de diagnóstico do Node, como `console.timeStamp`.
 Em Go, `OnReady` começa depois que o SDK envia a resposta de inicialização. A primeira chamada já pode acessar a Host API. Os erros vão para stderr.
+Em Go, `errors.Is(err, sdk.ErrCanceledBeforeDispatch)` indica cancelamento antes do envio pelo SDK.
+Um erro de contexto por si só não informa se o host recebeu a solicitação.
 
 Cada mensagem tem limite de 10 MiB. Um resultado maior falha apenas naquela chamada.
 Para `sessions/events`, comece com `forward: true`, `limit: 200` e `offset: 0`.

@@ -23,6 +23,8 @@ overlaps: ET-session-composer-skill-chip, ET-session-mention-queued-input, ET-we
 3. Repeat with an interrupted restart and an archive refusal. Refresh status and verify the original operator or lead attribution.
 4. Interrupt the daemon. Resume the lead. Check that a single stopped session produces one notice across repeated catalog reads.
 5. Resume that member by mention. Check that the next distinct stop can produce a new notice.
+6. Interrupt another start after the lead receives its annotation. Remove the unused integration checkout. Confirm that a retry cannot open the Swarm.
+7. From the original lead, call `finish` with a summary and `outcome: "cancelled"`. Confirm that a new Swarm can start.
 
 ## Interrupted Antigravity setup
 

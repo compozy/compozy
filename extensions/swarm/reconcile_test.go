@@ -101,6 +101,9 @@ func TestReconcileSwarm(t *testing.T) {
 			t.Fatalf("stop with interrupted catalog = %+v, %v", result, err)
 		}
 		save()
+		// An idle release can advance the sequence before the requested stop completes.
+		member.Activity, member.StoppedBy, member.StopSeq = activityIdle, "daemon", 1
+		save()
 		if err := saveMemberSnapshot(ctx, c.db, id, "api", completed); err != nil {
 			t.Fatal(err)
 		}
