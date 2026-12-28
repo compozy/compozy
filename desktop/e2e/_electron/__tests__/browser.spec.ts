@@ -1091,6 +1091,30 @@ test.describe("A page that the app hosts", () => {
     };
     const median = (values: number[]) => values.toSorted((a, b) => a - b)[values.length >> 1] ?? 0;
 
+    const stage = product.locator(`[data-browser-guest="${tabId}"]`);
+    /** The state that decides whether Chromium draws the hidden page. */
+    const hiddenState = async () => ({
+      frameRate: await frameRate(),
+      visibilityState: await inPage<string>(desktop, page, "document.visibilityState"),
+      stage: await stage.evaluate(node => {
+        const css = getComputedStyle(node);
+        return { visibility: css.visibility, opacity: css.opacity, clipPath: css.clipPath };
+      }),
+    });
+    const idleState = async () => {
+      const end = Date.now() + 20_000;
+      for (;;) {
+        const state = await hiddenState();
+        if (state.frameRate < 10 || Date.now() > end) return state;
+      }
+    };
+
+    // A page that no agent used yet.
+    const other = await openDesktopPage(runtime, site, workspaceId, "/other", sessionId);
+    await showDesktopPage(product, browser, other, "/other");
+    const neverUsed = await idleState();
+    await showDesktopPage(product, browser, tabId, "/work");
+
     toolOutput(
       await subagent.call("wait", { tab_id: tabId, control_available: true, timeout_ms: 45_000 })
     );
@@ -1098,7 +1122,6 @@ test.describe("A page that the app hosts", () => {
     const visibleMs = await clicks(5);
 
     // The operator leaves the page for another tab. The agent keeps its control.
-    const other = await openDesktopPage(runtime, site, workspaceId, "/other", sessionId);
     await showDesktopPage(product, browser, other, "/other");
     const hiddenMs = await clicks(10);
     expect(
@@ -1111,11 +1134,7 @@ test.describe("A page that the app hosts", () => {
     // Without an agent, the hidden page uses few resources. A screenshot must not change that.
     const idleFrameRate = async () => {
       toolOutput(await subagent.call("control", { tab_id: tabId, action: "release" }));
-      const end = Date.now() + 20_000;
-      for (;;) {
-        const rate = await frameRate();
-        if (rate < 10 || Date.now() > end) return rate;
-      }
+      return idleState();
     };
     const idleBeforeScreenshot = await idleFrameRate();
     toolOutput(await subagent.call("control", { tab_id: tabId, action: "take" }));
@@ -1129,6 +1148,7 @@ test.describe("A page that the app hosts", () => {
 
     const timing = JSON.stringify({
       platform: process.platform,
+      neverUsed,
       visibleMs,
       hiddenMs,
       agentFrameRate,
@@ -1141,8 +1161,9 @@ test.describe("A page that the app hosts", () => {
     await writeFile(path, timing);
     await testInfo.attach("hidden-page-timing", { path, contentType: "application/json" });
     await expectPageColor(product, image.data, purple);
-    expect(idleBeforeScreenshot).toBeLessThan(10);
-    expect(idleAfterScreenshot).toBeLessThan(10);
+    expect(neverUsed.frameRate).toBeLessThan(10);
+    expect(idleBeforeScreenshot.frameRate).toBeLessThan(10);
+    expect(idleAfterScreenshot.frameRate).toBeLessThan(10);
     expect(median(hiddenMs)).toBeLessThan(median(visibleMs) * 2 + 250);
 
     // A frame of another site gets the pointer of the operator after its page comes back.
