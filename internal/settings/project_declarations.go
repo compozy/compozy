@@ -60,6 +60,11 @@ func declarationChangedError() error {
 	}
 }
 
+func reportProjectHookPublicationFailure(ctx context.Context, id string, err error) *ProjectDeclarationError {
+	slog.WarnContext(ctx, "settings: cannot confirm hook publication", "declaration_id", id, "error", err)
+	return &ProjectDeclarationError{Code: projectHookPublicationFailedCode, Message: projectHookPublicationMessage}
+}
+
 type ProjectDeclarationService interface {
 	ListProjectDeclarations(context.Context, string, string) ([]ProjectDeclaration, error)
 	ApproveProjectDeclaration(context.Context, string, string, string, string) (ProjectDeclaration, error)
@@ -183,10 +188,7 @@ func (s *service) changeProjectDeclaration(
 			return ProjectDeclaration{}, conflictError(errors.New("the hook can still run. Revoke its approval again"))
 		}
 		if errors.Is(err, ErrProjectHookPublication) {
-			slog.WarnContext(ctx, "settings: cannot confirm hook publication", "declaration_id", item.ID, "error", err)
-			return ProjectDeclaration{}, &ProjectDeclarationError{
-				Code: projectHookPublicationFailedCode, Message: projectHookPublicationMessage,
-			}
+			return ProjectDeclaration{}, reportProjectHookPublicationFailure(ctx, item.ID, err)
 		}
 		return ProjectDeclaration{}, err
 	}
@@ -313,8 +315,8 @@ func (s *service) recordProjectConfigWrite(ctx context.Context, result *Mutation
 		code := "project_declaration_approval_failed"
 		message := "CompozyOS saved the declaration but could not apply consent. Review it again."
 		if errors.Is(err, ErrProjectHookPublication) {
-			code, message = projectHookPublicationFailedCode, projectHookPublicationMessage
-			slog.WarnContext(ctx, "settings: cannot confirm hook publication", "declaration_id", item.ID, "error", err)
+			failure := reportProjectHookPublicationFailure(ctx, item.ID, err)
+			code, message = failure.Code, failure.Message
 		}
 		result.WarningCodes = append(make([]string, len(result.Warnings)), code)
 		result.Warnings = append(result.Warnings, message)
