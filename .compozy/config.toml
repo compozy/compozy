@@ -44,3 +44,4 @@ reasoning = 'max'
 
 [agents.heartbeat.triage_models]
 claude = "claude-haiku-5-5"
+codex = "gpt-6.2-sol"

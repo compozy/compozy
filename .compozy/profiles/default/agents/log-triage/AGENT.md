@@ -4,7 +4,7 @@ description: Reads new error fingerprints from the CompozyOS daemon logs once a 
 kind: always_on
 name: log-triage
 provider: codex
-model: gpt-6.1-terra
+model: gpt-6.2-sol
 reasoning_effort: high
 permissions: auto
 category_path:
