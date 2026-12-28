@@ -337,6 +337,35 @@ func TestActiveProfileLayerKeepsReadableLayerResolved(t *testing.T) {
 			t.Fatalf("ActiveProfileLayer().OperationID = %q, want no reserving operation", layer.OperationID)
 		}
 	})
+
+	t.Run("Should keep the layer readable after a failed operation that did not move it", func(t *testing.T) {
+		t.Parallel()
+
+		manager, database, _ := newTestManager(t)
+		ctx := t.Context()
+		created, err := manager.Create(ctx, CreateInput{Name: "unarchive-owner"})
+		if err != nil {
+			t.Fatalf("Create() error = %v", err)
+		}
+		if err := manager.PutSelection(ctx, Selection{
+			Lens: SelectionLensGlobal, ProfileID: created.ID,
+		}); err != nil {
+			t.Fatalf("PutSelection() error = %v", err)
+		}
+		insertLifecycleOperation(ctx, t, database, "op_failed_unarchive", created.ID,
+			"unarchive", "unarchive-owner", "unarchive-owner", opStatusFailed)
+
+		layer, err := manager.ActiveProfileLayer(ctx)
+		if err != nil {
+			t.Fatalf("ActiveProfileLayer() error = %v", err)
+		}
+		if layer.Unresolved {
+			t.Fatal("ActiveProfileLayer().Unresolved = true, want the untouched layer readable")
+		}
+		if layer.OperationStatus != opStatusFailed || layer.OperationID != "op_failed_unarchive" {
+			t.Fatalf("operation reservation = %#v, want failed operation retained for retry", layer)
+		}
+	})
 }
 
 // reserveProfileWithoutMovingTheLayer records a reservation whose journaled step leaves the

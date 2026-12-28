@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	compozyconfig "github.com/compozy/compozy/internal/config"
@@ -210,5 +211,38 @@ port = 9002
 				t.Fatalf("BootReload() error = %v, want the profile layer validation failure", err)
 			}
 		})
+	}
+}
+
+// Invariant: settings initialization records the exact config snapshot applied by the daemon
+// as reconciled, while newer on-disk edits remain desired and pending. Owner: Settings boot
+// state; canonical suite: config_apply_boot_fallback_test.go.
+func TestSettingsBootBaselineUsesAppliedBootSnapshot(t *testing.T) {
+	t.Parallel()
+
+	homePaths := testHomePaths(t)
+	writeFile(t, homePaths.ConfigFile, baseSettingsConfig())
+	boot := loadBootProfileState(t, homePaths, false)
+	writeFile(t, homePaths.ConfigFile, strings.Replace(
+		baseSettingsConfig(), `agent = "writer"`, `agent = "newer-file-agent"`, 1,
+	))
+	service := testService(t, homePaths, Dependencies{BootProfile: boot}).(*service)
+
+	active, err := service.ActiveConfig(t.Context())
+	if err != nil {
+		t.Fatalf("ActiveConfig() error = %v", err)
+	}
+	reconciled, err := service.ReconciledConfig(t.Context())
+	if err != nil {
+		t.Fatalf("ReconciledConfig() error = %v", err)
+	}
+	if got, want := active.Defaults.Agent, "newer-file-agent"; got != want {
+		t.Fatalf("desired active agent = %q, want %q", got, want)
+	}
+	if got, want := reconciled.Defaults.Agent, boot.Config.Defaults.Agent; got != want {
+		t.Fatalf("reconciled agent = %q, want boot-applied value %q", got, want)
+	}
+	if service.activeConfig.reconciledHash == service.activeConfig.hash {
+		t.Fatal("reconciled hash matches the newer read view, want the actual boot snapshot baseline")
 	}
 }

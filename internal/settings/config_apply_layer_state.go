@@ -28,6 +28,9 @@ func (s *service) ensureProfileConfigStateWithLayer(
 	loadDesired desiredConfigStateLoader,
 	viewLayer profileViewBuilder,
 ) (activeSnapshot, profilepkg.ActiveLayer, error) {
+	s.profileTransitionMu.Lock()
+	defer s.profileTransitionMu.Unlock()
+
 	for {
 		layer, err := resolve(ctx)
 		if err != nil {

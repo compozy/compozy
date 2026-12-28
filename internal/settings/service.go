@@ -298,6 +298,7 @@ type service struct {
 	activeConfig                activeConfigState
 	attentionMu                 sync.RWMutex
 	applyMu                     sync.Mutex
+	profileTransitionMu         sync.Mutex
 	restartActionAvailable      bool
 	logTailAvailable            bool
 	commandLookPath             func(string) (string, error)

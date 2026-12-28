@@ -150,15 +150,26 @@ func (s *service) Reload(ctx context.Context) (ApplyResult, error) {
 	s.applyMu.Lock()
 	defer s.applyMu.Unlock()
 
-	state, err := s.ensureActiveConfigState(ctx)
-	if err != nil {
-		return ApplyResult{}, err
+	for {
+		state, layer, err := s.ensureProfileConfigStateWithLayer(
+			ctx, s.activeProfileLayer, s.desiredStateForProfile, s.profileView,
+		)
+		if err != nil {
+			return ApplyResult{}, err
+		}
+		desired, err := s.desiredStateForProfile(ctx, layer)
+		if err != nil {
+			return s.recordFailedApply(ctx, "", ScopeUser, "", lifecycle.RestartRequired, err)
+		}
+		changed, err := s.activeProfileLayerChanged(ctx, layer, s.activeProfileLayer)
+		if err != nil {
+			return ApplyResult{}, err
+		}
+		if changed {
+			continue
+		}
+		return s.reloadWithState(ctx, &state, &desired)
 	}
-	desired, err := s.desiredStateForProfile(ctx, activeLayerFromState(&state))
-	if err != nil {
-		return s.recordFailedApply(ctx, "", ScopeUser, "", lifecycle.RestartRequired, err)
-	}
-	return s.reloadWithState(ctx, &state, &desired)
 }
 
 // reloadWithState advances the layers a reload owns. The caller holds the apply lock and

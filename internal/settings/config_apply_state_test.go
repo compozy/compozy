@@ -275,6 +275,56 @@ disabled_skills = ["beta"]
 	})
 }
 
+// Invariant: an apply planned from an older profile generation must not overwrite a profile
+// switch that already advanced active state. Owner: Settings config-apply runtime; canonical
+// suite: config_apply_state_test.go.
+func TestRuntimeApplyRejectsStaleProfileSnapshot(t *testing.T) {
+	t.Parallel()
+
+	homePaths := testHomePaths(t)
+	writeFile(t, homePaths.ConfigFile, baseSettingsConfig())
+	writeFile(t, filepath.Join(homePaths.ProfilesDir, "pv1", compozyconfig.ConfigName), `
+[defaults]
+agent = "pv1-agent"
+`)
+	writeFile(t, filepath.Join(homePaths.ProfilesDir, "pv2", compozyconfig.ConfigName), `
+[defaults]
+agent = "pv2-agent"
+`)
+	resolver := &activeProfileStub{name: "pv1"}
+	applier := &fakeConfigRuntimeApplier{}
+	service := testService(t, homePaths, Dependencies{
+		ActiveProfileResolver: resolver,
+		RuntimeApplier:        applier,
+	}).(*service)
+
+	first, err := service.ensureActiveConfigState(t.Context())
+	if err != nil {
+		t.Fatalf("ensureActiveConfigState(pv1) error = %v", err)
+	}
+	resolver.setName("pv2")
+	second, err := service.ensureActiveConfigState(t.Context())
+	if err != nil {
+		t.Fatalf("ensureActiveConfigState(pv2) error = %v", err)
+	}
+	projection := unchangedActiveProjection(&first)
+	if _, _, err := service.persistRuntimeApply(t.Context(), &first, first.hash, &projection,
+		lifecycle.Live, false, "", ""); err == nil {
+		t.Fatal("persistRuntimeApply(stale profile) error = nil, want stale transition rejected")
+	}
+	if applier.calls != 0 {
+		t.Fatalf("runtime apply calls = %d, want stale snapshot rejected before reconciliation", applier.calls)
+	}
+	latest, err := service.ensureActiveConfigState(t.Context())
+	if err != nil {
+		t.Fatalf("ensureActiveConfigState(after reject) error = %v", err)
+	}
+	if latest.profileID != second.profileID || latest.profileName != second.profileName ||
+		latest.generation != second.generation {
+		t.Fatalf("active state after rejected apply = %#v, want latest profile snapshot %#v", latest, second)
+	}
+}
+
 func TestDesiredConfigHashCoversActiveProfile(t *testing.T) {
 	t.Parallel()
 

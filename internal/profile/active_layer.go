@@ -141,9 +141,15 @@ func (m *Manager) rememberedLayerReadable(
 	// whole journal, including a completed step whose finalization failed afterwards.
 	directory := renameStepSource(allSteps)
 	if op.Status == opStatusFailed {
+		if directory == "" && compozyconfig.ProfileLayerPresent(ctx, m.home, profileName) {
+			// Failed operations without a rename (for example unarchive finalization)
+			// leave the profile directory in place. Keep the readable layer available
+			// while the failed operation remains reserved for explicit retry.
+			return true, "", nil
+		}
 		// A failed operation needs an explicit retry. Until the operator retries it, the
 		// profile's layer cannot be trusted: the database and the directory disagree about
-		// where the profile lives. Locating the layer never completes the operation.
+		// where the profile lives. Locating a rename layer never completes the operation.
 		return false, directory, nil
 	}
 	for _, step := range allSteps {

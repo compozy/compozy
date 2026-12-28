@@ -2,6 +2,7 @@ package settings
 
 import (
 	"context"
+	"fmt"
 
 	compozyconfig "github.com/compozy/compozy/internal/config"
 	"github.com/compozy/compozy/internal/config/lifecycle"
@@ -20,6 +21,19 @@ func (s *service) persistRuntimeApply(
 	writeTarget WriteTargetKind,
 	writePath string,
 ) (ApplyRecord, runtimeApplyPlan, error) {
+	s.profileTransitionMu.Lock()
+	defer s.profileTransitionMu.Unlock()
+	s.activeConfig.mu.Lock()
+	stale := s.activeConfig.initialized &&
+		(s.activeConfig.generation != state.generation ||
+			s.activeConfig.profileName != state.profileName ||
+			s.activeConfig.profileID != state.profileID)
+	s.activeConfig.mu.Unlock()
+	if stale {
+		return ApplyRecord{}, runtimeApplyPlan{}, fmt.Errorf(
+			"settings: active profile changed during config apply; retry the operation",
+		)
+	}
 	plan := newRuntimeApplyPlan(state, projection.viewHash, configLifecycle, noChanges)
 	if !noChanges && plan.status == lifecycle.StatusBlocked &&
 		writeTarget != "" && writeTarget != WriteTargetGlobalConfig {
