@@ -76,7 +76,7 @@ func (s *service) ensureActiveConfigState(ctx context.Context) (activeSnapshot, 
 	// The active profile is read per request: `compozy profile use` must apply to the next
 	// config read, and the cached generation is only reusable while it names the same profile.
 	snapshot, _, err := s.ensureProfileConfigStateWithLayer(
-		ctx, s.activeProfileLayer, s.desiredStateForProfile, s.profileView,
+		ctx, s.activeProfileLayer, s.desiredStateForProfile, s.readProfileView,
 	)
 	return snapshot, err
 }

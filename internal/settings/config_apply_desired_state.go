@@ -17,10 +17,39 @@ import (
 //
 // An unresolved layer never loads: the profile's overrides would be dropped without a
 // trace, so the read fails and names the operation that reserves the profile.
+//
+// profileView is strict: a layer that cannot be read or does not validate fails the read.
+// Mutations projecting over a profile use it, so a change the profile view rejects is
+// refused before it is written. The returned flag marks a view that must not be cached as
+// final: the profile owns no layer directory yet, so the global-only view would keep
+// serving after the directory lands.
 func (s *service) profileView(
 	ctx context.Context,
 	base *compozyconfig.Config,
 	layer profilepkg.ActiveLayer,
+) (compozyconfig.Config, bool, error) {
+	return s.profileViewMode(ctx, base, layer, false)
+}
+
+// readProfileView is the runtime read path. While the boot snapshot is the global fallback,
+// a layer that cannot be read at all still serves the global base — the operator's recovery
+// path needs a running daemon even when the remembered profile is broken — and the view is
+// marked non-cacheable so the next read retries the layer. A layer that reads but does not
+// validate fails like the strict view: serving the global base instead would silently drop
+// overrides the profile declared.
+func (s *service) readProfileView(
+	ctx context.Context,
+	base *compozyconfig.Config,
+	layer profilepkg.ActiveLayer,
+) (compozyconfig.Config, bool, error) {
+	return s.profileViewMode(ctx, base, layer, true)
+}
+
+func (s *service) profileViewMode(
+	ctx context.Context,
+	base *compozyconfig.Config,
+	layer profilepkg.ActiveLayer,
+	allowBootFallback bool,
 ) (compozyconfig.Config, bool, error) {
 	if err := layer.UnresolvedError(); err != nil {
 		return compozyconfig.Config{}, false, fmt.Errorf("settings: apply active profile: %w", err)
@@ -37,16 +66,16 @@ func (s *service) profileView(
 				return compozyconfig.Config{}, false, fmt.Errorf("settings: apply active profile: %w", ctxErr)
 			}
 		}
-		if s.bootProfile != nil && s.bootProfile.Fallback {
+		if allowBootFallback && s.bootProfile != nil && s.bootProfile.Fallback {
 			return compozyconfig.CloneConfig(base), true, nil
 		}
 		return compozyconfig.Config{}, false, fmt.Errorf("settings: apply active profile: %w", err)
 	}
 	if err := view.Validate(); err != nil {
-		if s.bootProfile != nil && s.bootProfile.Fallback {
-			return compozyconfig.CloneConfig(base), true, nil
-		}
 		return compozyconfig.Config{}, false, fmt.Errorf("settings: validate active profile config: %w", err)
+	}
+	if !compozyconfig.ProfileLayerPresent(ctx, s.homePaths, layer.ProfileName) {
+		return view, true, nil
 	}
 	return view, false, nil
 }
@@ -59,7 +88,7 @@ func (s *service) desiredStateForProfile(
 	ctx context.Context,
 	layer profilepkg.ActiveLayer,
 ) (desiredConfigState, error) {
-	return s.desiredStateWithProfileView(ctx, layer, s.profileView)
+	return s.desiredStateWithProfileView(ctx, layer, s.readProfileView)
 }
 
 // bootDesiredStateForProfile loads the desired snapshot the boot reconciliation compares
@@ -186,7 +215,7 @@ func (s *service) bootProfileView(
 	if err := view.Validate(); err != nil {
 		return compozyconfig.Config{}, false, fmt.Errorf("settings: validate active profile config: %w", err)
 	}
-	return view, false, nil
+	return view, !compozyconfig.ProfileLayerDirectoryPresent(ctx, directory), nil
 }
 
 // activeLayerFromState rebuilds the resolved layer of an active snapshot.

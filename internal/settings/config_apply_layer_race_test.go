@@ -152,8 +152,18 @@ disabled_skills = ["profile-skill"]
 		initialResolver := &activeProfileStub{}
 		initialResolver.setLayer(profilepkg.ActiveLayer{ProfileName: "growth", ProfileID: "profile-one"})
 		applier := &fakeConfigRuntimeApplier{}
+		db, err := openSettingsTestGlobalDB(t.Context(), t, homePaths.DatabaseFile)
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() {
+			if err := db.Close(t.Context()); err != nil {
+				t.Error(err)
+			}
+		})
 		service := testService(t, homePaths, Dependencies{
 			ActiveProfileResolver: initialResolver,
+			ApplyRecords:          NewConfigApplyRecordRepository(db.DB(), nil),
 			RuntimeApplier:        applier,
 		}).(*service)
 		if _, err := service.ActiveConfig(t.Context()); err != nil {

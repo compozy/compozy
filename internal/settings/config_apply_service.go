@@ -152,7 +152,7 @@ func (s *service) Reload(ctx context.Context) (ApplyResult, error) {
 
 	for {
 		state, layer, err := s.ensureProfileConfigStateWithLayer(
-			ctx, s.activeProfileLayer, s.desiredStateForProfile, s.profileView,
+			ctx, s.activeProfileLayer, s.desiredStateForProfile, s.readProfileView,
 		)
 		if err != nil {
 			return ApplyResult{}, err

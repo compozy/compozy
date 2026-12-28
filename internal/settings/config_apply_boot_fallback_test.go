@@ -3,6 +3,7 @@ package settings
 import (
 	"context"
 	"errors"
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -226,8 +227,18 @@ func TestProfileReadKeepsGlobalFallbackUntilInvalidLayerRecovers(t *testing.T) {
 		writeFile(t, profilePath, "[agents.overrides\n")
 		resolver := &activeProfileStub{}
 		resolver.setLayer(profilepkg.ActiveLayer{ProfileName: "pv1", ProfileID: "profile-one"})
+		db, err := openSettingsTestGlobalDB(t.Context(), t, homePaths.DatabaseFile)
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() {
+			if err := db.Close(t.Context()); err != nil {
+				t.Error(err)
+			}
+		})
 		service := testService(t, homePaths, Dependencies{
 			ActiveProfileResolver: resolver,
+			ApplyRecords:          NewConfigApplyRecordRepository(db.DB(), nil),
 			BootProfile:           loadBootProfileState(t, homePaths, true),
 		})
 
@@ -289,6 +300,101 @@ func TestProfileFallbackCacheClearsAfterValidEmptyLayer(t *testing.T) {
 		}
 		if service.activeConfig.profileFallback {
 			t.Fatal("profileFallback = true, want false after the empty layer is read successfully")
+		}
+	})
+}
+
+// Invariant: a global-only view read while the profile layer directory is missing is never
+// cached as final, so the layer applies as soon as the directory lands. Owner: settings
+// profile projection.
+func TestProfileViewRetriesAfterLayerDirectoryAppears(t *testing.T) {
+	t.Parallel()
+	t.Run("Should read the layer after its directory is restored", func(t *testing.T) {
+		t.Parallel()
+		homePaths := testHomePaths(t)
+		writeFile(t, homePaths.ConfigFile, baseSettingsConfig())
+		profileDir := filepath.Join(homePaths.ProfilesDir, "pv1")
+		profilePath := filepath.Join(profileDir, compozyconfig.ConfigName)
+		writeFile(t, profilePath, "[agents.overrides.librarian]\nmodel = \"PROFILE-MODEL\"\n")
+		resolver := &activeProfileStub{}
+		resolver.setLayer(profilepkg.ActiveLayer{ProfileName: "pv1", ProfileID: "profile-one"})
+		service := testService(t, homePaths, Dependencies{ActiveProfileResolver: resolver})
+
+		if err := os.RemoveAll(profileDir); err != nil {
+			t.Fatalf("RemoveAll(profile dir) error = %v", err)
+		}
+		active, err := service.ActiveConfig(t.Context())
+		if err != nil {
+			t.Fatalf("ActiveConfig() error = %v, want the global-only view while the layer is missing", err)
+		}
+		if got := active.Agents.Overrides["librarian"].Model; got != "" {
+			t.Fatalf("missing-directory model = %q, want no profile override", got)
+		}
+
+		writeFile(t, profilePath, "[agents.overrides.librarian]\nmodel = \"PROFILE-MODEL\"\n")
+		active, err = service.ActiveConfig(t.Context())
+		if err != nil {
+			t.Fatalf("ActiveConfig() after restore error = %v, want the restored layer", err)
+		}
+		if got := active.Agents.Overrides["librarian"].Model; got != "PROFILE-MODEL" {
+			t.Fatalf("restored profile model = %q, want PROFILE-MODEL", got)
+		}
+	})
+}
+
+// Invariant: once a repaired profile validates, a mutation its view rejects is refused
+// before writing; the boot fallback never suppresses validation of a read layer.
+// Owner: settings profile projection.
+func TestRecoveredProfileRejectsDisablingItsDefaultProvider(t *testing.T) {
+	t.Parallel()
+	t.Run("Should reject disabling the recovered profile default before writing", func(t *testing.T) {
+		t.Parallel()
+		homePaths := testHomePaths(t)
+		writeFile(t, homePaths.ConfigFile, baseSettingsConfig())
+		profilePath := filepath.Join(homePaths.ProfilesDir, "pv1", compozyconfig.ConfigName)
+		writeFile(t, profilePath, "[agents.overrides\n")
+		resolver := &activeProfileStub{}
+		resolver.setLayer(profilepkg.ActiveLayer{ProfileName: "pv1", ProfileID: "profile-one"})
+		db, err := openSettingsTestGlobalDB(t.Context(), t, homePaths.DatabaseFile)
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() {
+			if err := db.Close(t.Context()); err != nil {
+				t.Error(err)
+			}
+		})
+		service := testService(t, homePaths, Dependencies{
+			ActiveProfileResolver: resolver,
+			ApplyRecords:          NewConfigApplyRecordRepository(db.DB(), nil),
+			BootProfile:           loadBootProfileState(t, homePaths, true),
+		})
+		if _, err := service.ActiveConfig(t.Context()); err != nil {
+			t.Fatalf("ActiveConfig() error = %v, want global fallback while the layer is invalid", err)
+		}
+
+		writeFile(t, profilePath, "[defaults]\nprovider = \"claude\"\n")
+		active, err := service.ActiveConfig(t.Context())
+		if err != nil {
+			t.Fatalf("ActiveConfig() error = %v, want the recovered profile layer", err)
+		}
+		if got := active.Defaults.Provider; got != "claude" {
+			t.Fatalf("recovered default provider = %q, want claude", got)
+		}
+
+		before, err := os.ReadFile(homePaths.ConfigFile)
+		if err != nil {
+			t.Fatalf("ReadFile(global config) error = %v", err)
+		}
+		if _, _, err := service.SetProviderEnabled(t.Context(), "claude", false); err == nil {
+			t.Fatal("SetProviderEnabled(claude, false) error = nil, want the recovered profile default rejected")
+		}
+		after, err := os.ReadFile(homePaths.ConfigFile)
+		if err != nil {
+			t.Fatalf("ReadFile(global config) error = %v", err)
+		}
+		if string(after) != string(before) {
+			t.Fatalf("global config changed after rejected disable:\n%s\nwant:\n%s", after, before)
 		}
 	})
 }
