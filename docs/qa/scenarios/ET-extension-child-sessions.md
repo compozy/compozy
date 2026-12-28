@@ -5,7 +5,7 @@ title: Create and recover an extension-owned child session
 persona: Ada
 journey: J-extension-distribution
 depends_on: [ET-extension-host-api-grant-continuity]
-expected: An extension can create and recover an annotated provenance child from an active tool invocation in its workspace and profile.
+expected: An extension can create and recover an annotated provenance child from an active tool invocation in its workspace and profile. It can start a new child on a checkout that it created, with the current branch and the local files.
 entry_points: Extension Host API `sessions/children/create`, `sessions/annotate`, `sessions/list`, and `sessions/usage/summary`
 qa_status: pending
 ---
@@ -39,6 +39,13 @@ qa_status: pending
 7. Try a manual checkout and another extension's ID. Expect `worktree_not_found` without checkout details.
 8. Move the test checkout directory temporarily. Use a new annotation name. Expect `checkout_unavailable` with `data.reason`.
 9. Return the directory to its original path. Verify the local file and detached HEAD.
+10. Refuse a new child with the pre-create hook. Send the same `worktree_id` and a new annotation name. Verify the error.
+    Verify that the checkout, its branch and the local file stay. Allow the request and verify one new child.
+11. Use the ID from another profile and from another workspace. Expect `worktree_not_found` without checkout details.
+12. Put a directory of another repository at the path of a test checkout. Expect `checkout_unavailable` with
+    `data.reason`. Verify that the directory does not change.
+13. Open a home with a child checkout from a release that did not record the owner. Send its `worktree_id` from
+    the extension that created it. Expect a new child. Repeat from another extension. Expect `worktree_not_found`.
 
 ## Retry an interrupted child checkout
 

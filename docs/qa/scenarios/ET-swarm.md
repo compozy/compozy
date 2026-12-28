@@ -4,7 +4,7 @@ area: ET
 title: Run and recover a swarm from the session panel, transcript and CLI
 persona: Ada
 journey: J-extension-kit-lifecycle
-expected: An operator starts a swarm with a restricted lead, lands a member branch, and keeps a readable feed after finish. Stops, extension disable and daemon restart preserve the documented swarm state.
+expected: An operator starts a swarm with a restricted lead, lands a member branch, and keeps a readable feed after finish. Stops, extension disable and daemon restart preserve the documented swarm state. The lead can restart a member with a fresh context, and the member keeps its name, working copy and files.
 entry_points: /swarm in a session transcript; Swarm in a session header; compozy tool invoke ext__swarm__status -o json; compozy extension disable and enable
 qa_status: untested
 bug_ids:
@@ -379,6 +379,99 @@ changed. The changed steps are **not walked**.
 18. Call `ext__swarm__add` with `runtime: null` and an assignment over 120 characters. Verify a live member and a warning.
 19. Call `ext__swarm__done` from the CLI with `--session` set to a live member. Verify `reported_by: "operator"` on the feed message and the finished assignment.
 
+## Restart a member with a fresh context
+
+QA impact 2026-12-28 (`swarm-member-restart`): this section and the next one are new and are **not walked**.
+
+Use an isolated lab, a Git-backed workspace and a live provider. Swarm is open, and `stream` has its own working copy.
+
+1. Let `stream` make one commit, change to a branch with another name, and save one tracked change and one
+   untracked file without a commit. Record its session ID, path, branch, HEAD and `git status`.
+2. Start a long turn of `stream` with a background process. Post one message that mentions `@stream`. Do not let it read.
+3. Give the lead this fact without the name of a tool: "`stream` tried four small variants and the requirement is
+   still not met." Verify that the lead calls `ext__swarm__restart`. Verify that the brief has the requirement, the
+   present state, what failed, what to try and the done bar. Verify that it does not paste earlier reasoning.
+4. Verify that the running turn and the background process stop. Verify that the result has a new `session_id`, the old
+   ID in `previous_session_id`, `restarts: 1`, `message_sent: true`, and the path and branch of step 1.
+5. Compare HEAD, the branch and `git status` with step 1. Verify that the commit and the two local files stay.
+6. Open the new session. Verify that its first message says that an earlier session of `stream` worked on this. Verify the
+   path, the branch, the count of uncommitted files, the number of the unread message and the full brief.
+   Verify that the session has no text of the earlier one, and that it inspects the working copy before it edits.
+7. Open the earlier session. Verify that it is archived and that its full transcript is readable. Open its
+   Swarm panel and verify the same swarm.
+8. Verify that the brief is a public message of the lead in **Conversation**. Verify that the live-member count did not change.
+   Mention `@stream` and verify that only the new session wakes. Let it call `done` and verify the report of `stream`.
+9. Call `ext__swarm__status`. Verify `restarts` and `previous_session_ids`. Repeat with `compact: true` and verify
+   that only `restarts` stays. Verify that a member without a restart has none of these fields.
+10. Give the lead an unrelated slice while `stream` stands by. Verify that the lead restarts `stream` and does not add a member.
+    Send an `assignment` and a `runtime` in this call. Verify the new title, the open task and the new runtime.
+    Then ask for one more change in the same slice. Verify that the lead mentions `@stream` and does not restart it.
+11. Let `stream` add a helper. Restart `stream` and expect `member_has_helpers` with the name of the helper. Let `stream`
+    restart the helper and verify a new session. Retire the helper and verify that the restart of `stream` succeeds.
+12. Restart a member with a `shared` working copy. Verify the same checkout. Verify that the first message says that
+    uncommitted files can belong to other members.
+13. Repeat a finished call with the same `request_id`. Verify the same result and no new session. Try an empty brief, `lead`,
+    a retired member, a paused swarm, and calls from a peer and from the operator. Verify one refusal for each call.
+    Verify that no session changed.
+14. Request a runtime that is not available. Expect `runtime_unavailable`. Verify that the member continues in its session.
+15. Land the work of `stream` and retire it. Verify that a merged and clean working copy is removed. Repeat with an
+    uncommitted file and verify that the working copy stays.
+
+### See the earlier sessions in the panel
+
+1. Restart one member two times, and keep another member without a restart. Use the Web in English.
+2. Open the member with two restarts. Verify **Earlier sessions** after the brief, with **Restarts: 2** and two rows.
+   Verify that the newest is first, and that each row has its end time, its tokens and **Open session**.
+3. Reach each **Open session** with the keyboard and verify a visible focus. Open each session and verify the correct transcript.
+4. Open the member without a restart. Verify that its view has no **Earlier sessions**.
+5. Hold a restart before it finishes. Verify the status text **Restarting** on the row of the member. Release it and verify
+   that the text goes away.
+6. Delete one earlier session. Verify that its row goes away and that **Restarts: 2** stays.
+7. Finish the swarm. Verify that the block and the remaining row stay, and that the session opens.
+8. Change the language to Brazilian Portuguese. Repeat steps 2 to 7. Verify **Sessões anteriores**, **Reinícios: 2**,
+   **Reiniciando** and **Abrir sessão**, and no English text in the block.
+9. Repeat step 2 at 360, 560 and 1,180 px in the light and dark themes. Verify that the block does not scroll horizontally.
+
+## Interrupt a member restart
+
+Use a disposable swarm and a host fixture that can hold a reply. Before each step, give `stream` one commit and one
+uncommitted file. After each step, verify that the commit, the branch and the file did not change.
+
+The final point is the moment when Swarm saves the decision to stop the earlier session. A new session that exists
+while the earlier one still runs is before that point. A stop request of the earlier session is after it.
+To keep a restart unfinished after that point, refuse the archive of the earlier session. Permit it immediately before the next action,
+because Swarm tries again every 30 seconds.
+
+1. **Daemon restart before the final point.** Hold the reply of the child creation and stop the lab daemon. Start it again.
+   Do not repeat the call. Verify that `stream` stays live with its earlier session. After 2 minutes, verify that the new child
+   is archived. Verify one notice to the lead: "Swarm canceled the restart of stream, because it was interrupted.
+   stream continues in its present session."
+   Repeat the call with the same `request_id`. Expect `restart_interrupted`. Use a new ID and verify that the restart succeeds.
+2. **Daemon restart after the final point.** Hold the stop reply of the earlier session and stop the lab daemon. Start it again.
+   Do not repeat the call. Verify that Swarm archives the earlier session, and then sends one first message to the new one.
+   Verify one notice to the lead: "Swarm finished the restart of stream after an interruption." It has the number of the brief.
+   Verify that the roster has the new session and `restarts: 1`.
+3. Repeat step 2, but let the lead repeat the call with the same `request_id`. Verify one new session, one brief and one first message.
+4. While a restart is not finished, call it with another `request_id`. Expect `restart_in_progress` with the first ID.
+   Call `ext__swarm__set_runtime` for `stream` and `ext__swarm__add` from `stream`. Expect the same error.
+   Verify `restarting: true` in the status.
+5. Refuse the archive of the earlier session. Expect `restart_incomplete`, and no first message in the new session.
+   Permit the archive and repeat the call with the same `request_id`. Verify one first message.
+6. **Pause.** Interrupt a restart after the final point and pause the swarm. Verify that the earlier session closes and that the new one
+   gets no message. Resume. Verify one first message.
+7. **Retire.** Interrupt a restart before the final point, and then retire `stream`. Verify that both sessions are stopped and archived.
+   Repeat after the final point. In both cases, verify that the new session gets no first message, also after a daemon restart.
+   Verify that the working copy stays because of the uncommitted file.
+8. **Finish.** Interrupt the restarts of two members, one on each side of the final point. Finish the swarm. Verify that no session of the
+   two members is active, that none of them got a first message, and that the feed stays readable.
+9. **Stop.** Interrupt a restart after the final point and call `ext__swarm__stop_member`. Verify that no session of `stream` works.
+   Repeat the restart call with the same `request_id`. Expect `message_sent: false` and no first message.
+   Verify that the brief is unread. Mention `@stream` and verify that its new session starts and reads the brief.
+   Repeat with `ext__swarm__stop` and resume the swarm before the mention.
+10. Repeat step 9 before the final point, while the earlier session works. Verify that the new child is archived. Verify that `stream` keeps
+    its earlier session, and that its turn stopped.
+11. Stop `stream` or the swarm after the host accepted the first message. Verify `message_sent: true` and a stopped new session.
+
 ## Upgrade a Swarm store with existing turns
 
 1. In an isolated workspace, use a schema 17 binary (the last release before this change) to record a failed turn, a feed message and a pending notice.
@@ -388,7 +481,8 @@ changed. The changed steps are **not walked**.
    Verify that an older finished swarm has no outcome, and that an old message has the headline of its first sentence.
 5. Verify the earlier failure has no inferred `rate_limit`. Trigger a new provider limit and verify its retry delay.
 6. Post another message. Stop the lab daemon and copy the upgraded store separately.
-7. Open the upgraded copy with a schema 17 binary. Expect a schema version error.
+7. Open the upgraded copy with a schema 17 binary. Expect a schema version error. Repeat with a schema 23 binary, the last one
+   before the member restart. Expect the same error.
 8. Reopen the copy with a compatible binary. Verify the latest message, capture and notice state remain intact.
 9. Inspect the pre-upgrade copy in isolation. Verify the capture opens and the later message is absent.
 

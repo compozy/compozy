@@ -54,11 +54,12 @@ Call `ext__swarm__add` once per slice with a unique `request_id` (reuse on retry
 - A seq in `unread_mentions` means that the member did not read that message. `wake: "queued"` means that it receives the wake after its current turn. Do not send the same request again.
 - On `failed`, read `provider_error`. Change the runtime only on quota or capacity failure.
 - Call `ext__swarm__read` with `view: "focus"` for unread messages. Repeat only while `more` is true. Messages with `excerpt: true` are cut. Pass `seq` to read one cited message without moving your cursor. When a message has `truncated: true`, pass its number as `after` to continue with the next message.
-- Reuse members standing by (`@name`) before you add new members.
+- Mention a member that stands by (`@name`) to continue the same slice. For a new, unrelated slice, call `ext__swarm__restart` so that the member starts with a fresh context. Add a member only when no member stands by.
+- If a member repeats small variants of one idea and the requirement is still not met, restart it. The brief has the requirement, the present state, what failed, one or two directions to try, and the done bar. Do not paste its earlier reasoning. Long work, many review rounds or different CI failures are not a reason.
 - Cite `#seq` (`@verifier check #4 and #6`). Never copy or summarize one member's report for another.
 - Integrate incrementally. Have the entrypoint member land a compiling, runnable path with stubs at its first checkpoint. Wire sibling slices as checkpoints and `done` reports arrive.
 - Never copy or commit files a working member still edits. Integrate only from a reported commit or finished files.
-- If every live member is standing by and work remains, the swarm waits on you. Post next steps or add a member.
+- If every live member is standing by and work remains, the swarm waits on you. Mention a member for its slice, or restart one for a new slice.
 - A helper report also wakes you. Leave it to the member in `added_by` unless that member is retired.
 
 Sessions in this workspace and profile can read the swarm feed and status. Only roster participants and the operator can post. Keep secrets out of messages and captures.
