@@ -133,3 +133,21 @@ export const PinnedShelfEmpty: Story = {
     }),
   },
 };
+
+export const NeedsYouAndPinned: Story = {
+  parameters: { msw: { handlers: LOCATION_HANDLERS } },
+  args: {
+    ...ProvenanceThreads.args,
+    view: sessionListViewFixture({
+      sort: "last_activity",
+      focusedWorkspaceId: PROJECT,
+      pinned: { sessions: PINS, loading: false, more: false, failed: false, retry: fn() },
+      needsYou: {
+        sessions: [{ ...PINS[0]!, board_column: "needs_you", attention_acknowledgeable: true }],
+        loading: false,
+        more: true,
+        total: 120,
+      },
+    }),
+  },
+};

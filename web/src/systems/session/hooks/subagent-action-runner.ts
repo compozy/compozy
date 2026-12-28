@@ -1,3 +1,4 @@
+import { pendingAnswerCount } from "../lib/session-seen";
 import { type Locale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/session_actions";
 import type { QueryClient } from "@tanstack/react-query";
@@ -200,7 +201,24 @@ export function reportSubagentBatch(
 ): void {
   const done = results.filter(result => result.status === "done").length;
   const failures = results.filter(result => result.status === "failed");
-  const skipNote = subagentSkipNote(skipped, locale);
+  const skipNote =
+    [
+      subagentSkipNote(skipped, locale),
+      verb === "mark-seen"
+        ? pendingAnswerCount(
+            results.filter(
+              result =>
+                result.status === "done" &&
+                entries.some(
+                  entry => entry.key === result.id && entry.subagent.attention_acknowledgeable
+                )
+            ).length,
+            locale
+          )
+        : undefined,
+    ]
+      .filter(Boolean)
+      .join(" ") || undefined;
   if (results.length === 0) {
     if (skipNote)
       toast.info(

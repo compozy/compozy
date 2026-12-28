@@ -3,6 +3,7 @@ import * as m from "@compozy/i18n/messages/session_list";
 import {
   Archive,
   ArchiveRestore,
+  CheckCheck,
   ArrowDown,
   ArrowUp,
   Eye,
@@ -18,6 +19,7 @@ import {
 
 import { tidyMenuTree, type MenuTreeNode } from "@compozy/ui";
 
+import { canMarkSeen, hasSessionFamily } from "./session-seen";
 import { isArchivedAlwaysOnSession } from "./always-on-session-view";
 import { isSessionLabelOwner } from "./session-labels-model";
 import type { SessionMenuInput, SessionRowLayoutMenu } from "./session-menu-tree";
@@ -112,6 +114,36 @@ export function sessionMenuOrderNodes(
       ...(onMoveDown ? { onSelect: onMoveDown } : {}),
     },
   ];
+}
+
+export function sessionSeenNodes(
+  { session, actions, testIdPrefix }: SessionMenuInput,
+  locale: Locale
+): MenuTreeNode[] {
+  const nodes: MenuTreeNode[] = [];
+  const { onMarkSeen, onMarkFamilySeen } = actions;
+  const disabled = sessionRowBusy(actions, session);
+  if (onMarkSeen && canMarkSeen(session))
+    nodes.push({
+      kind: "item",
+      id: "mark-seen",
+      testId: `${testIdPrefix}-mark-seen-${session.id}`,
+      label: m.session_list_mark_as_seen({}, { locale }),
+      icon: CheckCheck,
+      disabled,
+      onSelect: () => onMarkSeen(session),
+    });
+  if (onMarkFamilySeen && hasSessionFamily(session))
+    nodes.push({
+      kind: "item",
+      id: "mark-family-seen",
+      testId: `${testIdPrefix}-mark-family-seen-${session.id}`,
+      label: m.session_list_mark_family_seen({}, { locale }),
+      icon: CheckCheck,
+      disabled,
+      onSelect: () => onMarkFamilySeen(session),
+    });
+  return nodes;
 }
 
 export interface AlwaysOnMenuSharedNodes {
@@ -239,6 +271,7 @@ export function alwaysOnSessionMenuTree(
           },
         ]
       : []),
+    ...sessionSeenNodes(input, locale),
     sep("agent"),
     ...(alwaysOn?.onNewSideChat
       ? [

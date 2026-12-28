@@ -25,7 +25,8 @@ export function useSessionListTopShelf(
 ) {
   const pinnedShelf = sessionListShelfListsAlone(view.shelf);
   const alwaysOnAgents = useAlwaysOnShelfAgents(view, multi);
-  const [topTab, setTopTab] = useState<SessionListTopTab>("needs_you");
+  const [localTab, setLocalTab] = useState<SessionListTopTab>("needs_you");
+  const { topTab = localTab, setTopTab = setLocalTab } = view;
   return {
     pinnedShelf,
     alwaysOnAgents,
@@ -56,5 +57,9 @@ function resolvePriorityTopTabState(
     activeTab: effectiveTopTab,
     needsYouSessions: needsYouRead?.sessions ?? [],
   });
-  return { needsYouRead, excludedBodyRowKeys };
+  const prioritySessions =
+    !pinnedShelf && view.collapsedGroupKeys.has(SESSION_LIST_PINNED_FOLD_KEY)
+      ? []
+      : ((effectiveTopTab === "needs_you" ? needsYouRead : pinnedRead)?.sessions ?? []);
+  return { needsYouRead, excludedBodyRowKeys, prioritySessions };
 }

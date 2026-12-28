@@ -1,3 +1,5 @@
+import * as list from "@compozy/i18n/messages/session_list";
+import { canMarkSeen, hasSessionFamily } from "../lib/session-seen";
 import * as m from "@compozy/i18n/messages/transcript";
 import { useLocale } from "@compozy/i18n/react";
 import { DropdownMenuItem, Spinner, Tooltip, TooltipContent, TooltipTrigger } from "@compozy/ui";
@@ -15,38 +17,47 @@ import type { SessionPayload } from "../types";
 export function SessionMarkSeenAction({ session }: { session: SessionPayload }) {
   const locale = useLocale();
 
-  const { pending, onMarkSeen } = useMarkSessionSeenAction();
-  if (!session.attention_dismissible) return null;
+  const { pending, onMarkSeen, onMarkFamilySeen } = useMarkSessionSeenAction();
   const reason = namesTurnEnd(session.attention)
     ? sessionAttentionReason(session, sessionBadgeOf(session), locale)
     : null;
   const reasons = reason?.detail.split("\n") ?? [];
   const Glyph = pending ? Spinner : CheckCheck;
   return (
-    <Tooltip>
-      <TooltipTrigger
-        render={
-          <DropdownMenuItem
-            onClick={() => onMarkSeen(session)}
-            disabled={pending}
-            data-testid="session-mark-seen-button"
-            aria-label={m.transcript_mark_as_seen({}, { locale })}
-            aria-description={reasons.join(". ") || undefined}
-          />
-        }
-      >
-        <Glyph aria-hidden /> {m.transcript_mark_as_seen({}, { locale })}
-      </TooltipTrigger>
-      <TooltipContent role="tooltip">
-        <span>
-          {m.transcript_mark_as_seen({}, { locale })}
-          {reasons.map(reason => (
-            <span key={reason} className="block">
-              {reason}
+    <>
+      {canMarkSeen(session) && (
+        <Tooltip>
+          <TooltipTrigger
+            render={
+              <DropdownMenuItem
+                onClick={() => onMarkSeen(session)}
+                disabled={pending}
+                data-testid="session-mark-seen-button"
+                aria-label={m.transcript_mark_as_seen({}, { locale })}
+                aria-description={reasons.join(". ") || undefined}
+              />
+            }
+          >
+            <Glyph aria-hidden /> {m.transcript_mark_as_seen({}, { locale })}
+          </TooltipTrigger>
+          <TooltipContent role="tooltip">
+            <span>
+              {m.transcript_mark_as_seen({}, { locale })}
+              {reasons.map(reason => (
+                <span key={reason} className="block">
+                  {reason}
+                </span>
+              ))}
             </span>
-          ))}
-        </span>
-      </TooltipContent>
-    </Tooltip>
+          </TooltipContent>
+        </Tooltip>
+      )}
+      {hasSessionFamily(session) && (
+        <DropdownMenuItem disabled={pending} onClick={() => onMarkFamilySeen(session)}>
+          <CheckCheck aria-hidden />
+          {list.session_list_mark_family_seen({}, { locale })}
+        </DropdownMenuItem>
+      )}
+    </>
   );
 }

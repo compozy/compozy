@@ -253,5 +253,6 @@
     "session_status_matches": "resultados",
     "session_status_session_2": "sessão",
     "session_status_sessions": "sessões",
-    "session_status_one_check_passed": "1 verificação passou"
+    "session_status_one_check_passed": "1 verificação passou",
+    "session_status_answer_pending": "Ainda espera uma resposta"
 }

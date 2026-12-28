@@ -1,3 +1,4 @@
+import { canMarkSeen, hasSessionFamily } from "../lib/session-seen";
 import * as m from "@compozy/i18n/messages/composer";
 import { useLocale } from "@compozy/i18n/react";
 import { useState, type ReactNode, type Ref } from "react";
@@ -302,7 +303,7 @@ function ActionTrigger(props: SessionActionsMenuProps) {
   const { input, instance } = props;
   const { session, sideChatsControl } = input;
   const attention =
-    (props.canOperate && session.attention_dismissible) ||
+    (props.canOperate && (canMarkSeen(session) || hasSessionFamily(session))) ||
     sideChatsControl?.attention ||
     (instance && input.companionAttention);
 

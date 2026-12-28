@@ -141,6 +141,8 @@ export function subagentViewFromPayload(payload: SubagentPayload): SubagentView 
     delivery: payload.delivery,
     archived_at: payload.archived_at ?? null,
     attention_dismissible: payload.attention_dismissible === true,
+    attention_acknowledgeable: payload.attention_acknowledgeable === true,
+    attention_acknowledged: payload.attention_acknowledged === true,
     ...isolationFields(payload),
   };
 }

@@ -16,6 +16,7 @@ import type { SessionFolderPayload, SessionPayload } from "../types";
 import { isAlwaysOnSession } from "./always-on-session-view";
 import {
   alwaysOnSessionMenuTree,
+  sessionSeenNodes,
   sessionMenuFolderNodes,
   sessionMenuOrderNodes,
   type SessionMenuAlwaysOn,
@@ -69,6 +70,7 @@ export interface SessionMenuActions extends SessionRowBusyState {
   onUnarchive: SessionVerb;
   onDelete: SessionVerb;
   onMarkSeen?: SessionVerb;
+  onMarkFamilySeen?: SessionVerb;
   onMoveToLater?: SessionVerb;
   onBackFromLater?: SessionVerb;
   /** Make top-level and Take over both detach the session from its parent. */
@@ -442,7 +444,6 @@ export function sessionMenuTree(
   }
   const { session, actions, clear, linkedWork } = input;
   const user = isUserControllableSession(session);
-  const { onMarkSeen } = actions;
   const linked = linkedWork
     ? sessionLinkedWorkNode(
         linkedWork,
@@ -468,9 +469,7 @@ export function sessionMenuTree(
       : []),
     ...pinNodes(input, locale),
     moveNode(input, locale),
-    ...(onMarkSeen && sessionBatchAction("mark-seen", undefined, locale).eligible(session)
-      ? [verbNode(input, "mark-seen", () => onMarkSeen(session), undefined, locale)]
-      : []),
+    ...sessionSeenNodes(input, locale),
     separator("lifecycle"),
     ...lifecycleNodes(input, locale),
     separator("danger"),

@@ -254,7 +254,7 @@ describe("Needs you | Pinned top tab policy (UT-010)", () => {
     ).toBeNull();
 
     expect(sessionListNeedsYouCount({ sessions: [ao], more: false }, false)).toBe(1);
-    expect(sessionListNeedsYouCount({ sessions: [ao], more: true }, false)).toBe("100+");
+    expect(sessionListNeedsYouCount({ sessions: [ao], more: true }, false)).toBe("1+");
     expect(sessionListNeedsYouCount({ sessions: [ao], more: false }, true)).toBeNull();
     expect(
       sessionListHasPriorityRows({

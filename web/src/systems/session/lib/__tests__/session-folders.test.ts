@@ -386,6 +386,12 @@ describe("visibleSessionOrder", () => {
     };
 
     expect(order(sessionListVisibleOrder(source([]), input))).toEqual(["pinned", "listed"]);
+    const priority = { ...source([]), needsYou: { sessions: [session("asking"), listed] } };
+    expect(order(sessionListVisibleOrder(priority, input))).toEqual(["asking", "listed"]);
+    expect(order(sessionListVisibleOrder({ ...priority, topTab: "pinned" }, input))).toEqual([
+      "pinned",
+      "listed",
+    ]);
     expect(order(sessionListVisibleOrder(source(["pinned"]), input))).toEqual(["listed"]);
   });
 

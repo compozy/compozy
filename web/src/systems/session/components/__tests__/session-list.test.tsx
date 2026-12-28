@@ -8196,6 +8196,7 @@ describe("Always-on unified session list (IT-006)", () => {
       "aria-pressed",
       "false"
     );
+    expect(screen.getByRole("button", { name: "Mark all as seen" })).toBeEnabled();
     // Deduplicated: ao-needs renders once (inside the Needs you tab, not duplicated in lower body).
     expect(screen.getAllByTestId("session-sidebar-session-ao-needs")).toHaveLength(1);
     expect(screen.getByTestId("session-sidebar-session-quiet-1")).toBeInTheDocument();
@@ -8208,6 +8209,7 @@ describe("Always-on unified session list (IT-006)", () => {
     );
     expect(screen.getByTestId("session-sidebar-session-pin-1")).toBeInTheDocument();
 
+    expect(screen.queryByRole("button", { name: "Mark all as seen" })).toBeNull();
     // Sort by: Attention first suppresses the Needs you tab, leaving Pinned alone.
     update(
       [needsRow, quietRow],

@@ -83,6 +83,7 @@ export interface SessionLifecycleActionHandlers {
   onBackFromLaterMany?: (sessions: readonly SessionPayload[]) => void;
   /** Clears a dismissible Needs you; absent where the host offers no Mark as seen. */
   onMarkSeen?: (session: SessionPayload) => void;
+  onMarkFamilySeen?: (session: SessionPayload) => void;
   onMarkSeenMany?: (sessions: readonly SessionPayload[]) => void;
   onMakeTopLevelMany?: (sessions: readonly SessionPayload[]) => void;
   /** Moves every selected session that can go under `parent` there; the rest are skipped. */

@@ -1,3 +1,5 @@
+import type { ReactNode } from "react";
+import { MarkAllNeedsSeen } from "./mark-all-needs-seen";
 import * as m from "@compozy/i18n/messages/session_sidebar";
 import { useLocale } from "@compozy/i18n/react";
 import { ChevronRight, Pin } from "@compozy/ui/icons";
@@ -64,6 +66,7 @@ function readHasVisibleRows(
 }
 
 function PriorityTabsBar({
+  action,
   effectiveTab,
   hasPinned,
   collapsed,
@@ -73,6 +76,7 @@ function PriorityTabsBar({
   onSelectTab,
   onToggleCollapse,
 }: {
+  action?: ReactNode;
   effectiveTab: SessionListTopTab;
   hasPinned: boolean;
   collapsed: boolean;
@@ -136,6 +140,7 @@ function PriorityTabsBar({
         ) : null}
       </div>
 
+      {action}
       <button
         aria-expanded={!collapsed}
         aria-label={
@@ -189,6 +194,7 @@ function PriorityTabPanel({
   }
   return (
     <SessionListNeedsYouRows
+      selection={props.selection}
       collapsedThreads={props.collapsedThreads}
       currentSessionId={props.currentSessionId}
       needsYou={needsYou}
@@ -298,6 +304,11 @@ function SessionListPriorityTabsSection({
       data-testid={`${testIdPrefix}-priority-tabs`}
     >
       <PriorityTabsBar
+        action={
+          effectiveTab === "needs_you" && !view.readOnly && needsYou?.sessions.length ? (
+            <MarkAllNeedsSeen view={view} read={needsYou} filtering={filtering} />
+          ) : null
+        }
         collapsed={collapsed}
         effectiveTab={effectiveTab}
         hasPinned={hasPinned}
@@ -328,6 +339,7 @@ function SessionListPriorityTabsSection({
 }
 
 function SessionListNeedsYouRows({
+  selection,
   view,
   needsYou,
   collapsedThreads,
@@ -338,6 +350,7 @@ function SessionListNeedsYouRows({
   sessionActions,
   testIdPrefix,
 }: {
+  selection?: SessionListPinnedProps["selection"];
   view: SessionListViewModel;
   needsYou: SessionListNeedsYouRead;
   collapsedThreads: SessionThreadFoldSet;
@@ -371,6 +384,7 @@ function SessionListNeedsYouRows({
               const rowKey = sessionRowKey({ computerId, sessionId: thread.session.id });
               return (
                 <SessionListThread
+                  selection={selection}
                   childSessions={thread.childSessions}
                   collapsed={threadCollapsed(thread, collapsedThreads)}
                   currentSessionId={currentSessionId}

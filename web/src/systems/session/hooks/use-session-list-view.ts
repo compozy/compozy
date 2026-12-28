@@ -1,3 +1,5 @@
+import { useState } from "react";
+import type { SessionListTopTab } from "../lib/session-list-needs-you";
 import { useLocale } from "@compozy/i18n/react";
 import { useDebouncedInput } from "@/hooks/use-debounced-input";
 import { isRemoteComputerId, LOCAL_COMPUTER_ID, type ComputerId } from "@/lib/computer-scope";
@@ -337,41 +339,46 @@ export function useSessionListView(options: UseSessionListViewOptions = {}): Ses
   );
   const groupFolds = useSessionGroupFolds(scope, groupBy, read.remoteComputerId);
 
-  return buildSessionListViewModel(
-    {
-      options,
-      preferences,
-      profile,
-      sidebar,
-      computerId,
-      remote,
-      readOnly,
-      workspaces,
-      scope,
-      aggregate,
-      breadth,
-      groupBy,
-      flat,
-      pair,
-      search,
-      remoteSearch,
-      setSearch,
-      groupFilters: placedGroupFilters,
-      placementParams,
-      listFilters,
-      grouping,
-      pinned,
-      needsYou,
-      arranged,
-      folders,
-      awaiting,
-      partitions,
-      totals,
-      laterCount,
-      archivedCount,
-      groupFolds,
-      labels,
-    },
-    locale
-  );
+  const [topTab, setTopTab] = useState<SessionListTopTab>("needs_you");
+  return {
+    topTab,
+    setTopTab,
+    ...buildSessionListViewModel(
+      {
+        options,
+        preferences,
+        profile,
+        sidebar,
+        computerId,
+        remote,
+        readOnly,
+        workspaces,
+        scope,
+        aggregate,
+        breadth,
+        groupBy,
+        flat,
+        pair,
+        search,
+        remoteSearch,
+        setSearch,
+        groupFilters: placedGroupFilters,
+        placementParams,
+        listFilters,
+        grouping,
+        pinned,
+        needsYou,
+        arranged,
+        folders,
+        awaiting,
+        partitions,
+        totals,
+        laterCount,
+        archivedCount,
+        groupFolds,
+        labels,
+      },
+      locale
+    ),
+  };
 }
