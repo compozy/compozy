@@ -100,6 +100,7 @@ const toolMessages: Record<string, Record<string, Message>> = {
     plan: m.site_marketplace_catalog_swarm_plan,
     post: m.site_marketplace_catalog_swarm_post,
     read: m.site_marketplace_catalog_swarm_read,
+    restart: m.site_marketplace_catalog_swarm_restart,
     resume: m.site_marketplace_catalog_swarm_resume,
     retire: m.site_marketplace_catalog_swarm_retire,
     set_runtime: m.site_marketplace_catalog_swarm_set_runtime,
