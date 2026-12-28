@@ -83,8 +83,11 @@ func TestSideFamilyDeleteExportsSubagentResults(t *testing.T) {
 	if len(exported) == 0 {
 		t.Fatal("the side-family delete exported no subagent results")
 	}
-	if exported[0].SessionID != side.ID {
-		t.Fatalf("exported session = %q, want %q", exported[0].SessionID, side.ID)
+	if exported[0].SessionID != "" {
+		t.Fatalf("exported session = %q, want a durable workspace-scoped event", exported[0].SessionID)
+	}
+	if !strings.Contains(string(exported[0].Content), `"session_id":"`+side.ID+`"`) {
+		t.Fatalf("exported content lost the side parent id: %s", exported[0].Content)
 	}
 	if !strings.Contains(string(exported[0].Content), result) {
 		t.Fatalf("exported content lost the subagent result: %s", exported[0].Content)
