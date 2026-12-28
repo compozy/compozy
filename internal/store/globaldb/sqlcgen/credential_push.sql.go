@@ -39,8 +39,8 @@ const credentialPushPhones = `-- name: CredentialPushPhones :many
 SELECT DISTINCT device_id FROM credential_approval_keys
 WHERE device_kind = 'mobile'
   AND (CAST(?1 AS INTEGER) = 1 OR (state = 'active' AND EXISTS (
-    SELECT 1 FROM credential_requests r JOIN sessions s ON s.id = r.session_id AND s.blocker_ack_revision < s.blocker_revision
-    WHERE r.request_id = ?2 AND r.status = 'pending' AND r.expires_at > ?3
+    SELECT 1 FROM credential_requests r WHERE r.push_acknowledged = 0
+    AND r.request_id = ?2 AND r.status = 'pending' AND r.expires_at > ?3
       AND (CAST(?4 AS INTEGER) = 0 OR reminder_state = 'due')
   )))
 `
@@ -84,7 +84,7 @@ const listCredentialPushes = `-- name: ListCredentialPushes :many
 SELECT r.request_id, r.profile_id, r.workspace_id, r.session_id, r.created_at AS created_at, r.expires_at,
        r.reminder_state, r.reminder_at, r.decided_at, s.name AS session_name, s.agent_name, CAST(0 AS INTEGER) AS withdrawal
 FROM credential_requests r JOIN sessions s ON s.id = r.session_id
-WHERE (r.status = 'pending' AND s.blocker_ack_revision < s.blocker_revision) OR r.decided_at >= ?1
+WHERE (r.status = 'pending' AND r.push_acknowledged = 0) OR r.decided_at >= ?1
 UNION ALL
 SELECT request_id, profile_id, workspace_id, session_id, 0, 0, '', NULL, NULL, NULL, '', 1
 FROM credential_withdrawals
@@ -146,7 +146,7 @@ const scheduleCredentialReminders = `-- name: ScheduleCredentialReminders :exec
 UPDATE credential_requests
 SET reminder_state = CASE WHEN credential_requests.created_at < ?1 THEN 'dropped' ELSE 'due' END,
     reminder_at = CASE WHEN credential_requests.created_at < ?1 THEN reminder_at ELSE ?2 END
-WHERE status = 'pending' AND EXISTS (SELECT 1 FROM sessions s WHERE s.id = credential_requests.session_id AND s.blocker_ack_revision < s.blocker_revision) AND expires_at > ?2
+WHERE status = 'pending' AND push_acknowledged = 0 AND expires_at > ?2
   AND ((reminder_state = 'none' AND credential_requests.created_at <= ?3)
     OR (reminder_state = 'due' AND (credential_requests.created_at < ?1 OR reminder_at <= ?4)))
 `

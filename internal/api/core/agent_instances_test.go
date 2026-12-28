@@ -891,7 +891,91 @@ func TestAgentInstanceSkillAutoApproveSettings(t *testing.T) {
 	})
 }
 
+// The idle main has no session-level attention. Its instance can still own a child approval.
+type idleMainManager struct {
+	laterHandlerSessionManager
+}
+
+func (m *idleMainManager) MarkAttentionSeenWithOptions(
+	ctx context.Context,
+	id string,
+	opts session.AttentionSeenOptions,
+) (*session.Info, error) {
+	info, err := m.MarkAttentionSeen(ctx, id)
+	if err == nil && opts.CheckMain != nil {
+		err = opts.CheckMain(info)
+	}
+	return info, err
+}
+
 func TestAgentInstanceAway(t *testing.T) {
+	t.Run("Should require explicit acknowledgement for an approval on a child of an idle main", func(t *testing.T) {
+		t.Parallel()
+		ctx := t.Context()
+		db, err := globaldb.OpenGlobalDB(ctx, filepath.Join(t.TempDir(), "approval.db"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() {
+			if err := db.Close(context.Background()); err != nil {
+				t.Error(err)
+			}
+		})
+		for _, id := range []string{"main", "child"} {
+			if err := db.RegisterSession(ctx, &store.SessionInfo{
+				ID: id, ProfileID: store.DefaultProfileID, AgentName: "coder", Provider: "codex",
+				State: "active", RuntimeStatus: store.SessionRuntimeUnbound,
+			}); err != nil {
+				t.Fatal(err)
+			}
+		}
+		instance, err := db.Instances().Adopt(ctx, agentinstance.Instance{
+			ProfileID: store.DefaultProfileID, AgentName: "coder", PermissionCeiling: "{}", CreatedByKind: "human",
+		}, "main", 10)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := db.DB().
+			ExecContext(ctx, "UPDATE sessions SET parent_session_id='main',lineage_kind='spawn' WHERE id='child'"); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := db.CreatePendingInteraction(ctx, store.PendingInteractionCreate{
+			InteractionID: "approval", SessionID: "child", Kind: store.PendingInteractionKindPermission,
+			ProviderRequestID: "approval", CreatedAt: instance.CreatedAt,
+		}); err != nil {
+			t.Fatal(err)
+		}
+		api := &core.AgentInstanceAPI{
+			Store: db.Instances(), Clock: func() time.Time { return instance.CreatedAt.Add(time.Minute) },
+		}
+		manager := &idleMainManager{}
+		manager.seenFn = func(_ context.Context, id string) (*session.Info, error) {
+			return &session.Info{ID: id, InstanceID: instance.ID, ProfileID: instance.ProfileID,
+				WorkspaceID: instance.WorkspaceID, AgentName: instance.AgentName, State: session.StateActive}, nil
+		}
+		_, err = core.MarkSessionOccurrence(ctx, manager, api, "main", session.AttentionSeenOptions{})
+		if refusal, ok := errors.AsType[*session.AttentionRequiresActionError](
+			err,
+		); !ok ||
+			refusal.Blocker != session.AttentionBlockerPendingPermission {
+			t.Fatalf("implicit mark: %v", err)
+		}
+		for _, dryRun := range []bool{true, false} {
+			var result session.AttentionSeenResult
+			_, err = core.MarkSessionOccurrence(ctx, manager, api, "main", session.AttentionSeenOptions{
+				AcknowledgeBlockers: true, DryRun: dryRun, Result: &result,
+			})
+			if err != nil || !result.Marked || !result.Acknowledged {
+				t.Fatalf("mark with preview=%t: %+v, %v", dryRun, result, err)
+			}
+			if visible, err := db.Instances().NeedsAttention(ctx, instance.ID); err != nil || visible != dryRun {
+				t.Fatalf("preview=%t, attention=%t, %v", dryRun, visible, err)
+			}
+		}
+		if a, err := db.GetSessionAttention(ctx, "child"); err != nil || a.PendingPermissionCount != 1 {
+			t.Fatalf("child approval changed: %+v, %v", a, err)
+		}
+	})
 	t.Run("Should keep reads passive and hide seen reports after marking", func(t *testing.T) {
 		t.Parallel()
 		db, err := globaldb.OpenGlobalDB(t.Context(), filepath.Join(t.TempDir(), "away.db"))

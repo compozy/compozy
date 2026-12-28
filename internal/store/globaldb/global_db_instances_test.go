@@ -6904,6 +6904,55 @@ func assertRotationMetadata(
 
 func TestInstanceCatalogAttention(t *testing.T) {
 	t.Parallel()
+	t.Run("Should restore a snoozed proposal at expiry and keep the alert after the wake", func(t *testing.T) {
+		t.Parallel()
+		ctx := t.Context()
+		db, main := catalogMainFixture(t)
+		repo := db.Instances()
+		now := main.CreatedAt.Add(time.Hour)
+		repo.now = func() time.Time { return now }
+		at := store.FormatTimestamp(now)
+		if _, err := db.DB().ExecContext(ctx, `INSERT INTO agent_instance_reports
+			(id,instance_id,source_key,kind,payload,created_at,picks_tracked)
+			VALUES ('actions',?,'actions','proposal','{"proposals":[{},{}]}',?,1)`, main.ID, at); err != nil {
+			t.Fatal(err)
+		}
+		check := func(want bool) {
+			t.Helper()
+			if got, err := repo.NeedsAttention(ctx, main.ID); err != nil || got != want {
+				t.Fatalf("attention=%t, want %t, %v", got, want, err)
+			}
+		}
+		mark := func() {
+			t.Helper()
+			if _, err := repo.MarkMainSeen(ctx, main.ID, now); err != nil {
+				t.Fatal(err)
+			}
+			check(false)
+		}
+		check(true)
+		mark()
+		due := now.Add(time.Hour)
+		if _, err := db.DB().ExecContext(ctx, `INSERT INTO agent_instance_proposal_dispositions
+			(report_id,proposal_index,instance_id,state,snoozed_until,actor,updated_at)
+			VALUES ('actions',0,?,'snoozed',?,'operator',?)`, main.ID, store.FormatTimestamp(due), at); err != nil {
+			t.Fatal(err)
+		}
+		now = now.Add(time.Minute)
+		mark()
+		now = due
+		check(true)
+		if ids, err := repo.WakeExpiredProposalSnoozes(
+			ctx,
+			now,
+			1,
+		); err != nil ||
+			!slices.Equal(ids, []string{main.ID}) {
+			t.Fatalf("expired snoozes %v, %v", ids, err)
+		}
+		check(true)
+		mark()
+	})
 	t.Run("Should keep a password request visible until it settles, even after shutdown", func(t *testing.T) {
 		t.Parallel()
 		ctx := t.Context()

@@ -84,6 +84,11 @@ func (r *InstanceRepo) markSeen(
 				return err
 			}
 			if !cancelStopped {
+				if err := q.MarkVisibleProposalsSeen(ctx, sqlcgen.MarkVisibleProposalsSeenParams{
+					InstanceID: instance, SeenAt: store.FormatTimestamp(at),
+				}); err != nil {
+					return err
+				}
 				// Keep the explicit main-session receipt separate from ordinary report reads.
 				if _, err := q.MarkAgentInstanceSeen(
 					ctx,

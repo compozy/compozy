@@ -63,7 +63,8 @@ CREATE TABLE credential_requests (
   decided_by TEXT NOT NULL DEFAULT '',
   reason TEXT NOT NULL DEFAULT '',
   decision_jti TEXT NOT NULL DEFAULT '',
-  wake_state TEXT NOT NULL DEFAULT 'none' CHECK (wake_state IN ('none', 'due', 'sent', 'dropped'))
+  wake_state TEXT NOT NULL DEFAULT 'none' CHECK (wake_state IN ('none', 'due', 'sent', 'dropped')),
+  push_acknowledged INTEGER NOT NULL DEFAULT 0
 );
 CREATE UNIQUE INDEX idx_credential_requests_open
   ON credential_requests(session_id, use_digest) WHERE status = 'pending';
@@ -149,5 +150,7 @@ WHEN NEW.blocker_ack_revision > OLD.blocker_ack_revision AND NEW.pending_credent
 BEGIN
  INSERT OR REPLACE INTO credential_withdrawals(request_id,profile_id,workspace_id,session_id,deleted_at)
  SELECT request_id,profile_id,workspace_id,session_id,unixepoch() FROM credential_requests
- WHERE session_id = NEW.id AND status = 'pending';
+ WHERE session_id = NEW.id AND status = 'pending' AND push_acknowledged = 0;
+ UPDATE credential_requests SET push_acknowledged = 1
+ WHERE session_id = NEW.id AND status = 'pending' AND push_acknowledged = 0;
 END;

@@ -123,6 +123,10 @@ CREATE INDEX idx_sessions_profile_workspace_catalog_navigator
  WHEN state = 'active' AND last_settled_revision > last_seen_revision THEN 'done'
  WHEN state = 'active' THEN 'idle'
  ELSE 'unknown' END) WHEN 'needs-attention' THEN 0 WHEN 'waiting-for-auth' THEN 0 WHEN 'waiting-for-input' THEN 0 WHEN 'failed' THEN 0 WHEN 'done' THEN 1 WHEN 'running' THEN 2 ELSE 3 END), COALESCE(attention_changed_at, updated_at) DESC, id ASC);
+-- add column "push_acknowledged" to table: "credential_requests"
+ALTER TABLE `credential_requests` ADD COLUMN `push_acknowledged` integer NOT NULL DEFAULT 0;
+-- create "agent_instance_proposal_seen" table
+CREATE TABLE `agent_instance_proposal_seen` (`report_id` text NOT NULL, `proposal_index` integer NOT NULL, PRIMARY KEY (`report_id`, `proposal_index`), CONSTRAINT `0` FOREIGN KEY (`report_id`) REFERENCES `agent_instance_reports` (`id`) ON UPDATE NO ACTION ON DELETE CASCADE, CHECK (proposal_index >= 0));
 -- drop trigger "credential_request_deleted" before applying its declarative change
 DROP TRIGGER IF EXISTS `credential_request_deleted`;
 -- apply declarative trigger "credential_request_deleted" on table "credential_requests"
@@ -143,7 +147,27 @@ WHEN NEW.blocker_ack_revision > OLD.blocker_ack_revision AND NEW.pending_credent
 BEGIN
  INSERT OR REPLACE INTO credential_withdrawals(request_id,profile_id,workspace_id,session_id,deleted_at)
  SELECT request_id,profile_id,workspace_id,session_id,unixepoch() FROM credential_requests
- WHERE session_id = NEW.id AND status = 'pending';
+ WHERE session_id = NEW.id AND status = 'pending' AND push_acknowledged = 0;
+ UPDATE credential_requests SET push_acknowledged = 1
+ WHERE session_id = NEW.id AND status = 'pending' AND push_acknowledged = 0;
+END;
+-- +goose StatementEnd
+-- apply declarative trigger "proposal_resnooze_resets_seen" on table "agent_instance_proposal_dispositions"
+-- +goose StatementBegin
+CREATE TRIGGER proposal_resnooze_resets_seen
+AFTER UPDATE OF snoozed_until ON agent_instance_proposal_dispositions
+WHEN NEW.state = 'snoozed'
+BEGIN
+ DELETE FROM agent_instance_proposal_seen WHERE report_id = NEW.report_id AND proposal_index = NEW.proposal_index;
+END;
+-- +goose StatementEnd
+-- apply declarative trigger "proposal_snooze_resets_seen" on table "agent_instance_proposal_dispositions"
+-- +goose StatementBegin
+CREATE TRIGGER proposal_snooze_resets_seen
+AFTER INSERT ON agent_instance_proposal_dispositions
+WHEN NEW.state = 'snoozed'
+BEGIN
+ DELETE FROM agent_instance_proposal_seen WHERE report_id = NEW.report_id AND proposal_index = NEW.proposal_index;
 END;
 -- +goose StatementEnd
 -- apply declarative trigger "trg_sessions_blocker_raised" on table "sessions"

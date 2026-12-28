@@ -9,6 +9,18 @@ ON CONFLICT(instance_id, operator_id) DO UPDATE SET
 last_seen_at = MAX(agent_instance_seen.last_seen_at, excluded.last_seen_at)
 RETURNING last_seen_at;
 
+-- name: MarkVisibleProposalsSeen :exec
+INSERT OR IGNORE INTO agent_instance_proposal_seen (report_id, proposal_index)
+SELECT r.id, proposal.key FROM agent_instance_reports r JOIN json_each(r.payload, '$.proposals') proposal
+WHERE r.instance_id = sqlc.arg(instance_id) AND r.created_at <= sqlc.arg(seen_at)
+ AND r.kind = 'proposal' AND r.picks_tracked = 1 AND r.source_key NOT LIKE 'skill_review:%'
+ AND json_type(r.payload, '$.proposals') = 'array'
+ AND NOT EXISTS (SELECT 1 FROM agent_instance_proposal_picks pick
+   WHERE pick.report_id = r.id AND pick.proposal_index = proposal.key)
+ AND NOT EXISTS (SELECT 1 FROM agent_instance_proposal_dispositions d
+   WHERE d.report_id = r.id AND d.proposal_index = proposal.key AND
+    (d.state = 'dismissed' OR (d.state = 'snoozed' AND d.snoozed_until > sqlc.arg(seen_at))));
+
 -- name: ListSeenStoppedInstanceInteractions :many
 WITH RECURSIVE instance_sessions(id, profile_id) AS (
  SELECT s.id, s.profile_id FROM sessions s JOIN agent_instances i ON s.instance_id = i.id
