@@ -3,6 +3,7 @@ package observe
 import (
 	"context"
 	"errors"
+	"io/fs"
 	"path/filepath"
 	"reflect"
 	"strings"
@@ -20,11 +21,20 @@ import (
 	"github.com/compozy/compozy/internal/store/sessiondb"
 	"github.com/compozy/compozy/internal/testutil"
 	"github.com/compozy/compozy/internal/transcript"
+	"github.com/compozy/compozy/internal/workspaceaccess"
 )
 
 type failFirstCanonicalReceiptRegistry struct {
 	*globaldb.GlobalDB
 	fail atomic.Bool
+}
+
+type timedOutBudgetCreationRegistry struct{ *globaldb.GlobalDB }
+
+func (*timedOutBudgetCreationRegistry) GetSessionCreationProfile(
+	context.Context, string,
+) (store.SessionCreationProfile, error) {
+	return store.SessionCreationProfile{}, context.DeadlineExceeded
 }
 
 type blockingFailedReceiptRegistry struct {
@@ -853,57 +863,90 @@ func TestObserverDailyBudgetQuarantinesLostLedgerWithoutBlockingOtherInstances(t
 }
 
 func TestObserverReconcilesCurrentDayBeforeEnablingInstanceBudget(t *testing.T) {
-	t.Run("Should reconcile today's usage despite stale catalog metadata", func(t *testing.T) {
+	t.Run("Should recover today's Global usage despite stale catalog metadata", func(t *testing.T) {
 		t.Parallel()
 		ctx := testutil.Context(t)
 		clock := time.Date(2026, 4, 3, 18, 0, 0, 0, time.UTC)
 		h := newHarness(t, globaldb.WithClock(func() time.Time { return clock }))
 		instance, _, err := h.registry.Instances().AdmitCreate(ctx, agentinstance.Instance{
-			ProfileID: store.DefaultProfileID, WorkspaceID: h.workspaceID,
+			ProfileID: store.DefaultProfileID,
 			AgentName: "coder", CreatedByKind: "human", PermissionCeiling: "{}",
 		}, 10)
 		if err != nil {
 			t.Fatal(err)
 		}
-		sess := newSession("budget-enable-midday", session.StateActive, h.workspace, h.now)
-		sess.InstanceID = instance.ID
-		h.observeSessionCreated(t, sess)
-		if _, err := h.registry.Instances().BindMain(ctx, instance.ID, sess.ID); err != nil {
-			t.Fatal(err)
+		const id = "budget-enable-midday"
+		profile := store.SessionCreationProfile{
+			Version:     store.UserSessionCreationProfileVersion,
+			ProfileID:   instance.ProfileID,
+			WorkspaceID: workspaceaccess.UserSelector,
+			CWD:         t.TempDir(),
+			AgentName:   instance.AgentName,
+			Provider:    "claude",
 		}
-		usage := &acp.TokenUsage{TurnID: "prior-unobserved", InputTokens: new(int64(85)), Timestamp: h.now}
-		event := acp.AgentEvent{Type: acp.EventTypeDone, TurnID: usage.TurnID, Usage: usage, Timestamp: h.now}
-		content, err := transcript.MarshalAgentEvent(event)
+		ref, err := h.registry.PutSessionCreationProfile(ctx, profile)
 		if err != nil {
 			t.Fatal(err)
 		}
-		ledger, err := sessiondb.OpenSessionDB(ctx,
-			store.SessionDBOwner{SessionID: sess.ID, WorkspaceID: h.workspaceID},
-			store.SessionDBFile(filepath.Join(h.home.SessionsDir, sess.ID)))
+		policy, err := profile.PolicySpecDigest()
 		if err != nil {
 			t.Fatal(err)
 		}
-		if _, _, err := ledger.AppendEventIfAbsent(ctx, store.SessionEvent{
-			ID: "midday-event", SessionID: sess.ID, TurnID: event.TurnID,
-			Type: event.Type, AgentName: sess.AgentName, Content: content, Timestamp: h.now,
+		creation, err := profile.CreationDigest(store.SessionCreationOptions{SessionID: id, SessionType: "user"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := h.registry.RegisterInstanceSession(ctx, &store.SessionInfo{
+			ID: id, ProfileID: instance.ProfileID, AgentName: instance.AgentName, Provider: profile.Provider,
+			State: "stopped", RuntimeStatus: store.SessionRuntimeUnbound, SessionType: "user", CreatedAt: clock,
+		}, instance.ID, &store.SessionCreationIdentity{
+			CreationProfileRef: ref, PolicySpecDigest: policy, CreationDigest: creation,
 		}); err != nil {
 			t.Fatal(err)
 		}
-		if err := ledger.Close(ctx); err != nil {
+		if _, err := h.registry.Instances().BindMain(ctx, instance.ID, id); err != nil {
 			t.Fatal(err)
 		}
+		if err := h.observer.ReconcileDailyBudgetInstance(ctx, instance.ID); !errors.Is(err, fs.ErrNotExist) ||
+			!errors.Is(err, errDailyBudgetLedgerUnreadable) {
+			t.Fatalf("missing Global ledger error = %v", err)
+		}
+		usage := &acp.TokenUsage{TurnID: "prior-unobserved", InputTokens: new(int64(85)), Timestamp: clock}
+		writeBudgetRecoveryTestLedger(t, h, id, profile.WorkspaceID, &acp.AgentEvent{
+			Type: acp.EventTypeDone, TurnID: usage.TurnID, Usage: usage, Timestamp: clock,
+		})
 		// A crash can occur after Done is durable but before the global session
 		// catalog's updated_at is refreshed. That metadata must not filter out a
 		// current-day receipt on activation or restart.
 		if _, err := h.registry.DB().ExecContext(ctx, `UPDATE sessions SET updated_at=? WHERE id=?`,
-			store.FormatTimestamp(clock.Add(-24*time.Hour)), sess.ID); err != nil {
+			store.FormatTimestamp(clock.Add(-24*time.Hour)), id); err != nil {
 			t.Fatal(err)
 		}
+		if err := h.observer.WithDailyBudgetUpdate(ctx, instance.ID, func(ctx context.Context) error {
+			return h.registry.Instances().SetDailyBudgetLimits(ctx, instance.ID,
+				agentinstance.DailyBudgetLimits{Tokens: new(int64(100))})
+		}); err != nil {
+			t.Fatal(err)
+		}
+		cursor, err := h.registry.DailyBudgetRecoveryCursor(ctx, id)
+		if err != nil || cursor == 0 {
+			t.Fatalf("Global budget recovery cursor = %d, %v", cursor, err)
+		}
+		h.observer.registry = &timedOutBudgetCreationRegistry{GlobalDB: h.registry}
+		if err := h.observer.ReconcileDailyBudgetReceipts(ctx); !errors.Is(err, context.DeadlineExceeded) ||
+			errors.Is(err, errDailyBudgetLedgerUnreadable) {
+			t.Fatalf("temporary Global owner lookup error during recovery = %v", err)
+		}
+		if err := h.observer.ReconcileBudgetSessionBeforeDeletion(ctx, id); !errors.Is(err, context.DeadlineExceeded) ||
+			errors.Is(err, errDailyBudgetLedgerUnreadable) {
+			t.Fatalf("temporary Global owner lookup error before deletion = %v", err)
+		}
+		generation, err := h.registry.DailyBudgetRecoveryGeneration(ctx, instance.ID)
+		if err != nil || generation != 0 {
+			t.Fatalf("temporary owner lookup failure created a recovery fence: generation=%d err=%v", generation, err)
+		}
+		h.observer.registry = h.registry
 		if err := h.observer.ReconcileDailyBudgetInstance(ctx, instance.ID); err != nil {
-			t.Fatal(err)
-		}
-		if err := h.registry.Instances().SetDailyBudgetLimits(ctx, instance.ID,
-			agentinstance.DailyBudgetLimits{Tokens: new(int64(100))}); err != nil {
 			t.Fatal(err)
 		}
 		read, err := h.registry.Instances().ReadDailyBudgetUsage(ctx, instance.ID, clock)

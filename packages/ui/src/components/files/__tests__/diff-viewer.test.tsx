@@ -1,10 +1,13 @@
+import { LocaleProvider } from "@compozy/i18n/react";
+import { i18n } from "@pierre/diffs";
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { createRef } from "react";
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, it, onTestFinished, vi } from "vitest";
 
 import { DiffViewer, type DiffViewerHandle, type DiffViewerItem } from "../diff-viewer";
 import { parseItemPatch } from "../diff-viewer-items";
+import { applyPierreLocale } from "../pierre-messages";
 
 function patchFor(path: string, added: string, line = 1): string {
   return [
@@ -215,6 +218,50 @@ describe("DiffViewer", () => {
     await waitFor(() => expect(expandControls("big.go")).toBe(0));
     expect(screen.getByTestId("header-big.go")).toHaveTextContent("ready");
     expect(loadContents).not.toHaveBeenCalled();
+  });
+
+  // Invariant: Pierre's text in the diff follows the viewer's locale. A locale change updates the
+  // open diff in place, with no new load.
+  it("Should show the diff separators in the viewer's locale and switch them in place", async () => {
+    const loadPatch = vi.fn(async (item: DiffViewerItem) => patchFor(item.path, "var x = 1", 10));
+    const view = (locale: "en" | "pt-BR") => (
+      <LocaleProvider locale={locale}>
+        <DiffViewer
+          items={[items[0]!]}
+          loadPatch={loadPatch}
+          loadContents={async () => ({ oldText: "", newText: "" })}
+          fileHeader={header}
+        />
+      </LocaleProvider>
+    );
+    const shows = (text: string) =>
+      screen
+        .getByTestId("header-a.go")
+        .closest("diffs-container")
+        ?.shadowRoot?.textContent?.includes(text) ?? false;
+    const { rerender } = render(view("en"));
+    await waitFor(() => expect(shows("9 unmodified lines")).toBe(true));
+    expect(shows("More unchanged context may be available")).toBe(true);
+
+    rerender(view("pt-BR"));
+    await waitFor(() => expect(shows("9 linhas sem alterações")).toBe(true));
+    expect(shows("Pode haver mais contexto sem alterações")).toBe(true);
+    expect(shows("unmodified lines")).toBe(false);
+    expect(shows("var x = 1")).toBe(true);
+    expect(loadPatch).toHaveBeenCalledTimes(1);
+  });
+
+  // Invariant: each locale gives Pierre a plural block that it can read, with its own sentence for
+  // one line and for many, and the count formatted in that locale.
+  it.each([
+    ["en", "1 unmodified line", "1,200 unmodified lines", "Show full line"],
+    ["pt-BR", "1 linha sem alterações", "1.200 linhas sem alterações", "Mostrar a linha inteira"],
+  ] as const)("Should give Pierre its viewer messages in %s", (locale, one, many, fullLine) => {
+    onTestFinished(() => applyPierreLocale("en"));
+    applyPierreLocale(locale);
+    expect(i18n.t("unmodifiedLines", { count: 1 })).toBe(one);
+    expect(i18n.t("unmodifiedLines", { count: 1_200 })).toBe(many);
+    expect(i18n.t("expandLine")).toBe(fullLine);
   });
 
   it("Should key parsed patches by item version", () => {

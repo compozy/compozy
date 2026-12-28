@@ -1,5 +1,7 @@
+import { LocaleProvider } from "@compozy/i18n/react";
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { disposeHighlighter, preloadHighlighter } from "@pierre/diffs";
 import { afterEach, describe, expect, it, onTestFinished, vi } from "vitest";
 
 import { CodeHighlightPoolProvider } from "../code-highlight-pool";
@@ -22,6 +24,7 @@ import { FileNotebookPreview } from "../file-notebook-preview";
 import { FileTablePreview } from "../file-table-preview";
 import { imageDataUrl } from "../image-data-url";
 import { parseNotebook } from "../notebook-model";
+import { PIERRE_CODE_THEMES } from "../pierre-theme";
 import { revealRange } from "../reveal-range";
 
 function sourceText(lines: number): string {
@@ -133,17 +136,21 @@ describe("CodeViewer", () => {
     expect(highlights.size).toBe(0);
   });
 
+  // The worker is the I/O boundary: a stand-in that never answers keeps the pool loading.
+  const inertWorker = () =>
+    ({
+      postMessage() {},
+      addEventListener() {},
+      removeEventListener() {},
+      terminate() {},
+    }) as unknown as Worker;
+
   // Invariant: the viewer is never blank while the highlighter loads (US-003): the lines paint
   // as plain text with line numbers first, and the highlighted view replaces them.
-  it("Should paint plain numbered lines while the highlight pool is not ready", () => {
-    // The worker is the I/O boundary: a stand-in that never answers keeps the pool loading.
-    const inertWorker = () =>
-      ({
-        postMessage() {},
-        addEventListener() {},
-        removeEventListener() {},
-        terminate() {},
-      }) as unknown as Worker;
+  // Cold state: Pierre's shared highlighter and its themes are not loaded when the viewer mounts,
+  // so Pierre waits for its theme and the viewer paints the plain lines itself.
+  it("Should paint plain numbered lines while the highlight pool is not ready", async () => {
+    await disposeHighlighter();
     const { container, unmount } = render(
       <CodeHighlightPoolProvider workerFactory={inertWorker}>
         <CodeViewer path="internal/a.go" text={sourceText(312)} targetLine={200} />
@@ -157,6 +164,94 @@ describe("CodeViewer", () => {
     expect(plain?.querySelector('[data-line="1"]')).toBeNull();
     expect(renderedLine(container, 200)).toBeNull();
     unmount();
+  });
+
+  // Invariant: with its theme loaded and the pool still not ready, Pierre paints the lines itself
+  // (Pierre 1.7), with the line number and the target marked, and the viewer's plain paint is gone.
+  it("Should paint the target line from Pierre once its theme is loaded", async () => {
+    await preloadHighlighter({
+      themes: [PIERRE_CODE_THEMES.dark, PIERRE_CODE_THEMES.light],
+      langs: ["text"],
+      preferredHighlighter: "shiki-js",
+    });
+    const { container, unmount } = render(
+      <CodeHighlightPoolProvider workerFactory={inertWorker}>
+        <CodeViewer path="internal/a.go" text={sourceText(312)} targetLine={200} />
+      </CodeHighlightPoolProvider>
+    );
+    await waitFor(() => expect(renderedLine(container, 200)).toHaveAttribute("data-selected-line"));
+    expect(renderedLine(container, 200)).toHaveTextContent("const line200 = 200;");
+    const shadow = container.querySelector("diffs-container")?.shadowRoot;
+    expect(shadow?.querySelector('[data-column-number="200"]')).toHaveTextContent("200");
+    expect(container.querySelector('[data-slot="code-viewer-plain"]')).toBeNull();
+    unmount();
+  });
+
+  // Invariant: the current match is in the DOM, so it can paint and scroll into view, even past
+  // the point where Pierre cuts a long line behind its "Show full line" button.
+  // Boundary: jsdom has no CSS Custom Highlight API, so the registry is a stand-in that keeps
+  // the ranges of each highlight.
+  it("Should show the whole long line that holds the current find match", async () => {
+    onTestFinished(() => void vi.unstubAllGlobals());
+    const highlights = new Map<string, { ranges: Range[] }>();
+    vi.stubGlobal("CSS", { highlights });
+    vi.stubGlobal(
+      "Highlight",
+      class {
+        ranges: Range[];
+        constructor(...ranges: Range[]) {
+          this.ranges = ranges;
+        }
+      }
+    );
+    const text = ["const a = 1;", `${"x".repeat(1_500)}needle`, "const b = 2;"].join("\n");
+    const { container } = render(
+      <CodeViewer
+        path="bundle.min.js"
+        text={text}
+        findMatches={[{ line: 2, start: 1_500, end: 1_506 }]}
+        activeFindMatch={0}
+      />
+    );
+    await waitFor(() => expect(renderedLine(container, 2)?.textContent).toContain("needle"));
+    expect(container.querySelector('[data-slot="code-viewer"]')).toHaveAttribute(
+      "data-find-active-line",
+      "2"
+    );
+    const active = () =>
+      [...highlights].find(([name]) => name.startsWith("cz-find-active-"))?.[1].ranges ?? [];
+    await waitFor(() => expect(active().map(range => range.toString())).toEqual(["needle"]));
+  });
+
+  // Invariant: Pierre's text in the viewer follows the viewer's locale. A locale change updates
+  // the open viewer in place: the view stays on the current match, which stays current.
+  it("Should name the full-line control in the viewer's locale and switch it in place", async () => {
+    const lines = sourceText(312).split("\n");
+    lines[280] = `${"x".repeat(1_500)}needle`;
+    const view = (locale: "en" | "pt-BR") => (
+      <LocaleProvider locale={locale}>
+        <CodeViewer
+          path="internal/a.go"
+          text={lines.join("\n")}
+          findMatches={[{ line: 280, start: 6, end: 13 }]}
+          activeFindMatch={0}
+        />
+      </LocaleProvider>
+    );
+    const { container, rerender } = render(view("en"));
+    const fullLineControl = () =>
+      renderedLine(container, 281)?.querySelector("[data-expand-line]") ?? null;
+    await waitFor(() => expect(fullLineControl()).toHaveAttribute("aria-label", "Show full line"));
+
+    rerender(view("pt-BR"));
+    await waitFor(() =>
+      expect(fullLineControl()).toHaveAttribute("aria-label", "Mostrar a linha inteira")
+    );
+    expect(renderedLine(container, 280)).not.toBeNull();
+    expect(container.querySelector('[data-slot="code-viewer"]')).toHaveAttribute(
+      "data-find-active-line",
+      "280"
+    );
   });
 
   it("Should replace the plain paint once the highlighted view renders", async () => {

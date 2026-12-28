@@ -1,8 +1,8 @@
 name: CI
 
 # Lanes:
-# - Fast lane (preflight, lint, typecheck, unit, build) gates every pull request
-#   through `Verify (fmt, lint, unit, build)`, limited to the changed areas.
+# - The fast gate requires repository formatting and preflight for every pull request.
+#   It selects the other fast checks by changed area.
 # - Heavy lane (full Go integration, Windows, runtime/web/desktop E2E) gates
 #   through `E2E (combined lane)` in merge groups, on main pushes and nightly.
 #   CI_MERGE_QUEUE=true defers PR heavy checks to the queue; `ci:full`, release
@@ -203,6 +203,8 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 20
     needs: changes
+    outputs:
+      format: ${{ steps.format.outcome }}
     steps:
       - uses: actions/checkout@v7
         with:
@@ -233,6 +235,13 @@ jobs:
         uses: ./.github/actions/setup-bun
         with:
           install-playwright: "false"
+
+      - name: Verify repository format scope
+        run: bash .github/scripts/format-scope.sh
+
+      - name: Check repository formatting
+        id: format
+        run: bun run format:check
 
       - name: Reject new hardcoded UI text
         if: needs.changes.outputs.web == 'true' || needs.changes.outputs.desktop == 'true'
