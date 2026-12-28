@@ -29,8 +29,6 @@
     "site_marketplace_catalog_open_design_review": "Crie ou ajuste um design em HTML no projeto ou um protótipo da biblioteca. Execute o lint e solicite uma revisão independente.",
     "site_marketplace_catalog_open_design_use": "O usuário solicita de forma explícita a revisão completa de um artefato HTML do OpenDesign ou de um protótipo da biblioteca.",
     "site_marketplace_catalog_lint_artifact": "Executa o linter heurístico original do OpenDesign nos arquivos HTML em docs/design do projeto confiável. Retorna os resultados P0/P1/P2 originais, correções, hashes e comentários. Requer Node.js e mantém os arquivos intactos.",
-    "site_marketplace_catalog_attach": "Vincula a sessão do spec-cycle que fez a chamada ao diretório da spec.",
-    "site_marketplace_catalog_panel_read": "Lê o painel do Spec Cycle de uma sessão de coordenação.",
     "site_marketplace_catalog_render_overview": "Valida o resumo da spec e grava a página de aprovação. Retorna o caminho, as fontes desatualizadas e os avisos.",
     "site_marketplace_catalog_forge_github": "Provedor de pull requests do GitHub mantido pelo CompozyOS e fonte de check-in para novas issues.",
     "site_marketplace_catalog_swarm": "Coordene sessões de membros com nome próprio em torno de um objetivo.",

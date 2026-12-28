@@ -115,7 +115,7 @@ func (p *overviewParser) component(fence *ast.FencedCodeBlock) {
 		if kind == "decisions" && block.Decisions == nil {
 			block.Decisions = []overview.Decision{}
 		}
-		if kind == deliveryTab && block.Delivery == nil {
+		if kind == overviewDelivery && block.Delivery == nil {
 			block.Delivery = []overview.SliceLabel{}
 		}
 		validateOverviewValues(content.String(), line+1, p.problems)

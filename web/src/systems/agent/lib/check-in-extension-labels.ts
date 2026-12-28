@@ -11,10 +11,6 @@ export function checkInToolTitle(tool: AgentToolChoice, locale: Locale): string 
   switch (tool.tool_id) {
     case "ext__open_design__lint_artifact":
       return m.extension_native_open_design_lint_artifact({}, { locale });
-    case "ext__spec_cycle__attach":
-      return m.extension_native_spec_cycle_attach({}, { locale });
-    case "ext__spec_cycle__panel_read":
-      return m.extension_native_spec_cycle_panel_read({}, { locale });
     default:
       return tool.title;
   }
