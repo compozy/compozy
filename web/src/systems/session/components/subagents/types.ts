@@ -91,7 +91,8 @@ export type SubagentView = Pick<
     child_activity?: SubagentChildActivity | null;
     /** When the delegated child session was archived; absent or `null` while it is not. */
     archived_at?: string | null;
-    /** The child session's Needs you can be marked as seen; absent reads `false`. */
+    /** The child session's Needs you can be marked as seen. Absent means unknown (older daemons),
+     * which must not read as a failure the operator has seen. */
     attention_dismissible?: boolean;
     attention_acknowledgeable?: boolean;
     attention_acknowledged?: boolean;

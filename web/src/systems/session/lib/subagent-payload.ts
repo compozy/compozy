@@ -140,7 +140,7 @@ export function subagentViewFromPayload(payload: SubagentPayload): SubagentView 
     updated_at: payload.updated_at,
     delivery: payload.delivery,
     archived_at: payload.archived_at ?? null,
-    attention_dismissible: payload.attention_dismissible === true,
+    attention_dismissible: payload.attention_dismissible ?? undefined,
     attention_acknowledgeable: payload.attention_acknowledgeable === true,
     attention_acknowledged: payload.attention_acknowledged === true,
     ...isolationFields(payload),

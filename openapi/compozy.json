@@ -55653,6 +55653,7 @@
             "type": "boolean"
           },
           "attention_dismissible": {
+            "nullable": true,
             "type": "boolean"
           },
           "child_activity": {

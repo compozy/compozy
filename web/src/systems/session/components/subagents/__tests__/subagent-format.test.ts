@@ -226,6 +226,13 @@ describe("subagentDisplay", () => {
       true,
     ],
     ["failed", { status: "failed", settled_at: at(125) }, "failed", "Failed", false],
+    [
+      "failed, seen by the operator",
+      { status: "failed", settled_at: at(125), attention_dismissible: false },
+      "stopped",
+      "Failed",
+      true,
+    ],
     ["canceled", { status: "canceled", settled_at: at(125) }, "stopped", "Canceled", true],
     ["interrupted", { status: "interrupted", settled_at: at(125) }, "stopped", "Interrupted", true],
   ])("Should read %s as its glyph and word", (_name, overrides, glyph, word, isSettled) => {
