@@ -119,7 +119,8 @@ func (m *Manager) verifyRecoveredStop(ctx context.Context, id string) error {
 		}
 		return nil
 	}}
-	_, err = m.guardedStopWithCauseReceipt(
+	previous := m.finalizedStopRun(id)
+	committed, err := m.guardedStopWithCauseReceipt(
 		WithDaemonStopActor(ctx),
 		id,
 		CauseProcessExited,
@@ -127,5 +128,17 @@ func (m *Manager) verifyRecoveredStop(ctx context.Context, id string) error {
 		guard,
 		nil,
 	)
+	// A failed preparation removes the attempted run. Keep the unverified
+	// receipt for the next pass unless another caller already owns the session.
+	if !committed && previous != nil && errors.Is(previous.err, ErrStopVerificationFailed) {
+		m.mu.Lock()
+		if m.stopRuns[id] == nil && m.sessions[id] == nil && m.finalizing[id] == nil {
+			m.stopRuns[id] = previous
+		}
+		m.mu.Unlock()
+		if errors.Is(err, ErrPromptInProgress) {
+			return nil
+		}
+	}
 	return err
 }

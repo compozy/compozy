@@ -1138,6 +1138,18 @@ func TestStopRequiresVerifiedProcessExit(t *testing.T) {
 		if err := store.WriteSessionMeta(active.MetaPath(), &meta); err != nil {
 			t.Fatal(err)
 		}
+		_, release, err := h.manager.lockConversationOperation(ctx, active.ID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		err = h.manager.SweepUnverifiedStops(ctx)
+		release()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := h.manager.AwaitStopped(ctx, active.ID); !errors.Is(err, ErrStopVerificationFailed) {
+			t.Fatalf("lost the unverified stop during contention: %v", err)
+		}
 		if err := h.manager.SweepUnverifiedStops(ctx); err != nil {
 			t.Fatal(err)
 		}
