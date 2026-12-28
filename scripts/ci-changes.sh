@@ -125,6 +125,7 @@ require_lanes() {
     ($required | all(. as $key | $needs | has($key))) and
     ($needs.changes.result == "success") and
     ($needs.preflight.result == "success") and
+    ($needs.preflight.outputs.format == "success") and
     ([$o.backend, $o.web, $o.desktop, $o.heavy] |
       all(. == "true" or . == "false")) and
     ($needs | to_entries | all(
@@ -204,7 +205,7 @@ EOF
     return 1
   fi
   local projection
-  projection='{"changes":{"result":"success","outputs":{"backend":"false","web":"true","desktop":"false","heavy":"false"}},"preflight":{"result":"success"},"frontend":{"result":"success"}}'
+  projection='{"changes":{"result":"success","outputs":{"backend":"false","web":"true","desktop":"false","heavy":"false"}},"preflight":{"result":"success","outputs":{"format":"success"}},"frontend":{"result":"success"}}'
   projection=$(jq '. + {"go-static":{"result":"skipped"},"go-test":{"result":"skipped"},"sdk-go-test":{"result":"skipped"},"go-build":{"result":"skipped"},"go-peer-darwin":{"result":"skipped"},"desktop":{"result":"skipped"}}' <<<"$projection")
   require_lanes <<<"$projection"
   if jq '.changes.outputs.desktop = "true"' <<<"$projection" | require_lanes; then
@@ -217,7 +218,9 @@ EOF
   if jq '.frontend.result = "skipped"' <<<"$projection" | require_lanes; then
     echo "required frontend skip was accepted" >&2; return 1
   fi
-  jq '.changes.outputs.web = "false" | .frontend.result = "skipped"' <<<"$projection" | require_lanes
+  local metadata_projection
+  metadata_projection=$(jq '.changes.outputs.web = "false" | .frontend.result = "skipped"' <<<"$projection")
+  require_lanes <<<"$metadata_projection"
   for result in failure cancelled; do
     if jq --arg result "$result" '.frontend.result = $result' <<<"$projection" | require_lanes; then
       echo "frontend $result was accepted" >&2; return 1
@@ -243,6 +246,22 @@ EOF
   fi
   # Release PRs run the same integration shards through Release's thin call.
   jq '.changes.outputs.release_pr = "true" | ."go-integration".result = "skipped"' <<<"$projection" | require_lanes heavy
+  local kind gate_projection
+  for kind in fast heavy; do
+    gate_projection="$projection"
+    if [[ "$kind" == fast ]]; then
+      gate_projection="$metadata_projection"
+    fi
+    require_lanes "$kind" <<<"$gate_projection"
+    if jq 'del(.preflight.outputs.format)' <<<"$gate_projection" | require_lanes "$kind"; then
+      echo "$kind gate accepted a missing format check" >&2; return 1
+    fi
+    for result in skipped failure cancelled; do
+      if jq --arg result "$result" '.preflight.outputs.format = $result' <<<"$gate_projection" | require_lanes "$kind"; then
+        echo "$kind gate accepted a format check with result $result" >&2; return 1
+      fi
+    done
+  done
   local scenario expected job skipped
   while IFS='|' read -r scenario expected; do
     projection=$(jq --arg scenario "$scenario" '
