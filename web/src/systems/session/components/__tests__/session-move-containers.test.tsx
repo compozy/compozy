@@ -408,13 +408,20 @@ describe("Recovering from move refusals", () => {
     const deletions: URL[] = [];
     let deleted = false;
     let treeReads = 0;
-    const child = { ...source, id: "sess-spawn", name: "Build", type: "spawned" };
+    const child = {
+      ...source,
+      id: "sess-spawn",
+      name: "Build",
+      type: "spawned",
+      state: "stopping",
+      attention: "stop_verification_failed",
+    };
     const grandchild = {
       ...child,
       id: "sess-nested",
       name: "Worker",
       lineage: { kind: "spawn", parent_session_id: child.id },
-      state: "stopping",
+      state: "orphaned",
       attention: "stop_verification_failed",
     };
     vi.stubGlobal(
@@ -425,7 +432,7 @@ describe("Recovering from move refusals", () => {
           if (++treeReads === 1) return Response.json({ error: "offline" }, { status: 503 });
           return Response.json({
             sessions: [
-              { ...child, state: stops.length ? "stopped" : "active" },
+              { ...child, state: stops.length ? "stopped" : child.state },
               ...(deleted ? [] : [grandchild]),
               {
                 ...child,

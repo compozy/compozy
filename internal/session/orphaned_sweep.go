@@ -14,10 +14,13 @@ import (
 	"time"
 
 	eventspkg "github.com/compozy/compozy/internal/events"
+	"github.com/compozy/compozy/internal/redact"
 	"github.com/compozy/compozy/internal/store"
 )
 
 const sessionSubagentExportWriteTimeout = 5 * time.Second
+
+var subagentExportRedactFields = redact.NewJSONFieldSet([]string{"error", "result"})
 
 // OrphanedSessionSweepResult reports what a boot sweep did with residual catalog rows.
 type OrphanedSessionSweepResult struct {
@@ -324,7 +327,9 @@ func (m *Manager) hasIdenticalSubagentExport(
 		WorkspaceID: expected.WorkspaceID,
 		Type:        expected.Type,
 		Limit:       100,
+		Forward:     true,
 	}
+	expectedContent := canonicalSubagentExportContent(expected.ContentValue())
 	for {
 		rows, err := m.eventLedger.ListEventSummaries(ctx, query)
 		if err != nil {
@@ -339,13 +344,23 @@ func (m *Manager) hasIdenticalSubagentExport(
 				rows[i].AgentName == expected.AgentName &&
 				rows[i].Outcome == expected.Outcome &&
 				rows[i].Summary == expected.Summary &&
-				bytes.Equal(rows[i].ContentValue(), expected.ContentValue()), nil
+				bytes.Equal(canonicalSubagentExportContent(rows[i].ContentValue()), expectedContent), nil
 		}
 		if len(rows) < query.Limit {
 			return false, nil
 		}
 		query.AfterSequence = rows[len(rows)-1].Sequence
 	}
+}
+
+func canonicalSubagentExportContent(content []byte) []byte {
+	redacted, ok := redact.ProcessEngine().RedactJSONStringWithFieldSet(
+		string(content), subagentExportRedactFields, nil, nil,
+	)
+	if !ok {
+		return bytes.Clone(content)
+	}
+	return []byte(redacted)
 }
 
 func subagentResultsExportID(content []byte) string {

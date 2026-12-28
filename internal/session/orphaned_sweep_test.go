@@ -2,7 +2,9 @@ package session
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -12,6 +14,7 @@ import (
 
 	"github.com/compozy/compozy/internal/events"
 	"github.com/compozy/compozy/internal/heartbeat"
+	"github.com/compozy/compozy/internal/redact"
 	"github.com/compozy/compozy/internal/store"
 	"github.com/compozy/compozy/internal/testutil"
 )
@@ -376,11 +379,7 @@ func TestExportSubagentResultsBeforeDelete(t *testing.T) {
 }
 
 func TestExportedSubagentResultsSurviveRealSessionTelemetryPurge(t *testing.T) {
-	t.Parallel()
-
 	t.Run("Should retain exported results when deleting the owning session", func(t *testing.T) {
-		t.Parallel()
-
 		db := openManagerInputQueueStore(t)
 		h := newHarness(t, WithSessionCatalog(db), WithEventLedger(db))
 		registerManagerInputQueueWorkspace(t, db, h)
@@ -395,7 +394,10 @@ func TestExportedSubagentResultsSurviveRealSessionTelemetryPurge(t *testing.T) {
 			t.Fatalf("RegisterSession() error = %v", err)
 		}
 		childID := "sess-export-child"
-		result := "preserved child result"
+		secret := "orphan-export-secret-fixture"
+		unregisterSecret := redact.RegisterDynamicSecret(secret)
+		t.Cleanup(unregisterSecret)
+		result := "preserved child result " + secret
 		subagents.rows["sub-export"] = store.SessionSubagent{
 			ID: "sub-export", WorkspaceID: h.workspaceID, ParentSessionID: "sess-export-parent",
 			ChildSessionID: &childID, Status: store.SubagentStatusCompleted, Result: &result,
@@ -407,6 +409,17 @@ func TestExportedSubagentResultsSurviveRealSessionTelemetryPurge(t *testing.T) {
 		if err := h.manager.exportSubagentResultsBeforeDelete(ctx, parent); err != nil {
 			t.Fatalf("exportSubagentResultsBeforeDelete() error = %v", err)
 		}
+		for index := range 100 {
+			if err := db.WriteEventSummary(ctx, store.EventSummary{
+				ID:   fmt.Sprintf("sum-newer-export-%03d", index),
+				Type: events.SessionSubagentsExported, AgentName: "coder",
+				Outcome: string(events.OutcomeFor(events.SessionSubagentsExported)),
+				Summary: "newer unrelated export", Timestamp: time.Now().Add(time.Duration(index+1) * time.Second),
+				ProfileID: store.DefaultProfileID, WorkspaceID: h.workspaceID,
+			}); err != nil {
+				t.Fatalf("WriteEventSummary(newer %d) error = %v", index, err)
+			}
+		}
 		if err := h.manager.exportSubagentResultsBeforeDelete(ctx, parent); err != nil {
 			t.Fatalf("exportSubagentResultsBeforeDelete(retry) error = %v", err)
 		}
@@ -415,15 +428,34 @@ func TestExportedSubagentResultsSurviveRealSessionTelemetryPurge(t *testing.T) {
 		}
 		rows, err := db.ListEventSummaries(ctx, store.EventSummaryQuery{
 			ReadScope: store.ReadScope{AllProfiles: true}, WorkspaceID: h.workspaceID,
-			Type: events.SessionSubagentsExported, Limit: 10,
+			Type: events.SessionSubagentsExported, Limit: 200,
 		})
 		if err != nil {
 			t.Fatalf("ListEventSummaries() error = %v", err)
 		}
-		if len(rows) != 1 || rows[0].SessionID != "" ||
-			!strings.Contains(string(rows[0].Content), "preserved child result") ||
-			!strings.Contains(string(rows[0].Content), "sess-export-parent") {
-			t.Fatalf("exported results after real session telemetry purge = %#v", rows)
+		expectedContent, err := json.Marshal(subagentResultsExportPayload{
+			SessionID: "sess-export-parent",
+			Subagents: []subagentResultExport{{
+				ID: "sub-export", ChildSessionID: childID, Status: store.SubagentStatusCompleted,
+				Result: result,
+			}},
+		})
+		if err != nil {
+			t.Fatalf("json.Marshal(expected export) error = %v", err)
+		}
+		expectedID := subagentResultsExportID(expectedContent)
+		var exported *store.EventSummary
+		for index := range rows {
+			if rows[index].ID == expectedID {
+				exported = &rows[index]
+				break
+			}
+		}
+		if exported == nil || exported.SessionID != "" ||
+			!strings.Contains(string(exported.Content), "preserved child result") ||
+			strings.Contains(string(exported.Content), secret) ||
+			!strings.Contains(string(exported.Content), "sess-export-parent") {
+			t.Fatalf("exported results after real session telemetry purge = %#v", exported)
 		}
 	})
 }
