@@ -49,3 +49,14 @@ QA impact #2178
 3. Select an available model. Confirm the save succeeds through the `@user` route in that profile.
 4. Reopen the session and confirm the picker shows the saved model.
 5. If the provider inventory fails to load, restore it and select Retry. Confirm the picker recovers.
+
+QA coverage for issue #2599
+
+1. Create an active session without sending a prompt. Save a runtime and record its revision.
+2. Inject one metadata write failure. Try to save a different runtime and check that the save returns an error.
+3. Check that the active selection, revision, and runtime failure match the previous values.
+4. Send the first prompt without a runtime override. Check that the driver starts with the saved model.
+5. Retry the save with the recorded revision. Check that the revision increases by one.
+6. Repeat with the phone runtime route and the shared runtime route.
+
+The session manager suite covers both runtime setters and Clear with an injected write failure.

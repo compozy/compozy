@@ -2494,6 +2494,41 @@ func TestManagerLifecycleCatalogTransitions(t *testing.T) {
 		}
 	})
 
+	t.Run("Should retain the committed runtime selection when the catalog update fails", func(t *testing.T) {
+		t.Parallel()
+
+		catalog := newRecordingSessionCatalog()
+		h := newHarness(t, WithSessionCatalog(catalog))
+		active := createSession(t, h)
+		t.Cleanup(func() { reportSessionStop(t, h, active.ID) })
+		before := active.Info()
+		updateErr := errors.New("catalog update failed")
+		catalog.setUpdateErr(updateErr)
+		selection := RuntimeSelection{Provider: "claude", Model: "claude-fable-5", ReasoningEffort: "max"}
+		_, err := h.manager.SetRuntimeSelection(t.Context(), active.ID, selection, before.RuntimeSelectionRevision)
+		catalog.setUpdateErr(nil)
+		if !errors.Is(err, updateErr) {
+			t.Fatalf("SetRuntimeSelection() error = %v, want the catalog error", err)
+		}
+
+		meta := readMeta(t, active.MetaPath())
+		selected, revision := store.SessionRuntimeSelectionStateValues(meta.RuntimeSelectionValue())
+		if selected == nil || selected.Provider != selection.Provider || selected.Model != selection.Model ||
+			revision != before.RuntimeSelectionRevision+1 {
+			t.Fatalf(
+				"metadata after the catalog error = %+v at revision %d, want the new selection",
+				selected,
+				revision,
+			)
+		}
+		info := active.Info()
+		if info.SelectedRuntime == nil ||
+			!runtimeSelectionsEqual(*info.SelectedRuntime, *runtimeSelectionFromSessionStore(selected)) ||
+			info.RuntimeSelectionRevision != revision {
+			t.Fatalf("active state after the catalog error = %+v, want the committed runtime", info)
+		}
+	})
+
 	t.Run("Should persist selected runtime without changing the active effective runtime", func(t *testing.T) {
 		t.Parallel()
 
