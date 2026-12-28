@@ -2,6 +2,8 @@ import * as matchers from "@testing-library/jest-dom/matchers";
 import type { TestingLibraryMatchers } from "@testing-library/jest-dom/matchers";
 import { expect } from "vitest";
 
+import { installCodeViewTestViewport } from "./lib/code-view-test-viewport";
+
 // jest-dom 8 declares the pre-Vitest-5 assertion interface.
 declare module "vitest" {
   interface Matchers<
@@ -34,6 +36,8 @@ if (typeof window !== "undefined") {
   }
 
   window.ResizeObserver = ResizeObserverMock;
+  // The code and diff viewers render nothing while their scroll root has no layout.
+  installCodeViewTestViewport();
 
   if (typeof Element !== "undefined" && !Element.prototype.getAnimations) {
     Element.prototype.getAnimations = function getAnimations() {

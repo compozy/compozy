@@ -2,6 +2,8 @@ import * as matchers from "@testing-library/jest-dom/matchers";
 import type { TestingLibraryMatchers } from "@testing-library/jest-dom/matchers";
 import { beforeEach, expect, vi } from "vitest";
 
+import { installCodeViewTestViewport } from "@compozy/ui/lib/code-view-test-viewport";
+
 import { clearRetainedEditorDrafts } from "@/systems/agent/lib/retained-editor-drafts";
 
 // Vitest evaluates a `?worker` module in the page. The highlight worker script would then add its
@@ -114,6 +116,8 @@ if (typeof window !== "undefined") {
 
   window.ResizeObserver = ResizeObserverMock;
   window.scrollTo = () => {};
+  // The code and diff viewers render nothing while their scroll root has no layout.
+  installCodeViewTestViewport();
 
   if (typeof Element !== "undefined" && !Element.prototype.getAnimations) {
     Element.prototype.getAnimations = function getAnimations() {

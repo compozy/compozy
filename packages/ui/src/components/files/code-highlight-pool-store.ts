@@ -9,6 +9,11 @@ const MAX_POOL_SIZE = 4;
 // Small files highlight faster on the main thread than through a worker
 // round trip, and render highlighted without a plain-text pass.
 const MAIN_THREAD_MAX_CHARACTERS = 50_000;
+/**
+ * Longer lines stay plain text, and Pierre shows only their first characters with a
+ * "Show full line" button, so a minified file does not stall layout.
+ */
+export const CODE_LINE_CUT_LENGTH = 1_000;
 
 export interface CodeHighlightPoolOptions {
   /**
@@ -74,7 +79,7 @@ export function ensureCodeHighlightPool(workerFactory: () => Worker): WorkerPool
         // side through its own `themeType`, so theme switches never re-highlight.
         theme: PIERRE_CODE_THEMES,
         preferredHighlighter: "shiki-js",
-        tokenizeMaxLineLength: 1_000,
+        tokenizeMaxLineLength: CODE_LINE_CUT_LENGTH,
       }
     );
     sharedPool = { consumers: 0, idleTimer: undefined, pool };
