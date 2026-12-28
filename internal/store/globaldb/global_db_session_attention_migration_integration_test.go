@@ -169,7 +169,7 @@ func TestGlobalDBSessionAttentionMigration(t *testing.T) {
 		if err != nil {
 			t.Fatalf("GetSessionAttention(after migration) error = %v", err)
 		}
-		if attention != (store.SessionAttention{BlockerState: store.BlockerState{BlockerRevision: 1}}) {
+		if attention != (store.SessionAttention{BlockerRevision: 1}) {
 			t.Fatalf("migrated attention defaults = %#v, want an unacknowledged baseline", attention)
 		}
 		commit, err := upgraded.CreatePendingInteraction(ctx, store.PendingInteractionCreate{
