@@ -174,7 +174,7 @@ func (m *Manager) RequestStopWithCause(ctx context.Context, id string, cause Sto
 	if err != nil {
 		return err
 	}
-	m.stopOwnedSessions(ctx, id, run)
+	m.stopOwnedSessions(ctx, id, cause, run)
 	return nil
 }
 
@@ -227,7 +227,7 @@ func (m *Manager) guardedStopWithCauseReceipt(
 	}
 	cascade := (guard == nil || !guard.sourceOnly) && (run.guard == nil || !run.guard.sourceOnly)
 	if cascade {
-		m.stopOwnedSessions(ctx, id, run)
+		m.stopOwnedSessions(ctx, id, cause, run)
 	}
 	outcome, err := m.waitSessionStopRun(ctx, strings.TrimSpace(id), run)
 	if previousRun == run && outcome.Verified && outcome.FinalState == StateStopped {
@@ -236,7 +236,7 @@ func (m *Manager) guardedStopWithCauseReceipt(
 	if err == nil {
 		err = settleStoppedChild(ctx, run, previousRun, subagentService, id)
 	}
-	if cascade && run.cause == CauseUserRequested {
+	if cascade && run.cascadeCause(cause) == CauseUserRequested {
 		if sideErr := m.stopSideSessions(ctx, id, true); sideErr != nil {
 			m.logger.ErrorContext(ctx, "session.side.stop_cascade", "session_id", id, "error", sideErr)
 		}
@@ -279,12 +279,12 @@ func settleChildOnStop(ctx context.Context, service SubagentService, id string) 
 	return true, nil
 }
 
-func (m *Manager) stopOwnedSessions(ctx context.Context, id string, run *sessionStopRun) {
+func (m *Manager) stopOwnedSessions(ctx context.Context, id string, requested StopCause, run *sessionStopRun) {
 	if run.guard != nil && run.guard.sourceOnly {
 		return
 	}
-	cause := run.cause
-	if cause == CauseNone || cause == CauseShutdown || cause == CauseProcessExited {
+	cause := run.cascadeCause(requested)
+	if !stopCauseCascades(cause) {
 		return
 	}
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), defaultLifecycleTimeout)

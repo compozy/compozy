@@ -16,13 +16,26 @@ func (m *Manager) SetStopWaitCanceler(cancel func(context.Context, string) error
 	m.cancelStopWaits = cancel
 }
 
+// stopCauseCascades reports a cause that also stops the sessions a session owns.
+func stopCauseCascades(cause StopCause) bool {
+	return cause != CauseNone && cause != CauseShutdown && cause != CauseProcessExited
+}
+
+// cascadeCause returns the cause a request applies to owned sessions. A settlement
+// keeps the original cause, but it must not start that cascade again.
+func (r *sessionStopRun) cascadeCause(requested StopCause) StopCause {
+	if r.settlement && !stopCauseCascades(requested) {
+		return requested
+	}
+	return r.cause
+}
+
 func (m *Manager) onStopCommitted(ctx context.Context, target *Session, run *sessionStopRun) {
 	parent := target.Info()
 	if parent.StopCause != CauseNone {
 		run.cause = parent.StopCause
 	}
-	if parent.State != StateStopping || parent.StopCause == CauseNone ||
-		parent.StopCause == CauseShutdown || parent.StopCause == CauseProcessExited {
+	if run.settlement || parent.State != StateStopping || !stopCauseCascades(parent.StopCause) {
 		return
 	}
 	m.mu.RLock()

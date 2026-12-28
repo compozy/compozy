@@ -25,6 +25,8 @@ type sessionStopRun struct {
 	// The owner publishes the accepted cause before closing ready. The
 	// termination goroutine can still update outcome after that point.
 	cause StopCause
+	// settlement marks a request that only settles an exit an earlier stop caused.
+	settlement bool
 	// guard and onCommitted belong to the claiming caller. stopCommitted records that
 	// the guard admitted the stop; joiners read it only after ready closes.
 	guard         *stopGuard
@@ -120,6 +122,7 @@ func (m *Manager) requestGuardedSessionStop(
 	if run.outcome.Cause != CauseNone {
 		// A retry can inherit an already verified process or a recovered receipt.
 		run.cause = run.outcome.Cause
+		run.settlement = !stopCauseCascades(cause)
 	}
 	if run.session == nil {
 		m.prepareRecoveredStopRun(ctx, run, cause, detail)

@@ -174,9 +174,16 @@ func TestManagerMarkAttentionSeen(t *testing.T) {
  VALUES (?, 'isolated', '#E8572A', 'briefcase', 'active', ?)`, other, store.FormatTimestamp(time.Now())); err != nil {
 			t.Fatal(err)
 		}
-		registerMentionCatalogSession(t, db, "foreign", h.workspaceID)
+		now := time.Now().UTC()
+		if err := db.RegisterSession(ctx, &store.SessionInfo{
+			ID: "foreign", ProfileID: other, WorkspaceID: h.workspaceID, AgentName: "coder", Provider: "claude",
+			SessionType: string(SessionTypeUser), State: string(StateActive),
+			RuntimeStatus: store.SessionRuntimeReady, CreatedAt: now, UpdatedAt: now,
+		}); err != nil {
+			t.Fatal(err)
+		}
 		if _, err := db.DB().
-			ExecContext(ctx, "UPDATE sessions SET profile_id=?,parent_session_id='root' WHERE id='foreign'", other); err != nil {
+			ExecContext(ctx, "UPDATE sessions SET parent_session_id='root' WHERE id='foreign'"); err != nil {
 			t.Fatal(err)
 		}
 		if _, err := h.manager.AttentionTargets(
