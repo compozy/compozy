@@ -25,7 +25,6 @@ import (
 	"github.com/compozy/compozy/internal/store"
 	"github.com/compozy/compozy/internal/store/globaldb"
 	"github.com/compozy/compozy/internal/testutil/acpmock"
-	workspacepkg "github.com/compozy/compozy/internal/workspace"
 )
 
 func TestDaemonDailyBudgetRealDriverJourney(t *testing.T) {
@@ -195,31 +194,21 @@ func TestDaemonDailyBudgetRealDriverJourney(t *testing.T) {
 		}
 		assertDailyBudgetPublicPause(t, d, instancePath, realUDS)
 
-		global, _, err := db.Instances().AdmitCreate(ctx, agentinstance.Instance{
-			ProfileID: instance.ProfileID, AgentName: instance.AgentName,
-			CreatedByKind: "human", PermissionCeiling: "{}",
-		}, 10)
-		if err != nil {
-			t.Fatal(err)
+		status, raw = instanceIntegrationHTTP(t, d, http.MethodPost, "/api/agent-instances",
+			[]byte(`{"agent":"budget","workspace":"@user"}`), nil)
+		var global contract.AgentInstanceResponse
+		if err := json.Unmarshal(raw, &global); err != nil || status != http.StatusCreated ||
+			global.Instance.ID == "" || global.Instance.MainSessionID == "" || global.Instance.WorkspaceID != "" ||
+			global.Instance.ProfileID != instance.ProfileID {
+			t.Fatalf("create Global instance over HTTP = %d %s, decode error = %v", status, raw, err)
 		}
-		globalMain, err := d.sessions.Create(ctx, new(session.CreateOpts{
-			InstanceID: global.ID,
-			ProfileID:  global.ProfileID,
-			AgentName:  global.AgentName,
-			Scope:      workspacepkg.ScopeUser,
-		}))
-		if err != nil {
-			t.Fatal(err)
-		}
-		if _, err := db.Instances().BindMain(ctx, global.ID, globalMain.ID); err != nil {
-			t.Fatal(err)
-		}
-		globalPath := "/api/agent-instances/" + global.ID
+		globalPath := "/api/agent-instances/" + global.Instance.ID
+		globalMainID := global.Instance.MainSessionID
 		status, raw = instanceIntegrationHTTP(t, d, http.MethodPatch, globalPath,
 			[]byte(`{"daily_budget":{"tokens":20000000,"usd":null}}`), nil)
 		assertDailyBudgetPublicStatus(t, "Global PATCH", status, raw, globalCap, 0, "")
-		prompt(globalMain.ID, "global budget turn")
-		if _, err := d.sessions.Prompt(ctx, globalMain.ID, "must be denied at the Global cap"); !errors.Is(
+		prompt(globalMainID, "global budget turn")
+		if _, err := d.sessions.Prompt(ctx, globalMainID, "must be denied at the Global cap"); !errors.Is(
 			err, store.ErrDailyBudgetTurnBlocked,
 		) {
 			t.Fatalf("Global turn at the token cap: %v", err)
