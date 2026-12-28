@@ -558,7 +558,8 @@ change in any walked step. A dash means that the step was not walked on that hea
 On `e31441b392`, two of three operator calls of `stop_member` in step 15 lost the cause of the stop: the status said `unknown`,
 not `stopped_by_you`. The calls of the lead and 11 operator calls without a refused archive kept the cause. In step 16, the turn
 of the stopped member had no end time, so the panel showed it as **Live** 12 minutes later. This occurred in 2 swarms
-of the lab, and both had a restart. One swarm without a restart had stops, and its turn closed.
+of the lab, and both had a restart. One swarm without a restart had stops, and its turn closed. The session event logs show the
+cause: the host escalated the stop during a tool call and stored no end event for the turn, so Swarm had no end to read.
 
 On `262a1ca2f5`, the notice of step 1 ended with "stream keeps its present session." The error for the same ID had the same sentence.
 
