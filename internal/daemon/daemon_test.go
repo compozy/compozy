@@ -11041,6 +11041,7 @@ type fakeResourceReconcileDriver struct {
 	lastKind     resources.ResourceKind
 	lastReason   resources.ReconcileReason
 	triggerErr   error
+	waitErr      error
 	onRunBoot    func()
 	onClose      func()
 }
@@ -11050,7 +11051,7 @@ func (f *fakeResourceReconcileDriver) WaitForIdle(
 	resources.ReconcileTicket,
 ) error {
 	f.waitCalls++
-	return nil
+	return f.waitErr
 }
 
 func (f *fakeResourceReconcileDriver) Trigger(

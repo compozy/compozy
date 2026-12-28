@@ -1051,8 +1051,16 @@ func TestProjectConsentUpgrade(t *testing.T) {
 		}
 		state.hookBindings = newHookBindingSourceSyncer(h.store, codec, h.actor, discardLogger(),
 			state.triggerHookReconcile, func(context.Context) (hookBindingDeclarations, error) { return current, nil })
+		applyErr := errors.New("hook projection failed")
+		state.resourceReconcile = &fakeResourceReconcileDriver{waitErr: applyErr}
+		approve := func() error {
+			return state.ChangeProjectConsent(ctx, storepkg.DefaultProfileID, ws.ID, items[0], false)
+		}
+		if err := approve(); !errors.Is(err, applyErr) {
+			t.Fatalf("approve error = %v, want %v", err, applyErr)
+		}
 		state.resourceReconcile = h.driver
-		if err := state.ChangeProjectConsent(ctx, storepkg.DefaultProfileID, ws.ID, items[0], false); err != nil {
+		if err := approve(); err != nil {
 			t.Fatal(err)
 		}
 		filter := hookspkg.CatalogFilter{
