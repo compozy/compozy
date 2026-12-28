@@ -2,7 +2,6 @@ package session
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"os"
 	"path/filepath"
@@ -382,10 +381,12 @@ func TestExportedSubagentResultsSurviveRealSessionTelemetryPurge(t *testing.T) {
 	t.Run("Should retain exported results when deleting the owning session", func(t *testing.T) {
 		t.Parallel()
 
-		h := newHarness(t)
 		db := openManagerInputQueueStore(t)
+		h := newHarness(t, WithSessionCatalog(db), WithEventLedger(db))
 		registerManagerInputQueueWorkspace(t, db, h)
 		ctx := testutil.Context(t)
+		service, subagents, _ := newSubagentTestService(t)
+		h.manager.SetSubagentService(service)
 		if err := db.RegisterSession(ctx, &store.SessionInfo{
 			ID: "sess-export-parent", ProfileID: store.DefaultProfileID, WorkspaceID: h.workspaceID,
 			AgentName: "coder", SessionType: string(SessionTypeUser), State: string(StateOrphaned),
@@ -393,28 +394,21 @@ func TestExportedSubagentResultsSurviveRealSessionTelemetryPurge(t *testing.T) {
 		}); err != nil {
 			t.Fatalf("RegisterSession() error = %v", err)
 		}
-		payload, err := json.Marshal(subagentResultsExportPayload{
-			SessionID: "sess-export-parent",
-			Subagents: []subagentResultExport{{
-				ID: "sub-export", ChildSessionID: "sess-export-child",
-				Status: string(store.SubagentStatusCompleted), Result: "preserved child result",
-			}},
-		})
-		if err != nil {
-			t.Fatalf("marshal export payload error = %v", err)
+		childID := "sess-export-child"
+		result := "preserved child result"
+		subagents.rows["sub-export"] = store.SessionSubagent{
+			ID: "sub-export", WorkspaceID: h.workspaceID, ParentSessionID: "sess-export-parent",
+			ChildSessionID: &childID, Status: store.SubagentStatusCompleted, Result: &result,
 		}
-		summary := store.EventSummary{
-			ID:   subagentResultsExportID(payload),
-			Type: events.SessionSubagentsExported, ProfileID: store.DefaultProfileID,
-			WorkspaceID: h.workspaceID, Outcome: string(events.OutcomeFor(events.SessionSubagentsExported)),
-			Summary: "subagent results preserved before session deletion",
+		parent := &Info{
+			ID: "sess-export-parent", ProfileID: store.DefaultProfileID,
+			WorkspaceID: h.workspaceID, AgentName: "coder",
 		}
-		summary.SetContent(payload)
-		if err := db.WriteEventSummary(ctx, summary); err != nil {
-			t.Fatalf("WriteEventSummary() error = %v", err)
+		if err := h.manager.exportSubagentResultsBeforeDelete(ctx, parent); err != nil {
+			t.Fatalf("exportSubagentResultsBeforeDelete() error = %v", err)
 		}
-		if err := db.WriteEventSummary(ctx, summary); err != nil {
-			t.Fatalf("WriteEventSummary(retry) error = %v", err)
+		if err := h.manager.exportSubagentResultsBeforeDelete(ctx, parent); err != nil {
+			t.Fatalf("exportSubagentResultsBeforeDelete(retry) error = %v", err)
 		}
 		if err := db.DeleteSession(ctx, "sess-export-parent"); err != nil {
 			t.Fatalf("DeleteSession() error = %v", err)

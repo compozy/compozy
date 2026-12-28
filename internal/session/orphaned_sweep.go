@@ -297,7 +297,7 @@ func (m *Manager) exportSubagentResultsBeforeDelete(ctx context.Context, info *I
 		Type: eventspkg.SessionSubagentsExported, AgentName: info.AgentName,
 		Outcome:   string(eventspkg.OutcomeFor(eventspkg.SessionSubagentsExported)),
 		Summary:   fmt.Sprintf("%d subagent results preserved before session deletion", len(items)),
-		Timestamp: subagentResultsExportTimestamp(rows), ProfileID: strings.TrimSpace(info.ProfileID),
+		Timestamp: m.now(), ProfileID: strings.TrimSpace(info.ProfileID),
 		WorkspaceID: info.WorkspaceID,
 	}
 	if summary.ProfileID == "" {
@@ -313,19 +313,6 @@ func (m *Manager) exportSubagentResultsBeforeDelete(ctx context.Context, info *I
 		return fmt.Errorf("session: export subagent results for %q: %w", info.ID, err)
 	}
 	return nil
-}
-
-func subagentResultsExportTimestamp(rows []store.SessionSubagent) time.Time {
-	timestamp := time.Unix(0, 0).UTC()
-	for i := range rows {
-		if rows[i].Result == nil && rows[i].Error == nil {
-			continue
-		}
-		if rows[i].UpdatedAt.After(timestamp) {
-			timestamp = rows[i].UpdatedAt
-		}
-	}
-	return timestamp
 }
 
 func (m *Manager) hasIdenticalSubagentExport(
