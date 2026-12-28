@@ -71,9 +71,10 @@ func TestConfigApplyServiceRecordsLiveApplyAndAdvancesGeneration(t *testing.T) {
 		if !ok {
 			t.Fatalf("settings service = %T, want *service", settings)
 		}
-		refreshCalled := false
+		waitCalls, refreshCalls := 0, 0
 		consent.finish = func(ctx context.Context) error {
 			if err := CompleteProjectHookPublication(ctx, func() error {
+				waitCalls++
 				if !svc.applyMu.TryLock() {
 					t.Fatal("the apply lock is held while hook publication waits")
 				}
@@ -83,11 +84,11 @@ func TestConfigApplyServiceRecordsLiveApplyAndAdvancesGeneration(t *testing.T) {
 				return err
 			}
 			return CompleteProjectHookPublication(ctx, func() error {
-				refreshCalled = true
+				refreshCalls++
 				return errors.New("desktop hook policy unavailable")
 			})
 		}
-		result, err := svc.ApplyCollectionItem(ctx, CollectionItemPutRequest{
+		req := CollectionItemPutRequest{
 			Collection:  CollectionHooks,
 			Scope:       ScopeWorkspace,
 			WorkspaceID: ws.ID,
@@ -98,10 +99,22 @@ func TestConfigApplyServiceRecordsLiveApplyAndAdvancesGeneration(t *testing.T) {
 				Mode:    hookspkg.HookModeSync,
 				Command: "/bin/true",
 			},
-		})
-		if err != nil || !slices.Equal(result.WarningCodes, []string{projectHookPublicationFailedCode}) ||
-			result.Record.ID == "" || !refreshCalled {
+		}
+		result, err := svc.ApplyCollectionItem(ctx, req)
+		if err != nil || !slices.Equal(result.WarningCodes, []string{ProjectHookPublicationFailedCode}) ||
+			result.Record.ID == "" {
 			t.Fatalf("apply result = %+v, %v", result, err)
+		}
+		if waitCalls != 1 || refreshCalls != 1 {
+			t.Fatalf("publication wait count = %d, refresh count = %d, want 1 each", waitCalls, refreshCalls)
+		}
+
+		applyErr := errors.New("apply history unavailable")
+		svc.applyRecords = failedApplyRecordCreation{ApplyRecordStore: svc.applyRecords, err: applyErr}
+		req.Name = "review-with-failed-history"
+		_, err = svc.ApplyCollectionItem(ctx, req)
+		if !errors.Is(err, applyErr) || !errors.Is(err, ErrProjectHookPublication) {
+			t.Fatalf("apply error = %v, want the record and publication failures", err)
 		}
 	})
 
@@ -3401,6 +3414,15 @@ func TestApplyProviderAdaptersSection(t *testing.T) {
 			t.Fatalf("persisted = %#v, %v", persisted.ProviderAdapters, err)
 		}
 	})
+}
+
+type failedApplyRecordCreation struct {
+	ApplyRecordStore
+	err error
+}
+
+func (s failedApplyRecordCreation) CreateApplyRecord(context.Context, ApplyRecord) (ApplyRecord, error) {
+	return ApplyRecord{}, s.err
 }
 
 type failedProjectConsent struct {

@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"slices"
 	"sync"
 
 	compozyconfig "github.com/compozy/compozy/internal/config"
@@ -71,8 +72,11 @@ func (s *service) ApplyCollectionItem(ctx context.Context, req CollectionItemPut
 		slog.WarnContext(ctx, "settings: cannot confirm hook publication",
 			"workspace_id", req.WorkspaceID, "hook_name", req.Name, "error", publicationErr)
 		result.WarningCodes, result.Warnings = appendProjectWarning(
-			result.WarningCodes, result.Warnings, projectHookPublicationFailedCode, projectHookPublicationMessage,
+			result.WarningCodes, result.Warnings, ProjectHookPublicationFailedCode, ProjectHookPublicationMessage,
 		)
+		if err != nil {
+			err = errors.Join(err, ErrProjectHookPublication)
+		}
 	}
 	return result, err
 }
@@ -105,9 +109,13 @@ func (s *service) applyCollectionItem(ctx context.Context, req CollectionItemPut
 		return s.recordExtensionMCPApply(ctx, result)
 	}
 	result = applyCollectionLifecycle(result, req.Collection, collectionMutationPut, before)
-	return s.recordMutationApply(
+	applied, err := s.recordMutationApply(
 		ctx, result, collectionLiveRoots(&state.config, req.Collection, result.Lifecycle, req.Name)...,
 	)
+	if err != nil && slices.Contains(result.WarningCodes, ProjectHookPublicationFailedCode) {
+		err = errors.Join(err, ErrProjectHookPublication)
+	}
+	return applied, err
 }
 
 // ApplyCollectionDelete persists a collection deletion through the config apply lifecycle.

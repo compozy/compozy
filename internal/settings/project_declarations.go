@@ -28,8 +28,12 @@ type projectResolver interface {
 }
 
 const projectDeclarationNotFound = "project_declaration_not_found"
-const projectHookPublicationFailedCode = "project_hook_publication_failed"
-const projectHookPublicationMessage = "CompozyOS saved the approval but could not confirm that the hook is active."
+
+// ProjectHookPublicationFailedCode identifies saved approval with unconfirmed hook publication.
+const ProjectHookPublicationFailedCode = "project_hook_publication_failed"
+
+// ProjectHookPublicationMessage describes a saved grant with unconfirmed hook publication.
+const ProjectHookPublicationMessage = "CompozyOS saved the approval but could not confirm that the hook is active."
 
 // ErrProjectHookPublication indicates that the grant was saved before publication failed.
 var ErrProjectHookPublication = errors.New("project hook approval saved without confirmation of publication")
@@ -73,7 +77,7 @@ func declarationChangedError() error {
 
 func reportProjectHookPublicationFailure(ctx context.Context, id string, err error) *ProjectDeclarationError {
 	slog.WarnContext(ctx, "settings: cannot confirm hook publication", "declaration_id", id, "error", err)
-	return &ProjectDeclarationError{Code: projectHookPublicationFailedCode, Message: projectHookPublicationMessage}
+	return &ProjectDeclarationError{Code: ProjectHookPublicationFailedCode, Message: ProjectHookPublicationMessage}
 }
 
 type ProjectDeclarationService interface {
