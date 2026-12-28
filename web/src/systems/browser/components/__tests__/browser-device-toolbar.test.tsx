@@ -126,7 +126,7 @@ describe("BrowserDeviceToolbar", () => {
   it.each([1, 1.5, 2])(
     "keeps the bounds and a whole device pixel origin when a picture differs by 1 px at DPR %s",
     dpr => {
-      // A pane with fractional bounds centers the page on a half pixel before rounding.
+      // A pane with fractional bounds puts the page origin between device pixels before rounding.
       const pane = { width: 801.3, height: 400.7 };
       const base = browserCanvasSize(pane, viewport, dpr);
       for (const delta of [-1, 1]) {
