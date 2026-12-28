@@ -407,7 +407,7 @@ func TestStart(t *testing.T) {
 			}
 		}
 		for _, mode := range []string{checkoutOwn, checkoutShared} {
-			result, err := retire(ctx, c, retireInput{memberInput: memberInput{Name: "worker-" + mode}})
+			result, err := retire(ctx, c, retireInput{Name: "worker-" + mode})
 			if err != nil || result.State != stateRetired || result.Worktree.Removed != (mode == checkoutOwn) {
 				t.Fatalf("retire %s = %+v, %v", mode, result, err)
 			}
