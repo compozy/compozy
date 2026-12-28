@@ -1971,26 +1971,30 @@ func testRestartArchiveRetry(t *testing.T) {
 	t.Parallel()
 	t.Run("Should keep a canceled child cleanup warning", testCanceledChildWarning)
 	t.Run("Should keep who stopped a member when only its canceled child stops", testCanceledChildStopCause)
-	const blindStop = "stop without a catalog"
-	for _, op := range []string{"finish", "retire", "stop", blindStop, "stop_member", "sweep"} {
+	const blindStop, blindMember = "stop without a catalog", "stop_member without its second catalog read"
+	for _, op := range []string{"finish", "retire", "stop", blindStop, "stop_member", blindMember, "sweep"} {
 		t.Run("Should retry the lost child archive after a failed "+op, func(t *testing.T) {
 			t.Parallel()
 			p, c, h, _, now := interruptedRestart(t, 1, true)
 			h.sessionActivities = map[string]string{"sess-stream#1": activityWorking}
 			stopsSwarm := op == "stop" || op == blindStop
-			if stopsSwarm || op == "stop_member" {
+			stopsMember := op == "stop_member" || op == blindMember
+			if stopsSwarm || stopsMember {
 				h.sessionActivities["sess-stream"] = activityWorking
 			}
 			request := h.onRequest
 			var stopped []string
 			attempts := 0
 			errCatalog := errors.New("session catalog unavailable")
-			if op == blindStop {
-				list, failed := h.onList, false
+			failedRead := map[string]int{blindStop: 1, blindMember: 2}[op]
+			if failedRead != 0 {
+				list, reads := h.onList, 0
 				h.onList = func(q contracts.SessionsListParams) (contracts.SessionsAnnotatedListResult, error) {
-					if attempts == 1 && !failed {
-						failed = true
-						return contracts.SessionsAnnotatedListResult{}, errCatalog
+					if attempts == 1 {
+						reads++
+						if reads == failedRead {
+							return contracts.SessionsAnnotatedListResult{}, errCatalog
+						}
 					}
 					return list(q)
 				}
@@ -2018,7 +2022,7 @@ func testRestartArchiveRetry(t *testing.T) {
 				case "stop", blindStop:
 					_, err := stop(t.Context(), c, controlInput{})
 					return err
-				case "stop_member":
+				case "stop_member", blindMember:
 					_, err := stopMember(t.Context(), c, memberInput{Name: "stream"})
 					return err
 				case "finish":
@@ -2031,14 +2035,14 @@ func testRestartArchiveRetry(t *testing.T) {
 					return p.reconcileWorkspace(t.Context(), c.workspace, h, now.Add(2*time.Minute))
 				}
 			}
-			if err := run(); !errors.Is(err, errInterrupted) || errors.Is(err, errCatalog) != (op == blindStop) ||
+			if err := run(); !errors.Is(err, errInterrupted) || errors.Is(err, errCatalog) != (failedRead != 0) ||
 				number(t, c.db, "SELECT child_archived FROM member_restarts") != 0 {
 				t.Fatalf("archive error = %v", err)
 			}
 			if stopsSwarm {
 				assertReconcileState(t, c.db, h.creates[0].Annotation.Key, statePaused)
 			}
-			if (stopsSwarm || op == "stop_member" || op == "finish") &&
+			if (stopsSwarm || stopsMember || op == "finish") &&
 				(!slices.Contains(stopped, "sess-stream") || !slices.Contains(stopped, "sess-stream#1")) {
 				t.Fatalf("stopped = %v, want the member and its canceled replacement", stopped)
 			}

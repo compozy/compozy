@@ -432,9 +432,16 @@ func stopMember(ctx context.Context, c call, in memberInput) (stopMemberResult, 
 	if err != nil {
 		return stopMemberResult{}, errors.Join(settleErr, err)
 	}
-	catalog, err := annotatedSessions(ctx, c, a.swarmID)
+	lookup, cancel := controlPhase(ctx, c.db.limits().stopTimeout)
+	defer cancel()
+	catalog, err := annotatedSessions(lookup, c, a.swarmID)
+	if err != nil && settleErr != nil {
+		// The restart is not settled, so the stop of the present session must not depend on the session lookup.
+		result, stopErr := requestMemberStop(ctx, c, m, stopMemberResult{Name: m.name})
+		return result, errors.Join(settleErr, err, stopErr)
+	}
 	if err != nil {
-		return stopMemberResult{}, errors.Join(settleErr, err)
+		return stopMemberResult{}, err
 	}
 	// An accepted prompt can still be queued on an idle session.
 	result, err := stopMemberSession(ctx, c, m, catalog[m.sessionID], accepted)
