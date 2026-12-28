@@ -285,17 +285,18 @@ func (r *restartIntent) setDeliveryResult(w wakeSettlement) {
 	r.Warnings = cleanupWarnings(r.cleanup)
 	r.MessageSent = w.state == promptAdmitted
 
-	if r.deleted {
+	switch {
+	case r.deleted:
 		r.Next = fmt.Sprintf("Swarm did not send the first message. The new session of %s was deleted. "+
 			"Brief #%d is in the feed. Assign the work to another member or add a member.", r.Name, r.BriefSeq)
-	} else if r.MessageSent {
+	case r.MessageSent:
 		r.Next = fmt.Sprintf(
 			"Swarm restarted %s with brief #%d. Its earlier session is archived. "+
 				"End your turn and wait for its report. Do not poll.",
 			r.Name,
 			r.BriefSeq,
 		)
-	} else {
+	default:
 		r.Next = fmt.Sprintf(
 			"Swarm restarted %s, but did not send its first message: %s. Mention it to start. Its brief #%d is unread.",
 			r.Name,
