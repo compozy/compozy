@@ -38,6 +38,7 @@ env:
   # exchange and stay local-only.
   TURBO_TEAM: ${{ vars.TURBO_TEAM }}
   TURBO_CACHE: ${{ (github.event_name == 'pull_request' || github.event_name == 'merge_group') && 'local:rw,remote:r' || 'local:rw,remote:rw' }}
+  CI_TURBO_COLD_AUDIT: ${{ vars.CI_TURBO_COLD_AUDIT }}
   # Only main saves GitHub caches; pull requests and merge groups restore them.
   SAVE_CACHE: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' }}
 
@@ -409,7 +410,7 @@ jobs:
         if: always() && matrix.lane != 'lint'
         uses: actions/upload-artifact@v7
         with:
-          name: turbo-receipts-${{ matrix.lane }}-${{ strategy.job-index }}
+          name: turbo-receipts-${{ matrix.lane }}-${{ matrix.shard_index || strategy.job-index }}
           path: .turbo/runs/*.json
           if-no-files-found: ignore
           retention-days: 7
@@ -438,7 +439,7 @@ jobs:
   frontend:
     name: Frontend (web)
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: 45
     needs: [changes, frontend-tasks]
     if: always() && needs.changes.outputs.web == 'true'
     steps:
@@ -447,6 +448,28 @@ jobs:
           CHANGES_RESULT: ${{ needs.changes.result }}
           FRONTEND_RESULT: ${{ needs.frontend-tasks.result }}
         run: test "$CHANGES_RESULT" = success && test "$FRONTEND_RESULT" = success
+
+      - uses: actions/checkout@v7
+        id: audit-checkout
+        if: (github.event_name != 'pull_request' || env.CI_TURBO_COLD_AUDIT == '1') && contains(needs.changes.outputs.frontend_lanes, '"web-tests"')
+
+      - name: Download web shard receipts
+        if: steps.audit-checkout.outcome == 'success'
+        uses: actions/download-artifact@v8
+        with:
+          pattern: turbo-receipts-web-tests-*
+          path: .turbo/web-shard-receipts
+
+      - name: Set up Bun for the cold audit
+        if: steps.audit-checkout.outcome == 'success'
+        uses: ./.github/actions/setup-bun
+
+      - name: Audit one cached web shard
+        if: steps.audit-checkout.outcome == 'success'
+        env:
+          COMPOZY_CODEGEN_CHECKED: "1"
+          CI_FRONTEND_LANES: ${{ needs.changes.outputs.frontend_lanes }}
+        run: python3 scripts/ci-turbo-report.py --web-shards .turbo/web-shard-receipts
 
   go-static:
     name: Go (format, lint)

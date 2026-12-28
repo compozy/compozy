@@ -412,8 +412,8 @@ with tempfile.TemporaryDirectory() as directory:
                     except SystemExit:
                         stopped = True
                 assert stopped == refused, (changed, problem)
-            audited_shards = []
-            for shard in ['1/4', '2/4', '3/4', '4/4']:
+            for lane in [lane for lane in web_lanes if lane['lane'] == 'web-tests']:
+                shard = lane['shard']
                 with patch.dict(os.environ, CI_WEB_SHARD=shard, GITHUB_SHA='abc123', GITHUB_EVENT_NAME='push'), patch('sys.argv', [frontend, 'web-tests']):
                     with patch('subprocess.run', side_effect=write_fresh_receipt) as execute:
                         runpy.run_path(frontend)
@@ -427,14 +427,10 @@ with tempfile.TemporaryDirectory() as directory:
                         'task': 'test', 'cache': {'status': 'HIT'}}]}))
                     with patch('subprocess.run') as audit:
                         runpy.run_path(report)
-                    if audit.called:
-                        audited_shards.append(shard)
-                        audit.assert_called_once_with(['bunx', '--no-install', 'turbo', 'run', 'test',
-                            '--filter=compozy-web', '--cache=', '--concurrency=2',
-                            '--', '--shard=' + shard, '--maxWorkers=75%'], check=True)
-                    with patch.dict(os.environ, GITHUB_EVENT_NAME='pull_request', CI_TURBO_COLD_AUDIT=''), patch('subprocess.run') as pr_audit:
-                        runpy.run_path(report)
-                        pr_audit.assert_not_called()
+                        audit.assert_not_called()
+                    artifact = root / f"turbo-receipts-web-tests-{lane['shard_index']}"
+                    artifact.mkdir()
+                    (artifact / 'receipt.json').write_text(Path(receipts[0]).read_text())
                     for effect in [None, subprocess.CalledProcessError(7, ['turbo', 'test'])]:
                         with patch('subprocess.run', side_effect=effect):
                             try:
@@ -451,7 +447,33 @@ with tempfile.TemporaryDirectory() as directory:
                             raise AssertionError('multiple shard receipts were accepted')
                         except RuntimeError:
                             pass
-            assert len(audited_shards) == 1, f'expected exactly 1 cold-audited shard, got {audited_shards}'
+            # abc123 samples shard 3. The planner sees all lane receipts before choosing.
+            for event, forced, hits, selected in [
+                ('push', '', {1, 2, 3, 4}, '3/4'),
+                ('schedule', '', {1, 2, 4}, '4/4'),
+                ('push', '', {2}, '2/4'),
+                ('push', '', set(), None),
+                ('pull_request', '', {3}, None),
+                ('pull_request', '1', {1}, '1/4'),
+            ]:
+                for lane in web_lanes:
+                    if lane['lane'] != 'web-tests':
+                        continue
+                    index = lane['shard_index']
+                    receipt = root / f'turbo-receipts-web-tests-{index}' / 'receipt.json'
+                    tasks = json.loads(receipt.read_text())['tasks']
+                    tasks[0]['cache']['status'] = 'HIT' if index in hits else 'MISS'
+                    receipt.write_text(json.dumps({'tasks': tasks}))
+                with patch.dict(os.environ, GITHUB_EVENT_NAME=event, CI_TURBO_COLD_AUDIT=forced,
+                                CI_FRONTEND_LANES=json.dumps(web_lanes[::-1]), GITHUB_SHA='abc123'), \
+                        patch('sys.argv', [report, '--web-shards', str(root)]), patch('subprocess.run') as audit:
+                    runpy.run_path(report)
+                if selected:
+                    audit.assert_called_once_with(['bunx', '--no-install', 'turbo', 'run', 'test',
+                        '--filter=compozy-web', '--cache=', '--concurrency=2',
+                        '--', '--shard=' + selected, '--maxWorkers=75%'], check=True)
+                else:
+                    audit.assert_not_called()
         with patch.dict(os.environ, CI_WORKSPACES='["@compozy/lint-plugins"]'), patch('sys.argv', [frontend, 'web-tests']):
             with patch('subprocess.run') as execute:
                 runpy.run_path(frontend)
