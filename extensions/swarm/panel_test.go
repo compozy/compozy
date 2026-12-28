@@ -1904,7 +1904,9 @@ func assertRestartTokens(t *testing.T, c call, id string) {
 		t.Fatalf("%s swarm usage = %+v", r.State, r.Usage)
 	}
 	member := r.memberRow(r.Members[1])
-	for _, block := range []contracts.PanelBlock{r.memberBlocks()[0], r.overviewTeam()[0], member} {
+	blocks := []contracts.PanelBlock{r.memberBlocks()[0], r.overviewTeam()[0], member}
+	for i := range blocks {
+		block := &blocks[i]
 		group := block.Groups[len(block.Groups)-1]
 		row := group.Rows[0]
 		if row.ID != "api" || row.Tokens == nil || *row.Tokens != 1400 {

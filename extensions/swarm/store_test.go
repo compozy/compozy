@@ -740,7 +740,7 @@ func testMemberRestartUpgrade(t *testing.T) {
 	}
 	applySQL(t, db, "UPDATE member_restarts SET state = 'failed' WHERE request_id = 'lost'")
 	if number(t, db, "SELECT COUNT(*) FROM member_sessions WHERE name = 'api'") != 2 {
-		t.Fatal("a cancelled restart changed the session list")
+		t.Fatal("a canceled restart changed the session list")
 	}
 	now := expireTestSwarm(t, db, "old")
 	if err := sweepFinishedSwarms(
