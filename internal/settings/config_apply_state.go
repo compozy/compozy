@@ -31,8 +31,10 @@ type activeConfigState struct {
 	reconciledHash string
 	// profileName and profileID are the profile layer the read view was derived with. A
 	// different active profile identity only rebuilds the view and advances the generation.
-	profileName string
-	profileID   string
+	profileName     string
+	profileID       string
+	layerUnresolved bool
+	layerDirectory  string
 	// Scoped overlays are outside the global config hash and become active on daemon boot.
 	scopedRestartRequired bool
 }
@@ -51,14 +53,16 @@ type desiredConfigState struct {
 // activeProjection is one allowed active-state transition. global is the reconciled global
 // layer, reconciled the last full snapshot, and view the current read view.
 type activeProjection struct {
-	global         compozyconfig.Config
-	globalHash     string
-	reconciled     compozyconfig.Config
-	reconciledHash string
-	view           compozyconfig.Config
-	viewHash       string
-	profileName    string
-	profileID      string
+	global          compozyconfig.Config
+	globalHash      string
+	reconciled      compozyconfig.Config
+	reconciledHash  string
+	view            compozyconfig.Config
+	viewHash        string
+	profileName     string
+	profileID       string
+	layerUnresolved bool
+	layerDirectory  string
 }
 
 type activeConfigProjector func(
@@ -88,6 +92,8 @@ func (s *service) activeConfigSnapshotLocked() activeSnapshot {
 		reconciledHash:        s.activeConfig.reconciledHash,
 		profileName:           s.activeConfig.profileName,
 		profileID:             s.activeConfig.profileID,
+		layerUnresolved:       s.activeConfig.layerUnresolved,
+		layerDirectory:        s.activeConfig.layerDirectory,
 		scopedRestartRequired: s.activeConfig.scopedRestartRequired,
 	}
 }
@@ -124,6 +130,8 @@ func (s *service) initializeActiveConfigLocked(
 	s.activeConfig.generation = generation
 	s.activeConfig.profileName = layer.ProfileName
 	s.activeConfig.profileID = layer.ProfileID
+	s.activeConfig.layerUnresolved = layer.Unresolved
+	s.activeConfig.layerDirectory = layer.LayerDirectory
 	return s.activeConfigSnapshotLocked(), false, nil
 }
 
@@ -175,6 +183,8 @@ func (s *service) switchActiveProfileLocked(
 	s.activeConfig.generation++
 	s.activeConfig.profileName = layer.ProfileName
 	s.activeConfig.profileID = layer.ProfileID
+	s.activeConfig.layerUnresolved = layer.Unresolved
+	s.activeConfig.layerDirectory = layer.LayerDirectory
 	return s.activeConfigSnapshotLocked(), false, nil
 }
 
@@ -207,6 +217,8 @@ type activeSnapshot struct {
 	reconciledHash        string
 	profileName           string
 	profileID             string
+	layerUnresolved       bool
+	layerDirectory        string
 	scopedRestartRequired bool
 }
 
@@ -214,14 +226,16 @@ type activeSnapshot struct {
 // validate live stays pending without advancing any snapshot.
 func unchangedActiveProjection(state *activeSnapshot) activeProjection {
 	return activeProjection{
-		global:         state.global,
-		globalHash:     state.globalHash,
-		reconciled:     state.reconciled,
-		reconciledHash: state.reconciledHash,
-		view:           state.config,
-		viewHash:       state.hash,
-		profileName:    state.profileName,
-		profileID:      state.profileID,
+		global:          state.global,
+		globalHash:      state.globalHash,
+		reconciled:      state.reconciled,
+		reconciledHash:  state.reconciledHash,
+		view:            state.config,
+		viewHash:        state.hash,
+		profileName:     state.profileName,
+		profileID:       state.profileID,
+		layerUnresolved: state.layerUnresolved,
+		layerDirectory:  state.layerDirectory,
 	}
 }
 
@@ -240,6 +254,8 @@ func (s *service) advanceActiveConfig(projection *activeProjection, generation i
 	s.activeConfig.generation = generation
 	s.activeConfig.profileName = projection.profileName
 	s.activeConfig.profileID = projection.profileID
+	s.activeConfig.layerUnresolved = projection.layerUnresolved
+	s.activeConfig.layerDirectory = projection.layerDirectory
 }
 
 // projectionValidationError reports that a projected configuration failed validation.
@@ -323,14 +339,16 @@ func (s *service) projectedActiveProjection(
 		return activeProjection{}, err
 	}
 	return activeProjection{
-		global:         nextGlobal,
-		globalHash:     globalHash,
-		reconciled:     nextReconciled,
-		reconciledHash: reconciledHash,
-		view:           nextView,
-		viewHash:       viewHash,
-		profileName:    state.profileName,
-		profileID:      state.profileID,
+		global:          nextGlobal,
+		globalHash:      globalHash,
+		reconciled:      nextReconciled,
+		reconciledHash:  reconciledHash,
+		view:            nextView,
+		viewHash:        viewHash,
+		profileName:     state.profileName,
+		profileID:       state.profileID,
+		layerUnresolved: state.layerUnresolved,
+		layerDirectory:  state.layerDirectory,
 	}, nil
 }
 

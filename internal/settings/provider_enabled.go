@@ -415,14 +415,16 @@ func (s *service) projectLiveEditsOverProjection(
 		return activeProjection{}, err
 	}
 	return activeProjection{
-		global:         nextGlobal,
-		globalHash:     globalHash,
-		reconciled:     nextReconciled,
-		reconciledHash: reconciledHash,
-		view:           nextView,
-		viewHash:       viewHash,
-		profileName:    current.profileName,
-		profileID:      current.profileID,
+		global:          nextGlobal,
+		globalHash:      globalHash,
+		reconciled:      nextReconciled,
+		reconciledHash:  reconciledHash,
+		view:            nextView,
+		viewHash:        viewHash,
+		profileName:     current.profileName,
+		profileID:       current.profileID,
+		layerUnresolved: current.layerUnresolved,
+		layerDirectory:  current.layerDirectory,
 	}, nil
 }
 

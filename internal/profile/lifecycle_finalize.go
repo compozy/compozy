@@ -151,28 +151,17 @@ func (m *Manager) finalizeOperationSteps(ctx context.Context, opID string, recov
 // after the directory move leaves the step done and the operation failed, and the layer
 // lives at the step's destination.
 func (m *Manager) operationSteps(ctx context.Context, opID string) (steps []lifecycleStep, err error) {
-	rows, err := m.store.ReadDB().QueryContext(
-		ctx,
-		`SELECT seq, action, COALESCE(path_old, ''), COALESCE(path_new, ''), status
-		 FROM profile_lifecycle_op_steps WHERE op_id = ? ORDER BY seq`,
-		opID,
-	)
+	rows, err := m.store.ProfileLifecycleOperationSteps(ctx, opID)
 	if err != nil {
 		return nil, err
 	}
-	defer func() {
-		if closeErr := rows.Close(); closeErr != nil {
-			err = errors.Join(err, closeErr)
-		}
-	}()
-	for rows.Next() {
-		var step lifecycleStep
-		if err := rows.Scan(&step.Seq, &step.Action, &step.PathOld, &step.PathNew, &step.Status); err != nil {
-			return nil, err
-		}
-		steps = append(steps, step)
+	steps = make([]lifecycleStep, 0, len(rows))
+	for _, row := range rows {
+		steps = append(steps, lifecycleStep{
+			Seq: int(row.Seq), Action: row.Action, PathOld: row.PathOld, PathNew: row.PathNew, Status: row.Status,
+		})
 	}
-	return steps, rows.Err()
+	return steps, nil
 }
 
 func (m *Manager) pendingSteps(ctx context.Context, opID string) ([]lifecycleStep, error) {

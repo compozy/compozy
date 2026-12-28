@@ -66,6 +66,42 @@ func TestBootReloadPreservesBootFallbackForUnresolvedLayer(t *testing.T) {
 		}
 	})
 
+	t.Run("Should rebuild the profile view after its fallback layer is recovered", func(t *testing.T) {
+		t.Parallel()
+		homePaths := testHomePaths(t)
+		writeFile(t, homePaths.ConfigFile, baseSettingsConfig())
+		resolver := &activeProfileStub{}
+		resolver.setLayer(profilepkg.ActiveLayer{
+			ProfileName:     "pv1",
+			ProfileID:       "profile-one",
+			Unresolved:      true,
+			OperationID:     "op_failed_rename",
+			OperationKind:   "rename",
+			OperationStatus: "failed",
+			OperationError:  "rename failed",
+			LayerDirectory:  filepath.Join(homePaths.ProfilesDir, "missing"),
+		})
+		service := testService(t, homePaths, Dependencies{
+			ActiveProfileResolver: resolver,
+			BootProfile:           loadBootProfileState(t, homePaths, true),
+		}).(*service)
+		if _, err := service.BootReload(t.Context()); err != nil {
+			t.Fatalf("BootReload() error = %v, want the boot fallback preserved", err)
+		}
+
+		writeFile(t, filepath.Join(homePaths.ProfilesDir, "pv1", compozyconfig.ConfigName),
+			"[agents.overrides.librarian]\nmodel = \"PROFILE-MODEL\"\n")
+		resolver.setLayer(profilepkg.ActiveLayer{ProfileName: "pv1", ProfileID: "profile-one"})
+		active, err := service.ActiveConfig(t.Context())
+		if err != nil {
+			t.Fatalf("ActiveConfig() error = %v, want the recovered profile layer", err)
+		}
+		override, ok := active.Agents.Overrides["librarian"]
+		if !ok || override.Model != "PROFILE-MODEL" {
+			t.Fatalf("ActiveConfig() librarian override = %#v, want PROFILE-MODEL", override)
+		}
+	})
+
 	t.Run("Should preserve the boot snapshot when the journaled layer does not validate", func(t *testing.T) {
 		t.Parallel()
 		homePaths := testHomePaths(t)

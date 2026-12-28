@@ -56,7 +56,9 @@ func (s *service) ensureProfileConfigStateForLayer(
 	defer s.activeConfig.mu.Unlock()
 	if s.activeConfig.initialized &&
 		s.activeConfig.profileName == layer.ProfileName &&
-		s.activeConfig.profileID == layer.ProfileID {
+		s.activeConfig.profileID == layer.ProfileID &&
+		s.activeConfig.layerUnresolved == layer.Unresolved &&
+		s.activeConfig.layerDirectory == layer.LayerDirectory {
 		return s.activeConfigSnapshotLocked(), false, nil
 	}
 	if !s.activeConfig.initialized {
