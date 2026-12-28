@@ -1972,12 +1972,13 @@ func testRestartArchiveRetry(t *testing.T) {
 	t.Run("Should keep a canceled child cleanup warning", testCanceledChildWarning)
 	t.Run("Should keep who stopped a member when only its canceled child stops", testCanceledChildStopCause)
 	const blindStop = "stop without a catalog"
-	for _, op := range []string{"finish", "retire", "stop", blindStop, "sweep"} {
+	for _, op := range []string{"finish", "retire", "stop", blindStop, "stop_member", "sweep"} {
 		t.Run("Should retry the lost child archive after a failed "+op, func(t *testing.T) {
 			t.Parallel()
 			p, c, h, _, now := interruptedRestart(t, 1, true)
 			h.sessionActivities = map[string]string{"sess-stream#1": activityWorking}
-			if op == "stop" || op == blindStop {
+			stopsSwarm := op == "stop" || op == blindStop
+			if stopsSwarm || op == "stop_member" {
 				h.sessionActivities["sess-stream"] = activityWorking
 			}
 			request := h.onRequest
@@ -2017,6 +2018,9 @@ func testRestartArchiveRetry(t *testing.T) {
 				case "stop", blindStop:
 					_, err := stop(t.Context(), c, controlInput{})
 					return err
+				case "stop_member":
+					_, err := stopMember(t.Context(), c, memberInput{Name: "stream"})
+					return err
 				case "finish":
 					_, err := finish(t.Context(), c, finishInput{Summary: "Complete"})
 					return err
@@ -2031,10 +2035,10 @@ func testRestartArchiveRetry(t *testing.T) {
 				number(t, c.db, "SELECT child_archived FROM member_restarts") != 0 {
 				t.Fatalf("archive error = %v", err)
 			}
-			if op == "stop" || op == blindStop {
+			if stopsSwarm {
 				assertReconcileState(t, c.db, h.creates[0].Annotation.Key, statePaused)
 			}
-			if (op == "stop" || op == blindStop || op == "finish") &&
+			if (stopsSwarm || op == "stop_member" || op == "finish") &&
 				(!slices.Contains(stopped, "sess-stream") || !slices.Contains(stopped, "sess-stream#1")) {
 				t.Fatalf("stopped = %v, want the member and its canceled replacement", stopped)
 			}

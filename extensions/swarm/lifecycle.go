@@ -426,24 +426,21 @@ func stopMember(ctx context.Context, c call, in memberInput) (stopMemberResult, 
 	if err != nil {
 		return stopMemberResult{}, err
 	}
-	accepted, err := settleRestart(ctx, c, a.swarmID, m.name, false)
-	if err != nil {
-		return stopMemberResult{}, err
-	}
+	accepted, settleErr := settleMemberRestart(ctx, c, a, m.name)
 	m, err = liveControlTarget(ctx, c.db, a, in.Name)
 	if err != nil {
-		return stopMemberResult{}, err
+		return stopMemberResult{}, errors.Join(settleErr, err)
 	}
 	catalog, err := annotatedSessions(ctx, c, a.swarmID)
 	if err != nil {
-		return stopMemberResult{}, err
+		return stopMemberResult{}, errors.Join(settleErr, err)
 	}
 	// An accepted prompt can still be queued on an idle session.
 	result, err := stopMemberSession(ctx, c, m, catalog[m.sessionID], accepted)
 	if err == nil && result.Stopped {
 		err = recordStopCaller(ctx, c.db, a, m)
 	}
-	return result, err
+	return result, errors.Join(settleErr, err)
 }
 
 func stopMemberSession(

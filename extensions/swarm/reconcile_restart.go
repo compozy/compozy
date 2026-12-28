@@ -84,6 +84,20 @@ func settleSwarmRestarts(ctx context.Context, c call, id string, finish bool) er
 	return err
 }
 
+// After a settle error, the known sessions of the restart still get a stop request.
+func settleMemberRestart(ctx context.Context, c call, a actor, name string) (accepted bool, err error) {
+	settle, cancel := controlPhase(ctx, c.db.limits().stopTimeout)
+	defer cancel()
+	accepted, settleErr := settleRestart(settle, c, a.swarmID, name, false)
+	if settleErr == nil {
+		return accepted, nil
+	}
+	targets, err := includeRestartSessions(ctx, c.db, a.swarmID, nil)
+	targets = slices.DeleteFunc(targets, func(m lifecycleMember) bool { return m.name != name })
+	stopped, stopErr := stopCatalogMembers(ctx, c, stopResult{}, targets, nil)
+	return accepted, errors.Join(settleErr, err, stopErr, recordStopCaller(ctx, c.db, a, stopped.targets...))
+}
+
 // Replace the roster entry of each running restart with both known sessions. Neither can advance retirement.
 // A canceled restart keeps its roster entry and adds the new session that still needs an archive.
 func includeRestartSessions(
