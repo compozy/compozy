@@ -5565,7 +5565,7 @@ func addSubagentArchiveFields(node any) int {
 			properties["archived_at"] = map[string]any{
 				"type": "string", "format": "date-time", "nullable": true,
 			}
-			properties["attention_dismissible"] = map[string]any{"type": "boolean"}
+			properties["attention_dismissible"] = map[string]any{"type": "boolean", "nullable": true}
 			properties["attention_acknowledgeable"] = map[string]any{"type": "boolean"}
 			properties["attention_acknowledged"] = map[string]any{"type": "boolean"}
 			// The renderer sorts required names. Preserve the order of all existing entries.
@@ -6482,6 +6482,8 @@ func addSessionProcessPolicyParameters(t *testing.T, baseline map[string]any) {
 		"type": "string",
 		"enum": []any{"keep", "terminate"},
 	}
+	// The optional flag also stops every live descendant; omission keeps the previous scope.
+	body["schema"].(map[string]any)["properties"].(map[string]any)["include_children"] = map[string]any{"type": "boolean"}
 	for _, target := range []struct{ path, method string }{{prefix, "delete"}, {prefix + "/archive", "post"}} {
 		operation := paths[target.path].(map[string]any)[target.method].(map[string]any)
 		operation["parameters"] = append([]any{
