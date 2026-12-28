@@ -853,24 +853,24 @@ func TestMonitorSessionTargets(t *testing.T) {
 		}
 	})
 
-	t.Run("Should read an orphaned target as gone and hide it outside the scope", func(t *testing.T) {
+	t.Run("Should read an orphaned target as gone without exposing foreign fields", func(t *testing.T) {
 		t.Parallel()
 
-		// Invariant: an orphaned row has no process and no runtime, so it reads as gone for a
-		// monitor that may observe it, and stays unknown for a scope that may not.
+		// Invariant: orphaned and absent targets share the same terminal result. A foreign
+		// orphan exposes neither its name nor its execution state.
 		for _, testCase := range []struct {
 			name string
 			spec monitorpkg.Spec
 			want []monitorpkg.TargetStatus
 		}{
 			{
-				name: "Should read an in-scope orphaned target as gone",
+				name: "Should read orphaned targets as gone",
 				spec: monitorpkg.Spec{
 					WorkspaceID: "ws-1", ProfileID: "p", Targets: []string{"sess-orphan", "sess-foreign-orphan"},
 				},
 				want: []monitorpkg.TargetStatus{
 					{SessionID: "sess-orphan", State: monitorpkg.TargetStateGone},
-					{SessionID: "sess-foreign-orphan", State: monitorpkg.TargetStateUnknown},
+					{SessionID: "sess-foreign-orphan", State: monitorpkg.TargetStateGone},
 				},
 			},
 			{
