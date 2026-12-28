@@ -340,7 +340,7 @@ func (m *Manager) prepareSessionDelete(ctx context.Context, target string) (*Inf
 	}
 	_, active := m.Get(target)
 	if active || m.hasPendingStopSettlement(target) {
-		accepted, err = stopSessionBeforeDelete(ctx, target, m.stopWithCauseReceipt)
+		accepted, err = stopSessionBeforeDelete(ctx, target, m.stopWithDelegates)
 		if err != nil {
 			return nil, accepted, fmt.Errorf("session: stop %q before delete: %w", target, err)
 		}

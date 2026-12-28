@@ -63,6 +63,53 @@ func (m *Manager) stopSideSessions(ctx context.Context, sourceID string, wait bo
 	return failures
 }
 
+// stopWithDelegates stops a session and waits for the delegates that the session and its sides own.
+func (m *Manager) stopWithDelegates(ctx context.Context, id string, cause StopCause, detail string) (bool, error) {
+	accepted, err := m.stopWithCauseReceipt(ctx, id, cause, detail)
+	if err != nil {
+		return accepted, err
+	}
+	service, ok := m.subagentService().(*subagentService)
+	if !ok {
+		return accepted, nil
+	}
+	owners, err := m.ownedSideIDs(ctx, id)
+	if err != nil {
+		return accepted, err
+	}
+	ctx = withStopActor(ctx, m.stopActorForRequest(ctx, cause))
+	for _, owner := range append(owners, id) {
+		err = errors.Join(err, service.stopDelegateTree(ctx, owner))
+	}
+	return accepted, err
+}
+
+func (m *Manager) ownedSideIDs(ctx context.Context, sourceID string) ([]string, error) {
+	sides, ok := m.sessionCatalog.(store.SessionSideStore)
+	if !ok {
+		return nil, nil
+	}
+	info, err := m.durableSessionInfoForLifecycleTransition(ctx, sourceID)
+	if errors.Is(err, ErrSessionNotFound) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	rows, err := sides.ListSessionSidesForLifecycle(ctx, info.WorkspaceID, sourceID)
+	if err != nil {
+		return nil, err
+	}
+	var ids []string
+	for i := range rows {
+		row := &rows[i]
+		if isSideLineage(row.Lineage) && row.Lineage.ParentSessionID == sourceID && row.ProfileID == info.ProfileID {
+			ids = append(ids, row.ID)
+		}
+	}
+	return ids, nil
+}
+
 func (m *Manager) archiveStoppingSideMembers(
 	ctx context.Context,
 	rootID string,

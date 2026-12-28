@@ -4,6 +4,8 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
+	"sync"
 	"time"
 
 	"github.com/compozy/compozy/internal/store"
@@ -149,22 +151,23 @@ func (s *subagentService) OnParentStopped(ctx context.Context, parent string) er
 	return s.onParentStopped(ctx, parent, nil)
 }
 
-func (s *subagentService) onParentStopped(ctx context.Context, parent string, current func() bool) error {
-	unlock := s.lock(parent)
+// cancelParentDelegates settles the rows of a stopped parent and returns those that own a
+// delegated child session. It returns the rows also when a part of the cleanup fails.
+func (s *subagentService) cancelParentDelegates(
+	ctx context.Context, parent string, current func() bool,
+) ([]store.SessionSubagent, error) {
+	defer s.lock(parent)()
 	if current != nil && !current() {
-		unlock()
-		return nil
+		return nil, nil
 	}
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), defaultLifecycleTimeout)
 	defer cancel()
 	if err := s.interruptNative(ctx, parent, ""); err != nil {
-		unlock()
-		return err
+		return nil, err
 	}
 	rows, err := s.parentRows(ctx, parent)
 	if err != nil {
-		unlock()
-		return err
+		return nil, err
 	}
 	// Catch reservations and wake claims that were in flight at stop commit.
 	err = s.suppressParentWakes(ctx, parent)
@@ -174,12 +177,44 @@ func (s *subagentService) onParentStopped(ctx context.Context, parent string, cu
 			err = errors.Join(err, s.finalizeCanceled(ctx, row))
 		}
 	}
-	unlock()
+	return slices.DeleteFunc(rows, func(row store.SessionSubagent) bool {
+		return row.Origin != store.SubagentOriginDelegated || row.ChildSessionID == nil
+	}), err
+}
+
+// stopDelegateTree waits until every session that the stopped parent still owns has stopped.
+// A parent stop never waits for its children, but a deletion must not leave them behind.
+func (s *subagentService) stopDelegateTree(ctx context.Context, parent string) error {
+	rows, err := s.cancelParentDelegates(ctx, parent, nil)
+	failures := make([]error, len(rows))
+	var stops sync.WaitGroup
+	for i := range rows {
+		stops.Go(func() { failures[i] = s.stopDelegateBranch(ctx, &rows[i]) })
+	}
+	stops.Wait()
+	return errors.Join(err, errors.Join(failures...))
+}
+
+func (s *subagentService) stopDelegateBranch(ctx context.Context, row *store.SessionSubagent) error {
+	if err := s.stopParentDelegate(ctx, row); err != nil {
+		return err
+	}
+	id := *row.ChildSessionID
+	child, err := s.runtime.Snapshot(ctx, id)
+	if err != nil && !errors.Is(err, ErrSessionNotFound) {
+		return delegateInspectionError(id, err)
+	}
+	if child.Info != nil && child.Info.State != StateStopped {
+		// Another owner keeps this child running.
+		return nil
+	}
+	return s.stopDelegateTree(ctx, id)
+}
+
+func (s *subagentService) onParentStopped(ctx context.Context, parent string, current func() bool) error {
+	rows, err := s.cancelParentDelegates(ctx, parent, current)
 	for i := range rows {
 		row := &rows[i]
-		if row.Origin != store.SubagentOriginDelegated || row.ChildSessionID == nil {
-			continue
-		}
 		actor := stopActorForRequest(ctx, CauseUserRequested)
 		s.launch(func() {
 			base := withStopActor(context.WithoutCancel(s.ctx), actor)
