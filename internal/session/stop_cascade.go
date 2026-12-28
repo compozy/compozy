@@ -1,10 +1,6 @@
 package session
 
-import (
-	"context"
-
-	"github.com/compozy/compozy/internal/store"
-)
+import "context"
 
 // SetSpawnStopHandler connects the daemon's lease and hook owner to committed parent stops.
 func (m *Manager) SetSpawnStopHandler(reap func(context.Context, *Info, *Info) error) {
@@ -31,14 +27,12 @@ func (m *Manager) onStopCommitted(ctx context.Context, target *Session, run *ses
 	}
 	m.mu.RLock()
 	reap, cancelWaits := m.reapBoundChild, m.cancelStopWaits
-	hasDelegates := m.subagents != nil
 	m.mu.RUnlock()
 	if reap != nil && (run.guard == nil || !run.guard.sourceOnly) {
 		for _, candidate := range m.activeSessions() {
 			child := candidate.Info()
 			if child.Type != SessionTypeSpawned || child.Lineage == nil || !child.Lineage.AutoStopOnParent ||
-				child.Lineage.ParentSessionID != parent.ID || child.State == StateStopped ||
-				(hasDelegates && child.Lineage.SpawnRole == store.SubagentSpawnRole) {
+				child.Lineage.ParentSessionID != parent.ID || child.State == StateStopped {
 				continue
 			}
 			m.startTrackedPromptTask(func() {
@@ -79,4 +73,45 @@ func (m *Manager) onStopCommitted(ctx context.Context, target *Session, run *ses
 	if err := m.cancelSessionInteractions(cleanup, target.ID, "session-stopped"); err != nil {
 		m.sessionLogger(target).WarnContext(cleanup, "session: cancel pending interactions failed", "error", err)
 	}
+}
+
+func (m *Manager) notifyParentStop(ctx context.Context, id string, cause StopCause, run *sessionStopRun) {
+	service := m.subagentService()
+	if service == nil || !run.delegatesNotified.CompareAndSwap(false, true) {
+		return
+	}
+	base := withStopActor(context.WithoutCancel(m.fallbackLifecycleContext()), m.stopActorForRequest(ctx, cause))
+	current := func() bool {
+		m.mu.RLock()
+		defer m.mu.RUnlock()
+		return m.stopRuns[id] == run && (m.sessions[id] == nil || m.sessions[id] == run.session)
+	}
+	// A finalizer can hold the parent lock across a transcript read. Dispose
+	// deliveries at commit, then check the stop generation after taking that lock.
+	if !current() {
+		return
+	}
+	launch := m.startTrackedPromptTask
+	delegates, managed := service.(*subagentService)
+	if managed {
+		launch = delegates.launch
+		cleanup, cancel := context.WithTimeout(base, defaultLifecycleTimeout)
+		if err := delegates.suppressParentWakes(cleanup, id); err != nil {
+			m.logger.ErrorContext(cleanup, "subagent.suppress_parent_wakes", "session_id", id, "error", err)
+		}
+		cancel()
+	}
+	launch(func() {
+		stopCtx, cancel := context.WithTimeout(base, defaultLifecycleTimeout)
+		defer cancel()
+		var err error
+		if managed {
+			err = delegates.onParentStopped(stopCtx, id, current)
+		} else if current() {
+			err = service.OnParentStopped(stopCtx, id)
+		}
+		if err != nil {
+			m.logger.ErrorContext(stopCtx, "subagent.stop_cascade", "session_id", id, "error", err)
+		}
+	})
 }

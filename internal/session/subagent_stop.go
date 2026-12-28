@@ -128,10 +128,35 @@ func (s *subagentService) stopChildSession(ctx context.Context, child string) er
 	return nil
 }
 
+func (s *subagentService) suppressParentWakes(ctx context.Context, parent string) error {
+	wakes, err := s.parentWakes(ctx, parent)
+	if err != nil {
+		return err
+	}
+	disposed, err := s.store.Dispose(ctx, store.SubagentDisposeFilter{ParentSessionID: parent})
+	for i := range disposed {
+		s.publish(ctx, &disposed[i])
+	}
+	for _, wake := range wakes {
+		err = errors.Join(err, s.runtime.CancelWake(ctx, wake))
+		_, settleErr := s.settleWakeRows(ctx, wake.WakeMessageID, true)
+		err = errors.Join(err, settleErr)
+	}
+	return err
+}
+
 func (s *subagentService) OnParentStopped(ctx context.Context, parent string) error {
+	return s.onParentStopped(ctx, parent, nil)
+}
+
+func (s *subagentService) onParentStopped(ctx context.Context, parent string, current func() bool) error {
+	unlock := s.lock(parent)
+	if current != nil && !current() {
+		unlock()
+		return nil
+	}
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), defaultLifecycleTimeout)
 	defer cancel()
-	unlock := s.lock(parent)
 	if err := s.interruptNative(ctx, parent, ""); err != nil {
 		unlock()
 		return err
@@ -141,24 +166,13 @@ func (s *subagentService) OnParentStopped(ctx context.Context, parent string) er
 		unlock()
 		return err
 	}
-	wakes, err := s.parentWakes(ctx, parent)
-	if err != nil {
-		unlock()
-		return err
-	}
-	err = s.dispose(ctx, store.SubagentDisposeFilter{ParentSessionID: parent})
-	if err == nil {
-		for i := range rows {
-			row := &rows[i]
-			if row.Origin == store.SubagentOriginDelegated && !store.IsSubagentStatusTerminal(row.Status) {
-				err = errors.Join(err, s.finalizeCanceled(ctx, row))
-			}
+	// Catch reservations and wake claims that were in flight at stop commit.
+	err = s.suppressParentWakes(ctx, parent)
+	for i := range rows {
+		row := &rows[i]
+		if row.Origin == store.SubagentOriginDelegated && !store.IsSubagentStatusTerminal(row.Status) {
+			err = errors.Join(err, s.finalizeCanceled(ctx, row))
 		}
-	}
-	for _, wake := range wakes {
-		err = errors.Join(err, s.runtime.CancelWake(ctx, wake))
-		_, settleErr := s.settleWakeRows(ctx, wake.WakeMessageID, true)
-		err = errors.Join(err, settleErr)
 	}
 	unlock()
 	for i := range rows {

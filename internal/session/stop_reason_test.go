@@ -463,6 +463,146 @@ func (s *subagentChildSettledSpy) calls() []string {
 func TestStopSubagentSettlementFence(t *testing.T) {
 	t.Parallel()
 
+	t.Run("Should suppress wakes and stop the parent while a child finalizer holds its lock", func(t *testing.T) {
+		t.Parallel()
+		const id = "sub-stop-locked"
+		h, service, child := createLinkedSubagentChildForStop(t, id)
+		parent := child.Info().Lineage.ParentSessionID
+		unlock := sync.OnceFunc(service.lock(parent))
+		defer unlock()
+		ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+		defer cancel()
+		accepted := make(chan error, 1)
+		go func() { accepted <- h.manager.RequestStop(ctx, parent, CauseUserRequested) }()
+		select {
+		case err := <-accepted:
+			if err != nil {
+				t.Fatal(err)
+			}
+		case <-ctx.Done():
+			t.Fatal("parent waited for the subagent lock")
+		}
+		row, err := h.db.GetSubagent(ctx, h.workspaceID, id)
+		if err != nil || row.Delivery != store.SubagentDeliveryDisposed || store.IsSubagentStatusTerminal(row.Status) {
+			t.Fatalf("before unlock: delivery = %s, status = %s, error = %v", row.Delivery, row.Status, err)
+		}
+		if result, err := h.manager.AwaitStopped(ctx, parent); err != nil || !result.Verified {
+			t.Fatal(result, err)
+		}
+		unlock()
+		if err := h.manager.WaitForPromptDrains(ctx); err != nil {
+			t.Fatal(err)
+		}
+		row, err = h.db.GetSubagent(ctx, h.workspaceID, id)
+		if err != nil || row.Status != store.SubagentStatusCanceled {
+			t.Fatalf("after unlock: status = %s, error = %v", row.Status, err)
+		}
+	})
+
+	t.Run("Should leave a resumed parent's new delegation alone when old cleanup starts late", func(t *testing.T) {
+		t.Parallel()
+		h, service, child := createLinkedSubagentChildForStop(t, "sub-stop-old")
+		parent := child.Info().Lineage.ParentSessionID
+		tasks := make(chan func(), 1)
+		launch := service.launch
+		service.launch = func(task func()) { tasks <- task }
+		if err := h.manager.Stop(t.Context(), parent); err != nil {
+			t.Fatal(err)
+		}
+		service.launch = launch
+		cleanup := <-tasks
+		if _, err := h.manager.Resume(t.Context(), parent); err != nil {
+			t.Fatal(err)
+		}
+		row := store.SessionSubagent{
+			ID: "sub-stop-new", WorkspaceID: h.workspaceID, ParentSessionID: parent, ParentTurnID: "turn-new",
+			Origin: store.SubagentOriginDelegated, IdempotencyKey: "new", RequestFingerprint: "new",
+			Title: "New child", Depth: 1, WakePolicy: store.SubagentWakePolicyAlways,
+		}
+		if _, _, err := h.db.ReserveSubagent(t.Context(), &row); err != nil {
+			t.Fatal(err)
+		}
+		cleanup()
+		got, err := h.db.GetSubagent(t.Context(), h.workspaceID, row.ID)
+		if err != nil || got.Status != store.SubagentStatusQueued || got.Delivery == store.SubagentDeliveryDisposed {
+			t.Fatalf("new delegation: status = %s, delivery = %s, error = %v", got.Status, got.Delivery, err)
+		}
+	})
+
+	t.Run("Should refuse a bound child when stop commits during its create hook", func(t *testing.T) {
+		t.Parallel()
+		ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+		defer cancel()
+		entered, release := make(chan struct{}), make(chan struct{})
+		unblock := sync.OnceFunc(func() { close(release) })
+		defer unblock()
+		hooks := &recordingSessionSpawnHooks{
+			preCreatePatch: func(p hookspkg.SpawnPreCreatePayload) hookspkg.SpawnPreCreatePayload {
+				close(entered)
+				select {
+				case <-release:
+				case <-ctx.Done():
+				}
+				return p
+			},
+		}
+		h := newHostedMCPHarness(t, WithHookSet(HookSet{Spawn: hooks}))
+		parent := createSpawnParent(t, h, store.SessionPermissionPolicy{Tools: []string{testToolRead}},
+			store.SessionSpawnBudget{MaxChildren: 1, MaxDepth: 1})
+		result := make(chan error, 1)
+		go func() {
+			_, err := h.manager.Spawn(ctx, &SpawnOpts{
+				ParentSessionID: parent.ID, AgentName: "coder", TTL: time.Minute, AutoStopOnParent: true,
+				PermissionPolicy: store.SessionPermissionPolicy{Tools: []string{testToolRead}},
+			})
+			result <- err
+		}()
+		select {
+		case <-entered:
+		case err := <-result:
+			t.Fatalf("spawn did not reach pre-create: %v", err)
+		case <-ctx.Done():
+			t.Fatal(ctx.Err())
+		}
+		if err := h.manager.RequestStop(ctx, parent.ID, CauseUserRequested); err != nil {
+			t.Fatal(err)
+		}
+		unblock()
+		if err := <-result; !errors.Is(err, ErrSpawnValidation) {
+			t.Fatalf("spawn after stop commit = %v", err)
+		}
+	})
+
+	t.Run("Should include a registered subagent before it has a roster link", func(t *testing.T) {
+		t.Parallel()
+		h := newHarness(t)
+		parent := createSession(t, h)
+		child, err := h.manager.Create(t.Context(), &CreateOpts{
+			AgentName: "coder", Workspace: h.workspaceID, Name: "Unlinked", Type: SessionTypeSpawned,
+			Lineage: &store.SessionLineage{
+				Kind: store.LineageKindSpawn, SpawnRole: store.SubagentSpawnRole, AutoStopOnParent: true,
+				ParentSessionID: parent.ID, RootSessionID: parent.ID, SpawnDepth: 1,
+			},
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		h.manager.SetSubagentService(&subagentChildSettledSpy{})
+		h.manager.SetSpawnStopHandler(func(ctx context.Context, _, target *Info) error {
+			_, err := h.manager.StopIfParentStopped(ctx, target.ID, "parent_stopped", nil)
+			return err
+		})
+		if err := h.manager.RequestStop(t.Context(), parent.ID, CauseUserRequested); err != nil {
+			t.Fatal(err)
+		}
+		if err := h.manager.WaitForPromptDrains(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+		if child.currentState() != StateStopped {
+			t.Fatal("registered subagent escaped the parent stop")
+		}
+	})
+
 	t.Run("Should preserve delegates when an operator joins a shutdown", func(t *testing.T) {
 		t.Parallel()
 		h := newHarness(t)
