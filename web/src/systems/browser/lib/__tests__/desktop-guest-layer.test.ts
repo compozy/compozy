@@ -97,9 +97,12 @@ it("blocks native input while a prompt of the page covers it", () => {
   expect(acceptsDesktopInput(tab, true)).toBe(true);
   // A click on the sign-in form must not reach the webview below it.
   expect(acceptsDesktopInput({ ...tab, pending_dialog: promptFixtures.auth }, true)).toBe(false);
-  expect(
-    acceptsDesktopInput({ ...tab, pending_file_choosers: [promptFixtures.chooser] }, true)
-  ).toBe(false);
+  const choosing = { ...tab, pending_file_choosers: [promptFixtures.chooser] };
+  expect(acceptsDesktopInput(choosing, true)).toBe(false);
+  // The window shows no prompt on a vault page or during a pick, so the page keeps its input.
+  expect(acceptsDesktopInput({ ...choosing, vault_tainted: true }, true)).toBe(true);
+  const picking = { ...choosing, control: { ...choosing.control, annotating: true } };
+  expect(acceptsDesktopInput(picking, true, "annotation-1")).toBe(true);
 });
 
 it("removes focus and blocks native input during the agent turn without replacing the guest", async () => {
