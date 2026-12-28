@@ -193,6 +193,30 @@ func TestBootRuntimeProfileReportsGlobalFallback(t *testing.T) {
 		}
 	})
 
+	t.Run("Should keep boot available when a remembered profile layer is invalid", func(t *testing.T) {
+		t.Parallel()
+		homePaths := testHomePaths(t)
+		writeDaemonFile(
+			t,
+			filepath.Join(homePaths.ProfilesDir, "growth", compozyconfig.ConfigName),
+			"[agents.overrides\n",
+		)
+		cfg := compozyconfig.DefaultWithHome(homePaths)
+		fallback, err := applyBootRuntimeProfileWithLogger(
+			t.Context(), homePaths, staticBootProfileResolver("growth"), &cfg, nil,
+		)
+		if err != nil {
+			t.Fatalf("applyBootRuntimeProfileWithLogger() error = %v, want global fallback", err)
+		}
+		if !fallback || len(cfg.Agents.Overrides) != 0 {
+			t.Fatalf(
+				"boot profile fallback = %t, config overrides = %#v; want global-only",
+				fallback,
+				cfg.Agents.Overrides,
+			)
+		}
+	})
+
 	t.Run("Should report no fallback when the unresolved layer directory applies", func(t *testing.T) {
 		t.Parallel()
 		homePaths := testHomePaths(t)

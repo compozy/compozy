@@ -32,9 +32,20 @@ func (s *service) profileView(
 		return view, nil
 	}
 	if err := compozyconfig.ApplyProfileLayer(ctx, s.homePaths, layer.ProfileName, &view); err != nil {
+		if ctx != nil {
+			if ctxErr := ctx.Err(); ctxErr != nil {
+				return compozyconfig.Config{}, fmt.Errorf("settings: apply active profile: %w", ctxErr)
+			}
+		}
+		if s.bootProfile != nil && s.bootProfile.Fallback {
+			return compozyconfig.CloneConfig(base), nil
+		}
 		return compozyconfig.Config{}, fmt.Errorf("settings: apply active profile: %w", err)
 	}
 	if err := view.Validate(); err != nil {
+		if s.bootProfile != nil && s.bootProfile.Fallback {
+			return compozyconfig.CloneConfig(base), nil
+		}
 		return compozyconfig.Config{}, fmt.Errorf("settings: validate active profile config: %w", err)
 	}
 	return view, nil

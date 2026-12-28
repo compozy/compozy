@@ -225,9 +225,20 @@ func applyBootRuntimeProfileWithLogger(
 				return true, nil
 			}
 		} else if layer.ProfileName != "" {
-			result, err := compozyconfig.ApplyProfileLayerWithPresence(ctx, homePaths, layer.ProfileName, cfg)
+			resolved := compozyconfig.CloneConfig(cfg)
+			result, err := compozyconfig.ApplyProfileLayerWithPresence(ctx, homePaths, layer.ProfileName, &resolved)
 			if err != nil {
-				return false, fmt.Errorf("daemon: load active profile at boot: %w", err)
+				if ctxErr := ctx.Err(); ctxErr != nil {
+					return false, ctxErr
+				}
+				warnUnresolvedBootProfile(
+					ctx,
+					logger,
+					layer,
+					"the profile's config layer could not be read or parsed; the boot continues with the global layer",
+				)
+				redact.SnapshotEnabled(cfg.Redact.Enabled)
+				return true, nil
 			}
 			if !result.Present {
 				// The profile's directory disappeared between the resolution and the read,
@@ -243,9 +254,17 @@ func applyBootRuntimeProfileWithLogger(
 				redact.SnapshotEnabled(cfg.Redact.Enabled)
 				return true, nil
 			}
-			if err := cfg.Validate(); err != nil {
-				return false, fmt.Errorf("daemon: validate active profile at boot: %w", err)
+			if err := resolved.Validate(); err != nil {
+				warnUnresolvedBootProfile(
+					ctx,
+					logger,
+					layer,
+					"the profile's config layer does not validate; the boot continues with the global layer",
+				)
+				redact.SnapshotEnabled(cfg.Redact.Enabled)
+				return true, nil
 			}
+			*cfg = resolved
 		}
 	}
 	redact.SnapshotEnabled(cfg.Redact.Enabled)

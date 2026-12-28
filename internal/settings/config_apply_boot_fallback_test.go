@@ -214,6 +214,39 @@ port = 9002
 	}
 }
 
+// Invariant: an invalid remembered profile cannot block global settings recovery, and its
+// layer becomes active again as soon as it validates. Owner: settings profile projection.
+func TestProfileReadKeepsGlobalFallbackUntilInvalidLayerRecovers(t *testing.T) {
+	t.Parallel()
+	homePaths := testHomePaths(t)
+	writeFile(t, homePaths.ConfigFile, baseSettingsConfig())
+	profilePath := filepath.Join(homePaths.ProfilesDir, "pv1", compozyconfig.ConfigName)
+	writeFile(t, profilePath, "[agents.overrides\n")
+	resolver := &activeProfileStub{}
+	resolver.setLayer(profilepkg.ActiveLayer{ProfileName: "pv1", ProfileID: "profile-one"})
+	service := testService(t, homePaths, Dependencies{
+		ActiveProfileResolver: resolver,
+		BootProfile:           loadBootProfileState(t, homePaths, true),
+	})
+
+	active, err := service.ActiveConfig(t.Context())
+	if err != nil {
+		t.Fatalf("ActiveConfig() error = %v, want global fallback while the layer is invalid", err)
+	}
+	if got, want := active.Defaults.Agent, "writer"; got != want {
+		t.Fatalf("ActiveConfig().Defaults.Agent = %q, want global fallback %q", got, want)
+	}
+
+	writeFile(t, profilePath, "[agents.overrides.librarian]\nmodel = \"PROFILE-MODEL\"\n")
+	active, err = service.ActiveConfig(t.Context())
+	if err != nil {
+		t.Fatalf("ActiveConfig() error = %v, want recovered profile layer", err)
+	}
+	if got := active.Agents.Overrides["librarian"].Model; got != "PROFILE-MODEL" {
+		t.Fatalf("recovered profile model = %q, want PROFILE-MODEL", got)
+	}
+}
+
 // Invariant: settings initialization records the exact config snapshot applied by the daemon
 // as reconciled, while newer on-disk edits remain desired and pending. Owner: Settings boot
 // state; canonical suite: config_apply_boot_fallback_test.go.
