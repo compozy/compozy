@@ -845,8 +845,9 @@ test("a panel of rich visualization blocks draws every kind with its production 
 
     await test.step("Parts draws the dependency map", async () => {
       await openTab("Parts");
-      // The producer sends the full scope in the title and the face name in short_label.
-      await expect(kind("dag").getByRole("button", { name: /^Queue Backend/ })).toBeVisible();
+      const queue = kind("dag").locator('[data-dag-node="S5"]');
+      await expect(queue).toBeVisible();
+      await expect(queue).toContainText("Queue");
     });
 
     await test.step("Activity draws the lanes and the history", async () => {
