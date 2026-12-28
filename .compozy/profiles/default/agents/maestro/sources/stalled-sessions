@@ -1,15 +1,19 @@
 #!/usr/bin/env python3
-"""Session Supervisor check-in source: stalled sessions in the orchestrator's tree.
+"""Maestro check-in source: stalled sessions in its own tree.
 
 Walks `compozy session list --parent <root>` recursively and emits only
 sessions that look stalled, judged from the daemon's own badge and
 supervision work signals:
 
 - badge hung, unhealthy, needs-attention, waiting-for-auth, or failed
-  (an unseen terminal failure); or
+  (an unseen terminal failure);
+- a session that a daemon restart stopped; or
 - an active session whose turn settled (badge idle, done, or waiting) with no
   armed work signal: no monitor, child, scheduled wait, pending reply, held
-  permission, running tool, task lease, or Loop run.
+  permission, running tool, task lease, or Loop run. It must stay so for
+  `settled_minutes`, because a child that ends its turn already wakes Maestro.
+
+Sessions that did not move for `max_age_hours` are history, not a stall.
 
 Sessions waiting for operator input (badge waiting-for-input) are left alone.
 The key is `<session-id>@<updated_at>`: an item stays while its stall lasts
@@ -18,6 +22,7 @@ Read-only.
 Contract: CompozyOS check-in source v1 (JSON on stdin, {"items": [...]} on stdout).
 """
 
+import datetime as dt
 import json
 import os
 import subprocess
@@ -26,6 +31,8 @@ import sys
 DEFAULT_ROOT_AGENT = "maestro"
 ALWAYS_STALLED = {"hung", "unhealthy", "needs-attention", "waiting-for-auth", "failed"}
 SETTLED = {"idle", "done", "waiting"}
+SETTLED_UNARMED = "settled, nothing armed"
+INTERRUPTED = "interrupted by a daemon restart"
 ARMED = {
     "active_monitor",
     "active_child",
@@ -63,13 +70,23 @@ def armed_signals(session):
     return sorted({s.get("kind") for s in sources if s.get("state") == "present"} & ARMED)
 
 
+def idle_time(session, now):
+    try:
+        moved = dt.datetime.fromisoformat((session.get("updated_at") or "").replace("Z", "+00:00"))
+    except ValueError:
+        return dt.timedelta(0)
+    return now - moved
+
+
 def stall_reason(session):
     """Stable stall class: a badge flip such as done -> idle is not a new stall."""
     badge = session.get("badge") or ""
     if badge in ALWAYS_STALLED:
         return badge
+    if session.get("state") == "stopped" and session.get("stop_reason") == "shutdown":
+        return INTERRUPTED
     if session.get("state") == "active" and badge in SETTLED and not armed_signals(session):
-        return "settled, nothing armed"
+        return SETTLED_UNARMED
     return ""
 
 
@@ -96,6 +113,9 @@ def main():
     extra = [f"{home}/.compozy/bin", "/opt/homebrew/bin", "/usr/local/bin"]
     os.environ["PATH"] = os.pathsep.join([os.environ.get("PATH", "")] + extra)
 
+    now = dt.datetime.now(dt.timezone.utc)
+    settled = dt.timedelta(minutes=int(params.get("settled_minutes", 45)))
+    max_age = dt.timedelta(hours=int(params.get("max_age_hours", 48)))
     root = params.get("root") or resolve_main(params.get("root_agent") or DEFAULT_ROOT_AGENT)
     stalled, seen, queue = [], {root}, [root]
     while queue:
@@ -105,8 +125,10 @@ def main():
                 continue
             seen.add(sid)
             queue.append(sid)
-            reason = stall_reason(session)
-            if reason:
+            reason, idle = stall_reason(session), idle_time(session, now)
+            if reason == SETTLED_UNARMED and idle < settled:
+                continue
+            if reason and idle <= max_age:
                 stalled.append((session, reason))
 
     # Newest first: a settled session the model already judged finished keeps
