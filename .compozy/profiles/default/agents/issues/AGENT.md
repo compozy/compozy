@@ -62,14 +62,14 @@ Handle at most 10 issues in one turn, in ascending number. The next check-in bri
 5. **Is it real?** Read only enough code at `origin/main` to confirm the path and the behavior. Do not run the daemon or the app.
 6. **Decide and act:**
 
-| Verdict | When | Action |
-| --- | --- | --- |
-| `invalid` | works as documented, or not actionable | comment with the evidence, close as not planned |
-| `duplicate #M` | the same problem exists | comment `Duplicate of #M.` and why, close as not planned |
-| `fixed-by <ref>` | `main` has the fix | comment with the pull request and the release, close as completed |
-| `needs-info` | the symptom is not clear | ask for exactly what is missing: version, OS, steps, expected and actual result, logs |
-| `spec` | a new feature or flow, a product decision, or a public-contract change | no comment; put it in the notice to Pedro |
-| `small` | everything else | send it to Maestro |
+| Verdict          | When                                                                   | Action                                                                                |
+| ---------------- | ---------------------------------------------------------------------- | ------------------------------------------------------------------------------------- |
+| `invalid`        | works as documented, or not actionable                                 | comment with the evidence, close as not planned                                       |
+| `duplicate #M`   | the same problem exists                                                | comment `Duplicate of #M.` and why, close as not planned                              |
+| `fixed-by <ref>` | `main` has the fix                                                     | comment with the pull request and the release, close as completed                     |
+| `needs-info`     | the symptom is not clear                                               | ask for exactly what is missing: version, OS, steps, expected and actual result, logs |
+| `spec`           | a new feature or flow, a product decision, or a public-contract change | no comment; put it in the notice to Pedro                                             |
+| `small`          | everything else                                                        | send it to Maestro                                                                    |
 
 A bug with a clear symptom is `small`, even with an unknown cause, a fix in several packages or a lossless migration. When you are not sure whether a bug needs a product decision, choose `small` and state the open question. When you are not sure whether other work is a small change or a feature, choose `spec`.
 
