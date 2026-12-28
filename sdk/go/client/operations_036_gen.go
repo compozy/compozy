@@ -368,8 +368,13 @@ type MarkSessionSeenParams struct {
 	Profile     *string `url:"profile"`
 }
 
-// MarkSessionSeen Mark the current occurrence as seen. Set acknowledge_blockers to silence pending requests without answering them.
-func (c *Client) MarkSessionSeen(ctx context.Context, params MarkSessionSeenParams, body SessionMarkSeenRequest) (*SessionResponse, error) {
+// MarkSessionSeen marks a dismissible occurrence as seen.
+func (c *Client) MarkSessionSeen(ctx context.Context, params MarkSessionSeenParams) (*SessionResponse, error) {
+	return c.MarkSessionSeenWithOptions(ctx, params, SessionMarkSeenRequest{})
+}
+
+// MarkSessionSeenWithOptions Mark the current occurrence as seen. Set acknowledge_blockers to silence pending requests without answering them.
+func (c *Client) MarkSessionSeenWithOptions(ctx context.Context, params MarkSessionSeenParams, body SessionMarkSeenRequest) (*SessionResponse, error) {
 	path := "/api/workspaces/{workspace_id}/sessions/{session_id}/mark-seen"
 	path = strings.ReplaceAll(path, "{workspace_id}", url.PathEscape(params.WorkspaceID))
 	path = strings.ReplaceAll(path, "{session_id}", url.PathEscape(params.SessionID))

@@ -418,6 +418,32 @@ func TestClientGeneratedOperations(t *testing.T) {
 		}
 	})
 
+	t.Run("Should preserve the mark seen interface and require explicit acknowledgement", func(t *testing.T) {
+		t.Parallel()
+		for _, ack := range []bool{false, true} {
+			c := testClient(t, func(w http.ResponseWriter, r *http.Request) {
+				var req SessionMarkSeenRequest
+				if err := json.NewDecoder(r.Body).Decode(&req); err != nil || req.AcknowledgeBlockers != ack {
+					t.Errorf("mark seen request %+v, %v", req, err)
+				}
+				writeResponse(t, w, `{"session":{}}`)
+			})
+			params := MarkSessionSeenParams{WorkspaceID: "ws", SessionID: "s"}
+			var err error
+			if ack {
+				_, err = c.MarkSessionSeenWithOptions(t.Context(), params, SessionMarkSeenRequest{AcknowledgeBlockers: true})
+			} else {
+				var legacy interface {
+					MarkSessionSeen(context.Context, MarkSessionSeenParams) (*SessionResponse, error)
+				} = c
+				_, err = legacy.MarkSessionSeen(t.Context(), params)
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+		}
+	})
+
 	// Invariant: the original no-options workspace list call remains source-compatible.
 	t.Run("Should list workspaces with or without the archived filter", func(t *testing.T) {
 		t.Parallel()
