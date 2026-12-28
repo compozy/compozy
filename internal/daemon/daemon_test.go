@@ -7410,8 +7410,11 @@ args = ["-c", "printf '{}'"]
 		_, err = consent.ApproveProjectDeclaration(operator, resolved.ID, "default", item.ID, "stale")
 		requireCode(err, "project_declaration_changed")
 		approved, err := consent.ApproveProjectDeclaration(operator, resolved.ID, "default", item.ID, item.Digest)
-		if err != nil || approved.State != "approved" || approved.ApprovedAt.IsZero() || !active(item.Name) {
+		if err != nil || approved.State != "approved" || approved.ApprovedAt.IsZero() {
 			t.Fatalf("approved = %v, %v", approved, err)
+		}
+		if !active(item.Name) {
+			t.Fatalf("hook %q is missing from the runtime catalog after approval", item.Name)
 		}
 		_, err = consent.RevokeProjectDeclaration(ctx, resolved.ID, "default", item.ID)
 		requireCode(err, "project_declaration_operator_only")

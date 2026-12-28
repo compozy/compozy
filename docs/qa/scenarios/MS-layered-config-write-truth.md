@@ -90,7 +90,7 @@ Set `http.enabled` to `true` and restart. Verify the configured HTTP port and th
 6. Dismiss the notice. Reopen the project and reorder declarations. Expect no repeat.
 7. Change one command. Follow **Review changes** to **Settings → General → Project approvals**. Check every source and exact change.
 8. Change the command again before approval. Expect HTTP 409 with `project_declaration_changed` and the refreshed command.
-9. Open **Settings → Hooks**. Use the keyboard to allow one hook. Verify its next event without a restart.
+9. Open **Settings → Hooks**. Use the keyboard to allow one hook. After approval succeeds, trigger its event once. Verify that the hook runs.
 10. Select **Revoke** in General. Verify that the next event skips that hook.
 11. From an agent session, try both mutations through the CLI and HTTP. Expect `project_declaration_operator_only`.
 12. As operator, use `compozy workspace approvals allow <id>` and `compozy workspace approvals revoke <id>`. Verify each state immediately.
