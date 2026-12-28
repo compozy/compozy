@@ -283,6 +283,7 @@ test.describe("Agent work beside the operator", () => {
   let agents: BrowserAgent[] = [];
 
   // The first page of a run also starts Chromium.
+  // oxlint-disable-next-line landmines/no-flake-masking -- each test launches the packaged desktop through a test-scoped fixture, and the first page also starts Chromium.
   test.describe.configure({ timeout: 240_000 });
   test.beforeEach(async () => {
     agents = [];
@@ -419,6 +420,7 @@ test.describe("A page that the app hosts", () => {
   let site: BrowserTestSite;
   let agents: BrowserAgent[] = [];
 
+  // oxlint-disable-next-line landmines/no-flake-masking -- each test launches the packaged desktop through a test-scoped fixture, and the first page also starts Chromium.
   test.describe.configure({ timeout: 240_000 });
   test.beforeEach(async () => {
     agents = [];
@@ -745,6 +747,7 @@ test.describe("A page that the app hosts", () => {
         const pageHasKeys = () => guest.focusedFrame !== null;
         const keysGoTo = async (target: "page" | "shell") => {
           const start = performance.now();
+          // oxlint-disable-next-line landmines/no-unsignaled-poll -- Electron emits no event when focusedFrame changes, and the loop measures the keyboard hand-off latency.
           while (pageHasKeys() !== (target === "page")) {
             if (performance.now() - start > 5000)
               throw new Error(`The keyboard did not go to the ${target}.`);

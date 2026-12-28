@@ -425,6 +425,7 @@ async function seedRuntimeUpdateCache(home: string): Promise<void> {
 async function waitForUpdateOperation(home: string): Promise<void> {
   const operationPath = join(home, "update-operation.json");
   const deadline = Date.now() + 5_000;
+  // oxlint-disable-next-line landmines/no-unsignaled-poll -- the separate runtime-update process writes this file and emits no event the test can await.
   while (Date.now() < deadline) {
     try {
       await stat(operationPath);
@@ -2475,6 +2476,7 @@ test("E2E-034: packaged windows enforce security boundaries and intentional debu
       })
       .toBe(production.child.pid);
     const probeDeadline = Date.now() + 1_000;
+    // oxlint-disable-next-line landmines/no-unsignaled-poll -- this proves an absence: the endpoint must stay closed for the whole window, so no event can end the wait.
     while (Date.now() < probeDeadline) {
       try {
         await fetch(`http://127.0.0.1:${debugPort}/json/version`, {
@@ -2781,6 +2783,7 @@ test("E2E-030: a plain browser explains global hotkeys while keeping the in-app 
 test("@nightly Should bound catalog requests during sixty minutes of native desktop uptime", async ({
   launchDesktop,
 }, testInfo) => {
+  // oxlint-disable-next-line landmines/no-flake-masking -- this @nightly test measures sixty minutes of uptime by contract; the budget is the measured window plus setup.
   test.setTimeout(90 * 60_000);
   let ownedDesktop: DesktopInstance | undefined;
   let ownedProduct: Page | undefined;
@@ -2966,11 +2969,13 @@ test("@nightly Should bound catalog requests during sixty minutes of native desk
     });
     await expect.poll(() => product.evaluate(() => document.hasFocus())).toBe(true);
     // Initial navigation/seed reconciliation is outside the steady-state budget.
+    // oxlint-disable-next-line landmines/no-fixed-sleep -- this sleep excludes startup traffic from the measurement; it does not wait for a state, so a slow runner cannot fail it.
     await product.waitForTimeout(10_000);
     product.on("request", onRequest);
     began = performance.now();
     measured = true;
     stage = "measurement";
+    // oxlint-disable-next-line landmines/no-unsignaled-poll -- the loop runs for a fixed sixty-minute measurement window by contract; it does not wait for a state.
     while (performance.now() - began < 3_600_000) {
       const native = await window.evaluate(nativeWindow => ({
         visible: nativeWindow.isVisible(),
@@ -2991,6 +2996,7 @@ test("@nightly Should bound catalog requests during sixty minutes of native desk
       expect(violations).toEqual([]);
       // Public lifecycle changes keep delivering real catalog wakes throughout.
       await createStoppedSession(`catalog-churn-${churn++}`);
+      // oxlint-disable-next-line landmines/no-fixed-sleep -- this paces one churn step per ten seconds over the measured window; it does not wait for a state.
       await product.waitForTimeout(
         Math.min(10_000, Math.max(0, 3_600_000 - (performance.now() - began)))
       );

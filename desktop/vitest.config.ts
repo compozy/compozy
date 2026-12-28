@@ -9,6 +9,7 @@ export default defineConfig({
     pool: "forks",
     // Windows control-server tests spawn powershell.exe to verify real directory and named-pipe ACLs;
     // cold .NET/AMSI startup on CI runners can exceed Vitest's default 5s timeout.
+    // oxlint-disable-next-line landmines/no-flake-masking -- the cold powershell.exe start above is real work, not a flake.
     testTimeout: 20_000,
     coverage: {
       enabled: true,

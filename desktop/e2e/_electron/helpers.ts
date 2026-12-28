@@ -104,6 +104,7 @@ export async function attachAppExit(
   // macOS writes the report some seconds after the process ends.
   const deadline = Date.now() + 15_000;
   let reports = await crashReports(executablePath, launchedAt);
+  // oxlint-disable-next-line landmines/no-unsignaled-poll -- macOS ReportCrash writes the report later and announces nothing; this only collects diagnostics after a failure.
   while (reports.length === 0 && Date.now() < deadline) {
     await new Promise(resolveDelay => setTimeout(resolveDelay, 500));
     reports = await crashReports(executablePath, launchedAt);

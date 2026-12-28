@@ -248,6 +248,7 @@ function processIsAlive(pid: number): boolean {
 
 async function waitForProcessExit(pid: number): Promise<void> {
   const deadline = Date.now() + 5_000;
+  // oxlint-disable-next-line landmines/no-unsignaled-poll -- this pid belongs to a process the test did not spawn, so no exit event exists; kill(pid, 0) is the only probe.
   while (Date.now() < deadline) {
     if (!processIsAlive(pid)) return;
     await new Promise(resolveDelay => setTimeout(resolveDelay, 50));
@@ -257,6 +258,7 @@ async function waitForProcessExit(pid: number): Promise<void> {
 
 async function waitForPathRemoval(path: string): Promise<void> {
   const deadline = Date.now() + 5_000;
+  // oxlint-disable-next-line landmines/no-unsignaled-poll -- another process removes this socket file; fs.watch does not report removals reliably on every platform.
   while (Date.now() < deadline) {
     try {
       await access(path);
@@ -427,6 +429,7 @@ export const test = base.extend<DesktopFixtures>({
         async product() {
           try {
             const deadline = Date.now() + 20_000;
+            // oxlint-disable-next-line landmines/no-unsignaled-poll -- a crashed renderer stays in app.windows() without a new window event, so the loop rechecks each live window.
             while (Date.now() < deadline) {
               for (const candidate of app.windows().toReversed()) {
                 if (

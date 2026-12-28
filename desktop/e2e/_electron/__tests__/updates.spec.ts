@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto";
+import { once } from "node:events";
 import { createServer, type Server } from "node:http";
 import {
   access,
@@ -302,17 +303,9 @@ async function readAppRecord(home: string): Promise<Record<string, unknown>> {
   return JSON.parse(await readFile(join(home, "app.json"), "utf8")) as Record<string, unknown>;
 }
 
-async function removeDirectoryWithin(path: string, timeoutMs: number): Promise<void> {
-  const deadline = Date.now() + timeoutMs;
-  for (;;) {
-    try {
-      await rm(path, { recursive: true, force: true });
-      return;
-    } catch (error) {
-      if (Date.now() >= deadline) throw error;
-      await new Promise(resolveDelay => setTimeout(resolveDelay, 250));
-    }
-  }
+/** Windows can keep installer files locked after the uninstaller exits; `rm` retries those errors. */
+async function removeLockedDirectory(path: string): Promise<void> {
+  await rm(path, { recursive: true, force: true, maxRetries: 10, retryDelay: 250 });
 }
 
 async function stopWindowsProcessesIn(directory: string): Promise<void> {
@@ -422,11 +415,13 @@ async function history(home: string): Promise<readonly Record<string, unknown>[]
 }
 
 async function waitForShellExit(desktop: DesktopInstance): Promise<void> {
-  const deadline = Date.now() + 60_000;
-  while (Date.now() < deadline) {
-    if (desktop.shellProcess.exitCode !== null) return;
-    await new Promise(resolveDelay => setTimeout(resolveDelay, 100));
+  const shell = desktop.shellProcess;
+  if (shell.exitCode === null && shell.signalCode === null) {
+    await once(shell, "exit", { signal: AbortSignal.timeout(60_000) }).catch((error: unknown) => {
+      if (!(error instanceof Error && error.name === "AbortError")) throw error;
+    });
   }
+  if (shell.exitCode !== null) return;
   const [operationState, desktopLog, bootstrapLog] = await Promise.all([
     readDiagnosticFile(join(desktop.home, "update-operation.json")),
     readDiagnosticFile(join(desktop.home, "logs", "desktop.log")),
@@ -780,6 +775,7 @@ test("Windows desktop: signed NSIS install, authenticated control, update and un
   launchDesktop,
 }) => {
   test.skip(process.platform !== "win32", "Native Windows installer contract");
+  // oxlint-disable-next-line landmines/no-flake-masking -- this one test runs a signed install, an update and an uninstall of the real NSIS package in sequence.
   test.setTimeout(300_000);
   const fixture = await updateFixture();
   if (!fixture.baseline_installer) throw new Error("The Windows installer fixture is missing.");
@@ -869,7 +865,7 @@ test("Windows desktop: signed NSIS install, authenticated control, update and un
     () => stopWindowsProcessesIn(installation),
     () => feed.close(),
     () => clearCache?.(),
-    () => removeDirectoryWithin(root, 15_000),
+    () => removeLockedDirectory(root),
   ]) {
     try {
       await cleanup();

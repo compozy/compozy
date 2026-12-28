@@ -729,6 +729,7 @@ describe("app update consumer", () => {
         .poll(() => errors.map(error => error.message))
         .toEqual(["transient acquire failure", "download unavailable"]);
       // Further polls must not reinstall the journaled failure.
+      // oxlint-disable-next-line landmines/no-fixed-sleep -- this proves an absence over several 20 ms polls; a slow runner only shortens the window and cannot fail it.
       await new Promise(resolve => setTimeout(resolve, 80));
       expect(acquisitions).toBe(2);
       expect(downloads).toBe(1);
@@ -762,6 +763,7 @@ describe("app update consumer", () => {
       watcher.start();
       await expect.poll(() => observedRevisions).toEqual([null]);
       // While idle with fs.watch active, no redundant callbacks fire over 100ms.
+      // oxlint-disable-next-line landmines/no-fixed-sleep -- this proves an absence: no callback may fire in the window, so no event can end the wait.
       await new Promise(resolve => setTimeout(resolve, 100));
       expect(observedRevisions).toEqual([null]);
 

@@ -43,6 +43,7 @@ const repositoryRoot = resolve(fileURLToPath(new URL(".", import.meta.url)), "..
 let site: BrowserTestSite;
 let agents: BrowserAgent[] = [];
 
+// oxlint-disable-next-line landmines/no-flake-masking -- each test launches the packaged desktop through a test-scoped fixture, and the first page also starts Chromium.
 test.describe.configure({ timeout: 240_000 });
 test.beforeEach(async () => {
   agents = [];
