@@ -9,6 +9,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/compozy/compozy/internal/store"
 	sdk "github.com/compozy/compozy/sdk/go"
 	"github.com/compozy/compozy/sdk/go/contracts"
 )
@@ -38,7 +39,12 @@ func (h *testHost) Request(_ context.Context, method sdk.HostAPIMethod, params, 
 		if h.failAnnotate {
 			return errAnnotationUnavailable
 		}
-		h.annotation = params.(contracts.SessionsAnnotateParams).Annotation
+		payload := params.(contracts.SessionsAnnotateParams).Annotation
+		annotation := store.SessionAnnotation(*payload)
+		if err := annotation.Validate(); err != nil {
+			return err
+		}
+		h.annotation = payload
 		h.annotations++
 	default:
 		return errors.New("source unavailable")
@@ -68,7 +74,7 @@ func TestSpecCycleAttach(t *testing.T) {
 			t.Fatal(err)
 		}
 		again, err := p.attach(t.Context(), host, workspace, "sess-one", "invocation", dir)
-		if err != nil || first != again || host.annotations != 1 || host.annotation.Kind != conductorRole {
+		if err != nil || first != again || host.annotations != 1 || host.annotation.Kind != leadKind {
 			t.Fatalf("repeated attachment = %+v, annotation = %+v, error = %v", again, host.annotation, err)
 		}
 		reopened := &provider{dataRoot: p.dataRoot, profile: p.profile}

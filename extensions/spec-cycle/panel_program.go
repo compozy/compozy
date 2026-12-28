@@ -29,7 +29,7 @@ type panelView struct {
 func (p *provider) openPanel(ctx context.Context, req sdk.PanelOpenRequest) (contracts.Panel, error) {
 	session := req.Session
 	if session.ID == "" || session.Workspace == "" || session.ProfileID != p.profile ||
-		session.Annotation.Namespace != Name || session.Annotation.Kind != conductorRole {
+		session.Annotation.Namespace != Name || session.Annotation.Kind != leadKind {
 		return contracts.Panel{}, sdk.NewInvalidParamsError("A spec conductor session is required", nil)
 	}
 	locale := panelLanguage(req.Locale())

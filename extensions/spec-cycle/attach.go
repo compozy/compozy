@@ -48,12 +48,12 @@ func (p *provider) attach(
 	if err := host.Request(ctx, sdk.HostAPIMethodSessionsStatus, target, &status); err != nil {
 		return attachment{}, fmt.Errorf("read session status for attachment: %w", err)
 	}
-	role := map[string]string{
-		"spec_conductor":   conductorRole,
+	kind := map[string]string{
+		"spec_conductor":   leadKind,
 		"code_implementer": builderRole,
 		"reviewer":         reviewerRole,
 	}[status.Agent]
-	if role == "" {
+	if kind == "" {
 		return attachment{}, sdk.NewInvalidParamsError("A spec-cycle agent session is required", nil)
 	}
 
@@ -65,7 +65,7 @@ func (p *provider) attach(
 	if err != nil {
 		return attachment{}, err
 	}
-	if existing != nil && existing.Kind != role {
+	if existing != nil && existing.Kind != kind {
 		return attachment{}, sdk.NewInvalidParamsError("The session already has a different spec-cycle role", nil)
 	}
 	if err := p.saveAttachment(ctx, binding); err != nil {
@@ -77,7 +77,9 @@ func (p *provider) attach(
 	}
 	params := contracts.SessionsAnnotateParams{
 		InvocationID: invocation,
-		Annotation:   &contracts.SessionAnnotationPayload{Namespace: Name, Key: session, Kind: role},
+		Annotation: &contracts.SessionAnnotationPayload{
+			Namespace: Name, Key: session, Kind: kind, Name: status.Agent,
+		},
 	}
 	if err := host.Request(
 		ctx,

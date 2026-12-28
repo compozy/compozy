@@ -188,9 +188,9 @@ guide, **Session Panels**, has one example for each block.
 
 The bundled `spec-cycle` extension contributes the experimental panel
 `ext.spec-cycle.spec-cycle`, titled **Spec Cycle**. It activates on a session
-with the annotation namespace `spec-cycle` and kind `conductor`.
+with the annotation namespace `spec-cycle` and kind `lead`.
 
-- `ext__spec_cycle__attach` takes `{"spec_dir":"<absolute spec directory>"}`. The spec directory must exist inside the workspace root. A `spec_conductor`, `code_implementer` or `reviewer` session calls it for its own session only. The tool annotates the caller with the kind `conductor`, `implementer` or `reviewer`. It stores the spec directory for every role. Repeating the call is safe. If the session attaches to another spec directory, the last attach replaces its previous binding.
+- `ext__spec_cycle__attach` takes `{"spec_dir":"<absolute spec directory>"}`. The spec directory must exist inside the workspace root. A `spec_conductor`, `code_implementer` or `reviewer` session calls it for its own session only. The tool annotates the caller with the kind `lead`, `implementer` or `reviewer`, in that order. The conductor keeps the CompozyOS early-stop alert. The conductor supervises the other two. It stores the spec directory for every role. Repeating the call is safe. If the session attaches to another spec directory, the last attach replaces its previous binding.
 - `ext__spec_cycle__panel_read` is the read-only panel source. It takes `session_id`, optional `tab`, `after` and `limit` (0 to 200). The session must be an attached conductor. `tab` is `overview`, `parts`, `activity`, `integration`, `review` or `delivery`. The live panel and headless Activity reads start with the newest window in chronological order. When `more` is true, pass the first entry's numeric `id` as `after` to read the preceding window in the same run. A legacy `after` timestamp filters its request to activity after that Unix millisecond. An omitted limit defaults to 60 entries in the source tool. The window contains at most 120 entries and may shrink to fit the response limit.
 - Prefer `compozy__session_panel_read` with the panel ID. It calls the source tool and adds the text rendering.
 

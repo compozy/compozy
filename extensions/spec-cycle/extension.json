@@ -34,7 +34,7 @@
                 "activation": {
                     "annotation": {
                         "namespace": "spec-cycle",
-                        "kinds": ["conductor"]
+                        "kinds": ["lead"]
                     }
                 },
                 "program": true,

@@ -326,7 +326,7 @@ func TestSpecCyclePanelRefresh(t *testing.T) {
 		host := &refreshHost{}
 		change := sdk.SessionChangedNotification{
 			WorkspaceID: binding.Workspace, SessionID: binding.Session,
-			Annotation: contracts.SessionAnnotationPayload{Namespace: Name, Kind: conductorRole},
+			Annotation: contracts.SessionAnnotationPayload{Namespace: Name, Kind: leadKind},
 		}
 		for _, lines := range []string{
 			"- Plan: proposed",
@@ -402,7 +402,7 @@ func TestSpecCyclePanelRefresh(t *testing.T) {
 		host := &refreshHost{}
 		change := sdk.SessionChangedNotification{
 			WorkspaceID: binding.Workspace, SessionID: binding.Session,
-			Annotation: contracts.SessionAnnotationPayload{Namespace: Name, Kind: conductorRole},
+			Annotation: contracts.SessionAnnotationPayload{Namespace: Name, Kind: leadKind},
 		}
 
 		writeCheckpoint(t, root, run)
