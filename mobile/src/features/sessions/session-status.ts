@@ -1,3 +1,4 @@
+import * as status from "@compozy/i18n/messages/session_status";
 import { resolveSessionTitle } from "@compozy/client-core";
 import type { Locale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/mobile_status";
@@ -70,10 +71,13 @@ const MONITORING: BadgeEntry = {
   word: m.mobile_status_monitoring,
 };
 
-type BadgeSource = Pick<SessionSummary, "badge"> & Partial<Pick<SessionSummary, "waiting_on">>;
+type BadgeSource = Pick<SessionSummary, "badge"> &
+  Partial<Pick<SessionSummary, "waiting_on" | "attention_acknowledged">>;
 
 /** A badge that this build does not know reads "Unknown". */
-function entryOf({ badge, waiting_on }: BadgeSource): BadgeEntry {
+function entryOf({ badge, waiting_on, attention_acknowledged }: BadgeSource): BadgeEntry {
+  if (attention_acknowledged)
+    return { state: quiet("delegated"), word: status.session_status_answer_pending };
   if (badge === "waiting" && waiting_on === "monitor") return MONITORING;
   return BADGES[badge] ?? BADGES.unknown;
 }

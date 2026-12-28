@@ -9,6 +9,8 @@ import { createFixtureDataSource } from "@/data/fixture-data-source";
 import { agentMessage, fixtureTranscript, textPart, userMessage } from "@/data/fixture-transcripts";
 import { diagnosticsText } from "@/features/diagnostics/last-error";
 
+import { SubagentsRow } from "../subagents-row";
+import type { SessionsApi } from "@/data/sessions";
 import { ComposerImageChip } from "../../composer/composer-image-chip";
 import { OutgoingMessage } from "../outgoing-message";
 import { transcriptRows, type TranscriptRow } from "../transcript-model";
@@ -43,6 +45,73 @@ function Parts(actions: Partial<TranscriptView>) {
 
 beforeEach(() => jest.useFakeTimers());
 afterEach(() => jest.useRealTimers());
+
+describe("Subagent attention", () => {
+  const parent = { computerId: "computer", workspaceId: "workspace", sessionId: "parent" };
+  const row = {
+    kind: "subagents" as const,
+    key: "group",
+    label: "Delegation",
+    live: true,
+    agents: [
+      {
+        delegated: true,
+        id: "sub",
+        title: "Review changes",
+        agentName: "Reviewer",
+        model: null,
+        state: null,
+        calls: [],
+      },
+    ],
+  };
+  function view(source: ReturnType<typeof createFixtureDataSource>, open: boolean) {
+    return (
+      <DataSourceProvider value={source}>
+        <SubagentsRow row={row} session={parent} isOpen={() => open} onToggle={jest.fn()} />
+      </DataSourceProvider>
+    );
+  }
+  it("Should read only an expanded delegation and acknowledge its child on the same computer", async () => {
+    const source = createFixtureDataSource();
+    const roster = jest.spyOn(source.sessions, "subagents").mockResolvedValue({
+      next_cursor: null,
+      subagents: [
+        {
+          origin: "delegated",
+          subagent_id: "sub",
+          parent_session_id: "parent",
+          child_session_id: "child",
+          attention_acknowledgeable: true,
+        },
+      ],
+    } as Awaited<ReturnType<SessionsApi["subagents"]>>);
+    const mark = jest.spyOn(source.sessions, "markSeen").mockResolvedValue(undefined);
+    await render(view(source, false));
+    expect(roster).not.toHaveBeenCalled();
+    await screen.rerender(view(source, true));
+    await screen.rerender(view(source, true));
+    expect(roster).toHaveBeenCalledTimes(1);
+    await userEvent.setup().press(screen.getByRole("button", { name: "Mark as seen" }));
+    expect(mark).toHaveBeenCalledWith(
+      { ...parent, sessionId: "child" },
+      { acknowledgeBlockers: true }
+    );
+  });
+  it("Should keep the transcript without retries when the computer does not permit the roster", async () => {
+    const source = createFixtureDataSource();
+    const roster = jest
+      .spyOn(source.sessions, "subagents")
+      .mockRejectedValue(
+        new ComputerApiError({ status: 403, code: "operation_not_allowed_for_device_kind" })
+      );
+    await render(view(source, true));
+    await screen.rerender(view(source, true));
+    expect(roster).toHaveBeenCalledTimes(1);
+    expect(screen.getByText("Review changes")).toBeOnTheScreen();
+    expect(screen.queryByRole("button", { name: "Mark as seen" })).toBeNull();
+  });
+});
 
 describe("a row of a live turn", () => {
   it("draws again only when its data changes", async () => {
