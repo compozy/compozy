@@ -13,6 +13,7 @@ import type { SessionAction, SessionMenuItem } from "./list/session-menu";
 const ACTION_SYMBOL: Record<SessionAction, MenuAction["image"]> = {
   open: "bubble.left",
   "mark-seen": "checkmark.circle",
+  "mark-family-seen": "checkmark.circle",
   rename: "pencil",
   labels: "tag",
   pin: "pin",

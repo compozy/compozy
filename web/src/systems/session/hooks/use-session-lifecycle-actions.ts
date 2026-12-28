@@ -223,6 +223,7 @@ export function useSessionLifecycleActions(
           const outcome = await stop.mutateAsync({
             ...withComputer(session),
             wait: true,
+            ...(trees ? { includeChildren: true } : {}),
             ...policy,
           });
           if (!outcome.verified || outcome.state !== "stopped") {
@@ -423,9 +424,13 @@ export function useSessionLifecycleActions(
         }
       },
       onStop: session =>
-        askForRow("stop", session, processes =>
+        askForRow("stop", session, (processes, _errors, trees) =>
           runOnRow("stop", session, () =>
-            stop.mutateAsync({ ...withComputer(session), ...(processes ? { processes } : {}) })
+            stop.mutateAsync({
+              ...withComputer(session),
+              ...(trees ? { includeChildren: true } : {}),
+              ...(processes ? { processes } : {}),
+            })
           )
         ),
       onArchive: session =>
@@ -446,6 +451,7 @@ export function useSessionLifecycleActions(
       onUnarchiveMany: (sessions, skipped) => actOnMany("unarchive", sessions, { skipped }),
       ...later.handlers,
       onMarkSeen: markSeen.onMarkSeen,
+      onMarkFamilySeen: markSeen.onMarkFamilySeen,
       ...menuBatch,
       onDeleteMany: (sessions, onSelectionChange, subagents) =>
         prepareDelete(sessions, true, onSelectionChange, subagents),

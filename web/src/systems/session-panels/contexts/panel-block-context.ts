@@ -1,10 +1,19 @@
 import { createContext, type ReactNode } from "react";
 
 import type { ProfileScopeParams } from "@/systems/profiles";
+import type { SessionPayload } from "@/systems/session/types";
 
 import type { RunPanelActionOptions } from "../hooks/use-panel-actions";
 import type { PanelActionStore } from "../stores/panel-action-store";
 import type { PanelAction, PanelBlock } from "../types";
+
+/** A member session that the view already has, or the id that the container must read. */
+export interface MemberSeenProps {
+  session?: SessionPayload;
+  id?: string;
+  /** Marks the session together with its children. */
+  family?: boolean;
+}
 
 /**
  * What a block renderer may reach in its host: the action runner and its state, the nested
@@ -30,6 +39,8 @@ export interface PanelBlockHost {
   onOpenSession?: (sessionId: string) => void;
   /** A member read may use all profiles, but the Swarm has one owner. `SwarmPanelScope` sets it. */
   memberReadScope?: { params: ProfileScopeParams; owner: string };
+  /** Mark as seen for one member. It writes to the daemon, so only `SwarmPanelScope` supplies it. */
+  renderMemberSeen?: (props: MemberSeenProps) => ReactNode;
   /**
    * Sends a program event (`range`, `filter`, `search`, `focus`, `replay`) under the drawn
    * revision. A handler the latest frame did not declare is dropped. Absent outside a live view.

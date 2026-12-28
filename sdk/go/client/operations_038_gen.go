@@ -11,6 +11,32 @@ import (
 	"strings"
 )
 
+// PauseLoopRunParams carries the path, query, and header parameters.
+type PauseLoopRunParams struct {
+	WorkspaceID string  `url:"workspace_id"`
+	RunID       string  `url:"run_id"`
+	Profile     *string `url:"profile"`
+}
+
+// PauseLoopRun Pause one Loop run
+func (c *Client) PauseLoopRun(ctx context.Context, params PauseLoopRunParams, body map[string]any) (*map[string]bool, error) {
+	path := "/api/workspaces/{workspace_id}/loop-runs/{run_id}/pause"
+	path = strings.ReplaceAll(path, "{workspace_id}", url.PathEscape(params.WorkspaceID))
+	path = strings.ReplaceAll(path, "{run_id}", url.PathEscape(params.RunID))
+	query := url.Values{}
+	if params.Profile != nil {
+		query.Set("profile", *params.Profile)
+	}
+	if len(query) > 0 {
+		path += "?" + query.Encode()
+	}
+	var out map[string]bool
+	if err := c.doContent(ctx, "POST", path, nil, body, &out, "", ""); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
 // PauseScheduler Pause scheduler dispatch and Loop execution claims
 func (c *Client) PauseScheduler(ctx context.Context, body SchedulerPauseRequest) (*SchedulerStatusResponse, error) {
 	path := "/api/scheduler/pause"
@@ -408,42 +434,4 @@ type PreviewSessionSearchParams struct {
 	From        *[]string `url:"from"`
 	Profile     *string   `url:"profile"`
 	AllProfiles *bool     `url:"all_profiles"`
-}
-
-// PreviewSessionSearch Read the messages around one search match and a window of the matches of its session
-func (c *Client) PreviewSessionSearch(ctx context.Context, params PreviewSessionSearchParams) (*SessionSearchPreviewResponse, error) {
-	path := "/api/sessions/search/preview"
-	query := url.Values{}
-	query.Set("session_id", params.SessionID)
-	if params.Sequence != nil {
-		query.Set("sequence", strconv.FormatInt(*params.Sequence, 10))
-	}
-	if params.Q != nil {
-		query.Set("q", *params.Q)
-	}
-	if params.From != nil {
-		for _, value := range *params.From {
-			query.Add("from", value)
-		}
-	}
-	if params.Profile != nil {
-		query.Set("profile", *params.Profile)
-	}
-	if params.AllProfiles != nil {
-		query.Set("all_profiles", strconv.FormatBool(*params.AllProfiles))
-	}
-	if len(query) > 0 {
-		path += "?" + query.Encode()
-	}
-	var out SessionSearchPreviewResponse
-	if err := c.doContent(ctx, "GET", path, nil, nil, &out, "", ""); err != nil {
-		return nil, err
-	}
-	return &out, nil
-}
-
-// PreviewWindowManagerCommandParams carries the path, query, and header parameters.
-type PreviewWindowManagerCommandParams struct {
-	WorkspaceID string  `url:"workspace_id"`
-	Profile     *string `url:"profile"`
 }

@@ -122,13 +122,21 @@ The first main must contribute no instance attention or `instance_summary` to th
 As the operator, mark a delivered failure as seen. Verify that the pending proposal and skill review remain open.
 A quiet check must preserve the last activity order and cursor.
 
+## Acknowledged occurrences
+
+1. Compare the badge, attention rank, navigator band, board, facets, summary, bell and phone before and after acknowledgement.
+2. Mark an always-on main as seen. Keep its proposal and review open. Check that the next failure restores attention.
+3. Mark a failed subagent as seen. Preserve its failure count. Remove `failed` from the parent’s `most_urgent`.
+4. Compare a seen stopped failure with stale permission counts across Go and SQL. Expect `stopped`, rank 2 and band 3.
+5. Check extension summaries. A cleared live turn failure leaves no stored failure. Its `attention_seen` is false.
+
 ## Credential requests
 
 1. Open two credential requests from an active session. Keep the command running during the catalog read.
 2. Check the `waiting-for-auth` badge, navigator band 0 and `pending_credential_count` of 2 through HTTP and UDS.
-3. Mark the session as seen. Check the count again across a page boundary.
+3. Set `acknowledge_blockers` on mark-seen. Verify both phone withdrawals and a count of 2 across a page boundary.
 4. Approve one request. Restart the daemon before the session receives the decision.
-5. Verify that the other request stays open. Check that the grant and the pending notification survive the restart.
+5. Verify that the grant survives and the other request stays open. Expect no reminder until another occurrence.
 6. Stop the session explicitly. Check that the count clears, access ends and no notification reaches a different session.
 7. Enable creator notifications for a child session. End its turn with a pending password request.
 8. Check that the creator receives a password request notice. The child must have no early-stop warning.

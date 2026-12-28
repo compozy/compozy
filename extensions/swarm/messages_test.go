@@ -538,7 +538,7 @@ func testSelectedMemberReport(t *testing.T) {
 	}
 	// The host has no sender session for this call. The human stop policy of a member still applies.
 	if len(host.prompts) != 1 || !host.prompts[0].ExtensionNotice ||
-		!slices.Equal(host.prompts[0].RefuseIfStoppedBy, []string{stopActorHuman}) {
+		!slices.Equal(host.prompts[0].RefuseIfStoppedBy, []string{stopActorHuman, callerSession}) {
 		t.Fatalf("wake for the CLI report = %+v", host.prompts)
 	}
 	c.subject = "sess-lead"

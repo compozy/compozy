@@ -145,6 +145,7 @@ export async function clearSessionParent(
 }
 
 export interface StopSessionOptions {
+  includeChildren?: boolean;
   signal?: AbortSignal;
   /**
    * Block on the shared stop manager until the ladder settles (verified or
@@ -181,6 +182,7 @@ export async function stopSession(
       },
       body: {
         wait: options.wait === true,
+        ...(options.includeChildren ? { include_children: true } : {}),
         ...(options.processes ? { processes: options.processes } : {}),
       },
       signal: options.signal,

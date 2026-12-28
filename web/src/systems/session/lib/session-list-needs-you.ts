@@ -1,7 +1,6 @@
 import { type Locale, getLocale } from "@compozy/i18n";
 import type { SessionListFilters, SessionPayload } from "../types";
 import type { SessionListSort } from "./session-list-preferences";
-import { buildSessionListThreads } from "./session-list-threads";
 import { sessionListHasPinnedRows } from "./session-list-pinned";
 import type { SessionListShelf } from "./session-list-shelf";
 import { sessionRowKeyFor } from "./session-row-ref";
@@ -47,6 +46,14 @@ export function sessionListNeedsYouFilters(groupFilters: SessionListFilters): Se
   };
 }
 
+export function readHasVisibleRows(
+  read:
+    | { loading?: boolean; sessions: readonly unknown[]; more?: boolean; failed?: boolean }
+    | undefined
+): boolean {
+  return Boolean(read && !read.loading && (read.sessions.length > 0 || read.more || read.failed));
+}
+
 /** Resolves which mutually exclusive top tab is active, or `null` when both are empty. */
 export function resolveEffectiveTopTab(
   requested: SessionListTopTab,
@@ -61,13 +68,16 @@ export function resolveEffectiveTopTab(
 
 /** Tabular count shown in the `Needs you` tab; omitted while searching. */
 export function sessionListNeedsYouCount(
-  read: { sessions: readonly SessionPayload[]; more: boolean },
+  read: { sessions: readonly SessionPayload[]; more: boolean; total?: number },
   filtering: boolean,
   locale: Locale = getLocale()
 ): number | string | null {
   if (filtering) return null;
-  const loaded = buildSessionListThreads(read.sessions, "", undefined, locale).length;
-  return read.more ? `${Math.max(SESSION_LIST_NEEDS_YOU_LIMIT, loaded)}+` : loaded;
+  const loaded = read.sessions.length;
+  const number = new Intl.NumberFormat(locale);
+  if (read.more && read.total !== undefined && read.total > loaded)
+    return number.format(read.total);
+  return read.more ? `${number.format(loaded)}+` : loaded;
 }
 
 /** True when either top tab (`Needs you` or `Pinned`) holds or is loading rows. */

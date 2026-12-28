@@ -52,5 +52,6 @@
     "site_marketplace_catalog_swarm_start": "Inicia um swarm a partir da sua sessão ou retorna o swarm aberto ou pausado que ela já lidera.",
     "site_marketplace_catalog_swarm_status": "Lê os membros do swarm, o progresso das tarefas, o número de ativações, o uso de tokens, as cópias de trabalho mantidas, os limites e o resultado de um swarm finalizado. Cada membro informa a atividade, o último turno, a última mensagem, as mensagens não lidas e o erro do provedor.",
     "site_marketplace_catalog_swarm_stop": "Pausa o swarm, suspende as ativações e para todos os turnos em execução dos membros.",
-    "site_marketplace_catalog_swarm_stop_member": "Para o turno atual de um membro ativo e mantém o membro no swarm."
+    "site_marketplace_catalog_swarm_stop_member": "Para o turno atual de um membro ativo e mantém o membro no swarm.",
+    "site_marketplace_catalog_swarm_dismiss_need": "Só para o operador. Dispense um alerta de um swarm aberto ou pausado. O pedido continua aberto."
 }

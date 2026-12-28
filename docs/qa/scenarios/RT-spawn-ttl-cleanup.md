@@ -37,5 +37,5 @@ then verify that TTL reaping never selects it and that stopping its parent still
 TTL requirement. Automated evidence: `TestSubagentSpawn` (`internal/session/spawn_test.go`) and
 `TestSubagentReaper` (`internal/daemon/spawn_reaper_test.go`). `TestSubagentDaemonIntegration`
 sweeps real sessions with a clock advanced by one year; `TestSubagentStopDaemonIntegration` checks
-synchronous root/child/grandchild teardown with real ACP subprocesses. Integrated public-surface
+root/child/grandchild teardown after a parent stop with real ACP subprocesses. Integrated public-surface
 execution is owned by the subagents controller QA pass.

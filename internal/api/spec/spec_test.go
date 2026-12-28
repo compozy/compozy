@@ -5566,6 +5566,9 @@ func addSubagentArchiveFields(node any) int {
 				"type": "string", "format": "date-time", "nullable": true,
 			}
 			properties["attention_dismissible"] = map[string]any{"type": "boolean"}
+			properties["failure_seen"] = map[string]any{"type": "boolean"}
+			properties["attention_acknowledgeable"] = map[string]any{"type": "boolean"}
+			properties["attention_acknowledged"] = map[string]any{"type": "boolean"}
 			// The renderer sorts required names. Preserve the order of all existing entries.
 			schema["required"] = slices.Insert(schema["required"].([]any), 0, any("archived_at"))
 			count++
@@ -6347,6 +6350,8 @@ func addSessionAttentionDismissibleSchema(value any) int {
 			return count
 		}
 		properties["attention_dismissible"] = map[string]any{"type": "boolean"}
+		properties["attention_acknowledgeable"] = map[string]any{"type": "boolean"}
+		properties["attention_acknowledged"] = map[string]any{"type": "boolean"}
 		count++
 	}
 	return count
@@ -6477,6 +6482,10 @@ func addSessionProcessPolicyParameters(t *testing.T, baseline map[string]any) {
 	body["schema"].(map[string]any)["properties"].(map[string]any)["processes"] = map[string]any{
 		"type": "string",
 		"enum": []any{"keep", "terminate"},
+	}
+	// The optional flag also stops every live descendant; omission keeps the previous scope.
+	body["schema"].(map[string]any)["properties"].(map[string]any)["include_children"] = map[string]any{
+		"type": "boolean",
 	}
 	for _, target := range []struct{ path, method string }{{prefix, "delete"}, {prefix + "/archive", "post"}} {
 		operation := paths[target.path].(map[string]any)[target.method].(map[string]any)

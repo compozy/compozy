@@ -218,7 +218,16 @@ export interface SessionsApi extends SessionActionsApi {
 
   get(ref: SessionRef): Promise<SessionSummary>;
   /** Clears the "done" and "failed" marks of a session the user opened. */
-  markSeen(ref: SessionRef): Promise<void>;
+  markSeen(ref: SessionRef, options?: { acknowledgeBlockers: true }): Promise<void>;
+  markFamilySeen(
+    ref: SessionRef
+  ): Promise<
+    Pick<
+      Schemas["SessionMarkSeenBatchResponse"],
+      "marked" | "acknowledged" | "skipped" | "failures"
+    >
+  >;
+  subagents(ref: SessionRef, cursor?: string): Promise<Schemas["SubagentListPayload"]>;
   /** Stops the session and its running turn. A new message starts it again. */
   stop(ref: SessionRef): Promise<void>;
 

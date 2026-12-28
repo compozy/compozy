@@ -1,3 +1,4 @@
+import type { SessionPayload } from "@/systems/session/types";
 import { useState } from "react";
 
 // Deep import: the session barrel reaches this system through the window.
@@ -12,6 +13,7 @@ import { panelBoundSession } from "../lib/panel-bound-session";
 import { usePanelBlockHost } from "./use-panel-block-host";
 
 export interface UseTeamAsksResult {
+  credentials?: readonly SessionPayload[];
   /** Approvals first, then questions. Each kind has its oldest request first (R4). */
   asks: readonly PanelAttentionAsk[];
   /** Sessions that this panel cannot read. */
@@ -28,10 +30,17 @@ export function useTeamAsks(sessionIds: readonly string[]): UseTeamAsksResult {
   const reads = useSessionDetails(ids);
   const sessions = reads.map((read, index) => panelBoundSession(read, workspaceId, ids[index]));
   const [resolved, setResolved] = useState<ReadonlySet<string>>(() => new Set());
-  const asks = panelAttentionAsks(sessions, resolved);
+  const outstanding = sessions.filter(
+    bound => bound.kind === "live" && !bound.session.attention_acknowledged
+  );
+  const credentials = outstanding.flatMap(bound =>
+    bound.kind === "live" && bound.session.pending_credential_count ? [bound.session] : []
+  );
+  const asks = panelAttentionAsks(outstanding, resolved);
   const approvals = asks.filter(entry => entry.ask.kind === "permission");
   const questions = asks.filter(entry => entry.ask.kind !== "permission");
   return {
+    credentials,
     asks: [...approvals, ...questions],
     unavailable: sessions.filter(session => session.kind === "unavailable").length,
     loading: sessions.some(session => session.kind === "loading"),

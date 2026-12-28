@@ -1,6 +1,6 @@
 import * as m from "@compozy/i18n/messages/shell_apps";
 import { useLocale } from "@compozy/i18n/react";
-import { use } from "react";
+import { use, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 
 import { ThreadContentRail } from "@/components/assistant-ui/session-thread-content-rail";
@@ -58,6 +58,8 @@ function SessionWindowNoticeContent({
   sessionId,
 }: SessionWindowNoticeProps) {
   const locale = useLocale();
+  const [dismissed, setDismissed] = useState<string>();
+  const occurrence = JSON.stringify([sessionId, session.runtime.status, session.updated_at]);
   if (session.runtime.status === "recovering") {
     return (
       <SessionRuntimeRecoveryNotice
@@ -75,18 +77,17 @@ function SessionWindowNoticeContent({
       />
     );
   }
-  if (hasUnrecoverableRuntime(session)) {
+  if (hasUnrecoverableRuntime(session) && occurrence !== dismissed) {
     return (
       <SessionResumeFailure
         agentName={agentName}
         isRetrying={isForking}
         message={m.shell_apps_this_session_cant_continue_start_a_new_session({}, { locale })}
         missingProvider={null}
-        onDismiss={() => undefined}
+        onDismiss={() => setDismissed(occurrence)}
         onRetry={onFork}
         retryLabel={m.shell_apps_restart_in_a_new_session({}, { locale })}
         sessionId={sessionId}
-        showDismiss={false}
         title={m.shell_apps_session_ended({}, { locale })}
       />
     );

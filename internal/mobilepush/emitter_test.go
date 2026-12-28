@@ -861,6 +861,9 @@ func TestSessionEvents(t *testing.T) {
 		}},
 		{name: "Should report the request and not the turn that waits for it", ask: true,
 			want: []mobilepush.Kind{mobilepush.KindNeedsYou}},
+		{name: "Should withdraw an acknowledged question without an answer", ask: true, change: func(info *store.SessionInfo, _ *store.PendingInteraction) {
+			info.Attention.BlockerState = store.BlockerState{BlockerRevision: 2, BlockerAckRevision: 2}
+		}, want: []mobilepush.Kind{mobilepush.KindResolved}},
 		{name: "Should skip a seen turn", change: func(info *store.SessionInfo, _ *store.PendingInteraction) {
 			info.Attention.LastSeenRevision = 4
 		}},

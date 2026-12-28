@@ -67,6 +67,7 @@ func InfoFromCatalog(info *store.SessionInfo) *Info {
 		PendingCredentialCount:   attention.PendingCredentialCount,
 		PendingPermissionCount:   attention.PendingPermissionCount,
 		PendingClarifyCount:      attention.PendingClarifyCount,
+		BlockerState:             attention.BlockerState,
 		AttentionRevision:        attention.AttentionRevision,
 		LastSettledRevision:      attention.LastSettledRevision,
 		LastSeenRevision:         attention.LastSeenRevision,

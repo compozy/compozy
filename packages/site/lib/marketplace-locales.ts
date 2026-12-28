@@ -93,6 +93,7 @@ const toolMessages: Record<string, Record<string, Message>> = {
     finish: m.site_marketplace_catalog_swarm_finish,
     limits: m.site_marketplace_catalog_swarm_limits,
     list: m.site_marketplace_catalog_swarm_list,
+    dismiss_need: m.site_marketplace_catalog_swarm_dismiss_need,
     mark_handled: m.site_marketplace_catalog_swarm_mark_handled,
     panel_read: m.site_marketplace_catalog_swarm_panel_read,
     pause: m.site_marketplace_catalog_swarm_pause,

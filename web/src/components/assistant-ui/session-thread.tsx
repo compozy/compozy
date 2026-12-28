@@ -82,6 +82,7 @@ interface SessionThreadProps extends Omit<
   statusSession?: SessionThreadStatusSession | null;
   /** The daemon answered the operator's turn stop with `nothing-in-flight` (US-009.EC-2). */
   stopCompletionNote?: boolean;
+  stoppedTurnProfile?: string;
   liveDataEnabled?: boolean;
   /**
    * Renders the transcript with no way to act on it.
@@ -182,6 +183,7 @@ export function SessionThread({
   failure,
   statusSession = null,
   stopCompletionNote = false,
+  stoppedTurnProfile,
   liveDataEnabled = true,
   runtimeControl,
   environmentControl,
@@ -337,7 +339,10 @@ export function SessionThread({
                       editorBanner={
                         <>
                           {credentialDock}
-                          <SessionSubagentBanner parentTurnRunning={thread.runtimeRunning} />
+                          <SessionSubagentBanner
+                            parentTurnRunning={thread.runtimeRunning}
+                            stoppedTurnProfile={stoppedTurnProfile}
+                          />
                         </>
                       }
                       canPrompt={thread.lifecycleCanPrompt}

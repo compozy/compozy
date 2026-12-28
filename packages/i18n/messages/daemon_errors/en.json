@@ -169,6 +169,7 @@
     "daemon_errors_operator_credential_forbidden": "Do not write a credential in this header. Use a secret.",
     "daemon_errors_oauth_authorization_owned": "The OAuth sign-in supplies the Authorization header. Remove yours.",
     "daemon_errors_native_tool_policy_unsupported": "This provider does not support the tool policy of the session.",
+    "daemon_errors_mark_seen_failed": "The session could not be marked as seen.",
     "daemon_errors_session_mcp_reload_failed": "The MCP servers of this session did not reload. Send the message again.",
     "daemon_errors_pi_native_tools_materialization_failed": "Could not prepare the CompozyOS tools for this agent.",
     "daemon_errors_migrations_pending": "Database migrations are pending.",

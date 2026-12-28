@@ -199,6 +199,8 @@ type Manager struct {
 	laterOpMu                     sync.Mutex
 	laterProcesses                LaterProcessReleaser
 	subagents                     SubagentService
+	reapBoundChild                func(context.Context, *Info, *Info) error
+	cancelStopWaits               func(context.Context, string) error
 	metadataWarnings              loggerpkg.FailureWarnings
 	heldRecoveries                recoveryFailureRecord
 	missingAncestorWarned         sync.Map

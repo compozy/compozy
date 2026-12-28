@@ -135,6 +135,13 @@ attachments and presence leases survive the clear; clients keep renewing their l
 ## Stop A Session
 
 `compozy session stop <id>` requests asynchronous termination and returns the updated session resource.
+Bound children start to stop concurrently at the stop commit. The parent does not wait for child exits.
+Use `--include-children` to also stop live descendants in the same workspace and profile.
+This includes created sessions, swarm members, helpers and resumed workers that retain their lineage.
+HTTP and UDS accept `include_children: true` in the stop body. The default is false.
+The wait option covers the target only. Check each child's status separately.
+Web offers both choices and includes children by default. Composer Stop cancels only the turn.
+Use **Stop all** in the resulting banner to stop the remaining children.
 For a named profile, pass the session owner's `--profile <name>`; HTTP/UDS callers pass
 `?profile=<name>` on the stop route. Web stop controls retain the selected session's workspace and
 profile, including mixed-owner bulk selections.

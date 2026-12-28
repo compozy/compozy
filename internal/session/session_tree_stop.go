@@ -8,6 +8,7 @@ import (
 	"sync"
 
 	"github.com/compozy/compozy/internal/store"
+	"golang.org/x/sync/errgroup"
 )
 
 const defaultTreeStopConcurrency = 4
@@ -181,4 +182,93 @@ func deleteStopLevels(rows []store.SessionInfo, seen map[string]bool) [][]string
 		levels[level] = append(levels[level], id)
 	}
 	return levels
+}
+
+// RequestStopDescendants also works when the root already stopped. Its receipt covers only the root.
+func (m *Manager) RequestStopDescendants(ctx context.Context, workspaceID, rootID string) {
+	// An explicit tree stop can join a shutdown through the root request.
+	// A later request against an already stopped root still owns its tree.
+	m.mu.RLock()
+	run := m.stopRuns[rootID]
+	shuttingDown := run != nil && signalClosed(run.ready) && !signalClosed(run.done) && run.cause == CauseShutdown
+	m.mu.RUnlock()
+	if shuttingDown {
+		return
+	}
+	m.startTrackedPromptTask(func() {
+		ctx := context.WithoutCancel(ctx)
+		if err := m.stopLiveDescendants(ctx, workspaceID, rootID); err != nil {
+			m.logger.ErrorContext(ctx, "session.tree.stop", "session_id", rootID, "error", err)
+		}
+	})
+}
+
+func (m *Manager) stopLiveDescendants(ctx context.Context, workspaceID, rootID string) error {
+	tree, err := m.sessionTreeStore()
+	if err != nil {
+		return err
+	}
+	seen := make(map[string]bool)
+	budget := TerminationBudget(m.stopConfig)
+	admitted := false
+	for range maxDeleteTreePasses {
+		// A slow spawn must not delay the children that are already registered.
+		admitted = admitted || m.checkAdmittedSpawns(ctx) == nil
+		readCtx, cancel := context.WithTimeout(ctx, budget)
+		rows, err := projectedSessionDescendants(readCtx, tree, workspaceID, rootID)
+		cancel()
+		if err != nil {
+			return err
+		}
+		var pending []string
+		for i := range rows {
+			row := &rows[i]
+			if !seen[row.ID] && liveState(State(row.State)) && row.ID != rootID && row.ID != actingSessionID(ctx) {
+				pending = append(pending, row.ID)
+			}
+		}
+		if len(pending) == 0 {
+			if admitted {
+				return nil
+			}
+			waitCtx, cancel := context.WithTimeout(ctx, budget)
+			admitted = m.waitForAdmittedSpawnsContext(waitCtx) == nil
+			cancel()
+			if err := ctx.Err(); err != nil {
+				return err
+			}
+			continue
+		}
+		admitted = false
+
+		decided := make([]bool, len(pending))
+		var workers errgroup.Group
+		workers.SetLimit(m.treeStopConcurrency())
+		for i, id := range pending {
+			workers.Go(func() error {
+				// Waiting for a worker must not consume this child's admission budget.
+				childCtx, cancel := context.WithTimeout(ctx, budget)
+				defer cancel()
+				if err := m.RequestStop(childCtx, id, CauseUserRequested); err != nil {
+					m.logger.ErrorContext(childCtx, "session.tree.stop_child", "session_id", id,
+						"root_session_id", rootID, "error", err)
+					// A timeout made no final decision. Re-read the child before retrying.
+					if errors.Is(err, context.DeadlineExceeded) || errors.Is(err, context.Canceled) {
+						return nil
+					}
+				}
+				decided[i] = true
+				return nil
+			})
+		}
+		if err := workers.Wait(); err != nil {
+			return err
+		}
+		for i, id := range pending {
+			if decided[i] {
+				seen[id] = true
+			}
+		}
+	}
+	return fmt.Errorf("session: stop %q: descendant admission did not finish", rootID)
 }

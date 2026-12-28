@@ -59,6 +59,8 @@ type QuietWarning struct {
 
 // SupervisionState is the session's last authoritative work inspection.
 type SupervisionState struct {
+	generation   uint64
+	acknowledged bool
 	WorkSignals  []WorkSignal        `json:"work_signals"`
 	Sources      []SignalSourceState `json:"sources"`
 	QuietWarning *QuietWarning       `json:"quiet_warning"`
@@ -70,6 +72,8 @@ func CloneSupervisionState(state *SupervisionState) *SupervisionState {
 	if state == nil {
 		return cloned
 	}
+	cloned.generation = state.generation
+	cloned.acknowledged = state.acknowledged
 	cloned.WorkSignals = append(cloned.WorkSignals, state.WorkSignals...)
 	cloned.Sources = append(cloned.Sources, state.Sources...)
 	if state.QuietWarning != nil {

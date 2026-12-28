@@ -9,45 +9,47 @@ import (
 )
 
 type compactSessionRecord struct {
-	ComputerMove           *contract.ComputerMovePayload        `json:"computer_move,omitempty"`
-	ComputerMoveRequest    *contract.ComputerMoveRequestPayload `json:"computer_move_request,omitempty"`
-	Annotation             *contract.SessionAnnotationPayload   `json:"annotation,omitempty"`
-	Annotated              *contract.SessionAnnotatedPayload    `json:"annotated,omitempty"`
-	ReplyWatches           []contract.ReplyWatchPayload         `json:"reply_watches,omitempty"`
-	PermissionModeDegraded bool                                 `json:"permission_mode_degraded"`
-	Branch                 string                               `json:"branch,omitempty"`
-	PullRequest            *contract.SessionPullRequestPayload  `json:"pull_request"`
-	BoardColumn            session.BoardColumn                  `json:"board_column"`
-	WaitingOn              session.WaitingOn                    `json:"waiting_on,omitempty"`
-	Children               *contract.SessionChildrenPayload     `json:"children,omitzero"`
-	SubagentSummary        *contract.SubagentSummaryPayload     `json:"subagent_summary,omitzero"`
-	Queue                  *contract.SessionQueueSummaryPayload `json:"queue,omitzero"`
-	ID                     string                               `json:"id"`
-	ProfileID              string                               `json:"profile_id"`
-	Name                   string                               `json:"name,omitempty"`
-	AgentName              string                               `json:"agent_name"`
-	WorkspaceID            string                               `json:"workspace_id,omitempty"`
-	WorktreeID             string                               `json:"worktree_id,omitempty"`
-	Type                   session.Type                         `json:"type,omitempty"`
-	State                  session.State                        `json:"state"`
-	Badge                  session.Badge                        `json:"badge"`
-	TranscriptEpoch        int64                                `json:"transcript_epoch,omitzero"`
-	PendingInteractions    []contract.PendingInteractionPayload `json:"pending_interactions"`
-	ArchivedAt             *time.Time                           `json:"archived_at"`
-	PinnedAt               *time.Time                           `json:"pinned_at,omitempty"`
-	Later                  *contract.SessionLaterPayload        `json:"later,omitempty"`
-	StoppedBy              string                               `json:"stopped_by,omitempty"`
-	StopSeq                *int64                               `json:"stop_seq,omitempty"`
-	StopReason             store.StopReason                     `json:"stop_reason,omitempty"`
-	StopCause              string                               `json:"stop_cause,omitempty"`
-	Attention              string                               `json:"attention,omitempty"`
-	AttentionDismissible   bool                                 `json:"attention_dismissible,omitzero"`
-	StopDetail             string                               `json:"stop_detail,omitempty"`
-	Failure                *contract.SessionFailurePayload      `json:"failure,omitzero"`
-	CreatedAt              time.Time                            `json:"created_at"`
-	UpdatedAt              time.Time                            `json:"updated_at"`
-	Runtime                compactSessionRuntime                `json:"runtime"`
-	Lineage                *compactSessionLineage               `json:"lineage,omitempty"`
+	ComputerMove             *contract.ComputerMovePayload        `json:"computer_move,omitempty"`
+	ComputerMoveRequest      *contract.ComputerMoveRequestPayload `json:"computer_move_request,omitempty"`
+	Annotation               *contract.SessionAnnotationPayload   `json:"annotation,omitempty"`
+	Annotated                *contract.SessionAnnotatedPayload    `json:"annotated,omitempty"`
+	ReplyWatches             []contract.ReplyWatchPayload         `json:"reply_watches,omitempty"`
+	PermissionModeDegraded   bool                                 `json:"permission_mode_degraded"`
+	Branch                   string                               `json:"branch,omitempty"`
+	PullRequest              *contract.SessionPullRequestPayload  `json:"pull_request"`
+	BoardColumn              session.BoardColumn                  `json:"board_column"`
+	WaitingOn                session.WaitingOn                    `json:"waiting_on,omitempty"`
+	Children                 *contract.SessionChildrenPayload     `json:"children,omitzero"`
+	SubagentSummary          *contract.SubagentSummaryPayload     `json:"subagent_summary,omitzero"`
+	Queue                    *contract.SessionQueueSummaryPayload `json:"queue,omitzero"`
+	ID                       string                               `json:"id"`
+	ProfileID                string                               `json:"profile_id"`
+	Name                     string                               `json:"name,omitempty"`
+	AgentName                string                               `json:"agent_name"`
+	WorkspaceID              string                               `json:"workspace_id,omitempty"`
+	WorktreeID               string                               `json:"worktree_id,omitempty"`
+	Type                     session.Type                         `json:"type,omitempty"`
+	State                    session.State                        `json:"state"`
+	Badge                    session.Badge                        `json:"badge"`
+	TranscriptEpoch          int64                                `json:"transcript_epoch,omitzero"`
+	PendingInteractions      []contract.PendingInteractionPayload `json:"pending_interactions"`
+	ArchivedAt               *time.Time                           `json:"archived_at"`
+	PinnedAt                 *time.Time                           `json:"pinned_at,omitempty"`
+	Later                    *contract.SessionLaterPayload        `json:"later,omitempty"`
+	StoppedBy                string                               `json:"stopped_by,omitempty"`
+	StopSeq                  *int64                               `json:"stop_seq,omitempty"`
+	StopReason               store.StopReason                     `json:"stop_reason,omitempty"`
+	StopCause                string                               `json:"stop_cause,omitempty"`
+	Attention                string                               `json:"attention,omitempty"`
+	AttentionAcknowledged    bool                                 `json:"attention_acknowledged,omitzero"`
+	AttentionAcknowledgeable bool                                 `json:"attention_acknowledgeable,omitzero"`
+	AttentionDismissible     bool                                 `json:"attention_dismissible,omitzero"`
+	StopDetail               string                               `json:"stop_detail,omitempty"`
+	Failure                  *contract.SessionFailurePayload      `json:"failure,omitzero"`
+	CreatedAt                time.Time                            `json:"created_at"`
+	UpdatedAt                time.Time                            `json:"updated_at"`
+	Runtime                  compactSessionRuntime                `json:"runtime"`
+	Lineage                  *compactSessionLineage               `json:"lineage,omitempty"`
 }
 
 type compactSessionRuntime struct {
@@ -68,43 +70,45 @@ type compactSessionLineage struct {
 
 func compactSession(p *contract.SessionPayload) compactSessionRecord {
 	result := compactSessionRecord{
-		ComputerMove:           p.ComputerMove,
-		ComputerMoveRequest:    p.ComputerMoveRequest,
-		Annotation:             p.Annotation,
-		Annotated:              p.Annotated,
-		ReplyWatches:           p.ReplyWatches,
-		PermissionModeDegraded: p.PermissionModeDegraded,
-		Branch:                 p.Branch,
-		PullRequest:            p.PullRequest,
-		BoardColumn:            p.BoardColumn,
-		WaitingOn:              p.WaitingOn,
-		Children:               p.Children,
-		SubagentSummary:        p.SubagentSummary,
-		Queue:                  p.Queue,
-		ID:                     p.ID,
-		ProfileID:              p.ProfileID,
-		Name:                   p.Name,
-		AgentName:              p.AgentName,
-		WorkspaceID:            p.WorkspaceID,
-		WorktreeID:             p.WorktreeID,
-		Type:                   p.Type,
-		State:                  p.State,
-		Badge:                  p.Badge,
-		TranscriptEpoch:        p.TranscriptEpoch,
-		PendingInteractions:    p.PendingInteractions,
-		ArchivedAt:             p.ArchivedAt,
-		PinnedAt:               p.PinnedAt,
-		Later:                  p.Later,
-		StoppedBy:              p.StoppedBy,
-		StopSeq:                p.StopSeq,
-		StopReason:             p.StopReason,
-		StopCause:              p.StopCause,
-		Attention:              p.Attention,
-		AttentionDismissible:   p.AttentionDismissible,
-		StopDetail:             p.StopDetail,
-		Failure:                p.Failure,
-		CreatedAt:              p.CreatedAt,
-		UpdatedAt:              p.UpdatedAt,
+		ComputerMove:             p.ComputerMove,
+		ComputerMoveRequest:      p.ComputerMoveRequest,
+		Annotation:               p.Annotation,
+		Annotated:                p.Annotated,
+		ReplyWatches:             p.ReplyWatches,
+		PermissionModeDegraded:   p.PermissionModeDegraded,
+		Branch:                   p.Branch,
+		PullRequest:              p.PullRequest,
+		BoardColumn:              p.BoardColumn,
+		WaitingOn:                p.WaitingOn,
+		Children:                 p.Children,
+		SubagentSummary:          p.SubagentSummary,
+		Queue:                    p.Queue,
+		ID:                       p.ID,
+		ProfileID:                p.ProfileID,
+		Name:                     p.Name,
+		AgentName:                p.AgentName,
+		WorkspaceID:              p.WorkspaceID,
+		WorktreeID:               p.WorktreeID,
+		Type:                     p.Type,
+		State:                    p.State,
+		Badge:                    p.Badge,
+		TranscriptEpoch:          p.TranscriptEpoch,
+		PendingInteractions:      p.PendingInteractions,
+		ArchivedAt:               p.ArchivedAt,
+		PinnedAt:                 p.PinnedAt,
+		Later:                    p.Later,
+		StoppedBy:                p.StoppedBy,
+		StopSeq:                  p.StopSeq,
+		StopReason:               p.StopReason,
+		StopCause:                p.StopCause,
+		Attention:                p.Attention,
+		AttentionDismissible:     p.AttentionDismissible,
+		AttentionAcknowledged:    p.AttentionAcknowledged,
+		AttentionAcknowledgeable: p.AttentionAcknowledgeable,
+		StopDetail:               p.StopDetail,
+		Failure:                  p.Failure,
+		CreatedAt:                p.CreatedAt,
+		UpdatedAt:                p.UpdatedAt,
 		Runtime: compactSessionRuntime{
 			Status:            p.Runtime.Status,
 			Failure:           p.Runtime.Failure,

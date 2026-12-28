@@ -136,11 +136,12 @@ type Info struct {
 	PendingCredentialCount int
 	PendingPermissionCount int
 	PendingClarifyCount    int
-	AttentionRevision      int64
-	LastSettledRevision    int64
-	LastSeenRevision       int64
-	LastSeenAt             *time.Time
-	AttentionChangedAt     *time.Time
+	store.BlockerState
+	AttentionRevision   int64
+	LastSettledRevision int64
+	LastSeenRevision    int64
+	LastSeenAt          *time.Time
+	AttentionChangedAt  *time.Time
 	// EndedEarlyTurnID names the settled turn that ended without delivering work, or marks a failed turn.
 	EndedEarlyTurnID    string
 	PendingInteractions []store.PendingInteraction
@@ -155,8 +156,9 @@ type Info struct {
 	LaterReturnedAt *time.Time
 	// FailureSeenAt marks a stopped session's failure the operator marked as seen.
 	FailureSeenAt *time.Time
-	CreatedAt     time.Time
-	UpdatedAt     time.Time
+
+	CreatedAt time.Time
+	UpdatedAt time.Time
 }
 
 // Session is the in-memory runtime representation of one active or stopping session.
@@ -291,24 +293,25 @@ type Session struct {
 	PendingCredentialCount int
 	PendingPermissionCount int
 	PendingClarifyCount    int
-	AttentionRevision      int64
-	LastSettledRevision    int64
-	LastSeenRevision       int64
-	LastSeenAt             *time.Time
-	AttentionChangedAt     *time.Time
-	EndedEarlyTurnID       string
-	FailureSeenAt          *time.Time
-	PendingInteractions    []store.PendingInteraction
-	CreatedAt              time.Time
-	UpdatedAt              time.Time
-	creationProfile        *store.SessionCreationProfile
-	creationOptions        *store.SessionCreationOptions
-	creationIdentity       *store.SessionCreationIdentity
-	providerRoute          compozyconfig.ResolvedAgent
-	acceptedRoute          *store.SessionAcceptedRoute
-	restartBoundary        *store.SessionRestartCheckpoint
-	earlyStopRetry         store.SessionEarlyStopRetry
-	earlyStopRetryDirty    bool
+	store.BlockerState
+	AttentionRevision   int64
+	LastSettledRevision int64
+	LastSeenRevision    int64
+	LastSeenAt          *time.Time
+	AttentionChangedAt  *time.Time
+	EndedEarlyTurnID    string
+	FailureSeenAt       *time.Time
+	PendingInteractions []store.PendingInteraction
+	CreatedAt           time.Time
+	UpdatedAt           time.Time
+	creationProfile     *store.SessionCreationProfile
+	creationOptions     *store.SessionCreationOptions
+	creationIdentity    *store.SessionCreationIdentity
+	providerRoute       compozyconfig.ResolvedAgent
+	acceptedRoute       *store.SessionAcceptedRoute
+	restartBoundary     *store.SessionRestartCheckpoint
+	earlyStopRetry      store.SessionEarlyStopRetry
+	earlyStopRetryDirty bool
 	// Promotion preserves the original derivation and imported context.
 	sidePromotion       *store.SessionSidePromotion
 	derivation          *store.SessionDerivation

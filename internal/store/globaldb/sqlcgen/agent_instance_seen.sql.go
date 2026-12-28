@@ -87,3 +87,26 @@ func (q *Queries) MarkAgentInstanceSeen(ctx context.Context, arg MarkAgentInstan
 	err := row.Scan(&last_seen_at)
 	return last_seen_at, err
 }
+
+const markVisibleProposalsSeen = `-- name: MarkVisibleProposalsSeen :exec
+INSERT OR IGNORE INTO agent_instance_proposal_seen (report_id, proposal_index)
+SELECT r.id, proposal.key FROM agent_instance_reports r JOIN json_each(r.payload, '$.proposals') proposal
+WHERE r.instance_id = ?1 AND r.created_at <= ?2
+ AND r.kind = 'proposal' AND r.picks_tracked = 1 AND r.source_key NOT LIKE 'skill_review:%'
+ AND json_type(r.payload, '$.proposals') = 'array'
+ AND NOT EXISTS (SELECT 1 FROM agent_instance_proposal_picks pick
+   WHERE pick.report_id = r.id AND pick.proposal_index = proposal.key)
+ AND NOT EXISTS (SELECT 1 FROM agent_instance_proposal_dispositions d
+   WHERE d.report_id = r.id AND d.proposal_index = proposal.key AND
+    (d.state = 'dismissed' OR (d.state = 'snoozed' AND d.snoozed_until > ?2)))
+`
+
+type MarkVisibleProposalsSeenParams struct {
+	InstanceID string `json:"instance_id"`
+	SeenAt     string `json:"seen_at"`
+}
+
+func (q *Queries) MarkVisibleProposalsSeen(ctx context.Context, arg MarkVisibleProposalsSeenParams) error {
+	_, err := q.db.ExecContext(ctx, markVisibleProposalsSeen, arg.InstanceID, arg.SeenAt)
+	return err
+}

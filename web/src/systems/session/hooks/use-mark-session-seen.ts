@@ -5,8 +5,9 @@ import { toast } from "@compozy/ui";
 
 import { isRemoteComputerId, type ComputerId } from "@/lib/computer-scope";
 
+import { useMarkSessionsSeen } from "./use-mark-sessions-seen";
 import { markSessionSeen } from "../adapters/session-mark-seen-api";
-import { invalidateSessionMutationQueries } from "../lib/session-query-invalidation";
+import { invalidateSessionAttention } from "../lib/session-seen-invalidation";
 import { sessionComputerOf } from "../lib/session-row-ref";
 import type { SessionPayload } from "../types";
 import { requireWorkspace } from "./session-action-workspace";
@@ -32,13 +33,13 @@ export function useMarkSessionSeen() {
             )
           : markSessionSeen(requireWorkspace(workspace_id ?? "", locale), id, profile_name, signal)
       ),
-    onSettled: (_data, _error, { id, workspace_id, computerId }) => {
-      void invalidateSessionMutationQueries(
-        queryClient,
-        requireWorkspace(workspace_id ?? "", locale),
-        id,
-        computerId
-      );
+    onSettled: (data, _error, { id, workspace_id, computerId }) => {
+      void invalidateSessionAttention(queryClient, {
+        computerId,
+        workspaceId: requireWorkspace(workspace_id ?? "", locale),
+        sessionId: id,
+        parentId: data?.lineage?.parent_session_id ?? data?.tree_parent_session_id ?? undefined,
+      });
     },
   });
 }
@@ -50,8 +51,17 @@ export function useMarkSessionSeenAction(
   const locale = useLocale();
 
   const markSeen = useMarkSessionSeen();
+  const family = useMarkSessionsSeen();
   return {
-    pending: markSeen.isPending,
+    pending: markSeen.isPending || family.isPending,
+    onMarkFamilySeen: (session: SessionPayload) => {
+      if (!family.isPending)
+        family.mutate({
+          scope: { root_session_id: session.id },
+          profile: session.profile_name,
+          computerId: computerOf?.(session) ?? sessionComputerOf(session),
+        });
+    },
     onMarkSeen: (session: SessionPayload) => {
       if (markSeen.isPending) return;
       const computerId = computerOf?.(session) ?? sessionComputerOf(session);

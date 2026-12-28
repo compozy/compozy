@@ -1,3 +1,4 @@
+import { SubagentSeenAction } from "@/systems/session/components/subagents/subagent-seen-action";
 import { useLocale } from "@compozy/i18n/react";
 import { HelpTip } from "@compozy/ui";
 import { ArrowLeft, ArrowUpRight, Eye, Square } from "@compozy/ui/icons";
@@ -51,6 +52,7 @@ export function SessionSideSubagentHeader(props: SessionSideSubagentViewProps) {
         <ArrowLeft aria-hidden="true" className="size-4" />
       </SessionSideHeaderButton>
       <SessionSideSubagentTitle subagent={subagent} />
+      {target && !props.readOnly ? <SubagentSeenAction subagent={subagent} /> : null}
       {stoppable ? (
         <SessionSideHeaderButton
           disabled={stop.pending}

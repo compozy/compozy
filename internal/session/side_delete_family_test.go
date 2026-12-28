@@ -656,11 +656,13 @@ func TestSideDelegationLifecycle(t *testing.T) {
 		if err := h.manager.Stop(ctx, side.ID); err != nil {
 			t.Fatal(err)
 		}
-		for _, child := range delegated {
-			if _, ok := h.manager.Get(child.id); ok {
-				t.Fatalf("still active %s", child.id)
-			}
-		}
+		// The cascade never holds the side stop, so its delegates settle after Stop returns.
+		waitForCondition(t, "both delegates to stop with their side", func() bool {
+			return !slices.ContainsFunc(delegated, func(child turn) bool {
+				_, active := h.manager.Get(child.id)
+				return active
+			})
+		})
 		if _, err := h.deleteSide(t, main, side, h.sidePreview(t, main, side, false).DeleteFamilyRevision); err != nil {
 			t.Fatal(err)
 		}

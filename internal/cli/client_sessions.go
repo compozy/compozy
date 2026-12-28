@@ -84,7 +84,7 @@ func (c *daemonClient) RefreshSessionSoul(
 func (c *daemonClient) StopSession(
 	ctx context.Context,
 	id string,
-	wait bool,
+	wait, includeChildren bool,
 	processes contract.SessionProcessPolicy,
 ) (SessionStopRecord, error) {
 	path, err := c.sessionScopedPath(ctx, id, "/stop")
@@ -101,7 +101,7 @@ func (c *daemonClient) StopSession(
 		http.MethodPost,
 		path,
 		nil,
-		contract.StopSessionRequest{Wait: &wait, Processes: processes},
+		contract.StopSessionRequest{Wait: &wait, IncludeChildren: includeChildren, Processes: processes},
 		&result,
 		client,
 	); err != nil {

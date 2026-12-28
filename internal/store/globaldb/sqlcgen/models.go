@@ -247,6 +247,11 @@ type AgentInstanceProposalPick struct {
 	PickedAt        string         `json:"picked_at"`
 }
 
+type AgentInstanceProposalSeen struct {
+	ReportID      string `json:"report_id"`
+	ProposalIndex int64  `json:"proposal_index"`
+}
+
 type AgentInstanceReport struct {
 	ID                string         `json:"id"`
 	InstanceID        string         `json:"instance_id"`
@@ -1259,26 +1264,27 @@ type CredentialGrant struct {
 }
 
 type CredentialRequest struct {
-	RequestID      string        `json:"request_id"`
-	ProfileID      string        `json:"profile_id"`
-	WorkspaceID    string        `json:"workspace_id"`
-	SessionID      string        `json:"session_id"`
-	Status         string        `json:"status"`
-	Subject        []byte        `json:"subject"`
-	OfferedSeconds string        `json:"offered_seconds"`
-	SubjectDigest  string        `json:"subject_digest"`
-	FieldsJson     string        `json:"fields_json"`
-	UseDigest      string        `json:"use_digest"`
-	InputRequestID string        `json:"input_request_id"`
-	CreatedAt      int64         `json:"created_at"`
-	ExpiresAt      int64         `json:"expires_at"`
-	ReminderState  string        `json:"reminder_state"`
-	ReminderAt     sql.NullInt64 `json:"reminder_at"`
-	DecidedAt      sql.NullInt64 `json:"decided_at"`
-	DecidedBy      string        `json:"decided_by"`
-	Reason         string        `json:"reason"`
-	DecisionJti    string        `json:"decision_jti"`
-	WakeState      string        `json:"wake_state"`
+	RequestID        string        `json:"request_id"`
+	ProfileID        string        `json:"profile_id"`
+	WorkspaceID      string        `json:"workspace_id"`
+	SessionID        string        `json:"session_id"`
+	Status           string        `json:"status"`
+	Subject          []byte        `json:"subject"`
+	OfferedSeconds   string        `json:"offered_seconds"`
+	SubjectDigest    string        `json:"subject_digest"`
+	FieldsJson       string        `json:"fields_json"`
+	UseDigest        string        `json:"use_digest"`
+	InputRequestID   string        `json:"input_request_id"`
+	CreatedAt        int64         `json:"created_at"`
+	ExpiresAt        int64         `json:"expires_at"`
+	ReminderState    string        `json:"reminder_state"`
+	ReminderAt       sql.NullInt64 `json:"reminder_at"`
+	DecidedAt        sql.NullInt64 `json:"decided_at"`
+	DecidedBy        string        `json:"decided_by"`
+	Reason           string        `json:"reason"`
+	DecisionJti      string        `json:"decision_jti"`
+	WakeState        string        `json:"wake_state"`
+	PushAcknowledged int64         `json:"push_acknowledged"`
 }
 
 type CredentialSource struct {
@@ -2660,6 +2666,8 @@ type Session struct {
 	TranscriptEpoch          int64          `json:"transcript_epoch"`
 	PendingPermissionCount   int64          `json:"pending_permission_count"`
 	PendingClarifyCount      int64          `json:"pending_clarify_count"`
+	BlockerRevision          int64          `json:"blocker_revision"`
+	BlockerAckRevision       int64          `json:"blocker_ack_revision"`
 	AttentionRevision        int64          `json:"attention_revision"`
 	LastSettledRevision      int64          `json:"last_settled_revision"`
 	LastSeenRevision         int64          `json:"last_seen_revision"`

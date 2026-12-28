@@ -1,5 +1,9 @@
+import { Button } from "@compozy/ui";
+import { MemberSeenSlot } from "../member-seen-slot";
 import type { Locale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/swarm_overview";
+
+import { isSingular } from "@/lib/plural";
 
 import type { UseTeamAsksResult } from "../../../hooks/use-team-asks";
 import type { PanelAttentionAsk } from "../../../lib/panel-attention";
@@ -36,7 +40,14 @@ function askEntry(
       (session.name?.trim() || session.agent_name),
     since: Number.isFinite(since) ? since : undefined,
     ownTitle: true,
-    content: <AttentionAskControl countLabel={null} entry={entry} onResolved={onResolved} />,
+    content: (
+      <>
+        <AttentionAskControl countLabel={null} entry={entry} onResolved={onResolved} />
+        <div className="flex justify-end">
+          <MemberSeenSlot session={session} />
+        </div>
+      </>
+    ),
   };
 }
 
@@ -71,10 +82,33 @@ export function needEntries(
   run: TeamRun,
   nav: TeamNav,
   attention: readonly TeamAttention[],
-  { asks, markResolved }: UseTeamAsksResult,
+  { asks, markResolved, credentials = [] }: UseTeamAsksResult,
   locale: Locale
 ): readonly NeedEntry[] {
   return [
+    ...credentials.map((session): NeedEntry => {
+      const count = session.pending_credential_count ?? 1;
+      const title = isSingular(count, locale)
+        ? m.swarm_overview_credentials_one
+        : m.swarm_overview_credentials_other;
+      return {
+        id: `credentials-${session.id}`,
+        kind: "other",
+        count,
+        title: title({ count: count.toLocaleString(locale) }, { locale }),
+        member: run.members.find(member => member.sessionId === session.id)?.name,
+        content: (
+          <div className="flex items-center justify-end gap-2">
+            <MemberSeenSlot session={session} />
+            {nav.openSession && (
+              <Button size="sm" variant="secondary" onClick={() => nav.openSession?.(session.id)}>
+                {m.swarm_overview_open_session({}, { locale })}
+              </Button>
+            )}
+          </div>
+        ),
+      };
+    }),
     ...asks.map(entry =>
       askEntry(run, entry, () => markResolved(entry.ask.interaction_id), locale)
     ),

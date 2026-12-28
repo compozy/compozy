@@ -357,8 +357,25 @@ export function createComputerSessionsApi(
       return summarize(ref.computerId, session);
     },
 
-    async markSeen(ref) {
-      await call(ref.computerId, `${sessionPath(ref)}/mark-seen`, { method: "POST" });
+    async markSeen(ref, options) {
+      await call(
+        ref.computerId,
+        `${sessionPath(ref)}/mark-seen`,
+        options?.acknowledgeBlockers ? jsonPost({ acknowledge_blockers: true }) : { method: "POST" }
+      );
+    },
+    markFamilySeen(ref) {
+      return read<Schemas["SessionMarkSeenBatchResponse"]>(
+        ref.computerId,
+        "/api/sessions/mark-seen",
+        jsonPost({ root_session_id: ref.sessionId, acknowledge_blockers: true })
+      );
+    },
+    subagents(ref, cursor) {
+      return read<Schemas["SubagentListPayload"]>(
+        ref.computerId,
+        withQuery(`${sessionPath(ref)}/subagents`, { limit: "200", ...(cursor ? { cursor } : {}) })
+      );
     },
 
     async stop(ref) {

@@ -11,6 +11,7 @@ import { AgentIdentityProvider } from "@/systems/agent/components/agent-identity
 
 import { SessionInspectorSubagentsSection } from "../session-inspector-subagents-section";
 import { SubagentCard } from "../subagent-card";
+import { SubagentSeenAction } from "../subagent-seen-action";
 import { SubagentComposerControl } from "../subagent-composer-control";
 import { SubagentDeleteDialog } from "../subagent-delete-dialog";
 import { SubagentOriginDivider } from "../subagent-origin-divider";
@@ -91,6 +92,26 @@ afterEach(() => {
 });
 
 describe("SubagentCard", () => {
+  it("Should only offer Mark as seen for a delegated child with a current alert", () => {
+    const child = subagent({ status: "waiting", attention_acknowledgeable: true });
+    const client = new QueryClient();
+    renderUI(
+      <QueryClientProvider client={client}>
+        <SubagentSeenAction subagent={child} />
+        <SubagentSeenAction subagent={{ ...child, id: "native", origin: "provider_native" }} />
+        <SubagentSeenAction
+          subagent={{
+            ...child,
+            id: "seen",
+            attention_acknowledgeable: false,
+            attention_acknowledged: true,
+          }}
+        />
+      </QueryClientProvider>
+    );
+    expect(screen.getAllByRole("button", { name: "Mark as seen" })).toHaveLength(1);
+  });
+
   // Invariant: the chip names its delegated agent by label, with its face.
   it("Should render the delegated agent's label and avatar", () => {
     const client = new QueryClient();

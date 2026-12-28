@@ -3129,6 +3129,13 @@ describe("SessionChatRuntimeProvider", () => {
       expect(screen.getByTestId("composer-send-button")).toBeEnabled();
       expect(countPromptFetches(fetchMock)).toBe(1);
 
+      await user.click(
+        within(screen.getByTestId("session-goal-command-error")).getByRole("button", {
+          name: "Dismiss",
+        })
+      );
+      expect(screen.queryByTestId("session-goal-command-error")).toBeNull();
+      expect(composerText()).toBe("Retry draft");
       goalCommandFailureReason = null;
       await user.click(screen.getByTestId("composer-send-button"));
       await waitFor(() => expect(countPromptFetches(fetchMock)).toBe(2));

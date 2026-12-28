@@ -133,3 +133,44 @@ export const PinnedShelfEmpty: Story = {
     }),
   },
 };
+
+export const NeedsYouAndPinned: Story = {
+  parameters: {
+    msw: {
+      handlers: [
+        ...LOCATION_HANDLERS,
+        compozyApiMock.post("/api/sessions/mark-seen", () =>
+          HttpResponse.json({
+            marked: 120,
+            matched: 120,
+            acknowledged: 1,
+            unchanged: 0,
+            skipped: 0,
+            skip_counts: {},
+            failures: [],
+            dry_run: false,
+          })
+        ),
+      ],
+    },
+  },
+  args: {
+    ...ProvenanceThreads.args,
+    sessionActions: {
+      ...ProvenanceThreads.args!.sessionActions!,
+      onMarkSeen: fn(),
+      onMarkSeenMany: fn(),
+    },
+    view: sessionListViewFixture({
+      sort: "last_activity",
+      focusedWorkspaceId: PROJECT,
+      pinned: { sessions: PINS, loading: false, more: false, failed: false, retry: fn() },
+      needsYou: {
+        sessions: [{ ...PINS[0]!, board_column: "needs_you", attention_acknowledgeable: true }],
+        loading: false,
+        more: true,
+        total: 120,
+      },
+    }),
+  },
+};

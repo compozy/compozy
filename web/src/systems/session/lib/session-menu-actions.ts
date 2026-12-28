@@ -1,3 +1,4 @@
+import { canMarkSeen } from "./session-seen";
 import { getLocale, type Locale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/session_list";
 import {
@@ -133,7 +134,7 @@ export const sessionMenuActions = (locale: Locale) =>
         return m.session_list_mark_as_seen({}, { locale });
       },
       icon: CheckCheck,
-      eligible: (session: SessionPayload) => session.attention_dismissible === true,
+      eligible: (session: SessionPayload) => canMarkSeen(session),
     },
     stop: {
       get label() {

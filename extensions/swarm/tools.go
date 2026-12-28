@@ -328,6 +328,12 @@ func registerResultTools(ext *sdk.Extension, p *provider) error {
 				`"derive_outcome":{"type":"boolean","description":"Operator only. Write a standard summary and derive `+
 				`the outcome from the final task states. Do not combine it with outcome."}}}`),
 			false, finish),
+		register(ext, p, "dismiss_need",
+			"Operator only. Dismiss one alert in an open or paused swarm. The request stays open.",
+			json.RawMessage(schemaObjectStart+`"required":["key","occurrence"],"properties":{`+
+				operatorSwarmID+`,"key":{"type":"string","description":"Need key from the panel action."},`+
+				`"occurrence":{"type":"string","description":"Occurrence ID from the same panel action."}}}`),
+			false, dismissNeed),
 		register(ext, p, "mark_handled",
 			"Operator only. Mark an item that a finished swarm left for the operator as handled, or open it again.",
 			json.RawMessage(schemaObjectStart+`"required":["item","handled"],"properties":{`+

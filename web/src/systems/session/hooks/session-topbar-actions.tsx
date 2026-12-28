@@ -93,7 +93,7 @@ export interface UseSessionTopbarSlotInput {
    */
   composerContextControl?: boolean;
   onSidebarToggle: () => void;
-  onStop: (processes?: SessionProcessPolicy) => void;
+  onStop: (processes?: SessionProcessPolicy, includeChildren?: boolean) => void;
   onUnarchive: () => void;
   /** Continued/forked origin shown as the status-line pill. */
   origin?: SessionOriginView | null;

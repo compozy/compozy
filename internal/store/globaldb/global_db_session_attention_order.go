@@ -8,35 +8,7 @@ import (
 
 // The numeric branches match store.SessionCatalogAttentionRank. Needs-you rows
 // lead, followed by unseen finished rows and then sessions with no attention.
-const sessionCatalogAttentionRankExpression = `(CASE
-	WHEN (stop_verification_failed = 1 AND state <> 'stopped')
-		OR pending_credential_count > 0 OR pending_permission_count > 0
-		OR pending_clarify_count > 0
-		OR (trim(COALESCE(failure_kind, '')) IN ('` + string(store.FailurePermission) + `', '` +
-	string(store.FailureProviderAuth) + `') AND state <> 'stopped')
-		OR (state = 'stopped'
-			AND trim(COALESCE(failure_kind, '')) <> ''
-			AND trim(COALESCE(failure_kind, '')) <> '` + string(store.FailureCanceled) + `'
-			AND failure_seen_at IS NULL)
-		OR (state = 'stopped' AND later_returned_at IS NOT NULL)
-		OR (state = 'active'
-			AND ended_early_turn_id <> ''
-			AND trim(COALESCE(stall_state, '')) <> '` + store.SessionStallStateDetected + `'
-			AND trim(COALESCE(json_extract(
-				CASE WHEN json_valid(activity_json) THEN activity_json ELSE '{}' END,
-				'$.turn_id'
-			), '')) = '')
-		THEN 0
-	WHEN state = 'active'
-		AND trim(COALESCE(stall_state, '')) <> '` + store.SessionStallStateDetected + `'
-		AND trim(COALESCE(json_extract(
-			CASE WHEN json_valid(activity_json) THEN activity_json ELSE '{}' END,
-			'$.turn_id'
-		), '')) = ''
-		AND last_settled_revision > last_seen_revision
-		THEN 1
-	ELSE 2
-END)`
+var sessionCatalogAttentionRankExpression = `(CASE ` + sessionCatalogBadgeExpression + ` WHEN 'needs-attention' THEN 0 WHEN 'waiting-for-auth' THEN 0 WHEN 'waiting-for-input' THEN 0 WHEN 'failed' THEN 0 WHEN 'done' THEN 1 ELSE 2 END)`
 
 const sessionCatalogDisplayTitleExpression = `(CASE WHEN trim(COALESCE(name, '')) <> ''
  AND trim(name) <> id AND trim(name) <> trim(agent_name)
@@ -47,16 +19,19 @@ const sessionCatalogNameExpression = "compozy_unicode_lower(" + sessionCatalogDi
 // This expression follows session.CanonicalBadge precedence for durable snapshots.
 // Health/supervision are runtime overlays and are applied by the manager before paging.
 func sessionCatalogBadgeSQL(prefix string) string {
+	visible := prefix + "blocker_ack_revision < " + prefix + "blocker_revision AND "
 	return `(CASE
- WHEN ` + prefix + `stop_verification_failed = 1 AND ` + prefix + `state <> 'stopped' THEN 'needs-attention'
+ WHEN ` + visible + prefix + `stop_verification_failed = 1 AND ` + prefix + `state <> 'stopped' THEN 'needs-attention'
  WHEN ` + prefix + `state = 'stopped' AND trim(COALESCE(` + prefix + `failure_kind, ''))
  NOT IN ('', '` + string(store.FailureCanceled) + `') THEN (CASE WHEN ` + prefix + `failure_seen_at IS NULL THEN 'failed'
- WHEN ` + prefix + `pending_credential_count > 0 THEN 'waiting-for-auth'
+ WHEN ` + visible + prefix + `pending_credential_count > 0 THEN 'waiting-for-auth'
  WHEN ` + prefix + `later_returned_at IS NOT NULL THEN 'needs-attention' ELSE 'stopped' END)
- WHEN ` + prefix + `pending_credential_count > 0 OR ` + prefix + `pending_permission_count > 0
+ WHEN ` + visible + `(` + prefix + `pending_credential_count > 0 OR ` + prefix + `pending_permission_count > 0
  OR trim(COALESCE(` + prefix + `failure_kind, '')) IN ('` + string(store.FailurePermission) + `', '` +
-		string(store.FailureProviderAuth) + `') THEN 'waiting-for-auth'
- WHEN ` + prefix + `pending_clarify_count > 0 THEN 'waiting-for-input'
+		string(store.FailureProviderAuth) + `')
+ OR (` + prefix + `state <> 'stopped' AND json_extract(CASE WHEN json_valid(` + prefix + `runtime_recovery_json)
+ THEN ` + prefix + `runtime_recovery_json END, '$.reason') = 'provider_auth')) THEN 'waiting-for-auth'
+ WHEN ` + visible + prefix + `pending_clarify_count > 0 THEN 'waiting-for-input'
  WHEN ` + prefix + `state = 'stopped' AND ` + prefix + `later_returned_at IS NOT NULL THEN 'needs-attention'
  WHEN ` + prefix + `state = 'stopped' THEN 'stopped'
  WHEN trim(COALESCE(` + prefix + `stall_state, '')) = '` + store.SessionStallStateDetected + `' THEN 'hung'

@@ -4,12 +4,13 @@ import "time"
 
 // SessionInstanceSignal is the caller's snapshot for one current main.
 type SessionInstanceSignal struct {
-	InstanceID  string
-	ProfileID   string
-	WorkspaceID string
-	AgentName   string
-	Column      string
-	ReportAt    *time.Time
+	InstanceID      string
+	ProfileID       string
+	WorkspaceID     string
+	AgentName       string
+	Column          string
+	ReportAt        *time.Time
+	InteractionKind string `json:"-"`
 }
 
 type SessionInstanceSignals map[string]SessionInstanceSignal

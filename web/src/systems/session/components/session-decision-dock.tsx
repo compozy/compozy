@@ -1,10 +1,11 @@
 import * as m from "@compozy/i18n/messages/composer";
 import { derivePendingPermissions } from "@compozy/client-core";
 import { useLocale } from "@compozy/i18n/react";
-import { useState } from "react";
 
-import { Dock } from "@compozy/ui";
+import { X } from "@compozy/ui/icons";
+import { Button, Dock } from "@compozy/ui";
 
+import { useDecisionDockDismissals } from "../hooks/use-decision-dock-dismissals";
 import { useSessionClarifications } from "../hooks/use-session-clarifications";
 import { useSessionRuntimeRenderContext } from "../hooks/use-session-runtime-render-context";
 import { useSessionDecisionMessages } from "../hooks/use-session-transcript-thread-messages";
@@ -33,6 +34,7 @@ export function SessionDecisionDock({
 }: SessionDecisionDockProps) {
   const locale = useLocale();
 
+  const { dismissedError, dismissError, resolvedIds, markResolved } = useDecisionDockDismissals();
   const decisionMessages = useSessionDecisionMessages();
   // Decisions the daemon already settled behind the transcript's back (expired at a
   // restart) are not asks: the transcript renders their receipt, the dock never docks them.
@@ -43,15 +45,6 @@ export function SessionDecisionDock({
     sessionId,
     clarifications.error ? [] : (clarifications.data ?? [])
   );
-  // Locally-resolved ids hide a decided ask before the durable transcript /
-  // pending-list catch up, so the next queued decision surfaces immediately.
-  const [resolvedIds, setResolvedIds] = useState<ReadonlySet<string>>(() => new Set());
-  const markResolved = (id: string) =>
-    setResolvedIds(previous => {
-      const next = new Set(previous);
-      next.add(id);
-      return next;
-    });
 
   const pendingPermissions = derivePendingPermissions(decisionMessages).filter(
     permission =>
@@ -75,7 +68,8 @@ export function SessionDecisionDock({
   }
 
   const total = questionnaires.length;
-  if (clarifications.error && total === 0) {
+  const occurrence = JSON.stringify([workspaceId, sessionId, clarifications.errorUpdatedAt]);
+  if (clarifications.error && total === 0 && dismissedError !== occurrence) {
     return (
       <Dock
         role="region"
@@ -84,6 +78,25 @@ export function SessionDecisionDock({
       >
         <Dock.Status className="mt-0" role="alert" tone="destructive">
           {m.composer_couldnt_load_pending_questions({}, { locale })}
+          <Button
+            type="button"
+            variant="link"
+            size="xs"
+            disabled={!enabled || clarifications.isFetching}
+            onClick={() => void clarifications.refetch()}
+          >
+            {m.composer_try_again({}, { locale })}
+          </Button>
+          <Button
+            variant="quiet"
+            size="icon-xs"
+            type="button"
+            aria-label={m.composer_dismiss({}, { locale })}
+            title={m.composer_dismiss({}, { locale })}
+            onClick={() => dismissError(occurrence)}
+          >
+            <X aria-hidden />
+          </Button>
         </Dock.Status>
       </Dock>
     );

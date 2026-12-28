@@ -62,6 +62,39 @@ const rootLabels = (ids: string[], catalog = fixtureLabelCatalog.revision) => ({
 });
 
 describe("createComputerSessionsApi", () => {
+  it("Should keep automatic reads separate from explicit session and family acknowledgement", async () => {
+    const one = `POST ${SESSION}/mark-seen`;
+    const family = "POST /api/sessions/mark-seen";
+    const roster = `GET ${SESSION}/subagents`;
+    const { api, sent } = setup({
+      [one]: { body: {} },
+      [family]: { body: { marked: 2, acknowledged: 1, skipped: 0, failures: [] } },
+      [roster]: { body: { subagents: [], next_cursor: null } },
+      [`GET ${SESSION}`]: {
+        body: {
+          session: { ...session, attention_acknowledgeable: true, attention_acknowledged: false },
+        },
+      },
+    });
+    expect(await api.get(REF)).toMatchObject({
+      attention_acknowledgeable: true,
+      attention_acknowledged: false,
+    });
+    await api.markSeen(REF);
+    await api.markSeen(REF, { acknowledgeBlockers: true });
+    expect(sent(one).map(request => request.body)).toEqual([
+      undefined,
+      { acknowledge_blockers: true },
+    ]);
+    await api.markFamilySeen(REF);
+    expect(sent(family)[0]?.body).toEqual({
+      root_session_id: REF.sessionId,
+      acknowledge_blockers: true,
+    });
+    await api.subagents(REF, "next");
+    expect(sent(roster)[0]?.url.searchParams.get("cursor")).toBe("next");
+  });
+
   it.each([true, false])(
     "Should read all profiles and widen only a safe stream (%s)",
     async safe => {

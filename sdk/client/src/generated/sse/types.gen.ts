@@ -1458,6 +1458,8 @@ export type SettingsLogTailEventPayload = {
 
 export type SubagentPayload = {
   archived_at: string | null;
+  attention_acknowledgeable?: boolean;
+  attention_acknowledged?: boolean;
   attention_dismissible?: boolean;
   child_activity?: "working" | "idle" | "stopped";
   child_session_id: string | null;
@@ -1465,6 +1467,7 @@ export type SubagentPayload = {
   delivery: string;
   depth: number;
   error: string | null;
+  failure_seen?: boolean;
   hint?: string;
   isolation: string;
   labels?: {

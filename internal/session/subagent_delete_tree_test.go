@@ -35,6 +35,30 @@ func TestSubagentDeleteTree(t *testing.T) {
 			t.Fatalf("parent disappeared: %v", err)
 		}
 	})
+	// Invariant: a parent stop does not wait for its delegates, so a later delete must.
+	t.Run("Should stop a live delegate before its stopped parent is deleted", func(t *testing.T) {
+		t.Parallel()
+		ctx := t.Context()
+		h := newProfileMoveHarness(t)
+		parent := h.stoppedSource(t, "", "")
+		child, err := h.manager.Create(ctx, &CreateOpts{
+			AgentName: "coder", Workspace: h.workspaceID, Type: SessionTypeSpawned,
+			Lineage: &store.SessionLineage{
+				Kind: store.LineageKindSpawn, SpawnRole: store.SubagentSpawnRole, AutoStopOnParent: true,
+				ParentSessionID: parent.ID, RootSessionID: parent.ID, SpawnDepth: 1,
+			},
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		registerSubagentDeleteTree(t, h, child.Info())
+		if err := h.manager.Delete(ctx, parent.ID); err != nil {
+			t.Fatal(err)
+		}
+		if info, err := h.manager.Status(ctx, child.ID); err != nil || info.State != StateStopped {
+			t.Fatalf("delegate after its parent was deleted = %#v, %v", info, err)
+		}
+	})
 	t.Run("Should retain the root roster when a descendant cleanup reports a missing session", func(t *testing.T) {
 		t.Parallel()
 		ctx := t.Context()

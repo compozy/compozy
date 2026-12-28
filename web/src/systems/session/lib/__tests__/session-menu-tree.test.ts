@@ -25,6 +25,24 @@ function flattenIds(nodes: readonly MenuTreeNode[]): string[] {
   return ids;
 }
 
+describe("Session attention", () => {
+  it("Should offer the session verb on always-on cards and the family verb on an idle parent", () => {
+    const input = baseInput(makeAlwaysOnSession({ attention_acknowledgeable: true }));
+    input.actions.onMarkSeen = vi.fn();
+    input.actions.onMarkFamilySeen = vi.fn();
+    expect(flattenIds(sessionMenuTree(input))).toContain("mark-seen");
+    const parent = baseInput({
+      ...primarySessionFixture,
+      attention_dismissible: false,
+      children: { total: 1, working: 0, waiting: 0, done: 0, in_review: 0, needs_you: 1 },
+    });
+    parent.actions = input.actions;
+    const ids = flattenIds(sessionMenuTree(parent));
+    expect(ids).toContain("mark-family-seen");
+    expect(ids).not.toContain("mark-seen");
+  });
+});
+
 function makeAlwaysOnSession(
   overrides: Partial<SessionPayload> = {},
   summaryOverrides: Partial<SessionInstanceSummaryPayload> = {}

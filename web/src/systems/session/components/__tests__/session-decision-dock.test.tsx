@@ -600,7 +600,10 @@ describe("SessionDecisionDock", () => {
 
     const status = await screen.findByTestId("session-decision-dock-error");
     expect(status).toHaveTextContent("Couldn’t load pending questions.");
+    expect(within(status).getByRole("button", { name: "Try again" })).toBeEnabled();
     expect(within(status).getByRole("alert")).toBeInTheDocument();
+    fireEvent.click(within(status).getByRole("button", { name: "Dismiss" }));
+    expect(status).not.toBeInTheDocument();
   });
 
   it("Should dock and answer a User-scope session's question through the @user scope", async () => {

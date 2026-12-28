@@ -33,7 +33,7 @@ func (m *Manager) observeRecordAndNotifyPromptEvent(
 		normalized.Failure = store.CloneSessionFailure(normalized.Failure)
 		normalized.Failure.Kind = store.FailureProviderAuth
 		session.setFailure(normalized.Failure)
-		if err := m.persistSessionLifecycleState(ctx, session, false); err != nil {
+		if err := m.persistBlockerOccurrence(ctx, session); err != nil {
 			return err
 		}
 	}

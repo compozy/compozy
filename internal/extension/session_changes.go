@@ -13,6 +13,8 @@ import (
 	"github.com/compozy/compozy/internal/store"
 )
 
+const sessionActivityStopped = "stopped"
+
 type SessionChangedReader interface {
 	ExtensionSessionInfo(context.Context, string) (*session.Info, error)
 	Events(context.Context, string, store.EventQuery) ([]store.SessionEvent, error)
@@ -145,7 +147,7 @@ func sessionChangeSnapshot(info *session.Info, revision int64, deleted bool) con
 		frame.Activity = "failed"
 		frame.LastProviderError = cmp.Or(string(info.Failure.ReasonCode), string(info.Failure.Kind))
 	case info.State == session.StateStopped || info.State == session.StateStopping:
-		frame.Activity = "stopped"
+		frame.Activity = sessionActivityStopped
 	case info.Prompting:
 		frame.Activity = "working"
 	}

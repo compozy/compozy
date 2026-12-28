@@ -13,9 +13,14 @@ governance) when the new session lands in the caller's workspace; the link is no
 
 ## Stop A Session
 
-`compozy__session_stop` stops another policy-authorized session and is destructive/approval-gated. It is
-idempotent for an already stopped target. `compozy__session_prompt_cancel` cancels only another
-session's active prompt and returns `canceled` or `nothing-in-flight` without stopping the session.
+`compozy__session_stop` stops another authorized session. The destructive action requires approval.
+Set `wait` to `false` for acceptance or `true` for the target's final outcome.
+Bound children start to stop together when the target commits its stop.
+Set `include_children: true` to also stop independent descendants in the same workspace and profile.
+This option works after the target stops. The calling session must be outside the target tree.
+The result covers the target only. Inspect each child's status for its own outcome.
+`compozy__session_prompt_cancel` cancels only another session's active prompt and returns
+`canceled` or `nothing-in-flight`.
 
 ## Compact A Session
 
@@ -105,12 +110,20 @@ also brings back parked children). CLI fallbacks: `compozy session later <id>` a
 
 ## Mark As Seen
 
-`compozy__session_mark_seen` clears the operator's current
-Needs you for a failed turn, a turn that ended early, a return from Later, or a stopped session's failure until
-it happens again; it never wakes the creator. A session waiting on a permission, a question, a
-sign-in, a stop, or a work signal is refused with `attention_requires_action`; session payloads
-report `attention_dismissible`. A newer occurrence that lands while marking is kept and the call
-fails with `tool_conflict`; read the session again before retrying. CLI fallback: `compozy session mark-seen <id>`.
+`compozy__session_mark_seen` clears one occurrence without waking the creator.
+Use it for a failed turn, an early stop, a return from Later or a stopped session’s failure.
+Check `attention_dismissible` and `attention_acknowledgeable` in the session or subagent payload.
+For a blocker, set `acknowledge_blockers: true` or expect `attention_requires_action`.
+The request stays open. The payload reports `attention_acknowledged` until resolution or a new occurrence.
+A stop still needs verified process exit. On `tool_conflict`, read the new occurrence before another mark.
+
+Use `compozy__session_mark_seen_batch` with one scope in the current profile.
+Select `session_ids` (1–500), `root_session_id` or `all_workspaces: true`.
+Without a selector, the call covers `workspace`, by default your own workspace.
+The root includes all descendants, including subagents and folded swarm members.
+Set `dry_run: true` to preview counts. Set `acknowledge_blockers: true` to include blockers.
+The marked count includes acknowledgements. Check `skip_counts` and up to 100 failures.
+CLI examples are `compozy session mark-seen <id>` and `compozy session mark-seen --root <id> --acknowledge-blockers`.
 
 ## Attachments
 

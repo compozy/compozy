@@ -97,7 +97,7 @@ func sendWake(ctx context.Context, c call, w wake) (wakeSettlement, error) {
 		Message:                  message,
 	}
 	if w.refuseHumanStop {
-		params.RefuseIfStoppedBy = []string{stopActorHuman}
+		params.RefuseIfStoppedBy = []string{stopActorHuman, callerSession}
 	}
 	requestCtx, cancel := context.WithTimeout(ctx, wakeHostTimeout)
 	result, err := submitPrompt(requestCtx, c, params, unreadPointer(w)+readPointer)

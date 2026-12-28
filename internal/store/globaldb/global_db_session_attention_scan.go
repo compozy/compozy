@@ -12,6 +12,8 @@ func populateSessionAttentionScanParts(session *store.SessionInfo, row *sessionI
 		PendingCredentialCount: row.pendingCredentialCount,
 		PendingPermissionCount: row.pendingPermissionCount,
 		PendingClarifyCount:    row.pendingClarifyCount,
+		BlockerRevision:        row.blockerRevision,
+		BlockerAckRevision:     row.blockerAckRevision,
 		AttentionRevision:      row.attentionRevision,
 		LastSettledRevision:    row.lastSettledRevision,
 		LastSeenRevision:       row.lastSeenRevision,

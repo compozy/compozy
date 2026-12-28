@@ -73,9 +73,14 @@ type sessionCommandCatalogManagerStub struct {
 }
 
 type sessionStopManagerStub struct {
+	treeTarget string
 	testutil.StubSessionManager
 	request func(context.Context, string, session.StopCause) error
 	await   func(context.Context, string) (session.StopOutcome, error)
+}
+
+func (s *sessionStopManagerStub) RequestStopDescendants(_ context.Context, workspace, id string) {
+	s.treeTarget = workspace + "/" + id
 }
 
 func (s *sessionStopManagerStub) RequestStop(ctx context.Context, id string, cause session.StopCause) error {
@@ -1147,8 +1152,26 @@ func TestBaseHandlersSessionEndpoints(t *testing.T) {
 			status          int
 			wantState       session.State
 			requests, waits int
+			treeTarget      string
 			attention       string
 		}{
+			{
+				name:       "also stop descendants",
+				body:       `{"wait":false,"include_children":true}`,
+				state:      session.StateActive,
+				status:     http.StatusAccepted,
+				wantState:  session.StateStopping,
+				requests:   1,
+				treeTarget: "ws-workspace/sess-a",
+			},
+			{
+				name:       "stop descendants of a stopped parent",
+				body:       `{"wait":false,"include_children":true}`,
+				state:      session.StateStopped,
+				status:     http.StatusOK,
+				wantState:  session.StateStopped,
+				treeTarget: "ws-workspace/sess-a",
+			},
 			{name: "accept without waiting", body: `{"wait":false}`, state: session.StateActive,
 				status: http.StatusAccepted, wantState: session.StateStopping, requests: 1},
 			{name: "return verified escalation", body: `{"wait":true}`, state: session.StateActive,
@@ -1212,6 +1235,9 @@ func TestBaseHandlersSessionEndpoints(t *testing.T) {
 					"/workspaces/ws-workspace/sessions/sess-a/stop", []byte(tt.body))
 				if response.Code != tt.status {
 					t.Fatalf("status = %d, body=%s", response.Code, response.Body.String())
+				}
+				if got := fixture.Handlers.Sessions.(*sessionStopManagerStub).treeTarget; got != tt.treeTarget {
+					t.Fatalf("tree target=%q, want %q", got, tt.treeTarget)
 				}
 				if requests != tt.requests || waits != tt.waits {
 					t.Fatalf("stop calls = %d/%d", requests, waits)
@@ -1407,6 +1433,41 @@ func TestBaseHandlersSessionEndpoints(t *testing.T) {
 		}
 	})
 
+	t.Run("Should preview, acknowledge and report conflicts for each session in scope", func(t *testing.T) {
+		previous := fixture.Handlers.Sessions
+		batch := &batchSeenManager{StubSessionManager: *manager, now: now}
+		fixture.Handlers.Sessions = batch
+		defer func() { fixture.Handlers.Sessions = previous }()
+		for _, input := range []string{`{}`, `{"session_ids":[]}`, `{"root_session_id":"sess-a","all_workspaces":true}`, `{"session_ids":[" "]}`} {
+			response := performRequest(t, fixture.Engine, http.MethodPost, "/sessions/mark-seen", []byte(input))
+			if response.Code != http.StatusBadRequest {
+				t.Fatalf("scope %s: %d %s", input, response.Code, response.Body)
+			}
+		}
+		for _, dryRun := range []bool{true, false} {
+			body := fmt.Sprintf(`{"all_workspaces":true,"acknowledge_blockers":true,"dry_run":%t}`, dryRun)
+			response := performRequest(t, fixture.Engine, http.MethodPost, "/sessions/mark-seen", []byte(body))
+			var result contract.SessionMarkSeenBatchResponse
+			decodeJSON(t, response.Body.Bytes(), &result)
+			if response.Code != http.StatusOK || result.DryRun != dryRun || result.Matched != 3 || result.Marked != 1 ||
+				result.Acknowledged != 1 || result.Skipped != 1 || result.Unchanged != 1 || result.SkipCounts["attention_changed"] != 1 ||
+				len(
+					result.Failures,
+				) != 1 || result.Failures[0].SessionID != "changed" || (batch.writes == 0) != dryRun {
+				t.Fatalf("preview %t: %d %s writes %d", dryRun, response.Code, response.Body, batch.writes)
+			}
+		}
+		response := performRequest(
+			t,
+			fixture.Engine,
+			http.MethodPost,
+			"/workspaces/ws-workspace/sessions/sess-a/mark-seen",
+			[]byte(`{"acknowledge_blockers":true}`),
+		)
+		if response.Code != http.StatusOK || batch.writes != 2 {
+			t.Fatalf("single opt-in: %d %s writes %d", response.Code, response.Body, batch.writes)
+		}
+	})
 	t.Run("Should mark Needs you as seen and refuse a session waiting on an answer", func(t *testing.T) {
 		previous := fixture.Handlers.Sessions
 		later := &laterHandlerSessionManager{StubSessionManager: *manager, now: now}
@@ -2487,6 +2548,40 @@ func TestSessionRuntimeSelectionHandlers(t *testing.T) {
 // TestSessionLifecycleProfileScope verifies owner access and wrong-profile mutation refusal.
 func TestSessionLifecycleProfileScope(t *testing.T) {
 	t.Parallel()
+	t.Run("Should scope phone batch marks to the profile of single session marks", func(t *testing.T) {
+		t.Parallel()
+		other := testutil.NewSessionInfo("foreign")
+		other.ProfileID = "profile-marketing"
+		other.WorkspaceID = "ws-workspace"
+		manager := &testutil.StubSessionManager{
+			StatusFn: func(context.Context, string) (*session.Info, error) { return other, nil },
+		}
+		fixture := newHandlerFixture(t, manager, testutil.StubObserver{}, testutil.StubWorkspaceService{})
+		fixture.Handlers.Profiles = sessionProfileServiceStub{}
+		batch := &batchSeenManager{StubSessionManager: *manager}
+		fixture.Handlers.Sessions = batch
+		phone := testutil.MobileRemoteRequestContext(t, remoteproto.ScopeSessions)
+		for _, tc := range []struct {
+			path, body string
+			want       int
+		}{
+			{"/workspaces/ws-workspace/sessions/foreign/mark-seen", `{"acknowledge_blockers":true}`, http.StatusNotFound},
+			{"/sessions/mark-seen", `{"root_session_id":"foreign","acknowledge_blockers":true}`, http.StatusNotFound},
+			{"/sessions/mark-seen", `{"all_workspaces":true,"acknowledge_blockers":true}`, http.StatusOK},
+		} {
+			req := httptest.NewRequestWithContext(phone, http.MethodPost, tc.path, strings.NewReader(tc.body))
+			req.Header.Set("Content-Type", "application/json")
+			response := httptest.NewRecorder()
+			fixture.Engine.ServeHTTP(response, req)
+			if response.Code != tc.want || strings.Contains(response.Body.String(), `"session_id":"foreign"`) {
+				t.Fatalf("phone %s: %d %s", tc.body, response.Code, response.Body)
+			}
+		}
+		if batch.writes != 1 {
+			t.Fatalf("writes %d, want one local session", batch.writes)
+		}
+	})
+
 	for _, action := range []string{"archive", "unarchive", "rename", "adopt", "detach", "mark-seen"} {
 		for _, selector := range []string{"", "?profile=default", "?profile=marketing", "?all_profiles=true"} {
 			t.Run("Should scope "+action+" with "+selector, func(t *testing.T) {
@@ -9180,6 +9275,47 @@ func (s sessionProfileServiceStub) ListIdentities(ctx context.Context) ([]profil
 		profiles = append(profiles, item.Profile)
 	}
 	return profiles, nil
+}
+
+type batchSeenManager struct {
+	laterHandlerSessionManager
+	writes int
+}
+
+func (s *batchSeenManager) AttentionTargets(
+	_ context.Context,
+	profile, workspace, root string,
+	ids []string,
+) ([]store.AttentionTarget, error) {
+	if profile == store.DefaultProfileID && root == "foreign" {
+		return nil, session.ErrSessionNotFound
+	}
+	if profile != store.DefaultProfileID || workspace != "" || root != "" || len(ids) != 0 {
+		return nil, errors.New("unexpected batch scope")
+	}
+	return []store.AttentionTarget{{ID: "sess-a"}, {ID: "changed"}, {ID: "idle"}}, nil
+}
+
+func (s *batchSeenManager) MarkAttentionSeenWithOptions(
+	ctx context.Context,
+	id string,
+	opts session.AttentionSeenOptions,
+) (*session.Info, error) {
+	if !opts.AcknowledgeBlockers || opts.Expected != nil && opts.Expected.ID != id {
+		return nil, errors.New("unexpected attention options")
+	}
+	if id == "changed" {
+		return nil, session.ErrAttentionChanged
+	}
+	if id == "sess-a" {
+		if !opts.DryRun {
+			s.writes++
+		}
+		if opts.Result != nil {
+			opts.Result.Marked, opts.Result.Acknowledged = true, true
+		}
+	}
+	return s.MarkAttentionSeen(ctx, id)
 }
 
 // laterHandlerSessionManager adds the Later operations to the shared session stub.

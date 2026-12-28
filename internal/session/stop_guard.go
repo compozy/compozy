@@ -56,9 +56,12 @@ func (m *Manager) StopIfParentStopped(
 	if m == nil {
 		return ParentStopEnded, errors.New("session: manager is required")
 	}
+	if ctx != nil && ctx.Value(stopActorContextKey{}) == nil {
+		ctx = WithDaemonStopActor(ctx)
+	}
 	committed := false
 	_, err := m.guardedStopWithCauseReceipt(
-		WithDaemonStopActor(ctx), id, CauseUserRequested, detail, &stopGuard{check: m.parentStopGuard}, func() {
+		ctx, id, CauseUserRequested, detail, &stopGuard{check: m.parentStopGuard}, func() {
 			committed = true
 			if onCommitted != nil {
 				onCommitted()
@@ -145,7 +148,7 @@ func (m *Manager) commitRecoveredStop(ctx context.Context, run *sessionStopRun, 
 }
 
 // parentStopGuard admits a live spawned session whose auto_stop_on_parent binding
-// still names a parent that is not live.
+// still names a parent that committed a stop or already stopped.
 func (m *Manager) parentStopGuard(ctx context.Context, info *Info) error {
 	if !liveState(info.State) {
 		return errStopDeclinedEnded
@@ -158,7 +161,8 @@ func (m *Manager) parentStopGuard(ctx context.Context, info *Info) error {
 	if err != nil {
 		return fmt.Errorf("session: read parent %q of %q: %w", lineage.ParentSessionID, info.ID, err)
 	}
-	if liveState(state) || SubagentSurvivesParentStop(lineage, reason) {
+	if (liveState(state) && state != StateStopping) || SubagentSurvivesParentStop(lineage, reason) ||
+		(state == StateStopping && (reason == store.StopShutdown || reason == store.StopAgentCrashed || reason == "")) {
 		return errStopDeclined
 	}
 	return nil
@@ -171,17 +175,24 @@ func SubagentSurvivesParentStop(lineage *store.SessionLineage, parentStop store.
 		(parentStop == store.StopShutdown || parentStop == store.StopAgentCrashed)
 }
 
-// sessionStopState reads id by the same rule the spawn reaper applies: a pending
-// start, the in-memory run when there is one, else the persisted state. A deleted
-// session reports no state.
+// A pending start protects a child from stale stop metadata unless that start
+// itself has already committed a stop. A deleted session reports no state.
 func (m *Manager) sessionStopState(ctx context.Context, id string) (State, store.StopReason, error) {
 	id = strings.TrimSpace(id)
-	if m.isPending(id) {
-		return StateStarting, "", nil
-	}
+	pending := m.isPending(id)
 	if session, ok := m.Get(id); ok && session != nil {
 		info := session.Info()
+		if pending && info.State != StateStopping {
+			return StateStarting, "", nil
+		}
+		if info.State == StateStopping && info.StopCause != CauseNone && info.StopCause != CauseProcessExited {
+			reason, _ := classifyStopReason(info.StopCause, nil, info.StopDetail)
+			return info.State, reason, nil
+		}
 		return info.State, info.StopReason, nil
+	}
+	if pending {
+		return StateStarting, "", nil
 	}
 	meta, err := m.readSessionMetaReadOnly(ctx, id)
 	if errors.Is(err, ErrSessionNotFound) {
