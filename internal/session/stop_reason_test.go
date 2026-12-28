@@ -737,8 +737,10 @@ func TestStopSubagentSettlementFence(t *testing.T) {
 	t.Run("Should give queued descendants a fresh deadline and retry timed out admissions", func(t *testing.T) {
 		t.Parallel()
 		catalog := &sessionTreeCatalog{familyArchiveCatalog: &familyArchiveCatalog{
-			pagedRecordingSessionCatalog: &pagedRecordingSessionCatalog{recordingSessionCatalog: newRecordingSessionCatalog()},
-			members:                      map[string][]string{},
+			pagedRecordingSessionCatalog: &pagedRecordingSessionCatalog{
+				recordingSessionCatalog: newRecordingSessionCatalog(),
+			},
+			members: map[string][]string{},
 		}}
 		var first, second string
 		var attempts atomic.Int32

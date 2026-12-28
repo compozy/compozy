@@ -34,7 +34,10 @@ const scopedSessionInputSchema = `{
 }`
 
 func sessionMarkSeenBatchDescriptor() toolspkg.Descriptor {
-	return nativeDescriptor(toolspkg.ToolIDSessionMarkSeenBatch, "session_mark_seen_batch", "Mark sessions as seen",
+	return nativeDescriptor(
+		toolspkg.ToolIDSessionMarkSeenBatch,
+		"session_mark_seen_batch",
+		"Mark sessions as seen",
 		"Choose session_ids, root_session_id or all_workspaces. Otherwise the call covers one workspace, by default the caller's. "+
 			"A root includes every descendant. "+
 			"Set acknowledge_blockers to silence requests without answering them. Set dry_run to preview counts without writes.",
@@ -46,6 +49,12 @@ func sessionMarkSeenBatchDescriptor() toolspkg.Descriptor {
  "acknowledge_blockers":{"type":"boolean"},
  "dry_run":{"type":"boolean"}
  },"additionalProperties":false}`,
-		toolspkg.RiskMutating, false, false, false, []toolspkg.ToolsetID{toolspkg.ToolsetIDSessions},
-		[]string{sessionsSessionsKey, "attention"}, []string{"mark all sessions seen", "dismiss family attention"})
+		toolspkg.RiskMutating,
+		false,
+		false,
+		false,
+		[]toolspkg.ToolsetID{toolspkg.ToolsetIDSessions},
+		[]string{sessionsSessionsKey, "attention"},
+		[]string{"mark all sessions seen", "dismiss family attention"},
+	)
 }

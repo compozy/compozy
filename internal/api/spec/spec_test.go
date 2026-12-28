@@ -6483,7 +6483,9 @@ func addSessionProcessPolicyParameters(t *testing.T, baseline map[string]any) {
 		"enum": []any{"keep", "terminate"},
 	}
 	// The optional flag also stops every live descendant; omission keeps the previous scope.
-	body["schema"].(map[string]any)["properties"].(map[string]any)["include_children"] = map[string]any{"type": "boolean"}
+	body["schema"].(map[string]any)["properties"].(map[string]any)["include_children"] = map[string]any{
+		"type": "boolean",
+	}
 	for _, target := range []struct{ path, method string }{{prefix, "delete"}, {prefix + "/archive", "post"}} {
 		operation := paths[target.path].(map[string]any)[target.method].(map[string]any)
 		operation["parameters"] = append([]any{
