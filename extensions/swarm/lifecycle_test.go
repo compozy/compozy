@@ -1289,8 +1289,10 @@ func testRestartRoster(t *testing.T) {
 	applySQL(t, c.db, "UPDATE swarms SET limit_live_members=1")
 	result := requireRestart(t, p, c, in)
 	child := h.creates[1]
-	if child.Annotation.Name != "stream#1" || child.Name != "stream" || child.Agent != "tester" || child.Worktree != nil ||
-		child.WorktreeID != h.lastResult.ID || !result.MessageSent ||
+	if child.Annotation.Name != "stream#1" || child.Name != "stream" || child.Agent != "tester" ||
+		child.Worktree != nil ||
+		child.WorktreeID != h.lastResult.ID ||
+		!result.MessageSent ||
 		result.Worktree == nil ||
 		result.Worktree.Branch != "topic" ||
 		result.PreviousSessionID != "sess-stream" ||
