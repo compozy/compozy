@@ -1864,7 +1864,59 @@ func TestSessionArchiveStoppedCommand(t *testing.T) {
 	}
 }
 
+type batchSeenClient struct {
+	*stubClient
+	request contract.SessionMarkSeenBatchRequest
+}
+
+func (c *batchSeenClient) MarkSessionSeenWithOptions(
+	ctx context.Context,
+	id string,
+	req contract.SessionMarkSeenRequest,
+) (SessionRecord, error) {
+	c.request = contract.SessionMarkSeenBatchRequest{
+		SessionIDs:          []string{id},
+		AcknowledgeBlockers: req.AcknowledgeBlockers,
+	}
+	return SessionRecord{ID: id}, nil
+}
+
+func (c *batchSeenClient) MarkSessionsSeen(
+	_ context.Context,
+	req contract.SessionMarkSeenBatchRequest,
+) (contract.SessionMarkSeenBatchResponse, error) {
+	c.request = req
+	return contract.SessionMarkSeenBatchResponse{DryRun: req.DryRun, Matched: 2, Marked: 2, Acknowledged: 1}, nil
+}
+
 func TestSessionMarkSeenCommandForwardsTheSession(t *testing.T) {
+	for _, tc := range []struct {
+		args []string
+		want contract.SessionMarkSeenBatchRequest
+	}{
+		{[]string{"a", "--acknowledge-blockers"}, contract.SessionMarkSeenBatchRequest{SessionIDs: []string{"a"}, AcknowledgeBlockers: true}},
+		{[]string{"a", "b"}, contract.SessionMarkSeenBatchRequest{SessionIDs: []string{"a", "b"}}},
+		{[]string{"--workspace", "ws"}, contract.SessionMarkSeenBatchRequest{WorkspaceID: "ws"}},
+		{[]string{"--all-workspaces"}, contract.SessionMarkSeenBatchRequest{AllWorkspaces: true}},
+		{[]string{"--root", "a", "--dry-run", "--acknowledge-blockers"}, contract.SessionMarkSeenBatchRequest{RootSessionID: "a", DryRun: true, AcknowledgeBlockers: true}},
+	} {
+		t.Run("Should forward "+strings.Join(tc.args, " "), func(t *testing.T) {
+			t.Parallel()
+			client := &batchSeenClient{stubClient: &stubClient{}}
+			args := append([]string{"session", "mark-seen", "-o", "json"}, tc.args...)
+			_, _, err := executeRootCommand(t, newWorkspaceTestDeps(t, client), args...)
+			got := client.request
+			if err != nil || !slices.Equal(got.SessionIDs, tc.want.SessionIDs) ||
+				got.WorkspaceID != tc.want.WorkspaceID ||
+				got.RootSessionID != tc.want.RootSessionID ||
+				got.AllWorkspaces != tc.want.AllWorkspaces ||
+				got.DryRun != tc.want.DryRun ||
+				got.AcknowledgeBlockers != tc.want.AcknowledgeBlockers {
+				t.Fatalf("request %+v, %v", got, err)
+			}
+		})
+	}
+
 	t.Run("Should mark the session as seen and surface a refusal", func(t *testing.T) {
 		t.Parallel()
 

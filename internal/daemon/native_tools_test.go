@@ -2708,6 +2708,52 @@ func TestDaemonNativeTools(t *testing.T) {
 		}
 	})
 
+	t.Run("Should enforce caller scope before a native batch preview or acknowledgement", func(t *testing.T) {
+		t.Parallel()
+		m := &nativeLaterSessionManager{StubSessionManager: *nativeTestSessionManager("ws-native")}
+		m.StatusFn = func(_ context.Context, id string) (*session.Info, error) {
+			return &session.Info{
+				ID:          id,
+				ProfileID:   store.DefaultProfileID,
+				WorkspaceID: "ws-native",
+				State:       session.StateActive,
+			}, nil
+		}
+		registry := newDaemonNativeRegistry(
+			t,
+			&daemonNativeToolsDeps{Sessions: m, Workspaces: nativeTestWorkspaceService(t)},
+			nativeApproveAllPolicyInputs(),
+		)
+		scope := toolspkg.Scope{WorkspaceID: "ws-native", SessionID: "sess-other", AgentName: "coder"}
+		call := func(input string) (toolspkg.ToolResult, error) {
+			return registry.Call(
+				t.Context(),
+				scope,
+				toolspkg.CallRequest{ToolID: toolspkg.ToolIDSessionMarkSeenBatch, Input: json.RawMessage(input)},
+			)
+		}
+		_, err := call(`{"all_workspaces":true,"dry_run":true}`)
+		requireToolReason(t, err, toolspkg.ErrToolDenied, toolspkg.ReasonWorkspaceAccessDenied)
+		if m.targetReads != 0 {
+			t.Fatal("read targets before authorization")
+		}
+		for _, preview := range []bool{true, false} {
+			result, err := call(
+				fmt.Sprintf(`{"workspace_id":"ws-native","dry_run":%t,"acknowledge_blockers":true}`, preview),
+			)
+			if err != nil {
+				t.Fatal(err)
+			}
+			var report contract.SessionMarkSeenBatchResponse
+			if err := json.Unmarshal(
+				result.Structured,
+				&report,
+			); err != nil || report.DryRun != preview || report.Acknowledged != 1 || report.Marked != 1 ||
+				(len(m.seen) == 0) != preview {
+				t.Fatalf("batch report %+v, writes %v, error %v", report, m.seen, err)
+			}
+		}
+	})
 	t.Run("Should mark Needs you as seen and keep the refusal code agents branch on", func(t *testing.T) {
 		t.Parallel()
 
@@ -17218,6 +17264,7 @@ func (s *nativeProcessPolicyService) TerminateSessions(
 
 // nativeLaterSessionManager records Move to Later requests on top of the shared session stub.
 type nativeLaterSessionManager struct {
+	targetReads int
 	apitest.StubSessionManager
 	pins   []string
 	parked []session.LaterRequest
@@ -17239,6 +17286,33 @@ func (m *nativeLaterSessionManager) Unpin(ctx context.Context, workspace, id str
 	}
 	m.pins = append(m.pins, "unpin "+workspace+"/"+id)
 	return m.Status(ctx, id)
+}
+
+func (m *nativeLaterSessionManager) AttentionTargets(
+	_ context.Context,
+	profile, workspace, root string,
+	ids []string,
+) ([]store.AttentionTarget, error) {
+	m.targetReads++
+	if profile != store.DefaultProfileID || workspace != "ws-native" || root != "" || len(ids) != 0 {
+		return nil, errors.New("unexpected native batch scope")
+	}
+	return []store.AttentionTarget{{ID: "sess-parent", ProfileID: profile, WorkspaceID: workspace}}, nil
+}
+
+func (m *nativeLaterSessionManager) MarkAttentionSeenWithOptions(
+	ctx context.Context,
+	id string,
+	opts session.AttentionSeenOptions,
+) (*session.Info, error) {
+	if opts.Result != nil {
+		opts.Result.Marked = true
+		opts.Result.Acknowledged = opts.AcknowledgeBlockers
+	}
+	if opts.DryRun {
+		return &session.Info{ID: id}, nil
+	}
+	return m.MarkAttentionSeen(ctx, id)
 }
 
 func (m *nativeLaterSessionManager) MarkAttentionSeen(_ context.Context, id string) (*session.Info, error) {

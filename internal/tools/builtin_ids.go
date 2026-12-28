@@ -50,7 +50,8 @@ const (
 	ToolIDSessionPin         ToolID = "compozy__session_pin"
 	ToolIDSessionUnpin       ToolID = "compozy__session_unpin"
 	// ToolIDSessionMarkSeen clears a session's Needs you until its next occurrence.
-	ToolIDSessionMarkSeen ToolID = "compozy__session_mark_seen"
+	ToolIDSessionMarkSeenBatch ToolID = "compozy__session_mark_seen_batch"
+	ToolIDSessionMarkSeen      ToolID = "compozy__session_mark_seen"
 	// ToolIDSessionRename changes one user session's durable display name.
 	ToolIDSessionLink   ToolID = "compozy__session_link"
 	ToolIDSessionUnlink ToolID = "compozy__session_unlink"

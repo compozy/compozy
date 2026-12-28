@@ -9,10 +9,10 @@ Marcar as pendências da sessão como vistas
 
 ### Sinopse
 
-Marque as pendências da sessão como vistas. Turnos com falha, encerramentos antecipados de turno, retornos de Mais tarde e falhas de sessões paradas deixam de exigir atenção até ocorrerem novamente. O comando recusa sessões que aguardam permissões, respostas, login ou parada. Resolva primeiro a pendência. Sessões sem pendências permanecem intactas.
+Marque a ocorrência atual como vista. Selecione até 500 sessões, uma família, um workspace ou todos os workspaces. Use --acknowledge-blockers para solicitações pendentes.
 
 ```
-compozy session mark-seen <id> [flags]
+compozy session mark-seen [id...] [flags]
 ```
 
 ### Exemplos
@@ -20,12 +20,18 @@ compozy session mark-seen <id> [flags]
 ```
   # Limpar as pendências de uma sessão já vista
   compozy session mark-seen sess-123
+  compozy session mark-seen --root sess-123 --acknowledge-blockers --dry-run
 ```
 
 ### Opções
 
 ```
-  -h, --help   ajuda para mark-seen
+      --acknowledge-blockers   Silenciar solicitações pendentes sem respondê-las
+      --all-workspaces         Selecionar todos os workspaces do perfil atual
+      --dry-run                Mostrar a contagem sem alterar as sessões
+  -h, --help                   ajuda para mark-seen
+      --root string            Selecionar uma sessão e todas as descendentes
+      --workspace string       Selecionar um workspace por ID, nome ou caminho
 ```
 
 ### Opções herdadas dos comandos superiores
@@ -51,5 +57,5 @@ A flag global `-o, --output` aceita estes valores. O formato só é compatível 
 Exemplo:
 
 ```bash
-compozy session mark-seen <id> -o json
+compozy session mark-seen [id...] -o json
 ```

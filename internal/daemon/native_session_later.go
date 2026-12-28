@@ -28,11 +28,12 @@ func (n *daemonNativeTools) sessionLaterToolBindings(
 	catalogAvailability *toolspkg.NativeAvailabilityGroup,
 ) map[toolspkg.ToolID]nativeToolBinding {
 	return map[toolspkg.ToolID]nativeToolBinding{
-		toolspkg.ToolIDSessionLater:       {call: n.sessionLater, availability: catalogAvailability},
-		toolspkg.ToolIDSessionResumeLater: {call: n.sessionResumeLater, availability: catalogAvailability},
-		toolspkg.ToolIDSessionPin:         {call: n.sessionPin, availability: catalogAvailability},
-		toolspkg.ToolIDSessionUnpin:       {call: n.sessionPin, availability: catalogAvailability},
-		toolspkg.ToolIDSessionMarkSeen:    {call: n.sessionMarkSeen, availability: catalogAvailability},
+		toolspkg.ToolIDSessionLater:         {call: n.sessionLater, availability: catalogAvailability},
+		toolspkg.ToolIDSessionResumeLater:   {call: n.sessionResumeLater, availability: catalogAvailability},
+		toolspkg.ToolIDSessionPin:           {call: n.sessionPin, availability: catalogAvailability},
+		toolspkg.ToolIDSessionUnpin:         {call: n.sessionPin, availability: catalogAvailability},
+		toolspkg.ToolIDSessionMarkSeenBatch: {call: n.sessionMarkSeenBatch, availability: catalogAvailability},
+		toolspkg.ToolIDSessionMarkSeen:      {call: n.sessionMarkSeen, availability: catalogAvailability},
 	}
 }
 

@@ -475,12 +475,23 @@ List one bounded, workspace-safe page of runtime sessions. Returns the compact r
 
 **Session Mark as Seen**
 
-Mark a session&#39;s Needs you as seen for the operator: a failed turn, a turn that ended early, a return from Later, or a stopped session&#39;s failure leaves Needs you until it happens again. A session that still waits on a permission answer, a question, a sign-in, a stop, or a work signal it cannot check is refused with attention_requires_action; answer or resolve it instead. A newer occurrence that arrives while marking is kept and refused with tool_conflict. A session that does not need the operator is returned unchanged. Returns the compact result; pass result_view &#34;full&#34; for the complete record.
+Mark the current occurrence as seen. Set acknowledge_blockers to silence pending requests without answering them. Otherwise blockers return attention_requires_action. A newer occurrence returns tool_conflict. Returns the compact result; pass result_view &#34;full&#34; for the complete record.
 
 - Risk · `mutating`
 - Approval · required
-- Inputs · `profile`, `result_view`, **`session_id`**, `workspace`
+- Inputs · `acknowledge_blockers`, `profile`, `result_view`, **`session_id`**, `workspace`
 - CLI · `compozy tool info compozy__session_mark_seen`
+
+## `compozy__session_mark_seen_batch`
+
+**Mark sessions as seen**
+
+Choose session_ids, root_session_id, workspace_id or all_workspaces. A root includes every descendant. Set acknowledge_blockers to silence requests without answering them. Set dry_run to preview counts without writes.
+
+- Risk · `mutating`
+- Approval · required
+- Inputs · `acknowledge_blockers`, `all_workspaces`, `dry_run`, `root_session_id`, `session_ids`, `workspace_id`
+- CLI · `compozy tool info compozy__session_mark_seen_batch`
 
 ## `compozy__session_move`
 
