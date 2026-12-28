@@ -121,25 +121,20 @@ it("hides the page below an opaque card and shows the same guest again", async (
   release();
   release = leaseVisible(bridge, "expired", element, true);
   expect(stage.style.visibility).toBe("hidden");
-  // A page that no agent uses must not draw.
-  expect(stage.style.display).toBe("none");
   const place = stage.getBoundingClientRect();
   notice("turn")({ tab_id: "expired", active: true });
   expect(stage.style.clipPath).not.toBe(visibleClip);
   expect(stage.style.visibility).toBe("visible");
-  expect(stage.style.display).toBe("");
   expect(stage.getBoundingClientRect()).toEqual(place);
   expect(stage.inert).toBe(true);
   expect(stage.style.pointerEvents).toBe("none");
   notice("turn")({ tab_id: "expired", active: false });
   expect(stage.style.visibility).toBe("hidden");
-  expect(stage.style.display).toBe("none");
   expect(stage.style.opacity).toBe("");
   release();
   release = leaseVisible(bridge, "expired", element);
   expect(stage.style.clipPath).toBe(visibleClip);
   expect(stage.style.visibility).toBe("visible");
-  expect(stage.style.display).toBe("");
   expect(stage.firstElementChild).toBe(guest);
 });
 

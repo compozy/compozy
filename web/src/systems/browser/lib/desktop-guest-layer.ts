@@ -223,10 +223,7 @@ class DesktopGuest {
       // Keep the place of the page. After a move out of the screen and back, Chromium can send the
       // pointer to the main document only, and a frame of another site gets no input.
       stage.style.visibility = drawing ? "visible" : "hidden";
-      // Electron hides a guest only when its embedder does not render it. With `visibility` alone,
-      // a hidden page that no agent uses draws at the full rate.
-      stage.style.display = drawing ? "" : "none";
-      stage.style.clipPath = drawing ? "inset(0 calc(100% - 1px) calc(100% - 1px) 0)" : "";
+      if (drawing) stage.style.clipPath = "inset(0 calc(100% - 1px) calc(100% - 1px) 0)";
       return;
     }
     const el = active.element;
@@ -264,7 +261,6 @@ class DesktopGuest {
       bottom = Math.max(bottom, (rect.bottom - clip.bottom) / scaleY);
     }
     Object.assign(stage.style, {
-      display: "",
       visibility: "visible",
       left: rect.left + "px",
       top: rect.top + "px",
