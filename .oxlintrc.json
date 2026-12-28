@@ -10,14 +10,14 @@
         "./lint-plugins/data-boundaries.mjs",
         "./lint-plugins/computer-scope.mjs",
         { "name": "react-doctor", "specifier": "oxlint-plugin-react-doctor" },
-        { "name": "landmines-testing", "specifier": "@interfere/landmines/testing" }
+        { "name": "landmines", "specifier": "@interfere/landmines" }
     ],
     "categories": {},
     "rules": {
-        "landmines-testing/no-fixed-sleep": "error",
-        "landmines-testing/no-flake-masking": "error",
-        "landmines-testing/no-unsignaled-poll": "error",
-        "landmines-testing/strict-msw": "error",
+        "landmines/no-fixed-sleep": "error",
+        "landmines/no-flake-masking": "error",
+        "landmines/no-unsignaled-poll": "error",
+        "landmines/strict-msw": "error",
         "compozy-testing/deterministic-tests": "error",
         "no-unassigned-vars": "warn",
         "for-direction": "warn",
