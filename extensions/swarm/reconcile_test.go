@@ -970,6 +970,8 @@ func testReconcileExpiredCheckout(t *testing.T) {
 
 func TestReconcileTurnSpans(t *testing.T) {
 	t.Parallel()
+	t.Run("Should resume previous session pages after finish on one lane [UT-003]", testRestartTurnPages)
+	t.Run("Should finish the repair of a deleted session [UT-003]", testMissingPreviousSession)
 	t.Run("Should report a current provider rate limit once without forwarding raw errors", func(t *testing.T) {
 		t.Parallel()
 		c, id, _ := messageFixture(t, "api")
@@ -986,7 +988,14 @@ func TestReconcileTurnSpans(t *testing.T) {
 			{Sequence: 2, Type: sdk.SessionEventError, TurnID: "current", Data: data},
 		}
 		for range 2 {
-			if err := storeTurnEventPage(t.Context(), c.db, id, "api", 0, events); err != nil {
+			if err := storeTurnEventPage(
+				t.Context(),
+				c.db,
+				id,
+				memberCheck{name: "api", sessionID: "sess-api"},
+				0,
+				events,
+			); err != nil {
 				t.Fatal(err)
 			}
 		}
@@ -1017,7 +1026,14 @@ func TestReconcileTurnSpans(t *testing.T) {
 				"error": "session limit, resets 9:50pm (retry after 1s)",
 			}},
 		}
-		if err := storeTurnEventPage(t.Context(), c.db, id, "api", 0, events); err != nil {
+		if err := storeTurnEventPage(
+			t.Context(),
+			c.db,
+			id,
+			memberCheck{name: "api", sessionID: "sess-api"},
+			0,
+			events,
+		); err != nil {
 			t.Fatal(err)
 		}
 		status, err := readStatus(t.Context(), c.db, id)
@@ -1042,7 +1058,14 @@ func TestReconcileTurnSpans(t *testing.T) {
 				"error":          "private details (retry after 7m)",
 			}},
 		}
-		if err := storeTurnEventPage(ctx, c.db, id, "api", 0, events); err != nil {
+		if err := storeTurnEventPage(
+			ctx,
+			c.db,
+			id,
+			memberCheck{name: "api", sessionID: "sess-api"},
+			0,
+			events,
+		); err != nil {
 			t.Fatal(err)
 		}
 		if number(t, c.db, "SELECT events_cursor FROM members WHERE name = 'api'") != 2 ||
@@ -1071,7 +1094,14 @@ func TestReconcileTurnSpans(t *testing.T) {
 			{Sequence: 5, TurnID: "turn-1", Type: "done", Timestamp: now.Add(time.Second),
 				Data: map[string]any{"prompt_stop_reason": "end_turn"}},
 		}
-		if err := storeTurnEventPage(t.Context(), c.db, id, roleLead, 0, events); err != nil {
+		if err := storeTurnEventPage(
+			t.Context(),
+			c.db,
+			id,
+			memberCheck{name: roleLead, sessionID: "sess-lead"},
+			0,
+			events,
+		); err != nil {
 			t.Fatal(err)
 		}
 		if number(t, c.db, "SELECT events_cursor FROM members WHERE kind = 'lead'") != 5 ||
@@ -1495,5 +1525,128 @@ func testSilentMember(t *testing.T) {
 	endTurn("sixth")
 	if got := reported(now.Add(20 * time.Minute)); got != 4 {
 		t.Fatalf("notices for a peer handoff = %d, want 4", got)
+	}
+}
+
+func testRestartTurnPages(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	p, c, id, host := reconciliationFixture(t)
+	addLiveReconcileMember(t, c, id)
+	applySQL(t, c.db, "UPDATE members SET events_cursor = 7 WHERE name = 'api'")
+	at := time.Date(2026, time.December, 1, 10, 10, 0, 0, time.UTC)
+	old := memberCheck{name: "api", sessionID: "sess-api"}
+	current := memberCheck{name: "api", sessionID: "sess-new"}
+	var offsets []int64
+	host.onRequest = func(method sdk.HostAPIMethod, in, out any) (bool, error) {
+		if method != sdk.HostAPIMethodSessionsEvents {
+			return false, nil
+		}
+		q := in.(contracts.SessionEventsParams)
+		page := out.(*[]contracts.SessionEvent)
+		if q.SessionID == current.sessionID {
+			if q.Offset != 0 {
+				t.Errorf("new session offset = %d", q.Offset)
+			}
+			*page = []contracts.SessionEvent{
+				{Sequence: 1, Type: sdk.SessionEventUserMessage, TurnID: "new", Timestamp: at.Add(time.Hour)},
+				{Sequence: 2, Type: sdk.SessionEventDone, TurnID: "new", Timestamp: at.Add(time.Hour + time.Minute)},
+			}
+			return true, nil
+		}
+		if q.SessionID != old.sessionID {
+			t.Errorf("unexpected session %q", q.SessionID)
+			return true, errInterrupted
+		}
+		offsets = append(offsets, q.Offset)
+		if q.Offset == 7 {
+			// Commit the switch after the request starts and before the page reaches the store.
+			switchTestSession(t, c.db, id)
+			*page = []contracts.SessionEvent{
+				{Sequence: 8, Type: sdk.SessionEventUserMessage, TurnID: "old", Timestamp: at},
+			}
+			return true, nil
+		}
+		for seq := q.Offset + 1; seq <= 8+5*turnEventPageSize && len(*page) < q.Limit; seq++ {
+			*page = append(*page, contracts.SessionEvent{Sequence: seq, Type: sdk.SessionEventDone,
+				TurnID: fmt.Sprintf("prior-%d", seq), Timestamp: at.Add(time.Minute)})
+		}
+		if len(*page) == 0 {
+			*page = []contracts.SessionEvent{
+				{Sequence: q.Offset + 1, Type: sdk.SessionEventDone, TurnID: "old", Timestamp: at.Add(2 * time.Minute)},
+			}
+		}
+		return true, nil
+	}
+	if err := readTurnPages(ctx, c, id, old); err != nil {
+		t.Fatal(err)
+	}
+	if number(t, c.db, "SELECT events_cursor FROM member_restarts") != 8 ||
+		number(t, c.db, "SELECT events_cursor FROM members WHERE name = 'api'") != 0 {
+		t.Fatal("the old page advanced the wrong cursor")
+	}
+	if err := readTurnPages(ctx, c, id, current); err != nil {
+		t.Fatal(err)
+	}
+	if err := repairPreviousTurns(ctx, c, id); err != nil {
+		t.Fatal(err)
+	}
+	now := expireTestSwarm(t, c.db, id)
+	c.db.usageRetries.postpone(id, now)
+	if active, err := workspaceHasActiveWork(ctx, c.db, now); err != nil || !active {
+		t.Fatalf("pending turn repair did not keep the workspace active: %v", err)
+	}
+	if err := sweepFinishedSwarms(
+		ctx,
+		c.db,
+		now,
+	); err != nil ||
+		number(t, c.db, "SELECT events_read FROM member_restarts") != 0 {
+		t.Fatalf("retention did not wait for the next page: %v", err)
+	}
+	setReconcileCatalog(t, host)
+	frame := &sdk.SessionChangedNotification{WorkspaceID: c.workspace, SessionID: old.sessionID,
+		Annotation: snapshot(id, old.sessionID, roleMember, old.name, activityIdle).Annotation}
+	if err := p.reconcileWorkspace(ctx, c.workspace, host, now, frame); err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Equal(offsets, []int64{7, 8, 24, 40, 56, 72, 88}) ||
+		number(t, c.db, "SELECT events_cursor FROM members WHERE name = 'api'") != 2 ||
+		number(t, c.db, "SELECT events_cursor FROM member_restarts WHERE events_read = 1") != 89 {
+		t.Fatalf("unexpected cursors after finish, old offsets = %v", offsets)
+	}
+	if active, err := workspaceHasActiveWork(ctx, c.db, now); err != nil || active {
+		t.Fatalf("completed turn repair kept the workspace active: %v", err)
+	}
+	part := readActivityPart(t, c, panelPartRef(partKindActivity, id), "")
+	spans := part.Blocks[0].Spans
+	if len(spans) != 2 || spans[0].Lane != "api" || spans[1].Lane != "api" || spans[0].ID == spans[1].ID {
+		t.Fatalf("expected both turns on the api lane, got %+v", spans)
+	}
+	if err := sweepFinishedSwarms(ctx, c.db, now); err != nil || number(t, c.db, "SELECT COUNT(*) FROM swarms") != 0 {
+		t.Fatalf("retention kept the completed repair: %v", err)
+	}
+}
+
+func testMissingPreviousSession(t *testing.T) {
+	t.Parallel()
+	c, id, host := messageFixture(t, "api")
+	switchTestSession(t, c.db, id)
+	failure := hostFailure("session_archived", Name)
+	host.onRequest = func(method sdk.HostAPIMethod, _, _ any) (bool, error) {
+		return method == sdk.HostAPIMethodSessionsEvents, failure
+	}
+	if err := repairPreviousTurns(t.Context(), c, id); err == nil ||
+		number(t, c.db, "SELECT events_read FROM member_restarts") != 0 {
+		t.Fatal("an archive response ended the repair before the host confirmed deletion")
+	}
+	failure = sdk.NewRPCError(sdk.HostAPINotFoundCode, "not found", details{"resource": "session"})
+	if err := repairPreviousTurns(
+		t.Context(),
+		c,
+		id,
+	); err != nil ||
+		number(t, c.db, "SELECT events_read FROM member_restarts") != 1 {
+		t.Fatalf("repair did not finish for a deleted session: %v", err)
 	}
 }

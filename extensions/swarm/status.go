@@ -143,6 +143,7 @@ type memberSummary struct {
 	Cause                 *stopCause `json:"cause,omitempty"`
 	ProviderError         string     `json:"provider_error,omitempty"`
 	LastTurnAt            string     `json:"last_turn_at,omitempty"`
+	previousSessionIDs    []string
 	attentionSeen         bool
 	attentionAcknowledged bool
 	stopSeq               int64

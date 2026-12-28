@@ -115,6 +115,8 @@ const memberSummariesSQL = `SELECT m.name, m.kind, m.state, m.group_name, COALES
 	CASE WHEN m.group_name <> '' AND json_valid(m.request_json)
 		THEN json_extract(m.request_json, '$.runtime') END,
 	COALESCE(rate.message, ''),
+	(SELECT json_group_array(h.session_id ORDER BY h.left_at, h.session_id)
+		FROM member_sessions h WHERE h.swarm_id = m.swarm_id AND h.name = m.name AND h.current = 0),
 	CASE WHEN m.state = 'live' THEN (SELECT COUNT(*) FROM messages f WHERE f.swarm_id = m.swarm_id
 		AND f.seq > m.read_seq AND f.author_name <> m.name) ELSE 0 END,
 	CASE WHEN m.state = 'live' THEN ` + unreadMentionsSQL + ` ELSE '[]' END,
@@ -144,7 +146,7 @@ func loadMemberSummaries(ctx context.Context, tx *sql.Tx, r *statusResult) (err 
 		var record memberRecord
 		var runtime string
 		var requested []byte
-		var mentions string
+		var mentions, previous string
 		var ownsWorktree bool
 		if err := rows.Scan(&member.Name, &member.Kind, &member.State, &member.Group, &member.SessionID,
 			&work.Title, &record.assignmentState, &record.doneSummarySeq, &worktree.Path, &worktree.Reason,
@@ -155,13 +157,18 @@ func loadMemberSummaries(ctx context.Context, tx *sql.Tx, r *statusResult) (err 
 			&member.stopSeq, &member.turnID, &member.addStartedMS, &member.LastTurnAt,
 			&member.briefSeq, &member.branch, &member.reportedAhead, &work.ReportedBy, &member.LastMessageSeq,
 			&member.lastMessage,
-			&member.retiredAt, &ownsWorktree, &requested, &member.RateLimit,
+			&member.retiredAt, &ownsWorktree, &requested, &member.RateLimit, &previous,
 			&member.Unread, &mentions, &member.Wake); err != nil {
 			return err
 		}
 		if err := errors.Join(json.Unmarshal([]byte(mentions), &member.UnreadMentions),
 			json.Unmarshal([]byte(runtime), &member.Runtime)); err != nil {
 			return err
+		}
+		if previous != "[]" {
+			if err := json.Unmarshal([]byte(previous), &member.previousSessionIDs); err != nil {
+				return err
+			}
 		}
 		if len(requested) != 0 && member.Runtime != nil && member.State == stateLive {
 			r.projectGroupTitle(member.Group, requested, member.Runtime)

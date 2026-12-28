@@ -64,6 +64,7 @@ func (p *provider) reconcileWorkspaceWithCatalog(
 		observePushedStop(catalog, frame)
 	}
 	for _, s := range swarms {
+		result = errors.Join(result, repairPreviousTurns(ctx, c, s.id))
 		result = errors.Join(result, p.reconcileSwarm(ctx, c, s, catalog, now))
 		if ctx.Err() != nil {
 			return nil, false, errors.Join(result, ctx.Err())
@@ -100,6 +101,7 @@ func workspaceHasActiveWork(ctx context.Context, db *swarmStore, now time.Time) 
 		EXISTS (SELECT 1 FROM swarms WHERE state <> 'finished')
 		OR EXISTS (SELECT 1 FROM members WHERE worktree_kept_reason IS NOT NULL)
 		OR EXISTS (SELECT 1 FROM orphan_checkout_cleanup WHERE disposition = '')
+		OR EXISTS (SELECT 1 FROM member_restarts WHERE `+pendingRestartRepair+`)
 		OR EXISTS (SELECT 1 FROM capture_asset_deletes)`).Scan(&active)
 	if err != nil || active {
 		return active, err

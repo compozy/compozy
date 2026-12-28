@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"context"
 	"fmt"
+	"math"
 	"slices"
 	"strings"
 
@@ -190,6 +191,29 @@ func (r *panelRoster) detail(m memberSummary, helpers []memberSummary) []contrac
 	return appendMemberMessages(blocks, m, helpers, r.locale)
 }
 
+// memberTokens shows the reported subtotal. Only a member without any report has no number.
+func (r *panelRoster) memberTokens(m *memberSummary) *int64 {
+	current := r.usage[m.SessionID].TotalTokens
+	if len(m.previousSessionIDs) == 0 {
+		return current
+	}
+	var total int64
+	reported := current != nil
+	if reported {
+		total = *current
+	}
+	for _, id := range m.previousSessionIDs {
+		if tokens := r.usage[id].TotalTokens; tokens != nil {
+			reported = true
+			total += min(*tokens, math.MaxInt64-total)
+		}
+	}
+	if !reported {
+		return nil
+	}
+	return &total
+}
+
 // facts has the brief link, the working copy and the tokens of a member.
 func (r *panelRoster) facts(m memberSummary) []contracts.PanelBlock {
 	var spans []contracts.PanelSpan
@@ -218,7 +242,7 @@ func (r *panelRoster) facts(m memberSummary) []contracts.PanelBlock {
 		blocks = append(blocks, panel.Text(contracts.PanelBlock{Spans: spans}))
 	}
 	usage := r.locale.text("swarm_usage_unavailable")
-	if tokens := r.usage[m.SessionID].TotalTokens; tokens != nil {
+	if tokens := r.memberTokens(&m); tokens != nil {
 		usage = r.locale.tokens(*tokens)
 	}
 	return append(blocks, panel.Text(contracts.PanelBlock{Text: usage}))

@@ -28,6 +28,16 @@ import (
 // The Swarm provider owns projections from its SQLite roster and the Host API catalog.
 func TestSwarmPanel(t *testing.T) {
 	t.Parallel()
+	t.Run("Should sum the sessions of a member before and after finish [UT-002]", testRestartTokens)
+	t.Run("Should select the swarm from an earlier session [UT-004]", func(t *testing.T) {
+		t.Parallel()
+		c, id, _ := messageFixture(t, "api")
+		switchTestSession(t, c.db, id)
+		got, err := selectPanelSwarm(t.Context(), c.db, "sess-api", "")
+		if err != nil || got != id {
+			t.Fatalf("previous session selected %q, want %q: %v", got, id, err)
+		}
+	})
 	t.Run("Should isolate panel languages while sharing the same Swarm", testPanelLanguages)
 	t.Run("Should show no cost and keep the stored amount [UT-018]", testPanelWithoutCost)
 	t.Run("Should send the short facts of a run and of its notifications", testPanelRunFacts)
@@ -1799,5 +1809,127 @@ func testPanelWithoutCost(t *testing.T) {
 	}
 	if got := panelUsage(&source).Label; got != "1234567 of 2000000 tokens" {
 		t.Fatalf("default usage after Portuguese render = %q", got)
+	}
+}
+
+func testRestartTokens(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	c, id, host := messageFixture(t, "api")
+	applySQL(t, c.db, "UPDATE swarms SET created_at = '2026-12-01T09:00:00Z'")
+	applySQL(t, c.db, "UPDATE members SET usage_baseline_tokens = 100 WHERE name = 'api'")
+	switchTestSession(t, c.db, id)
+	applySQL(t, c.db, `INSERT INTO turn_spans (swarm_id, member_name, turn_id, started_at, ended_at) VALUES
+		(?1, 'api', 'first', '2026-12-01T10:01:00Z', '2026-12-01T10:05:00Z'),
+		(?1, 'api', 'second', '2026-12-01T11:01:00Z', '2026-12-01T11:05:00Z')`, id)
+	setReconcileCatalog(t, host, snapshot(id, "sess-lead", roleLead, roleLead, activityIdle),
+		snapshot(id, "sess-new", roleMember, "api#1", activityIdle))
+	missing := true
+	host.onRequest = func(method sdk.HostAPIMethod, in, out any) (bool, error) {
+		if method != sdk.HostAPIMethodSessionsUsageSummary {
+			return false, nil
+		}
+		params := in.(contracts.SessionsUsageSummaryParams)
+		result := out.(*contracts.SessionsUsageSummaryResult)
+		result.Complete = !missing
+		result.Sessions = []contracts.SessionUsageRow{
+			{SessionID: "sess-lead", Usage: contracts.SessionUsage{TotalTokens: new(int64(0))}},
+			{SessionID: "sess-new", Usage: contracts.SessionUsage{TotalTokens: new(int64(500))}},
+		}
+		if missing {
+			return true, nil
+		}
+		old := int64(1000)
+		if len(params.Windows) > 0 {
+			want := []contracts.SessionUsageWindow{
+				{SessionID: "sess-lead", From: "2026-12-01T09:00:00Z", To: "2026-12-01T12:00:00Z"},
+				{SessionID: "sess-api", From: "2026-12-01T10:00:00Z", To: "2026-12-01T11:00:00Z"},
+				{SessionID: "sess-new", From: "2026-12-01T11:00:00Z", To: "2026-12-01T12:00:00Z"},
+			}
+			if !slices.Equal(params.Windows, want) {
+				t.Errorf("windows = %+v, want %+v", params.Windows, want)
+			}
+			old = 900
+		}
+		result.Sessions = append(result.Sessions, contracts.SessionUsageRow{
+			SessionID: "sess-api", Usage: contracts.SessionUsage{TotalTokens: &old},
+		})
+		for _, group := range params.Turns {
+			for _, turn := range group.TurnIDs {
+				tokens := map[string]int64{"sess-api first": 700, "sess-new second": 500}[group.SessionID+" "+turn]
+				result.Turns = append(result.Turns, contracts.SessionTurnUsage{
+					SessionID: group.SessionID, TurnID: turn, TotalTokens: tokens,
+				})
+			}
+		}
+		return true, nil
+	}
+	sample, err := readSwarmUsage(ctx, c, id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := storeUsageSample(ctx, c.db, id, sample, nil, false); err != nil {
+		t.Fatal(err)
+	}
+	r, err := status(ctx, c, statusInput{})
+	if err != nil || r.Usage.Complete || !slices.Equal(r.Usage.MissingMembers, []string{"api"}) {
+		t.Fatalf("missing previous usage = %+v, %v", r.Usage, err)
+	}
+	missing = false
+	assertRestartTokens(t, c, id)
+	applySQL(t, c.db, "UPDATE swarms SET state = 'finished', finished_at = '2026-12-01T12:00:00Z'")
+	pending, err := readFinishedUsage(ctx, c, id)
+	if err != nil || pending.complete || pending.totalTokens != 1400 {
+		t.Fatalf("usage during turn repair = %+v, %v", pending, err)
+	}
+	applySQL(t, c.db, "UPDATE member_restarts SET events_read = 1")
+	history, err := readFinishedUsage(ctx, c, id)
+	if err != nil || !history.complete || history.totalTokens != 1400 {
+		t.Fatalf("finished usage = %+v, %v", history, err)
+	}
+	if err := storeUsageSample(ctx, c.db, id, history, nil, true); err != nil {
+		t.Fatal(err)
+	}
+	assertRestartTokens(t, c, id)
+}
+
+func assertRestartTokens(t *testing.T, c call, id string) {
+	t.Helper()
+	source, err := newPanelRefresh().loadSource(t.Context(), c, id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	r := panelRoster{statusResult: source.status, usage: source.usage, catalog: source.catalog}
+	if !r.Usage.Complete || r.Usage.TotalTokens != 1400 {
+		t.Fatalf("%s swarm usage = %+v", r.State, r.Usage)
+	}
+	member := r.memberRow(r.Members[1])
+	for _, block := range []contracts.PanelBlock{r.memberBlocks()[0], r.overviewTeam()[0], member} {
+		group := block.Groups[len(block.Groups)-1]
+		row := group.Rows[0]
+		if row.ID != "api" || row.Tokens == nil || *row.Tokens != 1400 {
+			t.Fatalf("%s %s row = %+v", r.State, block.ID, row)
+		}
+	}
+	if !slices.ContainsFunc(member.Groups[0].Rows[0].Detail, func(b contracts.PanelBlock) bool {
+		return b.Text == r.locale.tokens(1400)
+	}) {
+		t.Fatalf("%s member detail lacks the full token count", r.State)
+	}
+	block, ok, err := r.tokensBlock(t.Context(), c.db, 1<<20)
+	if err != nil || !ok {
+		t.Fatalf("activity tokens: %v", err)
+	}
+	var total, unassigned int64
+	for _, row := range block.Groups[0].Rows {
+		if row.Title == "api" && row.Tokens != nil {
+			total += *row.Tokens
+			if row.Code == tokensUnassigned {
+				unassigned = *row.Tokens
+			}
+		}
+	}
+	if total != 1400 || unassigned != 200 {
+		t.Fatalf("%s activity tokens = %d, unassigned = %d", r.State, total, unassigned)
 	}
 }

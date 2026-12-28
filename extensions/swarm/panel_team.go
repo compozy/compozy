@@ -177,7 +177,7 @@ func (r *panelRoster) teamRow(m memberSummary) contracts.PanelRow {
 	row := contracts.PanelRow{
 		ID: m.Name, Title: m.Name, SessionID: m.SessionID, SecondaryState: r.secondaryState(m),
 		Status: r.memberStatus(m), Group: m.Group, Since: m.LastTurnAt, Headline: messageLine(m.lastMessage),
-		Tokens: r.usage[m.SessionID].TotalTokens, Part: panelPartRef(partKindMember, r.SwarmID, m.Name),
+		Tokens: r.memberTokens(&m), Part: panelPartRef(partKindMember, r.SwarmID, m.Name),
 	}
 	if m.Assignment != nil {
 		row.Subtitle = m.Assignment.Title
