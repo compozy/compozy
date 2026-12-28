@@ -54,7 +54,7 @@ func (s *service) SetProviderEnabled(
 	if err := validateEnabledProjection(&reconciled); err != nil {
 		return ProviderItem{}, ApplyResult{}, unprocessableError(err)
 	}
-	profileProjected, err := s.profileView(ctx, &projected, activeLayerFromState(&state))
+	profileProjected, _, err := s.profileView(ctx, &projected, activeLayerFromState(&state))
 	if err != nil {
 		return ProviderItem{}, ApplyResult{}, unprocessableError(err)
 	}

@@ -259,6 +259,40 @@ func TestProfileReadKeepsGlobalFallbackUntilInvalidLayerRecovers(t *testing.T) {
 	})
 }
 
+// Invariant: a successfully read empty profile is cached as a valid view, not as a boot fallback.
+// Owner: settings profile projection.
+func TestProfileFallbackCacheClearsAfterValidEmptyLayer(t *testing.T) {
+	t.Parallel()
+	t.Run("Should clear the fallback marker after an empty layer recovers", func(t *testing.T) {
+		t.Parallel()
+		homePaths := testHomePaths(t)
+		writeFile(t, homePaths.ConfigFile, baseSettingsConfig())
+		profilePath := filepath.Join(homePaths.ProfilesDir, "pv1", compozyconfig.ConfigName)
+		writeFile(t, profilePath, "[agents.overrides\n")
+		resolver := &activeProfileStub{}
+		resolver.setLayer(profilepkg.ActiveLayer{ProfileName: "pv1", ProfileID: "profile-one"})
+		service := testService(t, homePaths, Dependencies{
+			ActiveProfileResolver: resolver,
+			BootProfile:           loadBootProfileState(t, homePaths, true),
+		}).(*service)
+
+		if _, err := service.ActiveConfig(t.Context()); err != nil {
+			t.Fatalf("ActiveConfig() error = %v, want global fallback while the layer is invalid", err)
+		}
+		if !service.activeConfig.profileFallback {
+			t.Fatal("profileFallback = false, want true while the invalid layer is falling back")
+		}
+
+		writeFile(t, profilePath, "")
+		if _, err := service.ActiveConfig(t.Context()); err != nil {
+			t.Fatalf("ActiveConfig() error = %v, want recovered empty profile layer", err)
+		}
+		if service.activeConfig.profileFallback {
+			t.Fatal("profileFallback = true, want false after the empty layer is read successfully")
+		}
+	})
+}
+
 // Invariant: settings initialization records the exact config snapshot applied by the daemon
 // as reconciled, while newer on-disk edits remain desired and pending. Owner: Settings boot
 // state; canonical suite: config_apply_boot_fallback_test.go.

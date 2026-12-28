@@ -44,11 +44,12 @@ type activeConfigState struct {
 // that also carries the active profile. Apply and reload compare the global layers separately so
 // a profile overlay can never mask a pending global change.
 type desiredConfigState struct {
-	global      compozyconfig.Config
-	globalHash  string
-	view        compozyconfig.Config
-	viewHash    string
-	profileName string
+	global          compozyconfig.Config
+	globalHash      string
+	view            compozyconfig.Config
+	viewHash        string
+	profileName     string
+	profileFallback bool
 }
 
 // activeProjection is one allowed active-state transition. global is the reconciled global
@@ -149,8 +150,7 @@ func (s *service) initializeActiveConfigLocked(
 	s.activeConfig.profileID = layer.ProfileID
 	s.activeConfig.layerUnresolved = layer.Unresolved
 	s.activeConfig.layerDirectory = layer.LayerDirectory
-	s.activeConfig.profileFallback = s.bootProfile != nil &&
-		s.bootProfile.Fallback && desired.viewHash == desired.globalHash
+	s.activeConfig.profileFallback = desired.profileFallback
 	return s.activeConfigSnapshotLocked(), false, nil
 }
 
@@ -177,7 +177,7 @@ func (s *service) switchActiveProfileLocked(
 	if err := validateEnabledProjection(&s.activeConfig.global); err != nil {
 		return activeSnapshot{}, false, fmt.Errorf("settings: validate active global config: %w", err)
 	}
-	view, err := viewLayer(ctx, &s.activeConfig.global, layer)
+	view, profileFallback, err := viewLayer(ctx, &s.activeConfig.global, layer)
 	if err != nil {
 		return activeSnapshot{}, false, err
 	}
@@ -200,8 +200,7 @@ func (s *service) switchActiveProfileLocked(
 	viewChanged := hash != s.activeConfig.hash
 	s.activeConfig.config = view
 	s.activeConfig.hash = hash
-	s.activeConfig.profileFallback = s.bootProfile != nil &&
-		s.bootProfile.Fallback && hash == s.activeConfig.globalHash
+	s.activeConfig.profileFallback = profileFallback
 	if viewChanged {
 		s.activeConfig.generation++
 	}

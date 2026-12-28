@@ -16,7 +16,7 @@ type desiredConfigStateLoader func(
 
 type profileViewBuilder func(
 	context.Context, *compozyconfig.Config, profilepkg.ActiveLayer,
-) (compozyconfig.Config, error)
+) (compozyconfig.Config, bool, error)
 
 // ensureProfileConfigStateWithLayer resolves the active profile layer and returns the
 // snapshot for it. A rename can move the profile's layer between the resolution and the

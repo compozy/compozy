@@ -21,34 +21,34 @@ func (s *service) profileView(
 	ctx context.Context,
 	base *compozyconfig.Config,
 	layer profilepkg.ActiveLayer,
-) (compozyconfig.Config, error) {
+) (compozyconfig.Config, bool, error) {
 	if err := layer.UnresolvedError(); err != nil {
-		return compozyconfig.Config{}, fmt.Errorf("settings: apply active profile: %w", err)
+		return compozyconfig.Config{}, false, fmt.Errorf("settings: apply active profile: %w", err)
 	}
 	// Deep-clone before the overlay: applying a profile layer writes nested maps, and the
 	// cached global base must stay immutable.
 	view := compozyconfig.CloneConfig(base)
 	if strings.TrimSpace(layer.ProfileName) == "" {
-		return view, nil
+		return view, false, nil
 	}
 	if err := compozyconfig.ApplyProfileLayer(ctx, s.homePaths, layer.ProfileName, &view); err != nil {
 		if ctx != nil {
 			if ctxErr := ctx.Err(); ctxErr != nil {
-				return compozyconfig.Config{}, fmt.Errorf("settings: apply active profile: %w", ctxErr)
+				return compozyconfig.Config{}, false, fmt.Errorf("settings: apply active profile: %w", ctxErr)
 			}
 		}
 		if s.bootProfile != nil && s.bootProfile.Fallback {
-			return compozyconfig.CloneConfig(base), nil
+			return compozyconfig.CloneConfig(base), true, nil
 		}
-		return compozyconfig.Config{}, fmt.Errorf("settings: apply active profile: %w", err)
+		return compozyconfig.Config{}, false, fmt.Errorf("settings: apply active profile: %w", err)
 	}
 	if err := view.Validate(); err != nil {
 		if s.bootProfile != nil && s.bootProfile.Fallback {
-			return compozyconfig.CloneConfig(base), nil
+			return compozyconfig.CloneConfig(base), true, nil
 		}
-		return compozyconfig.Config{}, fmt.Errorf("settings: validate active profile config: %w", err)
+		return compozyconfig.Config{}, false, fmt.Errorf("settings: validate active profile config: %w", err)
 	}
-	return view, nil
+	return view, false, nil
 }
 
 // desiredStateForProfile loads the desired global and profile-aware snapshots. The global layer
@@ -89,7 +89,7 @@ func (s *service) desiredStateWithProfileView(
 	if err != nil {
 		return desiredConfigState{}, err
 	}
-	view, err := viewProfile(ctx, &global, layer)
+	view, profileFallback, err := viewProfile(ctx, &global, layer)
 	if err != nil {
 		return desiredConfigState{}, err
 	}
@@ -98,11 +98,12 @@ func (s *service) desiredStateWithProfileView(
 		return desiredConfigState{}, err
 	}
 	return desiredConfigState{
-		global:      global,
-		globalHash:  globalHash,
-		view:        view,
-		viewHash:    viewHash,
-		profileName: layer.ProfileName,
+		global:          global,
+		globalHash:      globalHash,
+		view:            view,
+		viewHash:        viewHash,
+		profileName:     layer.ProfileName,
+		profileFallback: profileFallback,
 	}, nil
 }
 
@@ -158,18 +159,18 @@ func (s *service) bootProfileView(
 	ctx context.Context,
 	base *compozyconfig.Config,
 	layer profilepkg.ActiveLayer,
-) (compozyconfig.Config, error) {
+) (compozyconfig.Config, bool, error) {
 	if s.bootProfile != nil && s.bootProfile.Fallback {
 		if ctx != nil {
 			if err := ctx.Err(); err != nil {
-				return compozyconfig.Config{}, fmt.Errorf("settings: apply active profile: %w", err)
+				return compozyconfig.Config{}, false, fmt.Errorf("settings: apply active profile: %w", err)
 			}
 		}
 		snapshot := compozyconfig.CloneConfig(&s.bootProfile.Config)
 		if err := snapshot.Validate(); err != nil {
-			return compozyconfig.Config{}, fmt.Errorf("settings: validate boot profile config: %w", err)
+			return compozyconfig.Config{}, false, fmt.Errorf("settings: validate boot profile config: %w", err)
 		}
-		return snapshot, nil
+		return snapshot, true, nil
 	}
 	if !layer.Unresolved {
 		return s.profileView(ctx, base, layer)
@@ -177,15 +178,15 @@ func (s *service) bootProfileView(
 	view := compozyconfig.CloneConfig(base)
 	directory := strings.TrimSpace(layer.LayerDirectory)
 	if directory == "" {
-		return view, nil
+		return view, false, nil
 	}
 	if err := compozyconfig.ApplyProfileLayerFromDirectory(ctx, directory, &view); err != nil {
-		return compozyconfig.Config{}, fmt.Errorf("settings: apply active profile layer: %w", err)
+		return compozyconfig.Config{}, false, fmt.Errorf("settings: apply active profile layer: %w", err)
 	}
 	if err := view.Validate(); err != nil {
-		return compozyconfig.Config{}, fmt.Errorf("settings: validate active profile config: %w", err)
+		return compozyconfig.Config{}, false, fmt.Errorf("settings: validate active profile config: %w", err)
 	}
-	return view, nil
+	return view, false, nil
 }
 
 // activeLayerFromState rebuilds the resolved layer of an active snapshot.
