@@ -55653,7 +55653,6 @@
             "type": "boolean"
           },
           "attention_dismissible": {
-            "nullable": true,
             "type": "boolean"
           },
           "child_activity": {
@@ -55681,6 +55680,9 @@
           "error": {
             "nullable": true,
             "type": "string"
+          },
+          "failure_seen": {
+            "type": "boolean"
           },
           "hint": {
             "type": "string"

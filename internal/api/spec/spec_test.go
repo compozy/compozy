@@ -5565,7 +5565,8 @@ func addSubagentArchiveFields(node any) int {
 			properties["archived_at"] = map[string]any{
 				"type": "string", "format": "date-time", "nullable": true,
 			}
-			properties["attention_dismissible"] = map[string]any{"type": "boolean", "nullable": true}
+			properties["attention_dismissible"] = map[string]any{"type": "boolean"}
+			properties["failure_seen"] = map[string]any{"type": "boolean"}
 			properties["attention_acknowledgeable"] = map[string]any{"type": "boolean"}
 			properties["attention_acknowledged"] = map[string]any{"type": "boolean"}
 			// The renderer sorts required names. Preserve the order of all existing entries.

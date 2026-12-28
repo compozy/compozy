@@ -336,6 +336,7 @@ type SubagentChildFields struct {
 	AttentionDismissible     bool
 	AttentionAcknowledged    bool
 	AttentionAcknowledgeable bool
+	FailureSeen              bool
 }
 
 // NativeReplayCursor is the (settled_at, id) position of the last

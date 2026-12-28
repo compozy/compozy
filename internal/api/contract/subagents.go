@@ -33,16 +33,16 @@ type SubagentUsagePayload struct {
 }
 
 type SubagentPayload struct {
-	Isolation       string                   `json:"isolation"`
-	Worktree        *SubagentWorktreePayload `json:"worktree,omitempty"`
-	SubagentID      string                   `json:"subagent_id"`
-	WorkspaceID     string                   `json:"workspace_id"`
-	ParentSessionID string                   `json:"parent_session_id"`
-	ParentTurnID    string                   `json:"parent_turn_id"`
-	ArchivedAt      *time.Time               `json:"archived_at"`
-	// AttentionDismissible is set for every delegated row. Absence means an older daemon,
-	// so a client must not read it as a seen failure.
-	AttentionDismissible     *bool   `json:"attention_dismissible,omitempty"`
+	Isolation            string                   `json:"isolation"`
+	Worktree             *SubagentWorktreePayload `json:"worktree,omitempty"`
+	SubagentID           string                   `json:"subagent_id"`
+	WorkspaceID          string                   `json:"workspace_id"`
+	ParentSessionID      string                   `json:"parent_session_id"`
+	ParentTurnID         string                   `json:"parent_turn_id"`
+	ArchivedAt           *time.Time               `json:"archived_at"`
+	AttentionDismissible bool                     `json:"attention_dismissible,omitzero"`
+	// FailureSeen reports that the operator marked the child session's failure as seen.
+	FailureSeen              bool    `json:"failure_seen,omitzero"`
 	AttentionAcknowledgeable bool    `json:"attention_acknowledgeable,omitzero"`
 	AttentionAcknowledged    bool    `json:"attention_acknowledged,omitzero"`
 	ChildSessionID           *string `json:"child_session_id"`
@@ -134,15 +134,12 @@ func SubagentFromDomain(row *session.Subagent) SubagentPayload {
 	if row.ProviderToolCallID != "" {
 		toolCallID = new(row.ProviderToolCallID)
 	}
-	var attentionDismissible *bool
-	if row.Origin == store.SubagentOriginDelegated {
-		attentionDismissible = new(row.AttentionDismissible)
-	}
 	return SubagentPayload{
 		Isolation: subagentIsolation(row.Isolation), Worktree: subagentWorktreePayload(row),
 		SubagentID: row.ID, WorkspaceID: row.WorkspaceID,
 		ParentSessionID: row.ParentSessionID, ParentTurnID: row.ParentTurnID,
-		ArchivedAt: row.ArchivedAt, AttentionDismissible: attentionDismissible,
+		ArchivedAt: row.ArchivedAt, AttentionDismissible: row.AttentionDismissible,
+		FailureSeen:              row.FailureSeen,
 		AttentionAcknowledged:    row.AttentionAcknowledged,
 		AttentionAcknowledgeable: row.AttentionAcknowledgeable,
 		ChildSessionID:           row.ChildSessionID, Origin: row.Origin, ProviderToolCallID: toolCallID,

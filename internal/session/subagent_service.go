@@ -322,6 +322,7 @@ func (s *subagentService) enrichSubagentPageAttention(ctx context.Context, page 
 			fields.AttentionDismissible = snapshot.AttentionDismissible
 			fields.AttentionAcknowledged = snapshot.AttentionAcknowledged
 			fields.AttentionAcknowledgeable = snapshot.AttentionAcknowledgeable
+			fields.FailureSeen = snapshot.FailureSeen
 			page.ChildFields[row.ID] = fields
 		}
 	}

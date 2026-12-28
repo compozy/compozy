@@ -89,6 +89,7 @@ A failure leaves the child link and the roster row available for a retry.
 Tree deletion proceeds deepest first. A retry continues with the remaining sessions.
 An inaccessible session returns `session_not_found`. An inaccessible subagent returns `subagent_not_found`.
 The roster reports `attention_dismissible` when the operator can mark the child session as seen.
+It reports `failure_seen` after the operator marks a stopped child's failure as seen.
 Use the child session's existing mark-seen action.
 
 Lifecycle rules that matter for operations:

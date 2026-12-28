@@ -161,6 +161,7 @@ func subagentChildFields(row *store.SessionSubagent, info *Info) store.SubagentC
 			AttentionDismissible:     AttentionDismissible(info),
 			AttentionAcknowledged:    AttentionAcknowledged(info),
 			AttentionAcknowledgeable: AttentionAcknowledgeable(info),
+			FailureSeen:              info.FailureSeenAt != nil,
 		}
 	}
 	return store.SubagentChildFields{}

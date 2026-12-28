@@ -181,11 +181,7 @@ export function subagentDisplay(
             subagentElapsedClock(subagent, options)
           );
     case "failed":
-      if (
-        subagent.origin === "delegated" &&
-        subagent.attention_dismissible === false &&
-        !subagent.attention_acknowledgeable
-      )
+      if (subagent.failure_seen)
         return display("stopped", m.session_subagents_failed({}, { locale }), "settled");
       return display("failed", m.session_subagents_failed({}, { locale }), "destructive");
     case "canceled":
@@ -261,7 +257,7 @@ export interface SubagentGroupSummary {
 
 /**
  * Group copy (UT-W07): `3 subagents` and `2 working · 1 needs you · 1 done ·
- * 1 failed`. Tone is `failed` when any failed, else `live` while any is live.
+ * 1 failed`. Tone is `failed` while a failure is unseen, else `live` while any is live.
  */
 export function subagentGroupSummary(
   subagents: readonly SubagentView[],
@@ -275,10 +271,13 @@ export function subagentGroupSummary(
     canceled: 0,
     interrupted: 0,
   };
+  let failing = false;
   for (const subagent of subagents) {
     const { glyph } = subagentDisplay(subagent, undefined, locale);
+    failing ||= glyph === "failed";
     if (glyph === "attention") counts.waiting += 1;
-    else if (glyph === "failed") counts.failed += 1;
+    else if (subagent.status === "failed" && (glyph === "failed" || glyph === "stopped"))
+      counts.failed += 1;
     else if (glyph === "done" || glyph === "idle") counts.done += 1;
     else if (glyph === "stopped")
       counts[subagent.status === "canceled" ? "canceled" : "interrupted"] += 1;
@@ -288,7 +287,7 @@ export function subagentGroupSummary(
   return {
     label: subagentCountLabel(subagents.length, locale),
     summary: subagentStateCountsLabel(counts, locale),
-    tone: counts.failed > 0 ? "failed" : live ? "live" : "settled",
+    tone: failing ? "failed" : live ? "live" : "settled",
     settled: !live,
   };
 }

@@ -1158,8 +1158,15 @@ describe("SessionList subagents", () => {
     badge: "done",
     ...patch,
   });
+  // The daemon names the most urgent state; a seen failure stays counted but is never it.
   const summary = (live: number, total: number, failed = 0, attention = 0) => ({
-    subagent_summary: { live, total, failed, attention, most_urgent: "running" },
+    subagent_summary: {
+      live,
+      total,
+      failed,
+      attention,
+      most_urgent: attention > 0 ? "attention" : failed > 0 ? "failed" : live > 0 ? "running" : "",
+    },
   });
   const wireSubagent = (index: number, status: string) => ({
     subagent_id: `sub-${index}`,
@@ -2364,7 +2371,13 @@ describe("SessionList subagents", () => {
 
   it("UT-W17: shows the total alone for failures and a quiet count once everything settled", () => {
     renderList({
-      sessions: [row("failed-parent", summary(0, 6, 2)), row("clean-parent", summary(0, 4))],
+      sessions: [
+        row("failed-parent", summary(0, 6, 2)),
+        row("clean-parent", summary(0, 4)),
+        row("seen-parent", {
+          subagent_summary: { live: 0, total: 5, failed: 1, attention: 0, most_urgent: "" },
+        }),
+      ],
     });
 
     const failed = screen.getByRole("button", { name: "6 subagents, 2 failed" });
@@ -2374,6 +2387,8 @@ describe("SessionList subagents", () => {
     const clean = screen.getByRole("button", { name: "4 subagents" });
     expect(clean).toHaveTextContent(/^4$/);
     expect(clean).not.toHaveAttribute("data-state");
+    // The operator saw this failure, so its parent stops raising it.
+    expect(screen.getByRole("button", { name: "5 subagents" })).not.toHaveAttribute("data-state");
   });
 
   it("UT-W14: a parent the daemon reports waiting on sessions with live subagents leads with running", () => {

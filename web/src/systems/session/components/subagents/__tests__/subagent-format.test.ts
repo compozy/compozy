@@ -228,7 +228,7 @@ describe("subagentDisplay", () => {
     ["failed", { status: "failed", settled_at: at(125) }, "failed", "Failed", false],
     [
       "failed, seen by the operator",
-      { status: "failed", settled_at: at(125), attention_dismissible: false },
+      { status: "failed", settled_at: at(125), failure_seen: true },
       "stopped",
       "Failed",
       true,
@@ -380,6 +380,15 @@ describe("subagent group (UT-W07)", () => {
     const failed = [...mixed.slice(1), withStatus("failed", "d")];
     expect(subagentGroupSummary(failed).summary).toBe("1 working · 1 done · 1 failed");
     expect(subagentGroupSummary(failed).tone).toBe("failed");
+    // A seen failure keeps its count, but it stops asking for a look.
+    const seen = [
+      withStatus("completed", "e"),
+      { ...withStatus("failed", "f"), failure_seen: true },
+    ];
+    expect(subagentGroupSummary(seen)).toMatchObject({
+      summary: "1 done · 1 failed",
+      tone: "settled",
+    });
   });
 
   it.each([

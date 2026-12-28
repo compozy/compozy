@@ -13,7 +13,8 @@ type SubagentPayload struct {
 	ParentSessionID          string                   `json:"parent_session_id"`
 	ParentTurnID             string                   `json:"parent_turn_id"`
 	ArchivedAt               *time.Time               `json:"archived_at"`
-	AttentionDismissible     *bool                    `json:"attention_dismissible,omitempty"`
+	AttentionDismissible     bool                     `json:"attention_dismissible,omitzero"`
+	FailureSeen              bool                     `json:"failure_seen,omitzero"`
 	AttentionAcknowledgeable bool                     `json:"attention_acknowledgeable,omitzero"`
 	AttentionAcknowledged    bool                     `json:"attention_acknowledged,omitzero"`
 	ChildSessionID           *string                  `json:"child_session_id"`

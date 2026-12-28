@@ -1261,7 +1261,7 @@ func TestSubagentLifecycle(t *testing.T) {
 		}
 		query := store.SubagentListQuery{WorkspaceID: h.workspaceID, ParentSessionID: parent.ID}
 		page, err := svc.List(ctx, query)
-		if err != nil || !page.ChildFields[row.ID].AttentionDismissible {
+		if err != nil || !page.ChildFields[row.ID].AttentionDismissible || page.ChildFields[row.ID].FailureSeen {
 			t.Fatalf("unseen failure roster fields = %#v, %v", page.ChildFields, err)
 		}
 		attention, err := h.db.GetSessionAttention(ctx, child.ID)
@@ -1272,11 +1272,11 @@ func TestSubagentLifecycle(t *testing.T) {
 			t.Fatal(err)
 		}
 		seen, err := svc.Rename(ctx, actor, h.workspaceID, row.ID, "Review failure")
-		if err != nil || seen.AttentionDismissible {
+		if err != nil || seen.AttentionDismissible || !seen.FailureSeen {
 			t.Fatalf("rename after dismiss = %#v, %v", seen, err)
 		}
 		page, err = svc.List(ctx, query)
-		if err != nil || page.ChildFields[row.ID].AttentionDismissible {
+		if err != nil || page.ChildFields[row.ID].AttentionDismissible || !page.ChildFields[row.ID].FailureSeen {
 			t.Fatalf("seen failure roster fields = %#v, %v", page.ChildFields, err)
 		}
 		if _, err := h.manager.Rename(ctx, h.workspaceID, child.ID, "Check tests"); err != nil {

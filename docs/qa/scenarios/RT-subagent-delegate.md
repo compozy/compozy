@@ -268,6 +268,7 @@ Retry through the same roster route. Confirm the child history and roster row di
 2. Rename through the child session route. Confirm the roster title changes.
 3. Check that blank titles and titles longer than 64 characters fail. Confirm both titles stay the same.
 4. Mark a child as seen through its session route. Confirm its roster no longer reports `attention_dismissible`.
+   For a stopped child with a failure, confirm the roster reports `failure_seen` and the parent row drops the failure mark.
 5. Run CLI cancel, delete, archive, and unarchive with a missing ID between valid IDs. Use `-o json`.
 6. Confirm three receipts in argument order, exit status 1, and success for both valid IDs.
 7. Run native rename, archive, unarchive, and delete against your own delegated subagent.

@@ -26598,7 +26598,7 @@ export interface components {
       archived_at: string | null;
       attention_acknowledgeable?: boolean;
       attention_acknowledged?: boolean;
-      attention_dismissible?: boolean | null;
+      attention_dismissible?: boolean;
       /** @enum {string} */
       child_activity?: "working" | "idle" | "stopped";
       child_session_id: string | null;
@@ -26607,6 +26607,7 @@ export interface components {
       delivery: string;
       depth: number;
       error: string | null;
+      failure_seen?: boolean;
       hint?: string;
       isolation: string;
       labels?: {
