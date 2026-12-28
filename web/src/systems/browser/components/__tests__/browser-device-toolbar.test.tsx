@@ -123,6 +123,24 @@ describe("BrowserDeviceToolbar", () => {
     expect(fixed.width).toBe(page.width * dpr);
     expect(fixed.height).toBe(page.height * dpr);
   });
+  it.each([1, 1.5, 2])(
+    "keeps the bounds and a whole device pixel origin when a picture differs by 1 px at DPR %s",
+    dpr => {
+      // A pane with fractional bounds centers the page on a half pixel before rounding.
+      const pane = { width: 801.3, height: 400.7 };
+      const base = browserCanvasSize(pane, viewport, dpr);
+      for (const delta of [-1, 1]) {
+        const picture = { width: base.width + delta, height: base.height + delta };
+        const size = browserCanvasSize(pane, viewport, dpr, picture);
+        expect(size.frame).toEqual(base.frame);
+        expect([size.width, size.height]).toEqual([base.width, base.height]);
+        expect(size.exact).toBe(true);
+      }
+      const { left, top, width, height } = base.frame;
+      for (const edge of [left, top, left + width, top + height])
+        expect(Number.isInteger(Math.round(edge * dpr * 1e6) / 1e6)).toBe(true);
+    }
+  );
   it.each([1.25, 2])("keeps explicit page zoom at %sx when the pane is larger", zoom => {
     const pane = { width: 1400, height: 800 };
     const { frame, width, height } = browserCanvasSize(pane, { ...viewport, zoom }, 2);

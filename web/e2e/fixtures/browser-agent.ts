@@ -235,7 +235,7 @@ export async function browserPageOnScreen(
           if (!(element instanceof HTMLCanvasElement)) return false;
           if (element.tabIndex !== (expected.agentControl ? -1 : 0)) return false;
           const page = element.getBoundingClientRect();
-          // The immediate wrapper follows the picture. The outer pane sets the requested size.
+          // The immediate wrapper holds the page area. The outer pane sets the requested size.
           const area = element
             .closest('[data-slot="headless-browser-surface"]')
             ?.getBoundingClientRect();
