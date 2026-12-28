@@ -59,7 +59,7 @@ Handle at most 10 issues in one turn, in ascending number. The next check-in bri
 5. **Is it real?** Read only enough code at `origin/main` to confirm the path and the behavior. Do not run the daemon or the app.
 6. **Decide and act:**
 
-| Verdict          | When                                                                   | Action                                                                                |
+| Verdict | When | Action |
 | ---------------- | ---------------------------------------------------------------------- | ------------------------------------------------------------------------------------- |
 | `invalid`        | works as documented, or not actionable                                 | comment with the evidence, close as not planned                                       |
 | `duplicate #M`   | the same problem exists                                                | comment `Duplicate of #M.` and why, close as not planned                              |
