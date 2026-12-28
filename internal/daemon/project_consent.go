@@ -121,19 +121,19 @@ func projectApprovalRecord(item config.ProjectDeclaration) store.ProjectApproval
 	}
 }
 
-type hookRevocationKey struct{}
+type hookConsentChangeKey struct{}
 
-type hookRevocation struct {
-	profile, key string
+type hookConsentChange struct {
+	revokedProfile, revokedKey string
 }
 
 func projectHookKey(workspaceID, declarationID string) string {
 	return workspaceID + "/" + declarationID
 }
 
-func (r hookRevocation) matches(decl hooks.HookDecl) bool {
-	return r.key != "" && r.key == decl.PlacementConsentKey() &&
-		(decl.PlacementProfileID() == "" || decl.PlacementProfileID() == r.profile)
+func (c hookConsentChange) revokes(decl hooks.HookDecl) bool {
+	return c.revokedKey != "" && c.revokedKey == decl.PlacementConsentKey() &&
+		(decl.PlacementProfileID() == "" || decl.PlacementProfileID() == c.revokedProfile)
 }
 
 func (s *bootState) SavedProjectDeclaration(
@@ -186,19 +186,22 @@ func (s *bootState) ChangeProjectConsent(
 		}
 	}
 	s.workspaceResolver.Invalidate(id)
+	isHook := item.Kind == config.ProjectHookKind
 	if s.hookBindings == nil {
-		if revoke && item.Kind == config.ProjectHookKind {
+		if revoke && isHook {
 			return errors.New("daemon: hook bindings are unavailable. The hook can still run")
 		}
 		return nil
 	}
-	if revoke && item.Kind == config.ProjectHookKind {
-		ctx = context.WithValue(
-			ctx,
-			hookRevocationKey{},
-			hookRevocation{profile: profile, key: projectHookKey(id, item.ID)},
-		)
-		if err := s.hookBindings.Sync(ctx); err != nil {
+	if isHook {
+		change := hookConsentChange{}
+		if revoke {
+			change = hookConsentChange{revokedProfile: profile, revokedKey: projectHookKey(id, item.ID)}
+		}
+		ctx = context.WithValue(ctx, hookConsentChangeKey{}, change)
+	}
+	if err := s.hookBindings.Sync(ctx); err != nil {
+		if revoke && isHook {
 			return fmt.Errorf(
 				"daemon: cannot remove hook %q for profile %q workspace %q. The hook can still run: %w",
 				item.ID,
@@ -207,7 +210,6 @@ func (s *bootState) ChangeProjectConsent(
 				err,
 			)
 		}
-	} else if err := s.hookBindings.Sync(ctx); err != nil {
 		return fmt.Errorf(
 			"daemon: sync hooks for declaration %q profile %q workspace %q: %w",
 			item.ID,

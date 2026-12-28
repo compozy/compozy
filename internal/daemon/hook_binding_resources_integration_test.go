@@ -1051,10 +1051,8 @@ func TestProjectConsentUpgrade(t *testing.T) {
 		}
 		state.hookBindings = newHookBindingSourceSyncer(h.store, codec, h.actor, discardLogger(),
 			state.triggerHookReconcile, func(context.Context) (hookBindingDeclarations, error) { return current, nil })
+		state.resourceReconcile = h.driver
 		if err := state.ChangeProjectConsent(ctx, storepkg.DefaultProfileID, ws.ID, items[0], false); err != nil {
-			t.Fatal(err)
-		}
-		if err := h.driver.RunBoot(ctx); err != nil {
 			t.Fatal(err)
 		}
 		filter := hookspkg.CatalogFilter{

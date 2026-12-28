@@ -137,9 +137,9 @@ func (s *hookBindingSourceSyncer) Sync(ctx context.Context) error {
 		delete(currentByID, id)
 	}
 
-	revoked, revoking := ctx.Value(hookRevocationKey{}).(hookRevocation)
+	consent, changingConsent := ctx.Value(hookConsentChangeKey{}).(hookConsentChange)
 	for _, stale := range currentByID {
-		if held.keepsHook(&stale) && !revoked.matches(stale.Spec) {
+		if held.keepsHook(&stale) && !consent.revokes(stale.Spec) {
 			continue
 		}
 		if err := s.store.Delete(ctx, s.actor, stale.ID, stale.Version); err != nil {
@@ -148,8 +148,8 @@ func (s *hookBindingSourceSyncer) Sync(ctx context.Context) error {
 		changed = true
 	}
 
-	// Retry the projection even if a previous attempt deleted the record before it failed.
-	if (changed || revoking) && s.trigger != nil {
+	// A previous consent change can write the binding without publishing it.
+	if (changed || changingConsent) && s.trigger != nil {
 		if err := s.trigger(ctx, hookBindingResourceKind, resources.ReconcileReasonWrite); err != nil {
 			return err
 		}
