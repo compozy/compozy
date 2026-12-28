@@ -1073,10 +1073,13 @@ test.describe("A page that the app hosts", () => {
     site.serve("/other", `<body style="margin:0;background:#16a34a"><p>Other</p></body>`);
     const { browser, desktop, page, product, runtime, sessionId, subagent, tabId, workspaceId } =
       await openSessionPage(launchDesktop, { site, agents }, "/work");
+    /** The frames per second of the page, over the time that the page measured. */
     const frameRate = async () => {
-      const start = await inPage<number>(desktop, page, "frames");
+      const sample = () => inPage<[number, number]>(desktop, page, "[frames, performance.now()]");
+      const [startFrames, startTime] = await sample();
       await new Promise(resolve => setTimeout(resolve, 2_000));
-      return ((await inPage<number>(desktop, page, "frames")) - start) / 2;
+      const [endFrames, endTime] = await sample();
+      return ((endFrames - startFrames) * 1_000) / (endTime - startTime);
     };
     const clicks = async (count: number) => {
       const times: number[] = [];
@@ -1106,8 +1109,10 @@ test.describe("A page that the app hosts", () => {
     ).toBe("Clicked 15");
     // Chromium waits for a frame before each input. A page that draws one frame each second makes
     // each click of the agent take seconds.
-    await expect.poll(frameRate, { timeout: 20_000, intervals: [0] }).toBeGreaterThanOrEqual(20);
-    const agentFrameRate = await frameRate();
+    let agentFrameRate = 0;
+    await expect
+      .poll(async () => (agentFrameRate = await frameRate()), { timeout: 20_000, intervals: [0] })
+      .toBeGreaterThanOrEqual(20);
     const snapshot = await subagent.call("snapshot", { tab_id: tabId, include_image: true });
     toolOutput(snapshot);
     const image = (snapshot.content as { type: string; data?: string }[]).find(
