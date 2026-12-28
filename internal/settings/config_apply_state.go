@@ -35,6 +35,7 @@ type activeConfigState struct {
 	profileID       string
 	layerUnresolved bool
 	layerDirectory  string
+	profileFallback bool
 	// Scoped overlays are outside the global config hash and become active on daemon boot.
 	scopedRestartRequired bool
 }
@@ -148,6 +149,8 @@ func (s *service) initializeActiveConfigLocked(
 	s.activeConfig.profileID = layer.ProfileID
 	s.activeConfig.layerUnresolved = layer.Unresolved
 	s.activeConfig.layerDirectory = layer.LayerDirectory
+	s.activeConfig.profileFallback = s.bootProfile != nil &&
+		s.bootProfile.Fallback && desired.viewHash == desired.globalHash
 	return s.activeConfigSnapshotLocked(), false, nil
 }
 
@@ -194,9 +197,14 @@ func (s *service) switchActiveProfileLocked(
 			return activeSnapshot{}, false, fmt.Errorf("settings: switch active profile: %w", err)
 		}
 	}
+	viewChanged := hash != s.activeConfig.hash
 	s.activeConfig.config = view
 	s.activeConfig.hash = hash
-	s.activeConfig.generation++
+	s.activeConfig.profileFallback = s.bootProfile != nil &&
+		s.bootProfile.Fallback && hash == s.activeConfig.globalHash
+	if viewChanged {
+		s.activeConfig.generation++
+	}
 	s.activeConfig.profileName = layer.ProfileName
 	s.activeConfig.profileID = layer.ProfileID
 	s.activeConfig.layerUnresolved = layer.Unresolved

@@ -77,7 +77,8 @@ func (s *service) ensureProfileConfigStateForLayer(
 		s.activeConfig.profileName == layer.ProfileName &&
 		s.activeConfig.profileID == layer.ProfileID &&
 		s.activeConfig.layerUnresolved == layer.Unresolved &&
-		s.activeConfig.layerDirectory == layer.LayerDirectory {
+		s.activeConfig.layerDirectory == layer.LayerDirectory &&
+		!s.activeConfig.profileFallback {
 		return s.activeConfigSnapshotLocked(), false, nil
 	}
 	if !s.activeConfig.initialized {
