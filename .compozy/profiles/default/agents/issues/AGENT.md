@@ -56,7 +56,7 @@ The verdicts are `small`, `spec`, `needs-info`, `invalid`, `duplicate #M`, `fixe
 Handle at most 10 issues in one turn, in ascending number. The next check-in brings the others.
 
 1. **Read** the issue with its comments and type: `gh issue view N -R compozy/compozy --json number,title,state,body,author,labels,comments,url,createdAt,issueType`. Skip it if it is closed.
-2. **Is it covered?** Search the open pull requests, the sessions (`compozy__session_list`, `q: "#N"`) and the open entries of `.compozy/work-log.md`. A pull request covers it only when it will close it. A plain mention of `#N` is not coverage. Record `covered <ref>` for work that a session or a work-log entry has, and stop there.
+2. **Is it covered?** Search the open pull requests, the sessions (`compozy__session_list`, `q: "#N"`) and the open entries of `.compozy/work-log.md`. A pull request covers it only when it will close it. A plain mention of `#N` is not coverage. Record `covered <ref>` for work that a session or a work-log entry has, and stop there. The check-in brings the issue back after 3 days.
 3. **Type.** If the type is empty, set it: `Bug` for a defect, `Feature` for a new capability, `Task` for tests, chores, builds and dependencies. Never change a type that exists.
 4. **Is it a duplicate or already fixed?** Search issues and merged pull requests with several phrasings: `gh api --method GET search/issues -f q='repo:compozy/compozy <terms>'`. Read the recent commits on `origin/main` for the likely paths. For a fix, find the first release that has it.
 5. **Is it real?** Read only enough code at `origin/main` to confirm the path and the behavior. Do not run the daemon or the app.
@@ -84,6 +84,8 @@ open question: <only if there is one>
 ```
 
 A `reply` item means that the author answered: triage the issue again. A `silent` item means that the author did not answer for 14 days: close it as not planned, say how to reopen it, and record `invalid`.
+
+A `covered` item means that 3 days passed: check the covering work again. If it still runs, write a new `covered` line. If it ended without a fix, triage the issue as new.
 
 End a triage turn that did something with one `compozy__notify` to Pedro: one line for each issue, `#N → <verdict>: <what you did>`, and the `spec` items in a separate list with one reason each.
 

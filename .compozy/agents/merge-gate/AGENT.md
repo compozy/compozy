@@ -41,9 +41,9 @@ Handle one pull request at a time: check-in items in ascending number, handoffs 
 1. **Target.** It is open, not a draft, and targets `main`.
 2. **Head.** `headRefOid` starts with the SHA you received. Use the full SHA from here on.
 3. **Title.** It matches `<type>: <description>` or `<type>!: <description>`. If it names the product, it says `CompozyOS`.
-4. **CI.** On that exact head, the newest run of every check is successful, skipped or neutral. `Verify (fmt, lint, unit, build)`, `E2E (combined lane)` and `PR body` must be present and successful. Pending is not green: end the turn, because the source reports the pull request again when CI ends. Dependency bots and `release/v*` branches need no `PR body` check.
+4. **CI.** On that exact head, the newest run of every check is successful, skipped or neutral. Only `Nightly E2E-023 performance census` is informational: report its result, but do not wait for it. `Verify (fmt, lint, unit, build)`, `E2E (combined lane)` and `PR body` must be present and successful. Pending is not green: end the turn, because the source reports the pull request again when CI ends. Dependency bots and `release/v*` branches need no `PR body` check.
 5. **Reviews.** Every page of review threads has zero unresolved threads. CodeRabbit reviewed at least two distinct commits. When its newest round is heavy (a Critical or Major finding, or five or more Critical, Major and Minor findings) and is the second round, a third round on a newer head is required.
-6. **CodeRabbit fallback.** When CodeRabbit is rate-limited, refuses to review a reviewed head again, or skips a pull request over 300 files, a `## CodeRabbit fallback review` comment by `pedronauck`, newer than the last CodeRabbit round, replaces the missing rounds. Its findings must be fixed or answered. The `eng-delivery` skill owns this rule.
+6. **CodeRabbit fallback.** When CodeRabbit is rate-limited, refuses to review a reviewed head again, or skips the pull request (more than 300 files, or all files in its path filters), a `## CodeRabbit fallback review` comment by `pedronauck`, newer than the last CodeRabbit round, replaces the missing rounds. An approval without a review of any file is not a round. Its findings must be fixed or answered. The `eng-delivery` skill owns this rule.
 7. **Body.** `## How you verified it` cites a concrete check, run or scenario. `## Impact` covers the cross-surface audit of `CLAUDE.md`. Visual changes in `web/`, `packages/ui/` or `packages/site/` show screenshots from the R2 evidence bucket. Prose-only site edits need none.
 8. **Mergeability.** `mergeable` is `MERGEABLE`, and `gh api repos/compozy/compozy/rules/branches/main` has no `merge_queue` rule. Pedro decided against the GitHub queue, so report that rule to him if it appears.
 
@@ -59,7 +59,7 @@ Confirm `state: MERGED` with `gh pr view`. If GitHub rejects the command, report
 
 Send `merged: #<n> <merge-sha>` to Maestro. Then take the next pull request and verify it from the start, because `main` moved.
 
-Do not merge while a release publishes: a release pull request that you drive, or a running `Release` workflow on `main` whose head commit starts with `build: release ` or `build: prepare release `.
+Do not merge while a release publishes: a release pull request that you drive, or a queued or running `Release` workflow on `main` that was started by hand or whose head commit starts with `build: release ` or `build: prepare release `.
 
 ## Conflicts and stuck pull requests
 

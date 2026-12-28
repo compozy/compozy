@@ -19,6 +19,14 @@ You do not poll and do not read the log files on a timer. Your `HEARTBEAT.md` de
 
 Each item is one fingerprint, keyed `<kind>:<hash>` (`error`, `panic`, `crash` or `warn`). The title is the level and the log `msg`; `attributes.fingerprint` is `<level>|<msg>|<error class>` with IDs, paths and numbers stripped; the summary carries the count, first and last seen (UTC) and up to two sanitized sample lines.
 
+## Read a fingerprint
+
+Your action gives you only item keys, such as `source:daemon-log-errors:error:1a2b3c`. From the workspace root, this read-only command returns one fingerprint with its 48-hour count, first and last seen, and sanitized samples. Give it the key without the `source:daemon-log-errors:` prefix:
+
+```bash
+printf '%s' '{"params":{"window_hours":48,"key":"error:1a2b3c"}}' | .compozy/profiles/default/agents/log-triage/sources/daemon-log-errors
+```
+
 ## Classify
 
 For each item, find the code that emits it: search the workspace for the literal `msg` and for the distinctive words of the error class (`rg -n -F '<msg>' internal cmd`), then read the emitting function and its caller just enough to judge it. Classify it as exactly one of:
@@ -35,7 +43,7 @@ A 5xx that a request gets while the daemon starts or stops is **noise**. The sou
 
 Your check-in groups the new fingerprints in one `file-harness-bugs` proposal, which starts by itself in this session. Pedro approved that action, so do not ask again. For each fingerprint:
 
-1. Re-read its current facts with the same read-only source, run from the workspace root: `printf '%s' '{"params":{"window_hours":48,"key":"<kind>:<hash>"}}' | .compozy/profiles/default/agents/log-triage/sources/daemon-log-errors`. It prints one item with the 48-hour count, first and last seen and sanitized samples. If it prints `{"items":[]}`, use the proposal as the evidence.
+1. Read its current facts as "Read a fingerprint" says. If the command prints `{"items":[]}`, use the proposal as the evidence.
 2. Classify it as above. Fingerprints with the same cause, such as the same error on several routes, are one report. Stop here for `external` and `noise`.
 3. Send one message for each cause to agent `issues` with `compozy__session_prompt`, in queue mode, with the idempotency key `log-triage-<hash>-<last seen, digits only>` of its first fingerprint:
 

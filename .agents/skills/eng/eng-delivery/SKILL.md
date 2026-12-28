@@ -81,7 +81,7 @@ curl -sI https://pub-6cb601c36b3b4de9bc57fae6b15686d0.r2.dev/<key>
 
 The latest `PR body` check must be `completed/success` on the current head before merge; body edits rerun this lightweight workflow. It enforces nonempty template sections, no HTML comments, an issue link or `No issue: <reason>`, no host paths or GitHub-hosted images, and CompozyOS title naming. Release branches `release/v*` and dependency bots pass explicitly. `merge-gate` also reviews concrete verification, the cross-surface impact audit and the R2 screenshots of UI changes.
 
-A PR merges only with green CI on its exact head: the newest run of every check is successful, skipped or neutral, and `Verify (fmt, lint, unit, build)`, `E2E (combined lane)` and `PR body` are successful. During a release the operator can accept a named check on a named PR. The operator decided against the GitHub merge queue, so `CI_MERGE_QUEUE` stays unset: `merge-gate` serializes the merges.
+A PR merges only with green CI on its exact head: the newest run of every check is successful, skipped or neutral, and `Verify (fmt, lint, unit, build)`, `E2E (combined lane)` and `PR body` are successful. Only `Nightly E2E-023 performance census` is informational and blocks nothing. During a release the operator can accept a named check on a named PR. The operator decided against the GitHub merge queue, so `CI_MERGE_QUEUE` stays unset: `merge-gate` serializes the merges.
 
 Inspect these checks on the current head:
 
@@ -127,7 +127,7 @@ CodeRabbit must review two distinct commits, or three when the second round is h
 - Every push restarts CI and the reviewers, so remediation works in rounds: one push per round, never one per finding.
 - CodeRabbit allows 8 reviews per hour across the repository, so parallel PRs stall on it. Do not request a re-review of an unchanged head.
 - CodeRabbit pauses after several pushed commits and its check shows `skipping`. Comment `@coderabbitai review` before claiming coverage.
-- **CodeRabbit fallback.** When CodeRabbit blocks the PR because it is rate-limited, refuses to re-review an already-reviewed head, or skips a PR over its 300-file limit, replace it:
+- **CodeRabbit fallback.** When CodeRabbit blocks the PR because it is rate-limited, refuses to re-review an already-reviewed head, or skips a PR because of its 300-file limit or its path filters, replace it. An approval on a PR where the path filters skipped every file covers nothing:
   1. Run a Claude Opus 5.5 reviewer subagent on the full PR diff. Use a plain reviewer brief, not `deep-review`. For the file limit only, an earlier external agent review of the same change, such as spec peer-review rounds, replaces this pass.
   2. Post one PR comment that starts with `## CodeRabbit fallback review` and names the reviewed head, the trigger, and each finding, or links the earlier review. `merge-gate` accepts only this heading from `pedronauck`.
   3. Fix or answer every finding like any other reviewer's.

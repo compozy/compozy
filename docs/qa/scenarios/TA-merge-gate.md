@@ -24,14 +24,16 @@ Check-in path:
 1. A pull request with green CI, no open thread and the review coverage gives one `kind=ready`
    item. The check-in starts `merge-ready` by itself, and the main session verifies the live head
    and merges it.
-2. A pull request with pending checks gives no item. When CI ends green, the next check-in reports
+2. A pull request with pending checks gives no item, unless they stay pending for three times
+   `idle_minutes`. When CI ends green, the next check-in reports
    it without a new push.
 3. A failed check, an open thread or missing review coverage gives `kind=stuck` only after the pull
    request did not move for `idle_minutes`. A conflict gives `kind=conflict` in the same way.
 4. The gate leaves a pull request alone while a session works on it. Otherwise it sends one request
    with the evidence to the session of that branch, or starts an executor. It never repeats the
    same request for the same head and cause.
-5. An unchanged set of items starts no model turn, until `recheck` changes after six hours.
+5. An unchanged set of items starts no model turn. The item key changes after six hours, a new check
+   run or a new cause, so the daemon does not drop the next proposal as a duplicate.
 
 Handoff path, from a session of the same workspace. Each refusal names the failed condition:
 
