@@ -549,6 +549,32 @@ func TestStopSubagentSettlementFence(t *testing.T) {
 		}
 
 		runtime.fail.Store(false)
+		parent := child.Info().Lineage.ParentSessionID
+		unlock := sync.OnceFunc(service.lock(parent))
+		defer unlock()
+		resumeCtx, cancelResume := context.WithCancel(ctx)
+		defer cancelResume()
+		retryDone := make(chan error, 1)
+		go func() {
+			_, err := h.manager.Resume(resumeCtx, child.ID)
+			retryDone <- err
+		}()
+		testutil.Eventually(t, "resume waits for the parent settlement lock", 5*time.Second, func() bool {
+			service.mu.Lock()
+			defer service.mu.Unlock()
+			lock := service.parents[parent]
+			return lock != nil && lock.refs == 2
+		})
+		cancelResume()
+		select {
+		case err := <-retryDone:
+			if !errors.Is(err, context.Canceled) {
+				t.Fatalf("canceling a contended resume returned %v", err)
+			}
+		case <-time.After(testutil.Scaled(t, time.Second)):
+			t.Fatal("resume did not honor cancellation while the parent lock was held")
+		}
+		unlock()
 		if resumed, err := h.manager.Resume(ctx, child.ID); err != nil || resumed == nil || resumed == child {
 			t.Fatalf("resume after result retry = %p, %v, want a new instance", resumed, err)
 		}

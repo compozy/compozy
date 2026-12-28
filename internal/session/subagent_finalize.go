@@ -86,7 +86,10 @@ func (s *subagentService) settleChild(ctx context.Context, child string) (bool, 
 	if err != nil || observed == nil {
 		return err == nil, "", err
 	}
-	unlock := s.lock(observed.ParentSessionID)
+	unlock, err := s.lockContext(ctx, observed.ParentSessionID)
+	if err != nil {
+		return false, "", err
+	}
 	defer unlock()
 	ctx, cancel := context.WithTimeout(ctx, budget)
 	defer cancel()

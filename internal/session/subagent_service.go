@@ -9,6 +9,7 @@ import (
 
 	"github.com/compozy/compozy/internal/acp"
 	"github.com/compozy/compozy/internal/admission"
+	"github.com/compozy/compozy/internal/ctxlock"
 	"github.com/compozy/compozy/internal/store"
 )
 
@@ -105,7 +106,7 @@ func WithSubagentRecoveryRetryDelay(delay time.Duration) SubagentOption {
 }
 
 type subagentParentLock struct {
-	mu   sync.Mutex
+	mu   ctxlock.Mutex
 	refs int
 }
 
@@ -187,6 +188,27 @@ func (m *Manager) subagentService() SubagentService {
 }
 
 func (s *subagentService) lock(parent string) func() {
+	lock, release := s.retainParentLock(parent)
+	lock.mu.Lock()
+	return func() {
+		lock.mu.Unlock()
+		release()
+	}
+}
+
+func (s *subagentService) lockContext(ctx context.Context, parent string) (func(), error) {
+	lock, release := s.retainParentLock(parent)
+	if err := lock.mu.LockContext(ctx); err != nil {
+		release()
+		return nil, err
+	}
+	return func() {
+		lock.mu.Unlock()
+		release()
+	}, nil
+}
+
+func (s *subagentService) retainParentLock(parent string) (*subagentParentLock, func()) {
 	s.mu.Lock()
 	lock := s.parents[parent]
 	if lock == nil {
@@ -195,9 +217,7 @@ func (s *subagentService) lock(parent string) func() {
 	}
 	lock.refs++
 	s.mu.Unlock()
-	lock.mu.Lock()
-	return func() {
-		lock.mu.Unlock()
+	return lock, func() {
 		s.mu.Lock()
 		lock.refs--
 		if lock.refs == 0 {
