@@ -266,7 +266,7 @@ func restartNotice(ctx context.Context, tx *sql.Tx, r *restartIntent, finished b
 		r.Name,
 		r.Name,
 	)
-	if r.deleted {
+	if finished && !r.MessageSent {
 		body = r.Next
 	} else if finished {
 		body = fmt.Sprintf(

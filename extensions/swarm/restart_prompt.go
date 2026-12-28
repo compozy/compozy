@@ -286,8 +286,8 @@ func (r *restartIntent) setDeliveryResult(w wakeSettlement) {
 	r.MessageSent = w.state == promptAdmitted
 
 	if r.deleted {
-		r.Next = fmt.Sprintf("The new session of %s was deleted. Brief #%d is in the feed. "+
-			"Assign the work to another member or add a member.", r.Name, r.BriefSeq)
+		r.Next = fmt.Sprintf("Swarm did not send the first message. The new session of %s was deleted. "+
+			"Brief #%d is in the feed. Assign the work to another member or add a member.", r.Name, r.BriefSeq)
 	} else if r.MessageSent {
 		r.Next = fmt.Sprintf(
 			"Swarm restarted %s with brief #%d. Its earlier session is archived. "+

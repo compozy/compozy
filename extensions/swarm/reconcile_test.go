@@ -1783,14 +1783,14 @@ func testRestartCancellation(t *testing.T) {
 
 func testRestartCatalogAtFinish(t *testing.T) {
 	t.Parallel()
-	_, c, h, _, _ := interruptedRestart(t, restartReserved, true)
+	_, c, h, in, _ := interruptedRestart(t, restartReserved, true)
 	applySQL(t, c.db, "UPDATE member_restarts SET state='failed', child_archived=1")
 	applySQL(t, c.db, `WITH RECURSIVE n(i) AS (VALUES(2) UNION ALL SELECT i+1 FROM n WHERE i<251)
 		INSERT INTO member_restarts (swarm_id, member_name, requested_by, request_id, request_json, runtime_json,
 			state, step, epoch, started_ms, child_name, previous_session_id, child_archived)
 		SELECT swarm_id, member_name, requested_by, 'refused-' || i, request_json, runtime_json, 'failed', 1,
 			epoch, started_ms, 'stream#' || i, previous_session_id, 1 FROM member_restarts CROSS JOIN n
-		WHERE child_name='stream#1'`)
+		WHERE request_id=?`, in.RequestID)
 	list, reads := h.onList, 0
 	h.onList = func(q contracts.SessionsListParams) (contracts.SessionsAnnotatedListResult, error) {
 		reads++
@@ -2185,8 +2185,8 @@ func testMissingRestartChild(t *testing.T) {
 		number(t, c.db, "SELECT usage_baseline_tokens FROM members WHERE name='stream'") != 0 {
 		t.Fatalf("missing child = %+v", reply)
 	}
-	want := fmt.Sprintf("The new session of stream was deleted. Brief #%d is in the feed. "+
-		"Assign the work to another member or add a member.", reply.BriefSeq)
+	want := fmt.Sprintf("Swarm did not send the first message. The new session of stream was deleted. "+
+		"Brief #%d is in the feed. Assign the work to another member or add a member.", reply.BriefSeq)
 	requireReconciliation(t, p, c, now.Add(2*time.Minute))
 	again := requireRestart(t, p, c, in)
 	if reply.Next != want || again.Next != want || again.MessageSent {
@@ -2392,6 +2392,26 @@ func testRestartReceiptRecovery(t *testing.T) {
 
 func testRestartRefused(t *testing.T) {
 	t.Parallel()
+	t.Run("Should tell the lead why recovery could not send the first message", func(t *testing.T) {
+		t.Parallel()
+		p, c, h, in, now := interruptedRestart(t, restartStopping, true)
+		h.onPrompt = func(q contracts.SessionsPromptParams) (contracts.SessionPromptResult, error) {
+			if q.SessionID == "sess-stream#1" {
+				return contracts.SessionPromptResult{}, hostFailure("session_not_active", "")
+			}
+			h.admitted[q.IdempotencyKey] = true
+			return contracts.SessionPromptResult{Disposition: "started", TurnID: "notice"}, nil
+		}
+		requireReconciliation(t, p, c, now)
+		requireReconciliation(t, p, c, now.Add(2*time.Minute))
+		reply := requireRestart(t, p, c, in)
+		want := fmt.Sprintf("Swarm restarted stream, but did not send its first message: session_not_active. "+
+			"Mention it to start. Its brief #%d is unread.", reply.BriefSeq)
+		if reply.MessageSent || reply.Next != want {
+			t.Fatalf("recovered refusal = %+v", reply)
+		}
+		assertRestartNotice(t, c, h, want)
+	})
 	for _, code := range []string{"session_stopped", wakeRefusalHopLimit} {
 		t.Run("Should preserve "+code, func(t *testing.T) {
 			t.Parallel()
