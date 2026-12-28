@@ -53,14 +53,8 @@ type BadgeInputs struct {
 // CanonicalBadge collapses runtime state, health, and failure classification into
 // the stable badge vocabulary used by API, CLI, and web clients.
 func CanonicalBadge(input BadgeInputs) Badge {
-	if input.BlockersAcknowledged {
-		input.PendingAuth = false
-		input.PendingCredential = false
-		input.PendingClarify = false
-		input.StopVerificationFailed = false
-	}
-	if (input.StopVerificationFailed || input.SupervisionAttention) &&
-		input.State != StateStopped && input.State != StateOrphaned {
+	input, needsAttention := badgeAttentionState(input)
+	if needsAttention {
 		return BadgeNeedsAttention
 	}
 	failure := store.CloneSessionFailure(input.Failure)
@@ -91,6 +85,20 @@ func CanonicalBadge(input BadgeInputs) Badge {
 		return BadgeRunning
 	}
 	return settledBadge(input)
+}
+
+// badgeAttentionState applies acknowledged blockers and reports whether a non-terminal
+// session still needs attention before the badge is derived.
+func badgeAttentionState(input BadgeInputs) (BadgeInputs, bool) {
+	if input.BlockersAcknowledged {
+		input.PendingAuth = false
+		input.PendingCredential = false
+		input.PendingClarify = false
+		input.StopVerificationFailed = false
+	}
+	needsAttention := (input.StopVerificationFailed || input.SupervisionAttention) &&
+		input.State != StateStopped && input.State != StateOrphaned
+	return input, needsAttention
 }
 
 // An unseen failure takes precedence over a request that survived a crash.
