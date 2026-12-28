@@ -268,6 +268,11 @@ func TestProfileReadKeepsGlobalFallbackUntilInvalidLayerRecovers(t *testing.T) {
 		if got := active.Agents.Overrides["librarian"].Model; got != "PROFILE-MODEL" {
 			t.Fatalf("recovered profile model = %q, want PROFILE-MODEL", got)
 		}
+
+		writeFile(t, profilePath, "[agents.overrides\n")
+		if _, err := service.Reload(t.Context()); err == nil {
+			t.Fatal("Reload() after recovered layer broke again error = nil, want the read failure")
+		}
 	})
 }
 
@@ -388,8 +393,9 @@ func TestRecoveredProfileRejectsDisablingItsDefaultProvider(t *testing.T) {
 			t.Fatalf("ReadFile(global config) error = %v", err)
 		}
 		_, _, err = service.SetProviderEnabled(t.Context(), "claude", false)
-		if !errors.Is(err, compozyconfig.ErrProviderDefaultDisableRejected) {
-			t.Fatalf("SetProviderEnabled(claude, false) error = %v, want ErrProviderDefaultDisableRejected", err)
+		if !errors.Is(err, compozyconfig.ErrProviderDefaultDisableRejected) ||
+			!errors.Is(err, ErrUnprocessable) {
+			t.Fatalf("SetProviderEnabled(claude, false) error = %v, want unprocessable default rejection", err)
 		}
 		carrier, ok := errors.AsType[*compozyconfig.ProviderDefaultDisableError](err)
 		if !ok || carrier.Provider != "claude" {

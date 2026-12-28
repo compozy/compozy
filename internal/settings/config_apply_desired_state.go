@@ -31,12 +31,14 @@ func (s *service) profileView(
 	return s.profileViewMode(ctx, base, layer, false)
 }
 
-// readProfileView is the runtime read path. While the boot snapshot is the global fallback,
-// a layer that cannot be read at all still serves the global base — the operator's recovery
-// path needs a running daemon even when the remembered profile is broken — and the view is
-// marked non-cacheable so the next read retries the layer. A layer that reads but does not
-// validate fails like the strict view: serving the global base instead would silently drop
-// overrides the profile declared.
+// readProfileView is the runtime read path. While the boot snapshot is the global fallback
+// and no layer read has succeeded yet, a layer that cannot be read at all still serves the
+// global base — the operator's recovery path needs a running daemon even when the remembered
+// profile is broken — and the view is marked non-cacheable so the next read retries the
+// layer. Once a layer reads successfully, later read failures surface instead of silently
+// serving the global base. A layer that reads but does not validate always fails like the
+// strict view: serving the global base instead would silently drop overrides the profile
+// declared.
 func (s *service) readProfileView(
 	ctx context.Context,
 	base *compozyconfig.Config,
@@ -69,7 +71,8 @@ func (s *service) profileViewMode(
 				return compozyconfig.Config{}, false, fmt.Errorf("settings: apply active profile: %w", ctxErr)
 			}
 		}
-		if allowBootFallback && s.bootProfile != nil && s.bootProfile.Fallback {
+		if allowBootFallback && s.bootProfile != nil && s.bootProfile.Fallback &&
+			!s.profileRecovered.Load() {
 			return compozyconfig.CloneConfig(base), true, nil
 		}
 		return compozyconfig.Config{}, false, fmt.Errorf("settings: apply active profile: %w", err)
@@ -80,6 +83,7 @@ func (s *service) profileViewMode(
 	if !layerResult.Present || !compozyconfig.ProfileLayerPresent(ctx, s.homePaths, layer.ProfileName) {
 		return view, true, nil
 	}
+	s.profileRecovered.Store(true)
 	return view, false, nil
 }
 

@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+	"sync/atomic"
 
 	"github.com/compozy/compozy/internal/cmdpalette"
 	compozyconfig "github.com/compozy/compozy/internal/config"
@@ -295,6 +296,7 @@ type service struct {
 	eventSummaries              store.EventSummaryStore
 	applyRecords                ApplyRecordStore
 	bootProfile                 *BootProfileState
+	profileRecovered            atomic.Bool
 	activeConfig                activeConfigState
 	attentionMu                 sync.RWMutex
 	applyMu                     sync.Mutex
