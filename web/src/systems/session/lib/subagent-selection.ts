@@ -108,7 +108,9 @@ export function subagentSkipReason(
       if (!archived) return m.session_list_not_archived({}, { locale });
       return parentArchived ? getSubagentParentArchivedSkip({}, { locale }) : null;
     case "mark-seen":
-      return canMarkSeen(subagent) ? null : m.session_list_nothing_to_mark_as_seen({}, { locale });
+      return subagent.child_session_id && canMarkSeen(subagent)
+        ? null
+        : m.session_list_nothing_to_mark_as_seen({}, { locale });
     case "delete":
       return null;
   }

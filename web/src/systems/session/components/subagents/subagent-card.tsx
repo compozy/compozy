@@ -1,3 +1,4 @@
+import { SubagentSeenAction } from "./subagent-seen-action";
 import { type Locale } from "@compozy/i18n";
 import { useLocale } from "@compozy/i18n/react";
 import * as m from "@compozy/i18n/messages/session_subagents";
@@ -335,6 +336,7 @@ export function SubagentCard({
           <HoverCardTrigger render={trigger}>
             <SubagentCardMain subagent={subagent} settled={display.settled} notice={notice} />
           </HoverCardTrigger>
+          <SubagentSeenAction subagent={subagent} />
           <SubagentCardTrail subagent={subagent} stale={stale} mode={mode} open={open} />
         </div>
         <HoverCardContent>

@@ -91,6 +91,26 @@ afterEach(() => {
 });
 
 describe("SubagentCard", () => {
+  it("Should only offer Mark as seen for a delegated child with a current alert", () => {
+    const child = subagent({ status: "waiting", attention_acknowledgeable: true });
+    const client = new QueryClient();
+    renderUI(
+      <QueryClientProvider client={client}>
+        <SubagentCard subagent={child} />
+        <SubagentCard subagent={{ ...child, id: "native", origin: "provider_native" }} />
+        <SubagentCard
+          subagent={{
+            ...child,
+            id: "seen",
+            attention_acknowledgeable: false,
+            attention_acknowledged: true,
+          }}
+        />
+      </QueryClientProvider>
+    );
+    expect(screen.getAllByRole("button", { name: "Mark as seen" })).toHaveLength(1);
+  });
+
   // Invariant: the chip names its delegated agent by label, with its face.
   it("Should render the delegated agent's label and avatar", () => {
     const client = new QueryClient();

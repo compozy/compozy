@@ -70,6 +70,17 @@ const withStatus = (status: SubagentStatus, id: string, created = 0) =>
     settled_at: ["queued", "running", "waiting"].includes(status) ? null : at(60),
   });
 
+it("Should keep an acknowledged question live without raising attention", () => {
+  const pending = subagent({ status: "waiting", attention_acknowledged: true });
+  expect(subagentDisplay(pending)).toMatchObject({
+    settled: false,
+    tone: "live",
+    word: "Still waiting for an answer",
+  });
+  expect(subagentCounts([pending])).toMatchObject({ live: 1, attention: 0 });
+  expect(subagentRosterGroups([pending]).live).toEqual([pending]);
+});
+
 describe("subagentCardLines (UT-W05)", () => {
   it("Should show live progress on line 2, whitespace collapsed", () => {
     expect(

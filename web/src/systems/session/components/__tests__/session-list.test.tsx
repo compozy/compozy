@@ -2646,6 +2646,11 @@ describe("SessionList subagents", () => {
     const open = await screen.findByRole("button", {
       name: "Open Subagent 1 · claude · Coder",
     });
+    await user.click(screen.getByTestId("session-sidebar-subagent-menu-sub-1-more"));
+    expect(await screen.findByTestId("session-sidebar-subagent-menu-sub-1-stop")).toBeVisible();
+    expect(onSelect).not.toHaveBeenCalled();
+    await user.keyboard("{Escape}");
+    await waitFor(() => expect(screen.queryByRole("menu")).not.toBeInTheDocument());
     fireEvent.contextMenu(open);
     expect(await screen.findByRole("menuitem", { name: "Copy" })).toBeVisible();
     expect(screen.getByTestId("session-sidebar-subagent-menu-sub-1-stop")).toBeVisible();
