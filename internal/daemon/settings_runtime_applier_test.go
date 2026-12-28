@@ -541,16 +541,24 @@ func TestDaemonSettingsRuntimeApplier(t *testing.T) {
 			len(active.MCPServers) != 1 || active.MCPServers[0].Command != "test-mcp" {
 			t.Fatal("fixture did not distinguish boot from active Settings projection")
 		}
+		global := compozyconfig.CloneConfig(&active)
+		active.MCPServers = append(active.MCPServers, compozyconfig.MCPServer{
+			Name: "profile-only", Command: "profile-mcp",
+		})
 		publisher := &recordingToolMCPPublisher{errors: []error{errors.New("forced publication failure"), nil}}
-		state := &bootState{cfg: boot, toolMCPResources: publisher}
+		state := &bootState{cfg: boot, profileFreeCfg: boot, toolMCPResources: publisher}
 		state.deps.Settings = service
 		failures := (daemonSettingsRuntimeApplier{daemon: &Daemon{config: boot}, state: state}).ApplyActiveConfig(
 			settingspkg.WithRuntimePreviousConfig(t.Context(), &boot),
 			&active,
-			&active,
+			&global,
 		)
 		if len(failures) != 1 || len(publisher.configs) != 2 {
 			t.Fatalf("rollback not exercised: %+v", failures)
+		}
+		if len(publisher.configs[0].MCPServers) != 1 ||
+			publisher.configs[0].MCPServers[0].Command != "test-mcp" {
+			t.Fatalf("profile MCP declaration reached shared publisher: %+v", publisher.configs[0].MCPServers)
 		}
 		restored := publisher.configs[1].MCPServers
 		if len(restored) != 1 || restored[0].Name != "docs" || restored[0].Command != "boot-mcp" {
@@ -576,6 +584,7 @@ func TestDaemonSettingsRuntimeApplier(t *testing.T) {
 			daemon: daemonInstance,
 			state: &bootState{
 				cfg:              previous,
+				profileFreeCfg:   previous,
 				toolMCPResources: publisher,
 			},
 		}.ApplyActiveConfig(t.Context(), &next, &next)

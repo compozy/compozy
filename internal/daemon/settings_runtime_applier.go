@@ -31,27 +31,36 @@ func (a daemonSettingsRuntimeApplier) ApplyActiveConfig(
 		failure := configApplyFailure("active_config", "Active config snapshot unavailable", err)
 		return []settingspkg.ApplyFailure{failure}
 	}
+	previousGlobal := compozyconfig.CloneConfig(&a.state.profileFreeCfg)
+	nextGlobal := &previousGlobal
+	if base != nil {
+		nextGlobal = compozyconfig.CloneConfig(base)
+	}
 
 	level, failure := a.logLevelForApply(previous.Log.Level, next.Log.Level)
 	if failure != nil {
 		return []settingspkg.ApplyFailure{*failure}
 	}
-	failures := a.applyRuntimeDependencies(ctx, &previous, &next)
+	failures := a.applyRuntimeDependencies(ctx, &previous, &next, nextGlobal)
 	if len(failures) > 0 {
-		return a.rollbackRuntimeDependencies(ctx, &previous, &next, failures)
+		return a.rollbackRuntimeDependencies(ctx, &previous, &next, &previousGlobal, failures)
 	}
 	nextLoopTargetHealth, failure := a.prepareLoopTargetHealthConfigChange(&previous, &next)
 	if failure != nil {
-		return a.rollbackRuntimeDependencies(ctx, &previous, &next, []settingspkg.ApplyFailure{*failure})
+		return a.rollbackRuntimeDependencies(
+			ctx, &previous, &next, &previousGlobal, []settingspkg.ApplyFailure{*failure},
+		)
 	}
 	if failure := a.applyAttentionConfigChange(&previous, &next); failure != nil {
-		return a.rollbackRuntimeDependencies(ctx, &previous, &next, []settingspkg.ApplyFailure{*failure})
+		return a.rollbackRuntimeDependencies(
+			ctx, &previous, &next, &previousGlobal, []settingspkg.ApplyFailure{*failure},
+		)
 	}
 	if failures := a.applySkillSourceConfigChange(ctx, &previous, &next, base); len(failures) > 0 {
 		if rollback := a.applyAttentionConfigChange(&next, &previous); rollback != nil {
 			failures = append(failures, *rollback)
 		}
-		return a.rollbackRuntimeDependencies(ctx, &previous, &next, failures)
+		return a.rollbackRuntimeDependencies(ctx, &previous, &next, &previousGlobal, failures)
 	}
 
 	var nextBrowser *browserSnapshot
@@ -69,6 +78,7 @@ func (a daemonSettingsRuntimeApplier) ApplyActiveConfig(
 		a.state.logLevel.Set(level)
 	}
 	a.state.activeCfg.Store(&next)
+	a.state.profileFreeCfg = *nextGlobal
 	a.daemon.config = next
 	a.daemon.localComputers.Store(new(next.Computers))
 	preStarter := a.daemon.providerPreStarter

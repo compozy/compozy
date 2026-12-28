@@ -91,7 +91,7 @@ func (d *Daemon) hookBindingProviders(
 			state.registry,
 			state.workspaceResolver,
 			profiles,
-			state.cfg.Skills.AllowedMarketplaceHooks,
+			state.profileFreeCfg.Skills.AllowedMarketplaceHooks,
 			state.logger,
 		),
 		completeHookDeclarations(extensionDeclarationProvider(state.currentExtensionRuntime, profiles)),
