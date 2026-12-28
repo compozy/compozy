@@ -41,16 +41,20 @@ export function useSubagentAttention(ref: SessionRef | null) {
   const [members, setMembers] = useState<ReadonlyMap<string, Child>>(new Map());
   const [pending, setPending] = useState<string | null>(null);
   const [revision, setRevision] = useState(0);
+  const [lost, setLost] = useState(false);
+  useEffect(() => {
+    if (!lost) return;
+    // The new stream does not repeat the changes that came before it, so the roster is read again.
+    const timer = setTimeout(() => {
+      setLost(false);
+      setRevision(value => value + 1);
+    }, RETRY_MS);
+    return () => clearTimeout(timer);
+  }, [lost]);
   useEffect(() => {
     if (!api || !computerId || !workspaceId || !sessionId) return;
     let current = true;
     let stream: ReturnType<SessionsApi["watchList"]> | undefined;
-    let retry: ReturnType<typeof setTimeout> | undefined;
-    // The new stream does not repeat the changes that came before it, so the roster is read again.
-    const retryLater = () => {
-      clearTimeout(retry);
-      if (current) retry = setTimeout(() => setRevision(value => value + 1), RETRY_MS);
-    };
     const parent = { computerId, workspaceId, sessionId };
     void readRoster(api, parent, () => current)
       .then(rows => {
@@ -64,21 +68,20 @@ export function useSubagentAttention(ref: SessionRef | null) {
           },
           // The source reconnects by itself or closes. Only a close needs a new stream.
           onError: () => undefined,
-          onClose: retryLater,
+          onClose: () => {
+            if (current) setLost(true);
+          },
         });
       })
       .catch((error: unknown) => {
+        if (!current) return;
         const { status } = toComputerApiError(error);
-        if (status === 0 || status >= 500) {
-          retryLater();
-          return;
-        }
         // Older computers deny this optional read. Leave transcript content and controls intact.
-        if (current) setMembers(new Map());
+        if (status > 0 && status < 500) setMembers(new Map());
+        else setLost(true);
       });
     return () => {
       current = false;
-      clearTimeout(retry);
       stream?.close();
     };
   }, [api, computerId, workspaceId, sessionId, revision]);
