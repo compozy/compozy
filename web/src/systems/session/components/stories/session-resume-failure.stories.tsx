@@ -1,5 +1,5 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
-import { fn } from "storybook/test";
+import { expect, fn, within, userEvent } from "storybook/test";
 
 import { CenteredSurface } from "@/storybook/story-layout";
 
@@ -61,6 +61,12 @@ export const GenericFailure: Story = {
 };
 
 export const Ended: Story = {
+  tags: ["play-fn"],
+  play: async ({ canvasElement, args }) => {
+    await userEvent.click(await within(canvasElement).findByRole("button", { name: "Dismiss" }));
+    await expect(args.onDismiss).toHaveBeenCalledOnce();
+  },
+
   args: {
     ...GenericFailure.args,
     title: "Session ended",

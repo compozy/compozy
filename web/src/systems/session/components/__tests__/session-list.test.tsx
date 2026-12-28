@@ -1,3 +1,4 @@
+import * as seenApi from "../../adapters/session-mark-seen-api";
 import { getLocalePreference, setLocalePreference } from "@compozy/i18n";
 import {
   QueryClient,
@@ -8162,6 +8163,66 @@ describe("Always-on unified session list (IT-006)", () => {
     expect(rowButton.querySelector("button")).toBeNull();
   });
 
+  it("Should mark unloaded pages in the current project without widening the request to other projects", async () => {
+    const mark = vi
+      .spyOn(seenApi, "markSessionsSeen")
+      .mockResolvedValue({
+        dry_run: false,
+        matched: 101,
+        marked: 101,
+        acknowledged: 1,
+        skipped: 0,
+        unchanged: 0,
+        failures: [],
+        skip_counts: {},
+      });
+    const row = { ...primarySessionFixture, id: "pending", attention_acknowledgeable: true };
+    const view = sessionListViewFixture({
+      sort: "last_activity",
+      focusedWorkspaceId: "ws_alpha",
+      needsYou: {
+        sessions: [row],
+        more: true,
+        loading: false,
+        filters: { workspace_id: "ws_alpha", profile: "design" },
+      },
+    });
+    try {
+      renderList({ sessions: [row], view });
+      fireEvent.click(screen.getByRole("button", { name: "Mark all as seen" }));
+      await waitFor(() =>
+        expect(mark).toHaveBeenCalledExactlyOnceWith(
+          { workspace_id: "ws_alpha" },
+          "design",
+          view.computerId
+        )
+      );
+    } finally {
+      mark.mockRestore();
+    }
+  });
+
+  it("Should include the expanded priority tab and body in one selection", () => {
+    const asking = { ...primarySessionFixture, id: "asking", attention_acknowledgeable: true };
+    const listed = { ...primarySessionFixture, id: "listed" };
+    const pin = { ...primarySessionFixture, id: "pin", pinned_at: "2026-10-30T09:00:00Z" };
+    renderList({
+      sessions: [asking, listed],
+      view: sessionListViewFixture({
+        sort: "last_activity",
+        needsYou: { sessions: [asking], more: false, loading: false },
+        pinned: { sessions: [pin], more: false, loading: false, failed: false, retry: vi.fn() },
+      }),
+    });
+    const first = screen.getByTestId("session-sidebar-session-asking");
+    fireEvent.click(first, { ctrlKey: true });
+    fireEvent.click(screen.getByTestId("session-sidebar-session-listed"), { shiftKey: true });
+    expect(screen.getByTestId("session-sidebar-selection-count")).toHaveTextContent("2 selected");
+    fireEvent.keyDown(first, { key: "Escape" });
+    fireEvent.click(screen.getByTestId("session-sidebar-tab-pinned"));
+    fireEvent.click(screen.getByTestId("session-sidebar-session-pin"), { ctrlKey: true });
+    expect(screen.getByTestId("session-sidebar-selection-count")).toHaveTextContent("1 selected");
+  });
   it("Should switch mutually exclusive Needs you | Pinned tabs, deduplicate lower rows, and suppress Needs you under Attention sort", async () => {
     const user = userEvent.setup();
     const needsRow = alwaysOnSession("ao-needs", { board_column: "needs_you" });

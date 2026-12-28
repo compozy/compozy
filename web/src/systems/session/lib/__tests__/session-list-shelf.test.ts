@@ -255,6 +255,16 @@ describe("Needs you | Pinned top tab policy (UT-010)", () => {
 
     expect(sessionListNeedsYouCount({ sessions: [ao], more: false }, false)).toBe(1);
     expect(sessionListNeedsYouCount({ sessions: [ao], more: true }, false)).toBe("1+");
+    expect(
+      sessionListNeedsYouCount(
+        { sessions: [ao, { ...ao, id: "child", tree_parent_session_id: ao.id }], more: false },
+        false
+      )
+    ).toBe(2);
+    expect(
+      sessionListNeedsYouCount({ sessions: [ao], more: true, total: 1001 }, false, "pt-BR")
+    ).toBe("1.001");
+
     expect(sessionListNeedsYouCount({ sessions: [ao], more: false }, true)).toBeNull();
     expect(
       sessionListHasPriorityRows({
