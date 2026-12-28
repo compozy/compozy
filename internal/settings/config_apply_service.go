@@ -63,15 +63,16 @@ func (s *service) ApplyCollectionItem(ctx context.Context, req CollectionItemPut
 	}
 	var pending []func() error
 	result, err := s.applyCollectionItem(context.WithValue(ctx, projectHookPublicationWaitKey{}, &pending), req)
+	var publicationErr error
 	for _, finish := range pending {
-		if waitErr := finish(); waitErr != nil {
-			slog.WarnContext(ctx, "settings: cannot confirm hook publication",
-				"workspace_id", req.WorkspaceID, "hook_name", req.Name, "error", waitErr)
-			result.WarningCodes, result.Warnings = appendProjectWarning(
-				result.WarningCodes, result.Warnings, projectHookPublicationFailedCode, projectHookPublicationMessage,
-			)
-			break
-		}
+		publicationErr = errors.Join(publicationErr, finish())
+	}
+	if publicationErr != nil {
+		slog.WarnContext(ctx, "settings: cannot confirm hook publication",
+			"workspace_id", req.WorkspaceID, "hook_name", req.Name, "error", publicationErr)
+		result.WarningCodes, result.Warnings = appendProjectWarning(
+			result.WarningCodes, result.Warnings, projectHookPublicationFailedCode, projectHookPublicationMessage,
+		)
 	}
 	return result, err
 }

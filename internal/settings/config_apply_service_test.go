@@ -71,12 +71,21 @@ func TestConfigApplyServiceRecordsLiveApplyAndAdvancesGeneration(t *testing.T) {
 		if !ok {
 			t.Fatalf("settings service = %T, want *service", settings)
 		}
-		consent.wait = func() error {
-			if !svc.applyMu.TryLock() {
-				t.Fatal("the apply lock is held while hook publication waits")
+		refreshCalled := false
+		consent.finish = func(ctx context.Context) error {
+			if err := CompleteProjectHookPublication(ctx, func() error {
+				if !svc.applyMu.TryLock() {
+					t.Fatal("the apply lock is held while hook publication waits")
+				}
+				svc.applyMu.Unlock()
+				return errors.New("hook projection unavailable")
+			}); err != nil {
+				return err
 			}
-			svc.applyMu.Unlock()
-			return errors.New("hook projection unavailable")
+			return CompleteProjectHookPublication(ctx, func() error {
+				refreshCalled = true
+				return errors.New("desktop hook policy unavailable")
+			})
 		}
 		result, err := svc.ApplyCollectionItem(ctx, CollectionItemPutRequest{
 			Collection:  CollectionHooks,
@@ -90,8 +99,8 @@ func TestConfigApplyServiceRecordsLiveApplyAndAdvancesGeneration(t *testing.T) {
 				Command: "/bin/true",
 			},
 		})
-		if err != nil || !slices.Contains(result.WarningCodes, projectHookPublicationFailedCode) ||
-			result.Record.ID == "" {
+		if err != nil || !slices.Equal(result.WarningCodes, []string{projectHookPublicationFailedCode}) ||
+			result.Record.ID == "" || !refreshCalled {
 			t.Fatalf("apply result = %+v, %v", result, err)
 		}
 	})
@@ -3395,16 +3404,16 @@ func TestApplyProviderAdaptersSection(t *testing.T) {
 }
 
 type failedProjectConsent struct {
-	item ProjectDeclaration
-	wait func() error
+	item   ProjectDeclaration
+	finish func(context.Context) error
 }
 
 func (c *failedProjectConsent) ChangeProjectConsent(
 	ctx context.Context, _, _ string, item ProjectDeclaration, _ bool,
 ) error {
 	c.item = item
-	if c.wait != nil {
-		return CompleteProjectHookPublication(ctx, c.wait)
+	if c.finish != nil {
+		return c.finish(ctx)
 	}
 	return errors.New("approval unavailable")
 }
