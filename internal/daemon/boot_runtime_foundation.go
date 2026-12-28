@@ -203,8 +203,7 @@ func applyBootRuntimeProfile(
 // boot continues with the global layer and the warning, because the operator's only recovery
 // is `compozy profile ops retry`, and that command needs a running daemon.
 //
-// The redaction snapshot always reflects the config the boot applied: the profile layer when
-// it was applied, the global value otherwise.
+// The process-wide redaction snapshot follows the profile-free global config.
 func applyBootRuntimeProfileWithLogger(
 	ctx context.Context,
 	homePaths compozyconfig.HomePaths,
@@ -212,6 +211,7 @@ func applyBootRuntimeProfileWithLogger(
 	cfg *compozyconfig.Config,
 	logger *slog.Logger,
 ) (bool, error) {
+	globalRedactionEnabled := cfg.Redact.Enabled
 	if resolver != nil {
 		layer, err := resolver.ActiveProfileLayer(ctx)
 		if err != nil {
@@ -221,7 +221,7 @@ func applyBootRuntimeProfileWithLogger(
 			if fallback, err := applyUnresolvedBootProfileLayer(ctx, layer, cfg, logger); err != nil {
 				return false, fmt.Errorf("daemon: apply unresolved profile layer at boot: %w", err)
 			} else if fallback {
-				redact.SnapshotEnabled(cfg.Redact.Enabled)
+				redact.SnapshotEnabled(globalRedactionEnabled)
 				return true, nil
 			}
 		} else if layer.ProfileName != "" {
@@ -237,7 +237,7 @@ func applyBootRuntimeProfileWithLogger(
 					layer,
 					"the profile's config layer could not be read or parsed; the boot continues with the global layer",
 				)
-				redact.SnapshotEnabled(cfg.Redact.Enabled)
+				redact.SnapshotEnabled(globalRedactionEnabled)
 				return true, nil
 			}
 			if !result.Present {
@@ -251,7 +251,7 @@ func applyBootRuntimeProfileWithLogger(
 					layer,
 					"the profile's config layer directory is gone; the boot continues with the global layer",
 				)
-				redact.SnapshotEnabled(cfg.Redact.Enabled)
+				redact.SnapshotEnabled(globalRedactionEnabled)
 				return true, nil
 			}
 			if err := resolved.Validate(); err != nil {
@@ -261,13 +261,13 @@ func applyBootRuntimeProfileWithLogger(
 					layer,
 					"the profile's config layer does not validate; the boot continues with the global layer",
 				)
-				redact.SnapshotEnabled(cfg.Redact.Enabled)
+				redact.SnapshotEnabled(globalRedactionEnabled)
 				return true, nil
 			}
 			*cfg = resolved
 		}
 	}
-	redact.SnapshotEnabled(cfg.Redact.Enabled)
+	redact.SnapshotEnabled(globalRedactionEnabled)
 	return false, nil
 }
 
