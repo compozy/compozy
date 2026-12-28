@@ -246,7 +246,8 @@ func (s *MoveService) checkMoveCheckoutExclusive(
 		if bound[i].ID == info.ID {
 			continue
 		}
-		if !stopped[bound[i].ID] || bound[i].State != string(StateStopped) || bound[i].StopVerificationFailed {
+		terminal := bound[i].State == string(StateStopped) || bound[i].State == string(StateOrphaned)
+		if !stopped[bound[i].ID] || !terminal || bound[i].StopVerificationFailed {
 			return moveError("move_worktree_shared")
 		}
 	}

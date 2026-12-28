@@ -1104,6 +1104,9 @@ func TestSessionMoveSharedWorktree(t *testing.T) {
 		keep, err := db.HasOtherMoveCheckoutBinding(ctx, h.workspaceID, info.WorktreeID, source.ID)
 		requireMoveOK(t, err)
 		requireMoveEqual(t, true, keep)
+		child.ID, child.State = "sess-4444444444444444", string(StateOrphaned)
+		requireMoveOK(t, db.RegisterSession(ctx, &child))
+		requireMoveOK(t, service.checkSourceEligibility(ctx, info))
 		child.ID, child.SessionType, child.Lineage = "sess-3333333333333333", string(SessionTypeUser), nil
 		requireMoveOK(t, db.RegisterSession(ctx, &child))
 		requireMoveEqual(t, "move_worktree_shared", MoveErrorCode(service.checkSourceEligibility(ctx, info)))

@@ -2,6 +2,7 @@ package session
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"os"
 	"path/filepath"
@@ -20,6 +21,25 @@ type orphanSweepCatalog struct {
 	*recordingSessionCatalog
 	unresolved map[string]bool
 	instance   map[string]bool
+}
+
+type orphanSweepSideCatalog struct {
+	*orphanSweepCatalog
+	sides     []store.SessionInfo
+	sideLists int
+}
+
+func (c *orphanSweepSideCatalog) ListSessionSidesForLifecycle(
+	context.Context, string, string,
+) ([]store.SessionInfo, error) {
+	return append([]store.SessionInfo(nil), c.sides...), nil
+}
+
+func (c *orphanSweepSideCatalog) ListSessionSides(
+	context.Context, string, string, bool,
+) ([]store.SessionInfo, error) {
+	c.sideLists++
+	return append([]store.SessionInfo(nil), c.sides...), nil
 }
 
 const (
@@ -259,6 +279,56 @@ func TestSweepOrphanedSessionsRequiresOwnershipReader(t *testing.T) {
 	})
 }
 
+// Invariant: automatic orphan cleanup deletes only the missing parent and never
+// runs ordinary side-family cleanup against healthy side sessions. Owner: orphaned
+// session sweep; canonical suite: orphaned_sweep_test.go.
+func TestSweepOrphanedSessionPreservesHealthySideFamily(t *testing.T) {
+	t.Parallel()
+
+	t.Run("Should preserve healthy side sessions while sweeping a missing parent", func(t *testing.T) {
+		t.Parallel()
+
+		base := newOrphanSweepCatalog()
+		catalog := &orphanSweepSideCatalog{orphanSweepCatalog: base}
+		h := newHarness(t, WithSessionCatalog(catalog))
+		parentID := "sess-orphan-parent"
+		sideID := "sess-healthy-side"
+		catalog.putOrphan(parentID)
+		catalog.sides = []store.SessionInfo{{
+			ID: sideID, ProfileID: store.DefaultProfileID, WorkspaceID: h.workspaceID,
+			AgentName: "coder", SessionType: string(SessionTypeUser), State: string(StateActive),
+			Lineage: &store.SessionLineage{
+				ParentSessionID: parentID, RootSessionID: parentID, Kind: store.LineageKindSide,
+			},
+		}}
+		catalog.mu.Lock()
+		catalog.sessions[sideID] = catalog.sides[0]
+		catalog.mu.Unlock()
+		sideDir := filepath.Join(h.homePaths.SessionsDir, sideID)
+		if err := os.MkdirAll(sideDir, 0o700); err != nil {
+			t.Fatalf("create healthy side directory error = %v", err)
+		}
+
+		result, err := h.manager.SweepOrphanedSessions(t.Context())
+		if err != nil {
+			t.Fatalf("SweepOrphanedSessions() error = %v", err)
+		}
+		if len(result.Removed) != 1 || result.Removed[0] != parentID {
+			t.Fatalf("removed = %v, want only missing parent %q", result.Removed, parentID)
+		}
+		if catalog.has(parentID) || !catalog.has(sideID) {
+			t.Fatalf("catalog parent=%t side=%t, want parent removed and healthy side retained",
+				catalog.has(parentID), catalog.has(sideID))
+		}
+		if _, err := os.Stat(sideDir); err != nil {
+			t.Fatalf("healthy side directory stat error = %v", err)
+		}
+		if catalog.sideLists != 0 {
+			t.Fatalf("side-family list calls = %d, want no automatic family cleanup", catalog.sideLists)
+		}
+	})
+}
+
 func TestExportSubagentResultsBeforeDelete(t *testing.T) {
 	t.Parallel()
 
@@ -290,12 +360,68 @@ func TestExportSubagentResultsBeforeDelete(t *testing.T) {
 	if len(exported) != 1 {
 		t.Fatalf("exported ledger rows = %d, want 1", len(exported))
 	}
-	if exported[0].SessionID != orphanSessionID {
-		t.Fatalf("exported session = %q, want sess-orphan", exported[0].SessionID)
+	if exported[0].SessionID != "" {
+		t.Fatalf("exported session = %q, want a durable workspace-scoped event", exported[0].SessionID)
+	}
+	if !strings.Contains(string(exported[0].Content), `"session_id":"sess-orphan"`) {
+		t.Fatalf("exported payload lost the deleted parent id: %s", exported[0].Content)
 	}
 	if !strings.Contains(string(exported[0].Content), result) {
 		t.Fatalf("exported content lost the subagent result: %s", exported[0].Content)
 	}
+}
+
+func TestExportedSubagentResultsSurviveRealSessionTelemetryPurge(t *testing.T) {
+	t.Parallel()
+
+	t.Run("Should retain exported results when deleting the owning session", func(t *testing.T) {
+		t.Parallel()
+
+		h := newHarness(t)
+		db := openManagerInputQueueStore(t)
+		registerManagerInputQueueWorkspace(t, db, h)
+		ctx := testutil.Context(t)
+		if err := db.RegisterSession(ctx, &store.SessionInfo{
+			ID: "sess-export-parent", ProfileID: store.DefaultProfileID, WorkspaceID: h.workspaceID,
+			AgentName: "coder", SessionType: string(SessionTypeUser), State: string(StateOrphaned),
+		}); err != nil {
+			t.Fatalf("RegisterSession() error = %v", err)
+		}
+		payload, err := json.Marshal(subagentResultsExportPayload{
+			SessionID: "sess-export-parent",
+			Subagents: []subagentResultExport{{
+				ID: "sub-export", ChildSessionID: "sess-export-child",
+				Status: string(store.SubagentStatusCompleted), Result: "preserved child result",
+			}},
+		})
+		if err != nil {
+			t.Fatalf("marshal export payload error = %v", err)
+		}
+		summary := store.EventSummary{
+			Type: events.SessionSubagentsExported, ProfileID: store.DefaultProfileID,
+			WorkspaceID: h.workspaceID, Outcome: string(events.OutcomeFor(events.SessionSubagentsExported)),
+			Summary: "subagent results preserved before session deletion",
+		}
+		summary.SetContent(payload)
+		if err := db.WriteEventSummary(ctx, summary); err != nil {
+			t.Fatalf("WriteEventSummary() error = %v", err)
+		}
+		if err := db.DeleteSession(ctx, "sess-export-parent"); err != nil {
+			t.Fatalf("DeleteSession() error = %v", err)
+		}
+		rows, err := db.ListEventSummaries(ctx, store.EventSummaryQuery{
+			ReadScope: store.ReadScope{AllProfiles: true}, WorkspaceID: h.workspaceID,
+			Type: events.SessionSubagentsExported, Limit: 10,
+		})
+		if err != nil {
+			t.Fatalf("ListEventSummaries() error = %v", err)
+		}
+		if len(rows) != 1 || rows[0].SessionID != "" ||
+			!strings.Contains(string(rows[0].Content), "preserved child result") ||
+			!strings.Contains(string(rows[0].Content), "sess-export-parent") {
+			t.Fatalf("exported results after real session telemetry purge = %#v", rows)
+		}
+	})
 }
 
 // subagentParentLockRefs reports how many finalizers hold or await the parent's

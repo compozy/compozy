@@ -122,7 +122,9 @@ func (m *Manager) sweepOrphanedSession(ctx context.Context, id string) (orphanSw
 	if unresolved {
 		return orphanSweepRetainedBudget, nil
 	}
-	handled, finishDelete, deleteErr := m.deleteMissingSession(ctx, id, sessionDeleteOptions{})
+	handled, finishDelete, deleteErr := m.deleteMissingSession(
+		ctx, id, sessionDeleteOptions{preserveSideSessions: true},
+	)
 	finish = finishDelete
 	succeeded = deleteErr == nil
 	if deleteErr != nil {
@@ -267,7 +269,7 @@ func (m *Manager) exportSubagentResultsBeforeDelete(ctx context.Context, info *I
 		Outcome:   string(eventspkg.OutcomeFor(eventspkg.SessionSubagentsExported)),
 		Summary:   fmt.Sprintf("%d subagent results preserved before session deletion", len(items)),
 		Timestamp: m.now(), ProfileID: strings.TrimSpace(info.ProfileID),
-		SessionID: info.ID, WorkspaceID: info.WorkspaceID,
+		WorkspaceID: info.WorkspaceID,
 	}
 	if summary.ProfileID == "" {
 		summary.ProfileID = store.DefaultProfileID

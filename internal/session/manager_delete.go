@@ -21,6 +21,7 @@ type sessionDeleteOptions struct {
 	expectedFamilyRevision string
 	sideFamily             *store.OwnedSideChain
 	archived               *store.ArchivedSessionDelete
+	preserveSideSessions   bool
 	beforeDelete           func(context.Context, *Info) error
 	deleteCatalog          func(context.Context, string) error
 }
@@ -142,6 +143,9 @@ func (m *Manager) cleanSessionBeforeDelete(
 			return err
 		}
 	}
+	if opts.preserveSideSessions {
+		return nil
+	}
 	// The visible side list dispatches only independent tips. Each tip owns its hidden predecessors.
 	return m.deleteSideSessions(ctx, target, opts.onSideCommit)
 }
@@ -207,8 +211,10 @@ func (m *Manager) deleteMissingSession(
 	if err := m.cleanSessionBeforeDelete(ctx, target, info, opts); err != nil {
 		return true, finishSubagent, err
 	}
-	if handled, err := m.deleteOwnedSideChain(ctx, info, opts); handled {
-		return true, finishSubagent, err
+	if !opts.preserveSideSessions {
+		if handled, err := m.deleteOwnedSideChain(ctx, info, opts); handled {
+			return true, finishSubagent, err
+		}
 	}
 	if _, err := os.Lstat(store.SessionDBFile(filepath.Join(m.homePaths.SessionsDir, target))); err == nil {
 		return true, finishSubagent, m.deletePreparedSession(ctx, target, info, opts)

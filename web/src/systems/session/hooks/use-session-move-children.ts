@@ -30,12 +30,18 @@ function blockingSessions(
 ) {
   const children = new Map<string, MoveChild>();
   for (const child of descendants) {
-    if (child.archived_at || child.state === "stopped" || child.state === "orphaned") continue;
+    const unverified = sessionStopAttention(child) !== null;
+    if (
+      child.archived_at ||
+      child.state === "stopped" ||
+      (child.state === "orphaned" && !unverified)
+    )
+      continue;
     children.set(child.id, {
       kind: "session",
       id: child.id,
       title: child.name || child.id,
-      unverified: sessionStopAttention(child) !== null,
+      unverified,
     });
   }
   // Direct delegations have their own cancellation protocol. A failed stop needs
