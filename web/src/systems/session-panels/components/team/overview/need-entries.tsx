@@ -1,5 +1,5 @@
 import { Button } from "@compozy/ui";
-import { MemberSeen } from "../member-seen";
+import { MemberSeenSlot } from "../member-seen-slot";
 import type { Locale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/swarm_overview";
 
@@ -44,7 +44,7 @@ function askEntry(
       <>
         <AttentionAskControl countLabel={null} entry={entry} onResolved={onResolved} />
         <div className="flex justify-end">
-          <MemberSeen session={session} />
+          <MemberSeenSlot session={session} />
         </div>
       </>
     ),
@@ -99,7 +99,7 @@ export function needEntries(
         member: run.members.find(member => member.sessionId === session.id)?.name,
         content: (
           <div className="flex items-center justify-end gap-2">
-            <MemberSeen session={session} />
+            <MemberSeenSlot session={session} />
             {nav.openSession && (
               <Button size="sm" variant="secondary" onClick={() => nav.openSession?.(session.id)}>
                 {m.swarm_overview_open_session({}, { locale })}

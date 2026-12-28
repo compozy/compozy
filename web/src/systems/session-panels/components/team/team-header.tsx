@@ -1,4 +1,4 @@
-import { MemberSeenById } from "./member-seen";
+import { MemberSeenSlot } from "./member-seen-slot";
 import { useLocale } from "@compozy/i18n/react";
 import * as m from "@compozy/i18n/messages/swarm_overview";
 import {
@@ -242,7 +242,7 @@ export function TeamHeader({
         ) : null}
         {run.state === "finished" ? null : (
           <span className="ml-auto flex shrink-0 items-center gap-0.5">
-            <MemberSeenById
+            <MemberSeenSlot
               family
               id={run.members.find(member => member.role === "lead")?.sessionId}
             />

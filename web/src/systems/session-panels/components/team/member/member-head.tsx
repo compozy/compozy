@@ -1,4 +1,4 @@
-import { MemberSeen } from "../member-seen";
+import { MemberSeenSlot } from "../member-seen-slot";
 import { useLocale } from "@compozy/i18n/react";
 import * as overview from "@compozy/i18n/messages/swarm_overview";
 import * as m from "@compozy/i18n/messages/swarm_team";
@@ -88,7 +88,7 @@ export function MemberHead({
               {m.swarm_team_message({}, { locale })}
             </Button>
           ) : null}
-          {session && <MemberSeen session={session} />}
+          {session && <MemberSeenSlot session={session} />}
           {canOpen ? (
             <Button
               onClick={() => sessionId && openSession?.(sessionId)}

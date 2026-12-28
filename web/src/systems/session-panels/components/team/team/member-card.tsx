@@ -1,4 +1,4 @@
-import { MemberSeenById } from "../member-seen";
+import { MemberSeenSlot } from "../member-seen-slot";
 import { useLocale } from "@compozy/i18n/react";
 import * as m from "@compozy/i18n/messages/swarm_team";
 import { cn, RunTimelineStrip } from "@compozy/ui";
@@ -90,7 +90,7 @@ export function MemberCard({ run, member, nav, now, showParent = false }: Member
         {run.state !== "finished" &&
           (member.state === "failed" ||
             member.state === "needs_you" ||
-            member.state === "waiting") && <MemberSeenById id={member.sessionId} />}
+            member.state === "waiting") && <MemberSeenSlot id={member.sessionId} />}
         <StateBadge live={run.state === "open"} state={member.state} text={member.stateText} />
       </div>
       {facts ? (

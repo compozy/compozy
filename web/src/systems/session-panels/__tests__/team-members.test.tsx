@@ -20,6 +20,7 @@ import type {
 
 import { fetchSessionTrace, type SessionTracePage } from "../adapters/session-trace-api";
 import { TeamPanel } from "../components/team/team-panel";
+import { MemberSeen } from "../components/team/member-seen";
 import { PanelBlockHostContext, type PanelBlockHost } from "../contexts/panel-block-context";
 import { PanelDraftsContext } from "../contexts/panel-drafts-context";
 import { TeamPartsContext } from "../contexts/team-parts-context";
@@ -217,7 +218,10 @@ describe("Team by group [UT-053]", () => {
           row === member ? { ...row, state: "needs_you" } : row
         ),
       },
-      { memberReadScope: { owner: data.profile_name, params: { profile: data.profile_name } } }
+      {
+        memberReadScope: { owner: data.profile_name, params: { profile: data.profile_name } },
+        renderMemberSeen: props => <MemberSeen {...props} />,
+      }
     );
     expect(groups.getByRole("button", { name: "Mark as seen" })).toBeVisible();
   });

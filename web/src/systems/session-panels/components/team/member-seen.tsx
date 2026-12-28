@@ -5,10 +5,11 @@ import { SessionSeenButton } from "@/systems/session/components/session-seen-but
 import { useMarkSessionSeenAction } from "@/systems/session/hooks/use-mark-session-seen";
 import { canMarkSeen } from "@/systems/session/lib/session-seen";
 import type { SessionPayload } from "@/systems/session/types";
+import type { MemberSeenProps } from "../../contexts/panel-block-context";
 import { usePanelBlockHost } from "../../hooks/use-panel-block-host";
 import { usePanelBoundSession } from "../../hooks/use-panel-bound-session";
 
-export function MemberSeen(props: { session: SessionPayload; family?: boolean }) {
+function LiveMemberSeen(props: { session: SessionPayload; family?: boolean }) {
   const { memberReadScope, workspaceId } = usePanelBlockHost();
   if (
     !workspaceId ||
@@ -43,10 +44,11 @@ function MemberControl({ session, family = false }: { session: SessionPayload; f
 function BoundMemberSeen({ id, family }: { id: string; family?: boolean }) {
   const { workspaceId } = usePanelBlockHost();
   const bound = usePanelBoundSession(id, workspaceId);
-  return bound.kind === "live" ? <MemberSeen session={bound.session} family={family} /> : null;
+  return bound.kind === "live" ? <LiveMemberSeen session={bound.session} family={family} /> : null;
 }
 
-export function MemberSeenById({ id, family }: { id?: string; family?: boolean }) {
+export function MemberSeen({ session, id, family }: MemberSeenProps) {
   const { memberReadScope } = usePanelBlockHost();
+  if (session) return <LiveMemberSeen session={session} family={family} />;
   return id && memberReadScope ? <BoundMemberSeen id={id} family={family} /> : null;
 }
