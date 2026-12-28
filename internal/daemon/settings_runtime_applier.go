@@ -61,6 +61,18 @@ func (a daemonSettingsRuntimeApplier) ApplyActiveConfig(
 		return a.rollbackRuntimeDependencies(ctx, &previous, &next, &previousGlobal, failures)
 	}
 
+	a.commitActiveConfig(ctx, &previous, &next, nextGlobal, level, nextLoopTargetHealth)
+	return nil
+}
+
+func (a daemonSettingsRuntimeApplier) commitActiveConfig(
+	ctx context.Context,
+	previous *compozyconfig.Config,
+	next *compozyconfig.Config,
+	nextGlobal *compozyconfig.Config,
+	level slog.Level,
+	nextLoopTargetHealth *deadentity.Service,
+) {
 	var nextBrowser *browserSnapshot
 	if a.state.browser != nil {
 		nextBrowser = a.state.browser.settings.prepare(next.Browser)
@@ -75,15 +87,15 @@ func (a daemonSettingsRuntimeApplier) ApplyActiveConfig(
 	if a.state.logLevel != nil {
 		a.state.logLevel.Set(level)
 	}
-	a.state.activeCfg.Store(&next)
+	a.state.activeCfg.Store(next)
 	a.state.profileFreeCfg = *nextGlobal
-	a.daemon.config = next
+	a.daemon.config = *next
 	a.daemon.localComputers.Store(new(next.Computers))
 	preStarter := a.daemon.providerPreStarter
 	worktrees := a.state.worktrees
 	a.daemon.mu.Unlock()
 	if a.state.agentProbeConfig != nil {
-		a.state.agentProbeConfig.Update(&next)
+		a.state.agentProbeConfig.Update(next)
 	}
 	// Drop cached workspace overlays so role and status resolution sees the applied global config.
 	if a.state.workspaceResolver != nil {
@@ -92,17 +104,15 @@ func (a daemonSettingsRuntimeApplier) ApplyActiveConfig(
 	if worktrees != nil {
 		worktrees.Reconfigure(next.Worktrees, next.Worktrees.ResolveRoot(a.daemon.homePaths))
 	}
-
 	if preStarter != nil {
 		preStarter.Clear()
 	}
-	a.refreshProviderSettings(ctx, &previous, &next)
+	a.refreshProviderSettings(ctx, previous, next)
 	if a.state.toolProjectionEpoch != nil {
 		a.state.toolProjectionEpoch.Advance()
 	}
 	a.state.signalMCPCatalogRefresh()
-	a.recoverHeartbeatConfig(ctx, &previous, &next)
-	return nil
+	a.recoverHeartbeatConfig(ctx, previous, next)
 }
 
 func (a daemonSettingsRuntimeApplier) applySkillSourceConfigChangeWithRollback(
