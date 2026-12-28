@@ -2,6 +2,7 @@ import { useState } from "react";
 
 import {
   resolveEffectiveTopTab,
+  readHasVisibleRows,
   sessionListActiveTopExcludedKeys,
   sessionListShowNeedsYouTab,
   type SessionListTopTab,
@@ -45,12 +46,8 @@ function resolvePriorityTopTabState(
 ) {
   const showNeedsYouTab = !pinnedShelf && sessionListShowNeedsYouTab(view.shelf, view.sort);
   const needsYouRead = showNeedsYouTab ? view.needsYou : undefined;
-  const hasNeedsYou = Boolean(
-    needsYouRead && !needsYouRead.loading && (needsYouRead.sessions.length > 0 || needsYouRead.more)
-  );
-  const hasPinned = Boolean(
-    pinnedRead && !pinnedRead.loading && (pinnedRead.sessions.length > 0 || pinnedRead.more)
-  );
+  const hasNeedsYou = readHasVisibleRows(needsYouRead);
+  const hasPinned = readHasVisibleRows(pinnedRead);
   const effectiveTopTab = resolveEffectiveTopTab(topTab, hasNeedsYou, hasPinned);
   const excludedBodyRowKeys = sessionListActiveTopExcludedKeys({
     collapsed: view.collapsedGroupKeys.has(SESSION_LIST_PINNED_FOLD_KEY),

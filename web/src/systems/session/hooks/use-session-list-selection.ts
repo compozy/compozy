@@ -8,7 +8,7 @@ import {
   threadVisibleOrder,
   type SessionThreadModel,
 } from "../lib/session-list-threads";
-import type { SessionListShelf } from "../lib/session-list-shelf";
+import { sessionListShelfListsAlone, type SessionListShelf } from "../lib/session-list-shelf";
 import type { SessionPayload } from "../types";
 import type { SessionListLayout } from "./use-session-folders";
 import type { SessionLifecycleActionHandlers } from "./use-session-lifecycle-actions";
@@ -48,10 +48,13 @@ export function useSessionListSelection(input: {
   const published = input.grouped || input.labelGrouped === true;
   const priority = input.prioritySessions ?? [];
   const keys = new Set(priority.map(row => sessionRowKeyFor(row)));
-  const body = published ? grouped.sessions : input.sessions;
-  const order = published
-    ? grouped.visibleOrder
-    : threadVisibleOrder(input.visibleThreads, input.collapsedThreads);
+  const alone = sessionListShelfListsAlone(input.shelf);
+  const body = alone ? [] : published ? grouped.sessions : input.sessions;
+  const order = alone
+    ? []
+    : published
+      ? grouped.visibleOrder
+      : threadVisibleOrder(input.visibleThreads, input.collapsedThreads);
   const topOrder = threadVisibleOrder(
     buildSessionListThreads(priority, ""),
     input.collapsedThreads

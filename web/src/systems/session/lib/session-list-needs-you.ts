@@ -46,6 +46,14 @@ export function sessionListNeedsYouFilters(groupFilters: SessionListFilters): Se
   };
 }
 
+export function readHasVisibleRows(
+  read:
+    | { loading?: boolean; sessions: readonly unknown[]; more?: boolean; failed?: boolean }
+    | undefined
+): boolean {
+  return Boolean(read && !read.loading && (read.sessions.length > 0 || read.more || read.failed));
+}
+
 /** Resolves which mutually exclusive top tab is active, or `null` when both are empty. */
 export function resolveEffectiveTopTab(
   requested: SessionListTopTab,

@@ -10,7 +10,8 @@ import {
 import type { SessionListSort } from "../lib/session-list-preferences";
 import type { SessionListShelf } from "../lib/session-list-shelf";
 import type { SessionListFilters, SessionPayload } from "../types";
-import { scopedCatalogFilters, useSessionCatalog } from "./use-session-catalog";
+import { scopedCatalogFilters } from "../lib/session-catalog-helpers";
+import { useSessionCatalog } from "./use-session-catalog";
 
 /** The paginated `Needs you` read across active pinned and unpinned sessions (`US-003` AC-3.2). */
 export interface SessionListNeedsYouRead {

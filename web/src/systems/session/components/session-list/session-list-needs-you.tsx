@@ -21,6 +21,7 @@ import {
 } from "../../lib/session-list-computer";
 import {
   resolveEffectiveTopTab,
+  readHasVisibleRows,
   sessionListNeedsYouCount,
   sessionListShowNeedsYouTab,
   type SessionListTopTab,
@@ -55,14 +56,6 @@ export interface SessionListPriorityTabsProps extends SessionListPinnedProps {
   needsYou?: SessionListNeedsYouRead;
   activeTab: SessionListTopTab;
   onSelectTab: (tab: SessionListTopTab) => void;
-}
-
-function readHasVisibleRows(
-  read:
-    | { loading: boolean; sessions: readonly unknown[]; more: boolean; failed?: boolean }
-    | undefined
-): boolean {
-  return Boolean(read && !read.loading && (read.sessions.length > 0 || read.more || read.failed));
 }
 
 function PriorityTabsBar({
