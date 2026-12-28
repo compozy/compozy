@@ -79,6 +79,7 @@ type AnnotatedSessionSummary struct {
 }
 
 type SessionAnnotationPending struct {
-	Questions int `json:"questions"`
-	Approvals int `json:"approvals"`
+	Credentials int `json:"credentials,omitempty"`
+	Questions   int `json:"questions"`
+	Approvals   int `json:"approvals"`
 }

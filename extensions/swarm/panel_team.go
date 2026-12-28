@@ -222,6 +222,10 @@ func (r *panelRoster) memberStatus(m memberSummary) string {
 			return memberFinished
 		}
 		return memberClosed
+	case m.attentionAcknowledged:
+		return memberWaiting
+	case m.attentionSeen && (m.Activity == activityFailed || m.Activity == activityStopped):
+		return memberIdle
 	case m.pending > 0 || m.Activity == "needs_operator":
 		return memberNeedsYou
 	case m.Activity == activityFailed, rateLimitedMember(m),

@@ -12,9 +12,6 @@ import (
 	"github.com/compozy/compozy/extensions/swarm"
 )
 
-// operatorTool changes facts that only the operator can confirm. An agent does not see it.
-const operatorTool = "mark_handled"
-
 func main() {
 	check := flag.Bool("check", false, "Check the manifest without writing it")
 	flag.Parse()
@@ -33,7 +30,7 @@ func generate(check bool) error {
 	for i := range definition.Tools {
 		tool := &definition.Tools[i]
 		visibility := "model"
-		if tool.Handler == operatorTool {
+		if tool.Handler == "mark_handled" || tool.Handler == "dismiss_need" {
 			visibility = "operator"
 		}
 		tools[tool.Handler] = map[string]any{

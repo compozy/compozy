@@ -48,7 +48,7 @@ func memberPart(ctx context.Context, c call, req *panelPartRequest) (contracts.P
 	roster := &panelRoster{statusResult: *r, catalog: req.catalog, usage: req.usage, selected: m.Name}
 	roster.loadWorktree(ctx, c)
 	blocks := []contracts.PanelBlock{roster.memberRow(m)}
-	if r.State != stateFinished && m.State == stateLive && m.pending > 0 {
+	if r.State != stateFinished && m.State == stateLive && m.pending > 0 && !m.attentionAcknowledged {
 		blocks = append(blocks, panel.Attention(contracts.PanelBlock{
 			ID:       memberBlockPrefix + "attention",
 			Title:    r.locale.text("swarm_needs_you"),

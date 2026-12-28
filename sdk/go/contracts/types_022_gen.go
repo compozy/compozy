@@ -144,8 +144,9 @@ type SessionAnnotationPayload struct {
 }
 
 type SessionAnnotationPending struct {
-	Questions int `json:"questions"`
-	Approvals int `json:"approvals"`
+	Credentials int `json:"credentials,omitempty"`
+	Questions   int `json:"questions"`
+	Approvals   int `json:"approvals"`
 }
 
 // SessionArchiveParams archives a stopped session and optionally terminates its owned processes.

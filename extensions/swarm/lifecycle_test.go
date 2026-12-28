@@ -28,6 +28,17 @@ func TestLifecycle(t *testing.T) {
 	t.Run("Should journal retirement and retain the exact safe-removal refusal [UT-033]", testRetireWorktree)
 	t.Run("Should archive with a warning and retain a checkout on an unsupported host", testRetireUnsupportedProcesses)
 	t.Run("Should treat a checkout already gone before retirement as removed [UT-033]", testRetireMissingWorktree)
+	t.Run("Should retire a failed addition without a session", func(t *testing.T) {
+		t.Parallel()
+		c, id, _ := messageFixture(t)
+		applySQL(t, c.db, `INSERT INTO members (swarm_id,name,kind,state) VALUES (?, 'api','member','add_failed')`, id)
+		for range 2 {
+			result, err := retire(t.Context(), c, retireInput{memberInput: memberInput{Name: "api"}})
+			if err != nil || result.State != stateRetired {
+				t.Fatalf("retire failed addition: %+v, %v", result, err)
+			}
+		}
+	})
 	t.Run("Should retire a missing session and protect the lead [UT-033]", testRetireMissing)
 	t.Run("Should retire a shared member without touching the inherited checkout [UT-033]", testRetireShared)
 	t.Run("Should stop only a working live member under the caller's authority [UT-061]", testStopMember)
@@ -920,10 +931,11 @@ func testPanelStopCause(t *testing.T) {
 			Assignment: &assignment{State: taskOpen}, Cause: &stopCause{Code: tc.cause},
 		}}}
 		rows := needRows(&r)
-		if len(rows) == 0 || rows[0].Code != needStopped || len(rows[0].Actions) != tc.actions {
+		if len(rows) == 0 || rows[0].Code != needStopped || len(rows[0].Actions) != tc.actions+1 ||
+			rows[0].Actions[tc.actions].Tool != "ext__swarm__dismiss_need" {
 			t.Fatalf("rows of a stopped member in state %s = %+v", tc.state, rows)
 		}
-		for _, action := range rows[0].Actions {
+		for _, action := range rows[0].Actions[:tc.actions] {
 			var text string
 			if err := json.Unmarshal(action.Input[fieldText], &text); err != nil {
 				t.Fatal(err)
@@ -992,7 +1004,7 @@ func TestPauseRecovery(t *testing.T) {
 			var code, action string
 			if row != nil {
 				code = row.Code
-				if len(row.Actions) > 0 {
+				if len(row.Actions) > 0 && row.Actions[0].Tool != "ext__swarm__dismiss_need" {
 					action = row.Actions[0].Label
 				}
 			}

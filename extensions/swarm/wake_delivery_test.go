@@ -526,7 +526,7 @@ func testOperatorStopWake(t *testing.T) {
 	}
 	blocked := requirePost(t, memberCall(c, "peer"), postInput{Text: "@api Review", RequestID: "peer"})
 	if !slices.Equal(blocked.NotWoken, []wakeOutcome{{Name: "api", Reason: "stopped"}}) ||
-		!slices.Equal(host.prompts[0].RefuseIfStoppedBy, []string{"human"}) ||
+		!slices.Equal(host.prompts[0].RefuseIfStoppedBy, []string{stopActorHuman, callerSession}) ||
 		number(t, c.db, "SELECT COUNT(*) FROM outbox WHERE state = 'refused' AND last_error = 'stopped'") != 1 {
 		t.Fatalf("member wake = %#v, prompts = %#v", blocked, host.prompts)
 	}
@@ -562,7 +562,7 @@ func testOperatorStopWake(t *testing.T) {
 	}
 	last := host.prompts[len(host.prompts)-1]
 	if last.InvocationID != operator.invocation || !last.ExtensionNotice ||
-		!slices.Equal(last.RefuseIfStoppedBy, []string{"human"}) {
+		!slices.Equal(last.RefuseIfStoppedBy, []string{stopActorHuman, callerSession}) {
 		t.Fatalf("resume lost the member-authored wake guard: %#v", last)
 	}
 }
@@ -1995,7 +1995,7 @@ func testLeadResumePointer(t *testing.T) {
 					t.Fatalf("read lead wake replayed: %+v", host.prompts)
 				}
 			} else if len(host.prompts) != 1 || host.prompts[0].SessionID != "sess-lead" ||
-				!slices.Equal(host.prompts[0].RefuseIfStoppedBy, []string{stopActorHuman}) {
+				!slices.Equal(host.prompts[0].RefuseIfStoppedBy, []string{stopActorHuman, callerSession}) {
 				t.Fatalf("unread lead wake was not recovered: %+v", host.prompts)
 			}
 		})

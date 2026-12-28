@@ -20,6 +20,39 @@ import (
 // existing Host API fake to inject complete and incomplete session snapshots.
 func TestReconcileSwarm(t *testing.T) {
 	t.Parallel()
+	t.Run("Should count password requests and respect a stop from a session", func(t *testing.T) {
+		t.Parallel()
+		p, c, id, host := reconciliationFixture(t)
+		addLiveReconcileMember(t, c, id)
+		lead := snapshot(id, "sess-lead", roleLead, roleLead, activityWorking)
+		member := snapshot(id, "sess-api", roleMember, "api", activityIdle)
+		member.Pending.Credentials = 2
+		read := func() statusResult {
+			t.Helper()
+			setReconcileCatalog(t, host, lead, member)
+			requireReconciliation(t, p, c, time.Now())
+			r, err := status(t.Context(), c, statusInput{SwarmID: id})
+			if err != nil {
+				t.Fatal(err)
+			}
+			return r
+		}
+		if got := read().Counts.NeedsOperator; got != 2 {
+			t.Fatalf("password requests = %d", got)
+		}
+		member.AttentionAcknowledged = true
+		if got := read().Counts.NeedsOperator; got != 0 {
+			t.Fatalf("seen password requests = %d", got)
+		}
+		member.Pending.Credentials = 0
+		member.AttentionAcknowledged = false
+		member.Activity, member.StoppedBy, member.StopSeq = activityStopped, callerSession, 1
+		lead.Activity, lead.StoppedBy, lead.StopSeq = activityStopped, callerSession, 1
+		r := read()
+		if r.State != statePaused || r.PauseCause != pauseOperatorStopped || r.Counts.NeedsOperator != 0 {
+			t.Fatalf("session stop = %+v", r)
+		}
+	})
 	t.Run("Should release only the lead stop on resume and keep the host stop guard", testResumeLeadWake)
 	t.Run("Should latch an operator stop and preserve the roster through lead archive and unarchive", testReconcileLead)
 	t.Run(
@@ -1257,7 +1290,7 @@ func testResumeLeadWake(t *testing.T) {
 		t.Fatal(err)
 	}
 	if len(host.prompts) != 1 || host.prompts[0].SessionID != lead.ID ||
-		!slices.Equal(host.prompts[0].RefuseIfStoppedBy, []string{stopActorHuman}) ||
+		!slices.Equal(host.prompts[0].RefuseIfStoppedBy, []string{stopActorHuman, callerSession}) ||
 		number(t, c.db, "SELECT operator_stopped FROM members WHERE name = 'api'") != 1 ||
 		number(t, c.db, "SELECT COUNT(*) FROM outbox WHERE state = 'refused'") != 0 {
 		t.Fatalf("resumed lead notice = %+v", host.prompts)

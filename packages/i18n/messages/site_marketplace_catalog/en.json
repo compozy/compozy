@@ -52,5 +52,6 @@
     "site_marketplace_catalog_swarm_start": "Start a swarm from your session, or return the open or paused swarm your session already leads.",
     "site_marketplace_catalog_swarm_status": "Read the swarm roster, assignment progress, wake counts, token usage, kept working copies, limits, and the result of a finished swarm. Each member reports its activity, last turn, last message, unread messages, and provider error.",
     "site_marketplace_catalog_swarm_stop": "Pause the swarm, hold wakes, and stop all running member turns.",
-    "site_marketplace_catalog_swarm_stop_member": "Stop one live member's current turn while keeping it in the swarm."
+    "site_marketplace_catalog_swarm_stop_member": "Stop one live member's current turn while keeping it in the swarm.",
+    "site_marketplace_catalog_swarm_dismiss_need": "Operator only. Dismiss one alert in an open or paused swarm. The request stays open."
 }
