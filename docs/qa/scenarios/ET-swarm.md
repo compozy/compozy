@@ -565,10 +565,10 @@ of the stopped member had no end time, so the panel showed it as **Live** 12 min
 
 ### Result 2026-12-28
 
-Step 7 passed with the released CLI v0.8.20 (Swarm schema 22) on a copy of the store from head `3f38d95ca8` (schema 24).
-The daemon did not start: "database schema is ahead of this binary". The Swarm store kept schema 24 and its 167 messages.
-The profile store caused this refusal, so the check of the Swarm extension itself did not run. The other steps have no new
-result.
+Step 7 is **not verified** for the Swarm store. The walk used the released CLI v0.8.20 (Swarm schema 22) on a copy of the store
+from head `3f38d95ca8` (schema 24). The daemon did not start: "database schema is ahead of this binary". The profile store
+caused this refusal, so the check of the Swarm extension did not run. The Swarm store kept schema 24 and its 167 messages.
+The other steps have no new result.
 
 ## Share unchanged files with member working copies
 
