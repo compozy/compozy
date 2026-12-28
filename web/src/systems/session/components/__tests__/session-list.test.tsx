@@ -1,3 +1,4 @@
+import * as catalogApi from "../../adapters/session-catalog-api";
 import * as seenApi from "../../adapters/session-mark-seen-api";
 import { getLocalePreference, setLocalePreference } from "@compozy/i18n";
 import {
@@ -8164,18 +8165,16 @@ describe("Always-on unified session list (IT-006)", () => {
   });
 
   it("Should mark unloaded pages in the current project without widening the request to other projects", async () => {
-    const mark = vi
-      .spyOn(seenApi, "markSessionsSeen")
-      .mockResolvedValue({
-        dry_run: false,
-        matched: 101,
-        marked: 101,
-        acknowledged: 1,
-        skipped: 0,
-        unchanged: 0,
-        failures: [],
-        skip_counts: {},
-      });
+    const mark = vi.spyOn(seenApi, "markSessionsSeen").mockResolvedValue({
+      dry_run: false,
+      matched: 101,
+      marked: 101,
+      acknowledged: 1,
+      skipped: 0,
+      unchanged: 0,
+      failures: [],
+      skip_counts: {},
+    });
     const row = { ...primarySessionFixture, id: "pending", attention_acknowledgeable: true };
     const view = sessionListViewFixture({
       sort: "last_activity",
@@ -8198,6 +8197,69 @@ describe("Always-on unified session list (IT-006)", () => {
         )
       );
     } finally {
+      mark.mockRestore();
+    }
+  });
+
+  it("Should collect all matching pages before it marks each profile separately", async () => {
+    const first = {
+      ...primarySessionFixture,
+      id: "first",
+      profile_name: "design",
+      attention_acknowledgeable: true,
+    };
+    const next = { ...first, id: "next", profile_name: "engineering" };
+    const page = vi
+      .spyOn(catalogApi, "fetchSessionCatalogPage")
+      .mockResolvedValueOnce({
+        sessions: [first],
+        page: { has_more: true, next_cursor: "second", limit: 100 },
+      })
+      .mockResolvedValueOnce({
+        sessions: [next],
+        page: { has_more: false, next_cursor: "", limit: 100 },
+      });
+    const mark = vi.spyOn(seenApi, "markSessionsSeen").mockResolvedValue({
+      dry_run: false,
+      matched: 1,
+      marked: 1,
+      acknowledged: 1,
+      skipped: 0,
+      unchanged: 0,
+      failures: [],
+      skip_counts: {},
+    });
+    const view = sessionListViewFixture({
+      aggregate: true,
+      sort: "last_activity",
+      needsYou: {
+        sessions: [first],
+        more: true,
+        loading: false,
+        filters: {
+          all_workspaces: true,
+          all_profiles: true,
+          q: "release",
+          board_column: ["needs_you"],
+        },
+      },
+    });
+    try {
+      renderList({ sessions: [first], view });
+      fireEvent.click(screen.getByRole("button", { name: "Mark all as seen" }));
+      await waitFor(() => expect(mark).toHaveBeenCalledTimes(2));
+      expect(page.mock.calls[1]?.[0]).toMatchObject({
+        cursor: "second",
+        q: "release",
+        board_column: ["needs_you"],
+      });
+      expect(page.mock.invocationCallOrder[1]).toBeLessThan(mark.mock.invocationCallOrder[0]!);
+      expect(mark.mock.calls).toEqual([
+        [{ session_ids: ["first"] }, "design", view.computerId],
+        [{ session_ids: ["next"] }, "engineering", view.computerId],
+      ]);
+    } finally {
+      page.mockRestore();
       mark.mockRestore();
     }
   });

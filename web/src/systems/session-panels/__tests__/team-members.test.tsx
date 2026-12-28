@@ -316,6 +316,14 @@ describe("member view [UT-054]", () => {
       STOPPED_RUN.attention[0]?.actions[0],
       expect.anything()
     );
+    await user.click(view.getByRole("button", { name: "Dismiss" }));
+    expect(runAction).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        tool: "ext__swarm__dismiss_need",
+        input: { key: "stopped-s4-media-journal", occurrence: "s4-first-stop" },
+      }),
+      expect.anything()
+    );
   });
 
   it("Should give no length to a step without a result", async () => {

@@ -17,7 +17,13 @@ export const STOPPED_MEMBER: TeamAttention = {
     until: TEAM_NOW + 30 * MINUTE,
     detail: "429: hourly request limit reached",
   },
-  actions: [teamAction("retry-s4", "Try again"), teamAction("dismiss-s4", "Dismiss")],
+  actions: [
+    teamAction("retry-s4", "Try again"),
+    teamAction("dismiss-s4", "Dismiss", {
+      tool: "ext__swarm__dismiss_need",
+      input: { key: "stopped-s4-media-journal", occurrence: "s4-first-stop" },
+    }),
+  ],
 };
 
 export const STOPPED_REVIEW: TeamAttention = {
