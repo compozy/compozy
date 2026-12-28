@@ -2845,6 +2845,55 @@ VALUES
 		assertWorking(nil, store.DefaultProfileID)
 	})
 
+	t.Run("Should count live attention without reading board data", func(t *testing.T) {
+		t.Parallel()
+		manager := newWorkspaceSessionReadFixture(t, 0, 2)
+		db := manager.sessionCatalog.(*globaldb.GlobalDB)
+		ctx := t.Context()
+		execSessionListFixture(ctx, t, db, `
+INSERT INTO sessions (id, profile_id, agent_name, workspace_id, state, pending_permission_count, created_at, updated_at)
+VALUES ('live', ?, 'coder', 'ws-read-00', 'active', 1, ?, ?),
+       ('saved', ?, 'coder', 'ws-read-01', 'stopped', 1, ?, ?)`, sessionListFixtureOwners(2)...)
+		reader := &pullRequestQueryReader{repositories: map[string]string{"ws-read-00": "example.com/a/b"}}
+		branches := &linkedWorkQueryStore{}
+		manager.ConfigurePullRequests(reader, branches)
+		manager.sessions["live"] = &Session{
+			ID: "live", ProfileID: store.DefaultProfileID, WorkspaceID: "ws-read-00", AgentName: "coder",
+			State: StateActive, InstanceID: "inst", LastSettledRevision: 2, CreatedAt: benchmarkSessionTime,
+		}
+		manager.sessions["foreign"] = &Session{
+			ID: "foreign", ProfileID: "other", WorkspaceID: "ws-read-01", AgentName: "coder",
+			State: StateActive, PendingClarifyCount: 1, CreatedAt: benchmarkSessionTime,
+		}
+		for i := range MaxListLimit + 1 {
+			id := fmt.Sprintf("idle-%d", i)
+			manager.sessions[id] = &Session{
+				ID: id, ProfileID: store.DefaultProfileID, WorkspaceID: "ws-read-01", AgentName: "coder",
+				State: StateActive, CreatedAt: benchmarkSessionTime,
+			}
+		}
+		signals := store.SessionInstanceSignals{"live": {
+			InstanceID: "inst", ProfileID: store.DefaultProfileID, WorkspaceID: "ws-read-00",
+			AgentName: "coder", Column: string(BoardWorking),
+		}}
+		summary, err := manager.AttentionSummary(ctx, store.ReadScope{ProfileID: store.DefaultProfileID}, signals)
+		if err != nil {
+			t.Fatal(err)
+		}
+		want := []store.WorkspaceAttentionSummary{
+			{WorkspaceID: "ws-read-00", Finished: 1},
+			{WorkspaceID: "ws-read-01", NeedsYou: 1},
+		}
+		if summary.NeedsYou != 1 || summary.Finished != 1 || !slices.Equal(summary.ByWorkspace, want) ||
+			!slices.Equal(summary.WorkingProfileIDs, []string{store.DefaultProfileID}) {
+			t.Fatalf("attention summary = %+v, want one live finish and one stored approval", summary)
+		}
+		if reader.repoCalls != 0 || reader.calls != 0 || branches.familyCalls != 0 {
+			t.Fatalf("board reads = %d repositories, %d pull requests, %d families, want none",
+				reader.repoCalls, reader.calls, branches.familyCalls)
+		}
+	})
+
 	t.Run("Should return exact summary counts beyond one catalog page", func(t *testing.T) {
 		t.Parallel()
 
@@ -4082,6 +4131,61 @@ func TestManagerEventsAndHistoryUseStoredEvents(t *testing.T) {
 		assertRefused("sess-missing", sess.WorkspaceID)
 	})
 
+	t.Run("Should preserve compaction boundaries across usage updates and a rejected batch", func(t *testing.T) {
+		t.Parallel()
+		history := newContextHistory()
+		event := func(seq int64, e acp.AgentEvent) store.SessionEvent {
+			t.Helper()
+			content, err := transcript.MarshalAgentEvent(e)
+			if err != nil {
+				t.Fatal(err)
+			}
+			return store.SessionEvent{Sequence: seq, Type: e.Type, Content: content}
+		}
+		fired := event(
+			1,
+			acp.AgentEvent{
+				Type: events.SessionCompactionFired,
+				Raw:  []byte(`{"compaction_id":"one","context_used":70}`),
+			},
+		)
+		if result, err := history.extend([]store.SessionEvent{fired}); err != nil || result.Compactions != nil {
+			t.Fatalf("fired alone = %+v, error = %v", result, err)
+		}
+		terminal := func(seq int64, id, status string) store.SessionEvent {
+			return event(seq, acp.AgentEvent{Type: acp.EventTypeCompaction, Compaction: &acp.CompactionObservation{
+				CompactionID: id, Status: status, Terminal: true,
+			}})
+		}
+		first, err := history.extend([]store.SessionEvent{terminal(2, "one", "completed")})
+		if err != nil || len(first.Compactions) != 1 || first.Compactions[0].Payload.ContextUsed == nil {
+			t.Fatalf("initial marker = %+v, error = %v", first, err)
+		}
+		*first.Compactions[0].Payload.ContextUsed = 0
+		_, err = history.extend([]store.SessionEvent{
+			terminal(3, "one", "failed"),
+			{Type: acp.EventTypeCompaction, Sequence: 4, Content: "{"},
+		})
+		_, malformed := errors.AsType[*json.SyntaxError](err)
+		if !malformed || !strings.Contains(err.Error(), "decode compaction event 4:") {
+			t.Fatalf("invalid compaction error = %v, want JSON syntax error at event 4", err)
+		}
+		if got, err := history.extend(nil); err != nil || len(got.Compactions) != 1 ||
+			got.Compactions[0].Status != "completed" || got.ClearedBy == nil || got.ClearedBy.Sequence != 2 {
+			t.Fatalf("rejected batch changed history = %+v, error = %v", got, err)
+		}
+		next, err := history.extend([]store.SessionEvent{
+			terminal(3, "unattributed", "completed"),
+			event(4, acp.AgentEvent{Type: acp.EventTypeUsage, Usage: &acp.TokenUsage{ContextUsed: new(int64(10))}}),
+			terminal(5, "one", "failed"),
+		})
+		if err != nil || len(next.Compactions) != 1 || next.Compactions[0].Status != "failed" ||
+			next.Compactions[0].ContextAfter != nil || next.ClearedBy == nil || next.ClearedBy.CompactionID != "unattributed" ||
+			next.ClearedBy.Sequence != 3 || next.Compactions[0].Payload.ContextUsed == nil || *next.Compactions[0].Payload.ContextUsed != 70 ||
+			first.Compactions[0].Status != "completed" {
+			t.Fatalf("corrected markers = %+v, error = %v", next, err)
+		}
+	})
 	t.Run("Should read a settled context snapshot through one stopped recorder", func(t *testing.T) {
 		t.Parallel()
 		h := newHarness(t)
@@ -4157,7 +4261,9 @@ func TestManagerEventsAndHistoryUseStoredEvents(t *testing.T) {
 			t.Fatalf("first context = %+v, want turn A before an occupancy after the compaction", first)
 		}
 		record("B",
-			acp.AgentEvent{Type: acp.EventTypeUsage, Usage: &acp.TokenUsage{ContextUsed: new(int64(42))}},
+			acp.AgentEvent{Type: acp.EventTypeUsage, Usage: &acp.TokenUsage{
+				ContextUsed: new(int64(42)), ContextSize: new(int64(200)),
+			}},
 			acp.AgentEvent{Type: acp.EventTypeDone},
 		)
 		second := read()
@@ -4165,11 +4271,23 @@ func TestManagerEventsAndHistoryUseStoredEvents(t *testing.T) {
 			second.Compactions[0].ContextAfter == nil || second.Compactions[0].ContextAfter.Used != 42 {
 			t.Fatalf("second context = %+v, want turn B and the occupancy after the compaction", second)
 		}
-		if len(first.Usage) != 1 {
+		if len(first.Usage) != 1 || first.Compactions[0].ContextAfter != nil {
 			t.Fatalf("first context changed after a later read: %+v", first)
 		}
-		if unchanged := read(); !reflect.DeepEqual(unchanged, second) {
+		unchanged := read()
+		if !reflect.DeepEqual(unchanged, second) {
 			t.Fatalf("context without a new event = %+v, want %+v", unchanged, second)
+		}
+
+		after := unchanged.Compactions[0].ContextAfter
+		if after.Size == nil || *after.Size != 200 || unchanged.ClearedBy == nil {
+			t.Fatalf("missing context size or clear boundary: %+v", unchanged)
+		}
+		after.Used, *after.Size, unchanged.ClearedBy.Sequence = 0, 0, 0
+		unchanged.Compactions[0].Status = "failed"
+		if got := read(); !reflect.DeepEqual(got, second) || got.Compactions[0].ContextAfter.Used != 42 ||
+			*got.Compactions[0].ContextAfter.Size != 200 || got.Compactions[0].Status != "completed" || got.ClearedBy.Sequence == 0 {
+			t.Fatalf("a caller changed the next context snapshot: %+v", got)
 		}
 
 		seen := make(map[int64]bool)
@@ -7220,7 +7338,7 @@ func TestManagerBoardCatalog(t *testing.T) {
 		); err != nil {
 			t.Fatal(err)
 		}
-		family, err := catalog.SessionWorkFamily(ctx, []string{parent.ID})
+		family, err := catalog.SessionWorkFamily(ctx, []string{parent.ID}, true)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -7606,6 +7724,36 @@ func (r *refreshingLinkedWorkReader) RefreshBranch(_ context.Context, key Branch
 
 func TestSessionLinkedWorkProjection(t *testing.T) {
 	t.Parallel()
+	t.Run("Should skip linked work only for undecorated pages without board or search filters", func(t *testing.T) {
+		t.Parallel()
+		m := newWorkspaceSessionReadFixture(t, 1, 1)
+		m.sessions["live"] = &Session{
+			ID: "live", ProfileID: store.DefaultProfileID, WorkspaceID: "ws-read-00", AgentName: "coder",
+			State: StateActive, PendingClarifyCount: 1, CreatedAt: benchmarkSessionTime,
+		}
+		branches := &linkedWorkQueryStore{}
+		m.ConfigurePullRequests(&pullRequestQueryReader{}, branches)
+		q := ListQuery{
+			ReadScope:       store.ReadScope{AllProfiles: true},
+			AllWorkspaces:   true,
+			AttentionOnly:   true,
+			SkipDecorations: true,
+			SkipTotal:       true,
+		}
+		page, err := m.ListPage(t.Context(), q)
+		if err != nil || len(page.Sessions) != 1 || page.Sessions[0].ID != "live" || branches.familyCalls != 0 {
+			t.Fatalf("notification page = %+v, family reads = %d, error = %v", page, branches.familyCalls, err)
+		}
+		q.AttentionOnly = false
+		q.Search = "coder"
+		if _, err := m.ListPage(t.Context(), q); err != nil || branches.familyCalls != 1 {
+			t.Fatalf("search family reads = %d, error = %v", branches.familyCalls, err)
+		}
+		q.Search, q.Columns = "", []string{"in_review"}
+		if _, err := m.ListPage(t.Context(), q); err != nil || branches.familyCalls != 2 {
+			t.Fatalf("board family reads = %d, error = %v", branches.familyCalls, err)
+		}
+	})
 	t.Run("Should skip storage and forge reads for an empty displayed page", func(t *testing.T) {
 		t.Parallel()
 		manager := &Manager{}
@@ -8036,16 +8184,25 @@ type linkedWorkQueryStore struct {
 	pending     map[string]bool
 }
 
-func (s *linkedWorkQueryStore) SessionWorkFamily(_ context.Context, ids []string) ([]store.SessionWorkMember, error) {
+func (s *linkedWorkQueryStore) SessionWorkFamily(
+	_ context.Context, ids []string, includeDescendants bool,
+) ([]store.SessionWorkMember, error) {
 	s.familyCalls++
 	s.familyIDs = slices.Clone(ids)
-	if s.members != nil {
-		return s.members, nil
+	members := s.members
+	if members == nil {
+		members = []store.SessionWorkMember{
+			{RootID: "root", ID: "root", WorkspaceID: "ws"},
+			{RootID: "root", ID: "child", WorkspaceID: "ws", Name: "Child work"},
+		}
 	}
-	return []store.SessionWorkMember{
-		{RootID: "root", ID: "root", WorkspaceID: "ws"},
-		{RootID: "root", ID: "child", WorkspaceID: "ws", Name: "Child work"},
-	}, nil
+	if !includeDescendants {
+		members = slices.DeleteFunc(
+			slices.Clone(members),
+			func(m store.SessionWorkMember) bool { return m.RootID != m.ID },
+		)
+	}
+	return members, nil
 }
 
 func (s *linkedWorkQueryStore) SessionWorkLinks(
@@ -9027,6 +9184,51 @@ func TestSessionCatalogReadFailures(t *testing.T) {
 
 func TestSessionLabelThreads(t *testing.T) {
 	t.Parallel()
+	t.Run("Should sort labeled rows by the live display title when stored titles are stale", func(t *testing.T) {
+		t.Parallel()
+		m := newWorkspaceSessionReadFixture(t, 3, 1)
+		const ws = "ws-read-00"
+		for index, name := range []string{"Zulu", "Echo", "coder"} {
+			id := fmt.Sprintf("sess-read-%03d", index)
+			m.sessions[id] = &Session{
+				ID:            id,
+				AgentName:     "coder",
+				Name:          name,
+				Provider:      "claude",
+				ProfileID:     store.DefaultProfileID,
+				WorkspaceID:   ws,
+				State:         StateActive,
+				RuntimeStatus: store.SessionRuntimeReady,
+				CreatedAt:     benchmarkSessionTime.Add(time.Duration(index) * time.Minute),
+				UpdatedAt:     benchmarkSessionTime,
+			}
+		}
+		page, err := m.ListPage(t.Context(), ListQuery{
+			ReadScope:   store.ReadScope{ProfileID: store.DefaultProfileID},
+			WorkspaceID: ws,
+			Labels:      &store.LabelQuery{Include: true, View: "rows"},
+			Sort:        ListSortName,
+			Limit:       3,
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		// The agent name uses the fallback title "New session", between Echo and Zulu.
+		want := []string{"sess-read-001", "sess-read-002", "sess-read-000"}
+		if len(page.Sessions) != len(want) || page.Total != len(want) || page.HasMore {
+			t.Fatalf(
+				"got %d rows, total %d, has more %t, want three rows on one page",
+				len(page.Sessions),
+				page.Total,
+				page.HasMore,
+			)
+		}
+		for index, id := range want {
+			if got := page.Sessions[index]; got.ID != id || got.State != StateActive {
+				t.Fatalf("row %d = %q in state %q, want active session %q", index, got.ID, got.State, id)
+			}
+		}
+	})
 	t.Run("Should signal stale labels before issuing an oversized continuation", func(t *testing.T) {
 		t.Parallel()
 		position := store.SessionCatalogPosition{

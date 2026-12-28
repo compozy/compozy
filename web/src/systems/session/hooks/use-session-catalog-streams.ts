@@ -34,7 +34,6 @@ import type {
   OperatorNotificationEventPayload,
   SessionAttentionEventPayload,
   SessionCatalogEventPayload,
-  SessionPayload,
 } from "../types";
 import {
   sessionCatalogStreamsLogic,
@@ -292,22 +291,7 @@ function openSessionCatalogStream(
     markLive();
     reconciler.wake(payload.workspace_id, payload);
     if (payload.kind === "layout") {
-      const ids = new Set<string>();
-      const base = sessionKeys.all.length;
-      for (const query of queryClient.getQueryCache().findAll({ queryKey: sessionKeys.all })) {
-        const key = query.queryKey;
-        const data = query.state.data as SessionPayload | undefined;
-        if (
-          key[base] === "workspace" &&
-          key[base + 1] === payload.workspace_id &&
-          key[base + 2] === "detail" &&
-          key.length === base + 4
-        )
-          ids.add(key[base + 3] as string);
-        if (key[base] === "by-id" && data?.workspace_id === payload.workspace_id)
-          ids.add(key[base + 1] as string);
-      }
-      for (const id of ids) sessionReads.wake(id, { ...payload, session_id: id });
+      sessionReads.wakeLayout(payload);
       return;
     }
     sessionReads.wake(payload.session_id, payload);
@@ -461,8 +445,11 @@ export function useSessionCatalogStreams({
           queryClient,
           eventSourceFactory ?? defaultEventSourceFactory,
           status => {
-            onStatusChange(status);
-            queryClient.setQueryData(statusKey, status);
+            if (store.getSnapshot().context.status !== status) onStatusChange(status);
+            const cached = queryClient.getQueryState(statusKey);
+            if (cached?.data !== status || cached.isInvalidated || cached.status !== "success") {
+              queryClient.setQueryData(statusKey, status);
+            }
           },
           {
             onAttentionEdge: edge => handlersRef.current.onAttentionEdge?.(edge),

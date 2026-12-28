@@ -47,15 +47,14 @@ func labelRankOrder(sort, view string) labelOrder {
 	}
 }
 
-func (order labelOrder) tuple() string {
-	return strings.ReplaceAll(strings.Join(order, ","), " DESC", "")
+func (order labelOrder) anchorSQL() string {
+	return "json_array(" + strings.ReplaceAll(strings.Join(order, ","), " DESC", "") + ")"
 }
 
 func (order labelOrder) window(after *store.SessionCatalogPosition, guard bool) (string, []any, error) {
 	number := func(source, prefix, boundary string) string {
 		return `numbered AS MATERIALIZED (
- SELECT *,dense_rank() OVER(ORDER BY ` + prefix + strings.Join(order, ",") + `) AS ordinal,
- json_array(` + order.tuple() + `) AS anchor FROM ` + source + `
+ SELECT *,dense_rank() OVER(ORDER BY ` + prefix + strings.Join(order, ",") + `) AS ordinal FROM ` + source + `
  ), boundary AS (` + boundary + `)`
 	}
 	if after == nil {
@@ -72,13 +71,13 @@ func (order labelOrder) window(after *store.SessionCatalogPosition, guard bool) 
 		if guard {
 			// Bootstrap a digest-only continuation from its unchanged anchor.
 			return number("ranked", "", `SELECT COALESCE(MAX(ordinal),0) AS start, json_array(?) AS displaced,
- COALESCE(MAX(anchor) FILTER (WHERE unit=?),'') AS previous,
+ COALESCE(MAX(`+order.anchorSQL()+`) FILTER (WHERE unit=?),'') AS previous,
  compozy_label_prefix(DISTINCT unit) FILTER (WHERE unit<>?) AS prefix
  FROM numbered WHERE ordinal <= (SELECT MAX(ordinal) FROM numbered WHERE unit=?)`),
 				[]any{after.ID, after.ID, after.ID, after.ID}, nil
 		}
 		return number("ranked", "", `SELECT COALESCE(MAX(ordinal),0) AS start, '[]' AS displaced,
- COALESCE(MAX(anchor),'') AS previous,NULL AS prefix FROM numbered WHERE unit=?`), []any{after.ID}, nil
+ COALESCE(MAX(`+order.anchorSQL()+`),'') AS previous,NULL AS prefix FROM numbered WHERE unit=?`), []any{after.ID}, nil
 	}
 	var values []json.RawMessage
 	var id string

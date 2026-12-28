@@ -414,6 +414,43 @@ SELECT 'sess-a', 'entry-' || n, n, 'operator', n, 'old note' FROM place`, from, 
 func TestSearchDatabaseSessions(t *testing.T) {
 	t.Parallel()
 
+	t.Run("Should limit conversation windows within one session and preserve sequence ties", func(t *testing.T) {
+		t.Parallel()
+		database := openConversation(t, "sess-a", 512)
+		apply(t, database, "sess-a", message("selected", 256, "second"), message("last", 512, "extra"))
+		apply(t, database, "sess-b", message("foreign", 256, "other"), message("outside", 513, "other"))
+		for _, tc := range []struct {
+			name   string
+			anchor *int64
+			limit  int
+			want   []string
+		}{
+			{"Should keep both entries at the last sequence", nil, 5, []string{"m509", "m510", "m511", "m512", "last"}},
+			{
+				"Should select the last entry at the anchor and two neighbors on each side",
+				new(int64(256)), 2, []string{"m254", "m255", "selected", "m257", "m258"},
+			},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				var got []string
+				err := database.VisitConversationWindow(t.Context(), "sess-a", tc.anchor, tc.limit, func(row *Message) {
+					got = append(got, row.EntryKey)
+				})
+				if err != nil || !slices.Equal(got, tc.want) {
+					t.Fatalf("VisitConversationWindow() = %v, %v, want %v", got, err, tc.want)
+				}
+			})
+		}
+		ctx, cancel := context.WithCancel(t.Context())
+		cancel()
+		err := database.VisitConversationWindow(ctx, "sess-a", nil, 5, func(*Message) {
+			t.Fatal("The canceled read returned a message")
+		})
+		if !errors.Is(err, context.Canceled) {
+			t.Fatalf("VisitConversationWindow() error = %v, want cancellation", err)
+		}
+	})
+
 	t.Run("Should count the uses of a target one time for each entry", func(t *testing.T) {
 		t.Parallel()
 		database, _ := openTestStore(t)
@@ -541,7 +578,49 @@ func TestSearchDatabaseFile(t *testing.T) {
 	})
 }
 
-func openTestStore(t *testing.T) (*Store, string) {
+func BenchmarkConversationWindow(b *testing.B) {
+	database := openConversation(b, "sess-a", 4000)
+	for _, tc := range []struct {
+		name   string
+		anchor *int64
+		limit  int
+	}{
+		{"full", nil, 0},
+		{"tail", nil, 5},
+		{"anchor", new(int64(2000)), 5},
+	} {
+		b.Run(tc.name, func(b *testing.B) {
+			b.ReportAllocs()
+			visited := 0
+			visit := func(*Message) { visited++ }
+			for b.Loop() {
+				var err error
+				if tc.limit == 0 {
+					err = database.VisitConversation(b.Context(), "sess-a", visit)
+				} else {
+					err = database.VisitConversationWindow(b.Context(), "sess-a", tc.anchor, tc.limit, visit)
+				}
+				if err != nil {
+					b.Fatal(err)
+				}
+			}
+			b.ReportMetric(float64(visited)/float64(b.N), "rows/op")
+		})
+	}
+}
+
+func openConversation(t testing.TB, sessionID string, count int) *Store {
+	t.Helper()
+	database, _ := openTestStore(t)
+	entries := make([]Entry, count)
+	for i := range entries {
+		entries[i] = message(fmt.Sprintf("m%d", i+1), int64(i+1), "A conversation message")
+	}
+	apply(t, database, sessionID, entries...)
+	return database
+}
+
+func openTestStore(t testing.TB) (*Store, string) {
 	t.Helper()
 	path := Path(filepath.Join(t.TempDir(), "compozy.db"))
 	database, err := Open(t.Context(), path)
@@ -552,7 +631,7 @@ func openTestStore(t *testing.T) (*Store, string) {
 	return database, path
 }
 
-func closeStore(t *testing.T, database *Store) {
+func closeStore(t testing.TB, database *Store) {
 	t.Helper()
 	if err := database.Close(context.Background()); err != nil {
 		t.Errorf("Close() error = %v", err)
@@ -573,7 +652,7 @@ func message(key string, sequence int64, content string) Entry {
 	}
 }
 
-func apply(t *testing.T, database *Store, sessionID string, entries ...Entry) {
+func apply(t testing.TB, database *Store, sessionID string, entries ...Entry) {
 	t.Helper()
 	page := Page{Session: indexed(sessionID, entries[len(entries)-1].Sequence), Entries: entries}
 	if err := database.ApplyPage(t.Context(), page, admitAll); err != nil {

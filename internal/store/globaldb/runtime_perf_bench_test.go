@@ -71,6 +71,70 @@ func BenchmarkRuntimeCatalogPage(b *testing.B) {
 	}
 }
 
+// Cover both live human history and agent history left by a queue clear.
+func BenchmarkRuntimeSessionInputSummary(b *testing.B) {
+	for _, tc := range []struct {
+		name       string
+		origin     string
+		generation int64
+	}{
+		{"CurrentHuman", "human", 0},
+		{"ClearedAgent", "agent", 1},
+	} {
+		b.Run(tc.name, func(b *testing.B) {
+			db := runtimeCatalogFixture(b)
+			ctx := b.Context()
+			const id = "perf-session-0001"
+			if _, err := db.db.ExecContext(
+				ctx,
+				"UPDATE sessions SET input_generation = ? WHERE id = ?",
+				tc.generation,
+				id,
+			); err != nil {
+				b.Fatal(err)
+			}
+			_, err := db.db.ExecContext(ctx, `INSERT INTO session_input_queue
+ (id,session_id,status,mode,origin_class,session_generation,steer_delivery,text,enqueued_at,updated_at)
+ SELECT id, ?1, 'sent', 'steer', CASE WHEN id = ?1 THEN 'agent' ELSE ?2 END,
+        CASE WHEN id = ?1 THEN ?3 ELSE 0 END,
+        'pending_injection', 'text', created_at, updated_at FROM sessions`, id, tc.origin, tc.generation)
+			if err != nil {
+				b.Fatal(err)
+			}
+			b.ReportAllocs()
+			for b.Loop() {
+				got, err := db.SessionInputQueueSummary(ctx, id)
+				if err != nil || got.SessionID != id || got.Generation != tc.generation ||
+					got.PendingActive != 1 || got.PendingSteer != 1 || got.PendingLeased != 0 {
+					b.Fatalf("summary = %+v, error = %v", got, err)
+				}
+			}
+		})
+	}
+}
+
+func BenchmarkRuntimeAttentionSummary(b *testing.B) {
+	db := runtimeCatalogFixture(b)
+	ctx := b.Context()
+	if _, err := db.db.ExecContext(
+		ctx,
+		"UPDATE sessions SET pending_permission_count = 1 WHERE id = 'perf-session-0001'",
+	); err != nil {
+		b.Fatal(err)
+	}
+	query := store.SessionCatalogPageQuery{
+		ReadScope: store.ReadScope{ProfileID: store.DefaultProfileID}, Limit: 50, Sort: "recent",
+		Overlay: &store.SessionCatalogOverlay{WorkingSignals: store.SessionInstanceSignals{}},
+	}
+	b.ReportAllocs()
+	for b.Loop() {
+		got, err := db.SessionCatalogFacets(ctx, query)
+		if err != nil || got.Facets.NeedsYou != 1 || got.Facets.Finished != 0 || len(got.WorkingProfiles) != 0 {
+			b.Fatalf("summary = %+v, error = %v", got, err)
+		}
+	}
+}
+
 func BenchmarkRuntimeCatalogFacets(b *testing.B) {
 	ctx := b.Context()
 	db := runtimeCatalogFixture(b)

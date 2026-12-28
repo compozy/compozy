@@ -35,9 +35,9 @@ export function publishSessionTerminalInputWaiting(sessionIds: readonly string[]
  */
 export function withTerminalInputWaiting<T extends SessionPayload>(
   session: T,
-  waiting: ReadonlySet<string>
+  waiting: boolean
 ): T {
-  if (!waiting.has(session.id) || isRemoteComputerId(sessionComputerOf(session))) return session;
+  if (!waiting || isRemoteComputerId(sessionComputerOf(session))) return session;
   if (isNeedsYouBadge(session.badge)) return session;
   return { ...session, badge: "waiting-for-input", board_column: "needs_you" };
 }

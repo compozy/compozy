@@ -7,7 +7,7 @@ import { sessionFromCatalogPages } from "../lib/session-catalog-options";
 import { sessionKeys } from "../lib/query-keys";
 import { isLabeledCatalogQuery } from "../lib/session-labeled-catalog-gate-keys";
 import {
-  invalidateSessionByIdReads,
+  invalidateIdleLayoutReads,
   invalidateSessionReads,
 } from "../lib/session-query-invalidation";
 import { queryKeyHasScope } from "../lib/session-query-policy";
@@ -52,16 +52,11 @@ async function refreshSessionDetail(
   isOpen: () => boolean
 ): Promise<void> {
   const detailKey = sessionKeys.detail(payload.workspace_id, payload.session_id);
-  await Promise.all([
-    queryClient.invalidateQueries(
-      {
-        predicate: ({ queryKey }) =>
-          queryKey.length === detailKey.length && queryKeyHasScope(queryKey, detailKey),
-      },
-      { cancelRefetch: false }
-    ),
-    invalidateSessionByIdReads(queryClient, payload.session_id, { cancelRefetch: false }),
-  ]);
+  await invalidateSessionReads(
+    queryClient,
+    [sessionKeys.byIdRoot(payload.session_id)],
+    [detailKey]
+  );
   if (!isOpen() || payload.kind !== "upserted") return;
   const state = resolvedSessionState(queryClient, payload);
   if (state === undefined || isLiveSessionState(state)) return;
@@ -126,24 +121,31 @@ export function createSessionReadReconciler(queryClient: QueryClient) {
       running.delete(sessionId);
     }
   };
+  const wake = (sessionId: string, payload?: SessionCatalogEventPayload) => {
+    if (closed) return;
+    // Location reads are independent of detail/transcript reconciliation.
+    if (payload?.execution_location_changed === true) {
+      void resetSessionRootReads(queryClient, payload.workspace_id, sessionId, () => !closed);
+    }
+    if (payload?.kind === "deleted") searches.wake(sessionId, "deleted");
+    else if (payload?.kind === "upserted") searches.wake(sessionId, "changed");
+    // Upserts carry a transcript obligation that later layout/attention wakes cannot erase.
+    const queued = pending.get(sessionId);
+    if (queued?.kind !== "upserted" && (payload || !pending.has(sessionId))) {
+      pending.set(sessionId, payload);
+    }
+    if (running.has(sessionId)) return;
+    running.add(sessionId);
+    void flush(sessionId);
+  };
   return {
-    wake(sessionId: string, payload?: SessionCatalogEventPayload) {
+    wakeLayout(payload: SessionCatalogEventPayload) {
       if (closed) return;
-      // Location reads are independent of detail/transcript reconciliation.
-      if (payload?.execution_location_changed === true) {
-        void resetSessionRootReads(queryClient, payload.workspace_id, sessionId, () => !closed);
+      for (const id of invalidateIdleLayoutReads(queryClient, payload, running)) {
+        wake(id, { ...payload, session_id: id });
       }
-      if (payload?.kind === "deleted") searches.wake(sessionId, "deleted");
-      else if (payload?.kind === "upserted") searches.wake(sessionId, "changed");
-      // Upserts carry a transcript obligation that later layout/attention wakes cannot erase.
-      const queued = pending.get(sessionId);
-      if (queued?.kind !== "upserted" && (payload || !pending.has(sessionId))) {
-        pending.set(sessionId, payload);
-      }
-      if (running.has(sessionId)) return;
-      running.add(sessionId);
-      void flush(sessionId);
     },
+    wake,
     reconnect: searches.reconnect,
     close() {
       closed = true;
@@ -246,6 +248,7 @@ export function createCatalogReconciler(queryClient: QueryClient) {
   // A manual rename can refresh an already visible row before the next full reconciliation.
   const renamedPages = new Map<Query, Promise<unknown> | undefined>();
   let renameTimer: ReturnType<typeof setTimeout> | undefined;
+  let nextRenameRead = 0;
   let everyWorkspace = false;
   let lastRead = -Infinity;
   let timer: ReturnType<typeof setTimeout> | undefined;
@@ -266,7 +269,8 @@ export function createCatalogReconciler(queryClient: QueryClient) {
   };
   const scheduleRenames = () => {
     if (renamedPages.size === 0 || renameTimer !== undefined || !visible()) return;
-    // Batch replayed renames and repeated edits to the same page without delaying single renames.
+    // The first read runs on the next tick. Only a burst waits for the rest of the 25 ms window.
+    const delay = Math.max(0, Math.ceil(nextRenameRead - performance.now()));
     renameTimer = setTimeout(() => {
       renameTimer = undefined;
       if (!visible()) return;
@@ -285,12 +289,13 @@ export function createCatalogReconciler(queryClient: QueryClient) {
         if (active && !hasRecentCatalogError(query)) ready.add(query);
       }
       if (ready.size === 0) return;
+      nextRenameRead = performance.now() + 25;
       // Scan the cache once. A replacement under the same key did not receive this wake.
       void queryClient.refetchQueries(
         { predicate: query => ready.has(query) && query.isActive() },
         { cancelRefetch: false }
       );
-    }, 25);
+    }, delay);
   };
   const flush = () => {
     timer = undefined;
@@ -320,15 +325,15 @@ export function createCatalogReconciler(queryClient: QueryClient) {
     const coveredInteraction = ({ queryKey }: { queryKey: QueryKey }) =>
       wokenWorkspaces.size > 0 &&
       isStreamCoveredInteractionRead(queryKey, wokenWorkspaces, wokeEveryWorkspace);
-    if (hashes.size > 0) {
-      for (const query of queryClient.getQueryCache().findAll({ predicate: coveredInteraction })) {
-        hashes.delete(query.queryHash);
-      }
-      for (const queryKey of prefixes) {
-        for (const query of queryClient.getQueryCache().findAll({ queryKey })) {
-          if (matches(query)) hashes.delete(query.queryHash);
-        }
-      }
+    // Only pending reads can overlap this wake. Their hashes already identify them.
+    for (const hash of hashes) {
+      const query = queryClient.getQueryCache().get(hash);
+      if (!query) continue;
+      if (
+        coveredInteraction(query) ||
+        (prefixes.some(key => queryKeyHasScope(query.queryKey, key)) && matches(query))
+      )
+        hashes.delete(hash);
     }
     // A retry retains only blocked identities. Healthy siblings require a new wake.
     const predicate = (query: Query) => {
@@ -408,10 +413,11 @@ export function createCatalogReconciler(queryClient: QueryClient) {
           queryKey: sessionKeys.lists(),
           type: "active",
           predicate: query =>
+            !renamedPages.has(query) &&
             catalogReadAffected(query.queryKey, change) &&
             !!sessionFromCatalogPages(query.state.data, renamedId),
         })) {
-          if (!renamedPages.has(query)) renamedPages.set(query, undefined);
+          renamedPages.set(query, undefined);
         }
       }
       schedule(!!renamedId);

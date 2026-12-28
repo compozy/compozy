@@ -119,7 +119,18 @@ func (x *Indexer) indexedPreview(
 		builder.toolUse, err = database.HasToolUse(ctx, request.SessionID, *request.Sequence)
 	}
 	if err == nil {
-		err = database.VisitConversation(ctx, request.SessionID, builder.add)
+		// Only a text search needs the complete conversation to count matches.
+		if len(builder.terms) == 0 {
+			err = database.VisitConversationWindow(
+				ctx,
+				request.SessionID,
+				request.Sequence,
+				previewMessages,
+				builder.add,
+			)
+		} else {
+			err = database.VisitConversation(ctx, request.SessionID, builder.add)
+		}
 	}
 	if err != nil {
 		x.logger.Warn("session search: preview reads the session", "code", codeReadFailed)

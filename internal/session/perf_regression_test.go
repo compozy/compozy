@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -317,9 +318,14 @@ func (f *countingLinkedWorkFixture) SessionBranches(_ context.Context, ids []str
 func (f *countingLinkedWorkFixture) SessionWorkFamily(
 	_ context.Context,
 	_ []string,
+	includeDescendants bool,
 ) ([]store.SessionWorkMember, error) {
 	f.familyCalls++
-	return append([]store.SessionWorkMember(nil), f.family...), nil
+	members := slices.Clone(f.family)
+	if !includeDescendants {
+		members = slices.DeleteFunc(members, func(m store.SessionWorkMember) bool { return m.RootID != m.ID })
+	}
+	return members, nil
 }
 
 func (f *countingLinkedWorkFixture) SessionWorkLinks(

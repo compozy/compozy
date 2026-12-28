@@ -84,10 +84,12 @@ func eventSummaryPageStatement(query store.EventSummaryQuery, floor int64) (stri
 	if query.ReadsForward() || query.SequenceOrder {
 		rowOrder = " ORDER BY e.seq ASC"
 	}
-	// CROSS JOIN fixes the join order, so the planner cannot start from the profiles.
+	// CROSS JOIN keeps the page first. After ANALYZE, SQLite can still scan a small profiles table
+	// for each event. Use the profile primary key for each owner lookup.
 	return eventSummaryPageColumns + ` FROM (` + page + `) AS page
 		CROSS JOIN telemetry.event_summaries AS e ON e.seq = page.seq
-		CROSS JOIN main.profiles AS event_profile ON event_profile.id = e.profile_id` + rowOrder, args
+		CROSS JOIN main.profiles AS event_profile INDEXED BY sqlite_autoindex_profiles_1
+			ON event_profile.id = e.profile_id` + rowOrder, args
 }
 
 // eventSummaryPageBranch reads the physical table, because a view cannot carry an index name.

@@ -19,10 +19,10 @@ function mirrorIntoKey(
   options?: MirrorSessionDetailOptions
 ): void {
   if (options?.signal?.aborted) return;
-  const entry = client.getQueryCache().find({ queryKey, exact: true });
-  if (entry?.state.fetchStatus === "fetching") return;
-  if (entry?.state.data !== undefined) {
-    if (options?.startedAt === undefined || entry.state.dataUpdatedAt >= options.startedAt) {
+  const state = client.getQueryState(queryKey);
+  if (state?.fetchStatus === "fetching") return;
+  if (state?.data !== undefined) {
+    if (options?.startedAt === undefined || state.dataUpdatedAt >= options.startedAt) {
       return;
     }
   }
@@ -87,7 +87,7 @@ export function mirrorSessionScopedToDetail(
   }
   if (session.scope === "user" && (session.workspace_id?.trim() ?? "") === "") {
     const emptyKey = keys.detail("", session.id);
-    if (client.getQueryCache().find({ queryKey: emptyKey, exact: true })) {
+    if (client.getQueryState(emptyKey)) {
       mirrorIntoKey(client, emptyKey, session, options);
     }
   }

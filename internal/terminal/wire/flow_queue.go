@@ -253,11 +253,11 @@ func (q *Queue) demoteLocked() bool {
 		// #nosec G115 -- credit is the nonnegative encoded output length.
 		dropped += uint64(item.credit) + item.dropped
 	}
-	clear(live)
-	q.items = q.items[:q.replay]
 	q.queuedBytes = 0
 	if sequenced {
-		q.appendGapLocked(from, to, dropped)
+		q.replaceWithGapLocked(len(q.items), from, to, dropped)
+	} else {
+		q.items = slices.Delete(q.items, q.replay, len(q.items))
 	}
 	return true
 }
@@ -273,9 +273,10 @@ func (q *Queue) trimDropQueueLocked() {
 	var from, to uint64
 	var dropped uint64
 	sequenced := false
-	for q.queuedBytes > DropQueueLimit && len(q.items) > q.replay {
-		item := q.items[q.replay]
-		q.items = slices.Delete(q.items, q.replay, q.replay+1)
+	cut := q.replay
+	for q.queuedBytes > DropQueueLimit && cut < len(q.items) {
+		item := q.items[cut]
+		cut++
 		q.queuedBytes -= item.size
 		if item.sequenced && !sequenced {
 			from = item.frame.Seq
@@ -288,7 +289,9 @@ func (q *Queue) trimDropQueueLocked() {
 		dropped += uint64(item.credit) + item.dropped
 	}
 	if sequenced {
-		q.appendGapLocked(from, to, dropped)
+		q.replaceWithGapLocked(cut, from, to, dropped)
+	} else {
+		q.items = slices.Delete(q.items, q.replay, cut)
 	}
 	if now.Sub(q.fullSince) >= q.slowAfter {
 		q.closed = true
@@ -330,16 +333,15 @@ func (q *Queue) notifyDemoted() {
 	}
 }
 
-// appendGapLocked keeps loss metadata in the queue so a later trim can merge it. The GAP follows the
-// replay, because the lost output is newer than the replay.
-func (q *Queue) appendGapLocked(from, to, dropped uint64) {
+// Replace the lost live range in one move. Keep replay first and retain loss metadata for later trims.
+func (q *Queue) replaceWithGapLocked(cut int, from, to, dropped uint64) {
 	payload := []byte(fmt.Sprintf(
 		`{"dropped_bytes":%d,"from_seq":"%d","to_seq":"%d"}`,
 		dropped, from, to,
 	))
 	frame := Frame{Op: ServerOpGap, Seq: from, Payload: payload}
 	size := frameBytes(frame)
-	q.items = slices.Insert(q.items, q.replay, queuedFrame{
+	q.items = slices.Replace(q.items, q.replay, cut, queuedFrame{
 		frame: frame, end: to, size: size, dropped: dropped, sequenced: true,
 	})
 	q.queuedBytes += size

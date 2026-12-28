@@ -113,7 +113,7 @@ export function purgeLabeledCatalogFamilyQueries(
 ): void {
   const cache = queryClient.getQueryCache();
   if (!isMultiPage) {
-    const query = cache.findAll({ predicate: q => q.queryHash === gateHash })[0];
+    const query = cache.get(gateHash);
     if (query) purgeLabeledCatalogQueryData(query, preserveError, locale);
     return;
   }

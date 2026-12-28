@@ -139,7 +139,9 @@ func (g *SessionRepo) SessionPendingWork(ctx context.Context, ids []string) (map
 	return out, nil
 }
 
-func (g *SessionRepo) SessionWorkFamily(ctx context.Context, ids []string) ([]store.SessionWorkMember, error) {
+func (g *SessionRepo) SessionWorkFamily(
+	ctx context.Context, ids []string, includeDescendants bool,
+) ([]store.SessionWorkMember, error) {
 	if err := g.checkReady(ctx, "read session work family"); err != nil {
 		return nil, err
 	}
@@ -147,7 +149,9 @@ func (g *SessionRepo) SessionWorkFamily(ctx context.Context, ids []string) ([]st
 	if err != nil {
 		return nil, err
 	}
-	rows, err := g.readQueries.ReadSessionWorkFamily(ctx, string(data))
+	rows, err := g.readQueries.ReadSessionWorkFamily(ctx, sqlcgen.ReadSessionWorkFamilyParams{
+		Ids: string(data), IncludeDescendants: includeDescendants,
+	})
 	if err != nil {
 		return nil, fmt.Errorf("store: read linked work family: %w", err)
 	}

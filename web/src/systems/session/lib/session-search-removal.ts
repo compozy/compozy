@@ -25,11 +25,13 @@ function searchReads(
   matches: (query: Query) => boolean = () => true
 ): Set<Query> {
   const keys = sessionKeys.forComputer(computerId);
+  const searches = keys.searches();
+  const previews = keys.searchPreviews();
   return new Set(
     queryClient.getQueryCache().findAll({
       predicate: query =>
-        (queryKeyHasScope(query.queryKey, keys.searches()) ||
-          queryKeyHasScope(query.queryKey, keys.searchPreviews())) &&
+        (queryKeyHasScope(query.queryKey, searches) ||
+          queryKeyHasScope(query.queryKey, previews)) &&
         matches(query),
     })
   );
@@ -68,12 +70,16 @@ function showsSession({ queryKey, state }: Query, ids: ReadonlySet<string>): boo
   const answer = state.data as SessionSearchAnswer | undefined;
   if (answer === undefined) return false;
   return (
-    answer.sessions.some(({ session, child, match }) =>
-      [session.id, child?.session_id, match?.session_id].some(id => id !== undefined && ids.has(id))
+    answer.sessions.some(
+      ({ session, child, match }) =>
+        ids.has(session.id) ||
+        (child != null && ids.has(child.session_id)) ||
+        (match != null && ids.has(match.session_id))
     ) ||
-    [...answer.messages, ...answer.targets].some(
+    answer.messages.some(
       ({ session, match }) => ids.has(session.id) || ids.has(match.session_id)
-    )
+    ) ||
+    answer.targets.some(({ session, match }) => ids.has(session.id) || ids.has(match.session_id))
   );
 }
 
@@ -116,10 +122,13 @@ async function rereadSessions(
   changes: ReadonlyMap<string, SessionChange>
 ): Promise<void> {
   const deleted = new Set([...changes].flatMap(([id, kind]) => (kind === "deleted" ? [id] : [])));
-  const cleared = clearReads(
-    queryClient,
-    searchReads(queryClient, undefined, query => showsSession(query, deleted))
-  );
+  const cleared =
+    deleted.size > 0
+      ? clearReads(
+          queryClient,
+          searchReads(queryClient, undefined, query => showsSession(query, deleted))
+        )
+      : undefined;
   // An event does not say if the change removed text, so the rows on screen wait for the new read.
   const changed = new Set(changes.keys());
   const reads = searchReads(

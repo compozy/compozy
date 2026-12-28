@@ -794,6 +794,20 @@ describe("applySessionsMovedFirst", () => {
 });
 
 describe("sessionBulkMove", () => {
+  it("Should skip the catalog when no rows are selected", () => {
+    const root = session("r1");
+    const catalog = [root];
+    const readRow = vi.fn(() => root);
+    Object.defineProperty(catalog, 0, { get: readRow });
+
+    expect(sessionBulkMove(catalog, new Set(), ["r1"])).toEqual({
+      sessions: [],
+      computerIds: [],
+      profileIds: [],
+    });
+    expect(readRow).not.toHaveBeenCalled();
+  });
+
   it("Should move selected thread roots in on-screen order, hidden ones last in catalog order", () => {
     const catalog = [
       session("r1"),

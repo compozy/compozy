@@ -798,6 +798,86 @@ func TestGlobalDBSessionOriginMigration(t *testing.T) {
 			t.Fatal(text, link, origin)
 		}
 	})
+	t.Run("Should preserve pending injections by origin and generation after the 00279 upgrade", func(t *testing.T) {
+		t.Parallel()
+		path := filepath.Join(t.TempDir(), GlobalDatabaseName)
+		prior, err := openGlobalMigrationPrefixDatabase(t, path, globalMigrationPrefixBefore(t, "00279_schema.sql"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() {
+			if err := prior.Close(); err != nil {
+				t.Error(err)
+			}
+		})
+		ctx := globalMigrationTestContext(t)
+		now := time.Date(2026, 12, 27, 12, 0, 0, 0, time.UTC)
+		stamp := store.FormatTimestamp(now)
+		sessionID := registerInputQueueMigrationPrefixSession(t, prior, now)
+		if _, err := prior.ExecContext(
+			ctx,
+			"UPDATE sessions SET input_generation = 4 WHERE id = ?",
+			sessionID,
+		); err != nil {
+			t.Fatal(err)
+		}
+		entries := []struct {
+			id, origin, owner string
+			generation        int64
+		}{
+			{"previous", "agent", "", 3},
+			{"current", "agent", "", 4},
+			{"synthetic", "synthetic", "synthetic", 4},
+			{"human", "human", "", 4},
+			{"goal", "agent", "goal", 4},
+		}
+		for _, entry := range entries {
+			insertPrefixRow(t, prior, "session_input_queue", map[string]any{
+				"id":                 entry.id,
+				"session_id":         sessionID,
+				"session_generation": entry.generation,
+				"status":             "sent",
+				"mode":               "steer",
+				"steer_delivery":     "pending_injection",
+				"origin_class":       entry.origin,
+				"owner_kind":         sql.NullString{String: entry.owner, Valid: entry.owner != ""},
+				"text":               "input " + entry.id,
+				"enqueued_at":        stamp,
+				"sent_at":            stamp,
+				"updated_at":         stamp,
+			})
+		}
+		if err := bindGlobalMigrationFixtureTelemetry(ctx, prior, path); err != nil {
+			t.Fatal(err)
+		}
+		if err := prior.Close(); err != nil {
+			t.Fatal(err)
+		}
+		upgraded := openGlobalDBForTest(t, path)
+		if err := upgraded.Close(ctx); err != nil {
+			t.Fatal(err)
+		}
+		reopened := openGlobalDBForTest(t, path)
+		status, err := store.Status(ctx, reopened.DB(), MigrationStream())
+		if err != nil {
+			t.Fatal(err)
+		}
+		assertCompleteMigrationStream(t, status, MigrationStream())
+		for _, entry := range entries {
+			got, err := reopened.GetSessionInputQueueEntry(ctx, sessionID, entry.id)
+			if err != nil || got.SessionGeneration != entry.generation || got.OriginClass != entry.origin ||
+				got.OwnerKind != entry.owner || got.Status != store.SessionInputQueueStatusSent ||
+				got.Mode != store.SessionInputQueueModeSteer || got.SteerDelivery != store.SteerDeliveryPendingInjection ||
+				got.Text != "input "+entry.id {
+				t.Fatalf("restored input %q = %+v, error = %v", entry.id, got, err)
+			}
+		}
+		summary, err := reopened.SessionInputQueueSummary(ctx, sessionID)
+		want := store.SessionInputQueueSummary{SessionID: sessionID, Generation: 4, PendingActive: 2, PendingSteer: 2}
+		if err != nil || !reflect.DeepEqual(summary, want) {
+			t.Fatalf("reopened queue summary = %+v, error = %v, want %+v", summary, err, want)
+		}
+	})
 }
 
 // Invariant: pre-follow-up watches preserve their identity and state through the global DB migration.

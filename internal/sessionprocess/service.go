@@ -182,7 +182,12 @@ func (s *Service) scan(ctx context.Context, owners []Owner, force bool) (Snapsho
 	if err != nil {
 		return Snapshot{}, nil, err
 	}
-	s.enrich(ctx, rows, full)
+	// The scan gate serializes publishers. Index the previous immutable snapshot once.
+	s.mu.RLock()
+	before := s.snapshot.Processes
+	s.mu.RUnlock()
+	previous := indexProcesses(before)
+	s.enrich(ctx, rows, full, previous)
 	assignTrees(rows)
 	updates, deletes := observationChanges(s.observations, next)
 	if len(updates)+len(deletes) > 0 {
@@ -198,8 +203,8 @@ func (s *Service) scan(ctx context.Context, owners []Owner, force bool) (Snapsho
 		Processes: rows,
 	}
 	summaries := summarize(snapshot)
+	changed := changedProcessSessions(previous, rows)
 	s.mu.Lock()
-	changed := changedProcessSessions(s.snapshot.Processes, snapshot.Processes)
 	s.snapshot = snapshot
 	s.summaries = summaries
 	s.mu.Unlock()
@@ -256,7 +261,7 @@ func (s *Service) hasGroupContinuity() bool {
 	return false
 }
 
-func (s *Service) enrich(ctx context.Context, rows []Process, full bool) {
+func (s *Service) enrich(ctx context.Context, rows []Process, full bool, previous map[Identity]*Process) {
 	if full {
 		if len(rows) > 0 {
 			enriched := make([]procutil.ScannedProcess, len(rows))
@@ -270,14 +275,8 @@ func (s *Service) enrich(ctx context.Context, rows []Process, full bool) {
 		}
 		s.lastFull = time.Now()
 	} else if len(rows) > 0 {
-		s.mu.RLock()
-		previous := make(map[Identity]Process, len(s.snapshot.Processes))
-		for _, p := range s.snapshot.Processes {
-			previous[identity(p.ScannedProcess)] = p
-		}
-		s.mu.RUnlock()
-		for i, p := range rows {
-			if old, ok := previous[identity(p.ScannedProcess)]; ok {
+		for i := range rows {
+			if old, ok := previous[identity(rows[i].ScannedProcess)]; ok {
 				rows[i].Ports = old.Ports
 				rows[i].CWD = old.CWD
 				rows[i].Argv0 = old.Argv0
@@ -290,7 +289,8 @@ func (s *Service) enrich(ctx context.Context, rows []Process, full bool) {
 
 func summarize(s Snapshot) map[string]Summary {
 	out := make(map[string]Summary)
-	for _, p := range s.Processes {
+	for i := range s.Processes {
+		p := &s.Processes[i]
 		summary := out[p.Owner.SessionID]
 		summary.Supported = s.Supported
 		switch p.Kind {
@@ -301,28 +301,36 @@ func summarize(s Snapshot) map[string]Summary {
 		default:
 			continue
 		}
+		// Only the root determines whether the tree contributes to the badge.
+		if p.Tree.PID == 0 || p.Tree == identity(p.ScannedProcess) {
+			summary.Trees++
+		}
 		summary.Ports = append(summary.Ports, p.Ports...)
-		slices.Sort(summary.Ports)
-		summary.Ports = slices.Compact(summary.Ports)
 		out[p.Owner.SessionID] = summary
 	}
-	for _, tree := range Trees(s.Processes) {
-		if summary, ok := out[tree.SessionID]; ok && tree.Kind != kindTool {
-			summary.Trees++
-			out[tree.SessionID] = summary
+	for id, summary := range out {
+		if len(summary.Ports) > 1 {
+			slices.Sort(summary.Ports)
+			summary.Ports = slices.Compact(summary.Ports)
+			out[id] = summary
 		}
 	}
 	return out
 }
 
-// Catalog notifications also refresh open process lists, even when their counts stay unchanged.
-func changedProcessSessions(before, after []Process) []string {
-	previous := make(map[Identity]Process, len(before))
-	for _, p := range before {
-		previous[identity(p.ScannedProcess)] = p
+func indexProcesses(rows []Process) map[Identity]*Process {
+	index := make(map[Identity]*Process, len(rows))
+	for i := range rows {
+		index[identity(rows[i].ScannedProcess)] = &rows[i]
 	}
+	return index
+}
+
+// Consume the index to detect removals as well as changes to displayed process data.
+func changedProcessSessions(previous map[Identity]*Process, after []Process) []string {
 	changed := make(map[string]bool)
-	for _, p := range after {
+	for i := range after {
+		p := &after[i]
 		id := identity(p.ScannedProcess)
 		old, exists := previous[id]
 		if !exists || !sameProcessView(old, p) {
@@ -339,7 +347,7 @@ func changedProcessSessions(before, after []Process) []string {
 	return slices.Sorted(maps.Keys(changed))
 }
 
-func sameProcessView(a, b Process) bool {
+func sameProcessView(a, b *Process) bool {
 	return a.Owner.SessionID == b.Owner.SessionID && a.Kind == b.Kind && a.Attribution == b.Attribution &&
 		a.TerminalID == b.TerminalID && a.PGID == b.PGID && a.Argv0 == b.Argv0 &&
 		a.Command == b.Command && a.CWD == b.CWD && slices.Equal(a.Ports, b.Ports) &&

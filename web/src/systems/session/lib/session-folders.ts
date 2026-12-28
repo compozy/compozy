@@ -371,6 +371,7 @@ export function sessionBulkMove(
   visibleOrder: readonly string[],
   locale: Locale = getLocale()
 ): SessionBulkMove {
+  if (selectedIds.size === 0) return { sessions: [], computerIds: [], profileIds: [] };
   const rank = new Map(visibleOrder.map((id, index) => [id, index]));
   // Thread roots are computed per computer so colliding session ids never cross-link.
   const byComputer = new Map<string, SessionPayload[]>();

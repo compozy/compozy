@@ -5560,10 +5560,11 @@ func (c *profileStartedContext) Done() <-chan struct{} {
 	return c.Context.Done()
 }
 
-// promptDeliveryQueryRecorder counts replay reads at the recorder I/O boundary.
+// promptDeliveryQueryRecorder counts queries and returned rows at the recorder I/O boundary.
 type promptDeliveryQueryRecorder struct {
 	EventRecorder
 	queries         atomic.Int64
+	rowsRead        atomic.Int64
 	failNext        atomic.Bool
 	readError       error
 	failAlways      bool
@@ -5591,6 +5592,7 @@ func (r *promptDeliveryQueryRecorder) Query(ctx context.Context, query store.Eve
 		return nil, r.readError
 	}
 	events, err := r.EventRecorder.Query(ctx, query)
+	r.rowsRead.Add(int64(len(events)))
 	if err == nil && r.afterQueryRead != nil {
 		r.queryRead.Do(func() { err = r.afterQueryRead(ctx) })
 	}
@@ -5613,6 +5615,47 @@ func (r *promptDeliveryQueryRecorder) RecordPersisted(
 // manager/runtime restarts, without double-counting repeated usage notifications. Owner: prompt delivery; real ledger.
 func TestPromptCostAccounting(t *testing.T) {
 	t.Parallel()
+	t.Run("Should read only the latest prior report unless the currency needs older pages", func(t *testing.T) {
+		t.Parallel()
+		h := newHarness(t)
+		target := createSession(t, h)
+		t.Cleanup(func() { reportSessionStop(t, h, target.ID) })
+		var rows []store.SessionEvent
+		appendReport := func(kind, turn string, usage acp.TokenUsage) {
+			t.Helper()
+			usage.TurnID = turn
+			content, err := marshalAgentEvent(acp.AgentEvent{Type: kind, TurnID: turn, Usage: &usage})
+			if err != nil {
+				t.Fatal(err)
+			}
+			rows = append(rows, store.SessionEvent{Type: kind, TurnID: turn, AgentName: "coder", Content: content})
+		}
+		appendReport(acp.EventTypeUsage, "legacy", acp.TokenUsage{CostCurrency: new("USD"), CostAmount: new(12.5)})
+		rows[0].Archived = true
+		// A full page without monetary amounts separates the newest report from the archived counter.
+		for range 128 {
+			appendReport(acp.EventTypeUsage, "previous", acp.TokenUsage{TotalTokens: new(int64(20))})
+		}
+		appendReport(acp.EventTypeDone, "previous", acp.TokenUsage{
+			CostCurrency: new("EUR"), CostAmount: new(1.0), ReportedCostAmount: new(6.25),
+		})
+		appendReport(acp.EventTypeUsage, "current", acp.TokenUsage{CostCurrency: new("USD"), CostAmount: new(30.0)})
+		recorder := target.recorderHandle()
+		if _, err := recordPersistedSessionEventBatch(t.Context(), recorder, rows); err != nil {
+			t.Fatal(err)
+		}
+		latest := &promptDeliveryQueryRecorder{EventRecorder: recorder}
+		got, err := previousReportedCost(t.Context(), latest, "current", "EUR")
+		if err != nil || got != 6.25 || latest.rowsRead.Load() != 1 {
+			t.Fatalf("EUR baseline = %v, rows = %d, error = %v", got, latest.rowsRead.Load(), err)
+		}
+		older := &promptDeliveryQueryRecorder{EventRecorder: recorder}
+		got, err = previousReportedCost(t.Context(), older, "current", "USD")
+		if err != nil || got != 12.5 || older.queries.Load() != 3 {
+			t.Fatalf("USD baseline = %v, queries = %d, error = %v", got, older.queries.Load(), err)
+		}
+	})
+
 	for _, tc := range []struct {
 		name           string
 		amounts, costs []float64

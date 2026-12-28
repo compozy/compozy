@@ -37,6 +37,11 @@ func assignTrees(rows []Process) {
 		bySession[rows[i].Owner.SessionID] = append(bySession[rows[i].Owner.SessionID], i)
 	}
 	for _, indexes := range bySession {
+		if len(indexes) == 1 {
+			p := &rows[indexes[0]]
+			p.Tree, p.TreeRole = identity(p.ScannedProcess), TreeRoleLead
+			continue
+		}
 		assignSessionTrees(rows, indexes)
 	}
 }
@@ -170,7 +175,7 @@ func labelTree(rows []Process, r int, tree []int, parent map[int]int) {
 	}
 	lead := r
 	var wrappers []int
-	for isWrapper(rows[lead]) && len(children[lead]) == 1 {
+	for len(children[lead]) == 1 && isWrapper(rows[lead]) {
 		wrappers = append(wrappers, lead)
 		lead = children[lead][0]
 	}

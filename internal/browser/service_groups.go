@@ -123,7 +123,7 @@ func (m *Manager) planUpdateLocked(ctx context.Context, a Actor, id string, r Up
 
 func (m *Manager) groupPeersLocked(a Actor, v *TabSnapshot) []*TabSnapshot {
 	var peers []*TabSnapshot
-	for _, key := range m.listedTabsLocked(a) {
+	for _, key := range m.listedTabsLocked(a, &v.HomeSessionID) {
 		if key == v.TabID {
 			continue
 		}

@@ -66,7 +66,7 @@ func (f *labelFilter) decodeBuckets(raw string) ([]store.SessionLabelBucket, err
 	return f.buckets(sizes.Counts, sizes.Archived), nil
 }
 
-func (f *labelFilter) labelPageHits(q *store.SessionCatalogPageQuery, now string) (string, []any, error) {
+func (f *labelFilter) labelPageHits(q *store.SessionCatalogPageQuery, now, badge string) (string, []any, error) {
 	where, args, err := sessionCatalogPageFilters(*q, now)
 	if err != nil {
 		return "", nil, err
@@ -75,7 +75,6 @@ func (f *labelFilter) labelPageHits(q *store.SessionCatalogPageQuery, now string
 	if err != nil {
 		return "", nil, err
 	}
-	badge := catalogPageBadge(*q)
 	if f.projectRows {
 		where = append(where, "lower(trim(COALESCE(spawn_role,''))) <> 'auto-title'")
 	} else if f.candidates != "" {
@@ -103,7 +102,13 @@ func (f *labelFilter) matchingRows(
 	// Apply one partition to both durable hits and their live replacements.
 	partition, folderArgs := labelFolderPartition(q)
 	q.Folder = ""
-	matches, args, err := f.labelPageHits(&q, now)
+	// The cursor needs the last ordinal even when the page omits signal counts.
+	countSignals := !q.SkipTotal && q.Sort != sessionCatalogSortPinned
+	badge, liveBadge := "''", "''"
+	if countSignals {
+		badge, liveBadge = catalogPageBadge(q), "value->>'Badge'"
+	}
+	matches, args, err := f.labelPageHits(&q, now, badge)
 	if err != nil {
 		return nil, err
 	}
@@ -148,7 +153,7 @@ func (f *labelFilter) matchingRows(
 		relation += ","
 	}
 	statement := "WITH RECURSIVE " + relation + `live AS MATERIALIZED (
- SELECT value->>'ID' AS lid,value->>'Badge' AS signal,value->>'Match' AS matched,
+ SELECT value->>'ID' AS lid,` + liveBadge + ` AS signal,value->>'Match' AS matched,
  value->>'Created' AS created,value->>'Primary' AS pri,value->>'Secondary' AS sec,
  value->>'Band' AS live_band,value->>'Title' AS live_title FROM json_each(?)
  ), hits AS (` + matches + `
@@ -161,25 +166,29 @@ func (f *labelFilter) matchingRows(
  COALESCE(sec,updated_at) AS secondary_at,COALESCE(live_band,disk_band) AS band,
  COALESCE(live_title,disk_title) AS title,folder_rank,manual_rank FROM units
  LEFT JOIN keys ON id=sort_id LEFT JOIN live ON lid=sort_id),
-` + window + labelPageCut(cycle, f.query.GroupBy != "")
+` + window + order.pageCut(cycle, f.query.GroupBy != "", countSignals)
 	// dynamic-sql: existing row predicates, pin scopes, workspace partitions and order are structural.
 	return tx.QueryContext(ctx, statement, slices.Concat(bindings, []any{string(live)}, args)...)
 }
 
-func labelPageCut(cycle string, grouped bool) string {
+func (order labelOrder) pageCut(cycle string, grouped, countSignals bool) string {
 	buckets := "SELECT '' AS bucket,0 AS size WHERE 0"
 	if grouped {
 		buckets = `SELECT bucket,count(DISTINCT owner) AS size
  FROM numbered JOIN owner_buckets USING(owner) GROUP BY bucket`
 	}
-	return `, counts AS (
- SELECT COALESCE(MAX(ordinal),0) AS total,
- COUNT(DISTINCT unit) FILTER (WHERE signal='running') AS working,
+	signals := "0 AS working,0 AS needs"
+	if countSignals {
+		signals = `COUNT(DISTINCT unit) FILTER (WHERE signal='running') AS working,
  COUNT(DISTINCT unit) FILTER (WHERE signal IN
- ('needs-attention','waiting-for-auth','waiting-for-input','failed')) AS needs
+ ('needs-attention','waiting-for-auth','waiting-for-input','failed')) AS needs`
+	}
+	// Only selected rows and digest-only cursor checks need an encoded tuple.
+	return `, counts AS (
+ SELECT COALESCE(MAX(ordinal),0) AS total,` + signals + `
  FROM numbered
  ), buckets AS (` + buckets + `), selected AS (
- SELECT member,owner,unit,stamp,primary_at,pin_position,anchor,ordinal,
+ SELECT member,owner,unit,stamp,primary_at,pin_position,` + order.anchorSQL() + ` AS anchor,ordinal,
  row_number() OVER (ORDER BY ordinal,member=unit DESC,member=owner DESC,
  primary_at DESC,secondary_at DESC,stamp DESC,member DESC) AS member_order
  FROM numbered,boundary WHERE ordinal>start AND ordinal<=start+?

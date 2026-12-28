@@ -63,7 +63,7 @@ func eventQueryFilters(query store.EventQuery) ([]string, []any) {
 		store.StringClause("turn_id", query.TurnID),
 		store.TimeClause("timestamp", ">=", query.Since),
 		store.TimeClause("timestamp", "<", query.Until),
-		store.Int64Clause("sequence", ">", query.AfterSequence),
+		store.Int64Clause("sequence", ">", max(query.AfterSequence, query.SequenceFloor)),
 		store.Int64Clause("sequence", "<", query.BeforeSequence),
 	)
 	if len(query.Types) > 0 {
