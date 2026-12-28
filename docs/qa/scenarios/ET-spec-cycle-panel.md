@@ -29,8 +29,9 @@ no-forge step, run the daemon with `gh` absent from `PATH` or signed out.
    `ext__spec_cycle__attach` with the absolute spec directory. List again. Verify the panel shows
    as healthy, and that the web session head shows the **Spec Cycle** toggle with the
    `list-checks` icon. Call the tool again with the same directory and verify it succeeds. Call it
-   with a relative path, with a path outside the workspace and with a second directory. Verify
-   each call fails and the first attachment stays.
+   with a relative path and with a path outside the workspace. Verify each call fails and the
+   first attachment stays. Call it with a second spec directory in the workspace. Verify the call
+   succeeds and the panel shows the second spec. Attach the first directory again.
 2. **Child sessions.** Verify that each `code_implementer` and `reviewer` session calls the attach
    tool in its own session. Verify that a child session has no **Spec Cycle** toggle. Verify that
    an attach call from a `general` session fails with "A spec-cycle agent session is required".

@@ -71,7 +71,7 @@ func (p *provider) readTool(ctx context.Context, req sdk.ToolRequest[sdk.PanelRe
 	if err != nil {
 		return sdk.EmptyResult(), err
 	}
-	if annotation == nil || annotation.Kind != conductorRole {
+	if annotation == nil || annotation.Kind != leadKind {
 		return sdk.EmptyResult(), sdk.NewInvalidParamsError("An attached spec conductor session is required", nil)
 	}
 	data := p.loadSnapshot(ctx, req.Host, key, nil)

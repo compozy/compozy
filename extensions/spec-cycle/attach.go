@@ -1,6 +1,7 @@
 package speccycle
 
 import (
+	"cmp"
 	"context"
 	"crypto/sha256"
 	"encoding/json"
@@ -39,14 +40,15 @@ func (p *provider) attachTool(ctx context.Context, req sdk.ToolRequest[attachInp
 func (p *provider) attach(
 	ctx context.Context, host hostAPI, workspace sdk.ExtensionToolWorkspaceScope, session, invocation, specDir string,
 ) (attachment, error) {
-	root, dir, err := resolveSpecDirectory(ctx, workspace.Root, specDir)
-	if err != nil {
-		return attachment{}, err
-	}
 	var status contracts.SessionStatus
 	target := contracts.SessionTargetParams{WorkspaceID: workspace.ID, SessionID: session}
 	if err := host.Request(ctx, sdk.HostAPIMethodSessionsStatus, target, &status); err != nil {
 		return attachment{}, fmt.Errorf("read session status for attachment: %w", err)
+	}
+	// The trusted root of a worktree session is its checkout. Specs stay under the workspace root.
+	root, dir, err := resolveSpecDirectory(ctx, cmp.Or(status.Workspace, workspace.Root), specDir)
+	if err != nil {
+		return attachment{}, err
 	}
 	kind := map[string]string{
 		"spec_conductor":   leadKind,
