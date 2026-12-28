@@ -219,7 +219,7 @@ type Manager struct {
 	sessions                      map[string]*Session
 	pending                       map[string]sessionReservation
 	finalizing                    map[string]*sessionFinalization
-	settlingStoppedChildren       map[string]chan struct{}
+	settlingStoppedChildren       map[string]*stoppedChildSettlement
 	stopRuns                      map[string]*sessionStopRun
 	turnStopRuns                  map[string]*turnStopRun
 	conversationFinalizing        map[string]chan struct{}

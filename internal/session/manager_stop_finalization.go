@@ -115,9 +115,9 @@ func (m *Manager) finishStoppedFinalization(ctx context.Context, session *Sessio
 	// cannot observe post-return observer rewiring during finalization cleanup.
 	replyWatches := m.ReplyWatches()
 	subagentService := m.subagentService()
-	var allowResume func()
+	var childSettlement *stoppedChildSettlement
 	if subagentService != nil {
-		allowResume = m.holdResumeForChildSettlement(session.ID)
+		childSettlement = m.holdStoppedChildSettlement(session, subagentService)
 	}
 	// Keep post-stop work drainable while releasing the barrier its transcript reads need.
 	finishDrain := m.trackPromptDrain()
@@ -125,9 +125,12 @@ func (m *Manager) finishStoppedFinalization(ctx context.Context, session *Sessio
 	m.finishFinalization(session.ID, nil)
 	m.markSearchPending(ctx, session.ID)
 	session.drainSupervisionInspection()
-	if subagentService != nil {
-		m.settleFinalizedChild(ctx, session, subagentService)
-		allowResume()
+	if childSettlement != nil {
+		settleCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), defaultLifecycleTimeout)
+		defer cancel()
+		settleErr := m.settleFinalizedChild(settleCtx, session, subagentService)
+		m.finishStoppedChildSettlement(childSettlement, settleErr)
+		m.logSubagentError(settleErr)
 	}
 	m.retryChildSettleWake(ctx, info)
 	if replyWatches != nil {
@@ -135,17 +138,16 @@ func (m *Manager) finishStoppedFinalization(ctx context.Context, session *Sessio
 	}
 }
 
-func (m *Manager) settleFinalizedChild(ctx context.Context, session *Session, service SubagentService) {
+func (m *Manager) settleFinalizedChild(ctx context.Context, session *Session, service SubagentService) error {
 	m.mu.RLock()
 	run := m.stopRuns[session.ID]
 	matches := run != nil && run.session == session
 	m.mu.RUnlock()
 	if matches {
-		m.logSubagentError(settleStoppedChild(ctx, run, nil, service, session.ID))
-		return
+		return settleStoppedChild(ctx, run, nil, service, session.ID)
 	}
 	_, err := settleChildOnStop(ctx, service, session.ID)
-	m.logSubagentError(err)
+	return err
 }
 
 // drainSupervisionInspection waits for any in-flight prompt or work-supervision

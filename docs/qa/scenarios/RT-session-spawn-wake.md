@@ -27,7 +27,9 @@ the parent, while a later unrelated completion still arrives.
 Stop a delegated child after it writes an answer. Read its transcript while the stop drains supervision.
 Request a resume during that drain. Confirm the resume waits until the subagent result records the stopped child's answer.
 Confirm the resumed session retains its ID and starts a new runtime instance.
-The stop settlement regression in `internal/session/stop_reason_test.go` covers the concurrent requests.
+Repeat with Clear Conversation. Confirm the parent can still read the child's answer after the transcript clears.
+Make the result read fail during the stop. Confirm another resume retries the read before it starts a new instance.
+The stop settlement regressions in `internal/session/stop_reason_test.go` cover these requests.
 
 Spawn children through CLI, HTTP/UDS, and the native tool with omitted, true, and false
 `notify_creator`. Exercise needs-input, failure, and stop while the parent is idle, prompting, and

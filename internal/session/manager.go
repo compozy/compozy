@@ -441,6 +441,7 @@ func (m *Manager) remove(id string) {
 	delete(m.sessions, target)
 	delete(m.pending, target)
 	delete(m.finalizing, target)
+	delete(m.settlingStoppedChildren, target)
 	m.mu.Unlock()
 
 	m.soulLocksMu.Lock()
