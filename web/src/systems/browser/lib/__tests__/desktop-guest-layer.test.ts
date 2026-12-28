@@ -4,6 +4,7 @@ import { describe, expect, it, onTestFinished, vi } from "vitest";
 import { acceptsDesktopInput, type BrowserDesktopBridge } from "../browser-desktop";
 import { leaseDesktopGuest } from "../desktop-guest-layer";
 import { browserTabFixture } from "../../mocks/browser-wire-fixtures";
+import { promptFixtures } from "../../mocks/browser-window-fixtures";
 
 function makeBridge() {
   const on = vi.fn<BrowserDesktopBridge["on"]>().mockReturnValue(vi.fn());
@@ -76,6 +77,29 @@ it("rejects a stale driving flag while an agent controls the native page", () =>
   const free = { ...tab, control: { ...tab.control, owner: "unclaimed" } };
   expect(acceptsDesktopInput(free, false)).toBe(false);
   expect(acceptsDesktopInput(free, true)).toBe(true);
+});
+
+it("blocks native input while a prompt of the page covers it", () => {
+  const tab = browserTabFixture({
+    tab_id: "orders",
+    runtime: "desktop",
+    control: {
+      owner: "human:operator",
+      epoch: 3,
+      devtools: false,
+      annotating: false,
+      draining: false,
+    },
+    viewer: { can_close: true, can_drive: true, driving: true },
+    pending_dialog: null,
+    pending_file_choosers: [],
+  });
+  expect(acceptsDesktopInput(tab, true)).toBe(true);
+  // A click on the sign-in form must not reach the webview below it.
+  expect(acceptsDesktopInput({ ...tab, pending_dialog: promptFixtures.auth }, true)).toBe(false);
+  expect(
+    acceptsDesktopInput({ ...tab, pending_file_choosers: [promptFixtures.chooser] }, true)
+  ).toBe(false);
 });
 
 it("removes focus and blocks native input during the agent turn without replacing the guest", async () => {

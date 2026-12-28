@@ -10,6 +10,9 @@ export function acceptsDesktopInput(
   if (!interactive || control.owner.startsWith("agent:") || control.draining || control.devtools)
     return false;
   if (tab.state !== undefined && tab.state !== "ready") return false;
+  // A prompt of the page is above the webview. Chromium can send a click on the prompt to the
+  // webview, so the page gets no input until the operator answers the prompt.
+  if (tab.pending_dialog || tab.pending_file_choosers?.length) return false;
   if (control.annotating) return Boolean(annotationSessionId && viewer?.driving);
   if (!viewer) return true;
   return viewer.can_drive && (viewer.driving || control.owner === "unclaimed");
