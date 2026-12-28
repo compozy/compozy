@@ -1982,6 +1982,7 @@ func TestSubagentLifecycleBoundaries(t *testing.T) {
 			}
 			stopErr := testSubagentError()
 			runtime.errorStop = stopErr
+			s.launch = func(task func()) { task() }
 			got, err := s.Cancel(t.Context(), SubagentActor{Kind: "operator"}, row.ID, "")
 			synctest.Wait()
 			if !errors.Is(err, stopErr) || got.Status != "cancel_requested" ||
@@ -6960,6 +6961,7 @@ func TestSubagentCancelStopsChild(t *testing.T) {
 		cleanupErr := errors.New("descendant cleanup unavailable")
 		db.finalizeErrIDs = map[string]error{"grandchild": cleanupErr}
 		var stoppedIDs []string
+		s.launch = func(task func()) { task() }
 		s.runtime = cancelStopRuntime{
 			subagentTestRuntime: runtime,
 			onStop:              func(_ context.Context, id string) { stoppedIDs = append(stoppedIDs, id) },
