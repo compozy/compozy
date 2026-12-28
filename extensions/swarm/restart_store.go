@@ -93,11 +93,6 @@ func reserveRestart(ctx context.Context, c call, a actor, in restartInput) (rest
 	in.Assignment = firstNonempty(in.Assignment, title)
 	r.input.restartInput = in
 	r.runtime = in.Runtime
-	if r.runtime == nil {
-		if err := json.Unmarshal([]byte(m.runtimeJSON), &r.runtime); err != nil {
-			return r, err
-		}
-	}
 	if err := r.checkCheckout(ctx, c, m); err != nil {
 		return r, err
 	}

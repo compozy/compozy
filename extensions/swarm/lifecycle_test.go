@@ -1530,6 +1530,29 @@ func testRestartRuntime(t *testing.T) {
 		number(t, c.db, "SELECT COUNT(*) FROM members WHERE done_summary_seq IS NOT NULL") != 0 {
 		t.Fatalf("roster = %+v, %v", got.Members, err)
 	}
+	list := h.onList
+	present := contracts.SessionRuntimePayload{
+		Requested: &contracts.PromptRuntimeSelectionPayload{Provider: "codex", Model: "present"},
+	}
+	h.onList = func(q contracts.SessionsListParams) (contracts.SessionsAnnotatedListResult, error) {
+		page, err := list(q)
+		for i := range page.Sessions {
+			page.Sessions[i].Runtime = present
+		}
+		return page, err
+	}
+	in.RequestID = "present"
+	requireRestart(t, p, c, in)
+	present.Selected = &contracts.PromptRuntimeSelectionPayload{Provider: "codex", Model: "session control"}
+	in.RequestID = "selected"
+	requireRestart(t, p, c, in)
+	if h.creates[3].Runtime.Model != "present" || h.creates[4].Runtime.Model != "session control" {
+		t.Fatalf(
+			"runtimes = %+v, %+v, want the present choice of the session",
+			h.creates[3].Runtime,
+			h.creates[4].Runtime,
+		)
+	}
 }
 
 func TestRestartRefusals(t *testing.T) {

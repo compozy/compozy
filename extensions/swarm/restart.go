@@ -1,6 +1,7 @@
 package swarm
 
 import (
+	"cmp"
 	"context"
 	"database/sql"
 	"encoding/json"
@@ -175,10 +176,12 @@ func (r *restartIntent) checkCheckout(ctx context.Context, c call, m lifecycleMe
 	}
 	r.input.Interrupted = old.Activity == activityWorking || old.Turn != nil && old.Turn.State == turnStateRunning
 	if r.runtime == nil {
-		r.runtime = old.Runtime.Selected
-		if r.runtime == nil {
-			r.runtime = effectiveSelection(old.Runtime)
+		var recorded *contracts.PromptRuntimeSelectionPayload
+		if err := json.Unmarshal([]byte(m.runtimeJSON), &recorded); err != nil {
+			return err
 		}
+		// The session controls can change the runtime after Swarm recorded it, so the session has priority.
+		r.runtime = cmp.Or(old.Runtime.Selected, old.Runtime.Requested, recorded, effectiveSelection(old.Runtime))
 		if r.runtime == nil {
 			return invalid(fieldRuntime, "the member has no resolved runtime; specify a runtime explicitly")
 		}
