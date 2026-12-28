@@ -21,10 +21,10 @@ Each item is one fingerprint, keyed `<kind>:<hash>` (`error`, `panic`, `crash` o
 
 ## Read a fingerprint
 
-Your action gives you only item keys, such as `source:daemon-log-errors:error:1a2b3c`. From the workspace root, this read-only command returns one fingerprint with its 48-hour count, first and last seen, and sanitized samples. Give it the key without the `source:daemon-log-errors:` prefix:
+Your action gives you only item keys, such as `source:daemon-log-errors:error:1a2b3c`. From the workspace root, this read-only command returns one fingerprint with its count for the last 7 days, the longest window of the source, first and last seen, and sanitized samples. Give it the key without the `source:daemon-log-errors:` prefix:
 
 ```bash
-printf '%s' '{"params":{"window_hours":48,"key":"error:1a2b3c"}}' | .compozy/profiles/default/agents/log-triage/sources/daemon-log-errors
+printf '%s' '{"params":{"window_hours":168,"key":"error:1a2b3c"}}' | .compozy/profiles/default/agents/log-triage/sources/daemon-log-errors
 ```
 
 ## Classify
@@ -43,7 +43,7 @@ A 5xx that a request gets while the daemon starts or stops is **noise**. The sou
 
 Your check-in groups the new fingerprints in one `file-harness-bugs` proposal, which starts by itself in this session. Pedro approved that action, so do not ask again. For each fingerprint:
 
-1. Read its current facts as "Read a fingerprint" says. If the command prints `{"items":[]}`, use the proposal as the evidence.
+1. Read its current facts as "Read a fingerprint" says. If the command prints `{"items":[]}`, the log rotated away: say so in the last line and send nothing.
 2. Classify it as above. Fingerprints with the same cause, such as the same error on several routes, are one report. Stop here for `external` and `noise`.
 3. Send one message for each cause to agent `issues` with `compozy__session_prompt`, in queue mode, with the idempotency key `log-triage-<hash>-<last seen, digits only>` of its first fingerprint:
 
