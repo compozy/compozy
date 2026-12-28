@@ -6632,9 +6632,16 @@ func TestOpenSessionDBReadOnly(t *testing.T) {
 				t.Error(err)
 			}
 		})
-		for index, turnID := range []string{"turn-1", "turn-2", "turn-3"} {
+		for index, row := range []struct{ kind, agent string }{
+			{"agent_message", "coder"},
+			{"agent_message", "reviewer"},
+			{"user_message", "coder"},
+			{"agent_message", "coder"},
+			{"agent_message", "coder"},
+		} {
 			if err := writer.Record(ctx, SessionEvent{
-				ID: fmt.Sprintf("event-%d", index), TurnID: turnID, Type: "agent_message", AgentName: "coder",
+				ID: fmt.Sprintf("event-%d", index), TurnID: fmt.Sprintf("turn-%d", index+1),
+				Type: row.kind, AgentName: row.agent,
 				Content: `{"text":"persisted"}`, Timestamp: time.Date(2026, 10, 17, 0, index, 0, 0, time.UTC),
 			}); err != nil {
 				t.Fatal(err)
@@ -6653,7 +6660,7 @@ func TestOpenSessionDBReadOnly(t *testing.T) {
 				{
 					name:      "Should return the newest page in ascending order",
 					query:     store.EventQuery{Limit: 2},
-					sequences: []int64{2, 3},
+					sequences: []int64{4, 5},
 				},
 				{
 					name:      "Should exclude the upper cursor",
@@ -6678,7 +6685,7 @@ func TestOpenSessionDBReadOnly(t *testing.T) {
 				{
 					name:      "Should keep reverse pagination above the sequence floor",
 					query:     store.EventQuery{SequenceFloor: 1, Limit: 1},
-					sequences: []int64{3},
+					sequences: []int64{5},
 				},
 				{
 					name:      "Should return only events between the floor and the upper cursor",
@@ -6692,12 +6699,12 @@ func TestOpenSessionDBReadOnly(t *testing.T) {
 				{
 					name:      "Should prefer the higher floor on a forward page",
 					query:     store.EventQuery{SequenceFloor: 2, AfterSequence: 1, Limit: 2},
-					sequences: []int64{3},
+					sequences: []int64{3, 4},
 				},
 				{
 					name:      "Should prefer the higher forward cursor over the floor",
 					query:     store.EventQuery{SequenceFloor: 1, AfterSequence: 2, Limit: 2},
-					sequences: []int64{3},
+					sequences: []int64{3, 4},
 				},
 				{
 					name:      "Should filter by turn",
@@ -6707,11 +6714,16 @@ func TestOpenSessionDBReadOnly(t *testing.T) {
 				{
 					name:      "Should filter forward pages by event type and agent",
 					query:     store.EventQuery{Type: "agent_message", AgentName: "coder", Forward: true, Limit: 2},
-					sequences: []int64{1, 2},
+					sequences: []int64{1, 4},
+				},
+				{
+					name:      "Should exclude events that match just one of the two filters",
+					query:     store.EventQuery{Type: "agent_message", AgentName: "coder", Forward: true, Limit: 5},
+					sequences: []int64{1, 4, 5},
 				},
 				{
 					name:  "Should return no events beyond the final sequence",
-					query: store.EventQuery{AfterSequence: 3},
+					query: store.EventQuery{AfterSequence: 5},
 				},
 			} {
 				t.Run(tc.name, func(t *testing.T) {
@@ -6767,7 +6779,7 @@ func TestOpenSessionDBReadOnly(t *testing.T) {
 				t.Fatalf("QueryEventMetadata(canceled) error = %v, want context.Canceled", err)
 			}
 			maximum, err := reader.MaxEventSequence(ctx)
-			if err != nil || maximum != 3 {
+			if err != nil || maximum != 5 {
 				t.Fatalf("MaxEventSequence()=%d/%v", maximum, err)
 			}
 		}

@@ -66,6 +66,10 @@ The captures contain no Web renderer profile. No production speedup follows from
 Global migration 00279 adds a partial index for pending nonhuman injections outside goals.
 SQLite reads the queue once to create the index. The migration preserves all rows.
 The index includes the session, generation and mode. It excludes sent inputs that no longer need injection.
+A daemon that supports only global schema 00278 refuses to open a database at 00279.
+For recovery, use a daemon that supports the recorded schema version.
+If rollback requires an older binary, save the complete database family with the daemon stopped before the upgrade.
+Restoring that copy excludes subsequent writes. Never edit the recorded version.
 The change keeps pool sizes, stream cadence and retention rules.
 Checkpoint collection used 41.40 CPU seconds on the MacBook. It requires complete reference ownership before pruning.
 The checkpoint file stamp shortcut still applies only to sessions without references.
