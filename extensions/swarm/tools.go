@@ -321,7 +321,8 @@ func registerResultTools(ext *sdk.Extension, p *provider) error {
 		register(ext, p, "finish",
 			"Close the swarm, retire remaining members, record the result, and leave the feed read-only. "+
 				"Give outcome, result, links, proof and left, so the operator sees what the swarm delivered. "+
-				"The original lead can cancel an interrupted start with a landing worktree. Use outcome "+string(outcomeCancelled)+".",
+				"The original lead can cancel an interrupted start with a landing worktree. "+
+				"Use outcome "+string(outcomeCancelled)+".",
 			json.RawMessage(schemaObjectStart+`"properties":{`+
 				operatorSwarmID+`,"summary":{"type":"string"`+schemaMaxLength(maxMessageBytes)+`,"description":"Final summary recorded in `+
 				`the feed and panel, up to 32,768 bytes. Required, unless the operator sets derive_outcome."},`+
