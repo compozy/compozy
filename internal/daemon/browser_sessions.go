@@ -54,7 +54,7 @@ func (d browserSessionDirectory) read(ctx context.Context, id string) (*session.
 func (d browserSessionDirectory) fact(ctx context.Context, info *session.Info) (browser.SessionFact, error) {
 	fact := browser.SessionFact{
 		ID: info.ID, Name: cmp.Or(info.Name, info.AgentName),
-		Archived: info.ArchivedAt != nil, Finished: info.State == session.StateStopped,
+		Archived: info.ArchivedAt != nil, Finished: session.IsTerminalState(info.State),
 	}
 	if info.Lineage == nil || info.Lineage.SpawnRole != store.SubagentSpawnRole {
 		return fact, nil

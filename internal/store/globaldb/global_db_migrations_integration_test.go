@@ -4146,6 +4146,29 @@ func assertPhase0RebuiltGuards(ctx context.Context, t *testing.T, db *sql.DB) {
 			t.Fatalf("%s error = %v, want %q", testCase.name, err, testCase.want)
 		}
 	}
+	if _, err := db.ExecContext(ctx, `INSERT INTO sessions (
+		id, agent_name, scope, workspace_id, state, created_at, updated_at
+	) VALUES ('phase0-orphaned-archive-session', 'default', 'global', '', 'orphaned', ?, ?)`,
+		phase0FixtureTime, phase0FixtureTime,
+	); err != nil {
+		t.Fatalf("insert orphaned archive fixture error = %v", err)
+	}
+	if _, err := db.ExecContext(ctx, `UPDATE sessions SET archived_at = ?
+		WHERE id = 'phase0-orphaned-archive-session'`, phase0FixtureTime); err != nil {
+		t.Fatalf("archive orphaned session error = %v", err)
+	}
+	if _, err := db.ExecContext(ctx, `UPDATE sessions SET state = 'orphaned'
+		WHERE id = 'phase0-orphaned-archive-session'`); err != nil {
+		t.Fatalf("preserve archived orphaned state error = %v", err)
+	}
+	if _, err := db.ExecContext(ctx, `UPDATE sessions SET state = 'stopped'
+		WHERE id = 'phase0-orphaned-archive-session'`); err == nil ||
+		!strings.Contains(err.Error(), "session is archived") {
+		t.Fatalf("change archived orphaned state error = %v, want archived guard", err)
+	}
+	if _, err := db.ExecContext(ctx, `DELETE FROM sessions WHERE id = 'phase0-orphaned-archive-session'`); err != nil {
+		t.Fatalf("delete orphaned archive fixture error = %v", err)
+	}
 
 	if _, err := db.ExecContext(ctx, `INSERT INTO task_run_terminal_commands (
 		command_id, run_id, task_id, workspace_id, kind, phase, source_status,

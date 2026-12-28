@@ -30,7 +30,7 @@ function blockingSessions(
 ) {
   const children = new Map<string, MoveChild>();
   for (const child of descendants) {
-    if (child.archived_at || child.state === "stopped") continue;
+    if (child.archived_at || child.state === "stopped" || child.state === "orphaned") continue;
     children.set(child.id, {
       kind: "session",
       id: child.id,

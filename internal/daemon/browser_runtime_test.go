@@ -1092,6 +1092,7 @@ func TestBrowserSessionDirectory(t *testing.T) {
 		{ID: "foreign", ProfileID: "profile", WorkspaceID: "other"},
 		{ID: "different", ProfileID: "private", WorkspaceID: "project"},
 		{ID: "user", ProfileID: "profile", State: session.StateStopped},
+		{ID: "orphaned-user", ProfileID: "profile", State: session.StateOrphaned},
 		{
 			ID:        "user-child",
 			ProfileID: "profile",
@@ -1152,9 +1153,11 @@ func TestBrowserSessionDirectory(t *testing.T) {
 		if err != nil || home.ID != "user" || !home.Finished {
 			t.Fatalf("User home = %+v, %v", home, err)
 		}
-		facts, err := dir.Describe(t.Context(), user, []string{"user", "user-child", "root", "missing", "user"})
-		if moved, ok := facts["root"]; err != nil || len(facts) != 3 || !ok || moved != (browser.SessionFact{}) ||
-			!facts["user-child"].Finished || facts["user"] != home {
+		facts, err := dir.Describe(
+			t.Context(), user, []string{"user", "user-child", "orphaned-user", "root", "missing", "user"},
+		)
+		if moved, ok := facts["root"]; err != nil || len(facts) != 4 || !ok || moved != (browser.SessionFact{}) ||
+			!facts["user-child"].Finished || facts["user"] != home || !facts["orphaned-user"].Finished {
 			t.Fatalf("User facts = %+v, %v", facts, err)
 		}
 	})
