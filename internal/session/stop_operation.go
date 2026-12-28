@@ -157,9 +157,7 @@ func (m *Manager) claimSessionStopRun(id string) (*sessionStopRun, bool) {
 				verifiedOutcome = previous.outcome
 			}
 			settlement = previous.recoveredSettlement
-			if errors.Is(previous.err, ErrStopVerificationFailed) {
-				unverified, previous.unverified = previous, nil
-			}
+			unverified = previous.takeUnverifiedReceipt()
 		default:
 			return previous, false
 		}
@@ -202,6 +200,16 @@ func (m *Manager) failStopPreparation(run *sessionStopRun, err error) {
 	}
 	close(run.ready)
 	close(run.done)
+}
+
+// takeUnverifiedReceipt returns a finished run that could not prove its stop. It drops the
+// receipt that run replaced, so repeated attempts keep only the latest one.
+func (r *sessionStopRun) takeUnverifiedReceipt() *sessionStopRun {
+	r.unverified = nil
+	if errors.Is(r.err, ErrStopVerificationFailed) {
+		return r
+	}
+	return nil
 }
 
 // uncommittedGuardedStop reports a guarded run that failed before committing. A run

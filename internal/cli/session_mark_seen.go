@@ -32,26 +32,7 @@ func newSessionMarkSeenCommand(deps commandDeps) *cobra.Command {
   compozy session mark-seen sess-123
   compozy session mark-seen --root sess-123 --acknowledge-blockers --dry-run`,
 		Args: func(cmd *cobra.Command, args []string) error {
-			count := 0
-			for _, set := range []bool{
-				len(args) > 0,
-				strings.TrimSpace(req.WorkspaceID) != "",
-				strings.TrimSpace(req.RootSessionID) != "",
-				req.AllWorkspaces,
-			} {
-				if set {
-					count++
-				}
-			}
-			if count != 1 || len(args) > 500 {
-				return newCLIUsageError(commandLabel(cmd, "Select 1 to 500 session IDs or one scope flag."))
-			}
-			for _, id := range args {
-				if strings.TrimSpace(id) == "" {
-					return newCLIUsageError(commandLabel(cmd, "Session IDs cannot be empty."))
-				}
-			}
-			return nil
+			return validateMarkSeenScope(cmd, args, &req)
 		},
 		RunE: func(cmd *cobra.Command, args []string) error {
 			base, err := clientFromDeps(deps)
@@ -109,6 +90,29 @@ func newSessionMarkSeenCommand(deps commandDeps) *cobra.Command {
 	cmd.Flags().
 		BoolVar(&req.AllWorkspaces, allWorkspacesFlagName, false, "Select all workspaces in the current profile")
 	return cmd
+}
+
+func validateMarkSeenScope(cmd *cobra.Command, args []string, req *contract.SessionMarkSeenBatchRequest) error {
+	count := 0
+	for _, set := range []bool{
+		len(args) > 0,
+		strings.TrimSpace(req.WorkspaceID) != "",
+		strings.TrimSpace(req.RootSessionID) != "",
+		req.AllWorkspaces,
+	} {
+		if set {
+			count++
+		}
+	}
+	if count != 1 || len(args) > 500 {
+		return newCLIUsageError(commandLabel(cmd, "Select 1 to 500 session IDs or one scope flag."))
+	}
+	for _, id := range args {
+		if strings.TrimSpace(id) == "" {
+			return newCLIUsageError(commandLabel(cmd, "Session IDs cannot be empty."))
+		}
+	}
+	return nil
 }
 
 func seenBatchBundle(r contract.SessionMarkSeenBatchResponse) outputBundle {

@@ -38,13 +38,15 @@ func sessionMarkSeenBatchDescriptor() toolspkg.Descriptor {
 		toolspkg.ToolIDSessionMarkSeenBatch,
 		"session_mark_seen_batch",
 		"Mark sessions as seen",
-		"Choose session_ids, root_session_id or all_workspaces. Otherwise the call covers one workspace, by default the caller's. "+
+		"Choose session_ids, root_session_id or all_workspaces. "+
+			"Otherwise the call covers one workspace, by default the caller's. "+
 			"A root includes every descendant. "+
 			"Set acknowledge_blockers to silence requests without answering them. Set dry_run to preview counts without writes.",
 		`{"type":"object","properties":{
  "session_ids":{"type":"array","minItems":1,"maxItems":500,"items":{"type":"string","minLength":1}},
  "root_session_id":{"type":"string","minLength":1},
- "workspace":{"type":"string","description":"Workspace id, name, or path; defaults to the caller's workspace. Ignored with another selector."},
+ "workspace":{"type":"string",
+  "description":"Workspace id, name, or path; defaults to the caller's workspace. Ignored with another selector."},
  "all_workspaces":{"type":"boolean"},
  "acknowledge_blockers":{"type":"boolean"},
  "dry_run":{"type":"boolean"}

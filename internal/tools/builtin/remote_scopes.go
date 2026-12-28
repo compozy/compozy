@@ -78,7 +78,8 @@ func remoteSessionTool(id toolspkg.ToolID) bool {
 	switch id {
 	case toolspkg.ToolIDSessionList, toolspkg.ToolIDSessionCreate, toolspkg.ToolIDSessionPrompt,
 		toolspkg.ToolIDSessionArchive, toolspkg.ToolIDSessionUnarchive, toolspkg.ToolIDSessionCleanup,
-		toolspkg.ToolIDSessionLater, toolspkg.ToolIDSessionResumeLater, toolspkg.ToolIDSessionMarkSeen, toolspkg.ToolIDSessionMarkSeenBatch,
+		toolspkg.ToolIDSessionLater, toolspkg.ToolIDSessionResumeLater,
+		toolspkg.ToolIDSessionMarkSeen, toolspkg.ToolIDSessionMarkSeenBatch,
 		toolspkg.ToolIDSessionPin, toolspkg.ToolIDSessionUnpin,
 		toolspkg.ToolIDSessionRename, toolspkg.ToolIDSessionLink, toolspkg.ToolIDSessionUnlink,
 		toolspkg.ToolIDSessionReparent, toolspkg.ToolIDSessionMove, toolspkg.ToolIDSessionMoveToProfile,
