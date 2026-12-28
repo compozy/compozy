@@ -193,8 +193,8 @@ func TestFirstPromptAfterRuntimeSelectionSaveFailure(t *testing.T) {
 				_, err := tc.change(h.manager, ctx, active.ID, requested, revision)
 				return err
 			})
-			var pathErr *os.PathError
-			if !errors.As(err, &pathErr) || pathErr.Path != active.MetaPath() {
+			pathErr, ok := errors.AsType[*os.PathError](err)
+			if !ok || pathErr.Path != active.MetaPath() {
 				t.Fatalf("selection error = %v, want a file error before metadata publication", err)
 			}
 			after := active.Info()
