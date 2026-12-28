@@ -1,6 +1,7 @@
 import { LocaleProvider } from "@compozy/i18n/react";
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { disposeHighlighter, preloadHighlighter } from "@pierre/diffs";
 import { afterEach, describe, expect, it, onTestFinished, vi } from "vitest";
 
 import { CodeHighlightPoolProvider } from "../code-highlight-pool";
@@ -23,6 +24,7 @@ import { FileNotebookPreview } from "../file-notebook-preview";
 import { FileTablePreview } from "../file-table-preview";
 import { imageDataUrl } from "../image-data-url";
 import { parseNotebook } from "../notebook-model";
+import { PIERRE_CODE_THEMES } from "../pierre-theme";
 import { revealRange } from "../reveal-range";
 
 function sourceText(lines: number): string {
@@ -134,30 +136,54 @@ describe("CodeViewer", () => {
     expect(highlights.size).toBe(0);
   });
 
+  // The worker is the I/O boundary: a stand-in that never answers keeps the pool loading.
+  const inertWorker = () =>
+    ({
+      postMessage() {},
+      addEventListener() {},
+      removeEventListener() {},
+      terminate() {},
+    }) as unknown as Worker;
+
   // Invariant: the viewer is never blank while the highlighter loads (US-003): the lines paint
-  // as plain text with line numbers and the target marked before any highlight arrives. Pierre
-  // 1.7 paints plain rows itself once its theme is loaded, which earlier cases in this file did;
-  // the viewer's own plain paint covers the time before that.
+  // as plain text with line numbers first, and the highlighted view replaces them.
+  // Cold state: Pierre's shared highlighter and its themes are not loaded when the viewer mounts,
+  // so Pierre waits for its theme and the viewer paints the plain lines itself.
   it("Should paint plain numbered lines while the highlight pool is not ready", async () => {
-    // The worker is the I/O boundary: a stand-in that never answers keeps the pool loading.
-    const inertWorker = () =>
-      ({
-        postMessage() {},
-        addEventListener() {},
-        removeEventListener() {},
-        terminate() {},
-      }) as unknown as Worker;
+    await disposeHighlighter();
     const { container, unmount } = render(
       <CodeHighlightPoolProvider workerFactory={inertWorker}>
         <CodeViewer path="internal/a.go" text={sourceText(312)} targetLine={200} />
       </CodeHighlightPoolProvider>
     );
-    const shadowText = container.querySelector("diffs-container")?.shadowRoot?.textContent ?? "";
-    expect(`${container.textContent ?? ""}${shadowText}`).toContain("const line");
+    const plain = container.querySelector('[data-slot="code-viewer-plain"]');
+    expect(plain).not.toBeNull();
+    const target = plain?.querySelector('[data-line="200"]');
+    expect(target).toHaveTextContent("200const line200 = 200;");
+    expect(target).toHaveAttribute("data-target-line", "true");
+    expect(plain?.querySelector('[data-line="1"]')).toBeNull();
+    expect(renderedLine(container, 200)).toBeNull();
+    unmount();
+  });
+
+  // Invariant: with its theme loaded and the pool still not ready, Pierre paints the lines itself
+  // (Pierre 1.7), with the line number and the target marked, and the viewer's plain paint is gone.
+  it("Should paint the target line from Pierre once its theme is loaded", async () => {
+    await preloadHighlighter({
+      themes: [PIERRE_CODE_THEMES.dark, PIERRE_CODE_THEMES.light],
+      langs: ["text"],
+      preferredHighlighter: "shiki-js",
+    });
+    const { container, unmount } = render(
+      <CodeHighlightPoolProvider workerFactory={inertWorker}>
+        <CodeViewer path="internal/a.go" text={sourceText(312)} targetLine={200} />
+      </CodeHighlightPoolProvider>
+    );
     await waitFor(() => expect(renderedLine(container, 200)).toHaveAttribute("data-selected-line"));
     expect(renderedLine(container, 200)).toHaveTextContent("const line200 = 200;");
     const shadow = container.querySelector("diffs-container")?.shadowRoot;
     expect(shadow?.querySelector('[data-column-number="200"]')).toHaveTextContent("200");
+    expect(container.querySelector('[data-slot="code-viewer-plain"]')).toBeNull();
     unmount();
   });
 
