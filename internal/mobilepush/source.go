@@ -121,6 +121,14 @@ func SessionEvents(info *store.SessionInfo, interactions []store.PendingInteract
 		case store.PendingInteractionStatusPending, store.PendingInteractionStatusOrphaned:
 			// A daemon restart orphans the request, but the operator can still answer it.
 			pending = true
+			if a := info.Attention; a != nil && a.Acknowledged() {
+				if a.AttentionChangedAt != nil && !a.AttentionChangedAt.Before(from) {
+					event := base
+					event.Kind, event.RequestID, event.Seq, event.Silent, event.Title = KindResolved, interaction.InteractionID, a.AttentionChangedAt.UnixMilli(), true, ""
+					events = append(events, event)
+				}
+				continue
+			}
 			if interaction.CreatedAt.Before(from) || info.ArchivedAt != nil {
 				continue
 			}

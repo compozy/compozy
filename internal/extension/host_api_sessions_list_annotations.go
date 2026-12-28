@@ -139,8 +139,8 @@ func annotatedSessionSummary(info *session.Info) extensioncontract.AnnotatedSess
 		ParentSessionID:       store.NormalizeSessionLineage(info.ID, info.Lineage).ParentSessionID,
 		WorktreeID:            info.WorktreeID,
 		LastProviderError:     providerError,
-		AttentionSeen:         info.FailureSeenAt != nil || info.AttentionAcknowledged,
-		AttentionAcknowledged: info.AttentionAcknowledged,
+		AttentionSeen:         info.FailureSeenAt != nil || session.AttentionAcknowledged(info),
+		AttentionAcknowledged: session.AttentionAcknowledged(info),
 		Pending: extensioncontract.SessionAnnotationPending{
 			Questions: info.PendingClarifyCount, Approvals: info.PendingPermissionCount,
 		},

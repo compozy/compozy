@@ -239,7 +239,7 @@ func (g *SessionRepo) subagentSummaries(
 		switch {
 		case attention > 0:
 			v.MostUrgent = "attention"
-		case failed > 0:
+		case row.UnseenFailed.Float64 > 0:
 			v.MostUrgent = loopNodeOutputFailed
 		case live+resumed > 0:
 			v.MostUrgent = runtimeStatusRunning

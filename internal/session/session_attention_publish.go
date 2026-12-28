@@ -114,7 +114,9 @@ func (m *Manager) emitAttentionCommit(
 func (m *Manager) publishAttentionEdge(ctx context.Context, before *Info, after *Info) (Badge, bool) {
 	m.rememberPublishedAttention(after)
 	m.publishSessionCatalogEvent(sessionCatalogEventFromInfo(CatalogEventUpserted, after))
-	if AttentionDismissible(before) != AttentionDismissible(after) {
+	if AttentionDismissible(before) != AttentionDismissible(after) ||
+		AttentionAcknowledgeable(before) != AttentionAcknowledgeable(after) ||
+		AttentionAcknowledged(before) != AttentionAcknowledged(after) {
 		m.publishSubagentChildFields(ctx, after)
 	}
 	from, to := BadgeForInfo(before), BadgeForInfo(after)
@@ -159,6 +161,7 @@ func attentionProjectionFromInfo(after *Info) store.SessionAttention {
 		PendingCredentialCount: after.PendingCredentialCount,
 		PendingPermissionCount: after.PendingPermissionCount,
 		PendingClarifyCount:    after.PendingClarifyCount,
+		BlockerState:           after.BlockerState,
 		AttentionRevision:      after.AttentionRevision,
 		LastSettledRevision:    after.LastSettledRevision,
 		LastSeenRevision:       after.LastSeenRevision,
@@ -170,7 +173,7 @@ func attentionProjectionFromInfo(after *Info) store.SessionAttention {
 }
 
 func sessionAttentionProjectionEqual(left, right store.SessionAttention) bool {
-	return left.PendingCredentialCount == right.PendingCredentialCount &&
+	return left.BlockerState == right.BlockerState && left.PendingCredentialCount == right.PendingCredentialCount &&
 		left.PendingPermissionCount == right.PendingPermissionCount &&
 		left.PendingClarifyCount == right.PendingClarifyCount &&
 		left.AttentionRevision == right.AttentionRevision &&
@@ -223,6 +226,7 @@ func applyAttentionToInfo(info *Info, projection store.SessionAttention) {
 	info.PendingCredentialCount = projection.PendingCredentialCount
 	info.PendingPermissionCount = projection.PendingPermissionCount
 	info.PendingClarifyCount = projection.PendingClarifyCount
+	info.BlockerState = projection.BlockerState
 	info.AttentionRevision = projection.AttentionRevision
 	info.LastSettledRevision = projection.LastSettledRevision
 	info.LastSeenRevision = projection.LastSeenRevision

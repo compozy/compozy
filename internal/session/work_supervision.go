@@ -15,6 +15,13 @@ import (
 
 var errSupervisionActivityResumed = errors.New("session: activity resumed before inactivity stop")
 
+func (s *Session) installSupervisionLocked(state *SupervisionState) {
+	previous := s.supervisionState
+	state.acknowledged = previous != nil && previous.acknowledged && slices.Equal(previous.Sources, state.Sources) &&
+		supervisionNeedsAttention(state)
+	s.supervisionState = state
+}
+
 // Supervise inspects live sessions; the daemon owns its joined periodic cadence.
 func (m *Manager) Supervise(ctx context.Context, now time.Time) error {
 	m.supervisionMu.Lock()
@@ -84,7 +91,7 @@ func (m *Manager) superviseSession(ctx context.Context, target *Session, now tim
 	if !supervisionNeedsAttention(state) {
 		target.supervisionReportedSources = nil
 	}
-	target.supervisionState = state
+	target.installSupervisionLocked(state)
 	changed := !supervisionStateEqual(previous, state)
 	attentionChanged := supervisionNeedsAttention(state) &&
 		!slices.Equal(target.supervisionReportedSources, state.Sources)

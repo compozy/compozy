@@ -1117,6 +1117,92 @@ func TestStopRequiresVerifiedProcessExit(t *testing.T) {
 			}
 		}
 	})
+	t.Run("Should settle a recovered unverified stop only after exit proof", func(t *testing.T) {
+		t.Parallel()
+		h := newHarness(t)
+		active := seedRecoveredUnverifiedStop(t, h)
+		ctx := t.Context()
+		if err := h.manager.RecoverPendingStops(ctx); err != nil {
+			t.Fatal(err)
+		}
+		if err := h.manager.SweepUnverifiedStops(ctx); err != nil {
+			t.Fatal(err)
+		}
+		meta := readMeta(t, active.MetaPath())
+		if !meta.StopVerificationFailed || meta.State != string(StateStopping) {
+			t.Fatalf("missing proof: %+v", meta)
+		}
+		// A released, unbound runtime has already cleared both process identity fields.
+		meta.Liveness = nil
+		meta.RuntimeStatus = store.SessionRuntimeUnbound
+		if err := store.WriteSessionMeta(active.MetaPath(), &meta); err != nil {
+			t.Fatal(err)
+		}
+		if err := h.manager.SweepUnverifiedStops(ctx); err != nil {
+			t.Fatal(err)
+		}
+		if got := readMeta(t, active.MetaPath()); got.State != string(StateStopped) || got.StopVerificationFailed {
+			t.Fatalf("after release: %+v", got)
+		}
+	})
+	t.Run("Should preserve an acknowledged stop until a new request or verified exit", func(t *testing.T) {
+		t.Parallel()
+		ctx := t.Context()
+		h, _ := newMentionHarness(t)
+		active := createSession(t, h)
+		var exited atomic.Bool
+		h.driver.mu.Lock()
+		h.driver.verifyExitHook = func(*AgentProcess) (bool, error) { return exited.Load(), nil }
+		h.driver.mu.Unlock()
+		t.Cleanup(func() { h.driver.mu.Lock(); h.driver.verifyExitHook = nil; h.driver.mu.Unlock() })
+		h.driver.stopHook = func(*fakeProcess) error { return errors.New("stop remains unverified") }
+		failStop := func() {
+			t.Helper()
+			if err := h.manager.Stop(ctx, active.ID); !errors.Is(err, ErrStopVerificationFailed) {
+				t.Fatalf("Stop: %v", err)
+			}
+			if !AttentionAcknowledgeable(active.Info()) {
+				t.Fatal("new stop failure did not require attention")
+			}
+		}
+		failStop()
+		seen, err := h.manager.MarkAttentionSeenWithOptions(
+			ctx,
+			active.ID,
+			AttentionSeenOptions{AcknowledgeBlockers: true},
+		)
+		if err != nil || !AttentionAcknowledged(seen) {
+			t.Fatalf("mark stop seen: %+v, %v", seen, err)
+		}
+		for range 2 {
+			if err := h.manager.SweepUnverifiedStops(ctx); err != nil {
+				t.Fatal(err)
+			}
+			current := active.Info()
+			if !AttentionAcknowledged(current) || current.BlockerRevision != seen.BlockerRevision ||
+				!current.StopVerificationFailed ||
+				current.State != StateStopping {
+				t.Fatalf("recheck changed acknowledgement: %+v", current)
+			}
+		}
+		if _, err := h.manager.Archive(ctx, h.workspaceID, active.ID); err == nil {
+			t.Fatal("archived an unverified stop")
+		}
+		if err := h.manager.Delete(ctx, active.ID); err == nil {
+			t.Fatal("deleted an unverified stop")
+		}
+		failStop()
+		if active.Info().BlockerRevision <= seen.BlockerRevision {
+			t.Fatal("a new stop request reused the acknowledged revision")
+		}
+		exited.Store(true)
+		if err := h.manager.SweepUnverifiedStops(ctx); err != nil {
+			t.Fatal(err)
+		}
+		if got := active.Info(); got.State != StateStopped || got.StopVerificationFailed {
+			t.Fatalf("after verified exit: %+v", got)
+		}
+	})
 	t.Run("Should retain stopping until process death is verified", func(t *testing.T) {
 		t.Parallel()
 		h := newHarness(t)

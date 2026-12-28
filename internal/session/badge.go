@@ -27,6 +27,7 @@ const (
 
 // BadgeInputs are the runtime-truth fields used to compute a session badge.
 type BadgeInputs struct {
+	BlockersAcknowledged   bool
 	State                  State
 	StopVerificationFailed bool
 	SupervisionAttention   bool
@@ -52,6 +53,12 @@ type BadgeInputs struct {
 // CanonicalBadge collapses runtime state, health, and failure classification into
 // the stable badge vocabulary used by API, CLI, and web clients.
 func CanonicalBadge(input BadgeInputs) Badge {
+	if input.BlockersAcknowledged {
+		input.PendingAuth = false
+		input.PendingCredential = false
+		input.PendingClarify = false
+		input.StopVerificationFailed = false
+	}
 	if (input.StopVerificationFailed || input.SupervisionAttention) && input.State != StateStopped {
 		return BadgeNeedsAttention
 	}
@@ -61,7 +68,7 @@ func CanonicalBadge(input BadgeInputs) Badge {
 	if terminal && terminalFailureKind(failure) {
 		return seenFailureBadge(input)
 	}
-	if input.PendingCredential || input.PendingAuth || failureKindIsAuth(failure) {
+	if input.PendingCredential || input.PendingAuth || (!input.BlockersAcknowledged && failureKindIsAuth(failure)) {
 		return BadgeWaitingForAuth
 	}
 	if input.PendingClarify {
@@ -147,9 +154,10 @@ func BadgeForInfo(info *Info) Badge {
 		return catalogInstanceBadge(info)
 	}
 	return CanonicalBadge(BadgeInputs{
+		BlockersAcknowledged:   info.Acknowledged(),
 		State:                  info.State,
 		StopVerificationFailed: info.StopVerificationFailed,
-		SupervisionAttention:   supervisionNeedsAttention(info.Supervision),
+		SupervisionAttention:   unseenSupervision(info.Supervision),
 		Failure:                info.Failure,
 		PendingCredential:      info.PendingCredentialCount > 0,
 		PendingAuth: info.PendingPermission || info.PendingPermissionCount > 0 ||
@@ -216,9 +224,10 @@ func BadgeForHealth(info *Info, health heartbeat.SessionHealth) Badge {
 	pendingClarify := info != nil && info.PendingClarifyCount > 0
 	unseen := info != nil && info.LastSettledRevision > info.LastSeenRevision
 	return CanonicalBadge(BadgeInputs{
+		BlockersAcknowledged:   info != nil && info.Acknowledged(),
 		State:                  state,
 		StopVerificationFailed: info != nil && info.StopVerificationFailed,
-		SupervisionAttention:   info != nil && supervisionNeedsAttention(info.Supervision),
+		SupervisionAttention:   info != nil && unseenSupervision(info.Supervision),
 		HealthState:            health.State,
 		Health:                 health.Health,
 		Failure:                failure,
@@ -259,6 +268,6 @@ func runningBadgeInput(input BadgeInputs) bool {
 }
 
 func infoProviderAuthRecovery(info *Info) bool {
-	return info != nil && info.RuntimeRecovery != nil &&
+	return info != nil && info.State != StateStopped && info.RuntimeRecovery != nil &&
 		info.RuntimeRecovery.Reason == store.SessionRuntimeRecoveryProviderAuth
 }

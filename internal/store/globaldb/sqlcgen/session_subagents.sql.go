@@ -2531,8 +2531,9 @@ const subagentSummaries = `-- name: SubagentSummaries :many
 SELECT r.parent_session_id, count(*) AS total,
  sum(CASE WHEN r.status IN ('queued','running','waiting') THEN 1 ELSE 0 END) AS live,
  sum(CASE WHEN r.status = 'failed' AND child_activity <> 'working' THEN 1 ELSE 0 END) AS failed,
+ sum(CASE WHEN r.status = 'failed' AND child_activity <> 'working' AND child.failure_seen_at IS NULL THEN 1 ELSE 0 END) AS unseen_failed,
  sum(CASE WHEN r.status IN ('completed','failed','canceled','interrupted') AND child_activity = 'working' THEN 1 ELSE 0 END) AS resumed,
- sum(CASE WHEN r.status = 'waiting' THEN 1 ELSE 0 END) AS attention
+ sum(CASE WHEN r.status = 'waiting' AND (child.id IS NULL OR child.blocker_ack_revision < child.blocker_revision OR child.ended_early_turn_id <> '') THEN 1 ELSE 0 END) AS attention
 FROM session_subagents r
 LEFT JOIN sessions parent ON parent.id = r.parent_session_id AND parent.workspace_id = r.workspace_id
 LEFT JOIN sessions child ON child.id = r.child_session_id AND child.workspace_id = r.workspace_id AND r.origin = 'delegated'
@@ -2551,6 +2552,7 @@ type SubagentSummariesRow struct {
 	Total           int64           `json:"total"`
 	Live            sql.NullFloat64 `json:"live"`
 	Failed          sql.NullFloat64 `json:"failed"`
+	UnseenFailed    sql.NullFloat64 `json:"unseen_failed"`
 	Resumed         sql.NullFloat64 `json:"resumed"`
 	Attention       sql.NullFloat64 `json:"attention"`
 }
@@ -2569,6 +2571,7 @@ func (q *Queries) SubagentSummaries(ctx context.Context, arg SubagentSummariesPa
 			&i.Total,
 			&i.Live,
 			&i.Failed,
+			&i.UnseenFailed,
 			&i.Resumed,
 			&i.Attention,
 		); err != nil {

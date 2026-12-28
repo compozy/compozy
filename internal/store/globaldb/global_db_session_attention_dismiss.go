@@ -40,7 +40,27 @@ func (g *SessionRepo) DismissSessionAttention(
 		if readErr != nil {
 			return readErr
 		}
+		// Verify membership under the write lock. A move after enumeration must
+		// not carry a batch acknowledgement into another profile or workspace.
+		if owner := fence.Owner; owner != nil {
+			owned, err := sqlcgen.New(exec).SessionAttentionOwner(ctx, sqlcgen.SessionAttentionOwnerParams{
+				ID: target, ProfileID: owner.ProfileID, WorkspaceID: owner.WorkspaceID,
+			})
+			if err != nil {
+				return fmt.Errorf("store: verify session attention owner: %w", err)
+			}
+			if !owned || owner.ID != target {
+				return fmt.Errorf("%w: %s", store.ErrSessionAttentionChanged, target)
+			}
+		}
+		current := before.Fence()
+		current.Owner = fence.Owner
+		current.AcknowledgeBlockers = fence.AcknowledgeBlockers
+		if current != fence {
+			return fmt.Errorf("%w: %s", store.ErrSessionAttentionChanged, target)
+		}
 		affected, updateErr := sqlcgen.New(exec).DismissSessionAttention(ctx, sqlcgen.DismissSessionAttentionParams{
+			Acknowledge:     boolInt64(fence.AcknowledgeBlockers),
 			Stamp:           sql.NullString{String: stamp, Valid: true},
 			ID:              target,
 			Revision:        fence.AttentionRevision,
@@ -51,9 +71,6 @@ func (g *SessionRepo) DismissSessionAttention(
 			return fmt.Errorf("store: dismiss session %q attention: %w", target, updateErr)
 		}
 		if affected == 0 {
-			if before.Fence() != fence {
-				return fmt.Errorf("%w: %s", store.ErrSessionAttentionChanged, target)
-			}
 			commit = store.SessionAttentionCommit{Before: before, After: before, Outcome: "unchanged"}
 			return nil
 		}
@@ -65,4 +82,41 @@ func (g *SessionRepo) DismissSessionAttention(
 		return nil
 	})
 	return commit, err
+}
+
+// AttentionTargets captures membership and occurrence revisions before any batch write.
+func (g *SessionRepo) AttentionTargets(
+	ctx context.Context,
+	profile, workspace string,
+	ids []string,
+) ([]store.AttentionTarget, error) {
+	if err := g.checkReady(ctx, "read session attention targets"); err != nil {
+		return nil, err
+	}
+	raw, err := subagentIDsJSON(ids)
+	if err != nil {
+		return nil, err
+	}
+	rows, err := g.readQueries.SessionAttentionTargets(
+		ctx,
+		sqlcgen.SessionAttentionTargetsParams{ProfileID: profile, Workspace: workspace, Ids: raw},
+	)
+	if err != nil {
+		return nil, fmt.Errorf("store: read session attention targets: %w", err)
+	}
+	out := make([]store.AttentionTarget, 0, len(rows))
+	for _, r := range rows {
+		out = append(
+			out,
+			store.AttentionTarget{
+				ID:                r.ID,
+				ProfileID:         profile,
+				WorkspaceID:       r.WorkspaceID,
+				ParentID:          r.ParentSessionID.String,
+				AttentionRevision: r.AttentionRevision,
+				BlockerRevision:   r.BlockerRevision,
+			},
+		)
+	}
+	return out, nil
 }

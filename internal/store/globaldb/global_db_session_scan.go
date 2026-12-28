@@ -12,70 +12,71 @@ import (
 )
 
 type sessionInfoRow struct {
-	annotation             sessionAnnotationColumns
-	annotationIntent       sql.NullString
-	session                store.SessionInfo
-	name                   sql.NullString
-	worktreeID             sql.NullString
-	acpOptionsJSON         string
-	speedResolutionJSON    string
-	runtimeRecoveryJSON    string
-	selectedProvider       string
-	selectedModel          string
-	selectedReasoning      string
-	selectedSpeed          string
-	selectedACPOptionsJSON string
-	sessionType            string
-	parentSessionID        sql.NullString
-	rootSessionID          sql.NullString
-	spawnDepth             int
-	spawnRole              sql.NullString
-	ttlExpiresAt           sql.NullString
-	autoStopOnParent       bool
-	notifyCreator          bool
-	spawnBudgetJSON        string
-	permissionPolicyJSON   string
-	lineageKind            string
-	originMessageID        sql.NullString
-	originAgentName        string
-	archivedAt             sql.NullString
-	acpSessionID           sql.NullString
-	stopActor              sql.NullString
-	stopReason             sql.NullString
-	stopDetail             sql.NullString
-	failureKind            sql.NullString
-	failureSummary         string
-	crashBundlePath        string
-	subprocessPID          int
-	subprocessStartedAt    sql.NullString
-	lastUpdateAt           sql.NullString
-	stallState             string
-	stallReason            string
-	activityJSON           string
-	attachedTo             string
-	attachExpiresAt        sql.NullString
-	transcriptEpoch        int64
-	pendingCredentialCount int
-	pendingPermissionCount int
-	pendingClarifyCount    int
-	attentionRevision      int64
-	lastSettledRevision    int64
-	lastSeenRevision       int64
-	lastSeenAt             sql.NullString
-	attentionChangedAt     sql.NullString
-	endedEarlyTurnID       string
-	soulSnapshotID         sql.NullString
-	soulDigest             string
-	parentSoulDigest       string
-	parkedAt               sql.NullString
-	parkReason             string
-	parkUntil              sql.NullString
-	laterReturnedAt        sql.NullString
-	laterPendingMessages   int
-	failureSeenAt          sql.NullString
-	pinnedAt               sql.NullString
-	createdAtRaw           string
-	updatedAtRaw           string
+	annotation                          sessionAnnotationColumns
+	annotationIntent                    sql.NullString
+	session                             store.SessionInfo
+	name                                sql.NullString
+	worktreeID                          sql.NullString
+	acpOptionsJSON                      string
+	speedResolutionJSON                 string
+	runtimeRecoveryJSON                 string
+	selectedProvider                    string
+	selectedModel                       string
+	selectedReasoning                   string
+	selectedSpeed                       string
+	selectedACPOptionsJSON              string
+	sessionType                         string
+	parentSessionID                     sql.NullString
+	rootSessionID                       sql.NullString
+	spawnDepth                          int
+	spawnRole                           sql.NullString
+	ttlExpiresAt                        sql.NullString
+	autoStopOnParent                    bool
+	notifyCreator                       bool
+	spawnBudgetJSON                     string
+	permissionPolicyJSON                string
+	lineageKind                         string
+	originMessageID                     sql.NullString
+	originAgentName                     string
+	archivedAt                          sql.NullString
+	acpSessionID                        sql.NullString
+	stopActor                           sql.NullString
+	stopReason                          sql.NullString
+	stopDetail                          sql.NullString
+	failureKind                         sql.NullString
+	failureSummary                      string
+	crashBundlePath                     string
+	subprocessPID                       int
+	subprocessStartedAt                 sql.NullString
+	lastUpdateAt                        sql.NullString
+	stallState                          string
+	stallReason                         string
+	activityJSON                        string
+	attachedTo                          string
+	attachExpiresAt                     sql.NullString
+	transcriptEpoch                     int64
+	pendingCredentialCount              int
+	pendingPermissionCount              int
+	pendingClarifyCount                 int
+	blockerRevision, blockerAckRevision int64
+	attentionRevision                   int64
+	lastSettledRevision                 int64
+	lastSeenRevision                    int64
+	lastSeenAt                          sql.NullString
+	attentionChangedAt                  sql.NullString
+	endedEarlyTurnID                    string
+	soulSnapshotID                      sql.NullString
+	soulDigest                          string
+	parentSoulDigest                    string
+	parkedAt                            sql.NullString
+	parkReason                          string
+	parkUntil                           sql.NullString
+	laterReturnedAt                     sql.NullString
+	laterPendingMessages                int
+	failureSeenAt                       sql.NullString
+	pinnedAt                            sql.NullString
+	createdAtRaw                        string
+	updatedAtRaw                        string
 }
 
 func scanSessionInfo(scanner rowScanner) (store.SessionInfo, error) {
@@ -330,7 +331,7 @@ func (row *sessionInfoRow) destinations() []any {
 		&row.pendingCredentialCount,
 		&row.pendingPermissionCount,
 		&row.pendingClarifyCount,
-		&row.attentionRevision,
+		&row.blockerRevision, &row.blockerAckRevision, &row.attentionRevision,
 		&row.lastSettledRevision,
 		&row.lastSeenRevision,
 		&row.lastSeenAt,

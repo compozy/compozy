@@ -57,8 +57,19 @@ var (
 	ErrPendingInteractionStatusInvalid   = errors.New("store: pending interaction status is invalid")
 )
 
+// BlockerState distinguishes a new request from changes to already acknowledged requests.
+type BlockerState struct {
+	BlockerRevision    int64
+	BlockerAckRevision int64
+}
+
+func (b BlockerState) Acknowledged() bool {
+	return b.BlockerRevision > 0 && b.BlockerAckRevision >= b.BlockerRevision
+}
+
 // SessionAttention is the catalog-owned attention projection for one session.
 type SessionAttention struct {
+	BlockerState
 	FailureIdentity        string
 	PendingCredentialCount int
 	PendingPermissionCount int
@@ -438,16 +449,25 @@ type SessionAttentionStore interface {
 // ErrSessionAttentionChanged rejects a dismissal whose observed occurrence was replaced.
 var ErrSessionAttentionChanged = errors.New("store: session attention changed")
 
-// SessionAttentionFence identifies the revision, early-stop turn, and failure occurrence the operator saw.
+// AttentionTarget captures the ownership and occurrence of a batch member.
+type AttentionTarget struct {
+	ID, WorkspaceID, ProfileID, ParentID string
+	AttentionRevision, BlockerRevision   int64
+}
+
+// SessionAttentionFence identifies the failure, turn and blocker revisions the caller saw.
 type SessionAttentionFence struct {
-	FailureIdentity   string
-	AttentionRevision int64
-	EndedEarlyTurnID  string
+	Owner               *AttentionTarget
+	BlockerRevision     int64
+	AcknowledgeBlockers bool
+	FailureIdentity     string
+	AttentionRevision   int64
+	EndedEarlyTurnID    string
 }
 
 // Fence returns the occurrence fence of this attention projection.
 func (a SessionAttention) Fence() SessionAttentionFence {
-	return SessionAttentionFence{
+	return SessionAttentionFence{BlockerRevision: a.BlockerRevision,
 		FailureIdentity:   a.FailureIdentity,
 		AttentionRevision: a.AttentionRevision,
 		EndedEarlyTurnID:  a.EndedEarlyTurnID,

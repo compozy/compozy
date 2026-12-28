@@ -169,8 +169,8 @@ func TestGlobalDBSessionAttentionMigration(t *testing.T) {
 		if err != nil {
 			t.Fatalf("GetSessionAttention(after migration) error = %v", err)
 		}
-		if attention != (store.SessionAttention{}) {
-			t.Fatalf("migrated attention defaults = %#v, want zero projection", attention)
+		if attention != (store.SessionAttention{BlockerState: store.BlockerState{BlockerRevision: 1}}) {
+			t.Fatalf("migrated attention defaults = %#v, want an unacknowledged baseline", attention)
 		}
 		commit, err := upgraded.CreatePendingInteraction(ctx, store.PendingInteractionCreate{
 			InteractionID: "interaction-migration", SessionID: "sess-attention-migration",
@@ -179,6 +179,12 @@ func TestGlobalDBSessionAttentionMigration(t *testing.T) {
 		})
 		if err != nil || commit.After.PendingClarifyCount != 1 || commit.After.AttentionRevision != 1 {
 			t.Fatalf("CreatePendingInteraction(after migration) = %#v, error = %v", commit, err)
+		}
+		fence := commit.After.Fence()
+		fence.AcknowledgeBlockers = true
+		seen, err := upgraded.DismissSessionAttention(ctx, "sess-attention-migration", fence, time.Now())
+		if err != nil || !seen.After.Acknowledged() {
+			t.Fatalf("acknowledge before reopen: %+v, %v", seen, err)
 		}
 		status, err := store.Status(ctx, upgraded.db, MigrationStream())
 		if err != nil {
@@ -211,7 +217,8 @@ func TestGlobalDBSessionAttentionMigration(t *testing.T) {
 		if err != nil {
 			t.Fatalf("GetSessionAttention(after reopen) error = %v", err)
 		}
-		if reopenedAttention.PendingClarifyCount != 1 || reopenedAttention.AttentionRevision != 1 {
+		if reopenedAttention.PendingClarifyCount != 1 || reopenedAttention.AttentionRevision != 2 ||
+			!reopenedAttention.Acknowledged() {
 			t.Fatalf("attention after reopen = %#v, want durable projection", reopenedAttention)
 		}
 	})

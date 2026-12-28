@@ -7987,3 +7987,110 @@ func TestSessionLabelBucketsAndOrder(t *testing.T) {
 		}
 	})
 }
+
+// The canonical badge, SQL projection and both index keys must agree on the same durable row.
+func TestSessionBlockerAcknowledgement(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name, raise, clear string
+		badge              session.Badge
+	}{
+		{"permission", "pending_permission_count=1", "pending_permission_count=0", session.BadgeWaitingForAuth},
+		{"clarification", "pending_clarify_count=1", "pending_clarify_count=0", session.BadgeWaitingForInput},
+		{"credential", "pending_credential_count=1", "pending_credential_count=0", session.BadgeWaitingForAuth},
+		{"provider failure", "failure_kind='provider_auth_failure'", "failure_kind=NULL", session.BadgeWaitingForAuth},
+		{"permission failure", "failure_kind='permission_failure'", "failure_kind=NULL", session.BadgeWaitingForAuth},
+		{"provider recovery", `runtime_status='recovering',runtime_recovery_json='{"reason":"provider_auth","attempt":1,"max_attempts":2,"generation":1,"started_at":"2026-12-01T01:00:00Z","last_attempt_at":"2026-12-01T01:00:00Z"}'`, "runtime_status='unbound',runtime_recovery_json=''", session.BadgeWaitingForAuth},
+		{"unverified stop", "state='stopping',stop_verification_failed=1", "state='active',stop_verification_failed=0", session.BadgeNeedsAttention},
+	} {
+		t.Run("Should acknowledge and raise a new "+tc.name, func(t *testing.T) {
+			t.Parallel()
+			ctx := t.Context()
+			db := openTestGlobalDB(t)
+			id := registerAttentionSession(t, db, store.SessionAttention{})
+			set := func(fields string) {
+				t.Helper()
+				if _, err := db.DB().ExecContext(ctx, "UPDATE sessions SET "+fields+" WHERE id=?", id); err != nil {
+					t.Fatal(err)
+				}
+			}
+			check := func(visible bool) store.SessionAttentionFence {
+				t.Helper()
+				rows, err := db.ListSessions(
+					ctx,
+					store.SessionListQuery{
+						ID:        id,
+						ReadScope: store.ReadScope{ProfileID: store.DefaultProfileID},
+						Limit:     1,
+					},
+				)
+				if err != nil || len(rows) != 1 {
+					t.Fatalf("catalog rows %d: %v", len(rows), err)
+				}
+				info := session.InfoFromCatalog(&rows[0])
+				var badge string
+				var rank, band int
+				if err := db.DB().
+					QueryRowContext(ctx, "SELECT "+sessionCatalogBadgeExpression+","+sessionCatalogAttentionRankExpression+","+sessionCatalogNavigatorBandExpression+" FROM sessions WHERE id=?", id).
+					Scan(&badge, &rank, &band); err != nil {
+					t.Fatal(err)
+				}
+				got := session.BadgeForInfo(info)
+				if string(got) != badge || (visible && got != tc.badge) || (rank == 0) != visible ||
+					(band == 0) != visible ||
+					session.AttentionAcknowledged(info) == visible ||
+					session.AttentionAcknowledgeable(info) != visible {
+					t.Fatalf("Go %s SQL %s rank %d band %d visible %v", got, badge, rank, band, visible)
+				}
+				a, err := db.GetSessionAttention(ctx, id)
+				if err != nil {
+					t.Fatal(err)
+				}
+				fence := a.Fence()
+				fence.AcknowledgeBlockers = true
+				return fence
+			}
+			set(tc.raise)
+			outside := check(true)
+			outside.Owner = &store.AttentionTarget{ID: id, ProfileID: "other", WorkspaceID: "other"}
+			_, err := db.DismissSessionAttention(ctx, id, outside, time.Now())
+			if !errors.Is(err, store.ErrSessionAttentionChanged) {
+				t.Fatalf("changed owner: %v", err)
+			}
+			if _, err := db.DismissSessionAttention(ctx, id, check(true), time.Now()); err != nil {
+				t.Fatal(err)
+			}
+			stale := check(false)
+			set(tc.clear)
+			set(tc.raise)
+			if _, err := db.DismissSessionAttention(
+				ctx,
+				id,
+				stale,
+				time.Now(),
+			); !errors.Is(
+				err,
+				store.ErrSessionAttentionChanged,
+			) {
+				t.Fatalf("stale acknowledgement: %v", err)
+			}
+			check(true)
+		})
+	}
+	t.Run("Should rank a seen failure with stale counts as stopped", func(t *testing.T) {
+		t.Parallel()
+		db := openTestGlobalDB(t)
+		id := registerAttentionSession(t, db, store.SessionAttention{PendingPermissionCount: 1, PendingClarifyCount: 1})
+		if _, err := db.DB().
+			ExecContext(t.Context(), "UPDATE sessions SET state='stopped',failure_kind='process_exit',failure_seen_at=updated_at WHERE id=?", id); err != nil {
+			t.Fatal(err)
+		}
+		var rank, band int
+		if err := db.DB().
+			QueryRowContext(t.Context(), "SELECT "+sessionCatalogAttentionRankExpression+","+sessionCatalogNavigatorBandExpression+" FROM sessions WHERE id=?", id).
+			Scan(&rank, &band); err != nil || rank != 2 ||
+			band != 3 {
+			t.Fatalf("rank %d band %d: %v", rank, band, err)
+		}
+	})
+}

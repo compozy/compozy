@@ -32,6 +32,40 @@ func TestCredentialStore(t *testing.T) {
 			t.Fatalf("session grant lookup: %s", plan)
 		}
 	})
+	t.Run("Should withdraw an acknowledged request and suppress reminders without deciding it", func(t *testing.T) {
+		t.Parallel()
+		db, ws, id, _ := subagentFixture(t)
+		ctx := t.Context()
+		if err := db.CredentialTransaction(ctx, time.Now, func(tx credential.Transaction, at time.Time) error {
+			return tx.Insert(credentialRow(ws, id, "pending", at))
+		}); err != nil {
+			t.Fatal(err)
+		}
+		a, err := db.GetSessionAttention(ctx, id)
+		if err != nil {
+			t.Fatal(err)
+		}
+		fence := a.Fence()
+		fence.AcknowledgeBlockers = true
+		commit, err := db.DismissSessionAttention(ctx, id, fence, time.Now())
+		if err != nil || commit.After.PendingCredentialCount != 1 {
+			t.Fatalf("pending request: %+v, %v", commit, err)
+		}
+		now := time.Now()
+		window := store.CredentialPushWindow{
+			Now: now.Add(35 * time.Minute), Since: now.Add(-time.Minute),
+			FirstCutoff: now.Add(5 * time.Minute), RetryCutoff: now.Add(30 * time.Minute),
+		}
+		if rows, err := db.CredentialPushes(ctx, window); err != nil || len(rows) != 1 || !rows[0].Withdrawal {
+			t.Fatalf("withdrawal: %+v, %v", rows, err)
+		}
+		if err := db.CompleteCredentialWithdrawal(ctx, "pending"); err != nil {
+			t.Fatal(err)
+		}
+		if rows, err := db.CredentialPushes(ctx, window); err != nil || len(rows) != 0 {
+			t.Fatalf("unexpected reminder: %+v, %v", rows, err)
+		}
+	})
 	t.Run("Should expire an unacknowledged withdrawal only after 72 hours without a relay", func(t *testing.T) {
 		t.Parallel()
 		db, ws, id, _ := subagentFixture(t)

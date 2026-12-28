@@ -12,14 +12,160 @@ import (
 	"github.com/compozy/compozy/internal/store"
 )
 
-// Invariant: marking Needs you as seen clears only the operator-dismissible sources
-// (a turn that ended early, a return from Later, a stopped session's failure), the
-// next occurrence raises it again, and a session still waiting on the operator is
-// refused with the blocker instead of being hidden.
+// Invariant: one mark clears one occurrence. Pending requests require explicit acknowledgement.
 // Owner: session attention (manager).
 func TestManagerMarkAttentionSeen(t *testing.T) {
 	t.Parallel()
 
+	t.Run("Should keep two acknowledged requests answerable and fence the next occurrence", func(t *testing.T) {
+		t.Parallel()
+		ctx := t.Context()
+		h, _ := newMentionHarness(t)
+		s := createSession(t, h)
+		t.Cleanup(func() { reportSessionStop(t, h, s.ID) })
+		create := func(id string) {
+			t.Helper()
+			_, err := h.manager.createPendingInteraction(ctx, store.PendingInteractionCreate{
+				SessionID: s.ID, InteractionID: id, Kind: store.PendingInteractionKindPermission, ProviderRequestID: id,
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+		}
+		create("first")
+		create("second")
+		var edges []hookspkg.SessionAttentionChangedPayload
+		h.manager.hooks.Attention = attentionHookFunc(
+			func(_ context.Context, p hookspkg.SessionAttentionChangedPayload) (hookspkg.SessionAttentionChangedPayload, error) {
+				edges = append(edges, p)
+				return p, nil
+			},
+		)
+		opts := AttentionSeenOptions{AcknowledgeBlockers: true}
+		seen, err := h.manager.MarkAttentionSeenWithOptions(ctx, s.ID, opts)
+		if err != nil || !AttentionAcknowledged(seen) || seen.PendingPermissionCount != 2 ||
+			ClassForBadge(BadgeForInfo(seen)) == AttentionNeedsYou {
+			t.Fatalf("after acknowledgement: %+v, %v", seen, err)
+		}
+		repeated, err := h.manager.MarkAttentionSeenWithOptions(ctx, s.ID, opts)
+		if err != nil || repeated.AttentionRevision != seen.AttentionRevision || len(edges) != 1 ||
+			edges[0].From != string(BadgeWaitingForAuth) || edges[0].To != string(BadgeForInfo(seen)) {
+			t.Fatalf("repeated mark: %+v, edges %+v, %v", repeated, edges, err)
+		}
+		if _, err := h.manager.commitTransitionPendingInteraction(ctx, s.ID, store.PendingInteractionTransition{
+			InteractionID: "first",
+			Status:        store.PendingInteractionStatusResolved,
+			Resolution:    "allow",
+			ResolvedBy:    "operator",
+		}); err != nil {
+			t.Fatal(err)
+		}
+		if current := s.Info(); !AttentionAcknowledged(current) || current.PendingPermissionCount != 1 ||
+			current.BlockerRevision != seen.BlockerRevision {
+			t.Fatalf("after first answer: %+v", current)
+		}
+		targets, err := h.manager.AttentionTargets(ctx, seen.ProfileID, "", "", []string{s.ID})
+		if err != nil || len(targets) != 1 {
+			t.Fatalf("targets %+v, %v", targets, err)
+		}
+		opts.Expected = &targets[0]
+		create("third")
+		if _, err := h.manager.MarkAttentionSeenWithOptions(
+			ctx,
+			s.ID,
+			opts,
+		); !errors.Is(err, ErrAttentionChanged) ||
+			!AttentionAcknowledgeable(s.Info()) {
+			t.Fatalf("new request lost: %+v, %v", s.Info(), err)
+		}
+	})
+	t.Run("Should acknowledge supervision only while its sources stay the same", func(t *testing.T) {
+		t.Parallel()
+		h, _ := newMentionHarness(t)
+		s := createSession(t, h)
+		t.Cleanup(func() { reportSessionStop(t, h, s.ID) })
+		install := func(status string) {
+			s.mu.Lock()
+			defer s.mu.Unlock()
+			s.installSupervisionLocked(
+				&SupervisionState{Sources: []SignalSourceState{{Kind: WorkSignalActiveMonitor, State: status}}},
+			)
+		}
+		install(signalSourceUnknown)
+		opts := AttentionSeenOptions{AcknowledgeBlockers: true}
+		seen, err := h.manager.MarkAttentionSeenWithOptions(t.Context(), s.ID, opts)
+		if err != nil || !AttentionAcknowledged(seen) {
+			t.Fatalf("supervision %+v, %v", seen, err)
+		}
+		install(signalSourceUnknown)
+		if !AttentionAcknowledged(s.Info()) {
+			t.Fatal("unchanged source raised attention")
+		}
+		install("stale")
+		if !AttentionAcknowledgeable(s.Info()) {
+			t.Fatal("new source state did not raise attention")
+		}
+	})
+	t.Run("Should restrict family and all workspace marks to the selected profile", func(t *testing.T) {
+		t.Parallel()
+		h, db := newMentionHarness(t)
+		ctx := t.Context()
+		for _, id := range []string{"root", "member", "delegate", "unrelated"} {
+			registerMentionCatalogSession(t, db, id, h.workspaceID)
+		}
+		const other = "01J00000000000000000000009"
+		if _, err := db.DB().ExecContext(ctx, `INSERT INTO profiles (id,name,color,icon,state,created_at)
+ VALUES (?, 'isolated', '#E8572A', 'briefcase', 'active', ?)`, other, store.FormatTimestamp(time.Now())); err != nil {
+			t.Fatal(err)
+		}
+		registerMentionCatalogSession(t, db, "foreign", h.workspaceID)
+		if _, err := db.DB().
+			ExecContext(ctx, "UPDATE sessions SET profile_id=?,parent_session_id='root' WHERE id='foreign'", other); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := h.manager.AttentionTargets(
+			ctx,
+			store.DefaultProfileID,
+			"",
+			"foreign",
+			nil,
+		); !errors.Is(
+			err,
+			ErrSessionNotFound,
+		) {
+			t.Fatalf("foreign root: %v", err)
+		}
+		for _, row := range []struct{ id, parent, role string }{
+			{"member", "root", "worker"}, {"delegate", "member", store.SubagentSpawnRole},
+		} {
+			if _, err := db.DB().
+				ExecContext(ctx, "UPDATE sessions SET parent_session_id=?,spawn_role=? WHERE id=?", row.parent, row.role, row.id); err != nil {
+				t.Fatal(err)
+			}
+		}
+		for _, tc := range []struct {
+			profile, workspace, root string
+			ids                      []string
+			want                     int
+		}{
+			{store.DefaultProfileID, "", "root", nil, 3},
+			{store.DefaultProfileID, h.workspaceID, "", nil, 4},
+			{store.DefaultProfileID, "", "", []string{"member", "member"}, 1},
+			{store.DefaultProfileID, "", "", nil, 4},
+			{other, "", "", nil, 1},
+			{store.DefaultProfileID, "other", "", nil, 0},
+		} {
+			rows, err := h.manager.AttentionTargets(ctx, tc.profile, tc.workspace, tc.root, tc.ids)
+			for _, row := range rows {
+				if tc.profile == store.DefaultProfileID && row.ID == "foreign" {
+					t.Fatalf("foreign profile in %+v", tc)
+				}
+			}
+			if err != nil || len(rows) != tc.want {
+				t.Fatalf("scope %+v got %+v, %v", tc, rows, err)
+			}
+		}
+	})
 	t.Run("Should clear an early stop until the next turn ends early", func(t *testing.T) {
 		t.Parallel()
 		ctx := t.Context()
@@ -198,6 +344,24 @@ func TestAttentionBlockerForInfo(t *testing.T) {
 			name: "Should refuse a stopped failure with a pending question",
 			info: Info{State: StateStopped, Failure: authFailure, PendingClarifyCount: 1},
 			want: AttentionBlockerPendingClarify,
+		},
+		{
+			name: "Should ignore stale requests after a stopped failure was seen",
+			info: Info{
+				State:                  StateStopped,
+				Failure:                failure,
+				FailureSeenAt:          new(time.Now()),
+				PendingPermissionCount: 1,
+				PendingClarifyCount:    1,
+			},
+		},
+		{
+			name: "Should require explicit acknowledgement during provider auth recovery",
+			info: Info{
+				State:           StateActive,
+				RuntimeRecovery: &store.SessionRuntimeRecovery{Reason: store.SessionRuntimeRecoveryProviderAuth},
+			},
+			want: AttentionBlockerProviderAuth,
 		},
 		{
 			name: "Should refuse a live sign-in failure",

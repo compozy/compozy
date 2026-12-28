@@ -2660,6 +2660,8 @@ type Session struct {
 	TranscriptEpoch          int64          `json:"transcript_epoch"`
 	PendingPermissionCount   int64          `json:"pending_permission_count"`
 	PendingClarifyCount      int64          `json:"pending_clarify_count"`
+	BlockerRevision          int64          `json:"blocker_revision"`
+	BlockerAckRevision       int64          `json:"blocker_ack_revision"`
 	AttentionRevision        int64          `json:"attention_revision"`
 	LastSettledRevision      int64          `json:"last_settled_revision"`
 	LastSeenRevision         int64          `json:"last_seen_revision"`

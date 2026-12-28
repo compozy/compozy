@@ -47,6 +47,18 @@ func (m *Manager) persistSessionLifecycleStateWithAnnotation(
 	ctx context.Context, session *Session, register bool,
 	annotation *store.SessionAnnotation, intent string, grant *store.ChildToolGrant,
 ) error {
+	return m.persistSessionProjection(ctx, session, register, annotation, intent, grant, false)
+}
+
+// Repeated failures can have identical durable values. The event owner identifies a new occurrence.
+func (m *Manager) persistBlockerOccurrence(ctx context.Context, s *Session) error {
+	s.persistMu.Lock()
+	defer s.persistMu.Unlock()
+	return m.persistSessionProjection(ctx, s, false, nil, "", nil, true)
+}
+
+func (m *Manager) persistSessionProjection(ctx context.Context, session *Session, register bool,
+	annotation *store.SessionAnnotation, intent string, grant *store.ChildToolGrant, raised bool) error {
 	if err := m.writeMeta(session); err != nil {
 		return err
 	}
@@ -92,7 +104,9 @@ func (m *Manager) persistSessionLifecycleStateWithAnnotation(
 		return err
 	}
 	update := sessionCatalogStateUpdate(info)
-	update.AttentionTransition = BadgeForInfo(before) != BadgeForInfo(info)
+	update.RepeatedBlocker = raised && ((before.StopVerificationFailed && info.StopVerificationFailed) ||
+		(infoFailureNeedsAuth(info.Failure) && sessionFailureEqual(before.Failure, info.Failure)))
+	update.AttentionTransition = raised || BadgeForInfo(before) != BadgeForInfo(info)
 	if err := m.sessionCatalog.UpdateSessionState(ctx, update); err != nil {
 		return fmt.Errorf("session: update catalog state for %q: %w", session.ID, err)
 	}
@@ -266,6 +280,7 @@ func sessionCatalogInfoFromRuntime(info *Info) store.SessionInfo {
 			PendingCredentialCount: info.PendingCredentialCount,
 			PendingPermissionCount: info.PendingPermissionCount,
 			PendingClarifyCount:    info.PendingClarifyCount,
+			BlockerState:           info.BlockerState,
 			AttentionRevision:      info.AttentionRevision,
 			LastSettledRevision:    info.LastSettledRevision,
 			LastSeenRevision:       info.LastSeenRevision,

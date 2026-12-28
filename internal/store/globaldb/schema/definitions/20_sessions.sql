@@ -84,7 +84,9 @@ CREATE TABLE sessions (
 		transcript_epoch INTEGER NOT NULL DEFAULT 0,
 		pending_permission_count INTEGER NOT NULL DEFAULT 0 CHECK (pending_permission_count >= 0),
 		pending_clarify_count INTEGER NOT NULL DEFAULT 0 CHECK (pending_clarify_count >= 0),
-		attention_revision INTEGER NOT NULL DEFAULT 0 CHECK (attention_revision >= 0),
+		blocker_revision INTEGER NOT NULL DEFAULT 1,
+        blocker_ack_revision INTEGER NOT NULL DEFAULT 0,
+        attention_revision INTEGER NOT NULL DEFAULT 0 CHECK (attention_revision >= 0),
 		last_settled_revision INTEGER NOT NULL DEFAULT 0 CHECK (last_settled_revision >= 0),
 		last_seen_revision INTEGER NOT NULL DEFAULT 0 CHECK (last_seen_revision >= 0),
 		last_seen_at TEXT,
@@ -231,19 +233,26 @@ CREATE INDEX idx_sessions_global_catalog_activity
  ON sessions(archived_at, COALESCE(last_update_at, updated_at) DESC, updated_at DESC, created_at DESC, id DESC);
 
 CREATE INDEX idx_sessions_global_catalog_attention
- ON sessions(archived_at, (CASE
- WHEN (stop_verification_failed = 1 AND state <> 'stopped')
- OR pending_credential_count > 0 OR pending_permission_count > 0 OR pending_clarify_count > 0
- OR (trim(COALESCE(failure_kind, '')) IN ('permission_failure', 'provider_auth_failure') AND state <> 'stopped')
- OR (state = 'stopped' AND trim(COALESCE(failure_kind, '')) <> '' AND trim(COALESCE(failure_kind, '')) <> 'cancellation'
- AND failure_seen_at IS NULL)
- OR (state = 'stopped' AND later_returned_at IS NOT NULL)
- OR (state = 'active' AND ended_early_turn_id <> '' AND trim(COALESCE(stall_state, '')) <> 'stalled'
- AND trim(COALESCE(json_extract(CASE WHEN json_valid(activity_json) THEN activity_json ELSE '{}' END, '$.turn_id'), '')) = '') THEN 0
- WHEN state = 'active' AND trim(COALESCE(stall_state, '')) <> 'stalled'
- AND trim(COALESCE(json_extract(CASE WHEN json_valid(activity_json) THEN activity_json ELSE '{}' END, '$.turn_id'), '')) = ''
- AND last_settled_revision > last_seen_revision THEN 1
- ELSE 2 END), COALESCE(attention_changed_at, updated_at) DESC, updated_at DESC, created_at DESC, id DESC);
+ ON sessions(archived_at, (CASE (CASE
+ WHEN blocker_ack_revision < blocker_revision AND stop_verification_failed = 1 AND state <> 'stopped' THEN 'needs-attention'
+ WHEN state = 'stopped' AND trim(COALESCE(failure_kind, ''))
+ NOT IN ('', 'cancellation') THEN (CASE WHEN failure_seen_at IS NULL THEN 'failed'
+ WHEN blocker_ack_revision < blocker_revision AND pending_credential_count > 0 THEN 'waiting-for-auth'
+ WHEN later_returned_at IS NOT NULL THEN 'needs-attention' ELSE 'stopped' END)
+ WHEN blocker_ack_revision < blocker_revision AND (pending_credential_count > 0 OR pending_permission_count > 0
+ OR trim(COALESCE(failure_kind, '')) IN ('permission_failure', 'provider_auth_failure')
+ OR (state <> 'stopped' AND json_extract(CASE WHEN json_valid(runtime_recovery_json)
+ THEN runtime_recovery_json END, '$.reason') = 'provider_auth')) THEN 'waiting-for-auth'
+ WHEN blocker_ack_revision < blocker_revision AND pending_clarify_count > 0 THEN 'waiting-for-input'
+ WHEN state = 'stopped' AND later_returned_at IS NOT NULL THEN 'needs-attention'
+ WHEN state = 'stopped' THEN 'stopped'
+ WHEN trim(COALESCE(stall_state, '')) = 'stalled' THEN 'hung'
+ WHEN state IN ('starting', 'stopping') OR trim(COALESCE(json_extract(
+ CASE WHEN json_valid(activity_json) THEN activity_json ELSE '{}' END, '$.turn_id'), '')) <> '' THEN 'running'
+ WHEN state = 'active' AND ended_early_turn_id <> '' THEN 'needs-attention'
+ WHEN state = 'active' AND last_settled_revision > last_seen_revision THEN 'done'
+ WHEN state = 'active' THEN 'idle'
+ ELSE 'unknown' END) WHEN 'needs-attention' THEN 0 WHEN 'waiting-for-auth' THEN 0 WHEN 'waiting-for-input' THEN 0 WHEN 'failed' THEN 0 WHEN 'done' THEN 1 ELSE 2 END), COALESCE(attention_changed_at, updated_at) DESC, updated_at DESC, created_at DESC, id DESC);
 
 CREATE INDEX idx_sessions_catalog_activity
 			ON sessions(
@@ -272,64 +281,92 @@ CREATE INDEX idx_sessions_profile_active_recent
 			WHERE archived_at IS NULL AND parked_at IS NULL;
 
 CREATE INDEX idx_sessions_global_catalog_navigator
- ON sessions(archived_at, (CASE
- WHEN stop_verification_failed = 1 AND state <> 'stopped' THEN 0
- WHEN state = 'stopped' AND trim(COALESCE(failure_kind, '')) NOT IN ('', 'cancellation')
- THEN (CASE WHEN failure_seen_at IS NULL OR pending_credential_count > 0 OR later_returned_at IS NOT NULL THEN 0 ELSE 3 END)
- WHEN pending_credential_count > 0 OR pending_permission_count > 0 OR trim(COALESCE(failure_kind, '')) IN ('permission_failure', 'provider_auth_failure') THEN 0
- WHEN pending_clarify_count > 0 THEN 0
- WHEN state = 'stopped' AND later_returned_at IS NOT NULL THEN 0
- WHEN state = 'stopped' THEN 3
- WHEN trim(COALESCE(stall_state, '')) = 'stalled' THEN 3
- WHEN state IN ('starting', 'stopping') OR trim(COALESCE(json_extract(CASE WHEN json_valid(activity_json) THEN activity_json ELSE '{}' END, '$.turn_id'), '')) <> '' THEN 2
- WHEN state = 'active' AND ended_early_turn_id <> '' THEN 0
- WHEN state = 'active' AND last_settled_revision > last_seen_revision THEN 1
- ELSE 3 END), COALESCE(attention_changed_at, updated_at) DESC, id ASC);
+ ON sessions(archived_at, (CASE (CASE
+ WHEN blocker_ack_revision < blocker_revision AND stop_verification_failed = 1 AND state <> 'stopped' THEN 'needs-attention'
+ WHEN state = 'stopped' AND trim(COALESCE(failure_kind, ''))
+ NOT IN ('', 'cancellation') THEN (CASE WHEN failure_seen_at IS NULL THEN 'failed'
+ WHEN blocker_ack_revision < blocker_revision AND pending_credential_count > 0 THEN 'waiting-for-auth'
+ WHEN later_returned_at IS NOT NULL THEN 'needs-attention' ELSE 'stopped' END)
+ WHEN blocker_ack_revision < blocker_revision AND (pending_credential_count > 0 OR pending_permission_count > 0
+ OR trim(COALESCE(failure_kind, '')) IN ('permission_failure', 'provider_auth_failure')
+ OR (state <> 'stopped' AND json_extract(CASE WHEN json_valid(runtime_recovery_json)
+ THEN runtime_recovery_json END, '$.reason') = 'provider_auth')) THEN 'waiting-for-auth'
+ WHEN blocker_ack_revision < blocker_revision AND pending_clarify_count > 0 THEN 'waiting-for-input'
+ WHEN state = 'stopped' AND later_returned_at IS NOT NULL THEN 'needs-attention'
+ WHEN state = 'stopped' THEN 'stopped'
+ WHEN trim(COALESCE(stall_state, '')) = 'stalled' THEN 'hung'
+ WHEN state IN ('starting', 'stopping') OR trim(COALESCE(json_extract(
+ CASE WHEN json_valid(activity_json) THEN activity_json ELSE '{}' END, '$.turn_id'), '')) <> '' THEN 'running'
+ WHEN state = 'active' AND ended_early_turn_id <> '' THEN 'needs-attention'
+ WHEN state = 'active' AND last_settled_revision > last_seen_revision THEN 'done'
+ WHEN state = 'active' THEN 'idle'
+ ELSE 'unknown' END) WHEN 'needs-attention' THEN 0 WHEN 'waiting-for-auth' THEN 0 WHEN 'waiting-for-input' THEN 0 WHEN 'failed' THEN 0 WHEN 'done' THEN 1 WHEN 'running' THEN 2 ELSE 3 END), COALESCE(attention_changed_at, updated_at) DESC, id ASC);
 
 CREATE INDEX idx_sessions_profile_global_catalog_navigator
- ON sessions(profile_id, archived_at, (CASE
- WHEN stop_verification_failed = 1 AND state <> 'stopped' THEN 0
- WHEN state = 'stopped' AND trim(COALESCE(failure_kind, '')) NOT IN ('', 'cancellation')
- THEN (CASE WHEN failure_seen_at IS NULL OR pending_credential_count > 0 OR later_returned_at IS NOT NULL THEN 0 ELSE 3 END)
- WHEN pending_credential_count > 0 OR pending_permission_count > 0 OR trim(COALESCE(failure_kind, '')) IN ('permission_failure', 'provider_auth_failure') THEN 0
- WHEN pending_clarify_count > 0 THEN 0
- WHEN state = 'stopped' AND later_returned_at IS NOT NULL THEN 0
- WHEN state = 'stopped' THEN 3
- WHEN trim(COALESCE(stall_state, '')) = 'stalled' THEN 3
- WHEN state IN ('starting', 'stopping') OR trim(COALESCE(json_extract(CASE WHEN json_valid(activity_json) THEN activity_json ELSE '{}' END, '$.turn_id'), '')) <> '' THEN 2
- WHEN state = 'active' AND ended_early_turn_id <> '' THEN 0
- WHEN state = 'active' AND last_settled_revision > last_seen_revision THEN 1
- ELSE 3 END), COALESCE(attention_changed_at, updated_at) DESC, id ASC);
+ ON sessions(profile_id, archived_at, (CASE (CASE
+ WHEN blocker_ack_revision < blocker_revision AND stop_verification_failed = 1 AND state <> 'stopped' THEN 'needs-attention'
+ WHEN state = 'stopped' AND trim(COALESCE(failure_kind, ''))
+ NOT IN ('', 'cancellation') THEN (CASE WHEN failure_seen_at IS NULL THEN 'failed'
+ WHEN blocker_ack_revision < blocker_revision AND pending_credential_count > 0 THEN 'waiting-for-auth'
+ WHEN later_returned_at IS NOT NULL THEN 'needs-attention' ELSE 'stopped' END)
+ WHEN blocker_ack_revision < blocker_revision AND (pending_credential_count > 0 OR pending_permission_count > 0
+ OR trim(COALESCE(failure_kind, '')) IN ('permission_failure', 'provider_auth_failure')
+ OR (state <> 'stopped' AND json_extract(CASE WHEN json_valid(runtime_recovery_json)
+ THEN runtime_recovery_json END, '$.reason') = 'provider_auth')) THEN 'waiting-for-auth'
+ WHEN blocker_ack_revision < blocker_revision AND pending_clarify_count > 0 THEN 'waiting-for-input'
+ WHEN state = 'stopped' AND later_returned_at IS NOT NULL THEN 'needs-attention'
+ WHEN state = 'stopped' THEN 'stopped'
+ WHEN trim(COALESCE(stall_state, '')) = 'stalled' THEN 'hung'
+ WHEN state IN ('starting', 'stopping') OR trim(COALESCE(json_extract(
+ CASE WHEN json_valid(activity_json) THEN activity_json ELSE '{}' END, '$.turn_id'), '')) <> '' THEN 'running'
+ WHEN state = 'active' AND ended_early_turn_id <> '' THEN 'needs-attention'
+ WHEN state = 'active' AND last_settled_revision > last_seen_revision THEN 'done'
+ WHEN state = 'active' THEN 'idle'
+ ELSE 'unknown' END) WHEN 'needs-attention' THEN 0 WHEN 'waiting-for-auth' THEN 0 WHEN 'waiting-for-input' THEN 0 WHEN 'failed' THEN 0 WHEN 'done' THEN 1 WHEN 'running' THEN 2 ELSE 3 END), COALESCE(attention_changed_at, updated_at) DESC, id ASC);
 
 CREATE INDEX idx_sessions_workspace_catalog_navigator
- ON sessions(workspace_id, archived_at, (CASE
- WHEN stop_verification_failed = 1 AND state <> 'stopped' THEN 0
- WHEN state = 'stopped' AND trim(COALESCE(failure_kind, '')) NOT IN ('', 'cancellation')
- THEN (CASE WHEN failure_seen_at IS NULL OR pending_credential_count > 0 OR later_returned_at IS NOT NULL THEN 0 ELSE 3 END)
- WHEN pending_credential_count > 0 OR pending_permission_count > 0 OR trim(COALESCE(failure_kind, '')) IN ('permission_failure', 'provider_auth_failure') THEN 0
- WHEN pending_clarify_count > 0 THEN 0
- WHEN state = 'stopped' AND later_returned_at IS NOT NULL THEN 0
- WHEN state = 'stopped' THEN 3
- WHEN trim(COALESCE(stall_state, '')) = 'stalled' THEN 3
- WHEN state IN ('starting', 'stopping') OR trim(COALESCE(json_extract(CASE WHEN json_valid(activity_json) THEN activity_json ELSE '{}' END, '$.turn_id'), '')) <> '' THEN 2
- WHEN state = 'active' AND ended_early_turn_id <> '' THEN 0
- WHEN state = 'active' AND last_settled_revision > last_seen_revision THEN 1
- ELSE 3 END), COALESCE(attention_changed_at, updated_at) DESC, id ASC);
+ ON sessions(workspace_id, archived_at, (CASE (CASE
+ WHEN blocker_ack_revision < blocker_revision AND stop_verification_failed = 1 AND state <> 'stopped' THEN 'needs-attention'
+ WHEN state = 'stopped' AND trim(COALESCE(failure_kind, ''))
+ NOT IN ('', 'cancellation') THEN (CASE WHEN failure_seen_at IS NULL THEN 'failed'
+ WHEN blocker_ack_revision < blocker_revision AND pending_credential_count > 0 THEN 'waiting-for-auth'
+ WHEN later_returned_at IS NOT NULL THEN 'needs-attention' ELSE 'stopped' END)
+ WHEN blocker_ack_revision < blocker_revision AND (pending_credential_count > 0 OR pending_permission_count > 0
+ OR trim(COALESCE(failure_kind, '')) IN ('permission_failure', 'provider_auth_failure')
+ OR (state <> 'stopped' AND json_extract(CASE WHEN json_valid(runtime_recovery_json)
+ THEN runtime_recovery_json END, '$.reason') = 'provider_auth')) THEN 'waiting-for-auth'
+ WHEN blocker_ack_revision < blocker_revision AND pending_clarify_count > 0 THEN 'waiting-for-input'
+ WHEN state = 'stopped' AND later_returned_at IS NOT NULL THEN 'needs-attention'
+ WHEN state = 'stopped' THEN 'stopped'
+ WHEN trim(COALESCE(stall_state, '')) = 'stalled' THEN 'hung'
+ WHEN state IN ('starting', 'stopping') OR trim(COALESCE(json_extract(
+ CASE WHEN json_valid(activity_json) THEN activity_json ELSE '{}' END, '$.turn_id'), '')) <> '' THEN 'running'
+ WHEN state = 'active' AND ended_early_turn_id <> '' THEN 'needs-attention'
+ WHEN state = 'active' AND last_settled_revision > last_seen_revision THEN 'done'
+ WHEN state = 'active' THEN 'idle'
+ ELSE 'unknown' END) WHEN 'needs-attention' THEN 0 WHEN 'waiting-for-auth' THEN 0 WHEN 'waiting-for-input' THEN 0 WHEN 'failed' THEN 0 WHEN 'done' THEN 1 WHEN 'running' THEN 2 ELSE 3 END), COALESCE(attention_changed_at, updated_at) DESC, id ASC);
 
 CREATE INDEX idx_sessions_profile_workspace_catalog_navigator
- ON sessions(profile_id, workspace_id, archived_at, (CASE
- WHEN stop_verification_failed = 1 AND state <> 'stopped' THEN 0
- WHEN state = 'stopped' AND trim(COALESCE(failure_kind, '')) NOT IN ('', 'cancellation')
- THEN (CASE WHEN failure_seen_at IS NULL OR pending_credential_count > 0 OR later_returned_at IS NOT NULL THEN 0 ELSE 3 END)
- WHEN pending_credential_count > 0 OR pending_permission_count > 0 OR trim(COALESCE(failure_kind, '')) IN ('permission_failure', 'provider_auth_failure') THEN 0
- WHEN pending_clarify_count > 0 THEN 0
- WHEN state = 'stopped' AND later_returned_at IS NOT NULL THEN 0
- WHEN state = 'stopped' THEN 3
- WHEN trim(COALESCE(stall_state, '')) = 'stalled' THEN 3
- WHEN state IN ('starting', 'stopping') OR trim(COALESCE(json_extract(CASE WHEN json_valid(activity_json) THEN activity_json ELSE '{}' END, '$.turn_id'), '')) <> '' THEN 2
- WHEN state = 'active' AND ended_early_turn_id <> '' THEN 0
- WHEN state = 'active' AND last_settled_revision > last_seen_revision THEN 1
- ELSE 3 END), COALESCE(attention_changed_at, updated_at) DESC, id ASC);
+ ON sessions(profile_id, workspace_id, archived_at, (CASE (CASE
+ WHEN blocker_ack_revision < blocker_revision AND stop_verification_failed = 1 AND state <> 'stopped' THEN 'needs-attention'
+ WHEN state = 'stopped' AND trim(COALESCE(failure_kind, ''))
+ NOT IN ('', 'cancellation') THEN (CASE WHEN failure_seen_at IS NULL THEN 'failed'
+ WHEN blocker_ack_revision < blocker_revision AND pending_credential_count > 0 THEN 'waiting-for-auth'
+ WHEN later_returned_at IS NOT NULL THEN 'needs-attention' ELSE 'stopped' END)
+ WHEN blocker_ack_revision < blocker_revision AND (pending_credential_count > 0 OR pending_permission_count > 0
+ OR trim(COALESCE(failure_kind, '')) IN ('permission_failure', 'provider_auth_failure')
+ OR (state <> 'stopped' AND json_extract(CASE WHEN json_valid(runtime_recovery_json)
+ THEN runtime_recovery_json END, '$.reason') = 'provider_auth')) THEN 'waiting-for-auth'
+ WHEN blocker_ack_revision < blocker_revision AND pending_clarify_count > 0 THEN 'waiting-for-input'
+ WHEN state = 'stopped' AND later_returned_at IS NOT NULL THEN 'needs-attention'
+ WHEN state = 'stopped' THEN 'stopped'
+ WHEN trim(COALESCE(stall_state, '')) = 'stalled' THEN 'hung'
+ WHEN state IN ('starting', 'stopping') OR trim(COALESCE(json_extract(
+ CASE WHEN json_valid(activity_json) THEN activity_json ELSE '{}' END, '$.turn_id'), '')) <> '' THEN 'running'
+ WHEN state = 'active' AND ended_early_turn_id <> '' THEN 'needs-attention'
+ WHEN state = 'active' AND last_settled_revision > last_seen_revision THEN 'done'
+ WHEN state = 'active' THEN 'idle'
+ ELSE 'unknown' END) WHEN 'needs-attention' THEN 0 WHEN 'waiting-for-auth' THEN 0 WHEN 'waiting-for-input' THEN 0 WHEN 'failed' THEN 0 WHEN 'done' THEN 1 WHEN 'running' THEN 2 ELSE 3 END), COALESCE(attention_changed_at, updated_at) DESC, id ASC);
 
 CREATE INDEX idx_sessions_catalog_created
  ON sessions(workspace_id, archived_at, created_at DESC, id DESC);
@@ -520,3 +557,20 @@ CREATE TABLE usage_cost_repair_state (
     singleton INTEGER PRIMARY KEY CHECK (singleton = 1),
     pending INTEGER NOT NULL CHECK (pending IN (0, 1))
 );
+
+-- The initial revision keeps pre-migration blockers visible. Only a new occurrence advances it.
+CREATE TRIGGER trg_sessions_blocker_raised
+AFTER UPDATE OF pending_permission_count, pending_clarify_count, pending_credential_count,
+ stop_verification_failed, failure_kind, failure_summary, runtime_recovery_json ON sessions
+WHEN NEW.pending_permission_count > OLD.pending_permission_count
+ OR NEW.pending_clarify_count > OLD.pending_clarify_count
+ OR NEW.pending_credential_count > OLD.pending_credential_count
+ OR (NEW.stop_verification_failed = 1 AND OLD.stop_verification_failed = 0)
+ OR (NEW.state <> 'stopped' AND NEW.failure_kind IN ('permission_failure','provider_auth_failure')
+ AND (OLD.state = 'stopped' OR NEW.failure_kind IS NOT OLD.failure_kind OR NEW.failure_summary IS NOT OLD.failure_summary))
+ OR (json_extract(CASE WHEN json_valid(NEW.runtime_recovery_json) THEN NEW.runtime_recovery_json END,'$.reason') = 'provider_auth'
+ AND json_extract(NULLIF(NEW.runtime_recovery_json,''),'$.reason','$.generation','$.started_at')
+ IS NOT json_extract(CASE WHEN json_valid(OLD.runtime_recovery_json) THEN OLD.runtime_recovery_json END,'$.reason','$.generation','$.started_at'))
+BEGIN
+ UPDATE sessions SET blocker_revision = blocker_revision + 1 WHERE id = NEW.id;
+END;

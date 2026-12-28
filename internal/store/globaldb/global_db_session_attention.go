@@ -193,7 +193,7 @@ func getSessionAttention(
 ) (store.SessionAttention, error) {
 	var row sessionAttentionRow
 	err := exec.QueryRowContext(ctx, `SELECT pending_credential_count, pending_permission_count, pending_clarify_count,
-attention_revision, last_settled_revision, last_seen_revision, last_seen_at, attention_changed_at,
+blocker_revision, blocker_ack_revision, attention_revision, last_settled_revision, last_seen_revision, last_seen_at, attention_changed_at,
 ended_early_turn_id, failure_seen_at,
 CASE WHEN COALESCE(failure_kind, '') <> ''
  THEN json_array(failure_kind, failure_summary, crash_bundle_path, updated_at) ELSE '' END
@@ -201,7 +201,7 @@ FROM sessions WHERE id = ?`, sessionID).Scan(
 		&row.pendingCredentialCount,
 		&row.pendingPermissionCount,
 		&row.pendingClarifyCount,
-		&row.attentionRevision,
+		&row.blockerRevision, &row.blockerAckRevision, &row.attentionRevision,
 		&row.lastSettledRevision,
 		&row.lastSeenRevision,
 		&row.lastSeenAt,
@@ -220,17 +220,18 @@ FROM sessions WHERE id = ?`, sessionID).Scan(
 }
 
 type sessionAttentionRow struct {
-	failureIdentity        string
-	pendingCredentialCount int
-	pendingPermissionCount int
-	pendingClarifyCount    int
-	attentionRevision      int64
-	lastSettledRevision    int64
-	lastSeenRevision       int64
-	lastSeenAt             sql.NullString
-	attentionChangedAt     sql.NullString
-	endedEarlyTurnID       string
-	failureSeenAt          sql.NullString
+	failureIdentity                     string
+	pendingCredentialCount              int
+	pendingPermissionCount              int
+	pendingClarifyCount                 int
+	blockerRevision, blockerAckRevision int64
+	attentionRevision                   int64
+	lastSettledRevision                 int64
+	lastSeenRevision                    int64
+	lastSeenAt                          sql.NullString
+	attentionChangedAt                  sql.NullString
+	endedEarlyTurnID                    string
+	failureSeenAt                       sql.NullString
 }
 
 func (r sessionAttentionRow) toStore() (store.SessionAttention, error) {
@@ -239,10 +240,14 @@ func (r sessionAttentionRow) toStore() (store.SessionAttention, error) {
 		PendingCredentialCount: r.pendingCredentialCount,
 		PendingPermissionCount: r.pendingPermissionCount,
 		PendingClarifyCount:    r.pendingClarifyCount,
-		AttentionRevision:      r.attentionRevision,
-		LastSettledRevision:    r.lastSettledRevision,
-		LastSeenRevision:       r.lastSeenRevision,
-		EndedEarlyTurnID:       strings.TrimSpace(r.endedEarlyTurnID),
+		BlockerState: store.BlockerState{
+			BlockerRevision:    r.blockerRevision,
+			BlockerAckRevision: r.blockerAckRevision,
+		},
+		AttentionRevision:   r.attentionRevision,
+		LastSettledRevision: r.lastSettledRevision,
+		LastSeenRevision:    r.lastSeenRevision,
+		EndedEarlyTurnID:    strings.TrimSpace(r.endedEarlyTurnID),
 	}
 	var err error
 	result.LastSeenAt, err = parseNullableAttentionTime(r.lastSeenAt, "last seen")

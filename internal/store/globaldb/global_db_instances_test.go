@@ -7017,6 +7017,18 @@ func TestInstanceCatalogAttention(t *testing.T) {
 			exec(`INSERT INTO agent_instance_reports (id,instance_id,source_key,kind,payload,state,created_at)
 			VALUES ('new',?,'new','failure','{}','delivered',?)`, main.ID, store.FormatTimestamp(at.Add(time.Second)))
 			check(0, 0, 1)
+			exec("UPDATE agent_skill_reviews SET state='pending' WHERE digest='next'")
+			if _, err := repo.MarkMainSeen(ctx, main.ID, at.Add(2*time.Second)); err != nil {
+				t.Fatal(err)
+			}
+			rows, err := repo.InstanceCatalog(ctx, []string{main.ID}, true)
+			if err != nil || len(rows) != 1 || rows[0].Signal.Column == store.SessionBoardNeedsYou ||
+				rows[0].Summary.PendingSkillReviewsCount != 1 {
+				t.Fatalf("main receipt must preserve pending work: %+v, %v", rows, err)
+			}
+			exec(`INSERT INTO agent_instance_reports (id,instance_id,source_key,kind,payload,state,created_at)
+   VALUES ('again',?,'again','failure','{}','delivered',?)`, main.ID, store.FormatTimestamp(at.Add(3*time.Second)))
+			check(0, 1, 1)
 		},
 	)
 }
