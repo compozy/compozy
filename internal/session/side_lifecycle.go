@@ -69,19 +69,24 @@ func (m *Manager) stopWithDelegates(ctx context.Context, id string, cause StopCa
 	if err != nil {
 		return accepted, err
 	}
+	return accepted, m.stopOwnedDelegates(ctx, id, cause)
+}
+
+// stopOwnedDelegates waits for the delegates that a stopped session and its sides own.
+func (m *Manager) stopOwnedDelegates(ctx context.Context, id string, cause StopCause) error {
 	service, ok := m.subagentService().(*subagentService)
 	if !ok {
-		return accepted, nil
+		return nil
 	}
 	owners, err := m.ownedSideIDs(ctx, id)
 	if err != nil {
-		return accepted, err
+		return err
 	}
 	ctx = withStopActor(ctx, m.stopActorForRequest(ctx, cause))
 	for _, owner := range append(owners, id) {
 		err = errors.Join(err, service.stopDelegateTree(ctx, owner))
 	}
-	return accepted, err
+	return err
 }
 
 func (m *Manager) ownedSideIDs(ctx context.Context, sourceID string) ([]string, error) {
