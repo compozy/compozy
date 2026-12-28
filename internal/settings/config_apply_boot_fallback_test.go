@@ -1,6 +1,7 @@
 package settings
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"os"
@@ -393,7 +394,7 @@ func TestRecoveredProfileRejectsDisablingItsDefaultProvider(t *testing.T) {
 		if err != nil {
 			t.Fatalf("ReadFile(global config) error = %v", err)
 		}
-		if string(after) != string(before) {
+		if !bytes.Equal(after, before) {
 			t.Fatalf("global config changed after rejected disable:\n%s\nwant:\n%s", after, before)
 		}
 	})
