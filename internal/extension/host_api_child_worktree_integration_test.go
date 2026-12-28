@@ -492,6 +492,159 @@ func TestHostAPIIntegrationChildWorktreeProvisioning(t *testing.T) {
 		}
 	})
 
+	t.Run("Should bind the current branch and replay without a checkout [IT-001]", func(t *testing.T) {
+		t.Parallel()
+		trees := &childHostTestTrees{}
+		env := newChildHostAPITestEnv(t, trees)
+		WithHostAPIWorktrees(trees.service, env.registry)(env.handler)
+		ctx := t.Context()
+		params := childHostWorktreeParams(t, env, childHostTestParent(t, env, store.DefaultProfileID))
+		first := mustCreateHostTestChild(t, env, ctx, params)
+		if first.Worktree == nil {
+			t.Fatal("missing first checkout")
+		}
+		path := first.Worktree.Path
+		trees.git(t, "-C", path, "switch", "-c", "topic")
+		note := filepath.Join(path, "note.txt")
+		if err := os.WriteFile(note, []byte("keep"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		params.WorktreeID, params.Worktree = first.Worktree.ID, nil
+		_, err := callChildHost(t, env, ctx, childTestExtension, "sessions/children/create", params)
+		assertChildHostCode(t, err, "annotation_conflict")
+		params.Annotation.Name = "member#1"
+		second := mustCreateHostTestChild(t, env, ctx, params)
+		want := *first.Worktree
+		want.Branch = "topic"
+		if !second.Created || second.SessionID == first.SessionID || second.Worktree == nil || *second.Worktree != want {
+			t.Fatalf("bound child = %+v, checkout = %+v", second, second.Worktree)
+		}
+		info, err := env.sessions.Status(ctx, second.SessionID)
+		if err != nil || info.WorktreeID != want.ID {
+			t.Fatalf("child binding = %+v, %v", info, err)
+		}
+		record, err := trees.service.Get(ctx, env.workspaceID, want.ID)
+		if err != nil || record.Branch != first.Worktree.Branch {
+			t.Fatalf("original branch record = %+v, %v", record, err)
+		}
+		trees.git(t, "-C", path, "switch", "--detach")
+		detached := params
+		detached.Annotation.Name = "member#2"
+		third := mustCreateHostTestChild(t, env, ctx, detached)
+		if third.Worktree == nil || third.Worktree.Path != path || third.Worktree.Branch != "" {
+			t.Fatalf("detached checkout = %+v", third.Worktree)
+		}
+		if data, err := os.ReadFile(note); err != nil || string(data) != "keep" {
+			t.Fatalf("local note = %q, %v", data, err)
+		}
+		if err := os.Rename(path, path+"-away"); err != nil {
+			t.Fatal(err)
+		}
+		replay := mustCreateHostTestChild(t, env, ctx, params)
+		if replay.Created || replay.SessionID != second.SessionID || replay.Worktree == nil || *replay.Worktree != want {
+			t.Fatalf("replayed child = %+v, checkout = %+v", replay, replay.Worktree)
+		}
+		params.WorktreeID = "wt-other"
+		_, err = callChildHost(t, env, ctx, childTestExtension, "sessions/children/create", params)
+		assertChildHostCode(t, err, "annotation_conflict")
+	})
+
+	for _, tc := range []struct {
+		name   string
+		reason error
+	}{
+		{name: "another extension"},
+		{name: "another profile"},
+		{name: "another workspace"},
+		{name: "manual checkout"},
+		{name: "unknown ID"},
+		{name: "name instead of ID"},
+		{name: "own legacy receipt"},
+		{name: "foreign legacy receipt"},
+		{name: "missing directory", reason: worktree.ErrMissing},
+		{name: "removing checkout", reason: worktree.ErrOperationInProgress},
+		{name: "busy repository", reason: worktree.ErrOperationInProgress},
+		{name: "foreign repository", reason: worktree.ErrAdoptionForeignRepo},
+		{name: "different Git directory", reason: worktree.ErrAdoptionForeignRepo},
+		{name: "redirected checkout", reason: worktree.ErrSafetyCheckFailed},
+		{name: "both checkout fields"},
+	} {
+		t.Run("Should enforce checkout access for "+tc.name+" [IT-002]", func(t *testing.T) {
+			t.Parallel()
+			trees := &childHostTestTrees{locks: worktree.NewRepositoryLocks(0)}
+			env := newChildHostAPITestEnv(t, trees)
+			WithHostAPIWorktrees(trees.service, env.registry)(env.handler)
+			ctx := t.Context()
+			params := childHostWorktreeParams(t, env, childHostTestParent(t, env, store.DefaultProfileID))
+			item := trees.bindingCandidate(t, env, tc.name)
+			params.WorktreeID = item.ID
+			if tc.name != "both checkout fields" {
+				params.Worktree = nil
+			}
+			switch tc.name {
+			case "unknown ID":
+				params.WorktreeID = "wt-unknown"
+			case "name instead of ID":
+				params.WorktreeID = item.Name
+			case "own legacy receipt":
+				result := mustCreateHostTestChild(t, env, ctx, params)
+				if !result.Created || result.Worktree == nil || result.Worktree.ID != item.ID {
+					t.Fatalf("legacy checkout = %+v", result.Worktree)
+				}
+				return
+			}
+			result, err := callChildHost(t, env, ctx, childTestExtension, "sessions/children/create", params)
+			if result != nil || len(childHostTestRows(t, env)) != 0 {
+				t.Fatalf("refused binding returned data or created a child: %+v", result)
+			}
+			switch {
+			case tc.name == "both checkout fields":
+				assertRPCErrorCode(t, err, HostAPIInvalidParamsCode)
+			case tc.reason != nil:
+				assertPromptHostError(t, err, HostAPIUnavailableCode, "checkout_unavailable")
+				if got := decodeRPCData(t, err)["reason"]; got != tc.reason.Error() {
+					t.Fatalf("checkout reason = %v, want %v", got, tc.reason)
+				}
+			default:
+				assertPromptHostError(t, err, HostAPINotFoundCode, "worktree_not_found")
+				for key, value := range decodeRPCData(t, err) {
+					if value != "worktree_not_found" {
+						t.Fatalf("unexpected refusal field %s = %v", key, value)
+					}
+				}
+			}
+		})
+	}
+
+	t.Run("Should preserve a bound checkout after failed acceptance [IT-003]", func(t *testing.T) {
+		t.Parallel()
+		trees := &childHostTestTrees{}
+		env := newChildHostAPITestEnv(t, trees)
+		WithHostAPIWorktrees(trees.service, env.registry)(env.handler)
+		params := childHostTestParams(t, env, childHostTestParent(t, env, store.DefaultProfileID))
+		item := trees.bindingCandidate(t, env, "ready")
+		params.WorktreeID = item.ID
+		note := filepath.Join(item.Path, "note.txt")
+		if err := os.WriteFile(note, []byte("keep"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		failure := errors.New("injected child accept failure")
+		env.handler.sessions = childTestFailingAccept{Manager: env.sessions, err: failure}
+		_, err := callChildHost(t, env, t.Context(), childTestExtension, "sessions/children/create", params)
+		if !errors.Is(err, failure) || errors.Is(err, worktree.ErrDirtyRequiresForce) ||
+			len(childHostTestRows(t, env)) != 0 {
+			t.Fatalf("expected only the acceptance failure, got %v", err)
+		}
+		stored, err := trees.service.Get(t.Context(), env.workspaceID, item.ID)
+		if err != nil || stored.State != worktree.StateReady || stored.Path != item.Path ||
+			trees.git(t, "-C", item.Path, "branch", "--show-current") != item.Branch {
+			t.Fatalf("retained checkout = %+v, %v", stored, err)
+		}
+		if data, err := os.ReadFile(note); err != nil || string(data) != "keep" {
+			t.Fatalf("retained note = %q, %v", data, err)
+		}
+	})
+
 	t.Run("Should refuse unavailable runtime before creating any artifacts", func(t *testing.T) {
 		t.Parallel()
 		trees := &childHostTestTrees{}
@@ -634,6 +787,7 @@ func assertAbandonedChildCleanup(
 }
 
 type childHostTestTrees struct {
+	locks     *worktree.RepositoryLocks
 	service   *worktree.Service
 	runner    *worktree.RealGitRunner
 	workspace worktree.Workspace
@@ -668,8 +822,71 @@ func (f *childHostTestTrees) initialize(t *testing.T, env *hostAPITestEnv) {
 		"commit", "--allow-empty", "-m", "feature")
 	f.service = worktree.NewService(env.registry.Worktrees, f.runner, worktree.WithWorkspaceResolver(f),
 		worktree.WithConfig(compozyconfig.DefaultWorktreesConfig(), root),
-		worktree.WithSessionGuard(hostWorktreeGuard{env: env}))
+		worktree.WithRepositoryLocks(f.locks), worktree.WithSessionGuard(hostWorktreeGuard{env: env}))
 	t.Cleanup(f.service.Close)
+}
+
+func (f *childHostTestTrees) bindingCandidate(t *testing.T, env *hostAPITestEnv, scenario string) *worktree.Worktree {
+	t.Helper()
+	ctx := t.Context()
+	opts := worktree.CreateOptions{
+		Name: "candidate", BaseRef: "HEAD", ProfileID: store.DefaultProfileID, ExtensionOwner: childTestExtension,
+	}
+	switch scenario {
+	case "another extension":
+		opts.ExtensionOwner = "other-provider"
+	case "another profile":
+		opts.ProfileID = env.marketingID
+	case "another workspace":
+		f.workspace.ID = env.addForeignWorkspace(t).ID
+	case "manual checkout", "own legacy receipt", "foreign legacy receipt":
+		opts.ExtensionOwner = ""
+	}
+	item, err := f.service.Create(ctx, f.workspace.ID, opts)
+	if err != nil {
+		t.Fatal(err)
+	}
+	switch scenario {
+	case "own legacy receipt", "foreign legacy receipt":
+		owner := childTestExtension
+		if scenario == "foreign legacy receipt" {
+			owner = "other-provider"
+		}
+		if err := env.registry.RegisterSession(ctx, &store.SessionInfo{
+			ID: "legacy-child", ProfileID: item.ProfileID, WorkspaceID: item.WorkspaceID, WorktreeID: item.ID,
+			State: string(session.StateStopped), SessionType: string(session.SessionTypeUser), AgentName: "coder",
+			RuntimeStatus: store.SessionRuntimeUnbound, InitiatorKind: "extension", InitiatorID: owner,
+			Annotation:       &store.SessionAnnotation{Namespace: owner, Key: "old", Kind: "member", Name: "previous"},
+			AnnotationIntent: fmt.Sprintf(`{"intent":{"worktree_id":%q,"worktree_name":%q}}`, item.ID, item.Name),
+		}); err != nil {
+			t.Fatal(err)
+		}
+	case "busy repository":
+		release, err := f.locks.Acquire(ctx, filepath.Join(f.workspace.Root, ".git"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(release)
+	case "removing checkout":
+		changed, err := env.registry.Worktrees.CompareAndSwapState(
+			ctx, item.WorkspaceID, item.ID, worktree.StateReady, worktree.StateRemoving, time.Now().UTC(),
+		)
+		if err != nil || !changed {
+			t.Fatalf("mark checkout as removing = %t, %v", changed, err)
+		}
+	case "missing directory", "foreign repository", "different Git directory":
+		f.git(t, "worktree", "move", item.Path, item.Path+"-away")
+		if scenario == "foreign repository" {
+			f.git(t, "init", "-b", "main", item.Path)
+		}
+		if scenario == "different Git directory" {
+			f.git(t, "worktree", "add", "--detach", item.Path, "HEAD")
+		}
+	case "redirected checkout":
+		f.git(t, "config", "extensions.worktreeConfig", "true")
+		f.git(t, "-C", item.Path, "config", "--worktree", "core.worktree", f.workspace.Root)
+	}
+	return item
 }
 
 func (f *childHostTestTrees) interruptedChild(

@@ -28,6 +28,18 @@ qa_status: pending
    including the archived child, and that `complete` is false. Compare the reported
    child's row with `sessions/usage` for that session.
 
+## Use an existing child checkout
+
+1. In the first child's checkout, change the branch to `topic`. Save a file without a commit.
+2. Call `sessions/children/create` with a new annotation name and the first checkout's `worktree_id`. Omit `worktree`.
+3. Verify a new session ID, the original path and base commit, branch `topic`, and the file contents.
+4. Detach HEAD. Repeat the same request. Verify the same session ID, branch `topic`, and `created: false`.
+5. Use another annotation name. Verify an empty branch and the same file contents.
+6. Send both `worktree` and `worktree_id`. Expect invalid parameters.
+7. Try a manual checkout and another extension's ID. Expect `worktree_not_found` without checkout details.
+8. Move the test checkout directory temporarily. Use a new annotation name. Expect `checkout_unavailable` with `data.reason`.
+9. Return the directory to its original path. Verify the local file and detached HEAD.
+
 ## Retry an interrupted child checkout
 
 1. Interrupt a child checkout after the daemon reserves its ID. Record the first base commit.

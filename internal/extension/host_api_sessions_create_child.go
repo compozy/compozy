@@ -78,6 +78,15 @@ func normalizeChildCreateParams(params *extensioncontract.SessionsChildCreatePar
 	if params.Agent == "" {
 		return errors.New("agent is required")
 	}
+	if params.WorktreeID != "" {
+		if params.Worktree != nil {
+			return errors.New("specify either worktree or worktree_id")
+		}
+		params.WorktreeID = strings.TrimSpace(params.WorktreeID)
+		if params.WorktreeID == "" {
+			return errors.New("worktree_id cannot be blank")
+		}
+	}
 	if params.Worktree == nil {
 		return nil
 	}
@@ -94,7 +103,7 @@ func (h *HostAPIHandler) createOrReplayChild(
 	ctx context.Context, params *extensioncontract.SessionsChildCreateParams,
 	parent *session.Info, annotation *store.SessionAnnotation,
 ) (any, error) {
-	intent := childCreationIntent{ParentID: parent.ID, Agent: params.Agent}
+	intent := childCreationIntent{ParentID: parent.ID, Agent: params.Agent, WorktreeID: params.WorktreeID}
 	if params.Worktree != nil {
 		intent.WorktreeID, intent.WorktreeName = params.Worktree.ID, params.Worktree.Name
 	}
@@ -167,7 +176,7 @@ func (h *HostAPIHandler) acceptChild(
 	annotation *store.SessionAnnotation, intent childCreationIntent, opts *session.CreateOpts,
 	manager hostAPISessionAcceptanceManager,
 ) (_ any, err error) {
-	result, checkout, undo, err := h.prepareChildCheckout(ctx, parent, params.Worktree)
+	result, checkout, undo, err := h.prepareChildCheckout(ctx, parent, params)
 	if err != nil {
 		return nil, err
 	}
@@ -203,29 +212,34 @@ func (h *HostAPIHandler) acceptChild(
 }
 
 func (h *HostAPIHandler) prepareChildCheckout(
-	ctx context.Context, parent *session.Info, request *extensioncontract.SessionChildWorktree,
+	ctx context.Context, parent *session.Info, params *extensioncontract.SessionsChildCreateParams,
 ) (result extensioncontract.SessionsChildCreateResult, checkout *worktree.Worktree, created bool, err error) {
 	result.ParentSessionID = parent.ID
 	path := parent.Workspace
-	if request == nil && parent.WorktreeID == "" {
+	if params.Worktree == nil && params.WorktreeID == "" && parent.WorktreeID == "" {
 		return result, nil, false, nil
 	}
 	if h.children.worktrees == nil {
 		return result, nil, false, unavailableRPCError(errors.New("worktree service is not configured"))
 	}
-	if parent.WorktreeID != "" {
+	if params.WorktreeID != "" {
+		checkout, err = h.bindChildCheckout(ctx, parent.WorkspaceID, params.WorktreeID)
+		if err != nil {
+			return result, nil, false, err
+		}
+	} else if parent.WorktreeID != "" {
 		checkout, err = h.children.worktrees.Get(ctx, parent.WorkspaceID, parent.WorktreeID)
 		if err != nil {
 			return result, nil, false, err
 		}
 		path = checkout.Path
 	}
-	if request != nil {
+	if params.Worktree != nil {
 		checkout, created, result.UncommittedInCaller, err = h.provisionChildCheckout(
 			ctx,
 			parent.WorkspaceID,
 			path,
-			request,
+			params.Worktree,
 		)
 		if err != nil {
 			return result, nil, false, err
@@ -235,6 +249,41 @@ func (h *HostAPIHandler) prepareChildCheckout(
 		ID: checkout.ID, Path: checkout.Path, Branch: checkout.Branch, BaseCommit: checkout.CreatedHead,
 	}
 	return result, checkout, created, nil
+}
+
+func (h *HostAPIHandler) bindChildCheckout(ctx context.Context, workspaceID, id string) (*worktree.Worktree, error) {
+	owned, err := h.requireOwnedWorktree(ctx, workspaceID, id)
+	if err != nil {
+		return nil, err
+	}
+	checkout, err := h.children.worktrees.BindChild(ctx, workspaceID, id)
+	if err == nil {
+		// A row can change while the caller waits for the repository lock.
+		if checkout.ProfileID != owned.ProfileID || checkout.ExtensionOwner != owned.ExtensionOwner ||
+			!checkout.CreatedAt.Equal(owned.CreatedAt) {
+			return nil, worktreeRPCError(worktree.ErrNotFound)
+		}
+		return checkout, nil
+	}
+	if ctx.Err() != nil {
+		return nil, ctx.Err()
+	}
+	if errors.Is(err, worktree.ErrNotFound) {
+		return nil, worktreeRPCError(err)
+	}
+	reason := worktree.ErrSafetyCheckFailed
+	for _, refusal := range []error{
+		worktree.ErrMissing, worktree.ErrNotReady, worktree.ErrOperationInProgress,
+		worktree.ErrAdoptionForeignRepo, worktree.ErrStatusUnreadable,
+	} {
+		if errors.Is(err, refusal) {
+			reason = refusal
+			break
+		}
+	}
+	return nil, hostAPIStatusRPCError(HostAPIUnavailableCode, "The checkout is unavailable", map[string]string{
+		hostAPIErrorCodeKey: "checkout_unavailable", "reason": reason.Error(),
+	})
 }
 
 func (h *HostAPIHandler) provisionChildCheckout(

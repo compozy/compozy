@@ -3,13 +3,15 @@ package contract
 import apicontract "github.com/compozy/compozy/internal/api/contract"
 
 type SessionsChildCreateParams struct {
-	InvocationID  string                                     `json:"invocation_id"`
-	Agent         string                                     `json:"agent"`
-	Name          string                                     `json:"name,omitempty"`
-	Runtime       *apicontract.PromptRuntimeSelectionPayload `json:"runtime,omitempty"`
-	Worktree      *SessionChildWorktree                      `json:"worktree,omitempty"`
-	Annotation    apicontract.SessionAnnotationPayload       `json:"annotation"`
-	GrantOwnTools bool                                       `json:"grant_own_tools,omitempty"`
+	InvocationID string                                     `json:"invocation_id"`
+	Agent        string                                     `json:"agent"`
+	Name         string                                     `json:"name,omitempty"`
+	Runtime      *apicontract.PromptRuntimeSelectionPayload `json:"runtime,omitempty"`
+	Worktree     *SessionChildWorktree                      `json:"worktree,omitempty"`
+	// WorktreeID binds the child to a checkout that this extension created. It excludes Worktree.
+	WorktreeID    string                               `json:"worktree_id,omitempty"`
+	Annotation    apicontract.SessionAnnotationPayload `json:"annotation"`
+	GrantOwnTools bool                                 `json:"grant_own_tools,omitempty"`
 }
 
 type SessionChildWorktree struct {

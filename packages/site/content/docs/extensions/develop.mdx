@@ -512,7 +512,20 @@ extension name as its namespace. Optional fields include `name` and a `runtime` 
 host validates explicit runtime selections before preparing a checkout. The child is a user
 session linked to the invocation's session by provenance.
 
-Omit `worktree` to share the parent's checkout. To create a separate checkout, supply
+Omit both `worktree` and `worktree_id` to share the parent's checkout.
+
+To use an existing checkout, pass only `worktree_id` and give the new child a different annotation name.
+The checkout must be ready. The same ownership rules apply as for `worktrees/get`.
+Your extension must have created the checkout in the same workspace and profile.
+For older checkouts without a recorded owner, the host checks the child creation receipt.
+The response gives the current branch, or an empty string for a detached HEAD.
+The host preserves the checkout and local changes even if session acceptance fails.
+
+An unknown or unauthorized ID returns `worktree_not_found`.
+A missing, busy, or replaced checkout returns `checkout_unavailable` with a reason in `data.reason`.
+The host rejects requests that contain both fields.
+
+To create a separate checkout, supply
 `worktree: { id, name, branch, base }` with an ID you can reuse on retry. Set `base` to
 `"caller_head"` to start at the parent's current commit, including a detached HEAD, or pass
 a Git ref. The response contains the worktree ID, path, branch, base commit, and the count of
@@ -535,8 +548,9 @@ If Git stops with `locked initializing` and local changes, the child reservation
 [Preserve the files and inspect the checkout](/docs/worktrees/create-and-adopt#recover-a-partial-child-checkout) before you retry.
 
 After session acceptance, retry with the same annotation namespace, key and name.
-Keep the same parent, agent, worktree ID and worktree name. The host returns the original receipt with `created: false`. A different
-intent for the same tuple returns `annotation_conflict`. The host returns `invocation_not_found`
+Keep the same parent, agent, worktree ID and worktree name, if supplied.
+The host returns the original receipt with `created: false` without another checkout check.
+A different intent for the same tuple returns `annotation_conflict`. The host returns `invocation_not_found`
 for an unknown, finished, or foreign invocation, `parent_required` for a sessionless invocation,
 and `parent_policy_restricted` if the parent has an enforced session policy, spawn budget, or
 instance ceiling. An invalid explicit runtime returns `runtime_unavailable`.

@@ -29,6 +29,7 @@ type SessionsChildCreateParams struct {
 	Name          string                         `json:"name,omitempty"`
 	Runtime       *PromptRuntimeSelectionPayload `json:"runtime,omitempty"`
 	Worktree      *SessionChildWorktree          `json:"worktree,omitempty"`
+	WorktreeID    string                         `json:"worktree_id,omitempty"`
 	Annotation    SessionAnnotationPayload       `json:"annotation"`
 	GrantOwnTools bool                           `json:"grant_own_tools,omitempty"`
 }

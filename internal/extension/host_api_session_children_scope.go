@@ -26,6 +26,7 @@ type hostAPIChildSessionManager interface {
 
 type hostAPIChildWorktrees interface {
 	Get(context.Context, string, string) (*worktree.Worktree, error)
+	BindChild(context.Context, string, string) (*worktree.Worktree, error)
 	ChildCheckoutBase(context.Context, string, string) (string, int, error)
 	CreateOrAdoptChild(context.Context, string, worktree.CreateOptions) (*worktree.Worktree, bool, error)
 	UndoChildCreation(context.Context, *worktree.Worktree) error
