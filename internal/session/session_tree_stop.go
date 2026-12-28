@@ -186,6 +186,15 @@ func deleteStopLevels(rows []store.SessionInfo, seen map[string]bool) [][]string
 
 // RequestStopDescendants also works when the root already stopped. Its receipt covers only the root.
 func (m *Manager) RequestStopDescendants(ctx context.Context, workspaceID, rootID string) {
+	// An explicit tree stop can join a shutdown through the root request.
+	// A later request against an already stopped root still owns its tree.
+	m.mu.RLock()
+	run := m.stopRuns[rootID]
+	shuttingDown := run != nil && signalClosed(run.ready) && !signalClosed(run.done) && run.cause == CauseShutdown
+	m.mu.RUnlock()
+	if shuttingDown {
+		return
+	}
 	m.startTrackedPromptTask(func() {
 		ctx := context.WithoutCancel(ctx)
 		if err := m.stopLiveDescendants(ctx, workspaceID, rootID); err != nil {

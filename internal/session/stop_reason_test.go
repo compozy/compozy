@@ -605,15 +605,17 @@ func TestStopSubagentSettlementFence(t *testing.T) {
 
 	t.Run("Should preserve delegates when an operator joins a shutdown", func(t *testing.T) {
 		t.Parallel()
-		h := newHarness(t)
-		parent := createSession(t, h)
+		h := newReparentHarness(t)
+		parent := h.create(t, "")
+		child := h.create(t, parent.ID)
 		spy := &subagentChildSettledSpy{}
 		h.manager.SetSubagentService(spy)
 		entered, release := make(chan struct{}), make(chan struct{})
 		unblock := sync.OnceFunc(func() { close(release) })
 		defer unblock()
+		announce := sync.OnceFunc(func() { close(entered) })
 		h.driver.cancelWithContextHook = func(ctx context.Context, proc *fakeProcess) error {
-			close(entered)
+			announce()
 			select {
 			case <-release:
 				proc.exit()
@@ -635,9 +637,13 @@ func TestStopSubagentSettlementFence(t *testing.T) {
 		if err := h.manager.RequestStop(ctx, parent.ID, CauseUserRequested); err != nil {
 			t.Fatal(err)
 		}
+		h.manager.RequestStopDescendants(ctx, h.workspaceID, parent.ID)
 		unblock()
 		if err := h.manager.WaitForPromptDrains(ctx); err != nil {
 			t.Fatal(err)
+		}
+		if child.currentState() != StateActive {
+			t.Fatal("a joined shutdown stopped an independent descendant")
 		}
 		if got := spy.cascades.Load(); got != 0 || parent.Info().StopCause != CauseShutdown {
 			t.Fatalf("joined shutdown: cascades = %d, cause = %v", got, parent.Info().StopCause)
