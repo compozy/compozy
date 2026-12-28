@@ -403,6 +403,9 @@ A session label classifies a top-level session thread within one owning profile 
 | Ready                   | A live member with no running turn. Agent text says `standing by`                               |
 | Left the swarm          | A member that permanently left. The action and agent text say `retire`                          |
 | Closed without a report | The task of a member that left before it reported                                               |
+| Restarts                | How many times the member got a new session. The action exists only in agent text, as `restart` |
+| Restarting              | The status text of a member while its restart is not finished                                   |
+| Earlier sessions        | The archived sessions that a member used before a restart                                       |
 | Capture                 | An image attached to a message                                                                  |
 
 ### Session List Organization Terms
