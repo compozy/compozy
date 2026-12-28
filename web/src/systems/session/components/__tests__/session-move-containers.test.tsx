@@ -501,6 +501,66 @@ describe("Recovering from move refusals", () => {
     expect(deletions[0]?.searchParams.get("profile")).toBe(source.profile_name);
     expect(startSessionMove).not.toHaveBeenCalled();
   });
+
+  it("Should retry verification instead of removing an unverified non-orphan child", async () => {
+    const user = userEvent.setup();
+    const stops: URL[] = [];
+    const deletions: URL[] = [];
+    const child = {
+      ...source,
+      id: "sess-spawn",
+      name: "Build",
+      type: "spawned",
+      state: "stopping",
+      attention: "stop_verification_failed",
+    };
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (request: Request) => {
+        const url = new URL(request.url);
+        if (url.pathname.endsWith("/descendants")) {
+          return Response.json({
+            sessions: [{ ...child, state: stops.length ? "stopped" : child.state }],
+          });
+        }
+        if (url.pathname.endsWith("/sides")) return Response.json({ sides: [] });
+        if (url.pathname.endsWith("/subagents")) return Response.json({ subagents: [] });
+        if (request.method === "POST" && url.pathname.endsWith("/stop")) {
+          stops.push(url);
+          return Response.json({ verified: true, state: "stopped" });
+        }
+        if (request.method === "DELETE") {
+          deletions.push(url);
+          return new Response(null, { status: 204 });
+        }
+        throw new Error("offline in this suite");
+      })
+    );
+    answerPreflight(() =>
+      stops.length
+        ? preflight([devbox(PERSONAL)])
+        : {
+            ...preflight([]),
+            eligible: false,
+            refusal: { code: "move_live_descendants", message: "Stop child sessions." },
+          }
+    );
+    render(
+      <SessionMoveToComputerHost>
+        <MoveHostLauncher />
+      </SessionMoveToComputerHost>,
+      { wrapper: providers(newQueryClient()) }
+    );
+    await user.click(screen.getByRole("button", { name: "Open move" }));
+    await user.click(await screen.findByRole("button", { name: "Stop session" }));
+    await user.click(screen.getByRole("button", { name: "Confirm stop" }));
+    expect(await screen.findByRole("button", { name: "Move to devbox" })).toBeEnabled();
+    expect(stops.map(url => url.pathname)).toEqual([
+      `/api/workspaces/${source.workspace_id}/sessions/${child.id}/stop`,
+    ]);
+    expect(deletions).toHaveLength(0);
+    expect(startSessionMove).not.toHaveBeenCalled();
+  });
 });
 
 describe("Link this computer from the move dialog", () => {
