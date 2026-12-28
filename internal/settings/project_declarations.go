@@ -34,6 +34,17 @@ const projectHookPublicationMessage = "CompozyOS saved the approval but could no
 // ErrProjectHookPublication indicates that the grant was saved before publication failed.
 var ErrProjectHookPublication = errors.New("project hook approval saved without confirmation of publication")
 
+type projectHookPublicationWaitKey struct{}
+
+// CompleteProjectHookPublication runs a publication step after a collection apply releases its settings lock.
+func CompleteProjectHookPublication(ctx context.Context, finish func() error) error {
+	if pending, ok := ctx.Value(projectHookPublicationWaitKey{}).(*[]func() error); ok {
+		*pending = append(*pending, finish)
+		return nil
+	}
+	return finish()
+}
+
 type ProjectDeclarationError struct{ Code, Message string }
 
 func (e *ProjectDeclarationError) Error() string { return e.Message }
@@ -318,7 +329,13 @@ func (s *service) recordProjectConfigWrite(ctx context.Context, result *Mutation
 			failure := reportProjectHookPublicationFailure(ctx, item.ID, err)
 			code, message = failure.Code, failure.Message
 		}
-		result.WarningCodes = append(make([]string, len(result.Warnings)), code)
-		result.Warnings = append(result.Warnings, message)
+		result.WarningCodes, result.Warnings = appendProjectWarning(result.WarningCodes, result.Warnings, code, message)
 	}
+}
+
+func appendProjectWarning(codes, warnings []string, code, message string) ([]string, []string) {
+	aligned := make([]string, len(warnings)+1)
+	copy(aligned, codes)
+	aligned[len(warnings)] = code
+	return aligned, append(warnings, message)
 }

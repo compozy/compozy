@@ -114829,7 +114829,7 @@
                 }
               }
             },
-            "description": "The declaration changed"
+            "description": "The declaration changed, or CompozyOS could not remove the hook. The hook can still run"
           },
           "500": {
             "content": {

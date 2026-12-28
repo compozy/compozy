@@ -42410,7 +42410,7 @@ export type RevokeProjectDeclarationErrors = {
    */
   404: ErrorPayload;
   /**
-   * The declaration changed
+   * The declaration changed, or CompozyOS could not remove the hook. The hook can still run
    */
   409: ErrorPayload;
   /**

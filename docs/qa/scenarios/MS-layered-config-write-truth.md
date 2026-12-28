@@ -98,7 +98,7 @@ Set `http.enabled` to `true` and restart. Verify the configured HTTP port and th
 14. Change a different declaration in the same file. Verify that the first approval remains effective after another upgrade.
 15. Repeat with a project profile and another clone. Verify that approvals stay local to the reviewed scope.
 16. Open the original root through a symbolic link. Verify that its approvals still apply.
-17. Approve a skill hook outside `.compozy`. Change its command. Confirm that the hook stops.
+17. Approve a new skill hook outside `.compozy`. Trigger its first event. Verify that the hook runs. Change its command. Verify that the hook stops.
 18. Set a stricter agent permission. Verify that the agent keeps the stricter level.
 19. Declare fallback commands and test environment references on agent and role routes. Confirm the waiting values remain active.
 20. Switch to Portuguese. Verify the single and plural notices, action names and the stale review message.

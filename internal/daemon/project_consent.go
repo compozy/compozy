@@ -200,6 +200,11 @@ func (s *bootState) ChangeProjectConsent(
 		return nil
 	}
 	if isHook {
+		if !revoke && filepath.Base(item.Source) == "SKILL.md" && s.agentSkillResources != nil {
+			if err := ignoreHeldExtensions(s.agentSkillResources.SyncSkills(ctx)); err != nil {
+				return fmt.Errorf("%w: refresh approved skill: %w", settingspkg.ErrProjectHookPublication, err)
+			}
+		}
 		ctx = context.WithValue(ctx, hookConsentChangeKey{}, hookConsentChange{
 			profileID: profile, workspaceID: id, key: projectHookKey(id, item.ID), revoke: revoke,
 		})

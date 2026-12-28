@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
 	"sync"
 
 	compozyconfig "github.com/compozy/compozy/internal/config"
@@ -57,6 +58,25 @@ func (s *service) ApplySection(ctx context.Context, req SectionUpdateRequest) (A
 
 // ApplyCollectionItem persists a collection upsert through the config apply lifecycle.
 func (s *service) ApplyCollectionItem(ctx context.Context, req CollectionItemPutRequest) (ApplyResult, error) {
+	if req.Collection != CollectionHooks {
+		return s.applyCollectionItem(ctx, req)
+	}
+	var pending []func() error
+	result, err := s.applyCollectionItem(context.WithValue(ctx, projectHookPublicationWaitKey{}, &pending), req)
+	for _, finish := range pending {
+		if waitErr := finish(); waitErr != nil {
+			slog.WarnContext(ctx, "settings: cannot confirm hook publication",
+				"workspace_id", req.WorkspaceID, "hook_name", req.Name, "error", waitErr)
+			result.WarningCodes, result.Warnings = appendProjectWarning(
+				result.WarningCodes, result.Warnings, projectHookPublicationFailedCode, projectHookPublicationMessage,
+			)
+			break
+		}
+	}
+	return result, err
+}
+
+func (s *service) applyCollectionItem(ctx context.Context, req CollectionItemPutRequest) (ApplyResult, error) {
 	s.applyMu.Lock()
 	defer s.applyMu.Unlock()
 

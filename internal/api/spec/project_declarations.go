@@ -49,7 +49,10 @@ func projectDeclarationOperations() []OperationSpec {
 			Parameters: append(
 				[]ParameterSpec{id},
 				scope...),
-			Responses: responses(contract.ProjectDeclarationResponse{}, "The declaration changed"),
+			Responses: responses(
+				contract.ProjectDeclarationResponse{},
+				"The declaration changed, or CompozyOS could not remove the hook. The hook can still run",
+			),
 		},
 	}
 }

@@ -19,6 +19,50 @@ import (
 	workspacepkg "github.com/compozy/compozy/internal/workspace"
 )
 
+func TestProjectSkillHookApproval(t *testing.T) {
+	t.Parallel()
+	t.Run("Should refresh skill declarations before it publishes an approved skill hook", func(t *testing.T) {
+		t.Parallel()
+		ctx := t.Context()
+		db := openDaemonTestGlobalDB(t)
+		ws := workspacepkg.Workspace{ID: "ws_0000000000000001", RootDir: t.TempDir(), Name: "review"}
+		if err := db.InsertWorkspace(ctx, ws); err != nil {
+			t.Fatal(err)
+		}
+		resolver, err := workspacepkg.NewResolver(db, workspacepkg.WithHomePaths(testHomePaths(t)))
+		if err != nil {
+			t.Fatal(err)
+		}
+		refreshCount := 0
+		hookCount := 0
+		state := &bootState{
+			registry: db, workspaceResolver: resolver,
+			agentSkillResources: agentSkillPublisherFunc(func(context.Context) error {
+				refreshCount++
+				return nil
+			}),
+			hookBindings: hookBindingPublisherFunc(func(context.Context) error {
+				hookCount++
+				if refreshCount != 1 {
+					t.Fatalf("skill refresh count when the hook publishes = %d, want 1", refreshCount)
+				}
+				return nil
+			}),
+		}
+		const path = ".compozy/skills/review/SKILL.md"
+		decl := compozyconfig.ProjectDeclaration{
+			ID:   compozyconfig.ProjectDeclarationID(compozyconfig.ProjectHookKind, path, "review"),
+			Kind: compozyconfig.ProjectHookKind, Source: path, Name: "review", Digest: "observed",
+		}
+		if err := state.ChangeProjectConsent(ctx, storepkg.DefaultProfileID, ws.ID, decl, false); err != nil {
+			t.Fatal(err)
+		}
+		if hookCount != 1 {
+			t.Fatalf("hook publication count = %d, want 1", hookCount)
+		}
+	})
+}
+
 // Settings must reach the hook publisher even if a new project edit prevents discovery.
 func TestRevokeProjectDeclaration(t *testing.T) {
 	t.Parallel()
