@@ -993,8 +993,88 @@ func (r failingSubagentChildInfo) subagentChildInfo(context.Context, string) (*I
 	return nil, r.err
 }
 
+type deadlineSubagentResultReader struct {
+	subagentRuntime
+}
+
+func (r deadlineSubagentResultReader) Result(ctx context.Context, child string) (subagentTurnResult, error) {
+	if _, ok := ctx.Deadline(); !ok {
+		return subagentTurnResult{}, errors.New("result read has no deadline")
+	}
+	if err := ctx.Err(); err != nil {
+		return subagentTurnResult{}, err
+	}
+	return r.subagentRuntime.Result(ctx, child)
+}
+
 func TestSubagentLifecycle(t *testing.T) {
 	t.Parallel()
+	t.Run("Should renew each stopped delegation deadline after observation and lock contention", func(t *testing.T) {
+		t.Parallel()
+		s, db, runtime := newSubagentTestService(t)
+		ctx := testutil.Context(t)
+		budget := testutil.Scaled(t, time.Second)
+		WithSubagentSettlementBudget(budget)(s)
+		s.runtime = deadlineSubagentResultReader{runtime}
+		observed := make(chan struct{}, 2)
+		s.worktrees = &subagentWorktreeStub{
+			facts:   SubagentWorktreeFacts{PRStatus: "unknown"},
+			observe: func() { observed <- struct{}{} },
+		}
+		for _, link := range []struct{ child, parent string }{
+			{"leaf", "delegate-parent"},
+			{"delegate-parent", "parent"},
+		} {
+			db.rows[link.child] = store.SessionSubagent{
+				ID:              link.child,
+				WorkspaceID:     "ws",
+				ParentSessionID: link.parent,
+				ChildSessionID:  &link.child,
+				Origin:          store.SubagentOriginDelegated,
+				Status:          store.SubagentStatusRunning,
+				Isolation:       SubagentIsolationWorktree,
+				Worktree:        &store.SubagentWorktreeState{ID: link.child + "-checkout"},
+			}
+			runtime.snapshots[link.child] = subagentSnapshot{Info: &Info{
+				ID: link.child, WorkspaceID: "ws", State: StateStopped, StopReason: store.StopCompleted,
+			}}
+			runtime.results[link.child] = link.child + " answer"
+		}
+		unlock := sync.OnceFunc(s.lock("delegate-parent"))
+		defer unlock()
+		done := make(chan error, 1)
+		go func() { done <- s.OnChildSettled(ctx, "leaf") }()
+		select {
+		case <-observed:
+		case err := <-done:
+			t.Fatalf("settlement finished without observing the worktree: %v", err)
+		case <-ctx.Done():
+			t.Fatal(ctx.Err())
+		}
+		// Keep the lock past the observation deadline with the real clock.
+		timer := time.NewTimer(budget)
+		defer timer.Stop()
+		select {
+		case <-timer.C:
+		case <-ctx.Done():
+			t.Fatal(ctx.Err())
+		}
+		unlock()
+		select {
+		case err := <-done:
+			if err != nil {
+				t.Fatal(err)
+			}
+		case <-ctx.Done():
+			t.Fatal(ctx.Err())
+		}
+		for _, id := range []string{"leaf", "delegate-parent"} {
+			row := db.rows[id]
+			if row.Status != store.SubagentStatusCompleted || row.Result == nil || *row.Result != id+" answer" {
+				t.Fatalf("settled %s = %+v, want completed with its answer", id, row)
+			}
+		}
+	})
 	t.Run("Should archive a completed subagent with an idle child in one call", func(t *testing.T) {
 		t.Parallel()
 		ctx := testutil.Context(t)

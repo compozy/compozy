@@ -79,7 +79,7 @@ def frontend_lanes(selected):
     if '*' in selected or 'compozy-web' in selected:
         for shard in range(1, 5):
             lanes.append({'lane': 'web-tests', 'name': f'Frontend (web shard {shard}/4)',
-                          'shard': f'{shard}/4'})
+                          'shard': f'{shard}/4', 'shard_index': shard})
     return lanes
 
 

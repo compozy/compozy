@@ -115,6 +115,10 @@ func (m *Manager) finishStoppedFinalization(ctx context.Context, session *Sessio
 	// cannot observe post-return observer rewiring during finalization cleanup.
 	replyWatches := m.ReplyWatches()
 	subagentService := m.subagentService()
+	var childSettlement *stoppedChildSettlement
+	if subagentService != nil {
+		childSettlement = m.holdStoppedChildSettlement(session, subagentService)
+	}
 	// Keep post-stop work drainable while releasing the barrier its transcript reads need.
 	finishDrain := m.trackPromptDrain()
 	defer finishDrain()
@@ -125,9 +129,43 @@ func (m *Manager) finishStoppedFinalization(ctx context.Context, session *Sessio
 	if replyWatches != nil {
 		replyWatches.OnTurnSettled(ctx, session.ID, "")
 	}
-	if subagentService != nil {
-		m.logSubagentError(subagentService.OnChildSettled(ctx, session.ID))
+	if childSettlement != nil {
+		settleErr := m.settleFinalizedChild(context.WithoutCancel(ctx), session, subagentService)
+		m.finishStoppedChildSettlement(childSettlement, settleErr)
+		m.logSubagentError(settleErr)
 	}
+}
+
+func (m *Manager) settleFinalizedChild(ctx context.Context, session *Session, service SubagentService) error {
+	m.mu.RLock()
+	run := m.stopRuns[session.ID]
+	matches := run != nil && run.session == session
+	m.mu.RUnlock()
+	var settled bool
+	var err error
+	if matches {
+		settled, err = settleStoppedChild(ctx, run, nil, service, session.ID)
+	} else {
+		settled, err = settleChildOnStop(ctx, service, session.ID)
+	}
+	if settled {
+		return err
+	}
+	reporter, ok := service.(*subagentService)
+	if !ok {
+		return err
+	}
+	if session.Info().StopReason == store.StopShutdown || reporter.childSettlementSuppressed(session.ID) {
+		m.logSubagentError(err)
+		return nil
+	}
+	readCtx, cancel := context.WithTimeout(ctx, defaultLifecycleTimeout)
+	defer cancel()
+	if resultErr := reporter.requireStoppedChildResult(readCtx, session.ID); resultErr != nil {
+		return errors.Join(err, resultErr)
+	}
+	m.logSubagentError(err)
+	return nil
 }
 
 // drainSupervisionInspection waits for any in-flight prompt or work-supervision

@@ -219,9 +219,10 @@ type Manager struct {
 	sessions                      map[string]*Session
 	pending                       map[string]sessionReservation
 	finalizing                    map[string]*sessionFinalization
+	settlingStoppedChildren       map[string]*stoppedChildSettlement
 	stopRuns                      map[string]*sessionStopRun
 	turnStopRuns                  map[string]*turnStopRun
-	conversationFinalizing        map[string]chan struct{}
+	conversationFinalizing        map[string]*conversationFinalization
 	conversationOperationMu       sync.Mutex
 	conversationOperationLocks    map[string]*conversationOperationLock
 	moveAdmissionMu               sync.Mutex

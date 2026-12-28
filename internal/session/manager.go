@@ -69,7 +69,7 @@ func NewManager(opts ...Option) (*Manager, error) {
 		sessions:                   make(map[string]*Session),
 		pending:                    make(map[string]sessionReservation),
 		finalizing:                 make(map[string]*sessionFinalization),
-		conversationFinalizing:     make(map[string]chan struct{}),
+		conversationFinalizing:     make(map[string]*conversationFinalization),
 		conversationOperationLocks: make(map[string]*conversationOperationLock),
 		promptDrains:               make(map[chan struct{}]struct{}),
 		managedInputLeases:         make(map[string]managedInputLease),
@@ -197,7 +197,16 @@ func (m *Manager) isPending(id string) bool {
 	return ok
 }
 
+type conversationFinalization struct {
+	done       chan struct{}
+	allowReads bool
+}
+
 func (m *Manager) beginConversationFinalization(id string) error {
+	return m.beginConversationBarrier(id, false)
+}
+
+func (m *Manager) beginConversationBarrier(id string, allowReads bool) error {
 	target := strings.TrimSpace(id)
 	if target == "" {
 		return errors.New("session: conversation finalization session id is required")
@@ -205,39 +214,50 @@ func (m *Manager) beginConversationFinalization(id string) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	if m.conversationFinalizing == nil {
-		m.conversationFinalizing = make(map[string]chan struct{})
+		m.conversationFinalizing = make(map[string]*conversationFinalization)
 	}
 	if _, exists := m.conversationFinalizing[target]; exists {
 		return fmt.Errorf("%w: %s", ErrSessionNotActive, target)
 	}
-	m.conversationFinalizing[target] = make(chan struct{})
+	m.conversationFinalizing[target] = &conversationFinalization{done: make(chan struct{}), allowReads: allowReads}
 	return nil
+}
+
+func (m *Manager) blockConversationReads(id string) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.conversationFinalizing[id].allowReads = false
 }
 
 func (m *Manager) endConversationFinalization(id string) {
 	target := strings.TrimSpace(id)
 	m.mu.Lock()
-	done, exists := m.conversationFinalizing[target]
+	finalization, exists := m.conversationFinalizing[target]
 	if exists {
 		delete(m.conversationFinalizing, target)
-		close(done)
+		close(finalization.done)
 	}
 	m.mu.Unlock()
 }
 
 func (m *Manager) waitForConversationFinalization(ctx context.Context, id string) error {
+	return m.waitForConversationBarrier(ctx, id, false)
+}
+
+func (m *Manager) waitForConversationBarrier(ctx context.Context, id string, stopping bool) error {
 	target := strings.TrimSpace(id)
 	if ownsConversationOperation(ctx, target) {
 		return nil
 	}
 	m.mu.RLock()
-	done := m.conversationFinalizing[target]
+	finalization := m.conversationFinalizing[target]
+	blocked := finalization != nil && (stopping || !finalization.allowReads)
 	m.mu.RUnlock()
-	if done == nil {
+	if !blocked {
 		return nil
 	}
 	select {
-	case <-done:
+	case <-finalization.done:
 		return nil
 	case <-ctx.Done():
 		return fmt.Errorf("session: wait for conversation finalization for %q: %w", target, ctx.Err())
@@ -441,6 +461,7 @@ func (m *Manager) remove(id string) {
 	delete(m.sessions, target)
 	delete(m.pending, target)
 	delete(m.finalizing, target)
+	delete(m.settlingStoppedChildren, target)
 	m.mu.Unlock()
 
 	m.soulLocksMu.Lock()

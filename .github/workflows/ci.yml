@@ -38,6 +38,7 @@ env:
   # exchange and stay local-only.
   TURBO_TEAM: ${{ vars.TURBO_TEAM }}
   TURBO_CACHE: ${{ (github.event_name == 'pull_request' || github.event_name == 'merge_group') && 'local:rw,remote:r' || 'local:rw,remote:rw' }}
+  CI_TURBO_COLD_AUDIT: ${{ vars.CI_TURBO_COLD_AUDIT }}
   # Only main saves GitHub caches; pull requests and merge groups restore them.
   SAVE_CACHE: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' }}
 
@@ -409,6 +410,7 @@ jobs:
           retention-days: 7
 
       - name: Report Turbo receipts and audit a cached test
+        id: turbo-report
         if: matrix.lane != 'lint'
         env:
           COMPOZY_CODEGEN_CHECKED: "1"
@@ -418,9 +420,9 @@ jobs:
         if: always() && matrix.lane != 'lint'
         uses: actions/upload-artifact@v7
         with:
-          name: turbo-receipts-${{ matrix.lane }}-${{ strategy.job-index }}
-          path: .turbo/runs/*.json
-          if-no-files-found: ignore
+          name: turbo-receipts-${{ matrix.lane }}-${{ matrix.shard_index || strategy.job-index }}
+          path: ${{ matrix.lane == 'web-tests' && steps.turbo-report.outcome == 'success' && 'web-shard-receipt.json' || '.turbo/runs/*.json' }}
+          if-no-files-found: ${{ matrix.lane == 'web-tests' && steps.turbo-report.outcome == 'success' && 'error' || 'ignore' }}
           retention-days: 7
 
       - name: Upload frontend artifacts on failure
@@ -435,8 +437,9 @@ jobs:
           retention-days: 7
           include-hidden-files: true
 
+      # A web test miss ran cold. Hit shards must not republish a result before the aggregate audit.
       - name: Save Turbo cache
-        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main' && (matrix.lane != 'web-tests' || steps.turbo-report.outputs.web_test_cache_hit == 'false')
         uses: actions/cache/save@v6
         with:
           path: .turbo/cache
@@ -447,7 +450,7 @@ jobs:
   frontend:
     name: Frontend (web)
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: 45
     needs: [changes, frontend-tasks]
     if: always() && needs.changes.outputs.web == 'true'
     steps:
@@ -456,6 +459,35 @@ jobs:
           CHANGES_RESULT: ${{ needs.changes.result }}
           FRONTEND_RESULT: ${{ needs.frontend-tasks.result }}
         run: test "$CHANGES_RESULT" = success && test "$FRONTEND_RESULT" = success
+
+      - uses: actions/checkout@v7
+        id: audit-checkout
+        if: (github.event_name != 'pull_request' || env.CI_TURBO_COLD_AUDIT == '1') && contains(needs.changes.outputs.frontend_lanes, '"web-tests"')
+
+      - name: Download web shard receipts
+        if: steps.audit-checkout.outcome == 'success'
+        uses: actions/download-artifact@v8
+        with:
+          pattern: turbo-receipts-web-tests-*
+          path: .turbo/web-shard-receipts
+
+      - name: Select a cached web shard
+        id: audit-shard
+        if: steps.audit-checkout.outcome == 'success'
+        env:
+          CI_FRONTEND_LANES: ${{ needs.changes.outputs.frontend_lanes }}
+        run: python3 scripts/ci-turbo-report.py --select-web-shard .turbo/web-shard-receipts
+
+      - name: Set up Bun for the cold audit
+        if: steps.audit-shard.outputs.shard != ''
+        uses: ./.github/actions/setup-bun
+
+      - name: Audit one cached web shard
+        if: steps.audit-shard.outputs.shard != ''
+        env:
+          COMPOZY_CODEGEN_CHECKED: "1"
+          CI_WEB_SHARD: ${{ steps.audit-shard.outputs.shard }}
+        run: python3 scripts/ci-turbo-report.py --audit-web-shard "$CI_WEB_SHARD"
 
   go-static:
     name: Go (format, lint)

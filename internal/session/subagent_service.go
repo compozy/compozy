@@ -9,6 +9,7 @@ import (
 
 	"github.com/compozy/compozy/internal/acp"
 	"github.com/compozy/compozy/internal/admission"
+	"github.com/compozy/compozy/internal/ctxlock"
 	"github.com/compozy/compozy/internal/store"
 )
 
@@ -85,6 +86,16 @@ func WithSubagentSettledDispatcher(d SubagentSettledDispatcher) SubagentOption {
 	return func(s *subagentService) { s.settled = d }
 }
 
+// WithSubagentSettlementBudget sets the timeout for each settlement phase.
+// Nonpositive values retain the default.
+func WithSubagentSettlementBudget(budget time.Duration) SubagentOption {
+	return func(s *subagentService) {
+		if budget > 0 {
+			s.settlementBudget = budget
+		}
+	}
+}
+
 // WithSubagentRecoveryRetryDelay overrides the recovery delay; nonpositive values retain the default.
 func WithSubagentRecoveryRetryDelay(delay time.Duration) SubagentOption {
 	return func(s *subagentService) {
@@ -95,7 +106,7 @@ func WithSubagentRecoveryRetryDelay(delay time.Duration) SubagentOption {
 }
 
 type subagentParentLock struct {
-	mu   sync.Mutex
+	mu   ctxlock.Mutex
 	refs int
 }
 
@@ -116,6 +127,7 @@ type subagentService struct {
 	launch             func(func())
 	logger             *slog.Logger
 	resultLimit        func(context.Context, string) (int, error)
+	settlementBudget   time.Duration
 	recoveryRetryDelay time.Duration
 	settled            SubagentSettledDispatcher
 	mu                 sync.Mutex
@@ -176,6 +188,27 @@ func (m *Manager) subagentService() SubagentService {
 }
 
 func (s *subagentService) lock(parent string) func() {
+	lock, release := s.retainParentLock(parent)
+	lock.mu.Lock()
+	return func() {
+		lock.mu.Unlock()
+		release()
+	}
+}
+
+func (s *subagentService) lockContext(ctx context.Context, parent string) (func(), error) {
+	lock, release := s.retainParentLock(parent)
+	if err := lock.mu.LockContext(ctx); err != nil {
+		release()
+		return nil, err
+	}
+	return func() {
+		lock.mu.Unlock()
+		release()
+	}, nil
+}
+
+func (s *subagentService) retainParentLock(parent string) (*subagentParentLock, func()) {
 	s.mu.Lock()
 	lock := s.parents[parent]
 	if lock == nil {
@@ -184,9 +217,7 @@ func (s *subagentService) lock(parent string) func() {
 	}
 	lock.refs++
 	s.mu.Unlock()
-	lock.mu.Lock()
-	return func() {
-		lock.mu.Unlock()
+	return lock, func() {
 		s.mu.Lock()
 		lock.refs--
 		if lock.refs == 0 {
