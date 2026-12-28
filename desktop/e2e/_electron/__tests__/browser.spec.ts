@@ -1108,31 +1108,41 @@ test.describe("A page that the app hosts", () => {
     // each click of the agent take seconds.
     await expect.poll(frameRate, { timeout: 20_000, intervals: [0] }).toBeGreaterThanOrEqual(20);
     const agentFrameRate = await frameRate();
+    // Without an agent, the hidden page uses few resources. A screenshot must not change that.
+    const idleFrameRate = async () => {
+      toolOutput(await subagent.call("control", { tab_id: tabId, action: "release" }));
+      const end = Date.now() + 20_000;
+      for (;;) {
+        const rate = await frameRate();
+        if (rate < 10 || Date.now() > end) return rate;
+      }
+    };
+    const idleBeforeScreenshot = await idleFrameRate();
+    toolOutput(await subagent.call("control", { tab_id: tabId, action: "take" }));
     const snapshot = await subagent.call("snapshot", { tab_id: tabId, include_image: true });
     toolOutput(snapshot);
     const image = (snapshot.content as { type: string; data?: string }[]).find(
       ({ type }) => type === "image"
     );
     if (!image?.data) throw new Error("The snapshot of the hidden page has no image.");
-    await expectPageColor(product, image.data, purple);
+    const idleAfterScreenshot = await idleFrameRate();
 
-    // Without an agent, the hidden page uses few resources.
-    toolOutput(await subagent.call("control", { tab_id: tabId, action: "release" }));
-    await expect.poll(frameRate, { timeout: 20_000, intervals: [0] }).toBeLessThan(10);
-    const idleFrameRate = await frameRate();
-
+    const timing = JSON.stringify({
+      platform: process.platform,
+      visibleMs,
+      hiddenMs,
+      agentFrameRate,
+      idleBeforeScreenshot,
+      idleAfterScreenshot,
+    });
+    // The CI log keeps the measurements of each platform.
+    console.log(`hidden-page-timing ${timing}`);
     const path = testInfo.outputPath("hidden-page-timing.json");
-    await writeFile(
-      path,
-      JSON.stringify({
-        platform: process.platform,
-        visibleMs,
-        hiddenMs,
-        agentFrameRate,
-        idleFrameRate,
-      })
-    );
+    await writeFile(path, timing);
     await testInfo.attach("hidden-page-timing", { path, contentType: "application/json" });
+    await expectPageColor(product, image.data, purple);
+    expect(idleBeforeScreenshot).toBeLessThan(10);
+    expect(idleAfterScreenshot).toBeLessThan(10);
     expect(median(hiddenMs)).toBeLessThan(median(visibleMs) * 2 + 250);
 
     // A frame of another site gets the pointer of the operator after its page comes back.
