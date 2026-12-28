@@ -100,7 +100,12 @@ func (m *Manager) updateActiveRuntimeSelection(
 	active.persistMu.Lock()
 	defer active.persistMu.Unlock()
 
-	if err := m.persistActiveRuntimeSelection(active, selection, expectedRevision); err != nil {
+	if err := m.persistActiveRuntimeSelection(
+		active,
+		selection,
+		expectedRevision,
+		writeSessionMetaSnapshot,
+	); err != nil {
 		return nil, err
 	}
 	if err := m.projectSessionLifecycleState(ctx, active, false, nil, "", nil, false); err != nil {
@@ -113,7 +118,9 @@ func (m *Manager) persistActiveRuntimeSelection(
 	active *Session,
 	selection *RuntimeSelection,
 	expectedRevision int64,
+	write func(string, *store.SessionMeta) error,
 ) error {
+	// Keep runtime failure updates and worktree reservations outside the save.
 	active.mu.Lock()
 	defer active.mu.Unlock()
 
@@ -133,7 +140,7 @@ func (m *Manager) persistActiveRuntimeSelection(
 	if active.runtimeFailureFromLiveApply {
 		meta.SetRuntimeFailure("")
 	}
-	err := writeSessionMetaSnapshot(active.metaPath, &meta)
+	err := write(active.metaPath, &meta)
 	if err != nil && !errors.Is(err, fileutil.ErrPublishedNotDurable) {
 		return err
 	}

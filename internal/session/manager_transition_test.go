@@ -19,6 +19,7 @@ import (
 	"github.com/compozy/compozy/internal/acp"
 	compozyconfig "github.com/compozy/compozy/internal/config"
 	eventspkg "github.com/compozy/compozy/internal/events"
+	"github.com/compozy/compozy/internal/fileutil"
 	"github.com/compozy/compozy/internal/modelcatalog"
 	speedpkg "github.com/compozy/compozy/internal/speed"
 	"github.com/compozy/compozy/internal/store"
@@ -2494,6 +2495,35 @@ func TestManagerLifecycleCatalogTransitions(t *testing.T) {
 		}
 	})
 
+	t.Run("Should retain the published runtime selection when metadata sync fails", func(t *testing.T) {
+		t.Parallel()
+
+		h := newHarness(t)
+		active := createSession(t, h)
+		t.Cleanup(func() { reportSessionStop(t, h, active.ID) })
+		before := active.Info()
+		selection := RuntimeSelection{
+			Provider:        "claude",
+			Model:           "claude-fable-5",
+			ReasoningEffort: "max",
+			Speed:           "normal",
+		}
+		write := func(path string, meta *store.SessionMeta) error {
+			if err := writeSessionMetaSnapshot(path, meta); err != nil {
+				return err
+			}
+			return fileutil.ErrPublishedNotDurable
+		}
+		active.persistMu.Lock()
+		err := h.manager.persistActiveRuntimeSelection(active, &selection, before.RuntimeSelectionRevision, write)
+		active.persistMu.Unlock()
+		if !errors.Is(err, fileutil.ErrPublishedNotDurable) {
+			t.Fatalf("runtime write error = %v, want the error after publication", err)
+		}
+
+		assertPublishedRuntimeSelection(t, active, selection, before.RuntimeSelectionRevision+1)
+	})
+
 	t.Run("Should retain the committed runtime selection when the catalog update fails", func(t *testing.T) {
 		t.Parallel()
 
@@ -2504,29 +2534,19 @@ func TestManagerLifecycleCatalogTransitions(t *testing.T) {
 		before := active.Info()
 		updateErr := errors.New("catalog update failed")
 		catalog.setUpdateErr(updateErr)
-		selection := RuntimeSelection{Provider: "claude", Model: "claude-fable-5", ReasoningEffort: "max"}
+		selection := RuntimeSelection{
+			Provider:        "claude",
+			Model:           "claude-fable-5",
+			ReasoningEffort: "max",
+			Speed:           "normal",
+		}
 		_, err := h.manager.SetRuntimeSelection(t.Context(), active.ID, selection, before.RuntimeSelectionRevision)
 		catalog.setUpdateErr(nil)
 		if !errors.Is(err, updateErr) {
 			t.Fatalf("SetRuntimeSelection() error = %v, want the catalog error", err)
 		}
 
-		meta := readMeta(t, active.MetaPath())
-		selected, revision := store.SessionRuntimeSelectionStateValues(meta.RuntimeSelectionValue())
-		if selected == nil || selected.Provider != selection.Provider || selected.Model != selection.Model ||
-			revision != before.RuntimeSelectionRevision+1 {
-			t.Fatalf(
-				"metadata after the catalog error = %+v at revision %d, want the new selection",
-				selected,
-				revision,
-			)
-		}
-		info := active.Info()
-		if info.SelectedRuntime == nil ||
-			!runtimeSelectionsEqual(*info.SelectedRuntime, *runtimeSelectionFromSessionStore(selected)) ||
-			info.RuntimeSelectionRevision != revision {
-			t.Fatalf("active state after the catalog error = %+v, want the committed runtime", info)
-		}
+		assertPublishedRuntimeSelection(t, active, selection, before.RuntimeSelectionRevision+1)
 	})
 
 	t.Run("Should persist selected runtime without changing the active effective runtime", func(t *testing.T) {
@@ -2914,6 +2934,28 @@ func TestManagerLifecycleCatalogTransitions(t *testing.T) {
 			t.Fatalf("failed rename changed identity: memory=%q meta=%q", memoryName, metaName)
 		}
 	})
+}
+
+func assertPublishedRuntimeSelection(t *testing.T, active *Session, want RuntimeSelection, wantRevision int64) {
+	t.Helper()
+	meta := readMeta(t, active.MetaPath())
+	selected, revision := store.SessionRuntimeSelectionStateValues(meta.RuntimeSelectionValue())
+	durable := runtimeSelectionFromSessionStore(selected)
+	if durable == nil || !runtimeSelectionsEqual(*durable, want) || revision != wantRevision {
+		t.Fatalf(
+			"metadata selection = %+v at revision %d, want %+v at revision %d",
+			durable,
+			revision,
+			want,
+			wantRevision,
+		)
+	}
+	info := active.Info()
+	if info.SelectedRuntime == nil || !runtimeSelectionsEqual(*info.SelectedRuntime, want) ||
+		info.RuntimeSelectionRevision != wantRevision {
+		t.Fatalf("active selection = %+v at revision %d, want %+v at revision %d",
+			info.SelectedRuntime, info.RuntimeSelectionRevision, want, wantRevision)
+	}
 }
 
 func TestRuntimeSelectionAppliesLive(t *testing.T) {

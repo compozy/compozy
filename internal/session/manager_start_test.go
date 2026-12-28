@@ -7,6 +7,7 @@ import (
 	"log/slog"
 	"os"
 	"path/filepath"
+	"reflect"
 	goruntime "runtime"
 	"slices"
 	"strings"
@@ -136,10 +137,16 @@ func TestFirstPromptAfterRuntimeSelectionSaveFailure(t *testing.T) {
 	t.Parallel()
 
 	for _, tc := range []struct {
-		name   string
-		change func(*Manager, context.Context, string, RuntimeSelection, int64) (*Info, error)
-		clear  bool
+		name         string
+		change       func(*Manager, context.Context, string, RuntimeSelection, int64) (*Info, error)
+		clear        bool
+		agentDefault bool
 	}{
+		{
+			name:         "Should use the agent default after a failed first selection",
+			change:       (*Manager).SetRestrictedRuntimeSelection,
+			agentDefault: true,
+		},
 		{
 			name:   "Should preserve the saved runtime after a failed phone selection",
 			change: (*Manager).SetRestrictedRuntimeSelection,
@@ -160,36 +167,38 @@ func TestFirstPromptAfterRuntimeSelectionSaveFailure(t *testing.T) {
 			t.Parallel()
 			h := newDeriveHarness(t).harness
 			ctx := t.Context()
-			created, err := h.manager.CreateAccepted(ctx, new(CreateAcceptedOpts{
-				Session: CreateOpts{AgentName: "coder", Workspace: h.workspaceID},
-			}))
-			if err != nil {
-				t.Fatal(err)
-			}
-			t.Cleanup(func() { reportSessionStop(t, h, created.ID) })
-			active, ok := h.manager.Get(created.ID)
-			if !ok {
-				t.Fatal("accepted session is not active")
-			}
+			active := createUnboundSession(t, h)
+			t.Cleanup(func() { reportSessionStop(t, h, active.ID) })
 
-			saved := RuntimeSelection{Provider: "codex", Model: "gpt-6-astra", ReasoningEffort: "high", Speed: "fast"}
-			updated, err := h.manager.SetRuntimeSelection(ctx, active.ID, saved, created.RuntimeSelectionRevision)
-			if err != nil {
-				t.Fatal(err)
+			initial := active.Info()
+			requested := RuntimeSelection{
+				Provider:        "codex",
+				Model:           "gpt-6-astra",
+				ReasoningEffort: "high",
+				Speed:           "fast",
 			}
-			const failure = "provider refused the saved runtime"
-			active.mu.Lock()
-			active.RuntimeFailure = failure
-			active.runtimeFailureFromLiveApply = true
-			active.mu.Unlock()
-			if err := h.manager.persistSessionLifecycleState(ctx, active, false); err != nil {
-				t.Fatal(err)
+			if !tc.agentDefault {
+				if _, err := h.manager.SetRuntimeSelection(
+					ctx,
+					active.ID,
+					requested,
+					initial.RuntimeSelectionRevision,
+				); err != nil {
+					t.Fatal(err)
+				}
+				active.mu.Lock()
+				active.RuntimeFailure = "provider refused the saved runtime"
+				active.runtimeFailureFromLiveApply = true
+				active.mu.Unlock()
+				if err := h.manager.persistSessionLifecycleState(ctx, active, false); err != nil {
+					t.Fatal(err)
+				}
+				requested = RuntimeSelection{Provider: initial.Provider, Model: initial.Model}
 			}
 			before := active.Info()
-			revision := updated.RuntimeSelectionRevision
-			requested := RuntimeSelection{Provider: created.Provider, Model: created.Model}
+			revision := before.RuntimeSelectionRevision
 
-			err = withUnwritableRuntimeMeta(active, func() error {
+			err := withUnwritableRuntimeMeta(active, func() error {
 				_, err := tc.change(h.manager, ctx, active.ID, requested, revision)
 				return err
 			})
@@ -201,8 +210,9 @@ func TestFirstPromptAfterRuntimeSelectionSaveFailure(t *testing.T) {
 			active.mu.RLock()
 			failureFromLiveApply := active.runtimeFailureFromLiveApply
 			active.mu.RUnlock()
-			if after.SelectedRuntime == nil || !runtimeSelectionsEqual(*after.SelectedRuntime, saved) ||
-				after.RuntimeSelectionRevision != revision || after.RuntimeFailure != failure || !failureFromLiveApply ||
+			if !reflect.DeepEqual(after.SelectedRuntime, before.SelectedRuntime) ||
+				after.RuntimeSelectionRevision != revision || after.RuntimeFailure != before.RuntimeFailure ||
+				failureFromLiveApply == tc.agentDefault ||
 				!after.UpdatedAt.Equal(before.UpdatedAt) {
 				t.Fatalf(
 					"active state after failed write = %+v, want the previous runtime, revision and failure",
@@ -211,8 +221,8 @@ func TestFirstPromptAfterRuntimeSelectionSaveFailure(t *testing.T) {
 			}
 			meta := readMeta(t, active.MetaPath())
 			selected, durableRevision := store.SessionRuntimeSelectionStateValues(meta.RuntimeSelectionValue())
-			if selected == nil || !runtimeSelectionsEqual(*runtimeSelectionFromSessionStore(selected), saved) ||
-				durableRevision != revision || meta.RuntimeFailureValue() != failure {
+			if !reflect.DeepEqual(runtimeSelectionFromSessionStore(selected), before.SelectedRuntime) ||
+				durableRevision != revision || meta.RuntimeFailureValue() != before.RuntimeFailure {
 				t.Fatalf("metadata after failed write = %+v, want the previous runtime, revision and failure", meta)
 			}
 
@@ -226,8 +236,12 @@ func TestFirstPromptAfterRuntimeSelectionSaveFailure(t *testing.T) {
 			h.driver.mu.Lock()
 			starts := slices.Clone(h.driver.startCalls)
 			h.driver.mu.Unlock()
-			if len(starts) != 1 || starts[0].ProviderName != saved.Provider || starts[0].PreferredModel != saved.Model {
-				t.Fatalf("driver starts = %+v, want one start with %s/%s", starts, saved.Provider, saved.Model)
+			wantProvider, wantModel := before.Provider, before.Model
+			if before.SelectedRuntime != nil {
+				wantProvider, wantModel = before.SelectedRuntime.Provider, before.SelectedRuntime.Model
+			}
+			if len(starts) != 1 || starts[0].ProviderName != wantProvider || starts[0].PreferredModel != wantModel {
+				t.Fatalf("driver starts = %+v, want one start with %s/%s", starts, wantProvider, wantModel)
 			}
 
 			retry, err := tc.change(h.manager, ctx, active.ID, requested, revision)
