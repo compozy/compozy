@@ -515,15 +515,15 @@ func TestStart(t *testing.T) {
 		id := h.annotations[c.caller.SessionID].Key
 		available = false
 		_, err := p.start(ctx, c, in)
-		if err == nil || id == "" || number(t, c.db, "SELECT COUNT(*) FROM members") != 0 {
+		code, _ := hostError(err)
+		if code != codeWorktreeNotFound || id == "" || number(t, c.db, "SELECT COUNT(*) FROM members") != 0 {
 			t.Fatalf("unavailable landing = %q, %v", id, err)
 		}
 		cancel := finishInput{SwarmID: id, Summary: "Landing removed", Outcome: outcomeCancelled}
 		other := c
 		other.caller.SessionID, other.invocation = "other", "other"
-		if _, err := p.finishOrCancelStart(ctx, other, cancel); err == nil {
-			t.Fatal("another session canceled the reservation")
-		}
+		_, err = p.finishOrCancelStart(ctx, other, cancel)
+		wantCode(t, err, "forbidden")
 		h.annotateErr = errInterrupted
 		if _, err := p.finishOrCancelStart(ctx, c, cancel); !errors.Is(err, errInterrupted) ||
 			number(t, c.db, "SELECT COUNT(*) FROM swarms WHERE state='starting'") != 1 {

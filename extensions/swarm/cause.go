@@ -2,6 +2,7 @@ package swarm
 
 import (
 	"context"
+	"database/sql"
 	"errors"
 	"fmt"
 	"strings"
@@ -137,38 +138,81 @@ func requestAttributedStop(
 	if c.db.readOnly || row.Archived || row.State == activityStopped || row.State == stateStopping {
 		return requestMemberStop(ctx, c, m, r)
 	}
-	if row.ID == "" {
-		// Without a baseline we cannot distinguish this stop from an earlier interrupted request.
-		_, clearErr := c.db.ExecContext(ctx, `UPDATE members SET pending_stop_role = NULL, pending_stop_after = NULL
-			WHERE swarm_id = ? AND name = ? AND session_id = ? AND pending_stop_role IS NOT NULL`,
-			a.swarmID, m.name, m.sessionID)
-		result, err := requestMemberStop(ctx, c, m, r)
-		return result, errors.Join(clearErr, err)
-	}
-	_, journalErr := c.db.ExecContext(ctx, `UPDATE members SET pending_stop_role = ?, pending_stop_after = ?
-		WHERE swarm_id = ? AND name = ? AND session_id = ? AND state = 'live' AND last_stop_seq <= ?`,
-		a.role, row.StopSeq, a.swarmID, m.name, m.sessionID, row.StopSeq)
+	before, after, journalErr := journalStop(ctx, c.db, a, m, row)
 	if journalErr != nil {
 		journalErr = fmt.Errorf("swarm %s: journal stop of %s: %w", a.swarmID, m.name, journalErr)
 	}
 	result, err := requestMemberStop(ctx, c, m, r)
 	// A transport interruption leaves the outcome unknown. Keep the request for reconciliation.
 	code, _ := hostError(err)
-	if journalErr == nil && !result.Stopped &&
+	if journalErr == nil && before != after && !result.Stopped &&
 		(err == nil || code != "" || errors.Is(err, sdk.ErrCanceledBeforeDispatch)) {
 		cleanup, cancel := context.WithTimeout(context.WithoutCancel(ctx), c.db.limits().stopTimeout)
 		defer cancel()
-		_, clearErr := c.db.ExecContext(cleanup, `UPDATE members SET pending_stop_role = NULL, pending_stop_after = NULL
-			WHERE swarm_id = ? AND name = ? AND session_id = ? AND pending_stop_after = ? AND pending_stop_role = ?`,
-			a.swarmID, m.name, m.sessionID, row.StopSeq, a.role)
-		if clearErr != nil {
+		// Do not restore a request that reconciliation has already consumed.
+		_, restoreErr := c.db.ExecContext(
+			cleanup,
+			`UPDATE members SET pending_stop_role = NULLIF(?, ''), pending_stop_after = ?
+			WHERE swarm_id = ? AND name = ? AND session_id = ? AND pending_stop_after = ?
+			AND pending_stop_role IS NULLIF(?, '')`,
+			before.role,
+			before.seq,
+			a.swarmID,
+			m.name,
+			m.sessionID,
+			after.seq,
+			after.role,
+		)
+		if restoreErr != nil {
 			return result, errors.Join(
 				err,
-				fmt.Errorf("swarm %s: discard refused stop of %s: %w", a.swarmID, m.name, clearErr),
+				fmt.Errorf("swarm %s: restore stop request for %s: %w", a.swarmID, m.name, restoreErr),
 			)
 		}
 	}
 	return result, errors.Join(journalErr, err)
+}
+
+// A sequence without a role means that the host can report a stop but cannot identify its caller.
+type stopIntent struct {
+	role string
+	seq  sql.NullInt64
+}
+
+func journalStop(
+	ctx context.Context, db *swarmStore, a actor, m lifecycleMember, row contracts.AnnotatedSessionSummary,
+) (before, after stopIntent, err error) {
+	err = db.write(ctx, func(tx *sql.Tx) error {
+		var seen int64
+		err := tx.QueryRowContext(ctx, `SELECT COALESCE(pending_stop_role, ''), pending_stop_after, last_stop_seq
+			FROM members WHERE swarm_id = ? AND name = ? AND session_id = ? AND state = 'live'`,
+			a.swarmID, m.name, m.sessionID).Scan(&before.role, &before.seq, &seen)
+		if errors.Is(err, sql.ErrNoRows) {
+			return nil
+		}
+		if err != nil {
+			return err
+		}
+		after.seq = sql.NullInt64{Int64: max(row.StopSeq, seen), Valid: true}
+		after.role = a.role
+		// Two requests can share one host stop. An idle release does not settle the first request.
+		unknown := row.ID == "" || row.StopSeq < seen
+		if before.seq.Valid && (unknown || row.StopSeq <= before.seq.Int64 || row.StoppedBy == "daemon") {
+			after = before
+			if before.role != a.role {
+				after.role = ""
+			}
+		} else if unknown {
+			after.role = ""
+		}
+		if before == after {
+			return nil
+		}
+		_, err = tx.ExecContext(ctx, `UPDATE members SET pending_stop_role = NULLIF(?, ''), pending_stop_after = ?
+			WHERE swarm_id = ? AND name = ? AND session_id = ?`, after.role, after.seq, a.swarmID, m.name, m.sessionID)
+		return err
+	})
+	return before, after, err
 }
 
 func refreshStoppedMembers(ctx context.Context, c call, id string, stopped ...lifecycleMember) error {

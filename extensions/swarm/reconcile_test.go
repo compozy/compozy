@@ -154,6 +154,14 @@ func TestReconcileSwarm(t *testing.T) {
 			number(t, c.db, "SELECT COUNT(*) FROM messages WHERE text='api was stopped by the operator.'") != 1 {
 			t.Fatal("a concurrent operator stop must latch and notify once")
 		}
+		member.State = stateStopping
+		save()
+		member.StopSeq++
+		save()
+		save()
+		if number(t, c.db, "SELECT COUNT(*) FROM messages WHERE text='api was stopped by the operator.'") != 2 {
+			t.Fatal("expected one notice for the unseen operator stop during the next termination")
+		}
 	})
 	t.Run("Should ignore an extension stop and retire externally archived members", testReconcileMember)
 	t.Run("Should recover or expire journal entries and repair orphan annotations", testReconcileJournal)

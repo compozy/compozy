@@ -65,30 +65,69 @@ func TestLifecycle(t *testing.T) {
 		member := lifecycleMember{name: "api", sessionID: "sess-api"}
 		row := snapshot(id, member.sessionID, roleMember, member.name, activityWorking)
 		lead := actor{swarmID: id, role: roleLead}
+		operator := actor{swarmID: id, role: roleOperator}
 		const pending = "SELECT COUNT(*) FROM members WHERE name='api' AND pending_stop_role IS NOT NULL"
-		for _, dispatched := range []bool{false, true} {
+		for _, step := range []struct {
+			caller     actor
+			dispatched bool
+			wantLead   int
+		}{
+			{lead, false, 0},
+			{lead, true, 1},
+			{lead, false, 1},
+			{operator, false, 1},
+		} {
 			ctx, cancel := context.WithCancel(t.Context())
 			h.onRequest = func(method sdk.HostAPIMethod, _, _ any) (bool, error) {
 				if method != sdk.HostAPIMethodSessionsStop {
 					return false, nil
 				}
 				cancel()
-				if dispatched {
+				if step.dispatched {
 					return true, ctx.Err()
 				}
 				return true, errors.Join(sdk.ErrCanceledBeforeDispatch, ctx.Err())
 			}
-			_, err := requestAttributedStop(ctx, c, lead, member, row, stopMemberResult{})
+			_, err := requestAttributedStop(ctx, c, step.caller, member, row, stopMemberResult{})
 			cancel()
-			if !errors.Is(err, context.Canceled) || (number(t, c.db, pending) == 1) != dispatched {
-				t.Fatalf("dispatched = %t, stop error = %v", dispatched, err)
+			if !errors.Is(err, context.Canceled) || number(t, c.db, pending) != step.wantLead ||
+				number(t, c.db, pending+" AND pending_stop_role='lead' AND pending_stop_after=0") != step.wantLead {
+				t.Fatalf("caller = %s, dispatched = %t, stop error = %v", step.caller.role, step.dispatched, err)
 			}
 		}
 		h.onRequest = nil
-		operator := actor{swarmID: id, role: roleOperator}
 		got, err := stopCatalogMembers(t.Context(), c, operator, stopResult{}, []lifecycleMember{member}, nil)
 		if err != nil || !slices.Equal(got.Stopped, []string{"api"}) || number(t, c.db, pending) != 0 {
 			t.Fatalf("emergency stop = %+v, %v", got, err)
+		}
+	})
+	t.Run("Should leave the caller unknown when different roles can share one host stop", func(t *testing.T) {
+		t.Parallel()
+		c, id, h := messageFixture(t, "api")
+		ctx := t.Context()
+		member := lifecycleMember{name: "api", sessionID: "sess-api"}
+		row := snapshot(id, member.sessionID, roleMember, member.name, activityWorking)
+		row.State = "active"
+		h.onRequest = func(method sdk.HostAPIMethod, _, _ any) (bool, error) {
+			if method == sdk.HostAPIMethodSessionsStop {
+				return true, errInterrupted
+			}
+			return false, nil
+		}
+		for _, role := range []string{roleLead, roleOperator, roleOperator} {
+			a := actor{swarmID: id, role: role}
+			_, err := requestAttributedStop(ctx, c, a, member, row, stopMemberResult{})
+			if !errors.Is(err, errInterrupted) {
+				t.Fatalf("stop by %s = %v", role, err)
+			}
+		}
+		row.State, row.Activity, row.StopSeq, row.StoppedBy = activityStopped, activityStopped, 1, "extension:swarm"
+		if err := saveMemberSnapshot(ctx, c.db, id, member.name, row); err != nil {
+			t.Fatal(err)
+		}
+		if number(t, c.db, `SELECT COUNT(*) FROM members WHERE name='api' AND last_stop_seq=1
+			AND stopped_by IS NULL AND pending_stop_after IS NULL AND pending_stop_role IS NULL`) != 1 {
+			t.Fatal("a shared stop must consume the pending request without assigning a caller")
 		}
 	})
 	t.Run("Should stop an adding member and report missing catalog entries [UT-032]", testStopAdding)

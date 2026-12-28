@@ -372,13 +372,13 @@ func saveMemberSnapshot(
 
 func memberInterrupted(row contracts.AnnotatedSessionSummary, previous, previousError string, seenStop int64) bool {
 	switch {
+	case row.StopSeq > seenStop && explicitStop(row.StoppedBy):
+		// The previous stop can first reach us while the next termination is in progress.
+		return true
 	case row.State == stateStopping:
-		// The host still reports the previous stop sequence and actor during termination.
 		return false
 	case row.Activity == activityFailed:
 		return previous != activityFailed || previousError != row.LastProviderError
-	case row.StopSeq > seenStop && explicitStop(row.StoppedBy):
-		return true
 	case row.Activity == activityStopped && row.StoppedBy != "extension:"+Name && row.StoppedBy != "daemon":
 		// Activity can change while a daemon restores the same stopped session.
 		return row.StopSeq > seenStop || (row.StopSeq == 0 && previous != activityStopped)
