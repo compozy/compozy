@@ -8,6 +8,7 @@ import (
 	"github.com/compozy/compozy/internal/acp"
 	"github.com/compozy/compozy/internal/events"
 	"github.com/compozy/compozy/internal/store"
+	toolspkg "github.com/compozy/compozy/internal/tools"
 	"github.com/compozy/compozy/internal/transcript"
 )
 
@@ -94,6 +95,11 @@ func (m *Manager) validateRewindTail(ctx context.Context, id string, after int64
 				return ErrConversationRewindFenceConflict
 			}
 			seenStop = true
+		case EventTypeClarify:
+			// The stop cancels an open question. That record belongs to the discarded turn.
+			if !stopped || !canceledClarification(e.Content) {
+				return ErrConversationRewindFenceConflict
+			}
 		default:
 			if turn == "" || e.TurnID != turn {
 				return ErrConversationRewindFenceConflict
@@ -104,4 +110,15 @@ func (m *Manager) validateRewindTail(ctx context.Context, id string, after int64
 		return ErrConversationRewindFenceConflict
 	}
 	return nil
+}
+
+func canceledClarification(content string) bool {
+	event, err := transcript.UnmarshalAgentEvent(content)
+	if err != nil {
+		return false
+	}
+	var payload struct {
+		Status toolspkg.ClarifyStatus `json:"status"`
+	}
+	return json.Unmarshal(event.Raw, &payload) == nil && payload.Status == toolspkg.ClarifyStatusCanceled
 }
