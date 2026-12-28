@@ -10,6 +10,8 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { Text } from "@/components/ui";
 import { useDataSource } from "@/data/data-source-context";
+import { numberFormat } from "@/lib/number-format";
+import { pluralForm } from "@/lib/plural";
 import { useThemeColor } from "@/theme/use-theme-color";
 
 import {
@@ -30,8 +32,8 @@ const LEAVE = FadeOutDown.duration(140).reduceMotion(ReduceMotion.System);
 function noticeText(notice: SessionNoticeText, locale: Locale): string {
   switch (notice.kind) {
     case "seen": {
-      const number = new Intl.NumberFormat(locale);
-      const one = (n: number) => new Intl.PluralRules(locale).select(n) === "one";
+      const number = numberFormat(locale);
+      const one = (n: number) => pluralForm(n, locale) === "one";
       const done = one(notice.marked) ? list.session_list_seen_one : list.session_list_seen_other;
       const pending = one(notice.acknowledged)
         ? list.session_list_still_pending_one
@@ -41,7 +43,9 @@ function noticeText(notice: SessionNoticeText, locale: Locale): string {
         : list.session_list_seen_skipped_other;
       return [
         `${done({ count: number.format(notice.marked) }, { locale })}.`,
-        pending({ count: number.format(notice.acknowledged) }, { locale }),
+        notice.acknowledged
+          ? pending({ count: number.format(notice.acknowledged) }, { locale })
+          : null,
         notice.skipped ? skipped({ count: number.format(notice.skipped) }, { locale }) : null,
         notice.failed ? m.mobile_list_couldnt_mark_as_seen({}, { locale }) : null,
       ]

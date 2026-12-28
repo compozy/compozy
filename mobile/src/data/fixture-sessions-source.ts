@@ -278,6 +278,7 @@ export function createFixtureSessionsApi(latencyMs: number): SessionsApi {
         acknowledged = 0;
       for (const row of family) {
         if (!row.attention_dismissible && !row.attention_acknowledgeable) continue;
+        // react-doctor-disable-next-line react-doctor/async-await-in-loop -- Each write changes the shared fixture list. A fixed order keeps the stories stable.
         await this.markSeen({ ...ref, sessionId: row.id }, { acknowledgeBlockers: true });
         marked++;
         if (row.attention_acknowledgeable) acknowledged++;

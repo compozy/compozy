@@ -2238,7 +2238,11 @@ func TestDaemonNativeTools(t *testing.T) {
 				`{"agent_name":"researcher","provider":"codex","model":"gpt-test","reasoning_effort":"high","speed":"fast","acp_options":[{"id":"context","value_id":"1m"},{"id":"thinking","bool_value":true}],"ttl_seconds":3600,"notify_creator":false}`,
 				`"session_id":"sess-child"`,
 			},
-			{toolspkg.ToolIDSessionStop, `{"session_id":"sess-target","wait":false,"include_children":true}`, `"status":"stopping"`},
+			{
+				toolspkg.ToolIDSessionStop,
+				`{"session_id":"sess-target","wait":false,"include_children":true}`,
+				`"status":"stopping"`,
+			},
 			{toolspkg.ToolIDSessionStop, `{"session_id":"sess-target","wait":true}`, `"verified":true`},
 			{
 				toolspkg.ToolIDSessionApprove,

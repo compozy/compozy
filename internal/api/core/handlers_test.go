@@ -1155,8 +1155,23 @@ func TestBaseHandlersSessionEndpoints(t *testing.T) {
 			treeTarget      string
 			attention       string
 		}{
-			{name: "also stop descendants", body: `{"wait":false,"include_children":true}`, state: session.StateActive, status: http.StatusAccepted, wantState: session.StateStopping, requests: 1, treeTarget: "ws-workspace/sess-a"},
-			{name: "stop descendants of a stopped parent", body: `{"wait":false,"include_children":true}`, state: session.StateStopped, status: http.StatusOK, wantState: session.StateStopped, treeTarget: "ws-workspace/sess-a"},
+			{
+				name:       "also stop descendants",
+				body:       `{"wait":false,"include_children":true}`,
+				state:      session.StateActive,
+				status:     http.StatusAccepted,
+				wantState:  session.StateStopping,
+				requests:   1,
+				treeTarget: "ws-workspace/sess-a",
+			},
+			{
+				name:       "stop descendants of a stopped parent",
+				body:       `{"wait":false,"include_children":true}`,
+				state:      session.StateStopped,
+				status:     http.StatusOK,
+				wantState:  session.StateStopped,
+				treeTarget: "ws-workspace/sess-a",
+			},
 			{name: "accept without waiting", body: `{"wait":false}`, state: session.StateActive,
 				status: http.StatusAccepted, wantState: session.StateStopping, requests: 1},
 			{name: "return verified escalation", body: `{"wait":true}`, state: session.StateActive,

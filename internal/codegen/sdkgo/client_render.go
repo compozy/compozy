@@ -199,7 +199,8 @@ func renderClientMethod(g *typeGenerator, op ClientOperation) (*jen.Statement, e
 		// Preserve the original Go interface when the HTTP operation gains its optional body.
 		wrapper := jen.Comment("MarkSessionSeen marks a dismissible occurrence as seen.").Line().Func().
 			Params(jen.Id("c").Op("*").Id("Client")).Id("MarkSessionSeen").
-			Params(jen.Id("ctx").Qual("context", "Context"), jen.Id("params").Id("MarkSessionSeenParams")).Params(result...).
+			Params(jen.Id("ctx").Qual("context", "Context"), jen.Id("params").Id("MarkSessionSeenParams")).
+			Params(result...).
 			Block(jen.Return(jen.Id("c").Dot(name).Call(jen.Id("ctx"), jen.Id("params"), jen.Id("SessionMarkSeenRequest").Values())))
 		return wrapper.Line().Line().Add(method), nil
 	}

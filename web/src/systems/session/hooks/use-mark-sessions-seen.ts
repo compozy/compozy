@@ -5,6 +5,7 @@ import { useLocale } from "@compozy/i18n/react";
 import { toast } from "@compozy/ui";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import type { ComputerId } from "@/lib/computer-scope";
+import { isSingular } from "@/lib/plural";
 import { markSessionsSeen, type MarkSeenScope } from "../adapters/session-mark-seen-api";
 import { fetchSessionCatalogPage } from "../adapters/session-catalog-api";
 import { invalidateSessionAttention } from "../lib/session-seen-invalidation";
@@ -55,6 +56,7 @@ async function markScope(target: Target, locale: Locale) {
   const result = { marked: 0, acknowledged: 0, skipped: 0, errors: [] as string[] };
   for (const { scope, profile } of await selectedScopes(target, locale)) {
     try {
+      // react-doctor-disable-next-line react-doctor/async-await-in-loop -- Each batch can change 500 sessions in one write transaction. One at a time keeps the daemon responsive.
       const batch = await markSessionsSeen(scope, profile, target.computerId);
       result.marked += batch.marked;
       result.acknowledged += batch.acknowledged;
@@ -82,15 +84,16 @@ export function useMarkSessionsSeen() {
       toast.error(error.message);
     },
     onSuccess: ({ marked, acknowledged, skipped, errors }) => {
-      const number = new Intl.NumberFormat(locale);
-      const plural = new Intl.PluralRules(locale);
       const title = (
-        plural.select(marked) === "one" ? m.session_list_seen_one : m.session_list_seen_other
-      )({ count: number.format(marked) }, { locale });
+        isSingular(marked, locale) ? m.session_list_seen_one : m.session_list_seen_other
+      )({ count: marked.toLocaleString(locale) }, { locale });
       const note = skipped
-        ? (plural.select(skipped) === "one"
+        ? (isSingular(skipped, locale)
             ? m.session_list_seen_skipped_one
-            : m.session_list_seen_skipped_other)({ count: number.format(skipped) }, { locale })
+            : m.session_list_seen_skipped_other)(
+            { count: skipped.toLocaleString(locale) },
+            { locale }
+          )
         : null;
       const pending = acknowledged > 0 ? pendingAnswerCount(acknowledged, locale) : null;
       const description = [pending, note, ...errors].filter(Boolean).join(" ");

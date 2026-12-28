@@ -27,6 +27,7 @@ function ChildSeenAction({ sessionId, computer }: { sessionId: string; computer?
   const computerId = useCurrentComputerId(computer);
   const scope = useProfileReadScopeParams();
   const mark = useMarkSessionSeen();
+  // react-doctor-disable-next-line react-doctor/query-mutation-missing-invalidation -- useMarkSessionSeen updates and invalidates every affected query.
   const action = useMutation({
     mutationFn: async () => {
       const child = await client.fetchQuery(

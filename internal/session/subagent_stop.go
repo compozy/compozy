@@ -172,7 +172,16 @@ func (s *subagentService) OnParentStopped(ctx context.Context, parent string) er
 			stopCtx, cancel := context.WithTimeout(base, s.stopBudget())
 			defer cancel()
 			if stopErr := s.stopParentDelegate(stopCtx, row); stopErr != nil {
-				s.logger.ErrorContext(stopCtx, "subagent.stop_child", "session_id", *row.ChildSessionID, "parent_session_id", parent, "error", stopErr)
+				s.logger.ErrorContext(
+					stopCtx,
+					"subagent.stop_child",
+					"session_id",
+					*row.ChildSessionID,
+					"parent_session_id",
+					parent,
+					"error",
+					stopErr,
+				)
 			}
 		})
 	}
@@ -211,7 +220,11 @@ func (s *subagentService) stopParentDelegate(ctx context.Context, row *store.Ses
 	return s.stopChildSession(ctx, id)
 }
 
-func (s *subagentService) sideOwnsDelegate(ctx context.Context, row *store.SessionSubagent, child subagentSnapshot) (bool, error) {
+func (s *subagentService) sideOwnsDelegate(
+	ctx context.Context,
+	row *store.SessionSubagent,
+	child subagentSnapshot,
+) (bool, error) {
 	// Settled delegates can resume without updating the delivery row. Follow
 	// only verified spawn edges, including through stopped intermediates.
 	lineage := child.Info.Lineage

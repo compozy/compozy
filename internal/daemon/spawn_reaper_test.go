@@ -24,9 +24,11 @@ func TestSpawnReaperSweepClassifiesReasonsReleasesLeasesAndStopsChildren(t *test
 		synctest.Test(t, func(t *testing.T) {
 			now := time.Now()
 			manager := &blockingSweepManager{
-				fakeSessionManager: &fakeSessionManager{infos: []*session.Info{rootReaperInfo("parent", session.StateStopped)}},
-				entered:            make(chan struct{}, spawnReaperConcurrency+1),
-				release:            make(chan struct{}),
+				fakeSessionManager: &fakeSessionManager{
+					infos: []*session.Info{rootReaperInfo("parent", session.StateStopped)},
+				},
+				entered: make(chan struct{}, spawnReaperConcurrency+1),
+				release: make(chan struct{}),
 			}
 			for i := range spawnReaperConcurrency + 1 {
 				child := spawnedReaperInfo(fmt.Sprintf("child-%d", i), "parent", now.Add(time.Hour), true)
@@ -45,7 +47,8 @@ func TestSpawnReaperSweepClassifiesReasonsReleasesLeasesAndStopsChildren(t *test
 			synctest.Wait()
 			peak := len(manager.entered)
 			close(manager.release)
-			if err := <-done; err != nil || peak != spawnReaperConcurrency || len(manager.entered) != spawnReaperConcurrency+1 {
+			if err := <-done; err != nil || peak != spawnReaperConcurrency ||
+				len(manager.entered) != spawnReaperConcurrency+1 {
 				t.Fatalf("blocked = %d, total = %d, error = %v", peak, len(manager.entered), err)
 			}
 		})

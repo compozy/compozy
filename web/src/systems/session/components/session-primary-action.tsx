@@ -122,6 +122,72 @@ type SessionStopDialogProps = Pick<
   onOpenChange: (open: boolean) => void;
 };
 
+/** What the stop does to the work, the children, the goal and the processes. */
+function stopConsequences(
+  { hasLiveGoal, processPorts, childCount = 0, sessionCount = 1 }: SessionStopDialogProps,
+  processDescription: string | undefined,
+  locale: Locale
+) {
+  const children =
+    childCount > 0
+      ? dialogs.session_dialogs_stop_children_detail({ count: childCount }, { locale })
+      : undefined;
+  const ports = processPortsSentence(processPorts ?? [], locale);
+  const join = (work?: string) =>
+    [children, work, processDescription, ports].filter(Boolean).join(" ");
+  if (sessionCount > 1) return { description: join(), note: undefined };
+  const reopens = m.transcript_sending_a_message_reopens_the_session({}, { locale });
+  if (hasLiveGoal === true)
+    return {
+      description: join(m.transcript_the_current_work_will_be_interrupted_and_this({}, { locale })),
+      note: m.transcript_sending_a_message_reopens_the_session_the_goal({}, { locale }),
+    };
+  if (hasLiveGoal === false)
+    return {
+      description: join(m.transcript_the_current_work_will_be_interrupted({}, { locale })),
+      note: reopens,
+    };
+  return {
+    description: join(m.transcript_the_current_work_will_be_interrupted_any_active({}, { locale })),
+    note: reopens,
+  };
+}
+
+function stopWithChildrenLabels(multiple: boolean, locale: Locale) {
+  return multiple
+    ? {
+        all: dialogs.session_dialogs_stop_selected_with_children({}, { locale }),
+        only: dialogs.session_dialogs_stop_selected_only({}, { locale }),
+      }
+    : {
+        all: dialogs.session_dialogs_stop_with_children({}, { locale }),
+        only: dialogs.session_dialogs_stop_parent_only({}, { locale }),
+      };
+}
+
+type StopChoice = (processes?: SessionProcessPolicy, includeChildren?: boolean) => void;
+
+/** The narrower stop: the session without its children, or without its processes. */
+function alternateStop(
+  onlySession: string | undefined,
+  keep: string | undefined,
+  stop: StopChoice
+) {
+  if (onlySession)
+    return {
+      label: onlySession,
+      onSelect: () => stop(undefined, false),
+      buttonProps: { "data-testid": "stop-session-only" },
+    };
+  if (keep)
+    return {
+      label: keep,
+      onSelect: () => stop("keep"),
+      buttonProps: { "data-testid": "stop-session-keep-processes" },
+    };
+  return undefined;
+}
+
 export function SessionStopDialog(props: SessionStopDialogProps) {
   const locale = useLocale();
 
@@ -135,7 +201,9 @@ export function SessionStopDialog(props: SessionStopDialogProps) {
     runningProcesses > 0
       ? sessionProcessChoiceCopy("stop", sessions, runningProcesses, locale)
       : null;
-  const stop = (processes?: SessionProcessPolicy, includeChildren?: boolean) => {
+  const childLabels = children > 0 ? stopWithChildrenLabels(multiple, locale) : null;
+  const { description, note } = stopConsequences(props, processChoice?.description, locale);
+  const stop: StopChoice = (processes, includeChildren) => {
     if (children > 0)
       props.onStop(
         processChoice ? (keepProcesses ? "keep" : "terminate") : undefined,
@@ -165,35 +233,10 @@ export function SessionStopDialog(props: SessionStopDialogProps) {
           </Field>
         ) : undefined
       }
-      description={[
-        children > 0
-          ? dialogs.session_dialogs_stop_children_detail({ count: children }, { locale })
-          : undefined,
-        multiple
-          ? undefined
-          : props.hasLiveGoal === true
-            ? m.transcript_the_current_work_will_be_interrupted_and_this({}, { locale })
-            : props.hasLiveGoal === false
-              ? m.transcript_the_current_work_will_be_interrupted({}, { locale })
-              : m.transcript_the_current_work_will_be_interrupted_any_active({}, { locale }),
-        processChoice?.description,
-        processPortsSentence(props.processPorts ?? [], locale),
-      ]
-        .filter(Boolean)
-        .join(" ")}
-      note={
-        multiple
-          ? undefined
-          : props.hasLiveGoal === true
-            ? m.transcript_sending_a_message_reopens_the_session_the_goal({}, { locale })
-            : m.transcript_sending_a_message_reopens_the_session({}, { locale })
-      }
+      description={description}
+      note={note}
       confirmLabel={
-        children
-          ? (multiple
-              ? dialogs.session_dialogs_stop_selected_with_children
-              : dialogs.session_dialogs_stop_with_children)({}, { locale })
-          : (processChoice?.confirmLabel ?? m.transcript_stop_session({}, { locale }))
+        childLabels?.all ?? processChoice?.confirmLabel ?? m.transcript_stop_session({}, { locale })
       }
       cancelLabel={
         processChoice
@@ -205,23 +248,7 @@ export function SessionStopDialog(props: SessionStopDialogProps) {
       className={children || processChoice ? "sm:max-w-lg" : undefined}
       contentProps={{ "data-testid": "stop-session-dialog" }}
       confirmButtonProps={{ "data-testid": "stop-session-confirm" }}
-      alternateAction={
-        children
-          ? {
-              label: (multiple
-                ? dialogs.session_dialogs_stop_selected_only
-                : dialogs.session_dialogs_stop_parent_only)({}, { locale }),
-              onSelect: () => stop(undefined, false),
-              buttonProps: { "data-testid": "stop-session-only" },
-            }
-          : processChoice
-            ? {
-                label: processChoice.keepLabel,
-                onSelect: () => stop("keep"),
-                buttonProps: { "data-testid": "stop-session-keep-processes" },
-              }
-            : undefined
-      }
+      alternateAction={alternateStop(childLabels?.only, processChoice?.keepLabel, stop)}
       onConfirm={() => stop(processChoice ? "terminate" : undefined, true)}
     />
   );

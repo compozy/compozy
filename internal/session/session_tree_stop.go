@@ -220,7 +220,16 @@ func (m *Manager) stopLiveDescendants(ctx context.Context, workspaceID, rootID s
 			seen[row.ID] = true
 			workers.Go(func() error {
 				if err := m.RequestStop(ctx, row.ID, CauseUserRequested); err != nil {
-					m.logger.ErrorContext(ctx, "session.tree.stop_child", "session_id", row.ID, "root_session_id", rootID, "error", err)
+					m.logger.ErrorContext(
+						ctx,
+						"session.tree.stop_child",
+						"session_id",
+						row.ID,
+						"root_session_id",
+						rootID,
+						"error",
+						err,
+					)
 				}
 				return nil
 			})

@@ -145,7 +145,9 @@ func annotatedSessionSummary(info *session.Info) extensioncontract.AnnotatedSess
 		AttentionSeen:         info.FailureSeenAt != nil || session.AttentionAcknowledged(info),
 		AttentionAcknowledged: session.AttentionAcknowledged(info),
 		Pending: extensioncontract.SessionAnnotationPending{
-			Questions: info.PendingClarifyCount, Approvals: info.PendingPermissionCount, Credentials: info.PendingCredentialCount,
+			Questions:   info.PendingClarifyCount,
+			Approvals:   info.PendingPermissionCount,
+			Credentials: info.PendingCredentialCount,
 		},
 	}
 }

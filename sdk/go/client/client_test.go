@@ -431,7 +431,11 @@ func TestClientGeneratedOperations(t *testing.T) {
 			params := MarkSessionSeenParams{WorkspaceID: "ws", SessionID: "s"}
 			var err error
 			if ack {
-				_, err = c.MarkSessionSeenWithOptions(t.Context(), params, SessionMarkSeenRequest{AcknowledgeBlockers: true})
+				_, err = c.MarkSessionSeenWithOptions(
+					t.Context(),
+					params,
+					SessionMarkSeenRequest{AcknowledgeBlockers: true},
+				)
 			} else {
 				var legacy interface {
 					MarkSessionSeen(context.Context, MarkSessionSeenParams) (*SessionResponse, error)

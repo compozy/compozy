@@ -5736,7 +5736,8 @@ func TestUnixSocketClientSessionProcessPolicy(t *testing.T) {
 							if present != (policy != "") || (present && actual != string(policy)) {
 								t.Fatalf("stop process policy: %#v", body)
 							}
-							if included, present := body["include_children"]; present != choice.flag || present && included != true {
+							if included, present := body["include_children"]; present != choice.flag ||
+								present && included != true {
 								t.Fatalf("stop children option: %#v", body)
 							}
 							if body["wait"] != choice.flag || req.URL.Query().Has("processes") {

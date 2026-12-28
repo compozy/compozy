@@ -171,7 +171,10 @@ func (e *Engine) CancelSessionRequests(ctx context.Context, id string) error {
 		if err != nil || owner.Pending == 0 || owner.Active {
 			return err
 		}
-		rows, err := tx.Requests(Filter{Profile: owner.ProfileID, Session: id, Status: RequestPending, Limit: int(owner.Pending)}, false)
+		rows, err := tx.Requests(
+			Filter{Profile: owner.ProfileID, Session: id, Status: RequestPending, Limit: int(owner.Pending)},
+			false,
+		)
 		if err != nil {
 			return err
 		}

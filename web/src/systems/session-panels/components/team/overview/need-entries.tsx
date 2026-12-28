@@ -3,6 +3,8 @@ import { MemberSeen } from "../member-seen";
 import type { Locale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/swarm_overview";
 
+import { isSingular } from "@/lib/plural";
+
 import type { UseTeamAsksResult } from "../../../hooks/use-team-asks";
 import type { PanelAttentionAsk } from "../../../lib/panel-attention";
 import { attentionKind, type NeedEntry } from "../../../lib/team-run/needs";
@@ -86,15 +88,14 @@ export function needEntries(
   return [
     ...credentials.map((session): NeedEntry => {
       const count = session.pending_credential_count ?? 1;
-      const title =
-        new Intl.PluralRules(locale).select(count) === "one"
-          ? m.swarm_overview_credentials_one
-          : m.swarm_overview_credentials_other;
+      const title = isSingular(count, locale)
+        ? m.swarm_overview_credentials_one
+        : m.swarm_overview_credentials_other;
       return {
         id: `credentials-${session.id}`,
         kind: "other",
         count,
-        title: title({ count: new Intl.NumberFormat(locale).format(count) }, { locale }),
+        title: title({ count: count.toLocaleString(locale) }, { locale }),
         member: run.members.find(member => member.sessionId === session.id)?.name,
         content: (
           <div className="flex items-center justify-end gap-2">

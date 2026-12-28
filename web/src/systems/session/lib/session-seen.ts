@@ -1,5 +1,6 @@
 import type { Locale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/session_list";
+import { isSingular } from "@/lib/plural";
 import type { SessionPayload } from "../types";
 
 export function canMarkSeen(row: {
@@ -16,8 +17,8 @@ export function hasSessionFamily(session: SessionPayload) {
 }
 
 export function pendingAnswerCount(count: number, locale: Locale) {
-  const value = { count: new Intl.NumberFormat(locale).format(count) };
-  return new Intl.PluralRules(locale).select(count) === "one"
+  const value = { count: count.toLocaleString(locale) };
+  return isSingular(count, locale)
     ? m.session_list_still_pending_one(value, { locale })
     : m.session_list_still_pending_other(value, { locale });
 }

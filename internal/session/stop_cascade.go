@@ -39,11 +39,23 @@ func (m *Manager) onStopCommitted(ctx context.Context, target *Session, run *ses
 				continue
 			}
 			m.startTrackedPromptTask(func() {
-				base := withStopActor(context.WithoutCancel(m.fallbackLifecycleContext()), m.stopActorForRequest(ctx, parent.StopCause))
+				base := withStopActor(
+					context.WithoutCancel(m.fallbackLifecycleContext()),
+					m.stopActorForRequest(ctx, parent.StopCause),
+				)
 				childCtx, cancel := context.WithTimeout(base, TerminationBudget(m.stopConfig))
 				defer cancel()
 				if err := reap(childCtx, parent, child); err != nil {
-					m.logger.ErrorContext(childCtx, "session.spawn.stop_cascade", "parent_session_id", parent.ID, "session_id", child.ID, "error", err)
+					m.logger.ErrorContext(
+						childCtx,
+						"session.spawn.stop_cascade",
+						"parent_session_id",
+						parent.ID,
+						"session_id",
+						child.ID,
+						"error",
+						err,
+					)
 				}
 			})
 		}

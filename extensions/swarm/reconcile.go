@@ -409,14 +409,28 @@ func memberInterrupted(row contracts.AnnotatedSessionSummary, previous, previous
 func writeMemberSnapshot(
 	ctx context.Context, tx *sql.Tx, id, name string, row contracts.AnnotatedSessionSummary,
 ) error {
-	_, err := tx.ExecContext(ctx, `UPDATE members SET activity = ?, pending_questions = ?, pending_approvals = ?, pending_credentials = ?,
+	_, err := tx.ExecContext(
+		ctx,
+		`UPDATE members SET activity = ?, pending_questions = ?, pending_approvals = ?, pending_credentials = ?,
 		last_provider_error = NULLIF(?, ''), operator_stopped = operator_stopped OR (? > last_stop_seq AND ?),
 		attention_seen = ?, attention_acknowledged = ?,
 		last_stop_seq = ?, latest_turn_id = NULLIF(?, ''),
 		stopped_by = CASE WHEN ? THEN NULL ELSE stopped_by END WHERE swarm_id = ? AND name = ?`,
-		activity(row), row.Pending.Questions, row.Pending.Approvals, row.Pending.Credentials, row.LastProviderError,
-		row.StopSeq, explicitStop(row.StoppedBy), row.AttentionSeen, row.AttentionAcknowledged, row.StopSeq, sessionTurnID(row),
-		row.Activity == activityWorking, id, name)
+		activity(row),
+		row.Pending.Questions,
+		row.Pending.Approvals,
+		row.Pending.Credentials,
+		row.LastProviderError,
+		row.StopSeq,
+		explicitStop(row.StoppedBy),
+		row.AttentionSeen,
+		row.AttentionAcknowledged,
+		row.StopSeq,
+		sessionTurnID(row),
+		row.Activity == activityWorking,
+		id,
+		name,
+	)
 	return err
 }
 

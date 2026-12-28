@@ -6773,10 +6773,22 @@ func TestSubagentCancelStopsChild(t *testing.T) {
 		t.Parallel()
 		s, db, runtime := newSubagentTestService(t)
 		for _, id := range []string{"one", "two", "taken"} {
-			db.rows[id] = store.SessionSubagent{ID: id, WorkspaceID: "ws", ParentSessionID: "parent", ChildSessionID: &id, Origin: store.SubagentOriginDelegated, Status: store.SubagentStatusCompleted}
-			runtime.snapshots[id] = subagentSnapshot{Info: &Info{ID: id, WorkspaceID: "ws", State: StateActive, Lineage: &store.SessionLineage{
-				Kind: store.LineageKindSpawn, SpawnRole: store.SubagentSpawnRole, ParentSessionID: "parent", AutoStopOnParent: id != "taken",
-			}}}
+			db.rows[id] = store.SessionSubagent{
+				ID:              id,
+				WorkspaceID:     "ws",
+				ParentSessionID: "parent",
+				ChildSessionID:  &id,
+				Origin:          store.SubagentOriginDelegated,
+				Status:          store.SubagentStatusCompleted,
+			}
+			runtime.snapshots[id] = subagentSnapshot{
+				Info: &Info{ID: id, WorkspaceID: "ws", State: StateActive, Lineage: &store.SessionLineage{
+					Kind:             store.LineageKindSpawn,
+					SpawnRole:        store.SubagentSpawnRole,
+					ParentSessionID:  "parent",
+					AutoStopOnParent: id != "taken",
+				}},
+			}
 		}
 		started := make(chan string, 3)
 		release := make(chan struct{})
@@ -6789,17 +6801,21 @@ func TestSubagentCancelStopsChild(t *testing.T) {
 				t.Error("unexpected additional stop")
 			}
 		}()
-		s.runtime = cancelStopRuntime{subagentTestRuntime: runtime, stopErr: errors.New("child stop failed"), onStop: func(ctx context.Context, id string) {
-			if _, ok := ctx.Deadline(); !ok || ctx.Err() != nil || id == "taken" {
-				t.Errorf("invalid stop for %s: %v", id, ctx.Err())
-			}
-			started <- id
-			select {
-			case <-release:
-			case <-ctx.Done():
-				t.Error("stop was not concurrent")
-			}
-		}}
+		s.runtime = cancelStopRuntime{
+			subagentTestRuntime: runtime,
+			stopErr:             errors.New("child stop failed"),
+			onStop: func(ctx context.Context, id string) {
+				if _, ok := ctx.Deadline(); !ok || ctx.Err() != nil || id == "taken" {
+					t.Errorf("invalid stop for %s: %v", id, ctx.Err())
+				}
+				started <- id
+				select {
+				case <-release:
+				case <-ctx.Done():
+					t.Error("stop was not concurrent")
+				}
+			},
+		}
 		ctx, cancel := context.WithCancel(t.Context())
 		cancel()
 		if err := s.OnParentStopped(ctx, "parent"); err != nil {
@@ -6824,7 +6840,13 @@ func TestSubagentCancelStopsChild(t *testing.T) {
 		ctx, cancel := context.WithCancel(t.Context())
 		cancel()
 		row := store.SessionSubagent{Status: store.SubagentStatusCanceled}
-		if _, err := s.stopCanceledDelegation(ctx, &row, &row, "child"); err != nil || !slices.Equal(runtime.stopped, []string{"child"}) {
+		if _, err := s.stopCanceledDelegation(
+			ctx,
+			&row,
+			&row,
+			"child",
+		); err != nil ||
+			!slices.Equal(runtime.stopped, []string{"child"}) {
 			t.Fatal(err, runtime.stopped)
 		}
 	})

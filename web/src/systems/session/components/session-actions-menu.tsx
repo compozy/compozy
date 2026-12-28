@@ -193,6 +193,7 @@ export function SessionActionsMenu(props: SessionActionsMenuProps) {
   const processes = sessionRunningProcesses(session);
   const StopIcon = input.isStopping ? Spinner : sessionMenuActions(locale).stop.icon;
   const client = useQueryClient();
+  // react-doctor-disable-next-line react-doctor/query-mutation-missing-invalidation -- This reads the live children through the query cache. The stop action owns its invalidation.
   const children = useMutation({
     mutationFn: () =>
       client.fetchQuery({ ...sessionDescendantsOptions(session, computerId), retry: false }),

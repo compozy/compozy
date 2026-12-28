@@ -221,21 +221,32 @@ func TestHostAPIIntegrationSessionAnnotationCAS(t *testing.T) {
 
 func TestHostAPIIntegrationAnnotatedSessionPages(t *testing.T) {
 	t.Parallel()
-	t.Run("Should keep live state and pending credentials and prefer an intentional stop to an old failure", func(t *testing.T) {
-		t.Parallel()
-		info := &session.Info{ID: "member", State: session.StateActive, Annotation: &store.SessionAnnotation{Namespace: childTestExtension},
-			PendingCredentialCount: 2, Failure: &store.SessionFailure{Kind: "provider"}}
-		if got := annotatedSessionSummary(info); got.Pending.Credentials != 2 || got.State != session.StateActive || got.Activity != "failed" {
-			t.Fatal(got)
-		}
-		info.State = session.StateStopped
-		for _, actor := range []string{"human", "agent_session", "extension:swarm"} {
-			info.StopActor = actor
-			if got := annotatedSessionSummary(info); got.Activity != "stopped" || got.LastProviderError != "" {
+	t.Run(
+		"Should keep live state and pending credentials and prefer an intentional stop to an old failure",
+		func(t *testing.T) {
+			t.Parallel()
+			info := &session.Info{
+				ID:                     "member",
+				State:                  session.StateActive,
+				Annotation:             &store.SessionAnnotation{Namespace: childTestExtension},
+				PendingCredentialCount: 2,
+				Failure:                &store.SessionFailure{Kind: "provider"},
+			}
+			if got := annotatedSessionSummary(
+				info,
+			); got.Pending.Credentials != 2 || got.State != session.StateActive ||
+				got.Activity != "failed" {
 				t.Fatal(got)
 			}
-		}
-	})
+			info.State = session.StateStopped
+			for _, actor := range []string{"human", "agent_session", "extension:swarm"} {
+				info.StopActor = actor
+				if got := annotatedSessionSummary(info); got.Activity != "stopped" || got.LastProviderError != "" {
+					t.Fatal(got)
+				}
+			}
+		},
+	)
 
 	t.Run("Should include archived sessions and mark only the last page complete", func(t *testing.T) {
 		t.Parallel()

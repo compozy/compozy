@@ -869,7 +869,10 @@ func TestStopCause(t *testing.T) {
 		t.Run("Should "+tc.name+" [UT-012]", func(t *testing.T) {
 			t.Parallel()
 			cause, details := memberStopCause(tc.facts)
-			if tc.facts.stoppedBy != "" && needsRecovery(&memberSummary{Activity: activityStopped, Cause: cause, Assignment: &assignment{State: taskOpen}}) {
+			if tc.facts.stoppedBy != "" &&
+				needsRecovery(
+					&memberSummary{Activity: activityStopped, Cause: cause, Assignment: &assignment{State: taskOpen}},
+				) {
 				t.Fatal("intentional stop raised a recovery need")
 			}
 			var code, until string

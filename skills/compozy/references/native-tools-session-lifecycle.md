@@ -124,7 +124,6 @@ Set `dry_run: true` to preview counts. Set `acknowledge_blockers: true` to inclu
 The marked count includes acknowledgements. Check `skip_counts` and up to 100 failures.
 CLI examples are `compozy session mark-seen <id>` and `compozy session mark-seen --root <id> --acknowledge-blockers`.
 
-
 ## Attachments
 
 Archive and

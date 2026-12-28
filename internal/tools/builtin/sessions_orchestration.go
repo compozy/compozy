@@ -46,9 +46,15 @@ func sessionOrchestrationDescriptors() []toolspkg.Descriptor {
 			false,
 		), sessionSpawnCompactOutputSchema, sessionSpawnOutputSchema),
 		orchestrationDescriptor(
-			toolspkg.ToolIDSessionStop, "session_stop", "Session Stop",
+			toolspkg.ToolIDSessionStop,
+			"session_stop",
+			"Session Stop",
 			"Stop another authorized session. Set include_children to stop all live descendants in its workspace and profile.",
-			sessionStopInputSchema, sessionStopOutputSchema, toolspkg.RiskDestructive, false, true,
+			sessionStopInputSchema,
+			sessionStopOutputSchema,
+			toolspkg.RiskDestructive,
+			false,
+			true,
 		),
 		orchestrationDescriptor(
 			toolspkg.ToolIDSessionApprove, "session_approve", "Session Approve",

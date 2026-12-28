@@ -80,7 +80,8 @@ func newSessionStopCommand(deps commandDeps) *cobra.Command {
 		},
 	}
 	flags.bind(cmd)
-	cmd.Flags().BoolVar(&includeChildren, "include-children", false, "Also stop all live descendants in this workspace and profile")
+	cmd.Flags().
+		BoolVar(&includeChildren, "include-children", false, "Also stop all live descendants in this workspace and profile")
 	cmd.Flags().BoolVar(&wait, "wait", false, "Wait for verified termination or a verification failure")
 	return cmd
 }
