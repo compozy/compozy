@@ -64,15 +64,15 @@ A restart uses no new name and no other place in the live-member limit.
 The result has `session_id`, `previous_session_id`, `restarts`, `brief_seq`, `message_sent`, `next` and, for an `own`
 working copy, `worktree`. `warnings` tells that the end of a process could not be confirmed. If `message_sent` is `false`, the brief is unread on the feed. Mention the member to start it.
 
-| Error                                         | Next action                                                                  |
-| --------------------------------------------- | ---------------------------------------------------------------------------- |
-| `member_has_helpers`                          | Land the work of the named helpers and retire them                           |
-| `limit_restarts`                              | The member restarted 20 times. Add a member                                  |
-| `restart_in_progress`                         | Call restart again with the `request_id` in the error                        |
-| `restart_timeout`, `restart_incomplete`       | Call restart again with the same `request_id`                                |
+| Error                                         | Next action                                                           |
+| --------------------------------------------- | --------------------------------------------------------------------- |
+| `member_has_helpers`                          | Land the work of the named helpers and retire them                    |
+| `limit_restarts`                              | The member restarted 20 times. Add a member                           |
+| `restart_in_progress`                         | Call restart again with the `request_id` in the error                 |
+| `restart_timeout`, `restart_incomplete`       | Call restart again with the same `request_id`                         |
 | `runtime_unavailable`, `checkout_unavailable` | The member keeps its present session. Correct the cause, use a new ID |
-| `restart_interrupted`                         | Swarm canceled the restart. Use a new `request_id`                           |
-| `swarm_state`                                 | Resume a paused swarm. If the member is not live, add a new member           |
+| `restart_interrupted`                         | Swarm canceled the restart. Use a new `request_id`                    |
+| `swarm_state`                                 | Resume a paused swarm. If the member is not live, add a new member    |
 
 Until a restart finishes, `ext__swarm__set_runtime` for that member and `ext__swarm__add` from it return
 `restart_in_progress`. Swarm completes an interrupted restart, or cancels it if the earlier session is not stopped yet.
