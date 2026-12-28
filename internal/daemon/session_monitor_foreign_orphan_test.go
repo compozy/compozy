@@ -29,10 +29,8 @@ func (c *orphanRowCatalog) SessionInstanceID(context.Context, string) (string, e
 	return "", store.ErrSessionNotFound
 }
 
-func TestMonitorTargetReadsForeignOrphanedRowAsUnknown(t *testing.T) {
-	// Invariant: a foreign orphaned row never settles a wait the caller cannot read.
-	// The production read resolves the catalog row, so the scope guard runs before the
-	// orphaned guard and the row stays unknown.
+func TestMonitorTargetDoesNotRevealForeignOrphanExistence(t *testing.T) {
+	// Invariant: a caller cannot distinguish a retained foreign orphan from a missing target.
 	// Owner: monitor target read; canonical suite: daemon monitor targets.
 	t.Parallel()
 
@@ -59,10 +57,13 @@ func TestMonitorTargetReadsForeignOrphanedRowAsUnknown(t *testing.T) {
 	got := targets.ReadTargets(t.Context(), monitor.Spec{
 		WorkspaceID: "ws-mine",
 		ProfileID:   store.DefaultProfileID,
-		Targets:     []string{"sess-orphan"},
+		Targets:     []string{"sess-orphan", "sess-missing"},
 	})
-	want := []monitor.TargetStatus{{SessionID: "sess-orphan", State: monitor.TargetStateUnknown}}
-	if len(got) != len(want) || got[0].State != want[0].State {
+	want := []monitor.TargetStatus{
+		{SessionID: "sess-orphan", State: monitor.TargetStateGone},
+		{SessionID: "sess-missing", State: monitor.TargetStateGone},
+	}
+	if len(got) != len(want) || got[0] != want[0] || got[1] != want[1] {
 		t.Fatalf("ReadTargets() = %+v, want %+v", got, want)
 	}
 }

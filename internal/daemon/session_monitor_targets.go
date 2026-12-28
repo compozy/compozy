@@ -88,12 +88,10 @@ func readMonitorTarget(
 			status.State = monitorpkg.TargetStateUnknown
 		}
 		if info.State == session.StateOrphaned {
-			// An orphaned row reads as gone only inside the scope that owns it. A foreign
-			// orphan stays unknown, so it never settles a wait the caller cannot read.
-			if !foreign {
-				status.State = monitorpkg.TargetStateGone
-				return status
-			}
+			// An orphaned row carries no readable execution state. Reduce it to the same
+			// terminal result as an absent target, including across scopes, so the caller
+			// cannot distinguish a retained foreign row from a missing ID.
+			status.State = monitorpkg.TargetStateGone
 			return status
 		}
 		if len(spec.TargetScopes) > 0 {
