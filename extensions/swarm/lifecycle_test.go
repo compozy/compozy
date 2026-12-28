@@ -101,35 +101,47 @@ func TestLifecycle(t *testing.T) {
 			t.Fatalf("emergency stop = %+v, %v", got, err)
 		}
 	})
-	t.Run("Should leave the caller unknown when different roles can share one host stop", func(t *testing.T) {
-		t.Parallel()
-		c, id, h := messageFixture(t, "api")
-		ctx := t.Context()
-		member := lifecycleMember{name: "api", sessionID: "sess-api"}
-		row := snapshot(id, member.sessionID, roleMember, member.name, activityWorking)
-		row.State = "active"
-		h.onRequest = func(method sdk.HostAPIMethod, _, _ any) (bool, error) {
-			if method == sdk.HostAPIMethodSessionsStop {
-				return true, errInterrupted
+	for _, tc := range []struct {
+		name, firstState, retryState, retryRole, want string
+	}{
+		{"leave the caller unknown for overlapping roles", "active", "active", roleOperator, ""},
+		{"clear the caller when the operator joins a lead stop", "active", stateStopping, roleOperator, ""},
+		{"keep the caller when the lead repeats its stop", "active", stateStopping, roleLead, roleLead},
+		{"leave a stop without an initial request unattributed", stateStopping, stateStopping, roleLead, ""},
+	} {
+		t.Run("Should "+tc.name, func(t *testing.T) {
+			t.Parallel()
+			c, id, h := messageFixture(t, "api")
+			ctx := t.Context()
+			member := lifecycleMember{name: "api", sessionID: "sess-api"}
+			row := snapshot(id, member.sessionID, roleMember, member.name, activityWorking)
+			row.State = tc.firstState
+			h.onRequest = func(method sdk.HostAPIMethod, _, _ any) (bool, error) {
+				if method == sdk.HostAPIMethodSessionsStop {
+					return true, errInterrupted
+				}
+				return false, nil
 			}
-			return false, nil
-		}
-		for _, role := range []string{roleLead, roleOperator, roleOperator} {
-			a := actor{swarmID: id, role: role}
-			_, err := requestAttributedStop(ctx, c, a, member, row, stopMemberResult{})
-			if !errors.Is(err, errInterrupted) {
-				t.Fatalf("stop by %s = %v", role, err)
+			for _, role := range []string{roleLead, tc.retryRole, tc.retryRole} {
+				a := actor{swarmID: id, role: role}
+				_, err := stopMemberSession(ctx, c, a, member, row, true)
+				if !errors.Is(err, errInterrupted) {
+					t.Fatalf("stop by %s = %v", role, err)
+				}
+				row.State = tc.retryState
 			}
-		}
-		row.State, row.Activity, row.StopSeq, row.StoppedBy = activityStopped, activityStopped, 1, "extension:swarm"
-		if err := saveMemberSnapshot(ctx, c.db, id, member.name, row); err != nil {
-			t.Fatal(err)
-		}
-		if number(t, c.db, `SELECT COUNT(*) FROM members WHERE name='api' AND last_stop_seq=1
-			AND stopped_by IS NULL AND pending_stop_after IS NULL AND pending_stop_role IS NULL`) != 1 {
-			t.Fatal("a shared stop must consume the pending request without assigning a caller")
-		}
-	})
+			row.State, row.Activity = activityStopped, activityStopped
+			row.StopSeq, row.StoppedBy = 1, "extension:swarm"
+			if err := saveMemberSnapshot(ctx, c.db, id, member.name, row); err != nil {
+				t.Fatal(err)
+			}
+			const settled = `SELECT COUNT(*) FROM members WHERE name='api' AND last_stop_seq=1
+				AND stopped_by IS NULLIF(?, '') AND pending_stop_after IS NULL AND pending_stop_role IS NULL`
+			if number(t, c.db, settled, tc.want) != 1 {
+				t.Fatalf("expected a settled stop with caller %q", tc.want)
+			}
+		})
+	}
 	t.Run("Should stop an adding member and report missing catalog entries [UT-032]", testStopAdding)
 	t.Run("Should list kept checkouts in the final result and feed [UT-032]", testFinishKeptWorktrees)
 	t.Run("Should journal retirement and retain the exact safe-removal refusal [UT-033]", testRetireWorktree)

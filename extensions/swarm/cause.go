@@ -135,7 +135,7 @@ func (r *statusResult) applyStopCauses() {
 func requestAttributedStop(
 	ctx context.Context, c call, a actor, m lifecycleMember, row contracts.AnnotatedSessionSummary, r stopMemberResult,
 ) (stopMemberResult, error) {
-	if c.db.readOnly || row.Archived || row.State == activityStopped || row.State == stateStopping {
+	if c.db.readOnly || row.Archived || row.State == activityStopped {
 		return requestMemberStop(ctx, c, m, r)
 	}
 	before, after, journalErr := journalStop(ctx, c.db, a, m, row)
@@ -202,7 +202,8 @@ func journalStop(
 			if before.role != a.role {
 				after.role = ""
 			}
-		} else if unknown {
+		} else if unknown || row.State == stateStopping {
+			// A retry cannot identify who started a stop already in progress.
 			after.role = ""
 		}
 		if before == after {
