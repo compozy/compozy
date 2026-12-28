@@ -34,7 +34,8 @@ func (a daemonSettingsRuntimeApplier) ApplyActiveConfig(
 	previousGlobal := compozyconfig.CloneConfig(&a.state.profileFreeCfg)
 	nextGlobal := &previousGlobal
 	if base != nil {
-		nextGlobal = compozyconfig.CloneConfig(base)
+		cloned := compozyconfig.CloneConfig(base)
+		nextGlobal = &cloned
 	}
 
 	level, failure := a.logLevelForApply(previous.Log.Level, next.Log.Level)
