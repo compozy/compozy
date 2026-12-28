@@ -355,7 +355,12 @@ helper that it added. Swarm never restarts a member without a call.
 | Tokens                                   | The totals and the spend limit include all sessions of the member |
 
 The new session does not get the text of the earlier one. Its first message gives the working copy, the
-number of uncommitted files, the unread mentions and the brief. The brief is a public message on the feed.
+unread mentions and the brief. For a member with its own working copy, it also gives the branch and the number of
+uncommitted files. For a member that shares a working copy, it says that uncommitted files can belong to other
+members. The brief is a public message on the feed.
+
+If CompozyOS cannot confirm that all processes of the earlier session stopped, the restart still completes and the
+result has a warning. Swarm then keeps the working copy when the member leaves.
 
 These limits apply:
 

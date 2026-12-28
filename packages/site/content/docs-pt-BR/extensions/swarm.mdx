@@ -207,7 +207,9 @@ Você não pode reiniciar um membro pelo painel nem pela CLI. Peça ao líder, p
 | Sessão anterior                            | Arquivada. Você ainda pode ler a transcrição completa             |
 | Tokens                                     | Os totais e o limite de gastos incluem todas as sessões do membro |
 
-A nova sessão não recebe o texto da anterior. A primeira mensagem informa a cópia de trabalho, o número de arquivos sem commit, as menções não lidas e as instruções. As instruções são uma mensagem pública no feed.
+A nova sessão não recebe o texto da anterior. A primeira mensagem informa a cópia de trabalho, as menções não lidas e as instruções. Para um membro com cópia de trabalho própria, ela também informa a branch e o número de arquivos sem commit. Para um membro que compartilha a cópia de trabalho, ela avisa que os arquivos sem commit podem ser de outros membros. As instruções são uma mensagem pública no feed.
+
+Se o CompozyOS não conseguir confirmar que todos os processos da sessão anterior pararam, o reinício termina mesmo assim e o resultado traz um aviso. Nesse caso, o Swarm mantém a cópia de trabalho quando o membro sai.
 
 Estes limites se aplicam:
 

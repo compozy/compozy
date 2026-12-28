@@ -57,11 +57,12 @@ Mention the member to continue the same slice.
 
 The call stops the running turn and the processes of the member, and then archives the earlier session. Its transcript
 stays readable with `compozy__session_trace` and an ID from `previous_session_ids`. The new session gets a first message
-with the working copy, the uncommitted files, the unread mentions and the brief. The assignment is open again.
+with the working copy, the unread mentions and the brief. For an `own` working copy it also has the branch and the count
+of uncommitted files. The assignment is open again.
 A restart uses no new name and no other place in the live-member limit.
 
 The result has `session_id`, `previous_session_id`, `restarts`, `brief_seq`, `message_sent`, `next` and, for an `own`
-working copy, `worktree`. If `message_sent` is `false`, the brief is unread on the feed. Mention the member to start it.
+working copy, `worktree`. `warnings` tells that the end of a process could not be confirmed. If `message_sent` is `false`, the brief is unread on the feed. Mention the member to start it.
 
 | Error                                         | Next action                                                                  |
 | --------------------------------------------- | ---------------------------------------------------------------------------- |
