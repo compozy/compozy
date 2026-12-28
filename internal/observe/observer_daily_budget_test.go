@@ -29,6 +29,14 @@ type failFirstCanonicalReceiptRegistry struct {
 	fail atomic.Bool
 }
 
+type timedOutBudgetCreationRegistry struct{ *globaldb.GlobalDB }
+
+func (*timedOutBudgetCreationRegistry) GetSessionCreationProfile(
+	context.Context, string,
+) (store.SessionCreationProfile, error) {
+	return store.SessionCreationProfile{}, context.DeadlineExceeded
+}
+
 type blockingFailedReceiptRegistry struct {
 	*globaldb.GlobalDB
 	entered chan struct{}
@@ -924,6 +932,20 @@ func TestObserverReconcilesCurrentDayBeforeEnablingInstanceBudget(t *testing.T) 
 		if err != nil || cursor == 0 {
 			t.Fatalf("Global budget recovery cursor = %d, %v", cursor, err)
 		}
+		h.observer.registry = &timedOutBudgetCreationRegistry{GlobalDB: h.registry}
+		if err := h.observer.ReconcileDailyBudgetReceipts(ctx); !errors.Is(err, context.DeadlineExceeded) ||
+			errors.Is(err, errDailyBudgetLedgerUnreadable) {
+			t.Fatalf("temporary Global owner lookup error during recovery = %v", err)
+		}
+		if err := h.observer.ReconcileBudgetSessionBeforeDeletion(ctx, id); !errors.Is(err, context.DeadlineExceeded) ||
+			errors.Is(err, errDailyBudgetLedgerUnreadable) {
+			t.Fatalf("temporary Global owner lookup error before deletion = %v", err)
+		}
+		generation, err := h.registry.DailyBudgetRecoveryGeneration(ctx, instance.ID)
+		if err != nil || generation != 0 {
+			t.Fatalf("temporary owner lookup failure created a recovery fence: generation=%d err=%v", generation, err)
+		}
+		h.observer.registry = h.registry
 		if err := h.observer.ReconcileDailyBudgetInstance(ctx, instance.ID); err != nil {
 			t.Fatal(err)
 		}

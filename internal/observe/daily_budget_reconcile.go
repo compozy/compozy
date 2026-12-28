@@ -32,7 +32,10 @@ type dailyBudgetReceiptRecovery interface {
 	ResolveDailyBudgetRecovery(context.Context, string, int64) error
 }
 
-var errDailyBudgetLedgerUnreadable = errors.New("local budget ledger unreadable")
+var (
+	errDailyBudgetLedgerUnreadable      = errors.New("local budget ledger unreadable")
+	errDailyBudgetOwnerStoreUnavailable = errors.New("budget ledger owner store unavailable")
+)
 
 // CommitDurableTurnUsage lets a completed ledger write and its usage receipt win the same fence.
 func (o *Observer) CommitDurableTurnUsage(
@@ -210,6 +213,9 @@ func (o *Observer) ReconcileBudgetSessionBeforeDeletion(ctx context.Context, ses
 			continue
 		}
 		if err := o.reconcileDailyBudgetSession(ctx, recovery, sess); err != nil {
+			if errors.Is(err, errDailyBudgetOwnerStoreUnavailable) {
+				return err
+			}
 			configured, readErr := recovery.DailyBudgetInstanceHasLimits(ctx, owner.InstanceID)
 			if readErr != nil {
 				return errors.Join(err, readErr)
@@ -311,7 +317,8 @@ func (o *Observer) reconcileDailyBudgetReceipts(ctx context.Context, instanceID 
 			owners[sess.InstanceID] = generation
 		}
 		if err := o.reconcileDailyBudgetSession(ctx, recovery, sess); err != nil {
-			if !quarantine || sess.InstanceID == "" || ctx.Err() != nil {
+			if !quarantine || sess.InstanceID == "" || ctx.Err() != nil ||
+				errors.Is(err, errDailyBudgetOwnerStoreUnavailable) {
 				return err
 			}
 			failedOwners[sess.InstanceID] = struct{}{}
@@ -352,9 +359,14 @@ func (o *Observer) reconcileDailyBudgetSession(
 	}
 	owner, err := sess.ResolveCatalogOwner(ctx, creations)
 	if err != nil {
+		kind := errDailyBudgetLedgerUnreadable
+		if store.IsStorageUnavailable(err) || errors.Is(err, store.ErrClosed) ||
+			errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
+			kind = errDailyBudgetOwnerStoreUnavailable
+		}
 		return fmt.Errorf(
 			"%w: resolve budget recovery ledger owner %q: %w",
-			errDailyBudgetLedgerUnreadable,
+			kind,
 			sess.ID,
 			err,
 		)
