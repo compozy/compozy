@@ -477,7 +477,7 @@ Head `262a1ca2f5` has a short recheck with the mock ACP provider. The commit, th
 | Runtime of the present session | pass | `compozy session runtime set` changed the model of the member session. A restart without `runtime` used the changed model, and an explicit `runtime` replaced it. The Web picker has no result. |
 | Removal of the working copy while the host accepts the new session | pass | `compozy worktree remove --force` gave `worktree_operation_in_progress`. The working copy stayed, the restart ended with one first message, and a mention started a turn. |
 | Turn that the restart stops | pass | The history has the turn with its end time. The provider gave no tokens for it. |
-| Turn of the earlier session between the switch and its archive | **fail** | The history has the turn with its end time, and the open swarm counted its 3,150 tokens. `finish` removed them: the total changed from 17,350 to 14,200 with `complete: true`. **Activity → Tokens** showed them as **Not assigned to a turn**. |
+| Turn of the earlier session between the switch and its archive | **fail** | The history has the turn with its end time, and the open swarm counted its 3,150 tokens. `finish` removed them: the total changed from 17,350 to 14,200 with `complete: true`. **Activity → Tokens** showed them as **Not assigned to a turn**. Commit `3a7a958e37` repairs this: the total was 17,350 before and after `finish`. |
 
 ## Interrupt a member restart
 

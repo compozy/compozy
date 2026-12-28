@@ -43,6 +43,17 @@ other sections have no new result.
 Step 8 is new and **failed** at head `262a1ca2f5` with the mock ACP provider. The total was 17,350 before `finish` and 14,200 after it,
 with `complete: true`. The 3,150 tokens of the last turn of the earlier session were not in the final total.
 
+Commit `3a7a958e37` repairs step 8. The walk used the mock ACP provider, and each total agreed with the reports of the sessions:
+
+| Case | Result | Evidence |
+| --- | --- | --- |
+| Step 8 | pass | The total was 17,350 before and after `finish`. The final record had two turns and 6,300 tokens for the earlier session. No turn was **Not assigned to a turn**. |
+| One normal restart and `finish` | pass | The total was 12,620 before and after `finish`, and it counted each turn one time. The recorded end of the earlier session was the archive time of the host. |
+| Step 9 | pass | The host archived the earlier session at 13:04:00. The daemon was down from 13:04:45 to 13:06:07. The panel showed 13:04. The total was 17,030 before and after `finish`. |
+
+Immediately after `finish`, `complete` was false. It became true at the next check of the usage, 14 seconds after `finish` in step 9.
+Commit `572c766468` also passed step 8 and the normal restart.
+
 1. Start a swarm and add `stream`. Let it finish one turn that reports tokens. Record `usage.total_tokens` from
    `ext__swarm__status` and the tokens of `stream` in **Activity → Tokens** and in **Details** of the member view.
    **Team** and **Overview** show no token number for one member. Read `tokens` of its row in these two tabs with
@@ -61,3 +72,6 @@ with `complete: true`. The 3,150 tokens of the last turn of the earlier session 
    other work and verify that the total of the swarm does not change.
 8. Repeat steps 1 to 3 and 7, but hold the restart after the roster has the new session. Let the earlier session finish one
    more turn, and then release the restart. Verify that the total includes this turn before and after the finish.
+9. Stop the lab daemon with SIGKILL after the host archived the earlier session and before Swarm records it. A trigger in the
+   lab store can refuse step 5 of the restart. Remove it, wait 1 minute and start the daemon. Verify that the panel shows
+   the time of the archive as the end of the earlier session. Finish the swarm and verify a correct and complete total.
