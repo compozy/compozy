@@ -2,6 +2,7 @@ package settings
 
 import (
 	"context"
+	"fmt"
 
 	compozyconfig "github.com/compozy/compozy/internal/config"
 	profilepkg "github.com/compozy/compozy/internal/profile"
@@ -28,8 +29,11 @@ func (s *service) ensureProfileConfigStateWithLayer(
 	loadDesired desiredConfigStateLoader,
 	viewLayer profileViewBuilder,
 ) (activeSnapshot, profilepkg.ActiveLayer, error) {
-	s.profileTransitionMu.Lock()
-	defer s.profileTransitionMu.Unlock()
+	unlock, err := s.lockProfileTransition(ctx)
+	if err != nil {
+		return activeSnapshot{}, profilepkg.ActiveLayer{}, err
+	}
+	defer unlock()
 
 	for {
 		layer, err := resolve(ctx)
@@ -45,6 +49,18 @@ func (s *service) ensureProfileConfigStateWithLayer(
 		if !retry {
 			return snapshot, layer, nil
 		}
+	}
+}
+
+func (s *service) lockProfileTransition(ctx context.Context) (func(), error) {
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	select {
+	case s.profileTransitionMu <- struct{}{}:
+		return func() { <-s.profileTransitionMu }, nil
+	case <-ctx.Done():
+		return nil, fmt.Errorf("settings: wait for profile transition: %w", ctx.Err())
 	}
 }
 

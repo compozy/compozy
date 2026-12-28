@@ -17,7 +17,7 @@ func loadBootProfileState(t *testing.T, homePaths compozyconfig.HomePaths, fallb
 	if err != nil {
 		t.Fatalf("LoadForHome() error = %v", err)
 	}
-	return &BootProfileState{Config: cfg, Fallback: fallback}
+	return &BootProfileState{Global: compozyconfig.CloneConfig(&cfg), Config: cfg, Fallback: fallback}
 }
 
 // Invariant: the boot reconciliation must not fail startup when the boot already chose the
@@ -222,11 +222,23 @@ func TestSettingsBootBaselineUsesAppliedBootSnapshot(t *testing.T) {
 
 	homePaths := testHomePaths(t)
 	writeFile(t, homePaths.ConfigFile, baseSettingsConfig())
-	boot := loadBootProfileState(t, homePaths, false)
+	writeFile(t, filepath.Join(homePaths.ProfilesDir, "pv1", compozyconfig.ConfigName), `
+[defaults]
+agent = "profile-agent"
+`)
+	global := loadBootProfileState(t, homePaths, false).Global
+	bootConfig := compozyconfig.CloneConfig(&global)
+	if err := compozyconfig.ApplyProfileLayer(t.Context(), homePaths, "pv1", &bootConfig); err != nil {
+		t.Fatalf("ApplyProfileLayer() error = %v", err)
+	}
+	boot := &BootProfileState{Global: global, Config: bootConfig}
 	writeFile(t, homePaths.ConfigFile, strings.Replace(
 		baseSettingsConfig(), `agent = "writer"`, `agent = "newer-file-agent"`, 1,
 	))
-	service := testService(t, homePaths, Dependencies{BootProfile: boot}).(*service)
+	service := testService(t, homePaths, Dependencies{
+		ActiveProfileResolver: &activeProfileStub{name: "pv1", id: "profile-one"},
+		BootProfile:           boot,
+	}).(*service)
 
 	active, err := service.ActiveConfig(t.Context())
 	if err != nil {
@@ -236,11 +248,17 @@ func TestSettingsBootBaselineUsesAppliedBootSnapshot(t *testing.T) {
 	if err != nil {
 		t.Fatalf("ReconciledConfig() error = %v", err)
 	}
-	if got, want := active.Defaults.Agent, "newer-file-agent"; got != want {
-		t.Fatalf("desired active agent = %q, want %q", got, want)
+	if got, want := active.Defaults.Agent, "profile-agent"; got != want {
+		t.Fatalf("desired active agent = %q, want profile overlay %q", got, want)
 	}
 	if got, want := reconciled.Defaults.Agent, boot.Config.Defaults.Agent; got != want {
 		t.Fatalf("reconciled agent = %q, want boot-applied value %q", got, want)
+	}
+	if got, want := service.activeConfig.global.Defaults.Agent, boot.Global.Defaults.Agent; got != want {
+		t.Fatalf("active global agent = %q, want boot-applied value %q", got, want)
+	}
+	if pending, err := service.HasPendingConfigRestart(t.Context()); err != nil || !pending {
+		t.Fatalf("pending restart = %t, error = %v, want masked global edit to remain pending", pending, err)
 	}
 	if service.activeConfig.reconciledHash == service.activeConfig.hash {
 		t.Fatal("reconciled hash matches the newer read view, want the actual boot snapshot baseline")

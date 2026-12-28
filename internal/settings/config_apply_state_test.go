@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"path/filepath"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -309,8 +310,8 @@ agent = "pv2-agent"
 	}
 	projection := unchangedActiveProjection(&first)
 	if _, _, err := service.persistRuntimeApply(t.Context(), &first, first.hash, &projection,
-		lifecycle.Live, false, "", ""); err == nil {
-		t.Fatal("persistRuntimeApply(stale profile) error = nil, want stale transition rejected")
+		lifecycle.Live, false, "", ""); err == nil || !strings.Contains(err.Error(), "active profile changed") {
+		t.Fatalf("persistRuntimeApply(stale profile) error = %v, want stale transition rejected", err)
 	}
 	if applier.calls != 0 {
 		t.Fatalf("runtime apply calls = %d, want stale snapshot rejected before reconciliation", applier.calls)

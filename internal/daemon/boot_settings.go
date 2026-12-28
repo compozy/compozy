@@ -113,6 +113,7 @@ func bootProfileStateForSettings(state *bootState) *settingspkg.BootProfileState
 		return nil
 	}
 	return &settingspkg.BootProfileState{
+		Global:   compozyconfig.CloneConfig(&state.profileFreeCfg),
 		Config:   compozyconfig.CloneConfig(&state.cfg),
 		Fallback: state.profileLayerFallback,
 	}

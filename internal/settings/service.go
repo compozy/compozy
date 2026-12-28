@@ -298,7 +298,7 @@ type service struct {
 	activeConfig                activeConfigState
 	attentionMu                 sync.RWMutex
 	applyMu                     sync.Mutex
-	profileTransitionMu         sync.Mutex
+	profileTransitionMu         chan struct{}
 	restartActionAvailable      bool
 	logTailAvailable            bool
 	commandLookPath             func(string) (string, error)
@@ -342,6 +342,7 @@ func NewService(homePaths compozyconfig.HomePaths, deps Dependencies) (Service, 
 	var bootProfile *BootProfileState
 	if deps.BootProfile != nil {
 		cloned := *deps.BootProfile
+		cloned.Global = compozyconfig.CloneConfig(&cloned.Global)
 		cloned.Config = compozyconfig.CloneConfig(&cloned.Config)
 		bootProfile = &cloned
 	}
@@ -377,6 +378,7 @@ func NewService(homePaths compozyconfig.HomePaths, deps Dependencies) (Service, 
 		eventSummaries:              deps.EventSummaries,
 		applyRecords:                deps.ApplyRecords,
 		bootProfile:                 bootProfile,
+		profileTransitionMu:         make(chan struct{}, 1),
 		restartActionAvailable:      deps.RestartActionAvailable,
 		logTailAvailable:            deps.LogTailAvailable,
 		commandLookPath:             commandLookPath,

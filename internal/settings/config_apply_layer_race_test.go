@@ -2,6 +2,7 @@ package settings
 
 import (
 	"context"
+	"errors"
 	"os"
 	"path/filepath"
 	"sync"
@@ -10,6 +11,23 @@ import (
 	compozyconfig "github.com/compozy/compozy/internal/config"
 	profilepkg "github.com/compozy/compozy/internal/profile"
 )
+
+func TestProfileTransitionWaitObservesCancellation(t *testing.T) {
+	t.Parallel()
+
+	t.Run("Should return when context is canceled while waiting for profile transition", func(t *testing.T) {
+		t.Parallel()
+		lock := make(chan struct{}, 1)
+		lock <- struct{}{}
+		service := &service{profileTransitionMu: lock}
+		ctx, cancel := context.WithCancel(t.Context())
+		cancel()
+
+		if _, err := service.lockProfileTransition(ctx); !errors.Is(err, context.Canceled) {
+			t.Fatalf("lockProfileTransition() error = %v, want context.Canceled", err)
+		}
+	})
+}
 
 // racingActiveProfileResolver answers the first resolution with the layer before a rename,
 // runs the rename move as that resolution returns, and answers later resolutions with the
@@ -128,7 +146,7 @@ func TestReloadRevalidatesProfileLayerAfterReadingDesiredConfig(t *testing.T) {
 [skills]
 disabled_skills = ["profile-skill"]
 `)
-	initialResolver := &activeProfileStub{name: "growth"}
+	initialResolver := &activeProfileStub{name: "growth", id: "profile-one"}
 	applier := &fakeConfigRuntimeApplier{}
 	service := testService(t, homePaths, Dependencies{
 		ActiveProfileResolver: initialResolver,
@@ -144,6 +162,10 @@ disabled_skills = ["profile-skill"]
 			if err := os.Rename(oldDir, newDir); err != nil {
 				t.Fatalf("rename profile directory error = %v", err)
 			}
+			writeFile(t, filepath.Join(newDir, compozyconfig.ConfigName), `
+[skills]
+disabled_skills = ["profile-skill-after-rename"]
+`)
 		},
 	}
 
@@ -154,7 +176,7 @@ disabled_skills = ["profile-skill"]
 	if !result.Applied || len(applier.snapshots) != 1 {
 		t.Fatalf("Reload() = %#v, runtime snapshots = %d, want applied after retry", result, len(applier.snapshots))
 	}
-	if got := applier.snapshots[0].Skills.DisabledSkills; len(got) != 1 || got[0] != "profile-skill" {
-		t.Fatalf("runtime disabled skills = %#v, want profile layer from the renamed directory", got)
+	if got := applier.snapshots[0].Skills.DisabledSkills; len(got) != 1 || got[0] != "profile-skill-after-rename" {
+		t.Fatalf("runtime disabled skills = %#v, want the profile layer read after rename", got)
 	}
 }

@@ -55,13 +55,20 @@ func (s *service) persistRuntimeApply(
 	writeTarget WriteTargetKind,
 	writePath string,
 ) (ApplyRecord, runtimeApplyPlan, error) {
-	s.profileTransitionMu.Lock()
-	defer s.profileTransitionMu.Unlock()
+	unlock, err := s.lockProfileTransition(ctx)
+	if err != nil {
+		return ApplyRecord{}, runtimeApplyPlan{}, err
+	}
+	defer unlock()
 	s.activeConfig.mu.Lock()
 	stale := s.activeConfig.initialized &&
 		(s.activeConfig.generation != state.generation ||
 			s.activeConfig.profileName != state.profileName ||
 			s.activeConfig.profileID != state.profileID)
+	if stale && !noChanges && configLifecycle == lifecycle.RestartRequired &&
+		writeTarget != "" && writeTarget != WriteTargetGlobalConfig {
+		s.activeConfig.scopedRestartRequired = true
+	}
 	s.activeConfig.mu.Unlock()
 	if stale {
 		return ApplyRecord{}, runtimeApplyPlan{}, fmt.Errorf(

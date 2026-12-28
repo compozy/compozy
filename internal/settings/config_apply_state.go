@@ -128,9 +128,17 @@ func (s *service) initializeActiveConfigLocked(
 	if err != nil {
 		return activeSnapshot{}, false, err
 	}
+	global := desired.global
+	if s.bootProfile != nil {
+		global = compozyconfig.CloneConfig(&s.bootProfile.Global)
+	}
+	globalHash, err := hashConfigSnapshot(&global)
+	if err != nil {
+		return activeSnapshot{}, false, err
+	}
 	s.activeConfig.initialized = true
-	s.activeConfig.global = cloneActiveConfig(&desired.global)
-	s.activeConfig.globalHash = desired.globalHash
+	s.activeConfig.global = cloneActiveConfig(&global)
+	s.activeConfig.globalHash = globalHash
 	s.activeConfig.reconciled = cloneActiveConfig(&reconciled)
 	s.activeConfig.reconciledHash = reconciledHash
 	s.activeConfig.config = cloneActiveConfig(&desired.view)

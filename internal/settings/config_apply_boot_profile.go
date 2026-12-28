@@ -13,6 +13,7 @@ import (
 // it made when an unresolved profile layer could not be applied. Settings initialization
 // preserves the boot snapshot when the boot chose the global fallback.
 type BootProfileState struct {
+	Global   compozyconfig.Config
 	Config   compozyconfig.Config
 	Fallback bool
 }
