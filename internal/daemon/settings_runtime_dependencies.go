@@ -59,6 +59,7 @@ func (a daemonSettingsRuntimeApplier) rollbackRuntimeDependencies(
 	ctx context.Context,
 	previous *compozyconfig.Config,
 	next *compozyconfig.Config,
+	previousGlobal *compozyconfig.Config,
 	failures []settingspkg.ApplyFailure,
 ) []settingspkg.ApplyFailure {
 	if failure := a.applySessionCheckpoints(next, previous); failure != nil {
@@ -112,7 +113,7 @@ func (a daemonSettingsRuntimeApplier) rollbackRuntimeDependencies(
 		}
 	}
 	if a.state.toolMCPResources != nil {
-		if err := a.state.toolMCPResources.SyncConfig(ctx, previous); err != nil {
+		if err := a.state.toolMCPResources.SyncConfig(ctx, previousGlobal); err != nil {
 			failures = append(failures, configApplyFailure(
 				"mcp_rollback",
 				"MCP runtime rollback failed",
@@ -127,6 +128,7 @@ func (a daemonSettingsRuntimeApplier) applyRuntimeDependencies(
 	ctx context.Context,
 	previous *compozyconfig.Config,
 	next *compozyconfig.Config,
+	nextGlobal *compozyconfig.Config,
 ) []settingspkg.ApplyFailure {
 	if err := validateComputerSettings(
 		ctx, a.state.runtimeWorkers.computers, previous.Computers, next.Computers,
@@ -187,7 +189,7 @@ func (a daemonSettingsRuntimeApplier) applyRuntimeDependencies(
 		}
 	}
 	if a.state.toolMCPResources != nil {
-		if err := a.state.toolMCPResources.SyncConfig(ctx, next); err != nil {
+		if err := a.state.toolMCPResources.SyncConfig(ctx, nextGlobal); err != nil {
 			failures = append(failures, configApplyFailure(
 				"mcp",
 				"MCP runtime sync failed",

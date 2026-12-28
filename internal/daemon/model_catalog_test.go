@@ -3026,6 +3026,20 @@ func seedPreExplicitCurationRows(
 ) {
 	t.Helper()
 
+	// The boot reconciliation reads the desired config from disk: the file must carry the
+	// same provider models the injected boot config applies, or the reload replaces them.
+	provider := cfg.Providers["codex"]
+	writeDaemonFile(t, homePaths.ConfigFile, fmt.Sprintf(`
+[providers.codex]
+command = %q
+
+[providers.codex.models]
+default = %q
+
+[[providers.codex.models.curated]]
+id = "gpt-5.6-sol"
+`, provider.Command, provider.Models.Default))
+
 	ctx := testutil.Context(t)
 	db, err := openDaemonTestGlobalDBAtPath(ctx, homePaths.DatabaseFile)
 	if err != nil {

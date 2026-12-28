@@ -10,9 +10,9 @@ func normalizeConfigPaths(cfg *Config) error {
 		return errors.New("config is required")
 	}
 
-	socket, err := expandUserPath(cfg.Daemon.Socket)
+	socket, err := ResolvePath(cfg.Daemon.Socket)
 	if err != nil {
-		return fmt.Errorf("expand daemon.socket: %w", err)
+		return fmt.Errorf("resolve daemon.socket: %w", err)
 	}
 	cfg.Daemon.Socket = socket
 

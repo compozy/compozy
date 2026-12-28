@@ -187,13 +187,25 @@ func TestConfigLoadCacheInvalidationAndIsolation(t *testing.T) {
 
 		var first, second int
 		load(&first)
-		key := configLoadCacheKey{homePaths: homePaths, warningSink: true}
-		stored, ok := defaultConfigLoadCache.get(&key)
+		// A load with a warning sink is never cached: the sink belongs to the caller that
+		// asked for it, so only the plain load leaves a reusable entry.
+		key := &configLoadCacheKey{homePaths: homePaths}
+		if _, ok := defaultConfigLoadCache.get(key); ok {
+			t.Fatal("a load with a warning sink was cached")
+		}
+		plain, err := LoadForHome(homePaths)
+		if err != nil {
+			t.Fatalf("LoadForHome() error = %v", err)
+		}
+		stored, ok := defaultConfigLoadCache.get(key)
 		if !ok || stored.Defaults.Agent != "cached" {
 			t.Fatalf("cached load = %q, %t, want a reusable entry", stored.Defaults.Agent, ok)
 		}
 		if stored.WindowManager.retiredKeyWarning != nil {
 			t.Fatal("cached config keeps the sink of the first caller")
+		}
+		if plain.Defaults.Agent != "cached" {
+			t.Fatalf("plain load agent = %q, want cached", plain.Defaults.Agent)
 		}
 		cfg := load(&second)
 		cfg.WindowManager.warnRetiredKey("raise_on_focus", false)

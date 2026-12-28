@@ -51,7 +51,31 @@ func (m *Manager) Recover(ctx context.Context) error {
 	return m.pruneDoneOperations(ctx, lifecycleOperationRetentionLimit)
 }
 
+// finalizeOperation runs the journaled steps of one operation.
+//
+// A rename moves the profile's directory, and that directory carries the profile's config
+// layer. The database name and the directory must move together, so a rename runs under the
+// name write lock: a reader that resolves the remembered profile never observes the new name
+// while the layer still lives under the previous directory name.
+//
+// A caller that already holds the name write lock — the rename path, which updates the
+// database name before it runs the journaled steps — calls finalizeOperationSteps directly.
 func (m *Manager) finalizeOperation(ctx context.Context, opID string, recovered bool) error {
+	op, err := m.getOperation(ctx, opID)
+	if err != nil {
+		return err
+	}
+	if op.Kind != opKindRename {
+		return m.finalizeOperationSteps(ctx, opID, recovered)
+	}
+	m.nameMu.Lock()
+	defer m.nameMu.Unlock()
+	return m.finalizeOperationSteps(ctx, opID, recovered)
+}
+
+// finalizeOperationSteps runs the journaled steps of one operation. The caller holds the name
+// write lock when the operation is a rename.
+func (m *Manager) finalizeOperationSteps(ctx context.Context, opID string, recovered bool) error {
 	if err := m.write(ctx, "begin profile lifecycle finalization", func(exec globaldb.ProfileWriteExecutor) error {
 		result, err := exec.ExecContext(
 			ctx,
@@ -122,29 +146,36 @@ func (m *Manager) finalizeOperation(ctx context.Context, opID string, recovered 
 	return nil
 }
 
-func (m *Manager) pendingSteps(ctx context.Context, opID string) (steps []lifecycleStep, err error) {
-	rows, err := m.store.ReadDB().QueryContext(
-		ctx,
-		`SELECT seq, action, COALESCE(path_old, ''), COALESCE(path_new, ''), status
-		 FROM profile_lifecycle_op_steps WHERE op_id = ? AND status <> 'done' ORDER BY seq`,
-		opID,
-	)
+// operationSteps returns every journaled step of one operation, including the completed
+// steps. The layer resolution needs the completed rename step: a finalization that failed
+// after the directory move leaves the step done and the operation failed, and the layer
+// lives at the step's destination.
+func (m *Manager) operationSteps(ctx context.Context, opID string) (steps []lifecycleStep, err error) {
+	rows, err := m.store.ProfileLifecycleOperationSteps(ctx, opID)
 	if err != nil {
 		return nil, err
 	}
-	defer func() {
-		if closeErr := rows.Close(); closeErr != nil {
-			err = errors.Join(err, closeErr)
-		}
-	}()
-	for rows.Next() {
-		var step lifecycleStep
-		if err := rows.Scan(&step.Seq, &step.Action, &step.PathOld, &step.PathNew, &step.Status); err != nil {
-			return nil, err
-		}
-		steps = append(steps, step)
+	steps = make([]lifecycleStep, 0, len(rows))
+	for _, row := range rows {
+		steps = append(steps, lifecycleStep{
+			Seq: int(row.Seq), Action: row.Action, PathOld: row.PathOld, PathNew: row.PathNew, Status: row.Status,
+		})
 	}
-	return steps, rows.Err()
+	return steps, nil
+}
+
+func (m *Manager) pendingSteps(ctx context.Context, opID string) ([]lifecycleStep, error) {
+	steps, err := m.operationSteps(ctx, opID)
+	if err != nil {
+		return nil, err
+	}
+	pending := make([]lifecycleStep, 0, len(steps))
+	for _, step := range steps {
+		if step.Status != opStatusDone {
+			pending = append(pending, step)
+		}
+	}
+	return pending, nil
 }
 
 func (m *Manager) executeStep(ctx context.Context, opID string, step lifecycleStep) error {

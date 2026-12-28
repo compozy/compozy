@@ -2,6 +2,7 @@ package settings
 
 import (
 	"context"
+	"fmt"
 
 	compozyconfig "github.com/compozy/compozy/internal/config"
 	"github.com/compozy/compozy/internal/config/lifecycle"
@@ -10,26 +11,60 @@ import (
 	skillspkg "github.com/compozy/compozy/internal/skills"
 )
 
+type runtimePreviousConfigContextKey struct{}
+
+// WithRuntimePreviousConfig carries the reconciled snapshot into the runtime applier.
+func WithRuntimePreviousConfig(
+	ctx context.Context,
+	previous *compozyconfig.Config,
+) context.Context {
+	if previous == nil {
+		return ctx
+	}
+	cloned := cloneActiveConfig(previous)
+	return context.WithValue(ctx, runtimePreviousConfigContextKey{}, &cloned)
+}
+
+func withRuntimePreviousConfig(ctx context.Context, previous *compozyconfig.Config) context.Context {
+	if previous == nil {
+		return ctx
+	}
+	return WithRuntimePreviousConfig(ctx, previous)
+}
+
+// RuntimePreviousConfig returns the reconciled snapshot captured before a runtime apply.
+func RuntimePreviousConfig(ctx context.Context) (*compozyconfig.Config, bool) {
+	if ctx == nil {
+		return nil, false
+	}
+	previous, ok := ctx.Value(runtimePreviousConfigContextKey{}).(*compozyconfig.Config)
+	if !ok {
+		return nil, false
+	}
+	cloned := cloneActiveConfig(previous)
+	return &cloned, true
+}
+
 func (s *service) persistRuntimeApply(
 	ctx context.Context,
 	state *activeSnapshot,
 	desiredHash string,
-	nextActiveHash string,
-	nextActiveConfig *compozyconfig.Config,
+	projection *activeProjection,
 	configLifecycle lifecycle.Lifecycle,
 	noChanges bool,
 	writeTarget WriteTargetKind,
 	writePath string,
 ) (ApplyRecord, runtimeApplyPlan, error) {
-	plan := newRuntimeApplyPlan(state, nextActiveHash, configLifecycle, noChanges)
-	if !noChanges && plan.status == lifecycle.StatusBlocked &&
-		writeTarget != "" && writeTarget != WriteTargetGlobalConfig {
-		// The scoped file was already written. Retain its restart requirement even if
-		// recording the apply attempt fails or an unrelated global change applies live.
-		s.activeConfig.mu.Lock()
-		s.activeConfig.scopedRestartRequired = true
-		s.activeConfig.mu.Unlock()
+	unlock, err := s.lockProfileTransition(ctx)
+	if err != nil {
+		return ApplyRecord{}, runtimeApplyPlan{}, err
 	}
+	defer unlock()
+	if err := s.validateRuntimeApplyState(state, noChanges, configLifecycle, writeTarget); err != nil {
+		return ApplyRecord{}, runtimeApplyPlan{}, err
+	}
+	plan := newRuntimeApplyPlan(state, projection.viewHash, configLifecycle, noChanges)
+	s.retainScopedRestartRequirement(plan, noChanges, writeTarget)
 	pending, err := s.createPendingApplyRecord(ctx, applyRecordInput{
 		desiredHash: desiredHash,
 		activeHash:  state.hash,
@@ -43,7 +78,7 @@ func (s *service) persistRuntimeApply(
 	}
 	if plan.applied && !noChanges {
 		plan.partialFailures = s.reconcileRuntimeConfig(
-			ctx, nextActiveConfig, configLifecycle, plan.generation,
+			ctx, &projection.reconciled, &state.reconciled, &projection.global, configLifecycle, plan.generation,
 		)
 		if len(plan.partialFailures) > 0 {
 			plan.status = lifecycle.StatusFailed
@@ -69,9 +104,48 @@ func (s *service) persistRuntimeApply(
 		return ApplyRecord{}, runtimeApplyPlan{}, err
 	}
 	if plan.applied && !noChanges {
-		s.advanceActiveConfig(nextActiveConfig, nextActiveHash, plan.generation)
+		s.advanceActiveConfig(projection, plan.generation)
 	}
 	return record, plan, nil
+}
+
+func (s *service) validateRuntimeApplyState(
+	state *activeSnapshot,
+	noChanges bool,
+	configLifecycle lifecycle.Lifecycle,
+	writeTarget WriteTargetKind,
+) error {
+	s.activeConfig.mu.Lock()
+	stale := s.activeConfig.initialized &&
+		(s.activeConfig.generation != state.generation ||
+			s.activeConfig.profileName != state.profileName ||
+			s.activeConfig.profileID != state.profileID)
+	if stale && !noChanges && configLifecycle == lifecycle.RestartRequired && isScopedWriteTarget(writeTarget) {
+		s.activeConfig.scopedRestartRequired = true
+	}
+	s.activeConfig.mu.Unlock()
+	if !stale {
+		return nil
+	}
+	return fmt.Errorf("settings: active profile changed during config apply; retry the operation")
+}
+
+func (s *service) retainScopedRestartRequirement(
+	plan runtimeApplyPlan,
+	noChanges bool,
+	writeTarget WriteTargetKind,
+) {
+	if noChanges || plan.status != lifecycle.StatusBlocked || !isScopedWriteTarget(writeTarget) {
+		return
+	}
+	// The scoped file is already written. Retain its restart requirement if apply recording fails.
+	s.activeConfig.mu.Lock()
+	s.activeConfig.scopedRestartRequired = true
+	s.activeConfig.mu.Unlock()
+}
+
+func isScopedWriteTarget(writeTarget WriteTargetKind) bool {
+	return writeTarget != "" && writeTarget != WriteTargetGlobalConfig
 }
 
 func restartScopeForLifecycle(configLifecycle lifecycle.Lifecycle) string {
@@ -119,6 +193,8 @@ func diagnosticsFromApplyFailures(
 func (s *service) reconcileRuntimeConfig(
 	ctx context.Context,
 	desired *compozyconfig.Config,
+	previous *compozyconfig.Config,
+	base *compozyconfig.Config,
 	configLifecycle lifecycle.Lifecycle,
 	generation int64,
 ) []ApplyFailure {
@@ -126,7 +202,16 @@ func (s *service) reconcileRuntimeConfig(
 		return nil
 	}
 	snapshot := cloneActiveConfig(desired)
-	return s.runtimeApplier.ApplyActiveConfig(skillspkg.WithConfigGeneration(ctx, generation), &snapshot)
+	var baseSnapshot *compozyconfig.Config
+	if base != nil {
+		cloned := cloneActiveConfig(base)
+		baseSnapshot = &cloned
+	}
+	return s.runtimeApplier.ApplyActiveConfig(
+		skillspkg.WithConfigGeneration(withRuntimePreviousConfig(ctx, previous), generation),
+		&snapshot,
+		baseSnapshot,
+	)
 }
 
 func requiresRuntimeReconcile(configLifecycle lifecycle.Lifecycle) bool {

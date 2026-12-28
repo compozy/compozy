@@ -1,6 +1,7 @@
 package config
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"os"
@@ -25,7 +26,7 @@ const (
 
 // LoadGlobalConfig loads only the user-global Compozy config from the resolved home.
 func LoadGlobalConfig(homePaths HomePaths) (Config, error) {
-	return loadWithHome(homePaths, "", "", false, false, processEnvLookup, nil)
+	return loadWithHome(context.Background(), homePaths, "", "", false, false, processEnvLookup, nil)
 }
 
 // ResolveAgentName resolves an explicit session agent name or falls back to config defaults.

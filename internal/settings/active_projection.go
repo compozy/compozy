@@ -10,57 +10,54 @@ import (
 	"github.com/compozy/compozy/internal/config/lifecycle"
 )
 
-// activeProjection is the config that the running daemon holds after it takes the live changes of the
-// desired file. Each other change stays pending, so the status never hides a necessary restart.
-type activeProjection struct {
-	config compozyconfig.Config
-	hash   string
-	// applied and pending name the changed TOML paths.
-	applied []string
-	pending []string
-	// warnings tells why the daemon cannot take the live changes before a restart.
-	warnings []string
-}
-
 // projectActiveConfig applies the lifecycle matrix to each changed path. liveRoots names the entries
-// that the caller adds or removes at once, although an edit of the same path needs a restart.
+// that the caller adds or removes at once, although an edit of the same path needs a restart. The
+// result is a partial configuration: fields whose change stays pending keep their active values.
 func projectActiveConfig(
-	state *activeSnapshot,
-	desiredHash string,
+	active *compozyconfig.Config,
 	desired *compozyconfig.Config,
 	liveRoots ...[]string,
-) (activeProjection, error) {
-	roots := slices.Concat(liveRoots, restatedProviderEntries(&state.config, desired))
-	takes := func(path []string) bool {
+) (compozyconfig.Config, error) {
+	roots := slices.Concat(liveRoots, restatedProviderEntries(active, desired))
+	return projectActiveConfigWith(active, desired, func(path []string) bool {
 		return isLiveConfigPath(path) || slices.ContainsFunc(roots, func(root []string) bool {
 			return len(path) >= len(root) && slices.Equal(path[:len(root)], root)
 		})
+	})
+}
+
+// projectAllowedConfig applies only the changed paths a reload may take live while another
+// change stays pending for a restart.
+func projectAllowedConfig(
+	active *compozyconfig.Config,
+	desired *compozyconfig.Config,
+	livePaths []string,
+) (compozyconfig.Config, error) {
+	allowed := make(map[string]struct{}, len(livePaths))
+	for _, path := range livePaths {
+		allowed[path] = struct{}{}
 	}
-	projected := compozyconfig.ProjectConfig(&state.config, desired, takes)
+	return projectActiveConfigWith(active, desired, func(path []string) bool {
+		_, ok := allowed[strings.Join(path, ".")]
+		return ok
+	})
+}
+
+func projectActiveConfigWith(
+	active *compozyconfig.Config,
+	desired *compozyconfig.Config,
+	takes func([]string) bool,
+) (compozyconfig.Config, error) {
+	projected := compozyconfig.ProjectConfig(active, desired, takes)
 	if defaultProviderMissing(&projected.Config) {
-		projected = compozyconfig.ProjectConfig(&state.config, desired, func(path []string) bool {
+		projected = compozyconfig.ProjectConfig(active, desired, func(path []string) bool {
 			return path[0] != sectionsDefaultsKey && takes(path)
 		})
 	}
-	if len(projected.Pending) == 0 {
-		return activeProjection{config: *desired, hash: desiredHash, applied: projected.Applied}, nil
-	}
-	unchanged := activeProjection{config: state.config, hash: state.hash, pending: projected.Pending}
-	if len(projected.Applied) == 0 {
-		return unchanged, nil
-	}
 	if err := projected.Config.Validate(); err != nil {
-		unchanged.pending = slices.Concat(projected.Applied, projected.Pending)
-		unchanged.warnings = []string{fmt.Sprintf("configuration changes were not applied live: %v", err)}
-		return unchanged, nil
+		return compozyconfig.Config{}, newProjectionValidationError(err)
 	}
-	hash, err := hashConfigSnapshot(&projected.Config)
-	if err != nil {
-		return activeProjection{}, err
-	}
-	return activeProjection{
-		config: projected.Config, hash: hash, applied: projected.Applied, pending: projected.Pending,
-	}, nil
+	return projected.Config, nil
 }
 
 // isLiveConfigPath reports whether the running daemon can take a change of path. A path without a
@@ -111,6 +108,49 @@ func (s *service) recordMutationApply(
 	return apply, err
 }
 
+// recordProjectedMutationApplyFrom records a mutation whose active transition was already
+// projected, so callers with a custom projector keep the same recording and runtime path.
+func (s *service) recordProjectedMutationApplyFrom(
+	ctx context.Context,
+	result MutationResult,
+	state *activeSnapshot,
+	desiredHash string,
+	projection *activeProjection,
+) (ApplyResult, error) {
+	ctx, err := s.withSkillSourceEventCorrelation(ctx, result)
+	if err != nil {
+		return ApplyResult{}, err
+	}
+	configLifecycle := mutationLifecycle(result)
+	warnings := append([]string(nil), result.Warnings...)
+	noChanges := mutationResultHasNoChanges(result) && projection.viewHash == state.hash
+	record, plan, err := s.persistRuntimeApply(
+		ctx, state, desiredHash, projection, configLifecycle, noChanges,
+		result.WriteTarget, result.writePath,
+	)
+	if err != nil {
+		return ApplyResult{}, err
+	}
+	return ApplyResult{
+		Record:          record,
+		Section:         result.Section,
+		Scope:           result.Scope,
+		WriteTarget:     result.WriteTarget,
+		WorkspaceID:     result.WorkspaceID,
+		ProfileName:     result.ProfileName,
+		AgentName:       result.AgentName,
+		Applied:         plan.applied,
+		NextAction:      lifecycle.NextActionForLifecycle(configLifecycle, plan.status),
+		RestartRequired: configLifecycle == lifecycle.RestartRequired,
+		RestartScope:    restartScopeForLifecycle(configLifecycle),
+		Warnings:        warnings,
+		PartialFailures: plan.partialFailures,
+		Skipped:         noChanges,
+		SkippedReason:   skippedReason(noChanges),
+		MCPServer:       cloneMCPServerItemPointer(result.MCPServer),
+	}, nil
+}
+
 // recordProjectedMutationApply also returns the paths that stay pending after the apply.
 func (s *service) recordProjectedMutationApply(
 	ctx context.Context,
@@ -121,13 +161,29 @@ func (s *service) recordProjectedMutationApply(
 	if err != nil {
 		return ApplyResult{}, nil, err
 	}
-	desiredHash, desiredConfig, err := s.currentDesiredConfigHash()
+	desired, err := s.desiredStateForProfile(ctx, activeLayerFromState(&state))
 	if err != nil {
 		return ApplyResult{}, nil, err
 	}
-	projection, err := projectActiveConfig(&state, desiredHash, &desiredConfig, liveRoots...)
+	// A section apply owns one allowed mutation. The projection takes only the live part of
+	// the desired config over the active base, so an unrelated pending change stays pending
+	// instead of reaching the runtime.
+	projection, err := s.projectedActiveProjection(
+		ctx, &state, &desired,
+		func(active, desiredConfig *compozyconfig.Config) (compozyconfig.Config, error) {
+			return projectActiveConfig(active, desiredConfig, liveRoots...)
+		},
+	)
+	var projectionWarning string
 	if err != nil {
-		return ApplyResult{}, nil, err
+		// A partial configuration that does not validate is a pending change, not a broken
+		// file: the mutation stays pending with a warning and still records its apply. An
+		// operational failure (unreadable profile layer, canceled request) stays an error.
+		if !isProjectionValidationError(err) {
+			return ApplyResult{}, nil, err
+		}
+		projection = unchangedActiveProjection(&state)
+		projectionWarning = fmt.Sprintf("configuration changes were not applied live: %v", err)
 	}
 	ctx, err = s.withSkillSourceEventCorrelation(ctx, result)
 	if err != nil {
@@ -135,22 +191,14 @@ func (s *service) recordProjectedMutationApply(
 	}
 	configLifecycle := mutationLifecycle(result)
 	warnings := append([]string(nil), result.Warnings...)
-	if configLifecycle != lifecycle.RestartRequired && len(projection.warnings) > 0 {
+	if projectionWarning != "" {
 		configLifecycle = lifecycle.RestartRequired
-		warnings = append(warnings, projection.warnings...)
+		warnings = append(warnings, projectionWarning)
 	}
-	// An earlier apply can fail after the file write. The same save then applies the value again.
-	noChanges := mutationResultHasNoChanges(result) && projection.hash == state.hash
+	noChanges := mutationResultHasNoChanges(result) && projection.viewHash == state.hash
 	record, plan, err := s.persistRuntimeApply(
-		ctx,
-		&state,
-		desiredHash,
-		projection.hash,
-		&projection.config,
-		configLifecycle,
-		noChanges,
-		result.WriteTarget,
-		result.writePath,
+		ctx, &state, desired.viewHash, &projection, configLifecycle, noChanges,
+		result.WriteTarget, result.writePath,
 	)
 	if err != nil {
 		return ApplyResult{}, nil, err
@@ -173,14 +221,5 @@ func (s *service) recordProjectedMutationApply(
 		Skipped:         noChanges,
 		SkippedReason:   skippedReason(noChanges),
 		MCPServer:       cloneMCPServerItemPointer(result.MCPServer),
-	}, projection.pending, nil
-}
-
-// reportPendingRestart tells the caller of a live apply that other changes still wait for a restart.
-func reportPendingRestart(apply *ApplyResult) {
-	apply.RestartRequired = true
-	apply.RestartScope = restartScopeDaemon
-	if apply.NextAction != lifecycle.NextActionRetry {
-		apply.NextAction = lifecycle.NextActionRestartDaemon
-	}
+	}, []string{}, nil
 }

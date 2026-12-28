@@ -77,9 +77,36 @@ func validateEffectiveConfigWriteLocked(
 		return value
 	})
 	if err := cfg.validateWithEnv(lookup); err != nil {
-		return Config{}, fmt.Errorf("validate config write for %q: %w", target.Kind(), err)
+		defaultDisableErr, isDefaultDisable := errors.AsType[*ProviderDefaultDisableError](err)
+		// A write that introduces a disabled default provider is refused: the file
+		// would not load on the next boot. Only the same disabled default provider
+		// already on disk stays writable, and the operator resolves it with a restart.
+		if !isDefaultDisable || defaultDisableErr.PendingDefault ||
+			!pendingProviderDefaultBeforeWrite(homePaths, defaultDisableErr.Provider) {
+			return Config{}, fmt.Errorf("validate config write for %q: %w", target.Kind(), err)
+		}
 	}
 	return cfg, nil
+}
+
+// pendingProviderDefaultBeforeWrite reports whether the persisted configuration already
+// carries the disabled default provider named by the rejected write. Only then does a
+// write keep that exact combination pending instead of refusing it.
+func pendingProviderDefaultBeforeWrite(homePaths HomePaths, providerName string) bool {
+	persisted, err := loadPersistedConfigOverlayLocked(homePaths.ConfigFile, loadConfigOverlayBytes)
+	if err != nil {
+		return false
+	}
+	cfg := DefaultWithHome(homePaths)
+	if err := applyConfigOverlay(&cfg, &persisted, RoleFieldSourceGlobal); err != nil {
+		return false
+	}
+	provider := CanonicalProviderName(strings.TrimSpace(cfg.Defaults.Provider))
+	rejected := CanonicalProviderName(strings.TrimSpace(providerName))
+	if provider == "" || rejected == "" || provider != rejected {
+		return false
+	}
+	return cfg.providerExplicitlyDisabled(provider)
 }
 
 func applyProfileWriteLayer(

@@ -1924,7 +1924,7 @@ func TestReloadChangedPaths(t *testing.T) {
 				desired.Marketplace.Catalog.Timeout = "5s"
 				desired.Marketplace.PluginSources = append(
 					slices.Clone(desired.Marketplace.PluginSources),
-					compozyconfig.MarketplacePluginSourceConfig{},
+					compozyconfig.MarketplacePluginSourceConfig{Name: "extra", Source: "github:example/plugins"},
 				)
 			},
 			wantApplied: []string{
@@ -2038,13 +2038,28 @@ func TestReloadChangedPaths(t *testing.T) {
 			current := compozyconfig.DefaultWithHome(homePaths)
 			desired := compozyconfig.DefaultWithHome(homePaths)
 			tt.change(&current, &desired)
-			projection, err := projectActiveConfig(&activeSnapshot{config: current}, "sha256:desired", &desired)
+			applied, pending := classifyProjectionPaths(&current, &desired)
+			if !slices.Equal(applied, tt.wantApplied) || !slices.Equal(pending, tt.wantPending) {
+				t.Fatalf("reload applies %v and keeps %v pending, want %v and %v",
+					applied, pending, tt.wantApplied, tt.wantPending)
+			}
+			// The production projector must produce the same outcome: the applied
+			// fields take the desired value and the pending fields keep the active one.
+			projected, err := projectActiveConfig(&current, &desired)
 			if err != nil {
 				t.Fatalf("projectActiveConfig() error = %v", err)
 			}
-			if !slices.Equal(projection.applied, tt.wantApplied) || !slices.Equal(projection.pending, tt.wantPending) {
-				t.Fatalf("reload applies %v and keeps %v pending, want %v and %v",
-					projection.applied, projection.pending, tt.wantApplied, tt.wantPending)
+			for _, path := range tt.wantApplied {
+				if got, want := projectionField(t, &projected, path),
+					projectionField(t, &desired, path); !reflect.DeepEqual(got, want) {
+					t.Fatalf("projected %s = %#v, want the desired value %#v", path, got, want)
+				}
+			}
+			for _, path := range tt.wantPending {
+				if got, want := projectionField(t, &projected, path),
+					projectionField(t, &current, path); !reflect.DeepEqual(got, want) {
+					t.Fatalf("projected %s = %#v, want the active value %#v", path, got, want)
+				}
 			}
 		})
 	}
@@ -2980,6 +2995,7 @@ type providerModelCurationRuntimeApplier struct {
 func (a *providerModelCurationRuntimeApplier) ApplyActiveConfig(
 	_ context.Context,
 	cfg *compozyconfig.Config,
+	_ *compozyconfig.Config,
 ) []ApplyFailure {
 	a.calls++
 	if cfg == nil {
@@ -3138,6 +3154,7 @@ func providerModelCurationTestService(
 func (f *fakeConfigRuntimeApplier) ApplyActiveConfig(
 	_ context.Context,
 	cfg *compozyconfig.Config,
+	_ *compozyconfig.Config,
 ) []ApplyFailure {
 	f.calls++
 	if cfg != nil {
@@ -3341,4 +3358,79 @@ func (c *failedProjectConsent) ChangeProjectConsent(
 ) error {
 	c.item = item
 	return errors.New("approval unavailable")
+}
+
+// classifyProjectionPaths splits every changed path between the live and pending sets, the same
+// classification projectActiveConfig applies. It exists only for assertions on that split.
+// projectionField reads one dotted TOML path from a projected configuration. A path that names
+// no TOML field fails the test: returning nil for both sides would make the assertion pass
+// even when the value is wrong.
+func projectionField(t *testing.T, cfg *compozyconfig.Config, path string) any {
+	t.Helper()
+	current := reflect.ValueOf(cfg).Elem()
+	for part := range strings.SplitSeq(path, ".") {
+		for current.Kind() == reflect.Pointer || current.Kind() == reflect.Interface {
+			if current.IsNil() {
+				return nil
+			}
+			current = current.Elem()
+		}
+		switch current.Kind() {
+		case reflect.Struct:
+			field, ok := projectionStructField(current, part)
+			if !ok {
+				t.Fatalf("projectionField(%q): unknown TOML field %q in %s", path, part, current.Type())
+			}
+			current = field
+		case reflect.Map:
+			if current.Type().Key().Kind() != reflect.String {
+				t.Fatalf("projectionField(%q): map key is not a string: %s", path, current.Type())
+			}
+			entry := current.MapIndex(reflect.ValueOf(part))
+			if !entry.IsValid() {
+				// A pending map entry is absent on the active side; both sides resolve to
+				// nil, while an applied entry stays a non-nil value.
+				return nil
+			}
+			current = entry
+		default:
+			t.Fatalf("projectionField(%q): cannot traverse %s with %q", path, current.Kind(), part)
+		}
+	}
+	return current.Interface()
+}
+
+// projectionStructField finds the Go struct field that carries one TOML key, recursing into
+// embedded structs the way the config encoder does.
+func projectionStructField(value reflect.Value, name string) (reflect.Value, bool) {
+	valueType := value.Type()
+	for i := 0; i < valueType.NumField(); i++ {
+		field := valueType.Field(i)
+		if field.PkgPath != "" {
+			continue
+		}
+		tag := field.Tag.Get("toml")
+		if tag == "-" {
+			continue
+		}
+		if field.Anonymous && tag == "" {
+			if found, ok := projectionStructField(value.Field(i), name); ok {
+				return found, true
+			}
+			continue
+		}
+		fieldName := strings.TrimSpace(strings.Split(tag, ",")[0])
+		if fieldName == "" {
+			fieldName = strings.ToLower(field.Name)
+		}
+		if fieldName == name {
+			return value.Field(i), true
+		}
+	}
+	return reflect.Value{}, false
+}
+
+func classifyProjectionPaths(current, desired *compozyconfig.Config) (applied, pending []string) {
+	projection := compozyconfig.ProjectConfig(current, desired, isLiveConfigPath)
+	return projection.Applied, projection.Pending
 }

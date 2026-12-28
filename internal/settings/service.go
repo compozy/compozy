@@ -8,11 +8,13 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+	"sync/atomic"
 
 	"github.com/compozy/compozy/internal/cmdpalette"
 	compozyconfig "github.com/compozy/compozy/internal/config"
 	mcpauth "github.com/compozy/compozy/internal/mcp/auth"
 	"github.com/compozy/compozy/internal/modelcatalog"
+	profilepkg "github.com/compozy/compozy/internal/profile"
 	authproviders "github.com/compozy/compozy/internal/providers"
 	"github.com/compozy/compozy/internal/runtimemcp"
 	skillspkg "github.com/compozy/compozy/internal/skills"
@@ -31,6 +33,18 @@ type WorkspaceResolver interface {
 // ProfileResolver resolves an active profile name to its stable owner id.
 type ProfileResolver interface {
 	AvailableProfileID(ctx context.Context, name string) (string, error)
+}
+
+// ActiveProfileResolver resolves the installation-wide profile whose config layer is active
+// and the lifecycle operation that still reserves it.
+//
+// The daemon reads it per request, so `compozy profile use` applies to the next config read
+// instead of waiting for a restart or a new generation.
+//
+// The layer carries the unresolved verdict: a profile whose layer cannot be resolved must
+// fail the read loudly instead of degrading to a global-only view that looks final.
+type ActiveProfileResolver interface {
+	ActiveProfileLayer(ctx context.Context) (profilepkg.ActiveLayer, error)
 }
 
 // AttentionWorkspaceMuteStore persists workspace mutes by stable profile owner.
@@ -170,8 +184,13 @@ type MCPRefreshingRuntimeProvider interface {
 
 // ConfigRuntimeApplier reconciles a validated config snapshot with daemon-owned runtime state.
 type ConfigRuntimeApplier interface {
-	// ApplyActiveConfig installs a fully projected next-active snapshot, not the persisted desired config.
-	ApplyActiveConfig(ctx context.Context, snap *compozyconfig.Config) []ApplyFailure
+	// ApplyActiveConfig installs a fully projected next-active snapshot, not the persisted desired
+	// config. base is the profile-free global layer captured for the same generation.
+	ApplyActiveConfig(
+		ctx context.Context,
+		snap *compozyconfig.Config,
+		base *compozyconfig.Config,
+	) []ApplyFailure
 }
 
 // ProviderSecretStore stores provider-bound secrets and returns redacted metadata.
@@ -207,6 +226,7 @@ type Dependencies struct {
 	ShellScopeRevisions         ShellScopeRevisionStore
 	WorkspaceResolver           WorkspaceResolver
 	ProfileResolver             ProfileResolver
+	ActiveProfileResolver       ActiveProfileResolver
 	AttentionWorkspaceMutes     AttentionWorkspaceMuteStore
 	GeneralRuntime              GeneralRuntimeProvider
 	SkillsRuntime               SkillsRuntime
@@ -226,6 +246,7 @@ type Dependencies struct {
 	ProviderSecrets             ProviderSecretStore
 	EventSummaries              store.EventSummaryStore
 	ApplyRecords                ApplyRecordStore
+	BootProfile                 *BootProfileState
 	RestartActionAvailable      bool
 	LogTailAvailable            bool
 	CommandLookPath             func(string) (string, error)
@@ -254,6 +275,7 @@ type service struct {
 	homePaths                   compozyconfig.HomePaths
 	workspaceResolver           WorkspaceResolver
 	profileResolver             ProfileResolver
+	activeProfileResolver       ActiveProfileResolver
 	attentionWorkspaceMutes     AttentionWorkspaceMuteStore
 	generalRuntime              GeneralRuntimeProvider
 	skillsRuntime               SkillsRuntime
@@ -273,9 +295,12 @@ type service struct {
 	providerSecrets             ProviderSecretStore
 	eventSummaries              store.EventSummaryStore
 	applyRecords                ApplyRecordStore
+	bootProfile                 *BootProfileState
+	profileRecovered            atomic.Bool
 	activeConfig                activeConfigState
 	attentionMu                 sync.RWMutex
 	applyMu                     sync.Mutex
+	profileTransitionMu         chan struct{}
 	restartActionAvailable      bool
 	logTailAvailable            bool
 	commandLookPath             func(string) (string, error)
@@ -316,6 +341,13 @@ func NewService(homePaths compozyconfig.HomePaths, deps Dependencies) (Service, 
 	if mcpDefinitionWriter == nil {
 		mcpDefinitionWriter = writeMCPDefinition
 	}
+	var bootProfile *BootProfileState
+	if deps.BootProfile != nil {
+		cloned := *deps.BootProfile
+		cloned.Global = compozyconfig.CloneConfig(&cloned.Global)
+		cloned.Config = compozyconfig.CloneConfig(&cloned.Config)
+		bootProfile = &cloned
+	}
 
 	return &service{
 		runtimeMCP:                  deps.RuntimeMCPInventory,
@@ -324,6 +356,7 @@ func NewService(homePaths compozyconfig.HomePaths, deps Dependencies) (Service, 
 		projectConsent:              deps.ProjectConsent,
 		workspaceResolver:           deps.WorkspaceResolver,
 		profileResolver:             deps.ProfileResolver,
+		activeProfileResolver:       deps.ActiveProfileResolver,
 		attentionWorkspaceMutes:     deps.AttentionWorkspaceMutes,
 		shellScopeRevisions:         deps.ShellScopeRevisions,
 		generalRuntime:              deps.GeneralRuntime,
@@ -346,6 +379,8 @@ func NewService(homePaths compozyconfig.HomePaths, deps Dependencies) (Service, 
 		providerSecrets:             deps.ProviderSecrets,
 		eventSummaries:              deps.EventSummaries,
 		applyRecords:                deps.ApplyRecords,
+		bootProfile:                 bootProfile,
+		profileTransitionMu:         make(chan struct{}, 1),
 		restartActionAvailable:      deps.RestartActionAvailable,
 		logTailAvailable:            deps.LogTailAvailable,
 		commandLookPath:             commandLookPath,
@@ -425,21 +460,36 @@ func (s *service) loadConfig(
 		return compozyconfig.Config{}, nil, err
 	}
 
+	options := make([]compozyconfig.LoadOption, 0, 3)
 	if resolved != nil {
-		options := []compozyconfig.LoadOption{compozyconfig.WithWorkspaceRoot(resolved.RootDir)}
-		if profileName != "" {
-			options = append(options, compozyconfig.WithProfile(profileName))
-		}
-		cfg, loadErr := compozyconfig.LoadForHome(s.homePaths, options...)
-		return cfg, resolved, loadErr
+		options = append(options, compozyconfig.WithWorkspaceRoot(resolved.RootDir))
 	}
-
-	options := make([]compozyconfig.LoadOption, 0, 1)
 	if profileName != "" {
 		options = append(options, compozyconfig.WithProfile(profileName))
 	}
+	cfg, loadErr := s.loadConfigWithOptions(options)
+	return cfg, resolved, loadErr
+}
+
+// loadConfigWithOptions reads the configuration layers. A configuration whose default
+// provider is disabled while another provider waits to become the default only validates
+// after the restart that applies it, so the reader keeps the pending state instead of
+// failing every unrelated read.
+func (s *service) loadConfigWithOptions(
+	options []compozyconfig.LoadOption,
+) (compozyconfig.Config, error) {
 	cfg, loadErr := compozyconfig.LoadForHome(s.homePaths, options...)
-	return cfg, nil, loadErr
+	if loadErr == nil {
+		return cfg, nil
+	}
+	pending, pendingErr := compozyconfig.LoadForHome(
+		s.homePaths,
+		append(options, compozyconfig.WithPendingProviderDefault())...,
+	)
+	if pendingErr != nil {
+		return compozyconfig.Config{}, loadErr
+	}
+	return pending, nil
 }
 
 func workspaceConfigPath(root string) string {

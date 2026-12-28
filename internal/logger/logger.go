@@ -132,7 +132,8 @@ func New(opts ...Option) (*slog.Logger, func() error, error) {
 	}, nil
 }
 
-// WithRedaction wraps an injected logger with the process-snapshotted redaction engine.
+// WithRedaction wraps an injected logger with the process redaction engine, resolved per record
+// so the snapshot taken after the active profile layer is applied still governs later logs.
 func WithRedaction(log *slog.Logger) *slog.Logger {
 	if log == nil {
 		return nil

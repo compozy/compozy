@@ -30,6 +30,10 @@ type Service interface {
 	DeleteCollectionItem(ctx context.Context, req CollectionItemDeleteRequest) (MutationResult, error)
 	ApplyCollectionDelete(ctx context.Context, req CollectionItemDeleteRequest) (ApplyResult, error)
 	Reload(ctx context.Context) (ApplyResult, error)
+	// BootReload reconciles the desired config at boot. An unresolved profile layer is
+	// not a failure here: the boot applied the readable layer already, and the
+	// operator's only recovery needs a running daemon.
+	BootReload(ctx context.Context) (ApplyResult, error)
 	ActiveConfig(ctx context.Context) (compozyconfig.Config, error)
 	HasPendingConfigRestart(ctx context.Context) (bool, error)
 	ListApplyRecords(ctx context.Context, filter ApplyRecordFilter) ([]ApplyRecord, error)
