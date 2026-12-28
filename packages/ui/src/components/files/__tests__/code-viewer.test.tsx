@@ -189,7 +189,21 @@ describe("CodeViewer", () => {
 
   // Invariant: the current match is in the DOM, so it can paint and scroll into view, even past
   // the point where Pierre cuts a long line behind its "Show full line" button.
+  // Boundary: jsdom has no CSS Custom Highlight API, so the registry is a stand-in that keeps
+  // the ranges of each highlight.
   it("Should show the whole long line that holds the current find match", async () => {
+    onTestFinished(() => void vi.unstubAllGlobals());
+    const highlights = new Map<string, { ranges: Range[] }>();
+    vi.stubGlobal("CSS", { highlights });
+    vi.stubGlobal(
+      "Highlight",
+      class {
+        ranges: Range[];
+        constructor(...ranges: Range[]) {
+          this.ranges = ranges;
+        }
+      }
+    );
     const text = ["const a = 1;", `${"x".repeat(1_500)}needle`, "const b = 2;"].join("\n");
     const { container } = render(
       <CodeViewer
@@ -200,6 +214,13 @@ describe("CodeViewer", () => {
       />
     );
     await waitFor(() => expect(renderedLine(container, 2)?.textContent).toContain("needle"));
+    expect(container.querySelector('[data-slot="code-viewer"]')).toHaveAttribute(
+      "data-find-active-line",
+      "2"
+    );
+    const active = () =>
+      [...highlights].find(([name]) => name.startsWith("cz-find-active-"))?.[1].ranges ?? [];
+    await waitFor(() => expect(active().map(range => range.toString())).toEqual(["needle"]));
   });
 
   // Invariant: Pierre's text in the viewer follows the viewer's locale. A locale change updates
