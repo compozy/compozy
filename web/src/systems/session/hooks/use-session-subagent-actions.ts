@@ -1,3 +1,4 @@
+import { invalidateSessionAttention } from "../lib/session-seen-invalidation";
 import * as m from "@compozy/i18n/messages/session_actions";
 import { useLocale } from "@compozy/i18n/react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
@@ -309,7 +310,12 @@ export function useSessionSubagentActions(
         // An archived subagent leaves its parent's fold, like an archived child session.
         .then(() =>
           verb === "mark-seen"
-            ? refreshSubagentParents(queryClient, [entry])
+            ? invalidateSessionAttention(queryClient, {
+                computerId: scope.computerId,
+                workspaceId: scope.workspaceId,
+                sessionId: subagent.child_session_id ?? undefined,
+                parentId: scope.sessionId,
+              })
             : settleRemoved([entry], false)
         )
         .catch(error => {
@@ -345,6 +351,9 @@ export function useSessionSubagentActions(
           if (leaves) {
             settleRemoved(done, false);
             onRemoved?.(done.map(entry => entry.key));
+          } else if (verb === "mark-seen") {
+            for (const computerId of new Set(eligible.map(entry => entry.scope.computerId)))
+              void invalidateSessionAttention(queryClient, { computerId });
           } else refreshSubagentParents(queryClient, eligible);
           reportSubagentBatch(verb, results, entries, skipped, locale);
         })

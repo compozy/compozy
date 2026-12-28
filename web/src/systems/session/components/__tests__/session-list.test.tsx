@@ -1,3 +1,5 @@
+import * as catalogApi from "../../adapters/session-catalog-api";
+import * as seenApi from "../../adapters/session-mark-seen-api";
 import { getLocalePreference, setLocalePreference } from "@compozy/i18n";
 import {
   QueryClient,
@@ -2646,6 +2648,11 @@ describe("SessionList subagents", () => {
     const open = await screen.findByRole("button", {
       name: "Open Subagent 1 · claude · Coder",
     });
+    await user.click(screen.getByTestId("session-sidebar-subagent-menu-sub-1-more"));
+    expect(await screen.findByTestId("session-sidebar-subagent-menu-sub-1-stop")).toBeVisible();
+    expect(onSelect).not.toHaveBeenCalled();
+    await user.keyboard("{Escape}");
+    await waitFor(() => expect(screen.queryByRole("menu")).not.toBeInTheDocument());
     fireEvent.contextMenu(open);
     expect(await screen.findByRole("menuitem", { name: "Copy" })).toBeVisible();
     expect(screen.getByTestId("session-sidebar-subagent-menu-sub-1-stop")).toBeVisible();
@@ -8157,6 +8164,127 @@ describe("Always-on unified session list (IT-006)", () => {
     expect(rowButton.querySelector("button")).toBeNull();
   });
 
+  it("Should mark unloaded pages in the current project without widening the request to other projects", async () => {
+    const mark = vi.spyOn(seenApi, "markSessionsSeen").mockResolvedValue({
+      dry_run: false,
+      matched: 101,
+      marked: 101,
+      acknowledged: 1,
+      skipped: 0,
+      unchanged: 0,
+      failures: [],
+      skip_counts: {},
+    });
+    const row = { ...primarySessionFixture, id: "pending", attention_acknowledgeable: true };
+    const view = sessionListViewFixture({
+      sort: "last_activity",
+      focusedWorkspaceId: "ws_alpha",
+      needsYou: {
+        sessions: [row],
+        more: true,
+        loading: false,
+        filters: { workspace_id: "ws_alpha", profile: "design" },
+      },
+    });
+    try {
+      renderList({ sessions: [row], view });
+      fireEvent.click(screen.getByRole("button", { name: "Mark all as seen" }));
+      await waitFor(() =>
+        expect(mark).toHaveBeenCalledExactlyOnceWith(
+          { workspace_id: "ws_alpha" },
+          "design",
+          view.computerId
+        )
+      );
+    } finally {
+      mark.mockRestore();
+    }
+  });
+
+  it("Should collect all matching pages before it marks each profile separately", async () => {
+    const first = {
+      ...primarySessionFixture,
+      id: "first",
+      profile_name: "design",
+      attention_acknowledgeable: true,
+    };
+    const next = { ...first, id: "next", profile_name: "engineering" };
+    const page = vi
+      .spyOn(catalogApi, "fetchSessionCatalogPage")
+      .mockResolvedValueOnce({
+        sessions: [first],
+        page: { has_more: true, next_cursor: "second", limit: 100 },
+      })
+      .mockResolvedValueOnce({
+        sessions: [next],
+        page: { has_more: false, next_cursor: "", limit: 100 },
+      });
+    const mark = vi.spyOn(seenApi, "markSessionsSeen").mockResolvedValue({
+      dry_run: false,
+      matched: 1,
+      marked: 1,
+      acknowledged: 1,
+      skipped: 0,
+      unchanged: 0,
+      failures: [],
+      skip_counts: {},
+    });
+    const view = sessionListViewFixture({
+      aggregate: true,
+      sort: "last_activity",
+      needsYou: {
+        sessions: [first],
+        more: true,
+        loading: false,
+        filters: {
+          all_workspaces: true,
+          all_profiles: true,
+          q: "release",
+          board_column: ["needs_you"],
+        },
+      },
+    });
+    try {
+      renderList({ sessions: [first], view });
+      fireEvent.click(screen.getByRole("button", { name: "Mark all as seen" }));
+      await waitFor(() => expect(mark).toHaveBeenCalledTimes(2));
+      expect(page.mock.calls[1]?.[0]).toMatchObject({
+        cursor: "second",
+        q: "release",
+        board_column: ["needs_you"],
+      });
+      expect(page.mock.invocationCallOrder[1]).toBeLessThan(mark.mock.invocationCallOrder[0]!);
+      expect(mark.mock.calls).toEqual([
+        [{ session_ids: ["first"] }, "design", view.computerId],
+        [{ session_ids: ["next"] }, "engineering", view.computerId],
+      ]);
+    } finally {
+      page.mockRestore();
+      mark.mockRestore();
+    }
+  });
+
+  it("Should include the expanded priority tab and body in one selection", () => {
+    const asking = { ...primarySessionFixture, id: "asking", attention_acknowledgeable: true };
+    const listed = { ...primarySessionFixture, id: "listed" };
+    const pin = { ...primarySessionFixture, id: "pin", pinned_at: "2026-10-30T09:00:00Z" };
+    renderList({
+      sessions: [asking, listed],
+      view: sessionListViewFixture({
+        sort: "last_activity",
+        needsYou: { sessions: [asking], more: false, loading: false },
+        pinned: { sessions: [pin], more: false, loading: false, failed: false, retry: vi.fn() },
+      }),
+    });
+    const first = screen.getByTestId("session-sidebar-session-asking");
+    fireEvent.click(first, { ctrlKey: true });
+    fireEvent.click(screen.getByTestId("session-sidebar-session-listed"), { shiftKey: true });
+    expect(screen.getByTestId("session-sidebar-selection-count")).toHaveTextContent("2 selected");
+    fireEvent.keyDown(first, { key: "Escape" });
+    fireEvent.click(screen.getByTestId("session-sidebar-tab-pinned"));
+    fireEvent.click(screen.getByTestId("session-sidebar-session-pin"), { ctrlKey: true });
+    expect(screen.getByTestId("session-sidebar-selection-count")).toHaveTextContent("1 selected");
+  });
   it("Should switch mutually exclusive Needs you | Pinned tabs, deduplicate lower rows, and suppress Needs you under Attention sort", async () => {
     const user = userEvent.setup();
     const needsRow = alwaysOnSession("ao-needs", { board_column: "needs_you" });
@@ -8196,6 +8324,7 @@ describe("Always-on unified session list (IT-006)", () => {
       "aria-pressed",
       "false"
     );
+    expect(screen.getByRole("button", { name: "Mark all as seen" })).toBeEnabled();
     // Deduplicated: ao-needs renders once (inside the Needs you tab, not duplicated in lower body).
     expect(screen.getAllByTestId("session-sidebar-session-ao-needs")).toHaveLength(1);
     expect(screen.getByTestId("session-sidebar-session-quiet-1")).toBeInTheDocument();
@@ -8208,6 +8337,7 @@ describe("Always-on unified session list (IT-006)", () => {
     );
     expect(screen.getByTestId("session-sidebar-session-pin-1")).toBeInTheDocument();
 
+    expect(screen.queryByRole("button", { name: "Mark all as seen" })).toBeNull();
     // Sort by: Attention first suppresses the Needs you tab, leaving Pinned alone.
     update(
       [needsRow, quietRow],

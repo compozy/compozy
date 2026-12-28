@@ -206,6 +206,22 @@ beforeEach(() => {
 });
 
 describe("Team by group [UT-053]", () => {
+  it("Should offer Mark as seen for a member that needs an answer", () => {
+    const member = WORKING_RUN.members.find(item => item.name === "s1-stream")!;
+    const data = { ...memberSession(member), attention_acknowledgeable: true };
+    io.sessions.set(data.id, { data, error: undefined, fetchStatus: "idle" });
+    const { groups } = renderTeam(
+      {
+        ...WORKING_RUN,
+        members: WORKING_RUN.members.map(row =>
+          row === member ? { ...row, state: "needs_you" } : row
+        ),
+      },
+      { memberReadScope: { owner: data.profile_name, params: { profile: data.profile_name } } }
+    );
+    expect(groups.getByRole("button", { name: "Mark as seen" })).toBeVisible();
+  });
+
   it("Should show the lead first, then the groups in the order of the plan", () => {
     const plan = [...HELPERS_RUN.groups].reverse();
     const { groups } = renderTeam({ ...HELPERS_RUN, groups: plan });
@@ -298,6 +314,14 @@ describe("member view [UT-054]", () => {
     await user.click(view.getByRole("button", { name: "Try again" }));
     expect(runAction).toHaveBeenCalledExactlyOnceWith(
       STOPPED_RUN.attention[0]?.actions[0],
+      expect.anything()
+    );
+    await user.click(view.getByRole("button", { name: "Dismiss" }));
+    expect(runAction).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        tool: "ext__swarm__dismiss_need",
+        input: { key: "stopped-s4-media-journal", occurrence: "s4-first-stop" },
+      }),
       expect.anything()
     );
   });

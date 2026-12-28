@@ -422,5 +422,13 @@
     "session_list_search_results": "{count} results",
     "session_list_always_on_agents": "always-on agents",
     "session_list_always_on_shelf": "Always-on agents",
-    "session_list_showing_always_on_agents": "Showing always-on agents"
+    "session_list_showing_always_on_agents": "Showing always-on agents",
+    "session_list_mark_all_seen": "Mark all as seen",
+    "session_list_mark_family_seen": "Mark session and children as seen",
+    "session_list_still_pending_one": "{count} session still needs an answer.",
+    "session_list_still_pending_other": "{count} sessions still need an answer.",
+    "session_list_seen_one": "{count} session marked as seen",
+    "session_list_seen_other": "{count} sessions marked as seen",
+    "session_list_seen_skipped_one": "{count} session skipped.",
+    "session_list_seen_skipped_other": "{count} sessions skipped."
 }

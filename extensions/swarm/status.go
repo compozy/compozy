@@ -65,6 +65,8 @@ type statusResult struct {
 	finalSummary  string
 	memberUsage   map[string]contracts.SessionUsage
 	usageUnknown  bool // The last usage read failed, so Usage has the stored total.
+	epoch         int64
+	dismissed     map[needOccurrence]bool
 	stalledSince  string
 	lastMessageAt string
 	spendSince    string
@@ -125,37 +127,41 @@ type keptWorktree struct {
 }
 
 type memberSummary struct {
-	Name            string   `json:"name"`
-	Kind            string   `json:"kind"`
-	State           string   `json:"state"`
-	AddedBy         string   `json:"added_by,omitempty"`
-	Group           string   `json:"group,omitempty"`
-	SessionID       string   `json:"session_id,omitempty"`
-	Activity        string   `json:"activity,omitempty"`
-	BlockedOn       []string `json:"blocked_on,omitempty"`
-	OperatorStopped bool     `json:"operator_stopped,omitempty"`
-	causeDetail     string   // The raw provider report.
-	blockedAt       string
-	pending         int
-	RateLimit       string     `json:"rate_limit,omitempty"`
-	Cause           *stopCause `json:"cause,omitempty"`
-	ProviderError   string     `json:"provider_error,omitempty"`
-	LastTurnAt      string     `json:"last_turn_at,omitempty"`
-	addStartedMS    int64
-	retiredAt       *string
-	briefSeq        int64
-	reportSeq       int64 // The report of a finished task.
-	worktreeID      string
-	branch          string
-	LastMessageSeq  int64  `json:"last_message_seq,omitempty"`
-	Unread          int    `json:"unread,omitempty"`
-	UnreadMentions  []int  `json:"unread_mentions,omitempty"`
-	Wake            string `json:"wake,omitempty"`
-	lastMessage     string
-	reportedAhead   *int
-	Runtime         *contracts.PromptRuntimeSelectionPayload `json:"runtime,omitempty"`
-	Assignment      *assignment                              `json:"assignment,omitempty"`
-	Uncommitted     *int                                     `json:"uncommitted,omitempty"`
+	Name                  string   `json:"name"`
+	Kind                  string   `json:"kind"`
+	State                 string   `json:"state"`
+	AddedBy               string   `json:"added_by,omitempty"`
+	Group                 string   `json:"group,omitempty"`
+	SessionID             string   `json:"session_id,omitempty"`
+	Activity              string   `json:"activity,omitempty"`
+	BlockedOn             []string `json:"blocked_on,omitempty"`
+	OperatorStopped       bool     `json:"operator_stopped,omitempty"`
+	causeDetail           string   // The raw provider report.
+	blockedAt             string
+	pending               int
+	RateLimit             string     `json:"rate_limit,omitempty"`
+	Cause                 *stopCause `json:"cause,omitempty"`
+	ProviderError         string     `json:"provider_error,omitempty"`
+	LastTurnAt            string     `json:"last_turn_at,omitempty"`
+	attentionSeen         bool
+	attentionAcknowledged bool
+	stopSeq               int64
+	turnID                string
+	addStartedMS          int64
+	retiredAt             *string
+	briefSeq              int64
+	reportSeq             int64 // The report of a finished task.
+	worktreeID            string
+	branch                string
+	LastMessageSeq        int64  `json:"last_message_seq,omitempty"`
+	Unread                int    `json:"unread,omitempty"`
+	UnreadMentions        []int  `json:"unread_mentions,omitempty"`
+	Wake                  string `json:"wake,omitempty"`
+	lastMessage           string
+	reportedAhead         *int
+	Runtime               *contracts.PromptRuntimeSelectionPayload `json:"runtime,omitempty"`
+	Assignment            *assignment                              `json:"assignment,omitempty"`
+	Uncommitted           *int                                     `json:"uncommitted,omitempty"`
 }
 
 func status(ctx context.Context, c call, input statusInput) (statusResult, error) {
@@ -220,9 +226,11 @@ func (r *statusResult) applySessionActivity(catalog map[string]contracts.Annotat
 		}
 		if row, ok := catalog[m.SessionID]; ok && row.Annotation.Key == r.SwarmID {
 			m.Activity = activity(row)
-			m.pending = row.Pending.Questions + row.Pending.Approvals
+			m.attentionSeen, m.attentionAcknowledged = row.AttentionSeen, row.AttentionAcknowledged
+			m.stopSeq, m.turnID = row.StopSeq, sessionTurnID(row)
+			m.pending = row.Pending.Questions + row.Pending.Approvals + row.Pending.Credentials
 			m.ProviderError = row.LastProviderError
-			m.OperatorStopped = m.OperatorStopped || row.StoppedBy == stopActorHuman && row.Activity == activityStopped
+			m.OperatorStopped = m.OperatorStopped || explicitStop(row.StoppedBy) && row.Activity == activityStopped
 		}
 		if m.Kind != roleLead {
 			r.Counts.countActivity(m.Activity)
@@ -242,7 +250,7 @@ func (c *counts) countActivity(current string) {
 }
 
 func activity(row contracts.AnnotatedSessionSummary) string {
-	if row.Pending.Questions+row.Pending.Approvals > 0 {
+	if row.Pending.Questions+row.Pending.Approvals+row.Pending.Credentials > 0 {
 		return "needs_operator"
 	}
 	if row.Activity == activityIdle {

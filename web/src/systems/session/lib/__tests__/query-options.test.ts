@@ -64,6 +64,9 @@ import {
   sessionFoldersOptions,
   workspaceLayoutOptions,
 } from "../session-catalog-options";
+import { invalidateSessionAttention } from "../session-seen-invalidation";
+import { dashboardKeys } from "@/systems/dashboard";
+import { notificationKeys } from "@/systems/notifications";
 import { sessionKeys } from "../query-keys";
 import {
   sessionArchivedLabelsOptions,
@@ -1267,5 +1270,32 @@ describe("session detail cache deduplication, delta coalescing, bounds, and memo
     expect(orderBA.label_sort_order).toEqual(["l-high", "l-urgent"]);
     expect(sessionKeys.list(orderAB)).not.toEqual(sessionKeys.list(orderBA));
     expect(sessionKeys.list(orderAB)).not.toEqual(sessionKeys.list(otherBucket));
+  });
+});
+
+describe("Session attention invalidation", () => {
+  it("Should refresh the parent, branch, detail, catalogs, home and bell in the affected scope", async () => {
+    const client = new QueryClient();
+    const reads = [
+      sessionKeys.detail("ws", "parent"),
+      sessionKeys.subagentBranch("ws", "parent"),
+      sessionKeys.subagents("ws", "parent"),
+      sessionKeys.byId("child", "work"),
+      sessionKeys.detail("ws", "child"),
+      sessionKeys.workspaceLists("ws"),
+      sessionKeys.workspaceLists(""),
+      sessionKeys.attentionSummary(),
+      notificationKeys.attention("work"),
+      dashboardKeys.overviewRoot(),
+    ];
+    const other = sessionKeys.workspaceLists("other");
+    for (const key of [...reads, other]) client.setQueryData(key, {});
+    await invalidateSessionAttention(client, {
+      workspaceId: "ws",
+      sessionId: "child",
+      parentId: "parent",
+    });
+    for (const key of reads) expect(client.getQueryState(key)?.isInvalidated).toBe(true);
+    expect(client.getQueryState(other)?.isInvalidated).toBe(false);
   });
 });

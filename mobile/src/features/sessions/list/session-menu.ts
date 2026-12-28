@@ -1,3 +1,4 @@
+import * as list from "@compozy/i18n/messages/session_list";
 import type { Locale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/mobile_list";
 
@@ -12,6 +13,7 @@ import { listParentId } from "./session-threads";
 export type SessionAction =
   | "open"
   | "mark-seen"
+  | "mark-family-seen"
   | "rename"
   | "labels"
   | "pin"
@@ -53,7 +55,14 @@ function changesOf(session: SessionSummary): ReadonlySet<SessionAction> {
   };
 
   if (isSealed(session)) return new Set(["rename", "fork", "delete"]);
-  allow("mark-seen", session.attention_dismissible === true);
+  allow(
+    "mark-seen",
+    session.attention_dismissible === true || session.attention_acknowledgeable === true
+  );
+  allow(
+    "mark-family-seen",
+    Boolean(session.children?.total || session.subagent_summary?.total || session.annotated?.total)
+  );
   // Only a top-level session has labels.
   allow("labels", listParentId(session) === null);
   allow("pin", !subagent && !session.pinned_at && !archived && !parked);
@@ -90,6 +99,7 @@ export function sessionMenu(
     [
       { action: "open", label: m.mobile_list_open_session({}, { locale }) },
       change("mark-seen", m.mobile_list_mark_as_seen({}, { locale })),
+      change("mark-family-seen", list.session_list_mark_family_seen({}, { locale })),
     ],
     [
       change("rename", m.mobile_list_rename_session({}, { locale })),

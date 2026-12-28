@@ -64,7 +64,6 @@ describe("SessionResumeFailure", () => {
         onRetry={vi.fn()}
         retryLabel="Restart in a new session"
         sessionId="sess_dead"
-        showDismiss={false}
         title="Session ended"
       />
     );
@@ -76,7 +75,7 @@ describe("SessionResumeFailure", () => {
     expect(screen.getByTestId("session-resume-failure-retry")).toHaveTextContent(
       "Restart in a new session"
     );
-    expect(screen.queryByTestId("session-resume-failure-dismiss")).not.toBeInTheDocument();
+    expect(screen.getByTestId("session-resume-failure-dismiss")).toHaveAccessibleName("Dismiss");
   });
 
   it("falls back to the raw message when the provider detail is only whitespace", () => {

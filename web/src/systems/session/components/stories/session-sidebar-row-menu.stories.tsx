@@ -43,3 +43,26 @@ export const NewFromThisMenu: Story = {
     ).toBeVisible();
   },
 };
+
+export const MarkFamilySeen: Story = {
+  tags: ["play-fn"],
+  args: {
+    ...ProvenanceThreads.args,
+    sessions: ProvenanceThreads.args!.sessions!.map(row =>
+      row.id === "sess-migration"
+        ? {
+            ...row,
+            children: { total: 2, needs_you: 1, waiting: 1, working: 0, done: 0, in_review: 0 },
+          }
+        : row
+    ),
+    sessionActions: { ...ProvenanceThreads.args!.sessionActions!, onMarkFamilySeen: fn() },
+  },
+  play: async ({ canvasElement }) => {
+    await userEvent.click(within(canvasElement).getByTestId("session-row-actions-sess-migration"));
+    const body = within(canvasElement.ownerDocument.body);
+    await expect(
+      await body.findByTestId("session-row-mark-family-seen-sess-migration")
+    ).toBeVisible();
+  },
+};

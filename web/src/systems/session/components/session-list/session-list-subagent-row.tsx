@@ -252,7 +252,9 @@ function SubagentRowWho({
         sessionId={subagent.id}
       />
       <span className="sr-only">{label}</span>
-      {needsYou ? (
+      {subagent.attention_acknowledged ? (
+        <span className="truncate">{display.word}</span>
+      ) : needsYou ? (
         <NeedsYouWord display={display} />
       ) : modelLabel ? (
         <span aria-hidden="true" className="min-w-0 shrink truncate text-fg-2">

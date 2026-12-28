@@ -15,7 +15,6 @@ export interface SessionResumeFailureProps {
   onDismiss: () => void;
   title?: string;
   retryLabel?: string;
-  showDismiss?: boolean;
 }
 
 /**
@@ -34,7 +33,6 @@ export function SessionResumeFailure({
   onDismiss,
   title: providedTitle,
   retryLabel: providedRetryLabel,
-  showDismiss = true,
 }: SessionResumeFailureProps) {
   const locale = useLocale();
   const title = providedTitle ?? m.transcript_couldnt_reconnect_to_this_session({}, { locale });
@@ -90,18 +88,16 @@ export function SessionResumeFailure({
           )}
           {retryLabel}
         </Button>
-        {showDismiss ? (
-          <Button
-            data-testid="session-resume-failure-dismiss"
-            onClick={onDismiss}
-            size="sm"
-            type="button"
-            variant="ghost"
-          >
-            <X aria-hidden="true" className="size-3" />
-            {m.transcript_dismiss({}, { locale })}
-          </Button>
-        ) : null}
+        <Button
+          data-testid="session-resume-failure-dismiss"
+          onClick={onDismiss}
+          size="sm"
+          type="button"
+          variant="ghost"
+        >
+          <X aria-hidden="true" className="size-3" />
+          {m.transcript_dismiss({}, { locale })}
+        </Button>
       </AlertActions>
     </Alert>
   );

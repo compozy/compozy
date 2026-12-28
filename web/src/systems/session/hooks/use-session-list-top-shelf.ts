@@ -2,6 +2,7 @@ import { useState } from "react";
 
 import {
   resolveEffectiveTopTab,
+  readHasVisibleRows,
   sessionListActiveTopExcludedKeys,
   sessionListShowNeedsYouTab,
   type SessionListTopTab,
@@ -25,7 +26,8 @@ export function useSessionListTopShelf(
 ) {
   const pinnedShelf = sessionListShelfListsAlone(view.shelf);
   const alwaysOnAgents = useAlwaysOnShelfAgents(view, multi);
-  const [topTab, setTopTab] = useState<SessionListTopTab>("needs_you");
+  const [localTab, setLocalTab] = useState<SessionListTopTab>("needs_you");
+  const { topTab = localTab, setTopTab = setLocalTab } = view;
   return {
     pinnedShelf,
     alwaysOnAgents,
@@ -44,17 +46,17 @@ function resolvePriorityTopTabState(
 ) {
   const showNeedsYouTab = !pinnedShelf && sessionListShowNeedsYouTab(view.shelf, view.sort);
   const needsYouRead = showNeedsYouTab ? view.needsYou : undefined;
-  const hasNeedsYou = Boolean(
-    needsYouRead && !needsYouRead.loading && (needsYouRead.sessions.length > 0 || needsYouRead.more)
-  );
-  const hasPinned = Boolean(
-    pinnedRead && !pinnedRead.loading && (pinnedRead.sessions.length > 0 || pinnedRead.more)
-  );
+  const hasNeedsYou = readHasVisibleRows(needsYouRead);
+  const hasPinned = readHasVisibleRows(pinnedRead);
   const effectiveTopTab = resolveEffectiveTopTab(topTab, hasNeedsYou, hasPinned);
   const excludedBodyRowKeys = sessionListActiveTopExcludedKeys({
     collapsed: view.collapsedGroupKeys.has(SESSION_LIST_PINNED_FOLD_KEY),
     activeTab: effectiveTopTab,
     needsYouSessions: needsYouRead?.sessions ?? [],
   });
-  return { needsYouRead, excludedBodyRowKeys };
+  const prioritySessions =
+    !pinnedShelf && view.collapsedGroupKeys.has(SESSION_LIST_PINNED_FOLD_KEY)
+      ? []
+      : ((effectiveTopTab === "needs_you" ? needsYouRead : pinnedRead)?.sessions ?? []);
+  return { needsYouRead, excludedBodyRowKeys, prioritySessions };
 }

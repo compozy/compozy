@@ -1,5 +1,5 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
-import { fn } from "storybook/test";
+import { expect, fn, within, userEvent } from "storybook/test";
 
 import { CenteredSurface } from "@/storybook/story-layout";
 
@@ -80,6 +80,13 @@ export const Reconnecting: Story = {
 
 /** VC-02 — back, replaying the gap by sequence, plus the history-reset note. */
 export const CatchingUpAfterReset: Story = {
+  tags: ["play-fn"],
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await userEvent.click(await canvas.findByRole("button", { name: "Dismiss" }));
+    await expect(canvas.queryByTestId("session-transport-history-reset")).toBeNull();
+  },
+
   args: {
     transport: transport({
       catchingUp: true,

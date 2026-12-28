@@ -1,3 +1,4 @@
+import { MemberSeen } from "../member-seen";
 import { useLocale } from "@compozy/i18n/react";
 import * as overview from "@compozy/i18n/messages/swarm_overview";
 import * as m from "@compozy/i18n/messages/swarm_team";
@@ -70,7 +71,11 @@ export function MemberHead({
           </p>
         </div>
       </div>
-      {reachable || canOpen || hasPullRequest ? (
+      {reachable ||
+      canOpen ||
+      hasPullRequest ||
+      session?.attention_acknowledgeable ||
+      session?.attention_dismissible ? (
         <div className="flex flex-wrap items-center gap-2">
           {reachable ? (
             <Button
@@ -83,6 +88,7 @@ export function MemberHead({
               {m.swarm_team_message({}, { locale })}
             </Button>
           ) : null}
+          {session && <MemberSeen session={session} />}
           {canOpen ? (
             <Button
               onClick={() => sessionId && openSession?.(sessionId)}

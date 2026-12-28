@@ -1,4 +1,4 @@
-import { act, render, screen } from "@testing-library/react";
+import { act, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { UIProvider } from "@compozy/ui";
@@ -128,6 +128,22 @@ describe("SessionTransportChip", () => {
     expect(notice).toHaveAttribute("data-reset-generation", "4");
     expect(notice).toHaveAttribute("data-reset-reason", "generation_mismatch");
     expect(notice).not.toHaveTextContent("generation");
+    fireEvent.click(screen.getByRole("button", { name: "Dismiss" }));
+    expect(notice).not.toBeInTheDocument();
+    rerender(
+      <UIProvider>
+        <SessionTransportContext.Provider
+          value={{
+            ...SESSION_TRANSPORT_LIVE,
+            historyReset: { at: 3000, generation: 5, reason: "sequence_reset" },
+            retry: vi.fn(),
+          }}
+        >
+          <SessionTransportHistoryResetNotice />
+        </SessionTransportContext.Provider>
+      </UIProvider>
+    );
+    expect(screen.getByRole("status")).toHaveAttribute("data-reset-generation", "5");
   });
 
   it("Should explain a retention reset as older history no longer retained (US-017.EC-1)", () => {

@@ -81,3 +81,14 @@ phone](ET-mobile-sessions-list.md).
 10. Repeat with a different binding. Check that the phone keeps the new binding and cancels the fork.
 
 QA impact 2026-12-26 (#2595). Not walked.
+
+### Mark as seen
+
+1. Open a session that needs approval. Confirm opening the session leaves the approval pending.
+2. Select **Mark as seen** in the header menu. Confirm the row says it still waits for an answer.
+3. Repeat from the list and details with new requests. Answer each request in its session.
+4. Expand a delegated subagent in the transcript. Mark it as seen without changing the parent request.
+5. Expand a provider-native subagent. Confirm it has no **Mark as seen** action.
+6. Use an earlier computer that refuses the roster. Confirm the transcript stays visible without errors or repeated requests.
+7. Select **Mark session and children as seen** on a parent. Check the marked and pending counts.
+8. Repeat in Portuguese. Confirm the list, open session and desktop agree.

@@ -1,3 +1,5 @@
+import { SessionGoalCommandErrorNotice } from "../session-goal-command-error-notice";
+import { sessionStore } from "../../../stores/session-store";
 import { HttpResponse } from "msw";
 import { expect, fn, userEvent, within } from "storybook/test";
 import { storybookMswParameters } from "@/storybook/msw";
@@ -238,4 +240,24 @@ export const VerificationAudit: Story = {
       canvas.findByRole("link", { name: /loop gate general objective_satisfied/ })
     ).resolves.toBeVisible();
   },
+};
+
+export const DismissGoalError: Story = {
+  args: { snapshot: snapshot() },
+  beforeEach: () => {
+    const sessionId = "goal-notice";
+    sessionStore.trigger.goalCommandReported({
+      sessionId,
+      result: {
+        outcome: "error",
+        reason_code: "goal_objective_required",
+        snapshot: null,
+        replaced_run_id: null,
+      },
+    });
+    return () => {
+      sessionStore.trigger.goalErrorAcknowledged({ sessionId });
+    };
+  },
+  render: () => <SessionGoalCommandErrorNotice sessionId="goal-notice" />,
 };

@@ -386,6 +386,22 @@ describe("visibleSessionOrder", () => {
     };
 
     expect(order(sessionListVisibleOrder(source([]), input))).toEqual(["pinned", "listed"]);
+    const priority = { ...source([]), needsYou: { sessions: [session("asking"), listed] } };
+    expect(order(sessionListVisibleOrder(priority, input))).toEqual(["asking", "listed"]);
+    expect(order(sessionListVisibleOrder({ ...priority, topTab: "pinned" }, input))).toEqual([
+      "pinned",
+      "listed",
+    ]);
+    const child = { ...listed, tree_parent_session_id: "asking" };
+    const folded = { ...priority, needsYou: { sessions: [session("asking"), child] } };
+    expect(
+      order(
+        sessionListVisibleOrder(folded, {
+          ...input,
+          collapsedThreadIds: new Set(["asking"]),
+        })
+      )
+    ).toEqual(["asking"]);
     expect(order(sessionListVisibleOrder(source(["pinned"]), input))).toEqual(["listed"]);
   });
 

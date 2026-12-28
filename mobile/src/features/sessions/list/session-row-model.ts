@@ -3,6 +3,7 @@ import {
   pendingInteractions,
   type PendingInteraction,
 } from "@compozy/client-core";
+import * as status from "@compozy/i18n/messages/session_status";
 import type { Locale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/mobile_list";
 
@@ -82,6 +83,7 @@ function turnEndCause(attention: string | undefined, locale: Locale): string | n
 
 /** Why the computer asks for attention, as on the desktop. Null when it names no cause. */
 export function attentionReason(session: SessionSummary, locale: Locale): string | null {
+  if (session.attention_acknowledged) return status.session_status_answer_pending({}, { locale });
   const turnEnd =
     session.badge === "needs-attention" ? turnEndCause(session.attention, locale) : null;
   if (session.returned_from_later_at) {
@@ -151,6 +153,8 @@ export function sessionNotes(session: SessionSummary, locale: Locale): string[] 
 function detailOf({ session, signal, staleLabel }: ListedSession, locale: Locale): RowDetail {
   // Rows of a computer that does not answer are the last known state (US-012.EC-1).
   if (staleLabel !== null) return { text: staleLabel, tone: "quiet" };
+  if (session.attention_acknowledged)
+    return { text: status.session_status_answer_pending({}, { locale }), tone: "quiet" };
   if (signal.needsYou) {
     const words = [
       signal.label,

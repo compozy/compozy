@@ -1,3 +1,4 @@
+import { pendingAnswerCount } from "./session-seen";
 import { type Locale, getLocale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/session_list";
 import { toast } from "@compozy/ui";
@@ -106,7 +107,25 @@ export function reportBatch(
   const verb = batchVerbPast(action, done, locale);
   const failures = results.filter(result => result.status === "failed");
   const notes =
-    [batchSkipNote(skipped, locale), followUp?.note].filter(Boolean).join(" ") || undefined;
+    [
+      batchSkipNote(skipped, locale),
+      followUp?.note,
+      action === "mark-seen"
+        ? pendingAnswerCount(
+            results.filter(
+              result =>
+                result.status === "done" &&
+                sessions.some(
+                  session =>
+                    sessionRowKeyFor(session) === result.id && session.attention_acknowledgeable
+                )
+            ).length,
+            locale
+          )
+        : undefined,
+    ]
+      .filter(Boolean)
+      .join(" ") || undefined;
   const button = followUp ? { action: followUp.action } : {};
   if (failures.length === 0) {
     toast.success(`${sessionCount(done, locale)} ${verb}`, { description: notes, ...button });

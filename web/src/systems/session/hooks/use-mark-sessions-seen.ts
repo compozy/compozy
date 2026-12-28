@@ -1,0 +1,102 @@
+import type { Locale } from "@compozy/i18n";
+import * as m from "@compozy/i18n/messages/session_list";
+import * as actions from "@compozy/i18n/messages/session_actions";
+import { useLocale } from "@compozy/i18n/react";
+import { toast } from "@compozy/ui";
+import { useMutation, useQueryClient } from "@tanstack/react-query";
+import type { ComputerId } from "@/lib/computer-scope";
+import { markSessionsSeen, type MarkSeenScope } from "../adapters/session-mark-seen-api";
+import { fetchSessionCatalogPage } from "../adapters/session-catalog-api";
+import { invalidateSessionAttention } from "../lib/session-seen-invalidation";
+import { pendingAnswerCount } from "../lib/session-seen";
+import type { SessionListFilters } from "../types";
+
+interface Target {
+  computerId?: ComputerId;
+  profile?: string;
+  scope: MarkSeenScope;
+  filtered?: SessionListFilters;
+}
+
+// The bulk endpoint accepts one profile or one explicit set of IDs. Collect every page
+// before the first write so removal cannot move the cursor over an unseen session.
+async function selectedScopes({ scope, profile, filtered, computerId }: Target, locale: Locale) {
+  if (!filtered) return [{ scope, profile }];
+  const ids = new Map<string, Set<string>>();
+  const cursors = new Set<string>();
+  let cursor: string | undefined;
+  do {
+    const page = await fetchSessionCatalogPage(
+      { ...filtered, cursor, skip_total: true },
+      undefined,
+      computerId
+    );
+    for (const row of page.sessions) {
+      const group = ids.get(row.profile_name) ?? new Set<string>();
+      group.add(row.id);
+      ids.set(row.profile_name, group);
+    }
+    if (!page.page.has_more) break;
+    cursor = page.page.next_cursor ?? undefined;
+    if (!cursor || cursors.has(cursor))
+      throw new Error(actions.session_actions_couldnt_mark_the_session_as_seen({}, { locale }));
+    cursors.add(cursor);
+  } while (cursor);
+  const scopes: { scope: MarkSeenScope; profile: string }[] = [];
+  for (const [owner, group] of ids) {
+    const all = [...group];
+    for (let i = 0; i < all.length; i += 500)
+      scopes.push({ scope: { session_ids: all.slice(i, i + 500) }, profile: owner });
+  }
+  return scopes;
+}
+
+async function markScope(target: Target, locale: Locale) {
+  const result = { marked: 0, acknowledged: 0, skipped: 0, errors: [] as string[] };
+  for (const { scope, profile } of await selectedScopes(target, locale)) {
+    try {
+      const batch = await markSessionsSeen(scope, profile, target.computerId);
+      result.marked += batch.marked;
+      result.acknowledged += batch.acknowledged;
+      result.skipped += batch.skipped;
+      result.errors.push(...batch.failures.map(f => f.error));
+    } catch (error) {
+      result.errors.push(
+        error instanceof Error
+          ? error.message
+          : actions.session_actions_couldnt_mark_the_session_as_seen({}, { locale })
+      );
+    }
+  }
+  return result;
+}
+
+export function useMarkSessionsSeen() {
+  const client = useQueryClient();
+  const locale = useLocale();
+  return useMutation({
+    mutationFn: (target: Target) => markScope(target, locale),
+    onSettled: (_result, _error, { scope, computerId }) =>
+      invalidateSessionAttention(client, { computerId, workspaceId: scope.workspace_id }),
+    onError: error => {
+      toast.error(error.message);
+    },
+    onSuccess: ({ marked, acknowledged, skipped, errors }) => {
+      const number = new Intl.NumberFormat(locale);
+      const plural = new Intl.PluralRules(locale);
+      const title = (
+        plural.select(marked) === "one" ? m.session_list_seen_one : m.session_list_seen_other
+      )({ count: number.format(marked) }, { locale });
+      const note = skipped
+        ? (plural.select(skipped) === "one"
+            ? m.session_list_seen_skipped_one
+            : m.session_list_seen_skipped_other)({ count: number.format(skipped) }, { locale })
+        : null;
+      const description = [pendingAnswerCount(acknowledged, locale), note, ...errors]
+        .filter(Boolean)
+        .join(" ");
+      if (errors.length) toast.error(title, { description });
+      else toast.success(title, { description });
+    },
+  });
+}

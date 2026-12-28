@@ -87,6 +87,7 @@ export interface ChangesRow {
 }
 
 export interface SubagentView {
+  delegated?: boolean;
   id: string;
   title: string;
   agentName: string;

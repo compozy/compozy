@@ -1,3 +1,4 @@
+import { SubagentSeenAction } from "./subagent-seen-action";
 import * as m from "@compozy/i18n/messages/session_subagents";
 import { useLocale } from "@compozy/i18n/react";
 import type { ReactNode } from "react";
@@ -123,6 +124,7 @@ export function SubagentDetail({
           {m.session_subagents_subagents({}, { locale })}
         </Button>
         <span className="flex-1" />
+        <SubagentSeenAction subagent={subagent} />
         {stoppable ? (
           <Button disabled={pending} onClick={stop} size="xs" type="button" variant="ghost">
             {pending ? (

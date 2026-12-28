@@ -7,13 +7,14 @@ import {
   type ComputerId,
 } from "@/lib/api-client";
 
+import type { OperationRequestBody, OperationResponse } from "@/lib/api-contract";
+import * as actions from "@compozy/i18n/messages/session_actions";
 import type { SessionPayload } from "../types";
 import { throwSessionRequestError } from "./session-api-errors";
 import { sessionWorkspacePath } from "./session-workspace-path";
 
 /**
- * Marks a session's Needs you as seen until it happens again. The daemon
- * refuses a session that still waits on an answer, a sign-in, or a stop.
+ * Clear the current signal. Leave every request open for an answer.
  */
 export async function markSessionSeen(
   workspaceId: string,
@@ -25,6 +26,7 @@ export async function markSessionSeen(
   const { data, error, response } = await apiClientFor(computerId).POST(
     "/api/workspaces/{workspace_id}/sessions/{session_id}/mark-seen",
     {
+      body: { acknowledge_blockers: true },
       params: {
         path: { workspace_id: sessionWorkspacePath(workspaceId), session_id: id },
         query: { profile },
@@ -45,4 +47,23 @@ export async function markSessionSeen(
     response,
     m.session_api_failed_to_mark_session_id_as_seen({ id }, { locale: getLocale() })
   ).session;
+}
+
+export type MarkSeenScope = OperationRequestBody<"markSessionsSeen">;
+
+export async function markSessionsSeen(
+  scope: MarkSeenScope,
+  profile?: string,
+  computerId?: ComputerId
+): Promise<OperationResponse<"markSessionsSeen", 200>> {
+  const fallback = actions.session_actions_couldnt_mark_the_session_as_seen(
+    {},
+    { locale: getLocale() }
+  );
+  const { data, error, response } = await apiClientFor(computerId).POST("/api/sessions/mark-seen", {
+    params: { query: { profile } },
+    body: { ...scope, acknowledge_blockers: true },
+  });
+  if (apiRequestFailed(response, error)) throwSessionRequestError(response, error, fallback);
+  return requireResponseData(data, response, fallback);
 }

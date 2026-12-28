@@ -267,10 +267,35 @@ export function createFixtureSessionsApi(latencyMs: number): SessionsApi {
     async get(ref) {
       return (await open(ref)).summary;
     },
-    async markSeen(ref) {
+    async subagents(ref) {
+      await open(ref);
+      return { subagents: [], next_cursor: null };
+    },
+    async markFamilySeen(ref) {
+      const root = await open(ref);
+      const family = [root.summary, ...(await this.descendants(ref))];
+      let marked = 0,
+        acknowledged = 0;
+      for (const row of family) {
+        if (!row.attention_dismissible && !row.attention_acknowledgeable) continue;
+        await this.markSeen({ ...ref, sessionId: row.id }, { acknowledgeBlockers: true });
+        marked++;
+        if (row.attention_acknowledgeable) acknowledged++;
+      }
+      return { marked, acknowledged, skipped: 0, failures: [] };
+    },
+    async markSeen(ref, options) {
       const session = await open(ref);
       const { badge } = session.summary;
-      if (badge === "done" || badge === "failed") {
+      if (options?.acknowledgeBlockers && session.summary.attention_acknowledgeable) {
+        change(session, {
+          badge: "waiting",
+          attention_acknowledged: true,
+          attention_acknowledgeable: false,
+          attention_dismissible: false,
+          board_column: "waiting",
+        });
+      } else if (badge === "done" || badge === "failed" || session.summary.attention_dismissible) {
         change(session, { badge: "idle", board_column: "done", attention_dismissible: false });
       }
     },

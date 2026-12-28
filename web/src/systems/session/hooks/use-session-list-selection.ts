@@ -2,8 +2,13 @@ import { useSelector, useStore } from "@xstate/store-react";
 
 import type { SessionListGroupSelection } from "../contexts/session-list-group-selection-context-value";
 import { sessionListGroupedRows, sessionListGroupRowsLogic } from "../lib/session-list-group-rows";
-import { threadVisibleOrder, type SessionThreadModel } from "../lib/session-list-threads";
-import type { SessionListShelf } from "../lib/session-list-shelf";
+import { sessionRowKeyFor } from "../lib/session-row-ref";
+import {
+  buildSessionListThreads,
+  threadVisibleOrder,
+  type SessionThreadModel,
+} from "../lib/session-list-threads";
+import { sessionListShelfListsAlone, type SessionListShelf } from "../lib/session-list-shelf";
 import type { SessionPayload } from "../types";
 import type { SessionListLayout } from "./use-session-folders";
 import type { SessionLifecycleActionHandlers } from "./use-session-lifecycle-actions";
@@ -29,6 +34,7 @@ export function useSessionListSelection(input: {
   labelGrouped?: boolean;
   /** The flat list's sessions, visible threads, and folder layout. */
   sessions: readonly SessionPayload[];
+  prioritySessions?: readonly SessionPayload[];
   visibleThreads: readonly SessionThreadModel[];
   collapsedThreads: SessionThreadFoldSet;
   layout?: SessionListLayout;
@@ -40,13 +46,24 @@ export function useSessionListSelection(input: {
   const subagentActions = useSessionSubagentActions(subagentRegistry);
   const grouped = sessionListGroupedRows(useSelector(rows, snapshot => snapshot.context.groups));
   const published = input.grouped || input.labelGrouped === true;
+  const priority = input.prioritySessions ?? [];
+  const keys = new Set(priority.map(row => sessionRowKeyFor(row)));
+  const alone = sessionListShelfListsAlone(input.shelf);
+  const body = alone ? [] : published ? grouped.sessions : input.sessions;
+  const order = alone
+    ? []
+    : published
+      ? grouped.visibleOrder
+      : threadVisibleOrder(input.visibleThreads, input.collapsedThreads);
+  const topOrder = threadVisibleOrder(
+    buildSessionListThreads(priority, ""),
+    input.collapsedThreads
+  );
   const bulk = useSessionListBulkSelection({
     selectionKey: input.selectionKey,
     shelf: input.shelf,
-    sessions: published ? grouped.sessions : input.sessions,
-    visibleOrder: published
-      ? grouped.visibleOrder
-      : threadVisibleOrder(input.visibleThreads, input.collapsedThreads),
+    sessions: [...priority, ...body.filter(row => !keys.has(sessionRowKeyFor(row)))],
+    visibleOrder: [...topOrder, ...order.filter(key => !keys.has(key))],
     sessionActions: input.sessionActions,
     folders: input.grouped ? { pairOf: grouped.pairOf } : { layout: input.layout },
     subagents: { registry: subagentRegistry, actions: subagentActions },

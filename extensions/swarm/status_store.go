@@ -26,7 +26,7 @@ func readStatus(ctx context.Context, db *swarmStore, id string) (r statusResult,
 			err = errors.Join(err, rollbackErr)
 		}
 	}()
-	err = tx.QueryRowContext(ctx, `SELECT title, state, lead_session_id, objective, objective_line,
+	err = tx.QueryRowContext(ctx, `SELECT epoch, title, state, lead_session_id, objective, objective_line,
 		limit_live_members, limit_spend_tokens, helpers_enabled, state = 'open' AND stalled_since IS NOT NULL,
 		COALESCE(pause_cause, ''), created_at, COALESCE(final_summary, ''), COALESCE(finished_at, ''),
 		COALESCE(stalled_since, ''),
@@ -35,7 +35,7 @@ func readStatus(ctx context.Context, db *swarmStore, id string) (r statusResult,
 			AND text = ?
 			ORDER BY seq DESC LIMIT 1), '')
 		FROM swarms WHERE id = ? AND state <> 'starting'`, spendLimitMessage, id).
-		Scan(&r.Title, &r.State, &r.LeadSessionID, r.Objective, &r.ObjectiveLine,
+		Scan(&r.epoch, &r.Title, &r.State, &r.LeadSessionID, r.Objective, &r.ObjectiveLine,
 			&r.Limits.LiveMembers, &r.Limits.SpendTokens, &r.Limits.Helpers, &r.Stalled, &r.PauseCause,
 			&r.createdAt, &r.finalSummary, &r.finishedAt, &r.stalledSince, &r.lastMessageAt, &r.spendSince)
 	if errors.Is(err, sql.ErrNoRows) {
@@ -43,6 +43,11 @@ func readStatus(ctx context.Context, db *swarmStore, id string) (r statusResult,
 	}
 	if err != nil {
 		return r, err
+	}
+	if r.State != stateFinished {
+		if err := loadDismissals(ctx, tx, &r); err != nil {
+			return r, err
+		}
 	}
 	r.Groups, err = loadGroups(ctx, tx, id)
 	if err != nil {
@@ -98,7 +103,9 @@ const memberSummariesSQL = `SELECT m.name, m.kind, m.state, m.group_name, COALES
 	COALESCE(m.worktree_path, ''), COALESCE(m.worktree_kept_reason, ''),
 	json_extract(report.post_receipt, '$.worktree.uncommitted'), COALESCE(m.added_by, ''),
 	COALESCE(m.runtime_json, 'null'), COALESCE(m.worktree_id, ''), m.activity, m.operator_stopped,
-	m.pending_questions + m.pending_approvals, COALESCE(m.last_provider_error, ''), m.add_started_ms,
+	m.pending_questions + m.pending_approvals + m.pending_credentials,
+  COALESCE(m.last_provider_error, ''), m.attention_seen, m.attention_acknowledged,
+ m.last_stop_seq, COALESCE(m.latest_turn_id, ''), m.add_started_ms,
 	COALESCE((SELECT MAX(MAX(COALESCE(t.started_at, ''), COALESCE(t.ended_at, '')))
 		FROM turn_spans t WHERE t.swarm_id = m.swarm_id AND t.member_name = m.name), ''),
 	COALESCE(m.brief_seq, 0), COALESCE(m.branch, ''), json_extract(report.post_receipt, '$.worktree.ahead'),
@@ -144,7 +151,8 @@ func loadMemberSummaries(ctx context.Context, tx *sql.Tx, r *statusResult) (err 
 			&member.Uncommitted, &member.AddedBy,
 			&runtime, &worktree.worktreeID, &member.Activity, &member.OperatorStopped,
 			&member.pending, &member.ProviderError,
-			&member.addStartedMS, &member.LastTurnAt,
+			&member.attentionSeen, &member.attentionAcknowledged,
+			&member.stopSeq, &member.turnID, &member.addStartedMS, &member.LastTurnAt,
 			&member.briefSeq, &member.branch, &member.reportedAhead, &work.ReportedBy, &member.LastMessageSeq,
 			&member.lastMessage,
 			&member.retiredAt, &ownsWorktree, &requested, &member.RateLimit,

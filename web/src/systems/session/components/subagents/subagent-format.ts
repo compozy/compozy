@@ -1,3 +1,4 @@
+import * as statusCopy from "@compozy/i18n/messages/session_status";
 import { type Locale, getLocale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/session_subagents";
 import type { StateGlyphState } from "@compozy/ui";
@@ -144,6 +145,8 @@ export function subagentDisplay(
   locale: Locale = getLocale()
 ): SubagentDisplay {
   const { status } = subagent;
+  if (subagent.attention_acknowledged)
+    return display("queued", statusCopy.session_status_answer_pending({}, { locale }), "live");
   if (!isSubagentLive(status) && subagent.child_activity === "working") {
     return display("running", m.session_subagents_working({}, { locale }), "live");
   }
@@ -178,6 +181,12 @@ export function subagentDisplay(
             subagentElapsedClock(subagent, options)
           );
     case "failed":
+      if (
+        subagent.origin === "delegated" &&
+        subagent.attention_dismissible === false &&
+        !subagent.attention_acknowledgeable
+      )
+        return display("stopped", m.session_subagents_failed({}, { locale }), "settled");
       return display("failed", m.session_subagents_failed({}, { locale }), "destructive");
     case "canceled":
       return display("stopped", m.session_subagents_canceled({}, { locale }), "settled");

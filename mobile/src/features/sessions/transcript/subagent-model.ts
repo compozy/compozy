@@ -39,6 +39,7 @@ export function subagentOf(
   const named = textOf(card.runtime_agent) ?? textOf(card.runtime_provider);
   return {
     id: textOf(card.subagent_id) ?? call?.id ?? named ?? "subagent",
+    delegated: card.origin === "delegated",
     title: textOf(card.title) ?? unnamed,
     agentName: named ?? unnamed,
     model: textOf(card.runtime_model),

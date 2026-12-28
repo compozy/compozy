@@ -1,3 +1,5 @@
+import { useQueryClient } from "@tanstack/react-query";
+import { invalidateSessionAttention } from "../lib/session-seen-invalidation";
 import { useEffect } from "react";
 
 import { isRemoteComputerId, type ComputerId } from "@/lib/computer-scope";
@@ -9,6 +11,7 @@ export function useMarkSeenOnLeave(
   active: boolean,
   computerId?: ComputerId
 ) {
+  const client = useQueryClient();
   const id = instance?.id;
   const profile_name = instance?.profile_name;
   useEffect(() => {
@@ -21,8 +24,10 @@ export function useMarkSeenOnLeave(
         const request = isRemoteComputerId(computerId)
           ? markAgentInstanceSeen(target, computerId)
           : markAgentInstanceSeen(target);
-        void request.catch(() => undefined);
+        void request
+          .then(() => invalidateSessionAttention(client, { computerId }))
+          .catch(() => undefined);
       }
     };
-  }, [active, id, profile_name, computerId]);
+  }, [active, id, profile_name, computerId, client]);
 }

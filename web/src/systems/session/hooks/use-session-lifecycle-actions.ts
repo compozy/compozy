@@ -451,6 +451,7 @@ export function useSessionLifecycleActions(
       onUnarchiveMany: (sessions, skipped) => actOnMany("unarchive", sessions, { skipped }),
       ...later.handlers,
       onMarkSeen: markSeen.onMarkSeen,
+      onMarkFamilySeen: markSeen.onMarkFamilySeen,
       ...menuBatch,
       onDeleteMany: (sessions, onSelectionChange, subagents) =>
         prepareDelete(sessions, true, onSelectionChange, subagents),

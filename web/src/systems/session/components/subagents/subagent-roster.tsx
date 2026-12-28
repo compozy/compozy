@@ -1,3 +1,4 @@
+import { SubagentSeenAction } from "./subagent-seen-action";
 import * as m from "@compozy/i18n/messages/session_subagents";
 import { useLocale } from "@compozy/i18n/react";
 import { useSubagentDrawerSelected } from "../../hooks/use-subagent-drawer-selected";
@@ -208,6 +209,7 @@ function RosterRow({ subagent, onOpen, onStop, stale }: RosterRowProps) {
             )}
           />
         ) : null}
+        <SubagentSeenAction subagent={subagent} />
         {stoppable ? <RosterRowStop pending={pending} onStop={stop} /> : null}
       </span>
     </li>

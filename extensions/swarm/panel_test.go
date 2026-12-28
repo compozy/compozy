@@ -32,6 +32,7 @@ func TestSwarmPanel(t *testing.T) {
 	t.Run("Should show no cost and keep the stored amount [UT-018]", testPanelWithoutCost)
 	t.Run("Should send the short facts of a run and of its notifications", testPanelRunFacts)
 	t.Run("Should agree on operator attention across read, open, status and badge [UT-053]", testPanelAttention)
+	t.Run("Should dismiss only the selected occurrence and keep questions open", testDismissNeed)
 	t.Run("Should give the host one ID for each action, for each valid member name", testPanelActionIDs)
 	t.Run("Should bound a large feed and fold retired members [UT-054]", testPanelMessagesAndMembers)
 	t.Run("Should draw the active waits from their blocked messages [UT-010]", testPanelWaits)
@@ -71,6 +72,67 @@ func TestSwarmPanel(t *testing.T) {
 	t.Run("Should share source reads across views during one workspace refresh", testPanelSharedRefresh)
 	t.Run("Should retry the same foreground patch after a definitive rate refusal", testPanelPatchBackpressure)
 	t.Run("Should send a full tree after an uncertain patch", testPanelPatchRecovery)
+}
+
+func testDismissNeed(t *testing.T) {
+	t.Parallel()
+	c, id, host := messageFixture(t, "api")
+	requirePost(t, memberCall(c, "api"), postInput{Text: "@operator Which port?", Kind: kindQuestion, RequestID: "ask"})
+	lead := snapshot(id, "sess-lead", roleLead, roleLead, activityWorking)
+	api := snapshot(id, "sess-api", roleMember, "api", activityFailed)
+	api.StopSeq = 1
+	read := func() statusResult {
+		t.Helper()
+		setReconcileCatalog(t, host, lead, api)
+		r, err := readStatus(t.Context(), c.db, id)
+		if err != nil {
+			t.Fatal(err)
+		}
+		r.applySessionActivity(map[string]contracts.AnnotatedSessionSummary{lead.ID: lead, api.ID: api})
+		return r
+	}
+	r := read()
+	rows := needRows(&r)
+	if len(rows) != 2 {
+		t.Fatalf("initial needs = %+v", rows)
+	}
+	for i := range rows {
+		actions := rows[i].Actions
+		action := actions[len(actions)-1]
+		var in dismissNeedInput
+		if action.Tool != "ext__swarm__dismiss_need" || json.Unmarshal(action.Input["key"], &in.Key) != nil ||
+			json.Unmarshal(action.Input["occurrence"], &in.Occurrence) != nil {
+			t.Fatalf("dismiss action = %+v", action)
+		}
+		if _, err := dismissNeed(t.Context(), c, in); err == nil {
+			t.Fatal("lead dismissed a need")
+		}
+		for range 2 {
+			if _, err := dismissNeed(t.Context(), operatorCall(c, lead.ID), in); err != nil {
+				t.Fatal(err)
+			}
+		}
+		r = read()
+		if got := operatorAttention(&r).count; got != 1-i || len(r.questions) != 1 {
+			t.Fatalf("attention = %d, questions = %+v", got, r.questions)
+		}
+	}
+	api.StopSeq++
+	r = read()
+	if got := needRows(&r); len(got) != 1 || got[0].Code != needStopped {
+		t.Fatalf("new occurrence = %+v", got)
+	}
+	api.AttentionSeen = true
+	r = read()
+	if operatorAttention(&r).count != 0 {
+		t.Fatal("seen failure still needs attention")
+	}
+	api.Pending.Questions = 1
+	api.AttentionAcknowledged = true
+	r = read()
+	if operatorAttention(&r).count != 0 {
+		t.Fatal("acknowledged request still needs attention")
+	}
 }
 
 func testPanelTabSequence(t *testing.T) {
@@ -812,7 +874,7 @@ func testPanelActionIDs(t *testing.T) {
 	tree := readPanelTree(t, c, id)
 	needs := findSwarmPanelBlock(tree.Tabs, needsList)
 	if needs == nil || len(needs.Groups[0].Rows) != 2 || len(needs.Groups[0].Rows[0].Detail) != 1 ||
-		len(needs.Groups[0].Rows[1].Actions) != 1 {
+		len(needs.Groups[0].Rows[1].Actions) != 2 {
 		t.Fatalf("the question and the stopped member = %+v", needs)
 	}
 	if err := hostPanelRead(t, tree); err != nil {

@@ -1,3 +1,4 @@
+import * as list from "@compozy/i18n/messages/session_list";
 import { getLocale, type Locale } from "@compozy/i18n";
 import { mobile_composer_worktree_changing } from "@compozy/i18n/messages/mobile_composer";
 import * as m from "@compozy/i18n/messages/mobile_list";
@@ -28,6 +29,26 @@ const LEAVE = FadeOutDown.duration(140).reduceMotion(ReduceMotion.System);
 
 function noticeText(notice: SessionNoticeText, locale: Locale): string {
   switch (notice.kind) {
+    case "seen": {
+      const number = new Intl.NumberFormat(locale);
+      const one = (n: number) => new Intl.PluralRules(locale).select(n) === "one";
+      const done = one(notice.marked) ? list.session_list_seen_one : list.session_list_seen_other;
+      const pending = one(notice.acknowledged)
+        ? list.session_list_still_pending_one
+        : list.session_list_still_pending_other;
+      const skipped = one(notice.skipped)
+        ? list.session_list_seen_skipped_one
+        : list.session_list_seen_skipped_other;
+      return [
+        `${done({ count: number.format(notice.marked) }, { locale })}.`,
+        pending({ count: number.format(notice.acknowledged) }, { locale }),
+        notice.skipped ? skipped({ count: number.format(notice.skipped) }, { locale }) : null,
+        notice.failed ? m.mobile_list_couldnt_mark_as_seen({}, { locale }) : null,
+      ]
+        .filter(Boolean)
+        .join(" ");
+    }
+
     case "archived":
       return notice.count === 1
         ? m.mobile_list_notice_archived({}, { locale })

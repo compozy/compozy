@@ -1,10 +1,20 @@
+import * as list from "@compozy/i18n/messages/mobile_list";
+import * as status from "@compozy/i18n/messages/session_status";
+import CheckCheck from "lucide-react-native/icons/check-check";
+import { useSubagentAttention } from "./use-subagent-attention";
 import * as m from "@compozy/i18n/messages/mobile_transcript";
 import { useLocale } from "@compozy/i18n/react";
 import Bot from "lucide-react-native/icons/bot";
 import { Pressable, View } from "react-native";
 import Animated from "react-native-reanimated";
 
-import { StateGlyph, Text, type AgentFaceState, type StateGlyphState } from "@/components/ui";
+import {
+  IconButton,
+  StateGlyph,
+  Text,
+  type AgentFaceState,
+  type StateGlyphState,
+} from "@/components/ui";
 import type { SessionRef } from "@/data/sessions";
 
 import { ActivityLine, Disclosure } from "./activity-line";
@@ -66,31 +76,68 @@ export function SubagentsRow({ row, session, isOpen, onToggle }: SubagentsRowPro
         }
       />
       {open && (
-        <Animated.View entering={DETAIL_ENTER} className="border-l border-line pl-3">
-          {row.agents.map(agent => {
-            const key = `${row.key}:${agent.id}`;
-            return (
-              <Subagent
-                key={agent.id}
-                agent={agent}
-                session={session}
-                open={isOpen(key)}
-                onToggle={() => onToggle(key)}
-              />
-            );
-          })}
-        </Animated.View>
+        <ExpandedAgents
+          key={JSON.stringify([
+            session?.computerId,
+            session?.workspaceId,
+            session?.sessionId,
+            row.key,
+          ])}
+          row={row}
+          session={session}
+          isOpen={isOpen}
+          onToggle={onToggle}
+        />
       )}
     </View>
   );
 }
 
+function ExpandedAgents({ row, session, isOpen, onToggle }: SubagentsRowProps) {
+  const locale = useLocale();
+  const { members, pending, markSeen } = useSubagentAttention(
+    row.agents.some(agent => agent.delegated) ? session : null
+  );
+  return (
+    <Animated.View entering={DETAIL_ENTER} className="border-l border-line pl-3">
+      {row.agents.map(agent => {
+        const key = `${row.key}:${agent.id}`;
+        const member = agent.delegated ? members.get(agent.id) : undefined;
+        return (
+          <View key={agent.id} className="flex-row items-start">
+            <View className="flex-1">
+              <Subagent
+                agent={agent}
+                session={session}
+                open={isOpen(key)}
+                onToggle={() => onToggle(key)}
+                acknowledged={member?.attention_acknowledged}
+              />
+            </View>
+            {member && (member.attention_dismissible || member.attention_acknowledgeable) && (
+              <IconButton
+                icon={CheckCheck}
+                label={list.mobile_list_mark_as_seen({}, { locale })}
+                color="muted-foreground"
+                disabled={pending !== null}
+                onPress={() => void markSeen(member)}
+              />
+            )}
+          </View>
+        );
+      })}
+    </Animated.View>
+  );
+}
+
 function Subagent({
+  acknowledged,
   agent,
   session,
   open,
   onToggle,
 }: {
+  acknowledged?: boolean;
   agent: SubagentView;
   session: SessionRef | null;
   open: boolean;
@@ -98,7 +145,9 @@ function Subagent({
 }) {
   const locale = useLocale();
   const glyph = agent.state && GLYPH[agent.state];
-  const facts = [agent.agentName, agent.model].filter(Boolean).join(" · ");
+  const facts = acknowledged
+    ? status.session_status_answer_pending({}, { locale })
+    : [agent.agentName, agent.model].filter(Boolean).join(" · ");
   const hasCalls = agent.calls.length > 0;
   const content = (
     <>

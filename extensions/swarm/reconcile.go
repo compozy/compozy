@@ -109,7 +109,7 @@ func workspaceHasActiveWork(ctx context.Context, db *swarmStore, now time.Time) 
 }
 
 func observePushedStop(catalog map[string]contracts.AnnotatedSessionSummary, frame *sdk.SessionChangedNotification) {
-	if frame == nil || frame.StoppedBy != stopActorHuman {
+	if frame == nil || !explicitStop(frame.StoppedBy) {
 		return
 	}
 	row, ok := catalog[frame.SessionID]
@@ -117,7 +117,7 @@ func observePushedStop(catalog map[string]contracts.AnnotatedSessionSummary, fra
 	if ok && row.Annotation.Namespace == frame.Annotation.Namespace && row.Annotation.Key == frame.Annotation.Key &&
 		row.Annotation.Kind == frame.Annotation.Kind && row.Annotation.Name == frame.Annotation.Name &&
 		row.StopSeq >= frame.StopSeq {
-		row.StoppedBy = stopActorHuman
+		row.StoppedBy = frame.StoppedBy
 		catalog[row.ID] = row
 	}
 }
@@ -220,7 +220,7 @@ func reconcileLead(ctx context.Context, db *swarmStore, s *swarmCheck, lead cont
 		cause = leadArchivedCause
 	case s.state == stateOpen && !isSwarmLead(s.id, lead.Annotation):
 		cause = leadUnavailableCause
-	case s.state == stateOpen && lead.StoppedBy == stopActorHuman && lead.StopSeq > leadStopSequence(*s):
+	case s.state == stateOpen && explicitStop(lead.StoppedBy) && lead.StopSeq > leadStopSequence(*s):
 		cause = pauseOperatorStopped
 	default:
 		return nil
@@ -381,8 +381,11 @@ func saveMemberSnapshot(
 		}
 		body := fmt.Sprintf("%s is %s.", name, row.Activity)
 		switch {
-		case row.StoppedBy == stopActorHuman && row.StopSeq > seenStop:
+		case explicitStop(row.StoppedBy) && row.StopSeq > seenStop:
 			body = name + " was stopped by the operator."
+			if row.StoppedBy == callerSession {
+				body = name + " was stopped by a session."
+			}
 		case row.Activity == activityStopped:
 			body += " Its session and working copy remain. Mention it with the next step to start a new turn."
 		}
@@ -394,7 +397,7 @@ func memberInterrupted(row contracts.AnnotatedSessionSummary, previous, previous
 	switch {
 	case row.Activity == activityFailed:
 		return previous != activityFailed || previousError != row.LastProviderError
-	case row.StopSeq > seenStop && row.StoppedBy == stopActorHuman:
+	case row.StopSeq > seenStop && explicitStop(row.StoppedBy):
 		return true
 	case row.Activity == activityStopped && row.StoppedBy != "extension:"+Name && row.StoppedBy != "daemon":
 		return previous != activityStopped || row.StopSeq > seenStop
@@ -406,12 +409,13 @@ func memberInterrupted(row contracts.AnnotatedSessionSummary, previous, previous
 func writeMemberSnapshot(
 	ctx context.Context, tx *sql.Tx, id, name string, row contracts.AnnotatedSessionSummary,
 ) error {
-	_, err := tx.ExecContext(ctx, `UPDATE members SET activity = ?, pending_questions = ?, pending_approvals = ?,
+	_, err := tx.ExecContext(ctx, `UPDATE members SET activity = ?, pending_questions = ?, pending_approvals = ?, pending_credentials = ?,
 		last_provider_error = NULLIF(?, ''), operator_stopped = operator_stopped OR (? > last_stop_seq AND ?),
+		attention_seen = ?, attention_acknowledged = ?,
 		last_stop_seq = ?, latest_turn_id = NULLIF(?, ''),
 		stopped_by = CASE WHEN ? THEN NULL ELSE stopped_by END WHERE swarm_id = ? AND name = ?`,
-		activity(row), row.Pending.Questions, row.Pending.Approvals, row.LastProviderError,
-		row.StopSeq, row.StoppedBy == stopActorHuman, row.StopSeq, sessionTurnID(row),
+		activity(row), row.Pending.Questions, row.Pending.Approvals, row.Pending.Credentials, row.LastProviderError,
+		row.StopSeq, explicitStop(row.StoppedBy), row.AttentionSeen, row.AttentionAcknowledged, row.StopSeq, sessionTurnID(row),
 		row.Activity == activityWorking, id, name)
 	return err
 }

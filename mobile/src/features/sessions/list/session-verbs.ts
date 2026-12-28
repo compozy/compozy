@@ -6,6 +6,7 @@ import { Platform, Share } from "react-native";
 import type { SessionRef, SessionsApi, SessionSummary } from "@/data/sessions";
 
 import { sessionTitle } from "../session-status";
+import { sessionNoticeStoreFor } from "./session-notice-store";
 import { sessionChangesStoreFor, type SessionChange } from "./session-changes-store";
 import type { SessionAction } from "./session-menu";
 import { sessionSearchStoreFor } from "./session-search-store";
@@ -18,6 +19,7 @@ export type DirectVerb = Exclude<SessionAction, "open" | "rename" | "labels" | "
 /** The title of the alert when a verb fails. */
 export function verbFailed(verb: DirectVerb, locale: Locale): string {
   switch (verb) {
+    case "mark-family-seen":
     case "mark-seen":
       return m.mobile_list_couldnt_mark_as_seen({}, { locale });
     case "pin":
@@ -120,7 +122,18 @@ export async function runSessionVerb(
 
   switch (verb) {
     case "mark-seen":
-      return change(api, only, () => api.markSeen(ref));
+      return change(api, only, () => api.markSeen(ref, { acknowledgeBlockers: true }));
+    case "mark-family-seen":
+      return change(api, only, async () => {
+        const { marked, acknowledged, skipped, failures } = await api.markFamilySeen(ref);
+        sessionNoticeStoreFor(api).show({
+          kind: "seen",
+          marked,
+          acknowledged,
+          skipped,
+          failed: failures.length > 0,
+        });
+      });
     case "stop":
       return change(api, only, () => api.stop(ref));
     case "pin":

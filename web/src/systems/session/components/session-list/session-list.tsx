@@ -255,12 +255,42 @@ function SessionListCore({
   } = listComputerControls(multi, view);
 
   // The Pinned and Always-on shelves list the one read alone, flat across computers.
-  const { pinnedShelf, alwaysOnAgents, topTab, setTopTab, needsYouRead, excludedBodyRowKeys } =
-    useSessionListTopShelf(view, multi, pinnedRead);
+  const {
+    pinnedShelf,
+    alwaysOnAgents,
+    topTab,
+    setTopTab,
+    prioritySessions,
+    needsYouRead,
+    excludedBodyRowKeys,
+  } = useSessionListTopShelf(view, multi, pinnedRead);
   const facetsMatchNothing = filterMatchesNothing(view, pinnedRead, multi, scopedRemoteSource);
+  const searchTail = (
+    <SessionListSearchTail onSelectSession={onSelectSession} search={messages}>
+      {sessionListSearchesShelf(view.shelf, activeSearch) ? (
+        <SessionListSearchAll inputRef={searchInputRef} setShelf={view.setShelf} />
+      ) : null}
+    </SessionListSearchTail>
+  );
+  const folders = useSessionListFolderLayout(view, threads, filtering);
+  const { layout } = folders;
+  const { bulk, groupSelection, subagentActions } = useSessionListSelection({
+    prioritySessions,
+    selectionKey: view.selectionKey,
+    shelf: view.shelf,
+    grouped: grouped || isRemoteOrMulti,
+    labelGrouped: hasMultipleLabelSections(view),
+    sessions: listed,
+    visibleThreads: folders.visibleThreads,
+    collapsedThreads,
+    layout,
+    sessionActions,
+  });
+
   const pinnedSection = (
     <SessionListPriorityTabs
       activeTab={topTab}
+      selection={view.readOnly ? undefined : bulk.rowSelection}
       collapsedThreads={collapsedThreads}
       currentSessionId={currentSessionId}
       filtering={filtering}
@@ -276,27 +306,6 @@ function SessionListCore({
       view={view}
     />
   );
-  const searchTail = (
-    <SessionListSearchTail onSelectSession={onSelectSession} search={messages}>
-      {sessionListSearchesShelf(view.shelf, activeSearch) ? (
-        <SessionListSearchAll inputRef={searchInputRef} setShelf={view.setShelf} />
-      ) : null}
-    </SessionListSearchTail>
-  );
-  const folders = useSessionListFolderLayout(view, threads, filtering);
-  const { layout } = folders;
-  const { bulk, groupSelection, subagentActions } = useSessionListSelection({
-    selectionKey: view.selectionKey,
-    shelf: view.shelf,
-    grouped: grouped || isRemoteOrMulti,
-    labelGrouped: hasMultipleLabelSections(view),
-    sessions: listed,
-    visibleThreads: folders.visibleThreads,
-    collapsedThreads,
-    layout,
-    sessionActions,
-  });
-
   const toolbarNewSession = () => openToolbarSession(onNewSession, toolbarComputer);
 
   const toolbarNewFolder = resolveToolbarNewFolder(

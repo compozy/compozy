@@ -109,6 +109,13 @@ that Swarm withdraws the original queued notice without sending it again.
    open view stays.
    Open a session whose stored panel tab is `progress`. Verify that the panel
    opens **Overview** and shows no Progress tab.
+   Ask another question with `@operator`. Select **Dismiss**. Reopen the panel.
+   Verify that the count decreases and the question still accepts a reply in Messages.
+   Dismiss a pause alert. Verify that the swarm stays paused. Repeat the cause after resume.
+   Verify a new alert. Retire an `add_failed` member and verify that its alert disappears.
+   Mark a failed member as seen from its card. Repeat from the member header after another failure.
+   Verify that the stopped member leaves **Needs you** on the lead and each member.
+   Select **Mark all as seen** in the header. Verify that pending requests still accept answers.
 9. In this fresh swarm, repeat the dependency in step 3 and let a third member's
    turn fail. In **Overview**, verify one bar for each group, with one segment
    for each task. Distinguish the waiting member from the failed turn in **Needs

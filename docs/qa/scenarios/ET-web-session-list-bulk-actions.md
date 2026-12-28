@@ -134,8 +134,8 @@ grouped (Group by project under All projects).
 Select dismissible Needs you sessions and provenance children alongside ordinary sessions. Both
 the selection toolbar and selected-row context menu offer Mark as seen, Move ▸ Make top-level and
 Copy ▸ Copy titles with the row menu's eligibility. Copy titles preserves selection order. Rename, Fork and
-Continue with another agent remain single-session actions. Mark as seen clears only dismissible
-attention; Make top-level detaches only eligible nested user sessions. Ineligible rows are counted
+Continue with another agent remain single-session actions. Mark as seen clears alerts and leaves requests open.
+Make top-level detaches only eligible nested user sessions. Ineligible rows are counted
 with a reason, and failed requests name each target without hiding successes.
 
 For about 15 sessions, exercise Stop, Archive, Stop and archive, Delete, Later, Unarchive and Mark
@@ -268,3 +268,18 @@ failed or were skipped. Archive three sessions, one of them running, and select 
 that this batch archived return, and the one that was running returns stopped. A skipped or failed
 session does not change. While a single action works on one row, the verbs of the selection bar wait
 for it. Automated owner: `use-session-actions.test.tsx`. Live walk pending.
+
+## Acknowledge a list and a family
+
+1. Prepare 101 alerts in one project. Include a failed session, a pending approval and a pending question.
+2. Keep one alert in another project. Leave the last page of the first project unloaded.
+3. Select **Mark all as seen** in **Needs you**. Compare the marked and pending counts with the requests.
+4. Confirm that the last page clears. The other project keeps its alert.
+5. Repeat with a search, a label filter and all profiles. Only matching sessions lose their alerts.
+6. Mark an always-on session as seen from its row. Repeat from its board card with a new alert.
+7. Repeat **Mark session and children as seen** from the parent menu and the session header.
+8. Check the list, board, Home, bell, dock and another window. Keep each request available inside its session.
+9. Answer one of two acknowledged requests. Confirm the other stays quiet until a new request arrives.
+10. Mark a bell notification as read. Confirm the session still needs attention.
+11. Dismiss a resume failure, a goal error, a history reset and a question load error.
+12. Confirm the transcript stays intact. Repeat each failure and confirm the notice returns.

@@ -32,7 +32,7 @@ import {
 import { moveSessionToLater, resumeSessionFromLater } from "../session-later-api";
 import { searchSessions } from "../session-search-api";
 import { deleteSessionSide, SessionSideDeletePartialError } from "../session-side-api";
-import { markSessionSeen } from "../session-mark-seen-api";
+import { markSessionSeen, markSessionsSeen } from "../session-mark-seen-api";
 import { setSessionPinned } from "../session-pin-api";
 import {
   archiveSubagent,
@@ -1442,6 +1442,27 @@ describe("session Later", () => {
     await expectFetchRequest({
       method: "POST",
       path: "/api/workspaces/ws_alpha/sessions/sess-001/mark-seen?profile=design",
+      body: { acknowledge_blockers: true },
+    });
+  });
+
+  it("Should acknowledge all descendants with one profile-scoped request", async () => {
+    const result = {
+      dry_run: false,
+      matched: 101,
+      marked: 101,
+      acknowledged: 3,
+      unchanged: 0,
+      skipped: 0,
+      skip_counts: {},
+      failures: [],
+    };
+    mockJsonResponse(result);
+    await expect(markSessionsSeen({ root_session_id: "root" }, "design")).resolves.toEqual(result);
+    await expectFetchRequest({
+      method: "POST",
+      path: "/api/sessions/mark-seen?profile=design",
+      body: { root_session_id: "root", acknowledge_blockers: true },
     });
   });
 
