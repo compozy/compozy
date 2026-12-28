@@ -101,7 +101,7 @@ func (m *Manager) requestGuardedSessionStop(
 	if cause == CauseNone {
 		cause = CauseUserRequested
 	}
-	if err := m.waitForConversationFinalization(ctx, id); err != nil {
+	if err := m.waitForConversationBarrier(ctx, id, true); err != nil {
 		return nil, err
 	}
 	run, owned := m.claimSessionStopRun(id)

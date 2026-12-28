@@ -155,6 +155,9 @@ func (m *Manager) resumeFromRecorder(
 	if err != nil {
 		return nil, err
 	}
+	if err := m.waitForStoppedChildSettlement(ctx, id); err != nil {
+		return nil, err
+	}
 	// Resolve an interrupted clear before validating the file. Opening a writer can initialize an empty database.
 	if err := m.validateEventStore(meta); err != nil {
 		return nil, err

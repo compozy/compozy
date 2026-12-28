@@ -11,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/compozy/compozy/internal/acp"
 	hookspkg "github.com/compozy/compozy/internal/hooks"
 	"github.com/compozy/compozy/internal/store"
 	"github.com/compozy/compozy/internal/store/globaldb"
@@ -463,10 +464,227 @@ func (s *subagentChildSettledSpy) calls() []string {
 func TestStopSubagentSettlementFence(t *testing.T) {
 	t.Parallel()
 
+	for _, operation := range []struct {
+		name string
+		run  func(*Manager, context.Context, string) (*Session, error)
+	}{
+		{"resume", (*Manager).Resume},
+		{"clear", (*Manager).ClearConversation},
+	} {
+		t.Run(
+			"Should preserve the stopped result when "+operation.name+" races the supervision drain",
+			func(t *testing.T) {
+				t.Parallel()
+				const subagentID = "sub-stop-replacement-race"
+				h, _, child := createLinkedSubagentChildForStop(t, subagentID, subagentIsolationShared)
+				ctx := testutil.Context(t)
+				answer := recordStoppedChildAnswer(t, h.harness, child)
+
+				child.supervisionInspectMu.Lock()
+				unlock := sync.OnceFunc(child.supervisionInspectMu.Unlock)
+				defer unlock()
+				if err := h.manager.RequestStop(ctx, child.ID, CauseCompleted); err != nil {
+					t.Fatal(err)
+				}
+				testutil.Eventually(t, "the stopped transcript becomes readable", 5*time.Second, func() bool {
+					h.manager.mu.RLock()
+					defer h.manager.mu.RUnlock()
+					return h.manager.sessions[child.ID] == nil && h.manager.finalizing[child.ID] == nil
+				})
+
+				result, err := (managerSubagentRuntime{m: h.manager}).Result(ctx, child.ID)
+				if err != nil || result.Text != answer {
+					t.Fatalf("stopped transcript result = %+v, %v, want %q", result, err, answer)
+				}
+				changeCtx, cancel := context.WithTimeout(ctx, testutil.Scaled(t, time.Second))
+				defer cancel()
+				replacement, err := operation.run(h.manager, changeCtx, child.ID)
+				if replacement != nil || !errors.Is(err, context.DeadlineExceeded) {
+					t.Fatalf(
+						"%s while settlement is pending = %p, %v, want deadline exceeded",
+						operation.name,
+						replacement,
+						err,
+					)
+				}
+
+				unlock()
+				if err := h.manager.WaitForPromptDrains(ctx); err != nil {
+					t.Fatal(err)
+				}
+				requireStoppedSubagentAnswer(t, h, subagentID, answer)
+				replacement, err = operation.run(h.manager, ctx, child.ID)
+				if err != nil || replacement == nil || replacement == child || replacement.ID != child.ID {
+					t.Fatalf("%s after settlement = %p, %v, want a new instance", operation.name, replacement, err)
+				}
+			},
+		)
+	}
+
+	t.Run("Should retry a failed stopped result before opening a successor", func(t *testing.T) {
+		t.Parallel()
+		const subagentID = "sub-stop-result-retry"
+		h, service, child := createLinkedSubagentChildForStop(t, subagentID, subagentIsolationShared)
+		ctx := testutil.Context(t)
+		answer := recordStoppedChildAnswer(t, h.harness, child)
+		readErr := errors.New("stopped transcript read failed")
+		runtime := &stopResultTestRuntime{subagentRuntime: service.runtime, readErr: readErr}
+		runtime.fail.Store(true)
+		service.runtime = runtime
+
+		if err := h.manager.RequestStop(ctx, child.ID, CauseCompleted); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := h.manager.AwaitStopped(ctx, child.ID); err != nil {
+			t.Fatal(err)
+		}
+		if err := h.manager.WaitForPromptDrains(ctx); err != nil {
+			t.Fatal(err)
+		}
+		if resumed, err := h.manager.Resume(ctx, child.ID); resumed != nil || !errors.Is(err, readErr) {
+			t.Fatalf("resume while result read fails = %p, %v, want %v", resumed, err, readErr)
+		}
+		if _, live := h.manager.Get(child.ID); live {
+			t.Fatal("a successor opened before the result retry")
+		}
+
+		runtime.fail.Store(false)
+		parent := child.Info().Lineage.ParentSessionID
+		unlock := sync.OnceFunc(service.lock(parent))
+		defer unlock()
+		resumeCtx, cancelResume := context.WithCancel(ctx)
+		defer cancelResume()
+		retryDone := make(chan error, 1)
+		go func() {
+			_, err := h.manager.Resume(resumeCtx, child.ID)
+			retryDone <- err
+		}()
+		testutil.Eventually(t, "resume waits for the parent settlement lock", 5*time.Second, func() bool {
+			service.mu.Lock()
+			defer service.mu.Unlock()
+			lock := service.parents[parent]
+			return lock != nil && lock.refs == 2
+		})
+		cancelResume()
+		select {
+		case err := <-retryDone:
+			if !errors.Is(err, context.Canceled) {
+				t.Fatalf("canceling a contended resume returned %v", err)
+			}
+		case <-time.After(testutil.Scaled(t, time.Second)):
+			t.Fatal("resume did not honor cancellation while the parent lock was held")
+		}
+		unlock()
+		if resumed, err := h.manager.Resume(ctx, child.ID); err != nil || resumed == nil || resumed == child {
+			t.Fatalf("resume after result retry = %p, %v, want a new instance", resumed, err)
+		}
+		requireStoppedSubagentAnswer(t, h, subagentID, answer)
+	})
+
+	t.Run("Should let the reply watch read the stopped transcript before a clear", func(t *testing.T) {
+		t.Parallel()
+		const id = "sub-stop-reply-watch"
+		h, _, child := createLinkedSubagentChildForStop(t, id, subagentIsolationShared)
+		ctx := testutil.Context(t)
+		answer := recordStoppedChildAnswer(t, h.harness, child)
+		entered, release := make(chan struct{}), make(chan struct{})
+		unblock := sync.OnceFunc(func() { close(release) })
+		defer unblock()
+		type transcriptRead struct {
+			answer string
+			err    error
+		}
+		read := make(chan transcriptRead, 1)
+		watches, err := NewReplyWatchService(h.db, h.manager)
+		if err != nil {
+			t.Fatal(err)
+		}
+		h.manager.SetReplyWatchService(stopReplyObserver{
+			ReplyWatchService: watches,
+			onSettled: func(ctx context.Context, sessionID string) {
+				if sessionID != child.ID {
+					return
+				}
+				close(entered)
+				<-release
+				result, err := (managerSubagentRuntime{m: h.manager}).Result(ctx, sessionID)
+				read <- transcriptRead{answer: result.Text, err: err}
+			},
+		})
+		if err := h.manager.RequestStop(ctx, child.ID, CauseCompleted); err != nil {
+			t.Fatal(err)
+		}
+		select {
+		case <-entered:
+		case <-ctx.Done():
+			t.Fatal(ctx.Err())
+		}
+		clearCtx, cancel := context.WithTimeout(ctx, testutil.Scaled(t, time.Second))
+		defer cancel()
+		cleared, err := h.manager.ClearConversation(clearCtx, child.ID)
+		if cleared != nil || !errors.Is(err, context.DeadlineExceeded) {
+			t.Fatalf("clear during reply read = %p, %v, want deadline exceeded", cleared, err)
+		}
+		unblock()
+		if err := h.manager.WaitForPromptDrains(ctx); err != nil {
+			t.Fatal(err)
+		}
+		result := <-read
+		if result.err != nil || result.answer != answer {
+			t.Fatalf("reply watch read = %+v, want %q", result, answer)
+		}
+		requireStoppedSubagentAnswer(t, h, id, answer)
+	})
+
+	for _, tc := range []struct {
+		name   string
+		expire bool
+		want   error
+	}{
+		{"Should allow the full worktree observation budget before settlement", false, nil},
+		{"Should store the stopped answer after worktree observation expires", true, context.DeadlineExceeded},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			const id = "sub-stop-worktree-observation"
+			h, service, child := createLinkedSubagentChildForStop(t, id, SubagentIsolationWorktree)
+			ctx := testutil.Context(t)
+			answer := recordStoppedChildAnswer(t, h.harness, child)
+			observed := make(chan error, 1)
+			service.worktrees = stopWorktreeObserver{observed: observed, expire: tc.expire}
+			if tc.expire {
+				WithSubagentSettlementBudget(testutil.Scaled(t, time.Second))(service)
+			}
+			if err := h.db.AssociateSubagentWorktree(ctx, &store.SessionSubagent{
+				ID: id, Worktree: &store.SubagentWorktreeState{ID: "checkout"},
+			}); err != nil {
+				t.Fatal(err)
+			}
+			if err := h.manager.RequestStop(ctx, child.ID, CauseCompleted); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := h.manager.AwaitStopped(ctx, child.ID); err != nil {
+				t.Fatal(err)
+			}
+			if err := h.manager.WaitForPromptDrains(ctx); err != nil {
+				t.Fatal(err)
+			}
+			select {
+			case err := <-observed:
+				if !errors.Is(err, tc.want) {
+					t.Fatalf("observation = %v, want %v", err, tc.want)
+				}
+			default:
+				t.Fatal("the worktree observer did not run")
+			}
+			requireStoppedSubagentAnswer(t, h, id, answer)
+		})
+	}
+
 	t.Run("Should suppress wakes and stop the parent while a child finalizer holds its lock", func(t *testing.T) {
 		t.Parallel()
 		const id = "sub-stop-locked"
-		h, service, child := createLinkedSubagentChildForStop(t, id)
+		h, service, child := createLinkedSubagentChildForStop(t, id, subagentIsolationShared)
 		parent := child.Info().Lineage.ParentSessionID
 		unlock := sync.OnceFunc(service.lock(parent))
 		defer unlock()
@@ -501,7 +719,7 @@ func TestStopSubagentSettlementFence(t *testing.T) {
 
 	t.Run("Should leave a resumed parent's new delegation alone when old cleanup starts late", func(t *testing.T) {
 		t.Parallel()
-		h, service, child := createLinkedSubagentChildForStop(t, "sub-stop-old")
+		h, service, child := createLinkedSubagentChildForStop(t, "sub-stop-old", subagentIsolationShared)
 		parent := child.Info().Lineage.ParentSessionID
 		tasks := make(chan func(), 1)
 		launch := service.launch
@@ -1067,7 +1285,7 @@ func TestStopSubagentSettlementFence(t *testing.T) {
 
 		ctx := testutil.Context(t)
 		const subagentID = "sub-stop-suppressed"
-		h, svc, child := createLinkedSubagentChildForStop(t, subagentID)
+		h, svc, child := createLinkedSubagentChildForStop(t, subagentID, subagentIsolationShared)
 		release := svc.suppressChildSettlement(child.ID)
 		t.Cleanup(release)
 
@@ -1112,7 +1330,8 @@ func TestStopSubagentSettlementFence(t *testing.T) {
 
 		ctx := testutil.Context(t)
 		const subagentID = "sub-stop-delivery-fence"
-		h, _, child := createLinkedSubagentChildForStop(t, subagentID)
+		h, _, child := createLinkedSubagentChildForStop(t, subagentID, subagentIsolationShared)
+		answer := recordStoppedChildAnswer(t, h.harness, child)
 		info := child.Info()
 		fenceKey := info.WorkspaceID + "\x00" + info.WorktreeID
 		h.manager.lifecycleMu.Lock()
@@ -1144,6 +1363,10 @@ func TestStopSubagentSettlementFence(t *testing.T) {
 		if stopRunChildSettled(h.manager, child.ID) {
 			t.Fatal("stop run marked childSettled while delivery fence deferred settlement")
 		}
+		cleared, err := h.manager.ClearConversation(ctx, child.ID)
+		if cleared != nil || !errors.Is(err, ErrRecoveryPersistence) {
+			t.Fatalf("clear during delivery = %p, %v, want pending settlement", cleared, err)
+		}
 
 		clearFence()
 		if err := h.manager.Stop(ctx, child.ID); err != nil {
@@ -1156,8 +1379,8 @@ func TestStopSubagentSettlementFence(t *testing.T) {
 		if err != nil {
 			t.Fatalf("GetSubagent(retry) error = %v", err)
 		}
-		if got.Status != store.SubagentStatusCanceled {
-			t.Fatalf("subagent status after retry Stop = %q, want %q", got.Status, store.SubagentStatusCanceled)
+		if got.Status != store.SubagentStatusCanceled || got.Result == nil || *got.Result != answer {
+			t.Fatalf("subagent after retry Stop = %+v, want canceled with %q", got, answer)
 		}
 		if !stopRunChildSettled(h.manager, child.ID) {
 			t.Fatal("stop run did not mark childSettled after post-fence retry")
@@ -1165,9 +1388,74 @@ func TestStopSubagentSettlementFence(t *testing.T) {
 	})
 }
 
+type stopWorktreeObserver struct {
+	SubagentWorktrees
+	observed chan<- error
+	expire   bool
+}
+
+func (o stopWorktreeObserver) Observe(ctx context.Context, _, _, _ string) SubagentWorktreeFacts {
+	deadline, bounded := ctx.Deadline()
+	switch {
+	case !bounded:
+		o.observed <- errors.New("worktree observation has no deadline")
+	case o.expire:
+		<-ctx.Done()
+		o.observed <- ctx.Err()
+	case time.Until(deadline) < 30*time.Second:
+		o.observed <- errors.New("worktree observation needs at least 30 seconds")
+	default:
+		o.observed <- nil
+	}
+	return SubagentWorktreeFacts{PRStatus: "unknown"}
+}
+
+type stopReplyObserver struct {
+	ReplyWatchService
+	onSettled func(context.Context, string)
+}
+
+func (s stopReplyObserver) OnTurnSettled(ctx context.Context, id, _ string) {
+	s.onSettled(ctx, id)
+}
+
+type stopResultTestRuntime struct {
+	subagentRuntime
+	readErr error
+	fail    atomic.Bool
+}
+
+func (r *stopResultTestRuntime) Result(ctx context.Context, id string) (subagentTurnResult, error) {
+	if r.fail.Load() {
+		return subagentTurnResult{}, r.readErr
+	}
+	return r.subagentRuntime.Result(ctx, id)
+}
+
+func recordStoppedChildAnswer(t *testing.T, h *harness, child *Session) string {
+	t.Helper()
+	const turn = "stopped-child-turn"
+	const answer = "answer from the stopped session"
+	recordReplyEvent(t, h, child, acp.AgentEvent{
+		Type: acp.EventTypeUserMessage, TurnID: turn, Text: "report the result",
+	})
+	recordReplyEvent(t, h, child, acp.AgentEvent{
+		Type: acp.EventTypeAgentMessage, TurnID: turn, Text: answer,
+	})
+	return answer
+}
+
+func requireStoppedSubagentAnswer(t *testing.T, h *deriveHarness, id, answer string) {
+	t.Helper()
+	row, err := h.db.GetSubagent(t.Context(), h.workspaceID, id)
+	if err != nil || row.Status != store.SubagentStatusCompleted || row.Result == nil || *row.Result != answer {
+		t.Fatalf("settled subagent = %+v, %v, want completed with %q", row, err, answer)
+	}
+}
+
 func createLinkedSubagentChildForStop(
 	t *testing.T,
-	subagentID string,
+	subagentID, isolation string,
 ) (*deriveHarness, *subagentService, *Session) {
 	t.Helper()
 
@@ -1201,6 +1489,7 @@ func createLinkedSubagentChildForStop(
 		IdempotencyKey:     subagentID,
 		RequestFingerprint: subagentID,
 		Title:              "Child",
+		Isolation:          isolation,
 		Depth:              1,
 		WakePolicy:         store.SubagentWakePolicyAlways,
 	}

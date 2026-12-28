@@ -3,11 +3,16 @@ package session
 import (
 	"context"
 	"errors"
+	"fmt"
+	"time"
 
 	"github.com/compozy/compozy/internal/store"
 )
 
 const subagentCheckoutCleanupPending = "pending"
+
+// Worktree observation can take 30 seconds before each result read.
+const defaultSubagentSettlementBudget = time.Minute
 
 func deriveSubagentWorkState(active bool, queued, live int) string {
 	if active || queued > 0 {
@@ -33,31 +38,84 @@ func (s *subagentService) OnChildSettled(ctx context.Context, child string) erro
 	return err
 }
 
-func (s *subagentService) onChildSettled(ctx context.Context, child string) (bool, error) {
-	// Deleting a child session settles it through the manager. That delete owns the
-	// row's removal, so it must not finalize the row or dispatch its settled hook.
-	if s.childSettlementSuppressed(child) {
-		return false, nil
-	}
+func (s *subagentService) requireStoppedChildResult(ctx context.Context, child string) error {
 	row, err := s.store.GetSubagentByChild(ctx, child)
 	if errors.Is(err, store.ErrSubagentNotFound) {
-		return true, nil
+		return nil
 	}
+	if err != nil {
+		return fmt.Errorf("session: read stopped child %q for settlement: %w", child, err)
+	}
+	if store.IsSubagentStatusTerminal(row.Status) {
+		return nil
+	}
+	return fmt.Errorf(
+		"session: stopped child %q has pending settlement in state %s: %w",
+		child,
+		row.Status,
+		ErrRecoveryPersistence,
+	)
+}
+
+func (s *subagentService) onChildSettled(ctx context.Context, child string) (bool, error) {
+	settled, parent, err := s.settleChild(ctx, child)
 	if err != nil {
 		return false, err
 	}
-	observed := s.observeSettledWorktree(ctx, &row)
-	unlock := s.lock(observed.ParentSessionID)
-	settled, err := s.finalize(ctx, observed)
-	unlock()
-	if err != nil {
-		return false, err
+	if parent == "" {
+		return settled, nil
 	}
-	parentSettled, err := s.onChildSettled(ctx, observed.ParentSessionID)
+	parentSettled, err := s.onChildSettled(ctx, parent)
 	if err != nil {
 		return false, err
 	}
 	return settled && parentSettled, nil
+}
+
+func (s *subagentService) settleChild(ctx context.Context, child string) (bool, string, error) {
+	// Deleting a child session settles it through the manager. That delete owns the
+	// row's removal, so it must not finalize the row or dispatch its settled hook.
+	if s.childSettlementSuppressed(child) {
+		return false, "", nil
+	}
+	budget := s.settlementBudget
+	if budget <= 0 {
+		budget = defaultSubagentSettlementBudget
+	}
+	observed, err := s.observeChildForSettlement(ctx, child, budget)
+	if err != nil || observed == nil {
+		return err == nil, "", err
+	}
+	unlock, err := s.lockContext(ctx, observed.ParentSessionID)
+	if err != nil {
+		return false, "", fmt.Errorf(
+			"session: lock parent %q for subagent settlement: %w",
+			observed.ParentSessionID,
+			err,
+		)
+	}
+	defer unlock()
+	ctx, cancel := context.WithTimeout(ctx, budget)
+	defer cancel()
+	settled, err := s.finalize(ctx, observed)
+	return settled, observed.ParentSessionID, err
+}
+
+func (s *subagentService) observeChildForSettlement(
+	ctx context.Context,
+	child string,
+	budget time.Duration,
+) (*store.SessionSubagent, error) {
+	ctx, cancel := context.WithTimeout(ctx, budget)
+	defer cancel()
+	row, err := s.store.GetSubagentByChild(ctx, child)
+	if errors.Is(err, store.ErrSubagentNotFound) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	return s.observeSettledWorktree(ctx, &row), nil
 }
 
 func (s *subagentService) finalize(ctx context.Context, row *store.SessionSubagent) (bool, error) {

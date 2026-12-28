@@ -15,7 +15,7 @@ set -euo pipefail
 # classify prints the space-separated areas for one repository-relative path.
 classify() {
   case "$1" in
-    .github/workflows/ci.yml | .github/workflows/go-integration.yml | .github/actions/* | scripts/ci-changes.sh | scripts/ci-workspaces.py | scripts/ci-frontend.py | scripts/ci-turbo-report.py)
+    .github/workflows/ci.yml | .github/workflows/go-integration.yml | .github/actions/* | scripts/ci-changes.sh | scripts/ci-workspaces.py | scripts/ci-frontend.py | scripts/ci-turbo-report.py | scripts/test-ci-turbo-report.py)
       echo "backend web desktop ci_infra"
       return
       ;;
@@ -151,6 +151,7 @@ self_test() {
 .github/workflows/go-integration.yml|backend web desktop ci_infra
 .github/actions/setup-go/action.yml|backend web desktop ci_infra
 scripts/ci-changes.sh|backend web desktop ci_infra
+scripts/test-ci-turbo-report.py|backend web desktop ci_infra
 .github/workflows/release.yml|backend
 .github/PULL_REQUEST_TEMPLATE.md|meta
 .agents/skills/eng/eng-delivery/SKILL.md|meta
@@ -298,6 +299,7 @@ import runpy
 import subprocess
 from pathlib import Path
 from unittest.mock import patch
+cold_audit_tests = runpy.run_path("scripts/test-ci-turbo-report.py")
 spec = importlib.util.spec_from_file_location("ci_workspaces", "scripts/ci-workspaces.py")
 module = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(module)
@@ -431,8 +433,8 @@ with tempfile.TemporaryDirectory() as directory:
                     except SystemExit:
                         stopped = True
                 assert stopped == refused, (changed, problem)
-            audited_shards = []
-            for shard in ['1/4', '2/4', '3/4', '4/4']:
+            for lane in [lane for lane in web_lanes if lane['lane'] == 'web-tests']:
+                shard = lane['shard']
                 with patch.dict(os.environ, CI_WEB_SHARD=shard, GITHUB_SHA='abc123', GITHUB_EVENT_NAME='push'), patch('sys.argv', [frontend, 'web-tests']):
                     with patch('subprocess.run', side_effect=write_fresh_receipt) as execute:
                         runpy.run_path(frontend)
@@ -444,16 +446,11 @@ with tempfile.TemporaryDirectory() as directory:
                     Path(receipts[0]).write_text(json.dumps({'tasks': [{
                         'taskId': 'compozy-web#test', 'package': 'compozy-web',
                         'task': 'test', 'cache': {'status': 'HIT'}}]}))
-                    with patch('subprocess.run') as audit:
-                        runpy.run_path(report)
-                    if audit.called:
-                        audited_shards.append(shard)
-                        audit.assert_called_once_with(['bunx', '--no-install', 'turbo', 'run', 'test',
-                            '--filter=compozy-web', '--cache=', '--concurrency=2',
-                            '--', '--shard=' + shard, '--maxWorkers=75%'], check=True)
-                    with patch.dict(os.environ, GITHUB_EVENT_NAME='pull_request', CI_TURBO_COLD_AUDIT=''), patch('subprocess.run') as pr_audit:
-                        runpy.run_path(report)
-                        pr_audit.assert_not_called()
+                    cold_audit_tests['check_web_shard_receipt'](root, report, Path(receipts[0]))
+                    artifact = root / f"turbo-receipts-web-tests-{lane['shard_index']}"
+                    artifact.mkdir()
+                    staged = root / 'web-shard-receipt.json'
+                    staged.replace(artifact / staged.name)
                     for effect in [None, subprocess.CalledProcessError(7, ['turbo', 'test'])]:
                         with patch('subprocess.run', side_effect=effect):
                             try:
@@ -470,7 +467,7 @@ with tempfile.TemporaryDirectory() as directory:
                             raise AssertionError('multiple shard receipts were accepted')
                         except RuntimeError:
                             pass
-            assert len(audited_shards) == 1, f'expected exactly 1 cold-audited shard, got {audited_shards}'
+            cold_audit_tests['check_web_shard_audit'](root, report, web_lanes)
         with patch.dict(os.environ, CI_WORKSPACES='["@compozy/lint-plugins"]'), patch('sys.argv', [frontend, 'web-tests']):
             with patch('subprocess.run') as execute:
                 runpy.run_path(frontend)
