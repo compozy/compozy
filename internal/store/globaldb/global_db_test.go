@@ -2839,6 +2839,8 @@ func TestGlobalDBRegisterAndListSessionsUseWorkspaceID(t *testing.T) {
 				"transcript_epoch",
 				"pending_permission_count",
 				"pending_clarify_count",
+				"blocker_revision",
+				"blocker_ack_revision",
 				"attention_revision",
 				"last_settled_revision",
 				"last_seen_revision",
