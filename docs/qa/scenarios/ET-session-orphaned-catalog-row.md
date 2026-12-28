@@ -4,7 +4,7 @@ area: ET
 title: Inspect and remove a session whose directory is gone
 persona: Ada
 journey: J-15-operate-session-via-cli-api
-expected: "A catalog row whose session directory is gone opens in the session detail view with state `orphaned` and the diagnostic `session_directory_missing` instead of a 404; the operator can remove it through the row action, `compozy session remove`, or the DELETE route, and the row and its cascades disappear. Rows retained for unresolved budget ownership or because they are an instance main stay listed and are reported by `compozy doctor`."
+expected: "A catalog row whose session directory is gone opens in the session detail view with state `orphaned` and the diagnostic `session_directory_missing` instead of a 404; the operator can remove it through the row action, `compozy session remove`, or the DELETE route, and the row and its cascades disappear. Rows retained for unresolved budget ownership, instance-main ownership, or referenced side chats stay listed and are reported by `compozy doctor`; retained side chats remain discoverable from their orphaned parent."
 entry_points: web session detail; compozy session status/remove; compozy doctor; HTTP/UDS GET /api/sessions/{id} and DELETE /api/workspaces/{workspace_id}/sessions/{session_id}
 qa_status: fail
 bug_ids: [BUG-20260712-budget-unresolved-unreachable, BUG-20261227-orphaned-instance-main-unarchivable]
@@ -85,3 +85,6 @@ Walk (isolated lab, one workspace):
    **Walked: pass.**
 5. Repeat with an instance main row: it stays listed and `compozy doctor` reports reason
    `instance_main`; rotate the instance before removing it. **Walked: pass.**
+6. Repeat with a missing parent whose side chat directory is healthy: the boot sweep keeps the
+   parent catalog row, `compozy doctor` reports `side_chats`, and the side chat remains reachable
+   through the parent's side-list route. **Current-head walk: pending.**

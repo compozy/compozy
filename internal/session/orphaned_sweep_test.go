@@ -279,13 +279,13 @@ func TestSweepOrphanedSessionsRequiresOwnershipReader(t *testing.T) {
 	})
 }
 
-// Invariant: automatic orphan cleanup deletes only the missing parent and never
-// runs ordinary side-family cleanup against healthy side sessions. Owner: orphaned
-// session sweep; canonical suite: orphaned_sweep_test.go.
+// Invariant: automatic orphan cleanup preserves the parent catalog row when healthy side
+// sessions still need it as their discovery route. Owner: orphaned session sweep; canonical
+// suite: orphaned_sweep_test.go.
 func TestSweepOrphanedSessionPreservesHealthySideFamily(t *testing.T) {
 	t.Parallel()
 
-	t.Run("Should preserve healthy side sessions while sweeping a missing parent", func(t *testing.T) {
+	t.Run("Should retain the missing parent while healthy side sessions reference it", func(t *testing.T) {
 		t.Parallel()
 
 		base := newOrphanSweepCatalog()
@@ -313,18 +313,23 @@ func TestSweepOrphanedSessionPreservesHealthySideFamily(t *testing.T) {
 		if err != nil {
 			t.Fatalf("SweepOrphanedSessions() error = %v", err)
 		}
-		if len(result.Removed) != 1 || result.Removed[0] != parentID {
-			t.Fatalf("removed = %v, want only missing parent %q", result.Removed, parentID)
+		if len(result.Removed) != 0 || len(result.RetainedSideChats) != 1 ||
+			result.RetainedSideChats[0] != parentID {
+			t.Fatalf("sweep result = %+v, want parent retained for its side chats", result)
 		}
-		if catalog.has(parentID) || !catalog.has(sideID) {
-			t.Fatalf("catalog parent=%t side=%t, want parent removed and healthy side retained",
+		if !catalog.has(parentID) || !catalog.has(sideID) {
+			t.Fatalf("catalog parent=%t side=%t, want both retained",
 				catalog.has(parentID), catalog.has(sideID))
 		}
 		if _, err := os.Stat(sideDir); err != nil {
 			t.Fatalf("healthy side directory stat error = %v", err)
 		}
-		if catalog.sideLists != 0 {
-			t.Fatalf("side-family list calls = %d, want no automatic family cleanup", catalog.sideLists)
+		retained, err := h.manager.RetainedOrphanedSessions(t.Context())
+		if err != nil {
+			t.Fatalf("RetainedOrphanedSessions() error = %v", err)
+		}
+		if len(retained) != 1 || retained[0].ID != parentID || retained[0].Reason != "side_chats" {
+			t.Fatalf("retained orphan summaries = %+v, want side_chats for %q", retained, parentID)
 		}
 	})
 }
@@ -384,6 +389,7 @@ func TestExportedSubagentResultsSurviveRealSessionTelemetryPurge(t *testing.T) {
 		if err := db.RegisterSession(ctx, &store.SessionInfo{
 			ID: "sess-export-parent", ProfileID: store.DefaultProfileID, WorkspaceID: h.workspaceID,
 			AgentName: "coder", SessionType: string(SessionTypeUser), State: string(StateOrphaned),
+			RuntimeStatus: store.SessionRuntimeUnbound,
 		}); err != nil {
 			t.Fatalf("RegisterSession() error = %v", err)
 		}
@@ -398,6 +404,7 @@ func TestExportedSubagentResultsSurviveRealSessionTelemetryPurge(t *testing.T) {
 			t.Fatalf("marshal export payload error = %v", err)
 		}
 		summary := store.EventSummary{
+			ID:   subagentResultsExportID(payload),
 			Type: events.SessionSubagentsExported, ProfileID: store.DefaultProfileID,
 			WorkspaceID: h.workspaceID, Outcome: string(events.OutcomeFor(events.SessionSubagentsExported)),
 			Summary: "subagent results preserved before session deletion",
@@ -405,6 +412,9 @@ func TestExportedSubagentResultsSurviveRealSessionTelemetryPurge(t *testing.T) {
 		summary.SetContent(payload)
 		if err := db.WriteEventSummary(ctx, summary); err != nil {
 			t.Fatalf("WriteEventSummary() error = %v", err)
+		}
+		if err := db.WriteEventSummary(ctx, summary); err != nil {
+			t.Fatalf("WriteEventSummary(retry) error = %v", err)
 		}
 		if err := db.DeleteSession(ctx, "sess-export-parent"); err != nil {
 			t.Fatalf("DeleteSession() error = %v", err)

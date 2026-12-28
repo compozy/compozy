@@ -178,6 +178,17 @@ func sideDispatchMessage(s *Session, delivery PromptDelivery, replay, question s
 
 func (m *Manager) ListSides(ctx context.Context, workspaceID, sourceID string, includeArchived bool) ([]*Info, error) {
 	source, err := m.readSessionMetaReadOnly(ctx, sourceID)
+	if errors.Is(err, ErrSessionNotFound) {
+		info, catalogErr := m.durableSessionInfoForLifecycleTransition(ctx, sourceID)
+		if catalogErr != nil {
+			return nil, catalogErr
+		}
+		source = store.SessionMeta{
+			ID: info.ID, WorkspaceID: info.WorkspaceID, ProfileID: info.ProfileID,
+			SessionType: string(info.Type), Lineage: info.Lineage,
+		}
+		err = nil
+	}
 	if err != nil {
 		return nil, err
 	}

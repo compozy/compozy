@@ -2,6 +2,8 @@ package session
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -21,6 +23,7 @@ type OrphanedSessionSweepResult struct {
 	Removed              []string
 	RetainedBudget       []string
 	RetainedInstanceMain []string
+	RetainedSideChats    []string
 }
 
 // OrphanedSessionSummary describes a residual catalog row kept out of the sweep.
@@ -29,7 +32,7 @@ type OrphanedSessionSummary struct {
 	ID          string
 	ProfileID   string
 	WorkspaceID string
-	// Reason is budget_unresolved, instance_main, or sweep_pending.
+	// Reason is budget_unresolved, instance_main, side_chats, or sweep_pending.
 	Reason string
 }
 
@@ -72,6 +75,8 @@ func (m *Manager) SweepOrphanedSessions(ctx context.Context) (OrphanedSessionSwe
 			result.RetainedBudget = append(result.RetainedBudget, id)
 		case orphanSweepRetainedInstanceMain:
 			result.RetainedInstanceMain = append(result.RetainedInstanceMain, id)
+		case orphanSweepRetainedSideChats:
+			result.RetainedSideChats = append(result.RetainedSideChats, id)
 		}
 	}
 	return result, errors.Join(failures...)
@@ -84,6 +89,7 @@ const (
 	orphanSweepRemoved
 	orphanSweepRetainedBudget
 	orphanSweepRetainedInstanceMain
+	orphanSweepRetainedSideChats
 )
 
 // sweepOrphanedSession decides one residual row's fate and deletes it when safe.
@@ -121,6 +127,19 @@ func (m *Manager) sweepOrphanedSession(ctx context.Context, id string) (orphanSw
 	}
 	if unresolved {
 		return orphanSweepRetainedBudget, nil
+	}
+	if sides, ok := m.sessionCatalog.(store.SessionSideStore); ok {
+		info, err := m.durableSessionInfoForLifecycleTransition(ctx, id)
+		if err != nil {
+			return orphanSweepNone, fmt.Errorf("session: inspect side chats for %q: %w", id, err)
+		}
+		rows, err := sides.ListSessionSidesForLifecycle(ctx, info.WorkspaceID, id)
+		if err != nil {
+			return orphanSweepNone, fmt.Errorf("session: inspect side chats for %q: %w", id, err)
+		}
+		if len(rows) > 0 {
+			return orphanSweepRetainedSideChats, nil
+		}
 	}
 	handled, finishDelete, deleteErr := m.deleteMissingSession(
 		ctx, id, sessionDeleteOptions{preserveSideSessions: true},
@@ -174,6 +193,14 @@ func (m *Manager) RetainedOrphanedSessions(ctx context.Context) ([]OrphanedSessi
 			return nil, fmt.Errorf("session: inspect budget receipts for %q: %w", id, err)
 		} else if unresolved {
 			summary.Reason = "budget_unresolved"
+		} else if sides, ok := m.sessionCatalog.(store.SessionSideStore); ok {
+			rows, err := sides.ListSessionSidesForLifecycle(ctx, summary.WorkspaceID, id)
+			if err != nil {
+				return nil, fmt.Errorf("session: inspect side chats for %q: %w", id, err)
+			}
+			if len(rows) > 0 {
+				summary.Reason = "side_chats"
+			}
 		}
 		retained = append(retained, summary)
 	}
@@ -265,6 +292,7 @@ func (m *Manager) exportSubagentResultsBeforeDelete(ctx context.Context, info *I
 		return fmt.Errorf("session: encode subagent results for %q: %w", info.ID, err)
 	}
 	summary := store.EventSummary{
+		ID:   subagentResultsExportID(content),
 		Type: eventspkg.SessionSubagentsExported, AgentName: info.AgentName,
 		Outcome:   string(eventspkg.OutcomeFor(eventspkg.SessionSubagentsExported)),
 		Summary:   fmt.Sprintf("%d subagent results preserved before session deletion", len(items)),
@@ -281,6 +309,11 @@ func (m *Manager) exportSubagentResultsBeforeDelete(ctx context.Context, info *I
 		return fmt.Errorf("session: export subagent results for %q: %w", info.ID, err)
 	}
 	return nil
+}
+
+func subagentResultsExportID(content []byte) string {
+	hash := sha256.Sum256(content)
+	return "sum_subagents_export_" + hex.EncodeToString(hash[:])
 }
 
 func subagentResultExports(rows []store.SessionSubagent) []subagentResultExport {

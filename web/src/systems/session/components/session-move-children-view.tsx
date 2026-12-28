@@ -14,7 +14,7 @@ function childAction(child: MoveChild, locale: Locale) {
       return m.session_moves_stop_subagent({}, { locale });
     case "session":
       return child.unverified
-        ? m.session_moves_retry_stop({}, { locale })
+        ? m.session_moves_remove_orphaned_session({}, { locale })
         : m.session_moves_stop_session({}, { locale });
   }
 }
@@ -88,7 +88,9 @@ export function SessionMoveChildrenView({
         const confirm = confirming === key;
         const confirmation = side
           ? m.session_moves_stop_and_close({}, { locale })
-          : m.session_moves_confirm_stop({}, { locale });
+          : child.kind === "session" && child.unverified
+            ? m.session_moves_confirm_remove_orphaned_session({}, { locale })
+            : m.session_moves_confirm_stop({}, { locale });
         return (
           <div className="flex items-center gap-2" key={key} role="group" aria-label={child.title}>
             <ChildLabel child={child} />

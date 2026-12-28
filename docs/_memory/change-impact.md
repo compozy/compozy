@@ -1241,10 +1241,13 @@ Owner: branch `spec/orphaned-session`.
   mapping instead of two copies of it.
 - **Boot and recovery.** A boot step sweeps residual `orphaned` rows whose session directory is
   absent. Rows that are an instance main or own a token receipt with
-  `ownership_unresolved = 1` are retained and reported by `compozy doctor`. A confirmed
+  `ownership_unresolved = 1` are retained and reported by `compozy doctor`. A missing parent
+  with side chats is also retained as `side_chats`, so the side list remains discoverable through
+  the parent's durable catalog identity after its directory is gone. A confirmed
   `events.db` corruption is classified as `store.ErrSQLiteCorrupt`, diagnosed instead of aborting
   boot, and keeps the retained history. Subagent results are exported to the audit ledger
-  (`session.subagents.exported`) before the cascade. The delete holds the per-parent subagent
+  (`session.subagents.exported`) with a payload-derived stable event ID before the cascade, so a
+  retry of the same export is idempotent. The delete holds the per-parent subagent
   finalization lock across the export snapshot and the catalog cascade, so a child result committed
   in between is exported rather than erased by the cascade; that lock wait honors the caller's
   cancellation, so a canceled delete neither exports nor deletes.
