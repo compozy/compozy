@@ -41,6 +41,12 @@ func (m *Manager) admitSpawn(ctx context.Context, opts *SpawnOpts) (admittedSpaw
 		admitCtx = locked
 	}
 
+	// Keep the original generation across the pre-create hooks. A resume
+	// with the same ID does not authorize the old parent's spawn.
+	var owner *Session
+	if opts != nil {
+		owner, _ = m.Get(opts.ParentSessionID)
+	}
 	normalized, parent, lineage, parentPolicy, childPolicy, err := m.prepareSpawnWithPolicies(admitCtx, opts)
 	if err != nil {
 		return admittedSpawn{}, err
@@ -60,10 +66,22 @@ func (m *Manager) admitSpawn(ctx context.Context, opts *SpawnOpts) (admittedSpaw
 	if err != nil {
 		return admittedSpawn{}, err
 	}
+	parentStopped := func() bool {
+		return lineage.AutoStopOnParent && owner != nil && owner.currentState() != StateActive
+	}
+	if parentStopped() {
+		return admittedSpawn{}, spawnValidation("parent stopped during spawn admission")
+	}
 	// The start outlives the parent conversation lock, so its context must not claim that lock.
 	start, err := m.acceptSessionStart(admitCtx, ctx, &spec)
 	if err != nil {
 		return admittedSpawn{}, err
+	}
+	// Registration precedes this read. Either the stop scan sees the child
+	// or the canceled start follows the existing failed-launch cleanup path.
+	if parentStopped() {
+		start.spec.discardStartFailure = true
+		start.run.cancel(spawnValidation("parent stopped during spawn admission"))
 	}
 	return admittedSpawn{start: start, parent: parent, parentPolicy: parentPolicy, childPolicy: childPolicy}, nil
 }

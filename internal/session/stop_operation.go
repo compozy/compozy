@@ -20,6 +20,9 @@ type sessionStopRun struct {
 	err                 error
 	childSettled        atomic.Bool
 	delegatesNotified   atomic.Bool
+	// The owner publishes the accepted cause before closing ready. The
+	// termination goroutine can still update outcome after that point.
+	cause StopCause
 	// guard and onCommitted belong to the claiming caller. stopCommitted records that
 	// the guard admitted the stop; joiners read it only after ready closes.
 	guard         *stopGuard
@@ -111,6 +114,11 @@ func (m *Manager) requestGuardedSessionStop(
 		run, owned = m.claimSessionStopRun(id)
 	}
 	run.guard, run.onCommitted = guard, onCommitted
+	run.cause = cause
+	if run.outcome.Cause != CauseNone {
+		// A retry can inherit an already verified process or a recovered receipt.
+		run.cause = run.outcome.Cause
+	}
 	if run.session == nil {
 		m.prepareRecoveredStopRun(ctx, run, cause, detail)
 		return run, run.prepareErr

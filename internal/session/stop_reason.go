@@ -174,7 +174,7 @@ func (m *Manager) RequestStopWithCause(ctx context.Context, id string, cause Sto
 	if err != nil {
 		return err
 	}
-	m.stopOwnedSessions(ctx, id, cause, run)
+	m.stopOwnedSessions(ctx, id, run)
 	return nil
 }
 
@@ -225,9 +225,9 @@ func (m *Manager) guardedStopWithCauseReceipt(
 	if err != nil || run == nil {
 		return false, err
 	}
-	cascade := guard == nil || !guard.sourceOnly
+	cascade := (guard == nil || !guard.sourceOnly) && (run.guard == nil || !run.guard.sourceOnly)
 	if cascade {
-		m.stopOwnedSessions(ctx, id, cause, run)
+		m.stopOwnedSessions(ctx, id, run)
 	}
 	outcome, err := m.waitSessionStopRun(ctx, strings.TrimSpace(id), run)
 	if previousRun == run && outcome.Verified && outcome.FinalState == StateStopped {
@@ -236,7 +236,7 @@ func (m *Manager) guardedStopWithCauseReceipt(
 	if err == nil {
 		err = settleStoppedChild(ctx, run, previousRun, subagentService, id)
 	}
-	if cascade && cause == CauseUserRequested {
+	if cascade && run.cause == CauseUserRequested {
 		if sideErr := m.stopSideSessions(ctx, id, true); sideErr != nil {
 			m.logger.ErrorContext(ctx, "session.side.stop_cascade", "session_id", id, "error", sideErr)
 		}
@@ -279,8 +279,12 @@ func settleChildOnStop(ctx context.Context, service SubagentService, id string) 
 	return true, nil
 }
 
-func (m *Manager) stopOwnedSessions(ctx context.Context, id string, cause StopCause, run *sessionStopRun) {
-	if cause == CauseShutdown || cause == CauseProcessExited {
+func (m *Manager) stopOwnedSessions(ctx context.Context, id string, run *sessionStopRun) {
+	if run.guard != nil && run.guard.sourceOnly {
+		return
+	}
+	cause := run.cause
+	if cause == CauseNone || cause == CauseShutdown || cause == CauseProcessExited {
 		return
 	}
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), defaultLifecycleTimeout)
@@ -293,18 +297,6 @@ func (m *Manager) stopOwnedSessions(ctx context.Context, id string, cause StopCa
 	}
 	// Recovered sessions can stop without an in-memory commit.
 	m.notifyParentStop(ctx, id, cause, run)
-}
-
-func (m *Manager) notifyParentStop(ctx context.Context, id string, cause StopCause, run *sessionStopRun) {
-	if service := m.subagentService(); service != nil && run != nil &&
-		run.delegatesNotified.CompareAndSwap(false, true) {
-		if cascadeErr := service.OnParentStopped(
-			withStopActor(ctx, m.stopActorForRequest(ctx, cause)),
-			id,
-		); cascadeErr != nil {
-			m.logger.ErrorContext(ctx, "subagent.stop_cascade", "session_id", id, "error", cascadeErr)
-		}
-	}
 }
 
 func (m *Manager) finalizedStopRun(id string) *sessionStopRun {
