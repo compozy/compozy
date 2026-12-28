@@ -152,19 +152,27 @@ Os agentes usam `compozy__session_later` e `compozy__session_resume_later`. Clie
 
 ## Marcar como vista
 
-Se você já examinou uma sessão em **Precisa de você** e não há mais nada a fazer, marque-a como vista. Na Web, escolha **Marcar como vista** no menu da linha da sessão ou do cartão Kanban. Você também pode usar o botão no cabeçalho da sessão.
+Escolha **Marcar como vista** no cabeçalho da sessão, no menu da linha ou no cartão Kanban.
+A ação remove o aviso atual de **Precisa de você**. A próxima ocorrência traz o aviso de volta.
+As solicitações continuam abertas. A ação não reativa a sessão que criou essa sessão.
 
 ```bash
 compozy session mark-seen sess-123
+compozy session mark-seen --root sess-123 --acknowledge-blockers --dry-run
 ```
 
-- A ação dispensa o aviso de um turno com falha (“Turno com falha”), de um turno encerrado antes da hora (“Parou antes da entrega”), de um retorno de Mais tarde ou de uma falha em uma sessão parada. A sessão sai de **Precisa de você** e permanece fora após recarregar a página ou reiniciar o daemon.
-- A ação confirma uma única ocorrência e mantém os avisos da sessão ativos. A próxima parada antecipada, volta de Mais tarde ou falha faz **Precisa de você** reaparecer.
-- Quando uma sessão aguarda uma decisão de permissão, resposta a uma pergunta, login ou parada, resolva a pendência antes de marcá-la como vista. Essas sessões ocultam o controle. A CLI, a API e os agentes recebem o erro `attention_requires_action`.
-- Se surgir uma ocorrência mais recente enquanto você marca a sessão, ela permanece em **Precisa de você** e a solicitação falha com `attention_changed` (os agentes recebem `tool_conflict`). Examine a nova ocorrência e marque a sessão novamente.
-- Marcar uma sessão como vista não reativa a sessão que a criou.
+- Uma falha de turno, parada antecipada, volta de Mais tarde ou falha de sessão parada tem `attention_dismissible: true`.
+- Uma pendência tem `attention_acknowledgeable: true`. Use `--acknowledge-blockers` para silenciar o aviso. A solicitação continua disponível com `attention_acknowledged: true`.
+- A CLI aceita até 500 IDs ou uma flag de escopo. Use `--root`, `--workspace` ou `--all-workspaces` no profile atual.
+- A raiz inclui todos os descendentes. Remova `--dry-run` para aplicar a ação. O comando lê as ocorrências atuais novamente.
 
-Os agentes usam `compozy__session_mark_seen`. Clientes HTTP usam `POST /api/workspaces/{workspace_id}/sessions/{session_id}/mark-seen`. As respostas de sessão incluem `attention_dismissible: true` quando é possível marcar o aviso atual de **Precisa de você** como visto.
+Use `compozy__session_mark_seen` ou `POST /api/workspaces/{workspace_id}/sessions/{session_id}/mark-seen` para uma sessão.
+Defina `acknowledge_blockers: true` para incluir pendências. Caso contrário, uma pendência retorna `attention_requires_action`.
+Uma mudança simultânea retorna `attention_changed` ou `tool_conflict` na tool nativa. Leia a nova ocorrência antes de tentar de novo.
+
+Para um lote, use `compozy__session_mark_seen_batch` ou `POST /api/sessions/mark-seen`.
+Escolha apenas um campo entre `session_ids`, `root_session_id`, `workspace_id` e `all_workspaces`.
+Use `dry_run: true` para prever os totais. O total de sessões marcadas inclui as pendências silenciadas.
 
 Use `--cursor` para continuar com os mesmos filtros e a mesma ordem. O sistema rejeita cursores de outro workspace ou consulta para preservar os limites do catálogo. Consulte todas as flags na referência gerada de [`compozy session list`](/docs/cli/session/list).
 

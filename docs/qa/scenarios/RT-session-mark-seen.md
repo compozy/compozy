@@ -4,8 +4,8 @@ area: RT
 title: Mark a session's Needs you as seen and see it come back on the next occurrence
 persona: Théo
 journey: J-15
-expected: Mark as seen clears a dismissible Needs you (a turn that ended early, a return from Later, a stopped session's failure) on every surface and persists across reload and daemon restart; the next occurrence raises Needs you again; a session waiting on a permission answer, a question, a sign-in, a stop, or a work signal it cannot check is refused with attention_requires_action and keeps its badge; creators are not woken by the dismissal.
-entry_points: Web session row menu, Kanban card menu and context menu ("Mark as seen"), session header button; CLI session mark-seen; HTTP+UDS POST /api/workspaces/{workspace_id}/sessions/{session_id}/mark-seen; native tool session_mark_seen
+expected: Each mark clears one occurrence. Blockers require explicit acknowledgement. Pending requests stay answerable. New occurrences restore Needs you without a creator wake on acknowledgement.
+entry_points: Web row, card and header, CLI session mark-seen, HTTP and UDS POST /api/workspaces/{workspace_id}/sessions/{session_id}/mark-seen and POST /api/sessions/mark-seen, native session_mark_seen and session_mark_seen_batch
 qa_status: untested
 bug_ids:
 fix_status:
@@ -16,8 +16,8 @@ last_report:
 overlaps: RT-session-attention-catalog; RT-session-later; ET-web-sessions-board-card-actions-group-sort
 ---
 
-Mark as seen acknowledges one occurrence; it never mutes a session. The payload field
-`attention_dismissible` decides where the control shows, so a pending answer is never hidden.
+Show **Mark as seen** when `attention_dismissible` or `attention_acknowledgeable` is true.
+An acknowledged blocker keeps `attention_acknowledged` true while it remains pending.
 
 ## Dismissible sources
 
@@ -37,18 +37,31 @@ Mark as seen acknowledges one occurrence; it never mutes a session. The payload 
 6. Repeat the child's turn while its creator has a session monitor that watches for settlement.
    The unseen turn reads Done and the row, card and header offer no **Mark as seen** action.
 
-## Refused sources
+## Pending requests and blockers
 
-1. Leave a permission prompt and a clarify question pending. Neither row, card, nor header offers
-   "Mark as seen"; the badge and the decision dock stay.
-2. `compozy session mark-seen <id>` and `compozy__session_mark_seen` on that session fail with
-   `attention_requires_action` and name the answer still owed; HTTP returns 409.
-3. Repeat with a stopped failure that still has a pending permission or clarification: dismissal
-   remains refused and the unanswered interaction stays visible.
-4. Replace a failure after capturing its dismissal fence: the stale request returns
-   `attention_changed` and preserves the replacement failure. Concurrent early-stop or pending
-   interaction writes must remain visible after dismissal in the resident session.
-5. A session with nothing to dismiss returns unchanged (200, no new attention event).
+1. Leave two permission requests pending. Check the badge, decision dock, bell and phone.
+2. Call the single route without a body. Expect HTTP 409 and `attention_requires_action`.
+3. Repeat with `{"acknowledge_blockers":true}`. Check that Needs you clears and both requests remain answerable.
+4. Answer one request. Check that the other remains open without a badge or reminder.
+5. Restart the daemon. Create another request. Verify that Needs you returns.
+6. Repeat with a blocking clarification, credential request, provider sign-in failure and provider authentication recovery.
+7. Repeat with an unverified stop. Verify that archive, delete, resume and worktree removal remain unavailable.
+8. Keep the process alive for two background checks. Verify that the acknowledged stop stays quiet.
+9. Request another stop that fails verification. Verify that Needs you returns. End the process and wait for automatic settlement.
+10. Acknowledge an unavailable supervision source. Repeat inspection with identical sources, then change one source. Only the change restores attention.
+11. Replace an occurrence during the write. Expect HTTP 409 and `attention_changed`. Check that the new occurrence remains visible.
+12. Repeat a successful mark. Expect HTTP 200 without another event.
+
+## Batch scope and profiles
+
+1. Create a family with a nested subagent, a folded swarm member and an unrelated session.
+2. Preview `compozy session mark-seen --root <id> --acknowledge-blockers --dry-run`. Check counts without writes.
+3. Remove `--dry-run`. Verify that only the root and descendants change. Check the subagent summary on the parent.
+4. Repeat through HTTP, UDS and `compozy__session_mark_seen_batch`. Select IDs, one workspace and all workspaces separately.
+5. Reject mixed scopes, empty ID lists and more than 500 IDs. Verify the first 100 failures and full skip counts.
+6. On a phone, read the roster with `limit` and `cursor`. Refuse subagent mutations.
+7. Select a foreign profile root and then all workspaces. Verify that both preserve every session outside the current profile.
+8. Reject `all_profiles` in the phone query and body. Check that a restricted native caller cannot widen workspace access.
 
 ## Side effects
 

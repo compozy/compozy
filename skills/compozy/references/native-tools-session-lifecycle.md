@@ -105,12 +105,20 @@ also brings back parked children). CLI fallbacks: `compozy session later <id>` a
 
 ## Mark As Seen
 
-`compozy__session_mark_seen` clears the operator's current
-Needs you for a failed turn, a turn that ended early, a return from Later, or a stopped session's failure until
-it happens again; it never wakes the creator. A session waiting on a permission, a question, a
-sign-in, a stop, or a work signal is refused with `attention_requires_action`; session payloads
-report `attention_dismissible`. A newer occurrence that lands while marking is kept and the call
-fails with `tool_conflict`; read the session again before retrying. CLI fallback: `compozy session mark-seen <id>`.
+`compozy__session_mark_seen` clears one occurrence without waking the creator.
+Use it for a failed turn, an early stop, a return from Later or a stopped session’s failure.
+Check `attention_dismissible` and `attention_acknowledgeable` in the session or subagent payload.
+For a blocker, set `acknowledge_blockers: true` or expect `attention_requires_action`.
+The request stays open. The payload reports `attention_acknowledged` until resolution or a new occurrence.
+A stop still needs verified process exit. On `tool_conflict`, read the new occurrence before another mark.
+
+Use `compozy__session_mark_seen_batch` with exactly one scope in the current profile.
+Select `session_ids` (1–500), `root_session_id`, `workspace_id` or `all_workspaces: true`.
+The root includes all descendants, including subagents and folded swarm members.
+Set `dry_run: true` to preview counts. Set `acknowledge_blockers: true` to include blockers.
+The marked count includes acknowledgements. Check `skip_counts` and up to 100 failures.
+CLI examples are `compozy session mark-seen <id>` and `compozy session mark-seen --root <id> --acknowledge-blockers`.
+
 
 ## Attachments
 
