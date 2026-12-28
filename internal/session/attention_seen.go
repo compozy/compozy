@@ -4,13 +4,13 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 
 	"github.com/compozy/compozy/internal/store"
 )
 
-// AttentionBlocker names a Needs you source the operator acts on instead of
-// marking it as seen.
+// AttentionBlocker names a Needs you source that requires explicit acknowledgement.
 type AttentionBlocker string
 
 const (
@@ -70,23 +70,31 @@ func AttentionBlockerForInfo(info *Info) AttentionBlocker {
 	if info == nil {
 		return AttentionBlockerNone
 	}
-	if info.State != StateStopped {
-		if info.StopVerificationFailed {
-			return AttentionBlockerStopUnverified
-		}
-		if supervisionNeedsAttention(info.Supervision) {
-			return AttentionBlockerSupervision
-		}
+	if info.State != StateStopped && unseenSupervision(info.Supervision) {
+		return AttentionBlockerSupervision
+	}
+	if info.Acknowledged() {
+		return AttentionBlockerNone
+	}
+	if info.State != StateStopped && info.StopVerificationFailed {
+		return AttentionBlockerStopUnverified
 	}
 	stoppedFailure := info.State == StateStopped && terminalFailureKind(info.Failure)
+	if stoppedFailure && info.FailureSeenAt != nil {
+		// Only credentials can survive the failure as a separate actionable badge.
+		if info.PendingCredentialCount > 0 {
+			return AttentionBlockerPendingCredential
+		}
+		return AttentionBlockerNone
+	}
 	switch {
 	case info.PendingPermission || info.PendingPermissionCount > 0:
 		return AttentionBlockerPendingPermission
-	case !stoppedFailure && infoFailureNeedsAuth(info.Failure):
+	case info.State != StateStopped && (infoFailureNeedsAuth(info.Failure) || infoProviderAuthRecovery(info)):
 		return AttentionBlockerProviderAuth
 	case info.PendingClarifyCount > 0:
 		return AttentionBlockerPendingClarify
-	case stoppedFailure && info.FailureSeenAt == nil:
+	case stoppedFailure:
 		return AttentionBlockerNone
 	case info.PendingCredentialCount > 0:
 		return AttentionBlockerPendingCredential
@@ -95,11 +103,46 @@ func AttentionBlockerForInfo(info *Info) AttentionBlocker {
 	}
 }
 
-// AttentionDismissible reports whether the session shows Needs you and the
-// operator can mark it as seen.
+// AttentionDismissible allows a mark without the explicit blocker option.
 func AttentionDismissible(info *Info) bool {
 	return info != nil && ClassForBadge(BadgeForInfo(info)) == AttentionNeedsYou &&
 		AttentionBlockerForInfo(info) == AttentionBlockerNone
+}
+
+func unseenSupervision(s *SupervisionState) bool {
+	return supervisionNeedsAttention(s) && !s.acknowledged
+}
+
+// AttentionAcknowledgeable indicates a blocker that the caller can explicitly acknowledge.
+func AttentionAcknowledgeable(info *Info) bool {
+	return AttentionBlockerForInfo(info) != AttentionBlockerNone &&
+		ClassForBadge(BadgeForInfo(info)) == AttentionNeedsYou
+}
+
+func pendingBlocker(info *Info) bool {
+	return info.PendingCredentialCount > 0 || info.PendingPermissionCount > 0 || info.PendingPermission ||
+		info.PendingClarifyCount > 0 ||
+		(info.State != StateStopped && (info.StopVerificationFailed || infoProviderAuthRecovery(info) || infoFailureNeedsAuth(info.Failure)))
+}
+
+// AttentionAcknowledged reports an outstanding blocker whose current alert is silent.
+func AttentionAcknowledged(info *Info) bool {
+	if info == nil || AttentionBlockerForInfo(info) != AttentionBlockerNone {
+		return false
+	}
+	return info.Acknowledged() && pendingBlocker(info) ||
+		(info.State != StateStopped && supervisionNeedsAttention(info.Supervision) && info.Supervision.acknowledged)
+}
+
+type AttentionSeenResult struct {
+	Marked, Acknowledged bool
+}
+
+type AttentionSeenOptions struct {
+	Result              *AttentionSeenResult
+	AcknowledgeBlockers bool
+	DryRun              bool
+	Expected            *store.AttentionTarget
 }
 
 // MarkAttentionSeen clears the current Needs you occurrence of one session for the
@@ -109,11 +152,24 @@ func AttentionDismissible(info *Info) bool {
 // ErrAttentionChanged instead of being cleared unseen. The next occurrence of any
 // source raises Needs you again, and creators are not woken.
 func (m *Manager) MarkAttentionSeen(ctx context.Context, sessionID string) (*Info, error) {
+	return m.MarkAttentionSeenWithOptions(ctx, sessionID, AttentionSeenOptions{})
+}
+
+// MarkAttentionSeenWithOptions can preview or acknowledge the exact occurrence in a batch.
+func (m *Manager) MarkAttentionSeenWithOptions(
+	ctx context.Context,
+	sessionID string,
+	opts AttentionSeenOptions,
+) (*Info, error) {
 	if m == nil || m.attentionStore == nil {
 		return nil, ErrAttentionSeenUnavailable
 	}
 	target := strings.TrimSpace(sessionID)
-	before, err := m.Status(ctx, target)
+	read := m.Status
+	if opts.DryRun || opts.Expected != nil {
+		read = m.StoredStatus
+	}
+	before, err := read(ctx, target)
 	if err != nil {
 		return nil, err
 	}
@@ -122,20 +178,53 @@ func (m *Manager) MarkAttentionSeen(ctx context.Context, sessionID string) (*Inf
 	if err != nil {
 		return nil, fmt.Errorf("session: read %q attention: %w", target, err)
 	}
+	if before.BlockerRevision != 0 && before.BlockerRevision != observed.BlockerRevision {
+		return nil, ErrAttentionChanged
+	}
+	if expected := opts.Expected; expected != nil &&
+		(expected.ProfileID != before.ProfileID || expected.WorkspaceID != before.WorkspaceID ||
+			expected.AttentionRevision != observed.AttentionRevision || expected.BlockerRevision != observed.BlockerRevision) {
+		return nil, ErrAttentionChanged
+	}
 	applyAttentionToInfo(before, observed)
 	if ClassForBadge(BadgeForInfo(before)) != AttentionNeedsYou {
 		return before, nil
 	}
-	if blocker := AttentionBlockerForInfo(before); blocker != AttentionBlockerNone {
+	if blocker := AttentionBlockerForInfo(before); blocker != AttentionBlockerNone && !opts.AcknowledgeBlockers {
 		return nil, &AttentionRequiresActionError{SessionID: target, Blocker: blocker}
 	}
+	if opts.Result != nil {
+		opts.Result.Marked = true
+		opts.Result.Acknowledged = opts.AcknowledgeBlockers &&
+			(pendingBlocker(before) || unseenSupervision(before.Supervision))
+	}
+	if opts.DryRun {
+		return before, nil
+	}
+	ackSupervision := before.State != StateStopped && unseenSupervision(before.Supervision)
+	active, live := m.Get(target)
+	if ackSupervision {
+		if !live {
+			return nil, ErrAttentionChanged
+		}
+		active.supervisionInspectMu.Lock()
+		defer active.supervisionInspectMu.Unlock()
+		current := active.Info()
+		if !unseenSupervision(current.Supervision) ||
+			!slices.Equal(before.Supervision.Sources, current.Supervision.Sources) {
+			return nil, ErrAttentionChanged
+		}
+	}
+	fence := observed.Fence()
+	fence.Owner = opts.Expected
+	fence.AcknowledgeBlockers = opts.AcknowledgeBlockers && (pendingBlocker(before) || ackSupervision)
 	unlock, err := m.lockAttentionCommit(ctx, target)
 	if err != nil {
 		return nil, err
 	}
 	defer unlock()
 	commit, err := m.commitAttentionLocked(target, func() (store.SessionAttentionCommit, error) {
-		return m.attentionStore.DismissSessionAttention(ctx, target, observed.Fence(), m.now().UTC())
+		return m.attentionStore.DismissSessionAttention(ctx, target, fence, m.now().UTC())
 	})
 	if errors.Is(err, store.ErrSessionAttentionChanged) {
 		return nil, fmt.Errorf("%w: %s", ErrAttentionChanged, target)
@@ -143,23 +232,35 @@ func (m *Manager) MarkAttentionSeen(ctx context.Context, sessionID string) (*Inf
 	if err != nil {
 		return nil, fmt.Errorf("session: mark %q attention seen: %w", target, err)
 	}
+	if ackSupervision {
+		active.mu.Lock()
+		active.supervisionState = CloneSupervisionState(active.supervisionState)
+		active.supervisionState.acknowledged = true
+		active.mu.Unlock()
+	}
 	if commit.Outcome != "unchanged" {
 		m.attentionCommitMu.Lock()
 		if m.attentionPublished == nil {
 			m.attentionPublished = make(map[string]store.SessionAttention)
 		}
 		if previous, published := m.attentionPublished[target]; published {
-			applyAttentionToInfo(before, previous)
+			if !fence.AcknowledgeBlockers {
+				applyAttentionToInfo(before, previous)
+			}
 		} else {
 			// Reserve before the final snapshot so removal can invalidate the baseline.
 			m.attentionPublished[target] = commit.Before
 		}
 		m.attentionCommitMu.Unlock()
 	}
-	after, statusErr := m.Status(ctx, target)
+	after, statusErr := read(ctx, target)
 	if statusErr != nil {
 		// A response read failure must not discard an already committed clearing edge.
 		after = new(*before)
+		if ackSupervision {
+			after.Supervision = CloneSupervisionState(before.Supervision)
+			after.Supervision.acknowledged = true
+		}
 		applyAttentionToInfo(after, commit.After)
 		after.LaterReturnedAt = cloneTimePointer(commit.After.LaterReturnedAt)
 	}

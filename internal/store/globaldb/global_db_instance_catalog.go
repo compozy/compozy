@@ -60,10 +60,10 @@ func instanceCatalogColumn(row sqlcgen.ReadInstanceCatalogRow) string {
 	if row.State == "archived" {
 		return store.SessionBoardDone
 	}
-	if row.Interaction != 0 || row.Proposals > 0 || row.Reviews > 0 || row.Failures > 0 {
+	if row.Interaction != 0 || (row.PendingUnseen != 0 && (row.Proposals > 0 || row.Reviews > 0)) || row.Failures > 0 {
 		return store.SessionBoardNeedsYou
 	}
-	if row.State == "paused" {
+	if row.State == "paused" && row.PauseUnseen != 0 {
 		switch row.PauseReason {
 		case dailyBudgetPauseReason,
 			dailyBudgetRecoveryPauseReason,

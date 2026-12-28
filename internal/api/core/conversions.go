@@ -80,6 +80,8 @@ func sessionPayloadFromInfoAt(info *session.Info, spawnMaxChildren int, now time
 		Escalated:                 new(info.StopEscalated),
 		Attention:                 sessionAttention(info),
 		AttentionDismissible:      session.AttentionDismissible(info),
+		AttentionAcknowledged:     session.AttentionAcknowledged(info),
+		AttentionAcknowledgeable:  session.AttentionAcknowledgeable(info),
 		StopDetail:                info.StopDetail,
 		Failure:                   SessionFailurePayloadFromStore(info.Failure),
 		AvailableCommands:         availableCommandPayloads(info.AdvertisedCommands),

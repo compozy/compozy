@@ -5566,6 +5566,8 @@ func addSubagentArchiveFields(node any) int {
 				"type": "string", "format": "date-time", "nullable": true,
 			}
 			properties["attention_dismissible"] = map[string]any{"type": "boolean"}
+			properties["attention_acknowledgeable"] = map[string]any{"type": "boolean"}
+			properties["attention_acknowledged"] = map[string]any{"type": "boolean"}
 			// The renderer sorts required names. Preserve the order of all existing entries.
 			schema["required"] = slices.Insert(schema["required"].([]any), 0, any("archived_at"))
 			count++
@@ -6347,6 +6349,8 @@ func addSessionAttentionDismissibleSchema(value any) int {
 			return count
 		}
 		properties["attention_dismissible"] = map[string]any{"type": "boolean"}
+		properties["attention_acknowledgeable"] = map[string]any{"type": "boolean"}
+		properties["attention_acknowledged"] = map[string]any{"type": "boolean"}
 		count++
 	}
 	return count

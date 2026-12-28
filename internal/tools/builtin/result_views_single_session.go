@@ -11,6 +11,7 @@ var singleResultSession = map[toolspkg.ToolID]SingleResultReason{
 	toolspkg.ToolIDSessionApprove:                     SingleResultMinimal,
 	toolspkg.ToolIDSessionChanges:                     SingleResultContent,
 	toolspkg.ToolIDSessionClarifyAnswer:               SingleResultMinimal,
+	toolspkg.ToolIDSessionMarkSeenBatch:               SingleResultMinimal,
 	toolspkg.ToolIDSessionArchiveStopped:              SingleResultMinimal,
 	toolspkg.ToolIDSessionCleanup:                     SingleResultMinimal,
 	toolspkg.ToolIDSessionCompact:                     SingleResultMinimal,

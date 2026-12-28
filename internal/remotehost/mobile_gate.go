@@ -46,7 +46,7 @@ type MobileOperation struct {
 	Nested map[string][]string
 	// Managed marks an operation of Decision D9. It refuses every session outside the default profile.
 	Managed bool
-	// Query is the query allowlist of a mutating or managed operation. Other reads do not check it.
+	// Query limits parameters for writes, managed operations and reads with an explicit list.
 	Query []string
 	// Upload marks a multipart route. The handler accepts one "file" part and checks its bytes.
 	Upload bool
@@ -68,6 +68,7 @@ var mobileSessionOperations = []MobileOperation{
 	{Method: http.MethodGet, Route: mobileSessionPath},
 	{Method: http.MethodGet, Route: mobileSessionPath + "/status"},
 	{Method: http.MethodGet, Route: mobileSessionPath + "/transcript"},
+	{Method: http.MethodGet, Route: mobileSessionPath + "/subagents", Query: []string{"limit", "cursor"}},
 	{Method: http.MethodGet, Route: mobileSessionPath + "/stream"},
 	{Method: http.MethodGet, Route: mobileSessionPath + "/history"},
 	// Needs you.
@@ -100,7 +101,10 @@ var mobileSessionOperations = []MobileOperation{
 	}},
 	{Method: http.MethodPost, Route: mobileSessionPath + "/prompt/cancel", Fields: []string{}},
 	{Method: http.MethodPost, Route: mobileSessionPath + "/stop", Fields: []string{fieldProcesses, "wait"}},
-	{Method: http.MethodPost, Route: mobileSessionPath + "/mark-seen", Fields: []string{}},
+	{Method: http.MethodPost, Route: mobileSessionPath + "/mark-seen", Fields: []string{"acknowledge_blockers"}},
+	{Method: http.MethodPost, Route: "/api/sessions/mark-seen", Fields: []string{
+		"session_ids", "root_session_id", "workspace_id", "all_workspaces", "acknowledge_blockers", "dry_run",
+	}},
 	{Method: http.MethodGet, Route: mobileSessionPath + "/prompt/queue"},
 	// Attach (Decision D8): images only, no delete.
 	{Method: http.MethodPost, Route: mobileSessionPath + "/attachments", Fields: []string{"file"}, Upload: true},

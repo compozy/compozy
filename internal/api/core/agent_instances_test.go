@@ -999,6 +999,49 @@ func TestAgentInstanceAway(t *testing.T) {
 		if attention, err := db.Instances().NeedsAttention(t.Context(), instance.ID); err != nil || attention {
 			t.Fatalf("attention after HTTP acknowledgement=%v, %v", attention, err)
 		}
+		// Marking the main uses the instance receipt even if the session itself is idle.
+		api := fixture.Handlers.AgentInstances
+		api.Clock = func() time.Time { return at.Add(2 * time.Second) }
+		api.ReadCatalog = func(_ context.Context, ids []string, _ bool) ([]store.SessionInstanceProjection, error) {
+			if len(ids) != 1 || ids[0] != instance.ID {
+				t.Fatalf("instance lookup: %v", ids)
+			}
+			return []store.SessionInstanceProjection{{MainID: "main", Signal: store.SessionInstanceSignal{
+				InstanceID:  instance.ID,
+				ProfileID:   instance.ProfileID,
+				AgentName:   instance.AgentName,
+				WorkspaceID: instance.WorkspaceID,
+				Column:      store.SessionBoardNeedsYou,
+				ReportAt:    new(at),
+			}}}, nil
+		}
+		manager := &laterHandlerSessionManager{seenFn: func(_ context.Context, id string) (*session.Info, error) {
+			return &session.Info{
+				ID:          id,
+				InstanceID:  instance.ID,
+				ProfileID:   instance.ProfileID,
+				AgentName:   instance.AgentName,
+				WorkspaceID: instance.WorkspaceID,
+				State:       session.StateActive,
+			}, nil
+		}}
+		var result session.AttentionSeenResult
+		if _, err := core.MarkSessionOccurrence(
+			t.Context(),
+			manager,
+			api,
+			"main",
+			session.AttentionSeenOptions{Result: &result},
+		); err != nil || !result.Marked ||
+			updates != 2 {
+			t.Fatalf("main acknowledgement %+v, updates %d, %v", result, updates, err)
+		}
+		if seen, err := db.Instances().
+			LastSeen(t.Context(), instance.ID, agentinstance.LocalOperator); err != nil || seen == nil ||
+			!seen.Equal(api.Clock()) {
+			t.Fatalf("main seen at %v, %v", seen, err)
+		}
+
 	})
 }
 

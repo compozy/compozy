@@ -33,6 +33,58 @@ func TestAdmitMobile(t *testing.T) {
 		}
 	})
 
+	t.Run("Should admit only a paged subagent roster and refuse subagent changes", func(t *testing.T) {
+		t.Parallel()
+		const roster = session + "/subagents"
+		if err := AdmitMobile(
+			phone,
+			http.MethodGet,
+			roster,
+			url.Values{"limit": {"10"}, "cursor": {"next"}},
+			nil,
+		); err != nil {
+			t.Fatal(err)
+		}
+		if err := AdmitMobile(phone, http.MethodGet, roster, url.Values{"all_profiles": {"true"}}, nil); err == nil {
+			t.Fatal("accepted an unlisted query")
+		}
+		for _, method := range []string{http.MethodPost, http.MethodDelete, http.MethodPatch} {
+			if err := AdmitMobile(
+				phone,
+				method,
+				roster,
+				nil,
+				nil,
+			); !errors.Is(
+				err,
+				ErrOperationNotAllowedForDeviceKind,
+			) {
+				t.Fatalf("%s: %v", method, err)
+			}
+		}
+	})
+	t.Run("Should refuse all_profiles on both mark seen routes", func(t *testing.T) {
+		t.Parallel()
+		for _, route := range []string{session + "/mark-seen", "/api/sessions/mark-seen"} {
+			if err := AdmitMobile(
+				phone,
+				http.MethodPost,
+				route,
+				url.Values{"all_profiles": {"true"}},
+				nil,
+			); err == nil {
+				t.Fatal("accepted all_profiles in query")
+			}
+			if err := AdmitMobile(phone, http.MethodPost, route, nil, []byte(`{"all_profiles":true}`)); err == nil {
+				t.Fatal("accepted all_profiles in body")
+			}
+		}
+		for _, body := range []string{`{"all_workspaces":true}`, `{"root_session_id":"root","acknowledge_blockers":true,"dry_run":true}`} {
+			if err := AdmitMobile(phone, http.MethodPost, "/api/sessions/mark-seen", nil, []byte(body)); err != nil {
+				t.Fatal(err)
+			}
+		}
+	})
 	t.Run("Should refuse operations outside the mobile operation set", func(t *testing.T) {
 		t.Parallel()
 		// UT-011.
@@ -179,6 +231,7 @@ func TestAdmitMobile(t *testing.T) {
 			{http.MethodPost, session + "/prompt", "profile=work", "profile"},
 			{http.MethodPost, session + "/stop", "profile=work", "profile"},
 			{http.MethodPost, session + "/mark-seen", "all_profiles=true", "all_profiles"},
+			{http.MethodPost, "/api/sessions/mark-seen", "profile=work", "profile"},
 			{http.MethodPost, session + "/attachments", "profile=work", "profile"},
 			{http.MethodPost, "/api/notifications/attention/acknowledge", "receipt_profile=work", "receipt_profile"},
 		} {

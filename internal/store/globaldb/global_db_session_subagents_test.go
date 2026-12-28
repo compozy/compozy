@@ -2350,3 +2350,47 @@ func TestSubagentWorktreePersistence(t *testing.T) {
 		}
 	})
 }
+
+func TestSubagentFailureAttention(t *testing.T) {
+	t.Parallel()
+	t.Run("Should preserve failure history without urgency after acknowledgement", func(t *testing.T) {
+		t.Parallel()
+		db, workspace, parent, at := subagentFixture(t)
+		ctx := t.Context()
+		registerSubagentSession(t, db, workspace, "failed-child", parent, store.SubagentSpawnRole, at)
+		reserveSubagent(t, db, workspace, parent, "failed", at)
+		if _, err := db.LinkChild(ctx, "failed", "failed-child", at); err != nil {
+			t.Fatal(err)
+		}
+		if _, _, err := db.FinalizeSubagent(
+			ctx,
+			store.SubagentFinalize{
+				ID:        "failed",
+				Status:    store.SubagentStatusFailed,
+				Error:     new("failure"),
+				SettledAt: at,
+			},
+		); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := db.DB().
+			ExecContext(ctx, "UPDATE sessions SET failure_kind='process_exit' WHERE id='failed-child'"); err != nil {
+			t.Fatal(err)
+		}
+		for _, want := range []string{"failed", ""} {
+			rows, err := db.VisibleSubagentSummaries(ctx, []string{parent})
+			if err != nil || rows[parent].Failed != 1 || rows[parent].MostUrgent != want {
+				t.Fatalf("summary %+v, %v", rows, err)
+			}
+			if want != "" {
+				a, err := db.GetSessionAttention(ctx, "failed-child")
+				if err != nil {
+					t.Fatal(err)
+				}
+				if _, err := db.DismissSessionAttention(ctx, "failed-child", a.Fence(), at); err != nil {
+					t.Fatal(err)
+				}
+			}
+		}
+	})
+}

@@ -12,18 +12,20 @@ import (
 
 const dismissSessionAttention = `-- name: DismissSessionAttention :execrows
 UPDATE sessions
-SET ended_early_turn_id = '', later_returned_at = NULL,
- failure_seen_at = CASE WHEN state = 'stopped' AND trim(COALESCE(failure_kind, '')) NOT IN ('', 'cancellation') AND failure_seen_at IS NULL THEN ?1 ELSE failure_seen_at END,
+SET blocker_ack_revision = CASE WHEN CAST(?1 AS INTEGER) = 1 THEN blocker_revision ELSE blocker_ack_revision END,
+ ended_early_turn_id = '', later_returned_at = NULL,
+ failure_seen_at = CASE WHEN state = 'stopped' AND trim(COALESCE(failure_kind, '')) NOT IN ('', 'cancellation') AND failure_seen_at IS NULL THEN ?2 ELSE failure_seen_at END,
  last_seen_revision = CASE WHEN last_settled_revision > last_seen_revision THEN attention_revision + 1 ELSE last_seen_revision END,
- last_seen_at = CASE WHEN last_settled_revision > last_seen_revision THEN ?1 ELSE last_seen_at END,
- attention_revision = attention_revision + 1, attention_changed_at = ?1
-WHERE id = ?2 AND attention_revision = ?3 AND ended_early_turn_id = ?4
- AND (CASE WHEN COALESCE(failure_kind, '') <> '' THEN json_array(failure_kind, failure_summary, crash_bundle_path, updated_at) ELSE '' END) = ?5
- AND (ended_early_turn_id <> '' OR later_returned_at IS NOT NULL OR
+ last_seen_at = CASE WHEN last_settled_revision > last_seen_revision THEN ?2 ELSE last_seen_at END,
+ attention_revision = attention_revision + 1, attention_changed_at = ?2
+WHERE id = ?3 AND attention_revision = ?4 AND ended_early_turn_id = ?5
+ AND (CASE WHEN COALESCE(failure_kind, '') <> '' THEN json_array(failure_kind, failure_summary, crash_bundle_path, updated_at) ELSE '' END) = ?6
+ AND (CAST(?1 AS INTEGER) = 1 OR ended_early_turn_id <> '' OR later_returned_at IS NOT NULL OR
  (state = 'stopped' AND trim(COALESCE(failure_kind, '')) NOT IN ('', 'cancellation') AND failure_seen_at IS NULL))
 `
 
 type DismissSessionAttentionParams struct {
+	Acknowledge     int64          `json:"acknowledge"`
 	Stamp           sql.NullString `json:"stamp"`
 	ID              string         `json:"id"`
 	Revision        int64          `json:"revision"`
@@ -33,6 +35,7 @@ type DismissSessionAttentionParams struct {
 
 func (q *Queries) DismissSessionAttention(ctx context.Context, arg DismissSessionAttentionParams) (int64, error) {
 	result, err := q.db.ExecContext(ctx, dismissSessionAttention,
+		arg.Acknowledge,
 		arg.Stamp,
 		arg.ID,
 		arg.Revision,
@@ -43,4 +46,80 @@ func (q *Queries) DismissSessionAttention(ctx context.Context, arg DismissSessio
 		return 0, err
 	}
 	return result.RowsAffected()
+}
+
+const sessionAttentionOwner = `-- name: SessionAttentionOwner :one
+SELECT EXISTS (
+ SELECT 1 FROM sessions
+ WHERE id = ?1 AND profile_id = ?2
+ AND workspace_id = ?3 AND archived_at IS NULL
+)
+`
+
+type SessionAttentionOwnerParams struct {
+	ID          string `json:"id"`
+	ProfileID   string `json:"profile_id"`
+	WorkspaceID string `json:"workspace_id"`
+}
+
+func (q *Queries) SessionAttentionOwner(ctx context.Context, arg SessionAttentionOwnerParams) (bool, error) {
+	row := q.db.QueryRowContext(ctx, sessionAttentionOwner, arg.ID, arg.ProfileID, arg.WorkspaceID)
+	var exists bool
+	err := row.Scan(&exists)
+	return exists, err
+}
+
+const sessionAttentionTargets = `-- name: SessionAttentionTargets :many
+SELECT s.id, s.workspace_id, s.parent_session_id, s.attention_revision, s.blocker_revision
+FROM sessions s LEFT JOIN workspaces w ON w.id = s.workspace_id
+WHERE s.profile_id = ?1 AND s.session_type <> 'triage' AND w.archived_at IS NULL AND s.archived_at IS NULL
+ AND NOT (s.session_type = 'system' AND EXISTS (
+ SELECT 1 FROM session_creation_profiles policy WHERE policy.profile_ref = s.creation_profile_ref
+ AND json_extract(policy.profile_json, '$.runtime_mode') = 'verdict-only'))
+ AND (?2 = '' OR s.workspace_id = ?2)
+ AND (?3 = '[]' OR s.id IN (SELECT value FROM json_each(?3)))
+ORDER BY s.id
+`
+
+type SessionAttentionTargetsParams struct {
+	ProfileID string `json:"profile_id"`
+	Workspace any    `json:"workspace"`
+	Ids       any    `json:"ids"`
+}
+
+type SessionAttentionTargetsRow struct {
+	ID                string         `json:"id"`
+	WorkspaceID       string         `json:"workspace_id"`
+	ParentSessionID   sql.NullString `json:"parent_session_id"`
+	AttentionRevision int64          `json:"attention_revision"`
+	BlockerRevision   int64          `json:"blocker_revision"`
+}
+
+func (q *Queries) SessionAttentionTargets(ctx context.Context, arg SessionAttentionTargetsParams) ([]SessionAttentionTargetsRow, error) {
+	rows, err := q.db.QueryContext(ctx, sessionAttentionTargets, arg.ProfileID, arg.Workspace, arg.Ids)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []SessionAttentionTargetsRow{}
+	for rows.Next() {
+		var i SessionAttentionTargetsRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.WorkspaceID,
+			&i.ParentSessionID,
+			&i.AttentionRevision,
+			&i.BlockerRevision,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }

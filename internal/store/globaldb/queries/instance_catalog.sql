@@ -16,11 +16,32 @@ SELECT i.id, i.profile_id, i.workspace_id, i.agent_name,
  CAST(COALESCE(w.occurrence_id, '') <> '' AS INTEGER) AS checking,
  CAST(EXISTS (
   SELECT 1 FROM lineage l JOIN session_pending_interactions p ON p.session_id = l.session_id
-  WHERE l.instance_id = i.id AND p.status IN ('pending','orphaned')
+  JOIN sessions owner ON owner.id = l.session_id AND owner.blocker_ack_revision < owner.blocker_revision
+  WHERE l.instance_id = i.id AND p.created_at > COALESCE(main_seen.last_seen_at, '') AND p.status IN ('pending','orphaned')
  ) OR EXISTS (
   SELECT 1 FROM lineage l JOIN sessions s ON s.id = l.session_id
-  WHERE l.instance_id = i.id AND s.pending_credential_count > 0
+  WHERE l.instance_id = i.id AND s.pending_credential_count > 0 AND s.blocker_ack_revision < s.blocker_revision
+  AND (main_seen.last_seen_at IS NULL OR s.attention_changed_at > main_seen.last_seen_at)
  ) AS INTEGER) AS interaction,
+ CAST(main_seen.last_seen_at IS NULL OR
+ EXISTS (
+  SELECT 1 FROM agent_instance_reports r JOIN json_each(r.payload, '$.proposals') proposal
+  WHERE r.created_at > main_seen.last_seen_at AND r.instance_id = i.id AND r.kind = 'proposal' AND r.picks_tracked = 1
+   AND r.source_key NOT LIKE 'skill_review:%' AND json_type(r.payload, '$.proposals') = 'array'
+   AND NOT EXISTS (SELECT 1 FROM agent_instance_proposal_picks pick
+    WHERE pick.report_id = r.id AND pick.proposal_index = proposal.key)
+   AND NOT EXISTS (SELECT 1 FROM agent_instance_proposal_dispositions d
+    WHERE d.report_id = r.id AND d.proposal_index = proposal.key AND
+     (d.state = 'dismissed' OR (d.state = 'snoozed' AND d.snoozed_until > sqlc.arg(now))))
+  LIMIT 1
+ ) OR
+ EXISTS (
+  SELECT 1 FROM agent_skill_reviews v
+  WHERE v.created_at > main_seen.last_seen_at AND v.instance_id = i.id AND v.profile_id = i.profile_id AND v.workspace_id = i.workspace_id
+   AND v.state = 'pending' LIMIT 1
+ )
+ AS INTEGER) AS pending_unseen,
+ CAST(main_seen.last_seen_at IS NULL OR i.updated_at > main_seen.last_seen_at AS INTEGER) AS pause_unseen,
  CAST((SELECT count(*) FROM (
   SELECT 1 FROM agent_instance_reports r JOIN json_each(r.payload, '$.proposals') proposal
   WHERE r.instance_id = i.id AND r.kind = 'proposal' AND r.picks_tracked = 1
@@ -57,6 +78,7 @@ SELECT i.id, i.profile_id, i.workspace_id, i.agent_name,
  CAST(COALESCE(NULLIF(w.occurrence_started_at,''), e.created_at, NULLIF(w.last_wake_at,''), '') AS TEXT) AS last_check
 FROM authorized i
 LEFT JOIN agent_instance_wake_state w ON w.instance_id = i.id
+LEFT JOIN agent_instance_seen main_seen ON main_seen.instance_id = i.id AND main_seen.operator_id = 'local-operator:main'
 LEFT JOIN agent_instance_seen seen ON seen.instance_id = i.id AND seen.operator_id = 'local-operator'
 LEFT JOIN agent_heartbeat_wake_events e ON e.id = CASE WHEN sqlc.arg(signal_limit) < 0 THEN (
  SELECT event.id FROM agent_heartbeat_wake_events event WHERE event.instance_id = i.id

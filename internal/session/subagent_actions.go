@@ -156,7 +156,12 @@ func (r managerSubagentRuntime) subagentChildInfos(ctx context.Context, ids []st
 func subagentChildFields(row *store.SessionSubagent, info *Info) store.SubagentChildFields {
 	if info != nil && row.Origin == store.SubagentOriginDelegated && row.WorkspaceID == info.WorkspaceID &&
 		isSubagentLineage(info.Lineage) && row.ParentSessionID == info.Lineage.ParentSessionID {
-		return store.SubagentChildFields{ArchivedAt: info.ArchivedAt, AttentionDismissible: AttentionDismissible(info)}
+		return store.SubagentChildFields{
+			ArchivedAt:               info.ArchivedAt,
+			AttentionDismissible:     AttentionDismissible(info),
+			AttentionAcknowledged:    AttentionAcknowledged(info),
+			AttentionAcknowledgeable: AttentionAcknowledgeable(info),
+		}
 	}
 	return store.SubagentChildFields{}
 }

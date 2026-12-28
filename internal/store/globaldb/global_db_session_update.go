@@ -59,6 +59,9 @@ func buildUpdateSessionStateStatement(update store.SessionStateUpdate, updatedAt
 	if err != nil {
 		return "", nil, err
 	}
+	if update.RepeatedBlocker {
+		assignments = append(assignments, "blocker_revision = blocker_revision + 1")
+	}
 	if update.AttentionTransition {
 		assignments = append(
 			assignments,

@@ -139,6 +139,15 @@ CREATE TRIGGER credential_request_deleted
 BEFORE DELETE ON credential_requests
 WHEN OLD.status = 'pending' OR OLD.decided_at >= unixepoch() - 600
 BEGIN
- INSERT INTO credential_withdrawals(request_id,profile_id,workspace_id,session_id,deleted_at)
+ INSERT OR REPLACE INTO credential_withdrawals(request_id,profile_id,workspace_id,session_id,deleted_at)
  VALUES(OLD.request_id,OLD.profile_id,OLD.workspace_id,OLD.session_id,unixepoch());
+END;
+
+CREATE TRIGGER credential_attention_seen
+AFTER UPDATE OF blocker_ack_revision ON sessions
+WHEN NEW.blocker_ack_revision > OLD.blocker_ack_revision AND NEW.pending_credential_count > 0
+BEGIN
+ INSERT OR REPLACE INTO credential_withdrawals(request_id,profile_id,workspace_id,session_id,deleted_at)
+ SELECT request_id,profile_id,workspace_id,session_id,unixepoch() FROM credential_requests
+ WHERE session_id = NEW.id AND status = 'pending';
 END;

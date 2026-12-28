@@ -22,6 +22,9 @@ func (b *nativeWorkspaceInputBinder) AuthorizeCallInput(
 	if descriptor.Backend.Kind != toolspkg.BackendNativeGo || nativeWorkspaceScopeHasOperatorAuthority(scope) {
 		return nil
 	}
+	if descriptor.ID == toolspkg.ToolIDSessionMarkSeenBatch {
+		return b.authorizeSeenBatch(ctx, scope, descriptor, call)
+	}
 	schema, acceptsWorkspace := nativeWorkspaceInputSchema(descriptor)
 	if !acceptsWorkspace && !nativePolicySessionTargetTool(descriptor.ID) {
 		return nil

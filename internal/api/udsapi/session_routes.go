@@ -27,6 +27,7 @@ func registerSessionRoutes(api gin.IRouter, handlers *Handlers) {
 		registerSessionHistoryCleanupRoutes(sessions, handlers)
 		registerSessionSearchRoutes(sessions, handlers)
 		sessions.POST("/archive-stopped", handlers.ArchiveStoppedSessions)
+		sessions.POST("/mark-seen", handlers.MarkSessionsSeen)
 		sessions.GET("/:session_id", handlers.GetSessionByID)
 		sessions.POST("/:session_id/pull-request/refresh", handlers.RefreshSessionPullRequest)
 		sessions.GET("/:session_id/owner", handlers.GetSessionOwner)

@@ -67,7 +67,7 @@ func (m *Manager) recordStopVerificationFailure(ctx context.Context, session *Se
 	session.stopVerificationFailed = true
 	session.UpdatedAt = m.now().UTC()
 	session.mu.Unlock()
-	persistErr := m.persistSessionLifecycleState(ctx, session, false)
+	persistErr := m.persistBlockerOccurrence(ctx, session)
 	payload.ReasonCode = StopVerificationFailedCode
 	eventErr := m.recordStopEvent(ctx, session, events.SessionStopVerificationFailed, payload)
 	return errors.Join(persistErr, eventErr)

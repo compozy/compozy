@@ -6181,6 +6181,8 @@ export interface AnnotatedSessionSummary {
   created_by_extension?: boolean;
   parent_session_id?: string;
   worktree_id?: string;
+  attention_seen?: boolean;
+  attention_acknowledged?: boolean;
   last_provider_error?: string;
 }
 

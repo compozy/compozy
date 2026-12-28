@@ -5102,6 +5102,23 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/api/sessions/mark-seen": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Mark sessions as seen in one profile. Choose up to 500 session IDs, one family, one workspace or all workspaces. */
+    post: operations["markSessionsSeen"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/api/sessions/search": {
     parameters: {
       query?: never;
@@ -9394,7 +9411,7 @@ export interface paths {
     };
     get?: never;
     put?: never;
-    /** Mark a session's Needs you as seen until its next occurrence; a session waiting on an answer, a sign-in, or a stop is refused */
+    /** Mark the current occurrence as seen. Set acknowledge_blockers to silence pending requests without answering them. */
     post: operations["markSessionSeen"];
     delete?: never;
     options?: never;
@@ -23477,6 +23494,34 @@ export interface components {
       session_id: string;
       usable: number;
     };
+    SessionMarkSeenBatchRequest: {
+      acknowledge_blockers?: boolean;
+      all_workspaces?: boolean;
+      dry_run?: boolean;
+      root_session_id?: string;
+      session_ids?: string[];
+      workspace_id?: string;
+    };
+    SessionMarkSeenBatchResponse: {
+      acknowledged: number;
+      dry_run: boolean;
+      failures: components["schemas"]["SessionMarkSeenFailure"][];
+      marked: number;
+      matched: number;
+      skip_counts: {
+        [key: string]: number;
+      };
+      skipped: number;
+      unchanged: number;
+    };
+    SessionMarkSeenFailure: {
+      code: string;
+      error: string;
+      session_id: string;
+    };
+    SessionMarkSeenRequest: {
+      acknowledge_blockers?: boolean;
+    };
     SessionMonitorPayload: {
       branch?: string;
       /** Format: date-time */
@@ -23538,6 +23583,8 @@ export interface components {
       attachable: boolean;
       attached_to?: string;
       attention?: string;
+      attention_acknowledgeable?: boolean;
+      attention_acknowledged?: boolean;
       /** Format: date-time */
       attention_changed_at?: string | null;
       attention_dismissible?: boolean;
@@ -26549,6 +26596,8 @@ export interface components {
     SubagentPayload: {
       /** Format: date-time */
       archived_at: string | null;
+      attention_acknowledgeable?: boolean;
+      attention_acknowledged?: boolean;
       attention_dismissible?: boolean;
       /** @enum {string} */
       child_activity?: "working" | "idle" | "stopped";
@@ -59690,6 +59739,79 @@ export interface operations {
       };
     };
   };
+  markSessionsSeen: {
+    parameters: {
+      query?: {
+        /** @description Act as this profile by name */
+        profile?: string;
+      };
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** @description JSON request body */
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["SessionMarkSeenBatchRequest"];
+      };
+    };
+    responses: {
+      /** @description Marked includes acknowledged sessions. Failures include attention_changed. Dry runs predict counts without writes. */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["SessionMarkSeenBatchResponse"];
+        };
+      };
+      /** @description invalid_request or profile_selection_conflict */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Agent identity is denied */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Workspace or session not found */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Internal server error */
+      500: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Service unavailable - dependent service missing */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+    };
+  };
   searchSessions: {
     parameters: {
       query: {
@@ -82933,7 +83055,12 @@ export interface operations {
       };
       cookie?: never;
     };
-    requestBody?: never;
+    /** @description JSON request body */
+    requestBody?: {
+      content: {
+        "application/json": components["schemas"]["SessionMarkSeenRequest"];
+      };
+    };
     responses: {
       /** @description OK */
       200: {
@@ -82962,7 +83089,7 @@ export interface operations {
           "application/json": components["schemas"]["ErrorPayload"];
         };
       };
-      /** @description The session still waits on an answer, a sign-in, or a stop, or a newer occurrence replaced the one checked */
+      /** @description attention_requires_action or attention_changed */
       409: {
         headers: {
           [name: string]: unknown;

@@ -38,6 +38,7 @@ var sessionTools = sync.OnceValue(func() []toolspkg.Descriptor {
 		sessionLaterDescriptor(),
 		sessionResumeLaterDescriptor(),
 		sessionMarkSeenDescriptor(),
+		sessionMarkSeenBatchDescriptor(),
 		sessionPinDescriptor(true),
 		sessionPinDescriptor(false),
 		sessionRenameDescriptor(),

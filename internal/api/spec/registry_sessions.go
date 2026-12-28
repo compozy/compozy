@@ -28,6 +28,7 @@ func registrySessionOperations() []OperationSpec {
 		stopSessionOperationSpec(),
 		archiveSessionOperationSpec(),
 		archiveStoppedSessionsOperationSpec(),
+		markSessionsSeenOperationSpec(),
 		sessionDescendantsOperationSpec(),
 		unarchiveSessionOperationSpec(),
 		moveSessionToLaterOperationSpec(),

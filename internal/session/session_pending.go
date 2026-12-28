@@ -313,6 +313,7 @@ func applyAttentionProjectionLocked(target *Session, projection store.SessionAtt
 	target.PendingCredentialCount = projection.PendingCredentialCount
 	target.PendingPermissionCount = projection.PendingPermissionCount
 	target.PendingClarifyCount = projection.PendingClarifyCount
+	target.BlockerState = projection.BlockerState
 	target.AttentionRevision = projection.AttentionRevision
 	target.LastSettledRevision = projection.LastSettledRevision
 	target.LastSeenRevision = projection.LastSeenRevision

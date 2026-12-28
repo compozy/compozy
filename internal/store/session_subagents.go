@@ -332,8 +332,10 @@ type SubagentPage struct {
 
 // SubagentChildFields describes the child session at read time.
 type SubagentChildFields struct {
-	ArchivedAt           *time.Time
-	AttentionDismissible bool
+	ArchivedAt               *time.Time
+	AttentionDismissible     bool
+	AttentionAcknowledged    bool
+	AttentionAcknowledgeable bool
 }
 
 // NativeReplayCursor is the (settled_at, id) position of the last

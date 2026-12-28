@@ -325,6 +325,7 @@ type SessionAttach struct {
 
 // SessionStateUpdate updates only the stateful fields of an indexed session.
 type SessionStateUpdate struct {
+	RepeatedBlocker          bool
 	ID                       string
 	State                    string
 	ACPSessionID             *string
