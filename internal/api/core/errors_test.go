@@ -26,11 +26,29 @@ import (
 	"github.com/compozy/compozy/internal/diagnostics"
 	looppkg "github.com/compozy/compozy/internal/loop"
 	"github.com/compozy/compozy/internal/session"
+	settingspkg "github.com/compozy/compozy/internal/settings"
 	"github.com/compozy/compozy/internal/store"
 	workspacepkg "github.com/compozy/compozy/internal/workspace"
 	"github.com/compozy/compozy/internal/worktree"
 	"github.com/gin-gonic/gin"
 )
+
+func TestProjectHookPublicationApplyError(t *testing.T) {
+	t.Parallel()
+	t.Run("Should preserve hook publication status on a masked apply failure", func(t *testing.T) {
+		t.Parallel()
+		const privateCause = "apply history database unavailable"
+		err := errors.Join(errors.New(privateCause), settingspkg.ErrProjectHookPublication)
+		status := StatusForSettingsError(err)
+		payload := ErrorPayloadForStatus(status, err, true)
+		if status != http.StatusInternalServerError || payload.Code != settingspkg.ProjectHookPublicationFailedCode ||
+			payload.Details["hook_publication"] != settingspkg.ProjectHookPublicationFailedCode ||
+			!strings.Contains(payload.Error, settingspkg.ProjectHookPublicationMessage) ||
+			strings.Contains(payload.Error, privateCause) {
+			t.Fatalf("apply error response = %d %+v", status, payload)
+		}
+	})
+}
 
 func TestRespondErrorCancellation(t *testing.T) {
 	t.Parallel()

@@ -22,6 +22,7 @@ import (
 	diagnosticcontract "github.com/compozy/compozy/internal/diagnosticcontract"
 	"github.com/compozy/compozy/internal/diagnostics"
 	"github.com/compozy/compozy/internal/extensionmcp"
+	hookspkg "github.com/compozy/compozy/internal/hooks"
 	"github.com/compozy/compozy/internal/modelcatalog"
 	speedpkg "github.com/compozy/compozy/internal/speed"
 	"github.com/compozy/compozy/internal/store"
@@ -33,6 +34,89 @@ import (
 
 func TestConfigApplyServiceRecordsLiveApplyAndAdvancesGeneration(t *testing.T) {
 	t.Parallel()
+
+	// Hook publication must finish outside the config-apply coordinator lock.
+	t.Run("Should release the settings lock before it waits for a project hook", func(t *testing.T) {
+		t.Parallel()
+		ctx := WithProjectOperator(t.Context())
+		home := testHomePaths(t)
+		writeFile(t, home.ConfigFile, baseSettingsConfig())
+		db, err := openSettingsTestGlobalDB(ctx, t, home.DatabaseFile)
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() {
+			if err := db.Close(context.Background()); err != nil {
+				t.Error(err)
+			}
+		})
+		ws := workspacepkg.Workspace{ID: "ws_0000000000000001", Name: "hooks", RootDir: t.TempDir()}
+		if err := db.InsertWorkspace(ctx, ws); err != nil {
+			t.Fatal(err)
+		}
+		resolver, err := workspacepkg.NewResolver(db, workspacepkg.WithHomePaths(home))
+		if err != nil {
+			t.Fatal(err)
+		}
+		consent := &failedProjectConsent{}
+		settings := testService(t, home, Dependencies{
+			ApplyRecords: NewConfigApplyRecordRepository(
+				db.DB(),
+				nil,
+			),
+			ProjectConsent:    consent,
+			WorkspaceResolver: resolver,
+		})
+		svc, ok := settings.(*service)
+		if !ok {
+			t.Fatalf("settings service = %T, want *service", settings)
+		}
+		waitCalls, refreshCalls := 0, 0
+		consent.finish = func(ctx context.Context) error {
+			if err := CompleteProjectHookPublication(ctx, func() error {
+				waitCalls++
+				if !svc.applyMu.TryLock() {
+					t.Fatal("the apply lock is held while hook publication waits")
+				}
+				svc.applyMu.Unlock()
+				return errors.New("hook projection unavailable")
+			}); err != nil {
+				return err
+			}
+			return CompleteProjectHookPublication(ctx, func() error {
+				refreshCalls++
+				return errors.New("desktop hook policy unavailable")
+			})
+		}
+		req := CollectionItemPutRequest{
+			Collection:  CollectionHooks,
+			Scope:       ScopeWorkspace,
+			WorkspaceID: ws.ID,
+			Name:        "review",
+			Hook: &hookspkg.HookDecl{
+				Source:  hookspkg.HookSourceConfig,
+				Event:   hookspkg.HookSessionPostCreate,
+				Mode:    hookspkg.HookModeSync,
+				Command: "/bin/true",
+			},
+		}
+		result, err := svc.ApplyCollectionItem(ctx, req)
+		if err != nil || !slices.Equal(result.WarningCodes, []string{ProjectHookPublicationFailedCode}) ||
+			result.Record.ID == "" {
+			t.Fatalf("apply result = %+v, %v", result, err)
+		}
+		if waitCalls != 1 || refreshCalls != 1 {
+			t.Fatalf("publication wait count = %d, refresh count = %d, want 1 each", waitCalls, refreshCalls)
+		}
+
+		applyErr := errors.New("apply history unavailable")
+		svc.applyRecords = failedApplyRecordCreation{ApplyRecordStore: svc.applyRecords, err: applyErr}
+		req.Name = "review-with-failed-history"
+		_, err = svc.ApplyCollectionItem(ctx, req)
+		if !errors.Is(err, applyErr) || !errors.Is(err, ErrProjectHookPublication) {
+			t.Fatalf("apply error = %v, want the record and publication failures", err)
+		}
+	})
 
 	// Invariant: MCP repair/add applies live even when the previous definition's auth status is unavailable.
 	// Owner: Settings config-apply coordinator; canonical suite: config_apply_service_test.go.
@@ -3332,13 +3416,26 @@ func TestApplyProviderAdaptersSection(t *testing.T) {
 	})
 }
 
+type failedApplyRecordCreation struct {
+	ApplyRecordStore
+	err error
+}
+
+func (s failedApplyRecordCreation) CreateApplyRecord(context.Context, ApplyRecord) (ApplyRecord, error) {
+	return ApplyRecord{}, s.err
+}
+
 type failedProjectConsent struct {
-	item ProjectDeclaration
+	item   ProjectDeclaration
+	finish func(context.Context) error
 }
 
 func (c *failedProjectConsent) ChangeProjectConsent(
-	_ context.Context, _, _ string, item ProjectDeclaration, _ bool,
+	ctx context.Context, _, _ string, item ProjectDeclaration, _ bool,
 ) error {
 	c.item = item
+	if c.finish != nil {
+		return c.finish(ctx)
+	}
 	return errors.New("approval unavailable")
 }

@@ -90,7 +90,7 @@ Set `http.enabled` to `true` and restart. Verify the configured HTTP port and th
 6. Dismiss the notice. Reopen the project and reorder declarations. Expect no repeat.
 7. Change one command. Follow **Review changes** to **Settings → General → Project approvals**. Check every source and exact change.
 8. Change the command again before approval. Expect HTTP 409 with `project_declaration_changed` and the refreshed command.
-9. Open **Settings → Hooks**. Use the keyboard to allow one hook. Verify its next event without a restart.
+9. Open **Settings → Hooks**. Use the keyboard to allow one hook. After approval succeeds, trigger its event once. Verify that the hook runs.
 10. Select **Revoke** in General. Verify that the next event skips that hook.
 11. From an agent session, try both mutations through the CLI and HTTP. Expect `project_declaration_operator_only`.
 12. As operator, use `compozy workspace approvals allow <id>` and `compozy workspace approvals revoke <id>`. Verify each state immediately.
@@ -98,7 +98,8 @@ Set `http.enabled` to `true` and restart. Verify the configured HTTP port and th
 14. Change a different declaration in the same file. Verify that the first approval remains effective after another upgrade.
 15. Repeat with a project profile and another clone. Verify that approvals stay local to the reviewed scope.
 16. Open the original root through a symbolic link. Verify that its approvals still apply.
-17. Approve a skill hook outside `.compozy`. Change its command. Confirm that the hook stops.
+17. Approve a new skill hook outside `.compozy`. Trigger its first event. Verify that the hook runs. Change its command. Verify that the hook stops.
 18. Set a stricter agent permission. Verify that the agent keeps the stricter level.
 19. Declare fallback commands and test environment references on agent and role routes. Confirm the waiting values remain active.
 20. Switch to Portuguese. Verify the single and plural notices, action names and the stale review message.
+21. Force hook publication to fail after CompozyOS saves the approval. Verify `project_hook_publication_failed` and the saved approval.

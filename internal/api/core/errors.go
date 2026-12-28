@@ -22,6 +22,7 @@ import (
 
 	"github.com/compozy/compozy/internal/resources"
 	"github.com/compozy/compozy/internal/session"
+	settingspkg "github.com/compozy/compozy/internal/settings"
 
 	actorpkg "github.com/compozy/compozy/internal/actor"
 	"github.com/compozy/compozy/internal/vault"
@@ -215,6 +216,16 @@ func errorPayloadForNormalizedStatus(
 	payload := errorPayloadForMessage(message, err)
 	if status == http.StatusUnprocessableEntity && isRuntimeRefusal {
 		payload.Code = refusalCode
+	}
+	if errors.Is(err, settingspkg.ErrProjectHookPublication) {
+		if payload.Code == "" {
+			payload.Code = settingspkg.ProjectHookPublicationFailedCode
+		}
+		if payload.Details == nil {
+			payload.Details = make(map[string]string)
+		}
+		payload.Details["hook_publication"] = settingspkg.ProjectHookPublicationFailedCode
+		payload.Error = strings.TrimSuffix(payload.Error, ".") + ". " + settingspkg.ProjectHookPublicationMessage
 	}
 	return payload
 }

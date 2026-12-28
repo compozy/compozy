@@ -120,6 +120,15 @@ func workspaceDeclarationProvider(
 		if err != nil {
 			return hookBindingDeclarations{}, err
 		}
+		consent, changingConsent := ctx.Value(hookConsentChangeKey{}).(hookConsentChange)
+		if changingConsent && !consent.revoke && !slices.ContainsFunc(
+			workspaces, func(ws workspacepkg.ResolvedWorkspace) bool { return ws.ID == consent.workspaceID },
+		) {
+			return hookBindingDeclarations{}, fmt.Errorf(
+				"daemon: cannot load hooks for workspace %q",
+				consent.workspaceID,
+			)
+		}
 
 		projects := make([]projectHookDeclarations, 0, len(workspaces)+1)
 		withoutProject, err := lenses.withoutProject(ctx)
@@ -131,7 +140,7 @@ func workspaceDeclarationProvider(
 			resolved := &workspaces[idx]
 			project, err := lenses.inProject(ctx, resolved)
 			if err != nil {
-				if ctx.Err() != nil {
+				if ctx.Err() != nil || consent.approvesWorkspace(resolved.ID) {
 					return hookBindingDeclarations{}, err
 				}
 				held = append(held, heldProject(&resolved.Workspace, err))

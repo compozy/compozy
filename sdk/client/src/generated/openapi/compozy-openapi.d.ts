@@ -64019,7 +64019,7 @@ export interface operations {
           "application/json": components["schemas"]["ErrorPayload"];
         };
       };
-      /** @description The declaration changed */
+      /** @description The declaration changed, or CompozyOS saved the approval but could not confirm that the hook is active */
       409: {
         headers: {
           [name: string]: unknown;
@@ -64101,7 +64101,7 @@ export interface operations {
           "application/json": components["schemas"]["ErrorPayload"];
         };
       };
-      /** @description The declaration changed */
+      /** @description The declaration changed, or CompozyOS could not remove the hook. The hook can still run */
       409: {
         headers: {
           [name: string]: unknown;

@@ -29,6 +29,26 @@ type projectResolver interface {
 
 const projectDeclarationNotFound = "project_declaration_not_found"
 
+// ProjectHookPublicationFailedCode identifies saved approval with unconfirmed hook publication.
+const ProjectHookPublicationFailedCode = "project_hook_publication_failed"
+
+// ProjectHookPublicationMessage describes a saved grant with unconfirmed hook publication.
+const ProjectHookPublicationMessage = "CompozyOS saved the approval but could not confirm that the hook is active."
+
+// ErrProjectHookPublication indicates that the grant was saved before publication failed.
+var ErrProjectHookPublication = errors.New("project hook approval saved without confirmation of publication")
+
+type projectHookPublicationWaitKey struct{}
+
+// CompleteProjectHookPublication runs a publication step after a collection apply releases its settings lock.
+func CompleteProjectHookPublication(ctx context.Context, finish func() error) error {
+	if pending, ok := ctx.Value(projectHookPublicationWaitKey{}).(*[]func() error); ok {
+		*pending = append(*pending, finish)
+		return nil
+	}
+	return finish()
+}
+
 type ProjectDeclarationError struct{ Code, Message string }
 
 func (e *ProjectDeclarationError) Error() string { return e.Message }
@@ -53,6 +73,11 @@ func declarationChangedError() error {
 	return &ProjectDeclarationError{
 		Code: "project_declaration_changed", Message: "The declaration changed. Review it again.",
 	}
+}
+
+func reportProjectHookPublicationFailure(ctx context.Context, id string, err error) *ProjectDeclarationError {
+	slog.WarnContext(ctx, "settings: cannot confirm hook publication", "declaration_id", id, "error", err)
+	return &ProjectDeclarationError{Code: ProjectHookPublicationFailedCode, Message: ProjectHookPublicationMessage}
 }
 
 type ProjectDeclarationService interface {
@@ -177,6 +202,9 @@ func (s *service) changeProjectDeclaration(
 			)
 			return ProjectDeclaration{}, conflictError(errors.New("the hook can still run. Revoke its approval again"))
 		}
+		if errors.Is(err, ErrProjectHookPublication) {
+			return ProjectDeclaration{}, reportProjectHookPublicationFailure(ctx, item.ID, err)
+		}
 		return ProjectDeclaration{}, err
 	}
 	if loadErr != nil {
@@ -299,10 +327,19 @@ func (s *service) recordProjectConfigWrite(ctx context.Context, result *Mutation
 		)
 	}
 	if err != nil {
-		result.WarningCodes = append(make([]string, len(result.Warnings)), "project_declaration_approval_failed")
-		result.Warnings = append(
-			result.Warnings,
-			"CompozyOS saved the declaration but could not apply consent. Review it again.",
-		)
+		code := "project_declaration_approval_failed"
+		message := "CompozyOS saved the declaration but could not apply consent. Review it again."
+		if errors.Is(err, ErrProjectHookPublication) {
+			failure := reportProjectHookPublicationFailure(ctx, item.ID, err)
+			code, message = failure.Code, failure.Message
+		}
+		result.WarningCodes, result.Warnings = appendProjectWarning(result.WarningCodes, result.Warnings, code, message)
 	}
+}
+
+func appendProjectWarning(codes, warnings []string, code, message string) ([]string, []string) {
+	aligned := make([]string, len(warnings)+1)
+	copy(aligned, codes)
+	aligned[len(warnings)] = code
+	return aligned, append(warnings, message)
 }

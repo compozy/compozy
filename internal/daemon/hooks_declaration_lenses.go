@@ -117,12 +117,14 @@ func (l *hookProfileLenses) inProject(
 		return l.load(project)
 	}
 	lenses := make([]profileHookDeclarations, 0, len(l.profiles))
+	consent, changingConsent := ctx.Value(hookConsentChangeKey{}).(hookConsentChange)
 	for _, profile := range l.profiles {
 		lens, err := l.loadProfile(profile, func() (workspacepkg.ResolvedWorkspace, error) {
 			return l.resolver.ResolveForProfile(ctx, project.ID, profile.Name)
 		})
 		if err != nil {
-			if ctx.Err() != nil {
+			if ctx.Err() != nil ||
+				(changingConsent && consent.approvesWorkspace(project.ID) && consent.profileID == profile.ID) {
 				return projectHookDeclarations{}, fmt.Errorf(
 					"daemon: declare hooks of profile %q for workspace %q: %w", profile.Name, project.ID, err,
 				)

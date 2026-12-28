@@ -360,14 +360,19 @@ describe("useUpdateSettingsAttention", () => {
 });
 
 describe("useUpdateSettingsRoles", () => {
-  it("Should translate the approval warning and preserve uncoded and unknown messages", async () => {
+  it("Should translate approval and publication warnings and preserve unknown messages", async () => {
     const previous = getLocalePreference();
     const { queryClient, wrapper } = createWrapper();
     vi.mocked(updateSettingsRoles).mockResolvedValue({
       ...generalMutation,
       section: "roles",
-      warnings: ["Uncoded", "Saved but waiting", "Other"],
-      warning_codes: ["", "project_declaration_approval_failed", "future_code"],
+      warnings: ["Uncoded", "Saved but waiting", "Publication unconfirmed", "Other"],
+      warning_codes: [
+        "",
+        "project_declaration_approval_failed",
+        "project_hook_publication_failed",
+        "future_code",
+      ],
     });
     const { result, unmount } = renderHook(() => useUpdateSettingsRoles(), { wrapper });
     try {
@@ -378,6 +383,7 @@ describe("useUpdateSettingsRoles", () => {
       expect(settingsRestartStore.getSnapshot().context.lastMutation?.warnings).toEqual([
         "Uncoded",
         "O CompozyOS salvou a alteração, mas não conseguiu aprová-la. Revise a alteração em Aprovações do projeto.",
+        "O CompozyOS salvou a aprovação, mas não conseguiu confirmar que o hook está ativo.",
         "Other",
       ]);
     } finally {

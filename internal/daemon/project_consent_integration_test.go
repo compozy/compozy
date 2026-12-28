@@ -19,6 +19,50 @@ import (
 	workspacepkg "github.com/compozy/compozy/internal/workspace"
 )
 
+func TestProjectSkillHookApproval(t *testing.T) {
+	t.Parallel()
+	t.Run("Should refresh skill declarations before it publishes an approved skill hook", func(t *testing.T) {
+		t.Parallel()
+		ctx := t.Context()
+		db := openDaemonTestGlobalDB(t)
+		ws := workspacepkg.Workspace{ID: "ws_0000000000000001", RootDir: t.TempDir(), Name: "review"}
+		if err := db.InsertWorkspace(ctx, ws); err != nil {
+			t.Fatal(err)
+		}
+		resolver, err := workspacepkg.NewResolver(db, workspacepkg.WithHomePaths(testHomePaths(t)))
+		if err != nil {
+			t.Fatal(err)
+		}
+		refreshCount := 0
+		hookCount := 0
+		state := &bootState{
+			registry: db, workspaceResolver: resolver,
+			agentSkillResources: agentSkillPublisherFunc(func(context.Context) error {
+				refreshCount++
+				return nil
+			}),
+			hookBindings: hookBindingPublisherFunc(func(context.Context) error {
+				hookCount++
+				if refreshCount != 1 {
+					t.Fatalf("skill refresh count when the hook publishes = %d, want 1", refreshCount)
+				}
+				return nil
+			}),
+		}
+		const path = ".compozy/skills/review/SKILL.md"
+		decl := compozyconfig.ProjectDeclaration{
+			ID:   compozyconfig.ProjectDeclarationID(compozyconfig.ProjectHookKind, path, "review"),
+			Kind: compozyconfig.ProjectHookKind, Source: path, Name: "review", Digest: "observed",
+		}
+		if err := state.ChangeProjectConsent(ctx, storepkg.DefaultProfileID, ws.ID, decl, false); err != nil {
+			t.Fatal(err)
+		}
+		if hookCount != 1 {
+			t.Fatalf("hook publication count = %d, want 1", hookCount)
+		}
+	})
+}
+
 // Settings must reach the hook publisher even if a new project edit prevents discovery.
 func TestRevokeProjectDeclaration(t *testing.T) {
 	t.Parallel()
@@ -104,6 +148,14 @@ func TestRevokeProjectDeclaration(t *testing.T) {
 		if entries, err := h.hooks.Catalog(filter); err != nil || len(entries) != 2 {
 			t.Fatalf("published hooks = %v, %v", entries, err)
 		}
+		first := items[0]
+		state.resourceReconcile = &fakeResourceReconcileDriver{waitErr: errors.New("projection unavailable")}
+		_, err = service.ApproveProjectDeclaration(operator, ws.ID, "default", first.ID, first.Digest)
+		if failure, ok := errors.AsType[*settingspkg.ProjectDeclarationError](err); !ok ||
+			failure.Code != "project_hook_publication_failed" || !errors.Is(err, settingspkg.ErrConflict) {
+			t.Fatalf("approve error = %v, want the publication conflict", err)
+		}
+		state.resourceReconcile = h.driver
 		writeAgentSkillIntegrationFile(t, path, "[[hooks.declarations]\n")
 		if _, err := service.ListProjectDeclarations(
 			ctx,
@@ -113,7 +165,6 @@ func TestRevokeProjectDeclaration(t *testing.T) {
 			!strings.Contains(err.Error(), "config.toml") {
 			t.Fatalf("list error = %v, want a config.toml error", err)
 		}
-		first := items[0]
 		_, err = service.ApproveProjectDeclaration(operator, ws.ID, "default", first.ID, first.Digest)
 		if err == nil || !strings.Contains(err.Error(), "config.toml") {
 			t.Fatalf("approve error = %v, want a config.toml error", err)

@@ -9,6 +9,7 @@ import (
 	hookspkg "github.com/compozy/compozy/internal/hooks"
 	"github.com/compozy/compozy/internal/observe"
 	"github.com/compozy/compozy/internal/resources"
+	settingspkg "github.com/compozy/compozy/internal/settings"
 )
 
 func (d *Daemon) bootHooks(ctx context.Context, state *bootState, cleanup *bootCleanup) error {
@@ -31,7 +32,9 @@ func (d *Daemon) bootHooks(ctx context.Context, state *bootState, cleanup *bootC
 			return err
 		}
 		if state.browser != nil && state.hookDispatcher != nil {
-			return state.browser.RefreshDesktopPolicy(ctx)
+			return settingspkg.CompleteProjectHookPublication(ctx, func() error {
+				return state.browser.RefreshDesktopPolicy(ctx)
+			})
 		}
 		return nil
 	})
@@ -169,16 +172,18 @@ func (s *bootState) triggerHookReconcile(
 	kind resources.ResourceKind,
 	reason resources.ReconcileReason,
 ) error {
-	_, revoking := ctx.Value(hookRevocationKey{}).(hookRevocation)
+	_, changingConsent := ctx.Value(hookConsentChangeKey{}).(hookConsentChange)
 	if s.resourceReconcile == nil {
-		if revoking {
+		if changingConsent {
 			return errors.New("daemon: hook reconciliation is unavailable")
 		}
 		return nil
 	}
 	ticket, err := s.resourceReconcile.Trigger(ctx, kind, reason)
-	if err != nil || !revoking {
+	if err != nil || !changingConsent {
 		return err
 	}
-	return s.resourceReconcile.WaitForIdle(ctx, ticket)
+	return settingspkg.CompleteProjectHookPublication(ctx, func() error {
+		return s.resourceReconcile.WaitForIdle(ctx, ticket)
+	})
 }

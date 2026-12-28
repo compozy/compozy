@@ -20,6 +20,7 @@ import (
 	profilepkg "github.com/compozy/compozy/internal/profile"
 	"github.com/compozy/compozy/internal/resources"
 	"github.com/compozy/compozy/internal/session"
+	settingspkg "github.com/compozy/compozy/internal/settings"
 	storepkg "github.com/compozy/compozy/internal/store"
 	"github.com/compozy/compozy/internal/store/globaldb"
 	"github.com/compozy/compozy/internal/store/sessiondb"
@@ -1051,10 +1052,16 @@ func TestProjectConsentUpgrade(t *testing.T) {
 		}
 		state.hookBindings = newHookBindingSourceSyncer(h.store, codec, h.actor, discardLogger(),
 			state.triggerHookReconcile, func(context.Context) (hookBindingDeclarations, error) { return current, nil })
-		if err := state.ChangeProjectConsent(ctx, storepkg.DefaultProfileID, ws.ID, items[0], false); err != nil {
-			t.Fatal(err)
+		applyErr := errors.New("hook projection failed")
+		state.resourceReconcile = &fakeResourceReconcileDriver{waitErr: applyErr}
+		approve := func() error {
+			return state.ChangeProjectConsent(ctx, storepkg.DefaultProfileID, ws.ID, items[0], false)
 		}
-		if err := h.driver.RunBoot(ctx); err != nil {
+		if err := approve(); !errors.Is(err, settingspkg.ErrProjectHookPublication) || !errors.Is(err, applyErr) {
+			t.Fatalf("approve error = %v, want the publication warning and cause", err)
+		}
+		state.resourceReconcile = h.driver
+		if err := approve(); err != nil {
 			t.Fatal(err)
 		}
 		filter := hookspkg.CatalogFilter{

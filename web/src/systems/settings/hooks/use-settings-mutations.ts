@@ -56,6 +56,7 @@ import type {
 } from "../types";
 import {
   invalidateSettingsApplyRecords,
+  projectApprovalWarning,
   recordSettingsMutation,
 } from "./settings-mutation-helpers";
 
@@ -424,8 +425,11 @@ export function usePutSettingsHook() {
       putSettingsHook(name, body, filter ?? {}),
     onSuccess: result => {
       recordSettingsMutation(result);
-      if (result.warning_codes?.includes("project_declaration_approval_failed")) {
-        toast.warning(m.settings_forms_project_approval_failed({}, { locale }));
+      const warning = result.warning_codes
+        ?.map(code => projectApprovalWarning(code, locale))
+        .find(Boolean);
+      if (warning) {
+        toast.warning(warning);
       }
     },
     onSettled: () => invalidateHooks(queryClient),
