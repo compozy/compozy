@@ -1556,5 +1556,9 @@
     "Go execution trace or gzip-compressed pprof protobuf": "Trace de execução do Go ou protobuf do pprof compactado com gzip",
     "Invalid performance batch": "Lote de desempenho inválido",
     "Sign in required": "É necessário entrar na conta",
-    "profile_busy: CPU, trace or contention capture already active": "profile_busy. Já existe uma captura de CPU, trace ou contenção em andamento"
+    "profile_busy: CPU, trace or contention capture already active": "profile_busy. Já existe uma captura de CPU, trace ou contenção em andamento",
+    "Marked includes acknowledged sessions. Failures include attention_changed. Dry runs predict counts without writes.": "Marked inclui as sessões silenciadas. Failures inclui attention_changed. Uma simulação prevê as contagens sem gravar.",
+    "invalid_request or profile_selection_conflict": "invalid_request ou profile_selection_conflict",
+    "Workspace or session not found": "Workspace ou sessão não encontrado",
+    "attention_requires_action or attention_changed": "attention_requires_action ou attention_changed"
 }

@@ -595,7 +595,6 @@
     "List session linked work": "Listar trabalhos vinculados a uma sessão",
     "Link work to a session": "Vincular um trabalho a uma sessão",
     "Ask the forge again about one linked item": "Consultar novamente o serviço de hospedagem de código sobre um item vinculado",
-    "Mark a session's Needs you as seen until its next occurrence; a session waiting on an answer, a sign-in, or a stop is refused": "Marcar um aviso de atenção como visto até a próxima ocorrência. A operação recusa sessões que aguardam resposta, login ou parada.",
     "Read session MCP availability without discovery; redacted definition previews appear only for waiting approval and never for app tokens": "Ler a disponibilidade de MCP sem descoberta. A prévia com dados ocultos aparece apenas para aprovações pendentes e nunca para tokens de aplicativos.",
     "Retry discovery for one session MCP server without restarting the runtime": "Repetir a descoberta de um servidor MCP da sessão sem reiniciar o runtime",
     "List a session's monitors": "Listar os monitores de uma sessão",
@@ -758,5 +757,7 @@
     "Request access for a session": "Solicitar acesso para uma sessão",
     "Revoke access": "Revogar o acesso",
     "Start device registration": "Iniciar o registro de um dispositivo",
-    "Record a local batch of Web timings or desktop process samples": "Registrar um lote local de tempos da Web ou amostras de processos do desktop"
+    "Record a local batch of Web timings or desktop process samples": "Registrar um lote local de tempos da Web ou amostras de processos do desktop",
+    "Mark sessions as seen in one profile. Choose up to 500 session IDs, one family, one workspace or all workspaces.": "Marcar sessões de um perfil como vistas. Escolha até 500 IDs de sessão, uma família, um workspace ou todos os workspaces.",
+    "Mark the current occurrence as seen. Set acknowledge_blockers to silence pending requests without answering them.": "Marcar a ocorrência atual como vista. Use acknowledge_blockers para silenciar solicitações pendentes sem responder a elas."
 }

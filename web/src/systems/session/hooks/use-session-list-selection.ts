@@ -1,3 +1,4 @@
+import { useLocale } from "@compozy/i18n/react";
 import { useSelector, useStore } from "@xstate/store-react";
 
 import type { SessionListGroupSelection } from "../contexts/session-list-group-selection-context-value";
@@ -40,6 +41,7 @@ export function useSessionListSelection(input: {
   layout?: SessionListLayout;
   sessionActions: SessionLifecycleActionHandlers;
 }) {
+  const locale = useLocale();
   const rows = useStore(sessionListGroupRowsLogic);
   // The rail's loaded subagent rows and their verbs: delegated subagents join the selection.
   const subagentRegistry = useStore(subagentSelectionRegistryLogic);
@@ -56,7 +58,7 @@ export function useSessionListSelection(input: {
       ? grouped.visibleOrder
       : threadVisibleOrder(input.visibleThreads, input.collapsedThreads);
   const topOrder = threadVisibleOrder(
-    buildSessionListThreads(priority, ""),
+    buildSessionListThreads(priority, "", undefined, locale),
     input.collapsedThreads
   );
   const bulk = useSessionListBulkSelection({
