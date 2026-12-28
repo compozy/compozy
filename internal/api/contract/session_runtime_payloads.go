@@ -169,9 +169,11 @@ type SessionPayload struct {
 	Attention  string           `json:"attention,omitempty"`
 	// AttentionDismissible reports a Needs you the operator can mark as seen; it is
 	// false while the session waits on an answer, a sign-in, or a stop.
-	AttentionDismissible bool  `json:"attention_dismissible,omitzero"`
-	Verified             *bool `json:"verified,omitzero"`
-	Escalated            *bool `json:"escalated,omitzero"`
+	AttentionDismissible     bool  `json:"attention_dismissible,omitzero"`
+	AttentionAcknowledgeable bool  `json:"attention_acknowledgeable,omitzero"`
+	AttentionAcknowledged    bool  `json:"attention_acknowledged,omitzero"`
+	Verified                 *bool `json:"verified,omitzero"`
+	Escalated                *bool `json:"escalated,omitzero"`
 	// StopDetail is the session-level stop context paired with StopReason.
 	StopDetail        string                       `json:"stop_detail,omitempty"`
 	Failure           *SessionFailurePayload       `json:"failure,omitzero"`

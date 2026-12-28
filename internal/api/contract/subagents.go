@@ -33,21 +33,23 @@ type SubagentUsagePayload struct {
 }
 
 type SubagentPayload struct {
-	Isolation            string                   `json:"isolation"`
-	Worktree             *SubagentWorktreePayload `json:"worktree,omitempty"`
-	SubagentID           string                   `json:"subagent_id"`
-	WorkspaceID          string                   `json:"workspace_id"`
-	ParentSessionID      string                   `json:"parent_session_id"`
-	ParentTurnID         string                   `json:"parent_turn_id"`
-	ArchivedAt           *time.Time               `json:"archived_at"`
-	AttentionDismissible bool                     `json:"attention_dismissible,omitzero"`
-	ChildSessionID       *string                  `json:"child_session_id"`
-	Origin               string                   `json:"origin"`
-	ProviderToolCallID   *string                  `json:"provider_tool_call_id"`
-	Title                string                   `json:"title"`
-	Role                 string                   `json:"role"`
-	Status               string                   `json:"status"`
-	WorkState            string                   `json:"work_state"`
+	Isolation                string                   `json:"isolation"`
+	Worktree                 *SubagentWorktreePayload `json:"worktree,omitempty"`
+	SubagentID               string                   `json:"subagent_id"`
+	WorkspaceID              string                   `json:"workspace_id"`
+	ParentSessionID          string                   `json:"parent_session_id"`
+	ParentTurnID             string                   `json:"parent_turn_id"`
+	ArchivedAt               *time.Time               `json:"archived_at"`
+	AttentionDismissible     bool                     `json:"attention_dismissible,omitzero"`
+	AttentionAcknowledgeable bool                     `json:"attention_acknowledgeable,omitzero"`
+	AttentionAcknowledged    bool                     `json:"attention_acknowledged,omitzero"`
+	ChildSessionID           *string                  `json:"child_session_id"`
+	Origin                   string                   `json:"origin"`
+	ProviderToolCallID       *string                  `json:"provider_tool_call_id"`
+	Title                    string                   `json:"title"`
+	Role                     string                   `json:"role"`
+	Status                   string                   `json:"status"`
+	WorkState                string                   `json:"work_state"`
 	// ChildActivity is the delegated child session's liveness (working, idle,
 	// stopped), independent of the delegation's terminal status. Omitted for
 	// provider-native rows and rows recorded before the field existed.

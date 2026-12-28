@@ -12203,6 +12203,38 @@ export type SessionMCP = {
   usable: number;
 };
 
+export type SessionMarkSeenBatchRequest = {
+  acknowledge_blockers?: boolean;
+  all_workspaces?: boolean;
+  dry_run?: boolean;
+  root_session_id?: string;
+  session_ids?: Array<string>;
+  workspace_id?: string;
+};
+
+export type SessionMarkSeenBatchResponse = {
+  acknowledged: number;
+  dry_run: boolean;
+  failures: Array<SessionMarkSeenFailure>;
+  marked: number;
+  matched: number;
+  skip_counts: {
+    [key: string]: number;
+  };
+  skipped: number;
+  unchanged: number;
+};
+
+export type SessionMarkSeenFailure = {
+  code: string;
+  error: string;
+  session_id: string;
+};
+
+export type SessionMarkSeenRequest = {
+  acknowledge_blockers?: boolean;
+};
+
 export type SessionMonitorPayload = {
   branch?: string;
   created_at: string;
@@ -12266,6 +12298,8 @@ export type SessionPayload = {
   attachable: boolean;
   attached_to?: string;
   attention?: string;
+  attention_acknowledgeable?: boolean;
+  attention_acknowledged?: boolean;
   attention_changed_at?: string | null;
   attention_dismissible?: boolean;
   available_commands: Array<ACPAvailableCommandPayload>;
@@ -15261,6 +15295,8 @@ export type SubagentListPayload = {
 
 export type SubagentPayload = {
   archived_at: string | null;
+  attention_acknowledgeable?: boolean;
+  attention_acknowledged?: boolean;
   attention_dismissible?: boolean;
   child_activity?: "working" | "idle" | "stopped";
   child_session_id: string | null;
@@ -38986,6 +39022,55 @@ export type StopSessionHistoryCleanupResponses = {
 export type StopSessionHistoryCleanupResponse =
   StopSessionHistoryCleanupResponses[keyof StopSessionHistoryCleanupResponses];
 
+export type MarkSessionsSeenData = {
+  /**
+   * JSON request body
+   */
+  body: SessionMarkSeenBatchRequest;
+  path?: never;
+  query?: {
+    /**
+     * Act as this profile by name
+     */
+    profile?: string;
+  };
+  url: "/api/sessions/mark-seen";
+};
+
+export type MarkSessionsSeenErrors = {
+  /**
+   * invalid_request or profile_selection_conflict
+   */
+  400: ErrorPayload;
+  /**
+   * Agent identity is denied
+   */
+  403: ErrorPayload;
+  /**
+   * Workspace or session not found
+   */
+  404: ErrorPayload;
+  /**
+   * Internal server error
+   */
+  500: ErrorPayload;
+  /**
+   * Service unavailable - dependent service missing
+   */
+  503: ErrorPayload;
+};
+
+export type MarkSessionsSeenError = MarkSessionsSeenErrors[keyof MarkSessionsSeenErrors];
+
+export type MarkSessionsSeenResponses = {
+  /**
+   * Marked includes acknowledged sessions. Failures include attention_changed. Dry runs predict counts without writes.
+   */
+  200: SessionMarkSeenBatchResponse;
+};
+
+export type MarkSessionsSeenResponse = MarkSessionsSeenResponses[keyof MarkSessionsSeenResponses];
+
 export type SearchSessionsData = {
   body?: never;
   path?: never;
@@ -56708,7 +56793,10 @@ export type RefreshSessionWorkLinkResponse =
   RefreshSessionWorkLinkResponses[keyof RefreshSessionWorkLinkResponses];
 
 export type MarkSessionSeenData = {
-  body?: never;
+  /**
+   * JSON request body
+   */
+  body?: SessionMarkSeenRequest;
   path: {
     /**
      * Workspace id
@@ -56738,7 +56826,7 @@ export type MarkSessionSeenErrors = {
    */
   404: ErrorPayload;
   /**
-   * The session still waits on an answer, a sign-in, or a stop, or a newer occurrence replaced the one checked
+   * attention_requires_action or attention_changed
    */
   409: ErrorPayload;
   /**

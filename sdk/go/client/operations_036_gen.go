@@ -368,8 +368,8 @@ type MarkSessionSeenParams struct {
 	Profile     *string `url:"profile"`
 }
 
-// MarkSessionSeen Mark a session's Needs you as seen until its next occurrence; a session waiting on an answer, a sign-in, or a stop is refused
-func (c *Client) MarkSessionSeen(ctx context.Context, params MarkSessionSeenParams) (*SessionResponse, error) {
+// MarkSessionSeen Mark the current occurrence as seen. Set acknowledge_blockers to silence pending requests without answering them.
+func (c *Client) MarkSessionSeen(ctx context.Context, params MarkSessionSeenParams, body SessionMarkSeenRequest) (*SessionResponse, error) {
 	path := "/api/workspaces/{workspace_id}/sessions/{session_id}/mark-seen"
 	path = strings.ReplaceAll(path, "{workspace_id}", url.PathEscape(params.WorkspaceID))
 	path = strings.ReplaceAll(path, "{session_id}", url.PathEscape(params.SessionID))
@@ -381,7 +381,29 @@ func (c *Client) MarkSessionSeen(ctx context.Context, params MarkSessionSeenPara
 		path += "?" + query.Encode()
 	}
 	var out SessionResponse
-	if err := c.doContent(ctx, "POST", path, nil, nil, &out, "", ""); err != nil {
+	if err := c.doContent(ctx, "POST", path, nil, body, &out, "", ""); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+// MarkSessionsSeenParams carries the path, query, and header parameters.
+type MarkSessionsSeenParams struct {
+	Profile *string `url:"profile"`
+}
+
+// MarkSessionsSeen Mark sessions as seen in one profile. Choose up to 500 session IDs, one family, one workspace or all workspaces.
+func (c *Client) MarkSessionsSeen(ctx context.Context, params MarkSessionsSeenParams, body SessionMarkSeenBatchRequest) (*SessionMarkSeenBatchResponse, error) {
+	path := "/api/sessions/mark-seen"
+	query := url.Values{}
+	if params.Profile != nil {
+		query.Set("profile", *params.Profile)
+	}
+	if len(query) > 0 {
+		path += "?" + query.Encode()
+	}
+	var out SessionMarkSeenBatchResponse
+	if err := c.doContent(ctx, "POST", path, nil, body, &out, "", ""); err != nil {
 		return nil, err
 	}
 	return &out, nil
@@ -411,37 +433,4 @@ type MintTerminalAttachTicketParams struct {
 	XCompozyClientToken     *string `url:"X-Compozy-Client-Token"`
 	XCompozyClientWorkspace *string `url:"X-Compozy-Client-Workspace"`
 	Profile                 *string `url:"profile"`
-}
-
-// MintTerminalAttachTicket Mint a single-use terminal attach ticket
-func (c *Client) MintTerminalAttachTicket(ctx context.Context, params MintTerminalAttachTicketParams, body TerminalAttachTicketRequest) (*TerminalAttachTicketResponse, error) {
-	path := "/api/workspaces/{workspace_id}/terminals/{id}/attach-ticket"
-	path = strings.ReplaceAll(path, "{workspace_id}", url.PathEscape(params.WorkspaceID))
-	path = strings.ReplaceAll(path, "{id}", url.PathEscape(params.ID))
-	headers := http.Header{}
-	if params.XCompozyClientToken != nil {
-		headers.Set("X-Compozy-Client-Token", *params.XCompozyClientToken)
-	}
-	if params.XCompozyClientWorkspace != nil {
-		headers.Set("X-Compozy-Client-Workspace", *params.XCompozyClientWorkspace)
-	}
-	query := url.Values{}
-	if params.Profile != nil {
-		query.Set("profile", *params.Profile)
-	}
-	if len(query) > 0 {
-		path += "?" + query.Encode()
-	}
-	var out TerminalAttachTicketResponse
-	if err := c.doContent(ctx, "POST", path, headers, body, &out, "", ""); err != nil {
-		return nil, err
-	}
-	return &out, nil
-}
-
-// MoveSessionParams carries the path, query, and header parameters.
-type MoveSessionParams struct {
-	WorkspaceID string  `url:"workspace_id"`
-	SessionID   string  `url:"session_id"`
-	Profile     *string `url:"profile"`
 }

@@ -107,6 +107,40 @@ type SessionLinkedWorkSummary struct {
 	Lead         *SessionLinkedWorkItem `json:"lead,omitempty"`
 }
 
+// SessionMarkSeenBatchRequest is a daemon API value.
+type SessionMarkSeenBatchRequest struct {
+	SessionIDs          []string `json:"session_ids,omitempty"`
+	RootSessionID       string   `json:"root_session_id,omitempty"`
+	WorkspaceID         string   `json:"workspace_id,omitempty"`
+	AllWorkspaces       bool     `json:"all_workspaces,omitempty"`
+	AcknowledgeBlockers bool     `json:"acknowledge_blockers,omitempty"`
+	DryRun              bool     `json:"dry_run,omitempty"`
+}
+
+// SessionMarkSeenBatchResponse is a daemon API value.
+type SessionMarkSeenBatchResponse struct {
+	DryRun       bool                     `json:"dry_run"`
+	Matched      int                      `json:"matched"`
+	Marked       int                      `json:"marked"`
+	Acknowledged int                      `json:"acknowledged"`
+	Unchanged    int                      `json:"unchanged"`
+	Skipped      int                      `json:"skipped"`
+	SkipCounts   map[string]int           `json:"skip_counts"`
+	Failures     []SessionMarkSeenFailure `json:"failures"`
+}
+
+// SessionMarkSeenFailure is a daemon API value.
+type SessionMarkSeenFailure struct {
+	SessionID string `json:"session_id"`
+	Code      string `json:"code"`
+	Error     string `json:"error"`
+}
+
+// SessionMarkSeenRequest is a daemon API value.
+type SessionMarkSeenRequest struct {
+	AcknowledgeBlockers bool `json:"acknowledge_blockers,omitempty"`
+}
+
 // SessionMentionKind is a daemon API value.
 type SessionMentionKind string
 
@@ -307,6 +341,8 @@ type SessionPayload struct {
 	StopCause                   string                           `json:"stop_cause,omitempty"`
 	Attention                   string                           `json:"attention,omitempty"`
 	AttentionDismissible        bool                             `json:"attention_dismissible,omitzero"`
+	AttentionAcknowledgeable    bool                             `json:"attention_acknowledgeable,omitzero"`
+	AttentionAcknowledged       bool                             `json:"attention_acknowledged,omitzero"`
 	Verified                    *bool                            `json:"verified,omitzero"`
 	Escalated                   *bool                            `json:"escalated,omitzero"`
 	StopDetail                  string                           `json:"stop_detail,omitempty"`
@@ -409,36 +445,4 @@ type SessionProcessSummaryPayload struct {
 type SessionProcessTarget struct {
 	PID       int       `json:"pid"`
 	StartedAt time.Time `json:"started_at"`
-}
-
-// SessionProcessTreePayload is a daemon API value.
-type SessionProcessTreePayload struct {
-	ID       string                 `json:"id"`
-	Kind     SessionProcessKind     `json:"kind"`
-	Root     SessionProcessTarget   `json:"root"`
-	Lead     SessionProcessTarget   `json:"lead"`
-	Wrappers []SessionProcessTarget `json:"wrappers"`
-	Members  []SessionProcessTarget `json:"members"`
-	Ports    []int                  `json:"ports"`
-}
-
-// SessionProcessesResponse is a daemon API value.
-type SessionProcessesResponse struct {
-	Supported bool                        `json:"supported"`
-	ScannedAt time.Time                   `json:"scanned_at"`
-	Items     []SessionProcessPayload     `json:"items"`
-	Trees     []SessionProcessTreePayload `json:"trees,omitempty"`
-}
-
-// SessionProfileFacetsPayload is a daemon API value.
-type SessionProfileFacetsPayload struct {
-	ProfileID string                      `json:"profile_id"`
-	Facets    SessionCatalogFacetsPayload `json:"facets"`
-}
-
-// SessionPromptCancelResponse is a daemon API value.
-type SessionPromptCancelResponse struct {
-	SessionID string `json:"session_id"`
-	Outcome   string `json:"outcome"`
-	TurnID    string `json:"turn_id,omitempty"`
 }

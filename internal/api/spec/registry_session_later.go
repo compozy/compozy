@@ -27,14 +27,15 @@ func resumeSessionFromLaterOperationSpec() OperationSpec {
 
 func markSessionSeenOperationSpec() OperationSpec {
 	return OperationSpec{
-		Method:      httpMethodPost,
-		Path:        "/api/workspaces/{workspace_id}/sessions/{session_id}/mark-seen",
-		AppAccess:   AppAccessAllowed,
-		OperationID: "markSessionSeen",
-		Summary: "Mark a session's Needs you as seen until its next occurrence; a session " +
-			"waiting on an answer, a sign-in, or a stop is refused",
-		Tags:       []string{specSessionsKey},
-		Transports: []Transport{TransportHTTP, TransportUDS},
+		Method:              httpMethodPost,
+		Path:                "/api/workspaces/{workspace_id}/sessions/{session_id}/mark-seen",
+		AppAccess:           AppAccessAllowed,
+		OperationID:         "markSessionSeen",
+		Summary:             "Mark the current occurrence as seen. Set acknowledge_blockers to silence pending requests without answering them.",
+		RequestBody:         contract.SessionMarkSeenRequest{},
+		RequestBodyOptional: true,
+		Tags:                []string{specSessionsKey},
+		Transports:          []Transport{TransportHTTP, TransportUDS},
 		Parameters: withProfileSelector(
 			pathParam("workspace_id", "Workspace id"),
 			pathParam("session_id", "Session id"),
@@ -48,10 +49,9 @@ func markSessionSeenOperationSpec() OperationSpec {
 			},
 			{Status: 404, Description: specSessionNotFoundDescription, Body: contract.ErrorPayload{}},
 			{
-				Status: 409,
-				Description: "The session still waits on an answer, a sign-in, or a stop, " +
-					"or a newer occurrence replaced the one checked",
-				Body: contract.ErrorPayload{},
+				Status:      409,
+				Description: "attention_requires_action or attention_changed",
+				Body:        contract.ErrorPayload{},
 			},
 			{
 				Status:      503,
@@ -95,6 +95,24 @@ func sessionLaterOperationSpec(
 				Description: specServiceUnavailableDependentServiceMissingDescription,
 				Body:        contract.ErrorPayload{},
 			},
+			{Status: 500, Description: specInternalServerErrorDescription, Body: contract.ErrorPayload{}},
+		},
+	}
+}
+
+func markSessionsSeenOperationSpec() OperationSpec {
+	return OperationSpec{
+		Method: httpMethodPost, Path: "/api/sessions/mark-seen", AppAccess: AppAccessDenied,
+		OperationID: "markSessionsSeen",
+		Summary:     "Mark sessions as seen in one profile. Choose up to 500 session IDs, one family, one workspace or all workspaces.",
+		Tags:        []string{specSessionsKey}, Transports: []Transport{TransportHTTP, TransportUDS},
+		Parameters: withProfileSelector(), RequestBody: contract.SessionMarkSeenBatchRequest{},
+		Responses: []ResponseSpec{
+			{Status: 200, Description: "Marked includes acknowledged sessions. Failures include attention_changed. Dry runs predict counts without writes.", Body: contract.SessionMarkSeenBatchResponse{}},
+			{Status: 400, Description: "invalid_request or profile_selection_conflict", Body: contract.ErrorPayload{}},
+			{Status: 403, Description: agentIdentityDeniedDescription, Body: contract.ErrorPayload{}},
+			{Status: 404, Description: "Workspace or session not found", Body: contract.ErrorPayload{}},
+			{Status: 503, Description: specServiceUnavailableDependentServiceMissingDescription, Body: contract.ErrorPayload{}},
 			{Status: 500, Description: specInternalServerErrorDescription, Body: contract.ErrorPayload{}},
 		},
 	}

@@ -154,9 +154,10 @@ type Info struct {
 	// LaterReturnedAt marks a session brought back from Later until the operator sees or resumes it.
 	LaterReturnedAt *time.Time
 	// FailureSeenAt marks a stopped session's failure the operator marked as seen.
-	FailureSeenAt *time.Time
-	CreatedAt     time.Time
-	UpdatedAt     time.Time
+	FailureSeenAt         *time.Time
+	AttentionAcknowledged bool
+	CreatedAt             time.Time
+	UpdatedAt             time.Time
 }
 
 // Session is the in-memory runtime representation of one active or stopping session.

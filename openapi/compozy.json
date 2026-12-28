@@ -44838,6 +44838,104 @@
         ],
         "type": "object"
       },
+      "SessionMarkSeenBatchRequest": {
+        "properties": {
+          "acknowledge_blockers": {
+            "type": "boolean"
+          },
+          "all_workspaces": {
+            "type": "boolean"
+          },
+          "dry_run": {
+            "type": "boolean"
+          },
+          "root_session_id": {
+            "type": "string"
+          },
+          "session_ids": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "workspace_id": {
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
+      "SessionMarkSeenBatchResponse": {
+        "properties": {
+          "acknowledged": {
+            "type": "integer"
+          },
+          "dry_run": {
+            "type": "boolean"
+          },
+          "failures": {
+            "items": {
+              "$ref": "#/components/schemas/SessionMarkSeenFailure"
+            },
+            "type": "array"
+          },
+          "marked": {
+            "type": "integer"
+          },
+          "matched": {
+            "type": "integer"
+          },
+          "skip_counts": {
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "type": "object"
+          },
+          "skipped": {
+            "type": "integer"
+          },
+          "unchanged": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "acknowledged",
+          "dry_run",
+          "failures",
+          "marked",
+          "matched",
+          "skip_counts",
+          "skipped",
+          "unchanged"
+        ],
+        "type": "object"
+      },
+      "SessionMarkSeenFailure": {
+        "properties": {
+          "code": {
+            "type": "string"
+          },
+          "error": {
+            "type": "string"
+          },
+          "session_id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "code",
+          "error",
+          "session_id"
+        ],
+        "type": "object"
+      },
+      "SessionMarkSeenRequest": {
+        "properties": {
+          "acknowledge_blockers": {
+            "type": "boolean"
+          }
+        },
+        "type": "object"
+      },
       "SessionMonitorPayload": {
         "properties": {
           "branch": {
@@ -45076,6 +45174,12 @@
           },
           "attention": {
             "type": "string"
+          },
+          "attention_acknowledgeable": {
+            "type": "boolean"
+          },
+          "attention_acknowledged": {
+            "type": "boolean"
           },
           "attention_changed_at": {
             "format": "date-time",
@@ -55538,6 +55642,12 @@
             "format": "date-time",
             "nullable": true,
             "type": "string"
+          },
+          "attention_acknowledgeable": {
+            "type": "boolean"
+          },
+          "attention_acknowledged": {
+            "type": "boolean"
           },
           "attention_dismissible": {
             "type": "boolean"
@@ -107908,6 +108018,103 @@
         ]
       }
     },
+    "/api/sessions/mark-seen": {
+      "post": {
+        "operationId": "markSessionsSeen",
+        "parameters": [
+          {
+            "description": "Act as this profile by name",
+            "in": "query",
+            "name": "profile",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SessionMarkSeenBatchRequest"
+              }
+            }
+          },
+          "description": "JSON request body",
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SessionMarkSeenBatchResponse"
+                }
+              }
+            },
+            "description": "Marked includes acknowledged sessions. Failures include attention_changed. Dry runs predict counts without writes."
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "invalid_request or profile_selection_conflict"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Agent identity is denied"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Workspace or session not found"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Internal server error"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Service unavailable - dependent service missing"
+          }
+        },
+        "summary": "Mark sessions as seen in one profile. Choose up to 500 session IDs, one family, one workspace or all workspaces.",
+        "tags": [
+          "sessions"
+        ],
+        "x-compozy-app-access": "denied",
+        "x-compozy-transports": [
+          "http",
+          "uds"
+        ]
+      }
+    },
     "/api/sessions/search": {
       "get": {
         "operationId": "searchSessions",
@@ -143104,6 +143311,16 @@
             }
           }
         ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SessionMarkSeenRequest"
+              }
+            }
+          },
+          "description": "JSON request body"
+        },
         "responses": {
           "200": {
             "content": {
@@ -143143,7 +143360,7 @@
                 }
               }
             },
-            "description": "The session still waits on an answer, a sign-in, or a stop, or a newer occurrence replaced the one checked"
+            "description": "attention_requires_action or attention_changed"
           },
           "500": {
             "content": {
@@ -143166,7 +143383,7 @@
             "description": "Service unavailable - dependent service missing"
           }
         },
-        "summary": "Mark a session's Needs you as seen until its next occurrence; a session waiting on an answer, a sign-in, or a stop is refused",
+        "summary": "Mark the current occurrence as seen. Set acknowledge_blockers to silence pending requests without answering them.",
         "tags": [
           "sessions"
         ],

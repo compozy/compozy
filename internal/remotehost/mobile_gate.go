@@ -100,7 +100,10 @@ var mobileSessionOperations = []MobileOperation{
 	}},
 	{Method: http.MethodPost, Route: mobileSessionPath + "/prompt/cancel", Fields: []string{}},
 	{Method: http.MethodPost, Route: mobileSessionPath + "/stop", Fields: []string{fieldProcesses, "wait"}},
-	{Method: http.MethodPost, Route: mobileSessionPath + "/mark-seen", Fields: []string{}},
+	{Method: http.MethodPost, Route: mobileSessionPath + "/mark-seen", Fields: []string{"acknowledge_blockers"}},
+	{Method: http.MethodPost, Route: "/api/sessions/mark-seen", Fields: []string{
+		"session_ids", "root_session_id", "workspace_id", "all_workspaces", "acknowledge_blockers", "dry_run",
+	}},
 	{Method: http.MethodGet, Route: mobileSessionPath + "/prompt/queue"},
 	// Attach (Decision D8): images only, no delete.
 	{Method: http.MethodPost, Route: mobileSessionPath + "/attachments", Fields: []string{"file"}, Upload: true},

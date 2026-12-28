@@ -136,9 +136,11 @@ func annotatedSessionSummary(info *session.Info) extensioncontract.AnnotatedSess
 		Activity: activity,
 		CreatedByExtension: info.InitiatorKind == string(workspaceaccess.ActorExtension) &&
 			info.InitiatorID == info.Annotation.Namespace,
-		ParentSessionID:   store.NormalizeSessionLineage(info.ID, info.Lineage).ParentSessionID,
-		WorktreeID:        info.WorktreeID,
-		LastProviderError: providerError,
+		ParentSessionID:       store.NormalizeSessionLineage(info.ID, info.Lineage).ParentSessionID,
+		WorktreeID:            info.WorktreeID,
+		LastProviderError:     providerError,
+		AttentionSeen:         info.FailureSeenAt != nil || info.AttentionAcknowledged,
+		AttentionAcknowledged: info.AttentionAcknowledged,
 		Pending: extensioncontract.SessionAnnotationPending{
 			Questions: info.PendingClarifyCount, Approvals: info.PendingPermissionCount,
 		},
