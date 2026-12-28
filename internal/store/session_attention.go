@@ -451,8 +451,9 @@ var ErrSessionAttentionChanged = errors.New("store: session attention changed")
 
 // AttentionTarget captures the ownership and occurrence of a batch member.
 type AttentionTarget struct {
-	ID, WorkspaceID, ProfileID, ParentID string
-	AttentionRevision, BlockerRevision   int64
+	ID, WorkspaceID, ProfileID         string
+	AttentionRevision, BlockerRevision int64
+	SupervisionCutoff                  uint64
 }
 
 // SessionAttentionFence identifies the failure, turn and blocker revisions the caller saw.

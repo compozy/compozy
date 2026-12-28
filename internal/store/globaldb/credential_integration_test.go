@@ -65,6 +65,19 @@ func TestCredentialStore(t *testing.T) {
 		if rows, err := db.CredentialPushes(ctx, window); err != nil || len(rows) != 0 {
 			t.Fatalf("unexpected reminder: %+v, %v", rows, err)
 		}
+		if err := db.CredentialTransaction(ctx, time.Now, func(tx credential.Transaction, at time.Time) error {
+			return tx.Insert(credentialRow(ws, id, "second", at))
+		}); err != nil {
+			t.Fatal(err)
+		}
+		current, err := db.GetSessionAttention(ctx, id)
+		if err != nil || current.PendingCredentialCount != 2 || current.Acknowledged() {
+			t.Fatalf("both requests must remain answerable: %+v, %v", current, err)
+		}
+		rows, err := db.CredentialPushes(ctx, window)
+		if err != nil || len(rows) != 1 || rows[0].RequestID != "second" || rows[0].ReminderAt.IsZero() {
+			t.Fatalf("only the second request should get a reminder: %+v, %v", rows, err)
+		}
 	})
 	t.Run("Should expire an unacknowledged withdrawal only after 72 hours without a relay", func(t *testing.T) {
 		t.Parallel()

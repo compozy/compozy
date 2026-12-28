@@ -43,18 +43,48 @@ func instanceSeenCutoff(instances *AgentInstanceAPI) time.Time {
 
 func markSessionOccurrenceAt(ctx context.Context, manager SessionAttentionSeenManager, instances *AgentInstanceAPI,
 	id string, opts session.AttentionSeenOptions, cutoff time.Time) (*session.Info, error) {
+	var main *store.SessionInstanceSignal
+	if instances != nil && instances.Store != nil {
+		opts.CheckMain = func(info *session.Info) error {
+			var err error
+			main, err = mainAttentionSignal(ctx, instances, info, cutoff, opts.AcknowledgeBlockers)
+			return err
+		}
+	}
 	var info *session.Info
 	var err error
 	if extended, ok := manager.(sessionOccurrenceManager); ok {
 		info, err = extended.MarkAttentionSeenWithOptions(ctx, id, opts)
 	} else if !opts.AcknowledgeBlockers && !opts.DryRun && opts.Expected == nil {
 		info, err = manager.MarkAttentionSeen(ctx, id)
+		if err == nil && info != nil && info.InstanceID != "" && opts.CheckMain != nil {
+			err = opts.CheckMain(info)
+		}
 	} else {
 		return nil, session.ErrAttentionSeenUnavailable
 	}
-	if err != nil || info == nil || info.InstanceID == "" || instances == nil || instances.Store == nil {
+	if err != nil || main == nil {
 		return info, err
 	}
+	if !opts.DryRun {
+		if _, err := instances.markSeen(ctx, main.InstanceID, cutoff, true); err != nil {
+			return nil, err
+		}
+	}
+	if opts.Result != nil {
+		opts.Result.Marked = true
+		opts.Result.Acknowledged = opts.Result.Acknowledged || main.InteractionKind != ""
+	}
+	return info, nil
+}
+
+func mainAttentionSignal(
+	ctx context.Context,
+	instances *AgentInstanceAPI,
+	info *session.Info,
+	cutoff time.Time,
+	acknowledge bool,
+) (*store.SessionInstanceSignal, error) {
 	projections, err := instances.readCatalog(ctx, []string{info.InstanceID}, false)
 	if err != nil {
 		return nil, err
@@ -70,16 +100,15 @@ func markSessionOccurrenceAt(ctx context.Context, manager SessionAttentionSeenMa
 		if row.Signal.ReportAt != nil && row.Signal.ReportAt.After(cutoff) {
 			return nil, session.ErrAttentionChanged
 		}
-		if !opts.DryRun {
-			if _, err := instances.markSeen(ctx, info.InstanceID, cutoff, true); err != nil {
-				return nil, err
+		if !acknowledge {
+			blocker := session.AttentionBlockerForInfo(&session.Info{CatalogInstance: &row.Signal})
+			if blocker != session.AttentionBlockerNone {
+				return nil, &session.AttentionRequiresActionError{SessionID: info.ID, Blocker: blocker}
 			}
 		}
-		if opts.Result != nil {
-			opts.Result.Marked = true
-		}
+		return &row.Signal, nil
 	}
-	return info, nil
+	return nil, nil
 }
 
 // ValidateMarkSeenScope normalizes selectors before authorization and execution.

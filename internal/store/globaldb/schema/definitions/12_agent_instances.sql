@@ -307,6 +307,27 @@ CREATE TABLE agent_instance_proposal_dispositions (
 CREATE INDEX idx_agent_instance_proposal_dispositions_active
     ON agent_instance_proposal_dispositions(instance_id, state, snoozed_until);
 
+-- A snoozed proposal returns as a new occurrence even after the expiry worker deletes its disposition.
+CREATE TABLE agent_instance_proposal_seen (
+    report_id TEXT NOT NULL REFERENCES agent_instance_reports(id) ON DELETE CASCADE,
+    proposal_index INTEGER NOT NULL CHECK (proposal_index >= 0),
+    PRIMARY KEY (report_id, proposal_index)
+);
+
+CREATE TRIGGER proposal_snooze_resets_seen
+AFTER INSERT ON agent_instance_proposal_dispositions
+WHEN NEW.state = 'snoozed'
+BEGIN
+ DELETE FROM agent_instance_proposal_seen WHERE report_id = NEW.report_id AND proposal_index = NEW.proposal_index;
+END;
+
+CREATE TRIGGER proposal_resnooze_resets_seen
+AFTER UPDATE OF snoozed_until ON agent_instance_proposal_dispositions
+WHEN NEW.state = 'snoozed'
+BEGIN
+ DELETE FROM agent_instance_proposal_seen WHERE report_id = NEW.report_id AND proposal_index = NEW.proposal_index;
+END;
+
 CREATE TABLE agent_instance_check_previews (
     occurrence_id TEXT PRIMARY KEY,
     instance_id TEXT NOT NULL REFERENCES agent_instances(id) ON DELETE CASCADE,

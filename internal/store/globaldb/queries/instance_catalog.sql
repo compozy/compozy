@@ -14,19 +14,22 @@ SELECT i.id, i.profile_id, i.workspace_id, i.agent_name,
  CAST(CASE WHEN i.archived_at IS NOT NULL THEN 'archived' ELSE i.state END AS TEXT) AS state, i.pause_reason, i.checks_enabled,
  CAST(COALESCE(i.main_session_id, '') AS TEXT) AS main_id,
  CAST(COALESCE(w.occurrence_id, '') <> '' AS INTEGER) AS checking,
- CAST(EXISTS (
-  SELECT 1 FROM lineage l JOIN session_pending_interactions p ON p.session_id = l.session_id
+ CAST(COALESCE((
+  SELECT p.kind FROM lineage l JOIN session_pending_interactions p ON p.session_id = l.session_id
   JOIN sessions owner ON owner.id = l.session_id AND owner.blocker_ack_revision < owner.blocker_revision
   WHERE l.instance_id = i.id AND p.created_at > COALESCE(main_seen.last_seen_at, '') AND p.status IN ('pending','orphaned')
- ) OR EXISTS (
+  ORDER BY p.kind DESC LIMIT 1
+ ), CASE WHEN EXISTS (
   SELECT 1 FROM lineage l JOIN sessions s ON s.id = l.session_id
   WHERE l.instance_id = i.id AND s.pending_credential_count > 0 AND s.blocker_ack_revision < s.blocker_revision
   AND (main_seen.last_seen_at IS NULL OR s.attention_changed_at > main_seen.last_seen_at)
- ) AS INTEGER) AS interaction,
+ ) THEN 'credential' ELSE '' END) AS TEXT) AS interaction_kind,
  CAST(main_seen.last_seen_at IS NULL OR
  EXISTS (
   SELECT 1 FROM agent_instance_reports r JOIN json_each(r.payload, '$.proposals') proposal
-  WHERE r.created_at > main_seen.last_seen_at AND r.instance_id = i.id AND r.kind = 'proposal' AND r.picks_tracked = 1
+  WHERE NOT EXISTS (SELECT 1 FROM agent_instance_proposal_seen receipt
+    WHERE receipt.report_id = r.id AND receipt.proposal_index = proposal.key)
+   AND r.instance_id = i.id AND r.kind = 'proposal' AND r.picks_tracked = 1
    AND r.source_key NOT LIKE 'skill_review:%' AND json_type(r.payload, '$.proposals') = 'array'
    AND NOT EXISTS (SELECT 1 FROM agent_instance_proposal_picks pick
     WHERE pick.report_id = r.id AND pick.proposal_index = proposal.key)

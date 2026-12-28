@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"slices"
+	"sync/atomic"
 	"time"
 
 	"github.com/compozy/compozy/internal/events"
@@ -15,11 +16,37 @@ import (
 
 var errSupervisionActivityResumed = errors.New("session: activity resumed before inactivity stop")
 
-func (s *Session) installSupervisionLocked(state *SupervisionState) {
+// The counter and supervision receipts both live for the lifetime of the daemon.
+// A batch can capture a cutoff before the store selects its first row.
+var supervisionOccurrence atomic.Uint64
+
+func supervisionAlerts(state *SupervisionState) []SignalSourceState {
+	var alerts []SignalSourceState
+	if state != nil {
+		// Inspect sorts the sources by kind, reference and state.
+		for _, source := range state.Sources {
+			switch source.State {
+			case signalSourceUnknown, signalSourceAttention, "stale":
+				alerts = append(alerts, source)
+			}
+		}
+	}
+	return alerts
+}
+
+func (s *Session) installSupervisionLocked(state *SupervisionState) []SignalSourceState {
 	previous := s.supervisionState
-	state.acknowledged = previous != nil && previous.acknowledged && slices.Equal(previous.Sources, state.Sources) &&
-		supervisionNeedsAttention(state)
+	alerts := supervisionAlerts(state)
+	if len(alerts) == 0 {
+		s.supervisionReportedSources = nil
+	} else if previous != nil && previous.generation != 0 && slices.Equal(supervisionAlerts(previous), alerts) {
+		state.generation = previous.generation
+		state.acknowledged = previous.acknowledged
+	} else {
+		state.generation = supervisionOccurrence.Add(1)
+	}
 	s.supervisionState = state
+	return alerts
 }
 
 // Supervise inspects live sessions; the daemon owns its joined periodic cadence.
@@ -88,13 +115,9 @@ func (m *Manager) superviseSession(ctx context.Context, target *Session, now tim
 	turnInFlight := target.turnAwaitsAgentLocked()
 	updateSupervisionQuietStateLocked(target, state, policy, now, turnInFlight)
 	release := idleRuntimeReleaseDueLocked(target, state, m.supervision.IdleReleaseAfter, now)
-	if !supervisionNeedsAttention(state) {
-		target.supervisionReportedSources = nil
-	}
-	target.installSupervisionLocked(state)
+	alerts := target.installSupervisionLocked(state)
 	changed := !supervisionStateEqual(previous, state)
-	attentionChanged := supervisionNeedsAttention(state) &&
-		!slices.Equal(target.supervisionReportedSources, state.Sources)
+	attentionChanged := len(alerts) > 0 && !slices.Equal(target.supervisionReportedSources, alerts)
 	warning := state.QuietWarning != nil && !target.supervisionWarningRecordedAt.Equal(state.QuietWarning.WarnedAt)
 	stop := !target.supervisionStopAt.IsZero() && !now.Before(target.supervisionStopAt)
 	target.mu.Unlock()
@@ -108,7 +131,9 @@ func (m *Manager) superviseSession(ctx context.Context, target *Session, now tim
 			return err
 		}
 		target.mu.Lock()
-		target.supervisionReportedSources = slices.Clone(state.Sources)
+		if current := target.supervisionState; current != nil && current.generation == state.generation {
+			target.supervisionReportedSources = alerts
+		}
 		target.mu.Unlock()
 	}
 	if warning {

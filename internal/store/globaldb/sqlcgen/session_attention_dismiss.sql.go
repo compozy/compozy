@@ -70,7 +70,7 @@ func (q *Queries) SessionAttentionOwner(ctx context.Context, arg SessionAttentio
 }
 
 const sessionAttentionTargets = `-- name: SessionAttentionTargets :many
-SELECT s.id, s.workspace_id, s.parent_session_id, s.attention_revision, s.blocker_revision
+SELECT s.id, s.workspace_id, s.attention_revision, s.blocker_revision
 FROM sessions s LEFT JOIN workspaces w ON w.id = s.workspace_id
 WHERE s.profile_id = ?1 AND s.session_type <> 'triage' AND w.archived_at IS NULL AND s.archived_at IS NULL
  AND NOT (s.session_type = 'system' AND EXISTS (
@@ -88,11 +88,10 @@ type SessionAttentionTargetsParams struct {
 }
 
 type SessionAttentionTargetsRow struct {
-	ID                string         `json:"id"`
-	WorkspaceID       string         `json:"workspace_id"`
-	ParentSessionID   sql.NullString `json:"parent_session_id"`
-	AttentionRevision int64          `json:"attention_revision"`
-	BlockerRevision   int64          `json:"blocker_revision"`
+	ID                string `json:"id"`
+	WorkspaceID       string `json:"workspace_id"`
+	AttentionRevision int64  `json:"attention_revision"`
+	BlockerRevision   int64  `json:"blocker_revision"`
 }
 
 func (q *Queries) SessionAttentionTargets(ctx context.Context, arg SessionAttentionTargetsParams) ([]SessionAttentionTargetsRow, error) {
@@ -107,7 +106,6 @@ func (q *Queries) SessionAttentionTargets(ctx context.Context, arg SessionAttent
 		if err := rows.Scan(
 			&i.ID,
 			&i.WorkspaceID,
-			&i.ParentSessionID,
 			&i.AttentionRevision,
 			&i.BlockerRevision,
 		); err != nil {

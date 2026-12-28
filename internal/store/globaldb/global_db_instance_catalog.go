@@ -42,8 +42,13 @@ func (r *InstanceRepo) InstanceCatalog(
 			return nil, err
 		}
 		item := store.SessionInstanceProjection{MainID: row.MainID, Signal: store.SessionInstanceSignal{
-			InstanceID: row.ID, ProfileID: row.ProfileID, WorkspaceID: row.WorkspaceID,
-			AgentName: row.AgentName, Column: instanceCatalogColumn(row), ReportAt: report,
+			InstanceID:      row.ID,
+			ProfileID:       row.ProfileID,
+			WorkspaceID:     row.WorkspaceID,
+			AgentName:       row.AgentName,
+			Column:          instanceCatalogColumn(row),
+			ReportAt:        report,
+			InteractionKind: row.InteractionKind,
 		}}
 		if details {
 			item.Summary, err = instanceCatalogSummary(row)
@@ -60,7 +65,8 @@ func instanceCatalogColumn(row sqlcgen.ReadInstanceCatalogRow) string {
 	if row.State == "archived" {
 		return store.SessionBoardDone
 	}
-	if row.Interaction != 0 || (row.PendingUnseen != 0 && (row.Proposals > 0 || row.Reviews > 0)) || row.Failures > 0 {
+	if row.InteractionKind != "" || (row.PendingUnseen != 0 && (row.Proposals > 0 || row.Reviews > 0)) ||
+		row.Failures > 0 {
 		return store.SessionBoardNeedsYou
 	}
 	if row.State == "paused" && row.PauseUnseen != 0 {
