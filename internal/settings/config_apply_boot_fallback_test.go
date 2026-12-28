@@ -218,42 +218,45 @@ port = 9002
 // layer becomes active again as soon as it validates. Owner: settings profile projection.
 func TestProfileReadKeepsGlobalFallbackUntilInvalidLayerRecovers(t *testing.T) {
 	t.Parallel()
-	homePaths := testHomePaths(t)
-	writeFile(t, homePaths.ConfigFile, baseSettingsConfig())
-	profilePath := filepath.Join(homePaths.ProfilesDir, "pv1", compozyconfig.ConfigName)
-	writeFile(t, profilePath, "[agents.overrides\n")
-	resolver := &activeProfileStub{}
-	resolver.setLayer(profilepkg.ActiveLayer{ProfileName: "pv1", ProfileID: "profile-one"})
-	service := testService(t, homePaths, Dependencies{
-		ActiveProfileResolver: resolver,
-		BootProfile:           loadBootProfileState(t, homePaths, true),
+	t.Run("Should keep global recovery available until the invalid layer recovers", func(t *testing.T) {
+		t.Parallel()
+		homePaths := testHomePaths(t)
+		writeFile(t, homePaths.ConfigFile, baseSettingsConfig())
+		profilePath := filepath.Join(homePaths.ProfilesDir, "pv1", compozyconfig.ConfigName)
+		writeFile(t, profilePath, "[agents.overrides\n")
+		resolver := &activeProfileStub{}
+		resolver.setLayer(profilepkg.ActiveLayer{ProfileName: "pv1", ProfileID: "profile-one"})
+		service := testService(t, homePaths, Dependencies{
+			ActiveProfileResolver: resolver,
+			BootProfile:           loadBootProfileState(t, homePaths, true),
+		})
+
+		active, err := service.ActiveConfig(t.Context())
+		if err != nil {
+			t.Fatalf("ActiveConfig() error = %v, want global fallback while the layer is invalid", err)
+		}
+		if got, want := active.Defaults.Agent, "writer"; got != want {
+			t.Fatalf("ActiveConfig().Defaults.Agent = %q, want global fallback %q", got, want)
+		}
+		writeFile(t, homePaths.ConfigFile,
+			strings.Replace(baseSettingsConfig(), `agent = "writer"`, `agent = "reviewer"`, 1))
+		if _, err := service.Reload(t.Context()); err != nil {
+			t.Fatalf("Reload() error = %v, want global config recovery while the layer is invalid", err)
+		}
+		active, err = service.ActiveConfig(t.Context())
+		if err != nil || active.Defaults.Agent != "reviewer" {
+			t.Fatalf("ActiveConfig() after global reload = %#v, %v; want reviewer", active, err)
+		}
+
+		writeFile(t, profilePath, "[agents.overrides.librarian]\nmodel = \"PROFILE-MODEL\"\n")
+		active, err = service.ActiveConfig(t.Context())
+		if err != nil {
+			t.Fatalf("ActiveConfig() error = %v, want recovered profile layer", err)
+		}
+		if got := active.Agents.Overrides["librarian"].Model; got != "PROFILE-MODEL" {
+			t.Fatalf("recovered profile model = %q, want PROFILE-MODEL", got)
+		}
 	})
-
-	active, err := service.ActiveConfig(t.Context())
-	if err != nil {
-		t.Fatalf("ActiveConfig() error = %v, want global fallback while the layer is invalid", err)
-	}
-	if got, want := active.Defaults.Agent, "writer"; got != want {
-		t.Fatalf("ActiveConfig().Defaults.Agent = %q, want global fallback %q", got, want)
-	}
-	writeFile(t, homePaths.ConfigFile,
-		strings.Replace(baseSettingsConfig(), `agent = "writer"`, `agent = "reviewer"`, 1))
-	if _, err := service.Reload(t.Context()); err != nil {
-		t.Fatalf("Reload() error = %v, want global config recovery while the layer is invalid", err)
-	}
-	active, err = service.ActiveConfig(t.Context())
-	if err != nil || active.Defaults.Agent != "reviewer" {
-		t.Fatalf("ActiveConfig() after global reload = %#v, %v; want reviewer", active, err)
-	}
-
-	writeFile(t, profilePath, "[agents.overrides.librarian]\nmodel = \"PROFILE-MODEL\"\n")
-	active, err = service.ActiveConfig(t.Context())
-	if err != nil {
-		t.Fatalf("ActiveConfig() error = %v, want recovered profile layer", err)
-	}
-	if got := active.Agents.Overrides["librarian"].Model; got != "PROFILE-MODEL" {
-		t.Fatalf("recovered profile model = %q, want PROFILE-MODEL", got)
-	}
 }
 
 // Invariant: settings initialization records the exact config snapshot applied by the daemon
