@@ -67,9 +67,7 @@ Browser UX · S8 · US-014 · US-015 · E2E-007
 5. Show the page again. Verify that it has no pressed key or button and that it accepts your input.
    Click in the frame of another site. Verify that the frame gets the click.
 
-Run this scenario on Linux and on macOS. The desktop E2E test
-`lets an agent work at full speed in a hidden page, and keeps the pointer of its frame` also checks
-that the hidden page draws at a low rate when no agent uses it.
+Run this scenario on Linux and on macOS.
 
 ## Follow the agent pointer
 

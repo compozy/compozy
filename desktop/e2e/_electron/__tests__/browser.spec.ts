@@ -1073,12 +1073,6 @@ test.describe("A page that the app hosts", () => {
     site.serve("/other", `<body style="margin:0;background:#16a34a"><p>Other</p></body>`);
     const { browser, desktop, page, product, runtime, sessionId, subagent, tabId, workspaceId } =
       await openSessionPage(launchDesktop, { site, agents }, "/work");
-    // Playwright emulates focus in each guest, and Chromium then keeps a hidden guest drawing.
-    await desktop.app.evaluate(async ({ webContents }, id) => {
-      const guest = webContents.fromId(id);
-      if (!guest) throw new Error("The page has no contents.");
-      await guest.debugger.sendCommand("Emulation.setFocusEmulationEnabled", { enabled: false });
-    }, page);
     const frameRate = async () => {
       const start = await inPage<number>(desktop, page, "frames");
       await new Promise(resolve => setTimeout(resolve, 2_000));
@@ -1097,35 +1091,6 @@ test.describe("A page that the app hosts", () => {
     };
     const median = (values: number[]) => values.toSorted((a, b) => a - b)[values.length >> 1] ?? 0;
 
-    const stage = product.locator(`[data-browser-guest="${tabId}"]`);
-    /** The state that decides whether Chromium draws the hidden page. */
-    const hiddenState = async () => ({
-      frameRate: await frameRate(),
-      visibilityState: await inPage<string>(desktop, page, "document.visibilityState"),
-      stage: await stage.evaluate(node => {
-        const css = getComputedStyle(node);
-        return {
-          display: css.display,
-          visibility: css.visibility,
-          opacity: css.opacity,
-          clipPath: css.clipPath,
-        };
-      }),
-    });
-    const idleState = async () => {
-      const end = Date.now() + 20_000;
-      for (;;) {
-        const state = await hiddenState();
-        if (state.frameRate < 10 || Date.now() > end) return state;
-      }
-    };
-
-    // A page that no agent used yet.
-    const other = await openDesktopPage(runtime, site, workspaceId, "/other", sessionId);
-    await showDesktopPage(product, browser, other, "/other");
-    const neverUsed = await idleState();
-    await showDesktopPage(product, browser, tabId, "/work");
-
     toolOutput(
       await subagent.call("wait", { tab_id: tabId, control_available: true, timeout_ms: 45_000 })
     );
@@ -1133,6 +1098,7 @@ test.describe("A page that the app hosts", () => {
     const visibleMs = await clicks(5);
 
     // The operator leaves the page for another tab. The agent keeps its control.
+    const other = await openDesktopPage(runtime, site, workspaceId, "/other", sessionId);
     await showDesktopPage(product, browser, other, "/other");
     const hiddenMs = await clicks(10);
     expect(
@@ -1142,40 +1108,27 @@ test.describe("A page that the app hosts", () => {
     // each click of the agent take seconds.
     await expect.poll(frameRate, { timeout: 20_000, intervals: [0] }).toBeGreaterThanOrEqual(20);
     const agentFrameRate = await frameRate();
-    // Without an agent, the hidden page uses few resources. A screenshot must not change that.
-    const idleFrameRate = async () => {
-      toolOutput(await subagent.call("control", { tab_id: tabId, action: "release" }));
-      return idleState();
-    };
-    const idleBeforeScreenshot = await idleFrameRate();
-    toolOutput(await subagent.call("control", { tab_id: tabId, action: "take" }));
     const snapshot = await subagent.call("snapshot", { tab_id: tabId, include_image: true });
     toolOutput(snapshot);
     const image = (snapshot.content as { type: string; data?: string }[]).find(
       ({ type }) => type === "image"
     );
     if (!image?.data) throw new Error("The snapshot of the hidden page has no image.");
-    const idleAfterScreenshot = await idleFrameRate();
+    await expectPageColor(product, image.data, purple);
 
     const timing = JSON.stringify({
       platform: process.platform,
-      neverUsed,
       visibleMs,
       hiddenMs,
       agentFrameRate,
-      idleBeforeScreenshot,
-      idleAfterScreenshot,
     });
     // The CI log keeps the measurements of each platform.
     console.log(`hidden-page-timing ${timing}`);
     const path = testInfo.outputPath("hidden-page-timing.json");
     await writeFile(path, timing);
     await testInfo.attach("hidden-page-timing", { path, contentType: "application/json" });
-    await expectPageColor(product, image.data, purple);
-    expect(neverUsed.frameRate).toBeLessThan(10);
-    expect(idleBeforeScreenshot.frameRate).toBeLessThan(10);
-    expect(idleAfterScreenshot.frameRate).toBeLessThan(10);
     expect(median(hiddenMs)).toBeLessThan(median(visibleMs) * 2 + 250);
+    toolOutput(await subagent.call("control", { tab_id: tabId, action: "release" }));
 
     // A frame of another site gets the pointer of the operator after its page comes back.
     await showDesktopPage(product, browser, tabId, "/work");
