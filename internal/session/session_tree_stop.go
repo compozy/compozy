@@ -210,12 +210,11 @@ func (m *Manager) stopLiveDescendants(ctx context.Context, workspaceID, rootID s
 	}
 	seen := make(map[string]bool)
 	budget := TerminationBudget(m.stopConfig)
+	admitted := false
 	for range maxDeleteTreePasses {
+		// A slow spawn must not delay the children that are already registered.
+		admitted = admitted || m.checkAdmittedSpawns(ctx) == nil
 		readCtx, cancel := context.WithTimeout(ctx, budget)
-		if err := m.waitForAdmittedSpawnsContext(readCtx); err != nil {
-			cancel()
-			return err
-		}
 		rows, err := projectedSessionDescendants(readCtx, tree, workspaceID, rootID)
 		cancel()
 		if err != nil {
@@ -229,8 +228,18 @@ func (m *Manager) stopLiveDescendants(ctx context.Context, workspaceID, rootID s
 			}
 		}
 		if len(pending) == 0 {
-			return nil
+			if admitted {
+				return nil
+			}
+			waitCtx, cancel := context.WithTimeout(ctx, budget)
+			admitted = m.waitForAdmittedSpawnsContext(waitCtx) == nil
+			cancel()
+			if err := ctx.Err(); err != nil {
+				return err
+			}
+			continue
 		}
+		admitted = false
 
 		decided := make([]bool, len(pending))
 		var workers errgroup.Group

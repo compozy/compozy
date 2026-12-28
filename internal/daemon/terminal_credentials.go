@@ -57,17 +57,7 @@ func startCredentialEngine(ctx context.Context, state *bootState, cleanup *bootC
 		}
 	}
 	state.deps.Credentials = engine
-	if manager, ok := state.sessions.(interface {
-		SetStopWaitCanceler(func(context.Context, string) error)
-	}); ok {
-		clarify := state.clarify
-		manager.SetStopWaitCanceler(func(ctx context.Context, id string) error {
-			if clarify != nil {
-				clarify.CancelSession(id)
-			}
-			return engine.CancelSessionRequests(ctx, id)
-		})
-	}
+	connectStopWaitCanceler(state, engine)
 	// The daemon cancels other workers while sessions can still use terminals.
 	workerCtx, cancel := context.WithCancel(context.WithoutCancel(ctx))
 	worker := newOwnedWorkerGroup(cancel)
@@ -82,6 +72,21 @@ func startCredentialEngine(ctx context.Context, state *bootState, cleanup *bootC
 	}
 	go func() { defer finish(); engine.Run(workerCtx) }()
 	return nil
+}
+
+// connectStopWaitCanceler ends the questions and credential requests that a stop makes obsolete.
+func connectStopWaitCanceler(state *bootState, engine *credential.Engine) {
+	if manager, ok := state.sessions.(interface {
+		SetStopWaitCanceler(func(context.Context, string) error)
+	}); ok {
+		clarify := state.clarify
+		manager.SetStopWaitCanceler(func(ctx context.Context, id string) error {
+			if clarify != nil {
+				clarify.CancelSession(id)
+			}
+			return engine.CancelSessionRequests(ctx, id)
+		})
+	}
 }
 
 func shutdownTerminalCredentials(ctx context.Context, terminals *terminal.Service, worker *ownedWorkerGroup) error {

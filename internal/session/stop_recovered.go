@@ -193,8 +193,12 @@ func (m *Manager) replayRecoveredStopSettlement(
 func (m *Manager) failRecoveredStopPreparation(run *sessionStopRun, err error) {
 	run.prepareErr, run.err = err, err
 	m.mu.Lock()
-	if m.stopRuns[run.recoveredID] == run && run.recoveredSettlement == nil {
-		delete(m.stopRuns, run.recoveredID)
+	if id := run.recoveredID; m.stopRuns[id] == run && run.recoveredSettlement == nil {
+		if run.unverified != nil && m.sessions[id] == nil && m.finalizing[id] == nil {
+			m.stopRuns[id] = run.unverified
+		} else {
+			delete(m.stopRuns, id)
+		}
 	}
 	m.mu.Unlock()
 	close(run.ready)

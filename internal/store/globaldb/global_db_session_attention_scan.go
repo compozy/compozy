@@ -12,14 +12,12 @@ func populateSessionAttentionScanParts(session *store.SessionInfo, row *sessionI
 		PendingCredentialCount: row.pendingCredentialCount,
 		PendingPermissionCount: row.pendingPermissionCount,
 		PendingClarifyCount:    row.pendingClarifyCount,
-		BlockerState: store.BlockerState{
-			BlockerRevision:    row.blockerRevision,
-			BlockerAckRevision: row.blockerAckRevision,
-		},
-		AttentionRevision:   row.attentionRevision,
-		LastSettledRevision: row.lastSettledRevision,
-		LastSeenRevision:    row.lastSeenRevision,
-		EndedEarlyTurnID:    strings.TrimSpace(row.endedEarlyTurnID),
+		BlockerRevision:        row.blockerRevision,
+		BlockerAckRevision:     row.blockerAckRevision,
+		AttentionRevision:      row.attentionRevision,
+		LastSettledRevision:    row.lastSettledRevision,
+		LastSeenRevision:       row.lastSeenRevision,
+		EndedEarlyTurnID:       strings.TrimSpace(row.endedEarlyTurnID),
 	}
 	if row.lastSeenAt.Valid && strings.TrimSpace(row.lastSeenAt.String) != "" {
 		lastSeenAt, err := store.ParseTimestamp(row.lastSeenAt.String)

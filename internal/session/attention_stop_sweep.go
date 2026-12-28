@@ -128,17 +128,10 @@ func (m *Manager) verifyRecoveredStop(ctx context.Context, id string) error {
 		guard,
 		nil,
 	)
-	// A failed preparation removes the attempted run. Keep the unverified
-	// receipt for the next pass unless another caller already owns the session.
-	if !committed && previous != nil && errors.Is(previous.err, ErrStopVerificationFailed) {
-		m.mu.Lock()
-		if m.stopRuns[id] == nil && m.sessions[id] == nil && m.finalizing[id] == nil {
-			m.stopRuns[id] = previous
-		}
-		m.mu.Unlock()
-		if errors.Is(err, ErrPromptInProgress) {
-			return nil
-		}
+	// The failed preparation restored the unverified receipt, so the next pass retries.
+	if !committed && previous != nil && errors.Is(previous.err, ErrStopVerificationFailed) &&
+		errors.Is(err, ErrPromptInProgress) {
+		return nil
 	}
 	return err
 }

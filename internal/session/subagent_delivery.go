@@ -14,7 +14,10 @@ import (
 	"github.com/compozy/compozy/internal/store"
 )
 
-const subagentPlanNone = string(ChecksNone)
+const (
+	subagentPlanNone    = string(ChecksNone)
+	subagentPlanDispose = "dispose"
+)
 const subagentWakeKind = "subagent_wake"
 
 func parentStoppingByRequest(info *Info) bool {
@@ -27,13 +30,13 @@ func planSubagentDelivery(row *store.SessionSubagent, parent subagentSnapshot, d
 		return subagentPlanNone
 	}
 	if parentStoppingByRequest(parent.Info) {
-		return "dispose"
+		return subagentPlanDispose
 	}
 	if parent.Info != nil && (parent.Info.State == StateStopping || parent.Info.State == StateStarting) {
 		return store.SubagentDeliveryPending
 	}
 	if !subagentParentAcceptsWake(parent.Info) {
-		return "dispose"
+		return subagentPlanDispose
 	}
 	if row.WakePolicy == store.SubagentWakePolicySettledOnly && parent.Active && parent.TurnID == row.ParentTurnID {
 		return subagentPlanNone
@@ -85,7 +88,7 @@ func (s *subagentService) routeDelivery(ctx context.Context, row *store.SessionS
 	switch planSubagentDelivery(row, snap, dispatched) {
 	case subagentPlanNone:
 		return nil
-	case "dispose":
+	case subagentPlanDispose:
 		return s.dispose(ctx, store.SubagentDisposeFilter{ParentSessionID: row.ParentSessionID, IDs: []string{row.ID}})
 	case store.SubagentDeliveryPending:
 		if err := s.store.SetPending(ctx, []string{row.ID}); err != nil {

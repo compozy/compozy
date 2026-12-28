@@ -25,13 +25,20 @@ func newSessionMarkSeenCommand(deps commandDeps) *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "mark-seen [id...]",
 		Short: "Mark a session's Needs you as seen",
-		Long:  "Mark the current occurrence as seen. Select up to 500 sessions, one family, one workspace or all workspaces. Pending requests require --acknowledge-blockers.",
+		Long: "Mark the current occurrence as seen. " +
+			"Select up to 500 sessions, one family, one workspace or all workspaces. " +
+			"Pending requests require --acknowledge-blockers.",
 		Example: `  # Clear the Needs you of a session you already looked at
   compozy session mark-seen sess-123
   compozy session mark-seen --root sess-123 --acknowledge-blockers --dry-run`,
 		Args: func(cmd *cobra.Command, args []string) error {
 			count := 0
-			for _, set := range []bool{len(args) > 0, strings.TrimSpace(req.WorkspaceID) != "", strings.TrimSpace(req.RootSessionID) != "", req.AllWorkspaces} {
+			for _, set := range []bool{
+				len(args) > 0,
+				strings.TrimSpace(req.WorkspaceID) != "",
+				strings.TrimSpace(req.RootSessionID) != "",
+				req.AllWorkspaces,
+			} {
 				if set {
 					count++
 				}
@@ -55,15 +62,16 @@ func newSessionMarkSeenCommand(deps commandDeps) *cobra.Command {
 			ctx := cmd.Context()
 			if len(args) == 1 && !req.DryRun {
 				var record SessionRecord
-				if !req.AcknowledgeBlockers {
+				switch {
+				case !req.AcknowledgeBlockers:
 					record, err = base.MarkSessionSeen(ctx, args[0])
-				} else if ok {
+				case ok:
 					record, err = client.MarkSessionSeenWithOptions(
 						ctx,
 						args[0],
 						contract.SessionMarkSeenRequest{AcknowledgeBlockers: true},
 					)
-				} else {
+				default:
 					return errors.New(commandLabel(cmd, "Session acknowledgement is unavailable."))
 				}
 				if err != nil {
@@ -116,7 +124,7 @@ func seenBatchBundle(r contract.SessionMarkSeenBatchResponse) outputBundle {
 		toon: func() (string, error) {
 			return renderToonObject(
 				"mark_seen",
-				[]string{"dry_run", "matched", "marked", "acknowledged", "unchanged", "skipped"},
+				[]string{"dry_run", "matched", "marked", "acknowledged", cliUnchangedKey, cliSkippedKey},
 				[]string{
 					strconv.FormatBool(
 						r.DryRun,

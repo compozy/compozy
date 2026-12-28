@@ -26,7 +26,7 @@ func supervisionAlerts(state *SupervisionState) []SignalSourceState {
 		// Inspect sorts the sources by kind, reference and state.
 		for _, source := range state.Sources {
 			switch source.State {
-			case signalSourceUnknown, signalSourceAttention, "stale":
+			case signalSourceUnknown, signalSourceAttention, signalSourceStale:
 				alerts = append(alerts, source)
 			}
 		}
@@ -34,15 +34,25 @@ func supervisionAlerts(state *SupervisionState) []SignalSourceState {
 	return alerts
 }
 
+// raisesSupervisionAlert ignores recovered sources and changed error details.
+func raisesSupervisionAlert(previous, alerts []SignalSourceState) bool {
+	return slices.ContainsFunc(alerts, func(alert SignalSourceState) bool {
+		return !slices.ContainsFunc(previous, func(old SignalSourceState) bool {
+			return old.Kind == alert.Kind && old.Ref == alert.Ref && old.State == alert.State
+		})
+	})
+}
+
 func (s *Session) installSupervisionLocked(state *SupervisionState) []SignalSourceState {
 	previous := s.supervisionState
 	alerts := supervisionAlerts(state)
-	if len(alerts) == 0 {
+	switch {
+	case len(alerts) == 0:
 		s.supervisionReportedSources = nil
-	} else if previous != nil && previous.generation != 0 && slices.Equal(supervisionAlerts(previous), alerts) {
+	case previous != nil && previous.generation != 0 && !raisesSupervisionAlert(supervisionAlerts(previous), alerts):
 		state.generation = previous.generation
 		state.acknowledged = previous.acknowledged
-	} else {
+	default:
 		state.generation = supervisionOccurrence.Add(1)
 	}
 	s.supervisionState = state

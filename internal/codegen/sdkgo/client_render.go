@@ -130,11 +130,10 @@ func renderClientParams(op ClientOperation) *jen.Statement {
 func renderClientMethod(g *typeGenerator, op ClientOperation) (*jen.Statement, error) {
 	name := exportIdentifier(op.ID)
 	args := []jen.Code{jen.Id("ctx").Qual("context", "Context")}
-	legacyWorkspaceList := op.ID == "listWorkspaces"
 	if len(op.Params) > 0 {
 		args = append(args, jen.Id("params").Id(name+"Params"))
 	}
-	if legacyWorkspaceList {
+	if op.ID == "listWorkspaces" {
 		name += "WithParams"
 	}
 	if op.ID == "markSessionSeen" {
@@ -195,23 +194,33 @@ func renderClientMethod(g *typeGenerator, op ClientOperation) (*jen.Statement, e
 	}
 	method := jen.Comment(comment).Line().Func().Params(jen.Id("c").Op("*").Id("Client")).
 		Id(name).Params(args...).Params(result...).Block(statements...)
-	if op.ID == "markSessionSeen" {
-		// Preserve the original Go interface when the HTTP operation gains its optional body.
-		wrapper := jen.Comment("MarkSessionSeen marks a dismissible occurrence as seen.").Line().Func().
-			Params(jen.Id("c").Op("*").Id("Client")).Id("MarkSessionSeen").
-			Params(jen.Id("ctx").Qual("context", "Context"), jen.Id("params").Id("MarkSessionSeenParams")).
-			Params(result...).
-			Block(jen.Return(jen.Id("c").Dot(name).Call(jen.Id("ctx"), jen.Id("params"), jen.Id("SessionMarkSeenRequest").Values())))
-		return wrapper.Line().Line().Add(method), nil
-	}
-	if legacyWorkspaceList {
-		wrapper := jen.Comment("ListWorkspaces lists active workspaces.").Line().Func().
-			Params(jen.Id("c").Op("*").Id("Client")).Id("ListWorkspaces").
-			Params(jen.Id("ctx").Qual("context", "Context")).Params(result...).
-			Block(jen.Return(jen.Id("c").Dot(name).Call(jen.Id("ctx"), jen.Id("ListWorkspacesParams").Values())))
+	if wrapper := legacyClientWrapper(op.ID, name, result); wrapper != nil {
 		return wrapper.Line().Line().Add(method), nil
 	}
 	return method, nil
+}
+
+// legacyClientWrapper keeps the Go signature that an operation had before it gained parameters or a body.
+func legacyClientWrapper(operationID, name string, result []jen.Code) *jen.Statement {
+	switch operationID {
+	case "markSessionSeen":
+		return jen.Comment("MarkSessionSeen marks a dismissible occurrence as seen.").Line().Func().
+			Params(jen.Id("c").Op("*").Id("Client")).Id("MarkSessionSeen").
+			Params(jen.Id("ctx").Qual("context", "Context"), jen.Id("params").Id("MarkSessionSeenParams")).
+			Params(result...).
+			Block(jen.Return(jen.Id("c").Dot(name).Call(
+				jen.Id("ctx"), jen.Id("params"), jen.Id("SessionMarkSeenRequest").Values(),
+			)))
+	case "listWorkspaces":
+		return jen.Comment("ListWorkspaces lists active workspaces.").Line().Func().
+			Params(jen.Id("c").Op("*").Id("Client")).Id("ListWorkspaces").
+			Params(jen.Id("ctx").Qual("context", "Context")).Params(result...).
+			Block(jen.Return(jen.Id("c").Dot(name).Call(
+				jen.Id("ctx"), jen.Id("ListWorkspacesParams").Values(),
+			)))
+	default:
+		return nil
+	}
 }
 
 func clientJSONResponse(op ClientOperation) bool {

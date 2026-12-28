@@ -795,6 +795,33 @@ func TestStopSubagentSettlementFence(t *testing.T) {
 		}
 	})
 
+	t.Run("Should stop registered descendants while a slow spawn holds admission", func(t *testing.T) {
+		t.Parallel()
+		h := newReparentHarness(t)
+		root := h.create(t, "")
+		child := h.create(t, root.ID)
+		ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+		defer cancel()
+		unlock, err := h.manager.lockSpawnAdmission(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		release := sync.OnceFunc(unlock)
+		defer release()
+		h.manager.RequestStopDescendants(ctx, h.workspaceID, root.ID)
+		for child.currentState() != StateStopped {
+			select {
+			case <-time.After(time.Millisecond):
+			case <-ctx.Done():
+				t.Fatalf("child waited for the spawn: %v", child.currentState())
+			}
+		}
+		release()
+		if err := h.manager.WaitForPromptDrains(ctx); err != nil {
+			t.Fatal(err)
+		}
+	})
+
 	t.Run("Should stop independent descendants only on explicit request and preserve the caller", func(t *testing.T) {
 		t.Parallel()
 		h := newReparentHarness(t)

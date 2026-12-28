@@ -59,7 +59,7 @@ func TestLifecycle(t *testing.T) {
 		c, id, _ := messageFixture(t)
 		applySQL(t, c.db, `INSERT INTO members (swarm_id,name,kind,state) VALUES (?, 'api','member','add_failed')`, id)
 		for range 2 {
-			result, err := retire(t.Context(), c, retireInput{memberInput: memberInput{Name: "api"}})
+			result, err := retire(t.Context(), c, retireInput{Name: "api"})
 			if err != nil || result.State != stateRetired {
 				t.Fatalf("retire failed addition: %+v, %v", result, err)
 			}

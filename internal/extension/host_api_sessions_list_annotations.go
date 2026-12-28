@@ -122,12 +122,12 @@ func annotatedSessionSummary(info *session.Info) extensioncontract.AnnotatedSess
 	switch {
 	case info.State == session.StateStopped && (info.StopActor == "human" || info.StopActor == "agent_session" ||
 		strings.HasPrefix(info.StopActor, "extension:")):
-		activity = "stopped"
+		activity = sessionActivityStopped
 	case info.Failure != nil && info.Failure.Kind != store.FailureCanceled:
 		activity = "failed"
 		providerError = cmp.Or(string(info.Failure.ReasonCode), string(info.Failure.Kind))
 	case info.State == session.StateStopped || info.State == session.StateStopping:
-		activity = "stopped"
+		activity = sessionActivityStopped
 	case info.Prompting:
 		activity = "working"
 	}

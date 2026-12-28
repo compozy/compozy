@@ -6978,6 +6978,53 @@ func TestInstanceCatalogAttention(t *testing.T) {
 		}
 	})
 
+	t.Run("Should raise a seen password alert only for a new request", func(t *testing.T) {
+		t.Parallel()
+		ctx := t.Context()
+		db, main := catalogMainFixture(t)
+		repo := db.Instances()
+		now := main.CreatedAt.Add(time.Hour)
+		repo.now = func() time.Time { return now }
+		request := func(id string) {
+			t.Helper()
+			if _, err := db.DB().ExecContext(ctx, `INSERT INTO credential_requests
+				(request_id,profile_id,workspace_id,session_id,status,subject,offered_seconds,subject_digest,
+				 fields_json,use_digest,created_at,expires_at)
+				VALUES (?1,?2,?3,?4,'pending',x'00','[]','digest','[]',?1,?5,?6)`,
+				id, main.ProfileID, main.WorkspaceID, main.MainSessionID, now.Unix(), now.Add(time.Hour).Unix(),
+			); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := db.DB().ExecContext(ctx,
+				"UPDATE sessions SET pending_credential_count=pending_credential_count+1 WHERE id=?", main.MainSessionID,
+			); err != nil {
+				t.Fatal(err)
+			}
+		}
+		check := func(want bool) {
+			t.Helper()
+			if got, err := repo.NeedsAttention(ctx, main.ID); err != nil || got != want {
+				t.Fatalf("attention=%t, want %t, %v", got, want, err)
+			}
+		}
+		request("first")
+		check(true)
+		now = now.Add(time.Minute)
+		if _, err := repo.MarkMainSeen(ctx, main.ID, now); err != nil {
+			t.Fatal(err)
+		}
+		check(false)
+		now = now.Add(time.Minute)
+		// A settled turn moves this time without a new request.
+		if _, err := db.DB().ExecContext(ctx, "UPDATE sessions SET attention_changed_at=? WHERE id=?",
+			store.FormatTimestamp(now), main.MainSessionID); err != nil {
+			t.Fatal(err)
+		}
+		check(false)
+		request("second")
+		check(true)
+	})
+
 	t.Run(
 		"Should count unresolved proposal indexes and pending reviews independently of failure delivery",
 		func(t *testing.T) {

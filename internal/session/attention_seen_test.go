@@ -84,13 +84,13 @@ func TestManagerMarkAttentionSeen(t *testing.T) {
 		h, _ := newMentionHarness(t)
 		s := createSession(t, h)
 		t.Cleanup(func() { reportSessionStop(t, h, s.ID) })
-		healthy := "present"
+		healthy, detail := "present", ""
 		install := func(status string) {
 			s.mu.Lock()
 			defer s.mu.Unlock()
 			s.installSupervisionLocked(
 				&SupervisionState{Sources: []SignalSourceState{
-					{Kind: WorkSignalActiveMonitor, State: status},
+					{Kind: WorkSignalActiveMonitor, State: status, Error: detail},
 					{Kind: WorkSignalActiveChild, State: healthy},
 				}},
 			)
@@ -105,6 +105,19 @@ func TestManagerMarkAttentionSeen(t *testing.T) {
 		install(signalSourceUnknown)
 		if !AttentionAcknowledged(s.Info()) {
 			t.Fatal("unchanged source raised attention")
+		}
+		healthy = signalSourceUnknown
+		install(signalSourceUnknown)
+		if !AttentionAcknowledgeable(s.Info()) {
+			t.Fatal("a second source did not raise attention")
+		}
+		if _, err := h.manager.MarkAttentionSeenWithOptions(t.Context(), s.ID, opts); err != nil {
+			t.Fatal(err)
+		}
+		healthy, detail = "present", "timeout after 2s"
+		install(signalSourceUnknown)
+		if !AttentionAcknowledged(s.Info()) {
+			t.Fatal("a recovered source or a new error detail raised attention again")
 		}
 		rows, err := h.manager.AttentionTargets(t.Context(), seen.ProfileID, "", "", []string{s.ID})
 		if err != nil || len(rows) != 1 {

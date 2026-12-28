@@ -10,6 +10,11 @@ func registerSessionCommandRoutes(routes gin.IRouter, handlers *Handlers) {
 	routes.POST("/:session_id/commands/:name/invoke", handlers.InvokeSessionCommand)
 }
 
+func registerSessionBatchRoutes(sessions gin.IRouter, handlers *Handlers) {
+	sessions.POST("/archive-stopped", handlers.ArchiveStoppedSessions)
+	sessions.POST("/mark-seen", handlers.MarkSessionsSeen)
+}
+
 func registerSessionRoutes(api gin.IRouter, handlers *Handlers) {
 	core.RegisterExtensionAssetRoutes(api, handlers.BaseHandlers)
 	api.POST("/workspaces/:workspace_id/checkpoints/recover", handlers.RecoverCheckoutRewind)
@@ -26,8 +31,7 @@ func registerSessionRoutes(api gin.IRouter, handlers *Handlers) {
 		sessions.GET("/agent-choices", handlers.ListSessionAgentChoices)
 		registerSessionHistoryCleanupRoutes(sessions, handlers)
 		registerSessionSearchRoutes(sessions, handlers)
-		sessions.POST("/archive-stopped", handlers.ArchiveStoppedSessions)
-		sessions.POST("/mark-seen", handlers.MarkSessionsSeen)
+		registerSessionBatchRoutes(sessions, handlers)
 		sessions.GET("/:session_id", handlers.GetSessionByID)
 		sessions.POST("/:session_id/pull-request/refresh", handlers.RefreshSessionPullRequest)
 		sessions.GET("/:session_id/owner", handlers.GetSessionOwner)

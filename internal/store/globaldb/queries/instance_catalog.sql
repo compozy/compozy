@@ -22,7 +22,9 @@ SELECT i.id, i.profile_id, i.workspace_id, i.agent_name,
  ), CASE WHEN EXISTS (
   SELECT 1 FROM lineage l JOIN sessions s ON s.id = l.session_id
   WHERE l.instance_id = i.id AND s.pending_credential_count > 0 AND s.blocker_ack_revision < s.blocker_revision
-  AND (main_seen.last_seen_at IS NULL OR s.attention_changed_at > main_seen.last_seen_at)
+  AND (main_seen.last_seen_at IS NULL OR EXISTS (
+   SELECT 1 FROM credential_requests r WHERE r.session_id = s.id AND r.status = 'pending'
+    AND r.created_at >= unixepoch(main_seen.last_seen_at)))
  ) THEN 'credential' ELSE '' END) AS TEXT) AS interaction_kind,
  CAST(main_seen.last_seen_at IS NULL OR
  EXISTS (

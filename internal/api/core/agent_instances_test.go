@@ -1125,7 +1125,6 @@ func TestAgentInstanceAway(t *testing.T) {
 			!seen.Equal(api.Clock()) {
 			t.Fatalf("main seen at %v, %v", seen, err)
 		}
-
 	})
 }
 

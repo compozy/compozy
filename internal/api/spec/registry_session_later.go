@@ -27,11 +27,12 @@ func resumeSessionFromLaterOperationSpec() OperationSpec {
 
 func markSessionSeenOperationSpec() OperationSpec {
 	return OperationSpec{
-		Method:              httpMethodPost,
-		Path:                "/api/workspaces/{workspace_id}/sessions/{session_id}/mark-seen",
-		AppAccess:           AppAccessAllowed,
-		OperationID:         "markSessionSeen",
-		Summary:             "Mark the current occurrence as seen. Set acknowledge_blockers to silence pending requests without answering them.",
+		Method:      httpMethodPost,
+		Path:        "/api/workspaces/{workspace_id}/sessions/{session_id}/mark-seen",
+		AppAccess:   AppAccessAllowed,
+		OperationID: "markSessionSeen",
+		Summary: "Mark the current occurrence as seen. " +
+			"Set acknowledge_blockers to silence pending requests without answering them.",
 		RequestBody:         contract.SessionMarkSeenRequest{},
 		RequestBodyOptional: true,
 		Tags:                []string{specSessionsKey},
@@ -106,16 +107,18 @@ func markSessionsSeenOperationSpec() OperationSpec {
 		Path:        "/api/sessions/mark-seen",
 		AppAccess:   AppAccessDenied,
 		OperationID: "markSessionsSeen",
-		Summary:     "Mark sessions as seen in one profile. Choose up to 500 session IDs, one family, one workspace or all workspaces.",
+		Summary: "Mark sessions as seen in one profile. " +
+			"Choose up to 500 session IDs, one family, one workspace or all workspaces.",
 		Tags:        []string{specSessionsKey},
 		Transports:  []Transport{TransportHTTP, TransportUDS},
 		Parameters:  withProfileSelector(),
 		RequestBody: contract.SessionMarkSeenBatchRequest{},
 		Responses: []ResponseSpec{
 			{
-				Status:      200,
-				Description: "Marked includes acknowledged sessions. Failures include attention_changed. Dry runs predict counts without writes.",
-				Body:        contract.SessionMarkSeenBatchResponse{},
+				Status: 200,
+				Description: "Marked includes acknowledged sessions. Failures include attention_changed. " +
+					"Dry runs predict counts without writes.",
+				Body: contract.SessionMarkSeenBatchResponse{},
 			},
 			{Status: 400, Description: "invalid_request or profile_selection_conflict", Body: contract.ErrorPayload{}},
 			{Status: 403, Description: agentIdentityDeniedDescription, Body: contract.ErrorPayload{}},

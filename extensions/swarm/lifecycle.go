@@ -404,8 +404,8 @@ func stopMemberSession(
 ) (stopMemberResult, error) {
 	r := stopMemberResult{Name: m.name, Activity: firstNonempty(activity(row), activityStopped)}
 	working := row.Activity == activityWorking || (row.Turn != nil && row.Turn.State == turnStateRunning)
-	live := row.State == "active" || row.State == "starting" || row.State == "stopping"
-	if row.Archived || row.State == "stopped" || (!working && !(wholeSwarm && live)) {
+	live := row.State == "active" || row.State == stateStarting || row.State == "stopping"
+	if row.Archived || row.State == "stopped" || (!working && (!wholeSwarm || !live)) {
 		return r, nil
 	}
 	var reply struct{}

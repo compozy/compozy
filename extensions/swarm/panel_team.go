@@ -214,6 +214,11 @@ func panelCause(m *memberSummary) *contracts.PanelCause {
 	return cause
 }
 
+// seenAfterEnd reports an ended member whose alert the operator already closed.
+func (m *memberSummary) seenAfterEnd() bool {
+	return m.attentionSeen && (m.Activity == activityFailed || m.Activity == activityStopped)
+}
+
 func (r *panelRoster) memberStatus(m memberSummary) string {
 	reported := m.Assignment != nil && m.Assignment.State == taskFinished
 	switch {
@@ -224,14 +229,14 @@ func (r *panelRoster) memberStatus(m memberSummary) string {
 		return memberClosed
 	case m.attentionAcknowledged:
 		return memberWaiting
-	case m.attentionSeen && (m.Activity == activityFailed || m.Activity == activityStopped):
+	case m.seenAfterEnd():
 		return memberIdle
 	case m.pending > 0 || m.Activity == "needs_operator":
 		return memberNeedsYou
 	case m.Activity == activityFailed, rateLimitedMember(m),
 		m.Activity == activityStopped && (m.OperatorStopped || !reported && m.Cause.stoppedByCaller()):
 		return memberFailed
-	case m.Activity == activityWorking, m.Activity == "starting":
+	case m.Activity == activityWorking, m.Activity == stateStarting:
 		return memberWorking
 	case len(m.BlockedOn) > 0:
 		return memberWaiting

@@ -4,6 +4,8 @@ import "time"
 
 const (
 	cliDeletedKey     = "deleted"
+	cliSkippedKey     = "skipped"
+	cliUnchangedKey   = "unchanged"
 	cliCanceledKey    = "canceled"
 	cliDeliveryKey    = "delivery"
 	cliBindingsKey    = "bindings"

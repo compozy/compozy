@@ -14,7 +14,7 @@ const (
 	skillChangeAdded     = "added"
 	skillChangeRemoved   = "removed"
 	skillChangeModified  = "modified"
-	skillChangeUnchanged = "unchanged"
+	skillChangeUnchanged = cliUnchangedKey
 	skillDiffNoFile      = "/dev/null"
 )
 

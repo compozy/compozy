@@ -121,24 +121,9 @@ func SessionEvents(info *store.SessionInfo, interactions []store.PendingInteract
 		case store.PendingInteractionStatusPending, store.PendingInteractionStatusOrphaned:
 			// A daemon restart orphans the request, but the operator can still answer it.
 			pending = true
-			if a := info.Attention; a != nil && a.Acknowledged() {
-				if a.AttentionChangedAt != nil && !a.AttentionChangedAt.Before(from) {
-					event := base
-					event.Kind, event.RequestID, event.Seq, event.Silent, event.Title = KindResolved, interaction.InteractionID, a.AttentionChangedAt.UnixMilli(), true, ""
-					events = append(events, event)
-				}
-				continue
+			if event, ok := pendingRequestEvent(&base, info, &interaction, from); ok {
+				events = append(events, event)
 			}
-			if interaction.CreatedAt.Before(from) || info.ArchivedAt != nil {
-				continue
-			}
-			event := base
-			event.Kind, event.RequestID = KindNeedsYou, interaction.InteractionID
-			if interaction.ExpiresAt != nil {
-				event.ExpiresAt = interaction.ExpiresAt.UTC()
-			}
-			event.Seq, event.Body = interaction.CreatedAt.UnixMilli(), truncate(requestText(interaction), BodyMaxBytes)
-			events = append(events, event)
 		default:
 			if interaction.ResolvedAt == nil || interaction.ResolvedAt.Before(from) {
 				continue
@@ -170,6 +155,31 @@ func SessionEvents(info *store.SessionInfo, interactions []store.PendingInteract
 		events = append(events, event)
 	}
 	return events
+}
+
+// pendingRequestEvent alerts for an open request. It withdraws the alert after the operator marks it as seen.
+func pendingRequestEvent(
+	base *Event, info *store.SessionInfo, interaction *store.PendingInteraction, from time.Time,
+) (Event, bool) {
+	event := *base
+	event.RequestID = interaction.InteractionID
+	if a := info.Attention; a != nil && a.Acknowledged() {
+		if a.AttentionChangedAt == nil || a.AttentionChangedAt.Before(from) {
+			return Event{}, false
+		}
+		event.Kind, event.Seq = KindResolved, a.AttentionChangedAt.UnixMilli()
+		event.Silent, event.Title = true, ""
+		return event, true
+	}
+	if interaction.CreatedAt.Before(from) || info.ArchivedAt != nil {
+		return Event{}, false
+	}
+	event.Kind = KindNeedsYou
+	if interaction.ExpiresAt != nil {
+		event.ExpiresAt = interaction.ExpiresAt.UTC()
+	}
+	event.Seq, event.Body = interaction.CreatedAt.UnixMilli(), truncate(requestText(*interaction), BodyMaxBytes)
+	return event, true
 }
 
 // finishedEvent reports a settled turn the operator has not seen. Subagent turns report to their parent.

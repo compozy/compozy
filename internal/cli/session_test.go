@@ -1870,7 +1870,7 @@ type batchSeenClient struct {
 }
 
 func (c *batchSeenClient) MarkSessionSeenWithOptions(
-	ctx context.Context,
+	_ context.Context,
 	id string,
 	req contract.SessionMarkSeenRequest,
 ) (SessionRecord, error) {

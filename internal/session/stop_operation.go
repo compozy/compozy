@@ -16,10 +16,12 @@ type sessionStopRun struct {
 	prepareErr          error
 	recoveredID         string
 	recoveredSettlement *recoveredStopSettlement
-	outcome             StopOutcome
-	err                 error
-	childSettled        atomic.Bool
-	delegatesNotified   atomic.Bool
+	// unverified is the receipt this run replaced. A failed preparation restores it.
+	unverified        *sessionStopRun
+	outcome           StopOutcome
+	err               error
+	childSettled      atomic.Bool
+	delegatesNotified atomic.Bool
 	// The owner publishes the accepted cause before closing ready. The
 	// termination goroutine can still update outcome after that point.
 	cause StopCause
@@ -139,6 +141,7 @@ func (m *Manager) claimSessionStopRun(id string) (*sessionStopRun, bool) {
 	}
 	var settlement *recoveredStopSettlement
 	var verifiedOutcome StopOutcome
+	var unverified *sessionStopRun
 	if previous := m.stopRuns[id]; previous != nil &&
 		(!signalClosed(previous.ready) || active == nil || previous.session == active) {
 		select {
@@ -154,6 +157,9 @@ func (m *Manager) claimSessionStopRun(id string) (*sessionStopRun, bool) {
 				verifiedOutcome = previous.outcome
 			}
 			settlement = previous.recoveredSettlement
+			if errors.Is(previous.err, ErrStopVerificationFailed) {
+				unverified, previous.unverified = previous, nil
+			}
 		default:
 			return previous, false
 		}
@@ -167,6 +173,7 @@ func (m *Manager) claimSessionStopRun(id string) (*sessionStopRun, bool) {
 	if active == nil {
 		run.recoveredID = id
 		run.recoveredSettlement = settlement
+		run.unverified = unverified
 		if settlement != nil {
 			run.outcome = settlement.outcome
 		}

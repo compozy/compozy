@@ -1435,9 +1435,7 @@ func TestBaseHandlersSessionEndpoints(t *testing.T) {
 
 	t.Run("Should preview, acknowledge and report conflicts for each session in scope", func(t *testing.T) {
 		previous := fixture.Handlers.Sessions
-		batch := &batchSeenManager{
-			laterHandlerSessionManager: laterHandlerSessionManager{StubSessionManager: *manager, now: now},
-		}
+		batch := &batchSeenManager{StubSessionManager: *manager, now: now}
 		fixture.Handlers.Sessions = batch
 		defer func() { fixture.Handlers.Sessions = previous }()
 		for _, input := range []string{`{}`, `{"session_ids":[]}`, `{"root_session_id":"sess-a","all_workspaces":true}`, `{"session_ids":[" "]}`} {
@@ -2560,7 +2558,7 @@ func TestSessionLifecycleProfileScope(t *testing.T) {
 		}
 		fixture := newHandlerFixture(t, manager, testutil.StubObserver{}, testutil.StubWorkspaceService{})
 		fixture.Handlers.Profiles = sessionProfileServiceStub{}
-		batch := &batchSeenManager{laterHandlerSessionManager: laterHandlerSessionManager{StubSessionManager: *manager}}
+		batch := &batchSeenManager{StubSessionManager: *manager}
 		fixture.Handlers.Sessions = batch
 		phone := testutil.MobileRemoteRequestContext(t, remoteproto.ScopeSessions)
 		for _, tc := range []struct {

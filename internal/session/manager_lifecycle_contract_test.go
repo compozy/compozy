@@ -1143,9 +1143,15 @@ func TestStopRequiresVerifiedProcessExit(t *testing.T) {
 			t.Fatal(err)
 		}
 		err = h.manager.SweepUnverifiedStops(ctx)
+		waitCtx, cancel := context.WithTimeout(ctx, 50*time.Millisecond)
+		stopErr := h.manager.RequestStopWithCause(waitCtx, active.ID, CauseSpawnTTLExpired, "")
+		cancel()
 		release()
 		if err != nil {
 			t.Fatal(err)
+		}
+		if !errors.Is(stopErr, context.DeadlineExceeded) {
+			t.Fatalf("stop during contention: %v", stopErr)
 		}
 		if _, err := h.manager.AwaitStopped(ctx, active.ID); !errors.Is(err, ErrStopVerificationFailed) {
 			t.Fatalf("lost the unverified stop during contention: %v", err)
