@@ -9,6 +9,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/compozy/compozy/internal/store"
 	sdk "github.com/compozy/compozy/sdk/go"
 	"github.com/compozy/compozy/sdk/go/contracts"
 )
@@ -18,6 +19,7 @@ var errAnnotationUnavailable = errors.New("annotation unavailable")
 type testHost struct {
 	annotation   *contracts.SessionAnnotationPayload
 	agent        string
+	workspace    string
 	failAnnotate bool
 	annotations  int
 }
@@ -27,6 +29,7 @@ func (h *testHost) Request(_ context.Context, method sdk.HostAPIMethod, params, 
 	case sdk.HostAPIMethodSessionsStatus:
 		status := result.(*contracts.SessionStatus)
 		status.Agent = h.agent
+		status.Workspace = h.workspace
 		status.SessionID = params.(contracts.SessionTargetParams).SessionID
 	case sdk.HostAPIMethodSessionsList:
 		if h.annotation != nil {
@@ -38,12 +41,26 @@ func (h *testHost) Request(_ context.Context, method sdk.HostAPIMethod, params, 
 		if h.failAnnotate {
 			return errAnnotationUnavailable
 		}
-		h.annotation = params.(contracts.SessionsAnnotateParams).Annotation
+		payload := params.(contracts.SessionsAnnotateParams).Annotation
+		annotation := store.SessionAnnotation(*payload)
+		if err := annotation.Validate(); err != nil {
+			return err
+		}
+		h.annotation = payload
 		h.annotations++
 	default:
 		return errors.New("source unavailable")
 	}
 	return nil
+}
+
+type testHostTransport struct {
+	sdk.Transport
+	host hostAPI
+}
+
+func (t testHostTransport) Call(ctx context.Context, method string, params, result any) error {
+	return t.host.Request(ctx, sdk.HostAPIMethod(method), params, result)
 }
 
 func TestSpecCycleAttach(t *testing.T) {
@@ -68,7 +85,7 @@ func TestSpecCycleAttach(t *testing.T) {
 			t.Fatal(err)
 		}
 		again, err := p.attach(t.Context(), host, workspace, "sess-one", "invocation", dir)
-		if err != nil || first != again || host.annotations != 1 || host.annotation.Kind != conductorRole {
+		if err != nil || first != again || host.annotations != 1 || host.annotation.Kind != leadKind {
 			t.Fatalf("repeated attachment = %+v, annotation = %+v, error = %v", again, host.annotation, err)
 		}
 		reopened := &provider{dataRoot: p.dataRoot, profile: p.profile}
@@ -119,6 +136,64 @@ func TestSpecCycleAttach(t *testing.T) {
 		}
 		if host.annotation == nil || host.annotation.Kind != reviewerRole {
 			t.Fatalf("child annotation = %+v", host.annotation)
+		}
+	})
+
+	t.Run("Should attach a worktree session to a spec under the workspace root", func(t *testing.T) {
+		t.Parallel()
+		for _, agent := range []string{"code_implementer", "reviewer"} {
+			t.Run("Should attach a "+agent, func(t *testing.T) {
+				t.Parallel()
+				root, checkout := t.TempDir(), t.TempDir()
+				p := &provider{dataRoot: t.TempDir(), profile: "default"}
+				conductor, err := p.attach(
+					t.Context(), &testHost{agent: "spec_conductor", workspace: root},
+					sdk.ExtensionToolWorkspaceScope{ID: "ws", Root: root}, "sess-lead", "invocation", root,
+				)
+				if err != nil {
+					t.Fatal(err)
+				}
+				host := &testHost{agent: agent, workspace: root}
+				scope := sdk.ExtensionToolWorkspaceScope{ID: "ws", Root: checkout}
+				child, err := p.attach(t.Context(), host, scope, "sess-child", "invocation", root)
+				if err != nil || child.Root != conductor.Root || child.SpecDir != conductor.SpecDir {
+					t.Fatalf("%s attachment = %+v, want the run of %+v, error = %v", agent, child, conductor, err)
+				}
+				_, err = p.attach(t.Context(), host, scope, "sess-child", "invocation", checkout)
+				if err == nil || !strings.Contains(err.Error(), "Use an existing spec directory in the workspace") {
+					t.Fatalf("%s attached a directory outside the workspace root: %v", agent, err)
+				}
+			})
+		}
+	})
+
+	t.Run("Should read the panel of an attached conductor only", func(t *testing.T) {
+		t.Parallel()
+		for _, tc := range []struct {
+			agent    string
+			readable bool
+		}{{agent: "spec_conductor", readable: true}, {agent: "code_implementer"}, {agent: "reviewer"}} {
+			t.Run("Should check the panel access of a "+tc.agent, func(t *testing.T) {
+				t.Parallel()
+				root := t.TempDir()
+				workspace := sdk.ExtensionToolWorkspaceScope{ID: "ws", Root: root}
+				p := &provider{dataRoot: t.TempDir(), profile: "default"}
+				host := &testHost{agent: tc.agent}
+				if _, err := p.attach(t.Context(), host, workspace, "sess-one", "invocation", root); err != nil {
+					t.Fatal(err)
+				}
+				_, err := p.readTool(t.Context(), sdk.ToolRequest[sdk.PanelReadRequest]{
+					Input:            sdk.PanelReadRequest{SessionID: "sess-one", Tab: overviewTab},
+					Host:             sdk.NewHostAPI(testHostTransport{host: host}, func() bool { return true }),
+					TrustedWorkspace: &workspace,
+				})
+				if tc.readable && err != nil {
+					t.Fatalf("read the panel of an attached %s: %v", tc.agent, err)
+				}
+				if !tc.readable && (err == nil || !strings.Contains(err.Error(), "attached spec conductor")) {
+					t.Fatalf("read the panel of an attached %s: error = %v", tc.agent, err)
+				}
+			})
 		}
 	})
 

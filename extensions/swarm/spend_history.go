@@ -150,6 +150,12 @@ func readFinishedUsage(ctx context.Context, c call, id string) (usageCheck, erro
 	if len(windows) == 0 {
 		return usageCheck{started: started}, errors.New("finished swarm is missing membership timestamps")
 	}
+	// Check before listing turns. A concurrent repair can add turns to an otherwise complete sample.
+	var pending bool
+	if err := c.db.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM member_restarts
+		WHERE swarm_id = ? AND step >= 4 AND events_read = 0)`, id).Scan(&pending); err != nil {
+		return usageCheck{started: started}, err
+	}
 	turns, err := unreportedTurns(ctx, c.db, id)
 	if err != nil {
 		return usageCheck{started: started}, err
@@ -163,7 +169,7 @@ func readFinishedUsage(ctx context.Context, c call, id string) (usageCheck, erro
 	}
 	result := usageCheck{
 		started:  started,
-		complete: summary.Complete && len(windows) == rosterSize && len(summary.Sessions) == len(windows),
+		complete: !pending && summary.Complete && len(windows) == rosterSize && len(summary.Sessions) == len(windows),
 		reported: make(map[string]contracts.SessionUsage, len(windows)),
 	}
 	for _, row := range summary.Sessions {
@@ -186,12 +192,10 @@ func readFinishedUsage(ctx context.Context, c call, id string) (usageCheck, erro
 func finishedUsageWindows(
 	ctx context.Context, db *swarmStore, id string,
 ) (windows []contracts.SessionUsageWindow, count int, err error) {
-	rows, err := db.QueryContext(ctx, `SELECT m.session_id,
-		CASE m.kind WHEN 'lead' THEN s.created_at ELSE f.time END,
-		s.finished_at, m.retired_at
-		FROM members m JOIN swarms s ON s.id = m.swarm_id
-		LEFT JOIN messages f ON f.swarm_id = m.swarm_id AND f.seq = m.brief_seq
-		WHERE m.swarm_id = ? AND m.session_id IS NOT NULL ORDER BY m.rowid`, id)
+	rows, err := db.QueryContext(ctx, `SELECT m.session_id, m.joined_at, s.finished_at, m.left_at
+		FROM member_sessions m JOIN swarms s ON s.id = m.swarm_id
+		JOIN members roster ON roster.swarm_id = m.swarm_id AND roster.name = m.name
+		WHERE m.swarm_id = ? ORDER BY roster.rowid, m.joined_at, m.session_id`, id)
 	if err != nil {
 		return nil, 0, err
 	}

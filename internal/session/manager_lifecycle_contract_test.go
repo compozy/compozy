@@ -1047,6 +1047,111 @@ func TestConcurrentCreateStopGet(t *testing.T) {
 
 func TestStopRequiresVerifiedProcessExit(t *testing.T) {
 	t.Parallel()
+	for _, tc := range []struct {
+		name  string
+		ctx   func(context.Context) context.Context
+		cause StopCause
+		actor string
+	}{
+		{
+			name:  "Should record an extension stop before archiving a recovered logical session",
+			ctx:   func(ctx context.Context) context.Context { return WithExtensionStopActor(ctx, "swarm") },
+			cause: CauseUserRequested, actor: stopActorExtension + "swarm",
+		},
+		{
+			name:  "Should record an agent stop of a recovered logical session",
+			ctx:   func(ctx context.Context) context.Context { return WithActingSession(ctx, "sender") },
+			cause: CauseUserRequested, actor: actingSessionActorKind,
+		},
+		{
+			name: "Should record an automation stop of a recovered logical session",
+			ctx:  WithAutomationStopActor, cause: CauseCompleted, actor: stopActorAutomation,
+		},
+		{
+			name:  "Should record an operator stop of a recovered logical session",
+			cause: CauseUserRequested, actor: stopActorHuman,
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			h, active := restartAfterAcceptance(t)
+			preStops := 0
+			h.manager.hooks = fullHookSet(&spyHookDispatcher{
+				dispatchSessionPreStopFn: func(
+					_ context.Context, payload hookspkg.SessionPreStopPayload,
+				) (hookspkg.SessionPreStopPayload, error) {
+					preStops++
+					payload.SessionName = "Renamed by hook"
+					return payload, nil
+				},
+			})
+			ctx := t.Context()
+			if tc.ctx != nil {
+				ctx = tc.ctx(ctx)
+			}
+			if err := h.manager.StopWithCause(ctx, active.ID, tc.cause, ""); err != nil {
+				t.Fatal(err)
+			}
+			meta := readMeta(t, active.MetaPath())
+			if meta.State != string(StateStopped) || meta.StopActor != tc.actor || meta.StopSeq != 1 {
+				t.Fatalf("state = %s, actor = %q, sequence = %d", meta.State, meta.StopActor, meta.StopSeq)
+			}
+			if preStops != 1 || meta.Name != "Renamed by hook" {
+				t.Fatalf("pre-stop dispatches = %d, name = %q", preStops, meta.Name)
+			}
+			rows, err := h.db.ListSessions(t.Context(), store.SessionListQuery{
+				ReadScope: store.ReadScope{AllProfiles: true}, ID: active.ID, Limit: 1,
+			})
+			if err != nil || len(rows) != 1 || rows[0].Name != meta.Name {
+				t.Fatalf("catalog = %+v, %v, want the name %q", rows, err, meta.Name)
+			}
+			_, err = h.manager.SendPrompt(t.Context(), active.ID, SendPromptOpts{
+				Message: "Respect the recorded stop", RefuseIfStoppedBy: []string{tc.actor},
+			})
+			if !errors.Is(err, ErrSessionStoppedByActor) {
+				t.Fatalf("prompt after stop by %s = %v, want ErrSessionStoppedByActor", tc.actor, err)
+			}
+			archived, err := h.manager.Archive(t.Context(), h.workspaceID, active.ID)
+			if err != nil || archived.ArchivedAt == nil || archived.StopActor != tc.actor ||
+				archived.Name != meta.Name || len(h.driver.startCalls) != 0 {
+				t.Fatalf("Archive() = %+v, %v, starts = %d", archived, err, len(h.driver.startCalls))
+			}
+		})
+	}
+	t.Run("Should keep a recovered logical session active when session.pre_stop refuses the stop", func(t *testing.T) {
+		t.Parallel()
+		h, active := restartAfterAcceptance(t)
+		refused := errors.New("stop refused by the hook")
+		h.manager.hooks = fullHookSet(&spyHookDispatcher{
+			dispatchSessionPreStopFn: func(
+				_ context.Context, payload hookspkg.SessionPreStopPayload,
+			) (hookspkg.SessionPreStopPayload, error) {
+				return payload, refused
+			},
+		})
+		defer func() { h.manager.hooks = HookSet{} }()
+		ctx := WithExtensionStopActor(t.Context(), "swarm")
+		if err := h.manager.StopWithCause(ctx, active.ID, CauseUserRequested, ""); !errors.Is(err, refused) {
+			t.Fatalf("StopWithCause() = %v, want the hook error", err)
+		}
+		if meta := readMeta(t, active.MetaPath()); meta.State != string(StateActive) || meta.StopSeq != 0 {
+			t.Fatalf("state = %s, sequence = %d", meta.State, meta.StopSeq)
+		}
+	})
+	t.Run("Should keep a recovered logical session active on daemon stops", func(t *testing.T) {
+		t.Parallel()
+		h, active := restartAfterAcceptance(t)
+		for _, cause := range []StopCause{CauseShutdown, CauseInactivity, CauseProcessExited, CauseUserRequested} {
+			err := h.manager.StopWithCause(WithDaemonStopActor(t.Context()), active.ID, cause, "")
+			if !errors.Is(err, ErrSessionNotActive) {
+				t.Fatalf("StopWithCause(%s) = %v, want ErrSessionNotActive", cause, err)
+			}
+		}
+		if meta := readMeta(t, active.MetaPath()); meta.State != string(StateActive) || meta.StopSeq != 0 {
+			t.Fatalf("state = %s, sequence = %d", meta.State, meta.StopSeq)
+		}
+	})
+
 	for _, reason := range []store.StopReason{
 		store.StopUserCanceled, store.StopTimeout, store.StopCompleted, store.StopHookStopped,
 	} {

@@ -12,6 +12,7 @@ import {
   Hourglass,
   OctagonX,
   Pause,
+  RotateCcw,
   Users,
   Zap,
   type LucideIcon,
@@ -43,6 +44,7 @@ const LIST_ICON: Record<WorkState, LucideIcon> = {
   ready: CircleDashed,
   finished: CircleCheck,
   closed: CircleMinus,
+  restarting: RotateCcw,
   unknown: CircleHelp,
 };
 

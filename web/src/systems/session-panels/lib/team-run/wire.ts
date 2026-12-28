@@ -86,6 +86,7 @@ const WORK_STATES: ReadonlySet<string> = new Set<WorkState>([
   "ready",
   "finished",
   "closed",
+  "restarting",
 ]);
 
 /** `absent` is the state of a row without a status. A status that this Web does not know is `unknown`. */

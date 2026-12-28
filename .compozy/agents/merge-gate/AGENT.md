@@ -1,14 +1,11 @@
 ---
-name: merge-gate
 display_name: Merge Gate
 description: Owns the merge queue of compozy/compozy. It verifies green pull requests, resolves conflicts, merges one at a time, and runs releases.
 kind: always_on
-provider: codex
-model: gpt-6.2-sol
-reasoning_effort: xhigh
-acp_options:
-  - id: mode
-    value_id: agent-full-access
+name: merge-gate
+provider: agy
+model: gemini-4-neon
+reasoning_effort: high
 permissions: approve-all
 category_path:
   - CompozyOS

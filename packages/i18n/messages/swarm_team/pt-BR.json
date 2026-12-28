@@ -59,5 +59,7 @@
     "swarm_team_folder": "Pasta",
     "swarm_team_usage": "Uso",
     "swarm_team_tokens": "{count} tokens",
+    "swarm_team_earlier_sessions": "Sessões anteriores",
+    "swarm_team_restart_count": "Reinícios: {count}",
     "swarm_team_not_reported": "Não informado"
 }

@@ -48,6 +48,12 @@ type swarmRecoveryStatus struct {
 
 func TestDaemonSwarmReconciliation(t *testing.T) {
 	t.Parallel()
+	for _, step := range []int{2, 3} {
+		t.Run(fmt.Sprintf("Should recover a member restart after step %d [IT-004]", step), func(t *testing.T) {
+			t.Parallel()
+			testSwarmMemberRecovery(t, step)
+		})
+	}
 	t.Run("Should resume Swarm setup after Antigravity ends a turn with a gateway warning", testSwarmAgyRecovery)
 	t.Run("Should recover wake reservations and admission receipts after restart [IT-012]", testSwarmRestartRecovery)
 	t.Run("Should fence lead stops, recover an archived lead at its limit and repair a start [IT-013, swarm-ui IT-023]",
@@ -552,4 +558,79 @@ func countSwarmPrompts(page contract.SessionTranscriptResponse, text string) int
 		}
 	}
 	return count
+}
+
+func testSwarmMemberRecovery(t *testing.T, step int) {
+	t.Helper()
+	ctx, cancel := context.WithTimeout(t.Context(), 2*time.Minute)
+	defer cancel()
+	h, lead, old := startRestartSwarm(t, ctx)
+	db := openSwarmIntegrationDB(t, h)
+	var path, worktree string
+	if err := db.QueryRowContext(ctx, "SELECT worktree_path,worktree_id FROM members WHERE session_id=?", old).
+		Scan(&path, &worktree); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(path, "first"), []byte("committed\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	runWorktreeE2EGit(t, ctx, path, "add", "first")
+	runWorktreeE2EGit(t, ctx, path, "commit", "-m", "Preserve member work")
+	head := runWorktreeE2EGit(t, ctx, path, "rev-parse", "HEAD")
+	pending := filepath.Join(path, "pending")
+	if err := os.WriteFile(pending, []byte("unfinished\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	// Freeze the last durable step, including the error handler, until the test daemon stops.
+	runSwarmCLI(t, ctx, h, "extension", "disable", swarm.Name)
+	stageSwarmRecovery(t, h, fmt.Sprintf(`CREATE TRIGGER interrupt_restart BEFORE UPDATE ON member_restarts
+		WHEN OLD.step=%d BEGIN SELECT RAISE(ABORT,'interrupted restart'); END`, step))
+	runSwarmCLI(t, ctx, h, "extension", "enable", swarm.Name)
+	waitSwarmIdle(t, ctx, h, lead)
+	if _, err := h.PromptSession(ctx, lead, "Restart API one"); err != nil {
+		t.Fatal(err)
+	}
+	var child string
+	const interrupted = `SELECT session_id FROM member_restarts
+		WHERE previous_session_id=? AND step=? AND state='running'`
+	if err := db.QueryRowContext(ctx, interrupted, old, step).Scan(&child); err != nil || child == old || child == "" {
+		t.Fatalf("step %d replacement = %q, %v", step, child, err)
+	}
+	if err := h.Stop(ctx); err != nil {
+		t.Fatal(err)
+	}
+	stageSwarmRecovery(t, h, "DROP TRIGGER interrupt_restart")
+	stageSwarmRecovery(t, h, "UPDATE member_restarts SET started_ms=0 WHERE previous_session_id=?", old)
+	h.Restart(t)
+
+	live, archived := old, child
+	expected := "failed"
+	if step == 3 {
+		live, archived, expected = child, old, "done"
+	}
+	testutil.Eventually(t, "Swarm settles the interrupted restart", 45*time.Second, func() bool {
+		return swarmDBCount(t, db, `SELECT COUNT(*) FROM member_restarts r
+		JOIN members m ON m.swarm_id=r.swarm_id AND m.name=r.member_name
+		WHERE r.previous_session_id=? AND r.state=? AND m.state='live' AND m.session_id=?
+		AND ((r.state='failed' AND r.child_archived=1) OR (r.state='done' AND r.delivery='sent'))`,
+			old, expected, live) == 1
+	})
+	assertArchivedSwarmMember(t, ctx, h, archived)
+	current, err := h.GetSession(ctx, live)
+	if err != nil || current.ArchivedAt != nil || current.WorktreeID != worktree || worktree == "" {
+		t.Fatalf("recovered member = %+v, %v", current, err)
+	}
+	if step == 3 {
+		waitSwarmReply(t, ctx, h, child, "Existing files reviewed.")
+		page, err := h.SessionTranscript(ctx, child)
+		if err != nil || countSwarmPrompts(page, "Review existing files.") != 1 {
+			t.Fatalf("first prompt = %+v, %v", page, err)
+		}
+	}
+	if data, err := os.ReadFile(pending); err != nil || string(data) != "unfinished\n" ||
+		runWorktreeE2EGit(t, ctx, path, "rev-parse", "HEAD") != head ||
+		swarmDBCount(t, db, "SELECT COUNT(*) FROM orphan_checkout_cleanup") != 0 {
+		t.Fatalf("recovery changed the checkout, pending file = %q, %v", data, err)
+	}
 }

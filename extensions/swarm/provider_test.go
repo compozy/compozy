@@ -501,10 +501,13 @@ func TestPlanAndCallerRoles(t *testing.T) {
 			t.Fatalf("post contract = %+v", post)
 		}
 		for id, tool := range tools {
-			destructive := id == "stop" || id == "retire" || id == "finish"
+			destructive := id == "stop" || id == "retire" || id == "finish" || id == "restart"
 			if tool.Destructive != destructive || tool.ConcurrencySafe != tool.ReadOnly {
 				t.Errorf("%s execution policy = %+v", id, tool)
 			}
+		}
+		if !tools["restart"].Destructive || tools["restart"].ReadOnly {
+			t.Fatal("restart must be published as a destructive write")
 		}
 		if !tools["status"].ReadOnly {
 			t.Fatal("status must be published as a read-only snapshot")

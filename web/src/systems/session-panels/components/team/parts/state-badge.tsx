@@ -7,6 +7,7 @@ import {
   Hand,
   Hourglass,
   OctagonX,
+  RotateCcw,
   type LucideIcon,
 } from "@compozy/ui/icons";
 
@@ -21,6 +22,7 @@ const STATE_ICON: Partial<Record<WorkState, LucideIcon>> = {
   idle: Circle,
   ready: Circle,
   closed: CircleMinus,
+  restarting: RotateCcw,
   unknown: CircleHelp,
 };
 

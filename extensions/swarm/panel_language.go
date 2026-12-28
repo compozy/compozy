@@ -3,6 +3,7 @@ package swarm
 import (
 	"embed"
 	"sync"
+	"time"
 
 	"github.com/compozy/compozy/sdk/go/panel"
 )
@@ -35,4 +36,13 @@ func (l panelLanguage) tokens(count int64) string {
 		key = "swarm_token"
 	}
 	return l.format(key, map[string]any{paramCount: count})
+}
+
+// dateTime is for a reader without a clock of its own, such as the text of a headless read.
+func (l panelLanguage) dateTime(at time.Time) string {
+	layout := "2006-01-02 15:04 UTC"
+	if l == "pt-BR" {
+		layout = "02/01/2006 15:04 UTC"
+	}
+	return at.UTC().Format(layout)
 }

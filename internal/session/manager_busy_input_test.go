@@ -1638,6 +1638,72 @@ func TestManagerBusyInputActivationCleanup(t *testing.T) {
 func TestManagerPromptAdmissionReplay(t *testing.T) {
 	t.Parallel()
 
+	for _, tc := range []struct {
+		name string
+		opts SendPromptOpts
+	}{
+		{
+			name: "Should admit the first extension prompt once after a daemon crash",
+			opts: SendPromptOpts{Origin: acp.ExtensionPromptOrigin("swarm"), WhenBusyQueue: true},
+		},
+		{
+			name: "Should admit the first prompt with an explicit queue mode once after a daemon crash",
+			opts: SendPromptOpts{Mode: BusyInputModeQueue},
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			ctx := t.Context()
+			h, active := restartAfterAcceptance(t)
+			opts := tc.opts
+			opts.Message, opts.MessageID, opts.IdempotencyKey = "Start work", "first-message", "first-admission"
+			first, err := h.manager.SendPrompt(ctx, active.ID, opts)
+			if err != nil {
+				t.Fatal(err)
+			}
+			t.Cleanup(func() { reportSessionStop(t, h.harness, active.ID) })
+			if first.Status != store.SessionPromptResultStatusAccepted ||
+				first.Delivery != store.SessionInputDeliveryDirect || first.NewTurnID == "" || first.Events == nil {
+				t.Fatalf("first admission = %+v", first)
+			}
+			collectEvents(t, first.Events)
+			replay, err := h.manager.SendPrompt(ctx, active.ID, opts)
+			if err != nil || !replay.Replayed || replay.Events != nil || replay.NewTurnID != first.NewTurnID {
+				t.Fatalf("retry = %+v, %v, want replay of turn %s", replay, err, first.NewTurnID)
+			}
+			starts, turns := len(h.driver.startCalls), len(managerPromptCalls(h.harness))
+			if starts != 1 || turns != 1 {
+				t.Fatalf("ACP starts = %d, turns = %d, want one each", starts, turns)
+			}
+		})
+	}
+
+	t.Run("Should not reopen a session that stopped after the prompt read it as accepted", func(t *testing.T) {
+		t.Parallel()
+		ctx := t.Context()
+		h, active := restartAfterAcceptance(t)
+		if !h.manager.awaitsRestoreAfterCrash(ctx, active.ID) {
+			t.Fatal("the accepted session does not await a restore")
+		}
+		if err := h.manager.Stop(ctx, active.ID); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := h.manager.MoveToLater(ctx, h.workspaceID, active.ID, LaterRequest{Reason: "Waiting"}); err != nil {
+			t.Fatal(err)
+		}
+		_, err := h.manager.restoreAcceptedPromptSession(ctx, active.ID)
+		if !errors.Is(err, ErrSessionNotActive) {
+			t.Fatalf("restore after a stop = %v, want ErrSessionNotActive", err)
+		}
+		if starts, turns := len(h.driver.startCalls), len(managerPromptCalls(h.harness)); starts != 0 || turns != 0 {
+			t.Fatalf("ACP starts = %d, turns = %d, want none", starts, turns)
+		}
+		status, err := h.manager.Status(ctx, active.ID)
+		if err != nil || status.State != StateStopped || status.Later == nil {
+			t.Fatalf("status = %+v, %v, want a stopped session that stays in Later", status, err)
+		}
+	})
+
 	// Invariant: a retry uses admission defaults after the runtime selection changes and after replacement.
 	// Owner: daemon prompt admission. Suite: TestManagerPromptAdmissionReplay.
 	t.Run("Should replay frozen prompts with their original runtime defaults", func(t *testing.T) {

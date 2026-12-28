@@ -110,6 +110,18 @@ func registerCoreTools(ext *sdk.Extension, p *provider) error {
 				`"request_id":{"type":"string","description":"Unique idempotency key for this member. `+
 				`Reuse the same value when you retry an interrupted call."}}}`),
 			false, p.add),
+		register(ext, p, "restart",
+			"Replace the session of a live member with a new one that has a fresh context. "+
+				"The name, working copy, branch, commits and uncommitted files stay. The earlier session is stopped and archived.",
+			json.RawMessage(schemaObjectStart+`"required":["name","brief","request_id"],"properties":{`+
+				`"name":{"type":"string","description":"Roster name of a live member or your own helper."},`+
+				`"brief":{"type":"string"`+schemaMaxLength(maxBrief)+`,"description":"Public instructions for the new `+
+				`session. Use 1 to 131,072 bytes."},`+
+				`"assignment":{"type":"string","description":"Optional title. Swarm shortens it to 120 characters."},`+
+				`"runtime":`+nullableRuntimeSchema("Optional runtime. The default is the present runtime of the member.")+`,`+
+				`"request_id":{"type":"string","description":"Unique request ID of up to 256 bytes. `+
+				`Use the same ID for each retry."}}}`),
+			false, p.restart),
 	)
 }
 
@@ -191,7 +203,7 @@ func registerInspectTools(ext *sdk.Extension, p *provider) error {
 				"Each member reports its activity, last turn, last message, unread messages, and provider error.",
 			json.RawMessage(schemaObjectStart+`"properties":{`+
 				`"compact":{"type":"boolean","description":"Set true to omit the objective text and members in state `+
-				`retired or add_failed. The counts still include them."},`+
+				`retired or add_failed. Omit previous session IDs. The counts still include them."},`+
 				`"swarm_id":{"type":"string","description":"Required when calling from outside a `+
 				`participant session without a selected participant. The runtime infers it for `+
 				`participants."}}}`),

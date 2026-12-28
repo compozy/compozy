@@ -35,6 +35,11 @@ func reserveAdd(ctx context.Context, tx *sql.Tx, sessionID string, input addInpu
 	default:
 		return addIntent{}, forbidden("a swarm lead or member")
 	}
+	if a.role == roleMember {
+		if err := checkRestartConflict(ctx, tx, a.swarmID, a.name); err != nil {
+			return addIntent{}, err
+		}
+	}
 	saved, err := findAdd(ctx, tx, a, input.RequestID)
 	if !errors.Is(err, sql.ErrNoRows) {
 		return saved, err

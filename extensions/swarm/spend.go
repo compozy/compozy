@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"math"
+	"slices"
 	"time"
 
 	sdk "github.com/compozy/compozy/sdk/go"
@@ -48,7 +49,7 @@ func readUsageBaselines(
 	rows, err := db.QueryContext(
 		ctx,
 		`SELECT session_id, usage_baseline_tokens, usage_baseline_cost, usage_baseline_currency
-		FROM members WHERE swarm_id = ? AND session_id IS NOT NULL`,
+		FROM member_sessions WHERE swarm_id = ?`,
 		id,
 	)
 	if err != nil {
@@ -180,9 +181,13 @@ func readSwarmUsage(ctx context.Context, c call, id string) (usageCheck, error) 
 
 func usageForStatus(summary usageCheck, members []memberSummary) usage {
 	result := usage{TotalTokens: summary.totalTokens, Complete: summary.complete}
+	missing := func(id string) bool {
+		_, ok := summary.reported[id]
+		return id != "" && !ok
+	}
 	for i := range members {
 		member := &members[i]
-		if _, ok := summary.reported[member.SessionID]; !ok && member.SessionID != "" {
+		if missing(member.SessionID) || slices.ContainsFunc(member.previousSessionIDs, missing) {
 			result.Complete = false
 			result.MissingMembers = append(result.MissingMembers, member.Name)
 		}

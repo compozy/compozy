@@ -112,7 +112,7 @@ func (r *panelRoster) tokenRows(m *memberSummary, models []modelTokens, worked b
 		assigned += use.tokens
 		rows = append(rows, next)
 	}
-	switch total := r.usage[m.SessionID].TotalTokens; {
+	switch total := r.memberTokens(m); {
 	case total != nil && (*total > assigned || len(rows) == 0):
 		next := row(tokensUnassigned, "", r.locale.text("swarm_tokens_unassigned"))
 		next.Code, next.Tokens = tokensUnassigned, new(max(0, *total-assigned))

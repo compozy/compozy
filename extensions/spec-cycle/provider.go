@@ -19,6 +19,9 @@ const (
 	reviewerRole  = "reviewer"
 	panelTitle    = "Spec Cycle"
 	panelReadTool = "ext__spec_cycle__panel_read"
+
+	// leadKind keeps the host early-stop alert on the conductor. The conductor supervises the other kinds.
+	leadKind = "lead"
 )
 
 type hostAPI interface {
@@ -53,7 +56,7 @@ func newProvider(p *provider, options ...sdk.Option) (*sdk.Extension, error) {
 				ID: Name, Kind: "blocks", Title: panelTitle, Icon: "list-checks", DefaultSize: "45%", Program: true,
 				Source: contracts.PanelSource{Tool: panelReadTool},
 				Activation: &contracts.PanelActivation{
-					Annotation: contracts.PanelAnnotationMatch{Namespace: Name, Kinds: []string{conductorRole}},
+					Annotation: contracts.PanelAnnotationMatch{Namespace: Name, Kinds: []string{leadKind}},
 				},
 			}},
 		},

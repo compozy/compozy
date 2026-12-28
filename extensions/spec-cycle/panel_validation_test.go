@@ -42,7 +42,7 @@ func assertDaemonPanelRead(t *testing.T, tree *contracts.Panel, more bool) {
 		func(context.Context, string) (*session.Info, error) {
 			return &session.Info{
 				ID: conductor, WorkspaceID: scope.Workspace, ProfileID: string(scope.Profile.ID),
-				Annotation: &store.SessionAnnotation{Namespace: Name, Kind: conductorRole, Key: conductor},
+				Annotation: &store.SessionAnnotation{Namespace: Name, Kind: leadKind, Key: conductor},
 			}, nil
 		},
 		func(string, cmdpalette.ProfileLens) ([]sessionpanel.Contribution, error) {
@@ -51,7 +51,7 @@ func assertDaemonPanelRead(t *testing.T, tree *contracts.Panel, more bool) {
 				Manifest: protocol.SessionPanelManifest{
 					ID: Name, Source: protocol.PanelSource{Tool: panelReadTool},
 					Activation: &protocol.PanelActivation{
-						Annotation: protocol.PanelAnnotationMatch{Namespace: Name, Kinds: []string{conductorRole}},
+						Annotation: protocol.PanelAnnotationMatch{Namespace: Name, Kinds: []string{leadKind}},
 					},
 				},
 			}}, nil

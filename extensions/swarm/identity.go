@@ -4,6 +4,8 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"fmt"
+	"strings"
 )
 
 const (
@@ -20,6 +22,7 @@ const (
 	roleReader         = "reader"
 	callerSession      = "agent_session"
 	stateStarting      = "starting"
+	stateStopping      = "stopping"
 	stateOpen          = "open"
 	statePaused        = "paused"
 	stateFinished      = "finished"
@@ -40,6 +43,8 @@ type actor struct {
 	name        string
 	swarmID     string
 	memberState string
+	sessionID   string
+	restarts    int
 	// selectedByOperator marks a member that a human caller selected. The host has no
 	// sender session for that call, so Swarm sends the wakes as its own notices.
 	selectedByOperator bool
@@ -65,14 +70,46 @@ func lookupSession(ctx context.Context, q rowQuery, sessionID string) (actor, er
 	if sessionID == "" {
 		return result, nil
 	}
-	err := q.QueryRowContext(ctx, `SELECT m.swarm_id, m.kind, m.name, m.state FROM members m
+	err := q.QueryRowContext(ctx, `SELECT m.swarm_id, m.kind, m.name, m.state, m.restarts FROM members m
 		JOIN swarms s ON s.id = m.swarm_id WHERE m.session_id = ?
 		ORDER BY s.state = 'open' DESC, s.state = 'paused' DESC, s.created_at DESC, s.rowid DESC LIMIT 1`, sessionID).
-		Scan(&result.swarmID, &result.role, &result.name, &result.memberState)
+		Scan(&result.swarmID, &result.role, &result.name, &result.memberState, &result.restarts)
+	if err == nil {
+		result.sessionID = sessionID
+	}
 	if errors.Is(err, sql.ErrNoRows) {
 		err = nil
 	}
 	return result, err
+}
+
+func (a actor) checkSession(ctx context.Context, q rowQuery) error {
+	if !a.hasRoster() {
+		return nil
+	}
+	var current bool
+	err := q.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM members
+		WHERE swarm_id = ? AND name = ? AND session_id = ?)`, a.swarmID, a.name, a.sessionID).Scan(&current)
+	if err == nil && !current {
+		return failure("not_a_participant", "This action requires a live swarm participant.", nil)
+	}
+	return err
+}
+
+func generationPrefix(n int) string {
+	if n == 0 {
+		return ""
+	}
+	return fmt.Sprintf("r%d:", n)
+}
+
+// Longer than every caller ID. The delimiter keeps trailing hashes unambiguous.
+func (a actor) addKey(id string) string {
+	if a.restarts == 0 {
+		return id
+	}
+	key := generationPrefix(a.restarts) + id + ":"
+	return key + strings.Repeat("#", max(0, 257-len(key)))
 }
 
 // reportedBy names the caller that filed a report for another author.

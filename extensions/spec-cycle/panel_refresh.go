@@ -54,7 +54,7 @@ func (p *provider) sessionChanged(ctx context.Context, host hostAPI, frame *sdk.
 		return
 	}
 	key := runKey{frame.WorkspaceID, frame.SessionID}
-	if frame.Annotation.Kind == conductorRole {
+	if frame.Annotation.Kind == leadKind {
 		p.wakeRuns(key, attachment{})
 		p.refreshBadge(ctx, host, key)
 		return

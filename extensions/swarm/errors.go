@@ -30,9 +30,14 @@ func failure(code, message string, data details) *sdk.RPCError {
 		category = "tool_not_found"
 	case "forbidden", "not_a_participant", codeParentPolicyRestricted:
 		category = "tool_denied"
-	case codeRuntimeUnavailable, daemonStarting, daemonDraining, "add_timeout":
+	case codeRuntimeUnavailable, daemonStarting, daemonDraining, "add_timeout", "restart_timeout", "restart_incomplete":
 		category = "tool_unavailable"
 	case codeSwarmState,
+		"restart_in_progress",
+		"restart_interrupted",
+		"limit_restarts",
+		"member_has_helpers",
+		"checkout_unavailable",
 		"already_in_swarm",
 		"session_annotated_by_other",
 		"name_taken",

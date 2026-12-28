@@ -143,6 +143,10 @@ type memberSummary struct {
 	Cause                 *stopCause `json:"cause,omitempty"`
 	ProviderError         string     `json:"provider_error,omitempty"`
 	LastTurnAt            string     `json:"last_turn_at,omitempty"`
+	previousSessionIDs    []string
+	Restarts              int      `json:"restarts,omitempty"`
+	Restarting            bool     `json:"restarting,omitempty"`
+	PreviousSessionIDs    []string `json:"previous_session_ids,omitempty"`
 	attentionSeen         bool
 	attentionAcknowledged bool
 	stopSeq               int64
@@ -197,6 +201,10 @@ func status(ctx context.Context, c call, input statusInput) (statusResult, error
 	r.Counts.NeedsOperator = operatorAttention(&r).count
 	if input.Compact {
 		r.compact()
+	} else {
+		for i := range r.Members {
+			r.Members[i].PreviousSessionIDs = r.Members[i].previousSessionIDs
+		}
 	}
 	return r, nil
 }

@@ -127,16 +127,17 @@ func (r *statusResult) applyStopCauses() {
 	}
 }
 
-// recordStopCaller keeps who stopped the members. The host reports each of these stops as the extension.
-func recordStopCaller(ctx context.Context, db *swarmStore, a actor, names ...string) error {
-	if len(names) == 0 {
+// recordStopCaller keeps who stopped the present session of each member. The host reports each of these stops as
+// the extension. A stop of the canceled replacement of a member does not change the member.
+func recordStopCaller(ctx context.Context, db *swarmStore, a actor, stopped ...lifecycleMember) error {
+	if len(stopped) == 0 {
 		return nil
 	}
 	return db.write(ctx, func(tx *sql.Tx) error {
-		for _, name := range names {
-			if _, err := tx.ExecContext(ctx, "UPDATE members SET stopped_by = ? WHERE swarm_id = ? AND name = ?",
-				a.role, a.swarmID, name); err != nil {
-				return fmt.Errorf("swarm %s: record who stopped %s: %w", a.swarmID, name, err)
+		for _, m := range stopped {
+			if _, err := tx.ExecContext(ctx, `UPDATE members SET stopped_by = ?
+				WHERE swarm_id = ? AND name = ? AND session_id = ?`, a.role, a.swarmID, m.name, m.sessionID); err != nil {
+				return fmt.Errorf("swarm %s: record who stopped %s: %w", a.swarmID, m.name, err)
 			}
 		}
 		return nil

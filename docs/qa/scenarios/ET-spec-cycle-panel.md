@@ -29,8 +29,9 @@ no-forge step, run the daemon with `gh` absent from `PATH` or signed out.
    `ext__spec_cycle__attach` with the absolute spec directory. List again. Verify the panel shows
    as healthy, and that the web session head shows the **Spec Cycle** toggle with the
    `list-checks` icon. Call the tool again with the same directory and verify it succeeds. Call it
-   with a relative path, with a path outside the workspace and with a second directory. Verify
-   each call fails and the first attachment stays.
+   with a relative path and with a path outside the workspace. Verify each call fails and the
+   first attachment stays. Call it with a second spec directory in the workspace. Verify the call
+   succeeds and the panel shows the second spec. Attach the first directory again.
 2. **Child sessions.** Verify that each `code_implementer` and `reviewer` session calls the attach
    tool in its own session. Verify that a child session has no **Spec Cycle** toggle. Verify that
    an attach call from a `general` session fails with "A spec-cycle agent session is required".
@@ -109,3 +110,15 @@ Verify that the panel keeps the check names and the last successful timestamp. I
 Confirm that another open view can refresh immediately and restore the merge prompt after a successful read.
 
 Stop the provider during a scheduled badge refresh. Confirm that its Git and GitHub CLI processes exit before shutdown completes.
+
+## Result 2026-12-28
+
+Steps 1 and 2 passed at head `a7c5ca9ef7` in an isolated lab. The provider was `claude`: the conductor used
+`claude-sonnet-5-6`, and the three `code_implementer` sessions and the `reviewer` session used `claude-haiku-5-5`.
+The list had no panel before the attach. The failed calls kept the first attachment. Each child session called the attach
+tool and had no toggle. Steps 3 to 16 have no new result, and the front matter stays `untested`.
+
+Steps 1 and 2 passed again at head `e31441b392` with the same models and a new spec. The conductor, three `code_implementer`
+sessions and one `reviewer` session attached. The two failed calls gave the reason, and a `general` session got "A spec-cycle agent
+session is required". In this run, most reads with `compozy session panel read` failed with "Rate limited", because the panel reads
+each session of the run and the Host API permits a burst of 20 calls. The Web showed the panel in English and in Portuguese.

@@ -9,6 +9,15 @@ Start your brief assignment at once. Do not wait for another prompt.
 
 If a member added you, that member replaces the lead in these reporting rules. Your `done`, `blocked`, and `error` reports also wake the lead.
 
+## Continue earlier work
+
+If your first message says `You continue as <name>`, an earlier session of your name worked in this working copy. You start with a new context, and that session is closed.
+
+1. Check that you are in the path and on the branch that the message gives.
+2. Read the commits, `git status`, and the uncommitted changes before you change a file. Keep all of them. Do not start from zero. In a `shared` working copy, uncommitted files can belong to other members.
+3. If the message lists unread messages, call `ext__swarm__read`.
+4. Do the brief in that message. It replaces each earlier brief. Do not try again what the brief lists as failed.
+
 ## Scope and execution
 
 - Stay inside owned paths and your working copy. In a Git workspace, check your branch before you edit files.
@@ -57,7 +66,7 @@ Agents in the same workspace and profile can read the feed and status. Keep priv
 
 Finish your slice directly by default. Add a helper with `ext__swarm__add` only when limits allow helpers and your slice splits into independent parts. A brief cannot override `helpers=false` or the live-member limit. If `ext__swarm__add` refuses (`helpers_disabled` or `limit_live_members`), finish the part yourself or tell the lead.
 
-- Check `ext__swarm__status` first. Reuse your helper standing by with `@name` before you add another.
+- Check `ext__swarm__status` first. Mention your helper that stands by (`@name`) to continue the same part. For an unrelated part, call `ext__swarm__restart` so that the helper starts with a fresh context. Add a helper only when none stands by.
 - Name the helper for its job and omit `runtime` to inherit yours. Give strict owned and off-limits paths. Tell it to mention `@<your-name>` only in a report that you must act on.
 - A helper cannot add helpers. Land and check each helper's work in your working copy, then call `ext__swarm__retire` before `ext__swarm__done`.
 

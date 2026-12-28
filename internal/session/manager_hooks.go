@@ -192,19 +192,70 @@ func (m *Manager) dispatchSessionPreStop(ctx context.Context, session *Session, 
 	}
 	ctx = hookDispatchContext(ctx, m, session)
 
-	request := hookSessionLifecyclePayload(session, hookspkg.HookSessionPreStop, m.now())
-	payload, err := m.hooks.session().DispatchSessionPreStop(ctx, request)
+	patched, err := m.dispatchPreStopContext(ctx, hookSessionContext(session))
 	if err != nil {
-		return fmt.Errorf("session: dispatch session.pre_stop: %w", err)
+		return err
 	}
-	if err := validateImmutableSessionWorkspace(request.SessionContext, payload.SessionContext); err != nil {
-		return fmt.Errorf("session: validate session.pre_stop patch: %w", err)
-	}
-	if err := validateImmutableSessionType(request.SessionContext, payload.SessionContext); err != nil {
-		return fmt.Errorf("session: validate session.pre_stop patch: %w", err)
-	}
+	return session.applyHookSessionContext(ctx, patched, m.now(), checkPatch)
+}
 
-	return session.applyHookSessionContext(ctx, payload.SessionContext, m.now(), checkPatch)
+func (m *Manager) dispatchPreStopContext(
+	ctx context.Context, session hookspkg.SessionContext,
+) (hookspkg.SessionContext, error) {
+	payload, err := m.hooks.session().DispatchSessionPreStop(ctx, hookspkg.SessionLifecyclePayload{
+		Event: hookspkg.HookSessionPreStop, Timestamp: m.now(), SessionContext: session,
+	})
+	if err != nil {
+		return hookspkg.SessionContext{}, fmt.Errorf("session: dispatch session.pre_stop: %w", err)
+	}
+	if err := validateImmutableSessionWorkspace(session, payload.SessionContext); err != nil {
+		return hookspkg.SessionContext{}, fmt.Errorf("session: validate session.pre_stop patch: %w", err)
+	}
+	if err := validateImmutableSessionType(session, payload.SessionContext); err != nil {
+		return hookspkg.SessionContext{}, fmt.Errorf("session: validate session.pre_stop patch: %w", err)
+	}
+	return payload.SessionContext, nil
+}
+
+// dispatchRecoveredPreStop runs the hook for a new stop of a session that has no live process or recorder.
+// The guard runs before the hook and again before its patch, as for a live session.
+// Agent replacement owns its source and admitted the change before.
+func (m *Manager) dispatchRecoveredPreStop(ctx context.Context, meta *store.SessionMeta, guard *stopGuard) error {
+	if meta.State != string(StateActive) || guard != nil && guard.settleUnbound {
+		return nil
+	}
+	check := func(latest *store.SessionMeta) error {
+		if guard == nil || !guard.guardHookPatch {
+			return nil
+		}
+		return guard.check(ctx, sessionInfoFromMeta(latest))
+	}
+	if err := check(meta); err != nil {
+		return err
+	}
+	patched, err := m.dispatchPreStopContext(ctx, hookSessionContextFromInfo(m.sessionInfoFromMeta(ctx, meta)))
+	if err != nil {
+		return err
+	}
+	name, agent := strings.TrimSpace(patched.SessionName), strings.TrimSpace(patched.AgentName)
+	if name == strings.TrimSpace(meta.Name) && agent == strings.TrimSpace(meta.AgentName) {
+		return nil
+	}
+	// Reparent and take-over change the metadata without the conversation lock.
+	m.lifecycleMu.Lock()
+	defer m.lifecycleMu.Unlock()
+	current, err := m.readMetaWithContext(ctx, meta.ID)
+	if err != nil {
+		return err
+	}
+	if err := check(&current); err != nil {
+		return err
+	}
+	if _, err := m.renameStoredSession(ctx, &current, name, agent); err != nil {
+		return fmt.Errorf("session: persist session.pre_stop patch: %w", err)
+	}
+	*meta = current
+	return nil
 }
 
 func (m *Manager) dispatchSessionPostStop(ctx context.Context, session *Session) {
