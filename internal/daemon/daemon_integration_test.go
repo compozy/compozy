@@ -5,6 +5,7 @@ package daemon
 import (
 	"bytes"
 	"context"
+	"database/sql"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -3170,7 +3171,7 @@ func TestBootRecoveryPreservesUnsupportedLifecycleArtifactsIntegration(t *testin
 			t.Fatalf("boot() error = %v", err)
 		}
 		t.Cleanup(func() {
-			if err := d.Shutdown(context.Background()); err != nil {
+			if err := d.Shutdown(context.WithoutCancel(t.Context())); err != nil {
 				t.Errorf("Shutdown() error = %v", err)
 			}
 		})
@@ -3268,7 +3269,7 @@ func TestBootArchivedWorkspaceIntegration(t *testing.T) {
 		t.Fatalf("boot archived workspace: %v", err)
 	}
 	t.Cleanup(func() {
-		if err := d.Shutdown(context.Background()); err != nil {
+		if err := d.Shutdown(context.WithoutCancel(ctx)); err != nil {
 			t.Error(err)
 		}
 	})
@@ -3319,6 +3320,117 @@ func TestBootRebuildsDamagedSessionSearchIndexIntegration(t *testing.T) {
 	})
 	if err != nil || len(resets) != 1 {
 		t.Fatalf("index reset events = %#v, %v, want one", resets, err)
+	}
+}
+
+func TestBootRetainsCorruptSessionDatabaseIntegration(t *testing.T) {
+	tests := []struct {
+		name   string
+		damage func(*testing.T, context.Context, string)
+	}{
+		{
+			name: "Should diagnose page corruption and continue boot",
+			damage: func(t *testing.T, ctx context.Context, path string) {
+				t.Helper()
+				db, err := sql.Open("sqlite", path)
+				if err != nil {
+					t.Fatal(err)
+				}
+				// These two queries read SQLite's own metadata, so sqlc cannot represent
+				// them: `sqlite_master` is a system relation and `page_size` is a
+				// pragma. The corruption fixture needs the page geometry to damage a
+				// page, so the static SQL lives here, in the package that owns the test.
+				var ownerPage, pageSize int
+				if err := db.QueryRowContext(ctx,
+					"SELECT rootpage FROM sqlite_master WHERE name = 'session_db_owner'").Scan(&ownerPage); err != nil {
+					t.Fatal(err)
+				}
+				if err := db.QueryRowContext(ctx, "PRAGMA page_size").Scan(&pageSize); err != nil {
+					t.Fatal(err)
+				}
+				if err := db.Close(); err != nil {
+					t.Fatal(err)
+				}
+				contents, err := os.ReadFile(path)
+				if err != nil {
+					t.Fatal(err)
+				}
+				contents[(ownerPage-1)*pageSize] = 0
+				if err := os.WriteFile(path, contents, 0o600); err != nil {
+					t.Fatal(err)
+				}
+			},
+		},
+		{
+			name: "Should diagnose a damaged header and continue boot",
+			damage: func(t *testing.T, _ context.Context, path string) {
+				t.Helper()
+				contents, err := os.ReadFile(path)
+				if err != nil {
+					t.Fatal(err)
+				}
+				copy(contents[:16], "not a sqlite db!")
+				if err := os.WriteFile(path, contents, 0o600); err != nil {
+					t.Fatal(err)
+				}
+			},
+		},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			homePaths := integrationHomePaths(t)
+			cfg := testConfig(t, homePaths)
+			workspace := seedDaemonWorkspace(t, homePaths, filepath.Join(t.TempDir(), "corrupt-project"))
+			ctx := t.Context()
+			now := time.Date(2026, time.October, 28, 12, 0, 0, 0, time.UTC)
+			dir := filepath.Join(homePaths.SessionsDir, "unreadable-history")
+			meta := &store.SessionMeta{ID: "unreadable-history", ProfileID: store.DefaultProfileID,
+				AgentName: "coder", Provider: "claude", WorkspaceID: workspace.ID,
+				SessionType: string(session.SessionTypeUser), State: string(session.StateStopping),
+				RuntimeStatus: store.SessionRuntimeUnbound, CreatedAt: now, UpdatedAt: now}
+			if err := store.WriteSessionMeta(store.SessionMetaFile(dir), meta); err != nil {
+				t.Fatal(err)
+			}
+			path := store.SessionDBFile(dir)
+			history, err := sessiondb.OpenSessionDB(
+				ctx,
+				store.SessionDBOwner{SessionID: meta.ID, WorkspaceID: workspace.ID},
+				path,
+			)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := history.Close(ctx); err != nil {
+				t.Fatal(err)
+			}
+			test.damage(t, ctx, path)
+			contents, err := os.ReadFile(path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			d := newTestDaemon(t, homePaths, &cfg)
+			var logs bytes.Buffer
+			d.logger = slog.New(slog.NewTextHandler(&logs, nil))
+			if err := d.boot(ctx); err != nil {
+				t.Fatalf("boot() error = %v; logs = %s", err, logs.String())
+			}
+			t.Cleanup(func() {
+				if err := d.Shutdown(context.WithoutCancel(ctx)); err != nil {
+					t.Error(err)
+				}
+			})
+			// The assertion reads the diagnosis the daemon logs, never the session id:
+			// the held-session log carries the id, so an id-only match would pass even
+			// when the corruption went undiagnosed.
+			if !strings.Contains(logs.String(), "malformed") &&
+				!strings.Contains(logs.String(), "corruption confirmed") {
+				t.Fatalf("corruption not diagnosed: %s", logs.String())
+			}
+			retained, err := os.ReadFile(path)
+			if err != nil || !bytes.Equal(retained, contents) {
+				t.Fatalf("corrupt database changed or missing: %v", err)
+			}
+		})
 	}
 }
 

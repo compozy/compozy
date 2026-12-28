@@ -16,11 +16,32 @@ const (
 	deleteCommitCleaned
 )
 
+// exportSubagentsUnderLock holds the parent finalization lock across the export
+// snapshot and the catalog cascade, so a child result committed by a concurrent
+// finalizer cannot be erased between them. The lock is taken before lifecycleMu,
+// matching the finalizer's lock order.
+func (m *Manager) exportSubagentsUnderLock(ctx context.Context, target string, info *Info) (func(), error) {
+	unlock, err := m.lockSubagentFinalization(ctx, target)
+	if err != nil {
+		return nil, err
+	}
+	if err := m.exportSubagentResultsBeforeDelete(ctx, info); err != nil {
+		unlock()
+		return nil, err
+	}
+	return unlock, nil
+}
+
 // deletePreparedSession commits the deletion under lifecycleMu. The windows and the folder go after the
 // lock, so a slow layout cannot stop the start of other sessions.
 func (m *Manager) deletePreparedSession(
 	ctx context.Context, target string, info *Info, opts sessionDeleteOptions,
 ) error {
+	unlock, err := m.exportSubagentsUnderLock(ctx, target, info)
+	if err != nil {
+		return err
+	}
+	defer unlock()
 	staged, err := m.commitPreparedSessionDelete(ctx, target, info, opts)
 	if err != nil {
 		return err
@@ -84,6 +105,11 @@ func (m *Manager) deleteCatalogOnlySession(
 	info *Info,
 	opts sessionDeleteOptions,
 ) error {
+	unlock, err := m.exportSubagentsUnderLock(ctx, target, info)
+	if err != nil {
+		return err
+	}
+	defer unlock()
 	if err := m.commitCatalogOnlyDelete(ctx, target, info, opts); err != nil {
 		return err
 	}

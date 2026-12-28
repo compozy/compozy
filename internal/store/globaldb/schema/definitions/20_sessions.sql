@@ -415,6 +415,8 @@ CREATE UNIQUE INDEX uq_session_pending_interactions_active_provider_request
 		ON session_pending_interactions(session_id, kind, provider_request_id)
 		WHERE status IN ('pending', 'orphaned');
 
+-- An archived row is frozen: its state stays the stopped one, so a reconcile never
+-- re-labels an archived row as orphaned.
 CREATE TRIGGER trg_sessions_archive_insert_guard
 			BEFORE INSERT ON sessions
 			WHEN NEW.archived_at IS NOT NULL AND NEW.state != 'stopped'
@@ -422,9 +424,16 @@ CREATE TRIGGER trg_sessions_archive_insert_guard
 				SELECT RAISE(ABORT, 'session is archived');
 			END;
 
+-- A live row cannot be archived, and an archived row cannot change state. The
+-- orphaned state is catalog-only and terminal like the stopped one, so an orphaned
+-- row archives with it; it never leaves the archived set afterwards.
 CREATE TRIGGER trg_sessions_archive_update_guard
 			BEFORE UPDATE OF state, archived_at ON sessions
-			WHEN NEW.archived_at IS NOT NULL AND NEW.state != 'stopped'
+			WHEN NEW.archived_at IS NOT NULL
+				AND (
+					(OLD.archived_at IS NOT NULL AND NEW.state IS NOT OLD.state)
+					OR (OLD.archived_at IS NULL AND NEW.state NOT IN ('stopped', 'orphaned'))
+				)
 			BEGIN
 				SELECT RAISE(ABORT, 'session is archived');
 			END;

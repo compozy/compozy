@@ -1104,6 +1104,9 @@ func TestSessionMoveSharedWorktree(t *testing.T) {
 		keep, err := db.HasOtherMoveCheckoutBinding(ctx, h.workspaceID, info.WorktreeID, source.ID)
 		requireMoveOK(t, err)
 		requireMoveEqual(t, true, keep)
+		child.ID, child.State = "sess-4444444444444444", string(StateOrphaned)
+		requireMoveOK(t, db.RegisterSession(ctx, &child))
+		requireMoveOK(t, service.checkSourceEligibility(ctx, info))
 		child.ID, child.SessionType, child.Lineage = "sess-3333333333333333", string(SessionTypeUser), nil
 		requireMoveOK(t, db.RegisterSession(ctx, &child))
 		requireMoveEqual(t, "move_worktree_shared", MoveErrorCode(service.checkSourceEligibility(ctx, info)))
@@ -1272,6 +1275,15 @@ func TestSessionMoveSourceRefusals(t *testing.T) {
 			assertMoveRefusal(t, h, source, service, input, tc.code)
 		})
 	}
+	t.Run("Should allow a terminal orphaned descendant during inspection", func(t *testing.T) {
+		t.Parallel()
+		h, source, service, _ := newMoveTestSource(t)
+		registerMoveChild(t, h, service, source.ID, store.LineageKindSpawn, SessionTypeSpawned, StateOrphaned)
+
+		if _, err := service.Inspect(t.Context(), source.ID, ""); err != nil {
+			t.Fatalf("Inspect() error = %v, want orphaned descendant treated as terminal", err)
+		}
+	})
 	t.Run("Should allow inspection while a move card is pending", func(t *testing.T) {
 		t.Parallel()
 		_, source, service, _ := newMoveTestSource(t)

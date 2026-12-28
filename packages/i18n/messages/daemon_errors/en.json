@@ -440,6 +440,7 @@
     "daemon_errors_new_work_admission_unavailable": "CompozyOS is not accepting new work now. Try again in a moment.",
     "daemon_errors_inherited_transcript_unavailable": "The earlier part of this conversation is unavailable.",
     "daemon_errors_session_directory_unavailable": "The folder of this session is unavailable.",
+    "daemon_errors_session_directory_missing": "The folder of this session is missing.",
     "daemon_errors_session_branch_unavailable": "This session does not have its own branch.",
     "daemon_errors_session_is_instance_main": "This is the main session of an always-on agent.",
     "daemon_errors_coordinator_session_retired": "CompozyOS no longer supports this type of session, so you cannot resume it.",

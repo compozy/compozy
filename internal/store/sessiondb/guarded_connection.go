@@ -176,7 +176,7 @@ func verifySessionDBOwnerOnce(
 		)
 	}
 	if err := verifySessionDBOwnerConnection(ctx, querier, owner); err != nil {
-		err = classifyOwnerGuardFailure(ctx, querier, err)
+		err = classifyOwnerGuardFailure(ctx, path, querier, err)
 		return "", closeSessionSQLiteDriverConnection(
 			connection,
 			fmt.Errorf("store: refuse session database %q before operational open: %w", path, err),

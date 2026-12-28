@@ -440,6 +440,7 @@
     "daemon_errors_new_work_admission_unavailable": "O CompozyOS não aceita novos trabalhos agora. Tente novamente em instantes.",
     "daemon_errors_inherited_transcript_unavailable": "A parte anterior desta conversa está indisponível.",
     "daemon_errors_session_directory_unavailable": "A pasta desta sessão está indisponível.",
+    "daemon_errors_session_directory_missing": "A pasta desta sessão não foi encontrada.",
     "daemon_errors_session_branch_unavailable": "Esta sessão não tem uma branch própria.",
     "daemon_errors_session_is_instance_main": "Esta é a sessão principal de um agente sempre ativo.",
     "daemon_errors_coordinator_session_retired": "O CompozyOS não oferece mais este tipo de sessão. Por isso, não é possível retomá-la.",

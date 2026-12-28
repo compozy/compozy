@@ -20,8 +20,8 @@ func interruptedToolResultRaw(toolCallID string, toolName string) (json.RawMessa
 		repairStatusKey: managedInputOutcomeFailed,
 		"toolCallId":    strings.TrimSpace(toolCallID),
 		"rawOutput": map[string]string{
-			"stderr": repairInterruptedToolMessage,
-			"error":  repairInterruptedToolMessage,
+			"stderr":                 repairInterruptedToolMessage,
+			string(GoalOutcomeError): repairInterruptedToolMessage,
 		},
 		repairContentKey: []map[string]any{
 			{

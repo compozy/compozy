@@ -126,7 +126,7 @@ func annotatedSessionSummary(info *session.Info) extensioncontract.AnnotatedSess
 	case info.Failure != nil && info.Failure.Kind != store.FailureCanceled:
 		activity = "failed"
 		providerError = cmp.Or(string(info.Failure.ReasonCode), string(info.Failure.Kind))
-	case info.State == session.StateStopped || info.State == session.StateStopping:
+	case session.IsTerminalState(info.State) || info.State == session.StateStopping:
 		activity = sessionActivityStopped
 	case info.Prompting:
 		activity = "working"

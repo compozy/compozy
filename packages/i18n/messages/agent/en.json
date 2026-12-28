@@ -576,5 +576,6 @@
     "agent_elapsed_days": "{value}d",
     "agent_proposal_stale": "This skill changed after the proposal. Reject it and ask for a new one.",
     "agent_proposal_invalid": "CompozyOS can't install this version. Reject it, or wait for the agent to propose it again.",
-    "agent_proposal_unreadable": "The installed contents this change was based on can't be read. Reject it and ask for a new proposal."
+    "agent_proposal_unreadable": "The installed contents this change was based on can't be read. Reject it and ask for a new proposal.",
+    "agent_orphaned": "Orphaned"
 }

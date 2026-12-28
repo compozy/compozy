@@ -402,17 +402,25 @@ describe("Recovering from move refusals", () => {
     expect(previewSessionMove).toHaveBeenCalledTimes(3);
     expect(startSessionMove).not.toHaveBeenCalled();
   });
-  it("Should stop a spawned child and retry an unverified grandchild without moving automatically", async () => {
+  it("Should stop a spawned child and remove an unverified orphan without moving automatically", async () => {
     const user = userEvent.setup();
     const stops: URL[] = [];
+    const deletions: URL[] = [];
+    let deleted = false;
     let treeReads = 0;
-    const child = { ...source, id: "sess-spawn", name: "Build", type: "spawned" };
+    const child = {
+      ...source,
+      id: "sess-spawn",
+      name: "Build",
+      type: "spawned",
+      state: "active",
+    };
     const grandchild = {
       ...child,
       id: "sess-nested",
       name: "Worker",
       lineage: { kind: "spawn", parent_session_id: child.id },
-      state: "stopping",
+      state: "orphaned",
       attention: "stop_verification_failed",
     };
     vi.stubGlobal(
@@ -423,8 +431,8 @@ describe("Recovering from move refusals", () => {
           if (++treeReads === 1) return Response.json({ error: "offline" }, { status: 503 });
           return Response.json({
             sessions: [
-              { ...child, state: stops.length ? "stopped" : "active" },
-              ...(stops.length === 2 ? [] : [grandchild]),
+              { ...child, state: stops.length ? "stopped" : child.state },
+              ...(deleted ? [] : [grandchild]),
               {
                 ...child,
                 id: "sess-archived",
@@ -441,11 +449,16 @@ describe("Recovering from move refusals", () => {
           stops.push(url);
           return Response.json({ verified: true, state: "stopped" });
         }
+        if (request.method === "DELETE" && url.pathname.endsWith(`/${grandchild.id}`)) {
+          deletions.push(url);
+          deleted = true;
+          return new Response(null, { status: 204 });
+        }
         throw new Error("offline in this suite");
       })
     );
     answerPreflight(() =>
-      stops.length === 2
+      stops.length === 1 && deleted
         ? preflight([devbox(PERSONAL)])
         : {
             ...preflight([]),
@@ -471,21 +484,81 @@ describe("Recovering from move refusals", () => {
     expect(stops).toHaveLength(0);
     await user.click(screen.getByRole("button", { name: "Confirm stop" }));
     await waitFor(() => expect(screen.queryByText(child.name)).not.toBeInTheDocument());
-    await waitFor(() => expect(screen.getByRole("button", { name: "Retry stop" })).toBeEnabled());
+    await waitFor(() =>
+      expect(screen.getByRole("button", { name: "Remove orphaned session" })).toBeEnabled()
+    );
     expect(screen.getByText("Couldn’t verify that this session stopped.")).toBeVisible();
-    await user.click(screen.getByRole("button", { name: "Retry stop" }));
-    expect(stops).toHaveLength(1);
+    await user.click(screen.getByRole("button", { name: "Remove orphaned session" }));
+    await user.click(screen.getByRole("button", { name: "Confirm remove" }));
+    expect(await screen.findByRole("button", { name: "Move to devbox" })).toBeEnabled();
+    expect(stops.map(url => url.pathname)).toEqual([
+      `/api/workspaces/${source.workspace_id}/sessions/${child.id}/stop`,
+    ]);
+    expect(deletions.map(url => url.pathname)).toEqual([
+      `/api/workspaces/${source.workspace_id}/sessions/${grandchild.id}`,
+    ]);
+    expect(stops.map(url => url.searchParams.get("profile"))).toEqual([source.profile_name]);
+    expect(deletions[0]?.searchParams.get("profile")).toBe(source.profile_name);
+    expect(startSessionMove).not.toHaveBeenCalled();
+  });
+
+  it("Should retry verification instead of removing an unverified non-orphan child", async () => {
+    const user = userEvent.setup();
+    const stops: URL[] = [];
+    const deletions: URL[] = [];
+    const child = {
+      ...source,
+      id: "sess-spawn",
+      name: "Build",
+      type: "spawned",
+      state: "stopping",
+      attention: "stop_verification_failed",
+    };
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (request: Request) => {
+        const url = new URL(request.url);
+        if (url.pathname.endsWith("/descendants")) {
+          return Response.json({
+            sessions: [{ ...child, state: stops.length ? "stopped" : child.state }],
+          });
+        }
+        if (url.pathname.endsWith("/sides")) return Response.json({ sides: [] });
+        if (url.pathname.endsWith("/subagents")) return Response.json({ subagents: [] });
+        if (request.method === "POST" && url.pathname.endsWith("/stop")) {
+          stops.push(url);
+          return Response.json({ verified: true, state: "stopped" });
+        }
+        if (request.method === "DELETE") {
+          deletions.push(url);
+          return new Response(null, { status: 204 });
+        }
+        throw new Error("offline in this suite");
+      })
+    );
+    answerPreflight(() =>
+      stops.length
+        ? preflight([devbox(PERSONAL)])
+        : {
+            ...preflight([]),
+            eligible: false,
+            refusal: { code: "move_live_descendants", message: "Stop child sessions." },
+          }
+    );
+    render(
+      <SessionMoveToComputerHost>
+        <MoveHostLauncher />
+      </SessionMoveToComputerHost>,
+      { wrapper: providers(newQueryClient()) }
+    );
+    await user.click(screen.getByRole("button", { name: "Open move" }));
+    await user.click(await screen.findByRole("button", { name: "Stop session" }));
     await user.click(screen.getByRole("button", { name: "Confirm stop" }));
     expect(await screen.findByRole("button", { name: "Move to devbox" })).toBeEnabled();
-    expect(stops.map(url => url.pathname)).toEqual(
-      [child, grandchild].map(
-        row => `/api/workspaces/${source.workspace_id}/sessions/${row.id}/stop`
-      )
-    );
-    expect(stops.map(url => url.searchParams.get("profile"))).toEqual([
-      source.profile_name,
-      source.profile_name,
+    expect(stops.map(url => url.pathname)).toEqual([
+      `/api/workspaces/${source.workspace_id}/sessions/${child.id}/stop`,
     ]);
+    expect(deletions).toHaveLength(0);
     expect(startSessionMove).not.toHaveBeenCalled();
   });
 });

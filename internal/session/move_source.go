@@ -246,7 +246,8 @@ func (s *MoveService) checkMoveCheckoutExclusive(
 		if bound[i].ID == info.ID {
 			continue
 		}
-		if !stopped[bound[i].ID] || bound[i].State != string(StateStopped) || bound[i].StopVerificationFailed {
+		terminal := bound[i].State == string(StateStopped) || bound[i].State == string(StateOrphaned)
+		if !stopped[bound[i].ID] || !terminal || bound[i].StopVerificationFailed {
 			return moveError("move_worktree_shared")
 		}
 	}
@@ -268,7 +269,8 @@ func (s *MoveService) checkMoveDescendants(ctx context.Context, info *Info) (map
 		if child.ArchivedAt != nil {
 			continue
 		}
-		if child.State != string(StateStopped) || child.StopVerificationFailed ||
+		if (child.State != string(StateStopped) && child.State != string(StateOrphaned)) ||
+			child.StopVerificationFailed ||
 			(child.Lineage != nil && child.Lineage.Kind == store.LineageKindSide) {
 			return nil, moveError("move_live_descendants")
 		}

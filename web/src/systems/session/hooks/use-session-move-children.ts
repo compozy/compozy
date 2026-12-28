@@ -7,7 +7,7 @@ import type { ComputerId } from "@/lib/computer-scope";
 import { ownerDataScope, workspaceSelectorForScope } from "@/systems/workspace";
 
 import { archiveSession } from "@/systems/session/adapters/session-archive-api";
-import { stopSession } from "@/systems/session/adapters/session-lifecycle-api";
+import { deleteSession, stopSession } from "@/systems/session/adapters/session-lifecycle-api";
 import { cancelSubagent, type SubagentPayload } from "@/systems/session/adapters/subagent-api";
 import { sessionKeys } from "@/systems/session/lib/query-keys";
 import { sessionDescendantsOptions } from "@/systems/session/lib/query-options";
@@ -30,12 +30,19 @@ function blockingSessions(
 ) {
   const children = new Map<string, MoveChild>();
   for (const child of descendants) {
-    if (child.archived_at || child.state === "stopped") continue;
+    const unverified = sessionStopAttention(child) !== null;
+    if (
+      child.archived_at ||
+      child.state === "stopped" ||
+      (child.state === "orphaned" && !unverified)
+    )
+      continue;
     children.set(child.id, {
       kind: "session",
       id: child.id,
       title: child.name || child.id,
-      unverified: sessionStopAttention(child) !== null,
+      unverified,
+      orphaned: child.state === "orphaned",
     });
   }
   // Direct delegations have their own cancellation protocol. A failed stop needs
@@ -100,6 +107,8 @@ export function useSessionMoveChildren(
         await archiveSession(workspace, child.id, profile, undefined, true, undefined, computerId);
       } else if (child.kind === "subagent") {
         await cancelSubagent(workspace, child.subagentId, profile, "", computerId);
+      } else if (child.orphaned) {
+        await deleteSession(workspace, child.id, profile, undefined, undefined, computerId);
       } else {
         const result = await stopSession(workspace, child.id, profile, { wait: true }, computerId);
         if (!result.verified || result.state !== "stopped")
@@ -113,6 +122,9 @@ export function useSessionMoveChildren(
       await Promise.all([
         client.invalidateQueries({ queryKey: tree.queryKey }),
         client.invalidateQueries({ queryKey: keys.detail(workspace, child.id) }),
+        error || child.kind !== "session" || !child.orphaned
+          ? undefined
+          : client.removeQueries({ queryKey: keys.byIdRoot(child.id) }),
         child.kind === "side"
           ? client.invalidateQueries({
               predicate: query => isSessionSidesQuery(query.queryKey, child.parentId, computerId),

@@ -70,7 +70,7 @@ func sessionRecoveryItem(failure *session.RecoveryFailure) contract.DiagnosticIt
 	},
 		diagnostics.WithSuggestedCommand("compozy session status "+failure.SessionID),
 		diagnostics.WithEvidence(map[string]any{
-			"session_id":        failure.SessionID,
+			evidenceSessionID:   failure.SessionID,
 			evidenceWorkspaceID: failure.WorkspaceID,
 			"cause":             string(failure.Cause),
 			"error":             diagnostics.RedactAndBound(failure.Err.Error(), maxSessionRecoveryErrorBytes),

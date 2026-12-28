@@ -54,6 +54,9 @@ func (r *loopGoalRuntime) RecoverWaitSession(ctx context.Context, binding loop.A
 	if info == nil {
 		return errors.New("goal bound session is unavailable")
 	}
+	if info.State == session.StateOrphaned {
+		return errors.New("goal bound session directory is missing")
+	}
 	if info.State != session.StateStopped {
 		return nil
 	}

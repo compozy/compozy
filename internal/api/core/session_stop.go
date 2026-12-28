@@ -40,11 +40,14 @@ func (h *BaseHandlers) stopSessionWithResult(
 			return
 		}
 	}
+	// A stopped session whose settlement is still pending keeps the retry open: the
+	// recovered stop saved the state before its cleanup finished. An orphaned row has
+	// no process and no runtime, so its own terminal state is the whole answer.
 	pending := false
 	if settlements, ok := h.Sessions.(interface{ HasPendingStopSettlement(string) bool }); ok {
 		pending = settlements.HasPendingStopSettlement(info.ID)
 	}
-	if info.State == session.StateStopped && !pending {
+	if session.IsTerminalState(info.State) && !pending {
 		if children != nil {
 			children.RequestStopDescendants(c.Request.Context(), info.WorkspaceID, info.ID)
 		}
@@ -53,7 +56,8 @@ func (h *BaseHandlers) stopSessionWithResult(
 		}
 		c.JSON(http.StatusOK, contract.SessionStopPayload{
 			SessionID: info.ID, Status: "already-stopped", State: info.State,
-			Verified: true, Escalated: info.StopEscalated, StopCause: sessionStopCause(info),
+			Verified:  info.State == session.StateStopped,
+			Escalated: info.StopEscalated, StopCause: sessionStopCause(info),
 		})
 		return
 	}

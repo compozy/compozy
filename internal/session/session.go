@@ -26,16 +26,6 @@ var (
 	ErrActiveTurnMismatch = errors.New("session: active turn mismatch")
 )
 
-// State is the lifecycle state of a managed runtime session.
-type State string
-
-const (
-	StateStarting State = "starting"
-	StateActive   State = "active"
-	StateStopping State = "stopping"
-	StateStopped  State = "stopped"
-)
-
 // Type identifies why a session was created.
 type Type string
 

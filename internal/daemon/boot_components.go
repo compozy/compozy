@@ -107,6 +107,7 @@ func (d *Daemon) servingBootSteps(
 		{name: "reconcileBootDailyBudgetReceipts", run: func() error {
 			return reconcileBootDailyBudgetReceipts(ctx, state)
 		}},
+		{name: "bootOrphanedSessions", run: func() error { return d.bootOrphanedSessions(ctx, state) }},
 		{name: "recoverCheckpointRewinds", run: func() error {
 			return state.admitBootWork(ctx, func(ctx context.Context) error {
 				resumeFilter = d.recoverBootCheckpointRewinds(ctx, state)

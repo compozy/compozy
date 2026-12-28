@@ -30,7 +30,7 @@ func (q *Queries) ArchiveAgentInstance(ctx context.Context, arg ArchiveAgentInst
 
 const archiveInstanceMain = `-- name: ArchiveInstanceMain :execrows
 UPDATE sessions SET archived_at = COALESCE(archived_at, ?1), pinned_at = NULL, pin_position = NULL
-WHERE id = ?2 AND state = 'stopped'
+WHERE id = ?2 AND state IN ('stopped', 'orphaned')
 `
 
 type ArchiveInstanceMainParams struct {

@@ -431,7 +431,9 @@ func (g *SessionRepo) DeleteOwnedSideChainTx(
 				if main {
 					return store.ErrSessionIsInstanceMain
 				}
-				if row.State != globalDBSessionStateStopped {
+				// A row whose directory is gone is catalog-only and terminal, so it
+				// deletes with the side family that owns it. A live row still refuses.
+				if row.State != globalDBSessionStateStopped && row.State != sessionStateOrphaned {
 					return store.ErrSessionNotReplaceable
 				}
 				if err := q.StopDeletedSubagentChildActivity(ctx, sqlcgen.StopDeletedSubagentChildActivityParams{

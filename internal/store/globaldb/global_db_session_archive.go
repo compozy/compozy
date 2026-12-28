@@ -217,7 +217,9 @@ func guardIndependentSubagentArchive(
 		if !store.IsSubagentStatusTerminal(row.Status) {
 			return store.ErrSubagentArchiveRequiresSettled
 		}
-		if current.State != globalDBSessionStateStopped {
+		// A catalog-only row whose directory is gone is terminal, so it archives
+		// like a stopped session. A live row still refuses.
+		if current.State != globalDBSessionStateStopped && current.State != sessionStateOrphaned {
 			return store.ErrSubagentArchiveNeedsIdleStop
 		}
 		return nil
@@ -286,7 +288,7 @@ func sessionArchiveFamilyIDs(ctx context.Context, exec globalSQLExecutor, curren
 	family []sqlcgen.ListSubagentArchiveFamilyRow, archived bool) ([]string, error) {
 	ids := make([]string, 0, len(family))
 	for _, member := range family {
-		if archived && member.State != globalDBSessionStateStopped {
+		if archived && member.State != globalDBSessionStateStopped && member.State != sessionStateOrphaned {
 			return nil, &store.SessionArchiveLiveMemberError{SessionID: member.ID}
 		}
 		if !archived && member.ID != current.ID {

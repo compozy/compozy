@@ -21,6 +21,7 @@ type sessionDeleteOptions struct {
 	expectedFamilyRevision string
 	sideFamily             *store.OwnedSideChain
 	archived               *store.ArchivedSessionDelete
+	preserveSideSessions   bool
 	beforeDelete           func(context.Context, *Info) error
 	deleteCatalog          func(context.Context, string) error
 }
@@ -142,6 +143,9 @@ func (m *Manager) cleanSessionBeforeDelete(
 			return err
 		}
 	}
+	if opts.preserveSideSessions {
+		return nil
+	}
 	// The visible side list dispatches only independent tips. Each tip owns its hidden predecessors.
 	return m.deleteSideSessions(ctx, target, opts.onSideCommit)
 }
@@ -175,7 +179,7 @@ func (m *Manager) deleteMissingSession(
 	if err != nil {
 		return true, finishSubagent, err
 	}
-	if info.State != StateStopped {
+	if !deletableMissingSessionState(info.State) {
 		return true, finishSubagent, fmt.Errorf(
 			"%w: cannot delete missing session %s before process exit",
 			ErrStopVerificationFailed,
@@ -207,15 +211,26 @@ func (m *Manager) deleteMissingSession(
 	if err := m.cleanSessionBeforeDelete(ctx, target, info, opts); err != nil {
 		return true, finishSubagent, err
 	}
-	if handled, err := m.deleteOwnedSideChain(ctx, info, opts); handled {
-		return true, finishSubagent, err
+	if !opts.preserveSideSessions {
+		if handled, err := m.deleteOwnedSideChain(ctx, info, opts); handled {
+			return true, finishSubagent, err
+		}
 	}
 	if _, err := os.Lstat(store.SessionDBFile(filepath.Join(m.homePaths.SessionsDir, target))); err == nil {
 		return true, finishSubagent, m.deletePreparedSession(ctx, target, info, opts)
 	} else if !errors.Is(err, os.ErrNotExist) {
 		return true, finishSubagent, err
 	}
-	return true, finishSubagent, m.deleteCatalogOnlySession(ctx, target, info, opts)
+	if err := m.deleteCatalogOnlySession(ctx, target, info, opts); err != nil {
+		return true, finishSubagent, err
+	}
+	return true, finishSubagent, nil
+}
+
+// deletableMissingSessionState reports a residual row that can be removed without a directory.
+// A stopped session may have lost only its metadata; an orphaned row has no directory at all.
+func deletableMissingSessionState(state State) bool {
+	return state == StateStopped || state == StateOrphaned
 }
 
 // requireArchivedDelete refuses an archived-only delete of a session that was
@@ -265,6 +280,22 @@ func (m *Manager) deleteSessionCatalogRow(
 	guarded := *opts.archived
 	guarded.SessionID = target
 	return cleanupStore.DeleteArchivedSession(ctx, guarded)
+}
+
+// lockSubagentFinalization takes the per-parent lock that commits a child's
+// settled result. A delete holds it across the export snapshot and the catalog
+// cascade, so a result cannot be committed between them and then erased by the
+// session_subagents cascade. Acquire it before lifecycleMu: finalization takes
+// this lock and then reads runtime state, which locks lifecycleMu.
+//
+// The acquisition honors the caller's cancellation: a delete that gives up
+// waits never exports and never deletes.
+func (m *Manager) lockSubagentFinalization(ctx context.Context, parent string) (func(), error) {
+	service, ok := m.subagentService().(*subagentService)
+	if !ok || service == nil {
+		return func() {}, nil
+	}
+	return service.lockContext(ctx, parent)
 }
 
 // Deletion takes profile-move locks before conversation locks, as profile moves do.

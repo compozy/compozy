@@ -84,7 +84,7 @@ func (p *SubprocessHealthProbe) Run(
 		DataFreshness: contract.FreshnessLive,
 	},
 		diagnostics.WithEvidence(map[string]any{
-			"session_id":           strings.TrimSpace(first.SessionID),
+			evidenceSessionID:      strings.TrimSpace(first.SessionID),
 			evidenceWorkspaceID:    strings.TrimSpace(first.WorkspaceID),
 			"agent_name":           strings.TrimSpace(first.AgentName),
 			"last_checked_at":      subprocessHealthTimestamp(first.Health.LastCheckedAt),

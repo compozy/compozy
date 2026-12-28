@@ -7,6 +7,7 @@ import type { ComputerId } from "@/lib/computer-scope";
 import {
   AlwaysOnEmptyChatContainer,
   SessionComposerAgentControl,
+  SessionDiagnosticsNotice,
   SessionComposerMCP,
   SessionComposerMonitors,
   SessionComposerProcesses,
@@ -151,6 +152,9 @@ export function SessionWindowThreadPane({
           sessionId={sessionId}
         />
       )}
+      {/* The daemon's findings sit outside the replacement guard: a replaced session stays
+          read-only, but its diagnostics still tell the operator what the session offers. */}
+      <SessionDiagnosticsNotice className="mt-3" session={session} />
       <SessionReportSendContext value={successorId ? null : onSendPrompt}>
         <SessionRewindContext value={requestRewind}>
           <SessionThread

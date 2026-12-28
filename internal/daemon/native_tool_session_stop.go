@@ -71,7 +71,7 @@ func (n *daemonNativeTools) sessionStop(
 	if err != nil {
 		return toolspkg.ToolResult{}, err
 	}
-	if info.State == session.StateStopped {
+	if session.IsTerminalState(info.State) {
 		if children != nil {
 			children.RequestStopDescendants(ctx, info.WorkspaceID, target)
 		}
@@ -80,7 +80,7 @@ func (n *daemonNativeTools) sessionStop(
 		}
 		return structuredResult(contract.SessionStopPayload{
 			SessionID: target, Status: "already-stopped", State: info.State,
-			Verified: true, Escalated: info.StopEscalated,
+			Verified: info.State == session.StateStopped, Escalated: info.StopEscalated,
 		}, "already-stopped")
 	}
 	manager, ok := n.deps.Sessions.(nativeSessionStopper)

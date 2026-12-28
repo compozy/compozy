@@ -156,7 +156,9 @@ Walk:
     subagent and confirm. The picker returns without a move starting. Repeat with a spawned
     child and a grandchild whose stop failed verification. Send input during the preview and
     verify it reaches the child. Interrupt a child list request and select **Try again**.
-    Confirm **Stop session** and **Retry stop** individually. Leave a terminal running from
+     Confirm **Stop session** and **Remove orphaned session** individually; the latter must issue
+     a DELETE for the orphaned row rather than retry a stop that cannot change it. Leave a terminal
+     running from
     the stopped child and verify it appears in the process review. Cancel and confirm it
     stays running. Start again and confirm only reviewed processes stop. A separate session
     bound to the same checkout still blocks the move. Once that session releases the

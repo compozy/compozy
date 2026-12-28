@@ -350,6 +350,9 @@ func (m *SessionMeta) validate(lineageNormalized bool) error {
 	if err := requireField(m.State, "session state"); err != nil {
 		return err
 	}
+	if err := validateOrphanedSessionMetaState(m.State); err != nil {
+		return err
+	}
 	if m.StopReason != nil {
 		if err := validateSessionStopReason(*m.StopReason); err != nil {
 			return err
