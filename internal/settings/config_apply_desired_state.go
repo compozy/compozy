@@ -37,13 +37,13 @@ func (s *service) profileView(
 				return compozyconfig.Config{}, fmt.Errorf("settings: apply active profile: %w", ctxErr)
 			}
 		}
-		if s.bootProfile != nil && s.bootProfile.Fallback {
+		if s.bootProfile != nil {
 			return compozyconfig.CloneConfig(base), nil
 		}
 		return compozyconfig.Config{}, fmt.Errorf("settings: apply active profile: %w", err)
 	}
 	if err := view.Validate(); err != nil {
-		if s.bootProfile != nil && s.bootProfile.Fallback {
+		if s.bootProfile != nil {
 			return compozyconfig.CloneConfig(base), nil
 		}
 		return compozyconfig.Config{}, fmt.Errorf("settings: validate active profile config: %w", err)
