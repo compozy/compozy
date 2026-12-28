@@ -290,7 +290,7 @@ func (h *BaseHandlers) StopSession(c *gin.Context) {
 		return
 	}
 	if h.prepareProcessPolicy(c, req.Processes) {
-		h.stopSessionWithResult(c, info, *req.Wait, req.Processes)
+		h.stopSessionWithResult(c, info, req)
 	}
 }
 

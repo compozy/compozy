@@ -29,7 +29,7 @@ func sessionContextRowsToon(injected *contract.SessionContextInjectedPayload) st
 	return renderToonArray(
 		"context_rows",
 		[]string{"key", "label", cliOutputKindKey, "owner_kind", cliBytesKey, observeTokensLabel,
-			"delivered_turn_id", "delivery_sequence", "sent_at", "last_seen_turn_id", "unchanged", "stale",
+			"delivered_turn_id", "delivery_sequence", "sent_at", "last_seen_turn_id", cliUnchangedKey, "stale",
 			"delivery", "hook_modified", automationNameKey},
 		rows,
 	)
@@ -96,7 +96,7 @@ func sessionUsageTurnsToon(value contract.SessionUsageTurnsResponse) (string, er
 				cliOutputKindKey,
 				cliBytesKey,
 				observeTokensLabel,
-				"unchanged",
+				cliUnchangedKey,
 				"startup_dedup",
 				"delivery",
 				"hook_modified",

@@ -73,6 +73,7 @@ export const cardStates = {
   }),
   waiting: subagentFixture({
     id: "waiting",
+    attention_acknowledgeable: true,
     status: "waiting",
     title: "Review PR #812 for N+1 queries",
     runtime: { ...NO_RUNTIME, ...codex, speed: "fast" },

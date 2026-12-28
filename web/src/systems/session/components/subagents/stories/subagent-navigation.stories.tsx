@@ -44,7 +44,7 @@ function RosterStates() {
         <Rail label="live + previous · open">
           <SessionInspectorSubagentsSection
             subagents={[
-              cardStates.failed,
+              { ...cardStates.failed, attention_dismissible: true },
               cardStates.runningProgress,
               cardStates.completed,
               cardStates.canceled,

@@ -236,6 +236,7 @@ var nativeEntries = map[string]Entry{
 	"compozy__session_cleanup":                        nativeEntry("Cleaning up", " ", false, "💬", "auto"),
 	"compozy__session_later":                          nativeEntry("Moving to Later", " ", false, "💬", "auto"),
 	"compozy__session_resume_later":                   nativeEntry("Bringing back", " ", false, "💬", "auto"),
+	"compozy__session_mark_seen_batch":                nativeEntry("Marking as seen", " ", false, "💬", "auto"),
 	"compozy__session_mark_seen":                      nativeEntry("Marking as seen", " ", false, "💬", "auto"),
 	"compozy__session_unpin":                          nativeEntry("Unpinning", " ", false, "💬", "auto"),
 	"compozy__session_pin":                            nativeEntry("Pinning", " ", false, "💬", "auto"),

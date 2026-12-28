@@ -60,10 +60,11 @@ export function rowMeta(
   if (signal.speaks)
     attention.push(credentialAttentionLabel(session, signal.label, locale) ?? signal.displayLabel);
   const reason = sessionAttentionReason(session, signal.label, locale);
-  if (reason !== null) attention.push(reason.summary);
+  if (reason !== null && !session.attention_acknowledged) attention.push(reason.summary);
   const masked = maskedAttentionNote(session, signal.label, locale);
   if (masked !== null) attention.push(masked);
   const notes: string[] = [];
+  if (session.attention_acknowledged && reason) notes.push(reason.summary);
   if (orphanedSubagent) notes.push(getSubagentOfDeletedSession({}, { locale }));
   // A moved copy reads where it went, like the status line (session-machine-handoff S8).
   const movedTo = sessionMovedTargetName(session.computer_move);

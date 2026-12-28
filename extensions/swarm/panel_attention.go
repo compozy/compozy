@@ -18,7 +18,7 @@ func operatorAttention(r *statusResult) swarmAttention {
 	}
 	for i := range r.Members {
 		m := &r.Members[i]
-		if m.State == stateLive && m.SessionID != "" && m.pending > 0 {
+		if m.State == stateLive && m.SessionID != "" && m.pending > 0 && !m.attentionAcknowledged {
 			a.sessions = append(a.sessions, m.SessionID)
 			a.count += m.pending
 		}

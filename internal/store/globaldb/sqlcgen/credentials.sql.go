@@ -477,7 +477,7 @@ func (q *Queries) CredentialRecoveryDue(ctx context.Context) (int64, error) {
 }
 
 const credentialRepeat = `-- name: CredentialRepeat :one
-SELECT request_id, profile_id, workspace_id, session_id, status, subject, offered_seconds, subject_digest, fields_json, use_digest, input_request_id, created_at, expires_at, reminder_state, reminder_at, decided_at, decided_by, reason, decision_jti, wake_state FROM credential_requests WHERE session_id=?1 AND use_digest=?2
+SELECT request_id, profile_id, workspace_id, session_id, status, subject, offered_seconds, subject_digest, fields_json, use_digest, input_request_id, created_at, expires_at, reminder_state, reminder_at, decided_at, decided_by, reason, decision_jti, wake_state, push_acknowledged FROM credential_requests WHERE session_id=?1 AND use_digest=?2
  AND (status='pending' OR (status='denied' AND decided_at>?3))
 ORDER BY status DESC, decided_at DESC LIMIT 1
 `
@@ -512,12 +512,13 @@ func (q *Queries) CredentialRepeat(ctx context.Context, arg CredentialRepeatPara
 		&i.Reason,
 		&i.DecisionJti,
 		&i.WakeState,
+		&i.PushAcknowledged,
 	)
 	return i, err
 }
 
 const credentialRequestByID = `-- name: CredentialRequestByID :one
-SELECT request_id, profile_id, workspace_id, session_id, status, subject, offered_seconds, subject_digest, fields_json, use_digest, input_request_id, created_at, expires_at, reminder_state, reminder_at, decided_at, decided_by, reason, decision_jti, wake_state FROM credential_requests WHERE request_id=?
+SELECT request_id, profile_id, workspace_id, session_id, status, subject, offered_seconds, subject_digest, fields_json, use_digest, input_request_id, created_at, expires_at, reminder_state, reminder_at, decided_at, decided_by, reason, decision_jti, wake_state, push_acknowledged FROM credential_requests WHERE request_id=?
 `
 
 func (q *Queries) CredentialRequestByID(ctx context.Context, requestID string) (CredentialRequest, error) {
@@ -544,6 +545,7 @@ func (q *Queries) CredentialRequestByID(ctx context.Context, requestID string) (
 		&i.Reason,
 		&i.DecisionJti,
 		&i.WakeState,
+		&i.PushAcknowledged,
 	)
 	return i, err
 }
@@ -667,7 +669,7 @@ func (q *Queries) DropCredentialWakes(ctx context.Context, sessionID string) err
 }
 
 const dueCredentialWakes = `-- name: DueCredentialWakes :many
-SELECT request_id, profile_id, workspace_id, session_id, status, subject, offered_seconds, subject_digest, fields_json, use_digest, input_request_id, created_at, expires_at, reminder_state, reminder_at, decided_at, decided_by, reason, decision_jti, wake_state FROM credential_requests WHERE wake_state='due' ORDER BY decided_at,request_id
+SELECT request_id, profile_id, workspace_id, session_id, status, subject, offered_seconds, subject_digest, fields_json, use_digest, input_request_id, created_at, expires_at, reminder_state, reminder_at, decided_at, decided_by, reason, decision_jti, wake_state, push_acknowledged FROM credential_requests WHERE wake_state='due' ORDER BY decided_at,request_id
 `
 
 func (q *Queries) DueCredentialWakes(ctx context.Context) ([]CredentialRequest, error) {
@@ -700,6 +702,7 @@ func (q *Queries) DueCredentialWakes(ctx context.Context) ([]CredentialRequest, 
 			&i.Reason,
 			&i.DecisionJti,
 			&i.WakeState,
+			&i.PushAcknowledged,
 		); err != nil {
 			return nil, err
 		}
@@ -882,7 +885,7 @@ func (q *Queries) OpenCredentialAdmission(ctx context.Context, authorityID strin
 }
 
 const openCredentialRequests = `-- name: OpenCredentialRequests :many
-SELECT request_id, profile_id, workspace_id, session_id, status, subject, offered_seconds, subject_digest, fields_json, use_digest, input_request_id, created_at, expires_at, reminder_state, reminder_at, decided_at, decided_by, reason, decision_jti, wake_state FROM credential_requests WHERE status='pending'
+SELECT request_id, profile_id, workspace_id, session_id, status, subject, offered_seconds, subject_digest, fields_json, use_digest, input_request_id, created_at, expires_at, reminder_state, reminder_at, decided_at, decided_by, reason, decision_jti, wake_state, push_acknowledged FROM credential_requests WHERE status='pending'
 AND (?1='' OR profile_id=?1)
 AND (?2='' OR session_id=?2)
 AND (?3='' OR input_request_id=?3)
@@ -931,6 +934,7 @@ func (q *Queries) OpenCredentialRequests(ctx context.Context, arg OpenCredential
 			&i.Reason,
 			&i.DecisionJti,
 			&i.WakeState,
+			&i.PushAcknowledged,
 		); err != nil {
 			return nil, err
 		}
@@ -1007,7 +1011,7 @@ func (q *Queries) PageCredentialGrants(ctx context.Context, arg PageCredentialGr
 }
 
 const pageCredentialRequests = `-- name: PageCredentialRequests :many
-SELECT r.request_id, r.profile_id, r.workspace_id, r.session_id, r.status, r.subject, r.offered_seconds, r.subject_digest, r.fields_json, r.use_digest, r.input_request_id, r.created_at, r.expires_at, r.reminder_state, r.reminder_at, r.decided_at, r.decided_by, r.reason, r.decision_jti, r.wake_state FROM credential_requests r WHERE (?1='' OR r.profile_id=?1)
+SELECT r.request_id, r.profile_id, r.workspace_id, r.session_id, r.status, r.subject, r.offered_seconds, r.subject_digest, r.fields_json, r.use_digest, r.input_request_id, r.created_at, r.expires_at, r.reminder_state, r.reminder_at, r.decided_at, r.decided_by, r.reason, r.decision_jti, r.wake_state, r.push_acknowledged FROM credential_requests r WHERE (?1='' OR r.profile_id=?1)
 AND (?2='' OR r.session_id=?2 OR (?3=1 AND r.session_id IN
  (SELECT child_session_id FROM session_subagents WHERE parent_session_id=?2)))
 AND (?4='' OR r.status=?4)
@@ -1063,6 +1067,7 @@ func (q *Queries) PageCredentialRequests(ctx context.Context, arg PageCredential
 			&i.Reason,
 			&i.DecisionJti,
 			&i.WakeState,
+			&i.PushAcknowledged,
 		); err != nil {
 			return nil, err
 		}
@@ -1209,7 +1214,7 @@ func (q *Queries) PendingWorkspaceCredentialSessions(ctx context.Context, worksp
 }
 
 const recentCredentialRequests = `-- name: RecentCredentialRequests :many
-SELECT r.request_id, r.profile_id, r.workspace_id, r.session_id, r.status, r.subject, r.offered_seconds, r.subject_digest, r.fields_json, r.use_digest, r.input_request_id, r.created_at, r.expires_at, r.reminder_state, r.reminder_at, r.decided_at, r.decided_by, r.reason, r.decision_jti, r.wake_state FROM credential_requests r WHERE (?1='' OR r.profile_id=?1)
+SELECT r.request_id, r.profile_id, r.workspace_id, r.session_id, r.status, r.subject, r.offered_seconds, r.subject_digest, r.fields_json, r.use_digest, r.input_request_id, r.created_at, r.expires_at, r.reminder_state, r.reminder_at, r.decided_at, r.decided_by, r.reason, r.decision_jti, r.wake_state, r.push_acknowledged FROM credential_requests r WHERE (?1='' OR r.profile_id=?1)
 AND (?2='' OR r.session_id=?2 OR (?3=1 AND r.session_id IN
  (SELECT child_session_id FROM session_subagents WHERE parent_session_id=?2)))
 AND r.decided_at>=?4 ORDER BY r.decided_at DESC,r.request_id DESC LIMIT 50
@@ -1257,6 +1262,7 @@ func (q *Queries) RecentCredentialRequests(ctx context.Context, arg RecentCreden
 			&i.Reason,
 			&i.DecisionJti,
 			&i.WakeState,
+			&i.PushAcknowledged,
 		); err != nil {
 			return nil, err
 		}
@@ -1376,7 +1382,7 @@ UPDATE credential_requests SET
  decided_at=?1, decided_by=CASE WHEN ?1>=expires_at THEN 'system' ELSE ?4 END,
  decision_jti=CASE WHEN ?1>=expires_at THEN '' ELSE ?5 END
  WHERE request_id=?6 AND status='pending' AND (?2<>'expired' OR ?1>=expires_at)
-RETURNING request_id, profile_id, workspace_id, session_id, status, subject, offered_seconds, subject_digest, fields_json, use_digest, input_request_id, created_at, expires_at, reminder_state, reminder_at, decided_at, decided_by, reason, decision_jti, wake_state
+RETURNING request_id, profile_id, workspace_id, session_id, status, subject, offered_seconds, subject_digest, fields_json, use_digest, input_request_id, created_at, expires_at, reminder_state, reminder_at, decided_at, decided_by, reason, decision_jti, wake_state, push_acknowledged
 `
 
 type SettleCredentialRequestParams struct {
@@ -1419,6 +1425,7 @@ func (q *Queries) SettleCredentialRequest(ctx context.Context, arg SettleCredent
 		&i.Reason,
 		&i.DecisionJti,
 		&i.WakeState,
+		&i.PushAcknowledged,
 	)
 	return i, err
 }

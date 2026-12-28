@@ -69,6 +69,7 @@ var builtinToolsets = []toolspkg.Toolset{
 			toolspkg.ToolIDSessionLater.String(),
 			toolspkg.ToolIDSessionResumeLater.String(),
 			toolspkg.ToolIDSessionMarkSeen.String(),
+			toolspkg.ToolIDSessionMarkSeenBatch.String(),
 			toolspkg.ToolIDSessionPin.String(),
 			toolspkg.ToolIDSessionUnpin.String(),
 			toolspkg.ToolIDSessionRename.String(),

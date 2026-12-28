@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -13,6 +14,7 @@ import (
 	"github.com/compozy/compozy/internal/credential"
 	"github.com/compozy/compozy/internal/events"
 	"github.com/compozy/compozy/internal/store"
+	toolspkg "github.com/compozy/compozy/internal/tools"
 )
 
 func TestRewindTranscriptCheckpoints(t *testing.T) {
@@ -672,6 +674,47 @@ func TestRewindRunningTurnBoundary(t *testing.T) {
 		close(stream)
 		collectEvents(t, output)
 	})
+	// Invariant: the rewind accepts only the question that its own stop cancels.
+	for _, status := range []toolspkg.ClarifyStatus{toolspkg.ClarifyStatusCanceled, toolspkg.ClarifyStatusResolved} {
+		t.Run("Should decide a rewind whose stop records a "+string(status)+" question", func(t *testing.T) {
+			t.Parallel()
+			h := newHarness(t)
+			s := createSession(t, h)
+			stopCheckpointHarness(t, h, s.ID)
+			checkpointPrompts(t, h, s.ID, "target")
+			p := checkpointPreviewFor(
+				t, h.manager, s.ID, checkpointPage(t, h.manager, s.ID, 1).Checkpoints[0].MessageID,
+			)
+			var published atomic.Bool
+			h.manager.SetStopWaitCanceler(func(ctx context.Context, _ string) error {
+				if published.Swap(true) {
+					return nil
+				}
+				now := time.Now().UTC()
+				var answer *toolspkg.ClarifyAnswer
+				if status == toolspkg.ClarifyStatusResolved {
+					answer = &toolspkg.ClarifyAnswer{Choice: new(0)}
+				}
+				return h.manager.PublishClarifyEvent(ctx, toolspkg.ClarifyEvent{
+					Status: status, At: now, Answer: answer,
+					Request: toolspkg.ClarifyPending{
+						RequestID: "open-question", WorkspaceID: h.workspaceID, SessionID: s.ID,
+						AgentName: s.Info().AgentName, Question: "Proceed?", Choices: []string{"Yes"}, AskedAt: now,
+					},
+				})
+			})
+			_, err := h.manager.RewindConversation(t.Context(), s.ID, checkpointRequest(p, "open-question"))
+			if !published.Load() {
+				t.Fatal("the stop did not cancel the open question")
+			}
+			if status == toolspkg.ClarifyStatusCanceled && err != nil {
+				t.Fatalf("rewind after its own cancellation = %v", err)
+			}
+			if status != toolspkg.ClarifyStatusCanceled && !errors.Is(err, ErrConversationRewindFenceConflict) {
+				t.Fatalf("rewind after an answered question = %v", err)
+			}
+		})
+	}
 	t.Run("Should retain history if cancellation does not settle before the deadline", func(t *testing.T) {
 		t.Parallel()
 		h := newHarness(t)

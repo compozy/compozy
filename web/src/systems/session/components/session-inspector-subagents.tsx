@@ -1,3 +1,5 @@
+import { SubagentSeenContext } from "../contexts/session-subagents-context-value";
+import { SubagentSeenAction } from "./subagents/subagent-seen-action";
 import { SubagentDrawerContext } from "../contexts/subagent-drawer-context";
 import { use, useEffect, useRef } from "react";
 
@@ -8,6 +10,8 @@ import type { SessionPayload } from "../types";
 import { SessionInspectorSubagentsSection } from "./subagents/session-inspector-subagents-section";
 import type { SubagentOpenOptions } from "./subagents/subagent-card";
 import type { SubagentView } from "./subagents/types";
+
+const renderSeenAction = (subagent: SubagentView) => <SubagentSeenAction subagent={subagent} />;
 
 export interface SessionInspectorSubagentsProps {
   session: SessionPayload;
@@ -39,16 +43,18 @@ export function SessionInspectorSubagents({ session, onOpen }: SessionInspectorS
 
   return (
     <div ref={anchor}>
-      <SessionInspectorSubagentsSection
-        subagents={roster.subagents}
-        pending={loading ? summary : undefined}
-        onOpen={
-          drawer
-            ? (subagent, options) => drawer.open(subagent, options, session.workspace_id ?? "")
-            : onOpen
-        }
-        onStop={roster.stop}
-      />
+      <SubagentSeenContext value={renderSeenAction}>
+        <SessionInspectorSubagentsSection
+          subagents={roster.subagents}
+          pending={loading ? summary : undefined}
+          onOpen={
+            drawer
+              ? (subagent, options) => drawer.open(subagent, options, session.workspace_id ?? "")
+              : onOpen
+          }
+          onStop={roster.stop}
+        />
+      </SubagentSeenContext>
     </div>
   );
 }

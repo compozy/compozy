@@ -7,6 +7,9 @@ import (
 	"time"
 )
 
+// TerminalExitCause is a daemon API value.
+type TerminalExitCause string
+
 // TerminalExitPayload is a daemon API value.
 type TerminalExitPayload struct {
 	BackgroundCleanupFailed    bool              `json:"background_cleanup_failed,omitzero"`

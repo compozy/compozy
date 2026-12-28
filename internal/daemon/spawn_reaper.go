@@ -211,19 +211,13 @@ func (r *spawnReaper) Sweep(ctx context.Context) (spawnReaperReport, error) {
 		return spawnReaperReport{}, err
 	}
 
-	report := spawnReaperReport{}
-	var errs []error
+	var candidates []spawnReapCandidate
 	for _, info := range infos {
-		candidate, ok := r.reapCandidate(info, parents)
-		if !ok {
-			continue
-		}
-		report.Checked++
-		if err := r.reap(ctx, candidate, &report); err != nil {
-			errs = append(errs, err)
+		if candidate, ok := r.reapCandidate(info, parents); ok {
+			candidates = append(candidates, candidate)
 		}
 	}
-	return report, errors.Join(errs...)
+	return r.reapBatch(ctx, candidates)
 }
 
 func (r *spawnReaper) reapCandidate(

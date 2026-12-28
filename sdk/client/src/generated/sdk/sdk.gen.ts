@@ -1552,6 +1552,9 @@ import type {
   MarkSessionSeenData,
   MarkSessionSeenErrors,
   MarkSessionSeenResponses,
+  MarkSessionsSeenData,
+  MarkSessionsSeenErrors,
+  MarkSessionsSeenResponses,
   MintBrowserStreamTicketData,
   MintBrowserStreamTicketErrors,
   MintBrowserStreamTicketResponses,
@@ -13877,6 +13880,28 @@ export class sessions extends HeyApiClient {
   }
 
   /**
+   * Mark sessions as seen in one profile. Choose up to 500 session IDs, one family, one workspace or all workspaces.
+   */
+  public markSessionsSeen<ThrowOnError extends boolean = true>(
+    options: Options<MarkSessionsSeenData, ThrowOnError>
+  ): RequestResult<MarkSessionsSeenResponses, MarkSessionsSeenErrors, ThrowOnError, "data"> {
+    return (options.client ?? this.client).post<
+      MarkSessionsSeenResponses,
+      MarkSessionsSeenErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/sessions/mark-seen",
+      ...options,
+      headers: {
+        "Content-Type": "application/json",
+        ...options.headers,
+      },
+    });
+  }
+
+  /**
    * Search sessions by title and by the text of their messages
    */
   public searchSessions<ThrowOnError extends boolean = true>(
@@ -15558,7 +15583,7 @@ export class sessions extends HeyApiClient {
   }
 
   /**
-   * Mark a session's Needs you as seen until its next occurrence; a session waiting on an answer, a sign-in, or a stop is refused
+   * Mark the current occurrence as seen. Set acknowledge_blockers to silence pending requests without answering them.
    */
   public markSessionSeen<ThrowOnError extends boolean = true>(
     options: Options<MarkSessionSeenData, ThrowOnError>
@@ -15572,6 +15597,10 @@ export class sessions extends HeyApiClient {
       responseStyle: "data",
       url: "/api/workspaces/{workspace_id}/sessions/{session_id}/mark-seen",
       ...options,
+      headers: {
+        "Content-Type": "application/json",
+        ...options.headers,
+      },
     });
   }
 

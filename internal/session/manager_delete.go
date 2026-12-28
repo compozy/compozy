@@ -340,13 +340,18 @@ func (m *Manager) prepareSessionDelete(ctx context.Context, target string) (*Inf
 	}
 	_, active := m.Get(target)
 	if active || m.hasPendingStopSettlement(target) {
-		accepted, err = stopSessionBeforeDelete(ctx, target, m.stopWithCauseReceipt)
+		accepted, err = stopSessionBeforeDelete(ctx, target, m.stopWithDelegates)
 		if err != nil {
 			return nil, accepted, fmt.Errorf("session: stop %q before delete: %w", target, err)
 		}
 		info, err = m.Status(ctx, target)
 		if err != nil {
 			return nil, accepted, fmt.Errorf("session: read %q after stop for delete: %w", target, err)
+		}
+	} else if info.State == StateStopped {
+		// An earlier stop does not wait for the delegates, so they can still run or have failed to stop.
+		if err := m.stopOwnedDelegates(ctx, target, CauseUserRequested); err != nil {
+			return nil, accepted, fmt.Errorf("session: stop delegates of %q before delete: %w", target, err)
 		}
 	}
 	if m.hasPendingStopSettlement(target) {

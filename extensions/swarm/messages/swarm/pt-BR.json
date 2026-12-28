@@ -173,5 +173,6 @@
     "swarm_wake_issues": "{count} avisos com problema",
     "swarm_work_time": "Tempo de trabalho (ms)",
     "swarm_working": "Trabalhando",
-    "swarm_worktree_counts": " · {ahead} à frente · {uncommitted} sem commit"
+    "swarm_worktree_counts": " · {ahead} à frente · {uncommitted} sem commit",
+    "swarm_dismiss": "Dispensar"
 }

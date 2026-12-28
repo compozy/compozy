@@ -131,6 +131,38 @@
                 "risk": "mutating",
                 "visibility": "model"
             },
+            "dismiss_need": {
+                "backend": {
+                    "handler": "dismiss_need",
+                    "kind": "extension_host"
+                },
+                "concurrency_safe": false,
+                "description": "Operator only. Dismiss one alert in an open or paused swarm. The request stays open.",
+                "destructive": false,
+                "handler": "dismiss_need",
+                "input_schema": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": ["key", "occurrence"],
+                    "properties": {
+                        "swarm_id": {
+                            "type": "string",
+                            "description": "Required when an operator calls without a selected participant session. The runtime infers it from a participant session."
+                        },
+                        "key": {
+                            "type": "string",
+                            "description": "Need key from the panel action."
+                        },
+                        "occurrence": {
+                            "type": "string",
+                            "description": "Occurrence ID from the same panel action."
+                        }
+                    }
+                },
+                "read_only": false,
+                "risk": "mutating",
+                "visibility": "operator"
+            },
             "done": {
                 "backend": {
                     "handler": "done",

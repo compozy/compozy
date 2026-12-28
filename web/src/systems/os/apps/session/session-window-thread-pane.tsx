@@ -163,6 +163,7 @@ export function SessionWindowThreadPane({
             failure={session.failure}
             statusSession={session}
             stopCompletionNote={controls.stopCompletionNote}
+            stoppedTurnProfile={controls.showStoppedTurnChildren ? session.profile_name : undefined}
             onCancelPrompt={controls.handleCancelPrompt}
             onQueuePrompt={controls.handleQueuePrompt}
             onSteerPrompt={controls.handleSteerPrompt}

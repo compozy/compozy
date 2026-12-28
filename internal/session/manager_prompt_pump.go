@@ -363,7 +363,7 @@ func (m *Manager) revalidateSettledWorkSignals(ctx context.Context, target *Sess
 	}
 	state := m.workSignals.Inspect(ctx, target.ID, m.now().UTC())
 	target.mu.Lock()
-	target.supervisionState = state
+	target.installSupervisionLocked(state)
 	target.mu.Unlock()
 }
 

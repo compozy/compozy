@@ -57,9 +57,8 @@ the order; Unpin and confirm every descendant returns to its group, folder, and 
 The session catalog manager suite covers SQLite, live and stopped workers, totals, and the cursor.
 The subagent navigation E2E-009 suite covers the pin controls, restored thread, and roster.
 
-Known limits: there is no bulk Pin/Unpin; pinned rows in the Pinned section are not part of a bulk
-selection; the Pinned order cannot be changed in an aggregate (All projects or all profiles) list
-or during a search; subagent sessions follow their parent. An archived or Later pin carries nothing
+Bulk Pin and Unpin remain unavailable. Aggregate lists and search results keep the saved pin order.
+Subagent sessions follow their parent. An archived or Later pin carries nothing
 until it is back, and a child started in another project stays in that project, so a carried row
 whose pin is not in the read lists as a root in Pinned without Move up/Move down or drag. A Pinned
 page returns each pin's whole subtree, however large.
@@ -186,3 +185,12 @@ Owning coverage: `session-list.test.tsx` ("Always-on shelf (#2471)", UT-060..UT-
 (ancestor parameters), `always-on-scope.test.ts` (UT-067 aggregation, UT-039 version gate), and
 `agents.spec.ts` (always-on placement E2E-001: Drawer, reload, shelf). Not walked in a live lab on
 this slice; flagged for the spec's integration QA.
+
+## Select priority rows
+
+1. Pin one session. Give a parent and two children separate pending requests.
+2. Select **Needs you**. Confirm that the count includes both children when the parent is folded.
+3. Expand the parent. Select a child and Shift-click another row. Confirm that the range follows the visible order.
+4. Cycle through the rows with the keyboard. Confirm that each session appears once.
+5. Select **Pinned**. Select the pin and a visible row below the section. Confirm both appear in the selection.
+6. Collapse the section. Confirm that keyboard navigation skips its hidden rows.

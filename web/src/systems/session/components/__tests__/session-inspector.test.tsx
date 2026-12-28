@@ -1076,6 +1076,7 @@ describe("SessionInspector — Subagents", () => {
     result_preview: "",
     result_truncated: false,
     error: status === "failed" ? "boom" : null,
+    attention_dismissible: status === "failed",
     delivery: "none",
     depth: 1,
     wait_timed_out: false,

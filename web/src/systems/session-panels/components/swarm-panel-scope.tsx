@@ -3,9 +3,16 @@ import type { ReactNode } from "react";
 import { useProfileReadScopeParams, type ProfileScopeParams } from "@/systems/profiles";
 
 import type { PanelScope } from "../adapters/session-panels-api";
-import { PanelBlockHostContext, type PanelBlockHost } from "../contexts/panel-block-context";
+import {
+  PanelBlockHostContext,
+  type MemberSeenProps,
+  type PanelBlockHost,
+} from "../contexts/panel-block-context";
 import { useHistoryFocus } from "../hooks/use-history-focus";
 import { usePanelBlockHost } from "../hooks/use-panel-block-host";
+import { MemberSeen } from "./team/member-seen";
+
+const renderMemberSeen = (props: MemberSeenProps) => <MemberSeen {...props} />;
 
 function memberReadScope(
   swarmId: string | undefined,
@@ -40,7 +47,11 @@ export function SwarmPanelScope({ scope, swarmId, children }: SwarmPanelScopePro
       ref={historyFocus}
     >
       <PanelBlockHostContext
-        value={{ ...host, memberReadScope: memberReadScope(swarmId, scope.profile, params) }}
+        value={{
+          ...host,
+          memberReadScope: memberReadScope(swarmId, scope.profile, params),
+          renderMemberSeen,
+        }}
       >
         {children}
       </PanelBlockHostContext>

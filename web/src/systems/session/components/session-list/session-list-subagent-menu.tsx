@@ -1,7 +1,21 @@
+import * as m from "@compozy/i18n/messages/session_sidebar";
+import { MoreHorizontal } from "@compozy/ui/icons";
 import { useLocale } from "@compozy/i18n/react";
 import { useRef, type HTMLAttributes, type ReactElement, type ReactNode } from "react";
 
-import { ContextMenu, ContextMenuContent, ContextMenuTrigger, MenuTreeItems } from "@compozy/ui";
+import {
+  Button,
+  DropdownMenu,
+  DropdownMenuTrigger,
+  DropdownMenuContent,
+  Tooltip,
+  TooltipTrigger,
+  TooltipContent,
+  ContextMenu,
+  ContextMenuContent,
+  ContextMenuTrigger,
+  MenuTreeItems,
+} from "@compozy/ui";
 
 import { openContextMenuFromKeyboard } from "@/systems/os/lib/context-menu-keyboard";
 
@@ -47,24 +61,50 @@ export function SessionListSubagentMenu({
     locale
   );
 
+  const label = m.session_sidebar_more_actions({}, { locale });
   return (
-    <ContextMenu>
-      <ContextMenuTrigger
-        ref={trigger}
-        data-testid={menuTestId}
-        render={render}
-        onKeyDown={openContextMenuFromKeyboard}
-      />
-      <ContextMenuContent
-        className="min-w-56"
-        // Escape hands focus back to the row, so the rail's keys keep working.
-        finalFocus={closeType =>
-          closeType === "keyboard" ? subagentRowFocusTarget(trigger.current) : false
-        }
-      >
-        {selectionMenu ?? <MenuTreeItems host="context" nodes={nodes} />}
-      </ContextMenuContent>
-    </ContextMenu>
+    <div className="flex min-w-0 items-center">
+      <ContextMenu>
+        <ContextMenuTrigger
+          ref={trigger}
+          data-testid={menuTestId}
+          render={render}
+          onKeyDown={openContextMenuFromKeyboard}
+        />
+        <ContextMenuContent
+          className="min-w-56"
+          // Escape hands focus back to the row, so the rail's keys keep working.
+          finalFocus={closeType =>
+            closeType === "keyboard" ? subagentRowFocusTarget(trigger.current) : false
+          }
+        >
+          {selectionMenu ?? <MenuTreeItems host="context" nodes={nodes} />}
+        </ContextMenuContent>
+      </ContextMenu>
+      {!selectionMenu && (
+        <DropdownMenu>
+          <Tooltip>
+            <TooltipTrigger
+              render={
+                <DropdownMenuTrigger
+                  aria-label={label}
+                  data-testid={`${menuTestId}-more`}
+                  render={
+                    <Button variant="ghost" size="icon-xs" className="shrink-0 text-subtle" />
+                  }
+                >
+                  <MoreHorizontal aria-hidden />
+                </DropdownMenuTrigger>
+              }
+            />
+            <TooltipContent>{label}</TooltipContent>
+          </Tooltip>
+          <DropdownMenuContent align="end" className="min-w-56">
+            <MenuTreeItems host="dropdown" nodes={nodes} />
+          </DropdownMenuContent>
+        </DropdownMenu>
+      )}
+    </div>
   );
 }
 

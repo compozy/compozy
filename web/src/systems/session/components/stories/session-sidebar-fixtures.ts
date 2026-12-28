@@ -144,7 +144,13 @@ export function withSubagents(
 ): SessionPayload {
   return {
     ...session,
-    subagent_summary: { live, total, failed, attention, most_urgent: "running" },
+    subagent_summary: {
+      live,
+      total,
+      failed,
+      attention,
+      most_urgent: attention > 0 ? "attention" : failed > 0 ? "failed" : live > 0 ? "running" : "",
+    },
   };
 }
 

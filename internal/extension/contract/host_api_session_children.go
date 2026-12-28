@@ -74,10 +74,14 @@ type AnnotatedSessionSummary struct {
 	CreatedByExtension bool                                 `json:"created_by_extension,omitempty"`
 	ParentSessionID    string                               `json:"parent_session_id,omitempty"`
 	WorktreeID         string                               `json:"worktree_id,omitempty"`
-	LastProviderError  string                               `json:"last_provider_error,omitempty"`
+	// AttentionSeen excludes cleared live turn failures. They leave no persistent failure record.
+	AttentionSeen         bool   `json:"attention_seen,omitempty"`
+	AttentionAcknowledged bool   `json:"attention_acknowledged,omitempty"`
+	LastProviderError     string `json:"last_provider_error,omitempty"`
 }
 
 type SessionAnnotationPending struct {
-	Questions int `json:"questions"`
-	Approvals int `json:"approvals"`
+	Credentials int `json:"credentials,omitempty"`
+	Questions   int `json:"questions"`
+	Approvals   int `json:"approvals"`
 }

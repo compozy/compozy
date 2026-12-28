@@ -86,7 +86,7 @@ const silentMembersSQL = `
 			AND f.author_kind <> 'system'
 			AND EXISTS (SELECT 1 FROM json_each(f.mentions_json) WHERE value = m.name))
 	WHERE m.swarm_id = ?1 AND m.kind <> 'lead' AND m.state = 'live' AND m.assignment_state = 'open'
-		AND m.activity = 'standing_by' AND m.pending_questions = 0 AND m.pending_approvals = 0
+		AND m.activity = 'standing_by' AND m.pending_questions = 0 AND m.pending_approvals = 0 AND m.pending_credentials = 0
 		AND m.outstanding_wake_id IS NULL
 		AND (((m.read_seq >= i.seq OR m.brief_seq = i.seq) AND julianday(t.ended_at) > julianday(i.time))
 			OR EXISTS (SELECT 1 FROM outbox o

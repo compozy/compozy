@@ -106,6 +106,15 @@ const sheet = (children: ReactNode): Story => ({ args: { children } });
 
 /** Long press on a session that waits for an approval. */
 export const Actions = sheet(<FixtureActions id="ses_refund_migration" />);
+export const FamilyAttention = sheet(
+  <FixtureActions
+    id="ses_refund_migration"
+    change={{
+      attention_acknowledgeable: true,
+      children: { total: 2, needs_you: 1, waiting: 1, working: 0, in_review: 0, done: 0 },
+    }}
+  />
+);
 
 /** A stopped session has no "Stop". */
 export const ActionsOfStoppedSession = sheet(<FixtureActions id="ses_retry" />);
@@ -185,6 +194,9 @@ export const Notices: Story = {
   args: { children: null },
   render: () => (
     <View className="flex-1 items-center justify-end gap-4 bg-background px-4 pb-24">
+      <SessionNoticeBar
+        notice={{ kind: "seen", marked: 4, acknowledged: 2, skipped: 0, failed: false }}
+      />
       <SessionNoticeBar notice={{ kind: "forking", busy: true }} />
       <SessionNoticeBar notice={{ kind: "changingFolder", busy: true }} />
       <SessionNoticeBar notice={{ kind: "archived", count: 1, onUndo: noop }} />

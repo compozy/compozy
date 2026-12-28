@@ -38,7 +38,7 @@ func rosterProgress(roster []memberSummary) (members, open, working bool) {
 		if m.State != stateLive && m.State != stateAdding {
 			continue
 		}
-		working = working || m.State == stateAdding || m.Activity == activityWorking || m.Activity == "starting"
+		working = working || m.State == stateAdding || m.Activity == activityWorking || m.Activity == stateStarting
 		if m.Kind == roleLead {
 			continue
 		}

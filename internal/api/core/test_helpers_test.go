@@ -215,6 +215,7 @@ func newHandlerFixtureWithRuntime(
 	engine.POST("/workspaces/:workspace_id/sessions/:session_id/pin", handlers.PinSession)
 	engine.DELETE("/workspaces/:workspace_id/sessions/:session_id/pin", handlers.UnpinSession)
 	engine.POST("/workspaces/:workspace_id/sessions/:session_id/mark-seen", handlers.MarkSessionSeen)
+	engine.POST("/sessions/mark-seen", handlers.MarkSessionsSeen)
 	engine.POST("/workspaces/:workspace_id/sessions/:session_id/unarchive", handlers.UnarchiveSession)
 	engine.POST("/workspaces/:workspace_id/sessions/:session_id/attach", handlers.AttachSession)
 	engine.PUT("/workspaces/:workspace_id/sessions/:session_id/runtime", handlers.SetSessionRuntime)

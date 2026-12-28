@@ -386,6 +386,7 @@ func expectedNativeEntries() map[string]toolmeta.Entry {
 		"compozy__session_later":                expectedNativeEntry("Moving to Later", " ", false, "💬", "auto"),
 		"compozy__session_resume_later":         expectedNativeEntry("Bringing back", " ", false, "💬", "auto"),
 		"compozy__session_mark_seen":            expectedNativeEntry("Marking as seen", " ", false, "💬", "auto"),
+		"compozy__session_mark_seen_batch":      expectedNativeEntry("Marking as seen", " ", false, "💬", "auto"),
 		"compozy__session_unpin":                expectedNativeEntry("Unpinning", " ", false, "💬", "auto"),
 		"compozy__session_pin":                  expectedNativeEntry("Pinning", " ", false, "💬", "auto"),
 		"compozy__session_wait":                 expectedNativeEntry("Waiting", " ", false, "💬", "auto"),

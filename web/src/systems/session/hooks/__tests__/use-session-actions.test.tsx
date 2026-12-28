@@ -1805,6 +1805,24 @@ describe("session actions", () => {
       }
     );
 
+    // Invariant: a failed tree read never blocks a stop, because the daemon stops bound children.
+    // Owner and canonical suite: session lifecycle action hooks.
+    it("stops the session alone when its children cannot be read", async () => {
+      vi.mocked(listSessionDescendants).mockRejectedValue(new Error("Read failed"));
+      const { result } = renderHook(() => useSessionLifecycleActions(), {
+        wrapper: createWrapper(treeClient()),
+      });
+      act(() => result.current.actions.onStop(createdSession));
+      await waitFor(() =>
+        expect(result.current.processDialog.childSessions?.onRetryRead).toBeDefined()
+      );
+      act(() => result.current.processDialog.onChoose());
+      expect(stopSession).not.toHaveBeenCalled();
+      act(() => result.current.processDialog.onChoose(undefined, false));
+      await waitFor(() => expect(stopSession).toHaveBeenCalledOnce());
+      expect(result.current.processDialog.open).toBe(false);
+    });
+
     it("notifies only the children the daemon actually archived", async () => {
       const stayed = { ...createdSession, id: "sess-stayed" };
       vi.mocked(listSessionDescendants).mockResolvedValue([child, stayed]);
@@ -3772,6 +3790,33 @@ describe("session lifecycle batches", () => {
       expect(toast.error).not.toHaveBeenCalled();
       act(() => result.current.deleteDialog.onOpenChange(false));
       expect(toast.success).toHaveBeenCalledTimes(deletedCount > 0 ? 1 : 0);
+    }
+  );
+
+  it.each([true, false])(
+    "Should ask about live descendants before a row stop (include %s)",
+    async include => {
+      vi.mocked(listSessionDescendants).mockResolvedValue([
+        { ...createdSession, id: "member", state: "starting" },
+        { ...createdSession, id: "done", state: "stopped" },
+      ]);
+      const { result } = lifecycle();
+      act(() => result.current.actions.onStop(createdSession));
+      await waitFor(() => expect(result.current.processDialog.open).toBe(true));
+      expect(result.current.processDialog.childSessions).toMatchObject({
+        count: 1,
+        included: true,
+      });
+      expect(stopSession).not.toHaveBeenCalled();
+      act(() => result.current.processDialog.onChoose(undefined, include));
+      await waitFor(() =>
+        expect(stopSession).toHaveBeenCalledExactlyOnceWith(
+          WORKSPACE_ID,
+          createdSession.id,
+          "default",
+          { wait: undefined, ...(include ? { includeChildren: true } : {}) }
+        )
+      );
     }
   );
 

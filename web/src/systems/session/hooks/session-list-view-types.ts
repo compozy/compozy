@@ -26,7 +26,10 @@ import type { SessionListPinnedRead } from "./use-session-list-pinned-read";
 import type { SessionFoldAll, SessionFoldSet } from "./use-session-sidebar-state";
 import type { WorkspaceLayout } from "./use-workspace-layout";
 
+import type { SessionListTopTab } from "../lib/session-list-needs-you";
 export interface SessionListViewModel {
+  topTab?: SessionListTopTab;
+  setTopTab?: (tab: SessionListTopTab) => void;
   /** Owning computer for this view (`"local"` or a remote computer id). */
   computerId?: ComputerId;
   /** True when the computer is offline or lacks `sessions:operate` (`F10`, `F11`). */

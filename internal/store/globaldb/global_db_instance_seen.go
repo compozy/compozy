@@ -43,6 +43,24 @@ func (r *InstanceRepo) MarkSeen(
 	instance, operator string,
 	at time.Time,
 ) (agentinstance.SeenResult, error) {
+	return r.markSeen(ctx, instance, operator, at, true)
+}
+
+// MarkMainSeen preserves requests when the operator clears a session signal.
+func (r *InstanceRepo) MarkMainSeen(
+	ctx context.Context,
+	instance string,
+	at time.Time,
+) (agentinstance.SeenResult, error) {
+	return r.markSeen(ctx, instance, agentinstance.LocalOperator, at, false)
+}
+
+func (r *InstanceRepo) markSeen(
+	ctx context.Context,
+	instance, operator string,
+	at time.Time,
+	cancelStopped bool,
+) (agentinstance.SeenResult, error) {
 	if err := r.checkReady(ctx, "mark instance seen"); err != nil {
 		return agentinstance.SeenResult{}, err
 	}
@@ -65,7 +83,25 @@ func (r *InstanceRepo) MarkSeen(
 			if err != nil {
 				return err
 			}
-			if operator == agentinstance.LocalOperator {
+			if !cancelStopped {
+				if err := q.MarkVisibleProposalsSeen(ctx, sqlcgen.MarkVisibleProposalsSeenParams{
+					InstanceID: instance, SeenAt: store.FormatTimestamp(at),
+				}); err != nil {
+					return err
+				}
+				// Keep the explicit main-session receipt separate from ordinary report reads.
+				if _, err := q.MarkAgentInstanceSeen(
+					ctx,
+					sqlcgen.MarkAgentInstanceSeenParams{
+						InstanceID: instance,
+						OperatorID: "local-operator:main",
+						LastSeenAt: store.FormatTimestamp(at),
+					},
+				); err != nil {
+					return err
+				}
+			}
+			if cancelStopped && operator == agentinstance.LocalOperator {
 				seenAt, err := time.Parse(time.RFC3339Nano, raw)
 				if err != nil {
 					return err

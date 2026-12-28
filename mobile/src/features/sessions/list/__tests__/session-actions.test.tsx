@@ -98,6 +98,22 @@ describe("sessionMenu", () => {
       .flat()
       .map(({ action }) => action);
 
+  it("Should acknowledge a blocker or a whole family independently", () => {
+    const item = session({
+      attention_acknowledgeable: true,
+      children: { total: 1, working: 0, waiting: 1, needs_you: 1, done: 0, in_review: 0 },
+    });
+    expect(actions(item)).toEqual(expect.arrayContaining(["mark-seen", "mark-family-seen"]));
+    expect(
+      actions({
+        ...item,
+        attention_acknowledgeable: false,
+        attention_dismissible: false,
+        attention_acknowledged: true,
+      })
+    ).not.toContain("mark-seen");
+    expect(actions(item, false)).not.toContain("mark-family-seen");
+  });
   it("Should leave only the verbs of the phone while the computer is offline", () => {
     const [refund] = fixtureStudioSessions;
     expect(actions(refund!, false)).toEqual([
@@ -155,6 +171,19 @@ describe("sessionMenu", () => {
 });
 
 describe("useSessionActions", () => {
+  it("Should show the marked and pending counts after the family changes", async () => {
+    const markFamilySeen = jest.fn(async () => ({
+      marked: 4,
+      acknowledged: 2,
+      skipped: 0,
+      failures: [],
+    }));
+    const { run, notice } = await setup({ markFamilySeen });
+    await run("mark-family-seen", { ref, session: session() });
+    expect(markFamilySeen).toHaveBeenCalledWith(ref);
+    expect(notice()).toMatchObject({ kind: "seen", marked: 4, acknowledged: 2 });
+  });
+
   it("Should show a pin at once and take it back when the computer refuses it", async () => {
     const alert = answer();
     let refuse: (cause: unknown) => void = () => undefined;

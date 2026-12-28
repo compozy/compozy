@@ -14,11 +14,26 @@ import {
 } from "./session-list-partitions";
 import { visibleSessionOrder } from "./session-folders";
 import { sessionListGroupFilters, type SessionListGroupSpec } from "./session-list-groups";
+import {
+  resolveEffectiveTopTab,
+  readHasVisibleRows,
+  sessionListShowNeedsYouTab,
+  type SessionListTopTab,
+} from "./session-list-needs-you";
+import { sessionListShelfListsAlone } from "./session-list-shelf";
+import { sessionRowKeyFor } from "./session-row-ref";
 import { SESSION_LIST_PINNED_FOLD_KEY } from "./session-list-pinned";
 import { sessionCatalogScopedFilters } from "./session-catalog-scope";
 import type { SessionListSort } from "./session-list-preferences";
 import type { SessionListShelf } from "./session-list-shelf";
 import type { SessionFoldSet, SessionThreadFoldSet } from "./session-sidebar-scope";
+
+interface PriorityRead {
+  sessions: readonly SessionPayload[];
+  loading?: boolean;
+  more?: boolean;
+  failed?: boolean;
+}
 
 /** What the list renders right now, as the session view model reports it. */
 export interface SessionListOrderSource {
@@ -32,8 +47,10 @@ export interface SessionListOrderSource {
   collapsedGroupKeys: SessionFoldSet;
   shelf: SessionListShelf;
   search?: string;
-  /** The Pinned section's rows, shown above everything else. */
-  pinned?: { sessions: readonly SessionPayload[] };
+  /** The active priority tab precedes the list. */
+  topTab?: SessionListTopTab;
+  needsYou?: PriorityRead;
+  pinned?: PriorityRead;
 }
 
 /**
@@ -54,20 +71,33 @@ export function sessionListVisibleOrder(
   locale: Locale = getLocale()
 ): SessionPayload[] {
   const grouped = view.groupBy !== "none";
-  // A collapsed Pinned section hides its rows; a search opens it like every fold.
-  const pinned = view.collapsedGroupKeys.has(SESSION_LIST_PINNED_FOLD_KEY)
-    ? []
-    : visibleSessionOrder(
-        view.pinned?.sessions ?? [],
-        {
-          collapsedThreadIds: input.collapsedThreadIds,
-          collapsedFolderIds: input.collapsedFolderIds,
-          shelved: false,
-          filtering: (view.search ?? "").trim() !== "",
-        },
-        locale
-      );
-  return [...pinned, ...listedSessionOrder(view, input, grouped, locale)];
+  const alone = sessionListShelfListsAlone(view.shelf);
+  const tab = resolveEffectiveTopTab(
+    view.topTab ?? "needs_you",
+    sessionListShowNeedsYouTab(view.shelf, view.sort) && readHasVisibleRows(view.needsYou),
+    readHasVisibleRows(view.pinned)
+  );
+  const folded = !alone && view.collapsedGroupKeys.has(SESSION_LIST_PINNED_FOLD_KEY);
+  const rows =
+    folded || !tab ? [] : ((tab === "needs_you" ? view.needsYou : view.pinned)?.sessions ?? []);
+  const priority = visibleSessionOrder(
+    rows,
+    {
+      collapsedThreadIds: input.collapsedThreadIds,
+      collapsedFolderIds: input.collapsedFolderIds,
+      shelved: false,
+      filtering: (view.search ?? "").trim() !== "",
+    },
+    locale
+  );
+  if (alone) return priority;
+  const keys = new Set(rows.map(row => sessionRowKeyFor(row)));
+  return [
+    ...priority,
+    ...listedSessionOrder(view, input, grouped, locale).filter(
+      row => !keys.has(sessionRowKeyFor(row))
+    ),
+  ];
 }
 
 function listedSessionOrder(

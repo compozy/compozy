@@ -137,7 +137,7 @@ func retire(ctx context.Context, c call, in retireInput) (retireResult, error) {
 	switch m.state {
 	case stateRetired:
 		return m.retiredResult(), nil
-	case stateLive, stateRetiring:
+	case stateLive, stateRetiring, stateAddFailed:
 		if len(in.Reason) > maxMessageBytes {
 			return retireResult{}, tooLarge(fieldReason, "bytes", maxMessageBytes, len(in.Reason))
 		}

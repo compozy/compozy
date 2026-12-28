@@ -30,8 +30,8 @@ func needsBlock(rows []contracts.PanelRow, locale panelLanguage) contracts.Panel
 	}}})
 }
 
-// needRows returns the items in the order that the operator handles them. Only its own event ends an item.
-func needRows(r *statusResult) []contracts.PanelRow {
+// openNeeds includes dismissed rows because a dismissal does not resolve the request.
+func openNeeds(r *statusResult) []contracts.PanelRow {
 	var rows []contracts.PanelRow
 	for _, q := range r.questions {
 		rows = append(rows, questionRow(r, q))
@@ -87,6 +87,9 @@ func questionRow(r *statusResult, q feedQuestion) contracts.PanelRow {
 // needsRecovery is true when the member cannot continue without the operator. A stop by a person
 // or by the lead is a decision, and a member without open work does not hold the swarm.
 func needsRecovery(m *memberSummary) bool {
+	if m.attentionSeen || m.attentionAcknowledged || (m.Activity == activityStopped && m.OperatorStopped) {
+		return false
+	}
 	if m.Assignment != nil && m.Assignment.State != taskOpen {
 		return false
 	}

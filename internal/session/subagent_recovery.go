@@ -279,7 +279,8 @@ func (s *subagentService) recoverWake(ctx context.Context, wake store.SessionSub
 	if err != nil && !errors.Is(err, ErrSessionNotFound) {
 		return err
 	}
-	if snap.Info != nil && (snap.Info.State == StateStopping || snap.Info.State == StateStarting) {
+	if snap.Info != nil && (snap.Info.State == StateStarting ||
+		(snap.Info.State == StateStopping && !parentStoppingByRequest(snap.Info))) {
 		return nil
 	}
 	if !subagentParentAcceptsWake(snap.Info) {
@@ -311,12 +312,14 @@ func (s *subagentService) recoverWake(ctx context.Context, wake store.SessionSub
 		unlock()
 		return s.recoverSentWake(ctx, &current, input.TurnID)
 	}
-	if current.State == store.SubagentWakeStateDispatched && current.Route == store.SubagentWakeRouteQueue {
-		return s.failWake(ctx, wake.ParentSessionID, wake.WakeMessageID)
-	}
-	if current.State == store.SubagentWakeStateDispatched && current.Route == store.SubagentWakeRouteSteer {
-		if err := s.store.MarkWakeSteerRequeued(ctx, current.WakeMessageID); err != nil {
-			return err
+	if current.State == store.SubagentWakeStateDispatched {
+		switch current.Route {
+		case store.SubagentWakeRouteQueue:
+			return s.failWake(ctx, wake.ParentSessionID, wake.WakeMessageID)
+		case store.SubagentWakeRouteSteer:
+			if err := s.store.MarkWakeSteerRequeued(ctx, current.WakeMessageID); err != nil {
+				return err
+			}
 		}
 	}
 	return s.deliver(ctx, current, rows, true)

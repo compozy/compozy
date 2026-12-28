@@ -452,6 +452,8 @@ func TestAppAccessPolicy(t *testing.T) {
 			"previewSessionSearch",
 			// Archive stopped sessions in bulk: operators and the native tool only.
 			"archiveStoppedSessions",
+			// Mark sessions as seen in bulk: operators and the native tool only.
+			"markSessionsSeen",
 			// Skill review: drafts an agent proposed and the operator-only approve/reject/revert decision.
 			"listAgentSkillReviews",
 			"getAgentSkillReview",

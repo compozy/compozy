@@ -31,6 +31,10 @@ const (
 	stateAddFailed     = "add_failed"
 )
 
+func explicitStop(actor string) bool {
+	return actor == stopActorHuman || actor == callerSession
+}
+
 type actor struct {
 	role        string
 	name        string

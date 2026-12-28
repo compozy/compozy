@@ -6904,6 +6904,55 @@ func assertRotationMetadata(
 
 func TestInstanceCatalogAttention(t *testing.T) {
 	t.Parallel()
+	t.Run("Should restore a snoozed proposal at expiry and keep the alert after the wake", func(t *testing.T) {
+		t.Parallel()
+		ctx := t.Context()
+		db, main := catalogMainFixture(t)
+		repo := db.Instances()
+		now := main.CreatedAt.Add(time.Hour)
+		repo.now = func() time.Time { return now }
+		at := store.FormatTimestamp(now)
+		if _, err := db.DB().ExecContext(ctx, `INSERT INTO agent_instance_reports
+			(id,instance_id,source_key,kind,payload,created_at,picks_tracked)
+			VALUES ('actions',?,'actions','proposal','{"proposals":[{},{}]}',?,1)`, main.ID, at); err != nil {
+			t.Fatal(err)
+		}
+		check := func(want bool) {
+			t.Helper()
+			if got, err := repo.NeedsAttention(ctx, main.ID); err != nil || got != want {
+				t.Fatalf("attention=%t, want %t, %v", got, want, err)
+			}
+		}
+		mark := func() {
+			t.Helper()
+			if _, err := repo.MarkMainSeen(ctx, main.ID, now); err != nil {
+				t.Fatal(err)
+			}
+			check(false)
+		}
+		check(true)
+		mark()
+		due := now.Add(time.Hour)
+		if _, err := db.DB().ExecContext(ctx, `INSERT INTO agent_instance_proposal_dispositions
+			(report_id,proposal_index,instance_id,state,snoozed_until,actor,updated_at)
+			VALUES ('actions',0,?,'snoozed',?,'operator',?)`, main.ID, store.FormatTimestamp(due), at); err != nil {
+			t.Fatal(err)
+		}
+		now = now.Add(time.Minute)
+		mark()
+		now = due
+		check(true)
+		if ids, err := repo.WakeExpiredProposalSnoozes(
+			ctx,
+			now,
+			1,
+		); err != nil ||
+			!slices.Equal(ids, []string{main.ID}) {
+			t.Fatalf("expired snoozes %v, %v", ids, err)
+		}
+		check(true)
+		mark()
+	})
 	t.Run("Should keep a password request visible until it settles, even after shutdown", func(t *testing.T) {
 		t.Parallel()
 		ctx := t.Context()
@@ -6927,6 +6976,53 @@ func TestInstanceCatalogAttention(t *testing.T) {
 				t.Fatalf("HasLiveInteractions for %v = %t, %v, want %t", step, got, err, want)
 			}
 		}
+	})
+
+	t.Run("Should raise a seen password alert only for a new request", func(t *testing.T) {
+		t.Parallel()
+		ctx := t.Context()
+		db, main := catalogMainFixture(t)
+		repo := db.Instances()
+		now := main.CreatedAt.Add(time.Hour)
+		repo.now = func() time.Time { return now }
+		request := func(id string) {
+			t.Helper()
+			if _, err := db.DB().ExecContext(ctx, `INSERT INTO credential_requests
+				(request_id,profile_id,workspace_id,session_id,status,subject,offered_seconds,subject_digest,
+				 fields_json,use_digest,created_at,expires_at)
+				VALUES (?1,?2,?3,?4,'pending',x'00','[]','digest','[]',?1,?5,?6)`,
+				id, main.ProfileID, main.WorkspaceID, main.MainSessionID, now.Unix(), now.Add(time.Hour).Unix(),
+			); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := db.DB().ExecContext(ctx,
+				"UPDATE sessions SET pending_credential_count=pending_credential_count+1 WHERE id=?", main.MainSessionID,
+			); err != nil {
+				t.Fatal(err)
+			}
+		}
+		check := func(want bool) {
+			t.Helper()
+			if got, err := repo.NeedsAttention(ctx, main.ID); err != nil || got != want {
+				t.Fatalf("attention=%t, want %t, %v", got, want, err)
+			}
+		}
+		request("first")
+		check(true)
+		now = now.Add(time.Minute)
+		if _, err := repo.MarkMainSeen(ctx, main.ID, now); err != nil {
+			t.Fatal(err)
+		}
+		check(false)
+		now = now.Add(time.Minute)
+		// A settled turn moves this time without a new request.
+		if _, err := db.DB().ExecContext(ctx, "UPDATE sessions SET attention_changed_at=? WHERE id=?",
+			store.FormatTimestamp(now), main.MainSessionID); err != nil {
+			t.Fatal(err)
+		}
+		check(false)
+		request("second")
+		check(true)
 	})
 
 	t.Run(
@@ -7017,6 +7113,18 @@ func TestInstanceCatalogAttention(t *testing.T) {
 			exec(`INSERT INTO agent_instance_reports (id,instance_id,source_key,kind,payload,state,created_at)
 			VALUES ('new',?,'new','failure','{}','delivered',?)`, main.ID, store.FormatTimestamp(at.Add(time.Second)))
 			check(0, 0, 1)
+			exec("UPDATE agent_skill_reviews SET state='pending' WHERE digest='next'")
+			if _, err := repo.MarkMainSeen(ctx, main.ID, at.Add(2*time.Second)); err != nil {
+				t.Fatal(err)
+			}
+			rows, err := repo.InstanceCatalog(ctx, []string{main.ID}, true)
+			if err != nil || len(rows) != 1 || rows[0].Signal.Column == store.SessionBoardNeedsYou ||
+				rows[0].Summary.PendingSkillReviewsCount != 1 {
+				t.Fatalf("main receipt must preserve pending work: %+v, %v", rows, err)
+			}
+			exec(`INSERT INTO agent_instance_reports (id,instance_id,source_key,kind,payload,state,created_at)
+   VALUES ('again',?,'again','failure','{}','delivered',?)`, main.ID, store.FormatTimestamp(at.Add(3*time.Second)))
+			check(0, 1, 1)
 		},
 	)
 }

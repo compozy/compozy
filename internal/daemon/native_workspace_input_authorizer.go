@@ -22,6 +22,9 @@ func (b *nativeWorkspaceInputBinder) AuthorizeCallInput(
 	if descriptor.Backend.Kind != toolspkg.BackendNativeGo || nativeWorkspaceScopeHasOperatorAuthority(scope) {
 		return nil
 	}
+	if descriptor.ID == toolspkg.ToolIDSessionMarkSeenBatch {
+		return b.authorizeSeenBatch(ctx, scope, descriptor, call)
+	}
 	schema, acceptsWorkspace := nativeWorkspaceInputSchema(descriptor)
 	if !acceptsWorkspace && !nativePolicySessionTargetTool(descriptor.ID) {
 		return nil
@@ -47,14 +50,11 @@ func (b *nativeWorkspaceInputBinder) AuthorizeCallInput(
 	if err != nil {
 		return errors.Join(nativeWorkspaceAccessDeniedError(descriptor.ID), err)
 	}
-	otherCrossing := false
-	for target := range targets {
-		if nativeTargetCrossesActor(target, actor) {
-			otherCrossing = true
-		}
-	}
 	covered, err := b.authorizeNativeSessionTarget(ctx, scope, descriptor, call, nativeSessionTargetRequest{
-		actor: actor, actorProfileID: actorProfileID, sessionID: sessionID, otherCrossing: otherCrossing,
+		actor:          actor,
+		actorProfileID: actorProfileID,
+		sessionID:      sessionID,
+		otherCrossing:  nativeTargetsCrossActor(targets, actor),
 	})
 	if err != nil {
 		return err
@@ -80,6 +80,15 @@ func (b *nativeWorkspaceInputBinder) AuthorizeCallInput(
 		}
 	}
 	return nil
+}
+
+func nativeTargetsCrossActor(targets map[string]struct{}, actor workspaceaccess.ActorRef) bool {
+	for target := range targets {
+		if nativeTargetCrossesActor(target, actor) {
+			return true
+		}
+	}
+	return false
 }
 
 // nativeTargetCrossesActor reports whether an explicit target names a scope other than the

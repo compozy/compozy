@@ -13,7 +13,7 @@ import type { SessionPayload, SessionWorkSignalKind } from "../types";
 import { sessionStopAttention } from "./session-stop-attention";
 
 type AttentionSource = Pick<SessionPayload, "attention" | "state" | "supervision"> &
-  Partial<Pick<SessionPayload, "returned_from_later_at">>;
+  Partial<Pick<SessionPayload, "returned_from_later_at" | "attention_acknowledged">>;
 
 /** A session the daemon brought back from Later on its return date (issue #1076). */
 export const getBackFromLaterReason = m.session_status_back_from_later;
@@ -132,6 +132,10 @@ export function sessionAttentionReason(
   badge: string,
   locale: Locale = getLocale()
 ): SessionAttentionReason | null {
+  if (session.attention_acknowledged) {
+    const summary = m.session_status_answer_pending({}, { locale });
+    return { summary, detail: summary };
+  }
   const turnEnd = badge === "needs-attention" ? turnEndReason(session.attention, locale) : null;
   if (session.returned_from_later_at) {
     if (turnEnd) {

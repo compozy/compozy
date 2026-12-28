@@ -181,6 +181,7 @@ export function useCreateSession() {
 }
 
 export interface StopSessionParams extends SessionActionTarget {
+  includeChildren?: boolean;
   /** Wait for the settled outcome instead of the 202 acceptance. */
   wait?: boolean;
   /** Stop or keep the processes the session left running; omitted keeps them. */
@@ -199,10 +200,15 @@ export function useStopSession() {
       workspace_id,
       profile_name,
       wait,
+      includeChildren,
       processes,
       computerId,
     }: StopSessionParams) => {
-      const options = { wait, ...(processes ? { processes } : {}) };
+      const options = {
+        wait,
+        ...(includeChildren ? { includeChildren } : {}),
+        ...(processes ? { processes } : {}),
+      };
       return isRemoteComputerId(computerId)
         ? stopSession(
             sessionOwnerWorkspace(workspace_id, locale),

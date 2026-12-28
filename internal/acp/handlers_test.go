@@ -1266,6 +1266,20 @@ func TestResolvePermissionByTurnIDConflictsWhenMultipleRequestsPending(t *testin
 	if !errors.Is(err, ErrPendingPermissionConflict) {
 		t.Fatalf("ResolvePermission(turn conflict) error = %v, want ErrPendingPermissionConflict", err)
 	}
+	proc.CancelPendingPermissions()
+	if proc.HasPendingPermission() {
+		t.Fatal("pending permissions after stop")
+	}
+	for _, pending := range []*pendingPermission{first, second} {
+		select {
+		case decision := <-pending.response:
+			if decision != decisionCanceled || pending.resolvedBy != permissionActorSystem {
+				t.Fatal(decision, pending.resolvedBy)
+			}
+		default:
+			t.Fatal("permission waiter still blocked")
+		}
+	}
 }
 
 func TestResolvePermissionConcurrentSafety(t *testing.T) {
