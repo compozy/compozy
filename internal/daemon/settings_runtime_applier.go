@@ -57,10 +57,7 @@ func (a daemonSettingsRuntimeApplier) ApplyActiveConfig(
 			ctx, &previous, &next, &previousGlobal, []settingspkg.ApplyFailure{*failure},
 		)
 	}
-	if failures := a.applySkillSourceConfigChange(ctx, &previous, &next, base); len(failures) > 0 {
-		if rollback := a.applyAttentionConfigChange(&next, &previous); rollback != nil {
-			failures = append(failures, *rollback)
-		}
+	if failures := a.applySkillSourceConfigChangeWithRollback(ctx, &previous, &next, base); len(failures) > 0 {
 		return a.rollbackRuntimeDependencies(ctx, &previous, &next, &previousGlobal, failures)
 	}
 
@@ -106,6 +103,22 @@ func (a daemonSettingsRuntimeApplier) ApplyActiveConfig(
 	a.state.signalMCPCatalogRefresh()
 	a.recoverHeartbeatConfig(ctx, &previous, &next)
 	return nil
+}
+
+func (a daemonSettingsRuntimeApplier) applySkillSourceConfigChangeWithRollback(
+	ctx context.Context,
+	previous *compozyconfig.Config,
+	next *compozyconfig.Config,
+	base *compozyconfig.Config,
+) []settingspkg.ApplyFailure {
+	failures := a.applySkillSourceConfigChange(ctx, previous, next, base)
+	if len(failures) == 0 {
+		return nil
+	}
+	if rollback := a.applyAttentionConfigChange(next, previous); rollback != nil {
+		failures = append(failures, *rollback)
+	}
+	return failures
 }
 
 func (a daemonSettingsRuntimeApplier) logLevelForApply(previous, next string) (slog.Level, *settingspkg.ApplyFailure) {
