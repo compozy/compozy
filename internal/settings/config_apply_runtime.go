@@ -11,6 +11,36 @@ import (
 	skillspkg "github.com/compozy/compozy/internal/skills"
 )
 
+type runtimePreviousConfigContextKey struct{}
+
+// WithRuntimePreviousConfig carries the reconciled snapshot into the runtime applier.
+func WithRuntimePreviousConfig(
+	ctx context.Context,
+	previous compozyconfig.Config,
+) context.Context {
+	return context.WithValue(ctx, runtimePreviousConfigContextKey{}, cloneActiveConfig(&previous))
+}
+
+func withRuntimePreviousConfig(ctx context.Context, previous *compozyconfig.Config) context.Context {
+	if previous == nil {
+		return ctx
+	}
+	return WithRuntimePreviousConfig(ctx, *previous)
+}
+
+// RuntimePreviousConfig returns the reconciled snapshot captured before a runtime apply.
+func RuntimePreviousConfig(ctx context.Context) (compozyconfig.Config, bool) {
+	if ctx == nil {
+		return compozyconfig.Config{}, false
+	}
+	previous, ok := ctx.Value(runtimePreviousConfigContextKey{}).(compozyconfig.Config)
+	if !ok {
+		return compozyconfig.Config{}, false
+	}
+	cloned := cloneActiveConfig(&previous)
+	return cloned, true
+}
+
 func (s *service) persistRuntimeApply(
 	ctx context.Context,
 	state *activeSnapshot,
@@ -56,7 +86,7 @@ func (s *service) persistRuntimeApply(
 	}
 	if plan.applied && !noChanges {
 		plan.partialFailures = s.reconcileRuntimeConfig(
-			ctx, &projection.reconciled, &projection.global, configLifecycle, plan.generation,
+			ctx, &projection.reconciled, &state.reconciled, &projection.global, configLifecycle, plan.generation,
 		)
 		if len(plan.partialFailures) > 0 {
 			plan.status = lifecycle.StatusFailed
@@ -132,6 +162,7 @@ func diagnosticsFromApplyFailures(
 func (s *service) reconcileRuntimeConfig(
 	ctx context.Context,
 	desired *compozyconfig.Config,
+	previous *compozyconfig.Config,
 	base *compozyconfig.Config,
 	configLifecycle lifecycle.Lifecycle,
 	generation int64,
@@ -146,7 +177,7 @@ func (s *service) reconcileRuntimeConfig(
 		baseSnapshot = &cloned
 	}
 	return s.runtimeApplier.ApplyActiveConfig(
-		skillspkg.WithConfigGeneration(ctx, generation),
+		skillspkg.WithConfigGeneration(withRuntimePreviousConfig(ctx, previous), generation),
 		&snapshot,
 		baseSnapshot,
 	)

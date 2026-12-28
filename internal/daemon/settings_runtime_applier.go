@@ -128,6 +128,9 @@ func (a daemonSettingsRuntimeApplier) refreshProviderSettings(
 
 // previousActiveConfig uses the fully projected Settings snapshot, including user sidecars at boot.
 func (a daemonSettingsRuntimeApplier) previousActiveConfig(ctx context.Context) (compozyconfig.Config, error) {
+	if previous, ok := settingspkg.RuntimePreviousConfig(ctx); ok {
+		return previous, nil
+	}
 	if active, ok := a.state.deps.Settings.(interface {
 		ReconciledConfig(context.Context) (compozyconfig.Config, error)
 	}); ok {

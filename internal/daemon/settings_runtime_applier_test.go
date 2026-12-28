@@ -545,7 +545,7 @@ func TestDaemonSettingsRuntimeApplier(t *testing.T) {
 		state := &bootState{cfg: boot, toolMCPResources: publisher}
 		state.deps.Settings = service
 		failures := (daemonSettingsRuntimeApplier{daemon: &Daemon{config: boot}, state: state}).ApplyActiveConfig(
-			t.Context(),
+			settingspkg.WithRuntimePreviousConfig(t.Context(), boot),
 			&active,
 			&active,
 		)
@@ -553,7 +553,7 @@ func TestDaemonSettingsRuntimeApplier(t *testing.T) {
 			t.Fatalf("rollback not exercised: %+v", failures)
 		}
 		restored := publisher.configs[1].MCPServers
-		if len(restored) != 1 || restored[0].Name != "docs" || restored[0].Command != "test-mcp" {
+		if len(restored) != 1 || restored[0].Name != "docs" || restored[0].Command != "boot-mcp" {
 			t.Fatalf("boot sidecar lost on rollback: %+v", restored)
 		}
 	})
