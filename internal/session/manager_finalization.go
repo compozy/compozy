@@ -43,6 +43,38 @@ func (m *Manager) finishFinalization(id string, err error) {
 	delete(m.finalizing, id)
 }
 
+// holdResumeForChildSettlement keeps the stopped transcript readable while deferring a new writer.
+func (m *Manager) holdResumeForChildSettlement(id string) func() {
+	done := make(chan struct{})
+	m.mu.Lock()
+	if m.settlingStoppedChildren == nil {
+		m.settlingStoppedChildren = make(map[string]chan struct{})
+	}
+	m.settlingStoppedChildren[id] = done
+	m.mu.Unlock()
+	return func() {
+		m.mu.Lock()
+		delete(m.settlingStoppedChildren, id)
+		close(done)
+		m.mu.Unlock()
+	}
+}
+
+func (m *Manager) waitForStoppedChildSettlement(ctx context.Context, id string) error {
+	m.mu.RLock()
+	done := m.settlingStoppedChildren[id]
+	m.mu.RUnlock()
+	if done == nil {
+		return nil
+	}
+	select {
+	case <-done:
+		return nil
+	case <-ctx.Done():
+		return ctx.Err()
+	}
+}
+
 func (m *Manager) stopTarget(id string) (*Session, *sessionFinalization, error) {
 	target := strings.TrimSpace(id)
 	if target == "" {

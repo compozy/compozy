@@ -11,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/compozy/compozy/internal/acp"
 	hookspkg "github.com/compozy/compozy/internal/hooks"
 	"github.com/compozy/compozy/internal/store"
 	"github.com/compozy/compozy/internal/store/globaldb"
@@ -462,6 +463,61 @@ func (s *subagentChildSettledSpy) calls() []string {
 
 func TestStopSubagentSettlementFence(t *testing.T) {
 	t.Parallel()
+
+	t.Run("Should preserve the stopped result when resume races the supervision drain", func(t *testing.T) {
+		t.Parallel()
+		const subagentID = "sub-stop-resume-race"
+		const answer = "answer from the stopped session"
+		h, _, child := createLinkedSubagentChildForStop(t, subagentID)
+		ctx := testutil.Context(t)
+		turn := "stopped-child-turn"
+		recordReplyEvent(t, h.harness, child, acp.AgentEvent{
+			Type: acp.EventTypeUserMessage, TurnID: turn, Text: "report the result",
+		})
+		recordReplyEvent(t, h.harness, child, acp.AgentEvent{
+			Type: acp.EventTypeAgentMessage, TurnID: turn, Text: answer,
+		})
+
+		child.supervisionInspectMu.Lock()
+		unlock := sync.OnceFunc(child.supervisionInspectMu.Unlock)
+		defer unlock()
+		if err := h.manager.RequestStop(ctx, child.ID, CauseCompleted); err != nil {
+			t.Fatal(err)
+		}
+		testutil.Eventually(t, "the stopped transcript becomes readable", 5*time.Second, func() bool {
+			h.manager.mu.RLock()
+			defer h.manager.mu.RUnlock()
+			return h.manager.sessions[child.ID] == nil && h.manager.finalizing[child.ID] == nil
+		})
+
+		result, err := (managerSubagentRuntime{m: h.manager}).Result(ctx, child.ID)
+		if err != nil || result.Text != answer {
+			t.Fatalf("stopped transcript result = %+v, %v, want %q", result, err, answer)
+		}
+		resumeCtx, cancel := context.WithTimeout(ctx, time.Second)
+		defer cancel()
+		if resumed, err := h.manager.Resume(
+			resumeCtx,
+			child.ID,
+		); resumed != nil ||
+			!errors.Is(err, context.DeadlineExceeded) {
+			t.Fatalf("resume while settlement is pending = %p, %v, want deadline exceeded", resumed, err)
+		}
+
+		unlock()
+		if err := h.manager.WaitForPromptDrains(ctx); err != nil {
+			t.Fatal(err)
+		}
+		row, err := h.db.GetSubagent(ctx, h.workspaceID, subagentID)
+		if err != nil || row.Status != store.SubagentStatusCompleted || row.Result == nil || *row.Result != answer {
+			t.Fatalf("settled subagent = %+v, %v, want completed with %q", row, err, answer)
+		}
+		resumed, err := h.manager.Resume(ctx, child.ID)
+		if err != nil || resumed == nil || resumed == child || resumed.ID != child.ID ||
+			resumed.currentState() != StateActive {
+			t.Fatalf("resume after settlement = %p, %v, want a new active instance", resumed, err)
+		}
+	})
 
 	t.Run("Should suppress wakes and stop the parent while a child finalizer holds its lock", func(t *testing.T) {
 		t.Parallel()

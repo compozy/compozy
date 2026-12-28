@@ -24,6 +24,11 @@ Interrupt one child before delivery and check **Stopped early** for an early-sto
 Repeat with a watched reply for the same child and turn. Confirm only one completion reaches
 the parent, while a later unrelated completion still arrives.
 
+Stop a delegated child after it writes an answer. Read its transcript while the stop drains supervision.
+Request a resume during that drain. Confirm the resume waits until the subagent result records the stopped child's answer.
+Confirm the resumed session retains its ID and starts a new runtime instance.
+The stop settlement regression in `internal/session/stop_reason_test.go` covers the concurrent requests.
+
 Spawn children through CLI, HTTP/UDS, and the native tool with omitted, true, and false
 `notify_creator`. Exercise needs-input, failure, and stop while the parent is idle, prompting, and
 stopped. Confirm one wake per cause episode, correct child identity and badge metadata, queued

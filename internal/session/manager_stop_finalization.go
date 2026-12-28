@@ -115,19 +115,37 @@ func (m *Manager) finishStoppedFinalization(ctx context.Context, session *Sessio
 	// cannot observe post-return observer rewiring during finalization cleanup.
 	replyWatches := m.ReplyWatches()
 	subagentService := m.subagentService()
+	var allowResume func()
+	if subagentService != nil {
+		allowResume = m.holdResumeForChildSettlement(session.ID)
+	}
 	// Keep post-stop work drainable while releasing the barrier its transcript reads need.
 	finishDrain := m.trackPromptDrain()
 	defer finishDrain()
 	m.finishFinalization(session.ID, nil)
 	m.markSearchPending(ctx, session.ID)
 	session.drainSupervisionInspection()
+	if subagentService != nil {
+		m.settleFinalizedChild(ctx, session, subagentService)
+		allowResume()
+	}
 	m.retryChildSettleWake(ctx, info)
 	if replyWatches != nil {
 		replyWatches.OnTurnSettled(ctx, session.ID, "")
 	}
-	if subagentService != nil {
-		m.logSubagentError(subagentService.OnChildSettled(ctx, session.ID))
+}
+
+func (m *Manager) settleFinalizedChild(ctx context.Context, session *Session, service SubagentService) {
+	m.mu.RLock()
+	run := m.stopRuns[session.ID]
+	matches := run != nil && run.session == session
+	m.mu.RUnlock()
+	if matches {
+		m.logSubagentError(settleStoppedChild(ctx, run, nil, service, session.ID))
+		return
 	}
+	_, err := settleChildOnStop(ctx, service, session.ID)
+	m.logSubagentError(err)
 }
 
 // drainSupervisionInspection waits for any in-flight prompt or work-supervision
