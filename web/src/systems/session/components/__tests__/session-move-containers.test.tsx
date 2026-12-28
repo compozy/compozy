@@ -413,8 +413,7 @@ describe("Recovering from move refusals", () => {
       id: "sess-spawn",
       name: "Build",
       type: "spawned",
-      state: "stopping",
-      attention: "stop_verification_failed",
+      state: "active",
     };
     const grandchild = {
       ...child,
