@@ -4,6 +4,7 @@ import hashlib
 import json
 import os
 from pathlib import Path
+import shutil
 import subprocess
 import sys
 
@@ -54,26 +55,26 @@ def audit(package, *test_args):
                     '--cache=', '--concurrency=2', *(['--', *test_args] if test_args else [])], check=True)
 
 
-def audit_web_shards(artifact_root):
+def select_web_shard(artifact_root):
     package = 'compozy-web'
     lanes = json.loads(os.environ['CI_FRONTEND_LANES'])
     shards = sorted((lane for lane in lanes if lane['lane'] == 'web-tests'),
                     key=lambda lane: lane['shard_index'])
     hits = []
     for lane in shards:
-        files = list((artifact_root / f"turbo-receipts-web-tests-{lane['shard_index']}").glob('*.json'))
-        if len(files) != 1:
-            raise RuntimeError(f"Expected one Turbo receipt for web shard {lane['shard']}: got {len(files)}")
-        if package in cached_tests(cache_hits(read_tasks(files))):
+        artifact = artifact_root / f"turbo-receipts-web-tests-{lane['shard_index']}"
+        receipt = artifact / 'web-shard-receipt.json'
+        if not receipt.is_file():
+            raise RuntimeError(f"Missing Turbo receipt for web shard {lane['shard']}")
+        if package in cached_tests(cache_hits(read_tasks([receipt]))):
             hits.append(lane['shard'])
 
     if not hits:
         print('Cold cache audit: no cached web test shard.')
-        return
+        return ''
     sample = commit_sample(package)
     preferred = shards[sample % len(shards)]['shard']
-    selected = preferred if preferred in hits else hits[sample % len(hits)]
-    audit(package, '--shard=' + selected, '--maxWorkers=75%')
+    return preferred if preferred in hits else hits[sample % len(hits)]
 
 
 def report_lane():
@@ -81,8 +82,12 @@ def report_lane():
     tasks = read_tasks(files)
     hits = cache_hits(tasks)
     report_receipts(tasks, hits)
-    if os.environ.get('CI_WEB_SHARD'):
-        return  # The frontend aggregate audits after every web shard reports.
+    shard = os.environ.get('CI_WEB_SHARD')
+    if shard:
+        if len(files) != 1:
+            raise RuntimeError(f'Expected one Turbo receipt for web shard {shard}: got {len(files)}')
+        shutil.copyfile(files[0], 'web-shard-receipt.json')
+        return
     candidates = cached_tests(hits)
     if not candidates:
         print('Cold cache audit: no cached test task in this lane.')
@@ -90,8 +95,11 @@ def report_lane():
         audit(min(candidates, key=commit_sample))
 
 
-if len(sys.argv) == 3 and sys.argv[1] == '--web-shards':
-    if audit_enabled():
-        audit_web_shards(Path(sys.argv[2]))
+if len(sys.argv) == 3 and sys.argv[1] == '--select-web-shard':
+    selected = select_web_shard(Path(sys.argv[2])) if audit_enabled() else ''
+    with open(os.environ['GITHUB_OUTPUT'], 'a') as output:
+        output.write(f'shard={selected}\n')
+elif len(sys.argv) == 3 and sys.argv[1] == '--audit-web-shard':
+    audit('compozy-web', '--shard=' + sys.argv[2], '--maxWorkers=75%')
 else:
     report_lane()

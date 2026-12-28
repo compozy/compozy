@@ -85,6 +85,16 @@ func WithSubagentSettledDispatcher(d SubagentSettledDispatcher) SubagentOption {
 	return func(s *subagentService) { s.settled = d }
 }
 
+// WithSubagentSettlementBudget sets the timeout for each settlement phase.
+// Nonpositive values retain the default.
+func WithSubagentSettlementBudget(budget time.Duration) SubagentOption {
+	return func(s *subagentService) {
+		if budget > 0 {
+			s.settlementBudget = budget
+		}
+	}
+}
+
 // WithSubagentRecoveryRetryDelay overrides the recovery delay; nonpositive values retain the default.
 func WithSubagentRecoveryRetryDelay(delay time.Duration) SubagentOption {
 	return func(s *subagentService) {
@@ -116,6 +126,7 @@ type subagentService struct {
 	launch             func(func())
 	logger             *slog.Logger
 	resultLimit        func(context.Context, string) (int, error)
+	settlementBudget   time.Duration
 	recoveryRetryDelay time.Duration
 	settled            SubagentSettledDispatcher
 	mu                 sync.Mutex

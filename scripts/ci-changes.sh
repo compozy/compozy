@@ -430,7 +430,9 @@ with tempfile.TemporaryDirectory() as directory:
                         audit.assert_not_called()
                     artifact = root / f"turbo-receipts-web-tests-{lane['shard_index']}"
                     artifact.mkdir()
-                    (artifact / 'receipt.json').write_text(Path(receipts[0]).read_text())
+                    staged = root / 'web-shard-receipt.json'
+                    assert staged.read_bytes() == Path(receipts[0]).read_bytes()
+                    staged.replace(artifact / staged.name)
                     for effect in [None, subprocess.CalledProcessError(7, ['turbo', 'test'])]:
                         with patch('subprocess.run', side_effect=effect):
                             try:
@@ -460,20 +462,31 @@ with tempfile.TemporaryDirectory() as directory:
                     if lane['lane'] != 'web-tests':
                         continue
                     index = lane['shard_index']
-                    receipt = root / f'turbo-receipts-web-tests-{index}' / 'receipt.json'
+                    receipt = root / f'turbo-receipts-web-tests-{index}' / 'web-shard-receipt.json'
                     tasks = json.loads(receipt.read_text())['tasks']
                     tasks[0]['cache']['status'] = 'HIT' if index in hits else 'MISS'
                     receipt.write_text(json.dumps({'tasks': tasks}))
-                with patch.dict(os.environ, GITHUB_EVENT_NAME=event, CI_TURBO_COLD_AUDIT=forced,
+                output = root / 'selected-shard'
+                output.write_text('')
+                with patch.dict(os.environ, GITHUB_EVENT_NAME=event, CI_TURBO_COLD_AUDIT=forced, GITHUB_OUTPUT=str(output),
                                 CI_FRONTEND_LANES=json.dumps(web_lanes[::-1]), GITHUB_SHA='abc123'), \
-                        patch('sys.argv', [report, '--web-shards', str(root)]), patch('subprocess.run') as audit:
+                        patch('sys.argv', [report, '--select-web-shard', str(root)]), patch('subprocess.run') as audit:
                     runpy.run_path(report)
+                assert output.read_text() == f'shard={selected or ""}\n'
+                audit.assert_not_called()
                 if selected:
+                    with patch('sys.argv', [report, '--audit-web-shard', selected]), patch('subprocess.run') as audit:
+                        runpy.run_path(report)
                     audit.assert_called_once_with(['bunx', '--no-install', 'turbo', 'run', 'test',
                         '--filter=compozy-web', '--cache=', '--concurrency=2',
                         '--', '--shard=' + selected, '--maxWorkers=75%'], check=True)
-                else:
-                    audit.assert_not_called()
+            with patch.dict(os.environ, GITHUB_EVENT_NAME='push', CI_FRONTEND_LANES=json.dumps(web_lanes)), \
+                    patch('sys.argv', [report, '--select-web-shard', str(root / 'missing')]):
+                try:
+                    runpy.run_path(report)
+                    raise AssertionError('missing web shard receipt was accepted')
+                except RuntimeError as error:
+                    assert 'Missing Turbo receipt for web shard 1/4' in str(error)
         with patch.dict(os.environ, CI_WORKSPACES='["@compozy/lint-plugins"]'), patch('sys.argv', [frontend, 'web-tests']):
             with patch('subprocess.run') as execute:
                 runpy.run_path(frontend)

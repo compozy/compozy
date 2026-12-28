@@ -401,6 +401,7 @@ jobs:
           retention-days: 7
 
       - name: Report Turbo receipts and audit a cached test
+        id: turbo-report
         if: matrix.lane != 'lint'
         env:
           COMPOZY_CODEGEN_CHECKED: "1"
@@ -411,8 +412,8 @@ jobs:
         uses: actions/upload-artifact@v7
         with:
           name: turbo-receipts-${{ matrix.lane }}-${{ matrix.shard_index || strategy.job-index }}
-          path: .turbo/runs/*.json
-          if-no-files-found: ignore
+          path: ${{ matrix.lane == 'web-tests' && steps.turbo-report.outcome == 'success' && 'web-shard-receipt.json' || '.turbo/runs/*.json' }}
+          if-no-files-found: ${{ matrix.lane == 'web-tests' && steps.turbo-report.outcome == 'success' && 'error' || 'ignore' }}
           retention-days: 7
 
       - name: Upload frontend artifacts on failure
@@ -460,16 +461,23 @@ jobs:
           pattern: turbo-receipts-web-tests-*
           path: .turbo/web-shard-receipts
 
-      - name: Set up Bun for the cold audit
+      - name: Select a cached web shard
+        id: audit-shard
         if: steps.audit-checkout.outcome == 'success'
+        env:
+          CI_FRONTEND_LANES: ${{ needs.changes.outputs.frontend_lanes }}
+        run: python3 scripts/ci-turbo-report.py --select-web-shard .turbo/web-shard-receipts
+
+      - name: Set up Bun for the cold audit
+        if: steps.audit-shard.outputs.shard != ''
         uses: ./.github/actions/setup-bun
 
       - name: Audit one cached web shard
-        if: steps.audit-checkout.outcome == 'success'
+        if: steps.audit-shard.outputs.shard != ''
         env:
           COMPOZY_CODEGEN_CHECKED: "1"
-          CI_FRONTEND_LANES: ${{ needs.changes.outputs.frontend_lanes }}
-        run: python3 scripts/ci-turbo-report.py --web-shards .turbo/web-shard-receipts
+          CI_WEB_SHARD: ${{ steps.audit-shard.outputs.shard }}
+        run: python3 scripts/ci-turbo-report.py --audit-web-shard "$CI_WEB_SHARD"
 
   go-static:
     name: Go (format, lint)

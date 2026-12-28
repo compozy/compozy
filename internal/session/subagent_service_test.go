@@ -1009,14 +1009,20 @@ func (r deadlineSubagentResultReader) Result(ctx context.Context, child string) 
 
 func TestSubagentLifecycle(t *testing.T) {
 	t.Parallel()
-	t.Run("Should give each stopped delegation time to observe its worktree", func(t *testing.T) {
+	t.Run("Should renew each stopped delegation deadline after observation and lock contention", func(t *testing.T) {
 		t.Parallel()
 		synctest.Test(t, func(t *testing.T) {
 			s, db, runtime := newSubagentTestService(t)
+			const budget = 10 * time.Second
+			WithSubagentSettlementBudget(budget)(s)
 			s.runtime = deadlineSubagentResultReader{runtime}
+			observed := make(chan struct{}, 2)
 			s.worktrees = &subagentWorktreeStub{
-				facts:   SubagentWorktreeFacts{PRStatus: "unknown"},
-				observe: func() { time.Sleep(30 * time.Second) },
+				facts: SubagentWorktreeFacts{PRStatus: "unknown"},
+				observe: func() {
+					time.Sleep(budget / 2)
+					observed <- struct{}{}
+				},
 			}
 			for _, link := range []struct{ child, parent string }{
 				{"leaf", "delegate-parent"},
@@ -1037,7 +1043,18 @@ func TestSubagentLifecycle(t *testing.T) {
 				}}
 				runtime.results[link.child] = link.child + " answer"
 			}
-			if err := s.OnChildSettled(t.Context(), "leaf"); err != nil {
+			unlock := sync.OnceFunc(s.lock("delegate-parent"))
+			defer unlock()
+			done := make(chan error, 1)
+			go func() { done <- s.OnChildSettled(t.Context(), "leaf") }()
+			select {
+			case <-observed:
+			case err := <-done:
+				t.Fatalf("settlement finished without observing the worktree: %v", err)
+			}
+			time.Sleep(budget)
+			unlock()
+			if err := <-done; err != nil {
 				t.Fatal(err)
 			}
 			for _, id := range []string{"leaf", "delegate-parent"} {
