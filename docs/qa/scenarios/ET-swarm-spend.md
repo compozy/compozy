@@ -40,6 +40,9 @@ QA impact 2026-12-28 (`swarm-member-restart`): this section is new. Steps 1 to 7
 lead had 2,381,880. The status and the panel showed the sum, 5,992,794. The front matter stays `untested`, because the
 other sections have no new result.
 
+Step 8 is new and **failed** at head `262a1ca2f5` with the mock ACP provider. The total was 17,350 before `finish` and 14,200 after it,
+with `complete: true`. The 3,150 tokens of the last turn of the earlier session were not in the final total.
+
 1. Start a swarm and add `stream`. Let it finish one turn that reports tokens. Record `usage.total_tokens` from
    `ext__swarm__status` and the tokens of `stream` in **Activity → Tokens** and in **Details** of the member view.
    **Team** and **Overview** show no token number for one member. Read `tokens` of its row in these two tabs with
@@ -56,3 +59,5 @@ other sections have no new result.
    `usage.missing_members` has its name one time.
 7. Finish the swarm. Verify the same final total in the status and in the panel. Use the lead session for
    other work and verify that the total of the swarm does not change.
+8. Repeat steps 1 to 3 and 7, but hold the restart after the roster has the new session. Let the earlier session finish one
+   more turn, and then release the restart. Verify that the total includes this turn before and after the finish.

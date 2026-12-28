@@ -470,6 +470,15 @@ Head `3f38d95ca8` repairs the two failures. This is the second walk:
 Head `e31441b392` has one more mock restart with the panel open, in the two languages. **Overview**, **Team** and the member view
 showed **Restarting** and **Reiniciando** during the restart. After it, the member view showed one earlier session and **Restarts: 1**.
 
+Head `262a1ca2f5` has a short recheck with the mock ACP provider. The commit, the branch and the local files did not change:
+
+| Case | Result | Evidence |
+| --- | --- | --- |
+| Runtime of the present session | pass | `compozy session runtime set` changed the model of the member session. A restart without `runtime` used the changed model, and an explicit `runtime` replaced it. The Web picker has no result. |
+| Removal of the working copy while the host accepts the new session | pass | `compozy worktree remove --force` gave `worktree_operation_in_progress`. The working copy stayed, the restart ended with one first message, and a mention started a turn. |
+| Turn that the restart stops | pass | The history has the turn with its end time. The provider gave no tokens for it. |
+| Turn of the earlier session between the switch and its archive | **fail** | The history has the turn with its end time, and the open swarm counted its 3,150 tokens. `finish` removed them: the total changed from 17,350 to 14,200 with `complete: true`. **Activity → Tokens** showed them as **Not assigned to a turn**. |
+
 ## Interrupt a member restart
 
 Use a disposable swarm and a host fixture that can hold a reply. Before each step, give `stream` one commit and one
@@ -527,28 +536,31 @@ The walks used the mock ACP provider in an isolated lab. Hooks held the replies 
 archive, and SIGKILL ended the lab daemon in steps 1, 2, 3, 7, 12, 15 and 16. The commit, the branch and the local files did not
 change in any walked step. A dash means that the step was not walked on that head.
 
-| Step | `a7c5ca9ef7` | `3f38d95ca8` | `90529b4338` | `e31441b392` | Evidence |
-| --- | --- | --- | --- | --- | --- |
-| 1 | **fail** | pass | pass | pass | On the first head, SIGKILL left the child active. Then Swarm canceled the restart and archived the child after 2 minutes, with one notice. The same ID gave `restart_interrupted`, and a new ID succeeded. |
-| 2 | **fail** | pass | - | pass | On the first head, SIGKILL caused `session_not_active` and no first message. Then the new session got one first message, the lead got one notice with the brief number, and a mention started a turn. On `90529b4338`, the earlier session had already stopped, so the restart had no interruption and this step has no result. |
-| 3 | - | pass | - | - | One new session, one brief and one first message. |
-| 4 | pass | pass | - | - | The calls gave `restart_in_progress` with the first ID. The status had `restarting: true`. |
-| 5 | - | pass | - | - | `restart_incomplete` and no first message, then one first message after the archive. |
-| 6 | - | pass | - | - | The earlier session closed during the pause. The first message came after the resume. |
-| 7 | - | pass | - | - | The two sessions stopped and were archived. No first message came, also after a daemon restart. The working copy stayed. |
-| 8 | - | pass | pass | pass | No session was active, and no new session got a first message. |
-| 9 | - | pass | pass | pass | The repeat gave `message_sent: false`. A mention started the new session, and it read the feed. |
-| 10 | - | pass | pass | pass | The child was archived. The member kept its earlier session, and its turn stopped. |
-| 11 | - | pass | - | - | The repeat gave `message_sent: true`, and the new session stopped. |
-| 12 | - | pass | - | - | One first message and one notice. |
-| 13 | - | pass | - | - | `restart_incomplete`, a paused swarm and two stopped sessions. |
-| 14 | - | pass | - | - | The result and the notice told the lead to assign the work to another member. |
-| 15 | - | - | **fail** | pass | `finish` and `stop` stopped the two sessions. On `90529b4338`, `stop_member` stopped only the child, and the member still worked 12 seconds later. On `e31441b392`, the two sessions stopped in less than 1 second, for a call of the operator and of the lead. The call gave the archive error, and the repeat succeeded. |
-| 16 | - | - | - | pass | The status and the panel said that the lead stopped `stream`, also after a stop of the member and of the swarm by the operator. The child stopped. |
+| Step | `a7c5ca9ef7` | `3f38d95ca8` | `90529b4338` | `e31441b392` | `262a1ca2f5` | Evidence |
+| --- | --- | --- | --- | --- | --- | --- |
+| 1 | **fail** | pass | pass | pass | pass | On the first head, SIGKILL left the child active. Then Swarm canceled the restart and archived the child after 2 minutes, with one notice. The same ID gave `restart_interrupted`, and a new ID succeeded. |
+| 2 | **fail** | pass | - | pass | pass | On the first head, SIGKILL caused `session_not_active` and no first message. Then the new session got one first message, the lead got one notice with the brief number, and a mention started a turn. On `90529b4338`, the earlier session had already stopped, so the restart had no interruption and this step has no result. |
+| 3 | - | pass | - | - | - | One new session, one brief and one first message. |
+| 4 | pass | pass | - | - | - | The calls gave `restart_in_progress` with the first ID. The status had `restarting: true`. |
+| 5 | - | pass | - | - | - | `restart_incomplete` and no first message, then one first message after the archive. |
+| 6 | - | pass | - | - | - | The earlier session closed during the pause. The first message came after the resume. |
+| 7 | - | pass | - | - | - | The two sessions stopped and were archived. No first message came, also after a daemon restart. The working copy stayed. |
+| 8 | - | pass | pass | pass | - | No session was active, and no new session got a first message. |
+| 9 | - | pass | pass | pass | - | The repeat gave `message_sent: false`. A mention started the new session, and it read the feed. |
+| 10 | - | pass | pass | pass | - | The child was archived. The member kept its earlier session, and its turn stopped. |
+| 11 | - | pass | - | - | - | The repeat gave `message_sent: true`, and the new session stopped. |
+| 12 | - | pass | - | - | - | One first message and one notice. |
+| 13 | - | pass | - | - | - | `restart_incomplete`, a paused swarm and two stopped sessions. |
+| 14 | - | pass | - | - | - | The result and the notice told the lead to assign the work to another member. |
+| 15 | - | - | **fail** | pass | - | `finish` and `stop` stopped the two sessions. On `90529b4338`, `stop_member` stopped only the child, and the member still worked 12 seconds later. On `e31441b392`, the two sessions stopped in less than 1 second, for a call of the operator and of the lead. The call gave the archive error, and the repeat succeeded. |
+| 16 | - | - | - | pass | - | The status and the panel said that the lead stopped `stream`, also after a stop of the member and of the swarm by the operator. The child stopped. |
 
 On `e31441b392`, two of three operator calls of `stop_member` in step 15 lost the cause of the stop: the status said `unknown`,
 not `stopped_by_you`. The calls of the lead and 11 operator calls without a refused archive kept the cause. In step 16, the turn
-of the stopped member had no end time, so the panel showed it as **Live** 12 minutes later. This occurred in 1 of 10 swarms.
+of the stopped member had no end time, so the panel showed it as **Live** 12 minutes later. This occurred in 2 swarms
+of the lab, and both had a restart. One swarm without a restart had stops, and its turn closed.
+
+On `262a1ca2f5`, the notice of step 1 ended with "stream keeps its present session." The error for the same ID had the same sentence.
 
 ## Upgrade a Swarm store with existing turns
 
