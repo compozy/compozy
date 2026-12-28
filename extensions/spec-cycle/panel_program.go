@@ -29,7 +29,7 @@ type panelView struct {
 func (p *provider) openPanel(ctx context.Context, req sdk.PanelOpenRequest) (contracts.Panel, error) {
 	session := req.Session
 	if session.ID == "" || session.Workspace == "" || session.ProfileID != p.profile ||
-		session.Annotation.Namespace != Name || session.Annotation.Kind != conductorRole {
+		session.Annotation.Namespace != Name || session.Annotation.Kind != leadKind {
 		return contracts.Panel{}, sdk.NewInvalidParamsError("A spec conductor session is required", nil)
 	}
 	locale := panelLanguage(req.Locale())
@@ -71,7 +71,7 @@ func (p *provider) readTool(ctx context.Context, req sdk.ToolRequest[sdk.PanelRe
 	if err != nil {
 		return sdk.EmptyResult(), err
 	}
-	if annotation == nil || annotation.Kind != conductorRole {
+	if annotation == nil || annotation.Kind != leadKind {
 		return sdk.EmptyResult(), sdk.NewInvalidParamsError("An attached spec conductor session is required", nil)
 	}
 	data := p.loadSnapshot(ctx, req.Host, key, nil)

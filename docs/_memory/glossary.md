@@ -444,6 +444,14 @@ and the web shows it as Ready. A **retired** member has permanently left its
 swarm and keeps its reserved name. The web shows Left the swarm. A **capture** is an image attached to a message. Cite a message by number,
 such as `#12`.
 
+A **member restart** replaces the session of a live member and keeps its name,
+working copy and files. Tool fields use `restart`. The web shows Restarts, and
+Restarting while it is not finished. Do not use this term for a stop of the
+daemon or of the extension. An **earlier session** is an archived session that a
+member used before a restart. It is no longer a participant, but its tokens
+count for the member. The tool field is `previous_session_ids`. The web shows
+Earlier sessions.
+
 ## Identity
 
 ### App token

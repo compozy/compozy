@@ -161,6 +161,10 @@ func isMissingWakeSession(err error) bool {
 	if code, _ := hostError(err); code == "session_archived" {
 		return true
 	}
+	return isSessionNotFound(err)
+}
+
+func isSessionNotFound(err error) bool {
 	rpc, ok := errors.AsType[*sdk.RPCError](err)
 	if !ok || rpc.Code != sdk.HostAPINotFoundCode {
 		return false

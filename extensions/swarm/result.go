@@ -249,8 +249,13 @@ func recordResult(ctx context.Context, tx *sql.Tx, id string, end *finishInput) 
 
 // finalTasks reads the task states after recordSwarmPause marked the members that leave.
 func finalTasks(ctx context.Context, tx *sql.Tx, id string) (tasks []taskStatus, err error) {
-	rows, err := tx.QueryContext(ctx, `SELECT name, kind, state, assignment_state, COALESCE(done_summary_seq, 0)
-		FROM members WHERE swarm_id = ? AND kind <> 'lead' ORDER BY rowid`, id)
+	// Step 3 commits to a new assignment before the switch clears the old report.
+	rows, err := tx.QueryContext(ctx, `SELECT m.name, m.kind, m.state,
+		CASE WHEN r.id IS NULL THEN m.assignment_state ELSE 'open' END,
+		CASE WHEN r.id IS NULL THEN COALESCE(m.done_summary_seq, 0) ELSE 0 END
+		FROM members m LEFT JOIN member_restarts r ON r.swarm_id=m.swarm_id AND r.member_name=m.name
+			AND r.state='running' AND r.step=3
+		WHERE m.swarm_id = ? AND m.kind <> 'lead' ORDER BY m.rowid`, id)
 	if err != nil {
 		return nil, fmt.Errorf("swarm %s: read final tasks: %w", id, err)
 	}

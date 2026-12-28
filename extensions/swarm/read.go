@@ -93,6 +93,9 @@ func read(ctx context.Context, c call, in readInput) (readResult, error) {
 	var result readResult
 	err = c.db.write(ctx, func(tx *sql.Tx) error {
 		var err error
+		if err := a.checkSession(ctx, tx); err != nil {
+			return err
+		}
 		result, err = readFeed(ctx, tx, a, in, true)
 		return err
 	})

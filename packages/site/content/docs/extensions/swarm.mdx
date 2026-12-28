@@ -147,6 +147,11 @@ menu has the actions to change its model, **Stop the turn** and **Remove from th
 swarm**. The last two ask for confirmation. **Back** returns you to the same place
 in the tab.
 
+After a [restart](#restart-a-member), the view also has **Earlier sessions**. It shows
+the number of restarts and one row for each earlier session, with the newest first.
+Each row has the end time, the tokens and **Open session**. If you delete an earlier
+session, its row goes away and the number stays.
+
 ### Read the panel as data
 
 The panel has a text version for scripts and agents. It is experimental.
@@ -222,6 +227,10 @@ unread messages and outstanding wake. `unread_mentions` lists the messages that 
 that it has not read, up to the 16 oldest. Pass `{"compact":true}` to omit the objective text and the
 members in state `retired` or `add_failed`. A live member with `failed` activity stays in the list.
 
+A member that [restarted](#restart-a-member) also reports `restarts` and `previous_session_ids`, with the
+oldest session first. `restarting: true` means that a restart is not finished. With `{"compact":true}`, the
+result omits `previous_session_ids` and keeps `restarts`.
+
 A new member starts to read the feed after its brief. To shorten a long feed, participants can pass
 `view: "focus"` to `ext__swarm__read`. Messages that mention, name or are cited to the participant, and
 operator messages, keep their full text. Other messages are cut to 500 bytes with `excerpt: true`.
@@ -282,7 +291,7 @@ continue reading the feed.
 
 Compare `usage.total_tokens` with `limits.spend_tokens` in the status result.
 Usage reflects tokens reported since the lead and each member joined, including
-archived members. Status reads the latest saved usage. When a session has no
+archived members and the earlier sessions of a member that restarted. Status reads the latest saved usage. When a session has no
 reported total, `usage.complete` is false, `usage.missing_members` names the
 affected roster entries, and the feed records an incomplete-usage notice.
 
@@ -323,6 +332,53 @@ limit, the swarm pauses with cause `spend_limit` and records a system message
 in the feed. Swarm checks usage every 30 seconds and when you change the spend
 limit. Running turns can finish and usage may go above the limit. Raise the limit above current usage or set it
 to `null`, then resume.
+
+### Restart a member
+
+A restart gives a member a new session with a fresh context. The member keeps its work. Use it when
+the next task is unrelated to the last one, or when a member repeats small variants of one idea and
+the requirement is still not met. To continue the same task, mention the member.
+
+You cannot restart a member from the panel or the CLI. Ask the lead, for example: "Restart `invoices`
+and tell it what failed". The lead calls `ext__swarm__restart` with a brief. A member can restart a
+helper that it added. Swarm never restarts a member without a call.
+
+| What                                     | After the restart                                                 |
+| ---------------------------------------- | ----------------------------------------------------------------- |
+| Name, group and working copy             | Stay the same                                                     |
+| Branch, commits and uncommitted files    | Stay the same                                                     |
+| Unread messages that mention the member  | Stay unread for the new session                                   |
+| Title and runtime                        | Stay the same, unless the lead changes them in the call           |
+| Task                                     | Open again, with the new brief                                    |
+| Running turn and processes of the member | Stop                                                              |
+| Earlier session                          | Archived. You can still read its full transcript                  |
+| Tokens                                   | The totals and the spend limit include all sessions of the member |
+
+The new session does not get the text of the earlier one. Its first message gives the working copy, the
+unread mentions and the brief. For a member with its own working copy, it also gives the branch and the number of
+uncommitted files. For a member that shares a working copy, it says that uncommitted files can belong to other
+members. The brief is a public message on the feed.
+
+If CompozyOS cannot confirm that all processes of the earlier session stopped, the restart still completes and the
+result has a warning. Swarm then keeps the working copy when the member leaves.
+
+These limits apply:
+
+- The swarm must be open, and the member must be live. The lead cannot restart itself.
+- A member with active helpers cannot restart. The lead or the member retires the helpers first.
+- One member can restart at most 20 times. A restart uses no new name and no other place in the live-member limit.
+- The brief has 1 to 131,072 bytes.
+
+If something interrupts a restart, no commit and no uncommitted file is lost. The result depends on the moment:
+
+- **Before the decision to stop the earlier session:** the member keeps its present session. Swarm
+  cancels the restart if nothing completes it in 2 minutes, and tells the lead.
+- **After that decision:** Swarm completes the restart, also after CompozyOS starts again, and tells the lead.
+  The lead can also repeat the call with the same `request_id`.
+
+If you pause the swarm at that moment, the new session gets its first message after you resume. If you stop the member
+or the swarm, remove the member, or finish the swarm, Swarm does not send a first message that is still waiting.
+The brief stays unread on the feed. If the member is still in the team, a mention starts it when the swarm is open.
 
 ## Recover a swarm
 
@@ -386,10 +442,10 @@ before the swarm's finish time.
 
 ## Recover after a Swarm upgrade
 
-Swarm upgrades each store to schema 22 the first time it opens that store for writing.
-A schema 17 binary cannot open the upgraded store. It does not reverse the migration.
+Swarm upgrades each store to schema 24 the first time it opens that store for writing.
+A binary that supports only an older schema cannot open the upgraded store. It does not reverse the migration.
 
-Before the upgrade, keep a schema 22 binary available for recovery.
+Before the upgrade, keep a schema 24 binary available for recovery.
 A [complete home backup](/docs/operations/backup-and-restore#back-up-the-complete-home) includes Swarm stores under the home.
 The database commands alone omit these stores.
 To copy them separately, follow these steps while the daemon is offline.
@@ -399,7 +455,7 @@ To copy them separately, follow these steps while the daemon is offline.
 3. Copy each directory into the same protected backup as the daemon databases. Preserve its name.
 4. Verify the copy includes `swarm.db`, any `swarm.db-wal` and `swarm.db-shm` files, and the `assets/` directory if present.
 
-If the upgrade fails after migration, open the current store with a binary that supports schema 22.
+If the upgrade fails after migration, open the current store with a binary that supports schema 24.
 This preserves later messages and pending wakes. The earlier backup lacks those writes.
 Before a daemon downgrade, also [check active session monitors](/docs/sessions/monitors#before-a-downgrade).
 

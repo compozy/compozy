@@ -4,6 +4,23 @@ import type { PanelBlock } from "../../types";
 import type { TeamMessage } from "./conversation-types";
 import type { TeamAttention, TeamImage, TeamMember, TeamPair, TeamText } from "./types";
 
+/** A session that a restart of the member replaced. */
+export interface TeamEarlierSession {
+  id: string;
+  /** Absent when the panel cannot open the session. */
+  sessionId?: string;
+  /** End time in the words of the program. */
+  title: string;
+  endedAt?: number;
+  tokens?: number;
+}
+
+export interface TeamEarlierSessions {
+  /** Includes the restarts whose earlier session was deleted. */
+  restarts: number;
+  sessions: readonly TeamEarlierSession[];
+}
+
 /** The content of a member part. The row of the member is in `member`. */
 export interface TeamMemberDetail {
   member: TeamMember;
@@ -12,6 +29,8 @@ export interface TeamMemberDetail {
   result?: TeamText;
   messages: readonly TeamMessage[];
   images: readonly TeamImage[];
+  /** Absent when the member did not restart. */
+  earlier?: TeamEarlierSessions;
   /** The form that changes the model. The program sends it only for a member that can still work. */
   modelForm?: PanelBlock;
 }

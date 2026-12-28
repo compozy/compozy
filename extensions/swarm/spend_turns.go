@@ -38,13 +38,11 @@ type turnCycle struct {
 // ended inside the membership, with the same limits as finishedUsageWindows.
 func unreportedTurns(ctx context.Context, q feedQuery, id string) (turns []unreportedTurn, err error) {
 	rows, err := q.QueryContext(ctx, `SELECT unixepoch(t.ended_at, 'subsec') AS ended, t.turn_id, m.session_id
-		FROM turn_spans t JOIN members m ON m.swarm_id = t.swarm_id AND m.name = t.member_name
+		FROM turn_spans t JOIN member_sessions m ON m.swarm_id = t.swarm_id AND m.name = t.member_name
 		JOIN swarms s ON s.id = t.swarm_id
-		LEFT JOIN messages f ON f.swarm_id = m.swarm_id AND f.seq = m.brief_seq
-		WHERE t.swarm_id = ? AND t.total_tokens IS NULL AND m.session_id IS NOT NULL
-			AND unixepoch(t.ended_at, 'subsec') >=
-				unixepoch(CASE m.kind WHEN 'lead' THEN s.created_at ELSE f.time END, 'subsec')
-			AND (m.retired_at IS NULL OR unixepoch(t.ended_at, 'subsec') < unixepoch(m.retired_at, 'subsec'))
+		WHERE t.swarm_id = ? AND t.total_tokens IS NULL
+			AND unixepoch(t.ended_at, 'subsec') >= unixepoch(m.joined_at, 'subsec')
+			AND (m.left_at IS NULL OR unixepoch(t.ended_at, 'subsec') < unixepoch(m.left_at, 'subsec'))
 			AND (s.finished_at IS NULL OR unixepoch(t.ended_at, 'subsec') < unixepoch(s.finished_at, 'subsec'))
 		ORDER BY ended DESC, t.turn_id, m.session_id`, id)
 	if err != nil {
@@ -154,7 +152,7 @@ func storeTurnUsage(ctx context.Context, db *swarmStore, id string, turns []cont
 		for _, turn := range turns {
 			if _, err := tx.ExecContext(ctx, `UPDATE turn_spans SET total_tokens = ?
 				WHERE swarm_id = ? AND turn_id = ? AND total_tokens IS NULL
-					AND member_name IN (SELECT name FROM members WHERE swarm_id = ? AND session_id = ?)`,
+					AND member_name IN (SELECT name FROM member_sessions WHERE swarm_id = ? AND session_id = ?)`,
 				max(0, turn.TotalTokens), id, turn.TurnID, id, turn.SessionID); err != nil {
 				return err
 			}
@@ -177,8 +175,9 @@ func saveTurnRuntime(
 		return nil
 	}
 	_, err := db.ExecContext(ctx, `UPDATE turn_spans SET provider = ?, model = ?
-		WHERE swarm_id = ? AND member_name = ? AND turn_id = ? AND model IS NULL AND ended_at IS NULL`,
-		runtime.Provider, runtime.Model, id, m.name, row.Turn.ID)
+		WHERE swarm_id = ? AND member_name = ? AND turn_id = ? AND model IS NULL AND ended_at IS NULL
+		AND EXISTS(SELECT 1 FROM members WHERE swarm_id = ? AND name = ? AND session_id = ?)`,
+		runtime.Provider, runtime.Model, id, m.name, row.Turn.ID, id, m.name, row.ID)
 	if err != nil {
 		return fmt.Errorf("swarm %s: store the model of turn %s: %w", id, row.Turn.ID, err)
 	}

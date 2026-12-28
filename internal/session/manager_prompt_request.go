@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"github.com/compozy/compozy/internal/acp"
+	"github.com/compozy/compozy/internal/store"
 )
 
 func (m *Manager) parsePromptRequest(ctx context.Context, id string, opts PromptOpts) (promptRequest, error) {
@@ -73,8 +74,7 @@ func (m *Manager) parsePromptRequestWithMessagePolicy(
 	}, nil
 }
 
-// lookupOrResumePromptSession resumes a stopped target. Only operator prompts
-// take a session out of Later; other resumes are refused while it is parked.
+// Only operator prompts can take a session out of Later.
 func (m *Manager) lookupOrResumePromptSession(ctx context.Context, target string, operator bool) (*Session, error) {
 	session, err := m.lookup(target)
 	if err == nil {
@@ -115,7 +115,7 @@ func (m *Manager) lookupOrResumePromptSession(ctx context.Context, target string
 	if err := checkPromptStopActor(ctx, State(meta.State), meta.StopActor, meta.PendingStopActor); err != nil {
 		return nil, err
 	}
-	if State(meta.State) != StateStopped {
+	if !canResumeStoredPrompt(&meta) {
 		return nil, fmt.Errorf("%w: %s (%s)", ErrSessionNotActive, target, meta.State)
 	}
 	resume := m.Resume
@@ -126,12 +126,44 @@ func (m *Manager) lookupOrResumePromptSession(ctx context.Context, target string
 	if err != nil {
 		return nil, err
 	}
+	return m.awaitResumedPromptSession(ctx, target, resumed)
+}
+
+// restoreAcceptedPromptSession starts an accepted session after a crash. It never reopens a session that a
+// concurrent stop ended. Only a stopped session can be in Later, so no operator prompt needs to unpark it here.
+func (m *Manager) restoreAcceptedPromptSession(ctx context.Context, target string) (*Session, error) {
+	resumed, err := m.resumeUnlessHeld(ctx, target, resumeAcceptedAndDispatch)
+	if err != nil {
+		return nil, err
+	}
+	return m.awaitResumedPromptSession(ctx, target, resumed)
+}
+
+func (m *Manager) awaitResumedPromptSession(ctx context.Context, target string, resumed *Session) (*Session, error) {
 	if run := m.sessionStartRun(resumed.ID); run != nil {
 		if err := waitForSessionStartRun(ctx, run); err != nil {
 			return nil, err
 		}
 	}
 	return m.lookupPromptSession(ctx, target)
+}
+
+func canResumeStoredPrompt(meta *store.SessionMeta) bool {
+	// An accepted session stays active across a crash before its first provider bind.
+	return State(meta.State) == StateStopped || acceptedWithoutProcess(meta)
+}
+
+func acceptedWithoutProcess(meta *store.SessionMeta) bool {
+	return State(meta.State) == StateActive && isUnboundLogicalResume(meta) && unboundRuntimeWithoutProcess(meta)
+}
+
+// An explicit busy mode never reopens a stopped session. It can restore an accepted session after a crash.
+func (m *Manager) awaitsRestoreAfterCrash(ctx context.Context, target string) bool {
+	if _, err := m.lookup(target); !errors.Is(err, ErrSessionNotFound) {
+		return false
+	}
+	meta, err := m.readMetaWithContext(ctx, target)
+	return err == nil && acceptedWithoutProcess(&meta)
 }
 
 func (m *Manager) lookupPromptRequestSession(
@@ -144,6 +176,9 @@ func (m *Manager) lookupPromptRequestSession(
 	}
 	if req.resumeStopped {
 		return m.lookupOrResumePromptSession(ctx, req.target, req.operatorAuthored())
+	}
+	if m.awaitsRestoreAfterCrash(ctx, req.target) {
+		return m.restoreAcceptedPromptSession(ctx, req.target)
 	}
 	return m.lookupPromptSession(ctx, req.target)
 }

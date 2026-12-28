@@ -2,8 +2,12 @@ package swarm
 
 import (
 	"context"
+	"errors"
+	"fmt"
+	"log/slog"
 	"slices"
 	"strconv"
+	"time"
 
 	"github.com/compozy/compozy/sdk/go/contracts"
 	"github.com/compozy/compozy/sdk/go/panel"
@@ -15,6 +19,7 @@ const (
 	roleMessages = "messages"
 	roleImages   = "images"
 	roleResult   = "result"
+	roleSessions = "sessions"
 
 	memberBlockPrefix = "member-"
 )
@@ -76,6 +81,10 @@ func memberPart(ctx context.Context, c call, req *panelPartRequest) (contracts.P
 		brief.ID, brief.Role, brief.Title = memberBlockPrefix+roleBrief, roleBrief, r.locale.text("swarm_instructions")
 		blocks = append(blocks, brief)
 	}
+	blocks, err = withEarlierSessions(ctx, c, roster, &m, blocks)
+	if err != nil {
+		return contracts.PanelPart{}, err
+	}
 	blocks, err = withMemberMessages(ctx, c.db, r, m.Name, blocks)
 	if err != nil {
 		return contracts.PanelPart{}, err
@@ -127,6 +136,83 @@ func memberText(
 		block.Truncated, block.Part = true, panelPartRef(partKindText, r.SwarmID, source, id)
 	}
 	return panel.Text(block), err
+}
+
+type earlierSession struct {
+	id      string
+	endedAt time.Time
+}
+
+// withEarlierSessions adds the sessions that a restart replaced, from the newest. The count keeps the deleted
+// sessions. Without a catalog, a row cannot open its session, because that session can be deleted.
+func withEarlierSessions(
+	ctx context.Context, c call, r *panelRoster, m *memberSummary, blocks []contracts.PanelBlock,
+) ([]contracts.PanelBlock, error) {
+	if m.Restarts == 0 {
+		return blocks, nil
+	}
+	sessions, err := readEarlierSessions(ctx, c.db, r.SwarmID, m.Name)
+	if err != nil {
+		return nil, err
+	}
+	catalog := r.catalog
+	if r.State == stateFinished {
+		// The panel source of a finished swarm has no catalog.
+		catalog, err = annotatedSessions(ctx, c, r.SwarmID)
+		if ctx.Err() != nil {
+			return nil, ctx.Err()
+		}
+		if err != nil {
+			slog.WarnContext(ctx, "Could not read the earlier sessions of a Swarm member",
+				"swarm_id", r.SwarmID, "member", m.Name, "error", err)
+		}
+	}
+	rows := make([]contracts.PanelRow, 0, len(sessions))
+	for _, session := range sessions {
+		row := contracts.PanelRow{
+			ID:       session.id,
+			Title:    r.locale.dateTime(session.endedAt),
+			Subtitle: r.locale.text("swarm_usage_unavailable"),
+			Since:    session.endedAt.Format(time.RFC3339Nano),
+			Tokens:   r.usage[session.id].TotalTokens,
+		}
+		if row.Tokens != nil {
+			row.Subtitle = r.locale.tokens(*row.Tokens)
+		}
+		if catalog != nil {
+			if _, exists := catalog[session.id]; !exists {
+				continue
+			}
+			row.SessionID = session.id
+		}
+		rows = append(rows, row)
+	}
+	return append(blocks, panel.List(contracts.PanelBlock{
+		ID: memberBlockPrefix + roleSessions, Role: roleSessions, Title: r.locale.text("swarm_earlier_sessions"),
+		Text:   r.locale.format("swarm_restart_count", map[string]any{paramCount: m.Restarts}),
+		Groups: []contracts.PanelRowGroup{{Count: m.Restarts, Rows: rows}},
+	})), nil
+}
+
+func readEarlierSessions(ctx context.Context, q feedQuery, id, member string) (sessions []earlierSession, err error) {
+	rows, err := q.QueryContext(ctx, `SELECT previous_session_id, left_at FROM member_restarts
+		WHERE swarm_id = ? AND member_name = ? AND step >= 4 ORDER BY id DESC`, id, member)
+	if err != nil {
+		return nil, fmt.Errorf("swarm %s: read the earlier sessions of %s: %w", id, member, err)
+	}
+	defer func() { err = errors.Join(err, rows.Close()) }()
+	for rows.Next() {
+		var session earlierSession
+		var ended string
+		if err := rows.Scan(&session.id, &ended); err != nil {
+			return nil, fmt.Errorf("swarm %s: decode an earlier session of %s: %w", id, member, err)
+		}
+		if session.endedAt, err = time.Parse(time.RFC3339Nano, ended); err != nil {
+			return nil, fmt.Errorf("swarm %s: decode the end of session %s: %w", id, session.id, err)
+		}
+		sessions = append(sessions, session)
+	}
+	return sessions, rows.Err()
 }
 
 // withMemberMessages adds the last messages that the member sent.

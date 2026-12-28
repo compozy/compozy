@@ -16,6 +16,7 @@ import (
 const (
 	fieldRuntime     = "runtime"
 	fieldLiveMembers = "live_members"
+	fieldHelpers     = "helpers"
 	fieldSpendTokens = "spend_tokens"
 	liveMembersLabel = "Live members"
 )
@@ -150,7 +151,7 @@ func setRuntime(ctx context.Context, c call, in runtimeInput) (runtimeResult, er
 	if strings.TrimSpace(in.Runtime.Provider) == "" {
 		return runtimeResult{}, invalid("runtime.provider", "provide a runtime provider")
 	}
-	unlock, err := c.db.lockLifecycle(ctx, a.swarmID)
+	unlock, err := lockRestartTarget(ctx, c, a, in.Name, "")
 	if err != nil {
 		return runtimeResult{}, err
 	}

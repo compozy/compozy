@@ -3,6 +3,7 @@ package swarm
 import (
 	"context"
 	"database/sql"
+	"errors"
 	"fmt"
 	"regexp"
 	"strings"
@@ -28,10 +29,49 @@ func catchUpTurnSpans(
 	if err != nil || covered {
 		return err
 	}
-	// Re-read the cursor in case it advanced since this workspace check began.
+	return readTurnPages(ctx, c, id, m)
+}
+
+// repairPreviousTurns runs even after finish. Close the query before calling the host or writing a page.
+func repairPreviousTurns(ctx context.Context, c call, id string) error {
+	rows, err := c.db.QueryContext(ctx, `SELECT member_name, previous_session_id FROM member_restarts
+		WHERE swarm_id = ? AND step >= 4 AND events_read = 0 ORDER BY id`, id)
+	if err != nil {
+		return err
+	}
+	var previous []memberCheck
+	for rows.Next() {
+		var m memberCheck
+		if err := rows.Scan(&m.name, &m.sessionID); err != nil {
+			return errors.Join(err, rows.Close())
+		}
+		previous = append(previous, m)
+	}
+	if err := errors.Join(rows.Err(), rows.Close()); err != nil {
+		return err
+	}
+	for _, m := range previous {
+		err = errors.Join(err, readTurnPages(ctx, c, id, m))
+	}
+	return err
+}
+
+func readTurnPages(ctx context.Context, c call, id string, m memberCheck) error {
+	return readSessionTurns(ctx, c, id, m, false)
+}
+
+func readSessionTurns(ctx context.Context, c call, id string, m memberCheck, drain bool) error {
 	var cursor int64
-	if err := c.db.QueryRowContext(ctx, "SELECT events_cursor FROM members WHERE swarm_id = ? AND name = ?",
-		id, m.name).Scan(&cursor); err != nil {
+	var previous, archived bool
+	err := c.db.QueryRowContext(ctx, `SELECT events_cursor, 0, 0 FROM members
+		WHERE swarm_id = ?1 AND name = ?2 AND session_id = ?3
+		UNION ALL SELECT events_cursor, 1, step >= 5 FROM member_restarts
+		WHERE swarm_id = ?1 AND member_name = ?2 AND previous_session_id = ?3 AND step >= 4 AND events_read = 0`,
+		id, m.name, m.sessionID).Scan(&cursor, &previous, &archived)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil
+	}
+	if err != nil {
 		return err
 	}
 	params := contracts.SessionEventsParams{
@@ -41,31 +81,42 @@ func catchUpTurnSpans(
 			sdk.SessionEventUserMessage, sdk.SessionEventSyntheticReentry, sdk.SessionEventDone, sdk.SessionEventError,
 		},
 	}
-	// Bound per-member work. A subsequent check resumes at the committed cursor.
-	for range 4 {
+	// Bound each background pass. After a stop, read through the last event before the switch.
+	for page := 0; drain || page < 4; page++ {
 		var events []contracts.SessionEvent
-		if err := c.host.Request(ctx, sdk.HostAPIMethodSessionsEvents, params, &events); err != nil {
-			if isMissingWakeSession(err) {
+		err := c.host.Request(ctx, sdk.HostAPIMethodSessionsEvents, params, &events)
+		if err != nil {
+			if !previous && isMissingWakeSession(err) {
 				return nil
 			}
-			return err
+			if !isSessionNotFound(err) {
+				return err
+			}
+			events = nil
 		}
-		if len(events) == 0 {
+		if len(events) > 0 {
+			if err := storeTurnEventPage(ctx, c.db, id, m, params.Offset, events); err != nil {
+				return err
+			}
+			params.Offset = events[len(events)-1].Sequence
+		}
+		if len(events) == params.Limit {
+			continue
+		}
+		// An earlier session can start another turn until its archive. Only a later read completes its history.
+		if !archived {
 			return nil
 		}
-		if err := storeTurnEventPage(ctx, c.db, id, m.name, params.Offset, events); err != nil {
-			return err
-		}
-		params.Offset = events[len(events)-1].Sequence
-		if len(events) < params.Limit {
-			break
-		}
+		_, err = c.db.ExecContext(ctx, `UPDATE member_restarts SET events_read = 1
+			WHERE swarm_id = ? AND member_name = ? AND previous_session_id = ?`,
+			id, m.name, m.sessionID)
+		return err
 	}
 	return nil
 }
 
 func storeTurnEventPage(
-	ctx context.Context, db *swarmStore, id, name string, cursor int64, events []contracts.SessionEvent,
+	ctx context.Context, db *swarmStore, id string, m memberCheck, cursor int64, events []contracts.SessionEvent,
 ) error {
 	return db.write(ctx, func(tx *sql.Tx) error {
 		for _, event := range events {
@@ -73,13 +124,34 @@ func storeTurnEventPage(
 				return fmt.Errorf("swarm events cursor did not advance past %d", cursor)
 			}
 			cursor = event.Sequence
-			if err := storeTurnEvent(ctx, tx, id, name, event); err != nil {
+		}
+		// The switch can commit while the host reads a page. Find the owner again in this transaction.
+		result, err := tx.ExecContext(ctx, `UPDATE members SET events_cursor = MAX(events_cursor, ?)
+			WHERE swarm_id = ? AND name = ? AND session_id = ?`, cursor, id, m.name, m.sessionID)
+		if err != nil {
+			return err
+		}
+		current, err := result.RowsAffected()
+		if err != nil {
+			return err
+		}
+		if current == 0 {
+			result, err = tx.ExecContext(ctx, `UPDATE member_restarts SET events_cursor = MAX(events_cursor, ?)
+				WHERE swarm_id = ? AND member_name = ? AND previous_session_id = ? AND step >= 4 AND events_read = 0`,
+				cursor, id, m.name, m.sessionID)
+			if err != nil {
+				return err
+			}
+			if n, err := result.RowsAffected(); err != nil || n == 0 {
 				return err
 			}
 		}
-		_, err := tx.ExecContext(ctx, `UPDATE members SET events_cursor = MAX(events_cursor, ?)
-			WHERE swarm_id = ? AND name = ?`, cursor, id, name)
-		return err
+		for _, event := range events {
+			if err := storeTurnEvent(ctx, tx, id, m.name, event); err != nil {
+				return err
+			}
+		}
+		return nil
 	})
 }
 

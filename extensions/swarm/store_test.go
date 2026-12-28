@@ -43,6 +43,7 @@ func reopenStore(t *testing.T, db *swarmStore, dir string) *swarmStore {
 
 func TestStoreMigration(t *testing.T) {
 	t.Parallel()
+	t.Run("Should preserve version 23 members and retain unresolved children [UT-001]", testMemberRestartUpgrade)
 	t.Run("Should serialize one workspace's open independently of other workspaces", testStoreOpenScopes)
 	t.Run("Should retain shared assets and only expire completed swarms after the grace period", testFinishedRetention)
 	t.Run("Should signal a failed integrity check and stop members without a write", testReadOnlyStore)
@@ -436,6 +437,33 @@ func testResultUpgrade(t *testing.T) {
 	}
 }
 
+func TestUnreadMentions(t *testing.T) {
+	t.Parallel()
+	t.Run("Should exclude the admitted add brief but keep the earlier mention", func(t *testing.T) {
+		t.Parallel()
+		p, c, h := newTestSwarm(t)
+		startTestSwarm(t, p, c)
+		h.onCreate = func() {
+			applySQL(t, c.db, `INSERT INTO messages (swarm_id,seq,author_name,author_kind,kind,text,mentions_json)
+				SELECT swarm_id, MAX(seq)+1, 'lead','lead','note','@api Review','["api"]' FROM messages`)
+		}
+		added, err := p.add(t.Context(), c, addTestInput("api"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		check := func(want ...int) {
+			t.Helper()
+			result, err := status(t.Context(), c, statusInput{})
+			if err != nil || len(result.Members) != 2 || !slices.Equal(result.Members[1].UnreadMentions, want) {
+				t.Fatalf("want mentions %v, members = %+v, error = %v", want, result.Members, err)
+			}
+		}
+		check(added.BriefSeq - 1)
+		applySQL(t, c.db, "UPDATE outbox SET state='refused', disposition=NULL WHERE reason='first_prompt'")
+		check(added.BriefSeq-1, added.BriefSeq)
+	})
+}
+
 func TestLeadFacts(t *testing.T) {
 	t.Parallel()
 	t.Run("Should publish a mark that commits while the finish send is slow [IT-016]", testLeadFactsSlowSend)
@@ -697,4 +725,90 @@ func testLeadFactsExpiryRace(t *testing.T) {
 		t.Fatal("a mark during the expiry left rows of the removed swarm")
 	}
 	wantCode(t, markLeft(t.Context(), c, id, 2), "swarm_not_found")
+}
+
+func testMemberRestartUpgrade(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	dir := t.TempDir()
+	db, migrator := openStoreHistory(t, dir)
+	if _, err := migrator.UpTo(ctx, 23); err != nil {
+		t.Fatal(err)
+	}
+	applySQL(t, db, `INSERT INTO swarms (id, workspace_id, lead_session_id, objective, title, state,
+		request_id, limit_live_members, helpers_enabled, stall_minutes)
+		VALUES ('old', 'workspace', 'sess-lead', 'Objective', 'Swarm', 'open', 'start', 8, 1, 5)`)
+	applySQL(t, db, `INSERT INTO members (swarm_id, name, kind, state, session_id, events_cursor, usage_baseline_tokens)
+		VALUES ('old', 'api', 'member', 'live', 'sess-api', 7, 100),
+		('old', 'ui', 'member', 'retired', 'sess-ui', 5, 10),
+		('old', 'docs', 'member', 'add_failed', NULL, 0, 0)`)
+	applySQL(t, db, "CREATE TEMP TABLE expected AS SELECT *, 0 AS restarts FROM members")
+	if _, err := migrator.UpTo(ctx, 24); err != nil {
+		t.Fatal(err)
+	}
+	if number(t, db, "SELECT COUNT(*) FROM members") != 3 ||
+		number(t, db, "SELECT COUNT(*) FROM (SELECT * FROM expected EXCEPT SELECT * FROM members)") != 0 {
+		t.Fatal("the upgrade changed the roster")
+	}
+	db = reopenStore(t, db, dir)
+	if number(t, db, "SELECT COUNT(*) FROM member_sessions") != 2 ||
+		number(t, db, `SELECT COUNT(*) FROM member_sessions WHERE current = 1 AND session_id = 'sess-' || name`) != 2 {
+		t.Fatal("the upgraded session list does not match the roster")
+	}
+	switchTestSession(t, db, "old")
+	applySQL(t, db, `UPDATE member_restarts SET events_read = 1`)
+	applySQL(t, db, `INSERT INTO member_restarts (swarm_id, member_name, requested_by, request_id, request_json,
+		runtime_json, state, step, epoch, started_ms, child_name, previous_session_id)
+		VALUES ('old','api','lead','lost','{}','{}','running',1,0,1,'api#2','sess-new')`)
+	if _, err := db.ExecContext(ctx, `INSERT INTO member_restarts (swarm_id, member_name, requested_by, request_id,
+		request_json, runtime_json, state, step, epoch, started_ms, child_name, previous_session_id)
+		VALUES ('old','api','lead','concurrent','{}','{}','running',1,0,2,'api#3','sess-new')`); err == nil {
+		t.Fatal("the store accepted a second running restart")
+	}
+	applySQL(t, db, "UPDATE member_restarts SET state = 'failed' WHERE request_id = 'lost'")
+	if number(t, db, "SELECT COUNT(*) FROM member_sessions WHERE name = 'api'") != 2 {
+		t.Fatal("a canceled restart changed the session list")
+	}
+	now := expireTestSwarm(t, db, "old")
+	if err := sweepFinishedSwarms(
+		ctx,
+		db,
+		now,
+	); err != nil ||
+		number(t, db, "SELECT COUNT(*) FROM member_restarts") != 2 {
+		t.Fatalf("retention lost a child with no create reply: %v", err)
+	}
+	applySQL(t, db, "UPDATE member_restarts SET child_archived = 1 WHERE state = 'failed'")
+	if err := sweepFinishedSwarms(ctx, db, now); err != nil ||
+		number(
+			t,
+			db,
+			"SELECT COUNT(*) FROM member_restarts",
+		) != 0 || number(t, db, "SELECT COUNT(*) FROM swarms") != 0 {
+		t.Fatalf("retention kept the repaired swarm: %v", err)
+	}
+}
+
+func switchTestSession(t *testing.T, db *swarmStore, id string) {
+	t.Helper()
+	applySQL(t, db, `INSERT INTO member_restarts (swarm_id, member_name, requested_by, request_id, request_json,
+		runtime_json, state, step, epoch, started_ms, child_name, previous_session_id, session_id,
+		joined_at, left_at, events_cursor, usage_baseline_tokens)
+		SELECT swarm_id, name, 'lead', 'switch', '{}', '{}', 'done', 6, 0, 1, 'api#1', session_id, 'sess-new',
+			'2026-12-01T10:00:00Z', '2026-12-01T11:00:00Z', events_cursor, usage_baseline_tokens
+		FROM members WHERE swarm_id = ? AND name = 'api'`, id)
+	applySQL(t, db, `INSERT INTO messages (swarm_id, seq, time, author_name, author_kind, kind, text)
+		VALUES (?, 10, '2026-12-01T11:00:00Z', 'lead', 'lead', 'brief', 'Next')`, id)
+	applySQL(t, db, `UPDATE members SET session_id = 'sess-new', restarts = 1, events_cursor = 0,
+		brief_seq = 10, usage_baseline_tokens = 0 WHERE swarm_id = ? AND name = 'api'`, id)
+}
+
+func expireTestSwarm(t *testing.T, db *swarmStore, id string) time.Time {
+	t.Helper()
+	now := time.Date(2026, time.December, 3, 12, 0, 0, 0, time.UTC)
+	c := call{db: db}
+	applySQL(t, db, "UPDATE swarms SET state = 'finished' WHERE id = ?", id)
+	setFinishedRetention(t, c, 1)
+	expireFinishedSwarm(t, c, id, now)
+	return now
 }

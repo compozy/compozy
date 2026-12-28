@@ -132,6 +132,34 @@ func TestSessionStartDropsUnrestrictedAgentModeUnderRestrictedPermissions(t *tes
 	})
 }
 
+func createUnboundSession(t *testing.T, h *harness) *Session {
+	t.Helper()
+	created, err := h.manager.CreateAccepted(t.Context(), new(CreateAcceptedOpts{
+		Session: CreateOpts{AgentName: "coder", Workspace: h.workspaceID},
+	}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	active, ok := h.manager.Get(created.ID)
+	if !ok || created.State != StateActive || created.RuntimeStatus != RuntimeStatusUnbound {
+		t.Fatalf("expected an active unbound session, got %+v", created)
+	}
+	return active
+}
+
+func restartAfterAcceptance(t *testing.T) (*deriveHarness, *Session) {
+	t.Helper()
+	h := newDeriveHarness(t)
+	active := createUnboundSession(t, h.harness)
+	// A crash releases the recorder without writing a stop.
+	if err := h.manager.closeSessionRecorder(active); err != nil {
+		t.Fatal(err)
+	}
+	h.manager.removeActive(active.ID)
+	h.restartManager(t)
+	return h, active
+}
+
 // TestCreateAcceptedLogicalRuntimeLifecycle verifies deferred provider binding across creation, prompts, and resume.
 func TestCreateAcceptedLogicalRuntimeLifecycle(t *testing.T) {
 	t.Parallel()
@@ -423,6 +451,71 @@ func TestCreateAcceptedLogicalRuntimeLifecycle(t *testing.T) {
 				start.ProviderName, start.PreferredModel, start.ReasoningEffort, start.Speed, want)
 		}
 	})
+
+	for _, tc := range []struct {
+		name     string
+		state    State
+		liveness *store.SessionLivenessMeta
+		acpID    *string
+	}{
+		{name: "Should refuse a first prompt during startup", state: StateStarting},
+		{name: "Should refuse a first prompt during stop", state: StateStopping},
+		{name: "Should refuse a first prompt with an ACP identity", state: StateActive, acpID: new("existing-acp")},
+		{
+			name: "Should refuse a first prompt with a recorded process", state: StateActive,
+			liveness: &store.SessionLivenessMeta{SubprocessPID: 4242},
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			h, active := restartAfterAcceptance(t)
+			meta := readMeta(t, active.MetaPath())
+			meta.State, meta.Liveness, meta.ACPSessionID = string(tc.state), tc.liveness, tc.acpID
+			if err := store.WriteSessionMeta(active.MetaPath(), &meta); err != nil {
+				t.Fatal(err)
+			}
+			_, err := h.manager.Prompt(t.Context(), active.ID, "Do not bind")
+			if !errors.Is(err, ErrSessionNotActive) || len(h.driver.startCalls) != 0 {
+				t.Fatalf("Prompt() error = %v, starts = %d", err, len(h.driver.startCalls))
+			}
+		})
+	}
+
+	for _, tc := range []struct {
+		name string
+		want error
+	}{
+		{name: "Should refuse a non-operator prompt for a recovered session in Later", want: ErrSessionInLater},
+		{name: "Should refuse a non-operator prompt for an archived session after recovery", want: ErrSessionArchived},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			ctx := t.Context()
+			h := newDeriveHarness(t)
+			active := createUnboundSession(t, h.harness)
+			if errors.Is(tc.want, ErrSessionInLater) {
+				req := LaterRequest{Reason: "Wait"}
+				if _, err := h.manager.MoveToLater(ctx, h.workspaceID, active.ID, req); err != nil {
+					t.Fatal(err)
+				}
+			} else if _, err := h.manager.ArchiveWithStop(ctx, h.workspaceID, active.ID); err != nil {
+				t.Fatal(err)
+			}
+			if meta := readMeta(t, active.MetaPath()); meta.RuntimeStatus != RuntimeStatusUnbound {
+				t.Fatalf("runtime status = %s, want unbound", meta.RuntimeStatus)
+			}
+			h.restartManager(t)
+			_, err := h.manager.SendPrompt(ctx, active.ID, SendPromptOpts{Message: "Background request"})
+			if !errors.Is(err, tc.want) || len(h.driver.startCalls) != 0 {
+				t.Fatalf(
+					"SendPrompt() error = %v, want %v without ACP, starts = %d",
+					err,
+					tc.want,
+					len(h.driver.startCalls),
+				)
+			}
+		})
+	}
 
 	t.Run("Should resume an unbound logical session without starting ACP", func(t *testing.T) {
 		t.Parallel()

@@ -6205,6 +6205,7 @@ export interface SessionsChildCreateParams {
   name?: string;
   runtime?: PromptRuntimeSelectionPayload;
   worktree?: SessionChildWorktree;
+  worktree_id?: string;
   annotation: SessionAnnotationPayload;
   grant_own_tools?: boolean;
 }

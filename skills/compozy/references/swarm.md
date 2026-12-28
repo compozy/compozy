@@ -9,7 +9,7 @@ In an operator-created session, send `/swarm <objective>` or `/swarm:swarm <obje
   An assignment label over 120 characters is shortened with a warning. If `add` returns `add_timeout`, `daemon_starting`, or `daemon_draining`,
   check status. If the member is `adding` or absent, call `add` again with the same request ID. If it is `add_failed`, use a new name and a new request ID.
 - An `own` working copy can share unchanged files with the caller's checkout where the filesystem supports it. It never receives the caller's uncommitted changes or untracked files. Inputs and results do not change. `worktrees.clone_child_checkouts` controls it; read `references/worktrees.md` for conditions and the log event.
-- `ext__swarm__status` reads the roster, usage, and limits. Each member reports `last_turn_at`, `last_message_seq`, `provider_error`, `unread`, `unread_mentions`, and the state of its outstanding `wake`. Pass `compact: true` to omit the objective text and the members in state `retired` or `add_failed`. A live member with `failed` activity stays. Empty fields are absent. Check `usage.complete` and `usage.missing_members` before treating the token total as complete. Supply `swarm_id` if your session is outside the swarm. An operator can also select a participant with `compozy tool invoke ... --session <id>`.
+- `ext__swarm__status` reads the roster, usage, and limits. Each member reports `last_turn_at`, `last_message_seq`, `provider_error`, `unread`, `unread_mentions`, and the state of its outstanding `wake`. Pass `compact: true` to omit the objective text and the members in state `retired` or `add_failed`. A live member with `failed` activity stays. Empty fields are absent. Check `usage.complete` and `usage.missing_members` before treating the token total as complete. A member that restarted also has `restarts` and `previous_session_ids`, with the oldest session first. `restarting: true` means that a restart is not finished. `compact: true` omits `previous_session_ids`. Supply `swarm_id` if your session is outside the swarm. An operator can also select a participant with `compozy tool invoke ... --session <id>`.
 - `ext__swarm__list` returns open, paused, then finished swarms in the current workspace and profile. Each group lists the newest first. It returns 50 by default. Pass `cursor: next_cursor` with the same filters to continue.
 - Check `wakes.failed` for admitted wakes whose turns failed. Check the member's `rate_limit` for a provider delay before you retry.
 - `ext__swarm__panel_read` returns the experimental panel tree for a lead or member `session_id`.
@@ -21,6 +21,7 @@ In an operator-created session, send `/swarm <objective>` or `/swarm:swarm <obje
   The images are in Overview and in each member.
 - `ext__swarm__settings` gets or sets operator defaults for future swarms and the workspace/profile retention period for finished swarms.
 - `ext__swarm__pause` holds wakes and lets current turns finish. `ext__swarm__resume` delivers held wakes. When the lead resumes, follow `next` to read any messages held for the lead. Call resume again if the result still reports `held_wakes`. `ext__swarm__stop` also ends running member turns.
+- `ext__swarm__restart` replaces the session of a live member with a new one that has a fresh context. The name, working copy, branch, commits and uncommitted files stay. Read "Restart a member" for the rules.
 - `ext__swarm__stop_member` stops one member's running turn. `ext__swarm__set_runtime` saves the member's runtime selection.
 - `ext__swarm__retire` stops and archives a member and its helpers and terminates their remaining session-owned processes. It removes a clean `own` working copy only when its HEAD is merged into the landing checkout (a cherry-pick or squash keeps the working copy) and does not retry removal on repeat calls. Check the returned reason, path, and `next` guidance when it keeps a working copy, then use `compozy__worktree_remove` (with the worktree ID as `ref`) or `compozy worktree remove <ref>`.
 - `ext__swarm__finish` retires the remaining members and adds the final summary to the read-only feed. `ext__swarm__limits` changes limits for the current swarm. Read "Close a swarm with a result" for the result fields.
@@ -37,6 +38,45 @@ In an operator-created session, send `/swarm <objective>` or `/swarm:swarm <obje
   Pass `highlights: true` for questions, decisions, handoffs, problems, results, and messages to or from the operator. It works with `author`, `after` and `limit`, but not with `kind` or `seq`. It does not move the cursor.
 - `ext__swarm__done` records a finished assignment, attempts to alert the lead, and returns `next` guidance to end the turn. Its `headline` is the result of the member in plain words. Land the member's work before retiring its working copy. From the CLI, `done` with `--session <member-session-id>` records the report as that member. The feed message and the status `assignment` then contain `reported_by: "operator"`. A CLI `post` records the operator as the author. With `--session <member-session-id>` and `"as_member":true`, the member is the author and the message keeps `reported_by: "operator"`.
 - `post` and `done` return `unread_mentions` when messages that address the caller are unread. The list has the 16 oldest numbers. Read them before you end the turn.
+
+## Restart a member
+
+The lead restarts a member. A member restarts a helper that it added. The operator, other members and the CLI cannot
+restart a member. The lead cannot restart itself. No restart occurs without a call.
+
+Use a restart for a new, unrelated slice, or for a member that repeats small variants without a result.
+Mention the member to continue the same slice.
+
+| Field        | Required | Rule                                                               |
+| ------------ | -------- | ------------------------------------------------------------------ |
+| `name`       | yes      | A live member or helper                                            |
+| `brief`      | yes      | 1 to 131,072 bytes. Self-contained and public on the feed          |
+| `assignment` | no       | New title, shortened to 120 characters. Default: the present title |
+| `runtime`    | no       | Same shape as in `ext__swarm__add`. Default: the present runtime   |
+| `request_id` | yes      | Up to 256 bytes. Reuse it to repeat the call                       |
+
+The call stops the running turn and the processes of the member, and then archives the earlier session. Its transcript
+stays readable with `compozy__session_trace` and an ID from `previous_session_ids`. The new session gets a first message
+with the working copy, the unread mentions and the brief. For an `own` working copy it also has the branch and the count
+of uncommitted files. The assignment is open again.
+A restart uses no new name and no other place in the live-member limit.
+
+The result has `session_id`, `previous_session_id`, `restarts`, `brief_seq`, `message_sent`, `next` and, for an `own`
+working copy, `worktree`. `warnings` tells that the end of a process could not be confirmed. If `message_sent` is `false`, the brief is unread on the feed. Mention the member to start it.
+
+| Error                                         | Next action                                                           |
+| --------------------------------------------- | --------------------------------------------------------------------- |
+| `member_has_helpers`                          | Land the work of the named helpers and retire them                    |
+| `limit_restarts`                              | The member restarted 20 times. Add a member                           |
+| `restart_in_progress`                         | Call restart again with the `request_id` in the error                 |
+| `restart_timeout`, `restart_incomplete`       | Call restart again with the same `request_id`                         |
+| `runtime_unavailable`, `checkout_unavailable` | The member keeps its present session. Correct the cause, use a new ID |
+| `restart_interrupted`                         | Swarm canceled the restart. Use a new `request_id`                    |
+| `swarm_state`                                 | Resume a paused swarm. If the member is not live, add a new member    |
+
+Until a restart finishes, `ext__swarm__set_runtime` for that member and `ext__swarm__add` from it return
+`restart_in_progress`. Swarm completes an interrupted restart, or cancels it if the earlier session is not stopped yet.
+It then tells the lead. A cancel, a retry or a repair never removes or resets the working copy.
 
 ## Close a swarm with a result
 
@@ -91,7 +131,7 @@ If a member ends its turn with an open assignment and no post since the last
 instruction, the lead gets one notice for that instruction.
 
 The soft spend limit is unset by default. Usage measures tokens reported since
-each participant joined. When known usage reaches `spend_tokens`, the swarm pauses with cause `spend_limit`.
+each participant joined. The total of a member includes its earlier sessions. When known usage reaches `spend_tokens`, the swarm pauses with cause `spend_limit`.
 Raise the limit above current usage or set it to `null` before resuming. Finished
 history remains marked incomplete when provider receipts or membership dates
 are missing.

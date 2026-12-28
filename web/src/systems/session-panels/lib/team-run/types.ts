@@ -13,8 +13,8 @@ export type TeamTabId = "overview" | "activity" | "messages" | "members";
 
 /**
  * `closed` is a task that ended without a report from its member. `ready` has no turn yet. `idle`
- * began and now stands still, because the swarm is paused or nobody gave it more work. `unknown` is a
- * state of a newer program.
+ * began and now stands still, because the swarm is paused or nobody gave it more work. `restarting`
+ * changes to a new session. `unknown` is a state of a newer program.
  */
 export type WorkState =
   | "needs_you"
@@ -25,6 +25,7 @@ export type WorkState =
   | "ready"
   | "finished"
   | "closed"
+  | "restarting"
   | "unknown";
 
 export type TeamRunState = "starting" | "open" | "paused" | "quiet" | "finished";

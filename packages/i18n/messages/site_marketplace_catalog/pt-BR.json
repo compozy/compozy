@@ -45,6 +45,7 @@
     "site_marketplace_catalog_swarm_plan": "Define o título, o objetivo ou os grupos de tarefas do seu swarm aberto.",
     "site_marketplace_catalog_swarm_post": "Publica uma mensagem numerada no feed e ativa cada membro ou grupo de destino.",
     "site_marketplace_catalog_swarm_read": "Lê as mensagens do feed, das mais antigas para as mais novas. Sem argumentos, lê as mensagens não lidas e avança seu cursor.",
+    "site_marketplace_catalog_swarm_restart": "Troca a sessão de um membro ativo por uma nova, com contexto limpo. O nome, a cópia de trabalho, a branch, os commits e os arquivos sem commit continuam iguais. A sessão anterior é encerrada e arquivada.",
     "site_marketplace_catalog_swarm_resume": "Reabre um swarm pausado e entrega as ativações suspensas.",
     "site_marketplace_catalog_swarm_retire": "Encerra e arquiva em definitivo um membro e os ajudantes dele. Remove a cópia de trabalho do membro só quando ela está limpa e integrada ao checkout de destino.",
     "site_marketplace_catalog_swarm_set_runtime": "Salva um novo runtime para o próximo turno de um membro ativo sem remover o membro.",

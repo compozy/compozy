@@ -14,7 +14,8 @@ import (
 func loadSwarmChecks(ctx context.Context, db *swarmStore, id string) (checks []swarmCheck, err error) {
 	rows, err := db.QueryContext(ctx, `SELECT id, lead_session_id, state, expected_annotation_key, created_at, epoch
 		FROM swarms WHERE (? = '' OR id = ?) AND (state <> 'finished' OR EXISTS (
-			SELECT 1 FROM members WHERE swarm_id = swarms.id AND worktree_kept_reason IS NOT NULL)) ORDER BY rowid`, id, id)
+			SELECT 1 FROM members WHERE swarm_id = swarms.id AND worktree_kept_reason IS NOT NULL)
+			OR `+swarmNeedsRepair+`) ORDER BY rowid`, id, id)
 	if err != nil {
 		return nil, err
 	}
@@ -118,7 +119,7 @@ func (p *provider) recoverAdd(
 	row, parent contracts.AnnotatedSessionSummary,
 	now time.Time,
 ) error {
-	unlock, locked := p.intents.tryLock("add\x00" + c.workspace + "\x00" + m.parentSession + "\x00" + m.requestID)
+	unlock, locked := p.intents.tryLock(addLockKey(c, m.parentSession, m.requestID))
 	if !locked {
 		return nil
 	}
