@@ -98,6 +98,27 @@ describe("Subagent attention", () => {
       { acknowledgeBlockers: true }
     );
   });
+  it("Should read the roster again and watch a new stream after the stream drops", async () => {
+    const source = createFixtureDataSource();
+    const roster = jest
+      .spyOn(source.sessions, "subagents")
+      .mockResolvedValue({ next_cursor: null, subagents: [] });
+    const watch = jest.spyOn(source.sessions, "watchList");
+    await render(view(source, true));
+    await act(async () => {});
+    expect(roster).toHaveBeenCalledTimes(1);
+    expect(watch).toHaveBeenCalledTimes(1);
+
+    await act(async () => watch.mock.calls[0]?.[1].onClose());
+    roster.mockRejectedValueOnce(new ComputerApiError({ status: 0, code: "unreachable" }));
+    await act(async () => jest.advanceTimersByTimeAsync(4_000));
+    expect(roster).toHaveBeenCalledTimes(2);
+
+    // The computer was still away. The next try finds it.
+    await act(async () => jest.advanceTimersByTimeAsync(4_000));
+    expect(roster).toHaveBeenCalledTimes(3);
+    expect(watch).toHaveBeenCalledTimes(2);
+  });
   it("Should keep the transcript without retries when the computer does not permit the roster", async () => {
     const source = createFixtureDataSource();
     const roster = jest

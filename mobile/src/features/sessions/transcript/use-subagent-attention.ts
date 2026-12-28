@@ -3,9 +3,13 @@ import { Alert } from "react-native";
 import { getLocale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/mobile_list";
 import { useOptionalDataSource } from "@/data/data-source-context";
+import { toComputerApiError } from "@/data/api-error";
 import type { SessionRef, SessionsApi } from "@/data/sessions";
 import { actionFailureReason } from "../list/session-action-failure";
 import { reloadSessions } from "../list/session-verbs";
+
+/** After a dropped stream or an unanswered read, this time passes before the next try. */
+const RETRY_MS = 4_000;
 
 type Child = Awaited<ReturnType<SessionsApi["subagents"]>>["subagents"][number];
 
@@ -41,6 +45,12 @@ export function useSubagentAttention(ref: SessionRef | null) {
     if (!api || !computerId || !workspaceId || !sessionId) return;
     let current = true;
     let stream: ReturnType<SessionsApi["watchList"]> | undefined;
+    let retry: ReturnType<typeof setTimeout> | undefined;
+    // The new stream does not repeat the changes that came before it, so the roster is read again.
+    const retryLater = () => {
+      clearTimeout(retry);
+      if (current) retry = setTimeout(() => setRevision(value => value + 1), RETRY_MS);
+    };
     const parent = { computerId, workspaceId, sessionId };
     void readRoster(api, parent, () => current)
       .then(rows => {
@@ -52,16 +62,23 @@ export function useSubagentAttention(ref: SessionRef | null) {
             if (!event.activityOnly && event.sessionIds.some(id => ids.has(id) || id === sessionId))
               setRevision(value => value + 1);
           },
+          // The source reconnects by itself or closes. Only a close needs a new stream.
           onError: () => undefined,
-          onClose: () => undefined,
+          onClose: retryLater,
         });
       })
-      .catch(() => {
+      .catch((error: unknown) => {
+        const { status } = toComputerApiError(error);
+        if (status === 0 || status >= 500) {
+          retryLater();
+          return;
+        }
         // Older computers deny this optional read. Leave transcript content and controls intact.
         if (current) setMembers(new Map());
       });
     return () => {
       current = false;
+      clearTimeout(retry);
       stream?.close();
     };
   }, [api, computerId, workspaceId, sessionId, revision]);
