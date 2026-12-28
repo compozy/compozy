@@ -57,12 +57,19 @@ Browser UX · S8 · US-014 · US-015 · E2E-007
 
 ## Let an agent work in a hidden page of the desktop app
 
-1. Open a page with a button and a text field on **This computer**. Let an agent click the button one time.
+1. Open a page on **This computer** with a button, a text field and a frame of another site.
+   Let an agent click the button 5 times. Record the time of each click.
 2. Select a different tab of Browser, so that the page is hidden. Have the agent click the button 10 times.
-   Verify that each click succeeds. Record the time of each click.
-3. Have the agent type a long text. Stop its turn during the input. Have a second agent take control immediately.
+   Verify that each click succeeds. Verify that a click takes about the same time as in step 1.
+3. Have the agent take a screenshot of the hidden page. Verify that it gets an image of the page.
+4. Have the agent type a long text. Stop its turn during the input. Have a second agent take control immediately.
    Verify that the second agent gets control in less than 3 seconds and that no error reports a failed release.
-4. Show the page again. Verify that it has no pressed key or button and that it accepts your input.
+5. Show the page again. Verify that it has no pressed key or button and that it accepts your input.
+   Click in the frame of another site. Verify that the frame gets the click.
+
+Run this scenario on Linux and on macOS. The desktop E2E test
+`lets an agent work at full speed in a hidden page, and keeps the pointer of its frame` also checks
+that the hidden page draws at a low rate when no agent uses it.
 
 ## Follow the agent pointer
 
