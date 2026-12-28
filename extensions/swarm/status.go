@@ -46,6 +46,7 @@ type swarmSummary struct {
 }
 
 type statusResult struct {
+	LandingWorktreeID string `json:"landing_worktree_id,omitempty"`
 	swarmSummary
 	PauseCause    string           `json:"pause_cause,omitempty"`
 	Stalled       bool             `json:"stalled"`

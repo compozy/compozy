@@ -94,8 +94,8 @@ func settleMemberRestart(ctx context.Context, c call, a actor, name string) (acc
 	}
 	targets, err := includeRestartSessions(ctx, c.db, a.swarmID, nil)
 	targets = slices.DeleteFunc(targets, func(m lifecycleMember) bool { return m.name != name })
-	stopped, stopErr := stopWorkingMembers(ctx, c, a.swarmID, targets)
-	return accepted, errors.Join(settleErr, err, stopErr, recordStopCaller(ctx, c.db, a, stopped.targets...))
+	stopped, stopErr := stopWorkingMembers(ctx, c, a, targets)
+	return accepted, errors.Join(settleErr, err, stopErr, refreshStoppedMembers(ctx, c, a.swarmID, stopped.targets...))
 }
 
 // Replace the roster entry of each running restart with both known sessions. Neither can advance retirement.

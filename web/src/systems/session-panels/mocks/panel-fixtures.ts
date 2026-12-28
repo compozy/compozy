@@ -196,13 +196,7 @@ export {
   LANES_BLOCK,
   VIZ_FIXTURE_NOW,
 } from "./panel-history-fixtures";
-export {
-  SPEC_CYCLE_STATES,
-  type SpecCycleState,
-  specCyclePanelTree,
-  specCycleStateTree,
-  VISUALIZATION_FIXTURES,
-} from "./panel-spec-cycle-tree";
+export { VISUALIZATION_FIXTURES } from "./panel-visualization-tree";
 export {
   BUDGET_METER_BLOCK,
   CHECKS_BLOCK,

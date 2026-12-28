@@ -25,10 +25,11 @@ const childCheckoutUndoTimeout = 30 * time.Second
 var childWorkspaceHashSeed = maphash.MakeSeed()
 
 type childCreationIntent struct {
-	ParentID     string `json:"parent_session_id"`
-	Agent        string `json:"agent"`
-	WorktreeID   string `json:"worktree_id,omitempty"`
-	WorktreeName string `json:"worktree_name,omitempty"`
+	LandingWorktreeID string `json:"landing_worktree_id,omitempty"`
+	ParentID          string `json:"parent_session_id"`
+	Agent             string `json:"agent"`
+	WorktreeID        string `json:"worktree_id,omitempty"`
+	WorktreeName      string `json:"worktree_name,omitempty"`
 }
 
 type childCreationReceipt struct {
@@ -78,6 +79,12 @@ func normalizeChildCreateParams(params *extensioncontract.SessionsChildCreatePar
 	if params.Agent == "" {
 		return errors.New("agent is required")
 	}
+	if id := params.LandingWorktreeID; id != "" {
+		if strings.TrimSpace(id) != id || params.WorktreeID != "" ||
+			(params.Worktree != nil && params.Worktree.Base != worktree.CallerHeadBase) {
+			return errors.New("use a landing worktree with a shared checkout or caller_head")
+		}
+	}
 	if params.WorktreeID != "" {
 		if params.Worktree != nil {
 			return errors.New("specify either worktree or worktree_id")
@@ -103,7 +110,12 @@ func (h *HostAPIHandler) createOrReplayChild(
 	ctx context.Context, params *extensioncontract.SessionsChildCreateParams,
 	parent *session.Info, annotation *store.SessionAnnotation,
 ) (any, error) {
-	intent := childCreationIntent{ParentID: parent.ID, Agent: params.Agent, WorktreeID: params.WorktreeID}
+	intent := childCreationIntent{
+		LandingWorktreeID: params.LandingWorktreeID,
+		ParentID:          parent.ID,
+		Agent:             params.Agent,
+		WorktreeID:        params.WorktreeID,
+	}
 	if params.Worktree != nil {
 		intent.WorktreeID, intent.WorktreeName = params.Worktree.ID, params.Worktree.Name
 	}
@@ -227,18 +239,25 @@ func (h *HostAPIHandler) prepareChildCheckout(
 ) (result extensioncontract.SessionsChildCreateResult, checkout childCheckout, err error) {
 	result.ParentSessionID = parent.ID
 	path := parent.Workspace
-	if params.Worktree == nil && params.WorktreeID == "" && parent.WorktreeID == "" {
+	if params.Worktree == nil && params.WorktreeID == "" && parent.WorktreeID == "" && params.LandingWorktreeID == "" {
 		return result, childCheckout{}, nil
 	}
 	if h.children.worktrees == nil {
 		return result, childCheckout{}, unavailableRPCError(errors.New("worktree service is not configured"))
 	}
-	if params.WorktreeID != "" {
+	switch {
+	case params.LandingWorktreeID != "":
+		checkout.item, checkout.release, err = h.bindLanding(ctx, parent.WorkspaceID, params.LandingWorktreeID)
+		if err != nil {
+			return result, childCheckout{}, err
+		}
+		path = checkout.item.Path
+	case params.WorktreeID != "":
 		checkout.item, checkout.release, err = h.bindChildCheckout(ctx, parent.WorkspaceID, params.WorktreeID)
 		if err != nil {
 			return result, childCheckout{}, err
 		}
-	} else if parent.WorktreeID != "" {
+	case parent.WorktreeID != "":
 		checkout.item, err = h.children.worktrees.Get(ctx, parent.WorkspaceID, parent.WorktreeID)
 		if err != nil {
 			return result, childCheckout{}, err
@@ -252,6 +271,10 @@ func (h *HostAPIHandler) prepareChildCheckout(
 			path,
 			params.Worktree,
 		)
+		if checkout.release != nil {
+			checkout.release()
+			checkout.release = nil
+		}
 		if err != nil {
 			return result, childCheckout{}, err
 		}

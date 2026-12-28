@@ -345,12 +345,28 @@ func TestManagerIntegrationPermissionLifetime(t *testing.T) {
 					return false
 				})
 				if mode == "stop" || mode == "forced stop" {
+					turnID := target.CurrentTurnID()
 					if err := h.manager.RequestStop(ctx, target.ID, CauseUserRequested); err != nil {
 						t.Fatal(err)
 					}
 					outcome, err := h.manager.AwaitStopped(ctx, target.ID)
 					if err != nil || !outcome.Verified || (mode == "forced stop" && !outcome.Escalated) {
 						t.Fatalf("stop = %#v, %v", outcome, err)
+					}
+					if source == "provider" && mode == "forced stop" {
+						terminal, err := h.manager.Events(
+							ctx,
+							target.ID,
+							store.EventQuery{
+								TurnID:       turnID,
+								TopLevelOnly: true,
+								Types:        []string{acp.EventTypeDone, acp.EventTypeError},
+								Limit:        2,
+							},
+						)
+						if err != nil || turnID == "" || len(terminal) != 1 || terminal[0].Type != acp.EventTypeDone {
+							t.Fatalf("terminal after forced stop of %q = %+v, %v", turnID, terminal, err)
+						}
 					}
 				} else if mode == "crash" {
 					process, err := os.FindProcess(target.processHandle().PID)

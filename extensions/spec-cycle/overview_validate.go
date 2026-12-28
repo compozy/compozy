@@ -50,7 +50,7 @@ func overviewComponent(b *overview.Block, kind string) any {
 		return &b.Excluded
 	case "confirm":
 		return &b.Confirm
-	case deliveryTab:
+	case overviewDelivery:
 		b.Delivery = []overview.SliceLabel{}
 		return &b.Delivery
 	}

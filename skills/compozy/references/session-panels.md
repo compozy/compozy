@@ -183,35 +183,3 @@ Build them with the Go `sdk/go/panel` builders, which take the block and its
 fallback (`panel.StageTrack(block, fallback)`), or with the TypeScript
 `panelBlocks` builders, which require a `fallback` field. The site extension
 guide, **Session Panels**, has one example for each block.
-
-## Spec Cycle panel
-
-The bundled `spec-cycle` extension contributes the experimental panel
-`ext.spec-cycle.spec-cycle`, titled **Spec Cycle**. It activates on a session
-with the annotation namespace `spec-cycle` and kind `lead`.
-
-- `ext__spec_cycle__attach` takes `{"spec_dir":"<absolute spec directory>"}`. The spec directory must exist inside the workspace root. A `spec_conductor`, `code_implementer` or `reviewer` session calls it for its own session only. The tool annotates the caller with the kind `lead`, `implementer` or `reviewer`, in that order. The conductor keeps the CompozyOS early-stop alert. The conductor supervises the other two. It stores the spec directory for every role. Repeating the call is safe. If the session attaches to another spec directory, the last attach replaces its previous binding.
-- `ext__spec_cycle__panel_read` is the read-only panel source. It takes `session_id`, optional `tab`, `after` and `limit` (0 to 200). The session must be an attached conductor. `tab` is `overview`, `parts`, `activity`, `integration`, `review` or `delivery`. The live panel and headless Activity reads start with the newest window in chronological order. When `more` is true, pass the first entry's numeric `id` as `after` to read the preceding window in the same run. A legacy `after` timestamp filters its request to activity after that Unix millisecond. An omitted limit defaults to 60 entries in the source tool. The window contains at most 120 entries and may shrink to fit the response limit.
-- Prefer `compozy__session_panel_read` with the panel ID. It calls the source tool and adds the text rendering.
-
-The panel is read-only. It has links only. The operator answers the conductor
-in chat. The panel takes its facts from these sources only. It never uses chat text.
-
-- `_spec.md`, `_slices.md`, `_run.md` and the reviewer findings files that `_run.md` names.
-- `git log --grep "Spec-Slice: <spec>/"` on the integration branch.
-- The status, events and usage of the run's sessions.
-- `gh pr view` for the PR in `_run.md`.
-
-"Needs your input" shows only for three stops. The toggle badge then shows the
-count with the attention tone:
-
-1. Plan acceptance: `_run.md` has `- Plan: proposed`.
-2. A blocked part: a slice line has the state `blocked <reason>`.
-3. Merge: `- Delivery: ready | head <SHA>` with an open, non-draft PR at that head. Every check and journey passed or was skipped. Required human approval can be part of this stop. Requested changes and pending automated reviews stay with the conductor. Without a PR, `- Delivery: local-ready | head <SHA>` at the integration head.
-
-Overlaps, failed checks and open blocker findings show as "Handled by
-conductor". When `gh` cannot read the PR, Delivery has no checks and can show
-"Forge unavailable". When a source is missing or malformed, the panel keeps
-the facts it can read. Technical details then lists the gaps, for example
-`Unavailable · Build plan, Run checkpoint`. The conductor's `AGENT.md` owns the
-`_run.md` line formats.

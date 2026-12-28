@@ -77,14 +77,12 @@ export function localizedEntry(entry: ExtensionEntry, locale: Locale): Extension
   };
 }
 
-type Message = typeof m.site_marketplace_catalog_attach;
+type Message = typeof m.site_marketplace_catalog_render_overview;
 
 /** Two extensions can declare a tool with the same name, so the extension comes first. */
 const toolMessages: Record<string, Record<string, Message>> = {
   "open-design": { lint_artifact: m.site_marketplace_catalog_lint_artifact },
   "spec-cycle": {
-    attach: m.site_marketplace_catalog_attach,
-    panel_read: m.site_marketplace_catalog_panel_read,
     render_overview: m.site_marketplace_catalog_render_overview,
   },
   swarm: {

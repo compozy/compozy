@@ -29,8 +29,6 @@
     "site_marketplace_catalog_open_design_review": "Create or refine a workspace HTML design or library prototype, lint it, and have an independent critic review it.",
     "site_marketplace_catalog_open_design_use": "The user explicitly requests a complete review of an OpenDesign HTML artifact or library prototype.",
     "site_marketplace_catalog_lint_artifact": "Run the original OpenDesign heuristic design linter on HTML files under the trusted workspace's docs/design directory. Returns original P0/P1/P2 findings, fixes, file digests, and feedback. Requires Node.js. No files are changed.",
-    "site_marketplace_catalog_attach": "Attach the calling spec-cycle session to its spec directory.",
-    "site_marketplace_catalog_panel_read": "Read the Spec Cycle panel for a conductor session.",
     "site_marketplace_catalog_render_overview": "Validate the spec summary and write its approval page. Return the path, stale sources, and warnings.",
     "site_marketplace_catalog_forge_github": "First-party GitHub pull request provider and check-in source for new issues.",
     "site_marketplace_catalog_swarm": "Coordinate named member sessions around one objective.",

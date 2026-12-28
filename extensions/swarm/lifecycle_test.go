@@ -28,7 +28,7 @@ func TestLifecycle(t *testing.T) {
 	)
 	t.Run("Should stop all live members regardless of turn activity or pending requests", func(t *testing.T) {
 		t.Parallel()
-		c, _, _ := messageFixture(t, "idle", "starting", "failed", "waiting", "stopped")
+		c, id, _ := messageFixture(t, "idle", "starting", "failed", "waiting", "stopped")
 		catalog := map[string]contracts.AnnotatedSessionSummary{}
 		var members []lifecycleMember
 		for _, name := range []string{"idle", "starting", "failed", "waiting", "stopped"} {
@@ -47,11 +47,103 @@ func TestLifecycle(t *testing.T) {
 			}
 			catalog[id] = row
 		}
-		got, err := stopCatalogMembers(t.Context(), c, stopResult{}, members, catalog)
+		got, err := stopCatalogMembers(
+			t.Context(),
+			c,
+			actor{swarmID: id, role: roleLead},
+			stopResult{},
+			members,
+			catalog,
+		)
 		if err != nil || !slices.Equal(got.Stopped, []string{"idle", "starting", "failed", "waiting"}) {
 			t.Fatal(got, err)
 		}
 	})
+	t.Run("Should discard only undispatched stops and prevent stale attribution without a catalog", func(t *testing.T) {
+		t.Parallel()
+		c, id, h := messageFixture(t, "api")
+		member := lifecycleMember{name: "api", sessionID: "sess-api"}
+		row := snapshot(id, member.sessionID, roleMember, member.name, activityWorking)
+		lead := actor{swarmID: id, role: roleLead}
+		operator := actor{swarmID: id, role: roleOperator}
+		const pending = "SELECT COUNT(*) FROM members WHERE name='api' AND pending_stop_role IS NOT NULL"
+		for _, step := range []struct {
+			caller     actor
+			dispatched bool
+			wantLead   int
+		}{
+			{lead, false, 0},
+			{lead, true, 1},
+			{lead, false, 1},
+			{operator, false, 1},
+		} {
+			ctx, cancel := context.WithCancel(t.Context())
+			h.onRequest = func(method sdk.HostAPIMethod, _, _ any) (bool, error) {
+				if method != sdk.HostAPIMethodSessionsStop {
+					return false, nil
+				}
+				cancel()
+				if step.dispatched {
+					return true, ctx.Err()
+				}
+				return true, errors.Join(sdk.ErrCanceledBeforeDispatch, ctx.Err())
+			}
+			_, err := requestAttributedStop(ctx, c, step.caller, member, row, stopMemberResult{})
+			cancel()
+			if !errors.Is(err, context.Canceled) || number(t, c.db, pending) != step.wantLead ||
+				number(t, c.db, pending+" AND pending_stop_role='lead' AND pending_stop_after=0") != step.wantLead {
+				t.Fatalf("caller = %s, dispatched = %t, stop error = %v", step.caller.role, step.dispatched, err)
+			}
+		}
+		h.onRequest = nil
+		got, err := stopCatalogMembers(t.Context(), c, operator, stopResult{}, []lifecycleMember{member}, nil)
+		if err != nil || !slices.Equal(got.Stopped, []string{"api"}) || number(t, c.db, pending) != 0 {
+			t.Fatalf("emergency stop = %+v, %v", got, err)
+		}
+	})
+	for _, tc := range []struct {
+		name                   string
+		firstState, retryState contracts.State
+		retryRole, want        string
+	}{
+		{"leave the caller unknown for overlapping roles", "active", "active", roleOperator, ""},
+		{"clear the caller when the operator joins a lead stop", "active", stateStopping, roleOperator, ""},
+		{"keep the caller when the lead repeats its stop", "active", stateStopping, roleLead, roleLead},
+		{"leave a stop without an initial request unattributed", stateStopping, stateStopping, roleLead, ""},
+	} {
+		t.Run("Should "+tc.name, func(t *testing.T) {
+			t.Parallel()
+			c, id, h := messageFixture(t, "api")
+			ctx := t.Context()
+			member := lifecycleMember{name: "api", sessionID: "sess-api"}
+			row := snapshot(id, member.sessionID, roleMember, member.name, activityWorking)
+			row.State = tc.firstState
+			h.onRequest = func(method sdk.HostAPIMethod, _, _ any) (bool, error) {
+				if method == sdk.HostAPIMethodSessionsStop {
+					return true, errInterrupted
+				}
+				return false, nil
+			}
+			for _, role := range []string{roleLead, tc.retryRole, tc.retryRole} {
+				a := actor{swarmID: id, role: role}
+				_, err := stopMemberSession(ctx, c, a, member, row, true)
+				if !errors.Is(err, errInterrupted) {
+					t.Fatalf("stop by %s = %v", role, err)
+				}
+				row.State = tc.retryState
+			}
+			row.State, row.Activity = activityStopped, activityStopped
+			row.StopSeq, row.StoppedBy = 1, "extension:swarm"
+			if err := saveMemberSnapshot(ctx, c.db, id, member.name, row); err != nil {
+				t.Fatal(err)
+			}
+			const settled = `SELECT COUNT(*) FROM members WHERE name='api' AND last_stop_seq=1
+				AND stopped_by IS NULLIF(?, '') AND pending_stop_after IS NULL AND pending_stop_role IS NULL`
+			if number(t, c.db, settled, tc.want) != 1 {
+				t.Fatalf("expected a settled stop with caller %q", tc.want)
+			}
+		})
+	}
 	t.Run("Should stop an adding member and report missing catalog entries [UT-032]", testStopAdding)
 	t.Run("Should list kept checkouts in the final result and feed [UT-032]", testFinishKeptWorktrees)
 	t.Run("Should journal retirement and retain the exact safe-removal refusal [UT-033]", testRetireWorktree)
@@ -911,12 +1003,25 @@ func testPanelStopCause(t *testing.T) {
 		activityWorking,
 	)
 	setReconcileCatalog(t, host, lead, api)
+	host.onRequest = func(method sdk.HostAPIMethod, _, _ any) (bool, error) {
+		if method == sdk.HostAPIMethodSessionsStop {
+			api.StopSeq++
+			api.State, api.Activity, api.StoppedBy = activityStopped, activityStopped, "extension:swarm"
+			setReconcileCatalog(t, host, lead, api)
+		}
+		return false, nil
+	}
 	operator := c
 	operator.caller, operator.subject, operator.invocation = sdk.ToolCaller{Kind: callerHuman}, "sess-lead", "stop"
 	var member contracts.PanelRow
 	cause := func(activity string) string {
 		t.Helper()
 		row := snapshot(id, "sess-api", roleMember, "api", activity)
+		row.StopSeq = api.StopSeq
+		if activity == activityWorking {
+			api.Activity, api.State = activityWorking, "active"
+			setReconcileCatalog(t, host, lead, api)
+		}
 		if err := saveMemberSnapshot(t.Context(), c.db, id, "api", row); err != nil {
 			t.Fatal(err)
 		}

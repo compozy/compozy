@@ -96,11 +96,11 @@ func runPacedHostRequest[T any](ctx context.Context, h pacedHost, request func()
 	for attempt := 0; attempt < policy.attempts; attempt++ {
 		if h.background {
 			if err := h.budget.background.wait(ctx, policy.backgroundInterval, policy.backgroundBurst); err != nil {
-				return value, err
+				return value, errors.Join(sdk.ErrCanceledBeforeDispatch, err)
 			}
 		}
 		if err := h.budget.all.wait(ctx, policy.interval, policy.burst); err != nil {
-			return value, err
+			return value, errors.Join(sdk.ErrCanceledBeforeDispatch, err)
 		}
 		value, err = request()
 		delay, retry := hostBackpressure(err)

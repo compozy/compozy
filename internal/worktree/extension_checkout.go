@@ -15,6 +15,9 @@ type guardedRemovalStore interface {
 	FenceGuardedRemoval(context.Context, string, string, string, time.Time) (bool, error)
 }
 
+// LandingWorktreePrefix distinguishes managed checkout IDs from session IDs in the durable removal fence.
+const LandingWorktreePrefix = "worktree:"
+
 type landingSessionReader interface {
 	LandingSessionWorktree(context.Context, string, string, string) (string, error)
 }
@@ -134,20 +137,31 @@ func (s *Service) verifyLandingRepository(ctx context.Context, source, target st
 }
 
 func (s *Service) landingCheckout(ctx context.Context, item Worktree, sessionID string) (string, error) {
-	reader, ok := s.sessions.(landingSessionReader)
-	if !ok {
-		return "", errors.New("landing session reader is unavailable")
-	}
-	id, err := reader.LandingSessionWorktree(ctx, item.WorkspaceID, item.ProfileID, sessionID)
-	if err != nil {
-		return "", err
+	id, direct := strings.CutPrefix(sessionID, LandingWorktreePrefix)
+	if direct {
+		if id == "" {
+			return "", ErrNotFound
+		}
+	} else {
+		reader, ok := s.sessions.(landingSessionReader)
+		if !ok {
+			return "", errors.New("landing session reader is unavailable")
+		}
+		var err error
+		id, err = reader.LandingSessionWorktree(ctx, item.WorkspaceID, item.ProfileID, sessionID)
+		if err != nil {
+			return "", err
+		}
 	}
 	if id != "" {
 		target, err := s.store.Get(ctx, item.WorkspaceID, id)
 		if err != nil {
 			return "", err
 		}
-		if target == nil || target.State != StateReady || target.ProfileID != item.ProfileID ||
+		if target == nil || target.ID != id || target.WorkspaceID != item.WorkspaceID ||
+			(direct && target.ExtensionOwner != "") ||
+			target.State != StateReady ||
+			target.ProfileID != item.ProfileID ||
 			filepath.Clean(target.Path) == filepath.Clean(item.Path) {
 			return "", errors.New("landing checkout is unavailable")
 		}

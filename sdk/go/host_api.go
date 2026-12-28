@@ -118,7 +118,7 @@ func NewHostAPI(transport Transport, isReady func() bool) *HostAPI {
 // Request calls a Host API method after readiness and sensitive-value checks.
 func (h *HostAPI) Request(ctx context.Context, method HostAPIMethod, params any, result any) error {
 	if ctx != nil && ctx.Err() != nil {
-		return ctx.Err()
+		return errors.Join(ErrCanceledBeforeDispatch, ctx.Err())
 	}
 	if h == nil || h.transport == nil {
 		return NewNotInitializedError()

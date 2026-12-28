@@ -1942,7 +1942,6 @@ describe("Heartbeat", () => {
           reads={[read]}
           readTools={[
             tool(read.tool, "Lint design artifact"),
-            tool("ext__spec_cycle__panel_read", "Read Spec Cycle panel"),
             tool("ext__vendor__panel_read", "Vendor panel"),
           ]}
           disabled={false}
@@ -1957,8 +1956,8 @@ describe("Heartbeat", () => {
       expect(onChange).not.toHaveBeenCalled();
       await user.click(select);
       expect(await screen.findByRole("option", { name: "Vendor panel" })).toBeVisible();
-      await user.click(screen.getByRole("option", { name: "Ler painel do Spec Cycle" }));
-      expect(onChange).toHaveBeenCalledWith([{ ...read, tool: "ext__spec_cycle__panel_read" }]);
+      await user.click(screen.getByRole("option", { name: "Vendor panel" }));
+      expect(onChange).toHaveBeenCalledWith([{ ...read, tool: "ext__vendor__panel_read" }]);
     });
 
     it("Should wait for the schedules and read one without a zone in the automation zone [IT-008]", async () => {

@@ -1,3 +1,13 @@
+## Spec delivery through Swarm (spec `spec-cycle-on-swarm`) — 2026-12-28
+
+- **Delivery.** The spec conductor leads one Swarm. Each ready slice has a separate checkout. Reviewers share integration. Git trailers identify integrated slices after interruption.
+- **Compatibility.** Remove the experimental Spec Cycle panel, `ext__spec_cycle__attach` and `ext__spec_cycle__panel_read` under SD-013. Keep overview rendering and generic session panels.
+- **User state.** Ignore a saved selection for the removed panel. Preserve sessions. A new Swarm lead can replace its own obsolete binding on first use.
+- **Isolation.** Swarm migration 25 adds an optional landing ID. Existing runs keep the lead checkout. Only a ready checkout in the same workspace and profile qualifies.
+- **Host API.** Extend `worktrees/get`, `sessions/children/create` and `worktrees/remove` and both SDKs. Landing grants no removal rights. The Go SDK marks cancellations before dispatch. No new native tool, hook or config key.
+- **Runtime.** Record the turn end during an escalated stop. Swarm migration 26 stores the pending caller until the host confirms the stop. If different roles can share one host stop, leave the caller unknown. Suppress duplicate notices for a stop sequence. Use a schema 26 binary for recovery after either migration.
+- **Web and docs.** Use the Swarm panel. Update both site locales, the official skill, extension instructions and the conductor, Swarm and child session scenarios.
+
 ## 1Password credential approval (spec `onepassword`) — 2026-12-26
 
 - **Behavior.** An agent asks for a password or a one-time code from 1Password. The operator approves on a confirmed phone, desktop app or

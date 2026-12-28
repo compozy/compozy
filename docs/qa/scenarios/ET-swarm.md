@@ -6,15 +6,28 @@ persona: Ada
 journey: J-extension-kit-lifecycle
 expected: An operator starts a swarm with a restricted lead, lands a member branch, and keeps a readable feed after finish. Stops, extension disable and daemon restart preserve the documented swarm state. The lead can restart a member with a fresh context, and the member keeps its name, working copy and files.
 entry_points: /swarm in a session transcript; Swarm in a session header; compozy tool invoke ext__swarm__status -o json; compozy extension disable and enable
-qa_status: untested
+qa_status: partial
 bug_ids:
 fix_status:
 retest_status:
 fix_commits:
-evidence:
-last_report:
+evidence: docs/qa/reports/2026-12-28-spec-cycle-on-swarm.md
+last_report: docs/qa/reports/2026-12-28-spec-cycle-on-swarm.md
 overlaps: ET-session-composer-skill-chip, ET-session-mention-queued-input, ET-web-extensions-manage
 ---
+
+## Integrate a spec and recover a stopped member
+
+1. Follow [the conductor journey](TA-spec-conductor-delivery.md) with a managed integration checkout. Confirm status retains its ID after recovery.
+2. Stop a member during a tool call. Verify one terminal event and a closed turn in Activity.
+3. Repeat with an interrupted restart and an archive refusal. Refresh status and verify the original operator or lead attribution.
+   Cancel a retry before dispatch. Verify that the first request keeps its caller.
+   If the lead and operator send overlapping requests, verify that Swarm does not guess the caller from a shared stop.
+   Repeat while the session is `stopping`. A retry from the same caller must preserve the original role.
+4. Interrupt the daemon. Resume the lead. Check that a single stopped session produces one notice across repeated catalog reads.
+5. Resume that member by mention. Check that the next distinct stop can produce a new notice.
+6. Interrupt another start after the lead receives its annotation. Remove the unused integration checkout. Confirm that a retry cannot open the Swarm.
+7. From the original lead, call `finish` with a summary and `outcome: "cancelled"`. Confirm that a new Swarm can start.
 
 ## Interrupted Antigravity setup
 

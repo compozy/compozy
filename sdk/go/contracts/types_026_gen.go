@@ -24,14 +24,15 @@ type SessionsAnnotatedListResult struct {
 }
 
 type SessionsChildCreateParams struct {
-	InvocationID  string                         `json:"invocation_id"`
-	Agent         string                         `json:"agent"`
-	Name          string                         `json:"name,omitempty"`
-	Runtime       *PromptRuntimeSelectionPayload `json:"runtime,omitempty"`
-	Worktree      *SessionChildWorktree          `json:"worktree,omitempty"`
-	WorktreeID    string                         `json:"worktree_id,omitempty"`
-	Annotation    SessionAnnotationPayload       `json:"annotation"`
-	GrantOwnTools bool                           `json:"grant_own_tools,omitempty"`
+	InvocationID      string                         `json:"invocation_id"`
+	Agent             string                         `json:"agent"`
+	Name              string                         `json:"name,omitempty"`
+	Runtime           *PromptRuntimeSelectionPayload `json:"runtime,omitempty"`
+	Worktree          *SessionChildWorktree          `json:"worktree,omitempty"`
+	LandingWorktreeID string                         `json:"landing_worktree_id,omitempty"`
+	WorktreeID        string                         `json:"worktree_id,omitempty"`
+	Annotation        SessionAnnotationPayload       `json:"annotation"`
+	GrantOwnTools     bool                           `json:"grant_own_tools,omitempty"`
 }
 
 type SessionsChildCreateResult struct {

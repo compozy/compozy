@@ -257,10 +257,9 @@ function listsAfterOpen(id: string) {
 }
 
 async function sidesLoaded() {
-  await waitFor(() => expect(mocks.fetchSessionSides).toHaveBeenCalled());
-  await act(async () => {
-    await Promise.resolve();
-  });
+  // The placeholder and the first empty list both have zero items.
+  await waitFor(() => expect(chat.panel.repliesSeeded).toBe(true));
+  expect(mocks.fetchSessionSides).toHaveBeenCalled();
 }
 
 const RUN_LOG = {

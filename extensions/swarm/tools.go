@@ -58,6 +58,7 @@ func registerCoreTools(ext *sdk.Extension, p *provider) error {
 		register(ext, p, "start",
 			"Start a swarm from your session, or return the open or paused swarm your session already leads.",
 			json.RawMessage(schemaObjectStart+`"required":["objective","request_id"],"properties":{`+
+				`"landing_worktree_id":{"type":"string","minLength":1,"description":"Managed integration checkout for direct members and merge checks. Defaults to the lead checkout."},`+
 				`"objective":{"type":"string"`+schemaMaxLength(maxObjectiveBytes)+`,"description":"Operator objective for the swarm, up to `+
 				`8,192 bytes. Preserve the operator's wording."},`+
 				`"title":{"type":"string","description":"Optional short swarm title for the UI, up to `+
@@ -99,9 +100,9 @@ func registerCoreTools(ext *sdk.Extension, p *provider) error {
 				`"group":{"type":"string","description":"Optional group name from ext__swarm__plan so `+
 				`@group wakes this member and groups it in the panel."},`+
 				`"workspace":{"type":"string","enum":["own","shared"],"description":"Working copy mode. `+
-				`Choose own for a separate Git working copy from the caller's current commit, which `+
+				`Choose own for a separate Git working copy from the landing commit, which `+
 				`retire removes only after its HEAD merges into the landing checkout. Choose shared to `+
-				`use the caller's checkout directly."},`+
+				`use the landing checkout directly. The caller checkout is the default."},`+
 				`"runtime":`+nullableRuntimeSchema("Optional runtime override for this member. Omit it or pass null "+
 				"to inherit the caller's effective runtime unless the operator asks for another or quota requires it. "+
 				"Pass an object, not a JSON string.")+`,`+
@@ -319,7 +320,9 @@ func registerResultTools(ext *sdk.Extension, p *provider) error {
 	return errors.Join(
 		register(ext, p, "finish",
 			"Close the swarm, retire remaining members, record the result, and leave the feed read-only. "+
-				"Give outcome, result, links, proof and left, so the operator sees what the swarm delivered.",
+				"Give outcome, result, links, proof and left, so the operator sees what the swarm delivered. "+
+				"The original lead can cancel an interrupted start with a landing worktree. "+
+				"Use outcome "+string(outcomeCancelled)+".",
 			json.RawMessage(schemaObjectStart+`"properties":{`+
 				operatorSwarmID+`,"summary":{"type":"string"`+schemaMaxLength(maxMessageBytes)+`,"description":"Final summary recorded in `+
 				`the feed and panel, up to 32,768 bytes. Required, unless the operator sets derive_outcome."},`+
@@ -339,7 +342,7 @@ func registerResultTools(ext *sdk.Extension, p *provider) error {
 				`"detail":{"type":"string","description":"Optional detail, up to 600 characters."}}}},`+
 				`"derive_outcome":{"type":"boolean","description":"Operator only. Write a standard summary and derive `+
 				`the outcome from the final task states. Do not combine it with outcome."}}}`),
-			false, finish),
+			false, p.finishOrCancelStart),
 		register(ext, p, "dismiss_need",
 			"Operator only. Dismiss one alert in an open or paused swarm. The request stays open.",
 			json.RawMessage(schemaObjectStart+`"required":["key","occurrence"],"properties":{`+

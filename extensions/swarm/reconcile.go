@@ -372,12 +372,16 @@ func saveMemberSnapshot(
 
 func memberInterrupted(row contracts.AnnotatedSessionSummary, previous, previousError string, seenStop int64) bool {
 	switch {
+	case row.StopSeq > seenStop && explicitStop(row.StoppedBy):
+		// The previous stop can first reach us while the next termination is in progress.
+		return true
+	case row.State == stateStopping:
+		return false
 	case row.Activity == activityFailed:
 		return previous != activityFailed || previousError != row.LastProviderError
-	case row.StopSeq > seenStop && explicitStop(row.StoppedBy):
-		return true
-	case row.Activity == activityStopped && row.StoppedBy != "extension:"+Name && row.StoppedBy != "daemon":
-		return previous != activityStopped || row.StopSeq > seenStop
+	case row.Activity == activityStopped && row.StoppedBy != "extension:"+Name && row.StoppedBy != callerDaemon:
+		// Activity can change while a daemon restores the same stopped session.
+		return row.StopSeq > seenStop || (row.StopSeq == 0 && previous != activityStopped)
 	default:
 		return false
 	}
@@ -386,13 +390,19 @@ func memberInterrupted(row contracts.AnnotatedSessionSummary, previous, previous
 func writeMemberSnapshot(
 	ctx context.Context, tx *sql.Tx, id, name string, row contracts.AnnotatedSessionSummary,
 ) error {
+	// Releasing an idle runtime advances the sequence while the session is still active.
+	completed := row.State == activityStopped
 	_, err := tx.ExecContext(
 		ctx,
 		`UPDATE members SET activity = ?, pending_questions = ?, pending_approvals = ?, pending_credentials = ?,
 		last_provider_error = NULLIF(?, ''), operator_stopped = operator_stopped OR (? > last_stop_seq AND ?),
 		attention_seen = ?, attention_acknowledged = ?,
 		last_stop_seq = ?, latest_turn_id = NULLIF(?, ''),
-		stopped_by = CASE WHEN ? THEN NULL ELSE stopped_by END WHERE swarm_id = ? AND name = ? AND session_id=?`,
+		stopped_by = CASE WHEN ? AND ? > pending_stop_after THEN pending_stop_role
+			WHEN ? OR ? > last_stop_seq THEN NULL ELSE stopped_by END,
+		pending_stop_role = CASE WHEN ? AND ? > pending_stop_after THEN NULL ELSE pending_stop_role END,
+		pending_stop_after = CASE WHEN ? AND ? > pending_stop_after THEN NULL ELSE pending_stop_after END
+		WHERE swarm_id = ? AND name = ? AND session_id = ?`,
 		activity(row),
 		row.Pending.Questions,
 		row.Pending.Approvals,
@@ -404,7 +414,9 @@ func writeMemberSnapshot(
 		row.AttentionAcknowledged,
 		row.StopSeq,
 		sessionTurnID(row),
-		row.Activity == activityWorking,
+		completed && row.StoppedBy == "extension:"+Name, row.StopSeq,
+		row.Activity == activityWorking, row.StopSeq,
+		completed, row.StopSeq, completed, row.StopSeq,
 		id, name, row.ID,
 	)
 	return err

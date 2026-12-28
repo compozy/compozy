@@ -9,6 +9,7 @@ import (
 )
 
 const (
+	callerDaemon   = "daemon"
 	callerHuman    = "human"
 	stopActorHuman = "human"
 )

@@ -1,6 +1,6 @@
 // Wire fixtures for the progress visualization kinds (`_uiux.md` S5): stage_track,
 // critical_path, budget_meter, dag, checks and run_transit, each with its required v1 fallback.
-// The data follows the approved spec-cycle prototype ("Billing export", running state).
+// The data follows the sample run ("Billing export", running state).
 
 import type { PanelBlock } from "../types";
 
@@ -186,7 +186,7 @@ export const DAG_BLOCK: PanelBlock = {
 };
 
 /**
- * The parts map as the spec-cycle tree sends it: the full scope in `title` and the face name in
+ * The parts map with short labels: the full scope in `title` and the face name in
  * `short_label`. The host shows the short name and keeps the full one for the tooltip and detail.
  */
 export const DAG_SHORT_LABEL_BLOCK: PanelBlock = {

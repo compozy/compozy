@@ -480,6 +480,8 @@ Reserve stdout for JSON-RPC. Send logs to stderr. The daemon records stray text 
 With the default stdio transport, the TypeScript SDK redirects console output to stderr when you call `start()`.
 Node diagnostic methods such as `console.timeStamp` remain available to React.
 Go `OnReady` starts after the SDK writes the initialize response. It can call the host immediately. Callback errors go to stderr.
+In Go, `errors.Is(err, sdk.ErrCanceledBeforeDispatch)` identifies cancellation before the SDK sent the request.
+A context error alone cannot tell you whether the host received it.
 
 Each message has a 10 MiB limit. An oversized result fails that call. For `sessions/events`, start with `forward: true`, `limit: 200`, and `offset: 0`.
 Set the next offset to the last sequence received. Reduce the limit for large events.
@@ -513,6 +515,11 @@ host validates explicit runtime selections before preparing a checkout. The chil
 session linked to the invocation's session by provenance.
 
 Omit both `worktree` and `worktree_id` to share the parent's checkout.
+
+Swarm can validate a managed integration checkout with `worktrees/get` and the active `landing_invocation_id`.
+It can pass `landing_worktree_id` to `sessions/children/create` alone for shared work or with `worktree.base` set to `caller_head` for an isolated copy.
+The host checks the workspace, profile, state and repository. This grants no ownership.
+For guarded removal, use `landed_in.session_id`. Only Swarm can use `landed_in.worktree_id`. The extension must own the source.
 
 To use an existing checkout, pass only `worktree_id` and give the new child a different annotation name.
 The checkout must be ready. The same ownership rules apply as for `worktrees/get`.

@@ -6205,6 +6205,7 @@ export interface SessionsChildCreateParams {
   name?: string;
   runtime?: PromptRuntimeSelectionPayload;
   worktree?: SessionChildWorktree;
+  landing_worktree_id?: string;
   worktree_id?: string;
   annotation: SessionAnnotationPayload;
   grant_own_tools?: boolean;
@@ -7753,6 +7754,7 @@ export interface WorktreePreRemovePayload {
 }
 
 export interface WorktreesGetParams {
+  landing_invocation_id?: string;
   workspace_id: string;
   worktree_id: string;
 }
@@ -7768,7 +7770,8 @@ export interface WorktreesGetResult {
 }
 
 export interface WorktreeLandedIn {
-  session_id: string;
+  session_id?: string;
+  worktree_id?: string;
 }
 
 export interface WorktreesRemoveParams {

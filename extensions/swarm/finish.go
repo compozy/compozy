@@ -2,7 +2,11 @@ package swarm
 
 import (
 	"context"
+	"database/sql"
 	"errors"
+	"fmt"
+
+	"github.com/compozy/compozy/sdk/go/contracts"
 )
 
 type finishResult struct {
@@ -10,6 +14,55 @@ type finishResult struct {
 	Outcome       runOutcome     `json:"outcome,omitempty"`
 	Retired       []string       `json:"retired"`
 	KeptWorktrees []keptWorktree `json:"kept_worktrees"`
+}
+
+// An interrupted start has no roster yet. Only its original lead can cancel the reservation.
+func (p *provider) finishOrCancelStart(ctx context.Context, c call, in finishInput) (finishResult, error) {
+	if c.db.readOnly || in.Outcome != outcomeCancelled || c.caller.Kind != callerSession || c.caller.SessionID == "" {
+		return finish(ctx, c, in)
+	}
+	if err := in.validate(false); err != nil {
+		return finishResult{}, err
+	}
+	lead := c.caller.SessionID
+	unlock, err := p.intents.lock(ctx, "start\x00"+c.workspace+"\x00"+lead)
+	if err != nil {
+		return finishResult{}, err
+	}
+	defer unlock()
+	var id string
+	var previous contracts.SessionAnnotationPayload
+	err = c.db.QueryRowContext(ctx, `SELECT s.id, COALESCE(s.expected_annotation_key, ''),
+		COALESCE(f.outcome, ''), COALESCE(f.open_left, 0) FROM swarms s
+		LEFT JOIN lead_facts f ON f.swarm_id = s.expected_annotation_key AND f.lead_session_id = s.lead_session_id
+		WHERE s.lead_session_id = ? AND s.state = 'starting' AND s.landing_worktree_id <> ''`, lead).
+		Scan(&id, &previous.Key, &previous.Outcome, &previous.Left)
+	if errors.Is(err, sql.ErrNoRows) {
+		return finish(ctx, c, in)
+	}
+	if err != nil {
+		return finishResult{}, fmt.Errorf("read pending start for %s: %w", lead, err)
+	}
+	if in.SwarmID != "" && in.SwarmID != id {
+		return finishResult{}, invalid("swarm_id", "select your pending swarm "+id)
+	}
+	change := contracts.SessionsAnnotateParams{InvocationID: c.invocation, ExpectKey: &id, Clear: previous.Key == ""}
+	if previous.Key != "" {
+		previous.Namespace, previous.Kind, previous.Name = Name, roleLead, roleLead
+		change.Annotation = &previous
+	}
+	// A conflict means the reservation never acquired the annotation or a prior attempt released it.
+	if _, err := c.host.AnnotateSession(ctx, change); err != nil {
+		if code, _ := hostError(err); code != "annotation_conflict" {
+			return finishResult{}, fmt.Errorf("release pending swarm %s: %w", id, err)
+		}
+	}
+	if _, err := c.db.ExecContext(ctx, "DELETE FROM swarms WHERE id = ? AND state = 'starting'", id); err != nil {
+		return finishResult{}, fmt.Errorf("cancel pending swarm %s: %w", id, err)
+	}
+	return finishResult{
+		State: stateFinished, Outcome: outcomeCancelled, Retired: []string{}, KeptWorktrees: []keptWorktree{},
+	}, nil
 }
 
 func finish(ctx context.Context, c call, in finishInput) (finishResult, error) {

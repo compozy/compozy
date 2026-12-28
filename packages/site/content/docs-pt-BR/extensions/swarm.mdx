@@ -9,6 +9,14 @@ Um membro pode usar uma cópia de trabalho separada a partir do commit atual do 
 
 No macOS com APFS e no Linux com btrfs ou XFS com reflink, uma cópia de trabalho separada compartilha com o checkout do chamador os blocos de disco dos arquivos inalterados. Nos outros sistemas, o Git grava um checkout completo. O membro sempre começa a partir do commit. As alterações sem commit e os arquivos não rastreados do chamador não são compartilhados. `du` continua contando o tamanho completo de cada cópia. Para desativar o compartilhamento ou verificar o método usado, consulte [Compartilhe arquivos inalterados com checkouts filhos](/docs/worktrees/configuration#share-unchanged-files-with-child-checkouts).
 
+Passe `landing_worktree_id` a `ext__swarm__start` para integrar o trabalho fora do checkout do líder.
+Escolha um worktree gerenciado no estado `ready`, no mesmo workspace e perfil, que não pertença a uma extensão.
+O resultado e o status identificam esse worktree mesmo após um reinício. Se o início for interrompido, repita `start` na mesma sessão líder. O host verifica o worktree salvo outra vez.
+Se não puder recuperar esse worktree, chame `ext__swarm__finish` na sessão líder original com `outcome: "cancelled"` e um resumo. Isso cancela a reserva. Você pode iniciar outro Swarm.
+Os membros diretos usam o commit atual dele em `own` e o checkout dele em `shared`.
+Ao retirar um membro, o Swarm verifica o merge nesse worktree. Os auxiliares continuam a usar o checkout do membro que os criou.
+Omita o campo para usar o checkout do líder.
+
 ## Acompanhe a transcrição
 
 Por exemplo, envie `/swarm Migrate the billing pages to the new table`. O líder pode planejar um grupo de tarefas, enviar instruções aos membros `invoices` e `receipts` e atribuir uma cópia de trabalho a cada um. A transcrição registra as chamadas das ferramentas e os resultados, incluindo ID da sessão, branch e número das instruções de cada membro.
@@ -263,16 +271,16 @@ O histórico dos swarms concluídos indica uso incompleto quando faltam datas de
 
 ## Recupere os dados após atualizar o Swarm
 
-Na primeira abertura para escrita, o Swarm atualiza cada banco de dados para o schema 24. Um binário que só aceita um schema mais antigo não consegue abrir o banco atualizado nem desfazer a migração.
+Na primeira abertura para escrita, o Swarm atualiza cada banco de dados para o schema 26. Um binário que só aceita um schema mais antigo não consegue abrir o banco atualizado nem desfazer a migração.
 
-Antes de atualizar, mantenha um binário compatível com o schema 24 disponível para recuperação. Um [backup completo do diretório de dados](/docs/operations/backup-and-restore#back-up-the-complete-home) inclui os bancos do Swarm nesse diretório. Os comandos de banco de dados por si só omitem esses bancos. Para copiá-los separadamente, siga estas etapas com o daemon desligado.
+Antes de atualizar, mantenha um binário compatível com o schema 26 disponível para recuperação. Um [backup completo do diretório de dados](/docs/operations/backup-and-restore#back-up-the-complete-home) inclui os bancos do Swarm nesse diretório. Os comandos de banco de dados por si só omitem esses bancos. Para copiá-los separadamente, siga estas etapas com o daemon desligado.
 
 1. Impeça reinicializações automáticas até concluir a cópia.
 2. Localize cada diretório `$COMPOZY_HOME/extension-data/swarm@ws-<workspace-id>@pf-<profile-id>/`.
 3. Copie cada diretório para o mesmo backup protegido dos bancos do daemon. Preserve o nome original.
 4. Verifique se a cópia inclui `swarm.db`, os arquivos `swarm.db-wal` e `swarm.db-shm` e o diretório `assets/`, caso existam.
 
-Se a atualização falhar após a migração, abra o banco atual com um binário compatível com o schema 24. Assim você preserva as mensagens posteriores e as ativações pendentes. O backup anterior não contém essas gravações. Antes de voltar a uma versão anterior do daemon, também [consulte os monitores de sessão ativos](/docs/sessions/monitors#before-a-downgrade).
+Se a atualização falhar após a migração, abra o banco atual com um binário compatível com o schema 26. Assim você preserva as mensagens posteriores e as ativações pendentes. O backup anterior não contém essas gravações. Antes de voltar a uma versão anterior do daemon, também [consulte os monitores de sessão ativos](/docs/sessions/monitors#before-a-downgrade).
 
 ## Recupere um banco do Swarm em modo somente leitura
 

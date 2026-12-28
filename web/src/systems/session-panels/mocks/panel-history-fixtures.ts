@@ -1,6 +1,6 @@
 // Wire fixtures for the history visualization kinds (`_uiux.md` S5): activity_log, lanes,
 // branch_graph, conflict_matrix and findings, each with its required v1 fallback. The data
-// follows the approved spec-cycle prototype ("Billing export", running state).
+// follows the sample run ("Billing export", running state).
 
 import type { PanelBlock } from "../types";
 

@@ -18,6 +18,14 @@ files are not shared. `du` still counts the full size of each working copy. To t
 check which method was used, see
 [Share unchanged files with child checkouts](/docs/worktrees/configuration#share-unchanged-files-with-child-checkouts).
 
+Pass `landing_worktree_id` to `ext__swarm__start` to integrate work outside the lead's checkout.
+Select a ready managed worktree in the same workspace and profile. Use one that no extension owns.
+The start result and status identify this worktree, including after a restart. If startup stops before completion, retry `start` from the same lead. The host checks the saved worktree again.
+If you cannot recover this worktree, call `ext__swarm__finish` from the original lead with `outcome: "cancelled"` and a summary. This releases the interrupted start. You can then start a new Swarm.
+Direct members use its current commit for `own` and its checkout for `shared`.
+Retirement checks the merge there. Helpers still use their parent's checkout.
+Omit the field to use the lead's checkout.
+
 ## Follow the transcript
 
 For example, send `/swarm Migrate the billing pages to the new table`. A lead
@@ -442,10 +450,10 @@ before the swarm's finish time.
 
 ## Recover after a Swarm upgrade
 
-Swarm upgrades each store to schema 24 the first time it opens that store for writing.
+Swarm upgrades each store to schema 26 the first time it opens that store for writing.
 A binary that supports only an older schema cannot open the upgraded store. It does not reverse the migration.
 
-Before the upgrade, keep a schema 24 binary available for recovery.
+Before the upgrade, keep a schema 26 binary available for recovery.
 A [complete home backup](/docs/operations/backup-and-restore#back-up-the-complete-home) includes Swarm stores under the home.
 The database commands alone omit these stores.
 To copy them separately, follow these steps while the daemon is offline.
@@ -455,7 +463,7 @@ To copy them separately, follow these steps while the daemon is offline.
 3. Copy each directory into the same protected backup as the daemon databases. Preserve its name.
 4. Verify the copy includes `swarm.db`, any `swarm.db-wal` and `swarm.db-shm` files, and the `assets/` directory if present.
 
-If the upgrade fails after migration, open the current store with a binary that supports schema 24.
+If the upgrade fails after migration, open the current store with a binary that supports schema 26.
 This preserves later messages and pending wakes. The earlier backup lacks those writes.
 Before a daemon downgrade, also [check active session monitors](/docs/sessions/monitors#before-a-downgrade).
 

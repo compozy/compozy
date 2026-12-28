@@ -134,7 +134,7 @@ func validateOverviewLinkDefinitions(
 	}
 }
 func validateOverviewIDs(lines []string, ids, sections map[string]bool, problems *OverviewValidationError) {
-	for _, id := range []string{"problem", "change", "scope", deliveryTab, "confirm"} {
+	for _, id := range []string{"problem", "change", "scope", overviewDelivery, "confirm"} {
 		if !sections[id] {
 			problems.add(1, "Missing required section: "+id)
 		}
@@ -207,3 +207,5 @@ var overviewYAMLLine = regexp.MustCompile(`line ([0-9]+):`)
 var overviewYAMLUnknown = regexp.MustCompile(`field (.+) not found in type .+`)
 
 var overviewReferenceDefinition = regexp.MustCompile(`^ {0,3}\[[^\]]+\]:`)
+
+const overviewDelivery = "delivery"

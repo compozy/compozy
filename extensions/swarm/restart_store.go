@@ -227,7 +227,8 @@ func switchRestart(ctx context.Context, db *swarmStore, r *restartIntent, baseli
 		err = tx.QueryRowContext(ctx, `UPDATE members SET session_id = ?, restarts = restarts+1,
 		brief_seq = ?, assignment_title = ?, runtime_json = (SELECT runtime_json FROM member_restarts WHERE id = ?),
 		assignment_state = 'open', done_summary_seq = NULL, read_seq = ?, events_cursor = 0, latest_turn_id = NULL,
-		last_stop_seq = 0, operator_stopped = 0, stopped_by = NULL, last_provider_error = NULL, activity = 'standing_by',
+		last_stop_seq = 0, operator_stopped = 0, stopped_by = NULL, pending_stop_role = NULL, pending_stop_after = NULL,
+		last_provider_error = NULL, activity = 'standing_by',
 		pending_questions = 0, pending_approvals = 0, pending_credentials = 0, attention_seen = 0, attention_acknowledged = 0,
 		usage_baseline_tokens = ?, usage_baseline_cost = ?, usage_baseline_currency = ?
 		WHERE swarm_id = ? AND name = ? AND session_id = ?

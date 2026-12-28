@@ -289,8 +289,8 @@ func stop(ctx context.Context, c call, in controlInput) (stopResult, error) {
 		return stopResult{}, errors.Join(settleErr, err)
 	}
 	fenceErr := withdrawBeforeStop(ctx, c, a.swarmID, false)
-	stopped, err := stopWorkingMembers(ctx, c, a.swarmID, members)
-	return stopped, errors.Join(settleErr, fenceErr, err, recordStopCaller(ctx, c.db, a, stopped.targets...))
+	stopped, err := stopWorkingMembers(ctx, c, a, members)
+	return stopped, errors.Join(settleErr, fenceErr, err, refreshStoppedMembers(ctx, c, a.swarmID, stopped.targets...))
 }
 
 func prepareSwarmStop(ctx context.Context, c call, id string) (members []lifecycleMember, settleErr, err error) {
@@ -321,20 +321,20 @@ func withdrawBeforeStop(ctx context.Context, c call, id string, finish bool) err
 	return err
 }
 
-func stopWorkingMembers(ctx context.Context, c call, id string, members []lifecycleMember) (stopResult, error) {
+func stopWorkingMembers(ctx context.Context, c call, a actor, members []lifecycleMember) (stopResult, error) {
 	result := stopResult{State: statePaused, Stopped: []string{}}
 	if len(members) == 0 {
 		return result, nil
 	}
 	lookup, cancel := controlPhase(ctx, c.db.limits().stopTimeout)
 	defer cancel()
-	catalog, err := annotatedSessions(lookup, c, id)
-	stopped, stopErr := stopCatalogMembers(ctx, c, result, members, catalog)
+	catalog, err := annotatedSessions(lookup, c, a.swarmID)
+	stopped, stopErr := stopCatalogMembers(ctx, c, a, result, members, catalog)
 	return stopped, errors.Join(err, stopErr)
 }
 
 // Without a catalog, each session gets a stop request. A stop must not depend on the session lookup.
-func stopCatalogMembers(ctx context.Context, c call, result stopResult, members []lifecycleMember,
+func stopCatalogMembers(ctx context.Context, c call, a actor, result stopResult, members []lifecycleMember,
 	catalog map[string]contracts.AnnotatedSessionSummary,
 ) (stopResult, error) {
 	var available []lifecycleMember
@@ -354,9 +354,9 @@ func stopCatalogMembers(ctx context.Context, c call, result stopResult, members 
 	var stopErr error
 	stopMember := func(ctx context.Context, m lifecycleMember) (stopMemberResult, error) {
 		if m.unsettled || catalog == nil {
-			return requestMemberStop(ctx, c, m, stopMemberResult{Name: m.name})
+			return requestAttributedStop(ctx, c, a, m, catalog[m.sessionID], stopMemberResult{Name: m.name})
 		}
-		return stopMemberSession(ctx, c, m, catalog[m.sessionID], true)
+		return stopMemberSession(ctx, c, a, m, catalog[m.sessionID], true)
 	}
 	for i, outcome := range stopMemberBatch(ctx, c.db.limits(), available, stopMember) {
 		stopErr = errors.Join(stopErr, outcome.err)
@@ -367,6 +367,7 @@ func stopCatalogMembers(ctx context.Context, c call, result stopResult, members 
 		// The host also accepts a stop of a stopped session, so the reply does not prove who stopped it.
 		if row, found := catalog[m.sessionID]; found && !row.Archived && row.State != activityStopped &&
 			row.State != stateStopping {
+			m.stopSeq = row.StopSeq
 			result.targets = append(result.targets, m)
 		}
 		if !slices.Contains(result.Stopped, m.name) {
@@ -437,22 +438,30 @@ func stopMember(ctx context.Context, c call, in memberInput) (stopMemberResult, 
 	catalog, err := annotatedSessions(lookup, c, a.swarmID)
 	if err != nil && settleErr != nil {
 		// The restart is not settled, so the stop of the present session must not depend on the session lookup.
-		result, stopErr := requestMemberStop(ctx, c, m, stopMemberResult{Name: m.name})
+		result, stopErr := requestAttributedStop(
+			ctx,
+			c,
+			a,
+			m,
+			contracts.AnnotatedSessionSummary{},
+			stopMemberResult{Name: m.name},
+		)
 		return result, errors.Join(settleErr, err, stopErr)
 	}
 	if err != nil {
 		return stopMemberResult{}, err
 	}
 	// An accepted prompt can still be queued on an idle session.
-	result, err := stopMemberSession(ctx, c, m, catalog[m.sessionID], accepted)
+	result, err := stopMemberSession(ctx, c, a, m, catalog[m.sessionID], accepted)
 	if err == nil && result.Stopped {
-		err = recordStopCaller(ctx, c.db, a, m)
+		m.stopSeq = catalog[m.sessionID].StopSeq
+		err = refreshStoppedMembers(ctx, c, a.swarmID, m)
 	}
 	return result, errors.Join(settleErr, err)
 }
 
 func stopMemberSession(
-	ctx context.Context, c call, m lifecycleMember, row contracts.AnnotatedSessionSummary, includeIdle bool,
+	ctx context.Context, c call, a actor, m lifecycleMember, row contracts.AnnotatedSessionSummary, includeIdle bool,
 ) (stopMemberResult, error) {
 	r := stopMemberResult{Name: m.name, Activity: firstNonempty(activity(row), activityStopped)}
 	working := row.Activity == activityWorking || (row.Turn != nil && row.Turn.State == turnStateRunning)
@@ -460,7 +469,7 @@ func stopMemberSession(
 	if row.Archived || row.State == "stopped" || (!working && (!includeIdle || !live)) {
 		return r, nil
 	}
-	return requestMemberStop(ctx, c, m, r)
+	return requestAttributedStop(ctx, c, a, m, row, r)
 }
 
 func requestMemberStop(ctx context.Context, c call, m lifecycleMember, r stopMemberResult) (stopMemberResult, error) {

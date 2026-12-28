@@ -321,7 +321,12 @@ func (m *Manager) startSessionStopTermination(
 			waitErr = proc.Wait()
 		}
 		reconcileObservedTerminalStop(session, requested, waitErr)
-		m.awaitDaemonShutdownTurnTerminal(ctx, promptDone)
+		if m.daemonShuttingDown() {
+			m.awaitStoppedTurnTerminal(ctx, promptDone)
+		} else if outcome.Escalated && cause == CauseUserRequested {
+			// RequestStop releases its lock context before the termination goroutine finishes.
+			m.awaitStoppedTurnTerminal(context.WithoutCancel(ctx), promptDone)
+		}
 		run.err = errors.Join(run.err, m.finalizeObservedStop(context.WithoutCancel(ctx), session, observed, waitErr))
 		if run.err == nil && session.Info().State == StateStopped {
 			session.drainSupervisionInspection()

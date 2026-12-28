@@ -65,6 +65,104 @@ func TestReconcileSwarm(t *testing.T) {
 		testMissingLead,
 	)
 	t.Run("Should let a post commit while reconciliation reads usage from the host", testReconcileHostDoesNotFencePost)
+	t.Run("Should preserve the caller across late work and notify once per crash", func(t *testing.T) {
+		t.Parallel()
+		_, c, id, host := reconciliationFixture(t)
+		addLiveReconcileMember(t, c, id)
+		ctx := t.Context()
+		member := snapshot(id, "sess-api", roleMember, "api", activityWorking)
+		save := func() {
+			t.Helper()
+			if err := saveMemberSnapshot(ctx, c.db, id, "api", member); err != nil {
+				t.Fatal(err)
+			}
+		}
+		save()
+		member.State, member.Activity = stateStopping, activityStopped
+		save()
+		member.State, member.Activity = "active", activityWorking
+		completed := member
+		completed.State, completed.Activity = activityStopped, activityStopped
+		completed.StoppedBy, completed.StopSeq = "extension:swarm", 2
+		setReconcileCatalog(t, host, member)
+		host.onRequest = func(method sdk.HostAPIMethod, _, _ any) (bool, error) {
+			if method == sdk.HostAPIMethodSessionsStop {
+				host.onList = func(contracts.SessionsListParams) (contracts.SessionsAnnotatedListResult, error) {
+					return contracts.SessionsAnnotatedListResult{}, errInterrupted
+				}
+				return true, nil
+			}
+			return false, nil
+		}
+		operator := c
+		operator.caller, operator.subject = sdk.ToolCaller{Kind: callerHuman}, "sess-lead"
+		result, err := stopMember(ctx, operator, memberInput{Name: "api"})
+		if !result.Stopped || !errors.Is(err, errInterrupted) {
+			t.Fatalf("stop with interrupted catalog = %+v, %v", result, err)
+		}
+		save()
+		// An idle release can advance the sequence before the requested stop completes.
+		member.Activity, member.StoppedBy, member.StopSeq = activityIdle, "daemon", 1
+		save()
+		if err := saveMemberSnapshot(ctx, c.db, id, "api", completed); err != nil {
+			t.Fatal(err)
+		}
+		save()
+		member = completed
+		save()
+		if number(t, c.db, "SELECT COUNT(*) FROM members WHERE name='api' AND stopped_by='operator'") != 1 {
+			t.Fatal("late work cleared the stop caller")
+		}
+		member.State, member.Activity = "active", activityWorking
+		save()
+		member.State = activityStopped
+		member.Activity, member.StoppedBy, member.StopSeq = activityStopped, "", 3
+		save()
+		member.Activity = activityIdle
+		save()
+		member.Activity = activityStopped
+		save()
+		if number(t, c.db, "SELECT COUNT(*) FROM messages WHERE text LIKE 'api is stopped.%'") != 1 {
+			t.Fatal("duplicate stop notice")
+		}
+		member.StopSeq++
+		save()
+		if number(t, c.db, "SELECT COUNT(*) FROM messages WHERE text LIKE 'api is stopped.%'") != 2 {
+			t.Fatal("missed a new stop")
+		}
+		member.State, member.Activity = "active", activityWorking
+		setReconcileCatalog(t, host, member)
+		member.State, member.Activity = activityStopped, activityStopped
+		member.StoppedBy = stopActorHuman
+		member.StopSeq++
+		host.onRequest = func(method sdk.HostAPIMethod, _, _ any) (bool, error) {
+			if method == sdk.HostAPIMethodSessionsStop {
+				setReconcileCatalog(t, host, member)
+				return true, nil
+			}
+			return false, nil
+		}
+		if _, err := stopMember(ctx, c, memberInput{Name: "api"}); err != nil {
+			t.Fatal(err)
+		}
+		save()
+		if number(
+			t,
+			c.db,
+			"SELECT COUNT(*) FROM members WHERE name='api' AND operator_stopped=1 AND stopped_by IS NULL",
+		) != 1 ||
+			number(t, c.db, "SELECT COUNT(*) FROM messages WHERE text='api was stopped by the operator.'") != 1 {
+			t.Fatal("a concurrent operator stop must latch and notify once")
+		}
+		member.State = stateStopping
+		save()
+		member.StopSeq++
+		save()
+		save()
+		if number(t, c.db, "SELECT COUNT(*) FROM messages WHERE text='api was stopped by the operator.'") != 2 {
+			t.Fatal("expected one notice for the unseen operator stop during the next termination")
+		}
+	})
 	t.Run("Should ignore an extension stop and retire externally archived members", testReconcileMember)
 	t.Run("Should recover or expire journal entries and repair orphan annotations", testReconcileJournal)
 	t.Run("Should remove only an orphan checkout with a distinct landing checkout", testReconcileOrphanCheckout)

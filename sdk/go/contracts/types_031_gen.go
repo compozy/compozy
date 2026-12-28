@@ -173,7 +173,8 @@ type WorktreeControlPatch struct {
 }
 
 type WorktreeLandedIn struct {
-	SessionID string `json:"session_id"`
+	SessionID  string `json:"session_id,omitempty"`
+	WorktreeID string `json:"worktree_id,omitempty"`
 }
 
 type WorktreeObservationPatch struct{}
@@ -228,6 +229,7 @@ type WorktreeRisk struct {
 }
 
 type WorktreesGetParams struct {
-	WorkspaceID string `json:"workspace_id"`
-	WorktreeID  string `json:"worktree_id"`
+	LandingInvocationID string `json:"landing_invocation_id,omitempty"`
+	WorkspaceID         string `json:"workspace_id"`
+	WorktreeID          string `json:"worktree_id"`
 }

@@ -17,11 +17,105 @@ import (
 	extensioncontract "github.com/compozy/compozy/internal/extension/contract"
 	"github.com/compozy/compozy/internal/session"
 	"github.com/compozy/compozy/internal/store"
+	toolspkg "github.com/compozy/compozy/internal/tools"
 	"github.com/compozy/compozy/internal/worktree"
 )
 
 func TestHostAPIIntegrationChildWorktreeProvisioning(t *testing.T) {
 	t.Parallel()
+
+	for _, scenario := range []string{"manual checkout", "another workspace", "another profile", "another extension"} {
+		t.Run("Should scope the integration checkout for "+scenario, func(t *testing.T) {
+			t.Parallel()
+			ctx := t.Context()
+			trees := &childHostTestTrees{}
+			env := newChildHostAPITestEnv(t, trees)
+			parent := childHostTestParent(t, env, store.DefaultProfileID)
+			lead, err := env.sessions.CreateAccepted(ctx, &session.CreateAcceptedOpts{Session: session.CreateOpts{
+				ProfileID: store.DefaultProfileID,
+				Workspace: env.workspaceID,
+				AgentName: "coder",
+				Type:      session.SessionTypeUser,
+				Lineage:   &store.SessionLineage{ParentSessionID: parent, Kind: store.LineageKindProvenance},
+			}})
+			if err != nil {
+				t.Fatal(err)
+			}
+			env.grant(
+				"swarm",
+				[]string{"sessions/children/create", "worktrees/get"},
+				[]string{"session.read", "session.write"},
+			)
+			invocation, finish, err := env.handler.BeginExtensionToolCall(
+				ctx,
+				GlobalInstanceKey("swarm"),
+				toolspkg.ExtensionToolCallRequest{SessionID: lead.ID},
+			)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer finish()
+			landing := trees.bindingCandidate(t, env, "landing "+scenario)
+			get := extensioncontract.WorktreesGetParams{
+				WorkspaceID:         env.workspaceID,
+				WorktreeID:          landing.ID,
+				LandingInvocationID: invocation,
+			}
+			_, err = callChildHost(t, env, ctx, "swarm", "worktrees/get", get)
+			if scenario != "manual checkout" {
+				assertChildHostCode(t, err, "worktree_not_found")
+				return
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			trees.git(
+				t,
+				"-C",
+				landing.Path,
+				"-c",
+				"user.name=Test",
+				"-c",
+				"user.email=test@example.com",
+				"-c",
+				"commit.gpgsign=false",
+				"commit",
+				"--allow-empty",
+				"-m",
+				"merge first slice",
+			)
+			head := trees.git(t, "-C", landing.Path, "rev-parse", "HEAD")
+			params := childHostWorktreeParams(t, env, lead.ID)
+			params.InvocationID, params.Annotation.Namespace, params.LandingWorktreeID = invocation, "swarm", landing.ID
+			create := func() extensioncontract.SessionsChildCreateResult {
+				t.Helper()
+				result, err := callChildHost(t, env, ctx, "swarm", "sessions/children/create", params)
+				if err != nil {
+					t.Fatal(err)
+				}
+				var receipt extensioncontract.SessionsChildCreateResult
+				decodeResult(t, result, &receipt)
+				return receipt
+			}
+			own := create()
+			if own.Worktree == nil || own.Worktree.BaseCommit != head ||
+				trees.git(t, "rev-parse", own.Worktree.Branch) != head ||
+				head == trees.git(t, "rev-parse", "HEAD") {
+				t.Fatalf("own checkout = %+v, want %s", own.Worktree, head)
+			}
+			params.Annotation.Name, params.Worktree = "review", nil
+			shared := create()
+			if shared.Worktree == nil || shared.Worktree.ID != landing.ID || shared.Worktree.Path != landing.Path {
+				t.Fatalf("shared checkout = %+v", shared.Worktree)
+			}
+			for sessionID, checkoutID := range map[string]string{own.SessionID: own.Worktree.ID, shared.SessionID: landing.ID} {
+				info, err := env.sessions.Status(ctx, sessionID)
+				if err != nil || info.WorktreeID != checkoutID {
+					t.Fatalf("session %s = %+v, %v, want worktree %s", sessionID, info, err, checkoutID)
+				}
+			}
+		})
+	}
 
 	t.Run("Should pin caller HEAD and adopt the same checkout on retry", func(t *testing.T) {
 		t.Parallel()
@@ -843,6 +937,10 @@ func (f *childHostTestTrees) bindingCandidate(t *testing.T, env *hostAPITestEnv,
 	ctx := t.Context()
 	opts := worktree.CreateOptions{
 		Name: "candidate", BaseRef: "HEAD", ProfileID: store.DefaultProfileID, ExtensionOwner: childTestExtension,
+	}
+	if strings.HasPrefix(scenario, "landing ") {
+		opts.ExtensionOwner = ""
+		scenario = strings.TrimPrefix(scenario, "landing ")
 	}
 	switch scenario {
 	case "another extension":
