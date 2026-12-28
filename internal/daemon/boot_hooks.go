@@ -169,15 +169,15 @@ func (s *bootState) triggerHookReconcile(
 	kind resources.ResourceKind,
 	reason resources.ReconcileReason,
 ) error {
-	_, revoking := ctx.Value(hookRevocationKey{}).(hookRevocation)
 	if s.resourceReconcile == nil {
+		_, revoking := ctx.Value(hookRevocationKey{}).(hookRevocation)
 		if revoking {
 			return errors.New("daemon: hook reconciliation is unavailable")
 		}
 		return nil
 	}
 	ticket, err := s.resourceReconcile.Trigger(ctx, kind, reason)
-	if err != nil || !revoking {
+	if err != nil {
 		return err
 	}
 	return s.resourceReconcile.WaitForIdle(ctx, ticket)
