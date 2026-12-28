@@ -265,7 +265,11 @@ agent = "profile-agent"
 		if pending, err := service.HasPendingConfigRestart(t.Context()); err != nil || !pending {
 			t.Fatalf("pending restart = %t, error = %v, want masked global edit to remain pending", pending, err)
 		}
-		desired, err := service.desiredStateForProfile(t.Context())
+		layer, err := resolver.ActiveProfileLayer(t.Context())
+		if err != nil {
+			t.Fatalf("ActiveProfileLayer() error = %v", err)
+		}
+		desired, err := service.desiredStateForProfile(t.Context(), layer)
 		if err != nil {
 			t.Fatalf("desiredStateForProfile() error = %v", err)
 		}
