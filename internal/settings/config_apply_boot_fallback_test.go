@@ -270,8 +270,9 @@ func TestProfileReadKeepsGlobalFallbackUntilInvalidLayerRecovers(t *testing.T) {
 		}
 
 		writeFile(t, profilePath, "[agents.overrides\n")
-		if _, err := service.Reload(t.Context()); err == nil {
-			t.Fatal("Reload() after recovered layer broke again error = nil, want the read failure")
+		_, err = service.Reload(t.Context())
+		if err == nil || !strings.Contains(err.Error(), "load profile config overlay") {
+			t.Fatalf("Reload() after recovered layer broke again error = %v, want the overlay read failure", err)
 		}
 	})
 }
