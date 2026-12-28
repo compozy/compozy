@@ -723,6 +723,65 @@ func TestStopSubagentSettlementFence(t *testing.T) {
 		}
 	})
 
+	t.Run("Should give queued descendants a fresh deadline and retry timed out admissions", func(t *testing.T) {
+		t.Parallel()
+		catalog := &sessionTreeCatalog{familyArchiveCatalog: &familyArchiveCatalog{
+			pagedRecordingSessionCatalog: &pagedRecordingSessionCatalog{recordingSessionCatalog: newRecordingSessionCatalog()},
+			members:                      map[string][]string{},
+		}}
+		var first, second string
+		var attempts atomic.Int32
+		entered, release := make(chan struct{}), make(chan struct{})
+		unblock := sync.OnceFunc(func() { close(release) })
+		defer unblock()
+		var firstDeadline time.Time
+		hooks := &spyHookDispatcher{dispatchSessionPreStopFn: func(
+			ctx context.Context, p hookspkg.SessionPreStopPayload,
+		) (hookspkg.SessionPreStopPayload, error) {
+			deadline, ok := ctx.Deadline()
+			if !ok {
+				t.Error("stop admission has no deadline")
+			}
+			if p.SessionID == first && attempts.Add(1) == 1 {
+				firstDeadline = deadline
+				close(entered)
+				select {
+				case <-release:
+					return p, context.DeadlineExceeded
+				case <-ctx.Done():
+					return p, ctx.Err()
+				}
+			}
+			if p.SessionID == second && !deadline.After(firstDeadline) {
+				t.Error("the second child inherited the first child's deadline")
+			}
+			return p, nil
+		}}
+		h := newHarness(t, WithSessionCatalog(catalog), WithHookSet(fullHookSet(hooks)))
+		h.manager.treeStopLimit = 1
+		parent, a, b := createSession(t, h), createSession(t, h), createSession(t, h)
+		first, second = a.ID, b.ID
+		catalog.setMembers(parent.ID, first, second)
+		ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+		defer cancel()
+		h.manager.RequestStopDescendants(ctx, h.workspaceID, parent.ID)
+		select {
+		case <-entered:
+		case <-ctx.Done():
+			t.Fatal("first admission did not start")
+		}
+		if b.currentState() != StateActive {
+			t.Fatal("second admission did not wait for the worker")
+		}
+		unblock()
+		if err := h.manager.WaitForPromptDrains(ctx); err != nil {
+			t.Fatal(err)
+		}
+		if attempts.Load() != 2 || a.currentState() != StateStopped || b.currentState() != StateStopped {
+			t.Fatalf("attempts = %d, states = %v, %v", attempts.Load(), a.currentState(), b.currentState())
+		}
+	})
+
 	t.Run("Should stop independent descendants only on explicit request and preserve the caller", func(t *testing.T) {
 		t.Parallel()
 		h := newReparentHarness(t)
