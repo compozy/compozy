@@ -10,13 +10,13 @@ func projectDeclarationOperations() []OperationSpec {
 		queryParam("profile", "Profile name", false),
 	}
 	id := pathParam("id", "Project declaration ID")
-	responses := func(body any) []ResponseSpec {
+	responses := func(body any, conflict string) []ResponseSpec {
 		return []ResponseSpec{
 			{Status: 200, Description: "OK", Body: body},
 			{Status: 400, Description: "Invalid declaration request", Body: contract.ErrorPayload{}},
 			{Status: 403, Description: specForbiddenDescription, Body: contract.ErrorPayload{}},
 			{Status: 404, Description: "Project or declaration not found", Body: contract.ErrorPayload{}},
-			{Status: 409, Description: "The declaration changed", Body: contract.ErrorPayload{}},
+			{Status: 409, Description: conflict, Body: contract.ErrorPayload{}},
 			{Status: 503, Description: "Settings are unavailable", Body: contract.ErrorPayload{}},
 			{Status: 500, Description: specInternalServerErrorDescription, Body: contract.ErrorPayload{}},
 		}
@@ -26,14 +26,17 @@ func projectDeclarationOperations() []OperationSpec {
 			Method: httpMethodGet, Path: path, AppAccess: AppAccessDenied,
 			OperationID: "listProjectDeclarations", Summary: "List project declarations and their approval states",
 			Tags: []string{specSettingsKey}, Transports: []Transport{TransportHTTP, TransportUDS},
-			Parameters: scope, Responses: responses(contract.ProjectDeclarationsResponse{}),
+			Parameters: scope, Responses: responses(contract.ProjectDeclarationsResponse{}, "The declaration changed"),
 		},
 		{
 			Method: httpMethodPut, Path: approval, AppAccess: AppAccessDenied,
 			OperationID: "approveProjectDeclaration", Summary: "Approve the reviewed version of a project declaration",
 			Tags: []string{specSettingsKey}, Transports: []Transport{TransportHTTP, TransportUDS},
 			Parameters: []ParameterSpec{id}, RequestBody: contract.ProjectDeclarationApprovalRequest{},
-			Responses: responses(contract.ProjectDeclarationResponse{}),
+			Responses: responses(
+				contract.ProjectDeclarationResponse{},
+				"The declaration changed, or CompozyOS saved the approval but could not confirm that the hook is active",
+			),
 		},
 		{
 			Method:      httpMethodDelete,
@@ -46,7 +49,7 @@ func projectDeclarationOperations() []OperationSpec {
 			Parameters: append(
 				[]ParameterSpec{id},
 				scope...),
-			Responses: responses(contract.ProjectDeclarationResponse{}),
+			Responses: responses(contract.ProjectDeclarationResponse{}, "The declaration changed"),
 		},
 	}
 }

@@ -1,5 +1,6 @@
 {
     "settings_forms_project_approval_failed": "O CompozyOS salvou a alteração, mas não conseguiu aprová-la. Revise a alteração em Aprovações do projeto.",
+    "settings_forms_project_hook_publication_failed": "O CompozyOS salvou a aprovação, mas não conseguiu confirmar que o hook está ativo.",
     "settings_forms_approval_immediate": "Você pode permitir uma alteração do projeto ou revogar a aprovação sem reiniciar o CompozyOS.",
     "settings_forms_project_approvals": "Aprovações do projeto · {project} · {profile}",
     "settings_forms_project_hooks": "Hooks do projeto · {project}",

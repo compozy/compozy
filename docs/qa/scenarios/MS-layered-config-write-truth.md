@@ -102,3 +102,4 @@ Set `http.enabled` to `true` and restart. Verify the configured HTTP port and th
 18. Set a stricter agent permission. Verify that the agent keeps the stricter level.
 19. Declare fallback commands and test environment references on agent and role routes. Confirm the waiting values remain active.
 20. Switch to Portuguese. Verify the single and plural notices, action names and the stale review message.
+21. Force hook publication to fail after CompozyOS saves the approval. Verify `project_hook_publication_failed` and the saved approval.

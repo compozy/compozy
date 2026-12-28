@@ -8,11 +8,20 @@ import { settingsKeys } from "../lib/query-keys";
 import { settingsRestartStore } from "../stores/settings-restart-store";
 import type { SettingsMutationResult } from "../types";
 
+export function projectApprovalWarning(code: string | undefined, locale: Locale) {
+  switch (code) {
+    case "project_declaration_approval_failed":
+      return m.settings_forms_project_approval_failed({}, { locale });
+    case "project_hook_publication_failed":
+      return m.settings_forms_project_hook_publication_failed({}, { locale });
+    default:
+      return undefined;
+  }
+}
+
 export function settingsWarnings(result: SettingsMutationResult | undefined, locale: Locale) {
-  return result?.warnings?.map((warning, index) =>
-    result.warning_codes?.[index] === "project_declaration_approval_failed"
-      ? m.settings_forms_project_approval_failed({}, { locale })
-      : warning
+  return result?.warnings?.map(
+    (warning, index) => projectApprovalWarning(result.warning_codes?.[index], locale) ?? warning
   );
 }
 

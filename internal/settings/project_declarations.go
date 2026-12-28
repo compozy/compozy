@@ -28,6 +28,11 @@ type projectResolver interface {
 }
 
 const projectDeclarationNotFound = "project_declaration_not_found"
+const projectHookPublicationFailedCode = "project_hook_publication_failed"
+const projectHookPublicationMessage = "CompozyOS saved the approval but could not confirm that the hook is active."
+
+// ErrProjectHookPublication indicates that the grant was saved before publication failed.
+var ErrProjectHookPublication = errors.New("project hook approval saved without confirmation of publication")
 
 type ProjectDeclarationError struct{ Code, Message string }
 
@@ -177,6 +182,12 @@ func (s *service) changeProjectDeclaration(
 			)
 			return ProjectDeclaration{}, conflictError(errors.New("the hook can still run. Revoke its approval again"))
 		}
+		if errors.Is(err, ErrProjectHookPublication) {
+			slog.WarnContext(ctx, "settings: cannot confirm hook publication", "declaration_id", item.ID, "error", err)
+			return ProjectDeclaration{}, &ProjectDeclarationError{
+				Code: projectHookPublicationFailedCode, Message: projectHookPublicationMessage,
+			}
+		}
 		return ProjectDeclaration{}, err
 	}
 	if loadErr != nil {
@@ -299,10 +310,13 @@ func (s *service) recordProjectConfigWrite(ctx context.Context, result *Mutation
 		)
 	}
 	if err != nil {
-		result.WarningCodes = append(make([]string, len(result.Warnings)), "project_declaration_approval_failed")
-		result.Warnings = append(
-			result.Warnings,
-			"CompozyOS saved the declaration but could not apply consent. Review it again.",
-		)
+		code := "project_declaration_approval_failed"
+		message := "CompozyOS saved the declaration but could not apply consent. Review it again."
+		if errors.Is(err, ErrProjectHookPublication) {
+			code, message = projectHookPublicationFailedCode, projectHookPublicationMessage
+			slog.WarnContext(ctx, "settings: cannot confirm hook publication", "declaration_id", item.ID, "error", err)
+		}
+		result.WarningCodes = append(make([]string, len(result.Warnings)), code)
+		result.Warnings = append(result.Warnings, message)
 	}
 }

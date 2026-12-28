@@ -8,6 +8,7 @@ import (
 
 	"github.com/compozy/compozy/internal/config"
 	"github.com/compozy/compozy/internal/hooks"
+	settingspkg "github.com/compozy/compozy/internal/settings"
 	"github.com/compozy/compozy/internal/skills"
 	"github.com/compozy/compozy/internal/store"
 	"github.com/compozy/compozy/internal/workspace"
@@ -124,7 +125,8 @@ func projectApprovalRecord(item config.ProjectDeclaration) store.ProjectApproval
 type hookConsentChangeKey struct{}
 
 type hookConsentChange struct {
-	revokedProfile, revokedKey string
+	profileID, workspaceID, key string
+	revoke                      bool
 }
 
 func projectHookKey(workspaceID, declarationID string) string {
@@ -132,8 +134,12 @@ func projectHookKey(workspaceID, declarationID string) string {
 }
 
 func (c hookConsentChange) revokes(decl hooks.HookDecl) bool {
-	return c.revokedKey != "" && c.revokedKey == decl.PlacementConsentKey() &&
-		(decl.PlacementProfileID() == "" || decl.PlacementProfileID() == c.revokedProfile)
+	return c.revoke && c.key == decl.PlacementConsentKey() &&
+		(decl.PlacementProfileID() == "" || decl.PlacementProfileID() == c.profileID)
+}
+
+func (c hookConsentChange) approvesWorkspace(id string) bool {
+	return !c.revoke && c.workspaceID != "" && c.workspaceID == id
 }
 
 func (s *bootState) SavedProjectDeclaration(
@@ -194,11 +200,9 @@ func (s *bootState) ChangeProjectConsent(
 		return nil
 	}
 	if isHook {
-		change := hookConsentChange{}
-		if revoke {
-			change = hookConsentChange{revokedProfile: profile, revokedKey: projectHookKey(id, item.ID)}
-		}
-		ctx = context.WithValue(ctx, hookConsentChangeKey{}, change)
+		ctx = context.WithValue(ctx, hookConsentChangeKey{}, hookConsentChange{
+			profileID: profile, workspaceID: id, key: projectHookKey(id, item.ID), revoke: revoke,
+		})
 	}
 	if err := s.hookBindings.Sync(ctx); err != nil {
 		if revoke && isHook {
@@ -209,6 +213,9 @@ func (s *bootState) ChangeProjectConsent(
 				id,
 				err,
 			)
+		}
+		if isHook {
+			return fmt.Errorf("%w: %w", settingspkg.ErrProjectHookPublication, err)
 		}
 		return fmt.Errorf(
 			"daemon: sync hooks for declaration %q profile %q workspace %q: %w",

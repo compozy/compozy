@@ -1056,8 +1056,8 @@ func TestProjectConsentUpgrade(t *testing.T) {
 		approve := func() error {
 			return state.ChangeProjectConsent(ctx, storepkg.DefaultProfileID, ws.ID, items[0], false)
 		}
-		if err := approve(); !errors.Is(err, applyErr) {
-			t.Fatalf("approve error = %v, want %v", err, applyErr)
+		if err := approve(); !errors.Is(err, settingspkg.ErrProjectHookPublication) || !errors.Is(err, applyErr) {
+			t.Fatalf("approve error = %v, want the publication warning and cause", err)
 		}
 		state.resourceReconcile = h.driver
 		if err := approve(); err != nil {

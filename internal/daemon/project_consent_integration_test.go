@@ -104,6 +104,14 @@ func TestRevokeProjectDeclaration(t *testing.T) {
 		if entries, err := h.hooks.Catalog(filter); err != nil || len(entries) != 2 {
 			t.Fatalf("published hooks = %v, %v", entries, err)
 		}
+		first := items[0]
+		state.resourceReconcile = &fakeResourceReconcileDriver{waitErr: errors.New("projection unavailable")}
+		_, err = service.ApproveProjectDeclaration(operator, ws.ID, "default", first.ID, first.Digest)
+		if failure, ok := errors.AsType[*settingspkg.ProjectDeclarationError](err); !ok ||
+			failure.Code != "project_hook_publication_failed" || !errors.Is(err, settingspkg.ErrConflict) {
+			t.Fatalf("approve error = %v, want the publication conflict", err)
+		}
+		state.resourceReconcile = h.driver
 		writeAgentSkillIntegrationFile(t, path, "[[hooks.declarations]\n")
 		if _, err := service.ListProjectDeclarations(
 			ctx,
@@ -113,7 +121,6 @@ func TestRevokeProjectDeclaration(t *testing.T) {
 			!strings.Contains(err.Error(), "config.toml") {
 			t.Fatalf("list error = %v, want a config.toml error", err)
 		}
-		first := items[0]
 		_, err = service.ApproveProjectDeclaration(operator, ws.ID, "default", first.ID, first.Digest)
 		if err == nil || !strings.Contains(err.Error(), "config.toml") {
 			t.Fatalf("approve error = %v, want a config.toml error", err)

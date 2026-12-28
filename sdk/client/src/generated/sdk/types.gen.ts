@@ -42465,7 +42465,7 @@ export type ApproveProjectDeclarationErrors = {
    */
   404: ErrorPayload;
   /**
-   * The declaration changed
+   * The declaration changed, or CompozyOS saved the approval but could not confirm that the hook is active
    */
   409: ErrorPayload;
   /**
