@@ -33,6 +33,20 @@ func (s *subagentService) OnChildSettled(ctx context.Context, child string) erro
 	return err
 }
 
+func (s *subagentService) requireStoppedChildResult(ctx context.Context, child string) error {
+	row, err := s.store.GetSubagentByChild(ctx, child)
+	if errors.Is(err, store.ErrSubagentNotFound) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	if store.IsSubagentStatusTerminal(row.Status) {
+		return nil
+	}
+	return ErrRecoveryPersistence
+}
+
 func (s *subagentService) onChildSettled(ctx context.Context, child string) (bool, error) {
 	// Deleting a child session settles it through the manager. That delete owns the
 	// row's removal, so it must not finalize the row or dispatch its settled hook.

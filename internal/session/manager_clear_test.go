@@ -403,6 +403,66 @@ func TestClearConversationAfterResume(t *testing.T) {
 // durable; concurrent stop cannot finalize the replacement before that commit.
 func TestClearConversationSerializesReplacementStop(t *testing.T) {
 	t.Parallel()
+	t.Run("Should stop the replacement when a stop arrives during the clear drain", func(t *testing.T) {
+		t.Parallel()
+		ctx := testutil.Context(t)
+		h := newHarness(t)
+		epochStore := newFakeTranscriptEpochStore()
+		h.manager = newManagerWithHarness(t, h, WithTranscriptEpochStore(epochStore))
+		active := createSession(t, h)
+		epochStarted, releaseEpoch := make(chan struct{}), make(chan struct{})
+		unblockEpoch := sync.OnceFunc(func() { close(releaseEpoch) })
+		defer unblockEpoch()
+		epochStore.beforeEnsure = func(ctx context.Context) error {
+			close(epochStarted)
+			select {
+			case <-releaseEpoch:
+				return nil
+			case <-ctx.Done():
+				return ctx.Err()
+			}
+		}
+		active.supervisionInspectMu.Lock()
+		unlock := sync.OnceFunc(active.supervisionInspectMu.Unlock)
+		defer unlock()
+		clearDone := make(chan error, 1)
+		go func() {
+			_, err := h.manager.ClearConversation(ctx, active.ID)
+			clearDone <- err
+		}()
+		testutil.Eventually(t, "clear waits for the stopped session to drain", 5*time.Second, func() bool {
+			h.manager.mu.RLock()
+			defer h.manager.mu.RUnlock()
+			return h.manager.sessions[active.ID] == nil && h.manager.finalizing[active.ID] == nil
+		})
+		stopDone := make(chan error, 1)
+		go func() { stopDone <- h.manager.StopWithCause(ctx, active.ID, CauseCompleted, "") }()
+		unlock()
+		select {
+		case <-epochStarted:
+		case err := <-clearDone:
+			t.Fatalf("clear finished before publishing the replacement epoch: %v", err)
+		case <-ctx.Done():
+			t.Fatal(ctx.Err())
+		}
+		select {
+		case err := <-stopDone:
+			t.Fatalf("concurrent stop completed before the clear committed: %v", err)
+		case <-time.After(testutil.Scaled(t, 100*time.Millisecond)):
+		}
+		unblockEpoch()
+		if err := <-clearDone; err != nil {
+			t.Fatal(err)
+		}
+		if err := <-stopDone; err != nil {
+			t.Fatal(err)
+		}
+		info, err := h.manager.StoredStatus(ctx, active.ID)
+		if err != nil || info.State != StateStopped || info.StopReason != store.StopCompleted {
+			t.Fatalf("replacement after concurrent stop = %+v, %v", info, err)
+		}
+	})
+
 	t.Run("Should serialize a replacement stop after committed clear epoch persistence", func(t *testing.T) {
 		t.Parallel()
 		h := newHarness(t)

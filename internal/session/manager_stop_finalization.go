@@ -126,9 +126,8 @@ func (m *Manager) finishStoppedFinalization(ctx context.Context, session *Sessio
 	m.markSearchPending(ctx, session.ID)
 	session.drainSupervisionInspection()
 	if childSettlement != nil {
-		settleCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), defaultLifecycleTimeout)
-		defer cancel()
-		settleErr := m.settleFinalizedChild(settleCtx, session, subagentService)
+		// Worktree observation and result persistence each own their timeout.
+		settleErr := m.settleFinalizedChild(context.WithoutCancel(ctx), session, subagentService)
 		m.finishStoppedChildSettlement(childSettlement, settleErr)
 		m.logSubagentError(settleErr)
 	}
@@ -143,11 +142,29 @@ func (m *Manager) settleFinalizedChild(ctx context.Context, session *Session, se
 	run := m.stopRuns[session.ID]
 	matches := run != nil && run.session == session
 	m.mu.RUnlock()
+	var settled bool
+	var err error
 	if matches {
-		return settleStoppedChild(ctx, run, nil, service, session.ID)
+		settled, err = settleStoppedChild(ctx, run, nil, service, session.ID)
+	} else {
+		settled, err = settleChildOnStop(ctx, service, session.ID)
 	}
-	_, err := settleChildOnStop(ctx, service, session.ID)
-	return err
+	if settled {
+		return err
+	}
+	reporter, ok := service.(*subagentService)
+	if !ok {
+		return err
+	}
+	if session.Info().StopReason == store.StopShutdown || reporter.childSettlementSuppressed(session.ID) {
+		m.logSubagentError(err)
+		return nil
+	}
+	if resultErr := reporter.requireStoppedChildResult(ctx, session.ID); resultErr != nil {
+		return errors.Join(err, resultErr)
+	}
+	m.logSubagentError(err)
+	return nil
 }
 
 // drainSupervisionInspection waits for any in-flight prompt or work-supervision

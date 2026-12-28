@@ -234,7 +234,7 @@ func (m *Manager) guardedStopWithCauseReceipt(
 		err = nil
 	}
 	if err == nil {
-		err = settleStoppedChild(ctx, run, previousRun, subagentService, id)
+		_, err = settleStoppedChild(ctx, run, previousRun, subagentService, id)
 	}
 	if cascade && run.cascadeCause(cause) == CauseUserRequested {
 		if sideErr := m.stopSideSessions(ctx, id, true); sideErr != nil {
@@ -249,24 +249,24 @@ func settleStoppedChild(
 	run, previousRun *sessionStopRun,
 	service SubagentService,
 	id string,
-) error {
+) (bool, error) {
 	if run.childSettled.Load() {
-		return nil
+		return true, nil
 	}
 	if service == nil {
 		if previousRun != run {
 			run.childSettled.Store(true)
 		}
-		return nil
+		return previousRun != run, nil
 	}
 	settled, err := settleChildOnStop(ctx, service, id)
 	if err != nil {
-		return err
+		return false, err
 	}
 	if settled {
 		run.childSettled.Store(true)
 	}
-	return nil
+	return settled, nil
 }
 
 func settleChildOnStop(ctx context.Context, service SubagentService, id string) (bool, error) {

@@ -42,7 +42,7 @@ func (m *Manager) prepareFatalPromptFailureEvent(
 	stopCtx, cancel := detachedPromptStopContext(ctx, m)
 	defer cancel()
 	stopCause := fatalPromptStopCause(event.Failure)
-	if err := m.waitForConversationFinalization(stopCtx, session.ID); err != nil {
+	if err := m.waitForConversationBarrier(stopCtx, session.ID, true); err != nil {
 		m.logFatalPromptBarrierFailure(session, event.Failure.Kind, err)
 		return false
 	}

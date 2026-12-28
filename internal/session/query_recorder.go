@@ -275,7 +275,7 @@ func (m *Manager) resolveRecorderOpenTarget(
 	if target == "" {
 		return recorderOpenTarget{}, errors.New("session: session id is required")
 	}
-	if err := m.waitForConversationFinalization(ctx, target); err != nil {
+	if err := m.waitForConversationBarrier(ctx, target, !allowReadOnlyFallback); err != nil {
 		return recorderOpenTarget{}, err
 	}
 
