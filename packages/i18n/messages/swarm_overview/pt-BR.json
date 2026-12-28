@@ -168,5 +168,8 @@
     "swarm_overview_tab_overview": "Visão geral",
     "swarm_overview_tab_activity": "Atividade",
     "swarm_overview_tab_messages": "Conversa",
-    "swarm_overview_tab_members": "Equipe"
+    "swarm_overview_tab_members": "Equipe",
+    "swarm_overview_credentials_one": "{count} pedido de credencial",
+    "swarm_overview_credentials_other": "{count} pedidos de credenciais",
+    "swarm_overview_mark_seen": "Marcar todas como vistas"
 }
