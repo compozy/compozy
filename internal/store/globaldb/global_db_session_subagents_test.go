@@ -2365,10 +2365,11 @@ func TestSubagentFailureAttention(t *testing.T) {
 		if _, _, err := db.FinalizeSubagent(
 			ctx,
 			store.SubagentFinalize{
-				ID:        "failed",
-				Status:    store.SubagentStatusFailed,
-				Error:     new("failure"),
-				SettledAt: at,
+				ID:            "failed",
+				Status:        store.SubagentStatusFailed,
+				Error:         new("failure"),
+				ChildActivity: store.SubagentChildActivityStopped,
+				SettledAt:     at,
 			},
 		); err != nil {
 			t.Fatal(err)

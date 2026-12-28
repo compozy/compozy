@@ -374,6 +374,8 @@ func TestScanSessionInfoHandlesNullStopReason(t *testing.T) {
 			0,
 			0,
 			0,
+			0,
+			0,
 			NULL,
 			NULL,
 			'',
