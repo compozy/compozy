@@ -118,7 +118,11 @@ func (m *Manager) prepareRecoveredStopRun(
 		m.replayRecoveredStopSettlement(operationCtx, run, &meta, settlement, unlock)
 		return
 	}
-	if err := m.commitRecoveredStop(operationCtx, run, &meta); err != nil {
+	err = m.dispatchRecoveredPreStop(operationCtx, &meta, run.guard)
+	if err == nil {
+		err = m.commitRecoveredStop(operationCtx, run, &meta)
+	}
+	if err != nil {
 		unlock()
 		m.failRecoveredStopPreparation(run, err)
 		return

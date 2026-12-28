@@ -267,6 +267,8 @@ type stopResult struct {
 	Stopped  []string `json:"stopped"`
 	Warnings []string `json:"warnings,omitempty"`
 	ReadOnly bool     `json:"read_only,omitempty"`
+	// targets are the sessions that this call stopped, not sessions that had already stopped.
+	targets []lifecycleMember
 }
 
 func stop(ctx context.Context, c call, in controlInput) (stopResult, error) {
@@ -288,7 +290,7 @@ func stop(ctx context.Context, c call, in controlInput) (stopResult, error) {
 	}
 	fenceErr := withdrawBeforeStop(ctx, c, a.swarmID, false)
 	stopped, err := stopWorkingMembers(ctx, c, a.swarmID, members)
-	return stopped, errors.Join(settleErr, fenceErr, err, recordStopCaller(ctx, c.db, a, stopped.Stopped...))
+	return stopped, errors.Join(settleErr, fenceErr, err, recordStopCaller(ctx, c.db, a, stopped.targets...))
 }
 
 func prepareSwarmStop(ctx context.Context, c call, id string) (members []lifecycleMember, settleErr, err error) {
@@ -327,13 +329,11 @@ func stopWorkingMembers(ctx context.Context, c call, id string, members []lifecy
 	lookup, cancel := controlPhase(ctx, c.db.limits().stopTimeout)
 	defer cancel()
 	catalog, err := annotatedSessions(lookup, c, id)
-	if err != nil {
-		members = slices.DeleteFunc(members, func(m lifecycleMember) bool { return !m.unsettled })
-	}
 	stopped, stopErr := stopCatalogMembers(ctx, c, result, members, catalog)
 	return stopped, errors.Join(err, stopErr)
 }
 
+// Without a catalog, each session gets a stop request. A stop must not depend on the session lookup.
 func stopCatalogMembers(ctx context.Context, c call, result stopResult, members []lifecycleMember,
 	catalog map[string]contracts.AnnotatedSessionSummary,
 ) (stopResult, error) {
@@ -342,7 +342,7 @@ func stopCatalogMembers(ctx context.Context, c call, result stopResult, members 
 		if m.sessionID == "" {
 			continue
 		}
-		if _, found := catalog[m.sessionID]; !found && !m.unsettled {
+		if _, found := catalog[m.sessionID]; catalog != nil && !found && !m.unsettled {
 			result.Warnings = append(
 				result.Warnings,
 				fmt.Sprintf("Could not find %s in the swarm session catalog.", m.name),
@@ -353,15 +353,23 @@ func stopCatalogMembers(ctx context.Context, c call, result stopResult, members 
 	}
 	var stopErr error
 	stopMember := func(ctx context.Context, m lifecycleMember) (stopMemberResult, error) {
-		if m.unsettled {
+		if m.unsettled || catalog == nil {
 			return requestMemberStop(ctx, c, m, stopMemberResult{Name: m.name})
 		}
 		return stopMemberSession(ctx, c, m, catalog[m.sessionID], true)
 	}
-	for _, outcome := range stopMemberBatch(ctx, c.db.limits(), available, stopMember) {
+	for i, outcome := range stopMemberBatch(ctx, c.db.limits(), available, stopMember) {
 		stopErr = errors.Join(stopErr, outcome.err)
-		if outcome.value.Stopped && !slices.Contains(result.Stopped, outcome.value.Name) {
-			result.Stopped = append(result.Stopped, outcome.value.Name)
+		if !outcome.value.Stopped {
+			continue
+		}
+		m := available[i]
+		// The host also accepts a stop of a stopped session. Only the catalog proves that the session was live.
+		if m.activity != activityStopped || (!m.unsettled && catalog != nil) {
+			result.targets = append(result.targets, m)
+		}
+		if !slices.Contains(result.Stopped, m.name) {
+			result.Stopped = append(result.Stopped, m.name)
 		}
 	}
 	return result, stopErr
@@ -433,7 +441,7 @@ func stopMember(ctx context.Context, c call, in memberInput) (stopMemberResult, 
 	// An accepted prompt can still be queued on an idle session.
 	result, err := stopMemberSession(ctx, c, m, catalog[m.sessionID], accepted)
 	if err == nil && result.Stopped {
-		err = recordStopCaller(ctx, c.db, a, result.Name)
+		err = recordStopCaller(ctx, c.db, a, m)
 	}
 	return result, err
 }

@@ -1671,16 +1671,34 @@ func TestManagerPromptAdmissionReplay(t *testing.T) {
 			if err != nil || !replay.Replayed || replay.Events != nil || replay.NewTurnID != first.NewTurnID {
 				t.Fatalf("retry = %+v, %v, want replay of turn %s", replay, err, first.NewTurnID)
 			}
-			if starts, turns := len(
-				h.driver.startCalls,
-			), len(
-				managerPromptCalls(h.harness),
-			); starts != 1 ||
-				turns != 1 {
+			starts, turns := len(h.driver.startCalls), len(managerPromptCalls(h.harness))
+			if starts != 1 || turns != 1 {
 				t.Fatalf("ACP starts = %d, turns = %d, want one each", starts, turns)
 			}
 		})
 	}
+
+	t.Run("Should not reopen a session that stopped after the prompt read it as accepted", func(t *testing.T) {
+		t.Parallel()
+		ctx := t.Context()
+		h, active := restartAfterAcceptance(t)
+		if !h.manager.awaitsRestoreAfterCrash(ctx, active.ID) {
+			t.Fatal("the accepted session does not await a restore")
+		}
+		if err := h.manager.Stop(ctx, active.ID); err != nil {
+			t.Fatal(err)
+		}
+		_, err := h.manager.restoreAcceptedPromptSession(ctx, active.ID, false)
+		if !errors.Is(err, ErrSessionNotActive) {
+			t.Fatalf("restore after a stop = %v, want ErrSessionNotActive", err)
+		}
+		if starts, turns := len(h.driver.startCalls), len(managerPromptCalls(h.harness)); starts != 0 || turns != 0 {
+			t.Fatalf("ACP starts = %d, turns = %d, want none", starts, turns)
+		}
+		if meta := readMeta(t, active.MetaPath()); meta.State != string(StateStopped) {
+			t.Fatalf("state = %s, want stopped", meta.State)
+		}
+	})
 
 	// Invariant: a retry uses admission defaults after the runtime selection changes and after replacement.
 	// Owner: daemon prompt admission. Suite: TestManagerPromptAdmissionReplay.

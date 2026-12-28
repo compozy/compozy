@@ -8895,7 +8895,8 @@ Final entry for the whole spec. Slice IDs name the owner of each surface. The sp
   unfinished restart first.
 - **Sessions after a crash.** A session that the daemon accepted but that got no prompt stays active when the daemon ends without a clean stop.
   The next prompt now starts it, and an explicit stop by an agent, an extension or an automation settles it. Both calls returned
-  `session_not_active` before, and only an operator stop worked. A stop by the daemon keeps the refusal. The boot, the schema, the DTOs and the
+  `session_not_active` before, and only an operator stop worked. A stop by the daemon keeps the refusal. The hook
+  `session.pre_stop` runs before each accepted stop and can refuse it, as for a live session. The boot, the schema, the DTOs and the
   error codes do not change. Swarm needs this to send the first message, or to archive a canceled new session, after a crash.
 - **User state (L-040).** Swarm migration `00024` is additive: the column `members.restarts`, the table `member_restarts` and the view
   `member_sessions`. No row changes. An older binary refuses the upgraded Swarm store, as after each Swarm migration.
@@ -8904,7 +8905,7 @@ Final entry for the whole spec. Slice IDs name the owner of each surface. The sp
   SDKs carry the field. The minimum version of the bundled Swarm manifest does not change, because Swarm ships inside the daemon.
 - **Spec Cycle panel.** `ext__spec_cycle__attach` now opens the panel on a real host. The conductor annotation has the kind `lead`, so the host
   sends the early-stop alert. No session can have the old kind, because no attach succeeded before. A session in a worktree can attach.
-- **Hooks, permissions and config.** No change. The time limit and the limit of 20 restarts are constants.
+- **Hooks, permissions and config.** No new hook, permission or key. `session.pre_stop` also runs for a stop after a crash. The time limit and the limit of 20 restarts are constants.
 - **Workspace isolation.** Each call keeps the workspace and profile of its caller. An ID of another extension, workspace or profile, and a manual
   checkout, return `worktree_not_found`. The restart never creates, moves, cleans or removes a checkout.
 - **Usage.** The tokens and turns of all sessions of a member count in the member, the swarm and the spend limit.

@@ -1075,6 +1075,16 @@ func TestStopRequiresVerifiedProcessExit(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			h, active := restartAfterAcceptance(t)
+			preStops := 0
+			h.manager.hooks = fullHookSet(&spyHookDispatcher{
+				dispatchSessionPreStopFn: func(
+					_ context.Context, payload hookspkg.SessionPreStopPayload,
+				) (hookspkg.SessionPreStopPayload, error) {
+					preStops++
+					payload.SessionName = "Renamed by hook"
+					return payload, nil
+				},
+			})
 			ctx := t.Context()
 			if tc.ctx != nil {
 				ctx = tc.ctx(ctx)
@@ -1085,6 +1095,9 @@ func TestStopRequiresVerifiedProcessExit(t *testing.T) {
 			meta := readMeta(t, active.MetaPath())
 			if meta.State != string(StateStopped) || meta.StopActor != tc.actor || meta.StopSeq != 1 {
 				t.Fatalf("state = %s, actor = %q, sequence = %d", meta.State, meta.StopActor, meta.StopSeq)
+			}
+			if preStops != 1 || meta.Name != "Renamed by hook" {
+				t.Fatalf("pre-stop dispatches = %d, name = %q", preStops, meta.Name)
 			}
 			_, err := h.manager.SendPrompt(t.Context(), active.ID, SendPromptOpts{
 				Message: "Respect the recorded stop", RefuseIfStoppedBy: []string{tc.actor},
@@ -1099,6 +1112,26 @@ func TestStopRequiresVerifiedProcessExit(t *testing.T) {
 			}
 		})
 	}
+	t.Run("Should keep a recovered logical session active when session.pre_stop refuses the stop", func(t *testing.T) {
+		t.Parallel()
+		h, active := restartAfterAcceptance(t)
+		refused := errors.New("stop refused by the hook")
+		h.manager.hooks = fullHookSet(&spyHookDispatcher{
+			dispatchSessionPreStopFn: func(
+				_ context.Context, payload hookspkg.SessionPreStopPayload,
+			) (hookspkg.SessionPreStopPayload, error) {
+				return payload, refused
+			},
+		})
+		defer func() { h.manager.hooks = HookSet{} }()
+		ctx := WithExtensionStopActor(t.Context(), "swarm")
+		if err := h.manager.StopWithCause(ctx, active.ID, CauseUserRequested, ""); !errors.Is(err, refused) {
+			t.Fatalf("StopWithCause() = %v, want the hook error", err)
+		}
+		if meta := readMeta(t, active.MetaPath()); meta.State != string(StateActive) || meta.StopSeq != 0 {
+			t.Fatalf("state = %s, sequence = %d", meta.State, meta.StopSeq)
+		}
+	})
 	t.Run("Should keep a recovered logical session active on daemon stops", func(t *testing.T) {
 		t.Parallel()
 		h, active := restartAfterAcceptance(t)

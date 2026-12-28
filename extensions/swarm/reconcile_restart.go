@@ -90,7 +90,9 @@ func includeRestartSessions(
 	ctx context.Context, db *swarmStore, id string, members []lifecycleMember,
 ) (targets []lifecycleMember, err error) {
 	rows, err := db.QueryContext(ctx, `SELECT member_name, state = 'running',
-		CASE WHEN state = 'running' THEN previous_session_id ELSE '' END, COALESCE(session_id,'')
+		CASE WHEN state = 'running' THEN previous_session_id ELSE '' END, COALESCE(session_id,''),
+		COALESCE((SELECT m.activity FROM members m WHERE m.swarm_id = member_restarts.swarm_id
+			AND m.name = member_restarts.member_name), '')
 		FROM member_restarts WHERE swarm_id = ? AND (state = 'running' OR (state = 'failed' AND child_archived = 0))
 		ORDER BY id`, id)
 	if err != nil {
@@ -100,16 +102,18 @@ func includeRestartSessions(
 	running := make(map[string]bool)
 	seen := make(map[string]bool)
 	for rows.Next() {
-		var name, previous, next string
+		var name, previous, next, activity string
 		var unfinished bool
-		if err := rows.Scan(&name, &unfinished, &previous, &next); err != nil {
+		if err := rows.Scan(&name, &unfinished, &previous, &next, &activity); err != nil {
 			return nil, err
 		}
 		running[name] = running[name] || unfinished
 		for _, session := range []string{previous, next} {
 			if session != "" && !seen[session] {
 				seen[session] = true
-				targets = append(targets, lifecycleMember{name: name, sessionID: session, unsettled: true})
+				targets = append(targets, lifecycleMember{
+					name: name, sessionID: session, activity: activity, unsettled: true,
+				})
 			}
 		}
 	}

@@ -1933,20 +1933,67 @@ func testCanceledChildWarning(t *testing.T) {
 	}
 }
 
+func testCanceledChildStopCause(t *testing.T) {
+	t.Parallel()
+	for _, readable := range []bool{true, false} {
+		t.Run(fmt.Sprintf("Should keep the cause with a readable catalog %t", readable), func(t *testing.T) {
+			t.Parallel()
+			_, c, h, in, _ := interruptedRestart(t, restartCreated, true)
+			applySQL(t, c.db, "UPDATE members SET activity='stopped', stopped_by='lead' WHERE name='stream'")
+			h.sessionActivities = map[string]string{
+				"sess-stream": activityStopped, "sess-stream#1": activityWorking,
+			}
+			if !readable {
+				h.onList = func(contracts.SessionsListParams) (contracts.SessionsAnnotatedListResult, error) {
+					return contracts.SessionsAnnotatedListResult{}, errInterrupted
+				}
+			}
+			request := h.onRequest
+			h.onRequest = func(method sdk.HostAPIMethod, args, out any) (bool, error) {
+				if method == sdk.HostAPIMethodSessionsArchive {
+					return true, errInterrupted
+				}
+				return request(method, args, out)
+			}
+			c.caller, c.subject, c.invocation = sdk.ToolCaller{Kind: callerHuman}, "sess-lead", "stop"
+			result, err := stop(t.Context(), c, controlInput{SwarmID: h.creates[0].Annotation.Key})
+			if !errors.Is(err, errInterrupted) || !slices.Equal(result.Stopped, []string{in.Name}) {
+				t.Fatalf("stop = %+v, %v", result, err)
+			}
+			if number(t, c.db, "SELECT COUNT(*) FROM members WHERE name='stream' AND stopped_by='lead'") != 1 {
+				t.Fatal("the stop of the canceled child replaced who stopped the member")
+			}
+		})
+	}
+}
+
 func testRestartArchiveRetry(t *testing.T) {
 	t.Parallel()
 	t.Run("Should keep a canceled child cleanup warning", testCanceledChildWarning)
-	for _, op := range []string{"finish", "retire", "stop", "sweep"} {
+	t.Run("Should keep who stopped a member when only its canceled child stops", testCanceledChildStopCause)
+	const blindStop = "stop without a catalog"
+	for _, op := range []string{"finish", "retire", "stop", blindStop, "sweep"} {
 		t.Run("Should retry the lost child archive after a failed "+op, func(t *testing.T) {
 			t.Parallel()
 			p, c, h, _, now := interruptedRestart(t, 1, true)
 			h.sessionActivities = map[string]string{"sess-stream#1": activityWorking}
-			if op == "stop" {
+			if op == "stop" || op == blindStop {
 				h.sessionActivities["sess-stream"] = activityWorking
 			}
 			request := h.onRequest
 			var stopped []string
 			attempts := 0
+			errCatalog := errors.New("session catalog unavailable")
+			if op == blindStop {
+				list, failed := h.onList, false
+				h.onList = func(q contracts.SessionsListParams) (contracts.SessionsAnnotatedListResult, error) {
+					if attempts == 1 && !failed {
+						failed = true
+						return contracts.SessionsAnnotatedListResult{}, errCatalog
+					}
+					return list(q)
+				}
+			}
 			h.onRequest = func(method sdk.HostAPIMethod, args, out any) (bool, error) {
 				if method == sdk.HostAPIMethodSessionsStop {
 					stopped = append(stopped, lifecycleTargetID(t, args))
@@ -1967,7 +2014,7 @@ func testRestartArchiveRetry(t *testing.T) {
 			}
 			run := func() error {
 				switch op {
-				case "stop":
+				case "stop", blindStop:
 					_, err := stop(t.Context(), c, controlInput{})
 					return err
 				case "finish":
@@ -1980,14 +2027,14 @@ func testRestartArchiveRetry(t *testing.T) {
 					return p.reconcileWorkspace(t.Context(), c.workspace, h, now.Add(2*time.Minute))
 				}
 			}
-			if err := run(); !errors.Is(err, errInterrupted) ||
+			if err := run(); !errors.Is(err, errInterrupted) || errors.Is(err, errCatalog) != (op == blindStop) ||
 				number(t, c.db, "SELECT child_archived FROM member_restarts") != 0 {
 				t.Fatalf("archive error = %v", err)
 			}
-			if op == "stop" {
+			if op == "stop" || op == blindStop {
 				assertReconcileState(t, c.db, h.creates[0].Annotation.Key, statePaused)
 			}
-			if (op == "stop" || op == "finish") &&
+			if (op == "stop" || op == blindStop || op == "finish") &&
 				(!slices.Contains(stopped, "sess-stream") || !slices.Contains(stopped, "sess-stream#1")) {
 				t.Fatalf("stopped = %v, want the member and its canceled replacement", stopped)
 			}

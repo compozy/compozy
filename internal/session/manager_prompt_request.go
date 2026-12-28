@@ -126,6 +126,25 @@ func (m *Manager) lookupOrResumePromptSession(ctx context.Context, target string
 	if err != nil {
 		return nil, err
 	}
+	return m.awaitResumedPromptSession(ctx, target, resumed)
+}
+
+// restoreAcceptedPromptSession starts an accepted session after a crash. It never reopens a session that a
+// concurrent stop ended.
+func (m *Manager) restoreAcceptedPromptSession(ctx context.Context, target string, operator bool) (*Session, error) {
+	if operator {
+		if err := m.unparkForOperator(ctx, target); err != nil {
+			return nil, err
+		}
+	}
+	resumed, err := m.resumeUnlessHeld(ctx, target, resumeAcceptedAndDispatch)
+	if err != nil {
+		return nil, err
+	}
+	return m.awaitResumedPromptSession(ctx, target, resumed)
+}
+
+func (m *Manager) awaitResumedPromptSession(ctx context.Context, target string, resumed *Session) (*Session, error) {
 	if run := m.sessionStartRun(resumed.ID); run != nil {
 		if err := waitForSessionStartRun(ctx, run); err != nil {
 			return nil, err
@@ -160,8 +179,11 @@ func (m *Manager) lookupPromptRequestSession(
 		(req.meta.Synthetic == nil || req.meta.Synthetic.Kind != restartContinuationKind) {
 		return nil, fmt.Errorf("%w: restart recovery in progress", ErrPromptInProgress)
 	}
-	if req.resumeStopped || m.awaitsRestoreAfterCrash(ctx, req.target) {
+	if req.resumeStopped {
 		return m.lookupOrResumePromptSession(ctx, req.target, req.operatorAuthored())
+	}
+	if m.awaitsRestoreAfterCrash(ctx, req.target) {
+		return m.restoreAcceptedPromptSession(ctx, req.target, req.operatorAuthored())
 	}
 	return m.lookupPromptSession(ctx, req.target)
 }
