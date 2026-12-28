@@ -488,11 +488,11 @@ Mark the current occurrence as seen. Set acknowledge_blockers to silence pending
 
 **Mark sessions as seen**
 
-Choose session_ids, root_session_id, workspace_id or all_workspaces. A root includes every descendant. Set acknowledge_blockers to silence requests without answering them. Set dry_run to preview counts without writes.
+Choose session_ids, root_session_id or all_workspaces. Otherwise the call covers one workspace, by default the caller&#39;s. A root includes every descendant. Set acknowledge_blockers to silence requests without answering them. Set dry_run to preview counts without writes.
 
 - Risco · `mutating`
 - Aprovação · obrigatória
-- Entradas · `acknowledge_blockers`, `all_workspaces`, `dry_run`, `root_session_id`, `session_ids`, `workspace_id`
+- Entradas · `acknowledge_blockers`, `all_workspaces`, `dry_run`, `profile`, `root_session_id`, `session_ids`, `workspace`
 - CLI · `compozy tool info compozy__session_mark_seen_batch`
 
 ## `compozy__session_move`

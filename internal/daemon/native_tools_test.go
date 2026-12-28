@@ -2750,9 +2750,13 @@ func TestDaemonNativeTools(t *testing.T) {
 		if m.targetReads != 0 {
 			t.Fatal("read targets before authorization")
 		}
+		// The dispatcher binds the caller's workspace. It must not conflict with chosen sessions.
+		if _, err := call(`{"session_ids":["sess-parent"],"dry_run":true}`); err != nil {
+			t.Fatal(err)
+		}
 		for _, preview := range []bool{true, false} {
 			result, err := call(
-				fmt.Sprintf(`{"workspace_id":"ws-native","dry_run":%t,"acknowledge_blockers":true}`, preview),
+				fmt.Sprintf(`{"workspace":"ws-native","dry_run":%t,"acknowledge_blockers":true}`, preview),
 			)
 			if err != nil {
 				t.Fatal(err)
@@ -17307,10 +17311,12 @@ func (m *nativeLaterSessionManager) AttentionTargets(
 	ids []string,
 ) ([]store.AttentionTarget, error) {
 	m.targetReads++
-	if profile != store.DefaultProfileID || workspace != "ws-native" || root != "" || len(ids) != 0 {
+	wholeWorkspace := workspace == "ws-native" && len(ids) == 0
+	selected := workspace == "" && slices.Equal(ids, []string{"sess-parent"})
+	if profile != store.DefaultProfileID || root != "" || wholeWorkspace == selected {
 		return nil, errors.New("unexpected native batch scope")
 	}
-	return []store.AttentionTarget{{ID: "sess-parent", ProfileID: profile, WorkspaceID: workspace}}, nil
+	return []store.AttentionTarget{{ID: "sess-parent", ProfileID: profile, WorkspaceID: "ws-native"}}, nil
 }
 
 func (m *nativeLaterSessionManager) MarkAttentionSeenWithOptions(

@@ -72,6 +72,28 @@ func (n *daemonNativeTools) seenInstances(scope toolspkg.Scope) *core.AgentInsta
 	return nil
 }
 
+// sessionMarkSeenBatchInput names the workspace as every native tool does. The dispatcher
+// fills it with the caller's workspace, so the other selectors take precedence over it.
+type sessionMarkSeenBatchInput struct {
+	Workspace           string   `json:"workspace,omitempty"`
+	SessionIDs          []string `json:"session_ids,omitempty"`
+	RootSessionID       string   `json:"root_session_id,omitempty"`
+	AllWorkspaces       bool     `json:"all_workspaces,omitempty"`
+	AcknowledgeBlockers bool     `json:"acknowledge_blockers,omitempty"`
+	DryRun              bool     `json:"dry_run,omitempty"`
+}
+
+func (i *sessionMarkSeenBatchInput) request() contract.SessionMarkSeenBatchRequest {
+	request := contract.SessionMarkSeenBatchRequest{
+		SessionIDs: i.SessionIDs, RootSessionID: i.RootSessionID, AllWorkspaces: i.AllWorkspaces,
+		AcknowledgeBlockers: i.AcknowledgeBlockers, DryRun: i.DryRun,
+	}
+	if i.SessionIDs == nil && i.RootSessionID == "" && !i.AllWorkspaces {
+		request.WorkspaceID = i.Workspace
+	}
+	return request
+}
+
 // Authorize each requested owner before the first write. Descendants must have the root's owner.
 func (b *nativeWorkspaceInputBinder) authorizeSeenBatch(
 	ctx context.Context,
@@ -79,10 +101,11 @@ func (b *nativeWorkspaceInputBinder) authorizeSeenBatch(
 	d toolspkg.Descriptor,
 	call toolspkg.CallRequest,
 ) error {
-	var body contract.SessionMarkSeenBatchRequest
-	if err := json.Unmarshal(call.Input, &body); err != nil {
+	var input sessionMarkSeenBatchInput
+	if err := json.Unmarshal(call.Input, &input); err != nil {
 		return nativeInputError(d.ID, err)
 	}
+	body := input.request()
 	if err := core.ValidateMarkSeenScope(&body); err != nil {
 		return nativeInputError(d.ID, err)
 	}
@@ -116,9 +139,17 @@ func (n *daemonNativeTools) sessionMarkSeenBatch(
 	scope toolspkg.Scope,
 	req toolspkg.CallRequest,
 ) (toolspkg.ToolResult, error) {
-	var body contract.SessionMarkSeenBatchRequest
-	if err := decodeNativeInput(req, &body); err != nil {
+	var input sessionMarkSeenBatchInput
+	if err := decodeNativeInput(req, &input); err != nil {
 		return toolspkg.ToolResult{}, err
+	}
+	body := input.request()
+	if body.WorkspaceID != "" {
+		workspaceID, err := n.archiveStoppedWorkspaceID(ctx, body.WorkspaceID)
+		if err != nil {
+			return toolspkg.ToolResult{}, nativeInputError(req.ToolID, err)
+		}
+		body.WorkspaceID = workspaceID
 	}
 	if err := core.ValidateMarkSeenScope(&body); err != nil {
 		return toolspkg.ToolResult{}, nativeInputError(req.ToolID, err)

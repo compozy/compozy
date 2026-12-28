@@ -117,8 +117,9 @@ For a blocker, set `acknowledge_blockers: true` or expect `attention_requires_ac
 The request stays open. The payload reports `attention_acknowledged` until resolution or a new occurrence.
 A stop still needs verified process exit. On `tool_conflict`, read the new occurrence before another mark.
 
-Use `compozy__session_mark_seen_batch` with exactly one scope in the current profile.
-Select `session_ids` (1–500), `root_session_id`, `workspace_id` or `all_workspaces: true`.
+Use `compozy__session_mark_seen_batch` with one scope in the current profile.
+Select `session_ids` (1–500), `root_session_id` or `all_workspaces: true`.
+Without a selector, the call covers `workspace`, by default your own workspace.
 The root includes all descendants, including subagents and folded swarm members.
 Set `dry_run: true` to preview counts. Set `acknowledge_blockers: true` to include blockers.
 The marked count includes acknowledgements. Check `skip_counts` and up to 100 failures.

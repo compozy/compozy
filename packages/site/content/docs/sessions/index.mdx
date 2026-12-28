@@ -310,7 +310,8 @@ Set `acknowledge_blockers: true` to include blockers. Otherwise, a blocker retur
 A concurrent change returns `attention_changed` (native tool `tool_conflict`). Read the new occurrence before you retry.
 
 For a batch, use `compozy__session_mark_seen_batch` or `POST /api/sessions/mark-seen`.
-Select exactly one of `session_ids`, `root_session_id`, `workspace_id` and `all_workspaces`.
+The route accepts exactly one of `session_ids`, `root_session_id`, `workspace_id` and `all_workspaces`.
+The native tool uses `workspace` instead of `workspace_id`, by default the caller's workspace.
 Use `dry_run: true` to preview counts. The marked count includes acknowledged blockers.
 
 Use `--cursor` to continue with the same filters and sort. A cursor from another workspace or query

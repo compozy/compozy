@@ -171,7 +171,8 @@ Defina `acknowledge_blockers: true` para incluir pendências. Caso contrário, u
 Uma mudança simultânea retorna `attention_changed` ou `tool_conflict` na tool nativa. Leia a nova ocorrência antes de tentar de novo.
 
 Para um lote, use `compozy__session_mark_seen_batch` ou `POST /api/sessions/mark-seen`.
-Escolha apenas um campo entre `session_ids`, `root_session_id`, `workspace_id` e `all_workspaces`.
+A rota aceita apenas um campo entre `session_ids`, `root_session_id`, `workspace_id` e `all_workspaces`.
+A tool nativa usa `workspace` em vez de `workspace_id`, com o workspace de quem chama como padrão.
 Use `dry_run: true` para prever os totais. O total de sessões marcadas inclui as pendências silenciadas.
 
 Use `--cursor` para continuar com os mesmos filtros e a mesma ordem. O sistema rejeita cursores de outro workspace ou consulta para preservar os limites do catálogo. Consulte todas as flags na referência gerada de [`compozy session list`](/docs/cli/session/list).
