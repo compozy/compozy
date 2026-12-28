@@ -578,10 +578,20 @@ On `262a1ca2f5`, the notice of step 1 ended with "stream keeps its present sessi
 
 ### Result 2026-12-28
 
-Step 7 is **not verified** for the Swarm store. The walk used the released CLI v0.8.20 (Swarm schema 22) on a copy of the store
-from head `3f38d95ca8` (schema 24). The daemon did not start: "database schema is ahead of this binary". The profile store
-caused this refusal, so the check of the Swarm extension did not run. The Swarm store kept schema 24 and its 167 messages.
-The other steps have no new result.
+Step 7 passed for the Swarm store with the released CLI v0.8.20 (Swarm schema 22). The other steps have no new result.
+
+- The Swarm process of v0.8.20 opened a copy of the lab store (schema 24, 422 messages, 98 restarts). The reconciliation
+  at the start and the `list` and `limits` calls gave "swarm database schema_ahead: found 24, supported 22".
+- After the process ended, the store had the same SHA-256, size, schema version and message count. SQLite added an empty `-wal` file
+  and a `-shm` file.
+- As a control, the same process opened an empty store in a second workspace. It applied schema 22, and `list` succeeded.
+
+A test host started the Swarm process of the released binary directly. The v0.8.20 daemon started with its own profile store,
+but a release build starts no extension before the sign-in, and the lab has no account. Thus the daemon and Web error text
+of this refusal has no result.
+
+An earlier walk opened a copy of the complete data directory. The v0.8.20 daemon did not start: "database schema is ahead of this
+binary". The profile store caused that refusal before the Swarm check. The Swarm store kept schema 24 and its 167 messages.
 
 ## Share unchanged files with member working copies
 
