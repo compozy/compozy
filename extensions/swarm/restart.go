@@ -150,7 +150,7 @@ func (r *restartIntent) checkoutError(reason string) error {
 	return failure(
 		"checkout_unavailable",
 		fmt.Sprintf(
-			"CompozyOS cannot use the working copy of %s: %s. %s continues in its present session.",
+			"CompozyOS cannot use the working copy of %s: %s. %s keeps its present session.",
 			r.Name,
 			strings.TrimSuffix(reason, "."),
 			r.Name,
@@ -286,7 +286,7 @@ func createRestartChild(ctx context.Context, c call, r *restartIntent) error {
 			r.noChild = true
 			return failure(
 				code,
-				"The requested member runtime is unavailable. "+r.Name+" continues in its present session.",
+				"The requested member runtime is unavailable. "+r.Name+" keeps its present session.",
 				nil,
 			)
 		case "checkout_unavailable", codeWorktreeNotFound:

@@ -371,7 +371,7 @@ These limits apply:
 
 If something interrupts a restart, no commit and no uncommitted file is lost. The result depends on the moment:
 
-- **Before the decision to stop the earlier session:** the member continues in its present session. Swarm
+- **Before the decision to stop the earlier session:** the member keeps its present session. Swarm
   cancels the restart if nothing completes it in 2 minutes, and tells the lead.
 - **After that decision:** Swarm completes the restart, also after CompozyOS starts again, and tells the lead.
   The lead can also repeat the call with the same `request_id`.

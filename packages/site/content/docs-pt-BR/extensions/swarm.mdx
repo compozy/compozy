@@ -220,7 +220,7 @@ Estes limites se aplicam:
 
 Se algo interromper um reinício, nenhum commit e nenhum arquivo sem commit se perde. O resultado depende do momento:
 
-- **Antes da decisão de parar a sessão anterior:** o membro continua na sessão atual. O Swarm cancela o reinício se nada o concluir em 2 minutos e avisa o líder.
+- **Antes da decisão de parar a sessão anterior:** o membro mantém a sessão atual. O Swarm cancela o reinício se nada o concluir em 2 minutos e avisa o líder.
 - **Depois dessa decisão:** o Swarm conclui o reinício, mesmo depois que o CompozyOS inicia de novo, e avisa o líder. O líder também pode repetir a chamada com o mesmo `request_id`.
 
 Se você pausar o swarm nesse momento, a nova sessão recebe a primeira mensagem depois da retomada. Se você parar o membro ou o swarm, remover o membro ou finalizar o swarm, o Swarm não envia uma primeira mensagem que ainda espera. As instruções continuam não lidas no feed. Se o membro ainda estiver na equipe, uma menção o ativa quando o swarm está aberto.

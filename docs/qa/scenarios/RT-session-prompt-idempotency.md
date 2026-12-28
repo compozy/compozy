@@ -27,6 +27,20 @@ overlaps: RT-session-message-reload; RT-session-lifecycle-affordances
 7. From the same extension, stop the second session through `sessions/stop`.
 8. Verify that the session stopped without an ACP start. Check that `stopped_by` identifies the extension.
 9. Archive the second session. Verify that it appears in the archive.
+10. Repeat steps 1 to 6 with `mode: "queue"` in the first prompt.
+11. Register a `session.pre_stop` hook that changes the name of the session. Repeat steps 1 to 3, and stop the session.
+    Verify the new name in the session list. Archive the session and verify the new name in the archive.
+
+### Result 2026-12-28
+
+The walk used an isolated lab, the mock ACP provider and a development extension with `sessions/prompt`.
+
+| Step | `3f38d95ca8` | `90529b4338` | `e31441b392` | Evidence |
+| --- | --- | --- | --- | --- |
+| 1 to 6 | pass | pass | pass | The repeat gave the original turn ID with `replayed: true`. The log had one ACP start, and the transcript had one user message and one completed turn. |
+| 7 to 9 | pass | pass | pass | The session stopped without an ACP start. `stopped_by` named the extension, and the archive listed the session. |
+| 10 | - | pass | pass | The result was the same as in steps 1 to 6. |
+| 11 | - | - | pass | The list, the archive and the stored metadata had the new name. The log had no ACP start. |
 
 ## Upgrade with an unacknowledged extension notice
 

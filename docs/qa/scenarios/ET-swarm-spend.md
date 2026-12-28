@@ -34,10 +34,16 @@ qa_status: untested
 
 ## Count the tokens of a restarted member
 
-QA impact 2026-12-28 (`swarm-member-restart`): this section is new and is **not walked**.
+QA impact 2026-12-28 (`swarm-member-restart`): this section is new. Steps 1 to 7 passed on 2026-12-28 at head
+`a7c5ca9ef7`. Steps 1 to 5 and 7 used provider `claude` with a lead on `claude-sonnet-5-6` and `stream` on
+`claude-haiku-5-5`. Step 6 used the mock ACP provider without usage data. The three sessions of `stream` had 3,610,914 tokens and the
+lead had 2,381,880. The status and the panel showed the sum, 5,992,794. The front matter stays `untested`, because the
+other sections have no new result.
 
 1. Start a swarm and add `stream`. Let it finish one turn that reports tokens. Record `usage.total_tokens` from
-   `ext__swarm__status` and the tokens of `stream` in **Team**, **Overview**, **Activity → Tokens** and the member view.
+   `ext__swarm__status` and the tokens of `stream` in **Activity → Tokens** and in **Details** of the member view.
+   **Team** and **Overview** show no token number for one member. Read `tokens` of its row in these two tabs with
+   `compozy session panel read <lead session> ext.swarm.swarm --tab <tab> -o json`.
 2. Start a longer turn of `stream`. While it runs, let the lead call `ext__swarm__restart` for it.
    Verify that the total never decreases, and that it includes the turn that the restart stopped.
 3. Let the new session finish one turn. Read the usage of the two sessions with `compozy__session_status`.

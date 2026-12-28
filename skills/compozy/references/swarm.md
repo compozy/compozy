@@ -70,7 +70,7 @@ working copy, `worktree`. `warnings` tells that the end of a process could not b
 | `limit_restarts`                              | The member restarted 20 times. Add a member                                  |
 | `restart_in_progress`                         | Call restart again with the `request_id` in the error                        |
 | `restart_timeout`, `restart_incomplete`       | Call restart again with the same `request_id`                                |
-| `runtime_unavailable`, `checkout_unavailable` | The member continues in its present session. Correct the cause, use a new ID |
+| `runtime_unavailable`, `checkout_unavailable` | The member keeps its present session. Correct the cause, use a new ID |
 | `restart_interrupted`                         | Swarm canceled the restart. Use a new `request_id`                           |
 | `swarm_state`                                 | Resume a paused swarm. If the member is not live, add a new member           |
 

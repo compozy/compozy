@@ -8901,7 +8901,7 @@ Final entry for the whole spec. Slice IDs name the owner of each surface. The sp
 - **User state (L-040).** Swarm migration `00024` is additive: the column `members.restarts`, the table `member_restarts` and the view
   `member_sessions`. No row changes. An older binary refuses the upgraded Swarm store, as after each Swarm migration.
 - **Extension Host API and SDKs, additive.** `sessions/children/create` accepts `worktree_id`. It binds the child to a ready checkout that the same
-  extension created, on the branch that is checked out now. It excludes `worktree`. Existing receipts replay without a change. The Go and TypeScript
+  extension created, on the branch that is checked out now. It excludes `worktree`. A removal of the checkout is refused until the host accepts the child. Existing receipts replay without a change. The Go and TypeScript
   SDKs carry the field. The minimum version of the bundled Swarm manifest does not change, because Swarm ships inside the daemon.
 - **Spec Cycle panel.** `ext__spec_cycle__attach` now opens the panel on a real host. The conductor annotation has the kind `lead`, so the host
   sends the early-stop alert. No session can have the old kind, because no attach succeeded before. A session in a worktree can attach.

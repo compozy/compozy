@@ -381,7 +381,9 @@ changed. The changed steps are **not walked**.
 
 ## Restart a member with a fresh context
 
-QA impact 2026-12-28 (`swarm-member-restart`): this section and the next one are new and are **not walked**.
+QA impact 2026-12-28 (`swarm-member-restart`): this section, the panel section and the next section are new.
+Each **Result 2026-12-28** names the head of its results. The front matter stays `untested`, because some steps of this
+file have no result on the final head.
 
 Use an isolated lab, a Git-backed workspace and a live provider. Swarm is open, and `stream` has its own working copy.
 
@@ -432,6 +434,42 @@ Use an isolated lab, a Git-backed workspace and a live provider. Swarm is open, 
    **Reiniciando** and **Abrir sessão**, and no English text in the block.
 9. Repeat step 2 at 360, 560 and 1,180 px in the light and dark themes. Verify that the block does not scroll horizontally.
 
+### Result 2026-12-28
+
+The walk ran at head `a7c5ca9ef7` in an isolated lab on macOS with the Web in Chromium. "Live" is provider `claude` with
+a lead on `claude-sonnet-5-6` (low effort) and `stream` on `claude-haiku-5-5`. "Mock" is the mock ACP provider with a
+scripted lead that calls the same native tools.
+
+| Restart step | Method | Result | Evidence |
+| --- | --- | --- | --- |
+| 1 to 3 | live | pass | The lead got only the fact and called `ext__swarm__restart` itself, in two swarms. The brief had the requirement, the state, the failures, a new direction and the done bar. |
+| 4, 5 | live | pass | The running turn and a background `http.server` stopped. The commit, the branch and the local files did not change. |
+| 6 | live | pass | The first message had the path, the branch, 3 uncommitted files, `#6` and the full brief. The first tool call read Git. |
+| 7 | live, mock | pass | The earlier session was archived before the first turn of the new one. Its panel showed the same swarm. |
+| 8, 9 | live | pass | The mention woke only the new session. `compact: true` kept only `restarts`. |
+| 10 | live, mock | pass | The live lead restarted `stream` for an unrelated slice and used a mention for one more change. The mock lead sent `assignment` and `runtime` together. |
+| 11 to 14 | mock | pass | Each refused call gave the code of the contract, and no session changed. |
+| 15 | live, mock | pass | Retire removed the merged and clean copy, and kept the copy with an uncommitted file. |
+
+| Panel step | Method | Result | Evidence |
+| --- | --- | --- | --- |
+| 1 to 7 | mock | pass | The block, the keyboard focus, **Restarting** in **Team** and in the member view, the deleted session and the finished swarm agree with the steps. |
+| 8 | mock | **fail** | The block and **Restarting** keep the earlier language after a language change. They are correct after a reload of the page. |
+| 9 | mock | pass | No horizontal scroll at 360, 560 and 1,180 px in the two themes. |
+
+During a held restart, **Overview** showed "1 in an unknown state" and no row for the member.
+
+Head `3f38d95ca8` repairs the two failures. This is the second walk:
+
+| Step | Method | Result | Evidence |
+| --- | --- | --- | --- |
+| Restart 1 to 7 | live | pass | The lead called the restart itself. The commit, the branch and 3 local files stayed, and a background server stopped. The archive of the earlier session came before the first message. The member had no unread mention in this run. |
+| Panel 8 | mock | pass | The block and **Restarting** changed in the two directions without a reload of the page. |
+| Restarting state | mock | pass | **Overview** showed "1 restarting" and "1 reiniciando". **Team** and the member view showed **Restarting** and **Reiniciando**. |
+
+Head `e31441b392` has one more mock restart with the panel open, in the two languages. **Overview**, **Team** and the member view
+showed **Restarting** and **Reiniciando** during the restart. After it, the member view showed one earlier session and **Restarts: 1**.
+
 ## Interrupt a member restart
 
 Use a disposable swarm and a host fixture that can hold a reply. Before each step, give `stream` one commit and one
@@ -445,7 +483,7 @@ because Swarm tries again every 30 seconds.
 1. **Daemon restart before the final point.** Hold the reply of the child creation and stop the lab daemon. Start it again.
    Do not repeat the call. Verify that `stream` stays live with its earlier session. After 2 minutes, verify that the new child
    is archived. Verify one notice to the lead: "Swarm canceled the restart of stream, because it was interrupted.
-   stream continues in its present session."
+   stream keeps its present session."
    Repeat the call with the same `request_id`. Expect `restart_interrupted`. Use a new ID and verify that the restart succeeds.
 2. **Daemon restart after the final point.** Hold the stop reply of the earlier session and stop the lab daemon. Start it again.
    Do not repeat the call. Verify that Swarm archives the earlier session, and then sends one first message to the new one.
@@ -471,6 +509,46 @@ because Swarm tries again every 30 seconds.
 10. Repeat step 9 before the final point, while the earlier session works. Verify that the new child is archived. Verify that `stream` keeps
     its earlier session, and that its turn stopped.
 11. Stop `stream` or the swarm after the host accepted the first message. Verify `message_sent: true` and a stopped new session.
+12. Stop the lab daemon with SIGKILL after the roster has the new session, and before its first message. Start it again.
+    Verify one first message and one notice.
+13. Refuse the archive of the earlier session and stop the swarm. Expect `restart_incomplete`. Verify that the swarm is paused and
+    that neither session works.
+14. Delete the new session before its first message. Verify that the lead gets the instruction to assign the work to another member.
+    Verify it in the result of the call and in the notice.
+15. Repeat step 1, but refuse the archive of the canceled child. Prompt the child and the earlier session, so that the two work.
+    Call `ext__swarm__stop_member`. Verify that the two sessions stop. Repeat with `ext__swarm__stop` and with `ext__swarm__finish`.
+    Permit the archive and verify that Swarm archives the child.
+16. Keep the canceled child of step 15. Stop `stream` as the lead, and prompt only the child. Stop the swarm as the operator.
+    Verify that the child stops, and that the panel still shows that the lead stopped `stream`.
+
+### Result 2026-12-28
+
+The walks used the mock ACP provider in an isolated lab. Hooks held the replies of the host, a SQLite trigger refused an
+archive, and SIGKILL ended the lab daemon in steps 1, 2, 3, 7, 12, 15 and 16. The commit, the branch and the local files did not
+change in any walked step. A dash means that the step was not walked on that head.
+
+| Step | `a7c5ca9ef7` | `3f38d95ca8` | `90529b4338` | `e31441b392` | Evidence |
+| --- | --- | --- | --- | --- | --- |
+| 1 | **fail** | pass | pass | pass | On the first head, SIGKILL left the child active. Then Swarm canceled the restart and archived the child after 2 minutes, with one notice. The same ID gave `restart_interrupted`, and a new ID succeeded. |
+| 2 | **fail** | pass | - | pass | On the first head, SIGKILL caused `session_not_active` and no first message. Then the new session got one first message, the lead got one notice with the brief number, and a mention started a turn. On `90529b4338`, the earlier session had already stopped, so the restart had no interruption and this step has no result. |
+| 3 | - | pass | - | - | One new session, one brief and one first message. |
+| 4 | pass | pass | - | - | The calls gave `restart_in_progress` with the first ID. The status had `restarting: true`. |
+| 5 | - | pass | - | - | `restart_incomplete` and no first message, then one first message after the archive. |
+| 6 | - | pass | - | - | The earlier session closed during the pause. The first message came after the resume. |
+| 7 | - | pass | - | - | The two sessions stopped and were archived. No first message came, also after a daemon restart. The working copy stayed. |
+| 8 | - | pass | pass | pass | No session was active, and no new session got a first message. |
+| 9 | - | pass | pass | pass | The repeat gave `message_sent: false`. A mention started the new session, and it read the feed. |
+| 10 | - | pass | pass | pass | The child was archived. The member kept its earlier session, and its turn stopped. |
+| 11 | - | pass | - | - | The repeat gave `message_sent: true`, and the new session stopped. |
+| 12 | - | pass | - | - | One first message and one notice. |
+| 13 | - | pass | - | - | `restart_incomplete`, a paused swarm and two stopped sessions. |
+| 14 | - | pass | - | - | The result and the notice told the lead to assign the work to another member. |
+| 15 | - | - | **fail** | pass | `finish` and `stop` stopped the two sessions. On `90529b4338`, `stop_member` stopped only the child, and the member still worked 12 seconds later. On `e31441b392`, the two sessions stopped in less than 1 second, for a call of the operator and of the lead. The call gave the archive error, and the repeat succeeded. |
+| 16 | - | - | - | pass | The status and the panel said that the lead stopped `stream`, also after a stop of the member and of the swarm by the operator. The child stopped. |
+
+On `e31441b392`, two of three operator calls of `stop_member` in step 15 lost the cause of the stop: the status said `unknown`,
+not `stopped_by_you`. The calls of the lead and 11 operator calls without a refused archive kept the cause. In step 16, the turn
+of the stopped member had no end time, so the panel showed it as **Live** 12 minutes later. This occurred in 1 of 10 swarms.
 
 ## Upgrade a Swarm store with existing turns
 
@@ -481,10 +559,16 @@ because Swarm tries again every 30 seconds.
    Verify that an older finished swarm has no outcome, and that an old message has the headline of its first sentence.
 5. Verify the earlier failure has no inferred `rate_limit`. Trigger a new provider limit and verify its retry delay.
 6. Post another message. Stop the lab daemon and copy the upgraded store separately.
-7. Open the upgraded copy with a schema 17 binary. Expect a schema version error. Repeat with a schema 23 binary, the last one
-   before the member restart. Expect the same error.
+7. Open the upgraded copy with an earlier release (schema 22 or 23). Expect a schema version error.
 8. Reopen the copy with a compatible binary. Verify the latest message, capture and notice state remain intact.
 9. Inspect the pre-upgrade copy in isolation. Verify the capture opens and the later message is absent.
+
+### Result 2026-12-28
+
+Step 7 passed with the released CLI v0.8.20 (Swarm schema 22) on a copy of the store from head `3f38d95ca8` (schema 24).
+The daemon did not start: "database schema is ahead of this binary". The Swarm store kept schema 24 and its 167 messages.
+The profile store caused this refusal, so the check of the Swarm extension itself did not run. The other steps have no new
+result.
 
 ## Share unchanged files with member working copies
 

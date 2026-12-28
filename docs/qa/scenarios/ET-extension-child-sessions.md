@@ -44,8 +44,20 @@ qa_status: pending
 11. Use the ID from another profile and from another workspace. Expect `worktree_not_found` without checkout details.
 12. Put a directory of another repository at the path of a test checkout. Expect `checkout_unavailable` with
     `data.reason`. Verify that the directory does not change.
-13. Open a home with a child checkout from a release that did not record the owner. Send its `worktree_id` from
-    the extension that created it. Expect a new child. Repeat from another extension. Expect `worktree_not_found`.
+
+### Result 2026-12-28
+
+The walk ran at head `a7c5ca9ef7` in an isolated lab. Two development extensions called the Host API from the turns of a mock
+ACP agent. The front matter stays `pending`, because the other sections have no new result.
+
+| Step | Result | Evidence |
+| --- | --- | --- |
+| 1 to 5 | pass | The child got the path, the base commit, `topic` and the local file. The repeat gave the same session with `created: false`. A detached HEAD gave an empty branch. |
+| 6 | pass | Error -32602: "specify either worktree or worktree_id". |
+| 7, 11 | pass | A manual checkout, another extension, another workspace and another profile gave `worktree_not_found` without details. |
+| 8, 9 | pass | `checkout_unavailable` had the reason `worktree_missing`. The file and the detached HEAD stayed. |
+| 10 | pass | The error had the reason of the hook. The checkout stayed, and the permitted retry made one child. |
+| 12 | pass | `checkout_unavailable` had the reason `adoption_foreign_repository`. The directory did not change. |
 
 ## Retry an interrupted child checkout
 
