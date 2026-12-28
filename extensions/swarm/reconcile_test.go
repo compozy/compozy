@@ -1939,7 +1939,7 @@ func testCanceledChildStopCause(t *testing.T) {
 		t.Run(fmt.Sprintf("Should keep the cause with a readable catalog %t", readable), func(t *testing.T) {
 			t.Parallel()
 			_, c, h, in, _ := interruptedRestart(t, restartCreated, true)
-			applySQL(t, c.db, "UPDATE members SET activity='stopped', stopped_by='lead' WHERE name='stream'")
+			applySQL(t, c.db, "UPDATE members SET activity='working', stopped_by='lead' WHERE name='stream'")
 			h.sessionActivities = map[string]string{
 				"sess-stream": activityStopped, "sess-stream#1": activityWorking,
 			}

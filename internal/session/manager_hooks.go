@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"path/filepath"
 	"strings"
 
 	"github.com/compozy/compozy/internal/acp"
@@ -225,13 +224,13 @@ func (m *Manager) dispatchRecoveredPreStop(ctx context.Context, meta *store.Sess
 	if meta.State != string(StateActive) || guard != nil && guard.settleUnbound {
 		return nil
 	}
-	check := func() error {
+	check := func(latest *store.SessionMeta) error {
 		if guard == nil || !guard.guardHookPatch {
 			return nil
 		}
-		return guard.check(ctx, sessionInfoFromMeta(meta))
+		return guard.check(ctx, sessionInfoFromMeta(latest))
 	}
-	if err := check(); err != nil {
+	if err := check(meta); err != nil {
 		return err
 	}
 	patched, err := m.dispatchPreStopContext(ctx, hookSessionContextFromInfo(m.sessionInfoFromMeta(ctx, meta)))
@@ -242,14 +241,20 @@ func (m *Manager) dispatchRecoveredPreStop(ctx context.Context, meta *store.Sess
 	if name == strings.TrimSpace(meta.Name) && agent == strings.TrimSpace(meta.AgentName) {
 		return nil
 	}
-	if err := check(); err != nil {
+	// Reparent and take-over change the metadata without the conversation lock.
+	m.lifecycleMu.Lock()
+	defer m.lifecycleMu.Unlock()
+	current, err := m.readMetaWithContext(ctx, meta.ID)
+	if err != nil {
 		return err
 	}
-	meta.Name, meta.AgentName, meta.UpdatedAt = name, agent, m.now().UTC()
-	path := store.SessionMetaFile(filepath.Join(m.homePaths.SessionsDir, meta.ID))
-	if err := store.WriteSessionMeta(path, meta); err != nil {
+	if err := check(&current); err != nil {
+		return err
+	}
+	if _, err := m.renameStoredSession(ctx, &current, name, agent); err != nil {
 		return fmt.Errorf("session: persist session.pre_stop patch: %w", err)
 	}
+	*meta = current
 	return nil
 }
 

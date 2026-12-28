@@ -130,13 +130,8 @@ func (m *Manager) lookupOrResumePromptSession(ctx context.Context, target string
 }
 
 // restoreAcceptedPromptSession starts an accepted session after a crash. It never reopens a session that a
-// concurrent stop ended.
-func (m *Manager) restoreAcceptedPromptSession(ctx context.Context, target string, operator bool) (*Session, error) {
-	if operator {
-		if err := m.unparkForOperator(ctx, target); err != nil {
-			return nil, err
-		}
-	}
+// concurrent stop ended. Only a stopped session can be in Later, so no operator prompt needs to unpark it here.
+func (m *Manager) restoreAcceptedPromptSession(ctx context.Context, target string) (*Session, error) {
 	resumed, err := m.resumeUnlessHeld(ctx, target, resumeAcceptedAndDispatch)
 	if err != nil {
 		return nil, err
@@ -183,7 +178,7 @@ func (m *Manager) lookupPromptRequestSession(
 		return m.lookupOrResumePromptSession(ctx, req.target, req.operatorAuthored())
 	}
 	if m.awaitsRestoreAfterCrash(ctx, req.target) {
-		return m.restoreAcceptedPromptSession(ctx, req.target, req.operatorAuthored())
+		return m.restoreAcceptedPromptSession(ctx, req.target)
 	}
 	return m.lookupPromptSession(ctx, req.target)
 }

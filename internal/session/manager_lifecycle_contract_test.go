@@ -1099,7 +1099,13 @@ func TestStopRequiresVerifiedProcessExit(t *testing.T) {
 			if preStops != 1 || meta.Name != "Renamed by hook" {
 				t.Fatalf("pre-stop dispatches = %d, name = %q", preStops, meta.Name)
 			}
-			_, err := h.manager.SendPrompt(t.Context(), active.ID, SendPromptOpts{
+			rows, err := h.db.ListSessions(t.Context(), store.SessionListQuery{
+				ReadScope: store.ReadScope{AllProfiles: true}, ID: active.ID, Limit: 1,
+			})
+			if err != nil || len(rows) != 1 || rows[0].Name != meta.Name {
+				t.Fatalf("catalog = %+v, %v, want the name %q", rows, err, meta.Name)
+			}
+			_, err = h.manager.SendPrompt(t.Context(), active.ID, SendPromptOpts{
 				Message: "Respect the recorded stop", RefuseIfStoppedBy: []string{tc.actor},
 			})
 			if !errors.Is(err, ErrSessionStoppedByActor) {
@@ -1107,7 +1113,7 @@ func TestStopRequiresVerifiedProcessExit(t *testing.T) {
 			}
 			archived, err := h.manager.Archive(t.Context(), h.workspaceID, active.ID)
 			if err != nil || archived.ArchivedAt == nil || archived.StopActor != tc.actor ||
-				len(h.driver.startCalls) != 0 {
+				archived.Name != meta.Name || len(h.driver.startCalls) != 0 {
 				t.Fatalf("Archive() = %+v, %v, starts = %d", archived, err, len(h.driver.startCalls))
 			}
 		})

@@ -267,7 +267,7 @@ type stopResult struct {
 	Stopped  []string `json:"stopped"`
 	Warnings []string `json:"warnings,omitempty"`
 	ReadOnly bool     `json:"read_only,omitempty"`
-	// targets are the sessions that this call stopped, not sessions that had already stopped.
+	// targets are the sessions that the catalog showed as live before this call stopped them.
 	targets []lifecycleMember
 }
 
@@ -364,8 +364,9 @@ func stopCatalogMembers(ctx context.Context, c call, result stopResult, members 
 			continue
 		}
 		m := available[i]
-		// The host also accepts a stop of a stopped session. Only the catalog proves that the session was live.
-		if m.activity != activityStopped || (!m.unsettled && catalog != nil) {
+		// The host also accepts a stop of a stopped session, so the reply does not prove who stopped it.
+		if row, found := catalog[m.sessionID]; found && !row.Archived && row.State != activityStopped &&
+			row.State != stateStopping {
 			result.targets = append(result.targets, m)
 		}
 		if !slices.Contains(result.Stopped, m.name) {
@@ -448,7 +449,7 @@ func stopMemberSession(
 ) (stopMemberResult, error) {
 	r := stopMemberResult{Name: m.name, Activity: firstNonempty(activity(row), activityStopped)}
 	working := row.Activity == activityWorking || (row.Turn != nil && row.Turn.State == turnStateRunning)
-	live := row.State == "active" || row.State == stateStarting || row.State == "stopping"
+	live := row.State == "active" || row.State == stateStarting || row.State == stateStopping
 	if row.Archived || row.State == "stopped" || (!working && (!includeIdle || !live)) {
 		return r, nil
 	}

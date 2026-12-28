@@ -1688,15 +1688,19 @@ func TestManagerPromptAdmissionReplay(t *testing.T) {
 		if err := h.manager.Stop(ctx, active.ID); err != nil {
 			t.Fatal(err)
 		}
-		_, err := h.manager.restoreAcceptedPromptSession(ctx, active.ID, false)
+		if _, err := h.manager.MoveToLater(ctx, h.workspaceID, active.ID, LaterRequest{Reason: "Waiting"}); err != nil {
+			t.Fatal(err)
+		}
+		_, err := h.manager.restoreAcceptedPromptSession(ctx, active.ID)
 		if !errors.Is(err, ErrSessionNotActive) {
 			t.Fatalf("restore after a stop = %v, want ErrSessionNotActive", err)
 		}
 		if starts, turns := len(h.driver.startCalls), len(managerPromptCalls(h.harness)); starts != 0 || turns != 0 {
 			t.Fatalf("ACP starts = %d, turns = %d, want none", starts, turns)
 		}
-		if meta := readMeta(t, active.MetaPath()); meta.State != string(StateStopped) {
-			t.Fatalf("state = %s, want stopped", meta.State)
+		status, err := h.manager.Status(ctx, active.ID)
+		if err != nil || status.State != StateStopped || status.Later == nil {
+			t.Fatalf("status = %+v, %v, want a stopped session that stays in Later", status, err)
 		}
 	})
 

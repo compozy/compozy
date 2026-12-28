@@ -42,7 +42,7 @@ type retirementWorktree struct {
 type lifecycleMember struct {
 	name, kind, state, sessionID, addedBy  string
 	worktreeID, path, keptReason, landedIn string
-	runtimeJSON, workspaceMode, activity   string
+	runtimeJSON, workspaceMode             string
 	step                                   int
 	unsettled                              bool
 }
@@ -50,14 +50,13 @@ type lifecycleMember struct {
 const lifecycleSelect = `SELECT m.name, m.kind, m.state, COALESCE(m.session_id, ''), COALESCE(m.added_by, ''),
 	COALESCE(m.worktree_id, ''), COALESCE(m.worktree_path, ''), COALESCE(m.worktree_kept_reason, ''),
 	COALESCE(CASE WHEN m.kind = 'helper' THEN p.session_id ELSE s.lead_session_id END, ''),
-	COALESCE(m.runtime_json, 'null'), COALESCE(m.workspace_mode, ''),
-	COALESCE(m.activity, ''), m.retire_step
+	COALESCE(m.runtime_json, 'null'), COALESCE(m.workspace_mode, ''), m.retire_step
 	FROM members m JOIN swarms s ON s.id = m.swarm_id
 	LEFT JOIN members p ON p.swarm_id = m.swarm_id AND p.name = m.added_by AND m.kind = 'helper'`
 
 func (m *lifecycleMember) scan(row interface{ Scan(...any) error }) error {
 	return row.Scan(&m.name, &m.kind, &m.state, &m.sessionID, &m.addedBy, &m.worktreeID, &m.path, &m.keptReason,
-		&m.landedIn, &m.runtimeJSON, &m.workspaceMode, &m.activity, &m.step)
+		&m.landedIn, &m.runtimeJSON, &m.workspaceMode, &m.step)
 }
 
 func readLifecycleMember(ctx context.Context, db *swarmStore, id, name string) (lifecycleMember, error) {

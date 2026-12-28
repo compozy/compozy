@@ -22,6 +22,7 @@ const (
 	roleReader         = "reader"
 	callerSession      = "agent_session"
 	stateStarting      = "starting"
+	stateStopping      = "stopping"
 	stateOpen          = "open"
 	statePaused        = "paused"
 	stateFinished      = "finished"
