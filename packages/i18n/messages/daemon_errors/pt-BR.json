@@ -1128,6 +1128,6 @@
     "daemon_errors_terminal_input_failed": "O terminal não aceitou o valor. Veja o terminal antes de tentar novamente.",
     "daemon_errors_credential_unsupported": "Este computador tem uma versão antiga do CompozyOS. Atualize-a. O CompozyOS não enviou o comando.",
     "daemon_errors_remote_caller_invalid": "O outro computador não conseguiu confirmar o agente que enviou esta solicitação. Conecte os dois computadores novamente.",
-    "daemon_errors_remote_caller_stale": "Esta solicitação expirou antes de chegar ao outro computador. Tente novamente.",
+    "daemon_errors_remote_caller_stale": "O outro computador reiniciou. Tente novamente.",
     "daemon_errors_remote_caller_unavailable": "O outro computador não consegue confirmar agentes agora. Tente novamente em instantes."
 }
