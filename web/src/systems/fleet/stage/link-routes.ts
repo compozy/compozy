@@ -4,7 +4,7 @@ import type { PlaceLink } from "../layout/links";
 export function mergeRoutes(links: readonly PlaceLink[]): readonly PlaceLink[] {
   const routes = new Map<string, PlaceLink>();
   // A message is news. A parent line only shows where no message runs.
-  const order = links.toSorted(
+  const order = [...links].sort(
     (a, b) =>
       Number(a.type === "parent") - Number(b.type === "parent") ||
       (a.ageSeconds ?? 0) - (b.ageSeconds ?? 0)

@@ -1,8 +1,10 @@
 /** The figure of one session: the head and the body of its agent, or the character of its provider. */
 import type { CSSProperties } from "react";
 
-import { BodyFigure } from "@compozy/ui/agent-bodies";
-import { bodyOf } from "@compozy/ui/agent-bodies";
+import { BodyFigure, bodyOf } from "@compozy/ui/agent-bodies";
+
+import { profileSpriteUrl } from "@/systems/profiles";
+
 import type { FleetSession } from "../contract";
 import { Character } from "./character";
 import { lightOf } from "./light";
@@ -43,6 +45,7 @@ export function SessionFigure({
       look={look}
       pose={pose}
       size={size}
+      spriteUrl={profileSpriteUrl}
     />
   );
 }

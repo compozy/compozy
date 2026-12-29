@@ -1,4 +1,6 @@
 /** Where the envelope and the word of a line stand. They touch no character, name or label. */
+import type { Locale } from "@compozy/i18n";
+
 import type { Detail } from "../contract";
 import { curveAt } from "../layout/curve";
 import type { PlaceLink } from "../layout/links";
@@ -49,32 +51,34 @@ export function planLinks(
   detail: Detail,
   taken: Occupied,
   figures: Occupied,
-  view: Rect | null
+  view: Rect | null,
+  locale: Locale
 ): ReadonlyMap<string, LinkSpot> {
   const spots = new Map<string, LinkSpot>();
   const heaviest = [...links].sort(
     (a, b) => b.count - a.count || (a.ageSeconds ?? 0) - (b.ageSeconds ?? 0)
   );
   for (const link of heaviest) {
-    const words = textWidth(wordOf(link, detail), FONT_SIZE) + WORD.padding;
-    const rectAt = (at: number, word: boolean): Rect => {
+    const word = wordOf(link, detail, locale);
+    const words = textWidth(word, FONT_SIZE) + WORD.padding;
+    const rectAt = (at: number, hasWord: boolean): Rect => {
       const { x, y } = curveAt(link.points, at);
-      const isRow = word && detail === "far";
+      const isRow = hasWord && detail === "far";
       const beside = isRow ? ENVELOPE.width + words : Math.max(words, ENVELOPE.width);
-      const width = word ? beside : ENVELOPE.width;
+      const width = hasWord ? beside : ENVELOPE.width;
       return {
         x: x * zoom - (isRow ? ENVELOPE.width : width) / 2,
         y: y * zoom - ENVELOPE.height / 2,
         width,
-        height: ENVELOPE.height + (word && !isRow ? WORD.height : 0),
+        height: ENVELOPE.height + (hasWord && !isRow ? WORD.height : 0),
       };
     };
-    const free = (word: boolean) =>
+    const free = (hasWord: boolean) =>
       SPOTS.find(at => {
-        const rect = rectAt(at, word);
+        const rect = rectAt(at, hasWord);
         return !isCut(rect, view) && taken.hits(rect) === 0 && figures.hits(rect) === 0;
       });
-    const full = wordOf(link, detail) ? free(true) : undefined;
+    const full = word ? free(true) : undefined;
     const at = full ?? free(false);
     if (at === undefined) continue;
     spots.set(link.id, { at, word: full !== undefined });

@@ -1,66 +1,124 @@
 /** The words that say what a character shows, for people who do not see the picture. */
-import { SPECIES_NAME } from "../characters/poses";
-import type { FleetSession, FleetSessionState, FleetSnapshot } from "../contract";
-import { childrenOf, originOf } from "../lib/selectors";
-import { groupKindOf } from "../layout/ids";
-import { checkWords, nextCheckWords, restWord } from "./always-on";
-import { computerOf, UNKNOWN_PARENT, type SceneSeat } from "./scene";
+import type { Locale } from "@compozy/i18n";
+import * as m from "@compozy/i18n/messages/fleet_stage";
 
-export const STATE_WORD: Readonly<Record<FleetSessionState, string>> = {
-  working: "Working",
-  needs_you: "Needs you",
-  waiting: "Waiting",
-  done: "Finished",
-  failed: "Failed",
-  idle: "Idle",
-  asleep: "Last known state",
+import { isSingular } from "@/lib/plural";
+
+import type { FleetSession, FleetSessionState, FleetSnapshot, Seat, Species } from "../contract";
+import { groupKindOf } from "../layout/ids";
+import { childrenOf, computerById, originOf } from "../lib/selectors";
+import { checkWords, nextCheckWords, restWord } from "./always-on";
+import type { SceneSeat } from "./scene";
+
+const STATE_WORD: Readonly<Record<FleetSessionState, (locale: Locale) => string>> = {
+  working: locale => m.fleet_stage_working({}, { locale }),
+  needs_you: locale => m.fleet_stage_needs_you({}, { locale }),
+  waiting: locale => m.fleet_stage_waiting({}, { locale }),
+  done: locale => m.fleet_stage_finished({}, { locale }),
+  failed: locale => m.fleet_stage_failed({}, { locale }),
+  idle: locale => m.fleet_stage_idle({}, { locale }),
+  asleep: locale => m.fleet_stage_last_known_state({}, { locale }),
 };
 
-/** The word for a state. Without a connection it is the last known one. */
-export function stateWord(session: FleetSession, online: boolean): string {
-  return (online ? restWord(session) : null) ?? STATE_WORD[session.state];
+export const stateWord = (state: FleetSessionState, locale: Locale): string =>
+  STATE_WORD[state](locale);
+
+/** What the drawn character stands for. Product names stay the same in every language. */
+const AGENT_NAME: Readonly<Record<Exclude<Species, "visitor">, string>> = {
+  robot: "Claude",
+  monster: "Codex",
+  worker: "Gemini",
+};
+
+function agentName(species: Species, locale: Locale): string {
+  return species === "visitor" ? m.fleet_stage_other_agent({}, { locale }) : AGENT_NAME[species];
 }
 
 /** The state and what the session does, for an always-on agent with its next check. */
-function stateWords(session: FleetSession, online: boolean): readonly (string | null)[] {
-  const word = stateWord(session, online);
-  if (!session.alwaysOn || !online) return [`${word}: ${session.question ?? session.activity}`];
-  if (session.alwaysOn.pausedReason) return [nextCheckWords(session)];
-  const rests = checkWords(session) !== null && !session.alwaysOn.checking;
-  return [
-    rests ? word : `${word}: ${session.question ?? session.activity}`,
-    nextCheckWords(session),
-  ];
+function stateWords(
+  session: FleetSession,
+  online: boolean,
+  locale: Locale
+): readonly (string | null)[] {
+  const state = (online ? restWord(session, locale) : null) ?? stateWord(session.state, locale);
+  const activity = session.question ?? session.activity;
+  const full = activity ? m.fleet_stage_state_and_activity({ state, activity }, { locale }) : state;
+  if (!session.alwaysOn || !online) return [full];
+  const next = nextCheckWords(session, locale);
+  if (session.alwaysOn.pausedReason) return [next];
+  const rests = checkWords(session, locale) !== null && !session.alwaysOn.checking;
+  return [rests ? state : full, next];
 }
 
-export function originWords(snapshot: FleetSnapshot, seat: SceneSeat): string | null {
-  const origin = originOf(snapshot, seat.session);
-  if (origin.kind === "unknown") return UNKNOWN_PARENT;
-  if (origin.kind === "here") return `Started by ${origin.parent.title}`;
-  if (origin.kind === "elsewhere") {
-    const place = origin.computer ? ` on ${origin.computer.name}` : "";
-    return `Started by ${origin.parent.title}${place}`;
+function originWords(
+  snapshot: FleetSnapshot,
+  session: FleetSession,
+  locale: Locale
+): string | null {
+  const origin = originOf(snapshot, session);
+  if (origin.kind === "owner") return null;
+  if (origin.kind === "unknown") return m.fleet_stage_started_elsewhere({}, { locale });
+  const { title } = origin.parent;
+  if (origin.kind === "here" || !origin.computer) {
+    return m.fleet_stage_started_by({ title }, { locale });
   }
-  return null;
+  return m.fleet_stage_started_by_on({ title, computer: origin.computer.name }, { locale });
 }
 
-export function seatLabel(snapshot: FleetSnapshot, seat: SceneSeat): string {
-  const computer = computerOf(snapshot, seat);
-  if (seat.seat.kind === "group") {
-    const count = seat.seat.sessionIds.length;
-    const what = groupKindOf(seat.id) === "done" ? "finished sessions" : "more sessions";
-    return `Show ${count} ${what} on ${computer?.name ?? "this computer"}`;
+/** The name under a group of folded sessions. */
+export function groupName(seat: Seat, locale: Locale): string {
+  const count = seat.sessionIds.length;
+  const one = isSingular(count, locale);
+  if (groupKindOf(seat.id) === "done") {
+    return one
+      ? m.fleet_stage_group_finished_one({ count }, { locale })
+      : m.fleet_stage_group_finished_other({ count }, { locale });
   }
+  return one
+    ? m.fleet_stage_group_more_one({ count }, { locale })
+    : m.fleet_stage_group_more_other({ count }, { locale });
+}
+
+function groupLabel(seat: Seat, computer: string, locale: Locale): string {
+  const count = seat.sessionIds.length;
+  const one = isSingular(count, locale);
+  if (groupKindOf(seat.id) === "done") {
+    return one
+      ? m.fleet_stage_show_finished_one({ count, computer }, { locale })
+      : m.fleet_stage_show_finished_other({ count, computer }, { locale });
+  }
+  return one
+    ? m.fleet_stage_show_more_one({ count, computer }, { locale })
+    : m.fleet_stage_show_more_other({ count, computer }, { locale });
+}
+
+function leadsWords(count: number, locale: Locale): string | null {
+  if (count === 0) return null;
+  return isSingular(count, locale)
+    ? m.fleet_stage_leads_one({ count }, { locale })
+    : m.fleet_stage_leads_other({ count }, { locale });
+}
+
+/** The accessible name of a character: its title, agent, state, family and computer. */
+export function seatLabel(snapshot: FleetSnapshot, seat: SceneSeat, locale: Locale): string {
+  const computer = computerById(snapshot, seat.computerId)?.name ?? seat.computerId;
+  if (seat.seat.kind === "group") return groupLabel(seat.seat, computer, locale);
   const { session } = seat;
-  const children = childrenOf(snapshot, session.id).length;
   const parts = [
     session.title,
-    SPECIES_NAME[session.species],
-    session.alwaysOn ? "Always-on agent" : null,
-    ...stateWords(session, computer?.link === "online"),
-    children > 0 ? `Leads ${children} ${children === 1 ? "session" : "sessions"}` : null,
-    originWords(snapshot, seat),
-    computer ? `On ${computer.name}` : null,
+    agentName(session.species, locale),
+    session.alwaysOn ? m.fleet_stage_always_on_agent({}, { locale }) : null,
+    ...stateWords(session, seat.online, locale),
+    leadsWords(childrenOf(snapshot, session.id).length, locale),
+    originWords(snapshot, session, locale),
+    m.fleet_stage_on_computer({ computer }, { locale }),
   ];
-  return parts.flatMap(part => (part ? [/[.?!]$/.test(part) ? part : `${part}.`] : [])).join(" ");
+  return parts.flatMap(part => (part ? [/[.?!…]$/.test(part) ? part : `${part}.`] : [])).join(" ");
+}
+
+/** The accessible name of a place. */
+export function placeName(name: string, count: number, locale: Locale): string {
+  return isSingular(count, locale)
+    ? m.fleet_stage_place_one({ name, count }, { locale })
+    : m.fleet_stage_place_other({ name, count }, { locale });
 }

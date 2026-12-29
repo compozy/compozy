@@ -20,7 +20,7 @@ export function NameTag({ seat, detail, selected, spot, over }: NameTagProps) {
   const logo = spot.logo ? logoOf(seat) : null;
   const second = secondLine(seat, detail, over);
   return (
-    <button
+    <div
       aria-hidden="true"
       className={cn("fv-name", seat.seat.kind === "leader" && "fv-name-leader")}
       data-over={over || undefined}
@@ -35,8 +35,6 @@ export function NameTag({ seat, detail, selected, spot, over }: NameTagProps) {
         ["--fv-dx" as string]: `${spot.dx}px`,
         ["--fv-dy" as string]: `${spot.dy}px`,
       }}
-      tabIndex={-1}
-      type="button"
     >
       <span className="flex max-w-full min-w-0 items-center gap-1.5">
         {glyph ? <StateGlyph className="shrink-0" size="sm" state={glyph} still /> : null}
@@ -54,6 +52,6 @@ export function NameTag({ seat, detail, selected, spot, over }: NameTagProps) {
       {second ? (
         <span className="max-w-full min-w-0 truncate text-muted-foreground">{second}</span>
       ) : null}
-    </button>
+    </div>
   );
 }

@@ -1,4 +1,7 @@
 /** Builds the scene from a plan: the seats, the places and the ways of the lines between them. */
+import type { Locale } from "@compozy/i18n";
+import * as m from "@compozy/i18n/messages/fleet_stage";
+
 import {
   AGENT_LEADER_SIZE,
   AGENT_SIZE,
@@ -16,25 +19,20 @@ import {
   sessionById,
   wearsCrown,
 } from "../lib/selectors";
-import { groupKindOf } from "../layout/ids";
 import { placeLinks, seatPoint } from "../layout/links";
 import { restMark } from "../layout/rest";
 import type { Point } from "../layout/curve";
 import { checkWords } from "./always-on";
 import type { Rect } from "./camera";
+import { groupName } from "./describe";
 import { mergeRoutes } from "./link-routes";
 import { routeLinks } from "./route-links";
-import { UNKNOWN_PARENT, type Scene, type SceneSeat } from "./scene";
+import type { Scene, SceneSeat } from "./scene";
 import { artRiseOf, stageOptions, type StagedPlaceStyle } from "./stage-options";
 
 const CROWD = 3;
 /** The middle of a body, from its ground point. A line between places aims at it. */
 const BODY: Point = { x: 0, y: -50 };
-
-function groupName(seat: Seat): string {
-  const count = seat.sessionIds.length;
-  return groupKindOf(seat.id) === "done" ? `+${count} finished` : `+${count} more`;
-}
 
 function sizeOf(seat: Seat, agent: boolean): number {
   if (seat.kind === "leader") return agent ? AGENT_LEADER_SIZE : LEADER_SIZE;
@@ -62,7 +60,8 @@ function floorOf(plan: PlacePlan, { metrics }: StagedPlaceStyle): Rect {
 export function buildScene(
   world: WorldPlan,
   snapshot: FleetSnapshot,
-  style: StagedPlaceStyle
+  style: StagedPlaceStyle,
+  locale: Locale
 ): Scene {
   const options = stageOptions(style);
   const { nameDrop } = options;
@@ -95,12 +94,12 @@ export function buildScene(
         agent,
         shape: shapeOf(session, online),
         joined: joined.has(seat.id),
-        name: seat.kind === "group" ? groupName(seat) : session.title,
+        name: seat.kind === "group" ? groupName(seat, locale) : session.title,
         note:
           seat.kind !== "group" && originOf(snapshot, session).kind === "unknown"
-            ? UNKNOWN_PARENT
+            ? m.fleet_stage_started_elsewhere({}, { locale })
             : null,
-        check: seat.home && online ? checkWords(session) : null,
+        check: seat.home && online ? checkWords(session, locale) : null,
         ground,
         feet,
         size: sizeOf(seat, agent),
@@ -125,5 +124,6 @@ export function buildScene(
   const lines = placeLinks(world, snapshot, metrics, { from: BODY, to: BODY });
   const links = routeLinks({ snapshot, links: mergeRoutes(lines), places, byId, world, metrics });
   const asking = needsYou(snapshot).flatMap(({ id }) => seatOf.get(id) ?? []);
-  return { world, places, links, seatOf, byId, asking };
+  const widest = Math.max(0, ...places.map(({ floor }) => floor.width));
+  return { world, places, links, widest, seatOf, byId, asking };
 }

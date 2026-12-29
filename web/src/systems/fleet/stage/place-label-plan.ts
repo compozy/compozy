@@ -1,10 +1,13 @@
 /** Where the name of each computer stands, and how much it says there. */
+import type { Locale } from "@compozy/i18n";
+
 import { labelBox, roughWidth, type LabelBox, type PlaceLabelForm } from "../computers/label-box";
 import type { Detail, FleetComputer, FleetSnapshot } from "../contract";
 import { computerById, stateCounts } from "../lib/selectors";
 import type { CameraPose, Rect } from "./camera";
 import { grown, isCut, moved, overlaps, scaled } from "./geometry";
 import { Occupied } from "./occupied";
+import { shareOn, type PlaceGround } from "./place-ground";
 import { figureRect, type Scene, type ScenePlace, type SceneSeat } from "./scene";
 import { textWidth } from "./text-width";
 
@@ -34,8 +37,21 @@ const TRIES = 3;
 const FORMS: readonly PlaceLabelForm[] = ["full", "plain", "name"];
 /** A place that shows less than this has no label. */
 const LEAST_SEEN = { width: 120, height: 90 };
-/** What a spot pays. A label says less before it goes under its place. */
-const COST = { shift: 0.05, lift: 0.8, form: 1.5, strange: 1.7, edge: 0.05, below: 4, cover: 50 };
+/**
+ * What a spot pays. A label says less before it goes under its place. `strange` is for a label that
+ * touches the floor of another place, and `strangeShare` for the part of it that lies there: a
+ * corner on the next floor costs less than the words, and a label in the middle of it costs more.
+ */
+const COST = {
+  shift: 0.05,
+  lift: 0.8,
+  form: 1.5,
+  strange: 0.6,
+  strangeShare: 3.5,
+  edge: 0.05,
+  below: 4,
+  cover: 50,
+} as const;
 /** The art around a floor, in shares of its half size. A label of another place stays off it. */
 const AROUND = 1.1;
 /** A label can share this many pixels with a character, because its corners are round. */
@@ -51,6 +67,13 @@ function onFloor(label: Rect, floor: Rect): boolean {
   const reach =
     Math.abs(x - center.x) / (floor.width / 2) + Math.abs(y - center.y) / (floor.height / 2);
   return reach < AROUND;
+}
+
+function strangeCost(label: Rect, others: readonly Rect[]): number {
+  return others.reduce((sum, floor) => {
+    if (!onFloor(label, floor)) return sum;
+    return sum + COST.strange + shareOn(label, { floor, rise: 0 }) * COST.strangeShare;
+  }, 0);
 }
 
 /** The lowest top that keeps the label above every head under it. */
@@ -102,6 +125,8 @@ const isMostlySeen = (floor: Rect, seen: Rect, view: Rect) =>
 export interface PlaceField {
   scene: Scene;
   snapshot: FleetSnapshot;
+  /** The language of the measured words. */
+  locale: Locale;
   zoom: number;
   detail: Detail;
   view: Rect | null;
@@ -109,6 +134,8 @@ export interface PlaceField {
   fixed: readonly Rect[];
   /** Question cards with their stems. A label goes around them or above them. */
   cards: readonly Rect[];
+  /** The ground of every place, in the order of the scene. */
+  grounds: readonly PlaceGround[];
 }
 
 interface Attempt {
@@ -125,12 +152,12 @@ export function planPlaceLabels(field: PlaceField): ReadonlyMap<string, PlaceLab
   const isAway = (id: string) => computerById(field.snapshot, id)?.link !== "online";
   let ids = field.scene.places
     .map(({ plan }) => plan.computerId)
-    .toSorted((a, b) => Number(isAway(b)) - Number(isAway(a)));
+    .sort((a, b) => Number(isAway(b)) - Number(isAway(a)));
   let best = place(ids);
   let last = best;
   for (let turn = 1; turn < TRIES && last.short.size > 0; turn += 1) {
     const { short } = last;
-    ids = ids.toSorted((a, b) => Number(short.has(b)) - Number(short.has(a)));
+    ids = [...ids].sort((a, b) => Number(short.has(b)) - Number(short.has(a)));
     last = place(ids);
     if (last.cost < best.cost) best = last;
   }
@@ -138,8 +165,8 @@ export function planPlaceLabels(field: PlaceField): ReadonlyMap<string, PlaceLab
 }
 
 function placer(field: PlaceField): (ids: readonly string[]) => Attempt {
-  const { scene, snapshot, zoom, detail, view, fixed, cards } = field;
-  const floors = scene.places.map(place => scaled(place.floor, zoom));
+  const { scene, snapshot, locale, zoom, detail, view, fixed, cards } = field;
+  const floors = field.grounds.map(({ floor }) => floor);
   // Far away most sessions are dots, and only the others have a head.
   const hasHead = ({ seat, session, joined }: SceneSeat) =>
     detail !== "far" || session.state === "needs_you" || (seat.kind === "leader" && !joined);
@@ -159,7 +186,7 @@ function placer(field: PlaceField): (ids: readonly string[]) => Attempt {
     const counts = stateCounts(snapshot, computer.id);
     const others = floors.filter((_, other) => other !== index);
     const options = FORMS.flatMap((form, rank) => {
-      const box = labelBox(computer, counts, form, detail, textWidth);
+      const box = labelBox(computer, counts, form, detail, textWidth, locale);
       const home = {
         x: floor.x + floor.width / 2 - box.width / 2,
         y: floor.y - place.artRise * zoom - LABEL_GAP - box.height,
@@ -188,8 +215,8 @@ function placer(field: PlaceField): (ids: readonly string[]) => Attempt {
           cost: COST.below + step * COST.shift,
         })),
       ].map(({ rect, cost }) => {
-        const strange = others.filter(other => onFloor(rect, other)).length;
-        return { form, home, rect, cost: cost + rank * COST.form + strange * COST.strange };
+        const strange = strangeCost(rect, others);
+        return { form, home, rect, cost: cost + rank * COST.form + strange };
       });
     }).filter(({ rect }) => !isCut(rect, view) && (!view || overlaps(rect, view)));
     options.sort((a, b) => a.cost - b.cost);
@@ -205,7 +232,7 @@ function placer(field: PlaceField): (ids: readonly string[]) => Attempt {
         const hits = taken.hits(option.rect) * 2 + heads.hits(option.rect);
         return [{ option, cost: option.cost + hits * COST.cover }];
       })
-      .toSorted((a, b) => a.cost - b.cost);
+      .sort((a, b) => a.cost - b.cost);
     return covered[0]?.option ?? null;
   };
 

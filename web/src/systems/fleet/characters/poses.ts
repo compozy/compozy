@@ -22,14 +22,6 @@ export function poseOf(
   return POSE_OF_STATE[session.state];
 }
 
-/** What each species stands for, in words. */
-export const SPECIES_NAME: Readonly<Record<Species, string>> = {
-  robot: "Claude",
-  monster: "Codex",
-  worker: "Gemini",
-  visitor: "Other agent",
-};
-
 /** Pixels of one sprite file. Every sprite is a square of this side. */
 export const SPRITE = 320;
 

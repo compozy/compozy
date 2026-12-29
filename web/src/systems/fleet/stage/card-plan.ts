@@ -8,6 +8,7 @@ import { grown, inside, overlaps, scaled } from "./geometry";
 import type { Occupied } from "./occupied";
 import { figureRect, type SceneSeat } from "./scene";
 import { markRect, type NameSpot } from "./name-plan";
+import { strangeShare, type PlaceGround } from "./place-ground";
 import { textWidth } from "./text-width";
 
 export type CardSide = "top" | "right" | "bottom" | "left";
@@ -30,6 +31,9 @@ const CARD_PADDING = 24;
 const LINE = 20;
 /** Padding, the gap and the row of buttons. */
 const CARD_REST = 54;
+/** Three choices need a second row of buttons. */
+const WRAPPED_CHOICES = 3;
+const CARD_ROW = 30;
 const MAX_LINES = 2;
 const FONT_SIZE = 13;
 /** From the character to the card. The tail fills it. */
@@ -49,6 +53,11 @@ const LINE_PART = 0.04;
 const LINE_END = 2;
 /** A card stays close to its character when no line is in the way. */
 const RISE_STEP = 0.002;
+/**
+ * What a card pays to lie on the floor or the walls of another place, for its full area. It is more
+ * than the name of its own character, so a card first looks for room in its own place.
+ */
+export const STRANGE_GROUND = 5;
 /** Free width around the stem of a card. */
 const STEM = 6;
 
@@ -66,7 +75,8 @@ const question = (seat: SceneSeat) => seat.session.question ?? "";
 
 function cardHeight(seat: SceneSeat): number {
   const long = textWidth(question(seat), FONT_SIZE) > CARD_WIDTH - CARD_PADDING;
-  return CARD_REST + LINE * (long ? MAX_LINES : 1);
+  const wraps = seat.online && seat.session.interaction?.choices?.length === WRAPPED_CHOICES;
+  return CARD_REST + LINE * (long ? MAX_LINES : 1) + (wraps ? CARD_ROW : 0);
 }
 
 /** Screen pixels that a card needs above the head of its character. */
@@ -134,6 +144,8 @@ export interface CardField extends LineField {
   /** Every character of the map. */
   figures: Occupied;
   marks: Occupied;
+  /** The floor and the walls of every place. */
+  grounds: readonly PlaceGround[];
 }
 
 export const onLines = (rect: Rect, { lines, lineEnds }: LineField) =>
@@ -151,13 +163,13 @@ export function stemOf({ side, rect, tail, rise }: CardSpot): Rect {
   };
 }
 
-/** The free side that covers the least of the lines, or null. */
+/** The free side that covers the least of the lines and of the other places, or null. */
 export function placeCard(
   seat: SceneSeat,
   name: NameSpot | undefined,
   field: CardField
 ): CardSpot | null {
-  const { zoom, view, taken, figures, marks } = field;
+  const { zoom, view, taken, figures, marks, grounds } = field;
   const own = markRect(seat, zoom);
   const free = placesInView(optionsFor(seat, zoom, name), view).filter(spot => {
     const { rect } = spot;
@@ -168,13 +180,18 @@ export function placeCard(
       marks.hits(rect) === (overlaps(own, rect) ? 1 : 0)
     );
   });
-  const costs = free.map(({ rect, rise }) => onLines(rect, field) + rise * RISE_STEP);
+  const costs = free.map(
+    ({ rect, rise }) =>
+      onLines(rect, field) +
+      rise * RISE_STEP +
+      strangeShare(rect, grounds, seat.computerId) * STRANGE_GROUND
+  );
   return free[costs.indexOf(Math.min(...costs))] ?? null;
 }
 
 /** The card that the owner opens with the pointer or the focus. It can lie over the map. */
 export function openCard(seat: SceneSeat, name: NameSpot | undefined, field: CardField): CardSpot {
-  const { zoom, view, taken, figures } = field;
+  const { zoom, view, taken, figures, grounds } = field;
   const options = optionsFor(seat, zoom, name, { clear: true }).map(option => ({
     option,
     cost:
@@ -182,7 +199,8 @@ export function openCard(seat: SceneSeat, name: NameSpot | undefined, field: Car
       (name && overlaps(option.rect, name.rect) ? OWN_NAME : 0) +
       figures.covers(option.rect) +
       taken.hits(option.rect) +
-      onLines(option.rect, field),
+      onLines(option.rect, field) +
+      strangeShare(option.rect, grounds, seat.computerId),
   }));
   return options.reduce((best, item) => (item.cost < best.cost ? item : best)).option;
 }

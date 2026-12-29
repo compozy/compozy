@@ -2,6 +2,8 @@
  * The words of the map. The plan has its own hook, so it runs only when one of these inputs
  * changes. A drag changes none of them.
  */
+import { useLocale } from "@compozy/i18n/react";
+
 import type { Detail, FleetSnapshot } from "../../contract";
 import type { Camera, Rect } from "../camera";
 import { NO_LABELS, planLabels, type LabelPlan } from "../labels";
@@ -34,11 +36,23 @@ export function useLabelPlan({
   window,
   selectedId,
 }: LabelPlanInput): LabelPlan {
+  const locale = useLocale();
   const fontReady = useFontReady();
   if (!fontReady) return NO_LABELS;
   const markers = rest
     ? markerSpots(camera, scene.asking, rest.controls).map(markerRect)
     : NO_MARKERS;
   const { links } = scene;
-  return planLabels({ scene, snapshot, links, zoom, detail, rest, window, markers, selectedId });
+  return planLabels({
+    scene,
+    snapshot,
+    links,
+    locale,
+    zoom,
+    detail,
+    rest,
+    window,
+    markers,
+    selectedId,
+  });
 }

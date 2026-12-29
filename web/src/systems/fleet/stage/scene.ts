@@ -1,7 +1,6 @@
 /** Everything the stage draws, in world pixels and in paint order. `buildScene` makes it. */
 import type { FigureShape } from "../characters/figure-shape";
-import type { Detail, FleetSession, FleetSnapshot, Seat, PlacePlan, WorldPlan } from "../contract";
-import { computerById } from "../lib/selectors";
+import type { Detail, FleetSession, PlacePlan, Seat, WorldPlan } from "../contract";
 import type { PlaceLink } from "../layout/links";
 import type { Point } from "../layout/curve";
 import type { RestMark } from "../layout/rest";
@@ -58,6 +57,8 @@ export interface Scene {
   places: readonly ScenePlace[];
   /** One line for each direction between two places, with its way around everything else. */
   links: readonly PlaceLink[];
+  /** World pixels of the widest floor. A character farther outside the view has no node. */
+  widest: number;
   /** The seat that shows a session, folded sessions included. */
   seatOf: ReadonlyMap<string, SceneSeat>;
   byId: ReadonlyMap<string, SceneSeat>;
@@ -71,11 +72,6 @@ const CROWD_REACH: Readonly<Record<number, number>> = { 2: 0.48, 3: 0.84 };
 const CROWN_RISE = 0.2;
 /** Without a crown, the air over the head. */
 const AIR = 0.02;
-export const UNKNOWN_PARENT = "Started from another session";
-
-export function computerOf(snapshot: FleetSnapshot, seat: SceneSeat) {
-  return computerById(snapshot, seat.computerId);
-}
 
 function boxAround({ feet, size }: SceneSeat, reach: number, top: number): Rect {
   return {

@@ -1,11 +1,11 @@
 /** Lines between two places: recent messages with an envelope, and children started elsewhere. */
+import { useLocale } from "@compozy/i18n/react";
 import { useEffect, useRef } from "react";
 
 import type { Detail } from "../contract";
 import { MESSAGE_WINDOW_SECONDS } from "../lib/selectors";
 import { curveAt, curvePath, type Curve } from "../layout/curve";
 import type { PlaceLink } from "../layout/links";
-import { prefersStill } from "./camera";
 import { arrowPath } from "./family-curve";
 import type { LinkSpot } from "./link-plan";
 import { wordOf } from "./link-word";
@@ -36,7 +36,7 @@ function Spark({ curve }: { curve: Curve }) {
   const ref = useRef<HTMLSpanElement>(null);
   useEffect(() => {
     const node = ref.current;
-    if (!node || prefersStill()) return;
+    if (!node) return;
     const frames = Array.from({ length: SPARK_STEPS + 1 }, (_, index) => {
       const t = index / SPARK_STEPS;
       const { x, y } = curveAt(curve, t);
@@ -56,12 +56,13 @@ export interface PlaceLinksProps {
   rootOfSeat: (seatId: string) => string;
   detail: Detail;
   world: { width: number; height: number };
-  /** Newest lines that carry a moving light. */
+  /** Newest lines that carry a moving light. Zero without motion and in a hidden window. */
   sparks: number;
   spots: ReadonlyMap<string, LinkSpot>;
 }
 
 export function PlaceLinks({ links, rootOfSeat, detail, world, sparks, spots }: PlaceLinksProps) {
+  const locale = useLocale();
   if (links.length === 0) return null;
   const newest = (detail === "far" ? [] : [...links])
     .filter(link => link.type === "message")
@@ -118,7 +119,9 @@ export function PlaceLinks({ links, rootOfSeat, detail, world, sparks, spots }: 
             style={{ left: middle.x, top: middle.y }}
           >
             {link.type === "message" ? <Envelope /> : null}
-            {spot.word ? <span className="fv-link-word">{wordOf(link, detail)}</span> : null}
+            {spot.word ? (
+              <span className="fv-link-word">{wordOf(link, detail, locale)}</span>
+            ) : null}
           </span>
         );
       })}

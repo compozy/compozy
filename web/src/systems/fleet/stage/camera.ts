@@ -38,7 +38,7 @@ const SETTLE_MS = 140;
 const clamp = (value: number, min: number, max: number) => Math.min(max, Math.max(min, value));
 const easeOut = (t: number) => 1 - (1 - t) ** 3;
 
-export function prefersStill(): boolean {
+function prefersStill(): boolean {
   return window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 }
 
@@ -61,6 +61,7 @@ export class Camera {
   private restListeners = new Set<() => void>();
   private flight = 0;
   private landing = 0;
+  private still = false;
   /** Where the current flight ends. */
   private target: CameraPose | null = null;
   private settleTimer = 0;
@@ -103,6 +104,11 @@ export class Camera {
 
   setUntouched(untouched: boolean): void {
     this.untouched = untouched;
+  }
+
+  /** With `still` the camera jumps. The reduced motion of the system does the same. */
+  setStill(still: boolean): void {
+    this.still = still;
   }
 
   /** World pixels that the screen shows, with a margin in screen pixels. */
@@ -195,7 +201,7 @@ export class Camera {
 
   go(target: CameraPose, options: FlyOptions = {}): void {
     this.stop();
-    if (options.jump || prefersStill() || this.viewport.width === 0) {
+    if (options.jump || this.still || prefersStill() || this.viewport.width === 0) {
       this.set(target);
       this.rest();
       return;
@@ -257,7 +263,7 @@ export class Camera {
     if (this.layer.style.getPropertyValue("--fv-inv") !== inverse) {
       this.layer.style.setProperty("--fv-inv", inverse);
     }
-    this.stage.setAttribute("data-fv-moving", "");
+    if (!this.stage.hasAttribute("data-fv-moving")) this.stage.setAttribute("data-fv-moving", "");
     window.clearTimeout(this.settleTimer);
     this.settleTimer = window.setTimeout(this.rest, SETTLE_MS);
   }

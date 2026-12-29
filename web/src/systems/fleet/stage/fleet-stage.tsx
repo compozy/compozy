@@ -2,23 +2,29 @@
  * The map: one world layer that the camera moves, and everything on it in paint order. The place
  * style draws the backdrop, the ground and the seat art. The stage draws the rest.
  */
+import * as m from "@compozy/i18n/messages/fleet_stage";
+import { useLocale } from "@compozy/i18n/react";
 import { Fragment, type ReactNode } from "react";
 
+import { usePrefersReducedMotion } from "@/components/assistant-ui/hooks/use-prefers-reduced-motion";
+import { useCurrentWindowVisible } from "@/systems/os";
+
+import type { FleetSession, FleetSnapshot } from "../contract";
 import { computerById, stateCounts } from "../lib/selectors";
-import type { FleetSnapshot } from "../contract";
-import { AttentionMark, QuestionCard } from "./attention";
+import { AttentionMark, QuestionFrame } from "./attention";
+import { AttentionLive } from "./attention-live";
 import type { Camera, Rect } from "./camera";
-import { seatLabel } from "./describe";
+import { shownPlaces, windowReach } from "./cull";
+import { placeName } from "./describe";
 import { EdgeMarkers } from "./edge-markers";
 import { FamilyLines } from "./family-lines";
 import { familyStops } from "./keyboard";
-import { overlaps } from "./geometry";
-import { focusLabels } from "./labels";
+import { CALM_ZOOM, focusLabels } from "./labels";
 import { NameTag } from "./name-tag";
 import { PlaceLabel } from "./place-label";
 import { PlaceLinks } from "./place-links";
 import { isCurrent } from "./readout";
-import { RestMarkButton } from "./rest-mark";
+import { RestBadge } from "./rest-mark";
 import type { Scene, SceneSeat } from "./scene";
 import { SeatView } from "./seat-view";
 import { stageOptions, type StagedPlaceStyle } from "./stage-options";
@@ -33,8 +39,6 @@ import "./lines.css";
 /** With more characters than this on the screen, only the ones that need the owner move. */
 const LIVE_CHARACTERS = 70;
 const LIVE_LINKS = 6;
-/** World pixels around a place that its seats can use outside the bounds. */
-const SEAT_REACH = 120;
 const NO_CONTROLS: readonly Rect[] = [];
 
 export interface FleetStageProps {
@@ -47,7 +51,8 @@ export interface FleetStageProps {
   litRootId?: string | null;
   onSelect: (sessionId: string | null) => void;
   onToggleGroup: (groupId: string) => void;
-  onAnswer: (sessionId: string, allowed: boolean) => void;
+  /** The question of a session with its answers. The stage draws the frame and finds the place. */
+  renderQuestion: (session: FleetSession) => ReactNode;
   onOpenPlace: (computerId: string) => void;
   onComputerAction: (computerId: string) => void;
   onGoToSeat: (seat: SceneSeat) => void;
@@ -57,22 +62,6 @@ export interface FleetStageProps {
   waiting?: ReactNode;
   /** Controls that sit over the map. */
   children?: ReactNode;
-}
-
-function near(place: Rect, window: Rect): boolean {
-  return overlaps(
-    {
-      x: place.x - SEAT_REACH,
-      y: place.y - SEAT_REACH,
-      width: place.width + SEAT_REACH * 2,
-      height: place.height + SEAT_REACH * 2,
-    },
-    window
-  );
-}
-
-function inWindow(seat: SceneSeat, window: Rect): boolean {
-  return near({ x: seat.ground.x, y: seat.ground.y, width: 0, height: 0 }, window);
 }
 
 const OWN_LINES = [".fv-link", ".fv-link-label"];
@@ -122,7 +111,7 @@ export function FleetStage({
   litRootId = null,
   onSelect,
   onToggleGroup,
-  onAnswer,
+  renderQuestion,
   onOpenPlace,
   onComputerAction,
   onGoToSeat,
@@ -130,8 +119,16 @@ export function FleetStage({
   waiting = null,
   children,
 }: FleetStageProps) {
-  const { stageRef, layerRef, readout, hovered, rest } = useStageView(camera, children);
-  const { focusId, focusOn, onFocus, onBlur } = useStageFocus(stageRef, camera, visit);
+  const locale = useLocale();
+  const awake = useCurrentWindowVisible();
+  const calm = usePrefersReducedMotion();
+  const { stageRef, layerRef, readout, hovered, rest } = useStageView({
+    camera,
+    controls: children,
+    reach: windowReach(scene),
+    still: calm,
+  });
+  const { focusId, heldId, lastId, closedId, ...focus } = useStageFocus(stageRef, camera, visit);
 
   const { detail, zoom, window } = readout;
   const options = stageOptions(style);
@@ -149,25 +146,24 @@ export function FleetStage({
     window: rest ? null : window,
     selectedId: selectedSeat?.id ?? null,
   });
-  const focused = focusLabels(labels, hoveredSeat ?? focusSeat, detail);
   const over = hoveredSeat ?? focusSeat;
+  const canOpen = hoveredSeat !== null || closedId === null || closedId !== focusId;
+  const focused = focusLabels(labels, over, detail, canOpen);
 
-  // The place of the focused session stays drawn, so the focus has a target during a flight.
-  const places = scene.places.filter(
-    ({ bounds, plan }) => near(bounds, window) || plan.computerId === focusSeat?.computerId
-  );
-  const shown = places.map(place => ({
-    place,
-    seats: place.seats.filter(seat => inWindow(seat, window) || seat.id === focusId),
-  }));
+  const kept = new Set([focusId, heldId].flatMap(id => id ?? []));
+  const shown = shownPlaces(scene, window, kept);
+  const places = shown.map(({ place }) => place);
   const seats = shown.flatMap(item => item.seats);
   const artReady = useArtReady(stageRef, style.id, rest !== null && isCurrent(readout, rest));
-  const still = seats.length > LIVE_CHARACTERS || detail === "far";
-  const firstStop = familyStops(scene)[0]?.[0]?.id ?? null;
-  const tabStop = focusSeat?.id ?? firstStop;
+  const still = calm || seats.length > LIVE_CHARACTERS || detail === "far";
+  // Tab comes back to the last character. When it is not drawn, Tab goes to the first family here.
+  const drawn = new Set(seats.map(({ id }) => id));
+  const tabStop =
+    [focusId, heldId, lastId].find(id => id !== null && drawn.has(id)) ??
+    familyStops(scene).find(([lead]) => lead && drawn.has(lead.id))?.[0]?.id ??
+    seats[0]?.id;
 
-  const litSeat = hoveredSeat ?? focusSeat;
-  const lit = litSeat?.rootId ?? litRootId;
+  const lit = over?.rootId ?? litRootId;
   const litSeats = lit
     ? scene.places.flatMap(place => place.seats.filter(seat => seat.rootId === lit))
     : [];
@@ -178,15 +174,35 @@ export function FleetStage({
 
   return (
     <div
-      aria-label="Map of your computers"
+      aria-label={m.fleet_stage_map({}, { locale })}
       className="fv-stage"
       aria-busy={!artReady}
+      data-fv-asleep={awake ? undefined : ""}
       data-fv-detail={detail}
+      data-fv-still={calm ? "" : undefined}
       data-fv-waiting={artReady ? undefined : ""}
-      onBlur={onBlur}
-      onClick={event => handleStageClick(event, { scene, onSelect, onToggleGroup, onOpenPlace })}
-      onFocus={onFocus}
-      onKeyDown={event => handleStageKey(event, { scene, camera, focusOn, onSelect })}
+      onBlur={focus.onBlur}
+      onClick={event =>
+        handleStageClick(event, {
+          scene,
+          focusSeat: focus.focusSeat,
+          onSelect,
+          onToggleGroup,
+          onOpenPlace,
+        })
+      }
+      onFocus={focus.onFocus}
+      onKeyDown={event =>
+        handleStageKey(event, {
+          scene,
+          camera,
+          hasOpenedCard: over === focusSeat && focused.card !== null,
+          closeCard: focus.closeCard,
+          focusOn: focus.focusOn,
+          leave: focus.leave,
+          onSelect,
+        })
+      }
       ref={stageRef}
       role="region"
       // The map itself takes the arrow keys that move the camera.
@@ -227,7 +243,11 @@ export function FleetStage({
           const computer = computerById(snapshot, place.plan.computerId);
           return (
             <div
-              aria-label={computer?.name}
+              aria-label={placeName(
+                computer?.name ?? place.plan.computerId,
+                stateCounts(snapshot, place.plan.computerId).total,
+                locale
+              )}
               className="fv-place"
               data-computer={place.plan.computerId}
               data-link={computer?.link}
@@ -238,11 +258,12 @@ export function FleetStage({
                 <SeatView
                   detail={detail}
                   focused={seat.id === focusId}
+                  hasArt={detail !== "far" || zoom >= CALM_ZOOM}
                   key={seat.id}
-                  label={seatLabel(snapshot, seat)}
                   plan={place.plan}
                   seat={seat}
                   selected={seat.id === selectedSeat?.id}
+                  snapshot={snapshot}
                   still={still}
                   style={style}
                   tabStop={seat.id === tabStop}
@@ -256,12 +277,12 @@ export function FleetStage({
           detail={detail}
           links={scene.links}
           rootOfSeat={id => scene.byId.get(id)?.rootId ?? id}
-          sparks={LIVE_LINKS}
+          sparks={awake && !calm ? LIVE_LINKS : 0}
           spots={labels.links}
           world={scene.world}
         />
         {detail === "far"
-          ? places.map(place => <RestMarkButton key={place.plan.computerId} place={place} />)
+          ? places.map(place => <RestBadge key={place.plan.computerId} place={place} />)
           : null}
         {seats.map(seat => {
           const own = seat.id === over?.id ? focused.name : null;
@@ -302,12 +323,15 @@ export function FleetStage({
             <Fragment key={seat.id}>
               {card && !opened ? null : <AttentionMark seat={seat} />}
               {card ? (
-                <QuestionCard onAnswer={onAnswer} over={opened !== null} seat={seat} spot={card} />
+                <QuestionFrame over={opened !== null} seat={seat} spot={card}>
+                  {renderQuestion(seat.session)}
+                </QuestionFrame>
               ) : null}
             </Fragment>
           );
         })}
       </div>
+      <AttentionLive snapshot={snapshot} />
       {artReady ? (
         <EdgeMarkers
           asking={scene.asking}

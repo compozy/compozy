@@ -1,7 +1,8 @@
 /**
  * The scene of the map: the layout of the world and its seats. It is made again only when the
- * data, the style, the shape of the view or the open groups change.
+ * data, the style, the language, the shape of the view or the open groups change.
  */
+import { useLocale } from "@compozy/i18n/react";
 import { useState } from "react";
 
 import type { FleetSnapshot, WorldPlan } from "../contract";
@@ -43,13 +44,14 @@ export function useFleetScene(
   style: StagedPlaceStyle,
   size: Size
 ): FleetScene {
+  const locale = useLocale();
   const [expanded, setExpanded] = useState(NO_GROUPS);
   const aspect = bucket(size.whole / size.height);
   const viewHeight = heightStep(size.height);
   const worldKey = `${style.id}:${aspect}:${viewHeight}`;
   const [memory, setMemory] = useState<PlanMemory>({ key: worldKey, calm: null });
   const [planned, setPlanned] = useState<{ inputs: readonly unknown[]; scene: Scene } | null>(null);
-  const inputs = [snapshot, style, worldKey, expanded] as const;
+  const inputs = [snapshot, style, worldKey, expanded, locale] as const;
   let scene = planned?.scene;
   if (!planned || !scene || inputs.some((input, index) => input !== planned.inputs[index])) {
     const previous = memory.key === worldKey ? memory.calm : null;
@@ -57,7 +59,7 @@ export function useFleetScene(
       viewHeight,
       artRise: plan => artRiseOf(style, plan),
     });
-    scene = buildScene(world, snapshot, style);
+    scene = buildScene(world, snapshot, style, locale);
     setPlanned({ inputs, scene });
     if (expanded.size === 0) setMemory({ key: worldKey, calm: world });
   }
@@ -65,7 +67,7 @@ export function useFleetScene(
     scene,
     worldKey,
     hasOpenGroups: expanded.size > 0,
-    openGroup: groupId => setExpanded(new Set(expanded).add(groupId)),
+    openGroup: groupId => setExpanded(now => new Set(now).add(groupId)),
     closeGroups: () => setExpanded(NO_GROUPS),
   };
 }

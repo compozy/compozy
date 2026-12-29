@@ -19,8 +19,8 @@ export interface ArcShape {
   cost: number;
 }
 
-/** Every arc, the calmest first. Both ends bend to the same side, so no line makes an S. */
-export const ARCS: readonly ArcShape[] = SIDES.flatMap(side =>
+/** Every arc. Both ends bend to the same side, so no line makes an S. */
+const SHAPES: readonly ArcShape[] = SIDES.flatMap(side =>
   HEIGHTS.flatMap(first =>
     HEIGHTS.flatMap(last =>
       LEANS.flatMap((firstLean, a) =>
@@ -36,7 +36,10 @@ export const ARCS: readonly ArcShape[] = SIDES.flatMap(side =>
       )
     )
   )
-).toSorted((a, b) => a.cost - b.cost);
+);
+
+/** The calmest arc is first. */
+export const ARCS: readonly ArcShape[] = [...SHAPES].sort((a, b) => a.cost - b.cost);
 
 const move = (point: Point, by: Point, scale = 1): Point => ({
   x: point.x + by.x * scale,

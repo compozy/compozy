@@ -19,13 +19,23 @@ export interface StageView {
   rest: RestView | null;
 }
 
-/** `controls` are the controls over the map. The view at rest looks at them again when they change. */
-export function useStageView(camera: Camera, controls: unknown): StageView {
+export interface StageViewInput {
+  camera: Camera;
+  /** The controls over the map. The view at rest looks at them again when they change. */
+  controls: unknown;
+  /** World pixels that the drawn window can add around the view. */
+  reach: number;
+  /** The owner wants less motion, so the camera moves without a flight. */
+  still: boolean;
+}
+
+export function useStageView({ camera, controls, reach, still }: StageViewInput): StageView {
   const stageRef = useRef<HTMLDivElement>(null);
   const layerRef = useRef<HTMLDivElement>(null);
-  const readout = useReadout(camera);
+  const readout = useReadout(camera, reach);
   const hovered = useHovered(stageRef);
   const rest = useRestView(camera, stageRef, controls);
+  useLayoutEffect(() => camera.setStill(still), [camera, still]);
   useLayoutEffect(() => camera.attach(stageRef.current!, layerRef.current!), [camera]);
   useCameraInput(camera, stageRef);
   return { stageRef, layerRef, readout, hovered, rest };

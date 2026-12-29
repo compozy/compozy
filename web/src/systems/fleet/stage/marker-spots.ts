@@ -68,7 +68,7 @@ export function markerSpots(
   const taken = [...blocked];
   const outside = asking.flatMap(seat => outsideOf(camera, seat) ?? []);
   return EDGE_SIDES.flatMap((side): MarkerSpot[] => {
-    const here = outside.filter(item => item.side === side).toSorted((a, b) => a.far - b.far);
+    const here = outside.filter(item => item.side === side).sort((a, b) => a.far - b.far);
     if (here.length === 0) return [];
     const mean = {
       x: here.reduce((sum, item) => sum + item.x, 0) / here.length,

@@ -2,6 +2,8 @@
  * Decides which names, place names, lines and questions show. Everything here is in screen pixels
  * at one zoom, with the world origin as zero.
  */
+import type { Locale } from "@compozy/i18n";
+
 import type { Detail, FleetSnapshot } from "../contract";
 import type { PlaceLink } from "../layout/links";
 import type { Rect } from "./camera";
@@ -30,6 +32,7 @@ import {
   type NameSpot,
 } from "./name-plan";
 import { Occupied } from "./occupied";
+import { groundsOf, type PlaceGround } from "./place-ground";
 import { planPlaceLabels, type PlaceLabelSpot } from "./place-label-plan";
 import {
   bodyRect,
@@ -89,6 +92,8 @@ export interface LabelInput {
   scene: Scene;
   snapshot: FleetSnapshot;
   links: readonly PlaceLink[];
+  /** The language of the words on the lines. */
+  locale: Locale;
   /** The zoom of the current step. A rest view brings the exact one. */
   zoom: number;
   detail: Detail;
@@ -153,6 +158,8 @@ interface Base {
   limit: number;
   cards: ReadonlyMap<string, CardSpot>;
   lines: LineField;
+  /** The ground of every place. A card stays off the ones that are not its own. */
+  grounds: readonly PlaceGround[];
 }
 
 /** What is the same in every order: the questions come first, then the computer names. */
@@ -182,19 +189,21 @@ function baseOf({ scene, snapshot, detail, rest, markers, window, ...input }: La
   );
   const limit = cardLimit(detail, questions.length);
   const lines = linkParts(input.links, zoom);
-  const labelField = { scene, snapshot, zoom, detail, view, fixed, cards: [] };
+  const grounds = groundsOf(scene, zoom);
+  const { locale } = input;
+  const labelField = { scene, snapshot, locale, zoom, detail, view, fixed, cards: [], grounds };
   const wanted = planPlaceLabels(labelField);
   const labels = [...wanted.values()].map(({ rect }) => rect);
-  const room = { seats, asking, limit, zoom, detail, view, fixed, labels, lines };
+  const room = { seats, asking, limit, zoom, detail, view, fixed, labels, lines, grounds };
   const cards = reserveCards(room);
   const ground = [...cards.values()].flatMap(card => [card.rect, stemOf(card)]);
   const isFree = ground.every(rect => labels.every(label => !overlaps(rect, label)));
   const places = isFree ? wanted : planPlaceLabels({ ...labelField, cards: ground });
-  return { fixed: [...fixed, ...ground], places, seats, asking, limit, cards, lines };
+  return { fixed: [...fixed, ...ground], places, seats, asking, limit, cards, lines, grounds };
 }
 
 function attempt(input: LabelInput, base: Base, order: Order): Attempt {
-  const { fixed, places, seats, asking, limit, lines } = base;
+  const { fixed, places, seats, asking, limit, lines, grounds } = base;
   const { scene, links, detail, rest, selectedId } = input;
   const zoom = rest?.zoom ?? input.zoom;
   const view = rest?.view ?? null;
@@ -244,10 +253,10 @@ function attempt(input: LabelInput, base: Base, order: Order): Attempt {
   const first = (seat: SceneSeat) => (seat.id === selectedId ? -1 : rank(seat));
   const ahead = order.leadersFirst ? others.filter(seat => first(seat) < 1) : [];
   for (const seat of ahead) keep(seat, placeName(seat, field, true));
-  for (const seat of asking.toSorted((a, b) => toSide(a) - toSide(b))) {
+  for (const seat of [...asking].sort((a, b) => toSide(a) - toSide(b))) {
     keep(seat, placeAsk(seat, field));
   }
-  for (const seat of others.toSorted((a, b) => first(a) - first(b))) {
+  for (const seat of [...others].sort((a, b) => first(a) - first(b))) {
     if (!names.has(seat.id)) keep(seat, placeName(seat, field, first(seat) < 2));
   }
 
@@ -261,6 +270,7 @@ function attempt(input: LabelInput, base: Base, order: Order): Attempt {
     taken,
     figures,
     marks,
+    grounds,
     ...lines,
   };
   const cards = new Map(base.cards);
@@ -308,7 +318,7 @@ function attempt(input: LabelInput, base: Base, order: Order): Attempt {
       names,
       cards,
       places,
-      links: planLinks(links, zoom, detail, taken, figures, view),
+      links: planLinks(links, zoom, detail, taken, figures, view, input.locale),
       field: cardField,
     },
     loss,
@@ -332,14 +342,20 @@ export interface Focused {
  * What the seat under the pointer or the focus adds to a plan. No other word moves for it, so the
  * map stays still while the pointer crosses it.
  */
-export function focusLabels(plan: LabelPlan, seat: SceneSeat | null, detail: Detail): Focused {
+export function focusLabels(
+  plan: LabelPlan,
+  seat: SceneSeat | null,
+  detail: Detail,
+  /** False after the owner closed the card with Escape. */
+  hasCard = true
+): Focused {
   const { field } = plan;
   if (!seat || !field) return { hidden: new Set(), name: null, card: null };
   const known = plan.names.get(seat.id);
   const more = secondLine(seat, detail, true) !== secondLine(seat, detail);
   const { zoom, view } = field;
   const name = known && !more ? null : placeOver(seat, { zoom, detail, view }, known);
-  const asks = seat.session.state === "needs_you" && seat.session.question;
+  const asks = hasCard && seat.session.state === "needs_you" && seat.session.question;
   const card = asks && !plan.cards.has(seat.id) ? openCard(seat, name ?? known!, field) : null;
   const over = [name?.rect, card?.rect].flatMap(rect => rect ?? []);
   const hidden = [...plan.names].flatMap(([id, spot]) =>

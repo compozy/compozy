@@ -7,6 +7,7 @@ import type { Detail } from "../contract";
 import type { Rect } from "./camera";
 import {
   onLines,
+  STRANGE_GROUND,
   optionsFor,
   placesInView,
   stemOf,
@@ -16,6 +17,7 @@ import {
 import { grown, overlaps, scaled } from "./geometry";
 import { figuresOf, markRect, tagRect } from "./name-plan";
 import { Occupied } from "./occupied";
+import { strangeShare, type PlaceGround } from "./place-ground";
 import { faceRect, figureRect, type SceneSeat } from "./scene";
 
 /** More open questions than this turn a calm view into a wall of cards. */
@@ -61,11 +63,13 @@ export interface CardRoomInput {
   /** Where the names of the computers want to stand. */
   labels: readonly Rect[];
   lines: LineField;
+  /** The floor and the walls of every place. */
+  grounds: readonly PlaceGround[];
 }
 
 /** The ground of the first questions. Only a lone question can cover a part of a character. */
 export function reserveCards(input: CardRoomInput): ReadonlyMap<string, CardSpot> {
-  const { seats, asking, limit, zoom, detail, view, lines } = input;
+  const { seats, asking, limit, zoom, detail, view, lines, grounds } = input;
   const cards = new Map<string, CardSpot>();
   const isSeen = (seat: SceneSeat) => !view || overlaps(scaled(figureRect(seat), zoom), view);
   const first = asking.filter(seat => seat.session.question && isSeen(seat)).slice(0, limit);
@@ -115,6 +119,7 @@ export function reserveCards(input: CardRoomInput): ReadonlyMap<string, CardSpot
         leaderNames.hits(rect) * COST.leaderName +
         names.hits(rect) * COST.name +
         Math.min(COST.line, onLines(rect, lines)) +
+        strangeShare(rect, grounds, seat.computerId) * STRANGE_GROUND +
         rise * COST.rise;
       if (!best || cost < best.cost) best = { spot, cost };
     }

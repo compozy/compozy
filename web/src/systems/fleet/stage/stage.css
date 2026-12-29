@@ -208,6 +208,12 @@
   transform: scale(var(--fv-inv)) translate(var(--fv-dx), var(--fv-dy));
 }
 
+/* A card over the head stands on its lower edge, so more words grow away from the character. */
+.fv-bubble[data-side="top"] {
+  transform: scale(var(--fv-inv))
+    translate(var(--fv-dx), calc(var(--fv-dy) + var(--fv-height) - 100%));
+}
+
 .fv-bubble[data-over] {
   z-index: 2;
 }
@@ -312,7 +318,7 @@
   transform: translate(-50%, -70%);
 }
 
-/* Light: works. Hollow: waits. Faint: finished or idle. No dot has a color, because amber is news. */
+/* Light: works. Hollow: waits. Faint: finished or idle. Only a session that needs you has a color. */
 .fv-dot {
   width: 11px;
   height: 11px;
@@ -324,6 +330,15 @@
 .fv-dot[data-group] {
   width: 17px;
   border-radius: 9px;
+}
+
+.fv-dot[data-leader] {
+  width: 15px;
+  height: 15px;
+}
+
+.fv-dot[data-state="needs_you"] {
+  background: var(--fv-attn);
 }
 
 .fv-dot[data-state="waiting"] {
@@ -430,4 +445,19 @@
   50% {
     opacity: 0.72;
   }
+}
+
+/* Nobody sees a hidden window, so nothing moves in it. */
+.fv-stage[data-fv-asleep] *,
+.fv-stage[data-fv-asleep] *::before,
+.fv-stage[data-fv-asleep] *::after {
+  animation-play-state: paused !important;
+}
+
+/* The owner wants less motion. The app setting and the system setting do the same. */
+.fv-stage[data-fv-still] :is(.fv-world, [data-slot="fleet-backdrop"]) *,
+.fv-stage[data-fv-still] :is(.fv-world, [data-slot="fleet-backdrop"]) *::before,
+.fv-stage[data-fv-still] :is(.fv-world, [data-slot="fleet-backdrop"]) *::after {
+  animation: none !important;
+  transition: none !important;
 }

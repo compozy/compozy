@@ -2,19 +2,33 @@
  * Amber markers on the edge of the screen for sessions that wait for the owner outside it. The
  * camera moves them directly, without a render.
  */
+import type { Locale } from "@compozy/i18n";
+import * as m from "@compozy/i18n/messages/fleet_stage";
+import { useLocale } from "@compozy/i18n/react";
 import { ArrowRight } from "@compozy/ui/icons";
 import { useEffect, useRef } from "react";
 
 import type { Camera, Rect } from "./camera";
-import { EDGE_SIDES, markerSpots, type EdgeSide } from "./marker-spots";
+import { EDGE_SIDES, markerSpots, type EdgeSide, type MarkerSpot } from "./marker-spots";
 import type { SceneSeat } from "./scene";
 
-const WHERE: Readonly<Record<EdgeSide, string>> = {
-  top: "above",
-  right: "to the right",
-  bottom: "below",
-  left: "to the left",
+const NAME: Readonly<Record<EdgeSide, (locale: Locale) => string>> = {
+  top: locale => m.fleet_stage_edge_top({}, { locale }),
+  right: locale => m.fleet_stage_edge_right({}, { locale }),
+  bottom: locale => m.fleet_stage_edge_bottom({}, { locale }),
+  left: locale => m.fleet_stage_edge_left({}, { locale }),
 };
+
+/** Moves one marker. The camera calls this on each frame, so equal values write nothing. */
+function placeMarker(node: HTMLElement, spot: MarkerSpot | undefined): void {
+  if (node.hidden !== !spot) node.hidden = !spot;
+  if (!spot) return;
+  node.style.transform = `translate(${spot.x}px, ${spot.y}px) translate(-50%, -50%)`;
+  node.style.setProperty("--fv-turn", `${spot.angle}rad`);
+  const count = node.querySelector("[data-edge-count]");
+  const words = String(spot.seats.length);
+  if (count && count.textContent !== words) count.textContent = words;
+}
 
 export interface EdgeMarkersProps {
   camera: Camera;
@@ -26,6 +40,7 @@ export interface EdgeMarkersProps {
 }
 
 export function EdgeMarkers({ camera, asking, blocked, onGo }: EdgeMarkersProps) {
+  const locale = useLocale();
   const rootRef = useRef<HTMLDivElement>(null);
   useEffect(() => {
     const root = rootRef.current;
@@ -34,12 +49,10 @@ export function EdgeMarkers({ camera, asking, blocked, onGo }: EdgeMarkersProps)
     const place = () => {
       const spots = markerSpots(camera, asking, blocked);
       for (const node of nodes) {
-        const spot = spots.find(({ side }) => side === node.dataset.edge);
-        node.hidden = !spot;
-        if (!spot) continue;
-        node.style.transform = `translate(${spot.x}px, ${spot.y}px) translate(-50%, -50%)`;
-        node.style.setProperty("--fv-turn", `${spot.angle}rad`);
-        node.querySelector("[data-edge-count]")!.textContent = String(spot.seats.length);
+        placeMarker(
+          node,
+          spots.find(({ side }) => side === node.dataset.edge)
+        );
       }
     };
     place();
@@ -55,7 +68,7 @@ export function EdgeMarkers({ camera, asking, blocked, onGo }: EdgeMarkersProps)
     <div className="contents" ref={rootRef}>
       {EDGE_SIDES.map(side => (
         <button
-          aria-label={`Go to the session that needs you ${WHERE[side]}`}
+          aria-label={NAME[side](locale)}
           className="fv-edge"
           data-edge={side}
           data-fv-chrome=""

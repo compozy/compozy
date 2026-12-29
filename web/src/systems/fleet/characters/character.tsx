@@ -5,13 +5,13 @@
 import type { CSSProperties } from "react";
 
 import { cn } from "@compozy/ui";
+import { SleepMarks } from "@compozy/ui/agent-bodies";
 
 import type { Species } from "../contract";
 import crownUrl from "./art/crown.webp";
 import { CROWN_SEAT, CROWN_WIDTH } from "./crown";
-import { SleepMarks } from "@compozy/ui/agent-bodies";
-import { spriteUrl } from "./sprites";
 import { CHILD_SIZE, FOOT, HEAD, SPRITE, type CharacterPose } from "./poses";
+import { spriteUrl } from "./sprites";
 
 export interface CharacterProps {
   species: Species;

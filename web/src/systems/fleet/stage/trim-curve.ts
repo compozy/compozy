@@ -22,7 +22,7 @@ export function trimCurve(
 ): Curve {
   const steps = Array.from({ length: STEPS + 1 }, (_, index) => index / STEPS);
   const t0 = steps.find(t => !atStart(curveAt(curve, t))) ?? 0;
-  const t1 = steps.findLast(t => !atEnd(curveAt(curve, t))) ?? 1;
+  const t1 = [...steps].reverse().find(t => !atEnd(curveAt(curve, t))) ?? 1;
   if (t1 <= t0) return curve;
   return [
     blossom(curve, t0, t0, t0),

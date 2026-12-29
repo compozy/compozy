@@ -2,8 +2,8 @@
  * The space that a figure takes, for the names, the cards and the lines around it. All numbers are
  * shares of the figure's size, from its feet: `x` goes right, and `top` goes up.
  */
-import { BODY_BOX, HEAD_BOX } from "@compozy/ui/agent-bodies";
-import { bodyOf } from "@compozy/ui/agent-bodies";
+import { BODY_BOX, bodyOf, HEAD_BOX } from "@compozy/ui/agent-bodies";
+
 import type { FleetSession } from "../contract";
 import { lightOf } from "./light";
 import { FOOT, poseOf } from "./poses";
