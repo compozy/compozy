@@ -4,7 +4,7 @@ area: MS
 title: Agent Permissions page and Settings share one five-level vocabulary
 persona: Dora
 journey: J-31
-expected: An agent's home lists Permissions under Setup with the current level as its summary. The Permissions page shows the five levels in one column with one-line descriptions — Ask before every action, Ask before changes, Accept edits, Auto-review, Full access. An always-on agent with nothing set selects Accept edits with a Default pill; an on-demand agent adds Follow Settings naming the current Settings level. Choosing Auto-review on a provider that declares no reviewer shows the Not available pill and the "has no AI reviewer" warning; a running session that fell back shows the degraded warning. Full access shows no provider-reviewer note on any provider, Codex included, because approve-all runs the provider unrestricted (#1473). Always-on agents show "Whose requests can it answer?" with Only its own sessions and Any session it can reach. Exceptions start closed; Add an exception adds an action, path and Allow/Never row, a path outside the project blocks Save with the reason, and listed exceptions show the coverage note. Save writes `permissions`, `session_approval` and `permission_rules` in one digest-guarded update and the values survive a reread and `agent show -o json`. An extension-owned agent shows the page read-only. Settings → General → Permissions shows the same five labels in one column, and New agent's Advanced section uses the same labels.
+expected: An agent's home lists Permissions under Setup with the current level as its summary. The Permissions page shows the five levels in one column with descriptions — Ask before every action, Ask before changes, Accept edits, Auto-review, Full access. An existing always-on agent without a level keeps Accept edits and offers Auto-review. A new always-on agent uses Auto-review by default. An on-demand agent adds Follow Settings naming the current Settings level. For an on-demand agent, choosing Auto-review on a provider that declares no reviewer shows the Not available pill and the "has no AI reviewer" warning; a running session that fell back shows the degraded warning. Full access shows no provider-reviewer note on any provider, Codex included, because approve-all runs the provider unrestricted (#1473). Always-on agents show "Whose requests can it answer?" with Only its own sessions and Any session it can reach. Exceptions start closed; Add an exception adds an action, path and Allow/Never row, a path outside the project blocks Save with the reason, and listed exceptions show the coverage note. Save writes `permissions`, `session_approval` and `permission_rules` in one digest-guarded update and the values survive a reread and `agent show -o json`. An extension-owned agent shows the page read-only. Settings → General → Permissions shows the same five labels in one column, and New agent's Advanced section uses the same labels.
 entry_points: web desktop shell → Agents → agent home → Permissions; Settings → General → Permissions; New agent → Advanced
 qa_status: partial
 bug_ids: BUG-20261103-reviewer-mode-omitted
@@ -26,7 +26,13 @@ on-demand agent and confirm Follow Settings names the level from Settings → Ge
 installed by an extension and confirm every control is disabled. Instructions, Heartbeat and
 Permissions show the same notice, and it says to duplicate the agent to make changes.
 
-Provider reviewer availability reads `reviewer_mode` from `GET /api/providers`; when the daemon omits
+For an existing always-on agent at Accept edits, select **Not now**. Reopen Permissions.
+Confirm that the offer stays hidden for that agent and that the definition did not change.
+Open a second agent at Accept edits. Select **Use Auto-review** and confirm that the definition now contains `permissions: auto`.
+Disable the action reviewer in the workspace. Confirm that Auto-review remains selectable.
+The card must say that all these actions wait for you. Restore the previous setting.
+
+For on-demand agents, provider reviewer availability reads `reviewer_mode` from `GET /api/providers`; when the daemon omits
 the field the page shows no reviewer warning. Verify against a provider configured with an empty
 `reviewer_mode` once the field ships.
 

@@ -115,7 +115,8 @@ export const settingsKeys = {
       normalizeText(filter.profile),
     ] as const,
 
-  rolesStatus: () => [...settingsKeys.all, "roles-status"] as const,
+  rolesStatus: (workspace?: string) =>
+    [...settingsKeys.all, "roles-status", ...(workspace ? [workspace] : [])] as const,
 
   collections: settingsKeysFor().collections,
 

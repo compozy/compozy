@@ -119,6 +119,7 @@ export function useAgentSettingsPage({ name, section }: UseAgentSettingsPageOpti
   const catalog = useRuntimeModelCatalog(catalogProviders, { enabled: Boolean(agentQuery.data) });
 
   return {
+    destination,
     runtimeWorkspaceId,
     agent: agentQuery.data,
     agentLoading: agentQuery.isLoading,

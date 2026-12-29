@@ -126,10 +126,10 @@ export function settingsUpdateOptions(restingInterval = SECTION_REFETCH_INTERVAL
   });
 }
 
-export function settingsRolesStatusOptions() {
+export function settingsRolesStatusOptions(workspace?: string) {
   return queryOptions({
-    queryKey: settingsKeys.rolesStatus(),
-    queryFn: ({ signal }) => getRolesStatus(signal),
+    queryKey: settingsKeys.rolesStatus(workspace),
+    queryFn: ({ signal }) => getRolesStatus(signal, workspace),
     staleTime: SECTION_STALE_TIME,
     refetchInterval: SECTION_REFETCH_INTERVAL,
     retry: shouldRetrySettingsQuery,

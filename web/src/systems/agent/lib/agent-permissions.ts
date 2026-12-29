@@ -73,15 +73,33 @@ export function agentReachText(
 /** `widerAccess` is the `workspace_access: unrestricted` grant of the agent. */
 export function agentPermissionLevels(
   locale: Locale,
-  widerAccess = false
+  {
+    widerAccess = false,
+    alwaysOn = false,
+    noModel = false,
+  }: {
+    widerAccess?: boolean;
+    alwaysOn?: boolean;
+    noModel?: boolean;
+  } = {}
 ): AgentPermissionLevelOption[] {
-  return PERMISSION_LEVELS.map(({ value, icon, label, description }) => ({
-    value,
-    icon,
-    label: label({}, { locale }),
-    description: `${agentReachText(value, widerAccess, locale)} ${description({}, { locale })}`,
-  }));
+  return PERMISSION_LEVELS.map(({ value, icon, label, description }) => {
+    const automaticReview = alwaysOn && value === "auto";
+    const details = [
+      agentReachText(value, widerAccess, locale),
+      automaticReview ? m.agent_editors_policy_review({}, { locale }) : description({}, { locale }),
+      automaticReview && noModel && m.agent_editors_policy_wait({}, { locale }),
+    ];
+    return {
+      value,
+      icon,
+      label: label({}, { locale }),
+      description: details.filter(Boolean).join(" "),
+    };
+  });
 }
+
+export const NEW_ALWAYS_ON_PERMISSION: AgentPermissionLevel = "auto";
 
 /** What an always-on agent with no `permissions` runs at. */
 export const ALWAYS_ON_DEFAULT_PERMISSION: AgentPermissionLevel = "approve-edits";

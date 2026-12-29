@@ -72,6 +72,9 @@ vi.mock("@tanstack/react-router", async importOriginal => ({
 // Serve all of it and fail any unhandled request in-process. MSW would otherwise pass it to a
 // real socket, and the refused connection fails the mocked requests queued on it (#1445).
 const shellHandlers = [
+  http.get("*/api/roles", () =>
+    HttpResponse.json({ roles: [{ role: "action_review", enabled: true, diagnostics: [] }] })
+  ),
   compozyApiMock.get("/api/workspaces", () => HttpResponse.json({ workspaces: [] })),
   compozyApiMock.get("/api/tools", () =>
     HttpResponse.json({ tools: [], count: 0, total: 0, has_more: false })
@@ -2289,6 +2292,89 @@ describe("Permissions", () => {
     );
   }
 
+  it("Should translate the upgrade offer and keep a fixed level read-only", async () => {
+    serveAgent(alwaysOn);
+    const view = renderEditor(
+      <LocaleProvider locale="pt-BR">
+        <AgentPermissionsEditor {...props({ agent: alwaysOn })} />
+      </LocaleProvider>
+    );
+    expect(await screen.findByRole("button", { name: "Usar revisão automática" })).toBeVisible();
+    expect(screen.getByRole("button", { name: "Agora não" })).toBeVisible();
+    view.unmount();
+    renderEditor(<AgentPermissionsEditor {...props({ agent: alwaysOn, readOnly: true })} />);
+    expect(await screen.findByTestId("agent-permissions-level-approve-edits")).toHaveAttribute(
+      "aria-checked",
+      "true"
+    );
+    expect(screen.queryByRole("button", { name: "Use Auto-review" })).toBeNull();
+  });
+
+  it("Should keep the automatic reviewer independent of the provider reviewer", async () => {
+    const reviewer = { ...alwaysOn, permissions: "auto" } satisfies AgentPayload;
+    serveAgent(reviewer);
+    serveProvider("claude", "");
+    renderEditor(<AgentPermissionsEditor {...props({ agent: reviewer })} />);
+    const card = await screen.findByTestId("agent-permissions-level-auto");
+    expect(card).toHaveTextContent("Runs routine work after an automatic review");
+    expect(card).not.toHaveTextContent("Not available");
+    expect(screen.queryByRole("button", { name: "Use Auto-review" })).toBeNull();
+  });
+
+  it("Should offer Auto-review once per existing agent without changing its definition on dismissal", async () => {
+    const user = userEvent.setup();
+    const put = vi.fn();
+    const first = {
+      ...alwaysOn,
+      name: "dismiss-review",
+      permissions: "approve-edits",
+    } satisfies AgentPayload;
+    serveAgent(first, put);
+    const renderFirst = () => renderEditor(<AgentPermissionsEditor {...props({ agent: first })} />);
+    const initial = renderFirst();
+    await user.click(await screen.findByRole("button", { name: "Not now" }));
+    expect(screen.queryByText("Fewer questions, same safety rules.")).toBeNull();
+    initial.unmount();
+    const reopened = renderFirst();
+    await screen.findByTestId("agent-permissions-level-approve-edits");
+    expect(screen.queryByRole("button", { name: "Use Auto-review" })).toBeNull();
+    reopened.unmount();
+    serveAgent(alwaysOn, put);
+    renderEditor(<AgentPermissionsEditor {...props({ agent: alwaysOn })} />);
+    const accept = await screen.findByRole("button", { name: "Use Auto-review" });
+    expect(put).not.toHaveBeenCalled();
+    await user.click(accept);
+    await waitFor(() => expect(put).toHaveBeenCalledTimes(1));
+    expect(put.mock.calls[0]![0]).toMatchObject({ agent: { permissions: "auto" } });
+  });
+
+  it.each([
+    { enabled: false, diagnostics: [] },
+    { enabled: true, diagnostics: [{ code: "provider_disabled", message: "Provider disabled" }] },
+  ])("Should keep Auto-review selectable when the daemon has no model ($enabled)", async role => {
+    const user = userEvent.setup();
+    serveAgent(alwaysOn);
+    serveProvider("claude", "auto");
+    const requested = vi.fn();
+    server.use(
+      http.get("*/api/roles", ({ request }) => {
+        requested(new URL(request.url).searchParams.get("workspace"));
+        return HttpResponse.json({ roles: [{ role: "action_review", ...role }] });
+      })
+    );
+    renderEditor(<AgentPermissionsEditor {...props({ agent: alwaysOn, workspace: "ws_alpha" })} />);
+    const auto = await screen.findByTestId("agent-permissions-level-auto");
+    await waitFor(() =>
+      expect(auto).toHaveTextContent(
+        "No model can review now. All these actions will wait for you."
+      )
+    );
+    expect(requested).toHaveBeenCalledWith("ws_alpha");
+    await user.click(auto);
+    expect(auto).toHaveAttribute("aria-checked", "true");
+    expect(screen.queryByTestId("agent-permissions-no-reviewer")).toBeNull();
+  });
+
   it("Should show five levels with unset as the always-on default, and no Follow Settings", async () => {
     serveAgent(alwaysOn);
     renderEditor(<AgentPermissionsEditor {...props({ agent: alwaysOn })} />);
@@ -2382,9 +2468,10 @@ describe("Permissions", () => {
 
   it("Should mark Auto unavailable from the provider's empty reviewer_mode", async () => {
     const user = userEvent.setup();
-    serveAgent(alwaysOn);
+    const onDemand = { ...alwaysOn, kind: "on_demand" } satisfies AgentPayload;
+    serveAgent(onDemand);
     serveProvider("claude", "");
-    renderEditor(<AgentPermissionsEditor {...props({ agent: alwaysOn })} />);
+    renderEditor(<AgentPermissionsEditor {...props({ agent: onDemand })} />);
     const auto = await screen.findByTestId("agent-permissions-level-auto");
     await waitFor(() => expect(auto).toHaveTextContent("Not available"));
     // As in the draft, the named alert explains the choice only once it is the selected level.
@@ -2393,8 +2480,8 @@ describe("Permissions", () => {
     expect(await screen.findByText("Claude Code has no AI reviewer")).toBeTruthy();
   });
 
-  it("Should name the provider with no reviewer for an agent saved at Auto-review", async () => {
-    const reviewer: AgentPayload = { ...alwaysOn, permissions: "auto" };
+  it("Should name the provider with no reviewer for an on-demand agent saved at Auto-review", async () => {
+    const reviewer: AgentPayload = { ...alwaysOn, kind: "on_demand", permissions: "auto" };
     serveAgent(reviewer);
     serveProvider("claude", "");
     renderEditor(<AgentPermissionsEditor {...props({ agent: reviewer })} />);
@@ -2461,8 +2548,8 @@ describe("Permissions", () => {
     });
   });
 
-  it("Should say the reviewer fell back only for a running session", async () => {
-    const reviewer: AgentPayload = { ...alwaysOn, permissions: "auto" };
+  it("Should say the reviewer fell back only for a running on-demand session", async () => {
+    const reviewer: AgentPayload = { ...alwaysOn, kind: "on_demand", permissions: "auto" };
     serveAgent(reviewer);
     serveProvider("claude", "auto");
     const serveSessions = (state: string) =>

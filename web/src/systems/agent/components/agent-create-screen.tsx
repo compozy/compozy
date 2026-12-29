@@ -215,6 +215,7 @@ function AgentCreateMain({
             providers={providerOptions}
           />
           <AgentCreateAdvanced
+            duplicate={Boolean(screen.duplicateSourceName)}
             draft={draft}
             errors={errors}
             onDraftChange={onDraftChange}

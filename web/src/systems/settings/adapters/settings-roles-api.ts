@@ -19,13 +19,15 @@ import {
   throwSettingsSaveTransportError,
 } from "./settings-api-error";
 
-/**
- * Read-only effective role projection (`GET /api/roles`), resolved at global
- * scope. Drives resolution mode, badges, provenance, diagnostics, and the
- * null/"resolves at invocation" affordances — never the editable draft.
- */
-export async function getRolesStatus(signal?: AbortSignal): Promise<RolesStatusResponse> {
-  const { data, error, response } = await apiClient.GET("/api/roles", { signal });
+/** Read the effective role configuration and diagnostics for the requested workspace. */
+export async function getRolesStatus(
+  signal?: AbortSignal,
+  workspace?: string
+): Promise<RolesStatusResponse> {
+  const { data, error, response } = await apiClient.GET("/api/roles", {
+    signal,
+    params: { query: { workspace } },
+  });
   if (apiRequestFailed(response, error)) {
     throw new SettingsApiError(
       defaultApiErrorMessage(

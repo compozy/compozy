@@ -8,6 +8,7 @@ import {
   Alert,
   AlertDescription,
   AlertTitle,
+  Button,
   FormSection,
   Pill,
   RadioCardGroup,
@@ -37,6 +38,7 @@ const EDITS_FILES = new Set<AgentPermissionLevel>(["approve-edits", "auto", "app
 
 export interface AgentPermissionsViewProps {
   agent: AgentPayload;
+  offer?: { accept: () => void; dismiss: () => void };
   /** The display name of the provider the agent resolves to. */
   providerName: string;
   /** `""` is nothing set; `null` is a stored value this version doesn't know. */
@@ -140,25 +142,32 @@ function LevelGroup(props: AgentPermissionsViewProps & { alwaysOn: boolean }) {
           "data-testid": "agent-permissions-level-settings",
         },
       ];
-  const levels: RadioCardGroupOption<string>[] = agentPermissionLevels(locale, widerAccess).map(
-    option => ({
-      value: option.value,
-      title: option.label,
-      description: selectedValue === option.value ? option.description : undefined,
-      icon: option.icon,
-      "data-testid": `agent-permissions-level-${option.value}`,
-      badge:
-        alwaysOn && unset && option.value === ALWAYS_ON_DEFAULT_PERMISSION ? (
-          <Pill size="sm" tone="neutral">
-            {m.agent_editors_default({}, { locale })}
-          </Pill>
-        ) : option.value === "auto" && props.reviewer === "unavailable" ? (
-          <Pill size="sm" tone="warning">
-            {m.agent_editors_not_available({}, { locale })}
-          </Pill>
-        ) : undefined,
-    })
-  );
+  const noModel = props.reviewer === "unavailable" || props.degraded;
+  const levels: RadioCardGroupOption<string>[] = agentPermissionLevels(locale, {
+    widerAccess,
+    alwaysOn,
+    noModel,
+  }).map(option => ({
+    value: option.value,
+    title: option.label,
+    description:
+      selectedValue === option.value ||
+      (alwaysOn && option.value === "auto" && (noModel || props.offer))
+        ? option.description
+        : undefined,
+    icon: option.icon,
+    "data-testid": `agent-permissions-level-${option.value}`,
+    badge:
+      alwaysOn && unset && option.value === ALWAYS_ON_DEFAULT_PERMISSION ? (
+        <Pill size="sm" tone="neutral">
+          {m.agent_editors_default({}, { locale })}
+        </Pill>
+      ) : !alwaysOn && option.value === "auto" && props.reviewer === "unavailable" ? (
+        <Pill size="sm" tone="warning">
+          {m.agent_editors_not_available({}, { locale })}
+        </Pill>
+      ) : undefined,
+  }));
   return (
     <RadioCardGroup
       aria-label={m.agent_editors_permission_level({}, { locale })}
@@ -244,8 +253,23 @@ export function AgentPermissionsView(props: AgentPermissionsViewProps) {
               {m.agent_editors_legacy_mode({ mode: legacyLevel }, { locale })}
             </p>
           ) : null}
+          {props.offer && alwaysOn && effective === "approve-edits" && !readOnly ? (
+            <Alert variant="info">
+              <AlertTitle>{m.agent_editors_policy_offer({}, { locale })}</AlertTitle>
+              <AlertDescription>
+                <div className="flex flex-wrap gap-2">
+                  <Button type="button" size="sm" variant="secondary" onClick={props.offer.accept}>
+                    {m.agent_editors_policy_accept({}, { locale })}
+                  </Button>
+                  <Button type="button" size="sm" variant="ghost" onClick={props.offer.dismiss}>
+                    {m.agent_editors_policy_dismiss({}, { locale })}
+                  </Button>
+                </div>
+              </AlertDescription>
+            </Alert>
+          ) : null}
           <LevelGroup {...props} alwaysOn={alwaysOn} />
-          {effective ? (
+          {effective && !alwaysOn ? (
             <LevelNote
               degraded={props.degraded}
               level={effective}

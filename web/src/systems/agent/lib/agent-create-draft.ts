@@ -10,7 +10,7 @@ import { normalizeOrderedTokens, sameTokenList } from "./agent-create-tokens";
 import { validateToolPatternList, validateToolsetList } from "./agent-create-tool-patterns";
 import { GLOBAL_SCOPE } from "./agent-instance";
 import { sameAppearance } from "./agent-look-model";
-import { isAgentPermissionLevel } from "./agent-permissions";
+import { isAgentPermissionLevel, NEW_ALWAYS_ON_PERMISSION } from "./agent-permissions";
 import type { AgentPayload, CreateAgentParams, DuplicateAgentParams } from "../types";
 import {
   runtimeACPSelectionsEqual,
@@ -294,7 +294,8 @@ export function buildCreateAgentParams(
   const toolsets = normalizeOrderedTokens(draft.toolsets);
   const denyTools = normalizeOrderedTokens(draft.denyTools);
   const disabledSkills = normalizeOrderedTokens(draft.disabledSkills);
-  const permissions = draft.permissions === "" ? undefined : draft.permissions;
+  const permissions =
+    draft.permissions || (draft.kind === "always_on" ? NEW_ALWAYS_ON_PERMISSION : undefined);
 
   return {
     scope: draft.scope,
