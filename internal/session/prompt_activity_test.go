@@ -1769,6 +1769,62 @@ func TestSupervisionReleasesIdleRuntime(t *testing.T) {
 			t.Fatal("prompt did not use the retained runtime")
 		}
 	})
+	t.Run("Should reload a runtime that exits during a failed detach write", func(t *testing.T) {
+		catalog := newRecordingSessionCatalog()
+		h, target, clock, advance := idleReleaseHarness(t, nil, WithSessionCatalog(catalog))
+		proc := h.driver.lastProcess()
+		acpSessionID := target.Info().ACPSessionID
+		var failed atomic.Bool
+		catalog.mu.Lock()
+		catalog.updateHook = func(update store.SessionStateUpdate) error {
+			if update.RuntimeSet && update.RuntimeStatus == store.SessionRuntimeUnbound &&
+				failed.CompareAndSwap(false, true) {
+				proc.exit()
+				return context.DeadlineExceeded
+			}
+			return nil
+		}
+		catalog.mu.Unlock()
+		if err := superviseUntilReleaseError(h, clock, advance); !errors.Is(err, context.DeadlineExceeded) {
+			t.Fatalf("Supervise() error = %v, want the detach write timeout", err)
+		}
+		if info := target.Info(); info.State != StateActive || info.RuntimeStatus != RuntimeStatusUnbound ||
+			target.processHandle() != nil {
+			t.Fatalf("session after the process exit = %s/%s, want active and unbound", info.State, info.RuntimeStatus)
+		}
+		events, err := h.manager.Prompt(t.Context(), target.ID, "next")
+		if err != nil {
+			t.Fatalf("Prompt() after the process exited: %v", err)
+		}
+		drainPromptEvents(t, events)
+		_, starts := driverCounts(h)
+		if len(starts) != 2 || starts[1].ResumeSessionID != acpSessionID {
+			t.Fatalf("runtime starts = %+v, want one new runtime using %q", starts, acpSessionID)
+		}
+	})
+	t.Run("Should retry a catalog timeout after the idle process exits", func(t *testing.T) {
+		catalog := newRecordingSessionCatalog()
+		var completionWrites atomic.Int32
+		catalog.updateHook = func(update store.SessionStateUpdate) error {
+			if update.RuntimeSet && update.RuntimeStatus == store.SessionRuntimeUnbound &&
+				update.Liveness != nil && update.Liveness.SubprocessPID == 0 && completionWrites.Add(1) == 1 {
+				return context.DeadlineExceeded
+			}
+			return nil
+		}
+		h, target, clock, advance := idleReleaseHarness(t, nil, WithSessionCatalog(catalog))
+		superviseFor(t, h, clock, advance, 3)
+		if writes := completionWrites.Load(); writes != 2 {
+			t.Fatalf("release completion writes = %d, want the timed out write and its retry", writes)
+		}
+		rows, err := catalog.ListSessions(t.Context(), store.SessionListQuery{ID: target.ID})
+		if err != nil || len(rows) != 1 || rows[0].Liveness == nil || rows[0].Liveness.SubprocessPID != 0 {
+			t.Fatalf("released catalog row = %#v, %v, want the cleared process identity", rows, err)
+		}
+		if stops, _ := driverCounts(h); stops != 1 {
+			t.Fatalf("driver stop calls = %d, want one stop", stops)
+		}
+	})
 	t.Run("Should block the rebind until a failed release stop verifies the old process exit", func(t *testing.T) {
 		h, target, clock, advance := idleReleaseHarness(t, nil)
 		acpSessionID := target.Info().ACPSessionID

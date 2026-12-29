@@ -193,18 +193,17 @@ func (m *Manager) SweepTriageSessions(ctx context.Context, cutoff time.Time) err
 }
 
 func (m *Manager) sweepTriageSession(ctx context.Context, info *Info, cutoff time.Time) error {
-	state, retryStop, stopping := m.triageSweepStopState(info)
+	state, retryStop, stopping, priorStopErr := m.triageSweepStopState(info)
 	if stopping {
 		return nil
 	}
 	if retryStop || state == StateStopping {
-		budget := max(defaultLifecycleTimeout, TerminationBudget(m.stopConfig))
-		stopCtx, cancel := context.WithTimeout(ctx, budget)
+		stopCtx, cancel := context.WithTimeout(ctx, defaultLifecycleTimeout)
 		defer cancel()
-		if err := m.Stop(stopCtx, info.ID); err != nil {
+		// Termination runs separately. The next sweep can inspect its result.
+		if err := errors.Join(priorStopErr, m.RequestStop(stopCtx, info.ID, CauseUserRequested)); err != nil {
 			return fmt.Errorf("retry triage stop %s: %w", info.ID, err)
 		}
-		// The next sweep reads the completed stop and its current archive state.
 		return nil
 	}
 	if state != StateStopped {
@@ -227,12 +226,15 @@ func (m *Manager) sweepTriageSession(ctx context.Context, info *Info, cutoff tim
 	return nil
 }
 
-func (m *Manager) triageSweepStopState(info *Info) (state State, retry, inProgress bool) {
+func (m *Manager) triageSweepStopState(info *Info) (state State, retry, inProgress bool, priorErr error) {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
 	run := m.stopRuns[info.ID]
 	if m.finalizing[info.ID] != nil || (run != nil && !signalClosed(run.done)) {
-		return info.State, false, true
+		return info.State, false, true, nil
+	}
+	if run != nil && run.prepareErr == nil {
+		priorErr = run.err
 	}
 	state = info.State
 	retry = m.hasPendingStopSettlementLocked(info.ID)
@@ -243,7 +245,7 @@ func (m *Manager) triageSweepStopState(info *Info) (state State, retry, inProgre
 		// Stop can fail before it records the stopping state.
 		retry = retry || (state == StateActive && active.triageCleanupPending)
 	}
-	return state, retry, false
+	return state, retry, false, priorErr
 }
 
 func triageSessionGone(err error) bool {

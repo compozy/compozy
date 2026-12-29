@@ -17,7 +17,7 @@ func (g *SessionRepo) sessionReadError(
 	if !errors.Is(err, context.DeadlineExceeded) && !store.IsSQLiteBusy(err) {
 		return fmt.Errorf("store: %s sessions: %w", phase, err)
 	}
-	budget := "none"
+	budget := "unbounded"
 	if deadline, ok := ctx.Deadline(); ok {
 		budget = deadline.Sub(started).Round(time.Microsecond).String()
 	}

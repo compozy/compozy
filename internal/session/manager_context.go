@@ -24,25 +24,22 @@ func (m *Manager) retryLifecycleStoreWrite(write func(context.Context) error) er
 	return write(ctx)
 }
 
-// retryableLifecycleStoreError needs a transient cause and no permanent cause.
-// ErrRecoveryPersistence identifies the stage and can accompany a store error.
+// retryableLifecycleStoreError accepts a store timeout or a pending stop receipt.
+// A permanent cause in the same error prevents a retry here.
 func retryableLifecycleStoreError(err error) bool {
 	switch e := err.(type) {
 	case interface{ Unwrap() []error }:
-		retryable := false
-		for _, cause := range e.Unwrap() {
-			if cause == ErrRecoveryPersistence {
-				continue
-			}
+		causes := e.Unwrap()
+		for _, cause := range causes {
 			if !retryableLifecycleStoreError(cause) {
 				return false
 			}
-			retryable = true
 		}
-		return retryable
+		return len(causes) != 0
 	case interface{ Unwrap() error }:
 		return retryableLifecycleStoreError(e.Unwrap())
 	default:
-		return errors.Is(err, context.DeadlineExceeded) || store.IsSQLiteBusy(err)
+		return errors.Is(err, context.DeadlineExceeded) || errors.Is(err, ErrRecoveryPersistence) ||
+			store.IsSQLiteBusy(err)
 	}
 }

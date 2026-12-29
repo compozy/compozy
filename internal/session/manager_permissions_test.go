@@ -882,7 +882,7 @@ func TestTriageDispatcher(t *testing.T) {
 		}
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
-			var cleanupFailure error = context.DeadlineExceeded
+			cleanupFailure := context.DeadlineExceeded
 			if tc.stopFailure || tc.primaryFailure {
 				cleanupFailure = errors.New("archive unavailable")
 			}
@@ -970,7 +970,13 @@ func TestTriageDispatcher(t *testing.T) {
 				h.driver.mu.Lock()
 				h.driver.stopHook, h.driver.killHook, h.driver.verifyExitHook = nil, nil, nil
 				h.driver.mu.Unlock()
-				if err := h.manager.SweepTriageSessions(t.Context(), info.CreatedAt.Add(-time.Hour)); err != nil {
+				if err := h.manager.SweepTriageSessions(
+					t.Context(),
+					info.CreatedAt.Add(-time.Hour),
+				); !errors.Is(
+					err,
+					cleanupFailure,
+				) {
 					t.Fatal(err)
 				}
 				stopped, err := h.manager.AwaitStopped(t.Context(), hidden)
