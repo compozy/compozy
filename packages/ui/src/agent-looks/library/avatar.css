@@ -1,0 +1,23 @@
+/* The outline of a character is dark, but on a dark page it has a lighter tone of its own color. */
+.avatar-character {
+  --avatar-ink: var(--avatar-ink-dark);
+}
+
+[data-theme="dark"] .avatar-character[data-ground="page"] {
+  --avatar-ink: var(--avatar-ink-light);
+}
+
+/* `AgentHead` shows only the head of a current look. The marks belong to `LookAvatar`. */
+.agent-head-now :is([data-slot="agent-avatar-dot"], [data-slot="agent-avatar-needs-you"]) {
+  display: none;
+}
+
+/* On a body, a blob, an icon or an emoji has the same dark outline as a drawn head. */
+.agent-head-now[data-ground="map"] {
+  /* The ink of the bodies, `INK` in `bodies/kit.tsx`. */
+  --avatar-ink-map: #2b1a1a;
+  filter: drop-shadow(var(--head-line) 0 0 var(--avatar-ink-map))
+    drop-shadow(calc(-1 * var(--head-line)) 0 0 var(--avatar-ink-map))
+    drop-shadow(0 var(--head-line) 0 var(--avatar-ink-map))
+    drop-shadow(0 calc(-1 * var(--head-line)) 0 var(--avatar-ink-map));
+}

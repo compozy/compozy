@@ -1,0 +1,297 @@
+/*
+ * The palette of the offices. One hue for each computer; every surface comes from it. Interface
+ * colors stay in the tokens of the app.
+ */
+.of-room {
+  --of-l: 0.645;
+  --of-wood: oklch(0.55 0.06 58);
+  --of-wood-light: oklch(0.64 0.06 62);
+  --of-shade: rgb(0 0 0 / 0.3);
+
+  --of-floor: oklch(var(--of-l) var(--of-c) var(--of-h));
+  --of-plank: oklch(calc(var(--of-l) - 0.07) var(--of-c) var(--of-h));
+  --of-carpet: oklch(calc(var(--of-l) + 0.045) calc(var(--of-c) * 0.85) var(--of-h));
+  --of-wall-left: oklch(calc(var(--of-l) + 0.05) calc(var(--of-c) * 0.8) var(--of-h));
+  --of-wall-right: oklch(calc(var(--of-l) + 0.11) calc(var(--of-c) * 0.75) var(--of-h));
+  --of-top: oklch(calc(var(--of-l) + 0.19) calc(var(--of-c) * 0.65) var(--of-h));
+  --of-side-left: oklch(calc(var(--of-l) - 0.12) calc(var(--of-c) * 1.05) var(--of-h));
+  --of-side-right: oklch(calc(var(--of-l) - 0.18) calc(var(--of-c) * 1.05) var(--of-h));
+  --of-ink: oklch(calc(var(--of-l) - 0.25) calc(var(--of-c) * 0.8) var(--of-h));
+  --of-letters: oklch(calc(var(--of-l) - 0.34) calc(var(--of-c) * 0.8) var(--of-h));
+
+  /* A second hue for rugs and curtains. Each kind of office sets it. */
+  --of-mat: oklch(calc(var(--of-l) - 0.13) calc(var(--of-c) * 0.72) var(--of-h2));
+  --of-mat-line: oklch(calc(var(--of-l) - 0.01) calc(var(--of-c) * 0.62) var(--of-h2));
+  --of-sky: oklch(0.7 0.035 250);
+  --of-view-far: oklch(0.6 0.03 235);
+  --of-view-near: oklch(0.5 0.032 190);
+  --of-light: 0.09;
+
+  /* The homes of always-on agents: a quiet dark floor below pale birch, so a white suit stands out. */
+  --of-home-floor: oklch(calc(var(--of-l) - 0.12) calc(var(--of-c) * 0.42) var(--of-h));
+  --of-home-left: oklch(0.8 0.022 75);
+  --of-home-right: oklch(0.7 0.026 70);
+  --of-home-cap: oklch(0.9 0.014 80);
+  --of-home-sign: oklch(0.93 0.01 80);
+  --of-home-wall-left: oklch(0.8 0.016 78);
+  --of-home-wall-right: oklch(0.87 0.014 78);
+
+  position: absolute;
+  overflow: visible;
+}
+
+[data-theme="light"] .of-room {
+  --of-l: 0.75;
+  --of-wood: oklch(0.6 0.065 58);
+  --of-wood-light: oklch(0.7 0.065 62);
+  --of-shade: rgb(60 45 30 / 0.14);
+  --of-sky: oklch(0.89 0.03 240);
+  --of-view-far: oklch(0.79 0.03 235);
+  --of-view-near: oklch(0.7 0.04 160);
+  --of-light: 0.24;
+}
+
+.of-room[data-tone="sand"] {
+  --of-h: 66;
+  --of-c: 0.072;
+}
+
+.of-room[data-tone="sage"] {
+  --of-h: 152;
+  --of-c: 0.052;
+}
+
+.of-room[data-tone="violet"] {
+  --of-h: 306;
+  --of-c: 0.07;
+}
+
+.of-room[data-tone="sea"] {
+  --of-h: 218;
+  --of-c: 0.052;
+}
+
+.of-room[data-tone="rose"] {
+  --of-h: 14;
+  --of-c: 0.06;
+}
+
+.of-room[data-tone="olive"] {
+  --of-h: 112;
+  --of-c: 0.052;
+}
+
+.of-room[data-tone="indigo"] {
+  --of-h: 274;
+  --of-c: 0.058;
+}
+
+.of-room[data-tone="clay"] {
+  --of-h: 38;
+  --of-c: 0.075;
+}
+
+.of-room[data-tone="teal"] {
+  --of-h: 186;
+  --of-c: 0.056;
+}
+
+.of-room[data-tone="plum"] {
+  --of-h: 340;
+  --of-c: 0.062;
+}
+
+/* A computer that does not answer has its lights off. */
+.of-room[data-link]:not([data-link="online"]),
+.fv-place[data-link]:not([data-link="online"]) .of-room {
+  --of-l: 0.43;
+  --of-c: 0.024;
+  --of-wood: oklch(0.44 0.025 250);
+  --of-wood-light: oklch(0.5 0.025 250);
+  --of-ink: oklch(0.27 0.025 256);
+  --of-letters: oklch(0.2 0.02 256);
+  --of-sky: oklch(0.36 0.018 256);
+  --of-view-far: oklch(0.32 0.018 256);
+  --of-view-near: oklch(0.28 0.018 256);
+  --of-light: 0;
+  --of-home-left: oklch(0.5 0.014 256);
+  --of-home-right: oklch(0.44 0.016 256);
+  --of-home-cap: oklch(0.58 0.012 256);
+  --of-home-sign: oklch(0.6 0.01 256);
+  --of-home-wall-left: oklch(0.5 0.012 256);
+  --of-home-wall-right: oklch(0.55 0.012 256);
+}
+
+.of-room[data-link="offline"],
+.fv-place[data-link="offline"] .of-room {
+  --of-h: 256;
+  --of-c: 0.034;
+}
+
+[data-theme="light"] .of-room[data-link]:not([data-link="online"]),
+[data-theme="light"] .fv-place[data-link]:not([data-link="online"]) .of-room {
+  --of-l: 0.79;
+  --of-c: 0.014;
+  --of-wood: oklch(0.72 0.02 250);
+  --of-wood-light: oklch(0.79 0.02 250);
+  --of-ink: oklch(0.62 0.02 256);
+  --of-letters: oklch(0.5 0.02 256);
+  --of-sky: oklch(0.75 0.014 256);
+  --of-view-far: oklch(0.71 0.014 256);
+  --of-view-near: oklch(0.67 0.014 256);
+  --of-light: 0;
+  --of-home-left: oklch(0.83 0.008 256);
+  --of-home-right: oklch(0.77 0.01 256);
+  --of-home-cap: oklch(0.89 0.006 256);
+  --of-home-sign: oklch(0.88 0.006 256);
+  --of-home-wall-left: oklch(0.83 0.008 256);
+  --of-home-wall-right: oklch(0.87 0.006 256);
+}
+
+.of-art {
+  position: absolute;
+  max-width: none;
+  pointer-events: none;
+}
+
+.of-room[data-link]:not([data-link="online"]) .of-things,
+.of-room[data-link]:not([data-link="online"]) .of-prop,
+.fv-place[data-link]:not([data-link="online"]) .of-prop,
+.fv-place[data-link]:not([data-link="online"]) .of-art {
+  filter: saturate(0.35) brightness(0.66);
+}
+
+[data-theme="light"] .of-room[data-link]:not([data-link="online"]) .of-things,
+.of-room[data-link]:not([data-link="online"]) .of-prop,
+[data-theme="light"] .fv-place[data-link]:not([data-link="online"]) .of-prop,
+[data-theme="light"] .fv-place[data-link]:not([data-link="online"]) .of-art {
+  filter: saturate(0.3) brightness(1.18) contrast(0.8);
+}
+
+.of-edge {
+  stroke: var(--of-ink);
+  stroke-width: 1.6px;
+  stroke-linejoin: round;
+}
+
+.of-seam {
+  fill: none;
+  stroke: var(--of-plank);
+  stroke-width: 1.4px;
+}
+
+/* From far, thin lines disappear, so the walls need more light and a shade at their feet. */
+.of-room[data-far] {
+  --of-wall-left: oklch(calc(var(--of-l) + 0.09) calc(var(--of-c) * 0.7) var(--of-h));
+  --of-wall-right: oklch(calc(var(--of-l) + 0.17) calc(var(--of-c) * 0.6) var(--of-h));
+  --of-top: oklch(calc(var(--of-l) + 0.25) calc(var(--of-c) * 0.5) var(--of-h));
+}
+
+[data-theme="light"] .of-room[data-far] {
+  --of-wall-left: oklch(calc(var(--of-l) + 0.04) calc(var(--of-c) * 0.8) var(--of-h));
+  --of-wall-right: oklch(calc(var(--of-l) + 0.09) calc(var(--of-c) * 0.7) var(--of-h));
+  --of-top: oklch(calc(var(--of-l) + 0.15) calc(var(--of-c) * 0.6) var(--of-h));
+}
+
+.of-foot {
+  fill: var(--of-side-left);
+}
+
+/* A wide join of the same color gives the carpet round corners. */
+.of-carpet {
+  fill: var(--of-carpet);
+  stroke: var(--of-carpet);
+  stroke-width: 16px;
+  stroke-linejoin: round;
+}
+
+.of-sign {
+  fill: var(--of-letters);
+  font-weight: 600;
+}
+
+.of-glass-left {
+  fill: rgb(255 255 255 / 0.2);
+}
+
+.of-glass-right {
+  fill: rgb(255 255 255 / 0.3);
+}
+
+.of-frame,
+.of-frame-edge {
+  fill: none;
+  stroke-linecap: round;
+}
+
+.of-frame {
+  stroke: var(--of-home-cap);
+  stroke-width: 2.6px;
+}
+
+.of-frame-edge {
+  stroke: var(--of-ink);
+  stroke-width: 5px;
+}
+
+/* A paused home has its lights off. */
+.of-dark {
+  fill: oklch(0.2 0.02 262 / 0.62);
+}
+
+.of-room[data-paused] {
+  --of-home-cap: oklch(0.5 0.012 262);
+  --of-home-sign: oklch(0.56 0.012 262);
+  --of-home-wall-left: oklch(0.42 0.014 262);
+  --of-home-wall-right: oklch(0.48 0.014 262);
+}
+
+.of-room[data-paused] .of-glass-left,
+.of-room[data-paused] .of-glass-right {
+  fill: oklch(0.22 0.02 262 / 0.6);
+}
+
+.of-room[data-paused] .of-prop,
+.of-art[data-paused],
+.fv-place[data-link]:not([data-link="online"]) .of-room[data-paused] .of-prop,
+.fv-place[data-link]:not([data-link="online"]) .of-art[data-paused] {
+  filter: saturate(0.4) brightness(0.52);
+}
+
+.of-rug {
+  position: absolute;
+  border-radius: 50%;
+  background: rgb(255 255 255 / 0.13);
+  box-shadow: inset 0 0 0 2px rgb(255 255 255 / 0.12);
+  pointer-events: none;
+}
+
+.of-backdrop {
+  position: absolute;
+  inset: 0;
+  /* One flat color: a slow dark gradient shows rings on an 8-bit screen. */
+  background: oklch(0.18 0.011 262);
+}
+
+[data-theme="light"] .of-backdrop {
+  background: oklch(0.962 0.005 262);
+}
+
+/* The picture is drawn in world pixels. It grows with the tile: 671 world pixels fill the width. */
+.of-thumb {
+  position: relative;
+  display: block;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  container-type: size;
+}
+
+.of-thumb-room {
+  position: absolute;
+  top: 29%;
+  left: 50%;
+  width: 0;
+  height: 0;
+  transform: scale(tan(atan2(100cqw, 671px)));
+}

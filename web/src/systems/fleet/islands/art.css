@@ -1,0 +1,432 @@
+/* The shapes of the islands and their movements. Every color comes from palette.css. */
+.is-home path,
+.is-island path,
+.is-island rect {
+  stroke-linejoin: round;
+  stroke-linecap: round;
+}
+
+.is-outline {
+  fill: var(--is-ink);
+  stroke: var(--is-ink);
+  stroke-width: 4.4px;
+}
+
+.is-ink {
+  stroke: var(--is-ink);
+  stroke-width: 2.2px;
+}
+
+.is-rock {
+  fill: var(--is-rock);
+}
+
+.is-rock-light {
+  fill: var(--is-rock-light);
+}
+
+.is-rock-dark {
+  fill: var(--is-rock-dark);
+}
+
+.is-rock-foot {
+  fill: var(--is-rock-foot);
+}
+
+.is-crack {
+  fill: none;
+  stroke: var(--is-crack);
+  stroke-width: 1.6px;
+}
+
+.is-shore {
+  fill: var(--is-shore);
+}
+
+.is-shore-lip {
+  fill: var(--is-shore-lip);
+}
+
+.is-grass,
+.is-hill {
+  fill: var(--is-grass);
+}
+
+.is-grass-lip,
+.is-hill-lip {
+  fill: var(--is-lip);
+}
+
+.is-grass-glow,
+.is-hill-glow {
+  fill: var(--is-grass-glow);
+}
+
+.is-trodden {
+  fill: var(--is-lip);
+  opacity: 0.2;
+}
+
+.is-patch {
+  fill: var(--is-shore-lip);
+  opacity: 0.2;
+}
+
+.is-wild {
+  fill: none;
+  stroke: var(--is-shore-lip);
+  stroke-width: 1.8px;
+  opacity: 0.8;
+}
+
+.is-bank {
+  fill: var(--is-shore-lip);
+}
+
+.is-pond {
+  fill: var(--is-pond);
+}
+
+.is-pond-deep {
+  fill: var(--is-pond-deep);
+}
+
+.is-glint {
+  fill: none;
+  stroke: var(--is-glint);
+  stroke-width: 2.4px;
+}
+
+.is-sand-wet {
+  fill: var(--is-sand-wet);
+}
+
+.is-sand {
+  fill: var(--is-sand);
+}
+
+.is-sand-dry {
+  fill: var(--is-sand-dry);
+}
+
+.is-pebble {
+  fill: var(--is-pebble);
+}
+
+.is-petal {
+  fill: var(--is-petal);
+}
+
+.is-vine {
+  fill: none;
+  stroke: var(--is-vine);
+  stroke-width: 1.8px;
+}
+
+/* Round dots along the line. */
+.is-leaves {
+  fill: none;
+  stroke: var(--is-vine);
+  stroke-width: 5.6px;
+  stroke-dasharray: 0.1 5.4;
+}
+
+[data-biome="winter"] :is(.is-vine, .is-leaves) {
+  fill: var(--is-vine);
+  stroke: none;
+}
+
+.is-fish {
+  fill: var(--is-fish);
+}
+
+.is-path-edge,
+.is-path,
+.is-course-edge,
+.is-course {
+  fill: none;
+  stroke: var(--is-path-edge);
+  stroke-width: 21px;
+}
+
+.is-path {
+  stroke: var(--is-path);
+  stroke-width: 16px;
+}
+
+/* Flat stones, one step apart. */
+.is-path-edge[data-path="stones"],
+.is-path[data-path="stones"] {
+  stroke-width: 15px;
+  stroke-dasharray: 5 19;
+}
+
+.is-path[data-path="stones"] {
+  stroke-width: 11px;
+}
+
+/* Boards across a dark bed. */
+.is-island .is-path[data-path="boards"] {
+  stroke-width: 19px;
+  stroke-dasharray: 7 2.4;
+  stroke-linecap: butt;
+}
+
+.is-path-edge[data-path="boards"] {
+  stroke-width: 23px;
+}
+
+.is-course-edge {
+  stroke: var(--is-shore-lip);
+  stroke-width: 26px;
+}
+
+.is-course {
+  stroke: var(--is-pond);
+  stroke-width: 17px;
+}
+
+.is-streak {
+  fill: none;
+  stroke: var(--is-glint);
+  stroke-width: 2.6px;
+  stroke-dasharray: 9 5;
+}
+
+.is-splash {
+  fill: var(--is-splash);
+}
+
+.is-soil {
+  fill: var(--is-soil);
+}
+
+.is-furrow {
+  fill: none;
+  stroke: var(--is-furrow);
+  stroke-width: 3px;
+}
+
+.is-crop {
+  fill: none;
+  stroke: var(--is-crop);
+  stroke-width: 2.2px;
+}
+
+.is-post-edge,
+.is-post {
+  fill: none;
+  stroke: var(--is-ink);
+  stroke-width: 7.4px;
+}
+
+.is-post {
+  stroke: var(--is-wood-dark);
+  stroke-width: 3.6px;
+}
+
+.is-ripple {
+  fill: none;
+  stroke: var(--is-foam);
+  stroke-width: 2.4px;
+}
+
+.is-tuft {
+  fill: none;
+  stroke: var(--is-lip);
+  stroke-width: 1.8px;
+  opacity: 0.75;
+}
+
+.is-shade {
+  fill: var(--is-shade);
+}
+
+.is-deep {
+  fill: var(--is-deep);
+}
+
+.is-shallow {
+  fill: var(--is-shallow);
+}
+
+.is-wet {
+  fill: var(--is-wet);
+  stroke: var(--is-wet);
+  stroke-width: 9px;
+}
+
+.is-foam,
+.is-foam-far,
+.is-wave {
+  fill: none;
+  stroke: var(--is-foam);
+  stroke-width: 2.4px;
+  stroke-dasharray: 74 26 32 44 118 60 20 38;
+}
+
+.is-foam-far {
+  stroke: var(--is-foam-far);
+  stroke-dasharray: 46 90 88 120 30 70;
+}
+
+.is-wave {
+  stroke: var(--is-foam-far);
+  stroke-dasharray: none;
+}
+
+.is-cloud {
+  fill: var(--is-cloud);
+  stroke: var(--is-cloud-ink);
+  stroke-width: 2px;
+}
+
+.is-cloud-shade {
+  fill: var(--is-cloud-shade);
+}
+
+.is-wood {
+  fill: var(--is-wood);
+}
+
+.is-wood-dark {
+  fill: var(--is-wood-dark);
+}
+
+.is-grain {
+  fill: none;
+  stroke: var(--is-grain);
+  stroke-width: 1.5px;
+}
+
+.is-home-outline {
+  fill: var(--is-ink);
+  stroke: var(--is-ink);
+  stroke-width: 7px;
+}
+
+.is-home-deck {
+  fill: var(--is-deck);
+}
+
+.is-home-edge {
+  fill: var(--is-deck-edge);
+}
+
+.is-home-gable {
+  fill: var(--is-gable);
+}
+
+.is-home-wall {
+  fill: var(--is-wall);
+}
+
+.is-home-roof {
+  fill: var(--is-roof);
+  stroke: var(--is-ink);
+  stroke-width: 3px;
+}
+
+/* The window without its light. */
+.is-home-dark {
+  fill: var(--is-window);
+  opacity: 0.82;
+}
+
+.is-smoke {
+  fill: none;
+  stroke: var(--is-smoke);
+  stroke-width: 6px;
+}
+
+/* Paused: nobody runs in it, and it says so from far away. */
+.is-home[data-paused] {
+  filter: saturate(0.4) brightness(0.62);
+}
+
+.is-home[data-quiet] {
+  filter: saturate(0.5) brightness(0.86);
+}
+
+.is-sea {
+  position: absolute;
+  inset: 0;
+  background: radial-gradient(
+    120% 100% at 50% 0%,
+    var(--is-sea-top),
+    var(--is-sea) 55%,
+    var(--is-sea-low)
+  );
+}
+
+/* At most three things move on an island: the sails or the smoke, the boat, and the stream. */
+.is-turn,
+.is-bob,
+.is-rise {
+  transform-box: fill-box;
+  transform-origin: center;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .is-turn {
+    animation: is-turn 26s linear infinite;
+  }
+
+  .is-bob {
+    animation: is-bob 5s ease-in-out infinite alternate;
+  }
+
+  .is-rise {
+    animation: is-rise 5.5s ease-in-out infinite;
+  }
+
+  .is-streak {
+    animation: is-shimmer 1.8s ease-in-out infinite alternate;
+  }
+
+  .is-island[data-quiet] :is(.is-turn, .is-bob, .is-rise, .is-streak) {
+    animation: none;
+  }
+}
+
+@keyframes is-turn {
+  to {
+    transform: rotate(1turn);
+  }
+}
+
+@keyframes is-bob {
+  from {
+    transform: translateY(-1.5px) rotate(-1.2deg);
+  }
+
+  to {
+    transform: translateY(2px) rotate(1.4deg);
+  }
+}
+
+@keyframes is-rise {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+
+  40% {
+    opacity: 0.8;
+  }
+
+  to {
+    opacity: 0;
+    transform: translateY(-14px);
+  }
+}
+
+@keyframes is-shimmer {
+  from {
+    opacity: 0.45;
+  }
+
+  to {
+    opacity: 1;
+  }
+}
