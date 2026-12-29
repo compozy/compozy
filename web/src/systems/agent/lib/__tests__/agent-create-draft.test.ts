@@ -310,6 +310,7 @@ describe("duplicate draft mapping", () => {
 
 // Invariant: every face the profile header's avatar editor saves goes out with `version: 1`
 // and a `#rrggbb` color, the block `ValidateAgentAppearance` in internal/config accepts (#1204).
+// Only a character can go out without a color.
 describe("profile identity patch mapping", () => {
   const colors = ["#2aa8a8", "#e5484d"];
   const saved = (appearance: AgentIdentityPatch["appearance"]) =>
@@ -335,6 +336,8 @@ describe("profile identity patch mapping", () => {
     [{ avatar: "icon", icon: "radar", color: "#2aa8a8" }],
     [{ avatar: "emoji", emoji: "🦊", color: "#e5484d" }],
     [{ avatar: "icon", icon: "radar", color: "#2aa8a8", background: "none" }],
+    [{ avatar: "character", character: "robots/bolt" }],
+    [{ avatar: "character", character: "robots/bolt", color: "#e5484d", body: { id: "odd/pot" } }],
   ] as const)("Should keep a picked face and version it: %o", appearance => {
     expect(saved(appearance as AgentIdentityPatch["appearance"])).toEqual({
       version: 1,

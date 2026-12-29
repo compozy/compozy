@@ -1,15 +1,17 @@
 import { pendingInteractionPermission } from "@compozy/client-core";
 import { useCurrentComputerId } from "@/hooks/use-current-computer-id";
-import { AgentAvatar, Skeleton, Time } from "@compozy/ui";
+import { Skeleton, Time } from "@compozy/ui";
 import { useQuery } from "@tanstack/react-query";
 
 // Deep imports: the session barrel reaches this system through the window, so a barrel edge
 // here would close a cycle.
+import { AgentMark } from "@/systems/agent/components/agent-mark";
+import { useAgentIdentityView } from "@/systems/agent/hooks/use-agent-identity-view";
 import { PermissionDock } from "@/systems/session/components/permission-dock";
 import { SessionQuestionnaireDock } from "@/systems/session/components/session-questionnaire";
 import { useClosedQuestionnaire } from "@/systems/session/hooks/use-session-questionnaire";
 import { sessionClarificationsOptions } from "@/systems/session/lib/query-options";
-import type { SessionPendingInteraction } from "@/systems/session/types";
+import type { SessionPayload, SessionPendingInteraction } from "@/systems/session/types";
 
 import { isBrowserSignIn, type PanelAttentionAsk } from "../../lib/panel-attention";
 import { AttentionSignIn } from "./attention-sign-in";
@@ -24,12 +26,32 @@ interface AskControlProps {
   onResolved: () => void;
 }
 
-/** Who asks and how long the ask waits: relative time, because it waits for the operator. */
-function AskOrigin({ name, since, first }: { name: string; since: string; first: boolean }) {
+/**
+ * Who asks and how long the ask waits: relative time, because it waits for the operator. An
+ * always-on agent and a session without a name show the face of the agent. A session with its own
+ * name is a member, and keeps the face that the other blocks draw from that name.
+ */
+function AskOrigin({
+  session,
+  name,
+  since,
+  first,
+}: {
+  session: SessionPayload;
+  name: string;
+  since: string;
+  first: boolean;
+}) {
+  const agent = useAgentIdentityView(session.agent_name, {
+    computerId: useCurrentComputerId(),
+    workspace: session.workspace_id,
+    profile: session.profile_name,
+  });
+  const isMember = Boolean(session.name?.trim()) && !session.instance_id;
   return (
     <span className="flex min-w-0 items-center gap-1.5 text-micro text-subtle">
-      <AgentAvatar
-        appearance={{ avatar: "generated", seed: name }}
+      <AgentMark
+        appearance={isMember ? { avatar: "generated", seed: name } : agent.appearance}
         className="shrink-0"
         label={name}
         quietIdle
@@ -139,7 +161,7 @@ export function AttentionSessionAsk({
       data-kind={ask.kind}
       data-testid={`panel-attention-ask-${ask.interaction_id}`}
     >
-      <AskOrigin first={first} name={name} since={ask.created_at} />
+      <AskOrigin first={first} name={name} session={session} since={ask.created_at} />
       <AttentionAskControl countLabel={countLabel} entry={entry} onResolved={onResolved} />
     </div>
   );

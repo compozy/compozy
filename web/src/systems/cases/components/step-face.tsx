@@ -1,10 +1,10 @@
 /** An agent shows its avatar. The origin, the result and work without access show a plain icon plate. */
-import { agentAvatarAppearance } from "@compozy/client-core/identity";
 import { Activity, ClipboardCheck, GitPullRequest, Lock, Radar } from "@compozy/ui/icons";
 
-import { AgentAvatar } from "@compozy/ui";
-
-import { profileSpriteUrl } from "@/systems/profiles";
+// Direct files: the agent barrel imports this system.
+import { AgentMark } from "@/systems/agent/components/agent-mark";
+import { useAgentIdentityView } from "@/systems/agent/hooks/use-agent-identity-view";
+import type { AgentIdentityScope } from "@/systems/agent/lib/agent-identity-context";
 
 import { isDeniedStep } from "../lib/selectors";
 import type { CaseOutcome, Step } from "../types";
@@ -30,16 +30,21 @@ function StepIcon({
   );
 }
 
-export function AgentFace({ name, label, size }: { name: string; label: string; size: number }) {
-  return (
-    <AgentAvatar
-      appearance={agentAvatarAppearance(undefined, name)}
-      label={label}
-      quietIdle
-      size={size}
-      spriteUrl={profileSpriteUrl}
-    />
-  );
+/** The face that the agent has in all other places, from the cached catalog. */
+export function AgentFace({
+  name,
+  label,
+  size,
+  scope,
+}: {
+  name: string;
+  label: string;
+  size: number;
+  /** The owner of the agent. Without it, the owner that the screen around it gives. */
+  scope?: AgentIdentityScope;
+}) {
+  const { appearance } = useAgentIdentityView(name, scope);
+  return <AgentMark appearance={appearance} label={label} quietIdle size={size} />;
 }
 
 export function StepFace({

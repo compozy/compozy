@@ -1,10 +1,13 @@
 /** Deterministic reads over one `Case`: the path, its collapsed groups and every link end. */
+import type { AgentIdentityScope } from "@/systems/agent/lib/agent-identity-context";
+
 import {
   attemptStatusOf,
   evidenceOf,
   type Attempt,
   type AttemptStatus,
   type Case,
+  type CaseSummary,
   type CaseLink,
   type Evidence,
   type Gap,
@@ -12,6 +15,14 @@ import {
   type Step,
 } from "../types";
 import type { CountedStatus } from "./labels";
+
+/** Where the agents of a case are defined. The list can show other projects and profiles. */
+export function caseAgentScope({
+  workspace_ids: [workspace],
+  profile_name: profile,
+}: Pick<CaseSummary, "workspace_ids" | "profile_name">): AgentIdentityScope {
+  return { ...(workspace ? { workspace } : {}), ...(profile ? { profile } : {}) };
+}
 
 export interface GroupRow {
   step: Step;

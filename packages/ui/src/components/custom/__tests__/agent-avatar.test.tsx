@@ -1,5 +1,7 @@
 import {
   AGENT_AVATAR_TONES,
+  AGENT_BODY_IDS,
+  AGENT_CHARACTER_IDS,
   agentAvatarHue,
   contrastRatio,
   parseHexColor,
@@ -12,12 +14,16 @@ import { MotionConfig } from "motion/react";
 import { describe, expect, it } from "vitest";
 
 import { AgentHead, LookAvatar } from "../../../agent-looks";
-import { bodyForName } from "../../../agent-looks/bodies/library";
+import { BODIES, bodyForName } from "../../../agent-looks/bodies/library";
+import { CHARACTERS } from "../../../agent-looks/library/characters";
 import { AGENT_AVATAR_STATE_LABEL } from "../../../lib/agent-avatar";
 import { AgentAvatar } from "../agent-avatar";
 import BODY_OF_NAME from "./fixtures/agent-body-names.json";
 
 const GENERATED: AgentAvatarAppearance = { avatar: "generated", seed: "triage", generation: 1 };
+const CHARACTER: AgentAvatarAppearance = { avatar: "character", character: "robots/bolt" };
+/** The heads of normal sessions. The library can draw them, but an agent cannot save them. */
+const RESERVED_HEADS = new Set(["robots/orbit", "monsters/cyclops", "people/straw-hat"]);
 
 function faceSrc(container: HTMLElement) {
   return container.querySelector("img")?.getAttribute("src") ?? "";
@@ -138,6 +144,51 @@ describe("AgentAvatar", () => {
     const states = Object.keys(AGENT_AVATAR_STATE_LABEL) as AgentAvatarState[];
     const moving = states.filter(state => face(state, "never") !== face(state, "always"));
     expect(moving).toEqual(["working"]);
+  });
+
+  it("Should give a character the mood of the state, and the marks of the other looks", () => {
+    const { container, rerender } = render(<AgentAvatar appearance={CHARACTER} label="Bolt" />);
+    const mood = (state: AgentAvatarState) => {
+      rerender(<AgentAvatar appearance={CHARACTER} label="Bolt" provider="claude" state={state} />);
+      return container.querySelector("[data-mood]")?.getAttribute("data-mood");
+    };
+
+    expect(mood("working")).toBe("working");
+    expect(mood("failed")).toBe("problem");
+    expect(mood("paused")).toBe("asleep");
+    expect([mood("idle"), mood("starting"), mood("unknown")]).toEqual(["awake", "awake", "awake"]);
+
+    expect(mood("needs-you")).toBe("asks");
+    expect(screen.getByRole("img", { name: "Bolt, Needs you" })).toBeTruthy();
+    expect(slot(container, "agent-avatar-needs-you")).not.toBeNull();
+    expect(slot(container, "agent-avatar-provider")).not.toBeNull();
+  });
+
+  it.each([16, 20, 24, 32, 112])("Should draw a character at the full %i px of its box", size => {
+    const { container } = render(<AgentAvatar appearance={CHARACTER} label="Bolt" size={size} />);
+    const head = container.querySelector("[data-mood]");
+    expect(head?.getAttribute("width")).toBe(String(size));
+    expect(head?.childElementCount).toBeGreaterThan(0);
+  });
+
+  // Invariant: only the map and the look chooser draw a body.
+  it("Should draw the same head with and without a saved body", () => {
+    const { container, rerender } = render(<AgentAvatar appearance={CHARACTER} label="Bolt" />);
+    const head = container.innerHTML;
+    rerender(
+      <AgentAvatar appearance={{ ...CHARACTER, body: { id: "rides/saucer" } }} label="Bolt" />
+    );
+    expect(container.innerHTML).toBe(head);
+  });
+
+  // Invariant: the reader in client-core and the drawings know the same looks.
+  it("Should have a drawing for each look that an agent can save, and no other", () => {
+    const heads = Object.values(CHARACTERS)
+      .flat()
+      .map(({ id }) => id)
+      .filter(id => !RESERVED_HEADS.has(id));
+    expect(heads.sort()).toEqual([...AGENT_CHARACTER_IDS].sort());
+    expect(BODIES.map(({ id }) => id).sort()).toEqual([...AGENT_BODY_IDS].sort());
   });
 
   it("Should derive the same body hue from a saved color", () => {

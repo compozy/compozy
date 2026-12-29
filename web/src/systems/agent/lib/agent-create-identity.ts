@@ -37,7 +37,10 @@ export function agentCreateAppearance(
   );
 }
 
-/** The saved block: the daemon's contract asks every appearance for a version and a color. */
+/**
+ * The saved block: the daemon's contract asks every appearance for a version, and every one but a
+ * character for a color.
+ */
 export function appearancePayload(
   appearance: AgentAvatarAppearance,
   colors: readonly string[]
@@ -45,12 +48,15 @@ export function appearancePayload(
   return { version: 1, ...withAutoAvatarColor(appearance, colors) };
 }
 
-/** The face as it will be saved: an Auto face shows the seeded color it saves with. */
+/**
+ * The face as it will be saved: an Auto face shows the seeded color it saves with. A character
+ * without a color wears its own, so it stays without one.
+ */
 export function withAutoAvatarColor(
   appearance: AgentAvatarAppearance,
   colors: readonly string[]
 ): AgentAvatarAppearance {
-  return appearance.color
+  return appearance.color || appearance.avatar === "character"
     ? appearance
     : { ...appearance, color: autoAvatarColor(appearance, colors) };
 }

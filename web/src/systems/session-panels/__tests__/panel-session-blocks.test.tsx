@@ -611,6 +611,34 @@ describe("attention block [UT-051]", () => {
     expect(screen.getByTestId("permission-dock")).toBeInTheDocument();
   });
 
+  it("Should show an always-on agent with its own face, and a named member with the member face", async () => {
+    const agents = [
+      {
+        name: "reviewer",
+        label: "Reviewer",
+        resolved_appearance: { version: 1, avatar: "emoji", emoji: "🔍", color: "#22a06b" },
+      },
+    ];
+    const asks = (id: string, overrides: Partial<SessionPayload>) => {
+      const read = io.sessions.get(id)!.data!;
+      io.sessions.set(id, live({ ...read, agent_name: "reviewer", ...overrides }));
+    };
+    asks("sess-api", { instance_id: "ain-reviewer" });
+    asks("sess-web", { instance_id: undefined });
+    render(
+      <AgentIdentityCatalogContext value={() => agents}>
+        <PanelBlockList blocks={[attentionBlock()]} />
+      </AgentIdentityCatalogContext>,
+      { wrapper: Providers }
+    );
+
+    await screen.findByTestId("clarification-dock");
+    const alwaysOn = within(screen.getByTestId("panel-attention-ask-int-1"));
+    const member = within(screen.getByTestId("panel-attention-ask-int-2"));
+    expect(alwaysOn.getByText("🔍")).toBeInTheDocument();
+    expect(member.queryByText("🔍")).toBeNull();
+  });
+
   it("Should drop an ask that was answered elsewhere on the next session update", async () => {
     const view = renderBlocks([attentionBlock()]);
     await screen.findByTestId("clarification-dock");
