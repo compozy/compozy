@@ -6,7 +6,9 @@ import (
 	"encoding/json"
 	"slices"
 	"strings"
+	"sync"
 	"unicode/utf8"
+	"weak"
 
 	"github.com/compozy/compozy/internal/config"
 	"github.com/compozy/compozy/internal/tools"
@@ -49,11 +51,54 @@ func ListedSchema(descriptor tools.Descriptor, limit func() int) string {
 	return "full"
 }
 
-// Retain only the latest projection of a bind. It keeps weakly interned schemas alive across lists.
+// listedSchemaProjection is the listed form of one immutable snapshot. Its response stays empty when
+// the snapshot needs no short schema. The response keeps weakly interned schemas alive across lists.
 type listedSchemaProjection struct {
+	once     sync.Once
+	response HostedProjectionResponse
+}
+
+type hostedListingKey struct {
+	hostedSnapshotKey
+	limit int
+}
+
+// hostedListedProjections shares the listed form of one snapshot between the binds that read it, so
+// they also share its JSON. Entries are weak: each bind retains only the latest form that it served.
+type hostedListedProjections struct {
+	mu      sync.Mutex
+	entries map[hostedListingKey]weak.Pointer[listedSchemaProjection]
+}
+
+func (l *hostedListedProjections) projection(response HostedProjectionResponse, limit int) *listedSchemaProjection {
+	listing := l.entry(hostedListingKey{newHostedSnapshotKey(response), limit})
+	listing.once.Do(func() {
+		if listed := listedProjection(response, limit); len(listed.shortSchemas) > 0 {
+			listing.response = listed
+		}
+	})
+	return listing
+}
+
+func (l *hostedListedProjections) entry(key hostedListingKey) *listedSchemaProjection {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if listing := l.entries[key].Value(); listing != nil {
+		return listing
+	}
+	if l.entries == nil || len(l.entries) >= hostedSnapshotEncodingLimit {
+		l.entries = make(map[hostedListingKey]weak.Pointer[listedSchemaProjection])
+	}
+	listing := new(listedSchemaProjection)
+	l.entries[key] = weak.Make(listing)
+	return listing
+}
+
+// hostedListedMemo retains the listed form that one bind served last.
+type hostedListedMemo struct {
 	fullDigest string
 	limit      int
-	response   HostedProjectionResponse
+	listing    *listedSchemaProjection
 }
 
 func (s *HostedService) listedProjectionForBind(
@@ -62,27 +107,20 @@ func (s *HostedService) listedProjectionForBind(
 ) HostedProjectionResponse {
 	limit := currentSchemaLimit(s.schemaMaxBytes)
 	memo := record.digestMemo
-	if memo == nil || response.Digest == "" {
+	if memo == nil || response.Digest == "" || len(response.Tools) == 0 {
 		return listedProjection(response, limit)
 	}
 	memo.mu.Lock()
 	defer memo.mu.Unlock()
-	if memo.listed.fullDigest != response.Digest || memo.listed.limit != limit {
-		// The bind flight can supply a detached copy. Keep the immutable snapshot in the memo.
-		input := response
-		if memo.previous.Digest == response.Digest {
-			input = memo.previous
-		}
-		listing := listedProjection(input, limit)
-		memo.listed = listedSchemaProjection{fullDigest: response.Digest, limit: limit}
-		if len(listing.shortSchemas) > 0 {
-			memo.listed.response = listing
+	if memo.listed.listing == nil || memo.listed.fullDigest != response.Digest || memo.listed.limit != limit {
+		memo.listed = hostedListedMemo{
+			fullDigest: response.Digest, limit: limit, listing: s.listedProjections.projection(response, limit),
 		}
 	}
-	if len(memo.listed.response.shortSchemas) == 0 {
-		return response
+	if listed := memo.listed.listing.response; len(listed.shortSchemas) > 0 {
+		return listed
 	}
-	return memo.listed.response
+	return response
 }
 
 // Only the wire projection changes. Activation receipts still identify the full entitlement.

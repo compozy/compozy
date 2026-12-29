@@ -15,6 +15,7 @@ import (
 // a failed stop so neither a rebind nor a session stop treats the process as gone.
 type runtimeRelease struct {
 	acpSessionID string
+	threadUnused bool // The provider thread received no prompt, so no process can load it.
 	pid          int
 	process      *AgentProcess
 	done         chan struct{}
@@ -26,6 +27,9 @@ func newRuntimeRelease(id string, proc *AgentProcess) *runtimeRelease {
 	release := &runtimeRelease{acpSessionID: id, process: proc, done: make(chan struct{})}
 	if proc != nil {
 		release.pid = proc.PID
+		if native, ok := proc.native.(interface{ ThreadUnused() bool }); ok {
+			release.threadUnused = native.ThreadUnused()
+		}
 	}
 	return release
 }
@@ -318,7 +322,10 @@ func (m *Manager) rebindReleasedRuntime(
 		routePlan.attempt = snapshot.acceptedRoute.Attempt
 	}
 	routePlan.spec.fallbackAttempt = routePlan.attempt
-	routePlan.reloadACPSessionID = snapshot.runtimeRelease.acpSessionID
+	// No process can load an unused thread. A staged replay stays staged for the first prompt of the new one.
+	if !snapshot.runtimeRelease.threadUnused {
+		routePlan.reloadACPSessionID = snapshot.runtimeRelease.acpSessionID
+	}
 	process, err := m.replacePromptRuntime(ctx, session, snapshot, routePlan)
 	plan.replayed = routePlan.replayed
 	return process, err

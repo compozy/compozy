@@ -2442,6 +2442,7 @@ func (e *instanceCheckEnvironment) Collect(
 }
 
 type instanceRecoveryDispatcher struct {
+	stopErr     error
 	deniedCalls int64
 	stopped     []string
 	calls       atomic.Int32
@@ -2458,7 +2459,7 @@ func (d *instanceRecoveryDispatcher) Dispatch(
 }
 func (d *instanceRecoveryDispatcher) Stop(_ context.Context, id string) error {
 	d.stopped = append(d.stopped, id)
-	return nil
+	return d.stopErr
 }
 
 // refusingWakeStore fails selected calls and passes the others to SQLite.
@@ -2703,11 +2704,28 @@ func TestInstanceCheckRecovery(t *testing.T) {
 					!ok {
 					t.Fatalf("bind=%v %v", ok, err)
 				}
+				// A repeated bind confirms the same session. Another session cannot take the occurrence.
+				for id, want := range map[string]bool{"hidden": true, "other": false} {
+					if ok, err := repo.BindTriage(t.Context(), instance.ID, occurrence, id); err != nil || ok != want {
+						t.Fatalf("repeated bind of %q=%v %v, want %v", id, ok, err, want)
+					}
+				}
 				admitted, err := repo.WakeState(t.Context(), instance.ID)
 				if err != nil {
 					t.Fatal(err)
 				}
+				// The manual check stopped after the bind and before its session started.
 				dispatcher := &instanceRecoveryDispatcher{}
+				if manual {
+					dispatcher.stopErr = heartbeat.ErrTriageSessionNotFound
+				}
+				var finished []bool
+				storage := &refusingWakeStore{InstanceRepo: repo, refuses: func(req *heartbeat.FinishRequest) bool {
+					if req.OccurrenceID == occurrence {
+						finished = append(finished, req.NoSession)
+					}
+					return false
+				}}
 				environment := &instanceCheckEnvironment{
 					target: heartbeat.CheckTarget{Instance: instance, Policy: heartbeat.ResolvedPolicy{Enabled: true}},
 				}
@@ -2722,7 +2740,7 @@ func TestInstanceCheckRecovery(t *testing.T) {
 				}
 				service, err := heartbeat.NewCheckService(
 					t.Context(),
-					repo,
+					storage,
 					environment,
 					dispatcher,
 					config,
@@ -2752,6 +2770,9 @@ func TestInstanceCheckRecovery(t *testing.T) {
 				}
 				if len(dispatcher.stopped) != 1 || dispatcher.stopped[0] != "hidden" {
 					t.Fatalf("stopped=%v", dispatcher.stopped)
+				}
+				if !slices.Equal(finished, []bool{manual}) {
+					t.Fatalf("finished without a session=%v, want [%t]", finished, manual)
 				}
 				if err := service.Recover(t.Context()); err != nil {
 					t.Fatal(err)

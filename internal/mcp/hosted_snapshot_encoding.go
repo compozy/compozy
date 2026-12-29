@@ -18,6 +18,13 @@ type hostedSnapshotKey struct {
 	digest string
 }
 
+// newHostedSnapshotKey names a response that has at least one tool.
+func newHostedSnapshotKey(response HostedProjectionResponse) hostedSnapshotKey {
+	return hostedSnapshotKey{
+		first: weak.Make(&response.Tools[0]), count: len(response.Tools), digest: response.Digest,
+	}
+}
+
 type hostedSnapshotEncoding struct {
 	once sync.Once
 	body []byte
@@ -43,9 +50,7 @@ func (s *HostedService) EncodeSnapshot(response HostedProjectionResponse, write 
 		write(body)
 		return nil
 	}
-	encoding := s.snapshotEncodings.entry(hostedSnapshotKey{
-		first: weak.Make(&response.Tools[0]), count: len(response.Tools), digest: response.Digest,
-	})
+	encoding := s.snapshotEncodings.entry(newHostedSnapshotKey(response))
 	encoding.once.Do(func() { encoding.body, encoding.err = json.Marshal(response) })
 	if encoding.err != nil {
 		return encoding.err

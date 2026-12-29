@@ -12,7 +12,8 @@ import (
 
 const bindCheckPreviewSession = `-- name: BindCheckPreviewSession :execrows
 UPDATE agent_instance_check_previews SET triage_session_id=?1
-WHERE instance_id=?2 AND occurrence_id=?3 AND state='running' AND triage_session_id=''
+WHERE instance_id=?2 AND occurrence_id=?3 AND state='running'
+AND triage_session_id IN ('', ?1)
 `
 
 type BindCheckPreviewSessionParams struct {

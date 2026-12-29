@@ -70,7 +70,7 @@ func (q *Queries) AdvanceInstanceUnattended(ctx context.Context, instanceID stri
 const bindInstanceTriage = `-- name: BindInstanceTriage :execrows
 UPDATE agent_instance_wake_state SET triage_session_id=?1
 WHERE instance_id=?2 AND occurrence_id=?3
-AND triage_session_id='' AND occurrence_cancelled=0
+AND triage_session_id IN ('', ?1) AND occurrence_cancelled=0
 `
 
 type BindInstanceTriageParams struct {

@@ -414,12 +414,29 @@ func TestCaseLedgerSightings(t *testing.T) {
 		db.db,
 		"repeat proposal",
 		func(ctx context.Context, tx *store.WriteTx) error {
+			// This check admits the case, and its session does not start.
+			changed := poll
+			changed.Result.Items = []source.Item{{Key: "ISSUE-1", Title: "Alert before a failed start"}}
+			admittedAt := at.Add(6*time.Hour + 30*time.Minute)
+			recordCaseSightings(ctx, tx, instance.ID, "never-started", []heartbeat.PolledSource{changed}, admittedAt)
+			recordCaseFinish(ctx, tx, &heartbeat.FinishRequest{
+				InstanceID: instance.ID, OccurrenceID: "never-started", Now: admittedAt.Add(time.Second),
+				Result: string(heartbeat.WakeResultFailed), NoSession: true,
+			}, sqlcgen.AgentInstanceWakeState{
+				OccurrenceStartedAt: store.FormatTimestamp(admittedAt), TriageSessionID: "sess-never-started",
+			})
 			recordCaseFinish(ctx, tx, &heartbeat.FinishRequest{
 				InstanceID:   instance.ID,
 				OccurrenceID: "proposed-again",
 				Report:       &agentinstance.ReportInput{},
 				Now:          at.Add(7 * time.Hour),
-			}, sqlcgen.AgentInstanceWakeState{OccurrenceStartedAt: store.FormatTimestamp(at.Add(7 * time.Hour))})
+				NoSession:    true,
+			}, sqlcgen.AgentInstanceWakeState{
+				OccurrenceStartedAt: store.FormatTimestamp(
+					at.Add(7 * time.Hour),
+				),
+				TriageSessionID: "sess-never-started",
+			})
 			return nil
 		},
 	); err != nil {
@@ -429,8 +446,17 @@ func TestCaseLedgerSightings(t *testing.T) {
 	if err != nil {
 		t.Fatalf("unexpected error = %v, want nil", err)
 	}
-	if actual := len(snapshot.Attempts); actual != 4 {
-		t.Fatalf("len(snapshot.Attempts) = %d, want %d", actual, 4)
+	if actual := len(snapshot.Attempts); actual != 5 {
+		t.Fatalf("len(snapshot.Attempts) = %d, want %d", actual, 5)
+	}
+	admitted := slices.IndexFunc(snapshot.Attempts, func(a cases.AttemptRecord) bool {
+		return a.ID == caseCheckPrefix+"never-started_"+id
+	})
+	if admitted < 0 || snapshot.Attempts[admitted].SessionID != "" {
+		t.Fatalf("attempts = %+v, want the admitted check without a session", snapshot.Attempts)
+	}
+	if slices.ContainsFunc(snapshot.Attempts, func(a cases.AttemptRecord) bool { return a.Deleted }) {
+		t.Fatal("a check whose session never started was recorded as a deleted session")
 	}
 	q := sqlcgen.New(db.readDB)
 	absenceQuery := sqlcgen.ListCaseSourceCasesParams{ProfileID: store.DefaultProfileID, WorkspaceID: workspace,

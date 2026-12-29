@@ -154,6 +154,7 @@ func (m *Manager) inventorySessionInfo(
 }
 
 // ListLive includes retained live sessions whose runtimes have not been rebound after restart.
+// The spawn reaper calls it every few seconds, so it does not resolve the effective MCP servers.
 func (m *Manager) ListLive(ctx context.Context) ([]*Info, error) {
 	if ctx == nil {
 		return nil, errors.New("session: live inventory context is required")
@@ -183,7 +184,11 @@ func (m *Manager) ListLive(ctx context.Context) ([]*Info, error) {
 			rows[row.ID] = row
 		}
 	}
-	return m.mergePersistedSessionInfos(ctx, ids, activeByID, rows)
+	infos, err := m.mergeUndecoratedSessionInfos(ctx, ids, activeByID, rows)
+	if err != nil {
+		return nil, err
+	}
+	return sortSessionInfos(infos), nil
 }
 
 // listTriageInventory is ListAll narrowed to triage sessions: only catalog rows of the triage

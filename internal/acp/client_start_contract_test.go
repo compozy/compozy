@@ -2766,6 +2766,9 @@ func TestStartIncludesAdditionalDirsInLoadSessionPayload(t *testing.T) {
 	if request.SessionID != "sess-existing" {
 		t.Fatalf("session/load sessionId = %q, want %q", request.SessionID, "sess-existing")
 	}
+	if proc.ThreadUnused() {
+		t.Fatal("a loaded thread was reported as unused")
+	}
 	if got, want := request.AdditionalDirs, []string{
 		mustCanonicalDir(t, additionalOne),
 		mustCanonicalDir(t, additionalTwo),

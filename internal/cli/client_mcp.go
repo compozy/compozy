@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"net/url"
 	"strings"
+	"time"
 
 	"github.com/compozy/compozy/internal/api/contract"
 	mcppkg "github.com/compozy/compozy/internal/mcp"
@@ -40,6 +41,12 @@ type MCPServerStatusMode string
 const (
 	MCPServerStatusLive   MCPServerStatusMode = "live"
 	MCPServerStatusCached MCPServerStatusMode = "cached"
+)
+
+const (
+	hostedMCPProjectionPath = "/api/internal/hosted-mcp/projection"
+	// minHostedMCPSnapshotTimeout is the shortest limit for one catalog read of an open projection stream.
+	minHostedMCPSnapshotTimeout = 2 * time.Minute
 )
 
 // MCPSettingsClient exposes settings-owned MCP management.
@@ -225,7 +232,25 @@ func (c *daemonClient) hostedMCPProjection(
 	}
 	query.Set("bind_id", strings.TrimSpace(bindID))
 	var response mcppkg.HostedProjectionResponse
-	if err := c.doJSON(ctx, http.MethodGet, "/api/internal/hosted-mcp/projection", query, nil, &response); err != nil {
+	if err := c.doJSON(ctx, http.MethodGet, hostedMCPProjectionPath, query, nil, &response); err != nil {
+		return mcppkg.HostedProjectionResponse{}, err
+	}
+	return response, nil
+}
+
+// hostedMCPStreamSnapshot reads the catalog that a stream event announced. A large catalog on a busy
+// daemon can exceed the unary budget, and a failed read ends the stream and starts a full rebuild.
+// A longer client.request_timeout extends the limit.
+func (c *daemonClient) hostedMCPStreamSnapshot(
+	ctx context.Context, bindID string,
+) (mcppkg.HostedProjectionResponse, error) {
+	client := *c.streamHTTPClient()
+	client.Timeout = max(minHostedMCPSnapshotTimeout, c.httpClient.Timeout)
+	query := url.Values{"bind_id": {strings.TrimSpace(bindID)}, "stream_snapshot": {"true"}}
+	var response mcppkg.HostedProjectionResponse
+	if err := c.doJSONWithClient(
+		ctx, http.MethodGet, hostedMCPProjectionPath, query, nil, &response, &client,
+	); err != nil {
 		return mcppkg.HostedProjectionResponse{}, err
 	}
 	return response, nil
@@ -251,7 +276,7 @@ func (c *daemonClient) StreamHostedMCPProjection(
 		"",
 		func(event SSEEvent) error {
 			if event.Event == "projection_changed" {
-				snapshot, err := c.hostedMCPProjection(ctx, bindID, url.Values{"stream_snapshot": {"true"}})
+				snapshot, err := c.hostedMCPStreamSnapshot(ctx, bindID)
 				if err != nil {
 					return err
 				}

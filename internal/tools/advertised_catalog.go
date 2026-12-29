@@ -18,6 +18,8 @@ type AdvertisedCatalog struct {
 	Servers       map[string]int    `json:"servers"`
 	ServerDigests map[string]string `json:"-"`
 	NativeDigest  string            `json:"-"`
+	// NativeTools holds the sorted identities behind NativeDigest. Copies share it, so it is read-only.
+	NativeTools []string `json:"-"`
 }
 
 // SessionMCPCatalog holds the advertised revision and tool counts for each MCP server.
@@ -111,6 +113,39 @@ func advertisedToolIdentity(d *Descriptor) string {
 	return b.String()
 }
 
+// The position of the tool ID in the parts that advertisedToolIdentity joins.
+const advertisedToolIDPart = 7
+
+// NativeToolChanges names the native tools that make two NativeTools lists different.
+func NativeToolChanges(before, after []string) (added, removed, changed []string) {
+	byID := func(identities []string) map[string]string {
+		tools := make(map[string]string, len(identities))
+		for _, identity := range identities {
+			if parts := strings.Split(identity, "\x00"); len(parts) > advertisedToolIDPart {
+				tools[parts[advertisedToolIDPart]] = identity
+			}
+		}
+		return tools
+	}
+	previous, current := byID(before), byID(after)
+	for id, identity := range current {
+		if old, found := previous[id]; !found {
+			added = append(added, id)
+		} else if old != identity {
+			changed = append(changed, id)
+		}
+	}
+	for id := range previous {
+		if _, found := current[id]; !found {
+			removed = append(removed, id)
+		}
+	}
+	slices.Sort(added)
+	slices.Sort(removed)
+	slices.Sort(changed)
+	return added, removed, changed
+}
+
 func digestAdvertisedTools(atoms []string) string {
 	slices.Sort(atoms)
 	hasher := sha256.New()
@@ -156,6 +191,7 @@ func NewAdvertisedCatalog(views []ToolView) AdvertisedCatalog {
 	}
 	catalog.Digest = digestAdvertisedTools(atoms)
 	catalog.NativeDigest = digestAdvertisedTools(nativeAtoms)
+	catalog.NativeTools = nativeAtoms
 	for name, entries := range servers {
 		catalog.Servers[name] = len(entries)
 		if len(entries) == len(atoms) {

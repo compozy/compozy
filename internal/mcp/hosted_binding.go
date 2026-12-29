@@ -221,12 +221,15 @@ func (s *HostedService) RefreshProjectionReadOnly(
 	if registry == nil {
 		return HostedProjectionResponse{}, ErrHostedRegistryRequired
 	}
-	if runtime, ok := registry.(*tools.RuntimeRegistry); ok {
-		ctx, _ = runtime.HostedProjectionContext(runtime.FreshReadContext(ctx))
-	}
-	response, err := catalogProjectionWithRedactionCheck(ctx, registry, record, buildHostedProjection)
-	if err != nil {
-		return HostedProjectionResponse{}, err
+	response, verified := s.verifiedProjection(ctx, registry, record)
+	if !verified {
+		if runtime, ok := registry.(*tools.RuntimeRegistry); ok {
+			ctx, _ = runtime.HostedProjectionContext(runtime.FreshReadContext(ctx))
+		}
+		response, err = catalogProjectionWithRedactionCheck(ctx, registry, record, buildHostedProjection)
+		if err != nil {
+			return HostedProjectionResponse{}, err
+		}
 	}
 	response = s.listedProjectionForBind(record, response)
 	s.mu.Lock()

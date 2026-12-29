@@ -82,6 +82,7 @@ func (s *CheckService) dispatch(
 		Now:                 now,
 		ExpiresAt:           now.Add(s.config.Retention),
 		Report:              outcome.Report,
+		NoSession:           outcome.NoSession,
 	}
 	if err := s.finish(settleCtx, req); err != nil {
 		s.retainFinish(req)
@@ -98,6 +99,7 @@ func dispatchFailure(ctx context.Context, err error, outcome TriageOutcome) Tria
 	}
 	failure := failedTriage(reason)
 	failure.DeniedCalls = outcome.DeniedCalls
+	failure.NoSession = outcome.NoSession
 	failure.ToolsStatus = outcome.ToolsStatus
 	return failure
 }

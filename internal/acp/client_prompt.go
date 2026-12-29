@@ -33,6 +33,7 @@ func (d *Driver) runPrompt(ctx context.Context, proc *AgentProcess, active *acti
 		emitPromptBuildError(proc, req, err)
 		return
 	}
+	proc.setThreadUnused(false)
 	rpcCtx, span := startRPCSpan(ctx, proc.providerName, acpsdk.AgentMethodSessionPrompt)
 	promptRequest.Meta = withTraceParent(rpcCtx, promptRequest.Meta)
 	// The SDK turns context cancellation into request-scoped $/cancel_request.

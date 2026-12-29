@@ -58,17 +58,23 @@ func (s *HostedService) ProjectionChanges(bindID string) HostedProjectionChanges
 	if s == nil {
 		return changes
 	}
-	changes.Released = s.bindReleases.wait()
 	if s.projectionChanges != nil {
 		changes.Epoch = s.projectionChanges()
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if bind := s.binds[strings.TrimSpace(bindID)]; bind != nil {
-		changes.RunStarted = bind.runStarts.wait()
-		if bind.runID == "" {
-			changes.Refresh *= hostedIdleRefreshFactor
-		}
+	bind := s.binds[strings.TrimSpace(bindID)]
+	if bind == nil {
+		// The bind ended before this capture, so its own signal already fired.
+		released := make(chan struct{})
+		close(released)
+		changes.Released = released
+		return changes
+	}
+	changes.Released = bind.released.wait()
+	changes.RunStarted = bind.runStarts.wait()
+	if bind.runID == "" {
+		changes.Refresh *= hostedIdleRefreshFactor
 	}
 	return changes
 }
@@ -87,6 +93,29 @@ func (s *HostedService) observeProjection(
 		}
 	}
 	return runtime.ObserveProjection(ctx, scope)
+}
+
+// verifiedProjection returns the last observed snapshot of a bind when a new read of every input
+// matches the observation that the snapshot was built from. Any doubt declines, so the caller builds.
+func (s *HostedService) verifiedProjection(
+	ctx context.Context, registry tools.Registry, record *hostedBindRecord,
+) (HostedProjectionResponse, bool) {
+	runtime, ok := registry.(*tools.RuntimeRegistry)
+	if !ok || s.projectionEpoch == nil {
+		return HostedProjectionResponse{}, false
+	}
+	fence := s.projectionFence()
+	entry := s.projectionCache.unversionedEntry(record.bindID)
+	if entry.observation == nil || entry.fence != fence || entry.run != record.runIdentity() ||
+		s.now().Before(entry.builtAt) {
+		return HostedProjectionResponse{}, false
+	}
+	observationCtx, _ := runtime.HostedProjectionContext(runtime.FreshReadContext(ctx))
+	observation, err := s.observeProjection(observationCtx, runtime, record.scope())
+	if err != nil || observation != *entry.observation || s.projectionFence() != fence {
+		return HostedProjectionResponse{}, false
+	}
+	return entry.response, true
 }
 
 // hostedObservationDeferral delays the next observation of a bind after transient failures.

@@ -134,9 +134,8 @@ type HostedService struct {
 	projectionCache    hostedProjectionCache
 	sharedProjections  hostedSharedProjectionCache
 	snapshotEncodings  hostedSnapshotEncodings
+	listedProjections  hostedListedProjections
 	projectionListings hostedProjectionListings
-	// bindReleases wakes projection streams when binds are released so they end promptly.
-	bindReleases changeSignal
 	// observationSlots bounds concurrent projection observations; nil leaves them unbounded.
 	observationSlots chan struct{}
 }
@@ -272,6 +271,8 @@ type hostedBindRecord struct {
 	runTrace          hostedRunTrace
 	// runStarts wakes the projection stream of this bind; record clones share it.
 	runStarts *changeSignal
+	// released ends the projection stream of this bind; record clones share it.
+	released *changeSignal
 	// flight is the first projection of this bind until its proxy confirms the bind.
 	flight *hostedBindFlight
 }

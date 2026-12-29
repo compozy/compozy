@@ -1989,7 +1989,12 @@ func TestUnixSocketClientHostedMCPMethods(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		client := &daemonClient{target: LocalClientTarget("/tmp/compozy.sock"), httpClient: &http.Client{
+		// The unary budget does not apply to a catalog read of an open stream.
+		unary := &http.Client{Transport: roundTripperFunc(func(*http.Request) (*http.Response, error) {
+			return nil, context.DeadlineExceeded
+		})}
+		target := LocalClientTarget("/tmp/compozy.sock")
+		client := &daemonClient{target: target, httpClient: unary, streamClient: &http.Client{
 			Transport: roundTripperFunc(func(req *http.Request) (*http.Response, error) {
 				switch req.URL.Path {
 				case "/api/internal/hosted-mcp/projection/stream":

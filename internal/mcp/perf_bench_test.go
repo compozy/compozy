@@ -132,7 +132,7 @@ func BenchmarkHostedProjectionGenerationCache(b *testing.B) {
 		service := benchmarkHostedService(registry, record, nil)
 		b.ReportAllocs()
 		for b.Loop() {
-			if _, err := service.projection(b.Context(), record); err != nil {
+			if _, err := service.projectionReadOnly(b.Context(), record); err != nil {
 				b.Fatal(err)
 			}
 		}
@@ -144,13 +144,13 @@ func BenchmarkHostedProjectionGenerationCache(b *testing.B) {
 			record,
 			func(context.Context, tools.Scope) (string, bool) { return "stable", true },
 		)
-		if _, err := service.projection(b.Context(), record); err != nil {
+		if _, err := service.projectionReadOnly(b.Context(), record); err != nil {
 			b.Fatal(err)
 		}
 		b.ReportAllocs()
 		b.ResetTimer()
 		for b.Loop() {
-			if _, err := service.projection(b.Context(), record); err != nil {
+			if _, err := service.projectionReadOnly(b.Context(), record); err != nil {
 				b.Fatal(err)
 			}
 		}
