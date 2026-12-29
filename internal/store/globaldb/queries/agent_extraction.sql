@@ -21,7 +21,7 @@ ORDER BY t.seq LIMIT sqlc.arg(batch_size);
 
 -- name: SetExtractionOutcome :exec
 UPDATE agent_extraction_turns
-SET state = ?, attempts = ?, next_attempt_at = ?
+SET state = ?, attempts = ?, transient_failures = ?, next_attempt_at = ?
 WHERE instance_id = ? AND extractor = ? AND state = 'pending'
   AND seq >= sqlc.arg(first_seq) AND seq <= sqlc.arg(last_seq);
 

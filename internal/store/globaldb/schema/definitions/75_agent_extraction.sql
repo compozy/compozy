@@ -11,6 +11,7 @@ CREATE TABLE agent_extraction_turns (
     origin TEXT NOT NULL,
     agent_name TEXT NOT NULL,
     attempts INTEGER NOT NULL DEFAULT 0 CHECK (attempts >= 0),
+    transient_failures INTEGER NOT NULL DEFAULT 0 CHECK (transient_failures >= 0),
     next_attempt_at INTEGER NOT NULL DEFAULT 0,
     state TEXT NOT NULL DEFAULT 'pending' CHECK (state IN ('pending', 'complete', 'failed')),
     UNIQUE (instance_id, extractor, session_id, turn_id)
