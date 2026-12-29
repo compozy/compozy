@@ -59,6 +59,46 @@ func (q *Queries) CountPendingAutomationSuggestions(ctx context.Context, arg Cou
 	return count, err
 }
 
+const deleteHiddenAutomationStarter = `-- name: DeleteHiddenAutomationStarter :execrows
+DELETE FROM automation_suggestions
+WHERE automation_suggestions.profile_id = ?1 AND automation_suggestions.workspace_id IS ?2
+  AND automation_suggestions.id = ?3 AND dedup_key = ?4
+  AND source = 'catalog' AND status = 'pending' AND resolved_at IS NULL
+  AND json_array_length(evidence_json) = 0
+  AND EXISTS (
+    SELECT 1 FROM automation_jobs
+      WHERE automation_jobs.profile_id = ?1 AND automation_jobs.workspace_id IS ?2
+    UNION ALL
+    SELECT 1 FROM automation_triggers
+      WHERE automation_triggers.profile_id = ?1 AND automation_triggers.workspace_id IS ?2
+    UNION ALL
+    SELECT 1 FROM resource_records
+      WHERE kind IN ('automation.job', 'automation.trigger')
+        AND json_extract(spec_json, '$.profile_id') = ?1
+        AND json_extract(spec_json, '$.workspace_id') IS ?2
+  )
+`
+
+type DeleteHiddenAutomationStarterParams struct {
+	ProfileID   string         `json:"profile_id"`
+	WorkspaceID sql.NullString `json:"workspace_id"`
+	ID          string         `json:"id"`
+	DedupKey    string         `json:"dedup_key"`
+}
+
+func (q *Queries) DeleteHiddenAutomationStarter(ctx context.Context, arg DeleteHiddenAutomationStarterParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, deleteHiddenAutomationStarter,
+		arg.ProfileID,
+		arg.WorkspaceID,
+		arg.ID,
+		arg.DedupKey,
+	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
 const getAutomationSuggestion = `-- name: GetAutomationSuggestion :one
 SELECT id, profile_id, workspace_id, source, dedup_key, status, payload, created_at, resolved_at, evidence_json
 FROM automation_suggestions

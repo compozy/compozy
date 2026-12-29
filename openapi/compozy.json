@@ -121533,6 +121533,16 @@
             },
             "description": "Invalid settings payload"
           },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Only the operator can reload settings."
+          },
           "409": {
             "content": {
               "application/json": {
@@ -124812,11 +124822,18 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/ErrorPayload"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/ErrorPayload"
+                    },
+                    {
+                      "$ref": "#/components/schemas/CmdPaletteError"
+                    }
+                  ]
                 }
               }
             },
-            "description": "Only the operator can decide a held action. The error field contains person_only."
+            "description": "Only the operator can approve a request. A held action returns person_only in the error field."
           },
           "404": {
             "content": {

@@ -264,6 +264,7 @@ func addAlwaysOnHardeningSchemas(t *testing.T, baseline map[string]any) {
 	addAutomationAgentNameFilter(t, baseline, "/api/automation/jobs")
 	addAutomationAgentNameFilter(t, baseline, "/api/automation/triggers")
 	removeWorkspaceProfileSelection(t, baseline)
+	addHeldApprovalDenial(t, baseline)
 	components := current["components"].(map[string]any)["schemas"].(map[string]any)
 	walker := approvedAdditionWalker{
 		oldComponents: baseline["components"].(map[string]any)["schemas"].(map[string]any),
@@ -581,6 +582,16 @@ func copyApprovedRequired(expected, actual map[string]any, added []string) {
 
 func escapePointerToken(token string) string {
 	return strings.ReplaceAll(strings.ReplaceAll(token, "~", "~0"), "/", "~1")
+}
+
+// Both denials require error. Keep the original self-denial schema and use the
+// historical palette response for held actions. The shapes can overlap.
+func addHeldApprovalDenial(t *testing.T, baseline map[string]any) {
+	t.Helper()
+	responses := nodeAt(t, baseline, "paths", "/api/tools/approvals/{id}/resolve", "post", "responses")
+	forbidden := nodeAt(t, responses, "403", "content", "application/json")
+	palette := nodeAt(t, responses, "400", "content", "application/json", "schema")
+	forbidden["schema"] = map[string]any{"anyOf": []any{nodeAt(t, forbidden, "schema"), palette}}
 }
 
 // The profile choice for one workspace expired in v0.5.0. Only the shared choice remains.

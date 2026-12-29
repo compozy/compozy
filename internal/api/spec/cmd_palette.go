@@ -339,8 +339,11 @@ var (
 				},
 				{
 					Status:      403,
-					Description: "Only the operator can decide a held action. The error field contains person_only.",
-					Body:        contract.CmdPaletteError{},
+					Description: "Only the operator can approve a request. A held action returns person_only in the error field.",
+					Bodies: overlappingResponseBodiesOf(
+						responseBodyOf[contract.ErrorPayload](),
+						responseBodyOf[contract.CmdPaletteError](),
+					),
 				},
 				{Status: 404, Description: cmdPaletteApprovalNotFoundDescription, Body: contract.CmdPaletteError{}},
 				{

@@ -54,9 +54,18 @@ func TestCmdPaletteOperationsSupportHTTPAndUDS(t *testing.T) {
 		t.Parallel()
 		op := operationFor(t, sharedSpecDocument(t), "/api/tools/approvals/{id}/resolve", "POST")
 		schema := jsonResponseSchema(t, op, 403)
-		assertRequired(t, schema, "error")
-		if schema.Properties["message"] == nil || schema.Properties["code"] != nil {
-			t.Fatal("approval denial must use CmdPaletteError")
+		if len(schema.AnyOf) != 2 {
+			t.Fatalf("approval denial variants = %d, want 2", len(schema.AnyOf))
+		}
+		for i, name := range []string{"ErrorPayload", "CmdPaletteError"} {
+			variant := schema.AnyOf[i]
+			if variant.Ref != "#/components/schemas/"+name {
+				t.Fatalf("approval denial variant %d = %q, want %s", i, variant.Ref, name)
+			}
+			assertRequired(t, variant.Value, "error")
+		}
+		if schema.AnyOf[0].Value.Properties["code"] == nil || schema.AnyOf[1].Value.Properties["message"] == nil {
+			t.Fatal("approval denials must preserve the self-denial code and the held action message")
 		}
 	})
 

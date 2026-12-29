@@ -68239,6 +68239,15 @@ export interface operations {
           "application/json": components["schemas"]["ErrorPayload"];
         };
       };
+      /** @description Only the operator can reload settings. */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
       /** @description Conflicting settings change */
       409: {
         headers: {
@@ -70478,13 +70487,15 @@ export interface operations {
           "application/json": components["schemas"]["CmdPaletteError"];
         };
       };
-      /** @description Only the operator can decide a held action. The error field contains person_only. */
+      /** @description Only the operator can approve a request. A held action returns person_only in the error field. */
       403: {
         headers: {
           [name: string]: unknown;
         };
         content: {
-          "application/json": components["schemas"]["ErrorPayload"];
+          "application/json":
+            | components["schemas"]["ErrorPayload"]
+            | components["schemas"]["CmdPaletteError"];
         };
       };
       /** @description Approval not found */

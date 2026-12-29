@@ -45303,6 +45303,10 @@ export type ReloadSettingsErrors = {
    */
   400: ErrorPayload;
   /**
+   * Only the operator can reload settings.
+   */
+  403: ErrorPayload;
+  /**
    * Conflicting settings change
    */
   409: ErrorPayload;
@@ -46980,9 +46984,9 @@ export type ResolvePendingToolApprovalErrors = {
    */
   400: CmdPaletteError;
   /**
-   * Only the operator can decide a held action. The error field contains person_only.
+   * Only the operator can approve a request. A held action returns person_only in the error field.
    */
-  403: ErrorPayload;
+  403: ErrorPayload | CmdPaletteError;
   /**
    * Approval not found
    */
