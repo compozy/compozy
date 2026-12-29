@@ -13,8 +13,26 @@ import (
 func TestActChildLimits(t *testing.T) {
 	t.Parallel()
 	const unlimited = workspaceaccess.Unrestricted
+	t.Run("Should follow the current level only for the exact author instance", func(t *testing.T) {
+		t.Parallel()
+		job := automation.Job{AuthoredBy: "agent", AuthorLevel: "approve-edits", AuthorInstanceID: "author"}
+		main := &session.Info{InstanceID: "author", EffectivePermissions: "auto", EffectiveWorkspaceAccess: unlimited}
+		if limits, err := actChildLimits(job, main); err != nil || limits != nil {
+			t.Fatalf("own schedule limits=%+v err=%v", limits, err)
+		}
+		main.InstanceID = "other"
+		if limits, err := actChildLimits(
+			job,
+			main,
+		); err != nil || limits == nil || limits.Level != job.AuthorLevel ||
+			limits.WorkspaceAccess != "" {
+			t.Fatalf("other schedule limits=%+v err=%v", limits, err)
+		}
+	})
 	for _, tc := range []struct{ name, author, level, grant, wantLevel, wantGrant string }{
 		{"Should keep an operator schedule in the main session", "operator", "", "", "", ""},
+		{"Should restrict a package to its workspace", "package", "", "", "auto", ""},
+		{"Should restrict a local config without a grant", "config", "", "", "auto", ""},
 		{"Should keep equal authority in the main session", "agent", "auto", unlimited, "", ""},
 		{"Should lower the level for equal reach", "agent", "approve-edits", unlimited, "approve-edits", unlimited},
 		{"Should restrict reach for equal levels", "agent", "auto", "", "auto", ""},

@@ -102,3 +102,17 @@ func (m *Manager) ResumeQueuedAct(ctx context.Context, sessionID, runID string) 
 	m.startNextQueuedInputPromptWithContext(ctx, sessionID)
 	return nil
 }
+
+func (m *Manager) CheckingActDelivery(sessionID string) bool {
+	if m.deliveryChecks == nil {
+		return false
+	}
+	busy := false
+	m.deliveryChecks.running.Range(func(key, _ any) bool {
+		if id, ok := key.([2]string); ok && id[0] == sessionID {
+			busy = true
+		}
+		return !busy
+	})
+	return busy
+}

@@ -48,7 +48,8 @@ func (d *Daemon) bindActRuntime(state *bootState, runtime automationRuntime) {
 	)
 	manager.BindActRuntime(&automationActRuntime{
 		Manager: sessions, instances: provider.Instances(), definitions: definitions, policies: catalog,
-		now: d.now, childTTL: state.cfg.Agents.AlwaysOn.ApprovalTimeout,
+		now: d.now, childTTL: max(state.cfg.Agents.AlwaysOn.ApprovalTimeout,
+			state.cfg.Agents.AlwaysOn.HoldTimeout+30*time.Minute),
 	})
 	sessions.SetAutomationActAdmission(manager.AdmitActTurn)
 	sessions.SetActTurnSettled(func(ctx context.Context, identity session.PromptRunIdentity, refusal string) {
@@ -114,12 +115,19 @@ func (r *automationActRuntime) target(ctx context.Context, job automation.Job) (
 	return info, nil
 }
 
+func actSelfAuthored(job automation.Job, main *session.Info) bool {
+	return job.AuthoredBy == "agent" && job.AuthorInstanceID != "" && job.AuthorInstanceID == main.InstanceID
+}
+
 func actChildLimits(job automation.Job, main *session.Info) (*store.CreatorLimits, error) {
-	if job.AuthoredBy != "agent" {
+	if job.AuthoredBy == "operator" || actSelfAuthored(job, main) {
 		return nil, nil
 	}
 	level := config.PermissionMode(job.AuthorLevel)
 	current := config.PermissionMode(main.EffectivePermissions)
+	if job.AuthoredBy == "package" || job.AuthoredBy == "config" {
+		level = current
+	}
 	if level.Rank() < 0 || current.Rank() < 0 {
 		return nil, agentinstance.ErrForbidden
 	}
@@ -196,7 +204,7 @@ func (r *automationActRuntime) AdmitAct(ctx context.Context, job automation.Job,
 	}
 	level := config.PermissionMode(child.EffectivePermissions)
 	if level.Rank() < 0 || level.Rank() > config.PermissionMode(main.EffectivePermissions).Rank() ||
-		level.Rank() > config.PermissionMode(job.AuthorLevel).Rank() ||
+		(job.AuthoredBy == "agent" && level.Rank() > config.PermissionMode(job.AuthorLevel).Rank()) ||
 		workspaceaccess.NarrowGrant(main.EffectiveWorkspaceAccess, job.GrantCeiling) != child.EffectiveWorkspaceAccess {
 		return agentinstance.ErrForbidden
 	}
@@ -208,11 +216,22 @@ func (r *automationActRuntime) EndAct(ctx context.Context, run automation.Run) e
 	if !ok || mainID == "" || run.SessionID == mainID {
 		return nil
 	}
+	return r.stopIdleChild(ctx, run)
+}
+
+func (r *automationActRuntime) stopIdleChild(ctx context.Context, run automation.Run) error {
+	if r.IsPrompting(run.SessionID) || r.CheckingActDelivery(run.SessionID) {
+		return nil
+	}
+	waiting, err := r.instances.PendingActChildWork(ctx, run.SessionID)
+	if err != nil || waiting {
+		return err
+	}
 	cause := session.CauseCompleted
 	if run.Status != automation.RunCompleted {
 		cause = session.CauseFailed
 	}
-	err := r.RequestStopWithCause(session.WithAutomationStopActor(ctx), run.SessionID, cause, run.Error)
+	err = r.RequestStopWithCause(session.WithAutomationStopActor(ctx), run.SessionID, cause, run.Error)
 	if errors.Is(err, session.ErrSessionNotFound) || errors.Is(err, store.ErrSessionNotFound) {
 		return nil
 	}
@@ -228,7 +247,30 @@ func (s *bootState) recoverActRuns(ctx context.Context) error {
 		sessions.RetryDeferredActs()
 	}
 	if recovery, ok := s.automation.(interface{ RecoverActRuns(context.Context) error }); ok {
-		return recovery.RecoverActRuns(ctx)
+		return errors.Join(recovery.RecoverActRuns(ctx), s.closeIdleActChildren(ctx))
 	}
 	return nil
+}
+
+func (s *bootState) closeIdleActChildren(ctx context.Context) error {
+	sessions, ok := s.sessions.(*session.Manager)
+	if !ok {
+		return nil
+	}
+	provider, ok := s.registry.(instanceRepositoryProvider)
+	if !ok {
+		return nil
+	}
+	runtime := automationActRuntime{Manager: sessions, instances: provider.Instances()}
+	children, err := runtime.instances.FinishedActChildren(ctx)
+	if err != nil {
+		return err
+	}
+	var failures []error
+	for _, child := range children {
+		if err := runtime.stopIdleChild(ctx, child); err != nil {
+			failures = append(failures, err)
+		}
+	}
+	return errors.Join(failures...)
 }

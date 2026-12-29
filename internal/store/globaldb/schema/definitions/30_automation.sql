@@ -57,6 +57,7 @@ CREATE TABLE automation_jobs (
 		authored_by TEXT NOT NULL DEFAULT '' CHECK (authored_by IN ('', 'operator', 'agent', 'config', 'package')),
 		author_level TEXT NOT NULL DEFAULT '' CHECK (author_level IN ('', 'deny-all', 'approve-reads', 'approve-edits', 'auto', 'approve-all')),
 		author_words_json TEXT NOT NULL DEFAULT '' CHECK (author_words_json = '' OR json_valid(author_words_json)),
+		author_instance_id TEXT NOT NULL DEFAULT '',
 		CHECK (delivery_mode <> 'act' OR (
 			authored_by <> '' AND author_words_json <> '' AND (authored_by <> 'agent' OR author_level <> '')
 		)),

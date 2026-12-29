@@ -11,6 +11,7 @@ import (
 
 func (m *Manager) updateJobAuthor(ctx context.Context, current Job, job *Job) error {
 	job.AuthoredBy, job.AuthorLevel, job.AuthorWordsJSON = current.AuthoredBy, current.AuthorLevel, current.AuthorWordsJSON
+	job.AuthorInstanceID = current.AuthorInstanceID
 	job.Warning, current.Warning = "", ""
 	job.Source = current.Source
 	next := *job

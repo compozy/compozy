@@ -43,3 +43,21 @@ WHERE status = 'running' AND queue_message_id = 'job:' || id AND EXISTS (
    AND q.session_id = automation_runs.queue_session_id AND q.message_id = automation_runs.queue_message_id
    AND q.turn_id = automation_runs.turn_id
 );
+
+-- name: PendingActChildWork :one
+SELECT EXISTS (
+ SELECT 1 FROM tool_approval_pending
+ WHERE tool_approval_pending.session_id = sqlc.narg(session_id) AND origin IN ('provider_request','hosted_tool')
+   AND (approval_status = 'pending' OR execution_status = 'dispatching'
+     OR wake_state IN ('due','queued') OR grant_state IN ('waiting','ready'))
+ UNION ALL
+ SELECT 1 FROM turn_checks WHERE origin_session_id = sqlc.narg(session_id) AND state IN ('checking','due','queued')
+ UNION ALL
+ SELECT 1 FROM session_input_queue WHERE session_input_queue.session_id = sqlc.narg(session_id) AND status IN ('queued','dispatching')
+);
+
+-- name: FinishedActChildren :many
+SELECT r.session_id, r.status, r.error FROM sessions s JOIN automation_runs r ON r.session_id = s.id
+WHERE s.parent_session_id IS NOT NULL AND s.state = 'active' AND s.archived_at IS NULL
+  AND r.status IN ('completed','failed','canceled') AND r.queue_message_id = 'job:' || r.id
+  AND s.parent_session_id = json_extract(r.metadata_json, '$.act_main_session') AND s.profile_id = r.profile_id;

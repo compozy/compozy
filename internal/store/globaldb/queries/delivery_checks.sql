@@ -1,7 +1,14 @@
 -- name: DeliveryMain :one
 SELECT i.id, i.main_session_id, i.profile_id, i.workspace_id, i.state
 FROM sessions s JOIN agent_instances i ON i.id=s.instance_id
-WHERE s.id=sqlc.arg(session_id) AND i.archived_at IS NULL AND i.main_session_id IS NOT NULL;
+WHERE s.id=sqlc.arg(session_id) AND i.archived_at IS NULL AND i.main_session_id IS NOT NULL
+UNION ALL
+SELECT i.id, r.session_id, i.profile_id, i.workspace_id, i.state
+FROM sessions child JOIN automation_runs r ON r.session_id=child.id AND r.profile_id=child.profile_id
+JOIN agent_instances i ON i.main_session_id=child.parent_session_id AND i.profile_id=child.profile_id
+WHERE child.id=sqlc.arg(session_id) AND child.instance_id IS NULL AND i.archived_at IS NULL
+ AND child.archived_at IS NULL AND child.workspace_id=i.workspace_id
+ AND r.queue_message_id='job:' || r.id AND child.parent_session_id=json_extract(r.metadata_json,'$.act_main_session');
 
 -- name: DeliverySuperseded :one
 SELECT EXISTS (

@@ -11,13 +11,14 @@ import (
 // The resource store persists operator words. Public job responses omit them.
 type storedJob struct {
 	Job
-	Words string `json:"author_words_json,omitempty"`
+	AuthorInstance string `json:"author_instance_id,omitempty"`
+	Words          string `json:"author_words_json,omitempty"`
 }
 
 type jobResourceCodec struct{ resources.KindCodec[storedJob] }
 
 func (c jobResourceCodec) Encode(job Job) ([]byte, error) {
-	return c.KindCodec.Encode(storedJob{Job: job, Words: job.AuthorWordsJSON})
+	return c.KindCodec.Encode(storedJob{Job: job, AuthorInstance: job.AuthorInstanceID, Words: job.AuthorWordsJSON})
 }
 
 func (c jobResourceCodec) DecodeAndValidate(
@@ -40,9 +41,10 @@ func validateStoredJob(ctx context.Context, scope resources.ResourceScope, recor
 			}
 		}
 	}
+	record.AuthorInstanceID = record.AuthorInstance
 	record.AuthorWordsJSON = record.Words
 	job, err := validateJobResourceSpec(ctx, scope, record.Job)
-	return storedJob{Job: job, Words: record.Words}, err
+	return storedJob{Job: job, AuthorInstance: record.AuthorInstance, Words: record.Words}, err
 }
 
 // ValidatePublicResource keeps raw writes from supplying their own Act authority.
@@ -54,7 +56,9 @@ func ValidatePublicResource(kind resources.ResourceKind, raw []byte) error {
 	if err := json.Unmarshal(raw, &input); err != nil {
 		return fmt.Errorf("%w: invalid job: %w", resources.ErrValidation, err)
 	}
-	if input.DeliveryMode == DeliveryModeAct || input.AuthoredBy != "" || input.AuthorLevel != "" || input.Words != "" {
+	if input.DeliveryMode == DeliveryModeAct || input.AuthoredBy != "" || input.AuthorLevel != "" ||
+		input.Words != "" ||
+		input.AuthorInstance != "" {
 		return fmt.Errorf("%w: use automation jobs to set Act mode", resources.ErrValidation)
 	}
 	return nil
@@ -70,6 +74,7 @@ func PublicResourceSpec(record resources.RawRecord) json.RawMessage {
 		return nil
 	}
 	delete(fields, "author_words_json")
+	delete(fields, "author_instance_id")
 	raw, err := json.Marshal(fields)
 	if err != nil {
 		return nil

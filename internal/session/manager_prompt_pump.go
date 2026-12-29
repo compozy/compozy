@@ -344,13 +344,14 @@ func (m *Manager) finishPromptPump(
 func (m *Manager) notifySettledTurn(
 	ctx context.Context, identity PromptRunIdentity, turn *promptTurnDispatchState, failure *store.SessionFailure,
 ) {
-	if turn != nil && turn.turnSource == TurnSourceSynthetic {
-		m.notifyActTurnSettled(ctx, identity, "")
-	}
 	if failure == nil {
 		if notifier := m.currentTurnEndNotifier(); notifier != nil {
 			notifier(ctx, identity)
 		}
+	}
+	// Register the delivery check before Act decides whether the child can stop.
+	if turn != nil && turn.turnSource == TurnSourceSynthetic {
+		m.notifyActTurnSettled(ctx, identity, "")
 	}
 }
 

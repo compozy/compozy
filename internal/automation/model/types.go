@@ -172,6 +172,7 @@ type LoopTarget struct {
 type Job struct {
 	AuthoredBy          string             `json:"authored_by,omitempty"`
 	AuthorLevel         string             `json:"author_level,omitempty"`
+	AuthorInstanceID    string             `json:"-"`
 	AuthorWordsJSON     string             `json:"-"`
 	Warning             string             `json:"warning,omitempty"`
 	TargetInstanceScope string             `json:"target_instance_scope,omitempty"`

@@ -98,7 +98,7 @@ func sameJobDefinition(left Job, right Job) bool {
 func sameJobDelivery(left, right *Job) bool {
 	return left.TargetInstanceScope == right.TargetInstanceScope &&
 		left.EffectiveDeliveryMode() == right.EffectiveDeliveryMode() &&
-		left.AuthoredBy == right.AuthoredBy && left.AuthorLevel == right.AuthorLevel &&
+		left.AuthorInstanceID == right.AuthorInstanceID && left.AuthoredBy == right.AuthoredBy && left.AuthorLevel == right.AuthorLevel &&
 		left.AuthorWordsJSON == right.AuthorWordsJSON && left.GrantCeiling == right.GrantCeiling &&
 		left.RespectsQuietWindow() == right.RespectsQuietWindow() && left.SameExpiry(*right) &&
 		slices.EqualFunc(left.RequiredReads, right.RequiredReads, sameRequiredRead)

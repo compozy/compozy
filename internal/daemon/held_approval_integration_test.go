@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/compozy/compozy/internal/agentinstance"
+	"github.com/compozy/compozy/internal/automation"
 	"github.com/compozy/compozy/internal/session"
 	"github.com/compozy/compozy/internal/store/globaldb"
 	"github.com/compozy/compozy/internal/testutil/acpmock"
@@ -92,6 +93,16 @@ func TestHeldApprovalAuthorityIntegration(t *testing.T) {
 			AgentName: main.AgentName}, tools.CallRequest{ToolID: id, ApprovalGranted: true, Input: []byte(input)})
 	}
 	held := begin(child.ID, "child-edit", true)
+	// A lower author must keep the child until the permission returns to it.
+	runtime := automationActRuntime{Manager: manager, instances: db.Instances()}
+	run := automation.Run{SessionID: child.ID, Status: automation.RunCompleted,
+		Metadata: map[string]any{"act_main_session": main.ID}}
+	if err := runtime.EndAct(ctx, run); err != nil {
+		t.Fatal(err)
+	}
+	if pending, err := db.Instances().PendingActChildWork(ctx, child.ID); err != nil || !pending {
+		t.Fatalf("pending child approval=%v, error=%v", pending, err)
+	}
 	own := begin(main.ID, "own-stop", false)
 	check := func(id string, want tools.ApprovalOutcome) {
 		t.Helper()
@@ -140,6 +151,13 @@ func TestHeldApprovalAuthorityIntegration(t *testing.T) {
 		t.Fatal(err)
 	}
 	check(held, tools.ApprovalApproved)
+	if err := runtime.EndAct(ctx, run); err != nil {
+		t.Fatal(err)
+	}
+	if info, err := manager.Status(ctx, child.ID); err != nil || info.State != session.StateActive ||
+		info.EffectivePermissions != "approve-reads" {
+		t.Fatalf("approval lost the restricted child: %+v, error=%v", info, err)
+	}
 	reject := begin(child.ID, "child-stop", false)
 	if err := decide(main.ID, reject, "reject-once"); err != nil {
 		t.Fatal(err)

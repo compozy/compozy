@@ -95,3 +95,21 @@ func (g *AutomationRepo) FinishAct(ctx context.Context, run automation.Run, deta
 		})
 	return n == 1, err
 }
+
+func (r *InstanceRepo) PendingActChildWork(ctx context.Context, sessionID string) (bool, error) {
+	return r.readQueries.PendingActChildWork(ctx, nullableSessionString(sessionID))
+}
+
+func (r *InstanceRepo) FinishedActChildren(ctx context.Context) ([]automation.Run, error) {
+	rows, err := r.readQueries.FinishedActChildren(ctx)
+	if err != nil {
+		return nil, err
+	}
+	runs := make([]automation.Run, 0, len(rows))
+	for _, row := range rows {
+		runs = append(runs, automation.Run{
+			SessionID: row.SessionID.String, Status: automation.RunStatus(row.Status), Error: row.Error.String,
+		})
+	}
+	return runs, nil
+}

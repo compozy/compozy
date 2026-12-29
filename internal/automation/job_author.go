@@ -28,10 +28,12 @@ func WithDeliveryDefault(input, created Job) Job {
 
 func (m *Manager) setJobAuthor(ctx context.Context, job *Job, operatorInstruction bool) error {
 	job.AuthoredBy, job.AuthorLevel, job.AuthorWordsJSON, job.Warning = "", "", "", ""
-	if job.DeliveryMode != DeliveryModeAct {
+	job.AuthorInstanceID = ""
+	origin := workspaceaccess.OriginFromContext(ctx)
+	if job.DeliveryMode != DeliveryModeAct && !(operatorInstruction && origin.Kind == workspaceaccess.ActorHuman &&
+		job.TargetKind.Normalize() == TargetKindAgentInstance && job.Source == JobSourceDynamic) {
 		return nil
 	}
-	origin := workspaceaccess.OriginFromContext(ctx)
 	words := []string{}
 	switch {
 	case job.Source == JobSourcePackage || job.Source == JobSourceConfig:
@@ -48,7 +50,9 @@ func (m *Manager) setJobAuthor(ctx context.Context, job *Job, operatorInstructio
 		if err := config.PermissionMode(origin.Level).Validate("author_level"); err != nil {
 			return err
 		}
-		if prompt := m.operatorInstruction(origin); prompt != "" {
+		prompt, author := m.operatorInstruction(origin)
+		job.AuthorInstanceID = author
+		if prompt != "" {
 			words = append(words, prompt)
 		}
 	default:
@@ -62,19 +66,23 @@ func (m *Manager) setJobAuthor(ctx context.Context, job *Job, operatorInstructio
 	return nil
 }
 
-func (m *Manager) operatorInstruction(origin workspaceaccess.Origin) string {
+func (m *Manager) operatorInstruction(origin workspaceaccess.Origin) (string, string) {
 	if origin.Kind != workspaceaccess.ActorAgentSession {
-		return ""
+		return "", ""
 	}
 	sessions, ok := m.sessions.(interface {
 		Get(string) (*session.Session, bool)
 	})
 	if !ok {
-		return ""
+		return "", ""
 	}
 	active, ok := sessions.Get(origin.ID)
 	if !ok {
-		return ""
+		return "", ""
 	}
-	return active.CurrentOperatorInstruction()
+	info := active.Info()
+	if info.Lineage != nil && info.Lineage.ParentSessionID != "" {
+		return active.CurrentOperatorInstruction(), ""
+	}
+	return active.CurrentOperatorInstruction(), info.InstanceID
 }

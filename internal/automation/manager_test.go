@@ -3127,6 +3127,16 @@ func TestAutomationGrantCeiling(t *testing.T) {
 		if err != nil || checked.AuthoredBy != "" || checked.AuthorLevel != "" || checked.AuthorWordsJSON != "" {
 			t.Fatalf("Check: %+v %v", checked, err)
 		}
+		checked.Prompt = "Email Chris."
+		authored, err := manager.UpdateJob(operator, checked)
+		if err != nil {
+			t.Fatal(err)
+		}
+		authored.DeliveryMode = DeliveryModeAct
+		converted, err := manager.UpdateJob(operator, authored)
+		if err != nil || converted.AuthoredBy != jobAuthorOperator || converted.AuthorWordsJSON != `["Email Chris."]` {
+			t.Fatalf("Check conversion lost operator words: %+v, %v", converted, err)
+		}
 	})
 	t.Run("Should persist the author ceiling and narrow executable edits", func(t *testing.T) {
 		t.Parallel()

@@ -56,10 +56,11 @@ func actRevision(job Job) string {
 	data, err := json.Marshal(struct {
 		Profile, Workspace, Agent, Author, Level, Grant, Words, Prompt string
 		Reads                                                          any
+		AuthorInstance                                                 string `json:",omitzero"`
 	}{
 		Profile: job.ProfileID, Workspace: job.WorkspaceID, Agent: job.AgentName,
 		Author: job.AuthoredBy, Level: job.AuthorLevel, Grant: job.GrantCeiling,
-		Words: job.AuthorWordsJSON, Prompt: job.Prompt, Reads: job.RequiredReads,
+		AuthorInstance: job.AuthorInstanceID, Words: job.AuthorWordsJSON, Prompt: job.Prompt, Reads: job.RequiredReads,
 	}, json.Deterministic(true))
 	if err != nil {
 		return ""

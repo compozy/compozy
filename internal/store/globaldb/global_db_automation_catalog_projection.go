@@ -12,7 +12,7 @@ import (
 )
 
 const automationJobRichSelectSQL = `SELECT profile_id, target_instance_scope, expires_at,
-	delivery_mode, authored_by, author_level, author_words_json, respect_quiet_window, required_reads,
+	delivery_mode, authored_by, author_level, author_words_json, author_instance_id, respect_quiet_window, required_reads,
 	failure_limit, grant_ceiling, id, scope, name,
 	agent_name, workspace_id, prompt, schedule, task,
 	enabled, retry, fire_limit, source, target_kind, loop_workspace_id,
