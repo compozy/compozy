@@ -30,9 +30,7 @@ func (s *HostedService) bootstrapProjection(
 		ctx, _ = runtime.HostedProjectionContext(ctx)
 	}
 	if record.eagerTools {
-		bootstrapCtx, cancel := context.WithTimeout(ctx, record.initialDeadline.Sub(s.now().UTC()))
-		defer cancel()
-		response, err := s.projectionForGeneration(bootstrapCtx, record, registry, buildHostedProjection)
+		response, err := s.projectionForGeneration(ctx, record, registry, buildHostedProjection)
 		return cloneHostedProjectionResponse(response), err
 	}
 	bootstrap, ok := registry.(hostedBootstrapRegistry)

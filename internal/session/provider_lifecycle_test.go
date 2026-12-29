@@ -19,6 +19,7 @@ import (
 
 	"github.com/compozy/compozy/internal/acp"
 	compozyconfig "github.com/compozy/compozy/internal/config"
+	eventspkg "github.com/compozy/compozy/internal/events"
 	hookspkg "github.com/compozy/compozy/internal/hooks"
 	"github.com/compozy/compozy/internal/mcpbridge"
 	"github.com/compozy/compozy/internal/runtimemcp"
@@ -552,7 +553,7 @@ func TestPromptRuntimeReplacementLifecycle(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			launcher := connectingHostedMCPLauncher{recordingHostedMCPLauncher: newRecordingReplayLauncher()}
+			launcher := &connectingHostedMCPLauncher{recordingHostedMCPLauncher: newRecordingReplayLauncher()}
 			launcher.started = tc.started
 			launcher.bindErr = tc.cause
 			h := newHarness(t, WithHostedMCPLauncher(launcher))
@@ -565,7 +566,7 @@ func TestPromptRuntimeReplacementLifecycle(t *testing.T) {
 				acp.StartOpts{Command: "agent-wrapper", ProviderName: "codex", MCPServers: servers},
 			)
 			launcher.mu.Lock()
-			launcher.waits, launcher.cancels = nil, nil
+			launcher.waits, launcher.cancels, launcher.watches = nil, nil, nil
 			launcher.mu.Unlock()
 			_, _, err := opts.FinalizeStartup(t.Context())
 			if canceled := errors.Is(
@@ -575,6 +576,9 @@ func TestPromptRuntimeReplacementLifecycle(t *testing.T) {
 				(!canceled && err != nil) {
 				t.Fatalf("start = %v, want only the canceled start to end", err)
 			}
+			if !tc.started && countTranscriptMarkers(t, h.manager, active.ID, transcript.MarkerToolsUnavailable) != 0 {
+				t.Fatal("the startup reported a loss before the proxy began to connect")
+			}
 			// The failure of a running agent reaches the transcript through the hosted service.
 			h.manager.ReportHostedToolsUnavailable(t.Context(), active.ID)
 			notices := countTranscriptMarkers(t, h.manager, active.ID, transcript.MarkerToolsUnavailable)
@@ -583,8 +587,57 @@ func TestPromptRuntimeReplacementLifecycle(t *testing.T) {
 			if len(launcher.waits) != tc.waits || len(launcher.cancels) != tc.cancels || notices != tc.notices {
 				t.Fatalf("waits=%v cancellations=%v notices=%d", launcher.waits, launcher.cancels, notices)
 			}
+			var wantWatches []string
+			if !tc.started {
+				wantWatches = []string{active.ID}
+			}
+			if !slices.Equal(launcher.watches, wantWatches) {
+				t.Fatalf("startup watches = %v, want %v", launcher.watches, wantWatches)
+			}
 		})
 	}
+	// The session runtime owns idempotent transcript delivery for one loss occurrence.
+	t.Run("Should publish one unavailable tools marker after the first write loses its receipt", func(t *testing.T) {
+		t.Parallel()
+		h := newHarness(t)
+		active := createSession(t, h)
+		t.Cleanup(func() { reportSessionStop(t, h, active.ID) })
+		events, unsubscribe, err := h.manager.SubscribeSessionEvents(t.Context(), active.ID, 0)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer unsubscribe()
+		active.mu.Lock()
+		original := active.recorder
+		active.recorder = hostedLossCommitTimeoutRecorder{original}
+		active.mu.Unlock()
+		defer func() {
+			active.mu.Lock()
+			active.recorder = original
+			active.mu.Unlock()
+		}()
+		deliver, err := h.manager.PrepareHostedToolsLost(t.Context(), active.ID)
+		if err != nil || deliver == nil {
+			t.Fatalf("prepare loss report = %v, want a delivery", err)
+		}
+		if err := deliver(t.Context()); !errors.Is(err, context.DeadlineExceeded) {
+			t.Fatalf("first delivery = %v, want a missing commit receipt", err)
+		}
+		for range 2 {
+			if err := deliver(t.Context()); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if got := countTranscriptMarkers(t, h.manager, active.ID, transcript.MarkerToolsUnavailable); got != 1 {
+			t.Fatalf("unavailable tools notices = %d, want one", got)
+		}
+		requireLiveHostedToolsNotice(t, h.manager, active.ID, events)
+		select {
+		case event := <-events:
+			t.Fatalf("the marker was published twice: %+v", event)
+		default:
+		}
+	})
 	t.Run("Should preserve the prior binding and transcript when replacement startup fails", func(t *testing.T) {
 		t.Parallel()
 
@@ -720,6 +773,182 @@ func TestPromptRuntimeReplacementLifecycle(t *testing.T) {
 			t.Fatalf("state = %s, want stopped", got)
 		}
 	})
+}
+
+func TestHostedToolsUnavailableDelivery(t *testing.T) {
+	t.Parallel()
+	t.Run("Should retry a failed startup notice on a later projection failure", func(t *testing.T) {
+		t.Parallel()
+		launcher := &connectingHostedMCPLauncher{
+			recordingHostedMCPLauncher: newRecordingReplayLauncher(),
+			started:                    true,
+		}
+		launcher.bindErr = &HostedMCPReadinessError{Cause: errors.New("hosted tool projection failed")}
+		h := newHarness(t, WithHostedMCPLauncher(launcher))
+		active := createSession(t, h)
+		t.Cleanup(func() { reportSessionStop(t, h, active.ID) })
+		servers := []compozyconfig.MCPServer{{Name: toolmeta.HostedServerName}}
+		opts := h.manager.prepareHostedMCPStartup(
+			active,
+			&sessionStartRuntime{mcpServers: servers},
+			acp.StartOpts{Command: "agent-wrapper", ProviderName: "codex", MCPServers: servers},
+		)
+		active.mu.Lock()
+		original := active.recorder
+		active.recorder = hostedNoticeFailingRecorder{original}
+		active.mu.Unlock()
+		_, _, err := opts.FinalizeStartup(t.Context())
+		active.mu.Lock()
+		active.recorder = original
+		active.mu.Unlock()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := countTranscriptMarkers(t, h.manager, active.ID, transcript.MarkerToolsUnavailable); got != 0 {
+			t.Fatalf("notices after the write failed = %d, want zero", got)
+		}
+		h.manager.ReportHostedToolsUnavailable(t.Context(), active.ID)
+		if got := countTranscriptMarkers(t, h.manager, active.ID, transcript.MarkerToolsUnavailable); got != 1 {
+			t.Fatalf("notices after the projection failure = %d, want one", got)
+		}
+	})
+	t.Run("Should prepare a loss notice after resume installs its process", func(t *testing.T) {
+		t.Parallel()
+		h := newHarness(t)
+		active := createSession(t, h)
+		t.Cleanup(func() { reportSessionStop(t, h, active.ID) })
+		run, err := h.manager.newSessionStartRun(t.Context(), active.ID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer h.manager.finishSessionStartRun(active.ID, run, nil)
+		defer run.cancel(nil)
+		active.mu.Lock()
+		process := active.process
+		active.process = nil
+		active.mu.Unlock()
+		pending, prepareErr := h.manager.PrepareHostedToolsLost(t.Context(), active.ID)
+		active.mu.Lock()
+		active.process = process
+		active.mu.Unlock()
+		if pending != nil || !errors.Is(prepareErr, errHostedToolsProcessPending) {
+			t.Fatalf("prepare loss report before process installation = %v, want a retry", prepareErr)
+		}
+		deliver, err := h.manager.PrepareHostedToolsLost(t.Context(), active.ID)
+		if err != nil || deliver == nil {
+			t.Fatalf("prepare loss report after process installation = %v, want a delivery", err)
+		}
+		if err := deliver(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+		if got := countTranscriptMarkers(t, h.manager, active.ID, transcript.MarkerToolsUnavailable); got != 1 {
+			t.Fatalf("notices after process installation = %d, want one", got)
+		}
+	})
+	t.Run("Should discard a loss notice when the process exits before commit", func(t *testing.T) {
+		t.Parallel()
+		h := newHarness(t)
+		active := createSession(t, h)
+		t.Cleanup(func() { reportSessionStop(t, h, active.ID) })
+		process := h.driver.lastProcess()
+		deliver, err := h.manager.PrepareHostedToolsLost(t.Context(), active.ID)
+		if err != nil || deliver == nil {
+			t.Fatalf("prepare loss report = %v, want a delivery", err)
+		}
+		var released atomic.Bool
+		ctx := store.ContextWithMutationCommitGuard(t.Context(), func(context.Context) (func(), error) {
+			process.exit()
+			return func() { released.Store(true) }, nil
+		})
+		if err := deliver(ctx); err != nil {
+			t.Fatalf("delivery after process exit = %v, want a discarded notice", err)
+		}
+		if !released.Load() {
+			t.Fatal("the loss attempt did not release the prior commit guard")
+		}
+		reportSessionStop(t, h, active.ID)
+		if got := countTranscriptMarkers(t, h.manager, active.ID, transcript.MarkerToolsUnavailable); got != 0 {
+			t.Fatalf("notices after process exit = %d, want zero", got)
+		}
+	})
+	t.Run("Should publish the committed loss notice after its context cancels", func(t *testing.T) {
+		t.Parallel()
+		h := newHarness(t)
+		active := createSession(t, h)
+		t.Cleanup(func() { reportSessionStop(t, h, active.ID) })
+		events, unsubscribe, err := h.manager.SubscribeSessionEvents(t.Context(), active.ID, 0)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer unsubscribe()
+		deliver, err := h.manager.PrepareHostedToolsLost(t.Context(), active.ID)
+		if err != nil || deliver == nil {
+			t.Fatalf("prepare loss report = %v, want a delivery", err)
+		}
+		ctx, cancel := context.WithCancel(t.Context())
+		defer cancel()
+		// The guard releases after SQLite commits, before the session writer returns its receipt.
+		ctx = store.ContextWithMutationCommitGuard(ctx, func(context.Context) (func(), error) { return cancel, nil })
+		if err := deliver(ctx); err != nil {
+			t.Fatalf("first delivery after commit = %v, want the persisted receipt", err)
+		}
+		if ctx.Err() == nil {
+			t.Fatal("the commit guard did not cancel the delivery context")
+		}
+		requireLiveHostedToolsNotice(t, h.manager, active.ID, events)
+	})
+}
+
+func requireLiveHostedToolsNotice(
+	t *testing.T, manager *Manager, sessionID string, events <-chan store.SessionEvent,
+) {
+	t.Helper()
+	var live store.SessionEvent
+	select {
+	case live = <-events:
+	default:
+		t.Fatal("the delivery did not publish the committed marker")
+	}
+	if live.Type != eventspkg.TranscriptMarkerCreated || live.ID == "" || live.Sequence <= 0 {
+		t.Fatalf("live notice = %+v, want a marker with durable identity", live)
+	}
+	rows, err := manager.Events(t.Context(), sessionID, store.EventQuery{
+		ID: live.ID, Type: eventspkg.TranscriptMarkerCreated,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(rows) != 1 || rows[0].ID != live.ID || rows[0].Sequence != live.Sequence || rows[0].Content != live.Content {
+		t.Fatalf("stored notices = %+v, want the live notice %+v", rows, live)
+	}
+	event, err := transcript.UnmarshalAgentEvent(live.Content)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if marker, ok := transcript.ParseMarker(event.Raw); !ok || marker.Kind != transcript.MarkerToolsUnavailable {
+		t.Fatalf("live marker = %+v, want tools unavailable", marker)
+	}
+}
+
+type hostedNoticeFailingRecorder struct{ EventRecorder }
+
+func (r hostedNoticeFailingRecorder) Record(ctx context.Context, event store.SessionEvent) error {
+	if event.Type == eventspkg.TranscriptMarkerCreated {
+		return errors.New("test transcript writer unavailable")
+	}
+	return r.EventRecorder.Record(ctx, event)
+}
+
+type hostedLossCommitTimeoutRecorder struct{ EventRecorder }
+
+func (r hostedLossCommitTimeoutRecorder) AppendEventIfAbsent(
+	ctx context.Context, event store.SessionEvent,
+) (store.SessionEvent, bool, error) {
+	persisted, inserted, err := r.EventRecorder.(idempotentSessionEventAppender).AppendEventIfAbsent(ctx, event)
+	if err == nil && inserted && event.Type == eventspkg.TranscriptMarkerCreated {
+		return store.SessionEvent{}, false, context.DeadlineExceeded
+	}
+	return persisted, inserted, err
 }
 
 func TestCreateWithInvalidProviderFailsBeforePersistenceAndLogs(t *testing.T) {
@@ -2106,9 +2335,18 @@ func countActivationEvents(events []store.SessionEvent, kind string) int {
 type connectingHostedMCPLauncher struct {
 	*recordingHostedMCPLauncher
 	started bool
+	watches []string
 }
 
-func (l connectingHostedMCPLauncher) BindStarted(string) bool { return l.started }
+func (l *connectingHostedMCPLauncher) DeferHostedToolsStartup(sessionID string) bool {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if l.started {
+		return false
+	}
+	l.watches = append(l.watches, sessionID)
+	return true
+}
 
 func assertHostedMCPPromptRefusal(t *testing.T, path string, cause error, retryable bool, restoreFailure error) {
 	t.Helper()

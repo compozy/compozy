@@ -2,6 +2,7 @@ package mcp
 
 import (
 	"context"
+	"errors"
 	"time"
 
 	"github.com/compozy/compozy/internal/tools"
@@ -14,6 +15,8 @@ type hostedBindFlight struct {
 	// cancel ends the build. The release of the bind calls it.
 	cancel context.CancelFunc
 	done   chan struct{}
+	// deadline is fixed when the build starts, even if its admission window renews.
+	deadline time.Time
 	// request reports the end of the request that waits for this bind. It is nil after the response.
 	// HostedService.mu guards it.
 	request func() error
@@ -30,28 +33,45 @@ func newHostedBindFlight(request func() error, cancel context.CancelFunc) *hoste
 // runBindFlight builds the projection and reports a failure that leaves a running agent without tools. The bind
 // owns this goroutine: the release of the bind cancels it, and it lasts at most until the deadline of the launch.
 func (s *HostedService) runBindFlight(ctx context.Context, record *hostedBindRecord) {
-	if s.buildBind(ctx, record) || s.projectionFailed == nil {
+	defer close(record.flight.done)
+	loss := s.buildBind(ctx, record)
+	if loss == nil {
 		return
 	}
-	s.projectionFailed(context.WithoutCancel(ctx), record.sessionID)
+	report, cancel := context.WithTimeout(loss, s.toolsReportTimeout)
+	defer cancel()
+	s.projectionFailed(report, record.sessionID)
 }
 
-// buildBind builds and publishes the projection. It returns false when the build failed for a live launch.
-func (s *HostedService) buildBind(ctx context.Context, record *hostedBindRecord) bool {
+// buildBind publishes one projection or returns the context of an initial projection failure.
+func (s *HostedService) buildBind(ctx context.Context, record *hostedBindRecord) context.Context {
 	flight := record.flight
-	defer close(flight.done)
 	defer flight.cancel()
-	ctx, cancel := context.WithTimeout(ctx, record.initialDeadline.Sub(s.now().UTC()))
+	ctx, cancel := context.WithTimeout(ctx, flight.deadline.Sub(s.now().UTC()))
 	defer cancel()
 	projection, err := s.bootstrapProjection(ctx, record)
+	if cause := ctx.Err(); cause != nil &&
+		(err == nil || errors.Is(err, context.Canceled) || errors.Is(err, tools.ErrToolCanceled)) {
+		err = cause
+	}
 	if err == nil && !s.publishBind(record, projection) {
 		err = ErrHostedBindNotFound
 	}
 	flight.projection, flight.err = projection, err
-	if err == nil {
-		return true
+	if err != nil {
+		return s.releaseFailedBuild(record)
 	}
-	return !s.releaseFailedBuild(record)
+	return nil
+}
+
+// A replacement can share a completed projection or an in-progress build within its budget.
+func (f *hostedBindFlight) canTakeOver(now time.Time) bool {
+	select {
+	case <-f.done:
+		return f.err == nil
+	default:
+		return now.Before(f.deadline)
+	}
 }
 
 // wait returns the projection, or the end of the request that waits for it.

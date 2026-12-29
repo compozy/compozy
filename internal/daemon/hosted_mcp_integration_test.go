@@ -307,7 +307,7 @@ func TestHostedMCPTransportIntegration(t *testing.T) {
 		t.Fatal(err)
 	}
 	counts(0, 1)
-	proxy.service.ReleaseSession("sess-2")
+	proxy.service.ReleaseSession(t.Context(), "sess-2")
 	counts(0, 0)
 }
 
@@ -460,7 +460,7 @@ func launchHostedTransport(
 	if err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() { service.ReleaseSession(req.SessionID) })
+	t.Cleanup(func() { service.ReleaseSession(t.Context(), req.SessionID) })
 	if err := service.ArmLaunch(t.Context(), req.SessionID); err != nil {
 		t.Fatal(err)
 	}
@@ -652,7 +652,7 @@ func TestHostedMCPHeapIntegration(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		t.Cleanup(func() { proxy.service.ReleaseSession(id) })
+		t.Cleanup(func() { proxy.service.ReleaseSession(t.Context(), id) })
 		if err := proxy.service.ArmLaunch(t.Context(), id); err != nil {
 			t.Fatal(err)
 		}

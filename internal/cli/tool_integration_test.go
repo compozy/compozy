@@ -625,7 +625,7 @@ func TestCLIHostedHTTPIntegration(t *testing.T) {
 		if thirdID := callSkill(second); thirdID == firstID || thirdID == secondID {
 			t.Fatal("the next call reused an earlier ID")
 		}
-		service.ReleaseSession(cliHostedWaitSessionID)
+		service.ReleaseSession(t.Context(), cliHostedWaitSessionID)
 		requireHostedHTTPDenial(ctx, t, endpoint.URL(), endpoint.AuthorizationHeader(), "", "", http.StatusGone)
 	})
 
@@ -697,7 +697,7 @@ func TestCLIHostedHTTPIntegration(t *testing.T) {
 				stopped := make(chan error, 1)
 				go func() {
 					if action == "session stop" {
-						service.ReleaseSession(cliHostedWaitSessionID)
+						service.ReleaseSession(t.Context(), cliHostedWaitSessionID)
 						stopped <- nil
 					} else {
 						stopped <- endpoint.Close()

@@ -297,7 +297,7 @@ func TestHostedServiceBindNonceLifecycle(t *testing.T) {
 			bound := make(chan error, 1)
 			go func() { _, err := service.Bind(t.Context(), request, hostedTestPeer(executable)); bound <- err }()
 			synctest.Wait()
-			service.ReleaseSession("sess-released")
+			service.ReleaseSession(t.Context(), "sess-released")
 			if err := <-bound; err == nil {
 				t.Fatal("bind of a released session succeeded")
 			}
@@ -327,9 +327,9 @@ func TestHostedServiceBindNonceLifecycle(t *testing.T) {
 						t.Fatal(err)
 					}
 				case "release":
-					service.ReleaseSession(request.SessionID)
+					service.ReleaseSession(t.Context(), request.SessionID)
 				case "cancel":
-					service.CancelLaunch(request.SessionID)
+					service.CancelLaunch(t.Context(), request.SessionID)
 				}
 				synctest.Wait()
 				select {
@@ -660,7 +660,7 @@ func TestHostedServiceBindNonceLifecycle(t *testing.T) {
 		service, req, first, second := hostedCodexLaunch(t)
 		ctx, cancel := context.WithCancel(t.Context())
 		defer cancel()
-		defer service.ReleaseSession(req.SessionID)
+		defer service.ReleaseSession(t.Context(), req.SessionID)
 		service.launches[req.SessionID].direct = &hostedHTTPServer{ctx: ctx, cancel: cancel}
 		service.inspectProcess = func(int) (procutil.ScannedProcess, error) {
 			return procutil.ScannedProcess{}, procutil.ErrProcessIdentityGone
@@ -953,7 +953,7 @@ func TestHostedServiceBindNonceLifecycle(t *testing.T) {
 				if _, err := service.StreamProjection(t.Context(), bound.BindID, first, bound.Digest); err != nil {
 					t.Fatal(err)
 				}
-				defer service.ReleaseSession(req.SessionID)
+				defer service.ReleaseSession(t.Context(), req.SessionID)
 				service.bindNonceTTL = time.Second
 				var alive atomic.Bool
 				alive.Store(action != "killed process")
@@ -973,7 +973,7 @@ func TestHostedServiceBindNonceLifecycle(t *testing.T) {
 					}
 				case "idle release":
 					service.ReleaseBind(bound.BindID)
-					service.ReleaseSession(req.SessionID)
+					service.ReleaseSession(t.Context(), req.SessionID)
 				case "shutdown":
 					service.ReleaseBind(bound.BindID)
 					if err := service.StopHostedWatches(t.Context()); err != nil {
@@ -1003,7 +1003,7 @@ func TestHostedServiceBindNonceLifecycle(t *testing.T) {
 		t.Parallel()
 		synctest.Test(t, func(t *testing.T) {
 			service, req, peer, _ := hostedCodexLaunch(t)
-			defer service.ReleaseSession(req.SessionID)
+			defer service.ReleaseSession(t.Context(), req.SessionID)
 			var reports atomic.Int32
 			service.projectionFailed = func(context.Context, string) { reports.Add(1) }
 			bound, err := service.Bind(t.Context(), req, peer)
@@ -1184,7 +1184,7 @@ func TestHostedServiceBindNonceLifecycle(t *testing.T) {
 		t.Parallel()
 		synctest.Test(t, func(t *testing.T) {
 			service, req, first, second := hostedCodexLaunch(t)
-			defer service.ReleaseSession(req.SessionID)
+			defer service.ReleaseSession(t.Context(), req.SessionID)
 			report := make(chan context.Context)
 			resume := make(chan struct{})
 			defer close(resume)
@@ -1596,7 +1596,7 @@ func TestHostedServiceBindNonceLifecycle(t *testing.T) {
 			}
 
 			service.ReleaseBind(restarted.BindID)
-			service.ReleaseSession("sess-1")
+			service.ReleaseSession(t.Context(), "sess-1")
 			_, err = service.Bind(
 				t.Context(),
 				HostedBindRequest{SessionID: "sess-1", Nonce: restartedNonce},
@@ -4608,7 +4608,7 @@ func TestHostedServiceReleaseAndFailureBranches(t *testing.T) {
 			t.Fatalf("Launch() error = %v", err)
 		}
 		nonce := hostedLaunchNonce(t, launch.Args)
-		service.CancelLaunch("sess-cancel")
+		service.CancelLaunch(t.Context(), "sess-cancel")
 		_, err = service.Bind(t.Context(), HostedBindRequest{SessionID: "sess-cancel", Nonce: nonce}, peer)
 		if !errors.Is(err, ErrHostedNonceInvalid) {
 			t.Fatalf("Bind(after CancelLaunch) error = %v, want ErrHostedNonceInvalid", err)
@@ -4688,7 +4688,7 @@ func TestHostedServiceReleaseAndFailureBranches(t *testing.T) {
 		}
 
 		second := hostedTestBind(t, service, "sess-release-session", peer)
-		service.ReleaseSession("sess-release-session")
+		service.ReleaseSession(t.Context(), "sess-release-session")
 		if _, err := service.Projection(t.Context(), second.BindID, peer); !errors.Is(err, ErrHostedBindNotFound) {
 			t.Fatalf("Projection(after ReleaseSession) error = %v, want ErrHostedBindNotFound", err)
 		}

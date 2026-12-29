@@ -120,8 +120,8 @@ type HostedMCPLauncher interface {
 	WaitForBind(ctx context.Context, sessionID string) error
 	BindRun(ctx context.Context, sessionID, runID string, generation int64) error
 	ReleaseRun(sessionID, runID string, generation int64)
-	CancelLaunch(sessionID string)
-	ReleaseSession(sessionID string)
+	CancelLaunch(ctx context.Context, sessionID string)
+	ReleaseSession(ctx context.Context, sessionID string)
 }
 
 // HostedMCPLaunchRequest describes the session identity for a hosted MCP entry.

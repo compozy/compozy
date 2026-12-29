@@ -57,7 +57,7 @@ func (m *Manager) finalizeStoppedOwned(
 
 	var errs []error
 	errs = appendLifecycleErr(errs, m.beginStoppingSession(ctx, session))
-	if verifyErr := m.verifySessionProcessExit(session); verifyErr != nil {
+	if verifyErr := m.releaseHostedLaunchAfterExit(ctx, session); verifyErr != nil {
 		return errors.Join(append(errs, verifyErr)...)
 	}
 	// A concurrent turn cancellation owns its quiescence receipt until done.
@@ -118,6 +118,18 @@ func (m *Manager) finalizeStoppedOwned(
 	errs = appendLifecycleErr(errs, m.closeSessionRecorder(session))
 	session.stopFinalizationErr = errors.Join(errs...)
 	return m.finishStoppedPersistence(ctx, session)
+}
+
+func (m *Manager) releaseHostedLaunchAfterExit(ctx context.Context, session *Session) error {
+	if err := m.verifySessionProcessExit(session); err != nil {
+		return err
+	}
+	// Release the hosted launch at verified exit. If the wait is canceled,
+	// the session writer still orders a commit in progress before terminal events.
+	if m.hostedMCP != nil {
+		m.hostedMCP.ReleaseSession(ctx, session.ID)
+	}
+	return nil
 }
 
 func (m *Manager) finishStoppedFinalization(ctx context.Context, session *Session, err error) {
@@ -242,9 +254,6 @@ func (m *Manager) finishStoppedPersistence(ctx context.Context, session *Session
 	m.clearResumeReplay(session.ID)
 
 	m.removeActive(session.ID)
-	if m.hostedMCP != nil {
-		m.hostedMCP.ReleaseSession(session.ID)
-	}
 	m.dispatchSessionPostStop(ctx, session)
 	m.notifyStoppedSession(ctx, session)
 	if _, healthErr := m.persistSessionStoppedHealth(ctx, session, m.now()); healthErr != nil {

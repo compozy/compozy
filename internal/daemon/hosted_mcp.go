@@ -100,12 +100,25 @@ func (d *Daemon) buildHostedMCPService(state *bootState) (*mcppkg.HostedService,
 			}
 			return state.toolProjectionEpoch.Changes()
 		},
-		ProjectionFailed: func(ctx context.Context, sessionID string) {
-			if manager, ok := state.sessions.(*session.Manager); ok {
-				manager.ReportHostedToolsUnavailable(ctx, sessionID)
-			}
-		},
+		ProjectionFailed: state.reportHostedToolsUnavailable,
+		ToolsLost:        state.prepareHostedToolsLost,
 	})
+}
+
+func (state *bootState) reportHostedToolsUnavailable(ctx context.Context, sessionID string) {
+	if manager, ok := state.sessions.(*session.Manager); ok {
+		manager.ReportHostedToolsUnavailable(ctx, sessionID)
+	}
+}
+
+func (state *bootState) prepareHostedToolsLost(
+	ctx context.Context,
+	sessionID string,
+) (func(context.Context) error, error) {
+	if manager, ok := state.sessions.(*session.Manager); ok {
+		return manager.PrepareHostedToolsLost(ctx, sessionID)
+	}
+	return nil, nil
 }
 
 func (d *Daemon) newHostedProxyClient(state *bootState) (mcppkg.HostedProxyClient, error) {
@@ -162,9 +175,9 @@ func (l hostedMCPLauncherAdapter) ReleaseRun(sessionID, runID string, generation
 	}
 }
 
-func (l hostedMCPLauncherAdapter) CancelLaunch(sessionID string) {
+func (l hostedMCPLauncherAdapter) CancelLaunch(ctx context.Context, sessionID string) {
 	if l.service != nil {
-		l.service.CancelLaunch(sessionID)
+		l.service.CancelLaunch(ctx, sessionID)
 	}
 }
 
@@ -175,9 +188,9 @@ func (l hostedMCPLauncherAdapter) StopHostedWatches(ctx context.Context) error {
 	return l.service.StopHostedWatches(ctx)
 }
 
-func (l hostedMCPLauncherAdapter) ReleaseSession(sessionID string) {
+func (l hostedMCPLauncherAdapter) ReleaseSession(ctx context.Context, sessionID string) {
 	if l.service != nil {
-		l.service.ReleaseSession(sessionID)
+		l.service.ReleaseSession(ctx, sessionID)
 	}
 }
 
@@ -209,8 +222,8 @@ func (l hostedMCPLauncherAdapter) WaitForBindToolDigest(ctx context.Context, ses
 	return digest, err
 }
 
-func (l hostedMCPLauncherAdapter) BindStarted(sessionID string) bool {
-	return l.service.BindStarted(sessionID)
+func (l hostedMCPLauncherAdapter) DeferHostedToolsStartup(sessionID string) bool {
+	return l.service.DeferHostedToolsStartup(sessionID)
 }
 
 func (l hostedMCPLauncherAdapter) InitialToolDigest(sessionID string) (string, bool) {

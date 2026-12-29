@@ -1082,13 +1082,13 @@ func (l *recordingHostedMCPLauncher) Launch(
 	return l.server, nil
 }
 
-func (l *recordingHostedMCPLauncher) CancelLaunch(sessionID string) {
+func (l *recordingHostedMCPLauncher) CancelLaunch(_ context.Context, sessionID string) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	l.cancels = append(l.cancels, sessionID)
 }
 
-func (l *recordingHostedMCPLauncher) ReleaseSession(sessionID string) {
+func (l *recordingHostedMCPLauncher) ReleaseSession(_ context.Context, sessionID string) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	l.releases = append(l.releases, sessionID)

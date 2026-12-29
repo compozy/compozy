@@ -127,7 +127,7 @@ func (m *Manager) launchPromptRuntimeReplay(
 	if renewed {
 		defer func() {
 			if err != nil {
-				m.hostedMCP.CancelLaunch(session.ID)
+				m.hostedMCP.CancelLaunch(ctx, session.ID)
 			}
 		}()
 	}

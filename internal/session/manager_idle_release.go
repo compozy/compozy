@@ -235,7 +235,9 @@ func (m *Manager) stopReleasedRuntime(session *Session, release *runtimeRelease)
 	// The detached process can close its MCP stream during Stop. Retire the launch
 	// before that happens. The release barrier excludes a new runtime until finish.
 	if m.hostedMCP != nil {
-		m.hostedMCP.ReleaseSession(session.ID)
+		ctx, cancel := m.lifecycleCleanupContext()
+		m.hostedMCP.ReleaseSession(ctx, session.ID)
+		cancel()
 	}
 	err := m.stopReplacedRuntime(session, release.process, true)
 	if err != nil {

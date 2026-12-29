@@ -369,8 +369,8 @@ func (*recordingVerdictMCP) ArmLaunch(context.Context, string) error            
 func (*recordingVerdictMCP) WaitForBind(context.Context, string) error            { return nil }
 func (*recordingVerdictMCP) BindRun(context.Context, string, string, int64) error { return nil }
 func (*recordingVerdictMCP) ReleaseRun(string, string, int64)                     {}
-func (*recordingVerdictMCP) CancelLaunch(string)                                  {}
-func (*recordingVerdictMCP) ReleaseSession(string)                                {}
+func (*recordingVerdictMCP) CancelLaunch(context.Context, string)                 {}
+func (*recordingVerdictMCP) ReleaseSession(context.Context, string)               {}
 
 func TestHostAPIVerdictRealSessionManager(t *testing.T) {
 	mcp := &recordingVerdictMCP{}
