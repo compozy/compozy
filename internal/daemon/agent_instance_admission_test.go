@@ -1856,6 +1856,13 @@ func TestNativeInstanceClearMain(t *testing.T) {
 			native := &daemonNativeTools{deps: &daemonNativeToolsDeps{
 				AgentInstances: func() *core.AgentInstanceAPI { return api },
 				Sessions: &testutil.StubSessionManager{
+					// Full access of the caller must not open an operator action.
+					StatusFn: func(_ context.Context, id string) (*session.Info, error) {
+						return &session.Info{
+							ID: id, AgentName: "coder", ProfileID: "profile",
+							EffectivePermissions: string(toolspkg.PermissionModeApproveAll),
+						}, nil
+					},
 					ClearFn: func(_ context.Context, id string) (*session.Session, error) {
 						cleared = id
 						return &session.Session{ID: id}, nil
