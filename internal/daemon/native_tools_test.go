@@ -21631,6 +21631,11 @@ func TestInstancePauseCommitAuthority(t *testing.T) {
 			if !errors.Is(err, agentinstance.ErrForbidden) {
 				t.Fatalf("protected resume: %v", err)
 			}
+			if err := db.UpdateSessionState(ctx, store.SessionStateUpdate{
+				ID: "main", State: string(session.StateStopped),
+			}); err != nil {
+				t.Fatal(err)
+			}
 			if _, err := repo.Archive(ctx, instance.ID); err != nil {
 				t.Fatal(err)
 			}

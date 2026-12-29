@@ -42,6 +42,10 @@ type failingLineageCatalog struct {
 	release chan struct{}
 }
 
+// SetSessionMessageCommitSignal is empty because the harness supplies the database after the manager.
+func (*failingLineageCatalog) SetSessionMessageCommitSignal(func(string, store.SessionMessageReceipt)) {
+}
+
 func (c *failingLineageCatalog) UpdateSessionLineages(
 	ctx context.Context, workspace string, updates []store.SessionLineageUpdate,
 ) error {
@@ -911,6 +915,10 @@ var errCatalogStateRefused = errors.New("test: catalog state refused")
 type failingStateCatalog struct {
 	*globaldb.GlobalDB
 	failing atomic.Bool
+}
+
+// SetSessionMessageCommitSignal is empty because the harness supplies the database after the manager.
+func (*failingStateCatalog) SetSessionMessageCommitSignal(func(string, store.SessionMessageReceipt)) {
 }
 
 func (c *failingStateCatalog) UpdateSessionState(ctx context.Context, update store.SessionStateUpdate) error {
