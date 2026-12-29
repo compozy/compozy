@@ -1385,6 +1385,26 @@ func TestConfigSetWindowManagerWritesOverlayAndReloadsWhenDaemonRuns(t *testing.
 		record.RestartRequired {
 		t.Fatalf("config set window manager record = %#v, want live/applied=true", record)
 	}
+
+	t.Run("Should save a permitted shell edit without a global settings reload", func(t *testing.T) {
+		deps.getenv = testAgentIdentityEnv("session", "coder")
+		for _, args := range [][]string{
+			{"config", "set", "window_manager.nav_stack_limit", "2", "-o", "json"},
+			{"config", "unset", "window_manager.nav_stack_limit", "-o", "json"},
+		} {
+			output, _, err := executeRootCommand(t, deps, args...)
+			if err != nil {
+				t.Fatal(err)
+			}
+			var result configSetRecord
+			if err := json.Unmarshal([]byte(output), &result); err != nil {
+				t.Fatal(err)
+			}
+			if reloadCalls != 1 || result.Applied || !strings.Contains(result.NextAction, "compozy config reload") {
+				t.Fatalf("shell %s: %d reloads, response %s", args[1], reloadCalls, output)
+			}
+		}
+	})
 }
 
 func TestConfigSetAttentionUsesDaemonSettingsWhenRunning(t *testing.T) {

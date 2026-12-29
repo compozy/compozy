@@ -65,6 +65,7 @@
     "tool_title.Update a follow-up": "Atualizar um acompanhamento",
     "Specify exactly one instance setting.": "Informe apenas uma configuração da instância.",
     "Only the operator can change this setting.": "Somente o operador pode alterar esta configuração.",
+    "Ask the operator to run compozy config reload.": "Peça ao operador para executar compozy config reload.",
     "Only the operator can reload settings.": "Somente o operador pode recarregar as configurações.",
     "Provide evidence to mark a follow-up as done.": "Informe a evidência para concluir o acompanhamento.",
     "Only the operator can dismiss a follow-up.": "Somente o operador pode dispensar um acompanhamento.",

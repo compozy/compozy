@@ -61,6 +61,7 @@ Antes de editar, use `compozy config path` para confirmar a camada selecionada d
 
 Somente o operador pode usar `compozy config edit`, `compozy config reload` e `POST /api/settings/reload`.
 O shell de um agente não pode alterar `roles.*`, `agents.always_on.*`, `remote.push.*` ou `tools.terminal.inspection`.
+O shell de um agente pode salvar configurações permitidas sem aplicar outras alterações. Se `applied` for `false`, consulte `next_action`.
 Após uma edição manual, use `compozy config reload` para aplicar as alterações.
 Os agentes podem consultar o histórico com `compozy config apply-history` ou `GET /api/settings/apply`.
 

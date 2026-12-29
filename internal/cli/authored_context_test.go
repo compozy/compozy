@@ -944,17 +944,7 @@ func TestAgentMemoryCommands(t *testing.T) {
 			withWorkspaceResolution(stub)
 			deps := newTestDeps(t, &memoryHTTPClient{stubClient: stub, transport: transport})
 			if tc.name == "shell rule" {
-				getenv := deps.getenv
-				deps.getenv = func(key string) string {
-					switch key {
-					case agentidentity.EnvSessionID:
-						return "session"
-					case agentidentity.EnvAgent:
-						return "triage"
-					default:
-						return getenv(key)
-					}
-				}
+				deps.getenv = testAgentIdentityEnv("session", "triage")
 			}
 			args := append([]string{"agent", "memory"}, tc.args...)
 			if tc.name == "write" || tc.name == "validate" {
