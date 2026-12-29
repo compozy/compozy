@@ -53,11 +53,11 @@ func (o SessionOwner) BindMetadata(meta *SessionMeta) error {
 	meta.WorkspaceID = o.WorkspaceID
 	meta.ProfileID = o.ProfileID
 	intent := o.PermissionPolicy.canonical().policy
-	bindPaths := meta.pathsModeMissing && intent.WorkspacePathsMode != ""
-	if bindPaths || intent.ToolsMode != "" || intent.MCPServersMode != "" {
+	if intent.WorkspacePathsMode != "" || intent.ToolsMode != "" || intent.MCPServersMode != "" {
 		meta.Lineage = NormalizeSessionLineage(meta.ID, meta.Lineage)
 		policy := meta.Lineage.PermissionPolicy.canonical().policy
-		if bindPaths {
+		// An explicit mode in the document wins. The catalog supplies only an absent one.
+		if intent.WorkspacePathsMode != "" && (meta.pathsModeMissing || policy.WorkspacePathsMode == "") {
 			policy.WorkspacePathsMode = intent.WorkspacePathsMode
 			meta.pathsModeMissing = false
 		}
