@@ -188,7 +188,7 @@ func (g *SessionRepo) ListSessions(
 	for rows.Next() {
 		session, scanErr := reader.scan(rows)
 		if scanErr != nil {
-			return nil, scanErr
+			return nil, g.sessionReadError(ctx, query, started, poolBefore, "scan", len(sessions), scanErr)
 		}
 		if expiry := session.AttachExpiresAtValue(); expiry != nil && !expiry.After(now) {
 			session.SetAttach("", nil)
