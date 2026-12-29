@@ -4,6 +4,7 @@ import (
 	"math"
 	"math/big"
 	"testing"
+	"time"
 )
 
 func TestDailyBudgetLimitsValidate(t *testing.T) {
@@ -307,4 +308,43 @@ func mustEvaluateDailyBudget(
 		t.Fatalf("EvaluateDailyBudget() error = %v", err)
 	}
 	return assessment
+}
+
+func TestMonthlyBudget(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name            string
+		tokens          int64
+		usd             *big.Rat
+		limits          MonthlyBudgetLimits
+		warn, exhausted bool
+	}{
+		{"below threshold", 79, nil, MonthlyBudgetLimits{Tokens: 100}, false, false},
+		{"token warning", 80, nil, MonthlyBudgetLimits{Tokens: 100}, true, false},
+		{"token cap despite missing prices", 100, nil, MonthlyBudgetLimits{Tokens: 100}, true, true},
+		{"zero is unlimited", 100, big.NewRat(10, 1), MonthlyBudgetLimits{}, false, false},
+		{"missing price", 100, nil, MonthlyBudgetLimits{USD: 10}, false, false},
+		{"known subtotal reaches warning", 100, big.NewRat(8, 1), MonthlyBudgetLimits{USD: 10}, true, false},
+		{"known subtotal reaches cap", 100, big.NewRat(10, 1), MonthlyBudgetLimits{USD: 10}, true, true},
+		{"exact decimal", 0, big.NewRat(2, 25), MonthlyBudgetLimits{USD: 0.1}, true, false},
+		{"large limit", math.MaxInt64 - 1, nil, MonthlyBudgetLimits{Tokens: math.MaxInt64}, true, false},
+	} {
+		t.Run("Should evaluate "+tc.name+" [UT-015]", func(t *testing.T) {
+			assessment, err := EvaluateMonthlyBudget(tc.limits, DailyBudgetUsage{Tokens: tc.tokens, USD: tc.usd, HasUnpricedUsage: true})
+			if err != nil || assessment.Warn != tc.warn || assessment.Exhausted != tc.exhausted {
+				t.Fatalf("decision=%+v err=%v", assessment, err)
+			}
+		})
+	}
+	t.Run("Should use local calendar dates across the daylight saving boundary [UT-015]", func(t *testing.T) {
+		loc, err := time.LoadLocation("America/New_York")
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, at := range []time.Time{time.Date(2026, 3, 1, 0, 15, 0, 0, loc), time.Date(2026, 3, 31, 23, 50, 0, 0, loc), time.Date(2026, 4, 1, 0, 0, 0, 0, loc)} {
+			if got, want := BudgetMonth(at.UTC()), at.In(time.Local).Format("2006-01"); got != want {
+				t.Fatalf("month=%s want=%s", got, want)
+			}
+		}
+	})
 }

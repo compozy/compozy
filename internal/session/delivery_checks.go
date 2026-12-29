@@ -149,6 +149,7 @@ func (c *deliveryChecks) check(ctx context.Context, id PromptRunIdentity, blocke
 	}
 	state := "blocked"
 	if !blocked {
+		e.operator = r.operator
 		state = c.judge(ctx, main.InstanceID, e)
 	}
 	if !blocked && !c.Enabled() {

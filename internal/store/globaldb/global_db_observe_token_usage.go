@@ -10,6 +10,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/compozy/compozy/internal/agentinstance"
 	"github.com/compozy/compozy/internal/store"
 	"github.com/compozy/compozy/internal/store/globaldb/sqlcgen"
 )
@@ -257,6 +258,11 @@ func (g *ObserveRepo) insertTokenUsageReceipt(
 	if receipt.InstanceID != "" {
 		if err := projectDailyBudgetReceipt(ctx, queries, receipt); err != nil {
 			return nil, fmt.Errorf("store: project daily budget receipt for session %q: %w", stats.SessionID, err)
+		}
+	}
+	if receipt.InstanceID != "" && agentinstance.BudgetMonth(daily.UpdatedAt) == agentinstance.BudgetMonth(g.now()) {
+		if err := monthlyReceipt(ctx, tx, &receipt, now); err != nil {
+			return nil, err
 		}
 	}
 	return &receipt, nil

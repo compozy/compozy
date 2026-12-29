@@ -9,6 +9,15 @@ SELECT w.* FROM agent_instance_wake_state w JOIN agent_instances i ON i.id=w.ins
 WHERE i.state='active' AND i.archived_at IS NULL AND i.checks_enabled=1
 AND w.occurrence_id='' AND w.next_wake_at<=sqlc.arg(now)
 AND NOT EXISTS (SELECT 1 FROM agent_instance_check_previews p WHERE p.instance_id=w.instance_id AND p.state='running')
+AND NOT EXISTS (
+    SELECT 1 FROM monthly_budget_state blocked
+    WHERE blocked.profile_id=i.profile_id AND blocked.paused_at IS NOT NULL AND blocked.resumed_at IS NULL
+      AND (blocked.scope=i.id OR (blocked.scope='global' AND NOT EXISTS (
+         SELECT 1 FROM monthly_budget_state exception
+         WHERE exception.profile_id=i.profile_id AND exception.scope=i.id
+           AND exception.month=CAST(sqlc.arg(month) AS TEXT) AND exception.resumed_at>=blocked.paused_at
+      )))
+)
 ORDER BY w.next_wake_at,w.instance_id LIMIT sqlc.arg(page_limit);
 
 -- name: ListInflightInstanceWakes :many

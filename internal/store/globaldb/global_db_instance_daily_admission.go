@@ -97,6 +97,9 @@ func admitOwnedDailyBudgetTurn(
 		(row.PauseReason == dailyBudgetPauseReason || row.PauseReason == dailyBudgetRecoveryPauseReason) {
 		return false, nil, nil
 	}
+	if allowed, err := assessMonthlyBudgets(ctx, q, row, now); err != nil || !allowed {
+		return false, nil, err
+	}
 	latched, err := q.CountLatchedAgentInstanceBudgetPauses(ctx, owner.InstanceID)
 	if err != nil || latched > 0 {
 		return false, nil, err

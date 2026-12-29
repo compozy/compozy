@@ -79,6 +79,15 @@ overlaps: MS-always-on-check-in-sources; RT-spawn-budget-context
     - Reach the Global token cap. Confirm the next automatic turn is held and the project usage is unchanged.
     - Advance past local midnight and resume the Global instance. Confirm it reports zero tokens for the new day.
 
+12. Remove the daily caps. Set a monthly token limit for one agent and a higher shared limit.
+    - Spend 79%, then 80%. Restart the daemon and confirm the bell contains one monthly warning.
+    - Reach 100%. Restart again. Confirm that automatic turns and background jobs wait.
+    - Send a message that needs an action review and a delivery check. Confirm that both run and count toward usage.
+    - Advance to the next local month. Confirm that usage resets and work waits for an explicit resume.
+    - Resume the agent. Repeat with only a shared limit and two agents in the same profile.
+    - Resume one agent. Confirm that the other waits until you resume all agents.
+    - Use a USD limit with an unpriced model. Confirm that the subtotal shows an incomplete amount and work continues.
+
 The automated journey boots the actual daemon and ACP test provider. It uses
 HTTP to configure the limit, read the pause and resume. On systems with Unix
 socket support, it also checks the status payload over UDS. Run the remaining

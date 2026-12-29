@@ -33,6 +33,14 @@ func (d *Daemon) bootAgentInstances(ctx context.Context, state *bootState) error
 	if err := provider.SetUnattendedTurnLimit(state.cfg.Agents.AlwaysOn.UnattendedTurnLimit); err != nil {
 		return err
 	}
+	if global, ok := state.registry.(interface {
+		SetGlobalMonthlyBudget(context.Context, agentinstance.MonthlyBudgetLimits) error
+	}); ok {
+		cfg := state.currentConfig().Agents.AlwaysOn
+		if err := global.SetGlobalMonthlyBudget(ctx, agentinstance.MonthlyBudgetLimits{Tokens: cfg.MonthlyTokenLimit, USD: cfg.MonthlyUSDLimit}); err != nil {
+			return err
+		}
+	}
 	repo := provider.Instances()
 	manager.SetInstanceCeilingReader(instanceCeilingReader(repo))
 	definitions := d.bootInstanceDefinitions(state, manager)

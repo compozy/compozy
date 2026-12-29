@@ -9,6 +9,7 @@ import (
 	"github.com/compozy/compozy/internal/backgroundmodel"
 	"github.com/compozy/compozy/internal/config"
 	"github.com/compozy/compozy/internal/session"
+	"github.com/compozy/compozy/internal/store"
 )
 
 type backgroundUsage interface {
@@ -92,6 +93,11 @@ func newBackgroundRunner(
 			return backgroundmodel.Invocation{
 				Choice: choice,
 				Execute: func(ctx context.Context, prompt string) ([]byte, acp.AgentEvent, error) {
+					if !req.OperatorTurn && instance.ID != "" {
+						if err := admitBackgroundBudget(ctx, state, instances, instance.MainSessionID); err != nil {
+							return nil, acp.AgentEvent{}, err
+						}
+					}
 					return definitions.sessions.RunBackgroundModel(ctx, launch, prompt)
 				},
 				Charge: func(ctx context.Context, terminal acp.AgentEvent) error {
@@ -134,4 +140,32 @@ func backgroundOwner(
 	}
 	instance, err := repo.Instances().Get(ctx, req.InstanceID)
 	return instance, route, err
+}
+
+// The shared admission lock covers the decision, never the provider call.
+func admitBackgroundBudget(ctx context.Context, state *bootState, instances instanceRepositoryProvider, sessionID string) error {
+	var trip *store.InstancePauseTrip
+	commit := func(locked context.Context) error {
+		allowed, paused, err := instances.Instances().AdmitDailyBudgetTurn(locked, sessionID)
+		if err != nil {
+			return err
+		}
+		trip = paused
+		if !allowed {
+			return &store.DailyBudgetTurnBlockedError{PausedInstance: paused}
+		}
+		return nil
+	}
+	var err error
+	if fence, ok := state.observer.(interface {
+		WithDailyBudgetAdmission(context.Context, string, func(context.Context) error) error
+	}); ok {
+		err = fence.WithDailyBudgetAdmission(ctx, sessionID, commit)
+	} else {
+		err = commit(ctx)
+	}
+	if trip != nil && state.agentInstances != nil && state.agentInstances.Service != nil {
+		err = errors.Join(err, state.agentInstances.Service.AfterPause(ctx, *trip))
+	}
+	return err
 }

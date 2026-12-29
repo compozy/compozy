@@ -7,6 +7,7 @@ import (
 	"errors"
 	"time"
 
+	"github.com/compozy/compozy/internal/agentinstance"
 	"github.com/compozy/compozy/internal/heartbeat"
 	"github.com/compozy/compozy/internal/store"
 	"github.com/compozy/compozy/internal/store/globaldb/sqlcgen"
@@ -38,7 +39,7 @@ func (r *InstanceRepo) Due(ctx context.Context, now time.Time, limit int) ([]hea
 	}
 	rows, err := r.readQueries.ListDueInstanceWakes(
 		ctx,
-		sqlcgen.ListDueInstanceWakesParams{Now: store.FormatTimestamp(now), PageLimit: int64(limit)},
+		sqlcgen.ListDueInstanceWakesParams{Month: agentinstance.BudgetMonth(now), Now: store.FormatTimestamp(now), PageLimit: int64(limit)},
 	)
 	if err != nil {
 		return nil, err
@@ -91,6 +92,16 @@ func (r *InstanceRepo) Admit(ctx context.Context, req heartbeat.AdmitRequest) (b
 		"admit instance wake",
 		func(ctx context.Context, tx *store.WriteTx) error {
 			q := sqlcgen.New(tx)
+			owner, err := q.GetAgentInstance(ctx, req.InstanceID)
+			if errors.Is(err, sql.ErrNoRows) {
+				return nil
+			}
+			if err != nil {
+				return err
+			}
+			if ok, err := monthlyAdmission(ctx, q, owner.ProfileID, owner.ID, req.Now); err != nil || !ok {
+				return err
+			}
 			valid, err := validateInstanceEventBatch(ctx, q, req)
 			if err != nil || !valid {
 				return err
