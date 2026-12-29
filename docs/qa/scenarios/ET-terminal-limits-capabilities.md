@@ -56,3 +56,16 @@ QA impact 2026-12-25 (visual polish): each row of the project-cap dialog shows t
 window head shows and the last folder of the terminal, and no longer the raw terminal ID. The full
 path is in the tooltip of the folder. The dialog has a visible Cancel, with the same result as Esc.
 Walk both with the next pass at the cap; covered meanwhile by the terminal window component suite.
+
+## Agent commands during CPU pressure
+
+1. Set a low positive `daemon.load.admission_threshold` in the lab.
+2. Confirm pressure in the `runtime.load` result from `compozy doctor -o json`.
+3. Submit 50 simultaneous agent commands through terminal exec and ACP terminal creation.
+4. Compare admission times with the host CPU count. Expect one burst per 250 ms until the wait limit.
+5. Cancel a waiting command. Confirm that the terminal journal has no process for that command.
+6. Open an interactive shell and run a human command during the burst. Neither waits for an agent slot.
+7. Disable the threshold and restart the lab. Confirm that command pacing stops.
+
+The burst size is one quarter of the logical CPU count, rounded down, with a minimum of one.
+The wait limit is `daemon.load.admission_max_wait`. Commands that providers start directly bypass the terminal service.

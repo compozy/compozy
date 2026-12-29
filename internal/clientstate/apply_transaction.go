@@ -38,15 +38,11 @@ func beginApplyTransaction(
 	if err != nil {
 		return nil, err
 	}
-	retainedKeys, err := countRetainedKeys(workspaceBucket)
-	if err != nil {
-		return nil, err
-	}
 	return &applyTransaction{
 		workspaceBucket: workspaceBucket,
 		domainBucket:    domainBucket,
 		sequence:        sequence,
-		retainedKeys:    retainedKeys,
+		retainedKeys:    -1,
 		limits:          limits,
 		now:             now.UTC(),
 		results:         make([]Entry, 0),
@@ -138,7 +134,19 @@ func (a *applyTransaction) validateMutation(
 			ErrRevConflict,
 		)
 	}
-	if op.Kind == OpPut && !exists && a.retainedKeys >= a.limits.MaxKeysPerWorkspace {
+	// Updating a saved window layout does not add a key. Scan the workspace only
+	// before the first insertion in this transaction. Tombstones still count.
+	if op.Kind != OpPut || exists {
+		return nil
+	}
+	if a.retainedKeys < 0 {
+		count, err := countRetainedKeys(a.workspaceBucket)
+		if err != nil {
+			return err
+		}
+		a.retainedKeys = count
+	}
+	if a.retainedKeys >= a.limits.MaxKeysPerWorkspace {
 		return fmt.Errorf(
 			"op %d key %q: limit %d: %w",
 			index,

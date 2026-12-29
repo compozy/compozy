@@ -144,6 +144,23 @@ export const fixtureRequests = {
     cwd: "/Users/maya/work/platform",
     risk: "unclassifiable",
   }),
+  /** The agent asks for a place outside its project, and for the command in the same question. */
+  reach: permission(
+    "reach",
+    1,
+    "claude wants to work in ws_storefront",
+    {
+      agent: "claude",
+      place: "ws_storefront",
+      target_workspace_id: "ws_storefront",
+      tool_id: "compozy__terminal_exec",
+      action: { command: "git", args: ["log", "--oneline"], cwd: "/Users/maya/work/storefront" },
+    },
+    {
+      tool_id: "compozy__terminal_exec",
+      decisions: ["allow-once", "allow-session", "reject-always"],
+    }
+  ),
   /** The decisions of an agent that uses its own words. */
   ownWords: permission(
     "own_words",

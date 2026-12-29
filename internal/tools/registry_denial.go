@@ -34,6 +34,12 @@ func denialErrorForView(view *ToolView) error {
 			reasons...,
 		)
 	}
+	if slices.Contains(reasons, ReasonCheckInWriteNotAllowed) {
+		message := "A check-in can't change anything in another place. Give the work to the main session."
+		denial := NewToolError(ErrorCodeDenied, id, message, ErrToolDenied, reasons...)
+		denial.PublicMessage = message
+		return denial
+	}
 	if slices.Contains(reasons, ReasonWorkspaceAccessDenied) {
 		return workspaceAccessDeniedError(id)
 	}

@@ -83,7 +83,8 @@ func projectInstanceMain(payload *contract.AgentInstancePayload, info *session.I
 	if info.Failure != nil && info.Failure.Kind != store.FailureCanceled {
 		payload.Activity = "failed"
 	}
-	if info.PendingPermissionCount > 0 || info.PendingClarifyCount > 0 {
+	if info.PendingPermissionCount > 0 || info.PendingClarifyCount > 0 ||
+		info.PendingCredentialCount > 0 {
 		payload.Activity = "waiting"
 	}
 	if payload.Activity != "working" {
@@ -138,7 +139,7 @@ func (r instanceDefinitions) projectInstanceDefinition(
 			return lookupErr
 		}
 		payload.Scope = registered.Name
-		fallback := compozyconfig.AgentDef{Name: instance.AgentName}
+		fallback := compozyconfig.AgentDef{Name: instance.AgentName, Kind: compozyconfig.AgentKindAlwaysOn}
 		payload.Label = fallback.Label()
 		payload.ResolvedAppearance = fallback.AppearanceOrDefault()
 		return nil
@@ -160,15 +161,13 @@ func (r instanceDefinitions) projectInstanceDefinition(
 		agent, err = r.agents.ResolveAgent(instance.AgentName, &resolved)
 	}
 	if errors.Is(err, workspacepkg.ErrAgentNotAvailable) {
-		agent = compozyconfig.AgentDef{Name: instance.AgentName}
+		agent = compozyconfig.AgentDef{Name: instance.AgentName, Kind: compozyconfig.AgentKindAlwaysOn}
 	} else if err != nil {
 		return err
 	}
 	r.projectInstanceSources(ctx, instance, agent, artifacts, &resolved, payload, reader)
 	projectInstanceAuthority(ctx, instance, agent, artifacts, &resolved, payload, reader)
 	payload.Label = agent.Label()
-	// An unsupported saved appearance resolves to the default face; the definition read
-	// carries the agent_appearance_invalid diagnostic, so the instance read never fails on it.
 	payload.ResolvedAppearance = agent.AppearanceOrDefault()
 	if agent.Provider != "" {
 		runtime, err := resolved.Config.ResolveAgent(agent)

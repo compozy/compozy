@@ -42,6 +42,8 @@ interface AppLockContextValue {
    * (account deletion). True means that the user may continue.
    */
   confirm(reason: string, options?: { always?: boolean }): Promise<boolean>;
+  /** Runs work that shows its own system check, without the privacy cover behind it. */
+  whileChecking<T>(work: () => Promise<T>): Promise<T>;
 }
 
 const AppLockContext = createContext<AppLockContextValue | null>(null);
@@ -117,6 +119,7 @@ export function AppLockProvider({ active, startLocked = true, children }: AppLoc
       needsRecheck: () => lock.needsRecheck(),
       recordCheck: () => lock.recordCheck(),
       confirm: (reason, options) => lock.confirm(reason, options),
+      whileChecking: work => lock.whileChecking(work),
     }),
     [enabled, available, contentVisible, lock]
   );

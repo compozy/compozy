@@ -217,6 +217,12 @@ describe("api client helpers", () => {
         apiErrorMessage({ code: "config_invalid", error: "The configuration is invalid." })
       ).toBe("A configuração é inválida.");
       expect(apiErrorMessage({ code: "config_invalid" })).toBe("A configuração é inválida.");
+      expect(
+        apiErrorMessage({ code: "session_ids_required", error: "Specify at least one session ID." })
+      ).toBe("Informe pelo menos um ID de sessão.");
+      expect(
+        apiErrorMessage({ code: "session_ids_limit", error: "Specify up to 100 session IDs." })
+      ).toBe("Informe até 100 IDs de sessão.");
       expect(apiErrorMessage({ ...payload, code: "new_error" })).toBe("Unknown session 27");
       expect(apiErrorMessage({ ...payload, provider_error: "upstream" })).toBe(
         "Unknown session 27"
@@ -367,6 +373,13 @@ describe("api client helpers", () => {
       const response = await client.daemonFetch("/api/agents/reviewer");
       expect(await response.json()).toEqual(refusal);
       expect(client.apiErrorMessage(refusal)).toBe("This agent still has instances.");
+      const wrapped = 'session: resolve resume worktree for "ses_private": worktree_missing';
+      expect(client.apiErrorMessage({ error: wrapped })).toBe(
+        "The folder of this worktree no longer exists."
+      );
+      expect(client.apiErrorMessage({ error: wrapped, provider_error: { code: "provider" } })).toBe(
+        wrapped
+      );
       expect(client.apiErrorMessage(sentence)).toBe("Agent r1 has 2 instances.");
       expect(
         client.apiErrorMessage({

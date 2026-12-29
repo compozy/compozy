@@ -2,18 +2,24 @@ package mcp
 
 import (
 	"context"
-
 	"crypto/sha256"
 	"encoding/hex"
-
 	"fmt"
-
 	"slices"
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/compozy/compozy/internal/tools"
 )
+
+// The UDS boundary maps all launch refusals to the same public error.
+type hostedRefusal string
+
+const takeoverRefused hostedRefusal = "takeover_refused"
+
+func (r hostedRefusal) Error() string { return ErrHostedNonceInvalid.Error() }
+func (r hostedRefusal) Unwrap() error { return ErrHostedNonceInvalid }
 
 // bindLaunch consumes one armed bind window and gives the resulting binding its own digest memo. The caller
 // runs flight when the returned record holds it. Another flight belongs to the lost proxy of this launch.
@@ -24,29 +30,123 @@ func (s *HostedService) bindLaunch(
 	peer PeerInfo,
 	flight *hostedBindFlight,
 ) (*hostedBindRecord, error) {
-	now := s.now().UTC()
 	s.mu.Lock()
-	defer s.mu.Unlock()
-	launch, ok := s.launches[sessionID]
-	if !ok || launch == nil || !constantHashEqual(launch.nonceHash, tokenHash(nonce)) {
-		return nil, ErrHostedNonceInvalid
+	var released []string
+	defer func() {
+		s.mu.Unlock()
+		s.releaseProjectionCaches(released)
+	}()
+	launch := s.launches[sessionID]
+	if err := launch.validateBindNonce(nonce); err != nil {
+		return nil, err
+	}
+	// HTTP clients share the daemon's single UDS connection. Only stdio has
+	// child proxies to replace. A failed HTTP listener leaves the stdio policy intact.
+	if launch.direct != nil {
+		launch.codex = false
+	}
+	var started time.Time
+	if launch.codex {
+		var accepted bool
+		started, accepted = s.acceptProxyLocked(launch, peer.PID)
+		if !accepted {
+			return nil, takeoverRefused
+		}
+	}
+	now := s.now().UTC()
+	if !launch.codex || !launch.everReady {
+		if err := launch.checkBindWindow(now); err != nil {
+			return nil, err
+		}
+		if launch.established && s.lostBindLocked(launch) {
+			active := s.binds[launch.bindID]
+			if !launch.codex || active.flight.canTakeOver(now) {
+				return s.takeOverBindLocked(launch, peer, flight.request, started), nil
+			}
+			// Keep the renewed admission window, but give the proxy a fresh build.
+			deadline := launch.expiresAt
+			released = append(released, active.bindID)
+			s.releaseProxyLocked(launch, active.bindID)
+			launch.expiresAt = deadline
+		}
+		if launch.established && !launch.codex {
+			return nil, takeoverRefused
+		}
+	}
+	if launch.codex {
+		// Before the first confirmation, siblings share the initial deadline.
+		// A live sibling keeps its own build and can confirm in either order.
+		released = append(released, s.reapProxiesLocked(launch)...)
+		if len(launch.bindIDs) >= s.maxCodexProxies {
+			return nil, takeoverRefused
+		}
+	}
+	record := launch.newBind(bindID, peer, flight, now)
+	record.proxyStarted = started
+	if launch.codex && launch.everReady {
+		record.initialDeadline = now.Add(s.bindNonceTTL)
+	}
+	s.registerBindLocked(launch, record)
+	return record.clone(), nil
+}
+
+func (s *HostedService) registerBindLocked(launch *hostedLaunchRecord, record *hostedBindRecord) {
+	record.flight.deadline = record.initialDeadline
+	if !launch.established {
+		launch.established = true
+		launch.everBound = true
+		launch.bindID = record.bindID
+		launch.expiresAt = record.initialDeadline
+		launch.projectionFailed = false
+		launch.readiness.notify(nil)
+	}
+	launch.bindIDs = append(launch.bindIDs, record.bindID)
+	s.binds[record.bindID] = record
+	if launch.readyBindID == "" || s.hasDisconnectedProxyLocked(launch) {
+		if launch.cancelLoss != nil {
+			launch.cancelLoss()
+			launch.cancelLoss = nil
+		}
+		if report := launch.toolsReport; report != nil {
+			// Cancel pending writes. Confirmation waits for a commit that has acquired its guard.
+			report.cancel()
+		}
+		launch.toolsMissingAt = time.Time{}
+		s.watchHostedProxyLocked(launch)
+	}
+}
+
+func (launch *hostedLaunchRecord) validateBindNonce(nonce string) error {
+	if launch == nil {
+		return hostedRefusal("launch_missing")
+	}
+	if !constantHashEqual(launch.nonceHash, tokenHash(nonce)) {
+		return hostedRefusal("nonce_mismatch")
 	}
 	if !launch.armed {
-		return nil, ErrHostedNonceInvalid
+		return hostedRefusal("launch_unarmed")
+	}
+	return nil
+}
+
+func (launch *hostedLaunchRecord) checkBindWindow(now time.Time) error {
+	if launch.expiresAt.After(now) {
+		return nil
 	}
 	if launch.established {
-		return s.takeOverBindLocked(launch, peer, flight.request, now)
+		return takeoverRefused
 	}
-	if !launch.expiresAt.After(now) {
-		// Consume the nonce but retain the deadline until the launch owner observes it.
-		launch.nonceHash = ""
-		launch.readiness.notify(nil)
-		return nil, ErrHostedNonceExpired
-	}
-	launch.established = true
-	launch.everBound = true
-	launch.bindID = bindID
-	record := &hostedBindRecord{
+	// Consume the nonce but retain the deadline until the launch owner observes it.
+	launch.nonceHash = ""
+	launch.readiness.notify(nil)
+	return ErrHostedNonceExpired
+}
+
+func (launch *hostedLaunchRecord) newBind(
+	bindID string, peer PeerInfo, flight *hostedBindFlight, now time.Time,
+) *hostedBindRecord {
+	return &hostedBindRecord{
+		codex:           launch.codex,
 		initialDeadline: launch.expiresAt,
 		eagerTools:      launch.eagerTools,
 		digestMemo:      new(hostedProjectionDigestMemo),
@@ -68,24 +168,25 @@ func (s *HostedService) bindLaunch(
 		runStarts:       new(changeSignal),
 		flight:          flight,
 	}
-	s.binds[bindID] = record
-	return record.clone(), nil
 }
 
 // removeBindLocked releases its background discovery interest and ends its build; callers hold s.mu.
 func (s *HostedService) removeBindLocked(bindID string) *hostedBindRecord {
 	record := s.binds[bindID]
 	delete(s.binds, bindID)
-	if record == nil {
-		return nil
-	}
-	if record.flight != nil {
-		record.flight.cancel()
-	}
-	if record.releaseCatalog != nil {
-		record.releaseCatalog()
+	if record != nil {
+		record.release()
 	}
 	return record
+}
+
+func (r *hostedBindRecord) release() {
+	if r.flight != nil {
+		r.flight.cancel()
+	}
+	if r.releaseCatalog != nil {
+		r.releaseCatalog()
+	}
 }
 
 func (s *HostedService) recordForBind(
@@ -113,6 +214,9 @@ func (s *HostedService) recordForBind(
 	}
 	if err := record.validatePeerCredentials(peer); err != nil {
 		return nil, err
+	}
+	if record.codex && record.flight != nil && !s.now().Before(record.initialDeadline) {
+		return nil, ErrHostedBindNotFound
 	}
 	if record.expectedBin != s.expectedBinary {
 		if err := record.validatePeerExecutable(peer); err != nil {
@@ -154,6 +258,7 @@ func hostedProjectionResponse(views []tools.ToolView, memo *hostedProjectionDige
 }
 
 type hostedProjectionDigestMemo struct {
+	listed   listedSchemaProjection
 	mu       sync.Mutex
 	previous HostedProjectionResponse
 }

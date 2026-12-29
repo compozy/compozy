@@ -14,16 +14,29 @@ import { act, renderHook, waitFor } from "@testing-library/react";
 import type { ReactNode } from "react";
 import { afterEach, beforeEach, describe, expect, it, type MockInstance, vi } from "vitest";
 
+import { ComputerScopeContext } from "@/lib/computer-scope-context";
+import { statusKeys } from "@/systems/status";
 import { createDeferred } from "@/test/event-recorder";
+import { computerRegistryKeys } from "@/systems/computers/lib/query-keys";
+import { DEFAULT_COMPUTERS_LIST } from "@/systems/computers/mocks/handlers";
+import type { ComputerPayload } from "@/systems/computers/types";
 import { resetProfileViews, setProfileView } from "@/systems/profiles";
+import { runtimeIdentityOptions } from "@/systems/status";
+import { runtimeIdentityFixture } from "@/systems/status/mocks/fixtures";
 import { USER_SCOPE_SELECTOR } from "@/systems/workspace";
 
 import { primarySessionFixture } from "../../mocks/fixtures";
 import { filesKeys } from "@/systems/files";
 
+import { credentialKeysFor } from "@/systems/credentials/lib/query-keys";
+
 import { sessionKeys } from "../../lib/query-keys";
+import { sessionCatalogAllPagesOptions } from "../../lib/session-catalog-all-pages";
 import { sessionCatalogOptions } from "../../lib/session-catalog-options";
 import { sessionChangesKeys } from "../../lib/session-changes-query";
+import { CREDENTIAL_REQUESTS_WAKE_MS } from "../../lib/session-credential-reconciler";
+import { sessionMessagesOptions } from "../../lib/session-messages-options";
+import { SIDE_CHAT_REREAD_MS } from "../../lib/session-side-reconciler";
 import { sessionRightRegionStore } from "@/systems/session-panels/right-region";
 import {
   requestSessionReviewChanges,
@@ -36,6 +49,7 @@ import {
   sessionTranscriptOptions,
 } from "../../lib/query-options";
 import type { SessionTranscriptData } from "../../lib/session-transcript-query";
+import type { fetchSessionFacets } from "../../adapters/session-catalog-api";
 import type {
   NormalizedSessionTranscriptResponse,
   SessionMessage,
@@ -47,6 +61,7 @@ import {
   useSessionCatalogStreams,
   type SessionCatalogEventSource,
 } from "../use-session-catalog-streams";
+import { useSessionCredentials } from "../use-session-credentials";
 import { createCatalogReconciler } from "../session-catalog-reconciliation";
 import { sessionCatalogStreamsLogic } from "../session-catalog-streams-store";
 import {
@@ -55,6 +70,13 @@ import {
   sessionCatalogPageQueryOptions,
   sessionFacetsOptions,
 } from "../../lib/session-catalog-options";
+
+vi.mock("../../adapters/session-catalog-api", async importOriginal => ({
+  ...(await importOriginal<typeof import("../../adapters/session-catalog-api")>()),
+  fetchSessionRows: vi.fn(),
+}));
+
+import { fetchSessionRows } from "../../adapters/session-catalog-api";
 
 vi.mock("../../adapters/session-api", async importOriginal => ({
   ...(await importOriginal<typeof import("../../adapters/session-api")>()),
@@ -207,6 +229,10 @@ describe("useSessionCatalogStreams", () => {
     );
     expect(result.current).toBe("connecting");
     act(() => sources[0]!.emit("open"));
+    const statusKey = sessionKeys.catalogStreamStatus(sources[0]!.url);
+    client.removeQueries({ queryKey: statusKey, exact: true });
+    act(() => sources[0]!.emit("open"));
+    expect(client.getQueryData(statusKey)).toBe("live");
     act(() => sources[0]!.emit("error"));
     rerender();
     expect(sources).toHaveLength(1);
@@ -481,6 +507,102 @@ describe("useSessionCatalogStreams", () => {
     unmount();
   });
 
+  // The dock shows the requests of subagents too, so a change of any session reads its list again.
+  it("Should reread the credential requests on the screen once for a burst of changes", async () => {
+    vi.useFakeTimers();
+    const client = createQueryClient();
+    const read = vi.fn().mockResolvedValue({ requests: [], recent: [] });
+    let source: FakeCatalogEventSource | undefined;
+    // A new factory opens a new stream, so all renders share this one, as in the app.
+    const factory = (url: string) => (source = new FakeCatalogEventSource(url));
+    const { unmount } = renderHook(
+      () => {
+        useSessionCatalogStreams({ eventSourceFactory: factory });
+        useQuery({
+          queryKey: credentialKeysFor().sessionRequests(SESSION_ID),
+          queryFn: read,
+          staleTime: Infinity,
+        });
+      },
+      { wrapper: wrapper(client) }
+    );
+    const settle = (ms: number) => act(async () => void (await vi.advanceTimersByTimeAsync(ms)));
+    await settle(1);
+    expect(read).toHaveBeenCalledTimes(1);
+
+    const change = { kind: "upserted", workspace_id: WORKSPACE_ID, session_id: "sess_child" };
+    act(() => {
+      source!.emit("session_catalog_changed", change);
+      source!.emit("session_catalog_changed", change);
+    });
+    await settle(CREDENTIAL_REQUESTS_WAKE_MS);
+    expect(read).toHaveBeenCalledTimes(2);
+
+    unmount();
+    client.clear();
+  });
+
+  // A side chat reports each tool call of its turn: the lists read once at the start and once per
+  // interval, and the last change is always read.
+  it("Should coalesce a burst of session_side_changed and read its last change", async () => {
+    vi.useFakeTimers();
+    const queryClient = new QueryClient();
+    const sideDetail = sessionKeys.detail(WORKSPACE_ID, "sess-side-1");
+    queryClient.setQueryData(sideDetail, primarySessionFixture);
+    const invalidate = vi.spyOn(queryClient, "invalidateQueries");
+    const detailReads = () =>
+      invalidate.mock.calls.filter(
+        ([filters]) => JSON.stringify(filters?.queryKey) === JSON.stringify(sideDetail)
+      ).length;
+    const sources: FakeCatalogEventSource[] = [];
+    const factory = (url: string) => {
+      const source = new FakeCatalogEventSource(url);
+      sources.push(source);
+      return source;
+    };
+    const { unmount } = renderHook(
+      () => useSessionCatalogStreams({ eventSourceFactory: factory }),
+      { wrapper: wrapper(queryClient) }
+    );
+    const change = () =>
+      sources
+        .find(source => !source.closed)
+        ?.emit("session_side_changed", {
+          name: "session_side_changed",
+          kind: "upserted",
+          workspace_id: WORKSPACE_ID,
+          profile_id: "prof-1",
+          session_id: SESSION_ID,
+          side_session_id: "sess-side-1",
+        });
+    try {
+      act(() => {
+        for (let index = 0; index < 20; index += 1) change();
+      });
+      expect(detailReads()).toBe(1);
+
+      void act(() => vi.advanceTimersByTime(SIDE_CHAT_REREAD_MS));
+      expect(detailReads()).toBe(2);
+
+      // Nothing changed since: the interval ends without another read, and the next change is fresh.
+      void act(() => vi.advanceTimersByTime(SIDE_CHAT_REREAD_MS * 3));
+      expect(detailReads()).toBe(2);
+      act(() => {
+        change();
+        change();
+      });
+      expect(detailReads()).toBe(3);
+
+      // The stream closes inside the interval: the waiting change is read, and no timer survives.
+      unmount();
+      expect(detailReads()).toBe(4);
+      vi.advanceTimersByTime(SIDE_CHAT_REREAD_MS * 3);
+      expect(detailReads()).toBe(4);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   // B-006: a User-scope side carries an empty workspace id; its reads live under the User selector.
   it("Should reread a User-scope side chat under the User selector on session_side_changed", () => {
     const queryClient = new QueryClient();
@@ -683,6 +805,52 @@ describe("useSessionCatalogStreams", () => {
     for (const stop of unsubscribe) stop();
   });
 
+  it("Should invalidate idle layout reads in a bounded number of cache scans", () => {
+    const client = createQueryClient();
+    const source = new FakeCatalogEventSource("/events");
+    const factory = () => source;
+    const { unmount } = renderHook(
+      () => useSessionCatalogStreams({ eventSourceFactory: factory }),
+      {
+        wrapper: wrapper(client),
+      }
+    );
+    const keys = Array.from({ length: 200 }, (_, i) => {
+      const id = "retained-" + i;
+      const detail = sessionKeys.detail(WORKSPACE_ID, id);
+      const byId = sessionKeys.byId(id, "default");
+      const reads = [
+        detail,
+        byId,
+        sessionKeys.linkedWork(WORKSPACE_ID, id),
+        sessionKeys.processesForProfile(WORKSPACE_ID, id, "default"),
+      ];
+      for (const key of reads) client.setQueryData(key, { id, workspace_id: WORKSPACE_ID });
+      return reads;
+    }).flat();
+    const untouched = [
+      sessionKeys.transcript(WORKSPACE_ID, "retained-1"),
+      sessionKeys.detail("other", "retained-1"),
+      sessionKeys.forComputer("remote").byId("retained-1", "default"),
+      sessionKeys.linkedWork(WORKSPACE_ID, "unopened"),
+    ];
+    for (const key of untouched) client.setQueryData(key, { workspace_id: WORKSPACE_ID });
+    const scans = vi.spyOn(client.getQueryCache(), "getAll");
+    try {
+      act(() =>
+        source.emit("session_catalog_changed", { kind: "layout", workspace_id: WORKSPACE_ID })
+      );
+      expect(keys.every(key => client.getQueryState(key)?.isInvalidated)).toBe(true);
+      for (const key of untouched) expect(client.getQueryState(key)?.isInvalidated).toBe(false);
+      // The catalog also wakes the workspace, aggregate, attention and process reads.
+      expect(scans.mock.calls.length).toBeLessThanOrEqual(20);
+    } finally {
+      scans.mockRestore();
+      unmount();
+      client.clear();
+    }
+  });
+
   it("Should reconcile the workspace lists on a layout change without touching a session", () => {
     vi.useFakeTimers();
     const queryClient = createQueryClient();
@@ -761,6 +929,55 @@ describe("useSessionCatalogStreams", () => {
     unmount();
     for (const stop of unsubscribe) stop();
     queryClient.clear();
+  });
+
+  it("Should refresh isolated renames on the next tick and batch repeated edits for 25 ms", async () => {
+    vi.useFakeTimers();
+    const client = createQueryClient();
+    const scope = { workspace_id: WORKSPACE_ID, profile: "default" };
+    const listOptions = sessionCatalogPageQueryOptions(scope);
+    const page: InferDataFromTag<unknown, typeof listOptions.queryKey> = {
+      sessions: [primarySessionFixture],
+      page: { limit: SESSION_BOARD_PAGE_SIZE, has_more: false, next_cursor: "" },
+    };
+    const read = vi.fn(async () => page);
+    const observer = new QueryObserver(client, {
+      ...listOptions,
+      initialData: page,
+      queryFn: read,
+    });
+    const stop = observer.subscribe(() => {});
+    const reconciler = createCatalogReconciler(client);
+    const rename = () =>
+      reconciler.wake(WORKSPACE_ID, {
+        kind: "upserted",
+        workspace_id: WORKSPACE_ID,
+        profile_name: scope.profile,
+        session_id: SESSION_ID,
+        name_changed: true,
+      });
+    try {
+      rename();
+      rename();
+      expect(read).not.toHaveBeenCalled();
+      await vi.advanceTimersByTimeAsync(0);
+      expect(read).toHaveBeenCalledTimes(1);
+      await vi.advanceTimersByTimeAsync(10);
+      rename();
+      rename();
+      await vi.advanceTimersByTimeAsync(14);
+      expect(read).toHaveBeenCalledTimes(1);
+      await vi.advanceTimersByTimeAsync(1);
+      expect(read).toHaveBeenCalledTimes(2);
+      await vi.advanceTimersByTimeAsync(100);
+      rename();
+      await vi.advanceTimersByTimeAsync(0);
+      expect(read).toHaveBeenCalledTimes(3);
+    } finally {
+      reconciler.close();
+      stop();
+      client.clear();
+    }
   });
 
   it("Should promptly refresh visible renamed rows and retain a rename during an older read", async () => {
@@ -1261,6 +1478,8 @@ describe("useSessionCatalogStreams", () => {
         vi.advanceTimersByTime(1_000);
       });
     }
+    const statusKey = sessionKeys.catalogStreamStatus(source!.url);
+    expect(queryClient.getQueryState(statusKey)?.dataUpdateCount).toBe(1);
     const reads = invalidate.mock.calls.filter(
       ([filters]) =>
         JSON.stringify(filters?.queryKey) === JSON.stringify(sessionKeys.workspaceLists(""))
@@ -1279,6 +1498,297 @@ describe("useSessionCatalogStreams", () => {
     const before = invalidate.mock.calls.length;
     void act(() => vi.advanceTimersByTime(60_000));
     expect(invalidate.mock.calls).toHaveLength(before);
+  });
+
+  describe("progress on visible catalog rows", () => {
+    const updated = { ...primarySessionFixture, updated_at: "2026-12-28T14:55:00Z" };
+    const event = {
+      kind: "upserted",
+      activity_only: true,
+      workspace_id: WORKSPACE_ID,
+      session_id: SESSION_ID,
+      profile_id: primarySessionFixture.profile_id,
+      profile_name: primarySessionFixture.profile_name,
+    };
+    const settle = (ms: number) => act(async () => void (await vi.advanceTimersByTimeAsync(ms)));
+
+    function mountProgressStream(supported = true) {
+      vi.useFakeTimers();
+      const client = createQueryClient();
+      client.setQueryData(statusKeys.identity(), {
+        capabilities: supported ? ["session_rows.v1"] : [],
+      });
+      vi.mocked(fetchSessionRows).mockResolvedValue({ sessions: [updated], missing: [] });
+      const initialData = { sessions: [primarySessionFixture] };
+      const read = vi.fn(async () => initialData);
+      const key = sessionKeys.catalogPage({ workspace_id: WORKSPACE_ID });
+      const observer = new QueryObserver<typeof initialData>(client, {
+        queryKey: key,
+        staleTime: Infinity,
+        queryFn: read,
+        initialData,
+      });
+      const unsubscribe = observer.subscribe(() => {});
+      let stream!: FakeCatalogEventSource;
+      const factory = (url: string) => (stream = new FakeCatalogEventSource(url));
+      const { unmount } = renderHook(
+        () => useSessionCatalogStreams({ eventSourceFactory: factory }),
+        {
+          wrapper: wrapper(client),
+        }
+      );
+      return {
+        client,
+        read,
+        observer,
+        key,
+        progress: (session_id = SESSION_ID) =>
+          act(() => stream.emit("session_catalog_changed", { ...event, session_id })),
+        emit: (type: string, payload?: unknown) => act(() => stream.emit(type, payload)),
+        close() {
+          unmount();
+          unsubscribe();
+          client.clear();
+        },
+      };
+    }
+
+    it.each([true, false])(
+      "Should cap progress reads for one minute (visible = %s)",
+      async visible => {
+        const page = mountProgressStream();
+        for (let second = 0; second < 60; second++) {
+          page.progress(visible ? SESSION_ID : "not-in-this-list");
+          await settle(1_000);
+        }
+        expect(fetchSessionRows).toHaveBeenCalledTimes(visible ? 60 : 0);
+        expect(page.read).toHaveBeenCalledTimes(2);
+        page.close();
+      }
+    );
+
+    it.each(["missing", "reconnect", "older daemon"])(
+      "Should recover with one full read on %s",
+      async reason => {
+        const page = mountProgressStream(reason !== "older daemon");
+        if (reason === "missing") {
+          vi.mocked(fetchSessionRows).mockResolvedValueOnce({
+            sessions: [],
+            missing: [SESSION_ID],
+          });
+        }
+        page.progress();
+        await settle(1);
+        if (reason === "reconnect") {
+          expect(page.read).not.toHaveBeenCalled();
+          page.emit("error");
+          page.emit("open");
+        }
+        await settle(60_000);
+        expect(fetchSessionRows).toHaveBeenCalledTimes(reason === "older daemon" ? 0 : 1);
+        expect(page.read).toHaveBeenCalledTimes(1);
+        expect(page.observer.getCurrentResult().data?.sessions).toEqual([primarySessionFixture]);
+        page.close();
+      }
+    );
+
+    it("Should batch each visible ID once and split at the route limit", async () => {
+      const page = mountProgressStream();
+      const sessions = Array.from({ length: 101 }, (_, index) => ({
+        ...primarySessionFixture,
+        id: `row-${index}`,
+      }));
+      page.client.setQueryData(page.key, { sessions });
+      vi.mocked(fetchSessionRows).mockImplementation(async query => ({
+        sessions: sessions.filter(row => query.session_id.includes(row.id)),
+        missing: [],
+      }));
+      for (const session of sessions) {
+        page.progress(session.id);
+        page.progress(session.id);
+      }
+      await settle(1);
+      expect(vi.mocked(fetchSessionRows).mock.calls.map(([query]) => query.session_id)).toEqual([
+        sessions.slice(0, 100).map(row => row.id),
+        [sessions[100]!.id],
+      ]);
+      expect(page.read).not.toHaveBeenCalled();
+      page.close();
+    });
+
+    it("Should retain progress that arrives while a page read is in flight", async () => {
+      const page = mountProgressStream();
+      const deferred = createDeferred<{ sessions: SessionPayload[] }>();
+      page.read.mockReturnValueOnce(deferred.promise);
+      page.emit("open");
+      page.progress();
+      await settle(1);
+      expect(fetchSessionRows).not.toHaveBeenCalled();
+      deferred.resolve({ sessions: [primarySessionFixture] });
+      await settle(1_000);
+      expect(fetchSessionRows).toHaveBeenCalledTimes(1);
+      expect(page.observer.getCurrentResult().data?.sessions[0]?.updated_at).toBe(
+        updated.updated_at
+      );
+      page.close();
+    });
+
+    it("Should defer all progress reads in a hidden window", async () => {
+      const visibility = vi.spyOn(document, "visibilityState", "get").mockReturnValue("hidden");
+      const page = mountProgressStream();
+      try {
+        page.progress();
+        await settle(60_000);
+        expect(fetchSessionRows).not.toHaveBeenCalled();
+        expect(page.read).not.toHaveBeenCalled();
+        visibility.mockReturnValue("visible");
+        act(() => {
+          document.dispatchEvent(new Event("visibilitychange"));
+        });
+        await settle(1);
+        expect(page.read).toHaveBeenCalledTimes(1);
+      } finally {
+        visibility.mockRestore();
+        page.close();
+      }
+    });
+
+    it("Should let the normal attention read win over a late row response", async () => {
+      const page = mountProgressStream();
+      const deferred = createDeferred<Awaited<ReturnType<typeof fetchSessionRows>>>();
+      vi.mocked(fetchSessionRows).mockReturnValueOnce(deferred.promise);
+      page.emit("open");
+      await settle(1);
+      page.progress();
+      await settle(100);
+      expect(fetchSessionRows).toHaveBeenCalledOnce();
+      const waiting = { ...primarySessionFixture, badge: "waiting-for-input" } as const;
+      page.read.mockResolvedValueOnce({ sessions: [waiting] });
+      page.emit("session_attention_changed", {
+        session_id: SESSION_ID,
+        workspace_id: WORKSPACE_ID,
+        from: "running",
+        to: waiting.badge,
+        class: "needs-you",
+        at: updated.updated_at,
+      });
+      await settle(4_898);
+      expect(page.read).toHaveBeenCalledTimes(1);
+      await settle(1);
+      expect(page.read).toHaveBeenCalledTimes(2);
+      deferred.resolve({ sessions: [updated], missing: [] });
+      await settle(1);
+      expect(page.observer.getCurrentResult().data?.sessions).toEqual([waiting]);
+      page.close();
+    });
+
+    it("Should keep the label fields, position and cursor of each list in one row read", async () => {
+      const page = mountProgressStream();
+      const labeled = ["backend", "web"].map(id => {
+        const labels = {
+          label_root_id: SESSION_ID,
+          label_revision: id,
+          label_sort_key: {
+            archived: false,
+            created_at: updated.created_at,
+            position: 1,
+            root_id: SESSION_ID,
+            value_id: id,
+          },
+          label_last_activity_at: primarySessionFixture.updated_at,
+          session_labels: [
+            {
+              id,
+              archived: false,
+              name: id,
+              name_key: id,
+              position: 1,
+              group_id: null,
+              color: "blue",
+            },
+          ],
+        };
+        const initialData = {
+          pageParams: [undefined],
+          pages: [
+            {
+              sessions: [
+                { ...primarySessionFixture, id: "before" },
+                { ...primarySessionFixture, ...labels },
+              ],
+              page: { next_cursor: id },
+            },
+          ],
+        };
+        const queryKey = sessionKeys.catalogPage({
+          workspace_id: WORKSPACE_ID,
+          include_labels: true,
+          q: id,
+        });
+        const observer = new QueryObserver<typeof initialData>(page.client, {
+          queryKey,
+          initialData,
+          staleTime: Infinity,
+        });
+        return { observer, labels, unsubscribe: observer.subscribe(() => {}) };
+      });
+      page.progress();
+      page.progress();
+      await settle(1);
+      expect(fetchSessionRows).toHaveBeenCalledTimes(1);
+      expect(fetchSessionRows).toHaveBeenCalledWith(
+        {
+          workspace_id: WORKSPACE_ID,
+          profile: event.profile_name,
+          session_id: [SESSION_ID],
+          include_health: false,
+          include_capabilities: false,
+        },
+        expect.any(AbortSignal)
+      );
+      for (const { observer, labels, unsubscribe } of labeled) {
+        const data = observer.getCurrentResult().data;
+        expect(data?.pages[0]?.sessions.map(row => row.id)).toEqual(["before", SESSION_ID]);
+        expect(data?.pages[0]?.sessions[1]).toMatchObject({
+          ...labels,
+          updated_at: updated.updated_at,
+          catalogOrder: { updatedAt: primarySessionFixture.updated_at },
+        });
+        expect(data?.pages[0]?.page.next_cursor).toBe(labels.label_revision);
+        unsubscribe();
+      }
+      page.close();
+    });
+
+    it.each(["profile", "workspace", "computer"])(
+      "Should drop a late response after a change of %s",
+      async scope => {
+        const page = mountProgressStream();
+        const deferred = createDeferred<Awaited<ReturnType<typeof fetchSessionRows>>>();
+        vi.mocked(fetchSessionRows).mockReturnValueOnce(deferred.promise);
+        page.progress();
+        await settle(1);
+        expect(fetchSessionRows).toHaveBeenCalledOnce();
+        if (scope === "profile") {
+          await act(() => setProfileView({ kind: "profile", profile: "marketing" }));
+        } else {
+          const queryKey =
+            scope === "computer"
+              ? sessionKeys.forComputer("remote").catalogPage({ workspace_id: WORKSPACE_ID })
+              : sessionKeys.catalogPage({ workspace_id: "another-project" });
+          page.observer.setOptions({
+            queryKey,
+            initialData: { sessions: [primarySessionFixture] },
+            staleTime: Infinity,
+          });
+        }
+        deferred.resolve({ sessions: [updated], missing: [] });
+        await settle(1);
+        expect(page.client.getQueryData(page.key)).toEqual({ sessions: [primarySessionFixture] });
+        expect(page.observer.getCurrentResult().data?.sessions).toEqual([primarySessionFixture]);
+        page.close();
+      }
+    );
   });
 
   describe("window focus", () => {
@@ -2560,5 +3070,469 @@ describe("useSessionCatalogStreams", () => {
 
     unmount();
     queryClient.clear();
+  });
+});
+
+// UT-020. Invariant: a linked computer keeps its catalog reads live through one stream of its own,
+// at most one read each second, and polls each 15 s only while that stream is not live.
+describe("useSessionCatalogStreams for linked computers", () => {
+  const COMPUTER_A = "cmp_a";
+  const COMPUTER_B = "cmp_b";
+  const upserted = (session: string, extra: object = {}) => ({
+    kind: "upserted",
+    workspace_id: "ws_remote",
+    session_id: session,
+    profile_id: "prf_1",
+    profile_name: "default",
+    ...extra,
+  });
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    vi.useFakeTimers();
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+    resetProfileViews();
+  });
+
+  function linkedComputer(id: string, change: Partial<ComputerPayload> = {}): ComputerPayload {
+    return { ...DEFAULT_COMPUTERS_LIST.computers[0]!, id, name: id, ...change };
+  }
+
+  const settle = (ms: number) => act(async () => void (await vi.advanceTimersByTimeAsync(ms)));
+
+  /** The app shell with the facets read of this computer and of two linked computers. */
+  async function mountShell() {
+    const client = createQueryClient();
+    const setComputers = (computers: ComputerPayload[]) =>
+      client.setQueryData(computerRegistryKeys.list(), { ...DEFAULT_COMPUTERS_LIST, computers });
+    setComputers([linkedComputer(COMPUTER_A), linkedComputer(COMPUTER_B)]);
+
+    const sources: FakeCatalogEventSource[] = [];
+    const eventSourceFactory = (url: string) => {
+      const source = new FakeCatalogEventSource(url);
+      sources.push(source);
+      return source;
+    };
+    const readTimes: Record<string, number[]> = { local: [], [COMPUTER_A]: [], [COMPUTER_B]: [] };
+    const facets = (computerId: string) => ({
+      ...sessionFacetsOptions({ all_profiles: true }, computerId),
+      queryFn: async () => {
+        readTimes[computerId]!.push(Date.now());
+        return {} as Awaited<ReturnType<typeof fetchSessionFacets>>;
+      },
+    });
+    const onOperatorNotification = vi.fn();
+    const { unmount } = renderHook(
+      () => {
+        useSessionCatalogStreams({ eventSourceFactory, onOperatorNotification });
+        useQuery(facets("local"));
+        useQuery(facets(COMPUTER_A));
+        useQuery(facets(COMPUTER_B));
+      },
+      { wrapper: wrapper(client) }
+    );
+    await settle(1);
+    return {
+      client,
+      sources,
+      setComputers,
+      unmount,
+      onOperatorNotification,
+      reads: (computerId: string) => readTimes[computerId]!.length,
+      readTimes: (computerId: string) => readTimes[computerId]!,
+      /** Every stream this computer has had, in order. */
+      streams: (computerId: string) =>
+        sources.filter(source => source.url.startsWith(`/c/${computerId}/`)),
+    };
+  }
+
+  it("Should read at most one time each second in a burst of 50, and only the computer that changed", async () => {
+    const shell = await mountShell();
+    const [stream] = shell.streams(COMPUTER_A);
+    act(() => {
+      stream!.emit("open");
+      shell.streams(COMPUTER_B)[0]!.emit("open");
+    });
+    await settle(2_000);
+    const before = shell.reads(COMPUTER_A);
+    const otherReads = { local: shell.reads("local"), b: shell.reads(COMPUTER_B) };
+
+    // Fifty changes at one moment: one read now, and one that follows the last change.
+    act(() => {
+      for (let index = 0; index < 50; index += 1) {
+        stream!.emit("session_catalog_changed", upserted(`sess_${index}`));
+      }
+    });
+    await settle(1);
+    expect(shell.reads(COMPUTER_A)).toBe(before + 1);
+    await settle(1_500);
+    expect(shell.reads(COMPUTER_A)).toBe(before + 2);
+
+    // Fifty changes across five seconds.
+    for (let index = 0; index < 50; index += 1) {
+      act(() => stream!.emit("session_catalog_changed", upserted(`sess_${index}`)));
+      await settle(100);
+    }
+    await settle(1_500);
+    const times = shell.readTimes(COMPUTER_A).slice(before);
+    expect(times.length).toBeGreaterThan(5);
+    for (const [index, time] of times.slice(1).entries()) {
+      expect(time - times[index]!).toBeGreaterThanOrEqual(1_000);
+    }
+
+    expect(shell.reads("local")).toBe(otherReads.local);
+    expect(shell.reads(COMPUTER_B)).toBe(otherReads.b);
+    shell.unmount();
+    shell.client.clear();
+  });
+
+  it("Should join the progress wakes of a running turn, and read a state change at once", async () => {
+    const shell = await mountShell();
+    const [stream] = shell.streams(COMPUTER_A);
+    act(() => stream!.emit("open"));
+    await settle(2_000);
+    const before = shell.reads(COMPUTER_A);
+
+    for (let index = 0; index < 4; index += 1) {
+      act(() =>
+        stream!.emit("session_catalog_changed", upserted("sess_run", { activity_only: true }))
+      );
+      await settle(1_000);
+    }
+    expect(shell.reads(COMPUTER_A)).toBe(before);
+    act(() => stream!.emit("session_catalog_changed", upserted("sess_run")));
+    await settle(1);
+    expect(shell.reads(COMPUTER_A)).toBe(before + 1);
+    // The joined progress read comes at the end of its own window.
+    await settle(2_000);
+    expect(shell.reads(COMPUTER_A)).toBe(before + 2);
+    shell.unmount();
+    shell.client.clear();
+  });
+
+  it("Should poll each 15 seconds only while the stream is not live", async () => {
+    const shell = await mountShell();
+    const live = renderHook(() => useSessionCatalogStreamLive("default"), {
+      wrapper: ({ children }: { children: ReactNode }) => (
+        <QueryClientProvider client={shell.client}>
+          <ComputerScopeContext.Provider value={COMPUTER_A}>
+            {children}
+          </ComputerScopeContext.Provider>
+        </QueryClientProvider>
+      ),
+    });
+    const [stream] = shell.streams(COMPUTER_A);
+
+    // The stream has not opened yet.
+    expect(live.result.current).toBe(false);
+    let count = shell.reads(COMPUTER_A);
+    await settle(15_100);
+    expect(shell.reads(COMPUTER_A)).toBe(count + 1);
+
+    act(() => stream!.emit("open"));
+    await settle(1_000);
+    expect(live.result.current).toBe(true);
+    count = shell.reads(COMPUTER_A);
+    await settle(60_000);
+    expect(shell.reads(COMPUTER_A)).toBe(count);
+
+    // Stream lost: one read covers the lost time, then the 15-second read runs.
+    act(() => stream!.emit("error"));
+    await settle(10_100);
+    expect(live.result.current).toBe(false);
+    expect(shell.reads(COMPUTER_A)).toBe(count + 1);
+    await settle(15_100);
+    expect(shell.reads(COMPUTER_A)).toBe(count + 2);
+    await settle(15_100);
+    expect(shell.reads(COMPUTER_A)).toBe(count + 3);
+
+    // Stream back: the read stops.
+    act(() => stream!.emit("open"));
+    await settle(1_000);
+    expect(live.result.current).toBe(true);
+    count = shell.reads(COMPUTER_A);
+    await settle(60_000);
+    expect(shell.reads(COMPUTER_A)).toBe(count);
+
+    live.unmount();
+    shell.unmount();
+    shell.client.clear();
+  });
+
+  it.each([
+    ["disconnects", [linkedComputer(COMPUTER_A, { status: "offline" })]],
+    ["is disabled", [linkedComputer(COMPUTER_A, { enabled: false })]],
+    ["loses the session permission", [linkedComputer(COMPUTER_A, { scopes: ["files:read"] })]],
+    ["leaves the list", []],
+  ])("Should close only the stream of a computer that %s", async (_reason, computerA) => {
+    const shell = await mountShell();
+    expect(shell.sources).toHaveLength(3);
+    const [first] = shell.streams(COMPUTER_A);
+    const [other] = shell.streams(COMPUTER_B);
+    expect(first!.url).toBe(
+      `/c/${COMPUTER_A}/api/sessions/catalog-stream?all_workspaces=true&all_profiles=true`
+    );
+    act(() => {
+      first!.emit("open");
+      other!.emit("open");
+    });
+    await settle(1_000);
+
+    act(() => void shell.setComputers([...computerA, linkedComputer(COMPUTER_B)]));
+    await settle(1);
+    expect(first!.closed).toBe(true);
+    expect(other!.closed).toBe(false);
+    expect(shell.sources).toHaveLength(3);
+    // The reads of the closed stream go back to their poll. The other stream still covers its own.
+    const counts = { a: shell.reads(COMPUTER_A), b: shell.reads(COMPUTER_B) };
+    await settle(15_100);
+    expect(shell.reads(COMPUTER_A)).toBe(counts.a + 1);
+    expect(shell.reads(COMPUTER_B)).toBe(counts.b);
+
+    act(() => void shell.setComputers([linkedComputer(COMPUTER_A), linkedComputer(COMPUTER_B)]));
+    await settle(1);
+    expect(shell.streams(COMPUTER_A)).toHaveLength(2);
+    expect(shell.streams(COMPUTER_B)).toHaveLength(1);
+
+    shell.unmount();
+    expect(shell.sources.every(source => source.closed)).toBe(true);
+    shell.client.clear();
+  });
+
+  // Invariant: a view of every session pays for a whole read only after a gap (S35).
+  it("Should read only the session that an event names, and every session after a reconnect", async () => {
+    const shell = await mountShell();
+    const requests: URLSearchParams[] = [];
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: RequestInfo | URL) => {
+        const url = new URL(
+          input instanceof Request ? input.url : String(input),
+          "http://localhost"
+        );
+        expect(url.pathname).toBe(`/c/${COMPUTER_A}/api/sessions`);
+        requests.push(url.searchParams);
+        const isDone = url.searchParams.get("board_column") === "done";
+        return Response.json({
+          sessions: isDone ? [] : [{ ...primarySessionFixture, id: "sess_a", lineage: null }],
+          ancestors: [],
+          page: { limit: 100, has_more: false, total: isDone ? 0 : 1 },
+        });
+      })
+    );
+    const [stream] = shell.streams(COMPUTER_A);
+    const observer = new QueryObserver(shell.client, sessionCatalogAllPagesOptions({}, COMPUTER_A));
+    const unsubscribe = observer.subscribe(() => undefined);
+    /** The searches of the reads that `event` starts. A read of a board column has no search. */
+    const searchesAfter = async (event: () => void) => {
+      const before = requests.length;
+      act(event);
+      // The read after a progress event waits for the end of its own window of 5 seconds.
+      await settle(6_000);
+      return requests.slice(before).map(query => query.get("q"));
+    };
+    try {
+      await searchesAfter(() => stream!.emit("open"));
+      expect(observer.getCurrentResult().data?.sessions.map(({ id }) => id)).toEqual(["sess_a"]);
+
+      const changed = () => stream!.emit("session_catalog_changed", upserted("sess_a"));
+      expect(await searchesAfter(changed)).toEqual(["sess_a"]);
+      const progress = upserted("sess_a", { activity_only: true });
+      expect(await searchesAfter(() => stream!.emit("session_catalog_changed", progress))).toEqual([
+        "sess_a",
+      ]);
+      const layout = { kind: "layout", workspace_id: "ws_remote" };
+      expect(await searchesAfter(() => stream!.emit("session_catalog_changed", layout))).toEqual(
+        []
+      );
+      expect(await searchesAfter(() => stream!.emit("open"))).toEqual([null, null]);
+    } finally {
+      unsubscribe();
+      vi.unstubAllGlobals();
+      shell.unmount();
+      shell.client.clear();
+    }
+  });
+
+  // Invariant: a linked computer gets at most one catalog request each second, and every named
+  // session is read in the end. These are the requests of the adapter, not the runs of the query.
+  it("Should send one catalog request each second for changes that are not on the newest page", async () => {
+    const shell = await mountShell();
+    const names = new Map(Array.from({ length: 130 }, (_, at) => [`sess_${at}`, `Before ${at}`]));
+    const requests: { at: number; query: URLSearchParams }[] = [];
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: RequestInfo | URL) => {
+        const url = input instanceof Request ? input.url : String(input);
+        const query = new URL(url, "http://localhost").searchParams;
+        requests.push({ at: Date.now(), query });
+        const search = query.get("q");
+        const found = [...names].flatMap(([id, name], at) =>
+          query.get("board_column") === "done" || (search && search !== id)
+            ? []
+            : [
+                {
+                  ...primarySessionFixture,
+                  id,
+                  name,
+                  board_column: "working" as const,
+                  lineage: null,
+                  activity: null,
+                  updated_at: new Date(Date.UTC(2026, 11, 28, 12, at)).toISOString(),
+                },
+              ]
+        );
+        if (query.get("sort") === "last_activity") found.reverse();
+        const start = Number(query.get("cursor") ?? 0);
+        const hasMore = start + 100 < found.length;
+        return Response.json({
+          sessions: found.slice(start, start + 100),
+          ancestors: [],
+          page: {
+            limit: 100,
+            has_more: hasMore,
+            ...(hasMore ? { next_cursor: String(start + 100) } : {}),
+            total: found.length,
+          },
+        });
+      })
+    );
+    const [stream] = shell.streams(COMPUTER_A);
+    const observer = new QueryObserver(shell.client, sessionCatalogAllPagesOptions({}, COMPUTER_A));
+    const unsubscribe = observer.subscribe(() => undefined);
+    try {
+      act(() => stream!.emit("open"));
+      await settle(6_000);
+      expect(observer.getCurrentResult().data?.sessions).toHaveLength(130);
+
+      requests.length = 0;
+      // The newest page has only the last one.
+      const changed = ["sess_0", "sess_1", "sess_2", "sess_3", "sess_129"];
+      for (const id of changed) names.set(id, `After ${id}`);
+      act(() => {
+        for (const id of changed) stream!.emit("session_catalog_changed", upserted(id));
+      });
+      // Another session changes all the time and must not hold the older ones back.
+      for (let second = 0; second < 12; second += 1) {
+        await settle(1_000);
+        act(() => stream!.emit("session_catalog_changed", upserted("sess_129")));
+      }
+      await settle(3_000);
+
+      const shown = observer.getCurrentResult().data?.sessions ?? [];
+      const nameOf = new Map(shown.map(({ id, name }) => [id, name]));
+      expect(changed.map(id => nameOf.get(id))).toEqual(changed.map(id => `After ${id}`));
+      expect(shown).toHaveLength(130);
+      const searches = requests.map(({ query }) => query.get("q"));
+      expect(searches).toEqual(
+        expect.arrayContaining([null, "sess_0", "sess_1", "sess_2", "sess_3"])
+      );
+      expect(requests.some(({ query }) => query.has("board_column"))).toBe(false);
+      const gaps = requests.slice(1).map(({ at }, index) => at - requests[index]!.at);
+      expect(Math.min(...gaps)).toBeGreaterThanOrEqual(1_000);
+    } finally {
+      unsubscribe();
+      vi.unstubAllGlobals();
+      shell.unmount();
+      shell.client.clear();
+    }
+  });
+
+  // Invariant: a live stream reduces the poll of a read only when it wakes that read.
+  it("Should read the credential requests of a linked computer each 5 seconds with a live stream", async () => {
+    const shell = await mountShell();
+    const listReads: string[] = [];
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: RequestInfo | URL) => {
+        const url = new URL(
+          input instanceof Request ? input.url : String(input),
+          "http://localhost"
+        );
+        if (!url.pathname.endsWith("/api/credentials/requests")) {
+          return Response.json({ error: "not found" }, { status: 404 });
+        }
+        listReads.push(url.pathname);
+        return Response.json({ requests: [], recent: [], next_cursor: "" });
+      })
+    );
+    shell.client.setQueryData(runtimeIdentityOptions(true, COMPUTER_A).queryKey, {
+      ...runtimeIdentityFixture,
+      capabilities: ["credentials.v1"],
+    });
+    // The detail of the session names its profile, so its stream can answer for it.
+    shell.client.setQueryData(
+      sessionDetailOptions(WORKSPACE_ID, SESSION_ID, COMPUTER_A).queryKey,
+      sessionWithState("active")
+    );
+    act(() => shell.streams(COMPUTER_A)[0]!.emit("open"));
+    await settle(1_000);
+    const credentials = renderHook(
+      () =>
+        useSessionCredentials(
+          { computerId: COMPUTER_A, workspaceId: WORKSPACE_ID, sessionId: SESSION_ID },
+          true
+        ),
+      { wrapper: wrapper(shell.client) }
+    );
+    try {
+      await settle(1);
+      expect(listReads).toEqual([`/c/${COMPUTER_A}/api/credentials/requests`]);
+      await settle(15_100);
+      expect(listReads).toHaveLength(4);
+    } finally {
+      credentials.unmount();
+      vi.unstubAllGlobals();
+      shell.unmount();
+      shell.client.clear();
+    }
+  });
+
+  it("Should add a message to the list of its computer and ignore unknown events without a read", async () => {
+    const shell = await mountShell();
+    const [stream] = shell.streams(COMPUTER_A);
+    act(() => stream!.emit("open"));
+    await settle(2_000);
+    const before = shell.reads(COMPUTER_A);
+    const message = {
+      id: "msg_1",
+      kind: "message" as const,
+      created_at: new Date().toISOString(),
+      from: { session_id: "sess_sender", title: "Sender" },
+      to: { session_id: "sess_receiver", workspace_id: "ws_remote" },
+    };
+    const messagesOf = (computerId?: string) =>
+      shell.client.getQueryData(sessionMessagesOptions(computerId).queryKey);
+    for (const computerId of [undefined, COMPUTER_A]) {
+      shell.client.setQueryData(sessionMessagesOptions(computerId).queryKey, []);
+    }
+
+    act(() => {
+      stream!.emit("session.future", upserted("sess_1"));
+      stream!.emit("session.message", { id: "msg_without_receiver" });
+      stream!.emit("session.message", message);
+      // The stream can send an event again after a reconnect.
+      stream!.emit("session.message", message);
+      // An older version gave no list for this computer.
+      shell.streams(COMPUTER_B)[0]!.emit("session.message", message);
+      // The computer that owns the session shows its own notices.
+      stream!.emit("operator_notification", {
+        notification_id: "ntf_1",
+        session_id: "sess_1",
+        workspace_id: "ws_remote",
+        title: "Done",
+        at: "2026-12-28T12:00:00Z",
+      });
+    });
+    expect(messagesOf(COMPUTER_A)).toEqual([message]);
+    expect(messagesOf()).toEqual([]);
+    expect(messagesOf(COMPUTER_B)).toBeUndefined();
+    await settle(10_000);
+    expect(shell.onOperatorNotification).not.toHaveBeenCalled();
+    expect(shell.reads(COMPUTER_A)).toBe(before);
+    shell.unmount();
+    shell.client.clear();
   });
 });

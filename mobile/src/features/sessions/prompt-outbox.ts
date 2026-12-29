@@ -10,7 +10,7 @@ import {
 import { AppState, type NativeEventSubscription } from "react-native";
 
 import { isSuspended, toComputerApiError } from "@/data/api-error";
-import type { QueuedInput } from "@/data/sessions";
+import type { QueuedInput, SessionSummary } from "@/data/sessions";
 
 import {
   draftPrompt,
@@ -28,6 +28,7 @@ import {
 import type { OutgoingPrompt } from "./transcript/outgoing-message";
 
 export interface SendOptions {
+  worktreeId?: string | null;
   /** The user's explicit choice for a busy session. Without it the computer's default applies. */
   mode?: PromptSendMode;
   /** Takes the draft back after a final refusal. False when the field already has another one. */
@@ -36,6 +37,10 @@ export interface SendOptions {
 
 interface OutboxItem {
   send: PromptSend;
+  /** Undefined until the first session read. Null means no verified worktree binding. */
+  worktreeId?: string | null;
+  missingWorktree?: boolean;
+  retryOnMissing?: boolean;
   /** Its local images show until the transcript has the message. */
   draft: ComposerDraft;
   takeBack: SendOptions["takeBack"];
@@ -104,22 +109,59 @@ export class PromptOutbox {
     };
   }
 
-  add(draft: ComposerDraft, { mode, takeBack }: SendOptions = {}) {
+  add(draft: ComposerDraft, { mode, takeBack, worktreeId }: SendOptions = {}) {
     const send = createPromptSend(
       { text: draftPrompt(draft), attachments: draft.attachments, mode },
       this.deps.createId
     );
-    this.setItems([...this.items, { send, draft, takeBack, waiting: false, refused: false }]);
+    this.setItems([
+      ...this.items,
+      { send, draft, takeBack, worktreeId, waiting: false, refused: false },
+    ]);
     this.changed();
     void this.deliver(send);
   }
 
-  retry(messageId: string) {
+  retry(messageId: string, worktreeId?: string | null) {
     const item = this.find(messageId);
     if (item?.send.status !== "failed") return;
+    this.retryItem(item, worktreeId);
+  }
+
+  /** A refusal can arrive before, during or after the computer changes folders. */
+  continueInProject(expected: string) {
+    for (const item of this.items) {
+      if (item.worktreeId !== expected || !isUnsent(item)) continue;
+      if (item.missingWorktree) this.retryItem(item, null);
+      else if (item.send.status === "sending") item.retryOnMissing = true;
+    }
+  }
+
+  private retryItem(item: OutboxItem, worktreeId?: string | null) {
     const send = retryPromptSend(item.send);
-    this.update(send);
+    this.update(send, { worktreeId });
     void this.deliver(send);
+  }
+
+  /** Only a read that starts after the refusal can confirm a restore. */
+  worktreeRefusals() {
+    return new Set(this.items.filter(item => item.missingWorktree).map(item => item.send));
+  }
+
+  /** Release a restored prompt for manual retry. A restore is not consent to send it. */
+  syncWorktree(summary: SessionSummary, refusedBefore: ReadonlySet<PromptSend>) {
+    const { worktree_id: id, worktree_missing: missing } = summary;
+    let restored = false;
+    for (const item of this.items) {
+      // The first detail must confirm a missing binding for a prompt sent before it arrived.
+      if (item.worktreeId === undefined) item.worktreeId = missing && id ? id : null;
+      if (id && id !== item.worktreeId) item.retryOnMissing = false;
+      if (!refusedBefore.has(item.send)) continue;
+      if (id && (missing !== false || (item.worktreeId && item.worktreeId !== id))) continue;
+      item.missingWorktree = false;
+      restored = true;
+    }
+    return restored;
   }
 
   /** Gives the refused prompts, with their images, to the composer of a screen that opens. */
@@ -226,13 +268,20 @@ export class PromptOutbox {
         return;
       }
       const error = toComputerApiError(cause);
+      if (item.retryOnMissing && error.code === "worktree_missing") {
+        this.retryItem(item, null);
+        return;
+      }
       const refused = isFinalRefusal(error);
       if (refused && item.takeBack?.(item.draft)) {
         // The composer owns the draft and its images again.
         this.setItems(this.items.filter(other => other !== item));
         this.changed();
       } else {
-        this.update(failPromptSend(item.send), refused);
+        this.update(failPromptSend(item.send), {
+          refused,
+          missingWorktree: error.code === "worktree_missing",
+        });
       }
       this.feedback(refusalFeedback(error));
     }
@@ -262,10 +311,22 @@ export class PromptOutbox {
     return this.items.find(item => item.send.messageId === messageId);
   }
 
-  private update(send: PromptSend, refused = false) {
+  private update(
+    send: PromptSend,
+    change: Partial<Pick<OutboxItem, "refused" | "missingWorktree" | "worktreeId">> = {}
+  ) {
     this.setItems(
       this.items.map(item =>
-        item.send.messageId === send.messageId ? { ...item, send, refused } : item
+        item.send.messageId === send.messageId
+          ? {
+              ...item,
+              send,
+              refused: false,
+              missingWorktree: false,
+              retryOnMissing: false,
+              ...change,
+            }
+          : item
       )
     );
     this.changed();
@@ -288,11 +349,12 @@ export class PromptOutbox {
   }
 }
 
-function present({ send, draft }: OutboxItem): OutgoingPrompt {
+function present({ send, draft, worktreeId, missingWorktree }: OutboxItem): OutgoingPrompt {
   return {
     id: send.messageId,
     text: send.text,
     images: draft.imageUris,
+    ...(missingWorktree ? { missingWorktreeId: worktreeId ?? null } : {}),
     // An accepted prompt keeps "Sending…" for the moment before the transcript shows it.
     status: send.status === "failed" ? "failed" : "sending",
   };

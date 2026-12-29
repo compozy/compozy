@@ -22,6 +22,18 @@ sanitized interaction discovery across CLI, HTTP, and UDS. Confirm cross-workspa
 a workspace-scoped page or cache, and agent identity receives the documented scope denial outside
 same-workspace interaction discovery.
 
+QA impact 2026-12-29. Exercise the saved session catalog after the daemon starts.
+
+1. Request a terminal approval in a live session and a second approval in another profile.
+2. Check that each profile counts one approval and the operator summary counts two.
+3. Resolve the first approval. Check that the next read counts only the second approval.
+4. Move a session to Later with a deadline. At the deadline, check the normal list and the Later count.
+5. Remove a workspace. Confirm that the next summary excludes its sessions and approvals.
+
+QA impact 2026-12-27. Compare `working_profile_ids` over HTTP and UDS with the JSON output of `compozy session list --summary`.
+Start a turn in another workspace. Check that the summary lists its profile ID once.
+Verify that a running subagent alone does not include its profile. Expect an empty array when all work stops.
+
 QA impact 2026-08-16: Task 01 added the canonical attention catalog, cross-workspace operator view,
 exact summary, status badge, and interaction discovery surfaces. Flag only; task_08 owns execution.
 
@@ -117,3 +129,22 @@ Repeat the reads as the second agent with catalog access.
 The first main must contribute no instance attention or `instance_summary` to that agent.
 As the operator, mark a delivered failure as seen. Verify that the pending proposal and skill review remain open.
 A quiet check must preserve the last activity order and cursor.
+
+## Acknowledged occurrences
+
+1. Compare the badge, attention rank, navigator band, board, facets, summary, bell and phone before and after acknowledgement.
+2. Mark an always-on main as seen. Keep its proposal and review open. Check that the next failure restores attention.
+3. Mark a failed subagent as seen. Preserve its failure count. Remove `failed` from the parent’s `most_urgent`.
+4. Compare a seen stopped failure with stale permission counts across Go and SQL. Expect `stopped`, rank 2 and band 3.
+5. Check extension summaries. A cleared live turn failure leaves no stored failure. Its `attention_seen` is false.
+
+## Credential requests
+
+1. Open two credential requests from an active session. Keep the command running during the catalog read.
+2. Check the `waiting-for-auth` badge, navigator band 0 and `pending_credential_count` of 2 through HTTP and UDS.
+3. Set `acknowledge_blockers` on mark-seen. Verify both phone withdrawals and a count of 2 across a page boundary.
+4. Approve one request. Restart the daemon before the session receives the decision.
+5. Verify that the grant survives and the other request stays open. Expect no reminder until another occurrence.
+6. Stop the session explicitly. Check that the count clears, access ends and no notification reaches a different session.
+7. Enable creator notifications for a child session. End its turn with a pending password request.
+8. Check that the creator receives a password request notice. The child must have no early-stop warning.

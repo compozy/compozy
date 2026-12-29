@@ -13,14 +13,36 @@ import (
 )
 
 type nativeSessionStopInput struct {
-	Processes contract.SessionProcessPolicy `json:"processes"`
-	SessionID string                        `json:"session_id"`
-	Wait      *bool                         `json:"wait,omitzero"`
+	IncludeChildren bool                          `json:"include_children,omitempty"`
+	Processes       contract.SessionProcessPolicy `json:"processes"`
+	SessionID       string                        `json:"session_id"`
+	Wait            *bool                         `json:"wait,omitzero"`
 }
 
 type nativeSessionStopper interface {
 	RequestStopWithCause(context.Context, string, session.StopCause, string) error
 	AwaitStopped(context.Context, string) (session.StopOutcome, error)
+}
+
+// nativeStopDescendants returns nil when the caller stops only the target.
+func (n *daemonNativeTools) nativeStopDescendants(
+	ctx context.Context, scope toolspkg.Scope, toolID toolspkg.ToolID, target string, include bool,
+) (core.SessionDescendantStopper, error) {
+	if !include {
+		return nil, nil
+	}
+	within, err := n.nativeCallerWithinHierarchy(ctx, scope.SessionID, target)
+	if err != nil {
+		return nil, err
+	}
+	if within {
+		return nil, nativeSelfTargetError(toolID)
+	}
+	children, ok := n.deps.Sessions.(core.SessionDescendantStopper)
+	if !ok {
+		return nil, errors.New("native session tree stop is unavailable")
+	}
+	return children, nil
 }
 
 func (n *daemonNativeTools) sessionStop(
@@ -40,12 +62,22 @@ func (n *daemonNativeTools) sessionStop(
 	if err := n.prepareSessionProcessPolicy(ctx, req.ToolID, input.Processes); err != nil {
 		return toolspkg.ToolResult{}, err
 	}
-	ctx = session.WithActingSession(ctx, scope.SessionID)
+	ctx = session.WithToolActor(ctx, scope)
 	detail := "native session_stop requested by " + strings.TrimSpace(scope.SessionID)
+	if remote := scope.RemoteCaller; remote != nil {
+		detail = "native session_stop requested by remote session " + remote.SessionID
+	}
 	if input.Wait == nil {
 		return toolspkg.ToolResult{}, nativeCommandInvalidInputError(req.ToolID, "set wait to true or false")
 	}
+	children, err := n.nativeStopDescendants(ctx, scope, req.ToolID, target, input.IncludeChildren)
+	if err != nil {
+		return toolspkg.ToolResult{}, err
+	}
 	if info.State == session.StateStopped {
+		if children != nil {
+			children.RequestStopDescendants(ctx, info.WorkspaceID, target)
+		}
 		if err := n.finishSessionProcessPolicy(ctx, input.Processes, info); err != nil {
 			return toolspkg.ToolResult{}, err
 		}
@@ -61,6 +93,9 @@ func (n *daemonNativeTools) sessionStop(
 	if err := manager.RequestStopWithCause(ctx, target, session.CauseUserRequested, detail); err != nil {
 		return toolspkg.ToolResult{}, nativeSessionOrchestrationError(req.ToolID, err)
 	}
+	if children != nil {
+		children.RequestStopDescendants(ctx, info.WorkspaceID, target)
+	}
 	if !*input.Wait {
 		if input.Processes == contract.SessionProcessesTerminate {
 			n.sessionProcesses().
@@ -71,19 +106,26 @@ func (n *daemonNativeTools) sessionStop(
 			StopCause: session.CauseUserRequested.String(), Escalated: info.StopEscalated,
 		}, "stopping")
 	}
+	return n.awaitSessionStop(ctx, manager, req.ToolID, target, info, input.Processes)
+}
+
+func (n *daemonNativeTools) awaitSessionStop(
+	ctx context.Context, manager nativeSessionStopper, id toolspkg.ToolID, target string,
+	info *session.Info, processes contract.SessionProcessPolicy,
+) (toolspkg.ToolResult, error) {
 	// Accepted stop and explicit cleanup outlive cancellation of the calling turn.
-	if input.Processes == contract.SessionProcessesTerminate {
+	if processes == contract.SessionProcessesTerminate {
 		var cancel context.CancelFunc
 		ctx, cancel = context.WithTimeout(context.WithoutCancel(ctx), 2*time.Minute)
 		defer cancel()
 	}
 	outcome, err := manager.AwaitStopped(ctx, target)
 	if err != nil && !errors.Is(err, session.ErrStopVerificationFailed) {
-		n.continueSessionProcessCleanup(target, input.Processes, err)
-		return toolspkg.ToolResult{}, nativeSessionOrchestrationError(req.ToolID, err)
+		n.continueSessionProcessCleanup(target, processes, err)
+		return toolspkg.ToolResult{}, nativeSessionOrchestrationError(id, err)
 	}
 	if outcome.Verified {
-		if err := n.finishSessionProcessPolicy(ctx, input.Processes, info); err != nil {
+		if err := n.finishSessionProcessPolicy(ctx, processes, info); err != nil {
 			return toolspkg.ToolResult{}, err
 		}
 	}

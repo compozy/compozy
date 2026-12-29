@@ -34,12 +34,22 @@ func (h *BaseHandlers) MarkSessionSeen(c *gin.Context) {
 	if !h.requireSessionInProfile(c, existing, profileScope) {
 		return
 	}
-	info, err := manager.MarkAttentionSeen(context.WithoutCancel(c.Request.Context()), sessionID)
+	var body contract.SessionMarkSeenRequest
+	if err := decodeOptionalJSONBody(c, &body); err != nil {
+		h.respondError(c, http.StatusBadRequest, err)
+		return
+	}
+	instances := h.AgentInstances
+	if hasAgentCallerIdentityCredentials(agentCallerCredentialsFromRequest(c)) {
+		instances = nil
+	}
+	info, err := MarkSessionOccurrence(context.WithoutCancel(c.Request.Context()), manager, instances, sessionID,
+		session.AttentionSeenOptions{AcknowledgeBlockers: body.AcknowledgeBlockers})
 	if err != nil {
 		h.respondError(c, StatusForSessionError(err), err)
 		return
 	}
-	payload, err := h.sessionPayloadWithOptionalHealth(c.Request.Context(), info, false)
+	payload, err := h.sessionPayloadForCaller(c, info, false)
 	if err != nil {
 		h.respondError(c, StatusForSessionError(err), err)
 		return

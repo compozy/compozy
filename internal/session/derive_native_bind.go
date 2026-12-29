@@ -45,6 +45,24 @@ func (m *Manager) prepareNativeBootstrapBind(
 	return native
 }
 
+// launchPromptRuntime starts the binding's process and ends the start when the session stops.
+func (m *Manager) launchPromptRuntime(
+	ctx context.Context,
+	session *Session,
+	plan *promptRuntimePlan,
+	runtime *sessionStartRuntime,
+	native *store.SessionNativeBootstrap,
+) (*AgentProcess, error) {
+	launchCtx, release := session.runtimeLaunchContext(ctx)
+	defer release()
+	candidate, err := m.launchPromptRuntimeCandidate(launchCtx, session, plan, runtime, native)
+	if err != nil && ctx.Err() == nil && launchCtx.Err() != nil {
+		return nil, fmt.Errorf("%w: %s stopped while its agent started: %w",
+			ErrSessionNotActive, session.ID, errors.Join(launchCtx.Err(), err))
+	}
+	return candidate, err
+}
+
 // launchPromptRuntimeCandidate starts the binding's process. For a pending native clone
 // the launch runs session/load of the clone id and settles the bootstrap: loaded on
 // success; failed when the clone cannot load (see nativeCloneLoadFailed), after which the
@@ -62,7 +80,7 @@ func (m *Manager) launchPromptRuntimeCandidate(
 	if err != nil {
 		return nil, err
 	}
-	candidate, err := m.startAgentProcess(ctx, &plan.spec, startOpts)
+	candidate, err := m.startBoundAgentProcess(ctx, session, &plan.spec, startOpts)
 	reload := native == nil && plan.reloadACPSessionID != ""
 	if native == nil && !reload {
 		return candidate, err
@@ -109,7 +127,7 @@ func (m *Manager) launchPromptRuntimeReplay(
 	if renewed {
 		defer func() {
 			if err != nil {
-				m.hostedMCP.CancelLaunch(session.ID)
+				m.hostedMCP.CancelLaunch(ctx, session.ID)
 			}
 		}()
 	}
@@ -117,7 +135,7 @@ func (m *Manager) launchPromptRuntimeReplay(
 	if err != nil {
 		return nil, err
 	}
-	return m.startAgentProcess(ctx, &plan.spec, startOpts)
+	return m.startBoundAgentProcess(ctx, session, &plan.spec, startOpts)
 }
 
 func (m *Manager) remintHostedMCPForReplay(
@@ -135,7 +153,7 @@ func (m *Manager) remintHostedMCPForReplay(
 		}
 		// The failed load process released its proxy bind, so transcript replay needs a newly
 		// minted hosted launch rather than reusing the launch entry that process consumed.
-		hosted, err := m.hostedMCP.Launch(ctx, plan.spec.hostedLaunchRequest(runtime.agent.Name))
+		hosted, err := m.hostedMCP.Launch(ctx, plan.spec.hostedLaunchRequest(runtime.agent))
 		if err != nil {
 			return false, errors.Join(
 				ErrHostedMCPUnavailable,

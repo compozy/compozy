@@ -10,6 +10,13 @@ import (
 func TestCanonicalBadgeAttentionPrecedence(t *testing.T) {
 	t.Parallel()
 
+	t.Run("Should show credential approval while a session works (IT-012)", func(t *testing.T) {
+		t.Parallel()
+		info := &Info{State: StateActive, PendingCredentialCount: 1}
+		if got := BadgeForInfo(info); got != BadgeWaitingForAuth {
+			t.Errorf("badge = %s", got)
+		}
+	})
 	failure := &store.SessionFailure{Kind: store.FailurePrompt}
 	tests := []struct {
 		name  string

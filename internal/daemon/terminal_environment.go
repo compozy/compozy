@@ -22,13 +22,13 @@ var _ terminalSessionEnvironment = (*session.Manager)(nil)
 
 func terminalEnvironmentProvider(state *bootState) terminal.EnvironmentProvider {
 	return func(ctx context.Context, workspaceID string, actor terminal.Actor) (terminal.LaunchEnvironment, error) {
-		if actor.Kind == terminal.ActorKindSystem {
+		if actor.Kind == terminal.ActorKindSystem || actor.Kind == terminal.ActorKindRemoteAgent {
 			return terminal.LaunchEnvironment{}, nil
 		}
 		if state.profiles == nil {
 			return terminal.LaunchEnvironment{}, terminal.ErrServiceUnavailable
 		}
-		profileName, err := state.profiles.ProfileName(ctx, actor.ProfileID)
+		profileName, err := state.profiles.ProfileName(ctx, actor.RunScope(workspaceID).ProfileID)
 		if err != nil {
 			return terminal.LaunchEnvironment{}, err
 		}
@@ -75,8 +75,9 @@ func terminalEnvironmentDeclarations(
 		if !ok {
 			return nil, terminal.ErrServiceUnavailable
 		}
+		source := actor.RunScope(workspaceID)
 		return owner.SessionEnvironment(ctx, session.PromptRunIdentity{
-			SessionID: actor.SessionID, WorkspaceID: workspaceID, ProfileID: actor.ProfileID,
+			SessionID: actor.SessionID, WorkspaceID: source.WorkspaceID, ProfileID: source.ProfileID,
 			RunID: actor.RunID, Generation: actor.Generation,
 		})
 	}

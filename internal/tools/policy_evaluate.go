@@ -3,6 +3,7 @@ package tools
 import (
 	"context"
 	"encoding/json"
+	"slices"
 	"strings"
 
 	"github.com/compozy/compozy/internal/workspaceaccess"
@@ -56,6 +57,11 @@ func (e *EffectivePolicyEvaluator) evaluateCallContext(
 		HookResult:           policyResultAllowed,
 	}
 
+	if !remoteCallerAllowed(scope, d) {
+		denyDecision(&decision, ReasonSessionDenied)
+		decision.SessionPolicyResult = policyResultDenied
+		return decision, nil
+	}
 	person := calledByPerson(ctx, scope)
 	if e.inputs.ToolsDisabled {
 		denyDecision(&decision, ReasonSourceDisabled)
@@ -154,7 +160,7 @@ func (e *EffectivePolicyEvaluator) applyRestrictions(
 // A command in the shell of a managed session has a human origin, so the CLI marks it. This stops an agent that uses
 // the CLI as documented, not a process that hides its environment.
 func calledByPerson(ctx context.Context, scope Scope) bool {
-	if !scope.Operator || scope.AgentShell {
+	if !scope.HumanOperator() {
 		return false
 	}
 	kind := workspaceaccess.ActorKind(strings.TrimSpace(scope.ActorKind))
@@ -246,4 +252,13 @@ func (e *EffectivePolicyEvaluator) hasSessionToolGrant(d Descriptor) bool {
 		}
 	}
 	return false
+}
+
+func remoteCallerAllowed(scope Scope, d Descriptor) bool {
+	c := scope.RemoteCaller
+	if c == nil {
+		return true
+	}
+	return scope.Operator && c.DeviceID != "" && c.SessionID != "" && d.ExecutionMetadata().RemoteScope != "" &&
+		(c.Ceiling.Tools == nil || slices.Contains(*c.Ceiling.Tools, d.ID.String()))
 }

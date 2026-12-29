@@ -1,3 +1,4 @@
+import * as list from "@compozy/i18n/messages/session_list";
 import * as m from "@compozy/i18n/messages/session_actions";
 import { useLocale } from "@compozy/i18n/react";
 import { useRef } from "react";
@@ -20,11 +21,8 @@ import { useSessionTitleOf } from "./use-session-display-title";
 
 type MenuBatchAction = "mark-seen" | "make-top-level" | "move-under";
 
-const SKIP_REASON: Record<
-  MenuBatchAction,
-  typeof m.session_actions_attention_needs_an_answer_or_is_already_seen
-> = {
-  "mark-seen": m.session_actions_attention_needs_an_answer_or_is_already_seen,
+const SKIP_REASON: Record<MenuBatchAction, typeof list.session_list_nothing_to_mark_as_seen> = {
+  "mark-seen": list.session_list_nothing_to_mark_as_seen,
   "make-top-level": m.session_actions_not_a_nested_user_session,
   "move-under": m.session_actions_cant_move_under_it,
 };

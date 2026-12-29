@@ -16,6 +16,8 @@ import (
 	"github.com/compozy/compozy/internal/store"
 	"github.com/compozy/compozy/internal/store/globaldb"
 	"github.com/compozy/compozy/internal/testutil"
+	toolspkg "github.com/compozy/compozy/internal/tools"
+	"github.com/compozy/compozy/internal/workspaceaccess"
 )
 
 type reparentHarness struct {
@@ -40,6 +42,10 @@ type failingLineageCatalog struct {
 	cancel  context.CancelFunc
 	entered chan struct{}
 	release chan struct{}
+}
+
+// SetSessionMessageCommitSignal is empty because the harness supplies the database after the manager.
+func (*failingLineageCatalog) SetSessionMessageCommitSignal(func(string, store.SessionMessageReceipt)) {
 }
 
 func (c *failingLineageCatalog) UpdateSessionLineages(
@@ -100,8 +106,10 @@ func (h *reparentHarness) spawnParent(t *testing.T) *Session {
 	parent, err := h.manager.Create(testutil.Context(t), new(CreateOpts{
 		AgentName: "coder", Name: "orchestrator", Workspace: h.workspaceID, Type: SessionTypeUser,
 		Lineage: &store.SessionLineage{
-			SpawnBudget:      store.SessionSpawnBudget{MaxChildren: 2, MaxDepth: 1},
-			PermissionPolicy: store.SessionPermissionPolicy{Tools: []string{testToolRead}},
+			SpawnBudget: store.SessionSpawnBudget{MaxChildren: 2, MaxDepth: 1},
+			PermissionPolicy: store.FreezePermissionPolicy(
+				store.SessionPermissionPolicy{Tools: []string{testToolRead}},
+			),
 		},
 	}))
 	if err != nil {
@@ -263,6 +271,54 @@ func TestManagerAdoptSession(t *testing.T) {
 		},
 	)
 
+	t.Run("Should retain remote creator limits across adoption, detachment and resume", func(t *testing.T) {
+		t.Parallel()
+		ctx := t.Context()
+		h, source, creator := newRemoteCreatorSession(t)
+		h.promptSource(t, source.ID, "Review this change")
+		parent, err := h.manager.Create(ctx, &CreateOpts{
+			AgentName: "coder",
+			Workspace: h.workspaceID,
+			Origin:    workspaceaccess.Origin{Kind: workspaceaccess.ActorHuman},
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if info := parent.Info(); info.EffectivePermissions != "approve-all" ||
+			info.EffectiveWorkspaceAccess != workspaceaccess.Unrestricted {
+			t.Fatalf("expected a wider parent, got %+v", info)
+		}
+		allowed := []string{toolspkg.ToolIDSkillView.String()}
+		adopted, err := h.manager.AdoptSession(ctx, h.workspaceID, source.ID, parent.ID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		requireCreatorCeiling(t, h, adopted, parent.ID, creator.StartedBy, allowed)
+		detached, err := h.manager.DetachSession(ctx, h.workspaceID, source.ID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		requireCreatorCeiling(t, h, detached, "", creator.StartedBy, allowed)
+		if err := h.manager.Stop(ctx, source.ID); err != nil {
+			t.Fatal(err)
+		}
+		if err := h.manager.Stop(ctx, parent.ID); err != nil {
+			t.Fatal(err)
+		}
+		h.restartManager(t, creatorTestTools, creatorTestLauncher)
+		resumed, err := h.manager.Resume(ctx, source.ID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := waitForSessionStartRun(ctx, h.manager.sessionStartRun(source.ID)); err != nil {
+			t.Fatal(err)
+		}
+		if resumed.Info().State != StateActive {
+			t.Fatalf("resumed session state = %s", resumed.Info().State)
+		}
+		requireCreatorCeiling(t, h, resumed.Info(), "", creator.StartedBy, allowed)
+	})
+
 	t.Run("Should adopt a parentless session and re-root its subtree", func(t *testing.T) {
 		t.Parallel()
 
@@ -403,7 +459,7 @@ func TestManagerAdoptSession(t *testing.T) {
 		lineage := store.NormalizeSessionLineage(worker.ID, meta.Lineage)
 		if lineage.SpawnRole != "" || lineage.TTLExpiresAt != nil || lineage.AutoStopOnParent ||
 			lineage.NotifyCreator || lineage.SpawnBudget != (store.SessionSpawnBudget{}) ||
-			len(lineage.PermissionPolicy.Tools) != 0 {
+			len(lineage.PermissionPolicy.Thaw().Tools) != 0 {
 			t.Fatalf("taken-over lineage kept spawn governance: %#v", lineage)
 		}
 		rows, err := h.db.ListSessions(ctx, store.SessionListQuery{
@@ -913,6 +969,10 @@ type failingStateCatalog struct {
 	failing atomic.Bool
 }
 
+// SetSessionMessageCommitSignal is empty because the harness supplies the database after the manager.
+func (*failingStateCatalog) SetSessionMessageCommitSignal(func(string, store.SessionMessageReceipt)) {
+}
+
 func (c *failingStateCatalog) UpdateSessionState(ctx context.Context, update store.SessionStateUpdate) error {
 	if c.failing.Load() {
 		return errCatalogStateRefused
@@ -970,8 +1030,10 @@ func TestStopIfParentStopped(t *testing.T) {
 		parent, err := h.manager.Create(ctx, new(CreateOpts{
 			AgentName: "coder", Workspace: h.workspaceID, Type: SessionTypeUser,
 			Lineage: &store.SessionLineage{
-				SpawnBudget:      store.SessionSpawnBudget{MaxChildren: 2, MaxDepth: 1},
-				PermissionPolicy: store.SessionPermissionPolicy{Tools: []string{testToolRead}},
+				SpawnBudget: store.SessionSpawnBudget{MaxChildren: 2, MaxDepth: 1},
+				PermissionPolicy: store.FreezePermissionPolicy(
+					store.SessionPermissionPolicy{Tools: []string{testToolRead}},
+				),
 			},
 		}))
 		if err != nil {
@@ -1013,8 +1075,10 @@ func TestStopIfParentStopped(t *testing.T) {
 		parent, err := h.manager.Create(ctx, new(CreateOpts{
 			AgentName: "coder", Workspace: h.workspaceID, Type: SessionTypeUser,
 			Lineage: &store.SessionLineage{
-				SpawnBudget:      store.SessionSpawnBudget{MaxChildren: 2, MaxDepth: 1},
-				PermissionPolicy: store.SessionPermissionPolicy{Tools: []string{testToolRead}},
+				SpawnBudget: store.SessionSpawnBudget{MaxChildren: 2, MaxDepth: 1},
+				PermissionPolicy: store.FreezePermissionPolicy(
+					store.SessionPermissionPolicy{Tools: []string{testToolRead}},
+				),
 			},
 		}))
 		if err != nil {

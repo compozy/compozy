@@ -10,6 +10,27 @@ import (
 	toolspkg "github.com/compozy/compozy/internal/tools"
 )
 
+func (n *daemonNativeTools) terminalCaller(
+	ctx context.Context,
+	scope toolspkg.Scope,
+	req toolspkg.CallRequest,
+) (terminalpkg.Actor, error) {
+	if scope.RemoteCaller != nil {
+		return remoteTerminalActor(scope, req.ToolID)
+	}
+	if scope.HumanOperator() {
+		return terminalpkg.Actor{}, terminalSessionDeniedError(
+			req.ToolID,
+			"A terminal tool requires an active agent session.",
+		)
+	}
+	profileID := scope.ProfileID
+	if scope.ProfileSwitchAuthorized {
+		profileID = req.ProfileID
+	}
+	return n.nativeTerminalActor(ctx, strings.TrimSpace(scope.WorkspaceID), strings.TrimSpace(profileID), req)
+}
+
 // nativeTerminalActor rechecks live run authority independently of an accepted tool approval.
 func (n *daemonNativeTools) nativeTerminalActor(
 	ctx context.Context,
@@ -54,6 +75,13 @@ func (n *daemonNativeTools) nativeTerminalActor(
 		}
 		return terminalpkg.Actor{}, err
 	}
+	if workspaceID == "" && active.WorkspaceID != "" {
+		return terminalpkg.Actor{}, &terminalpkg.Error{
+			Code:    terminalpkg.ErrorCodeRequiresWorkspace,
+			Message: "terminal actions require a workspace",
+			Err:     terminalpkg.ErrRequiresWorkspace,
+		}
+	}
 	if active.WorkspaceID != workspaceID || active.ProfileID != profileID || active.SessionID != sessionID {
 		return terminalpkg.Actor{}, terminalSessionDeniedError(
 			req.ToolID,
@@ -83,5 +111,26 @@ func (n *daemonNativeTools) nativeTerminalActor(
 	return terminalpkg.Actor{
 		Kind: terminalpkg.ActorKindAgent, ID: agentName, ProfileID: profileID,
 		SessionID: sessionID, RunID: runID, Generation: req.Generation,
+	}, nil
+}
+
+// The source daemon checks the remote run. Its session ID must never bind a local process.
+func remoteTerminalActor(scope toolspkg.Scope, id toolspkg.ToolID) (terminalpkg.Actor, error) {
+	caller := scope.RemoteCaller
+	if caller == nil || strings.TrimSpace(caller.SessionID) == "" || strings.TrimSpace(caller.AgentName) == "" ||
+		(strings.TrimSpace(caller.ComputerID) == "" && strings.TrimSpace(caller.DeviceID) == "") {
+		return terminalpkg.Actor{}, terminalSessionDeniedError(
+			id,
+			"The remote terminal caller has an incomplete identity.",
+		)
+	}
+	owner := terminalpkg.RemoteOwner{ComputerName: caller.DisplayName}
+	if caller.ComputerID != "" {
+		owner.ComputerID, owner.AgentName = caller.ComputerID, caller.AgentName
+		owner.SessionID, owner.Title = caller.SessionID, caller.Title
+	}
+	return terminalpkg.Actor{
+		Kind: terminalpkg.ActorKindRemoteAgent, ID: caller.AgentName, ProfileID: scope.ProfileID,
+		SenderKey: scope.SenderKey(), Remote: &owner,
 	}, nil
 }

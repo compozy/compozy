@@ -31,8 +31,9 @@ const (
 )
 
 const (
-	otelConfigPath           = "observability.otel"
-	otelHeaderVaultNamespace = "observability"
+	observabilityConfigKey   = "observability"
+	otelConfigPath           = observabilityConfigKey + ".otel"
+	otelHeaderVaultNamespace = observabilityConfigKey
 	otelHeaderVaultPrefix    = "vault:" + otelHeaderVaultNamespace + "/"
 	minOTelMetricInterval    = 5 * time.Second
 )

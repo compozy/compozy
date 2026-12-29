@@ -87,11 +87,13 @@ func (m *Manager) liveSessionStatusTokens(s *Session) (string, Badge, string) {
 	id := s.ID
 	state := s.State
 	stopVerificationFailed := s.stopVerificationFailed
-	supervisionAttention := supervisionNeedsAttention(s.supervisionState)
+	acknowledged := s.Acknowledged()
+	supervisionAttention := unseenSupervision(s.supervisionState)
 	waiting := s.supervisionState != nil && WaitingOnFor(s.supervisionState.WorkSignals) != ""
 	failure := s.failure
 	pendingPermission := s.process != nil && s.process.HasPendingPermission()
 	pendingPermissionCount := s.PendingPermissionCount
+	pendingCredential := s.PendingCredentialCount > 0
 	pendingClarifyCount := s.PendingClarifyCount
 	providerAuthRecovery := s.RuntimeRecovery != nil &&
 		s.RuntimeRecovery.Reason == store.SessionRuntimeRecoveryProviderAuth
@@ -110,12 +112,14 @@ func (m *Manager) liveSessionStatusTokens(s *Session) (string, Badge, string) {
 		state = StateStarting
 	}
 	badge := CanonicalBadge(BadgeInputs{
+		BlockersAcknowledged:   acknowledged,
 		State:                  state,
 		StopVerificationFailed: stopVerificationFailed,
 		SupervisionAttention:   supervisionAttention,
 		Failure:                failure,
+		PendingCredential:      pendingCredential,
 		PendingAuth: pendingPermission || pendingPermissionCount > 0 ||
-			failureKindIsAuth(failure) || providerAuthRecovery,
+			failureKindIsAuth(failure) || state != StateStopped && providerAuthRecovery,
 		PendingClarify: pendingClarifyCount > 0,
 		Stalled:        stalled,
 		Waiting:        waiting,
@@ -256,8 +260,10 @@ func (m *Manager) countStatusEntry(
 			return errors.Join(errInventoryHydration, err)
 		}
 		attention = store.SessionAttention{
+			PendingCredentialCount: tmp.PendingCredentialCount,
 			PendingPermissionCount: tmp.PendingPermissionCount,
 			PendingClarifyCount:    tmp.PendingClarifyCount,
+			BlockerState:           tmp.BlockerState,
 			AttentionRevision:      tmp.AttentionRevision,
 			LastSettledRevision:    tmp.LastSettledRevision,
 			LastSeenRevision:       tmp.LastSeenRevision,
@@ -311,11 +317,13 @@ func countStatusFromMeta(
 		failure = &f
 	}
 	badge := CanonicalBadge(BadgeInputs{
+		BlockersAcknowledged:   attention.Acknowledged(),
 		State:                  meta.state,
 		StopVerificationFailed: meta.stopVerificationFailed,
 		Failure:                failure,
+		PendingCredential:      attention.PendingCredentialCount > 0,
 		PendingAuth: attention.PendingPermissionCount > 0 ||
-			failureKindIsAuth(failure) || meta.providerAuthRecovery,
+			failureKindIsAuth(failure) || meta.state != StateStopped && meta.providerAuthRecovery,
 		PendingClarify: attention.PendingClarifyCount > 0,
 		Stalled:        meta.stalled,
 		EndedEarly:     strings.TrimSpace(attention.EndedEarlyTurnID) != "",

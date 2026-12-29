@@ -13,6 +13,12 @@ import (
 // CatalogFacets combines exact durable metadata with authoritative active badges.
 // Search and selected badge do not change population chips; row queries own them.
 func (m *Manager) CatalogFacets(ctx context.Context, query ListQuery) (store.SessionCatalogFacetResult, error) {
+	return m.catalogFacets(ctx, query, nil)
+}
+
+func (m *Manager) catalogFacets(
+	ctx context.Context, query ListQuery, workingSignals store.SessionInstanceSignals,
+) (store.SessionCatalogFacetResult, error) {
 	if ctx == nil {
 		return store.SessionCatalogFacetResult{}, fmt.Errorf("%w: context is required", ErrListQueryInvalid)
 	}
@@ -20,12 +26,12 @@ func (m *Manager) CatalogFacets(ctx context.Context, query ListQuery) (store.Ses
 	if err != nil {
 		return store.SessionCatalogFacetResult{}, err
 	}
-	reader, ok := m.sessionCatalog.(store.SessionCatalogFacetReader)
+	reader, ok := m.catalogReadSource().(store.SessionCatalogFacetReader)
 	if !ok {
 		return store.SessionCatalogFacetResult{}, errors.New("session: metadata catalog facets are required")
 	}
 	activeQuery := withoutCatalogKind(normalized)
-	activeByID, activeIDs, activeMatches, err := m.activeBoardSessionCatalogRows(ctx, activeQuery)
+	activeByID, activeIDs, activeMatches, err := m.activeFacetRows(ctx, activeQuery, workingSignals != nil)
 	if err != nil {
 		return store.SessionCatalogFacetResult{}, err
 	}
@@ -42,7 +48,7 @@ func (m *Manager) CatalogFacets(ctx context.Context, query ListQuery) (store.Ses
 		}
 	}
 	durableQuery := sessionCatalogPageQuery(rows, nil, excludedIDs)
-	durableQuery.Overlay = &store.SessionCatalogOverlay{FacetIDs: activeIDs}
+	durableQuery.Overlay = &store.SessionCatalogOverlay{FacetIDs: activeIDs, WorkingSignals: workingSignals}
 	if normalized.Labels.Enabled() {
 		durableQuery.Overlay.LabelHidden = excludedIDs
 		matches := activeMatches
@@ -55,13 +61,27 @@ func (m *Manager) CatalogFacets(ctx context.Context, query ListQuery) (store.Ses
 		}
 		durableQuery.Overlay.LabelLive = labelLiveRows(rows, activeByID, matches)
 	}
-	durableQuery.RepositoryKeys, durableQuery.DefaultBranches = m.catalogRepositories(ctx, normalized)
+	if workingSignals == nil {
+		durableQuery.RepositoryKeys, durableQuery.DefaultBranches = m.catalogRepositories(ctx, normalized)
+	}
 	durable, err := reader.SessionCatalogFacets(ctx, durableQuery)
 	if err != nil {
 		return store.SessionCatalogFacetResult{}, fmt.Errorf("session: durable catalog facets: %w", err)
 	}
-	mergeActiveCatalogFacets(&durable, &normalized, activeByID, activeMatches)
+	mergeActiveCatalogFacets(&durable, &normalized, activeByID, activeMatches, workingSignals)
 	return durable, nil
+}
+
+func (m *Manager) activeFacetRows(
+	ctx context.Context, query ListQuery, summaryOnly bool,
+) (map[string]*Info, []string, []store.SessionInfo, error) {
+	if !summaryOnly {
+		return m.activeBoardSessionCatalogRows(ctx, query)
+	}
+	// Attention depends on live badges and visibility, independent of board decorations.
+	infos, excluded := m.activeCatalogSnapshots(ctx, query)
+	active, ids, matches := m.activeSessionCatalogRowsFromInfos(query, infos, excluded)
+	return active, ids, matches, nil
 }
 
 func mergeActiveCatalogFacets(
@@ -69,6 +89,7 @@ func mergeActiveCatalogFacets(
 	query *ListQuery,
 	activeByID map[string]*Info,
 	activeMatches []store.SessionInfo,
+	workingSignals store.SessionInstanceSignals,
 ) {
 	query.catalogMains = durable.OverlayMains
 	workspaces := make(map[string]store.SessionCatalogFacets, len(durable.ByWorkspace))
@@ -92,6 +113,9 @@ func mergeActiveCatalogFacets(
 		}
 		facets := workspaces[info.WorkspaceID]
 		badge, column := BadgeForInfo(info), string(info.BoardColumn)
+		if workingSignals != nil && workingOutsideSubagents(info, badge, workingSignals) {
+			durable.MarkWorkingProfile(info.ProfileID)
+		}
 		addSessionFacet(&facets, badge)
 		facets.Board.Add(column, 1)
 		addSessionFacet(&durable.Facets, badge)
@@ -140,6 +164,7 @@ func addSessionFacet(facets *store.SessionCatalogFacets, badge Badge) {
 }
 
 func normalizeCatalogFacetQuery(query ListQuery) (ListQuery, error) {
+	query.SkipDecorations = false
 	query.Search = ""
 	query.Badges = nil
 	query.Columns = nil

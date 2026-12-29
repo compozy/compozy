@@ -19,9 +19,12 @@ func (d *Daemon) bootReplyWatches(_ context.Context, state *bootState) error {
 		return errors.New("daemon: registry does not implement reply watch store")
 	}
 	state.replyWatchRecoveryGate = make(chan struct{})
-	service, err := session.NewReplyWatchService(
-		db, manager, session.WithReplyWatchRecoveryGate(state.replyWatchRecoveryGate),
-	)
+	opts := []session.ReplyWatchOption{session.WithReplyWatchRecoveryGate(state.replyWatchRecoveryGate)}
+	if workers := &state.runtimeWorkers; workers.computers != nil && workers.remote != nil {
+		client := &remoteReplyClient{registry: workers.computers, host: workers.remote}
+		opts = append(opts, session.WithReplyCollector(client, client))
+	}
+	service, err := session.NewReplyWatchService(db, manager, opts...)
 	if err != nil {
 		return err
 	}

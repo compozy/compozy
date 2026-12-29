@@ -1,12 +1,12 @@
 ---
 id: ET-workspace-access-prompt-outcomes
 area: ET
-title: Resolve a cross-workspace prompt, remember a read, and expire a session answer
+title: Approve or refuse one destination for a session
 persona: Bruno
 journey: J-cross-workspace-access
-expected: An approve-reads session hitting the native-tool boundary raises one pending permission; a read offers allow_once, allow_always, reject_once, and reject_session, and a write offers allow_once, allow_session, reject_once, and reject_session. Once answers apply to that call only; an operator allow_always on a read stores a revocable tool approval scoped to the agent, tool, and target workspace/profile that later sessions reuse without prompting; session answers apply to every seam for the rest of the session, and stopping the session clears them.
-entry_points: compozy__workspace_info; compozy__session_status; compozy__loop_executions; compozy tool approvals list; compozy tool approvals revoke; Settings → Tool approvals; compozy spawn --workspace; compozy session approve <session-id> --request-id <request-id> --decision <allow-once|allow-always|reject-once|reject-always>; POST /api/workspaces/:workspace_id/sessions/:session_id/approve; compozy logs --type workspace.access_granted; GET /api/logs; compozy__logs; compozy__observe_search; /docs/sessions/permissions#the-prompt-in-approve-reads
-qa_status: skipped
+expected: The source asks once for the destination and displayed action. Only eligible local reads offer permanent approval.
+entry_points: compozy__workspace_info; compozy__session_status; compozy__loop_executions; compozy tool approvals list; compozy tool approvals revoke; Settings → Tool approvals; compozy spawn --workspace; compozy session approve <session-id> --request-id <request-id> --decision <allow-once|allow-session|allow-always|reject-always>; POST /api/workspaces/:workspace_id/sessions/:session_id/approve; compozy logs --type workspace.access_granted; GET /api/logs; compozy__logs; compozy__observe_search; /docs/sessions/permissions#the-cross-workspace-prompt
+qa_status: untested
 bug_ids: BUG-20260730-tool-invoke-202-empty-success
 fix_status: fixed
 retest_status:
@@ -16,40 +16,27 @@ last_report: docs/qa/reports/2026-10-02-untested.md
 overlaps: ET-workspace-access-mode-matrix; ET-native-tool-approval-grants
 ---
 
-Start an `approve-reads` session in workspace A and call a native read tool naming workspace B.
-Confirm the prompt offers `allow_once`, `allow_always`, `reject_once`, and `reject_session`, labeled
-Allow once, Always allow, Reject once, and Reject for this session. Writes offer `allow_session`
-(Allow for this session) instead of `allow_always`.
+## Agent reach (2026-12-28)
 
-Answer `allow-once` and confirm the call proceeds and the next crossing prompts again. Answer
-`reject-once` and confirm the call is denied with the permission-mode hint while a later crossing
-still prompts.
+1. At Approve reads, request a change in B from A. Check the source question for agent, destination and action.
+2. Select Allow once. Verify one execution, no second approval for this action and a new question on the next crossing.
+3. Select Allow for this session. Repeat at B. Other risky actions can still require approval.
+4. Select Reject for another destination. Confirm all pending and later requests there fail. B remains available.
+5. Repeat with two concurrent calls to one new destination. Expect one destination question and separate approvals for additional actions.
+6. Let a question expire. Confirm neither call runs and the next crossing asks again.
+7. Restart the daemon. Confirm session decisions expire. Repeat with a new session after stop.
+8. Select Always allow for an eligible local read. Check the agent, tool and destination in Settings → Tool approvals.
+9. Repeat after restart, then revoke the approval. Expect a new question. Remote calls and writes never offer Always allow.
+10. Repeat through CLI and HTTP with the offered decisions. Compare the access audit with the actual calls.
+11. Select Allow once for an instance pause in another workspace. Verify the pause and repeat the call.
+12. Repeat with `session_messages` for one workspace and for `scope: "all"`. Check receipts and hidden senders.
+13. Confirm each repeat requires a new decision.
 
-Answer `allow-always` on the read and confirm a scoped record appears in tool approvals. Another
-session read with the same tool in workspace B and the same profile proceeds without a prompt,
-including after actor session rotation and daemon restart. Other tools, workspaces, profiles,
-agents, and writes remain outside that grant. Revoke it and confirm the next read prompts again.
-The grant does not admit task or spawn operations.
+No manual walk for this change. CI coverage: Verify `TestAllowOnceInstanceDispatch`, `TestAllowOnceMessageDispatch`, `TestDispatchPlaceIsolation`, `TestReachWaiters`, `TestCombinedReachApproval`, `TestWorkspaceAccessPromptBridgeSessionConsent` and Go integration `TestDaemonComputerAgentLevels`.
 
-For a write, answer `allow-always` and confirm it resolves to `allow_session`: later crossings by
-that session succeed without a prompt, including task and spawn seams where policy permits.
-This session answer creates no durable approval record and expires on stop or daemon restart.
+## Earlier coverage
 
-Answer `reject-always` and confirm it resolves to `reject_session` and denies every later crossing by
-that session at every seam.
-
-Leave one prompt unanswered past `[tools.policy] approval_timeout_seconds` and confirm the request
-denies and stores no session answer. Inspect `compozy logs`: the initial prompt-eligible policy miss
-is `workspace.access_denied`, while later evaluations admitted by `allow_session` are
-`workspace.access_granted`. Confirm target, seam, source, and mode remain attributable.
-
-Answer through both operator surfaces — `compozy session approve <session-id> --request-id
-<request-id> --decision <allow-once|allow-always|reject-once|reject-always>` and `POST
-/api/workspaces/:workspace_id/sessions/:session_id/approve` — and confirm the same four option ids
-and the same resulting behavior. Read the audit trail through all four reader surfaces (`compozy logs
---type`, `GET /api/logs`, `compozy__logs`, `compozy__observe_search`) and confirm they agree on the
-same decisions. Audit appends are best effort, so a decision missing from a degraded event store is a
-store finding, not proof the decision differed — verify against a healthy store.
+These records describe previous releases. Use the steps above for the current version.
 
 QA impact 2026-07-29: new behavior from the cross-workspace access program (ADR-007). Planning flag
 only; no QA replay ran in this documentation slice.

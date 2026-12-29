@@ -21,6 +21,9 @@ import {
   releaseSideDraftAttachments,
   replaceSideView,
   requestSideDraftOpen,
+  restoreSideDraft,
+  retrySideDraftOpen,
+  returnSideDraftQuestion,
   SESSION_SIDE_PANEL_INITIAL,
   type SessionSideDraft,
   type SessionSideDraftAttachment,
@@ -113,6 +116,12 @@ export const sessionWindowDrawerLogic = createStoreLogic({
       selected: null,
       side: openSideDraft(context.side, event.draftId, event.text),
     }),
+    /** A draft whose open failed after its window closed: shown unless a drawer is in use. */
+    sideDraftRestored: (context, event: { draft: SessionSideDraft }) =>
+      withSide(
+        context,
+        restoreSideDraft(context.side, event.draft, context.selected === null && !context.side.open)
+      ),
     sideDraftEdited: (
       context,
       event: { draftId: string } & Partial<Pick<SessionSideDraft, "text" | "agentName" | "runtime">>
@@ -144,14 +153,21 @@ export const sessionWindowDrawerLogic = createStoreLogic({
       withSide(context, releaseSideDraftAttachments(context.side, event.draftId, event.localIds)),
     sideDraftDiscarded: (context, event: { draftId: string; openIds: readonly string[] }) =>
       withSide(context, discardSideDraft(context.side, event.draftId, event.openIds)),
-    sideDraftRequested: (context, event: { draftId: string; opening: SessionSideDraftOpening }) =>
-      withSide(context, requestSideDraftOpen(context.side, event.draftId, event.opening)),
+    /** The draft's question and files leave the composer for the open request. */
+    sideDraftRequested: (
+      context,
+      event: { draftId: string } & Pick<SessionSideDraftOpening, "key" | "request">
+    ) => withSide(context, requestSideDraftOpen(context.side, event.draftId, event)),
+    sideDraftRetried: (context, event: { key: string }) =>
+      withSide(context, retrySideDraftOpen(context.side, event.key)),
     /** The side chat exists: its draft leaves and the panel shows the side chat. */
     sideDraftSettled: (context, event: { key: string; id: string }) =>
       withSide(context, settleSideDraftOpen(context.side, event.key, event.id)),
-    /** `error` keeps Retry; `null` is a refusal that created nothing: the draft is editable. */
-    sideDraftFailed: (context, event: { key: string; error: string | null }) =>
+    sideDraftFailed: (context, event: { key: string; error: string }) =>
       withSide(context, failSideDraftOpen(context.side, event.key, event.error)),
+    /** The sent question returns to the composer: refused by the daemon, or edited after a failure. */
+    sideDraftQuestionReturned: (context, event: { key: string }) =>
+      withSide(context, returnSideDraftQuestion(context.side, event.key)),
     /** A side chat closed, deleted or promoted here leaves the panel on the next one. */
     sideLeft: (context, event: { id: string; openIds: readonly string[] }) =>
       withSide(context, leaveSideChat(context.side, event.id, event.openIds)),

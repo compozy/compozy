@@ -65,6 +65,14 @@ type SessionInputRuntime struct {
 	ACPOptions      []SessionACPOptionSelection
 }
 
+// Value preserves the default selection when a prompt has no runtime override.
+func (r *SessionInputRuntime) Value() SessionInputRuntime {
+	if r == nil {
+		return SessionInputRuntime{}
+	}
+	return *r
+}
+
 // Normalize returns the canonical persisted runtime selection.
 func (r SessionInputRuntime) Normalize() SessionInputRuntime {
 	r.Provider = strings.TrimSpace(r.Provider)
@@ -108,10 +116,11 @@ type SessionInputHold struct {
 
 // SessionInputQueueEntry is one persisted busy-input item.
 type SessionInputQueueEntry struct {
-	HeldReason     string
-	HeldInstanceID string
-	Held           bool
-	PausedInstance *InstancePauseTrip
+	OriginSenderKey string `json:"-"`
+	HeldReason      string
+	HeldInstanceID  string
+	Held            bool
+	PausedInstance  *InstancePauseTrip
 	// SteerDeferredByBudget marks the transaction that converted a live reservation into after-turn delivery.
 	SteerDeferredByBudget bool `json:"-"`
 	Priority              int
@@ -231,6 +240,7 @@ type SessionInputQueueSummary struct {
 
 // SessionInputQueueInsert captures the atomic insert request for busy input.
 type SessionInputQueueInsert struct {
+	OriginSenderKey   string `json:"-"`
 	Priority          int
 	OwnerKind         string
 	SyntheticPrompt   *SessionInputSyntheticPrompt
@@ -289,11 +299,7 @@ func (r SessionInputQueueInsert) Normalize() SessionInputQueueInsert {
 	}
 	normalized.Text = NormalizeSessionInputText(normalized.Text, normalized.Origin)
 	// Each normalized insert owns its runtime, including the default selection.
-	if r.Runtime == nil {
-		normalized.Runtime = new(SessionInputRuntime)
-	} else {
-		normalized.Runtime = new(r.Runtime.Normalize())
-	}
+	normalized.Runtime = new(r.Runtime.Value().Normalize())
 	normalized.SkillInvocations = append([]commandpkg.Invocation(nil), normalized.SkillInvocations...)
 	normalized.MentionsJSON = NormalizeMentionsJSON(normalized.MentionsJSON)
 	normalized.BrowserAnnotationsJSON = NormalizeBrowserAnnotationsJSON(normalized.BrowserAnnotationsJSON)

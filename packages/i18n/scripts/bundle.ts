@@ -7,6 +7,12 @@ const domainPattern = /[/\\]packages[/\\]i18n[/\\]generated[/\\]([a-z0-9_]+)\.js
 const compilerPattern = /[/\\]@inlang[/\\](?:sdk|paraglide-js)[/\\]/;
 const shellRoute = /[/\\]web[/\\]src[/\\]routes[/\\]_app\.tsx(?:\?|$)/;
 const heavyModule = /[/\\]node_modules[/\\](?:@tiptap|@xterm|prosemirror(?:-[^/\\]+)?|marked)[/\\]/;
+/** The drawing of the map. Its skeleton and its notices have no art, so the shell can have them. */
+const mapModule =
+  /[/\\]web[/\\]src[/\\]systems[/\\]fleet[/\\](?:stage|layout|characters|offices|city|islands)[/\\]/;
+/** The drawings of the agent looks. The shell has only their data and a plain head. */
+const lookDrawing = /[/\\]packages[/\\]ui[/\\]src[/\\]agent-looks[/\\](?:library|bodies)[/\\]/;
+const mapStyle = /[/\\]web[/\\]src[/\\]systems[/\\]fleet[/\\](offices|city|islands)[/\\]/;
 const systemBarrel = /[/\\]web[/\\]src[/\\]systems[/\\][^/\\]+[/\\]index\.ts(?:\?|$)/;
 
 interface Chunk {
@@ -62,11 +68,20 @@ export function measureShell(
       }
     }
     if (!enforce) continue;
+    const styles = new Set(chunk.moduleIds.flatMap(id => mapStyle.exec(id)?.[1] ?? []));
+    if (styles.size > 1) {
+      throw new Error(
+        `Load each map style on its own. ${chunk.fileName} has ${[...styles].join(" and ")}.`
+      );
+    }
     for (const id of chunk.moduleIds) {
       if (id.replaceAll("\\", "/").match(/\/web\/src\/(?:.*\/)?mocks\//)) {
         throw new Error(`Remove the mock module ${id} from the production bundle.`);
       }
-      if (shell.has(chunk.fileName) && heavyModule.test(id)) {
+      if (
+        shell.has(chunk.fileName) &&
+        (heavyModule.test(id) || mapModule.test(id) || lookDrawing.test(id))
+      ) {
         throw new Error(
           `Load ${id} only when a feature needs it. The shell imports ${chunk.fileName}.`
         );
@@ -81,12 +96,19 @@ export function measureShell(
   return { startup, shell, metrics };
 }
 
+/** What one change can add to the first load. The two limits apply together. */
+const SHELL_GROWTH_BYTES = 40 * 1024;
+
 export function compareShellBudget(base: number, head: number) {
   if (![base, head].every(value => Number.isSafeInteger(value) && value > 0))
     throw new Error("Supply both shell gzip measurements in bytes.");
   if (head > base * 1.03)
     throw new Error(
       `Shell gzip size increased by more than 3%. Base ${base} bytes, head ${head} bytes.`
+    );
+  if (head - base > SHELL_GROWTH_BYTES)
+    throw new Error(
+      `Shell gzip size increased by more than 40 KB. Base ${base} bytes, head ${head} bytes.`
     );
 }
 

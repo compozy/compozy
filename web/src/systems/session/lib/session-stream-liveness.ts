@@ -9,6 +9,7 @@ import {
 } from "@/lib/computer-scope";
 import type { SessionState } from "../types";
 import { sessionKeys } from "./query-keys";
+import { sessionQueryEntry } from "./session-query-policy";
 
 /** Fallback cadence for a live session whose transcript stream is not on its live edge. */
 export const SESSION_LIVE_REFETCH_INTERVAL_MS = 5_000;
@@ -134,7 +135,7 @@ export function rescheduleSessionStreamBackedReads(
       keys.usage(workspaceId, sessionId),
       keys.usageTurns(workspaceId, sessionId),
     ].flatMap(queryKey => {
-      const query = cache.get(queryClient.defaultQueryOptions({ queryKey }).queryHash);
+      const query = sessionQueryEntry(queryClient, queryKey);
       return query ? [query] : [];
     }),
     ...cache.findAll({ queryKey: keys.byIdRoot(sessionId) }),

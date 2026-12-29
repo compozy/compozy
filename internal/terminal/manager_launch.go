@@ -85,15 +85,43 @@ func (m *Service) launchTerminal(
 // startTerminalProcess keeps open and exec launches on the same actor-bound priority policy.
 func (m *Service) startTerminalProcess(ctx context.Context, actor Actor, spec ProcSpec) (Proc, error) {
 	spec.Logger = m.logger
-	if actor.Kind == ActorKindAgent {
+	if actor.IsAgent() {
 		spec.Niceness = m.agentNiceness
 	}
 	proc, err := m.pty.Start(ctx, spec)
 	if err != nil {
 		return nil, err
 	}
-	if actor.Kind == ActorKindAgent {
+	if actor.IsAgent() {
 		subprocess.ApplyLaunchNiceness(m.logger, proc.ProcessGroupID(), m.agentNiceness)
 	}
 	return proc, nil
+}
+
+func (m *Service) registerExec(ctx context.Context, item *session, spec ProcSpec, delivery *credentialDelivery) error {
+	processRecord, err := m.processRegistration(ctx, item, spec)
+	if err != nil {
+		cleanupErr := cleanupUnregisteredProcess(ctx, item.proc)
+		item.cancel()
+		if item.vt != nil {
+			cleanupErr = errors.Join(cleanupErr, item.vt.Close())
+		}
+		if delivery != nil {
+			delivery.finish(ctx, m, "terminal_registration_failed")
+			delivery.filter.close()
+		}
+		return errors.Join(err, cleanupErr)
+	}
+	if delivery != nil {
+		if spec.CredentialStdin {
+			// Start consumes the grant. Keep the writer in the drain for a possible late error.
+			m.mu.Lock()
+			m.retainCredentialUseLocked()
+			m.mu.Unlock()
+			item.stdin = delivery
+		}
+		delivery.finish(ctx, m, "")
+	}
+	item.processRecord = processRecord
+	return nil
 }

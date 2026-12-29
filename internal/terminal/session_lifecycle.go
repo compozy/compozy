@@ -13,7 +13,14 @@ import (
 const outputDrainGrace = 200 * time.Millisecond
 
 func (s *session) waitProcess(outputDone <-chan struct{}) {
+	writer := s.startCredentialInput()
 	ptyExit, waitErr := s.proc.Wait(s.ctx)
+	if writer != nil {
+		if pipe, ok := s.proc.(credentialInputCloser); ok {
+			s.closeCredentialInput(pipe)
+		}
+		<-writer
+	}
 	select {
 	case <-outputDone:
 	case <-time.After(outputDrainGrace):

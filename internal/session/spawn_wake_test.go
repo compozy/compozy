@@ -494,16 +494,18 @@ func TestManagerDispatchSpawnWake(t *testing.T) {
 		}
 	})
 
-	// Invariant: child attention names native sign-in separately from a permission request.
+	// Invariant: child attention distinguishes sign-in, password requests and permissions.
 	// Owner: session spawn wake; canonical dispatch suite.
 	for _, tc := range []struct {
 		name     string
 		failure  *store.SessionFailure
 		recovery *store.SessionRuntimeRecovery
+		pending  int
 		want     string
 	}{
 		{name: "Should describe provider sign in recovery", recovery: &store.SessionRuntimeRecovery{Reason: store.SessionRuntimeRecoveryProviderAuth}, want: "Waiting for the provider sign-in."},
 		{name: "Should describe expired provider sign in", failure: &store.SessionFailure{Kind: store.FailureProviderAuth}, want: "Waiting for the provider sign-in."},
+		{name: "Should describe a password request", pending: 1, want: "Waiting for a decision on a password request."},
 		{name: "Should retain permission guidance for a pending permission", want: "Waiting for permission."},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -512,6 +514,7 @@ func TestManagerDispatchSpawnWake(t *testing.T) {
 			manager := spawnWakeTestManager(notifier, nil)
 			info := spawnWakeTestInfo(true)
 			info.Failure, info.RuntimeRecovery = tc.failure, tc.recovery
+			info.PendingCredentialCount = tc.pending
 			manager.dispatchSpawnWake(t.Context(), info, BadgeWaitingForAuth)
 			_, events := notifier.calls()
 			if len(events) != 1 || events[0].Detail != tc.want {
@@ -1364,12 +1367,11 @@ func TestAlwaysOnChildSettleWake(t *testing.T) {
 	})
 	t.Run("Should recover a shutdown-interrupted child when continuation is refused", func(t *testing.T) {
 		t.Parallel()
-		h, parent, notifier := newAlwaysOnWakeHarness(t)
+		h, parent, notifier := newAlwaysOnWakeHarness(t, func(h *harness, _ *Session) {
+			WithDaemonShutdownTurnGrace(daemonShutdownTurnTerminalGrace)(h.manager)
+		})
 		child := createAlwaysOnWakeChild(t, h, parent.ID)
-		source := make(chan acp.AgentEvent)
-		h.driver.promptHook = func(_ *fakeProcess, _ acp.PromptRequest) (<-chan acp.AgentEvent, error) {
-			return source, nil
-		}
+		h.driver.promptHook = restartPromptUntilProcessExit(t)
 		stream, err := h.manager.Prompt(t.Context(), child.ID, "unfinished assignment")
 		if err != nil {
 			t.Fatal(err)
@@ -1381,7 +1383,6 @@ func TestAlwaysOnChildSettleWake(t *testing.T) {
 		if err := h.manager.StopWithCause(t.Context(), child.ID, CauseShutdown, "restart"); err != nil {
 			t.Fatal(err)
 		}
-		close(source)
 		collectEvents(t, stream)
 		if err := h.manager.StopWithCause(t.Context(), parent.ID, CauseShutdown, "restart"); err != nil {
 			t.Fatal(err)
@@ -1800,6 +1801,22 @@ func TestManagerEarlyStopSupervision(t *testing.T) {
 		collectEvents(t, events)
 	}
 
+	t.Run("Should suppress the early-stop warning while a child awaits a password decision", func(t *testing.T) {
+		t.Parallel()
+		h, db, _, _, child := newEarlyStopHarness(t, "", true, nil)
+		if _, err := db.DB().ExecContext(t.Context(),
+			"UPDATE sessions SET pending_credential_count=1, attention_revision=attention_revision+1 WHERE id=?", child.ID,
+		); err != nil {
+			t.Fatal(err)
+		}
+		h.manager.PublishCredentialAttention(t.Context(), child.ID)
+		promptChild(t, h, child)
+		info := child.Info()
+		if info.EndedEarlyTurnID != "" || info.PendingCredentialCount != 1 {
+			t.Fatalf("ended early = %q, pending requests = %d", info.EndedEarlyTurnID, info.PendingCredentialCount)
+		}
+	})
+
 	// Invariant: advancing an open attention revision replaces the creator wake even with the same badge.
 	for _, kind := range []string{
 		store.PendingInteractionKindPermission, store.PendingInteractionKindClarify,
@@ -1898,8 +1915,10 @@ func TestManagerEarlyStopSupervision(t *testing.T) {
 
 	t.Run("Should exclude only the consumed batch while sent receipts are pending", func(t *testing.T) {
 		t.Parallel()
+		var receipts *queueSentFailureStore
 		failReceipts := func(db *globaldb.GlobalDB) store.SessionInputQueueStore {
-			return &queueSentFailureStore{GlobalDB: db}
+			receipts = &queueSentFailureStore{GlobalDB: db}
+			return receipts
 		}
 		h, db, notifier, parent, child := newEarlyStopHarness(t, "", true, nil, failReceipts)
 		origin, err := encodePromptOrigin(&acp.PromptOriginMeta{
@@ -1939,6 +1958,13 @@ func TestManagerEarlyStopSupervision(t *testing.T) {
 		}
 		if _, wakes := notifier.calls(); len(wakes) != 1 || !wakes[0].EndedEarly || len(managerPromptCalls(h)) != 1 {
 			t.Fatalf("expected one alarm for one turn, got %+v", wakes)
+		}
+		// A slow receipt of the head must not move the start of the turn for the follower.
+		waitForCondition(t, "receipt attempts of both entries", func() bool {
+			return receipts.attempts.Load() >= 2*queuedInputSentAttempts
+		})
+		if receipts.mixedSentAt.Load() {
+			t.Fatal("receipts of one batch carried different times")
 		}
 		ctx, now := t.Context(), h.manager.now()
 		steer, err := db.StageSessionSteer(ctx, store.SessionInputQueueInsert{

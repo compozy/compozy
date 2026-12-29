@@ -20,11 +20,14 @@ func CompatibilityShims() []Shim {
 	return append(publicShims(), savedStateShims()...)
 }
 
+func public(id, removal, replacement string, files ...string) Shim {
+	return Shim{ID: id, Regime: PublicShim, Files: files, Replacement: replacement, Removal: removal}
+}
+
 func publicShims() []Shim {
-	public := func(id, removal, replacement string, files ...string) Shim {
-		return Shim{ID: id, Regime: PublicShim, Files: files, Replacement: replacement, Removal: removal}
-	}
-	return []Shim{
+	earlier := []Shim{
+		public("push-relay-deadline", "v0.8.21", "Use a notification relay that accepts expires_at.",
+			"internal/mobilepush/relay.go"),
 		public(
 			"window-result-deprecations",
 			"v0.8.21",
@@ -38,10 +41,29 @@ func publicShims() []Shim {
 			"internal/cli/extension_authoring.go"),
 		public("extension-event-page", "v0.8.21", "Supply limit and offset to sessions/events.",
 			"internal/extension/host_api_sessions.go"),
+		public(
+			"cli-local-prompt-operator",
+			"v0.8.22",
+			"Use compozy session prompt --from-session auto in a managed session.",
+			"internal/cli/session_prompt_origin.go",
+		),
 		public("gateway-verbs", "v0.9.0", "Use compozy computer.",
 			"internal/cli/removed_verbs.go"),
 		public("config-home", "v0.9.0", "Set COMPOZY_HOME in the shell.",
 			"internal/cli/config_display.go"),
+		public("layout-shortcut-negotiation", "v0.9.0", "Read and write layout markers in window manager shortcuts.",
+			"internal/api/core/settings_window_manager_payload.go", "internal/api/core/settings.go",
+			"internal/api/core/settings_generic_handlers.go", "internal/api/core/settings_section_requests.go",
+			"internal/settings/models.go", "internal/settings/window_manager_request.go",
+			"internal/windowmanager/shortcut_binding.go",
+			"web/src/systems/os/index.ts",
+			"web/src/systems/os/adapters/window-manager-settings-api.ts",
+			"web/src/systems/os/lib/window-manager-settings-section.ts",
+			"web/src/systems/os/lib/window-manager-shortcut-overrides.ts",
+			"web/src/systems/settings/adapters/window-manager-layouts-api.ts",
+		),
+		public("project-declaration-consent", "v0.9.0", "Require approval before any project declaration takes effect.",
+			"internal/config/project_declarations.go"),
 		public("extension-env-template", "v0.9.0", "Declare credential variables in secret_env.",
 			"internal/extension/manifest_resolution.go"),
 		public("swarm-wake", "v0.9.0", "Submit the current wake text for new reservations.",
@@ -56,6 +78,12 @@ func publicShims() []Shim {
 			"extensions/swarm/captures.go",
 			"extensions/swarm/message_compatibility.go",
 		),
+	}
+	return append(earlier, publicShimsForV010()...)
+}
+
+func publicShimsForV010() []Shim {
+	return []Shim{
 		public("swarm-progress", "v0.10.0", "Use Overview or the member view.",
 			"extensions/swarm/panel_progress.go", "extensions/swarm/tools.go"),
 		public("extension-environment", "v0.10.0", "Bind required variables before enabling the extension.",
@@ -91,6 +119,13 @@ func savedStateShims() []Shim {
 	}
 
 	return []Shim{
+		saved(
+			"workspace-paths-mode",
+			"Resolve folder limits from the session row and the instance row separately.",
+			"internal/store/session_permission_intent.go",
+			"internal/store/meta.go",
+			"internal/store/session_catalog_owner.go",
+		),
 		saved("config-upgrade", "Translate released keys at load time.",
 			"internal/config/merge.go", "internal/config/merge_session.go", "internal/config/shell.go",
 			"internal/config/supervision_compatibility.go", "internal/config/persistence_marketplace.go",

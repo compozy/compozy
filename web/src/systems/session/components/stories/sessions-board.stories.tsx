@@ -240,6 +240,28 @@ const CARD_ACTIONS: SessionLifecycleActionHandlers = {
   onDelete: fn(),
 };
 
+export const AcknowledgeRequest: Story = {
+  tags: ["play-fn"],
+  args: {
+    board: sessionsBoardView({
+      needs_you: {
+        sessions: [{ ...SESSIONS_BOARD_SESSIONS.needs_you[0]!, attention_acknowledgeable: true }],
+        count: 1,
+        loading: false,
+      },
+    }),
+    actions: { ...CARD_ACTIONS, onMarkSeen: fn() },
+  },
+  play: async ({ canvasElement }) => {
+    const card = within(canvasElement).getByTestId("session-board-card-s2");
+    await userEvent.pointer({ keys: "[MouseRight]", target: card });
+    await expect(
+      await within(canvasElement.ownerDocument.body).findByRole("menuitem", {
+        name: "Mark as seen",
+      })
+    ).toBeVisible();
+  },
+};
 /** Each card carries the session list row's verbs behind a `…` revealed on hover or focus. */
 export const CardDotsMenu: Story = {
   tags: ["play-fn"],

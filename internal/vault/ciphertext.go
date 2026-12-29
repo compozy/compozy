@@ -24,6 +24,10 @@ type ciphertextIdentity struct {
 
 func newCiphertextIdentity(ref string, kind string) (ciphertextIdentity, error) {
 	normalizedRef := NormalizeRef(ref)
+	// Key migration verifies protected rows without opening the public ref grammar.
+	if IsCredentialTokenRecord(normalizedRef, kind) {
+		return ciphertextIdentity{ref: normalizedRef, kind: kind}, nil
+	}
 	if err := ValidateSecretRef(normalizedRef); err != nil {
 		return ciphertextIdentity{}, fmt.Errorf("vault: bind ciphertext identity: %w", err)
 	}

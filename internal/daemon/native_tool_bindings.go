@@ -10,6 +10,7 @@ func (n *daemonNativeTools) bindings() map[toolspkg.ToolID]nativeToolBinding {
 	bindings := make(map[toolspkg.ToolID]nativeToolBinding, 32)
 	addNativeToolBindings(bindings, n.agentInstanceBindings())
 	addNativeToolBindings(bindings, n.caseToolBindings())
+	addNativeToolBindings(bindings, n.credentialToolBindings())
 	addNativeToolBindings(bindings, n.agentSkillBindings())
 	addNativeToolBindings(bindings, n.subagentToolBindings())
 	addNativeToolBindings(bindings, n.agentMemoryToolBindings())

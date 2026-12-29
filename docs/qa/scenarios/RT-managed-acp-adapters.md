@@ -49,7 +49,14 @@ Use an isolated home and an isolated npm cache. Do not send a prompt and do not 
     Confirm that the next adapter process receives neither global value.
 13. Remove both project overrides. Set `globalconfig` in the user file and confirm that the selected file supplies the proxy.
     Set `npm_config_globalconfig` in the launch environment. Confirm that the new file takes priority.
+14. Configure a local setup wrapper with `--compozy-acp` and the exact built-in Codex command.
+    Have the wrapper select a test account, remove the marker and execute the remaining arguments.
+    Confirm that the adapter uses that account and that no npm process remains after installation.
+    On Unix, verify that only the adapter receives the project bin paths and npm file settings.
+    Repeat step 3 with the wrapper. Confirm that the wrapper receives the original `npx` command.
+15. Start concurrent sessions in one directory with a Node executable that counts `--version` calls.
+    Confirm one version probe for simultaneous cold starts. A second working directory must receive a separate probe.
 
-Owning checks: `TestCandidates`, `TestMatch`, `TestUpdates`, `TestNPMRegistryAnswers`,
+Owning checks: `TestNodeVersion`, `TestCandidates`, `TestMatch`, `TestUpdates`, `TestNPMRegistryAnswers`,
 `TestLaunchEnvironment`, `TestLocalLauncherManagedAdapter`, `TestProviderAdapterService`,
 `TestProviderAdapterCLI`. They use a fake npm. CI runs them. Nobody walked this scenario yet.

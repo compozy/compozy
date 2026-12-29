@@ -106,13 +106,7 @@ func (s *Store) Write(ctx context.Context, summaries []store.EventSummary, valid
 		if err := validate(ctx); err != nil {
 			return err
 		}
-		queries := sqlcgen.New(tx)
-		for _, summary := range summaries {
-			if err := insertWithinActivityLimit(ctx, tx, queries, summary); err != nil {
-				return err
-			}
-		}
-		return nil
+		return insertEventSummaries(ctx, tx, summaries)
 	})
 }
 

@@ -5,6 +5,8 @@ description: "Abra uma página do workspace, acompanhe o agente, assuma o contro
 
 Abra o **Navegador** pelo dock. Em **Todos os projetos**, a tela inicial e o Histórico incluem todos os projetos e o Usuário.
 A identificação de cada item indica a origem. Um endereço digitado nessa tela abre uma aba do Usuário (`@user`).
+Ao selecionar uma página, você a vê na mesma janela.
+Se o projeto ou o Usuário já tiver uma janela do Navegador, o CompozyOS seleciona essa janela.
 No desktop de um projeto, você vê apenas as abas, os servidores e o histórico desse projeto.
 
 ## Abra uma página
@@ -92,7 +94,20 @@ Se a página de origem já fechou, o Navegador seleciona uma aba vizinha.
 Em **Este computador**, uma página com alterações não salvas pode perguntar **Sair desta página?** quando você fecha a aba.
 Selecione **Ficar** para manter a aba ou **Sair** para fechá-la. As ações que fecham várias abas não perguntam.
 Se o DevTools estiver aberto nessa página, ele fecha primeiro.
-Se você fechar apenas a janela, as abas continuam abertas.
+
+Ao fechar a última janela do Navegador de um workspace, você também fecha suas abas não fixadas.
+O Navegador aguarda a resposta de cada página. Se a conexão falhar, as abas seguintes permanecem abertas.
+Se uma página pedir confirmação, selecione **Ficar** para manter essa aba e as seguintes abertas.
+Selecione **Sair** para continuar fechando as abas.
+Abrir outra janela do mesmo Navegador interrompe o fechamento automático das abas seguintes, mesmo que você feche essa janela logo depois.
+Se você abrir outra janela durante a confirmação, **Sair** fecha apenas a aba que pediu confirmação.
+Abas de sessões, de agentes, fixadas, com monitor ativo ou com solicitação de login continuam abertas.
+Se um popup depender da página que o abriu, o Navegador também mantém essa página aberta.
+Fechar a tela inicial de **Todos os projetos** mantém abertas as abas de cada projeto e do Usuário.
+Se o daemon for antigo ou a lista de abas falhar, todas as abas podem permanecer abertas.
+Uma página do desktop permanece aberta se o aplicativo não puder mostrar a confirmação.
+Se você sair do aplicativo durante o fechamento, as abas restantes podem ficar abertas.
+
 Fechar a aba encerra os monitores dela, mesmo durante um login ou uma ação do agente.
 Se a ação falhar, a aba volta à posição anterior. Selecione **Tentar de novo** abaixo da barra de endereço.
 
@@ -101,6 +116,12 @@ Se a ação falhar, a aba volta à posição anterior. Selecione **Tentar de nov
 Clique com o botão direito em uma aba e selecione **Reabrir aba fechada**.
 O Navegador recupera a última aba fechada que ainda pode reabrir.
 Você também pode pressionar Cmd+Shift+T no macOS ou Ctrl+Shift+T no Windows e no Linux.
+O atalho recupera a janela e a última aba que ela fechou e que ainda pode reabrir.
+Com um daemon antigo, o atalho pode recuperar apenas a janela depois que você fecha a última aba.
+Abra **Todas as abas** e selecione a página salva em **Fechadas recentemente**.
+Se a solicitação falhar, pressione o atalho de novo para recuperar a mesma aba.
+Se você selecionar outra aba durante a recuperação, o Navegador mantém sua seleção.
+O Navegador não salva abas privadas. A janela volta sem recuperar uma aba anterior no lugar da aba privada.
 Repita o atalho para recuperar abas anteriores.
 
 A aba mantém o ID, o grupo, a posição, o endereço, o zoom e a área de visualização.

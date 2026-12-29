@@ -1172,8 +1172,8 @@ func TestPerfCensusSamples(t *testing.T) {
 			[]string{testJSON, testJSON, testJSON, testJSON, testJSON},
 			",",
 		) + `]}]}]}`
-		samples, err := decode(input).perfSamples()
-		if err != nil || len(samples) != 5 || samples[0].Peer != 73 {
+		samples, err := decode(input).perfSamples(shellPerfBudget)
+		if err != nil || len(samples) != 5 || samples[0]["worstPeerConvergenceTaskMs"] != 73 {
 			t.Fatalf("samples=%+v err=%v", samples, err)
 		}
 		for _, tc := range []struct {
@@ -1190,7 +1190,7 @@ func TestPerfCensusSamples(t *testing.T) {
 			t.Run(tc.name, func(t *testing.T) {
 				if _, err := decode(
 					tc.input,
-				).perfSamples(); err == nil ||
+				).perfSamples(shellPerfBudget); err == nil ||
 					!strings.Contains(err.Error(), tc.wantError) {
 					t.Fatalf("expected %q, got %v", tc.wantError, err)
 				}
@@ -1201,37 +1201,71 @@ func TestPerfCensusSamples(t *testing.T) {
 
 func TestPerfCensusJudgment(t *testing.T) {
 	t.Parallel()
+	specOf := func(t *testing.T, budget perfCensusBudget, values []float64) playwrightCensusSpec {
+		t.Helper()
+		spec := playwrightCensusSpec{Title: budget.Title + " @perf"}
+		for _, value := range values {
+			measured := map[string]float64{}
+			for _, limit := range budget.Limits {
+				measured[limit.Field] = value
+			}
+			envelope, err := json.Marshal(measured)
+			if err != nil {
+				t.Fatal(err)
+			}
+			spec.Tests = append(spec.Tests, playwrightCensusTest{
+				ExpectedStatus: "passed",
+				Results: []playwrightCensusResult{
+					{
+						Status: "passed",
+						Attachments: []playwrightCensusAttachment{
+							{Name: budget.Attachment, Body: base64.StdEncoding.EncodeToString(envelope)},
+						},
+					},
+				},
+			})
+		}
+		return spec
+	}
+	inBudget := []float64{0, 50, 0, 73, 0}
 	for _, tc := range []struct {
-		name      string
-		values    []float64
-		wantError string
+		name       string
+		shell      []float64
+		worldMap   []float64
+		wantErrors []string
 	}{
-		{"Should tolerate an isolated spike while retaining the 50ms median budget", []float64{0, 50, 0, 73, 0}, ""},
-		{"Should fail a majority breach of the unchanged budget", []float64{0, 51, 51, 73, 0}, "median switch=51ms peer=51ms exceeds 50ms"},
+		{"Should tolerate an isolated spike while retaining the 50ms median budget", inBudget, inBudget, nil},
+		{
+			"Should fail a majority breach of the unchanged budget",
+			[]float64{0, 51, 51, 73, 0},
+			inBudget,
+			[]string{"E2E-023", "median switch=51ms exceeds 50ms, median peer=51ms exceeds 50ms"},
+		},
+		{
+			"Should judge the pan and the opening of the map by their own budgets",
+			inBudget,
+			[]float64{0, 2900, 3001, 3100, 0},
+			[]string{"PT-001", "median pan=2900ms exceeds 50ms"},
+		},
+		{
+			"Should report the two tests when both fail",
+			[]float64{60, 60, 60, 60, 60},
+			[]float64{3001, 3001, 3001, 3001, 3001},
+			[]string{"median switch=60ms", "median open=3001ms exceeds 3000ms"},
+		},
+		{"Should reject a report without the map samples", inBudget, nil, []string{"PT-001", "got 0 performance samples"}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			report := playwrightCensus{
 				Suites: []playwrightCensusSuite{
-					{Specs: []playwrightCensusSpec{{Title: "E2E-023: the 11-tab envelope @perf"}}},
-				},
-			}
-			for _, value := range tc.values {
-				envelope, err := json.Marshal(perfCensusEnvelope{Switch: value, Peer: value})
-				if err != nil {
-					t.Fatal(err)
-				}
-				report.Suites[0].Specs[0].Tests = append(report.Suites[0].Specs[0].Tests, playwrightCensusTest{
-					ExpectedStatus: "passed",
-					Results: []playwrightCensusResult{
-						{
-							Status: "passed",
-							Attachments: []playwrightCensusAttachment{
-								{Name: "perf-envelope", Body: base64.StdEncoding.EncodeToString(envelope)},
-							},
+					{
+						Specs: []playwrightCensusSpec{
+							specOf(t, shellPerfBudget, tc.shell),
+							specOf(t, mapPerfBudget, tc.worldMap),
 						},
 					},
-				})
+				},
 			}
 			data, err := json.Marshal(report)
 			if err != nil {
@@ -1242,11 +1276,13 @@ func TestPerfCensusJudgment(t *testing.T) {
 				t.Fatal(err)
 			}
 			err = TestPerfCensus(file)
-			if tc.wantError == "" && err != nil {
+			if len(tc.wantErrors) == 0 && err != nil {
 				t.Fatal(err)
 			}
-			if tc.wantError != "" && (err == nil || !strings.Contains(err.Error(), tc.wantError)) {
-				t.Fatalf("judgment=%v wantError=%q", err, tc.wantError)
+			for _, want := range tc.wantErrors {
+				if err == nil || !strings.Contains(err.Error(), want) {
+					t.Fatalf("judgment=%v want %q", err, want)
+				}
 			}
 		})
 	}

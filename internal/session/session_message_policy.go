@@ -103,10 +103,16 @@ func (m *Manager) SessionMessageOrigin(
 		return nil, err
 	}
 	origin := acp.PromptOriginMeta{
-		Kind: acp.PromptOriginKindSession, SessionID: sender, WorkspaceID: senderInfo.WorkspaceID,
-		AgentName: senderInfo.AgentName, TitleAtSend: senderInfo.Name, Hop: hop,
+		Kind:             acp.PromptOriginKindSession,
+		SessionID:        sender,
+		WorkspaceID:      senderInfo.WorkspaceID,
+		ProfileID:        senderInfo.ProfileID,
+		AgentName:        senderInfo.AgentName,
+		TitleAtSend:      senderInfo.Name,
+		Hop:              hop,
 		SenderTurnID:     senderInfo.ActiveTurnID,
-		NotifyOnComplete: req.NotifyOnComplete, InReplyTo: inReplyTo,
+		NotifyOnComplete: req.NotifyOnComplete,
+		InReplyTo:        inReplyTo,
 	}.Normalize()
 	if senderInfo.Liveness != nil && senderInfo.Liveness.Activity != nil && senderInfo.Liveness.Activity.TurnID != "" {
 		origin.SenderTurnID = senderInfo.Liveness.Activity.TurnID
@@ -132,7 +138,7 @@ func (m *Manager) CanReplyToSession(ctx context.Context, sender, target, message
 	return m.repliesToTargetMessage(ctx, info.WorkspaceID, sender, target, messageID)
 }
 
-// repliesToTargetMessage reports whether messageID was admitted into the sender from the target session.
+// repliesToTargetMessage checks delivery from the exact target, including queue replacements.
 func (m *Manager) repliesToTargetMessage(
 	ctx context.Context,
 	senderWorkspaceID, sender, target, messageID string,
@@ -141,15 +147,15 @@ func (m *Manager) repliesToTargetMessage(
 	if !ok {
 		return false, nil
 	}
-	admission, found, err := ledger.LookupSessionPromptAdmissionByMessageID(ctx, senderWorkspaceID, sender, messageID)
-	if err != nil || !found {
+	raw, err := ledger.DeliveredSessionMessageOrigin(ctx, senderWorkspaceID, sender, messageID, target)
+	if err != nil || len(raw) == 0 {
 		return false, err
 	}
-	origin, err := decodePromptOrigin(admission.Origin)
+	origin, err := decodePromptOrigin(raw)
 	if err != nil {
 		return false, err
 	}
-	return origin != nil && origin.SessionID == target, nil
+	return origin.IsSessionMessage() && originAddress(origin) == target, nil
 }
 
 func (m *Manager) messagingConfig() compozyconfig.SessionMessagingConfig {
@@ -180,6 +186,11 @@ func (m *Manager) messageOriginBaseHop(
 	hop := turn.hop
 	for turnSenderID, senderHop := range turn.senderHops {
 		if senderHop <= hop {
+			continue
+		}
+		// A remote sender cannot be a local subordinate, even if the session IDs match.
+		if strings.HasPrefix(turnSenderID, "cmp:") {
+			hop = max(hop, senderHop)
 			continue
 		}
 		var turnSenderInfo *Info
@@ -260,7 +271,7 @@ func (m *Manager) checkSessionMessageBudgetForTarget(
 	}
 	m.logger.WarnContext(
 		ctx, "session.message.rejected", "reason", "rate_limited",
-		"sender_session_id", sender, "target_session_id", target, "count", window.Count,
+		"target_session_id", target, "count", window.Count,
 	)
 	return &MessageRateLimitError{
 		TargetSessionID: target, Limit: cfg.RateLimitMessages, Window: cfg.RateLimitWindow, RetryAfter: retryAfter,

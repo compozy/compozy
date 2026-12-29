@@ -22,7 +22,6 @@ type SkillMeta struct {
 
 // Skill is the metadata-first in-memory representation of a parsed skill file.
 type Skill struct {
-	DefinitionSHA256       string `json:"-"`
 	Meta                   SkillMeta
 	Source                 SkillSource
 	Dir                    string

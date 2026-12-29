@@ -8,12 +8,15 @@ import (
 )
 
 var namedHookTypes = mergeNamedHookTypes(map[string]NamedType{
+	"CredentialPayload":             {Name: "CredentialPayload", Value: hooks.CredentialPayload{}},
+	"CredentialObservationPatch":    {Name: "CredentialObservationPatch", Value: hooks.CredentialObservationPatch{}},
 	"SubagentSettledPayload":        {Name: "SubagentSettledPayload", Value: hooks.SubagentSettledPayload{}},
 	"SubagentObservationPatch":      {Name: "SubagentObservationPatch", Value: hooks.SubagentObservationPatch{}},
 	sdkPayloadBaseValue:             {Name: sdkPayloadBaseValue, Value: hooks.PayloadBase{}},
 	sdkSessionContextValue:          {Name: sdkSessionContextValue, Value: hooks.SessionContext{}},
 	sdkTurnContextValue:             {Name: sdkTurnContextValue, Value: hooks.TurnContext{}},
 	sdkContextBlockValue:            {Name: sdkContextBlockValue, Value: hooks.ContextBlock{}},
+	sdkToolRemoteCallerValue:        {Name: sdkToolRemoteCallerValue, Value: hooks.ToolRemoteCaller{}},
 	sdkToolCallRefValue:             {Name: sdkToolCallRefValue, Value: hooks.ToolCallRef{}},
 	sdkToolLocationValue:            {Name: sdkToolLocationValue, Value: hooks.ToolLocation{}},
 	sdkPermissionOptionValue:        {Name: sdkPermissionOptionValue, Value: hooks.PermissionOption{}},

@@ -61,6 +61,7 @@ export function useSessionScreen(
   // The draft lives in this hook, so it stays while a request takes the place of the composer.
   const composer = useSessionComposer({ session: ref, store, view: session, computerName });
 
+  const worktreeId = summary?.worktree_id;
   const canFork = verbs.some(group => group.some(({ action }) => action === "fork"));
 
   const retry = useCallback(async () => {
@@ -69,8 +70,9 @@ export function useSessionScreen(
   }, [store]);
   // The rows of the transcript get this function. A new one draws all of them again.
   const forkAt = useCallback(
-    (messageId: string) => void fork({ computerId, workspaceId, sessionId }, { messageId }),
-    [computerId, fork, sessionId, workspaceId]
+    (messageId: string) =>
+      void fork({ computerId, workspaceId, sessionId }, { messageId, worktreeId }),
+    [computerId, fork, sessionId, workspaceId, worktreeId]
   );
 
   const renderTranscript: SessionScreenProps["renderTranscript"] = props =>

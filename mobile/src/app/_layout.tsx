@@ -12,6 +12,7 @@ import { createAppDataSource } from "@/data/app-data-source";
 import { DataSourceProvider } from "@/data/data-source-context";
 import { SessionProvider, useSession } from "@/features/auth/session-context";
 import { BillingProvider, usePaywallHold } from "@/features/billing/billing-context";
+import { CredentialsProvider } from "@/features/credentials/credentials-context";
 import { applySavedLanguage } from "@/features/language/language-device";
 import { AppLockProvider } from "@/features/lock/app-lock-provider";
 import { NeedsYouProvider } from "@/features/needs-you/needs-you-context";
@@ -92,11 +93,13 @@ function Shell() {
       <StatusBar style="auto" />
       <AppLockProvider active={signedIn} startLocked={signedIn && state.restored === true}>
         <NeedsYouProvider>
-          <RootStack state={state} appOpen={appOpen} />
-          {appOpen && <AppUpdateNotice />}
-          <NotificationCoordinator />
-          {appOpen && <DeliveredNotifications />}
-          {appOpen && <SessionNoticeHost />}
+          <CredentialsProvider>
+            <RootStack state={state} appOpen={appOpen} />
+            {appOpen && <AppUpdateNotice />}
+            <NotificationCoordinator />
+            {appOpen && <DeliveredNotifications />}
+            {appOpen && <SessionNoticeHost />}
+          </CredentialsProvider>
         </NeedsYouProvider>
       </AppLockProvider>
     </ThemeProvider>

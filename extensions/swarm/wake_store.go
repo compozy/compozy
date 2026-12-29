@@ -17,14 +17,14 @@ const (
 )
 
 type wake struct {
-	id, stopSeq                   int64
-	attempt, firstUnread          int
-	swarmID, target, sessionID    string
-	key, state, author, lastError string
-	origin                        string
-	resumed                       bool
-	refuseHumanStop               bool
-	operatorStopped               bool
+	id, stopSeq                    int64
+	restarts, attempt, firstUnread int
+	swarmID, target, sessionID     string
+	key, state, author, lastError  string
+	origin                         string
+	resumed                        bool
+	refuseHumanStop                bool
+	operatorStopped                bool
 }
 
 type wakeSettlement struct {
@@ -49,10 +49,14 @@ func reserveWake(
 	if source.role == roleOperator || source.selectedByOperator {
 		origin = extensionWakeOrigin
 	}
+	// A restart blocks the first attempt. The original invocation cannot reserve a sender for recovery.
 	var id int64
 	err := tx.QueryRowContext(ctx, `INSERT INTO outbox
 		(swarm_id, target_name, first_unread_seq, reason, origin, state, idempotency_key, refuse_human_stop, covered_seq)
-		SELECT ?, m.name, MIN(f.seq), ?, ?, ?, 'reserving:' || ? || ':' || m.name, ?, MAX(MIN(f.seq), ?)
+		SELECT ?, m.name, MIN(f.seq), ?,
+			CASE WHEN EXISTS (SELECT 1 FROM member_restarts r WHERE r.swarm_id=m.swarm_id
+				AND r.member_name=m.name AND r.state='running') THEN 'extension' ELSE ? END,
+			?, 'reserving:' || ? || ':' || m.name, ?, MAX(MIN(f.seq), ?)
 		FROM members m JOIN messages f ON f.swarm_id = m.swarm_id AND f.seq > m.read_seq AND f.author_name <> m.name
 		WHERE m.swarm_id = ? AND m.name = ? GROUP BY m.name RETURNING id`,
 		source.swarmID, reason, origin, state, source.swarmID,
@@ -71,13 +75,28 @@ func reserveWake(
 
 const wakeSelect = `SELECT o.id, o.swarm_id, o.target_name, COALESCE(m.session_id, ''),
 	o.idempotency_key, o.state, o.attempt, o.first_unread_seq, f.author_name, COALESCE(o.last_error, ''),
-	o.refuse_human_stop, m.operator_stopped, m.last_stop_seq, o.origin
+	o.refuse_human_stop, m.operator_stopped, m.last_stop_seq, o.origin, m.restarts
 	FROM outbox o JOIN members m ON m.swarm_id = o.swarm_id AND m.name = o.target_name
 	JOIN messages f ON f.swarm_id = o.swarm_id AND f.seq = o.first_unread_seq`
 
 func (w *wake) scan(scanner interface{ Scan(...any) error }) error {
-	return scanner.Scan(&w.id, &w.swarmID, &w.target, &w.sessionID, &w.key, &w.state, &w.attempt,
-		&w.firstUnread, &w.author, &w.lastError, &w.refuseHumanStop, &w.operatorStopped, &w.stopSeq, &w.origin)
+	return scanner.Scan(
+		&w.id,
+		&w.swarmID,
+		&w.target,
+		&w.sessionID,
+		&w.key,
+		&w.state,
+		&w.attempt,
+		&w.firstUnread,
+		&w.author,
+		&w.lastError,
+		&w.refuseHumanStop,
+		&w.operatorStopped,
+		&w.stopSeq,
+		&w.origin,
+		&w.restarts,
+	)
 }
 
 func loadWake(ctx context.Context, db *swarmStore, id int64) (wake, error) {
@@ -93,7 +112,9 @@ func claimWake(ctx context.Context, db *swarmStore, w *wake) (bool, error) {
 		WHERE id = ? AND state = ? AND attempt = ? AND idempotency_key = ?
 		AND EXISTS (SELECT 1 FROM swarms s WHERE s.id = outbox.swarm_id AND s.state = 'open')
 		AND EXISTS (SELECT 1 FROM members m WHERE m.swarm_id = outbox.swarm_id AND m.name = outbox.target_name
-			AND m.state = 'live' AND m.outstanding_wake_id = outbox.id)`,
+			AND m.state = 'live' AND m.outstanding_wake_id = outbox.id
+			AND NOT EXISTS (SELECT 1 FROM member_restarts r WHERE r.swarm_id = m.swarm_id
+				AND r.member_name = m.name AND r.state = 'running'))`,
 		w.origin,
 		w.id,
 		w.state,

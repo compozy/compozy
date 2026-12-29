@@ -346,6 +346,13 @@ func testBrowserTabLifetimes(t *testing.T) {
 			t.Fatalf("Close over local=%v: %+v", local, result)
 		}
 	}
+	for _, local := range []bool{true, false} {
+		var result browser.CloseResult
+		send(local, "DELETE", conditional+"&window_close=true", "", http.StatusOK, &result)
+		if result.Closed || result.Tab != nil || result.TabID != tab.TabID {
+			t.Fatalf("Window claimed a previous close over local=%v: %+v", local, result)
+		}
+	}
 	send(true, "GET", mine+"&cursor="+first.NextCursor, "", 200, &second)
 	if second.Catalog.Epoch != first.Catalog.Epoch || second.Catalog.Seq <= first.Catalog.Seq ||
 		second.Total != 1 || len(second.Tabs) != 1 || second.Tabs[0].TabID == tab.TabID || second.NextCursor != "" {
@@ -356,8 +363,13 @@ func testBrowserTabLifetimes(t *testing.T) {
 	if len(closed.Tabs) != 1 || closed.Tabs[0].TabID != tab.TabID || closed.Tabs[0].ClosedAt.IsZero() {
 		t.Fatalf("Closed list = %+v", closed)
 	}
+	var rejected browser.Error
+	send(false, "POST", fmt.Sprintf("%s/reopen?life=%d", path, tab.Life+2), "", http.StatusConflict, &rejected)
+	if rejected.Code != browser.ErrorCodeTabNotReopenable {
+		t.Fatalf("Unexpected result for a different tab lifetime: %+v", rejected)
+	}
 	var back browser.TabSnapshot
-	send(true, "POST", path+"/reopen", "{}", 200, &back)
+	send(true, "POST", fmt.Sprintf("%s/reopen?life=%d", path, tab.Life), "{}", 200, &back)
 	if back.TabID != tab.TabID || back.Life <= tab.Life || back.State != "dormant" {
 		t.Fatalf("Reopened tab = %+v", back)
 	}

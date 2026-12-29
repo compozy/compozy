@@ -78,6 +78,9 @@ export interface AttentionBellProps extends Omit<ComponentProps<"div">, "onSelec
   loopRequestsDisconnected?: boolean;
   loading: boolean;
   onSelect: (row: OsAttentionRow) => void;
+  /** Devices that wait for a confirmation, above the scripts. */
+  devices?: ReactNode;
+  deviceCount?: number;
   /** Scripts waiting for approval, grouped above Needs you; they never mark notifications read. */
   scripts?: ReactNode;
   scriptCount?: number;
@@ -98,6 +101,8 @@ export function AttentionBell({
   loopRequestsDisconnected = false,
   loading,
   onSelect,
+  devices,
+  deviceCount = 0,
   scripts,
   scriptCount = 0,
   scriptsUnavailable = false,
@@ -108,7 +113,8 @@ export function AttentionBell({
   const disconnected = sessionsDisconnected || loopRequestsDisconnected;
   const shown = sections.needsYou.length + sections.finished.length;
   const empty = shown === 0;
-  const quiet = empty && (page?.number ?? 1) === 1 && scriptCount === 0 && !scriptsUnavailable;
+  const waiting = deviceCount + scriptCount;
+  const quiet = empty && (page?.number ?? 1) === 1 && waiting === 0 && !scriptsUnavailable;
   const showClearAll = !empty && !loading && (clearable ?? hasBulkClearableNotifications(sections));
 
   return (
@@ -138,6 +144,7 @@ export function AttentionBell({
         scriptsUnavailable={scriptsUnavailable}
       />
       <div className="-mx-1 flex max-h-96 min-h-0 flex-col overflow-y-auto overscroll-contain">
+        {devices}
         {scripts}
         <BellSection
           label={m.shell_needs_you({}, { locale })}

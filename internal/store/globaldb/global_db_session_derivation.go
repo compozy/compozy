@@ -224,3 +224,22 @@ func sessionDerivationReceiptFromRow(row sqlcgen.SessionDerivation) (store.Sessi
 	}
 	return receipt, nil
 }
+
+// SessionDerivationOwner identifies the scope of a receipt after its source is gone.
+func (g *SessionRepo) SessionDerivationOwner(
+	ctx context.Context, sourceID, key string, kind store.LineageKind,
+) (string, string, error) {
+	if err := g.checkReady(ctx, "get session derivation owner"); err != nil {
+		return "", "", err
+	}
+	row, err := g.readQueries.GetSessionDerivationOwner(ctx, sqlcgen.GetSessionDerivationOwnerParams{
+		SourceSessionID: sourceID, IdempotencyKey: key, Kind: string(kind),
+	})
+	if errors.Is(err, sql.ErrNoRows) {
+		return "", "", store.ErrSessionNotFound
+	}
+	if err != nil {
+		return "", "", err
+	}
+	return row.WorkspaceID, row.ProfileID, nil
+}

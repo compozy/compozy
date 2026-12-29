@@ -34,6 +34,7 @@ func DefaultWithHome(homePaths HomePaths) Config {
 		Cases:            CasesConfig{Retention: 8760 * time.Hour},
 		ProviderUsage:    DefaultProviderUsageConfig(),
 		ProviderAdapters: DefaultProviderAdaptersConfig(),
+		Credentials:      CredentialsConfig{RequestTTL: "24h", MaxGrant: "8h"},
 		Vault:            VaultConfig{KeyProvider: VaultKeyProviderFile},
 		Daemon:           defaultDaemonConfig(homePaths),
 		Desktop:          DesktopConfig{CloseBehavior: "quit"},
@@ -108,6 +109,9 @@ func defaultObservabilityConfig() ObservabilityConfig {
 		MaxGlobalBytes:    1 << 30,
 		AgentProbeTimeout: DefaultObservabilityAgentProbeTimeout,
 		Transcripts:       defaultObservabilityTranscriptConfig(),
+		Pyroscope:         ObservabilityPyroscopeConfig{Port: 4040},
+		Slow:              ObservabilitySlowConfig{StatementThreshold: time.Second, RequestThreshold: time.Second},
+		Capture:           defaultCaptureConfig(),
 		OTel: ObservabilityOTelConfig{
 			Protocol:       OTelProtocolHTTPProtobuf,
 			Traces:         true,

@@ -190,6 +190,9 @@ func (s *Session) prepareStopWithIdleGuard(
 		s.applyStopCauseLocked(cause, detail)
 		s.pendingStopActor = actor
 		s.State = StateStopping
+		if s.agentStart.cancel != nil {
+			s.agentStart.cancel()
+		}
 		s.stopStartedAt = now
 		if !now.IsZero() {
 			s.UpdatedAt = now
@@ -256,6 +259,11 @@ func (s *Session) stopCauseDetail() (StopCause, string) {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 	return s.stopCause, s.stopDetail
+}
+
+func (s *Session) userStopRequested() bool {
+	cause, _ := s.stopCauseDetail()
+	return cause == CauseUserRequested
 }
 
 func (s *Session) stopWasRequested() bool {

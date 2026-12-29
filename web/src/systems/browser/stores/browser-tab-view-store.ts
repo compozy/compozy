@@ -3,7 +3,20 @@ import { createStore } from "@xstate/store";
 import { normalizeComputerId, onAccountScopeEvicted } from "@/lib/computer-scope";
 import type { BrowserHomeId, BrowserScope, BrowserTab } from "../types";
 
+export interface WindowClose {
+  stillClosed: () => boolean;
+  continued: (page: Promise<Pick<BrowserTab, "tab_id" | "life"> | null>) => void;
+}
+
+interface HeldWindowClose {
+  prompt: string;
+  windowClose: WindowClose;
+  remaining: readonly Pick<BrowserTab, "tab_id" | "life">[];
+}
+
 interface TabViewContext {
+  /** A native leave prompt can pause the close of the other pages in its window. */
+  heldCloses: Readonly<Record<string, HeldWindowClose>>;
   /**
    * The life in which the operator closed each tab here. A tab stays hidden in that life, also
    * while an older list still names it, and shows again when it reopens or the close fails.
@@ -39,10 +52,29 @@ function without<T>(record: Readonly<Record<string, T>>, keys: readonly string[]
 
 /** What this client did to tabs and has not read back from the daemon. Never persisted. */
 export const browserTabViewStore = createStore({
-  context: { closed: {}, unseen: {}, reopened: {}, failed: {}, failureViews: {} } as TabViewContext,
+  context: {
+    heldCloses: {},
+    closed: {},
+    unseen: {},
+    reopened: {},
+    failed: {},
+    failureViews: {},
+  } as TabViewContext,
   on: {
+    windowCloseHeld: (context, { key, close }: { key: string; close: HeldWindowClose }) => ({
+      ...context,
+      heldCloses: { ...context.heldCloses, [key]: close },
+    }),
+    windowCloseAnswered: (context, { key }: { key: string }) => ({
+      ...context,
+      heldCloses: without(context.heldCloses, [key]),
+    }),
     tabsClosed: (context, event: { tabs: readonly { key: string; life: number }[] }) => ({
       ...context,
+      heldCloses: without(
+        context.heldCloses,
+        event.tabs.map(tab => tab.key)
+      ),
       closed: {
         ...context.closed,
         ...Object.fromEntries(event.tabs.map(tab => [tab.key, tab.life])),
@@ -92,6 +124,7 @@ export const browserTabViewStore = createStore({
     },
     tabReopened: (context, event: { key: string; life: number }) => ({
       ...context,
+      heldCloses: without(context.heldCloses, [event.key]),
       reopened: { ...context.reopened, [event.key]: event.life },
     }),
     /** The page is on a stream of this client, or another window kept it. */
@@ -107,7 +140,14 @@ export const browserTabViewStore = createStore({
       context.unseen[event.key]
         ? { ...context, unseen: without(context.unseen, [event.key]) }
         : context,
-    scopeEvicted: context => ({ ...context, closed: {}, unseen: {}, reopened: {}, failed: {} }),
+    scopeEvicted: context => ({
+      ...context,
+      heldCloses: {},
+      closed: {},
+      unseen: {},
+      reopened: {},
+      failed: {},
+    }),
   },
 });
 

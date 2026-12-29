@@ -75,5 +75,8 @@
     "vault_anything_that_uses": "Tudo que usa ",
     "vault_stops_working": " deixará de funcionar.",
     "vault_cancel": "Cancelar",
-    "vault_delete_secret_9": "Excluir segredo"
+    "vault_delete_secret_9": "Excluir segredo",
+    "vault_tabs": "Partes do Cofre",
+    "vault_tab_secrets": "Segredos",
+    "vault_tab_1password": "1Password"
 }

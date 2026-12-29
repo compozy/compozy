@@ -1,0 +1,42 @@
+---
+title: "compozy workspace approvals"
+description: "Revisar declarações do projeto"
+---
+
+## compozy workspace approvals
+
+Revisar declarações do projeto
+
+### Opções
+
+```
+  -h, --help   ajuda para approvals
+```
+
+### Opções herdadas dos comandos superiores
+
+```
+      --computer string   Selecionar um computador pelo nome ou ID
+      --json              Gerar saída JSON
+  -o, --output string     Formato de saída: human, json, jsonl ou toon (padrão "human")
+      --profile string    Usar um perfil neste comando
+```
+
+## Formatos de saída
+
+Este comando mostra a ajuda e a lista de subcomandos. As flags herdadas `-o, --output` e `--json` não serializam a ajuda.
+
+| Formato | Saída                        |
+| ------- | ---------------------------- |
+| `human` | Ajuda e lista de subcomandos |
+| `json`  | Sem saída para a ajuda       |
+| `jsonl` | Sem saída para a ajuda       |
+| `toon`  | Sem saída para a ajuda       |
+
+## Subcomandos
+
+| Comando                                                                    | Descrição                                            |
+| -------------------------------------------------------------------------- | ---------------------------------------------------- |
+| [compozy workspace approvals allow](/docs/cli/workspace/approvals/allow)   | Permitir uma declaração do projeto                   |
+| [compozy workspace approvals list](/docs/cli/workspace/approvals/list)     | Listar declarações do projeto e estados de aprovação |
+| [compozy workspace approvals revoke](/docs/cli/workspace/approvals/revoke) | Revogar a aprovação de uma declaração do projeto     |

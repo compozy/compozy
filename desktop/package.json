@@ -21,6 +21,7 @@
         "lint": "bun ../packages/i18n/scripts/generate.ts --ensure && bunx oxfmt --check . && bunx oxlint --type-aware --deny-warnings .",
         "test": "vitest run",
         "test:e2e": "bun run build:e2e-update && playwright test --config playwright.config.ts --grep-invert @nightly",
+        "trace:content": "bun run build:e2e-update --baseline-only && COMPOZY_DESKTOP_CONTENT_TRACE=1 playwright test --config playwright.config.ts shell.spec.ts --grep E2E-011",
         "test:e2e:browser": "bun run build:e2e-update --baseline-only && playwright test --config playwright.config.ts browser.spec.ts",
         "test:e2e:nightly": "bun run build:e2e-update && playwright test --config playwright.config.ts --grep @nightly",
         "typecheck": "bun ../packages/i18n/scripts/generate.ts --ensure && tsrs --noEmit"
@@ -31,6 +32,7 @@
     },
     "devDependencies": {
         "@compozy/i18n": "workspace:*",
+        "@electron/osx-sign": "1.3.3",
         "@fontsource-variable/figtree": "5.3.1",
         "@fontsource-variable/geist-mono": "5.3.1",
         "@fontsource-variable/instrument-sans": "5.3.1",

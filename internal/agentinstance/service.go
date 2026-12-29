@@ -141,7 +141,12 @@ func (s *Service) deleteUnstarted(ctx context.Context, id string) error {
 // Pause persists the winning pause reason before applying its runtime effects.
 func (s *Service) Pause(ctx context.Context, id, reason string) (Instance, error) {
 	switch reason {
-	case pauseReasonManual, "fatigue", "unattended", pauseReasonDefinitionNotAlwaysOn, pauseReasonDefinitionMissing:
+	case pauseReasonAgent,
+		pauseReasonManual,
+		"fatigue",
+		"unattended",
+		pauseReasonDefinitionNotAlwaysOn,
+		pauseReasonDefinitionMissing:
 	default:
 		return Instance{}, errors.New("agentinstance: invalid pause reason")
 	}
@@ -160,13 +165,13 @@ func (s *Service) Resume(ctx context.Context, id string, actor workspaceaccess.A
 	if err := s.admission.ValidateResume(ctx, instance); err != nil {
 		return Instance{}, err
 	}
-	if instance.State == instanceStatePaused && !actor.Operator && OperatorOnlyResume(instance.PauseReason) {
+	if instance.State == instanceStatePaused && !humanOperator(actor) && OperatorOnlyResume(instance.PauseReason) {
 		return Instance{}, ErrForbidden
 	}
 	var resumed Instance
 	commit := func(ctx context.Context) error {
 		var err error
-		resumed, err = s.store.Resume(ctx, id, s.limit, actor.Operator)
+		resumed, err = s.store.Resume(ctx, id, s.limit, humanOperator(actor))
 		return err
 	}
 	err = s.commitActivation(ctx, id, commit)
@@ -200,7 +205,7 @@ func (s *Service) Unarchive(ctx context.Context, id string, actor workspaceacces
 	var restored Instance
 	err = s.commitActivation(ctx, id, func(ctx context.Context) error {
 		var err error
-		restored, err = s.store.Unarchive(ctx, id, s.limit, actor.Operator)
+		restored, err = s.store.Unarchive(ctx, id, s.limit, humanOperator(actor))
 		return err
 	})
 	if err != nil {
@@ -253,7 +258,7 @@ type AdoptRequest struct {
 }
 
 func (s *Service) Adopt(ctx context.Context, req AdoptRequest) (Instance, error) {
-	if !req.Actor.Operator {
+	if !humanOperator(req.Actor) {
 		return Instance{}, ErrForbidden
 	}
 	input, err := s.admission.ResolveAdopt(ctx, req)

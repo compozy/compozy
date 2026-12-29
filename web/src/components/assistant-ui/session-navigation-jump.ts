@@ -55,6 +55,8 @@ interface TrailJump {
 }
 
 interface NavigationLanding {
+  isCurrent: () => boolean;
+  loadDetails: (sequence: number, partIndex: number, callId: string) => Promise<void>;
   readIndex: () => SessionSequenceIndex;
   latest: RefObject<NavigationLiveState>;
   setJumpActive: Dispatch<SetStateAction<boolean>>;
@@ -100,7 +102,15 @@ export async function loadNavigationHistory(
  */
 export async function landNavigationSequence(
   sequence: number,
-  { readIndex, latest, setJumpActive, setReveal, setReleased }: NavigationLanding
+  {
+    readIndex,
+    latest,
+    setJumpActive,
+    setReveal,
+    setReleased,
+    isCurrent,
+    loadDetails,
+  }: NavigationLanding
 ): Promise<void> {
   setJumpActive(true);
   try {
@@ -127,20 +137,27 @@ export async function landNavigationSequence(
       throw new Error(
         m.web_chat_that_part_of_the_history_is_not_loaded({}, { locale: getLocale() })
       );
+    // A virtual row may not exist yet. Start the same query as the card before
+    // the landing so that its first measured frame contains the matched field.
+    if (source?.toolCallId && source.opensBody) {
+      await loadDetails(sequence, source.partIndex, source.toolCallId);
+      if (!isCurrent()) return;
+    }
     // Rows for a page that just landed, and the disclosures the reveal opens,
     // commit on the next frames; the landing loop keeps waiting for them too.
     await nextFrame();
     await nextFrame();
+    if (!isCurrent()) return;
     const { needles } = latest.current;
     const landed = await latest.current.scrollToMessage(
       landing,
       partIndex === null ? NAVIGATION_LANDING_OFFSET_PX : NAVIGATION_CONTENT_OFFSET_PX,
       row => locateFindTarget(row, partIndex, needles)
     );
-    if (!landed)
+    if (isCurrent() && !landed)
       throw new Error(m.web_chat_that_message_did_not_come_into_view({}, { locale: getLocale() }));
   } finally {
-    setJumpActive(false);
+    if (isCurrent()) setJumpActive(false);
   }
 }
 

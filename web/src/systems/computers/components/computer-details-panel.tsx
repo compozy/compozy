@@ -14,6 +14,7 @@ import {
 } from "@compozy/ui";
 
 import { useComputerDetailsPanel } from "../hooks/use-computer-details-panel";
+import { modelLine } from "../lib/model-line";
 import type {
   ComputerFixture,
   ComputerProviderAuthFixture,
@@ -106,6 +107,7 @@ export function ComputerDetailsPanel({
 
   if (!open) return null;
 
+  const model = modelLine(computer);
   const hasSignedOutProvider = computer.providers.some(item => item.status === "signed_out");
   const hasRouteMismatch = panel.routes.some(item => item.identityMismatch);
   const liveComputer: ComputerFixture = {
@@ -130,7 +132,7 @@ export function ComputerDetailsPanel({
           className="mt-0.5 shrink-0"
           iconKind={computer.iconKind}
           platform={computer.platform}
-          size="md"
+          size="lg"
           tone="muted"
         />
         <div className="flex min-w-0 flex-1 flex-col gap-1">
@@ -144,6 +146,7 @@ export function ComputerDetailsPanel({
             <ComputerStatusChip status={computer.status} />
           </div>
           <p className="wrap-anywhere text-meta text-muted-foreground">
+            {model ? `${model} · ` : null}
             {computer.version ? `CompozyOS ${computer.version}` : "CompozyOS"}
             {computer.routeInUse
               ? ` · ${computer.routeInUse.label}`

@@ -30,7 +30,11 @@ export function sessionScreenModel(session: OpenSessionView): SessionScreenModel
   return {
     state: {
       status: "ready",
-      outgoing,
+      outgoing: outgoing.map(prompt =>
+        prompt.missingWorktreeId && prompt.missingWorktreeId === summary?.worktree_id
+          ? { ...prompt, awaitingRepair: true }
+          : prompt
+      ),
       // A stopped session has no stream, and that is not a lost connection.
       connection: summary?.state === "stopped" ? "live" : stream.connection,
       loadingOlder,

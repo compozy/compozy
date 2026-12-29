@@ -46,7 +46,9 @@ import { SessionListGroupToggle } from "./session-list-group-toggle";
 import { SessionListThreadCatalog } from "./session-list-thread-catalog";
 import { SessionListThread, type SessionThreadRootLayout } from "./session-list-thread";
 
+import type { SessionRowSelection } from "../../hooks/use-session-selection";
 export interface SessionListPinnedProps {
+  selection?: SessionRowSelection;
   view: SessionListViewModel;
   /** Optional combined multi-computer Pinned read (`Q8`, `R10`). */
   pinnedOverride?: MultiComputerPinnedRead;
@@ -168,6 +170,7 @@ export function SessionListPinnedRows({
   view,
   pinned,
   collapsedThreads,
+  selection,
   subagentThreads,
   currentSessionId,
   onThreadBranchChange,
@@ -223,6 +226,7 @@ export function SessionListPinnedRows({
               const rowKey = sessionRowKey({ computerId, sessionId: thread.session.id });
               return (
                 <SessionListThread
+                  selection={selection}
                   key={rowKey}
                   session={thread.session}
                   childSessions={thread.childSessions}

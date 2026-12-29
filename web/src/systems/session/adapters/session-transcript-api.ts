@@ -1,4 +1,5 @@
 import { sessionStreamQuery, type SessionStreamCursor } from "@compozy/client-core";
+import * as cards from "@compozy/i18n/messages/transcript_cards";
 import { getLocale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/session_api";
 import {
@@ -21,12 +22,14 @@ export function buildSessionStreamUrl(
   workspaceId: string,
   id: string,
   cursor: SessionStreamCursor = {},
-  computerId?: ComputerId
+  computerId?: ComputerId,
+  mode: { tool_details?: "reference" } = {}
 ): string {
   const path = `/api/workspaces/${encodeURIComponent(workspaceId)}/sessions/${encodeURIComponent(id)}/stream`;
   const params = new URLSearchParams({
     tool_images: TOOL_IMAGES,
     parts_patch: "true",
+    ...mode,
     ...sessionStreamQuery(cursor),
   });
   return computerApiPath(computerId, `${path}?${params.toString()}`);
@@ -80,7 +83,7 @@ export async function fetchSessionTranscript(
 export async function fetchSessionInheritedTranscript(
   workspaceId: string,
   id: string,
-  query: SessionTranscriptQuery = {},
+  query: Omit<SessionTranscriptQuery, "tool_details"> = {},
   signal?: AbortSignal,
   computerId?: ComputerId
 ): Promise<NormalizedSessionTranscriptResponse> {
@@ -88,7 +91,7 @@ export async function fetchSessionInheritedTranscript(
     { id },
     { locale: getLocale() }
   );
-  const pageQuery: SessionTranscriptQuery = { ...query, tool_images: TOOL_IMAGES };
+  const pageQuery = { ...query, tool_images: TOOL_IMAGES } as const;
   const { data, error, response } =
     workspaceId === ""
       ? await apiClientFor(computerId).GET("/api/sessions/{session_id}/transcript/inherited", {
@@ -111,4 +114,40 @@ export async function fetchSessionInheritedTranscript(
 
   const payload = requireResponseData(data, response, fallback);
   return { ...payload, entries: await normalizeTranscriptEntries(payload.entries) };
+}
+
+/** An entry and a tool call together identify one result. A call ID can occur in several entries. */
+export async function fetchSessionToolDetail(
+  workspaceId: string,
+  sessionId: string,
+  entryId: string,
+  toolCallId: string,
+  profile: string,
+  signal: AbortSignal,
+  computerId: ComputerId
+) {
+  const client = apiClientFor(computerId);
+  const path = { session_id: sessionId, tool_call_id: toolCallId };
+  const query = {
+    entry_id: entryId,
+    tool_images: TOOL_IMAGES,
+    ...(profile ? { profile } : workspaceId === "" ? { all_profiles: true } : {}),
+  } as const;
+  const fallback = cards.transcript_cards_couldnt_load_tool_details({}, { locale: getLocale() });
+  const { data, error, response } =
+    workspaceId === ""
+      ? await client.GET("/api/sessions/{session_id}/transcript/tools/{tool_call_id}", {
+          params: { path, query },
+          signal,
+        })
+      : await client.GET(
+          "/api/workspaces/{workspace_id}/sessions/{session_id}/transcript/tools/{tool_call_id}",
+          {
+            params: { path: { ...path, workspace_id: sessionWorkspacePath(workspaceId) }, query },
+            signal,
+          }
+        );
+  if (apiRequestFailed(response, error))
+    throwSessionRequestError(response, error, fallback, sessionId);
+  return requireResponseData(data, response, fallback);
 }

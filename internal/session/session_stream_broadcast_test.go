@@ -538,6 +538,54 @@ func TestSessionCatalogBroadcaster(t *testing.T) {
 		}
 	})
 
+	t.Run("Should replay the last catalog window in sequence order after multiple wraps", func(t *testing.T) {
+		t.Parallel()
+		b := newSessionCatalogBroadcaster()
+		const total = 3*sessionCatalogReplayLimit + 5
+		for i := range total {
+			event := CatalogEvent{
+				Name:        CatalogEventNameChanged,
+				Kind:        CatalogEventUpserted,
+				SessionID:   "row",
+				ProfileID:   store.DefaultProfileID,
+				WorkspaceID: "here",
+			}
+			if i%2 == 0 {
+				event.WorkspaceID = "other"
+			}
+			b.publish(event)
+			event.Name = CatalogEventNameAttention
+			b.publish(event)
+		}
+		for _, after := range []int64{0, 2*total - 12} {
+			replay, cancel, err := b.subscribe(
+				t.Context(),
+				CatalogScope{
+					ReadScope:   store.ReadScope{AllProfiles: true},
+					WorkspaceID: "here",
+					Replay:      true,
+					ReplayAfter: after,
+				},
+			)
+			if err != nil {
+				t.Fatal(err)
+			}
+			cancel()
+			for i := total - sessionCatalogReplayLimit; i < total; i++ {
+				sequence := int64(2*i + 1)
+				if i%2 == 0 || sequence <= after {
+					continue
+				}
+				if got, ok := <-replay; !ok || got.Sequence != sequence || got.WorkspaceID != "here" ||
+					got.Name != CatalogEventNameChanged {
+					t.Fatalf("replay = %+v, want sequence %d", got, sequence)
+				}
+			}
+			if extra, ok := <-replay; ok {
+				t.Fatalf("unexpected replay = %+v", extra)
+			}
+		}
+	})
 	t.Run("Should keep attention edges live-only while recovering operator notices on replay", func(t *testing.T) {
 		t.Parallel()
 		h := newHarness(t)

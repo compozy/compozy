@@ -407,6 +407,26 @@ func TestArchiveStoppedSessionTree(t *testing.T) {
 
 	// Invariant: the archive transaction re-checks every rule, so a thread that
 	// changed after the candidate read is refused whole.
+	t.Run("Should keep a stopped thread with a pending password request", func(t *testing.T) {
+		t.Parallel()
+		ctx := t.Context()
+		db, workspace, parent, now := subagentFixture(t)
+		registerSubagentSession(t, db, workspace, "child", parent, "worker", now)
+		execArchiveStoppedFixture(ctx, t, db,
+			`UPDATE sessions SET stop_reason='agent_crashed', pending_credential_count=1 WHERE id='child'`)
+		members, err := db.ListArchiveStoppedMembers(ctx, store.ArchiveStoppedQuery{
+			ProfileID: store.DefaultProfileID, WorkspaceID: workspace,
+		})
+		if err != nil || store.ArchiveStoppedThreadBlock(members) != store.ArchiveStoppedBlockWaitingOnYou {
+			t.Fatalf("candidate read = %v, %v, want waiting_on_you", members, err)
+		}
+		_, err = db.ArchiveStoppedSessionTree(ctx, workspace, parent)
+		ineligible, ok := errors.AsType[*store.ArchiveStoppedIneligibleError](err)
+		if !ok || ineligible.Block != store.ArchiveStoppedBlockWaitingOnYou {
+			t.Fatalf("ArchiveStoppedSessionTree() error = %v, want waiting_on_you", err)
+		}
+	})
+
 	t.Run("Should refuse a thread that gained queued input after the read", func(t *testing.T) {
 		t.Parallel()
 		ctx := t.Context()

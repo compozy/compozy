@@ -115,6 +115,9 @@ func scopeWorkspaceHookDecls(
 		}
 		cloned := decl.Clone()
 		if resolved != nil {
+			if key := cloned.PlacementConsentKey(); key != "" {
+				cloned.ProjectConsentKey = projectHookKey(resolved.ID, key)
+			}
 			if strings.TrimSpace(cloned.WorkingDir) == "" {
 				cloned.WorkingDir = strings.TrimSpace(resolved.RootDir)
 			}

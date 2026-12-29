@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/compozy/compozy/internal/agentinstance"
+	"github.com/compozy/compozy/internal/credential"
 	"github.com/compozy/compozy/internal/listcursor"
 	"github.com/compozy/compozy/internal/session"
 	"github.com/compozy/compozy/internal/store"
@@ -785,6 +786,56 @@ func TestPageSessionsVisibilityExclusion(t *testing.T) {
 		}
 	})
 
+	t.Run("Should keep actionable stopped sessions without board joins in attention summaries", func(t *testing.T) {
+		t.Parallel()
+		ctx := t.Context()
+		db := openTestGlobalDB(t)
+		ws := registerWorkspaceForGlobalTests(t, db, "attention", t.TempDir())
+		at := time.Date(2026, 12, 1, 12, 0, 0, 0, time.UTC)
+		for _, id := range []string{"permission", "credential", "clarify", "returned", "failed", "main", "quiet", "parked"} {
+			info := sessionInfoForWorkspaceStateIndexTest(id, ws, globalDBSessionStateStopped, at)
+			if err := db.RegisterSession(ctx, &info); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if _, err := db.db.ExecContext(ctx, `UPDATE sessions SET
+ pending_permission_count = (id = 'permission'), pending_credential_count = (id = 'credential'),
+ pending_clarify_count = (id IN ('clarify', 'parked')), parked_at = CASE WHEN id = 'parked' THEN updated_at END,
+ later_returned_at = CASE WHEN id = 'returned' THEN updated_at END,
+ failure_kind = CASE WHEN id = 'failed' THEN ? END, instance_id = CASE WHEN id = 'main' THEN 'inst' END`,
+			string(store.FailureProcess)); err != nil {
+			t.Fatal(err)
+		}
+		query := store.SessionCatalogPageQuery{
+			ReadScope: store.ReadScope{ProfileID: store.DefaultProfileID}, WorkspaceID: ws,
+			Archive: store.SessionArchiveExclude, Later: store.SessionLaterExclude, Sort: sessionCatalogSortRecent,
+			RepositoryKeys: map[string]string{ws: "example.com/a/b"}, Limit: 1,
+		}
+		full, err := db.SessionCatalogFacets(ctx, query)
+		if err != nil || full.Facets.NeedsYou != 5 || full.Facets.Board.Total() != 7 || full.Later != 1 {
+			t.Fatalf("catalog facets = %+v, %v", full, err)
+		}
+		query.Overlay = &store.SessionCatalogOverlay{WorkingSignals: store.SessionInstanceSignals{"main": {
+			InstanceID: "inst", ProfileID: store.DefaultProfileID, WorkspaceID: ws,
+			AgentName: "coder", Column: store.SessionBoardWorking,
+		}}}
+		summary, err := db.SessionCatalogFacets(ctx, query)
+		if err != nil || summary.Facets.NeedsYou != full.Facets.NeedsYou ||
+			summary.Facets.Finished != full.Facets.Finished || !summary.WorkingProfiles[store.DefaultProfileID] {
+			t.Fatalf("attention facets = %+v, %v", summary, err)
+		}
+		selection, args, err := sessionBadgeFacetSelection(query, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		plan := explainQueryPlan(t, db.db, selection+" GROUP BY workspace_id,profile_id,4,5", args...)
+		for _, table := range []string{"board_worktree", "board_status", "board_pr", "session_input_queue", "session_work_links"} {
+			if strings.Contains(plan, table) {
+				t.Fatalf("attention plan reads %s: %s", table, plan)
+			}
+		}
+	})
+
 	t.Run("Should count all scoped terminal approvals without excluding live durable records", func(t *testing.T) {
 		t.Parallel()
 		ctx := testutil.Context(t)
@@ -866,6 +917,15 @@ func TestPageSessionsVisibilityExclusion(t *testing.T) {
 			WorkspaceID: workspace, ProfileID: store.DefaultProfileID, Count: 110,
 		}) {
 			t.Fatalf("scoped terminal approval groups = %#v", facets.TerminalApprovals)
+		}
+		summaryQuery := query
+		summaryQuery.Overlay = &store.SessionCatalogOverlay{
+			FacetIDs: query.Overlay.FacetIDs, WorkingSignals: store.SessionInstanceSignals{},
+		}
+		summary, err := db.SessionCatalogFacets(ctx, summaryQuery)
+		if err != nil || !slices.Equal(summary.TerminalApprovals, facets.TerminalApprovals) ||
+			summary.Facets.NeedsYou != facets.Facets.NeedsYou || summary.Facets.Finished != facets.Facets.Finished {
+			t.Fatalf("attention counts = %+v, %v, want full catalog counts %+v", summary, err, facets)
 		}
 		query.ExcludeIDs = []string{"terminal-count-000"}
 		facets, err = db.SessionCatalogFacets(ctx, query)
@@ -6087,6 +6147,303 @@ func TestSessionAttentionReplay(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
+	for _, tc := range []struct {
+		name    string
+		offline time.Duration
+		renew   bool
+	}{
+		{"Should drop an unacknowledged reminder after a long outage", 26 * time.Hour, false},
+		{"Should drop a renewed reminder after its original window", 23*time.Hour + time.Second, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			db, workspace, sessionID, created := subagentFixture(t)
+			ctx := t.Context()
+			q := sqlcgen.New(db.db)
+			const id = "crq_offline"
+			if err := q.AddCredentialRequest(ctx, sqlcgen.AddCredentialRequestParams{
+				RequestID: id, ProfileID: store.DefaultProfileID, WorkspaceID: workspace, SessionID: sessionID,
+				Subject: []byte("{}"), OfferedSeconds: "[]", FieldsJson: "[]", UseDigest: id,
+				CreatedAt: created.Unix(), ExpiresAt: created.Add(72 * time.Hour).Unix(),
+			}); err != nil {
+				t.Fatal(err)
+			}
+			read := func(at time.Time) store.CredentialPush {
+				t.Helper()
+				rows, err := db.CredentialPushes(ctx, store.CredentialPushWindow{
+					Now: at, Since: at.Add(-10 * time.Minute),
+					FirstCutoff: at.Add(-30 * time.Minute), RetryCutoff: at.Add(-10 * time.Minute),
+				})
+				if err != nil || len(rows) != 1 || rows[0].RequestID != id || !rows[0].DecidedAt.IsZero() {
+					t.Fatalf("expected one open request at %v, got %v, %v", at, rows, err)
+				}
+				return rows[0]
+			}
+			due := created.Add(30 * time.Minute)
+			if row := read(due); !row.ReminderAt.Equal(due) {
+				t.Fatal("missing first reminder")
+			}
+			if tc.renew {
+				last := due.Add(23 * time.Hour)
+				if row := read(last); !row.ReminderAt.Equal(last) {
+					t.Fatal("retry window ended too soon")
+				}
+			}
+			at := due.Add(tc.offline)
+			if row := read(at); !row.ReminderAt.IsZero() || row.AwaitingReminder {
+				t.Fatalf("unexpected reminder at %v", at)
+			}
+			row, err := q.CredentialRequestByID(ctx, id)
+			if err != nil || row.Status != credential.RequestPending || row.ReminderState != "dropped" {
+				t.Fatalf("request = %s, reminder = %s, error = %v", row.Status, row.ReminderState, err)
+			}
+		})
+	}
+	t.Run(
+		"Should renew only due credential reminders and preserve settlement during a late acknowledgement",
+		func(t *testing.T) {
+			t.Parallel()
+			db, workspace, sessionID, created := subagentFixture(t)
+			ctx := t.Context()
+			q := sqlcgen.New(db.db)
+			read := func(at time.Time, wantWrites int64) []store.CredentialPush {
+				t.Helper()
+				account := store.NewTurnWriteAccount()
+				readCtx := store.WithWriteAttribution(ctx, store.WriteAttribution{Turn: account})
+				rows, err := db.CredentialPushes(readCtx, store.CredentialPushWindow{
+					Now:         at,
+					Since:       at.Add(-10 * time.Minute),
+					FirstCutoff: at.Add(-30 * time.Minute),
+					RetryCutoff: at.Add(-10 * time.Minute),
+				})
+				writes, _ := account.Close()
+				if err != nil {
+					t.Fatal(err)
+				}
+				if writes != wantWrites {
+					t.Fatalf("writes at %v = %d, want %d", at, writes, wantWrites)
+				}
+				return rows
+			}
+			if rows := read(created, 0); len(rows) != 0 {
+				t.Fatalf("empty window = %+v", rows)
+			}
+			for i, id := range []string{"crq_one", "crq_two"} {
+				err := q.AddCredentialRequest(ctx, sqlcgen.AddCredentialRequestParams{
+					RequestID: id, ProfileID: store.DefaultProfileID, WorkspaceID: workspace, SessionID: sessionID,
+					Subject: []byte("{}"), OfferedSeconds: "[]", FieldsJson: "[]", UseDigest: id,
+					CreatedAt: created.Unix() + int64(i), ExpiresAt: created.Add(time.Hour).Unix(),
+				})
+				if err != nil {
+					t.Fatal(err)
+				}
+			}
+			due := created.Add(30 * time.Minute)
+			if rows := read(due.Add(-time.Second), 0); len(rows) != 2 || !rows[0].AwaitingReminder {
+				t.Fatalf("early reminders = %+v", rows)
+			}
+			rows := read(due, 1)
+			if len(rows) != 2 || rows[0].AwaitingReminder || !rows[0].ReminderAt.Equal(due) ||
+				rows[0].AgentName != "coder" ||
+				!rows[1].AwaitingReminder {
+				t.Fatalf("due reminders = %+v", rows)
+			}
+			second := due.Add(time.Second)
+			rows = read(second, 1)
+			if len(rows) != 2 || rows[1].AwaitingReminder || !rows[1].ReminderAt.Equal(second) {
+				t.Fatalf("second reminder = %+v", rows)
+			}
+			rows = read(due.Add(9*time.Minute), 0)
+			if len(rows) != 2 || rows[0].AwaitingReminder || !rows[0].ReminderAt.Equal(due) {
+				t.Fatalf("unchanged reminders = %+v", rows)
+			}
+			if err := db.CompleteCredentialReminder(ctx, "crq_one", due.Add(9*time.Minute)); err != nil {
+				t.Fatal(err)
+			}
+			renewed := second.Add(10 * time.Minute)
+			rows = read(renewed, 1)
+			if len(rows) != 2 || rows[0].RequestID != "crq_one" || rows[0].AwaitingReminder ||
+				!rows[0].ReminderAt.IsZero() || rows[1].RequestID != "crq_two" || !rows[1].ReminderAt.Equal(renewed) {
+				t.Fatalf("renewed reminders = %+v", rows)
+			}
+			if _, err := q.SettleCredentialRequest(ctx, sqlcgen.SettleCredentialRequestParams{
+				Now: sql.NullInt64{
+					Int64: renewed.Unix(),
+					Valid: true,
+				},
+				ID:     "crq_two",
+				Wanted: credential.RequestDenied,
+				Actor:  credential.ActorOperator,
+			}); err != nil {
+				t.Fatal(err)
+			}
+			if err := db.CompleteCredentialReminder(ctx, "crq_two", renewed); err != nil {
+				t.Fatal(err)
+			}
+			rows = read(renewed, 0)
+			if len(rows) != 2 || !rows[0].ReminderAt.IsZero() || !rows[1].ReminderAt.IsZero() ||
+				!rows[1].DecidedAt.Equal(renewed) {
+				t.Fatalf("settled reminders = %+v", rows)
+			}
+			for id, want := range map[string]string{"crq_one": "sent", "crq_two": "dropped"} {
+				row, err := q.CredentialRequestByID(ctx, id)
+				if err != nil || row.ReminderState != want {
+					t.Fatalf("stored reminder for %s = %s, %v", id, row.ReminderState, err)
+				}
+			}
+		},
+	)
+	// UT-011: each session transition that keeps the request row must replay the original routing IDs.
+	for _, transition := range []string{"archive", "profile move", "replacement"} {
+		t.Run("Should replay a credential withdrawal after "+transition, func(t *testing.T) {
+			t.Parallel()
+			db, ws, id, _ := subagentFixture(t)
+			ctx := t.Context()
+			now := time.Now().UTC().Truncate(time.Second)
+			const requestID = "crq_ended"
+			err := db.CredentialTransaction(ctx, time.Now, func(tx credential.Transaction, at time.Time) error {
+				return tx.Insert(credential.Request{
+					RequestID: requestID, SessionID: id, ProfileID: store.DefaultProfileID, WorkspaceID: ws,
+					Subject: []byte("{}"), UseDigest: requestID, CreatedAt: at, ExpiresAt: at.Add(time.Hour),
+				})
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			var decisions []credential.Change
+			db.SetCredentialDecisionCommitSignal(
+				func(_ context.Context, c credential.Change) { decisions = append(decisions, c) },
+			)
+			switch transition {
+			case "archive":
+				_, err = db.SetSessionArchived(ctx, ws, id, true)
+			case "profile move":
+				const profile = "01J00000000000000000000009"
+				insertAttentionTestProfile(t, db, profile, "second")
+				move := func() error {
+					return db.withSessionEndTransaction(
+						ctx,
+						"move fixture session",
+						[]string{id},
+						func(exec globalSQLExecutor) error {
+							_, err := exec.ExecContext(ctx, "UPDATE sessions SET profile_id=? WHERE id=?", profile, id)
+							return err
+						},
+					)
+				}
+				// The production schema rejects an owner change before the credential trigger runs.
+				if blocked := move(); blocked == nil || !strings.Contains(blocked.Error(), "profile_owner_immutable") ||
+					len(decisions) != 0 {
+					t.Fatalf("immutable profile: %v, decisions: %d", blocked, len(decisions))
+				}
+				// Isolate the session-end trigger in this disposable fixture to exercise a committed move.
+				if _, err := db.DB().ExecContext(ctx, "DROP TRIGGER sessions_profile_owner_immutable"); err != nil {
+					t.Fatal(err)
+				}
+				err = move()
+			case "replacement":
+				registerSubagentSession(t, db, ws, "successor", "", "", now)
+				err = db.SessionRepo.withImmediateTransaction(
+					ctx,
+					"replace session",
+					func(exec globalSQLExecutor) error {
+						return replaceDerivedSource(ctx, exec, store.SessionDerivationReceipt{
+							WorkspaceID: ws, ProfileID: store.DefaultProfileID, SourceSessionID: id,
+							ChildSessionID: "successor", Kind: store.LineageKindContinue,
+						})
+					},
+				)
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			if len(decisions) != 1 || decisions[0].Request == nil || decisions[0].Request.RequestID != requestID ||
+				decisions[0].Request.Status != credential.RequestCanceled || decisions[0].Request.ProfileID != store.DefaultProfileID {
+				t.Fatalf("session decisions after %s: %+v", transition, decisions)
+			}
+			rows, err := db.CredentialPushes(ctx, store.CredentialPushWindow{Now: time.Now(), Since: now})
+			if err != nil || len(rows) != 1 || rows[0].RequestID != requestID || rows[0].SessionID != id ||
+				rows[0].ProfileID != store.DefaultProfileID || rows[0].WorkspaceID != ws || rows[0].DecidedAt.IsZero() {
+				t.Fatalf("withdrawal after %s = %+v, %v", transition, rows, err)
+			}
+		})
+	}
+	t.Run("Should limit alerts to active mobile keys and include former keys only for withdrawal", func(t *testing.T) {
+		t.Parallel()
+		db, workspace, sessionID, now := subagentFixture(t)
+		ctx := t.Context()
+		q := sqlcgen.New(db.db)
+		if err := q.AddCredentialRequest(ctx, sqlcgen.AddCredentialRequestParams{
+			RequestID:      "crq_card",
+			ProfileID:      store.DefaultProfileID,
+			WorkspaceID:    workspace,
+			SessionID:      sessionID,
+			Subject:        []byte("{}"),
+			OfferedSeconds: "[]",
+			FieldsJson:     "[]",
+			CreatedAt:      now.Unix(),
+			ExpiresAt:      now.Add(time.Hour).Unix(),
+		}); err != nil {
+			t.Fatal(err)
+		}
+		for _, id := range []string{credential.ApproverActive, credential.ApproverPending, credential.ApproverRevoked, "desktop"} {
+			key := sqlcgen.AddCredentialKeyParams{
+				KeyID:         id,
+				DeviceID:      id,
+				KeyThumbprint: id,
+				DeviceKind:    "mobile",
+				Proof:         "jws",
+				Generation:    1,
+				PublicKey:     []byte(id),
+				Subject: []byte(
+					"{}",
+				),
+				CreatedAt: now.Unix(),
+				ExpiresAt: sql.NullInt64{Valid: true, Int64: now.Add(time.Minute).Unix()},
+			}
+			if id == "desktop" {
+				key.DeviceKind, key.Proof, key.CredentialID = "desktop", "webauthn", sql.NullString{
+					Valid:  true,
+					String: id,
+				}
+			}
+			if err := q.AddCredentialKey(ctx, key); err != nil {
+				t.Fatal(err)
+			}
+			if id == credential.ApproverPending {
+				continue
+			}
+			at := sql.NullInt64{Valid: true, Int64: now.Unix()}
+			if n, err := q.ActivateCredentialKey(
+				ctx,
+				sqlcgen.ActivateCredentialKeyParams{KeyID: id, Now: at, ConfirmedAt: at, Generation: 1},
+			); err != nil ||
+				n != 1 {
+				t.Fatalf("activate = %d, %v", n, err)
+			}
+			if id == credential.ApproverRevoked {
+				if n, err := q.RevokeCredentialKey(
+					ctx,
+					sqlcgen.RevokeCredentialKeyParams{KeyID: id, RevokedAt: at},
+				); err != nil ||
+					n != 1 {
+					t.Fatalf("revoke = %d, %v", n, err)
+				}
+			}
+		}
+		check := func(at time.Time, reminder, resolved bool, want ...string) {
+			t.Helper()
+			phones, err := db.CredentialPushPhones(ctx, "crq_card", at, reminder, resolved)
+			slices.Sort(phones)
+			if err != nil || !slices.Equal(phones, want) {
+				t.Fatalf("phones = %v, %v, want %v", phones, err, want)
+			}
+		}
+		check(now, false, false, credential.ApproverActive)
+		check(now, true, false)
+		check(now.Add(time.Hour), false, false)
+		check(now, false, true, credential.ApproverActive, credential.ApproverPending, credential.ApproverRevoked)
+	})
 	t.Run("Should return unanswered requests of any age and recent resolutions", func(t *testing.T) {
 		t.Parallel()
 		db, _, session, now := subagentFixture(t)
@@ -6166,12 +6523,35 @@ func TestSessionAttentionReplay(t *testing.T) {
 // Owner: SQLite catalog; canonical session catalog suite, on a fresh migrated database without ANALYZE.
 func TestSessionLinkedWorkCatalogReview(t *testing.T) {
 	t.Parallel()
+	t.Run("Should read only direct work for board and search candidates", func(t *testing.T) {
+		t.Parallel()
+		db, encoded := sessionWorkFamilyFixture(t)
+		var ids []string
+		if err := json.Unmarshal([]byte(encoded), &ids); err != nil {
+			t.Fatal(err)
+		}
+		ids = append(ids, ids[0], "family-0001", "absent")
+		rows, err := db.SessionWorkFamily(t.Context(), ids, false)
+		if err != nil || len(rows) != 121 {
+			t.Fatalf("direct rows = %d, error = %v, want 121 distinct roots", len(rows), err)
+		}
+		seen := make(map[string]bool)
+		for _, row := range rows {
+			if row.ID != row.RootID || !slices.Contains(ids, row.ID) || seen[row.ID] ||
+				row.ProfileID != store.DefaultProfileID || row.WorkspaceID != "ws-family" || !row.HasBranch {
+				t.Fatalf("unexpected direct work member %v", row)
+			}
+			seen[row.ID] = true
+		}
+	})
 	// Invariant: family traversal seeks parents without statistics and preserves each requested root.
 	t.Run("Should seek parent edges without SQLite statistics", func(t *testing.T) {
 		t.Parallel()
 		db, ids := sessionWorkFamilyFixture(t)
 		recorder := &sessionFamilyQueryRecorder{DB: db.readDB}
-		rows, err := sqlcgen.New(recorder).ReadSessionWorkFamily(t.Context(), ids)
+		rows, err := sqlcgen.New(recorder).ReadSessionWorkFamily(t.Context(), sqlcgen.ReadSessionWorkFamilyParams{
+			Ids: ids, IncludeDescendants: true,
+		})
 		if err != nil || len(rows) != 840 {
 			t.Fatalf("family rows = %d, error = %v, want 840", len(rows), err)
 		}
@@ -6190,7 +6570,7 @@ func TestSessionLinkedWorkCatalogReview(t *testing.T) {
 				t.Fatalf("root %s has %d members, want 7", root, count)
 			}
 		}
-		plan := explainQueryPlan(t, db.readDB, recorder.query, ids)
+		plan := explainQueryPlan(t, db.readDB, recorder.query, ids, true)
 		t.Log(plan)
 		if !strings.Contains(
 			plan,
@@ -6386,7 +6766,9 @@ func BenchmarkSessionWorkFamily(b *testing.B) {
 	db, ids := sessionWorkFamilyFixture(b)
 	b.ReportAllocs()
 	for b.Loop() {
-		rows, err := db.SessionRepo.readQueries.ReadSessionWorkFamily(b.Context(), ids)
+		rows, err := db.SessionRepo.readQueries.ReadSessionWorkFamily(b.Context(), sqlcgen.ReadSessionWorkFamilyParams{
+			Ids: ids, IncludeDescendants: true,
+		})
 		if err != nil || len(rows) != 840 {
 			b.Fatalf("family rows = %d, error = %v, want 840", len(rows), err)
 		}
@@ -6591,6 +6973,121 @@ func (p *labelPageProbe) QueryRowContext(ctx context.Context, query string, args
 
 func TestSessionLabelPopulation(t *testing.T) {
 	t.Parallel()
+	t.Run("Should keep live row keys and cursor order when projecting labels", func(t *testing.T) {
+		t.Parallel()
+		ctx := t.Context()
+		f := newSessionLabelFixture(t)
+		priority := f.label("Priority", nil)
+		f.seed("A", priority)
+		live := f.seed("B", priority)
+		f.seed("C", priority)
+		stamp := store.FormatTimestamp(time.Date(2026, 11, 2, 12, 0, 0, 0, time.UTC))
+		q := store.SessionCatalogPageQuery{
+			ReadScope: store.ReadScope{ProfileID: live.ProfileID}, WorkspaceID: live.WorkspaceID,
+			Limit: 1, Folder: store.SessionCatalogRootFolder, ExcludeIDs: []string{live.SessionID},
+			Overlay: &store.SessionCatalogOverlay{LabelLive: []store.LabelLiveRow{{
+				ID: live.SessionID, Profile: live.ProfileID, Workspace: live.WorkspaceID, Match: true,
+				Badge: "running", Created: stamp, Primary: stamp, Secondary: stamp, Title: "aaa",
+			}}},
+		}
+		for _, sort := range []string{"created", "recent", "last_activity", "navigator", "attention", "name"} {
+			q.Sort = sort
+			q.After = nil
+			var ids []string
+			for range 3 {
+				q.Labels = &store.LabelQuery{Include: true, View: "rows"}
+				page, err := f.db.PageSessions(ctx, q)
+				if err != nil || page.Total != 3 || len(page.Sessions) != 1 || page.Working != 1 {
+					t.Fatalf("%s projected page=%+v error=%v", sort, page, err)
+				}
+				// All roots have this label. The owner walk must give the same cut and continuation.
+				q.Labels = &store.LabelQuery{View: "rows", Positive: []string{priority}}
+				owners, err := f.db.PageSessions(ctx, q)
+				id := page.Sessions[0].ID
+				if err != nil || len(owners.Sessions) != 1 || owners.Sessions[0].ID != id ||
+					!reflect.DeepEqual(owners.Labels.Next, page.Labels.Next) || page.Labels.Members[id].RootID != id ||
+					slices.Contains(ids, id) {
+					t.Fatalf("%s owner page=%+v projected page=%+v ids=%v error=%v", sort, owners, page, ids, err)
+				}
+				ids = append(ids, id)
+				q.After = page.Labels.Next
+			}
+			if q.After != nil || ids[0] != live.SessionID {
+				t.Fatalf("%s got %v, cursor=%v", sort, ids, q.After)
+			}
+		}
+	})
+	t.Run("Should preserve label buckets and cursors when the page omits live and durable counts", func(t *testing.T) {
+		t.Parallel()
+		ctx := t.Context()
+		f := newSessionLabelFixture(t)
+		group := f.edit(store.SessionLabelEdit{Op: "create_group", Name: new("Priority"), Mode: new("single")}).Group
+		high := f.label("High", &group.ID)
+		f.seed("A", high)
+		live := f.seed("B", high)
+		if _, err := f.db.DB().
+			ExecContext(ctx, "UPDATE sessions SET pending_clarify_count=1 WHERE id='A'"); err != nil {
+			t.Fatal(err)
+		}
+		stamp := store.FormatTimestamp(time.Date(2026, 11, 2, 12, 0, 0, 0, time.UTC))
+		q := store.SessionCatalogPageQuery{
+			ReadScope: store.ReadScope{ProfileID: live.ProfileID}, WorkspaceID: live.WorkspaceID,
+			Sort: "created", Limit: 1, Labels: &store.LabelQuery{View: "threads", GroupBy: group.ID},
+			ExcludeIDs: []string{live.SessionID},
+			Overlay: &store.SessionCatalogOverlay{LabelLive: []store.LabelLiveRow{{
+				ID: live.SessionID, Profile: live.ProfileID, Workspace: live.WorkspaceID, Match: true,
+				Badge: "running", Created: stamp, Primary: stamp, Secondary: stamp,
+			}}},
+		}
+		head, err := f.db.PageSessions(ctx, q)
+		if err != nil || head.Total != 2 || head.Working != 1 || head.NeedsYou != 1 ||
+			!slices.Equal(sessionIDsFromInfos(head.Sessions), []string{"B"}) ||
+			head.Labels.Next == nil || head.Labels.Next.LabelTuple != fmt.Sprintf(`[%q,"B"]`, stamp) ||
+			len(head.Labels.Buckets) != 2 || head.Labels.Buckets[0].Total != 2 {
+			t.Fatalf("first page %+v, err %v", head, err)
+		}
+		q.SkipTotal = true
+		skipped, err := f.db.PageSessions(ctx, q)
+		if err != nil || skipped.Working != 0 || skipped.NeedsYou != 0 ||
+			!slices.Equal(sessionIDsFromInfos(skipped.Sessions), []string{"B"}) ||
+			!reflect.DeepEqual(skipped.Labels.Next, head.Labels.Next) ||
+			!reflect.DeepEqual(skipped.Labels.Buckets, head.Labels.Buckets) {
+			t.Fatalf("first page without counts %+v, err %v", skipped, err)
+		}
+		legacy := *head.Labels.Next
+		legacy.LabelTuple = ""
+		q.After = &legacy
+		tail, err := f.db.PageSessions(ctx, q)
+		if err != nil || tail.Working != 0 || tail.NeedsYou != 0 || tail.Labels.Next != nil ||
+			!slices.Equal(sessionIDsFromInfos(tail.Sessions), []string{"A"}) ||
+			!reflect.DeepEqual(tail.Labels.Buckets, head.Labels.Buckets) {
+			t.Fatalf("digest-only continuation %+v, err %v", tail, err)
+		}
+	})
+	t.Run("Should filter pinned label rows by badge without counting signals", func(t *testing.T) {
+		t.Parallel()
+		ctx := t.Context()
+		f := newSessionLabelFixture(t)
+		for _, id := range []string{"waiting", "stopped"} {
+			root := f.seed(id)
+			if _, err := f.db.PinSession(ctx, root.WorkspaceID, root.SessionID); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if _, err := f.db.DB().
+			ExecContext(ctx, "UPDATE sessions SET pending_permission_count=1 WHERE id='waiting'"); err != nil {
+			t.Fatal(err)
+		}
+		page, err := f.db.PageSessions(ctx, store.SessionCatalogPageQuery{
+			ReadScope: store.ReadScope{ProfileID: f.scope.ProfileID}, WorkspaceID: f.scope.WorkspaceID,
+			Sort: "pinned", Pinned: store.SessionPinnedOnly, Limit: 1,
+			Badges: []string{"waiting-for-auth"}, Labels: &store.LabelQuery{Include: true},
+		})
+		if err != nil || page.Total != 1 || page.Working != 0 || page.NeedsYou != 0 ||
+			page.Labels.Next != nil || !slices.Equal(sessionIDsFromInfos(page.Sessions), []string{"waiting"}) {
+			t.Fatalf("filtered pins %+v, err %v", page, err)
+		}
+	})
 	t.Run("Should keep the same number of reads when unrelated roots grow beyond the first page", func(t *testing.T) {
 		t.Parallel()
 		f := newSessionLabelFixture(t)
@@ -7686,6 +8183,113 @@ func TestSessionLabelBucketsAndOrder(t *testing.T) {
 		if b := page.Labels.Buckets; len(b) != 3 || b[0].Total != 0 || b[1].ArchivedLabel == nil || b[1].Total != 3 ||
 			b[2].Total != 1 {
 			t.Fatalf("archive %+v", b)
+		}
+	})
+}
+
+// The canonical badge, SQL projection and both index keys must agree on the same durable row.
+func TestSessionBlockerAcknowledgement(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name, raise, clear string
+		badge              session.Badge
+	}{
+		{"permission", "pending_permission_count=1", "pending_permission_count=0", session.BadgeWaitingForAuth},
+		{"clarification", "pending_clarify_count=1", "pending_clarify_count=0", session.BadgeWaitingForInput},
+		{"credential", "pending_credential_count=1", "pending_credential_count=0", session.BadgeWaitingForAuth},
+		{"provider failure", "failure_kind='provider_auth_failure'", "failure_kind=NULL", session.BadgeWaitingForAuth},
+		{"permission failure", "failure_kind='permission_failure'", "failure_kind=NULL", session.BadgeWaitingForAuth},
+		{"provider recovery", `runtime_status='recovering',runtime_recovery_json='{"reason":"provider_auth","attempt":1,"max_attempts":2,"generation":1,"started_at":"2026-12-01T01:00:00Z","last_attempt_at":"2026-12-01T01:00:00Z"}'`, "runtime_status='unbound',runtime_recovery_json=''", session.BadgeWaitingForAuth},
+		{"unverified stop", "state='stopping',stop_verification_failed=1", "state='active',stop_verification_failed=0", session.BadgeNeedsAttention},
+	} {
+		t.Run("Should acknowledge and raise a new "+tc.name, func(t *testing.T) {
+			t.Parallel()
+			ctx := t.Context()
+			db := openTestGlobalDB(t)
+			id := registerAttentionSession(t, db, store.SessionAttention{})
+			set := func(fields string) {
+				t.Helper()
+				if _, err := db.DB().ExecContext(ctx, "UPDATE sessions SET "+fields+" WHERE id=?", id); err != nil {
+					t.Fatal(err)
+				}
+			}
+			check := func(visible bool) store.SessionAttentionFence {
+				t.Helper()
+				rows, err := db.ListSessions(
+					ctx,
+					store.SessionListQuery{
+						ID:        id,
+						ReadScope: store.ReadScope{ProfileID: store.DefaultProfileID},
+						Limit:     1,
+					},
+				)
+				if err != nil || len(rows) != 1 {
+					t.Fatalf("catalog rows %d: %v", len(rows), err)
+				}
+				info := session.InfoFromCatalog(&rows[0])
+				var badge string
+				var rank, band int
+				if err := db.DB().
+					QueryRowContext(ctx, "SELECT "+sessionCatalogBadgeExpression+","+sessionCatalogAttentionRankExpression+","+sessionCatalogNavigatorBandExpression+" FROM sessions WHERE id=?", id).
+					Scan(&badge, &rank, &band); err != nil {
+					t.Fatal(err)
+				}
+				got := session.BadgeForInfo(info)
+				if string(got) != badge || (visible && got != tc.badge) || (rank == 0) != visible ||
+					(band == 0) != visible ||
+					session.AttentionAcknowledged(info) == visible ||
+					session.AttentionAcknowledgeable(info) != visible {
+					t.Fatalf("Go %s SQL %s rank %d band %d visible %v", got, badge, rank, band, visible)
+				}
+				a, err := db.GetSessionAttention(ctx, id)
+				if err != nil {
+					t.Fatal(err)
+				}
+				fence := a.Fence()
+				fence.AcknowledgeBlockers = true
+				return fence
+			}
+			set(tc.raise)
+			outside := check(true)
+			outside.Owner = &store.AttentionTarget{ID: id, ProfileID: "other", WorkspaceID: "other"}
+			_, err := db.DismissSessionAttention(ctx, id, outside, time.Now())
+			if !errors.Is(err, store.ErrSessionAttentionChanged) {
+				t.Fatalf("changed owner: %v", err)
+			}
+			if _, err := db.DismissSessionAttention(ctx, id, check(true), time.Now()); err != nil {
+				t.Fatal(err)
+			}
+			stale := check(false)
+			set(tc.clear)
+			set(tc.raise)
+			if _, err := db.DismissSessionAttention(
+				ctx,
+				id,
+				stale,
+				time.Now(),
+			); !errors.Is(
+				err,
+				store.ErrSessionAttentionChanged,
+			) {
+				t.Fatalf("stale acknowledgement: %v", err)
+			}
+			check(true)
+		})
+	}
+	t.Run("Should rank a seen failure with stale counts as stopped", func(t *testing.T) {
+		t.Parallel()
+		db := openTestGlobalDB(t)
+		id := registerAttentionSession(t, db, store.SessionAttention{PendingPermissionCount: 1, PendingClarifyCount: 1})
+		if _, err := db.DB().
+			ExecContext(t.Context(), "UPDATE sessions SET state='stopped',failure_kind='process_exit',failure_seen_at=updated_at WHERE id=?", id); err != nil {
+			t.Fatal(err)
+		}
+		var rank, band int
+		if err := db.DB().
+			QueryRowContext(t.Context(), "SELECT "+sessionCatalogAttentionRankExpression+","+sessionCatalogNavigatorBandExpression+" FROM sessions WHERE id=?", id).
+			Scan(&rank, &band); err != nil || rank != 2 ||
+			band != 3 {
+			t.Fatalf("rank %d band %d: %v", rank, band, err)
 		}
 	})
 }

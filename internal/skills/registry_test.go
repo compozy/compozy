@@ -286,6 +286,95 @@ func TestRegistryForAgentDefUsesConcretePackageAgent(t *testing.T) {
 func TestRegistryEventSummaries(t *testing.T) {
 	t.Parallel()
 
+	t.Run("Should report a skipped link once per reason and owner until the registry restarts", func(t *testing.T) {
+		t.Parallel()
+
+		dir := t.TempDir()
+		target := filepath.Join(t.TempDir(), "outside")
+		link := filepath.Join(dir, "example")
+		if err := os.Symlink(target, link); err != nil {
+			t.Skipf("Symlink unavailable: %v", err)
+		}
+		cfg := RegistryConfig{GlobalSkillRoots: testGlobalSkillRoots(dir)}
+		events := &recordingSkillEventSummaryStore{}
+		registry := newTestRegistry(t, cfg)
+		if err := registry.LoadAll(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+		registry.SetEventSummaryStore(events)
+		scan := func(profile, workspace, reason string, scans, want int) {
+			t.Helper()
+			ctx := WithSourceEventCorrelation(t.Context(), SourceEventCorrelation{
+				ProfileID: profile, WorkspaceID: workspace,
+			})
+			for i := range scans {
+				if err := registry.RefreshGlobal(WithConfigGeneration(ctx, int64(i+1))); err != nil {
+					t.Fatalf("RefreshGlobal() scan %d: %v", i, err)
+				}
+			}
+			summaries := events.Summaries()
+			if len(summaries) != want {
+				t.Fatalf("got %d events after %d scans, want %d", len(summaries), scans, want)
+			}
+			last := summaries[want-1]
+			var payload skillScanLinkSkippedContent
+			if err := json.Unmarshal(last.ContentValue(), &payload); err != nil {
+				t.Fatal(err)
+			}
+			if last.Type != eventspkg.SkillScanLinkSkipped || last.ProfileID != profile ||
+				last.WorkspaceID != workspace ||
+				payload.Path != link ||
+				payload.Reason != reason ||
+				payload.RootID != cfg.GlobalSkillRoots[0].RootID() {
+				t.Fatalf("unexpected skip for %s/%s: %+v, payload %+v", profile, workspace, last, payload)
+			}
+		}
+		scan("a", "one", "dangling", 100, 1)
+		if err := os.Mkdir(target, 0o700); err != nil {
+			t.Fatal(err)
+		}
+		scan("a", "one", "escape", 2, 2)
+		scan("b", "one", "escape", 2, 3)
+		registry = newTestRegistry(t, cfg, WithEventSummaryStore(events))
+		scan("b", "one", "escape", 2, 4)
+		scan("b", "two", "escape", 2, 5)
+	})
+
+	t.Run("Should retry failed skip writes and separate links and roots during concurrent scans", func(t *testing.T) {
+		t.Parallel()
+
+		failure := errors.New("event store unavailable")
+		registry := newTestRegistry(
+			t,
+			RegistryConfig{},
+			WithEventSummaryStore(&recordingSkillEventSummaryStore{writeErr: failure}),
+		)
+		root := testGlobalSkillRoots(t.TempDir())[0]
+		stats := skillscan.RootScanStats{SkippedLinks: []skillscan.SkippedLink{
+			{Path: "first", Reason: "escape"}, {Path: "second", Reason: "escape"},
+		}}
+		if err := registry.emitSkillScanEvents(t.Context(), root, stats); !errors.Is(err, failure) {
+			t.Fatalf("emitSkillScanEvents() = %v, want %v", err, failure)
+		}
+		events := &recordingSkillEventSummaryStore{}
+		registry.SetEventSummaryStore(events)
+		other := testGlobalSkillRoots(t.TempDir())[0]
+		var wg sync.WaitGroup
+		for range 8 {
+			wg.Go(func() {
+				for _, current := range []compozyconfig.SkillRootSpec{root, other} {
+					if err := registry.emitSkillScanEvents(t.Context(), current, stats); err != nil {
+						t.Errorf("emitSkillScanEvents() = %v", err)
+					}
+				}
+			})
+		}
+		wg.Wait()
+		if got := len(events.Summaries()); got != 4 {
+			t.Fatalf("skip count = %d, want one for each link in each root", got)
+		}
+	})
+
 	t.Run("Should emit skill shadowed for workspace overlays", func(t *testing.T) {
 		t.Parallel()
 
@@ -3599,6 +3688,7 @@ func newTestRegistry(t *testing.T, cfg RegistryConfig, opts ...Option) *Registry
 }
 
 type recordingSkillEventSummaryStore struct {
+	writeErr  error
 	mu        sync.Mutex
 	summaries []store.EventSummary
 	onWrite   func(store.EventSummary)
@@ -3613,6 +3703,9 @@ func (r *recordingSkillEventSummaryStore) WriteEventSummary(
 	}
 	r.mu.Lock()
 	defer r.mu.Unlock()
+	if r.writeErr != nil {
+		return r.writeErr
+	}
 	summary.SetContent(summary.ContentValue())
 	r.summaries = append(r.summaries, summary)
 	return nil

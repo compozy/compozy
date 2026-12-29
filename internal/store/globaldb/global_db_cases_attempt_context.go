@@ -23,6 +23,14 @@ func (l *caseAttemptLoader) readContext(ctx context.Context, id string) (err err
 	if l.interactions, err = l.q.ListCaseInteractions(ctx, id); err != nil {
 		return fmt.Errorf("list case interactions: %w", err)
 	}
+	for _, session := range l.sessions {
+		if session.PendingCredentialCount > 0 {
+			if l.credentialSessions, err = l.q.ListCaseCredentialSessions(ctx, id); err != nil {
+				return fmt.Errorf("list case credential sessions: %w", err)
+			}
+			break
+		}
+	}
 	if l.native, err = l.q.ListCaseNativeSubagents(ctx, id); err != nil {
 		return fmt.Errorf("list case native subagents: %w", err)
 	}

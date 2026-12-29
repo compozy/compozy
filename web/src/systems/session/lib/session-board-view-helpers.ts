@@ -1,5 +1,5 @@
 import { type Locale } from "@compozy/i18n";
-import { LOCAL_COMPUTER_ID, type ComputerId } from "@/lib/computer-scope";
+import { isRemoteComputerId, LOCAL_COMPUTER_ID, type ComputerId } from "@/lib/computer-scope";
 import type { ProfileScopeParams } from "@/systems/profiles";
 import { workspaceSelectorOrAll, type DataScope, type WorkspacePayload } from "@/systems/workspace";
 
@@ -25,6 +25,7 @@ import {
 } from "./session-board-read-helpers";
 import type { SessionLabelViewState } from "./session-labels-types";
 import { hasActiveLabelFilters } from "./session-labels-view-state";
+import { computerReadFilters } from "./session-list-filter";
 import type { SessionListGroupSpec } from "./session-list-groups";
 import {
   availableSessionListGroupBys,
@@ -46,6 +47,8 @@ export function buildBoardBaseAndMultiFilters(input: {
   showAutomation: boolean;
   labelFilters?: Partial<SessionListFilters>;
   labelView?: SessionLabelViewState;
+  /** The Filter and the search of the window, as query parameters. */
+  filterParams?: SessionListFilters;
 }) {
   const {
     scope,
@@ -57,27 +60,31 @@ export function buildBoardBaseAndMultiFilters(input: {
     showAutomation,
     labelFilters,
     labelView,
+    filterParams = {},
   } = input;
   const breadth = boardBreadth(scope, computerScope, aggregate);
   const conventionalGroupBy = effectiveSessionListGroupBy(groupBy, breadth);
   const labelColumnsActive = labelView?.columnGroup != null;
   const statusSort = sessionBoardSort(sort);
   const population = {
-    children: hideChildren ? ("exclude" as const) : undefined,
+    // A Type filter alone decides which kinds of sessions the board shows.
+    children: hideChildren && !filterParams.kind ? ("exclude" as const) : undefined,
     // Override the List filter and use the catalog default for Kanban.
-    subagents: undefined,
+    subagents: filterParams.subagents,
   };
   const statusBaseFilters: SessionListFilters = {
-    ...population,
     ...sessionListShelfFilters("active", showAutomation),
+    ...filterParams,
+    ...population,
     sort: statusSort,
   };
   // Suspend Status `Hide children` in Label Columns while keeping it active for Status swimlanes.
   const labelReadBaseFilters: SessionListFilters = labelColumnsActive
     ? {
-        children: undefined,
-        subagents: undefined,
         ...sessionListShelfFilters("active", showAutomation),
+        ...filterParams,
+        children: undefined,
+        subagents: filterParams.subagents,
         sort: statusSort,
       }
     : statusBaseFilters;
@@ -300,7 +307,8 @@ export function assembleSessionsBoardView(
       targetComputerId,
       boardScope: scope,
       localLens: params,
-      shared,
+      // A Project filter names projects of this computer only.
+      shared: computerReadFilters(shared, !isRemoteComputerId(targetComputerId)),
       sort,
       labelView,
       folds,

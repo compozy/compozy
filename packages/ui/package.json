@@ -15,7 +15,9 @@
         "./lib/*": "./src/lib/*.ts",
         "./hooks/*": "./src/hooks/*.ts",
         "./logos": "./src/logos/index.ts",
-        "./icons": "./src/icons.ts"
+        "./icons": "./src/icons.ts",
+        "./agent-looks": "./src/agent-looks/index.ts",
+        "./agent-bodies": "./src/agent-looks/bodies/index.ts"
     },
     "scripts": {
         "build": "bun run typecheck",
@@ -34,7 +36,7 @@
         "@compozy/i18n": "workspace:*",
         "@fontsource-variable/geist-mono": "5.3.1",
         "@openuidev/lang-core": "1.3.0",
-        "@pierre/diffs": "1.6.2",
+        "@pierre/diffs": "1.7.3",
         "@pierre/trees": "1.0.0-beta.6",
         "@shikijs/langs": "4.6.1",
         "@shikijs/themes": "4.6.1",

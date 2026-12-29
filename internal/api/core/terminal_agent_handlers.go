@@ -1,20 +1,30 @@
 package core
 
 import (
+	"encoding/json"
+	jsonv2 "encoding/json/v2"
 	"errors"
 	"net/http"
 	"strings"
 
 	"github.com/compozy/compozy/internal/api/contract"
+	"github.com/compozy/compozy/internal/credential"
 	"github.com/compozy/compozy/internal/store"
 	terminalpkg "github.com/compozy/compozy/internal/terminal"
 	"github.com/gin-gonic/gin"
 )
 
-type execTerminalRequest = contract.TerminalExecRequest
+// Keep explicit null distinct from omission so decoding cannot remove the credential requirement.
+type execTerminalRequest struct {
+	contract.TerminalExecRequest
+	Credentials json.RawMessage `json:"credentials"`
+}
 type waitTerminalRequest = contract.TerminalWaitRequest
 type signalTerminalRequest = contract.TerminalSignalRequest
-type answerTerminalInputRequest = contract.TerminalAnswerInputRequest
+type answerTerminalInputRequest struct {
+	Input      json.RawMessage `json:"input"`
+	Credential json.RawMessage `json:"credential"`
+}
 type rejectTerminalInputRequest = contract.TerminalRejectInputRequest
 type terminalRecordingRequest = contract.TerminalRecordingRequest
 
@@ -33,13 +43,35 @@ func (h *BaseHandlers) ExecTerminal(c *gin.Context) {
 		h.respondTerminalError(c, terminalRequestError(err))
 		return
 	}
+	var fields []credential.FieldBinding
+	if request.Credentials != nil {
+		if !h.terminalCredentialCaller(c, actor) {
+			return
+		}
+		var bindings []contract.CredentialBinding
+		if err := jsonv2.Unmarshal(
+			request.Credentials,
+			&bindings,
+			jsonv2.RejectUnknownMembers(true),
+		); err != nil ||
+			len(bindings) == 0 {
+			h.respondTerminalError(c, credential.ErrBindingInvalid)
+			return
+		}
+		for _, b := range bindings {
+			fields = append(
+				fields,
+				credential.FieldBinding{Ref: credential.Ref(b.Ref), Env: b.Env, Stdin: b.Stdin, Prompt: b.Prompt},
+			)
+		}
+	}
 	withCleanup, err := terminalCleanupRequested(c)
 	if err != nil {
 		h.respondTerminalError(c, err)
 		return
 	}
 	result, err := service.Exec(c.Request.Context(), terminalpkg.ExecRequest{
-		WS: workspaceID, Worktree: strings.TrimSpace(request.Worktree),
+		Credentials: fields, WS: workspaceID, Worktree: strings.TrimSpace(request.Worktree),
 		Command: request.Command, Args: request.Args, Cwd: request.Cwd,
 		Env: request.Env, YieldMs: request.YieldMs, Visible: request.Visible,
 		Output: terminalpkg.OutputShape{
@@ -237,6 +269,44 @@ func (h *BaseHandlers) AnswerTerminalInputRequest(c *gin.Context) {
 		return
 	}
 	requestID := terminalpkg.InputRequestID(strings.TrimSpace(c.Param("request_id")))
+	if request.Credential != nil {
+		if !h.terminalCredentialCaller(c, actor) {
+			return
+		}
+		var binding contract.CredentialRef
+		if err := jsonv2.Unmarshal(
+			request.Credential,
+			&binding,
+			jsonv2.RejectUnknownMembers(true),
+		); err != nil || request.Input != nil ||
+			requestID == "" {
+			h.respondTerminalError(c, credential.ErrBindingInvalid)
+			return
+		}
+		if strings.TrimSpace(binding.Ref) == "" {
+			h.respondTerminalError(c, credential.ErrRefInvalid)
+			return
+		}
+		if _, err := handle.AnswerInput(
+			c.Request.Context(),
+			actor,
+			requestID,
+			terminalpkg.InputAnswer{Credential: new(credential.Ref(binding.Ref))},
+		); err != nil {
+			h.respondTerminalError(c, err)
+			return
+		}
+		c.JSON(http.StatusOK, contract.TerminalInputAnswerResponse{Delivered: true, Redacted: true})
+		return
+	}
+	// Earlier clients omitted the input member for an empty line.
+	var input string
+	if request.Input != nil {
+		if err := json.Unmarshal(request.Input, &input); err != nil {
+			h.respondTerminalError(c, terminalRequestError(err))
+			return
+		}
+	}
 	pending, err := handle.PendingInput(requestID)
 	if err != nil {
 		h.respondTerminalError(c, err)
@@ -246,7 +316,7 @@ func (h *BaseHandlers) AnswerTerminalInputRequest(c *gin.Context) {
 		c.Request.Context(),
 		actor,
 		requestID,
-		terminalpkg.InputAnswer{Input: []byte(request.Input)},
+		terminalpkg.InputAnswer{Input: []byte(input)},
 	)
 	if err != nil {
 		h.respondTerminalError(c, err)

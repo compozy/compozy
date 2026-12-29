@@ -24,16 +24,23 @@ export function useSessionsList() {
   const { list, loadingMore } = useSyncExternalStore(store.subscribe, store.getSnapshot);
   const [refreshing, setRefreshing] = useState(false);
 
-  const { sort, labelSort } = useSessionView().view;
+  const {
+    view: { sort, labelSort },
+    store: preferences,
+  } = useSessionView();
 
   // The order goes first, so the first read of a computer already uses it.
   useEffect(() => store.setOrder({ sort, labelSort }), [store, sort, labelSort]);
-  useEffect(() => store.setComputers(computers), [store, computers]);
+  useEffect(() => {
+    // A required app update also empties the snapshots. It says nothing about membership.
+    if (!data.computers.appUpdateRequired?.()) preferences.reconcileComputers(computers);
+    store.setComputers(computers);
+  }, [store, computers, data.computers, preferences]);
 
   const refresh = useCallback(async () => {
     setRefreshing(true);
     await Promise.all([refreshComputers(), store.refresh()]).finally(() => setRefreshing(false));
   }, [refreshComputers, store]);
 
-  return { state: list, loadingMore, refreshing, refresh, loadMore: store.loadMore };
+  return { state: list, computers, loadingMore, refreshing, refresh, loadMore: store.loadMore };
 }

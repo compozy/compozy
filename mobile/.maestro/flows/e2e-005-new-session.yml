@@ -1,4 +1,4 @@
-# E2E-005 (US-016): a new session with a chosen computer, project, and agent opens with its prompt.
+# E2E-005 (US-016): a new session with a chosen computer, project, and agent opens empty.
 appId: ${MAESTRO_APP_ID}
 name: E2E-005 new session
 tags:
@@ -16,8 +16,7 @@ tags:
     notVisible: ".*, loading"
     timeout: 20000
 
-- tapOn: "Prompt"
-- inputText: "hello"
+- assertNotVisible: "Prompt"
 
 # The computer and the project open a native menu. The agents are rows.
 - tapOn: "Computer"
@@ -33,6 +32,19 @@ tags:
 - extendedWaitUntil:
     visible: "Message"
     timeout: 45000
+- assertNotVisible: "hello"
+# The message field has focus without a tap.
+- inputText: "hello"
+- extendedWaitUntil:
+    visible: "Model .*"
+    timeout: 20000
+- tapOn: "Model .*"
+- extendedWaitUntil:
+    visible: "Provider"
+    timeout: 20000
+- tapOn: "Cancel"
+- assertVisible: "hello"
+- tapOn: "Send"
 - extendedWaitUntil:
     visible: "On it\\."
     timeout: 45000

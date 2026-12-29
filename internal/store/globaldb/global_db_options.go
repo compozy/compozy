@@ -6,12 +6,14 @@ import (
 
 	compozyconfig "github.com/compozy/compozy/internal/config"
 	"github.com/compozy/compozy/internal/store"
+	"github.com/compozy/compozy/internal/store/sessionrows"
 )
 
 // OpenOption configures optional GlobalDB composition dependencies.
 type OpenOption func(*openConfig)
 
 type openConfig struct {
+	rowTracker               *sessionrows.Tracker
 	healthFlushInterval      time.Duration
 	readStatementCacheLimit  int
 	openSessionEventMetadata store.SessionEventMetadataOpener

@@ -14,6 +14,7 @@ import (
 	"github.com/compozy/compozy/internal/loop/execution"
 	"github.com/compozy/compozy/internal/store"
 	"github.com/compozy/compozy/internal/store/globaldb/sqlcgen"
+	"github.com/compozy/compozy/internal/store/sessionrows"
 	"github.com/compozy/compozy/internal/store/telemetrydb"
 	"github.com/compozy/compozy/internal/vault"
 	compozyworkspace "github.com/compozy/compozy/internal/workspace"
@@ -91,6 +92,7 @@ type WorkspaceRepo struct {
 type AppMetadataRepo struct{ *repoBase }
 type PermissionRepo struct{ *repoBase }
 type SessionRepo struct {
+	rowTracker *sessionrows.Tracker
 	*repoBase
 	unattendedTurnLimit atomic.Int64
 }
@@ -171,7 +173,7 @@ func (g *GlobalDB) initializeRepositories(config *openConfig) {
 	}
 	g.AppMetadataRepo = &AppMetadataRepo{repoBase: base}
 	g.PermissionRepo = &PermissionRepo{repoBase: base}
-	g.SessionRepo = &SessionRepo{repoBase: base}
+	g.SessionRepo = &SessionRepo{repoBase: base, rowTracker: config.rowTracker}
 	g.unattendedTurnLimit.Store(300)
 	base.sessions = g.SessionRepo
 	executionRepo := &LoopExecutionRepo{

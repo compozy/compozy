@@ -195,7 +195,10 @@ type observabilityOverlay struct {
 	MaxGlobalBytes    *int64                          `toml:"max_global_bytes"`
 	AgentProbeTimeout *time.Duration                  `toml:"agent_probe_timeout"`
 	Transcripts       observabilityTranscriptsOverlay `toml:"transcripts"`
+	Slow              *observabilitySlowOverlay       `toml:"slow"`
+	Capture           *captureOverlay                 `toml:"capture"`
 	OTel              *observabilityOTelOverlay       `toml:"otel"`
+	Pyroscope         *observabilityPyroscopeOverlay  `toml:"pyroscope"`
 }
 
 type observabilityTranscriptsOverlay struct {

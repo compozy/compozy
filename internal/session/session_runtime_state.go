@@ -346,9 +346,7 @@ func (s *Session) detachRuntimeAfterFailedRollback(
 	defer s.mu.Unlock()
 	s.restoreRuntimeBindingLocked(snapshot, failure, now)
 	s.captureProcessCapabilitiesLocked()
-	release := &runtimeRelease{
-		acpSessionID: strings.TrimSpace(s.ACPSessionID), process: s.process, done: make(chan struct{}),
-	}
+	release := newRuntimeRelease(strings.TrimSpace(s.ACPSessionID), s.process)
 	s.process = nil
 	s.runtimeRelease = release
 	s.RuntimeStatus = RuntimeStatusUnbound

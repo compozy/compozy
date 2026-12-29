@@ -32,6 +32,21 @@ The daemon's umask can restrict both modes. Other local users with directory acc
 For other private files, start the daemon with umask `077` or create the files with mode `0600` first.
 ACP preserves existing file permissions. A change to the umask affects only new files.
 
+## Find a session on the map
+
+Open **Sessions → Map**. Each computer has a place with its name and counts by state.
+Choose **Offices**, **City** or **Islands**. CompozyOS remembers the style. The sessions and actions stay the same.
+
+- Select a character to open its session beside the map. A crown marks a leader. Lines connect leaders to children.
+- Follow the arrows for messages, answers and files from the last minute. A number groups repeated deliveries.
+- Select the **need you** counter to visit pending requests. Answer short questions and approvals on the map.
+  Open the session for free text, forms or more than three choices. The answer goes to the session's computer.
+- Select **+N** to see grouped children. Failed sessions and sessions that need you stay visible.
+
+Offline computers show their last contact. Reconnect before you answer. If one catalog fails, select **Retry** on that computer.
+Use Tab between families, arrow keys within a family, Enter to open and Esc to return.
+On narrow screens, use the pager to change computers.
+
 ## Start without a project
 
 Run `compozy session new --user --agent general` to start in your profile's User scope.
@@ -292,29 +307,30 @@ Agents use `compozy__session_later` and `compozy__session_resume_later`; HTTP cl
 
 ## Mark as seen
 
-When you have looked at a session in **Needs you** and nothing more is needed, mark it as seen. In
-the web app, choose **Mark as seen** from the session row or Kanban card menu, or use the button in
-the session header.
+Choose **Mark as seen** in the session header, row menu or Kanban card menu. This clears the current **Needs you** alert.
+The next occurrence restores the alert. The action preserves pending requests and never wakes the creator.
+
+For a failed delegation, choose **Mark as seen** in the subagent roster or pass the child session ID.
+This clears the parent's failure mark while the child is idle or stopped. The transcript and failed count retain the failed result.
 
 ```bash
 compozy session mark-seen sess-123
+compozy session mark-seen --root sess-123 --acknowledge-blockers --dry-run
 ```
 
-- It clears a failed turn ("Turn failed"), a turn that ended early ("Stopped before delivering"),
-  a return from Later, and the failure of a stopped session. The session leaves Needs you, and that
-  stays true after a reload or a daemon restart.
-- It acknowledges one occurrence; it does not mute the session. The next early stop, the next
-  return from Later, or the next failure brings Needs you back.
-- A session waiting on a permission answer, a question, a sign-in, or a stop cannot be marked as
-  seen; answer or resolve it instead. Those sessions do not show the control, and the CLI, API,
-  and agents get the `attention_requires_action` error.
-- If a newer occurrence arrives while you mark the session, it stays in Needs you and the request
-  fails with `attention_changed` (agents get `tool_conflict`). Look at it and mark it again.
-- Marking a session as seen does not wake the session that created it.
+- A failed turn, an early stop, a return from Later or a stopped session’s failure has `attention_dismissible: true`.
+- A blocker has `attention_acknowledgeable: true`. Use `--acknowledge-blockers` to silence it. The pending request stays available with `attention_acknowledged: true`.
+- The CLI accepts up to 500 IDs or one scope flag. Use `--root`, `--workspace` or `--all-workspaces` in the current profile.
+- A root includes all descendants. Remove `--dry-run` to apply the previewed action. The command reads the current occurrences again.
 
-Agents use `compozy__session_mark_seen`; HTTP clients use
-`POST /api/workspaces/{workspace_id}/sessions/{session_id}/mark-seen`. Session payloads carry
-`attention_dismissible: true` while the current Needs you can be marked as seen.
+Use `compozy__session_mark_seen` or `POST /api/workspaces/{workspace_id}/sessions/{session_id}/mark-seen` for one session.
+Set `acknowledge_blockers: true` to include blockers. Otherwise, a blocker returns `attention_requires_action`.
+A concurrent change returns `attention_changed` (native tool `tool_conflict`). Read the new occurrence before you retry.
+
+For a batch, use `compozy__session_mark_seen_batch` or `POST /api/sessions/mark-seen`.
+The route accepts exactly one of `session_ids`, `root_session_id`, `workspace_id` and `all_workspaces`.
+The native tool uses `workspace` instead of `workspace_id`, by default the caller's workspace.
+Use `dry_run: true` to preview counts. The marked count includes acknowledged blockers.
 
 Use `--cursor` to continue with the same filters and sort. A cursor from another workspace or query
 is rejected instead of crossing catalog boundaries. See the generated
@@ -383,7 +399,7 @@ Session window remembers its own width across reloads.
 
 ## View sessions by computer
 
-When a remote computer is enabled, use the computer picker beside **List | Kanban**.
+When a remote computer is enabled, use the computer picker beside **List | Kanban | Map**.
 Select **All computers**, **This computer**, or a remote computer. Each window remembers its scope
 across reloads. A new window starts at **All computers**.
 
@@ -469,7 +485,7 @@ compozy workspace reorder web-app checkout-api   # pin the root order
 compozy workspace folder list -o json             # {"folders":[…],"placements":[…]}
 ```
 
-Agents with the `workspace_access: unrestricted` grant use `compozy__workspace_folder_list`,
+The [All projects access policy](/docs/sessions/permissions#cross-workspace-access) applies to `compozy__workspace_folder_list`,
 `compozy__workspace_folder_create`, `compozy__workspace_folder_rename`,
 `compozy__workspace_folder_delete`, `compozy__workspace_folder_reorder`, `compozy__workspace_move`, and
 `compozy__workspace_reorder`; `@user` names the User group.
@@ -889,6 +905,11 @@ returns exact needs-you and finished totals for every workspace. Attention resul
 [`compozy session list`](/docs/cli/session/list) and [Sessions API](/docs/api/sessions) references own
 the exact flags, paths, and response schemas.
 
+The JSON output of `compozy session list --summary` includes `working_profile_ids`.
+This array lists each profile with a running session in any workspace. It excludes subagents.
+An empty array means no matching session is running.
+Older daemons omit this field. The daemon also omits it if it cannot read always-on agent activity.
+
 Questions and permission requests are durable interaction records. List the actionable projection
 with [`compozy session interactions <session-id>`](/docs/cli/session/interactions) or
 `GET /api/workspaces/{workspace_id}/sessions/{session_id}/interactions`. Titles, choices, and
@@ -916,11 +937,20 @@ Browser clients can subscribe once to
 workspace. Exactly one scope is required. The server applies the same scope to replayed and live
 events, so a workspace subscriber cannot receive another workspace's session. Each
 `session_catalog_changed` event identifies an `upserted` or `deleted` session and includes its
-authoritative `workspace_id`. The event is a wake signal, not a row delta: reconcile the counted
-catalog page after every event. The optional `activity_only: true` field marks an `upserted` event of
-a running turn that only used a tool or made progress. A client can read that row later, because a new
-state or a new request sends its own event. `Last-Event-ID` resumes from a non-negative stream
-sequence within the selected scope.
+authoritative `workspace_id`. Use `Last-Event-ID` to resume at a non-negative sequence number in the same scope.
+
+An `upserted` event with `activity_only: true` signals progress during a turn. If the daemon advertises
+`session_rows.v1`, read only the visible rows that changed. For example, use
+`GET /api/sessions/rows?workspace_id=ws-1&session_id=sess-1&session_id=sess-2`.
+You can also use `GET /api/workspaces/{workspace_id}/sessions/rows`. HTTP and UDS support both routes.
+
+- Supply 1 to 100 `session_id` values. The response lists each session once in request order.
+- Use the same workspace, profile, `include_health`, and `include_capabilities` options as the session list.
+- Keep each row in place. Preserve its `label_root_id`, `label_revision`, `session_labels`, `label_sort_key`, and `label_last_activity_at` values. The row response omits these fields.
+- Read the list again if `missing` contains an ID. This array includes unknown IDs and sessions outside your access.
+
+During progress, the web app reads each visible row at most once per second. It refreshes the order every 30 seconds.
+The app reads the full list after a reconnect or a state change. It also uses full reads with older daemons.
 
 The catalog route also accepts a WebSocket upgrade. Each text message contains one complete SSE
 frame with the same event name, JSON data, and event id. Browser clients use this transport for the

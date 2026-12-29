@@ -20,6 +20,7 @@ import {
   updateAgentCreateScope,
   type AgentCreateDialogDraft,
 } from "../lib/agent-create-draft";
+import { looksInUseOf, type LooksInUse } from "../lib/agent-look-model";
 import type { AgentPayload } from "../types";
 import { type RuntimeCatalogProvider, useRuntimeModelCatalog } from "@/systems/model-catalog";
 import type { RuntimeModelOption, RuntimeProviderOption } from "@/systems/runtime";
@@ -59,6 +60,8 @@ export interface AgentCreateDialogState {
   entrySeed: AgentCreateDialogDraft | null;
   /** Slugs this scope already holds, so a conflict shows before submit. */
   takenNames: ReadonlySet<string>;
+  /** The other agents of the profile, so a new head is free and the chooser can mark the rest. */
+  looksInUse: LooksInUse;
   /** Every project, for Where it works. */
   workspaces: readonly WorkspacePayload[];
   instanceCapacity: AgentInstanceCapacity;
@@ -171,6 +174,7 @@ export function useAgentCreateDialog({
   const catalog = useRuntimeModelCatalog(catalogProviders, { enabled: open });
   const definitions = useAgents(activeWorkspace?.id, { enabled: open, profile: targetProfile });
   const takenNames = definitions.data ? new Set(definitions.data.map(a => a.name)) : NO_NAMES;
+  const looksInUse = looksInUseOf(definitions.data);
 
   const defaultDraft = () =>
     createDefaultAgentCreateDraft(Boolean(activeWorkspace), activeWorkspace?.id);
@@ -182,13 +186,14 @@ export function useAgentCreateDialog({
     draft,
     flow,
     instanceCapacity,
+    looksInUse,
     providerOptions,
     providersError,
     providersLoading,
   });
 
   const openDialog = (options: AgentCreateOpenOptions = {}) => {
-    const draft = defaultDraft();
+    const draft = { ...defaultDraft(), lookChance: Math.random() };
     dialogStore.trigger.createOpened({
       draft: options.place ? { ...draft, kind: "always_on", place: options.place } : draft,
     });
@@ -196,7 +201,10 @@ export function useAgentCreateDialog({
 
   const openForDuplicate = (agent: AgentPayload, options: { profile?: string } = {}) => {
     dialogStore.trigger.duplicateOpened({
-      draft: buildDraftFromAgentPayload(agent, Boolean(activeWorkspace)),
+      draft: {
+        ...buildDraftFromAgentPayload(agent, Boolean(activeWorkspace)),
+        lookChance: Math.random(),
+      },
       source: agent,
       profile: options.profile,
     });
@@ -233,6 +241,7 @@ export function useAgentCreateDialog({
     modelCatalogRefreshing: catalog.refreshing,
     modelCatalogError: catalog.error,
     takenNames,
+    looksInUse,
     workspaces: workspaces.data ?? [],
     instanceCapacity,
     hasActiveWorkspace: Boolean(activeWorkspace),
@@ -241,7 +250,10 @@ export function useAgentCreateDialog({
     duplicateSourceName: duplicateSource?.name ?? null,
     // Resolved like the draft, so a provider this scope lacks doesn't read as an edit.
     entrySeed: duplicateSource
-      ? resolveDraft(buildDraftFromAgentPayload(duplicateSource, Boolean(activeWorkspace)))
+      ? resolveDraft({
+          ...buildDraftFromAgentPayload(duplicateSource, Boolean(activeWorkspace)),
+          lookChance: flow.draft.lookChance,
+        })
       : null,
     openDialog,
     openForDuplicate,

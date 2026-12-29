@@ -18,7 +18,7 @@ func (m *Manager) BulkClose(ctx context.Context, a Actor, r BulkCloseRequest) (B
 		return out, err
 	}
 	for _, tab := range selected {
-		result, err := m.closeLife(ctx, a, tab.TabID, tab.Life, r.SessionID, false)
+		result, err := m.closeLife(ctx, a, tab.TabID, tab.Life, r.SessionID, closeBatch)
 		switch {
 		case err != nil && !errors.Is(err, errCloseUnrecorded):
 			failed := CloseFailure{
@@ -85,7 +85,7 @@ func (m *Manager) selectedLives(ctx context.Context, a Actor, r BulkCloseRequest
 	}
 	req := ListRequest{Mine: r.Mine || a.Kind == ActorApp, Group: r.Group, SessionID: r.SessionID}
 	var selected []TabLife
-	for _, id := range m.listedTabsLocked(a) {
+	for _, id := range m.listedTabsLocked(a, req.SessionID) {
 		tab := m.listedTabLocked(ctx, a, id)
 		if matchesTab(a, req, &tab) {
 			selected = append(selected, TabLife{TabID: id, Life: tab.Life})

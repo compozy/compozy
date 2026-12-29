@@ -3,6 +3,7 @@ package store
 import "time"
 
 const (
+	AgentReachNoticeKey          = "agent_reach"
 	GatewayRemovalNoticeKey      = "gateway_removed"
 	RetiredPreClaimHookNoticeKey = "retired_task_pre_claim_hook"
 )

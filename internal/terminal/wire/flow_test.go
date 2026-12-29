@@ -86,6 +86,44 @@ func TestFlowQueueShouldBoundDropAndDemoteAck(t *testing.T) {
 		}
 	})
 
+	t.Run("Should merge consecutive trims and keep the exact suffix after a replay", func(t *testing.T) {
+		t.Parallel()
+		// Fill the queue before a reader can take a frame.
+		queue := &Queue{
+			flow: FlowDrop, now: time.Now, slowAfter: time.Hour,
+			wake: make(chan struct{}, 1), out: make(chan Frame), done: make(chan struct{}),
+		}
+		queue.EnqueueReplay(Frame{Op: ServerOpOutput, Payload: []byte("R")}, 1)
+		for seq := uint64(1); seq <= 5000; seq++ {
+			queue.Enqueue(Frame{Op: ServerOpOutput, Seq: seq, Payload: []byte("x")}, seq+1)
+		}
+		for _, seq := range []uint64{5001, 21001} {
+			queue.Enqueue(Frame{Op: ServerOpOutput, Seq: seq, Payload: make([]byte, 16000)}, seq+16000)
+		}
+		go queue.deliver()
+		t.Cleanup(queue.Close)
+		if replay := receiveFrame(t, queue); replay.Op != ServerOpOutput || string(replay.Payload) != "R" {
+			t.Fatalf("unexpected replay: %+v", replay)
+		}
+		frame := receiveFrame(t, queue)
+		var gap struct {
+			From    string `json:"from_seq"`
+			To      string `json:"to_seq"`
+			Dropped uint64 `json:"dropped_bytes"`
+		}
+		if err := json.Unmarshal(frame.Payload, &gap); err != nil {
+			t.Fatal(err)
+		}
+		// 5000 ten-byte frames and two 16009-byte frames exceed the limit by 16482 bytes.
+		if frame.Op != ServerOpGap || gap.From != "1" || gap.To != "1650" || gap.Dropped != 1649 {
+			t.Fatalf("unexpected gap: %+v", gap)
+		}
+		next := receiveFrame(t, queue)
+		if next.Op != ServerOpOutput || next.Seq != 1650 || string(next.Payload) != "x" {
+			t.Fatalf("unexpected first retained frame: %+v", next)
+		}
+	})
+
 	t.Run("Should emit a gap when a drop queue overflows", func(t *testing.T) {
 		t.Parallel()
 		queue := NewQueue(QueueOptions{Flow: FlowDrop})

@@ -182,11 +182,13 @@ Se o destino for outro, o daemon aplica a política de acesso entre workspaces �
 | `approve-reads`, `approve-edits`, `auto` | Negada, a menos que a sessão já tenha registrado uma autorização de acesso ao outro workspace. |
 | `deny-all`                               | Negada.                                                                                        |
 
-**A operação `spawn` nunca pede aprovação.** Mesmo quando a política permite pedir aprovação, essa operação retorna um erro sem consultar o operador.
+A tabela pressupõe que não há acesso irrestrito nem limites explícitos de pastas.
+O acesso irrestrito permite a operação até em `deny-all`. Os limites explícitos de pastas continuam em vigor.
 
-Uma chamada de ferramenta pode pedir aprovação ao operador. Se ele autorizar o acesso, a sessão guarda a decisão até terminar. No modo `approve-reads`, a sessão pode reutilizar essa autorização. Se não houver uma resposta ou se o operador tiver negado o acesso, o daemon recusa a solicitação. No modo `deny-all`, o daemon recusa o acesso independentemente de qualquer resposta registrada.
-
-Ao negar o acesso, o daemon retorna `403 Forbidden`. A mensagem identifica o workspace de destino, o workspace da sessão pai e as opções de correção para o operador. O operador pode definir `permissions.mode` do agente como `approve-all` ou autorizar o acesso quando uma ferramenta solicitar aprovação.
+**A operação `spawn` não pede autorização para entrar em outro workspace.**
+Nos níveis intermediários, uma ferramenta nativa pode pedir autorização para esse projeto e perfil antes da operação.
+Autorize o destino durante a sessão para permitir novas solicitações. Uma autorização única cobre apenas a chamada indicada.
+Consulte [Permissões](/docs/sessions/permissions#the-cross-workspace-prompt).
 
 O daemon verifica o acesso ao workspace novamente após aplicar as alterações dos hooks `spawn.pre_create`. Um hook não pode mover a sessão filha para um workspace proibido pela política.
 

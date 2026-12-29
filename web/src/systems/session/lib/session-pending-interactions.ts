@@ -1,5 +1,6 @@
 import {
   interactionBlocksAgent,
+  isReachRequest,
   pendingInteractions,
   type PermissionRequest,
 } from "@compozy/client-core";
@@ -21,6 +22,7 @@ import * as m from "@compozy/i18n/messages/transcript_status";
 import { terminalAttentionReason } from "@/systems/terminal/lib/terminal-permission-copy";
 
 import type { SessionInteractionRecord, SessionPayload } from "../types";
+import { pendingReachTitle } from "./reach-place";
 
 /** Daemon resolution written when boot reconciliation expires a pre-crash decision. */
 export const RESTART_EXPIRED_RESOLUTION = "failed-by-restart";
@@ -39,9 +41,32 @@ export function pendingPermissionCount(session: SessionPayload): number {
   return countOfKind(session, "permission");
 }
 
+/** The credential requests of the session and its subagents that wait for an approval. */
+export function pendingCredentialCount(
+  session: Pick<SessionPayload, "pending_credential_count">
+): number {
+  return session.pending_credential_count ?? 0;
+}
+
+/**
+ * The words for `waiting-for-auth` when only a password holds the session. A permission request
+ * has the same badge and comes first.
+ */
+export function credentialAttentionLabel(
+  session: SessionPayload,
+  badge: string,
+  locale: Locale
+): string | null {
+  if (badge !== "waiting-for-auth" || pendingCredentialCount(session) === 0) return null;
+  return pendingPermissionCount(session) > 0
+    ? null
+    : m.transcript_status_waiting_for_password_approval({}, { locale });
+}
+
 /**
  * The reason line for a needs-you session: the newest pending interaction's
- * sanitized title. Returns null when the daemon reports no pending content, so
+ * sanitized title. A password approval comes after a permission and before a question, as its
+ * badge does. Returns null when the daemon reports no pending content, so
  * callers fall back to the state word instead of guessing.
  */
 export function pendingInteractionReason(
@@ -49,13 +74,18 @@ export function pendingInteractionReason(
   locale: Locale = getLocale()
 ): string | null {
   const rows = pendingInteractions(session).filter(interactionBlocksAgent);
+  if (pendingCredentialCount(session) > 0 && !rows.some(row => row.kind === "permission"))
+    return m.transcript_status_waiting_for_password_approval({}, { locale });
   if (rows.length === 0) return null;
   const preferred =
     rows.find(interaction => interaction.kind === "permission") ?? rows[rows.length - 1] ?? rows[0];
-  const rewritten = terminalAttentionReason(preferred?.title, preferred?.tool_id, locale);
+  // The title of a reach question names the place, which the terminal reason would replace.
+  const rewritten = isReachRequest({ supportedDecisions: preferred?.decisions })
+    ? null
+    : terminalAttentionReason(preferred?.title, preferred?.tool_id, locale);
   if (rewritten) return rewritten;
-  const title = preferred?.title?.trim();
-  return title ? title : null;
+  const reach = preferred && pendingReachTitle(preferred, locale);
+  return reach || preferred?.title?.trim() || null;
 }
 
 /**
@@ -197,4 +227,20 @@ export function permissionDecisionActor(
   if (resolvedBy === "timeout") return "timeout";
   if (resolvedBy === "provider" || resolvedBy === "system") return "runtime";
   return "unknown";
+}
+
+/**
+ * The agent that settled the ask, when `permissionDecisionActor` says `agent`. The row stands in
+ * for the event only when both name the same actor, because a repeat reuses the request id.
+ */
+export function permissionDecisionResolver(
+  row: SessionInteractionRecord | undefined,
+  eventResolver: SessionInteractionRecord["resolver"],
+  eventResolvedBy?: string
+): SessionInteractionRecord["resolver"] {
+  if (eventResolver) return eventResolver;
+  const fromEvent = eventResolvedBy?.trim();
+  return row?.status === "resolved" && (!fromEvent || fromEvent === row.resolved_by?.trim())
+    ? row.resolver
+    : undefined;
 }

@@ -111,3 +111,54 @@ export function shareCatalogData(previous: unknown, next: unknown): unknown {
     ? previous
     : { pages, pageParams };
 }
+
+// Progress keeps the page's rank and its label projection until the next catalog read.
+function progressRow(
+  previous: SessionPayload,
+  fresh: SessionPayload,
+  health: boolean
+): SessionPayload {
+  const next: SessionPayload = {
+    ...fresh,
+    catalogOrder: previous.catalogOrder ?? {
+      updatedAt: previous.updated_at,
+      activityAt: previous.activity?.last_activity_at,
+      healthAt: previous.health?.last_activity_at,
+    },
+    label_root_id: previous.label_root_id,
+    label_revision: previous.label_revision,
+    session_labels: previous.session_labels,
+    label_sort_key: previous.label_sort_key,
+    label_last_activity_at: previous.label_last_activity_at,
+  };
+  if (!health && next.health) {
+    delete next.health;
+    next.badge = previous.badge;
+    next.board_column = previous.board_column;
+    next.waiting_on = previous.waiting_on;
+  }
+  return next;
+}
+
+export function updateCatalogRows(
+  data: unknown,
+  replacements: ReadonlyMap<string, SessionPayload>,
+  health: boolean
+): unknown {
+  const update = (rows: SessionPayload[]) => {
+    if (!rows.some(row => replacements.has(row.id))) return rows;
+    return rows.map(row => {
+      const fresh = replacements.get(row.id);
+      return fresh ? progressRow(row, fresh, health) : row;
+    });
+  };
+  const page = (current: CatalogPage) => {
+    const sessions = update(current.sessions);
+    const ancestors = current.ancestors && update(current.ancestors);
+    return sessions === current.sessions && ancestors === current.ancestors
+      ? current
+      : { ...current, sessions, ...(ancestors && { ancestors }) };
+  };
+  if (isCatalogData(data)) return { ...data, pages: data.pages.map(page) };
+  return isCatalogPage(data) ? page(data) : data;
+}

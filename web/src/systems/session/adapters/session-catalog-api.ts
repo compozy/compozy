@@ -1,3 +1,4 @@
+import type { OperationQuery } from "@/lib/api-contract";
 import { getLocale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/session_api";
 import {
@@ -120,4 +121,17 @@ export async function fetchSessionFacets(
     validateSessionFacetsLabelContract(normalized, facets, undefined, getLocale())
   );
   return facets;
+}
+
+export async function fetchSessionRows(
+  query: OperationQuery<"listSessionRows">,
+  signal: AbortSignal
+) {
+  const { data, error, response } = await apiClientFor().GET("/api/sessions/rows", {
+    params: { query },
+    signal,
+  });
+  const message = m.session_api_failed_to_fetch_sessions({}, { locale: getLocale() });
+  if (apiRequestFailed(response, error)) throwSessionRequestError(response, error, message);
+  return requireResponseData(data, response, message);
 }

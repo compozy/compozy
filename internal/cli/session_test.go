@@ -493,7 +493,7 @@ func TestSessionRuntimeCommandsPersistSelection(t *testing.T) {
 }
 
 func TestSessionPromptOriginLanguage(t *testing.T) {
-	t.Run("Should preserve the sender ID and the original machine hint for a rejected reply", func(t *testing.T) {
+	t.Run("Should localize the operator warning only for human output", func(t *testing.T) {
 		t.Setenv("COMPOZY_LANG", cliPortuguese)
 		deps := newWorkspaceTestDeps(t, &stubClient{})
 		deps.getenv = func(key string) string {
@@ -504,14 +504,15 @@ func TestSessionPromptOriginLanguage(t *testing.T) {
 		}
 		args := []string{"session", "prompt", "target", "message", "--in-reply-to", "msg-1"}
 		_, hint, err := executeRootCommand(t, deps, args...)
-		if !errors.Is(err, errPromptReplyRequiresSession) || !strings.Contains(hint, "desta sessão (active)") {
+		if !errors.Is(err, errPromptReplyRequiresSession) || !strings.Contains(hint, "próxima versão") ||
+			!strings.Contains(hint, "--from-session auto") {
 			t.Fatalf("reply hint = %q, %v", hint, err)
 		}
 		if text, ok := renderHumanExecutionError(err); !ok || !strings.Contains(text, "--in-reply-to exige") {
 			t.Fatalf("localized reply error = %q", text)
 		}
 		_, hint, err = executeRootCommand(t, deps, append(args, "-o", "json")...)
-		if !errors.Is(err, errPromptReplyRequiresSession) || !strings.Contains(hint, "this session (active)") {
+		if !errors.Is(err, errPromptReplyRequiresSession) || hint != fromSessionWarning+"\n" {
 			t.Fatalf("JSON reply hint = %q, %v", hint, err)
 		}
 	})
@@ -1864,7 +1865,59 @@ func TestSessionArchiveStoppedCommand(t *testing.T) {
 	}
 }
 
+type batchSeenClient struct {
+	*stubClient
+	request contract.SessionMarkSeenBatchRequest
+}
+
+func (c *batchSeenClient) MarkSessionSeenWithOptions(
+	_ context.Context,
+	id string,
+	req contract.SessionMarkSeenRequest,
+) (SessionRecord, error) {
+	c.request = contract.SessionMarkSeenBatchRequest{
+		SessionIDs:          []string{id},
+		AcknowledgeBlockers: req.AcknowledgeBlockers,
+	}
+	return SessionRecord{ID: id}, nil
+}
+
+func (c *batchSeenClient) MarkSessionsSeen(
+	_ context.Context,
+	req contract.SessionMarkSeenBatchRequest,
+) (contract.SessionMarkSeenBatchResponse, error) {
+	c.request = req
+	return contract.SessionMarkSeenBatchResponse{DryRun: req.DryRun, Matched: 2, Marked: 2, Acknowledged: 1}, nil
+}
+
 func TestSessionMarkSeenCommandForwardsTheSession(t *testing.T) {
+	for _, tc := range []struct {
+		args []string
+		want contract.SessionMarkSeenBatchRequest
+	}{
+		{[]string{"a", "--acknowledge-blockers"}, contract.SessionMarkSeenBatchRequest{SessionIDs: []string{"a"}, AcknowledgeBlockers: true}},
+		{[]string{"a", "b"}, contract.SessionMarkSeenBatchRequest{SessionIDs: []string{"a", "b"}}},
+		{[]string{"--workspace", "ws"}, contract.SessionMarkSeenBatchRequest{WorkspaceID: "ws"}},
+		{[]string{"--all-workspaces"}, contract.SessionMarkSeenBatchRequest{AllWorkspaces: true}},
+		{[]string{"--root", "a", "--dry-run", "--acknowledge-blockers"}, contract.SessionMarkSeenBatchRequest{RootSessionID: "a", DryRun: true, AcknowledgeBlockers: true}},
+	} {
+		t.Run("Should forward "+strings.Join(tc.args, " "), func(t *testing.T) {
+			t.Parallel()
+			client := &batchSeenClient{stubClient: withWorkspaceResolution(&stubClient{})}
+			args := append([]string{"session", "mark-seen", "-o", "json"}, tc.args...)
+			_, _, err := executeRootCommand(t, newWorkspaceTestDeps(t, client), args...)
+			got := client.request
+			if err != nil || !slices.Equal(got.SessionIDs, tc.want.SessionIDs) ||
+				got.WorkspaceID != tc.want.WorkspaceID ||
+				got.RootSessionID != tc.want.RootSessionID ||
+				got.AllWorkspaces != tc.want.AllWorkspaces ||
+				got.DryRun != tc.want.DryRun ||
+				got.AcknowledgeBlockers != tc.want.AcknowledgeBlockers {
+				t.Fatalf("request %+v, %v", got, err)
+			}
+		})
+	}
+
 	t.Run("Should mark the session as seen and surface a refusal", func(t *testing.T) {
 		t.Parallel()
 
@@ -3902,11 +3955,11 @@ func TestSessionStopFetchesUpdatedSession(t *testing.T) {
 
 		client := &profileTestDaemonClient{
 			DaemonClient: withWorkspaceResolution(&stubClient{
-				stopSessionFn: func(ctx context.Context, id string, wait bool, _ contract.SessionProcessPolicy) (SessionStopRecord, error) {
+				stopSessionFn: func(ctx context.Context, id string, wait, includeChildren bool, _ contract.SessionProcessPolicy) (SessionStopRecord, error) {
 					if got := profileQueryValues(ctx, nil).Get(profileFlagName); got != "research" {
 						t.Fatalf("StopSession() profile query = %q, want research", got)
 					}
-					if wait {
+					if wait || includeChildren {
 						t.Fatal("default stop must accept asynchronously")
 					}
 					stoppedID = id
@@ -3972,8 +4025,8 @@ func TestSessionStopFetchesUpdatedSession(t *testing.T) {
 					want.Verified, want.State, want.Status, want.Attention = true, session.StateStopped, "stopped", ""
 				}
 				client := withWorkspaceResolution(&stubClient{
-					stopSessionFn: func(_ context.Context, id string, wait bool, _ contract.SessionProcessPolicy) (SessionStopRecord, error) {
-						if id != "sess-1" || !wait {
+					stopSessionFn: func(_ context.Context, id string, wait, includeChildren bool, _ contract.SessionProcessPolicy) (SessionStopRecord, error) {
+						if id != "sess-1" || !wait || !includeChildren {
 							t.Fatalf("stop request = %s, wait=%t", id, wait)
 						}
 						return want, nil
@@ -3985,6 +4038,7 @@ func TestSessionStopFetchesUpdatedSession(t *testing.T) {
 					"session",
 					"stop",
 					"sess-1",
+					"--include-children",
 					"--wait",
 					"-o",
 					"json",
@@ -7572,7 +7626,7 @@ func TestSessionLifecycleProcessPolicy(t *testing.T) {
 				record := SessionRecord{ID: "sess-1", State: session.StateStopped}
 				client := &stubClient{
 					getSessionFn: func(context.Context, string) (SessionRecord, error) { return record, nil },
-					stopSessionFn: func(_ context.Context, _ string, _ bool, p contract.SessionProcessPolicy) (SessionStopRecord, error) {
+					stopSessionFn: func(_ context.Context, _ string, _, _ bool, p contract.SessionProcessPolicy) (SessionStopRecord, error) {
 						got, called = p, true
 						return SessionStopRecord{Verified: true, State: session.StateStopped}, nil
 					},
@@ -8530,6 +8584,27 @@ func TestSessionGoalErrorLanguage(t *testing.T) {
 		if !ok || json.Unmarshal(data, &payload) != nil || payload.ReasonCode == nil ||
 			*payload.ReasonCode != contract.GoalReasonWaitTimeout {
 			t.Fatalf("Goal JSON = %s", data)
+		}
+	})
+}
+
+func TestSessionMessages(t *testing.T) {
+	t.Parallel()
+	t.Run("Should reject a duration over seven days with exit status two", func(t *testing.T) {
+		t.Parallel()
+		_, _, err := executeRootCommand(t, newTestDeps(t, &stubClient{}), "session", "messages", "--since", "30d")
+		if usage, ok := errors.AsType[*cliUsageError](err); !ok || usage.cliExitCode() != 2 {
+			t.Fatalf("usage error = %v", err)
+		}
+	})
+	t.Run("Should accept a whole week or an RFC 3339 timestamp", func(t *testing.T) {
+		t.Parallel()
+		now := func() time.Time { return fixedTestNow }
+		for _, value := range []string{"7d", "168h", fixedTestNow.Add(-store.SessionMessageRetention).Format(time.RFC3339Nano)} {
+			got, err := messageStart(value, now)
+			if err != nil || !got.Equal(fixedTestNow.Add(-store.SessionMessageRetention)) {
+				t.Fatalf("since %s = %v, %v", value, got, err)
+			}
 		}
 	})
 }

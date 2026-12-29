@@ -12,6 +12,7 @@
     "desktop_update_attempt_mismatch": "o ID da tentativa de atualização do aplicativo não corresponde à operação",
     "desktop_update_digest_mismatch": "o hash do arquivo do aplicativo não corresponde ao da operação",
     "desktop_update_version_incomparable": "Não é possível comparar a versão instalada do aplicativo com a versão publicada.",
+    "desktop_update_check_incomplete": "A verificação de atualização do aplicativo não foi concluída. Verifique as atualizações novamente.",
     "desktop_update_current": "O aplicativo CompozyOS está atualizado.",
     "desktop_update_available": "A versão {version} do aplicativo CompozyOS está disponível."
 }

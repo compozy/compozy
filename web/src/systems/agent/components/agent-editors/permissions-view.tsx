@@ -19,6 +19,7 @@ import type { ProviderReviewer } from "@/systems/providers";
 import type { PermissionRuleDraft } from "../../lib/agent-permission-rules";
 import {
   agentPermissionLevels,
+  agentReachText,
   followSettingsLabel,
   isAgentPermissionLevel,
   permissionLabel,
@@ -109,7 +110,9 @@ const FOLLOW_SETTINGS = "follow-settings";
 function LevelGroup(props: AgentPermissionsViewProps & { alwaysOn: boolean }) {
   const locale = useLocale();
 
-  const { level, alwaysOn, readOnly, onLevelChange, settingsLevel } = props;
+  const { agent, level, alwaysOn, readOnly, onLevelChange, settingsLevel } = props;
+  const widerAccess = agent.workspace_access === "unrestricted";
+  const settingsReach = agentReachText(settingsLevel, widerAccess, locale);
   const unset = level === "";
   const shown = alwaysOn && unset ? ALWAYS_ON_DEFAULT_PERMISSION : level;
   const selectedValue = unset && !alwaysOn ? FOLLOW_SETTINGS : shown;
@@ -122,33 +125,40 @@ function LevelGroup(props: AgentPermissionsViewProps & { alwaysOn: boolean }) {
           description:
             selectedValue === FOLLOW_SETTINGS
               ? settingsLevel
-                ? m.agent_editors_uses_your_settings_right_now_permission_label(
-                    { permission_label: String(permissionLabel(settingsLevel, locale)) },
-                    { locale }
-                  )
+                ? [
+                    m.agent_editors_uses_your_settings_right_now_permission_label(
+                      { permission_label: String(permissionLabel(settingsLevel, locale)) },
+                      { locale }
+                    ),
+                    settingsReach,
+                  ]
+                    .filter(Boolean)
+                    .join(" ")
                 : m.agent_editors_uses_your_settings({}, { locale })
               : undefined,
           icon: Settings2,
           "data-testid": "agent-permissions-level-settings",
         },
       ];
-  const levels: RadioCardGroupOption<string>[] = agentPermissionLevels(locale).map(option => ({
-    value: option.value,
-    title: option.label,
-    description: selectedValue === option.value ? option.description : undefined,
-    icon: option.icon,
-    "data-testid": `agent-permissions-level-${option.value}`,
-    badge:
-      alwaysOn && unset && option.value === ALWAYS_ON_DEFAULT_PERMISSION ? (
-        <Pill size="sm" tone="neutral">
-          {m.agent_editors_default({}, { locale })}
-        </Pill>
-      ) : option.value === "auto" && props.reviewer === "unavailable" ? (
-        <Pill size="sm" tone="warning">
-          {m.agent_editors_not_available({}, { locale })}
-        </Pill>
-      ) : undefined,
-  }));
+  const levels: RadioCardGroupOption<string>[] = agentPermissionLevels(locale, widerAccess).map(
+    option => ({
+      value: option.value,
+      title: option.label,
+      description: selectedValue === option.value ? option.description : undefined,
+      icon: option.icon,
+      "data-testid": `agent-permissions-level-${option.value}`,
+      badge:
+        alwaysOn && unset && option.value === ALWAYS_ON_DEFAULT_PERMISSION ? (
+          <Pill size="sm" tone="neutral">
+            {m.agent_editors_default({}, { locale })}
+          </Pill>
+        ) : option.value === "auto" && props.reviewer === "unavailable" ? (
+          <Pill size="sm" tone="warning">
+            {m.agent_editors_not_available({}, { locale })}
+          </Pill>
+        ) : undefined,
+    })
+  );
   return (
     <RadioCardGroup
       aria-label={m.agent_editors_permission_level({}, { locale })}

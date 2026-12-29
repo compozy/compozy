@@ -19,6 +19,7 @@ import (
 	"github.com/compozy/compozy/internal/acp"
 	compozyconfig "github.com/compozy/compozy/internal/config"
 	eventspkg "github.com/compozy/compozy/internal/events"
+	"github.com/compozy/compozy/internal/fileutil"
 	"github.com/compozy/compozy/internal/modelcatalog"
 	speedpkg "github.com/compozy/compozy/internal/speed"
 	"github.com/compozy/compozy/internal/store"
@@ -631,6 +632,98 @@ func TestPromptRuntimeRejectsUnrestrictedModeForPersistedRestrictedSession(t *te
 	}
 }
 
+func TestPermissionInteractionPayloadShouldKeepPublicReachDetails(t *testing.T) {
+	t.Parallel()
+	payload, _ := permissionInteractionPayload(acp.AgentEvent{Raw: []byte(`{
+ "tool_id":"compozy__terminal_exec","options":[{"decision":"allow-session"}],
+ "tool_input":{"agent":"coder","place":"computer lab","target_computer_id":"cmp_1","all_profiles":true,
+ "action":{"risk":"unclassifiable","env":{"SECRET":"private"}}}}`)})
+	item := store.SanitizePendingInteraction(store.PendingInteraction{Payload: payload})
+	reach, input := item.Payload.Reach, item.Payload.Input
+	if reach == nil || reach.Agent != "coder" || reach.Place["computer_id"] != "cmp_1" ||
+		reach.Place["all_profiles"] != "true" {
+		t.Fatalf("public reach place = %+v", reach)
+	}
+	if input == nil || input.Fields["risk"] != "unclassifiable" || input.Fields["env"] != nil ||
+		input.Complete || !slices.Equal(input.Hidden, []string{"env"}) {
+		t.Fatalf("public reach action = %+v, want an incomplete action that names env", input)
+	}
+}
+
+// A client offers to allow a request only from a complete copy of its action.
+func TestPermissionInteractionPayloadShouldTellIfTheActionIsComplete(t *testing.T) {
+	t.Parallel()
+	long := strings.Repeat("a", store.PendingInteractionPayloadMaxBytes)
+	reach := func(action string) string {
+		return `{"tool_id":"compozy__terminal_exec","options":[{"decision":"allow-session"}],
+			"tool_input":{"agent":"coder","place":"computer lab","action":` + action + `}}`
+	}
+	for _, test := range []struct {
+		name     string
+		resource string
+		raw      string
+		complete bool
+		fields   map[string]any
+		hidden   []string
+	}{
+		{
+			name: "Should keep the short command of an ordinary request", raw: `{"tool_input":{"command":"make build"}}`,
+			complete: true, fields: map[string]any{"command": "make build"},
+		},
+		{
+			name: "Should keep the short command of a reach question", raw: reach(`{"command":"ls","risk":"read"}`),
+			complete: true, fields: map[string]any{"command": "ls", "risk": "read"},
+		},
+		{
+			name: "Should accept a request that has only a resource", resource: "protected.txt",
+			raw: `{"tool_call":{"title":"Modify protected file","kind":"edit"}}`, complete: true,
+		},
+		{
+			name: "Should keep an input that is not an object", raw: `{"tool_input":"rm -rf build"}`,
+			complete: true, fields: map[string]any{"input": "rm -rf build"},
+		},
+		{
+			name: "Should keep only the risk of an action that is too long",
+			raw:  reach(`{"command":"` + long + `","risk":"irreversible"}`), fields: map[string]any{"risk": "irreversible"},
+		},
+		{
+			name: "Should name a masked field", raw: `{"tool_input":{"command":"ls","api_key":"private-value"}}`,
+			fields: map[string]any{"command": "ls", "api_key": "[REDACTED]"}, hidden: []string{"api_key"},
+		},
+		{
+			name:   "Should name the credentials that it removes",
+			raw:    `{"tool_input":{"command":"ls","credentials":[{"ref":"a"}]}}`,
+			fields: map[string]any{"command": "ls"}, hidden: []string{"credentials"},
+		},
+		{name: "Should refuse a resource that it cuts", resource: long, raw: `{"tool_input":{}}`},
+		{
+			name: "Should refuse a request that changes more files than the resource names", resource: "a.txt",
+			raw: `{"tool_call":{"locations":[{"path":"a.txt"},{"path":"b.txt"}]}}`,
+		},
+		{name: "Should refuse a request that it cannot read", raw: `{"tool_input":`},
+		{name: "Should refuse a request without its event data"},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			t.Parallel()
+			payload, _ := permissionInteractionPayload(acp.AgentEvent{Resource: test.resource, Raw: []byte(test.raw)})
+			item := store.PendingInteraction{Payload: payload}
+			// The daemon cleans the row when it writes it and again on each read.
+			for range 2 {
+				item = store.SanitizePendingInteraction(item)
+				got := item.Payload.Input
+				if got == nil {
+					got = &store.PendingActionInput{}
+				}
+				if got.Complete != test.complete || !maps.Equal(got.Fields, test.fields) ||
+					!slices.Equal(got.Hidden, test.hidden) {
+					t.Fatalf("public action = %+v, want complete %t, fields %v, hidden %v",
+						got, test.complete, test.fields, test.hidden)
+				}
+			}
+		})
+	}
+}
+
 func TestPermissionInteractionPayloadShouldPreserveCanonicalToolID(t *testing.T) {
 	t.Parallel()
 
@@ -670,9 +763,73 @@ func (s *permissionTransitionFailOnce) TransitionPendingInteraction(
 	return s.SessionAttentionStore.TransitionPendingInteraction(ctx, req)
 }
 
+type extensionStatusCatalog struct {
+	*globaldb.GlobalDB
+	bindingReads int
+}
+
+func (c *extensionStatusCatalog) SessionInstanceID(context.Context, string) (string, error) {
+	c.bindingReads++
+	return "", store.ErrClosed
+}
+
 // TestManagerLifecycleCatalogTransitions keeps memory, persisted metadata, and catalog transitions consistent.
 func TestManagerLifecycleCatalogTransitions(t *testing.T) {
 	t.Parallel()
+	t.Run("Should read extension facts without resolving the instance binding", func(t *testing.T) {
+		t.Parallel()
+		ctx := t.Context()
+		manager := newWorkspaceSessionReadFixture(t, 1, 1)
+		db, ok := manager.sessionCatalog.(*globaldb.GlobalDB)
+		if !ok {
+			t.Fatal("expected SQLite catalog fixture")
+		}
+		catalog := &extensionStatusCatalog{GlobalDB: db}
+		manager.sessionCatalog = catalog
+		const workspaceID, id = "ws-read-00", "sess-read-000"
+		annotation := store.SessionAnnotation{Namespace: "ext-swarm", Key: "group", Kind: "member", Name: "worker"}
+		if err := db.CompareAndSetSessionAnnotation(ctx, store.SessionAnnotationUpdate{
+			SessionID: id, WorkspaceID: workspaceID, ProfileID: store.DefaultProfileID,
+			Namespace: annotation.Namespace, Annotation: &annotation,
+		}); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := db.SetSessionArchived(ctx, workspaceID, id, true); err != nil {
+			t.Fatal(err)
+		}
+
+		stopped, err := manager.ExtensionSessionInfo(ctx, id)
+		if err != nil || stopped == nil || stopped.State != StateStopped || stopped.ArchivedAt == nil ||
+			stopped.Annotation == nil || *stopped.Annotation != annotation || stopped.InstanceID != "" {
+			t.Fatalf("extension facts = %+v, %v, want the archived session with its annotation", stopped, err)
+		}
+
+		// The live owner differs from the owner of the stored annotation.
+		manager.sessions[id] = &Session{
+			ID: id, WorkspaceID: workspaceID, ProfileID: "marketing", State: StateActive, InstanceID: "stale",
+		}
+		live, err := manager.ExtensionSessionInfo(ctx, id)
+		if err != nil || live == nil || live.State != StateActive || live.Annotation != nil || live.InstanceID != "" {
+			t.Fatalf("extension facts = %+v, %v, want no stale binding or foreign annotation", live, err)
+		}
+		if catalog.bindingReads != 0 {
+			t.Fatalf("extension binding reads = %d, want 0", catalog.bindingReads)
+		}
+		if _, err := manager.StoredStatus(ctx, id); !errors.Is(err, store.ErrClosed) {
+			t.Fatalf("StoredStatus() error = %v, want the binding read error", err)
+		}
+
+		unavailable := &flakyAnnotationCatalog{GlobalDB: db}
+		unavailable.unavailable.Store(true)
+		manager.sessionCatalog = unavailable
+		if _, err := manager.ExtensionSessionInfo(
+			ctx,
+			id,
+		); err == nil ||
+			!strings.Contains(err.Error(), "temporary annotation read failure") {
+			t.Fatalf("ExtensionSessionInfo() error = %v, want the annotation read error", err)
+		}
+	})
 	t.Run("Should expose the managed Loop only during its own prompt", func(t *testing.T) {
 		t.Parallel()
 		ctx := testutil.Context(t)
@@ -1446,6 +1603,38 @@ func TestManagerLifecycleCatalogTransitions(t *testing.T) {
 		})
 	}
 
+	t.Run("Should record the public identity of a remote agent that decides", func(t *testing.T) {
+		t.Parallel()
+
+		_, restarted, catalog, sessionID := newOrphanResolutionHarness(
+			t,
+			store.PendingInteractionKindPermission,
+			store.PendingInteractionPayload{Decisions: []string{"allow-once", "reject-once"}},
+		)
+		caller := remoteMessageCaller("cmp_studio")
+		caller.Ceiling.Approvals = "once"
+		ctx := WithToolActor(testutil.Context(t), toolspkg.Scope{RemoteCaller: &caller})
+		if _, err := restarted.ApprovePermission(ctx, sessionID, acp.ApproveRequest{
+			RequestID: "request-orphan",
+			Decision:  "allow-once",
+		}); err != nil {
+			t.Fatalf("ApprovePermission(remote) error = %v", err)
+		}
+		resolved, err := catalog.ListPendingInteractions(
+			ctx, sessionID, []string{store.PendingInteractionStatusResolved},
+		)
+		if err != nil || len(resolved) != 1 {
+			t.Fatalf("ListPendingInteractions() = %#v, %v, want one resolved record", resolved, err)
+		}
+		want := store.InteractionResolver{
+			Kind: "computer", AgentName: "worker", ComputerID: "cmp_studio", ComputerName: "Studio",
+			SessionID: "same-session", SessionTitle: "Build",
+		}
+		if got := resolved[0].Payload.Resolver; got == nil || *got != want {
+			t.Fatalf("resolver = %#v, want %#v", got, want)
+		}
+	})
+
 	t.Run("Should atomically resolve an orphaned permission and preserve the first winner", func(t *testing.T) {
 		t.Parallel()
 
@@ -1480,6 +1669,12 @@ func TestManagerLifecycleCatalogTransitions(t *testing.T) {
 		}
 		if len(resolved) != 1 || resolved[0].ResolvedBy != "agent_session:"+creator.ID {
 			t.Fatalf("resolved interaction = %#v, want acting session", resolved)
+		}
+		wantResolver := store.InteractionResolver{
+			Kind: "session", AgentName: "coder", SessionID: creator.ID, SessionTitle: "session",
+		}
+		if got := resolved[0].Payload.Resolver; got == nil || *got != wantResolver {
+			t.Fatalf("resolver = %#v, want %#v", got, wantResolver)
 		}
 
 		duplicate, err := restarted.ApprovePermission(ctx, sessionID, acp.ApproveRequest{
@@ -2430,6 +2625,60 @@ func TestManagerLifecycleCatalogTransitions(t *testing.T) {
 		}
 	})
 
+	t.Run("Should retain the published runtime selection when metadata sync fails", func(t *testing.T) {
+		t.Parallel()
+
+		h := newHarness(t)
+		active := createSession(t, h)
+		t.Cleanup(func() { reportSessionStop(t, h, active.ID) })
+		before := active.Info()
+		selection := RuntimeSelection{
+			Provider:        "claude",
+			Model:           "claude-fable-5",
+			ReasoningEffort: "max",
+			Speed:           "normal",
+		}
+		write := func(path string, meta *store.SessionMeta) error {
+			if err := writeSessionMetaSnapshot(path, meta); err != nil {
+				return err
+			}
+			return fileutil.ErrPublishedNotDurable
+		}
+		active.persistMu.Lock()
+		err := h.manager.persistActiveRuntimeSelection(active, &selection, before.RuntimeSelectionRevision, write)
+		active.persistMu.Unlock()
+		if !errors.Is(err, fileutil.ErrPublishedNotDurable) {
+			t.Fatalf("runtime write error = %v, want the error after publication", err)
+		}
+
+		assertPublishedRuntimeSelection(t, active, selection, before.RuntimeSelectionRevision+1)
+	})
+
+	t.Run("Should retain the committed runtime selection when the catalog update fails", func(t *testing.T) {
+		t.Parallel()
+
+		catalog := newRecordingSessionCatalog()
+		h := newHarness(t, WithSessionCatalog(catalog))
+		active := createSession(t, h)
+		t.Cleanup(func() { reportSessionStop(t, h, active.ID) })
+		before := active.Info()
+		updateErr := errors.New("catalog update failed")
+		catalog.setUpdateErr(updateErr)
+		selection := RuntimeSelection{
+			Provider:        "claude",
+			Model:           "claude-fable-5",
+			ReasoningEffort: "max",
+			Speed:           "normal",
+		}
+		_, err := h.manager.SetRuntimeSelection(t.Context(), active.ID, selection, before.RuntimeSelectionRevision)
+		catalog.setUpdateErr(nil)
+		if !errors.Is(err, updateErr) {
+			t.Fatalf("SetRuntimeSelection() error = %v, want the catalog error", err)
+		}
+
+		assertPublishedRuntimeSelection(t, active, selection, before.RuntimeSelectionRevision+1)
+	})
+
 	t.Run("Should persist selected runtime without changing the active effective runtime", func(t *testing.T) {
 		t.Parallel()
 
@@ -2815,6 +3064,28 @@ func TestManagerLifecycleCatalogTransitions(t *testing.T) {
 			t.Fatalf("failed rename changed identity: memory=%q meta=%q", memoryName, metaName)
 		}
 	})
+}
+
+func assertPublishedRuntimeSelection(t *testing.T, active *Session, want RuntimeSelection, wantRevision int64) {
+	t.Helper()
+	meta := readMeta(t, active.MetaPath())
+	selected, revision := store.SessionRuntimeSelectionStateValues(meta.RuntimeSelectionValue())
+	durable := runtimeSelectionFromSessionStore(selected)
+	if durable == nil || !runtimeSelectionsEqual(*durable, want) || revision != wantRevision {
+		t.Fatalf(
+			"metadata selection = %+v at revision %d, want %+v at revision %d",
+			durable,
+			revision,
+			want,
+			wantRevision,
+		)
+	}
+	info := active.Info()
+	if info.SelectedRuntime == nil || !runtimeSelectionsEqual(*info.SelectedRuntime, want) ||
+		info.RuntimeSelectionRevision != wantRevision {
+		t.Fatalf("active selection = %+v at revision %d, want %+v at revision %d",
+			info.SelectedRuntime, info.RuntimeSelectionRevision, want, wantRevision)
+	}
 }
 
 func TestRuntimeSelectionAppliesLive(t *testing.T) {

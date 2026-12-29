@@ -52,6 +52,7 @@ builds:
       - -X github.com/compozy/compozy/internal/version.Commit={{ .ShortCommit }}
       - -X github.com/compozy/compozy/internal/version.BuildDate={{ .CommitDate }}
       - -X github.com/compozy/compozy/internal/version.SignInRequired=true
+      - -X github.com/compozy/compozy/internal/update.appleTeamBridge={{ .Version }}
     env:
       - CGO_ENABLED=0
     flags:
@@ -175,7 +176,9 @@ checksum:
     - glob: ./.artifacts/desktop/compat.json
 
 signs:
-  - cmd: cosign
+  # The dry-run builds a snapshot in a job that cannot request a signing identity.
+  - if: "{{ not .IsSnapshot }}"
+    cmd: cosign
     signature: "${artifact}.sigstore.json"
     args:
       - sign-blob

@@ -20,9 +20,9 @@ func withoutCatalogKind(q ListQuery) ListQuery {
 }
 
 func labelLiveRows(q ListQuery, active map[string]*Info, matches []store.SessionInfo) []store.LabelLiveRow {
-	hits := map[string]bool{}
+	hits := make(map[string]*store.SessionInfo, len(matches))
 	for i := range matches {
-		hits[matches[i].ID] = true
+		hits[matches[i].ID] = &matches[i]
 	}
 	result := make([]store.LabelLiveRow, 0, len(active))
 	for id, v := range active {
@@ -33,13 +33,17 @@ func labelLiveRows(q ListQuery, active map[string]*Info, matches []store.Session
 		if !q.MatchesWorkspaceFacet(v.WorkspaceID) {
 			continue
 		}
-		row := sessionCatalogInfoFromRuntime(v)
-		pos := sessionCatalogPosition(&row, q.Sort)
+		row, matched := hits[id]
+		if !matched {
+			// A parent outside the filter can still determine the order of a matching thread.
+			row = new(sessionCatalogInfoFromRuntime(v))
+		}
+		pos := sessionCatalogPosition(row, q.Sort)
 		live := store.LabelLiveRow{
 			ID:          id,
 			Profile:     v.ProfileID,
 			Workspace:   v.WorkspaceID,
-			Match:       hits[id],
+			Match:       matched,
 			CatalogKind: q.sessionKind(v),
 			Blocked:     !isPublicSessionCatalogInfo(v) || isInternalVerificationSession(v),
 			Badge:       string(BadgeForInfo(v)),

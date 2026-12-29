@@ -207,6 +207,7 @@
     "session_sidebar_search_placeholder": "Search titles and messages",
     "session_sidebar_search_sessions": "Search sessions",
     "session_sidebar_search_all_sessions": "Search all sessions",
+    "session_sidebar_clear_search": "Clear search",
     "session_sidebar_sessions": "Sessions",
     "session_sidebar_resize_sessions_sidebar": "Resize sessions sidebar",
     "session_sidebar_created": "Created",

@@ -29,6 +29,7 @@ import {
   withInstanceProjectGroups,
   type SessionListGroupSpec,
 } from "./session-list-groups";
+import { computerReadFilters } from "./session-list-filter";
 import type { SessionListGroupBy, SessionListSort } from "./session-list-preferences";
 import { buildTogetherProfileGroups, buildTogetherProjectGroups } from "./session-list-together";
 import { computerFoldKey, resolveComputerSectionFold } from "./session-sidebar-scope";
@@ -61,7 +62,7 @@ function laneFiltersForGroup(
   shared: SessionListFilters,
   labelSources?: SessionLabelSourcesModel
 ): SessionListFilters {
-  const baseShared = stripLabelQueryParams(shared);
+  const baseShared = computerReadFilters(stripLabelQueryParams(shared), source.isLocal);
   const filters: SessionListFilters =
     labelSources?.hasAnySupportedSource || shared.include_labels
       ? { ...baseShared, include_labels: true }
@@ -385,7 +386,8 @@ export function buildComputerBands(input: {
         labelView,
         labelSources,
       }),
-      boardCounts: source.facets?.facets.board,
+      // The daemon counts without the search.
+      boardCounts: shared.q ? undefined : source.facets?.facets.board,
       workspaceNameOf: workspaceNameResolverFor(
         source.workspaces,
         allProjects,

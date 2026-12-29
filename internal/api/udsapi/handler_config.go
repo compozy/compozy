@@ -4,6 +4,8 @@ import (
 	"log/slog"
 	"time"
 
+	"github.com/compozy/compozy/internal/credential"
+
 	"github.com/compozy/compozy/internal/sessionpanel"
 
 	authproviders "github.com/compozy/compozy/internal/providers"
@@ -74,6 +76,8 @@ type handlerConfig struct {
 	account               core.AccountService
 	remote                core.RemoteHostService
 	computers             core.ComputersService
+	credentials           *credential.Engine
+	credentialSources     credential.Connections
 	moveCoordinator       *sessionmove.Coordinator
 	providerUsage         core.ProviderUsageService
 	providerAdapters      core.ProviderAdapterService

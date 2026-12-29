@@ -6,6 +6,7 @@ import { useAuiState } from "@assistant-ui/react";
 import { useSessionRuntimeRenderContext } from "@/systems/session/hooks/use-session-runtime-render-context";
 import { sessionMessageMetadata } from "@/systems/session/lib/session-message-payload";
 import {
+  replyRecipientKey,
   sentReplyRecipients,
   type ReplyRecipient,
 } from "@/systems/session/lib/session-sent-replies";
@@ -22,7 +23,11 @@ function SentReplyChip({ recipient }: { recipient: ReplyRecipient }) {
     workspaceId: recipient.sender_workspace_id,
     currentWorkspaceId: context?.workspaceId ?? "",
     titleAtSend: recipient.sender_title,
-    agentName: null,
+    agentName: recipient.sender_agent_name ?? null,
+    address: {
+      computerId: recipient.sender_computer_id,
+      computerName: recipient.sender_computer_name,
+    },
   });
   const onOpen = useSessionMessageOpen();
   return (
@@ -51,7 +56,7 @@ export function SessionSentReplies() {
   return (
     <div className="flex min-w-0 flex-wrap gap-1.5" data-testid="session-sent-replies">
       {recipients.map(recipient => (
-        <SentReplyChip key={recipient.sender_session_id} recipient={recipient} />
+        <SentReplyChip key={replyRecipientKey(recipient)} recipient={recipient} />
       ))}
     </div>
   );

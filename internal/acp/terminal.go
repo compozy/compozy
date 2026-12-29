@@ -78,11 +78,12 @@ func (p *AgentProcess) handleCreateTerminal(
 	if err != nil {
 		return acpsdk.CreateTerminalResponse{}, err
 	}
-	if err := p.registerExternalTerminalProcess(ctx, host, response.TerminalId, request, ownership); err != nil {
-		if killErr := host.KillTerminal(response.TerminalId); killErr != nil {
+	id := string(response.TerminalId)
+	if err := p.registerExternalTerminalProcess(ctx, host, id, request, ownership); err != nil {
+		if killErr := host.KillTerminal(id); killErr != nil {
 			slog.Default().Warn(
 				"acp: cleanup unregistered terminal",
-				"terminal_id", response.TerminalId,
+				"terminal_id", id,
 				"error", killErr,
 			)
 		}
@@ -189,18 +190,19 @@ func (p *AgentProcess) handleKillTerminal(
 	if err := terminalRequestContextError(ctx, "kill"); err != nil {
 		return acpsdk.KillTerminalResponse{}, err
 	}
+	id := string(request.TerminalId)
 	host, err := p.toolHostOrDefault()
 	if err != nil {
 		return acpsdk.KillTerminalResponse{}, err
 	}
-	if err := killTerminalWithRequestContext(ctx, host, request.TerminalId); err != nil {
+	if err := killTerminalWithRequestContext(ctx, host, id); err != nil {
 		return acpsdk.KillTerminalResponse{}, err
 	}
 	completeCtx, cancelComplete := p.terminalCompletionContext(ctx)
 	defer cancelComplete()
 	p.completeExternalTerminalProcess(
 		completeCtx,
-		request.TerminalId,
+		id,
 		toolruntime.ProcessCompletion{Err: errors.New("terminal killed")},
 	)
 	return acpsdk.KillTerminalResponse{}, nil
@@ -224,12 +226,13 @@ func (p *AgentProcess) handleTerminalOutput(
 	if err := terminalRequestContextError(ctx, "output"); err != nil {
 		return acpsdk.TerminalOutputResponse{}, err
 	}
+	id := string(request.TerminalId)
 	host, err := p.toolHostOrDefault()
 	if err != nil {
 		return acpsdk.TerminalOutputResponse{}, err
 	}
 	if localHost, ok := host.(*localToolHost); ok {
-		output, truncated, exitStatus, err := localHost.terminalOutputStatusWithContext(ctx, request.TerminalId)
+		output, truncated, exitStatus, err := localHost.terminalOutputStatusWithContext(ctx, id)
 		if err != nil {
 			return acpsdk.TerminalOutputResponse{}, err
 		}
@@ -239,7 +242,7 @@ func (p *AgentProcess) handleTerminalOutput(
 			ExitStatus: exitStatus,
 		}, nil
 	}
-	output, err := outputTerminalWithRequestContext(ctx, host, request.TerminalId)
+	output, err := outputTerminalWithRequestContext(ctx, host, id)
 	if err != nil {
 		return acpsdk.TerminalOutputResponse{}, err
 	}
@@ -260,12 +263,13 @@ func (p *AgentProcess) handleWaitForTerminalExit(
 	ctx context.Context,
 	request acpsdk.WaitForTerminalExitRequest,
 ) (acpsdk.WaitForTerminalExitResponse, error) {
+	id := string(request.TerminalId)
 	host, err := p.toolHostOrDefault()
 	if err != nil {
 		return acpsdk.WaitForTerminalExitResponse{}, err
 	}
 	if localHost, ok := host.(*localToolHost); ok {
-		exitStatus, err := localHost.waitForTerminalExitStatus(ctx, request.TerminalId)
+		exitStatus, err := localHost.waitForTerminalExitStatus(ctx, id)
 		if err != nil {
 			return acpsdk.WaitForTerminalExitResponse{}, err
 		}
@@ -277,7 +281,7 @@ func (p *AgentProcess) handleWaitForTerminalExit(
 			Signal:   exitStatus.Signal,
 		}, nil
 	}
-	exitCode, err := host.WaitForTerminalExit(ctx, request.TerminalId)
+	exitCode, err := host.WaitForTerminalExit(ctx, id)
 	if err != nil {
 		return acpsdk.WaitForTerminalExitResponse{}, err
 	}
@@ -285,11 +289,11 @@ func (p *AgentProcess) handleWaitForTerminalExit(
 	defer cancelComplete()
 	p.completeExternalTerminalProcess(
 		completeCtx,
-		request.TerminalId,
+		id,
 		toolruntime.ProcessCompletion{ExitCode: new(exitCode)},
 	)
 	return acpsdk.WaitForTerminalExitResponse{
-		ExitCode: new(exitCode),
+		ExitCode: terminalWireExitCode(&exitCode),
 	}, nil
 }
 
@@ -300,18 +304,19 @@ func (p *AgentProcess) handleReleaseTerminal(
 	if err := terminalRequestContextError(ctx, "release"); err != nil {
 		return acpsdk.ReleaseTerminalResponse{}, err
 	}
+	id := string(request.TerminalId)
 	host, err := p.toolHostOrDefault()
 	if err != nil {
 		return acpsdk.ReleaseTerminalResponse{}, err
 	}
-	if err := releaseTerminalWithRequestContext(ctx, host, request.TerminalId); err != nil {
+	if err := releaseTerminalWithRequestContext(ctx, host, id); err != nil {
 		return acpsdk.ReleaseTerminalResponse{}, err
 	}
 	completeCtx, cancelComplete := p.terminalCompletionContext(ctx)
 	defer cancelComplete()
 	p.completeExternalTerminalProcess(
 		completeCtx,
-		request.TerminalId,
+		id,
 		toolruntime.ProcessCompletion{Error: "terminal released"},
 	)
 	return acpsdk.ReleaseTerminalResponse{}, nil

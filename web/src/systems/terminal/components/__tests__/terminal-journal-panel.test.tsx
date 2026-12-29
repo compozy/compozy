@@ -1,4 +1,5 @@
-import { render, screen, within } from "@testing-library/react";
+import { getLocalePreference, setLocalePreference } from "@compozy/i18n";
+import { act, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -10,7 +11,7 @@ import { shouldKeepTerminalJournalHost } from "../../lib/terminal-journal-host";
 import * as terminalAPI from "../../adapters/terminal-api";
 import { TerminalWindowHostContext } from "../../hooks/use-terminal-window-host";
 import { stubWindowActions } from "./terminal-window-harness";
-import { JOURNAL_FIXTURES } from "../../mocks/terminal-fixtures";
+import { JOURNAL_FIXTURES, REMOTE_AGENT_TERMINAL } from "../../mocks/terminal-fixtures";
 import type { TerminalJournalEntry } from "../../types";
 import { TerminalJournalPanel } from "../terminal-journal-panel";
 
@@ -40,6 +41,8 @@ function installLayout(inline: boolean): void {
  * marked estimated, cursor paging appends without duplicating rows, the two
  * empty states say different things, a filtered miss names N only when the
  * host counted, Stopped/Ended stay hollow, and selection is an elevated plate.
+ * A command of an agent on another computer names that computer (US-007), while
+ * a person who types in the same terminal keeps their own name.
  */
 
 function renderPanel(overrides: Partial<Parameters<typeof TerminalJournalPanel>[0]> = {}) {
@@ -369,6 +372,61 @@ describe("TerminalJournalPanel", () => {
 
     expect(
       within(screen.getByTestId("terminal-journal-row-cmd-actor-uuid")).getByText("An agent")
+    ).toBeInTheDocument();
+  });
+
+  it("Should name the agent and computer behind the commands of a remote terminal", async () => {
+    const entry = {
+      ...JOURNAL_FIXTURES[0]!,
+      command_id: "cmd-remote",
+      approval: "approved_on_source" as const,
+      terminal_id: REMOTE_AGENT_TERMINAL.id,
+      actor: { kind: "remote_agent" as const, id: "release-lead" },
+    };
+    const typed = {
+      ...entry,
+      command_id: "cmd-typed",
+      approval: "human" as const,
+      actor: { kind: "human" as const, id: "marina" },
+    };
+    renderPanel({ entries: [entry, typed], terminals: [REMOTE_AGENT_TERMINAL] });
+    const row = screen.getByTestId("terminal-journal-row-cmd-remote");
+    expect(within(row).getByText("release-lead on Mac Studio")).toBeInTheDocument();
+    expect(
+      within(screen.getByTestId("terminal-journal-row-cmd-typed")).getByText("marina")
+    ).toBeInTheDocument();
+    await userEvent.click(row);
+    const detail = screen.getByTestId("terminal-journal-detail");
+    const previous = getLocalePreference();
+    try {
+      expect(detail).toHaveTextContent("approved on the source computer");
+      act(() => setLocalePreference("pt-BR"));
+      expect(detail).toHaveTextContent("aprovado no computador de origem");
+    } finally {
+      act(() => setLocalePreference(previous));
+    }
+    expect(screen.getByTestId("terminal-journal-opened-by")).toHaveTextContent(
+      "release-lead on Mac Studio"
+    );
+  });
+
+  it("Should keep the computer of a remote agent after its terminal closes", () => {
+    const entry = {
+      ...JOURNAL_FIXTURES[0]!,
+      command_id: "cmd-closed",
+      terminal_id: null,
+      actor: {
+        kind: "remote_agent" as const,
+        id: "release-lead",
+        computer_id: "cmp_studio",
+        computer_name: "Mac Studio",
+      },
+    };
+    renderPanel({ entries: [entry], terminals: [] });
+    expect(
+      within(screen.getByTestId("terminal-journal-row-cmd-closed")).getByText(
+        "release-lead on Mac Studio"
+      )
     ).toBeInTheDocument();
   });
 

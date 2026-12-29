@@ -25,6 +25,7 @@ import (
 
 	"github.com/compozy/compozy/internal/workspaceaccess"
 
+	"github.com/compozy/compozy/internal/credential"
 	"github.com/compozy/compozy/internal/procutil"
 	"github.com/compozy/compozy/internal/redact"
 	"github.com/compozy/compozy/internal/store"
@@ -197,9 +198,112 @@ func assertConditionalCloseActor(t *testing.T, outcome string) {
 	}
 }
 
+func testRemoteActor() Actor {
+	return Actor{
+		Kind:      ActorKindRemoteAgent,
+		ID:        "agent",
+		ProfileID: "profile-a",
+		SenderKey: "cmp:studio/session-child",
+		Remote: &RemoteOwner{
+			ComputerID:   "studio",
+			ComputerName: "Studio",
+			SessionID:    "session-child",
+			AgentName:    "agent",
+			Title:        "Build",
+		},
+	}
+}
+
 // TestManagerAdmissionAndScope verifies terminal admission, actor identity, and workspace isolation across launch paths.
 func TestManagerAdmissionAndScope(t *testing.T) {
 	t.Parallel()
+
+	t.Run("Should pace only agent commands under pressure and preserve a canceled slot", func(t *testing.T) {
+		t.Parallel()
+		synctest.Test(t, func(t *testing.T) {
+			var pressured atomic.Bool
+			pressured.Store(true)
+			manager := &Service{}
+			if err := WithAgentCommandPacing(2, time.Second, pressured.Load)(manager); err != nil {
+				t.Fatal(err)
+			}
+			wait := manager.commandPace.wait
+			start := time.Now()
+			for _, kind := range []ActorKind{ActorKindAgent, ActorKindAgent, ActorKindHuman, ActorKindSystem} {
+				if err := wait(t.Context(), Actor{Kind: kind}); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if elapsed := time.Since(start); elapsed != 0 {
+				t.Fatalf("initial burst waited %v", elapsed)
+			}
+			ctx, cancel := context.WithCancel(t.Context())
+			defer cancel()
+			result := make(chan error, 1)
+			go func() { result <- wait(ctx, testAgentActor()) }()
+			synctest.Wait()
+			cancel()
+			if err := <-result; !errors.Is(err, context.Canceled) {
+				t.Fatalf("canceled command returned %v", err)
+			}
+			for range 2 {
+				if err := wait(t.Context(), testAgentActor()); err != nil {
+					t.Fatal(err)
+				}
+			}
+			pressured.Store(false)
+			if err := wait(t.Context(), testAgentActor()); err != nil {
+				t.Fatal(err)
+			}
+			if elapsed := time.Since(start); elapsed != minimumExecYield {
+				t.Fatalf("next burst waited %v, want %v", elapsed, minimumExecYield)
+			}
+		})
+	})
+
+	t.Run("Should release a delayed start at its budget and cancel waiting commands before launch", func(t *testing.T) {
+		t.Parallel()
+		synctest.Test(t, func(t *testing.T) {
+			const budget = minimumExecYield / 2
+			manager, starter, _ := newTestManager(
+				t,
+				DefaultSettings(),
+				WithAgentCommandPacing(1, budget, func() bool { return true }),
+			)
+			actor := testAgentActor()
+			start := time.Now()
+			for range 2 {
+				if err := manager.commandPace.wait(t.Context(), actor); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if elapsed := time.Since(start); elapsed != budget {
+				t.Fatalf("waited %v, want %v", elapsed, budget)
+			}
+			ctx, cancel := context.WithCancelCause(t.Context())
+			defer cancel(nil)
+			cause := fmt.Errorf("command owner stopped: %w", context.Canceled)
+			result := make(chan error, 2)
+			go func() {
+				_, err := manager.Exec(ctx, ExecRequest{WS: "workspace-a", Actor: actor, Command: "printf"})
+				result <- err
+			}()
+			go func() {
+				_, err := manager.OpenPipe(ctx, PipeRequest{WS: "workspace-a", Actor: actor, Argv: []string{"printf"}})
+				result <- err
+			}()
+			synctest.Wait()
+			cancel(cause)
+			for range 2 {
+				if err := <-result; !errors.Is(err, cause) || !errors.Is(err, context.Canceled) {
+					t.Fatalf("waiting command returned %v, want %v", err, cause)
+				}
+			}
+			if len(starter.started) != 0 {
+				t.Fatal("a canceled command reached the process launcher")
+			}
+		})
+	})
 
 	t.Run("Should close only the idle prompt observed by the operator", func(t *testing.T) {
 		t.Parallel()
@@ -1550,6 +1654,86 @@ func TestManagerAdmissionAndScope(t *testing.T) {
 		}
 	})
 
+	t.Run("Should reject a terminal ID shared by two profiles", func(t *testing.T) {
+		t.Parallel()
+		const id ID = "term-aaaaaaaaaaaa"
+		m := &Service{terminals: map[terminalKey]*session{
+			{workspaceID: "workspace-a", profileID: "a", id: id}: {},
+			{workspaceID: "workspace-a", profileID: "b", id: id}: {},
+		}}
+		if _, ok := m.TerminalDestination(id); ok {
+			t.Fatal("ambiguous owner")
+		}
+	})
+	t.Run("Should isolate the remote sender and let a local person close the terminal", func(t *testing.T) {
+		t.Parallel()
+		m, _, _ := newTestManager(t, DefaultSettings())
+		actor := testRemoteActor()
+		h, err := m.Open(t.Context(), OpenRequest{WS: "workspace-a", Shell: "sh", Actor: actor})
+		if err != nil {
+			t.Fatal(err)
+		}
+		info := h.Info()
+		if info.BoundRun != nil || !info.Owner.BelongsTo(actor) || info.Owner.Remote == nil ||
+			*info.Owner.Remote != *actor.Remote ||
+			info.Owner.SessionID != "" {
+			t.Fatalf("unexpected remote owner: %+v", info.Owner)
+		}
+		info.Owner.Remote.Title = "changed"
+		if h.Info().Owner.Remote.Title != actor.Remote.Title {
+			t.Fatal("reader changed the terminal owner")
+		}
+		owner, ok := m.TerminalDestination(info.ID)
+		if !ok || owner.WorkspaceID != info.WS || owner.ProfileID != actor.ProfileID {
+			t.Fatalf("destination = %+v, %v", owner, ok)
+		}
+		if _, err := m.Handle(t.Context(), info.WS, "profile-b", info.ID); !errors.Is(err, ErrNotFound) {
+			t.Fatalf("foreign handle = %v", err)
+		}
+		if state, err := m.PollMonitor(
+			t.Context(),
+			owner,
+			info.ID,
+			"",
+		); err != nil ||
+			state.Reason != terminalWaitStillRunning {
+			t.Fatalf("monitor = %+v, %v", state, err)
+		}
+		other := actor
+		other.SenderKey = "cmp:other/session-child"
+		for _, foreign := range []Actor{other, testAgentActor()} {
+			if info.Owner.BelongsTo(foreign) ||
+				!errors.Is(h.Write(t.Context(), foreign, []byte("wrong")), ErrNotFound) {
+				t.Fatal("another sender controlled the terminal")
+			}
+		}
+		if err := h.Write(t.Context(), actor, []byte("pwd\n")); err != nil {
+			t.Fatal(err)
+		}
+		if closed, err := m.CloseIdleSessionTerminals(t.Context(), actor.Remote.SessionID); err != nil || closed != 0 {
+			t.Fatalf("local session stop = %d, %v", closed, err)
+		}
+		person := Actor{Kind: ActorKindHuman, ID: "operator", ProfileID: info.ProfileID}
+		if _, err := m.Close(t.Context(), info.WS, info.ID, person, SignalHUP); err != nil {
+			t.Fatal(err)
+		}
+	})
+	t.Run("Should release a terminal in another workspace when the source run ends", func(t *testing.T) {
+		t.Parallel()
+		m, _, _ := newTestManager(t, DefaultSettings())
+		actor := testAgentActor()
+		actor.Source = &ActorSource{WorkspaceID: "workspace-b", ProfileID: actor.ProfileID}
+		h, err := m.Open(t.Context(), OpenRequest{WS: "workspace-a", Shell: "sh", Actor: actor})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if m.RunEnded(t.Context(), "workspace-a", actor) != 0 || h.Info().BoundRun == nil {
+			t.Fatal("destination released the source run")
+		}
+		if m.RunEnded(t.Context(), "workspace-b", actor) != 1 || h.Info().BoundRun != nil {
+			t.Fatal("source run stayed bound")
+		}
+	})
 	t.Run("Should keep the owner session of a subagent after its run ends", func(t *testing.T) {
 		t.Parallel()
 		type call struct{ workspaceID, profileID, sessionID string }
@@ -2714,6 +2898,7 @@ func TestManagerRetentionAndReaper(t *testing.T) {
 			name       string
 			ttl        time.Duration
 			human      bool
+			remote     bool
 			keepRun    bool
 			viewer     bool
 			viewerLeft bool
@@ -2724,6 +2909,9 @@ func TestManagerRetentionAndReaper(t *testing.T) {
 			wantClosed bool
 		}{
 			{
+				name: "Should close an idle remote shell without a run notification", remote: true, ttl: time.Minute, wantClosed: true,
+				processes: terminalpty.ProcessActivity{Verified: true},
+			}, {
 				name: "Should close an idle shell", ttl: time.Minute, wantClosed: true,
 				processes: terminalpty.ProcessActivity{Verified: true},
 			},
@@ -2780,9 +2968,19 @@ func TestManagerRetentionAndReaper(t *testing.T) {
 				settings.AgentIdleTTL, settings.DetachedTTL = tc.ttl, time.Hour
 				manager, starter, _ := newTestManager(t, settings, WithClock(clock.Now), WithNotifier(bus))
 				var target *session
-				if tc.human {
+				switch {
+				case tc.remote:
+					handle, err := manager.Open(
+						t.Context(),
+						OpenRequest{WS: "workspace-a", Shell: "sh", Actor: testRemoteActor()},
+					)
+					if err != nil {
+						t.Fatal(err)
+					}
+					target = handle.(*session)
+				case tc.human:
 					target = openTestTerminal(t, manager, "workspace-a", "profile-a").(*session)
-				} else {
+				default:
 					target, _ = openAgentShell(t, manager, starter)
 				}
 				proc := starter.latest()
@@ -2805,7 +3003,7 @@ func TestManagerRetentionAndReaper(t *testing.T) {
 					})
 					defer leave()
 				}
-				if !tc.keepRun && !tc.human {
+				if !tc.keepRun && !tc.human && !tc.remote {
 					manager.SessionRunEnded(t.Context(), "workspace-a", "profile-a", "session-child", "run-a", 1)
 				}
 				run := testAgentActor()
@@ -3042,6 +3240,23 @@ func TestManagerProfileAndShutdownLifecycle(t *testing.T) {
 					}
 				})
 			})
+		}
+	})
+
+	t.Run("Should close the emulator when a visible exec fails before publication", func(t *testing.T) {
+		t.Parallel()
+		manager, _, _ := newTestManager(t, DefaultSettings())
+		item := newSession(
+			t.Context(), manager, newFakeProc(1003), Info{Mode: ModePTY},
+			testAgentActor(), DefaultSettings(), "", "", 80, 24, true,
+		)
+		cause := errors.New("publication failed")
+		if err := cleanupExecRun(t.Context(), &execRun{item: item}, cause); !errors.Is(err, cause) {
+			t.Fatalf("rollback lost the publication error: %v", err)
+		}
+		snapshot, err := item.vt.Screen(t.Context())
+		if err != nil || !snapshot.Ended || !errors.Is(item.ctx.Err(), context.Canceled) {
+			t.Fatalf("rollback left the visible terminal active: %v", err)
 		}
 	})
 
@@ -3944,6 +4159,68 @@ func TestManagerExecShapesAndOutputContract(t *testing.T) {
 		},
 	)
 
+	t.Run("Should return a catalog ID for a short remote pipe and keep the command policy", func(t *testing.T) {
+		t.Parallel()
+		journal := &fakeRecordingJournal{}
+		manager, starter, _ := newTestManager(t, DefaultSettings(), WithJournal(journal))
+		remote := testRemoteActor()
+		request := ExecRequest{
+			WS:       "workspace-a",
+			Actor:    remote,
+			Command:  "rm",
+			Args:     []string{"-rf", "/"},
+			Approval: ApprovalOnSource,
+		}
+		if _, err := manager.Exec(
+			t.Context(),
+			request,
+		); !errors.Is(err, ErrPolicyDenied) ||
+			starter.starts.Load() != 0 {
+			t.Fatalf("remote command denial = %v", err)
+		}
+		request.Command, request.Args = "pwd", nil
+		request.Env = map[string]string{"COMPOZY_SESSION_ID": "fake"}
+		done := make(chan error, 1)
+		var result *ExecResult
+		go func() {
+			var err error
+			result, err = manager.Exec(t.Context(), request)
+			done <- err
+		}()
+		proc := receiveStartedProc(t, starter)
+		if proc.spec.Env["COMPOZY_SESSION_ID"] != "" || proc.spec.Env["COMPOZY_AGENT"] != remote.ID {
+			t.Error("incorrect remote process identity")
+		}
+		if err := proc.emit([]byte("result")); err != nil {
+			t.Fatal(err)
+		}
+		proc.complete(terminalExit("exited", new(7), nil))
+		if err := <-done; err != nil {
+			t.Fatal(err)
+		}
+		if result.TerminalID == nil || result.ExitCode == nil || *result.ExitCode != 7 || result.Output != "result" {
+			t.Fatalf("remote result = %+v", result)
+		}
+		info, err := manager.Get(t.Context(), request.WS, remote.ProfileID, *result.TerminalID)
+		if err != nil || info.Mode != ModePipe || !info.Owner.BelongsTo(remote) {
+			t.Fatalf("remote pipe = %+v, %v", info, err)
+		}
+		journal.mu.Lock()
+		defer journal.mu.Unlock()
+		if len(journal.rows) != 1 || journal.rows[0].Approval != ApprovalOnSource {
+			t.Fatalf("remote approval = %+v", journal.rows)
+		}
+	})
+	t.Run("Should require local approval despite a source label", func(t *testing.T) {
+		t.Parallel()
+		manager, starter, _ := newTestManager(t, DefaultSettings())
+		_, err := manager.Exec(t.Context(), ExecRequest{
+			WS: "workspace-a", Actor: testAgentActor(), Command: "pwd", Approval: ApprovalOnSource,
+		})
+		if !errors.Is(err, ErrApprovalRequired) || starter.starts.Load() != 0 {
+			t.Fatalf("local approval = %v, starts = %d", err, starter.starts.Load())
+		}
+	})
 	t.Run("Should preserve an irreversible policy denial instead of requesting approval", func(t *testing.T) {
 		t.Parallel()
 		manager, starter, _ := newTestManager(t, DefaultSettings())
@@ -4416,6 +4693,41 @@ func TestManagerExecShapesAndOutputContract(t *testing.T) {
 		}
 		if starts := starter.starts.Load(); starts != execCeilingFactor {
 			t.Fatalf("process starts = %d, want %d", starts, execCeilingFactor)
+		}
+	})
+
+	t.Run("Should keep a published command when the remote sender disconnects before yield", func(t *testing.T) {
+		t.Parallel()
+		ctx, cancel := context.WithCancel(t.Context())
+		defer cancel()
+		bus := NewNotifier(nil)
+		var id ID
+		bus.Observe(func(_ context.Context, event Event) {
+			if event.Kind == EventKindOpened {
+				id = event.TerminalID
+				cancel()
+			}
+		})
+		manager, starter, _ := newTestManager(t, DefaultSettings(), WithNotifier(bus))
+		remote := testRemoteActor()
+		_, err := manager.Exec(ctx, ExecRequest{
+			WS: "workspace-a", Command: "server", Actor: remote, Approval: "approved_once",
+		})
+		if !errors.Is(err, context.Canceled) {
+			t.Fatalf("sender error = %v", err)
+		}
+		info, err := manager.Get(t.Context(), "workspace-a", remote.ProfileID, id)
+		if err != nil || info.Exit != nil || !info.Owner.BelongsTo(remote) {
+			t.Fatalf("terminal after disconnect = %+v, %v", info, err)
+		}
+		select {
+		case <-starter.latest().done:
+			t.Fatal("sender disconnect stopped the remote command")
+		default:
+		}
+		person := Actor{Kind: ActorKindHuman, ID: "operator", ProfileID: remote.ProfileID}
+		if _, err := manager.Close(t.Context(), info.WS, id, person, SignalHUP); err != nil {
+			t.Fatal(err)
 		}
 	})
 
@@ -6250,6 +6562,74 @@ func TestTerminalWatch(t *testing.T) {
 		}
 	})
 
+	// IT-008. The receipt follows bytes written, even when the request disappears.
+	for _, tc := range []struct {
+		name  string
+		count int
+		want  credential.ReceiptOutcome
+	}{
+		{"Should release the claim after zero bytes", 0, credential.NotStarted},
+		{"Should consume the claim after a partial answer", 2, credential.Delivered},
+		{"Should consume the claim after a lost resolution", -1, credential.Delivered},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			m, target, proc, clock, _ := setup(t)
+			lease := &terminalLeaseStub{manager: m, binding: credential.Binding{Prompt: true}}
+			if err := WithCredentialLeaser(lease)(m); err != nil {
+				t.Fatal(err)
+			}
+			req := detectHidden(t, m, target, proc, clock)
+			ref := credential.Ref("op://test/login/password")
+			answer := func() error {
+				_, err := target.AnswerInput(t.Context(), testAgentActor(), req.ID, InputAnswer{Credential: &ref})
+				return err
+			}
+			var err error
+			switch tc.count {
+			case 0:
+				proc.blockWrites(nil, nil, io.ErrClosedPipe)
+				err = answer()
+			case 2:
+				proc.failNextWriteAfter(tc.count, io.ErrClosedPipe)
+				err = answer()
+			default:
+				started, release, done := make(chan struct{}), make(chan struct{}), make(chan error, 1)
+				proc.blockWrites(started, release, nil)
+				go func() { done <- answer() }()
+				<-started
+				lost := InputOutcome{Outcome: InputResolutionOutcomeSuperseded, Redacted: true}
+				m.inputs.mu.Lock()
+				pending := m.inputs.resolveLocked(m.inputs.pending[req.ID], lost, testAgentActor(), "")
+				m.inputs.mu.Unlock()
+				m.inputs.finishResolution(pending, lost)
+				close(release)
+				err = <-done
+			}
+			if err == nil || lease.receipt.Outcome != tc.want {
+				t.Fatalf("unexpected receipt %q", lease.receipt.Outcome)
+			}
+			if tc.count < 0 && proc.inputString() != lease.Values()[0].Value.Reveal()+"\n" {
+				t.Fatal("lost resolution did not follow a full write")
+			}
+		})
+	}
+	t.Run("Should reject a credential for a visible question", func(t *testing.T) {
+		t.Parallel()
+		m, target, proc, clock, _ := setup(t)
+		proc.setForeground(42)
+		emitPrompt(t, target, proc, "\r\nOverwrite the file? [y/N] ", "Overwrite the file? [y/N]")
+		tick(t, m, clock, visiblePromptQuiet)
+		m.SessionRunEnded(t.Context(), "workspace-a", "profile-a", "session-child", "run-a", 1)
+		tick(t, m, clock, activityWatchPeriod)
+		req := waitForInputRequests(t, m, "workspace-a", scope, 1)[0]
+		ref := credential.Ref("op://test/login/password")
+		_, err := target.AnswerInput(t.Context(), testAgentActor(), req.ID, InputAnswer{Credential: &ref})
+		if !errors.Is(err, credential.ErrPromptVisible) || proc.inputString() != "" {
+			t.Fatal("visible prompt accepted a credential")
+		}
+	})
+
 	t.Run("Should ask again after a wrong hidden answer", func(t *testing.T) {
 		t.Parallel()
 		manager, target, proc, clock, events := setup(t)
@@ -6604,4 +6984,341 @@ func waitForInput(t *testing.T, proc *fakeProc, want string) {
 		}
 		time.Sleep(5 * time.Millisecond)
 	}
+}
+
+type terminalLeaseStub struct {
+	started  bool
+	finishes int
+	manager  *Service
+	binding  credential.Binding
+	once     string
+	receipt  credential.Receipt
+}
+
+func (l *terminalLeaseStub) ResolveUse(
+	ctx context.Context,
+	c credential.Caller,
+	d credential.Destination,
+	_ []credential.FieldBinding,
+) (credential.Use, []credential.Field, credential.Prompt, error) {
+	var prompt credential.Prompt
+	var err error
+	if d.TerminalID != "" {
+		prompt, err = l.manager.CredentialPrompt(ctx, c, d.TerminalID)
+	}
+	return credential.Use{
+		SessionID: c.SessionID,
+		Terminal:  d.TerminalID,
+		Input:     prompt.InputRequestID,
+	}, nil, prompt, err
+}
+func (l *terminalLeaseStub) Lease(_ context.Context, use credential.Use) (credential.Lease, error) {
+	if l.once != "" && l.once != use.Input {
+		return nil, credential.ErrUseMismatch
+	}
+	return l, nil
+}
+func (l *terminalLeaseStub) Values() []credential.BoundSecret {
+	code := "714803"
+	if l.started {
+		code = "129406"
+	}
+	return []credential.BoundSecret{{Binding: l.binding, Value: credential.NewSecret(code)}}
+}
+func (l *terminalLeaseStub) MarkStdinIncomplete(context.Context, string) error {
+	l.receipt.ErrorCode = "credential_stdin_incomplete"
+	return nil
+}
+func (l *terminalLeaseStub) Start(context.Context) error {
+	l.started = true
+	return nil
+}
+func (l *terminalLeaseStub) Finish(_ context.Context, r credential.Receipt) error {
+	l.finishes++
+	l.receipt = r
+	return nil
+}
+
+// IT-008. The second prompt has a new identity even in the same foreground process.
+func TestCredentialPromptIdentity(t *testing.T) {
+	t.Parallel()
+	if runtime.GOOS == "windows" {
+		t.Skip("requires POSIX termios")
+	}
+	ctx, cancel := context.WithTimeout(t.Context(), 15*time.Second)
+	defer cancel()
+	bus := NewNotifier(nil)
+	prompts := make(chan InputRequestID, 4)
+	bus.Observe(func(_ context.Context, e Event) {
+		if e.Kind == EventKindInputRequested && e.Detail != nil && e.Detail.Redacted {
+			prompts <- e.Detail.RequestID
+		}
+	})
+	next := func() InputRequestID {
+		select {
+		case id := <-prompts:
+			return id
+		case <-ctx.Done():
+			t.Fatal("no hidden prompt")
+			return ""
+		}
+	}
+	l := &terminalLeaseStub{binding: credential.Binding{Prompt: true}}
+	m, _, _ := newTestManager(
+		t,
+		DefaultSettings(),
+		WithPTY(terminalpty.New()),
+		WithCredentialLeaser(l),
+		WithNotifier(bus),
+	)
+	l.manager = m
+	if err := m.Start(ctx); err != nil {
+		t.Fatal(err)
+	}
+	actor := testAgentActor()
+	result, err := m.Exec(
+		ctx,
+		ExecRequest{
+			WS:       "workspace-a",
+			Actor:    actor,
+			Approval: "approved_once",
+			Visible:  true,
+			YieldMs:  250,
+			Command:  "/bin/sh",
+			Args: []string{
+				"-c",
+				"stty -echo; printf 'Password: '; IFS= read -r a; test -n \"$a\" || exit 1; printf '\\nPassword: '; IFS= read -r b; stty echo; test \"$a\" = \"$b\"",
+			},
+		},
+	)
+	if err != nil || result.TerminalID == nil {
+		t.Fatalf("start PTY: %v", err)
+	}
+	h, err := m.Handle(ctx, "workspace-a", actor.ProfileID, *result.TerminalID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ref := credential.Ref("op://test/login/password")
+	answer := InputAnswer{Credential: &ref}
+	first := next()
+	peer := actor
+	peer.SessionID = "other"
+	if _, err := h.AnswerInput(ctx, peer, first, answer); !errors.Is(err, credential.ErrPromptMissing) {
+		t.Fatal("peer saw a prompt")
+	}
+	l.once = string(first)
+	if out, err := h.AnswerInput(
+		ctx,
+		actor,
+		first,
+		answer,
+	); err != nil || !out.Redacted || out.DeliveredBytes != 0 ||
+		out.Length != 0 {
+		t.Fatalf("first delivery: %v", err)
+	}
+	second := next()
+	if _, err := h.AnswerInput(ctx, actor, second, answer); !errors.Is(err, credential.ErrUseMismatch) {
+		t.Fatal("reused a prompt approval")
+	}
+	l.once = ""
+	if _, err := h.AnswerInput(ctx, actor, "", answer); err != nil || l.receipt.Outcome != credential.Delivered {
+		t.Fatalf("session delivery: %v", err)
+	}
+	exited, err := h.Wait(ctx, WaitCondition{Until: "exit"})
+	if err != nil || exited.ExitCode == nil || *exited.ExitCode != 0 {
+		t.Fatal("the PTY did not receive both answers")
+	}
+}
+
+type blockedCredentialPipe struct {
+	*fakeProc
+	unblock func()
+}
+
+func (p *blockedCredentialPipe) CloseInput() error { p.unblock(); return nil }
+
+func TestCredentialProcessDelivery(t *testing.T) {
+	t.Parallel()
+	// An idle credential drain is complete even when another phase has used the caller budget.
+	t.Run("Should complete an idle credential drain with an expired context", func(t *testing.T) {
+		t.Parallel()
+		m, _, _ := newTestManager(t, DefaultSettings())
+		ctx, cancel := context.WithCancel(t.Context())
+		cancel()
+		if err := m.WaitCredentialDeliveries(ctx); err != nil {
+			t.Fatalf("idle credential drain: %v", err)
+		}
+	})
+	t.Run("Should wait for a refreshed lease before shutdown and refuse additional deliveries", func(t *testing.T) {
+		t.Parallel()
+		synctest.Test(t, func(t *testing.T) {
+			l := &terminalLeaseStub{binding: credential.Binding{Env: "KEY"}}
+			m, _, root := newTestManager(t, DefaultSettings(), WithCredentialLeaser(l))
+			spec := ProcSpec{Argv: []string{"sh"}, Cwd: root, Env: map[string]string{}}
+			req := ExecRequest{
+				Actor:       testAgentActor(),
+				WS:          "workspace-a",
+				Credentials: []credential.FieldBinding{{Ref: "op://test/login/password", Env: "KEY"}},
+			}
+			d, err := m.prepareCredentials(t.Context(), req, "term-1", &spec)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer d.filter.close()
+			stopped := make(chan error, 1)
+			go func() { stopped <- m.Shutdown(t.Context()) }()
+			synctest.Wait()
+			if len(stopped) != 0 {
+				t.Error("drain returned before Finish")
+			}
+			if spec.Env["KEY"] != "129406" || d.filter.field(spec.Env["KEY"]) != "[REDACTED]" {
+				t.Error("delivery or filter used a stale value")
+			}
+			if second, err := m.prepareCredentials(t.Context(), req, "term-2", &spec); err == nil {
+				second.finish(t.Context(), m, "")
+				second.filter.close()
+				t.Error("admitted a lease during shutdown")
+			}
+			d.finish(t.Context(), m, "")
+			if err := <-stopped; err != nil || l.finishes != 1 || l.receipt.Outcome != credential.NotStarted {
+				t.Fatalf("shutdown did not join exactly one receipt: %v", err)
+			}
+		})
+	})
+	for _, tc := range []struct {
+		name     string
+		shutdown bool
+	}{
+		{name: "Should close blocked stdin after thirty seconds"},
+		{name: "Should close blocked stdin during shutdown", shutdown: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			synctest.Test(t, func(t *testing.T) {
+				l := &terminalLeaseStub{}
+				m, _, _ := newTestManager(t, DefaultSettings(), WithCredentialLeaser(l))
+				started, release := make(chan struct{}), make(chan struct{})
+				p := &blockedCredentialPipe{
+					fakeProc: newFakeProc(1002),
+					unblock:  sync.OnceFunc(func() { close(release) }),
+				}
+				p.blockWrites(started, release, io.ErrClosedPipe)
+				item := &session{
+					ctx:     t.Context(),
+					manager: m,
+					proc:    p,
+					stdin: &credentialDelivery{
+						lease:     l,
+						lifecycle: m.credentialCtx,
+						input:     l.Values()[0].Value,
+						receipt:   credential.Receipt{Outcome: credential.Delivered},
+					},
+				}
+				m.mu.Lock()
+				m.retainCredentialUseLocked()
+				m.mu.Unlock()
+				item.stdin.finish(t.Context(), m, "")
+				// Read the receipt before the writer starts. The writer changes it after the timeout.
+				if l.receipt.Outcome != credential.Delivered || l.receipt.ErrorCode != "" {
+					t.Fatal("blocked stdin deferred the delivery receipt")
+				}
+				done := item.startCredentialInput()
+				<-started
+				if tc.shutdown {
+					start := time.Now()
+					if err := m.Shutdown(t.Context()); err != nil {
+						t.Fatal(err)
+					}
+					if time.Since(start) != 0 {
+						t.Fatal("shutdown waited for the stdin delivery timeout")
+					}
+				} else {
+					time.Sleep(30*time.Second - time.Millisecond)
+					select {
+					case <-done:
+						t.Fatal("early stdin close")
+					default:
+					}
+					time.Sleep(time.Millisecond)
+				}
+				synctest.Wait()
+				select {
+				case <-done:
+				default:
+					t.Fatal("stdin writer did not stop")
+				}
+				if l.finishes != 1 || l.receipt.Outcome != credential.Delivered ||
+					l.receipt.ErrorCode != "credential_stdin_incomplete" {
+					t.Fatal("missing incomplete stdin receipt")
+				}
+				if err := p.Close(); err != nil {
+					t.Fatal(err)
+				}
+			})
+		})
+	}
+
+	t.Run("Should distinguish creation from a preflight failure and an unknown outcome", func(t *testing.T) {
+		t.Parallel()
+		m, _, _ := newTestManager(t, DefaultSettings())
+		_, err := terminalpty.New().Start(t.Context(), ProcSpec{Mode: terminalpty.ModePipe})
+		if fact, ok := errors.AsType[*terminalpty.StartError](err); !ok || fact.Started {
+			t.Fatal("missing preflight fact")
+		}
+		for _, tc := range []struct {
+			failure error
+			want    credential.ReceiptOutcome
+		}{
+			{err, credential.NotStarted},
+			{fmt.Errorf("observe: %w", &terminalpty.StartError{Started: true, Err: io.ErrUnexpectedEOF}), credential.Delivered},
+			{io.ErrUnexpectedEOF, credential.Unknown},
+		} {
+			l := &terminalLeaseStub{}
+			d := &credentialDelivery{lease: l, filter: &credentialFilter{}}
+			d.startFailure(t.Context(), m, tc.failure)
+			if l.receipt.Outcome != tc.want || l.receipt.ErrorCode == "" {
+				t.Fatalf("receipt = %q, want %q", l.receipt.Outcome, tc.want)
+			}
+		}
+	})
+	t.Run("Should consume the approval if registration fails after creation", func(t *testing.T) {
+		t.Parallel()
+		l := &terminalLeaseStub{binding: credential.Binding{Env: "KEY"}}
+		m, starter, _ := newTestManager(t, DefaultSettings(), WithCredentialLeaser(l))
+		failure := errors.New("registration failed")
+		m.registerProcess = func(context.Context, toolruntime.RegisterConfig) (processCheckpoint, error) { return nil, failure }
+		_, err := m.Exec(
+			t.Context(),
+			ExecRequest{
+				WS:          "workspace-a",
+				Actor:       testAgentActor(),
+				Approval:    "approved_once",
+				Command:     "sh",
+				Credentials: []credential.FieldBinding{{Ref: "op://test/login/password", Env: "KEY"}},
+			},
+		)
+		if !errors.Is(err, failure) || l.receipt.Outcome != credential.Delivered ||
+			starter.latest().spec.Env["KEY"] != l.Values()[0].Value.Reveal() {
+			t.Fatal("incorrect delivery after process creation")
+		}
+	})
+	t.Run("Should refuse reserved names and conflicting destinations", func(t *testing.T) {
+		t.Parallel()
+		for _, key := range []string{"PATH", "HOME", "SHELL", "BROWSER", "LD_A", "DYLD_A", "COMPOZY_A", "9VAR", "A=B", "EXISTING"} {
+			req := ExecRequest{
+				Env:         map[string]string{"EXISTING": "plain"},
+				Credentials: []credential.FieldBinding{{Env: key, Ref: "op://test/login/password"}},
+			}
+			if !errors.Is(validateCredentialBindings(req), credential.ErrBindingInvalid) {
+				t.Errorf("accepted %q", key)
+			}
+		}
+		req := ExecRequest{
+			Env:         map[string]string{"Key": "plain"},
+			Credentials: []credential.FieldBinding{{Env: "KEY", Ref: "op://test/login/password"}},
+		}
+		if (validateCredentialBindings(req) != nil) != (runtime.GOOS == "windows") {
+			t.Fatal("incorrect platform comparison")
+		}
+	})
 }

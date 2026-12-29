@@ -303,8 +303,8 @@ func TestManagerIntegrationPermissionLifetime(t *testing.T) {
 							SessionId: acpsdk.SessionId(target.Info().ACPSessionID),
 							ToolCall: acpsdk.ToolCallUpdate{
 								ToolCallId: "permission-lifetime",
-								Title:      new("Session Stop"),
-								Kind:       new(acpsdk.ToolKindExecute),
+								Title:      acpsdk.PatchSet("Session Stop"),
+								Kind:       acpsdk.PatchSet(acpsdk.ToolKindExecute),
 							},
 							Options: []acpsdk.PermissionOption{
 								{OptionId: "allow", Name: "Allow", Kind: acpsdk.PermissionOptionKindAllowOnce},
@@ -345,12 +345,28 @@ func TestManagerIntegrationPermissionLifetime(t *testing.T) {
 					return false
 				})
 				if mode == "stop" || mode == "forced stop" {
+					turnID := target.CurrentTurnID()
 					if err := h.manager.RequestStop(ctx, target.ID, CauseUserRequested); err != nil {
 						t.Fatal(err)
 					}
 					outcome, err := h.manager.AwaitStopped(ctx, target.ID)
 					if err != nil || !outcome.Verified || (mode == "forced stop" && !outcome.Escalated) {
 						t.Fatalf("stop = %#v, %v", outcome, err)
+					}
+					if source == "provider" && mode == "forced stop" {
+						terminal, err := h.manager.Events(
+							ctx,
+							target.ID,
+							store.EventQuery{
+								TurnID:       turnID,
+								TopLevelOnly: true,
+								Types:        []string{acp.EventTypeDone, acp.EventTypeError},
+								Limit:        2,
+							},
+						)
+						if err != nil || turnID == "" || len(terminal) != 1 || terminal[0].Type != acp.EventTypeDone {
+							t.Fatalf("terminal after forced stop of %q = %+v, %v", turnID, terminal, err)
+						}
 					}
 				} else if mode == "crash" {
 					process, err := os.FindProcess(target.processHandle().PID)
@@ -763,7 +779,7 @@ func TestManagerIntegrationCreateAndResumeWithWorkspaceResolver(t *testing.T) {
 					}
 				}
 				lineage := store.NormalizeSessionLineage(id, info.Lineage)
-				policy := store.DecodeIntent(lineage.PermissionPolicy, lineage.Kind, string(info.Type))
+				policy := store.DecodeIntent(lineage.PermissionPolicy.Thaw(), lineage.Kind, string(info.Type))
 				policy.MCPServers = store.BoundMCPServers(policy, nil)
 				return policy, nil
 			}),
@@ -1192,8 +1208,8 @@ func (a *permissionLifetimeACPAgent) Prompt(
 		SessionId: req.SessionId,
 		ToolCall: acpsdk.ToolCallUpdate{
 			ToolCallId: "provider-permission",
-			Title:      new("Run operation"),
-			Kind:       new(acpsdk.ToolKindExecute),
+			Title:      acpsdk.PatchSet("Run operation"),
+			Kind:       acpsdk.PatchSet(acpsdk.ToolKindExecute),
 		},
 		Options: []acpsdk.PermissionOption{
 			{OptionId: "allow", Name: "Allow", Kind: acpsdk.PermissionOptionKindAllowOnce},
@@ -1243,6 +1259,13 @@ func (sessionStopACPAgent) CloseSession(
 	acpsdk.CloseSessionRequest,
 ) (acpsdk.CloseSessionResponse, error) {
 	return acpsdk.CloseSessionResponse{}, nil
+}
+
+func (sessionStopACPAgent) DeleteSession(
+	context.Context,
+	acpsdk.DeleteSessionRequest,
+) (acpsdk.DeleteSessionResponse, error) {
+	return acpsdk.DeleteSessionResponse{}, acpsdk.NewMethodNotFound(acpsdk.AgentMethodSessionDelete)
 }
 
 func (sessionStopACPAgent) ListSessions(

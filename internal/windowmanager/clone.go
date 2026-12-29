@@ -12,7 +12,7 @@ func cloneSnapshot(snapshot Snapshot) Snapshot {
 		snapshot.Migration.Error = clonePointer(snapshot.Migration.Error)
 	}
 	snapshot.Desktops = cloneDesktops(snapshot.Desktops)
-	snapshot.Windows = cloneWindows(snapshot.Windows)
+	snapshot.Windows = snapshot.CloneWindows()
 	snapshot.ClosedEntries = cloneClosedEntries(snapshot.ClosedEntries)
 	snapshot.History = cloneHistory(snapshot.History)
 	snapshot.Overrides = cloneWorkspaceConfig(snapshot.Overrides)
@@ -47,6 +47,11 @@ func cloneNode(node LayoutNode) LayoutNode {
 	}
 	node.Weights = append([]float64(nil), node.Weights...)
 	return node
+}
+
+// CloneWindows copies current windows without copying closed tabs or undo and redo history.
+func (snapshot Snapshot) CloneWindows() map[WindowID]Window {
+	return cloneWindows(snapshot.Windows)
 }
 
 func cloneWindows(windows map[WindowID]Window) map[WindowID]Window {

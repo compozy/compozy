@@ -40,7 +40,7 @@ func prepareFirstPrompt(ctx context.Context, c call, m *addIntent) error {
 			return nil
 		}
 		seq, err := appendMessage(ctx, tx, m.actor.swarmID, messageDraft{
-			author: m.actor.name, role: m.actor.role, kind: "brief", body: m.input.Brief,
+			author: m.actor.name, role: m.actor.role, kind: kindBrief, body: m.input.Brief,
 			mention: m.Name, requestID: "add:" + m.input.RequestID,
 		})
 		if err != nil {

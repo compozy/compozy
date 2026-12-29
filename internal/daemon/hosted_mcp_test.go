@@ -276,7 +276,7 @@ func TestHostedMCPSkillView(t *testing.T) {
 }
 
 func connectHostedSkillTestProxy(
-	t *testing.T, client mcppkg.HostedProxyClient, sessionID, nonce string,
+	t *testing.T, client mcppkg.HostedProxyClient, sessionID, nonce string, middleware ...sdkmcp.Middleware,
 ) *sdkmcp.ClientSession {
 	t.Helper()
 
@@ -307,6 +307,7 @@ func connectHostedSkillTestProxy(
 		}
 	})
 	sdkClient := sdkmcp.NewClient(&sdkmcp.Implementation{Name: "hosted-skill-test", Version: "test"}, nil)
+	sdkClient.AddSendingMiddleware(middleware...)
 	clientSession, err := sdkClient.Connect(ctx, &sdkmcp.IOTransport{Reader: clientConn, Writer: clientConn}, nil)
 	if err != nil {
 		t.Fatalf("connect to hosted proxy: %v", err)
@@ -344,9 +345,18 @@ func (c *hostedSkillTestClient) HostedMCPProjection(
 	return c.service.Projection(ctx, bindID, c.peer)
 }
 
+func (c *hostedSkillTestClient) RefreshHostedMCPProjection(
+	ctx context.Context, bindID, digest string,
+) (mcppkg.HostedProjectionResponse, error) {
+	return c.service.RefreshProjectionReadOnly(ctx, bindID, c.peer, digest)
+}
+
 func (c *hostedSkillTestClient) StreamHostedMCPProjection(
-	ctx context.Context, _, _ string, _ mcppkg.HostedProjectionHandler,
+	ctx context.Context, bindID, digest string, _ mcppkg.HostedProjectionHandler,
 ) error {
+	if _, err := c.service.StreamProjectionDigest(ctx, bindID, c.peer, digest); err != nil {
+		return err
+	}
 	<-ctx.Done()
 	return ctx.Err()
 }
@@ -381,7 +391,7 @@ func (c *hostedSkillTestClient) CallHostedMCP(
 	case http.StatusOK:
 		err := json.Unmarshal(recorder.Body.Bytes(), &result)
 		return result, err
-	case http.StatusNotFound:
+	case http.StatusNotFound, http.StatusForbidden, http.StatusConflict:
 		var payload contract.ToolErrorResponse
 		if err := json.Unmarshal(recorder.Body.Bytes(), &payload); err != nil {
 			return result, err

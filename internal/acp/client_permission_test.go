@@ -2,6 +2,7 @@ package acp
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"io"
 	"log/slog"
@@ -299,15 +300,15 @@ func TestPermissionPolicyResolvePathContainment(t *testing.T) {
 		outsideDir := t.TempDir()
 		outsideFile := filepath.Join(outsideDir, "outside.txt")
 		request := acpsdk.RequestPermissionRequest{ToolCall: acpsdk.ToolCallUpdate{
-			Kind:      new(acpsdk.ToolKindEdit),
-			Locations: []acpsdk.ToolCallLocation{{Path: outsideFile}},
+			Kind:      acpsdk.PatchSet(acpsdk.ToolKindEdit),
+			Locations: acpsdk.PatchSet([]acpsdk.ToolCallLocation{{Path: outsideFile}}),
 		}}
 		decision, pending, _ := host.DaemonPermissionDecisionSource(request)
 		if decision != decisionRejectOnce || pending {
 			t.Errorf("daemon edit approval = %s, pending = %v, want immediate rejection", decision, pending)
 		}
 
-		request.ToolCall.Kind = new(acpsdk.ToolKindExecute)
+		request.ToolCall.Kind = acpsdk.PatchSet(acpsdk.ToolKindExecute)
 		decision, pending = host.PermissionDecision(request)
 		if decision != decisionRejectOnce || pending {
 			t.Errorf("provider execute approval = %s, pending = %v, want immediate rejection", decision, pending)
@@ -370,8 +371,8 @@ func TestPermissionPolicyResolvePathContainment(t *testing.T) {
 
 		host.permissions.nativeAgy = true
 		decision, pending := host.PermissionDecision(acpsdk.RequestPermissionRequest{ToolCall: acpsdk.ToolCallUpdate{
-			Kind:      new(acpsdk.ToolKindEdit),
-			Locations: []acpsdk.ToolCallLocation{{Path: "notes.md"}},
+			Kind:      acpsdk.PatchSet(acpsdk.ToolKindEdit),
+			Locations: acpsdk.PatchSet([]acpsdk.ToolCallLocation{{Path: "notes.md"}}),
 		}})
 		if decision != decisionAllowOnce || pending {
 			t.Errorf("native Antigravity edit = %s, pending = %v, want it approved", decision, pending)
@@ -457,16 +458,17 @@ func TestPermissionWaitResolution(t *testing.T) {
 		proc := &AgentProcess{}
 		var wg sync.WaitGroup
 		for _, limit := range []int{5, 6} {
-			wg.Go(func() {
-				call, ok := codexHostedToolCall(
-					map[string]any{
-						"server": "compozy-hosted-tools",
-						"tool":   "compozy__tool_call",
-						"arguments": map[string]any{
-							"tool_id": "mcp__fixture__echo", "arguments": map[string]int{"limit": limit},
-						},
+			input := mustSDKJSON(t,
+				map[string]any{
+					"server": "compozy-hosted-tools",
+					"tool":   "compozy__tool_call",
+					"arguments": map[string]any{
+						"tool_id": "mcp__fixture__echo", "arguments": map[string]int{"limit": limit},
 					},
-				)
+				},
+			)
+			wg.Go(func() {
+				call, ok := codexHostedToolCall(input)
 				if !ok {
 					t.Error("call attribution failed")
 					return
@@ -478,14 +480,39 @@ func TestPermissionWaitResolution(t *testing.T) {
 		consume := func(limit int) bool {
 			return proc.consumeHostedApproval(
 				acpsdk.RequestPermissionRequest{
-					Options:  []acpsdk.PermissionOption{{Kind: acpsdk.PermissionOptionKindAllowAlways}},
-					Meta:     map[string]any{PermissionToolIDMetaKey: "mcp__fixture__echo"},
-					ToolCall: acpsdk.ToolCallUpdate{RawInput: map[string]int{"limit": limit}},
+					Options: []acpsdk.PermissionOption{{Kind: acpsdk.PermissionOptionKindAllowAlways}},
+					Meta:    mustSDKMeta(t, map[string]any{PermissionToolIDMetaKey: "mcp__fixture__echo"}),
+					ToolCall: acpsdk.ToolCallUpdate{
+						RawInput: acpsdk.PatchSet(mustSDKJSON(t, map[string]int{"limit": limit})),
+					},
 				},
 			)
 		}
 		if consume(7) || !consume(6) || consume(6) || !consume(5) || consume(5) {
 			t.Fatal("approval crossed inputs or was reused")
+		}
+	})
+
+	t.Run("Should keep large integer arguments distinct across permission gates", func(t *testing.T) {
+		t.Parallel()
+		approved := json.RawMessage(`{"id":9007199254740992,"name":"a"}`)
+		changed := json.RawMessage(`{"name":"a","id":9007199254740993,"workspace":"local"}`)
+		same := json.RawMessage(`{"name":"a","id":9007199254740992,"workspace":"local"}`)
+		approval, ok := newHostedToolCall("mcp__fixture__echo", approved)
+		if !ok {
+			t.Fatal("expected a valid hosted call")
+		}
+		var approvals hostedApprovals
+		now := timeNowUTC()
+		approvals.record(approval, now)
+		for _, tc := range []struct {
+			input json.RawMessage
+			want  bool
+		}{{changed, false}, {same, true}, {same, false}} {
+			call, valid := newHostedToolCall(approval.toolID, tc.input)
+			if !valid || approvals.consume(call, now) != tc.want {
+				t.Fatalf("approval for %s must match once and only for the original integer", tc.input)
+			}
 		}
 	})
 
@@ -515,6 +542,48 @@ func TestPermissionWaitResolution(t *testing.T) {
 }
 
 func TestTriagePolicy(t *testing.T) {
+	t.Run("Should keep deny-all through triage startup and read requests [UT-011]", func(t *testing.T) {
+		t.Parallel()
+		opts, err := constrainTriageStart(
+			StartOpts{
+				ProviderName:     "codex",
+				Permissions:      compozyconfig.PermissionModeDenyAll,
+				CheckInTools:     true,
+				PermissionPolicy: &StartPermissionPolicy{ExecutionPolicy: ExecutionPolicyTriage},
+			},
+		)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if opts.Permissions != compozyconfig.PermissionModeDenyAll || opts.CheckInTools {
+			t.Fatalf("triage level=%s tools=%v", opts.Permissions, opts.CheckInTools)
+		}
+		policy, err := newPermissionPolicy(opts.Permissions, t.TempDir())
+		if err != nil {
+			t.Fatal(err)
+		}
+		p := &AgentProcess{executionPolicy: ExecutionPolicyTriage, permissions: policy}
+		active := beginObservedPrompt(t, p)
+		response, err := p.resolvePermissionRequest(
+			t.Context(),
+			acpsdk.RequestPermissionRequest{
+				ToolCall: acpsdk.ToolCallUpdate{Kind: acpsdk.PatchSet(acpsdk.ToolKindRead)},
+				Options: []acpsdk.PermissionOption{
+					{OptionId: "allow", Kind: acpsdk.PermissionOptionKindAllowOnce},
+					{OptionId: "reject", Kind: acpsdk.PermissionOptionKindRejectOnce},
+				},
+			},
+			"provider",
+		)
+		if err != nil || response.Outcome.Selected == nil || response.Outcome.Selected.OptionId != "reject" {
+			t.Fatalf("read response=%+v error=%v", response, err)
+		}
+		_, err = p.interceptProviderNativeTool(t.Context(), ToolExecutionRequest{ToolID: "Read", ReadOnly: true})
+		if !errors.Is(err, ErrPermissionDenied) {
+			t.Fatalf("read error=%v", err)
+		}
+		drainObservedPrompt(p, active)
+	})
 	// Invariant: mode updates use the effective runtime and unsafe updates fence later prompts.
 	// Owner: ACP session mode guard; canonical suite: TestTriagePolicy.
 	for _, tc := range []struct {
@@ -609,8 +678,8 @@ func TestTriagePolicy(t *testing.T) {
 			t.Context(),
 			acpsdk.RequestPermissionRequest{
 				ToolCall: acpsdk.ToolCallUpdate{
-					Kind:     new(acpsdk.ToolKindRead),
-					RawInput: map[string]any{"path": "notes.txt"},
+					Kind:     acpsdk.PatchSet(acpsdk.ToolKindRead),
+					RawInput: acpsdk.PatchSet(mustSDKJSON(t, map[string]any{"path": "notes.txt"})),
 				},
 			},
 			"provider",
@@ -663,7 +732,7 @@ func TestTriagePolicy(t *testing.T) {
 		active := beginObservedPrompt(t, p)
 		for _, kind := range []*acpsdk.ToolKind{nil, new(acpsdk.ToolKindEdit), new(acpsdk.ToolKindExecute)} {
 			response, err := p.resolvePermissionRequest(t.Context(), acpsdk.RequestPermissionRequest{
-				ToolCall: acpsdk.ToolCallUpdate{Kind: kind},
+				ToolCall: acpsdk.ToolCallUpdate{Kind: acpsdk.PatchFromPtr(kind)},
 			}, "provider")
 			if err != nil {
 				t.Fatal(err)
@@ -745,21 +814,25 @@ func TestTriagePolicy(t *testing.T) {
 		) {
 			t.Fatalf("unknown provider err=%v", err)
 		}
+		hooks := &MCPStartupHooks{Activate: func(context.Context) error { t.Fatal("sidecars activated"); return nil }}
 		got, err := constrainTriageStart(
 			StartOpts{
-				PermissionPolicy:   &StartPermissionPolicy{ExecutionPolicy: ExecutionPolicyTriage},
-				ProviderName:       "test",
-				Permissions:        compozyconfig.PermissionModeApproveAll,
-				MCPServers:         []compozyconfig.MCPServer{{}},
-				ActivateMCPServers: func(context.Context) error { t.Fatal("sidecars activated"); return nil },
+				PermissionPolicy: &StartPermissionPolicy{ExecutionPolicy: ExecutionPolicyTriage},
+				ProviderName:     "test",
+				Permissions:      compozyconfig.PermissionModeApproveAll,
+				MCPServers:       []compozyconfig.MCPServer{{}},
+				MCPStartup:       hooks,
 			},
 		)
 		if err != nil {
 			t.Fatal(err)
 		}
 		if got.Permissions != compozyconfig.PermissionModeApproveReads || len(got.MCPServers) != 0 ||
-			got.ActivateMCPServers != nil {
+			got.MCPStartup != nil {
 			t.Fatalf("opts=%+v", got)
+		}
+		if hooks.Activate == nil {
+			t.Fatal("constraining triage changed the original launch callbacks")
 		}
 	})
 }
@@ -794,9 +867,11 @@ func TestEditLevelPermissionRequests(t *testing.T) {
 				if err != nil {
 					t.Fatal(err)
 				}
-				request := acpsdk.RequestPermissionRequest{ToolCall: acpsdk.ToolCallUpdate{Kind: tc.kind}}
+				request := acpsdk.RequestPermissionRequest{
+					ToolCall: acpsdk.ToolCallUpdate{Kind: acpsdk.PatchFromPtr(tc.kind)},
+				}
 				if tc.location != "" {
-					request.ToolCall.Locations = []acpsdk.ToolCallLocation{{Path: tc.location}}
+					request.ToolCall.Locations = acpsdk.PatchSet([]acpsdk.ToolCallLocation{{Path: tc.location}})
 				}
 				decision, pending := policy.permissionDecision(request)
 				if decision != tc.decision || pending != tc.pending {
@@ -812,7 +887,82 @@ func TestHomeRootEditPermissions(t *testing.T) {
 		compozyconfig.PermissionModeApproveEdits,
 		compozyconfig.PermissionModeAuto,
 	} {
-		t.Run("Should require an explicit decision for home edits in "+string(mode), func(t *testing.T) {
+		t.Run("Should protect both names of a linked home edit in "+string(mode), func(t *testing.T) {
+			home := t.TempDir()
+			t.Setenv("HOME", home)
+			t.Setenv("USERPROFILE", home)
+			policy, err := newPermissionPolicy(mode, home)
+			if err != nil {
+				t.Fatal(err)
+			}
+			host := &localToolHost{permissions: policy}
+			settings := filepath.Join(home, "settings")
+			if err := os.Mkdir(settings, 0o700); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.Symlink(settings, filepath.Join(home, "project")); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.Symlink(settings, filepath.Join(home, ".cargo")); err != nil {
+				t.Fatal(err)
+			}
+			for _, tc := range []struct {
+				path, target string
+				sensitive    bool
+				// The target of a known home location stays protected under its ordinary name.
+				location bool
+			}{
+				{filepath.Join(home, ".npmrc"), "npm", true, true},
+				{".netrc", "netrc", true, true},
+				{".gitconfig", "git", true, true},
+				{"project/.env", "environment", true, false},
+				{".cargo/sub/../credentials", "cargo", true, true},
+				{"notes", "text", false, false},
+				{".gitignore", "ignore", false, false},
+			} {
+				path := tc.path
+				link := path
+				if !filepath.IsAbs(link) {
+					link = filepath.Join(home, path)
+				}
+				target := filepath.Join(settings, tc.target)
+				if err := os.WriteFile(target, []byte("original"), 0o600); err != nil {
+					t.Fatal(err)
+				}
+				if err := os.Symlink(target, link); err != nil {
+					t.Fatal(err)
+				}
+				req := acpsdk.RequestPermissionRequest{ToolCall: acpsdk.ToolCallUpdate{
+					Kind:      acpsdk.PatchSet(acpsdk.ToolKindEdit),
+					Locations: acpsdk.PatchSet([]acpsdk.ToolCallLocation{{Path: path}}),
+				}}
+				decision, ask := policy.permissionDecision(req)
+				err := host.WriteTextFile(t.Context(), path, "changed")
+				want := "original"
+				if !tc.sensitive {
+					want = "changed"
+					if decision != decisionAllowOnce || ask || err != nil {
+						t.Fatalf("ordinary link = %s, ask %v, write %v", decision, ask, err)
+					}
+				} else if decision != decisionPending || !ask || !errors.Is(err, ErrPermissionDenied) ||
+					!strings.Contains(err.Error(), filepath.Base(path)) {
+					t.Fatalf("%s = %s, ask %v, write %v", path, decision, ask, err)
+				}
+				if tc.location {
+					req.ToolCall.Locations = acpsdk.PatchSet([]acpsdk.ToolCallLocation{{Path: target}})
+					decision, ask := policy.permissionDecision(req)
+					err := host.WriteTextFile(t.Context(), target, "changed")
+					if decision != decisionPending || !ask || !errors.Is(err, ErrPermissionDenied) {
+						t.Fatalf("target of %s = %s, ask %v, write %v", path, decision, ask, err)
+					}
+				}
+				got, err := os.ReadFile(target)
+				if err != nil || string(got) != want {
+					t.Fatalf("%s contains %q, %v, want %q", path, got, err, want)
+				}
+			}
+		})
+		t.Run("Should ask only for sensitive home edits in "+string(mode), func(t *testing.T) {
 			home := t.TempDir()
 			t.Setenv("HOME", home)
 			t.Setenv("USERPROFILE", home)
@@ -821,28 +971,148 @@ func TestHomeRootEditPermissions(t *testing.T) {
 				t.Fatal(err)
 			}
 			req := acpsdk.RequestPermissionRequest{ToolCall: acpsdk.ToolCallUpdate{
-				Kind:      new(acpsdk.ToolKindEdit),
-				Locations: []acpsdk.ToolCallLocation{{Path: "notes.txt"}},
+				Kind:      acpsdk.PatchSet(acpsdk.ToolKindEdit),
+				Locations: acpsdk.PatchSet([]acpsdk.ToolCallLocation{{Path: "notes.txt"}}),
 			}}
-			if decision, ask := policy.permissionDecision(req); decision != decisionPending || !ask {
+			if decision, ask := policy.permissionDecision(req); decision != decisionAllowOnce || ask {
 				t.Fatalf("home edit = %s, ask = %v", decision, ask)
 			}
+			t.Setenv("COMPOZY_HOME", filepath.Join(home, "custom"))
 			host := &localToolHost{permissions: policy}
-			if err := host.WriteTextFile(t.Context(), "notes.txt", "change"); !errors.Is(err, ErrPermissionDenied) {
-				t.Fatalf("direct write = %v, want denied", err)
+			if err := host.WriteTextFile(t.Context(), "notes.txt", "change"); err != nil {
+				t.Fatal(err)
 			}
 			if !policy.isAllowed(permissionReadTextFile) {
 				t.Fatal("read permission changed")
 			}
-			got := preferredSessionMode(
-				[]string{"default", "auto", "acceptEdits"},
-				policy.fileMode(mode),
-				true,
-				"claude",
-				"auto",
-			)
-			if got != "default" {
-				t.Fatalf("provider mode = %q, want default", got)
+			targets := []string{
+				"secret.env",
+				".ssh/config",
+				".aws/config",
+				".gnupg/trustdb",
+				".kube/account",
+				".docker/other",
+				".config/gh/hosts.yml",
+				".config/gcloud/a",
+				".bashrc",
+				".zshenv",
+				".profile",
+				".gitconfig",
+				"repo/.git/config",
+				"repo/.git/config.worktree",
+				"repo/.git/hooks/pre-commit",
+				"worktree/.git",
+				"dotfiles/autostart/job",
+				"Library/LaunchAgents/job",
+				".config/systemd/user/job",
+				".config/autostart/job",
+				"custom/compozy.db",
+				".compozy/config.toml",
+			}
+			if err := os.Mkdir(filepath.Join(home, "dotfiles"), 0o700); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.Symlink(filepath.Join(home, "dotfiles"), filepath.Join(home, ".config")); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.Mkdir(filepath.Join(home, ".ssh"), 0o700); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.Symlink(filepath.Join(home, ".ssh"), filepath.Join(home, "alias")); err == nil {
+				targets = append(targets, "alias/config")
+			}
+			for _, path := range targets {
+				req.ToolCall.Locations = acpsdk.PatchSet([]acpsdk.ToolCallLocation{{Path: "notes.txt"}, {Path: path}})
+				if decision, ask := policy.permissionDecision(req); decision != decisionPending || !ask {
+					t.Fatalf("%s: %s, ask %v", path, decision, ask)
+				}
+				if err := host.WriteTextFile(
+					t.Context(),
+					path,
+					"change",
+				); !errors.Is(err, ErrPermissionDenied) ||
+					!strings.Contains(err.Error(), filepath.Base(path)) {
+					t.Fatalf("%s: %v", path, err)
+				}
+			}
+			req.ToolCall.Locations = acpsdk.Patch[[]acpsdk.ToolCallLocation]{}
+			if decision, ask := policy.permissionDecision(req); decision != decisionPending || !ask {
+				t.Fatalf("edit without locations = %s, ask %v", decision, ask)
+			}
+			req.ToolCall.Locations = acpsdk.PatchSet([]acpsdk.ToolCallLocation{{Path: ".ssh/config"}})
+			for _, kind := range []acpsdk.ToolKind{acpsdk.ToolKindDelete, "move"} {
+				req.ToolCall.Kind = acpsdk.PatchSet(kind)
+				if decision, ask := policy.permissionDecision(req); decision != decisionPending || !ask {
+					t.Fatalf("%s sensitive file = %s, ask %v", kind, decision, ask)
+				}
+			}
+			req.ToolCall.Kind = acpsdk.PatchSet(acpsdk.ToolKindEdit)
+			ruled := policy
+			ruled.rules = []compozyconfig.PermissionRule{{Kind: "edit", Path: ".ssh/config", Decision: "allow"}}
+			if decision, ask, source := ruled.permissionDecisionSource(
+				req,
+			); decision != decisionAllowOnce || ask ||
+				source != permissionSourceRule {
+				t.Fatalf("explicit allow = %s, ask %v, source %s", decision, ask, source)
+			}
+			if decision, ask, _ := ruled.daemonPermissionDecisionSource(req); decision != decisionPending || !ask {
+				t.Fatalf("daemon request used the provider rule: %s, ask %v", decision, ask)
+			}
+			guarded := &localToolHost{permissions: ruled}
+			if err := guarded.WriteTextFile(
+				t.Context(),
+				".ssh/config",
+				"change",
+			); !errors.Is(
+				err,
+				ErrPermissionDenied,
+			) {
+				t.Fatalf("direct write used the provider rule: %v", err)
+			}
+			ruled.rules[0].Decision = "deny"
+			if decision, ask, source := ruled.permissionDecisionSource(
+				req,
+			); decision != decisionRejectOnce || ask ||
+				source != permissionSourceRule {
+				t.Fatalf("explicit deny = %s, ask %v, source %s", decision, ask, source)
+			}
+			modes := []string{"default", "auto", "acceptEdits"}
+			want := "default"
+			if mode == compozyconfig.PermissionModeAuto {
+				want = "auto"
+			}
+			if got := policy.providerMode(modes, mode, true, "claude", "auto"); got != want {
+				t.Fatalf("provider = %q, want %q", got, want)
+			}
+			if got := policy.providerMode(modes, mode, false, "claude", "absent"); got != "default" {
+				t.Fatalf("fallback = %q", got)
+			}
+			for _, tc := range []struct {
+				provider, reviewer, want string
+				modes                    []string
+			}{
+				{"gemini", "", "default", []string{"plan", "default", "auto_edit"}},
+				{"opencode", "plan", "ask", []string{"plan", "ask"}},
+				{"claude", "", "acceptEdits", []string{"plan", "acceptEdits"}},
+				{"codex", "", "read-only", []string{"read-only", "workspace-write"}},
+				{"other", "", "workspace-write", []string{"read-only", "workspace-write"}},
+				{"codex", "agent", "read-only", []string{"read-only", "workspace-write", "agent", "agent-full-access"}},
+				{"cursor", "", "", []string{"plan"}},
+			} {
+				want := tc.want
+				if mode == compozyconfig.PermissionModeAuto && tc.reviewer == "agent" {
+					want = "agent"
+				}
+				if got := policy.providerMode(tc.modes, mode, true, tc.provider, tc.reviewer); got != want {
+					t.Fatalf("%s %v mode = %q, want %q", tc.provider, tc.modes, got, want)
+				}
+			}
+			unrestricted, err := newPermissionPolicy(compozyconfig.PermissionModeApproveAll, home)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if decision, ask := unrestricted.permissionDecision(req); decision != decisionAllowOnce || ask {
+				t.Fatal("approve-all changed")
 			}
 			dedicated := filepath.Join(home, "work")
 			if err := os.Mkdir(dedicated, 0o700); err != nil {
@@ -863,6 +1133,127 @@ func TestPermissionRuleDecisions(t *testing.T) {
 	t.Parallel()
 	// Invariant (UT-091/095): one allowed path cannot authorize another path or a symlink escape.
 	// Owning layer: ACP request permission; canonical suite: TestPermissionRuleDecisions.
+	t.Run("Should match a precheck once by tool, turn and exact input after cancellation", func(t *testing.T) {
+		t.Parallel()
+		proc := newDirectProcess(t, compozyconfig.PermissionModeApproveAll)
+		active := beginObservedPrompt(t, proc)
+		proc.toolGateway = toolExecutionGatewayFunc(
+			func(ctx context.Context, req ToolExecutionRequest) (ToolExecutionRequest, error) {
+				return req, ctx.Err()
+			},
+		)
+		req := acpsdk.RequestPermissionRequest{
+			ToolCall: acpsdk.ToolCallUpdate{
+				Name:     acpsdk.PatchSet("calculate"),
+				Title:    acpsdk.PatchSet("Check value"),
+				RawInput: acpsdk.PatchSet(json.RawMessage(`{"id":9007199254740993,"x":1}`)),
+			},
+		}
+		event := AgentEvent{Type: EventTypeToolCall, TurnID: active.turnID,
+			Raw: json.RawMessage(`{"name":"calculate","title":"Other","rawInput":{"x":1,"id":9007199254740993}}`)}
+		ctx, cancel := context.WithCancel(t.Context())
+		cancel()
+		if _, err := proc.interceptProviderNativePermissionRequest(ctx, req); !errors.Is(err, context.Canceled) {
+			t.Fatalf("precheck error = %v, want cancellation", err)
+		}
+		if proc.markToolEventPrechecked(event).ToolPrechecked() {
+			t.Fatal("a canceled permission check authorized a call")
+		}
+		if _, err := proc.interceptProviderNativePermissionRequest(t.Context(), req); err != nil {
+			t.Fatal(err)
+		}
+		changed := event
+		changed.Raw = json.RawMessage(`{"name":"calculate","rawInput":{"x":1,"id":9007199254740992}}`)
+		otherTurn := event
+		otherTurn.TurnID = "other"
+		otherTool := event
+		otherTool.Raw = json.RawMessage(`{"name":"other","rawInput":{"x":1,"id":9007199254740993}}`)
+		for _, other := range []AgentEvent{changed, otherTurn, otherTool} {
+			if proc.markToolEventPrechecked(other).ToolPrechecked() {
+				t.Fatalf("unrelated event consumed a precheck: %+v", other)
+			}
+		}
+		if !proc.markToolEventPrechecked(event).ToolPrechecked() ||
+			proc.markToolEventPrechecked(event).ToolPrechecked() {
+			t.Fatal("expected only the first matching event to consume the precheck")
+		}
+	})
+
+	t.Run("Should use the same tool identity for a permission and its event", func(t *testing.T) {
+		t.Parallel()
+		for _, tc := range []struct {
+			scenario          string
+			kind              acpsdk.ToolKind
+			name, title, want string
+		}{
+			{"Should map read_file to the read tool", acpsdk.ToolKindRead, "read_file", "Read", providerNativeToolIDRead},
+			{"Should map apply_patch to the write tool", acpsdk.ToolKindEdit, "apply_patch", "Edit source", providerNativeToolIDWrite},
+			{"Should retain the named command", acpsdk.ToolKindExecute, "run_task", "Run", "run_task"},
+			{"Should use Bash for an unnamed command", acpsdk.ToolKindExecute, "", "", providerNativeToolIDBash},
+		} {
+			t.Run(tc.scenario, func(t *testing.T) {
+				t.Parallel()
+				proc := newDirectProcess(t, compozyconfig.PermissionModeApproveAll)
+				active := beginObservedPrompt(t, proc)
+				proc.toolGateway = toolExecutionGatewayFunc(
+					func(_ context.Context, req ToolExecutionRequest) (ToolExecutionRequest, error) {
+						if req.ToolID != tc.want {
+							t.Fatalf("%s permission tool = %q, want %q", tc.kind, req.ToolID, tc.want)
+						}
+						return req, nil
+					},
+				)
+				input := json.RawMessage(`{"path":"file.txt"}`)
+				request := acpsdk.RequestPermissionRequest{
+					SessionId: "sess-direct",
+					ToolCall: acpsdk.ToolCallUpdate{
+						ToolCallId: "call",
+						Kind:       acpsdk.PatchSet(tc.kind),
+						Name:       acpsdk.PatchSet(tc.name),
+						Title:      acpsdk.PatchSet(tc.title),
+						RawInput:   acpsdk.PatchSet(input),
+					},
+				}
+				if ok, err := proc.interceptProviderNativePermissionRequest(t.Context(), request); err != nil || !ok {
+					t.Fatalf("%s permission intercepted = %t, err = %v", tc.kind, ok, err)
+				}
+				update := map[string]any{
+					"sessionUpdate": "tool_call", "toolCallId": "call", "title": tc.title,
+					"name": tc.name, "kind": acpsdk.ToolKindRead, "rawInput": input,
+				}
+				if tc.kind == acpsdk.ToolKindRead {
+					update["kind"] = acpsdk.ToolKindEdit
+				}
+				other := AgentEvent{
+					Type:       EventTypeToolCall,
+					ToolCallID: "call",
+					TurnID:     active.turnID,
+					Raw:        mustSDKJSON(t, update),
+				}
+				if proc.markToolEventPrechecked(other).ToolPrechecked() {
+					t.Fatalf("a different kind consumed the %s permission", tc.kind)
+				}
+				update["kind"] = tc.kind
+				other.ToolCallID = "other"
+				update["toolCallId"] = other.ToolCallID
+				other.Raw = mustSDKJSON(t, update)
+				if proc.markToolEventPrechecked(other).ToolPrechecked() {
+					t.Fatalf("a different call consumed the %s permission", tc.kind)
+				}
+				update["toolCallId"] = "call"
+				params := mustSDKJSON(t, map[string]any{"sessionId": "sess-direct", "update": update})
+				if err := proc.handleSessionUpdate(params); err != nil {
+					t.Fatal(err)
+				}
+				got := drainObservedPrompt(proc, active)
+				if len(got) != 1 || !got[0].ToolPrechecked() || got[0].ProviderToolName() != tc.name ||
+					got[0].Title != tc.title {
+					t.Fatalf("%s event = %#v, want one prechecked call with the provider name and title", tc.kind, got)
+				}
+			})
+		}
+	})
+
 	t.Run("Should apply a required hook before deciding a standard ACP permission", func(t *testing.T) {
 		t.Parallel()
 		for _, tc := range []struct {
@@ -889,7 +1280,7 @@ func TestPermissionRuleDecisions(t *testing.T) {
 			)
 			response, err := proc.handleRequestPermission(t.Context(), acpsdk.RequestPermissionRequest{
 				SessionId: "sess-direct",
-				ToolCall:  acpsdk.ToolCallUpdate{ToolCallId: "tool-1", Kind: &tc.kind},
+				ToolCall:  acpsdk.ToolCallUpdate{ToolCallId: "tool-1", Kind: acpsdk.PatchSet(tc.kind)},
 				Options: []acpsdk.PermissionOption{
 					{OptionId: "allow", Name: "Allow", Kind: acpsdk.PermissionOptionKindAllowOnce},
 					{OptionId: "reject", Name: "Reject", Kind: acpsdk.PermissionOptionKindRejectOnce},
@@ -931,10 +1322,14 @@ func TestPermissionRuleDecisions(t *testing.T) {
 		} {
 			t.Run(tc.name, func(t *testing.T) {
 				request := acpsdk.RequestPermissionRequest{
-					ToolCall: acpsdk.ToolCallUpdate{Kind: new(acpsdk.ToolKindEdit)},
+					ToolCall: acpsdk.ToolCallUpdate{Kind: acpsdk.PatchSet(acpsdk.ToolKindEdit)},
 				}
-				for _, path := range tc.paths {
-					request.ToolCall.Locations = append(request.ToolCall.Locations, acpsdk.ToolCallLocation{Path: path})
+				if len(tc.paths) > 0 {
+					locations := make([]acpsdk.ToolCallLocation, len(tc.paths))
+					for i, path := range tc.paths {
+						locations[i] = acpsdk.ToolCallLocation{Path: path}
+					}
+					request.ToolCall.Locations = acpsdk.PatchSet(locations)
 				}
 				decision, pending := policy.permissionDecision(request)
 				if decision != tc.want || pending != tc.pending {
@@ -984,10 +1379,10 @@ func TestPermissionRuleDecisions(t *testing.T) {
 			}
 			policy.rules = tc.rules
 			request := acpsdk.RequestPermissionRequest{
-				ToolCall: acpsdk.ToolCallUpdate{Kind: new(acpsdk.ToolKindEdit)},
+				ToolCall: acpsdk.ToolCallUpdate{Kind: acpsdk.PatchSet(acpsdk.ToolKindEdit)},
 			}
 			if tc.location != "" {
-				request.ToolCall.Locations = []acpsdk.ToolCallLocation{{Path: tc.location}}
+				request.ToolCall.Locations = acpsdk.PatchSet([]acpsdk.ToolCallLocation{{Path: tc.location}})
 			}
 			decision, pending := policy.permissionDecision(request)
 			if decision != tc.want || pending != tc.pending {
@@ -1005,8 +1400,8 @@ func TestPermissionRuleDecisions(t *testing.T) {
 		}
 		policy.rules = []compozyconfig.PermissionRule{{Kind: "execute", Decision: "allow"}}
 		request := acpsdk.RequestPermissionRequest{
-			Meta:     map[string]any{PermissionToolIDMetaKey: "compozy__agent_create"},
-			ToolCall: acpsdk.ToolCallUpdate{Kind: new(acpsdk.ToolKindExecute)},
+			Meta:     mustSDKMeta(t, map[string]any{PermissionToolIDMetaKey: "compozy__agent_create"}),
+			ToolCall: acpsdk.ToolCallUpdate{Kind: acpsdk.PatchSet(acpsdk.ToolKindExecute)},
 		}
 		if decision, pending, source := policy.permissionDecisionSource(request); decision != decisionAllowOnce ||
 			pending || source != permissionSourceRule {
@@ -1025,7 +1420,10 @@ func TestPermissionRuleDecisions(t *testing.T) {
 			proc.permissions.rules = []compozyconfig.PermissionRule{{Kind: "delete", Decision: "deny"}}
 			request := acpsdk.RequestPermissionRequest{
 				SessionId: "sess-direct",
-				ToolCall:  acpsdk.ToolCallUpdate{ToolCallId: "tool-delete", Kind: new(acpsdk.ToolKindDelete)},
+				ToolCall: acpsdk.ToolCallUpdate{
+					ToolCallId: "tool-delete",
+					Kind:       acpsdk.PatchSet(acpsdk.ToolKindDelete),
+				},
 				Options: []acpsdk.PermissionOption{
 					{OptionId: "allow", Name: "Allow", Kind: acpsdk.PermissionOptionKindAllowOnce},
 					{OptionId: "reject", Name: "Reject", Kind: acpsdk.PermissionOptionKindRejectOnce},
@@ -1035,7 +1433,7 @@ func TestPermissionRuleDecisions(t *testing.T) {
 			if err != nil || provider.Outcome.Selected == nil || provider.Outcome.Selected.OptionId != "reject" {
 				t.Fatalf("provider outcome=%+v err=%v, want the deny rule", provider.Outcome, err)
 			}
-			request.Meta = map[string]any{PermissionToolIDMetaKey: "compozy__session_stop"}
+			request.Meta = mustSDKMeta(t, map[string]any{PermissionToolIDMetaKey: "compozy__session_stop"})
 			request.ToolCall.ToolCallId = "tool-approval-delete"
 			daemon, err := proc.RequestPermission(t.Context(), request)
 			if err != nil || daemon.Outcome.Selected == nil || daemon.Outcome.Selected.OptionId != "allow" {
@@ -1046,6 +1444,28 @@ func TestPermissionRuleDecisions(t *testing.T) {
 }
 
 func TestCheckInHostedPermission(t *testing.T) {
+	t.Run("Should retain an announced identity only while the input remains unchanged", func(t *testing.T) {
+		t.Parallel()
+		proc := &AgentProcess{hostedIdentity: hostedToolIdentity{launched: true, codex: true}}
+		request := acpsdk.RequestPermissionRequest{ToolCall: acpsdk.ToolCallUpdate{ToolCallId: "announced"}}
+		for _, tc := range []struct {
+			input acpsdk.Patch[json.RawMessage]
+			want  bool
+		}{
+			{acpsdk.PatchSet(json.RawMessage(`{"server":"compozy-hosted-tools","tool":"compozy__notify"}`)), true},
+			{acpsdk.Patch[json.RawMessage]{}, true},
+			{acpsdk.PatchNull[json.RawMessage](), true},
+			{acpsdk.PatchSet(json.RawMessage(`{"server":"other","tool":"compozy__notify"}`)), false},
+			{acpsdk.Patch[json.RawMessage]{}, false},
+		} {
+			proc.observeHostedToolCall(acpsdk.SessionUpdate{ToolCallUpdate: &acpsdk.SessionToolCallUpdate{
+				ToolCallId: request.ToolCall.ToolCallId, RawInput: tc.input,
+			}})
+			if call, ok := proc.hostedToolCall(request); ok != tc.want || (ok && call.toolID != "compozy__notify") {
+				t.Fatalf("announcement = %+v, found %t, want %t", call, ok, tc.want)
+			}
+		}
+	})
 	t.Run("Should allow structured hosted calls and reject title spoofing [UT-020]", func(t *testing.T) {
 		t.Parallel()
 		for _, hosted := range []bool{false, true} {
@@ -1059,9 +1479,9 @@ func TestCheckInHostedPermission(t *testing.T) {
 			request := acpsdk.RequestPermissionRequest{
 				ToolCall: acpsdk.ToolCallUpdate{
 					ToolCallId: "check-in-call",
-					Title:      new("mcp.compozy-hosted-tools.compozy__notify"),
-					Kind:       new(acpsdk.ToolKindExecute),
-					RawInput:   raw,
+					Title:      acpsdk.PatchSet("mcp.compozy-hosted-tools.compozy__notify"),
+					Kind:       acpsdk.PatchSet(acpsdk.ToolKindExecute),
+					RawInput:   acpsdk.PatchSet(mustSDKJSON(t, raw)),
 				},
 				Options: []acpsdk.PermissionOption{
 					{OptionId: "allow", Kind: acpsdk.PermissionOptionKindAllowOnce},

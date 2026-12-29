@@ -12,13 +12,14 @@ import (
 
 func terminalExecRequestContract(request TerminalExecRequest) contract.TerminalExecRequest {
 	return contract.TerminalExecRequest{
-		Worktree: strings.TrimSpace(request.Worktree),
-		Command:  request.Command,
-		Args:     slices.Clone(request.Args),
-		Cwd:      request.Cwd,
-		Env:      maps.Clone(request.Env),
-		YieldMs:  request.YieldMs,
-		Visible:  request.Visible,
+		Credentials: slices.Clone(request.Credentials),
+		Worktree:    strings.TrimSpace(request.Worktree),
+		Command:     request.Command,
+		Args:        slices.Clone(request.Args),
+		Cwd:         request.Cwd,
+		Env:         maps.Clone(request.Env),
+		YieldMs:     request.YieldMs,
+		Visible:     request.Visible,
 		Output: contract.TerminalOutputShape{
 			MaxBytes: request.Output.MaxBytes,
 			Strategy: request.Output.Strategy,

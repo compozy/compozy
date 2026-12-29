@@ -103,7 +103,17 @@ copy-then-swap SQLite upgrade under an exclusive lock: it stages the new databas
 database backups in `backups/` are excluded from support bundles. Historical Task tables remain
 archived read-only and can be exported offline with `compozy tasks-archive export --out <file>`.
 
-For `legacy_database`, stop CompozyOS and preserve a cold copy of the complete containing `COMPOZY_HOME` or workspace `.compozy` family. Identify the originating release and a supported lossless upgrade path; if none exists, report the migration gap instead of resetting released user state. Preserve every sibling database and SQLite sidecar together; never edit migration history or move one live file. For `schema_ahead`, first use a newer compatible CompozyOS binary against the stopped, intact family—the state-preserving recovery. A separate fresh home is not recovery of the existing data; data loss requires the operator's explicit recorded decision. If CompozyOS reports SQLite corruption, stop it and cold-copy the complete containing family before inspection. CompozyOS leaves the named database and its `-wal` and `-shm` sidecars unchanged instead of quarantining or recreating them; diagnose a copy, then restore a complete known-good family and preserve retained state while an explicit recovery/migration decision is made. Stopped-daemon provider-auth, extension, and MCP-auth direct opens emit one JSON error document with `diagnostic.code` set to `legacy_database` or `schema_ahead`; use its surface and canonical-path evidence instead of parsing prose. `compozy doctor -o json` runs diagnostic probes; `--only`, `--exclude`, and `--quiet` bound the probe set for agents. Its `runtime.memory` item reports the latest daemon-owned heap, goroutine, uptime, and resident-memory snapshot. `resident_memory_bytes` is current use, and `resident_memory_peak_bytes` is the highest value since the daemon started. Only a current value that rises from report to report shows a leak. When `enabled=false`, set `daemon.memory_report_interval` above zero and restart the daemon; there is no native doctor tool.
+For `legacy_database`, stop CompozyOS and preserve a cold copy of the complete containing `COMPOZY_HOME` or workspace `.compozy` family. Identify the originating release and a supported lossless upgrade path; if none exists, report the migration gap instead of resetting released user state. Preserve every sibling database and SQLite sidecar together; never edit migration history or move one live file. For `schema_ahead`, first use a newer compatible CompozyOS binary against the stopped, intact family—the state-preserving recovery. A separate fresh home is not recovery of the existing data; data loss requires the operator's explicit recorded decision. If CompozyOS reports SQLite corruption, stop it and cold-copy the complete containing family before inspection. CompozyOS leaves the named database and its `-wal` and `-shm` sidecars unchanged instead of quarantining or recreating them; diagnose a copy, then restore a complete known-good family and preserve retained state while an explicit recovery/migration decision is made. Stopped-daemon provider-auth, extension, and MCP-auth direct opens emit one JSON error document with `diagnostic.code` set to `legacy_database` or `schema_ahead`; use its surface and canonical-path evidence instead of parsing prose. `compozy doctor -o json` runs diagnostic probes; `--only`, `--exclude`, and `--quiet` bound the probe set for agents.
+
+Use `compozy doctor -o json` to inspect the latest `runtime.memory` snapshot.
+HTTP and UDS return the same report at `GET /api/doctor`. There is no native doctor tool.
+When `enabled=false`, set `daemon.memory_report_interval` above zero and restart the daemon.
+
+- Compare `resident_memory_bytes` across reports. The field `resident_memory_peak_bytes` records the highest value since startup.
+- Inspect the Go heap, goroutine count and uptime. The daemon omits `non_go_memory_bytes` when the operating system cannot report current memory use.
+- Check `sqlite_cache_bytes` after two idle minutes. SQLite releases idle writer pages without closing the session database. This measurement works without telemetry export.
+- Compare `tool_catalogs` with `tool_catalog_bytes` and `session_rows` with `session_rows_bytes`. The field `history_cache_bytes` measures decoded transcripts.
+- Check `hosted_sessions_http` and `hosted_sessions_stdio` for the number of live sessions on each tool transport.
 
 Commands with `--follow` (`compozy logs`, `compozy session events`, `compozy extension logs`) connect again
 after the last event for about two minutes when the daemon restarts. Then they exit with code 69.
@@ -134,6 +144,44 @@ is separate from the daemon-owned support bundle. The archive contains `manifest
 include bounded, redacted `desktop.log` and `desktop-bootstrap.jsonl` tails from the current boot and
 from a boot that crashed before it; it never includes `compozy.log`, raw logs, databases,
 configuration, credentials, sessions, or transcripts.
+
+## Local database storage
+
+Use `compozy daemon storage -o json` for a read-only report across the local home.
+Read `databases[].totals` first. Check `partial` before you compare free bytes, objects or event types across groups.
+Check `sampled`, each group's `inventory_partial` and `unreadable`, and each object's `lower_bound`.
+The inventory covers up to 8,192 entries per directory. Details cover the eight largest files per group.
+Multiply `free_pages` by `page_size` for reusable space. Session content covers up to 4,096 recent events per file.
+Check `sample_fraction` for the share of recorded bytes in inspected files. Never extrapolate sampled event bytes to the whole home.
+Use `--full --kind core` for exact sizes. Other kinds are `telemetry`, `search`, `session` and `workspace`.
+Omit `--kind` for all groups. Full scans can take minutes. Each object has a separate read transaction.
+
+## Local CPU export
+
+Read `observability.pyroscope.enabled` (default `false`) and `observability.pyroscope.port` (default `4040`) with `compozy__config_get`.
+Only the operator can change these global keys. Changes require a daemon restart.
+The daemon also requires `observability.enabled`. OTLP is independent.
+The daemon sends complete 15-second CPU profiles to Pyroscope on IPv4 loopback. Manual and automatic captures interrupt export.
+In Grafana Explore, select Pyroscope and the CPU profile for `compozy-daemon`. The daemon dashboard shows metrics from OTLP.
+
+## Slow SQLite statements and requests
+
+Read `observability.slow.statement_threshold` and `observability.slow.request_threshold` with `compozy__config_get`.
+Each duration defaults to `1s`. Zero restores the default. The daemon rejects negative durations.
+Only the operator can change these global keys. Changes require a daemon restart.
+
+Local diagnostics work without OTLP export. Successful slow GET requests appear at `info`, except for event streams and WebSocket upgrades.
+Session, terminal and browser waits, tool calls and manual profiles do not trigger automatic request captures.
+Group `slow SQLite statement` warnings by `database` and `statement_id`.
+Use `statement_shape` to locate the query in the code. It shows up to 400 bytes of normalized SQL.
+The daemon omits comments and masks literals, quoted identifiers, parameters and `IN` lists.
+Each group permits one warning per minute, with 256 groups per minute.
+The statement threshold also identifies slow writes for automatic capture.
+
+With metric export on, compare `compozy.db.read.duration` with changes in `compozy.db.pool.wait.count` and `compozy.db.pool.wait.duration`.
+Read duration includes the time that the caller spends between rows until the result closes.
+The counters measure waits for a connection and cumulative wait seconds.
+Group by `compozy.db.kind` (`core`, `telemetry`, `search`, `session` or `other`).
 
 ## OpenTelemetry Export
 

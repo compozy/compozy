@@ -1,4 +1,5 @@
 import { getLocalePreference, setLocalePreference } from "@compozy/i18n";
+import { toast } from "@compozy/ui";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import * as api from "@/lib/api-client";
 import { browserKeys } from "../../lib/query-keys";
@@ -156,6 +157,72 @@ describe("browserApi", () => {
     respond({ tab_id: tab.tab_id, closed, tab });
     const answer = await browserApi.closeTab(scope, { tab_id: tab.tab_id, life: 3 });
     expect(answer).toEqual(open ? tab : undefined);
+  });
+  it.each([
+    { locale: "en", message: "The tab closed, but the journal could not record it." },
+    { locale: "pt-BR", message: "A aba foi fechada, mas o histórico não registrou a ação." },
+  ] as const)(
+    "warns in $locale without retrying a committed close",
+    async ({ locale, message }) => {
+      const previous = getLocalePreference();
+      const warning = vi.spyOn(toast, "warning").mockReturnValue("warning");
+      try {
+        setLocalePreference(locale);
+        const request = respond({
+          tab_id: "tab",
+          closed: true,
+          outcome: "applied_unrecorded",
+          journal_warning: { code: "applied_unrecorded", retryable: false },
+        });
+        await expect(
+          browserApi.closeTab(scope, { tab_id: "tab", life: 3, window_close: true })
+        ).resolves.toBeUndefined();
+        expect(request).toHaveBeenCalledOnce();
+        expect(warning).toHaveBeenCalledExactlyOnceWith(message);
+      } finally {
+        setLocalePreference(previous);
+      }
+    }
+  );
+  it("asks for a guarded close and keeps the new lifetime when another client reopened the page", async () => {
+    const tab = browserTabFixture({ life: 4 });
+    const request = respond({ tab_id: tab.tab_id, closed: false, tab });
+    const answer = await browserApi.closeTab(scope, {
+      tab_id: tab.tab_id,
+      life: 3,
+      window_close: true,
+    });
+    expect(answer).toEqual(tab);
+    const url = new URL(String(request.mock.calls[0]?.[0]));
+    expect(url.searchParams.get("window_close")).toBe("true");
+    expect(url.searchParams.get("life")).toBe("3");
+  });
+  it.each([200, 404])(
+    "distinguishes an earlier close from a window close with status %i",
+    async status => {
+      const tab = browserTabFixture({ life: 3 });
+      respond(
+        status === 200
+          ? { tab_id: tab.tab_id, closed: false }
+          : { code: "browser_tab_not_found", message: "Tab closed." },
+        status
+      );
+      const answer = await browserApi.closeTab(scope, {
+        tab_id: tab.tab_id,
+        life: tab.life,
+        window_close: true,
+      });
+      expect(answer).toBeNull();
+    }
+  );
+  it("identifies the lifetime that the window closed when it reopens a tab", async () => {
+    const tab = browserTabFixture({ life: 5 });
+    const request = respond(tab);
+    const answer = await browserApi.reopenTab(scope, { tab_id: tab.tab_id, life: 3 });
+    expect(answer).toEqual(tab);
+    const url = new URL(String(request.mock.calls[0]?.[0]));
+    expect(url.pathname).toContain("/browsers/" + tab.tab_id + "/reopen");
+    expect(url.searchParams.get("life")).toBe("3");
   });
   it("reads the profile preview without sending the clear request", async () => {
     const preview: Awaited<ReturnType<typeof browserApi.previewProfileClear>> = {

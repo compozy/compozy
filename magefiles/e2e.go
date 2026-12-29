@@ -220,6 +220,18 @@ func addWebLaneBinaries(
 	if err != nil {
 		return cleanups, err
 	}
+	// The approval scenario needs the synthetic 1Password source, which only this daemon has.
+	cleanups, err = addLaneBinary(
+		ctx,
+		values,
+		cleanups,
+		"COMPOZY_E2E_CREDENTIAL_DAEMON_BIN",
+		"credential-daemon",
+		buildCredentialDaemonBinary,
+	)
+	if err != nil {
+		return cleanups, err
+	}
 	// Only the scenarios of the Chrome login import use this daemon. All other tests keep the production one.
 	return addLaneBinary(
 		ctx,
@@ -253,6 +265,13 @@ func buildRemoteTestBinary(ctx context.Context, outputPath string) error {
 	return runCommandInDir(
 		ctx, ".", "go", "build", "-tags", "integration",
 		"-o", outputPath, "./internal/testutil/remotetest/cmd/remotetest",
+	)
+}
+
+func buildCredentialDaemonBinary(ctx context.Context, outputPath string) error {
+	return runCommandInDir(
+		ctx, ".", "go", "build", "-tags", "integration", "-ldflags", buildLDFlags(),
+		"-o", outputPath, "./cmd/compozy",
 	)
 }
 

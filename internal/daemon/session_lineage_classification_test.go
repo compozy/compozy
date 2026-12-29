@@ -18,8 +18,12 @@ func TestSessionLineageClassificationUsesSessionType(t *testing.T) {
 		err := applySessionToolPolicy(&inputs, &session.Info{
 			ID: "sess-goal", Type: session.SessionTypeSystem,
 			Lineage: &store.SessionLineage{
-				ParentSessionID: "sess-orchestrator", RootSessionID: "sess-orchestrator", SpawnDepth: 1,
-				PermissionPolicy: store.SessionPermissionPolicy{Tools: []string{"compozy__session_status"}},
+				ParentSessionID: "sess-orchestrator",
+				RootSessionID:   "sess-orchestrator",
+				SpawnDepth:      1,
+				PermissionPolicy: store.FreezePermissionPolicy(
+					store.SessionPermissionPolicy{Tools: []string{"compozy__session_status"}},
+				),
 			},
 		})
 		if err != nil {
@@ -55,10 +59,12 @@ func TestSessionLineageClassificationUsesSessionType(t *testing.T) {
 			ID:   "retired-lineage-session",
 			Type: session.SessionTypeSpawned,
 			Lineage: &store.SessionLineage{
-				ParentSessionID:  "root-session",
-				RootSessionID:    "root-session",
-				SpawnDepth:       1,
-				PermissionPolicy: store.SessionPermissionPolicy{Tools: []string{"compozy__memory_list"}},
+				ParentSessionID: "root-session",
+				RootSessionID:   "root-session",
+				SpawnDepth:      1,
+				PermissionPolicy: store.FreezePermissionPolicy(
+					store.SessionPermissionPolicy{Tools: []string{"compozy__memory_list"}},
+				),
 			},
 		}
 		if err := applySessionToolPolicy(&inputs, info); err != nil {
@@ -68,7 +74,7 @@ func TestSessionLineageClassificationUsesSessionType(t *testing.T) {
 			inputs.Session.Tools[0] != "compozy__memory_list" {
 			t.Fatalf("retired lineage policy = %#v", inputs.Session)
 		}
-		if len(info.Lineage.PermissionPolicy.Tools) != 1 {
+		if len(info.Lineage.PermissionPolicy.Thaw().Tools) != 1 {
 			t.Fatal("persisted lineage mutated")
 		}
 	})

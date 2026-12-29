@@ -1,28 +1,34 @@
 import Foundation
+import LocalAuthentication
 import Mobilebridge
 import Security
 
 /// P-256 keys that never leave the phone. On a device they live in the Secure Enclave. The iOS
 /// simulator has no Secure Enclave, so simulator builds (CI E2E) use a permanent software key.
 enum HardwareKey {
-  static func create(tag: String, accessGroup: String?) throws -> SecKey {
+  /// By default the key signs without a person: background re-mints and the NSE must use it while
+  /// the phone is locked. `ApprovalKey` gives its own access rule and a label for all its keys.
+  static func create(
+    tag: String, accessGroup: String?, label: String? = nil,
+    accessible: CFString = kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly,
+    flags: SecAccessControlCreateFlags = .privateKeyUsage
+  ) throws -> SecKey {
     var privateAttributes: [String: Any] = [
       kSecAttrIsPermanent as String: true,
       kSecAttrApplicationTag as String: Data(tag.utf8),
     ]
+    if let label { privateAttributes[kSecAttrLabel as String] = label }
     if let accessGroup { privateAttributes[kSecAttrAccessGroup as String] = accessGroup }
     var attributes: [String: Any] = [
       kSecAttrKeyType as String: kSecAttrKeyTypeECSECPrimeRandom,
       kSecAttrKeySizeInBits as String: 256,
     ]
     #if targetEnvironment(simulator)
-      privateAttributes[kSecAttrAccessible as String] = kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly
+      privateAttributes[kSecAttrAccessible as String] = accessible
     #else
-      // No user-presence flag: background re-mints and the NSE must use the key while locked.
-      guard
-        let access = SecAccessControlCreateWithFlags(
-          nil, kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly, .privateKeyUsage, nil)
-      else { throw BridgeFailure("signer_invalid", "Can't create the device key access policy.") }
+      guard let access = SecAccessControlCreateWithFlags(nil, accessible, flags, nil) else {
+        throw BridgeFailure("signer_invalid", "Can't create the key access policy.")
+      }
       privateAttributes[kSecAttrAccessControl as String] = access
       attributes[kSecAttrTokenID as String] = kSecAttrTokenIDSecureEnclave
     #endif
@@ -36,7 +42,8 @@ enum HardwareKey {
   }
 
   /// Returns nil only when the key does not exist. See `Keychain.read`.
-  static func load(tag: String, accessGroup: String?) throws -> SecKey? {
+  /// `context` carries a finished system check to a key that needs one.
+  static func load(tag: String, accessGroup: String?, context: LAContext? = nil) throws -> SecKey? {
     var query: [String: Any] = [
       kSecClass as String: kSecClassKey,
       kSecAttrApplicationTag as String: Data(tag.utf8),
@@ -44,6 +51,7 @@ enum HardwareKey {
       kSecReturnRef as String: true,
     ]
     if let accessGroup { query[kSecAttrAccessGroup as String] = accessGroup }
+    if let context { query[kSecUseAuthenticationContext as String] = context }
     var result: AnyObject?
     let status = SecItemCopyMatching(query as CFDictionary, &result)
     if status == errSecItemNotFound { return nil }

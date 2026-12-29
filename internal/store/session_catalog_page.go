@@ -68,6 +68,8 @@ func (p SessionCatalogPosition) Validate() error {
 
 // SessionCatalogOverlay contains the live rows that replace durable matches for one read.
 type SessionCatalogOverlay struct {
+	// Only the attention summary needs a separate projection for work outside subagents.
+	WorkingSignals SessionInstanceSignals
 	// FacetIDs removes durable copies of live sessions while retaining their pending approvals.
 	FacetIDs    []string
 	LabelLive   []LabelLiveRow
@@ -234,6 +236,16 @@ type SessionCatalogPage struct {
 	// FolderMemberIDs identifies excluded overlay rows carried by the selected folder,
 	// or by any folder for a root request. The overlay applies the same partition.
 	FolderMemberIDs map[string]struct{}
+}
+
+// ExpireCatalogState changes only a private read projection. The scheduler owns the durable Later transition.
+func (s *SessionInfo) ExpireCatalogState(now time.Time) {
+	if expiry := s.AttachExpiresAtValue(); expiry != nil && !expiry.After(now) {
+		s.SetAttach("", nil)
+	}
+	if later := s.LaterState(); later != nil && later.ReturnAt != nil && !later.ReturnAt.After(now) {
+		s.Attention.Later = nil
+	}
 }
 
 type SessionCatalogMainOwner struct {

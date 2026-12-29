@@ -177,7 +177,7 @@ func isQuotaExceededError(err error) bool {
 // providerFailureEvidence returns the structured data of a provider error and its complete text.
 func providerFailureEvidence(err error) (any, string) {
 	if reqErr, ok := errors.AsType[*acpsdk.RequestError](err); ok && reqErr != nil {
-		return reqErr.Data, requestErrorDiagnosticText(reqErr)
+		return requestErrorEvidence(reqErr)
 	}
 	return nil, err.Error()
 }

@@ -46,6 +46,7 @@ func (s *StubSessionManager) PendingInteractions(
 func (s *StubSessionManager) AttentionSummary(
 	ctx context.Context,
 	readScope store.ReadScope,
+	_ store.SessionInstanceSignals,
 ) (store.SessionAttentionSummary, error) {
 	if s.Attention.SummaryFn != nil {
 		return s.Attention.SummaryFn(ctx, readScope)

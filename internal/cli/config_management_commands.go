@@ -22,7 +22,7 @@ func newConfigPathCommand(deps commandDeps) *cobra.Command {
 		Short: "Show resolved CompozyOS config paths",
 		Args:  cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
-			homePaths, selected, homeWorkspace, err := configWriteTarget(cmd, deps, scopeRaw, workspaceRoot)
+			homePaths, selected, homeWorkspace, _, err := configWriteTarget(cmd, deps, scopeRaw, workspaceRoot)
 			if err != nil {
 				return err
 			}
@@ -209,7 +209,7 @@ func newConfigEditCommand(deps commandDeps) *cobra.Command {
 			if err := requireUnmanagedForMutation(deps, "edit config"); err != nil {
 				return err
 			}
-			homePaths, target, workspace, err := configWriteTarget(cmd, deps, scopeRaw, workspaceRoot)
+			homePaths, target, workspace, _, err := configWriteTarget(cmd, deps, scopeRaw, workspaceRoot)
 			if err != nil {
 				return err
 			}

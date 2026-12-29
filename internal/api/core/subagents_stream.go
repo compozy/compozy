@@ -8,15 +8,19 @@ import (
 	"github.com/compozy/compozy/internal/store"
 )
 
+type subagentRosterSubscriber interface {
+	SubscribeSubagentRosterUpdates(context.Context, string) (<-chan session.SubagentUpdate, func(), error)
+}
+
 func (h *BaseHandlers) subscribeSubagents(
 	ctx context.Context,
 	sessionID string,
 ) (<-chan session.SubagentUpdate, func(), error) {
-	subscriber, ok := h.Subagents.(session.SubagentUpdateSubscriber)
+	subscriber, ok := h.Subagents.(subagentRosterSubscriber)
 	if !ok {
 		return nil, func() {}, nil
 	}
-	return subscriber.SubscribeSubagentUpdates(ctx, sessionID)
+	return subscriber.SubscribeSubagentRosterUpdates(ctx, sessionID)
 }
 
 func (h *BaseHandlers) writeSubagentsSnapshot(

@@ -6,90 +6,62 @@ import (
 	"encoding/json"
 	"slices"
 	"time"
+	"weak"
 
 	"github.com/compozy/compozy/internal/redact"
+	"github.com/compozy/compozy/internal/toolmeta"
 	"github.com/compozy/compozy/internal/tools"
+	"github.com/compozy/compozy/internal/tools/toolcatalog"
 	mcpsdk "github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
 type mcpToolNormalization struct {
 	fingerprint       [sha256.Size]byte
 	revision          [sha256.Size]byte
-	altRevision       [sha256.Size]byte
-	hasAltRevision    bool
-	effectiveRevision [sha256.Size]byte
+	effectiveRevision toolcatalog.Digest
 	hasEffective      bool
-	rawCorpus         *redact.BinaryCorpus
-	outputCorpus      *redact.BinaryCorpus
 	source            tools.SourceRef
-	runtimeName       string
 	owner             string
-	catalog           string
+	catalogEntry      string
+	transport         string
 	readOnly          []string
 	origin            tools.MCPReadOnlyOverrideOrigin
-	raw               []*mcpsdk.Tool
+	first             weak.Pointer[*mcpsdk.Tool]
+	count             int
 	discovery         ToolDiscovery
 	usedAt            time.Time
 }
 
-// toolDiscoveryJSONKeys lists every constant JSON object key produced by json.Marshal(ToolDiscovery).
-// Indexing them once lets corpus checks match NeedsBinaryJSONRedaction(json.Marshal(discovery))
-// without marshaling the entire catalog on every secret rotation.
-var toolDiscoveryJSONKeys = [...]string{
-	"Descriptors", "ToolCount", "ProtocolVersion", "Diagnostic",
-	"read_only_override_origin", "read_only_override", "destructive",
-	"id", "raw_name", "title", "friendly_verb", "preview", "description",
-	"input_schema", "output_schema", "source", "read_only",
-	"kind", "owner", "raw_server_name", "raw_tool_name",
-	"resource_id", "resource_version", "workspace_id", "profile_id", "scope",
+func (cached *mcpToolNormalization) noteInput(raw []*mcpsdk.Tool) {
+	cached.count = len(raw)
+	if len(raw) != 0 {
+		cached.first = weak.Make(&raw[0])
+	}
 }
 
 func (cached *mcpToolNormalization) matchesInputs(
 	source tools.SourceRef, resolved *ResolvedServer, protocolVersion string, raw []*mcpsdk.Tool,
 ) bool {
-	return cached.source == source && slices.Equal(cached.raw, raw) &&
+	return cached.source == source && cached.count == len(raw) && (len(raw) == 0 || cached.first.Value() == &raw[0]) &&
 		cached.discovery.ProtocolVersion == protocolVersion &&
 		slices.Equal(cached.readOnly, resolved.Server.ReadOnlyTools) && cached.origin == resolved.overrideOrigin() &&
-		cached.runtimeName == resolved.Server.EffectiveRuntimeName() && cached.owner == resolved.Server.Owner &&
-		cached.catalog == resolved.Server.CatalogEntry
+		cached.discovery.serverName == resolved.Server.EffectiveRuntimeName() && cached.owner == resolved.Server.Owner &&
+		cached.catalogEntry == resolved.Server.CatalogEntry &&
+		cached.transport == string(resolved.Server.EffectiveTransport())
 }
 
-func (cached *mcpToolNormalization) matchesSnapshot(
-	snapshot *redact.SecretSnapshot, revision [sha256.Size]byte,
-) bool {
-	if cached.revision == revision || (cached.hasAltRevision && cached.altRevision == revision) {
+func (cached *mcpToolNormalization) matchesSnapshot(snapshot *redact.SecretSnapshot) bool {
+	if cached.revision == snapshot.MaterialFingerprint() {
 		return true
 	}
-	if !cached.hasEffective || cached.rawCorpus == nil {
-		return false
-	}
-	effective, ok := snapshot.EffectiveCorpusRevision(cached.rawCorpus)
-	if !ok || effective != cached.effectiveRevision {
-		return false
-	}
-	cached.altRevision = revision
-	cached.hasAltRevision = true
-	return true
+	effective, ok := cached.discovery.catalog.EffectiveRevision(snapshot)
+	return cached.hasEffective && ok && effective == cached.effectiveRevision
 }
 
-func toolListingSafeAtCurrentRevision(
-	discovery *ToolDiscovery, normalizedAt *redact.SecretSnapshot, outputCorpus *redact.BinaryCorpus,
-) bool {
-	current := redact.RegisteredSecretSnapshot()
-	if normalizedAt.MaterialFingerprint() == current.MaterialFingerprint() {
+func toolListingSafeAtCurrentRevision(discovery *ToolDiscovery, normalizedAt *redact.SecretSnapshot) bool {
+	if normalizedAt.MaterialFingerprint() == redact.RegisteredSecretSnapshot().MaterialFingerprint() {
 		return true
 	}
-	if outputCorpus != nil {
-		var corpusSafe bool
-		redact.WithCurrentSecretSnapshot(func(latest *redact.SecretSnapshot) {
-			corpusSafe = !latest.MayAffectCorpus(outputCorpus)
-		})
-		if corpusSafe {
-			return true
-		}
-	}
-	// Recheck the published metadata when credentials change during normalization.
-	// The cache still records the original revision so later reads can re-normalize if needed.
 	raw, err := json.Marshal(discovery)
 	if err != nil {
 		return false
@@ -102,59 +74,62 @@ func toolListingSafeAtCurrentRevision(
 	return safe
 }
 
-func buildToolDiscoveryCorpus(discovery *ToolDiscovery) *redact.BinaryCorpus {
-	var builder redact.BinaryCorpusBuilder
-	for _, key := range toolDiscoveryJSONKeys {
-		builder.AddString(key)
-	}
-	builder.AddString(discovery.ProtocolVersion)
-	builder.AddString(discovery.Diagnostic)
-	if !addMCPToolDescriptorsToCorpus(&builder, discovery.Descriptors) {
-		return nil
-	}
-	return builder.Build()
-}
-
-func buildRawToolDescriptorsCorpus(
-	protocolVersion string, descriptors []tools.MCPToolDescriptor,
-) *redact.BinaryCorpus {
-	var builder redact.BinaryCorpusBuilder
-	builder.AddString(protocolVersion)
-	if !addMCPToolDescriptorsToCorpus(&builder, descriptors) {
-		return nil
-	}
-	return builder.Build()
-}
-
-func addMCPToolDescriptorsToCorpus(
-	builder *redact.BinaryCorpusBuilder, descriptors []tools.MCPToolDescriptor,
-) bool {
-	for i := range descriptors {
-		d := &descriptors[i]
-		builder.AddString(string(d.ReadOnlyOverrideOrigin))
-		builder.AddString(string(d.ID))
-		builder.AddString(d.RawName)
-		builder.AddString(d.Title)
-		builder.AddString(d.FriendlyVerb)
-		builder.AddString(d.Preview)
-		builder.AddString(d.Description)
-		builder.AddString(string(d.Source.Kind))
-		builder.AddString(d.Source.Owner)
-		builder.AddString(d.Source.RawServerName)
-		builder.AddString(d.Source.RawToolName)
-		builder.AddString(d.Source.ResourceID)
-		builder.AddString(d.Source.ResourceVersion)
-		builder.AddString(d.Source.WorkspaceID)
-		builder.AddString(d.Source.ProfileID)
-		builder.AddString(d.Source.Scope)
-		if err := builder.AddJSON(d.InputSchema); err != nil {
-			return false
-		}
-		if err := builder.AddJSON(d.OutputSchema); err != nil {
-			return false
+// A cache hit still binds the source of the authorized request and checks its own metadata.
+func (d ToolDiscovery) forSource(source tools.SourceRef) (ToolDiscovery, error) {
+	source = tools.MCPDeclarationSource(source)
+	for range 2 {
+		snapshot := redact.RegisteredSecretSnapshot()
+		listing, err := d.bindAt(source, snapshot)
+		if err != nil || toolListingSafeAtCurrentRevision(&listing, snapshot) {
+			return listing, err
 		}
 	}
-	return true
+	return ToolDiscovery{}, unsafeListingError()
+}
+
+func unsafeListingError() error {
+	return tools.NewValidationError("listing", tools.ReasonSecretMetadata, "mcp tool metadata changed during redaction")
+}
+
+func (d ToolDiscovery) bindAt(source tools.SourceRef, snapshot *redact.SecretSnapshot) (ToolDiscovery, error) {
+	items := d.catalog.SafeTools(snapshot)
+	if len(items) != len(d.catalog.Tools()) {
+		return ToolDiscovery{}, unsafeListingError()
+	}
+	d.Diagnostic = snapshot.ExactBinaryString(d.Diagnostic)
+	d.Descriptors = make([]tools.MCPToolDescriptor, len(items))
+	if len(items) == 0 {
+		return d, nil
+	}
+	owner, err := tools.MCPToolOwner(tools.ToolID(items[0].ID))
+	if err != nil {
+		return ToolDiscovery{}, err
+	}
+	binding := tools.SourceRef{
+		Kind:            tools.SourceMCP,
+		Owner:           owner,
+		RawServerName:   d.serverName,
+		ResourceID:      source.ResourceID,
+		ResourceVersion: source.ResourceVersion,
+		WorkspaceID:     source.WorkspaceID,
+		ProfileID:       tools.MCPDeclarationSource(source).ProfileID,
+		Scope:           source.Scope,
+	}
+	for _, value := range []string{string(binding.Kind), binding.Owner, binding.RawServerName, binding.ResourceID,
+		binding.ResourceVersion, binding.WorkspaceID, binding.Scope, binding.ProfileID, d.ProtocolVersion} {
+		if snapshot.ExactBinaryString(value) != value {
+			return ToolDiscovery{}, unsafeListingError()
+		}
+	}
+	for i := range items {
+		item := &items[i]
+		if err := toolmeta.ValidateDescriptorMetadata(item.FriendlyVerb, item.Preview); err != nil {
+			return ToolDiscovery{}, err
+		}
+		binding.RawToolName = item.RawName
+		d.Descriptors[i] = tools.BindMCPTool(item, binding)
+	}
+	return d.clone(), nil
 }
 
 func mcpToolDescriptorChanged(before, after *tools.MCPToolDescriptor) bool {

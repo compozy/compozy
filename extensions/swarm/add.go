@@ -78,7 +78,17 @@ func (p *provider) add(ctx context.Context, c call, in addInput) (addResult, err
 }
 
 func (p *provider) addMember(ctx context.Context, c call, in addInput) (addResult, error) {
-	unlock, err := p.intents.lock(ctx, "add\x00"+c.workspace+"\x00"+c.caller.SessionID+"\x00"+in.RequestID)
+	a, err := c.actor(ctx)
+	if err != nil {
+		return addResult{}, err
+	}
+	if a.role == roleMember {
+		if err := checkRestartConflict(ctx, c.db, a.swarmID, a.name); err != nil {
+			return addResult{}, err
+		}
+	}
+	in.RequestID = a.addKey(in.RequestID)
+	unlock, err := p.intents.lock(ctx, addLockKey(c, c.caller.SessionID, in.RequestID))
 	if err != nil {
 		return addResult{}, fmt.Errorf("reserve Swarm add request: %w", err)
 	}
@@ -104,6 +114,10 @@ func (p *provider) addMember(ctx context.Context, c call, in addInput) (addResul
 	}
 
 	return runAdd(ctx, c, &intent)
+}
+
+func addLockKey(c call, sessionID, key string) string {
+	return "add\x00" + c.workspace + "\x00" + sessionID + "\x00" + key
 }
 
 func runAdd(ctx context.Context, c call, m *addIntent) (addResult, error) {
@@ -183,8 +197,13 @@ func provisionChild(ctx context.Context, c call, m *addIntent) error {
 			return err
 		}
 	}
+	landing, err := landingForChild(ctx, c.db, m.actor.swarmID, m.actor.name)
+	if err != nil {
+		return err
+	}
 	params := contracts.SessionsChildCreateParams{
-		InvocationID: c.invocation, Agent: m.input.Agent, Name: m.Name, Runtime: m.runtime, GrantOwnTools: true,
+		LandingWorktreeID: landing,
+		InvocationID:      c.invocation, Agent: m.input.Agent, Name: m.Name, Runtime: m.runtime, GrantOwnTools: true,
 		Annotation: contracts.SessionAnnotationPayload{
 			Namespace: Name, Key: m.actor.swarmID, Kind: roleMember, Name: m.Name, Fold: true,
 		},

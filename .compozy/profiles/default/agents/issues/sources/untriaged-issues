@@ -1,0 +1,146 @@
+#!/usr/bin/env python3
+"""Issues check-in source: open issues that still need a triage decision.
+
+Compares the open issues of the repository with the intake ledger of the
+workspace and emits an issue when:
+
+- kind=new: the ledger has no line for it and no open pull request closes it;
+- kind=reply: its last verdict is needs-info and its author wrote after that;
+- kind=silent: its last verdict is needs-info, older than silent_days, and the
+  author did not write;
+- kind=covered: its last verdict is covered, older than covered_days, so the
+  work that covered it can be gone.
+
+An issue stays in the result until the ledger has its verdict, so a failed run
+loses nothing. The daemon drops a proposal with the same item keys for 24 hours,
+so the key holds the date and an issue without a decision returns each day.
+
+Read-only: one GraphQL query through the operator's `gh` CLI and one local file.
+Contract: CompozyOS check-in source v1 (JSON on stdin, {"items": [...]} on stdout).
+"""
+
+import datetime as dt
+import json
+import os
+import re
+import subprocess
+import sys
+
+QUERY = """query($owner:String!,$name:String!,$after:String){repository(owner:$owner,name:$name){
+issues(states:OPEN,first:100,after:$after,orderBy:{field:CREATED_AT,direction:ASC}){
+pageInfo{hasNextPage endCursor}
+nodes{number title url createdAt body author{login __typename} issueType{name}
+closedByPullRequestsReferences(first:5,includeClosedPrs:false){nodes{number state}}
+comments(last:100){totalCount nodes{createdAt author{login}}}}}}}"""
+LEDGER_LINE = re.compile(r"^- #(\d+) \| ([^|]+?) \| (\S+) \|", re.M)
+
+
+def parse_time(text):
+    return dt.datetime.fromisoformat(text.replace("Z", "+00:00"))
+
+
+def open_issues(repo):
+    owner, name = repo.split("/", 1)
+    issues, after = [], ""
+    while True:
+        cmd = ["gh", "api", "graphql", "-f", f"query={QUERY}", "-f", f"owner={owner}", "-f", f"name={name}"]
+        if after:
+            cmd += ["-f", f"after={after}"]
+        proc = subprocess.run(cmd, capture_output=True, text=True, timeout=20)
+        if proc.returncode != 0:
+            raise RuntimeError(f"gh graphql: {proc.stderr.strip()[:500]}")
+        page = json.loads(proc.stdout)["data"]["repository"]["issues"]
+        issues += page["nodes"]
+        after = page["pageInfo"]["endCursor"]
+        if not page["pageInfo"]["hasNextPage"]:
+            return issues
+
+
+def read_ledger(path):
+    """Last verdict of each issue: {number: (verdict, time)}."""
+    try:
+        with open(path, encoding="utf-8") as handle:
+            return {int(n): (verdict, parse_time(stamp)) for n, verdict, stamp in LEDGER_LINE.findall(handle.read())}
+    except FileNotFoundError:
+        return {}
+
+
+def classify(issue, ledger, now, silent, covered):
+    number = issue["number"]
+    if number not in ledger:
+        linked = issue["closedByPullRequestsReferences"]["nodes"]
+        return "" if any(pr["state"] == "OPEN" for pr in linked) else "new"
+    verdict, decided = ledger[number]
+    if verdict.startswith("covered"):
+        linked = issue["closedByPullRequestsReferences"]["nodes"]
+        waits = now - decided < covered or any(pr["state"] == "OPEN" for pr in linked)
+        return "" if waits else "covered"
+    if verdict != "needs-info":
+        return ""
+    author = (issue.get("author") or {}).get("login")
+    comments = issue["comments"]["nodes"]
+    # Older comments than this page can hold the answer, so never call it silent.
+    unread = issue["comments"]["totalCount"] > len(comments) and parse_time(comments[0]["createdAt"]) > decided
+    replied = unread or any(
+        (comment.get("author") or {}).get("login") == author and parse_time(comment["createdAt"]) > decided
+        for comment in comments
+    )
+    if replied:
+        return "reply"
+    return "silent" if now - decided >= silent else ""
+
+
+def main():
+    raw = sys.stdin.read()
+    request = json.loads(raw) if raw.strip() else {}
+    params = request.get("params") or {}
+    max_items = min(int((request.get("limits") or {}).get("max_items") or 20), int(params.get("batch", 10)))
+    home = os.environ.get("HOME", "")
+    extra = ["/opt/homebrew/bin", "/usr/local/bin", f"{home}/.local/bin"]
+    os.environ["PATH"] = os.pathsep.join([os.environ.get("PATH", "")] + extra)
+
+    now = dt.datetime.now(dt.timezone.utc)
+    silent = dt.timedelta(days=int(params.get("silent_days", 14)))
+    covered = dt.timedelta(days=int(params.get("covered_days", 3)))
+    ignore = set(params.get("ignore") or [])
+    ledger = read_ledger(params.get("ledger") or ".compozy/intake-ledger.md")
+
+    found = []
+    for issue in open_issues(params.get("repo", "compozy/compozy")):
+        author = issue.get("author") or {}
+        maintained = author.get("__typename") == "Bot" and (issue.get("body") or "").startswith("<!-- compozy-")
+        if issue["number"] in ignore or maintained:
+            continue
+        kind = classify(issue, ledger, now, silent, covered)
+        if kind:
+            found.append((issue, kind))
+
+    items = [
+        {
+            "key": f"issue-{issue['number']}-{kind}-{now:%Y%m%d}",
+            "title": f"#{issue['number']} {issue['title']}"[:200],
+            "url": issue["url"],
+            "attributes": {
+                "number": issue["number"],
+                "kind": kind,
+                "author": (issue.get("author") or {}).get("login") or "",
+                "type": (issue.get("issueType") or {}).get("name") or "",
+                "created_at": issue["createdAt"],
+            },
+        }
+        for issue, kind in found[:max_items]
+    ]
+    # The untriaged set is bounded by the ledger, not by a cursor, so `more`
+    # stays unset: the next batch comes when these have a verdict.
+    if len(found) > len(items) and items:
+        items[-1]["attributes"]["not_listed"] = len(found) - len(items)
+    json.dump({"items": items}, sys.stdout)
+    sys.stdout.write("\n")
+
+
+if __name__ == "__main__":
+    try:
+        main()
+    except Exception as exc:  # report a real failure to the daemon
+        print(f"untriaged-issues: {exc}", file=sys.stderr)
+        sys.exit(1)

@@ -31,18 +31,25 @@ export function aggregateChangedFiles(
     if (tool.toolOutcome && tool.toolOutcome !== "completed" && tool.toolOutcome !== "success") {
       continue;
     }
-    const stat = fileDiffStatForTool(resolveRegisteredToolName(tool.toolName), tool.args);
-    if (!stat) continue;
-    const existing = byPath.get(stat.path);
-    if (existing) {
-      existing.additions += stat.additions;
-      existing.deletions += stat.deletions;
-    } else {
-      byPath.set(stat.path, {
-        path: stat.path,
-        additions: stat.additions,
-        deletions: stat.deletions,
-      });
+    if (tool.details?.outcome === "failed") continue;
+    const single = fileDiffStatForTool(
+      resolveRegisteredToolName(tool.toolName),
+      tool.args,
+      tool.details
+    );
+    const files = tool.details?.files ?? (single ? [single] : []);
+    for (const stat of files) {
+      const existing = byPath.get(stat.path);
+      if (existing) {
+        existing.additions += stat.additions;
+        existing.deletions += stat.deletions;
+      } else {
+        byPath.set(stat.path, {
+          path: stat.path,
+          additions: stat.additions,
+          deletions: stat.deletions,
+        });
+      }
     }
   }
   if (byPath.size === 0) return null;

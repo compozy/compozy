@@ -3,6 +3,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 
 import type { SessionMCPResponse } from "../adapters/session-mcp-api";
 import { SESSION_MCP_STALE_TIME_MS, sessionMCPOptions } from "../lib/session-mcp-query-options";
+import { sessionQueryEntry } from "../lib/session-query-policy";
 
 export interface SessionMCPModel {
   /** The latest answer, kept after a failed reread so the popover can mark it out of date. */
@@ -45,7 +46,7 @@ export function useSessionMCP(
     refresh: () => {
       // Freshness is read from the cache when the popover opens: a render-time `isStale` would
       // not track the stale time passing while nothing else rerendered the control.
-      const cached = queryClient.getQueryCache().find({ queryKey: options.queryKey, exact: true });
+      const cached = sessionQueryEntry(queryClient, options.queryKey);
       if (
         !cached ||
         cached.state.status === "error" ||

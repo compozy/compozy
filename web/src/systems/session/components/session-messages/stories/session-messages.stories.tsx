@@ -2,7 +2,7 @@ import type { ReactNode } from "react";
 import type { Meta, StoryObj } from "@storybook/react-vite";
 import { expect, fn, userEvent, within } from "storybook/test";
 
-import { UserMessageBubble } from "@/components/assistant-ui/session-user-message";
+import { UserMessageBubble } from "@/components/assistant-ui/user-message-bubble";
 import { SessionDirectiveText } from "@/components/assistant-ui/session-directive-text";
 import type { SessionAttachmentItem } from "@/systems/session";
 

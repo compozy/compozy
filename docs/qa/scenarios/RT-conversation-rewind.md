@@ -44,6 +44,15 @@ Confirm and verify the turn and its decision stop, partial output disappears and
 With queued input, verify rewind stays blocked. Submit an older turn ID after a newer turn starts.
 Expect `rewind_fence_conflict` and verify the newer turn continues.
 
+### Check pending password requests between turns
+
+1. Give a session temporary password access. Leave another password request open after the turn ends.
+2. Select **Rewind to here**. Check that the preview warns about request cancellation and loss of password access.
+3. Verify that **Rewind** stays available and the notice does not mention a running turn.
+4. Cancel the preview. Verify that the request and access remain active.
+5. Open the preview again and confirm. Verify that the pending request closes and password access ends.
+6. Repeat after an agent crash with a pending password request. Verify the warning without restarting the session.
+
 ### Confirm file changes
 
 1. Modify, add and delete files across two turns. Include a manual edit, an ignored file and a large untracked file.
@@ -80,13 +89,37 @@ Use a disposable clone for each case. Read `file_state` and `unavailable_reason`
 6. Commit in the checkout while the first import runs, inside the capture time limit. Expect `failed` with `capture_failed` for that checkpoint.
    Send the next prompt. Expect a `ready` checkpoint with the new `head_sha`.
 
-7. After a timeout, verify that the next baseline in that checkout has a 500 ms budget.
+7. After a timeout during capture, verify that the next baseline in that checkout has a 500 ms budget.
    Confirm that another checkout retains the configured budget. Expect the full budget after success or 30 seconds.
 8. Change a tracked file and an untracked file twice. Keep the file sizes and modification times.
    Verify that each checkpoint restores the correct bytes. Review the phase durations in the daemon log.
 9. Commit `dir/.gitignore` and `dir/a`. Send a prompt. Replace `dir` with a regular file.
 10. Preview the checkpoint. Expect `skipped_path_conflict` and no restore digest.
 11. Rewind the conversation only. Verify the replacement file stays unchanged.
+
+### Check capture limits across repositories
+
+1. Prepare five disposable repositories with imported checkpoint data and one user session each.
+2. Hold four concurrent captures in Git. Send a prompt to the fifth session.
+3. Confirm that its capture waits within the configured deadline. The log includes `queue_ms` within `lock_ms`.
+4. Let the fifth capture expire in the queue. Expect `capture_timeout` and no checkpoint ref.
+5. Release the first four captures. Verify that the fifth session retains the full budget on its next prompt.
+6. On macOS with `/usr/sbin/taskpolicy`, start a new import. Verify low disk priority for `pack-objects` and `index-pack`.
+7. Confirm the import completes and the next checkpoint permits file restore.
+
+### Check capture timeouts and Git LFS
+
+1. Capture unchanged Git LFS files that total at most 256 MiB. Edit one and restore its original bytes.
+2. Increase the unchanged Git LFS set above 256 MiB. Capture a new checkpoint.
+3. Edit an ordinary file. Confirm that the preview permits its restore and that Git LFS files stay unchanged.
+4. Edit a protected file. Expect `skipped_path_conflict` and no restore digest. Verify the edit remains.
+   Check that the turn summary omits the protected file and its line counts.
+5. Force a timeout during private hashing. Check that no ref appears for the expired capture.
+6. After the probe window, repeat the capture. Check `tree_reused` and confirm a later edit prevents reuse.
+7. Compare stage durations for both phases in the daemon log. Check the `total` histogram with metric export enabled.
+8. In a fresh daemon, cause five failures in ten eligible attempts within 15 minutes.
+9. Run `compozy doctor --only runtime.checkpoints -o json`. Expect a warning with five failures and ten attempts.
+10. Confirm the warning disappears after the sample expires.
 
 ### Check other clients and recovery
 
@@ -156,6 +189,10 @@ that sending replaces this message and later replies without undoing files or to
    Open the `@` menu and the `/` menu during an edit. The first Escape closes the menu and keeps the
    text and the files. The second Escape cancels the edit. An Escape that ends an input method
    composition also keeps the edit. During an active turn, Escape cancels the edit and not the turn.
+   Outside an edit, Escape in the composer never stops a running turn (#2588). Start a long turn and
+   press Escape in the composer, also with a `/` or `@` menu open. The menu closes, the transcript
+   keeps streaming, the **Stop** control stays, and no cancel reaches the daemon. Only **Stop** stops
+   the turn. Escape outside a menu then returns the focus to the desktop, as in an idle composer.
    Send a message with text, an image and a PDF, then select its Edit action. Both files return to the
    composer in their order. Send stays disabled until they are saved. Remove one, change the text and
    send: the replacement carries the text and the file that you kept. If a file is no longer stored,

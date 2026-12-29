@@ -453,6 +453,7 @@ func (s *supervisor) install(link, previous *connection) bool {
 	}
 	view.LastConnAt = &at
 	view.Platform, view.Version = link.descriptor.Platform, link.descriptor.Version
+	view.DeviceKind, view.Model = link.descriptor.DeviceKind, link.descriptor.Model
 	view.RouteInUse, view.Protocol = &link.route, &link.descriptor.Protocol
 	view.Scopes, view.RouteErrors = link.auth.Load().scopes, maps.Clone(s.errors)
 	scope.changed(*view)

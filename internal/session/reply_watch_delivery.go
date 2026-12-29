@@ -12,9 +12,21 @@ import (
 )
 
 func (s *replyWatchService) Deliver(ctx context.Context, id string) error {
+	ctx, finish, ok := s.admit(ctx)
+	if !ok {
+		return nil
+	}
+	defer finish()
+	return s.deliver(ctx, id)
+}
+
+func (s *replyWatchService) deliver(ctx context.Context, id string) error {
 	w, err := s.store.GetReplyWatch(ctx, id)
 	if err != nil || w.State != store.ReplyWatchFired {
 		return err
+	}
+	if w.Role == store.ReplyWatchRoleRemote {
+		return s.deliverRemote(ctx, w)
 	}
 	group, err := s.replyDeliveryGroup(ctx, w)
 	if err != nil || len(group) == 0 {
@@ -82,13 +94,17 @@ func (s *replyWatchService) Deliver(ctx context.Context, id string) error {
 		return err
 	}
 	s.manager.logger.InfoContext(ctx, "reply_watch.delivered", "id", w.ID, "route", "queued")
+	s.dispatchReplyWake(sender.ID)
+	return nil
+}
+
+func (s *replyWatchService) dispatchReplyWake(senderID string) {
 	s.manager.startTrackedPromptTask(func() {
-		s.manager.startNextQueuedInputPrompt(sender.ID)
-		if session, ok := s.manager.Get(sender.ID); ok {
+		s.manager.startNextQueuedInputPrompt(senderID)
+		if session, ok := s.manager.Get(senderID); ok {
 			s.manager.schedulePromoteLongTurnQueuedInputs(session)
 		}
 	})
-	return nil
 }
 
 func groupedReplyWake(group []store.ReplyWatch) (store.ReplyWatch, []string) {

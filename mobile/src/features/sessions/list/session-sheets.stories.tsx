@@ -3,6 +3,7 @@ import type { Meta, StoryObj } from "@storybook/react-native";
 import { useState, type ReactNode } from "react";
 import { View } from "react-native";
 
+import { Button } from "@/components/ui";
 import { fixtureLabelCatalog } from "@/data/fixture-session-details";
 import { fixtureHomeSessions, fixtureLabels, fixtureStudioSessions } from "@/data/fixture-sessions";
 import { FIXTURE_NOW, fixtureComputersByStatus, minutesAgo } from "@/data/fixtures";
@@ -17,6 +18,7 @@ import { SessionLabelsSheet, type SessionLabelsSheetProps } from "./session-labe
 import { SessionLaterSheet } from "./session-later-sheet";
 import { SessionNoticeBar } from "./session-notice-bar";
 import { SessionRenameSheet } from "./session-rename-sheet";
+import { confirmForkRepair } from "./use-fork-session";
 import { listedSessions } from "./session-threads";
 
 const noop = () => undefined;
@@ -104,6 +106,15 @@ const sheet = (children: ReactNode): Story => ({ args: { children } });
 
 /** Long press on a session that waits for an approval. */
 export const Actions = sheet(<FixtureActions id="ses_refund_migration" />);
+export const FamilyAttention = sheet(
+  <FixtureActions
+    id="ses_refund_migration"
+    change={{
+      attention_acknowledgeable: true,
+      children: { total: 2, needs_you: 1, waiting: 1, working: 0, in_review: 0, done: 0 },
+    }}
+  />
+);
 
 /** A stopped session has no "Stop". */
 export const ActionsOfStoppedSession = sheet(<FixtureActions id="ses_retry" />);
@@ -183,10 +194,19 @@ export const Notices: Story = {
   args: { children: null },
   render: () => (
     <View className="flex-1 items-center justify-end gap-4 bg-background px-4 pb-24">
+      <SessionNoticeBar
+        notice={{ kind: "seen", marked: 4, acknowledged: 2, skipped: 0, failed: false }}
+      />
       <SessionNoticeBar notice={{ kind: "forking", busy: true }} />
+      <SessionNoticeBar notice={{ kind: "changingFolder", busy: true }} />
       <SessionNoticeBar notice={{ kind: "archived", count: 1, onUndo: noop }} />
       <SessionNoticeBar notice={{ kind: "archived", count: 2, onUndo: noop }} />
       <SessionNoticeBar notice={{ kind: "started", onOpen: noop }} />
     </View>
   ),
 };
+
+/** Opens the same native confirmation as the fork action. */
+export const ForkMissingWorktree = sheet(
+  <Button label="Fork" onPress={() => void confirmForkRepair("partner-replay")} />
+);

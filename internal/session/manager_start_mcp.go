@@ -9,11 +9,12 @@ import (
 
 	"github.com/compozy/compozy/internal/workspaceaccess"
 
+	"github.com/compozy/compozy/internal/acp"
 	compozyconfig "github.com/compozy/compozy/internal/config"
 	"github.com/compozy/compozy/internal/store"
 )
 
-func (spec *sessionStartSpec) hostedLaunchRequest(agentName string) HostedMCPLaunchRequest {
+func (spec *sessionStartSpec) hostedLaunchRequest(agent compozyconfig.ResolvedAgent) HostedMCPLaunchRequest {
 	return HostedMCPLaunchRequest{
 		EagerTools:  true,
 		Automation:  spec.initiatorKind == string(workspaceaccess.ActorAutomation),
@@ -21,7 +22,8 @@ func (spec *sessionStartSpec) hostedLaunchRequest(agentName string) HostedMCPLau
 		ProfileID:   spec.profileID,
 		WorkspaceID: spec.workspace.ID,
 		WorktreeID:  spec.worktreeID,
-		AgentName:   agentName,
+		AgentName:   agent.Name,
+		Codex:       isCodexResolvedProvider(agent),
 	}
 }
 
@@ -33,12 +35,13 @@ func (m *Manager) sessionMCPServers(
 ) ([]compozyconfig.MCPServer, error) {
 	if spec.sessionType == SessionTypeTriage {
 		spec.checkInToolsStatus = statusUnavailable
-		if m.checkInToolsDisabled {
+		if m.checkInToolsDisabled || spec.permissions == compozyconfig.PermissionModeDenyAll {
 			spec.checkInToolsStatus = "disabled"
+			return nil, nil
 		}
-	}
-	if spec.sessionType == SessionTypeTriage && (m.checkInToolsDisabled || !resolved.SessionMCP || m.hostedMCP == nil) {
-		return nil, nil
+		if !resolved.SessionMCP || m.hostedMCP == nil {
+			return nil, nil
+		}
 	}
 	required := sessionRequiresHostedMCP(spec, resolved)
 	if strings.EqualFold(spec.runtimeMode, RuntimeModeVerdictOnly) {
@@ -65,7 +68,7 @@ func (m *Manager) sessionMCPServers(
 		}
 		return m.directSessionMCPServers(ctx, spec, resolved, agentDef)
 	}
-	hosted, err := m.hostedMCP.Launch(ctx, spec.hostedLaunchRequest(resolved.Name))
+	hosted, err := m.hostedMCP.Launch(ctx, spec.hostedLaunchRequest(resolved))
 	if err != nil {
 		if spec.sessionType == SessionTypeTriage {
 			spec.startLogger(m).Warn("check_in_tools_unavailable", "error", err)
@@ -127,21 +130,21 @@ func sessionRequiresHostedMCP(spec *sessionStartSpec, resolved compozyconfig.Res
 	if spec == nil {
 		return false
 	}
-	policy := store.NormalizeSessionPermissionPolicy(lineage.PermissionPolicy)
+	policy := lineage.PermissionPolicy.Thaw()
 	return len(policy.Tools) > 0 && (!policy.MaterializedTools || !resolved.SessionMCP)
 }
 
-func (m *Manager) sessionMCPServerActivator(
-	sessionID string,
-	servers []compozyconfig.MCPServer,
-) func(context.Context) error {
-	if m.hostedMCP == nil || len(servers) == 0 {
-		return nil
+func (m *Manager) configureSessionMCPActivation(sessionID string, opts *acp.StartOpts) {
+	if m.hostedMCP == nil || len(opts.MCPServers) == 0 {
+		opts.MCPStartup = nil
+		return
 	}
-	return func(ctx context.Context) error {
+	hooks := opts.MCPStartup.Value()
+	hooks.Activate = func(ctx context.Context) error {
 		if err := m.hostedMCP.ArmLaunch(ctx, sessionID); err != nil {
 			return fmt.Errorf("session: arm hosted MCP launch for %q: %w", sessionID, err)
 		}
 		return nil
 	}
+	opts.MCPStartup = &hooks
 }

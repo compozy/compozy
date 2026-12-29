@@ -4,6 +4,60 @@ package contracts
 
 import "encoding/json"
 
+type PanelHostCapabilities struct {
+	ProtocolVersion int      `json:"protocol_version"`
+	Blocks          []string `json:"blocks"`
+	Capabilities    []string `json:"capabilities"`
+}
+
+type PanelItem struct {
+	Key        string         `json:"key,omitempty"`
+	Number     *int64         `json:"number,omitempty"`
+	Author     string         `json:"author,omitempty"`
+	Kind       string         `json:"kind,omitempty"`
+	Time       string         `json:"time,omitempty"`
+	Spans      []PanelSpan    `json:"spans,omitempty"`
+	Media      []PanelMedia   `json:"media,omitempty"`
+	ID         string         `json:"id,omitempty"`
+	Text       string         `json:"text,omitempty"`
+	Since      string         `json:"since,omitempty"`
+	Actions    []PanelAction  `json:"actions,omitempty"`
+	Label      string         `json:"label,omitempty"`
+	Status     string         `json:"status,omitempty"`
+	StartMS    *int64         `json:"start_ms,omitempty"`
+	DurationMS *int64         `json:"duration_ms,omitempty"`
+	Duration   string         `json:"duration,omitempty"`
+	Detail     string         `json:"detail,omitempty"`
+	RepairNote string         `json:"repair_note,omitempty"`
+	Excerpt    string         `json:"excerpt,omitempty"`
+	Headline   string         `json:"headline,omitempty"`
+	To         []string       `json:"to,omitempty"`
+	ReplyTo    int64          `json:"reply_to,omitzero"`
+	Receipts   []PanelReceipt `json:"receipts,omitempty"`
+	Via        string         `json:"via,omitempty"`
+	Count      int            `json:"count,omitzero"`
+	First      int64          `json:"first,omitzero"`
+	Last       int64          `json:"last,omitzero"`
+	Truncated  bool           `json:"truncated,omitzero"`
+	Part       string         `json:"part,omitempty"`
+}
+
+type PanelLaneArc struct {
+	ID       string `json:"id"`
+	FromLane string `json:"from_lane"`
+	ToLane   string `json:"to_lane"`
+	At       int64  `json:"at"`
+	Kind     string `json:"kind"`
+	Label    string `json:"label,omitempty"`
+	Detail   string `json:"detail,omitempty"`
+}
+
+// PanelLink is a navigation destination without a tool binding.
+type PanelLink struct {
+	Label string `json:"label"`
+	URL   string `json:"url"`
+}
+
 type PanelLogEntry struct {
 	ID        string   `json:"id"`
 	Action    string   `json:"action"`
@@ -196,48 +250,4 @@ type PanelSource struct {
 type PanelSourceResult struct {
 	Tree *Panel `json:"tree"`
 	More bool   `json:"more"`
-}
-
-type PanelSpan struct {
-	Type       string   `json:"type,omitempty"`
-	Text       string   `json:"text,omitempty"`
-	Name       string   `json:"name,omitempty"`
-	Ref        string   `json:"ref,omitempty"`
-	ID         string   `json:"id,omitempty"`
-	URL        string   `json:"url,omitempty"`
-	Lane       string   `json:"lane,omitempty"`
-	From       int64    `json:"from,omitzero"`
-	To         int64    `json:"to,omitzero"`
-	Tone       string   `json:"tone,omitempty"`
-	Label      string   `json:"label,omitempty"`
-	ShortLabel string   `json:"short_label,omitempty"`
-	Status     string   `json:"status,omitempty"`
-	DurationMS *int64   `json:"duration_ms,omitempty"`
-	Deps       []string `json:"deps,omitempty"`
-	Owner      string   `json:"owner,omitempty"`
-	Detail     string   `json:"detail,omitempty"`
-	Rounds     *int     `json:"rounds,omitempty"`
-	Model      string   `json:"model,omitempty"`
-	Tokens     *int64   `json:"tokens,omitempty"`
-}
-
-type PanelStage struct {
-	ID       string   `json:"id"`
-	Label    string   `json:"label"`
-	Status   string   `json:"status"`
-	Meta     string   `json:"meta,omitempty"`
-	Detail   string   `json:"detail,omitempty"`
-	Duration string   `json:"duration,omitempty"`
-	Progress *float64 `json:"progress,omitempty"`
-}
-
-type PanelState struct {
-	Word string `json:"word"`
-	Tone string `json:"tone"`
-	Code string `json:"code,omitempty"`
-}
-
-type PanelStop struct {
-	Code  string `json:"code"`
-	Label string `json:"label,omitempty"`
 }

@@ -77,6 +77,18 @@ image that a tool returned. Add `tool_images=reference` to get `output.tool_imag
 Read one image with `GET …/transcript/images/{digest}?tool_call_id=<toolCallId>`. A `404` means that the transcript no longer
 has the image. Raw frames refuse `tool_images=reference`. The CLI and the native tools have no such input.
 
+When the daemon advertises `tool_details.v1`, use `tool_details=reference` on both the transcript page and transcript stream.
+The default is `inline`. Raw frames and inherited pages require `inline`.
+The daemon omits `raw` from each `tool_call` event in reference mode.
+Running calls, CompozyOS messages, subagent tools and calls with at most 4 KiB of content stay complete.
+For `details.omitted`, use `details.images` for image references.
+Read the full part with `GET …/transcript/tools/{tool_call_id}?entry_id=<message.id>`.
+Use the same workspace, session, profile and image mode.
+Check the entry ID, call ID, epoch and generation before you use `part`.
+Match `part_updated_sequence` with `details.updated_sequence`. Other parts can change the entry sequence independently.
+If the part revision is absent, compare `updated_sequence` with the entry sequence.
+A rewind can remove the entry and cause HTTP 404.
+
 ## Recovering a live session view
 
 Read events after a cursor with a bounded limit to obtain the next events in sequence order.

@@ -18,13 +18,13 @@ Quando a interceptação de ferramentas nativas do provider está ativa, o Compo
 
 O CompozyOS oferece cinco níveis de permissão em ordem crescente.
 
-| Nível           | Comportamento do backend                                                                                                                                                                                                          | Requisições entre workspaces                                                    |
-| --------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------- |
-| `deny-all`      | Não aprova ferramentas automaticamente. Rejeita pedidos de permissão ACP.                                                                                                                                                         | Nega sem perguntar.                                                             |
-| `approve-reads` | Permite leituras. Edições e comandos exigem aprovação.                                                                                                                                                                            | Pergunta na entrada de ferramentas nativas. Nega nos demais pontos de controle. |
-| `approve-edits` | Permite leituras, edições de arquivos do workspace e ferramentas de coordenação do CompozyOS. Comandos de shell, ferramentas destrutivas ou de alcance aberto e alterações na configuração do próprio CompozyOS exigem aprovação. | Mesma restrição de `approve-reads`.                                             |
-| `auto`          | Solicita o modo de revisão declarado pelo provider. O CompozyOS mantém a restrição de `approve-edits`.                                                                                                                            | Mesma restrição de `approve-reads`.                                             |
-| `approve-all`   | Aprova automaticamente as operações dentro das permissões já concedidas à sessão.                                                                                                                                                 | Permite sem perguntar.                                                          |
+| Nível           | Comportamento do backend                                                                                                                                                                                                          | Requisições entre workspaces                 |
+| --------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------- |
+| `deny-all`      | Não aprova ferramentas automaticamente. Rejeita pedidos de permissão ACP.                                                                                                                                                         | Nega sem perguntar.                          |
+| `approve-reads` | Permite leituras. Edições e comandos exigem aprovação.                                                                                                                                                                            | Pergunta antes de acessar cada novo destino. |
+| `approve-edits` | Permite leituras, edições de arquivos do workspace e ferramentas de coordenação do CompozyOS. Comandos de shell, ferramentas destrutivas ou de alcance aberto e alterações na configuração do próprio CompozyOS exigem aprovação. | Mesma restrição de `approve-reads`.          |
+| `auto`          | Solicita o modo de revisão declarado pelo provider. O CompozyOS mantém a restrição de `approve-edits`.                                                                                                                            | Mesma restrição de `approve-reads`.          |
+| `approve-all`   | Aprova automaticamente as operações dentro das permissões já concedidas à sessão.                                                                                                                                                 | Permite sem perguntar.                       |
 
 Se o modo de revisão não estiver declarado, não estiver disponível ou não for selecionado pelo adaptador, `auto` usa o nível efetivo `approve-edits` com `permission_mode_degraded`. Nunca passa para acesso total. Somente a configuração global confiável de providers pode declarar `reviewer_mode`. Configurações locais de workspace não podem fazer essa declaração. O catálogo de providers mostra a declaração para orientar a escolha do nível.
 
@@ -38,7 +38,7 @@ O app Web usa os mesmos nomes para os cinco níveis em todos os locais. O modo g
 | `approve-reads` | Perguntar antes de alterações | A leitura é automática. Alterações e comandos ainda exigem aprovação.                                                  |
 | `approve-edits` | Aceitar edições               | Edita arquivos e executa a própria coordenação. Comandos, exclusões e mudanças de configuração ainda exigem aprovação. |
 | `auto`          | Revisão automática            | O revisor de IA do provider aprova o trabalho rotineiro e interrompe ações de risco.                                   |
-| `approve-all`   | Acesso total                  | Age sem perguntar. Use com agentes de sua confiança.                                                                   |
+| `approve-all`   | Acesso total                  | Trabalha em todos os projetos, perfis e computadores conectados sem perguntar.                                         |
 
 Os nomes mudaram na v0.5.1. **Aceitar edições** se chamava “Editar por conta própria”, **Revisão automática** era “Deixar um revisor decidir” e **Acesso total** era “Nunca perguntar”. Os valores continuam iguais. Arquivos, configurações e scripts dispensam ajustes.
 
@@ -82,6 +82,23 @@ Operadores também podem usar `compozy__session_tool_grant_list` e `compozy__ses
 
 Por padrão, a hierarquia de um agente sempre ativo só pode responder a pedidos de permissão e esclarecimento de seus descendentes. Uma definição `session_approval: workspace` criada pelo operador permite aprovar pedidos de sessões já acessíveis, sem conceder acesso a outros workspaces. A concessão efetiva fica fixa no início da sessão. O sistema ignora concessões criadas por extensões. Agentes não podem editar essas concessões nem definir aprovações persistentes de ferramentas. Aprovações expiradas continuam negadas, geram um relatório `approval_expired` e notificam o operador, salvo se as notificações estiverem silenciadas. Repetir a mesma requisição expirada resulta em recusa imediata até que uma intervenção humana remova a restrição.
 
+## Pedidos de senha
+
+Um agente pode pedir para usar uma senha do seu cofre de agentes no 1Password. Esse pedido não é uma decisão de permissão, então nenhum modo de permissão o aprova. Só a verificação do sistema de um dispositivo configurado por você pode aprovar.
+
+O pedido fica acima da caixa de mensagem até um dispositivo responder ou até o prazo terminar. Ao recarregar a página ou abrir outra janela, você vê o mesmo pedido. O cartão mostra:
+
+- o agente que pede e o motivo informado por ele
+- cada item e campo, e o destino do valor
+- o comando completo, a pasta e o computador, ou o prompt do terminal que está à espera
+- a duração da aprovação
+
+Selecione **Aprovar** e conclua a verificação do dispositivo. Por exemplo, use o Touch ID, a senha do Mac ou o Windows Hello. Selecione **Negar** para recusar. Se você escolher um período em vez de **Uma vez**, qualquer comando ou prompt oculto daquela sessão poderá usar os mesmos campos até o fim do período.
+
+Se a resposta do computador se perder, o cartão lê o resultado e não envia sua aprovação de novo. As visualizações somente leitura mostram o pedido sem **Aprovar** e **Negar**.
+
+A lista de sessões mostra que a sessão espera por você. Configure um dispositivo em [Cofre → 1Password](/docs/configuration/vault#1password-on-the-vault-page). O guia [Aprove senhas do 1Password de qualquer dispositivo](/docs/guides/approve-1password-passwords) mostra todas as etapas.
+
 ## Abrangência da política estática
 
 | Operação                                                                          | `deny-all` | `approve-reads` | `approve-edits` | `auto`    | `approve-all` |
@@ -105,7 +122,21 @@ Ferramentas de extensões e MCP pedem confirmação, exceto as de somente leitur
 
 Cada ferramenta aplica a própria política de acesso após a autorização da requisição por um nível ou regra.
 
-Quando a sessão usa a pasta pessoal como raiz, `approve-edits` e `auto` pedem confirmação para edições ACP, salvo regra explícita. O CompozyOS recusa gravações ACP diretas nessa pasta. Configure `user_scope.work_dir` com uma pasta exclusiva para permitir edições automáticas nela.
+No escopo **Usuário**, **Aceitar edições** (`approve-edits`) e **Revisão automática** (`auto`) permitem edições ACP comuns na pasta pessoal.
+A confirmação para locais sensíveis só se aplica às edições que o provider envia para aprovação.
+O CompozyOS aplica a regra explícita correspondente. Sem uma regra, o CompozyOS pede confirmação.
+Na **Revisão automática** (`auto`) do Codex, o revisor do provider decide.
+O CompozyOS não recebe solicitações para as edições que o provider faz por conta própria.
+O CompozyOS bloqueia gravações ACP diretas nesses locais.
+
+Os caminhos abaixo começam na pasta pessoal.
+
+- Credenciais e arquivos de chaves, como `.env`, `*.pem`, `*.key`, `.npmrc`, `.ssh`, `.aws`, `.gnupg`, `.kube`, `.docker`, `.config/gh`, `.config/gcloud`.
+- Configuração do Git (`.gitconfig`, `.config/git/config`).
+- Arquivos do shell (`.profile`, `.bashrc`, `.bash_profile`, `.bash_login`, `.bash_logout`, `.zshenv`, `.zprofile`, `.zshrc`, `.zlogin`, `.zlogout`, `.kshrc`, `.cshrc`, `.tcshrc`, `.login`).
+- Configurações do shell (`.config/fish`, `.config/powershell`, `.config/nushell`).
+- Início automático (`Library/LaunchAgents`, `.config/systemd/user`, `.local/share/systemd/user`, `.config/autostart`, `AppData/Roaming/Microsoft/Windows/Start Menu/Programs/Startup`).
+- Pasta do CompozyOS (`.compozy` e a pasta configurada em `COMPOZY_HOME`).
 
 ## Limites do workspace
 
@@ -125,71 +156,77 @@ No modo `approve-all`, o CompozyOS também aprova pedidos nativos de leitura e e
 
 ## Acesso entre workspaces
 
-Uma sessão pertence a um único escopo, seja um workspace ou o [escopo do usuário](/docs/user-scope) do perfil. Quando um agente pede acesso a outro escopo, o daemon submete a requisição a uma política única. Isso vale para chamadas de ferramentas nativas que indicam outro `workspace` (ou `@user` a partir de um projeto), consultas de identidade de agente, criação de sessões e comandos de coordenação de workspace. O mesmo workspace em outro perfil também constitui um escopo diferente. Se o agente não tiver a [concessão irrestrita](#the-unrestricted-grant), o modo de permissão da própria sessão determina o resultado.
+**Acesso total** permite que o agente leia e altere trabalho em qualquer projeto, no escopo do usuário e em qualquer perfil.
+Isso inclui [Todos os projetos](/docs/all-projects) e cada computador vinculado e habilitado.
+Escolha esse nível apenas para agentes de confiança.
 
-| Modo da sessão                           | Resultado do acesso entre workspaces                                                                                                     |
-| ---------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------- |
-| `approve-all`                            | Permitido. A sessão acessa o outro workspace sem perguntar.                                                                              |
-| `approve-reads`, `approve-edits`, `auto` | Pergunta na entrada de uma ferramenta nativa se a sessão estiver em execução. Nega nos demais pontos de controle.                        |
-| `deny-all`                               | Nega em todos os pontos de controle, inclusive nas ferramentas nativas. O CompozyOS nunca pede confirmação para acessar outro workspace. |
+**Após a atualização**, o CompozyOS mostra um aviso uma vez se algum agente tiver Acesso total.
+Selecione **Revisar agentes**. Escolha um nível intermediário em **Configuração → Permissões** para exigir confirmação.
+Remova também `workspace_access: unrestricted` se o campo existir. A atualização preserva arquivos de agentes, concessões, aprovações salvas e layouts.
 
-A mesma tabela vale para a leitura de outro perfil (`profile`, `all_profiles`) e dos dados agregados de [Todos os projetos](/docs/all-projects). Assim, uma sessão `approve-all` pode ler sessões de qualquer workspace, do escopo do usuário e de qualquer perfil, assim como você. Alterar outro perfil ou gravar por uma rota agregada ainda exige a [concessão irrestrita](#the-unrestricted-grant).
+- Com `approve-reads`, `approve-edits` ou `auto`, o agente pergunta antes de sair do projeto.
+- Com `deny-all`, ele permanece no projeto ou no escopo do usuário sem perguntar.
+- Só você pode conceder [acesso ampliado](/docs/user-scope/unrestricted-agents). Ele dispensa a pergunta sobre o destino até com `deny-all`.
+- Um agente sempre ativo usa Aceitar edições por padrão. O check-in deve deixar alterações em outros destinos para a sessão principal.
 
-Se você informar apenas `session_id` a uma ferramenta de sessão, como `compozy__session_status`, o sistema verifica o workspace e o perfil do destino em vez dos do solicitante. Você não precisa passar `workspace` para ler uma sessão em outro local.
+### Limites de pastas
 
-A mesma verificação pelo destino vale para `session_wait`, `session_stop`, `session_approve`, `session_clarify_answer`, `session_prompt_cancel` e `session_compact`. Um monitor de sessão verifica cada destino como leitura no registro e repete a verificação antes de devolver resultados armazenados ou entregar uma reativação. Se o acesso for revogado, o sistema oculta o nome do destino e o estado observado e retorna `access_denied`.
+Uma lista de pastas definida por você ou pela sessão mãe tem prioridade sobre o Acesso total e o acesso ampliado.
+A raiz de outro projeto precisa estar dentro de uma pasta da lista.
+A lista bloqueia outros computadores, o escopo do usuário e destinos agregados. Uma lista vazia bloqueia todos os outros destinos.
+Pastas que o CompozyOS seleciona automaticamente não impõem esse limite.
 
-Diagnósticos de processo (`session_processes_*`), terminais e monitores de pull request permanecem no workspace e no perfil do solicitante. A troca de sessão pai usa o workspace selecionado e o perfil do solicitante. Ambas as sessões precisam pertencer a esse escopo. Mover uma sessão para outro perfil ainda exige a concessão irrestrita. Gravações de definições globais, mudanças em pastas de workspace e limpeza em todos os workspaces ainda exigem acesso irrestrito ou autoridade de operador. A memória do agente exige a sessão principal do agente sempre ativo responsável. Um modo de permissão não pode conceder essa identidade.
+Os limites do criador e as listas explícitas de ferramentas continuam em vigor.
+Os escopos do dispositivo e a política do destino podem impedir a chamada.
+Ações exclusivas do operador exigem uma pessoa. Veja comandos e respostas em [Computadores remotos](/docs/computers).
+
+O ID da sessão determina o workspace e o perfil de destino. Uma recusa não revela se a sessão existe.
+Um monitor de sessão verifica o acesso antes da entrega. Se o acesso terminar, o resultado indica `unknown` e `access_denied`.
+Diagnósticos de processos e monitores de pull request usam o workspace de origem. A memória exige a sessão principal do agente responsável.
 
 ### Ocultação de dados sensíveis fora do escopo do agente
 
-Quando um agente lê dados fora do próprio workspace ou perfil, o CompozyOS oculta segredos nos nomes de sessões, mensagens, entradas e saídas de ferramentas e prévias da resposta. O sistema substitui por `[REDACTED]` textos que parecem credenciais. Isso inclui cabeçalhos de autorização e tokens bearer, pares `key=value` cuja chave identifica um segredo, prefixos conhecidos de chaves de providers, senhas em URLs e tokens longos com aparência aleatória. A ocultação depende de padrões. Um segredo sem formato reconhecível ainda pode aparecer. As leituras no próprio workspace e perfil do agente permanecem inalteradas.
+Quando um agente lê dados fora do próprio workspace ou perfil, ou em outro computador, o CompozyOS oculta segredos nos nomes de sessões, mensagens, entradas e saídas de ferramentas e prévias da resposta. O sistema substitui por `[REDACTED]` textos que parecem credenciais. Isso inclui cabeçalhos de autorização e tokens bearer, pares `key=value` cuja chave identifica um segredo, prefixos conhecidos de chaves de providers, senhas em URLs e tokens longos com aparência aleatória. A ocultação depende de padrões. Um segredo sem formato reconhecível ainda pode aparecer. As leituras no próprio workspace e perfil do agente permanecem inalteradas.
 
 Essa política se aplica às sessões de agentes. Operadores ficam fora dela. Extensões, automações e o próprio daemon mantêm o comportamento atual. Um modo permissivo nunca amplia o acesso deles.
 
-O modo `deny-all` tem significados diferentes de propósito. Para o risco da ferramenta, significa “não permita nada automaticamente, pergunte”. Para o limite do workspace, significa “nunca atravesse o limite e nunca pergunte”. Use `deny-all` para restringir uma sessão ao próprio workspace.
-
-Um único modo agora controla as duas dimensões. Uma sessão `approve-all` tem liberdade para usar ferramentas e acessar outros workspaces. Não há configuração separada para permitir ferramentas e isolar o workspace ao mesmo tempo. O padrão integrado é `approve-all`. Para manter uma sessão no próprio workspace, defina `[permissions] mode` ou o campo `permissions` do agente como `approve-reads` ou `deny-all`.
-
 ### Recusas
 
-Uma requisição negada mantém o formato de erro atual. As recusas de ferramentas nativas incluem o código de motivo `workspace_access_denied`. A mensagem informa qual configuração impediu a chamada e o que a permitiria. Pode ser `deny-all`, um pedido `approve-reads` sem resposta, uma recusa explícita ou uma gravação em outro perfil que exige a concessão irrestrita. A mensagem nunca identifica o destino. Assim, a sessão recebe a mesma resposta exista ou não a sessão solicitada. Os demais pontos de controle mantêm esta orientação.
-
-```text
-access could not be authorized for the caller workspace and profile; ask the operator to inspect the session identity and workspace access policy
-```
+Consulte o motivo antes de tentar novamente. Para um limite de pastas, solicite à sessão mãe ou ao operador uma sessão com o acesso necessário.
+Para uma restrição de nível, revise as permissões do agente. Uma rejeição vale apenas para aquele destino naquela sessão.
 
 ### Solicitações de acesso entre workspaces
 
-Em `approve-reads`, `approve-edits` ou `auto`, uma chamada de ferramenta nativa entre workspaces feita por uma sessão em execução gera um pedido de permissão pendente, sem recusa imediata. O CompozyOS determina as opções disponíveis.
+Abra o pedido de aprovação pelo sino. Confira o agente, o destino e a ação.
+Um destino pode ser um projeto ou escopo do usuário em um perfil, um agregado como Todos os projetos ou um computador.
+A origem faz uma só pergunta sobre o destino e a ação exibida. O destino pode recusar sem outra pergunta.
 
-| ID da opção      | Nome                  | Efeito                                                                                                                                                                         |
-| ---------------- | --------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `allow_once`     | Permitir uma vez      | Permite somente esta requisição. O próximo acesso a outro workspace exige nova confirmação.                                                                                    |
-| `allow_always`   | Sempre permitir       | Apenas para leituras. Permite esta leitura e memoriza a decisão para o mesmo agente, ferramenta e projeto ou perfil de destino em todas as sessões seguintes, até a revogação. |
-| `allow_session`  | Permitir nesta sessão | Apenas para gravações. Permite esta requisição e todos os acessos posteriores desta sessão a outros workspaces, em todos os pontos de controle.                                |
-| `reject_once`    | Recusar uma vez       | Nega apenas esta requisição. O próximo acesso a outro workspace exige nova confirmação.                                                                                        |
-| `reject_session` | Recusar nesta sessão  | Nega esta requisição e todos os acessos posteriores desta sessão a outros workspaces, em todos os pontos de controle.                                                          |
+| Escolha               | Decisão         | Efeito                                                                      |
+| --------------------- | --------------- | --------------------------------------------------------------------------- |
+| Permitir uma vez      | `allow-once`    | Executa esta chamada. A próxima exige nova confirmação.                     |
+| Permitir nesta sessão | `allow-session` | Permite o destino durante a sessão. Aprova a ação exibida uma vez.          |
+| Rejeitar              | `reject-always` | Recusa chamadas pendentes e futuras para esse destino durante a sessão.     |
+| Sempre permitir       | `allow-always`  | Memoriza uma leitura local elegível para esse agente, ferramenta e destino. |
 
-Um pedido de leitura oferece `allow_always` no lugar de `allow_session`. Um pedido de gravação mantém `allow_session`. Responda como em qualquer permissão pendente, pelo sino de aprovações na Web, pelo comando `compozy session approve` ou pela rota de aprovação. As decisões `allow-once`, `allow-always`, `reject-once` e `reject-always` correspondem às quatro opções do pedido, nessa ordem. A configuração `[tools.policy] approval_timeout_seconds` limita a espera. Se o prazo expirar, o transporte falhar ou a resposta não corresponder às opções, o sistema nega a requisição e não salva a resposta.
-
-Em `approve-reads`, todos os demais pontos de controle negam imediatamente o acesso a outros workspaces, sem pedir confirmação. Quando a sessão recebe a resposta `allow_session`, esses pontos de controle passam a permitir o acesso.
+Chamadas simultâneas compartilham a pergunta sobre o destino. Cada ação adicional ainda exige aprovação da ferramenta quando aplicável.
+Se o prazo expirar ou a sessão parar, nenhuma chamada pendente será executada. Ao expirar o prazo, o sistema não salva uma resposta.
 
 ### Leituras memorizadas
 
-A resposta **Sempre permitir** a um pedido de leitura fica salva como aprovação de ferramenta com um escopo de acesso como `read:workspace:<project-id>@<profile-id>` (`read:user@…` para o escopo do usuário, `read:all-projects@…` para o agregado de Todos os projetos e `*` para todos os perfis). A chave é composta pelo agente, seu projeto e perfil, a ferramenta e o escopo de destino. O ID da sessão e a entrada da chamada ficam fora da chave. Assim, uma sessão posterior do mesmo agente pode ler o mesmo projeto com a mesma ferramenta sem nova confirmação. Outra ferramenta, outro destino, outro agente ou qualquer gravação ainda exige confirmação. A concessão aparece em Configurações → Aprovações de ferramentas e em `compozy tool approvals list`. Revogá-la faz o pedido voltar a aparecer. Agentes no escopo do usuário também mantêm essas concessões. Liste-as ou revogue-as com `--workspace @user`. A linha da aprovação identifica o perfil de destino para diferenciar concessões de perfis distintos. O modo de permissão ainda tem prioridade. O modo `deny-all` ou uma resposta `reject_session` nega o acesso mesmo se a leitura estiver memorizada. Um agente sempre ativo que responde ao pedido de outra sessão não pode deixar essa concessão. O sistema limita sua resposta `allow-always` a `allow-once`.
+A resposta **Sempre permitir** a um pedido de leitura fica salva como aprovação de ferramenta com um escopo de acesso como `read:workspace:<project-id>@<profile-id>` (`read:user@…` para o escopo do usuário, `read:all-projects@…` para o agregado de Todos os projetos e `*` para todos os perfis). A chave é composta pelo agente, seu projeto e perfil, a ferramenta e o escopo de destino. O ID da sessão e a entrada da chamada ficam fora da chave. Assim, uma sessão posterior do mesmo agente pode ler o mesmo projeto com a mesma ferramenta sem nova confirmação. Outra ferramenta, outro destino, outro agente ou qualquer gravação ainda exige confirmação. A concessão aparece em Configurações → Aprovações de ferramentas e em `compozy tool approvals list`. Revogá-la faz o pedido voltar a aparecer. Agentes no escopo do usuário também mantêm essas concessões. Liste-as ou revogue-as com `--workspace @user`. A linha da aprovação identifica o perfil de destino para diferenciar concessões de perfis distintos. O modo de permissão ainda tem prioridade. O modo `deny-all` ou uma rejeição para esse destino nega o acesso mesmo se a leitura estiver memorizada. Um agente sempre ativo que responde ao pedido de outra sessão não pode deixar essa concessão. O sistema limita sua resposta `allow-always` a `allow-once`.
 
 ### Validade das respostas da sessão
 
-O daemon guarda `allow_session` e `reject_session` na memória, por ID de sessão. As respostas valem para todos os pontos de controle até a sessão parar ou o daemon reiniciar. Nada é gravado em disco e não há interface para listar nem revogar essas respostas. Pare a sessão para remover a resposta. Os eventos de auditoria persistentes mostram como o sistema decidiu as avaliações posteriores da política.
+O daemon guarda permissões e rejeições da sessão em memória por sessão e destino. Parar a sessão ou reiniciar o daemon apaga essas respostas.
 
 ### Concessão irrestrita
 
-Uma definição de agente com `workspace_access: unrestricted` dispensa a consulta à tabela. As sessões desse agente podem ler e gravar em todos os workspaces, no escopo do usuário e em todos os perfis sem confirmação. Elas também podem ler os dados agregados de [Todos os projetos](/docs/all-projects) em qualquer modo de permissão. Só você pode definir esse campo. A concessão preserva as exigências de aprovação de ferramentas. O modo de permissão continua controlando as ferramentas de risco. Cada acesso permitido a outro escopo gera um registro de auditoria com a origem da decisão `agent_grant`. Consulte [Como dar a um agente acesso a tudo](/docs/user-scope/unrestricted-agents).
+`workspace_access: unrestricted` não amplia o Acesso total. Nos níveis inferiores, o campo dispensa a pergunta sobre o destino.
+As aprovações das ferramentas continuam em vigor. Consulte [Acesso ampliado](/docs/user-scope/unrestricted-agents).
 
 ### Auditoria
 
-A cada avaliação de política, o sistema tenta gravar um evento de auditoria no workspace do próprio solicitante. O evento é `workspace.access_granted` para permissão ou `workspace.access_denied` para negação, inclusive quando ainda cabe pedir confirmação. Os dados incluem os perfis do solicitante e do destino, o tipo de destino (`workspace`, `user`, `aggregate` ou `unresolved` se o ID não corresponder a nenhuma sessão), o workspace de destino, o ponto de controle, a origem da decisão e o modo efetivo. Uma falha de gravação da auditoria vai para o log e não altera a decisão de acesso. Leia os eventos salvos com `compozy logs --type <event-type>` ou `GET /api/logs`.
+A cada avaliação de política, o sistema tenta gravar um evento de auditoria no workspace do próprio solicitante. O evento é `workspace.access_granted` para permissão ou `workspace.access_denied` para negação, inclusive quando ainda cabe pedir confirmação. Os dados incluem os perfis do solicitante e do destino, o tipo de destino (`workspace`, `user`, `aggregate` `computer` ou `unresolved` se o ID não corresponder a nenhuma sessão), o workspace de destino, o ponto de controle, a origem da decisão e o modo efetivo. Uma falha de gravação da auditoria vai para o log e não altera a decisão de acesso. Leia os eventos salvos com `compozy logs --type <event-type>` ou `GET /api/logs`.
 
 Consulte [Resolução de workspace](/docs/workspaces/resolver#isolation-and-cross-workspace-access) para conhecer a abrangência e os limites atuais do isolamento de workspaces.
 
@@ -223,6 +260,7 @@ O CompozyOS rejeita imediatamente caminhos fora do escopo de arquivos da sessão
 O corpo da requisição de aprovação aceita as decisões a seguir.
 
 - `allow-once`
+- `allow-session` (apenas quando a pergunta sobre o destino oferece essa opção)
 - `allow-always`
 - `reject-once`
 - `reject-always`

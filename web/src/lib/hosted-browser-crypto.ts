@@ -1,5 +1,8 @@
 import { getLocale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/web_core";
+
+import { bytesToBase64Url, randomBase64Url } from "./base64url";
+
 export type HostedBrowserProvider = "google" | "github";
 
 const PRODUCTION_CLOUD_ORIGIN = "https://cloud.compozy.com";
@@ -52,22 +55,8 @@ export function resetHostedBrowserCrypto(): void {
   inflightKeyPair = null;
 }
 
-function bytesToBase64Url(bytes: Uint8Array): string {
-  let binary = "";
-  for (let index = 0; index < bytes.length; index++) {
-    binary += String.fromCharCode(bytes[index] ?? 0);
-  }
-  return btoa(binary).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/g, "");
-}
-
 function utf8ToBase64Url(value: string): string {
   return bytesToBase64Url(new TextEncoder().encode(value));
-}
-
-function randomBase64Url(byteLength: number): string {
-  const bytes = new Uint8Array(byteLength);
-  globalThis.crypto.getRandomValues(bytes);
-  return bytesToBase64Url(bytes);
 }
 
 function randomJti(): string {

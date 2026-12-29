@@ -40,6 +40,12 @@ func humanHookValue(value string) string {
 }
 
 func (format OutputFormat) hookCatalogStateLabel(item HookCatalogRecord) string {
+	if item.ApprovalState == cliWaitingKey {
+		if format == OutputHuman {
+			return format.label("Waiting for approval")
+		}
+		return item.ApprovalState
+	}
 	if !item.Retired {
 		return format.domainLabel("hook.", cliActiveKey)
 	}

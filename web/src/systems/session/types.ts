@@ -20,7 +20,10 @@ export type SessionsResponse = Omit<SessionCatalogPageResponse, "page"> & {
   page: SessionCatalogPageResponse["page"] & { total: number };
 };
 type SessionCatalogStreamPayload = OperationResponse<"streamSessionCatalog", 200>;
-export type SessionCatalogEventPayload = Extract<SessionCatalogStreamPayload, { kind: string }>;
+export type SessionCatalogEventPayload = Extract<
+  SessionCatalogStreamPayload,
+  { kind: string; profile_id: string; workspace_id: string }
+>;
 export type SessionAttentionEventPayload = Extract<SessionCatalogStreamPayload, { from: string }>;
 export type OperatorNotificationEventPayload = Extract<
   SessionCatalogStreamPayload,
@@ -36,9 +39,13 @@ export type SessionsQuery = OperationQuery<"listSessions"> & {
   exclude_instance_main?: boolean;
 };
 export type SessionListFilters = Omit<SessionsQuery, "cursor">;
+/** A message that a session received, without its text. The sender can be hidden. */
+export type SessionMessageItem = components["schemas"]["SessionMessagePayload"];
 export type SessionPayload = SessionsResponse["sessions"][number] & {
   /** Stamped on remote catalog/detail reads so ownership survives TanStack structural sharing. */
   computerId?: ComputerId;
+  /** The last page read owns the order across computers and profiles. */
+  catalogOrder?: { updatedAt: string; activityAt?: string | null; healthAt?: string | null };
   /**
    * Stamped where catalog pages flatten: the row came only in `ancestors`, read to hold rows of
    * the list (a parent outside the archive or the Filter). It renders as a quieter context row.
@@ -232,6 +239,8 @@ export type SessionInteractionRecord = SessionInteractionsResponse["interactions
 export type SessionInteractionStatus = NonNullable<
   NonNullable<OperationQuery<"listSessionInteractions">>["status"]
 >;
+/** The stored state of one interaction, pending or settled. */
+export type SessionInteractionOutcome = OperationResponse<"getSessionInteraction", 200>;
 export type ClarificationsResponse = OperationResponse<"listSessionClarifications", 200>;
 /** Live pending clarification projection — the exact authority for pending truth. */
 export type ClarificationPending = ClarificationsResponse["clarifications"][number];
@@ -280,6 +289,8 @@ export interface UIMessage extends ToolMetadata {
   toolName?: string;
   toolTitle?: string;
   toolInput?: Record<string, unknown>;
+  /** The complete output searched by the daemon, including fields outside the selected channel. */
+  toolFieldOutput?: unknown;
   toolResult?: ToolUseResult;
   toolError?: boolean;
   thinking?: string;

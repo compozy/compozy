@@ -16,6 +16,7 @@ export {
   type AgentAvatarAppearance,
   type AgentAvatarBackground,
   type AgentAvatarState,
+  type AgentBodyAppearance,
 } from "./agent-appearance";
 export {
   AGENT_AVATAR_TONES,
@@ -23,6 +24,16 @@ export {
   agentAvatarTones,
   type AgentAvatarGeneration,
 } from "./agent-avatar-tones";
+export {
+  AGENT_BODY_IDS,
+  AGENT_CHARACTER_IDS,
+  isAgentBodyId,
+  isAgentCharacterId,
+  type AgentBodyGroup,
+  type AgentBodyId,
+  type AgentCharacterFamily,
+  type AgentCharacterId,
+} from "./agent-look-ids";
 export {
   AA_NON_TEXT_CONTRAST,
   AA_TEXT_CONTRAST,

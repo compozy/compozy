@@ -26,6 +26,17 @@ func WithSessionHomeResolver(resolver SessionHomeResolver) Option {
 	}
 }
 
+// BelongsTo matches the opener across turns without exposing a remote sender key.
+func (o *Owner) BelongsTo(actor Actor) bool {
+	if o == nil {
+		return false
+	}
+	if o.OpenedBy == ActorKindRemoteAgent || actor.Kind == ActorKindRemoteAgent {
+		return o.OpenedBy == actor.Kind && o.senderKey != "" && o.senderKey == actor.SenderKey
+	}
+	return actor.SessionID != "" && o.SessionID == actor.SessionID
+}
+
 // openOwner names the session behind an open. Only an operator can name a session, so only that
 // value needs a check.
 func (m *Service) openOwner(ctx context.Context, request OpenRequest) (*Owner, error) {
@@ -55,6 +66,9 @@ func (m *Service) openOwner(ctx context.Context, request OpenRequest) (*Owner, e
 // agentOwner trusts the session of an agent, because the runtime bound it. A failed lineage read
 // falls back to that session.
 func (m *Service) agentOwner(ctx context.Context, workspaceID string, actor Actor) *Owner {
+	if actor.Kind == ActorKindRemoteAgent {
+		return &Owner{OpenedBy: actor.Kind, Remote: new(actor.RemoteOwnerValue()), senderKey: actor.SenderKey}
+	}
 	if actor.Kind != ActorKindAgent {
 		return nil
 	}
@@ -62,11 +76,35 @@ func (m *Service) agentOwner(ctx context.Context, workspaceID string, actor Acto
 	if m.sessionHome == nil {
 		return owner
 	}
-	home, err := m.sessionHome(ctx, workspaceID, actor.ProfileID, actor.SessionID)
+	source := actor.RunScope(workspaceID)
+	home, err := m.sessionHome(ctx, source.WorkspaceID, source.ProfileID, actor.SessionID)
 	if err != nil {
 		m.logger.Warn("terminal: resolve home session", "session_id", actor.SessionID, "error", err)
 		return owner
 	}
 	owner.HomeSessionID = home
 	return owner
+}
+
+type Destination struct {
+	WorkspaceID string
+	ProfileID   string
+}
+
+// TerminalDestination rejects ambiguous IDs before any caller selects a handle.
+func (m *Service) TerminalDestination(id ID) (Destination, bool) {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	var owner Destination
+	found := false
+	for key := range m.terminals {
+		if key.id != id {
+			continue
+		}
+		if found {
+			return Destination{}, false
+		}
+		owner, found = Destination{WorkspaceID: key.workspaceID, ProfileID: key.profileID}, true
+	}
+	return owner, found
 }

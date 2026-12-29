@@ -21,6 +21,17 @@ const compozyEventDataSchema = z.looseObject({
   resource: z.string().optional(),
   decision: z.string().optional(),
   resolved_by: z.string().optional(),
+  resolver: z
+    .looseObject({
+      kind: z.string().optional(),
+      hidden: z.boolean().optional(),
+      agent_name: z.string().optional(),
+      computer_id: z.string().optional(),
+      computer_name: z.string().optional(),
+      session_id: z.string().optional(),
+      session_title: z.string().optional(),
+    })
+    .optional(),
   provider_tool_call_id: z.string().optional(),
   original_denial_actor: z.string().optional(),
   error: z.string().optional(),
@@ -200,6 +211,9 @@ function normalizeToolPartForValidation(part: unknown, locale: Locale): unknown 
       delete validationPart.errorText;
       return validationPart;
     case "output-available":
+      // The daemon omits output for empty receipts and deferred results. The SDK requires
+      // the key, so supply it only on the copy. The original part keeps the distinction.
+      validationPart.output ??= null;
       delete validationPart.errorText;
       return validationPart;
     case "output-error":

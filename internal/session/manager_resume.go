@@ -19,7 +19,13 @@ const (
 	resumeAndDispatch resumeMode = iota
 	resumeWithoutDispatch
 	resumeUnboundAfterShutdown
+	// resumeAcceptedAndDispatch refuses a session that stopped after the caller read it.
+	resumeAcceptedAndDispatch
 )
+
+func (mode resumeMode) dispatches() bool {
+	return mode == resumeAndDispatch || mode == resumeAcceptedAndDispatch
+}
 
 // ResumeWaitingSession reuses the settled prompt's durable binding without replaying that prompt.
 func (m *Manager) ResumeWaitingSession(ctx context.Context, id string) error {
@@ -42,11 +48,15 @@ func (m *Manager) resumeWaitingBinding(ctx context.Context, id string, boundary 
 }
 
 // Resume restarts a stopped session from its persisted metadata and event history.
-func (m *Manager) Resume(ctx context.Context, id string) (resumed *Session, err error) {
+func (m *Manager) Resume(ctx context.Context, id string) (*Session, error) {
+	return m.resumeUnlessHeld(ctx, id, resumeAndDispatch)
+}
+
+func (m *Manager) resumeUnlessHeld(ctx context.Context, id string, mode resumeMode) (*Session, error) {
 	if _, held := m.restartInputsHeld.Load(id); held {
 		return nil, fmt.Errorf("%w: restart recovery in progress", ErrPromptInProgress)
 	}
-	return m.resume(ctx, id, resumeAndDispatch)
+	return m.resume(ctx, id, mode)
 }
 
 func (m *Manager) resume(ctx context.Context, id string, mode resumeMode) (resumed *Session, err error) {
@@ -74,7 +84,7 @@ func (m *Manager) resume(ctx context.Context, id string, mode resumeMode) (resum
 	defer func() {
 		unlockConversation()
 		releaseMove()
-		if err == nil && resumed != nil && mode == resumeAndDispatch {
+		if err == nil && resumed != nil && mode.dispatches() {
 			m.afterSessionResumed(admissionCtx, target)
 		}
 	}()
@@ -116,6 +126,9 @@ func (m *Manager) resumeAfterSettlement(ctx context.Context, target string, mode
 	if err := checkPromptStopActor(ctx, State(meta.State), meta.StopActor, meta.PendingStopActor); err != nil {
 		return nil, err
 	}
+	if mode == resumeAcceptedAndDispatch && !acceptedWithoutProcess(&meta) {
+		return nil, fmt.Errorf("%w: %s (%s)", ErrSessionNotActive, target, meta.State)
+	}
 	if err := m.requireSessionUnarchived(ctx, meta.WorkspaceID, target); err != nil {
 		return nil, err
 	}
@@ -140,6 +153,9 @@ func (m *Manager) resumeFromRecorder(
 	id := meta.ID
 	target, err := m.resolveRecorderOpenTarget(ctx, id, false)
 	if err != nil {
+		return nil, err
+	}
+	if err := m.waitForStoppedChildSettlement(ctx, id); err != nil {
 		return nil, err
 	}
 	// Resolve an interrupted clear before validating the file. Opening a writer can initialize an empty database.
@@ -178,7 +194,7 @@ func (m *Manager) resumeFromRecorder(
 }
 
 func resumeMoveOperation(ctx context.Context, target string, mode resumeMode) moveOperation {
-	if mode != resumeAndDispatch {
+	if !mode.dispatches() {
 		return moveRestart
 	}
 	if ctx.Value(moveHumanPromptContextKey{}) == target {

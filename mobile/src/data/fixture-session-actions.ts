@@ -184,6 +184,19 @@ export function createFixtureSessionActions(state: FixtureSessionState): Session
       return session.summary;
     },
 
+    async unbindWorktree(ref, expectedWorktreeId) {
+      const session = await open(ref);
+      if (session.summary.worktree_id !== expectedWorktreeId)
+        throw refused(409, "session_worktree_conflict");
+      if (session.summary.turn_running) throw refused(409, "session_busy");
+      update(session, {
+        worktree_id: undefined,
+        worktree_missing: undefined,
+        worktree_name: undefined,
+      });
+      return session.summary;
+    },
+
     async fork(ref, { messageId, name, idempotencyKey }) {
       const source = await open(ref);
       const earlier = forks.get(idempotencyKey);

@@ -28,6 +28,7 @@ import { sourceCatalogKey } from "./session-labels-model";
 import { compileLabelReadForSource, stripLabelQueryParams } from "./session-labels-query-model";
 import type { SessionLabelViewState } from "./session-labels-types";
 import type { SessionListGroupSpec } from "./session-list-groups";
+import { computerReadFilters } from "./session-list-filter";
 import { sessionBoardSort, type SessionListSort } from "./session-list-preferences";
 import type { SessionListFilters } from "../types";
 
@@ -238,7 +239,7 @@ export function resolveBoardRead(input: {
   const matchedWorkspaceIds = multi.scopedRemoteSource?.matchedWorkspaceIds ?? null;
   const { scoped: base, emptyRemoteMatch } = scopedCatalogFilters(
     scope,
-    shared,
+    computerReadFilters(shared, !isRemoteScoped),
     targetLens,
     targetComputerId,
     matchedWorkspaceIds

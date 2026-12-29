@@ -1,6 +1,9 @@
 package store
 
-import "context"
+import (
+	"context"
+	"sync"
+)
 
 // MutationCommitFence revalidates an authenticated mutation at its commit boundary.
 type MutationCommitFence func(context.Context) error
@@ -13,6 +16,47 @@ type MutationCommitGuard func(context.Context) (release func(), err error)
 
 func ContextWithMutationCommitGuard(ctx context.Context, guard MutationCommitGuard) context.Context {
 	return context.WithValue(ctx, mutationCommitGuardContextKey{}, guard)
+}
+
+// ContextWithMutationCommitGuardCheck runs a check after the current guard grants commit access.
+func ContextWithMutationCommitGuardCheck(ctx context.Context, check MutationCommitFence) context.Context {
+	guard, ok := ctx.Value(mutationCommitGuardContextKey{}).(MutationCommitGuard)
+	return ContextWithMutationCommitGuard(ctx, func(ctx context.Context) (func(), error) {
+		release := func() {}
+		if ok && guard != nil {
+			var err error
+			release, err = guard(ctx)
+			if err != nil {
+				return nil, err
+			}
+		}
+		if err := check(ctx); err != nil {
+			release()
+			return nil, err
+		}
+		return release, nil
+	})
+}
+
+// TrackMutationCommitGuard signals when the writer acquires a commit guard.
+// The writer must check for cancellation after the signal and before committing.
+func TrackMutationCommitGuard(ctx context.Context) (context.Context, <-chan struct{}) {
+	if ctx == nil {
+		return nil, nil
+	}
+	guard, ok := ctx.Value(mutationCommitGuardContextKey{}).(MutationCommitGuard)
+	if !ok || guard == nil {
+		return ctx, nil
+	}
+	acquired := make(chan struct{})
+	signal := sync.OnceFunc(func() { close(acquired) })
+	return ContextWithMutationCommitGuard(ctx, func(ctx context.Context) (func(), error) {
+		release, err := guard(ctx)
+		if err == nil {
+			signal()
+		}
+		return release, err
+	}), acquired
 }
 
 // WithoutMutationCommitGuard marks work that has passed into runtime ownership.

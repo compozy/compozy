@@ -82,6 +82,9 @@ func (s *Service) retryCreationArtifacts(
 		// Git mutations start only after the branch phase has been recorded.
 		return nil
 	}
+	if !creationInRepository(item, commonDir) {
+		return errCheckoutReplaced
+	}
 	entries, err := s.readWorktreeList(ctx, workspace.Root, commonDir)
 	if err != nil {
 		return err
@@ -92,19 +95,7 @@ func (s *Service) retryCreationArtifacts(
 			branchHeld = branchHeld || entry.Branch == item.Branch
 			continue
 		}
-		if entry.Branch != item.Branch {
-			return fmt.Errorf("worktree: retry creation rollback: %s is checked out on another branch", item.Path)
-		}
-		if !entry.Locked || entry.LockReason != gitAddLockReason {
-			return fmt.Errorf(
-				"worktree: retry creation rollback: %s is not attributable to the failed creation",
-				item.Path,
-			)
-		}
-		if err := s.checkCreationRollback(ctx, commonDir, item); err != nil {
-			return err
-		}
-		if err := s.removeCreatedCheckout(ctx, workspace.Root, commonDir, item.Path, 2); err != nil {
+		if err := s.retryCheckoutRollback(ctx, workspace, commonDir, item, entry); err != nil {
 			return err
 		}
 	}
@@ -117,11 +108,32 @@ func (s *Service) retryCreationArtifacts(
 		if branchHeld {
 			return fmt.Errorf("worktree: retry creation rollback: branch %s is checked out elsewhere", item.Branch)
 		}
-		if err := s.retryCreatedBranchRollback(ctx, workspace.Root, item); err != nil {
+		if err := s.retryCreatedBranchRollback(ctx, workspace.Root, commonDir, item); err != nil {
 			return err
 		}
 	}
 	return nil
+}
+
+func (s *Service) retryCheckoutRollback(
+	ctx context.Context, workspace Workspace, commonDir string, item Worktree, entry GitWorktree,
+) error {
+	if item.PendingPhase == PhaseBranch {
+		return errCheckoutReplaced
+	}
+	if entry.Branch != item.Branch {
+		return fmt.Errorf("worktree: retry creation rollback: %s is checked out on another branch", item.Path)
+	}
+	if !entry.Locked || entry.LockReason != gitAddLockReason {
+		return fmt.Errorf(
+			"worktree: retry creation rollback: %s is not attributable to the failed creation",
+			item.Path,
+		)
+	}
+	if err := s.checkCreationRollback(ctx, commonDir, item); err != nil {
+		return err
+	}
+	return s.removeCreatedCheckout(ctx, workspace.Root, commonDir, item.Path, 2)
 }
 
 // The extra force unlocks an interrupted add. It does not grant permission
@@ -154,6 +166,9 @@ func (s *Service) recoverCompletedChildCheckout(
 	if item.State != StatePending || item.PendingPhase != PhaseCheckout || item.ExtensionOwner == "" ||
 		!item.CreatedBranch || item.CreatedHead == "" {
 		return false, nil
+	}
+	if !creationInRepository(item, commonDir) {
+		return false, errCheckoutReplaced
 	}
 	entries, err := s.readWorktreeList(ctx, workspace.Root, commonDir)
 	if err != nil {
@@ -216,7 +231,7 @@ func (s *Service) cleanCreationGitDir(ctx context.Context, commonDir string, ite
 	if err := s.rejectCoreWorktreeRedirect(ctx, item.Path); err != nil {
 		return "", fmt.Errorf("%w: %w", ErrSafetyCheckFailed, err)
 	}
-	if item.GitDir != "" && identity.adminGitDir != item.GitDir {
+	if item.GitDir != "" && item.GitDir != commonDir && identity.adminGitDir != item.GitDir {
 		return "", errCheckoutReplaced
 	}
 	var decoder statusV2Decoder
@@ -245,9 +260,9 @@ func (s *Service) cleanCreationGitDir(ctx context.Context, commonDir string, ite
 
 // retryCreatedBranchRollback deletes the minted branch only while it still
 // points at the recorded head. A missing ref is already rolled back.
-func (s *Service) retryCreatedBranchRollback(ctx context.Context, root string, item Worktree) error {
+func (s *Service) retryCreatedBranchRollback(ctx context.Context, root, commonDir string, item Worktree) error {
 	ref := "refs/heads/" + item.Branch
-	head, stderr, err := s.runner.Run(ctx, root, "for-each-ref", "--format=%(objectname)", ref)
+	head, stderr, err := s.runner.Run(ctx, root, gitDirFlag, commonDir, "for-each-ref", "--format=%(objectname)", ref)
 	if err != nil {
 		return fmt.Errorf(
 			"worktree: read branch for creation rollback: %s: %w",
@@ -261,7 +276,16 @@ func (s *Service) retryCreatedBranchRollback(ctx context.Context, root string, i
 	default:
 		return fmt.Errorf("worktree: retry creation rollback: branch %s moved past its recorded head", item.Branch)
 	}
-	if _, stderr, err := s.runner.Run(ctx, root, "update-ref", "-d", ref, item.CreatedHead); err != nil {
+	if _, stderr, err := s.runner.Run(
+		ctx,
+		root,
+		gitDirFlag,
+		commonDir,
+		"update-ref",
+		"-d",
+		ref,
+		item.CreatedHead,
+	); err != nil {
 		return fmt.Errorf(
 			"worktree: retry branch rollback: %s: %w",
 			diagnostics.RedactAndBound(string(stderr), 2048), err,
@@ -304,17 +328,9 @@ func (s *Service) inspectInterruptedCheckout(
 	if err != nil {
 		return 0, err
 	}
-	// Git records canonical paths, so compare against the resolved checkout.
-	canonical, err := filepath.EvalSymlinks(item.Path)
-	if err != nil {
-		return 0, fmt.Errorf("worktree: resolve interrupted checkout: %w", err)
-	}
-	identity, err := s.validateAdoptionIdentity(ctx, canonical, commonDir)
-	if err != nil || filepath.Clean(identity.adminGitDir) != filepath.Clean(item.GitDir) {
-		return interruptedCheckoutForeign, nil
-	}
-	if err := s.rejectCoreWorktreeRedirect(ctx, item.Path); err != nil {
-		return 0, fmt.Errorf("%w: %w", ErrSafetyCheckFailed, err)
+	presence, err := s.inspectLinkedCheckout(ctx, commonDir, item)
+	if err != nil || presence != interruptedCheckoutUsable {
+		return presence, err
 	}
 	// The row records its branch; a checkout switched elsewhere (or detached,
 	// which reads as HEAD) holds other files and is not this creation's.
@@ -327,6 +343,25 @@ func (s *Service) inspectInterruptedCheckout(
 	}
 	if strings.TrimSpace(string(head)) != item.Branch {
 		return interruptedCheckoutForeign, nil
+	}
+	return interruptedCheckoutUsable, nil
+}
+
+// inspectLinkedCheckout checks the recorded Git identity independently of the current branch.
+func (s *Service) inspectLinkedCheckout(
+	ctx context.Context, commonDir string, item Worktree,
+) (interruptedCheckout, error) {
+	// Git records canonical paths, so compare against the resolved checkout.
+	canonical, err := filepath.EvalSymlinks(item.Path)
+	if err != nil {
+		return 0, fmt.Errorf("worktree: resolve interrupted checkout: %w", err)
+	}
+	identity, err := s.validateAdoptionIdentity(ctx, canonical, commonDir)
+	if err != nil || filepath.Clean(identity.adminGitDir) != filepath.Clean(item.GitDir) {
+		return interruptedCheckoutForeign, nil
+	}
+	if err := s.rejectCoreWorktreeRedirect(ctx, item.Path); err != nil {
+		return 0, fmt.Errorf("%w: %w", ErrSafetyCheckFailed, err)
 	}
 	return interruptedCheckoutUsable, nil
 }

@@ -8,8 +8,8 @@ SELECT * FROM agent_instances WHERE profile_id = ? AND agent_name = ? AND worksp
 SELECT count(*) FROM agent_instances WHERE profile_id = ? AND archived_at IS NULL AND state IN ('starting', 'active');
 
 -- name: InsertAgentInstance :exec
-INSERT INTO agent_instances (id, profile_id, agent_name, workspace_id, state, grant_ceiling, permission_ceiling, depth, created_by_kind, created_by_id, created_at, updated_at)
-VALUES (?, ?, ?, ?, 'starting', ?, ?, ?, ?, ?, ?, ?);
+INSERT INTO agent_instances (id, profile_id, agent_name, workspace_id, state, grant_ceiling, permission_ceiling, creator_limits, depth, created_by_kind, created_by_id, created_at, updated_at)
+VALUES (?, ?, ?, ?, 'starting', ?, ?, ?, ?, ?, ?, ?, ?);
 
 -- name: BindAgentInstanceMain :execrows
 UPDATE agent_instances SET main_session_id = sqlc.arg(session_id), state = 'active', updated_at = sqlc.arg(updated_at)
@@ -19,7 +19,7 @@ WHERE id = sqlc.arg(id) AND state = 'starting' AND archived_at IS NULL AND main_
 UPDATE agent_instances SET state = 'paused', pause_reason = sqlc.arg(pause_reason), updated_at = sqlc.arg(updated_at)
 WHERE id = sqlc.arg(id) AND archived_at IS NULL
 AND (state = 'active' OR (state = 'paused' AND sqlc.arg(pause_reason) = 'manual'
- AND pause_reason IN ('definition_missing', 'definition_not_always_on')));
+ AND pause_reason IN ('agent', 'definition_missing', 'definition_not_always_on')));
 
 -- name: QuarantineAgentInstanceDailyBudget :execrows
 UPDATE agent_instances SET state='paused', pause_reason='daily_budget_recovery', updated_at=sqlc.arg(updated_at)
@@ -425,6 +425,9 @@ SELECT EXISTS (
  SELECT 1 FROM session_pending_interactions p JOIN instance_sessions s ON p.session_id = s.id
  JOIN sessions live ON live.id = s.id
  WHERE p.status IN ('pending', 'orphaned') AND live.state <> 'stopped'
+ UNION ALL
+ SELECT 1 FROM instance_sessions s JOIN sessions owner ON owner.id = s.id
+ WHERE owner.pending_credential_count > 0
 );
 
 -- name: SetInstanceSkillAutoApprove :execrows

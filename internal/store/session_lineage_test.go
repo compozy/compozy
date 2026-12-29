@@ -31,17 +31,17 @@ func TestSessionLineageNormalizeAndValidate(t *testing.T) {
 			SpawnRole:       " worker ",
 			Kind:            " spawn ",
 			TTLExpiresAt:    &ttl,
-			PermissionPolicy: SessionPermissionPolicy{
+			PermissionPolicy: FreezePermissionPolicy(SessionPermissionPolicy{
 				Tools: []string{" compozy__skill_view ", "compozy__task_update", "compozy__task_update"},
-			},
+			}),
 		})
 		if child.ParentSessionID != "sess-root" ||
 			child.RootSessionID != "sess-root" ||
 			child.SpawnRole != "worker" ||
 			child.Kind != LineageKindSpawn ||
-			len(child.PermissionPolicy.Tools) != 2 ||
-			child.PermissionPolicy.Tools[0] != "compozy__skill_view" ||
-			child.PermissionPolicy.Tools[1] != "compozy__task_update" {
+			len(child.PermissionPolicy.Thaw().Tools) != 2 ||
+			child.PermissionPolicy.Thaw().Tools[0] != "compozy__skill_view" ||
+			child.PermissionPolicy.Thaw().Tools[1] != "compozy__task_update" {
 			t.Fatalf("NormalizeSessionLineage(child) = %#v", child)
 		}
 		if err := ValidateSessionLineage("sess-child", child); err != nil {
@@ -98,9 +98,9 @@ func TestSessionLineageValidationRejectsInvalidPolicyAndBudget(t *testing.T) {
 			id:   "sess-root",
 			lineage: &SessionLineage{
 				RootSessionID: "sess-root",
-				PermissionPolicy: SessionPermissionPolicy{
+				PermissionPolicy: FreezePermissionPolicy(SessionPermissionPolicy{
 					Tools: []string{"compozy__skill_view", " "},
-				},
+				}),
 			},
 			want: "empty atom",
 		},
@@ -109,9 +109,9 @@ func TestSessionLineageValidationRejectsInvalidPolicyAndBudget(t *testing.T) {
 			id:   "sess-root",
 			lineage: &SessionLineage{
 				RootSessionID: "sess-root",
-				PermissionPolicy: SessionPermissionPolicy{
+				PermissionPolicy: FreezePermissionPolicy(SessionPermissionPolicy{
 					Tools: []string{"read"},
-				},
+				}),
 			},
 			want: "canonical ToolID",
 		},
@@ -312,9 +312,9 @@ func TestCloneSessionLineageReturnsDeepCopy(t *testing.T) {
 			SpawnDepth:      2,
 			SpawnRole:       "worker",
 			TTLExpiresAt:    &ttl,
-			PermissionPolicy: SessionPermissionPolicy{
+			PermissionPolicy: FreezePermissionPolicy(SessionPermissionPolicy{
 				Tools: []string{"compozy__task_update", "compozy__skill_view"},
-			},
+			}),
 		}
 
 		cloned := CloneSessionLineage(original)
@@ -330,14 +330,19 @@ func TestCloneSessionLineageReturnsDeepCopy(t *testing.T) {
 		if !cloned.TTLExpiresAt.Equal(ttl.UTC()) {
 			t.Fatalf("cloned TTL = %s, want %s", cloned.TTLExpiresAt, ttl.UTC())
 		}
-		if cloned.PermissionPolicy.Tools[0] != "compozy__skill_view" ||
-			cloned.PermissionPolicy.Tools[1] != "compozy__task_update" {
-			t.Fatalf("cloned tools = %#v, want sorted policy atoms", cloned.PermissionPolicy.Tools)
+		if cloned.PermissionPolicy.Thaw().Tools[0] != "compozy__skill_view" ||
+			cloned.PermissionPolicy.Thaw().Tools[1] != "compozy__task_update" {
+			t.Fatalf("cloned tools = %#v, want sorted policy atoms", cloned.PermissionPolicy.Thaw().Tools)
 		}
 
-		original.PermissionPolicy.Tools[0] = "mutated"
-		if cloned.PermissionPolicy.Tools[0] != "compozy__skill_view" {
-			t.Fatalf("cloned tools changed after original mutation: %#v", cloned.PermissionPolicy.Tools)
+		if cloned.PermissionPolicy != original.PermissionPolicy {
+			t.Fatal("the clone copied the immutable policy")
+		}
+		mutable := original.PermissionPolicy.Thaw()
+		mutable.Tools[0] = "mutated"
+		original.PermissionPolicy = FreezePermissionPolicy(mutable)
+		if cloned.PermissionPolicy.Thaw().Tools[0] != "compozy__skill_view" {
+			t.Fatalf("cloned tools changed after original mutation: %#v", cloned.PermissionPolicy.Thaw().Tools)
 		}
 	})
 }
@@ -552,7 +557,8 @@ func TestSessionPermissionIntent(t *testing.T) {
 				{Tools: []string{"compozy__session_list"}, MaterializedTools: true},
 			} {
 				policy := DecodeIntent(stored, kind, "user")
-				if policy.MCPServersMode != PermissionInherit || policy.ToolsMode != PermissionInherit ||
+				if policy.ConfinedToPaths() || policy.MCPServersMode != PermissionInherit ||
+					policy.ToolsMode != PermissionInherit ||
 					!slices.Equal(BoundMCPServers(policy, []string{"linear", "sentry"}), []string{"linear", "sentry"}) {
 					t.Fatalf("%s: %+v", kind, policy)
 				}
@@ -562,7 +568,9 @@ func TestSessionPermissionIntent(t *testing.T) {
 	t.Run("Should preserve explicit non-delegated lists", func(t *testing.T) {
 		t.Parallel()
 		for _, kind := range []LineageKind{LineageKindRoot, LineageKindProvenance} {
-			stored := SessionPermissionPolicy{ToolsMode: PermissionList, MCPServersMode: PermissionList}
+			stored := SessionPermissionPolicy{
+				ToolsMode: PermissionList, MCPServersMode: PermissionList, WorkspacePathsMode: PermissionList,
+			}
 			got := DecodeIntent(stored, kind, "user")
 			if !reflect.DeepEqual(got, NormalizeSessionPermissionPolicy(stored)) {
 				t.Fatalf("explicit list changed: %+v", got)
@@ -572,7 +580,7 @@ func TestSessionPermissionIntent(t *testing.T) {
 	t.Run("Should retain an empty legacy spawn as a list [UT-011]", func(t *testing.T) {
 		t.Parallel()
 		policy := DecodeIntent(SessionPermissionPolicy{}, LineageKindSpawn, "spawned")
-		if policy.MCPServersMode != PermissionList || policy.ToolsMode != PermissionList ||
+		if !policy.ConfinedToPaths() || policy.MCPServersMode != PermissionList || policy.ToolsMode != PermissionList ||
 			len(BoundMCPServers(policy, []string{"linear"})) != 0 {
 			t.Fatalf("legacy spawn widened: %+v", policy)
 		}
@@ -626,6 +634,121 @@ func TestSessionPermissionIntent(t *testing.T) {
 		absent.AncestorMCPCeiling = nil
 		if len(BoundMCPServers(absent, []string{"linear", "sentry"})) != 2 {
 			t.Fatal("absent ceiling must inherit")
+		}
+	})
+}
+
+func TestFrozenPolicyJSON(t *testing.T) {
+	t.Parallel()
+	t.Run("Should share empty policies across catalog reads and metadata binding by intent", func(t *testing.T) {
+		t.Parallel()
+		for _, tc := range []struct {
+			kind        LineageKind
+			sessionType string
+			mode        PermissionIntent
+			paths       PermissionIntent
+		}{
+			{LineageKindRoot, defaultSessionType, PermissionInherit, PermissionInherit},
+			{LineageKindRoot, "coordinator", PermissionList, PermissionInherit},
+			{LineageKindSpawn, sessionTypeSpawned, PermissionList, PermissionList},
+		} {
+			policy := SessionPermissionPolicy{
+				ToolsMode: tc.mode, MCPServersMode: tc.mode, WorkspacePathsMode: tc.paths,
+			}
+			want := FreezePermissionPolicy(policy)
+			raw, err := EncodeSessionPermissionPolicy(policy)
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, encoded := range []string{"{}", raw} {
+				lineage, err := DecodeCatalogSessionLineage(
+					"id",
+					tc.sessionType,
+					SessionLineage{Kind: tc.kind},
+					encoded,
+				)
+				if err != nil || lineage.PermissionPolicy != want ||
+					!reflect.DeepEqual(lineage.PermissionPolicy.Thaw(), NormalizeSessionPermissionPolicy(policy)) {
+					t.Fatalf("catalog policy for %q, %q = %+v, %v", tc.sessionType, encoded, lineage, err)
+				}
+				owner := SessionOwner{
+					WorkspaceID: "ws", DatabaseOwner: SessionDBOwner{SessionID: "id", WorkspaceID: "ws"},
+					PermissionPolicy: lineage.PermissionPolicy,
+				}
+				meta := SessionMeta{ID: "id", WorkspaceID: "ws"}
+				if err := owner.BindMetadata(&meta); err != nil || meta.Lineage.PermissionPolicy != want {
+					t.Fatalf("bound policy for %q, %q = %+v, %v", tc.sessionType, encoded, meta.Lineage, err)
+				}
+			}
+		}
+	})
+	t.Run("Should retain explicit restrictions and reject invalid catalog policies", func(t *testing.T) {
+		t.Parallel()
+		for _, encoded := range []string{
+			`{"tools_mode":"list","mcp_servers_mode":"list"}`,
+			`{"tools_mode":"list"}`,
+			`{"ancestor_mcp_ceiling":[]}`,
+			`{"materialized_tools":true}`,
+			`{"materialized_mcp_servers":true}`,
+			`{"tools":["compozy__session_list"]}`,
+			`{"skills":["review"]}`,
+			`{"mcp_servers":["docs"]}`,
+			`{"workspace_paths":["/project"]}`,
+		} {
+			source, err := DecodeSessionPermissionPolicy(encoded)
+			if err != nil {
+				t.Fatal(err)
+			}
+			want := DecodeIntent(source, LineageKindRoot, defaultSessionType)
+			lineage, err := DecodeCatalogSessionLineage("id", defaultSessionType, SessionLineage{}, encoded)
+			if err != nil || !reflect.DeepEqual(lineage.PermissionPolicy.Thaw(), want) {
+				t.Fatalf("catalog policy for %s = %+v, %v", encoded, lineage, err)
+			}
+		}
+		for _, encoded := range []string{`{"tools_mode":"invalid"}`, `{}!`} {
+			if _, err := DecodeCatalogSessionLineage("id", defaultSessionType, SessionLineage{}, encoded); err == nil {
+				t.Fatalf("accepted invalid policy %s", encoded)
+			}
+		}
+	})
+	t.Run("Should keep the canonical JSON and detach mutable encodings", func(t *testing.T) {
+		t.Parallel()
+		for _, ceiling := range []*[]string{nil, new([]string{}), new([]string{"docs", "sentry"})} {
+			source := SessionPermissionPolicy{
+				ToolsMode: PermissionList, MCPServersMode: PermissionInherit,
+				Tools: []string{"compozy__session_list", "compozy__session_create"}, Skills: []string{"review"},
+				MCPServers: []string{"docs"}, WorkspacePaths: []string{"/project"},
+				AncestorMCPCeiling: ceiling, MaterializedTools: true, MaterializedMCPServers: true,
+			}
+			want, err := EncodeSessionPermissionPolicy(source)
+			if err != nil {
+				t.Fatal(err)
+			}
+			frozen := FreezePermissionPolicy(source)
+			bytes, err := frozen.MarshalJSON()
+			if err != nil || string(bytes) != want {
+				t.Fatalf("encoded policy = %s, %v, want %s", bytes, err, want)
+			}
+			bytes[0] = '!'
+			lineage := SessionLineage{RootSessionID: "root", PermissionPolicy: frozen}
+			raw, err := jsonv2.Marshal(lineage)
+			if err != nil || !strings.Contains(string(raw), `"permission_policy":`+want) {
+				t.Fatalf("lineage = %s, %v, want %s", raw, err, want)
+			}
+			var decoded SessionLineage
+			if err := jsonv2.Unmarshal(raw, &decoded); err != nil {
+				t.Fatal(err)
+			}
+			if !reflect.DeepEqual(decoded, lineage) {
+				t.Fatalf("decoded lineage = %#v, want %#v", decoded, lineage)
+			}
+			clone := CloneSessionLineage(&lineage)
+			if err := jsonv2.Unmarshal([]byte(`{"permission_policy":{"tools":[]}}`), clone); err != nil {
+				t.Fatal(err)
+			}
+			if !reflect.DeepEqual(lineage.PermissionPolicy.Thaw(), NormalizeSessionPermissionPolicy(source)) {
+				t.Fatal("decoding a copy changed the original")
+			}
 		}
 	})
 }

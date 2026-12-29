@@ -2,11 +2,12 @@ import { type Locale, getLocale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/session_list";
 import { hashKey, type Query, type QueryClient } from "@tanstack/react-query";
 
-import { LOCAL_COMPUTER_ID, type ComputerId } from "@/lib/computer-scope";
+import { isRemoteComputerId, LOCAL_COMPUTER_ID, type ComputerId } from "@/lib/computer-scope";
 
 import { SessionApiError } from "../adapters/session-api-errors";
 import { SessionLabelApiError } from "../adapters/session-labels-api";
 import type { SessionListFilters } from "../types";
+import { SESSION_CATALOG_ALL_PAGES } from "./query-keys";
 import { sessionCatalogPageQueryOptions } from "./session-catalog-options";
 
 export interface LabeledCatalogGateEntry {
@@ -113,7 +114,7 @@ export function purgeLabeledCatalogFamilyQueries(
 ): void {
   const cache = queryClient.getQueryCache();
   if (!isMultiPage) {
-    const query = cache.findAll({ predicate: q => q.queryHash === gateHash })[0];
+    const query = cache.get(gateHash);
     if (query) purgeLabeledCatalogQueryData(query, preserveError, locale);
     return;
   }
@@ -247,12 +248,13 @@ export function resolveLabeledCatalogErrorTransition(
     !existing?.staleRestart &&
     isLabeledCatalogStaleError(error) &&
     (isContinuation || (!info.isMultiPage && hadData));
+  // A lost link says nothing about the rows. They stay for the offline view of the computer.
+  const linkLost = isRemoteComputerId(info.computerId) && isComputerLinkLostError(error);
   const shouldGate =
     existing !== undefined ||
     selectorDenied !== undefined ||
     deniedNow ||
-    isContinuation ||
-    hadData;
+    (!linkLost && (isContinuation || hadData));
   const nextKind: LabeledCatalogGateEntry["kind"] =
     existing?.kind === "denied" || selectorDenied !== undefined || deniedNow
       ? "denied"
@@ -267,6 +269,18 @@ export function resolveLabeledCatalogErrorTransition(
       ? error
       : (existingError ?? selectorDenied?.error ?? defaultLabeledCatalogGateError(locale));
   return { shouldGate, deniedNow, staleContinuation, nextKind, fromHead, err };
+}
+
+/** The codes of a request that the linked computer never answered. */
+const COMPUTER_LINK_LOST_CODES: ReadonlySet<unknown> = new Set([
+  "computer_offline",
+  "computer_request_failed",
+  "computer_response_timeout",
+]);
+
+function isComputerLinkLostError(error: unknown): boolean {
+  if (typeof error !== "object" || error === null) return false;
+  return COMPUTER_LINK_LOST_CODES.has(Reflect.get(error, "code"));
 }
 
 export function defaultLabeledCatalogGateError(locale: Locale): Error {
@@ -394,7 +408,13 @@ export function classifyLabeledCatalogKey(
   const computerId = queryKey[1];
   const denialSelectorHash = canonicalDenialSelectorHash(computerId, queryKey[4], typedFilters);
 
-  if (queryKey.length === 7 && (queryKey[5] === "page" || queryKey[5] === "board")) {
+  // A query that reads every page is a head without other pages.
+  const readsAllPages =
+    queryKey.length === 8 && queryKey[5] === "page" && queryKey[7] === SESSION_CATALOG_ALL_PAGES;
+  if (
+    readsAllPages ||
+    (queryKey.length === 7 && (queryKey[5] === "page" || queryKey[5] === "board"))
+  ) {
     return {
       gateHash: hashKey(queryKey),
       denialSelectorHash,
@@ -431,6 +451,7 @@ export function classifyLabeledCatalogKey(
  * Returns the canonical `QueryClient` gate hash for any labeled catalog query key:
  * - 7-item infinite `"page"` or `"board"` key -> `hashKey(queryKey)`
  * - 8-item cursor-addressed `"page"` key (`"first-page"` or `"cursor:*"`) -> `hashKey([...prefix, "first-page"])`
+ * - 8-item `"page"` key with `"all-pages"` -> `hashKey(queryKey)`
  * Returns `null` for non-labeled or non-catalog keys.
  */
 export function labeledCatalogHeadQueryHash(queryKey: readonly unknown[]): string | null {

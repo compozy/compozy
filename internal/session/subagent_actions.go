@@ -111,11 +111,11 @@ func (s *subagentService) readSubagentChildFields(
 		subagentChildInfo(context.Context, string) (*Info, error)
 	})
 	if !ok || row.Origin != store.SubagentOriginDelegated || row.ChildSessionID == nil {
-		return store.SubagentChildFields{}, nil
+		return subagentChildFields(row, nil), nil
 	}
 	info, err := reader.subagentChildInfo(ctx, *row.ChildSessionID)
 	if errors.Is(err, ErrSessionNotFound) || errors.Is(err, store.ErrSessionNotFound) {
-		return store.SubagentChildFields{}, nil
+		return subagentChildFields(row, nil), nil
 	}
 	return subagentChildFields(row, info), err
 }
@@ -154,11 +154,21 @@ func (r managerSubagentRuntime) subagentChildInfos(ctx context.Context, ids []st
 }
 
 func subagentChildFields(row *store.SessionSubagent, info *Info) store.SubagentChildFields {
+	fields := store.SubagentChildFields{FailureSeen: row.DelegationFailureSeen}
 	if info != nil && row.Origin == store.SubagentOriginDelegated && row.WorkspaceID == info.WorkspaceID &&
 		isSubagentLineage(info.Lineage) && row.ParentSessionID == info.Lineage.ParentSessionID {
-		return store.SubagentChildFields{ArchivedAt: info.ArchivedAt, AttentionDismissible: AttentionDismissible(info)}
+		fields.ArchivedAt = info.ArchivedAt
+		fields.AttentionDismissible = AttentionDismissible(info)
+		fields.AttentionAcknowledged = AttentionAcknowledged(info)
+		fields.AttentionAcknowledgeable = AttentionAcknowledgeable(info)
+		if row.Status != store.SubagentStatusFailed {
+			fields.FailureSeen = info.FailureSeenAt != nil
+		} else if !fields.FailureSeen && info.ArchivedAt == nil && row.ChildActivity != store.SubagentChildActivityWorking {
+			fields.AttentionDismissible = fields.AttentionDismissible ||
+				AttentionBlockerForInfo(info) == AttentionBlockerNone
+		}
 	}
-	return store.SubagentChildFields{}
+	return fields
 }
 
 func (m *Manager) publishSubagentChildFields(ctx context.Context, info *Info) {

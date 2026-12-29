@@ -134,6 +134,7 @@ var (
 
 // Spec describes one monitor request from an agent session.
 type Spec struct {
+	ComputerID   string
 	WorkspaceID  string
 	ProfileID    string
 	SessionID    string
@@ -160,6 +161,7 @@ type Spec struct {
 
 // Monitor is the observable state of one monitor.
 type Monitor struct {
+	ComputerID   string    `json:"computer_id,omitempty"`
 	ID           string    `json:"monitor_id"`
 	SessionID    string    `json:"session_id"`
 	Kind         Kind      `json:"kind"`
@@ -177,8 +179,8 @@ type Monitor struct {
 	Reason       string    `json:"reason,omitempty"`
 	ExitCode     *int      `json:"exit_code,omitempty"`
 	// FireCount and LastFiredAt track a repeating monitor's wakes; FiredAt stays the moment it ended.
-	FireCount   int       `json:"fire_count,omitempty"`
-	LastFiredAt time.Time `json:"last_fired_at,omitzero"`
+	FireCount   int        `json:"fire_count,omitempty"`
+	LastFiredAt *time.Time `json:"last_fired_at,omitzero"`
 	// TargetSessionIDs and States define a session monitor.
 	TargetSessionIDs []string `json:"target_session_ids,omitempty"`
 	States           []string `json:"states,omitempty"`
@@ -205,6 +207,9 @@ type Outcome struct {
 }
 
 func normalizeSpec(spec Spec) (Spec, error) {
+	if err := checkKindSelectors(&spec); err != nil {
+		return Spec{}, err
+	}
 	spec.TargetScopes = slices.Clone(spec.TargetScopes)
 	spec.WorkspaceID = strings.TrimSpace(spec.WorkspaceID)
 	spec.ProfileID = strings.TrimSpace(spec.ProfileID)
@@ -213,17 +218,14 @@ func normalizeSpec(spec Spec) (Spec, error) {
 	spec.TerminalID = strings.TrimSpace(spec.TerminalID)
 	spec.Until = strings.TrimSpace(spec.Until)
 	spec.Branch = strings.TrimSpace(spec.Branch)
-	if spec.Kind != KindSession && (len(spec.Targets) != 0 || len(spec.States) != 0) {
-		return Spec{}, invalid("target_session_ids and states require kind session")
-	}
-	if spec.SessionID == "" || spec.WorkspaceID == "" {
+	// User sessions have a profile but no workspace ID. Remote targets use the
+	// device scope on their own computer and need no local workspace.
+	userOwner := spec.ComputerID != "" && spec.ProfileID != ""
+	if spec.SessionID == "" || (spec.WorkspaceID == "" && !userOwner) {
 		return Spec{}, invalid("session and workspace are required")
 	}
 	if spec.Description == "" || len([]rune(spec.Description)) > MaxDescriptionRunes {
 		return Spec{}, invalid("description must be 1-200 characters")
-	}
-	if spec.Kind != KindBrowser && (spec.BrowserTabID != "" || spec.StatusMin != 0) {
-		return Spec{}, invalid("tab_id and status_min require kind browser")
 	}
 	switch spec.Kind {
 	case KindBrowser:
@@ -239,6 +241,25 @@ func normalizeSpec(spec Spec) (Spec, error) {
 	default:
 		return Spec{}, invalid("kind must be terminal, timer, browser, session or pull_request")
 	}
+}
+
+// checkKindSelectors refuses the selectors that belong to another kind.
+func checkKindSelectors(spec *Spec) error {
+	if spec.ComputerID != "" && spec.Kind != KindTerminal && spec.Kind != KindSession {
+		return invalid("Only session and terminal monitors accept a remote computer.")
+	}
+	for _, id := range spec.Targets {
+		if strings.ContainsAny(id, ":/@") {
+			return invalid("One monitor watches one computer.")
+		}
+	}
+	if spec.Kind != KindSession && (len(spec.Targets) != 0 || len(spec.States) != 0) {
+		return invalid("target_session_ids and states require kind session")
+	}
+	if spec.Kind != KindBrowser && (spec.BrowserTabID != "" || spec.StatusMin != 0) {
+		return invalid("tab_id and status_min require kind browser")
+	}
+	return nil
 }
 
 func normalizeTimerSpec(spec Spec) (Spec, error) {
@@ -323,6 +344,9 @@ func InvalidSpec(message string) error { return invalid(message) }
 // observable snapshots private ownership and hides the legacy cancellation timestamp.
 func (m Monitor) observable() Monitor {
 	m.TargetScopes = slices.Clone(m.TargetScopes)
+	if m.LastFiredAt != nil {
+		m.LastFiredAt = new(*m.LastFiredAt)
+	}
 	if m.Status == StatusCanceled {
 		m.FiredAt = time.Time{}
 	}
@@ -332,4 +356,38 @@ func (m Monitor) observable() Monitor {
 func validPullRequestOwner(owner string) bool {
 	return owner != "" && !strings.ContainsAny(owner, "/\\:") &&
 		!strings.ContainsFunc(owner, func(char rune) bool { return unicode.IsSpace(char) || unicode.IsControl(char) })
+}
+
+func terminalKey(spec Spec) string {
+	if spec.Kind != KindTerminal {
+		return ""
+	}
+	if spec.ComputerID != "" {
+		target := spec.condition()
+		return strings.Join(
+			[]string{"remote", spec.ComputerID, target.WorkspaceID, target.ProfileID, target.ID},
+			"\x00",
+		)
+	}
+	return "local\x00" + spec.WorkspaceID + "\x00" + spec.ProfileID + "\x00" + spec.TerminalID
+}
+
+func compareMonitors(a, b Monitor) int {
+	aActive, bActive := a.Status == StatusActive, b.Status == StatusActive
+	if aActive != bActive {
+		if aActive {
+			return -1
+		}
+		return 1
+	}
+	if c := b.CreatedAt.Compare(a.CreatedAt); c != 0 {
+		return c
+	}
+	if a.ID < b.ID {
+		return -1
+	}
+	if a.ID > b.ID {
+		return 1
+	}
+	return 0
 }

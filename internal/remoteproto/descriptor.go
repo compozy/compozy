@@ -76,6 +76,7 @@ func FetchDescriptor(ctx context.Context, origin *url.URL, client *http.Client) 
 	if resp.StatusCode != http.StatusOK || json.Unmarshal(body, &descriptor) != nil {
 		return Descriptor{}, ErrDescriptorUnavailable
 	}
+	descriptor.DeviceKind, descriptor.Model = CleanMachine(descriptor.DeviceKind, descriptor.Model)
 	return descriptor, nil
 }
 

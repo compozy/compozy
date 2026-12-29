@@ -23,7 +23,7 @@ type SessionPermissionDecisionEventPayloadMap = {
     permissionKey: string;
     sessionId: string;
     workspaceId: string;
-    execute: (input: PermissionDecisionInput) => Promise<void>;
+    execute: (input: PermissionDecisionInput) => Promise<unknown>;
   };
   decisionResolved: { requestId: number };
   decisionFailed: { error: Error; requestId: number };

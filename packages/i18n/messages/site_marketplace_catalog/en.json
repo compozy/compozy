@@ -29,8 +29,6 @@
     "site_marketplace_catalog_open_design_review": "Create or refine a workspace HTML design or library prototype, lint it, and have an independent critic review it.",
     "site_marketplace_catalog_open_design_use": "The user explicitly requests a complete review of an OpenDesign HTML artifact or library prototype.",
     "site_marketplace_catalog_lint_artifact": "Run the original OpenDesign heuristic design linter on HTML files under the trusted workspace's docs/design directory. Returns original P0/P1/P2 findings, fixes, file digests, and feedback. Requires Node.js. No files are changed.",
-    "site_marketplace_catalog_attach": "Attach the calling spec-cycle session to its spec directory.",
-    "site_marketplace_catalog_panel_read": "Read the Spec Cycle panel for a conductor session.",
     "site_marketplace_catalog_render_overview": "Validate the spec summary and write its approval page. Return the path, stale sources, and warnings.",
     "site_marketplace_catalog_forge_github": "First-party GitHub pull request provider and check-in source for new issues.",
     "site_marketplace_catalog_swarm": "Coordinate named member sessions around one objective.",
@@ -45,6 +43,7 @@
     "site_marketplace_catalog_swarm_plan": "Set the title, objective line, or assignment groups of your open swarm.",
     "site_marketplace_catalog_swarm_post": "Post a numbered message to the feed and wake each addressed member or group.",
     "site_marketplace_catalog_swarm_read": "Read feed messages oldest first. Call without arguments to read unread messages and advance your participant cursor.",
+    "site_marketplace_catalog_swarm_restart": "Replace the session of a live member with a new one that has a fresh context. The name, working copy, branch, commits and uncommitted files stay. The earlier session is stopped and archived.",
     "site_marketplace_catalog_swarm_resume": "Reopen a paused swarm and deliver its held wakes.",
     "site_marketplace_catalog_swarm_retire": "Permanently stop and archive a member and its helpers. Remove its own working copy only when clean and merged into the landing checkout.",
     "site_marketplace_catalog_swarm_set_runtime": "Save a new runtime for a live member's next turn without retiring it.",
@@ -52,5 +51,6 @@
     "site_marketplace_catalog_swarm_start": "Start a swarm from your session, or return the open or paused swarm your session already leads.",
     "site_marketplace_catalog_swarm_status": "Read the swarm roster, assignment progress, wake counts, token usage, kept working copies, limits, and the result of a finished swarm. Each member reports its activity, last turn, last message, unread messages, and provider error.",
     "site_marketplace_catalog_swarm_stop": "Pause the swarm, hold wakes, and stop all running member turns.",
-    "site_marketplace_catalog_swarm_stop_member": "Stop one live member's current turn while keeping it in the swarm."
+    "site_marketplace_catalog_swarm_stop_member": "Stop one live member's current turn while keeping it in the swarm.",
+    "site_marketplace_catalog_swarm_dismiss_need": "Operator only. Dismiss one alert in an open or paused swarm. The request stays open."
 }

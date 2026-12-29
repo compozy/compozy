@@ -164,6 +164,7 @@ func (d *Daemon) newBootWorkspaceResolver(state *bootState, registry Registry) (
 			}
 		}),
 		workspacepkg.WithHomePaths(d.homePaths),
+		workspacepkg.WithProjectConsent(state.resolveProjectConsent),
 		workspacepkg.WithOperatorHomeDir(operatorHome),
 		workspacepkg.WithLogger(state.logger),
 		workspacepkg.WithConfigLoader(func(rootDir string) (compozyconfig.Config, error) {

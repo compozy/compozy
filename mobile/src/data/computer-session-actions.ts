@@ -170,6 +170,15 @@ export function createComputerSessionActions(
         jsonPost(withChildren ? { with_children: true } : {})
       ),
 
+    unbindWorktree: (ref, expectedWorktreeId) =>
+      act(
+        ref,
+        withQuery(`${sessionPath(ref)}/worktree`, { expected_worktree_id: expectedWorktreeId }),
+        {
+          method: "DELETE",
+        }
+      ),
+
     async fork(ref, { messageId, name, idempotencyKey }) {
       const { derived } = await read<Schemas["SessionDeriveResponse"]>(
         ref.computerId,

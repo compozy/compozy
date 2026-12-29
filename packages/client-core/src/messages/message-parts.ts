@@ -10,6 +10,7 @@ import type {
   ToolArtifactRef,
   ToolUseResult,
 } from "./event-payloads";
+import type { ToolCardDetails } from "./tool-details";
 import { isToolImageText, toolImageRefs } from "./tool-images";
 
 export function isAgentEventPayload(value: unknown): value is AgentEventPayload {
@@ -155,7 +156,11 @@ function toolResultEnvelope(value: Record<string, unknown>): ToolResultEnvelope 
  * CompozyOS event payloads fold through `parseToolUseResult`, strings become `content`,
  * and any other record is preserved as `rawOutput`. Absent output stays absent.
  */
-export function resolveToolResult(result: unknown): ToolUseResult | undefined {
+export function resolveToolResult(
+  result: unknown,
+  details?: ToolCardDetails
+): ToolUseResult | undefined {
+  if (details) return { images: details.images, error: details.error };
   if (result === undefined || result === null) return undefined;
   if (isAgentEventPayload(result)) return parseToolUseResult(result);
   if (typeof result === "string") return { content: result };
@@ -238,6 +243,7 @@ function toolOutputLooksLikeFailure(result: ToolUseResult): boolean {
 }
 
 export interface ToolRowStatusInput {
+  details?: ToolCardDetails;
   /** Explicit CompozyOS runtime error (assistant-ui `output-error`). */
   toolError?: boolean;
   /** Normalized tool output; absent while the call is in flight or ended without a result. */
@@ -271,6 +277,14 @@ export function deriveToolRowStatus(input: ToolRowStatusInput): ToolRowStatus {
   const { toolError, toolResult, hasInput, turnSettled } = input;
   if (toolError) {
     return { status: "failed", runtimeError: true };
+  }
+  if (input.details) {
+    const { outcome } = input.details;
+    if (outcome === "failed") return { status: "failed", runtimeError: false };
+    return {
+      status: outcome === "content" || turnSettled ? "success" : "empty",
+      runtimeError: false,
+    };
   }
   if (toolResult === undefined && input.resultReceived) {
     return { status: turnSettled ? "success" : "empty", runtimeError: false };

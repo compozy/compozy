@@ -5,7 +5,9 @@ title: Read and open an extension session panel
 persona: Bruno
 expected: An enabled panel follows its session annotation and resolves through the CLI, native tools, HTTP and UDS. Only the owning workspace and profile can reach the panel and its bound rows.
 entry_points: compozy session panel, compozy__session_panel_list, compozy__session_panel_read, session panel routes, GET/POST /c/{id}/api/workspaces/{workspace_id}/sessions/{session_id}/panels, Extension panels in the session header
-qa_status: untested
+qa_status: partial
+evidence: docs/qa/reports/2026-12-28-spec-cycle-on-swarm.md
+last_report: docs/qa/reports/2026-12-28-spec-cycle-on-swarm.md
 ---
 
 ## Fixture
@@ -83,7 +85,7 @@ QA impact 2026-12-23 (`swarm-ui`): new section, **not walked**.
 8. Set `warnings`. Verify them in the structured read and as the first lines of the text.
 9. Declare a tool with `operator` visibility. Verify that a panel action and the CLI can call it. Verify that an
    agent session does not list it and gets `tool_denied`.
-10. Open the Spec Cycle panel. Verify that it keeps the standard blocks.
+10. Reopen a layout with `ext.spec-cycle.spec-cycle` selected. Verify that the session opens and other panels still work.
 
 ## SDK development loop
 

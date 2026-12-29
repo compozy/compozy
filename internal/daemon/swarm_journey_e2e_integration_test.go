@@ -6,6 +6,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"net/http"
 	"os"
 	"path/filepath"
 	"slices"
@@ -478,4 +479,152 @@ git merge --ff-only "$branch"`}},
 func billingTool(name, id, input string) acpmock.Step {
 	return acpmock.Step{Kind: acpmock.StepKindNativeToolCall, ToolID: "ext__swarm__" + name,
 		ToolCallID: id, RawInput: json.RawMessage(input)}
+}
+
+func TestDaemonE2ESwarmMemberRestart(t *testing.T) {
+	t.Parallel()
+	t.Run(
+		"Should replace a working member and finish after its new session reports [E2E-001]",
+		testSwarmMemberRestartJourney,
+	)
+}
+
+func testSwarmMemberRestartJourney(t *testing.T) {
+	t.Parallel()
+	acpmock.RequireDriver(t)
+	fixture := filepath.Join(t.TempDir(), "restart.json")
+	writeSessionOriginFixture(t, fixture, memberRestartJourneyFixture())
+	h := e2etest.StartRuntimeHarness(t, &e2etest.RuntimeHarnessOptions{
+		Workspace:  e2etest.WorkspaceSeedOptions{Root: initWorktreeE2ERepository(t)},
+		ConfigSeed: e2etest.ConfigSeedOptions{PermissionMode: config.PermissionModeApproveAll},
+		MockAgents: []e2etest.MockAgentSpec{
+			{FixturePath: fixture, FixtureAgent: journeyLead, AgentName: journeyLead},
+			{FixturePath: fixture, FixtureAgent: journeyMember, AgentName: journeyMember},
+		},
+	})
+	ctx := t.Context()
+	lead, err := h.CreateSession(
+		ctx,
+		contract.CreateSessionRequest{AgentName: journeyLead, WorkspacePath: h.WorkspaceRoot},
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	sendSwarmFixturePrompt(t, ctx, h, lead.ID, "/swarm Improve remote scroll")
+	db := openSwarmIntegrationDB(t, h)
+	var old string
+	if err := db.QueryRowContext(ctx, "SELECT session_id FROM members WHERE name='stream'").Scan(&old); err != nil {
+		t.Fatal(err)
+	}
+	testutil.Eventually(t, "the original member works on pacing", swarmJourneyTimeout, func() bool {
+		var status contract.SessionStatusResponse
+		return swarmDBCount(t, db, "SELECT COUNT(*) FROM messages WHERE text='Testing pacing.'") == 1 &&
+			h.HTTPJSON(
+				ctx,
+				http.MethodGet,
+				swarmSessionPath(h, old)+"/status",
+				nil,
+				&status,
+			) == nil && status.ActivePrompt
+	})
+	sendSwarmFixturePrompt(t, ctx, h, lead.ID, "Restart the scroll investigation")
+	awaitSwarmState(t, h, lead.ID, "finished")
+	assertArchivedSwarmMember(t, ctx, h, old)
+	waitSwarmUserPrompt(t, ctx, h, old, "Try four pacing values.")
+	var status struct {
+		Members []struct {
+			Name, State string
+			SessionID   string `json:"session_id"`
+			Restarts    int
+			Previous    []string `json:"previous_session_ids"`
+		}
+		Assignments struct{ Finished int }
+	}
+	invokeSwarmControl(t, ctx, h, lead.ID, "status", "{}", &status)
+	if len(status.Members) != 2 || status.Assignments.Finished != 1 {
+		t.Fatalf("final roster = %+v", status)
+	}
+	m := &status.Members[1]
+	if m.Name != "stream" || m.State != "retired" || m.Restarts != 1 || m.SessionID == old ||
+		!slices.Equal(m.Previous, []string{old}) {
+		t.Fatalf("member = %+v", m)
+	}
+	assertArchivedSwarmMember(t, ctx, h, m.SessionID)
+	page, err := h.SessionTranscript(ctx, m.SessionID)
+	if err != nil || countSwarmPrompts(page, "You continue as stream: Smooth remote scroll") != 1 ||
+		countSwarmPrompts(
+			page,
+			"Do not tune pacing again.",
+		) != 1 || countSwarmPrompts(page, "Try four pacing values.") != 0 {
+		t.Fatalf("new context = %+v, %v", page, err)
+	}
+	var feed struct {
+		Messages []struct {
+			Author struct{ Name string }
+			Text   string
+		}
+	}
+	invokeSwarmControl(t, ctx, h, lead.ID, "read", `{"kind":"done"}`, &feed)
+	if len(feed.Messages) != 1 || feed.Messages[0].Author.Name != "stream" ||
+		feed.Messages[0].Text != "The stream meets the target." {
+		t.Fatalf("report = %+v", feed)
+	}
+}
+
+func memberRestartJourneyFixture() acpmock.Fixture {
+	return acpmock.Fixture{Version: acpmock.FixtureVersion, Agents: []acpmock.AgentFixture{
+		{Name: journeyLead, Provider: acpmock.ProviderName, Turns: []acpmock.TurnFixture{
+			{
+				Name:  "start",
+				Match: acpmock.TurnMatch{RawUserTextContains: "Improve remote scroll"},
+				Steps: []acpmock.Step{
+					billingTool("start", "start", `{"objective":"Improve remote scroll","request_id":"start"}`),
+					billingTool(
+						"add",
+						"add",
+						`{"name":"stream","assignment":"Smooth remote scroll","workspace":"own","agent":"`+journeyMember+`","brief":"Try four pacing values.","request_id":"stream"}`,
+					),
+				},
+			},
+			{
+				Name:  "restart",
+				Match: acpmock.TurnMatch{UserText: "Restart the scroll investigation"},
+				Steps: []acpmock.Step{
+					billingTool(
+						"restart",
+						"restart",
+						`{"name":"stream","brief":"Requirement: at 120 ms round trip and 20 Mbit/s, a scroll shows 20 or more pictures each second.\nState: commit 98e5ae35b, 14.9 pictures each second in CI.\nFailed: four pacing values between 16 and 60 ms. Do not tune pacing again.\nTry: find why a finished picture waits before it is sent. Read-only analysis first, then one commit.\nDone: CI run E2E-014 shows 20 or more. Report to @lead.","request_id":"restart-stream-1"}`,
+					),
+				},
+			},
+			{
+				Name:  "close",
+				Match: acpmock.TurnMatch{RawUserTextContains: "Read them with ext__swarm__read."},
+				Steps: []acpmock.Step{
+					billingTool("read", "read", "{}"), billingTool("retire", "retire", `{"name":"stream"}`),
+					billingTool("finish", "finish", `{"summary":"The stream meets the target."}`),
+				},
+			},
+		}},
+		{Name: journeyMember, Provider: acpmock.ProviderName, Turns: []acpmock.TurnFixture{
+			{
+				Name:  "initial",
+				Match: acpmock.TurnMatch{RawUserTextContains: "Try four pacing values."},
+				Steps: []acpmock.Step{
+					billingTool("post", "working", `{"text":"Testing pacing.","request_id":"working"}`),
+					{
+						Kind:          acpmock.StepKindDriverControl,
+						DriverControl: &acpmock.DriverControlStep{Action: acpmock.DriverControlBlockUntilCancel},
+					},
+				},
+			},
+			{
+				Name:  "replacement",
+				Match: acpmock.TurnMatch{RawUserTextContains: "You continue as stream"},
+				Steps: []acpmock.Step{
+					billingTool("done", "report", `{"summary":"The stream meets the target.","request_id":"done"}`),
+				},
+			},
+		}},
+	}}
 }

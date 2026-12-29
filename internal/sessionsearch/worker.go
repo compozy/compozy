@@ -5,6 +5,7 @@ import (
 	"errors"
 	"time"
 
+	"github.com/compozy/compozy/internal/profiling"
 	"github.com/compozy/compozy/internal/store/searchdb"
 )
 
@@ -51,7 +52,7 @@ func (x *Indexer) run(ctx context.Context, done chan<- struct{}) {
 		case <-timer.C:
 		case <-x.wake:
 		}
-		delay := x.step(ctx)
+		delay := profiling.Operation(ctx, "search.index", x.step)
 		if ctx.Err() != nil {
 			return
 		}

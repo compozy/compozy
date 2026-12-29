@@ -68,5 +68,6 @@
     "desktop_dialog_camera_blocked_detail": "Abra Ajustes do Sistema > Privacidade e Segurança > Câmera. Ative o CompozyOS e tente de novo.",
     "desktop_dialog_allow_read_clipboard": "Permitir que {site} leia a área de transferência?",
     "desktop_dialog_client_certificate": "{site} pede um certificado que identifica você. Selecione o certificado que deseja enviar.",
+    "desktop_dialog_system_check": "verificar sua identidade em $1",
     "desktop_dialog_client_certificate_choice": "{subject}, emitido por {issuer}, válido até {date}"
 }

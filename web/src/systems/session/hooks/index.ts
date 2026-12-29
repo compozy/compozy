@@ -82,6 +82,7 @@ export {
   useSessionTranscriptThreadState,
   useSessionTransportState,
 } from "./use-session-transcript-thread-messages";
+export { useRemoteSessionsFanout } from "./use-remote-sessions-fanout";
 export { useSessionLabelCatalogRecovery } from "./use-session-label-catalog";
 export { useSessionTopbarSlot } from "./use-session-topbar-slot";
 export {

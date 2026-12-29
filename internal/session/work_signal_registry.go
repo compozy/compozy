@@ -60,6 +60,7 @@ type SignalSourceFunc func(context.Context, string) ([]WorkSignal, error)
 const (
 	signalSourceUnknown   = "unknown"
 	signalSourceAttention = "attention"
+	signalSourceStale     = "stale"
 )
 
 func (f SignalSourceFunc) Signals(ctx context.Context, id string) ([]WorkSignal, error) {
@@ -211,7 +212,10 @@ func appendInspectedSignals(state *SupervisionState, kind WorkSignalKind, signal
 			(signal.ValidUntil.Equal(now) && (kind == WorkSignalTaskLease || kind == WorkSignalScheduledWait)) {
 			if signal.StaleAttention {
 				state.Sources = append(state.Sources, SignalSourceState{
-					Kind: kind, State: "stale", Ref: signal.Ref, Error: fmt.Sprintf("%s evidence is stale", kind),
+					Kind:  kind,
+					State: signalSourceStale,
+					Ref:   signal.Ref,
+					Error: fmt.Sprintf("%s evidence is stale", kind),
 				})
 			}
 			continue
@@ -226,7 +230,7 @@ func appendInspectedSignals(state *SupervisionState, kind WorkSignalKind, signal
 // supervisionNeedsAttention preserves unknown, stale, and explicitly blocked work as operator attention.
 func supervisionNeedsAttention(state *SupervisionState) bool {
 	return state != nil && slices.ContainsFunc(state.Sources, func(source SignalSourceState) bool {
-		return source.State == signalSourceUnknown || source.State == "stale" ||
+		return source.State == signalSourceUnknown || source.State == signalSourceStale ||
 			source.State == signalSourceAttention
 	})
 }

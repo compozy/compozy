@@ -32,8 +32,14 @@ func (s *sessionStartSpec) newStartingSession(
 			generation = max(generation, s.resumeMeta.RuntimeGeneration+1)
 		}
 	}
+	var initialPermissions string
+	if s.creator.Limits != nil || s.instanceCreatorBound {
+		initialPermissions = string(s.permissions)
+	}
 	return &Session{RuntimeGeneration: generation,
-		InitiatorKind: s.initiatorKind, InitiatorID: s.initiatorID,
+		creator:              s.creator,
+		EffectivePermissions: initialPermissions,
+		InitiatorKind:        s.initiatorKind, InitiatorID: s.initiatorID,
 		EffectiveWorkspaceAccess: s.effectiveWorkspaceAccess,
 		EffectiveSessionApproval: s.effectiveSessionApproval,
 		PermissionRules:          append([]store.SessionPermissionRule(nil), s.permissionRules...),

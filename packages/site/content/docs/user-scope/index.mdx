@@ -37,7 +37,18 @@ value must be an existing absolute folder after `~` is expanded; otherwise new U
 `user_scope_work_dir_invalid`, while existing User work stays listed. Changes apply to the next start.
 See [`[user_scope]`](/docs/configuration/config-toml#user_scope).
 
-When the session root is your home folder, `approve-edits` and `auto` ask before ACP edits unless an explicit rule applies. CompozyOS refuses direct ACP writes there. Set `user_scope.work_dir` to a dedicated folder to allow automatic edits inside it.
+In **User** scope, **Accept edits** (`approve-edits`) and **Auto-review** (`auto`) allow ordinary ACP edits in your home folder.
+For sensitive locations, CompozyOS applies the matching explicit rule. Without a rule, CompozyOS asks for confirmation.
+CompozyOS blocks direct ACP writes to these locations.
+
+These paths start in your home folder.
+
+- Credential and key files such as `.env`, `*.pem`, `*.key`, `.npmrc`, `.ssh`, `.aws`, `.gnupg`, `.kube`, `.docker`, `.config/gh`, `.config/gcloud`.
+- Git configuration (`.gitconfig`, `.config/git/config`).
+- Shell files (`.profile`, `.bashrc`, `.bash_profile`, `.bash_login`, `.bash_logout`, `.zshenv`, `.zprofile`, `.zshrc`, `.zlogin`, `.zlogout`, `.kshrc`, `.cshrc`, `.tcshrc`, `.login`).
+- Shell settings (`.config/fish`, `.config/powershell`, `.config/nushell`).
+- Autostart (`Library/LaunchAgents`, `.config/systemd/user`, `.local/share/systemd/user`, `.config/autostart`, `AppData/Roaming/Microsoft/Windows/Start Menu/Programs/Startup`).
+- CompozyOS home (`.compozy` and the folder set in `COMPOZY_HOME`).
 
 <OperatorNote>
   The work directory is a starting point, not a sandbox. The provider's own file tools can read and

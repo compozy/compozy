@@ -40,10 +40,12 @@ type retirementWorktree struct {
 }
 
 type lifecycleMember struct {
+	stopSeq                                int64
 	name, kind, state, sessionID, addedBy  string
 	worktreeID, path, keptReason, landedIn string
 	runtimeJSON, workspaceMode             string
 	step                                   int
+	unsettled                              bool
 }
 
 const lifecycleSelect = `SELECT m.name, m.kind, m.state, COALESCE(m.session_id, ''), COALESCE(m.added_by, ''),
@@ -125,7 +127,7 @@ func retire(ctx context.Context, c call, in retireInput) (retireResult, error) {
 	if err != nil {
 		return retireResult{}, err
 	}
-	unlock, err := c.db.lockLifecycle(ctx, a.swarmID)
+	unlock, err := lockMemberControl(ctx, c, a)
 	if err != nil {
 		return retireResult{}, err
 	}
@@ -137,17 +139,18 @@ func retire(ctx context.Context, c call, in retireInput) (retireResult, error) {
 	switch m.state {
 	case stateRetired:
 		return m.retiredResult(), nil
-	case stateLive, stateRetiring:
+	case stateLive, stateRetiring, stateAddFailed:
 		if len(in.Reason) > maxMessageBytes {
 			return retireResult{}, tooLarge(fieldReason, "bytes", maxMessageBytes, len(in.Reason))
+		}
+		if _, err := settleRestart(ctx, c, a.swarmID, m.name, true); err != nil {
+			return retireResult{}, err
 		}
 		return retireMember(ctx, c, a.swarmID, m, in.Reason)
 	default:
 		return retireResult{}, invalidState(m.state)
 	}
 }
-
-const cleanupUnsupported = "processes_unsupported"
 
 func (m lifecycleMember) retiredResult() retireResult {
 	result := retireResult{Name: m.name, State: stateRetired, Warnings: cleanupWarnings(m.keptReason)}
@@ -330,8 +333,8 @@ func advanceMemberRetirement(ctx context.Context, c call, id string, m *lifecycl
 }
 
 func retireWorktree(ctx context.Context, c call, id string, m *lifecycleMember) (retirementWorktree, error) {
-	if incompleteProcessCleanup(m.keptReason) {
-		return retirementWorktree{Path: m.path, KeptReason: m.keptReason}, nil
+	if kept, err := retainAfterCleanup(ctx, c.db, id, m); err != nil || kept.KeptReason != "" {
+		return kept, err
 	}
 	if m.workspaceMode != checkoutOwn || m.worktreeID == "" || m.path == "" {
 		return retirementWorktree{}, nil
@@ -358,7 +361,7 @@ func retireWorktree(ctx context.Context, c call, id string, m *lifecycleMember) 
 		}
 		m.step = retireRemoving
 	}
-	removed, err := removeRetiredCheckout(ctx, c, m.worktreeID, m.landedIn)
+	removed, err := removeRetiredCheckout(ctx, c, id, m.worktreeID, m.landedIn)
 	if ctx.Err() != nil {
 		return retirementWorktree{}, ctx.Err()
 	}
@@ -367,18 +370,6 @@ func retireWorktree(ctx context.Context, c call, id string, m *lifecycleMember) 
 	}
 	code, _ := hostError(err)
 	return retirementWorktree{Path: m.path, KeptReason: firstNonempty(code, "worktree_removal_failed")}, nil
-}
-
-func removeRetiredCheckout(ctx context.Context, c call, worktreeID, landedIn string) (bool, error) {
-	var result contracts.WorktreesRemoveResult
-	err := c.host.Request(ctx, sdk.HostAPIMethodWorktreesRemove, contracts.WorktreesRemoveParams{
-		WorkspaceID: c.workspace, WorktreeID: worktreeID,
-		LandedIn: &contracts.WorktreeLandedIn{SessionID: landedIn},
-	}, &result)
-	if code, _ := hostError(err); code == codeWorktreeNotFound {
-		return true, nil
-	}
-	return result.Removed && err == nil, err
 }
 
 func recordRetirement(

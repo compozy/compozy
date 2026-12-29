@@ -223,15 +223,13 @@ permission mode decides:
 | `approve-reads`, `approve-edits`, `auto` | Denied, unless the session already recorded a cross-workspace allow answer. |
 | `deny-all`                               | Denied.                                                                     |
 
-**The spawn seam never prompts.** A denial the policy marks prompt-eligible is still returned as an
-error here — no approval request reaches the operator. The consent an `approve-reads` session can
-reuse is captured elsewhere: the tool seam does prompt, and an allow answer there is cached for the
-rest of that session's lifetime. Absent such an answer — or with a recorded reject answer —
-`approve-reads` denies. `deny-all` denies regardless of any recorded answer.
+The table assumes no wider access and no explicit folder limits.
+Wider access permits the crossing even at `deny-all`. Explicit folder limits still apply.
 
-The daemon rejects a denied request with `403 Forbidden` and a message naming the target workspace,
-the parent workspace, and the operator fix — set the agent's `permissions.mode` to `approve-all`, or
-approve the prompt when one is asked.
+**Spawn does not ask for permission to enter another workspace.**
+At intermediate levels, a native tool can ask for the same project and profile first.
+Choose **Allow for this session** to permit later requests there. **Allow once** covers only the displayed call.
+See [Permissions](/docs/sessions/permissions#the-cross-workspace-prompt).
 
 Workspace access is re-checked after `spawn.pre_create` hook patches. Hooks cannot move a child into
 a workspace the policy denies.

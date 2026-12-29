@@ -344,7 +344,10 @@ function remoteSessionTopbar({
       />
     ),
     overflow: isDrawer ? undefined : (
-      <SessionViewToggle onValueChange={next => onViewChange?.(next)} value="list" />
+      <SessionViewToggle
+        onValueChange={next => next !== "map" && onViewChange?.(next)}
+        value="list"
+      />
     ),
   };
 }

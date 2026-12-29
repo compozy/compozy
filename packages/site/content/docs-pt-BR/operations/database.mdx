@@ -11,6 +11,32 @@ Use este guia para consultar sessões armazenadas, arquivar diretórios de sess�
   segura é copiar todo o diretório inicial com o daemon parado.
 </OperatorNote>
 
+## Consulte o armazenamento com o daemon ativo
+
+Use `compozy daemon storage` para texto ou `compozy daemon storage -o json` para dados estruturados.
+O comando abre snapshots SQLite somente para leitura. Ele dispensa o reinício do daemon e o lock de escrita.
+O relatório separa bytes do banco e do WAL para os grupos core, telemetria, busca, sessão e workspace.
+
+Use `compozy daemon storage --full --kind core` para obter tamanhos exatos de tabelas e índices.
+Escolha `core`, `telemetry`, `search`, `session` ou `workspace`. Omita `--kind` para ler todos os grupos.
+A leitura completa inclui todos os eventos e pode levar minutos. Cada objeto usa uma transação de leitura separada.
+Gravações simultâneas podem alterar os totais. O modo texto mostra o progresso em stderr. Pressione Ctrl+C para cancelar.
+Os campos `sample_bytes` e `sample_fraction` indicam a parcela de bytes de banco e WAL dos arquivos inspecionados.
+Cada grupo inclui `totals` para bytes livres, objetos e eventos. Consulte `totals.partial` antes de comparar grupos.
+O texto mostra os totais e até oito arquivos por grupo. O JSON inclui todos os arquivos inspecionados.
+
+Por padrão, o inventário examina até 8.192 entradas em cada diretório de sessões e workspaces.
+Ele detalha os oito maiores bancos por grupo, pelo tamanho combinado. Cada arquivo tem 750 ms para consultas.
+O relatório tem um limite de oito segundos. Os arquivos podem mudar entre as medições.
+
+- `sampled` indica cobertura parcial. Consulte `inventory_partial`, `unreadable` e o número de amostras antes de comparar totais.
+- Multiplique `free_pages` por `page_size` para calcular o espaço reutilizável dentro do banco.
+- Os tamanhos das tabelas e dos índices cobrem até 1.024 objetos e 16.384 páginas por arquivo.
+  O símbolo ≥ e `lower_bound` indicam tamanhos parciais.
+- As amostras de sessão contam até 4.096 eventos recentes e os bytes de conteúdo armazenado por tipo.
+  Blobs separados e cópias de transcrições têm tabelas próprias.
+- Nomes desconhecidos aparecem como `other`. O relatório omite caminhos, IDs de sessão e texto dos eventos.
+
 ## Localização dos bancos de dados
 
 Defina o caminho do diretório inicial usado nos comandos a seguir.

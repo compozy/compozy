@@ -46,6 +46,9 @@ func Codegen() error {
 	if err := SyncLucideIcons(); err != nil {
 		return err
 	}
+	if err := SyncAgentLooks(); err != nil {
+		return err
+	}
 	if err := SyncEmojibase(); err != nil {
 		return err
 	}
@@ -53,6 +56,9 @@ func Codegen() error {
 		return err
 	}
 	if err := SyncMobileTheme(); err != nil {
+		return err
+	}
+	if err := SyncMobileAgentHeads(); err != nil {
 		return err
 	}
 	return SyncDesignMD()
@@ -116,6 +122,9 @@ func CodegenCheck() error {
 	if err := SyncLucideIconsCheck(); err != nil {
 		return err
 	}
+	if err := SyncAgentLooksCheck(); err != nil {
+		return err
+	}
 	if err := SyncEmojibaseCheck(); err != nil {
 		return err
 	}
@@ -123,6 +132,9 @@ func CodegenCheck() error {
 		return err
 	}
 	if err := SyncMobileThemeCheck(); err != nil {
+		return err
+	}
+	if err := SyncMobileAgentHeadsCheck(); err != nil {
 		return err
 	}
 	if err := SyncDesignMDCheck(); err != nil {
@@ -190,6 +202,16 @@ func SyncLucideIconsCheck() error {
 	return runCommandInDir(context.Background(), ".", "bun", "run", lucideIconsSyncScriptPath, "--check")
 }
 
+// SyncAgentLooks refreshes the list of agent looks embedded by internal/config.
+func SyncAgentLooks() error {
+	return runCommandInDir(context.Background(), ".", "bun", "run", agentLooksSyncScriptPath, "--write")
+}
+
+// SyncAgentLooksCheck verifies the list of agent looks embedded by internal/config.
+func SyncAgentLooksCheck() error {
+	return runCommandInDir(context.Background(), ".", "bun", "run", agentLooksSyncScriptPath, "--check")
+}
+
 // SyncEmojibase mirrors picker Emojibase JSON into web/public for native serving.
 func SyncEmojibase() error {
 	return runCommandInDir(context.Background(), ".", "bun", "run", emojibaseSyncScriptPath, "--write")
@@ -218,6 +240,16 @@ func SyncMobileTheme() error {
 // SyncMobileThemeCheck verifies the mobile app's generated Uniwind theme.
 func SyncMobileThemeCheck() error {
 	return runCommandInDir(context.Background(), ".", "bun", "run", mobileThemeScriptPath, "--check")
+}
+
+// SyncMobileAgentHeads regenerates the agent heads of the mobile app from the agent looks library.
+func SyncMobileAgentHeads() error {
+	return runCommandInDir(context.Background(), ".", "bun", "run", mobileHeadsScriptPath, "--write")
+}
+
+// SyncMobileAgentHeadsCheck verifies the generated agent heads of the mobile app.
+func SyncMobileAgentHeadsCheck() error {
+	return runCommandInDir(context.Background(), ".", "bun", "run", mobileHeadsScriptPath, "--check")
 }
 
 // SyncDesignMD refreshes generated DESIGN.md token frontmatter and tables.

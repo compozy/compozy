@@ -63,6 +63,10 @@ func (r *InstanceRepo) MCPProjectionCaller(
 			err,
 		)
 	}
+	// Depth supplies legacy tool defaults. It does not describe the session's folders.
+	policy.WorkspacePathsMode = store.EffectivePathsMode(
+		policy.WorkspacePathsMode, store.LineageKind(state.LineageKind), state.SessionType, 0,
+	)
 	if state.Depth > 0 {
 		policy = store.DecodeInstanceCeilingIntent(policy, int(state.Depth))
 	}
@@ -139,6 +143,7 @@ func (r *InstanceRepo) MCPProjectionState(
 	if err != nil {
 		return agentinstance.ProjectionState{}, fmt.Errorf("store: read MCP agent instance: %w", err)
 	}
+	state.CreatorLimits = instance.CreatorLimits
 	state.MainSessionID = instance.MainSessionID.String
 	state.State, state.PauseReason = instance.State, instance.PauseReason
 	state.PermissionCeiling, state.ChecksEnabled, state.Archived = instance.PermissionCeiling,

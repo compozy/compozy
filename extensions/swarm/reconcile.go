@@ -64,6 +64,7 @@ func (p *provider) reconcileWorkspaceWithCatalog(
 		observePushedStop(catalog, frame)
 	}
 	for _, s := range swarms {
+		result = errors.Join(result, repairPreviousTurns(ctx, c, s.id))
 		result = errors.Join(result, p.reconcileSwarm(ctx, c, s, catalog, now))
 		if ctx.Err() != nil {
 			return nil, false, errors.Join(result, ctx.Err())
@@ -100,6 +101,7 @@ func workspaceHasActiveWork(ctx context.Context, db *swarmStore, now time.Time) 
 		EXISTS (SELECT 1 FROM swarms WHERE state <> 'finished')
 		OR EXISTS (SELECT 1 FROM members WHERE worktree_kept_reason IS NOT NULL)
 		OR EXISTS (SELECT 1 FROM orphan_checkout_cleanup WHERE disposition = '')
+		OR EXISTS (SELECT 1 FROM member_restarts WHERE `+pendingRestartRepair+`)
 		OR EXISTS (SELECT 1 FROM capture_asset_deletes)`).Scan(&active)
 	if err != nil || active {
 		return active, err
@@ -109,7 +111,7 @@ func workspaceHasActiveWork(ctx context.Context, db *swarmStore, now time.Time) 
 }
 
 func observePushedStop(catalog map[string]contracts.AnnotatedSessionSummary, frame *sdk.SessionChangedNotification) {
-	if frame == nil || frame.StoppedBy != stopActorHuman {
+	if frame == nil || !explicitStop(frame.StoppedBy) {
 		return
 	}
 	row, ok := catalog[frame.SessionID]
@@ -117,7 +119,7 @@ func observePushedStop(catalog map[string]contracts.AnnotatedSessionSummary, fra
 	if ok && row.Annotation.Namespace == frame.Annotation.Namespace && row.Annotation.Key == frame.Annotation.Key &&
 		row.Annotation.Kind == frame.Annotation.Kind && row.Annotation.Name == frame.Annotation.Name &&
 		row.StopSeq >= frame.StopSeq {
-		row.StoppedBy = stopActorHuman
+		row.StoppedBy = frame.StoppedBy
 		catalog[row.ID] = row
 	}
 }
@@ -129,7 +131,7 @@ func (p *provider) reconcileSwarm(
 		return p.recoverStart(ctx, c, s, catalog[s.lead], now)
 	}
 	if s.state == stateFinished {
-		return reconcileKeptWorktrees(ctx, c, s.id, catalog)
+		return errors.Join(reconcileRestarts(ctx, c, s.id, now), reconcileKeptWorktrees(ctx, c, s.id, catalog))
 	}
 	usage, usageErr := readSwarmUsage(ctx, c, s.id)
 	lead := catalog[s.lead]
@@ -147,9 +149,9 @@ func (p *provider) reconcileSwarm(
 		_, err := finishSwarm(ctx, c, s.id, finishInput{Summary: *s.summary})
 		return err
 	}
-	var fenceErr error
+	fenceErr := reconcileRestarts(ctx, c, s.id, now)
 	if s.state == statePaused {
-		fenceErr = takeBackQueuedWakes(ctx, c, s.id)
+		fenceErr = errors.Join(fenceErr, takeBackQueuedWakes(ctx, c, s.id))
 	}
 	if !isSwarmLead(s.id, lead.Annotation) {
 		return fenceErr
@@ -220,7 +222,7 @@ func reconcileLead(ctx context.Context, db *swarmStore, s *swarmCheck, lead cont
 		cause = leadArchivedCause
 	case s.state == stateOpen && !isSwarmLead(s.id, lead.Annotation):
 		cause = leadUnavailableCause
-	case s.state == stateOpen && lead.StoppedBy == stopActorHuman && lead.StopSeq > leadStopSequence(*s):
+	case s.state == stateOpen && explicitStop(lead.StoppedBy) && lead.StopSeq > leadStopSequence(*s):
 		cause = pauseOperatorStopped
 	default:
 		return nil
@@ -263,7 +265,7 @@ func (p *provider) reconcileOpenRoster(
 			result = errors.Join(result, p.recoverAdd(ctx, c, s, m, byName[m.name], catalog[m.parentSession], now))
 			continue
 		}
-		result = errors.Join(result, reconcileMember(ctx, c, s.id, m, row))
+		result = errors.Join(result, reconcileCurrentMember(ctx, c, s.id, m, row))
 	}
 	wakeErr := errors.Join(recoverAbandonedWakes(ctx, c, s.id, catalog), refreshWakeStatuses(ctx, c, s.id, ""))
 	lead := catalog[s.lead]
@@ -297,31 +299,6 @@ func reconcileMember(
 		catchUpTurnSpans(ctx, c, id, m, row.Turn),
 		saveTurnRuntime(ctx, c.db, id, m, row),
 	)
-}
-
-func retireMissingMember(ctx context.Context, c call, id string, m memberCheck) error {
-	current, err := readLifecycleMember(ctx, c.db, id, m.name)
-	if err != nil || current.state != stateLive || current.kind == roleLead {
-		return err
-	}
-	if current.sessionID != m.sessionID {
-		return nil
-	}
-	current.step = retireArchived
-	current.state, current.keptReason = stateRetiring, externalRetirementReason
-	// The session is already gone or archived. Journal that progress before cascading to helpers.
-	updated, err := c.db.ExecContext(ctx, `UPDATE members SET state = 'retiring', retire_step = ?,
-		worktree_kept_reason = CASE WHEN workspace_mode = 'own' AND worktree_path <> '' THEN ? END
-		WHERE swarm_id = ? AND name = ? AND state = 'live' AND session_id = ?`,
-		current.step, current.keptReason, id, current.name, m.sessionID)
-	if err != nil {
-		return err
-	}
-	if count, err := updated.RowsAffected(); err != nil || count == 0 {
-		return err
-	}
-	_, err = retireMember(ctx, c, id, current, "")
-	return err
 }
 
 func reconcileKeptWorktrees(
@@ -359,7 +336,7 @@ func saveMemberSnapshot(
 		var previous, previousError, kind string
 		var seenStop int64
 		err := tx.QueryRowContext(ctx, `SELECT activity, COALESCE(last_provider_error, ''), kind, last_stop_seq
-			FROM members WHERE swarm_id = ? AND name = ? AND state = 'live'`, id, name).
+			FROM members WHERE swarm_id = ? AND name = ? AND state = 'live' AND session_id=?`, id, name, row.ID).
 			Scan(&previous, &previousError, &kind, &seenStop)
 		if errors.Is(err, sql.ErrNoRows) || row.StopSeq < seenStop {
 			return nil
@@ -381,8 +358,11 @@ func saveMemberSnapshot(
 		}
 		body := fmt.Sprintf("%s is %s.", name, row.Activity)
 		switch {
-		case row.StoppedBy == stopActorHuman && row.StopSeq > seenStop:
+		case explicitStop(row.StoppedBy) && row.StopSeq > seenStop:
 			body = name + " was stopped by the operator."
+			if row.StoppedBy == callerSession {
+				body = name + " was stopped by a session."
+			}
 		case row.Activity == activityStopped:
 			body += " Its session and working copy remain. Mention it with the next step to start a new turn."
 		}
@@ -392,12 +372,16 @@ func saveMemberSnapshot(
 
 func memberInterrupted(row contracts.AnnotatedSessionSummary, previous, previousError string, seenStop int64) bool {
 	switch {
+	case row.StopSeq > seenStop && explicitStop(row.StoppedBy):
+		// The previous stop can first reach us while the next termination is in progress.
+		return true
+	case row.State == stateStopping:
+		return false
 	case row.Activity == activityFailed:
 		return previous != activityFailed || previousError != row.LastProviderError
-	case row.StopSeq > seenStop && row.StoppedBy == stopActorHuman:
-		return true
-	case row.Activity == activityStopped && row.StoppedBy != "extension:"+Name && row.StoppedBy != "daemon":
-		return previous != activityStopped || row.StopSeq > seenStop
+	case row.Activity == activityStopped && row.StoppedBy != "extension:"+Name && row.StoppedBy != callerDaemon:
+		// Activity can change while a daemon restores the same stopped session.
+		return row.StopSeq > seenStop || (row.StopSeq == 0 && previous != activityStopped)
 	default:
 		return false
 	}
@@ -406,13 +390,35 @@ func memberInterrupted(row contracts.AnnotatedSessionSummary, previous, previous
 func writeMemberSnapshot(
 	ctx context.Context, tx *sql.Tx, id, name string, row contracts.AnnotatedSessionSummary,
 ) error {
-	_, err := tx.ExecContext(ctx, `UPDATE members SET activity = ?, pending_questions = ?, pending_approvals = ?,
+	// Releasing an idle runtime advances the sequence while the session is still active.
+	completed := row.State == activityStopped
+	_, err := tx.ExecContext(
+		ctx,
+		`UPDATE members SET activity = ?, pending_questions = ?, pending_approvals = ?, pending_credentials = ?,
 		last_provider_error = NULLIF(?, ''), operator_stopped = operator_stopped OR (? > last_stop_seq AND ?),
+		attention_seen = ?, attention_acknowledged = ?,
 		last_stop_seq = ?, latest_turn_id = NULLIF(?, ''),
-		stopped_by = CASE WHEN ? THEN NULL ELSE stopped_by END WHERE swarm_id = ? AND name = ?`,
-		activity(row), row.Pending.Questions, row.Pending.Approvals, row.LastProviderError,
-		row.StopSeq, row.StoppedBy == stopActorHuman, row.StopSeq, sessionTurnID(row),
-		row.Activity == activityWorking, id, name)
+		stopped_by = CASE WHEN ? AND ? > pending_stop_after THEN pending_stop_role
+			WHEN ? OR ? > last_stop_seq THEN NULL ELSE stopped_by END,
+		pending_stop_role = CASE WHEN ? AND ? > pending_stop_after THEN NULL ELSE pending_stop_role END,
+		pending_stop_after = CASE WHEN ? AND ? > pending_stop_after THEN NULL ELSE pending_stop_after END
+		WHERE swarm_id = ? AND name = ? AND session_id = ?`,
+		activity(row),
+		row.Pending.Questions,
+		row.Pending.Approvals,
+		row.Pending.Credentials,
+		row.LastProviderError,
+		row.StopSeq,
+		explicitStop(row.StoppedBy),
+		row.AttentionSeen,
+		row.AttentionAcknowledged,
+		row.StopSeq,
+		sessionTurnID(row),
+		completed && row.StoppedBy == "extension:"+Name, row.StopSeq,
+		row.Activity == activityWorking, row.StopSeq,
+		completed, row.StopSeq, completed, row.StopSeq,
+		id, name, row.ID,
+	)
 	return err
 }
 
@@ -421,14 +427,6 @@ func sessionTurnID(row contracts.AnnotatedSessionSummary) string {
 		return ""
 	}
 	return row.Turn.ID
-}
-
-func reportProviderError(ctx context.Context, tx *sql.Tx, id, body string) error {
-	seq, err := appendMessage(ctx, tx, id, messageDraft{author: system, role: system, kind: kindError, body: body})
-	if err != nil {
-		return err
-	}
-	return queueProviderNotice(ctx, tx, id, fmt.Sprintf("error:%d", seq), body)
 }
 
 func (p *provider) repairOrphans(
@@ -478,6 +476,10 @@ func retireOrphan(ctx context.Context, c call, row, parent contracts.AnnotatedSe
 		row.Annotation.Key, row.ID, retireArchived, row.Annotation.Name, row.Annotation.Key, row.ID).
 		Scan(&exists, &swarmExists, &pending)
 	if err != nil || exists || pending || row.Archived && !swarmExists {
+		return err
+	}
+	// A switch may have moved this session from the roster into the journal.
+	if owned, err := protectRestartChild(ctx, c, row); owned || err != nil {
 		return err
 	}
 	return reconcileOrphanCheckout(ctx, c, row, parent)

@@ -109,6 +109,8 @@ func (c settingsUpdateController) ApplyUpdate(
 			Targets: requestedTargets, Status: compozyupdate.ApplyStatusFailed, Message: err.Error(),
 		}, err
 	}
+	// The planner can defer a target. Report only the targets that this operation owns.
+	acceptedTargets := slices.Clone(operation.Targets)
 	detachedCtx := context.WithoutCancel(ctx)
 	if err := c.spawn(detachedCtx, operation); err != nil {
 		_, transitionErr := c.manager.OperationStore().Transition(
@@ -120,7 +122,7 @@ func (c settingsUpdateController) ApplyUpdate(
 			},
 		)
 		result := core.SettingsUpdateApply{
-			Targets: requestedTargets, Status: compozyupdate.ApplyStatusAccepted, OperationID: operation.ID,
+			Targets: acceptedTargets, Status: compozyupdate.ApplyStatusAccepted, OperationID: operation.ID,
 			Message: "Update accepted.",
 		}
 		if transitionErr != nil {
@@ -129,7 +131,7 @@ func (c settingsUpdateController) ApplyUpdate(
 		return result, nil
 	}
 	return core.SettingsUpdateApply{
-		Targets: requestedTargets, Status: compozyupdate.ApplyStatusAccepted, OperationID: operation.ID,
+		Targets: acceptedTargets, Status: compozyupdate.ApplyStatusAccepted, OperationID: operation.ID,
 		Message: "Update accepted.",
 	}, nil
 }

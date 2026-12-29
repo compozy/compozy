@@ -7,6 +7,7 @@
     "swarm_overview_state_ready": "Ready",
     "swarm_overview_state_finished": "Finished",
     "swarm_overview_state_closed": "Closed without a report",
+    "swarm_overview_state_restarting": "Restarting",
     "swarm_overview_state_unknown": "State not known",
     "swarm_overview_duration_now": "now",
     "swarm_overview_duration_minutes": "{minutes} min",
@@ -56,6 +57,7 @@
     "swarm_overview_legend_closed_one": "closed without a report",
     "swarm_overview_legend_closed": "closed without a report",
     "swarm_overview_legend_unknown": "in an unknown state",
+    "swarm_overview_legend_restarting": "restarting",
     "swarm_overview_member_state_finished": "Finished",
     "swarm_overview_member_state_closed": "Closed without a report",
     "swarm_overview_member_legend_failed_one": "stopped",
@@ -168,5 +170,8 @@
     "swarm_overview_tab_overview": "Overview",
     "swarm_overview_tab_activity": "Activity",
     "swarm_overview_tab_messages": "Conversation",
-    "swarm_overview_tab_members": "Team"
+    "swarm_overview_tab_members": "Team",
+    "swarm_overview_credentials_one": "{count} credential request",
+    "swarm_overview_credentials_other": "{count} credential requests",
+    "swarm_overview_mark_seen": "Mark all as seen"
 }

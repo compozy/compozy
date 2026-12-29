@@ -253,10 +253,10 @@ func TestReconciliationPreservesDurableSessionProjectionMetadata(t *testing.T) {
 						TTLSeconds:            3600,
 						MaxActivePerWorkspace: 1,
 					},
-					PermissionPolicy: store.SessionPermissionPolicy{
+					PermissionPolicy: store.FreezePermissionPolicy(store.SessionPermissionPolicy{
 						Skills:         []string{"skill-alpha"},
 						WorkspacePaths: []string{h.workspace},
-					},
+					}),
 				},
 				SoulSnapshotID:     " " + snapshot.ID + " ",
 				SoulDigest:         " " + snapshot.Digest + " ",

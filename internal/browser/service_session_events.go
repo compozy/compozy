@@ -30,7 +30,7 @@ func (m *Manager) SessionNamesChanged(ctx context.Context, scope SessionScope, r
 	}
 	a := scope.systemActor()
 	match := func(ref AgentRef) bool { return renamed[ref.SessionID] }
-	for _, id := range m.listedTabsLocked(a) {
+	for _, id := range m.listedTabsLocked(a, nil) {
 		v := m.listedTabLocked(ctx, a, id)
 		if v.Origin != nil && renamed[v.Origin.SessionID] ||
 			slices.ContainsFunc(v.Use.Acting, match) || slices.ContainsFunc(v.Use.Waiting, match) {
@@ -60,6 +60,18 @@ func (m *Manager) BrowserLayoutTabs(scope SessionScope) map[string]*TabSnapshot 
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	out := make(map[string]*TabSnapshot)
+	// A reserved private page has no database row. Keep its place until the guest attaches.
+	owner := scope.systemActor()
+	for id, saved := range m.dormant {
+		if !saved.request.Ephemeral || !saved.listed(owner) {
+			continue
+		}
+		p := saved.request.placement
+		out[id] = &TabSnapshot{
+			TabID: id, HomeSessionID: p.home, Group: p.group,
+			Pinned: p.pinned, Position: p.position, LastActivityAt: saved.activity,
+		}
+	}
 	for id, t := range m.tabs {
 		if t.closing || actorScope(t.owner) != scope {
 			continue

@@ -16,6 +16,7 @@ func (d *Daemon) nativeToolsDeps(
 ) daemonNativeToolsDeps {
 	agentCatalog := nativeAgentCatalogDependency(state)
 	deps := daemonNativeToolsDeps{
+		SchemaMaxBytes:          state.hostedSchemaMaxBytes,
 		AgentInstances:          func() *core.AgentInstanceAPI { return state.agentInstances },
 		CaseLedger:              nativeCaseLedger(state),
 		AgentMemory:             state.agentMemory,
@@ -66,6 +67,8 @@ func (d *Daemon) nativeToolsDeps(
 		AutomationRuntime: func() core.AutomationManager {
 			return state.deps.Automation
 		},
+		Credentials:          state.deps.Credentials,
+		CredentialSources:    state.deps.CredentialSources,
 		TerminalExecApprover: state.terminalPermissions,
 		Monitors:             func() *monitorpkg.Service { return state.sessionMonitors },
 		Processes:            func() core.SessionProcessService { return sessionProcessService(state) },

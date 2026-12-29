@@ -1,0 +1,26 @@
+import type { Locale } from "@compozy/i18n";
+import * as m from "@compozy/i18n/messages/session_list";
+import { isSingular } from "@/lib/plural";
+import type { SessionPayload } from "../types";
+
+export function canMarkSeen(row: {
+  attention_dismissible?: boolean;
+  attention_acknowledgeable?: boolean;
+}) {
+  return row.attention_dismissible === true || row.attention_acknowledgeable === true;
+}
+
+export function hasSessionFamily(session: SessionPayload) {
+  return Boolean(
+    session.children?.total || session.subagent_summary?.total || session.annotated?.total
+  );
+}
+
+/** Undefined at zero: nothing waits, so there is nothing to say. */
+export function pendingAnswerCount(count: number, locale: Locale) {
+  if (count === 0) return undefined;
+  const value = { count: count.toLocaleString(locale) };
+  return isSingular(count, locale)
+    ? m.session_list_still_pending_one(value, { locale })
+    : m.session_list_still_pending_other(value, { locale });
+}

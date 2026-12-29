@@ -3,7 +3,12 @@ package daemon
 import (
 	"bytes"
 	"context"
+	"crypto/ecdsa"
+	"crypto/elliptic"
+	"crypto/rand"
+	"crypto/x509"
 	"encoding/base64"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -16,12 +21,14 @@ import (
 	"os/exec"
 	"path/filepath"
 	"reflect"
+	"runtime"
 	"slices"
 	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/compozy/compozy/internal/acp"
@@ -40,8 +47,10 @@ import (
 	"github.com/compozy/compozy/internal/browser/driver/headless"
 	"github.com/compozy/compozy/internal/cmdpalette"
 	commandpkg "github.com/compozy/compozy/internal/command"
+	"github.com/compozy/compozy/internal/computers"
 	compozyconfig "github.com/compozy/compozy/internal/config"
 	"github.com/compozy/compozy/internal/config/lifecycle"
+	"github.com/compozy/compozy/internal/credential"
 	"github.com/compozy/compozy/internal/diagnosticcontract"
 	"github.com/compozy/compozy/internal/diagnostics"
 	"github.com/compozy/compozy/internal/events"
@@ -51,12 +60,14 @@ import (
 	hookspkg "github.com/compozy/compozy/internal/hooks"
 	looppkg "github.com/compozy/compozy/internal/loop"
 	"github.com/compozy/compozy/internal/loop/dsl"
+	"github.com/compozy/compozy/internal/mobilepush"
 	"github.com/compozy/compozy/internal/modelcatalog"
 	monitorpkg "github.com/compozy/compozy/internal/monitor"
 	"github.com/compozy/compozy/internal/observe"
 	profilepkg "github.com/compozy/compozy/internal/profile"
 	"github.com/compozy/compozy/internal/projectfiles"
 	"github.com/compozy/compozy/internal/projectfiles/changes"
+	"github.com/compozy/compozy/internal/remotehost"
 	"github.com/compozy/compozy/internal/remoteproto"
 	"github.com/compozy/compozy/internal/resources"
 	"github.com/compozy/compozy/internal/session"
@@ -66,9 +77,13 @@ import (
 	"github.com/compozy/compozy/internal/skills"
 	speedpkg "github.com/compozy/compozy/internal/speed"
 	"github.com/compozy/compozy/internal/store"
+	"github.com/compozy/compozy/internal/store/globaldb"
 	"github.com/compozy/compozy/internal/store/sessiondb"
+	"github.com/compozy/compozy/internal/store/workspacedb"
 	terminalpkg "github.com/compozy/compozy/internal/terminal"
+	terminaljournal "github.com/compozy/compozy/internal/terminal/journal"
 	"github.com/compozy/compozy/internal/testutil"
+	"github.com/compozy/compozy/internal/toolruntime"
 	toolspkg "github.com/compozy/compozy/internal/tools"
 	builtintools "github.com/compozy/compozy/internal/tools/builtin"
 	"github.com/compozy/compozy/internal/transcript"
@@ -79,6 +94,7 @@ import (
 	"github.com/compozy/compozy/internal/worktree"
 	skillbundled "github.com/compozy/compozy/skills"
 	"github.com/gin-gonic/gin"
+	"github.com/go-jose/go-jose/v4"
 	"github.com/santhosh-tekuri/jsonschema/v6"
 )
 
@@ -107,7 +123,8 @@ func TestNativeTerminalProviderShouldUseBootStateDependency(t *testing.T) {
 			sessions: &apitest.StubSessionManager{
 				StatusFn: func(_ context.Context, id string) (*session.Info, error) {
 					return &session.Info{
-						ID: id, ProfileID: "profile-a", AgentName: "agent-a", RuntimeGeneration: 1,
+						ID: id, WorkspaceID: "workspace-a", ProfileID: "profile-a", AgentName: "agent-a",
+						State: session.StateActive, RuntimeGeneration: 1,
 					}, nil
 				},
 				ActivePromptRunFn: func(_ context.Context, id string) (session.PromptRunIdentity, error) {
@@ -158,7 +175,10 @@ func TestNativeTerminalListShouldCountExcludedRowsAndBoundTitles(t *testing.T) {
 	}
 	limit := 1
 	input := terminalListInput{Scope: "session", State: "running", Limit: &limit}
-	rows, omitted := input.selectTerminals(items, "mine")
+	rows, omitted := input.selectTerminals(
+		items,
+		terminalpkg.Actor{Kind: terminalpkg.ActorKindAgent, SessionID: "mine"},
+	)
 	if len(rows) != 1 || rows[0].ID != "first" || omitted != (terminalListOmissions{Scope: 2, State: 1, Limit: 1}) {
 		t.Fatalf("rows = %+v, omissions = %+v", rows, omitted)
 	}
@@ -175,7 +195,10 @@ func TestNativeTerminalListShouldCountExcludedRowsAndBoundTitles(t *testing.T) {
 		bytes.Contains(compact.Structured, []byte("extra")) {
 		t.Fatalf("compact title = %s", compact.Structured)
 	}
-	all, counts := (terminalListInput{Scope: "project", State: "all"}).selectTerminals(items, "mine")
+	all, counts := (terminalListInput{Scope: "project", State: "all"}).selectTerminals(
+		items,
+		terminalpkg.Actor{Kind: terminalpkg.ActorKindAgent, SessionID: "mine"},
+	)
 	if !reflect.DeepEqual(all, items) || counts != (terminalListOmissions{}) {
 		t.Fatalf("full list = %+v, omissions = %+v", all, counts)
 	}
@@ -277,6 +300,195 @@ func TestNativeTerminalBodiesShouldEnforceScopeAndUntrustedResults(
 		})
 	}
 
+	t.Run("Should authorize a terminal ID in its workspace before reading output", func(t *testing.T) {
+		t.Parallel()
+		h := &terminalNativeHandleStub{
+			info: terminalpkg.Info{ID: "term-aaaaaaaaaaaa", WS: "workspace-b", ProfileID: "other-profile"},
+			read: &terminalpkg.ReadResult{Content: "remote bytes", Untrusted: true},
+		}
+		m := &terminalNativeManagerStub{handle: h}
+		policy := &recordingNativeWorkspaceAccessPolicy{}
+		local := &daemonNativeTools{deps: &daemonNativeToolsDeps{
+			Terminals: func() terminalpkg.Manager { return m }, WorkspaceAccess: policy,
+			Sessions: &apitest.StubSessionManager{
+				StatusFn: func(_ context.Context, id string) (*session.Info, error) {
+					return &session.Info{
+						ID:                id,
+						State:             session.StateActive,
+						ProfileID:         scope.ProfileID,
+						WorkspaceID:       scope.WorkspaceID,
+						AgentName:         scope.AgentName,
+						RuntimeGeneration: scope.Generation,
+					}, nil
+				},
+				ActivePromptRunFn: func(_ context.Context, id string) (session.PromptRunIdentity, error) {
+					return session.PromptRunIdentity{
+						SessionID:   id,
+						WorkspaceID: scope.WorkspaceID,
+						ProfileID:   scope.ProfileID,
+						RunID:       scope.RunID,
+						Generation:  scope.Generation,
+					}, nil
+				},
+			},
+		}}
+		req := toolspkg.CallRequest{
+			ToolID:     toolspkg.ToolIDTerminalRead,
+			SessionID:  scope.SessionID,
+			RunID:      scope.RunID,
+			Generation: scope.Generation,
+			Input:      json.RawMessage(`{"terminal_id":"term-aaaaaaaaaaaa","view":"tail"}`),
+		}
+		_, err := local.terminalRead(t.Context(), scope, req)
+		requireToolReason(t, err, toolspkg.ErrToolDenied, toolspkg.ReasonWorkspaceAccessDenied)
+		if h.screenCalls != 0 || policy.last.Target.WorkspaceID != "workspace-b" ||
+			policy.last.Target.ProfileID != h.info.ProfileID ||
+			policy.last.Actor.WorkspaceID != scope.WorkspaceID {
+			t.Fatalf("read before authorization or wrong target: %+v", policy.last)
+		}
+		h.info.WS = scope.WorkspaceID
+		_, err = local.terminalRead(t.Context(), scope, req)
+		requireToolReason(t, err, toolspkg.ErrToolDenied, toolspkg.ReasonWorkspaceAccessDenied)
+		if h.screenCalls != 0 || policy.last.Target.WorkspaceID != scope.WorkspaceID ||
+			policy.last.Target.ProfileID != h.info.ProfileID {
+			t.Fatalf("same workspace, foreign profile = %+v", policy.last)
+		}
+		policy.decision.Allowed = true
+		result, err := local.terminalRead(t.Context(), scope, req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		requireNativeStructuredContains(t, result, []byte("remote bytes"))
+	})
+	t.Run("Should keep the live source run when the destination changes", func(t *testing.T) {
+		t.Parallel()
+		dest := &terminalNativeManagerStub{}
+		local := &daemonNativeTools{
+			deps: &daemonNativeToolsDeps{
+				Terminals: func() terminalpkg.Manager { return dest },
+				Sessions:  adapter.deps.Sessions,
+			},
+		}
+		result, err := local.terminalExec(t.Context(), scope, toolspkg.CallRequest{
+			ToolID:          toolspkg.ToolIDTerminalExec,
+			SessionID:       scope.SessionID,
+			RunID:           scope.RunID,
+			Generation:      scope.Generation,
+			ApprovalGranted: true,
+			Input:           json.RawMessage(`{"workspace":"workspace-b","command":"pwd"}`),
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		requireNativeStructuredContains(t, result, []byte(`"workspace_id":"workspace-b"`))
+		received := dest.execRequest
+		if received.WS != "workspace-b" || received.Actor.RunScope(received.WS).WorkspaceID != scope.WorkspaceID ||
+			received.Actor.SessionID != scope.SessionID {
+			t.Fatalf("incorrect run or destination: %+v", received)
+		}
+	})
+	t.Run("Should use a verified sender without a local run and reject remote credentials", func(t *testing.T) {
+		t.Parallel()
+		dest := &terminalNativeManagerStub{
+			handle: &terminalNativeHandleStub{
+				info: terminalpkg.Info{ID: "term-aaaaaaaaaaaa", WS: "workspace-b", ProfileID: "profile-a"},
+			},
+		}
+		remote := &daemonNativeTools{
+			deps: &daemonNativeToolsDeps{Terminals: func() terminalpkg.Manager { return dest }},
+		}
+		caller := &toolspkg.RemoteCaller{
+			Kind:        "computer",
+			ComputerID:  "cmp-a",
+			DeviceID:    "device-a",
+			DisplayName: "Studio",
+			AgentName:   "builder",
+			SessionID:   "source",
+			Title:       "Build",
+		}
+		target := toolspkg.Scope{
+			Operator:     true,
+			ProfileID:    "profile-a",
+			WorkspaceID:  "workspace-b",
+			RemoteCaller: caller,
+		}
+		req := toolspkg.CallRequest{
+			ToolID:          toolspkg.ToolIDTerminalExec,
+			ApprovalGranted: true,
+			Input:           json.RawMessage(`{"command":"pwd"}`),
+		}
+		_, err := remote.terminalExec(t.Context(), target, req)
+		requireToolCode(t, err, toolspkg.ErrorCodeInvalidInput)
+		req.Input = json.RawMessage(
+			`{"workspace":"workspace-b","command":"pwd","credentials":[{"ref":"op://Agents/Demo/key","env":"KEY"}]}`,
+		)
+		_, err = remote.terminalExec(t.Context(), target, req)
+		requireToolCode(t, err, "credential_remote_unsupported")
+		req.Input = json.RawMessage(`{"workspace":"workspace-b","command":"rm","args":["-rf","/"]}`)
+		_, err = remote.terminalExec(t.Context(), target, req)
+		requireToolCode(t, err, toolspkg.ErrorCodeDenied)
+		req.Input = json.RawMessage(`{"workspace":"workspace-b","command":"pwd"}`)
+		req.ApprovalLabel = terminalpkg.ApprovalOnSource
+		_, err = remote.terminalExec(t.Context(), target, req)
+		requireToolCode(t, err, toolspkg.ErrorCodeApprovalRequired)
+		caller.VerifiedAt = time.Unix(1, 0)
+		if _, err = remote.terminalExec(t.Context(), target, req); err != nil {
+			t.Fatal(err)
+		}
+		a := dest.execRequest.Actor
+		if dest.execCalls != 1 || dest.execRequest.Approval != terminalpkg.ApprovalOnSource ||
+			a.Kind != terminalpkg.ActorKindRemoteAgent ||
+			a.ID != caller.AgentName ||
+			a.SenderKey != caller.SenderKey() ||
+			a.SessionID != "" ||
+			a.Remote.ComputerID != caller.ComputerID ||
+			a.Remote.Title != caller.Title {
+			t.Fatalf("incorrect remote identity: %+v", a)
+		}
+		dest.handle = &terminalNativeHandleStub{
+			info: terminalpkg.Info{
+				ID:        "term-aaaaaaaaaaaa",
+				WS:        "workspace-b",
+				ProfileID: "profile-a",
+				State:     "running",
+				Owner:     &terminalpkg.Owner{OpenedBy: a.Kind, Remote: a.Remote},
+			},
+		}
+		for _, view := range []toolspkg.ResultView{toolspkg.ResultViewCompact, toolspkg.ResultViewFull} {
+			result, err := remote.terminalList(
+				t.Context(),
+				target,
+				toolspkg.CallRequest{
+					ToolID: toolspkg.ToolIDTerminalList,
+					View:   view,
+					Input:  json.RawMessage(`{"workspace":"workspace-b","scope":"project"}`),
+				},
+			)
+			if err != nil {
+				t.Fatal(err)
+			}
+			requireNativeStructuredContains(t, result, []byte(`"computer_name":"Studio"`))
+			if bytes.Contains(result.Structured, []byte(caller.DeviceID)) ||
+				bytes.Contains(result.Structured, []byte(a.SenderKey)) {
+				t.Fatal("terminal list disclosed internal identity")
+			}
+		}
+		caller.Kind, caller.ComputerID, caller.DisplayName = "device", "", "Phone"
+		if _, err := remote.terminalOpen(
+			t.Context(),
+			target,
+			toolspkg.CallRequest{
+				ToolID: toolspkg.ToolIDTerminalOpen,
+				Input:  json.RawMessage(`{"workspace":"workspace-b"}`),
+			},
+		); err != nil {
+			t.Fatal(err)
+		}
+		if got := dest.openRequest.Actor.Remote; got == nil ||
+			*got != (terminalpkg.RemoteOwner{ComputerName: "Phone"}) {
+			t.Fatalf("device identity = %+v", got)
+		}
+	})
 	t.Run("Should deny terminal lists without an active session even for project scope", func(t *testing.T) {
 		operator := toolspkg.Scope{WorkspaceID: scope.WorkspaceID, ProfileID: scope.ProfileID, Operator: true}
 		for _, input := range []string{`{}`, `{"scope":"session"}`, `{"scope":"project","state":"all"}`} {
@@ -349,7 +561,7 @@ func TestNativeTerminalBodiesShouldEnforceScopeAndUntrustedResults(
 					AgentName: candidateScope.AgentName,
 				}
 				_, _, _, contextErr := (&daemonNativeTools{deps: &deps}).nativeTerminalContext(
-					t.Context(), candidateScope, request,
+					t.Context(), candidateScope, request, nativeTerminalTarget{},
 				)
 				mapped := terminalToolError(request.ToolID, contextErr)
 				toolErr, ok := errors.AsType[*toolspkg.ToolError](mapped)
@@ -518,8 +730,8 @@ func TestNativeTerminalBodiesShouldEnforceScopeAndUntrustedResults(
 	approver := &terminalExecApproverStub{label: "approved_always"}
 	adapter.deps.TerminalExecApprover = approver
 	_, err = adapter.terminalExec(t.Context(), scope, normalizedRequest(toolspkg.CallRequest{
-		ToolID: toolspkg.ToolIDTerminalExec,
-		Input:  json.RawMessage(`{"command":"bun","args":["test"]}`),
+		ToolID: toolspkg.ToolIDTerminalExec, ApprovalGranted: true, ApprovalLabel: terminalpkg.ApprovalOnSource,
+		Input: json.RawMessage(`{"command":"bun","args":["test"]}`),
 	}))
 	if err != nil || manager.execCalls != 2 || manager.execRequest.Approval != "approved_always" ||
 		approver.calls != 1 {
@@ -888,6 +1100,7 @@ type nativeNotificationSessionManager struct {
 }
 
 type nativeOrchestrationSessionManager struct {
+	treeTarget string
 	apitest.StubSessionManager
 	requestStopFn  func(context.Context, string, session.StopCause, string) error
 	awaitStoppedFn func(context.Context, string) (session.StopOutcome, error)
@@ -895,6 +1108,10 @@ type nativeOrchestrationSessionManager struct {
 	spawnFn        func(context.Context, *session.SpawnOpts) (*session.Session, error)
 	spawnPromptFn  func(context.Context, session.SpawnPromptRequest) (session.SendPromptResult, error)
 	spawnWsFn      func(context.Context, string, string) (string, error)
+}
+
+func (m *nativeOrchestrationSessionManager) RequestStopDescendants(_ context.Context, workspace, id string) {
+	m.treeTarget = workspace + "/" + id
 }
 
 func (m *nativeOrchestrationSessionManager) ResolveSpawnWorkspace(
@@ -918,6 +1135,14 @@ type terminalNativeManagerStub struct {
 	execRequest terminalpkg.ExecRequest
 	openRequest terminalpkg.OpenRequest
 	execCalls   int
+}
+
+func (m *terminalNativeManagerStub) TerminalDestination(id terminalpkg.ID) (terminalpkg.Destination, bool) {
+	if m.handle == nil {
+		return terminalpkg.Destination{}, false
+	}
+	info := m.handle.Info()
+	return terminalpkg.Destination{WorkspaceID: info.WS, ProfileID: info.ProfileID}, info.ID == id
 }
 
 func (m *terminalNativeManagerStub) Open(
@@ -1498,6 +1723,82 @@ func TestDaemonNativeTools(t *testing.T) {
 			toolspkg.ErrToolBackendFailed,
 		) {
 			t.Fatalf("guard = %v", err)
+		}
+	})
+
+	t.Run("Should restrict credential status and cancellation to the active owner", func(t *testing.T) {
+		t.Parallel()
+		ctx := t.Context()
+		a := newTerminalApprovals(t, t.TempDir(), "workspace-a", &credentialProbe{root: t.TempDir()}, nil)
+		r := a.request(t, credential.Destination{Command: &credential.Command{Command: "true", Cwd: a.root}},
+			[]credential.FieldBinding{{Ref: probePasswordRef, Env: "PASSWORD"}})
+		sessions := nativeTestSessionManager(a.caller.WorkspaceID)
+		status := sessions.StatusFn
+		sessions.StatusFn = func(ctx context.Context, id string) (*session.Info, error) {
+			info, err := status(ctx, id)
+			if err == nil {
+				info.RuntimeGeneration = 1
+			}
+			return info, err
+		}
+		sessions.ActivePromptRunFn = func(_ context.Context, id string) (session.PromptRunIdentity, error) {
+			return session.PromptRunIdentity{
+				SessionID:   id,
+				RunID:       "run",
+				Generation:  1,
+				WorkspaceID: a.caller.WorkspaceID,
+				ProfileID:   a.caller.ProfileID,
+			}, nil
+		}
+		adapter := &daemonNativeTools{deps: &daemonNativeToolsDeps{Sessions: sessions, Credentials: a.engine}}
+		call := func(id toolspkg.ToolID, owner string, generation int64, input string) (toolspkg.ToolResult, error) {
+			scope := toolspkg.Scope{
+				ProfileID:   a.caller.ProfileID,
+				WorkspaceID: a.caller.WorkspaceID,
+				SessionID:   owner,
+				RunID:       "run",
+				Generation:  generation,
+			}
+			return adapter.credentialTool(
+				ctx,
+				scope,
+				toolspkg.CallRequest{
+					ToolID:     id,
+					SessionID:  owner,
+					RunID:      "run",
+					Generation: generation,
+					Input:      json.RawMessage(input),
+				},
+			)
+		}
+		input := fmt.Sprintf(`{"request_id":%q}`, r.RequestID)
+		for _, id := range []toolspkg.ToolID{toolspkg.ToolIDCredentialStatus, toolspkg.ToolIDCredentialCancel} {
+			if _, err := call(id, "session-b", 1, input); err == nil {
+				t.Fatal("another session accessed the request")
+			}
+			if _, err := call(id, a.caller.SessionID, 2, input); err == nil {
+				t.Fatal("stale run accessed the request")
+			}
+			if _, err := call(id, a.caller.SessionID, 1, `{"session_id":"session-b"}`); err == nil {
+				t.Fatal("accepted caller override")
+			}
+		}
+		for _, body := range []string{`{}`, input} {
+			result, err := call(toolspkg.ToolIDCredentialStatus, a.caller.SessionID, 1, body)
+			if err != nil {
+				t.Fatal(err)
+			}
+			requireNativeStructuredContains(t, result, []byte(r.RequestID))
+			requireNativeStructuredExcludes(t, result, []byte("terminal test"))
+			requireNativeStructuredExcludes(t, result, []byte("subject"))
+		}
+		result, err := call(toolspkg.ToolIDCredentialCancel, a.caller.SessionID, 1, input)
+		if err != nil {
+			t.Fatal(err)
+		}
+		requireNativeStructuredContains(t, result, []byte(credential.RequestCanceled))
+		if wakes, err := a.db.DueCredentialWakes(ctx); err != nil || len(wakes) != 0 {
+			t.Fatalf("agent cancellation scheduled a wake: %v", err)
 		}
 	})
 
@@ -2143,7 +2444,11 @@ func TestDaemonNativeTools(t *testing.T) {
 				`{"agent_name":"researcher","provider":"codex","model":"gpt-test","reasoning_effort":"high","speed":"fast","acp_options":[{"id":"context","value_id":"1m"},{"id":"thinking","bool_value":true}],"ttl_seconds":3600,"notify_creator":false}`,
 				`"session_id":"sess-child"`,
 			},
-			{toolspkg.ToolIDSessionStop, `{"session_id":"sess-target","wait":false}`, `"status":"stopping"`},
+			{
+				toolspkg.ToolIDSessionStop,
+				`{"session_id":"sess-target","wait":false,"include_children":true}`,
+				`"status":"stopping"`,
+			},
 			{toolspkg.ToolIDSessionStop, `{"session_id":"sess-target","wait":true}`, `"verified":true`},
 			{
 				toolspkg.ToolIDSessionApprove,
@@ -2168,6 +2473,9 @@ func TestDaemonNativeTools(t *testing.T) {
 			if !bytes.Contains(result.Structured, []byte(call.want)) {
 				t.Fatalf("Registry.Call(%s) result = %s, want %s", call.id, result.Structured, call.want)
 			}
+		}
+		if manager.treeTarget != workspaceID+"/"+targetID {
+			t.Fatalf("tree target=%q", manager.treeTarget)
 		}
 		if stopRequests != 2 || stopWaits != 1 {
 			t.Fatalf("stop acceptance/wait calls = %d/%d", stopRequests, stopWaits)
@@ -2619,6 +2927,56 @@ func TestDaemonNativeTools(t *testing.T) {
 		}
 	})
 
+	t.Run("Should enforce caller scope before a native batch preview or acknowledgement", func(t *testing.T) {
+		t.Parallel()
+		m := &nativeLaterSessionManager{StubSessionManager: *nativeTestSessionManager("ws-native")}
+		m.StatusFn = func(_ context.Context, id string) (*session.Info, error) {
+			return &session.Info{
+				ID:          id,
+				ProfileID:   store.DefaultProfileID,
+				WorkspaceID: "ws-native",
+				State:       session.StateActive,
+			}, nil
+		}
+		registry := newDaemonNativeRegistry(
+			t,
+			&daemonNativeToolsDeps{Sessions: m, Workspaces: nativeTestWorkspaceService(t)},
+			nativeApproveAllPolicyInputs(),
+		)
+		scope := toolspkg.Scope{WorkspaceID: "ws-native", SessionID: "sess-other", AgentName: "coder"}
+		call := func(input string) (toolspkg.ToolResult, error) {
+			return registry.Call(
+				t.Context(),
+				scope,
+				toolspkg.CallRequest{ToolID: toolspkg.ToolIDSessionMarkSeenBatch, Input: json.RawMessage(input)},
+			)
+		}
+		_, err := call(`{"all_workspaces":true,"dry_run":true}`)
+		requireToolReason(t, err, toolspkg.ErrToolDenied, toolspkg.ReasonWorkspaceAccessDenied)
+		if m.targetReads != 0 {
+			t.Fatal("read targets before authorization")
+		}
+		// The dispatcher binds the caller's workspace. It must not conflict with chosen sessions.
+		if _, err := call(`{"session_ids":["sess-parent"],"dry_run":true}`); err != nil {
+			t.Fatal(err)
+		}
+		for _, preview := range []bool{true, false} {
+			result, err := call(
+				fmt.Sprintf(`{"workspace":"ws-native","dry_run":%t,"acknowledge_blockers":true}`, preview),
+			)
+			if err != nil {
+				t.Fatal(err)
+			}
+			var report contract.SessionMarkSeenBatchResponse
+			if err := json.Unmarshal(
+				result.Structured,
+				&report,
+			); err != nil || report.DryRun != preview || report.Acknowledged != 1 || report.Marked != 1 ||
+				(len(m.seen) == 0) != preview {
+				t.Fatalf("batch report %+v, writes %v, error %v", report, m.seen, err)
+			}
+		}
+	})
 	t.Run("Should mark Needs you as seen and keep the refusal code agents branch on", func(t *testing.T) {
 		t.Parallel()
 
@@ -5602,12 +5960,17 @@ func TestDaemonNativeTools(t *testing.T) {
 
 		binder := newNativeWorkspaceInputBinder(nil, nil, nil, nil)
 		descriptor.ID = toolspkg.ToolIDWorkspaceDescribe
-		_, err = binder.BindCallInput(
-			t.Context(),
-			toolspkg.Scope{},
-			descriptor,
-			json.RawMessage(`{"scope":"global"}`),
-		)
+		// Binding keeps an aggregate selector. The access policy decides it before the handler runs.
+		authorize := func(scope toolspkg.Scope, input json.RawMessage) error {
+			bound, err := binder.BindCallInput(t.Context(), scope, descriptor, input)
+			if err != nil {
+				return err
+			}
+			return binder.AuthorizeCallInput(t.Context(), scope, descriptor, toolspkg.CallRequest{
+				ToolID: descriptor.ID, SessionID: scope.SessionID, Input: bound,
+			})
+		}
+		err = authorize(toolspkg.Scope{}, json.RawMessage(`{"scope":"global"}`))
 		requireToolReason(t, err, toolspkg.ErrToolDenied, toolspkg.ReasonWorkspaceAccessDenied)
 
 		for _, test := range []struct {
@@ -5626,10 +5989,8 @@ func TestDaemonNativeTools(t *testing.T) {
 		} {
 			t.Run(test.name, func(t *testing.T) {
 				t.Parallel()
-				_, err := binder.BindCallInput(
-					t.Context(),
+				err := authorize(
 					toolspkg.Scope{SessionID: "sess-1", WorkspaceID: "ws-1", AgentName: "coder"},
-					descriptor,
 					test.input,
 				)
 				requireToolReason(t, err, toolspkg.ErrToolDenied, toolspkg.ReasonWorkspaceAccessDenied)
@@ -10406,10 +10767,9 @@ func TestNativeComputerForwardingContainment(t *testing.T) {
 		}
 		remote := computerResultFixture{body: io.MultiReader(bytes.NewReader(body),
 			strings.NewReader(strings.Repeat(" ", int(2*compozyconfig.MaxToolsMaxResultBytes))))}
-		forwarder := nativeComputerForwarder{computers: remote}
-		_, err = forwarder.CallComputer(
+		forwarder := nativeComputerCall{link: remote}
+		_, err = forwarder.Send(
 			t.Context(),
-			"cmp_fixture",
 			toolspkg.CallRequest{ToolID: id, Input: json.RawMessage("{}")},
 		)
 		if _, tooLarge := errors.AsType[*http.MaxBytesError](err); !tooLarge {
@@ -10422,46 +10782,388 @@ func TestNativeComputerForwardingContainment(t *testing.T) {
 		t.Parallel()
 		info := &session.Info{
 			ID: "caller", State: session.StateActive, Lineage: &store.SessionLineage{
-				PermissionPolicy: store.SessionPermissionPolicy{WorkspacePaths: []string{t.TempDir()}},
+				PermissionPolicy: store.FreezePermissionPolicy(store.SessionPermissionPolicy{
+					WorkspacePathsMode: store.PermissionInherit, WorkspacePaths: []string{t.TempDir()},
+				}),
 			},
 		}
+		info.ProfileID, info.EffectivePermissions = "profile", "approve-all"
 		policy := &recordingNativeWorkspaceAccessPolicy{decision: workspaceaccess.Decision{Allowed: true}}
-		forwarder := nativeComputerForwarder{
-			sessions: &apitest.StubSessionManager{StatusFn: func(context.Context, string) (*session.Info, error) {
-				return info, nil
-			}},
-			access: policy,
+		call := newComputerCallFixture(info, &agentLinkFixture{current: true})
+		call.source.binder.workspaceAccess = policy
+		req := toolspkg.CallRequest{
+			ToolID:          call.descriptor.ID,
+			ForwardComputer: "cmp_fixture",
+			Input:           json.RawMessage("{}"),
 		}
-		scope := toolspkg.Scope{SessionID: info.ID}
-		descriptor := toolspkg.Descriptor{ID: toolspkg.ToolIDSessionList, ReadOnly: true}
-		if !forwarder.sourceMayForward(t.Context(), scope, descriptor) {
-			t.Fatal("the root's child delegation budget restricted its own forwarding")
+		check := func() error {
+			caller, _, err := call.identity(t.Context())
+			if err != nil {
+				return err
+			}
+			call.caller = caller
+			return call.Authorize(t.Context(), req)
+		}
+		if err := check(); err != nil {
+			t.Fatal(err)
 		}
 		info.Lineage.ParentSessionID = "parent"
-		_, err := forwarder.ResolveComputer(t.Context(), scope, descriptor, toolspkg.CallRequest{
-			ToolID: descriptor.ID, ForwardComputer: "devbox",
-		})
+		info.InstanceID = "instance"
+		if err := check(); err != nil {
+			t.Fatal(err)
+		}
+		confined := info.Lineage.PermissionPolicy.Thaw()
+		confined.WorkspacePathsMode = store.PermissionList
+		info.Lineage.PermissionPolicy = store.FreezePermissionPolicy(confined)
+		err := check()
 		failure, ok := errors.AsType[*toolspkg.ToolError](err)
 		if !ok || failure.HTTPStatus != http.StatusForbidden || failure.Code != "tool_forward_denied" ||
-			policy.calls != 1 {
-			t.Fatalf("workspace-confined computer call = %v, workspace policy calls = %d", err, policy.calls)
+			policy.calls != 2 ||
+			policy.last.Target.Kind != workspaceaccess.TargetComputer ||
+			policy.last.Target.ComputerID != "cmp_fixture" {
+			t.Fatalf("confined call=%v policy=%+v", err, policy)
 		}
 	})
 }
 
 type computerResultFixture struct {
-	core.ComputersService
+	computers.Link
 	body io.Reader
 }
 
-var _ core.ComputersService = computerResultFixture{}
-
-func (f computerResultFixture) RoundTrip(
-	context.Context,
-	remoteproto.ComputerID,
-	*http.Request,
-) (*http.Response, error) {
+func (f computerResultFixture) RoundTrip(*http.Request, computers.WaitClass) (*http.Response, error) {
 	return &http.Response{StatusCode: http.StatusOK, Body: io.NopCloser(f.body)}, nil
+}
+
+type agentLinkFixture struct {
+	current  bool
+	requests []remotehost.CallerRequest
+	waits    []computers.WaitClass
+}
+
+func (f *agentLinkFixture) ID() remoteproto.ComputerID   { return "cmp_fixture" }
+func (f *agentLinkFixture) Current(context.Context) bool { return f.current }
+func (f *agentLinkFixture) Reach(context.Context) (remoteproto.AgentReach, error) {
+	return remoteproto.AgentReach{Nonce: "first", Protocol: remoteproto.AgentReachProtocol}, nil
+}
+func (f *agentLinkFixture) RefreshReach(context.Context) (remoteproto.AgentReach, error) {
+	return remoteproto.AgentReach{Nonce: "second", Protocol: remoteproto.AgentReachProtocol}, nil
+}
+
+func (f *agentLinkFixture) AgentCallKind(context.Context) (remotehost.CallerKind, error) {
+	return remotehost.CallerComputer, nil
+}
+
+func (f *agentLinkFixture) SignAgentCall(
+	_ context.Context,
+	_ remoteproto.ComputerID,
+	req remotehost.CallerRequest,
+) (string, error) {
+	f.requests = append(f.requests, req)
+	return "signed", nil
+}
+func (f *agentLinkFixture) RoundTrip(r *http.Request, wait computers.WaitClass) (*http.Response, error) {
+	f.waits = append(f.waits, wait)
+	var body map[string]json.RawMessage
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+		return nil, err
+	}
+	signed := f.requests[len(f.requests)-1]
+	if !bytes.Equal(body["remote_caller"], signed.RemoteCaller) || !bytes.Equal(body["input"], signed.Input) ||
+		string(body["computer_proof"]) != `"signed"` {
+		return nil, errors.New("request differs from the signed bytes")
+	}
+	return &http.Response{
+		StatusCode: http.StatusConflict,
+		Body:       io.NopCloser(strings.NewReader(`{"code":"remote_caller_stale","error":"stale"}`)),
+	}, nil
+}
+
+func newComputerCallFixture(info *session.Info, link *agentLinkFixture) *nativeComputerCall {
+	sessions := &apitest.StubSessionManager{
+		StatusFn: func(context.Context, string) (*session.Info, error) { return info, nil },
+		ActivePromptRunFn: func(context.Context, string) (session.PromptRunIdentity, error) {
+			return session.PromptRunIdentity{
+				SessionID:   info.ID,
+				ProfileID:   info.ProfileID,
+				WorkspaceID: info.WorkspaceID,
+				RunID:       "run",
+				Generation:  1,
+			}, nil
+		},
+	}
+	source := &nativeComputerForwarder{
+		sessions: sessions,
+		signer:   link,
+		binder:   newNativeWorkspaceInputBinder(nil, sessions, nil, nil),
+		callers: &instanceAdmissionInputs{
+			caller: agentinstance.Caller{
+				SessionID:        info.ID,
+				PermissionPolicy: store.SessionPermissionPolicy{WorkspacePathsMode: store.PermissionInherit},
+			},
+		},
+	}
+	return &nativeComputerCall{
+		source:     source,
+		scope:      toolspkg.Scope{SessionID: info.ID, ProfileID: info.ProfileID, WorkspaceID: info.WorkspaceID},
+		descriptor: toolspkg.Descriptor{ID: toolspkg.ToolIDSessionWait, ReadOnly: true},
+		link:       link,
+		reach:      remoteproto.AgentReach{Nonce: "first", Protocol: remoteproto.AgentReachProtocol},
+	}
+}
+
+func TestRemoteAgentApprovalLimits(t *testing.T) {
+	t.Parallel()
+	scope := toolspkg.Scope{Operator: true, RemoteCaller: &toolspkg.RemoteCaller{
+		DeviceID: "device", SessionID: "sender", Ceiling: toolspkg.CallerCeiling{Approvals: "once"},
+	}}
+	t.Run("Should refuse an irreversible command before a target hook [UT-009]", func(t *testing.T) {
+		binder := newNativeWorkspaceInputBinder(nil, nil, nil, nil)
+		_, err := binder.BindCallInput(t.Context(), scope, terminalToolDescriptor(toolspkg.ToolIDTerminalExec),
+			json.RawMessage(`{"workspace":"lab","command":"rm","args":["-rf","/"]}`))
+		if !errors.Is(err, toolspkg.ErrToolDenied) {
+			t.Fatalf("irreversible command error = %v", err)
+		}
+	})
+	t.Run("Should use the remote actor and limit a session answer to one call [UT-021]", func(t *testing.T) {
+		ctx := session.WithToolActor(t.Context(), scope)
+		got, err := session.AlwaysOnApprovalDecision(ctx, scope.SenderKey(), "allow-session", nil)
+		if err != nil || got != "allow-once" {
+			t.Fatalf("decision = %q, error = %v", got, err)
+		}
+	})
+}
+
+type oldTargetFixture struct {
+	core.ComputersService
+	link oldAgentLink
+}
+type oldAgentLink struct{ agentLinkFixture }
+
+func (f *oldTargetFixture) Link(context.Context, remoteproto.ComputerID) (computers.Link, error) {
+	return &f.link, nil
+}
+func (f *oldTargetFixture) Get(context.Context, remoteproto.ComputerID) (computers.View, error) {
+	return computers.View{ID: f.link.ID(), Name: "Studio"}, nil
+}
+func (f *oldAgentLink) Reach(context.Context) (remoteproto.AgentReach, error) {
+	return remoteproto.AgentReach{}, nil
+}
+
+type messageHopSource struct{ core.SessionManager }
+
+func (*messageHopSource) RemoteMessageHop(context.Context, string, *toolspkg.CallRequest) (int, bool, error) {
+	return 7, false, nil
+}
+
+// UT-008 checks the source boundary with the exact bytes that the link signs.
+func TestRemoteMessageSignature(t *testing.T) {
+	t.Parallel()
+	for _, id := range []toolspkg.ToolID{
+		toolspkg.ToolIDSessionPrompt, toolspkg.ToolIDSessionContinue, toolspkg.ToolIDSessionFork,
+		toolspkg.ToolIDSessionCreate, toolspkg.ToolIDSessionSpawn, toolspkg.ToolIDSessionSideOpen,
+		toolspkg.ToolIDSessionInputReplace, toolspkg.ToolIDSessionInputPromote,
+		toolspkg.ToolIDSessionApprove, toolspkg.ToolIDSessionClarifyAnswer,
+	} {
+		t.Run("Should sign the active hop for "+id.String(), func(t *testing.T) {
+			t.Parallel()
+			info := &session.Info{
+				ID:                   "source",
+				State:                session.StateActive,
+				ProfileID:            "profile",
+				AgentName:            "coder",
+				EffectivePermissions: "approve-all",
+			}
+			link := &agentLinkFixture{current: true}
+			call := newComputerCallFixture(info, link)
+			call.descriptor = toolspkg.Descriptor{ID: id}
+			call.source.sessions = &messageHopSource{call.source.sessions}
+			call.source.binder.workspaceAccess = &recordingNativeWorkspaceAccessPolicy{
+				decision: workspaceaccess.Decision{Allowed: true},
+			}
+			var err error
+			call.caller, call.owner, err = call.identity(t.Context())
+			if err != nil {
+				t.Fatal(err)
+			}
+			req := toolspkg.CallRequest{
+				ToolID:          id,
+				ForwardComputer: string(link.ID()),
+				Input:           json.RawMessage(`{"message":"forward"}`),
+			}
+			if err := call.Authorize(t.Context(), req); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := call.envelope(t.Context(), req); err != nil || len(link.requests) != 1 {
+				t.Fatalf("signatures = %d, %v", len(link.requests), err)
+			}
+			caller, err := remoteproto.ParseRemoteCaller(link.requests[0].RemoteCaller)
+			if err != nil || caller.Hop != 7 {
+				t.Fatalf("signed caller = %+v, %v", caller, err)
+			}
+		})
+	}
+}
+
+func TestAgentCallFences(t *testing.T) {
+	t.Parallel()
+	t.Run("Should name the computer that needs an update [UT-007]", func(t *testing.T) {
+		t.Parallel()
+		target := &oldTargetFixture{}
+		source := nativeComputerForwarder{computers: target}
+		_, err := source.PrepareComputer(
+			t.Context(),
+			toolspkg.Scope{SessionID: "sender"},
+			toolspkg.Descriptor{ID: toolspkg.ToolIDSessionPrompt},
+			toolspkg.CallRequest{ForwardComputer: string(target.link.ID())},
+		)
+		failure, ok := errors.AsType[*toolspkg.ToolError](err)
+		if !ok || failure.Code != "computer_update_required" || !strings.Contains(failure.PublicMessage, "Studio") ||
+			strings.Contains(failure.PublicMessage, string(target.link.ID())) {
+			t.Fatalf("update error = %v", err)
+		}
+	})
+	for _, tc := range []struct {
+		change, direct, ancestor, approval, want string
+		depth                                    int
+	}{
+		{change: "stop"}, {change: "level"}, {change: "link"}, {change: "turn"},
+		{change: "nonce", want: remoteproto.CallerApprovalsAny},
+		{change: "nonce for always-on main", direct: "main", want: remoteproto.CallerApprovalsNone, depth: 1},
+		{change: "nonce for always-on descendant", ancestor: "parent", want: remoteproto.CallerApprovalsNone, depth: 1},
+		{
+			change: "nonce with workspace approval", ancestor: "parent", approval: "workspace",
+			want: remoteproto.CallerApprovalsOnce, depth: 1,
+		},
+	} {
+		t.Run("Should fence a change in "+tc.change+" [UT-007]", func(t *testing.T) {
+			t.Parallel()
+			info := &session.Info{
+				ID: "source", State: session.StateActive, ProfileID: "profile", AgentName: "coder",
+				EffectivePermissions: "approve-all", InstanceID: tc.direct, EffectiveSessionApproval: tc.approval,
+			}
+			link := &agentLinkFixture{current: true}
+			call := newComputerCallFixture(info, link)
+			call.source.callers = &instanceAdmissionInputs{caller: agentinstance.Caller{
+				SessionID: info.ID, InstanceID: tc.ancestor, InstanceDepth: tc.depth,
+				PermissionPolicy: store.SessionPermissionPolicy{WorkspacePathsMode: store.PermissionInherit},
+			}}
+			var err error
+			call.caller, call.owner, err = call.identity(t.Context())
+			if err != nil {
+				t.Fatal(err)
+			}
+			if tc.want != "" {
+				requireNonceRetry(t, call, link, info, tc.want, tc.depth)
+				return
+			}
+			change := tc.change
+			switch change {
+			case "stop":
+				info.State = session.StateStopped
+			case "level":
+				info.EffectivePermissions = "approve-reads"
+			case "link":
+				link.current = false
+			case "turn":
+				call.owner.TurnID = "previous"
+			}
+			_, err = call.Recheck(t.Context())
+			failure, ok := errors.AsType[*toolspkg.ToolError](err)
+			if !ok || len(link.requests) != 0 ||
+				(change == "link" && (failure.Code != "computer_connection_changed" || !failure.Retryable)) {
+				t.Fatalf("requests=%d err=%v", len(link.requests), err)
+			}
+		})
+	}
+}
+
+func requireNonceRetry(
+	t *testing.T,
+	call *nativeComputerCall,
+	link *agentLinkFixture,
+	info *session.Info,
+	approvals string,
+	depth int,
+) {
+	t.Helper()
+	checked, checkErr := call.Recheck(t.Context())
+	if checkErr != nil || sourceComputerLink(checked) != link {
+		t.Fatalf("checked link = %v, error = %v", sourceComputerLink(checked), checkErr)
+	}
+	_, err := call.Send(
+		t.Context(),
+		toolspkg.CallRequest{ToolID: call.descriptor.ID, Input: json.RawMessage(`{"session_id":"other"}`)},
+	)
+	if err == nil || len(link.requests) != 2 ||
+		!slices.Equal(link.waits, []computers.WaitClass{computers.WaitLong, computers.WaitLong}) {
+		t.Fatalf("requests=%d waits=%v err=%v", len(link.requests), link.waits, err)
+	}
+	for i, nonce := range []string{"first", "second"} {
+		caller, err := remoteproto.ParseRemoteCaller(link.requests[i].RemoteCaller)
+		if err != nil || caller.Nonce != nonce || caller.SessionID != info.ID ||
+			caller.AgentName != info.AgentName ||
+			caller.Ceiling.Level != "approve-all" ||
+			caller.Ceiling.Approvals != approvals || caller.Ceiling.InstanceDepth != depth {
+			t.Fatalf("caller=%+v err=%v", caller, err)
+		}
+	}
+}
+
+func TestNativeAggregateReach(t *testing.T) {
+	t.Parallel()
+	for _, id := range []toolspkg.ToolID{toolspkg.ToolIDSessionCleanup, toolspkg.ToolIDSessionArchiveStopped, toolspkg.ToolIDWorkspaceFolderCreate} {
+		t.Run("Should enforce folder limits at Full access for "+id.String()+" [UT-023]", func(t *testing.T) {
+			t.Parallel()
+			policy := &store.SessionLineage{}
+			stub := apitest.StubSessionManager{StatusFn: func(_ context.Context, id string) (*session.Info, error) {
+				return &session.Info{
+					ID:                   id,
+					WorkspaceID:          "ws-1",
+					ProfileID:            store.DefaultProfileID,
+					State:                session.StateActive,
+					EffectivePermissions: "approve-all",
+					Lineage:              policy,
+				}, nil
+			}}
+			var sessions core.SessionManager
+			input := `{"all_workspaces":true}`
+			switch id {
+			case toolspkg.ToolIDSessionCleanup:
+				sessions = &nativeCleanupSessions{StubSessionManager: stub}
+			case toolspkg.ToolIDSessionArchiveStopped:
+				sessions = &nativeArchiveStoppedSessions{StubSessionManager: stub}
+				input = `{"all_workspaces":true,"dry_run":true}`
+			case toolspkg.ToolIDWorkspaceFolderCreate:
+				sessions = &nativeWorkspaceLayoutSessions{StubSessionManager: stub}
+				input = `{"name":"Team"}`
+			}
+			deps := &daemonNativeToolsDeps{
+				Sessions:        sessions,
+				WorkspaceAccess: testReachPolicy(t, sessions),
+				Workspaces:      nativeTestWorkspaceService(t),
+			}
+			registry := newDaemonNativeRegistry(t, deps, nativeApproveAllPolicyInputs())
+			scope := toolspkg.Scope{SessionID: "source", WorkspaceID: "ws-1", ProfileID: store.DefaultProfileID}
+			for _, mode := range []store.PermissionIntent{store.PermissionInherit, store.PermissionList} {
+				policy.PermissionPolicy = store.FreezePermissionPolicy(
+					store.SessionPermissionPolicy{WorkspacePathsMode: mode},
+				)
+				_, err := registry.Call(
+					t.Context(),
+					scope,
+					toolspkg.CallRequest{ToolID: id, Input: json.RawMessage(input)},
+				)
+				direct := (&daemonNativeTools{deps: deps}).requireAggregateAccess(t.Context(), id, scope)
+				if mode == store.PermissionList {
+					requireToolReason(t, err, toolspkg.ErrToolDenied, toolspkg.ReasonWorkspaceAccessDenied)
+					requireToolReason(t, direct, toolspkg.ErrToolDenied, toolspkg.ReasonWorkspaceAccessDenied)
+				} else if err != nil || direct != nil {
+					t.Fatalf("dispatch=%v direct=%v", err, direct)
+				}
+			}
+		})
+	}
 }
 
 type consentAwareNativeWorkspaceAccessPolicy struct {
@@ -10472,7 +11174,7 @@ func (p *consentAwareNativeWorkspaceAccessPolicy) Authorize(
 	ctx context.Context,
 	req workspaceaccess.Request,
 ) (workspaceaccess.Decision, error) {
-	if consent, ok := p.cache.ConsentFor(ctx, req.Actor.SessionID); ok {
+	if consent, ok := p.cache.ConsentFor(ctx, req.Actor.SessionID, req.Target.PlaceKey()); ok {
 		return workspaceaccess.Decision{
 			Allowed: consent == workspaceaccess.ConsentAllow,
 			Source:  workspaceaccess.SourceSessionConsent,
@@ -10557,8 +11259,46 @@ func openDaemonTestToolArtifactStore(t *testing.T) *toolspkg.FilesystemToolArtif
 	return store
 }
 
+func bootSavedCatalogDaemon(t *testing.T, home compozyconfig.HomePaths, cfg *compozyconfig.Config) (*Daemon, func()) {
+	t.Helper()
+	d := newTestDaemon(t, home, cfg)
+	d.newSessionManager = func(context.Context, SessionManagerDeps) (SessionManager, error) { return &fakeSessionManager{}, nil }
+	d.newObserver = func(context.Context, RuntimeDeps) (Observer, error) { return &fakeObserver{}, nil }
+	d.httpFactory = func(context.Context, RuntimeDeps) (Server, error) { return &fakeServer{name: "http"}, nil }
+	d.udsFactory = func(context.Context, RuntimeDeps) (Server, error) { return &fakeServer{name: "uds"}, nil }
+	if err := d.boot(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	closeDaemon := sync.OnceFunc(func() {
+		if err := d.Shutdown(context.Background()); err != nil {
+			t.Error(err)
+		}
+	})
+	t.Cleanup(closeDaemon)
+	return d, closeDaemon
+}
+
 func TestDaemonBootToolRegistry(t *testing.T) {
 	t.Parallel()
+	t.Run("Should discard an interrupted MCP cache and mark only a clean shutdown", func(t *testing.T) {
+		t.Parallel()
+		home := testHomePaths(t)
+		directory := filepath.Join(home.HomeDir, "cache", "mcp-catalogs")
+		stale := filepath.Join(directory, "stale.json")
+		writeDaemonFile(t, stale, "{}")
+		cfg := testConfig(t, home)
+		_, closeDaemon := bootSavedCatalogDaemon(t, home, &cfg)
+		marker := filepath.Join(directory, "clean")
+		for _, path := range []string{stale, marker} {
+			if _, err := os.Stat(path); !errors.Is(err, os.ErrNotExist) {
+				t.Fatalf("unexpected file at boot: %q, %v", path, err)
+			}
+		}
+		closeDaemon()
+		if data, err := os.ReadFile(marker); err != nil || len(data) != 0 {
+			t.Fatalf("shutdown marker: %v, size %d", err, len(data))
+		}
+	})
 
 	t.Run("Should retain the early artifact store through boot and both transport handlers", func(t *testing.T) {
 		t.Parallel()
@@ -10893,9 +11633,9 @@ func TestDaemonBootToolRegistry(t *testing.T) {
 		state.sessions = &fakeSessionManager{infos: []*session.Info{{
 			ID: "sess-approval", ProfileID: store.DefaultProfileID, WorkspaceID: workspace.ID,
 			State: session.StateActive,
-			Lineage: &store.SessionLineage{PermissionPolicy: store.SessionPermissionPolicy{
+			Lineage: &store.SessionLineage{PermissionPolicy: store.FreezePermissionPolicy(store.SessionPermissionPolicy{
 				ToolsMode: store.PermissionList, Tools: []string{toolspkg.ToolIDWorkspaceInfo.String()},
-			}},
+			})},
 		}}}
 		daemon := &Daemon{homePaths: homePaths}
 		cleanup := &bootCleanup{}
@@ -11088,11 +11828,19 @@ func TestDaemonNativeRuntimePolicyResolver(t *testing.T) {
 		}
 		ctx := resolver.PolicyReadContext(t.Context(), false)
 		info := &session.Info{ID: "pending", Type: session.SessionTypeSpawned,
-			Lineage: &store.SessionLineage{Kind: store.LineageKindSpawn,
-				PermissionPolicy: store.SessionPermissionPolicy{MCPServersMode: store.PermissionList}}}
+			Lineage: &store.SessionLineage{
+				Kind: store.LineageKindSpawn,
+				PermissionPolicy: store.FreezePermissionPolicy(
+					store.SessionPermissionPolicy{MCPServersMode: store.PermissionList},
+				),
+			}}
 		ctx = session.WithMCPAuthoritySession(ctx, info)
 		for _, name := range []string{"alpha", "beta", "alpha"} {
-			info.Lineage.PermissionPolicy.MCPServers = []string{name}
+			{
+				changedPolicy := info.Lineage.PermissionPolicy.Thaw()
+				changedPolicy.MCPServers = []string{name}
+				info.Lineage.PermissionPolicy = store.FreezePermissionPolicy(changedPolicy)
+			}
 			policy, err := resolver.EffectiveMCPAuthority(ctx, info.ID)
 			if err != nil || !slices.Equal(policy.MCPServers, []string{name}) {
 				t.Fatalf("candidate %s authority = %+v, %v", name, policy, err)
@@ -11112,10 +11860,10 @@ func TestDaemonNativeRuntimePolicyResolver(t *testing.T) {
 			ProfileID: store.DefaultProfileID,
 			Lineage: &store.SessionLineage{
 				Kind: store.LineageKindRoot,
-				PermissionPolicy: store.SessionPermissionPolicy{
+				PermissionPolicy: store.FreezePermissionPolicy(store.SessionPermissionPolicy{
 					ToolsMode:      store.PermissionInherit,
 					MCPServersMode: store.PermissionInherit,
-				},
+				}),
 			},
 		}
 		resolver, err := newNativeToolPolicyResolver(
@@ -11150,8 +11898,12 @@ func TestDaemonNativeRuntimePolicyResolver(t *testing.T) {
 		if got := provider.calls.Load(); got != 1 {
 			t.Fatalf("listings=%d, want one through dynamic authority", got)
 		}
-		info.Lineage.PermissionPolicy.ToolsMode = store.PermissionList
-		info.Lineage.PermissionPolicy.Tools = nil
+		{
+			changedPolicy := info.Lineage.PermissionPolicy.Thaw()
+			changedPolicy.ToolsMode = store.PermissionList
+			changedPolicy.Tools = nil
+			info.Lineage.PermissionPolicy = store.FreezePermissionPolicy(changedPolicy)
+		}
 		inputs, err := resolver.Resolve(ctx, scope)
 		if err != nil || len(inputs.Session.Tools) != 0 || !inputs.Session.Enforced {
 			t.Fatalf("live restricted policy=%+v, %v", inputs.Session, err)
@@ -11255,8 +12007,12 @@ func TestDaemonNativeRuntimePolicyResolver(t *testing.T) {
 				{Name: "sentry", Command: "test"},
 			}
 			info := &session.Info{
-				ID: "upgraded", Type: tc.typ,
-				Lineage: &store.SessionLineage{Kind: tc.kind, PermissionPolicy: tc.policy},
+				ID:   "upgraded",
+				Type: tc.typ,
+				Lineage: &store.SessionLineage{
+					Kind:             tc.kind,
+					PermissionPolicy: store.FreezePermissionPolicy(tc.policy),
+				},
 			}
 			resolver, err := newNativeToolPolicyResolver(nativeToolPolicyResolverDeps{
 				Config: &cfg, Sessions: &nativeToolPolicySessionStub{info: info},
@@ -11399,11 +12155,11 @@ func TestDaemonNativeRuntimePolicyResolver(t *testing.T) {
 				AgentName: "restricted",
 				Lineage: &store.SessionLineage{
 					Kind: store.LineageKindRoot,
-					PermissionPolicy: store.SessionPermissionPolicy{
+					PermissionPolicy: store.FreezePermissionPolicy(store.SessionPermissionPolicy{
 						ToolsMode:      mode,
 						MCPServersMode: store.PermissionInherit,
 						Tools:          []string{"compozy__session_list", "compozy__session_stop", "compozy__removed"},
-					},
+					}),
 				},
 			}
 			got, err := resolver.EffectiveMCPAuthority(session.WithMCPAuthoritySession(t.Context(), info), info.ID)
@@ -11432,11 +12188,11 @@ func TestDaemonNativeRuntimePolicyResolver(t *testing.T) {
 					Lineage: &store.SessionLineage{
 						Kind:            store.LineageKindSpawn,
 						ParentSessionID: "root",
-						PermissionPolicy: store.SessionPermissionPolicy{
+						PermissionPolicy: store.FreezePermissionPolicy(store.SessionPermissionPolicy{
 							ToolsMode:      store.PermissionInherit,
 							MCPServersMode: store.PermissionInherit,
 							Tools:          got.Tools,
-						},
+						}),
 					},
 				}
 				childAuthority, err := resolver.EffectiveMCPAuthority(
@@ -11491,7 +12247,9 @@ func TestDaemonNativeRuntimePolicyResolver(t *testing.T) {
 				Type:        session.SessionTypeUser,
 				WorkspaceID: workspace,
 				Lineage: &store.SessionLineage{
-					PermissionPolicy: store.SessionPermissionPolicy{MCPServersMode: store.PermissionInherit},
+					PermissionPolicy: store.FreezePermissionPolicy(
+						store.SessionPermissionPolicy{MCPServersMode: store.PermissionInherit},
+					),
 				},
 			}
 			got, err := resolver.EffectiveMCPAuthority(session.WithMCPAuthoritySession(ctx, info), info.ID)
@@ -11536,12 +12294,12 @@ func TestDaemonNativeRuntimePolicyResolver(t *testing.T) {
 					Kind:            tc.kind,
 					ParentSessionID: "unreadable-parent",
 					RootSessionID:   "deleted-root",
-					PermissionPolicy: store.SessionPermissionPolicy{
+					PermissionPolicy: store.FreezePermissionPolicy(store.SessionPermissionPolicy{
 						MCPServersMode:     tc.mode,
 						ToolsMode:          store.PermissionList,
 						MCPServers:         tc.stored,
 						AncestorMCPCeiling: tc.ancestor,
-					},
+					}),
 				},
 			}
 			before, err := json.Marshal(info.Lineage)
@@ -11622,8 +12380,12 @@ func TestDaemonNativeRuntimePolicyResolver(t *testing.T) {
 			return views, nil
 		}
 		ctx := session.WithMCPAuthoritySession(t.Context(), &session.Info{
-			ID: "child", Type: session.SessionTypeSpawned,
-			Lineage: &store.SessionLineage{Kind: store.LineageKindSpawn, PermissionPolicy: stored},
+			ID:   "child",
+			Type: session.SessionTypeSpawned,
+			Lineage: &store.SessionLineage{
+				Kind:             store.LineageKindSpawn,
+				PermissionPolicy: store.FreezePermissionPolicy(stored),
+			},
 		})
 		got, err := resolver.EffectiveMCPAuthority(ctx, "child")
 		if err != nil || !slices.Equal(got.Tools, []string{"compozy__session_list", "mcp__linear__read"}) {
@@ -11662,7 +12424,9 @@ func TestDaemonNativeRuntimePolicyResolver(t *testing.T) {
 			ProfileID: store.DefaultProfileID,
 			Type:      session.SessionTypeUser,
 			Lineage: &store.SessionLineage{
-				PermissionPolicy: store.SessionPermissionPolicy{MCPServersMode: store.PermissionInherit},
+				PermissionPolicy: store.FreezePermissionPolicy(
+					store.SessionPermissionPolicy{MCPServersMode: store.PermissionInherit},
+				),
 			},
 		})
 		got, err := resolver.EffectiveMCPAuthority(ctx, "user")
@@ -11708,7 +12472,7 @@ func TestDaemonNativeRuntimePolicyResolver(t *testing.T) {
 					Lineage: &store.SessionLineage{
 						Kind:             store.LineageKindSpawn,
 						ParentSessionID:  "deleted",
-						PermissionPolicy: tc.policy,
+						PermissionPolicy: store.FreezePermissionPolicy(tc.policy),
 					},
 				}
 				resolver, err := newNativeToolPolicyResolver(
@@ -11970,9 +12734,9 @@ func TestDaemonNativeRuntimePolicyResolver(t *testing.T) {
 			ParentSessionID: "parent-1",
 			RootSessionID:   "root-1",
 			SpawnDepth:      1,
-			PermissionPolicy: store.SessionPermissionPolicy{
+			PermissionPolicy: store.FreezePermissionPolicy(store.SessionPermissionPolicy{
 				Tools: []string{toolspkg.ToolIDToolInfo.String()},
-			},
+			}),
 		}
 		views, err = registry.SessionProjection(ctx, scope)
 		if err != nil {
@@ -12023,8 +12787,12 @@ func TestDaemonNativeRuntimePolicyResolver(t *testing.T) {
 				}
 				if tc.sessionType == session.SessionTypeSpawned {
 					info.Lineage = &store.SessionLineage{
-						ParentSessionID: "parent-1", RootSessionID: "root-1", SpawnDepth: 1,
-						PermissionPolicy: store.SessionPermissionPolicy{Tools: []string{"compozy__session_create"}},
+						ParentSessionID: "parent-1",
+						RootSessionID:   "root-1",
+						SpawnDepth:      1,
+						PermissionPolicy: store.FreezePermissionPolicy(
+							store.SessionPermissionPolicy{Tools: []string{"compozy__session_create"}},
+						),
 					}
 				}
 				resolver, err := newNativeToolPolicyResolver(nativeToolPolicyResolverDeps{
@@ -12393,11 +13161,11 @@ func TestDaemonNativeRuntimePolicyResolver(t *testing.T) {
 								ParentSessionID: "sess-root",
 								RootSessionID:   "sess-root",
 								SpawnDepth:      1,
-								PermissionPolicy: store.SessionPermissionPolicy{
+								PermissionPolicy: store.FreezePermissionPolicy(store.SessionPermissionPolicy{
 									Tools: []string{
 										toolspkg.ToolIDSessionDescribe.String(),
 									},
-								},
+								}),
 							},
 						}, nil
 					case "sess-foreign":
@@ -12591,12 +13359,12 @@ func TestDaemonNativeRuntimePolicyResolver(t *testing.T) {
 			ParentSessionID: "sess-root",
 			RootSessionID:   "sess-root",
 			SpawnDepth:      1,
-			PermissionPolicy: store.SessionPermissionPolicy{
+			PermissionPolicy: store.FreezePermissionPolicy(store.SessionPermissionPolicy{
 				Tools: []string{
 					toolspkg.ToolIDSessionStatus.String(),
 					"compozy__memory_show",
 				},
-			},
+			}),
 		}
 		childScope := toolspkg.Scope{SessionID: "sess-child"}
 		childViews, err := registry.SessionProjection(ctx, childScope)
@@ -12660,7 +13428,16 @@ func newDaemonNativeRegistryWithPolicyResolverAndWorkspaceAccess(
 	if err != nil {
 		t.Fatalf("builtin.ToolsetCatalog() error = %v", err)
 	}
-	workspaceBinder := newNativeWorkspaceInputBinder(deps.Workspaces, deps.Sessions, workspaceAccess, nil)
+	if workspaceAccess == nil {
+		workspaceAccess = deps.WorkspaceAccess
+	}
+	workspaceBinder := newNativeWorkspaceInputBinder(
+		deps.Workspaces,
+		deps.Sessions,
+		workspaceAccess,
+		deps.WorkspaceAccessPrompter,
+	)
+	workspaceBinder.profiles = deps.Profiles
 	registryOptions := []toolspkg.RegistryOption{
 		toolspkg.WithProviders(provider),
 		toolspkg.WithPolicyInputResolver(resolver, toolsets),
@@ -14432,10 +15209,10 @@ func TestNativeSubagentPermissionBoundary(t *testing.T) {
 					return &session.Info{
 						EffectivePermissions: "approve-reads",
 						Lineage: &store.SessionLineage{
-							PermissionPolicy: store.SessionPermissionPolicy{
+							PermissionPolicy: store.FreezePermissionPolicy(store.SessionPermissionPolicy{
 								Tools:  []string{"compozy__session_history"},
 								Skills: []string{"review"},
-							},
+							}),
 						},
 					}, nil
 				}},
@@ -15206,11 +15983,16 @@ func TestNativeWorkspaceLayoutTools(t *testing.T) {
 				workspaceID = ""
 			}
 			return &session.Info{
-				ID: id, WorkspaceID: workspaceID, ProfileID: store.DefaultProfileID, EffectiveWorkspaceAccess: access,
+				ID:                       id,
+				WorkspaceID:              workspaceID,
+				ProfileID:                store.DefaultProfileID,
+				State:                    session.StateActive,
+				EffectiveWorkspaceAccess: access,
+				EffectivePermissions:     "deny-all",
 			}, nil
 		}
 		registry := newDaemonNativeRegistry(t, &daemonNativeToolsDeps{
-			Sessions:   sessions,
+			Sessions: sessions, WorkspaceAccess: testReachPolicy(t, sessions),
 			Workspaces: workspaces,
 		}, nativeApproveAllPolicyInputs())
 		return sessions, registry
@@ -15374,11 +16156,11 @@ func TestNativeSessionCleanupTool(t *testing.T) {
 		sessions.StatusFn = func(_ context.Context, id string) (*session.Info, error) {
 			return &session.Info{
 				ID: id, ProfileID: store.DefaultProfileID, WorkspaceID: "ws-1", State: session.StateActive,
-				EffectiveWorkspaceAccess: access,
+				EffectiveWorkspaceAccess: access, EffectivePermissions: "deny-all",
 			}, nil
 		}
 		registry := newDaemonNativeRegistry(t, &daemonNativeToolsDeps{
-			Sessions:   sessions,
+			Sessions: sessions, WorkspaceAccess: testReachPolicy(t, sessions),
 			Workspaces: nativeTestWorkspaceService(t),
 		}, nativeApproveAllPolicyInputs())
 		return sessions, registry
@@ -15529,7 +16311,7 @@ func TestNativeSessionArchiveStoppedTool(t *testing.T) {
 		sessions.StatusFn = func(_ context.Context, id string) (*session.Info, error) {
 			return &session.Info{
 				ID: id, ProfileID: callerProfileID, WorkspaceID: "ws-1", State: session.StateActive,
-				EffectiveWorkspaceAccess: access,
+				EffectiveWorkspaceAccess: access, EffectivePermissions: "deny-all",
 			}, nil
 		}
 		workspaces := nativeTestWorkspaceService(t)
@@ -15543,7 +16325,7 @@ func TestNativeSessionArchiveStoppedTool(t *testing.T) {
 			return workspace, err
 		}
 		registry := newDaemonNativeRegistry(t, &daemonNativeToolsDeps{
-			Sessions:   sessions,
+			Sessions: sessions, WorkspaceAccess: testReachPolicy(t, sessions),
 			Workspaces: workspaces,
 		}, nativeApproveAllPolicyInputs())
 		return sessions, registry
@@ -15690,8 +16472,14 @@ func TestDaemonNativeSessionSpawnOrchestration(t *testing.T) {
 			ID: "sess-child", AgentName: opts.AgentName, WorkspaceID: workspaceID, WorktreeID: opts.IsolatedWorktreeID,
 			State: session.StateActive, Type: session.SessionTypeSpawned,
 			Lineage: &store.SessionLineage{
-				ParentSessionID: callerID, RootSessionID: callerID, SpawnDepth: 1, SpawnRole: "worker",
-				TTLExpiresAt: &ttl, PermissionPolicy: store.SessionPermissionPolicy{Tools: []string{"compozy__read"}},
+				ParentSessionID: callerID,
+				RootSessionID:   callerID,
+				SpawnDepth:      1,
+				SpawnRole:       "worker",
+				TTLExpiresAt:    &ttl,
+				PermissionPolicy: store.FreezePermissionPolicy(
+					store.SessionPermissionPolicy{Tools: []string{"compozy__read"}},
+				),
 			},
 		}
 	}
@@ -17129,6 +17917,7 @@ func (s *nativeProcessPolicyService) TerminateSessions(
 
 // nativeLaterSessionManager records Move to Later requests on top of the shared session stub.
 type nativeLaterSessionManager struct {
+	targetReads int
 	apitest.StubSessionManager
 	pins   []string
 	parked []session.LaterRequest
@@ -17150,6 +17939,35 @@ func (m *nativeLaterSessionManager) Unpin(ctx context.Context, workspace, id str
 	}
 	m.pins = append(m.pins, "unpin "+workspace+"/"+id)
 	return m.Status(ctx, id)
+}
+
+func (m *nativeLaterSessionManager) AttentionTargets(
+	_ context.Context,
+	profile, workspace, root string,
+	ids []string,
+) ([]store.AttentionTarget, error) {
+	m.targetReads++
+	wholeWorkspace := workspace == "ws-native" && len(ids) == 0
+	selected := workspace == "" && slices.Equal(ids, []string{"sess-parent"})
+	if profile != store.DefaultProfileID || root != "" || wholeWorkspace == selected {
+		return nil, errors.New("unexpected native batch scope")
+	}
+	return []store.AttentionTarget{{ID: "sess-parent", ProfileID: profile, WorkspaceID: "ws-native"}}, nil
+}
+
+func (m *nativeLaterSessionManager) MarkAttentionSeenWithOptions(
+	ctx context.Context,
+	id string,
+	opts session.AttentionSeenOptions,
+) (*session.Info, error) {
+	if opts.Result != nil {
+		opts.Result.Marked = true
+		opts.Result.Acknowledged = opts.AcknowledgeBlockers
+	}
+	if opts.DryRun {
+		return &session.Info{ID: id}, nil
+	}
+	return m.MarkAttentionSeen(ctx, id)
 }
 
 func (m *nativeLaterSessionManager) MarkAttentionSeen(_ context.Context, id string) (*session.Info, error) {
@@ -17660,7 +18478,7 @@ func TestNativeSessionMoveToProfile(t *testing.T) {
 	t.Run("Should deny the move without permission to write the target profile", func(t *testing.T) {
 		t.Parallel()
 		registry, _, calls := newRegistry(t, workspaceaccess.Decision{
-			Denial: workspaceaccess.DenialNeedsGrant,
+			Denial: workspaceaccess.DenialModeDenyAll,
 		}, func(session.MoveToProfileOpts) error { return nil })
 		_, err := registry.Call(t.Context(), agent, request("sess-source"))
 		if !errors.Is(err, toolspkg.ErrToolDenied) || len(*calls) != 0 {
@@ -18223,12 +19041,12 @@ func TestNativeSessionResultViews(t *testing.T) {
 						ParentSessionID: "sess-parent",
 						RootSessionID:   "sess-parent",
 						TTLExpiresAt:    &now,
-						PermissionPolicy: store.SessionPermissionPolicy{
+						PermissionPolicy: store.FreezePermissionPolicy(store.SessionPermissionPolicy{
 							Tools:          policy.Tools,
 							Skills:         policy.Skills,
 							MCPServers:     policy.MCPServers,
 							WorkspacePaths: policy.WorkspacePaths,
-						},
+						}),
 					},
 					StopReason: "failed",
 					StopDetail: "provider failed",
@@ -18477,6 +19295,78 @@ func TestToolHookDeniesExternalBackends(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestNativeToolHookRemoteCaller(t *testing.T) {
+	t.Parallel()
+	t.Run("Should report only the display name and kind for a device", func(t *testing.T) {
+		t.Parallel()
+		ref := nativeHookToolRef(&toolspkg.Descriptor{}, &toolspkg.CallRequest{}, &toolspkg.RemoteCaller{
+			Kind:        "device",
+			DisplayName: "Phone",
+			SessionID:   "private-session",
+			DeviceID:    "private-device",
+			AgentName:   "coder",
+		})
+		if ref.RemoteCaller == nil ||
+			*ref.RemoteCaller != (hookspkg.ToolRemoteCaller{Kind: "device", ComputerName: "Phone"}) {
+			t.Fatalf("device caller = %+v", ref.RemoteCaller)
+		}
+	})
+	t.Run("Should expose only the verified public origin to target hooks", func(t *testing.T) {
+		t.Parallel()
+		scope := toolspkg.Scope{Operator: true, RemoteCaller: &toolspkg.RemoteCaller{
+			Kind: "computer", ComputerID: "cmp_source", DeviceID: "private-device", DisplayName: "Laptop",
+			SessionID: "source", WorkspaceID: "ws", ProfileID: "profile", AgentName: "coder", Title: "Review",
+			ReplyRequestID: "private-request", Ceiling: toolspkg.CallerCeiling{Level: "approve-all"},
+		}}
+		want := map[string]string{
+			"kind": "computer", "computer_id": "cmp_source", "computer_name": "Laptop", "session_id": "source",
+			"workspace_id": "ws", "profile_id": "profile", "agent_name": "coder", "title": "Review",
+		}
+		var events []string
+		observe := func(event string, payload any) error {
+			events = append(events, event)
+			data, err := json.Marshal(payload)
+			if err != nil {
+				return err
+			}
+			var got struct {
+				Caller map[string]string `json:"remote_caller"`
+			}
+			if err := json.Unmarshal(data, &got); err != nil {
+				return err
+			}
+			if !reflect.DeepEqual(got.Caller, want) {
+				t.Errorf("%s origin = %s", event, data)
+			}
+			return nil
+		}
+		hooks := &fakeHookRuntime{
+			onToolPreCall:   func(_ context.Context, p hookspkg.ToolPreCallPayload) error { return observe("pre", p) },
+			onToolPostCall:  func(_ context.Context, p hookspkg.ToolPostCallPayload) error { return observe("post", p) },
+			onToolPostError: func(_ context.Context, p hookspkg.ToolPostErrorPayload) error { return observe("error", p) },
+		}
+		runner := nativeToolHookRunner{hooks: hooks, binder: &nativeWorkspaceInputBinder{}}
+		d := toolspkg.Descriptor{
+			ID:       toolspkg.ToolIDSessionMessages,
+			Backend:  toolspkg.BackendRef{Kind: toolspkg.BackendNativeGo},
+			ReadOnly: true,
+		}
+		req := toolspkg.CallRequest{ToolID: d.ID, Input: json.RawMessage(`{}`)}
+		if _, _, err := runner.PreCall(t.Context(), scope, d, req); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := runner.PostCall(t.Context(), scope, d, req, toolspkg.ToolResult{}); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := runner.PostError(t.Context(), scope, d, req, errors.New("failed")); err != nil {
+			t.Fatal(err)
+		}
+		if !slices.Equal(events, []string{"pre", "post", "error"}) {
+			t.Fatalf("events = %v", events)
+		}
+	})
 }
 
 func TestNativeToolHookResultViews(t *testing.T) {
@@ -18804,10 +19694,10 @@ func nativeRootToolLineage() *store.SessionLineage {
 	for _, descriptor := range builtintools.NativeDescriptors() {
 		ids = append(ids, descriptor.ID.String())
 	}
-	return &store.SessionLineage{PermissionPolicy: store.SessionPermissionPolicy{
+	return &store.SessionLineage{PermissionPolicy: store.FreezePermissionPolicy(store.SessionPermissionPolicy{
 		MCPServersMode: store.PermissionInherit, ToolsMode: store.PermissionInherit,
 		Tools: ids, MaterializedTools: true,
-	}}
+	})}
 }
 
 // nativePolicyCountingProvider models a dynamic listing behind the real authority resolver.
@@ -19048,7 +19938,7 @@ func TestDaemonHostedMCPAuthoritySharing(t *testing.T) {
 			}
 			info := &session.Info{ID: fmt.Sprintf("hosted-%d", i), Type: session.SessionTypeUser,
 				Lineage: &store.SessionLineage{Kind: store.LineageKindRoot,
-					PermissionPolicy: store.SessionPermissionPolicy{ToolsMode: mode}}}
+					PermissionPolicy: store.FreezePermissionPolicy(store.SessionPermissionPolicy{ToolsMode: mode})}}
 			var inputs toolspkg.PolicyInputs
 			if err := resolver.applyEffectiveSessionToolPolicy(ctx, &inputs, info); err != nil ||
 				!slices.Equal(inputs.Session.Tools, want) {
@@ -19617,5 +20507,1790 @@ func TestNativeSessionToolDisplayPages(t *testing.T) {
 	if err != nil || bytes.Contains(result.Structured, []byte("new.txt")) ||
 		!bytes.Contains(result.Structured, []byte("unknown")) {
 		t.Fatalf("orphan = %s, %v", result.Structured, err)
+	}
+}
+
+// IT-007 through IT-009 use the daemon's grant store and a synthetic field source.
+const (
+	probeEnv         = "probe_Fruit-892!"
+	probeInput       = "probe_City-615!"
+	probePrompt      = "synthetic-credential-fixture"
+	probePasswordRef = "op://Agents/Demo/password"
+)
+
+type credentialProbe struct {
+	root         string
+	base         credential.Source
+	acquisitions atomic.Int32
+}
+
+func (p *credentialProbe) Resolve(_ context.Context, id string) (workspacepkg.ResolvedWorkspace, error) {
+	return workspacepkg.ResolvedWorkspace{ID: id, WorkspaceID: id, RootDir: p.root}, nil
+}
+
+func (*credentialProbe) Check(context.Context) (credential.SourceInfo, error) {
+	return credential.SourceInfo{}, nil
+}
+func (*credentialProbe) Items(context.Context) ([]credential.Item, error) { return nil, nil }
+
+func (p *credentialProbe) Describe(ctx context.Context, ref credential.Ref) (credential.Field, error) {
+	if ref == probePasswordRef && p.base != nil {
+		return p.base.Describe(ctx, ref)
+	}
+	if ref != probePasswordRef && ref != "op://Agents/Demo/key" && ref != "op://Agents/Demo/code" {
+		return credential.Field{}, credential.ErrFieldNotFound
+	}
+	name := strings.TrimPrefix(string(ref), "op://Agents/Demo/")
+	return credential.Field{ID: credential.FieldID{VaultID: "agents", ItemID: "demo", FieldID: name},
+		Vault: "Agents", Item: "Demo", Label: name, Kind: "concealed"}, nil
+}
+
+func (p *credentialProbe) Read(ctx context.Context, id credential.FieldID) (credential.Secret, error) {
+	switch id.FieldID {
+	case "key":
+		return credential.NewSecret(probeEnv), nil
+	case "code":
+		return credential.NewSecret(probeInput), nil
+	case "password":
+		if p.base != nil {
+			return p.base.Read(ctx, id)
+		}
+		return credential.NewSecret(probePrompt), nil
+	}
+	return credential.Secret{}, credential.ErrFieldNotFound
+}
+
+type terminalApprovals struct {
+	actor       credential.Actor
+	authorityID string
+	root        string
+	engine      *credential.Engine
+	caller      credential.Caller
+	signer      jose.Signer
+	clock       atomic.Int64
+	db          *globaldb.GlobalDB
+	close       func()
+}
+
+func (a *terminalApprovals) now() time.Time { return time.Unix(a.clock.Load(), 0).UTC() }
+
+func newTerminalApprovals(
+	t *testing.T,
+	home, ws string,
+	p *credentialProbe,
+	m *terminalpkg.Service,
+) *terminalApprovals {
+	t.Helper()
+	return newDaemonApprovals(t, home, ws, p, &bootState{terminals: m}, nil)
+}
+
+func newDaemonApprovals(
+	t *testing.T, home, ws string, p *credentialProbe, state *bootState, host mobilePushTransport,
+) *terminalApprovals {
+	t.Helper()
+	ctx := t.Context()
+	paths, err := compozyconfig.ResolveHomePathsFrom(home)
+	if err != nil {
+		t.Fatal(err)
+	}
+	db, err := openDaemonTestGlobalDBAtPath(ctx, paths.DatabaseFile)
+	if err != nil {
+		t.Fatal(err)
+	}
+	a := &terminalApprovals{
+		root:   p.root,
+		actor:  credential.Actor{DeviceID: "phone", Kind: remoteproto.DeviceKindMobile},
+		db:     db,
+		caller: credential.Caller{SessionID: "session-a", ProfileID: store.DefaultProfileID, WorkspaceID: ws},
+	}
+	a.clock.Store(time.Now().Unix())
+	state.registry, state.logger = db, discardLogger()
+	if host != nil {
+		d := &Daemon{now: a.now}
+		state.runtimeWorkers.push = d.newMobilePush(state, host, compozyconfig.DefaultRemoteConfig().Push)
+	}
+	a.close = sync.OnceFunc(func() {
+		cleanup := testutil.Context(t)
+		if err := shutdownTerminalCredentials(cleanup, state.terminals, state.runtimeWorkers.credentials); err != nil {
+			t.Error(err)
+		}
+		if err := db.Close(cleanup); err != nil {
+			t.Error(err)
+		}
+	})
+	t.Cleanup(a.close)
+	stamp := store.FormatTimestamp(a.now())
+	if _, err := db.DB().
+		ExecContext(ctx, "INSERT INTO workspaces(id,root_dir,add_dirs,name,created_at,updated_at) VALUES(?,?,'[]','test',?,?)", ws, p.root, stamp, stamp); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.DB().
+		ExecContext(ctx, "INSERT INTO sessions(id,profile_id,agent_name,workspace_id,session_type,state,created_at,updated_at) VALUES(?,?,'agent-a',?,'user','active',?,?)", a.caller.SessionID, a.caller.ProfileID, ws, stamp, stamp); err != nil {
+		t.Fatal(err)
+	}
+	_, generation, err := db.CredentialSource(ctx, a.caller.ProfileID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = db.ChangeCredentialSource(ctx, globaldb.CredentialSourceChange{
+		ProfileID:   a.caller.ProfileID,
+		Generation:  generation,
+		AuthorityID: "authority",
+		Source: &globaldb.CredentialSource{
+			ProfileID:   a.caller.ProfileID,
+			SourceID:    "csr_fixture",
+			VaultsJSON:  "[]",
+			ConnectedAt: a.now(),
+			CheckedAt:   a.now(),
+		},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	a.registerPhone(t)
+	opts := credential.Options{Store: db, Clock: a.now,
+		Authorized: func(_ context.Context, id remoteproto.DeviceID) bool { return id == "phone" },
+		Acquire: func(_ context.Context, profile, revision string) (credential.Source, func(), error) {
+			p.acquisitions.Add(1)
+			if profile != a.caller.ProfileID || revision != "csr_fixture" {
+				return nil, nil, credential.ErrSourceChanged
+			}
+			return p, func() {}, nil
+		},
+	}
+	if err := startCredentialEngine(ctx, state, &bootCleanup{}, opts); err != nil {
+		t.Fatal(err)
+	}
+	a.engine = state.deps.Credentials
+	return a
+}
+
+func (a *terminalApprovals) registerPhone(t *testing.T) {
+	t.Helper()
+	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	der, err := x509.MarshalPKIXPublicKey(&key.PublicKey)
+	if err != nil {
+		t.Fatal(err)
+	}
+	options := new(jose.SignerOptions).WithType("compozy-credential-approval+jwt").WithHeader("kid", "key")
+	a.signer, err = jose.NewSigner(jose.SigningKey{Algorithm: jose.ES256, Key: key}, options)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := a.db.CredentialTransaction(t.Context(), a.now, func(tx credential.Transaction, at time.Time) error {
+		admission, err := tx.Admission()
+		if err != nil {
+			return err
+		}
+		a.authorityID = admission.AuthorityID
+		k := credential.Approver{
+			Key:        remoteproto.ApprovalKey{KeyID: "key", DeviceID: a.actor.DeviceID, PublicKey: der},
+			Name:       "Phone",
+			Kind:       remoteproto.DeviceKindMobile,
+			State:      credential.ApproverPending,
+			Generation: admission.Generation,
+			Subject:    []byte("{}"),
+			CreatedAt:  at,
+			ExpiresAt:  at.Add(time.Minute),
+		}
+		if err := tx.Register(k); err != nil {
+			return err
+		}
+		return tx.Activate(k, credential.ActorOperator, "")
+	}); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func (a *terminalApprovals) request(
+	t *testing.T,
+	dest credential.Destination,
+	fields []credential.FieldBinding,
+) credential.Request {
+	t.Helper()
+	r, err := a.engine.Request(
+		t.Context(),
+		a.caller,
+		credential.RequestInput{SessionID: a.caller.SessionID, Purpose: "terminal test", Fields: fields, Use: dest},
+	)
+	if err != nil || r.Status != credential.RequestPending || r.RequestID == "" {
+		t.Fatalf("request terminal approval: %v", err)
+	}
+	return r
+}
+
+func (a *terminalApprovals) approve(t *testing.T, r credential.Request, scope string) credential.Grant {
+	t.Helper()
+	var nonce [16]byte
+	rand.Read(nonce[:])
+	st := remoteproto.CredentialStatement{
+		Version:       1,
+		Purpose:       "request",
+		SubjectID:     r.RequestID,
+		SubjectDigest: r.SubjectDigest,
+		AuthorityID:   a.authorityID,
+		DeviceID:      a.actor.DeviceID,
+		KeyID:         "key",
+		Scope:         scope,
+		IssuedAt:      a.now().Unix(),
+		JTI:           base64.RawURLEncoding.EncodeToString(nonce[:]),
+	}
+	if scope == "session" {
+		st.Seconds = 3600
+	}
+	data, err := json.Marshal(st)
+	if err != nil {
+		t.Fatal(err)
+	}
+	signed, err := a.signer.Sign(data)
+	if err != nil {
+		t.Fatal(err)
+	}
+	token, err := signed.CompactSerialize()
+	if err != nil {
+		t.Fatal(err)
+	}
+	decision, err := a.engine.Approve(
+		t.Context(),
+		a.actor,
+		r.RequestID,
+		remoteproto.ApprovalProof{JWS: token},
+	)
+	if err != nil || decision.Grant == nil {
+		t.Fatalf("approve terminal use: %v", err)
+	}
+	return *decision.Grant
+}
+
+func (a *terminalApprovals) history(
+	t *testing.T,
+	grant credential.Grant,
+	state string,
+	count int,
+) []credential.UseRecord {
+	t.Helper()
+	if err := a.db.CredentialTransaction(t.Context(), a.now, func(tx credential.Transaction, _ time.Time) error {
+		stored, err := tx.Grant(grant.GrantID)
+		if err == nil && stored.State != state {
+			return fmt.Errorf("grant state = %s, want %s", stored.State, state)
+		}
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	rows, err := a.engine.History(
+		t.Context(),
+		credential.Filter{Session: a.caller.SessionID, Profile: a.caller.ProfileID, Limit: 50},
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	rows = slices.DeleteFunc(rows, func(r credential.UseRecord) bool { return r.GrantID != grant.GrantID })
+	if len(rows) != count {
+		t.Fatalf("use count = %d, want %d", len(rows), count)
+	}
+	return rows
+}
+
+func assertTerminalCredentialAbsent(t testing.TB, name string, b []byte) {
+	t.Helper()
+	if len(b) == 0 {
+		t.Fatalf("no evidence for %s", name)
+	}
+	for _, v := range []string{probeEnv, probeInput, probePrompt} {
+		raw := []byte(v)
+		for _, needle := range []string{v, hex.EncodeToString(raw), strings.ToUpper(hex.EncodeToString(raw)), base64.RawStdEncoding.EncodeToString(raw), base64.RawURLEncoding.EncodeToString(raw)} {
+			if bytes.Contains(b, []byte(needle)) {
+				t.Fatalf("credential in %s", name)
+			}
+		}
+	}
+}
+
+type credentialPushSessions struct {
+	*fakeSessionManager
+	events chan session.CatalogEvent
+}
+
+func (s *credentialPushSessions) SubscribeSessionCatalogEvents(
+	context.Context, session.CatalogScope,
+) (<-chan session.CatalogEvent, func(), error) {
+	return s.events, func() {}, nil
+}
+
+type credentialPushRelay struct {
+	sent chan remoteproto.PushRelayRequest
+}
+
+func (*credentialPushRelay) HasPushPhones() bool                        { return true }
+func (*credentialPushRelay) Identity() (remoteproto.ComputerID, string) { return "cmp_test", "Studio" }
+func (*credentialPushRelay) Recipients(context.Context, time.Time) ([]mobilepush.Recipient, error) {
+	return []mobilepush.Recipient{{DeviceID: "phone"}, {DeviceID: "other"}}, nil
+}
+func (*credentialPushRelay) Phones(context.Context) (map[remoteproto.DeviceID]string, error) {
+	return map[remoteproto.DeviceID]string{"phone": "First", "other": "Second"}, nil
+}
+func (*credentialPushRelay) Outcome(context.Context, string) (remoteproto.PushOutcome, error) {
+	return remoteproto.PushOutcome{}, nil
+}
+
+func (r *credentialPushRelay) Send(
+	ctx context.Context,
+	req remoteproto.PushRelayRequest,
+) (remoteproto.PushRelayResult, error) {
+	select {
+	case r.sent <- req:
+	case <-ctx.Done():
+		return remoteproto.PushRelayResult{}, ctx.Err()
+	}
+	// Hold the alert until a decision or worker shutdown cancels the relay call.
+	if req.Kind == remoteproto.PushKindNeedsYou {
+		<-ctx.Done()
+		return remoteproto.PushRelayResult{}, ctx.Err()
+	}
+	return remoteproto.PushRelayResult{}, nil
+}
+
+func (r *credentialPushRelay) receive(
+	t *testing.T,
+	id, kind string,
+	device remoteproto.DeviceID,
+) remoteproto.PushRelayRequest {
+	t.Helper()
+	select {
+	case got := <-r.sent:
+		if got.Kind != kind || got.RequestID != id || len(got.Envelopes) != 1 ||
+			got.Envelopes[0].DeviceID != device || (kind == remoteproto.PushKindResolved && !got.Silent) {
+			t.Fatalf("unexpected credential notification for %s", id)
+		}
+		return got
+	case <-time.After(5 * time.Second):
+		t.Fatalf("missing %s for %s", kind, id)
+		return remoteproto.PushRelayRequest{}
+	}
+}
+
+func startCredentialPushTest(t *testing.T, state *bootState) func() {
+	t.Helper()
+	if err := startMobilePush(t.Context(), state, &bootCleanup{}); err != nil {
+		t.Fatal(err)
+	}
+	worker := state.runtimeWorkers.pushWorker
+	stop := sync.OnceFunc(func() {
+		ctx, cancel := context.WithTimeout(context.WithoutCancel(t.Context()), shutdownWorkersBudget)
+		defer cancel()
+		if err := stopOwnedWorker(ctx, mobilePushWorkerLabel, worker); err != nil {
+			t.Error(err)
+		}
+	})
+	t.Cleanup(stop)
+	return stop
+}
+
+type reconnectingPushRelay struct {
+	credentialPushRelay
+	connected bool
+}
+
+func (r *reconnectingPushRelay) HasPushPhones() bool {
+	previous := r.connected
+	r.connected = true
+	return previous
+}
+
+func TestMobilePushCatalogChanges(t *testing.T) {
+	t.Parallel()
+	progress := func(id string) session.CatalogEvent {
+		return session.CatalogEvent{
+			Name: session.CatalogEventNameChanged, Kind: session.CatalogEventUpserted,
+			SessionID: id, TurnProgress: true,
+		}
+	}
+	t.Run("Should forward requests but skip turn progress", func(t *testing.T) {
+		t.Parallel()
+		catalog := &credentialPushSessions{events: make(chan session.CatalogEvent, 3)}
+		catalog.events <- progress("tool")
+		catalog.events <- progress("progress")
+		catalog.events <- session.CatalogEvent{
+			Name: session.CatalogEventNameChanged, Kind: session.CatalogEventUpserted, SessionID: "request",
+		}
+		close(catalog.events)
+		changes, err := mobilePushChanges(catalog, &credentialPushRelay{}, nil)(t.Context())
+		if err != nil {
+			t.Fatal(err)
+		}
+		var got []string
+		for id := range changes {
+			got = append(got, id)
+		}
+		if !slices.Equal(got, []string{"request"}) {
+			t.Fatalf("mobile push changes = %v, want only the request", got)
+		}
+	})
+	t.Run("Should close the stream for replay when a phone reconnects during progress", func(t *testing.T) {
+		t.Parallel()
+		synctest.Test(t, func(t *testing.T) {
+			catalog := &credentialPushSessions{events: make(chan session.CatalogEvent, 2)}
+			relay := &reconnectingPushRelay{}
+			changes, err := mobilePushChanges(catalog, relay, nil)(t.Context())
+			if err != nil {
+				t.Fatal(err)
+			}
+			catalog.events <- progress("disconnected")
+			synctest.Wait()
+			select {
+			case id, open := <-changes:
+				t.Fatalf("change = %q, open = %t, want an idle stream while disconnected", id, open)
+			default:
+			}
+			catalog.events <- progress("reconnected")
+			synctest.Wait()
+			select {
+			case id, open := <-changes:
+				if open {
+					t.Fatalf("unexpected change %q before replay", id)
+				}
+			default:
+				t.Fatal("the stream stayed open after the reconnect event")
+			}
+		})
+	})
+}
+
+// UT-011: the daemon couples committed requests to the phone worker and reads the keys again on replay.
+func TestDaemonCredentialPush(t *testing.T) {
+	t.Parallel()
+	setup := func(t *testing.T) (*terminalApprovals, *bootState, *credentialPushRelay, chan session.CatalogEvent) {
+		t.Helper()
+		events := make(chan session.CatalogEvent, 1)
+		state := &bootState{
+			sessions: &credentialPushSessions{fakeSessionManager: &fakeSessionManager{}, events: events},
+		}
+		relay := &credentialPushRelay{sent: make(chan remoteproto.PushRelayRequest, 4)}
+		a := newDaemonApprovals(t, t.TempDir(), "ws", &credentialProbe{root: t.TempDir()}, state, relay)
+		return a, state, relay, events
+	}
+	request := func(t *testing.T, a *terminalApprovals, arg string) credential.Request {
+		t.Helper()
+		dest := credential.Destination{
+			Command: &credential.Command{Command: "/bin/true", Cwd: a.root, Args: []string{arg}},
+		}
+		return a.request(t, dest, []credential.FieldBinding{{Ref: probePasswordRef, Env: "KEY"}})
+	}
+	t.Run(
+		"Should cancel an in-flight push on approval and withdraw a cascaded session on deletion",
+		func(t *testing.T) {
+			t.Parallel()
+			a, state, relay, events := setup(t)
+			startCredentialPushTest(t, state)
+			first := request(t, a, "first")
+			relay.receive(t, first.RequestID, remoteproto.PushKindNeedsYou, "phone")
+			a.approve(t, first, credential.ScopeOnce)
+			relay.receive(t, first.RequestID, remoteproto.PushKindResolved, "phone")
+			second := request(t, a, "second")
+			relay.receive(t, second.RequestID, remoteproto.PushKindNeedsYou, "phone")
+			if err := a.db.CredentialTransaction(
+				t.Context(),
+				a.now,
+				func(tx credential.Transaction, _ time.Time) error {
+					return tx.RemoveKey("key")
+				},
+			); err != nil {
+				t.Fatal(err)
+			}
+			if err := a.db.DeleteSession(t.Context(), second.SessionID); err != nil {
+				t.Fatal(err)
+			}
+			events <- session.CatalogEvent{
+				Name: session.CatalogEventNameChanged, Kind: session.CatalogEventDeleted, SessionID: second.SessionID,
+			}
+			relay.receive(t, second.RequestID, remoteproto.PushKindResolved, "phone")
+		},
+	)
+	t.Run("Should replay a due reminder with the same identity to the current phone after restart", func(t *testing.T) {
+		t.Parallel()
+		a, state, relay, _ := setup(t)
+		r := request(t, a, "reminder")
+		a.clock.Add(int64(30 * time.Minute / time.Second))
+		stop := startCredentialPushTest(t, state)
+		first := relay.receive(t, r.RequestID, remoteproto.PushKindNeedsYou, "phone")
+		stop()
+		if err := a.db.CredentialTransaction(t.Context(), a.now, func(tx credential.Transaction, at time.Time) error {
+			key, err := tx.Key("key")
+			if err != nil {
+				return err
+			}
+			key.Key = remoteproto.ApprovalKey{KeyID: "other-key", DeviceID: "other", PublicKey: []byte("synthetic")}
+			key.CreatedAt, key.ExpiresAt = at, at.Add(time.Minute)
+			if err := tx.Register(key); err != nil {
+				return err
+			}
+			if err := tx.Activate(key, "key", "activation"); err != nil {
+				return err
+			}
+			return tx.RemoveKey("key")
+		}); err != nil {
+			t.Fatal(err)
+		}
+		d := &Daemon{now: a.now}
+		state.runtimeWorkers.push = d.newMobilePush(state, relay, compozyconfig.DefaultRemoteConfig().Push)
+		startCredentialPushTest(t, state)
+		replay := relay.receive(t, r.RequestID, remoteproto.PushKindNeedsYou, "other")
+		if first.EventID != mobilepush.EventID("cmp_test", mobilepush.KindNeedsYou, r.RequestID+"#1") ||
+			replay.EventID != first.EventID || replay.Seq != first.Seq {
+			t.Fatal("restart changed the reminder identity or time")
+		}
+	})
+}
+
+func TestNativeTerminalCredentialDelivery(t *testing.T) {
+	t.Parallel()
+	if runtime.GOOS == "windows" {
+		t.Skip("requires a POSIX shell and termios")
+	}
+	runTerminalCredentialProbe(t, nil)
+}
+
+func runTerminalCredentialProbe(t *testing.T, source credential.Source) string {
+	t.Helper()
+	ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
+	defer cancel()
+	home, root := t.TempDir(), t.TempDir()
+	identity, err := workspacepkg.EnsureIdentity(ctx, root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ws := identity.WorkspaceID
+	pool, err := workspacedb.NewPool(home, func(context.Context, string) (workspacedb.ResolvedRoot, error) {
+		return workspacedb.ResolvedRoot{RootDir: root, WorkspaceID: ws}, nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() {
+		if err := pool.Close(ctx); err != nil {
+			t.Error(err)
+		}
+	}()
+	logFile, err := os.CreateTemp(home, "terminal-log")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() {
+		if err := logFile.Close(); err != nil {
+			t.Error(err)
+		}
+	}()
+	logger := slog.New(slog.NewJSONHandler(logFile, nil))
+	journal, err := terminaljournal.New(ctx, terminaljournal.Options{Databases: pool, HomeDir: home, Logger: logger})
+	if err != nil {
+		t.Fatal(err)
+	}
+	p := &credentialProbe{root: root, base: source}
+	processes := toolruntime.NewMemoryStore()
+	m, err := terminalpkg.NewManager(
+		terminalpkg.WithJournal(journal),
+		terminalpkg.WithWorkspaceResolver(p),
+		terminalpkg.WithLogger(logger),
+		terminalpkg.WithProcessRegistry(toolruntime.NewRegistry(processes)),
+		terminalpkg.WithEnvironmentProvider(
+			func(context.Context, string, terminalpkg.Actor) (terminalpkg.LaunchEnvironment, error) {
+				return terminalpkg.LaunchEnvironment{Values: map[string]string{"KEY": "project-default"}}, nil
+			},
+		),
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	a := newTerminalApprovals(t, home, ws, p, m)
+	defer a.close()
+	prompt := make(chan struct{}, 2)
+	m.Observe(func(_ context.Context, e terminalpkg.Event) {
+		if e.Kind == terminalpkg.EventKindInputRequested && e.Detail != nil && e.Detail.Redacted {
+			prompt <- struct{}{}
+		}
+	})
+	hook := observeCredentialInputHook(t, m, logger)
+	if err := m.Start(ctx); err != nil {
+		t.Fatal(err)
+	}
+	scope := toolspkg.Scope{
+		WorkspaceID: ws,
+		ProfileID:   store.DefaultProfileID,
+		SessionID:   "session-a",
+		RunID:       "run-a",
+		Generation:  4,
+		AgentName:   "agent-a",
+	}
+	readScope := store.ReadScope{ProfileID: scope.ProfileID}
+	adapter := &daemonNativeTools{deps: &daemonNativeToolsDeps{
+		Terminals: func() terminalpkg.Manager { return m },
+		Sessions: &apitest.StubSessionManager{
+			StatusFn: func(_ context.Context, id string) (*session.Info, error) {
+				return &session.Info{ID: id, AgentName: scope.AgentName, RuntimeGeneration: scope.Generation}, nil
+			},
+			ActivePromptRunFn: func(_ context.Context, id string) (session.PromptRunIdentity, error) {
+				return session.PromptRunIdentity{
+					WorkspaceID: ws,
+					ProfileID:   scope.ProfileID,
+					SessionID:   id,
+					RunID:       scope.RunID,
+					Generation:  scope.Generation,
+				}, nil
+			},
+		},
+	}}
+	encode := func(value any) []byte {
+		b, err := json.Marshal(value)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return b
+	}
+	request := func(id toolspkg.ToolID, input any) toolspkg.CallRequest {
+		return toolspkg.CallRequest{
+			ToolID:          id,
+			SessionID:       scope.SessionID,
+			RunID:           scope.RunID,
+			AgentName:       scope.AgentName,
+			Generation:      scope.Generation,
+			Input:           encode(input),
+			ApprovalGranted: true,
+		}
+	}
+	bindings := []contract.CredentialBinding{
+		{Ref: "op://Agents/Demo/key", Env: "KEY"},
+		{Ref: "op://Agents/Demo/code", Stdin: true},
+	}
+	command := func(script string, visible bool, limit, yield int, fields []contract.CredentialBinding) toolspkg.CallRequest {
+		body := map[string]any{
+			"command": "/bin/sh",
+			"args":    []string{"-c", script},
+			"visible": visible,
+		}
+		if yield > 0 {
+			body["yield_ms"] = yield
+		}
+		if limit > 0 {
+			body["output"] = map[string]int{"max_bytes": limit}
+		}
+		if fields != nil {
+			body["credentials"] = fields
+		}
+		return request(toolspkg.ToolIDTerminalExec, body)
+	}
+	nullFields := request(
+		toolspkg.ToolIDTerminalExec,
+		map[string]any{"command": "touch", "args": []string{"started"}, "credentials": nil},
+	)
+	if _, err := adapter.terminalExec(ctx, scope, nullFields); err == nil {
+		t.Fatal("null credential list launched a command")
+	}
+	denied := command("touch started", false, 0, 0, bindings)
+	denied.ApprovalGranted = false
+	_, err = adapter.terminalExec(ctx, scope, denied)
+	if e, ok := errors.AsType[*toolspkg.ToolError](
+		err,
+	); !ok || e.Code != toolspkg.ErrorCodeApprovalRequired ||
+		p.acquisitions.Load() != 0 {
+		t.Fatal("lease before terminal permission")
+	}
+	denied.ApprovalGranted = true
+	if _, err := adapter.terminalExec(ctx, scope, denied); err == nil || p.acquisitions.Load() != 1 {
+		t.Fatal("ignored lease refusal")
+	}
+	bad := command(
+		"touch started",
+		false,
+		0,
+		0,
+		[]contract.CredentialBinding{{Env: "BROWSER", Ref: "op://Agents/Demo/key"}},
+	)
+	if _, err := adapter.terminalExec(ctx, scope, bad); err == nil || p.acquisitions.Load() != 1 {
+		t.Fatal("accepted BROWSER")
+	}
+	if _, err := os.Stat(filepath.Join(root, "started")); !errors.Is(err, os.ErrNotExist) {
+		t.Fatal("a refused command started")
+	}
+	run := func(req toolspkg.CallRequest) terminalpkg.ExecResult {
+		t.Helper()
+		result, err := adapter.terminalExec(ctx, scope, req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		assertTerminalCredentialAbsent(t, "native tool result", encode(result))
+		var out terminalpkg.ExecResult
+		if err := json.Unmarshal(result.Structured, &out); err != nil {
+			t.Fatal(err)
+		}
+		return out
+	}
+	before := p.acquisitions.Load()
+	plain := run(command("printf '%s' \"$KEY\"", false, 0, 0, nil))
+	if plain.Output != "project-default" || plain.ExitCode == nil || *plain.ExitCode != 0 ||
+		plain.StillRunning || plain.TerminalID != nil || p.acquisitions.Load() != before {
+		t.Fatal("plain execution changed its output or consulted the credential source")
+	}
+	script := "IFS= read -r value || exit 3; if IFS= read -r more; then exit 4; fi; printf '%s|%s\\n' \"$KEY\" \"$value\""
+	dest := credential.Destination{
+		Command: &credential.Command{Command: "/bin/sh", Args: []string{"-c", script}, Cwd: root},
+	}
+	fields := []credential.FieldBinding{
+		{Env: "KEY", Ref: credential.Ref(bindings[0].Ref)},
+		{Stdin: true, Ref: credential.Ref(bindings[1].Ref)},
+	}
+	sessionGrant := a.approve(t, a.request(t, dest, fields), "session")
+	out := run(command(script, false, 0, 0, bindings))
+	if out.ExitCode == nil || *out.ExitCode != 0 || !strings.Contains(out.Output, "[REDACTED]|[REDACTED]") {
+		t.Fatal("missing environment, line or EOF")
+	}
+	early := run(command("exit 7", false, 0, 0, bindings[1:]))
+	if early.ExitCode == nil || *early.ExitCode != 7 {
+		t.Fatal("stdin changed the exit status")
+	}
+	spill := run(command(script, false, 8, 0, bindings))
+	if spill.Spill == nil {
+		t.Fatal("missing output artifact")
+	}
+	read := func(name string, r io.ReadCloser) {
+		b, err := io.ReadAll(r)
+		if err := errors.Join(err, r.Close()); err != nil {
+			t.Fatal(err)
+		}
+		assertTerminalCredentialAbsent(t, name, b)
+		if !bytes.Contains(b, []byte("[REDACTED]")) {
+			t.Fatalf("missing mask in %s", name)
+		}
+	}
+	artifact, err := journal.Artifact(ctx, ws, readScope, spill.Spill.ArtifactID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	read("artifact", artifact)
+	human := terminalpkg.Actor{Kind: terminalpkg.ActorKindHuman, ID: "operator", ProfileID: scope.ProfileID}
+	get := func(out terminalpkg.ExecResult) terminalpkg.Handle {
+		if !out.StillRunning || out.TerminalID == nil {
+			t.Fatal("command did not yield")
+		}
+		h, err := m.Handle(ctx, ws, scope.ProfileID, *out.TerminalID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return h
+	}
+	release := func(h terminalpkg.Handle) {
+		if err := m.Release(ctx, ws, scope.ProfileID, h.Info().ID, human); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// The child starts before the grant receipt and the yield timer. Hold its output until Exec returns.
+	if err := exec.CommandContext(ctx, "mkfifo", filepath.Join(root, "after-yield")).Run(); err != nil {
+		t.Fatal(err)
+	}
+	late := get(run(command(": < after-yield && printf '%s\\n' \"$KEY\"", false, 0, 250, bindings[:1])))
+	unblock := exec.CommandContext(ctx, "/bin/sh", "-c", ": > after-yield")
+	unblock.Dir = root
+	if err := unblock.Run(); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := late.Wait(ctx, terminalpkg.WaitCondition{Until: "exit"}); err != nil {
+		t.Fatal(err)
+	}
+	tail, err := late.Screen(ctx, terminalpkg.ReadOptions{View: "tail"})
+	if err != nil || !strings.Contains(tail.Content, "[REDACTED]") {
+		t.Fatal("filter did not survive the yield")
+	}
+	assertTerminalCredentialAbsent(t, "late tail", encode(tail))
+	release(late)
+	idle := get(run(command("exec sleep 60", false, 0, 250, bindings[1:])))
+	release(idle)
+	for _, use := range a.history(t, sessionGrant, "active", 5) {
+		if use.Result != "delivered" || use.TerminalID == "" {
+			t.Fatal("missing session delivery")
+		}
+	}
+	h := get(
+		run(
+			command(
+				"stty -echo; printf 'Password: '; IFS= read -r input; stty echo; sleep 0.1; printf '\\n%s\\ncomplete\\n' \"$input\"; read -r end",
+				true,
+				0,
+				250,
+				nil,
+			),
+		),
+	)
+	select {
+	case <-prompt:
+	case <-ctx.Done():
+		t.Fatal("missing detected prompt")
+	}
+	attach := func() terminalpkg.Subscription {
+		sub, err := h.Attach(ctx, terminalpkg.AttachOptions{Actor: human})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return sub
+	}
+	inspect := func(name string, sub terminalpkg.Subscription) {
+		defer func() {
+			if err := sub.Close(); err != nil {
+				t.Error(err)
+			}
+		}()
+		var b bytes.Buffer
+		for !strings.Contains(b.String(), "complete") {
+			select {
+			case frame, ok := <-sub.Frames():
+				if !ok {
+					t.Fatal("early stream end")
+				}
+				b.Write(frame.Payload)
+			case <-ctx.Done():
+				t.Fatal("missing late output")
+			}
+		}
+		assertTerminalCredentialAbsent(t, name, b.Bytes())
+		if !strings.Contains(b.String(), "[REDACTED]") {
+			t.Fatalf("missing mask in %s", name)
+		}
+	}
+	live := attach()
+	rec, err := h.StartRecording(ctx, human)
+	if err != nil {
+		t.Fatal(err)
+	}
+	promptGrant := a.approve(
+		t,
+		a.request(
+			t,
+			credential.Destination{TerminalID: string(h.Info().ID)},
+			[]credential.FieldBinding{{Ref: probePasswordRef, Prompt: true}},
+		),
+		"once",
+	)
+	result, err := adapter.terminalWrite(
+		ctx,
+		scope,
+		request(
+			toolspkg.ToolIDTerminalWrite,
+			map[string]any{
+				"terminal_id": h.Info().ID,
+				"credential":  contract.CredentialRef{Ref: probePasswordRef},
+			},
+		),
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	assertTerminalCredentialAbsent(t, "write result", encode(result))
+	if use := a.history(t, promptGrant, "used", 1)[0]; use.Result != "delivered" ||
+		use.TerminalID != string(h.Info().ID) {
+		t.Fatal("wrong prompt receipt")
+	}
+	inspect("stream", live)
+	inspect("replay", attach())
+	var screen *terminalpkg.ReadResult
+	testutil.Eventually(t, "terminal emulator to render the response", 5*time.Second, func() bool {
+		screen, err = h.Screen(ctx, terminalpkg.ReadOptions{View: "screen"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		assertTerminalCredentialAbsent(t, "emulator", encode(screen))
+		if screen.Busy || !strings.Contains(screen.Content, "complete") {
+			return false
+		}
+		if !strings.Contains(screen.Content, "[REDACTED]") {
+			t.Fatal("missing emulator mask")
+		}
+		return true
+	})
+	if _, err := h.StopRecording(ctx, human); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case payload := <-hook:
+		assertTerminalCredentialAbsent(t, "input hook", payload)
+	case <-ctx.Done():
+		t.Fatal("missing input hook")
+	}
+	release(h)
+	_, recording, err := journal.Recording(ctx, ws, readScope, rec.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	read("recording after removal", recording)
+	page, err := journal.Query(ctx, ws, readScope, terminalpkg.Query{Limit: 20})
+	if err != nil || len(page.Entries) == 0 {
+		t.Fatalf("journal: %v", err)
+	}
+	assertTerminalCredentialAbsent(t, "journal", encode(page))
+	records, err := processes.ListProcessRecords(ctx, toolruntime.ProcessQuery{})
+	if err != nil || len(records) < 5 {
+		t.Fatalf("process records: %v", err)
+	}
+	assertTerminalCredentialAbsent(t, "process records", encode(records))
+	history, err := a.engine.History(
+		ctx,
+		credential.Filter{Profile: a.caller.ProfileID, Session: a.caller.SessionID, Limit: 50},
+	)
+	if err != nil || len(history) != 6 {
+		t.Fatalf("credential history after terminal removal: %v", err)
+	}
+	assertTerminalCredentialAbsent(t, "stored use history", encode(history))
+	a.close()
+	if err := pool.Close(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if err := filepath.WalkDir(home, func(path string, entry os.DirEntry, err error) error {
+		if err != nil || !entry.Type().IsRegular() {
+			return err
+		}
+		b, err := os.ReadFile(path)
+		if err == nil && len(b) > 0 {
+			assertTerminalCredentialAbsent(t, "retained "+entry.Name()+" after removal", b)
+		}
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	return out.Output + tail.Content + screen.Content
+}
+
+func observeCredentialInputHook(t *testing.T, m *terminalpkg.Service, logger *slog.Logger) <-chan []byte {
+	t.Helper()
+	seen := make(chan []byte, 4)
+	decl := hookspkg.HookDecl{
+		Name:          "terminal-credential-observer",
+		HookPlacement: &hookspkg.HookPlacement{ProfileID: store.DefaultProfileID},
+		Event:         hookspkg.HookTerminalInputProvided,
+		Mode:          hookspkg.HookModeAsync,
+		ExecutorKind:  hookspkg.HookExecutorNative,
+	}
+	hooks := hookspkg.NewHooks(
+		hookspkg.WithNativeDeclarations([]hookspkg.HookDecl{decl}),
+		hookspkg.WithExecutorResolver(func(hookspkg.HookDecl) (hookspkg.Executor, error) {
+			return hookspkg.NewNativeExecutor(
+				func(_ context.Context, _ hookspkg.RegisteredHook, payload []byte) ([]byte, error) {
+					seen <- bytes.Clone(payload)
+					return []byte("{}"), nil
+				},
+			), nil
+		}),
+	)
+	t.Cleanup(hooks.Close)
+	if err := hooks.Rebuild(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	attachTerminalHookBridge(m, hooks, logger)
+	return seen
+}
+
+// UT-006. A source session can have the same ID as a target session.
+func TestRemoteSessionAnswers(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct{ name, ceiling, decision, want string }{
+		{"deny both answers", "none", "allow-always", ""},
+		{"deny a missing ceiling", "", "allow-always", ""},
+		{"deny an unknown ceiling", "invalid", "allow-always", ""},
+		{"narrow persistent approval", "once", "allow-always", "allow-once"},
+		{"narrow persistent refusal", "once", "reject-always", "reject-once"},
+		{"keep one-time approval", "once", "allow-once", "allow-once"},
+		{"keep persistent approval", "any", "allow-always", "allow-always"},
+	} {
+		t.Run("Should "+tc.name, func(t *testing.T) {
+			t.Parallel()
+			scope := toolspkg.Scope{Operator: true, RemoteCaller: &toolspkg.RemoteCaller{
+				SessionID: "same", ComputerID: "a", Ceiling: toolspkg.CallerCeiling{Approvals: tc.ceiling},
+			}}
+			sessions := nativeTestSessionManager("ws")
+			approved, answered := false, false
+			const resolver = "agent_session:cmp:a/same"
+			sessions.ApproveFn = func(ctx context.Context, id string, req acp.ApproveRequest) (session.ApprovalResult, error) {
+				approved = true
+				if id != "same" || req.Decision != tc.want || req.ResolvedBy != resolver ||
+					session.ResolvedByFromContext(ctx, "") != resolver {
+					t.Fatalf("target=%q approval=%+v", id, req)
+				}
+				return session.ApprovalResult{Outcome: "applied", Decision: req.Decision}, nil
+			}
+			broker := nativeOrchestrationClarifyBroker{
+				answerFn: func(ctx context.Context, target toolspkg.Scope, _ string, _ toolspkg.ClarifyAnswerRequest) (toolspkg.ClarifyAnswerResult, error) {
+					answered = true
+					if target.HumanOperator() || target.SessionID != "same" ||
+						session.ResolvedByFromContext(ctx, "") != resolver {
+						t.Fatalf("answer scope=%+v", target)
+					}
+					return toolspkg.ClarifyAnswerResult{Outcome: "answered"}, nil
+				},
+			}
+			n := daemonNativeTools{
+				deps: &daemonNativeToolsDeps{
+					Sessions: sessions,
+					Clarify:  func() toolspkg.ClarifyBroker { return broker },
+				},
+			}
+			_, approveErr := n.sessionApprove(t.Context(), scope, toolspkg.CallRequest{
+				ToolID: toolspkg.ToolIDSessionApprove,
+				Input:  []byte(fmt.Sprintf(`{"session_id":"same","request_id":"p","decision":%q}`, tc.decision)),
+			})
+			_, answerErr := n.sessionClarifyAnswer(t.Context(), scope, toolspkg.CallRequest{
+				ToolID: toolspkg.ToolIDSessionClarifyAnswer,
+				Input:  []byte(`{"session_id":"same","request_id":"q","text":"answer"}`),
+			})
+			if tc.want == "" {
+				if approved || answered || !errors.Is(approveErr, session.ErrApprovalOutsideLineage) ||
+					!errors.Is(answerErr, session.ErrApprovalOutsideLineage) {
+					t.Fatalf(
+						"denied calls: approved=%v answered=%v errors=%v/%v",
+						approved,
+						answered,
+						approveErr,
+						answerErr,
+					)
+				}
+			} else if !approved || !answered || approveErr != nil || answerErr != nil {
+				t.Fatalf(
+					"allowed calls: approved=%v answered=%v errors=%v/%v",
+					approved,
+					answered,
+					approveErr,
+					answerErr,
+				)
+			}
+		})
+	}
+}
+
+func TestRemotePersonDecisions(t *testing.T) {
+	t.Parallel()
+	for _, person := range []bool{false, true} {
+		t.Run(fmt.Sprintf("Should reserve human decisions for a person (person=%t)", person), func(t *testing.T) {
+			t.Parallel()
+			scope := toolspkg.Scope{Operator: true, ProfileID: "profile"}
+			if !person {
+				scope.RemoteCaller = &toolspkg.RemoteCaller{
+					DeviceID:  "a",
+					SessionID: "source",
+					Ceiling:   toolspkg.CallerCeiling{Level: "approve-all"},
+				}
+			}
+			n := daemonNativeTools{deps: &daemonNativeToolsDeps{}}
+			ctx := t.Context()
+			if !person {
+				_, err := n.mcpAllow(ctx, scope, toolspkg.CallRequest{ToolID: toolspkg.ToolIDMCPAllow})
+				if !errors.Is(err, toolspkg.ErrToolDenied) {
+					t.Fatalf("remote MCP approval: %v", err)
+				}
+			}
+			if releaseToolOperator(ctx, scope) != person || nativeHumanOperator(scope) != person {
+				t.Fatal("incorrect grant or checkout authority")
+			}
+			for _, err := range []error{
+				checkNativeRecoveryAccess(ctx, scope, toolspkg.ToolIDSessionCheckpointsRecover),
+				requireOperatorTakeOver(scope, &session.Info{Type: session.SessionTypeSpawned}),
+				authorizeNativeSubagentChildMutation(scope, toolspkg.ToolIDSessionStop, &session.Info{Lineage: &store.SessionLineage{SpawnRole: store.SubagentSpawnRole}}),
+				n.authorizeGrantMutation(ctx, scope, toolspkg.ToolIDToolApprovalsSet),
+				n.authorizeGrantMutation(ctx, scope, toolspkg.ToolIDToolApprovalsRevoke),
+			} {
+				if (err == nil) != person {
+					t.Fatalf("unexpected authority decision: %v", err)
+				}
+			}
+			for _, input := range []agentCreateInput{
+				{WorkspaceAccess: workspaceaccess.Unrestricted},
+				{SessionApproval: "workspace"},
+				{PermissionRules: []contract.AgentPermissionRulePayload{}},
+			} {
+				if _, err := n.agentCreateRequest(toolspkg.ToolIDAgentCreate, scope, input); (err == nil) != person {
+					t.Fatalf("agent creation input=%+v err=%v", input, err)
+				}
+			}
+			actor, err := n.nativeInstanceActor(ctx, scope)
+			if err != nil || actor.Operator != person {
+				t.Fatalf("actor=%+v err=%v", actor, err)
+			}
+			api := &core.AgentInstanceAPI{}
+			n.deps.AgentInstances = func() *core.AgentInstanceAPI { return api }
+			if (n.seenInstances(scope) != nil) != person {
+				t.Fatal("incorrect authority to mark instances seen")
+			}
+			for _, action := range []string{"away", "mark_seen", nativeInstanceActionClearMain, nativeInstanceActionSkillAutoApprove} {
+				err = n.authorizeNativeInstanceAction(
+					ctx,
+					api,
+					scope,
+					actor,
+					agentinstance.Instance{ProfileID: "profile"},
+					nativeInstanceInput{Enabled: new(true)},
+					action,
+				)
+				if (err == nil) != person {
+					t.Fatalf("action=%s err=%v", action, err)
+				}
+			}
+			browserActor, err := n.browserActor(ctx, scope, toolspkg.CallRequest{})
+			if err != nil || browserActor.IsOperator != person || (browserActor.Kind == browser.ActorHuman) != person {
+				t.Fatalf("browser actor=%+v err=%v", browserActor, err)
+			}
+		})
+	}
+}
+
+func TestInstanceControlByAgent(t *testing.T) {
+	t.Parallel()
+	for _, remote := range []bool{false, true} {
+		t.Run(fmt.Sprintf("Should control ordinary instances at Full access (remote=%t)", remote), func(t *testing.T) {
+			t.Parallel()
+			sessions := nativeTestSessionManager("ws")
+			sessions.StatusFn = func(_ context.Context, id string) (*session.Info, error) {
+				if remote {
+					t.Fatalf("foreign actor lookup: %s", id)
+				}
+				return &session.Info{ID: id, EffectivePermissions: "approve-all"}, nil
+			}
+			n := daemonNativeTools{deps: &daemonNativeToolsDeps{Sessions: sessions}}
+			scope := toolspkg.Scope{SessionID: "source"}
+			if remote {
+				scope = toolspkg.Scope{
+					Operator: true,
+					RemoteCaller: &toolspkg.RemoteCaller{
+						DeviceID:  "a",
+						SessionID: "source",
+						Ceiling:   toolspkg.CallerCeiling{Level: "approve-all"},
+					},
+				}
+			}
+			actor, err := n.nativeInstanceActor(t.Context(), scope)
+			if err != nil || actor.Operator || !actor.InstanceControl ||
+				(actor.Kind == workspaceaccess.ActorRemoteAgent) != remote {
+				t.Fatalf("actor=%+v err=%v", actor, err)
+			}
+			authority := agentinstance.Authority{}
+			target := agentinstance.Instance{ID: "another", State: "paused", PauseReason: "agent"}
+			for _, verb := range []string{
+				"list", "reports", "occurrence", "pause", "resume", "unarchive", "archive", "ensure_main",
+				"check", "check_dry_run", "checks_on", "checks_off", "skill_auto_approve_off",
+			} {
+				if err := authority.Authorize(t.Context(), actor, target, verb); err != nil {
+					t.Fatalf("%s: %v", verb, err)
+				}
+			}
+			for _, reason := range []string{"manual", "fatigue", "daily_budget", "daily_budget_recovery", "unknown"} {
+				target.PauseReason = reason
+				for _, verb := range []string{"resume", "unarchive"} {
+					if err := authority.Authorize(
+						t.Context(),
+						actor,
+						target,
+						verb,
+					); !errors.Is(
+						err,
+						agentinstance.ErrForbidden,
+					) {
+						t.Fatalf("%s %s: %v", verb, reason, err)
+					}
+					if err := authority.Authorize(
+						t.Context(),
+						workspaceaccess.ActorRef{Kind: workspaceaccess.ActorHuman, Operator: true},
+						target,
+						verb,
+					); err != nil {
+						t.Fatalf("person %s %s: %v", verb, reason, err)
+					}
+				}
+			}
+		})
+	}
+	t.Run("Should require unrestricted access for a remote deny-all session", func(t *testing.T) {
+		t.Parallel()
+		n := daemonNativeTools{deps: &daemonNativeToolsDeps{}}
+		scope := toolspkg.Scope{Operator: true, RemoteCaller: &toolspkg.RemoteCaller{
+			SessionID: "source", DeviceID: "a", Ceiling: toolspkg.CallerCeiling{Level: "deny-all"},
+		}}
+		if _, err := n.nativeInstanceActor(t.Context(), scope); !errors.Is(err, agentinstance.ErrForbidden) {
+			t.Fatalf("missing grant: %v", err)
+		}
+		scope.RemoteCaller.Ceiling.WorkspaceAccess = workspaceaccess.Unrestricted
+		if actor, err := n.nativeInstanceActor(
+			t.Context(),
+			scope,
+		); err != nil || !actor.InstanceControl ||
+			actor.Operator {
+			t.Fatalf("granted actor=%+v err=%v", actor, err)
+		}
+	})
+	t.Run("Should limit remote creation by depth and the source ceiling", func(t *testing.T) {
+		t.Parallel()
+		list := []string{"shared", "source"}
+		scope := toolspkg.Scope{
+			Operator: true,
+			RemoteCaller: &toolspkg.RemoteCaller{
+				ComputerID: "a",
+				SessionID:  "source",
+				Ceiling:    toolspkg.CallerCeiling{Level: "approve-reads", Tools: &list},
+			},
+		}
+		n := daemonNativeTools{deps: &daemonNativeToolsDeps{}}
+		actor, err := n.nativeInstanceActor(t.Context(), scope)
+		if err != nil {
+			t.Fatal(err)
+		}
+		inputs := &instanceAdmissionInputs{
+			definition: instanceDefinition{
+				Kind:  "always_on",
+				Grant: workspaceaccess.Unrestricted,
+				Policy: store.SessionPermissionPolicy{
+					ToolsMode: store.PermissionList, Tools: []string{"shared", "target"},
+				},
+			},
+		}
+		admission := instanceAdmission{definitions: inputs, reach: inputs}
+		req := agentinstance.CreateRequest{Actor: actor, Agent: "other", Profile: "profile"}
+		instance, err := admission.ResolveCreate(session.WithToolActor(t.Context(), scope), req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var policy store.SessionPermissionPolicy
+		if err := json.Unmarshal([]byte(instance.PermissionCeiling), &policy); err != nil {
+			t.Fatal(err)
+		}
+		if instance.CreatedByKind != "remote_agent" || instance.CreatedByID != "cmp:a/source" || instance.Depth != 1 ||
+			instance.GrantCeiling != "" ||
+			actor.Level != "approve-reads" ||
+			policy.ToolsMode != store.PermissionList ||
+			!slices.Equal(policy.Tools, []string{"shared"}) {
+			t.Fatalf("instance=%+v policy=%+v", instance, policy)
+		}
+		scope.RemoteCaller.Ceiling.InstanceDepth = 1
+		if _, err := admission.ResolveCreate(
+			session.WithToolActor(t.Context(), scope),
+			req,
+		); !errors.Is(
+			err,
+			agentinstance.ErrDepth,
+		) {
+			t.Fatalf("second generation: %v", err)
+		}
+	})
+}
+
+// UT-006. An agent can resume its pause. The transaction checks the current reason again.
+func TestInstancePauseCommitAuthority(t *testing.T) {
+	t.Parallel()
+	for _, reason := range []string{
+		"agent", "definition_missing", "definition_not_always_on", "manual", "fatigue", "unattended",
+		"daily_budget", "daily_budget_recovery", "agent then manual", "manual then agent",
+	} {
+		t.Run("Should enforce the pause reason at commit for "+reason, func(t *testing.T) {
+			t.Parallel()
+			ctx := t.Context()
+			db := openDaemonTestGlobalDB(t)
+			repo := db.Instances()
+			instance, _, err := repo.AdmitCreate(ctx, agentinstance.Instance{
+				ProfileID: store.DefaultProfileID, AgentName: "coder", CreatedByKind: "human", PermissionCeiling: "{}",
+			}, 10)
+			if err != nil {
+				t.Fatal(err)
+			}
+			_, err = db.RegisterInstanceSession(ctx, &store.SessionInfo{
+				ID:            "main",
+				ProfileID:     store.DefaultProfileID,
+				AgentName:     "coder",
+				State:         "active",
+				RuntimeStatus: store.SessionRuntimeUnbound,
+				SessionType:   "user",
+			}, instance.ID, nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if _, err = repo.BindMain(ctx, instance.ID, "main"); err != nil {
+				t.Fatal(err)
+			}
+			if first, second, pair := strings.Cut(reason, " then "); pair {
+				if _, err := repo.Pause(ctx, instance.ID, first); err != nil {
+					t.Fatal(err)
+				}
+				result, err := repo.Pause(ctx, instance.ID, second)
+				if err != nil || result.PauseReason != "manual" || result.Changed != (second == "manual") {
+					t.Fatalf("pause %s: result=%+v err=%v", reason, result, err)
+				}
+				if _, err := repo.Resume(ctx, instance.ID, 10, false); !errors.Is(err, agentinstance.ErrForbidden) {
+					t.Fatalf("agent resumed a manual pause: %v", err)
+				}
+				return
+			}
+			if reason == "agent" {
+				admission := &instanceAdmission{
+					definitions: &instanceAdmissionInputs{
+						definition: instanceDefinition{Kind: compozyconfig.AgentKindAlwaysOn},
+					},
+				}
+				service, err := agentinstance.NewService(
+					agentinstance.WithStore(repo), agentinstance.WithAdmission(admission),
+					agentinstance.WithActiveLimit(10), agentinstance.WithMainSessions(instanceMainSessions{}),
+				)
+				if err != nil {
+					t.Fatal(err)
+				}
+				api := &core.AgentInstanceAPI{Store: repo, Service: service}
+				n := daemonNativeTools{
+					deps: &daemonNativeToolsDeps{AgentInstances: func() *core.AgentInstanceAPI { return api }},
+				}
+				scope := toolspkg.Scope{
+					Operator: true, ProfileID: store.DefaultProfileID,
+					RemoteCaller: &toolspkg.RemoteCaller{
+						ComputerID: "c", SessionID: "main", Ceiling: toolspkg.CallerCeiling{Level: "approve-reads"},
+					},
+				}
+				for _, id := range []toolspkg.ToolID{toolspkg.ToolIDAgentInstancePause, toolspkg.ToolIDAgentInstanceResume} {
+					_, err := n.agentInstanceCall(
+						ctx,
+						scope,
+						toolspkg.CallRequest{ToolID: id, Input: []byte(fmt.Sprintf(`{"id":%q}`, instance.ID))},
+					)
+					if err != nil {
+						t.Fatalf("%s: %v", id, err)
+					}
+					got, err := repo.Get(ctx, instance.ID)
+					if err != nil {
+						t.Fatal(err)
+					}
+					if id == toolspkg.ToolIDAgentInstancePause &&
+						(got.State != "paused" || got.PauseReason != "agent") ||
+						id == toolspkg.ToolIDAgentInstanceResume && got.State != "active" {
+						t.Fatalf("%s: %+v", id, got)
+					}
+				}
+				return
+			}
+			if _, err := repo.Pause(ctx, instance.ID, reason); err != nil {
+				t.Fatal(err)
+			}
+			got, err := repo.Resume(ctx, instance.ID, 10, false)
+			if reason == "definition_missing" || reason == "definition_not_always_on" {
+				if err != nil || got.State != "active" {
+					t.Fatalf("ordinary resume=%+v %v", got, err)
+				}
+				return
+			}
+			if !errors.Is(err, agentinstance.ErrForbidden) {
+				t.Fatalf("protected resume: %v", err)
+			}
+			if err := db.UpdateSessionState(ctx, store.SessionStateUpdate{
+				ID: "main", State: string(session.StateStopped),
+			}); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := repo.Archive(ctx, instance.ID); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := repo.Unarchive(ctx, instance.ID, 10, false); !errors.Is(err, agentinstance.ErrForbidden) {
+				t.Fatalf("protected unarchive: %v", err)
+			}
+		})
+	}
+}
+
+func TestInstanceReachBeforeOwnership(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name, profile, workspace string
+		allowed                  bool
+		want                     error
+	}{
+		{"keep ownership at home", "home", "one", true, agentinstance.ErrForbidden},
+		{"refuse a closed workspace", "home", "two", false, agentinstance.ErrWorkspaceAccessDenied},
+		{"control an open workspace", "home", "two", true, nil},
+		{"control an open profile", "other", "one", true, nil},
+	} {
+		t.Run("Should "+tc.name, func(t *testing.T) {
+			t.Parallel()
+			policy := &recordingNativeWorkspaceAccessPolicy{decision: workspaceaccess.Decision{Allowed: tc.allowed}}
+			n := daemonNativeTools{deps: &daemonNativeToolsDeps{WorkspaceAccess: policy}}
+			actor := workspaceaccess.ActorRef{
+				SessionID:   "caller",
+				Kind:        workspaceaccess.ActorAgentSession,
+				ProfileID:   "home",
+				WorkspaceID: "one",
+				Level:       "approve-reads",
+			}
+			target := agentinstance.Instance{ID: "other", ProfileID: tc.profile, WorkspaceID: tc.workspace}
+			err := n.authorizeNativeInstanceAction(
+				t.Context(),
+				&core.AgentInstanceAPI{},
+				toolspkg.Scope{SessionID: "caller", ProfileID: tc.profile},
+				actor,
+				target,
+				nativeInstanceInput{},
+				"pause",
+			)
+			if !errors.Is(err, tc.want) || policy.calls != 1 {
+				t.Fatalf("access calls=%d err=%v want=%v", policy.calls, err, tc.want)
+			}
+		})
+	}
+}
+
+type messageCatalogManager struct {
+	*apitest.StubSessionManager
+	receipt   store.SessionMessageReceipt
+	workspace string
+}
+
+func (m *messageCatalogManager) ListSessionMessageReceipts(
+	_ context.Context,
+	q store.SessionMessageReceiptQuery,
+) ([]store.SessionMessageReceipt, error) {
+	validScope := q.AllWorkspaces && m.workspace == ""
+	if m.workspace != "" {
+		validScope = !q.AllWorkspaces && slices.Equal(q.WorkspaceIDs, []string{m.workspace})
+	}
+	if !validScope || q.Scope.ProfileID != store.DefaultProfileID || q.Limit != 2 || q.Since.IsZero() {
+		return nil, fmt.Errorf("unexpected message query %+v", q)
+	}
+	return []store.SessionMessageReceipt{m.receipt}, nil
+}
+
+// IT-012 shares the native session transport harness.
+func TestSessionMessageTransportParity(t *testing.T) {
+	t.Parallel()
+	manager := &messageCatalogManager{
+		StubSessionManager: nativeTestSessionManager("ws-target"),
+		receipt: store.SessionMessageReceipt{
+			Seq:                 1,
+			ItemID:              store.SessionMessageReceiptID("msg:target:original"),
+			Kind:                "file",
+			CreatedAt:           time.Now().UTC(),
+			ReceiverSessionID:   "target",
+			ReceiverWorkspaceID: "ws-target",
+			SenderKind:          "computer",
+			SenderComputerID:    "cmp_other",
+			SenderSessionID:     "source",
+			SenderKey:           "dev_secret",
+		},
+	}
+	ws := nativeTestWorkspaceServiceWithRoot(t, t.TempDir())
+	registry := newDaemonNativeRegistry(
+		t,
+		&daemonNativeToolsDeps{
+			Sessions:   manager,
+			Workspaces: ws,
+			Config:     compozyconfig.DefaultWithHome(compozyconfig.HomePaths{}),
+		},
+		toolspkg.DefaultPolicyInputs(),
+	)
+	result, err := registry.Call(
+		t.Context(),
+		toolspkg.Scope{Operator: true},
+		toolspkg.CallRequest{
+			ToolID: toolspkg.ToolIDSessionMessages,
+			Input:  json.RawMessage(`{"scope":"all","limit":1}`),
+		},
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var want contract.SessionMessagesResponse
+	if err := json.Unmarshal(
+		result.Structured,
+		&want,
+	); err != nil || len(want.Messages) != 1 || want.Messages[0].ID != manager.receipt.ItemID || want.Messages[0].From.SessionID != "source" ||
+		bytes.Contains(result.Structured, []byte("dev_secret")) {
+		t.Fatalf("native messages = %s, %v", result.Structured, err)
+	}
+	for _, handler := range sideLifecycleRouters(t, manager, ws) {
+		res := httptest.NewRecorder()
+		req := httptest.NewRequestWithContext(
+			t.Context(),
+			http.MethodGet,
+			contract.SessionMessagesPath+"?all_workspaces=true&limit=1",
+			nil,
+		)
+		req.Host = "127.0.0.1:2123"
+		handler.ServeHTTP(res, req)
+		var got contract.SessionMessagesResponse
+		if err := json.Unmarshal(
+			res.Body.Bytes(),
+			&got,
+		); err != nil || res.Code != 200 || !reflect.DeepEqual(got, want) ||
+			strings.Contains(res.Body.String(), "dev_secret") {
+			t.Fatalf("messages = %d %s, %v", res.Code, res.Body, err)
+		}
+	}
+}
+
+type replyDispatchFixture struct {
+	*apitest.StubSessionManager
+	*agentLinkFixture
+	outcome  string
+	sequence []string
+}
+
+func (f *replyDispatchFixture) BeginRemoteReply(
+	_ context.Context,
+	route remoteproto.ReplyRoute,
+	sender, address, message string,
+	hop int,
+) (string, error) {
+	profile := store.DefaultProfileID
+	if f.outcome == "named profile" {
+		profile = "profile-2"
+	}
+	if route.Computer != f.ID() || route.SentAs != remoteproto.ReplyIdentityComputer || sender != "sender" ||
+		address != "agent:"+profile+"/workspace/coder" || message != "original" || hop != 4 {
+		return "", errors.New("unexpected reply collector identity")
+	}
+	f.sequence = append(f.sequence, "begin")
+	return "request", nil
+}
+
+func (f *replyDispatchFixture) BindRemoteReply(_ context.Context, request, watch, target string) error {
+	f.sequence = append(f.sequence, "bind "+request+" "+watch+" "+target)
+	return nil
+}
+func (f *replyDispatchFixture) FailRemoteReply(_ context.Context, request string, hop int) error {
+	if hop != 4 {
+		return errors.New("unexpected refused hop")
+	}
+	f.sequence = append(f.sequence, "fail "+request)
+	return nil
+}
+func (f *replyDispatchFixture) LostRemoteReply() { f.sequence = append(f.sequence, "lost") }
+
+func (f *replyDispatchFixture) RoundTrip(req *http.Request, wait computers.WaitClass) (*http.Response, error) {
+	if req.Method == http.MethodGet && req.URL.Path == "/api/profiles" && wait == computers.WaitQuick {
+		return &http.Response{
+			StatusCode: http.StatusOK,
+			Body:       io.NopCloser(strings.NewReader(`[{"name":"team","id":"profile-2"}]`)),
+		}, nil
+	}
+	f.sequence = append(f.sequence, "send")
+	var body contract.ToolInvokeRequest
+	if err := json.NewDecoder(req.Body).Decode(&body); err != nil {
+		return nil, err
+	}
+	if wait != computers.WaitPatient || body.RemoteCaller == nil || body.RemoteCaller.ReplyRequestID != "request" ||
+		body.RemoteCaller.Hop != 3 || body.ComputerProof != "signed" {
+		return nil, errors.New("missing signed collector identity")
+	}
+	status := http.StatusOK
+	data := `{"tool_id":"compozy__session_prompt","result":{"structured":{"prompt":{"reply_watch":{"id":"watch"},"target_session_id":"main"}}}}`
+	switch f.outcome {
+	case "named profile":
+		if !strings.Contains(string(body.Input), `"profile":"profile-2"`) {
+			return nil, errors.New("profile was not bound to its ID")
+		}
+	case "refusal":
+		status, data = http.StatusForbidden, `{"code":"denied","error":"refused"}`
+	case "lost":
+		return nil, io.ErrUnexpectedEOF
+	case "lost receipt":
+		data = `{"tool_id":"compozy__session_prompt","result":{}}`
+	case "nested error":
+		status, data = http.StatusConflict, `{"error":{"code":"remote_caller_stale","message":"handler failed"}}`
+	}
+	return &http.Response{StatusCode: status, Body: io.NopCloser(strings.NewReader(data))}, nil
+}
+
+func TestDispatchRemoteReply(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		outcome, want string
+		failure       bool
+	}{
+		{"admission", "bind request watch main", false},
+		{"named profile", "bind request watch main", false},
+		{"refusal", "fail request", true},
+		{"nested error", "fail request", true},
+		{"lost", "lost", true},
+		{"lost receipt", "lost", false},
+	} {
+		t.Run("Should settle one send after "+tc.outcome+" [UT-010]", func(t *testing.T) {
+			t.Parallel()
+			link := &replyDispatchFixture{
+				StubSessionManager: &apitest.StubSessionManager{},
+				agentLinkFixture:   &agentLinkFixture{current: true},
+				outcome:            tc.outcome,
+			}
+			call := &nativeComputerCall{
+				source: &nativeComputerForwarder{signer: link, sessions: link},
+				link:   link,
+				name:   "Studio",
+				reach: remoteproto.AgentReach{
+					Nonce: "nonce",
+				},
+				caller: &remoteproto.RemoteCaller{SessionID: "sender", ProfileID: "profile", Hop: 3,
+					Ceiling: remoteproto.CallerCeiling{Level: "approve-all", Approvals: "any"}},
+			}
+			input := `{"agent":"coder","workspace":"workspace","message":"hello","message_id":"original","idempotency_key":"key","notify_on_complete":true}`
+			if tc.outcome == "named profile" {
+				input = `{"profile":"team",` + input[1:]
+			}
+			result, err := call.Send(
+				t.Context(),
+				toolspkg.CallRequest{ToolID: toolspkg.ToolIDSessionPrompt, Input: json.RawMessage(input)},
+			)
+			if (err != nil) != tc.failure || !slices.Equal(link.sequence, []string{"begin", "send", tc.want}) ||
+				len(link.requests) != 1 {
+				t.Fatalf("sequence=%v signatures=%d err=%v", link.sequence, len(link.requests), err)
+			}
+			if tc.outcome != "admission" {
+				return
+			}
+			// The call holds only a selector. The result keeps the computer that got the message.
+			var receipt struct {
+				Prompt struct {
+					ComputerID   string `json:"target_computer_id"`
+					ComputerName string `json:"target_computer_name"`
+					SessionID    string `json:"target_session_id"`
+				} `json:"prompt"`
+			}
+			if err := json.Unmarshal(result.Structured, &receipt); err != nil {
+				t.Fatal(err)
+			}
+			if receipt.Prompt.ComputerID != string(link.ID()) || receipt.Prompt.ComputerName != "Studio" ||
+				receipt.Prompt.SessionID != "main" {
+				t.Fatalf("receipt = %+v, want the computer that got the message", receipt.Prompt)
+			}
+		})
+	}
+}
+
+type monitorLinkFixture struct {
+	*agentLinkFixture
+	replaced bool
+}
+
+func (l *monitorLinkFixture) RoundTrip(req *http.Request, wait computers.WaitClass) (*http.Response, error) {
+	l.waits = append(l.waits, wait)
+	if req.URL.Path != "/api/remote/monitors/sessions" || req.Method != http.MethodPost {
+		return nil, errors.New("unexpected request")
+	}
+	if l.replaced {
+		l.current = false
+	}
+	return &http.Response{
+		StatusCode: http.StatusOK,
+		Body:       io.NopCloser(strings.NewReader(`{"worker":{"state":"running"}}`)),
+	}, nil
+}
+
+type monitorApprovalFixture struct {
+	*nativeComputerCall
+	onQuestion func()
+}
+
+func (f monitorApprovalFixture) ResolveComputer(
+	context.Context,
+	toolspkg.Scope,
+	toolspkg.Descriptor,
+	toolspkg.CallRequest,
+) (remoteproto.ComputerID, error) {
+	return f.link.ID(), nil
+}
+
+func (f monitorApprovalFixture) PrepareComputer(
+	ctx context.Context,
+	_ toolspkg.Scope,
+	d toolspkg.Descriptor,
+	_ toolspkg.CallRequest,
+) (toolspkg.ComputerCall, error) {
+	f.descriptor = d
+	var err error
+	f.caller, f.owner, err = f.identity(ctx)
+	return f, err
+}
+
+func (f monitorApprovalFixture) Authorize(context.Context, toolspkg.CallRequest) error {
+	f.onQuestion()
+	return nil
+}
+
+func TestNativeRemoteMonitorAdmission(t *testing.T) {
+	for _, change := range []string{"none", "level", "link", "during read"} {
+		t.Run(
+			"Should bind monitor admission to the approved level and link with change "+change+" [UT-012]",
+			func(t *testing.T) {
+				t.Parallel()
+				info := &session.Info{
+					ID:                   "sess-1",
+					State:                session.StateActive,
+					WorkspaceID:          "",
+					ProfileID:            store.DefaultProfileID,
+					AgentName:            "coder",
+					EffectivePermissions: "approve-all",
+				}
+				link := &monitorLinkFixture{
+					agentLinkFixture: &agentLinkFixture{current: true},
+					replaced:         change == "during read",
+				}
+				call := newComputerCallFixture(info, link.agentLinkFixture)
+				call.link = link
+				asked := false
+				forwarder := monitorApprovalFixture{call, func() {
+					asked = true
+					switch change {
+					case "level":
+						info.EffectivePermissions = "approve-reads"
+					case "link":
+						link.current = false
+					}
+				}}
+				service, err := monitorpkg.NewService(
+					t.Context(),
+					nil,
+					retryMonitorWaker{},
+					monitorpkg.WithRemoteReader(
+						remoteMonitorReader{registry: func() *computers.Registry { return nil }},
+					),
+				)
+				if err != nil {
+					t.Fatal(err)
+				}
+				t.Cleanup(func() {
+					if err := service.Shutdown(context.Background()); err != nil {
+						t.Error(err)
+					}
+				})
+				registry := newDaemonNativeRegistryWithPolicyResolverAndWorkspaceAccess(t, &daemonNativeToolsDeps{
+					Sessions:   nativeTestSessionManager(""),
+					Workspaces: &nativeUserWorkspaceService{},
+					Monitors:   func() *monitorpkg.Service { return service },
+				}, toolspkg.NewStaticPolicyInputResolver(nativeApproveAllPolicyInputs()), nil, toolspkg.WithComputerForwarder(forwarder))
+				_, err = registry.Call(
+					t.Context(),
+					call.scope,
+					toolspkg.CallRequest{
+						ToolID: toolspkg.ToolIDMonitorCreate,
+						Input: json.RawMessage(
+							`{"computer":"studio","kind":"session","description":"wait","target_session_ids":["worker"]}`,
+						),
+					},
+				)
+				watches := service.List(info.ID)
+				if !asked {
+					t.Fatalf("missing reach decision: %v", err)
+				}
+				if change == "none" {
+					if err != nil || len(watches) != 1 || watches[0].ComputerID != string(link.ID()) ||
+						!slices.Equal(link.waits, []computers.WaitClass{computers.WaitQuick}) {
+						t.Fatalf("watches=%+v waits=%v err=%v", watches, link.waits, err)
+					}
+					return
+				}
+				if err == nil || len(watches) != 0 || (change != "during read" && len(link.waits) != 0) {
+					t.Fatalf("watches=%+v waits=%v err=%v", watches, link.waits, err)
+				}
+				if change == "level" {
+					requireToolCode(t, err, toolspkg.ErrorCodeForwardDenied)
+				} else {
+					requireToolCode(t, err, "computer_connection_changed")
+				}
+			},
+		)
 	}
 }

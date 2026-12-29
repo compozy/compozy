@@ -136,26 +136,29 @@ func canReportFilteredPeers(query agentinstance.ListQuery, actor workspaceaccess
 
 func (api *AgentInstanceAPI) peerVisible(ctx context.Context, actor workspaceaccess.ActorRef,
 	access workspaceaccess.Policy, row agentinstance.Instance) (bool, error) {
-	if err := api.Authority.Authorize(ctx, actor, row, "peers"); err != nil {
-		if errors.Is(err, agentinstance.ErrForbidden) {
-			return false, nil
+	return api.mayReadInstance(ctx, actor, access, row, "peers", workspaceaccess.SeamCatalog)
+}
+
+func (api *AgentInstanceAPI) mayReadInstance(
+	ctx context.Context, actor workspaceaccess.ActorRef, access workspaceaccess.Policy,
+	row agentinstance.Instance, verb string, seam workspaceaccess.Seam,
+) (bool, error) {
+	if !actor.Operator && actor.Kind != workspaceaccess.ActorRemoteAgent {
+		if access == nil {
+			return false, agentinstance.ErrForbidden
 		}
-		return false, err
+		decision, err := workspaceaccess.AuthorizeForCall(ctx, access, &workspaceaccess.Request{
+			Actor: actor, Target: workspaceaccess.ScopeTarget(row.WorkspaceID, row.ProfileID),
+			ReadOnly: true, Seam: seam,
+		})
+		if err != nil || !decision.Allowed {
+			return false, err
+		}
+		actor.InstanceControl = agentinstance.ControlsInReach(actor, row.WorkspaceID, row.ProfileID)
 	}
-	if actor.Operator {
-		return true, nil
+	err := api.Authority.Authorize(ctx, actor, row, verb)
+	if errors.Is(err, agentinstance.ErrForbidden) {
+		return false, nil
 	}
-	if access == nil {
-		return false, agentinstance.ErrForbidden
-	}
-	decision, err := access.Authorize(ctx, workspaceaccess.Request{
-		Actor: actor,
-		Target: workspaceaccess.ScopeTarget(
-			row.WorkspaceID,
-			row.ProfileID,
-		),
-		ReadOnly: true,
-		Seam:     workspaceaccess.SeamCatalog,
-	})
-	return decision.Allowed, err
+	return err == nil, err
 }

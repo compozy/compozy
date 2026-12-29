@@ -2,6 +2,7 @@ package telemetry_test
 
 import (
 	"context"
+	"database/sql"
 	"maps"
 	"slices"
 	"sync/atomic"
@@ -50,6 +51,42 @@ func TestSanitizingMetricExporterAppliesInstrumentPolicy(t *testing.T) {
 		)
 		if got := sum.DataPoints[0].Attributes; !got.Equals(&want) || sum.DataPoints[0].Value != 340 {
 			t.Fatalf("point = %v value %d, want %v value 340", got.ToSlice(), sum.DataPoints[0].Value, want.ToSlice())
+		}
+	})
+
+	t.Run("Should export read seconds and cumulative pool waits with bounded database kinds", func(t *testing.T) {
+		t.Parallel()
+		harness := newMetricHarness(t, testRegistries(nil))
+		record, err := telemetry.RegisterDBReadMetrics(
+			harness.provider.Meter(telemetry.ScopeStore),
+			func() map[string]sql.DBStats {
+				return map[string]sql.DBStats{"core": {WaitCount: 4, WaitDuration: 250 * time.Millisecond}}
+			},
+		)
+		if err != nil {
+			t.Fatal(err)
+		}
+		record("private/path.db", 500*time.Millisecond)
+		for range 2 {
+			_, exported := harness.collect(t)
+			reads, ok := findMetric(t, exported, telemetry.MetricDBReadDuration).Data.(metricdata.Histogram[float64])
+			other := attribute.NewSet(telemetry.AttrDBKind.String("other"))
+			if !ok || len(reads.DataPoints) != 1 || !reads.DataPoints[0].Attributes.Equals(&other) ||
+				reads.DataPoints[0].Sum != 0.5 {
+				t.Fatalf("read histogram = %+v", reads)
+			}
+			core := attribute.NewSet(telemetry.AttrDBKind.String("core"))
+			count, ok := findMetric(t, exported, telemetry.MetricDBPoolWaitCount).Data.(metricdata.Sum[int64])
+			if !ok || !count.IsMonotonic || len(count.DataPoints) != 1 ||
+				!count.DataPoints[0].Attributes.Equals(&core) ||
+				count.DataPoints[0].Value != 4 {
+				t.Fatalf("wait count = %+v", count)
+			}
+			wait, ok := findMetric(t, exported, telemetry.MetricDBPoolWaitDuration).Data.(metricdata.Sum[float64])
+			if !ok || !wait.IsMonotonic || len(wait.DataPoints) != 1 || !wait.DataPoints[0].Attributes.Equals(&core) ||
+				wait.DataPoints[0].Value != 0.25 {
+				t.Fatalf("wait duration = %+v", wait)
+			}
 		}
 	})
 

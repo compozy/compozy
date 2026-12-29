@@ -160,16 +160,19 @@ func (n *daemonNativeTools) windowManagerWorkspaceID(
 }
 
 func windowManagerActor(scope toolspkg.Scope) windowmanager.Actor {
+	if scope.RemoteCaller != nil {
+		return windowmanager.Actor{Kind: daemonAgentField, ID: scope.SenderKey()}
+	}
 	kind := strings.TrimSpace(scope.ActorKind)
 	if kind == "" {
-		if scope.Operator {
+		if scope.HumanOperator() {
 			kind = nativeOperatorActor
 		} else {
 			kind = daemonAgentField
 		}
 	}
 	id := firstNonEmpty(scope.AgentName, scope.SessionID)
-	if id == "" && scope.Operator {
+	if id == "" && scope.HumanOperator() {
 		id = nativeOperatorActor
 	}
 	return windowmanager.Actor{Kind: kind, ID: id}

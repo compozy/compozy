@@ -1,4 +1,5 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
+import { useState } from "react";
 import { fn } from "storybook/test";
 
 import { StorySurface } from "@/storybook/story-layout";
@@ -8,7 +9,7 @@ import {
   worktreeReadyDirtyRunningFixture,
 } from "@/systems/workspace/mocks";
 
-import { SessionWorktreeBindingChip } from "../session-worktree-binding-chip";
+import { RecoverBindingView, SessionWorktreeBindingChip } from "../session-worktree-binding-chip";
 
 const meta: Meta<typeof SessionWorktreeBindingChip> = {
   title: "systems/session/components/SessionWorktreeBindingChip",
@@ -67,5 +68,28 @@ export const CompactMissing: Story = {
     worktree: worktreeMissingFixture,
     worktreeId: worktreeMissingFixture.id,
     onResolve: fn(),
+  },
+};
+
+export const RemovedSessionWorktree: Story = {
+  args: {
+    compact: true,
+    worktree: { ...worktreeMissingFixture, state: "removed" },
+    worktreeId: worktreeMissingFixture.id,
+  },
+  render: function RemovedWorktree({ compact, worktree }) {
+    const [open, setOpen] = useState(false);
+    return (
+      <StorySurface className="flex items-center justify-center p-6">
+        <RecoverBindingView
+          compact={compact ?? false}
+          name={worktree?.name ?? ""}
+          open={open}
+          isPending={false}
+          onOpenChange={setOpen}
+          onConfirm={() => setOpen(false)}
+        />
+      </StorySurface>
+    );
   },
 };

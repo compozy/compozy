@@ -143,9 +143,7 @@ func (n *daemonNativeTools) sessionCleanupPlan(
 	)
 }
 
-// sessionCleanupRequest resolves the caller's scope, selection, and range. A
-// cleanup across every workspace needs operator authority or a session with
-// unrestricted workspace access; otherwise it defaults to the caller's workspace.
+// sessionCleanupRequest uses the caller's workspace unless the call selects the profile.
 func (n *daemonNativeTools) sessionCleanupRequest(
 	ctx context.Context,
 	scope toolspkg.Scope,
@@ -170,14 +168,8 @@ func (n *daemonNativeTools) sessionCleanupRequest(
 		request.Selection.Children, request.Selection.Subagents = true, true
 	}
 	if input.AllWorkspaces {
-		allowed, err := n.sessionCleanupReachesAllWorkspaces(ctx, scope)
-		if err != nil {
+		if err := n.requireAggregateAccess(ctx, id, scope); err != nil {
 			return request, err
-		}
-		if !allowed {
-			return request, nativeWorkspaceAccessDecisionError(
-				id, workspaceaccess.Decision{Denial: workspaceaccess.DenialNeedsGrant},
-			)
 		}
 		request.Scope.AllWorkspaces = true
 	} else {
@@ -215,26 +207,15 @@ func (n *daemonNativeTools) requireSessionCleanupRunScope(
 	input sessionCleanupInput,
 	run sessioncleanup.Run,
 ) error {
-	reachesAll, err := n.sessionCleanupReachesAllWorkspaces(ctx, scope)
-	if err != nil {
-		return err
-	}
-	if reachesAll {
-		return nil
-	}
-	if run.Scope.AllWorkspaces || input.AllWorkspaces {
-		return nativeWorkspaceAccessDecisionError(
-			id,
-			workspaceaccess.Decision{Denial: workspaceaccess.DenialNeedsGrant},
-		)
+	if run.Scope.AllWorkspaces || input.AllWorkspaces || scope.Operator {
+		return n.requireAggregateAccess(ctx, id, scope)
 	}
 	workspaceID, err := n.sessionCleanupWorkspaceID(ctx, scope, id, input.Workspace)
 	if err != nil {
 		return err
 	}
 	if workspaceID != run.Scope.WorkspaceID {
-		return toolspkg.NewWorkspaceAccessDeniedError(id,
-			"select the cleanup run's workspace, or ask the operator for workspace_access: unrestricted")
+		return n.requireAggregateAccess(ctx, id, scope)
 	}
 	return nil
 }
@@ -257,24 +238,6 @@ func (n *daemonNativeTools) sessionCleanupWorkspaceID(
 		return "", nativeRequiredInputError(id, nativeWorkspaceInputKey)
 	}
 	return workspaceID, nil
-}
-
-func (n *daemonNativeTools) sessionCleanupReachesAllWorkspaces(
-	ctx context.Context,
-	scope toolspkg.Scope,
-) (bool, error) {
-	if nativeWorkspaceScopeHasOperatorAuthority(scope) {
-		return true, nil
-	}
-	sessionID := strings.TrimSpace(scope.SessionID)
-	if sessionID == "" || n.deps.Sessions == nil {
-		return false, nil
-	}
-	info, err := n.deps.Sessions.Status(ctx, sessionID)
-	if err != nil {
-		return false, err
-	}
-	return info != nil && info.EffectiveWorkspaceAccess == workspaceaccess.Unrestricted, nil
 }
 
 // sessionCleanupCutoff picks the archive instant a thread must precede; with

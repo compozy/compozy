@@ -12,69 +12,71 @@ import (
 )
 
 type sessionInfoRow struct {
-	annotation             sessionAnnotationColumns
-	annotationIntent       sql.NullString
-	session                store.SessionInfo
-	name                   sql.NullString
-	worktreeID             sql.NullString
-	acpOptionsJSON         string
-	speedResolutionJSON    string
-	runtimeRecoveryJSON    string
-	selectedProvider       string
-	selectedModel          string
-	selectedReasoning      string
-	selectedSpeed          string
-	selectedACPOptionsJSON string
-	sessionType            string
-	parentSessionID        sql.NullString
-	rootSessionID          sql.NullString
-	spawnDepth             int
-	spawnRole              sql.NullString
-	ttlExpiresAt           sql.NullString
-	autoStopOnParent       bool
-	notifyCreator          bool
-	spawnBudgetJSON        string
-	permissionPolicyJSON   string
-	lineageKind            string
-	originMessageID        sql.NullString
-	originAgentName        string
-	archivedAt             sql.NullString
-	acpSessionID           sql.NullString
-	stopActor              sql.NullString
-	stopReason             sql.NullString
-	stopDetail             sql.NullString
-	failureKind            sql.NullString
-	failureSummary         string
-	crashBundlePath        string
-	subprocessPID          int
-	subprocessStartedAt    sql.NullString
-	lastUpdateAt           sql.NullString
-	stallState             string
-	stallReason            string
-	activityJSON           string
-	attachedTo             string
-	attachExpiresAt        sql.NullString
-	transcriptEpoch        int64
-	pendingPermissionCount int
-	pendingClarifyCount    int
-	attentionRevision      int64
-	lastSettledRevision    int64
-	lastSeenRevision       int64
-	lastSeenAt             sql.NullString
-	attentionChangedAt     sql.NullString
-	endedEarlyTurnID       string
-	soulSnapshotID         sql.NullString
-	soulDigest             string
-	parentSoulDigest       string
-	parkedAt               sql.NullString
-	parkReason             string
-	parkUntil              sql.NullString
-	laterReturnedAt        sql.NullString
-	laterPendingMessages   int
-	failureSeenAt          sql.NullString
-	pinnedAt               sql.NullString
-	createdAtRaw           string
-	updatedAtRaw           string
+	annotation                          sessionAnnotationColumns
+	annotationIntent                    sql.NullString
+	session                             store.SessionInfo
+	name                                sql.NullString
+	worktreeID                          sql.NullString
+	acpOptionsJSON                      string
+	speedResolutionJSON                 string
+	runtimeRecoveryJSON                 string
+	selectedProvider                    string
+	selectedModel                       string
+	selectedReasoning                   string
+	selectedSpeed                       string
+	selectedACPOptionsJSON              string
+	sessionType                         string
+	parentSessionID                     sql.NullString
+	rootSessionID                       sql.NullString
+	spawnDepth                          int
+	spawnRole                           sql.NullString
+	ttlExpiresAt                        sql.NullString
+	autoStopOnParent                    bool
+	notifyCreator                       bool
+	spawnBudgetJSON                     string
+	permissionPolicyJSON                string
+	lineageKind                         string
+	originMessageID                     sql.NullString
+	originAgentName                     string
+	archivedAt                          sql.NullString
+	acpSessionID                        sql.NullString
+	stopActor                           sql.NullString
+	stopReason                          sql.NullString
+	stopDetail                          sql.NullString
+	failureKind                         sql.NullString
+	failureSummary                      string
+	crashBundlePath                     string
+	subprocessPID                       int
+	subprocessStartedAt                 sql.NullString
+	lastUpdateAt                        sql.NullString
+	stallState                          string
+	stallReason                         string
+	activityJSON                        string
+	attachedTo                          string
+	attachExpiresAt                     sql.NullString
+	transcriptEpoch                     int64
+	pendingCredentialCount              int
+	pendingPermissionCount              int
+	pendingClarifyCount                 int
+	blockerRevision, blockerAckRevision int64
+	attentionRevision                   int64
+	lastSettledRevision                 int64
+	lastSeenRevision                    int64
+	lastSeenAt                          sql.NullString
+	attentionChangedAt                  sql.NullString
+	endedEarlyTurnID                    string
+	soulSnapshotID                      sql.NullString
+	soulDigest                          string
+	parentSoulDigest                    string
+	parkedAt                            sql.NullString
+	parkReason                          string
+	parkUntil                           sql.NullString
+	laterReturnedAt                     sql.NullString
+	laterPendingMessages                int
+	failureSeenAt                       sql.NullString
+	pinnedAt                            sql.NullString
+	createdAtRaw                        string
+	updatedAtRaw                        string
 }
 
 func scanSessionInfo(scanner rowScanner) (store.SessionInfo, error) {
@@ -267,9 +269,90 @@ func populateSessionScanParts(session *store.SessionInfo, row *sessionInfoRow) e
 }
 
 func (row *sessionInfoRow) destinations() []any {
+	return append(row.identityAndRuntimeDestinations(),
+		&row.session.WorkspaceID,
+		&row.worktreeID,
+		&row.sessionType,
+		&row.parentSessionID,
+		&row.rootSessionID,
+		&row.spawnDepth,
+		&row.spawnRole,
+		&row.ttlExpiresAt,
+		&row.autoStopOnParent,
+		&row.notifyCreator,
+		&row.spawnBudgetJSON,
+		&row.permissionPolicyJSON,
+		&row.lineageKind,
+		&row.originMessageID,
+		&row.originAgentName,
+		&row.session.State,
+		&row.archivedAt,
+		&row.acpSessionID,
+		&row.stopActor,
+		&row.session.StopSeq,
+		&row.stopReason,
+		&row.session.StopEscalated,
+		&row.session.StopVerificationFailed,
+		&row.stopDetail,
+		&row.failureKind,
+		&row.failureSummary,
+		&row.crashBundlePath,
+		&row.subprocessPID,
+		&row.subprocessStartedAt,
+		&row.lastUpdateAt,
+		&row.stallState,
+		&row.stallReason,
+		&row.activityJSON,
+		&row.attachedTo,
+		&row.attachExpiresAt,
+		&row.transcriptEpoch,
+		&row.pendingCredentialCount,
+		&row.pendingPermissionCount,
+		&row.pendingClarifyCount,
+		&row.blockerRevision,
+		&row.blockerAckRevision,
+		&row.attentionRevision,
+		&row.lastSettledRevision,
+		&row.lastSeenRevision,
+		&row.lastSeenAt,
+		&row.attentionChangedAt,
+		&row.endedEarlyTurnID,
+		&row.soulSnapshotID,
+		&row.soulDigest,
+		&row.parentSoulDigest,
+		&row.parkedAt,
+		&row.parkReason,
+		&row.parkUntil,
+		&row.laterReturnedAt,
+		&row.laterPendingMessages,
+		&row.failureSeenAt,
+		&row.pinnedAt,
+		&row.annotation.namespace,
+		&row.annotation.key,
+		&row.annotation.kind,
+		&row.annotation.name,
+		&row.annotation.fold,
+		&row.annotation.outcome,
+		&row.annotation.left,
+		&row.annotationIntent,
+		&row.createdAtRaw,
+		&row.updatedAtRaw,
+		&row.session.VerdictOnly,
+	)
+}
+
+func (row *sessionInfoRow) identityAndRuntimeDestinations() []any {
 	return []any{
 		&row.session.InstanceID,
-		&row.session.InitiatorKind, &row.session.InitiatorID,
+		&row.session.InitiatorKind,
+		&row.session.InitiatorID,
+		&row.session.StartedBy.Kind,
+		&row.session.StartedBy.ComputerID,
+		&row.session.StartedBy.ComputerName,
+		&row.session.StartedBy.SessionID,
+		&row.session.StartedBy.WorkspaceID,
+		&row.session.StartedBy.ProfileID,
+		&row.session.StartedBy.Title,
 		&row.session.EffectiveWorkspaceAccess,
 		&row.session.ID,
 		&row.session.ProfileID,
@@ -292,57 +375,6 @@ func (row *sessionInfoRow) destinations() []any {
 		&row.selectedSpeed,
 		&row.selectedACPOptionsJSON,
 		&row.session.RuntimeSelectionRevision,
-		&row.session.WorkspaceID,
-		&row.worktreeID,
-		&row.sessionType,
-		&row.parentSessionID,
-		&row.rootSessionID,
-		&row.spawnDepth,
-		&row.spawnRole,
-		&row.ttlExpiresAt,
-		&row.autoStopOnParent,
-		&row.notifyCreator,
-		&row.spawnBudgetJSON,
-		&row.permissionPolicyJSON,
-		&row.lineageKind,
-		&row.originMessageID,
-		&row.originAgentName,
-		&row.session.State,
-		&row.archivedAt,
-		&row.acpSessionID,
-		&row.stopActor,
-		&row.session.StopSeq,
-		&row.stopReason,
-		&row.session.StopEscalated, &row.session.StopVerificationFailed,
-		&row.stopDetail,
-		&row.failureKind,
-		&row.failureSummary,
-		&row.crashBundlePath,
-		&row.subprocessPID,
-		&row.subprocessStartedAt,
-		&row.lastUpdateAt,
-		&row.stallState,
-		&row.stallReason,
-		&row.activityJSON,
-		&row.attachedTo, &row.attachExpiresAt,
-		&row.transcriptEpoch,
-		&row.pendingPermissionCount,
-		&row.pendingClarifyCount,
-		&row.attentionRevision,
-		&row.lastSettledRevision,
-		&row.lastSeenRevision,
-		&row.lastSeenAt,
-		&row.attentionChangedAt,
-		&row.endedEarlyTurnID,
-		&row.soulSnapshotID,
-		&row.soulDigest,
-		&row.parentSoulDigest,
-		&row.parkedAt, &row.parkReason, &row.parkUntil, &row.laterReturnedAt, &row.laterPendingMessages,
-		&row.failureSeenAt, &row.pinnedAt,
-		&row.annotation.namespace, &row.annotation.key, &row.annotation.kind,
-		&row.annotation.name, &row.annotation.fold,
-		&row.annotation.outcome, &row.annotation.left, &row.annotationIntent,
-		&row.createdAtRaw, &row.updatedAtRaw, &row.session.VerdictOnly,
 	}
 }
 

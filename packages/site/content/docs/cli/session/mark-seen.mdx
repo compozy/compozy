@@ -9,10 +9,10 @@ Mark a session's Needs you as seen
 
 ### Synopsis
 
-Mark a session's Needs you as seen. A failed turn, a turn that ended early, a return from Later, or a stopped session's failure leaves Needs you until it happens again. A session that still waits on a permission answer, a question, a sign-in, or a stop is refused; answer or resolve it instead. A session that does not need you is returned unchanged.
+Mark the current occurrence as seen. Select up to 500 sessions, one family, one workspace or all workspaces. Pending requests require --acknowledge-blockers.
 
 ```
-compozy session mark-seen <id> [flags]
+compozy session mark-seen [id...] [flags]
 ```
 
 ### Examples
@@ -20,12 +20,18 @@ compozy session mark-seen <id> [flags]
 ```
   # Clear the Needs you of a session you already looked at
   compozy session mark-seen sess-123
+  compozy session mark-seen --root sess-123 --acknowledge-blockers --dry-run
 ```
 
 ### Options
 
 ```
-  -h, --help   help for mark-seen
+      --acknowledge-blockers   Silence pending requests without answering them
+      --all-workspaces         Select all workspaces in the current profile
+      --dry-run                Preview the counts without changes
+  -h, --help                   help for mark-seen
+      --root string            Select a session and all its descendants
+      --workspace string       Select one workspace by ID, name or path
 ```
 
 ### Options inherited from parent commands
@@ -51,5 +57,5 @@ The root `-o, --output` flag accepts these values. A renderer is supported only 
 Example:
 
 ```bash
-compozy session mark-seen <id> -o json
+compozy session mark-seen [id...] -o json
 ```

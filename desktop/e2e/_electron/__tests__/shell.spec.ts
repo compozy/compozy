@@ -35,6 +35,7 @@ import {
   installRuntimeUpdateCoordinator,
 } from "../go-fixtures";
 import { runCommand, startCommand, type RunningCommand } from "../process";
+import { withContentTrace } from "../content-trace";
 import { completeOnboarding, ensureProjectWorkspaceID } from "../helpers";
 import { executableSha256File } from "../../../src/bootstrap/executable-digest";
 import {
@@ -1413,11 +1414,13 @@ test("E2E-011: the daemon-served shell preserves Settings, Chromium effects, and
       "Marketplace",
     ]);
     await expect(product.getByText("Updates", { exact: true })).toBeVisible();
-    for (const section of ["hooks", "extensions", "mcp", "marketplace", "general"] as const) {
-      await product.getByTestId(`settings-section-${section}`).click();
-      await expect(product).toHaveURL(new RegExp(`/settings/${section}(?:\\?|$)`, "u"));
-      await expect(product.getByTestId(`settings-page-${section}`)).toBeVisible();
-    }
+    await withContentTrace(desktop, test.info().outputPath("content-trace.json"), async () => {
+      for (const section of ["hooks", "extensions", "mcp", "marketplace", "general"] as const) {
+        await product.getByTestId(`settings-section-${section}`).click();
+        await expect(product).toHaveURL(new RegExp(`/settings/${section}(?:\\?|$)`, "u"));
+        await expect(product.getByTestId(`settings-page-${section}`)).toBeVisible();
+      }
+    });
     expect(
       await product.evaluate(() => ({
         backdropFilter: CSS.supports("backdrop-filter", "blur(1px)"),

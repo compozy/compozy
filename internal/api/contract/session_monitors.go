@@ -14,6 +14,7 @@ type SessionMonitorSummaryPayload struct {
 
 // SessionMonitorPayload is one daemon-owned monitor registered by a session.
 type SessionMonitorPayload struct {
+	ComputerID  string     `json:"computer_id,omitempty"`
 	MonitorID   string     `json:"monitor_id"`
 	SessionID   string     `json:"session_id"`
 	Kind        string     `json:"kind"`
@@ -67,7 +68,7 @@ func SessionMonitorSummaryFromCount(active int) *SessionMonitorSummaryPayload {
 func SessionMonitorFromDomain(item monitorpkg.Monitor) SessionMonitorPayload {
 	payload := SessionMonitorPayload{
 		MonitorID: item.ID, SessionID: item.SessionID, Kind: string(item.Kind),
-		Description: item.Description, TerminalID: item.TerminalID, Until: item.Until,
+		Description: item.Description, ComputerID: item.ComputerID, TerminalID: item.TerminalID, Until: item.Until,
 		Pattern: item.Pattern, Branch: item.Branch, Status: string(item.Status), CreatedAt: item.CreatedAt,
 		DeadlineAt: item.DeadlineAt, Reason: item.Reason, ExitCode: item.ExitCode, FireCount: item.FireCount,
 		TargetSessionIDs: item.TargetSessionIDs, States: item.States,
@@ -80,8 +81,8 @@ func SessionMonitorFromDomain(item monitorpkg.Monitor) SessionMonitorPayload {
 	if !item.FiredAt.IsZero() {
 		payload.FiredAt = new(item.FiredAt)
 	}
-	if !item.LastFiredAt.IsZero() {
-		payload.LastFiredAt = new(item.LastFiredAt)
+	if item.LastFiredAt != nil && !item.LastFiredAt.IsZero() {
+		payload.LastFiredAt = new(*item.LastFiredAt)
 	}
 	return payload
 }

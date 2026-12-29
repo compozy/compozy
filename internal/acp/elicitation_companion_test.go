@@ -3,7 +3,6 @@ package acp
 import (
 	"testing"
 
-	acpsdk "github.com/coder/acp-go-sdk"
 	toolspkg "github.com/compozy/compozy/internal/tools"
 )
 
@@ -17,7 +16,7 @@ func TestElicitationQuestionsReleasesTheCompanionOfADroppedParent(t *testing.T) 
 		t.Parallel()
 		// The parent offers duplicate option labels, which the domain's own question
 		// validation rejects, so the parent cannot render.
-		schema := acpsdk.UnstableElicitationSchema{
+		schema := wireElicitationSchema{
 			Properties: map[string]any{
 				"question_0": map[string]any{
 					"type":        "string",
@@ -65,7 +64,7 @@ func TestElicitationQuestionsKeepsTheFoldedCompanion(t *testing.T) {
 
 	t.Run("Should keep the companion folded into its parent", func(t *testing.T) {
 		t.Parallel()
-		schema := acpsdk.UnstableElicitationSchema{
+		schema := wireElicitationSchema{
 			Properties: map[string]any{
 				"question_0": map[string]any{
 					"type":        "string",
@@ -110,7 +109,7 @@ func TestElicitationQuestionsReleasesACompanionKeySortedBeforeItsParent(t *testi
 
 	t.Run("Should release a companion whose key sorts before its parent", func(t *testing.T) {
 		t.Parallel()
-		schema := acpsdk.UnstableElicitationSchema{
+		schema := wireElicitationSchema{
 			Properties: map[string]any{
 				"a_note": map[string]any{
 					"type":  "string",
@@ -146,7 +145,7 @@ func TestElicitationContentDeliversTheReleasedCompanion(t *testing.T) {
 
 	t.Run("Should deliver the released companion's answer", func(t *testing.T) {
 		t.Parallel()
-		schema := acpsdk.UnstableElicitationSchema{
+		schema := wireElicitationSchema{
 			Properties: map[string]any{
 				"question_0": map[string]any{
 					"type":        "string",
@@ -174,7 +173,7 @@ func TestElicitationContentDeliversTheReleasedCompanion(t *testing.T) {
 		if err != nil {
 			t.Fatalf("elicitationContent() error = %v", err)
 		}
-		if content["question_0_note"] != "my note" {
+		if elicitationScalar(t, content["question_0_note"]) != "my note" {
 			t.Fatalf("content = %#v, want the companion's answer delivered", content)
 		}
 	})

@@ -7,15 +7,18 @@ import (
 	"strings"
 
 	"github.com/compozy/compozy/internal/api/contract"
+	"github.com/compozy/compozy/internal/credential"
 	profilepkg "github.com/compozy/compozy/internal/profile"
 	terminalpkg "github.com/compozy/compozy/internal/terminal"
 	toolspkg "github.com/compozy/compozy/internal/tools"
+	"github.com/compozy/compozy/internal/workspaceaccess"
 )
 
 func (n *daemonNativeTools) nativeTerminalContext(
 	ctx context.Context,
 	scope toolspkg.Scope,
 	req toolspkg.CallRequest,
+	target nativeTerminalTarget,
 ) (terminalpkg.Manager, terminalpkg.Actor, string, error) {
 	if n == nil || n.deps == nil || n.deps.Terminals == nil {
 		return nil, terminalpkg.Actor{}, "", fmt.Errorf(
@@ -28,14 +31,7 @@ func (n *daemonNativeTools) nativeTerminalContext(
 			"terminal service is unavailable: %w", terminalpkg.ErrServiceUnavailable,
 		)
 	}
-	workspaceID := strings.TrimSpace(scope.WorkspaceID)
-	if workspaceID == "" {
-		return nil, terminalpkg.Actor{}, "", &terminalpkg.Error{
-			Code:    terminalpkg.ErrorCodeRequiresWorkspace,
-			Message: "terminal actions require a workspace",
-			Err:     terminalpkg.ErrRequiresWorkspace,
-		}
-	}
+	sourceID := strings.TrimSpace(scope.WorkspaceID)
 	profileID := strings.TrimSpace(scope.ProfileID)
 	if profileID == "" {
 		return nil, terminalpkg.Actor{}, "", toolspkg.NewToolError(
@@ -46,9 +42,25 @@ func (n *daemonNativeTools) nativeTerminalContext(
 			toolspkg.ReasonSchemaInvalid,
 		)
 	}
-	actor, err := n.nativeTerminalActor(ctx, workspaceID, profileID, req)
+	actor, err := n.terminalCaller(ctx, scope, req)
 	if err != nil {
 		return nil, terminalpkg.Actor{}, "", err
+	}
+	destination, err := n.terminalDestination(ctx, manager, scope, req, target)
+	if err != nil {
+		return nil, terminalpkg.Actor{}, "", err
+	}
+	workspaceID, profileID := destination.WorkspaceID, destination.ProfileID
+	if workspaceID == "" {
+		return nil, terminalpkg.Actor{}, "", &terminalpkg.Error{
+			Code:    terminalpkg.ErrorCodeRequiresWorkspace,
+			Message: "terminal actions require a workspace",
+			Err:     terminalpkg.ErrRequiresWorkspace,
+		}
+	}
+	if scope.RemoteCaller == nil && (sourceID != workspaceID || actor.ProfileID != profileID) {
+		actor.Source = &terminalpkg.ActorSource{WorkspaceID: sourceID, ProfileID: actor.ProfileID}
+		actor.ProfileID = profileID
 	}
 	return manager, actor, workspaceID, nil
 }
@@ -75,6 +87,19 @@ func (n *daemonNativeTools) terminalToolInfos(
 }
 
 func terminalToolError(id toolspkg.ToolID, err error) error {
+	if typed, ok := errors.AsType[*credential.Error](err); ok {
+		message := terminalpkg.CredentialMessage(typed)
+		result := toolspkg.NewToolError(
+			toolspkg.ErrorCode(typed.Code),
+			id,
+			message,
+			typed,
+			toolspkg.ReasonCode(typed.Code),
+		)
+		result.PublicMessage = message
+		result.HTTPStatus = typed.Status
+		return result
+	}
 	if toolErr, ok := errors.AsType[*toolspkg.ToolError](err); ok {
 		return toolErr
 	}
@@ -175,4 +200,89 @@ func nonContractTerminalToolError(id toolspkg.ToolID, err error) error {
 	default:
 		return toolspkg.NewToolError(toolspkg.ErrorCodeBackendFailed, id, err.Error(), err)
 	}
+}
+
+type nativeTerminalTarget struct {
+	workspace string
+	id        terminalpkg.ID
+}
+
+type terminalDestinationResolver interface {
+	TerminalDestination(terminalpkg.ID) (terminalpkg.Destination, bool)
+}
+
+// The API binds remote calls. Only local ID calls still need an owner lookup.
+func (n *daemonNativeTools) terminalDestination(
+	ctx context.Context,
+	manager terminalpkg.Manager,
+	scope toolspkg.Scope,
+	req toolspkg.CallRequest,
+	target nativeTerminalTarget,
+) (terminalpkg.Destination, error) {
+	current := terminalpkg.Destination{
+		WorkspaceID: strings.TrimSpace(scope.WorkspaceID),
+		ProfileID:   strings.TrimSpace(scope.ProfileID),
+	}
+	if target.id == "" {
+		if workspaceID := strings.TrimSpace(target.workspace); workspaceID != "" {
+			current.WorkspaceID = workspaceID
+		} else if scope.RemoteCaller != nil {
+			err := toolspkg.NewToolError(
+				toolspkg.ErrorCodeInvalidInput,
+				req.ToolID,
+				"workspace is required on another computer. List workspaces with compozy__workspace_list on that computer.",
+				toolspkg.ErrToolInvalidInput,
+				toolspkg.ReasonSchemaInvalid,
+			)
+			err.PublicMessage = err.Message
+			return current, err
+		}
+		return current, nil
+	}
+	if scope.RemoteCaller != nil {
+		if current.WorkspaceID == "" {
+			current.WorkspaceID = workspaceaccess.UserSelector
+		}
+		return current, nil
+	}
+	resolver, ok := manager.(terminalDestinationResolver)
+	if !ok {
+		return current, nil
+	}
+	owner, found := resolver.TerminalDestination(target.id)
+	if !found {
+		return current, &terminalpkg.Error{
+			Code:    terminalpkg.ErrorCodeNotFound,
+			Message: terminalpkg.ErrNotFound.Error(),
+			Err:     terminalpkg.ErrNotFound,
+		}
+	}
+	if owner.WorkspaceID == "" {
+		owner.WorkspaceID = workspaceaccess.UserSelector
+	}
+	if owner == current {
+		return owner, nil
+	}
+	binder := newNativeWorkspaceInputBinder(
+		n.deps.Workspaces,
+		n.deps.Sessions,
+		n.deps.WorkspaceAccess,
+		n.deps.WorkspaceAccessPrompter,
+	)
+	actor, _, err := binder.nativeWorkspaceAccessActor(ctx, scope)
+	if err != nil {
+		return current, errors.Join(nativeWorkspaceAccessDeniedError(req.ToolID), err)
+	}
+	_, err = binder.authorizeAccessTarget(
+		ctx,
+		scope,
+		terminalToolDescriptor(req.ToolID),
+		req,
+		actor,
+		nativeAccessTarget{
+			ref:   workspaceaccess.ScopeTarget(owner.WorkspaceID, owner.ProfileID),
+			label: owner.WorkspaceID,
+		},
+	)
+	return owner, err
 }

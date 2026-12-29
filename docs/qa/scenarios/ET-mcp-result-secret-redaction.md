@@ -36,3 +36,13 @@ scenario remains required before the modernization workstream closes.
 2026-10-05: Deferred from this QA cycle by the user's explicit scope reduction.
 Coverage remains outstanding; this skip is not a passing result. Resume from the dated
 report's session matrix in a future QA cycle.
+
+### Shared hosted listings
+
+1. Bind two profiles to servers with identical tools and different credentials.
+2. Restrict the second profile to one read tool.
+3. Pause projection updates and register a secret that occurs in the tool description.
+4. Request `tools/list` again on each existing connection, first with stdio and then with HTTP.
+5. Check that both lists mask the secret and respect the tool policy of each profile.
+6. Call the read tool from both profiles and check the authenticated account at the server.
+7. Stop the refresh request at the daemon. Check that the next list fails without cached content.

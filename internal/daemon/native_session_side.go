@@ -66,7 +66,7 @@ func (n *daemonNativeTools) sessionSideOpen(
 		return toolspkg.ToolResult{}, nativeInputError(req.ToolID, err)
 	}
 	result, err := manager.OpenSide(
-		ctx,
+		session.WithToolActor(ctx, scope),
 		session.OpenSideOpts{
 			SourceSessionID: strings.TrimSpace(input.SessionID),
 			WorkspaceID:     workspaceID,
@@ -179,14 +179,14 @@ func (n *daemonNativeTools) sessionSideMutation(
 	if !ok {
 		return toolspkg.ToolResult{}, session.ErrSideUnavailable
 	}
-	if !scope.Operator {
-		if strings.TrimSpace(scope.SessionID) == "" {
+	if !scope.HumanOperator() {
+		if scope.SenderKey() == "" {
 			return toolspkg.ToolResult{}, toolspkg.NewWorkspaceAccessDeniedError(
 				req.ToolID,
 				"A caller session is required.",
 			)
 		}
-		ctx = session.WithActingSession(ctx, scope.SessionID)
+		ctx = session.WithToolActor(ctx, scope)
 	}
 	if req.ToolID == toolspkg.ToolIDSessionSidePromote {
 		result, err := manager.PromoteSide(ctx, workspace, target.ProfileID, target.ID)
@@ -198,7 +198,7 @@ func (n *daemonNativeTools) sessionSideMutation(
 			"Promoted side chat "+target.ID,
 		)
 	}
-	if target.ID == scope.SessionID {
+	if target.ID == scope.SenderKey() {
 		return toolspkg.ToolResult{}, nativeInputError(req.ToolID, errors.New("you cannot delete your own session"))
 	}
 	if target.Lineage == nil || target.Lineage.Kind != store.LineageKindSide {

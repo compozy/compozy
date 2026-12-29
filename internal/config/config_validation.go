@@ -16,7 +16,7 @@ func (c *Config) validateWithEnv(lookup envLookup) error {
 	if c == nil {
 		return errors.New("config is required")
 	}
-	if err := validateProjectApprovals(c.ProjectApprovals); err != nil {
+	if err := c.Credentials.validate(); err != nil {
 		return err
 	}
 	if err := c.validateCore(); err != nil {

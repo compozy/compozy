@@ -10,20 +10,41 @@ import (
 	"database/sql"
 )
 
+const dismissDelegationFailure = `-- name: DismissDelegationFailure :execrows
+UPDATE session_subagents SET failure_seen_at = ?1
+WHERE child_session_id = ?2 AND origin = 'delegated' AND status = 'failed'
+ AND child_activity <> 'working' AND failure_seen_at IS NULL
+`
+
+type DismissDelegationFailureParams struct {
+	Stamp   sql.NullString `json:"stamp"`
+	ChildID sql.NullString `json:"child_id"`
+}
+
+func (q *Queries) DismissDelegationFailure(ctx context.Context, arg DismissDelegationFailureParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, dismissDelegationFailure, arg.Stamp, arg.ChildID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
 const dismissSessionAttention = `-- name: DismissSessionAttention :execrows
 UPDATE sessions
-SET ended_early_turn_id = '', later_returned_at = NULL,
- failure_seen_at = CASE WHEN state = 'stopped' AND trim(COALESCE(failure_kind, '')) NOT IN ('', 'cancellation') AND failure_seen_at IS NULL THEN ?1 ELSE failure_seen_at END,
+SET blocker_ack_revision = CASE WHEN CAST(?1 AS INTEGER) = 1 THEN blocker_revision ELSE blocker_ack_revision END,
+ ended_early_turn_id = '', later_returned_at = NULL,
+ failure_seen_at = CASE WHEN state = 'stopped' AND trim(COALESCE(failure_kind, '')) NOT IN ('', 'cancellation') AND failure_seen_at IS NULL THEN ?2 ELSE failure_seen_at END,
  last_seen_revision = CASE WHEN last_settled_revision > last_seen_revision THEN attention_revision + 1 ELSE last_seen_revision END,
- last_seen_at = CASE WHEN last_settled_revision > last_seen_revision THEN ?1 ELSE last_seen_at END,
- attention_revision = attention_revision + 1, attention_changed_at = ?1
-WHERE id = ?2 AND attention_revision = ?3 AND ended_early_turn_id = ?4
- AND (CASE WHEN COALESCE(failure_kind, '') <> '' THEN json_array(failure_kind, failure_summary, crash_bundle_path, updated_at) ELSE '' END) = ?5
- AND (ended_early_turn_id <> '' OR later_returned_at IS NOT NULL OR
+ last_seen_at = CASE WHEN last_settled_revision > last_seen_revision THEN ?2 ELSE last_seen_at END,
+ attention_revision = attention_revision + 1, attention_changed_at = ?2
+WHERE id = ?3 AND attention_revision = ?4 AND ended_early_turn_id = ?5
+ AND (CASE WHEN COALESCE(failure_kind, '') <> '' THEN json_array(failure_kind, failure_summary, crash_bundle_path, updated_at) ELSE '' END) = ?6
+ AND (CAST(?1 AS INTEGER) = 1 OR ended_early_turn_id <> '' OR later_returned_at IS NOT NULL OR
  (state = 'stopped' AND trim(COALESCE(failure_kind, '')) NOT IN ('', 'cancellation') AND failure_seen_at IS NULL))
 `
 
 type DismissSessionAttentionParams struct {
+	Acknowledge     int64          `json:"acknowledge"`
 	Stamp           sql.NullString `json:"stamp"`
 	ID              string         `json:"id"`
 	Revision        int64          `json:"revision"`
@@ -33,6 +54,7 @@ type DismissSessionAttentionParams struct {
 
 func (q *Queries) DismissSessionAttention(ctx context.Context, arg DismissSessionAttentionParams) (int64, error) {
 	result, err := q.db.ExecContext(ctx, dismissSessionAttention,
+		arg.Acknowledge,
 		arg.Stamp,
 		arg.ID,
 		arg.Revision,
@@ -43,4 +65,143 @@ func (q *Queries) DismissSessionAttention(ctx context.Context, arg DismissSessio
 		return 0, err
 	}
 	return result.RowsAffected()
+}
+
+const getSessionAttention = `-- name: GetSessionAttention :one
+SELECT s.pending_credential_count, s.pending_permission_count, s.pending_clarify_count,
+ s.blocker_revision, s.blocker_ack_revision, s.attention_revision, s.last_settled_revision, s.last_seen_revision,
+ s.last_seen_at, s.attention_changed_at, s.ended_early_turn_id, s.failure_seen_at,
+ CAST(EXISTS (SELECT 1 FROM session_subagents r JOIN sessions parent ON parent.id = r.parent_session_id
+  WHERE r.child_session_id = s.id AND r.workspace_id = s.workspace_id
+  AND parent.profile_id = s.profile_id AND r.origin = 'delegated' AND r.status = 'failed'
+  AND r.child_activity <> 'working' AND r.failure_seen_at IS NULL) AS INTEGER) AS delegation_failure_unseen,
+ CAST(CASE WHEN COALESCE(s.failure_kind, '') <> ''
+  THEN json_array(s.failure_kind, s.failure_summary, s.crash_bundle_path, s.updated_at) ELSE '' END AS TEXT) AS failure_identity
+FROM sessions s WHERE s.id = ?1
+`
+
+type GetSessionAttentionRow struct {
+	PendingCredentialCount  int64          `json:"pending_credential_count"`
+	PendingPermissionCount  int64          `json:"pending_permission_count"`
+	PendingClarifyCount     int64          `json:"pending_clarify_count"`
+	BlockerRevision         int64          `json:"blocker_revision"`
+	BlockerAckRevision      int64          `json:"blocker_ack_revision"`
+	AttentionRevision       int64          `json:"attention_revision"`
+	LastSettledRevision     int64          `json:"last_settled_revision"`
+	LastSeenRevision        int64          `json:"last_seen_revision"`
+	LastSeenAt              sql.NullString `json:"last_seen_at"`
+	AttentionChangedAt      sql.NullString `json:"attention_changed_at"`
+	EndedEarlyTurnID        string         `json:"ended_early_turn_id"`
+	FailureSeenAt           sql.NullString `json:"failure_seen_at"`
+	DelegationFailureUnseen int64          `json:"delegation_failure_unseen"`
+	FailureIdentity         string         `json:"failure_identity"`
+}
+
+func (q *Queries) GetSessionAttention(ctx context.Context, id string) (GetSessionAttentionRow, error) {
+	row := q.db.QueryRowContext(ctx, getSessionAttention, id)
+	var i GetSessionAttentionRow
+	err := row.Scan(
+		&i.PendingCredentialCount,
+		&i.PendingPermissionCount,
+		&i.PendingClarifyCount,
+		&i.BlockerRevision,
+		&i.BlockerAckRevision,
+		&i.AttentionRevision,
+		&i.LastSettledRevision,
+		&i.LastSeenRevision,
+		&i.LastSeenAt,
+		&i.AttentionChangedAt,
+		&i.EndedEarlyTurnID,
+		&i.FailureSeenAt,
+		&i.DelegationFailureUnseen,
+		&i.FailureIdentity,
+	)
+	return i, err
+}
+
+const raiseDelegationFailure = `-- name: RaiseDelegationFailure :execrows
+UPDATE session_subagents SET failure_seen_at = NULL
+WHERE child_session_id = ?1 AND origin = 'delegated' AND status = 'failed'
+`
+
+func (q *Queries) RaiseDelegationFailure(ctx context.Context, childID sql.NullString) (int64, error) {
+	result, err := q.db.ExecContext(ctx, raiseDelegationFailure, childID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
+const sessionAttentionOwner = `-- name: SessionAttentionOwner :one
+SELECT EXISTS (
+ SELECT 1 FROM sessions
+ WHERE id = ?1 AND profile_id = ?2
+ AND workspace_id = ?3 AND archived_at IS NULL
+)
+`
+
+type SessionAttentionOwnerParams struct {
+	ID          string `json:"id"`
+	ProfileID   string `json:"profile_id"`
+	WorkspaceID string `json:"workspace_id"`
+}
+
+func (q *Queries) SessionAttentionOwner(ctx context.Context, arg SessionAttentionOwnerParams) (bool, error) {
+	row := q.db.QueryRowContext(ctx, sessionAttentionOwner, arg.ID, arg.ProfileID, arg.WorkspaceID)
+	var exists bool
+	err := row.Scan(&exists)
+	return exists, err
+}
+
+const sessionAttentionTargets = `-- name: SessionAttentionTargets :many
+SELECT s.id, s.workspace_id, s.attention_revision, s.blocker_revision
+FROM sessions s LEFT JOIN workspaces w ON w.id = s.workspace_id
+WHERE s.profile_id = ?1 AND s.session_type <> 'triage' AND w.archived_at IS NULL AND s.archived_at IS NULL
+ AND NOT (s.session_type = 'system' AND EXISTS (
+ SELECT 1 FROM session_creation_profiles policy WHERE policy.profile_ref = s.creation_profile_ref
+ AND json_extract(policy.profile_json, '$.runtime_mode') = 'verdict-only'))
+ AND (?2 = '' OR s.workspace_id = ?2)
+ AND (?3 = '[]' OR s.id IN (SELECT value FROM json_each(?3)))
+ORDER BY s.id
+`
+
+type SessionAttentionTargetsParams struct {
+	ProfileID string `json:"profile_id"`
+	Workspace any    `json:"workspace"`
+	Ids       any    `json:"ids"`
+}
+
+type SessionAttentionTargetsRow struct {
+	ID                string `json:"id"`
+	WorkspaceID       string `json:"workspace_id"`
+	AttentionRevision int64  `json:"attention_revision"`
+	BlockerRevision   int64  `json:"blocker_revision"`
+}
+
+func (q *Queries) SessionAttentionTargets(ctx context.Context, arg SessionAttentionTargetsParams) ([]SessionAttentionTargetsRow, error) {
+	rows, err := q.db.QueryContext(ctx, sessionAttentionTargets, arg.ProfileID, arg.Workspace, arg.Ids)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []SessionAttentionTargetsRow{}
+	for rows.Next() {
+		var i SessionAttentionTargetsRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.WorkspaceID,
+			&i.AttentionRevision,
+			&i.BlockerRevision,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }

@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+	"time"
 
 	"github.com/compozy/compozy/internal/store"
 	"github.com/compozy/compozy/internal/store/globaldb/sqlcgen"
@@ -70,11 +71,15 @@ func (g *SessionRepo) UpdateSessionState(ctx context.Context, update store.Sessi
 	}
 	// dynamic-sql: the mutable session-state field set is explicitly partial and alters assignments.
 	var result sql.Result
-	err = store.ExecuteWriteOperation(
+	var ending []string
+	if update.State == globalDBSessionStateStopped {
+		ending = []string{update.ID}
+	}
+	err = g.withSessionEndTransaction(
 		ctx,
-		g.db,
 		"update session state",
-		func(ctx context.Context, tx *store.WriteTx) error {
+		ending,
+		func(tx globalSQLExecutor) error {
 			if update.State != "" && update.State != globalDBSessionStateStopped {
 				workspaceID, err := sqlcgen.New(tx).GetSessionWorkspaceID(ctx, update.ID)
 				if err != nil && !errors.Is(err, sql.ErrNoRows) {
@@ -166,9 +171,11 @@ func (g *SessionRepo) ListSessions(
 	sqlQuery, args = store.AppendLimit(sqlQuery, args, query.Limit)
 
 	// dynamic-sql: session catalog filters, resumability, ordering, and limit alter statement structure.
+	started := time.Now()
+	poolBefore := g.readDB.Stats()
 	rows, err := g.queryRead(ctx, sqlQuery, args...)
 	if err != nil {
-		return nil, fmt.Errorf("store: query sessions: %w", err)
+		return nil, g.sessionReadError(ctx, query, started, poolBefore, "query", 0, err)
 	}
 	defer func() {
 		if closeErr := rows.Close(); closeErr != nil {
@@ -181,7 +188,7 @@ func (g *SessionRepo) ListSessions(
 	for rows.Next() {
 		session, scanErr := reader.scan(rows)
 		if scanErr != nil {
-			return nil, scanErr
+			return nil, g.sessionReadError(ctx, query, started, poolBefore, "scan", len(sessions), scanErr)
 		}
 		if expiry := session.AttachExpiresAtValue(); expiry != nil && !expiry.After(now) {
 			session.SetAttach("", nil)
@@ -189,7 +196,7 @@ func (g *SessionRepo) ListSessions(
 		sessions = append(sessions, session)
 	}
 	if err := rows.Err(); err != nil {
-		return nil, fmt.Errorf("store: iterate sessions: %w", err)
+		return nil, g.sessionReadError(ctx, query, started, poolBefore, "iterate", len(sessions), err)
 	}
 
 	return sessions, nil
@@ -358,6 +365,11 @@ func (g *SessionRepo) registerSession(
 			return fmt.Errorf("store: session %q still has pending telemetry cleanup", session.ID)
 		}
 	}
+	if session.State == globalDBSessionStateStopped {
+		if err := captureSessionCredentials(ctx, exec, session.ID); err != nil {
+			return err
+		}
+	}
 	affected, err := queries.UpsertSession(ctx, params)
 	if err != nil {
 		err = mapSessionAnnotationConstraint(err)
@@ -425,7 +437,7 @@ func newSessionCatalogRecord(sessionInput *store.SessionInfo) (sessionCatalogRec
 	session := *sessionInput
 
 	lineage := store.NormalizeSessionLineage(session.ID, session.Lineage)
-	lineage.PermissionPolicy = store.DecodeIntent(lineage.PermissionPolicy, lineage.Kind, session.SessionType)
+	lineage.PermissionPolicy = lineage.PermissionPolicy.WithIntent(lineage.Kind, session.SessionType)
 	if err := store.ValidateSessionLineage(session.ID, lineage); err != nil {
 		return sessionCatalogRecord{}, err
 	}
@@ -433,7 +445,7 @@ func newSessionCatalogRecord(sessionInput *store.SessionInfo) (sessionCatalogRec
 	if err != nil {
 		return sessionCatalogRecord{}, err
 	}
-	permissionPolicyJSON, err := store.EncodeSessionPermissionPolicy(lineage.PermissionPolicy)
+	permissionPolicyJSON, err := lineage.PermissionPolicy.Encoded()
 	if err != nil {
 		return sessionCatalogRecord{}, err
 	}

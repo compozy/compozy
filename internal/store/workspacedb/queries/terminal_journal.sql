@@ -2,14 +2,16 @@
 INSERT INTO terminal_commands (
   id, terminal_id, profile_id, actor_kind, actor_id, session_id, run_id,
   command, argv_digest, cwd, started_at, duration_ms, exit_code, exit_signal,
-  exit_cause, detected_by, approval, output_bytes, truncated, recording_id
+  exit_cause, detected_by, approval, output_bytes, truncated, recording_id,
+  actor_computer_id, actor_computer_name
 ) VALUES (
   sqlc.arg(id), sqlc.narg(terminal_id), sqlc.arg(profile_id), sqlc.arg(actor_kind),
   sqlc.arg(actor_id), sqlc.narg(session_id), sqlc.narg(run_id), sqlc.arg(command),
   sqlc.narg(argv_digest), sqlc.arg(cwd), sqlc.arg(started_at), sqlc.narg(duration_ms),
   sqlc.narg(exit_code), sqlc.narg(exit_signal), sqlc.arg(exit_cause),
   sqlc.arg(detected_by), sqlc.arg(approval), sqlc.arg(output_bytes),
-  sqlc.arg(truncated), sqlc.narg(recording_id)
+  sqlc.arg(truncated), sqlc.narg(recording_id),
+  sqlc.arg(actor_computer_id), sqlc.arg(actor_computer_name)
 );
 
 -- name: UpdateTerminalCommandRecording :exec

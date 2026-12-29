@@ -13,6 +13,7 @@ import type {
 } from "@/data/notifications";
 import type { ComputerSnapshot } from "@/data/types";
 import { SessionProvider, type SessionState } from "@/features/auth/session-context";
+import { CredentialsProvider } from "@/features/credentials/credentials-context";
 import { NeedsYouProvider } from "@/features/needs-you/needs-you-context";
 
 import { DeliveredNotifications } from "../delivered-notifications";
@@ -263,7 +264,9 @@ describe("the notifications that the system shows", () => {
       <DataSourceProvider value={source}>
         <SessionProvider initial={SIGNED_IN}>
           <NeedsYouProvider>
-            <DeliveredNotifications />
+            <CredentialsProvider>
+              <DeliveredNotifications />
+            </CredentialsProvider>
           </NeedsYouProvider>
         </SessionProvider>
       </DataSourceProvider>
@@ -289,6 +292,25 @@ describe("the notifications that the system shows", () => {
     const { read, shown } = await renderDelivered();
     expect(shown()).toEqual([PENDING, FINISHED]);
     expect(read).toHaveBeenCalledTimes(1);
+  });
+
+  it("Should follow the state of a password request, and never ask for it as an interaction", async () => {
+    const password = (requestId: string): DeliveredNotification => ({
+      eventId: requestId,
+      target: { ...CARD, computerId: "cmp_studio", requestId },
+    });
+    const { put, read, shown, update } = await renderDelivered();
+    read.mockClear();
+    // The fixture computer has one open password request.
+    put(password("crq_aws"));
+    put(password("crq_removed"));
+    mockContentVisible = false;
+    await update();
+    mockContentVisible = true;
+    await update();
+    expect(shown()).toContainEqual(password("crq_aws"));
+    expect(shown()).not.toContainEqual(password("crq_removed"));
+    expect(read).not.toHaveBeenCalled();
   });
 
   it("Should stay while their computer is offline", async () => {

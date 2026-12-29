@@ -269,7 +269,7 @@ func (m *Manager) releaseMissingSessionStart(
 	}
 	m.removeActive(accepted.session.ID)
 	if m.hostedMCP != nil {
-		m.hostedMCP.CancelLaunch(accepted.session.ID)
+		m.hostedMCP.CancelLaunch(ctx, accepted.session.ID)
 	}
 	accepted.session.clearProviderSecretRedactions()
 	return false, errors.Join(ErrRecoveryPersistence, cause)
@@ -321,7 +321,7 @@ func (m *Manager) finishRetainedSessionStart(ctx context.Context, accepted *acce
 		}
 	}
 	if m.hostedMCP != nil {
-		m.hostedMCP.CancelLaunch(accepted.session.ID)
+		m.hostedMCP.CancelLaunch(ctx, accepted.session.ID)
 	}
 	accepted.session.clearProviderSecretRedactions()
 }

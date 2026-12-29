@@ -71,6 +71,13 @@ overlaps: MS-always-on-check-in-sources; RT-spawn-budget-context
 10. Manually inspect HTTP/UDS, CLI `show -o json`, compact native-tool instance
     status and the profile-scoped bell. Complete the product visual QA before
     changing `qa_status` to `pass`.
+11. In the same profile, create a Global instance and a project instance for the same agent.
+    - Run `compozy agent instance budget <agent> --global --tokens 20000000 --usd off`.
+    - Read the Global instance with `compozy agent instance show <agent> --global -o json`.
+      Confirm the 20,000,000-token cap and that the USD cap is absent.
+    - Record different token usage in each main session. Confirm each instance reports only its own usage.
+    - Reach the Global token cap. Confirm the next automatic turn is held and the project usage is unchanged.
+    - Advance past local midnight and resume the Global instance. Confirm it reports zero tokens for the new day.
 
 The automated journey boots the actual daemon and ACP test provider. It uses
 HTTP to configure the limit, read the pause and resume. On systems with Unix

@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log/slog"
 	"os"
 	"path/filepath"
 	"runtime/pprof"
@@ -21,6 +22,7 @@ import (
 	"github.com/compozy/compozy/internal/acp"
 	commandpkg "github.com/compozy/compozy/internal/command"
 	compozyconfig "github.com/compozy/compozy/internal/config"
+	"github.com/compozy/compozy/internal/diagnostics"
 	eventspkg "github.com/compozy/compozy/internal/events"
 	hookspkg "github.com/compozy/compozy/internal/hooks"
 	"github.com/compozy/compozy/internal/profiling"
@@ -1136,6 +1138,103 @@ func TestPromptFatalProcessFailureStopsSessionAndPreservesReadOnlyHistory(t *tes
 	})
 
 	for _, tc := range []struct {
+		name             string
+		status           subprocess.ExitStatus
+		exitedBeforeStop bool
+		reason           store.FailureReasonCode
+		wantCrash        bool
+	}{
+		{
+			name:   "Should classify a late exit status after the last recovery attempt",
+			status: subprocess.ExitStatus{ExitCode: 23}, exitedBeforeStop: true, wantCrash: true,
+		},
+		{
+			name:   "Should classify a signal that ended the process before cleanup",
+			status: subprocess.ExitStatus{ExitCode: -1, Signal: "killed"}, exitedBeforeStop: true, wantCrash: true,
+		},
+		{
+			name:   "Should retain a transport failure after a clean exit",
+			status: subprocess.ExitStatus{ExitCode: 0}, exitedBeforeStop: true,
+		},
+		{
+			name:   "Should not treat a cleanup signal as a crash",
+			status: subprocess.ExitStatus{ExitCode: -1, Signal: "terminated"},
+		},
+		{
+			name:   "Should not treat a nonzero cleanup exit as a crash",
+			status: subprocess.ExitStatus{ExitCode: 23},
+		},
+		{
+			name:   "Should retain a specific transport diagnosis after a late exit",
+			status: subprocess.ExitStatus{ExitCode: 23}, exitedBeforeStop: true,
+			reason: store.FailureReasonPromptDeliveryReadFailed,
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+
+			h := newHarness(t)
+			h.manager.promptRecoveryDelays = []time.Duration{0}
+			session := createSession(t, h)
+			t.Cleanup(func() {
+				if _, ok := h.manager.Get(session.ID); ok {
+					reportSessionStop(t, h, session.ID)
+				}
+			})
+			// The OS can confirm exit before the waiter publishes the status and closes Done.
+			h.driver.verifyExitHook = func(proc *AgentProcess) (bool, error) {
+				return isProcessDone(proc) || (tc.exitedBeforeStop && proc == h.driver.lastProcess().handle), nil
+			}
+			const disconnect = "peer disconnected before response"
+			h.driver.promptHook = func(proc *fakeProcess, req acp.PromptRequest) (<-chan acp.AgentEvent, error) {
+				proc.handle.exitStatusFn = func() (subprocess.ExitStatus, bool) {
+					return tc.status, isProcessDone(proc.handle)
+				}
+				source := make(chan acp.AgentEvent, 1)
+				source <- acp.AgentEvent{
+					Type: acp.EventTypeError, TurnID: req.TurnID, Error: disconnect,
+					Failure: &store.SessionFailure{Kind: store.FailureTransport, Summary: disconnect, ReasonCode: tc.reason},
+				}
+				close(source)
+				return source, nil
+			}
+
+			stream, err := h.manager.Prompt(testutil.Context(t), session.ID, "hello")
+			if err != nil {
+				t.Fatalf("Prompt() error = %v", err)
+			}
+			events := collectEvents(t, stream)
+			if countAgentEvents(events, acp.EventTypeRuntimeRecoveryExhausted) != 1 ||
+				countAgentEvents(events, acp.EventTypeError) != 1 {
+				t.Fatalf("events = %#v, want recovery exhaustion", events)
+			}
+			if got := len(h.driver.promptCalls); got != 2 {
+				t.Fatalf("prompt calls = %d, want initial prompt and one recovery", got)
+			}
+			kind, cause, reason := store.FailureTransport, CauseFailed, store.StopError
+			if tc.wantCrash {
+				kind, cause, reason = store.FailureProcess, CauseProcessExited, store.StopAgentCrashed
+			}
+			terminal := events[len(events)-1]
+			if terminal.Type != acp.EventTypeError || terminal.Failure == nil ||
+				terminal.Failure.Kind != kind || terminal.Failure.ReasonCode != tc.reason {
+				t.Fatalf("terminal = %#v, want failure %q with reason %q", terminal, kind, tc.reason)
+			}
+			if tc.wantCrash && tc.status.ExitCode == 23 && !strings.Contains(terminal.Error, "exit code 23") {
+				t.Fatalf("terminal error = %q, want the exit code", terminal.Error)
+			}
+			h.notifier.waitForStopped(t, session.ID)
+			meta := readMeta(t, session.MetaPath())
+			if got, _ := session.stopCauseDetail(); got != cause || meta.StopReason == nil ||
+				*meta.StopReason != reason ||
+				meta.Failure == nil ||
+				meta.Failure.Kind != kind {
+				t.Fatalf("stop cause = %v, meta = %#v, want %v, %q and %q", got, meta, cause, reason, kind)
+			}
+		})
+	}
+
+	for _, tc := range []struct {
 		name         string
 		userCanceled bool
 		wantPending  bool
@@ -1146,7 +1245,14 @@ func TestPromptFatalProcessFailureStopsSessionAndPreservesReadOnlyHistory(t *tes
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 
-			h := newHarness(t)
+			logs := diagnostics.NewTailBuffer(64 << 10)
+			h := newHarness(t, WithDaemonShutdownTurnGrace(daemonShutdownTurnTerminalGrace),
+				WithLogger(slog.New(slog.NewTextHandler(logs, nil))))
+			t.Cleanup(func() {
+				if t.Failed() {
+					t.Log(logs.String())
+				}
+			})
 			h.manager.promptRecoveryDelays = []time.Duration{0, 0, 0}
 			session := createSession(t, h)
 			originalACP := session.Info().ACPSessionID
@@ -1235,14 +1341,14 @@ func TestPromptFatalProcessFailureStopsSessionAndPreservesReadOnlyHistory(t *tes
 		)
 		session := createSession(t, h)
 		originalACP := session.Info().ACPSessionID
-		source := make(chan acp.AgentEvent, 1)
+		source := make(chan acp.AgentEvent, 2)
+		const lateOutput = "Final output accepted before exit."
 		turnStarted := make(chan string, 1)
 		h.driver.promptHook = func(_ *fakeProcess, req acp.PromptRequest) (<-chan acp.AgentEvent, error) {
 			turnStarted <- req.TurnID
 			return source, nil
 		}
-		// A provider's prompt stream fails only once its process is gone, so the pump learns of the
-		// interruption after the stop has already verified the exit.
+		// The provider can exit before the ACP forwarder publishes its last accepted output.
 		var failStream sync.Once
 		h.driver.mu.Lock()
 		h.driver.verifyExitHook = func(proc *AgentProcess) (bool, error) {
@@ -1251,6 +1357,7 @@ func TestPromptFatalProcessFailureStopsSessionAndPreservesReadOnlyHistory(t *tes
 				failStream.Do(func() {
 					go func() {
 						defer close(source)
+						source <- acp.AgentEvent{Type: acp.EventTypeAgentMessage, Text: lateOutput}
 						source <- acp.AgentEvent{
 							Type:      acp.EventTypeError,
 							SessionID: originalACP,
@@ -1283,18 +1390,101 @@ func TestPromptFatalProcessFailureStopsSessionAndPreservesReadOnlyHistory(t *tes
 		}
 		collectEvents(t, eventsCh)
 
-		terminals := 0
+		terminals, retainedOutput := 0, false
 		for _, event := range readStoredEvents(t, session) {
-			if event.TurnID == turnID && event.Type == acp.EventTypeDone {
+			if event.TurnID != turnID {
+				continue
+			}
+			if event.Type == acp.EventTypeDone {
 				terminals++
 			}
+			retainedOutput = retainedOutput || (event.Type == acp.EventTypeAgentMessage &&
+				strings.Contains(event.Content, lateOutput))
 		}
-		if terminals != 1 {
-			t.Fatalf("stored terminal events of the interrupted turn = %d, want 1", terminals)
+		if terminals != 1 || !retainedOutput {
+			t.Fatalf("interrupted turn terminals = %d, retained final output = %t", terminals, retainedOutput)
 		}
 		meta := readMeta(t, session.MetaPath())
 		if meta.Failure != nil || meta.StopReason == nil || *meta.StopReason != store.StopShutdown {
 			t.Fatalf("meta failure = %#v stop reason = %#v, want a restart interruption", meta.Failure, meta.StopReason)
+		}
+	})
+
+	// Invariant: a stop that began before shutdown releases its observation if prompt drain expires.
+	// Owner: session stop finalization. The prompt owns its recorder until it drains.
+	t.Run("Should retain an interrupted turn and release stop waiters when the drain expires", func(t *testing.T) {
+		t.Parallel()
+		ctx := testutil.Context(t)
+		entered, hold := make(chan struct{}), make(chan struct{})
+		release := sync.OnceFunc(func() { close(hold) })
+		hooks := &spyHookDispatcher{
+			dispatchEventPreRecordFn: func(_ context.Context, payload hookspkg.EventPreRecordPayload) (hookspkg.EventPreRecordPayload, error) {
+				if payload.RecordType == acp.EventTypeAgentMessage {
+					close(entered)
+					<-hold
+				}
+				return payload, nil
+			},
+		}
+		h := newHarness(t, WithHookSet(fullHookSet(hooks)), WithDaemonShutdownTurnGrace(time.Millisecond),
+			WithSessionStopConfig(compozyconfig.SessionStopConfig{CooperativeGrace: time.Millisecond}))
+		defer release()
+		sess := createSession(t, h)
+		source := make(chan acp.AgentEvent, 2)
+		finishSource := sync.OnceFunc(func() { close(source) })
+		defer finishSource()
+		h.driver.promptHook = func(_ *fakeProcess, _ acp.PromptRequest) (<-chan acp.AgentEvent, error) {
+			return source, nil
+		}
+		events, err := h.manager.Prompt(ctx, sess.ID, "continue after restart")
+		if err != nil {
+			t.Fatal(err)
+		}
+		source <- acp.AgentEvent{Type: acp.EventTypeAgentMessage, Text: "partial reply"}
+		select {
+		case <-entered:
+		case <-ctx.Done():
+			t.Fatal(ctx.Err())
+		}
+		h.driver.mu.Lock()
+		h.driver.stopHook = func(proc *fakeProcess) error {
+			// The stop has registered its observation by the time it signals the provider.
+			h.manager.BeginDaemonShutdown(true)
+			proc.exit()
+			return nil
+		}
+		h.driver.mu.Unlock()
+		cause, detail := DaemonShutdownStopCause(true)
+		if err := h.manager.StopWithCause(ctx, sess.ID, cause, detail); !errors.Is(err, context.DeadlineExceeded) {
+			t.Fatalf("stop while the recorder is in use = %v, want deadline", err)
+		}
+		if sess.recorderHandle() == nil {
+			t.Fatal("stop released the recorder with a prompt write pending")
+		}
+		waited, err := h.manager.waitForSessionFinalization(ctx, sess.ID)
+		if waited || err != nil {
+			t.Fatalf("wait for abandoned stop observation = %t, %v, want no wait", waited, err)
+		}
+		if err := h.manager.PrepareDaemonShutdown(ctx, true); err != nil {
+			t.Fatal(err)
+		}
+		source <- acp.AgentEvent{
+			Type: acp.EventTypeError, Error: "ACP connection closed",
+			Failure: &store.SessionFailure{Kind: store.FailureTransport, Summary: "ACP connection closed"},
+		}
+		finishSource()
+		release()
+		collectEvents(t, events)
+		if err := h.manager.StopWithCause(ctx, sess.ID, cause, detail); err != nil {
+			t.Fatalf("stop after the prompt drain: %v", err)
+		}
+		if pending, err := h.manager.HasPendingRestart(ctx, sess.ID); err != nil || !pending {
+			t.Fatalf("restart checkpoint after interrupted prompt = %t, %v", pending, err)
+		}
+		if !slices.ContainsFunc(readStoredEvents(t, sess), func(event store.SessionEvent) bool {
+			return event.Type == acp.EventTypeAgentMessage && strings.Contains(event.Content, "partial reply")
+		}) {
+			t.Fatal("stop lost the last output from the interrupted turn")
 		}
 	})
 
@@ -5560,10 +5750,11 @@ func (c *profileStartedContext) Done() <-chan struct{} {
 	return c.Context.Done()
 }
 
-// promptDeliveryQueryRecorder counts replay reads at the recorder I/O boundary.
+// promptDeliveryQueryRecorder counts queries and returned rows at the recorder I/O boundary.
 type promptDeliveryQueryRecorder struct {
 	EventRecorder
 	queries         atomic.Int64
+	rowsRead        atomic.Int64
 	failNext        atomic.Bool
 	readError       error
 	failAlways      bool
@@ -5591,6 +5782,7 @@ func (r *promptDeliveryQueryRecorder) Query(ctx context.Context, query store.Eve
 		return nil, r.readError
 	}
 	events, err := r.EventRecorder.Query(ctx, query)
+	r.rowsRead.Add(int64(len(events)))
 	if err == nil && r.afterQueryRead != nil {
 		r.queryRead.Do(func() { err = r.afterQueryRead(ctx) })
 	}
@@ -5613,6 +5805,47 @@ func (r *promptDeliveryQueryRecorder) RecordPersisted(
 // manager/runtime restarts, without double-counting repeated usage notifications. Owner: prompt delivery; real ledger.
 func TestPromptCostAccounting(t *testing.T) {
 	t.Parallel()
+	t.Run("Should read only the latest prior report unless the currency needs older pages", func(t *testing.T) {
+		t.Parallel()
+		h := newHarness(t)
+		target := createSession(t, h)
+		t.Cleanup(func() { reportSessionStop(t, h, target.ID) })
+		var rows []store.SessionEvent
+		appendReport := func(kind, turn string, usage acp.TokenUsage) {
+			t.Helper()
+			usage.TurnID = turn
+			content, err := marshalAgentEvent(acp.AgentEvent{Type: kind, TurnID: turn, Usage: &usage})
+			if err != nil {
+				t.Fatal(err)
+			}
+			rows = append(rows, store.SessionEvent{Type: kind, TurnID: turn, AgentName: "coder", Content: content})
+		}
+		appendReport(acp.EventTypeUsage, "legacy", acp.TokenUsage{CostCurrency: new("USD"), CostAmount: new(12.5)})
+		rows[0].Archived = true
+		// A full page without monetary amounts separates the newest report from the archived counter.
+		for range 128 {
+			appendReport(acp.EventTypeUsage, "previous", acp.TokenUsage{TotalTokens: new(int64(20))})
+		}
+		appendReport(acp.EventTypeDone, "previous", acp.TokenUsage{
+			CostCurrency: new("EUR"), CostAmount: new(1.0), ReportedCostAmount: new(6.25),
+		})
+		appendReport(acp.EventTypeUsage, "current", acp.TokenUsage{CostCurrency: new("USD"), CostAmount: new(30.0)})
+		recorder := target.recorderHandle()
+		if _, err := recordPersistedSessionEventBatch(t.Context(), recorder, rows); err != nil {
+			t.Fatal(err)
+		}
+		latest := &promptDeliveryQueryRecorder{EventRecorder: recorder}
+		got, err := previousReportedCost(t.Context(), latest, "current", "EUR")
+		if err != nil || got != 6.25 || latest.rowsRead.Load() != 1 {
+			t.Fatalf("EUR baseline = %v, rows = %d, error = %v", got, latest.rowsRead.Load(), err)
+		}
+		older := &promptDeliveryQueryRecorder{EventRecorder: recorder}
+		got, err = previousReportedCost(t.Context(), older, "current", "USD")
+		if err != nil || got != 12.5 || older.queries.Load() != 3 {
+			t.Fatalf("USD baseline = %v, queries = %d, error = %v", got, older.queries.Load(), err)
+		}
+	})
+
 	for _, tc := range []struct {
 		name           string
 		amounts, costs []float64

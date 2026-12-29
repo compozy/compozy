@@ -23,7 +23,8 @@ func sessionLabelDescriptor(id toolspkg.ToolID) toolspkg.Descriptor {
 		output = `{"type":"object","required":["groups","labels","revision"],"properties":{"groups":{"type":"array","items":` + labelGroupSchema + `},"labels":{"type":"array","items":` + labelDefinitionSchema + `},"revision":{"type":"string"},"page":{"type":"object","required":["limit","has_more"],"properties":{"limit":{"type":"integer"},"has_more":{"type":"boolean"},"next_cursor":{"type":"string"}},"additionalProperties":false}},"additionalProperties":false}`
 	case toolspkg.ToolIDSessionLabelManage:
 		title = "Session Label Manage"
-		description = "Edit profile label definitions using the current catalog revision. Requires unrestricted access."
+		description = "Edit profile label definitions using the current catalog revision. " +
+			"Needs access to all projects. Full access has it. Other levels ask."
 		read = false
 		input = `{"type":"object","required":["op","expected_revision"],"properties":{
  "op":{"type":"string","enum":["create_group","update_group","order_groups","delete_group",

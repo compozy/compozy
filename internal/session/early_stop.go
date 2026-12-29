@@ -272,7 +272,7 @@ func (m *Manager) earlyStopEligible(ctx context.Context, info *Info, turnID stri
 		return false
 	}
 	if !supervisionProvesNoOpenWork(info.Supervision) || HasBlockingInteraction(info.PendingInteractions) ||
-		info.PendingPermissionCount > 0 || info.PendingClarifyCount > 0 {
+		info.PendingCredentialCount > 0 || info.PendingPermissionCount > 0 || info.PendingClarifyCount > 0 {
 		return false
 	}
 	parentID := store.NormalizeSessionLineage(info.ID, info.Lineage).ParentSessionID
@@ -311,7 +311,7 @@ func (m *Manager) turnAnsweredCreator(ctx context.Context, target *Session, crea
 			}
 			if event.Type == acp.EventTypeUserMessage {
 				origin := decoded.PromptOrigin()
-				if origin != nil && origin.Kind == "session" && origin.SessionID == creatorID {
+				if origin != nil && origin.Kind == acp.PromptOriginKindSession && originAddress(origin) == creatorID {
 					consumed = true
 					sequence := event.Sequence
 					if fence, ok := inputs[decoded.MessageIDValue()]; ok {
@@ -339,8 +339,8 @@ type creatorSteerInput struct {
 func (m *Manager) trackCreatorSteerInput(
 	ctx context.Context, target *Session, entry *store.SessionInputQueueEntry, origin *acp.PromptOriginMeta,
 ) error {
-	if origin == nil || origin.Kind != "session" ||
-		store.NormalizeSessionLineage(target.ID, target.Info().Lineage).ParentSessionID != origin.SessionID {
+	if origin == nil || origin.Kind != "session" || origin.ComputerName != "" ||
+		store.NormalizeSessionLineage(target.ID, target.Info().Lineage).ParentSessionID != originAddress(origin) {
 		return nil
 	}
 	recorder := target.recorderHandle()

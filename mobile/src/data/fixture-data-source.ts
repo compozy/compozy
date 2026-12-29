@@ -1,6 +1,11 @@
 import { fixtureFreeOverview, fixtureOverviews } from "./account-fixtures";
 import type { CompozyDataSource } from "./data-source";
 import { expoBiometrics } from "./expo-biometrics";
+import {
+  createFixtureCredentials,
+  credentialRequest,
+  type FixtureCredentialsOptions,
+} from "./fixture-credentials";
 import { createFixtureNeedsYou } from "./fixture-needs-you";
 import { createFixtureAccount, type FixtureAccountOptions } from "./fixture-account";
 import { createFixtureNotifications } from "./fixture-notifications";
@@ -28,6 +33,8 @@ export interface FixtureOptions {
   computers?: ComputerSnapshot[];
   /** Pending requests by computer. */
   needsYou?: NeedsYouComputer[];
+  /** 1Password requests and this phone as an approval device. */
+  credentials?: FixtureCredentialsOptions;
   /** Each load of the computers returns the next list. The last one stays. */
   computersSequence?: ComputerSnapshot[][];
   /** Subscription, purchase, devices, and deletion. */
@@ -47,6 +54,12 @@ export function createFixtureDataSource(options: FixtureOptions = {}): CompozyDa
   const account: AccountSession = options.plan === "free" ? fixtureFreeSession : fixtureSession;
   let session: AccountSession | null = options.signedIn ? account : null;
   let computerLoads = 0;
+  const storage = createMemoryStore();
+
+  function forgetAccount() {
+    session = null;
+    storage.clearAll();
+  }
 
   const { currentPlan, ...accountApis } = createFixtureAccount(
     {
@@ -56,9 +69,7 @@ export function createFixtureDataSource(options: FixtureOptions = {}): CompozyDa
     {
       email: account.email,
       latencyMs: latency,
-      onDeleted: () => {
-        session = null;
-      },
+      onDeleted: forgetAccount,
     }
   );
 
@@ -90,7 +101,7 @@ export function createFixtureDataSource(options: FixtureOptions = {}): CompozyDa
       },
       async signOut() {
         await delay(latency);
-        session = null;
+        forgetAccount();
         return { revoked: !options.revokeFails };
       },
       onRevoked: () => () => undefined,
@@ -118,11 +129,16 @@ export function createFixtureDataSource(options: FixtureOptions = {}): CompozyDa
       deviceId: account.deviceId,
       latencyMs: latency,
     }),
+    credentials: createFixtureCredentials({
+      requests: [credentialRequest("aws")],
+      latencyMs: latency,
+      ...options.credentials,
+    }),
     sessions: createFixtureSessionsApi(latency),
     biometrics: expoBiometrics,
     notifications: createFixtureNotifications(),
     preferences: createMemoryStore(),
-    storage: createMemoryStore(),
+    storage,
   };
 }
 

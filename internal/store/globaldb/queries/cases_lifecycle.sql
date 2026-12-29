@@ -7,6 +7,11 @@ SELECT * FROM session_prompt_admissions WHERE id = ?;
 -- name: ListCaseSessionAttempts :many
 SELECT * FROM case_attempts WHERE session_id = ? AND session_id <> '' ORDER BY started_at, id;
 
+-- name: ListSessionCredentialCases :many
+-- A password request can outlive a turn. Each case with started work in the session has one current attempt.
+SELECT DISTINCT a.case_id FROM case_attempts a WHERE a.session_id = ? AND a.session_id <> ''
+AND NOT EXISTS (SELECT 1 FROM session_input_queue w WHERE (w.id = a.admission_id OR w.prompt_admission_id = a.admission_id) AND w.status <> 'sent');
+
 -- name: ListCaseStartedAttempts :many
 -- Leaves out the attempts that still wait in the queue or never left it.
 SELECT a.* FROM case_attempts a WHERE a.session_id = sqlc.arg(session_id) AND a.session_id <> '' AND a.case_id = sqlc.arg(case_id)
@@ -85,7 +90,7 @@ WHERE sub.wake_message_id = ?;
 SELECT * FROM case_facts WHERE attempt_id = ? AND kind IN ('stall_detected','stall_cleared') ORDER BY at DESC, rowid DESC LIMIT 1;
 
 -- name: ListCaseRecentAdmissions :many
-SELECT * FROM session_prompt_admissions WHERE created_at >= sqlc.arg(created_at) AND id > sqlc.arg(after_id)
+SELECT id FROM session_prompt_admissions WHERE created_at >= sqlc.arg(created_at) AND id > sqlc.arg(after_id)
 AND (origin_json IS NOT NULL OR human_ingress = 1) ORDER BY id LIMIT sqlc.arg(batch_limit);
 
 -- name: GetCaseChangeHead :one

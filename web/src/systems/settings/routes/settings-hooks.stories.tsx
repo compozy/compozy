@@ -1,3 +1,4 @@
+import { projectApprovalHandlers } from "../mocks/project-declarations";
 import type { Meta, StoryObj } from "@storybook/react-vite";
 import { delay, HttpResponse } from "msw";
 
@@ -94,6 +95,14 @@ export const Loading: Story = {
         }),
       ],
     }),
+  },
+  render: () => <StorybookWorkspaceSetup />,
+};
+
+export const WaitingForApproval: Story = {
+  parameters: {
+    ...appRouteParameters("/settings/hooks"),
+    ...storybookMswParameters({ settings: projectApprovalHandlers("review") }),
   },
   render: () => <StorybookWorkspaceSetup />,
 };

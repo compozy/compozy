@@ -16,6 +16,76 @@ Use a Pro hosted route to connect from your phone browser. The
 Sessions, prompts, files, and transcripts stay on the computer running the agent. Compozy Cloud
 only coordinates sign-in, plan entitlements, and connection handshakes between your devices.
 
+## Send work to another computer
+
+1. [Add the computer](/docs/computers/controller). Update both computers before you send work.
+2. Ask your agent to list linked computers with `compozy__computer_list`.
+3. Ask it to list projects with `compozy__workspace_list` on the target computer.
+4. Select a project and session from `compozy__session_list` with the target `computer` and `workspace`.
+
+Check the [agent's permissions](/docs/sessions/permissions#cross-workspace-access) before you approve the action.
+Full access includes other profiles and linked computers. The destination still checks the device scopes and tool policy.
+An agent can manage other always-on agents within its reach. Only you can resume a protected pause or override a budget stop.
+
+### Request a reply
+
+Ask the agent to use `compozy__session_prompt`. Replace the example computer and session ID with yours.
+
+```json
+{
+  "computer": "studio",
+  "session_id": "sess-9f21c04be7d3a610",
+  "message": "Report the release checks.",
+  "message_id": "release-1",
+  "idempotency_key": "release-1",
+  "notify_on_complete": true
+}
+```
+
+The session ID identifies its project. The receiver sees the sender's session and computer.
+An agent's interrupt becomes a steer. Slash commands stay text.
+The destination assigns a new message ID. Keep the returned `prompt.message_id`.
+A reply watch wakes the sender even if only the sender has a link to the destination. An interim answer keeps the watch active.
+
+If the destination is offline, the message fails immediately. Reconnect before you send it again.
+If the connection fails after acceptance, the answer can wait until reconnection or watch expiry.
+Stopping the sender does not stop a child on another computer.
+
+Run `compozy session messages --computer studio --since 1h` to inspect deliveries to sessions on studio.
+The list shows time, kind, sender and recipient for messages, answers and files. It omits message text and hides inaccessible senders.
+The default window is one hour. The maximum is seven days.
+
+If the destination lacks `agent_reach/1`, supported reads still work.
+The source blocks agent writes before transmission with `computer_update_required`.
+Messages from an older source can appear as operator input until you update it.
+
+### Run a command
+
+Ask the agent to call `compozy__terminal_exec` with the remote project ID.
+
+```json
+{
+  "computer": "studio",
+  "workspace": "ws_studio_app",
+  "command": "git",
+  "args": ["status", "--short"]
+}
+```
+
+Remote terminal creation, execution and listing require `workspace`. Local calls default to the current project.
+For later operations, use the same computer and the returned `terminal_id`.
+If `still_running` is true, register a [terminal monitor](/docs/sessions/monitors).
+
+### Irreversible commands
+
+The same terminal rules apply locally and remotely.
+
+- At every level, CompozyOS blocks the fork bomb pattern and forced recursive `rm` on the filesystem root, `.`, `..`, `$HOME` or `~`.
+- Full access runs all other commands without a question. The rules below apply to lower levels.
+- Other forced recursive `rm` commands require approval each time. So do `shred`, `wipe`, `format`, `format.com` and `cipher /w` (including `/w:` targets).
+- Disk commands that require approval include `mkfs`, `mkfs.*`, `mkntfs`, `fdisk`, `sfdisk`, `cfdisk`, `gdisk`, `sgdisk` and `parted`.
+- The same rule covers `dd` with `of=/dev/…` and `diskutil` with `eraseDisk`, `zeroDisk` or `secureErase`.
+
 ## Plans
 
 | Plan     | What is included                                                                                                                                                        |

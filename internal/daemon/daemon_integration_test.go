@@ -1652,7 +1652,9 @@ name = "other"
 			if err := json.Unmarshal(body, &notices); err != nil {
 				t.Fatalf("migration notices HTTP %d: %s (%v)", response.StatusCode, body, err)
 			}
-			if response.StatusCode != http.StatusOK || len(notices.Notices) != 1 {
+			// The same upgrade also announces the wider reach of Full access.
+			if response.StatusCode != http.StatusOK || len(notices.Notices) != 2 ||
+				notices.Notices[1].Key != store.AgentReachNoticeKey {
 				t.Fatalf("migration notices HTTP %d: %s", response.StatusCode, body)
 			}
 			notice := notices.Notices[0]
@@ -2048,6 +2050,7 @@ body
 
 		sess := &session.Session{
 			ID:          "sess-1",
+			ProfileID:   store.DefaultProfileID,
 			Name:        "demo",
 			AgentName:   "coder",
 			WorkspaceID: resolvedWorkspace.ID,
@@ -2941,6 +2944,13 @@ func (daemonSessionStopACPAgent) CloseSession(
 	return acpsdk.CloseSessionResponse{}, nil
 }
 
+func (daemonSessionStopACPAgent) DeleteSession(
+	context.Context,
+	acpsdk.DeleteSessionRequest,
+) (acpsdk.DeleteSessionResponse, error) {
+	return acpsdk.DeleteSessionResponse{}, acpsdk.NewMethodNotFound(acpsdk.AgentMethodSessionDelete)
+}
+
 func (daemonSessionStopACPAgent) ListSessions(
 	context.Context,
 	acpsdk.ListSessionsRequest,
@@ -3376,7 +3386,7 @@ func TestBootResumesInstancesAfterServersStart(t *testing.T) {
 				}
 			}
 			db := d.registry.(*globaldb.GlobalDB)
-			policy := main.Info().Lineage.PermissionPolicy
+			policy := main.Info().Lineage.PermissionPolicy.Thaw()
 			policy.MaterializedTools, policy.MaterializedMCPServers = false, false
 			ceiling, err := json.Marshal(policy)
 			if err != nil {
@@ -3422,7 +3432,7 @@ func TestBootResumesInstancesAfterServersStart(t *testing.T) {
 					t.Fatalf("idle main prompt: %+v", event)
 				}
 			}
-			idlePolicy := idle.Info().Lineage.PermissionPolicy
+			idlePolicy := idle.Info().Lineage.PermissionPolicy.Thaw()
 			idlePolicy.MaterializedTools, idlePolicy.MaterializedMCPServers = false, false
 			idleCeiling, err := json.Marshal(idlePolicy)
 			if err != nil {

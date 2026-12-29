@@ -59,6 +59,11 @@ func TestRemoteOperatorRoutes(t *testing.T) {
 			if err := remotehost.OperatorRouteRejection(path, false); err != nil {
 				t.Fatalf("registered a forbidden route %s %s", route.Method, route.Path)
 			}
+			if route.Path == contract.RemoteAgentReachPath {
+				// This route needs a verified device but no scope.
+				expectRemoteRouteError(t, router, route.Method, path, http.StatusForbidden, "remote_caller_invalid")
+				continue
+			}
 			if route.Path == "/api/tools/:id/invoke" {
 				path = "/api/tools/compozy__session_list/invoke"
 			}
@@ -316,6 +321,10 @@ func TestRemoteOperatorRoutes(t *testing.T) {
 			http.MethodGet + " /api/sessions/agent-choices":                      remoteproto.ScopeSessions,
 			http.MethodGet + " /api/agents":                                      remoteproto.ScopeSettings,
 			http.MethodGet + " /api/agent-instances":                             remoteproto.ScopeSettings,
+
+			http.MethodGet + " /api/settings/project-declarations":                    remoteproto.ScopeSettings,
+			http.MethodPut + " /api/settings/project-declarations/deploy/approval":    remoteproto.ScopeSettings,
+			http.MethodDelete + " /api/settings/project-declarations/deploy/approval": remoteproto.ScopeSettings,
 		}
 		for route, want := range routes {
 			method, path, _ := strings.Cut(route, " ")

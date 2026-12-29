@@ -1,3 +1,7 @@
+import { HttpResponse } from "msw";
+import { compozyApiMock } from "@/storybook/openapi-msw";
+import { SessionDecisionDock } from "../session-decision-dock";
+import { SessionTranscriptThreadProvider } from "../../lib/session-transcript-thread-context";
 import type { PermissionRequest } from "@compozy/client-core";
 import type { Meta, StoryObj } from "@storybook/react-vite";
 
@@ -144,4 +148,23 @@ export const TerminalTypingGrant: Story = {
       turnId: permission.turnId,
     },
   },
+};
+
+export const ClarificationsUnavailable: Story = {
+  args: { permission },
+  parameters: {
+    msw: {
+      handlers: [
+        compozyApiMock.get(
+          "/api/workspaces/{workspace_id}/sessions/{session_id}/clarifications",
+          () => HttpResponse.error()
+        ),
+      ],
+    },
+  },
+  render: () => (
+    <SessionTranscriptThreadProvider messages={[]} status="success" error={null} retry={() => {}}>
+      <SessionDecisionDock sessionId="sess-clarifications-unavailable" workspaceId="ws_alpha" />
+    </SessionTranscriptThreadProvider>
+  ),
 };

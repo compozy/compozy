@@ -42,6 +42,7 @@
         "provider",
         "secret",
         "vault",
+        "credential",
         "---Runtime & Diagnostics---",
         "process",
         "terminal",

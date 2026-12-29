@@ -129,6 +129,19 @@ configuration failure with model guidance, rather than a request to sign in.
 provider to `pi_acp`, an empty or omitted method no longer inherits the built-in ACP method. An
 explicit nonempty method is still rejected with `pi_acp`; switching harnesses does not change auth ownership.
 
+### Hosted tools on local Codex and Claude sessions
+
+When the local ACP adapter advertises HTTP support, the daemon can serve hosted tools directly over loopback.
+This removes one helper process per eligible session. Each session has its own endpoint and bearer token.
+The daemon still checks tool permissions and workspace access on each call.
+The session refreshes a changed tool catalog at the next turn.
+
+An explicit `session_mcp_transport = "stdio"` keeps the helper process.
+Remote sessions, custom wrappers and adapters with a configured proxy keep the provider transport.
+A positive `tool_list_threshold` also requires the helper. Other MCP servers retain their order.
+If hosted tools fail to become ready over HTTP, the start fails.
+The daemon uses the helper for subsequent starts with the same command until the daemon restarts.
+
 ### Configure and inspect native login
 
 `auth_login_command` is a write-only configuration input. Set it in `config.toml`, with the operator
@@ -912,10 +925,30 @@ Set `globalconfig` in the user file to select the global file. The environment v
 Otherwise, the adapter reads `<prefix>/etc/npmrc`. The environment variable `npm_config_prefix` takes priority over the user `prefix`.
 Use `proxy=null` or an empty `node-options=` in a later file to clear an earlier value.
 
-A provider with your own `command` has no managed adapter. This is also true for the built-in command
+By default, a custom `command` has no managed adapter. This is also true for the built-in command
 with a pinned version, an extra argument, or an npm or Node setting such as `npm_config_registry=…`
 before it. CompozyOS runs these commands unchanged. A prefix that only selects an account, such as
 `CLAUDE_CONFIG_DIR=…`, keeps the managed adapter.
+
+To run account setup before a managed adapter, use a wrapper that accepts `--compozy-acp`.
+Put the exact built-in command after the marker. For example, set the Codex command in `config.toml`.
+
+```toml
+[providers.codex]
+command = "/opt/bin/account-setup --compozy-acp npx -y @agentclientprotocol/codex-acp@latest"
+```
+
+Keep the account setup in the wrapper. End the wrapper with these lines.
+
+```sh
+[ "${1-}" = --compozy-acp ] || exit 64
+shift
+exec "$@"
+```
+
+On Unix, CompozyOS passes a launch command after the marker. Run it without changes.
+After account setup, the launcher adds project executables and npm settings, then starts Node in the same process.
+If the adapter or process replacement is unavailable, the wrapper receives the original `npx` command.
 
 ```bash
 compozy provider adapter status claude

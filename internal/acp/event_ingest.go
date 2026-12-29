@@ -50,10 +50,10 @@ type IngestGate struct {
 }
 
 type ingestEntry struct {
-	event  AgentEvent
-	text   strings.Builder
-	rawKey string
-	bytes  int
+	event AgentEvent
+	text  strings.Builder
+	frame *ingestTextFrame
+	bytes int
 }
 
 func NewIngestGate(capacity, maxBytes int) *IngestGate {
@@ -77,15 +77,12 @@ func (g *IngestGate) Admit(event AgentEvent) error {
 	if g.closed {
 		return ErrIngestClosed
 	}
-	key, mergeable := ingestTextKey(event)
-	if g.depth > 0 && mergeable {
+	if len(event.Text) > g.maxBytes-g.bytes {
+		return ErrIngestSaturated
+	}
+	if g.depth > 0 && (event.Type == EventTypeAgentMessage || event.Type == EventTypeThought) {
 		tail := g.queue[(g.head+g.depth-1)%len(g.queue)]
-		if tail.text.Len()+len(event.Text) <= maxIngestTextBytes &&
-			tail.rawKey == key && equivalentIngestText(tail.event, event) {
-			if len(event.Text) > g.maxBytes-g.bytes {
-				return ErrIngestSaturated
-			}
-			tail.text.WriteString(event.Text)
+		if tail.mergeText(&event) {
 			tail.bytes += len(event.Text)
 			g.bytes += len(event.Text)
 			g.coalesced++
@@ -96,8 +93,7 @@ func (g *IngestGate) Admit(event AgentEvent) error {
 	if g.depth == len(g.queue) || cost > g.maxBytes-g.bytes {
 		return ErrIngestSaturated
 	}
-	entry := &ingestEntry{event: event, rawKey: key, bytes: cost}
-	entry.text.WriteString(event.Text)
+	entry := &ingestEntry{event: event, bytes: cost}
 	g.queue[(g.head+g.depth)%len(g.queue)] = entry
 	g.depth++
 	g.bytes += cost
@@ -117,9 +113,7 @@ func (g *IngestGate) AdmitTerminal(event AgentEvent) error {
 	if g.closed {
 		return ErrIngestClosed
 	}
-	entry := &ingestEntry{event: event, bytes: ingestEventBytes(event)}
-	entry.text.WriteString(event.Text)
-	g.terminal = entry
+	g.terminal = &ingestEntry{event: event}
 	g.signal()
 	return nil
 }
@@ -149,7 +143,7 @@ func (g *IngestGate) Next(ctx context.Context) (AgentEvent, error) {
 			entry := g.terminal
 			g.terminal = nil
 			g.mu.Unlock()
-			return materializeIngestText(entry)
+			return entry.event, nil
 		}
 		closed, reason := g.closed, g.reason
 		g.mu.Unlock()

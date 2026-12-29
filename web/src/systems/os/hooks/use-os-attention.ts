@@ -45,6 +45,7 @@ import { useFocusedWorktreeReadScopeId } from "./use-worktree-scope";
 const ATTENTION_REFETCH_INTERVAL_MS = 5_000;
 
 export interface OsAttentionModel {
+  workingProfileIds?: OsAttentionSummaryModel["workingProfileIds"];
   badges: OsAttentionBadges;
   notificationCount: number;
   notificationTotal?: number;
@@ -107,6 +108,7 @@ export function useOsAttention(
   useTerminalInputWaiting(notifications.sections);
   return {
     badges,
+    workingProfileIds: sessions.summary.workingProfileIds,
     notificationCount: notifications.count,
     notificationTotal: notifications.total,
     notificationPage: notifications.page,

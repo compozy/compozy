@@ -6,7 +6,7 @@ import type { BrowserTab } from "../types";
 const PAGE_NEEDS = ["sign_in", "dialog", "file"] as const;
 export type BrowserPageNeed = (typeof PAGE_NEEDS)[number];
 
-function usedByAgent({ control, use, origin }: BrowserTab) {
+export function usedByAgent({ control, use, origin }: BrowserTab) {
   return (
     control.owner.startsWith("agent:") ||
     Boolean(use.acting?.length || use.waiting?.length) ||

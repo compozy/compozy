@@ -7,6 +7,31 @@ import (
 	"time"
 )
 
+// CaseBatchCase is a daemon API value.
+type CaseBatchCase struct {
+	CaseID string `json:"case_id"`
+	Title  string `json:"title"`
+	State  string `json:"state"`
+}
+
+// CaseChange is a daemon API value.
+type CaseChange struct {
+	CaseID   string `json:"case_id"`
+	Revision int64  `json:"revision"`
+}
+
+// CaseCounts is a daemon API value.
+type CaseCounts struct {
+	Sessions        int `json:"sessions"`
+	Attempts        int `json:"attempts"`
+	Failures        int `json:"failures"`
+	Retries         int `json:"retries"`
+	Again           int `json:"again"`
+	Stalls          int `json:"stalls"`
+	WaitingOperator int `json:"waiting_operator"`
+	Gaps            int `json:"gaps"`
+}
+
 // CaseEvent is a daemon API value.
 type CaseEvent struct {
 	ID        string       `json:"id"`
@@ -399,6 +424,11 @@ type ChangeTotalsPayload struct {
 	Partial   bool `json:"partial,omitzero"`
 }
 
+// CheckCredentialSourceResponse is a daemon API value.
+type CheckCredentialSourceResponse struct {
+	Source CredentialSource `json:"source"`
+}
+
 // CheckInCase is a daemon API value.
 type CheckInCase struct {
 	ID            string `json:"id"`
@@ -413,32 +443,4 @@ type CheckInProposalSummary struct {
 	Dispositions []ProposalDisposition `json:"dispositions,omitempty"`
 	AutoAccepted int64                 `json:"auto_accepted"`
 	Waiting      int64                 `json:"waiting"`
-}
-
-// CheckInSource is a daemon API value.
-type CheckInSource struct {
-	SourceID      string `json:"source_id"`
-	Polled        bool   `json:"polled"`
-	Result        string `json:"result"`
-	Items         int64  `json:"items"`
-	ItemsMissing  int64  `json:"items_missing"`
-	Error         *Error `json:"error,omitempty"`
-	LastSuccessAt string `json:"last_success_at,omitempty"`
-}
-
-// CheckInToolCall is a daemon API value.
-type CheckInToolCall struct {
-	MatchedReadIDs []string `json:"matched_read_ids"`
-	Seq            int64    `json:"seq"`
-	ToolID         string   `json:"tool_id"`
-	Backend        string   `json:"backend"`
-	MCPServer      string   `json:"mcp_server,omitempty"`
-	Access         string   `json:"access"`
-	Decision       string   `json:"decision"`
-	DenyReason     string   `json:"deny_reason,omitempty"`
-	Outcome        string   `json:"outcome"`
-	Effect         string   `json:"effect"`
-	ErrorCode      string   `json:"error_code,omitempty"`
-	ArgsPreview    string   `json:"args_preview,omitempty"`
-	DurationMS     int64    `json:"duration_ms"`
 }

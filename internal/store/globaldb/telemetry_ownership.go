@@ -74,7 +74,7 @@ func (g *SessionRepo) withSessionDeleteTransaction(
 	sessionIDs []string,
 	run func(globalSQLExecutor) error,
 ) error {
-	if err := g.withImmediateTransaction(ctx, action, run); err != nil {
+	if err := g.withSessionEndTransaction(ctx, action, sessionIDs, run); err != nil {
 		return err
 	}
 	// A cleanup failure cannot undo a committed catalog deletion. The retry worker

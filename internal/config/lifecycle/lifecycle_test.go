@@ -122,6 +122,12 @@ func TestClassifyPath(t *testing.T) {
 			wantDiffClass: DiffClassRestartRequired,
 		},
 		{
+			name:          "Should apply the external schema limit to active sessions",
+			path:          "tools.hosted_mcp.schema_max_bytes",
+			wantLifecycle: Live,
+			wantDiffClass: DiffClassLive,
+		},
+		{
 			name:          "Should classify clarification timeout as restart required",
 			path:          "tools.clarify.timeout",
 			wantLifecycle: RestartRequired,
@@ -138,12 +144,6 @@ func TestClassifyPath(t *testing.T) {
 			path:          "marketplace.catalog.timeout",
 			wantLifecycle: Live,
 			wantDiffClass: DiffClassLive,
-		},
-		{
-			name:          "Should require a restart for project file approvals",
-			path:          "project_approvals",
-			wantLifecycle: RestartRequired,
-			wantDiffClass: DiffClassRestartRequired,
 		},
 		{
 			name:          "Should classify extension side-load policy as live",

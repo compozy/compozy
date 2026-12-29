@@ -52,28 +52,12 @@ func applyConfigOverlay(dst *Config, overlay *configOverlay, roleSource string) 
 	return applyConfigOverlayTracked(dst, overlay, roleSource, nil)
 }
 
-func applyProjectApprovals(dst *Config, overlay *configOverlay, roleSource string) error {
-	if len(overlay.ProjectApprovals) != 0 {
-		if roleSource != RoleFieldSourceGlobal {
-			return errors.New("config: project_approvals belongs in the user config")
-		}
-		if err := validateProjectApprovals(overlay.ProjectApprovals); err != nil {
-			return err
-		}
-		dst.ProjectApprovals = slices.Clone(overlay.ProjectApprovals)
-	}
-	return nil
-}
-
 func applyConfigOverlayTracked(
 	dst *Config,
 	overlay *configOverlay,
 	roleSource string,
 	cacheable *bool,
 ) error {
-	if err := applyProjectApprovals(dst, overlay, roleSource); err != nil {
-		return err
-	}
 	if roleSource != RoleFieldSourceGlobal {
 		// Listener and device policy belong to the installation's operator.
 		overlay.Remote = remoteOverlay{}
@@ -102,7 +86,9 @@ func applyConfigOverlayTracked(
 		return err
 	}
 	if roleSource == RoleFieldSourceWorkspace || roleSource == RoleFieldSourceWorkspaceProfile {
-		overlay.restrictProjectSettings(dst)
+		if err := overlay.restrictProjectSettings(dst); err != nil {
+			return err
+		}
 	}
 	if err := overlay.Apply(dst); err != nil {
 		return err
@@ -143,7 +129,6 @@ func loadConfigOverlayBytes(contents []byte, source string) (configOverlay, erro
 		return overlay, FileError{Op: "decode", Path: source, Err: err}
 	}
 	overlay.projectSource = source
-	overlay.projectDigest = ProjectFileDigest(contents)
 	tagOverlayMCPDefinitionSources(&overlay, source)
 
 	if undecoded := meta.Undecoded(); len(undecoded) > 0 {

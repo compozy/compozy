@@ -22,6 +22,14 @@ func (s *Session) speedResolutionForCapsLocked(caps acp.Caps) *speedpkg.Resoluti
 	return speedpkg.CloneResolution(resolution)
 }
 
+// reportedSpeedResolutionLocked prefers the capabilities of the live process over the stored resolution.
+func (s *Session) reportedSpeedResolutionLocked(caps acp.Caps) *speedpkg.Resolution {
+	if caps.SpeedResolution != nil {
+		return s.speedResolutionForCapsLocked(caps)
+	}
+	return speedpkg.CloneResolution(s.SpeedResolution)
+}
+
 func (s *Session) captureProcessCapabilitiesLocked() {
 	if s.process == nil {
 		return

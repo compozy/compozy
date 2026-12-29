@@ -56,7 +56,7 @@ func (h *BaseHandlers) updateSettingsSection(c *gin.Context, req settingspkg.Sec
 	if !ok {
 		return
 	}
-	c.JSON(http.StatusOK, SettingsApplyResponseFromResult(result))
+	c.JSON(http.StatusOK, SettingsApplyResponseFromResult(&result))
 }
 
 func (h *BaseHandlers) applySettingsSection(
@@ -103,7 +103,7 @@ func (h *BaseHandlers) updateSettingsSectionEcho(
 	if !ok {
 		return
 	}
-	envelope, err := h.settingsResultEnvelope(c, req.SectionRequest, result)
+	envelope, err := h.settingsResultEnvelope(c, req.SectionRequest, &result)
 	if err != nil {
 		h.respondError(c, StatusForSettingsError(err), err)
 		return
@@ -119,7 +119,7 @@ func (h *BaseHandlers) updateSettingsSectionEcho(
 func (h *BaseHandlers) settingsResultEnvelope(
 	c *gin.Context,
 	req settingspkg.SectionRequest,
-	result settingspkg.ApplyResult,
+	result *settingspkg.ApplyResult,
 ) (settingspkg.SectionEnvelope, error) {
 	if result.Envelope != nil {
 		return *result.Envelope, nil
@@ -210,7 +210,7 @@ func (h *BaseHandlers) putSettingsCollectionItem(c *gin.Context, req settingspkg
 		return
 	}
 
-	c.JSON(http.StatusOK, SettingsApplyResponseFromResult(result))
+	c.JSON(http.StatusOK, SettingsApplyResponseFromResult(&result))
 }
 
 func (h *BaseHandlers) deleteSettingsCollectionItem(c *gin.Context, req settingspkg.CollectionItemDeleteRequest) {
@@ -228,7 +228,7 @@ func (h *BaseHandlers) deleteSettingsCollectionItem(c *gin.Context, req settings
 		return
 	}
 
-	c.JSON(http.StatusOK, SettingsApplyResponseFromResult(result))
+	c.JSON(http.StatusOK, SettingsApplyResponseFromResult(&result))
 }
 
 func (h *BaseHandlers) resolveSettingsClientProfile(c *gin.Context, req *settingspkg.SectionRequest) bool {

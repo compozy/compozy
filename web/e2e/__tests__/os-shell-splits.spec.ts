@@ -156,9 +156,11 @@ test.describe("Compact split switcher", () => {
     );
     await arrangeSplitFromCLI(runtime, id, "desktop-default", [firstID, terminalID, lastID]);
     await showTab(appPage, runtime, id, firstID);
+    const shell = osShellSelectors(appPage);
+    // The terminal's initial navigation can change the selected member during the first tap.
+    await expect(shell.window(terminalID)).toHaveAttribute("data-instance-key", /^term-/);
     await appPage.setViewportSize({ width: 320, height: 800 });
 
-    const shell = osShellSelectors(appPage);
     const rail = appPage.locator('[data-slot="os-split-member-switcher"]');
     const group = rail.getByRole("group", { name: "Windows in this split" });
     const first = group.getByRole("button", { name: start, exact: true });

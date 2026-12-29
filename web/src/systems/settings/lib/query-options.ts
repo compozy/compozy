@@ -28,6 +28,7 @@ import {
   getSettingsMCPServer,
   listSettingsProviders,
 } from "../adapters/settings-api";
+import { listProjectDeclarations } from "../adapters/project-declarations";
 import { settingsKeys } from "./query-keys";
 import { isTerminalRestartStatus } from "./restart-status";
 import type {
@@ -66,6 +67,21 @@ export function shouldRetrySettingsQuery(failureCount: number, error: Error): bo
   }
 
   return failureCount < SETTINGS_QUERY_RETRY_LIMIT;
+}
+
+export function projectDeclarationOptions(
+  computerId: ComputerId,
+  workspaceId: string | null,
+  profile: string
+) {
+  return queryOptions({
+    queryKey: settingsKeys.forComputer(computerId).projectDeclarations(workspaceId, profile),
+    enabled: Boolean(workspaceId && profile),
+    queryFn: ({ signal }) => listProjectDeclarations(computerId, workspaceId, profile, signal),
+    staleTime: COLLECTION_STALE_TIME,
+    refetchInterval: COLLECTION_REFETCH_INTERVAL,
+    retry: shouldRetrySettingsQuery,
+  });
 }
 
 export function settingsGeneralOptions() {

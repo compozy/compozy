@@ -189,6 +189,7 @@ func newHandlerFixtureWithRuntime(
 	engine.GET("/sessions/:session_id/transcript/search", handlers.SessionTranscriptSearch)
 	engine.GET("/sessions/:session_id/transcript/outline", handlers.SessionTranscriptOutline)
 	engine.GET("/sessions/:session_id/transcript/images/:digest", handlers.SessionTranscriptImage)
+	engine.GET("/sessions/:session_id/transcript/tools/:tool_call_id", handlers.SessionTranscriptTool)
 	engine.POST("/sessions", handlers.CreateSession)
 	engine.GET("/workspaces/:workspace_id/sessions/:session_id", handlers.GetSession)
 	engine.PATCH("/workspaces/:workspace_id/sessions/:session_id", handlers.RenameSession)
@@ -215,6 +216,7 @@ func newHandlerFixtureWithRuntime(
 	engine.POST("/workspaces/:workspace_id/sessions/:session_id/pin", handlers.PinSession)
 	engine.DELETE("/workspaces/:workspace_id/sessions/:session_id/pin", handlers.UnpinSession)
 	engine.POST("/workspaces/:workspace_id/sessions/:session_id/mark-seen", handlers.MarkSessionSeen)
+	engine.POST("/sessions/mark-seen", handlers.MarkSessionsSeen)
 	engine.POST("/workspaces/:workspace_id/sessions/:session_id/unarchive", handlers.UnarchiveSession)
 	engine.POST("/workspaces/:workspace_id/sessions/:session_id/attach", handlers.AttachSession)
 	engine.PUT("/workspaces/:workspace_id/sessions/:session_id/runtime", handlers.SetSessionRuntime)
@@ -226,6 +228,14 @@ func newHandlerFixtureWithRuntime(
 	engine.GET("/workspaces/:workspace_id/sessions/:session_id/events", handlers.SessionEvents)
 	engine.GET("/workspaces/:workspace_id/sessions/:session_id/history", handlers.SessionHistory)
 	engine.GET("/workspaces/:workspace_id/sessions/:session_id/transcript", handlers.SessionTranscript)
+	engine.GET(
+		"/workspaces/:workspace_id/sessions/:session_id/transcript/inherited",
+		handlers.SessionInheritedTranscript,
+	)
+	engine.GET(
+		"/workspaces/:workspace_id/sessions/:session_id/transcript/tools/:tool_call_id",
+		handlers.SessionTranscriptTool,
+	)
 	engine.GET("/workspaces/:workspace_id/sessions/:session_id/stream", handlers.StreamSession)
 	engine.GET("/agents", handlers.ListAgents)
 	engine.GET("/agents/catalog", handlers.ListAgentCatalog)

@@ -40,6 +40,11 @@ before delivery and monitor results, including authenticated HTTP/UDS reads and 
 the wake reports `access_denied`, replaces denied target data with `unknown`/`matched: false`, and omits
 its name. Cross-scope names are secret-redacted. Re-register after the operator restores access.
 
+For `kind=session` or `kind=terminal`, set `computer` to watch targets on one linked computer.
+Create a separate monitor for each computer. The monitor stays on your computer.
+Loss of the link gives `unknown`. This state never satisfies the condition. The timeout still applies.
+See `references/agent-reach.md` for remote commands and replies.
+
 ## Pull-Request Monitors
 
 `kind="pull_request"` is the wait for a pull request's checks and reviews. The daemon reads the forge about

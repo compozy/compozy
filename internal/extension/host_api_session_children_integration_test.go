@@ -33,7 +33,7 @@ func TestHostAPIIntegrationChildSessionIdentity(t *testing.T) {
 		}
 		if !created.Created || created.ParentSessionID != parent || info.Lineage.ParentSessionID != parent ||
 			info.Type != session.SessionTypeUser || info.Lineage.Kind != store.LineageKindProvenance ||
-			info.Lineage.PermissionPolicy.ToolsMode != store.PermissionInherit || info.Name != params.Name ||
+			info.Lineage.PermissionPolicy.Thaw().ToolsMode != store.PermissionInherit || info.Name != params.Name ||
 			info.Annotation == nil || *info.Annotation != store.SessionAnnotation(params.Annotation) {
 			t.Fatalf("unexpected created session: result=%#v info=%#v", created, info)
 		}
@@ -221,6 +221,32 @@ func TestHostAPIIntegrationSessionAnnotationCAS(t *testing.T) {
 
 func TestHostAPIIntegrationAnnotatedSessionPages(t *testing.T) {
 	t.Parallel()
+	t.Run(
+		"Should keep live state and pending credentials and prefer an intentional stop to an old failure",
+		func(t *testing.T) {
+			t.Parallel()
+			info := &session.Info{
+				ID:                     "member",
+				State:                  session.StateActive,
+				Annotation:             &store.SessionAnnotation{Namespace: childTestExtension},
+				PendingCredentialCount: 2,
+				Failure:                &store.SessionFailure{Kind: "provider"},
+			}
+			if got := annotatedSessionSummary(
+				info,
+			); got.Pending.Credentials != 2 || got.State != session.StateActive ||
+				got.Activity != "failed" {
+				t.Fatal(got)
+			}
+			info.State = session.StateStopped
+			for _, actor := range []string{"human", "agent_session", "extension:swarm"} {
+				info.StopActor = actor
+				if got := annotatedSessionSummary(info); got.Activity != "stopped" || got.LastProviderError != "" {
+					t.Fatal(got)
+				}
+			}
+		},
+	)
 
 	t.Run("Should include archived sessions and mark only the last page complete", func(t *testing.T) {
 		t.Parallel()
@@ -283,7 +309,11 @@ func TestHostAPIIntegrationChildSessionParentCeilings(t *testing.T) {
 		}},
 		{"Should refuse an instance parent", func(info *session.Info) { info.InstanceID = "instance" }},
 		{"Should refuse an enforced tool list", func(info *session.Info) {
-			info.Lineage.PermissionPolicy.ToolsMode = store.PermissionList
+			{
+				changedPolicy := info.Lineage.PermissionPolicy.Thaw()
+				changedPolicy.ToolsMode = store.PermissionList
+				info.Lineage.PermissionPolicy = store.FreezePermissionPolicy(changedPolicy)
+			}
 		}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

@@ -11,7 +11,8 @@
 // it asks for a background refresh of stale rows, and its footer opens the
 // Usage app and the Provider usage settings (or their routes in a degraded
 // shell). While the runtime resumes sessions after a restart, the tray shows
-// one status pill with the recovery progress, and its tooltip lists the steps.
+// one status pill with the recovery progress, and its tooltip lists the steps. The open bell shows
+// the approval devices that wait on each connected computer, not only on this one.
 // Owning layer: desktop-menubar.tsx. Canonical suite: this file.
 // Boundary: daemon reads and refreshes run over a stubbed `fetch`.
 import { onlineManager, QueryClient, QueryClientProvider } from "@tanstack/react-query";
@@ -39,7 +40,14 @@ import { CmdPaletteRegistryProvider } from "../../contexts/cmd-palette-registry-
 import { paletteRegistryFixture, resolvedPaletteCommand } from "../../mocks/cmd-palette-fixtures";
 import type { ResolvedPaletteCommand } from "../../lib/cmd-palette-types";
 import type { DesktopOverlay } from "../../hooks/use-desktop-overlays";
-import type { RuntimeIdentityPayload } from "@/systems/status";
+import { computersListOptions } from "@/systems/computers/lib/query-options";
+import { DEFAULT_COMPUTERS_LIST } from "@/systems/computers/mocks/handlers";
+import { credentialKeysFor } from "@/systems/credentials";
+import {
+  pendingApproverFixture,
+  signingContextFixture,
+} from "@/systems/credentials/mocks/fixtures";
+import { runtimeIdentityOptions, type RuntimeIdentityPayload } from "@/systems/status";
 import { runtimeIdentityFixture } from "@/systems/status/mocks/fixtures";
 import { DesktopMenubar } from "../desktop-menubar";
 
@@ -150,6 +158,7 @@ function renderMenubar({
   usage,
   workspaces = [],
   worktreesByWorkspace,
+  seed,
 }: {
   commands?: readonly ResolvedPaletteCommand[];
   scopePending?: boolean;
@@ -162,6 +171,8 @@ function renderMenubar({
   workspaces?: WorkspacePayload[];
   /** Gives git-backed project rows their worktree submenu. */
   worktreesByWorkspace?: WorktreeListingByWorkspace;
+  /** Puts more daemon answers in the cache. */
+  seed?: (queryClient: QueryClient) => void;
 } = {}) {
   const queryClient = new QueryClient({
     defaultOptions: {
@@ -173,6 +184,7 @@ function renderMenubar({
     serveUsage(usage);
     queryClient.setQueryData(["computer", "local", "provider-usage", "envelope", "default"], usage);
   }
+  seed?.(queryClient);
   const tree = (listed: WorkspacePayload[], overlay = activeOverlay) => (
     <QueryClientProvider client={queryClient}>
       <UIProvider reducedMotion="never" skipAnimations>
@@ -476,6 +488,36 @@ describe("DesktopMenubar tray", () => {
     for (const name of ["All desktops", "Attention", "Command palette"]) {
       expect(screen.getByRole("button", { name }).closest('[role="menubar"]')).toBeNull();
     }
+  });
+});
+
+describe("DesktopMenubar devices to confirm", () => {
+  it("Should show a device that waits on another connected computer", async () => {
+    const studio = "cmp_studio";
+    const [computer] = DEFAULT_COMPUTERS_LIST.computers;
+    renderMenubar({
+      activeOverlay: "bell",
+      seed: queryClient => {
+        queryClient.setQueryData(computersListOptions().queryKey, {
+          ...DEFAULT_COMPUTERS_LIST,
+          computers: [{ ...computer!, id: studio, name: "Mac Studio" }],
+        });
+        queryClient.setQueryData(runtimeIdentityOptions(true, studio).queryKey, {
+          ...runtimeIdentityFixture,
+          capabilities: ["credentials.v1"],
+        });
+        const credentialKeys = credentialKeysFor(studio);
+        queryClient.setQueryData(
+          credentialKeys.signingContext(),
+          signingContextFixture({ device_id: "macbook" })
+        );
+        queryClient.setQueryData(credentialKeys.approvers(), [pendingApproverFixture()]);
+      },
+    });
+
+    const section = within(await screen.findByTestId("os-bell-credential-devices"));
+    expect(section.getByText("Let MacBook Pro approve passwords?")).toBeVisible();
+    expect(section.getByText(/for agents on Mac Studio/)).toBeVisible();
   });
 });
 

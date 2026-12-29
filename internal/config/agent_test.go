@@ -1896,6 +1896,117 @@ func TestAgentWorkspaceAccess(t *testing.T) {
 
 func TestAgentIdentityContract(t *testing.T) {
 	t.Parallel()
+	t.Run("Should resolve only the invalid part of an always-on appearance", func(t *testing.T) {
+		t.Parallel()
+		for _, tc := range []struct {
+			name, head, body, wantAvatar, wantBody string
+		}{
+			{"Should keep the body for an unknown character", "robots/future", "rides/saucer", "generated", "rides/saucer"},
+			{"Should keep the character for an unknown body", "robots/bolt", "rides/future", "character", "rides/rocket"},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				t.Parallel()
+				agent := AgentDef{Name: "maestro", Kind: AgentKindAlwaysOn, Appearance: map[string]any{
+					"version": 1, "avatar": "character", "character": tc.head,
+					"body": map[string]any{"id": tc.body, "color": "#abcdef"},
+				}}
+				saved := CloneAgentAppearance(agent.Appearance)
+				look, err := agent.ResolveAppearance()
+				if !errors.Is(err, ErrAgentAppearanceInvalid) ||
+					!errors.Is(ValidateAgentAppearance(saved), ErrAgentAppearanceInvalid) {
+					t.Fatalf("expected an appearance diagnostic and write rejection for %#v, got %v", saved, err)
+				}
+				body, ok := look["body"].(map[string]any)
+				if !ok || body["id"] != tc.wantBody || look["avatar"] != tc.wantAvatar ||
+					!EqualAgentAppearance(look, agent.AppearanceOrDefault()) {
+					t.Fatalf("resolved appearance = %#v", look)
+				}
+				if tc.wantAvatar == "character" && (look["character"] != tc.head || body["color"] != nil) {
+					t.Fatalf("unexpected character or fallback color: %#v", look)
+				}
+				if tc.wantAvatar == "generated" && (look["seed"] != agent.Name || body["color"] != "#abcdef") {
+					t.Fatalf("unexpected default face or body color: %#v", look)
+				}
+				copied := DuplicateAgentAppearance("copy", AgentKindAlwaysOn, saved)
+				if tc.wantAvatar == "generated" &&
+					(copied["seed"] != "copy" || !reflect.DeepEqual(copied["body"], body)) {
+					t.Fatalf("copy lost the saved body: %#v", copied)
+				}
+				if tc.wantAvatar == "character" && (copied["character"] != tc.head || copied["body"] != nil) {
+					t.Fatalf("copy must retain only the character: %#v", copied)
+				}
+				body["id"] = "changed"
+				if !EqualAgentAppearance(saved, agent.Appearance) {
+					t.Fatalf("resolution changed saved appearance: %#v", agent.Appearance)
+				}
+			})
+		}
+	})
+	t.Run("Should match the web body for every name in the shared catalog fixture", func(t *testing.T) {
+		t.Parallel()
+		raw, err := os.ReadFile("../../packages/ui/src/components/custom/__tests__/fixtures/agent-body-names.json")
+		if err != nil {
+			t.Fatal(err)
+		}
+		var names []struct{ Name, Body string }
+		if err := json.Unmarshal(raw, &names); err != nil || len(names) == 0 {
+			t.Fatalf("body fixture: %v", err)
+		}
+		for _, row := range names {
+			agent := AgentDef{Name: row.Name, Kind: AgentKindAlwaysOn}
+			got, err := agent.ResolveAppearance()
+			want := agent.defaultAppearance()
+			want["body"] = map[string]any{"id": row.Body}
+			if err != nil || !EqualAgentAppearance(got, want) || agent.Appearance != nil {
+				t.Errorf("%q: got %#v, %v, want %#v", row.Name, got, err, want)
+			}
+		}
+	})
+	t.Run("Should reject reserved heads and invalid character or body fields", func(t *testing.T) {
+		t.Parallel()
+		for _, id := range []string{"robots/orbit", "monsters/cyclops", "people/straw-hat", ""} {
+			look := map[string]any{"version": 1, "avatar": "character", "character": id}
+			if !errors.Is(ValidateAgentAppearance(look), ErrAgentAppearanceInvalid) {
+				t.Errorf("accepted character %q", id)
+			}
+		}
+		for _, fields := range []map[string]any{
+			{"color": "blue"}, {"color": nil}, {"icon": "compass"}, {"background": "plate"},
+			{"body": "odd/box"}, {"body": map[string]any{"id": "odd/box", "color": "#abc"}},
+		} {
+			look := map[string]any{"version": 1, "avatar": "character", "character": "robots/bolt"}
+			maps.Copy(look, fields)
+			if !errors.Is(ValidateAgentAppearance(look), ErrAgentAppearanceInvalid) {
+				t.Errorf("accepted invalid appearance %#v", look)
+			}
+		}
+	})
+	t.Run(
+		"Should choose a free head then the least used head and save a body only for always-on agents",
+		func(t *testing.T) {
+			t.Parallel()
+			const free = "robots/bolt"
+			var agents []AgentDef
+			for id := range agentLooks().colors {
+				if id != free {
+					agent := AgentDef{Appearance: map[string]any{"version": 1, "avatar": "character", "character": id}}
+					agents = append(agents, agent, agent)
+				}
+			}
+			first := NewAgentAppearance(AgentKindOnDemand, agents)
+			if first["character"] != free || first["body"] != nil || ValidateAgentAppearance(first) != nil {
+				t.Fatalf("free head = %#v", first)
+			}
+			agents = append(agents, AgentDef{Appearance: first})
+			next := NewAgentAppearance(AgentKindAlwaysOn, agents)
+			if next["character"] != free || next["body"] == nil || ValidateAgentAppearance(next) != nil {
+				t.Fatalf("least used head and body = %#v", next)
+			}
+			if !errors.Is(ValidateAgentAppearanceForKind(next, AgentKindOnDemand), ErrAgentAppearanceInvalid) {
+				t.Fatal("accepted a body for an on-demand agent")
+			}
+		},
+	)
 	t.Run("Should recognize the entire catalog with either LF or CRLF line endings", func(t *testing.T) {
 		t.Parallel()
 		lf := strings.ReplaceAll(lucideIconData, "\r\n", "\n")
@@ -2057,6 +2168,15 @@ func TestAgentIdentityContract(t *testing.T) {
 	t.Run("Should accept every appearance the web editors save [#1204]", func(t *testing.T) {
 		t.Parallel()
 		for name, a := range map[string]map[string]any{
+			"character in its own color": {"version": 1, "avatar": "character", "character": "robots/bolt"},
+			"character with a body": {
+				"version": 1, "avatar": "character", "character": "robots/bolt", "color": "#5b8def",
+				"body": map[string]any{"id": "rides/saucer", "color": "#e0a458"},
+			},
+			"icon with a body": {
+				"version": 1, "avatar": "icon", "icon": "radar", "background": "none", "color": "#7c5cff",
+				"body": map[string]any{"id": "odd/box"},
+			},
 			"generated face with a color": {"version": 1, "avatar": "generated", "seed": "issue-watch.3", "generation": 1, "color": "#2aa8a8"},
 			"icon on its plate":           {"version": 1, "avatar": "icon", "icon": "radar", "color": "#7c5cff"},
 			"icon on an explicit plate":   {"version": 1, "avatar": "icon", "icon": "radar", "color": "#7c5cff", "background": "plate"},

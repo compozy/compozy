@@ -1438,8 +1438,10 @@ func TestSettingsRuntimeSurfaceMCPServerRuntimeStatus(t *testing.T) {
 				t.Fatal("a queued probe used old credentials or the next probe did not start")
 			}
 			schedule("pending-shutdown")
+			drain := workerShutdown{ctx: t.Context()}
+			workers.stop(&drain)
 			var errs []error
-			workers.shutdown(t.Context(), &errs)
+			drain.wait(&errs)
 			if len(errs) > 0 || len(started) != 0 || len(surface.mcpStatusCache.refreshing) != 0 {
 				t.Fatalf("shutdown started queued work or retained active probes: %v", errs)
 			}
@@ -2994,6 +2996,30 @@ func TestSettingsUpdateControllerMutations(t *testing.T) {
 				compozyupdate.TargetApp,
 			}) {
 			t.Fatalf("ApplyUpdate() = %#v spawned=%t, want durable acceptance", result, spawned)
+		}
+	})
+
+	t.Run("Should report only the planned targets when the runtime waits for the app", func(t *testing.T) {
+		t.Parallel()
+
+		planned := []compozyupdate.Target{compozyupdate.TargetApp}
+		controller := settingsUpdateController{
+			manager: stubSettingsUpdateManager{
+				store: newDaemonSettingsOperationStore(t),
+				planFn: func(
+					_ context.Context, _ compozyupdate.Actor, _ []compozyupdate.Target, holder compozyupdate.Holder,
+				) (compozyupdate.OperationRequest, error) {
+					return daemonSettingsOperationRequest(holder, planned), nil
+				},
+			},
+			holder: func(compozyupdate.Actor) (compozyupdate.Holder, error) { return daemonSettingsHolder(t), nil },
+			spawn:  func(context.Context, *compozyupdate.Operation) error { return nil },
+		}
+		result, err := controller.ApplyUpdate(t.Context(), []compozyupdate.Target{
+			compozyupdate.TargetRuntime, compozyupdate.TargetApp,
+		})
+		if err != nil || result.Status != compozyupdate.ApplyStatusAccepted || !slices.Equal(result.Targets, planned) {
+			t.Fatalf("ApplyUpdate() = %#v, %v, want accepted targets %v", result, err, planned)
 		}
 	})
 

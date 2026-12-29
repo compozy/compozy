@@ -44,5 +44,8 @@
     "transcript_messages_sending_to": "Sending to",
     "transcript_messages_interim_reply": "Interim reply",
     "transcript_messages_sent_to": "Sent to",
-    "transcript_messages_could_not_send_to": "Could not send to"
+    "transcript_messages_could_not_send_to": "Could not send to",
+    "transcript_messages_phrase_on_computer": "{phrase} on {computer}",
+    "transcript_messages_another_computer": "another computer",
+    "transcript_messages_no_direct_reply": "{title} on {device}. You can't reply to it from here."
 }

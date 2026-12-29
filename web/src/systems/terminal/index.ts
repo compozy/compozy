@@ -58,6 +58,12 @@ export {
 } from "./lib/terminal-copy";
 export { terminalJournalActorLabel } from "./lib/terminal-journal-actor";
 export {
+  terminalOpenedByLabel,
+  terminalRemoteOwner,
+  terminalSessionOwner,
+  type TerminalRemoteOwner,
+} from "./lib/terminal-owner";
+export {
   copyTerminalJournalCommand,
   terminalJournalOutputSummary,
 } from "./lib/terminal-journal-copy";

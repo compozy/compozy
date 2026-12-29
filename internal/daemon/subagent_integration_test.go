@@ -52,6 +52,76 @@ import (
 // Invariant: real daemon wiring reserves, launches ACP, persists a result and delivers one wake.
 // Owner: daemon orchestration; canonical suite for the new subagent journey (IT-001/IT-013 queue and replay halves).
 func TestSubagentDaemonIntegration(t *testing.T) {
+	t.Run("Should start a queued delegation once after another session releases its slot", func(t *testing.T) {
+		t.Parallel()
+		d, manager, workspace := newSubagentDaemonConfigured(t, func(cfg *compozyconfig.Config) {
+			cfg.Limits.MaxConcurrentAgents = 2
+		})
+		parent, caller := startSubagentIntegrationParent(t, manager, workspace)
+		other, _ := startSubagentIntegrationParent(t, manager, workspace)
+		req := session.SubagentRequest{Caller: caller, Task: "child work", IdempotencyKey: "queued-child"}
+		ctx, cancel := context.WithCancel(t.Context())
+		defer cancel()
+		row, err := d.SubagentService().Delegate(ctx, req)
+		cancel()
+		if err != nil || row.Status != store.SubagentStatusQueued || row.ChildSessionID != nil {
+			t.Fatalf("queued delegation = %+v, %v", row, err)
+		}
+		replay, err := d.SubagentService().Delegate(t.Context(), req)
+		if err != nil || replay.ID != row.ID || replay.Status != store.SubagentStatusQueued {
+			t.Fatalf("queued replay = %+v, %v", replay, err)
+		}
+		if err := manager.Stop(t.Context(), other.ID); err != nil {
+			t.Fatal(err)
+		}
+		db := d.registry.(store.SubagentStore)
+		waitForRuntimeCondition(t, "queued child completes after capacity returns", 15*time.Second, func() bool {
+			stored, err := db.GetSubagent(t.Context(), workspace, row.ID)
+			return err == nil && stored.Status == store.SubagentStatusCompleted && stored.ChildSessionID != nil &&
+				stored.Result != nil && *stored.Result == "child answer" && stored.WakeMessageID != nil
+		})
+		page, err := db.ListSubagents(
+			t.Context(),
+			store.SubagentListQuery{WorkspaceID: workspace, ParentSessionID: parent.ID, Limit: 10},
+		)
+		if err != nil || len(page.Items) != 1 || page.Items[0].ID != row.ID || page.Items[0].PendingTask != nil {
+			t.Fatalf("expected one admitted delegation, got %+v, %v", page, err)
+		}
+	})
+
+	t.Run("Should release a completed delegate and load its ACP session for a later prompt", func(t *testing.T) {
+		t.Parallel()
+		d, manager, workspace := newSubagentDaemonConfigured(t, func(cfg *compozyconfig.Config) {
+			cfg.Session.Supervision.IdleReleaseAfter = time.Hour
+		})
+		parent, caller := startSubagentIntegrationParent(t, manager, workspace)
+		row, err := d.SubagentService().Delegate(t.Context(), session.SubagentRequest{
+			Caller: caller, Task: "child work", Mode: "wait", Timeout: 10 * time.Second,
+		})
+		if err != nil || row.ChildSessionID == nil || row.Status != store.SubagentStatusCompleted ||
+			row.Result == nil || *row.Result != "child answer" {
+			t.Fatalf("completed delegate = %+v, %v", row, err)
+		}
+		id := *row.ChildSessionID
+		waitForRuntimeCondition(t, "completed delegate releases its process", 15*time.Second, func() bool {
+			info, err := manager.StoredStatus(t.Context(), id)
+			if err != nil || info.State != session.StateActive || info.RuntimeStatus != session.RuntimeStatusUnbound {
+				return false
+			}
+			return info.ACPSessionID != "" && info.Liveness != nil && info.Liveness.SubprocessPID == 0
+		})
+		before := len(idleReleaseLifecycle(t, d, id))
+		runIdleReleaseTurn(t, manager, id, "user one")
+		if got := idleReleaseLifecycle(t, d, id)[before:]; !slices.Equal(got, []string{"session_load"}) {
+			t.Fatalf("ACP lifecycle after completion = %q, want one session_load", got)
+		}
+		stored, err := d.registry.(store.SubagentStore).GetSubagent(t.Context(), workspace, row.ID)
+		if err != nil || stored.Status != store.SubagentStatusCompleted || stored.Result == nil ||
+			*stored.Result != "child answer" || stored.WakeMessageID != nil || !parent.IsPrompting() {
+			t.Fatalf("delegation after a later prompt = %+v, %v", stored, err)
+		}
+	})
+
 	// Invariant: an agent-only target launches and persists the selected runtime through ACP.
 	t.Run("Should persist the named agent runtime on the delegation and its child", func(t *testing.T) {
 		t.Parallel()
@@ -555,7 +625,7 @@ func TestSubagentDaemonIntegration(t *testing.T) {
 			t.Fatal(page, err)
 		}
 		// IT-030: the root is the only unseen-done item after all three children finish.
-		summary, err := manager.AttentionSummary(ctx, store.ReadScope{AllProfiles: true})
+		summary, err := manager.AttentionSummary(ctx, store.ReadScope{AllProfiles: true}, nil)
 		if err != nil || summary.Finished != 1 {
 			t.Fatal(summary, err)
 		}
@@ -1372,9 +1442,10 @@ func TestSubagentWaitDaemonIntegration(t *testing.T) {
 	}
 }
 
-// IT-008/IT-014: a real recursive ACP tree stops synchronously depth first and disposes its deliveries.
+// IT-008/IT-014: a parent stop reaches a real recursive ACP tree and disposes its deliveries.
+// It does not wait for the delegates: each stop starts the next level.
 func TestSubagentStopDaemonIntegration(t *testing.T) {
-	t.Run("Should synchronously stop the delegated tree", func(t *testing.T) {
+	t.Run("Should stop the delegated tree after the parent stop", func(t *testing.T) {
 		d, manager, workspace := newSubagentDaemonIntegration(t)
 		parent, caller := startSubagentIntegrationParent(t, manager, workspace)
 		child, err := d.SubagentService().
@@ -1401,10 +1472,10 @@ func TestSubagentStopDaemonIntegration(t *testing.T) {
 			t.Fatal(err)
 		}
 		for _, row := range []session.Subagent{child, grandchild} {
-			info, err := manager.Status(t.Context(), *row.ChildSessionID)
-			if err != nil || info.State != session.StateStopped {
-				t.Fatal(info, err)
-			}
+			waitForRuntimeCondition(t, row.Title+" stopped", 20*time.Second, func() bool {
+				info, err := manager.Status(t.Context(), *row.ChildSessionID)
+				return err == nil && info.State == session.StateStopped
+			})
 			current, err := d.SubagentService().Get(t.Context(), workspace, row.ID)
 			if err != nil || current.Status != "canceled" || current.Delivery != "disposed" ||
 				current.WakeMessageID != nil {
@@ -1430,7 +1501,7 @@ func startSubagentIntegrationParent(
 	t.Helper()
 	opts := session.CreateOpts{AgentName: "subagent-test", Workspace: workspace}
 	if len(policies) > 0 {
-		opts.Lineage = &store.SessionLineage{PermissionPolicy: policies[0]}
+		opts.Lineage = &store.SessionLineage{PermissionPolicy: store.FreezePermissionPolicy(policies[0])}
 	}
 	parent, err := manager.Create(t.Context(), &(opts))
 	if err != nil {
@@ -5195,7 +5266,11 @@ func TestInstanceNativeCreateJourney(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if len(parent.Info().Lineage.PermissionPolicy.Tools) <= len(childInfo.Lineage.PermissionPolicy.Tools) {
+			if len(
+				parent.Info().Lineage.PermissionPolicy.Thaw().Tools,
+			) <= len(
+				childInfo.Lineage.PermissionPolicy.Thaw().Tools,
+			) {
 				t.Fatal("child is not narrower than root")
 			}
 			type createOutcome struct {
@@ -5268,26 +5343,26 @@ func TestInstanceNativeCreateJourney(t *testing.T) {
 				t.Fatal(err)
 			}
 			if err := session.ValidatePermissionSubset(
-				childInfo.Lineage.PermissionPolicy,
-				info.Lineage.PermissionPolicy,
+				childInfo.Lineage.PermissionPolicy.Thaw(),
+				info.Lineage.PermissionPolicy.Thaw(),
 			); err != nil {
 				t.Fatal(err)
 			}
-			// The main session runs at its agent's authored level (ADR-003); the ceiling above narrows its reach.
-			if info.EffectivePermissions != string(compozyconfig.PermissionModeApproveAll) {
-				t.Fatalf("instance level = %s, want the authored approve-all", info.EffectivePermissions)
+			// The main session never runs above the level of the agent that created it.
+			if info.EffectivePermissions != string(compozyconfig.PermissionModeApproveReads) {
+				t.Fatalf("instance level = %s, want the approve-reads of its creator", info.EffectivePermissions)
 			}
 			persistedCaller, callerErr := d.registry.(*globaldb.GlobalDB).Instances().InstanceCaller(t.Context(), id)
 			if callerErr != nil {
 				t.Fatal(callerErr)
 			}
-			if !reflect.DeepEqual(info.Lineage.PermissionPolicy, childInfo.Lineage.PermissionPolicy) ||
-				!reflect.DeepEqual(persistedCaller.PermissionPolicy, childInfo.Lineage.PermissionPolicy) {
+			if !reflect.DeepEqual(info.Lineage.PermissionPolicy.Thaw(), childInfo.Lineage.PermissionPolicy.Thaw()) ||
+				!reflect.DeepEqual(persistedCaller.PermissionPolicy, childInfo.Lineage.PermissionPolicy.Thaw()) {
 				t.Fatalf(
 					"instance lost child ceiling: runtime=%#v stored=%#v child=%#v",
-					info.Lineage.PermissionPolicy,
+					info.Lineage.PermissionPolicy.Thaw(),
 					persistedCaller.PermissionPolicy,
-					childInfo.Lineage.PermissionPolicy,
+					childInfo.Lineage.PermissionPolicy.Thaw(),
 				)
 			}
 
@@ -5305,7 +5380,6 @@ func TestInstanceNativeCreateJourney(t *testing.T) {
 					t.Fatalf("main Goal command = %+v", result)
 				}
 			}
-			assertInstanceMainGoalTransports(t, d, workspace, info)
 			initialEvents, err := manager.Prompt(t.Context(), id, "child work")
 			if err != nil {
 				t.Fatal(err)
@@ -5315,6 +5389,8 @@ func TestInstanceNativeCreateJourney(t *testing.T) {
 					t.Fatalf("initial prompt failed: %#v", event)
 				}
 			}
+			// The native call asks for approval through the agent process, which starts with the first prompt.
+			assertInstanceMainGoalTransports(t, d, workspace, info)
 			cleared, err := manager.ClearConversation(t.Context(), id)
 			if err != nil {
 				t.Fatal(err)
@@ -5328,16 +5404,19 @@ func TestInstanceNativeCreateJourney(t *testing.T) {
 				t.Fatalf("replacement failed: %#v %v", replacement, err)
 			}
 			if err := session.ValidatePermissionSubset(
-				childInfo.Lineage.PermissionPolicy,
-				cleared.Info().Lineage.PermissionPolicy,
+				childInfo.Lineage.PermissionPolicy.Thaw(),
+				cleared.Info().Lineage.PermissionPolicy.Thaw(),
 			); err != nil {
 				t.Fatal(err)
 			}
-			if !reflect.DeepEqual(cleared.Info().Lineage.PermissionPolicy, childInfo.Lineage.PermissionPolicy) {
+			if !reflect.DeepEqual(
+				cleared.Info().Lineage.PermissionPolicy.Thaw(),
+				childInfo.Lineage.PermissionPolicy.Thaw(),
+			) {
 				t.Fatal("replacement changed child ceiling")
 			}
-			if got := cleared.Info().EffectivePermissions; got != string(compozyconfig.PermissionModeApproveAll) {
-				t.Fatalf("replacement level = %s, want the authored approve-all", got)
+			if got := cleared.Info().EffectivePermissions; got != string(compozyconfig.PermissionModeApproveReads) {
+				t.Fatalf("replacement level = %s, want the approve-reads of its creator", got)
 			}
 			events, err := manager.Prompt(t.Context(), id, "child work")
 			if err != nil {
@@ -6091,17 +6170,7 @@ func assertInstanceMainGoalTransports(t *testing.T, d *Daemon, workspace string,
 		if err != nil {
 			t.Fatal(err)
 		}
-		result, err := d.toolRegistry.Call(t.Context(), toolspkg.Scope{
-			WorkspaceID: workspace, SessionID: info.ID, ProfileID: info.ProfileID, AgentName: info.AgentName,
-		}, toolspkg.CallRequest{
-			ToolID:          toolspkg.ToolIDGoalControl,
-			Input:           body,
-			ApprovalGranted: true,
-			ToolCallID:      "main-goal-" + operation,
-		})
-		if err != nil {
-			t.Fatal(err)
-		}
+		result := callGoalControlWithApproval(t, d, workspace, info, operation, body)
 		if err := json.Unmarshal(result.Structured, &outcome); err != nil {
 			t.Fatal(err)
 		}
@@ -6109,6 +6178,47 @@ func assertInstanceMainGoalTransports(t *testing.T, d *Daemon, workspace string,
 			t.Fatalf("native %s = %+v", operation, outcome)
 		}
 	}
+}
+
+// callGoalControlWithApproval approves the question that an approve-reads main asks before a goal change.
+func callGoalControlWithApproval(
+	t *testing.T, d *Daemon, workspace string, info *session.Info, operation string, input []byte,
+) toolspkg.ToolResult {
+	t.Helper()
+	type callOutcome struct {
+		result toolspkg.ToolResult
+		err    error
+	}
+	called := make(chan callOutcome, 1)
+	go func() {
+		result, err := d.toolRegistry.Call(t.Context(), toolspkg.Scope{
+			WorkspaceID: workspace, SessionID: info.ID, ProfileID: info.ProfileID, AgentName: info.AgentName,
+		}, toolspkg.CallRequest{
+			ToolID: toolspkg.ToolIDGoalControl, Input: input, ToolCallID: "main-goal-" + operation,
+		})
+		called <- callOutcome{result: result, err: err}
+	}()
+	var requestID string
+	waitForRuntimeCondition(t, "native goal approval", 15*time.Second, func() bool {
+		rows, err := d.registry.(*globaldb.GlobalDB).ListPendingInteractions(
+			t.Context(), info.ID, []string{store.PendingInteractionStatusPending},
+		)
+		if err != nil || len(rows) != 1 {
+			return false
+		}
+		requestID = rows[0].ProviderRequestID
+		return true
+	})
+	if _, err := d.sessions.ApprovePermission(t.Context(), info.ID, acp.ApproveRequest{
+		RequestID: requestID, Decision: "allow-once",
+	}); err != nil {
+		t.Fatal(err)
+	}
+	outcome := testutil.Receive(t, "native goal result", 30*time.Second, called)
+	if outcome.err != nil {
+		t.Fatal(outcome.err)
+	}
+	return outcome.result
 }
 
 type monitorCheckRoundSource struct{ passed int }

@@ -20,7 +20,7 @@ func formatAutomationLastRun(run *contract.AutomationLastRunPayload, now func() 
 	}
 	status := string(run.Status)
 	if run.Status == automationpkg.RunCancelled && run.SkipReason != "" {
-		status = "skipped"
+		status = cliSkippedKey
 		if run.SkipReason == automationpkg.SchedulerSkipReasonGraceExceeded {
 			status = "missed"
 		}

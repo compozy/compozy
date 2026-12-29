@@ -13,6 +13,7 @@ const NODE_STATE: Record<WorkState, TalkNodeState> = {
   working: "working",
   waiting: "waiting",
   idle: "idle",
+  restarting: "waiting",
   unknown: "idle",
   ready: "idle",
   finished: "done",

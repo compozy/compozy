@@ -3,7 +3,7 @@ import { useLocale } from "@compozy/i18n/react";
 import { useState, type ReactNode } from "react";
 
 import { Button, Eyebrow, Popover, PopoverContent, PopoverTrigger } from "@compozy/ui";
-import { ChevronDown, List, SquareKanban } from "@compozy/ui/icons";
+import { ChevronDown } from "@compozy/ui/icons";
 
 import { WindowScopeContext } from "@/hooks/use-window-scope";
 import {
@@ -15,6 +15,7 @@ import {
 
 import { useSessionWindowComputerControls } from "../../hooks/use-session-window-computer-controls";
 import type { SessionWindowViewMode } from "../../lib/session-sidebar-scope";
+import { SESSION_VIEW_ICONS, sessionViewLabel } from "../../lib/session-view-modes";
 import { SessionViewToggle } from "./session-view-toggle";
 
 export interface SessionWindowViewControlsProps {
@@ -25,13 +26,15 @@ export interface SessionWindowViewControlsProps {
   onManageComputers?: () => void;
   /**
    * Fold the controls into one "Session view" menu that names the view and a narrowed
-   * computer scope. The default shows the List | Kanban toggle and the scope picker inline.
+   * computer scope. The default shows the List | Kanban | Map toggle and the scope picker inline.
    */
   compact?: boolean | "icon";
+  /** Inline beside a scope picker, the toggle shows its icons without words. */
+  viewIconsOnly?: boolean;
 }
 
 /**
- * Shared Sessions window view controls: List | Kanban toggle plus the per-window
+ * Shared Sessions window view controls: List | Kanban | Map toggle plus the per-window
  * computer scope picker (`F8`). Every Sessions window site mounts this one control so
  * they stay identical; the picker hides when no remote computer is enabled (`N6`)
  * without firing workspace or profile reads.
@@ -70,6 +73,7 @@ function SessionWindowMultiComputerControls({
   onValueChange,
   onManageComputers,
   compact,
+  viewIconsOnly = false,
 }: Omit<SessionWindowViewControlsProps, "windowScopeId">) {
   const locale = useLocale();
 
@@ -92,6 +96,7 @@ function SessionWindowMultiComputerControls({
       {close => (
         <>
           <SessionViewToggle
+            iconsOnly={viewIconsOnly && remote && !compact}
             onValueChange={next => {
               onValueChange(next);
               close();
@@ -150,12 +155,9 @@ function SessionViewControlsFrame({
       </div>
     );
   }
-  const label =
-    value === "list"
-      ? m.session_board_list({}, { locale })
-      : m.session_board_kanban({}, { locale });
+  const label = sessionViewLabel(value, locale);
   const iconOnly = compact === "icon";
-  const ViewIcon = value === "list" ? List : SquareKanban;
+  const ViewIcon = SESSION_VIEW_ICONS[value];
   return (
     <Popover onOpenChange={setOpen} open={open}>
       <PopoverTrigger

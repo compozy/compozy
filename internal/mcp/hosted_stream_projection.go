@@ -49,7 +49,8 @@ func (s *HostedService) StreamSnapshotReadOnly(
 	if err != nil {
 		return HostedProjectionResponse{}, err
 	}
-	return s.streamProjection(ctx, record)
+	response, err := s.streamProjection(ctx, record)
+	return s.listedProjectionForBind(record, response), err
 }
 
 // StreamProjection omits unchanged tools and isolates changed views from the shared cache.
@@ -86,16 +87,24 @@ func (s *HostedService) streamAcknowledgedProjection(
 	}
 	// An eager bind already delivered a complete projection. Its first stream is
 	// a receipt, not another cold discovery pass racing the launch deadline.
-	if record.eagerTools && s.acknowledgeHostedBind(record) {
+	if record.eagerTools && s.acknowledgeHostedBind(ctx, record) {
 		return HostedProjectionResponse{Digest: lastDigest}, nil
 	}
-	response, err := s.streamProjection(ctx, record)
-	if err != nil {
-		s.failHostedProjection(record)
-	} else {
-		s.acknowledgeHostedBind(record)
+	if err := ctx.Err(); err != nil {
+		return HostedProjectionResponse{}, err
 	}
-	return response, err
+	response, err := s.streamProjection(ctx, record)
+	if err != nil && ctx.Err() == nil {
+		s.mu.Lock()
+		s.failHostedProjectionLocked(record)
+		s.mu.Unlock()
+	} else if err == nil {
+		s.acknowledgeHostedBind(ctx, record)
+		if err := ctx.Err(); err != nil {
+			return HostedProjectionResponse{}, err
+		}
+	}
+	return s.listedProjectionForBind(record, response), err
 }
 
 func (s *HostedService) streamProjection(

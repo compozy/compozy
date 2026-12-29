@@ -104,20 +104,23 @@ SELECT
 
 -- name: ListCaseUnrepairedFacts :many
 SELECT f.* FROM case_facts f WHERE f.kind = 'write_missing' AND NOT EXISTS (
- SELECT 1 FROM case_facts repaired WHERE repaired.case_id = f.case_id AND repaired.kind = 'write_repaired' AND json_extract(repaired.detail, '$.missing_id') = f.id
+ SELECT 1 FROM case_facts repaired WHERE repaired.case_id = f.case_id AND repaired.kind = 'write_repaired' AND repaired.id = 'repaired_' || f.id
 ) ORDER BY f.at,f.id;
 
 -- name: ListCaseBackfillReports :many
-SELECT * FROM agent_instance_reports WHERE id > sqlc.arg(after_id) AND kind = 'proposal' AND source_key LIKE 'occ:%' ORDER BY id LIMIT sqlc.arg(batch_limit);
+SELECT id FROM agent_instance_reports WHERE id > sqlc.arg(after_id)
+AND kind = 'proposal' AND source_key LIKE 'occ:%' AND created_at >= sqlc.arg(created_at)
+ORDER BY id LIMIT sqlc.arg(batch_limit);
 
 -- name: ListCaseReportPicks :many
 SELECT * FROM agent_instance_proposal_picks WHERE report_id = ? ORDER BY proposal_index;
 
 -- name: ListCaseBackfillSubagents :many
-SELECT * FROM session_subagents WHERE id > sqlc.arg(after_id) AND origin = 'delegated' ORDER BY id LIMIT sqlc.arg(batch_limit);
+SELECT id FROM session_subagents WHERE id > sqlc.arg(after_id) AND origin = 'delegated' ORDER BY id LIMIT sqlc.arg(batch_limit);
 
 -- name: ListCaseBackfillPullRequests :many
-SELECT * FROM forge_pull_requests WHERE workspace_id || char(10) || repo_key || char(10) || branch > sqlc.arg(after_id)
+SELECT workspace_id, repo_key, branch FROM forge_pull_requests
+WHERE workspace_id || char(10) || repo_key || char(10) || branch > sqlc.arg(after_id)
 ORDER BY workspace_id, repo_key, branch LIMIT sqlc.arg(batch_limit);
 
 -- name: MarkCaseBackfilled :exec
@@ -150,8 +153,14 @@ AND ((json_extract(f.detail, '$.transition') IN ('proposal','pick') AND EXISTS (
  OR (json_extract(f.detail, '$.transition') = 'pull_request' AND EXISTS (SELECT 1 FROM forge_pull_requests p WHERE p.workspace_id || char(10) || p.repo_key || char(10) || p.branch = json_extract(f.detail, '$.source_id'))))
 AND (f.at > sqlc.arg(after_at) OR (f.at = sqlc.arg(after_at) AND f.id > sqlc.arg(after_id)))
 AND NOT EXISTS (
- SELECT 1 FROM case_facts repaired WHERE repaired.case_id = f.case_id AND repaired.kind = 'write_repaired' AND json_extract(repaired.detail, '$.missing_id') = f.id
+ SELECT 1 FROM case_facts repaired WHERE repaired.case_id = f.case_id AND repaired.kind = 'write_repaired' AND repaired.id = 'repaired_' || f.id
 ) ORDER BY f.at,f.id LIMIT sqlc.arg(batch_limit);
+
+-- name: GetOpenCaseMissingFact :one
+SELECT f.* FROM case_facts f WHERE f.id = sqlc.arg(id) AND f.kind = 'write_missing'
+AND NOT EXISTS (
+ SELECT 1 FROM case_facts repaired WHERE repaired.case_id = f.case_id AND repaired.kind = 'write_repaired' AND repaired.id = 'repaired_' || f.id
+);
 
 -- name: ListCaseSourceCases :many
 SELECT c.id FROM cases c WHERE c.profile_id = sqlc.arg(profile_id) AND c.workspace_id = sqlc.arg(workspace_id) AND c.origin_kind = sqlc.arg(origin_kind) AND c.source_id = sqlc.arg(source_id) AND c.source_ref = sqlc.arg(source_ref)

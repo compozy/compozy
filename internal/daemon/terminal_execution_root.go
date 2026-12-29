@@ -46,25 +46,29 @@ func resolveTerminalExecutionRoot(
 	if !completeTerminalActor(actor) {
 		return "", terminalpkg.ErrRunIdentityIncomplete
 	}
+	source := actor.RunScope(workspaceID)
 	info, err := sessions.Status(ctx, actor.SessionID)
 	if err != nil {
 		return "", err
 	}
-	if info == nil || info.ID != actor.SessionID || info.WorkspaceID != workspaceID ||
-		info.ProfileID != actor.ProfileID {
+	if info == nil || info.ID != actor.SessionID || info.WorkspaceID != source.WorkspaceID ||
+		info.ProfileID != source.ProfileID {
 		return "", terminalpkg.ErrNotFound
 	}
 	active, err := sessions.ActivePromptRun(ctx, actor.SessionID)
 	if err != nil {
 		return "", err
 	}
-	if active.WorkspaceID != workspaceID || active.ProfileID != actor.ProfileID ||
+	if active.WorkspaceID != source.WorkspaceID || active.ProfileID != source.ProfileID ||
 		active.SessionID != actor.SessionID ||
 		active.RunID != actor.RunID {
 		return "", terminalpkg.ErrNotFound
 	}
 	if active.Generation != actor.Generation || info.RuntimeGeneration != actor.Generation {
 		return "", terminalpkg.ErrGenerationFenced
+	}
+	if source.WorkspaceID != workspaceID || source.ProfileID != actor.ProfileID {
+		return "", nil
 	}
 	ref := strings.TrimSpace(info.WorktreeID)
 	if ref == "" {

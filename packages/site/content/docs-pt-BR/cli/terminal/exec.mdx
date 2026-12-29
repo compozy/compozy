@@ -14,15 +14,17 @@ compozy terminal exec -- <command> [args...] [flags]
 ### Opções
 
 ```
-      --cwd string         Diretório de trabalho dentro do workspace
-      --env stringArray    Definir uma variável de ambiente como K=V
-      --grep string        Manter as linhas de saída correspondentes
-  -h, --help               ajuda para exec
-      --tail int           Manter as últimas N linhas da saída
-      --visible            Executar em um terminal interativo que permite acompanhamento
-      --workspace string   Substituir workspace (ID, nome ou caminho)
-      --worktree string    ID ou nome da worktree gerenciada neste workspace
-      --yield string       Devolver o controle enquanto um comando demorado continua (padrão "10s")
+      --credential stringArray         Vincular um campo aprovado como NOME=op://cofre/item/campo
+      --credential-stdin stringArray   Enviar um campo aprovado para stdin de um comando oculto
+      --cwd string                     Diretório de trabalho dentro do workspace
+      --env stringArray                Definir uma variável de ambiente como K=V
+      --grep string                    Manter as linhas de saída correspondentes
+  -h, --help                           ajuda para exec
+      --tail int                       Manter as últimas N linhas da saída
+      --visible                        Executar em um terminal interativo que permite acompanhamento
+      --workspace string               Substituir workspace (ID, nome ou caminho)
+      --worktree string                ID ou nome da worktree gerenciada neste workspace
+      --yield string                   Devolver o controle enquanto um comando demorado continua (padrão "10s")
 ```
 
 ### Opções herdadas dos comandos superiores

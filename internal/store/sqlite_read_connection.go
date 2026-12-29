@@ -6,6 +6,7 @@ import (
 	"database/sql/driver"
 	"errors"
 	"fmt"
+	"path/filepath"
 )
 
 // SQLiteReadInitializer configures connection-local attachments and views. The
@@ -14,6 +15,7 @@ type SQLiteReadInitializer func(context.Context, driver.ExecerContext) error
 
 type sqliteReadConnector struct {
 	driver.Connector
+	database     string
 	initializers []SQLiteReadInitializer
 }
 
@@ -34,7 +36,7 @@ func (c *sqliteReadConnector) Connect(ctx context.Context) (driver.Conn, error) 
 	if _, err := exec.ExecContext(ctx, "PRAGMA query_only = ON", nil); err != nil {
 		return nil, errors.Join(err, conn.Close())
 	}
-	return WrapSQLiteConnWithStatementCache(conn, defaultSQLiteStmtCacheLimit), nil
+	return WrapSQLiteConnWithStatementCache(conn, defaultSQLiteStmtCacheLimit, c.database), nil
 }
 
 func openInitializedSQLiteReadPool(
@@ -46,9 +48,10 @@ func openInitializedSQLiteReadPool(
 	if err != nil {
 		return nil, fmt.Errorf("store: initialize read connector: %w", err)
 	}
-	db := sql.OpenDB(&sqliteReadConnector{
-		Connector: connector, initializers: initializers,
-	})
+	database := sqliteDatabaseKind(filepath.Base(path))
+	db := OpenSQLitePool(&sqliteReadConnector{
+		Connector: connector, initializers: initializers, database: database,
+	}, database)
 	db.SetMaxOpenConns(defaultMaxOpenConns)
 	db.SetMaxIdleConns(defaultMaxIdleConns)
 	db.SetConnMaxIdleTime(defaultConnMaxIdleTime)

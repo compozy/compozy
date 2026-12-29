@@ -7,6 +7,7 @@
     "swarm_overview_state_ready": "Disponível",
     "swarm_overview_state_finished": "Finalizada",
     "swarm_overview_state_closed": "Encerrada sem relatório",
+    "swarm_overview_state_restarting": "Reiniciando",
     "swarm_overview_state_unknown": "Estado desconhecido",
     "swarm_overview_duration_now": "agora",
     "swarm_overview_duration_minutes": "{minutes} min",
@@ -56,6 +57,7 @@
     "swarm_overview_legend_closed_one": "encerrada sem relatório",
     "swarm_overview_legend_closed": "encerradas sem relatório",
     "swarm_overview_legend_unknown": "em estado desconhecido",
+    "swarm_overview_legend_restarting": "reiniciando",
     "swarm_overview_member_state_finished": "Finalizado",
     "swarm_overview_member_state_closed": "Encerrado sem relatório",
     "swarm_overview_member_legend_failed_one": "parado",
@@ -168,5 +170,8 @@
     "swarm_overview_tab_overview": "Visão geral",
     "swarm_overview_tab_activity": "Atividade",
     "swarm_overview_tab_messages": "Conversa",
-    "swarm_overview_tab_members": "Equipe"
+    "swarm_overview_tab_members": "Equipe",
+    "swarm_overview_credentials_one": "{count} pedido de credencial",
+    "swarm_overview_credentials_other": "{count} pedidos de credenciais",
+    "swarm_overview_mark_seen": "Marcar todas como vistas"
 }

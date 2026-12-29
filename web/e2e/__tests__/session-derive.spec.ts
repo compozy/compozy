@@ -2,12 +2,15 @@ import { randomUUID } from "node:crypto";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
+import type { Route } from "@playwright/test";
+
 import { sessionWindow, switchWorkspace, windowID } from "../fixtures/os-navigation";
 import { sessionLifecycleSelectors, sessionWindowSelectors } from "../fixtures/selectors";
 import type { BrowserRuntime, WorkspacePayload } from "../fixtures/runtime";
 import { expect, test } from "../fixtures/test";
 import { completeOnboardingIfPrompted } from "../fixtures/workspace";
 import { humanizeAgentSlug } from "@compozy/client-core/identity";
+import { createDeferred } from "@/test/event-recorder";
 
 // session-continue-fork: E2E-001 (continue via the web) and E2E-004 (a failed turn offers
 // Continue), written by task_04; E2E-002 (fork from here via the web), written by task_06.
@@ -494,6 +497,57 @@ test.describe("side chat", () => {
     await expect(actions.getByTestId("session-side-toggle-count")).toHaveText("1");
     await appPage.keyboard.press("Escape");
     await expect(actions).toBeHidden();
+  });
+
+  // Invariant: a sent question leaves the composer at once. The operator writes the next message while
+  // the open is on its way, after it fails, and Retry carries that text into the side chat.
+  test("E2E-007: a sent side question is in the conversation before its side chat opens", async ({
+    appPage,
+    browserArtifacts,
+    runtime,
+  }) => {
+    const { workspace, source, mainComposer } = await openSideSource(runtime, appPage);
+    // The test holds each open, so the state between Send and the answer is stable.
+    const firstOpen = createDeferred<Route>();
+    const retriedOpen = createDeferred<Route>();
+    const heldOpens = [firstOpen, retriedOpen];
+    await appPage.route(/\/sides(?:\?.*)?$/, async route => {
+      const held = route.request().method() === "POST" ? heldOpens.shift() : undefined;
+      if (held) held.resolve(route);
+      else await route.fallback();
+    });
+
+    await mainComposer.click();
+    await mainComposer.pressSequentially("/side quick side question");
+    await mainComposer.press("Enter");
+    await expect(mainComposer).toHaveText("");
+    const sent = appPage.getByTestId("side-chat-sent");
+    await expect(sent).toContainText("quick side question");
+    const question = appPage.getByTestId("side-chat-question-input");
+    await expect(question).toHaveValue("");
+    const first = await firstOpen.promise;
+    await question.fill("and then?");
+    await browserArtifacts.captureScreenshot("side-chat-opening", appPage);
+
+    await first.abort();
+    await expect(sent.getByRole("alert")).toBeVisible();
+    await expect(question).toHaveValue("and then?");
+    await browserArtifacts.captureScreenshot("side-chat-open-failed", appPage);
+
+    await sent.getByTestId("side-chat-retry").click();
+    const retried = await retriedOpen.promise;
+    await expect(sent.getByRole("alert")).toHaveCount(0);
+    expect(retried.request().postDataJSON()).toEqual(first.request().postDataJSON());
+    await retried.continue();
+
+    const panel = appPage.getByTestId("side-chat-thread");
+    await expect(panel).toContainText("side: quick answer");
+    await expect(panel.getByRole("textbox", { name: "Session prompt" })).toHaveText("and then?");
+    await expect(panel.locator(messageRow).filter({ hasText: "quick side question" })).toHaveCount(
+      1
+    );
+    await browserArtifacts.captureScreenshot("side-chat-opened", appPage);
+    expect(await sideChats(runtime, workspace.id, source.id)).toHaveLength(1);
   });
 
   // Invariant: an idle `/side <question>` reaches the side chat only; the main transcript is unchanged.

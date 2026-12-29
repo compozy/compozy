@@ -8,6 +8,7 @@ import (
 
 // AgentSessionPayload is the compact session context used by agent endpoints.
 type AgentSessionPayload struct {
+	StartedBy *SessionStartedBy      `json:"started_by,omitempty"`
 	ID        string                 `json:"id"`
 	Name      string                 `json:"name,omitempty"`
 	Type      session.Type           `json:"type,omitempty"`

@@ -93,10 +93,10 @@ func reserveUnreadSuccessor(ctx context.Context, tx *sql.Tx, w wake, retiredCove
 func reconcileReadAdmission(ctx context.Context, c call, a actor) error {
 	var w wake
 	err := w.scan(c.db.QueryRowContext(ctx, wakeSelect+`
-		WHERE m.swarm_id = ? AND m.name = ? AND m.outstanding_wake_id = o.id
+		WHERE m.swarm_id = ? AND m.name = ? AND m.session_id = ? AND m.outstanding_wake_id = o.id
 			AND o.reason IN ('mention', 'report') AND o.state = 'admitted'
 			AND m.read_seq >= MAX(o.first_unread_seq, o.covered_seq)
-			AND COALESCE(o.queue_entry_id, '') <> ''`, a.swarmID, a.name))
+			AND COALESCE(o.queue_entry_id, '') <> ''`, a.swarmID, a.name, a.sessionID))
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil
 	}

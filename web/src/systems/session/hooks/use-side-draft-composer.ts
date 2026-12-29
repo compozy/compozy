@@ -6,7 +6,7 @@ import { useAgents } from "@/systems/agent";
 import { normalizeRuntimeACPSelections, type RuntimeSelectorValue } from "@/systems/runtime";
 
 import { uploadSessionAttachment } from "../adapters/session-attachment-api";
-import { type SessionSideDraft, sideDraftSending } from "../contexts/session-side-panel-state";
+import type { SessionSideDraft } from "../contexts/session-side-panel-state";
 import type { SessionWindowDrawerStore } from "../contexts/session-window-drawer-store";
 import {
   resolveSessionContinueRuntime,
@@ -14,7 +14,7 @@ import {
   type SessionContinueRuntimeOverride,
 } from "../lib/session-continue-runtime";
 import type { SessionPayload } from "../types";
-import type { SideChatOpenInput, SideChatOpenOutcome } from "./use-open-side-chat";
+import type { SideChatOpenInput } from "./use-open-side-chat";
 import { useSessionContinueRuntimeOptions } from "./use-session-continue-runtime-options";
 
 /**
@@ -51,7 +51,7 @@ export function useSideDraftComposer({
   workspaceId: string;
   draft: SessionSideDraft;
   store: SessionWindowDrawerStore;
-  openDraft: (draftId: string, input: SideChatOpenInput) => Promise<SideChatOpenOutcome>;
+  openDraft: (draftId: string, input: SideChatOpenInput) => void;
   enabled: boolean;
 }) {
   const locale = useLocale();
@@ -84,9 +84,11 @@ export function useSideDraftComposer({
   const uploading = draft.attachments.some(item => item.state === "uploading");
   // A failed file blocks the send until the operator removes it: it never leaves silently.
   const failed = draft.attachments.some(item => item.state === "error");
-  const opening = sideDraftSending(draft);
+  // The sent question owns the agent, runtime and files until it opens its side chat or returns to
+  // the composer. The next message can be typed meanwhile, and it goes to that side chat.
+  const sent = draft.opening !== null;
   const canSend =
-    !opening &&
+    !sent &&
     !uploading &&
     !failed &&
     (draft.text.trim() !== "" || ready.length > 0) &&
@@ -146,7 +148,7 @@ export function useSideDraftComposer({
     runtimeSpeed: selection.speed,
     runtimeError: selection.error,
     canSend,
-    opening,
+    sent,
     onTextChange: (text: string) => edit({ text }),
     onAgentChange: (next: string) =>
       edit({ agentName: next === parent.agent_name ? null : next, runtime: null }),
@@ -158,7 +160,7 @@ export function useSideDraftComposer({
     onRemoveAttachment: (localId: string) =>
       store.trigger.sideDraftAttachmentsReleased({ draftId: draft.id, localIds: [localId] }),
     send: () => {
-      if (canSend) void openDraft(draft.id, input());
+      if (canSend) openDraft(draft.id, input());
     },
   };
 }

@@ -80,6 +80,7 @@ type sessionSkillInjectionProfile struct {
 
 const (
 	maxSkillInjectionProfiles = 512
+	maxLoggedSuppressedSkills = 5
 	nativeProviderClaude      = "claude"
 )
 
@@ -155,8 +156,7 @@ func (p *sessionSkillInjectionProfile) filter(ctx context.Context) (func(*skills
 	return keep, func() { p.logSuppressed(ctx, suppressed) }
 }
 
-// logSuppressed writes the skill list when it differs from the previous turn of the session. A turn with the same
-// list writes only the count, at DEBUG.
+// Compare the full list so a change outside the logged names still produces a report.
 func (p *sessionSkillInjectionProfile) logSuppressed(ctx context.Context, suppressed []suppressedSkill) {
 	changed := p.replaceReported(suppressed)
 	if len(suppressed) == 0 {
@@ -174,7 +174,11 @@ func (p *sessionSkillInjectionProfile) logSuppressed(ctx context.Context, suppre
 	}
 	if changed {
 		level = slog.LevelInfo
-		attrs = append(attrs, slog.Any("skills", suppressed))
+		shown := min(len(suppressed), maxLoggedSuppressedSkills)
+		attrs = append(attrs, slog.Any("skills", suppressed[:shown]))
+		if omitted := len(suppressed) - shown; omitted > 0 {
+			attrs = append(attrs, slog.Int("omitted", omitted))
+		}
 	}
 	logger.LogAttrs(ctx, level, "skills.injection.suppressed", attrs...)
 }

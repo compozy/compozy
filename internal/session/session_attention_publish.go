@@ -19,6 +19,9 @@ func (m *Manager) publishAttentionCommit(ctx context.Context, sessionID string, 
 	if err == nil {
 		if m.attentionStore != nil {
 			commit.After, err = m.attentionStore.GetSessionAttention(readCtx, sessionID)
+			if err == nil {
+				m.applyAttentionProjection(sessionID, commit.After)
+			}
 		}
 		if err == nil {
 			wake, err = m.emitAttentionCommit(readCtx, sessionID, commit, false)
@@ -97,7 +100,7 @@ func (m *Manager) emitAttentionCommit(
 	after := *info
 	applyAttentionToInfo(&before, commit.Before)
 	applyAttentionToInfo(&after, commit.After)
-	to, changed := m.publishAttentionEdge(ctx, &before, &after)
+	to, changed := m.publishAttentionEdge(ctx, &before, &after, false)
 	reason, attention := spawnWakeReasonForBadge(to)
 	if changed || (attention && reason == SpawnWakeReasonNeedsAttention &&
 		after.EndedEarlyTurnID == "" && after.AttentionRevision > before.AttentionRevision) {
@@ -108,10 +111,17 @@ func (m *Manager) emitAttentionCommit(
 
 // publishAttentionEdge publishes the catalog row and, when the badge changed, the
 // canonical attention edge with its hooks. Creator wakes stay with the caller.
-func (m *Manager) publishAttentionEdge(ctx context.Context, before *Info, after *Info) (Badge, bool) {
+func (m *Manager) publishAttentionEdge(
+	ctx context.Context,
+	before *Info,
+	after *Info,
+	delegationDismissed bool,
+) (Badge, bool) {
 	m.rememberPublishedAttention(after)
 	m.publishSessionCatalogEvent(sessionCatalogEventFromInfo(CatalogEventUpserted, after))
-	if AttentionDismissible(before) != AttentionDismissible(after) {
+	if delegationDismissed || AttentionDismissible(before) != AttentionDismissible(after) ||
+		AttentionAcknowledgeable(before) != AttentionAcknowledgeable(after) ||
+		AttentionAcknowledged(before) != AttentionAcknowledged(after) {
 		m.publishSubagentChildFields(ctx, after)
 	}
 	from, to := BadgeForInfo(before), BadgeForInfo(after)
@@ -153,8 +163,10 @@ func (m *Manager) rememberPublishedAttention(after *Info) {
 
 func attentionProjectionFromInfo(after *Info) store.SessionAttention {
 	return store.SessionAttention{
+		PendingCredentialCount: after.PendingCredentialCount,
 		PendingPermissionCount: after.PendingPermissionCount,
 		PendingClarifyCount:    after.PendingClarifyCount,
+		BlockerState:           after.BlockerState,
 		AttentionRevision:      after.AttentionRevision,
 		LastSettledRevision:    after.LastSettledRevision,
 		LastSeenRevision:       after.LastSeenRevision,
@@ -166,7 +178,8 @@ func attentionProjectionFromInfo(after *Info) store.SessionAttention {
 }
 
 func sessionAttentionProjectionEqual(left, right store.SessionAttention) bool {
-	return left.PendingPermissionCount == right.PendingPermissionCount &&
+	return left.BlockerState == right.BlockerState && left.PendingCredentialCount == right.PendingCredentialCount &&
+		left.PendingPermissionCount == right.PendingPermissionCount &&
 		left.PendingClarifyCount == right.PendingClarifyCount &&
 		left.AttentionRevision == right.AttentionRevision &&
 		left.LastSettledRevision == right.LastSettledRevision &&
@@ -215,8 +228,10 @@ func applyAttentionToInfo(info *Info, projection store.SessionAttention) {
 	if info == nil {
 		return
 	}
+	info.PendingCredentialCount = projection.PendingCredentialCount
 	info.PendingPermissionCount = projection.PendingPermissionCount
 	info.PendingClarifyCount = projection.PendingClarifyCount
+	info.BlockerState = projection.BlockerState
 	info.AttentionRevision = projection.AttentionRevision
 	info.LastSettledRevision = projection.LastSettledRevision
 	info.LastSeenRevision = projection.LastSeenRevision
@@ -257,4 +272,16 @@ func (m *Manager) shouldPublishOperatorAttentionEvent(ctx context.Context, info 
 		!isInternalVerificationSession(info) &&
 		!isChildOrSubagentSession(info) &&
 		!m.sideFamilyMember(ctx, info.ID, info.WorkspaceID, info.ProfileID, info.Lineage)
+}
+
+// PublishCredentialAttention refreshes resident and catalog state from the same committed revision.
+func (m *Manager) PublishCredentialAttention(ctx context.Context, id string) {
+	if m.attentionStore == nil {
+		return
+	}
+	var before store.SessionAttention
+	if active, ok := m.Get(id); ok {
+		before = attentionProjectionFromInfo(active.Info())
+	}
+	m.publishAttentionCommit(ctx, id, store.SessionAttentionCommit{Before: before})
 }

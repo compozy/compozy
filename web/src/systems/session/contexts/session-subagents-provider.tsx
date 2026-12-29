@@ -3,13 +3,17 @@ import { isRemoteComputerId } from "@/lib/computer-scope";
 import { use, type ReactNode } from "react";
 
 import type { SubagentOpenOptions } from "../components/subagents/subagent-card";
+import { SubagentSeenAction } from "../components/subagents/subagent-seen-action";
 import type { SubagentView } from "../components/subagents/types";
 import { SubagentDrawerContext } from "./subagent-drawer-context";
 import { subagentNavigationTarget } from "../lib/subagent-navigation";
 import {
   SessionSubagentsContext,
   SubagentNavigationContext,
+  SubagentSeenContext,
 } from "./session-subagents-context-value";
+
+const renderSeenAction = (subagent: SubagentView) => <SubagentSeenAction subagent={subagent} />;
 
 /**
  * Names the rendered session's roster for the transcript's cards, the composer
@@ -44,7 +48,7 @@ export function SessionSubagentsProvider({
       : undefined;
   return (
     <SessionSubagentsContext value={{ workspaceId, sessionId, onOpen }}>
-      {children}
+      <SubagentSeenContext value={renderSeenAction}>{children}</SubagentSeenContext>
     </SessionSubagentsContext>
   );
 }

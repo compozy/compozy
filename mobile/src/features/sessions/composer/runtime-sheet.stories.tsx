@@ -53,6 +53,11 @@ type Story = StoryObj<typeof meta>;
 
 export const Current: Story = {};
 
+/** The user can change the agent defaults before the first turn. */
+export const BeforeFirstMessage: Story = {
+  args: { draft: { ...OPUS, effort: "max", fast: true } },
+};
+
 /** A selection of this session, with a change that is not saved. */
 export const Changed: Story = {
   args: { canReset: true, draft: { ...OPUS, effort: "max", fast: true } },

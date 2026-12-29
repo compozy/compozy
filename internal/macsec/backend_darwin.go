@@ -3,6 +3,7 @@
 package macsec
 
 import (
+	_ "embed"
 	"errors"
 	"fmt"
 	"sync"
@@ -15,15 +16,14 @@ const (
 	securityFramework = "/System/Library/Frameworks/Security.framework/Security"
 	coreFoundation    = "/System/Library/Frameworks/CoreFoundation.framework/CoreFoundation"
 
-	// Requirement of the daemon in the desktop package. It names no version, so it is valid after an update.
-	daemonRequirement = `identifier "compozy" and anchor apple generic` +
-		` and certificate 1[field.1.2.840.113635.100.6.2.6]` +
-		` and certificate leaf[field.1.2.840.113635.100.6.1.13]` +
-		` and certificate leaf[subject.OU] = "B652LX5VLB"`
-
 	utf8Encoding   = 0x08000100 // kCFStringEncodingUTF8
 	unlockedStatus = 1          // kSecUnlockStateStatus
 )
+
+// The release workflow verifies standalone archives against the same policy.
+//
+//go:embed daemon.requirement
+var daemonRequirement string
 
 // Result codes from Security/SecBase.h.
 const (

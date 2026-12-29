@@ -6,7 +6,9 @@ receivers:
 
   # CompozyOS daemon slog JSON. Only the live file; rotated files are timestamped copies.
   filelog/compozy:
-    include: [/var/log/compozy/compozy.log]
+    # Keep the glob. Docker Desktop on macOS caches the size of a file that the daemon keeps open.
+    # The glob lists the directory on each poll, and the listing refreshes the size.
+    include: ["/var/log/compozy/compozy.lo[g]"]
     start_at: end
     operators:
       # Most lines are slog JSON; a few subsystems still write "2026/11/11 23:13:21 INFO msg k=v".

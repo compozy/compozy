@@ -3,11 +3,9 @@ title: "Conceda acesso total a um agente"
 description: "Conceda acesso irrestrito a um agente para consultar e alterar todos os projetos, o escopo do usuário e todos os perfis. Veja exatamente o que ele fez."
 ---
 
-Em geral, os agentes permanecem no projeto ou no escopo do usuário e no perfil em que começaram. Esse é o padrão recomendado. Um assistente sempre ativo que acompanha todo o trabalho precisa ver tudo o que você vê.
-
-`workspace_access: unrestricted` ativa esse acesso para um agente específico. As sessões dele acessam todos os projetos, o escopo do usuário e todos os perfis sem pedir permissão para cruzar os limites. Isso inclui as consultas agregadas de [Todos os projetos](/docs/all-projects). Cada decisão de acesso fica no log de eventos.
-
-Reserve cerca de dez minutos.
+Use `workspace_access: unrestricted` para dar a um agente de nível inferior acesso a outros destinos sem pedir confirmação de destino.
+Isso inclui projetos, escopo do usuário, perfis, Todos os projetos e computadores vinculados, mesmo com `deny-all`.
+O Acesso total já inclui esses destinos. [Limites de pastas e aprovações de ferramentas](/docs/sessions/permissions#cross-workspace-access) continuam em vigor.
 
 <OperatorNote>
   Conceda esse acesso apenas a agentes em que você confia para todo o seu trabalho. Em caso de
@@ -36,7 +34,8 @@ You are my always-on assistant. You keep track of work across every project.
 
 Se você incluir `workspace_access`, o único valor aceito é `unrestricted`. O campo `permissions` é independente. Neste exemplo, `approve-reads` permite leituras sem confirmação e solicita sua autorização antes de usar ferramentas de risco.
 
-Você também pode definir **Acesso** como **Irrestrito** no editor de agentes do app web. Ele mostra o mesmo aviso.
+Abaixo de Acesso total, selecione **Irrestrito** em **Acesso** no editor do agente.
+Acesso total oculta o campo e mantém o valor. Revise esse valor se reduzir o nível.
 
 ## Etapa 2 — Confirme a definição
 
@@ -109,7 +108,7 @@ compozy logs --workspace @user --type workspace.access_granted --session <sessio
 }
 ```
 
-`target_kind` pode ser `workspace`, `user`, `aggregate` ou `unresolved`, quando o ID não corresponde a nenhuma sessão.
+`target_kind` pode ser `workspace`, `user`, `aggregate`, `computer` ou `unresolved`, quando o ID não corresponde a nenhuma sessão.
 
 ## O que a permissão permite
 
@@ -118,10 +117,10 @@ compozy logs --workspace @user --type workspace.access_granted --session <sessio
 | Trabalhar no próprio projeto ou escopo do usuário                           | Permitido                                       | Permitido                        |
 | Acessar outro projeto ou o escopo do usuário a partir de um projeto         | Depende do modo de permissão e do consentimento | Permitido com auditoria          |
 | Ler outro perfil (`profile=`, `all_profiles=true`)                          | Depende do modo de permissão e do consentimento | Permitido com auditoria          |
-| Alterar trabalho em outro perfil                                            | Negado                                          | Permitido com auditoria          |
+| Alterar trabalho em outro perfil                                            | Depende do modo de permissão e do consentimento | Permitido com auditoria          |
 | Ler dados agregados de Todos os projetos                                    | Depende do modo de permissão e do consentimento | Permitido com auditoria          |
-| Gravar por uma rota de Todos os projetos                                    | `agent_scope_denied`                            | Permitido com auditoria          |
-| Janelas e layouts nos desktops dos projetos e no próprio desktop do usuário | Só no próprio projeto                           | Permitido com auditoria          |
+| Gravar por uma rota de Todos os projetos                                    | Depende do modo de permissão e do consentimento | Permitido com auditoria          |
+| Janelas e layouts nos desktops dos projetos e no próprio desktop do usuário | Modo de permissão e consentimento               | Permitido com auditoria          |
 | Desktop de Todos os projetos e desktops de outros perfis                    | Negado                                          | Negado                           |
 | Presença e confirmações de recebimento e leitura de notificações            | Negado                                          | Negado                           |
 | Definir ou ampliar `workspace_access`                                       | `workspace_access_operator_only`                | `workspace_access_operator_only` |

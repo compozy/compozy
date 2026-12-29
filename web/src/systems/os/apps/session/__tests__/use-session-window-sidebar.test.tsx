@@ -115,6 +115,7 @@ vi.mock("@/systems/session", async () => ({
     computerScope: "all",
     setGroupBy: vi.fn(),
   }),
+  useSessionWindowFilters: () => ({ params: {} }),
   useSessionListView,
   useSessions: () => ({ data: [], isError: false }),
   useSessionSidebarState: () => ({

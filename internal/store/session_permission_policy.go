@@ -19,6 +19,7 @@ const (
 
 // SessionPermissionPolicy captures stored permission intent and concrete atoms.
 type SessionPermissionPolicy struct {
+	WorkspacePathsMode PermissionIntent `json:"workspace_paths_mode,omitempty"`
 	MCPServersMode     PermissionIntent `json:"mcp_servers_mode,omitempty"`
 	ToolsMode          PermissionIntent `json:"tools_mode,omitempty"`
 	AncestorMCPCeiling *[]string        `json:"ancestor_mcp_ceiling,omitzero"`
@@ -39,6 +40,7 @@ func NormalizeSessionPermissionPolicy(policy SessionPermissionPolicy) SessionPer
 		ceiling = new(normalizePolicyAtoms(*policy.AncestorMCPCeiling))
 	}
 	return SessionPermissionPolicy{
+		WorkspacePathsMode:     policy.WorkspacePathsMode,
 		MCPServersMode:         policy.MCPServersMode,
 		ToolsMode:              policy.ToolsMode,
 		AncestorMCPCeiling:     ceiling,
@@ -65,6 +67,9 @@ func normalizeSessionPermissionPolicyInPlace(policy SessionPermissionPolicy) Ses
 }
 
 func validateSessionPermissionPolicy(policy SessionPermissionPolicy) error {
+	if err := validatePermissionIntent(policy.WorkspacePathsMode); err != nil {
+		return err
+	}
 	if err := validatePermissionIntent(policy.MCPServersMode); err != nil {
 		return err
 	}

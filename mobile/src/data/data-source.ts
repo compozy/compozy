@@ -1,5 +1,6 @@
 import type { AccountApi } from "./account";
 import type { BillingApi, StoreApi } from "./billing";
+import type { CredentialsApi } from "./credentials";
 import type { KeyValueStore } from "./key-value-store";
 import type { NeedsYouApi } from "./needs-you";
 import type { NotificationsApi } from "./notifications";
@@ -85,6 +86,7 @@ export interface CompozyDataSource {
   appLock: AppLockApi;
   computers: ComputersApi;
   needsYou: NeedsYouApi;
+  credentials: CredentialsApi;
   sessions: SessionsApi;
   biometrics: BiometricsApi;
   notifications: NotificationsApi;

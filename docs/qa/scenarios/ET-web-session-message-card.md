@@ -16,6 +16,19 @@ last_report: docs/qa/reports/2026-11-03-stays-on-hardening-qa.md
 overlaps: RT-session-message-origin; RT-session-message-reply; ET-web-session-transcript-calm-grammar; ET-web-subagent-card
 ---
 
+## Agent reach (2026-12-28)
+
+1. Send a message from a linked computer. Compare the sender title and computer in the queue, transcript and inspector.
+2. Open the sender link. Verify the session and computer, including when the same session ID exists locally.
+3. Repeat with a computer unknown to this client. Expect a name without a link.
+4. Repeat with a device without a computer address. Expect the device name and the explanation that replies are unavailable.
+5. Reload the receiver. Verify that the same card and attribution remain.
+6. Send a message to a linked computer, then rename that computer. Reload the sender. The sent card keeps the name of that moment and its link opens the same computer.
+7. Send the same message ID to the same session ID on two computers. A reply from one computer marks only its own send.
+8. Open a message from a profile that is not the active profile. The head uses the agent and mark of the sender's profile.
+
+No manual walk for this change. CI coverage: E2E web `session-messages.spec.ts` E2E-005 injects computer fields into the transcript. Go integration `TestDaemonComputerAgentMessage` covers the real sender.
+
 ## Receiver reply marker (#2390)
 
 1. Send a watched question from A to B. Let B write a progress note before its final answer.

@@ -16,7 +16,7 @@ func recordWakeRefusal(ctx context.Context, tx *sql.Tx, w wake, reason string) e
 	if reason != wakeRefusalStopped || !w.operatorStopped || w.stopSeq == 0 {
 		return nil
 	}
-	key := fmt.Sprintf("stop:%s:%d", w.target, w.stopSeq)
+	key := fmt.Sprintf("stop:%s:%s%d", w.target, generationPrefix(w.restarts), w.stopSeq)
 	res, err := tx.ExecContext(ctx, `INSERT INTO provider_notice_events (swarm_id, event_key, message, batched)
 		VALUES (?, ?, ?, 1) ON CONFLICT (swarm_id, event_key) DO NOTHING`, w.swarmID, key, w.id)
 	if err != nil {

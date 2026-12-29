@@ -6,7 +6,7 @@ import { isRemoteComputerId, LOCAL_COMPUTER_ID, type ComputerId } from "@/lib/co
 import { isHostedBrowserMode } from "@/lib/hosted-browser-auth";
 import { accountStatusOptions } from "@/systems/account";
 import {
-  iconKindForPlatform,
+  computerIconKind,
   normalizeComputerPlatform,
   normalizeComputerStatus,
   remoteStatusOptions,
@@ -19,7 +19,7 @@ import type { SessionMoveComputerMark } from "../lib/session-move-preflight-view
 import { sessionMoveEntry, type SessionMoveEntry } from "../lib/session-move-state";
 import type { SessionMoveComputer } from "../lib/session-move-view";
 
-const FALLBACK_MARK: SessionMoveComputerMark = { platform: "linux_x86_64", iconKind: "server" };
+const FALLBACK_MARK: SessionMoveComputerMark = { platform: "linux_x86_64", iconKind: "linux" };
 
 export interface SessionMoveComputers {
   /** The mark of a computer by its account id; this computer's own id gives its local mark. */
@@ -60,8 +60,10 @@ export function useSessionMoveComputers(enabled = true): SessionMoveComputers {
     }
     const known = registry.computers.find(computer => computer.id === computerId);
     if (!known) return FALLBACK_MARK;
-    const platform = normalizeComputerPlatform(known.platform);
-    return { platform, iconKind: iconKindForPlatform(platform) };
+    return {
+      platform: normalizeComputerPlatform(known.platform),
+      iconKind: computerIconKind(known),
+    };
   };
   const scope = (computerId: string): ComputerId =>
     localId !== "" && computerId === localId ? LOCAL_COMPUTER_ID : computerId;

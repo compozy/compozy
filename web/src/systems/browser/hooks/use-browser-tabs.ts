@@ -1,4 +1,5 @@
 import { useEffect } from "react";
+import { isRemoteComputerId } from "@/lib/computer-scope";
 import { useWindowQueryRefresh } from "@/hooks/use-window-query";
 import { useSelector } from "@xstate/store-react";
 import {
@@ -11,20 +12,25 @@ import {
 } from "@tanstack/react-query";
 import { browserApi } from "../adapters/browser-api";
 import type { BrowserHomeId, BrowserScope, BrowserOpenRequest, BrowserTab } from "../types";
+import { browserDesktopBridge } from "../lib/browser-desktop";
 import { refreshBrowserCatalog } from "../lib/query-catalog";
 import { BROWSER_RECOVERY_INTERVAL_MS, browserQueries } from "../lib/query-options";
 import { browserKeys } from "../lib/query-keys";
 import { browserTabHidden, browserTabViewStore } from "../stores/browser-tab-view-store";
 import { useBrowserCatalogStream } from "./use-browser-catalog-stream";
 
-function refreshCollections(client: QueryClient, scope: BrowserScope) {
+function refreshCollections(
+  client: QueryClient,
+  scope: BrowserScope,
+  opened?: { workspace_id: string; home_session_id: string }
+) {
   const keys = [
     browserKeys.journal(scope, {}),
     browserKeys.facets(scope),
     browserKeys.recentVisits(scope),
   ];
   return Promise.all([
-    refreshBrowserCatalog(client, scope),
+    refreshBrowserCatalog(client, scope, { change: opened }),
     ...keys.map(queryKey => client.invalidateQueries({ queryKey }, { cancelRefetch: false })),
   ]);
 }
@@ -94,15 +100,28 @@ export function useBrowserTabs(scope: BrowserScope, enabled = true, home?: Brows
     mutationFn: ({
       ownerWorkspaceId,
       ...input
-    }: BrowserOpenRequest & { ownerWorkspaceId?: string }) =>
-      browserApi.open(creationScope(ownerWorkspaceId), input),
+    }: BrowserOpenRequest & { ownerWorkspaceId?: string }) => {
+      // All projects has no guest host for the owner yet. Reserve the page first. Its selection
+      // binds this window to the owner before the desktop asks for a host.
+      const reserve =
+        scope.workspaceId === "global" &&
+        input.reveal &&
+        input.runtime !== "headless" &&
+        !isRemoteComputerId(scope.computerId) &&
+        browserDesktopBridge();
+      return browserApi.open(
+        creationScope(ownerWorkspaceId),
+        reserve ? { ...input, background: true } : input
+      );
+    },
     onSuccess: (result, { ownerWorkspaceId }) => {
       if ("tab_id" in result) {
-        client.setQueryData(
-          browserKeys.tab(creationScope(ownerWorkspaceId), result.tab_id),
-          result
-        );
-        void refreshCollections(client, scope);
+        const owner = creationScope(ownerWorkspaceId);
+        client.setQueryData(browserKeys.tab(owner, result.tab_id), result);
+        void refreshCollections(client, scope, {
+          workspace_id: owner.workspaceId,
+          home_session_id: result.home_session_id,
+        });
       } else client.setQueryData(browserKeys.engine(scope), result.status);
     },
   });

@@ -357,8 +357,25 @@ export function createComputerSessionsApi(
       return summarize(ref.computerId, session);
     },
 
-    async markSeen(ref) {
-      await call(ref.computerId, `${sessionPath(ref)}/mark-seen`, { method: "POST" });
+    async markSeen(ref, options) {
+      await call(
+        ref.computerId,
+        `${sessionPath(ref)}/mark-seen`,
+        options?.acknowledgeBlockers ? jsonPost({ acknowledge_blockers: true }) : { method: "POST" }
+      );
+    },
+    markFamilySeen(ref) {
+      return read<Schemas["SessionMarkSeenBatchResponse"]>(
+        ref.computerId,
+        "/api/sessions/mark-seen",
+        jsonPost({ root_session_id: ref.sessionId, acknowledge_blockers: true })
+      );
+    },
+    subagents(ref, cursor) {
+      return read<Schemas["SubagentListPayload"]>(
+        ref.computerId,
+        withQuery(`${sessionPath(ref)}/subagents`, { limit: "200", ...(cursor ? { cursor } : {}) })
+      );
     },
 
     async stop(ref) {
@@ -460,11 +477,13 @@ export function createComputerSessionsApi(
       const { session } = await post({ ...body, idempotency_key: idempotencyKey }).catch(
         (cause: unknown) => {
           // A computer with an older version refuses the key, and it created nothing.
-          if (toComputerApiError(cause).code !== REFUSED_FIELD_CODE) throw cause;
+          const { code, field } = toComputerApiError(cause);
+          if (code !== REFUSED_FIELD_CODE || (field && field !== "idempotency_key")) throw cause;
           return post(body);
         }
       );
-      return toSessionSummary(session, await namesFor(computerId, [session]));
+      // Navigation needs only the new session reference. Do not wait for the project list.
+      return toSessionSummary(session, memory.projects.get(computerId)?.names ?? new Map());
     },
   };
 }

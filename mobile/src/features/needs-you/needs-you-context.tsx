@@ -31,6 +31,7 @@ import {
   type QuestionAnswer,
   type RequestLookup,
 } from "./needs-you-store";
+import { isReach } from "./request-entry";
 
 interface NeedsYouContextValue {
   store: NeedsYouStore;
@@ -108,6 +109,7 @@ export function useAnswerActions(): AnswerActions {
         phase,
         {
           question: entry.item.interaction.kind === QUESTION_INTERACTION_KIND,
+          reach: isReach(entry),
           computerName: entry.item.computerName,
         },
         getLocale()

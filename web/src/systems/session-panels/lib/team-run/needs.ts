@@ -6,6 +6,7 @@ import type { TeamAttention } from "./types";
 
 /** One item that only the operator can settle, ready to draw. */
 export interface NeedEntry {
+  count?: number;
   id: string;
   kind: "question" | "approval" | "stopped" | "other";
   title: string;
@@ -21,7 +22,7 @@ export interface NeedEntry {
 export function pendingNeeds(entries: readonly NeedEntry[]): PendingNeeds {
   const [first] = entries;
   return {
-    count: entries.length,
+    count: entries.reduce((sum, entry) => sum + (entry.count ?? 1), 0),
     only: first && entries.length === 1 ? { kind: first.kind, member: first.member } : undefined,
   };
 }

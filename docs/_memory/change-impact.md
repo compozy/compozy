@@ -1,3 +1,152 @@
+## Agent reach and the sessions map (spec `agent-reach`, #2611) — 2026-12-28
+
+- **Behavior.** Full access now permits reads and changes across projects, profiles, All projects and linked, enabled computers.
+  Intermediate levels ask at the source for each new destination. Deny all stays local to the starting scope.
+  Explicit wider access bypasses that question even at Deny all. Check-ins cannot change work elsewhere.
+- **Isolation.** The destination key includes the workspace and profile, aggregate or computer.
+  A session decision covers that place. Explicit folder limits block computers and aggregates. Generated folders impose no such limit.
+  Creator limits, device scopes, tool policy and operator-only operations still apply. Remote creation records `started_by` without a stop cascade.
+- **Native tools.** `compozy__session_messages` lists received message, answer and file receipts without text.
+  Session wait, clarification answers, continue, fork and instance tools accept `computer`.
+  Remote terminal exec, open and list require `workspace`. Session and terminal monitors stay on the source.
+  An offline target gives unknown state. A reply watch works over a one-way link.
+  The source redacts secrets in remote tool results and remote terminal monitor output before an agent receives them.
+- **HTTP, UDS and SDKs.** Add `GET /api/sessions/messages`, `compozy session messages` and catalog event `session.message`.
+  The receiver scope selects receipts. An unreadable sender has only `hidden: true`.
+  OpenAPI and the Go and TypeScript clients include the new fields and routes.
+  Device routes exchange reach capabilities and poll, find and acknowledge replies.
+- **Hooks and extensions.** No new hook or extension method. A spawn hook that narrows folders creates an explicit limit.
+  The source handles tool approval. The destination recognizes `approved_on_source`.
+  Extension tool dispatch identifies a remote session with its sender key and the `agent_session` actor kind.
+- **Config and state.** No new `config.toml` key. AGENT.md accepts character heads and an optional body for always-on agents.
+  Global migration 00282 preserves sender keys and watches, records folder intent, creators, computer models, remote monitors, replies and receipts.
+  Workspace migration 00012 adds the caller computer to terminal commands. Older binaries refuse the upgraded databases.
+  The saved-state decoder handles earlier policies without `workspace_paths_mode`.
+- **Compatibility (SD-013).** Without `agent_reach/1`, supported reads remain available. The source refuses writes with `computer_update_required`.
+  An old source without caller identity can appear as the operator. Session link and unlink remain local.
+  A managed `session prompt --computer` uses its own session. A local prompt without `--from-session` warns and retains operator identity.
+  Remove this local default in v0.8.22. Use `--from-session auto` now. See `internal/retired/shims.go`.
+- **Web and mobile.** Web adds the upgrade notice, destination questions, computer models, sender and creator details, and Map beside List and Kanban.
+  Offices, City and Islands share one style preference across windows. The editor selects heads and always-on bodies.
+  Mobile shows character heads and destination questions. The map and body chooser belong to Web.
+- **Skill and docs.** `skills/compozy/references/agent-reach.md` covers destinations, levels, receipts, replies, terminal commands and monitors.
+  Both site locales cover the changed behavior. See `.release-notes/agent-reach.md` and `docs/qa/scenarios/ET-web-sessions-map.md`.
+  CI owns automated evidence. No manual walk for this change.
+
+## ACP scheduling, schema 1.39.1 and daemon performance — 2026-12-29
+
+- **Native tools.** A queued `compozy__subagent_delegate` can return before child creation. The delegation ID remains stable. Terminal starts can wait under CPU pressure.
+- **Extension and configuration.** Hosted tools retain the same authorization, hooks and UDS service. The wrapper flag is optional. The live key `tools.hosted_mcp.schema_max_bytes` controls listed schemas. Calls still use full validation.
+- **Isolation.** Recheck the parent, runtime generation, workspace, profile, worktree and permission ceiling at admission. Revoke each hosted binding separately.
+- **Data and public contracts.** Existing SQLite rows remain readable. Add scoped session rows and tool detail reads over HTTP and UDS. Inline details remain the default. Extend doctor evidence and tool information.
+- **Web and documentation.** The app reconciles visible rows and requests large tool results on demand. Both site locales and the official skill describe the behavior and settings.
+- **QA.** Cover hosted MCP, adapter startup, delegation, terminal limits, checkpoint recovery, worktrees, host pressure, ACP bursts and usage. Exercise list, board, transcript, search, memory and process journeys. See [ACP performance](../performance/acp-harness.md) and [daemon performance](../performance/daemon-performance.md).
+
+## Spec delivery through Swarm (spec `spec-cycle-on-swarm`) — 2026-12-28
+
+- **Delivery.** The spec conductor leads one Swarm. Each ready slice has a separate checkout. Reviewers share integration. Git trailers identify integrated slices after interruption.
+- **Compatibility.** Remove the experimental Spec Cycle panel, `ext__spec_cycle__attach` and `ext__spec_cycle__panel_read` under SD-013. Keep overview rendering and generic session panels.
+- **User state.** Ignore a saved selection for the removed panel. Preserve sessions. A new Swarm lead can replace its own obsolete binding on first use.
+- **Isolation.** Swarm migration 25 adds an optional landing ID. Existing runs keep the lead checkout. Only a ready checkout in the same workspace and profile qualifies.
+- **Host API.** Extend `worktrees/get`, `sessions/children/create` and `worktrees/remove` and both SDKs. Landing grants no removal rights. The Go SDK marks cancellations before dispatch. No new native tool, hook or config key.
+- **Runtime.** Record the turn end during an escalated stop. Swarm migration 26 stores the pending caller until the host confirms the stop. If different roles can share one host stop, leave the caller unknown. Suppress duplicate notices for a stop sequence. Use a schema 26 binary for recovery after either migration.
+- **Web and docs.** Use the Swarm panel. Update both site locales, the official skill, extension instructions and the conductor, Swarm and child session scenarios.
+
+## 1Password credential approval (spec `onepassword`) — 2026-12-26
+
+- **Behavior.** An agent asks for a password or a one-time code from 1Password. The operator approves on a confirmed phone, desktop app or
+  browser after the system check of that device. Open requests stay above the composer. The daemon gives the value to one command or one detected
+  hidden prompt, and removes it from the terminal output. No call without a device proof can approve. An approval is for one use, or for up to 8
+  hours of one session. The approved process can still disclose the value.
+- **Rewind.** The existing `has_open_decision` field includes pending password requests. The web preview warns about cancellation and loss of password access
+  even between turns.
+- **User state (L-040).** Global `00278` is additive: seven `credential_*` tables, two triggers and `sessions.pending_credential_count`. It rebuilds the
+  attention index and the four navigator indexes with equal results for existing rows. New Vault namespace `vault:credentials/`. No user data is
+  deleted. An older binary refuses the upgraded global database.
+- **Public surfaces, additive.** `/api/credentials/*` and the session route for requests, over HTTP and UDS. `compozy credential`. New optional
+  inputs on `terminal exec`, `terminal respond`, the exec route and the input answer route. Doctor probe `runtime.credentials`. OpenAPI and both SDK
+  clients carry the routes. App tokens are refused.
+- **Compatibility (SD-013).** No removal and no changed meaning. A phone shows the feature only for a computer with `mobile_credentials.v1`. For an older
+  computer, it shows one disabled row in Settings. The web app, the desktop app and the CLI use it only with `credentials.v1`.
+- **Desktop release.** The build embeds a provisioning profile and a keychain access group when the release supplies the profile. This release
+  supplies none, so the Mac app starts and cannot hold an approval key. The bundle ID does not change.
+- **Native tools.** New: `compozy__credential_list`, `_request`, `_status` and `_cancel`. `compozy__terminal_exec` takes `credentials` and
+  `compozy__terminal_write` takes `credential`. No tool approves, connects 1Password or revokes access.
+- **Extensibility, hooks and config.** Hooks `credential.requested`, `credential.decided` and `credential.used` observe only. When a session ends, CompozyOS sends
+  one `credential.decided` event per request it closes, without a wake. New table `[credentials]` with `request_ttl` and `max_grant`, user scope only. A change applies
+  live. No extension Host API.
+- **Isolation.** A connection belongs to a profile. A request and its access belong to one session on one computer. Approval devices belong to the
+  computer. The token resolves only in the credential service. Session environments, hooks, MCP servers and extensions cannot read the namespace.
+- **Web, phone and docs.** Both locales: Vault → 1Password, the request above the composer, device setup, the phone card, row and setup, the guide
+  `guides/approve-1password-passwords` and the reference pages. The official skill adds `credentials.md` and updates `SKILL.md`, `terminal.md`,
+  `computers.md`, `configuration.md` and `runtime-operations-session-prompts.md`.
+- **QA.** New: `ET-credential-approval-phone`, `ET-credential-approval-mac`, `ET-credential-delivery-terminal` and `ET-credential-setup-1password`. Changed:
+  `ET-mobile-needs-you-answers`, `ET-mobile-operation-boundary`, `ET-mobile-push-notifications`, `ET-terminal-redaction-boundaries`,
+  `ET-web-session-permission-dock`, `ET-web-vault-opendesign-listing`, `RT-conversation-rewind`, `RT-session-attention-catalog` and
+  `RT-web-attention-bell-jump`. No walk has run with a real vault, phone, Touch ID or Windows Hello.
+
+## Browser window selection and close behavior — 2026-12-26
+
+- **Web.** Select a page in All Projects in the current window. Reuse an existing owner window when available.
+  Reserve local desktop pages before the app requests a guest. Keep explicit splits.
+- **Latency.** Preload the Start list for its actual owner. Refresh only the affected Browser lists after a page opens.
+  The daemon reuses the validated layout only for an identical stored value. It still checks the revision on every write.
+  Reconciliation copies changed collections. A layout update counts workspace keys only when it inserts a new key.
+  The desktop and headless drivers now accept the same event burst. An overflow still stops a page before it can lose a required event.
+- **User data.** Close personal pages only after the last window for that Browser closes. Preserve pinned, shared and session pages.
+  Keep the existing leave prompt, tab identity, recovery policy and workspace, profile and computer boundaries.
+- **HTTP and SDKs.** The operator tab list advertises optional `window_close` support. The optional close parameter requires the tab lifetime.
+  The daemon checks the current protection again before it closes the page. Clients keep pages on computers without this support.
+  The daemon refuses new monitors and agent activity after it grants native close permission.
+  A window waits for each native prompt or acknowledgment before closing another page.
+  A lost response stops the sequence. The daemon keeps the guard until a prompt, an acknowledgment or the end of the page.
+  A desktop guest without dialog support keeps the document. A journal failure preserves the close result and returns a warning.
+  The native close waits for the caller or the desktop. The cleanup deadline applies after acknowledgment.
+  Reopen tracks the prompt even when a window restore starts first.
+  After a failed restore, the shortcut retries the same page ID and lifetime in the prompt window after Stay or Leave.
+  A successful close through Retry updates the original window's recovery target.
+  Only the window ID reserved for this prompt allows Leave to close other pages after a conflict.
+  A new view of the same Browser stops further automatic closes even if that view closes before the next response.
+  A guarded close returns `closed: false` without a tab if another client already closed the page.
+  Reopen keeps the page ID and lifetime if the Window Manager refuses the command or restores another window.
+  If another client restores the original window first, Retry uses it without a second window command.
+  The shortcut retries a failed page request without consuming another window from history.
+  After a lost Reopen reply, Retry reads the matching catalog page again before it selects a tab.
+  If the tab moves to the next batch, Retry follows the new cursor. It checks the ID, lifetime and Browser home.
+  Older computers without lifetime support restore only the layout. The latest closed page can belong to another client.
+  The operator can select the saved page under **All tabs** > **Recently closed**.
+  After a lost Leave reply, closed history can confirm the page for Reopen. Other pages stay open.
+  A journal warning after a committed close appears in the operator's language without a retry action.
+  Reopen accepts an optional `life` parameter. It identifies the tab lifetime immediately before the close.
+  The OpenAPI document and the Go and TypeScript SDKs include the new fields. Explicit page closes keep their previous behavior.
+- **Native tools, hooks, extensions and config.** Existing open, close, wake and window commands keep their behavior.
+  The official skill already tells agents to respect operator closes. No agent instruction changes.
+- **Docs and QA.** Both Browser guides explain the behavior. The close and restore scenarios cover the new paths.
+
+## Performance observability (PR #2589) — 2026-12-26
+
+- **Behavior.** The daemon logs slow SQLite statements and slow requests with a time limit from the config. A log line shows the masked statement
+  shape and never a value. Background CPU, heap and trace captures can start on their own when the CPU stays high. Session checkpoints no longer
+  read each clean Git LFS file again on each turn, so large checkouts can complete a checkpoint inside the time limit.
+- **Checkpoint coverage.** A checkpoint leaves out clean LFS files above a budget of 256 MiB. A restore stops with `skipped_path_conflict` when one
+  of those files changed. It never overwrites the file. `compozy doctor` reports `runtime.checkpoints` when most recent attempts fail.
+- **Public surfaces, additive.** New CLI commands: `compozy daemon storage`, `compozy daemon profile list` and
+  `compozy daemon profile trace|goroutineleak`. `POST /api/client-performance` (`recordClientPerformance`) accepts batches from the local Web app
+  and desktop. It is HTTP only, needs the signed-in account and rejects app tokens. OpenAPI and the generated clients carry it.
+- **Config, additive and global only.** `[observability.slow]` has a default of 1 second. `[observability.capture]` and
+  `[observability.pyroscope]` are off by default. All three need a daemon restart. The Pyroscope address must be a loopback address.
+  Agents cannot write these keys with the native config tools.
+- **User state.** No SQLite migration and no change to existing rows. Automatic captures use `$COMPOZY_HOME/captures` with mode 0600, a file limit
+  and a size limit.
+- **Privacy and isolation.** Metrics and the profiles that leave the daemon carry fixed labels only. Client samples carry route templates, not URLs,
+  titles or paths. Local profiles and traces stay on the machine and can contain session IDs and source paths.
+- **Native tools, hooks and extensions.** No tool ID, hook event, manifest or SDK behavior changes.
+- **Web, skill and docs.** The Web app and the desktop send samples and add no screen. The guides change in English and Brazilian Portuguese with
+  the official skill. The local Grafana stack gains panels and Pyroscope.
+- **CI.** The search p95 limit of 100 ms fails the job again. Pull requests measure only the packages that they change, and a daily run on `main`
+  measures all of them.
+- **QA.** `OBS-otel-export`, `RT-compozy-global-database` and `RT-conversation-rewind` have the new steps.
+
 ## Catalog, extensions and operator workflows (PR #2575) — 2026-12-25
 
 - **Native tools and CLI.** An agent can remove an MCP server by name. A saved reference and its Vault credentials have separate lifetimes.
@@ -8769,3 +8918,54 @@ Final entry for the whole spec. Slice IDs name the owner of each surface. The sp
   Brazilian Portuguese.
 - **Docs and official skill.** The Cases page, the CLI reference and `native-tools-cases.md` change.
 - **QA.** `RT-case-lanes`, `RT-web-case-path`, `RT-case-history` and `RT-case-native-reads` gain steps.
+
+## Side chat send and delivery — 2026-12-26
+
+- **HTTP, UDS and SDKs (SD-013).** `POST .../sides` answers when the first message is admitted. Before, it waited for the start of the agent.
+  `derivation` of a session gains the optional `first_message` (`text`, `attachments`), present on a side chat until its agent gets that
+  message. The change is additive. A failed start is now a state of the side chat and not an error of the POST.
+- **CLI and native tools.** `compozy session side open` and `compozy__session_side_open` answer earlier. Their output keeps its shape.
+- **User state.** No new field and no migration. A daemon start sends an admitted message that the agent did not get. It does not send one
+  that a person stopped or that failed.
+- **Config, extensibility and hooks.** No change.
+- **Workspace and profile isolation.** No new access. `first_message` is in the session payload and follows its access. Inventory rows omit it.
+- **Web.** A sent question moves from the composer to the conversation at once, and the composer takes the next message. A failed open offers
+  Edit and Retry. A question that the agent did not get offers Send again. The catalog stream rereads a side chat at most one time per second.
+  Text uses English and Brazilian Portuguese.
+- **Docs and official skill.** The Side Chats page in both languages, `COPY.md`, and the side chat references of `skills/compozy` change.
+- **QA.** `ET-web-side-chat` gains the send, failure, undelivered and restart steps. They are not walked.
+
+## Swarm member restart (`swarm-member-restart`) — 2026-12-28
+
+- **Behavior.** The lead replaces the session of a live member with a new one that has a fresh context. The name, group, working copy, branch,
+  commits and uncommitted files stay. The earlier session is stopped, archived and stays readable. A member can do the same for a helper that it
+  added. Nothing restarts a member without a call.
+- **Native tools, additive.** New `ext__swarm__restart` (destructive, name, brief and `request_id` are required). `ext__swarm__status` adds
+  `restarts`, `previous_session_ids` and `restarting` to a member that restarted. `ext__swarm__set_runtime` and `ext__swarm__add` can return
+  `restart_in_progress`. New domain codes: `restart_in_progress`, `restart_interrupted`, `restart_incomplete`, `restart_timeout`,
+  `limit_restarts`, `member_has_helpers` and `checkout_unavailable`. No tool ID, input or result is removed.
+- **Interruption.** The restart is final when Swarm saves the decision to stop the earlier session. Before that point, a failure or 2 minutes
+  without progress cancels it. After it, Swarm always finishes it, also after a daemon restart. Retire, finish, stop and stop of one member end an
+  unfinished restart first.
+- **Sessions after a crash.** A session that the daemon accepted but that got no prompt stays active when the daemon ends without a clean stop.
+  The next prompt now starts it, and an explicit stop by an agent, an extension or an automation settles it. Both calls returned
+  `session_not_active` before, and only an operator stop worked. A stop by the daemon keeps the refusal. The hook
+  `session.pre_stop` runs before each accepted stop and can refuse it, as for a live session. The boot, the schema, the DTOs and the
+  error codes do not change. Swarm needs this to send the first message, or to archive a canceled new session, after a crash.
+- **User state (L-040).** Swarm migration `00024` is additive: the column `members.restarts`, the table `member_restarts` and the view
+  `member_sessions`. No row changes. An older binary refuses the upgraded Swarm store, as after each Swarm migration.
+- **Extension Host API and SDKs, additive.** `sessions/children/create` accepts `worktree_id`. It binds the child to a ready checkout that the same
+  extension created, on the branch that is checked out now. It excludes `worktree`. A removal of the checkout is refused until the host accepts the child. Existing receipts replay without a change. The Go and TypeScript
+  SDKs carry the field. The minimum version of the bundled Swarm manifest does not change, because Swarm ships inside the daemon.
+- **Spec Cycle panel.** `ext__spec_cycle__attach` now opens the panel on a real host. The conductor annotation has the kind `lead`, so the host
+  sends the early-stop alert. No session can have the old kind, because no attach succeeded before. A session in a worktree can attach.
+- **Hooks, permissions and config.** No new hook, permission or key. `session.pre_stop` also runs for a stop after a crash. The time limit and the limit of 20 restarts are constants.
+- **Workspace isolation.** Each call keeps the workspace and profile of its caller. An ID of another extension, workspace or profile, and a manual
+  checkout, return `worktree_not_found`. The restart never creates, moves, cleans or removes a checkout.
+- **Usage.** The tokens and turns of all sessions of a member count in the member, the swarm and the spend limit.
+- **Panel.** The member view lists the earlier sessions of a member that restarted. Text is in English and Brazilian Portuguese. The Web team
+  presentation reads one more block role, `sessions`. The Web catalogs own its visible words and the word of the status `restarting`, so a
+  language change applies to an open panel. An older host shows the secondary state of the row. No new block type, shared primitive or token.
+- **Official skill and docs.** The Swarm lead skill, the `swarm-member` agent, `skills/compozy/references/swarm.md`, `extension-authoring.md` and
+  `session-panels.md`, the Swarm and extension author guides in both languages, the site catalog and the glossary.
+- **QA.** `ET-swarm`, `ET-swarm-spend`, `ET-extension-child-sessions`, `ET-spec-cycle-panel` and `RT-session-prompt-idempotency`.

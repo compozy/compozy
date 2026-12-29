@@ -1994,6 +1994,23 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/api/client-performance": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Record a local batch of Web timings or desktop process samples */
+    post: operations["recordClientPerformance"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/api/cmd-palette/clients": {
     parameters: {
       query?: never;
@@ -2419,6 +2436,298 @@ export interface paths {
     put?: never;
     /** Start an SSH computer update */
     post: operations["startComputerUpdate"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/credentials/approvers": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** List approval devices */
+    get: operations["listCredentialApprovers"];
+    put?: never;
+    /** Register an approval device */
+    post: operations["addCredentialApprover"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/credentials/approvers/challenges": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Start device registration */
+    post: operations["createCredentialChallenge"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/credentials/approvers/{id}": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    post?: never;
+    /** Remove an approval device */
+    delete: operations["removeCredentialApprover"];
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/credentials/approvers/{id}/confirm": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Confirm an approval device */
+    post: operations["confirmCredentialApprover"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/credentials/grants": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** List active access */
+    get: operations["listCredentialGrants"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/credentials/grants/{id}": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    post?: never;
+    /** Revoke access */
+    delete: operations["revokeCredentialGrant"];
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/credentials/items": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** List item names */
+    get: operations["listCredentialItems"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/credentials/items/fields": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** List field names */
+    get: operations["listCredentialFields"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/credentials/requests": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** List credential requests */
+    get: operations["listCredentialRequests"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/credentials/requests/{id}": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Read a credential request */
+    get: operations["getCredentialRequest"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/credentials/requests/{id}/approve": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Approve access with a signature */
+    post: operations["approveCredentialRequest"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/credentials/requests/{id}/cancel": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Cancel a credential request */
+    post: operations["cancelCredentialRequest"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/credentials/requests/{id}/deny": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Deny access */
+    post: operations["denyCredentialRequest"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/credentials/signing-context": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Read the approval authority */
+    get: operations["getCredentialSigningContext"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/credentials/source": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Read the credential connection */
+    get: operations["getCredentialSource"];
+    /** Connect a credential source */
+    put: operations["putCredentialSource"];
+    post?: never;
+    /** Disconnect the credential source */
+    delete: operations["deleteCredentialSource"];
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/credentials/source/check": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Check the credential connection */
+    post: operations["checkCredentialSource"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/credentials/uses": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Read the access history */
+    get: operations["listCredentialUses"];
+    put?: never;
+    post?: never;
     delete?: never;
     options?: never;
     head?: never;
@@ -3953,6 +4262,23 @@ export interface paths {
     patch: operations["patchRemoteStatus"];
     trace?: never;
   };
+  "/api/remote/agent-reach": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Read the agent protocol and the current nonce */
+    get: operations["getAgentReach"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/api/remote/devices": {
     parameters: {
       query?: never;
@@ -4017,6 +4343,57 @@ export interface paths {
     put?: never;
     /** Send a test notification to the phones of this account */
     post: operations["testRemotePush"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/remote/replies/ack": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Acknowledge all revisions through the specified revision */
+    post: operations["ackRemoteReply"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/remote/replies/find": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Find a reply watch by request ID */
+    post: operations["findRemoteReply"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/remote/replies/poll": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Wait up to 25 seconds for reply revisions */
+    post: operations["pollRemoteReplies"];
     delete?: never;
     options?: never;
     head?: never;
@@ -4793,6 +5170,57 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/api/sessions/mark-seen": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Mark sessions as seen in one profile. Choose up to 500 session IDs, one family, one workspace or all workspaces. */
+    post: operations["markSessionsSeen"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/sessions/messages": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** List message deliveries without message text */
+    get: operations["listSessionMessages"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/sessions/rows": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Read session rows by ID */
+    get: operations["listSessionRows"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/api/sessions/search": {
     parameters: {
       query?: never;
@@ -5252,6 +5680,23 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/api/sessions/{session_id}/transcript/tools/{tool_call_id}": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Read one complete tool call and its transcript revision for a Global session */
+    get: operations["readGlobalSessionTranscriptTool"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/api/settings/actions/restart": {
     parameters: {
       query?: never;
@@ -5653,6 +6098,41 @@ export interface paths {
     head?: never;
     /** Update profile-layerable persona defaults */
     patch: operations["updateSettingsPersona"];
+    trace?: never;
+  };
+  "/api/settings/project-declarations": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** List project declarations and their approval states */
+    get: operations["listProjectDeclarations"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/settings/project-declarations/{id}/approval": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    /** Approve the reviewed version of a project declaration */
+    put: operations["approveProjectDeclaration"];
+    post?: never;
+    /** Revoke approval for a project declaration */
+    delete: operations["revokeProjectDeclaration"];
+    options?: never;
+    head?: never;
+    patch?: never;
     trace?: never;
   };
   "/api/settings/provider-adapters": {
@@ -8338,6 +8818,40 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/api/workspaces/{workspace_id}/sessions/rows": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Read session rows by ID */
+    get: operations["listWorkspaceSessionRows"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/workspaces/{workspace_id}/sessions/{id}/credential-requests": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Request access for a session */
+    post: operations["createCredentialRequest"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/api/workspaces/{workspace_id}/sessions/{session_id}": {
     parameters: {
       query?: never;
@@ -9033,7 +9547,7 @@ export interface paths {
     };
     get?: never;
     put?: never;
-    /** Mark a session's Needs you as seen until its next occurrence; a session waiting on an answer, a sign-in, or a stop is refused */
+    /** Mark the current occurrence as seen. Set acknowledge_blockers to silence pending requests without answering them. */
     post: operations["markSessionSeen"];
     delete?: never;
     options?: never;
@@ -9821,6 +10335,23 @@ export interface paths {
     };
     /** Search retained transcript messages by literal text or by words */
     get: operations["searchSessionTranscript"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/workspaces/{workspace_id}/sessions/{session_id}/transcript/tools/{tool_call_id}": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Read one complete tool call and its transcript revision */
+    get: operations["readSessionTranscriptTool"];
     put?: never;
     post?: never;
     delete?: never;
@@ -11176,6 +11707,12 @@ export interface components {
       trust_host_fingerprint?: string;
       user?: string;
     };
+    AddCredentialApproverRequest: {
+      jws?: string;
+      name: string;
+      registration: string;
+      webauthn?: components["schemas"]["WebAuthnRegistration"] | null;
+    };
     AddMarketplaceSourceRequest: {
       name?: string;
       ref: string;
@@ -11479,6 +12016,12 @@ export interface components {
       /** Format: int64 */
       quiet_streak: number;
       resolved_appearance: {
+        body?: {
+          color?: string;
+          id: string;
+        };
+        character?: string;
+      } & {
         [key: string]: unknown;
       };
       scope: string;
@@ -11819,6 +12362,12 @@ export interface components {
       accepts?: string[];
       acp_options?: components["schemas"]["AgentACPOptionSelection"][];
       appearance?: {
+        body?: {
+          color?: string;
+          id: string;
+        };
+        character?: string;
+      } & {
         [key: string]: unknown;
       };
       auto_compact_window?: number | null;
@@ -11848,6 +12397,12 @@ export interface components {
       provider: string;
       reasoning_effort?: string;
       resolved_appearance: {
+        body?: {
+          color?: string;
+          id: string;
+        };
+        character?: string;
+      } & {
         [key: string]: unknown;
       };
       session_approval?: string;
@@ -11880,12 +12435,17 @@ export interface components {
       provider?: string;
       status: string;
     };
+    AgentReachResponse: {
+      nonce: string;
+      protocol: string;
+    };
     AgentRef: {
       label: string;
       session_id: string;
     };
     AgentResponse: {
       agent: components["schemas"]["AgentPayload"];
+      warning_codes?: string[];
       warnings?: string[];
     };
     AgentSessionMetricsPayload: {
@@ -11903,6 +12463,7 @@ export interface components {
       id: string;
       lineage?: components["schemas"]["SessionLineagePayload"] | null;
       name?: string;
+      started_by?: components["schemas"]["SessionStartedBy"] | null;
       /** @enum {string} */
       state: "starting" | "active" | "stopping" | "stopped";
       /** @enum {string} */
@@ -12218,9 +12779,16 @@ export interface components {
       approval_id: string;
       state: string;
     };
+    ApprovalProof: {
+      jws?: string;
+      webauthn?: components["schemas"]["WebAuthnAssertion"] | null;
+    };
     ApprovalResult: {
       id: string;
       result: string;
+    };
+    ApproveCredentialRequest: {
+      proof: components["schemas"]["ApprovalProof"];
     };
     ApproveLoopRunRequest: {
       /** @enum {string} */
@@ -12228,7 +12796,8 @@ export interface components {
       gate_id: string;
     };
     ApproveSessionRequest: {
-      decision: string;
+      /** @enum {string} */
+      decision: "allow-once" | "allow-session" | "allow-always" | "reject-once" | "reject-always";
       request_id: string;
       turn_id: string;
     };
@@ -12646,6 +13215,13 @@ export interface components {
         | "pending_boundary"
         | "after_turn"
         | "interrupt_fallback";
+    };
+    CallerCeiling: {
+      approvals: string;
+      instance_depth: number;
+      level: string;
+      tools?: string[] | null;
+      workspace_access?: string;
     };
     CancelComputerMoveResponse: {
       phase: string;
@@ -13081,6 +13657,9 @@ export interface components {
       files: number;
       partial?: boolean;
     };
+    CheckCredentialSourceResponse: {
+      source: components["schemas"]["CredentialSource"];
+    };
     CheckInCase: {
       attempt_id: string;
       id: string;
@@ -13248,6 +13827,98 @@ export interface components {
       choice_indices?: number[];
       text?: string;
     };
+    ClientPerformanceRequest: {
+      processes?: components["schemas"]["DesktopProcessSample"][];
+      timings?: components["schemas"]["ClientTimingSample"][];
+    };
+    ClientTimingSample: {
+      duration_ms: number;
+      /** @enum {string} */
+      kind: "interaction" | "long_frame";
+      layout_ms: number;
+      /** @enum {string} */
+      route:
+        | "/"
+        | "/activity"
+        | "/agents"
+        | "/agents/$name"
+        | "/agents/$name/$page"
+        | "/agents/$name/sessions/$id"
+        | "/agents/$name/settings"
+        | "/automations"
+        | "/automations/jobs/$jobId"
+        | "/automations/triggers/$triggerId"
+        | "/browser"
+        | "/browser/$tabId"
+        | "/browser/journal"
+        | "/cases"
+        | "/cases/$id"
+        | "/design-system"
+        | "/files"
+        | "/files/$workspaceId"
+        | "/loop-runs"
+        | "/loop-runs/$runId"
+        | "/loop-runs/$runId/diff"
+        | "/loops"
+        | "/loops/$name"
+        | "/loops/$name/configure"
+        | "/loops/$name/editor"
+        | "/loops/$name/run"
+        | "/marketplace"
+        | "/marketplace/$entryId"
+        | "/marketplace/categories/$category"
+        | "/marketplace/installed"
+        | "/new-tab"
+        | "/quiet-heartbeats"
+        | "/session/$id"
+        | "/sessions"
+        | "/settings"
+        | "/settings/account"
+        | "/settings/appearance"
+        | "/settings/attention"
+        | "/settings/automation"
+        | "/settings/browser"
+        | "/settings/computers"
+        | "/settings/defaults"
+        | "/settings/extensions"
+        | "/settings/gateway"
+        | "/settings/general"
+        | "/settings/hooks"
+        | "/settings/labels"
+        | "/settings/layouts"
+        | "/settings/marketplace"
+        | "/settings/mcp"
+        | "/settings/observability"
+        | "/settings/palette"
+        | "/settings/profiles"
+        | "/settings/provider-usage"
+        | "/settings/providers"
+        | "/settings/roles"
+        | "/settings/shortcuts"
+        | "/settings/skills"
+        | "/settings/terminal"
+        | "/sign-in"
+        | "/tasks"
+        | "/tasks/$"
+        | "/terminal"
+        | "/terminal/$terminalId"
+        | "/usage"
+        | "/vault"
+        | "other";
+      script_ms: number;
+      /** @enum {string} */
+      source:
+        | "classic-script"
+        | "event-listener"
+        | "keyboard"
+        | "layout"
+        | "module-script"
+        | "other"
+        | "pointer"
+        | "reject-promise"
+        | "resolve-promise"
+        | "user-callback";
+    };
     CloseFailure: {
       code: string;
       message: string;
@@ -13261,6 +13932,10 @@ export interface components {
     };
     CloseSessionComponentLiveResponse: {
       closed: boolean;
+    };
+    ClosedWatch: {
+      reason: string;
+      watch_id: string;
     };
     CmdPaletteCatalogChangedEvent: {
       catalog_revision: string;
@@ -13428,12 +14103,14 @@ export interface components {
       account_id: string;
       /** Format: date-time */
       added_at: string;
+      device_kind?: string;
       diagnosis: components["schemas"]["ComputerDiagnosis"] | null;
       enabled: boolean;
       id: string;
       /** Format: date-time */
       last_connected_at: string | null;
       load_balancing_weight: number;
+      model?: string;
       name: string;
       plan_state: string;
       platform: string;
@@ -13828,6 +14505,10 @@ export interface components {
       /** Format: int64 */
       writers_revision: number;
     };
+    ConfirmCredentialApproverRequest: {
+      code: string;
+      proof?: components["schemas"]["ApprovalProof"] | null;
+    };
     Confirmation: {
       body?: string;
       confirm: string;
@@ -14130,6 +14811,12 @@ export interface components {
     CreateAgentPayload: {
       acp_options?: components["schemas"]["AgentACPOptionSelection"][];
       appearance?: {
+        body?: {
+          color?: string;
+          id: string;
+        };
+        character?: string;
+      } & {
         [key: string]: unknown;
       };
       auto_compact_window?: number | null;
@@ -14157,6 +14844,12 @@ export interface components {
       reasoning_effort?: string;
       remove_mcp_servers?: string[];
       resolved_appearance?: {
+        body?: {
+          color?: string;
+          id: string;
+        };
+        character?: string;
+      } & {
         [key: string]: unknown;
       };
       session_approval?: string;
@@ -14182,6 +14875,26 @@ export interface components {
     CreateAppTokenRequest: {
       name: string;
       origins?: string[];
+    };
+    CreateCredentialRequest: {
+      args?: string[];
+      command?: string;
+      credentials: components["schemas"]["CredentialBinding"][];
+      cwd?: string;
+      /** Format: int64 */
+      duration_seconds?: number;
+      env?: {
+        [key: string]: string;
+      };
+      purpose: string;
+      terminal_id?: string;
+      visible?: boolean;
+      worktree?: string;
+    };
+    CreateCredentialResponse: {
+      grant?: components["schemas"]["CredentialGrant"] | null;
+      request?: components["schemas"]["CredentialRequest"] | null;
+      status?: string;
     };
     CreateJobRequest: {
       agent_name: string;
@@ -14267,6 +14980,184 @@ export interface components {
       existing_branch?: string;
       name?: string;
       path?: string;
+    };
+    CredentialApprover: {
+      code?: string;
+      /** Format: date-time */
+      confirmed_at: string | null;
+      confirmed_by?: string;
+      /** Format: date-time */
+      created_at: string;
+      device_id: string;
+      /** Format: date-time */
+      expires_at?: string | null;
+      key_id: string;
+      kind: string;
+      /** Format: date-time */
+      last_used_at: string | null;
+      name: string;
+      state: string;
+      subject?: string;
+      this_device: boolean;
+    };
+    CredentialApproverResponse: {
+      approver: components["schemas"]["CredentialApprover"];
+    };
+    CredentialApproversResponse: {
+      approvers: components["schemas"]["CredentialApprover"][];
+    };
+    CredentialBinding: {
+      env?: string;
+      prompt?: boolean;
+      ref: string;
+      stdin?: boolean;
+    };
+    CredentialChallengeRequest: {
+      kind: string;
+    };
+    CredentialChallengeResponse: {
+      /** Format: date-time */
+      expires_at: string;
+      registration: string;
+    };
+    CredentialDecider: {
+      device_id: string;
+      key_id: string;
+      kind: string;
+      name: string;
+    };
+    CredentialField: {
+      field_id: string;
+      kind: string;
+      label: string;
+      ref: string;
+      section_id: string;
+    };
+    CredentialFieldsResponse: {
+      fields: components["schemas"]["CredentialField"][];
+    };
+    CredentialGrant: {
+      /** Format: date-time */
+      created_at: string;
+      /** Format: date-time */
+      expires_at: string;
+      fields: components["schemas"]["CredentialGrantField"][];
+      grant_id: string;
+      profile: string;
+      request_id: string;
+      scope: string;
+      session_id: string;
+      state: string;
+      /** Format: int64 */
+      uses: number;
+    };
+    CredentialGrantField: {
+      item: string;
+      kind: string;
+      label: string;
+    };
+    CredentialGrantsResponse: {
+      grants: components["schemas"]["CredentialGrant"][];
+      next_cursor: string;
+    };
+    CredentialItem: {
+      item: string;
+      item_id: string;
+      ref: string;
+      vault: string;
+      vault_id: string;
+    };
+    CredentialItemsResponse: {
+      items: components["schemas"]["CredentialItem"][];
+    };
+    CredentialRef: {
+      ref: string;
+    };
+    CredentialRequest: {
+      agent: string;
+      /** Format: date-time */
+      created_at: string;
+      /** Format: date-time */
+      decided_at: string | null;
+      decided_by: components["schemas"]["CredentialDecider"] | null;
+      /** Format: date-time */
+      expires_at: string;
+      grant: components["schemas"]["CredentialGrant"] | null;
+      offered_seconds?: number[] | null;
+      parent_session_id: string;
+      profile: string;
+      reason: string;
+      request_id: string;
+      session_id: string;
+      status: string;
+      subject?: string;
+      workspace_id: string;
+    };
+    CredentialRequestResponse: {
+      request: components["schemas"]["CredentialRequest"];
+    };
+    CredentialRequestsResponse: {
+      next_cursor: string;
+      recent: components["schemas"]["CredentialRequest"][];
+      requests: components["schemas"]["CredentialRequest"][];
+    };
+    CredentialSigningContextResponse: {
+      active_approvers: number;
+      admission: string;
+      authority_id: string;
+      computer_name: string;
+      device_id: string;
+      /** Format: int64 */
+      max_grant_seconds: number;
+      /** Format: int64 */
+      server_time: number;
+      this_device: components["schemas"]["CredentialSigningKey"][];
+    };
+    CredentialSigningKey: {
+      credential_id: string;
+      key_id: string;
+      kind: string;
+      origin: string;
+      rp_id: string;
+      state: string;
+    };
+    CredentialSource: {
+      /** Format: date-time */
+      checked_at: string;
+      /** Format: date-time */
+      connected_at: string;
+      kind: string;
+      last_error_code: string;
+      /** Format: date-time */
+      last_read_at: string | null;
+      revision: string;
+      vaults: components["schemas"]["CredentialVault"][];
+    };
+    CredentialSourceResponse: {
+      active_approvers: number;
+      admission: string;
+      source: components["schemas"]["CredentialSource"] | null;
+    };
+    CredentialUse: {
+      approved_by: components["schemas"]["CredentialDecider"];
+      destination: string;
+      error_code: string;
+      fields: components["schemas"]["CredentialGrantField"][];
+      grant_id: string;
+      result: string;
+      session_id: string;
+      use_id: string;
+      /** Format: date-time */
+      used_at: string;
+    };
+    CredentialUsesResponse: {
+      next_cursor: string;
+      uses: components["schemas"]["CredentialUse"][];
+    };
+    CredentialVault: {
+      id: string;
+      items: number;
+      name: string;
     };
     CursorPagePayload: {
       has_more: boolean;
@@ -14372,6 +15263,22 @@ export interface components {
       removal_release: string;
       replacement?: string;
       surface: string;
+    };
+    DesktopProcessSample: {
+      /** Format: double */
+      cpu_percent: number;
+      /** Format: int64 */
+      memory_bytes: number;
+      /** @enum {string} */
+      process_type:
+        | "browser"
+        | "gpu"
+        | "other"
+        | "plugin"
+        | "renderer"
+        | "sandbox"
+        | "utility"
+        | "zygote";
     };
     DetailBody: {
       actions?: components["schemas"]["RowAction"][];
@@ -14496,6 +15403,12 @@ export interface components {
     DuplicateAgentOverrides: {
       acp_options?: components["schemas"]["AgentACPOptionSelection"][];
       appearance?: {
+        body?: {
+          color?: string;
+          id: string;
+        };
+        character?: string;
+      } & {
         [key: string]: unknown;
       };
       auto_compact_window?: number | null;
@@ -16442,6 +17355,7 @@ export interface components {
       workspace_id?: string;
     };
     HookCatalogPayload: {
+      approval_state?: string;
       event: string;
       executor_kind?: string;
       matcher: components["schemas"]["HookMatcher"];
@@ -16626,6 +17540,15 @@ export interface components {
       enable_error?: components["schemas"]["ExtensionEnableError"] | null;
       extension: components["schemas"]["ExtensionPayload"];
     };
+    InteractionResolver: {
+      agent_name?: string;
+      computer_id?: string;
+      computer_name?: string;
+      hidden?: boolean;
+      kind?: string;
+      session_id?: string;
+      session_title?: string;
+    };
     Inventory: {
       /** Format: date-time */
       generated_at: string;
@@ -16753,9 +17676,15 @@ export interface components {
       title: string;
     };
     LocalComputer: {
+      device_kind?: string;
+      id?: string;
       load_balancing: boolean;
       load_balancing_weight: number;
+      model?: string;
+      name?: string;
+      platform?: string;
       run_agents: boolean;
+      version?: string;
     };
     LogEntry: {
       column?: number;
@@ -18619,6 +19548,12 @@ export interface components {
     };
     MobileAgentOption: {
       appearance?: {
+        body?: {
+          color?: string;
+          id: string;
+        };
+        character?: string;
+      } & {
         [key: string]: unknown;
       };
       default: boolean;
@@ -19828,6 +20763,12 @@ export interface components {
       value?: unknown;
     };
     PendingInteractionPayload: {
+      action?: {
+        [key: string]: unknown;
+      };
+      action_complete?: boolean;
+      action_hidden_fields?: string[];
+      agent?: string;
       choice_descriptions?: string[];
       choices?: string[];
       choices_only?: boolean;
@@ -19841,6 +20782,9 @@ export interface components {
       kind: string;
       mode?: string;
       multiple?: boolean;
+      place?: {
+        [key: string]: string;
+      };
       provider_request_id: string;
       questions?: components["schemas"]["ClarifyItem"][];
       recommended?: number | null;
@@ -19848,6 +20792,8 @@ export interface components {
       /** Format: date-time */
       resolved_at?: string | null;
       resolved_by?: string;
+      resolver?: components["schemas"]["InteractionResolver"] | null;
+      resource?: string;
       session_id: string;
       status: string;
       title?: string;
@@ -20049,6 +20995,33 @@ export interface components {
       protocol: string;
       step: string;
     };
+    ProjectDeclarationApprovalRequest: {
+      digest: string;
+      profile?: string;
+      workspace_id: string;
+    };
+    ProjectDeclarationDetail: {
+      field: string;
+      value: string;
+    };
+    ProjectDeclarationPayload: {
+      active: boolean;
+      /** Format: date-time */
+      approved_at?: string;
+      details: components["schemas"]["ProjectDeclarationDetail"][];
+      digest: string;
+      id: string;
+      kind: string;
+      name: string;
+      source: string;
+      state: string;
+    };
+    ProjectDeclarationResponse: {
+      declaration: components["schemas"]["ProjectDeclarationPayload"];
+    };
+    ProjectDeclarationsResponse: {
+      declarations: components["schemas"]["ProjectDeclarationPayload"][];
+    };
     PromoteSessionInputRequest: {
       expected_turn_id?: string;
       idempotency_key: string;
@@ -20087,10 +21060,13 @@ export interface components {
     PromptOriginMeta:
       | {
           agent_name?: string;
+          computer_id?: string;
+          computer_name?: string;
           hop: number;
           in_reply_to?: string;
           kind: string;
           notify_on_complete?: boolean;
+          profile_id?: string;
           reply_watch_id?: string;
           session_id: string;
           title_at_send?: string;
@@ -20471,6 +21447,14 @@ export interface components {
       reason?: string;
       stage: string;
     };
+    PutCredentialSourceRequest: {
+      reset_approvers?: boolean;
+      token: string;
+    };
+    PutCredentialSourceResponse: {
+      source: components["schemas"]["CredentialSource"];
+      warnings: string[];
+    };
     PutLoopAnnotationsRequest: {
       annotations: components["schemas"]["LoopAnnotationPayload"][];
     };
@@ -20775,6 +21759,19 @@ export interface components {
     ReloadExtensionRequest: {
       generation_hash: string;
     };
+    RemoteCaller: {
+      agent_name?: string;
+      ceiling: components["schemas"]["CallerCeiling"];
+      hop: number;
+      nonce: string;
+      profile_id: string;
+      reply_request_id?: string;
+      session_id: string;
+      title?: string;
+      tool_call_id?: string;
+      turn_id?: string;
+      workspace_id: string;
+    };
     RemoteDevicePatchRequest: {
       approval_id?: string;
       approved?: boolean | null;
@@ -20827,6 +21824,53 @@ export interface components {
     RemotePushTestResponse: {
       event_id: string;
       results: components["schemas"]["PushTestOutcome"][];
+    };
+    RemoteReply: {
+      final: boolean;
+      from: components["schemas"]["ReplySource"];
+      hop: number;
+      interim: boolean;
+      outcome: string;
+      /** Format: int64 */
+      revision: number;
+      text: string;
+      truncated: boolean;
+      watch_id: string;
+    };
+    RemoteReplyAckInput: {
+      nonce: string;
+      /** Format: int64 */
+      revision: number;
+      watch_id: string;
+    };
+    RemoteReplyAckRequest: {
+      computer_proof?: string;
+      request: components["schemas"]["RemoteReplyAckInput"];
+    };
+    RemoteReplyFindInput: {
+      nonce: string;
+      request_id: string;
+    };
+    RemoteReplyFindRequest: {
+      computer_proof?: string;
+      request: components["schemas"]["RemoteReplyFindInput"];
+    };
+    RemoteReplyFindResponse: {
+      found: boolean;
+      session_id?: string;
+      watch_id?: string;
+    };
+    RemoteReplyPollInput: {
+      cursors: components["schemas"]["ReplyCursor"][];
+      nonce: string;
+    };
+    RemoteReplyPollRequest: {
+      computer_proof?: string;
+      request: components["schemas"]["RemoteReplyPollInput"];
+    };
+    RemoteReplyPollResponse: {
+      closed: components["schemas"]["ClosedWatch"][];
+      replies: components["schemas"]["RemoteReply"][];
     };
     RemoteStatusResponse: {
       cloud_route: components["schemas"]["HostedStatus"];
@@ -20919,6 +21963,18 @@ export interface components {
       idempotency_key: string;
       message_id: string;
       text: string;
+    };
+    ReplyCursor: {
+      /** Format: int64 */
+      last_revision: number;
+      watch_id: string;
+    };
+    ReplySource: {
+      agent_name: string;
+      profile_id: string;
+      session_id: string;
+      title: string;
+      workspace_id: string;
     };
     ReplyWatchPayload: {
       /** Format: date-time */
@@ -21615,6 +22671,12 @@ export interface components {
     };
     SessionAgentChoice: {
       appearance: {
+        body?: {
+          color?: string;
+          id: string;
+        };
+        character?: string;
+      } & {
         [key: string]: unknown;
       };
       fallback_chain?: components["schemas"]["SessionAgentRoute"][];
@@ -21788,6 +22850,7 @@ export interface components {
       finished: number;
       needs_you: number;
       terminal_approvals?: components["schemas"]["TerminalApprovalCountPayload"][];
+      working_profile_ids?: string[];
     };
     SessionBoardCountsPayload: {
       done: number;
@@ -22209,6 +23272,7 @@ export interface components {
     };
     SessionDerivationPayload: {
       copy_omitted_count?: number | null;
+      first_message?: components["schemas"]["SessionFirstMessagePayload"] | null;
       first_prompt: string;
       forked_from_moved?: boolean;
       inherited_message_count?: number | null;
@@ -22377,6 +23441,10 @@ export interface components {
     SessionFilesResponse: {
       entries: components["schemas"]["SessionFileEntryPayload"][];
       truncated: boolean;
+    };
+    SessionFirstMessagePayload: {
+      attachments?: components["schemas"]["PromptAttachmentRef"][];
+      text?: string;
     };
     SessionFolderPayload: {
       /** Format: date-time */
@@ -22747,8 +23815,64 @@ export interface components {
       session_id: string;
       usable: number;
     };
+    SessionMarkSeenBatchRequest: {
+      acknowledge_blockers?: boolean;
+      all_workspaces?: boolean;
+      dry_run?: boolean;
+      root_session_id?: string;
+      session_ids?: string[];
+      workspace_id?: string;
+    };
+    SessionMarkSeenBatchResponse: {
+      acknowledged: number;
+      dry_run: boolean;
+      failures: components["schemas"]["SessionMarkSeenFailure"][];
+      marked: number;
+      matched: number;
+      skip_counts: {
+        [key: string]: number;
+      };
+      skipped: number;
+      unchanged: number;
+    };
+    SessionMarkSeenFailure: {
+      code: string;
+      error: string;
+      session_id: string;
+    };
+    SessionMarkSeenRequest: {
+      acknowledge_blockers?: boolean;
+    };
+    SessionMessagePayload: {
+      /** Format: date-time */
+      created_at: string;
+      from: components["schemas"]["SessionMessageSender"];
+      id: string;
+      /** @enum {string} */
+      kind: "message" | "answer" | "file";
+      to: components["schemas"]["SessionMessageReceiver"];
+    };
+    SessionMessageReceiver: {
+      session_id: string;
+      workspace_id: string;
+    };
+    SessionMessageSender: {
+      agent_name?: string;
+      computer_id?: string;
+      computer_name?: string;
+      hidden?: boolean;
+      kind?: string;
+      session_id?: string;
+      title?: string;
+      workspace_id?: string;
+    };
+    SessionMessagesResponse: {
+      messages: components["schemas"]["SessionMessagePayload"][];
+      next_cursor: string;
+    };
     SessionMonitorPayload: {
       branch?: string;
+      computer_id?: string;
       /** Format: date-time */
       created_at: string;
       /** Format: date-time */
@@ -22808,6 +23932,8 @@ export interface components {
       attachable: boolean;
       attached_to?: string;
       attention?: string;
+      attention_acknowledgeable?: boolean;
+      attention_acknowledged?: boolean;
       /** Format: date-time */
       attention_changed_at?: string | null;
       attention_dismissible?: boolean;
@@ -22859,6 +23985,7 @@ export interface components {
       monitor_summary?: components["schemas"]["SessionMonitorSummaryPayload"] | null;
       name?: string;
       parent_title?: string;
+      pending_credential_count?: number;
       pending_interactions: components["schemas"]["PendingInteractionPayload"][];
       permission_mode_degraded: boolean;
       /** Format: date-time */
@@ -22880,6 +24007,7 @@ export interface components {
       runtime: components["schemas"]["SessionRuntimePayload"];
       scope: string;
       session_labels?: components["schemas"]["SessionLabel"][];
+      started_by?: components["schemas"]["SessionStartedBy"] | null;
       /** @enum {string} */
       state: "starting" | "active" | "stopping" | "stopped";
       stop_cause?: string;
@@ -22919,6 +24047,8 @@ export interface components {
       workspace_path?: string;
       worktree_binding?: components["schemas"]["WorktreeBindingAvailability"] | null;
       worktree_id?: string;
+      worktree_missing?: boolean;
+      worktree_name?: string;
     };
     SessionPermissionPolicy: {
       ancestor_mcp_ceiling?: string[] | null;
@@ -22930,6 +24060,7 @@ export interface components {
       tools: string[];
       tools_mode?: string;
       workspace_paths: string[];
+      workspace_paths_mode?: string;
     };
     SessionPresenceRequest: {
       lease_id?: string;
@@ -23138,6 +24269,9 @@ export interface components {
       interim: boolean;
       message_id: string;
       outcome: string;
+      sender_agent_name?: string;
+      sender_computer_id?: string;
+      sender_computer_name?: string;
       sender_session_id: string;
       sender_title: string;
       sender_workspace_id: string;
@@ -23198,6 +24332,10 @@ export interface components {
     SessionRewindRestoredFile: {
       action: string;
       path: string;
+    };
+    SessionRowsResponse: {
+      missing: string[];
+      sessions: components["schemas"]["SessionPayload"][];
     };
     SessionRuntimeMCP: {
       runtime_mcp: string;
@@ -23397,6 +24535,16 @@ export interface components {
     SessionSoulRefreshRequest: {
       expected_digest: string;
       idempotency_key?: string;
+    };
+    SessionStartedBy: {
+      computer_id?: string;
+      computer_name?: string;
+      hidden?: boolean;
+      kind?: string;
+      profile_id?: string;
+      session_id?: string;
+      title?: string;
+      workspace_id?: string;
     };
     SessionStatusResponse: {
       active_prompt: boolean;
@@ -23697,6 +24845,7 @@ export interface components {
         | "hooks";
       skipped?: boolean;
       skipped_reason?: string;
+      warning_codes?: string[];
       warnings?: string[];
       workspace_id?: string;
       /** @enum {string} */
@@ -24042,6 +25191,9 @@ export interface components {
         | "permission.request"
         | "permission.resolved"
         | "permission.denied"
+        | "credential.requested"
+        | "credential.decided"
+        | "credential.used"
         | "context.pre_compact"
         | "context.post_compact"
         | "loop.started"
@@ -24858,6 +26010,7 @@ export interface components {
         | "hooks";
       skipped?: boolean;
       skipped_reason?: string;
+      warning_codes?: string[];
       warnings?: string[];
       workspace_id?: string;
       /** @enum {string} */
@@ -25012,6 +26165,7 @@ export interface components {
       skipped?: boolean;
       skipped_reason?: string;
       sources: components["schemas"]["SettingsSkillSourcePayload"][];
+      warning_codes?: string[];
       warnings?: string[];
       workspace_id?: string;
       /** @enum {string} */
@@ -25750,6 +26904,7 @@ export interface components {
       steps_total: number;
     };
     StopSessionRequest: {
+      include_children?: boolean;
       /** @enum {string} */
       processes?: "keep" | "terminate";
       wait: boolean;
@@ -25809,6 +26964,8 @@ export interface components {
     SubagentPayload: {
       /** Format: date-time */
       archived_at: string | null;
+      attention_acknowledgeable?: boolean;
+      attention_acknowledged?: boolean;
       attention_dismissible?: boolean;
       /** @enum {string} */
       child_activity?: "working" | "idle" | "stopped";
@@ -25818,6 +26975,7 @@ export interface components {
       delivery: string;
       depth: number;
       error: string | null;
+      failure_seen?: boolean;
       hint?: string;
       isolation: string;
       labels?: {
@@ -26025,6 +27183,7 @@ export interface components {
       pending_logins: number;
       tabs: components["schemas"]["TabSnapshot"][];
       total: number;
+      window_close?: boolean;
     };
     TabSnapshot: {
       /**
@@ -26117,7 +27276,8 @@ export interface components {
       activity: components["schemas"]["TerminalActivityPayload"];
     };
     TerminalAnswerInputRequest: {
-      input: string;
+      credential?: components["schemas"]["CredentialRef"] | null;
+      input?: string | null;
     };
     TerminalApprovalCountPayload: {
       count: number;
@@ -26146,14 +27306,22 @@ export interface components {
       signal: "INT" | "TERM" | "KILL" | "HUP";
     };
     TerminalCommandActorPayload: {
+      computer_id?: string;
+      computer_name?: string;
       id: string;
       /** @enum {string} */
-      kind: "human" | "agent" | "system";
+      kind: "human" | "agent" | "remote_agent" | "system";
     };
     TerminalCommandRowPayload: {
       actor: components["schemas"]["TerminalCommandActorPayload"];
       /** @enum {string} */
-      approval: "approved_once" | "approved_always" | "allowlisted" | "human" | "none";
+      approval:
+        | "approved_once"
+        | "approved_always"
+        | "approved_on_source"
+        | "allowlisted"
+        | "human"
+        | "none";
       argv_digest?: string | null;
       command: string;
       command_id: string;
@@ -26209,6 +27377,7 @@ export interface components {
     TerminalExecRequest: {
       args?: string[];
       command: string;
+      credentials?: components["schemas"]["CredentialBinding"][];
       cwd?: string;
       env?: {
         [key: string]: string;
@@ -26278,10 +27447,11 @@ export interface components {
     TerminalInputActorPayload: {
       id: string;
       /** @enum {string} */
-      kind: "human" | "agent" | "system";
+      kind: "human" | "agent" | "remote_agent" | "system";
     };
     TerminalInputAnswerResponse: {
-      delivered_bytes: number;
+      delivered?: boolean;
+      delivered_bytes?: number | null;
       redacted: boolean;
     };
     TerminalInputRejectResponse: {
@@ -26312,7 +27482,8 @@ export interface components {
     TerminalOwnerPayload: {
       home_session_id: string;
       /** @enum {string} */
-      opened_by: "human" | "agent" | "system";
+      opened_by: "human" | "agent" | "remote_agent" | "system";
+      remote?: components["schemas"]["TerminalRemoteOwnerPayload"] | null;
       session_id: string;
     };
     TerminalPendingInputRequest: {
@@ -26369,6 +27540,13 @@ export interface components {
     };
     TerminalRejectInputRequest: {
       reason: string;
+    };
+    TerminalRemoteOwnerPayload: {
+      agent_name?: string;
+      computer_id?: string;
+      computer_name?: string;
+      session_id?: string;
+      title?: string;
     };
     TerminalResolvedInputRequest: {
       id: string;
@@ -26916,6 +28094,40 @@ export interface components {
       truncated: boolean;
       workspace_id?: string;
     };
+    ToolCardDetails: {
+      additions?: number | null;
+      bytes: number;
+      deletions?: number | null;
+      /** Format: double */
+      duration_ms?: number | null;
+      error?: string;
+      exit_code?: number | null;
+      expandable: boolean;
+      files?: components["schemas"]["ToolCardFile"][];
+      images?: components["schemas"]["ToolImageRef"][];
+      input_shortened?: string[];
+      omitted: boolean;
+      outcome: string;
+      page?: components["schemas"]["ToolCardPage"] | null;
+      signal?: string;
+      still_running?: boolean | null;
+      terminal_id?: string;
+      /** Format: int64 */
+      updated_sequence?: number;
+    };
+    ToolCardFile: {
+      additions: number;
+      deletions: number;
+      path: string;
+    };
+    ToolCardPage: {
+      artifact_id?: string;
+      browser_profile?: string;
+      ephemeral?: boolean;
+      tab_id: string;
+      title?: string;
+      url?: string;
+    };
     ToolContent: {
       data?: unknown;
       metadata?: {
@@ -26955,6 +28167,18 @@ export interface components {
       toolsets?: string[];
       /** @enum {string} */
       visibility: "internal" | "operator" | "session" | "model";
+    };
+    ToolDetail: {
+      entry_id: string;
+      /** Format: int64 */
+      epoch: number;
+      /** Format: int64 */
+      generation: number;
+      part: components["schemas"]["UIMessagePart"];
+      /** Format: int64 */
+      part_updated_sequence: number;
+      /** Format: int64 */
+      updated_sequence: number;
     };
     ToolErrorPayload: {
       client_message_id?: string;
@@ -27133,14 +28357,21 @@ export interface components {
     ToolErrorResponse: {
       error: components["schemas"]["ToolErrorPayload"];
     };
+    ToolImageRef: {
+      bytes: number;
+      digest: string;
+      mime: string;
+    };
     ToolInvokeMetadata: {
       computer_id: string;
     };
     ToolInvokeRequest: {
       agent_name?: string;
       approval_token?: string;
+      computer_proof?: string;
       correlation_id?: string;
       input: unknown;
+      remote_caller?: components["schemas"]["RemoteCaller"] | null;
       sensitive_input_fields?: string[];
       session_id?: string;
       tool_call_id?: string;
@@ -27684,6 +28915,7 @@ export interface components {
     UIMessagePart: {
       canonicalToolId?: string;
       data?: unknown;
+      details?: components["schemas"]["ToolCardDetails"] | null;
       errorText?: string;
       filename?: string;
       id?: string;
@@ -28039,6 +29271,20 @@ export interface components {
       matched: boolean;
       tab_id: string;
       url: string;
+    };
+    WebAuthnAssertion: {
+      authenticator_data: string;
+      client_data_json: string;
+      credential_id: string;
+      signature: string;
+      statement: string;
+    };
+    WebAuthnRegistration: {
+      algorithm: number;
+      authenticator_data: string;
+      client_data_json: string;
+      credential_id: string;
+      public_key: string;
     };
     WebhookDeliveryPayload: {
       matched: number;
@@ -42373,6 +43619,74 @@ export interface operations {
       };
     };
   };
+  recordClientPerformance: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** @description JSON request body */
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["ClientPerformanceRequest"];
+      };
+    };
+    responses: {
+      /** @description No Content */
+      204: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description Invalid performance batch */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Sign in required */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Forbidden */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Payload too large */
+      413: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Rate limited */
+      429: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+    };
+  };
   listCmdPaletteClients: {
     parameters: {
       query: {
@@ -44764,21 +46078,1787 @@ export interface operations {
       };
     };
   };
-  captureDaemonProfile: {
+  listCredentialApprovers: {
     parameters: {
-      query?: {
-        /** @description Capture window for cpu, mutex and block only; snapshot profiles reject this parameter */
-        seconds?: number;
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description OK */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["CredentialApproversResponse"];
+        };
       };
+      /** @description Bad Request */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Forbidden */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Not Found */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Conflict */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Too Many Requests */
+      429: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Internal Server Error */
+      500: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Service Unavailable */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+    };
+  };
+  addCredentialApprover: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** @description JSON request body */
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["AddCredentialApproverRequest"];
+      };
+    };
+    responses: {
+      /** @description Created */
+      201: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["CredentialApproverResponse"];
+        };
+      };
+      /** @description Bad Request */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Forbidden */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Not Found */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Conflict */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Too Many Requests */
+      429: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Internal Server Error */
+      500: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Service Unavailable */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+    };
+  };
+  createCredentialChallenge: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** @description JSON request body */
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["CredentialChallengeRequest"];
+      };
+    };
+    responses: {
+      /** @description Created */
+      201: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["CredentialChallengeResponse"];
+        };
+      };
+      /** @description Bad Request */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Forbidden */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Not Found */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Conflict */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Too Many Requests */
+      429: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Internal Server Error */
+      500: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Service Unavailable */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+    };
+  };
+  removeCredentialApprover: {
+    parameters: {
+      query?: never;
       header?: never;
       path: {
-        kind: "cpu" | "heap" | "allocs" | "goroutine" | "mutex" | "block" | "threadcreate";
+        /** @description Credential record ID */
+        id: string;
       };
       cookie?: never;
     };
     requestBody?: never;
     responses: {
-      /** @description Raw gzip-compressed pprof protobuf */
+      /** @description No Content */
+      204: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description Bad Request */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Forbidden */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Not Found */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Conflict */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Too Many Requests */
+      429: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Internal Server Error */
+      500: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Service Unavailable */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+    };
+  };
+  confirmCredentialApprover: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        /** @description Credential record ID */
+        id: string;
+      };
+      cookie?: never;
+    };
+    /** @description JSON request body */
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["ConfirmCredentialApproverRequest"];
+      };
+    };
+    responses: {
+      /** @description OK */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["CredentialApproverResponse"];
+        };
+      };
+      /** @description Bad Request */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Forbidden */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Not Found */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Conflict */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Too Many Requests */
+      429: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Internal Server Error */
+      500: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Service Unavailable */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+    };
+  };
+  listCredentialGrants: {
+    parameters: {
+      query?: {
+        /** @description Session ID */
+        session?: string;
+        /** @description Next page cursor */
+        cursor?: string;
+        /** @description Page size up to 200 */
+        limit?: number;
+        /** @description Read one profile's rows by name */
+        profile?: string;
+        /** @description Read the owner-labeled all-profiles aggregate */
+        all_profiles?: boolean;
+      };
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description OK */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["CredentialGrantsResponse"];
+        };
+      };
+      /** @description Bad Request */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Forbidden */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Not Found */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Conflict */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Too Many Requests */
+      429: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Internal Server Error */
+      500: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Service Unavailable */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+    };
+  };
+  revokeCredentialGrant: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        /** @description Credential record ID */
+        id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description No Content */
+      204: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description Bad Request */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Forbidden */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Not Found */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Conflict */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Too Many Requests */
+      429: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Internal Server Error */
+      500: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Service Unavailable */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+    };
+  };
+  listCredentialItems: {
+    parameters: {
+      query?: {
+        /** @description Act as this profile by name */
+        profile?: string;
+      };
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description OK */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["CredentialItemsResponse"];
+        };
+      };
+      /** @description Bad Request */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Forbidden */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Not Found */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Conflict */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Too Many Requests */
+      429: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Internal Server Error */
+      500: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Service Unavailable */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+    };
+  };
+  listCredentialFields: {
+    parameters: {
+      query: {
+        /** @description Item reference */
+        ref: string;
+        /** @description Act as this profile by name */
+        profile?: string;
+      };
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description OK */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["CredentialFieldsResponse"];
+        };
+      };
+      /** @description Bad Request */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Forbidden */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Not Found */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Conflict */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Too Many Requests */
+      429: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Internal Server Error */
+      500: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Service Unavailable */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+    };
+  };
+  listCredentialRequests: {
+    parameters: {
+      query?: {
+        /** @description Request status */
+        status?: string;
+        /** @description Session ID */
+        session?: string;
+        /** @description Next page cursor */
+        cursor?: string;
+        /** @description Page size up to 200 */
+        limit?: number;
+        /** @description Read one profile's rows by name */
+        profile?: string;
+        /** @description Read the owner-labeled all-profiles aggregate */
+        all_profiles?: boolean;
+      };
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description OK */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["CredentialRequestsResponse"];
+        };
+      };
+      /** @description Bad Request */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Forbidden */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Not Found */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Conflict */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Too Many Requests */
+      429: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Internal Server Error */
+      500: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Service Unavailable */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+    };
+  };
+  getCredentialRequest: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        /** @description Credential record ID */
+        id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description OK */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["CredentialRequestResponse"];
+        };
+      };
+      /** @description Bad Request */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Forbidden */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Not Found */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Conflict */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Too Many Requests */
+      429: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Internal Server Error */
+      500: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Service Unavailable */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+    };
+  };
+  approveCredentialRequest: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        /** @description Credential record ID */
+        id: string;
+      };
+      cookie?: never;
+    };
+    /** @description JSON request body */
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["ApproveCredentialRequest"];
+      };
+    };
+    responses: {
+      /** @description OK */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["CredentialRequestResponse"];
+        };
+      };
+      /** @description Bad Request */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Forbidden */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Not Found */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Conflict */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Too Many Requests */
+      429: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Internal Server Error */
+      500: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Service Unavailable */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+    };
+  };
+  cancelCredentialRequest: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        /** @description Credential record ID */
+        id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description OK */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["CredentialRequestResponse"];
+        };
+      };
+      /** @description Bad Request */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Forbidden */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Not Found */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Conflict */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Too Many Requests */
+      429: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Internal Server Error */
+      500: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Service Unavailable */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+    };
+  };
+  denyCredentialRequest: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        /** @description Credential record ID */
+        id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description OK */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["CredentialRequestResponse"];
+        };
+      };
+      /** @description Bad Request */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Forbidden */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Not Found */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Conflict */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Too Many Requests */
+      429: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Internal Server Error */
+      500: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Service Unavailable */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+    };
+  };
+  getCredentialSigningContext: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description OK */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["CredentialSigningContextResponse"];
+        };
+      };
+      /** @description Bad Request */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Forbidden */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Not Found */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Conflict */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Too Many Requests */
+      429: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Internal Server Error */
+      500: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Service Unavailable */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+    };
+  };
+  getCredentialSource: {
+    parameters: {
+      query?: {
+        /** @description Act as this profile by name */
+        profile?: string;
+      };
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description OK */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["CredentialSourceResponse"];
+        };
+      };
+      /** @description Bad Request */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Forbidden */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Not Found */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Conflict */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Too Many Requests */
+      429: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Internal Server Error */
+      500: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Service Unavailable */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+    };
+  };
+  putCredentialSource: {
+    parameters: {
+      query?: {
+        /** @description Act as this profile by name */
+        profile?: string;
+      };
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** @description JSON request body */
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["PutCredentialSourceRequest"];
+      };
+    };
+    responses: {
+      /** @description OK */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["PutCredentialSourceResponse"];
+        };
+      };
+      /** @description Bad Request */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Forbidden */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Not Found */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Conflict */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Too Many Requests */
+      429: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Internal Server Error */
+      500: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Service Unavailable */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+    };
+  };
+  deleteCredentialSource: {
+    parameters: {
+      query?: {
+        /** @description Act as this profile by name */
+        profile?: string;
+      };
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description No Content */
+      204: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description Bad Request */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Forbidden */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Not Found */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Conflict */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Too Many Requests */
+      429: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Internal Server Error */
+      500: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Service Unavailable */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+    };
+  };
+  checkCredentialSource: {
+    parameters: {
+      query?: {
+        /** @description Act as this profile by name */
+        profile?: string;
+      };
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description OK */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["CheckCredentialSourceResponse"];
+        };
+      };
+      /** @description Bad Request */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Forbidden */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Not Found */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Conflict */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Too Many Requests */
+      429: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Internal Server Error */
+      500: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Service Unavailable */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+    };
+  };
+  listCredentialUses: {
+    parameters: {
+      query?: {
+        /** @description Start time in RFC 3339 */
+        since?: string;
+        /** @description Session ID */
+        session?: string;
+        /** @description Next page cursor */
+        cursor?: string;
+        /** @description Page size up to 200 */
+        limit?: number;
+        /** @description Read one profile's rows by name */
+        profile?: string;
+        /** @description Read the owner-labeled all-profiles aggregate */
+        all_profiles?: boolean;
+      };
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description OK */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["CredentialUsesResponse"];
+        };
+      };
+      /** @description Bad Request */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Forbidden */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Not Found */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Conflict */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Too Many Requests */
+      429: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Internal Server Error */
+      500: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Service Unavailable */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+    };
+  };
+  captureDaemonProfile: {
+    parameters: {
+      query?: {
+        /** @description Capture window for cpu, mutex, block and trace only */
+        seconds?: number;
+      };
+      header?: never;
+      path: {
+        kind:
+          | "cpu"
+          | "heap"
+          | "allocs"
+          | "goroutine"
+          | "goroutineleak"
+          | "mutex"
+          | "block"
+          | "threadcreate"
+          | "trace";
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Go execution trace or gzip-compressed pprof protobuf */
       200: {
         headers: {
           [name: string]: unknown;
@@ -44796,7 +47876,7 @@ export interface operations {
           "application/json": components["schemas"]["ErrorPayload"];
         };
       };
-      /** @description profile_busy: CPU or contention capture already active */
+      /** @description profile_busy: CPU, trace or contention capture already active */
       409: {
         headers: {
           [name: string]: unknown;
@@ -46775,6 +49855,9 @@ export interface operations {
           | "permission.request"
           | "permission.resolved"
           | "permission.denied"
+          | "credential.requested"
+          | "credential.decided"
+          | "credential.used"
           | "context.pre_compact"
           | "context.post_compact"
           | "loop.started"
@@ -46896,6 +49979,7 @@ export interface operations {
           | "message"
           | "tool"
           | "permission"
+          | "credential"
           | "context"
           | "terminal";
         /** @description Only return sync-eligible events */
@@ -51707,6 +54791,98 @@ export interface operations {
       };
     };
   };
+  getAgentReach: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Agent reach capability */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["AgentReachResponse"];
+        };
+      };
+      /** @description Bad Request */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Unauthorized */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Payment Required */
+      402: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Forbidden */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Not Found */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Conflict */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Too Many Requests */
+      429: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Service Unavailable */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+    };
+  };
   listRemoteDevices: {
     parameters: {
       query?: never;
@@ -52267,6 +55443,295 @@ export interface operations {
       };
       /** @description Compozy Cloud is unreachable */
       502: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Service Unavailable */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+    };
+  };
+  ackRemoteReply: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** @description JSON request body */
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["RemoteReplyAckRequest"];
+      };
+    };
+    responses: {
+      /** @description Acknowledgement accepted */
+      204: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description Bad Request */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Unauthorized */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Payment Required */
+      402: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Forbidden */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Not Found */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Conflict */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Too Many Requests */
+      429: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Service Unavailable */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+    };
+  };
+  findRemoteReply: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** @description JSON request body */
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["RemoteReplyFindRequest"];
+      };
+    };
+    responses: {
+      /** @description Reply watch identity */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["RemoteReplyFindResponse"];
+        };
+      };
+      /** @description Bad Request */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Unauthorized */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Payment Required */
+      402: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Forbidden */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Not Found */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Conflict */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Too Many Requests */
+      429: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Service Unavailable */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+    };
+  };
+  pollRemoteReplies: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** @description JSON request body */
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["RemoteReplyPollRequest"];
+      };
+    };
+    responses: {
+      /** @description Revisions after each cursor */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["RemoteReplyPollResponse"];
+        };
+      };
+      /** @description Bad Request */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Unauthorized */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Payment Required */
+      402: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Forbidden */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Not Found */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Conflict */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Too Many Requests */
+      429: {
         headers: {
           [name: string]: unknown;
         };
@@ -56618,7 +60083,8 @@ export interface operations {
             | components["schemas"]["SessionAttentionEventPayload"]
             | components["schemas"]["OperatorNotificationEventPayload"]
             | components["schemas"]["AgentInstancePayload"]
-            | components["schemas"]["MCPAuthGrantRejectedEventPayload"];
+            | components["schemas"]["MCPAuthGrantRejectedEventPayload"]
+            | components["schemas"]["SessionMessagePayload"];
         };
       };
       /** @description Internal server error */
@@ -57084,6 +60550,234 @@ export interface operations {
         };
       };
       /** @description Service unavailable - dependent service missing */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+    };
+  };
+  markSessionsSeen: {
+    parameters: {
+      query?: {
+        /** @description Act as this profile by name */
+        profile?: string;
+      };
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** @description JSON request body */
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["SessionMarkSeenBatchRequest"];
+      };
+    };
+    responses: {
+      /** @description Marked includes acknowledged sessions. Failures include attention_changed. Dry runs predict counts without writes. */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["SessionMarkSeenBatchResponse"];
+        };
+      };
+      /** @description invalid_request or profile_selection_conflict */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Agent identity is denied */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Workspace or session not found */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Internal server error */
+      500: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Service unavailable - dependent service missing */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+    };
+  };
+  listSessionMessages: {
+    parameters: {
+      query?: {
+        /** @description Workspace ID or path */
+        workspace_id?: string;
+        /** @description Include all readable workspaces */
+        all_workspaces?: boolean;
+        /** @description Start time within the last seven days. The default is one hour ago. */
+        since?: string;
+        /** @description Page size from 1 to 500. The default is 100. */
+        limit?: number;
+        /** @description Continuation cursor from the previous page */
+        cursor?: string;
+        /** @description Read one profile's rows by name */
+        profile?: string;
+        /** @description Read the owner-labeled all-profiles aggregate */
+        all_profiles?: boolean;
+      };
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Message deliveries */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["SessionMessagesResponse"];
+        };
+      };
+      /** @description Invalid range or cursor */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Catalog access denied (session_label_forbidden for label queries) */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Internal server error */
+      500: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+    };
+  };
+  listSessionRows: {
+    parameters: {
+      query: {
+        /** @description Workspace ID or path */
+        workspace_id?: string;
+        /** @description Read sessions across workspaces */
+        all_workspaces?: boolean;
+        /** @description Select projects or @user with all_workspaces=true */
+        workspace_ids?: string[];
+        /** @description Project match mode for workspace_ids */
+        workspace_match?: "is" | "is_not";
+        /** @description Repeat this parameter for each session. The first occurrence determines the order. */
+        session_id: string[];
+        /** @description Include session health */
+        include_health?: boolean;
+        /** @description Include the slash commands, the provider capabilities and the permission policy of each session. The default is true. With false, these fields are empty and a page is small; the read of one session always has them. */
+        include_capabilities?: boolean;
+        /** @description Read one profile's rows by name */
+        profile?: string;
+        /** @description Read the owner-labeled all-profiles aggregate */
+        all_profiles?: boolean;
+      };
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Rows omit list-specific labels. Missing IDs include unknown and inaccessible sessions. */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["SessionRowsResponse"];
+        };
+      };
+      /** @description Invalid scope or session IDs (session_ids_required or session_ids_limit) */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Catalog access denied (session_label_forbidden for label queries) */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Workspace not found */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Workspace root is missing */
+      410: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Internal server error */
+      500: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Session rows are unavailable */
       503: {
         headers: {
           [name: string]: unknown;
@@ -58502,6 +62196,8 @@ export interface operations {
         parts_patch?: boolean;
         /** @description inline keeps the image bytes in each tool output; reference replaces them with a tool_images list of {mime, bytes, digest} in the output, and is not available for raw frames */
         tool_images?: "inline" | "reference";
+        /** @description Use reference to omit large settled tool results. Raw frames require inline. */
+        tool_details?: "inline" | "reference";
         /** @description Read one profile's rows by name */
         profile?: string;
         /** @description Read the owner-labeled all-profiles aggregate */
@@ -58667,6 +62363,8 @@ export interface operations {
         before_sequence?: number;
         /** @description inline keeps the image bytes in each tool output; reference replaces them with a tool_images list of {mime, bytes, digest} in the output, and is not available for raw frames */
         tool_images?: "inline" | "reference";
+        /** @description Use reference to omit large settled tool results. Raw frames require inline. */
+        tool_details?: "inline" | "reference";
         /** @description Read one profile's rows by name */
         profile?: string;
         /** @description Read the owner-labeled all-profiles aggregate */
@@ -58821,6 +62519,8 @@ export interface operations {
         before_sequence?: number;
         /** @description inline keeps the image bytes in each tool output; reference replaces them with a tool_images list of {mime, bytes, digest} in the output, and is not available for raw frames */
         tool_images?: "inline" | "reference";
+        /** @description Inherited tools retain all content */
+        tool_details?: "inline";
         /** @description Read one profile's rows by name */
         profile?: string;
         /** @description Read the owner-labeled all-profiles aggregate */
@@ -58988,6 +62688,76 @@ export interface operations {
         };
       };
       /** @description Session not found */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Internal server error */
+      500: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Transcript projection is incompatible */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+    };
+  };
+  readGlobalSessionTranscriptTool: {
+    parameters: {
+      query: {
+        /** @description Message ID of the transcript entry */
+        entry_id: string;
+        /** @description inline keeps the image bytes in each tool output; reference replaces them with a tool_images list of {mime, bytes, digest} in the output, and is not available for raw frames */
+        tool_images?: "inline" | "reference";
+        /** @description Read one profile's rows by name */
+        profile?: string;
+        /** @description Read the owner-labeled all-profiles aggregate */
+        all_profiles?: boolean;
+      };
+      header?: never;
+      path: {
+        /** @description Session id */
+        session_id: string;
+        /** @description Tool call ID from the transcript part */
+        tool_call_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description OK */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ToolDetail"];
+        };
+      };
+      /** @description Missing entry ID or invalid image mode */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Session, entry or tool call not found */
       404: {
         headers: {
           [name: string]: unknown;
@@ -61159,6 +64929,249 @@ export interface operations {
       };
       /** @description Internal server error */
       500: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+    };
+  };
+  listProjectDeclarations: {
+    parameters: {
+      query: {
+        /** @description Workspace ID */
+        workspace_id: string;
+        /** @description Profile name */
+        profile?: string;
+      };
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description OK */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ProjectDeclarationsResponse"];
+        };
+      };
+      /** @description Invalid declaration request */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Forbidden */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Project or declaration not found */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description The declaration changed */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Internal server error */
+      500: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Settings are unavailable */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+    };
+  };
+  approveProjectDeclaration: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        /** @description Project declaration ID */
+        id: string;
+      };
+      cookie?: never;
+    };
+    /** @description JSON request body */
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["ProjectDeclarationApprovalRequest"];
+      };
+    };
+    responses: {
+      /** @description OK */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ProjectDeclarationResponse"];
+        };
+      };
+      /** @description Invalid declaration request */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Forbidden */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Project or declaration not found */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description The declaration changed, or CompozyOS saved the approval but could not confirm that the hook is active */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Internal server error */
+      500: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Settings are unavailable */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+    };
+  };
+  revokeProjectDeclaration: {
+    parameters: {
+      query: {
+        /** @description Workspace ID */
+        workspace_id: string;
+        /** @description Profile name */
+        profile?: string;
+      };
+      header?: never;
+      path: {
+        /** @description Project declaration ID */
+        id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description OK */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ProjectDeclarationResponse"];
+        };
+      };
+      /** @description Invalid declaration request */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Forbidden */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Project or declaration not found */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description The declaration changed, or CompozyOS could not remove the hook. The hook can still run */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Internal server error */
+      500: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Settings are unavailable */
+      503: {
         headers: {
           [name: string]: unknown;
         };
@@ -67878,6 +71891,8 @@ export interface operations {
       query?: {
         /** @description Tab lifetime at the time of selection */
         life?: number;
+        /** @description Close only an unprotected personal page when its last window closes. Requires life. */
+        window_close?: boolean;
         /** @description Act as this profile by name */
         profile?: string;
       };
@@ -70474,6 +74489,8 @@ export interface operations {
   browserReopen: {
     parameters: {
       query?: {
+        /** @description Tab lifetime before the close */
+        life?: number;
         /** @description Act as this profile by name */
         profile?: string;
       };
@@ -72026,6 +76043,9 @@ export interface operations {
           | "permission.request"
           | "permission.resolved"
           | "permission.denied"
+          | "credential.requested"
+          | "credential.decided"
+          | "credential.used"
           | "context.pre_compact"
           | "context.post_compact"
           | "loop.started"
@@ -76415,6 +80435,196 @@ export interface operations {
       };
     };
   };
+  listWorkspaceSessionRows: {
+    parameters: {
+      query: {
+        /** @description Repeat this parameter for each session. The first occurrence determines the order. */
+        session_id: string[];
+        /** @description Include session health */
+        include_health?: boolean;
+        /** @description Include the slash commands, the provider capabilities and the permission policy of each session. The default is true. With false, these fields are empty and a page is small; the read of one session always has them. */
+        include_capabilities?: boolean;
+        /** @description Read one profile's rows by name */
+        profile?: string;
+        /** @description Read the owner-labeled all-profiles aggregate */
+        all_profiles?: boolean;
+      };
+      header?: never;
+      path: {
+        /** @description Workspace ID */
+        workspace_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Rows omit list-specific labels. Missing IDs include unknown and inaccessible sessions. */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["SessionRowsResponse"];
+        };
+      };
+      /** @description Invalid scope or session IDs (session_ids_required or session_ids_limit) */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Catalog access denied (session_label_forbidden for label queries) */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Workspace not found */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Workspace root is missing */
+      410: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Internal server error */
+      500: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Session rows are unavailable */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+    };
+  };
+  createCredentialRequest: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        /** @description Workspace ID */
+        workspace_id: string;
+        /** @description Session ID */
+        id: string;
+      };
+      cookie?: never;
+    };
+    /** @description JSON request body */
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["CreateCredentialRequest"];
+      };
+    };
+    responses: {
+      /** @description Existing request or grant */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["CreateCredentialResponse"];
+        };
+      };
+      /** @description Created */
+      201: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["CreateCredentialResponse"];
+        };
+      };
+      /** @description Bad Request */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Forbidden */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Not Found */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Conflict */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Too Many Requests */
+      429: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Internal Server Error */
+      500: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Service Unavailable */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+    };
+  };
   getSession: {
     parameters: {
       query?: {
@@ -79985,7 +84195,12 @@ export interface operations {
       };
       cookie?: never;
     };
-    requestBody?: never;
+    /** @description JSON request body */
+    requestBody?: {
+      content: {
+        "application/json": components["schemas"]["SessionMarkSeenRequest"];
+      };
+    };
     responses: {
       /** @description OK */
       200: {
@@ -80014,7 +84229,7 @@ export interface operations {
           "application/json": components["schemas"]["ErrorPayload"];
         };
       };
-      /** @description The session still waits on an answer, a sign-in, or a stop, or a newer occurrence replaced the one checked */
+      /** @description attention_requires_action or attention_changed */
       409: {
         headers: {
           [name: string]: unknown;
@@ -82997,6 +87212,8 @@ export interface operations {
         parts_patch?: boolean;
         /** @description inline keeps the image bytes in each tool output; reference replaces them with a tool_images list of {mime, bytes, digest} in the output, and is not available for raw frames */
         tool_images?: "inline" | "reference";
+        /** @description Use reference to omit large settled tool results. Raw frames require inline. */
+        tool_details?: "inline" | "reference";
         /** @description Read one profile's rows by name */
         profile?: string;
         /** @description Read the owner-labeled all-profiles aggregate */
@@ -83515,6 +87732,8 @@ export interface operations {
         before_sequence?: number;
         /** @description inline keeps the image bytes in each tool output; reference replaces them with a tool_images list of {mime, bytes, digest} in the output, and is not available for raw frames */
         tool_images?: "inline" | "reference";
+        /** @description Use reference to omit large settled tool results. Raw frames require inline. */
+        tool_details?: "inline" | "reference";
         /** @description Read one profile's rows by name */
         profile?: string;
         /** @description Read the owner-labeled all-profiles aggregate */
@@ -83673,6 +87892,8 @@ export interface operations {
         before_sequence?: number;
         /** @description inline keeps the image bytes in each tool output; reference replaces them with a tool_images list of {mime, bytes, digest} in the output, and is not available for raw frames */
         tool_images?: "inline" | "reference";
+        /** @description Inherited tools retain all content */
+        tool_details?: "inline";
         /** @description Read one profile's rows by name */
         profile?: string;
         /** @description Read the owner-labeled all-profiles aggregate */
@@ -83846,6 +88067,78 @@ export interface operations {
         };
       };
       /** @description Session not found */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Internal server error */
+      500: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Transcript projection is incompatible */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+    };
+  };
+  readSessionTranscriptTool: {
+    parameters: {
+      query: {
+        /** @description Message ID of the transcript entry */
+        entry_id: string;
+        /** @description inline keeps the image bytes in each tool output; reference replaces them with a tool_images list of {mime, bytes, digest} in the output, and is not available for raw frames */
+        tool_images?: "inline" | "reference";
+        /** @description Read one profile's rows by name */
+        profile?: string;
+        /** @description Read the owner-labeled all-profiles aggregate */
+        all_profiles?: boolean;
+      };
+      header?: never;
+      path: {
+        /** @description Workspace id */
+        workspace_id: string;
+        /** @description Session id */
+        session_id: string;
+        /** @description Tool call ID from the transcript part */
+        tool_call_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description OK */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ToolDetail"];
+        };
+      };
+      /** @description Missing entry ID or invalid image mode */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Session, entry or tool call not found */
       404: {
         headers: {
           [name: string]: unknown;
@@ -85359,7 +89652,7 @@ export interface operations {
     parameters: {
       query?: {
         /** @description Filter by actor kind */
-        actor?: "human" | "agent";
+        actor?: "human" | "agent" | "remote_agent" | "system";
         /** @description Filter by relative duration */
         since?: string;
         /** @description Only failed commands */

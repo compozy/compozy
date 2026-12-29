@@ -14,6 +14,8 @@ import {
   questionSetBody,
   type ClarificationPending,
 } from "../interaction-cards";
+import { permissionDecisionOptions } from "../../messages/permission-parts";
+import { reachQuestion } from "../../messages/reach-question";
 import {
   interactionAnswerState,
   interactionReadState,
@@ -23,6 +25,7 @@ import {
 import { buildNeedsYouQueue } from "../needs-you-queue";
 import {
   blockingQuestionPending,
+  pendingInteractionPermission,
   pendingInteractions,
   type PendingInteraction,
 } from "../pending-interactions";
@@ -124,6 +127,92 @@ describe("pendingInteractions", () => {
   });
 });
 
+describe("pendingInteractionPermission", () => {
+  it("Should lead with the title that names the place of a reach question", () => {
+    const ask = interaction({
+      kind: "permission",
+      title: "coder wants to work in ws_web",
+      tool_id: "compozy__terminal_open",
+      decisions: ["allow-once", "allow-session", "reject-always"],
+    });
+    expect(pendingInteractionPermission(ask).toolName).toBe("coder wants to work in ws_web");
+    expect(
+      pendingInteractionPermission({ ...ask, decisions: ["allow-once", "reject-once"] }).toolName
+    ).toBe("compozy__terminal_open");
+  });
+
+  it("Should carry the named place and the action of a reach question", () => {
+    const ask = interaction({
+      kind: "permission",
+      title: "coder wants to work in ws_web",
+      tool_id: "compozy__terminal_exec",
+      decisions: ["allow-once", "allow-session", "reject-always"],
+      agent: "coder",
+      place: {
+        label: "computer cmp_studio in workspace ws_web",
+        computer_id: "cmp_studio",
+        computer_name: "Mac Studio",
+        workspace_id: "ws_web",
+        workspace_name: "storefront",
+        all_profiles: "true",
+      },
+      action: { command: "git", args: ["status"] },
+      action_complete: true,
+    });
+    expect(reachQuestion(pendingInteractionPermission(ask))).toMatchObject({
+      agent: "coder",
+      place: {
+        computerId: "cmp_studio",
+        computerName: "Mac Studio",
+        workspaceId: "ws_web",
+        workspaceName: "storefront",
+        sessionId: null,
+        allProjects: true,
+      },
+      action: { toolName: "compozy__terminal_exec", toolInput: ask.action },
+    });
+  });
+
+  it("Should carry the input and the file of an ordinary request", () => {
+    const request = pendingInteractionPermission(
+      interaction({
+        kind: "permission",
+        decisions: ["allow-once", "reject-once"],
+        action: { command: "make build" },
+        action_complete: true,
+        resource: "Makefile",
+      })
+    );
+    expect(request).toMatchObject({ toolInput: { command: "make build" }, resource: "Makefile" });
+    expect(request.incomplete).toBeUndefined();
+    expect(permissionDecisionOptions(request)).toEqual(["allow-once", "reject-once"]);
+  });
+
+  it.each<[string, Partial<PendingInteraction>, string[]]>([
+    ["a cut action", { action: { risk: "ordinary" }, action_hidden_fields: ["env"] }, ["env"]],
+    ["a row from an older computer", {}, []],
+    ["the mark of an unknown cut", { action: { truncated: true } }, []],
+    [
+      "an unknown place",
+      { place: undefined, action: { command: "ls" }, action_complete: true },
+      [],
+    ],
+  ])("Should allow nothing from %s", (_name, overrides, hiddenFields) => {
+    const request = pendingInteractionPermission(
+      interaction({
+        kind: "permission",
+        tool_id: "compozy__terminal_exec",
+        decisions: ["allow-once", "allow-session", "reject-always"],
+        place: { label: "computer cmp_studio", computer_id: "cmp_studio" },
+        ...overrides,
+      })
+    );
+    const asked = reachQuestion(request)?.action ?? request;
+    expect(asked.incomplete).toEqual({ hiddenFields });
+    expect(permissionDecisionOptions(asked)).toEqual(["reject-always"]);
+  });
+});
+
 describe("permissionCardModel", () => {
   it("UT-065: Should keep the agent's choice order and mark destructive choices", () => {
     const card = permissionCardModel(
@@ -133,6 +222,8 @@ describe("permissionCardModel", () => {
         turn_id: "turn-1",
         tool_id: "bash",
         title: "Run rm -rf build",
+        action: { command: "rm -rf build" },
+        action_complete: true,
         decisions: ["reject-once", "allow-once", "allow-always", "allow-once", " "],
       })
     );
@@ -165,8 +256,40 @@ describe("permissionCardModel", () => {
     expect(permissionCardModel(ask).subject).toBeNull();
   });
 
+  it("Should offer only denials until the transcript has the same request", () => {
+    const ask = interaction({
+      kind: "permission",
+      provider_request_id: "perm-1",
+      turn_id: "turn-2",
+      decisions: ["allow-once", "allow-always", "reject-once"],
+      action: { command: "deploy" },
+      action_hidden_fields: ["env"],
+    });
+    const request = {
+      requestId: "perm-1",
+      turnId: "turn-2",
+      toolName: "bash",
+      toolInput: { command: "deploy", env: { STAGE: "production" } },
+      action: "",
+      resource: "",
+    };
+    const choices = (card: ReturnType<typeof permissionCardModel>) =>
+      card.choices.map(({ decision }) => decision);
+
+    const waiting = permissionCardModel(ask);
+    expect(choices(waiting)).toEqual(["reject-once"]);
+    expect(waiting.incomplete).toEqual({ hiddenFields: ["env"] });
+    expect(choices(permissionCardModel(ask, { ...request, turnId: "turn-1" }))).toEqual([
+      "reject-once",
+    ]);
+
+    const loaded = permissionCardModel(ask, request);
+    expect(choices(loaded)).toEqual(["allow-once", "allow-always", "reject-once"]);
+    expect(loaded.incomplete).toBeNull();
+  });
+
   it("Should offer the four ACP decisions when the agent advertises none", () => {
-    const card = permissionCardModel(interaction({ kind: "permission" }));
+    const card = permissionCardModel(interaction({ kind: "permission", action_complete: true }));
     expect(card.choices.map(choice => [choice.decision, choice.destructive])).toEqual([
       ["allow-once", false],
       ["allow-always", false],

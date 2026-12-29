@@ -213,6 +213,11 @@ when any session has no reported total tokens.
 Add `turns: [{ session_id, turn_ids }]`, with at most 200 turn IDs, to get
 `{ session_id, turn_id, total_tokens }` for each turn that has a token report.
 
+Swarm can validate a managed integration checkout with `worktrees/get` and the active `landing_invocation_id`.
+It can pass `landing_worktree_id` to `sessions/children/create` alone for shared work or with `worktree.base` set to `caller_head` for an isolated copy.
+The host checks the workspace, profile, state and repository. This grants no ownership.
+For guarded removal, use `landed_in.session_id`. Only Swarm can use `landed_in.worktree_id`. The extension must own the source.
+
 Use `worktrees/get` with `session.read` to inspect a working copy your extension created.
 Use `worktrees/remove` with `session.write` for guarded removal, and pass
 `landed_in: { "session_id": "sess-…" }` when removal requires the commits to be present in
@@ -251,7 +256,10 @@ Declare `sessions/children/create` and call it with the active tool invocation I
 the invocation's session as the child parent. Supply your extension name as the annotation
 namespace and reuse the same annotation tuple and creation intent on retries. A parent with an
 enforced session policy, spawn budget, or instance ceiling cannot use this method. For a separate
-checkout, reuse the same worktree ID and pass `base: "caller_head"` to pin the caller's commit.
+checkout, pass `worktree` with `base: "caller_head"` to pin the caller's commit. Keep the same ID on retries.
+To reuse a ready checkout, pass `worktree_id` alone with a new annotation name.
+The ownership rules of `worktrees/get` apply. The host preserves local changes and reports the current branch.
+A detached HEAD gives an empty branch. Omit both fields to share the parent's checkout.
 
 Use `sessions/annotate` with the invocation ID and `expect_key` to update the caller's annotation.
 Set `require_child_eligible: true` to apply the child-session eligibility checks before changing the annotation.

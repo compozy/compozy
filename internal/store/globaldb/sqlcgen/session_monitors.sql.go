@@ -11,7 +11,7 @@ import (
 )
 
 const listSessionMonitors = `-- name: ListSessionMonitors :many
-SELECT id, session_id, workspace_id, profile_id, kind, description, terminal_id, until, pattern, timeout_ms, status, created_at, deadline_at, fired_at, reason, exit_code, owner_binding, owner_check_failed_at, version, branch, repo_key, pr_cursor, fire_count, last_fired_at, target_session_ids, states, targets, target_scopes, browser_tab_id, status_min FROM session_monitors ORDER BY created_at, id
+SELECT id, session_id, workspace_id, profile_id, kind, description, terminal_id, until, pattern, timeout_ms, status, created_at, deadline_at, fired_at, reason, exit_code, owner_binding, owner_check_failed_at, version, branch, repo_key, pr_cursor, fire_count, last_fired_at, target_session_ids, states, targets, target_scopes, browser_tab_id, status_min, computer_id FROM session_monitors ORDER BY created_at, id
 `
 
 func (q *Queries) ListSessionMonitors(ctx context.Context) ([]SessionMonitor, error) {
@@ -54,6 +54,7 @@ func (q *Queries) ListSessionMonitors(ctx context.Context) ([]SessionMonitor, er
 			&i.TargetScopes,
 			&i.BrowserTabID,
 			&i.StatusMin,
+			&i.ComputerID,
 		); err != nil {
 			return nil, err
 		}
@@ -83,8 +84,8 @@ INSERT INTO session_monitors (
   id, session_id, workspace_id, profile_id, kind, description, terminal_id, until, pattern, timeout_ms,
   status, created_at, deadline_at, fired_at, reason, exit_code, owner_binding, owner_check_failed_at, version,
   branch, repo_key, pr_cursor, fire_count, last_fired_at, target_session_ids, states, targets, target_scopes,
-  browser_tab_id, status_min
-) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+  browser_tab_id, status_min, computer_id
+) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 ON CONFLICT(id) DO UPDATE SET
   status = excluded.status,
   fired_at = excluded.fired_at,
@@ -132,6 +133,7 @@ type UpsertSessionMonitorParams struct {
 	TargetScopes       string        `json:"target_scopes"`
 	BrowserTabID       string        `json:"browser_tab_id"`
 	StatusMin          int64         `json:"status_min"`
+	ComputerID         string        `json:"computer_id"`
 }
 
 func (q *Queries) UpsertSessionMonitor(ctx context.Context, arg UpsertSessionMonitorParams) (int64, error) {
@@ -166,6 +168,7 @@ func (q *Queries) UpsertSessionMonitor(ctx context.Context, arg UpsertSessionMon
 		arg.TargetScopes,
 		arg.BrowserTabID,
 		arg.StatusMin,
+		arg.ComputerID,
 	)
 	if err != nil {
 		return 0, err

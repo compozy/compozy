@@ -158,7 +158,9 @@ function sessionAccess(
     (!isRemote || Boolean(remote?.computer.scopes.includes("files:read")));
   const worktreeBlocked = Boolean(
     worktreeBinding &&
-    (!worktreeBinding.worktree || toWorktreeDisplayState(worktreeBinding.worktree) !== "ready")
+    (worktreeBinding.recovery ||
+      !worktreeBinding.worktree ||
+      toWorktreeDisplayState(worktreeBinding.worktree) !== "ready")
   );
   return {
     canReadFiles,

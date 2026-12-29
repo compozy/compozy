@@ -39,14 +39,8 @@ func (g *SessionRepo) EnqueueSessionInput(
 	}
 
 	err = g.withImmediateTransaction(ctx, "enqueue session input", func(exec globalSQLExecutor) error {
-		loopOwned, err := loopOwnedTask(ctx, sqlcgen.New(exec), normalized.TaskRunID)
-		if err != nil {
+		if err := guardLoopOwnedInput(ctx, sqlcgen.New(exec), normalized); err != nil {
 			return err
-		}
-		if loopOwned {
-			if err := requireInstanceSessionActive(ctx, sqlcgen.New(exec), normalized.SessionID); err != nil {
-				return err
-			}
 		}
 		if normalized.OwnerKind == store.SessionInputOwnerSynthetic && normalized.MessageID != "" {
 			existing, lookupErr := sqlcgen.New(exec).GetSyntheticSessionInputByMessage(
@@ -62,6 +56,9 @@ func (g *SessionRepo) EnqueueSessionInput(
 			}
 			if !errors.Is(lookupErr, sql.ErrNoRows) {
 				return lookupErr
+			}
+			if err := guardCredentialWake(ctx, exec, normalized.SessionID, normalized.MessageID); err != nil {
+				return err
 			}
 		}
 		if normalized.CoalesceBounds() != nil {
@@ -92,6 +89,15 @@ func (g *SessionRepo) EnqueueSessionInput(
 	return entry, position, nil
 }
 
+// guardLoopOwnedInput requires an active instance session for the input of a loop task.
+func guardLoopOwnedInput(ctx context.Context, q *sqlcgen.Queries, req store.SessionInputQueueInsert) error {
+	loopOwned, err := loopOwnedTask(ctx, q, req.TaskRunID)
+	if err != nil || !loopOwned {
+		return err
+	}
+	return requireInstanceSessionActive(ctx, q, req.SessionID)
+}
+
 // StageSessionSteer replaces any active staged steer entry for the session.
 func (g *SessionRepo) StageSessionSteer(
 	ctx context.Context,
@@ -115,7 +121,7 @@ func (g *SessionRepo) StageSessionSteer(
 		superseded, cancelErr := sqlcgen.New(exec).CancelPriorSessionSteers(ctx, sqlcgen.CancelPriorSessionSteersParams{
 			CanceledStatus: store.SessionInputQueueStatusCanceled, CanceledAt: nullableSessionTime(normalized.Now),
 			UpdatedAt: nowRaw, SessionID: normalized.SessionID, SteerMode: store.SessionInputQueueModeSteer,
-			QueuedStatus: store.SessionInputQueueStatusQueued, OriginSessionID: normalized.OriginSessionID,
+			QueuedStatus: store.SessionInputQueueStatusQueued, OriginSenderKey: normalized.SteerSenderKey(),
 		})
 		if cancelErr != nil {
 			return fmt.Errorf("store: cancel prior session steer input: %w", cancelErr)
@@ -369,8 +375,8 @@ func insertSessionInputQueueEntry(
 		RunGeneration:          runGeneration,
 		EnqueuedAt:             nowRaw,
 		UpdatedAt:              nowRaw,
-		OriginClass:            normalized.OriginClass,
-		OriginSessionID:        normalized.OriginSessionID,
+		OriginClass:            normalized.OriginClass, OriginSenderKey: normalized.OriginSenderKey,
+		OriginSessionID: normalized.OriginSessionID,
 	}); err != nil {
 		return store.SessionInputQueueEntry{}, fmt.Errorf("store: insert session input queue entry: %w", err)
 	}

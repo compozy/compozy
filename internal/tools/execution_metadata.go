@@ -2,6 +2,12 @@ package tools
 
 import "github.com/compozy/compozy/internal/remoteproto"
 
+// ComputerMode selects the handler for a computer argument. The zero value uses RemoteScope.
+type ComputerMode string
+
+// ComputerModeSource keeps the handler on the caller's computer.
+const ComputerModeSource ComputerMode = "source"
+
 // ToolExecutionMetadata holds optional dispatch behavior without growing copied descriptors.
 type ToolExecutionMetadata struct {
 	OutputViews                *ResultViews      `json:"output_views,omitempty"`
@@ -10,7 +16,26 @@ type ToolExecutionMetadata struct {
 	Idempotent                 bool              `json:"idempotent,omitempty"`
 	InputErrorCode             ErrorCode         `json:"input_error_code,omitempty"`
 	RemoteScope                remoteproto.Scope `json:"remote_scope,omitempty"`
+	ComputerMode               ComputerMode      `json:"-"`
 	computerInput              *computerInputProjection
+}
+
+func (m ToolExecutionMetadata) validateComputerMode(source SourceKind) error {
+	if m.RemoteScope != "" && !m.RemoteScope.Valid() {
+		return NewValidationError("remote_scope", ReasonPolicyDenied, "must be a declared remote scope")
+	}
+	if m.ComputerMode == "" {
+		return nil
+	}
+	if m.ComputerMode != ComputerModeSource {
+		return NewValidationError("computer_mode", ReasonPolicyDenied, "use source or omit the computer mode")
+	}
+	if m.RemoteScope != "" || source != SourceBuiltin {
+		return NewValidationError(
+			"computer_mode", ReasonPolicyDenied, "only a built-in tool without a remote scope can use source mode",
+		)
+	}
+	return nil
 }
 
 func NewToolExecutionMetadata(

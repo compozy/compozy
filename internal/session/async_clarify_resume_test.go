@@ -50,8 +50,8 @@ func (f *resumeFakeHostedMCP) ReleaseRun(sessionID, runID string, generation int
 	defer f.mu.Unlock()
 	f.releases = append(f.releases, resumeBindCall{sessionID: sessionID, runID: runID, generation: generation})
 }
-func (f *resumeFakeHostedMCP) CancelLaunch(string)   {}
-func (f *resumeFakeHostedMCP) ReleaseSession(string) {}
+func (f *resumeFakeHostedMCP) CancelLaunch(context.Context, string)   {}
+func (f *resumeFakeHostedMCP) ReleaseSession(context.Context, string) {}
 
 var _ HostedMCPLauncher = (*resumeFakeHostedMCP)(nil)
 

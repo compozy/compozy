@@ -7,6 +7,8 @@ import (
 	"fmt"
 	"sync"
 	"time"
+
+	"github.com/compozy/compozy/internal/profiling"
 )
 
 const (
@@ -203,7 +205,11 @@ func (w *BackgroundWriter) run() {
 		if len(batch) == 0 {
 			continue
 		}
-		completed := w.commit(batch, admission)
+		completed := profiling.Operation(
+			w.ctx,
+			"db.write",
+			func(context.Context) int { return w.commit(batch, admission) },
+		)
 		w.mu.Lock()
 		w.queue = append(batch[completed:], w.queue...)
 		if len(w.queue) > 0 || w.closed {

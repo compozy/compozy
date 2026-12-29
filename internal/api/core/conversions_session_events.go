@@ -65,7 +65,7 @@ func SessionEventPayloadFromEvent(event store.SessionEvent, info *session.Info) 
 	if info != nil && info.Lineage != nil {
 		// The page reads only the family identity, so skip the clone of the permission policy.
 		identity := *info.Lineage
-		identity.PermissionPolicy = store.SessionPermissionPolicy{}
+		identity.PermissionPolicy = nil
 		lineage := store.NormalizeSessionLineage(event.SessionID, &identity)
 		payload.ParentSessionID = lineage.ParentSessionID
 		payload.RootSessionID = lineage.RootSessionID

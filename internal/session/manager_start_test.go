@@ -7,6 +7,7 @@ import (
 	"log/slog"
 	"os"
 	"path/filepath"
+	"reflect"
 	goruntime "runtime"
 	"slices"
 	"strings"
@@ -130,6 +131,187 @@ func TestSessionStartDropsUnrestrictedAgentModeUnderRestrictedPermissions(t *tes
 			t.Fatalf("driver ACP options = %#v, want no unrestricted mode", got)
 		}
 	})
+}
+
+func TestFirstPromptAfterRuntimeSelectionSaveFailure(t *testing.T) {
+	t.Parallel()
+
+	for _, tc := range []struct {
+		name         string
+		change       func(*Manager, context.Context, string, RuntimeSelection, int64) (*Info, error)
+		clear        bool
+		agentDefault bool
+	}{
+		{
+			name:         "Should use the agent default after a failed first selection",
+			change:       (*Manager).SetRestrictedRuntimeSelection,
+			agentDefault: true,
+		},
+		{
+			name:   "Should preserve the saved runtime after a failed phone selection",
+			change: (*Manager).SetRestrictedRuntimeSelection,
+		},
+		{
+			name:   "Should preserve the saved runtime after a failed shared selection",
+			change: (*Manager).SetRuntimeSelection,
+		},
+		{
+			name: "Should preserve the saved runtime after a failed clear",
+			change: func(m *Manager, ctx context.Context, id string, _ RuntimeSelection, revision int64) (*Info, error) {
+				return m.ClearRuntimeSelection(ctx, id, revision)
+			},
+			clear: true,
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			h := newDeriveHarness(t).harness
+			ctx := t.Context()
+			active := createUnboundSession(t, h)
+			t.Cleanup(func() { reportSessionStop(t, h, active.ID) })
+
+			initial := active.Info()
+			requested := RuntimeSelection{
+				Provider:        "codex",
+				Model:           "gpt-6-astra",
+				ReasoningEffort: "high",
+				Speed:           "fast",
+			}
+			if !tc.agentDefault {
+				if _, err := h.manager.SetRuntimeSelection(
+					ctx,
+					active.ID,
+					requested,
+					initial.RuntimeSelectionRevision,
+				); err != nil {
+					t.Fatal(err)
+				}
+				active.mu.Lock()
+				active.RuntimeFailure = "provider refused the saved runtime"
+				active.runtimeFailureFromLiveApply = true
+				active.mu.Unlock()
+				if err := h.manager.persistSessionLifecycleState(ctx, active, false); err != nil {
+					t.Fatal(err)
+				}
+				requested = RuntimeSelection{Provider: initial.Provider, Model: initial.Model}
+			}
+			before := active.Info()
+			revision := before.RuntimeSelectionRevision
+
+			err := withUnwritableRuntimeMeta(active, func() error {
+				_, err := tc.change(h.manager, ctx, active.ID, requested, revision)
+				return err
+			})
+			pathErr, ok := errors.AsType[*os.PathError](err)
+			if !ok || pathErr.Path != active.MetaPath() {
+				t.Fatalf("selection error = %v, want a file error before metadata publication", err)
+			}
+			after := active.Info()
+			active.mu.RLock()
+			failureFromLiveApply := active.runtimeFailureFromLiveApply
+			active.mu.RUnlock()
+			if !reflect.DeepEqual(after.SelectedRuntime, before.SelectedRuntime) ||
+				after.RuntimeSelectionRevision != revision || after.RuntimeFailure != before.RuntimeFailure ||
+				failureFromLiveApply == tc.agentDefault ||
+				!after.UpdatedAt.Equal(before.UpdatedAt) {
+				t.Fatalf(
+					"active state after failed write = %+v, want the previous runtime, revision and failure",
+					after,
+				)
+			}
+			meta := readMeta(t, active.MetaPath())
+			selected, durableRevision := store.SessionRuntimeSelectionStateValues(meta.RuntimeSelectionValue())
+			if !reflect.DeepEqual(runtimeSelectionFromSessionStore(selected), before.SelectedRuntime) ||
+				durableRevision != revision || meta.RuntimeFailureValue() != before.RuntimeFailure {
+				t.Fatalf("metadata after failed write = %+v, want the previous runtime, revision and failure", meta)
+			}
+
+			result, err := h.manager.SendPrompt(ctx, active.ID, SendPromptOpts{
+				Message: "Review the report", MessageID: "first", IdempotencyKey: "first-send",
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			collectEvents(t, result.Events)
+			h.driver.mu.Lock()
+			starts := slices.Clone(h.driver.startCalls)
+			h.driver.mu.Unlock()
+			wantProvider, wantModel := before.Provider, before.Model
+			if before.SelectedRuntime != nil {
+				wantProvider, wantModel = before.SelectedRuntime.Provider, before.SelectedRuntime.Model
+			}
+			if len(starts) != 1 {
+				t.Fatalf("driver start count = %d, want 1", len(starts))
+			}
+			start := starts[0]
+			wantPreferredModel := wantModel
+			if tc.agentDefault {
+				// Claude uses an ACP alias for the configured default model.
+				wantPreferredModel = "default"
+			}
+			model := envValue(start.Env, "COMPOZY_MODEL")
+			if start.ProviderName != wantProvider || start.PreferredModel != wantPreferredModel || model != wantModel {
+				t.Fatalf("driver start provider/model/ACP model = %q/%q/%q, want %q/%q/%q",
+					start.ProviderName, model, start.PreferredModel, wantProvider, wantModel, wantPreferredModel)
+			}
+
+			retry, err := tc.change(h.manager, ctx, active.ID, requested, revision)
+			if err != nil {
+				t.Fatalf("retry at revision %d: %v", revision, err)
+			}
+			if retry.RuntimeSelectionRevision != revision+1 {
+				t.Fatalf("retry revision = %d, want %d", retry.RuntimeSelectionRevision, revision+1)
+			}
+			if tc.clear {
+				if retry.SelectedRuntime != nil {
+					t.Fatalf("retry selection = %+v, want no selection", retry.SelectedRuntime)
+				}
+			} else if retry.SelectedRuntime == nil || retry.SelectedRuntime.Model != requested.Model {
+				t.Fatalf("retry selection = %+v, want model %s", retry.SelectedRuntime, requested.Model)
+			}
+		})
+	}
+}
+
+func withUnwritableRuntimeMeta(active *Session, update func() error) error {
+	active.mu.Lock()
+	metaPath := active.metaPath
+	active.metaPath = filepath.Join(metaPath, "blocked-meta.json")
+	active.mu.Unlock()
+	defer func() {
+		active.mu.Lock()
+		active.metaPath = metaPath
+		active.mu.Unlock()
+	}()
+	return update()
+}
+
+func createUnboundSession(t *testing.T, h *harness) *Session {
+	t.Helper()
+	created, err := h.manager.CreateAccepted(t.Context(), new(CreateAcceptedOpts{
+		Session: CreateOpts{AgentName: "coder", Workspace: h.workspaceID},
+	}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	active, ok := h.manager.Get(created.ID)
+	if !ok || created.State != StateActive || created.RuntimeStatus != RuntimeStatusUnbound {
+		t.Fatalf("expected an active unbound session, got %+v", created)
+	}
+	return active
+}
+
+func restartAfterAcceptance(t *testing.T) (*deriveHarness, *Session) {
+	t.Helper()
+	h := newDeriveHarness(t)
+	active := createUnboundSession(t, h.harness)
+	// A crash releases the recorder without writing a stop.
+	if err := h.manager.closeSessionRecorder(active); err != nil {
+		t.Fatal(err)
+	}
+	h.manager.removeActive(active.ID)
+	h.restartManager(t)
+	return h, active
 }
 
 // TestCreateAcceptedLogicalRuntimeLifecycle verifies deferred provider binding across creation, prompts, and resume.
@@ -383,6 +565,111 @@ func TestCreateAcceptedLogicalRuntimeLifecycle(t *testing.T) {
 			t.Fatalf("Stop() cleanup error = %v", err)
 		}
 	})
+
+	// A phone saves its selection on the session. The prompt cannot carry a runtime override.
+	t.Run("Should bind the saved phone selection on the first prompt without a runtime", func(t *testing.T) {
+		t.Parallel()
+		h := newDeriveHarness(t).harness
+		ctx := t.Context()
+		created, err := h.manager.CreateAccepted(ctx, new(CreateAcceptedOpts{
+			Session: CreateOpts{AgentName: "coder", Workspace: h.workspaceID},
+		}))
+		if err != nil {
+			t.Fatalf("CreateAccepted() error = %v", err)
+		}
+		t.Cleanup(func() { reportSessionStop(t, h, created.ID) })
+
+		want := RuntimeSelection{Provider: "codex", Model: "gpt-6-astra", ReasoningEffort: "high", Speed: "fast"}
+		saved, err := h.manager.SetRestrictedRuntimeSelection(ctx, created.ID, want, created.RuntimeSelectionRevision)
+		if err != nil {
+			t.Fatalf("SetRestrictedRuntimeSelection() error = %v", err)
+		}
+		if saved.RuntimeStatus != RuntimeStatusUnbound || saved.SelectedRuntime == nil ||
+			saved.Provider == want.Provider || len(h.driver.startCalls) != 0 {
+			t.Fatalf("session before the first message = %+v, want a saved change without a process", saved)
+		}
+		result, err := h.manager.SendPrompt(ctx, created.ID, SendPromptOpts{
+			Message: "Review the report", MessageID: "first", IdempotencyKey: "first-send",
+		})
+		if err != nil {
+			t.Fatalf("SendPrompt() error = %v", err)
+		}
+		collectEvents(t, result.Events)
+		if len(h.driver.startCalls) != 1 {
+			t.Fatalf("driver start calls = %d, want 1", len(h.driver.startCalls))
+		}
+		start := h.driver.startCalls[0]
+		if start.ProviderName != want.Provider || start.PreferredModel != want.Model ||
+			start.ReasoningEffort != want.ReasoningEffort || start.Speed != want.Speed {
+			t.Fatalf("first bind = %s/%s/%s/%s, want %+v",
+				start.ProviderName, start.PreferredModel, start.ReasoningEffort, start.Speed, want)
+		}
+	})
+
+	for _, tc := range []struct {
+		name     string
+		state    State
+		liveness *store.SessionLivenessMeta
+		acpID    *string
+	}{
+		{name: "Should refuse a first prompt during startup", state: StateStarting},
+		{name: "Should refuse a first prompt during stop", state: StateStopping},
+		{name: "Should refuse a first prompt with an ACP identity", state: StateActive, acpID: new("existing-acp")},
+		{
+			name: "Should refuse a first prompt with a recorded process", state: StateActive,
+			liveness: &store.SessionLivenessMeta{SubprocessPID: 4242},
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			h, active := restartAfterAcceptance(t)
+			meta := readMeta(t, active.MetaPath())
+			meta.State, meta.Liveness, meta.ACPSessionID = string(tc.state), tc.liveness, tc.acpID
+			if err := store.WriteSessionMeta(active.MetaPath(), &meta); err != nil {
+				t.Fatal(err)
+			}
+			_, err := h.manager.Prompt(t.Context(), active.ID, "Do not bind")
+			if !errors.Is(err, ErrSessionNotActive) || len(h.driver.startCalls) != 0 {
+				t.Fatalf("Prompt() error = %v, starts = %d", err, len(h.driver.startCalls))
+			}
+		})
+	}
+
+	for _, tc := range []struct {
+		name string
+		want error
+	}{
+		{name: "Should refuse a non-operator prompt for a recovered session in Later", want: ErrSessionInLater},
+		{name: "Should refuse a non-operator prompt for an archived session after recovery", want: ErrSessionArchived},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			ctx := t.Context()
+			h := newDeriveHarness(t)
+			active := createUnboundSession(t, h.harness)
+			if errors.Is(tc.want, ErrSessionInLater) {
+				req := LaterRequest{Reason: "Wait"}
+				if _, err := h.manager.MoveToLater(ctx, h.workspaceID, active.ID, req); err != nil {
+					t.Fatal(err)
+				}
+			} else if _, err := h.manager.ArchiveWithStop(ctx, h.workspaceID, active.ID); err != nil {
+				t.Fatal(err)
+			}
+			if meta := readMeta(t, active.MetaPath()); meta.RuntimeStatus != RuntimeStatusUnbound {
+				t.Fatalf("runtime status = %s, want unbound", meta.RuntimeStatus)
+			}
+			h.restartManager(t)
+			_, err := h.manager.SendPrompt(ctx, active.ID, SendPromptOpts{Message: "Background request"})
+			if !errors.Is(err, tc.want) || len(h.driver.startCalls) != 0 {
+				t.Fatalf(
+					"SendPrompt() error = %v, want %v without ACP, starts = %d",
+					err,
+					tc.want,
+					len(h.driver.startCalls),
+				)
+			}
+		})
+	}
 
 	t.Run("Should resume an unbound logical session without starting ACP", func(t *testing.T) {
 		t.Parallel()

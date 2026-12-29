@@ -1,5 +1,6 @@
 import {
   interactionBlocksAgent,
+  isPermissionOfInteraction,
   needsYouItemKey,
   type PendingInteraction,
   type PermissionRequest,
@@ -18,7 +19,7 @@ import {
   type NeedsYouSnapshot,
 } from "@/features/needs-you/needs-you-store";
 import { RequestDock, type RequestDockProps } from "@/features/needs-you/request-card";
-import { isQuestion } from "@/features/needs-you/request-entry";
+import { isQuestion, isReach } from "@/features/needs-you/request-entry";
 
 /** Time to read an outcome. After it, the line leaves the screen. */
 const OUTCOME_MS = 8_000;
@@ -38,7 +39,7 @@ export interface InteractionSlotProps {
   interactions: readonly PendingInteraction[];
   /**
    * The undecided permission requests of the loaded transcript. Each one carries the exact
-   * command, file, or tool input. `requestId` matches `provider_request_id`.
+   * command, file, or tool input.
    */
   permissions: readonly PermissionRequest[];
   /** Space of the home indicator. */
@@ -100,7 +101,7 @@ export function InteractionSlot({
         interaction,
       },
       permission:
-        permissions.find(({ requestId }) => requestId === interaction.provider_request_id) ?? null,
+        permissions.find(request => isPermissionOfInteraction(request, interaction)) ?? null,
       ...answerStateOf(snapshot, key),
       canAnswerSet: snapshot.canAnswerSet?.(session.computerId),
     };
@@ -130,7 +131,11 @@ export function InteractionSlot({
     <View className="bg-background">
       {latest?.phase.kind === "settled" && (
         <Animated.View key={latest.item.key} exiting={LINE_LEAVE} className="px-4.5 pb-1 pt-2">
-          <OutcomeReceipt phase={latest.phase} question={isQuestion(latest)} />
+          <OutcomeReceipt
+            phase={latest.phase}
+            question={isQuestion(latest)}
+            reach={isReach(latest)}
+          />
         </Animated.View>
       )}
       {current && (

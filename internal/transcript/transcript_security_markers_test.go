@@ -1,6 +1,7 @@
 package transcript
 
 import (
+	"encoding/base64"
 	"encoding/json"
 	"os"
 	"os/exec"
@@ -55,6 +56,61 @@ func TestTranscriptRedactsSecretsAcrossDisplaySurfaces(t *testing.T) {
 		}
 	})
 
+	const png = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII="
+	t.Run("Should preserve only verified image bytes in tool output", func(t *testing.T) {
+		t.Parallel()
+		if diagnostics.Redact(png) != redactpkg.Marker {
+			t.Fatal("image must exercise the entropy rule")
+		}
+		for _, block := range []string{
+			`{"type":"image","source":{"type":"base64","media_type":"image/png","data":"` + png + `"}}`,
+			`{"type":"image","mimeType":"image/png","data":"` + png + `"}`,
+			`{"type":"image","file":{"type":"image/png","base64":"` + png + `"}}`,
+			`{"type":"resource","resource":{"mimeType":"image/png","blob":"` + png + `"}}`,
+			`{"inlineData":{"mimeType":"image/png","data":"` + png + `"}}`,
+		} {
+			event := acp.AgentEvent{Type: acp.EventTypeToolResult, Raw: json.RawMessage(
+				`{"rawOutput":[` + block + `,{"text":"` + png + `","api_key":"` + runtimeSecret + `"}]}`)}
+			raw := string(RedactAgentEvent(event).Raw)
+			if strings.Count(raw, png) != 1 || strings.Count(raw, redactpkg.Marker) != 2 ||
+				strings.Contains(raw, runtimeSecret) {
+				t.Fatal("expected one image and two masked text fields")
+			}
+		}
+	})
+	t.Run("Should reject false image declarations and credentials inside image bytes", func(t *testing.T) {
+		t.Parallel()
+		data, err := base64.StdEncoding.DecodeString(png)
+		if err != nil {
+			t.Fatal(err)
+		}
+		embed := func(value string) string {
+			return base64.StdEncoding.EncodeToString(
+				[]byte(string(data[:len(data)-12]) + " " + value + " " + string(data[len(data)-12:])),
+			)
+		}
+		const registered = "PrivateImageMetadataItem42"
+		t.Cleanup(diagnostics.RegisterDynamicSecret(registered))
+		for _, tc := range []struct{ name, block string }{
+			{"generic object", `{"mimeType":"image/png","data":"` + png + `"}`},
+			{"wrong format", `{"type":"image","mimeType":"image/jpeg","data":"` + png + `"}`},
+			{"text", `{"type":"image","mimeType":"image/png","data":"` + unregisteredProviderSecret + `"}`},
+			{"signature only", `{"type":"image","mimeType":"image/png","data":"` +
+				base64.StdEncoding.EncodeToString(append([]byte("\x89PNG\r\n\x1a\n"), unregisteredProviderSecret...)) + `"}`},
+			{"registered secret", `{"type":"image","mimeType":"image/png","data":"` + embed(registered) + `"}`},
+			{"provider credential", `{"type":"image","mimeType":"image/png","data":"` + embed(unregisteredProviderSecret) + `"}`},
+			{"sensitive parent", `{"password":{"type":"image","mimeType":"image/png","data":"` + png + `"}}`},
+		} {
+			event := acp.AgentEvent{
+				Type: acp.EventTypeToolResult,
+				Raw:  json.RawMessage(`{"rawOutput":` + tc.block + `}`),
+			}
+			raw := string(RedactAgentEvent(event).Raw)
+			if !strings.Contains(raw, `"data":"`+redactpkg.Marker+`"`) {
+				t.Errorf("unmasked image field for %s", tc.name)
+			}
+		}
+	})
 	t.Run("Should redact live event payloads before UI projection", func(t *testing.T) {
 		t.Parallel()
 

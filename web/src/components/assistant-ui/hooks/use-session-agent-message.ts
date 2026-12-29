@@ -35,6 +35,8 @@ export function useSessionSender(origin: SessionMessageOrigin) {
     currentWorkspaceId: workspaceId,
     agentName: origin.agentName,
     titleAtSend: origin.titleAtSend,
+    profileId: origin.profileId,
+    address: origin,
   });
   const onOpen = useSessionMessageOpen();
   return { sender, onOpen };

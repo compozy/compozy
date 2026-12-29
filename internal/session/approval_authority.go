@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"github.com/compozy/compozy/internal/acp"
+	toolspkg "github.com/compozy/compozy/internal/tools"
 	"github.com/compozy/compozy/internal/workspaceaccess"
 )
 
@@ -23,6 +24,9 @@ func AuthorizeSessionApproval(
 	lookup func(context.Context, string) (*Info, error),
 	access workspaceaccess.Policy,
 ) error {
+	if caller := ActingRemoteCaller(ctx); caller != nil {
+		return authorizeRemoteApproval(caller, actorID)
+	}
 	if actorID == "" {
 		return nil
 	}
@@ -48,32 +52,7 @@ func AuthorizeSessionApproval(
 		return ErrSessionNotFound
 	}
 	if actor.EffectiveSessionApproval == "workspace" {
-		if access == nil {
-			if actor.WorkspaceID == target.WorkspaceID && actor.ProfileID == target.ProfileID {
-				return nil
-			}
-			return ErrApprovalOutsideLineage
-		}
-		decision, err := access.Authorize(ctx, workspaceaccess.Request{
-			Actor: workspaceaccess.ActorRef{
-				Kind:        workspaceaccess.ActorAgentSession,
-				SessionID:   actor.ID,
-				WorkspaceID: actor.WorkspaceID,
-				AgentName:   actor.AgentName,
-			},
-			Target: workspaceaccess.ScopeTarget(
-				target.WorkspaceID,
-				target.ProfileID,
-			),
-			Seam: workspaceaccess.SeamCatalog,
-		})
-		if err != nil {
-			return err
-		}
-		if decision.Allowed {
-			return nil
-		}
-		return ErrApprovalOutsideLineage
+		return authorizeWorkspaceApproval(ctx, actor, target, access)
 	}
 	seen := map[string]bool{}
 	for target != nil && !seen[target.ID] {
@@ -90,6 +69,18 @@ func AuthorizeSessionApproval(
 		}
 	}
 	return ErrApprovalOutsideLineage
+}
+
+func authorizeRemoteApproval(caller *toolspkg.RemoteCaller, actorID string) error {
+	if actorID != caller.SenderKey() || caller.SessionID == "" || (caller.DeviceID == "" && caller.ComputerID == "") {
+		return ErrApprovalOutsideLineage
+	}
+	switch caller.Ceiling.Approvals {
+	case "once", "any":
+		return nil
+	default:
+		return ErrApprovalOutsideLineage
+	}
 }
 
 // IsAlwaysOnLineage follows persisted parent links, including descendants without an instance ID.
@@ -128,6 +119,9 @@ func AuthorizeToolApprovalGrantMutation(
 	actorID string,
 	lookup func(context.Context, string) (*Info, error),
 ) error {
+	if ActingRemoteCaller(ctx) != nil {
+		return ErrToolApprovalGrantDenied
+	}
 	alwaysOn, err := IsAlwaysOnLineage(ctx, actorID, lookup)
 	if err != nil {
 		return err
@@ -151,9 +145,19 @@ func AlwaysOnApprovalDecision(
 ) (string, error) {
 	decision = strings.TrimSpace(decision)
 	once := map[string]string{
+		string(acp.PermissionDecisionAllowSession): string(acp.PermissionDecisionAllowOnce),
 		string(acp.PermissionDecisionAllowAlways):  string(acp.PermissionDecisionAllowOnce),
 		string(acp.PermissionDecisionRejectAlways): string(acp.PermissionDecisionRejectOnce),
 	}[decision]
+	if caller := ActingRemoteCaller(ctx); caller != nil {
+		if err := authorizeRemoteApproval(caller, actorID); err != nil {
+			return "", err
+		}
+		if caller.Ceiling.Approvals == "once" && once != "" {
+			return once, nil
+		}
+		return decision, nil
+	}
 	if actorID == "" || once == "" {
 		return decision, nil
 	}
@@ -162,4 +166,33 @@ func AlwaysOnApprovalDecision(
 		return decision, err
 	}
 	return once, nil
+}
+
+func authorizeWorkspaceApproval(ctx context.Context, actor, target *Info, access workspaceaccess.Policy) error {
+	if access == nil {
+		if actor.WorkspaceID == target.WorkspaceID && actor.ProfileID == target.ProfileID {
+			return nil
+		}
+		return ErrApprovalOutsideLineage
+	}
+	decision, err := workspaceaccess.AuthorizeForCall(ctx, access, &workspaceaccess.Request{
+		Actor: workspaceaccess.ActorRef{
+			Kind:        workspaceaccess.ActorAgentSession,
+			SessionID:   actor.ID,
+			WorkspaceID: actor.WorkspaceID,
+			AgentName:   actor.AgentName,
+		},
+		Target: workspaceaccess.ScopeTarget(
+			target.WorkspaceID,
+			target.ProfileID,
+		),
+		Seam: workspaceaccess.SeamCatalog,
+	})
+	if err != nil {
+		return err
+	}
+	if decision.Allowed {
+		return nil
+	}
+	return ErrApprovalOutsideLineage
 }

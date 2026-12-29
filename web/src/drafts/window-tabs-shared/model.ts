@@ -3,6 +3,7 @@
  * tabs, a tab owns one layout tree, and a tree is leaves (windows) and splits (weighted children).
  */
 import type { StateGlyphState } from "@compozy/ui";
+import type { ReactNode } from "react";
 
 export type DraftAppId =
   | "session"
@@ -19,6 +20,8 @@ export interface DraftWindow {
   app: DraftAppId;
   /** What the tab names: the open session, terminal or folder. */
   title: string;
+  /** The avatar of the agent, in place of the provider's mark. */
+  mark?: ReactNode;
   /** Session windows carry their provider's mark on the tab tile. */
   provider?: "claude" | "codex" | "gemini";
   /** Session activity, drawn with the session state glyphs. */

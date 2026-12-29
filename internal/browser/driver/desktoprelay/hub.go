@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/compozy/compozy/internal/browser"
+	"github.com/compozy/compozy/internal/browser/driver"
 )
 
 // Transport serializes complete NDJSON lines, honors write deadlines and unblocks
@@ -22,7 +23,8 @@ type Transport interface {
 }
 
 type Hub struct {
-	// Set before Connect. Zero selects the default for that duration.
+	// Set before Connect. Zero selects the default for each option.
+	EventCapacity    int
 	PurgeRetryDelay  time.Duration
 	PurgeSendTimeout time.Duration
 	mu               sync.Mutex
@@ -97,6 +99,7 @@ type Relay struct {
 	completed               map[string]struct{}
 	retries                 map[string]context.CancelFunc
 	workers                 sync.WaitGroup
+	eventCapacity           int
 	retryDelay, sendTimeout time.Duration
 	bindings                map[pageKey]authorization
 	drivers                 map[pageKey]*Driver
@@ -141,13 +144,14 @@ func (h *Hub) Connect(
 		purges: make(
 			map[string]Purge,
 		),
-		retries:     make(map[string]context.CancelFunc),
-		completed:   make(map[string]struct{}),
-		retryDelay:  h.PurgeRetryDelay,
-		sendTimeout: h.PurgeSendTimeout,
-		bindings:    make(map[pageKey]authorization),
-		drivers:     make(map[pageKey]*Driver),
-		lastGen:     make(map[string]uint64),
+		retries:       make(map[string]context.CancelFunc),
+		completed:     make(map[string]struct{}),
+		eventCapacity: driver.EventCapacity(h.EventCapacity),
+		retryDelay:    h.PurgeRetryDelay,
+		sendTimeout:   h.PurgeSendTimeout,
+		bindings:      make(map[pageKey]authorization),
+		drivers:       make(map[pageKey]*Driver),
+		lastGen:       make(map[string]uint64),
 	}
 	if r.retryDelay <= 0 {
 		r.retryDelay = time.Second

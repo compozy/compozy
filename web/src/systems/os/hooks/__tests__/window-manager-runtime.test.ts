@@ -3637,7 +3637,9 @@ describe("WindowManagerRuntime", () => {
       app: "session",
       instanceKey: "sess-concurrent",
       route: session.route,
+      newWindowId: "w-0123456789abcdef0123456789",
     });
+    expect(outcome.windowId).toBe("w-0123456789abcdef0123456789");
 
     // A newer snapshot can arrive between semantic lookup and serialized dispatch.
     // Keep the lookup revision so the daemon refuses and recovery focuses its existing instance.

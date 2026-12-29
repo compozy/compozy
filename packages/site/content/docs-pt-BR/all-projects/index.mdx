@@ -31,7 +31,8 @@ Skills, extensões, MCP, hooks, configurações e layouts fazem parte da configu
 ## O que permanece igual
 
 - **Perfis.** Todos os projetos mostra o trabalho do perfil atual em cada projeto. Para ver todos os perfis ao mesmo tempo, escolha **Todos os perfis** separadamente. Consulte [Perfis](/docs/profiles/reads).
-- **Alcance dos agentes.** As sessões dos agentes continuam nos próprios projetos. Somente agentes com a permissão [`workspace_access: unrestricted`](/docs/user-scope/unrestricted-agents) podem consultar essas listas agregadas.
+- **Alcance dos agentes.** Acesso total e acesso ampliado permitem consultas agregadas dentro dos limites da sessão.
+  Os níveis intermediários precisam de autorização para esse conjunto. Consulte [Permissões](/docs/sessions/permissions#cross-workspace-access).
 - **Tokens de app.** As novas rotas de agregação recusam tokens de app. As rotas já acessíveis a um app mantêm o mesmo conjunto de dados.
 
 ## Um desktop próprio

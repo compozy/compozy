@@ -146,26 +146,28 @@ type TerminalArtifact struct {
 }
 
 type TerminalCommand struct {
-	ID          string         `json:"id"`
-	TerminalID  sql.NullString `json:"terminal_id"`
-	ProfileID   string         `json:"profile_id"`
-	ActorKind   string         `json:"actor_kind"`
-	ActorID     string         `json:"actor_id"`
-	SessionID   sql.NullString `json:"session_id"`
-	RunID       sql.NullString `json:"run_id"`
-	Command     string         `json:"command"`
-	ArgvDigest  sql.NullString `json:"argv_digest"`
-	Cwd         string         `json:"cwd"`
-	StartedAt   int64          `json:"started_at"`
-	DurationMs  sql.NullInt64  `json:"duration_ms"`
-	ExitCode    sql.NullInt64  `json:"exit_code"`
-	ExitSignal  sql.NullString `json:"exit_signal"`
-	ExitCause   string         `json:"exit_cause"`
-	DetectedBy  string         `json:"detected_by"`
-	Approval    string         `json:"approval"`
-	OutputBytes int64          `json:"output_bytes"`
-	Truncated   int64          `json:"truncated"`
-	RecordingID sql.NullString `json:"recording_id"`
+	ID                string         `json:"id"`
+	TerminalID        sql.NullString `json:"terminal_id"`
+	ProfileID         string         `json:"profile_id"`
+	ActorKind         string         `json:"actor_kind"`
+	ActorID           string         `json:"actor_id"`
+	SessionID         sql.NullString `json:"session_id"`
+	RunID             sql.NullString `json:"run_id"`
+	Command           string         `json:"command"`
+	ArgvDigest        sql.NullString `json:"argv_digest"`
+	Cwd               string         `json:"cwd"`
+	StartedAt         int64          `json:"started_at"`
+	DurationMs        sql.NullInt64  `json:"duration_ms"`
+	ExitCode          sql.NullInt64  `json:"exit_code"`
+	ExitSignal        sql.NullString `json:"exit_signal"`
+	ExitCause         string         `json:"exit_cause"`
+	DetectedBy        string         `json:"detected_by"`
+	Approval          string         `json:"approval"`
+	OutputBytes       int64          `json:"output_bytes"`
+	Truncated         int64          `json:"truncated"`
+	RecordingID       sql.NullString `json:"recording_id"`
+	ActorComputerID   string         `json:"actor_computer_id"`
+	ActorComputerName string         `json:"actor_computer_name"`
 }
 
 type TerminalRecording struct {

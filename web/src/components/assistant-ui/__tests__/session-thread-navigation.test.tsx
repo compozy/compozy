@@ -15,8 +15,12 @@ import { sessionKeys } from "@/systems/session/lib/query-keys";
 import type { SessionTranscriptData } from "@/systems/session/lib/session-transcript-query";
 import { primarySessionFixture } from "@/systems/session/mocks";
 import type { SessionMessage, SessionTranscriptSearchResponse } from "@/systems/session/types";
+import { runtimeIdentityFixture } from "@/systems/status/mocks/fixtures";
 
 import { SessionThread } from "../session-thread";
+import { FIND_ACTIVE_HIGHLIGHT } from "../hooks/use-session-find-highlights";
+import { installFindHighlightRegistry } from "./fixtures/find-highlight-registry";
+import * as landing from "../hooks/thread-scroll-landing";
 
 const renderedFolds = vi.hoisted(() => [] as string[]);
 
@@ -230,6 +234,7 @@ function createFetchMock(
       "http://localhost"
     );
     const pathname = url.pathname.replace(/^\/c\/cmp_remote\//, "/");
+    if (pathname === "/api/status/identity") return jsonResponse(runtimeIdentityFixture);
     if (pathname === "/api/sessions") return jsonResponse({ sessions: [primarySessionFixture] });
     if (pathname === SESSION_PATH) return jsonResponse({ session: primarySessionFixture });
     if (pathname === `${SESSION_PATH}/transcript`) {
@@ -546,6 +551,142 @@ describe("SessionThread navigation host", () => {
     expect(log.olderPageRequests).toBe(1);
     expect(sessionFindRequestStore.getSnapshot().context.request).toBeNull();
     expect(screen.queryByTestId("session-find-input")).not.toBeInTheDocument();
+  });
+
+  it("Should scroll and mark only the last selected result when tool reads finish out of order", async () => {
+    const user = userEvent.setup();
+    const highlights = installFindHighlightRegistry();
+    const land = vi.spyOn(landing, "landMessageRow");
+    onTestFinished(() => {
+      land.mockRestore();
+    });
+    const deferred = createDeferred<Response>();
+    const selected = createDeferred<Response>();
+    const fallback = createFetchMock(log, () => searchResponse);
+    const requested: string[] = [];
+    const details = (sequence: number) =>
+      jsonResponse({
+        entry_id: "msg-" + sequence,
+        epoch: 1,
+        generation: 1,
+        updated_sequence: sequence === 102 ? 105 : sequence,
+        part_updated_sequence: sequence,
+        part: {
+          type: "tool-Read",
+          toolCallId: "call-" + sequence,
+          state: "output-available",
+          input: { file_path: "report.md" },
+          output: { type: "tool_result", raw: { content: "ledger hit " + sequence } },
+        },
+      });
+    vi.stubGlobal("fetch", async (input: RequestInfo | URL) => {
+      const url = new URL(input instanceof Request ? input.url : String(input), "http://localhost");
+      if (!url.pathname.startsWith(SESSION_PATH + "/transcript/tools/")) return fallback(input);
+      requested.push(url.pathname);
+      return url.pathname.endsWith("call-101") ? deferred.promise : selected.promise;
+    });
+    const sequences = [101, 102];
+    searchResponse = {
+      matches: sequences.map(sequence => ({
+        field: "output",
+        part_index: 0,
+        role: "assistant" as const,
+        sequence,
+        snippet: "ledger hit " + sequence,
+        turn_id: "turn-" + sequence,
+      })),
+      truncated: false,
+    };
+    const entries = sequences.map(sequence => {
+      const message = workedMessage("msg-" + sequence, "turn-" + sequence);
+      const parts = [
+        {
+          ...message.parts[1],
+          toolCallId: "call-" + sequence,
+          output: undefined,
+          details: {
+            omitted: true,
+            updated_sequence: sequence,
+            bytes: 6144,
+            outcome: "content",
+            expandable: true,
+          },
+        },
+        message.parts[2],
+      ] as unknown as SessionMessage["parts"];
+      return entry(sequence, { ...message, parts });
+    });
+    const page = {
+      ...HEAD_PAGE,
+      entries: [HEAD_PAGE.entries[0]!, ...entries, HEAD_PAGE.entries[2]!],
+    };
+    const { queryClient } = renderNavigationThread({ page });
+    const updateTurn = async (sequence: number) => {
+      const text = "Report progress " + sequence;
+      const next = page.entries.map(entry => {
+        if (entry.start_sequence !== 102) return entry;
+        const parts = [
+          entry.message.parts[0]!,
+          { ...entry.message.parts[1]!, text },
+        ] as SessionMessage["parts"];
+        return { ...entry, sequence, message: { ...entry.message, parts } };
+      });
+      await act(async () => {
+        queryClient.setQueryData<SessionTranscriptData>(
+          sessionKeys.transcript(WORKSPACE_ID, SESSION_ID),
+          {
+            pageParams: [undefined],
+            pages: [{ ...page, entries: next, cursor: sequence, max_sequence: sequence }],
+          }
+        );
+      });
+      await screen.findByText(text);
+    };
+    await screen.findByText("Ship it.");
+    pressFindShortcut();
+    await user.type(await screen.findByTestId("session-find-input"), "ledger");
+    await screen.findAllByTestId("session-find-match");
+    await user.keyboard("{Enter}");
+    await waitFor(() => expect(requested).toHaveLength(1));
+    expect(screen.getByTestId("session-find-count")).toHaveTextContent("1 of 2");
+    expect(land).not.toHaveBeenCalled();
+    await user.keyboard("{Enter}");
+    await waitFor(() => expect(requested).toHaveLength(2));
+    await updateTurn(104);
+    expect(land).not.toHaveBeenCalled();
+    selected.resolve(details(102));
+    const field = await screen.findByTestId("tool-matched-field");
+    expect(field).toHaveTextContent("ledger hit 102");
+    await waitFor(() => expect(land).toHaveBeenCalledTimes(1));
+    await updateTurn(106);
+    expect(screen.getByTestId("tool-matched-field")).toBe(field);
+    await act(async () => {
+      deferred.resolve(details(101));
+      await deferred.promise;
+    });
+    await waitFor(() =>
+      expect(
+        queryClient.isFetching({
+          queryKey: [...sessionKeys.detail(WORKSPACE_ID, SESSION_ID), "tool-detail"],
+        })
+      ).toBe(0)
+    );
+    expect(requested).toEqual(
+      sequences.map(sequence => SESSION_PATH + "/transcript/tools/call-" + sequence)
+    );
+    expect(land.mock.calls[0]![0].messageId).toBe("msg-102");
+    expect(land).toHaveBeenCalledTimes(1);
+    expect(screen.getByTestId("session-find-count")).toHaveTextContent("2 of 2");
+    expect(screen.getByTestId("tool-matched-field")).toHaveTextContent("ledger hit 102");
+    await waitFor(() => {
+      const active = highlights.get(FIND_ACTIVE_HIGHLIGHT)?.ranges;
+      expect(active).toHaveLength(1);
+      expect(active?.[0]?.toString()).toBe("ledger");
+      expect(
+        active?.[0]?.startContainer.parentElement?.closest("[data-message-id]")
+      ).toHaveAttribute("data-message-id", "msg-102");
+    });
+    expect(screen.queryByText(/ledger hit 101/u, { selector: "pre" })).toBeNull();
   });
 
   it("Should reveal reasoning and tool details inside the same mixed work disclosure", async () => {

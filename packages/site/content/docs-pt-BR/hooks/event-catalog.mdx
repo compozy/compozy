@@ -231,6 +231,12 @@ Uma notificação do provider não cancela uma ação já executada.
 | `tool.post_call`  | Sim      | `ToolPostCallPayload`  | `ToolResultPatch`    | Após o sucesso de uma chamada de ferramenta.    |
 | `tool.post_error` | Sim      | `ToolPostErrorPayload` | `ToolPostErrorPatch` | Após a falha de uma chamada de ferramenta.      |
 
+No computador de destino, os três eventos incluem `remote_caller` somente para leitura em chamadas remotas verificadas.
+O objeto contém `kind` e os campos públicos disponíveis
+`computer_id`, `computer_name`, `session_id`, `workspace_id`, `profile_id`, `agent_name` e `title`.
+Para um dispositivo sem identidade de computador verificada, o objeto contém apenas `kind` e o nome do dispositivo em `computer_name`.
+Patches não podem alterar a origem. Chamadas locais omitem esse campo.
+
 Os payloads de ferramentas incluem `tool_call_id`, o `tool_id` canônico, `read_only` e `tool_input`. Patches anteriores à chamada expõem `tool_id`, `read_only` e `tool_input`, além dos campos comuns de recusa. Patches após a chamada ou após um erro podem substituir `title`, `tool_result` ou `error`. Os campos de recusa nos eventos posteriores interrompem a sequência de hooks, mas não desfazem o resultado de uma ferramenta que já terminou.
 
 ## Eventos de permissão
@@ -477,6 +483,20 @@ Essa família permite apenas observação e dispara após a confirmação da alt
 | `browser.tab_closed`      | Só assíncrono | `BrowserPayload` | `BrowserObservationPatch` | Depois que uma aba fecha.                                                                           |
 
 [Hooks do navegador](/docs/browser/automation#browser-hooks) explica o controle de navegação.
+
+## Eventos de credenciais
+
+| Evento                 | Síncrono      | Payload             | Patch                        | Quando dispara                                     |
+| ---------------------- | ------------- | ------------------- | ---------------------------- | -------------------------------------------------- |
+| `credential.requested` | Só assíncrono | `CredentialPayload` | `CredentialObservationPatch` | Depois que a sessão cria um pedido.                |
+| `credential.decided`   | Só assíncrono | `CredentialPayload` | `CredentialObservationPatch` | Após uma decisão, cancelamento ou expiração.       |
+| `credential.used`      | Só assíncrono | `CredentialPayload` | `CredentialObservationPatch` | Depois que o daemon registra uma tentativa de uso. |
+
+Quando uma sessão termina, o CompozyOS envia um evento `credential.decided` para cada pedido que fecha. Essas decisões não reativam a sessão.
+
+Esses hooks observam alterações já gravadas. Eles não podem aprovar pedidos, alterar decisões ou bloquear a entrega.
+O payload contém `event`, `session_id`, `fields` (títulos dos itens e nomes dos campos) e `result`.
+Quando aplicável, inclui `request_id`, `grant_id`, `use_id` e `scope`. Omitimos a finalidade, o comando e os valores.
 
 ## Eventos do terminal
 

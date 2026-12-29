@@ -68,5 +68,6 @@
     "desktop_dialog_camera_blocked_detail": "Open System Settings > Privacy & Security > Camera. Turn on CompozyOS, then try again.",
     "desktop_dialog_allow_read_clipboard": "Allow {site} to read the clipboard?",
     "desktop_dialog_client_certificate": "{site} asks for a certificate that identifies you. Select the certificate to send.",
+    "desktop_dialog_system_check": "verify your identity on $1",
     "desktop_dialog_client_certificate_choice": "{subject}, from {issuer}, valid until {date}"
 }

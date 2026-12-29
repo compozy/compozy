@@ -28,6 +28,31 @@ ON CONFLICT(turn_id) DO UPDATE SET
     cost_currency = COALESCE(excluded.cost_currency, token_usage.cost_currency),
     timestamp = excluded.timestamp;
 
+-- name: UpsertTokenSnapshot :exec
+INSERT INTO token_usage (
+    turn_id, input_tokens, output_tokens, total_tokens, thought_tokens,
+    cache_read_tokens, cache_write_tokens, context_used, context_size,
+    cost_amount, reported_cost_amount, cost_currency, timestamp
+) VALUES (
+    sqlc.arg(turn_id), sqlc.narg(input_tokens), sqlc.narg(output_tokens),
+    sqlc.narg(total_tokens), sqlc.narg(thought_tokens), sqlc.narg(cache_read_tokens),
+    sqlc.narg(cache_write_tokens), sqlc.narg(context_used), sqlc.narg(context_size),
+    sqlc.narg(cost_amount), sqlc.narg(reported_cost_amount), sqlc.narg(cost_currency), sqlc.arg(timestamp)
+)
+ON CONFLICT(turn_id) DO UPDATE SET
+    input_tokens = excluded.input_tokens,
+    output_tokens = excluded.output_tokens,
+    total_tokens = excluded.total_tokens,
+    thought_tokens = excluded.thought_tokens,
+    cache_read_tokens = excluded.cache_read_tokens,
+    cache_write_tokens = excluded.cache_write_tokens,
+    context_used = COALESCE(excluded.context_used, token_usage.context_used),
+    context_size = COALESCE(excluded.context_size, token_usage.context_size),
+    cost_amount = COALESCE(excluded.cost_amount, token_usage.cost_amount),
+    reported_cost_amount = COALESCE(excluded.reported_cost_amount, token_usage.reported_cost_amount),
+    cost_currency = COALESCE(excluded.cost_currency, token_usage.cost_currency),
+    timestamp = excluded.timestamp;
+
 -- name: ListTokenUsage :many
 SELECT turn_id, input_tokens, output_tokens, total_tokens, thought_tokens,
        cache_read_tokens, cache_write_tokens, context_used, context_size,
@@ -272,3 +297,17 @@ LIMIT 2;
 
 -- name: DeleteTranscriptToolRoutesForEntry :exec
 DELETE FROM transcript_tool_routes WHERE entry_key = sqlc.arg(entry_key);
+
+-- name: SummarizeRecentEventContent :many
+-- The inner query reads stored lengths from row headers. It does not read payload or overflow pages.
+SELECT kind, COUNT(*) AS row_count, CAST(COALESCE(SUM(size), 0) AS INTEGER) AS size_bytes
+FROM (
+    SELECT CAST(substr(type, 1, 64) AS TEXT) AS kind, octet_length(content) AS size
+    FROM events
+    ORDER BY rowid DESC
+    LIMIT sqlc.arg(row_limit)
+)
+GROUP BY kind;
+
+-- name: HasEventsBeyond :one
+SELECT EXISTS(SELECT 1 FROM events LIMIT 1 OFFSET sqlc.arg(row_limit));

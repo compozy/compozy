@@ -23,7 +23,7 @@ type SessionOwner struct {
 	WorkspaceID      string
 	DatabaseOwner    SessionDBOwner
 	CreationIdentity *SessionCreationIdentity
-	PermissionPolicy SessionPermissionPolicy
+	PermissionPolicy *FrozenPermissionPolicy
 }
 
 // BindMetadata proves the immutable owner before applying migrated catalog scope
@@ -52,14 +52,22 @@ func (o SessionOwner) BindMetadata(meta *SessionMeta) error {
 	}
 	meta.WorkspaceID = o.WorkspaceID
 	meta.ProfileID = o.ProfileID
-	if o.PermissionPolicy.ToolsMode != "" || o.PermissionPolicy.MCPServersMode != "" {
+	intent := o.PermissionPolicy.canonical().policy
+	if intent.WorkspacePathsMode != "" || intent.ToolsMode != "" || intent.MCPServersMode != "" {
 		meta.Lineage = NormalizeSessionLineage(meta.ID, meta.Lineage)
-	}
-	if o.PermissionPolicy.ToolsMode != "" {
-		meta.Lineage.PermissionPolicy.ToolsMode = o.PermissionPolicy.ToolsMode
-	}
-	if o.PermissionPolicy.MCPServersMode != "" {
-		meta.Lineage.PermissionPolicy.MCPServersMode = o.PermissionPolicy.MCPServersMode
+		policy := meta.Lineage.PermissionPolicy.canonical().policy
+		// An explicit mode in the document wins. The catalog supplies only an absent one.
+		if intent.WorkspacePathsMode != "" && (meta.pathsModeMissing || policy.WorkspacePathsMode == "") {
+			policy.WorkspacePathsMode = intent.WorkspacePathsMode
+			meta.pathsModeMissing = false
+		}
+		if intent.ToolsMode != "" {
+			policy.ToolsMode = intent.ToolsMode
+		}
+		if intent.MCPServersMode != "" {
+			policy.MCPServersMode = intent.MCPServersMode
+		}
+		meta.Lineage.PermissionPolicy = freezeCanonicalPolicy(policy)
 	}
 	return nil
 }
@@ -117,10 +125,24 @@ func (entry *SessionInfo) catalogOwner(target string) SessionOwner {
 		SessionID: target, ProfileID: strings.TrimSpace(entry.ProfileID),
 		WorkspaceID: strings.TrimSpace(entry.WorkspaceID),
 	}
+	kind := LineageKindRoot
 	if entry.Lineage != nil {
+		kind = entry.Lineage.Kind
 		owner.PermissionPolicy = entry.Lineage.PermissionPolicy
 	}
+	if policy := owner.PermissionPolicy.canonical().policy; policy.WorkspacePathsMode == "" {
+		policy.WorkspacePathsMode = EffectivePathsMode("", kind, entry.SessionType, 0)
+		owner.PermissionPolicy = freezeCanonicalPolicy(policy)
+	}
 	return owner
+}
+
+// ResolveCatalogOwner proves database ownership from an already selected durable catalog row.
+func (entry *SessionInfo) ResolveCatalogOwner(
+	ctx context.Context,
+	creations SessionCreationStore,
+) (SessionOwner, error) {
+	return entry.catalogOwner(strings.TrimSpace(entry.ID)).resolveDatabaseOwner(ctx, creations)
 }
 
 // BindCatalogMetadata uses a single row already selected by the durable
@@ -135,7 +157,7 @@ func (entry *SessionInfo) BindCatalogMetadata(
 	if entry == nil || id == "" || strings.TrimSpace(entry.ID) != id {
 		return fmt.Errorf("%w: %s", ErrSessionNotFound, id)
 	}
-	owner, err := entry.catalogOwner(id).resolveDatabaseOwner(ctx, creations)
+	owner, err := entry.ResolveCatalogOwner(ctx, creations)
 	if err != nil {
 		return err
 	}

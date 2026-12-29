@@ -16,6 +16,7 @@ import (
 	compozyconfig "github.com/compozy/compozy/internal/config"
 	"github.com/compozy/compozy/internal/filesnap"
 	looppkg "github.com/compozy/compozy/internal/loop"
+	"github.com/compozy/compozy/internal/profiling"
 )
 
 func startLoopWatcher(
@@ -167,7 +168,7 @@ func (w *loopWatcher) start(ctx context.Context) {
 		return
 	}
 	w.logger.Info("loops: watcher started", "roots", w.roots, "interval", w.interval)
-	if err := w.pollOnce(ctx); err != nil && !errors.Is(err, context.Canceled) &&
+	if err := profiling.Operation(ctx, "loop.resources", w.pollOnce); err != nil && !errors.Is(err, context.Canceled) &&
 		!errors.Is(err, context.DeadlineExceeded) {
 		w.logger.Warn("loops: watcher poll failed", "error", err)
 	}
@@ -178,7 +179,7 @@ func (w *loopWatcher) start(ctx context.Context) {
 		case <-ctx.Done():
 			return
 		case <-ticker.C:
-			if err := w.pollOnce(ctx); err != nil {
+			if err := profiling.Operation(ctx, "loop.resources", w.pollOnce); err != nil {
 				if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
 					return
 				}

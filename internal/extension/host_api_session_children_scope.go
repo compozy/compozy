@@ -26,6 +26,7 @@ type hostAPIChildSessionManager interface {
 
 type hostAPIChildWorktrees interface {
 	Get(context.Context, string, string) (*worktree.Worktree, error)
+	BindChild(context.Context, string, string) (*worktree.Worktree, func(), error)
 	ChildCheckoutBase(context.Context, string, string) (string, int, error)
 	CreateOrAdoptChild(context.Context, string, worktree.CreateOptions) (*worktree.Worktree, bool, error)
 	UndoChildCreation(context.Context, *worktree.Worktree) error
@@ -128,7 +129,7 @@ func ownedSessionAnnotation(
 func (h *HostAPIHandler) checkChildParent(ctx context.Context, parent *session.Info) error {
 	lineage := store.NormalizeSessionLineage(parent.ID, parent.Lineage)
 	if parent.Type == session.SessionTypeSpawned || parent.Type == session.SessionTypeCoordinator ||
-		parent.Type == session.SessionTypeTriage || lineage.PermissionPolicy.ToolsMode == store.PermissionList ||
+		parent.Type == session.SessionTypeTriage || lineage.PermissionPolicy.Thaw().ToolsMode == store.PermissionList ||
 		lineage.SpawnBudget != (store.SessionSpawnBudget{}) {
 		return parentPolicyRestricted()
 	}

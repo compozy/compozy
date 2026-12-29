@@ -5,12 +5,21 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"time"
 
 	compozyconfig "github.com/compozy/compozy/internal/config"
 	mcppkg "github.com/compozy/compozy/internal/mcp"
+	"github.com/compozy/compozy/internal/mcpbridge"
 	"github.com/compozy/compozy/internal/session"
 	toolspkg "github.com/compozy/compozy/internal/tools"
 )
+
+type hostedProxyClientFactory func(string, time.Duration) (mcppkg.HostedProxyClient, error)
+
+// WithHostedProxyClient gives the daemon the same UDS client as the hosted stdio process.
+func WithHostedProxyClient(factory hostedProxyClientFactory) Option {
+	return func(d *Daemon) { d.hostedProxyClient = factory }
+}
 
 type hostedMCPLauncherAdapter struct {
 	service *mcppkg.HostedService
@@ -44,7 +53,13 @@ func (d *Daemon) buildHostedMCPService(state *bootState) (*mcppkg.HostedService,
 	if err != nil {
 		return nil, fmt.Errorf("daemon: resolve hosted MCP executable: %w", err)
 	}
+	proxy, err := d.newHostedProxyClient(state)
+	if err != nil {
+		return nil, fmt.Errorf("daemon: create the hosted MCP client: %w", err)
+	}
 	return mcppkg.NewHostedService(&mcppkg.HostedConfig{
+		SchemaMaxBytes:    state.hostedSchemaMaxBytes,
+		ProxyClient:       proxy,
 		Enabled:           true,
 		ComponentRenderer: hostedComponentRenderer{state: state},
 		ActiveTurnID:      state.hostedComponentTurnID,
@@ -85,12 +100,32 @@ func (d *Daemon) buildHostedMCPService(state *bootState) (*mcppkg.HostedService,
 			}
 			return state.toolProjectionEpoch.Changes()
 		},
-		ProjectionFailed: func(ctx context.Context, sessionID string) {
-			if manager, ok := state.sessions.(*session.Manager); ok {
-				manager.ReportHostedToolsUnavailable(ctx, sessionID)
-			}
-		},
+		ProjectionFailed: state.reportHostedToolsUnavailable,
+		ToolsLost:        state.prepareHostedToolsLost,
 	})
+}
+
+func (state *bootState) reportHostedToolsUnavailable(ctx context.Context, sessionID string) {
+	if manager, ok := state.sessions.(*session.Manager); ok {
+		manager.ReportHostedToolsUnavailable(ctx, sessionID)
+	}
+}
+
+func (state *bootState) prepareHostedToolsLost(
+	ctx context.Context,
+	sessionID string,
+) (func(context.Context) error, error) {
+	if manager, ok := state.sessions.(*session.Manager); ok {
+		return manager.PrepareHostedToolsLost(ctx, sessionID)
+	}
+	return nil, nil
+}
+
+func (d *Daemon) newHostedProxyClient(state *bootState) (mcppkg.HostedProxyClient, error) {
+	if d.hostedProxyClient == nil || state.cfg.Daemon.Socket == "" {
+		return nil, nil
+	}
+	return d.hostedProxyClient(state.cfg.Daemon.Socket, state.cfg.Client.RequestTimeout)
 }
 
 func (l hostedMCPLauncherAdapter) Launch(
@@ -101,6 +136,7 @@ func (l hostedMCPLauncherAdapter) Launch(
 		return compozyconfig.MCPServer{}, mcppkg.ErrHostedDisabled
 	}
 	return l.service.Launch(ctx, mcppkg.HostedLaunchRequest{
+		Codex:       req.Codex,
 		EagerTools:  req.EagerTools,
 		Automation:  req.Automation,
 		SessionID:   req.SessionID,
@@ -139,15 +175,22 @@ func (l hostedMCPLauncherAdapter) ReleaseRun(sessionID, runID string, generation
 	}
 }
 
-func (l hostedMCPLauncherAdapter) CancelLaunch(sessionID string) {
+func (l hostedMCPLauncherAdapter) CancelLaunch(ctx context.Context, sessionID string) {
 	if l.service != nil {
-		l.service.CancelLaunch(sessionID)
+		l.service.CancelLaunch(ctx, sessionID)
 	}
 }
 
-func (l hostedMCPLauncherAdapter) ReleaseSession(sessionID string) {
+func (l hostedMCPLauncherAdapter) StopHostedWatches(ctx context.Context) error {
+	if l.service == nil {
+		return nil
+	}
+	return l.service.StopHostedWatches(ctx)
+}
+
+func (l hostedMCPLauncherAdapter) ReleaseSession(ctx context.Context, sessionID string) {
 	if l.service != nil {
-		l.service.ReleaseSession(sessionID)
+		l.service.ReleaseSession(ctx, sessionID)
 	}
 }
 
@@ -179,8 +222,8 @@ func (l hostedMCPLauncherAdapter) WaitForBindToolDigest(ctx context.Context, ses
 	return digest, err
 }
 
-func (l hostedMCPLauncherAdapter) BindStarted(sessionID string) bool {
-	return l.service.BindStarted(sessionID)
+func (l hostedMCPLauncherAdapter) DeferHostedToolsStartup(sessionID string) bool {
+	return l.service.DeferHostedToolsStartup(sessionID)
 }
 
 func (l hostedMCPLauncherAdapter) InitialToolDigest(sessionID string) (string, bool) {
@@ -203,4 +246,10 @@ func (l hostedMCPLauncherAdapter) BoundActivationCatalog(sessionID string) (tool
 
 func (l hostedMCPLauncherAdapter) ServedCatalogDigest(sessionID string) string {
 	return l.service.ServedCatalogDigest(sessionID)
+}
+
+func (l hostedMCPLauncherAdapter) StartHostedMCPHTTP(
+	ctx context.Context, sessionID string, server compozyconfig.MCPServer,
+) (*mcpbridge.Bridge, error) {
+	return l.service.StartHostedHTTP(ctx, sessionID, server)
 }

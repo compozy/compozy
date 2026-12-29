@@ -1,0 +1,18 @@
+[
+    { "name": "general", "body": "outfits/king" },
+    { "name": "maestro", "body": "rides/rocket" },
+    { "name": "merge-gate", "body": "outfits/astronaut" },
+    { "name": "release-watch", "body": "odd/teacup" },
+    { "name": "issue-triage", "body": "outfits/king" },
+    { "name": "docs-keeper", "body": "outfits/dino" },
+    { "name": "cleaner", "body": "rides/duck" },
+    { "name": "package-watch", "body": "rides/duck" },
+    { "name": "test-doctor", "body": "outfits/king" },
+    { "name": "cost-watch", "body": "odd/snail" },
+    { "name": "reviewer", "body": "outfits/bee" },
+    { "name": "orchestrator", "body": "outfits/ninja" },
+    { "name": "A", "body": "outfits/wizard" },
+    { "name": "revisão", "body": "outfits/hero" },
+    { "name": "文档", "body": "odd/box" },
+    { "name": "🦉 owl", "body": "outfits/king" }
+]

@@ -413,7 +413,7 @@ func TestManagerSpawnCreatesChildWithDurableLineageAndNarrowPermissions(t *testi
 		if info.Lineage.TTLExpiresAt == nil || !info.Lineage.TTLExpiresAt.Equal(wantTTL) {
 			t.Fatalf("child TTL = %#v, want %s", info.Lineage.TTLExpiresAt, wantTTL)
 		}
-		if got := info.Lineage.PermissionPolicy.Tools; len(got) != 1 || got[0] != testToolRead {
+		if got := info.Lineage.PermissionPolicy.Thaw().Tools; len(got) != 1 || got[0] != testToolRead {
 			t.Fatalf("child permission tools = %#v, want narrowed read", got)
 		}
 		meta := readMeta(t, child.MetaPath())
@@ -931,7 +931,7 @@ func TestManagerSpawnStoppedParentRules(t *testing.T) {
 					t.Fatalf("%s lineage = %#v, want auto_stop_on_parent=%t", source, lineage, tc.wantAutoStop)
 				}
 				if lineage.ParentSessionID != parent.ID || lineage.TTLExpiresAt == nil ||
-					!slices.Equal(lineage.PermissionPolicy.Tools, []string{testToolRead}) {
+					!slices.Equal(lineage.PermissionPolicy.Thaw().Tools, []string{testToolRead}) {
 					t.Fatalf("%s lineage lost parent, ttl, or narrowing: %#v", source, lineage)
 				}
 			}
@@ -1221,7 +1221,7 @@ func createSpawnParent(
 		Type:      SessionTypeUser,
 		Lineage: &store.SessionLineage{
 			SpawnBudget:      budget,
-			PermissionPolicy: policy,
+			PermissionPolicy: store.FreezePermissionPolicy(policy),
 		},
 	}))
 	if err != nil {
@@ -1799,6 +1799,98 @@ func TestSubagentSpawn(t *testing.T) {
 func TestManagerSpawnResolvesPermissionSelection(t *testing.T) {
 	t.Parallel()
 
+	for _, tc := range []struct {
+		name   string
+		linked bool
+		detach bool
+	}{
+		{name: "Should inherit live native tools from an initially unbound root"},
+		{name: "Should inherit live native tools from an initially unbound provenance session", linked: true},
+		{name: "Should inherit live native tools after the parent detaches", linked: true, detach: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			h := newHostedMCPHarness(t, WithToolUniverse([]toolspkg.ToolID{
+				toolspkg.ToolIDSkillView, toolspkg.ToolIDSessionSpawn, toolspkg.ToolIDTerminalExec,
+			}))
+			if tc.detach {
+				h = newReparentHarnessFrom(t, h).harness
+			}
+			opts := CreateOpts{AgentName: "coder", Workspace: h.workspaceID}
+			if tc.linked {
+				creator := createSession(t, h)
+				cleanupSessionStop(t, h, creator.ID)
+				opts.Lineage = &store.SessionLineage{ParentSessionID: creator.ID}
+			}
+			parent, err := h.manager.CreateAccepted(t.Context(), &CreateAcceptedOpts{Session: opts})
+			if err != nil {
+				t.Fatal(err)
+			}
+			cleanupSessionStop(t, h, parent.ID)
+			if parent.RuntimeStatus != RuntimeStatusUnbound {
+				t.Fatalf("initial runtime = %s", parent.RuntimeStatus)
+			}
+			events, err := h.manager.Prompt(t.Context(), parent.ID, "Delegate this task")
+			if err != nil {
+				t.Fatal(err)
+			}
+			collectEvents(t, events)
+			if tc.detach {
+				if _, err := h.manager.DetachSession(t.Context(), h.workspaceID, parent.ID); err != nil {
+					t.Fatal(err)
+				}
+			}
+			// The daemon projects the live root policy, including a denial absent from the stored budget.
+			want := []string{toolspkg.ToolIDSessionSpawn.String(), toolspkg.ToolIDSkillView.String()}
+			authority := h.manager.mcpAuthorityResolver()
+			h.manager.SetMCPAuthorityResolver(
+				lineageAuthorityFunc(func(ctx context.Context, id string) (store.SessionPermissionPolicy, error) {
+					policy, err := authority.EffectiveMCPAuthority(ctx, id)
+					if id == parent.ID {
+						policy.Tools = slices.Clone(want)
+					}
+					return policy, err
+				}),
+			)
+			child, err := h.manager.Spawn(t.Context(), &SpawnOpts{
+				ParentSessionID: parent.ID, AgentName: "coder", TTL: time.Hour, InheritPermissions: true,
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			cleanupSessionStop(t, h, child.ID)
+			got := readMeta(t, child.MetaPath()).Lineage.PermissionPolicy.Thaw()
+			if got.ToolsMode != store.PermissionInherit || !slices.Equal(got.Tools, want) {
+				t.Fatalf("inherited tools = %v (%s), want %v (inherit)", got.Tools, got.ToolsMode, want)
+			}
+		})
+	}
+
+	t.Run("Should keep an authored empty root list closed at creation and spawn", func(t *testing.T) {
+		t.Parallel()
+		h := newHostedMCPHarness(t, WithToolUniverse([]toolspkg.ToolID{toolspkg.ToolIDSkillView}))
+		parent := createSpawnParent(
+			t,
+			h,
+			store.SessionPermissionPolicy{ToolsMode: store.PermissionList},
+			store.SessionSpawnBudget{},
+		)
+		cleanupSessionStop(t, h, parent.ID)
+		child, err := h.manager.Spawn(t.Context(), &SpawnOpts{
+			ParentSessionID: parent.ID, AgentName: "coder", TTL: time.Hour, InheritPermissions: true,
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		cleanupSessionStop(t, h, child.ID)
+		for _, session := range []*Session{parent, child} {
+			got := session.Info().Lineage.PermissionPolicy.Thaw()
+			if got.ToolsMode != store.PermissionList || len(got.Tools) != 0 {
+				t.Fatalf("authored empty list changed for %s: %+v", session.ID, got)
+			}
+		}
+	})
+
 	const testToolWrite = "compozy__write"
 	parentPolicy := store.SessionPermissionPolicy{
 		ToolsMode:      store.PermissionInherit,
@@ -1809,6 +1901,7 @@ func TestManagerSpawnResolvesPermissionSelection(t *testing.T) {
 	}
 	ancestor := []string{"filesystem"}
 	inherited := store.SessionPermissionPolicy{
+		WorkspacePathsMode: store.PermissionInherit,
 		ToolsMode:          store.PermissionInherit,
 		MCPServersMode:     store.PermissionInherit,
 		AncestorMCPCeiling: &ancestor,
@@ -1844,6 +1937,7 @@ func TestManagerSpawnResolvesPermissionSelection(t *testing.T) {
 			name: "Should inherit scope intent but leave omitted skills empty without inheritance",
 			opts: SpawnOpts{},
 			want: store.SessionPermissionPolicy{
+				WorkspacePathsMode: store.PermissionInherit,
 				ToolsMode:          store.PermissionInherit,
 				MCPServersMode:     store.PermissionInherit,
 				AncestorMCPCeiling: &ancestor,
@@ -1862,6 +1956,7 @@ func TestManagerSpawnResolvesPermissionSelection(t *testing.T) {
 				PermissionNarrowing: &SubagentPermissionNarrowing{Tools: []string{testToolRead}, Skills: []string{}},
 			},
 			want: store.SessionPermissionPolicy{
+				WorkspacePathsMode: store.PermissionInherit,
 				ToolsMode:          store.PermissionList,
 				MCPServersMode:     store.PermissionInherit,
 				AncestorMCPCeiling: &ancestor,
@@ -1872,6 +1967,7 @@ func TestManagerSpawnResolvesPermissionSelection(t *testing.T) {
 			name: "Should select only parent-granted toolset members",
 			opts: SpawnOpts{Toolsets: []string{"compozy__files"}},
 			want: store.SessionPermissionPolicy{
+				WorkspacePathsMode: store.PermissionInherit,
 				ToolsMode:          store.PermissionList,
 				MCPServersMode:     store.PermissionInherit,
 				AncestorMCPCeiling: &ancestor,
@@ -1882,6 +1978,7 @@ func TestManagerSpawnResolvesPermissionSelection(t *testing.T) {
 			name: "Should let toolsets replace an inherited tool ceiling",
 			opts: SpawnOpts{InheritPermissions: true, Toolsets: []string{"compozy__files"}},
 			want: store.SessionPermissionPolicy{
+				WorkspacePathsMode: store.PermissionInherit,
 				ToolsMode:          store.PermissionList,
 				MCPServersMode:     store.PermissionInherit,
 				AncestorMCPCeiling: &ancestor,
@@ -1912,7 +2009,7 @@ func TestManagerSpawnResolvesPermissionSelection(t *testing.T) {
 				t.Fatalf("Spawn() error = %v", err)
 			}
 			cleanupSessionStop(t, h, child.ID)
-			got := child.Info().Lineage.PermissionPolicy
+			got := child.Info().Lineage.PermissionPolicy.Thaw()
 			if want := store.NormalizeSessionPermissionPolicy(tt.want); !reflect.DeepEqual(got, want) {
 				t.Fatalf("child permission policy = %#v, want %#v", got, want)
 			}
@@ -1970,7 +2067,7 @@ func TestManagerSpawnResolvesPermissionSelection(t *testing.T) {
 					t.Fatalf("default inheritance = %v", err)
 				}
 				cleanupSessionStop(t, h, child.ID)
-				stored := readMeta(t, child.MetaPath()).Lineage.PermissionPolicy
+				stored := readMeta(t, child.MetaPath()).Lineage.PermissionPolicy.Thaw()
 				if stored.ToolsMode != store.PermissionList || !slices.Equal(stored.Tools, []string{testToolRead}) {
 					t.Fatalf("persisted child ceiling = %+v", stored)
 				}
@@ -2024,8 +2121,9 @@ func TestManagerSpawnNamesTheRefusedPermission(t *testing.T) {
 			t.Parallel()
 
 			h := newHostedMCPHarness(t)
-			parent := createSpawnParent(t, h, store.SessionPermissionPolicy{Tools: []string{testToolRead}},
-				store.SessionSpawnBudget{MaxChildren: 2, MaxDepth: 1})
+			parent := createSpawnParent(t, h, store.SessionPermissionPolicy{
+				Tools: []string{testToolRead}, WorkspacePathsMode: store.PermissionList,
+			}, store.SessionSpawnBudget{MaxChildren: 2, MaxDepth: 1})
 			cleanupSessionStop(t, h, parent.ID)
 			opts := tt.opts
 			opts.ParentSessionID, opts.AgentName, opts.TTL = parent.ID, "coder", time.Minute

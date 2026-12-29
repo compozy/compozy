@@ -28,7 +28,7 @@ var ErrLinkedWorkForkUnsupported = errors.New("pull requests from another head r
 var ErrLinkedWorkInvalid = errors.New("linked work requires a branch and repository")
 
 type WorkLinkStore interface {
-	SessionWorkFamily(context.Context, []string) ([]store.SessionWorkMember, error)
+	SessionWorkFamily(ctx context.Context, ids []string, includeDescendants bool) ([]store.SessionWorkMember, error)
 	SessionWorkLinks(context.Context, []string) (map[string][]store.SessionWorkLink, error)
 	SaveSessionWorkLink(context.Context, store.SessionWorkLink, bool) error
 	UnlinkSessionWork(context.Context, store.SessionWorkLink) error

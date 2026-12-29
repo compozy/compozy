@@ -70,6 +70,17 @@ const withStatus = (status: SubagentStatus, id: string, created = 0) =>
     settled_at: ["queued", "running", "waiting"].includes(status) ? null : at(60),
   });
 
+it("Should keep an acknowledged question live without raising attention", () => {
+  const pending = subagent({ status: "waiting", attention_acknowledged: true });
+  expect(subagentDisplay(pending)).toMatchObject({
+    settled: false,
+    tone: "live",
+    word: "Still waiting for an answer",
+  });
+  expect(subagentCounts([pending])).toMatchObject({ live: 1, attention: 0 });
+  expect(subagentRosterGroups([pending]).live).toEqual([pending]);
+});
+
 describe("subagentCardLines (UT-W05)", () => {
   it("Should show live progress on line 2, whitespace collapsed", () => {
     expect(
@@ -215,6 +226,13 @@ describe("subagentDisplay", () => {
       true,
     ],
     ["failed", { status: "failed", settled_at: at(125) }, "failed", "Failed", false],
+    [
+      "failed, seen by the operator",
+      { status: "failed", settled_at: at(125), failure_seen: true },
+      "stopped",
+      "Failed",
+      true,
+    ],
     ["canceled", { status: "canceled", settled_at: at(125) }, "stopped", "Canceled", true],
     ["interrupted", { status: "interrupted", settled_at: at(125) }, "stopped", "Interrupted", true],
   ])("Should read %s as its glyph and word", (_name, overrides, glyph, word, isSettled) => {
@@ -362,6 +380,15 @@ describe("subagent group (UT-W07)", () => {
     const failed = [...mixed.slice(1), withStatus("failed", "d")];
     expect(subagentGroupSummary(failed).summary).toBe("1 working · 1 done · 1 failed");
     expect(subagentGroupSummary(failed).tone).toBe("failed");
+    // A seen failure keeps its count, but it stops asking for a look.
+    const seen = [
+      withStatus("completed", "e"),
+      { ...withStatus("failed", "f"), failure_seen: true },
+    ];
+    expect(subagentGroupSummary(seen)).toMatchObject({
+      summary: "1 done · 1 failed",
+      tone: "settled",
+    });
   });
 
   it.each([

@@ -53,6 +53,7 @@ type canonicalEventPayload struct {
 	Resource                 string                           `json:"resource,omitempty"`
 	Decision                 string                           `json:"decision,omitempty"`
 	ResolvedBy               string                           `json:"resolved_by,omitempty"`
+	Resolver                 *store.InteractionResolver       `json:"resolver,omitempty"`
 	Error                    string                           `json:"error,omitempty"`
 	Failure                  *store.SessionFailure            `json:"failure,omitempty"`
 	ProviderError            *acp.ProviderErrorDiagnostic     `json:"provider_error,omitzero"`

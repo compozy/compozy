@@ -37,3 +37,11 @@ Stable releases publish to `channel-stable` only, and `min-app-version` over
 `compatibility-channels` keeps the bridge app served. npm `latest` and Homebrew carry the stable
 release; CI cannot move the npm `beta` dist-tag (trusted publishing authorizes `publish` only).
 Re-walk beta.38 → bridge → v0.4.0 before publication.
+
+### Mac bridge publication
+
+1. Check the [two-release procedure](../../runbooks/desktop-release.md#move-the-mac-app-to-compozy-llc) before changing teams.
+2. Verify both stable Mac manifests have identical ZIP URLs and digests in the bridge commit.
+3. Verify the next publication preserves GitHub Latest, the beta feed and the old stable Mac manifest.
+4. Check the promoted generation against the new Mac feed, Linux and Windows when present.
+5. Confirm the old beta selector ignores the new tag. Check the [native update](APP-app-auto-update.md#mac-signing-transition) on both architectures.

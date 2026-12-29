@@ -33,6 +33,15 @@ func (o observabilityOverlay) Apply(dst *ObservabilityConfig) {
 		dst.AgentProbeTimeout = *o.AgentProbeTimeout
 	}
 	o.Transcripts.Apply(&dst.Transcripts)
+	if o.Pyroscope != nil {
+		o.Pyroscope.apply(&dst.Pyroscope)
+	}
+	if o.Slow != nil {
+		o.Slow.apply(&dst.Slow)
+	}
+	if o.Capture != nil {
+		o.Capture.apply(&dst.Capture)
+	}
 	if o.OTel != nil {
 		o.OTel.Apply(&dst.OTel)
 	}

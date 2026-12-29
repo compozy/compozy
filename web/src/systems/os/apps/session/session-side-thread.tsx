@@ -24,6 +24,7 @@ import {
   useSessionComposerAgentSwitch,
   useSessionPromptRuntimeContext,
 } from "@/systems/session";
+import { SessionSideFirstQuestion } from "./session-side-first-question";
 import { SessionThread } from "./session-thread-lazy";
 
 interface SessionSideThreadProps {
@@ -68,8 +69,20 @@ function SessionSideThreadContent({
     () => getSessionPromptRuntimeSnapshot(promptRuntime),
     shallowEqual
   );
+  const firstMessage = side.derivation?.first_message;
   return (
     <SessionThread
+      undeliveredMessage={
+        firstMessage ? (
+          <SessionSideFirstQuestion
+            canSend={!readOnly && controls.canPrompt}
+            message={firstMessage}
+            running={controls.isSessionRunning}
+            side={side}
+            workspaceId={workspaceId}
+          />
+        ) : null
+      }
       liveDataEnabled={liveEnabled}
       sessionId={side.id}
       workspaceId={workspaceId}

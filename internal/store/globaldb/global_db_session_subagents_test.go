@@ -2350,3 +2350,152 @@ func TestSubagentWorktreePersistence(t *testing.T) {
 		}
 	})
 }
+
+func TestSubagentFailureAttention(t *testing.T) {
+	t.Parallel()
+	t.Run("Should keep a seen delegation quiet through idle release and raise the next failure", func(t *testing.T) {
+		t.Parallel()
+		db, workspace, parent, at := subagentFixture(t)
+		ctx := t.Context()
+		const child, delegation = "child", "delegation"
+		registerSubagentSession(t, db, workspace, child, parent, store.SubagentSpawnRole, at)
+		updateChild := func(state, failure string) {
+			t.Helper()
+			if _, err := db.DB().
+				ExecContext(ctx, "UPDATE sessions SET state=?, failure_kind=? WHERE id=?", state, failure, child); err != nil {
+				t.Fatal(err)
+			}
+		}
+		updateChild("active", "")
+		if _, err := db.DB().
+			ExecContext(ctx, "UPDATE sessions SET runtime_status=? WHERE id=?", store.SessionRuntimeReady, child); err != nil {
+			t.Fatal(err)
+		}
+		reserveSubagent(t, db, workspace, parent, delegation, at)
+		if _, err := db.LinkChild(ctx, delegation, child, at); err != nil {
+			t.Fatal(err)
+		}
+		read := func() store.SessionAttention {
+			t.Helper()
+			value, err := db.GetSessionAttention(ctx, child)
+			if err != nil {
+				t.Fatal(err)
+			}
+			return value
+		}
+		assertAlert := func(want bool) {
+			t.Helper()
+			rows, err := db.VisibleSubagentSummaries(ctx, []string{parent})
+			summary := rows[parent]
+			if err != nil || summary.Failed != 1 || summary.Total != 1 || (summary.MostUrgent == "failed") != want {
+				t.Fatalf("summary = %+v, %v; want failed result with alert %t", summary, err, want)
+			}
+			row, err := db.GetSubagent(ctx, workspace, delegation)
+			if err != nil || row.Status != store.SubagentStatusFailed || row.DelegationFailureSeen == want ||
+				row.Result == nil || *row.Result != "partial answer" || row.Error == nil || *row.Error != "provider failed" {
+				t.Fatalf("delegation = %+v, %v; want original failed result with alert %t", row, err, want)
+			}
+		}
+		dismiss := func() {
+			t.Helper()
+			commit, err := db.DismissSessionAttention(ctx, child, read().Fence(), at)
+			if err != nil || commit.Outcome != "dismissed" || commit.After.DelegationFailureUnseen {
+				t.Fatalf("dismissal = %+v, %v", commit, err)
+			}
+			assertAlert(false)
+		}
+		beforeFailure := read()
+		if _, changed, err := db.FinalizeSubagent(ctx, store.SubagentFinalize{
+			ID: delegation, Status: store.SubagentStatusFailed, ChildActivity: store.SubagentChildActivityIdle,
+			Result: new("partial answer"), Error: new("provider failed"), SettledAt: at,
+		}); err != nil || !changed {
+			t.Fatalf("finalize = %t, %v", changed, err)
+		}
+		if _, err := db.DismissSessionAttention(
+			ctx,
+			child,
+			beforeFailure.Fence(),
+			at,
+		); !errors.Is(
+			err,
+			store.ErrSessionAttentionChanged,
+		) {
+			t.Fatalf("stale mark = %v, want attention changed", err)
+		}
+		assertAlert(true)
+		dismiss()
+		if _, err := db.DB().
+			ExecContext(ctx, "UPDATE sessions SET runtime_status=? WHERE id=?", store.SessionRuntimeUnbound, child); err != nil {
+			t.Fatal(err)
+		}
+		assertAlert(false)
+		updateChild("stopped", "")
+		if _, _, err := db.UpdateSubagentChildActivity(
+			ctx,
+			delegation,
+			store.SubagentChildActivityStopped,
+			at,
+		); err != nil {
+			t.Fatal(err)
+		}
+		assertAlert(false)
+
+		beforeCrash := read()
+		updateChild("stopped", string(store.FailureProcess))
+		assertAlert(true)
+		if got := read(); got.AttentionRevision <= beforeCrash.AttentionRevision || !got.DelegationFailureUnseen {
+			t.Fatalf("new crash attention = %+v, before %+v", got, beforeCrash)
+		}
+		dismiss()
+		updateChild("active", "")
+		assertAlert(false)
+		beforeTurn := read()
+		commit, err := db.RaiseDelegationFailure(ctx, child)
+		if err != nil || commit.After.AttentionRevision <= beforeTurn.AttentionRevision {
+			t.Fatalf("new failed turn attention = %+v, %v", commit, err)
+		}
+		assertAlert(true)
+	})
+
+	t.Run("Should preserve failure history without urgency after acknowledgement", func(t *testing.T) {
+		t.Parallel()
+		db, workspace, parent, at := subagentFixture(t)
+		ctx := t.Context()
+		registerSubagentSession(t, db, workspace, "failed-child", parent, store.SubagentSpawnRole, at)
+		reserveSubagent(t, db, workspace, parent, "failed", at)
+		if _, err := db.LinkChild(ctx, "failed", "failed-child", at); err != nil {
+			t.Fatal(err)
+		}
+		if _, _, err := db.FinalizeSubagent(
+			ctx,
+			store.SubagentFinalize{
+				ID:            "failed",
+				Status:        store.SubagentStatusFailed,
+				Error:         new("failure"),
+				ChildActivity: store.SubagentChildActivityStopped,
+				SettledAt:     at,
+			},
+		); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := db.DB().
+			ExecContext(ctx, "UPDATE sessions SET failure_kind='process_exit' WHERE id='failed-child'"); err != nil {
+			t.Fatal(err)
+		}
+		for _, want := range []string{"failed", ""} {
+			rows, err := db.VisibleSubagentSummaries(ctx, []string{parent})
+			if err != nil || rows[parent].Failed != 1 || rows[parent].MostUrgent != want {
+				t.Fatalf("summary %+v, %v", rows, err)
+			}
+			if want != "" {
+				a, err := db.GetSessionAttention(ctx, "failed-child")
+				if err != nil {
+					t.Fatal(err)
+				}
+				if _, err := db.DismissSessionAttention(ctx, "failed-child", a.Fence(), at); err != nil {
+					t.Fatal(err)
+				}
+			}
+		}
+	})
+}

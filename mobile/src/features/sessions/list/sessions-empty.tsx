@@ -8,7 +8,9 @@ import SearchX from "lucide-react-native/icons/search-x";
 import { View } from "react-native";
 
 import { Button, EmptyState, Skeleton } from "@/components/ui";
+import type { ComputerSnapshot } from "@/data/types";
 
+import { presentComputerStatus } from "../../computers/computer-status";
 import {
   facetChoice,
   filterCount,
@@ -20,6 +22,7 @@ import { SessionRowSkeleton } from "./session-row";
 
 export interface SessionsEmptyProps {
   state: SessionsListState;
+  blockedComputer?: ComputerSnapshot;
   filter: SessionListFilter;
   search: string;
   searching: boolean;
@@ -34,6 +37,7 @@ export interface SessionsEmptyProps {
 /** What the list shows without a row: loading, a failure, no match, or no session yet. */
 export function SessionsEmpty({
   state,
+  blockedComputer,
   filter,
   search,
   searching,
@@ -45,6 +49,15 @@ export function SessionsEmpty({
   onShowComputers,
 }: SessionsEmptyProps) {
   const locale = useLocale();
+  if (blockedComputer) {
+    return (
+      <ComputersEmpty
+        title={blockedComputer.computer.name}
+        description={presentComputerStatus(blockedComputer, now, locale).line}
+        onShowComputers={onShowComputers}
+      />
+    );
+  }
   if (state.status === "loading" || searching) {
     return (
       <SessionsSkeleton
@@ -74,17 +87,18 @@ export function SessionsEmpty({
       />
     );
   }
+  // Automation runs only add sessions.
+  const count = filterCount(filter) - Number(filter.automation);
   if (!state.computers.some(entry => entry.live)) {
     return (
-      <ComputersEmpty
-        title={m.mobile_list_no_computer_online({}, { locale })}
-        description={m.mobile_list_sessions_show_when({}, { locale })}
+      <OfflineSessions
+        computers={filteredComputers(state.computers, filter)}
+        filtered={count > 0}
+        onClearFilter={onClearFilter}
         onShowComputers={onShowComputers}
       />
     );
   }
-  // The automation runs only add sessions, so an empty list with them is still an empty list.
-  const count = filterCount(filter) - Number(filter.automation);
   const onlyComputer = count === 1 && facetChoice(filter, "computer").values.length > 0;
   if (search.trim() !== "" || (count > 0 && !onlyComputer)) {
     return <NoMatch filtered={count > 0} onClearFilter={onClearFilter} />;
@@ -92,6 +106,29 @@ export function SessionsEmpty({
   const stale = onlyComputer ? staleComputer(state.computers, filter, now, locale) : null;
   if (stale) return <ComputersEmpty {...stale} onShowComputers={onShowComputers} />;
   return <NoSessionYet onlyComputer={onlyComputer} onNewSession={onNewSession} />;
+}
+
+/** Only cached rows on the selected computers can explain a filter mismatch while offline. */
+function OfflineSessions({
+  computers,
+  filtered,
+  onClearFilter,
+  onShowComputers,
+}: Pick<SessionsEmptyProps, "onClearFilter" | "onShowComputers"> & {
+  computers: readonly ComputerSessions[];
+  filtered: boolean;
+}) {
+  const locale = useLocale();
+  if (filtered && computers.some(entry => entry.sessions.length > 0)) {
+    return <NoMatch filtered onClearFilter={onClearFilter} />;
+  }
+  return (
+    <ComputersEmpty
+      title={m.mobile_list_no_computer_online({}, { locale })}
+      description={m.mobile_list_sessions_show_when({}, { locale })}
+      onShowComputers={onShowComputers}
+    />
+  );
 }
 
 /** The one chosen computer, when it does not answer now. */

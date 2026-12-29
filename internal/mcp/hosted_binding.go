@@ -83,6 +83,7 @@ func (s *HostedService) Bind(
 	if !delivered {
 		return HostedBindResponse{}, ErrHostedBindNotFound
 	}
+	projection = cloneHostedProjectionResponse(s.listedProjectionForBind(record, projection))
 	return HostedBindResponse{
 		Catalog: projection.Catalog,
 		BindID:  record.bindID,
@@ -149,6 +150,9 @@ func (s *HostedService) logBindOutcome(
 }
 
 func hostedBindFailureReason(err error) string {
+	if refusal, ok := errors.AsType[hostedRefusal](err); ok {
+		return string(refusal)
+	}
 	switch {
 	case errors.Is(err, context.Canceled), errors.Is(err, context.DeadlineExceeded):
 		return "request_canceled"
@@ -186,7 +190,8 @@ func (s *HostedService) Projection(
 	if err != nil {
 		return HostedProjectionResponse{}, err
 	}
-	return s.projection(ctx, record)
+	response, err := s.projectionReadOnly(ctx, record)
+	return cloneHostedProjectionResponse(s.listedProjectionForBind(record, response)), err
 }
 
 // ProjectionReadOnly returns the shared immutable projection snapshot without cloning it.
@@ -200,7 +205,40 @@ func (s *HostedService) ProjectionReadOnly(
 	if err != nil {
 		return HostedProjectionResponse{}, err
 	}
-	return s.projectionReadOnly(ctx, record)
+	response, err := s.projectionReadOnly(ctx, record)
+	return s.listedProjectionForBind(record, response), err
+}
+
+// RefreshProjectionReadOnly evaluates this bind without the stream refresh interval.
+func (s *HostedService) RefreshProjectionReadOnly(
+	ctx context.Context, bindID string, peer PeerInfo, installed string,
+) (HostedProjectionResponse, error) {
+	record, err := s.recordForBind(ctx, bindID, peer)
+	if err != nil {
+		return HostedProjectionResponse{}, err
+	}
+	registry := s.currentRegistry()
+	if registry == nil {
+		return HostedProjectionResponse{}, ErrHostedRegistryRequired
+	}
+	if runtime, ok := registry.(*tools.RuntimeRegistry); ok {
+		ctx, _ = runtime.HostedProjectionContext(runtime.FreshReadContext(ctx))
+	}
+	response, err := catalogProjectionWithRedactionCheck(ctx, registry, record, buildHostedProjection)
+	if err != nil {
+		return HostedProjectionResponse{}, err
+	}
+	response = s.listedProjectionForBind(record, response)
+	s.mu.Lock()
+	owned := s.ownsBindRecord(record)
+	s.mu.Unlock()
+	if !owned {
+		return HostedProjectionResponse{}, ErrHostedBindNotFound
+	}
+	if installed != "" && response.Digest == installed {
+		return HostedProjectionResponse{Digest: installed}, nil
+	}
+	return response, nil
 }
 
 // Call routes a hosted MCP tool call through the registry dispatch pipeline inside an mcp.hosted.call span.
@@ -219,7 +257,8 @@ func (s *HostedService) Call(
 		}
 		req.ToolName, req.Input, req.routedBy = call.ToolID.String(), call.Input, call.RoutedBy
 	}
-	if recordErr == nil && s.awaitResume != nil && tools.IsTerminalTool(tools.ToolID(strings.TrimSpace(req.ToolName))) {
+	if recordErr == nil && s.awaitResume != nil &&
+		tools.RequiresPromptRun(tools.ToolID(strings.TrimSpace(req.ToolName))) {
 		record, recordErr = s.terminalRun(ctx, record, peer)
 	}
 	ctx, span, outcome := startHostedCallSpan(ctx, record, strings.TrimSpace(req.ToolName))
@@ -269,7 +308,13 @@ func (s *HostedService) callRecord(
 	if err := toolID.Validate(); err != nil {
 		return HostedCallResponse{}, err
 	}
-	if tools.IsTerminalTool(toolID) && (strings.TrimSpace(record.runID) == "" || record.generation <= 0) {
+	requiresRun := tools.RequiresPromptRun(toolID)
+	if record.codex {
+		if err := s.validateProxyCall(record, requiresRun); err != nil {
+			return HostedCallResponse{}, err
+		}
+	}
+	if requiresRun && (strings.TrimSpace(record.runID) == "" || record.generation <= 0) {
 		return HostedCallResponse{}, ErrHostedRunRequired
 	}
 	input := cloneRaw(req.Input)
@@ -350,7 +395,11 @@ func (s *HostedService) BindRun(ctx context.Context, sessionID, runID string, ge
 	launch.runID = runID
 	launch.generation = generation
 	launch.runTrace.bind(trace.SpanContextFromContext(ctx))
-	if bind := s.binds[launch.bindID]; bind != nil {
+	for _, id := range launch.bindIDs {
+		bind := s.binds[id]
+		if bind == nil {
+			continue
+		}
 		started := bind.runID != runID
 		bind.runID = runID
 		bind.generation = generation
@@ -376,7 +425,11 @@ func (s *HostedService) ReleaseRun(sessionID, runID string, generation int64) {
 		launch.runID = ""
 		launch.generation = 0
 		launch.runTrace.release()
-		if bind := s.binds[launch.bindID]; bind != nil && bind.runID == runID && bind.generation == generation {
+		for _, id := range launch.bindIDs {
+			bind := s.binds[id]
+			if bind == nil || bind.runID != runID || bind.generation != generation {
+				continue
+			}
 			bind.lastRunID = runID
 			bind.runID = ""
 			bind.generation = 0
@@ -385,9 +438,7 @@ func (s *HostedService) ReleaseRun(sessionID, runID string, generation int64) {
 	}
 }
 
-// ReleaseBind removes one active bind record. Releasing the launch's current
-// bind also clears its established state and re-arms the nonce for one
-// replacement proxy within bindNonceTTL.
+// ReleaseBind removes only this proxy. Another confirmed proxy can keep the launch ready.
 func (s *HostedService) ReleaseBind(bindID string) {
 	if s == nil {
 		return
@@ -396,28 +447,17 @@ func (s *HostedService) ReleaseBind(bindID string) {
 	if bindID == "" {
 		return
 	}
-	s.mu.Lock()
-	record := s.removeBindLocked(bindID)
-	if record != nil {
-		if launch := s.launches[record.sessionID]; launch != nil && launch.bindID == bindID {
-			// Providers may replace their stdio proxy while retaining the same ACP session.
-			launch.established = false
-			launch.readyBindID = ""
-			launch.readiness.notify(nil)
-			launch.bindID = ""
-			launch.expiresAt = s.now().UTC().Add(s.bindNonceTTL)
-		}
-	}
-	s.mu.Unlock()
-	s.releaseProjectionCaches([]string{bindID})
+	s.releaseProxy(bindID, nil)
 }
 
-// ReleaseBindForPeer removes a bind only after validating the requesting peer still owns it.
+// ReleaseBindForPeer checks ownership under the same lock that removes the bind.
 func (s *HostedService) ReleaseBindForPeer(ctx context.Context, bindID string, peer PeerInfo) error {
 	record, err := s.recordForBind(ctx, bindID, peer)
 	if err != nil {
 		return err
 	}
-	s.ReleaseBind(record.bindID)
+	if !s.releaseProxy(record.bindID, &peer) {
+		return ErrHostedBindNotFound
+	}
 	return nil
 }

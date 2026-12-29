@@ -16,7 +16,7 @@ import {
 } from "./session-message-frame";
 import {
   canOpenSessionParty,
-  sessionPartyMark,
+  sessionPartyFace,
   sessionPartyPhrase,
   type SessionMessageOpen,
   type SessionMessageParty,
@@ -98,8 +98,7 @@ export function SessionReplyCard({
       data-outcome={outcome}
       avatar={
         <SubagentAvatar
-          agent={target.agentName}
-          provider={sessionPartyMark(target)}
+          {...sessionPartyFace(target)}
           status={OUTCOME_DOT[outcome]}
           surface="rail"
         />

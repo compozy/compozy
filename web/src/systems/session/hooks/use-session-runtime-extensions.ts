@@ -13,6 +13,7 @@ import { useCurrentComputerId } from "@/hooks/use-current-computer-id";
 import { isRemoteComputerId } from "@/lib/computer-scope";
 import { useProfileReadScopeParams } from "@/systems/profiles";
 import { sessionDetailOptions, sessionScopedDetailOptions } from "../lib/query-options";
+import { sessionQueryEntry } from "../lib/session-query-policy";
 import { permissionOccurrenceKey } from "../lib/session-pending-interactions";
 import { isSessionRunning } from "../lib/session-running";
 import { sessionRowKeyFor } from "../lib/session-row-ref";
@@ -140,9 +141,10 @@ function useRuntimeSessionDetail({
     computerId,
     enabled: false,
   });
-  const scopedEntry = queryClient
-    .getQueryCache()
-    .find({ queryKey: scopedOptions.queryKey, exact: true });
+  const scopedEntry =
+    controlPolling && !liveTailSuppressed && providedSession !== undefined
+      ? sessionQueryEntry(queryClient, scopedOptions.queryKey)
+      : undefined;
   const plan = resolveRuntimeSessionDetailPlan({
     controlPolling,
     hasProvidedSession: providedSession !== undefined,

@@ -44,6 +44,13 @@ const sessionMovedCode = "session_moved"
 
 const moveAdmissionPrefix = "\x00session-move\x00"
 
+func promptMoveOperation(caller PromptCaller) moveOperation {
+	if humanPromptCaller(caller) && !caller.AppIngress {
+		return moveHumanPrompt
+	}
+	return moveWrite
+}
+
 func (m *Manager) moveReader() store.SessionMoveReader {
 	if m == nil {
 		return nil

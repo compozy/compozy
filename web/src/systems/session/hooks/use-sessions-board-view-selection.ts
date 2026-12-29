@@ -46,29 +46,26 @@ function toggleBoardRange(
 }
 
 /**
- * One card's place in the board selection. The card reads only booleans about
- * itself, so a toggle re-renders the cards it changes and nothing else; `null`
- * on a board without a selection.
+ * A card subscribes only to its own selection state. Only selected cards
+ * switch menus when the selection changes between one and multiple cards.
  */
 export function useSessionBoardCardSelection(sessionId: string) {
   const store = use(SessionsBoardSelectionStoreContext);
   const rows = use(SessionsBoardRowsStoreContext);
   const source = store ?? DETACHED_SELECTION;
-  const selected = useSelector(source, snapshot =>
-    snapshot.context.selectedIds.includes(sessionId)
-  );
-  const mode = useSelector(source, snapshot => snapshot.context.selectedIds.length > 0);
-  // Only a card inside a selection of two or more trades its menu for the selection's.
-  const inMultiSelection = useSelector(
-    source,
-    snapshot =>
-      snapshot.context.selectedIds.length > 1 && snapshot.context.selectedIds.includes(sessionId)
-  );
+  const state = useSelector(source, snapshot => {
+    const { selectedIds } = snapshot.context;
+    if (selectedIds.length === 0) return "idle";
+    if (!selectedIds.includes(sessionId)) return "unselected";
+    return selectedIds.length === 1 ? "selected" : "multi";
+  });
   if (!store) return null;
+  const selected = state === "selected" || state === "multi";
+  const mode = state !== "idle";
   return {
     selected,
     mode,
-    inMultiSelection,
+    inMultiSelection: state === "multi",
     /** Applies a selection gesture; `false` when the click opens the session instead. */
     activate: (event: MouseEvent<HTMLElement>): boolean => {
       const gesture = sessionSelectionGesture(event, mode);

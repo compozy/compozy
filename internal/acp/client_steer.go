@@ -2,6 +2,7 @@ package acp
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"strings"
@@ -54,11 +55,12 @@ func (d *Driver) Steer(
 	if active.finishing.Load() || proc.currentPrompt() != active || active.turnID != turnID {
 		return SteerResult{Attempt: SteerAttemptUnsupported}, ErrSteerTurnMismatch
 	}
-	capability := proc.CapsSnapshot().SteerCapability
+	caps := proc.promptCaps()
+	capability := caps.SteerCapability
 	if capability != config.SteerCapabilityExtension && capability != config.SteerCapabilityConcurrentPrompt {
 		return SteerResult{Attempt: SteerAttemptUnsupported}, nil
 	}
-	blocks, err := attachmentContentBlocks(attachments, proc.CapsSnapshot())
+	blocks, err := attachmentContentBlocks(attachments, caps)
 	if err != nil {
 		return SteerResult{Attempt: SteerAttemptUnsupported}, err
 	}
@@ -74,7 +76,7 @@ func (d *Driver) Steer(
 	}
 
 	// Keep idle fallback host-owned so a provider cannot create an untracked detached turn.
-	request.Meta = map[string]any{"steering": map[string]any{"idleBehavior": "promptRequired"}}
+	request.Meta = acpsdk.Meta{"steering": json.RawMessage(`{"idleBehavior":"promptRequired"}`)}
 	response, err := proc.sendControlRequest[wireSteerResponse](ctx, steerExtensionMethod, request)
 	if err != nil {
 		return SteerResult{Attempt: SteerAttemptUnsupported}, fmt.Errorf("acp: steer extension: %w", err)

@@ -67,12 +67,13 @@ type scenarioManifest struct {
 	HostedURL          string           `json:"hosted_url,omitempty"`
 	StripeURL          string           `json:"stripe_url,omitempty"`
 	// Session move fixtures: the source session's managed worktree and its project on the target.
-	SourceComputer    string `json:"source_computer,omitempty"`
-	SourceWorktree    string `json:"source_worktree,omitempty"`
-	TargetProject     string `json:"target_project,omitempty"`
-	RemoteProject     string `json:"remote_project,omitempty"`
-	RemoteSessionID   string `json:"remote_session_id,omitempty"`
-	RemoteWorkspaceID string `json:"remote_workspace_id,omitempty"`
+	SourceComputer     string `json:"source_computer,omitempty"`
+	SourceWorktree     string `json:"source_worktree,omitempty"`
+	TargetProject      string `json:"target_project,omitempty"`
+	RemoteProject      string `json:"remote_project,omitempty"`
+	RemoteSessionID    string `json:"remote_session_id,omitempty"`
+	RemoteSessionTitle string `json:"remote_session_title,omitempty"`
+	RemoteWorkspaceID  string `json:"remote_workspace_id,omitempty"`
 	// BarrierDir holds the session move fixture barriers: the E2E test creates their files.
 	BarrierDir string `json:"barrier_dir,omitempty"`
 }
@@ -91,7 +92,7 @@ func prepareScenario(f *fixture, repo, name string) scenarioManifest {
 	if name != sshAdd && name != accountAdd && name != revokeDevice && name != remoteSession &&
 		name != browserPurchase && name != hostedPurchase && name != hostedBrowser && name != freeUpgrade &&
 		name != signInFirstRun && name != signInSignOut && name != remoteLinkSignedOut && name != accountDeletePro && name != gatewayUpgrade &&
-		name != sessionMove && name != remoteDemo {
+		name != sessionMove && name != remoteDemo && name != agentReach {
 		f.Fatalf("unknown remotetest scenario %q", name)
 	}
 	const pgEnv = "COMPOZY_CLOUD_TEST_POSTGRES"
@@ -140,6 +141,9 @@ func prepareScenario(f *fixture, repo, name string) scenarioManifest {
 	}
 	if name == sessionMove {
 		return prepareSessionMove(f, db)
+	}
+	if name == agentReach {
+		return prepareAgentReach(f, db)
 	}
 	cloudURL := startCloud(f, db, listenHost, nil).Server.URL
 	controller := prepareDaemon(f, false)

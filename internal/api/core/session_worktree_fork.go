@@ -93,7 +93,7 @@ func (h *BaseHandlers) ForkSessionToWorktree(c *gin.Context) {
 		h.respondError(c, status, err)
 		return
 	}
-	payload, err := h.sessionPayloadWithOptionalHealth(c.Request.Context(), created, false)
+	payload, err := h.sessionPayloadForCaller(c, created, false)
 	if err != nil {
 		h.respondError(c, StatusForSessionError(err), err)
 		return

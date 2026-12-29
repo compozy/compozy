@@ -24,10 +24,10 @@ func (g *SessionRepo) SessionMessageWindow(
 		return store.SessionMessageWindow{}, err
 	}
 	row, err := g.readQueries.SessionMessageRateWindow(ctx, sqlcgen.SessionMessageRateWindowParams{
-		WorkspaceID:     targetWorkspaceID,
-		SessionID:       targetSessionID,
-		Since:           store.FormatTimestamp(since),
-		SenderSessionID: senderSessionID,
+		WorkspaceID: targetWorkspaceID,
+		SessionID:   targetSessionID,
+		Since:       store.FormatTimestamp(since),
+		SenderKey:   senderSessionID,
 	})
 	if err != nil {
 		return store.SessionMessageWindow{}, fmt.Errorf("store: count session messages: %w", err)
@@ -65,4 +65,23 @@ func (g *SessionRepo) LookupSessionPromptAdmissionByMessageID(
 	}
 	admission, err := sessionPromptAdmissionFromGenerated(&row)
 	return admission, err == nil, err
+}
+
+// DeliveredSessionMessageOrigin reads the author of a direct prompt or a sent queue entry.
+func (g *SessionRepo) DeliveredSessionMessageOrigin(
+	ctx context.Context, workspaceID, sessionID, messageID, senderKey string,
+) ([]byte, error) {
+	if err := g.checkReady(ctx, "read delivered message origin"); err != nil {
+		return nil, err
+	}
+	raw, err := g.readQueries.DeliveredSessionMessageOrigin(ctx, sqlcgen.DeliveredSessionMessageOriginParams{
+		WorkspaceID: workspaceID, SessionID: sessionID, MessageID: messageID, SenderKey: senderKey,
+	})
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, fmt.Errorf("store: read delivered message origin: %w", err)
+	}
+	return []byte(raw.String), nil
 }

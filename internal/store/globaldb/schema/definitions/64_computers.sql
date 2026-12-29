@@ -8,7 +8,9 @@ CREATE TABLE computers (
     tls_root_sha256 TEXT NOT NULL,
     weight INTEGER NOT NULL DEFAULT 50 CHECK (weight IN (0, 25, 50, 100)),
     added_at TEXT NOT NULL,
-    last_connected_at TEXT
+    last_connected_at TEXT,
+    device_kind TEXT NOT NULL DEFAULT '',
+    model TEXT NOT NULL DEFAULT ''
 );
 
 CREATE INDEX computers_account_id ON computers (account_id, id);

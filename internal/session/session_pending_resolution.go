@@ -2,12 +2,12 @@ package session
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"strings"
 
 	"github.com/compozy/compozy/internal/acp"
+	"github.com/compozy/compozy/internal/remoteproto"
 	"github.com/compozy/compozy/internal/session/inputqueue"
 	"github.com/compozy/compozy/internal/store"
 	toolspkg "github.com/compozy/compozy/internal/tools"
@@ -148,7 +148,7 @@ func (m *Manager) bindApprovalActor(ctx context.Context, req acp.ApproveRequest)
 	if err := req.Validate(); err != nil {
 		return acp.ApproveRequest{}, err
 	}
-	req.ResolvedBy = resolvedByFromContext(ctx, req.ResolvedBy)
+	req.ResolvedBy, req.Resolver = resolvedByFromContext(ctx, req.ResolvedBy), m.interactionResolver(ctx)
 	decision, err := AlwaysOnApprovalDecision(ctx, actingSessionID(ctx), req.Decision, m.Status)
 	if err != nil {
 		return acp.ApproveRequest{}, err
@@ -212,6 +212,14 @@ func (m *Manager) ResolveOrphanedClarification(
 ) (toolspkg.ClarifyAnswerResult, error) {
 	if ctx == nil {
 		return toolspkg.ClarifyAnswerResult{}, errors.New("session: clarification context is required")
+	}
+	if scope.RemoteCaller != nil {
+		ctx = WithToolActor(ctx, scope)
+	}
+	if caller := ActingRemoteCaller(ctx); caller != nil {
+		if err := authorizeRemoteApproval(caller, actingSessionID(ctx)); err != nil {
+			return toolspkg.ClarifyAnswerResult{}, err
+		}
 	}
 	sessionID := strings.TrimSpace(scope.SessionID)
 	target := strings.TrimSpace(requestID)
@@ -324,6 +332,7 @@ func (m *Manager) resolveOrphanedInteraction(
 		Status:        store.PendingInteractionStatusResolved,
 		Resolution:    resolution,
 		ResolvedBy:    resolvedBy,
+		Resolver:      m.interactionResolver(ctx),
 		At:            m.now().UTC(),
 		AnswerIndices: answerIndices,
 		AnswerText:    answerText,
@@ -416,28 +425,14 @@ func (m *Manager) prepareInteractionContinuation(
 	if err != nil {
 		return nil, err
 	}
+	if key := remoteSenderKey(ctx); key != "" {
+		insert.OriginSenderKey = key
+		insert.MessageID = remoteproto.RemoteID(key, insert.ID)
+	}
 	if insert.Origin, err = m.interactionAnswerOrigin(ctx); err != nil {
 		return nil, err
 	}
 	return new(insert), nil
-}
-
-// interactionAnswerOrigin attributes an agent's answer to that agent, so its continuation is queued as
-// agent input: held while the lineage is paused, counted rather than resetting the brake, and never human
-// provenance for a child it spawns. Only an operator answer, with no acting session, stays human input.
-func (m *Manager) interactionAnswerOrigin(ctx context.Context) (json.RawMessage, error) {
-	actorID := actingSessionID(ctx)
-	if actorID == "" {
-		return nil, nil
-	}
-	actor, err := m.Status(ctx, actorID)
-	if err != nil {
-		return nil, err
-	}
-	return encodePromptOrigin(&acp.PromptOriginMeta{
-		Kind: acp.PromptOriginKindSession, SessionID: actor.ID, WorkspaceID: actor.WorkspaceID,
-		AgentName: actor.AgentName, Hop: 1,
-	})
 }
 
 func (m *Manager) interactionForResolution(

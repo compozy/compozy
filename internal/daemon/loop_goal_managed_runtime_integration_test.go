@@ -1009,7 +1009,7 @@ func TestLoopGoalManagedRuntimeIntegration(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if info.Lineage == nil || !slices.Equal(info.Lineage.PermissionPolicy.Tools, wantTools) {
+		if info.Lineage == nil || !slices.Equal(info.Lineage.PermissionPolicy.Thaw().Tools, wantTools) {
 			t.Fatalf("session lineage = %#v, want narrowed tools %v", info.Lineage, wantTools)
 		}
 		request.AllowedTools = wantTools
@@ -2473,7 +2473,7 @@ func testLoopBindingFromAlwaysOnOrigin(t *testing.T, descendant bool) {
 	}
 	if info.Lineage == nil || info.Lineage.Kind != store.LineageKindProvenance ||
 		info.Lineage.ParentSessionID != parent.ID || info.Lineage.RootSessionID != main.ID ||
-		!slices.Equal(info.Lineage.PermissionPolicy.Tools, []string{allowedTool}) {
+		!slices.Equal(info.Lineage.PermissionPolicy.Thaw().Tools, []string{allowedTool}) {
 		t.Fatalf(
 			"bound lineage = %#v, want parent %q, root %q and tools [%s]",
 			info.Lineage,

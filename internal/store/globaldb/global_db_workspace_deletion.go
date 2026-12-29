@@ -21,7 +21,7 @@ func (g *WorkspaceRepo) StageWorkspaceDeletion(ctx context.Context, id string) e
 	if workspaceID == "" {
 		return errors.New("store: workspace id is required")
 	}
-	return store.ExecuteWrite(ctx, g.db, func(ctx context.Context, tx *store.WriteTx) error {
+	return g.withImmediateTransaction(ctx, "stage workspace deletion", func(tx globalSQLExecutor) error {
 		queries := sqlcgen.New(tx)
 		affected, err := queries.InsertWorkspaceDeletionIntent(ctx, sqlcgen.InsertWorkspaceDeletionIntentParams{
 			RequestedAt: store.FormatTimestamp(g.now()), WorkspaceID: workspaceID,
@@ -32,7 +32,7 @@ func (g *WorkspaceRepo) StageWorkspaceDeletion(ctx context.Context, id string) e
 		if affected == 0 {
 			return fmt.Errorf("store: workspace %q: %w", workspaceID, compozyworkspace.ErrWorkspaceNotFound)
 		}
-		return deleteWorkspaceTx(ctx, queries, workspaceID, store.FormatTimestamp(g.now()))
+		return deleteWorkspaceTx(ctx, tx, workspaceID, store.FormatTimestamp(g.now()))
 	})
 }
 
@@ -107,7 +107,8 @@ func (g *WorkspaceRepo) CompleteWorkspaceDeletion(ctx context.Context, id string
 	return nil
 }
 
-func deleteWorkspaceTx(ctx context.Context, queries *sqlcgen.Queries, workspaceID, archivedAt string) error {
+func deleteWorkspaceTx(ctx context.Context, exec globalSQLExecutor, workspaceID, archivedAt string) error {
+	queries := sqlcgen.New(exec)
 	if err := ensureWorkspaceDeletionAllowed(ctx, queries, workspaceID); err != nil {
 		return err
 	}
@@ -124,6 +125,13 @@ func deleteWorkspaceTx(ctx context.Context, queries *sqlcgen.Queries, workspaceI
 	}
 	if err := queries.DeleteFinishedToolProcessesByWorkspace(ctx, workspaceID); err != nil {
 		return fmt.Errorf("store: delete process records for workspace %q: %w", workspaceID, err)
+	}
+	ids, err := queries.PendingWorkspaceCredentialSessions(ctx, workspaceID)
+	if err != nil {
+		return err
+	}
+	if err := captureSessionCredentials(ctx, exec, ids...); err != nil {
+		return err
 	}
 	if err := queries.DeleteSessionsByWorkspace(ctx, workspaceID); err != nil {
 		return fmt.Errorf("store: delete stopped sessions for workspace %q: %w", workspaceID, err)

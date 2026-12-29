@@ -15,19 +15,20 @@ export interface SessionSubagentCounts {
 /**
  * The parent row's `subagent_summary` as chip counts; `null` when it has none.
  *
- * `most_urgent` is deliberately not read: the daemon derives it from these
- * same counts in the same row with the chip's precedence (attention > failed >
- * running), so it adds nothing; the chip still needs the parent's own turn to
- * turn `running` into `delegated`, and the stream-fed roster yields counts
- * (`subagentCounts`) but no `most_urgent`, so counts stay the one chip input.
+ * `failed` counts only failures that still ask for a look. The daemon keeps the
+ * full count in the row but leaves a seen failure out of `most_urgent`. The chip
+ * needs the parent's own turn to turn `running` into `delegated`, and the
+ * stream-fed roster yields counts (`subagentCounts`) but no `most_urgent`, so
+ * counts stay the one chip input.
  */
 export function sessionSubagentCounts(session: SessionPayload): SessionSubagentCounts | null {
   const summary = session.subagent_summary;
   if (!summary || summary.total <= 0) return null;
+  const urgent = summary.most_urgent === "failed" || summary.most_urgent === "attention";
   return {
     live: summary.live,
     total: summary.total,
-    failed: summary.failed,
+    failed: urgent ? summary.failed : 0,
     attention: summary.attention,
   };
 }

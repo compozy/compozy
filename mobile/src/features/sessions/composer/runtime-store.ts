@@ -122,13 +122,14 @@ export class RuntimeStore {
     }
   }
 
-  /** Why nothing changed. The user's draft stays, except after a change on the computer. */
+  /** Keep the user's draft unless the computer reports a different revision. */
   private async refusal(cause: unknown): Promise<RuntimeError | null> {
     if (isSuspended(cause)) return null;
     const error = toComputerApiError(cause);
+    // A save can change the active session before persistence or the response fails.
+    const uncertain = error.status === 0 || error.status >= 500;
+    if ((uncertain || error.status === 409) && (await this.readRevision())) return "conflict";
     if (error.status === 0) return "unreachable";
-    // A stale revision has no code of its own, so only a new read tells it from another refusal.
-    if (error.status === 409 && (await this.readRevision())) return "conflict";
     return error.code === WIDENS_PERMISSIONS ? "widens_permissions" : error;
   }
 

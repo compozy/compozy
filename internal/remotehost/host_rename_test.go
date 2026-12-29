@@ -8,11 +8,13 @@ import (
 	"net/url"
 	"path/filepath"
 	"sync"
+	"sync/atomic"
 	"testing"
 
 	"github.com/compozy/compozy/internal/account"
 	"github.com/compozy/compozy/internal/cloudclient"
 	"github.com/compozy/compozy/internal/config"
+	"github.com/compozy/compozy/internal/hostmodel"
 	"github.com/compozy/compozy/internal/remotehost"
 	"github.com/compozy/compozy/internal/remoteproto"
 	"github.com/compozy/compozy/internal/store/globaldb"
@@ -55,7 +57,13 @@ func TestRemoteHostRename(t *testing.T) {
 		db, identity, cloud := openRenameFixture(t, home)
 		cfg := config.DefaultRemoteConfig()
 		cfg.Listener = "127.0.0.1:0"
-		host, err := remotehost.NewHost(t.Context(), db, cloud, identity, cfg, remotehost.HostOptions{})
+		var reads atomic.Int32
+		host, err := remotehost.NewHost(t.Context(), db, cloud, identity, cfg, remotehost.HostOptions{
+			ReadModel: func(context.Context) hostmodel.Model {
+				reads.Add(1)
+				return hostmodel.Model{DeviceKind: "mac-studio", Name: "Mac Studio"}
+			},
+		})
 		remoteOK(t, err)
 		t.Cleanup(host.Close)
 		hostname := host.Status().Name
@@ -86,6 +94,14 @@ func TestRemoteHostRename(t *testing.T) {
 		)
 		remoteOK(t, err)
 		remoteEqual(t, "Studio Cloud", descriptor.Name)
+		remoteEqual(t, "mac-studio", descriptor.DeviceKind)
+		remoteEqual(t, "Mac Studio", descriptor.Model)
+		local := host.LocalDescriptor()
+		remoteEqual(t, descriptor.ComputerID, local.ComputerID)
+		remoteEqual(t, descriptor.Name, local.Name)
+		remoteEqual(t, descriptor.DeviceKind, local.DeviceKind)
+		remoteEqual(t, descriptor.Model, local.Model)
+		remoteEqual(t, int32(1), reads.Load())
 		stored, err := db.RemoteIdentity(t.Context())
 		remoteOK(t, err)
 		remoteEqual(t, "Studio Cloud", stored.Name)

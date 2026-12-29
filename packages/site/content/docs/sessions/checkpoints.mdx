@@ -103,6 +103,17 @@ The configured limit applies again after a successful capture or 30 seconds.
 The daemon finishes the baseline attempt before the provider can change files.
 It records the end of the turn in the background. The next turn waits for that record.
 
+If the deadline expires after the daemon copies the working files, Git can finish the private tree in the background.
+The expired checkpoint stays unavailable. A later capture can reuse that tree only if the inventory and file contents still match.
+
+For Git LFS, the daemon adds the sizes of tracked files that Git reports as unchanged.
+If the total exceeds 256 MiB, the checkpoint excludes and protects all those files.
+At or below that limit, the checkpoint preserves the original bytes.
+Modified files and untracked files keep their usual capture rules.
+The turn summary omits changes to files that either snapshot excluded.
+If a protected file changes later, the preview reports `skipped_path_conflict` and refuses file restore.
+You can still rewind the conversation.
+
 - Restore preserves Git HEAD, the index, branches, stashes and commits. It cannot reverse a push,
   a database write, a network request or other external effects.
 - Files ignored at capture or at restore stay protected. Nested repositories and skipped paths,
@@ -133,6 +144,25 @@ read. `has_hidden_conflicts` signals other conflicts without disclosing their id
 After an interruption, the daemon checks for active turns and retained processes at startup and during checkpoint cleanup.
 An unverified writer blocks file restoration. Verification records the last possible write time.
 Checkpoints from before that time stay blocked. Later checkpoints can qualify if the checkout is isolated.
+
+## Diagnose capture failures
+
+Run `compozy doctor --only runtime.checkpoints -o json` to check recent failures.
+The daemon counts up to 20 eligible attempts in the last 15 minutes. It excludes skipped attempts.
+The warning appears after at least 10 attempts if half or more failed. A daemon restart clears the sample.
+
+In the daemon log, compare `session.checkpoint.captured` and `session.checkpoint.capture_degraded`.
+The `phase` field distinguishes `baseline` from `after`. The `duration_ms` field gives the total.
+The fields `prepare_ms`, `lock_ms`, `discovery_ms`, `seed_ms`, `inventory_ms`, `tree_ms`, `pin_ms` and `finalize_ms` show the cost of each stage.
+With [metric export](/docs/operations/telemetry-export), `compozy.checkpoint.capture.duration` records seconds by `compozy.checkpoint.stage` and `compozy.outcome`.
+Select stage `total` to count each attempt once. Outcomes are `ok`, `timeout`, `error` and `skipped`.
+
+## Before a downgrade
+
+v0.8.19 and earlier releases cannot read a long list of excluded paths from a newer release. This affects
+checkpoints with more than 8 KiB of excluded paths, for example in a repository with many Git LFS files.
+The older release then refuses the file restore and changes no file. **Conversation only** continues to work.
+The newer release can restore these files again after you update.
 
 ## Retry a rewind
 

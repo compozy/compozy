@@ -11,8 +11,10 @@ import (
 	"github.com/compozy/compozy/internal/store/telemetrydb"
 )
 
+const sqliteFileScheme = "file"
+
 func openGlobalReadPool(ctx context.Context, path string) (*sql.DB, error) {
-	target := url.URL{Scheme: "file", Path: store.SqliteFilePath(telemetrydb.Path(path)), RawQuery: "mode=ro"}
+	target := url.URL{Scheme: sqliteFileScheme, Path: store.SqliteFilePath(telemetrydb.Path(path)), RawQuery: "mode=ro"}
 	return store.OpenSQLiteReadPool(ctx, path, func(ctx context.Context, exec driver.ExecerContext) error {
 		if _, err := exec.ExecContext(ctx, "ATTACH DATABASE ? AS telemetry", []driver.NamedValue{
 			{Ordinal: 1, Value: target.String()},

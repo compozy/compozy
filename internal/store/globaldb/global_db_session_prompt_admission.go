@@ -255,6 +255,7 @@ func claimSessionPromptAdmission(
 		return store.SessionPromptAdmission{}, false, err
 	}
 	admission, err := sessionPromptAdmissionFromGenerated(&created)
+	admission.ReplyRequestID = req.ReplyRequestID
 	if err == nil {
 		err = registerAdmissionReplyWatch(ctx, exec, admission)
 	}
@@ -269,7 +270,7 @@ func encodeSessionPromptAdmissionPayload(
 		return "", "", err
 	}
 	runtimeOptionsJSON, err := encodeSessionACPOptions(
-		req.Runtime.ACPOptions,
+		req.Runtime.Value().ACPOptions,
 		"session prompt admission runtime ACP options",
 	)
 	if err != nil {

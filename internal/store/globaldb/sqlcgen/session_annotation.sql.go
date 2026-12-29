@@ -28,6 +28,10 @@ WHERE id = ?8
   AND workspace_id = ?9
   AND profile_id = ?10
   AND ((?11 IS NULL AND annotation_namespace IS NULL)
+       -- A new Swarm lead can replace its own retired Spec Cycle binding on first use.
+       OR (?11 IS NULL AND ?1 = 'swarm' AND ?3 = 'lead'
+           AND annotation_namespace = 'spec-cycle' AND annotation_kind = 'lead'
+           AND annotation_intent IS NULL AND annotation_outcome IS NULL)
        OR (annotation_namespace = ?12 AND annotation_key = ?11))
 `
 

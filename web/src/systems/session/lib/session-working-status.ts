@@ -102,6 +102,13 @@ export interface SessionWorkingStatusInput {
   subagents?: readonly SubagentView[];
 }
 
+/** A reply without a session resource: its status comes from `running` and `thinking` only. */
+export const NO_STATUS_SESSION: SessionWorkingStatusInput["session"] = {
+  activity: null,
+  pending_interactions: [],
+  supervision: null,
+};
+
 export type SessionWorkingStatus =
   | { kind: "hidden" }
   | { kind: "thinking" }

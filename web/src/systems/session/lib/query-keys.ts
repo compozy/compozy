@@ -13,6 +13,12 @@ import type {
 } from "../types";
 import { normalizeSessionListFilters } from "./session-list-query";
 
+/**
+ * The last part of the key of a query that reads every page of a catalog. The denial stores read
+ * this query as one head page.
+ */
+export const SESSION_CATALOG_ALL_PAGES = "all-pages";
+
 function normalizedEventParams(params: FetchSessionEventsParams = {}): FetchSessionEventsParams {
   const normalized: FetchSessionEventsParams = {};
   const since = params.since?.trim();
@@ -62,6 +68,8 @@ export function sessionKeysFor(computerId: ComputerId = LOCAL_COMPUTER_ID) {
     workspaceCommands,
     commands: (ws: string, id: string) => [...workspaceCommands(ws), id.trim()] as const,
     lists,
+    /** The recent messages that the sessions of this computer received. */
+    messages: () => [...all, "messages"] as const,
     /** Exact cross-workspace attention counts — operator scope, no workspace segment. */
     attentionSummary: () => [...all, "attention-summary"] as const,
     /**

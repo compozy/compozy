@@ -16,6 +16,11 @@ last_report: docs/qa/reports/2026-10-02-untested.md
 overlaps: ET-window-manager-public-parity; ET-window-manager-multi-client; ET-web-window-routing-lifecycle; ET-web-menubar-menu-set
 ---
 
+QA impact 2026-12-27. Close the workspace switcher and the Sessions modal.
+Start a turn in another workspace of the active profile. Check that the tray shows activity.
+Stop the turn. Check that the tray returns to idle when no other session works or needs attention.
+Open the Sessions modal. Verify that each catalog refresh sends only one default facets request with the tray active.
+
 qa-impact: 2026-12-18 ([#1790](https://github.com/compozy/compozy/issues/1790), desktop performance census).
 On a browser with Web Locks, preload the desktop route without navigation. Verify that the browser requests no client lock.
 Navigate to the desktop. Verify that one lock request starts while workspace data loads.

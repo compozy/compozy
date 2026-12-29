@@ -717,6 +717,10 @@ func TestHookBindingPublisherHoldsBrokenSources(t *testing.T) {
 		if got := f.logs.count(slog.LevelWarn, "daemon: source held back"); got != 1 {
 			t.Fatalf("held warnings after two passes = %d, want 1", got)
 		}
+		approval := context.WithValue(t.Context(), hookConsentChangeKey{}, hookConsentChange{workspaceID: "ws-a"})
+		if err := f.publisher.Sync(approval); err == nil || !strings.Contains(err.Error(), "ws-a") {
+			t.Fatalf("publisher.Sync(approval for broken project) error = %v, want the project failure", err)
+		}
 
 		delete(f.failures, "ws-a")
 		f.projects["ws-a"].Config.Hooks.Declarations = nil

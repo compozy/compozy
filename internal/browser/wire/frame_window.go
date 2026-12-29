@@ -195,9 +195,22 @@ func (w *FrameWindow) Offer(data []byte, allowMotion bool, now time.Time) error 
 	return err
 }
 
-// OfferFrame reports whether the picture entered the queue.
+// OfferFrame copies an accepted frame so the caller can reuse the input buffer.
 func (w *FrameWindow) OfferFrame(
 	data []byte, allowMotion bool, now time.Time, meta FrameMeta, version uint64,
+) (bool, error) {
+	return w.offerFrame(data, allowMotion, now, meta, version, false)
+}
+
+// OfferOwnedFrame takes exclusive ownership of the buffer if it accepts the frame.
+func (w *FrameWindow) OfferOwnedFrame(
+	data []byte, allowMotion bool, now time.Time, meta FrameMeta, version uint64,
+) (bool, error) {
+	return w.offerFrame(data, allowMotion, now, meta, version, true)
+}
+
+func (w *FrameWindow) offerFrame(
+	data []byte, allowMotion bool, now time.Time, meta FrameMeta, version uint64, owned bool,
 ) (bool, error) {
 	if len(data) < 4 || len(data) > spec.Limits.MaxBuffered || data[0] != 0xff || data[1] != 0xd8 {
 		return false, ErrInvalidFrame
@@ -213,7 +226,11 @@ func (w *FrameWindow) OfferFrame(
 	motion := allowMotion && w.link.backlogged(now)
 	w.version++
 	w.meta = meta
-	w.last = bytes.Clone(data)
+	// Base64 padding leaves at most two spare bytes. Release larger encoder buffers.
+	if !owned || cap(data)-len(data) > 2 || cap(data) > spec.Limits.MaxBuffered {
+		data = bytes.Clone(data)
+	}
+	w.last = data
 	w.pending = w.last
 	w.crisp = nil
 	if motion {

@@ -23,6 +23,7 @@ type pageClose struct {
 	prompt, closed chan struct{}
 	dialog         *Dialog
 	accepted       bool
+	windowClose    bool
 }
 
 func (target *closeTarget) interactiveGuest(a Actor) closeGuest {
@@ -71,7 +72,7 @@ func (t *liveTab) saveBeforePageClose(ctx context.Context, guest closeGuest) err
 }
 
 func (m *Manager) requestCloseLocked(
-	ctx context.Context, a Actor, target *closeTarget, guest closeGuest,
+	ctx context.Context, a Actor, target *closeTarget, guest closeGuest, windowClose bool,
 ) (CloseResult, error) {
 	t := target.tab
 	t.calls++
@@ -85,16 +86,35 @@ func (m *Manager) requestCloseLocked(
 	if err := t.saveBeforePageClose(ctx, guest); err != nil {
 		return out, err
 	}
-	intent := &pageClose{actor: a, guest: guest, prompt: make(chan struct{}), closed: make(chan struct{})}
-	if err := m.lockIndexed(ctx, a); err != nil {
+	if windowClose && !target.private {
+		if err := m.flushHistory(ctx, t); err != nil {
+			return out, err
+		}
+	}
+	intent := &pageClose{
+		windowClose: windowClose,
+		actor:       a,
+		guest:       guest,
+		prompt:      make(chan struct{}),
+		closed:      make(chan struct{}),
+	}
+	if err := m.lockClose(ctx, a, windowClose); err != nil {
 		return out, err
 	}
 	if m.tabs[t.id] != t || !t.ready || m.closed {
 		m.mu.Unlock()
 		return out, missingTab()
 	}
+	if windowClose {
+		view := t.viewLocked(ctx, a)
+		if !m.canCloseWithWindowLocked(&view) {
+			m.mu.Unlock()
+			out.Tab = &view
+			return out, nil
+		}
+	}
 	t.mu.Lock()
-	if t.media.closeRequest != nil || t.info.PendingDialog != nil {
+	if t.media.closeRequest != nil || t.info.PendingDialog != nil || windowClose && t.loginPinned() {
 		t.mu.Unlock()
 		view := t.viewLocked(ctx, a)
 		m.mu.Unlock()
@@ -109,17 +129,116 @@ func (m *Manager) requestCloseLocked(
 		return out, err
 	}
 
+	return m.awaitPageClose(ctx, t, intent)
+}
+
+// A window must wait for this page before it asks the next one to close.
+// Only an explicit tab close can proceed on the short native timeout.
+func (m *Manager) awaitPageClose(ctx context.Context, t *liveTab, intent *pageClose) (CloseResult, error) {
+	// Keep the window request connected for the lifetime of the caller. The cleanup
+	// deadline bounds storage and teardown only after the guest confirms the close.
+	wait := ctx
+	if !intent.windowClose {
+		var cancel context.CancelFunc
+		wait, cancel = context.WithTimeout(context.WithoutCancel(ctx), pageCloseTimeout)
+		defer cancel()
+	}
+	out := CloseResult{TabID: t.id}
 	select {
 	case <-intent.prompt:
-		m.mu.Lock()
-		view := t.viewLocked(ctx, a)
-		m.mu.Unlock()
-		out.Tab = &view
-		return out, nil
 	case <-intent.closed:
-	case <-time.After(pageCloseTimeout):
+		return t.commitPageClose(ctx, intent)
+	case <-t.watchDone:
+		return out, missingTab()
+	case <-wait.Done():
+		if !intent.windowClose {
+			return t.commitPageClose(ctx, intent)
+		}
+		// The deadline can win the select when the guest has already responded.
+		select {
+		case <-intent.closed:
+			return t.commitPageClose(ctx, intent)
+		case <-intent.prompt:
+		default:
+			m.watchLateWindowClose(t, intent)
+			return out, failure(ErrorCodeTimeout, "The browser operation exceeded its deadline.")
+		}
 	}
-	return t.commitPageClose(ctx, intent)
+	m.mu.Lock()
+	view := t.viewLocked(ctx, intent.actor)
+	m.mu.Unlock()
+	out.Tab = &view
+	return out, nil
+}
+
+// A request timeout does not cancel the desktop navigation. Keep the original guard
+// until a prompt takes ownership, the guest confirms the close or the tab stops.
+func (m *Manager) watchLateWindowClose(t *liveTab, intent *pageClose) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	// Another close can temporarily reserve this tab, then release it on a store failure.
+	if m.closed || m.tabs[t.id] != t {
+		return
+	}
+	t.workers.Go(func() {
+		select {
+		case <-t.watchDone:
+			return
+		case <-intent.prompt:
+			return
+		case <-intent.closed:
+		}
+		m.mu.Lock()
+		defer m.mu.Unlock()
+		t.mu.Lock()
+		pending := t.media.closeRequest == intent && intent.dialog == nil
+		t.mu.Unlock()
+		if !pending || m.closed || m.tabs[t.id] != t || !t.ready {
+			return
+		}
+		// A close joins the tab workers. Give the commit to the manager before this worker exits.
+		m.cleanup.Go(func() {
+			if _, err := t.commitPageClose(t.media.life, intent); err != nil {
+				slog.WarnContext(t.media.life, "Cannot finish the delayed browser close.",
+					fieldTabID, t.id, "error", err)
+			}
+		})
+	})
+}
+
+// Native Leave destroys the document. A new pin must act as Stay before the
+// desktop receives the answer, even though the saved tab also has a commit guard.
+func (t *liveTab) confirmWindowLeave(ctx context.Context, intent *pageClose, accept bool) bool {
+	if !accept || intent == nil || !intent.windowClose {
+		return accept
+	}
+	m := t.manager
+	if err := m.lockClose(ctx, intent.actor, true); err != nil {
+		t.mu.Lock()
+		intent.accepted = false
+		t.mu.Unlock()
+		return false
+	}
+	defer m.mu.Unlock()
+	if m.tabs[t.id] == t && t.ready && !m.closed {
+		view := t.viewLocked(ctx, intent.actor)
+		if m.canCloseWithWindowLocked(&view) {
+			return true
+		}
+	}
+	t.mu.Lock()
+	intent.accepted = false
+	t.mu.Unlock()
+	return false
+}
+
+// A page can still take a pin while the operator reads the Leave prompt.
+// Before the prompt and after Leave, the guest can exit at any time.
+func (t *liveTab) windowCloseCommitted() bool {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	intent := t.media.closeRequest
+	return intent != nil && intent.windowClose && (intent.dialog == nil || intent.accepted)
 }
 
 func (t *liveTab) beginCloseAnswerLocked(dialog *Dialog, accept bool) *pageClose {
@@ -188,6 +307,8 @@ func (t *liveTab) finishPageClose(ctx context.Context, intent *pageClose, accept
 	closed, err := t.commitPageClose(ctx, intent)
 	if closed.Closed {
 		result.Leave = leaveContinued
+	} else if intent.windowClose {
+		result.Leave = ""
 	}
 	return err
 }
@@ -202,7 +323,7 @@ func (t *liveTab) commitPageClose(ctx context.Context, intent *pageClose) (Close
 		return out, err
 	}
 	if m.tabs[t.id] != t || !t.ready {
-		out.Closed = m.closeReasonLocked(intent.actor, t.id) != ""
+		out.Closed = !intent.windowClose && m.closeReasonLocked(intent.actor, t.id) != ""
 		m.mu.Unlock()
 		return out, nil
 	}
@@ -211,5 +332,11 @@ func (t *liveTab) commitPageClose(ctx context.Context, intent *pageClose) (Close
 		m.mu.Unlock()
 		return out, err
 	}
-	return m.commitCloseLocked(work, intent.actor, &target, CloseByUser)
+	if intent.windowClose && !m.canCloseWithWindowLocked(&target.view) {
+		m.recoverCloseLocked(work, t)
+		m.mu.Unlock()
+		out.Tab = &target.view
+		return out, nil
+	}
+	return m.commitCloseLocked(work, intent.actor, &target, CloseByUser, intent.windowClose)
 }

@@ -23,6 +23,10 @@ degraded health, pending interactions, and terminal states outrank `waiting`. Un
 sources yield `needs-attention`, never a false completion. Closing the last waiting signal emits
 the normal finished transition once when the settled turn is unseen; already-seen work becomes idle.
 
+An open password request also gives `waiting-for-auth`. The person answers it above the message box of
+the session, with the system check of a device from Vault → 1Password. No session tool, permission mode
+or approval answer can approve it. Do not ask the person for the value in chat.
+
 `waiting-for-auth`, `waiting-for-input`, and
 `failed` form the `needs-you` class together with `needs-attention` for unverified stop failures,
 early stops and failed turns. A turn that ends with a provider error keeps the session active and reads
@@ -55,6 +59,11 @@ a daemon-originated native approval retains `canceled` with `resolved_by: "syste
 pending attention without a daemon restart. A hosted native tool whose
 approval deadline expires reports `approval_timed_out`; its canceled permission cannot be approved
 later. Read interactions again before answering a request retained in an older client view.
+
+When an agent decides, the resolved interaction and its transcript event also contain `resolver`:
+`kind`, `agent_name`, `computer_id`, `computer_name`, `session_id` and `session_title` at the time of
+the decision. A caller that cannot read that agent gets only `hidden: true`. `resolver` is absent for
+a person and for a record from an earlier release.
 
 Operator clients acquire a per-client visibility lease with
 `POST /api/workspaces/{workspace_id}/sessions/{session_id}/presence`. A first request with
@@ -200,6 +209,13 @@ both original values together:
       --message-id <original-message-id> \
       --idempotency-key <original-idempotency-key>
 
+In a managed session, repeat the same `--computer` selection. Use the CLI values
+`prompt.message_id` and `prompt.idempotency_key` for the retry. The remote computer stores
+`target_message_id` and `target_idempotency_key`. Use `target_message_id` to find the transcript entry.
+
+For a remote `compozy__session_prompt` call, reuse `retry.message_id` and `retry.idempotency_key` as inputs.
+The native tool returns the target IDs in `prompt`.
+
 The same rule applies to `--queue`, `--interrupt`, and `--steer`. Do not supply either identity flag
 by itself. `--cancel` does not accept prompt identity flags.
 
@@ -211,17 +227,16 @@ turn to stderr. `-o jsonl` streams each event, and `-o json` prints the record a
 turn continues when the command stops: read it with `compozy session history <session-id>`, or stop it
 with `compozy session prompt-cancel <session-id>`.
 
-`compozy session prompt` sends operator input by default, even inside a managed session (stderr prints
-a hint). Origin stamping is opt-in: `--from-session auto` uses the managed session's
-`COMPOZY_SESSION_ID`, and `--from-session <id>` names the sending session; the message then follows
-the native tool's self-target, hop, rate, and workspace rules. `--in-reply-to <message-id>` and
-`--supersede` require a sending session and are refused without `--from-session` (HTTP and the native
-tool return `invalid_request` for a caller without an agent session). Agents should still prefer
-`compozy__session_prompt`, which stamps the origin from the calling session.
+Prefer `compozy__session_prompt`. In a managed shell, `compozy session prompt --computer <target>` sends as the calling session.
+The CLI refuses `--from-session none` or a different sender ID on that path.
+For local prompts, use `--from-session auto`. Until v0.8.22, omission sends as the operator and prints a warning.
+A person can select a local sender with `--from-session <id>`.
+The options `--in-reply-to` and `--supersede` require a sender session.
+Read `references/agent-reach.md` for remote delivery and replies.
 
 An exact retry returns the stored prompt result with `replayed: true` and does not create another
-prompt stream or repeat its accepted side effect. Treat the result's `message_id` as the durable
-transcript message identity. A `409` means the key or message ID conflicts with another request, or
+prompt stream or repeat its accepted side effect. The CLI uses `message_id` for the transcript when
+`target_message_id` is absent. A `409` means the key or message ID conflicts with another request, or
 the earlier dispatch is indeterminate. For an indeterminate dispatch, inspect the session and obtain
 an operator decision before doing anything else; do not blindly retry, and use new identities only
 for an intentional new command after that decision.

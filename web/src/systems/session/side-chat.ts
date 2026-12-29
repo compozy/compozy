@@ -40,6 +40,7 @@ export {
   type SessionSideDraftHero,
   type SessionSidePanelBodyState,
 } from "./components/side-chat/session-side-panel-body";
+export { SessionSideQuestionNotice } from "./components/side-chat/session-side-question-notice";
 export { SessionSideSignalMark } from "./components/side-chat/session-side-signal-mark";
 export { SessionSideSubagentTitle } from "./components/side-chat/session-side-subagent-title";
 export { SessionTranscriptSelectionToolbar } from "./components/side-chat/session-transcript-selection-toolbar";
@@ -57,7 +58,6 @@ export { useCloseSideChat } from "./hooks/use-close-side-chat";
 export {
   newSideChatKey,
   type SideChatOpenInput,
-  type SideChatOpenOutcome,
   type SideChatStagedFile,
   useOpenSideChat,
 } from "./hooks/use-open-side-chat";

@@ -34,7 +34,8 @@ WITH RECURSIVE family(root_id, id, workspace_id, profile_id, name, worktree_id, 
  SELECT f.root_id, s.id, s.workspace_id, s.profile_id, s.name, s.worktree_id, s.branch
  FROM family f
  CROSS JOIN sessions s INDEXED BY idx_sessions_parent ON s.parent_session_id = f.id
- WHERE s.workspace_id = f.workspace_id AND s.profile_id = f.profile_id AND COALESCE(s.lineage_kind, '') NOT IN ('fork', 'continue')
+ WHERE sqlc.arg(include_descendants) AND s.workspace_id = f.workspace_id AND s.profile_id = f.profile_id
+  AND COALESCE(s.lineage_kind, '') NOT IN ('fork', 'continue')
 )
 SELECT f.root_id, f.id, f.workspace_id, f.profile_id, CAST(COALESCE(f.name, '') AS TEXT) AS name,
  CAST(COALESCE(f.worktree_id, '') AS TEXT) AS worktree_id, COALESCE(w.name, '') AS worktree_name,

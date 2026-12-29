@@ -157,6 +157,7 @@ const sessionFixtureRows: SessionFixtureInput[] = [
         turn_id: "turn_story_permission",
         title: "Export the launch revenue report",
         decisions: ["allow-once", "reject-once"],
+        action_complete: true,
         status: "pending",
         created_at: "2026-04-17T18:13:30Z",
       },

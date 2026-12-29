@@ -9,6 +9,54 @@ import (
 	"strings"
 )
 
+// BrowserJournalList Browser journal list
+func (c *Client) BrowserJournalList(ctx context.Context, params BrowserJournalListParams) (*JournalPage, error) {
+	path := "/api/workspaces/{workspace_id}/browser-journal"
+	path = strings.ReplaceAll(path, "{workspace_id}", url.PathEscape(params.WorkspaceID))
+	query := url.Values{}
+	if params.Kind != nil {
+		query.Set("kind", *params.Kind)
+	}
+	if params.TabID != nil {
+		query.Set("tab_id", *params.TabID)
+	}
+	if params.SessionID != nil {
+		query.Set("session_id", *params.SessionID)
+	}
+	if params.Q != nil {
+		query.Set("q", *params.Q)
+	}
+	if params.Since != nil {
+		query.Set("since", *params.Since)
+	}
+	if params.Until != nil {
+		query.Set("until", *params.Until)
+	}
+	if params.ActorKind != nil {
+		query.Set("actor_kind", *params.ActorKind)
+	}
+	if params.Outcome != nil {
+		query.Set("outcome", *params.Outcome)
+	}
+	if params.Cursor != nil {
+		query.Set("cursor", *params.Cursor)
+	}
+	if params.Limit != nil {
+		query.Set("limit", strconv.Itoa(*params.Limit))
+	}
+	if params.Profile != nil {
+		query.Set("profile", *params.Profile)
+	}
+	if len(query) > 0 {
+		path += "?" + query.Encode()
+	}
+	var out JournalPage
+	if err := c.doContent(ctx, "GET", path, nil, nil, &out, "", ""); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
 // BrowserJournalListAllParams carries the path, query, and header parameters.
 type BrowserJournalListAllParams struct {
 	Kind          *string `url:"kind"`
@@ -392,51 +440,4 @@ type BrowserLoginListParams struct {
 	WorkspaceID string  `url:"workspace_id"`
 	SessionID   string  `url:"session_id"`
 	Profile     *string `url:"profile"`
-}
-
-// BrowserLoginList List pending sign-in requests
-func (c *Client) BrowserLoginList(ctx context.Context, params BrowserLoginListParams) (*LoginPage, error) {
-	path := "/api/workspaces/{workspace_id}/browser-login-requests"
-	path = strings.ReplaceAll(path, "{workspace_id}", url.PathEscape(params.WorkspaceID))
-	query := url.Values{}
-	query.Set("session_id", params.SessionID)
-	if params.Profile != nil {
-		query.Set("profile", *params.Profile)
-	}
-	if len(query) > 0 {
-		path += "?" + query.Encode()
-	}
-	var out LoginPage
-	if err := c.doContent(ctx, "GET", path, nil, nil, &out, "", ""); err != nil {
-		return nil, err
-	}
-	return &out, nil
-}
-
-// BrowserLoginResolveParams carries the path, query, and header parameters.
-type BrowserLoginResolveParams struct {
-	WorkspaceID string  `url:"workspace_id"`
-	TabID       string  `url:"tab_id"`
-	ReqID       string  `url:"req_id"`
-	Profile     *string `url:"profile"`
-}
-
-// BrowserLoginResolve Browser login resolve
-func (c *Client) BrowserLoginResolve(ctx context.Context, params BrowserLoginResolveParams, body LoginResolution) (*LoginResult, error) {
-	path := "/api/workspaces/{workspace_id}/browsers/{tab_id}/login-requests/{req_id}/resolve"
-	path = strings.ReplaceAll(path, "{workspace_id}", url.PathEscape(params.WorkspaceID))
-	path = strings.ReplaceAll(path, "{tab_id}", url.PathEscape(params.TabID))
-	path = strings.ReplaceAll(path, "{req_id}", url.PathEscape(params.ReqID))
-	query := url.Values{}
-	if params.Profile != nil {
-		query.Set("profile", *params.Profile)
-	}
-	if len(query) > 0 {
-		path += "?" + query.Encode()
-	}
-	var out LoginResult
-	if err := c.doContent(ctx, "POST", path, nil, body, &out, "", ""); err != nil {
-		return nil, err
-	}
-	return &out, nil
 }

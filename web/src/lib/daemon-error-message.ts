@@ -43,9 +43,14 @@ function daemonFailure(body: object): DaemonFailure {
   const error = errorText(source, "error");
   const message = errorText(source, "message");
   const sentinel = error && CODE_TEXT.test(error) ? error : undefined;
+  // Older computers wrap a missing worktree in the resume error without a separate code.
+  const detail = sentinel ? (message ?? error) : (error ?? message);
+  const missing = detail?.endsWith(": worktree_missing") || detail === "worktree_missing";
   return {
-    code: errorText(source, "code") ?? errorText(body, "code") ?? sentinel,
-    detail: sentinel ? (message ?? error) : (error ?? message),
+    code: missing
+      ? "worktree_missing"
+      : (errorText(source, "code") ?? errorText(body, "code") ?? sentinel),
+    detail,
     provider: hasProviderError(body) || hasProviderError(source),
   };
 }

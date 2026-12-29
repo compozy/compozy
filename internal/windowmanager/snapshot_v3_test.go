@@ -748,7 +748,41 @@ func retainedReferenceSnapshot() Snapshot {
 	return s
 }
 
+func BenchmarkReconcileRegisteredApps(b *testing.B) {
+	s := retainedReferenceSnapshot()
+	for range 32 {
+		s.History.Undo = append(s.History.Undo, HistoryEntry{Before: snapshotState(s), After: snapshotState(s)})
+	}
+	registered := func(string) bool { return true }
+	b.ReportAllocs()
+	for b.Loop() {
+		if _, changed := ReconcileRegisteredApps(s, registered); changed {
+			b.Fatal("an unchanged layout required repair")
+		}
+	}
+}
+
 func TestReconcileRegisteredApps(t *testing.T) {
+	t.Run("Should repair only a closed page in redo history without changing the source", func(t *testing.T) {
+		t.Parallel()
+		s := retainedReferenceSnapshot()
+		s.History.Redo = []HistoryEntry{{Before: snapshotState(s), After: snapshotState(s)}}
+		page := &s.History.Redo[0].After.ClosedEntries[0].Windows[0]
+		page.App = "settings"
+		page.NavStack = []RouteIntent{testRoute("/settings/memory")}
+		before := encodeFixture(t, s)
+		got, changed := ReconcileRegisteredApps(s, func(string) bool { return true })
+		if !changed || !bytes.Equal(before, encodeFixture(t, s)) {
+			t.Fatal("history repair changed its source or missed the closed page")
+		}
+		if path := got.History.Redo[0].After.ClosedEntries[0].Windows[0].NavStack[0].Pathname; path != "/settings" {
+			t.Fatalf("closed page route = %q", path)
+		}
+		if !reflect.DeepEqual(got.History.Redo[0].Before, s.History.Redo[0].Before) {
+			t.Fatal("history repair changed the preceding state")
+		}
+	})
+
 	t.Run("Should prune unknown apps in live closed and undo/redo state without mutating input", func(t *testing.T) {
 		t.Parallel()
 		s := retainedReferenceSnapshot()

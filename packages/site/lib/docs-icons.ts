@@ -164,6 +164,7 @@ export const API_TAG_ICONS: Record<string, string> = {
   tools: "Plug",
   toolsets: "Boxes",
   vault: "Key",
+  credentials: "Key",
   voice: "Mic",
   workspaces: "FolderTree",
   worktrees: "GitBranch",

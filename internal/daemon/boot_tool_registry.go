@@ -20,6 +20,9 @@ func (d *Daemon) bootToolRegistry(
 	if state == nil {
 		return errors.New("daemon: tool registry state is required")
 	}
+	if state.mcpSavedCatalogs != nil {
+		state.mcpSavedCatalogs.CredentialsLoaded()
+	}
 	initializeToolProjectionCatalog(state)
 	if err := d.bootToolArtifacts(ctx, state, cleanup); err != nil {
 		return err

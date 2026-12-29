@@ -8,6 +8,7 @@ import type { ReactNode } from "react";
 import { useSessionBrowserComposer } from "@/systems/session/hooks/use-session-browser-composer";
 import { SessionBrowserAnnotationRail } from "@/systems/session/components/session-browser-annotation-chip";
 import { SessionGoalHeaderContainer } from "@/systems/session/components/goal/session-goal-header-container";
+import { SessionCredentialDock } from "@/systems/session/components/session-credential-dock";
 import { SessionGoalCommandErrorNotice } from "@/systems/session/components/goal/session-goal-command-error-notice";
 import {
   SessionSpeechScope,
@@ -85,6 +86,7 @@ interface SessionThreadProps extends Omit<
   statusSession?: SessionThreadStatusSession | null;
   /** The daemon answered the operator's turn stop with `nothing-in-flight` (US-009.EC-2). */
   stopCompletionNote?: boolean;
+  stoppedTurnProfile?: string;
   liveDataEnabled?: boolean;
   /**
    * Renders the transcript with no way to act on it.
@@ -103,6 +105,8 @@ interface SessionThreadProps extends Omit<
   subagentNavigation?: SubagentNavigation | null;
   /** The parent of a delegated subagent session, for the "Subagent of" divider (S4). */
   subagentOrigin?: SubagentOriginContextValue | null;
+  /** The sent first message, until the transcript holds a message of the operator (side chats). */
+  undeliveredMessage?: ReactNode;
   /** Custom empty-state renderer for zero-message sessions (used by always-on main sessions). */
   renderEmptyState?: (actions: { prefillPrompt: (text: string) => void }) => ReactNode;
 }
@@ -183,6 +187,7 @@ export function SessionThread({
   failure,
   statusSession = null,
   stopCompletionNote = false,
+  stoppedTurnProfile,
   liveDataEnabled = true,
   runtimeControl,
   environmentControl,
@@ -203,6 +208,7 @@ export function SessionThread({
   moveDock,
   subagentNavigation = null,
   subagentOrigin = null,
+  undeliveredMessage,
   renderEmptyState,
   autoFocus = false,
 }: SessionThreadProps) {
@@ -249,6 +255,15 @@ export function SessionThread({
   const emptyState = renderEmptyState
     ? renderEmptyState({ prefillPrompt: thread.composer.replaceComposer })
     : undefined;
+  const credentialDock = (
+    <SessionCredentialDock
+      canAnswer={!readOnly}
+      enabled={liveDataEnabled}
+      key={sessionId}
+      sessionId={sessionId}
+      workspaceId={workspaceId ?? ""}
+    />
+  );
   const content = (
     <ThreadPrimitive.Root
       className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden"
@@ -283,6 +298,7 @@ export function SessionThread({
                     startupFailed={thread.startupFailed}
                     messageTrail={messageTrail}
                     emptyState={emptyState}
+                    undeliveredMessage={undeliveredMessage}
                   />
                   <ThreadContentRail
                     inset={contentInset}
@@ -305,7 +321,9 @@ export function SessionThread({
                       reducedMotion={thread.reducedMotion}
                     />
                   </ThreadContentRail>
-                  {readOnly ? null : (
+                  {readOnly ? (
+                    <ThreadContentRail inset={contentInset}>{credentialDock}</ThreadContentRail>
+                  ) : (
                     <SessionComposer
                       sessionId={sessionId}
                       quoteSlot={
@@ -330,7 +348,13 @@ export function SessionThread({
                         />
                       }
                       editorBanner={
-                        <SessionSubagentBanner parentTurnRunning={thread.runtimeRunning} />
+                        <>
+                          {credentialDock}
+                          <SessionSubagentBanner
+                            parentTurnRunning={thread.runtimeRunning}
+                            stoppedTurnProfile={stoppedTurnProfile}
+                          />
+                        </>
                       }
                       canPrompt={thread.lifecycleCanPrompt}
                       onCancelPrompt={thread.handleCancelPrompt}

@@ -19,7 +19,7 @@ func (h *BaseHandlers) UpdateSettingsSkills(c *gin.Context) {
 	if !ok {
 		return
 	}
-	envelope, err := h.settingsResultEnvelope(c, req.SectionRequest, result)
+	envelope, err := h.settingsResultEnvelope(c, req.SectionRequest, &result)
 	if err != nil {
 		h.respondSettingsSkillsError(c, err)
 		return
@@ -34,5 +34,5 @@ func (h *BaseHandlers) UpdateSettingsSkills(c *gin.Context) {
 		h.respondError(c, http.StatusInternalServerError, errors.New("settings skills response is invalid"))
 		return
 	}
-	c.JSON(http.StatusOK, SettingsSkillsMutationResponseFromResult(result, skillsPayload))
+	c.JSON(http.StatusOK, SettingsSkillsMutationResponseFromResult(&result, skillsPayload))
 }

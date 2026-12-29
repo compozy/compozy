@@ -146,6 +146,7 @@ function TerminalInteractiveWindowBody({
     return (
       <>
         <TerminalHeader
+          unavailable
           hostChrome={hostChrome}
           limit={limit}
           {...newTerminal}

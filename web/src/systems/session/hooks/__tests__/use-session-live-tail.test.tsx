@@ -1,3 +1,6 @@
+import { sessionToolDetailOptions } from "../../lib/session-tool-details";
+import { runtimeIdentityOptions } from "@/systems/status";
+import { runtimeIdentityFixture } from "@/systems/status/mocks/fixtures";
 import { createDeferred, createEventRecorder } from "@/test/event-recorder";
 // Suite: useSessionLiveTail
 // Invariants: the infinite transcript cache owns cursor/fences, preserves loaded history, and
@@ -60,6 +63,7 @@ import {
   RECONNECT_BASE_DELAY_MS,
   RECONNECT_MAX_DELAY_MS,
 } from "../session-live-tail-store-contract";
+import { expandTranscriptPatches } from "../session-live-tail-helpers";
 import { createCatalogReconciler } from "../session-catalog-reconciliation";
 import { useSessionLiveTail } from "../use-session-live-tail";
 import type { SessionStreamEventSource } from "../use-session-live-tail";
@@ -387,6 +391,50 @@ describe("useSessionLiveTail", () => {
     vi.restoreAllMocks();
     resetSessionDebugTelemetry();
   });
+
+  it("Should release the cached result only after the last session window closes", async () => {
+    const queryClient = createQueryClient();
+    const first = renderLiveTail({ queryClient });
+    const second = renderLiveTail({ queryClient });
+    await waitFor(() => expect(first.result.current.status).toBe("success"));
+    const key = sessionToolDetailOptions({
+      workspaceId: WORKSPACE_ID,
+      sessionId: SESSION_ID,
+      computerId: LOCAL_COMPUTER_ID,
+      epoch: 1,
+      generation: 1,
+      entryId: "entry",
+      sequence: 8,
+      callId: "read",
+      profile: "one",
+      profileSwitch: 0,
+    }).queryKey;
+    queryClient.setQueryData(key, { output: "record" });
+    first.unmount();
+    expect(queryClient.getQueryData(key)).toEqual({ output: "record" });
+    second.unmount();
+    expect(queryClient.getQueryData(key)).toBeUndefined();
+  });
+
+  it.each([true, false])(
+    "Should negotiate tool references for both pages and the stream (supported %s)",
+    async supported => {
+      const queryClient = createQueryClient();
+      queryClient.setQueryData(runtimeIdentityOptions().queryKey, {
+        ...runtimeIdentityFixture,
+        capabilities: supported ? ["tool_details.v1"] : [],
+      });
+      const { sources, waitForSource } = renderLiveTail({ queryClient });
+      await waitForSource(1);
+      const url = new URL(sources[0]!.url, "http://localhost");
+      expect(url.searchParams.get("tool_details")).toBe(supported ? "reference" : null);
+      expect(url.searchParams.get("tool_images")).toBe("reference");
+      await waitFor(() => expect(fetchSessionTranscript).toHaveBeenCalled());
+      expect(vi.mocked(fetchSessionTranscript).mock.calls[0]![2]).toEqual(
+        supported ? { tool_details: "reference" } : {}
+      );
+    }
+  );
 
   it("Should open the stream even when the initial transcript request fails", async () => {
     const transcriptError = new Error("transcript endpoint returned 500");
@@ -903,6 +951,29 @@ describe("useSessionLiveTail", () => {
     await waitFor(() =>
       expect(result.current.messages[0]?.content).toMatchObject([{ text: "first second third" }])
     );
+  });
+
+  it("Should read only the tail for its patch and still resolve a patch to an earlier turn", () => {
+    const page = transcriptPage(
+      Array.from({ length: 200 }, (_, index) => textMessage("turn-" + index, "start"))
+    );
+    const data = seededTranscriptData(page);
+    const patch = (index: number) => ({
+      start_sequence: index + 1,
+      sequence: 201,
+      parts_patch: { base_sequence: index + 1, base_count: 1, part_count: 1, indexes: [0] },
+      message: textMessage("turn-" + index, " end"),
+    });
+    const first = page.entries[0]!;
+    const readFirst = vi.fn(() => first);
+    Object.defineProperty(page.entries, 0, { get: readFirst });
+    const tail = expandTranscriptPatches(data, [patch(199)]);
+    expect(tail?.[0]?.message.parts).toEqual([{ type: "text", text: "start end" }]);
+    expect(readFirst).not.toHaveBeenCalled();
+    const mixed = expandTranscriptPatches(data, [patch(0), patch(199)]);
+    expect(mixed?.map(entry => entry.message.id)).toEqual(["turn-0", "turn-199"]);
+    expect(mixed?.[0]?.message.parts).toEqual([{ type: "text", text: "start end" }]);
+    expect(first.message.parts).toEqual([{ type: "text", text: "start" }]);
   });
 
   it("Should reconnect from the undamaged cursor when a patch base is absent", async () => {

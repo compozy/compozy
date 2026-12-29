@@ -13,10 +13,10 @@ import (
 func (m *Manager) prepareFatalPromptFailureEvent(
 	ctx context.Context,
 	session *Session,
-	event acp.AgentEvent,
+	event *acp.AgentEvent,
 	fatal *promptPumpFatal,
 ) bool {
-	if m == nil || session == nil || event.Failure == nil || fatal == nil {
+	if m == nil || session == nil || event == nil || event.Failure == nil || fatal == nil {
 		return false
 	}
 	if fatal.finalizationOwned {
@@ -27,13 +27,7 @@ func (m *Manager) prepareFatalPromptFailureEvent(
 		return false
 	}
 
-	// Preserve advertised commands before stop can detach their source.
-	if native, ok := proc.native.(*acp.AgentProcess); ok && native != nil && native.AbortAsyncResume(event.TurnID) {
-		if err := m.applyLatestAdvertisedCommands(session, proc); err != nil {
-			m.sessionLogger(session).Error("session: apply advertised commands failed", "error", err)
-		}
-	}
-
+	m.preserveCommandsBeforeFatalStop(session, proc, event.TurnID)
 	summary := firstTrimmedNonEmpty(
 		failureSummary(event.Failure, event.Error),
 		strings.TrimSpace(event.Error),
@@ -42,11 +36,11 @@ func (m *Manager) prepareFatalPromptFailureEvent(
 	stopCtx, cancel := detachedPromptStopContext(ctx, m)
 	defer cancel()
 	stopCause := fatalPromptStopCause(event.Failure)
-	if err := m.waitForConversationFinalization(stopCtx, session.ID); err != nil {
+	if err := m.waitForConversationBarrier(stopCtx, session.ID, true); err != nil {
 		m.logFatalPromptBarrierFailure(session, event.Failure.Kind, err)
 		return false
 	}
-	prepared, preparedProc, alreadyStopped, _, _, err := m.prepareStopWithCauseMode(
+	prepared, preparedProc, alreadyStopped, stopRequested, _, err := m.prepareStopWithCauseMode(
 		stopCtx,
 		session.ID,
 		stopCause,
@@ -61,7 +55,6 @@ func (m *Manager) prepareFatalPromptFailureEvent(
 		m.logFatalPromptBarrierFailure(session, event.Failure.Kind, err)
 		return false
 	}
-	proc = preparedProc
 	owned, _ := m.claimFinalization(session)
 	if !owned {
 		err = errors.New("session: fatal prompt process barrier could not own finalization")
@@ -69,21 +62,34 @@ func (m *Manager) prepareFatalPromptFailureEvent(
 		return false
 	}
 
-	waitErr, err := m.stopProcessForFatalPromptFailure(
-		stopCtx,
-		session,
-		proc,
-		event.Failure,
-		stopCause,
-		summary,
-	)
+	// A disconnect can reach the prompt before the process waiter publishes its status.
+	// Only the original process can explain this event. Cleanup can also cause a nonzero exit.
+	exited := !stopRequested && proc == preparedProc && m.promptTransportExitedBeforeStop(stopCtx, proc, *event)
+	waitErr, err := m.stopProcessForFatalPromptFailure(stopCtx, preparedProc)
 	if err != nil {
 		m.finishFinalization(session.ID, err)
 		m.logFatalPromptBarrierFailure(session, event.Failure.Kind, err)
 		return false
 	}
-	fatal.ownFinalization(waitErr)
+	if exited && !m.daemonShuttingDown() {
+		*event = session.reconcilePromptTransportExit(proc, *event, summary)
+		summary = failureSummary(event.Failure, summary)
+	}
+	typedFailure := acp.WrapFailure(event.Failure.Kind, summary, errors.New(summary))
+	session.setStopCause(fatalPromptStopCause(event.Failure))
+	fatal.ownFinalization(errors.Join(typedFailure, waitErr))
 	return true
+}
+
+// Preserve advertised commands before stop can detach their source.
+func (m *Manager) preserveCommandsBeforeFatalStop(session *Session, proc *AgentProcess, turnID string) {
+	native, ok := proc.native.(*acp.AgentProcess)
+	if !ok || native == nil || !native.AbortAsyncResume(turnID) {
+		return
+	}
+	if err := m.applyLatestAdvertisedCommands(session, proc); err != nil {
+		m.sessionLogger(session).Error("session: apply advertised commands failed", "error", err)
+	}
 }
 
 func (m *Manager) logFatalPromptBarrierFailure(
@@ -100,11 +106,7 @@ func (m *Manager) logFatalPromptBarrierFailure(
 
 func (m *Manager) stopProcessForFatalPromptFailure(
 	ctx context.Context,
-	session *Session,
 	proc *AgentProcess,
-	failure *store.SessionFailure,
-	stopCause StopCause,
-	summary string,
 ) (error, error) {
 	if proc == nil {
 		return nil, errors.New("session: fatal prompt process is unavailable")
@@ -123,10 +125,7 @@ func (m *Manager) stopProcessForFatalPromptFailure(
 		}
 	}
 
-	processWaitErr := proc.Wait()
-	typedFailure := acp.WrapFailure(failure.Kind, summary, errors.New(summary))
-	session.setStopCause(stopCause)
-	return errors.Join(typedFailure, processWaitErr), nil
+	return proc.Wait(), nil
 }
 
 func fatalPromptStopCause(failure *store.SessionFailure) StopCause {

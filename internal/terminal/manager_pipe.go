@@ -27,14 +27,17 @@ func (m *Service) OpenPipe(ctx context.Context, request PipeRequest) (Handle, er
 	if ctx == nil {
 		return nil, errors.New("terminal: open pipe context is required")
 	}
+	if len(request.Argv) == 0 || strings.TrimSpace(request.Argv[0]) == "" {
+		return nil, errors.New("terminal: pipe command is required")
+	}
+	if err := m.commandPace.wait(ctx, request.Actor); err != nil {
+		return nil, err
+	}
 	ctx, releaseMove, err := m.guardSessionWrite(ctx, request.Actor.SessionID)
 	if err != nil {
 		return nil, err
 	}
 	defer releaseMove()
-	if len(request.Argv) == 0 || strings.TrimSpace(request.Argv[0]) == "" {
-		return nil, errors.New("terminal: pipe command is required")
-	}
 	request.Title = SanitizeTitle(request.Title)
 	cwd, workspaceID, _, err := m.resolveOpenWorkspace(
 		ctx, request.WS, "", request.Cwd, request.Actor.ProfileID, &request.Actor, request.AllowedRoots...,

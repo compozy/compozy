@@ -22,6 +22,9 @@ func (s *session) infoSnapshotLocked() Info {
 	info.Exit = cloneExit(s.info.Exit)
 	if s.info.Owner != nil {
 		info.Owner = new(*s.info.Owner)
+		if info.Owner.Remote != nil {
+			info.Owner.Remote = new(*info.Owner.Remote)
+		}
 	}
 	if s.info.Foreground != nil {
 		info.Foreground = new(*s.info.Foreground)
@@ -292,7 +295,9 @@ func (s *session) authorizeClose(actor Actor) error {
 
 func (s *session) authorizeProfile(actor Actor) error {
 	info := s.Info()
-	if actor.ProfileID != info.ProfileID {
+	remoteMismatch := (actor.Kind == ActorKindRemoteAgent || s.origin.Kind == ActorKindRemoteAgent) &&
+		actor.IsAgent() && !sameActor(s.origin, actor)
+	if actor.ProfileID != info.ProfileID || remoteMismatch {
 		return &Error{Code: ErrorCodeNotFound, Message: errorMessageNotFound, Err: ErrNotFound}
 	}
 	if actor.Kind == ActorKindAgent && info.BoundRun != nil && actor.SessionID == info.BoundRun.SessionID &&

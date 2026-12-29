@@ -185,7 +185,7 @@ func (m *Manager) refreshStartLineage(ctx context.Context, spec *sessionStartSpe
 	if spec.sessionType == SessionTypeUser {
 		// Creation already validated authored provenance; this policy is daemon materialization.
 		input := store.CloneSessionLineage(spec.lineage)
-		input.PermissionPolicy = store.SessionPermissionPolicy{}
+		input.PermissionPolicy = nil
 		lineage, err := m.prepareProvenanceLineage(ctx, spec.sessionType, spec.workspace.ID, input)
 		if err != nil {
 			return err

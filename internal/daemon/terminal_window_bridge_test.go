@@ -82,6 +82,7 @@ func TestAttachTerminalWindowBridge(t *testing.T) {
 		partition windowmanager.WorkspaceID
 	}{
 		{terminalpkg.EventKindClosed, terminalpkg.ActorKindAgent, 0, bridgeTestWorkspace},
+		{terminalpkg.EventKindClosed, terminalpkg.ActorKindRemoteAgent, 0, bridgeTestWorkspace},
 		{terminalpkg.EventKindClosed, terminalpkg.ActorKindAgent, 0, windowmanager.GlobalDesktopWorkspaceID},
 		{terminalpkg.EventKindClosed, terminalpkg.ActorKindAgent, 0, windowmanager.UserDesktopWorkspaceID},
 		{terminalpkg.EventKindDeleted, terminalpkg.ActorKindAgent, 0, bridgeTestWorkspace},

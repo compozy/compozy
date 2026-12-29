@@ -1,5 +1,7 @@
 import { createStore } from "@xstate/store";
 
+import type { BrowserTab } from "@/systems/browser";
+
 import { matchBrowserInstance } from "../lib/app-catalog";
 import type { BrowserHome } from "../lib/browser-window-identity";
 import type { OsWindow, OsWindowRoute } from "../lib/os-types";
@@ -13,11 +15,23 @@ interface LocalSelection {
   openerId?: string;
 }
 
-/** A Browser that closed with its last page, and the desktop and profile it closed on. */
-interface EmptiedBrowser {
+type ClosedPage = Pick<BrowserTab, "tab_id" | "life">;
+
+/** Reopen waits for the daemon to confirm that the last page closed. */
+interface BrowserClose {
+  windowId: string;
   home: BrowserHome;
   partition: string | null;
   profile: string | undefined;
+  pageToReopen: () => Promise<ClosedPage | null>;
+  /** The prompt can still report another close after the first page returns. */
+  consumed?: ClosedPage;
+  promptShown?: boolean;
+  /** Keep the exact target across retries. A selection means the window already reopened. */
+  retry?: {
+    target: ClosedPage;
+    selection?: { route: OsWindowRoute; page: string | undefined };
+  };
 }
 
 interface BrowserWindowsContext {
@@ -26,8 +40,9 @@ interface BrowserWindowsContext {
   lastSeen: Readonly<Record<string, string>>;
   /** When the operator last closed each Browser here, by instance key. */
   closedAt: Readonly<Record<string, number>>;
-  /** The Browser whose window went with its last page, until another window closes. */
-  emptied: EmptiedBrowser | null;
+  /** The most recent Browser close, until another window closes. */
+  lastClose: BrowserClose | null;
+  restoring: BrowserClose | null;
 }
 
 function without<T>(record: Readonly<Record<string, T>>, key: string) {
@@ -42,7 +57,8 @@ export const browserWindowsStore = createStore({
     selections: {},
     lastSeen: {},
     closedAt: {},
-    emptied: null,
+    lastClose: null,
+    restoring: null,
   } as BrowserWindowsContext,
   on: {
     pageRevealed: (
@@ -70,13 +86,44 @@ export const browserWindowsStore = createStore({
         ...context.closedAt,
         ...Object.fromEntries(event.browsers.map(browser => [browser, event.at])),
       },
-      emptied: null,
+      lastClose: null,
+      restoring: null,
     }),
-    browserEmptied: (context, { home, partition, profile }: EmptiedBrowser) => ({
+    browserClosed: (
+      context,
+      { windowId, home, partition, profile, pageToReopen }: BrowserClose
+    ) => ({
       ...context,
-      emptied: { home, partition, profile },
+      lastClose: { windowId, home, partition, profile, pageToReopen },
+      restoring: null,
     }),
-    emptiedRestored: context => ({ ...context, emptied: null }),
+    promptShown: (context, event: Pick<BrowserClose, "windowId" | "pageToReopen">) => {
+      const close = context.lastClose ?? context.restoring;
+      if (!close || close.pageToReopen !== event.pageToReopen) return context;
+      // Keep the in-flight restore intact. The prompt owns the next Reopen.
+      return {
+        ...context,
+        lastClose: { ...close, windowId: event.windowId, promptShown: true },
+      };
+    },
+    restoreStarted: context => ({ ...context, restoring: context.lastClose, lastClose: null }),
+    restoreFinished: (
+      context,
+      event: { close: BrowserClose; retry?: BrowserClose["retry"]; consumed?: ClosedPage }
+    ) => {
+      if (context.restoring !== event.close) return context;
+      const prompt = context.lastClose;
+      // The failed page follows the prompt. The selection belongs to the original window.
+      const retry =
+        event.retry && prompt && prompt.windowId !== event.close.windowId
+          ? { target: event.retry.target }
+          : event.retry;
+      const owner = prompt ?? event.close;
+      const lastClose =
+        prompt || retry ? { ...owner, consumed: event.consumed ?? owner.consumed, retry } : null;
+      return { ...context, restoring: null, lastClose };
+    },
+    closeRestored: context => ({ ...context, lastClose: null, restoring: null }),
   },
 });
 

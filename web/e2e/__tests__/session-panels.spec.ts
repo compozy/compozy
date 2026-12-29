@@ -17,7 +17,7 @@ import { seedSessionsBoard } from "../fixtures/sessions-board";
 import { expect, test } from "../fixtures/test";
 import { ensureProjectWorkspace } from "../fixtures/workspace";
 
-import { specCyclePanelTree } from "@/systems/session-panels/mocks/panel-spec-cycle-tree";
+import { visualizationTree } from "@/systems/session-panels/mocks/panel-visualization-tree";
 
 // Invariant: an extension panel activated by the session's annotation shares the session's right
 // region with Review. Review and the panel exclude each other without changing Review's diff mode.
@@ -709,11 +709,11 @@ test("E2E-004: an extension panel trades the right region with Review, keeps its
 
 // Invariant: a panel built from the rich visualization kinds opens in the session window, and
 // every kind draws with its production renderer, not its fallback. Each tab shows one visible
-// fact per kind from the shared spec-cycle fixture tree.
+// fact per kind from the shared visualization fixture tree.
 // Owner: panel host + block registry against a real daemon (tree validation, capability
 // negotiation) and a real Go extension. Per-kind props and interaction are owned by Vitest.
 const vizExtensionName = "panel-viz-e2e";
-const vizPanelTitle = "Spec cycle";
+const vizPanelTitle = "Project progress";
 const vizPanelId = `ext.${vizExtensionName}.spec`;
 
 // The panel tree is the web fixture, serialized beside main.go and embedded at build time.
@@ -804,7 +804,7 @@ test("a panel of rich visualization blocks draws every kind with its production 
     await installPanelExtension(runtime, root, {
       name: vizExtensionName,
       main: vizExtensionSource,
-      files: { "tree.json": JSON.stringify(specCyclePanelTree()) },
+      files: { "tree.json": JSON.stringify(visualizationTree()) },
     });
     await expect
       .poll(async () => {
@@ -830,7 +830,7 @@ test("a panel of rich visualization blocks draws every kind with its production 
     };
 
     await test.step("Overview draws the stage track, the critical path and the usage meter", async () => {
-      await expect(slot.getByText("Billing export").first()).toBeVisible();
+      await expect(kind("stage_track")).toContainText("Progress");
       await expect(
         kind("stage_track").getByRole("button", { name: "Combine: In progress" })
       ).toBeVisible();
@@ -845,16 +845,15 @@ test("a panel of rich visualization blocks draws every kind with its production 
 
     await test.step("Parts draws the dependency map", async () => {
       await openTab("Parts");
-      // The producer sends the full scope in the title and the face name in short_label.
-      await expect(
-        kind("dag").getByRole("button", { name: /^Async export queue Backend/ })
-      ).toBeVisible();
+      const queue = kind("dag").locator('[data-dag-node="S5"]');
+      await expect(queue).toBeVisible();
+      await expect(queue).toContainText("Queue");
     });
 
     await test.step("Activity draws the lanes and the history", async () => {
       await openTab("Activity");
       await expect(kind("lanes")).toContainText("Conductor");
-      await expect(kind("activity_log")).toContainText("sent back for a fix");
+      await expect(kind("activity_log")).toContainText("Sent back for a fix");
     });
 
     await test.step("Integration draws the branch graph and the file overlaps", async () => {
@@ -869,7 +868,7 @@ test("a panel of rich visualization blocks draws every kind with its production 
       await openTab("Review");
       await expect(
         kind("findings").getByRole("button", {
-          name: /Expired download links return a server error/,
+          name: /Expired download links return an empty file/,
         })
       ).toBeVisible();
     });

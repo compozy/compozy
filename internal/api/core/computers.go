@@ -19,6 +19,7 @@ import (
 )
 
 type ComputersService interface {
+	LocalDescriptor() remoteproto.Descriptor
 	LocalSettings() config.ComputersConfig
 	PatchLocalSettings(context.Context, computers.LocalSettingsPatch) (config.ComputersConfig, error)
 	List(context.Context) ([]computers.View, error)
@@ -44,11 +45,15 @@ func (h *BaseHandlers) ListComputers(c *gin.Context) {
 
 func ComputerList(ctx context.Context, service ComputersService) (contract.ComputerListResponse, error) {
 	views, err := service.List(ctx)
+	if err != nil {
+		return contract.ComputerListResponse{}, err
+	}
 	rows := make([]contract.Computer, 0, len(views))
 	for _, view := range views {
 		rows = append(rows, ComputerDTO(view))
 	}
-	return contract.ComputerListResponse{Computers: rows, Local: localComputerDTO(service.LocalSettings())}, err
+	local := localComputerDTO(service.LocalSettings(), service.LocalDescriptor())
+	return contract.ComputerListResponse{Computers: rows, Local: local}, nil
 }
 
 func (h *BaseHandlers) PatchLocalComputer(c *gin.Context) {
@@ -63,11 +68,13 @@ func (h *BaseHandlers) PatchLocalComputer(c *gin.Context) {
 	config, err := h.Computers.PatchLocalSettings(c.Request.Context(), computers.LocalSettingsPatch{
 		RunAgents: input.RunAgents, LoadBalancing: input.LoadBalancing, Weight: input.LoadBalancingWeight,
 	})
-	h.computerResult(c, http.StatusOK, localComputerDTO(config), err)
+	h.computerResult(c, http.StatusOK, localComputerDTO(config, h.Computers.LocalDescriptor()), err)
 }
 
-func localComputerDTO(cfg config.ComputersConfig) contract.LocalComputer {
+func localComputerDTO(cfg config.ComputersConfig, d remoteproto.Descriptor) contract.LocalComputer {
 	return contract.LocalComputer{
+		ID: d.ComputerID, Name: d.Name, Platform: d.Platform, Version: d.Version,
+		DeviceKind: d.DeviceKind, Model: d.Model,
 		RunAgents:           cfg.LocalRunAgents,
 		LoadBalancing:       cfg.LoadBalancing,
 		LoadBalancingWeight: cfg.LocalLoadBalancingWeight,
@@ -219,6 +226,7 @@ func (h *BaseHandlers) computerResult(c *gin.Context, status int, body any, err 
 
 func ComputerDTO(view computers.View) contract.Computer {
 	result := contract.Computer{
+		DeviceKind: view.DeviceKind, Model: view.Model,
 		ID: view.ID, AccountID: view.AccountID, Name: view.Name, Enabled: view.Enabled,
 		Status: string(view.Status), PlanState: view.PlanState, Version: view.Version, Platform: view.Platform,
 		Protocol: view.Protocol, Scopes: view.Scopes, LoadBalancingWeight: view.Weight,

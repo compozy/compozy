@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/compozy/compozy/internal/api/contract"
+	compozyconfig "github.com/compozy/compozy/internal/config"
 	"github.com/compozy/compozy/internal/remotehost"
 	"github.com/compozy/compozy/internal/session"
 	"github.com/compozy/compozy/internal/store"
@@ -39,11 +40,13 @@ func MobileRequest(ctx context.Context) bool {
 
 // transcriptEntriesFor leaves out the bytes of inline tool images for a phone. The app does not
 // show them, and one screenshot can make a page too large to load. A caller that asked for
-// references gets the address of each image instead. Other callers get every byte.
-func transcriptEntriesFor(ctx context.Context, entries []transcript.Entry) []transcript.Entry {
+// references gets the address of each image instead. Other callers get every byte. Each caller
+// sees only the agents that it can read behind the decisions.
+func transcriptEntriesFor(ctx context.Context, sessionID string, entries []transcript.Entry) []transcript.Entry {
 	if entries == nil {
 		return []transcript.Entry{}
 	}
+	entries = entriesWithVisibleResolvers(ctx, sessionID, entries)
 	if toolImageReferences(ctx) {
 		return transcript.ReferenceToolImages(entries)
 	}
@@ -55,6 +58,7 @@ func transcriptEntriesFor(ctx context.Context, entries []transcript.Entry) []tra
 
 // sessionEventFor applies the rule of transcriptEntriesFor to one stored event.
 func sessionEventFor(ctx context.Context, event store.SessionEvent) store.SessionEvent {
+	event = EventWithVisibleResolver(ctx, event)
 	if MobileRequest(ctx) {
 		event.Content = transcript.OmitEventToolImages(event.Type, event.Content)
 	}
@@ -140,6 +144,14 @@ func mobileAgentOption(payload *contract.AgentPayload, defaultAgent string) cont
 		Model:           payload.Model,
 		ReasoningEffort: payload.ReasoningEffort,
 		Default:         payload.Name == defaultAgent,
+	}
+	if option.Appearance["avatar"] == "character" && option.Appearance["color"] == nil {
+		id, ok := option.Appearance["character"].(string)
+		if !ok {
+			id = ""
+		}
+		option.Appearance = compozyconfig.CloneAgentAppearance(option.Appearance)
+		option.Appearance["color"] = compozyconfig.AgentCharacterColor(id)
 	}
 	if runtime := payload.EffectiveRuntime; runtime != nil && runtime.Provider != "" {
 		option.Provider = runtime.Provider

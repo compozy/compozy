@@ -2175,6 +2175,14 @@ describe("allowed permission receipts", () => {
     expect(work.approvals?.get("tool-call-1")).toEqual([approval]);
   });
 
+  it("Should attach an approval for one session to its tool", () => {
+    const approval = permission("p", "tool-call-1", "allow-session");
+    const [work] = deriveSessionRows([tool(1), approval, tool(2)]);
+
+    if (work?.kind !== "work") throw new Error("expected one work row");
+    expect(work.approvals?.get("tool-call-1")).toEqual([approval]);
+  });
+
   it.each([
     ["rejected", permission("p", "tool-call-1", "reject-once")],
     ["pending or expired", permission("p", "tool-call-1", null)],

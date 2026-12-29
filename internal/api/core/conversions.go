@@ -26,6 +26,10 @@ func SessionPayloadFromInfo(info *session.Info, spawnMaxChildren int) contract.S
 }
 
 func sessionPayloadFromInfoAt(info *session.Info, spawnMaxChildren int, now time.Time) contract.SessionPayload {
+	return sessionRowParts{capabilities: true}.payload(info, spawnMaxChildren, now)
+}
+
+func (parts sessionRowParts) payload(info *session.Info, spawnMaxChildren int, now time.Time) contract.SessionPayload {
 	if info == nil {
 		return contract.SessionPayload{Scope: workspaceScopeValue}
 	}
@@ -66,6 +70,7 @@ func sessionPayloadFromInfoAt(info *session.Info, spawnMaxChildren int, now time
 		AttachExpiresAt:           cloneTimePtr(info.AttachExpiresAt),
 		TranscriptEpoch:           info.TranscriptEpoch,
 		AttentionChangedAt:        cloneTimePtr(info.AttentionChangedAt),
+		PendingCredentialCount:    info.PendingCredentialCount,
 		PendingInteractions:       PendingInteractionPayloadsFromStore(info.PendingInteractions),
 		ArchivedAt:                cloneTimePtr(info.ArchivedAt),
 		PinnedAt:                  cloneTimePtr(info.PinnedAt),
@@ -79,27 +84,49 @@ func sessionPayloadFromInfoAt(info *session.Info, spawnMaxChildren int, now time
 		Escalated:                 new(info.StopEscalated),
 		Attention:                 sessionAttention(info),
 		AttentionDismissible:      session.AttentionDismissible(info),
+		AttentionAcknowledged:     session.AttentionAcknowledged(info),
+		AttentionAcknowledgeable:  session.AttentionAcknowledgeable(info),
 		StopDetail:                info.StopDetail,
 		Failure:                   SessionFailurePayloadFromStore(info.Failure),
-		AvailableCommands:         availableCommandPayloads(info.AdvertisedCommands),
-		Lineage:                   contract.SessionLineagePayloadWithSpawnDefault(info.Lineage, spawnMaxChildren),
+		AvailableCommands:         []contract.ACPAvailableCommandPayload{},
 		Annotation:                contract.SessionAnnotationPayloadFromStore(info.Annotation),
 		Annotated:                 contract.SessionAnnotatedPayloadFromStore(info.Annotated),
 		Children:                  sessionChildrenPayload(info.Children),
 		CreatedAt:                 info.CreatedAt,
 		UpdatedAt:                 info.UpdatedAt,
 	}
-	populateSessionRuntimePayload(&payload, info)
+	parts.populateRuntimeAndLineage(&payload, info, spawnMaxChildren)
 	if activity := RuntimeActivityPayloadFromSessionMeta(info.Liveness, now); activity != nil {
 		payload.Activity = activity
 	}
-	payload.Derivation = sessionDerivationPayload(info.Derivation)
+	payload.Derivation = sessionDerivationPayload(info)
 	payload.ParentTitle = info.ParentTitle
+	if info.StartedBy.Kind != "" {
+		payload.StartedBy = &contract.SessionStartedBy{Hidden: true}
+	}
 	payload.TreeParentSessionID = info.TreeParentSessionID
 	if info.BoardColumn != "" {
 		payload.BoardColumn = info.BoardColumn
 	}
 	return payload
+}
+
+func (parts sessionRowParts) populateRuntimeAndLineage(
+	payload *contract.SessionPayload, info *session.Info, spawnMaxChildren int,
+) {
+	// Effective runtime still depends on negotiated options when the client omits their catalogs.
+	populateSessionRuntimePayload(payload, info)
+	lineage := info.Lineage
+	if parts.capabilities {
+		payload.AvailableCommands = availableCommandPayloads(info.AdvertisedCommands)
+		payload.Runtime.ACPCaps = contract.ACPCapsPayloadFromACP(info.ACPCaps, info.ACPCapsKnown)
+	} else if lineage != nil {
+		compact := *lineage
+		compact.PermissionPolicy = nil
+		compact.EffectiveMCPServers = nil
+		lineage = &compact
+	}
+	payload.Lineage = contract.SessionLineagePayloadWithSpawnDefault(lineage, spawnMaxChildren)
 }
 
 func sessionChildrenPayload(counts *store.SessionBoardCounts) *contract.SessionChildrenPayload {
@@ -125,9 +152,6 @@ func populateSessionRuntimePayload(payload *contract.SessionPayload, info *sessi
 			payload.Runtime.Effective = runtime
 		}
 	}
-	if caps := contract.ACPCapsPayloadFromACP(info.ACPCaps, info.ACPCapsKnown); caps != nil {
-		payload.Runtime.ACPCaps = caps
-	}
 }
 
 // PendingInteractionPayloadsFromStore converts canonical records into sanitized wire payloads.
@@ -147,7 +171,18 @@ func PendingInteractionPayloadsFromStore(values []store.PendingInteraction) []co
 				ChoiceDescriptions: item.ChoiceDescriptions,
 			})
 		}
+		var reach store.PendingReach
+		if value.Payload.Reach != nil {
+			reach = *value.Payload.Reach
+		}
+		var action store.PendingActionInput
+		if value.Payload.Input != nil {
+			action = *value.Payload.Input
+		}
 		result = append(result, contract.PendingInteractionPayload{
+			Agent: reach.Agent, Place: reach.Place,
+			Action: action.Fields, ActionComplete: action.Complete, ActionHiddenFields: action.Hidden,
+			Resource:           value.Payload.Resource,
 			Questions:          questions,
 			InteractionID:      strings.TrimSpace(value.InteractionID),
 			SessionID:          strings.TrimSpace(value.SessionID),
@@ -170,6 +205,7 @@ func PendingInteractionPayloadsFromStore(values []store.PendingInteraction) []co
 			ResolvedAt:         cloneTimePtr(value.ResolvedAt),
 			Resolution:         strings.TrimSpace(value.Resolution),
 			ResolvedBy:         strings.TrimSpace(value.ResolvedBy),
+			Resolver:           value.Payload.Resolver,
 		})
 	}
 	return result
@@ -296,12 +332,16 @@ func runtimeActivityPayloadFromEvent(activity *acp.RuntimeActivity) *contract.Ru
 
 // SessionPayloadsFromInfos converts a session list into response payloads.
 func SessionPayloadsFromInfos(infos []*session.Info, spawnMaxChildren int) []contract.SessionPayload {
+	return sessionRowParts{capabilities: true}.payloads(infos, spawnMaxChildren)
+}
+
+func (parts sessionRowParts) payloads(infos []*session.Info, spawnMaxChildren int) []contract.SessionPayload {
 	payload := make([]contract.SessionPayload, 0, len(infos))
 	for _, info := range infos {
 		if info == nil {
 			continue
 		}
-		payload = append(payload, SessionPayloadFromInfo(info, spawnMaxChildren))
+		payload = append(payload, parts.payload(info, spawnMaxChildren, time.Now().UTC()))
 	}
 	return payload
 }

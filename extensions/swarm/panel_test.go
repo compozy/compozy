@@ -28,10 +28,23 @@ import (
 // The Swarm provider owns projections from its SQLite roster and the Host API catalog.
 func TestSwarmPanel(t *testing.T) {
 	t.Parallel()
+	t.Run("Should sum the sessions of a member before and after finish [UT-002]", testRestartTokens)
+	t.Run("Should select the swarm from an earlier session [UT-004]", func(t *testing.T) {
+		t.Parallel()
+		c, id, _ := messageFixture(t, "api")
+		switchTestSession(t, c.db, id)
+		got, err := selectPanelSwarm(t.Context(), c.db, "sess-api", "")
+		if err != nil || got != id {
+			t.Fatalf("previous session selected %q, want %q: %v", got, id, err)
+		}
+	})
+	t.Run("Should list the earlier sessions of a member from the newest [UT-017]", testPanelEarlierSessions)
+	t.Run("Should show that a member restarts in each list of the team [UT-017]", testPanelRestarting)
 	t.Run("Should isolate panel languages while sharing the same Swarm", testPanelLanguages)
 	t.Run("Should show no cost and keep the stored amount [UT-018]", testPanelWithoutCost)
 	t.Run("Should send the short facts of a run and of its notifications", testPanelRunFacts)
 	t.Run("Should agree on operator attention across read, open, status and badge [UT-053]", testPanelAttention)
+	t.Run("Should dismiss only the selected occurrence and keep questions open", testDismissNeed)
 	t.Run("Should give the host one ID for each action, for each valid member name", testPanelActionIDs)
 	t.Run("Should bound a large feed and fold retired members [UT-054]", testPanelMessagesAndMembers)
 	t.Run("Should draw the active waits from their blocked messages [UT-010]", testPanelWaits)
@@ -71,6 +84,67 @@ func TestSwarmPanel(t *testing.T) {
 	t.Run("Should share source reads across views during one workspace refresh", testPanelSharedRefresh)
 	t.Run("Should retry the same foreground patch after a definitive rate refusal", testPanelPatchBackpressure)
 	t.Run("Should send a full tree after an uncertain patch", testPanelPatchRecovery)
+}
+
+func testDismissNeed(t *testing.T) {
+	t.Parallel()
+	c, id, host := messageFixture(t, "api")
+	requirePost(t, memberCall(c, "api"), postInput{Text: "@operator Which port?", Kind: kindQuestion, RequestID: "ask"})
+	lead := snapshot(id, "sess-lead", roleLead, roleLead, activityWorking)
+	api := snapshot(id, "sess-api", roleMember, "api", activityFailed)
+	api.StopSeq = 1
+	read := func() statusResult {
+		t.Helper()
+		setReconcileCatalog(t, host, lead, api)
+		r, err := readStatus(t.Context(), c.db, id)
+		if err != nil {
+			t.Fatal(err)
+		}
+		r.applySessionActivity(map[string]contracts.AnnotatedSessionSummary{lead.ID: lead, api.ID: api})
+		return r
+	}
+	r := read()
+	rows := needRows(&r)
+	if len(rows) != 2 {
+		t.Fatalf("initial needs = %+v", rows)
+	}
+	for i := range rows {
+		actions := rows[i].Actions
+		action := actions[len(actions)-1]
+		var in dismissNeedInput
+		if action.Tool != "ext__swarm__dismiss_need" || json.Unmarshal(action.Input["key"], &in.Key) != nil ||
+			json.Unmarshal(action.Input["occurrence"], &in.Occurrence) != nil {
+			t.Fatalf("dismiss action = %+v", action)
+		}
+		if _, err := dismissNeed(t.Context(), c, in); err == nil {
+			t.Fatal("lead dismissed a need")
+		}
+		for range 2 {
+			if _, err := dismissNeed(t.Context(), operatorCall(c, lead.ID), in); err != nil {
+				t.Fatal(err)
+			}
+		}
+		r = read()
+		if got := operatorAttention(&r).count; got != 1-i || len(r.questions) != 1 {
+			t.Fatalf("attention = %d, questions = %+v", got, r.questions)
+		}
+	}
+	api.StopSeq++
+	r = read()
+	if got := needRows(&r); len(got) != 1 || got[0].Code != needStopped {
+		t.Fatalf("new occurrence = %+v", got)
+	}
+	api.AttentionSeen = true
+	r = read()
+	if operatorAttention(&r).count != 0 {
+		t.Fatal("seen failure still needs attention")
+	}
+	api.Pending.Questions = 1
+	api.AttentionAcknowledged = true
+	r = read()
+	if operatorAttention(&r).count != 0 {
+		t.Fatal("acknowledged request still needs attention")
+	}
 }
 
 func testPanelTabSequence(t *testing.T) {
@@ -812,7 +886,7 @@ func testPanelActionIDs(t *testing.T) {
 	tree := readPanelTree(t, c, id)
 	needs := findSwarmPanelBlock(tree.Tabs, needsList)
 	if needs == nil || len(needs.Groups[0].Rows) != 2 || len(needs.Groups[0].Rows[0].Detail) != 1 ||
-		len(needs.Groups[0].Rows[1].Actions) != 1 {
+		len(needs.Groups[0].Rows[1].Actions) != 2 {
 		t.Fatalf("the question and the stopped member = %+v", needs)
 	}
 	if err := hostPanelRead(t, tree); err != nil {
@@ -1737,5 +1811,298 @@ func testPanelWithoutCost(t *testing.T) {
 	}
 	if got := panelUsage(&source).Label; got != "1234567 of 2000000 tokens" {
 		t.Fatalf("default usage after Portuguese render = %q", got)
+	}
+}
+
+func testRestartTokens(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	c, id, host := messageFixture(t, "api")
+	applySQL(t, c.db, "UPDATE swarms SET created_at = '2026-12-01T09:00:00Z'")
+	applySQL(t, c.db, "UPDATE members SET usage_baseline_tokens = 100 WHERE name = 'api'")
+	switchTestSession(t, c.db, id)
+	applySQL(t, c.db, `INSERT INTO turn_spans (swarm_id, member_name, turn_id, started_at, ended_at) VALUES
+		(?1, 'api', 'first', '2026-12-01T10:01:00Z', '2026-12-01T10:05:00Z'),
+		(?1, 'api', 'second', '2026-12-01T11:01:00Z', '2026-12-01T11:05:00Z')`, id)
+	setReconcileCatalog(t, host, snapshot(id, "sess-lead", roleLead, roleLead, activityIdle),
+		snapshot(id, "sess-new", roleMember, "api#1", activityIdle))
+	missing := true
+	host.onRequest = func(method sdk.HostAPIMethod, in, out any) (bool, error) {
+		if method != sdk.HostAPIMethodSessionsUsageSummary {
+			return false, nil
+		}
+		params := in.(contracts.SessionsUsageSummaryParams)
+		result := out.(*contracts.SessionsUsageSummaryResult)
+		result.Complete = !missing
+		result.Sessions = []contracts.SessionUsageRow{
+			{SessionID: "sess-lead", Usage: contracts.SessionUsage{TotalTokens: new(int64(0))}},
+			{SessionID: "sess-new", Usage: contracts.SessionUsage{TotalTokens: new(int64(500))}},
+		}
+		if missing {
+			return true, nil
+		}
+		old := int64(1000)
+		if len(params.Windows) > 0 {
+			want := []contracts.SessionUsageWindow{
+				{SessionID: "sess-lead", From: "2026-12-01T09:00:00Z", To: "2026-12-01T12:00:00Z"},
+				{SessionID: "sess-api", From: "2026-12-01T10:00:00Z", To: "2026-12-01T11:00:00Z"},
+				{SessionID: "sess-new", From: "2026-12-01T11:00:00Z", To: "2026-12-01T12:00:00Z"},
+			}
+			if !slices.Equal(params.Windows, want) {
+				t.Errorf("windows = %+v, want %+v", params.Windows, want)
+			}
+			old = 900
+		}
+		result.Sessions = append(result.Sessions, contracts.SessionUsageRow{
+			SessionID: "sess-api", Usage: contracts.SessionUsage{TotalTokens: &old},
+		})
+		for _, group := range params.Turns {
+			for _, turn := range group.TurnIDs {
+				tokens := map[string]int64{"sess-api first": 700, "sess-new second": 500}[group.SessionID+" "+turn]
+				result.Turns = append(result.Turns, contracts.SessionTurnUsage{
+					SessionID: group.SessionID, TurnID: turn, TotalTokens: tokens,
+				})
+			}
+		}
+		return true, nil
+	}
+	sample, err := readSwarmUsage(ctx, c, id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := storeUsageSample(ctx, c.db, id, sample, nil, false); err != nil {
+		t.Fatal(err)
+	}
+	r, err := status(ctx, c, statusInput{})
+	if err != nil || r.Usage.Complete || !slices.Equal(r.Usage.MissingMembers, []string{"api"}) {
+		t.Fatalf("missing previous usage = %+v, %v", r.Usage, err)
+	}
+	missing = false
+	assertRestartTokens(t, c, id)
+	applySQL(t, c.db, "UPDATE swarms SET state = 'finished', finished_at = '2026-12-01T12:00:00Z'")
+	pending, err := readFinishedUsage(ctx, c, id)
+	if err != nil || pending.complete || pending.totalTokens != 1400 {
+		t.Fatalf("usage during turn repair = %+v, %v", pending, err)
+	}
+	applySQL(t, c.db, "UPDATE member_restarts SET events_read = 1")
+	history, err := readFinishedUsage(ctx, c, id)
+	if err != nil || !history.complete || history.totalTokens != 1400 {
+		t.Fatalf("finished usage = %+v, %v", history, err)
+	}
+	if err := storeUsageSample(ctx, c.db, id, history, nil, true); err != nil {
+		t.Fatal(err)
+	}
+	assertRestartTokens(t, c, id)
+}
+
+func assertRestartTokens(t *testing.T, c call, id string) {
+	t.Helper()
+	source, err := newPanelRefresh().loadSource(t.Context(), c, id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	r := panelRoster{statusResult: source.status, usage: source.usage, catalog: source.catalog}
+	if !r.Usage.Complete || r.Usage.TotalTokens != 1400 {
+		t.Fatalf("%s swarm usage = %+v", r.State, r.Usage)
+	}
+	member := r.memberRow(r.Members[1])
+	blocks := []contracts.PanelBlock{r.memberBlocks()[0], r.overviewTeam()[0], member}
+	for i := range blocks {
+		block := &blocks[i]
+		group := block.Groups[len(block.Groups)-1]
+		row := group.Rows[0]
+		if row.ID != "api" || row.Tokens == nil || *row.Tokens != 1400 {
+			t.Fatalf("%s %s row = %+v", r.State, block.ID, row)
+		}
+	}
+	if !slices.ContainsFunc(member.Groups[0].Rows[0].Detail, func(b contracts.PanelBlock) bool {
+		return b.Text == r.locale.tokens(1400)
+	}) {
+		t.Fatalf("%s member detail lacks the full token count", r.State)
+	}
+	block, ok, err := r.tokensBlock(t.Context(), c.db, 1<<20)
+	if err != nil || !ok {
+		t.Fatalf("activity tokens: %v", err)
+	}
+	var total, unassigned int64
+	for _, row := range block.Groups[0].Rows {
+		if row.Title == "api" && row.Tokens != nil {
+			total += *row.Tokens
+			if row.Code == tokensUnassigned {
+				unassigned = *row.Tokens
+			}
+		}
+	}
+	if total != 1400 || unassigned != 200 {
+		t.Fatalf("%s activity tokens = %d, unassigned = %d", r.State, total, unassigned)
+	}
+}
+
+// addTestRestarts adds complete restarts of api. Restart n ended the session old-n, and the current one stays.
+func addTestRestarts(t *testing.T, db *swarmStore, id string, count int) {
+	t.Helper()
+	applySQL(t, db, `WITH RECURSIVE n(i) AS (VALUES (1) UNION ALL SELECT i+1 FROM n WHERE i < ?2)
+		INSERT INTO member_restarts (swarm_id, member_name, requested_by, request_id, request_json, runtime_json,
+			state, step, epoch, started_ms, child_name, previous_session_id, session_id, joined_at, left_at)
+		SELECT ?1, 'api', 'lead', printf('again-%d', i), '{}', '{}', 'done', 6, 0, i, printf('api#%d', i),
+			printf('old-%d', i), CASE i WHEN ?2 THEN 'sess-api' ELSE printf('old-%d', i+1) END,
+			strftime('%Y-%m-%dT%H:%M:%fZ', '2026-12-01', printf('+%d hours', i-1)),
+			strftime('%Y-%m-%dT%H:%M:%fZ', '2026-12-01', printf('+%d hours', i)) FROM n`, id, count)
+	applySQL(t, db, "UPDATE members SET restarts = ? WHERE swarm_id = ? AND name = 'api'", count, id)
+}
+
+func readMemberDetail(t *testing.T, c call, id string, locale panelLanguage) *contracts.PanelPart {
+	t.Helper()
+	read, err := panelRead(t.Context(), operatorCall(c, "sess-lead"), panelReadInput{
+		SessionID: "sess-lead", SwarmID: id, Part: panelPartRef(partKindMember, id, "api"), locale: locale,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	requireDaemonRead(t, read)
+	detail := read.Tree.Detail
+	if detail == nil || detail.Error != nil {
+		t.Fatalf("member view = %+v", detail)
+	}
+	if fits, err := panelFitsBudget(detail, panelDetailBudget); !fits || err != nil {
+		t.Fatalf("the member view is over %d bytes: %v", panelDetailBudget, err)
+	}
+	return detail
+}
+
+func earlierSessionsBlock(detail *contracts.PanelPart) *contracts.PanelBlock {
+	for i := range detail.Blocks {
+		if detail.Blocks[i].Role == roleSessions {
+			return &detail.Blocks[i]
+		}
+	}
+	return nil
+}
+
+func testPanelEarlierSessions(t *testing.T) {
+	t.Parallel()
+	const restarts = 20
+	c, id, host := messageFixture(t, "api")
+	host.onRequest = func(method sdk.HostAPIMethod, _, out any) (bool, error) {
+		if method != sdk.HostAPIMethodSessionsUsageSummary {
+			return false, nil
+		}
+		out.(*contracts.SessionsUsageSummaryResult).Sessions = []contracts.SessionUsageRow{
+			{SessionID: "old-20", Usage: contracts.SessionUsage{TotalTokens: new(int64(1200))}},
+		}
+		return true, nil
+	}
+	sessions := []contracts.AnnotatedSessionSummary{
+		snapshot(id, "sess-lead", roleLead, roleLead, activityIdle),
+		snapshot(id, "sess-api", roleMember, "api", activityIdle),
+	}
+	var newest []string
+	for n := restarts; n > 0; n-- {
+		newest = append(newest, "old-"+strconv.Itoa(n))
+		sessions = append(sessions, snapshot(id, newest[len(newest)-1], roleMember, "api", activityIdle))
+	}
+	setReconcileCatalog(t, host, sessions...)
+	if block := earlierSessionsBlock(readMemberDetail(t, c, id, "en")); block != nil {
+		t.Fatalf("a member without a restart has %+v", block)
+	}
+	addTestRestarts(t, c.db, id, restarts)
+	applySQL(t, c.db, "UPDATE swarms SET created_at = '2026-12-01T00:00:00Z' WHERE id = ?", id)
+	type words struct{ title, count, ended, tokens string }
+	text := map[panelLanguage]words{
+		"en":    {"Earlier sessions", "Restarts: 20", "2026-12-01 20:00 UTC", "1200 tokens"},
+		"pt-BR": {"Sessões anteriores", "Reinícios: 20", "01/12/2026 20:00 UTC", "1.200 tokens"},
+	}
+	for _, tc := range []struct {
+		name, state, deleted string
+		failed               bool
+		locale               panelLanguage
+	}{
+		{name: "an open swarm", state: stateOpen, locale: "en"},
+		{name: "an open swarm with a deleted session", state: stateOpen, deleted: "old-7", locale: "pt-BR"},
+		{name: "a finished swarm", state: stateFinished, locale: "en"},
+		{name: "a finished swarm with a deleted session", state: stateFinished, deleted: "old-7", locale: "en"},
+		{name: "a finished swarm without a session list", state: stateFinished, failed: true, locale: "pt-BR"},
+	} {
+		// The cases share the store and the host, so they run in sequence.
+		t.Run("Should show the earlier sessions of "+tc.name, func(t *testing.T) {
+			applySQL(
+				t,
+				c.db,
+				"UPDATE swarms SET state = ?, finished_at = '2026-12-03T00:00:00Z' WHERE id = ?",
+				tc.state,
+				id,
+			)
+			setReconcileCatalog(t, host, slices.DeleteFunc(slices.Clone(sessions),
+				func(row contracts.AnnotatedSessionSummary) bool { return row.ID == tc.deleted })...)
+			if tc.failed {
+				host.onList = func(contracts.SessionsListParams) (contracts.SessionsAnnotatedListResult, error) {
+					return contracts.SessionsAnnotatedListResult{}, errInterrupted
+				}
+			}
+			shown := text[tc.locale]
+			block := earlierSessionsBlock(readMemberDetail(t, c, id, tc.locale))
+			if block == nil || block.Title != shown.title || block.Text != shown.count || len(block.Groups) != 1 ||
+				block.Groups[0].Count != restarts {
+				t.Fatalf("%s has the block %+v", tc.name, block)
+			}
+			var ids, opens []string
+			for i := range block.Groups[0].Rows {
+				row := &block.Groups[0].Rows[i]
+				ids, opens = append(ids, row.ID), append(opens, row.SessionID)
+			}
+			want := slices.DeleteFunc(slices.Clone(newest), func(session string) bool { return session == tc.deleted })
+			canOpen := want
+			if tc.failed {
+				canOpen = make([]string, restarts)
+			}
+			if !slices.Equal(ids, want) || !slices.Equal(opens, canOpen) {
+				t.Fatalf("%s has the rows %q that open %q", tc.name, ids, opens)
+			}
+			first, second := block.Groups[0].Rows[0], block.Groups[0].Rows[1]
+			if first.Title != shown.ended || first.Since != "2026-12-01T20:00:00Z" || first.Subtitle != shown.tokens ||
+				first.Tokens == nil || *first.Tokens != 1200 || second.Tokens != nil || second.Subtitle == "" {
+				t.Fatalf("%s has the first rows %+v and %+v", tc.name, first, second)
+			}
+		})
+	}
+}
+
+func testPanelRestarting(t *testing.T) {
+	t.Parallel()
+	c, id, host := messageFixture(t, "api")
+	// The catalog does not have the new session yet, and the last work of the member is complete.
+	setReconcileCatalog(t, host, snapshot(id, "sess-lead", roleLead, roleLead, activityIdle))
+	addTestRestarts(t, c.db, id, 1)
+	applySQL(t, c.db, `UPDATE member_restarts SET state = 'running', step = 5 WHERE swarm_id = ?`, id)
+	applySQL(t, c.db, `UPDATE members SET assignment_title = 'Update billing', assignment_state = 'finished'
+		WHERE swarm_id = ? AND name = 'api'`, id)
+	requireRestarting := func(place string, blocks []contracts.PanelBlock, role string) {
+		t.Helper()
+		for b := range blocks {
+			for g := range blocks[b].Groups {
+				rows := blocks[b].Groups[g].Rows
+				i := slices.IndexFunc(rows, func(row contracts.PanelRow) bool { return row.ID == "api" })
+				if blocks[b].Role != role || i < 0 {
+					continue
+				}
+				if rows[i].Status != memberRestarting || rows[i].SecondaryState != "Restarting" {
+					t.Fatalf("%s shows %q with %q", place, rows[i].Status, rows[i].SecondaryState)
+				}
+				return
+			}
+		}
+		t.Fatalf("%s has no row of the member: %+v", place, blocks)
+	}
+	requireRestarting("the member view", readMemberDetail(t, c, id, "en").Blocks, roleMember)
+	read, err := panelRead(t.Context(), operatorCall(c, "sess-lead"), panelReadInput{SessionID: "sess-lead"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{overviewTab, membersTab} {
+		i := slices.IndexFunc(read.Tree.Tabs, func(tab contracts.PanelTab) bool { return tab.ID == name })
+		if i < 0 {
+			t.Fatalf("the panel has no tab %q", name)
+		}
+		requireRestarting(name, read.Tree.Tabs[i].Blocks, roleTeam)
 	}
 }

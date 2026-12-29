@@ -41,6 +41,9 @@ const PAYLOAD_FIELDS = [
   "waiting_on",
   "attention",
   "attention_dismissible",
+  "attention_acknowledgeable",
+  "attention_acknowledged",
+  "annotated",
   "attention_changed_at",
   "supervision",
   "failure",
@@ -50,6 +53,9 @@ const PAYLOAD_FIELDS = [
   "children",
   "session_labels",
   "label_root_id",
+  "worktree_id",
+  "worktree_missing",
+  "worktree_name",
   "branch",
   "pull_request",
   "pull_request_lookup",
@@ -136,6 +142,11 @@ export function toSessionSummary(
   const workspaceId = allProjects ? ALL_PROJECTS_ID : (payload.workspace_id ?? "");
   return {
     ...pickFields(payload),
+    // Only a resolved directory confirms that a bound worktree is available again.
+    // An older computer can omit both fields. Keep the path out of the phone cache.
+    ...(payload.worktree_id && payload.working_dir && !payload.worktree_missing
+      ? { worktree_missing: false }
+      : {}),
     // A computer of an earlier release can leave these lists out.
     available_commands: payload.available_commands ?? [],
     pending_interactions: payload.pending_interactions ?? [],

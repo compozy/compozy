@@ -67,6 +67,15 @@ func cleanupExecRun(ctx context.Context, run *execRun, cause error) error {
 	// TERM gives the command a grace period to release its locks and files before the kill.
 	cleanupErr := cleanupProcess(cleanupCtx, item.proc, terminalpty.SignalTERM)
 	if !run.lifecycleStarted {
+		if item.stdin != nil {
+			item.stdin = nil
+			item.manager.releaseCredentialUse()
+		}
+		// A failed publication leaves no process waiter to finalize the visible terminal.
+		if item.vt != nil {
+			item.cancel()
+			cleanupErr = errors.Join(cleanupErr, item.vt.Close())
+		}
 		item.manager.releaseWorktreeAfterExit(item.proc, item.worktreeRelease)
 	}
 	cancelCleanup()

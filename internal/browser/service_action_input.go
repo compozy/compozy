@@ -2,6 +2,7 @@ package browser
 
 import (
 	"context"
+	"errors"
 	"log/slog"
 )
 
@@ -106,12 +107,13 @@ func (t *liveTab) actDialog(ctx context.Context, a Actor, dialog *DialogResponse
 	}
 	err = t.control.dispatchDialog(ctx, a, 0, func(work context.Context, epoch uint64) error {
 		var result dialogResult
-		if err := t.submitDialog(work, a, epoch, DialogAnswer(*dialog), &result); err != nil {
+		err := t.submitDialog(work, a, epoch, DialogAnswer(*dialog), &result)
+		if err != nil && !errors.Is(err, errCloseUnrecorded) {
 			return driverError(err)
 		}
 		out = t.actionResult(actionDialog, epoch, false)
 		out.Leave = result.Leave
-		return nil
+		return err
 	})
 	return out, err
 }

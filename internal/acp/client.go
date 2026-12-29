@@ -44,6 +44,8 @@ var (
 	// ErrLoadSessionTimeout reports that ACP session/load or session/resume timed out
 	// while the caller's context was still live.
 	ErrLoadSessionTimeout = errors.New("acp: load session timed out")
+	// ErrStartCleanupFailed reports that the process of a failed start did not stop.
+	ErrStartCleanupFailed = errors.New("acp: stop failed while cleaning up failed start")
 	// errModelConfigOptionRequired reports that a requested model needs an advertised ACP model option.
 	errModelConfigOptionRequired = errors.New("acp: model config option required")
 	// errModelConfigOptionReadOnly reports that model discovery has no writable
@@ -245,9 +247,23 @@ func (d *Driver) cleanupFailedStart(process *AgentProcess, startErr error) error
 	stopErr := d.Stop(context.Background(), process)
 	startErr = attachStderr(startErr, process.Stderr())
 	if stopErr != nil {
-		return errors.Join(startErr, fmt.Errorf("acp: stop failed while cleaning up failed start: %w", stopErr))
+		return errors.Join(startErr, fmt.Errorf("%w: %w", ErrStartCleanupFailed, stopErr))
 	}
 	return startErr
+}
+
+// survivingProcess returns the process of a failed start that still runs after its cleanup. The caller
+// keeps it to verify the exit.
+func survivingProcess(process *AgentProcess, startErr error) *AgentProcess {
+	if process == nil || process.done == nil || !errors.Is(startErr, ErrStartCleanupFailed) {
+		return nil
+	}
+	select {
+	case <-process.Done():
+		return nil
+	default:
+		return process
+	}
 }
 
 // IsLoadSessionResourceMissing reports whether a resume failed because the

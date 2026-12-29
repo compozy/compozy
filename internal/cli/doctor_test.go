@@ -342,3 +342,29 @@ func TestDoctorCaseLedgerLanguage(t *testing.T) {
 		})
 	}
 }
+
+func TestDoctorCheckpointLanguage(t *testing.T) {
+	item := diagnosticspkg.NewItem(diagnosticspkg.ItemSpec{
+		ID: "runtime.checkpoints", Code: contract.CodeDaemonHealthUnavailable, Category: contract.CategoryDaemon,
+		Title:    "Checkpoint capture failures",
+		Message:  "At least half of recent checkpoint captures failed. Check the stage durations in the daemon log.",
+		Severity: contract.SeverityWarn, DataFreshness: contract.FreshnessLive,
+	})
+	for _, tc := range []struct{ name, locale, title, message string }{
+		{"Should show the checkpoint warning in English", "en", item.Title, "Check the stage durations"},
+		{"Should show the checkpoint warning in Portuguese", cliPortuguese, "Falhas na captura de checkpoints", "Consulte a duração"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Setenv("COMPOZY_LANG", tc.locale)
+			deps, _ := newDoctorTestDeps(t, item)
+			stdout, _, err := executeRootCommand(t, deps, "doctor", "--only", item.ID, "-o", "human")
+			if err != nil || !strings.Contains(stdout, tc.title) || !strings.Contains(stdout, tc.message) {
+				t.Fatalf("doctor = %q, %v", stdout, err)
+			}
+			report, err := runDoctorJSON(t, deps, "--only", item.ID)
+			if err != nil || doctorTestItem(t, &report, item.ID).Message != item.Message {
+				t.Fatalf("doctor JSON = %+v, %v", report, err)
+			}
+		})
+	}
+}

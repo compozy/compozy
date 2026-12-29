@@ -420,12 +420,13 @@ func normalizeClarifyScope(scope toolspkg.Scope) (toolspkg.Scope, error) {
 
 func normalizeClarifyLookupScope(scope toolspkg.Scope) (toolspkg.Scope, error) {
 	normalized := toolspkg.Scope{
-		ProfileID:   strings.TrimSpace(scope.ProfileID),
-		WorkspaceID: strings.TrimSpace(scope.WorkspaceID),
-		SessionID:   strings.TrimSpace(scope.SessionID),
-		AgentName:   strings.TrimSpace(scope.AgentName),
-		ActorKind:   strings.TrimSpace(scope.ActorKind),
-		Operator:    scope.Operator,
+		ProfileID:    strings.TrimSpace(scope.ProfileID),
+		WorkspaceID:  strings.TrimSpace(scope.WorkspaceID),
+		SessionID:    strings.TrimSpace(scope.SessionID),
+		AgentName:    strings.TrimSpace(scope.AgentName),
+		ActorKind:    strings.TrimSpace(scope.ActorKind),
+		Operator:     scope.Operator,
+		RemoteCaller: scope.RemoteCaller,
 	}
 	if normalized.SessionID == "" {
 		return toolspkg.Scope{}, errors.New("daemon: clarification session ID is required")

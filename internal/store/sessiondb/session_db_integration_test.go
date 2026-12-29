@@ -89,6 +89,54 @@ func TestSessionDBLifecyclePersistsAcrossReopen(t *testing.T) {
 func TestSessionDBSupportsConcurrentReadersWithSingleWriter(t *testing.T) {
 	t.Parallel()
 
+	t.Run("Should preserve each event while reads and writes overlap idle cache release", func(t *testing.T) {
+		t.Parallel()
+		db := openTestSessionDB(t, "sess-release-race")
+		ctx := t.Context()
+		seedWriterPages(t, db)
+		const count = 40
+		start := make(chan struct{})
+		var workers sync.WaitGroup
+		workers.Go(func() {
+			<-start
+			for i := range count {
+				if err := db.Record(ctx, SessionEvent{
+					TurnID: fmt.Sprintf("turn-%d", i), Type: "agent_message", AgentName: "coder",
+					Content: fmt.Sprintf(`{"text":"event-%d"}`, i),
+				}); err != nil {
+					t.Errorf("record %d: %v", i, err)
+					return
+				}
+			}
+		})
+		workers.Go(func() {
+			<-start
+			for range count {
+				if _, err := db.Query(ctx, EventQuery{}); err != nil {
+					t.Errorf("query: %v", err)
+					return
+				}
+			}
+		})
+		close(start)
+		for range count {
+			if err := store.ShrinkIdleSQLiteCaches(ctx, db.db); err != nil {
+				t.Errorf("cache release: %v", err)
+				break
+			}
+		}
+		workers.Wait()
+		events, err := db.Query(ctx, EventQuery{})
+		if err != nil || len(events) != count {
+			t.Fatalf("events = %d, error = %v", len(events), err)
+		}
+		for i, event := range events {
+			if event.Sequence != int64(i+1) || event.TurnID != fmt.Sprintf("turn-%d", i) {
+				t.Fatalf("event %d = %+v", i, event)
+			}
+		}
+	})
+
 	t.Run("Should support concurrent readers with a single writer", func(t *testing.T) {
 		t.Parallel()
 

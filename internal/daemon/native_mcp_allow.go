@@ -22,6 +22,10 @@ func (n *daemonNativeTools) mcpAllow(
 	scope toolspkg.Scope,
 	req toolspkg.CallRequest,
 ) (toolspkg.ToolResult, error) {
+	if scope.RemoteCaller != nil {
+		return toolspkg.ToolResult{}, toolspkg.NewToolError(toolspkg.ErrorCodeDenied, req.ToolID,
+			"A remote agent cannot change MCP approvals.", toolspkg.ErrToolDenied, toolspkg.ReasonPolicyDenied)
+	}
 	var input struct {
 		ServerName       string `json:"server_name"`
 		Workspace        string `json:"workspace"`

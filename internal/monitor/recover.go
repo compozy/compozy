@@ -23,6 +23,9 @@ func (e *OwnerIneligibleError) Error() string {
 // recoveredMinTerminalWait keeps a re-armed terminal wait from starting already expired.
 const recoveredMinTerminalWait = time.Second
 
+// recoveredMinRemoteWait lets the shared poll read the other computer before an overdue wait times out.
+const recoveredMinRemoteWait = 3 * remoteInterval
+
 // OwnerScheduler is an optional Owners extension that knows which owners can resume at the same time.
 // ScheduleOwners calls resume exactly once for each session, also after ctx ends, and returns when
 // every call has returned. Without it, recovery resumes one owner after another.
@@ -81,12 +84,21 @@ func (s *Service) Recover(ctx context.Context) error {
 func (s *Service) entryFromRecord(record Record) (*entry, error) {
 	mon := record.Monitor
 	key := terminalKey(Spec{
-		Kind: mon.Kind, WorkspaceID: record.WorkspaceID, ProfileID: record.ProfileID, TerminalID: mon.TerminalID,
+		ComputerID:   mon.ComputerID,
+		Kind:         mon.Kind,
+		WorkspaceID:  record.WorkspaceID,
+		ProfileID:    record.ProfileID,
+		TerminalID:   mon.TerminalID,
+		TargetScopes: mon.TargetScopes,
 	})
 	item := &entry{
 		state: mon, terminalKey: key, timeout: record.Timeout, workspaceID: record.WorkspaceID,
 		sessionKey: sessionKey(Spec{
-			Kind: mon.Kind, Targets: mon.TargetSessionIDs, States: mon.States, TargetScopes: mon.TargetScopes,
+			ComputerID:   mon.ComputerID,
+			Kind:         mon.Kind,
+			Targets:      mon.TargetSessionIDs,
+			States:       mon.States,
+			TargetScopes: mon.TargetScopes,
 		}),
 		profileID: record.ProfileID, binding: record.OwnerBinding, version: record.Version,
 	}
@@ -358,9 +370,23 @@ func (s *Service) runRecovered(ctx context.Context, mon Monitor, item *entry) {
 	}
 	remaining := max(mon.DeadlineAt.Sub(s.now()), 0)
 	spec := Spec{
-		WorkspaceID: item.workspaceID, ProfileID: item.profileID, SessionID: mon.SessionID, Kind: mon.Kind,
-		Description: mon.Description, TerminalID: mon.TerminalID, Until: mon.Until, Pattern: mon.Pattern,
-		Targets: mon.TargetSessionIDs, States: mon.States, TargetScopes: mon.TargetScopes,
+		ComputerID:   mon.ComputerID,
+		WorkspaceID:  item.workspaceID,
+		ProfileID:    item.profileID,
+		SessionID:    mon.SessionID,
+		Kind:         mon.Kind,
+		Description:  mon.Description,
+		TerminalID:   mon.TerminalID,
+		Until:        mon.Until,
+		Pattern:      mon.Pattern,
+		Targets:      mon.TargetSessionIDs,
+		States:       mon.States,
+		TargetScopes: mon.TargetScopes,
+	}
+	if mon.ComputerID != "" {
+		spec.Timeout = max(remaining, recoveredMinRemoteWait)
+		s.run(ctx, item, mon, spec, s.recoveredRemoteWatch(spec))
+		return
 	}
 	var watch Watch
 	switch mon.Kind {
@@ -376,6 +402,21 @@ func (s *Service) runRecovered(ctx context.Context, mon Monitor, item *entry) {
 		watch = s.recoveredWatch(ctx, spec)
 	}
 	s.run(ctx, item, mon, spec, watch)
+}
+
+// recoveredRemoteWatch starts its deadline after the boot gate, because the poll reads nothing before it.
+func (s *Service) recoveredRemoteWatch(spec Spec) Watch {
+	watch := s.remoteWatch(spec, remoteSnapshot{})
+	return func(ctx context.Context) (Outcome, error) {
+		select {
+		case <-ctx.Done():
+			return Outcome{}, ctx.Err()
+		case <-s.quiesced:
+			return Outcome{}, errWatchQuiesced
+		case <-s.watchGate:
+			return watch(ctx)
+		}
+	}
 }
 
 // recoveredSessionWatch re-evaluates the targets as they are now, so a target that changed while the

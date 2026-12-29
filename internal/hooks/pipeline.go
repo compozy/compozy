@@ -322,6 +322,11 @@ func (p pipeline[P, R]) runHook(
 
 	if hook.Executor.Kind() == HookExecutorNative {
 		if executor, ok := hook.Executor.(typedNativeExecutor[P, R]); ok {
+			// A native callback must not change the caller that the next hook sees.
+			switch p.event {
+			case HookToolPreCall, HookToolPostCall, HookToolPostError:
+				payload = cloneAsyncPayload(payload)
+			}
 			patch, execErr := executor.ExecuteTyped(ctx, hook, payload)
 			if execErr != nil {
 				var zero R

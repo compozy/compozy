@@ -298,7 +298,7 @@ func TestBuiltinNativeDescriptors(t *testing.T) {
 		}
 	})
 
-	t.Run("Should keep terminal open optional and terminal write non-empty", func(t *testing.T) {
+	t.Run("Should keep terminal open optional and require one non-empty terminal write", func(t *testing.T) {
 		t.Parallel()
 
 		var openSchema struct {
@@ -314,20 +314,33 @@ func TestBuiltinNativeDescriptors(t *testing.T) {
 		var writeSchema struct {
 			Required   []string `json:"required"`
 			Properties map[string]struct {
-				MinLength uint64 `json:"minLength"`
+				MinLength uint64   `json:"minLength"`
+				Required  []string `json:"required"`
 			} `json:"properties"`
 		}
 		if err := json.Unmarshal(descriptors[toolspkg.ToolIDTerminalWrite].InputSchema, &writeSchema); err != nil {
 			t.Fatalf("terminal_write input schema unmarshal error = %v", err)
 		}
-		required := slices.Clone(writeSchema.Required)
-		slices.Sort(required)
-		if !slices.Equal(required, []string{"data", "terminal_id"}) || writeSchema.Properties["data"].MinLength != 1 {
-			t.Fatalf(
-				"terminal_write schema = required %v, data minLength %d",
-				required,
-				writeSchema.Properties["data"].MinLength,
-			)
+		if !slices.Equal(writeSchema.Required, []string{"terminal_id"}) ||
+			writeSchema.Properties["data"].MinLength != 1 ||
+			!slices.Equal(writeSchema.Properties["credential"].Required, []string{"ref"}) {
+			t.Fatalf("terminal_write schema = %+v", writeSchema)
+		}
+		write := descriptors[toolspkg.ToolIDTerminalWrite]
+		validator := compileNativeSchema(t, write, write.InputSchema, "input")
+		for input, valid := range map[string]bool{
+			`{"terminal_id":"term-000000000001","data":"ls"}`:                              true,
+			`{"terminal_id":"term-000000000001","credential":{"ref":"op://test/login/x"}}`: true,
+			`{"terminal_id":"term-000000000001"}`:                                          false,
+			`{"terminal_id":"term-000000000001","data":""}`:                                false,
+		} {
+			value, err := jsonschema.UnmarshalJSON(strings.NewReader(input))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := validator.Validate(value); (err == nil) != valid {
+				t.Errorf("terminal_write input %s valid = %t, want %t", input, err == nil, valid)
+			}
 		}
 	})
 
@@ -1601,6 +1614,10 @@ type nativeDescriptorExpectation struct {
 
 func nativeDescriptorExpectations() []nativeDescriptorExpectation {
 	return []nativeDescriptorExpectation{
+		{id: toolspkg.ToolIDCredentialCancel, risk: toolspkg.RiskMutating},
+		{id: toolspkg.ToolIDCredentialList, risk: toolspkg.RiskRead, readOnly: true},
+		{id: toolspkg.ToolIDCredentialRequest, risk: toolspkg.RiskMutating},
+		{id: toolspkg.ToolIDCredentialStatus, risk: toolspkg.RiskRead, readOnly: true},
 		{id: toolspkg.ToolIDBrowserAct, risk: toolspkg.RiskOpenWorld, openWorld: true},
 		{id: toolspkg.ToolIDBrowserClose, risk: toolspkg.RiskMutating},
 		{id: toolspkg.ToolIDBrowserReopen, risk: toolspkg.RiskMutating},
@@ -2008,6 +2025,7 @@ func nativeDescriptorExpectations() []nativeDescriptorExpectation {
 			readOnly: false, destructive: false, openWorld: false},
 		{id: "compozy__session_inputs_list", risk: toolspkg.RiskRead,
 			readOnly: true, destructive: false, openWorld: false},
+		{id: toolspkg.ToolIDSessionMessages, risk: toolspkg.RiskRead, readOnly: true},
 		{id: "compozy__session_list", risk: toolspkg.RiskRead,
 			readOnly: true, destructive: false, openWorld: false},
 		{id: "compozy__session_label_catalog", risk: toolspkg.RiskRead, readOnly: true},
@@ -2090,6 +2108,7 @@ func nativeDescriptorExpectations() []nativeDescriptorExpectation {
 			readOnly: false, destructive: true, openWorld: false},
 		{id: "compozy__session_resume_later", risk: toolspkg.RiskMutating,
 			readOnly: false, destructive: false, openWorld: false},
+		{id: toolspkg.ToolIDSessionMarkSeenBatch, risk: toolspkg.RiskMutating},
 		{id: "compozy__session_mark_seen", risk: toolspkg.RiskMutating,
 			readOnly: false, destructive: false, openWorld: false},
 		{id: toolspkg.ToolIDSessionPin, risk: toolspkg.RiskMutating},
@@ -2517,7 +2536,13 @@ func assertSessionPromptMutationSchema(t *testing.T, descriptor toolspkg.Descrip
 			}
 		})
 	}
-	assertSessionPromptMutationOutputSchema(t, descriptor.ID.String()+" output", descriptor.OutputSchema)
+	assertSessionPromptMutationOutputSchema(
+		t,
+		descriptor.ID.String()+" output",
+		descriptor.OutputSchema,
+		"prompt",
+		"retry",
+	)
 }
 
 type clarifySchemaCase struct {
@@ -2691,13 +2716,13 @@ func assertSessionRuntimeMutationSchemas(
 	}
 }
 
-func assertSessionPromptMutationOutputSchema(t *testing.T, owner string, raw json.RawMessage) {
+func assertSessionPromptMutationOutputSchema(t *testing.T, owner string, raw json.RawMessage, wantKeys ...string) {
 	t.Helper()
 	var envelope nativeObjectSchema
 	if err := json.Unmarshal(raw, &envelope); err != nil {
 		t.Fatalf("%s schema unmarshal error = %v", owner, err)
 	}
-	assertClosedObjectSchema(t, owner, envelope, []string{"prompt"})
+	assertClosedObjectSchema(t, owner, envelope, wantKeys)
 	var prompt nativeObjectSchema
 	if err := json.Unmarshal(envelope.Properties["prompt"], &prompt); err != nil {
 		t.Fatalf("%s prompt schema unmarshal error = %v", owner, err)
@@ -2807,7 +2832,7 @@ func assertSessionInputCancelSchema(t *testing.T, descriptor toolspkg.Descriptor
 	if !slices.Equal(input.Required, []string{"session_id", "queue_entry_id"}) {
 		t.Fatalf("%s input required = %#v, want [session_id queue_entry_id]", descriptor.ID, input.Required)
 	}
-	assertSessionPromptMutationOutputSchema(t, descriptor.ID.String()+" output", descriptor.OutputSchema)
+	assertSessionPromptMutationOutputSchema(t, descriptor.ID.String()+" output", descriptor.OutputSchema, "prompt")
 }
 
 func assertSessionInputPromoteSchema(t *testing.T, descriptor toolspkg.Descriptor) {
@@ -2824,7 +2849,7 @@ func assertSessionInputPromoteSchema(t *testing.T, descriptor toolspkg.Descripto
 	}, []string{
 		"session_id", "queue_entry_id", "text", "message_id", "idempotency_key",
 	}, true)
-	assertSessionPromptMutationOutputSchema(t, descriptor.ID.String()+" output", descriptor.OutputSchema)
+	assertSessionPromptMutationOutputSchema(t, descriptor.ID.String()+" output", descriptor.OutputSchema, "prompt")
 }
 
 func assertSessionInputMutationSchema(
@@ -4178,6 +4203,8 @@ func TestBuiltinEditLevelAutoApprovals(t *testing.T) {
 			"compozy__browser_request_login",
 			"compozy__browser_save_screenshot",
 			"compozy__case_conclude",
+			"compozy__credential_cancel",
+			"compozy__credential_request", // Only a person on an approval device can answer it.
 			"compozy__desktop_create",
 			"compozy__desktop_reorder",
 			"compozy__desktop_switch",
@@ -4208,6 +4235,7 @@ func TestBuiltinEditLevelAutoApprovals(t *testing.T) {
 			"compozy__session_labels_update",
 			"compozy__session_link",
 			"compozy__session_mark_seen",
+			"compozy__session_mark_seen_batch",
 			"compozy__session_move",
 			"compozy__session_pin",
 			"compozy__session_prompt",
@@ -4405,6 +4433,8 @@ func TestCheckInWritableInventory(t *testing.T) {
 			"compozy__remote_push_test":                       false,
 			"compozy__config_set":                             false,
 			"compozy__config_unset":                           false,
+			"compozy__credential_cancel":                      false,
+			"compozy__credential_request":                     false,
 			"compozy__desktop_create":                         false,
 			"compozy__desktop_delete":                         false,
 			"compozy__desktop_reorder":                        false,
@@ -4491,6 +4521,7 @@ func TestCheckInWritableInventory(t *testing.T) {
 			"compozy__session_inputs_clear":                   false,
 			"compozy__session_later":                          false,
 			"compozy__session_link":                           false,
+			"compozy__session_mark_seen_batch":                false,
 			"compozy__session_mark_seen":                      false,
 			"compozy__session_move":                           false,
 			"compozy__session_pin":                            false,

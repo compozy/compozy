@@ -10,10 +10,13 @@ import {
 import type { SessionListSort } from "../lib/session-list-preferences";
 import type { SessionListShelf } from "../lib/session-list-shelf";
 import type { SessionListFilters, SessionPayload } from "../types";
+import { scopedCatalogFilters } from "../lib/session-catalog-helpers";
 import { useSessionCatalog } from "./use-session-catalog";
 
 /** The paginated `Needs you` read across active pinned and unpinned sessions (`US-003` AC-3.2). */
 export interface SessionListNeedsYouRead {
+  filters?: SessionListFilters;
+  total?: number;
   sessions: readonly SessionPayload[];
   loading: boolean;
   failed?: boolean;
@@ -65,6 +68,16 @@ export function useSessionListNeedsYouRead({
   });
   if (!shown || !hasAttention) return undefined;
   return {
+    filters: lens
+      ? scopedCatalogFilters(
+          scope,
+          sessionListNeedsYouFilters(groupFilters),
+          lens,
+          computerId,
+          matchedWorkspaceIds
+        ).scoped
+      : undefined,
+    total: read.total,
     sessions: pending ? [] : read.sessions,
     loading: read.loading || pending,
     failed: read.failed,

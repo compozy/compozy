@@ -224,12 +224,12 @@ func (r *ActionRegistry) resolve(
 	if err := id.Validate(); err != nil {
 		return nil, unknownActionKindError(trimmed, err)
 	}
-	if tools.IsTerminalTool(id) {
+	if tools.RequiresPromptRun(id) {
 		return nil, reasonError(
 			ReasonCodeActionDependencyMissing,
 			fmt.Errorf(
-				"%w: terminal tools require an active session run and cannot execute as loop actions",
-				ErrActionDependencyMissing,
+				"%w: %s requires an active session run and cannot execute as a loop action",
+				ErrActionDependencyMissing, id,
 			),
 			map[string]string{actionDependencyMetaKey: "session_run_identity"},
 		)

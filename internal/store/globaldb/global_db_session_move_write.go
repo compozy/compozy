@@ -48,6 +48,9 @@ func (g *SessionRepo) UpdateSessionMove(
 			}
 		}
 		if seal {
+			if err := captureSessionCredentials(ctx, exec, row.SessionID); err != nil {
+				return err
+			}
 			count, err = q.SealMovedSession(ctx, sqlcgen.SealMovedSessionParams{
 				SessionID: row.SessionID, ArchivedAt: moveTimestamp(row.UpdatedAt),
 			})

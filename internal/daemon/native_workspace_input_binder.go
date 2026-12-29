@@ -29,6 +29,8 @@ var nativeWorkspaceCompositeKeywords = [...]string{
 }
 
 type nativeWorkspaceInputBinder struct {
+	computers       core.ComputersService
+	profiles        nativeProfileReader
 	workspaces      core.WorkspaceService
 	sessions        core.SessionManager
 	workspaceAccess workspaceaccess.Policy
@@ -62,6 +64,14 @@ func (b *nativeWorkspaceInputBinder) BindCallInput(
 ) (json.RawMessage, error) {
 	if descriptor.Backend.Kind != toolspkg.BackendNativeGo {
 		return input, nil
+	}
+	if scope.RemoteCaller != nil && descriptor.ID == toolspkg.ToolIDTerminalExec {
+		if _, err := terminalApprovalPromptPolicy(
+			toolspkg.CallRequest{ToolID: descriptor.ID, Input: input},
+			descriptor.ID,
+		); err != nil {
+			return nil, err
+		}
 	}
 	schema, acceptsWorkspace := nativeWorkspaceInputSchema(descriptor)
 	if !acceptsWorkspace {
@@ -166,20 +176,6 @@ func (b *nativeWorkspaceInputBinder) bindNativeWorkspaceField(
 	trusted := strings.TrimSpace(scope.WorkspaceID)
 	hasOperatorAuthority := nativeWorkspaceScopeHasOperatorAuthority(scope)
 	if nativeInputHasGlobalScope(payload) {
-		granted := false
-		if !hasOperatorAuthority && b.sessions != nil && scope.SessionID != "" {
-			info, err := b.sessions.Status(ctx, scope.SessionID)
-			if err != nil {
-				return err
-			}
-			granted = info != nil && info.EffectiveWorkspaceAccess == workspaceaccess.Unrestricted
-		}
-		if !hasOperatorAuthority && !granted && !descriptor.ReadOnly {
-			return nativeWorkspaceAccessDecisionError(
-				id,
-				workspaceaccess.Decision{Denial: workspaceaccess.DenialNeedsGrant},
-			)
-		}
 		return nil
 	}
 	if requested == "" {

@@ -410,7 +410,8 @@ export function collectTogetherColumnEntries(options: {
       (source.read === "offline" &&
         isLabeledCatalogDeniedForOfflineFallback(queryClient, slot.filters, source.key));
     if (denied) continue;
-    const facetCount = source.facets?.facets.board?.[columnId];
+    // The daemon counts without the search.
+    const facetCount = slot.filters.q ? undefined : source.facets?.facets.board?.[columnId];
     if (facetCount !== undefined) {
       hasCount = true;
       count += facetCount;

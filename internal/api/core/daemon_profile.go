@@ -23,7 +23,7 @@ func (h *BaseHandlers) CaptureDaemonProfile(c *gin.Context) {
 				http.StatusBadRequest,
 				contract.ErrorPayload{
 					Code:  daemonProfileInvalidCode,
-					Error: "seconds requires an integer from 1 to 120 and a cpu, mutex or block profile",
+					Error: "seconds requires an integer from 1 to 120 and a cpu, mutex, block or trace profile",
 				},
 			)
 			return
@@ -42,7 +42,11 @@ func (h *BaseHandlers) CaptureDaemonProfile(c *gin.Context) {
 		c.JSON(FailureStatus(c, status, err), contract.ErrorPayload{Code: code, Error: err.Error()})
 		return
 	}
-	c.Header("Content-Disposition", `attachment; filename="`+c.Param("kind")+`.pprof"`)
+	filename := c.Param("kind") + ".pprof"
+	if c.Param("kind") == "trace" {
+		filename = "execution.trace"
+	}
+	c.Header("Content-Disposition", `attachment; filename="`+filename+`"`)
 	c.Header(cacheControlHeader, cacheControlNoStore)
 	c.Data(http.StatusOK, "application/octet-stream", data.Bytes())
 }

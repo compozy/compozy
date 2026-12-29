@@ -27,6 +27,7 @@ import (
 	"github.com/compozy/compozy/internal/store"
 	"github.com/compozy/compozy/internal/store/globaldb"
 	terminalpkg "github.com/compozy/compozy/internal/terminal"
+	"github.com/compozy/compozy/internal/transcript"
 	"github.com/compozy/compozy/internal/windowmanager"
 	workspacepkg "github.com/compozy/compozy/internal/workspace"
 	"github.com/compozy/compozy/internal/workspaceaccess"
@@ -34,6 +35,68 @@ import (
 
 func TestBaseHandlersSessionAttentionSurfaces(t *testing.T) {
 	t.Parallel()
+
+	// Invariant: every mark-seen selector clears the roster alert for a healthy child.
+	// Owner: shared HTTP and UDS handlers with the real Manager and global catalog.
+	for _, tc := range []struct {
+		name, state, path, body string
+	}{
+		{"Should mark an idle child through the single route", "active", "/workspaces/ws-1/sessions/child/mark-seen", ""},
+		{"Should mark a stopped child without a runtime failure", "stopped", "/workspaces/ws-1/sessions/child/mark-seen", ""},
+		{"Should mark an idle child through the family route", "active", "/sessions/mark-seen", `{"root_session_id":"parent"}`},
+		{"Should mark a stopped child through the batch route", "stopped", "/sessions/mark-seen", `{"session_ids":["child"]}`},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			fixture, db := failedDelegationAttentionFixture(t, tc.state)
+			rosterPath := "/workspaces/ws-1/sessions/parent/subagents"
+			assertRoster := func(wantSeen bool) {
+				t.Helper()
+				response := performRequest(t, fixture.Engine, http.MethodGet, rosterPath, nil)
+				var payload contract.SubagentListPayload
+				testutil.DecodeJSONResponse(t, response, &payload)
+				if response.Code != http.StatusOK || len(payload.Subagents) != 1 {
+					t.Fatalf("roster = %d %s", response.Code, response.Body)
+				}
+				row := payload.Subagents[0]
+				if row.Status != store.SubagentStatusFailed || row.FailureSeen != wantSeen ||
+					row.AttentionDismissible == wantSeen || row.Error == nil || *row.Error != "provider failed" {
+					t.Fatalf("roster with failure_seen=%t: %s", wantSeen, response.Body)
+				}
+				summaries, err := db.VisibleSubagentSummaries(t.Context(), []string{"parent"})
+				summary := summaries["parent"]
+				if err != nil || summary.Failed != 1 || summary.Total != 1 ||
+					(summary.MostUrgent == "failed") == wantSeen {
+					t.Fatalf("parent summary = %+v, %v", summary, err)
+				}
+			}
+			assertRoster(false)
+			if tc.body != "" {
+				preview := strings.TrimSuffix(tc.body, "}") + `,"dry_run":true}`
+				report := performRequest(t, fixture.Engine, http.MethodPost, tc.path, []byte(preview))
+				var result contract.SessionMarkSeenBatchResponse
+				testutil.DecodeJSONResponse(t, report, &result)
+				if report.Code != http.StatusOK || !result.DryRun || result.Marked != 1 || result.Skipped != 0 {
+					t.Fatalf("preview = %d %s", report.Code, report.Body)
+				}
+				assertRoster(false)
+			}
+			for _, wantMarked := range []int{1, 0} {
+				response := performRequest(t, fixture.Engine, http.MethodPost, tc.path, []byte(tc.body))
+				if response.Code != http.StatusOK {
+					t.Fatalf("mark-seen = %d %s", response.Code, response.Body)
+				}
+				if tc.body != "" {
+					var result contract.SessionMarkSeenBatchResponse
+					testutil.DecodeJSONResponse(t, response, &result)
+					if result.Marked != wantMarked || result.Skipped != 0 || result.Acknowledged != 0 {
+						t.Fatalf("batch mark-seen = %s, want %d marks", response.Body, wantMarked)
+					}
+				}
+				assertRoster(true)
+			}
+		})
+	}
 
 	t.Run("Should acquire renew and release the caller presence lease", func(t *testing.T) {
 		t.Parallel()
@@ -145,7 +208,11 @@ func TestBaseHandlersSessionAttentionSurfaces(t *testing.T) {
 				Kind: store.PendingInteractionKindPermission, ProviderRequestID: "request-1",
 				Title: "Deploy with compozy_claim_secret123", Payload: store.PendingInteractionPayload{
 					Choices: []string{"safe", "compozy_claim_secret123"},
-					ToolID:  "compozy__terminal_exec",
+					ToolID:  "compozy__terminal_exec", Resource: "deploy.sh",
+					Input: &store.PendingActionInput{
+						Fields:   map[string]any{"command": "deploy", "env": map[string]any{"TOKEN": "private-value"}},
+						Complete: true,
+					},
 				},
 				Status:    store.PendingInteractionStatusPending,
 				CreatedAt: time.Date(2026, 8, 15, 20, 0, 0, 0, time.UTC),
@@ -169,6 +236,132 @@ func TestBaseHandlersSessionAttentionSurfaces(t *testing.T) {
 			payload.Interactions[0].ToolID != "compozy__terminal_exec" {
 			t.Fatalf("interactions payload = %#v, want one canonical pending row", payload)
 		}
+		if row := payload.Interactions[0]; row.Action["command"] != "deploy" || row.Resource != "deploy.sh" ||
+			row.ActionComplete || !slices.Equal(row.ActionHiddenFields, []string{"env"}) {
+			t.Fatalf("interaction action = %#v, want an incomplete action that names env", row)
+		}
+	})
+
+	t.Run("Should name the agent that decided only to a reader of that agent", func(t *testing.T) {
+		t.Parallel()
+
+		remote := store.InteractionResolver{
+			Kind: "computer", AgentName: "reviewer", ComputerID: "cmp_studio", ComputerName: "Studio",
+			SessionID: "sess-remote", SessionTitle: "Remote review",
+		}
+		local := store.InteractionResolver{
+			Kind: "session", AgentName: "coder", SessionID: "sess-agent", SessionTitle: "Local review",
+		}
+		private := store.InteractionResolver{
+			Kind: "session", AgentName: "coder", SessionID: "sess-private", SessionTitle: "Private review",
+		}
+		hidden := store.InteractionResolver{Hidden: true}
+		agent := map[string]string{
+			agentidentity.HeaderSessionID: "sess-agent",
+			agentidentity.HeaderAgent:     "coder",
+		}
+		for _, tc := range []struct {
+			name     string
+			headers  map[string]string
+			resolver store.InteractionResolver
+			want     store.InteractionResolver
+		}{
+			{name: "a person and a remote agent", resolver: remote, want: remote},
+			{name: "a person and an agent of another project", resolver: private, want: private},
+			{name: "an agent and a remote agent", headers: agent, resolver: remote, want: hidden},
+			{name: "an agent and an agent it can read", headers: agent, resolver: local, want: local},
+			{name: "an agent and an agent of another project", headers: agent, resolver: private, want: hidden},
+		} {
+			t.Run("Should answer "+tc.name, func(t *testing.T) {
+				t.Parallel()
+
+				manager := attentionRouteSessionManager()
+				status := manager.StatusFn
+				manager.StatusFn = func(ctx context.Context, id string) (*session.Info, error) {
+					if id == "sess-private" {
+						return &session.Info{ID: id, ProfileID: store.DefaultProfileID, WorkspaceID: "ws-private"}, nil
+					}
+					return status(ctx, id)
+				}
+				manager.Attention.PendingFn = func(
+					_ context.Context, sessionID string, _ []string,
+				) ([]store.PendingInteraction, error) {
+					return []store.PendingInteraction{{
+						InteractionID: "interaction-1", SessionID: sessionID,
+						Kind: store.PendingInteractionKindPermission, Status: store.PendingInteractionStatusResolved,
+						Payload: store.PendingInteractionPayload{Resolver: &tc.resolver},
+					}}, nil
+				}
+				part, err := json.Marshal(transcript.UIAgentEventPayload{
+					Type: "permission", RequestID: "request-1", Resolver: &tc.resolver,
+				})
+				if err != nil {
+					t.Fatalf("Marshal(permission part) error = %v", err)
+				}
+				manager.TranscriptPageFn = func(
+					context.Context, string, transcript.PageQuery,
+				) (transcript.Page, error) {
+					return transcript.Page{Entries: []transcript.Entry{{
+						StartSequence: 1, Sequence: 1,
+						Message: transcript.UIMessage{
+							ID: "msg-1", Role: transcript.UIRoleAssistant,
+							Parts: []transcript.UIMessagePart{{Type: "data-compozy-permission", Data: part}},
+						},
+					}}}, nil
+				}
+				fixture := newHandlerFixture(t, manager, testutil.StubObserver{}, testutil.StubWorkspaceService{})
+				fixture.Handlers.WorkspaceAccess = testutil.StubWorkspaceAccessPolicy{
+					AuthorizeFn: func(
+						_ context.Context, req workspaceaccess.Request,
+					) (workspaceaccess.Decision, error) {
+						return workspaceaccess.Decision{Allowed: req.Target.WorkspaceID != "ws-private"}, nil
+					},
+				}
+				read := func(path string, payload any) {
+					t.Helper()
+					response := testutil.PerformRequestWithHeaders(t, fixture.Engine, http.MethodGet,
+						"/workspaces/ws-1/sessions/sess-attention/"+path, nil, tc.headers)
+					if response.Code != http.StatusOK {
+						t.Fatalf("%s status = %d, want 200; body=%s", path, response.Code, response.Body.String())
+					}
+					testutil.DecodeJSONResponse(t, response, payload)
+				}
+				var interactions contract.SessionInteractionsResponse
+				read("interactions?status=resolved", &interactions)
+				if len(interactions.Interactions) != 1 || interactions.Interactions[0].Resolver == nil ||
+					*interactions.Interactions[0].Resolver != tc.want {
+					t.Fatalf("interactions = %#v, want resolver %#v", interactions.Interactions, tc.want)
+				}
+				var page contract.SessionTranscriptResponse
+				read("transcript", &page)
+				if len(page.Entries) != 1 || len(page.Entries[0].Message.Parts) != 1 {
+					t.Fatalf("transcript = %#v, want one permission part", page.Entries)
+				}
+				var receipt transcript.UIAgentEventPayload
+				if err := json.Unmarshal(page.Entries[0].Message.Parts[0].Data, &receipt); err != nil {
+					t.Fatalf("Unmarshal(permission part) error = %v", err)
+				}
+				if receipt.Resolver == nil || *receipt.Resolver != tc.want {
+					t.Fatalf("receipt resolver = %#v, want %#v", receipt.Resolver, tc.want)
+				}
+			})
+		}
+	})
+
+	t.Run("Should send an empty working profile list when the tray is idle", func(t *testing.T) {
+		t.Parallel()
+
+		manager := attentionRouteSessionManager()
+		manager.Attention.SummaryFn = func(context.Context, store.ReadScope) (store.SessionAttentionSummary, error) {
+			return store.SessionAttentionSummary{WorkingProfileIDs: []string{}}, nil
+		}
+		fixture := newHandlerFixture(t, manager, testutil.StubObserver{}, testutil.StubWorkspaceService{})
+		response := performRequest(t, fixture.Engine, http.MethodGet, "/sessions/attention-summary", nil)
+		var payload contract.SessionAttentionSummaryPayload
+		testutil.DecodeJSONResponse(t, response, &payload)
+		if response.Code != http.StatusOK || payload.WorkingProfileIDs == nil || len(payload.WorkingProfileIDs) != 0 {
+			t.Fatalf("idle summary = %d %s, want an empty working profile list", response.Code, response.Body.String())
+		}
 	})
 
 	t.Run("Should return exact totals and workspace counts", func(t *testing.T) {
@@ -183,6 +376,7 @@ func TestBaseHandlersSessionAttentionSurfaces(t *testing.T) {
 				t.Fatalf("AttentionSummary() read scope = %#v, want all profiles", readScope)
 			}
 			return store.SessionAttentionSummary{
+				WorkingProfileIDs: []string{"profile-personal"},
 				TerminalApprovals: []store.TerminalApprovalCount{
 					{WorkspaceID: "ws-1", ProfileID: "profile-work", Count: 110},
 					{WorkspaceID: "ws-1", ProfileID: "profile-personal", Count: 3},
@@ -205,6 +399,9 @@ func TestBaseHandlersSessionAttentionSurfaces(t *testing.T) {
 		if payload.NeedsYou != 101 || payload.Finished != 17 || len(payload.ByWorkspace) != 2 {
 			t.Fatalf("attention summary payload = %#v, want exact aggregate", payload)
 		}
+		if !slices.Equal(payload.WorkingProfileIDs, []string{"profile-personal"}) {
+			t.Fatalf("working profiles = %v, want only profile-personal", payload.WorkingProfileIDs)
+		}
 		if len(payload.TerminalApprovals) != 2 ||
 			payload.TerminalApprovals[0] != (contract.TerminalApprovalCountPayload{WorkspaceID: "ws-1", ProfileID: "profile-work", Count: 110}) ||
 			payload.TerminalApprovals[1].ProfileID != "profile-personal" || payload.TerminalApprovals[1].Count != 3 {
@@ -214,6 +411,110 @@ func TestBaseHandlersSessionAttentionSurfaces(t *testing.T) {
 			)
 		}
 	})
+}
+
+func failedDelegationAttentionFixture(t *testing.T, childState string) (handlerFixture, *globaldb.GlobalDB) {
+	t.Helper()
+	ctx := t.Context()
+	home := testutil.NewTestHomePaths(t)
+	db, err := globaldb.OpenGlobalDB(ctx, home.DatabaseFile)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		if err := db.Close(context.WithoutCancel(ctx)); err != nil {
+			t.Error(err)
+		}
+	})
+	const workspace = "ws-1"
+	if err := db.InsertWorkspace(
+		ctx,
+		workspacepkg.Workspace{ID: workspace, Name: "project", RootDir: t.TempDir()},
+	); err != nil {
+		t.Fatal(err)
+	}
+	at := time.Date(2026, 12, 28, 12, 0, 0, 0, time.UTC)
+	register := func(id, state string, lineage *store.SessionLineage) {
+		t.Helper()
+		if err := db.RegisterSession(ctx, &store.SessionInfo{
+			ID: id, ProfileID: store.DefaultProfileID, WorkspaceID: workspace, AgentName: "coder", Provider: "claude",
+			SessionType: "user", State: state, RuntimeStatus: store.SessionRuntimeUnbound, Lineage: lineage,
+			CreatedAt: at, UpdatedAt: at,
+		}); err != nil {
+			t.Fatal(err)
+		}
+		if err := store.WriteSessionMeta(store.SessionMetaFile(filepath.Join(home.SessionsDir, id)), &store.SessionMeta{
+			ID: id, ProfileID: store.DefaultProfileID, WorkspaceID: workspace, AgentName: "coder", Provider: "claude",
+			SessionType: "user", State: state, RuntimeStatus: store.SessionRuntimeUnbound, Lineage: lineage,
+			CreatedAt: at, UpdatedAt: at,
+		}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	register("parent", "stopped", nil)
+	register("child", childState, &store.SessionLineage{
+		Kind: store.LineageKindSpawn, ParentSessionID: "parent", RootSessionID: "parent", SpawnDepth: 1,
+		SpawnRole: store.SubagentSpawnRole,
+	})
+	if _, _, err := db.ReserveSubagent(ctx, &store.SessionSubagent{
+		ID: "delegation", WorkspaceID: workspace, ParentSessionID: "parent", ParentTurnID: "turn",
+		Origin: store.SubagentOriginDelegated, IdempotencyKey: "key", RequestFingerprint: "fingerprint",
+		Title: "delegate", Depth: 1, WakePolicy: store.SubagentWakePolicySettledOnly, CreatedAt: at, UpdatedAt: at,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.LinkChild(ctx, "delegation", "child", at); err != nil {
+		t.Fatal(err)
+	}
+	activity := store.SubagentChildActivityIdle
+	if childState == "stopped" {
+		activity = store.SubagentChildActivityStopped
+	}
+	if _, changed, err := db.FinalizeSubagent(ctx, store.SubagentFinalize{
+		ID:            "delegation",
+		Status:        store.SubagentStatusFailed,
+		ChildActivity: activity,
+		Error:         new("provider failed"),
+		SettledAt:     at,
+	}); err != nil || !changed {
+		t.Fatalf("finalize delegation = %t, %v", changed, err)
+	}
+	manager, err := session.NewManager(session.WithHomePaths(home), session.WithSessionCatalog(db))
+	if err != nil {
+		t.Fatal(err)
+	}
+	manager.SetMCPAuthorityResolver(emptyAttentionMCPAuthority{})
+	t.Cleanup(func() {
+		if err := manager.Shutdown(context.WithoutCancel(ctx)); err != nil {
+			t.Error(err)
+		}
+	})
+	service, err := session.NewSubagentService(db, manager)
+	if err != nil {
+		t.Fatal(err)
+	}
+	manager.SetSubagentService(service)
+	fixture := newHandlerFixture(
+		t,
+		attentionRouteSessionManager(),
+		testutil.StubObserver{},
+		testutil.StubWorkspaceService{},
+	)
+	fixture.Handlers.Sessions = manager
+	fixture.Handlers.Subagents = service
+	fixture.Engine.GET(
+		"/workspaces/:workspace_id/sessions/:session_id/subagents",
+		fixture.Handlers.ListSessionSubagents,
+	)
+	return fixture, db
+}
+
+type emptyAttentionMCPAuthority struct{}
+
+func (emptyAttentionMCPAuthority) EffectiveMCPAuthority(
+	context.Context, string,
+) (store.SessionPermissionPolicy, error) {
+	return store.SessionPermissionPolicy{}, nil
 }
 
 func TestBaseHandlersSessionWait(t *testing.T) {
@@ -469,7 +770,7 @@ func TestBaseHandlersAttentionOperatorScope(t *testing.T) {
 		}
 	})
 
-	t.Run("Should admit approve-all aggregate reads while keeping aggregate writes operator-only", func(t *testing.T) {
+	t.Run("Should enforce the policy decision for each aggregate read and write", func(t *testing.T) {
 		t.Parallel()
 
 		fixture := newHandlerFixture(
@@ -486,7 +787,7 @@ func TestBaseHandlersAttentionOperatorScope(t *testing.T) {
 				targets = append(targets, req)
 				if req.Target.Kind == workspaceaccess.TargetAggregate && !req.ReadOnly {
 					return workspaceaccess.Decision{
-						Source: workspaceaccess.SourceDenied, Denial: workspaceaccess.DenialNeedsGrant,
+						Source: workspaceaccess.SourceDenied, Denial: workspaceaccess.DenialModeDenyAll,
 					}, nil
 				}
 				return workspaceaccess.Decision{Allowed: true, Source: workspaceaccess.SourcePermissionMode}, nil
@@ -510,8 +811,8 @@ func TestBaseHandlersAttentionOperatorScope(t *testing.T) {
 		}
 		var payload contract.ErrorPayload
 		testutil.DecodeJSONResponse(t, write, &payload)
-		if payload.Code != "agent_scope_denied" || !strings.Contains(payload.Error, "workspace_access: unrestricted") {
-			t.Fatalf("aggregate write error = %#v, want agent_scope_denied naming the grant", payload)
+		if payload.Code != "agent_scope_denied" || !strings.Contains(payload.Error, "Deny all") {
+			t.Fatalf("aggregate write error = %#v, want agent_scope_denied naming the level", payload)
 		}
 		if len(targets) < 2 || !targets[0].ReadOnly || targets[len(targets)-1].ReadOnly {
 			t.Fatalf("policy requests = %#v, want a read then a write aggregate request", targets)

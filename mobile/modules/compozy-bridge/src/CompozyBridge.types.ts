@@ -81,6 +81,17 @@ export interface PushPublicKey {
   use: "enc";
 }
 
+/** The public part of an approval key. */
+export interface ApprovalKeyJwk {
+  kty: "EC";
+  crv: "P-256";
+  x: string;
+  y: string;
+}
+
+/** `invalid`: the enrolled biometrics changed after the creation, so the key can never sign again. */
+export type ApprovalKeyState = "ready" | "missing" | "invalid";
+
 export type SessionChangeReason = "signed_in" | "signed_out" | "revoked";
 
 export interface SessionChangeEvent {
@@ -157,6 +168,30 @@ export interface CompozyBridgeNative {
   pushPublicKey(): Promise<PushPublicKey | null>;
   signPushAttestation(): Promise<string>;
   deletePushKey(): Promise<void>;
+  /**
+   * Creates the key that approves the use of a 1Password item. `ref` names the key on this phone.
+   * Each signature needs a new biometric check, and the passcode is not sufficient. Rejects with
+   * `approval_biometrics_missing` or `approval_biometrics_locked` when the phone cannot check now.
+   */
+  createApprovalKey(ref: string): Promise<ApprovalKeyJwk>;
+  /** Shows no system check. */
+  approvalKeyState(ref: string): Promise<ApprovalKeyState>;
+  /**
+   * Shows the system check with `reason`, and signs the signing input of a compact JWS. Resolves
+   * with `base64url(r || s)`. `cancelLabel` is the button of the Android check.
+   *
+   * Rejects with `approval_cancelled` when the check did not finish, `approval_biometrics_locked`
+   * after too many tries, `approval_biometrics_missing` without enrolled biometrics,
+   * `approval_key_invalid` after a change of the biometrics, and `approval_key_missing`.
+   */
+  signWithApprovalKey(
+    ref: string,
+    signingInput: string,
+    reason: string,
+    cancelLabel: string
+  ): Promise<string>;
+  /** Sign-out, a new sign-in and a remote revocation also delete every approval key. */
+  deleteApprovalKey(ref: string): Promise<void>;
   /**
    * Names the session on the screen. While the app is open, the Android service shows no
    * notification of that session. Null for both IDs: no session is on the screen.

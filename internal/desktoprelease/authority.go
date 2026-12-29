@@ -70,6 +70,7 @@ func (a *Authority) Publish(ctx context.Context, request PublishRequest) (Operat
 	if err != nil {
 		return OperatorResult{}, errorWithCode(ErrorVerificationFailed, err)
 	}
+	seedMacBridgeFeed(request.Channel, files)
 	removePreviousWindowsManifest(files, previous.Files)
 	auditCommit, err := a.backend.Commit(ctx, CommitRequest{ParentSHA: before, Generation: generation, Files: files})
 	if err != nil {
@@ -145,6 +146,7 @@ func (a *Authority) Repair(ctx context.Context, request RepairRequest) (Operator
 	generation.PublishedAt = request.PublishedAt.UTC()
 	generation.SourceCommit = knownGood.SHA
 	files := cloneFiles(knownGood.Files)
+	seedMacBridgeFeed(request.Channel, files)
 	removePreviousWindowsManifest(files, current.Files)
 	generationBytes, err := canonicalJSON(generation)
 	if err != nil {

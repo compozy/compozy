@@ -4,6 +4,8 @@ import "time"
 
 const (
 	cliDeletedKey     = "deleted"
+	cliSkippedKey     = "skipped"
+	cliUnchangedKey   = "unchanged"
 	cliCanceledKey    = "canceled"
 	cliDeliveryKey    = "delivery"
 	cliBindingsKey    = "bindings"
@@ -29,7 +31,9 @@ const (
 	cliSourcesKey     = "sources"
 	cliToolsKey       = "tools"
 	cliWorkspaceIDKey = "workspace_id"
+	cliNameKey        = "name"
 	cliNameHeader     = "NAME"
+	cliWaitingKey     = "waiting"
 	cliLoopHeader     = "LOOP"
 	cliTitleHeader    = "TITLE"
 	cliKindHeader     = "KIND"

@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"context"
 	"slices"
+	"strings"
 )
 
 const readOnlySwarmNotice = "Swarm data is read-only after an integrity check failure. " +
@@ -34,10 +35,11 @@ func stopReadOnlySwarm(ctx context.Context, c call, in controlInput) (stopResult
 	for _, row := range catalog {
 		if row.Annotation.Namespace == Name && row.Annotation.Key == id && row.Annotation.Kind == roleMember &&
 			row.CreatedByExtension {
-			members = append(members, lifecycleMember{name: row.Annotation.Name, sessionID: row.ID})
+			name, _, _ := strings.Cut(row.Annotation.Name, "#")
+			members = append(members, lifecycleMember{name: name, sessionID: row.ID})
 		}
 	}
 	slices.SortFunc(members, func(a, b lifecycleMember) int { return cmp.Compare(a.name, b.name) })
-	return stopCatalogMembers(ctx, c, stopResult{State: stateReadOnly, ReadOnly: true, Stopped: []string{},
+	return stopCatalogMembers(ctx, c, actor{}, stopResult{State: stateReadOnly, ReadOnly: true, Stopped: []string{},
 		Warnings: []string{readOnlySwarmNotice}}, members, catalog)
 }

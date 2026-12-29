@@ -94,6 +94,11 @@ func (g *SessionRepo) SetSessionArchived(
 			return e
 		}
 		now := store.FormatTimestamp(g.now())
+		if archived {
+			if e := captureSessionCredentials(ctx, exec, ids...); e != nil {
+				return e
+			}
+		}
 		if e := setSessionFamilyArchive(ctx, q, workspaceID, sessionID, encoded, now, archived); e != nil {
 			return e
 		}

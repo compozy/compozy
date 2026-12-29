@@ -44,6 +44,7 @@ description: Generated CompozyOS config lifecycle matrix for live apply, session
 | `client.*`                                         | `live`             | `live`             | `none`                                  |
 | `cmd_palette.*`                                    | `live`             | `live`             | `none`                                  |
 | `computers.*`                                      | `live`             | `live`             | `none`                                  |
+| `credentials.*`                                    | `live`             | `live`             | `none`                                  |
 | `daemon.keep_awake`                                | `restart-required` | `restart-required` | `restart-daemon`                        |
 | `daemon.load.*`                                    | `restart-required` | `restart-required` | `restart-daemon`                        |
 | `daemon.memory_report_interval`                    | `restart-required` | `restart-required` | `restart-daemon`                        |
@@ -81,7 +82,6 @@ description: Generated CompozyOS config lifecycle matrix for live apply, session
 | `model_catalog.*`                                  | `restart-required` | `restart-required` | `restart-daemon`                        |
 | `observability.*`                                  | `restart-required` | `restart-required` | `restart-daemon`                        |
 | `permissions.*`                                    | `session-rebind`   | `session-rebind`   | `new-session`                           |
-| `project_approvals`                                | `restart-required` | `restart-required` | `restart-daemon`                        |
 | `provider_adapters.*`                              | `live`             | `live`             | `none`                                  |
 | `provider_usage.*`                                 | `live`             | `live`             | `none`                                  |
 | `provider_usage.providers.*.*`                     | `live`             | `live`             | `none`                                  |
@@ -110,6 +110,7 @@ description: Generated CompozyOS config lifecycle matrix for live apply, session
 | `task.orchestration.profile.default_worktree_mode` | `live`             | `live`             | `none`                                  |
 | `terminal.*`                                       | `live`             | `live`             | `none`                                  |
 | `tools.*`                                          | `restart-required` | `restart-required` | `restart-daemon`                        |
+| `tools.hosted_mcp.schema_max_bytes`                | `live`             | `live`             | `none`                                  |
 | `user_scope.work_dir`                              | `live`             | `live`             | `none`                                  |
 | `vault.*`                                          | `restart-required` | `restart-required` | `restart-daemon`                        |
 | `window_manager.*`                                 | `live`             | `live`             | `none`                                  |

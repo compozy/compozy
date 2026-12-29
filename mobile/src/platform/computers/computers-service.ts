@@ -232,6 +232,13 @@ export class ComputersService implements ComputersApi {
   canWatchAllProfiles = (id: string): boolean =>
     this.find(id)?.capabilities?.includes("mobile_catalog.v1") === true;
 
+  /** An older computer has no route that a phone can use to approve a 1Password item. */
+  canApproveCredentials = (id: string): boolean =>
+    this.find(id)?.capabilities?.includes("mobile_credentials.v1") === true;
+
+  /** The last known computers. It does not call the cloud. */
+  current = (): ComputerSnapshot[] => this.snapshots();
+
   /** Records a failure of a later call through the tunnel, for example `access_unconfirmed`. */
   reportFailure = (computerId: string, code: string): void => {
     // A refusal of one operation, a missing session or a provider error says nothing about access.

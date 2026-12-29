@@ -285,6 +285,13 @@ export type AddComputerRequest = {
   user?: string;
 };
 
+export type AddCredentialApproverRequest = {
+  jws?: string;
+  name: string;
+  registration: string;
+  webauthn?: WebAuthnRegistration | null;
+};
+
 export type AddMarketplaceSourceRequest = {
   name?: string;
   ref: string;
@@ -609,6 +616,11 @@ export type AgentInstancePayload = {
   provider: string;
   quiet_streak: number;
   resolved_appearance: {
+    body?: {
+      color?: string;
+      id: string;
+    };
+    character?: string;
     [key: string]: unknown;
   };
   scope: string;
@@ -957,6 +969,11 @@ export type AgentPayload = {
   accepts?: Array<string>;
   acp_options?: Array<AgentACPOptionSelection>;
   appearance?: {
+    body?: {
+      color?: string;
+      id: string;
+    };
+    character?: string;
     [key: string]: unknown;
   };
   auto_compact_window?: number | null;
@@ -985,6 +1002,11 @@ export type AgentPayload = {
   provider: string;
   reasoning_effort?: string;
   resolved_appearance: {
+    body?: {
+      color?: string;
+      id: string;
+    };
+    character?: string;
     [key: string]: unknown;
   };
   session_approval?: string;
@@ -1017,6 +1039,11 @@ export type AgentProbeHealthPayload = {
   status: string;
 };
 
+export type AgentReachResponse = {
+  nonce: string;
+  protocol: string;
+};
+
 export type AgentRef = {
   label: string;
   session_id: string;
@@ -1024,6 +1051,7 @@ export type AgentRef = {
 
 export type AgentResponse = {
   agent: AgentPayload;
+  warning_codes?: Array<string>;
   warnings?: Array<string>;
 };
 
@@ -1040,6 +1068,7 @@ export type AgentSessionPayload = {
   id: string;
   lineage?: SessionLineagePayload | null;
   name?: string;
+  started_by?: SessionStartedBy | null;
   state: "starting" | "active" | "stopping" | "stopped";
   type?: "user" | "system" | "coordinator" | "spawned";
   updated_at: string;
@@ -1366,13 +1395,22 @@ export type ApprovalDelivery = {
   state: string;
 };
 
+export type ApprovalProof = {
+  jws?: string;
+  webauthn?: WebAuthnAssertion | null;
+};
+
+export type ApproveCredentialRequest = {
+  proof: ApprovalProof;
+};
+
 export type ApproveLoopRunRequest = {
   decision: "approve" | "request_changes" | "reject";
   gate_id: string;
 };
 
 export type ApproveSessionRequest = {
-  decision: string;
+  decision: "allow-once" | "allow-session" | "allow-always" | "reject-once" | "reject-always";
   request_id: string;
   turn_id: string;
 };
@@ -1784,6 +1822,14 @@ export type BusyInputState = {
     | "pending_boundary"
     | "after_turn"
     | "interrupt_fallback";
+};
+
+export type CallerCeiling = {
+  approvals: string;
+  instance_depth: number;
+  level: string;
+  tools?: Array<string> | null;
+  workspace_access?: string;
 };
 
 export type CancelComputerMoveResponse = {
@@ -2250,6 +2296,10 @@ export type ChangeTotalsPayload = {
   partial?: boolean;
 };
 
+export type CheckCredentialSourceResponse = {
+  source: CredentialSource;
+};
+
 export type CheckInCase = {
   attempt_id: string;
   id: string;
@@ -2421,6 +2471,97 @@ export type ClarifyItemAnswerRequest = {
   text?: string;
 };
 
+export type ClientPerformanceRequest = {
+  processes?: Array<DesktopProcessSample>;
+  timings?: Array<ClientTimingSample>;
+};
+
+export type ClientTimingSample = {
+  duration_ms: number;
+  kind: "interaction" | "long_frame";
+  layout_ms: number;
+  route:
+    | "/"
+    | "/activity"
+    | "/agents"
+    | "/agents/$name"
+    | "/agents/$name/$page"
+    | "/agents/$name/sessions/$id"
+    | "/agents/$name/settings"
+    | "/automations"
+    | "/automations/jobs/$jobId"
+    | "/automations/triggers/$triggerId"
+    | "/browser"
+    | "/browser/$tabId"
+    | "/browser/journal"
+    | "/cases"
+    | "/cases/$id"
+    | "/design-system"
+    | "/files"
+    | "/files/$workspaceId"
+    | "/loop-runs"
+    | "/loop-runs/$runId"
+    | "/loop-runs/$runId/diff"
+    | "/loops"
+    | "/loops/$name"
+    | "/loops/$name/configure"
+    | "/loops/$name/editor"
+    | "/loops/$name/run"
+    | "/marketplace"
+    | "/marketplace/$entryId"
+    | "/marketplace/categories/$category"
+    | "/marketplace/installed"
+    | "/new-tab"
+    | "/quiet-heartbeats"
+    | "/session/$id"
+    | "/sessions"
+    | "/settings"
+    | "/settings/account"
+    | "/settings/appearance"
+    | "/settings/attention"
+    | "/settings/automation"
+    | "/settings/browser"
+    | "/settings/computers"
+    | "/settings/defaults"
+    | "/settings/extensions"
+    | "/settings/gateway"
+    | "/settings/general"
+    | "/settings/hooks"
+    | "/settings/labels"
+    | "/settings/layouts"
+    | "/settings/marketplace"
+    | "/settings/mcp"
+    | "/settings/observability"
+    | "/settings/palette"
+    | "/settings/profiles"
+    | "/settings/provider-usage"
+    | "/settings/providers"
+    | "/settings/roles"
+    | "/settings/shortcuts"
+    | "/settings/skills"
+    | "/settings/terminal"
+    | "/sign-in"
+    | "/tasks"
+    | "/tasks/$"
+    | "/terminal"
+    | "/terminal/$terminalId"
+    | "/usage"
+    | "/vault"
+    | "other";
+  script_ms: number;
+  source:
+    | "classic-script"
+    | "event-listener"
+    | "keyboard"
+    | "layout"
+    | "module-script"
+    | "other"
+    | "pointer"
+    | "reject-promise"
+    | "resolve-promise"
+    | "user-callback";
+};
+
 export type CloseFailure = {
   code: string;
   message: string;
@@ -2436,6 +2577,11 @@ export type CloseResult = {
 
 export type CloseSessionComponentLiveResponse = {
   closed: boolean;
+};
+
+export type ClosedWatch = {
+  reason: string;
+  watch_id: string;
 };
 
 export type CmdPaletteClient = {
@@ -2604,11 +2750,13 @@ export type ComponentImageRequest = {
 export type Computer = {
   account_id: string;
   added_at: string;
+  device_kind?: string;
   diagnosis: ComputerDiagnosis | null;
   enabled: boolean;
   id: string;
   last_connected_at: string | null;
   load_balancing_weight: number;
+  model?: string;
   name: string;
   plan_state: string;
   platform: string;
@@ -2995,6 +3143,11 @@ export type ConfirmComputerMoveRequest = {
   writers_revision: number;
 };
 
+export type ConfirmCredentialApproverRequest = {
+  code: string;
+  proof?: ApprovalProof | null;
+};
+
 export type Confirmation = {
   body?: string;
   confirm: string;
@@ -3282,6 +3435,11 @@ export type CountedCursorPagePayload = {
 export type CreateAgentPayload = {
   acp_options?: Array<AgentACPOptionSelection>;
   appearance?: {
+    body?: {
+      color?: string;
+      id: string;
+    };
+    character?: string;
     [key: string]: unknown;
   };
   auto_compact_window?: number | null;
@@ -3307,6 +3465,11 @@ export type CreateAgentPayload = {
   reasoning_effort?: string;
   remove_mcp_servers?: Array<string>;
   resolved_appearance?: {
+    body?: {
+      color?: string;
+      id: string;
+    };
+    character?: string;
     [key: string]: unknown;
   };
   session_approval?: string;
@@ -3333,6 +3496,27 @@ export type CreateAgentSkillsConfig = {
 export type CreateAppTokenRequest = {
   name: string;
   origins?: Array<string>;
+};
+
+export type CreateCredentialRequest = {
+  args?: Array<string>;
+  command?: string;
+  credentials: Array<CredentialBinding>;
+  cwd?: string;
+  duration_seconds?: number;
+  env?: {
+    [key: string]: string;
+  };
+  purpose: string;
+  terminal_id?: string;
+  visible?: boolean;
+  worktree?: string;
+};
+
+export type CreateCredentialResponse = {
+  grant?: CredentialGrant | null;
+  request?: CredentialRequest | null;
+  status?: string;
 };
 
 export type CreateJobRequest = {
@@ -3424,6 +3608,192 @@ export type CreateWorktreeRequest = {
   existing_branch?: string;
   name?: string;
   path?: string;
+};
+
+export type CredentialApprover = {
+  code?: string;
+  confirmed_at: string | null;
+  confirmed_by?: string;
+  created_at: string;
+  device_id: string;
+  expires_at?: string | null;
+  key_id: string;
+  kind: string;
+  last_used_at: string | null;
+  name: string;
+  state: string;
+  subject?: string;
+  this_device: boolean;
+};
+
+export type CredentialApproverResponse = {
+  approver: CredentialApprover;
+};
+
+export type CredentialApproversResponse = {
+  approvers: Array<CredentialApprover>;
+};
+
+export type CredentialBinding = {
+  env?: string;
+  prompt?: boolean;
+  ref: string;
+  stdin?: boolean;
+};
+
+export type CredentialChallengeRequest = {
+  kind: string;
+};
+
+export type CredentialChallengeResponse = {
+  expires_at: string;
+  registration: string;
+};
+
+export type CredentialDecider = {
+  device_id: string;
+  key_id: string;
+  kind: string;
+  name: string;
+};
+
+export type CredentialField = {
+  field_id: string;
+  kind: string;
+  label: string;
+  ref: string;
+  section_id: string;
+};
+
+export type CredentialFieldsResponse = {
+  fields: Array<CredentialField>;
+};
+
+export type CredentialGrant = {
+  created_at: string;
+  expires_at: string;
+  fields: Array<CredentialGrantField>;
+  grant_id: string;
+  profile: string;
+  request_id: string;
+  scope: string;
+  session_id: string;
+  state: string;
+  uses: number;
+};
+
+export type CredentialGrantField = {
+  item: string;
+  kind: string;
+  label: string;
+};
+
+export type CredentialGrantsResponse = {
+  grants: Array<CredentialGrant>;
+  next_cursor: string;
+};
+
+export type CredentialItem = {
+  item: string;
+  item_id: string;
+  ref: string;
+  vault: string;
+  vault_id: string;
+};
+
+export type CredentialItemsResponse = {
+  items: Array<CredentialItem>;
+};
+
+export type CredentialRef = {
+  ref: string;
+};
+
+export type CredentialRequest = {
+  agent: string;
+  created_at: string;
+  decided_at: string | null;
+  decided_by: CredentialDecider | null;
+  expires_at: string;
+  grant: CredentialGrant | null;
+  offered_seconds?: Array<number> | null;
+  parent_session_id: string;
+  profile: string;
+  reason: string;
+  request_id: string;
+  session_id: string;
+  status: string;
+  subject?: string;
+  workspace_id: string;
+};
+
+export type CredentialRequestResponse = {
+  request: CredentialRequest;
+};
+
+export type CredentialRequestsResponse = {
+  next_cursor: string;
+  recent: Array<CredentialRequest>;
+  requests: Array<CredentialRequest>;
+};
+
+export type CredentialSigningContextResponse = {
+  active_approvers: number;
+  admission: string;
+  authority_id: string;
+  computer_name: string;
+  device_id: string;
+  max_grant_seconds: number;
+  server_time: number;
+  this_device: Array<CredentialSigningKey>;
+};
+
+export type CredentialSigningKey = {
+  credential_id: string;
+  key_id: string;
+  kind: string;
+  origin: string;
+  rp_id: string;
+  state: string;
+};
+
+export type CredentialSource = {
+  checked_at: string;
+  connected_at: string;
+  kind: string;
+  last_error_code: string;
+  last_read_at: string | null;
+  revision: string;
+  vaults: Array<CredentialVault>;
+};
+
+export type CredentialSourceResponse = {
+  active_approvers: number;
+  admission: string;
+  source: CredentialSource | null;
+};
+
+export type CredentialUse = {
+  approved_by: CredentialDecider;
+  destination: string;
+  error_code: string;
+  fields: Array<CredentialGrantField>;
+  grant_id: string;
+  result: string;
+  session_id: string;
+  use_id: string;
+  used_at: string;
+};
+
+export type CredentialUsesResponse = {
+  next_cursor: string;
+  uses: Array<CredentialUse>;
+};
+
+export type CredentialVault = {
+  id: string;
+  items: number;
+  name: string;
 };
 
 export type CursorPagePayload = {
@@ -3538,6 +3908,20 @@ export type Deprecation = {
   removal_release: string;
   replacement?: string;
   surface: string;
+};
+
+export type DesktopProcessSample = {
+  cpu_percent: number;
+  memory_bytes: number;
+  process_type:
+    | "browser"
+    | "gpu"
+    | "other"
+    | "plugin"
+    | "renderer"
+    | "sandbox"
+    | "utility"
+    | "zygote";
 };
 
 export type DetailBody = {
@@ -3675,6 +4059,11 @@ export type DrainStatusResponse = {
 export type DuplicateAgentOverrides = {
   acp_options?: Array<AgentACPOptionSelection>;
   appearance?: {
+    body?: {
+      color?: string;
+      id: string;
+    };
+    character?: string;
     [key: string]: unknown;
   };
   auto_compact_window?: number | null;
@@ -5598,6 +5987,7 @@ export type HeartbeatWakeStatePayload = {
 };
 
 export type HookCatalogPayload = {
+  approval_state?: string;
   event: string;
   executor_kind?: string;
   matcher: HookMatcher;
@@ -5797,6 +6187,16 @@ export type InstallExtensionResponse = {
   extension: ExtensionPayload;
 };
 
+export type InteractionResolver = {
+  agent_name?: string;
+  computer_id?: string;
+  computer_name?: string;
+  hidden?: boolean;
+  kind?: string;
+  session_id?: string;
+  session_title?: string;
+};
+
 export type Inventory = {
   generated_at: string;
   runtimes: Array<Snapshot>;
@@ -5923,9 +6323,15 @@ export type KindDescriptor = {
 };
 
 export type LocalComputer = {
+  device_kind?: string;
+  id?: string;
   load_balancing: boolean;
   load_balancing_weight: number;
+  model?: string;
+  name?: string;
+  platform?: string;
   run_agents: boolean;
+  version?: string;
 };
 
 export type LogEntry = {
@@ -7699,6 +8105,11 @@ export type MigrationSummary = {
 
 export type MobileAgentOption = {
   appearance?: {
+    body?: {
+      color?: string;
+      id: string;
+    };
+    character?: string;
     [key: string]: unknown;
   };
   default: boolean;
@@ -8940,6 +9351,12 @@ export type PatchOp = {
 };
 
 export type PendingInteractionPayload = {
+  action?: {
+    [key: string]: unknown;
+  };
+  action_complete?: boolean;
+  action_hidden_fields?: Array<string>;
+  agent?: string;
   choice_descriptions?: Array<string>;
   choices?: Array<string>;
   choices_only?: boolean;
@@ -8951,12 +9368,17 @@ export type PendingInteractionPayload = {
   kind: string;
   mode?: string;
   multiple?: boolean;
+  place?: {
+    [key: string]: string;
+  };
   provider_request_id: string;
   questions?: Array<ClarifyItem>;
   recommended?: number | null;
   resolution?: string;
   resolved_at?: string | null;
   resolved_by?: string;
+  resolver?: InteractionResolver | null;
+  resource?: string;
   session_id: string;
   status: string;
   title?: string;
@@ -9170,6 +9592,37 @@ export type ProgressRequest = {
   step: string;
 };
 
+export type ProjectDeclarationApprovalRequest = {
+  digest: string;
+  profile?: string;
+  workspace_id: string;
+};
+
+export type ProjectDeclarationDetail = {
+  field: string;
+  value: string;
+};
+
+export type ProjectDeclarationPayload = {
+  active: boolean;
+  approved_at?: string;
+  details: Array<ProjectDeclarationDetail>;
+  digest: string;
+  id: string;
+  kind: string;
+  name: string;
+  source: string;
+  state: string;
+};
+
+export type ProjectDeclarationResponse = {
+  declaration: ProjectDeclarationPayload;
+};
+
+export type ProjectDeclarationsResponse = {
+  declarations: Array<ProjectDeclarationPayload>;
+};
+
 export type PromoteSessionInputRequest = {
   expected_turn_id?: string;
   idempotency_key: string;
@@ -9211,10 +9664,13 @@ export type PromptBrowserAnnotation = {
 export type PromptOriginMeta =
   | {
       agent_name?: string;
+      computer_id?: string;
+      computer_name?: string;
       hop: number;
       in_reply_to?: string;
       kind: string;
       notify_on_complete?: boolean;
+      profile_id?: string;
       reply_watch_id?: string;
       session_id: string;
       title_at_send?: string;
@@ -9560,6 +10016,16 @@ export type PushTestOutcome = {
   stage: string;
 };
 
+export type PutCredentialSourceRequest = {
+  reset_approvers?: boolean;
+  token: string;
+};
+
+export type PutCredentialSourceResponse = {
+  source: CredentialSource;
+  warnings: Array<string>;
+};
+
 export type PutLoopAnnotationsRequest = {
   annotations: Array<LoopAnnotationPayload>;
 };
@@ -9873,6 +10339,20 @@ export type ReloadExtensionRequest = {
   generation_hash: string;
 };
 
+export type RemoteCaller = {
+  agent_name?: string;
+  ceiling: CallerCeiling;
+  hop: number;
+  nonce: string;
+  profile_id: string;
+  reply_request_id?: string;
+  session_id: string;
+  title?: string;
+  tool_call_id?: string;
+  turn_id?: string;
+  workspace_id: string;
+};
+
 export type RemoteDevicePatchRequest = {
   approval_id?: string;
   approved?: boolean | null;
@@ -9931,6 +10411,60 @@ export type RemotePushTestRequest = {
 export type RemotePushTestResponse = {
   event_id: string;
   results: Array<PushTestOutcome>;
+};
+
+export type RemoteReply = {
+  final: boolean;
+  from: ReplySource;
+  hop: number;
+  interim: boolean;
+  outcome: string;
+  revision: number;
+  text: string;
+  truncated: boolean;
+  watch_id: string;
+};
+
+export type RemoteReplyAckInput = {
+  nonce: string;
+  revision: number;
+  watch_id: string;
+};
+
+export type RemoteReplyAckRequest = {
+  computer_proof?: string;
+  request: RemoteReplyAckInput;
+};
+
+export type RemoteReplyFindInput = {
+  nonce: string;
+  request_id: string;
+};
+
+export type RemoteReplyFindRequest = {
+  computer_proof?: string;
+  request: RemoteReplyFindInput;
+};
+
+export type RemoteReplyFindResponse = {
+  found: boolean;
+  session_id?: string;
+  watch_id?: string;
+};
+
+export type RemoteReplyPollInput = {
+  cursors: Array<ReplyCursor>;
+  nonce: string;
+};
+
+export type RemoteReplyPollRequest = {
+  computer_proof?: string;
+  request: RemoteReplyPollInput;
+};
+
+export type RemoteReplyPollResponse = {
+  closed: Array<ClosedWatch>;
+  replies: Array<RemoteReply>;
 };
 
 export type RemoteStatusResponse = {
@@ -10042,6 +10576,19 @@ export type ReplaceSessionInputRequest = {
   idempotency_key: string;
   message_id: string;
   text: string;
+};
+
+export type ReplyCursor = {
+  last_revision: number;
+  watch_id: string;
+};
+
+export type ReplySource = {
+  agent_name: string;
+  profile_id: string;
+  session_id: string;
+  title: string;
+  workspace_id: string;
 };
 
 export type ReplyWatchPayload = {
@@ -10732,6 +11279,11 @@ export type SessionActivityHealthPayload = {
 
 export type SessionAgentChoice = {
   appearance: {
+    body?: {
+      color?: string;
+      id: string;
+    };
+    character?: string;
     [key: string]: unknown;
   };
   fallback_chain?: Array<SessionAgentRoute>;
@@ -10877,6 +11429,7 @@ export type SessionAttentionSummaryPayload = {
   finished: number;
   needs_you: number;
   terminal_approvals?: Array<TerminalApprovalCountPayload>;
+  working_profile_ids?: Array<string>;
 };
 
 export type SessionBoardCountsPayload = {
@@ -11268,6 +11821,7 @@ export type SessionConversationRewindResponse = {
 
 export type SessionDerivationPayload = {
   copy_omitted_count?: number | null;
+  first_message?: SessionFirstMessagePayload | null;
   first_prompt: string;
   forked_from_moved?: boolean;
   inherited_message_count?: number | null;
@@ -11440,6 +11994,11 @@ export type SessionFileEntryPayload = {
 export type SessionFilesResponse = {
   entries: Array<SessionFileEntryPayload>;
   truncated: boolean;
+};
+
+export type SessionFirstMessagePayload = {
+  attachments?: Array<PromptAttachmentRef>;
+  text?: string;
 };
 
 export type SessionFolderPayload = {
@@ -11816,8 +12375,70 @@ export type SessionMCP = {
   usable: number;
 };
 
+export type SessionMarkSeenBatchRequest = {
+  acknowledge_blockers?: boolean;
+  all_workspaces?: boolean;
+  dry_run?: boolean;
+  root_session_id?: string;
+  session_ids?: Array<string>;
+  workspace_id?: string;
+};
+
+export type SessionMarkSeenBatchResponse = {
+  acknowledged: number;
+  dry_run: boolean;
+  failures: Array<SessionMarkSeenFailure>;
+  marked: number;
+  matched: number;
+  skip_counts: {
+    [key: string]: number;
+  };
+  skipped: number;
+  unchanged: number;
+};
+
+export type SessionMarkSeenFailure = {
+  code: string;
+  error: string;
+  session_id: string;
+};
+
+export type SessionMarkSeenRequest = {
+  acknowledge_blockers?: boolean;
+};
+
+export type SessionMessagePayload = {
+  created_at: string;
+  from: SessionMessageSender;
+  id: string;
+  kind: "message" | "answer" | "file";
+  to: SessionMessageReceiver;
+};
+
+export type SessionMessageReceiver = {
+  session_id: string;
+  workspace_id: string;
+};
+
+export type SessionMessageSender = {
+  agent_name?: string;
+  computer_id?: string;
+  computer_name?: string;
+  hidden?: boolean;
+  kind?: string;
+  session_id?: string;
+  title?: string;
+  workspace_id?: string;
+};
+
+export type SessionMessagesResponse = {
+  messages: Array<SessionMessagePayload>;
+  next_cursor: string;
+};
+
 export type SessionMonitorPayload = {
   branch?: string;
+  computer_id?: string;
   created_at: string;
   deadline_at: string;
   description: string;
@@ -11879,6 +12500,8 @@ export type SessionPayload = {
   attachable: boolean;
   attached_to?: string;
   attention?: string;
+  attention_acknowledgeable?: boolean;
+  attention_acknowledged?: boolean;
   attention_changed_at?: string | null;
   attention_dismissible?: boolean;
   available_commands: Array<ACPAvailableCommandPayload>;
@@ -11925,6 +12548,7 @@ export type SessionPayload = {
   monitor_summary?: SessionMonitorSummaryPayload | null;
   name?: string;
   parent_title?: string;
+  pending_credential_count?: number;
   pending_interactions: Array<PendingInteractionPayload>;
   permission_mode_degraded: boolean;
   pinned_at?: string | null;
@@ -11944,6 +12568,7 @@ export type SessionPayload = {
   runtime: SessionRuntimePayload;
   scope: string;
   session_labels?: Array<SessionLabel>;
+  started_by?: SessionStartedBy | null;
   state: "starting" | "active" | "stopping" | "stopped";
   stop_cause?: string;
   stop_detail?: string;
@@ -11976,6 +12601,8 @@ export type SessionPayload = {
   workspace_path?: string;
   worktree_binding?: WorktreeBindingAvailability | null;
   worktree_id?: string;
+  worktree_missing?: boolean;
+  worktree_name?: string;
 };
 
 export type SessionPermissionPolicy = {
@@ -11988,6 +12615,7 @@ export type SessionPermissionPolicy = {
   tools: Array<string>;
   tools_mode?: string;
   workspace_paths: Array<string>;
+  workspace_paths_mode?: string;
 };
 
 export type SessionPresenceRequest = {
@@ -12199,6 +12827,9 @@ export type SessionReplySent = {
   interim: boolean;
   message_id: string;
   outcome: string;
+  sender_agent_name?: string;
+  sender_computer_id?: string;
+  sender_computer_name?: string;
   sender_session_id: string;
   sender_title: string;
   sender_workspace_id: string;
@@ -12256,6 +12887,11 @@ export type SessionRewindPreviewResponse = {
 export type SessionRewindRestoredFile = {
   action: string;
   path: string;
+};
+
+export type SessionRowsResponse = {
+  missing: Array<string>;
+  sessions: Array<SessionPayload>;
 };
 
 export type SessionRuntimeMCP = {
@@ -12445,6 +13081,17 @@ export type SessionSkillInvocationPayload = {
 export type SessionSoulRefreshRequest = {
   expected_digest: string;
   idempotency_key?: string;
+};
+
+export type SessionStartedBy = {
+  computer_id?: string;
+  computer_name?: string;
+  hidden?: boolean;
+  kind?: string;
+  profile_id?: string;
+  session_id?: string;
+  title?: string;
+  workspace_id?: string;
 };
 
 export type SessionStatusResponse = {
@@ -12718,6 +13365,7 @@ export type SettingsApplyResponse = {
     | "hooks";
   skipped?: boolean;
   skipped_reason?: string;
+  warning_codes?: Array<string>;
   warnings?: Array<string>;
   workspace_id?: string;
   write_target?:
@@ -13079,6 +13727,9 @@ export type SettingsHookDeclarationPayload = {
     | "permission.request"
     | "permission.resolved"
     | "permission.denied"
+    | "credential.requested"
+    | "credential.decided"
+    | "credential.used"
     | "context.pre_compact"
     | "context.post_compact"
     | "loop.started"
@@ -13900,6 +14551,7 @@ export type SettingsShellMutationResponse = {
     | "hooks";
   skipped?: boolean;
   skipped_reason?: string;
+  warning_codes?: Array<string>;
   warnings?: Array<string>;
   workspace_id?: string;
   write_target?:
@@ -14047,6 +14699,7 @@ export type SettingsSkillsMutationResponse = {
   skipped?: boolean;
   skipped_reason?: string;
   sources: Array<SettingsSkillSourcePayload>;
+  warning_codes?: Array<string>;
   warnings?: Array<string>;
   workspace_id?: string;
   write_target?:
@@ -14811,6 +15464,7 @@ export type StepProgress = {
 };
 
 export type StopSessionRequest = {
+  include_children?: boolean;
   processes?: "keep" | "terminate";
   wait: boolean;
 };
@@ -14865,6 +15519,8 @@ export type SubagentListPayload = {
 
 export type SubagentPayload = {
   archived_at: string | null;
+  attention_acknowledgeable?: boolean;
+  attention_acknowledged?: boolean;
   attention_dismissible?: boolean;
   child_activity?: "working" | "idle" | "stopped";
   child_session_id: string | null;
@@ -14872,6 +15528,7 @@ export type SubagentPayload = {
   delivery: string;
   depth: number;
   error: string | null;
+  failure_seen?: boolean;
   hint?: string;
   isolation: string;
   labels?: {
@@ -15066,6 +15723,7 @@ export type TabPage = {
   pending_logins: number;
   tabs: Array<TabSnapshot>;
   total: number;
+  window_close?: boolean;
 };
 
 export type TabSnapshot = {
@@ -15153,7 +15811,8 @@ export type TerminalActivityResponse = {
 };
 
 export type TerminalAnswerInputRequest = {
-  input: string;
+  credential?: CredentialRef | null;
+  input?: string | null;
 };
 
 export type TerminalApprovalCountPayload = {
@@ -15182,13 +15841,21 @@ export type TerminalCloseRequest = {
 };
 
 export type TerminalCommandActorPayload = {
+  computer_id?: string;
+  computer_name?: string;
   id: string;
-  kind: "human" | "agent" | "system";
+  kind: "human" | "agent" | "remote_agent" | "system";
 };
 
 export type TerminalCommandRowPayload = {
   actor: TerminalCommandActorPayload;
-  approval: "approved_once" | "approved_always" | "allowlisted" | "human" | "none";
+  approval:
+    | "approved_once"
+    | "approved_always"
+    | "approved_on_source"
+    | "allowlisted"
+    | "human"
+    | "none";
   argv_digest?: string | null;
   command: string;
   command_id: string;
@@ -15243,6 +15910,7 @@ export type TerminalErrorResponse = {
 export type TerminalExecRequest = {
   args?: Array<string>;
   command: string;
+  credentials?: Array<CredentialBinding>;
   cwd?: string;
   env?: {
     [key: string]: string;
@@ -15308,11 +15976,12 @@ export type TerminalInfoPayload = {
 
 export type TerminalInputActorPayload = {
   id: string;
-  kind: "human" | "agent" | "system";
+  kind: "human" | "agent" | "remote_agent" | "system";
 };
 
 export type TerminalInputAnswerResponse = {
-  delivered_bytes: number;
+  delivered?: boolean;
+  delivered_bytes?: number | null;
   redacted: boolean;
 };
 
@@ -15348,7 +16017,8 @@ export type TerminalOutputShape = {
 
 export type TerminalOwnerPayload = {
   home_session_id: string;
-  opened_by: "human" | "agent" | "system";
+  opened_by: "human" | "agent" | "remote_agent" | "system";
+  remote?: TerminalRemoteOwnerPayload | null;
   session_id: string;
 };
 
@@ -15402,6 +16072,14 @@ export type TerminalRecordingResponse = {
 
 export type TerminalRejectInputRequest = {
   reason: string;
+};
+
+export type TerminalRemoteOwnerPayload = {
+  agent_name?: string;
+  computer_id?: string;
+  computer_name?: string;
+  session_id?: string;
+  title?: string;
 };
 
 export type TerminalResolvedInputRequest = {
@@ -15937,6 +16615,41 @@ export type ToolCallEventPayload = {
   workspace_id?: string;
 };
 
+export type ToolCardDetails = {
+  additions?: number | null;
+  bytes: number;
+  deletions?: number | null;
+  duration_ms?: number | null;
+  error?: string;
+  exit_code?: number | null;
+  expandable: boolean;
+  files?: Array<ToolCardFile>;
+  images?: Array<ToolImageRef>;
+  input_shortened?: Array<string>;
+  omitted: boolean;
+  outcome: string;
+  page?: ToolCardPage | null;
+  signal?: string;
+  still_running?: boolean | null;
+  terminal_id?: string;
+  updated_sequence?: number;
+};
+
+export type ToolCardFile = {
+  additions: number;
+  deletions: number;
+  path: string;
+};
+
+export type ToolCardPage = {
+  artifact_id?: string;
+  browser_profile?: string;
+  ephemeral?: boolean;
+  tab_id: string;
+  title?: string;
+  url?: string;
+};
+
 export type ToolContent = {
   data?: unknown;
   metadata?: {
@@ -15974,6 +16687,15 @@ export type ToolDescriptorPayload = {
   tool_id: string;
   toolsets?: Array<string>;
   visibility: "internal" | "operator" | "session" | "model";
+};
+
+export type ToolDetail = {
+  entry_id: string;
+  epoch: number;
+  generation: number;
+  part: UIMessagePart;
+  part_updated_sequence: number;
+  updated_sequence: number;
 };
 
 export type ToolErrorPayload = {
@@ -16154,6 +16876,12 @@ export type ToolErrorResponse = {
   error: ToolErrorPayload;
 };
 
+export type ToolImageRef = {
+  bytes: number;
+  digest: string;
+  mime: string;
+};
+
 export type ToolInvokeMetadata = {
   computer_id: string;
 };
@@ -16161,8 +16889,10 @@ export type ToolInvokeMetadata = {
 export type ToolInvokeRequest = {
   agent_name?: string;
   approval_token?: string;
+  computer_proof?: string;
   correlation_id?: string;
   input: unknown;
+  remote_caller?: RemoteCaller | null;
   sensitive_input_fields?: Array<string>;
   session_id?: string;
   tool_call_id?: string;
@@ -16684,6 +17414,7 @@ export type UIMessage = {
 export type UIMessagePart = {
   canonicalToolId?: string;
   data?: unknown;
+  details?: ToolCardDetails | null;
   errorText?: string;
   filename?: string;
   id?: string;
@@ -17070,6 +17801,22 @@ export type WaitResult = {
   matched: boolean;
   tab_id: string;
   url: string;
+};
+
+export type WebAuthnAssertion = {
+  authenticator_data: string;
+  client_data_json: string;
+  credential_id: string;
+  signature: string;
+  statement: string;
+};
+
+export type WebAuthnRegistration = {
+  algorithm: number;
+  authenticator_data: string;
+  client_data_json: string;
+  credential_id: string;
+  public_key: string;
 };
 
 export type WebhookDeliveryPayload = {
@@ -17550,6 +18297,11 @@ export type AgentMCPServerInputWritable = {
 export type CreateAgentPayloadWritable = {
   acp_options?: Array<AgentACPOptionSelection>;
   appearance?: {
+    body?: {
+      color?: string;
+      id: string;
+    };
+    character?: string;
     [key: string]: unknown;
   };
   auto_compact_window?: number | null;
@@ -17575,6 +18327,11 @@ export type CreateAgentPayloadWritable = {
   reasoning_effort?: string;
   remove_mcp_servers?: Array<string>;
   resolved_appearance?: {
+    body?: {
+      color?: string;
+      id: string;
+    };
+    character?: string;
     [key: string]: unknown;
   };
   session_approval?: string;
@@ -26858,6 +27615,52 @@ export type StateCaseOutcomeResponses = {
 
 export type StateCaseOutcomeResponse = StateCaseOutcomeResponses[keyof StateCaseOutcomeResponses];
 
+export type RecordClientPerformanceData = {
+  /**
+   * JSON request body
+   */
+  body: ClientPerformanceRequest;
+  path?: never;
+  query?: never;
+  url: "/api/client-performance";
+};
+
+export type RecordClientPerformanceErrors = {
+  /**
+   * Invalid performance batch
+   */
+  400: ErrorPayload;
+  /**
+   * Sign in required
+   */
+  401: ErrorPayload;
+  /**
+   * Forbidden
+   */
+  403: ErrorPayload;
+  /**
+   * Payload too large
+   */
+  413: ErrorPayload;
+  /**
+   * Rate limited
+   */
+  429: ErrorPayload;
+};
+
+export type RecordClientPerformanceError =
+  RecordClientPerformanceErrors[keyof RecordClientPerformanceErrors];
+
+export type RecordClientPerformanceResponses = {
+  /**
+   * No Content
+   */
+  204: void;
+};
+
+export type RecordClientPerformanceResponse =
+  RecordClientPerformanceResponses[keyof RecordClientPerformanceResponses];
+
 export type ListCmdPaletteClientsData = {
   body?: never;
   path?: never;
@@ -28341,14 +29144,1194 @@ export type StartComputerUpdateResponses = {
 export type StartComputerUpdateResponse =
   StartComputerUpdateResponses[keyof StartComputerUpdateResponses];
 
+export type ListCredentialApproversData = {
+  body?: never;
+  path?: never;
+  query?: never;
+  url: "/api/credentials/approvers";
+};
+
+export type ListCredentialApproversErrors = {
+  /**
+   * Bad Request
+   */
+  400: ErrorPayload;
+  /**
+   * Forbidden
+   */
+  403: ErrorPayload;
+  /**
+   * Not Found
+   */
+  404: ErrorPayload;
+  /**
+   * Conflict
+   */
+  409: ErrorPayload;
+  /**
+   * Too Many Requests
+   */
+  429: ErrorPayload;
+  /**
+   * Internal Server Error
+   */
+  500: ErrorPayload;
+  /**
+   * Service Unavailable
+   */
+  503: ErrorPayload;
+};
+
+export type ListCredentialApproversError =
+  ListCredentialApproversErrors[keyof ListCredentialApproversErrors];
+
+export type ListCredentialApproversResponses = {
+  /**
+   * OK
+   */
+  200: CredentialApproversResponse;
+};
+
+export type ListCredentialApproversResponse =
+  ListCredentialApproversResponses[keyof ListCredentialApproversResponses];
+
+export type AddCredentialApproverData = {
+  /**
+   * JSON request body
+   */
+  body: AddCredentialApproverRequest;
+  path?: never;
+  query?: never;
+  url: "/api/credentials/approvers";
+};
+
+export type AddCredentialApproverErrors = {
+  /**
+   * Bad Request
+   */
+  400: ErrorPayload;
+  /**
+   * Forbidden
+   */
+  403: ErrorPayload;
+  /**
+   * Not Found
+   */
+  404: ErrorPayload;
+  /**
+   * Conflict
+   */
+  409: ErrorPayload;
+  /**
+   * Too Many Requests
+   */
+  429: ErrorPayload;
+  /**
+   * Internal Server Error
+   */
+  500: ErrorPayload;
+  /**
+   * Service Unavailable
+   */
+  503: ErrorPayload;
+};
+
+export type AddCredentialApproverError =
+  AddCredentialApproverErrors[keyof AddCredentialApproverErrors];
+
+export type AddCredentialApproverResponses = {
+  /**
+   * Created
+   */
+  201: CredentialApproverResponse;
+};
+
+export type AddCredentialApproverResponse =
+  AddCredentialApproverResponses[keyof AddCredentialApproverResponses];
+
+export type CreateCredentialChallengeData = {
+  /**
+   * JSON request body
+   */
+  body: CredentialChallengeRequest;
+  path?: never;
+  query?: never;
+  url: "/api/credentials/approvers/challenges";
+};
+
+export type CreateCredentialChallengeErrors = {
+  /**
+   * Bad Request
+   */
+  400: ErrorPayload;
+  /**
+   * Forbidden
+   */
+  403: ErrorPayload;
+  /**
+   * Not Found
+   */
+  404: ErrorPayload;
+  /**
+   * Conflict
+   */
+  409: ErrorPayload;
+  /**
+   * Too Many Requests
+   */
+  429: ErrorPayload;
+  /**
+   * Internal Server Error
+   */
+  500: ErrorPayload;
+  /**
+   * Service Unavailable
+   */
+  503: ErrorPayload;
+};
+
+export type CreateCredentialChallengeError =
+  CreateCredentialChallengeErrors[keyof CreateCredentialChallengeErrors];
+
+export type CreateCredentialChallengeResponses = {
+  /**
+   * Created
+   */
+  201: CredentialChallengeResponse;
+};
+
+export type CreateCredentialChallengeResponse =
+  CreateCredentialChallengeResponses[keyof CreateCredentialChallengeResponses];
+
+export type RemoveCredentialApproverData = {
+  body?: never;
+  path: {
+    /**
+     * Credential record ID
+     */
+    id: string;
+  };
+  query?: never;
+  url: "/api/credentials/approvers/{id}";
+};
+
+export type RemoveCredentialApproverErrors = {
+  /**
+   * Bad Request
+   */
+  400: ErrorPayload;
+  /**
+   * Forbidden
+   */
+  403: ErrorPayload;
+  /**
+   * Not Found
+   */
+  404: ErrorPayload;
+  /**
+   * Conflict
+   */
+  409: ErrorPayload;
+  /**
+   * Too Many Requests
+   */
+  429: ErrorPayload;
+  /**
+   * Internal Server Error
+   */
+  500: ErrorPayload;
+  /**
+   * Service Unavailable
+   */
+  503: ErrorPayload;
+};
+
+export type RemoveCredentialApproverError =
+  RemoveCredentialApproverErrors[keyof RemoveCredentialApproverErrors];
+
+export type RemoveCredentialApproverResponses = {
+  /**
+   * No Content
+   */
+  204: void;
+};
+
+export type RemoveCredentialApproverResponse =
+  RemoveCredentialApproverResponses[keyof RemoveCredentialApproverResponses];
+
+export type ConfirmCredentialApproverData = {
+  /**
+   * JSON request body
+   */
+  body: ConfirmCredentialApproverRequest;
+  path: {
+    /**
+     * Credential record ID
+     */
+    id: string;
+  };
+  query?: never;
+  url: "/api/credentials/approvers/{id}/confirm";
+};
+
+export type ConfirmCredentialApproverErrors = {
+  /**
+   * Bad Request
+   */
+  400: ErrorPayload;
+  /**
+   * Forbidden
+   */
+  403: ErrorPayload;
+  /**
+   * Not Found
+   */
+  404: ErrorPayload;
+  /**
+   * Conflict
+   */
+  409: ErrorPayload;
+  /**
+   * Too Many Requests
+   */
+  429: ErrorPayload;
+  /**
+   * Internal Server Error
+   */
+  500: ErrorPayload;
+  /**
+   * Service Unavailable
+   */
+  503: ErrorPayload;
+};
+
+export type ConfirmCredentialApproverError =
+  ConfirmCredentialApproverErrors[keyof ConfirmCredentialApproverErrors];
+
+export type ConfirmCredentialApproverResponses = {
+  /**
+   * OK
+   */
+  200: CredentialApproverResponse;
+};
+
+export type ConfirmCredentialApproverResponse =
+  ConfirmCredentialApproverResponses[keyof ConfirmCredentialApproverResponses];
+
+export type ListCredentialGrantsData = {
+  body?: never;
+  path?: never;
+  query?: {
+    /**
+     * Session ID
+     */
+    session?: string;
+    /**
+     * Next page cursor
+     */
+    cursor?: string;
+    /**
+     * Page size up to 200
+     */
+    limit?: number;
+    /**
+     * Read one profile's rows by name
+     */
+    profile?: string;
+    /**
+     * Read the owner-labeled all-profiles aggregate
+     */
+    all_profiles?: boolean;
+  };
+  url: "/api/credentials/grants";
+};
+
+export type ListCredentialGrantsErrors = {
+  /**
+   * Bad Request
+   */
+  400: ErrorPayload;
+  /**
+   * Forbidden
+   */
+  403: ErrorPayload;
+  /**
+   * Not Found
+   */
+  404: ErrorPayload;
+  /**
+   * Conflict
+   */
+  409: ErrorPayload;
+  /**
+   * Too Many Requests
+   */
+  429: ErrorPayload;
+  /**
+   * Internal Server Error
+   */
+  500: ErrorPayload;
+  /**
+   * Service Unavailable
+   */
+  503: ErrorPayload;
+};
+
+export type ListCredentialGrantsError =
+  ListCredentialGrantsErrors[keyof ListCredentialGrantsErrors];
+
+export type ListCredentialGrantsResponses = {
+  /**
+   * OK
+   */
+  200: CredentialGrantsResponse;
+};
+
+export type ListCredentialGrantsResponse =
+  ListCredentialGrantsResponses[keyof ListCredentialGrantsResponses];
+
+export type RevokeCredentialGrantData = {
+  body?: never;
+  path: {
+    /**
+     * Credential record ID
+     */
+    id: string;
+  };
+  query?: never;
+  url: "/api/credentials/grants/{id}";
+};
+
+export type RevokeCredentialGrantErrors = {
+  /**
+   * Bad Request
+   */
+  400: ErrorPayload;
+  /**
+   * Forbidden
+   */
+  403: ErrorPayload;
+  /**
+   * Not Found
+   */
+  404: ErrorPayload;
+  /**
+   * Conflict
+   */
+  409: ErrorPayload;
+  /**
+   * Too Many Requests
+   */
+  429: ErrorPayload;
+  /**
+   * Internal Server Error
+   */
+  500: ErrorPayload;
+  /**
+   * Service Unavailable
+   */
+  503: ErrorPayload;
+};
+
+export type RevokeCredentialGrantError =
+  RevokeCredentialGrantErrors[keyof RevokeCredentialGrantErrors];
+
+export type RevokeCredentialGrantResponses = {
+  /**
+   * No Content
+   */
+  204: void;
+};
+
+export type RevokeCredentialGrantResponse =
+  RevokeCredentialGrantResponses[keyof RevokeCredentialGrantResponses];
+
+export type ListCredentialItemsData = {
+  body?: never;
+  path?: never;
+  query?: {
+    /**
+     * Act as this profile by name
+     */
+    profile?: string;
+  };
+  url: "/api/credentials/items";
+};
+
+export type ListCredentialItemsErrors = {
+  /**
+   * Bad Request
+   */
+  400: ErrorPayload;
+  /**
+   * Forbidden
+   */
+  403: ErrorPayload;
+  /**
+   * Not Found
+   */
+  404: ErrorPayload;
+  /**
+   * Conflict
+   */
+  409: ErrorPayload;
+  /**
+   * Too Many Requests
+   */
+  429: ErrorPayload;
+  /**
+   * Internal Server Error
+   */
+  500: ErrorPayload;
+  /**
+   * Service Unavailable
+   */
+  503: ErrorPayload;
+};
+
+export type ListCredentialItemsError = ListCredentialItemsErrors[keyof ListCredentialItemsErrors];
+
+export type ListCredentialItemsResponses = {
+  /**
+   * OK
+   */
+  200: CredentialItemsResponse;
+};
+
+export type ListCredentialItemsResponse =
+  ListCredentialItemsResponses[keyof ListCredentialItemsResponses];
+
+export type ListCredentialFieldsData = {
+  body?: never;
+  path?: never;
+  query: {
+    /**
+     * Item reference
+     */
+    ref: string;
+    /**
+     * Act as this profile by name
+     */
+    profile?: string;
+  };
+  url: "/api/credentials/items/fields";
+};
+
+export type ListCredentialFieldsErrors = {
+  /**
+   * Bad Request
+   */
+  400: ErrorPayload;
+  /**
+   * Forbidden
+   */
+  403: ErrorPayload;
+  /**
+   * Not Found
+   */
+  404: ErrorPayload;
+  /**
+   * Conflict
+   */
+  409: ErrorPayload;
+  /**
+   * Too Many Requests
+   */
+  429: ErrorPayload;
+  /**
+   * Internal Server Error
+   */
+  500: ErrorPayload;
+  /**
+   * Service Unavailable
+   */
+  503: ErrorPayload;
+};
+
+export type ListCredentialFieldsError =
+  ListCredentialFieldsErrors[keyof ListCredentialFieldsErrors];
+
+export type ListCredentialFieldsResponses = {
+  /**
+   * OK
+   */
+  200: CredentialFieldsResponse;
+};
+
+export type ListCredentialFieldsResponse =
+  ListCredentialFieldsResponses[keyof ListCredentialFieldsResponses];
+
+export type ListCredentialRequestsData = {
+  body?: never;
+  path?: never;
+  query?: {
+    /**
+     * Request status
+     */
+    status?: string;
+    /**
+     * Session ID
+     */
+    session?: string;
+    /**
+     * Next page cursor
+     */
+    cursor?: string;
+    /**
+     * Page size up to 200
+     */
+    limit?: number;
+    /**
+     * Read one profile's rows by name
+     */
+    profile?: string;
+    /**
+     * Read the owner-labeled all-profiles aggregate
+     */
+    all_profiles?: boolean;
+  };
+  url: "/api/credentials/requests";
+};
+
+export type ListCredentialRequestsErrors = {
+  /**
+   * Bad Request
+   */
+  400: ErrorPayload;
+  /**
+   * Forbidden
+   */
+  403: ErrorPayload;
+  /**
+   * Not Found
+   */
+  404: ErrorPayload;
+  /**
+   * Conflict
+   */
+  409: ErrorPayload;
+  /**
+   * Too Many Requests
+   */
+  429: ErrorPayload;
+  /**
+   * Internal Server Error
+   */
+  500: ErrorPayload;
+  /**
+   * Service Unavailable
+   */
+  503: ErrorPayload;
+};
+
+export type ListCredentialRequestsError =
+  ListCredentialRequestsErrors[keyof ListCredentialRequestsErrors];
+
+export type ListCredentialRequestsResponses = {
+  /**
+   * OK
+   */
+  200: CredentialRequestsResponse;
+};
+
+export type ListCredentialRequestsResponse =
+  ListCredentialRequestsResponses[keyof ListCredentialRequestsResponses];
+
+export type GetCredentialRequestData = {
+  body?: never;
+  path: {
+    /**
+     * Credential record ID
+     */
+    id: string;
+  };
+  query?: never;
+  url: "/api/credentials/requests/{id}";
+};
+
+export type GetCredentialRequestErrors = {
+  /**
+   * Bad Request
+   */
+  400: ErrorPayload;
+  /**
+   * Forbidden
+   */
+  403: ErrorPayload;
+  /**
+   * Not Found
+   */
+  404: ErrorPayload;
+  /**
+   * Conflict
+   */
+  409: ErrorPayload;
+  /**
+   * Too Many Requests
+   */
+  429: ErrorPayload;
+  /**
+   * Internal Server Error
+   */
+  500: ErrorPayload;
+  /**
+   * Service Unavailable
+   */
+  503: ErrorPayload;
+};
+
+export type GetCredentialRequestError =
+  GetCredentialRequestErrors[keyof GetCredentialRequestErrors];
+
+export type GetCredentialRequestResponses = {
+  /**
+   * OK
+   */
+  200: CredentialRequestResponse;
+};
+
+export type GetCredentialRequestResponse =
+  GetCredentialRequestResponses[keyof GetCredentialRequestResponses];
+
+export type ApproveCredentialRequestData = {
+  /**
+   * JSON request body
+   */
+  body: ApproveCredentialRequest;
+  path: {
+    /**
+     * Credential record ID
+     */
+    id: string;
+  };
+  query?: never;
+  url: "/api/credentials/requests/{id}/approve";
+};
+
+export type ApproveCredentialRequestErrors = {
+  /**
+   * Bad Request
+   */
+  400: ErrorPayload;
+  /**
+   * Forbidden
+   */
+  403: ErrorPayload;
+  /**
+   * Not Found
+   */
+  404: ErrorPayload;
+  /**
+   * Conflict
+   */
+  409: ErrorPayload;
+  /**
+   * Too Many Requests
+   */
+  429: ErrorPayload;
+  /**
+   * Internal Server Error
+   */
+  500: ErrorPayload;
+  /**
+   * Service Unavailable
+   */
+  503: ErrorPayload;
+};
+
+export type ApproveCredentialRequestError =
+  ApproveCredentialRequestErrors[keyof ApproveCredentialRequestErrors];
+
+export type ApproveCredentialRequestResponses = {
+  /**
+   * OK
+   */
+  200: CredentialRequestResponse;
+};
+
+export type ApproveCredentialRequestResponse =
+  ApproveCredentialRequestResponses[keyof ApproveCredentialRequestResponses];
+
+export type CancelCredentialRequestData = {
+  body?: never;
+  path: {
+    /**
+     * Credential record ID
+     */
+    id: string;
+  };
+  query?: never;
+  url: "/api/credentials/requests/{id}/cancel";
+};
+
+export type CancelCredentialRequestErrors = {
+  /**
+   * Bad Request
+   */
+  400: ErrorPayload;
+  /**
+   * Forbidden
+   */
+  403: ErrorPayload;
+  /**
+   * Not Found
+   */
+  404: ErrorPayload;
+  /**
+   * Conflict
+   */
+  409: ErrorPayload;
+  /**
+   * Too Many Requests
+   */
+  429: ErrorPayload;
+  /**
+   * Internal Server Error
+   */
+  500: ErrorPayload;
+  /**
+   * Service Unavailable
+   */
+  503: ErrorPayload;
+};
+
+export type CancelCredentialRequestError =
+  CancelCredentialRequestErrors[keyof CancelCredentialRequestErrors];
+
+export type CancelCredentialRequestResponses = {
+  /**
+   * OK
+   */
+  200: CredentialRequestResponse;
+};
+
+export type CancelCredentialRequestResponse =
+  CancelCredentialRequestResponses[keyof CancelCredentialRequestResponses];
+
+export type DenyCredentialRequestData = {
+  body?: never;
+  path: {
+    /**
+     * Credential record ID
+     */
+    id: string;
+  };
+  query?: never;
+  url: "/api/credentials/requests/{id}/deny";
+};
+
+export type DenyCredentialRequestErrors = {
+  /**
+   * Bad Request
+   */
+  400: ErrorPayload;
+  /**
+   * Forbidden
+   */
+  403: ErrorPayload;
+  /**
+   * Not Found
+   */
+  404: ErrorPayload;
+  /**
+   * Conflict
+   */
+  409: ErrorPayload;
+  /**
+   * Too Many Requests
+   */
+  429: ErrorPayload;
+  /**
+   * Internal Server Error
+   */
+  500: ErrorPayload;
+  /**
+   * Service Unavailable
+   */
+  503: ErrorPayload;
+};
+
+export type DenyCredentialRequestError =
+  DenyCredentialRequestErrors[keyof DenyCredentialRequestErrors];
+
+export type DenyCredentialRequestResponses = {
+  /**
+   * OK
+   */
+  200: CredentialRequestResponse;
+};
+
+export type DenyCredentialRequestResponse =
+  DenyCredentialRequestResponses[keyof DenyCredentialRequestResponses];
+
+export type GetCredentialSigningContextData = {
+  body?: never;
+  path?: never;
+  query?: never;
+  url: "/api/credentials/signing-context";
+};
+
+export type GetCredentialSigningContextErrors = {
+  /**
+   * Bad Request
+   */
+  400: ErrorPayload;
+  /**
+   * Forbidden
+   */
+  403: ErrorPayload;
+  /**
+   * Not Found
+   */
+  404: ErrorPayload;
+  /**
+   * Conflict
+   */
+  409: ErrorPayload;
+  /**
+   * Too Many Requests
+   */
+  429: ErrorPayload;
+  /**
+   * Internal Server Error
+   */
+  500: ErrorPayload;
+  /**
+   * Service Unavailable
+   */
+  503: ErrorPayload;
+};
+
+export type GetCredentialSigningContextError =
+  GetCredentialSigningContextErrors[keyof GetCredentialSigningContextErrors];
+
+export type GetCredentialSigningContextResponses = {
+  /**
+   * OK
+   */
+  200: CredentialSigningContextResponse;
+};
+
+export type GetCredentialSigningContextResponse =
+  GetCredentialSigningContextResponses[keyof GetCredentialSigningContextResponses];
+
+export type DeleteCredentialSourceData = {
+  body?: never;
+  path?: never;
+  query?: {
+    /**
+     * Act as this profile by name
+     */
+    profile?: string;
+  };
+  url: "/api/credentials/source";
+};
+
+export type DeleteCredentialSourceErrors = {
+  /**
+   * Bad Request
+   */
+  400: ErrorPayload;
+  /**
+   * Forbidden
+   */
+  403: ErrorPayload;
+  /**
+   * Not Found
+   */
+  404: ErrorPayload;
+  /**
+   * Conflict
+   */
+  409: ErrorPayload;
+  /**
+   * Too Many Requests
+   */
+  429: ErrorPayload;
+  /**
+   * Internal Server Error
+   */
+  500: ErrorPayload;
+  /**
+   * Service Unavailable
+   */
+  503: ErrorPayload;
+};
+
+export type DeleteCredentialSourceError =
+  DeleteCredentialSourceErrors[keyof DeleteCredentialSourceErrors];
+
+export type DeleteCredentialSourceResponses = {
+  /**
+   * No Content
+   */
+  204: void;
+};
+
+export type DeleteCredentialSourceResponse =
+  DeleteCredentialSourceResponses[keyof DeleteCredentialSourceResponses];
+
+export type GetCredentialSourceData = {
+  body?: never;
+  path?: never;
+  query?: {
+    /**
+     * Act as this profile by name
+     */
+    profile?: string;
+  };
+  url: "/api/credentials/source";
+};
+
+export type GetCredentialSourceErrors = {
+  /**
+   * Bad Request
+   */
+  400: ErrorPayload;
+  /**
+   * Forbidden
+   */
+  403: ErrorPayload;
+  /**
+   * Not Found
+   */
+  404: ErrorPayload;
+  /**
+   * Conflict
+   */
+  409: ErrorPayload;
+  /**
+   * Too Many Requests
+   */
+  429: ErrorPayload;
+  /**
+   * Internal Server Error
+   */
+  500: ErrorPayload;
+  /**
+   * Service Unavailable
+   */
+  503: ErrorPayload;
+};
+
+export type GetCredentialSourceError = GetCredentialSourceErrors[keyof GetCredentialSourceErrors];
+
+export type GetCredentialSourceResponses = {
+  /**
+   * OK
+   */
+  200: CredentialSourceResponse;
+};
+
+export type GetCredentialSourceResponse =
+  GetCredentialSourceResponses[keyof GetCredentialSourceResponses];
+
+export type PutCredentialSourceData = {
+  /**
+   * JSON request body
+   */
+  body: PutCredentialSourceRequest;
+  path?: never;
+  query?: {
+    /**
+     * Act as this profile by name
+     */
+    profile?: string;
+  };
+  url: "/api/credentials/source";
+};
+
+export type PutCredentialSourceErrors = {
+  /**
+   * Bad Request
+   */
+  400: ErrorPayload;
+  /**
+   * Forbidden
+   */
+  403: ErrorPayload;
+  /**
+   * Not Found
+   */
+  404: ErrorPayload;
+  /**
+   * Conflict
+   */
+  409: ErrorPayload;
+  /**
+   * Too Many Requests
+   */
+  429: ErrorPayload;
+  /**
+   * Internal Server Error
+   */
+  500: ErrorPayload;
+  /**
+   * Service Unavailable
+   */
+  503: ErrorPayload;
+};
+
+export type PutCredentialSourceError = PutCredentialSourceErrors[keyof PutCredentialSourceErrors];
+
+export type PutCredentialSourceResponses = {
+  /**
+   * OK
+   */
+  200: PutCredentialSourceResponse;
+};
+
+export type PutCredentialSourceResponse2 =
+  PutCredentialSourceResponses[keyof PutCredentialSourceResponses];
+
+export type CheckCredentialSourceData = {
+  body?: never;
+  path?: never;
+  query?: {
+    /**
+     * Act as this profile by name
+     */
+    profile?: string;
+  };
+  url: "/api/credentials/source/check";
+};
+
+export type CheckCredentialSourceErrors = {
+  /**
+   * Bad Request
+   */
+  400: ErrorPayload;
+  /**
+   * Forbidden
+   */
+  403: ErrorPayload;
+  /**
+   * Not Found
+   */
+  404: ErrorPayload;
+  /**
+   * Conflict
+   */
+  409: ErrorPayload;
+  /**
+   * Too Many Requests
+   */
+  429: ErrorPayload;
+  /**
+   * Internal Server Error
+   */
+  500: ErrorPayload;
+  /**
+   * Service Unavailable
+   */
+  503: ErrorPayload;
+};
+
+export type CheckCredentialSourceError =
+  CheckCredentialSourceErrors[keyof CheckCredentialSourceErrors];
+
+export type CheckCredentialSourceResponses = {
+  /**
+   * OK
+   */
+  200: CheckCredentialSourceResponse;
+};
+
+export type CheckCredentialSourceResponse2 =
+  CheckCredentialSourceResponses[keyof CheckCredentialSourceResponses];
+
+export type ListCredentialUsesData = {
+  body?: never;
+  path?: never;
+  query?: {
+    /**
+     * Start time in RFC 3339
+     */
+    since?: string;
+    /**
+     * Session ID
+     */
+    session?: string;
+    /**
+     * Next page cursor
+     */
+    cursor?: string;
+    /**
+     * Page size up to 200
+     */
+    limit?: number;
+    /**
+     * Read one profile's rows by name
+     */
+    profile?: string;
+    /**
+     * Read the owner-labeled all-profiles aggregate
+     */
+    all_profiles?: boolean;
+  };
+  url: "/api/credentials/uses";
+};
+
+export type ListCredentialUsesErrors = {
+  /**
+   * Bad Request
+   */
+  400: ErrorPayload;
+  /**
+   * Forbidden
+   */
+  403: ErrorPayload;
+  /**
+   * Not Found
+   */
+  404: ErrorPayload;
+  /**
+   * Conflict
+   */
+  409: ErrorPayload;
+  /**
+   * Too Many Requests
+   */
+  429: ErrorPayload;
+  /**
+   * Internal Server Error
+   */
+  500: ErrorPayload;
+  /**
+   * Service Unavailable
+   */
+  503: ErrorPayload;
+};
+
+export type ListCredentialUsesError = ListCredentialUsesErrors[keyof ListCredentialUsesErrors];
+
+export type ListCredentialUsesResponses = {
+  /**
+   * OK
+   */
+  200: CredentialUsesResponse;
+};
+
+export type ListCredentialUsesResponse =
+  ListCredentialUsesResponses[keyof ListCredentialUsesResponses];
+
 export type CaptureDaemonProfileData = {
   body?: never;
   path: {
-    kind: "cpu" | "heap" | "allocs" | "goroutine" | "mutex" | "block" | "threadcreate";
+    kind:
+      | "cpu"
+      | "heap"
+      | "allocs"
+      | "goroutine"
+      | "goroutineleak"
+      | "mutex"
+      | "block"
+      | "threadcreate"
+      | "trace";
   };
   query?: {
     /**
-     * Capture window for cpu, mutex and block only; snapshot profiles reject this parameter
+     * Capture window for cpu, mutex, block and trace only
      */
     seconds?: number;
   };
@@ -28361,7 +30344,7 @@ export type CaptureDaemonProfileErrors = {
    */
   400: ErrorPayload;
   /**
-   * profile_busy: CPU or contention capture already active
+   * profile_busy: CPU, trace or contention capture already active
    */
   409: ErrorPayload;
   /**
@@ -28375,7 +30358,7 @@ export type CaptureDaemonProfileError =
 
 export type CaptureDaemonProfileResponses = {
   /**
-   * Raw gzip-compressed pprof protobuf
+   * Go execution trace or gzip-compressed pprof protobuf
    */
   200: Blob | File;
 };
@@ -29940,6 +31923,9 @@ export type GetHookCatalogData = {
       | "permission.request"
       | "permission.resolved"
       | "permission.denied"
+      | "credential.requested"
+      | "credential.decided"
+      | "credential.used"
       | "context.pre_compact"
       | "context.post_compact"
       | "loop.started"
@@ -30053,6 +32039,7 @@ export type GetHookEventsData = {
       | "message"
       | "tool"
       | "permission"
+      | "credential"
       | "context"
       | "terminal";
     /**
@@ -33654,6 +35641,59 @@ export type PatchRemoteStatusResponses = {
 export type PatchRemoteStatusResponse =
   PatchRemoteStatusResponses[keyof PatchRemoteStatusResponses];
 
+export type GetAgentReachData = {
+  body?: never;
+  path?: never;
+  query?: never;
+  url: "/api/remote/agent-reach";
+};
+
+export type GetAgentReachErrors = {
+  /**
+   * Bad Request
+   */
+  400: ErrorPayload;
+  /**
+   * Unauthorized
+   */
+  401: ErrorPayload;
+  /**
+   * Payment Required
+   */
+  402: ErrorPayload;
+  /**
+   * Forbidden
+   */
+  403: ErrorPayload;
+  /**
+   * Not Found
+   */
+  404: ErrorPayload;
+  /**
+   * Conflict
+   */
+  409: ErrorPayload;
+  /**
+   * Too Many Requests
+   */
+  429: ErrorPayload;
+  /**
+   * Service Unavailable
+   */
+  503: ErrorPayload;
+};
+
+export type GetAgentReachError = GetAgentReachErrors[keyof GetAgentReachErrors];
+
+export type GetAgentReachResponses = {
+  /**
+   * Agent reach capability
+   */
+  200: AgentReachResponse;
+};
+
+export type GetAgentReachResponse = GetAgentReachResponses[keyof GetAgentReachResponses];
+
 export type ListRemoteDevicesData = {
   body?: never;
   path?: never;
@@ -33997,6 +36037,175 @@ export type TestRemotePushResponses = {
 };
 
 export type TestRemotePushResponse = TestRemotePushResponses[keyof TestRemotePushResponses];
+
+export type AckRemoteReplyData = {
+  /**
+   * JSON request body
+   */
+  body: RemoteReplyAckRequest;
+  path?: never;
+  query?: never;
+  url: "/api/remote/replies/ack";
+};
+
+export type AckRemoteReplyErrors = {
+  /**
+   * Bad Request
+   */
+  400: ErrorPayload;
+  /**
+   * Unauthorized
+   */
+  401: ErrorPayload;
+  /**
+   * Payment Required
+   */
+  402: ErrorPayload;
+  /**
+   * Forbidden
+   */
+  403: ErrorPayload;
+  /**
+   * Not Found
+   */
+  404: ErrorPayload;
+  /**
+   * Conflict
+   */
+  409: ErrorPayload;
+  /**
+   * Too Many Requests
+   */
+  429: ErrorPayload;
+  /**
+   * Service Unavailable
+   */
+  503: ErrorPayload;
+};
+
+export type AckRemoteReplyError = AckRemoteReplyErrors[keyof AckRemoteReplyErrors];
+
+export type AckRemoteReplyResponses = {
+  /**
+   * Acknowledgement accepted
+   */
+  204: void;
+};
+
+export type AckRemoteReplyResponse = AckRemoteReplyResponses[keyof AckRemoteReplyResponses];
+
+export type FindRemoteReplyData = {
+  /**
+   * JSON request body
+   */
+  body: RemoteReplyFindRequest;
+  path?: never;
+  query?: never;
+  url: "/api/remote/replies/find";
+};
+
+export type FindRemoteReplyErrors = {
+  /**
+   * Bad Request
+   */
+  400: ErrorPayload;
+  /**
+   * Unauthorized
+   */
+  401: ErrorPayload;
+  /**
+   * Payment Required
+   */
+  402: ErrorPayload;
+  /**
+   * Forbidden
+   */
+  403: ErrorPayload;
+  /**
+   * Not Found
+   */
+  404: ErrorPayload;
+  /**
+   * Conflict
+   */
+  409: ErrorPayload;
+  /**
+   * Too Many Requests
+   */
+  429: ErrorPayload;
+  /**
+   * Service Unavailable
+   */
+  503: ErrorPayload;
+};
+
+export type FindRemoteReplyError = FindRemoteReplyErrors[keyof FindRemoteReplyErrors];
+
+export type FindRemoteReplyResponses = {
+  /**
+   * Reply watch identity
+   */
+  200: RemoteReplyFindResponse;
+};
+
+export type FindRemoteReplyResponse = FindRemoteReplyResponses[keyof FindRemoteReplyResponses];
+
+export type PollRemoteRepliesData = {
+  /**
+   * JSON request body
+   */
+  body: RemoteReplyPollRequest;
+  path?: never;
+  query?: never;
+  url: "/api/remote/replies/poll";
+};
+
+export type PollRemoteRepliesErrors = {
+  /**
+   * Bad Request
+   */
+  400: ErrorPayload;
+  /**
+   * Unauthorized
+   */
+  401: ErrorPayload;
+  /**
+   * Payment Required
+   */
+  402: ErrorPayload;
+  /**
+   * Forbidden
+   */
+  403: ErrorPayload;
+  /**
+   * Not Found
+   */
+  404: ErrorPayload;
+  /**
+   * Conflict
+   */
+  409: ErrorPayload;
+  /**
+   * Too Many Requests
+   */
+  429: ErrorPayload;
+  /**
+   * Service Unavailable
+   */
+  503: ErrorPayload;
+};
+
+export type PollRemoteRepliesError = PollRemoteRepliesErrors[keyof PollRemoteRepliesErrors];
+
+export type PollRemoteRepliesResponses = {
+  /**
+   * Revisions after each cursor
+   */
+  200: RemoteReplyPollResponse;
+};
+
+export type PollRemoteRepliesResponse =
+  PollRemoteRepliesResponses[keyof PollRemoteRepliesResponses];
 
 export type ListResourcesData = {
   body?: never;
@@ -37340,6 +39549,200 @@ export type StopSessionHistoryCleanupResponses = {
 export type StopSessionHistoryCleanupResponse =
   StopSessionHistoryCleanupResponses[keyof StopSessionHistoryCleanupResponses];
 
+export type MarkSessionsSeenData = {
+  /**
+   * JSON request body
+   */
+  body: SessionMarkSeenBatchRequest;
+  path?: never;
+  query?: {
+    /**
+     * Act as this profile by name
+     */
+    profile?: string;
+  };
+  url: "/api/sessions/mark-seen";
+};
+
+export type MarkSessionsSeenErrors = {
+  /**
+   * invalid_request or profile_selection_conflict
+   */
+  400: ErrorPayload;
+  /**
+   * Agent identity is denied
+   */
+  403: ErrorPayload;
+  /**
+   * Workspace or session not found
+   */
+  404: ErrorPayload;
+  /**
+   * Internal server error
+   */
+  500: ErrorPayload;
+  /**
+   * Service unavailable - dependent service missing
+   */
+  503: ErrorPayload;
+};
+
+export type MarkSessionsSeenError = MarkSessionsSeenErrors[keyof MarkSessionsSeenErrors];
+
+export type MarkSessionsSeenResponses = {
+  /**
+   * Marked includes acknowledged sessions. Failures include attention_changed. Dry runs predict counts without writes.
+   */
+  200: SessionMarkSeenBatchResponse;
+};
+
+export type MarkSessionsSeenResponse = MarkSessionsSeenResponses[keyof MarkSessionsSeenResponses];
+
+export type ListSessionMessagesData = {
+  body?: never;
+  path?: never;
+  query?: {
+    /**
+     * Workspace ID or path
+     */
+    workspace_id?: string;
+    /**
+     * Include all readable workspaces
+     */
+    all_workspaces?: boolean;
+    /**
+     * Start time within the last seven days. The default is one hour ago.
+     */
+    since?: string;
+    /**
+     * Page size from 1 to 500. The default is 100.
+     */
+    limit?: number;
+    /**
+     * Continuation cursor from the previous page
+     */
+    cursor?: string;
+    /**
+     * Read one profile's rows by name
+     */
+    profile?: string;
+    /**
+     * Read the owner-labeled all-profiles aggregate
+     */
+    all_profiles?: boolean;
+  };
+  url: "/api/sessions/messages";
+};
+
+export type ListSessionMessagesErrors = {
+  /**
+   * Invalid range or cursor
+   */
+  400: ErrorPayload;
+  /**
+   * Catalog access denied (session_label_forbidden for label queries)
+   */
+  403: ErrorPayload;
+  /**
+   * Internal server error
+   */
+  500: ErrorPayload;
+};
+
+export type ListSessionMessagesError = ListSessionMessagesErrors[keyof ListSessionMessagesErrors];
+
+export type ListSessionMessagesResponses = {
+  /**
+   * Message deliveries
+   */
+  200: SessionMessagesResponse;
+};
+
+export type ListSessionMessagesResponse =
+  ListSessionMessagesResponses[keyof ListSessionMessagesResponses];
+
+export type ListSessionRowsData = {
+  body?: never;
+  path?: never;
+  query: {
+    /**
+     * Workspace ID or path
+     */
+    workspace_id?: string;
+    /**
+     * Read sessions across workspaces
+     */
+    all_workspaces?: boolean;
+    /**
+     * Select projects or @user with all_workspaces=true
+     */
+    workspace_ids?: Array<string>;
+    /**
+     * Project match mode for workspace_ids
+     */
+    workspace_match?: "is" | "is_not";
+    /**
+     * Repeat this parameter for each session. The first occurrence determines the order.
+     */
+    session_id: Array<string>;
+    /**
+     * Include session health
+     */
+    include_health?: boolean;
+    /**
+     * Include the slash commands, the provider capabilities and the permission policy of each session. The default is true. With false, these fields are empty and a page is small; the read of one session always has them.
+     */
+    include_capabilities?: boolean;
+    /**
+     * Read one profile's rows by name
+     */
+    profile?: string;
+    /**
+     * Read the owner-labeled all-profiles aggregate
+     */
+    all_profiles?: boolean;
+  };
+  url: "/api/sessions/rows";
+};
+
+export type ListSessionRowsErrors = {
+  /**
+   * Invalid scope or session IDs (session_ids_required or session_ids_limit)
+   */
+  400: ErrorPayload;
+  /**
+   * Catalog access denied (session_label_forbidden for label queries)
+   */
+  403: ErrorPayload;
+  /**
+   * Workspace not found
+   */
+  404: ErrorPayload;
+  /**
+   * Workspace root is missing
+   */
+  410: ErrorPayload;
+  /**
+   * Internal server error
+   */
+  500: ErrorPayload;
+  /**
+   * Session rows are unavailable
+   */
+  503: ErrorPayload;
+};
+
+export type ListSessionRowsError = ListSessionRowsErrors[keyof ListSessionRowsErrors];
+
+export type ListSessionRowsResponses = {
+  /**
+   * Rows omit list-specific labels. Missing IDs include unknown and inaccessible sessions.
+   */
+  200: SessionRowsResponse;
+};
+
+export type ListSessionRowsResponse = ListSessionRowsResponses[keyof ListSessionRowsResponses];
+
 export type SearchSessionsData = {
   body?: never;
   path?: never;
@@ -38582,6 +40985,10 @@ export type GetGlobalSessionTranscriptData = {
      */
     tool_images?: "inline" | "reference";
     /**
+     * Use reference to omit large settled tool results. Raw frames require inline.
+     */
+    tool_details?: "inline" | "reference";
+    /**
      * Read one profile's rows by name
      */
     profile?: string;
@@ -38715,6 +41122,10 @@ export type GetGlobalSessionInheritedTranscriptData = {
      * inline keeps the image bytes in each tool output; reference replaces them with a tool_images list of {mime, bytes, digest} in the output, and is not available for raw frames
      */
     tool_images?: "inline" | "reference";
+    /**
+     * Inherited tools retain all content
+     */
+    tool_details?: "inline";
     /**
      * Read one profile's rows by name
      */
@@ -38876,6 +41287,71 @@ export type SearchGlobalSessionTranscriptResponses = {
 
 export type SearchGlobalSessionTranscriptResponse =
   SearchGlobalSessionTranscriptResponses[keyof SearchGlobalSessionTranscriptResponses];
+
+export type ReadGlobalSessionTranscriptToolData = {
+  body?: never;
+  path: {
+    /**
+     * Session id
+     */
+    session_id: string;
+    /**
+     * Tool call ID from the transcript part
+     */
+    tool_call_id: string;
+  };
+  query: {
+    /**
+     * Message ID of the transcript entry
+     */
+    entry_id: string;
+    /**
+     * inline keeps the image bytes in each tool output; reference replaces them with a tool_images list of {mime, bytes, digest} in the output, and is not available for raw frames
+     */
+    tool_images?: "inline" | "reference";
+    /**
+     * Read one profile's rows by name
+     */
+    profile?: string;
+    /**
+     * Read the owner-labeled all-profiles aggregate
+     */
+    all_profiles?: boolean;
+  };
+  url: "/api/sessions/{session_id}/transcript/tools/{tool_call_id}";
+};
+
+export type ReadGlobalSessionTranscriptToolErrors = {
+  /**
+   * Missing entry ID or invalid image mode
+   */
+  400: ErrorPayload;
+  /**
+   * Session, entry or tool call not found
+   */
+  404: ErrorPayload;
+  /**
+   * Internal server error
+   */
+  500: ErrorPayload;
+  /**
+   * Transcript projection is incompatible
+   */
+  503: ErrorPayload;
+};
+
+export type ReadGlobalSessionTranscriptToolError =
+  ReadGlobalSessionTranscriptToolErrors[keyof ReadGlobalSessionTranscriptToolErrors];
+
+export type ReadGlobalSessionTranscriptToolResponses = {
+  /**
+   * OK
+   */
+  200: ToolDetail;
+};
+
+export type ReadGlobalSessionTranscriptToolResponse =
+  ReadGlobalSessionTranscriptToolResponses[keyof ReadGlobalSessionTranscriptToolResponses];
 
 export type TriggerSettingsRestartData = {
   body?: never;
@@ -40585,6 +43061,178 @@ export type UpdateSettingsPersonaResponses = {
 
 export type UpdateSettingsPersonaResponse =
   UpdateSettingsPersonaResponses[keyof UpdateSettingsPersonaResponses];
+
+export type ListProjectDeclarationsData = {
+  body?: never;
+  path?: never;
+  query: {
+    /**
+     * Workspace ID
+     */
+    workspace_id: string;
+    /**
+     * Profile name
+     */
+    profile?: string;
+  };
+  url: "/api/settings/project-declarations";
+};
+
+export type ListProjectDeclarationsErrors = {
+  /**
+   * Invalid declaration request
+   */
+  400: ErrorPayload;
+  /**
+   * Forbidden
+   */
+  403: ErrorPayload;
+  /**
+   * Project or declaration not found
+   */
+  404: ErrorPayload;
+  /**
+   * The declaration changed
+   */
+  409: ErrorPayload;
+  /**
+   * Internal server error
+   */
+  500: ErrorPayload;
+  /**
+   * Settings are unavailable
+   */
+  503: ErrorPayload;
+};
+
+export type ListProjectDeclarationsError =
+  ListProjectDeclarationsErrors[keyof ListProjectDeclarationsErrors];
+
+export type ListProjectDeclarationsResponses = {
+  /**
+   * OK
+   */
+  200: ProjectDeclarationsResponse;
+};
+
+export type ListProjectDeclarationsResponse =
+  ListProjectDeclarationsResponses[keyof ListProjectDeclarationsResponses];
+
+export type RevokeProjectDeclarationData = {
+  body?: never;
+  path: {
+    /**
+     * Project declaration ID
+     */
+    id: string;
+  };
+  query: {
+    /**
+     * Workspace ID
+     */
+    workspace_id: string;
+    /**
+     * Profile name
+     */
+    profile?: string;
+  };
+  url: "/api/settings/project-declarations/{id}/approval";
+};
+
+export type RevokeProjectDeclarationErrors = {
+  /**
+   * Invalid declaration request
+   */
+  400: ErrorPayload;
+  /**
+   * Forbidden
+   */
+  403: ErrorPayload;
+  /**
+   * Project or declaration not found
+   */
+  404: ErrorPayload;
+  /**
+   * The declaration changed, or CompozyOS could not remove the hook. The hook can still run
+   */
+  409: ErrorPayload;
+  /**
+   * Internal server error
+   */
+  500: ErrorPayload;
+  /**
+   * Settings are unavailable
+   */
+  503: ErrorPayload;
+};
+
+export type RevokeProjectDeclarationError =
+  RevokeProjectDeclarationErrors[keyof RevokeProjectDeclarationErrors];
+
+export type RevokeProjectDeclarationResponses = {
+  /**
+   * OK
+   */
+  200: ProjectDeclarationResponse;
+};
+
+export type RevokeProjectDeclarationResponse =
+  RevokeProjectDeclarationResponses[keyof RevokeProjectDeclarationResponses];
+
+export type ApproveProjectDeclarationData = {
+  /**
+   * JSON request body
+   */
+  body: ProjectDeclarationApprovalRequest;
+  path: {
+    /**
+     * Project declaration ID
+     */
+    id: string;
+  };
+  query?: never;
+  url: "/api/settings/project-declarations/{id}/approval";
+};
+
+export type ApproveProjectDeclarationErrors = {
+  /**
+   * Invalid declaration request
+   */
+  400: ErrorPayload;
+  /**
+   * Forbidden
+   */
+  403: ErrorPayload;
+  /**
+   * Project or declaration not found
+   */
+  404: ErrorPayload;
+  /**
+   * The declaration changed, or CompozyOS saved the approval but could not confirm that the hook is active
+   */
+  409: ErrorPayload;
+  /**
+   * Internal server error
+   */
+  500: ErrorPayload;
+  /**
+   * Settings are unavailable
+   */
+  503: ErrorPayload;
+};
+
+export type ApproveProjectDeclarationError =
+  ApproveProjectDeclarationErrors[keyof ApproveProjectDeclarationErrors];
+
+export type ApproveProjectDeclarationResponses = {
+  /**
+   * OK
+   */
+  200: ProjectDeclarationResponse;
+};
+
+export type ApproveProjectDeclarationResponse =
+  ApproveProjectDeclarationResponses[keyof ApproveProjectDeclarationResponses];
 
 export type GetSettingsProviderAdaptersData = {
   body?: never;
@@ -45426,6 +48074,10 @@ export type BrowserCloseData = {
      */
     life?: number;
     /**
+     * Close only an unprotected personal page when its last window closes. Requires life.
+     */
+    window_close?: boolean;
+    /**
      * Act as this profile by name
      */
     profile?: string;
@@ -47235,6 +49887,10 @@ export type BrowserReopenData = {
   };
   query?: {
     /**
+     * Tab lifetime before the close
+     */
+    life?: number;
+    /**
      * Act as this profile by name
      */
     profile?: string;
@@ -48287,6 +50943,9 @@ export type GetHookRunsData = {
       | "permission.request"
       | "permission.resolved"
       | "permission.denied"
+      | "credential.requested"
+      | "credential.decided"
+      | "credential.used"
       | "context.pre_compact"
       | "context.post_compact"
       | "loop.started"
@@ -51843,6 +54502,146 @@ export type ListWorkspaceSessionsResponses = {
 export type ListWorkspaceSessionsResponse =
   ListWorkspaceSessionsResponses[keyof ListWorkspaceSessionsResponses];
 
+export type ListWorkspaceSessionRowsData = {
+  body?: never;
+  path: {
+    /**
+     * Workspace ID
+     */
+    workspace_id: string;
+  };
+  query: {
+    /**
+     * Repeat this parameter for each session. The first occurrence determines the order.
+     */
+    session_id: Array<string>;
+    /**
+     * Include session health
+     */
+    include_health?: boolean;
+    /**
+     * Include the slash commands, the provider capabilities and the permission policy of each session. The default is true. With false, these fields are empty and a page is small; the read of one session always has them.
+     */
+    include_capabilities?: boolean;
+    /**
+     * Read one profile's rows by name
+     */
+    profile?: string;
+    /**
+     * Read the owner-labeled all-profiles aggregate
+     */
+    all_profiles?: boolean;
+  };
+  url: "/api/workspaces/{workspace_id}/sessions/rows";
+};
+
+export type ListWorkspaceSessionRowsErrors = {
+  /**
+   * Invalid scope or session IDs (session_ids_required or session_ids_limit)
+   */
+  400: ErrorPayload;
+  /**
+   * Catalog access denied (session_label_forbidden for label queries)
+   */
+  403: ErrorPayload;
+  /**
+   * Workspace not found
+   */
+  404: ErrorPayload;
+  /**
+   * Workspace root is missing
+   */
+  410: ErrorPayload;
+  /**
+   * Internal server error
+   */
+  500: ErrorPayload;
+  /**
+   * Session rows are unavailable
+   */
+  503: ErrorPayload;
+};
+
+export type ListWorkspaceSessionRowsError =
+  ListWorkspaceSessionRowsErrors[keyof ListWorkspaceSessionRowsErrors];
+
+export type ListWorkspaceSessionRowsResponses = {
+  /**
+   * Rows omit list-specific labels. Missing IDs include unknown and inaccessible sessions.
+   */
+  200: SessionRowsResponse;
+};
+
+export type ListWorkspaceSessionRowsResponse =
+  ListWorkspaceSessionRowsResponses[keyof ListWorkspaceSessionRowsResponses];
+
+export type CreateCredentialRequestData = {
+  /**
+   * JSON request body
+   */
+  body: CreateCredentialRequest;
+  path: {
+    /**
+     * Workspace ID
+     */
+    workspace_id: string;
+    /**
+     * Session ID
+     */
+    id: string;
+  };
+  query?: never;
+  url: "/api/workspaces/{workspace_id}/sessions/{id}/credential-requests";
+};
+
+export type CreateCredentialRequestErrors = {
+  /**
+   * Bad Request
+   */
+  400: ErrorPayload;
+  /**
+   * Forbidden
+   */
+  403: ErrorPayload;
+  /**
+   * Not Found
+   */
+  404: ErrorPayload;
+  /**
+   * Conflict
+   */
+  409: ErrorPayload;
+  /**
+   * Too Many Requests
+   */
+  429: ErrorPayload;
+  /**
+   * Internal Server Error
+   */
+  500: ErrorPayload;
+  /**
+   * Service Unavailable
+   */
+  503: ErrorPayload;
+};
+
+export type CreateCredentialRequestError =
+  CreateCredentialRequestErrors[keyof CreateCredentialRequestErrors];
+
+export type CreateCredentialRequestResponses = {
+  /**
+   * Existing request or grant
+   */
+  200: CreateCredentialResponse;
+  /**
+   * Created
+   */
+  201: CreateCredentialResponse;
+};
+
+export type CreateCredentialRequestResponse =
+  CreateCredentialRequestResponses[keyof CreateCredentialRequestResponses];
+
 export type DeleteSessionData = {
   body?: never;
   path: {
@@ -54812,7 +57611,10 @@ export type RefreshSessionWorkLinkResponse =
   RefreshSessionWorkLinkResponses[keyof RefreshSessionWorkLinkResponses];
 
 export type MarkSessionSeenData = {
-  body?: never;
+  /**
+   * JSON request body
+   */
+  body?: SessionMarkSeenRequest;
   path: {
     /**
      * Workspace id
@@ -54842,7 +57644,7 @@ export type MarkSessionSeenErrors = {
    */
   404: ErrorPayload;
   /**
-   * The session still waits on an answer, a sign-in, or a stop, or a newer occurrence replaced the one checked
+   * attention_requires_action or attention_changed
    */
   409: ErrorPayload;
   /**
@@ -57546,6 +60348,10 @@ export type GetSessionTranscriptData = {
      */
     tool_images?: "inline" | "reference";
     /**
+     * Use reference to omit large settled tool results. Raw frames require inline.
+     */
+    tool_details?: "inline" | "reference";
+    /**
      * Read one profile's rows by name
      */
     profile?: string;
@@ -57687,6 +60493,10 @@ export type GetSessionInheritedTranscriptData = {
      * inline keeps the image bytes in each tool output; reference replaces them with a tool_images list of {mime, bytes, digest} in the output, and is not available for raw frames
      */
     tool_images?: "inline" | "reference";
+    /**
+     * Inherited tools retain all content
+     */
+    tool_details?: "inline";
     /**
      * Read one profile's rows by name
      */
@@ -57856,6 +60666,75 @@ export type SearchSessionTranscriptResponses = {
 
 export type SearchSessionTranscriptResponse =
   SearchSessionTranscriptResponses[keyof SearchSessionTranscriptResponses];
+
+export type ReadSessionTranscriptToolData = {
+  body?: never;
+  path: {
+    /**
+     * Workspace id
+     */
+    workspace_id: string;
+    /**
+     * Session id
+     */
+    session_id: string;
+    /**
+     * Tool call ID from the transcript part
+     */
+    tool_call_id: string;
+  };
+  query: {
+    /**
+     * Message ID of the transcript entry
+     */
+    entry_id: string;
+    /**
+     * inline keeps the image bytes in each tool output; reference replaces them with a tool_images list of {mime, bytes, digest} in the output, and is not available for raw frames
+     */
+    tool_images?: "inline" | "reference";
+    /**
+     * Read one profile's rows by name
+     */
+    profile?: string;
+    /**
+     * Read the owner-labeled all-profiles aggregate
+     */
+    all_profiles?: boolean;
+  };
+  url: "/api/workspaces/{workspace_id}/sessions/{session_id}/transcript/tools/{tool_call_id}";
+};
+
+export type ReadSessionTranscriptToolErrors = {
+  /**
+   * Missing entry ID or invalid image mode
+   */
+  400: ErrorPayload;
+  /**
+   * Session, entry or tool call not found
+   */
+  404: ErrorPayload;
+  /**
+   * Internal server error
+   */
+  500: ErrorPayload;
+  /**
+   * Transcript projection is incompatible
+   */
+  503: ErrorPayload;
+};
+
+export type ReadSessionTranscriptToolError =
+  ReadSessionTranscriptToolErrors[keyof ReadSessionTranscriptToolErrors];
+
+export type ReadSessionTranscriptToolResponses = {
+  /**
+   * OK
+   */
+  200: ToolDetail;
+};
+
+export type ReadSessionTranscriptToolResponse =
+  ReadSessionTranscriptToolResponses[keyof ReadSessionTranscriptToolResponses];
 
 export type UnarchiveSessionData = {
   body?: never;
@@ -58993,7 +61872,7 @@ export type QueryTerminalJournalData = {
     /**
      * Filter by actor kind
      */
-    actor?: "human" | "agent";
+    actor?: "human" | "agent" | "remote_agent" | "system";
     /**
      * Filter by relative duration
      */

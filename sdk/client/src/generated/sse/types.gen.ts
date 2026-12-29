@@ -73,6 +73,11 @@ export type AgentInstancePayload = {
   provider: string;
   quiet_streak: number;
   resolved_appearance: {
+    body?: {
+      color?: string;
+      id: string;
+    };
+    character?: string;
     [key: string]: unknown;
   };
   scope: string;
@@ -224,11 +229,13 @@ export type CmdPaletteViewPatch = {
 export type Computer = {
   account_id: string;
   added_at: string;
+  device_kind?: string;
   diagnosis: ComputerDiagnosis | null;
   enabled: boolean;
   id: string;
   last_connected_at: string | null;
   load_balancing_weight: number;
+  model?: string;
   name: string;
   plan_state: string;
   platform: string;
@@ -1217,10 +1224,13 @@ export type ProfileLens = {
 export type PromptOriginMeta =
   | {
       agent_name?: string;
+      computer_id?: string;
+      computer_name?: string;
       hop: number;
       in_reply_to?: string;
       kind: string;
       notify_on_complete?: boolean;
+      profile_id?: string;
       reply_watch_id?: string;
       session_id: string;
       title_at_send?: string;
@@ -1434,11 +1444,38 @@ export type SessionFailurePayload = {
   summary?: string;
 };
 
+export type SessionMessagePayload = {
+  created_at: string;
+  from: SessionMessageSender;
+  id: string;
+  kind: "message" | "answer" | "file";
+  to: SessionMessageReceiver;
+};
+
+export type SessionMessageReceiver = {
+  session_id: string;
+  workspace_id: string;
+};
+
+export type SessionMessageSender = {
+  agent_name?: string;
+  computer_id?: string;
+  computer_name?: string;
+  hidden?: boolean;
+  kind?: string;
+  session_id?: string;
+  title?: string;
+  workspace_id?: string;
+};
+
 export type SessionReplySent = {
   answer_id: string;
   interim: boolean;
   message_id: string;
   outcome: string;
+  sender_agent_name?: string;
+  sender_computer_id?: string;
+  sender_computer_name?: string;
   sender_session_id: string;
   sender_title: string;
   sender_workspace_id: string;
@@ -1458,6 +1495,8 @@ export type SettingsLogTailEventPayload = {
 
 export type SubagentPayload = {
   archived_at: string | null;
+  attention_acknowledgeable?: boolean;
+  attention_acknowledged?: boolean;
   attention_dismissible?: boolean;
   child_activity?: "working" | "idle" | "stopped";
   child_session_id: string | null;
@@ -1465,6 +1504,7 @@ export type SubagentPayload = {
   delivery: string;
   depth: number;
   error: string | null;
+  failure_seen?: boolean;
   hint?: string;
   isolation: string;
   labels?: {
@@ -1610,8 +1650,17 @@ export type TerminalInfoPayload = {
 
 export type TerminalOwnerPayload = {
   home_session_id: string;
-  opened_by: "human" | "agent" | "system";
+  opened_by: "human" | "agent" | "remote_agent" | "system";
+  remote?: TerminalRemoteOwnerPayload | null;
   session_id: string;
+};
+
+export type TerminalRemoteOwnerPayload = {
+  agent_name?: string;
+  computer_id?: string;
+  computer_name?: string;
+  session_id?: string;
+  title?: string;
 };
 
 export type TerminalRunPayload = {
@@ -1623,6 +1672,47 @@ export type TerminalRunPayload = {
 export type ToastEffect = {
   message: string;
   tone: string;
+};
+
+export type ToolCardDetails = {
+  additions?: number | null;
+  bytes: number;
+  deletions?: number | null;
+  duration_ms?: number | null;
+  error?: string;
+  exit_code?: number | null;
+  expandable: boolean;
+  files?: Array<ToolCardFile>;
+  images?: Array<ToolImageRef>;
+  input_shortened?: Array<string>;
+  omitted: boolean;
+  outcome: string;
+  page?: ToolCardPage | null;
+  signal?: string;
+  still_running?: boolean | null;
+  terminal_id?: string;
+  updated_sequence?: number;
+};
+
+export type ToolCardFile = {
+  additions: number;
+  deletions: number;
+  path: string;
+};
+
+export type ToolCardPage = {
+  artifact_id?: string;
+  browser_profile?: string;
+  ephemeral?: boolean;
+  tab_id: string;
+  title?: string;
+  url?: string;
+};
+
+export type ToolImageRef = {
+  bytes: number;
+  digest: string;
+  mime: string;
 };
 
 export type ToolPresentationPart = {
@@ -1681,6 +1771,7 @@ export type UIMessage = {
 export type UIMessagePart = {
   canonicalToolId?: string;
   data?: unknown;
+  details?: ToolCardDetails | null;
   errorText?: string;
   filename?: string;
   id?: string;
@@ -2439,7 +2530,8 @@ export type StreamSessionCatalogResponses = {
     | SessionAttentionEventPayload
     | OperatorNotificationEventPayload
     | AgentInstancePayload
-    | MCPAuthGrantRejectedEventPayload;
+    | MCPAuthGrantRejectedEventPayload
+    | SessionMessagePayload;
 };
 
 export type StreamSessionCatalogResponse =
@@ -2549,6 +2641,10 @@ export type StreamGlobalSessionData = {
      * inline keeps the image bytes in each tool output; reference replaces them with a tool_images list of {mime, bytes, digest} in the output, and is not available for raw frames
      */
     tool_images?: "inline" | "reference";
+    /**
+     * Use reference to omit large settled tool results. Raw frames require inline.
+     */
+    tool_details?: "inline" | "reference";
     /**
      * Read one profile's rows by name
      */
@@ -2837,6 +2933,10 @@ export type StreamSessionData = {
      * inline keeps the image bytes in each tool output; reference replaces them with a tool_images list of {mime, bytes, digest} in the output, and is not available for raw frames
      */
     tool_images?: "inline" | "reference";
+    /**
+     * Use reference to omit large settled tool results. Raw frames require inline.
+     */
+    tool_details?: "inline" | "reference";
     /**
      * Read one profile's rows by name
      */

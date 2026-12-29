@@ -25,8 +25,13 @@ import (
 	"github.com/compozy/compozy/internal/api/contract"
 	"github.com/compozy/compozy/internal/cmdpalette"
 	"github.com/compozy/compozy/internal/computers"
+	"github.com/compozy/compozy/internal/monitor"
 	"github.com/compozy/compozy/internal/remotehost"
 	"github.com/compozy/compozy/internal/remoteproto"
+	"github.com/compozy/compozy/internal/session"
+	"github.com/compozy/compozy/internal/store"
+	"github.com/compozy/compozy/internal/terminal"
+	toolspkg "github.com/compozy/compozy/internal/tools"
 	workspacepkg "github.com/compozy/compozy/internal/workspace"
 )
 
@@ -478,4 +483,188 @@ func TestBridgedUploadLimit(t *testing.T) {
 			}
 		}
 	})
+}
+
+type reachWorkspaceStub struct{ workspaceResolveServiceStub }
+
+func (reachWorkspaceStub) Get(_ context.Context, ref string) (workspacepkg.Workspace, error) {
+	return workspacepkg.Workspace{ID: "resolved-" + ref}, nil
+}
+
+func TestAgentToolDestination(t *testing.T) {
+	t.Parallel()
+	for _, field := range []string{"workspace", "profile", "workspace_id"} {
+		t.Run("Should refuse an outer "+field+" even when empty [UT-021]", func(t *testing.T) {
+			t.Parallel()
+			var e invokeEnvelope
+			if err := json.Unmarshal([]byte(`{"`+field+`":null,"remote_caller":{},"input":{}}`), &e); err != nil {
+				t.Fatal(err)
+			}
+			if _, outer := e.overrides(nil); !outer {
+				t.Fatal("null selector was ignored")
+			}
+			if _, outer := (invokeEnvelope{}).overrides(map[string][]string{field: {""}}); !outer {
+				t.Fatal("empty query selector was ignored")
+			}
+		})
+	}
+	for _, tc := range []struct{ name, input, workspace, profile string }{
+		{"resolve a named workspace", `{"workspace":"lab"}`, "resolved-lab", store.DefaultProfileID},
+		{"match the project owner", `{"workspace":"lab","session_id":"other","profile":"b"}`, "resolved-lab", "profile-b"},
+		{"bind session owner", `{"session_id":"other"}`, "resolved-lab", "profile-b"},
+		{"resolve User scope", `{"session_id":"user","workspace":"@user"}`, "", "profile-b"},
+		{"infer User scope", `{"session_id":"user"}`, "", "profile-b"},
+		{"hide a project mismatch", `{"workspace":"elsewhere","session_id":"other"}`, "", ""},
+		{"hide a User mismatch", `{"workspace":"@user","session_id":"other"}`, "", ""},
+		{"hide a profile mismatch", `{"workspace":"@user","session_id":"user","profile":"default"}`, "", ""},
+		{"hide missing sessions", `{"session_id":"secret"}`, "", ""},
+	} {
+		t.Run("Should "+tc.name+" [UT-021]", func(t *testing.T) {
+			t.Parallel()
+			w := httptest.NewRecorder()
+			c, _ := gin.CreateTestContext(w)
+			c.Request = httptest.NewRequestWithContext(t.Context(), http.MethodPost, "/", http.NoBody)
+			h := BaseHandlers{
+				Workspaces: reachWorkspaceStub{},
+				Profiles:   ownerTerminalProfileService{},
+				Sessions: sessionManagerStub{status: func(_ context.Context, id string) (*session.Info, error) {
+					switch id {
+					case "other":
+						return &session.Info{ID: id, WorkspaceID: "resolved-lab", ProfileID: "profile-b"}, nil
+					case "user":
+						return &session.Info{ID: id, ProfileID: "profile-b"}, nil
+					}
+					return nil, session.ErrSessionNotFound
+				}},
+			}
+			scope := toolspkg.Scope{Operator: true}
+			ok := h.bindAgentDestination(
+				c,
+				&scope,
+				toolspkg.CallRequest{ToolID: toolspkg.ToolIDSessionPrompt, Input: json.RawMessage(tc.input)},
+				&toolspkg.RemoteCaller{SessionID: "remote"},
+			)
+			if !ok {
+				var payload contract.ErrorPayload
+				if w.Code != http.StatusNotFound || json.Unmarshal(w.Body.Bytes(), &payload) != nil ||
+					payload.Code != remoteResourceNotFoundCode || payload.Error != "Resource not found." {
+					t.Fatalf("response=%d %s", w.Code, w.Body.String())
+				}
+			}
+			if ok != (tc.profile != "") || scope.WorkspaceID != tc.workspace || scope.HumanOperator() ||
+				(ok && scope.ProfileID != tc.profile) {
+				t.Fatalf("scope=%+v response=%d %s", scope, w.Code, w.Body.String())
+			}
+		})
+	}
+}
+
+type reachTerminalStub struct{ TerminalProvider }
+
+func (reachTerminalStub) TerminalDestination(id terminal.ID) (terminal.Destination, bool) {
+	return terminal.Destination{WorkspaceID: "owner", ProfileID: "profile-b"}, id == "term"
+}
+
+func (reachTerminalStub) PollMonitor(
+	_ context.Context, owner terminal.Destination, id terminal.ID, _ string,
+) (*terminal.WaitResult, error) {
+	if owner.ProfileID != "profile-b" || owner.WorkspaceID != "owner" || id != "term" {
+		return nil, terminal.ErrNotFound
+	}
+	return &terminal.WaitResult{Reason: monitor.ReasonMatch, Screen: "ready"}, nil
+}
+
+func TestAgentTerminalDestination(t *testing.T) {
+	t.Parallel()
+	t.Run("Should bind the first remote monitor read and reject a different profile [UT-012]", func(t *testing.T) {
+		t.Parallel()
+		target := monitor.TerminalCondition{ID: "term", Pattern: "ready"}
+		first := readTerminalState(t.Context(), reachTerminalStub{}, target)
+		if first.ProfileID != "profile-b" || first.WorkspaceID != "owner" || first.Output != "ready" {
+			t.Fatalf("first read = %+v", first)
+		}
+		target.WorkspaceID, target.ProfileID = first.WorkspaceID, "other"
+		next := readTerminalState(t.Context(), reachTerminalStub{}, target)
+		if next.Reason != monitor.ReasonTerminalFailed || next.Output != "" {
+			t.Fatalf("mismatched read = %+v", next)
+		}
+	})
+	for _, id := range []toolspkg.ToolID{toolspkg.ToolIDTerminalOpen, toolspkg.ToolIDTerminalExec, toolspkg.ToolIDTerminalList,
+		toolspkg.ToolIDTerminalRead, toolspkg.ToolIDTerminalWrite, toolspkg.ToolIDTerminalWait, toolspkg.ToolIDTerminalSignal, toolspkg.ToolIDTerminalClose, toolspkg.ToolIDTerminalRequestInput} {
+		t.Run("Should resolve a remote workspace for "+id.String()+" [UT-021]", func(t *testing.T) {
+			t.Parallel()
+			w := httptest.NewRecorder()
+			c, _ := gin.CreateTestContext(w)
+			c.Request = httptest.NewRequestWithContext(t.Context(), http.MethodPost, "/", http.NoBody)
+			h := BaseHandlers{Terminal: reachTerminalStub{}}
+			scope := toolspkg.Scope{Operator: true, WorkspaceID: "source"}
+			accepted := h.bindAgentDestination(
+				c,
+				&scope,
+				toolspkg.CallRequest{ToolID: id, Input: json.RawMessage(`{"terminal_id":"term"}`)},
+				&toolspkg.RemoteCaller{SessionID: "sender"},
+			)
+			switch id {
+			case toolspkg.ToolIDTerminalOpen, toolspkg.ToolIDTerminalExec, toolspkg.ToolIDTerminalList:
+				if accepted || w.Code != http.StatusBadRequest {
+					t.Fatalf("missing workspace accepted=%v status=%d", accepted, w.Code)
+				}
+			default:
+				if !accepted || scope.WorkspaceID != "owner" || scope.ProfileID != "profile-b" {
+					t.Fatalf("accepted=%v scope=%+v", accepted, scope)
+				}
+			}
+		})
+	}
+}
+
+type reachDeriveStub struct {
+	sessionManagerStub
+	kind store.LineageKind
+}
+
+func (s *reachDeriveStub) RemoteDeriveOwner(
+	ctx context.Context, id, key string, kind store.LineageKind,
+) (string, string, error) {
+	caller := session.ActingRemoteCaller(ctx)
+	if caller == nil || caller.SenderKey() != "cmp:studio/sender" || kind != s.kind || id != "gone" || key != "retry" {
+		return "", "", session.ErrSessionNotFound
+	}
+	return "owner", "profile-b", nil
+}
+
+func TestAgentDeriveDestination(t *testing.T) {
+	t.Parallel()
+	for id, kind := range map[toolspkg.ToolID]store.LineageKind{
+		toolspkg.ToolIDSessionContinue: store.LineageKindContinue,
+		toolspkg.ToolIDSessionFork:     store.LineageKindFork,
+	} {
+		t.Run("Should bind the sender's receipt for "+id.String()+" [UT-021]", func(t *testing.T) {
+			t.Parallel()
+			h := BaseHandlers{Sessions: &reachDeriveStub{kind: kind}}
+			for _, computer := range []string{"studio", "other"} {
+				w := httptest.NewRecorder()
+				c, _ := gin.CreateTestContext(w)
+				c.Request = httptest.NewRequestWithContext(t.Context(), http.MethodPost, "/", http.NoBody)
+				scope := toolspkg.Scope{Operator: true}
+				call := toolspkg.CallRequest{
+					ToolID: id,
+					Input:  json.RawMessage(`{"session_id":"gone","idempotency_key":"retry"}`),
+				}
+				ok := h.bindAgentDestination(
+					c,
+					&scope,
+					call,
+					&toolspkg.RemoteCaller{ComputerID: computer, SessionID: "sender"},
+				)
+				if computer == "studio" {
+					if !ok || scope.WorkspaceID != "owner" || scope.ProfileID != "profile-b" {
+						t.Fatalf("owner = %+v, accepted=%v", scope, ok)
+					}
+				} else if ok || w.Code != http.StatusNotFound || !strings.Contains(w.Body.String(), remoteResourceNotFoundCode) {
+					t.Fatalf("foreign sender = %d %s", w.Code, w.Body.String())
+				}
+			}
+		})
+	}
 }

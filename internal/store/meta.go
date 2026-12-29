@@ -39,7 +39,13 @@ func ReadSessionMeta(path string) (SessionMeta, error) {
 	// the same kind the catalog backfill wrote. The next lifecycle write persists it.
 	UpgradeSessionLineageKind(meta.SessionType, meta.Lineage)
 	meta.Lineage = NormalizeSessionLineage(meta.ID, meta.Lineage)
-	meta.Lineage.PermissionPolicy = DecodeIntent(meta.Lineage.PermissionPolicy, meta.Lineage.Kind, meta.SessionType)
+	// A file alone cannot prove instance depth. Only a verified catalog owner can supply the mode.
+	if policy := meta.Lineage.PermissionPolicy.canonical().policy; policy.WorkspacePathsMode == "" {
+		meta.pathsModeMissing = true
+		policy.WorkspacePathsMode = PermissionList
+		meta.Lineage.PermissionPolicy = freezeCanonicalPolicy(policy)
+	}
+	meta.Lineage.PermissionPolicy = meta.Lineage.PermissionPolicy.WithIntent(meta.Lineage.Kind, meta.SessionType)
 	if err := meta.validate(true); err != nil {
 		return SessionMeta{}, err
 	}
@@ -89,7 +95,7 @@ func (e *sessionMetaEncoder) release() {
 	}
 }
 
-// WriteSessionMeta writes the metadata file atomically via temp file and rename.
+// WriteSessionMeta marks errors after publication with fileutil.ErrPublishedNotDurable.
 func WriteSessionMeta(path string, meta *SessionMeta) (err error) {
 	cleanPath := strings.TrimSpace(path)
 	if cleanPath == "" {
@@ -97,6 +103,15 @@ func WriteSessionMeta(path string, meta *SessionMeta) (err error) {
 	}
 	if err := meta.Validate(); err != nil {
 		return err
+	}
+	// Preserve the absent marker if a lifecycle write precedes catalog binding.
+	if meta.pathsModeMissing && meta.Lineage != nil {
+		unbound := *meta
+		unbound.Lineage = CloneSessionLineage(meta.Lineage)
+		policy := unbound.Lineage.PermissionPolicy.canonical().policy
+		policy.WorkspacePathsMode = ""
+		unbound.Lineage.PermissionPolicy = freezeCanonicalPolicy(policy)
+		meta = &unbound
 	}
 	// The write below borrows the encoder buffer, so the encoder returns to the pool only after it.
 	encoder := acquireSessionMetaEncoder()
@@ -119,6 +134,9 @@ func WriteSessionMeta(path string, meta *SessionMeta) (err error) {
 	}
 	defer func() {
 		if closeErr := directory.Close(); closeErr != nil {
+			if err == nil {
+				err = fileutil.ErrPublishedNotDurable
+			}
 			err = errors.Join(err, fmt.Errorf("store: close session meta directory for %q: %w", cleanPath, closeErr))
 		}
 	}()

@@ -29,6 +29,7 @@ const (
 // a restart replays the durable sources and the cloud drops repeats by event ID.
 type Emitter struct {
 	source      Source
+	credentials *CredentialSource
 	eligibility Eligibility
 	relay       Relay
 	watched     func(sessionID string) bool
@@ -57,6 +58,14 @@ type delivery struct {
 	held bool
 	// canceled marks an alert whose request was resolved while a send was in flight.
 	canceled bool
+	cancel   context.CancelFunc
+}
+
+func (d *delivery) cancelLocked() {
+	d.canceled = true
+	if d.cancel != nil {
+		d.cancel()
+	}
 }
 
 type lastEvent struct {
@@ -81,15 +90,23 @@ func NewEmitter(options Options) *Emitter {
 		watched = func(string) bool { return false }
 	}
 	return &Emitter{
-		source: options.Source, eligibility: options.Eligibility, relay: options.Relay,
-		watched: watched, observe: observe,
-		now: now, logger: cmp.Or(options.Logger, slog.Default()), wake: make(chan struct{}, 1),
-		config: options.Config, seen: make(map[string]time.Time), lastAlert: make(map[string]int64),
+		source:      options.Source,
+		credentials: options.Credentials,
+		eligibility: options.Eligibility,
+		relay:       options.Relay,
+		watched:     watched,
+		observe:     observe,
+		now:         now,
+		logger:      cmp.Or(options.Logger, slog.Default()),
+		wake:        make(chan struct{}, 1),
+		config:      options.Config,
+		seen:        make(map[string]time.Time),
+		lastAlert:   make(map[string]int64),
 	}
 }
 
 // HasSource reports whether Run has transitions to follow. Status and the test push work without them.
-func (e *Emitter) HasSource() bool { return e.source != nil }
+func (e *Emitter) HasSource() bool { return e.source != nil || e.credentials != nil }
 
 // Apply changes the push settings live. Turning push off also discards the events that wait for a retry.
 func (e *Emitter) Apply(next config.RemotePushConfig) {
@@ -98,65 +115,10 @@ func (e *Emitter) Apply(next config.RemotePushConfig) {
 	e.config = next
 	if !next.Enabled {
 		for _, item := range e.pending {
-			item.canceled = true
+			item.cancelLocked()
 		}
 		e.pending = nil
 		e.lastError = nil
-	}
-}
-
-// Run replays the last 10 minutes, then follows live transitions until ctx ends. It returns after every
-// goroutine it started has stopped.
-func (e *Emitter) Run(ctx context.Context) error {
-	var workers sync.WaitGroup
-	workers.Go(func() { e.deliverLoop(ctx) })
-	defer func() {
-		workers.Wait()
-		e.observers.Wait()
-	}()
-	for ctx.Err() == nil {
-		if err := e.follow(ctx); err != nil && ctx.Err() == nil {
-			e.logger.WarnContext(ctx, "mobilepush: source stopped", "error", err)
-		}
-		select {
-		case <-ctx.Done():
-		case <-time.After(resubscribe):
-		}
-	}
-	return ctx.Err()
-}
-
-// follow subscribes before it replays, so no transition falls between the two reads.
-func (e *Emitter) follow(ctx context.Context) error {
-	streamCtx, stop := context.WithCancel(ctx)
-	stream, err := e.source.Subscribe(streamCtx)
-	if err != nil {
-		stop()
-		return err
-	}
-	defer func() {
-		stop()
-		// The source closes its stream when its goroutine ends.
-		for range stream {
-		}
-	}()
-	replay, err := e.source.Since(ctx, e.now().Add(-ReplayWindow))
-	if err != nil {
-		return err
-	}
-	for _, event := range replay {
-		e.accept(event)
-	}
-	for {
-		select {
-		case <-ctx.Done():
-			return ctx.Err()
-		case event, ok := <-stream:
-			if !ok {
-				return errSourceClosed
-			}
-			e.accept(event)
-		}
 	}
 }
 
@@ -167,18 +129,28 @@ func (e *Emitter) accept(event Event) {
 	if now.Sub(at) > ReplayWindow {
 		return
 	}
-	watched := event.Kind == KindNeedsYou && e.watched(event.SessionID)
+	watched := event.Kind == KindNeedsYou && !event.credential && e.watched(event.SessionID)
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	for key, expires := range e.seen {
-		if now.After(expires) {
+		if !now.Before(expires) {
 			delete(e.seen, key)
 		}
 	}
 	key := string(event.Kind) + "\x00" + event.sourceID()
-	_, repeated := e.seen[key]
-	e.seen[key] = now.Add(ReplayWindow + seenMargin)
-	if repeated || !e.config.Enabled {
+	if _, repeated := e.seen[key]; repeated {
+		return
+	}
+	if event.credentialReminder() {
+		// A renewed replay window has a new deadline and the same identity.
+		if !now.Before(event.deadline()) {
+			return
+		}
+		e.seen[key] = event.deadline()
+	} else {
+		e.seen[key] = now.Add(ReplayWindow + seenMargin)
+	}
+	if !e.config.Enabled {
 		return
 	}
 	if event.Kind == KindResolved && e.cancelRequestLocked(event.RequestID) {
@@ -189,7 +161,9 @@ func (e *Emitter) accept(event Event) {
 	case watched:
 		item.held, item.next = true, at.Add(watchedDelay)
 	case event.alert():
-		e.releaseLocked(event.SessionID, now)
+		if !event.credential {
+			e.releaseLocked(event.SessionID, now)
+		}
 		e.stampSilentLocked(&item.event, now)
 	}
 	e.pending = append(e.pending, item)
@@ -204,7 +178,7 @@ func (e *Emitter) cancelRequestLocked(requestID string) bool {
 		if item.event.Kind != KindNeedsYou || item.event.RequestID != requestID {
 			return false
 		}
-		item.canceled = true
+		item.cancelLocked()
 		held = item.held
 		return true
 	})
@@ -301,14 +275,14 @@ func (e *Emitter) attempt(ctx context.Context, item *delivery) {
 	sendCtx, cancel := context.WithTimeout(ctx, sendTimeout)
 	defer cancel()
 	e.mu.Lock()
-	expired := item.attempts > 0 && !e.now().Before(item.event.deadline())
+	expired := (item.attempts > 0 || item.event.credential) && !e.now().Before(item.event.deadline())
 	preview := e.config.Preview
+	if item.canceled {
+		e.mu.Unlock()
+		return
+	}
+	item.cancel = cancel
 	if item.held {
-		if item.canceled {
-			// The answer came after the item was due. No phone gets the resolution of a held alert.
-			e.mu.Unlock()
-			return
-		}
 		// The sound depends on the alerts that phones got, so a held alert reads them at its first send.
 		item.held = false
 		e.stampSilentLocked(&item.event, e.now())
@@ -323,6 +297,7 @@ func (e *Emitter) attempt(ctx context.Context, item *delivery) {
 	}
 
 	event, result, err := e.send(sendCtx, item.event, preview)
+	e.completeCredentialDelivery(ctx, event, err)
 	if ctx.Err() != nil {
 		return
 	}
@@ -406,7 +381,7 @@ func (e *Emitter) expire(ctx context.Context, item *delivery) {
 	e.removeLocked(item)
 	failure, attempts, canceled := item.failure, item.attempts, item.canceled
 	e.mu.Unlock()
-	if failure == "" || canceled {
+	if failure == "" || canceled || item.event.credentialReminder() {
 		return
 	}
 	computer, _ := e.eligibility.Identity()

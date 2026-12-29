@@ -66,10 +66,11 @@ func (s *sessionStartSpec) applyAllowedToolsOverride(
 	resolved.Toolsets = nil
 
 	lineage := store.NormalizeSessionLineage(s.sessionID, s.lineage)
-	lineage.PermissionPolicy.Tools = append([]string(nil), override...)
-	lineage.PermissionPolicy.MaterializedTools = false
-	lineage.PermissionPolicy.ToolsMode = store.PermissionList
-	lineage.PermissionPolicy = store.NormalizeSessionPermissionPolicy(lineage.PermissionPolicy)
+	policy := lineage.PermissionPolicy.Thaw()
+	policy.Tools = override
+	policy.MaterializedTools = false
+	policy.ToolsMode = store.PermissionList
+	lineage.PermissionPolicy = store.FreezePermissionPolicy(policy)
 	if err := store.ValidateSessionLineage(s.sessionID, lineage); err != nil {
 		return fmt.Errorf("%w: allowed_tools override lineage policy: %w", ErrValidation, err)
 	}
@@ -97,37 +98,33 @@ func (s *sessionStartSpec) materializeRootDelegationPolicy(
 	if lineage.Kind == store.LineageKindProvenance {
 		return nil
 	}
-	// Only a missing generated budget is repaired on resume; authored empty lists stay closed.
-	if s.startAction == sessionStartActionResume &&
-		(!lineage.PermissionPolicy.MaterializedTools || len(lineage.PermissionPolicy.Tools) > 0) {
+	// Detached provenance sessions can have inherited tools without a generated budget.
+	policy := lineage.PermissionPolicy.Thaw()
+	inherited := policy.ToolsMode == store.PermissionInherit || (policy.ToolsMode == "" && policy.MaterializedTools)
+	missing := inherited && len(policy.Tools) == 0
+	if s.startAction == sessionStartActionResume && !missing {
 		return nil
 	}
-	if len(lineage.PermissionPolicy.Tools) == 0 && resolved.SessionMCP {
+	if missing && resolved.SessionMCP {
 		tools, err := concreteDelegationTools(resolved, catalog, universe)
 		if err != nil {
 			return err
 		}
-		lineage.PermissionPolicy.Tools = tools
-		lineage.PermissionPolicy.MaterializedTools = true
+		policy.Tools = tools
+		policy.MaterializedTools = true
 	}
 	// Preserve authored resource grants after the existing native-tool materialization.
 	if s.preserveDelegationPolicy {
-		lineage.PermissionPolicy = store.NormalizeSessionPermissionPolicy(lineage.PermissionPolicy)
+		lineage.PermissionPolicy = store.FreezePermissionPolicy(policy)
 		s.lineage = lineage
 		return nil
 	}
-	lineage.PermissionPolicy.WorkspacePaths = append([]string{s.workspace.RootDir}, s.workspace.AdditionalDirs...)
-	lineage.PermissionPolicy.Skills = nil
-	for _, skill := range s.workspace.Skills {
-		name := strings.TrimSpace(skill.Name)
-		if name == "" && skill.Dir != "" {
-			name = filepath.Base(skill.Dir)
-		}
-		if !slices.Contains(definition.Skills.Disabled, name) {
-			lineage.PermissionPolicy.Skills = append(lineage.PermissionPolicy.Skills, name)
-		}
+	if policy.WorkspacePathsMode != store.PermissionList {
+		policy.WorkspacePathsMode = store.PermissionInherit
+		policy.WorkspacePaths = append([]string{s.workspace.RootDir}, s.workspace.AdditionalDirs...)
 	}
-	lineage.PermissionPolicy = store.NormalizeSessionPermissionPolicy(lineage.PermissionPolicy)
+	policy.Skills = s.delegatedSkills(definition)
+	lineage.PermissionPolicy = store.FreezePermissionPolicy(policy)
 	if err := store.ValidateSessionLineage(s.sessionID, lineage); err != nil {
 		return fmt.Errorf("%w: root delegation lineage policy: %w", ErrValidation, err)
 	}
@@ -213,7 +210,7 @@ func (m *Manager) sessionCanRedirectShellWaits(s *sessionStartSpec, resolved com
 	if err != nil {
 		return false
 	}
-	narrowed := store.NormalizeSessionPermissionPolicy(lineage.PermissionPolicy).Tools
+	narrowed := lineage.PermissionPolicy.Thaw().Tools
 	for _, id := range []toolspkg.ToolID{toolspkg.ToolIDTerminalExec, toolspkg.ToolIDMonitorCreate} {
 		if !slices.Contains(allowed, id.String()) {
 			return false
@@ -318,4 +315,18 @@ func matchesAllowedToolsPattern(patterns []toolspkg.ToolPattern, id toolspkg.Too
 		}
 	}
 	return false
+}
+
+func (s *sessionStartSpec) delegatedSkills(definition compozyconfig.AgentDef) []string {
+	var skills []string
+	for _, skill := range s.workspace.Skills {
+		name := strings.TrimSpace(skill.Name)
+		if name == "" && skill.Dir != "" {
+			name = filepath.Base(skill.Dir)
+		}
+		if !slices.Contains(definition.Skills.Disabled, name) {
+			skills = append(skills, name)
+		}
+	}
+	return skills
 }

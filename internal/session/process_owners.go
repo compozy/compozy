@@ -5,6 +5,9 @@ import (
 	"fmt"
 	"strings"
 	"time"
+
+	"github.com/compozy/compozy/internal/sessionprocess"
+	"github.com/compozy/compozy/internal/store"
 )
 
 // ProcessOwner holds the live session fields that attribute operating system processes.
@@ -80,4 +83,33 @@ func (m *Manager) processOwner(target *Session) ProcessOwner {
 	m.projectPendingSessionStart(&info)
 	owner.State = info.State
 	return owner
+}
+
+// ProcessActivity reads scan demand without building session snapshots.
+func (m *Manager) ProcessActivity() (live bool, level sessionprocess.Activity) {
+	for _, target := range m.activeSessions() {
+		target.mu.RLock()
+		if target.State != StateStopped {
+			live = true
+			level = max(level, ProcessActivityLevel(target.Liveness))
+		}
+		target.mu.RUnlock()
+		if level == sessionprocess.ActivityTool {
+			return live, level
+		}
+	}
+	return live, level
+}
+
+// ProcessActivityLevel uses the current turn and tool from the runtime activity.
+func ProcessActivityLevel(liveness *store.SessionLivenessMeta) sessionprocess.Activity {
+	if liveness != nil && liveness.Activity != nil {
+		if strings.TrimSpace(liveness.Activity.CurrentTool) != "" {
+			return sessionprocess.ActivityTool
+		}
+		if strings.TrimSpace(liveness.Activity.TurnID) != "" {
+			return sessionprocess.ActivityTurn
+		}
+	}
+	return sessionprocess.ActivityIdle
 }

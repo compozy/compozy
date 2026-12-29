@@ -25,6 +25,7 @@ import {
   expectPageColor,
   dragInShell,
   expectAbovePage,
+  openDesktopPage,
   showDesktopPage,
 } from "../browser-guest";
 import {
@@ -45,7 +46,12 @@ import {
   type BrowserAgent,
   type BrowserTestSite,
 } from "../../../../web/e2e/fixtures/browser-agent";
-import { appWindow, openAppWindow } from "../../../../web/e2e/fixtures/os-navigation";
+import {
+  appWindow,
+  closeAppWindow,
+  openAppWindow,
+  windowID,
+} from "../../../../web/e2e/fixtures/os-navigation";
 
 for (const scale of [1, 2])
   test(`a Browser page keeps its native guest and full title at DPR ${scale}`, async ({
@@ -217,7 +223,11 @@ for (const scale of [1, 2])
       expect(await readFile(join(downloads, "receipt (1).csv"), "utf8")).toBe(
         "item,quantity\napple,1\n"
       );
-      // A closed window keeps its pages. The same guest is there when the Browser opens again.
+      // A pinned page keeps its guest even after the last window closes.
+      const item = head.locator('[data-slot="tab-strip-tab"]');
+      await pageTab.click({ button: "right" });
+      await choosePageMenuItem(product.getByRole("menuitem", { name: "Pin", exact: true }));
+      await expect(item).toHaveAttribute("data-pinned", "");
       await close.click();
       await expect(windowTab).toHaveCount(0);
       await expect(browser).toHaveCount(0);
@@ -227,6 +237,9 @@ for (const scale of [1, 2])
       await expect(pageTab).toHaveAttribute("aria-selected", "true");
       await expect(guest).toBeInViewport();
       expect((await metrics()).values.start).toEqual(initial.values.start);
+      await pageTab.click({ button: "right" });
+      await choosePageMenuItem(product.getByRole("menuitem", { name: "Unpin", exact: true }));
+      await expect(item).not.toHaveAttribute("data-pinned");
       // A download belongs to the app. It continues when its page stops, for a close or for sleep.
       await clickPage(desktop, pageId, "#receipt");
       await expect(product.getByRole("button", { name: "Downloads, in progress" })).toBeVisible();
@@ -424,6 +437,64 @@ test.describe("A page that the app hosts", () => {
         webContents.fromId(page.contentsId)?.executeJavaScript(page.script),
       { contentsId, script }
     );
+
+  test("hosts a User page in All projects without a split and releases it on close", async ({
+    launchDesktop,
+  }, testInfo) => {
+    const desktop = await launchDesktop({ environment: foreground });
+    const product = await desktop.product();
+    await completeOnboarding(product);
+    await waitForDesktopPages(desktopRuntime(desktop, product));
+    await expect(product.locator('[data-slot="os-menubar-workspace"]')).toContainText(
+      "All projects"
+    );
+    const launch = performance.now();
+    const browser = await openAppWindow(product, "Browser", "browser");
+    const original = await windowID(browser);
+    const address = browser.getByRole("combobox", { name: "Address", exact: true });
+    await expect(address).toBeEditable();
+    const dockToAddressMs = Math.round(performance.now() - launch);
+    await address.fill(site.url("/personal"));
+    const submit = performance.now();
+    await address.press("Enter");
+    const item = browser.locator('[data-slot="tab-strip-tab"]');
+    await expect(item).toHaveCount(1);
+    const id = await item.getAttribute("data-tab-id");
+    if (!id) throw new Error("The Browser tab has no ID.");
+    const guest = await desktopPageOnScreen(product, id, "/personal");
+    const enterToPageMs = Math.round(performance.now() - submit);
+    expect(await windowID(browser)).toBe(original);
+    await expect(
+      product.locator('[data-slot="os-window-surface"][data-app="browser"]')
+    ).toHaveCount(1);
+    await expect(product.locator("[data-browser-guest] webview")).toHaveCount(1);
+    // A burst of network events must keep the same guest and document.
+    const start = await inPage<number>(desktop, guest, "performance.timeOrigin");
+    const after = await inPage<number>(
+      desktop,
+      guest,
+      `Promise.all(Array.from({ length: 50 }, (_, i) => fetch("/part" + i).then(r => r.text())))
+        .then(() => performance.timeOrigin)`
+    );
+    expect(after).toBe(start);
+    expect(await desktopPageOnScreen(product, id, "/personal")).toBe(guest);
+    await product.screenshot({ path: testInfo.outputPath("browser-ui-desktop-user-page.png") });
+    const close = performance.now();
+    await closeAppWindow(product, browser);
+    await expect(product.locator("[data-browser-guest] webview")).toHaveCount(0);
+    const closeToReleaseMs = Math.round(performance.now() - close);
+    const reopen = performance.now();
+    await openAppWindow(product, "Browser", "browser");
+    await expect(address).toBeEditable();
+    await expect(item).toHaveCount(0);
+    const reopenToStartMs = Math.round(performance.now() - reopen);
+    const path = testInfo.outputPath("browser-window-timing.json");
+    await writeFile(
+      path,
+      JSON.stringify({ dockToAddressMs, enterToPageMs, closeToReleaseMs, reopenToStartMs })
+    );
+    await testInfo.attach("browser-window-timing", { path, contentType: "application/json" });
+  });
 
   // E2E-010 and the desktop part of UT-041
   test("has a white canvas, its own zoom and the identity of a browser", async ({
@@ -975,6 +1046,116 @@ test.describe("A page that the app hosts", () => {
     }, page);
     await click(await button("Paid 1"));
     await button("Paid 2");
+  });
+
+  test("lets an agent work at full speed in a hidden page, and keeps the pointer of its frame", async ({
+    launchDesktop,
+  }, testInfo) => {
+    const purple = "#7e22ce";
+    const teal = "#0f766e";
+    const frame = new URL(site.url("/card"));
+    frame.hostname = "localhost";
+    site.serve(
+      "/card",
+      `<body style="margin:0;background:#fff">
+       <script>addEventListener("mousedown", () => top.postMessage("press", "*"));</script></body>`
+    );
+    site.serve(
+      "/work",
+      `<body style="margin:0;background:${purple}">
+       <button onclick="this.textContent = 'Clicked ' + ++clicks;
+         if (clicks > 5) document.body.style.background = '${teal}'">Click</button>
+       <iframe src="${frame}" style="display:block;width:240px;height:120px;border:0"></iframe>
+       <script>
+         let clicks = 0, frames = 0, presses = 0;
+         onmessage = ({ data }) => { if (data === "press") presses++; };
+         requestAnimationFrame(function count() { frames++; requestAnimationFrame(count); });
+       </script></body>`
+    );
+    site.serve("/other", `<body style="margin:0;background:#16a34a"><p>Other</p></body>`);
+    const { browser, desktop, page, product, runtime, sessionId, subagent, tabId, workspaceId } =
+      await openSessionPage(launchDesktop, { site, agents }, "/work");
+    /** The frames per second of the page, over the time that the page measured. */
+    const frameRate = async () => {
+      const sample = () => inPage<[number, number]>(desktop, page, "[frames, performance.now()]");
+      const [startFrames, startTime] = await sample();
+      await new Promise(resolve => setTimeout(resolve, 2_000));
+      const [endFrames, endTime] = await sample();
+      return ((endFrames - startFrames) * 1_000) / (endTime - startTime);
+    };
+    const clicks = async (count: number) => {
+      const times: number[] = [];
+      for (let index = 0; index < count; index++) {
+        const start = performance.now();
+        toolOutput(
+          await subagent.call("act", { tab_id: tabId, action: "click", selector: "button" })
+        );
+        times.push(Math.round(performance.now() - start));
+      }
+      return times;
+    };
+    const median = (values: number[]) => values.toSorted((a, b) => a - b)[values.length >> 1] ?? 0;
+
+    toolOutput(
+      await subagent.call("wait", { tab_id: tabId, control_available: true, timeout_ms: 45_000 })
+    );
+    toolOutput(await subagent.call("control", { tab_id: tabId, action: "take" }));
+    const visibleMs = await clicks(5);
+
+    // The operator leaves the page for another tab. The agent keeps its control.
+    const other = await openDesktopPage(runtime, site, workspaceId, "/other", sessionId);
+    await showDesktopPage(product, browser, other, "/other");
+    const hiddenMs = await clicks(10);
+    expect(
+      await inPage<string>(desktop, page, "document.querySelector('button').textContent")
+    ).toBe("Clicked 15");
+    // Chromium waits for a frame before each input. A page that draws one frame each second makes
+    // each click of the agent take seconds.
+    let agentFrameRate = 0;
+    await expect
+      .poll(async () => (agentFrameRate = await frameRate()), { timeout: 20_000, intervals: [0] })
+      .toBeGreaterThanOrEqual(20);
+    const snapshot = await subagent.call("snapshot", { tab_id: tabId, include_image: true });
+    toolOutput(snapshot);
+    const image = (snapshot.content as { type: string; data?: string }[]).find(
+      ({ type }) => type === "image"
+    );
+    if (!image?.data) throw new Error("The snapshot of the hidden page has no image.");
+    // The clicks on the hidden page changed the color, so an image from before them does not pass.
+    await expectPageColor(product, image.data, teal);
+
+    const timing = JSON.stringify({
+      platform: process.platform,
+      visibleMs,
+      hiddenMs,
+      agentFrameRate,
+    });
+    // The CI log keeps the measurements of each platform.
+    console.log(`hidden-page-timing ${timing}`);
+    const path = testInfo.outputPath("hidden-page-timing.json");
+    await writeFile(path, timing);
+    await testInfo.attach("hidden-page-timing", { path, contentType: "application/json" });
+    expect(median(hiddenMs)).toBeLessThan(median(visibleMs) * 2 + 250);
+    toolOutput(await subagent.call("control", { tab_id: tabId, action: "release" }));
+
+    // A frame of another site gets the pointer of the operator after its page comes back.
+    await showDesktopPage(product, browser, tabId, "/work");
+    const guest = product.locator(`[data-browser-guest="${tabId}"] webview`);
+    const target = await inPage<{ x: number; y: number }>(
+      desktop,
+      page,
+      `(() => {
+        const box = document.querySelector("iframe").getBoundingClientRect();
+        return { x: box.x + box.width / 2, y: box.y + box.height / 2 };
+      })()`
+    );
+    await expect(async () => {
+      const presses = await inPage<number>(desktop, page, "presses");
+      await guest.click({ position: target });
+      await expect
+        .poll(() => inPage<number>(desktop, page, "presses"), { timeout: 1_000 })
+        .toBeGreaterThan(presses);
+    }).toPass({ timeout: 15_000 });
   });
 
   // E2E-009

@@ -72,6 +72,38 @@ func TestSessionPromptAdmissionRequestAttachments(t *testing.T) {
 	})
 }
 
+func TestSessionPromptAdmissionRequestRuntime(t *testing.T) {
+	t.Parallel()
+
+	t.Run("Should preserve defaults without a runtime override", func(t *testing.T) {
+		t.Parallel()
+		req := validSessionPromptAdmissionRequest()
+		if err := req.Validate(); err != nil {
+			t.Fatal(err)
+		}
+		normalized := req.Normalize()
+		if normalized.Runtime == nil || normalized.Runtime.Provider != "" || normalized.Runtime.Model != "" {
+			t.Fatalf("default runtime = %+v", normalized.Runtime)
+		}
+	})
+
+	t.Run("Should isolate the admitted selection from later changes", func(t *testing.T) {
+		t.Parallel()
+		req := validSessionPromptAdmissionRequest()
+		req.Runtime = &SessionInputRuntime{
+			Provider:   " codex ",
+			ACPOptions: []SessionACPOptionSelection{{ID: "mode", ValueID: "default"}},
+		}
+		normalized := req.Normalize()
+		req.Runtime.Provider = "other"
+		req.Runtime.ACPOptions[0].ValueID = "other"
+		got := normalized.Runtime
+		if got == nil || got.Provider != "codex" || len(got.ACPOptions) != 1 || got.ACPOptions[0].ValueID != "default" {
+			t.Fatalf("admitted runtime = %+v", got)
+		}
+	})
+}
+
 func validSessionPromptAdmissionRequest() SessionPromptAdmissionRequest {
 	return SessionPromptAdmissionRequest{
 		ID:                 "pad-attachments",

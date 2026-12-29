@@ -50,11 +50,12 @@ type ExtensionsResourceRateLimitConfig struct {
 
 // Config is the fully merged Compozy configuration.
 type Config struct {
-	ProjectApprovals []ProjectApproval         `toml:"project_approvals,omitempty"`
+	project          projectState
 	Cases            CasesConfig               `toml:"cases"`
 	UserScope        UserScopeConfig           `toml:"user_scope"`
 	ProviderUsage    ProviderUsageConfig       `toml:"provider_usage"`
 	ProviderAdapters ProviderAdaptersConfig    `toml:"provider_adapters"`
+	Credentials      CredentialsConfig         `toml:"credentials"`
 	Vault            VaultConfig               `toml:"vault"`
 	Subagents        SubagentsConfig           `toml:"subagents"`
 	Daemon           DaemonConfig              `toml:"daemon"`
@@ -81,7 +82,7 @@ type Config struct {
 	Log              LogConfig                 `toml:"log"`
 	Redact           RedactConfig              `toml:"redact"`
 	Roles            RolesConfig               `toml:"roles"`
-	RoleSources      RoleFieldSources          `toml:"-"                           json:"-"`
+	RoleSources      RoleFieldSources          `toml:"-"                     json:"-"`
 	Skills           SkillsConfig              `toml:"skills"`
 	Extensions       ExtensionsConfig          `toml:"extensions"`
 	Tools            ToolsConfig               `toml:"tools"`

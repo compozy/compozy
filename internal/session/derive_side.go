@@ -204,6 +204,23 @@ func stageSideAttachments(
 	return storeAttachments(meta), nil
 }
 
+// sideFirstMessagePending reports whether the first message of a side has not reached its agent.
+// The first dispatch consumes the imported context, whichever message it carries.
+func sideFirstMessagePending(derivation *store.SessionDerivation, imported *store.SessionImportedContext) bool {
+	return derivation != nil && derivation.Kind == store.LineageKindSide &&
+		hasFirstPromptContent(derivation.FirstPrompt.Message, derivation.FirstPrompt.Attachments) &&
+		imported != nil && imported.Consumed == nil
+}
+
+// UndeliveredFirstMessage returns the first message of a side that its agent did not get. The
+// transcript has no row for it.
+func (i *Info) UndeliveredFirstMessage() (store.SessionFirstPrompt, bool) {
+	if i == nil || i.Derivation == nil || !i.FirstMessagePending {
+		return store.SessionFirstPrompt{}, false
+	}
+	return i.Derivation.FirstPrompt, true
+}
+
 func (m *Manager) recoverSideFirstPrompt(
 	ctx context.Context,
 	derivations store.SessionDerivationStore,
@@ -214,8 +231,19 @@ func (m *Manager) recoverSideFirstPrompt(
 		return nil
 	}
 	fp := info.Derivation.FirstPrompt
-	if fp.Failed || fp.State != store.SessionDerivationFirstPromptStaged ||
-		!hasFirstPromptContent(fp.Message, fp.Attachments) {
+	// A requested stop can remove the side from memory before the failure is recorded, and it decided
+	// against the message. A staged message was never admitted, so it stays due.
+	stopped := info.State == StateStopped && info.StopActor != "" && info.StopActor != stopActorDaemon &&
+		fp.State == store.SessionDerivationFirstPromptAdmitted
+	if fp.Failed || stopped || !hasFirstPromptContent(fp.Message, fp.Attachments) {
+		return nil
+	}
+	// Inventory rows omit the imported context, and only it tells whether the agent got the message.
+	meta, err := m.readSessionMetaReadOnly(ctx, info.ID)
+	if err != nil {
+		return err
+	}
+	if !sideFirstMessagePending(meta.Derivation, meta.ImportedContext) {
 		return nil
 	}
 	key := info.Derivation.IdempotencyKey

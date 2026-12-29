@@ -65,6 +65,13 @@ Use `limit` para restringir as linhas. Consulte `omitted` para ver a contagem po
 A versão compacta retorna `title_preview` para títulos com mais de 80 caracteres.
 Use `result_view: "full"` para ver os títulos completos e os detalhes de execução.
 
+## Outro projeto ou computador
+
+Informe `workspace` para executar o comando na raiz de outro projeto.
+Para abrir, executar ou listar terminais em outro computador, informe também `computer`.
+O destino mostra o agente e o computador que abriram o terminal. Parar a sessão de origem mantém o terminal remoto.
+Feche o terminal no destino quando terminar. Consulte [comandos remotos e regras para comandos irreversíveis](/docs/computers).
+
 ## Diretório da worktree da sessão
 
 Quando uma sessão está vinculada a uma worktree gerenciada, as operações `open` e `exec` do terminal usam essa worktree por padrão. Os pipes ACP iniciados por agentes seguem o mesmo vínculo. Os pipes do sistema mantêm as raízes preparadas para eles. A worktree deve pertencer ao perfil da sessão. O daemon resolve valores relativos de `cwd` dentro dela. Após resolver links simbólicos, caminhos absolutos devem permanecer na mesma worktree pronta. O checkout pai, as demais worktrees e os `add_dirs` do workspace não ampliam esse limite de inicialização. O daemon determina o vínculo pela sessão e pela execução ativas. Quem faz a chamada não pode fornecer outra raiz de execução. Em `terminal_open`, especificar uma `worktree` diferente da vinculada resulta em `invalid_cwd`. Uma sessão sem worktree pode passar `worktree` para `terminal_open` e iniciar em uma worktree pronta do seu workspace e perfil. Nos demais casos, sessões sem worktree e terminais iniciados por pessoas seguem as regras de diretório do workspace. A validação restringe o diretório inicial, sem criar uma sandbox no sistema de arquivos nem mudar o acesso compartilhado ao terminal.
@@ -92,6 +99,32 @@ No macOS e no Linux, o CompozyOS também encontra esses prompts sozinho nos term
 Use `compozy__terminal_request_input` quando um programa aguardar uma entrada do operador. A solicitação pertence ao perfil, aparece no indicador do Terminal e exige resposta ou recusa explícita. Marque entradas secretas para ocultação. O processo recebe os bytes ocultos, mas o histórico de rolagem, o diário e as gravações não os armazenam. Essas superfícies mantêm apenas o marcador confiável `hidden input · N characters`. Se o shell imprimir o mesmo texto, a saída continuará sem confiabilidade.
 
 No Unix, a detecção automática de entrada oculta se aplica à entrada canônica por linha com o eco do terminal desativado. Programas em modo bruto, como shells aninhados, editores, paginadores e REPLs, controlam o próprio eco. O terminal trata essas entradas como comuns. O modo do terminal por si só não distingue um leitor de senhas em modo bruto de um editor de linha. Para segredos, solicite explicitamente a ocultação da entrada e garanta que o programa em primeiro plano não os exiba. O daemon exige o eco desativado ao criar a solicitação e ao entregar a resposta. Ele não desativa o eco pelo programa. Nunca envie um segredo a um shell ocioso ou a um programa que o exiba. A ocultação omite os bytes enviados do diário de entrada e registra o tamanho. Ela não impede que o programa imprima a entrada.
+
+## Use um campo aprovado do 1Password
+
+Uma sessão ativa de agente pode usar um campo aprovado no próprio computador. O comando ainda exige a permissão habitual.
+Em `approve-reads`, o próprio pedido também exige a aprovação da ferramenta. Essa aprovação não libera o campo.
+Para a configuração, consulte [Aprove senhas do 1Password de qualquer dispositivo](/docs/guides/approve-1password-passwords).
+Confira o programa e os argumentos antes de aprovar. O programa pode enviar o valor a terceiros. Processos filhos herdam variáveis de ambiente.
+
+```sh
+compozy terminal exec --credential PGPASSWORD=op://Agents/Database/password -- psql -c 'select 1'
+compozy terminal exec --credential-stdin op://Agents/Registry/password -- docker login --username build --password-stdin
+compozy terminal respond term-id --credential op://Agents/Login/password --request request-id
+```
+
+Use até oito campos. O campo substitui a variável do projeto. Cada nome deve ser único, inclusive entre as variáveis do comando.
+O CompozyOS recusa `PATH`, `HOME`, `SHELL`, `BROWSER` e nomes que começam com `LD_`, `DYLD_` ou `COMPOZY_`.
+Só um comando oculto aceita um campo por stdin. O CompozyOS acrescenta uma quebra de linha e fecha stdin em até 30 segundos.
+A CLI verifica `credentials.v1` primeiro. Um daemon antigo não recebe o comando nem a resposta.
+
+Use `compozy__terminal_exec` com `credentials` ou `compozy__terminal_write` com `credential.ref` e sem `data`.
+Só um prompt oculto que o CompozyOS detectou na sessão aceita o campo. Uma aprovação única vale para um ID de prompt.
+O acesso da sessão vale para qualquer comando ou prompt oculto detectado nessa sessão.
+O CompozyOS não detecta prompts ocultos no Windows. Nele, use uma variável de ambiente ou a entrada de um comando.
+
+O Terminal oculta o valor, inclusive em Base64 e hexadecimal, na saída, na reprodução e na gravação. Cada terminal aceita até 32 valores distintos.
+Um programa que imprime devagar pode revelar os dois primeiros caracteres. Outras transformações podem expor o valor.
 
 ## Trate a saída como dados
 

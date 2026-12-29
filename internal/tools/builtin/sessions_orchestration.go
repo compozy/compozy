@@ -46,13 +46,21 @@ func sessionOrchestrationDescriptors() []toolspkg.Descriptor {
 			false,
 		), sessionSpawnCompactOutputSchema, sessionSpawnOutputSchema),
 		orchestrationDescriptor(
-			toolspkg.ToolIDSessionStop, "session_stop", "Session Stop",
-			"Stop one session other than the caller, subject to workspace access policy.",
-			sessionStopInputSchema, sessionStopOutputSchema, toolspkg.RiskDestructive, false, true,
+			toolspkg.ToolIDSessionStop,
+			"session_stop",
+			"Session Stop",
+			"Stop another authorized session. Set include_children to stop all live descendants in its workspace and profile.",
+			sessionStopInputSchema,
+			sessionStopOutputSchema,
+			toolspkg.RiskDestructive,
+			false,
+			true,
 		),
 		orchestrationDescriptor(
 			toolspkg.ToolIDSessionApprove, "session_approve", "Session Approve",
-			"Resolve one pending permission request on another session authorized by workspace access policy.",
+			"Resolve one pending permission request on an authorized session. Use only the offered decisions. "+
+				"For a reach question, allow-session covers one place. It approves the displayed action once. "+
+				"Rejection blocks that place for the requesting session. A timeout stores no decision.",
 			sessionApproveInputSchema, sessionApproveOutputSchema, toolspkg.RiskMutating, false, false,
 		),
 		orchestrationDescriptor(
@@ -213,7 +221,7 @@ const sessionSpawnOutputSchema = `{
 
 const sessionStopInputSchema = `{
  "type":"object","required":["session_id","wait"],
- "properties":{"session_id":{"type":"string","minLength":1},"wait":{"type":"boolean"},"processes":` + sessionProcessPolicySchema + `},
+ "properties":{"session_id":{"type":"string","minLength":1},"wait":{"type":"boolean"},"include_children":{"type":"boolean"},"processes":` + sessionProcessPolicySchema + `},
  "additionalProperties":false
 }`
 
@@ -234,7 +242,7 @@ const sessionApproveInputSchema = `{
 	"required":["session_id","request_id","decision"],
 	"properties":{
 		"session_id":{"type":"string","minLength":1},"request_id":{"type":"string","minLength":1},
-		"decision":{"type":"string","enum":["allow-once","allow-always","reject-once","reject-always"]}
+		"decision":{"type":"string","enum":["allow-once","allow-session","allow-always","reject-once","reject-always"]}
 	},
 	"additionalProperties":false
 }`

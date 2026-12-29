@@ -63,32 +63,10 @@ func (n *daemonNativeTools) sessionToolBindings(
 	runtimeAvailability *toolspkg.NativeAvailabilityGroup,
 ) map[toolspkg.ToolID]nativeToolBinding {
 	bindings := map[toolspkg.ToolID]nativeToolBinding{
-		toolspkg.ToolIDSessionList: {
-			call:         n.sessionList,
-			availability: catalogAvailability,
-		},
 		toolspkg.ToolIDSessionChanges: {call: n.sessionChanges, availability: availability},
 		toolspkg.ToolIDCommandList: {
 			call:         n.commandList,
 			availability: availability,
-		},
-		toolspkg.ToolIDSessionArchive:        {call: n.sessionArchive, availability: catalogAvailability},
-		toolspkg.ToolIDSessionUnarchive:      {call: n.sessionUnarchive, availability: catalogAvailability},
-		toolspkg.ToolIDSessionCleanup:        {call: n.sessionCleanup, availability: catalogAvailability},
-		toolspkg.ToolIDSessionArchiveStopped: {call: n.sessionArchiveStopped, availability: catalogAvailability},
-		toolspkg.ToolIDSessionLink:           {call: n.sessionLink, availability: catalogAvailability},
-		toolspkg.ToolIDSessionUnlink:         {call: n.sessionUnlink, availability: catalogAvailability},
-		toolspkg.ToolIDSessionRename: {
-			call:         n.sessionRename,
-			availability: catalogAvailability,
-		},
-		toolspkg.ToolIDSessionReparent: {
-			call:         n.sessionReparent,
-			availability: catalogAvailability,
-		},
-		toolspkg.ToolIDSessionMoveToProfile: {
-			call:         n.sessionMoveToProfile,
-			availability: catalogAvailability,
 		},
 		toolspkg.ToolIDSessionCreate: {
 			call:         n.sessionCreate,
@@ -136,8 +114,39 @@ func (n *daemonNativeTools) sessionToolBindings(
 			availability: availability,
 		},
 	}
+	addNativeToolBindings(bindings, n.sessionCatalogBindings(catalogAvailability))
 	addNativeToolBindings(bindings, n.sessionCheckpointBindings(availability))
 	return bindings
+}
+
+func (n *daemonNativeTools) sessionCatalogBindings(
+	availability *toolspkg.NativeAvailabilityGroup,
+) map[toolspkg.ToolID]nativeToolBinding {
+	return map[toolspkg.ToolID]nativeToolBinding{
+		toolspkg.ToolIDSessionMessages: {call: n.sessionMessages, availability: availability},
+		toolspkg.ToolIDSessionList: {
+			call:         n.sessionList,
+			availability: availability,
+		},
+		toolspkg.ToolIDSessionArchive:        {call: n.sessionArchive, availability: availability},
+		toolspkg.ToolIDSessionUnarchive:      {call: n.sessionUnarchive, availability: availability},
+		toolspkg.ToolIDSessionCleanup:        {call: n.sessionCleanup, availability: availability},
+		toolspkg.ToolIDSessionArchiveStopped: {call: n.sessionArchiveStopped, availability: availability},
+		toolspkg.ToolIDSessionLink:           {call: n.sessionLink, availability: availability},
+		toolspkg.ToolIDSessionUnlink:         {call: n.sessionUnlink, availability: availability},
+		toolspkg.ToolIDSessionRename: {
+			call:         n.sessionRename,
+			availability: availability,
+		},
+		toolspkg.ToolIDSessionReparent: {
+			call:         n.sessionReparent,
+			availability: availability,
+		},
+		toolspkg.ToolIDSessionMoveToProfile: {
+			call:         n.sessionMoveToProfile,
+			availability: availability,
+		},
+	}
 }
 
 func (n *daemonNativeTools) sessionComputerMoveToolBindings(

@@ -73,6 +73,7 @@ func requireWaitEdges(t *testing.T, c call, id string, want ...contracts.PanelEd
 
 func TestFeedWaits(t *testing.T) {
 	t.Parallel()
+	t.Run("Should end only the restarted member wait [UT-013]", testRestartWait)
 	t.Run("Should end a wait only by its own event [UT-010]", testActiveWaits)
 	t.Run("Should report a cycle only when all its members wait for each other [UT-011]", testWaitCycles)
 	t.Run("Should end a question to the operator only by its own event [UT-016]", testOpenQuestions)
@@ -219,4 +220,36 @@ func testOpenQuestions(t *testing.T) {
 			}
 		}
 	})
+}
+
+func testRestartWait(t *testing.T) {
+	t.Parallel()
+	p, c, _, in := restartFixture(t, checkoutShared)
+	applySQL(t, c.db, "UPDATE members SET group_name=''")
+	applySQL(t, c.db, "DELETE FROM groups")
+	for _, name := range []string{"pages", "peer"} {
+		applySQL(
+			t,
+			c.db,
+			"INSERT INTO members(swarm_id,name,kind,state,session_id) SELECT id,?,'member','live',? FROM swarms",
+			name,
+			"sess-"+name,
+		)
+	}
+	for _, name := range []string{"stream", "peer"} {
+		requirePost(
+			t,
+			memberCall(c, name),
+			postInput{Text: "@pages Need the schema", Kind: kindBlocked, RequestID: name},
+		)
+	}
+	before, err := status(t.Context(), c, statusInput{})
+	if err != nil || !slices.Contains(before.Members[1].BlockedOn, "pages") {
+		t.Fatalf("before = %+v, %v", before.Members, err)
+	}
+	requireRestart(t, p, c, in)
+	after, err := status(t.Context(), c, statusInput{})
+	if err != nil || len(after.Members[1].BlockedOn) != 0 || !slices.Contains(after.Members[3].BlockedOn, "pages") {
+		t.Fatalf("after = %+v, %v", after.Members, err)
+	}
 }

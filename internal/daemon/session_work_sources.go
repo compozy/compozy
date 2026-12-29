@@ -7,6 +7,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/compozy/compozy/internal/api/core"
 	looppkg "github.com/compozy/compozy/internal/loop"
 	"github.com/compozy/compozy/internal/loop/execution"
 	"github.com/compozy/compozy/internal/monitor"
@@ -367,7 +368,8 @@ func (s sessionWorkSources) creatorMonitorCovers(creatorID string, child *sessio
 	}
 	for _, item := range s.state.sessionMonitors.List(creatorID) {
 		state := settledMonitorState(string(badge))
-		if item.Kind != monitor.KindSession || !slices.Contains(item.TargetSessionIDs, child.ID) {
+		if item.ComputerID != "" || item.Kind != monitor.KindSession ||
+			!slices.Contains(item.TargetSessionIDs, child.ID) {
 			continue
 		}
 		switch item.Status {
@@ -412,7 +414,7 @@ func firedMonitorCovers(
 		return false
 	}
 	if target.OccurrenceID != "" {
-		return target.OccurrenceID == monitorAttentionOccurrence(child, badge)
+		return target.OccurrenceID == core.MonitorAttentionOccurrence(child, badge)
 	}
 	return child.AttentionChangedAt != nil && !firedAt.Before(*child.AttentionChangedAt)
 }

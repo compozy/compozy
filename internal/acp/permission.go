@@ -10,6 +10,7 @@ import (
 
 	acpsdk "github.com/coder/acp-go-sdk"
 	compozyconfig "github.com/compozy/compozy/internal/config"
+	"github.com/compozy/compozy/internal/store"
 )
 
 const (
@@ -47,7 +48,7 @@ type permissionPolicy struct {
 	root               string
 	roots              []string
 	nativeAgy          bool
-	homeRoot           bool
+	homeRoot           string
 	requireToolGateway bool
 }
 
@@ -57,6 +58,8 @@ type ApproveRequest struct {
 	TurnID     string `json:"turn_id,omitempty"`
 	Decision   string `json:"decision"`
 	ResolvedBy string `json:"-"`
+	// Resolver names the agent that decides. It is nil for a person or a device.
+	Resolver *store.InteractionResolver `json:"-"`
 }
 
 // RequestPermissionRequest asks the session permission bridge for a tool-call decision.
@@ -141,33 +144,25 @@ func newPermissionPolicy(
 		mode:     effectiveMode,
 		root:     primaryRoot,
 		roots:    roots,
-		homeRoot: permissionIncludesHome(roots),
+		homeRoot: permissionHomeRoot(roots),
 	}, nil
 }
 
-func permissionIncludesHome(roots []string) bool {
+func permissionHomeRoot(roots []string) string {
 	home, err := os.UserHomeDir()
 	if err != nil {
-		return false
+		return ""
 	}
 	info, err := os.Stat(home)
 	if err != nil {
-		return false
+		return ""
 	}
 	for _, root := range roots {
 		if dir, statErr := os.Stat(root); statErr == nil && os.SameFile(dir, info) {
-			return true
+			return root
 		}
 	}
-	return false
-}
-
-// A home folder gives access to all of the operator's files, including other projects.
-func (p permissionPolicy) fileMode(mode compozyconfig.PermissionMode) compozyconfig.PermissionMode {
-	if p.homeRoot && (mode == compozyconfig.PermissionModeApproveEdits || mode == compozyconfig.PermissionModeAuto) {
-		return compozyconfig.PermissionModeApproveReads
-	}
-	return mode
+	return ""
 }
 
 func canonicalPermissionRoot(root string, label string) (string, error) {
@@ -190,7 +185,7 @@ func (p permissionPolicy) authorize(op permissionOperation) error {
 }
 
 func (p permissionPolicy) isAllowed(op permissionOperation) bool {
-	switch p.fileMode(p.mode) {
+	switch p.mode {
 	case compozyconfig.PermissionModeApproveAll:
 		return true
 	case compozyconfig.PermissionModeApproveEdits, compozyconfig.PermissionModeAuto:
@@ -228,8 +223,9 @@ func (p permissionPolicy) decide(
 	request acpsdk.RequestPermissionRequest,
 	providerRequest bool,
 ) (permissionDecision, bool, string) {
-	allowOutsideRoots := providerRequest && p.nativeAgyFilePermission(request.ToolCall.Kind)
-	paths, err := p.resolveRequestPathList(request.ToolCall.Locations, allowOutsideRoots)
+	allowOutsideRoots := providerRequest && p.nativeAgyFilePermission(request.ToolCall.Kind.Ptr())
+	locations, _ := request.ToolCall.Locations.Value()
+	paths, err := p.resolveRequestPathList(locations, allowOutsideRoots)
 	if err != nil || p.mode == compozyconfig.PermissionModeDenyAll {
 		return decisionRejectOnce, false, permissionSourcePolicy
 	}
@@ -238,7 +234,7 @@ func (p permissionPolicy) decide(
 			return decision, false, permissionSourceRule
 		}
 	}
-	decision, interactive := p.levelDecision(request.ToolCall.Kind, paths)
+	decision, interactive := p.levelDecision(&request.ToolCall, paths)
 	return decision, interactive, permissionSourcePolicy
 }
 
@@ -247,21 +243,28 @@ func (p permissionPolicy) nativeAgyFilePermission(kind *acpsdk.ToolKind) bool {
 		(*kind == acpsdk.ToolKindRead || *kind == acpsdk.ToolKindEdit)
 }
 
-func (p permissionPolicy) levelDecision(kind *acpsdk.ToolKind, paths []string) (permissionDecision, bool) {
-	switch p.fileMode(p.mode) {
+func (p permissionPolicy) levelDecision(call *acpsdk.ToolCallUpdate, paths []string) (permissionDecision, bool) {
+	kind, _ := call.Kind.Value()
+	switch p.mode {
 	case compozyconfig.PermissionModeApproveAll:
 		return decisionAllowOnce, false
 	case compozyconfig.PermissionModeApproveEdits, compozyconfig.PermissionModeAuto:
-		if kind != nil && *kind == acpsdk.ToolKindRead {
+		if kind == acpsdk.ToolKindRead {
 			return decisionAllowOnce, false
 		}
 		// An edit is approved only when every target location passed containment.
-		if kind != nil && *kind == acpsdk.ToolKindEdit && len(paths) > 0 {
+		if kind == acpsdk.ToolKindEdit && len(paths) > 0 {
+			locations, _ := call.Locations.Value()
+			for i, resolved := range paths {
+				if p.sensitiveHomeEdit(locations[i].Path, resolved) {
+					return decisionPending, true
+				}
+			}
 			return decisionAllowOnce, false
 		}
 		return decisionPending, true
 	case compozyconfig.PermissionModeApproveReads:
-		if kind != nil && *kind == acpsdk.ToolKindRead {
+		if kind == acpsdk.ToolKindRead {
 			return decisionAllowOnce, false
 		}
 		return decisionPending, true
@@ -274,6 +277,14 @@ func (p permissionPolicy) resolvePath(requestPath string) (string, error) {
 	return p.resolveRequestPath(requestPath, false)
 }
 
+func (p permissionPolicy) absoluteRequestPath(requestPath string) string {
+	target := strings.TrimSpace(requestPath)
+	if filepath.IsAbs(target) {
+		return filepath.Clean(target)
+	}
+	return filepath.Join(p.root, target)
+}
+
 func (p permissionPolicy) resolveRequestPath(requestPath string, allowOutsideRoots bool) (string, error) {
 	target := strings.TrimSpace(requestPath)
 	if target == "" {
@@ -283,16 +294,7 @@ func (p permissionPolicy) resolveRequestPath(requestPath string, allowOutsideRoo
 		return "", fmt.Errorf("%w: request path contains NUL byte", ErrInvalidPath)
 	}
 
-	if !filepath.IsAbs(target) {
-		target = filepath.Join(p.root, target)
-	}
-
-	absTarget, err := filepath.Abs(target)
-	if err != nil {
-		return "", fmt.Errorf("acp: resolve request path %q: %w", requestPath, err)
-	}
-
-	resolvedTarget, unresolvedLink, err := resolveExistingAwarePath(absTarget)
+	resolvedTarget, unresolvedLink, err := resolveExistingAwarePath(p.absoluteRequestPath(target))
 	if err != nil {
 		return "", err
 	}
@@ -407,7 +409,11 @@ func isWithinRoot(root, target string) bool {
 
 func parsePermissionDecision(raw string) (permissionDecision, error) {
 	switch permissionDecision(strings.TrimSpace(raw)) {
-	case decisionAllowOnce, decisionAllowAlways, decisionRejectOnce, decisionRejectAlways:
+	case decisionAllowOnce,
+		PermissionDecisionAllowSession,
+		decisionAllowAlways,
+		decisionRejectOnce,
+		decisionRejectAlways:
 		return permissionDecision(strings.TrimSpace(raw)), nil
 	default:
 		return "", fmt.Errorf("acp: invalid decision %q", raw)

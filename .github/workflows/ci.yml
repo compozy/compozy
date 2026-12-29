@@ -1,8 +1,8 @@
 name: CI
 
 # Lanes:
-# - Fast lane (preflight, lint, typecheck, unit, build) gates every pull request
-#   through `Verify (fmt, lint, unit, build)`, limited to the changed areas.
+# - The fast gate requires repository formatting and preflight for every pull request.
+#   It selects the other fast checks by changed area.
 # - Heavy lane (full Go integration, Windows, runtime/web/desktop E2E) gates
 #   through `E2E (combined lane)` in merge groups, on main pushes and nightly.
 #   CI_MERGE_QUEUE=true defers PR heavy checks to the queue; `ci:full`, release
@@ -38,6 +38,7 @@ env:
   # exchange and stay local-only.
   TURBO_TEAM: ${{ vars.TURBO_TEAM }}
   TURBO_CACHE: ${{ (github.event_name == 'pull_request' || github.event_name == 'merge_group') && 'local:rw,remote:r' || 'local:rw,remote:rw' }}
+  CI_TURBO_COLD_AUDIT: ${{ vars.CI_TURBO_COLD_AUDIT }}
   # Only main saves GitHub caches; pull requests and merge groups restore them.
   SAVE_CACHE: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' }}
 
@@ -203,6 +204,8 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 20
     needs: changes
+    outputs:
+      format: ${{ steps.format.outcome }}
     steps:
       - uses: actions/checkout@v7
         with:
@@ -233,6 +236,13 @@ jobs:
         uses: ./.github/actions/setup-bun
         with:
           install-playwright: "false"
+
+      - name: Verify repository format scope
+        run: bash .github/scripts/format-scope.sh
+
+      - name: Check repository formatting
+        id: format
+        run: bun run format:check
 
       - name: Reject new hardcoded UI text
         if: needs.changes.outputs.web == 'true' || needs.changes.outputs.desktop == 'true'
@@ -385,7 +395,7 @@ jobs:
           bunx --no-install turbo run build --filter=compozy-web
           cp web/.artifacts/i18n-bundle.json ../shell-reference.json
 
-      - name: Limit initial shell gzip growth to three percent
+      - name: Limit initial shell gzip growth to three percent and 40 KB
         if: github.event_name == 'pull_request' && matrix.lane == 'web' && (contains(fromJSON(needs.changes.outputs.workspaces), 'compozy-web') || contains(fromJSON(needs.changes.outputs.workspaces), '*'))
         run: bun packages/i18n/scripts/shell-budget.ts
 
@@ -400,6 +410,7 @@ jobs:
           retention-days: 7
 
       - name: Report Turbo receipts and audit a cached test
+        id: turbo-report
         if: matrix.lane != 'lint'
         env:
           COMPOZY_CODEGEN_CHECKED: "1"
@@ -409,9 +420,9 @@ jobs:
         if: always() && matrix.lane != 'lint'
         uses: actions/upload-artifact@v7
         with:
-          name: turbo-receipts-${{ matrix.lane }}-${{ strategy.job-index }}
-          path: .turbo/runs/*.json
-          if-no-files-found: ignore
+          name: turbo-receipts-${{ matrix.lane }}-${{ matrix.shard_index || strategy.job-index }}
+          path: ${{ matrix.lane == 'web-tests' && steps.turbo-report.outcome == 'success' && 'web-shard-receipt.json' || '.turbo/runs/*.json' }}
+          if-no-files-found: ${{ matrix.lane == 'web-tests' && steps.turbo-report.outcome == 'success' && 'error' || 'ignore' }}
           retention-days: 7
 
       - name: Upload frontend artifacts on failure
@@ -426,8 +437,9 @@ jobs:
           retention-days: 7
           include-hidden-files: true
 
+      # A web test miss ran cold. Hit shards must not republish a result before the aggregate audit.
       - name: Save Turbo cache
-        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main' && (matrix.lane != 'web-tests' || steps.turbo-report.outputs.web_test_cache_hit == 'false')
         uses: actions/cache/save@v6
         with:
           path: .turbo/cache
@@ -438,7 +450,7 @@ jobs:
   frontend:
     name: Frontend (web)
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: 45
     needs: [changes, frontend-tasks]
     if: always() && needs.changes.outputs.web == 'true'
     steps:
@@ -447,6 +459,35 @@ jobs:
           CHANGES_RESULT: ${{ needs.changes.result }}
           FRONTEND_RESULT: ${{ needs.frontend-tasks.result }}
         run: test "$CHANGES_RESULT" = success && test "$FRONTEND_RESULT" = success
+
+      - uses: actions/checkout@v7
+        id: audit-checkout
+        if: (github.event_name != 'pull_request' || env.CI_TURBO_COLD_AUDIT == '1') && contains(needs.changes.outputs.frontend_lanes, '"web-tests"')
+
+      - name: Download web shard receipts
+        if: steps.audit-checkout.outcome == 'success'
+        uses: actions/download-artifact@v8
+        with:
+          pattern: turbo-receipts-web-tests-*
+          path: .turbo/web-shard-receipts
+
+      - name: Select a cached web shard
+        id: audit-shard
+        if: steps.audit-checkout.outcome == 'success'
+        env:
+          CI_FRONTEND_LANES: ${{ needs.changes.outputs.frontend_lanes }}
+        run: python3 scripts/ci-turbo-report.py --select-web-shard .turbo/web-shard-receipts
+
+      - name: Set up Bun for the cold audit
+        if: steps.audit-shard.outputs.shard != ''
+        uses: ./.github/actions/setup-bun
+
+      - name: Audit one cached web shard
+        if: steps.audit-shard.outputs.shard != ''
+        env:
+          COMPOZY_CODEGEN_CHECKED: "1"
+          CI_WEB_SHARD: ${{ steps.audit-shard.outputs.shard }}
+        run: python3 scripts/ci-turbo-report.py --audit-web-shard "$CI_WEB_SHARD"
 
   go-static:
     name: Go (format, lint)
@@ -733,6 +774,15 @@ jobs:
           gotestsum --rerun-fails=1 --rerun-fails-max-failures=5 \
             --jsonfile /tmp/gotest-json/gotest-darwin.json --packages ./internal/mcp -- \
             -run '^TestPeerInfoFromUnixConnIdentifiesLocalPeer$' -count=1
+        env:
+          CGO_ENABLED: 0
+
+      - name: Verify SQLite cache release in an isolated Darwin process
+        run: |
+          gotestsum --jsonfile /tmp/gotest-json/gotest-cache-darwin.json --packages ./internal/store/sessiondb -- \
+            -tags integration -run '^TestSessionDBIdleFootprint$' -count=1 -v
+          jq -r 'select(.Action == "output" and (.Output | contains("cycle="))) | .Output' \
+            /tmp/gotest-json/gotest-cache-darwin.json
         env:
           CGO_ENABLED: 0
 
@@ -1276,6 +1326,18 @@ jobs:
         with:
           job: e2e-web-${{ matrix.shard }}
 
+      - name: Upload session list and tool detail screenshots
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: session-performance-shard-${{ matrix.shard }}
+          path: |
+            .tmp/playwright/test-results/**/tool-details-*.png
+            .tmp/playwright/test-results/**/session-rows-*.png
+          if-no-files-found: ignore
+          include-hidden-files: true
+          retention-days: 7
+
       - name: Upload language switch screenshots
         if: always()
         uses: actions/upload-artifact@v7
@@ -1342,6 +1404,15 @@ jobs:
           if-no-files-found: ignore
           retention-days: 7
 
+      - name: Upload side chat QA evidence
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: side-chat-evidence-shard-${{ matrix.shard }}
+          path: .tmp/playwright/test-results/*session-derive*/compozy-artifacts/browser_screenshots/*side-chat*.png
+          if-no-files-found: ignore
+          retention-days: 7
+
       - name: Upload worktree cleanup UI evidence
         if: always()
         uses: actions/upload-artifact@v7
@@ -1360,6 +1431,16 @@ jobs:
           if-no-files-found: ignore
           retention-days: 7
 
+      - name: Upload credential approval screenshots
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: credential-approval-evidence-shard-${{ matrix.shard }}
+          path: .tmp/playwright/test-results/**/credential-*.png
+          if-no-files-found: ignore
+          include-hidden-files: true
+          retention-days: 7
+
       - name: Upload Browser stream trace
         if: always()
         uses: actions/upload-artifact@v7
@@ -1376,6 +1457,18 @@ jobs:
         with:
           name: browser-ui-shard-${{ matrix.shard }}
           path: .tmp/playwright/test-results/**/browser-ui-*.png
+          if-no-files-found: ignore
+          include-hidden-files: true
+          retention-days: 7
+
+      - name: Upload map and agent look pictures
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: fleet-ui-shard-${{ matrix.shard }}
+          path: |
+            .tmp/playwright/test-results/**/fleet-*.png
+            !.tmp/playwright/test-results/**/attachments/**
           if-no-files-found: ignore
           include-hidden-files: true
           retention-days: 7
@@ -1551,7 +1644,7 @@ jobs:
           CI: "true"
           COMPOZY_CODEGEN_CHECKED: "1"
           COMPOZY_E2E_PERF: "1"
-      - name: Judge the median against the unchanged 50 ms budget
+      - name: Judge the medians of E2E-023 and PT-001 against their budgets
         id: judge
         # Provisioning/build failures produce no report and belong to their own
         # failing step. A successful collection must produce a judgeable report;

@@ -1,5 +1,7 @@
 import {
+  isReachRequest,
   permissionCardModel,
+  reachQuestion,
   type PermissionCardModel,
   type PermissionChoice,
   type PermissionRequest,
@@ -11,7 +13,7 @@ import ChevronDown from "lucide-react-native/icons/chevron-down";
 import ChevronUp from "lucide-react-native/icons/chevron-up";
 import Folder from "lucide-react-native/icons/folder";
 import TriangleAlert from "lucide-react-native/icons/triangle-alert";
-import { useMemo, useState } from "react";
+import { useState } from "react";
 import { Pressable, useWindowDimensions, View } from "react-native";
 
 import { Button, Dock, Icon, Text } from "@/components/ui";
@@ -28,6 +30,7 @@ import {
   permissionTitle,
   type PermissionSubject,
 } from "./permission-request";
+import { reachPlaceName } from "./reach-place";
 import { permissionIcon } from "./request-icon";
 import { RequestChange, RequestText } from "./request-text";
 import { permissionToolName, terminalRisk, type TerminalRisk } from "./terminal-request";
@@ -49,7 +52,51 @@ export interface PermissionCardProps {
   onDecide?(decision: string): void;
 }
 
-/** M8: what the agent wants to do, and every choice that it offers (US-018). */
+/**
+ * The request of a card: the action, what it changes, and the place when the question has one. The
+ * pending row has them too, for the time before the transcript loads.
+ */
+function askedPermission({ item: { interaction }, permission: loaded }: NeedsYouEntry) {
+  const card = permissionCardModel(interaction, loaded);
+  // An incomplete card has no approvals, so its choices do not tell the kind of the question.
+  const isReach = isReachRequest({ supportedDecisions: interaction.decisions });
+  const reach = reachQuestion(card.request);
+  // Without its place, the input of a reach question is not the action.
+  const permission = isReach ? (reach?.action ?? null) : card.request;
+  const subject = describePermission(permission);
+  const tool = permissionToolName(permission, card.toolId ?? card.title);
+  // The computer refuses an irreversible command before a reach question, and sends no `risk`.
+  // An incomplete card can only reject, so a `risk` that is not here makes no claim.
+  const input = permission?.toolInput ?? {};
+  const assumed = reach || card.incomplete ? { risk: "ordinary", ...input } : input;
+  const risk = terminalRisk(tool, assumed);
+  return { card, isReach, reach, permission, subject, tool, risk };
+}
+
+/** The title of the card, and the words under it. */
+function permissionWords(
+  { card, isReach, reach, subject, tool }: ReturnType<typeof askedPermission>,
+  locale: Locale
+): { title: string; note: string | null } {
+  const action = permissionTitle(tool, subject, locale);
+  if (reach) {
+    const place = reachPlaceName(reach.place, locale);
+    return {
+      title: m.mobile_needs_you_reach_title({ agent: reach.agent, place }, { locale }),
+      note: isReach ? action : permissionNote(card.title, subject),
+    };
+  }
+  if (isReach) {
+    // The title of the computer names the place while the request is not loaded.
+    return { title: m.mobile_needs_you_reach_elsewhere({}, { locale }), note: card.title };
+  }
+  return { title: action, note: permissionNote(card.title, subject) };
+}
+
+/**
+ * M8: what the agent wants to do, and every choice that it offers (US-018). A reach question leads
+ * with the place and shows the action itself, because one answer covers both.
+ */
 export function PermissionCard({
   entry,
   docked = false,
@@ -58,22 +105,18 @@ export function PermissionCard({
   onDecide,
 }: PermissionCardProps) {
   const locale = useLocale();
-  const { phase, permission, item } = entry;
-  const card = permissionCardModel(item.interaction, permission);
-  const subject = useMemo(() => describePermission(permission), [permission]);
-  const tool = permissionToolName(permission, card.toolId ?? card.title);
-  const risk = terminalRisk(tool, permission?.toolInput ?? {});
-  const complete = detailsShown(permission, subject, tool);
+  const { phase, item } = entry;
+  const asked = askedPermission(entry);
+  const { card, isReach, permission, subject, tool, risk } = asked;
+  const { title, note } = permissionWords(asked, locale);
+  const complete = !card.incomplete && detailsShown(permission, subject, tool);
   return (
     <View className="gap-3">
-      <Dock.Head
-        icon={permissionIcon(tool, subject)}
-        title={permissionTitle(tool, subject, locale)}
-        count={count ?? undefined}
-      />
+      <Dock.Head icon={permissionIcon(tool, subject)} title={title} count={count ?? undefined} />
       <AskBody docked={docked}>
         <Details
           card={card}
+          note={note}
           permission={permission}
           subject={subject}
           risk={risk}
@@ -86,7 +129,7 @@ export function PermissionCard({
         )}
       </AskBody>
       {phase.kind === "settled" ? (
-        <OutcomeReceipt phase={phase} question={false} />
+        <OutcomeReceipt phase={phase} question={false} reach={isReach} />
       ) : (
         <>
           {phase.kind === "idle" && phase.problem && (
@@ -94,7 +137,9 @@ export function PermissionCard({
           )}
           <Choices
             choices={card.choices}
-            risk={permission ? risk : "ordinary"}
+            reach={isReach}
+            // The computer remembers a place, not the command, so each choice stays.
+            risk={permission && !isReach ? risk : "ordinary"}
             detailsShown={complete}
             pending={phase.kind === "idle" ? null : phase.choice}
             onDecide={onDecide}
@@ -108,12 +153,15 @@ export function PermissionCard({
 /** What the tool will do, and every warning about it. */
 function Details({
   card,
+  note,
   permission,
   subject,
   risk,
   complete,
 }: {
   card: PermissionCardModel;
+  /** The words under the title. */
+  note: string | null;
   permission: PermissionRequest | null;
   subject: PermissionSubject | null;
   risk: TerminalRisk;
@@ -121,8 +169,8 @@ function Details({
   complete: boolean;
 }) {
   const locale = useLocale();
-  const note = permissionNote(card.title, subject);
   const folder = permissionFolder(permission);
+  const fields = card.incomplete?.hiddenFields.join(", ");
   return (
     <>
       {note && (
@@ -139,7 +187,9 @@ function Details({
       {subject && <Subject subject={subject} />}
       {!complete && (
         <Text variant="callout" tone="warning">
-          {m.mobile_needs_you_incomplete({}, { locale })}
+          {fields
+            ? m.mobile_needs_you_hidden_fields({ fields }, { locale })
+            : m.mobile_needs_you_incomplete({}, { locale })}
         </Text>
       )}
       {permission && risk === "unclassifiable" && (
@@ -205,12 +255,14 @@ function Subject({ subject }: { subject: PermissionSubject }) {
 /** Up to three choices in the desktop order. The other ones open with "More choices". */
 function Choices({
   choices,
+  reach,
   risk,
   detailsShown,
   pending,
   onDecide,
 }: {
   choices: readonly PermissionChoice[];
+  reach: boolean;
   risk: TerminalRisk;
   detailsShown: boolean;
   pending: string | null;
@@ -228,11 +280,11 @@ function Choices({
       key={choice.decision}
       label={
         crowded && className === ROW_CLASS
-          ? decisionShortLabel(choice.decision, locale)
-          : decisionLabel(choice.decision, locale)
+          ? decisionShortLabel(choice.decision, locale, reach)
+          : decisionLabel(choice.decision, locale, reach)
       }
       // The short label drops "once", so a screen reader gets the full one.
-      accessibilityLabel={decisionLabel(choice.decision, locale)}
+      accessibilityLabel={decisionLabel(choice.decision, locale, reach)}
       size={className === ROW_CLASS ? "row" : "md"}
       variant={choiceVariant(choice, { detailsShown, risk })}
       loading={pending === choice.decision}

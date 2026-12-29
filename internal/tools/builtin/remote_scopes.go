@@ -7,8 +7,7 @@ import (
 	toolspkg "github.com/compozy/compozy/internal/tools"
 )
 
-// RemoteToolScope declares the operator tools that can run as a remote device.
-// New tools opt in after their inputs and caller requirements have been reviewed.
+// RemoteToolScope identifies the required device scope. The handler still checks the caller's authority.
 func RemoteToolScope(id string) (remoteproto.Scope, bool) {
 	toolID := toolspkg.ToolID(strings.TrimSpace(id))
 	if remoteSessionTool(toolID) {
@@ -36,7 +35,7 @@ func RemoteToolScope(id string) (remoteproto.Scope, bool) {
 		return remoteproto.ScopeBrowserW, true
 	case toolspkg.ToolIDTerminalExec, toolspkg.ToolIDTerminalOpen, toolspkg.ToolIDTerminalRead,
 		toolspkg.ToolIDTerminalWrite, toolspkg.ToolIDTerminalSignal, toolspkg.ToolIDTerminalClose,
-		toolspkg.ToolIDTerminalWait, toolspkg.ToolIDTerminalList:
+		toolspkg.ToolIDTerminalWait, toolspkg.ToolIDTerminalList, toolspkg.ToolIDTerminalRequestInput:
 		return remoteproto.ScopeTerminal, true
 	case toolspkg.ToolIDSessionChanges,
 		toolspkg.ToolIDWorktreeList,
@@ -78,11 +77,14 @@ func remoteSessionTool(id toolspkg.ToolID) bool {
 	switch id {
 	case toolspkg.ToolIDSessionList, toolspkg.ToolIDSessionCreate, toolspkg.ToolIDSessionPrompt,
 		toolspkg.ToolIDSessionArchive, toolspkg.ToolIDSessionUnarchive, toolspkg.ToolIDSessionCleanup,
-		toolspkg.ToolIDSessionLater, toolspkg.ToolIDSessionResumeLater, toolspkg.ToolIDSessionMarkSeen,
+		toolspkg.ToolIDSessionLater, toolspkg.ToolIDSessionResumeLater,
+		toolspkg.ToolIDSessionMarkSeen, toolspkg.ToolIDSessionMarkSeenBatch,
 		toolspkg.ToolIDSessionPin, toolspkg.ToolIDSessionUnpin,
-		toolspkg.ToolIDSessionRename, toolspkg.ToolIDSessionLink, toolspkg.ToolIDSessionUnlink,
+		toolspkg.ToolIDSessionRename, toolspkg.ToolIDSessionWait, toolspkg.ToolIDSessionClarifyAnswer,
+		toolspkg.ToolIDSessionContinue, toolspkg.ToolIDSessionFork,
 		toolspkg.ToolIDSessionReparent, toolspkg.ToolIDSessionMove, toolspkg.ToolIDSessionMoveToProfile,
 		toolspkg.ToolIDSessionLabelCatalog,
+		toolspkg.ToolIDSessionMessages,
 		toolspkg.ToolIDSessionLabelManage,
 		toolspkg.ToolIDSessionLabelsGet,
 		toolspkg.ToolIDSessionLabelsUpdate,
@@ -101,6 +103,15 @@ func remoteSessionTool(id toolspkg.ToolID) bool {
 		toolspkg.ToolIDSessionProcessesList, toolspkg.ToolIDSessionProcessesTerminate, toolspkg.ToolIDSessionHealth,
 		toolspkg.ToolIDSessionRuntimeSet, toolspkg.ToolIDSessionRuntimeClear,
 		toolspkg.ToolIDSessionWorktreeBind, toolspkg.ToolIDSessionWorktreeUnbind,
+		toolspkg.ToolIDAgentInstanceList, toolspkg.ToolIDAgentInstanceGet, toolspkg.ToolIDAgentInstanceReports,
+		toolspkg.ToolIDAgentInstanceCheckIns, toolspkg.ToolIDAgentInstanceQuietCheckIns,
+		toolspkg.ToolIDAgentInstanceCheck, toolspkg.ToolIDAgentInstanceChecks, toolspkg.ToolIDAgentInstanceOccurrence,
+		toolspkg.ToolIDAgentInstanceCreate, toolspkg.ToolIDAgentInstanceEnsureMain, toolspkg.ToolIDAgentInstanceClearMain,
+		toolspkg.ToolIDAgentInstancePause, toolspkg.ToolIDAgentInstanceResume,
+		toolspkg.ToolIDAgentInstanceArchive, toolspkg.ToolIDAgentInstanceUnarchive,
+		toolspkg.ToolIDAgentInstanceSkillAutoApprove, toolspkg.ToolIDAgentInstanceAway, toolspkg.ToolIDAgentInstanceSeen,
+		toolspkg.ToolIDAgentInstanceProposalPick, toolspkg.ToolIDAgentInstanceProposalDismiss,
+		toolspkg.ToolIDAgentInstanceProposalSnooze, toolspkg.ToolIDAgentInstanceProposalUnsnooze,
 		toolspkg.ToolIDWorkspaceList, toolspkg.ToolIDWorkspaceInfo, toolspkg.ToolIDWorkspaceDescribe,
 		toolspkg.ToolIDWorkspaceFolderList, toolspkg.ToolIDWorkspaceFolderCreate, toolspkg.ToolIDWorkspaceFolderRename,
 		toolspkg.ToolIDWorkspaceFolderDelete, toolspkg.ToolIDWorkspaceFolderReorder,

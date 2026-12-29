@@ -121,13 +121,10 @@ func sessionDBClearRecoveryPending(dbPath string) (bool, error) {
 }
 
 func (m *Manager) reconcileSessionDBClearEpoch(ctx context.Context, sessionID string, transcriptEpoch int64) error {
-	if transcriptEpoch <= 0 || m == nil || m.transcriptEpochStore == nil {
+	if transcriptEpoch <= 0 || m == nil {
 		return nil
 	}
-	if _, err := m.transcriptEpochStore.EnsureSessionTranscriptEpoch(ctx, store.SessionTranscriptEpochUpdate{
-		SessionID: sessionID,
-		Minimum:   transcriptEpoch,
-	}); err != nil {
+	if _, err := m.ensureTranscriptEpoch(ctx, nil, sessionID, transcriptEpoch); err != nil {
 		return fmt.Errorf("session: reconcile transcript epoch for %q: %w", sessionID, err)
 	}
 	return nil

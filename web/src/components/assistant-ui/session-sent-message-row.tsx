@@ -16,6 +16,7 @@ import {
 } from "@/systems/session/lib/session-message-payload";
 import {
   sessionReplyKey,
+  sessionSentPeer,
   type SessionMessageReplyIndex,
 } from "@/systems/session/lib/session-message-replies";
 import type { SessionTimelineToolPart } from "@/systems/session/lib/session-timeline-parts";
@@ -67,7 +68,7 @@ function sentReplyState(
 ): SessionSentReplyState {
   const outcome = part.replyWatchId ? index.outcomes.get(part.replyWatchId) : undefined;
   const key =
-    part.messageId === null ? null : sessionReplyKey(part.targetSessionId, part.messageId);
+    part.messageId === null ? null : sessionReplyKey(sessionSentPeer(part), part.messageId);
   const answered = key !== null && index.answered.has(key);
   if (outcome && !(outcome === "expired" && answered)) return outcome;
   if (answered) return "completed";
@@ -111,9 +112,11 @@ function OwnedSentMessage({
 }) {
   const context = useSessionRuntimeRenderContext();
   const onOpen = useSessionMessageOpen();
+  const index = use(SessionMessageReplyIndexContext);
+  const peer = part.replyWatchId ? index.remoteTargets.get(part.replyWatchId) : undefined;
   const { target, paused } = useSessionSentTarget({
-    sessionId: part.targetSessionId,
-    workspaceId: part.targetWorkspaceId,
+    peer,
+    part,
     currentWorkspaceId: context?.workspaceId ?? "",
   });
   const tool = row.toolPart;
@@ -133,7 +136,7 @@ function OwnedSentMessage({
             <SessionMessageReplyTo
               replyDirection="outgoing"
               inReplyTo={part.inReplyTo}
-              peerSessionId={part.targetSessionId}
+              peer={sessionSentPeer(part)}
             />
           ) : undefined
         }

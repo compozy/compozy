@@ -161,7 +161,7 @@ func isAgentOverrideMutationPath(path []string) bool {
 		return false
 	}
 	switch path[3] {
-	case configPermissionsKey, "provider", "model", agentReasoningEffortField, "speed":
+	case configPermissionsKey, "provider", agentModelKey, agentReasoningEffortField, "speed":
 		return compozyconfig.ValidateAgentName(path[2]) == nil
 	default:
 		return false

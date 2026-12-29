@@ -358,7 +358,7 @@ func (s *subagentService) successor(ctx context.Context, parent string) error {
 	if err != nil && !errors.Is(err, ErrSessionNotFound) {
 		return err
 	}
-	if snap.Info != nil && snap.Info.State == StateStopping {
+	if snap.Info != nil && snap.Info.State == StateStopping && !parentStoppingByRequest(snap.Info) {
 		return nil
 	}
 	if !subagentParentAcceptsWake(snap.Info) {

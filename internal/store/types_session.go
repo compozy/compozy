@@ -65,6 +65,7 @@ type SessionAttachState struct {
 }
 
 type SessionInfo struct {
+	StartedBy                SessionStartedBy       `json:"-"`
 	CatalogInstance          *SessionInstanceSignal `json:"-"`
 	ChildToolGrant           *ChildToolGrant        `json:"-"`
 	Annotation               *SessionAnnotation
@@ -325,6 +326,7 @@ type SessionAttach struct {
 
 // SessionStateUpdate updates only the stateful fields of an indexed session.
 type SessionStateUpdate struct {
+	RepeatedBlocker          bool
 	ID                       string
 	State                    string
 	ACPSessionID             *string

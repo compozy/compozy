@@ -69,15 +69,26 @@ main transcript and pending interactions before each step. The main transcript m
 1. In a new draft, choose agent `reviewer`, a different model and reasoning effort, attach a file,
    and open the MCP control. Confirm the composer has no worktree selector and no context meter, and
    its placeholder reads "Ask a side question. The session keeps working.".
-2. Make the open fail (for example, stop the attachment store or use an unavailable model). Confirm
-   "Couldn't open the side chat. Try again." with **Retry**, and that text, file, agent, and runtime
-   remain after switching to another side chat and back. Fix the cause and select **Retry**; exactly
-   one side chat opens with the file delivered.
-3. Send a draft that has only a file and no text. Confirm it opens.
-4. In an active side chat, use the agent control to switch to another agent. The side chat stays in
+2. Send the question. At once it reads as a sent message with its file, the status line reads
+   "Thinking…", and the composer is empty, focused, and ready to type. The question shows one time.
+   Type the next message before the answer starts; it stays in the composer of the opened side chat,
+   and nothing moves when the transcript arrives.
+3. Make the open fail (for example, go offline). Confirm "Couldn't open the side chat." below the
+   question with **Edit** and **Retry**, also after switching to another side chat and back. Fix the
+   cause and select **Retry**; exactly one side chat opens with the file delivered. Repeat and select
+   **Edit**: the text and the file are in the composer again.
+4. Open a side chat on an agent that cannot start. The open answers before the agent starts. Then
+   the question stays with "The agent didn't get this question.", the cause, and **Send again**.
+   Reload the window: the same question and notice show. Fix the agent and select **Send again**;
+   the agent gets the question and its file one time.
+5. Open a side chat and select **Stop** before its agent starts. The question stays with the same
+   notice. Restart the daemon: the question is not sent. Repeat, but restart the daemon while the
+   agent starts and do not stop the side chat: the question is sent one time after the restart.
+6. Send a draft that has only a file and no text. Confirm it opens.
+7. In an active side chat, use the agent control to switch to another agent. The side chat stays in
    place in the switcher, keeps its main session, and keeps the permission ceiling. The MCP and
    subagent controls work; worktree and context controls stay absent.
-5. Discard a draft that holds an uploaded file. Confirm the upload still exists in the main session
+8. Discard a draft that holds an uploaded file. Confirm the upload still exists in the main session
    attachment scope (no DELETE request).
 
 ## E2E-004 — Subagents inside a side chat (US-007)
@@ -105,7 +116,10 @@ main transcript and pending interactions before each step. The main transcript m
    main** is absent when the main session is archived.
 4. In the main composer, attach a file and send `/btw why did this migration lock?`. A side chat
    opens with the file delivered, and the main transcript is unchanged. Repeat with a bare `/btw`
-   and a file only. A refused `/btw` keeps the text and files in the composer.
+   and a file only. The main composer is empty and usable at once, before the side chat answers. A
+   `/btw` that the daemon refuses (for example, in a session without messages) puts its text and files
+   in the side chat draft, ready to edit. Close the session window before a slow open fails, and open
+   it again: the side panel shows the failed question with its files, and **Retry** opens one side chat.
 5. Inside a side chat, `/side` and `/btw` show "Side chats can't open side chats." in the command list.
 
 ## E2E-006 — Promote to session (US-010)
@@ -135,8 +149,8 @@ main transcript and pending interactions before each step. The main transcript m
 
 ## Narrow pane
 
-In a 340 px pane, send a long question containing an unbroken path. Check the opening, failed, and
-answering states, including **Retry** after a failure. Only the switcher title truncates, and its
+In a 340 px pane, send a long question containing an unbroken path. Check the sent, failed, and
+answering states, including **Edit** and **Retry** after a failure. Only the switcher title truncates, and its
 accessible name ("All open side chats · {title}") includes the full title. The header stays one row:
 the icon-only actions stay visible without horizontal scrolling. Tab from the switcher through `…`,
 `+`, **Closed side chats**, and **Hide side chats**. Open the switcher and verify long titles stay

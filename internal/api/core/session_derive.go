@@ -50,7 +50,12 @@ func (h *BaseHandlers) ContinueSession(c *gin.Context) {
 	if !ok {
 		return
 	}
+	creator, ok := h.requestSessionCreator(c)
+	if !ok {
+		return
+	}
 	result, err := deriver.ContinueSession(c.Request.Context(), session.ContinueSessionOpts{
+		Creator:         creator,
 		SourceSessionID: sessionID,
 		WorkspaceID:     scope.SessionWorkspaceID(),
 		ProfileID:       scope.Resolved.ProfileID,
@@ -87,7 +92,12 @@ func (h *BaseHandlers) ForkSession(c *gin.Context) {
 	if !ok {
 		return
 	}
+	creator, ok := h.requestSessionCreator(c)
+	if !ok {
+		return
+	}
 	result, err := deriver.ForkSession(c.Request.Context(), session.ForkSessionOpts{
+		Creator:         creator,
 		SourceSessionID: sessionID,
 		WorkspaceID:     scope.SessionWorkspaceID(),
 		ProfileID:       scope.Resolved.ProfileID,
@@ -112,7 +122,7 @@ func (h *BaseHandlers) respondDerive(c *gin.Context, result session.DeriveResult
 		h.respondDeriveError(c, StatusForSessionError(err), err)
 		return
 	}
-	response, err := h.sessionDeriveResponse(c.Request.Context(), result)
+	response, err := h.sessionDeriveResponse(c, result)
 	if err != nil {
 		err = deriveFailure(err, committedDeriveChildID(result))
 		h.respondDeriveError(c, StatusForSessionError(err), err)
@@ -242,14 +252,14 @@ func deriveRuntimeFromPayload(payload *contract.PromptRuntimeSelectionPayload) *
 }
 
 func (h *BaseHandlers) sessionDeriveResponse(
-	ctx context.Context,
+	c *gin.Context,
 	result session.DeriveResult,
 ) (contract.SessionDeriveResponse, error) {
 	response := contract.SessionDeriveResponse{Derived: SessionDerivedPayloadFromResult(result)}
 	if result.Child == nil {
 		return response, nil
 	}
-	payload, err := h.sessionPayloadWithOptionalHealth(ctx, result.Child, false)
+	payload, err := h.sessionPayloadForCaller(c, result.Child, false)
 	if err != nil {
 		return contract.SessionDeriveResponse{}, err
 	}
@@ -316,7 +326,8 @@ func SessionDerivePreviewPayload(preview session.DerivePreview) contract.Session
 	return payload
 }
 
-func sessionDerivationPayload(derivation *store.SessionDerivation) *contract.SessionDerivationPayload {
+func sessionDerivationPayload(info *session.Info) *contract.SessionDerivationPayload {
+	derivation := info.Derivation
 	if derivation == nil || (!derivation.Kind.Derivation() && derivation.Kind != store.LineageKindMove) {
 		return nil
 	}
@@ -338,6 +349,14 @@ func sessionDerivationPayload(derivation *store.SessionDerivation) *contract.Ses
 		payload.ReplayOmittedCount = new(history.ReplayOmittedCount)
 		if history.CopyOmittedCount != nil {
 			payload.CopyOmittedCount = new(*history.CopyOmittedCount)
+		}
+	}
+	if message, pending := info.UndeliveredFirstMessage(); pending {
+		payload.FirstMessage = &contract.SessionFirstMessagePayload{Text: message.Message}
+		for _, attachment := range message.Attachments {
+			payload.FirstMessage.Attachments = append(
+				payload.FirstMessage.Attachments, contract.PromptAttachmentRef(attachment),
+			)
 		}
 	}
 	return payload

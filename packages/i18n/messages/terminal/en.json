@@ -22,7 +22,10 @@
     "terminal_answered_byyou": "Answered{byYou}",
     "terminal_any_agent": "any agent",
     "terminal_approved_by_you": "approved by you",
+    "terminal_approved_on_source": "approved on the source computer",
     "terminal_approved_once": "approved once",
+    "terminal_approval_parameters": "Other parameters",
+    "terminal_approval_protected": "protected",
     "terminal_back_to_terminal": "Back to terminal",
     "terminal_by_you": " by you",
     "terminal_cancel": "Cancel",
@@ -294,5 +297,11 @@
     "terminal_input_hide_output": "Hide output",
     "terminal_input_more": "{count} more",
     "terminal_input_show_less": "Show less",
-    "terminal_input_view_only": "You can view this terminal, but you cannot answer it from here."
+    "terminal_input_view_only": "You can view this terminal, but you cannot answer it from here.",
+    "terminal_an_agent_on_another_computer": "An agent on another computer",
+    "terminal_another_computer": "another computer",
+    "terminal_agent_on_computer": "{agent} on {computer}",
+    "terminal_opened_by": "Opened by",
+    "terminal_opened_by_agent_on_computer": "Opened by {agent} on {computer}",
+    "terminal_opened_by_an_agent_on_computer": "Opened by an agent on {computer}"
 }

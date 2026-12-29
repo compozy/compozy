@@ -1,26 +1,28 @@
 #!/usr/bin/env python3
-"""Merge Train check-in source: pull requests ready for a merge attempt.
+"""Merge Gate check-in source: pull requests that need a merge-gate action.
 
-Emits one item per open, non-draft pull request to main authored by the
-configured author whose head branch is not release/*, and that has CodeRabbit
-reviews on at least the configured number of distinct commits, or a CodeRabbit
-fallback review comment (eng-delivery "Reviewers") by the author while
-CodeRabbit refuses the pull request. Attributes
-also report how heavy the latest CodeRabbit round was and whether CodeRabbit
-refused to review (file limit, rate limit, already-reviewed head), so the model
-can apply the round-3 and fallback rules. The item key
-binds the head SHA, so a new head or a new candidate changes the digest and
-an unchanged candidate set skips the model. Attributes also carry the facts
-that unblock a skipped candidate (PR updated_at, which moves on new reviews,
-comments and thread replies; whether it conflicts; whether a release is
-publishing), so a candidate is reconsidered when one of them changes.
-Unresolved review threads are only visible through GraphQL, so resolving a
-thread without a reply or push does not wake the model by itself.
+Looks at open, non-draft pull requests to the base branch by the configured
+author, outside release/*. Emits at most one item per pull request:
 
-Read-only: GitHub REST GETs through the operator's authenticated `gh` CLI.
+- kind=ready: every check on the head finished without a failure, the required
+  checks succeeded, no review thread is open, GitHub can merge it, and the
+  CodeRabbit rounds or the fallback review (eng-delivery "Reviewers") exist;
+- kind=conflict: it conflicts with the base and nothing moved for idle_minutes;
+- kind=stuck: a check failed, a thread is open or the review coverage is
+  missing, and nothing moved for idle_minutes. `reasons` names the causes.
+
+A pull request whose checks still run, or that moved recently, emits nothing:
+its executor owns it. Checks that still run after three times idle_minutes count
+as stuck. The daemon drops a proposal with the same item keys for 24 hours, so
+the key holds the head, the reasons, the time of the newest check, and a
+six-hour slot: a new cause, a new check run, or a missed action is reported again.
+
+Read-only: GitHub GETs and GraphQL queries through the operator's `gh` CLI.
 Contract: CompozyOS check-in source v1 (JSON on stdin, {"items": [...]} on stdout).
 """
 
+import datetime as dt
+import hashlib
 import json
 import os
 import re
@@ -39,8 +41,10 @@ SEVERITY = re.compile(
 UNAVAILABLE = (
     ("file_limit", re.compile(r"Too many files!|files exceed the limit of 300")),
     ("rate_limited", re.compile(r"Rate limit exceeded")),
+    ("path_filters", re.compile(r"Review was skipped due to path filters")),
     ("no_rereview", re.compile(r"does not re-review already reviewed commits")),
 )
+UNAVAILABLE_PATHS = dict(UNAVAILABLE)["path_filters"]
 
 
 def gh_list(path):
@@ -61,6 +65,81 @@ def gh_one(path):
     if proc.returncode != 0:
         raise RuntimeError(f"gh api {path}: {proc.stderr.strip()[:500]}")
     return json.loads(proc.stdout)
+
+
+PULLS_QUERY = """query($owner:String!,$name:String!,$base:String!,$after:String){repository(owner:$owner,name:$name){
+pullRequests(states:OPEN,baseRefName:$base,first:50,after:$after){pageInfo{hasNextPage endCursor} nodes{number title url isDraft updatedAt mergeable
+headRefName headRefOid changedFiles author{login}
+reviewThreads(first:100){pageInfo{hasNextPage endCursor} nodes{isResolved}}}}}}"""
+THREADS_QUERY = """query($owner:String!,$name:String!,$number:Int!,$after:String){repository(owner:$owner,name:$name){
+pullRequest(number:$number){reviewThreads(first:100,after:$after){pageInfo{hasNextPage endCursor} nodes{isResolved}}}}}"""
+CHECKS_QUERY = """query($owner:String!,$name:String!,$sha:GitObjectID!,$after:String){repository(owner:$owner,name:$name){
+object(oid:$sha){... on Commit{statusCheckRollup{contexts(first:100,after:$after){pageInfo{hasNextPage endCursor}
+nodes{... on CheckRun{name status conclusion startedAt} ... on StatusContext{context state createdAt}}}}}}}}"""
+GREEN = {"SUCCESS", "SKIPPED", "NEUTRAL"}
+
+
+def gh_graphql(query, repo, **variables):
+    owner, name = repo.split("/", 1)
+    cmd = ["gh", "api", "graphql", "-f", f"query={query}", "-f", f"owner={owner}", "-f", f"name={name}"]
+    for key, value in variables.items():
+        cmd += ["-F" if isinstance(value, int) else "-f", f"{key}={value}"]
+    proc = subprocess.run(cmd, capture_output=True, text=True, timeout=25)
+    if proc.returncode != 0:
+        raise RuntimeError(f"gh graphql: {proc.stderr.strip()[:500]}")
+    return json.loads(proc.stdout)["data"]["repository"]
+
+
+def open_pulls(repo, base):
+    pulls, after = [], ""
+    while True:
+        extra = {"after": after} if after else {}
+        page = gh_graphql(PULLS_QUERY, repo, base=base, **extra)["pullRequests"]
+        pulls += page["nodes"]
+        after = page["pageInfo"]["endCursor"]
+        if not page["pageInfo"]["hasNextPage"]:
+            return pulls
+
+
+def check_state(repo, sha, required, informational):
+    """("green"|"pending"|"failed", names, newest start) for the newest run of each check."""
+    latest, after = {}, ""
+    while True:
+        extra = {"after": after} if after else {}
+        rollup = ((gh_graphql(CHECKS_QUERY, repo, sha=sha, **extra).get("object") or {})
+                  .get("statusCheckRollup") or {}).get("contexts") or {}
+        for node in rollup.get("nodes") or []:
+            name = node.get("name") or node.get("context") or ""
+            stamp = node.get("startedAt") or node.get("createdAt") or ""
+            done = node.get("status", "COMPLETED") == "COMPLETED"
+            result = (node.get("conclusion") or node.get("state") or "") if done else "PENDING"
+            if name and name not in informational and stamp >= latest.get(name, ("", ""))[0]:
+                latest[name] = (stamp, result or "PENDING")
+        page = rollup.get("pageInfo") or {}
+        after = page.get("endCursor") or ""
+        if not page.get("hasNextPage") or not after:
+            break
+    newest = max((stamp for stamp, _ in latest.values()), default="")
+    waiting = {"PENDING", "EXPECTED"}
+    failed = sorted(n for n, (_, r) in latest.items() if r not in GREEN | waiting)
+    pending = sorted(n for n, (_, r) in latest.items() if r in waiting)
+    pending += [n for n in required if n not in latest]
+    # A required check that was skipped proves nothing about this head.
+    failed += [n for n in required if latest.get(n, ("", ""))[1] in {"SKIPPED", "NEUTRAL"}]
+    if failed:
+        return "failed", failed, newest
+    return ("pending", pending, newest) if pending else ("green", [], newest)
+
+
+def unresolved_threads(repo, number, page):
+    """Open review threads; `page` is the first page, later pages are fetched."""
+    count = 0
+    while True:
+        count += sum(not thread["isResolved"] for thread in page["nodes"])
+        if not page["pageInfo"]["hasNextPage"]:
+            return count
+        after = page["pageInfo"]["endCursor"]
+        page = gh_graphql(THREADS_QUERY, repo, number=number, after=after)["pullRequest"]["reviewThreads"]
 
 
 def is_coderabbit(entry):
@@ -93,11 +172,13 @@ def latest_round(reviews, comments):
 
 
 def release_publishing(repo):
-    """True while a Release run on main publishes a release (release PR merge)."""
-    runs = gh_one(
-        f"repos/{repo}/actions/workflows/release.yml/runs?branch=main&status=in_progress&per_page=10"
-    ).get("workflow_runs") or []
+    """True while a queued or running Release run on main publishes a release."""
+    runs = gh_one(f"repos/{repo}/actions/workflows/release.yml/runs?branch=main&per_page=20").get("workflow_runs") or []
     for run in runs:
+        if run.get("status") == "completed":
+            continue
+        if run.get("event") == "workflow_dispatch":
+            return True
         subject = ((run.get("head_commit") or {}).get("message") or "").split("\n", 1)[0]
         if subject.startswith(("build: release ", "build: prepare release ")):
             return True
@@ -120,20 +201,33 @@ def main():
     extra = [p for p in ("/opt/homebrew/bin", "/usr/local/bin", f"{home}/.local/bin") if p]
     os.environ["PATH"] = os.pathsep.join([os.environ.get("PATH", "")] + extra)
 
+    idle = dt.timedelta(minutes=int(params.get("idle_minutes", 60)))
+    required = params.get("required_checks") or []
+    informational = set(params.get("informational_checks") or [])
+    now = dt.datetime.now(dt.timezone.utc)
+    slot = f"{now:%Y-%m-%d}T{now.hour // 6}"
+
     pulls = [
         pr
-        for pr in sorted(gh_list(f"repos/{repo}/pulls?state=open&base={base}&per_page=100"),
-                         key=lambda p: p["number"])
-        if not pr.get("draft")
-        and (pr.get("user") or {}).get("login") == author
-        and not str((pr.get("head") or {}).get("ref", "")).startswith("release/")
+        for pr in sorted(open_pulls(repo, base), key=lambda p: p["number"])
+        if not pr["isDraft"]
+        and (pr.get("author") or {}).get("login") == author
+        and not pr["headRefName"].startswith("release/")
     ]
+
+    def is_idle(pr, factor=1):
+        return now - dt.datetime.fromisoformat(pr["updatedAt"].replace("Z", "+00:00")) >= idle * factor
 
     def review_facts(pr):
         number = pr["number"]
         reviews = gh_list(f"repos/{repo}/pulls/{number}/reviews?per_page=100")
         notes = gh_list(f"repos/{repo}/issues/{number}/comments?per_page=100")
         ours = [r for r in reviews if is_coderabbit(r) and r.get("commit_id")]
+        # CodeRabbit approves a pull request with an empty review when its path
+        # filters skip every file. That review covers nothing.
+        filtered = any(is_coderabbit(c) and UNAVAILABLE_PATHS.search(c.get("body") or "") for c in notes)
+        if filtered and not any((r.get("body") or "").strip() for r in ours):
+            ours = []
         last_review = max((r.get("submitted_at") or "" for r in ours), default="")
         # Only refusals newer than CodeRabbit's last review count, so an old
         # rate-limit notice does not stick after CodeRabbit reviews again.
@@ -146,73 +240,82 @@ def main():
         fallback = any(
             (c.get("user") or {}).get("login") == author
             and (c.get("body") or "").lstrip().startswith(FALLBACK_HEADING)
+            and (c.get("created_at") or "") > last_review
             for c in notes
         )
         unavailable = next((name for name, rx in UNAVAILABLE if rx.search(refusals)), "")
-        # CodeRabbit may skip a >300-file PR without a refusal comment; only a
-        # fallback PR that could not qualify otherwise pays for this GET.
-        if fallback and not unavailable and rounds < min_rounds:
-            if (gh_one(f"repos/{repo}/pulls/{number}").get("changed_files") or 0) > 300:
-                unavailable = "file_limit"
+        if not unavailable and filtered and not ours:
+            unavailable = "path_filters"
+        # CodeRabbit may skip a >300-file PR without a refusal comment.
+        if not unavailable and pr["changedFiles"] > 300:
+            unavailable = "file_limit"
         return {"reviews": reviews, "rounds": rounds, "fallback": fallback, "unavailable": unavailable}
 
-    def candidate_facts(candidate):
-        pr, facts = candidate
-        number = pr["number"]
-        detail = gh_one(f"repos/{repo}/pulls/{number}")
-        comments = gh_list(f"repos/{repo}/pulls/{number}/comments?per_page=100")
-        return detail, latest_round(facts["reviews"], comments)
+    def assess(pr):
+        """(kind, reasons, facts), or None when the pull request needs nothing from the gate."""
+        if pr["mergeable"] == "CONFLICTING":
+            return ("conflict", ["conflict"], {}) if is_idle(pr) else None
+        state, names, newest = check_state(repo, pr["headRefOid"], required, informational)
+        if state == "pending":
+            stuck = [f"pending:{n}" for n in names[:5]]
+            return ("stuck", stuck, {"newest_check": newest}) if is_idle(pr, 3) else None
+        unresolved = unresolved_threads(repo, pr["number"], pr["reviewThreads"])
+        facts = {**review_facts(pr), "newest_check": newest}
+        covered = facts["rounds"] >= min_rounds or (facts["fallback"] and facts["unavailable"])
+        reasons = [f"check:{n}" for n in names[:5]]
+        reasons += [f"threads:{unresolved}"] if unresolved else []
+        reasons += [] if covered else ["review-coverage"]
+        if reasons:
+            return ("stuck", reasons, facts) if is_idle(pr) else None
+        # UNKNOWN is GitHub still computing the merge; the next check-in reads it.
+        if pr["mergeable"] != "MERGEABLE":
+            return None
+        comments = gh_list(f"repos/{repo}/pulls/{pr['number']}/comments?per_page=100")
+        facts["actionable"], facts["heavy"] = latest_round(facts["reviews"], comments)
+        return "ready", [], facts
 
-    # Parallel GETs keep a large batch of open PRs inside the 30s source timeout.
+    # Parallel reads keep a large batch of open PRs inside the 30s source timeout.
     with ThreadPoolExecutor(max_workers=8) as pool:
         publishing_future = pool.submit(release_publishing, repo)
-        facts = list(pool.map(review_facts, pulls))
-        # The oldest max_items candidates are reported (merge order). Keyed by
-        # head SHA with no cursor, so no state; when more qualify, `more` puts a
-        # "more items remain" entry in the digest and the model scans the rest.
-        # A fallback review admits a PR only while CodeRabbit refuses it.
-        qualifying = [
-            (pr, f)
-            for pr, f in zip(pulls, facts)
-            if f["rounds"] >= min_rounds or (f["fallback"] and f["unavailable"])
-        ]
-        candidates = qualifying[:max_items]
-        per_candidate = list(pool.map(candidate_facts, candidates))
-        publishing = publishing_future.result() if candidates else False
+        assessed = [(pr, found) for pr, found in zip(pulls, pool.map(assess, pulls)) if found]
+        publishing = publishing_future.result()
 
+    order = {"ready": 0, "conflict": 1, "stuck": 2}
+    assessed.sort(key=lambda pair: (order[pair[1][0]], pair[0]["number"]))
+    candidates = assessed[:max_items]
     items = []
-    for (pr, f), (detail, (actionable, heavy)) in zip(candidates, per_candidate):
-        number = pr["number"]
-        sha = pr["head"]["sha"]
+    for pr, (kind, reasons, facts) in candidates:
+        attributes = {
+            "number": pr["number"],
+            "kind": kind,
+            "head_sha": pr["headRefOid"],
+            "branch": pr["headRefName"],
+            "reasons": reasons,
+        }
+        cause = "\n".join([*reasons, facts.get("newest_check", ""), slot])
+        cause = hashlib.sha256(cause.encode()).hexdigest()[:8]
+        if kind == "ready":
+            attributes.update(
+                coderabbit_rounds=facts["rounds"],
+                latest_round_actionable=facts["actionable"],
+                heavy_last_round=facts["heavy"],
+                # "" or why CodeRabbit refuses since its last review:
+                # file_limit, rate_limited, path_filters, no_rereview.
+                coderabbit_unavailable=facts["unavailable"],
+                fallback_review=facts["fallback"],
+                release_publishing=publishing,
+            )
         items.append(
             {
-                "key": f"pr-{number}@{sha[:12]}",
-                "title": (pr.get("title") or f"#{number}")[:200],
-                "url": pr.get("html_url", ""),
-                "attributes": {
-                    "number": number,
-                    "head_sha": sha,
-                    # Only the stable conflict fact: the raw mergeable_state moves
-                    # through unknown/unstable/blocked/clean while CI runs and
-                    # would wake the model several times per head.
-                    "conflicting": detail.get("mergeable_state") == "dirty",
-                    "coderabbit_rounds": f["rounds"],
-                    "latest_round_actionable": actionable,
-                    "heavy_last_round": heavy,
-                    # "" or why CodeRabbit refuses since its last review:
-                    # file_limit, rate_limited, no_rereview; >300 changed files
-                    # counts as file_limit even before CodeRabbit comments.
-                    "coderabbit_unavailable": f["unavailable"]
-                    or ("file_limit" if (detail.get("changed_files") or 0) > 300 else ""),
-                    "fallback_review": f["fallback"],
-                    "updated_at": detail.get("updated_at") or pr.get("updated_at") or "",
-                    "release_publishing": publishing,
-                },
+                "key": f"pr-{pr['number']}-{kind}@{pr['headRefOid'][:12]}-{cause}",
+                "title": f"{kind}: #{pr['number']} {pr['title']}"[:200],
+                "url": pr["url"],
+                "attributes": attributes,
             }
         )
 
     result = {"items": items}
-    if len(qualifying) > len(candidates):
+    if len(assessed) > len(candidates):
         result["more"] = True
     json.dump(result, sys.stdout)
     sys.stdout.write("\n")

@@ -510,6 +510,47 @@ func TestStatus(t *testing.T) {
 func TestRuntimeMemoryProbe(t *testing.T) {
 	t.Parallel()
 
+	for _, tc := range []struct {
+		name      string
+		resident  uint64
+		available bool
+		outside   int64
+	}{
+		{"Should subtract only the memory that Go still holds", 1000, true, 400},
+		{"Should report zero when Go holds more than the footprint", 500, true, 0},
+		{"Should omit the estimate when the footprint is unavailable", 0, false, 0},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			snapshot := RuntimeMemorySnapshot{
+				Enabled: true, CapturedAt: time.Unix(200, 0), ResidentMemoryAvailable: tc.available,
+				ResidentMemoryBytes: tc.resident, RuntimeSysBytes: 700, HeapReleasedBytes: 100,
+				SQLiteCacheBytes: 77, ToolCatalogs: 3, ToolCatalogBytes: 45,
+				SessionRows: 6, SessionRowsBytes: 78, HistoryCacheBytes: 91,
+				HostedSessionsHTTP: 5, HostedSessionsStdio: 2,
+			}
+			probe := RuntimeMemoryProbe{Source: runtimeMemorySnapshotSourceStub{snapshot: snapshot}}
+			items, err := probe.Run(t.Context(), &ProbeEnv{})
+			if err != nil || len(items) != 1 {
+				t.Fatalf("Run() = %v, %v", items, err)
+			}
+			evidence := items[0].Evidence
+			outside, present := evidence["non_go_memory_bytes"]
+			if present != tc.available || (present && outside != tc.outside) {
+				t.Fatalf("non-Go memory = %v, present = %v", outside, present)
+			}
+			for name, want := range map[string]int64{
+				"sqlite_cache_bytes": 77, "tool_catalogs": 3, "tool_catalog_bytes": 45,
+				"session_rows": 6, "session_rows_bytes": 78, "history_cache_bytes": 91,
+				"hosted_sessions_http": 5, "hosted_sessions_stdio": 2,
+			} {
+				if got := evidence[name]; got != want {
+					t.Fatalf("%s = %v, want %d", name, got, want)
+				}
+			}
+		})
+	}
+
 	t.Run("Should return a populated periodic snapshot", func(t *testing.T) {
 		t.Parallel()
 

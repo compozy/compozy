@@ -34,6 +34,7 @@ type agentEventPayload struct {
 	messageID                string
 	requestID                string
 	resolvedBy               string
+	resolver                 *store.InteractionResolver
 	toolName                 string
 	toolKind                 string
 	toolInput                json.RawMessage
@@ -87,13 +88,12 @@ func normalizeAgentEventPayload(payload *agentEventPayload) *agentEventPayload {
 }
 
 func (payload *agentEventPayload) hasStructuredFacts() bool {
-	return payload.expiresAt != nil || payload.promptRuntime != nil || payload.availableCommands != nil ||
-		payload.delivery != nil ||
-		payload.goal != nil || payload.origin != nil || len(payload.skillInvocations) > 0 ||
-		len(
-			payload.browserAnnotations,
-		) > 0 || len(payload.mentions) > 0 || len(payload.attachments) > 0 || payload.nativeTask != nil ||
-		payload.canonicalUsageProjection || payload.providerUsageMissing
+	return payload.expiresAt != nil || payload.resolver != nil ||
+		payload.promptRuntime != nil || payload.availableCommands != nil ||
+		payload.delivery != nil || payload.goal != nil || payload.origin != nil ||
+		payload.nativeTask != nil || payload.canonicalUsageProjection || payload.providerUsageMissing ||
+		len(payload.skillInvocations) > 0 || len(payload.browserAnnotations) > 0 ||
+		len(payload.mentions) > 0 || len(payload.attachments) > 0
 }
 
 func (payload *agentEventPayload) hasProviderToolFacts() bool {

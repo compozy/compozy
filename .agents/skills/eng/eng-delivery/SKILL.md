@@ -7,16 +7,16 @@ description: Deliver work in the compozy/compozy repository. Use when dispatchin
 
 Repository rules for getting work from a dispatch to a merged PR. `CLAUDE.md` owns the CI-only gate and worktree rules; repeat them in every dispatch brief, because a child starts with only its brief and repository instructions.
 
-Done means an open, ready PR on its final head, the merge-gate review criterion met for that head, every actionable review finding addressed, and `merge-gate` told. Merging belongs to `merge-gate`; a release needs a direct operator message to it.
+Done means an open, ready PR on its final head, with green CI, the [Reviewers](#reviewers) criterion met and every actionable finding addressed. Merging belongs to `merge-gate` while its instance is active; see [Merge](#merge). A release needs a direct operator message to it.
 
 ## Dispatch
 
 | Work | Provider | Model | Effort |
 | --- | --- | --- | --- |
-| Backend | `codex` | `gpt-6-astra` | `medium` |
+| Backend | `codex` | `gpt-6.3-astra` | `medium` |
 | Frontend | `claude` | `claude-opus-5-5` | `medium` |
 | Issue fix | `claude` | `claude-opus-5-5` | `medium` |
-| Final review | `codex` and `claude` | `gpt-6-astra`, `claude-opus-5-5` | `xhigh`, `medium` |
+| Final review | `codex` and `claude` | `gpt-6.3-astra`, `claude-opus-5-5` | `xhigh`, `medium` |
 
 Operator overrides win. Never substitute a model silently.
 
@@ -79,18 +79,16 @@ curl -sI https://pub-6cb601c36b3b4de9bc57fae6b15686d0.r2.dev/<key>
 
 ## CI
 
-The latest `PR body` check must be `completed/success` on the current head before `ready:` or merge; body edits rerun this lightweight workflow. It enforces nonempty template sections, no HTML comments, an issue link or `No issue: <reason>`, no host paths or GitHub-hosted images, and CompozyOS title naming. Release branches `release/v*` and dependency bots pass explicitly. pr-watcher also reviews concrete verification, the cross-surface impact audit and R2 screenshot responses for UI changes.
+The latest `PR body` check must be `completed/success` on the current head before merge; body edits rerun this lightweight workflow. It enforces nonempty template sections, no HTML comments, an issue link or `No issue: <reason>`, no host paths or GitHub-hosted images, and CompozyOS title naming. Release branches `release/v*` and dependency bots pass explicitly. `merge-gate` also reviews concrete verification, the cross-surface impact audit and the R2 screenshots of UI changes.
 
-Merge-gate reads the live `CI_MERGE_QUEUE` variable and effective `main` rules before merging. An absent variable preserves the current direct-merge policy: the review criterion and successful `PR body` check hold; other CI may be pending or red and must be reported after landing. With `true`, both `Verify (fmt, lint, unit, build)` and `E2E (combined lane)` must succeed on the exact PR head before enqueueing; GitHub requires the same checks on the combined merge-group head. Explicit `false` is the approved no-queue fallback: both aggregates remain required and backend PRs automatically run heavy checks. Report a variable/rules mismatch instead of bypassing it. Maestro changes settings only with Pedro's go; the W6 PR records activation and rollback commands.
-
-Queue entry is not a completed merge. Merge-gate uses its head-bound queue command, registers a pull-request monitor, and confirms `MERGED` before root sync and the next merge. On dequeue, inspect the matching merge-group run, report the failed condition, and require a fresh handoff; never requeue blindly or use `--admin`. The merge-gate instructions own queue and release serialization; CONTRIBUTING owns latency measurement and its revisit trigger.
+A PR merges only with green CI on its exact head: the newest run of every check is successful, skipped or neutral, and `Verify (fmt, lint, unit, build)`, `E2E (combined lane)` and `PR body` are successful. Only `Nightly E2E-023 performance census` is informational and blocks nothing. During a release the operator can accept a named check on a named PR. The operator decided against the GitHub merge queue, so `CI_MERGE_QUEUE` stays unset: `merge-gate` serializes the merges.
 
 Inspect these checks on the current head:
 
 - `Verify (fmt, lint, unit, build)`, `E2E (combined lane)`, `PR title`, `PR body`, `React Doctor`
 - Every other reported check, recording any result that is not successful or legitimately skipped; [Reviewers](#reviewers) owns the CodeRabbit criterion
 
-Both gates always run and fail when `Detect changes` fails. The fast PR lane selects affected areas. Heavy lanes (integration, Windows and E2E) run on main pushes, nightly, manual and merge-group events. Every merge group verifies all areas, including Go race unit and full integration shards; replacement runs for the same queue ref cancel obsolete runs while main runs finish. PRs opt in early with `ci:full` (label events and re-runs honor it), CI changes or release PRs. An absent variable keeps this opt-in behavior; explicit `CI_MERGE_QUEUE=false` additionally selects backend PR heavy checks. `E2E (combined lane)` succeeds when heavy lanes defer. Pending, cancelled or missing is not green, and success on an earlier head does not count. `PR body` remains a PR-only gate; never require it, reviewer contexts or the informational performance census on merge groups.
+Both gates always run and fail when `Detect changes` fails. The fast PR lane selects affected areas. Heavy lanes (integration, Windows and E2E) run on main pushes, nightly, manual and merge-group events. Every merge group verifies all areas, including Go race unit and full integration shards; replacement runs for the same queue ref cancel obsolete runs while main runs finish. PRs opt in early with `ci:full` (label events and re-runs honor it), CI changes or release PRs. With `CI_MERGE_QUEUE` unset, the PR lane keeps this opt-in behavior. `E2E (combined lane)` succeeds when heavy lanes defer. Pending, cancelled or missing is not green, and success on an earlier head does not count. `PR body` remains a PR-only gate; never require it, reviewer contexts or the informational performance census on merge groups.
 
 The full Go integration lane uses `go-integration.yml`: CI calls it for main,
 merge groups, nightly, manual and selected heavy PR runs; Release makes the sole call for release PRs and
@@ -124,18 +122,18 @@ Diagnose finished failures while other jobs run. Wait through a monitor, never a
 
 ## Reviewers
 
-CodeRabbit must meet merge-gate HEARTBEAT.md step 2: two distinct reviewed commits, a third after a heavy second round, or the fallback below. Every review thread must be resolved. Inspect Greptile and React Doctor results and address actionable findings as they arrive. Other pending or red checks do not block merging in absent mode; queue/fallback mode also requires both successful aggregates. Elapsed time or silence proves no CodeRabbit coverage. Do not install or configure a reviewer.
+CodeRabbit must review two distinct commits, or three when the second round is heavy: a Critical or Major finding, or five or more findings of Minor and above. The fallback below replaces missing rounds. Every review thread must be resolved. Inspect Greptile and React Doctor results and address actionable findings as they arrive. Elapsed time or silence proves no CodeRabbit coverage. Do not install or configure a reviewer.
 
 - Every push restarts CI and the reviewers, so remediation works in rounds: one push per round, never one per finding.
 - CodeRabbit allows 8 reviews per hour across the repository, so parallel PRs stall on it. Do not request a re-review of an unchanged head.
 - CodeRabbit pauses after several pushed commits and its check shows `skipping`. Comment `@coderabbitai review` before claiming coverage.
-- **CodeRabbit fallback.** When CodeRabbit blocks the PR because it is rate-limited, refuses to re-review an already-reviewed head, or skips a PR over its 300-file limit, replace it:
+- **CodeRabbit fallback.** When CodeRabbit blocks the PR because it is rate-limited, refuses to re-review an already-reviewed head, or skips a PR because of its 300-file limit or its path filters, replace it. An approval on a PR where the path filters skipped every file covers nothing:
   1. Run a Claude Opus 5.5 reviewer subagent on the full PR diff. Use a plain reviewer brief, not `deep-review`. For the file limit only, an earlier external agent review of the same change, such as spec peer-review rounds, replaces this pass.
   2. Post one PR comment that starts with `## CodeRabbit fallback review` and names the reviewed head, the trigger, and each finding, or links the earlier review. `merge-gate` accepts only this heading from `pedronauck`.
   3. Fix or answer every finding like any other reviewer's.
   4. Dismiss a stale CodeRabbit `CHANGES_REQUESTED` review with a message linking that comment.
 
-  Inspect Greptile, React Doctor and CI results and report non-green checks. In absent mode only `PR body` blocks the CI criterion; queue/fallback mode also requires both successful aggregates.
+  Green CI stays mandatory with the fallback.
 
 A round starts as soon as a reviewer posts findings or a check fails on the current head; do not wait for the rest of CI to finish first, because the fix push restarts CI anyway. Fold in every finding already posted, push once, then inspect CI and satisfy the review criterion on that new head. Collect every page of reviews, inline threads and PR comments, including collapsed sections and the CodeRabbit "Follow-up" and "outside diff" notes that exist only in review bodies, and address every actionable finding at any severity, including human feedback and findings marked outdated or outside changed lines. Green CI on a head without the required CodeRabbit rounds or fallback is not delivered.
 
@@ -146,12 +144,9 @@ A round starts as soon as a reviewer posts findings or a check fails on the curr
 
 Start the next round on the new head until nothing actionable remains.
 
-## Handoff
+## Merge
 
-Find the `merge-gate` main session with `compozy agent instance list --agent merge-gate`. If the operator has not created the instance, report that as a blocker and leave delivery open. Capture the head, confirm it did not move during verification, then send that session one line with `compozy__session_prompt`:
+Check for the gate with `compozy agent instance list --agent merge-gate`.
 
-```text
-ready: #<number> <head-sha>
-```
-
-A refusal names the failed condition. Fix it, satisfy the review criterion on the new head, and hand off again with the new head.
+- **Active.** You do not hand off a PR authored by `pedronauck`: the gate checks the open PRs every 15 minutes and merges the ones that pass. Mark the PR ready, keep your `pull_request` monitor until it ends, and repair what the gate or CI reports. For another author, or to skip the wait, send its main session one line with `compozy__session_prompt`: `ready: #<number> <head-sha>`. A refusal names the failed condition.
+- **Absent or paused.** Leave the PR ready and tell the operator that it waits for a merge. Merge it yourself only when the operator authorized that, with `gh pr merge <n> --squash --match-head-commit <full-head-sha>` and the same conditions.

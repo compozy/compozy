@@ -1,4 +1,4 @@
-import type { ToolMetadata } from "@compozy/client-core";
+import { toolCardDetails, type ToolMetadata } from "@compozy/client-core";
 import type { SessionMessage } from "../types";
 
 type SessionMessagePart = NonNullable<SessionMessage["parts"]>[number];
@@ -45,6 +45,25 @@ const toolFields = [
 export function toolMetadata(value: unknown): ToolMetadata {
   if (!isRecord(value)) return {};
   const metadata: ToolMetadata = {};
+  const details = toolCardDetails(value.details);
+  if (details) {
+    metadata.details = details;
+    const revision = value.toolRevision;
+    if (
+      isRecord(revision) &&
+      typeof revision.entryId === "string" &&
+      typeof revision.sequence === "number" &&
+      typeof revision.epoch === "number" &&
+      typeof revision.generation === "number"
+    ) {
+      metadata.toolRevision = {
+        entryId: revision.entryId,
+        epoch: revision.epoch,
+        generation: revision.generation,
+        sequence: revision.sequence,
+      };
+    }
+  }
   const sources = [
     value.callProviderMetadata,
     value.providerMetadata,
@@ -94,6 +113,11 @@ export function toolMetadata(value: unknown): ToolMetadata {
 
 export function toolMetadataEqual(a: ToolMetadata, b: ToolMetadata) {
   return (
+    a.details === b.details &&
+    a.toolRevision?.entryId === b.toolRevision?.entryId &&
+    a.toolRevision?.generation === b.toolRevision?.generation &&
+    a.toolRevision?.epoch === b.toolRevision?.epoch &&
+    a.toolRevision?.sequence === b.toolRevision?.sequence &&
     toolFields.every(key => a[key] === b[key]) &&
     a.toolIdentityStrength === b.toolIdentityStrength &&
     a.toolPresentation?.source === b.toolPresentation?.source &&

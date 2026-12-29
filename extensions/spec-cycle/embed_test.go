@@ -69,7 +69,7 @@ func TestEmbeddedResources(t *testing.T) {
 			}
 		}
 	})
-	t.Run("Should publish four agents three skills and the described panel provider", func(t *testing.T) {
+	t.Run("Should publish four agents three skills and only the overview tool", func(t *testing.T) {
 		t.Parallel()
 		manifest, err := extensionpkg.LoadManifest(".")
 		if err != nil {
@@ -83,12 +83,11 @@ func TestEmbeddedResources(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if len(manifest.Resources.Tools) != len(definition.Tools) || len(definition.Tools) != 3 ||
+		if len(manifest.Resources.Tools) != len(definition.Tools) || len(definition.Tools) != 1 ||
 			len(manifest.Resources.Loops) != 0 || !slices.Equal(manifest.Capabilities.Provides, definition.Provides) {
 			t.Fatalf("manifest does not mirror provider: %+v", manifest.Resources)
 		}
-		if len(definition.Resources.SessionPanels) != 1 ||
-			definition.Resources.SessionPanels[0].Source.Tool != panelReadTool {
+		if len(definition.Resources.SessionPanels) != 0 || len(definition.Permissions) != 0 {
 			t.Fatalf("provider session panels = %+v", definition.Resources.SessionPanels)
 		}
 		for dir, want := range map[string][]string{

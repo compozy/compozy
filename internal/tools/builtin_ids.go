@@ -33,6 +33,8 @@ const (
 	// ToolIDCommandList lists the unified command catalog for one session.
 	ToolIDSessionChanges ToolID = "compozy__session_changes"
 	ToolIDCommandList    ToolID = "compozy__command_list"
+	// ToolIDSessionMessages lists delivery receipts without message text.
+	ToolIDSessionMessages ToolID = "compozy__session_messages"
 	// ToolIDSessionList lists runtime sessions.
 	ToolIDSessionList ToolID = "compozy__session_list"
 	// ToolIDSessionArchive archives one stopped runtime session.
@@ -50,7 +52,8 @@ const (
 	ToolIDSessionPin         ToolID = "compozy__session_pin"
 	ToolIDSessionUnpin       ToolID = "compozy__session_unpin"
 	// ToolIDSessionMarkSeen clears a session's Needs you until its next occurrence.
-	ToolIDSessionMarkSeen ToolID = "compozy__session_mark_seen"
+	ToolIDSessionMarkSeenBatch ToolID = "compozy__session_mark_seen_batch"
+	ToolIDSessionMarkSeen      ToolID = "compozy__session_mark_seen"
 	// ToolIDSessionRename changes one user session's durable display name.
 	ToolIDSessionLink   ToolID = "compozy__session_link"
 	ToolIDSessionUnlink ToolID = "compozy__session_unlink"

@@ -27,6 +27,7 @@ type ProfileSessionCatalogFacets struct {
 
 // SessionCatalogFacetResult aggregates durable metadata without hydrating rows.
 type SessionCatalogFacetResult struct {
+	WorkingProfiles   map[string]bool
 	Labels            LabelPage
 	TerminalApprovals []TerminalApprovalCount
 	Facets            SessionCatalogFacets
@@ -37,6 +38,13 @@ type SessionCatalogFacetResult struct {
 	// Later counts the scope's sessions parked in Later, whatever the read's
 	// Later filter, so one facets read serves both the list and its Later toggle.
 	Later int
+}
+
+func (r *SessionCatalogFacetResult) MarkWorkingProfile(id string) {
+	if r.WorkingProfiles == nil {
+		r.WorkingProfiles = make(map[string]bool)
+	}
+	r.WorkingProfiles[id] = true
 }
 
 // TerminalApprovalCount retains the exact workspace/profile intersection for shell badges.

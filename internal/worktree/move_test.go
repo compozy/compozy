@@ -428,8 +428,99 @@ func TestMoveRefusals(t *testing.T) {
 	}
 }
 
+type moveVerificationRunner struct {
+	*RealGitRunner
+}
+
+func (r moveVerificationRunner) Run(ctx context.Context, dir string, args ...string) ([]byte, []byte, error) {
+	if slices.Equal(args, []string{"rev-parse", "--verify", "refs/heads/topic^{commit}"}) {
+		return nil, []byte("temporary verification failure"), errors.New("verification unavailable")
+	}
+	return r.RealGitRunner.Run(ctx, dir, args...)
+}
+
 func TestMoveBranchUpdate(t *testing.T) {
 	t.Parallel()
+	t.Run("Should undo the branch and release the name after queued verification fails", func(t *testing.T) {
+		t.Parallel()
+		f := newMoveFixture(t)
+		s := f.service(moveVerificationRunner{f.runner}, config.DefaultWorktreesConfig())
+		in := f.importInput(f.capture(s, f.source))
+		planned := make(chan MoveBranchUpdate, 1)
+		in.BeforeBranchUpdate = func(_ context.Context, update MoveBranchUpdate) error {
+			planned <- update
+			return nil
+		}
+		if !s.checkoutSlots.TryAcquire(defaultCheckoutConcurrency) {
+			t.Fatal("checkout slots are busy")
+		}
+		done := make(chan error, 1)
+		go func() {
+			_, err := s.ImportMove(t.Context(), f.ws, in)
+			done <- err
+		}()
+		var update MoveBranchUpdate
+		select {
+		case update = <-planned:
+		case err := <-done:
+			t.Fatalf("move ended before branch update: %v", err)
+		}
+		// The import must release the repository lock before checkout admission.
+		unlock, err := s.locks.Acquire(t.Context(), update.CommonDir)
+		s.checkoutSlots.Release(defaultCheckoutConcurrency)
+		if err != nil {
+			t.Fatal(err)
+		}
+		unlock()
+		if err := <-done; !errors.Is(err, ErrBaseRefNotFound) ||
+			!strings.Contains(err.Error(), "temporary verification failure") {
+			t.Fatalf("expected a queued verification error, got %v", err)
+		}
+		if _, err := s.store.Get(t.Context(), f.ws.ID, update.WorktreeID); !errors.Is(err, ErrNotFound) {
+			t.Fatalf("the failed move kept a reservation: %v", err)
+		}
+		checkMoveEqual(t, f.git(f.target, "for-each-ref", "refs/heads/topic"), "")
+		if err := s.RollbackMoveImport(t.Context(), f.ws, update); err != nil {
+			t.Fatalf("repeat rollback: %v", err)
+		}
+		in.BeforeBranchUpdate = nil
+		item, err := s.ImportMove(t.Context(), f.ws, in)
+		if err != nil || item.Name != in.Create.Name || item.State != StateReady {
+			t.Fatalf("retry returned %+v, %v", item, err)
+		}
+	})
+	t.Run("Should release only the failed move reservation that owns the branch update", func(t *testing.T) {
+		t.Parallel()
+		f := newMoveFixture(t)
+		s := f.service(f.runner, config.DefaultWorktreesConfig())
+		head := f.git(f.target, "rev-parse", "HEAD")
+		f.git(f.target, "branch", "topic", head)
+		row := Worktree{
+			WorkspaceID: f.ws.ID, ID: "wt_move", Name: "arrived", State: StateFailed,
+			Branch: "topic", CreatedHead: head, PendingPhase: PhaseBranch, CreatedAt: time.Now().UTC(),
+		}
+		if err := s.store.Insert(t.Context(), row); err != nil {
+			t.Fatal(err)
+		}
+		update := MoveBranchUpdate{WorktreeID: row.ID, Branch: row.Branch, Old: head, New: head,
+			CreatedAt: row.CreatedAt.Add(-time.Second)}
+		if err := s.RollbackMoveImport(t.Context(), f.ws, update); !errors.Is(err, errCheckoutReplaced) {
+			t.Fatalf("stale move rollback error = %v", err)
+		}
+		current, err := s.store.Get(t.Context(), f.ws.ID, row.ID)
+		if err != nil || current == nil || *current != row {
+			t.Fatalf("stale rollback changed the reservation: %+v, %v", current, err)
+		}
+		update.CreatedAt = row.CreatedAt
+		if err := s.RollbackMoveImport(t.Context(), f.ws, update); err != nil {
+			t.Fatal(err)
+		}
+		current, err = s.store.Get(t.Context(), f.ws.ID, row.ID)
+		if err != nil || current == nil || current.State != StateDismissed {
+			t.Fatalf("failed reservation still holds the name: %+v, %v", current, err)
+		}
+		checkMoveEqual(t, f.git(f.target, "rev-parse", "refs/heads/topic"), head)
+	})
 	for _, tc := range []struct {
 		name, kind string
 	}{

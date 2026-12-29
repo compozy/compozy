@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"os"
 	"path/filepath"
 	"strings"
 
@@ -79,18 +78,18 @@ func (s *Service) CancelCreate(ctx context.Context, workspaceID, ref string) err
 		return err
 	}
 	defer release()
-	current, err := s.store.Get(ctx, workspaceID, worktreeID)
-	if errors.Is(err, ErrNotFound) {
-		return ErrNotFound
-	}
+	current, err := s.pendingForCancel(ctx, workspaceID, item)
 	if err != nil {
-		return fmt.Errorf("worktree: reread create cancellation target: %w", err)
+		return err
 	}
-	if current == nil || current.ID != worktreeID {
-		return ErrNotFound
-	}
-	if current.State != StatePending || !current.CreatedAt.Equal(item.CreatedAt) {
-		return ErrNotPending
+	if s.locks.checkoutQueued(commonDir, *current) {
+		// An accepted operation can register after the initial lookup. It needs
+		// this lock to finish its cancellation.
+		release()
+		if canceled, err := s.cancelAcceptedCreation(ctx, workspaceID, worktreeID); canceled {
+			return err
+		}
+		return ErrOperationInProgress
 	}
 	cleanupCtx := context.WithoutCancel(ctx)
 	if current.ExtensionOwner != "" {
@@ -109,6 +108,23 @@ func (s *Service) CancelCreate(ctx context.Context, workspaceID, ref string) err
 	s.invalidateDiscovery(workspaceID)
 	s.emit(ctx, EventCreationCanceled, *current)
 	return nil
+}
+
+func (s *Service) pendingForCancel(ctx context.Context, workspaceID string, item *Worktree) (*Worktree, error) {
+	current, err := s.store.Get(ctx, workspaceID, item.ID)
+	if errors.Is(err, ErrNotFound) {
+		return nil, ErrNotFound
+	}
+	if err != nil {
+		return nil, fmt.Errorf("worktree: reread create cancellation target: %w", err)
+	}
+	if current == nil || current.ID != item.ID {
+		return nil, ErrNotFound
+	}
+	if current.State != StatePending || !current.CreatedAt.Equal(item.CreatedAt) {
+		return nil, ErrNotPending
+	}
+	return current, nil
 }
 
 func (s *Service) MaterializeForRun(
@@ -167,7 +183,10 @@ func (s *Service) createUnderLock(
 func (s *Service) finishPendingUnderLock(
 	ctx context.Context, workspace Workspace, commonDir string, item Worktree, options CreateOptions,
 ) (*Worktree, error) {
-	if err := s.materializePending(ctx, workspace, &item, options); err != nil {
+	if err := s.materializePending(ctx, workspace, commonDir, &item, options); err != nil {
+		if preserveQueuedCreation(err) {
+			return nil, err
+		}
 		return nil, s.failPendingCreate(ctx, workspace, commonDir, item, err)
 	}
 	s.invalidateDiscovery(workspace.ID)
@@ -345,12 +364,7 @@ func (s *Service) validateCreateUnderLock(
 func (s *Service) validateCreateDestination(
 	ctx context.Context, workspace Workspace, commonDir string, item Worktree, options CreateOptions,
 ) error {
-	if _, err := os.Lstat(item.Path); err == nil {
-		return refusal(ErrPathExists, item.Path)
-	} else if !errors.Is(err, os.ErrNotExist) {
-		return fmt.Errorf("worktree: inspect create path: %w", err)
-	}
-	if err := s.validateCreatePath(ctx, workspace, item.Path, options.Path != "", item.ID); err != nil {
+	if err := s.validateCheckoutDestination(ctx, workspace, item, options); err != nil {
 		return err
 	}
 	entries, err := s.readWorktreeList(ctx, workspace.Root, commonDir)
@@ -384,11 +398,13 @@ func (s *Service) validateCreateDestination(
 func (s *Service) materializePending(
 	ctx context.Context,
 	workspace Workspace,
+	commonDir string,
 	item *Worktree,
 	options CreateOptions,
 ) error {
 	_, placementRoot := s.worktreeSettings(workspace)
 	explicitPath := options.Path != ""
+	item.GitDir = commonDir
 	if err := s.setPending(ctx, item, PhaseBranch); err != nil {
 		return err
 	}
@@ -404,13 +420,7 @@ func (s *Service) materializePending(
 			return refusal(ErrBaseRefNotFound, diagnostics.RedactAndBound(string(stderr), 2048))
 		}
 	}
-	if err := s.setPending(ctx, item, PhaseCheckout); err != nil {
-		return err
-	}
-	if err := s.validateCreatePath(ctx, workspace, item.Path, options.Path != "", item.ID); err != nil {
-		return err
-	}
-	if err := s.addCheckout(ctx, workspace, *item, options.DonorPath); err != nil {
+	if err := s.checkoutPending(ctx, workspace, commonDir, item, options); err != nil {
 		return err
 	}
 	gitDir, err := s.resolveGitDir(ctx, item.Path)

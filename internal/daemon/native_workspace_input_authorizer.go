@@ -5,9 +5,11 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net/http"
 	"slices"
 	"strings"
 
+	"github.com/compozy/compozy/internal/remoteproto"
 	"github.com/compozy/compozy/internal/session"
 	toolspkg "github.com/compozy/compozy/internal/tools"
 	"github.com/compozy/compozy/internal/workspaceaccess"
@@ -22,6 +24,12 @@ func (b *nativeWorkspaceInputBinder) AuthorizeCallInput(
 	if descriptor.Backend.Kind != toolspkg.BackendNativeGo || nativeWorkspaceScopeHasOperatorAuthority(scope) {
 		return nil
 	}
+	if descriptor.ID == toolspkg.ToolIDSessionMarkSeenBatch {
+		return b.authorizeSeenBatch(ctx, scope, descriptor, call)
+	}
+	if nativeAggregateTool(descriptor.ID, call.Input) {
+		return b.authorizeAggregate(ctx, scope, descriptor, call)
+	}
 	schema, acceptsWorkspace := nativeWorkspaceInputSchema(descriptor)
 	if !acceptsWorkspace && !nativePolicySessionTargetTool(descriptor.ID) {
 		return nil
@@ -33,35 +41,54 @@ func (b *nativeWorkspaceInputBinder) AuthorizeCallInput(
 	targets := make(map[string]struct{})
 	collectNativeWorkspaceTargets(schema, payload, targets)
 	if nativeInputHasGlobalScope(payload) {
-		targets[workspaceaccess.UserSelector] = struct{}{}
+		return b.authorizeAggregate(ctx, scope, descriptor, call)
 	}
 	if descriptor.ID == toolspkg.ToolIDMonitorCreate {
 		return b.authorizeSessionMonitorInput(ctx, scope, descriptor, call)
 	}
 
 	sessionID := nativeSessionTargetID(descriptor.ID, schema, payload)
+	if scope.SessionID != "" && !slices.Contains(descriptor.Toolsets, toolspkg.ToolsetIDExtensions) {
+		if handled, err := b.authorizeProfileInput(ctx, scope, descriptor, call, sessionID); handled || err != nil {
+			return err
+		}
+	}
 	if len(targets) == 0 && sessionID == "" {
 		return nil
 	}
+	return b.authorizeWorkspaceTargets(ctx, scope, descriptor, call, sessionID, targets)
+}
+
+func (b *nativeWorkspaceInputBinder) authorizeWorkspaceTargets(
+	ctx context.Context,
+	scope toolspkg.Scope,
+	descriptor toolspkg.Descriptor,
+	call toolspkg.CallRequest,
+	sessionID string,
+	targets map[string]struct{},
+) error {
 	actor, actorProfileID, err := b.nativeWorkspaceAccessActor(ctx, scope)
 	if err != nil {
 		return errors.Join(nativeWorkspaceAccessDeniedError(descriptor.ID), err)
 	}
-	otherCrossing := false
-	for target := range targets {
-		if nativeTargetCrossesActor(target, actor) {
-			otherCrossing = true
-		}
+	if scope.ProfileID == "" {
+		scope.ProfileID = actorProfileID
 	}
 	covered, err := b.authorizeNativeSessionTarget(ctx, scope, descriptor, call, nativeSessionTargetRequest{
-		actor: actor, actorProfileID: actorProfileID, sessionID: sessionID, otherCrossing: otherCrossing,
+		actor:          actor,
+		actorProfileID: actorProfileID,
+		sessionID:      sessionID,
+		otherCrossing:  nativeTargetsCrossActor(targets, actor),
 	})
 	if err != nil {
 		return err
 	}
 	targetWorkspaceIDs := make([]string, 0, len(targets))
 	for targetWorkspaceID := range targets {
-		if covered != "" && targetWorkspaceID == covered {
+		if covered != "" {
+			if targetWorkspaceID != covered && nativeTargetCrossesActor(targetWorkspaceID, actor) {
+				return nativeWorkspaceAccessDeniedError(descriptor.ID)
+			}
 			continue
 		}
 		targetWorkspaceIDs = append(targetWorkspaceIDs, targetWorkspaceID)
@@ -80,6 +107,15 @@ func (b *nativeWorkspaceInputBinder) AuthorizeCallInput(
 		}
 	}
 	return nil
+}
+
+func nativeTargetsCrossActor(targets map[string]struct{}, actor workspaceaccess.ActorRef) bool {
+	for target := range targets {
+		if nativeTargetCrossesActor(target, actor) {
+			return true
+		}
+	}
+	return false
 }
 
 // nativeTargetCrossesActor reports whether an explicit target names a scope other than the
@@ -125,12 +161,13 @@ func (b *nativeWorkspaceInputBinder) authorizeWorkspaceTarget(
 
 // nativeAccessTarget is one policy target plus the label its consent prompt shows.
 type nativeAccessTarget struct {
-	ref   workspaceaccess.TargetRef
-	label string
+	ref       workspaceaccess.TargetRef
+	label     string
+	workspace string
 }
 
 // authorizeAccessTarget is the single decision path for every target of a native call: policy,
-// approve-reads prompt, axis-specific denial, and the outside-scope mark that redacts the result.
+// reach question, specific denial, and the outside-scope mark that redacts the result.
 // It reports whether the call was admitted.
 func (b *nativeWorkspaceInputBinder) authorizeAccessTarget(
 	ctx context.Context,
@@ -140,6 +177,10 @@ func (b *nativeWorkspaceInputBinder) authorizeAccessTarget(
 	actor workspaceaccess.ActorRef,
 	target nativeAccessTarget,
 ) (bool, error) {
+	place := target.ref.PlaceKey()
+	if workspaceaccess.DispatchDecision(ctx, actor.SessionID, target.ref).Allowed {
+		return true, nil
+	}
 	if b == nil || b.workspaceAccess == nil {
 		return false, nativeWorkspaceAccessDeniedError(descriptor.ID)
 	}
@@ -156,40 +197,48 @@ func (b *nativeWorkspaceInputBinder) authorizeAccessTarget(
 		)
 	}
 	if decision.Allowed {
+		workspaceaccess.RecordDispatchDecision(ctx, actor.SessionID, target.ref, decision)
 		if decision.Source != workspaceaccess.SourceSameWorkspace {
 			toolspkg.MarkOutsideCallerScope(ctx)
 		}
 		return true, nil
 	}
+	label := target.label
+	if strings.HasPrefix(label, nativeAccessPromptSessionPrefix) {
+		label = "this place"
+	}
 	if !decision.PromptEligible || b.prompter == nil {
-		return false, nativeWorkspaceAccessDecisionError(descriptor.ID, decision)
+		return false, toolspkg.NewWorkspaceAccessDeniedError(
+			descriptor.ID,
+			workspaceaccess.DenialMessageFor(decision, label),
+		)
 	}
-	prompt := workspaceAccessPrompt{
-		label: target.label, remember: !decision.NeedsGrantAfterConsent,
+	if _, err := terminalApprovalPromptPolicy(call, descriptor.ID); err != nil {
+		return false, err
+	}
+	prompt := workspaceAccessPrompt{place: place, label: target.label, targetWorkspace: target.workspace,
+		remember:         target.ref.Kind != workspaceaccess.TargetComputer,
 		unresolvedTarget: target.ref.Kind == workspaceaccess.TargetUnresolved,
-	}
-	if prompt.remember {
-		prompt.grant = toolspkg.WorkspaceAccessReadGrantKey(scope, call, descriptor, actor, target.ref)
-	}
+		grant:            toolspkg.WorkspaceAccessReadGrantKey(scope, call, descriptor, actor, target.ref)}
+	b.describeAccessTarget(ctx, actor.SessionID, target, &prompt)
 	allowed, err := b.prompter.RequestWorkspaceAccess(ctx, scope, call, descriptor, prompt)
 	if err != nil {
-		return false, errors.Join(
-			nativeWorkspaceAccessDecisionError(descriptor.ID, decision),
-			fmt.Errorf("daemon: prompt for native workspace access: %w", err),
-		)
+		if errors.Is(err, context.DeadlineExceeded) {
+			return false, toolspkg.NewWorkspaceAccessDeniedError(descriptor.ID, err.Error())
+		}
+		return false, errors.Join(nativeWorkspaceAccessDecisionError(descriptor.ID, decision), err)
 	}
 	if !allowed {
-		return false, nativeWorkspaceAccessDecisionError(
+		return false, toolspkg.NewWorkspaceAccessDeniedError(
 			descriptor.ID,
-			workspaceaccess.Decision{Denial: workspaceaccess.DenialConsentRejected},
+			workspaceaccess.DenialMessageFor(
+				workspaceaccess.Decision{Denial: workspaceaccess.DenialConsentRejected},
+				label,
+			),
 		)
 	}
-	if decision.NeedsGrantAfterConsent {
-		return false, nativeWorkspaceAccessDecisionError(
-			descriptor.ID,
-			workspaceaccess.Decision{Denial: workspaceaccess.DenialNeedsGrant},
-		)
-	}
+	decision = workspaceaccess.Decision{Allowed: true, Source: workspaceaccess.SourceToolConsent}
+	workspaceaccess.RecordDispatchDecision(ctx, actor.SessionID, target.ref, decision)
 	recordWorkspaceReadConsent(ctx, b.workspaceAccess, workspaceaccess.Request{
 		Actor: actor, Target: target.ref, ReadOnly: descriptor.ReadOnly, Seam: workspaceaccess.SeamTool,
 	})
@@ -227,7 +276,7 @@ func (b *nativeWorkspaceInputBinder) nativeWorkspaceAccessActor(
 			"daemon: native workspace access session lookup is unavailable",
 		)
 	}
-	info, err := b.sessions.Status(ctx, sessionID)
+	info, err := storedSessionStatus(ctx, b.sessions, sessionID)
 	if err != nil {
 		return workspaceaccess.ActorRef{}, "", fmt.Errorf("daemon: validate native workspace access session: %w", err)
 	}
@@ -303,4 +352,70 @@ func nativeWorkspaceAccessDecisionError(id toolspkg.ToolID, decision workspaceac
 
 func nativeWorkspaceAccessDeniedError(id toolspkg.ToolID) error {
 	return toolspkg.NewWorkspaceAccessDeniedError(id, workspaceaccess.DenialHint)
+}
+
+// AuthorizeComputer asks about the resolved computer and the final action on that computer.
+func (b *nativeWorkspaceInputBinder) AuthorizeComputer(
+	ctx context.Context,
+	scope toolspkg.Scope,
+	d toolspkg.Descriptor,
+	call toolspkg.CallRequest,
+	computerID string,
+) error {
+	if scope.Operator {
+		return nil
+	}
+	actor, _, err := b.nativeWorkspaceAccessActor(ctx, scope)
+	if err != nil {
+		return nativeComputerToolError(
+			d.ID,
+			toolspkg.ErrorCodeForwardDenied,
+			workspaceaccess.DenialHint,
+			http.StatusForbidden,
+			err,
+		)
+	}
+	call.Input, err = toolspkg.InputWithComputer(call.Input, computerID)
+	if err != nil {
+		return err
+	}
+	_, err = b.authorizeAccessTarget(ctx, scope, d, call, actor, nativeAccessTarget{
+		ref: workspaceaccess.TargetRef{
+			Kind:       workspaceaccess.TargetComputer,
+			ComputerID: computerID,
+		},
+		label: "computer " + computerID,
+	})
+	if err == nil {
+		return nil
+	}
+	message := workspaceaccess.DenialHint
+	if denied, ok := errors.AsType[*toolspkg.ToolError](err); ok && denied.PublicMessage != "" {
+		message = denied.PublicMessage
+	}
+	return nativeComputerToolError(d.ID, toolspkg.ErrorCodeForwardDenied, message, http.StatusForbidden, err)
+}
+
+func (b *nativeWorkspaceInputBinder) describeAccessTarget(
+	ctx context.Context, callerID string, target nativeAccessTarget, prompt *workspaceAccessPrompt,
+) {
+	// A caller can name a session it cannot see. Only show a title the caller may already read.
+	if id, ok := strings.CutPrefix(target.label, nativeAccessPromptSessionPrefix); ok &&
+		b.sessions != nil && (id == callerID || toolspkg.SessionTargetAuthorized(ctx, id)) {
+		if info, err := b.sessions.Status(ctx, id); err == nil && info != nil && info.ID == id {
+			prompt.sessionTitle = info.Name
+		}
+	}
+	if target.ref.Kind == workspaceaccess.TargetComputer && b.computers != nil {
+		if view, err := b.computers.Get(ctx, remoteproto.ComputerID(target.ref.ComputerID)); err == nil {
+			prompt.computerName = view.Name
+		}
+	}
+	if target.ref.Kind == workspaceaccess.TargetWorkspace &&
+		!strings.HasPrefix(target.label, nativeAccessPromptSessionPrefix) &&
+		b.workspaces != nil {
+		if ws, err := b.workspaces.Get(ctx, target.ref.WorkspaceID); err == nil && ws.ID == target.ref.WorkspaceID {
+			prompt.workspaceName = ws.Name
+		}
+	}
 }

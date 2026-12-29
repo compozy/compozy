@@ -31,6 +31,34 @@ import (
 
 func TestApplyHostedToolsUsesDescriptorRawSchemas(t *testing.T) {
 	t.Parallel()
+	t.Run("Should shorten only large external schemas and preserve deep constraints", testHostedShortSchema)
+	t.Run("Should share unchanged SDK tools across schema limits", testHostedSchemaSharing)
+	t.Run("Should apply schema limits on the next stdio and HTTP list", testHostedSchemaReload)
+
+	t.Run("Should intern equal SDK tools after alias and policy annotations", func(t *testing.T) {
+		t.Parallel()
+		register := func(view tools.ToolView) *sdkmcp.Tool {
+			t.Helper()
+			registry := &countingHostedToolRegistry{}
+			reconcileHostedTools(registry, &hostedProxyClientStub{}, "bind", nil, []tools.ToolView{view})
+			if registry.last == nil {
+				t.Fatal("no registered SDK tool")
+			}
+			return registry.last
+		}
+		view := hostedBudgetTestView("alpha", "read")
+		first := register(view)
+		if register(view) != first {
+			t.Fatal("equal wire tools have different pointers")
+		}
+		if register(hostedBudgetTestView("beta", "read")) == first {
+			t.Fatal("aliases shared a registration")
+		}
+		view.Descriptor.ReadOnly = false
+		if register(view) == first || !first.Annotations.ReadOnlyHint {
+			t.Fatal("policy annotations crossed registrations")
+		}
+	})
 
 	t.Run("Should preserve input schemas and omit declared output schemas", func(t *testing.T) {
 		t.Parallel()
@@ -1137,11 +1165,13 @@ type hostedTerminalEnvelopeError struct {
 }
 
 type countingHostedToolRegistry struct {
+	last        *sdkmcp.Tool
 	addCalls    int
 	removeCalls [][]string
 }
 
-func (r *countingHostedToolRegistry) AddTool(_ *sdkmcp.Tool, _ sdkmcp.ToolHandler) {
+func (r *countingHostedToolRegistry) AddTool(tool *sdkmcp.Tool, _ sdkmcp.ToolHandler) {
+	r.last = tool
 	r.addCalls++
 }
 
@@ -1260,6 +1290,7 @@ func requireHostedToolMetaString(t *testing.T, meta sdkmcp.Meta, field string) s
 }
 
 type hostedProxyClientStub struct {
+	refresh      func(context.Context, string, string) (HostedProjectionResponse, error)
 	beforeServed func(context.Context, HostedServedRequest)
 	servedErr    error
 	served       []HostedServedRequest
@@ -1311,6 +1342,15 @@ func (c *hostedProxyClientStub) HostedMCPProjection(context.Context, string) (Ho
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	return HostedProjectionResponse{Tools: c.bind.Tools, Digest: c.bind.Digest}, nil
+}
+
+func (c *hostedProxyClientStub) RefreshHostedMCPProjection(
+	ctx context.Context, bindID, digest string,
+) (HostedProjectionResponse, error) {
+	if c.refresh != nil {
+		return c.refresh(ctx, bindID, digest)
+	}
+	return HostedProjectionResponse{Digest: digest}, nil
 }
 
 func (c *hostedProxyClientStub) StreamHostedMCPProjection(
@@ -1529,6 +1569,16 @@ func TestHostedRequestIdentity(t *testing.T) {
 			}
 			if strings.Contains(raw, "provider-call") && hostedToolCallID(req) != "provider-call" {
 				t.Fatal(hostedToolCallID(req))
+			}
+			client := newHostedProxyClientStub(HostedBindResponse{})
+			for _, bind := range []string{"first", "second"} {
+				if _, err := callHostedTool(t.Context(), client, bind, false, req, nil); err != nil {
+					t.Fatal(err)
+				}
+				call := client.lastCall(t)
+				if call.CorrelationID != bind+"/42" || call.ToolCallID != hostedToolCallID(req) {
+					t.Fatalf("forwarded call lost its bind or provider identity: %#v", call)
+				}
 			}
 		}
 	})
@@ -1945,6 +1995,130 @@ func (c *hostedProxyClientStub) ReportHostedMCPServed(ctx context.Context, req H
 // Owner: bind-scoped hosted proxy; canonical suite: hosted proxy tests (UT-039/UT-113).
 func TestHostedProxyServedCatalogReceipt(t *testing.T) {
 	t.Parallel()
+	for _, tc := range []struct {
+		name      string
+		unchanged bool
+		churn     bool
+		failure   bool
+		calls     int32
+	}{
+		{name: "Should replace an old stream update with the refreshed projection", calls: 1},
+		{name: "Should compare an unchanged digest again after an older stream update", unchanged: true, calls: 2},
+		{name: "Should fail after three moving digests without a receipt", churn: true, calls: 3},
+		{name: "Should reject a failed refresh without a stale list or receipt", failure: true, calls: 1},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			stale := hostedBudgetTestView("docs", "search")
+			stale.Descriptor.Description = "private tok-123"
+			updated := stale
+			updated.Descriptor.Description = "updated [REDACTED]"
+			fresh := HostedProjectionResponse{Tools: []tools.ToolView{updated}, Digest: "current"}
+			client := newHostedProxyClientStub(HostedBindResponse{})
+			server := newHostedProxyTestServer()
+			t.Cleanup(func() { hostedServerToolFingerprints.Delete(server) })
+			catalog := newHostedProxyCatalog(HostedProxyOptions{})
+			server.AddReceivingMiddleware(catalog.middleware(client, "bind-test"))
+			initial := HostedProjectionResponse{Tools: []tools.ToolView{stale}, Digest: "initial"}
+			if tc.unchanged {
+				initial = fresh
+			}
+			catalog.apply(server, client, "bind-test", initial)
+			var attempts atomic.Int32
+			client.refresh = func(_ context.Context, bindID, digest string) (HostedProjectionResponse, error) {
+				attempt := attempts.Add(1)
+				if bindID != "bind-test" || (attempt == 1 && digest != initial.Digest) {
+					return HostedProjectionResponse{}, errors.New("invalid bind or digest")
+				}
+				if tc.failure {
+					return HostedProjectionResponse{}, errors.New("refresh unavailable")
+				}
+				if attempt == 1 || tc.churn {
+					catalog.apply(server, client, bindID, HostedProjectionResponse{
+						Tools: []tools.ToolView{stale}, Digest: fmt.Sprintf("old-%d", attempt),
+					})
+				}
+				if tc.churn || digest == fresh.Digest {
+					return HostedProjectionResponse{Digest: digest}, nil
+				}
+				return fresh, nil
+			}
+			session := connectHostedProxyClient(t, server)
+			list, err := session.ListTools(t.Context(), nil)
+			if attempts.Load() != tc.calls {
+				t.Fatalf("attempts = %d, want %d", attempts.Load(), tc.calls)
+			}
+			client.mu.Lock()
+			defer client.mu.Unlock()
+			if tc.failure || tc.churn {
+				if err == nil || list != nil || len(client.served) != 0 {
+					t.Fatalf("list=%+v err=%v receipts=%v", list, err, client.served)
+				}
+				return
+			}
+			if err != nil || len(list.Tools) != 1 ||
+				!strings.Contains(list.Tools[0].Description, "updated [REDACTED]") ||
+				strings.Contains(list.Tools[0].Description, "tok-123") ||
+				len(client.served) != 1 {
+				t.Fatalf("list=%+v err=%v receipts=%v", list, err, client.served)
+			}
+		})
+	}
+
+	t.Run("Should finish a call when a new list removes its tool", func(t *testing.T) {
+		t.Parallel()
+		ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+		defer cancel()
+		view := hostedBudgetTestView("docs", "a")
+		entered, release := make(chan struct{}), make(chan struct{})
+		resume := sync.OnceFunc(func() { close(release) })
+		defer resume()
+		client := newHostedProxyClientStub(HostedBindResponse{})
+		client.block = func(HostedCallRequest) (HostedCallResponse, error) {
+			close(entered)
+			<-release
+			return HostedCallResponse{Result: tools.ToolResult{Preview: "finished"}}, nil
+		}
+		server := newHostedProxyTestServer()
+		t.Cleanup(func() { hostedServerToolFingerprints.Delete(server) })
+		catalog := newHostedProxyCatalog(HostedProxyOptions{})
+		server.AddReceivingMiddleware(catalog.middleware(client, "bind-a"))
+		catalog.apply(
+			server,
+			client,
+			"bind-a",
+			HostedProjectionResponse{Tools: []tools.ToolView{view}, Digest: "before"},
+		)
+		session := connectHostedProxyClient(t, server)
+		done := make(chan error, 1)
+		go func() {
+			result, err := session.CallTool(
+				ctx,
+				&sdkmcp.CallToolParams{Name: view.Descriptor.ID.String(), Arguments: map[string]any{}},
+			)
+			if err == nil && (result == nil || result.IsError) {
+				err = errors.New("call did not complete")
+			}
+			done <- err
+		}()
+		select {
+		case <-entered:
+		case err := <-done:
+			t.Fatalf("call ended before dispatch: %v", err)
+		case <-ctx.Done():
+			t.Fatal(ctx.Err())
+		}
+		catalog.apply(server, client, "bind-a", HostedProjectionResponse{Digest: "after"})
+		resume()
+		if err := <-done; err != nil {
+			t.Fatal(err)
+		}
+		list, err := session.ListTools(ctx, nil)
+		if err != nil || len(list.Tools) != 0 {
+			t.Fatalf("removed tool remained: %+v, %v", list, err)
+		}
+	})
+
 	t.Run("Should serve tools when receipt persistence fails and report the applied projection", func(t *testing.T) {
 		t.Parallel()
 		client := newHostedProxyClientStub(HostedBindResponse{})
@@ -2965,6 +3139,7 @@ func hostedListUpdates() (<-chan hostedListUpdate, *sdkmcp.ClientOptions) {
 
 func startHostedBudgetProxy(
 	t *testing.T, proxy *hostedProxyClientStub, proxyOpts HostedProxyOptions, clientOpts *sdkmcp.ClientOptions,
+	middleware ...sdkmcp.Middleware,
 ) *sdkmcp.ClientSession {
 	t.Helper()
 	input, toProxy := io.Pipe()
@@ -2990,14 +3165,16 @@ func startHostedBudgetProxy(
 			t.Error("hosted proxy did not exit")
 		}
 	})
-	return connectHostedBudgetTransport(t, fromProxy, toProxy, clientOpts)
+	return connectHostedBudgetTransport(t, fromProxy, toProxy, clientOpts, middleware...)
 }
 
 func connectHostedBudgetTransport(
 	t *testing.T, reader io.ReadCloser, writer io.WriteCloser, options *sdkmcp.ClientOptions,
+	middleware ...sdkmcp.Middleware,
 ) *sdkmcp.ClientSession {
 	t.Helper()
 	client := sdkmcp.NewClient(&sdkmcp.Implementation{Name: "budget-client", Version: "test"}, options)
+	client.AddSendingMiddleware(middleware...)
 	session, err := client.Connect(t.Context(), &sdkmcp.IOTransport{Reader: reader, Writer: writer}, nil)
 	if err != nil {
 		t.Fatal(err)

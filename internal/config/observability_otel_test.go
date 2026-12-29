@@ -2,6 +2,7 @@ package config
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"maps"
 	"math"
@@ -816,4 +817,68 @@ func TestLoadForHomeAppliesOTelProcessEnvironment(t *testing.T) {
 			t.Fatalf("LoadForHome() otel protocol = %q, want the default; a workspace dotenv must not set it", got)
 		}
 	})
+}
+
+func TestObservabilityPyroscope(t *testing.T) {
+	t.Parallel()
+	t.Run("Should preserve explicit switches and the local port across overlays", func(t *testing.T) {
+		t.Parallel()
+		cfg := DefaultWithHome(HomePaths{})
+		if cfg.Observability.Pyroscope.Enabled || cfg.Observability.Pyroscope.Port != 4040 {
+			t.Fatalf("defaults = %+v", cfg.Observability.Pyroscope)
+		}
+		path := filepath.Join(t.TempDir(), "config.toml")
+		writeFile(t, path, "[observability.pyroscope]\nenabled = true\nport = 4041\n")
+		if err := ApplyConfigOverlayFile(path, &cfg); err != nil {
+			t.Fatal(err)
+		}
+		if !cfg.Observability.Pyroscope.Enabled || cfg.Observability.Pyroscope.Port != 4041 {
+			t.Fatalf("settings = %+v", cfg.Observability.Pyroscope)
+		}
+		writeFile(t, path, "[observability.pyroscope]\nenabled = false\n")
+		if err := ApplyConfigOverlayFile(path, &cfg); err != nil {
+			t.Fatal(err)
+		}
+		if cfg.Observability.Pyroscope.Enabled || cfg.Observability.Pyroscope.Port != 4041 {
+			t.Fatalf("overlay = %+v", cfg.Observability.Pyroscope)
+		}
+	})
+	for _, port := range []int{-1, 0, 65536} {
+		t.Run(fmt.Sprintf("Should refuse port %d", port), func(t *testing.T) {
+			t.Parallel()
+			if err := (ObservabilityPyroscopeConfig{Port: port}).Validate(); !errors.Is(err, ErrPyroscopePort) {
+				t.Fatalf("error = %v", err)
+			}
+		})
+	}
+	t.Run("Should refuse project configuration and name its file", func(t *testing.T) {
+		t.Parallel()
+		_, err := loadWorkspaceConfigOverlayBytes(
+			[]byte("[observability.pyroscope]\nenabled = true\n"),
+			"workspace.toml",
+		)
+		if !errors.Is(err, ErrPyroscopeGlobal) || !strings.Contains(err.Error(), "workspace.toml") {
+			t.Fatalf("workspace error = %v", err)
+		}
+	})
+	for _, key := range []string{"enabled", "port"} {
+		t.Run("Should accept "+key+" only in user settings", func(t *testing.T) {
+			t.Parallel()
+			path := []string{"observability", "pyroscope", key}
+			if err := ValidateConfigWriteScope(WriteScopeWorkspace, path); err == nil ||
+				!strings.Contains(err.Error(), "global-only") {
+				t.Errorf("workspace scope error = %v", err)
+			}
+			if err := ValidateConfigWriteScope(WriteScopeProfile, path); err == nil ||
+				!strings.Contains(err.Error(), "machine-only") {
+				t.Errorf("profile scope error = %v", err)
+			}
+			if !configPathIsTrustRoot(path) {
+				t.Error("path is not a trust root")
+			}
+			if err := ValidateConfigWriteScope(WriteScopeUser, path); err != nil {
+				t.Error(err)
+			}
+		})
+	}
 }

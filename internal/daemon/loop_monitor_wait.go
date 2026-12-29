@@ -13,6 +13,7 @@ import (
 	looppkg "github.com/compozy/compozy/internal/loop"
 	"github.com/compozy/compozy/internal/loop/dsl"
 	"github.com/compozy/compozy/internal/loop/execution"
+	"github.com/compozy/compozy/internal/profiling"
 )
 
 const (
@@ -189,7 +190,7 @@ func (r *monitorWaitRunner) Start(ctx context.Context, ready <-chan struct{}) er
 				return
 			}
 		}
-		r.reconcileLogged(runCtx)
+		profiling.Do(runCtx, r.reconcileLogged, "operation", "monitor.reconcile")
 		ticker := time.NewTicker(monitorWaitReconcileTick)
 		defer ticker.Stop()
 		for {
@@ -197,7 +198,7 @@ func (r *monitorWaitRunner) Start(ctx context.Context, ready <-chan struct{}) er
 			case <-runCtx.Done():
 				return
 			case <-ticker.C:
-				r.reconcileLogged(runCtx)
+				profiling.Do(runCtx, r.reconcileLogged, "operation", "monitor.reconcile")
 			}
 		}
 	}()

@@ -120,7 +120,7 @@ export function useSessionActions() {
           router.push(sessionSheetHref(action, target));
           return false;
         case "fork":
-          return fork(target.ref);
+          return fork(target.ref, { worktreeId: target.session.worktree_id });
         case "archive":
           return endSession(api, action, target, async () => true);
         case "delete":

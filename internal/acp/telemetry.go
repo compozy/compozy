@@ -3,6 +3,7 @@ package acp
 import (
 	"context"
 	"errors"
+	"strconv"
 	"strings"
 	"time"
 
@@ -102,15 +103,15 @@ func endPromptRPCSpan(
 
 // withTraceParent adds the prompt span's W3C traceparent to the ACP _meta next to CompozyOS's own keys, so a provider
 // that propagates it joins the trace.
-func withTraceParent(ctx context.Context, meta map[string]any) map[string]any {
+func withTraceParent(ctx context.Context, meta acpsdk.Meta) acpsdk.Meta {
 	traceParent := telemetry.TraceParent(ctx)
 	if traceParent == "" {
 		return meta
 	}
 	if meta == nil {
-		meta = make(map[string]any, 1)
+		meta = make(acpsdk.Meta, 1)
 	}
-	meta["traceparent"] = traceParent
+	meta["traceparent"] = strconv.AppendQuote(nil, traceParent)
 	return meta
 }
 
@@ -137,7 +138,7 @@ func endPermissionWaitSpan(span trace.Span, decision permissionDecision) {
 // such as a cancellation or an unknown value, is OutcomeCancelled.
 func (d PermissionDecision) TelemetryOutcome() string {
 	switch d {
-	case PermissionDecisionAllowOnce, PermissionDecisionAllowAlways:
+	case PermissionDecisionAllowOnce, PermissionDecisionAllowSession, PermissionDecisionAllowAlways:
 		return telemetry.OutcomeApproved
 	case PermissionDecisionRejectOnce, PermissionDecisionRejectAlways:
 		return telemetry.OutcomeDenied

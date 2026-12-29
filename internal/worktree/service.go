@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/compozy/compozy/internal/config"
+	"golang.org/x/sync/semaphore"
 )
 
 type Workspace struct {
@@ -54,6 +55,7 @@ type Service struct {
 	sessions            SessionGuard
 	deliverySessions    ManagedDeliverySessions
 	locks               *RepositoryLocks
+	checkoutSlots       *semaphore.Weighted
 	usage               *worktreeUsageLocks
 	hooks               HookDispatcher
 	events              EventSink
@@ -106,7 +108,20 @@ func NewService(store Store, runner GitRunner, opts ...Option) *Service {
 	for _, opt := range opts {
 		opt(s)
 	}
+	if s.checkoutSlots == nil {
+		s.checkoutSlots = semaphore.NewWeighted(defaultCheckoutConcurrency)
+	}
 	return s
+}
+
+// WithCheckoutConcurrency limits simultaneous checkouts across repositories.
+// Nonpositive values leave the current limit unchanged.
+func WithCheckoutConcurrency(limit int) Option {
+	return func(s *Service) {
+		if limit > 0 {
+			s.checkoutSlots = semaphore.NewWeighted(int64(limit))
+		}
+	}
 }
 
 func WithWorkspaceResolver(resolver WorkspaceResolver) Option {

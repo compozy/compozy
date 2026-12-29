@@ -11,6 +11,7 @@ import (
 	compozyconfig "github.com/compozy/compozy/internal/config"
 	"github.com/compozy/compozy/internal/redact"
 	toolspkg "github.com/compozy/compozy/internal/tools"
+	"github.com/compozy/compozy/internal/tools/toolcatalog"
 	mcpsdk "github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
@@ -24,6 +25,21 @@ type ToolDiscovery struct {
 	ProtocolVersion string
 	Diagnostic      string
 	content         [sha256.Size]byte
+	catalog         *toolcatalog.Catalog
+	serverName      string
+}
+
+// ListCatalogTools gives the registry the same immutable listing that the executor retains.
+func (e *CallExecutor) ListCatalogTools(
+	ctx context.Context, source toolspkg.SourceRef,
+) ([]toolspkg.MCPToolDescriptor, *toolcatalog.Catalog, error) {
+	discovery, err := e.DiscoverTools(ctx, source)
+	return discovery.Descriptors, discovery.catalog, err
+}
+
+// Listing preserves the catalog when the settings check publishes this discovery to the registry.
+func (d ToolDiscovery) Listing() toolspkg.MCPToolListing {
+	return toolspkg.MCPToolListing{Descriptors: d.Descriptors, Catalog: d.catalog}
 }
 
 func (d ToolDiscovery) clone() ToolDiscovery {

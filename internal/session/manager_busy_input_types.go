@@ -79,6 +79,7 @@ const (
 
 // SendPromptOpts carries one user-facing prompt plus optional busy-input mode.
 type SendPromptOpts struct {
+	firstPrompt        *store.SessionFirstPrompt
 	BrowserAnnotations []PromptBrowserAnnotation
 	// ExtensionReplayBinding identifies the host-authorized instance and request for a reserved prompt.
 	ExtensionReplayBinding string `json:"-"`

@@ -8,7 +8,7 @@ import { QueryClient, QueryClientContext, useQueries } from "@tanstack/react-que
 import { useContext } from "react";
 
 import {
-  iconKindForPlatform,
+  computerIconKind,
   normalizeComputerPlatform,
   useComputers,
   type ComputerPayload,
@@ -90,12 +90,12 @@ function projectRemoteFanout(
   const computerBySessionId = new Map<string, SessionRowComputerInfo>();
   const computerMetaById = new Map(remoteComputers.map(computer => [computer.id, computer]));
   for (const row of remoteSessions) {
-    const platform = normalizeComputerPlatform(computerMetaById.get(row.computerId)?.platform);
+    const computer = computerMetaById.get(row.computerId);
     const info: SessionRowComputerInfo = {
       id: row.computerId,
       name: row.computerName,
-      platform,
-      iconKind: iconKindForPlatform(platform),
+      platform: normalizeComputerPlatform(computer?.platform),
+      iconKind: computer ? computerIconKind(computer) : "linux",
       offline: row.stale,
     };
     computerBySessionId.set(

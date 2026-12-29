@@ -5,7 +5,7 @@ import { type Locale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/transcript_cards";
 import { useLocale } from "@compozy/i18n/react";
 import { ToolCallRow, formatDuration } from "@compozy/ui";
-import { Suspense, lazy, useState } from "react";
+import { Suspense, lazy, useState, type ReactNode } from "react";
 
 import type { ComputerId } from "@/lib/computer-scope";
 import { useTerminalHostShortcut } from "@/systems/os";
@@ -29,6 +29,8 @@ import {
   StopTerminalAction,
   TerminalInputMark,
 } from "./session-terminal-row-actions";
+import { MatchedToolFieldContent } from "./tool-renderers/matched-field-content";
+import { isToolBodyField } from "../lib/tool-matched-field";
 import { DetailPre } from "./tool-renderers/detail-pre";
 
 /**
@@ -49,6 +51,10 @@ export interface SessionTerminalToolRowProps {
   message: UIMessage;
   permissions?: InspectorPermissions;
   defaultExpanded?: boolean;
+  controlledExpanded?: boolean;
+  onExpandedChange?: (next: boolean) => void;
+  pendingBody?: ReactNode;
+  revealField?: string;
   /** The projected part this row renders (`data-part-index`), so find can land on it. */
   partIndex?: number;
   /** A find jump needs this body open; layered over the reader's own toggle. */
@@ -175,6 +181,10 @@ function TerminalToolRowView({
   scope,
   workspaceId,
   defaultExpanded = false,
+  controlledExpanded,
+  onExpandedChange,
+  pendingBody,
+  revealField,
   partIndex,
   revealOpen = false,
   onRevealRelease,
@@ -201,7 +211,7 @@ function TerminalToolRowView({
   );
   const terminalTitle = title ?? m.transcript_cards_terminal({}, { locale });
   const stops = open !== undefined && running && catalog?.state === "running";
-  const expanded = ownExpanded || revealOpen;
+  const expanded = controlledExpanded ?? (ownExpanded || revealOpen);
   // An open screen that streamed stays a screen when the run ends — its bytes
   // are the final screen. Closing it lets go: a later open paints the record.
   const [streamedOpen, setStreamedOpen] = useState(false);
@@ -231,6 +241,7 @@ function TerminalToolRowView({
         bodyVariant={hasScreen ? "plain" : "card"}
         expanded={expanded}
         onExpandedChange={next => {
+          if (onExpandedChange) return onExpandedChange(next);
           if (!next && revealOpen) onRevealRelease?.();
           setOwnExpanded(next);
         }}
@@ -251,41 +262,46 @@ function TerminalToolRowView({
           ) : null
         }
       >
-        <InspectorFrame
-          permissions={permissions}
-          readPayload={() =>
-            JSON.stringify({ input: message.toolInput, output: message.toolResult }, null, 2)
-          }
-        >
-          {hasScreen ? (
-            <Suspense
-              fallback={
-                <DetailPre data-testid="terminal-content-fallback">{facts.preview}</DetailPre>
-              }
-            >
-              <SessionTerminalBlock
-                blockId={message.id}
-                exit={run.exit}
-                isHostShortcut={isHostShortcut}
-                preview={facts.preview}
-                terminalId={facts.terminalId}
-                title={terminalTitle}
-                // Kept while a streamed screen stays open: the scope is part of
-                // the emulator's identity, and dropping it would remount it blank.
-                {...((live || streamedOpen) && scope ? { scope } : {})}
-              />
-            </Suspense>
-          ) : (
-            <p
-              className="font-mono text-transcript-caption text-subtle"
-              data-testid="terminal-content-empty"
-            >
-              {run.exit
-                ? m.transcript_cards_no_output_recorded({}, { locale })
-                : m.transcript_cards_no_output_yet({}, { locale })}
-            </p>
-          )}
-        </InspectorFrame>
+        {pendingBody ?? (
+          <InspectorFrame
+            permissions={permissions}
+            readPayload={() =>
+              JSON.stringify({ input: message.toolInput, output: message.toolResult }, null, 2)
+            }
+          >
+            {revealOpen && isToolBodyField(revealField) ? (
+              <MatchedToolFieldContent message={message} field={revealField} />
+            ) : null}
+            {hasScreen ? (
+              <Suspense
+                fallback={
+                  <DetailPre data-testid="terminal-content-fallback">{facts.preview}</DetailPre>
+                }
+              >
+                <SessionTerminalBlock
+                  blockId={message.id}
+                  exit={run.exit}
+                  isHostShortcut={isHostShortcut}
+                  preview={facts.preview}
+                  terminalId={facts.terminalId}
+                  title={terminalTitle}
+                  // Kept while a streamed screen stays open: the scope is part of
+                  // the emulator's identity, and dropping it would remount it blank.
+                  {...((live || streamedOpen) && scope ? { scope } : {})}
+                />
+              </Suspense>
+            ) : (
+              <p
+                className="font-mono text-transcript-caption text-subtle"
+                data-testid="terminal-content-empty"
+              >
+                {run.exit
+                  ? m.transcript_cards_no_output_recorded({}, { locale })
+                  : m.transcript_cards_no_output_yet({}, { locale })}
+              </p>
+            )}
+          </InspectorFrame>
+        )}
       </ToolCallRow>
     </div>
   );

@@ -71,7 +71,11 @@ func (h *BaseHandlers) createAgentDraftAndPath(
 	if err != nil {
 		return compozyconfig.AgentDefinitionDraft{}, "", "", compozyconfig.Config{}, err
 	}
-	if err := validateAgentDraftRuntime(draft, &target.Config); err != nil {
+	var profileName string
+	if len(profileNames) > 0 {
+		profileName = profileNames[0]
+	}
+	if err := target.prepareNewAgent(&draft, h.HomePaths, profileName); err != nil {
 		return compozyconfig.AgentDefinitionDraft{}, "", "", compozyconfig.Config{}, err
 	}
 	return draft, target.Path, target.WorkspaceID, target.Config, nil

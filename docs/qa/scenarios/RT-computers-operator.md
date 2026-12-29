@@ -4,16 +4,27 @@ area: RT
 title: Operate a linked computer through the controller
 persona: Iris
 journey: J-operate-remote-computers
-expected: Operator actions reach the selected computer and use its state, scopes, and agent leases.
-entry_points: Computers; Sessions List and Kanban; terminal; provider status; Files; Changes; Tasks; controller HTTP and UDS
+expected: Operator actions reach the selected computer and use its state and device scopes.
+entry_points: Computers; Sessions List, Kanban and Map; terminal; provider status; Files; Changes; controller HTTP and UDS
 qa_status: untested
 overlaps: RT-sessions-by-computer-states; ET-web-sessions-by-computer-list; ET-web-sessions-by-computer-kanban
 ---
 
+## Agent reach (2026-12-28)
+
+1. Compare Settings → Computers with `compozy computer list --json` on two Macs. Check each model against About This Mac.
+2. Confirm the local ID matches the remote address that the other computer sees. Confirm the platform fallback for unknown models.
+3. Change a remote session while List and Kanban are open. Confirm both views refresh without navigation.
+4. Disconnect the stream. Check periodic reads during the outage and their end after reconnection.
+5. Compare a person’s CLI prompt with a managed prompt. Follow RT-session-message-origin for the expected identities.
+
+No manual walk for this change. CI coverage: Verify `internal/hostmodel` and `use-session-catalog-streams.test.tsx`, Go integration `TestDaemonComputerAgentCLI` and E2E web `remote-computers.spec.ts`. Hardware identification needs real Macs.
+
 1. Link a computer and add it to the controller. On the target, register a Git workspace with a changed file. Compare the file contents, Changes, and worktree records through the bridge and through the target's local API. Create and remove a worktree through the bridge and confirm the changes on the target.
 2. Open a terminal on the target and print its working directory and three numbered lines. Disconnect the controller before the last two lines arrive. Reconnect using the last received output cursor. The live shell continues on the target and yields both intervening lines in order.
 3. Give the controller and target different sign-in states for the same provider. Check that the controller's remote provider view shows the target's state. Run the provider's sign-in command in a terminal on the target.
-4. Create, list, edit, and cancel a task through the bridge. Enqueue a run for a second task and prompt an agent on the target to claim it. Observe its heartbeat and completion by run ID. Repeat with a task configured for a per-run worktree and check that the worker session becomes the lease owner. The bridge refuses the agent-kernel claim route and requests with the claim-token header.
+4. Send a prompt through the bridge as a person. Verify the receiver records operator input.
+   Compare the same action from a managed session as described in RT-session-message-origin.
 5. Add a second linked computer to the first computer's controller. Confirm the first computer's local bridge can list sessions on the second computer. Try the same path from a remote connection to the first computer and verify `403 remote_bridge_not_transitive`.
 6. Register the same Git repository on the controller and target with different workspace IDs. Enable load balancing and set their preferences to Less often and Prefer. Read `GET /api/host/resources` through both routes. Preview Auto, then create the session with `computer` set to `auto`. Confirm the destination and workspace match the winning eligible score.
 7. Turn off local execution after adding a remote computer. Try creating a local session, Loop run, and automation run. Each returns `local_execution_disabled`, and the existing local session list still includes its prior records. Set all linked computers to Manual only and verify that the Auto preview returns `no_eligible_computer`.

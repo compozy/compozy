@@ -1,5 +1,6 @@
 // Invariant: a session owns the terminals that it or its subagents opened, and the one that needs
-// a person comes first. Owner: session terminal projection; canonical suite: this file.
+// a person comes first. An agent on another computer owns its terminal from there, so no session
+// here lists it, also when an ID matches. Owner: session terminal projection; canonical suite: this file.
 import { describe, expect, it } from "vitest";
 
 import {
@@ -8,6 +9,7 @@ import {
   AGENT_SUDO_TERMINAL,
   DETECTED_PASSWORD_REQUEST,
   DEV_SERVER_TERMINAL,
+  REMOTE_AGENT_TERMINAL,
   TERMINAL_FIXTURE_SESSION,
   TERMINAL_FIXTURE_SUBAGENT_SESSION,
 } from "../../mocks/terminal-fixtures";
@@ -48,6 +50,20 @@ describe("sessionTerminals", () => {
     expect(sessionTerminals([DEV_SERVER_TERMINAL], [], TERMINAL_FIXTURE_SESSION).terminals).toEqual(
       []
     );
+  });
+
+  it("Should not give a session here the terminal of an agent on another computer", () => {
+    const owner = {
+      ...REMOTE_AGENT_TERMINAL.owner!,
+      session_id: TERMINAL_FIXTURE_SESSION,
+      home_session_id: TERMINAL_FIXTURE_SESSION,
+    };
+    const model = sessionTerminals(
+      [{ ...REMOTE_AGENT_TERMINAL, owner }],
+      [],
+      TERMINAL_FIXTURE_SESSION
+    );
+    expect(model.terminals).toEqual([]);
   });
 
   it("Should name a terminal by its program, then its title, then its folder", () => {

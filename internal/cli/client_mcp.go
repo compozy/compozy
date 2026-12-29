@@ -206,19 +206,24 @@ func (c *daemonClient) HostedMCPProjection(
 	ctx context.Context,
 	bindID string,
 ) (mcppkg.HostedProjectionResponse, error) {
-	return c.hostedMCPProjection(ctx, bindID, false)
+	return c.hostedMCPProjection(ctx, bindID, nil)
+}
+
+func (c *daemonClient) RefreshHostedMCPProjection(
+	ctx context.Context, bindID, digest string,
+) (mcppkg.HostedProjectionResponse, error) {
+	return c.hostedMCPProjection(ctx, bindID, url.Values{"installed_digest": {digest}})
 }
 
 func (c *daemonClient) hostedMCPProjection(
 	ctx context.Context,
 	bindID string,
-	streamSnapshot bool,
+	query url.Values,
 ) (mcppkg.HostedProjectionResponse, error) {
-	query := url.Values{}
-	query.Set("bind_id", strings.TrimSpace(bindID))
-	if streamSnapshot {
-		query.Set("stream_snapshot", "true")
+	if query == nil {
+		query = url.Values{}
 	}
+	query.Set("bind_id", strings.TrimSpace(bindID))
 	var response mcppkg.HostedProjectionResponse
 	if err := c.doJSON(ctx, http.MethodGet, "/api/internal/hosted-mcp/projection", query, nil, &response); err != nil {
 		return mcppkg.HostedProjectionResponse{}, err
@@ -246,7 +251,7 @@ func (c *daemonClient) StreamHostedMCPProjection(
 		"",
 		func(event SSEEvent) error {
 			if event.Event == "projection_changed" {
-				snapshot, err := c.hostedMCPProjection(ctx, bindID, true)
+				snapshot, err := c.hostedMCPProjection(ctx, bindID, url.Values{"stream_snapshot": {"true"}})
 				if err != nil {
 					return err
 				}

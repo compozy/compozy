@@ -10,6 +10,9 @@ var userScopeMigrationInventory = []string{
 	"cases",
 	"case_keys",
 	"case_attempts",
+	// Credential requests are created after the User-scope migration and keep workspace provenance.
+	"credential_requests",
+	"credential_withdrawals",
 	"agent_heartbeat_revisions",
 	"agent_heartbeat_snapshots",
 	"agent_heartbeat_wake_events",
@@ -58,6 +61,9 @@ var userScopeMigrationInventory = []string{
 	"mcp_auth_grant_rejections",
 	"mcp_auth_tokens",
 	"mcp_server_approvals",
+	// Only a verified move to User scope removes project approvals and pending backfills.
+	"project_declaration_approvals",
+	"project_declaration_backfills",
 	"mcp_oauth_registrations",
 	"model_catalog_execution_contexts",
 	"notification_cursors",

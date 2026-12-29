@@ -107,6 +107,7 @@ func (g *SessionRepo) TransitionPendingInteraction(
 					normalized.Resolution = "expired"
 				}
 				normalized.ResolvedBy, normalized.At, normalized.ContinuationInput = pendingInteractionTimeoutActor, at, nil
+				normalized.Resolver = nil
 			}
 		}
 		transitioned, transitionErr := transitionPendingInteraction(ctx, exec, normalized)
@@ -267,6 +268,7 @@ func pendingInteractionPayloadJSON(
 	if transition.Answer == nil &&
 		len(transition.AnswerIndices) == 0 &&
 		transition.AnswerText == "" {
+		payload.Resolver = transition.Resolver
 		return marshalPendingInteractionPayload(payload)
 	}
 	if kind != store.PendingInteractionKindClarify {
@@ -285,6 +287,7 @@ func pendingInteractionPayloadJSON(
 		transition.AnswerText,
 		limit,
 	)
+	updated.Resolver = transition.Resolver
 	return marshalPendingInteractionPayload(updated)
 }
 

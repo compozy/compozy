@@ -135,6 +135,42 @@ func TestWorkspaceContractResolverCacheDependencies(t *testing.T) {
 func TestWorkspaceContractProfileConfigCacheDependencies(t *testing.T) {
 	t.Parallel()
 
+	t.Run("Should not reuse project consent after a profile name is reused", func(t *testing.T) {
+		t.Parallel()
+		availability := &agentConfigContractProfileAvailability{id: "first"}
+		r, ws, _ := newAgentConfigContractResolver(
+			t,
+			WithProfileAvailabilityChecker(availability),
+			WithSnapshotTTL(
+				time.Minute,
+			),
+			WithProjectConsent(func(_ context.Context, w *ResolvedWorkspace, _ bool) error {
+				var grants []compozyconfig.ProjectDeclaration
+				if w.ProfileID == "first" {
+					grants = w.Config.ProjectDeclarations(w.RootDir)
+				}
+				w.Config.ApplyProjectApprovals(w.RootDir, w.Agents, grants)
+				return nil
+			}),
+		)
+		writeFile(t, filepath.Join(ws.RootDir, ".compozy", "config.toml"),
+			"[[hooks.declarations]]\nname='example'\nevent='session.post_create'\ncommand='example'\n")
+		for _, test := range []struct {
+			id   string
+			want int
+		}{{"first", 1}, {"replacement", 0}} {
+			availability.id = test.id
+			full, err := r.ResolveForProfile(t.Context(), ws.ID, "marketing")
+			if err != nil || len(full.Config.Hooks.Declarations) != test.want {
+				t.Fatalf("profile %s full hooks = %v, %v", test.id, full.Config.Hooks.Declarations, err)
+			}
+			narrow, err := r.ResolveAgentConfig(t.Context(), ws.ID, "marketing")
+			if err != nil || len(narrow.Config.Hooks.Declarations) != test.want {
+				t.Fatalf("profile %s agent hooks = %v, %v", test.id, narrow.Config.Hooks.Declarations, err)
+			}
+		}
+	})
+
 	t.Run("Should invalidate the profile cache when a profile config appears", func(t *testing.T) {
 		t.Parallel()
 

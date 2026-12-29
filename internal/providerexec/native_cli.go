@@ -147,8 +147,36 @@ func isAgentBridge(command string, nativeCommand string, executable string) bool
 	if err != nil {
 		return false
 	}
-	name := strings.ToLower(path.Base(strings.ReplaceAll(parsed.Executable, `\`, "/")))
-	name = strings.TrimSuffix(strings.TrimSuffix(name, ".cmd"), ".exe")
+	return bridgeExecutable(parsed, executable)
+}
+
+// IsDirectAgentBridge restricts automatic HTTP credentials to known entry points.
+// A package argument alone cannot establish how a custom launcher routes HTTP.
+func IsDirectAgentBridge(command string) bool {
+	parsed, err := compozyconfig.ParseLaunchCommand(command)
+	if err != nil {
+		return false
+	}
+	switch bridgeProgram(parsed.Executable) {
+	case "npx", "bunx":
+		args := parsed.Args
+		if len(args) > 0 && (args[0] == "-y" || args[0] == "--yes") {
+			args = args[1:]
+		}
+		return len(args) > 0 && IsNativeBridgePackage(args[0])
+	default:
+		return bridgeExecutable(parsed, codexAgentBridgeExecutable) ||
+			bridgeExecutable(parsed, claudeAgentBridgeExecutable)
+	}
+}
+
+func bridgeProgram(executable string) string {
+	name := strings.ToLower(path.Base(strings.ReplaceAll(executable, `\`, "/")))
+	return strings.TrimSuffix(strings.TrimSuffix(name, ".cmd"), ".exe")
+}
+
+func bridgeExecutable(parsed compozyconfig.LaunchCommand, executable string) bool {
+	name := bridgeProgram(parsed.Executable)
 	if name == "node" && len(parsed.Args) > 0 {
 		// Both packages publish dist/index.js. Only the entry point in the
 		// script position identifies the adapter. An argument cannot opt in.

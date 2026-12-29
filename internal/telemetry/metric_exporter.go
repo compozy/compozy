@@ -89,7 +89,7 @@ func (s *sanitizer) resourceMetrics(in *metricdata.ResourceMetrics) *metricdata.
 	return clean
 }
 
-// metric rebuilds a registered instrument's data of its catalog type (monotonic sum, gauge, or explicit
+// metric rebuilds a registered instrument's data of its catalog type (sum, gauge, or explicit
 // histogram); any other instrument, type, or aggregation is dropped.
 func (s *sanitizer) metric(in metricdata.Metrics) (metricdata.Metrics, bool) {
 	registered, ok := instruments[in.Name]
@@ -103,9 +103,17 @@ func (s *sanitizer) metric(in metricdata.Metrics) (metricdata.Metrics, bool) {
 	conforms := false
 	switch typed := in.Data.(type) {
 	case metricdata.Sum[int64]:
-		data, conforms = sanitizeSum(typed, attrs), registered.kind == kindCounter && typed.IsMonotonic
+		data, conforms = sanitizeSum(
+			typed,
+			attrs,
+		), registered.kind == kindCounter && typed.IsMonotonic ||
+			registered.kind == kindUpDown && !typed.IsMonotonic
 	case metricdata.Sum[float64]:
-		data, conforms = sanitizeSum(typed, attrs), registered.kind == kindCounter && typed.IsMonotonic
+		data, conforms = sanitizeSum(
+			typed,
+			attrs,
+		), registered.kind == kindCounter && typed.IsMonotonic ||
+			registered.kind == kindUpDown && !typed.IsMonotonic
 	case metricdata.Gauge[int64]:
 		data, conforms = sanitizeGauge(typed, attrs), registered.kind == kindGauge
 	case metricdata.Gauge[float64]:

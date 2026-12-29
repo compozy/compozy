@@ -35,6 +35,11 @@ func reserveAdd(ctx context.Context, tx *sql.Tx, sessionID string, input addInpu
 	default:
 		return addIntent{}, forbidden("a swarm lead or member")
 	}
+	if a.role == roleMember {
+		if err := checkRestartConflict(ctx, tx, a.swarmID, a.name); err != nil {
+			return addIntent{}, err
+		}
+	}
 	saved, err := findAdd(ctx, tx, a, input.RequestID)
 	if !errors.Is(err, sql.ErrNoRows) {
 		return saved, err
@@ -167,6 +172,12 @@ func insertAdd(ctx context.Context, tx *sql.Tx, a actor, input addInput, epoch i
 		kind = roleHelper
 	}
 	intent := addIntent{Name: input.Name, actor: a, input: input, epoch: epoch, state: stateAdding}
+	if input.Workspace == checkoutShared {
+		intent.worktreeID, err = landingForChild(ctx, tx, a.swarmID, a.name)
+		if err != nil {
+			return addIntent{}, err
+		}
+	}
 	if input.Workspace == checkoutOwn {
 		var b [8]byte
 		rand.Read(b[:])

@@ -179,7 +179,7 @@ func RespondRemoteError(c *gin.Context, err error) {
 	c.AbortWithStatusJSON(FailureStatus(c, failure.Status, err), contract.ErrorPayload{
 		Error: failure.Message, Code: failure.Code, Details: failure.Details,
 		Field:     failure.Details["field"],
-		Retryable: failure.Status == http.StatusServiceUnavailable,
+		Retryable: failure.Status == http.StatusServiceUnavailable || failure.Details["retryable"] == trueValue,
 	})
 }
 

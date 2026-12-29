@@ -414,6 +414,43 @@ SELECT 'sess-a', 'entry-' || n, n, 'operator', n, 'old note' FROM place`, from, 
 func TestSearchDatabaseSessions(t *testing.T) {
 	t.Parallel()
 
+	t.Run("Should limit conversation windows within one session and preserve sequence ties", func(t *testing.T) {
+		t.Parallel()
+		database := openConversation(t, "sess-a", 512)
+		apply(t, database, "sess-a", message("selected", 256, "second"), message("last", 512, "extra"))
+		apply(t, database, "sess-b", message("foreign", 256, "other"), message("outside", 513, "other"))
+		for _, tc := range []struct {
+			name   string
+			anchor *int64
+			limit  int
+			want   []string
+		}{
+			{"Should keep both entries at the last sequence", nil, 5, []string{"m509", "m510", "m511", "m512", "last"}},
+			{
+				"Should select the last entry at the anchor and two neighbors on each side",
+				new(int64(256)), 2, []string{"m254", "m255", "selected", "m257", "m258"},
+			},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				var got []string
+				err := database.VisitConversationWindow(t.Context(), "sess-a", tc.anchor, tc.limit, func(row *Message) {
+					got = append(got, row.EntryKey)
+				})
+				if err != nil || !slices.Equal(got, tc.want) {
+					t.Fatalf("VisitConversationWindow() = %v, %v, want %v", got, err, tc.want)
+				}
+			})
+		}
+		ctx, cancel := context.WithCancel(t.Context())
+		cancel()
+		err := database.VisitConversationWindow(ctx, "sess-a", nil, 5, func(*Message) {
+			t.Fatal("The canceled read returned a message")
+		})
+		if !errors.Is(err, context.Canceled) {
+			t.Fatalf("VisitConversationWindow() error = %v, want cancellation", err)
+		}
+	})
+
 	t.Run("Should count the uses of a target one time for each entry", func(t *testing.T) {
 		t.Parallel()
 		database, _ := openTestStore(t)
@@ -541,7 +578,49 @@ func TestSearchDatabaseFile(t *testing.T) {
 	})
 }
 
-func openTestStore(t *testing.T) (*Store, string) {
+func BenchmarkConversationWindow(b *testing.B) {
+	database := openConversation(b, "sess-a", 4000)
+	for _, tc := range []struct {
+		name   string
+		anchor *int64
+		limit  int
+	}{
+		{"full", nil, 0},
+		{"tail", nil, 5},
+		{"anchor", new(int64(2000)), 5},
+	} {
+		b.Run(tc.name, func(b *testing.B) {
+			b.ReportAllocs()
+			visited := 0
+			visit := func(*Message) { visited++ }
+			for b.Loop() {
+				var err error
+				if tc.limit == 0 {
+					err = database.VisitConversation(b.Context(), "sess-a", visit)
+				} else {
+					err = database.VisitConversationWindow(b.Context(), "sess-a", tc.anchor, tc.limit, visit)
+				}
+				if err != nil {
+					b.Fatal(err)
+				}
+			}
+			b.ReportMetric(float64(visited)/float64(b.N), "rows/op")
+		})
+	}
+}
+
+func openConversation(t testing.TB, sessionID string, count int) *Store {
+	t.Helper()
+	database, _ := openTestStore(t)
+	entries := make([]Entry, count)
+	for i := range entries {
+		entries[i] = message(fmt.Sprintf("m%d", i+1), int64(i+1), "A conversation message")
+	}
+	apply(t, database, sessionID, entries...)
+	return database
+}
+
+func openTestStore(t testing.TB) (*Store, string) {
 	t.Helper()
 	path := Path(filepath.Join(t.TempDir(), "compozy.db"))
 	database, err := Open(t.Context(), path)
@@ -552,7 +631,7 @@ func openTestStore(t *testing.T) (*Store, string) {
 	return database, path
 }
 
-func closeStore(t *testing.T, database *Store) {
+func closeStore(t testing.TB, database *Store) {
 	t.Helper()
 	if err := database.Close(context.Background()); err != nil {
 		t.Errorf("Close() error = %v", err)
@@ -573,7 +652,7 @@ func message(key string, sequence int64, content string) Entry {
 	}
 }
 
-func apply(t *testing.T, database *Store, sessionID string, entries ...Entry) {
+func apply(t testing.TB, database *Store, sessionID string, entries ...Entry) {
 	t.Helper()
 	page := Page{Session: indexed(sessionID, entries[len(entries)-1].Sequence), Entries: entries}
 	if err := database.ApplyPage(t.Context(), page, admitAll); err != nil {
@@ -660,4 +739,272 @@ func filesContain(t *testing.T, path, text string) bool {
 		}
 	}
 	return false
+}
+
+func TestSearchPageWrites(t *testing.T) {
+	t.Parallel()
+	t.Run("Should add one segment per index for two hundred entries", func(t *testing.T) {
+		t.Parallel()
+		database, _ := openTestStore(t)
+		tables := []string{"messages_fts", "tool_targets_fts"}
+		before := map[string]int{}
+		for _, table := range tables {
+			before[table] = ftsSegments(t, database, table)
+		}
+		entries := make([]Entry, 200)
+		for i := range entries {
+			key := fmt.Sprintf("entry-%03d", i)
+			entries[i] = message(key, int64(i+1), "content "+key)
+			entries[i].Uses = []ToolUse{{Kind: TargetFile, Action: "read", Target: "source/" + key + ".go", Uses: 1}}
+		}
+		apply(t, database, "session", entries...)
+		for _, table := range tables {
+			if delta := ftsSegments(t, database, table) - before[table]; delta != 1 {
+				t.Fatalf("%s gained %d segments, want 1", table, delta)
+			}
+		}
+		assertMatches(t, database, map[string]int{"content": 200}, map[string]int{"source": 200})
+		checkSearchIndexes(t, database)
+		entries[0].Content = "revised content"
+		entries[0].Uses[0].Target = "revised.go"
+		apply(t, database, "session", entries[0])
+		checkSearchIndexes(t, database)
+		entries[0].Content = ""
+		entries[1].Uses = nil
+		apply(t, database, "session", entries[:2]...)
+		checkSearchIndexes(t, database)
+		assertMatches(t, database, map[string]int{"revised": 0}, map[string]int{"revised": 1, "source": 198})
+		if err := database.ApplyPage(
+			t.Context(),
+			Page{Session: indexed("session", 0), Reset: true},
+			admitAll,
+		); err != nil {
+			t.Fatal(err)
+		}
+		checkSearchIndexes(t, database)
+		assertMatches(t, database, map[string]int{"content": 0}, map[string]int{"source": 0, "revised": 0})
+	})
+
+	t.Run("Should match individual row writes across replacements and resets", func(t *testing.T) {
+		t.Parallel()
+		batch, _ := openTestStore(t)
+		rows, _ := openTestStore(t)
+		entry := func(key string, seq int64, content, target string) Entry {
+			e := message(key, seq, content)
+			e.SenderTitle = "sender " + key
+			if target != "" {
+				e.Uses = []ToolUse{{Kind: TargetFile, Action: "read", Target: target, Uses: seq%3 + 1}}
+			}
+			return e
+		}
+		pages := [][]Entry{
+			{entry("a", 1, "first", "alpha"), entry("b", 2, "second", "alpha")},
+			{entry("a", 1, "replaced", "beta"), entry("b", 2, "", "")},
+			{entry("a", 1, "duplicate", "alpha"), entry("a", 1, "", "beta")},
+			{entry("c", 3, "moved", "gamma"), entry("c", 4, "different sequence", "delta")},
+			{entry("d", 3, "different key", "alpha"), entry("e", 3, "", "beta")},
+			{entry("c", 4, "", ""), entry("d", 3, "", "")},
+		}
+		for n := range 6 {
+			var page []Entry
+			for i := range 25 {
+				seq := int64((i*7+n*3)%19 + 1)
+				content := fmt.Sprintf("message %d %d", n, i)
+				target := fmt.Sprintf("target-%d", (n+i)%4)
+				if i%5 == 0 {
+					content = ""
+				}
+				if i%6 == 0 {
+					target = ""
+				}
+				page = append(page, entry(fmt.Sprintf("row-%02d", seq), seq, content, target))
+			}
+			pages = append(pages, page)
+		}
+		for i, entries := range pages {
+			page := Page{Session: indexed("session", int64(i+1)), Reset: i == 6 || i == 10, Entries: entries}
+			if err := batch.ApplyPage(t.Context(), page, admitAll); err != nil {
+				t.Fatalf("page %d: %v", i, err)
+			}
+			writeReferenceRows(t, rows, page)
+			compareIndexRows(t, batch, rows)
+			checkSearchIndexes(t, batch)
+		}
+	})
+
+	t.Run("Should roll back progress, messages and uses on initial and replacement refusals", func(t *testing.T) {
+		t.Parallel()
+		database, _ := openTestStore(t)
+		baseline, _ := openTestStore(t)
+		refused := errors.New("refused")
+		old := message("old", 1, "original")
+		old.Uses = []ToolUse{{Kind: TargetFile, Action: "read", Target: "original.go", Uses: 3}}
+		fresh := message("new", 2, "replacement")
+		fresh.Uses = []ToolUse{{Kind: TargetFile, Action: "read", Target: "replacement.go", Uses: 2}}
+		for _, initial := range []bool{true, false} {
+			if !initial {
+				apply(t, database, "session", old)
+				apply(t, baseline, "session", old)
+			}
+			page := Page{Session: indexed("session", 2), Reset: !initial, Entries: []Entry{fresh}}
+			if err := database.ApplyPage(t.Context(), page, func() error { return refused }); !errors.Is(err, refused) {
+				t.Fatalf("refusal = %v", err)
+			}
+			compareIndexRows(t, database, baseline)
+			assertMatches(t, database, map[string]int{"replacement": 0}, map[string]int{"replacement": 0})
+			checkSearchIndexes(t, database)
+		}
+	})
+}
+
+// writeReferenceRows applies the previous key and sequence rules one entry at a time.
+// The reference does not use the page encoder or any of the bulk statements.
+func writeReferenceRows(t *testing.T, database *Store, page Page) {
+	t.Helper()
+	ctx := t.Context()
+	sessionID := page.Session.ID
+	if err := database.ApplyPage(ctx, Page{Session: page.Session, Reset: page.Reset}, admitAll); err != nil {
+		t.Fatal(err)
+	}
+	tx, err := database.db.BeginTx(ctx, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer tx.Rollback()
+	write := func(query string, args ...any) {
+		t.Helper()
+		if _, err := tx.ExecContext(ctx, query, args...); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, e := range page.Entries {
+		if e.Content == "" {
+			write("DELETE FROM messages WHERE session_id = ? AND entry_key = ?", sessionID, e.Key)
+		} else {
+			write(`INSERT INTO messages (session_id, entry_key, sequence, author, occurred_at, content, sender_title)
+				VALUES (?, ?, ?, ?, ?, ?, ?) ON CONFLICT (session_id, entry_key) DO UPDATE SET
+				sequence = excluded.sequence, author = excluded.author, occurred_at = excluded.occurred_at,
+				content = excluded.content, sender_title = excluded.sender_title`,
+				sessionID, e.Key, e.Sequence, e.Author, e.OccurredAt, e.Content, e.SenderTitle)
+		}
+		write("DELETE FROM tool_target_uses WHERE session_id = ? AND sequence = ?", sessionID, e.Sequence)
+		for _, use := range e.Uses {
+			var id int64
+			if err := tx.QueryRowContext(ctx, `INSERT INTO tool_targets
+				(session_id, kind, action, target, uses, last_sequence, last_at) VALUES (?, ?, ?, ?, 0, 0, 0)
+				ON CONFLICT (session_id, action, target) DO UPDATE SET kind = excluded.kind RETURNING id`,
+				sessionID, use.Kind, use.Action, use.Target).Scan(&id); err != nil {
+				t.Fatal(err)
+			}
+			write(`INSERT INTO tool_target_uses (target_id, session_id, sequence, uses, used_at)
+				VALUES (?, ?, ?, ?, ?)`, id, sessionID, e.Sequence, use.Uses, e.OccurredAt)
+		}
+		write(`UPDATE tool_targets SET (uses, last_sequence, last_at) =
+			(SELECT COALESCE(SUM(uses), 0), COALESCE(MAX(sequence), 0), COALESCE(MAX(used_at), 0)
+			 FROM tool_target_uses WHERE target_id = tool_targets.id) WHERE session_id = ?`, sessionID)
+		write("DELETE FROM tool_targets WHERE session_id = ? AND uses = 0", sessionID)
+	}
+	if err := tx.Commit(); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func compareIndexRows(t *testing.T, left, right *Store) {
+	t.Helper()
+	read := func(database *Store) ([]Session, []Message, []ToolTarget) {
+		t.Helper()
+		sessions, err := database.Sessions(t.Context())
+		if err != nil {
+			t.Fatal(err)
+		}
+		messages, err := database.Messages(t.Context(), "session")
+		if err != nil {
+			t.Fatal(err)
+		}
+		targets, err := database.ToolTargets(t.Context(), "session")
+		if err != nil {
+			t.Fatal(err)
+		}
+		return sessions, messages, targets
+	}
+	sessions, messages, targets := read(left)
+	wantSessions, wantMessages, wantTargets := read(right)
+	if !slices.Equal(sessions, wantSessions) || !slices.Equal(messages, wantMessages) ||
+		!slices.Equal(targets, wantTargets) {
+		t.Fatalf("page = %+v, %+v, %+v, want %+v, %+v, %+v", sessions, messages, targets,
+			wantSessions, wantMessages, wantTargets)
+	}
+	uses := func(database *Store) []pageUse {
+		t.Helper()
+		var result []pageUse
+		err := readRows(t.Context(), database.readDB, `SELECT t.kind, t.action, t.target, u.uses, u.sequence, u.used_at
+			FROM tool_target_uses AS u JOIN tool_targets AS t ON u.target_id = t.id
+			WHERE u.session_id = 'session' ORDER BY u.sequence, t.action, t.target`, nil, func(rows *sql.Rows) error {
+			var use pageUse
+			if err := rows.Scan(
+				&use.Kind,
+				&use.Action,
+				&use.Target,
+				&use.Uses,
+				&use.Sequence,
+				&use.UsedAt,
+			); err != nil {
+				return err
+			}
+			result = append(result, use)
+			return nil
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return result
+	}
+	if got, want := uses(left), uses(right); !slices.Equal(got, want) {
+		t.Fatalf("entry uses = %+v, want %+v", got, want)
+	}
+}
+
+func ftsSegments(t *testing.T, database *Store, table string) int {
+	t.Helper()
+	var record []byte
+	if err := database.readDB.QueryRowContext(t.Context(), "SELECT block FROM "+table+"_data WHERE id=10").
+		Scan(&record); err != nil {
+		t.Fatal(err)
+	}
+	if len(record) < 6 {
+		t.Fatalf("%s: short FTS5 structure record %x", table, record)
+	}
+	// Skip the cookie and optional V2 marker before the level and segment counts.
+	record = record[4:]
+	if len(record) >= 4 && string(record[:4]) == "\xff\x00\x00\x01" {
+		record = record[4:]
+	}
+	count := func() int {
+		t.Helper()
+		n := 0
+		for len(record) > 0 {
+			b := record[0]
+			record = record[1:]
+			n = n<<7 | int(b&127)
+			if b < 128 {
+				return n
+			}
+		}
+		t.Fatalf("%s: incomplete FTS5 count", table)
+		return 0
+	}
+	count()
+	return count()
+}
+
+func checkSearchIndexes(t *testing.T, database *Store) {
+	t.Helper()
+	for _, query := range []string{
+		"INSERT INTO messages_fts(messages_fts, rank) VALUES ('integrity-check', 1)",
+		"INSERT INTO tool_targets_fts(tool_targets_fts, rank) VALUES ('integrity-check', 1)",
+	} {
+		if _, err := database.db.ExecContext(t.Context(), query); err != nil {
+			t.Fatalf("%s: %v", query, err)
+		}
+	}
 }

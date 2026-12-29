@@ -116,7 +116,11 @@ the agent's permission level excludes is not shown as active and is not sent.
 
 ### Creation provenance
 
-A session created from inside another session records that origin in its `lineage`:
+An agent-created session records its creator in `started_by`. The creator limits the new session's permissions.
+On another computer, the operator can see the creator. Agent views show `hidden: true`.
+Stopping the creator leaves the remote session running.
+
+Local sessions can also record a parent in `lineage`.
 
 - `compozy__session_create` (native tool) links the calling session automatically. The link is
   server-derived from the bound caller, never a tool input, and is recorded only when the new
@@ -138,8 +142,7 @@ with a parent keeps the initiator of its root, so use `lineage.kind` to find the
 created below a conversation of yours.
 
 Provenance sets `lineage.parent_session_id`, inherits `root_session_id` from the parent's tree, and
-computes `spawn_depth` server-side. The session stays `type: "user"` with no TTL, auto-stop, spawn
-budget, or permission narrowing — governed children come only from
+computes `spawn_depth` server-side. The session stays `type: "user"` with no TTL or spawn budget. For governed children, see
 [safe spawn](/docs/sessions/safe-spawn). Query the hierarchy with the catalog filters `parent=<id>`
 (direct children) and `root=<id>` (the whole tree, root included), exposed as
 `compozy session list --parent/--root` and on `compozy__session_list`.
@@ -968,15 +971,15 @@ what would be archived and changes nothing. App tokens are denied.
 
 A thread is skipped, with the first matching reason, when:
 
-| Reason           | When                                                                     |
-| ---------------- | ------------------------------------------------------------------------ |
-| `instance_main`  | A session in it is the main session of an always-on agent.               |
-| `running`        | A session in it is not stopped, or is resuming.                          |
-| `waiting_on_you` | A session in it has a pending or orphaned permission or clarify request. |
-| `queued_input`   | A session in it has queued or dispatching input.                         |
-| `pinned`         | A session in it is pinned.                                               |
-| `later`          | A session in it is in Later.                                             |
-| `caller`         | The thread contains the session that made the request.                   |
+| Reason           | When                                                                                                   |
+| ---------------- | ------------------------------------------------------------------------------------------------------ |
+| `instance_main`  | A session in it is the main session of an always-on agent.                                             |
+| `running`        | A session in it is not stopped, or is resuming.                                                        |
+| `waiting_on_you` | A session has a pending password request or a pending or orphaned permission or clarification request. |
+| `queued_input`   | A session in it has queued or dispatching input.                                                       |
+| `pinned`         | A session in it is pinned.                                                                             |
+| `later`          | A session in it is in Later.                                                                           |
+| `caller`         | The thread contains the session that made the request.                                                 |
 
 Sessions already archived inside a thread do not block it and are not archived again. Each thread
 archives in its own transaction that checks every rule again, so a thread that changed after the
@@ -998,8 +1001,7 @@ process flags (exit `2`).
 
 Agents call `compozy__session_archive_stopped` with `{workspace?, all_workspaces?, dry_run?}`. It
 defaults to the caller's workspace and always skips the caller's own thread as `caller`;
-`dry_run: true` runs without approval, and `all_workspaces` needs operator authority or unrestricted
-workspace access.
+`dry_run: true` previews the operation. For `all_workspaces`, the [All projects access policy](/docs/sessions/permissions#cross-workspace-access) applies.
 
 ## Stop reasons
 

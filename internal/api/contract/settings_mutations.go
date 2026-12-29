@@ -230,43 +230,47 @@ type SettingsApplyFailurePayload struct {
 }
 
 type SettingsApplyResponse struct {
-	Section          SettingsApplyTargetName       `json:"section,omitempty"`
-	Scope            SettingsScopeKind             `json:"scope,omitempty"`
-	Revision         string                        `json:"revision,omitempty"`
-	WriteTarget      SettingsWriteTargetKind       `json:"write_target,omitempty"`
-	WorkspaceID      string                        `json:"workspace_id,omitempty"`
-	Profile          string                        `json:"profile,omitempty"`
-	AgentName        string                        `json:"agent_name,omitempty"`
-	Applied          bool                          `json:"applied"`
-	Lifecycle        SettingsApplyLifecycle        `json:"lifecycle"`
-	ApplyRecordID    string                        `json:"apply_record_id"`
-	ActiveGeneration int64                         `json:"active_generation"`
-	ActiveConfigHash string                        `json:"active_config_hash"`
-	NextAction       SettingsApplyNextAction       `json:"next_action"`
-	RestartRequired  bool                          `json:"restart_required,omitzero"`
-	RestartScope     string                        `json:"restart_scope,omitempty"`
-	Warnings         []string                      `json:"warnings,omitempty"`
-	PartialFailures  []SettingsApplyFailurePayload `json:"partial_failures,omitempty"`
-	Skipped          bool                          `json:"skipped,omitzero"`
-	SkippedReason    string                        `json:"skipped_reason,omitempty"`
+	Section          SettingsApplyTargetName `json:"section,omitempty"`
+	Scope            SettingsScopeKind       `json:"scope,omitempty"`
+	Revision         string                  `json:"revision,omitempty"`
+	WriteTarget      SettingsWriteTargetKind `json:"write_target,omitempty"`
+	WorkspaceID      string                  `json:"workspace_id,omitempty"`
+	Profile          string                  `json:"profile,omitempty"`
+	AgentName        string                  `json:"agent_name,omitempty"`
+	Applied          bool                    `json:"applied"`
+	Lifecycle        SettingsApplyLifecycle  `json:"lifecycle"`
+	ApplyRecordID    string                  `json:"apply_record_id"`
+	ActiveGeneration int64                   `json:"active_generation"`
+	ActiveConfigHash string                  `json:"active_config_hash"`
+	NextAction       SettingsApplyNextAction `json:"next_action"`
+	RestartRequired  bool                    `json:"restart_required,omitzero"`
+	RestartScope     string                  `json:"restart_scope,omitempty"`
+	// WarningCodes pairs each warning with its code by index. An empty code keeps the original text.
+	WarningCodes    []string                      `json:"warning_codes,omitempty"`
+	Warnings        []string                      `json:"warnings,omitempty"`
+	PartialFailures []SettingsApplyFailurePayload `json:"partial_failures,omitempty"`
+	Skipped         bool                          `json:"skipped,omitzero"`
+	SkippedReason   string                        `json:"skipped_reason,omitempty"`
 }
 
 // SettingsSkillsMutationResponse returns the refreshed skills read model with apply metadata.
 type SettingsSkillsMutationResponse struct {
 	SettingsSkillsResponse
-	WriteTarget      SettingsWriteTargetKind       `json:"write_target,omitempty"`
-	Applied          bool                          `json:"applied"`
-	Lifecycle        SettingsApplyLifecycle        `json:"lifecycle"`
-	ApplyRecordID    string                        `json:"apply_record_id"`
-	ActiveGeneration int64                         `json:"active_generation"`
-	ActiveConfigHash string                        `json:"active_config_hash"`
-	NextAction       SettingsApplyNextAction       `json:"next_action"`
-	RestartRequired  bool                          `json:"restart_required,omitzero"`
-	RestartScope     string                        `json:"restart_scope,omitempty"`
-	Warnings         []string                      `json:"warnings,omitempty"`
-	PartialFailures  []SettingsApplyFailurePayload `json:"partial_failures,omitempty"`
-	Skipped          bool                          `json:"skipped,omitzero"`
-	SkippedReason    string                        `json:"skipped_reason,omitempty"`
+	WriteTarget      SettingsWriteTargetKind `json:"write_target,omitempty"`
+	Applied          bool                    `json:"applied"`
+	Lifecycle        SettingsApplyLifecycle  `json:"lifecycle"`
+	ApplyRecordID    string                  `json:"apply_record_id"`
+	ActiveGeneration int64                   `json:"active_generation"`
+	ActiveConfigHash string                  `json:"active_config_hash"`
+	NextAction       SettingsApplyNextAction `json:"next_action"`
+	RestartRequired  bool                    `json:"restart_required,omitzero"`
+	RestartScope     string                  `json:"restart_scope,omitempty"`
+	// WarningCodes pairs each warning with its code by index. An empty code keeps the original text.
+	WarningCodes    []string                      `json:"warning_codes,omitempty"`
+	Warnings        []string                      `json:"warnings,omitempty"`
+	PartialFailures []SettingsApplyFailurePayload `json:"partial_failures,omitempty"`
+	Skipped         bool                          `json:"skipped,omitzero"`
+	SkippedReason   string                        `json:"skipped_reason,omitempty"`
 }
 
 type ConfigApplyRecordPayload struct {

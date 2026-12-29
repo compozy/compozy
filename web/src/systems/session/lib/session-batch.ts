@@ -6,6 +6,7 @@ import type { QueryClient } from "@tanstack/react-query";
 import type { SessionPayload } from "../types";
 import { sessionScopedDetailOptions } from "./query-options";
 import { sessionComputerOf, sessionRowKeyFor, withSessionComputer } from "./session-row-ref";
+import { sessionQueryEntry } from "./session-query-policy";
 
 export interface SessionBatchResult {
   id: string;
@@ -139,9 +140,7 @@ export async function readCurrentSessions(
         ? sessionScopedDetailOptions(session.id, { profile: session.profile_name }, { computerId })
         : sessionScopedDetailOptions(session.id, { profile: session.profile_name });
       // An already-running read may predate the click; let it settle before refreshing.
-      const existing = queryClient
-        .getQueryCache()
-        .find({ queryKey: options.queryKey, exact: true });
+      const existing = sessionQueryEntry(queryClient, options.queryKey);
       if (existing?.state.fetchStatus === "fetching") await existing.promise?.catch(() => {});
       const fresh = await queryClient.fetchQuery({ ...options, staleTime: 0 });
       return withSessionComputer(fresh, computerId);

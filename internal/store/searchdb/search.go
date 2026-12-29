@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"math"
+	"slices"
 	"strings"
 	"time"
 
@@ -16,7 +17,7 @@ import (
 const selectConversation = `SELECT entry_key, sequence, author, occurred_at, content, sender_title
 FROM messages
 WHERE session_id = ?
-ORDER BY sequence`
+ORDER BY sequence, id`
 
 // Period selects the times from From, and before Before. A zero time is no limit.
 type Period struct {
@@ -120,6 +121,41 @@ func (s *Store) VisitConversation(ctx context.Context, sessionID string, visit f
 		visit(&found)
 		return nil
 	})
+}
+
+// VisitConversationWindow limits each side of the anchor. Without an anchor, the limit applies to the tail.
+func (s *Store) VisitConversationWindow(
+	ctx context.Context, sessionID string, anchor *int64, limit int, visit func(*Message),
+) error {
+	if limit <= 0 {
+		return errors.New("store: the conversation window limit must be positive")
+	}
+	queries := sqlcgen.New(s.readDB)
+	var rows []sqlcgen.Message
+	var err error
+	if anchor == nil {
+		rows, err = queries.ListConversationTail(ctx, sqlcgen.ListConversationTailParams{
+			SessionID: sessionID, RowLimit: int64(limit),
+		})
+		slices.Reverse(rows)
+	} else {
+		rows, err = queries.ListConversationNeighbors(ctx, sqlcgen.ListConversationNeighborsParams{
+			SessionID: sessionID, Anchor: *anchor, RowLimit: int64(limit),
+		})
+	}
+	if err != nil {
+		return fmt.Errorf("store: read conversation window: %w", err)
+	}
+	for _, row := range rows {
+		if err := ctx.Err(); err != nil {
+			return fmt.Errorf("store: visit conversation window: %w", err)
+		}
+		visit(&Message{
+			EntryKey: row.EntryKey, Sequence: row.Sequence, Author: Author(row.Author),
+			OccurredAt: row.OccurredAt, Content: row.Content, SenderTitle: row.SenderTitle,
+		})
+	}
+	return nil
 }
 
 type rowQuerier interface {

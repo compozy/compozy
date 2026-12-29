@@ -56,93 +56,99 @@ func (e *CallExecutor) normalizeToolListing(
 	defer e.toolCache.mu.Unlock()
 	for range 2 {
 		snapshot := redact.RegisteredSecretSnapshot()
-		discovery, outputCorpus, err := e.normalizeToolListingAt(key, source, resolved, protocolVersion, raw, snapshot)
-		if err != nil || toolListingSafeAtCurrentRevision(&discovery, snapshot, outputCorpus) {
+		discovery, err := e.normalizeToolListingAt(key, source, resolved, protocolVersion, raw, snapshot)
+		if err != nil || toolListingSafeAtCurrentRevision(&discovery, snapshot) {
 			return discovery, err
 		}
 	}
-	return ToolDiscovery{}, tools.NewValidationError(
-		"listing", tools.ReasonSecretMetadata, "mcp tool metadata changed during redaction",
-	)
+	return ToolDiscovery{}, unsafeListingError()
 }
 
 func (e *CallExecutor) normalizeToolListingAt(
 	key string, source tools.SourceRef, resolved *ResolvedServer, protocolVersion string, raw []*mcpsdk.Tool,
 	snapshot *redact.SecretSnapshot,
-) (ToolDiscovery, *redact.BinaryCorpus, error) {
+) (ToolDiscovery, error) {
 	cached, exists := e.toolCache.normalizations[key]
-	revision := snapshot.MaterialFingerprint()
-	if exists && cached != nil && cached.matchesInputs(source, resolved, protocolVersion, raw) &&
-		cached.matchesSnapshot(snapshot, revision) {
+	if cached != nil && cached.matchesInputs(source, resolved, protocolVersion, raw) &&
+		cached.matchesSnapshot(snapshot) {
 		cached.usedAt = time.Now()
-		return cached.discovery.clone(), cached.outputCorpus, nil
+		return cached.discovery.bindAt(source, snapshot)
 	}
 	ordered := slices.Clone(raw)
 	slices.SortStableFunc(ordered, compareMCPToolNames)
 	encoded, err := json.Marshal(struct {
-		Source                                       tools.SourceRef
-		Tools                                        []*mcpsdk.Tool
-		ReadOnly                                     []string
-		Origin                                       tools.MCPReadOnlyOverrideOrigin
-		RuntimeName, Owner, Catalog, ProtocolVersion string
-	}{source, ordered, resolved.Server.ReadOnlyTools, resolved.overrideOrigin(),
-		resolved.Server.EffectiveRuntimeName(), resolved.Server.Owner, resolved.Server.CatalogEntry, protocolVersion})
+		Tools                                                   []*mcpsdk.Tool
+		ReadOnly                                                []string
+		Origin                                                  tools.MCPReadOnlyOverrideOrigin
+		RuntimeName, Owner, Catalog, ProtocolVersion, Transport string
+	}{
+		ordered,
+		resolved.Server.ReadOnlyTools,
+		resolved.overrideOrigin(),
+		resolved.Server.EffectiveRuntimeName(),
+		resolved.Server.Owner,
+		resolved.Server.CatalogEntry,
+		protocolVersion,
+		string(resolved.Server.EffectiveTransport()),
+	})
 	if err != nil {
-		return ToolDiscovery{}, nil, fmt.Errorf("mcp: encode tool listing: %w", err)
+		return ToolDiscovery{}, fmt.Errorf("mcp: encode tool listing: %w", err)
 	}
 	fingerprint := sha256.Sum256(encoded)
-	if exists && cached != nil && cached.fingerprint == fingerprint && cached.matchesSnapshot(snapshot, revision) {
-		cached.raw = raw
+	if cached != nil && cached.source == source && cached.fingerprint == fingerprint &&
+		cached.matchesSnapshot(snapshot) {
+		cached.noteInput(raw)
 		cached.usedAt = time.Now()
-		return cached.discovery.clone(), cached.outputCorpus, nil
+		return cached.discovery.bindAt(source, snapshot)
 	}
-	discovery, preRedaction, anyRedacted, err := e.descriptorsFromToolsTracked(
-		source, resolved, protocolVersion, raw, snapshot,
+	discovery, original, redacted, err := e.descriptorsFromToolsTracked(
+		source,
+		resolved,
+		protocolVersion,
+		ordered,
+		snapshot,
 	)
 	if err != nil {
-		return ToolDiscovery{}, nil, err
+		return ToolDiscovery{}, err
 	}
+	if !redacted {
+		original = discovery.Descriptors
+	}
+	discovery.catalog, err = tools.InternMCPCatalog(fingerprint, original)
+	if err != nil {
+		return ToolDiscovery{}, err
+	}
+	discovery.serverName = resolved.Server.EffectiveRuntimeName()
 	discovery.content, err = tools.FingerprintMCPToolDescriptors(discovery.Descriptors)
 	if err != nil {
-		return ToolDiscovery{}, nil, err
+		return ToolDiscovery{}, err
 	}
-	outputCorpus := buildToolDiscoveryCorpus(&discovery)
-	rawCorpus := selectRawDiscoveryCorpus(&discovery, outputCorpus, protocolVersion, preRedaction, anyRedacted)
-	effectiveRevision, hasEffective := snapshot.EffectiveCorpusRevision(rawCorpus)
-	e.storeToolNormalization(key, exists, &mcpToolNormalization{
-		fingerprint: fingerprint, revision: revision,
-		effectiveRevision: effectiveRevision, hasEffective: hasEffective,
-		rawCorpus: rawCorpus, outputCorpus: outputCorpus,
-		raw: raw, source: source,
-		readOnly: slices.Clone(resolved.Server.ReadOnlyTools), origin: resolved.overrideOrigin(),
-		runtimeName: resolved.Server.EffectiveRuntimeName(), owner: resolved.Server.Owner,
-		catalog:   resolved.Server.CatalogEntry,
-		discovery: discovery.clone(), usedAt: time.Now(),
-	})
-	return discovery, outputCorpus, nil
-}
-
-func selectRawDiscoveryCorpus(
-	discovery *ToolDiscovery,
-	outputCorpus *redact.BinaryCorpus,
-	protocolVersion string,
-	preRedaction []tools.MCPToolDescriptor,
-	anyRedacted bool,
-) *redact.BinaryCorpus {
-	if discovery.Diagnostic != "" {
-		return nil
+	effective, known := discovery.catalog.EffectiveRevision(snapshot)
+	entry := &mcpToolNormalization{
+		fingerprint:       fingerprint,
+		revision:          snapshot.MaterialFingerprint(),
+		effectiveRevision: effective,
+		hasEffective:      known,
+		source:            source,
+		readOnly:          slices.Clone(resolved.Server.ReadOnlyTools),
+		origin:            resolved.overrideOrigin(),
+		owner:             resolved.Server.Owner,
+		catalogEntry:      resolved.Server.CatalogEntry,
+		transport:         string(resolved.Server.EffectiveTransport()),
+		discovery:         discovery,
+		usedAt:            time.Now(),
 	}
-	if anyRedacted {
-		return buildRawToolDescriptorsCorpus(protocolVersion, preRedaction)
-	}
-	return outputCorpus
+	entry.discovery.Descriptors = nil
+	entry.noteInput(raw)
+	e.storeToolNormalization(key, exists, entry)
+	return discovery, nil
 }
 
 func (e *CallExecutor) storeToolNormalization(key string, exists bool, entry *mcpToolNormalization) {
 	if e.toolCache.normalizations == nil {
 		e.toolCache.normalizations = make(map[string]*mcpToolNormalization)
 	}
-	// Retain at most one bounded set of source revisions, including raw input for secret changes.
+	// Bindings retain the catalog while the corresponding source revision is live.
 	if !exists && len(e.toolCache.normalizations) >= e.toolCache.normalizationCapacity {
 		var oldest string
 		var usedAt time.Time
@@ -173,14 +179,16 @@ func compareMCPToolNames(left, right *mcpsdk.Tool) int {
 func (e *CallExecutor) listResolvedTools(
 	ctx context.Context, source tools.SourceRef, background bool,
 ) (discovery ToolDiscovery, err error) {
-	resolved, err := e.resolveServer(ctx, source, "")
+	resolved, err := e.resolveListingServer(ctx, source)
 	if err != nil {
 		return ToolDiscovery{}, err
 	}
 	if err := e.authorizeServer(ctx, source, &resolved); err != nil {
 		return ToolDiscovery{}, err
 	}
-	return e.listAuthorizedTools(ctx, source, &resolved, background)
+	discovery, err = e.listAuthorizedTools(ctx, source, &resolved, background)
+	recordListingEpoch(ctx, source, &resolved)
+	return discovery, err
 }
 
 func (e *CallExecutor) listAuthorizedTools(
@@ -234,13 +242,7 @@ func (e *CallExecutor) listAuthorizedTools(
 	if background && time.Now().Before(previous.expiresAt) {
 		servedFromCache = true
 		if entry, ok := e.cachedToolListing(previous.listingKey, time.Now()); ok {
-			return e.normalizeToolListing(
-				previous.listingKey,
-				source,
-				resolved,
-				entry.discovery.ProtocolVersion,
-				entry.raw,
-			)
+			return entry.discovery.forSource(source)
 		}
 		return ToolDiscovery{}, &tools.MCPCatalogPollDeferred{Reason: previous.failure}
 	}
@@ -367,7 +369,7 @@ func (e *CallExecutor) listToolsFromClient(
 			time.Now(),
 		); ok &&
 			entry.discovery.ProtocolVersion == protocolVersion {
-			discovery, err := e.normalizeToolListing(cacheKey, source, resolved, protocolVersion, entry.raw)
+			discovery, err := entry.discovery.forSource(source)
 			return discovery, nil, err
 		}
 	}
@@ -390,17 +392,22 @@ func (e *CallExecutor) listToolsFromClient(
 	if err != nil {
 		return ToolDiscovery{}, err, normalizeMCPErrorWithContext(exchangeCtx, "", err, true)
 	}
+	unlock, current := resolved.credentialEpoch.LockCurrent()
+	if !current {
+		return ToolDiscovery{}, nil, mcpauth.ErrTokenMutationStale
+	}
+	defer unlock()
 	discovery, err := e.normalizeToolListing(cacheKey, source, resolved, protocolVersion, raw)
 	if err != nil {
 		return ToolDiscovery{}, nil, err
 	}
 	stdio := e.stdioPool != nil && resolved.listingSpec != nil
-	e.publishToolList(
+	published := e.publishToolList(
 		cacheKey,
 		pollKey,
 		attempt,
 		fresh,
-		mcpToolListCacheEntry{source: tools.MCPDeclarationSource(source), discovery: discovery, raw: raw},
+		mcpToolListCacheEntry{source: tools.MCPDeclarationSource(source), discovery: discovery},
 		ttlMs,
 		mcpProjectionSourceKey(source, authorizationHeader, resolved.listingBinding),
 		stdio,
@@ -408,10 +415,18 @@ func (e *CallExecutor) listToolsFromClient(
 		subscribed,
 		client.catalogStream,
 	)
+	if published && e.catalogs != nil {
+		if binding, ok := resolved.preparedCatalogBinding(); ok {
+			e.catalogs.save(binding, protocolVersion, raw)
+		}
+	}
 	return discovery, nil, nil
 }
 
 func (e *CallExecutor) prepareToolListing(ctx context.Context, resolved *ResolvedServer) error {
+	if e.catalogs != nil {
+		registerStaticCatalogSecrets(ctx, resolved.Server)
+	}
 	if resolved.Server.EffectiveTransport() == compozyconfig.MCPServerTransportHTTP {
 		if err := e.renderHTTPServer(ctx, resolved); err != nil {
 			return err
@@ -461,6 +476,6 @@ func (e *CallExecutor) cachedHTTPTools(
 	if !ok {
 		return ToolDiscovery{}, false
 	}
-	discovery, err := e.normalizeToolListing(key, source, resolved, entry.discovery.ProtocolVersion, entry.raw)
+	discovery, err := entry.discovery.forSource(source)
 	return discovery, err == nil
 }

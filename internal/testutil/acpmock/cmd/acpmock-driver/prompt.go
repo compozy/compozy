@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"crypto/sha256"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"strings"
@@ -10,6 +11,7 @@ import (
 	acpsdk "github.com/coder/acp-go-sdk"
 	"github.com/compozy/compozy/internal/acp"
 	"github.com/compozy/compozy/internal/testutil/acpmock"
+	"github.com/compozy/compozy/internal/testutil/acpwire"
 )
 
 // Record text block identity without copying attachment contents to diagnostics.
@@ -101,7 +103,11 @@ func (a *mockAgent) Prompt(ctx context.Context, params acpsdk.PromptRequest) (ac
 	if err := a.sendUsageUpdates(ctx, sessionID, turn.UsageUpdates); err != nil {
 		return acpsdk.PromptResponse{}, err
 	}
-	return acpsdk.PromptResponse{StopReason: stopReason(turn.StopReason), Usage: promptResponseUsage(turn)}, nil
+	reason := stopReason(turn.StopReason)
+	if usage := promptResponseUsage(turn); usage != nil {
+		return acpwire.PromptResponse(reason, *usage)
+	}
+	return acpsdk.PromptResponse{StopReason: reason}, nil
 }
 
 func (a *mockAgent) ensurePromptSession(sessionID string) {
@@ -263,8 +269,8 @@ func (a *mockAgent) emitToolCall(
 	if locations := toolLocations(step.Path); len(locations) > 0 {
 		startOpts = append(startOpts, acpsdk.WithStartLocations(locations))
 	}
-	if rawInput, ok := parseRawJSON(step.RawInput); ok {
-		startOpts = append(startOpts, acpsdk.WithStartRawInput(rawInput))
+	if json.Valid(step.RawInput) {
+		startOpts = append(startOpts, acpsdk.WithStartRawInput(step.RawInput))
 	}
 
 	if err := a.conn.SessionUpdate(ctx, acpsdk.SessionNotification{
@@ -278,7 +284,7 @@ func (a *mockAgent) emitToolCall(
 	}
 
 	finalStatus := strings.TrimSpace(step.Status)
-	rawOutput, hasRawOutput := parseRawJSON(step.RawOutput)
+	hasRawOutput := json.Valid(step.RawOutput)
 	hasFinalUpdate := finalStatus != "" || strings.TrimSpace(step.ContentText) != "" || hasRawOutput
 	if hasFinalUpdate {
 		updateOpts := make([]acpsdk.ToolCallUpdateOpt, 0, 4)
@@ -292,7 +298,7 @@ func (a *mockAgent) emitToolCall(
 			updateOpts = append(updateOpts, acpsdk.WithUpdateContent(textToolContent(text)))
 		}
 		if hasRawOutput {
-			updateOpts = append(updateOpts, acpsdk.WithUpdateRawOutput(rawOutput))
+			updateOpts = append(updateOpts, acpsdk.WithUpdateRawOutput(step.RawOutput))
 		}
 		if err := a.conn.SessionUpdate(ctx, acpsdk.SessionNotification{
 			SessionId: sessionID,
@@ -320,21 +326,25 @@ func (a *mockAgent) requestPermission(
 	if title == "" {
 		title = "permission request"
 	}
-	toolKindValue := toolKind(step.ToolKind, acpsdk.ToolKindOther)
-	statusValue := toolStatus(step.Status, acpsdk.ToolCallStatusPending)
-
+	call := acpsdk.ToolCallUpdate{
+		ToolCallId: acpsdk.ToolCallId(strings.TrimSpace(step.ToolCallID)),
+		Title:      acpsdk.PatchSet(title),
+		Kind:       acpsdk.PatchSet(toolKind(step.ToolKind, acpsdk.ToolKindOther)),
+		Status:     acpsdk.PatchSet(toolStatus(step.Status, acpsdk.ToolCallStatusPending)),
+	}
+	if locations := toolLocations(step.Path); len(locations) > 0 {
+		call.Locations = acpsdk.PatchSet(locations)
+	}
+	if json.Valid(step.RawInput) {
+		call.RawInput = acpsdk.PatchSet(step.RawInput)
+	}
+	if json.Valid(step.RawOutput) {
+		call.RawOutput = acpsdk.PatchSet(step.RawOutput)
+	}
 	response, err := a.conn.RequestPermission(ctx, acpsdk.RequestPermissionRequest{
 		SessionId: sessionID,
 		Options:   defaultPermissionOptions(),
-		ToolCall: acpsdk.ToolCallUpdate{
-			ToolCallId: acpsdk.ToolCallId(strings.TrimSpace(step.ToolCallID)),
-			Title:      new(title),
-			Kind:       new(toolKindValue),
-			Status:     new(statusValue),
-			Locations:  toolLocations(step.Path),
-			RawInput:   mustRawJSON(step.RawInput),
-			RawOutput:  mustRawJSON(step.RawOutput),
-		},
+		ToolCall:  call,
 	})
 	if err != nil {
 		return acpmock.DiagnosticsStep{}, err
@@ -376,6 +386,16 @@ func (a *mockAgent) requestPermission(
 
 func (a *mockAgent) sendUsageUpdates(ctx context.Context, sessionID string, updates []acpmock.UsageUpdate) error {
 	for _, update := range updates {
+		if update.Used < 0 || update.Size < 0 {
+			if err := a.sendInvalidUsage(ctx, sessionID, update); err != nil {
+				return err
+			}
+			continue
+		}
+		meta, err := acpsdk.NewMeta(update.Meta)
+		if err != nil {
+			return err
+		}
 		if err := a.conn.SessionUpdate(
 			ctx,
 			acpsdk.SessionNotification{
@@ -383,9 +403,9 @@ func (a *mockAgent) sendUsageUpdates(ctx context.Context, sessionID string, upda
 				Update: acpsdk.SessionUpdate{
 					UsageUpdate: &acpsdk.SessionUsageUpdate{
 						SessionUpdate: "usage_update",
-						Used:          update.Used,
-						Size:          update.Size,
-						Meta:          update.Meta,
+						Used:          uint64(update.Used),
+						Size:          uint64(update.Size),
+						Meta:          meta,
 					},
 				},
 			},

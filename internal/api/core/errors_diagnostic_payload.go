@@ -424,6 +424,9 @@ func enrichDefinitionError(payload *contract.ErrorPayload, err error) {
 		payload.Code = failure.Code
 		payload.Error = diagnosticspkg.Redact(actorpkg.RedactClaimTokens(failure.Message))
 	}
+	if declaration, ok := errors.AsType[*settingspkg.ProjectDeclarationError](err); ok {
+		payload.Code = declaration.Code
+	}
 	if approval, ok := errors.AsType[*settingspkg.MCPApprovalError](err); ok {
 		payload.Code = approval.Code
 	}

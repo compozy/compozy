@@ -22,6 +22,21 @@ A umask do daemon pode restringir os dois modos. Outros usuários locais com ace
 Para outros arquivos privados, inicie o daemon com a umask `077` ou crie os arquivos com o modo `0600` antes.
 O ACP preserva as permissões dos arquivos existentes. Uma alteração na umask afeta apenas arquivos novos.
 
+## Encontre uma sessão no mapa
+
+Abra **Sessões → Mapa**. Cada computador ocupa um lugar com nome e contagens por estado.
+Escolha **Escritórios**, **Cidade** ou **Ilhas**. O CompozyOS mantém o estilo escolhido. As sessões e ações são as mesmas.
+
+- Selecione um personagem para abrir a sessão ao lado do mapa. Uma coroa identifica o líder. Linhas ligam líderes às sessões filhas.
+- Siga as setas de mensagens, respostas e arquivos do último minuto. Um número agrupa entregas repetidas.
+- Selecione o contador **precisam de você** para percorrer os pedidos. Responda a perguntas curtas e aprovações no mapa.
+  Abra a sessão para texto livre, formulários ou mais de três opções. A resposta vai para o computador da sessão.
+- Selecione **+N** para ver as sessões filhas agrupadas. Sessões com falha ou que precisam de você continuam visíveis.
+
+Computadores offline mostram o último contato. Reconecte antes de responder. Se um catálogo falhar, tente novamente naquele computador.
+Use Tab entre famílias, as setas dentro de uma família, Enter para abrir e Esc para voltar.
+Em telas estreitas, use o paginador para mudar de computador.
+
 ## Como começar sem um projeto
 
 Execute `compozy session new --user --agent general` para começar no escopo do usuário do seu perfil. A opção `--workspace @user` seleciona o mesmo escopo, inclusive nas ferramentas nativas de sessão. As sessões desse escopo usam `[user_scope] work_dir` (seu diretório pessoal por padrão) sem registrar um projeto. Elas aceitam prompts, retomada, forks e sessões filhas. O escopo do usuário não oferece worktrees.
@@ -152,19 +167,31 @@ Os agentes usam `compozy__session_later` e `compozy__session_resume_later`. Clie
 
 ## Marcar como vista
 
-Se você já examinou uma sessão em **Precisa de você** e não há mais nada a fazer, marque-a como vista. Na Web, escolha **Marcar como vista** no menu da linha da sessão ou do cartão Kanban. Você também pode usar o botão no cabeçalho da sessão.
+Escolha **Marcar como vista** no cabeçalho da sessão, no menu da linha ou no cartão Kanban.
+A ação remove o aviso atual de **Precisa de você**. A próxima ocorrência traz o aviso de volta.
+As solicitações continuam abertas. A ação não reativa a sessão que criou essa sessão.
+
+Para uma delegação com falha, escolha **Marcar como vista** na lista de subagentes ou informe o ID da sessão filha.
+A ação limpa o aviso na sessão pai mesmo quando a filha está ociosa ou parada. O histórico e a contagem de falhas preservam o resultado.
 
 ```bash
 compozy session mark-seen sess-123
+compozy session mark-seen --root sess-123 --acknowledge-blockers --dry-run
 ```
 
-- A ação dispensa o aviso de um turno com falha (“Turno com falha”), de um turno encerrado antes da hora (“Parou antes da entrega”), de um retorno de Mais tarde ou de uma falha em uma sessão parada. A sessão sai de **Precisa de você** e permanece fora após recarregar a página ou reiniciar o daemon.
-- A ação confirma uma única ocorrência e mantém os avisos da sessão ativos. A próxima parada antecipada, volta de Mais tarde ou falha faz **Precisa de você** reaparecer.
-- Quando uma sessão aguarda uma decisão de permissão, resposta a uma pergunta, login ou parada, resolva a pendência antes de marcá-la como vista. Essas sessões ocultam o controle. A CLI, a API e os agentes recebem o erro `attention_requires_action`.
-- Se surgir uma ocorrência mais recente enquanto você marca a sessão, ela permanece em **Precisa de você** e a solicitação falha com `attention_changed` (os agentes recebem `tool_conflict`). Examine a nova ocorrência e marque a sessão novamente.
-- Marcar uma sessão como vista não reativa a sessão que a criou.
+- Uma falha de turno, parada antecipada, volta de Mais tarde ou falha de sessão parada tem `attention_dismissible: true`.
+- Uma pendência tem `attention_acknowledgeable: true`. Use `--acknowledge-blockers` para silenciar o aviso. A solicitação continua disponível com `attention_acknowledged: true`.
+- A CLI aceita até 500 IDs ou uma flag de escopo. Use `--root`, `--workspace` ou `--all-workspaces` no profile atual.
+- A raiz inclui todos os descendentes. Remova `--dry-run` para aplicar a ação. O comando lê as ocorrências atuais novamente.
 
-Os agentes usam `compozy__session_mark_seen`. Clientes HTTP usam `POST /api/workspaces/{workspace_id}/sessions/{session_id}/mark-seen`. As respostas de sessão incluem `attention_dismissible: true` quando é possível marcar o aviso atual de **Precisa de você** como visto.
+Use `compozy__session_mark_seen` ou `POST /api/workspaces/{workspace_id}/sessions/{session_id}/mark-seen` para uma sessão.
+Defina `acknowledge_blockers: true` para incluir pendências. Caso contrário, uma pendência retorna `attention_requires_action`.
+Uma mudança simultânea retorna `attention_changed` ou `tool_conflict` na tool nativa. Leia a nova ocorrência antes de tentar de novo.
+
+Para um lote, use `compozy__session_mark_seen_batch` ou `POST /api/sessions/mark-seen`.
+A rota aceita apenas um campo entre `session_ids`, `root_session_id`, `workspace_id` e `all_workspaces`.
+A tool nativa usa `workspace` em vez de `workspace_id`, com o workspace de quem chama como padrão.
+Use `dry_run: true` para prever os totais. O total de sessões marcadas inclui as pendências silenciadas.
 
 Use `--cursor` para continuar com os mesmos filtros e a mesma ordem. O sistema rejeita cursores de outro workspace ou consulta para preservar os limites do catálogo. Consulte todas as flags na referência gerada de [`compozy session list`](/docs/cli/session/list).
 
@@ -201,7 +228,7 @@ Arraste a borda entre a barra lateral de sessões e a conversa para dar mais esp
 
 ## Como ver as sessões por computador
 
-Quando houver um computador remoto habilitado, use o seletor de computador ao lado de **Lista e Kanban**. Escolha **Todos os computadores**, **Este computador** ou um computador remoto. Cada janela mantém o escopo após recarregar. Novas janelas começam em **Todos os computadores**.
+Quando houver um computador remoto habilitado, use o seletor de computador ao lado de **Lista | Kanban | Mapa**. Escolha **Todos os computadores**, **Este computador** ou um computador remoto. Cada janela mantém o escopo após recarregar. Novas janelas começam em **Todos os computadores**.
 
 Com **Todos os computadores** selecionado, abra **Opções de visualização** e escolha uma disposição em **Computadores**.
 
@@ -248,7 +275,7 @@ compozy workspace reorder web-app checkout-api   # pin the root order
 compozy workspace folder list -o json             # {"folders":[…],"placements":[…]}
 ```
 
-Agentes com a permissão `workspace_access: unrestricted` usam `compozy__workspace_folder_list`, `compozy__workspace_folder_create`, `compozy__workspace_folder_rename`, `compozy__workspace_folder_delete`, `compozy__workspace_folder_reorder`, `compozy__workspace_move` e `compozy__workspace_reorder`. O identificador `@user` representa o grupo do escopo do usuário.
+A [política de acesso a Todos os projetos](/docs/sessions/permissions#cross-workspace-access) se aplica a `compozy__workspace_folder_list`, `compozy__workspace_folder_create`, `compozy__workspace_folder_rename`, `compozy__workspace_folder_delete`, `compozy__workspace_folder_reorder`, `compozy__workspace_move` e `compozy__workspace_reorder`. O identificador `@user` representa o grupo do escopo do usuário.
 
 ### Totais de sessões
 
@@ -470,13 +497,27 @@ Uma sessão filha pode terminar normalmente quando a sessão que a criou tem um 
 
 Use `compozy session list --attention` para ver sessões que requerem atenção ou `--badge done` para ver as concluídas com resultados ainda não vistos. A opção `--all-workspaces` remove o filtro de workspace. A opção `--summary` retorna os totais exatos de sessões que requerem atenção e das concluídas por workspace. Os resultados que requerem atenção usam `attention_changed_at` para manter a ordem da ocorrência mais recente para a mais antiga. As referências geradas de [`compozy session list`](/docs/cli/session/list) e da [API de sessões](/docs/api/sessions) especificam as flags, os caminhos e os esquemas de resposta.
 
+A saída JSON de `compozy session list --summary` inclui `working_profile_ids`.
+Esse array lista cada perfil com uma sessão em execução em qualquer workspace. Ele exclui subagentes.
+Um array vazio indica que nenhuma sessão atende a esses critérios.
+Daemons anteriores omitem esse campo. O daemon também o omite se não conseguir ler a atividade dos agentes always-on.
+
 Perguntas e pedidos de permissão são registros persistentes de interação. Liste as interações que admitem ação com [`compozy session interactions <session-id>`](/docs/cli/session/interactions) ou `GET /api/workspaces/{workspace_id}/sessions/{session_id}/interactions`. Antes de enviar a resposta, o sistema limita o tamanho de títulos, opções e resoluções e remove dados sensíveis. Registros pendentes persistem após a reinicialização do daemon. Quando o turno do provider já não existe, a requisição retorna como órfã e mantém o mesmo ID de interação para resolução explícita.
 
 Os resultados distinguem resoluções em execução das posteriores à reinicialização. Uma decisão de permissão em execução informa `applied` e uma resposta de esclarecimento informa `answered`. Resolver um pedido órfão retorna `resolved-after-restart`. Repetir a operação retorna `already-resolved` com a decisão ou resposta original que prevaleceu. O resultado `queue-full` mantém a interação pendente e permite outra tentativa com segurança. O status estruturado da sessão retorna o indicador oficial e a mesma projeção limitada das interações.
 
 Clientes visíveis do operador mantêm uma concessão individual por `POST /api/workspaces/{workspace_id}/sessions/{session_id}/presence`. Com uma concessão ativa, o sistema considera o turno visto ao terminar. Ele permanece em `idle` em vez de passar para `done`. Cada cliente só renova e libera seu próprio `lease_id` opaco. Concessões abandonadas expiram em 15 segundos. A presença e os resumos de atenção são exclusivos do operador e rejeitam a identidade de agente com `403 agent_scope_denied`. Leituras de catálogo entre workspaces seguem o [modo de permissão](/docs/sessions/permissions#cross-workspace-access) do agente ou uma concessão irrestrita. Sem autorização, retornam `403 agent_scope_denied`. A consulta de interações aceita uma identidade de agente validada apenas para o workspace desse agente.
 
-Clientes de navegador podem assinar uma vez `GET /api/sessions/catalog-stream?all_workspaces=true` ou usar `workspace_id=<id>` para um único workspace. É obrigatório indicar exatamente um escopo. O servidor aplica o mesmo escopo aos eventos reproduzidos e aos eventos ao vivo. Assim, quem assina um workspace não recebe sessões de outro. Cada evento `session_catalog_changed` identifica uma sessão `upserted` ou `deleted` e inclui o `workspace_id` oficial. O evento sinaliza a necessidade de atualização, sem detalhar as mudanças na linha. Reconcilie a página do catálogo com contagem após cada evento. O campo opcional `activity_only: true` marca um evento `upserted` de um turno em execução que apenas usou uma ferramenta ou avançou. O cliente pode ler essa linha depois, porque um novo estado ou um novo pedido envia seu próprio evento. O campo `Last-Event-ID` retoma a transmissão a partir de um número de sequência não negativo no escopo selecionado.
+Clientes de navegador podem assinar uma vez `GET /api/sessions/catalog-stream?all_workspaces=true` ou usar `workspace_id=<id>` para um único workspace. É obrigatório indicar exatamente um escopo. O servidor aplica o mesmo escopo aos eventos reproduzidos e aos eventos ao vivo. Assim, quem assina um workspace não recebe sessões de outro. Cada evento `session_catalog_changed` identifica uma sessão `upserted` ou `deleted` e inclui o `workspace_id` oficial. Use `Last-Event-ID` para retomar a transmissão a partir de um número de sequência não negativo no mesmo escopo.
+
+Um evento `upserted` com `activity_only: true` indica progresso durante um turno. Se o daemon anunciar `session_rows.v1`, leia apenas as linhas visíveis que mudaram. Por exemplo, use `GET /api/sessions/rows?workspace_id=ws-1&session_id=sess-1&session_id=sess-2`. Você também pode usar `GET /api/workspaces/{workspace_id}/sessions/rows`. HTTP e UDS aceitam as duas rotas.
+
+- Forneça de 1 a 100 valores de `session_id`. A resposta lista cada sessão uma vez na ordem da requisição.
+- Use as mesmas opções de workspace, perfil, `include_health` e `include_capabilities` da lista de sessões.
+- Mantenha a posição da linha. Preserve os valores de `label_root_id`, `label_revision`, `session_labels`, `label_sort_key` e `label_last_activity_at`. A resposta omite esses campos.
+- Leia a lista novamente se `missing` contiver um ID. Esse array inclui IDs desconhecidos e sessões sem acesso para você.
+
+Durante o turno, o app web lê cada linha visível no máximo uma vez por segundo. Ele atualiza a ordem a cada 30 segundos. O app lê a lista completa após uma reconexão ou uma mudança de estado. Com versões anteriores do daemon, o app também usa leituras completas.
 
 A rota do catálogo também aceita uma atualização de conexão para WebSocket. Cada mensagem de texto contém um quadro SSE completo com o mesmo nome de evento, dados JSON e ID. Clientes de navegador usam esse transporte para o catálogo de sessões, `/api/worktrees/catalog-stream`, `/api/logs/stream`, `/api/provider-usage/stream`, `/api/terminals/catalog-stream` e `/api/workspaces/{workspace_id}/terminals/stream`. Assim, mesmo com várias abas, há conexões HTTP/1.1 disponíveis para navegação e comandos. As rotas SSE originais continuam disponíveis. Para retomar, use `last_event_id=<id>` ao atualizar a conexão. Se presente, `Last-Event-ID` tem prioridade. Os IDs do catálogo de sessões são sequências. Os IDs dos logs e do catálogo de terminais são os valores completos dos respectivos quadros. Mantenha os mesmos filtros e o mesmo escopo de perfil e workspace ao reconectar. Obtenha um novo ticket de uso único para cada atualização de conexão por rota hospedada. Reconexões do catálogo de worktrees exigem uma nova consulta ao catálogo porque esses eventos de reativação não mantêm cursor.
 

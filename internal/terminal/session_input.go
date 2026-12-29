@@ -250,7 +250,7 @@ func redactedInputWriter(proc inputVisibilityProc) func([]byte) (int, error) {
 	return func(input []byte) (int, error) {
 		result, err := proc.WriteRedacted(input)
 		if errors.Is(err, terminalpty.ErrInputVisible) {
-			return 0, inputRequiresHiddenError(err)
+			return result.BytesDelivered, inputRequiresHiddenError(err)
 		}
 		return result.BytesDelivered, err
 	}

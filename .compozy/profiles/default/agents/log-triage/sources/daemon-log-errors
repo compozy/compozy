@@ -9,7 +9,8 @@ lines, which only count toward a spike against the previous window.
 
 Each line becomes a fingerprint `<level>|<msg>|<error class>` (`error_code`,
 `reason_code`, the `error` text, or the HTTP route and status), with quoted
-values, IDs, paths, timestamps and numbers stripped. The source emits one item
+values, IDs, paths, timestamps and numbers stripped. The retry answer of a starting
+daemon is dropped. The source emits one item
 per fingerprint keyed `<kind>:<sha256 prefix>`. Key and attributes depend only
 on the fingerprint; count, first/last seen and samples go in the summary.
 
@@ -45,6 +46,8 @@ WARN_SPIKE_MIN = 20
 WARN_BASELINE_LIMIT = 80
 ATTRIBUTES_BYTES = 1900
 SAMPLES, SAMPLE_CHARS = 2, 300
+# Answers that the daemon gives by design while it starts; clients retry them.
+EXPECTED_CLASS = re.compile(r"\bdaemon starting, retry when ready\b")
 PRIORITY = {"panic": 0, "crash": 1, "error": 2, "warn": 3}
 SAMPLE_FIELDS = (
     "msg", "error", "error_code", "reason", "reason_code", "status", "method", "path",
@@ -258,6 +261,8 @@ def scan_daemon_logs(directory, groups, warns):
             with opener(path, "rt", encoding="utf-8", errors="replace") as handle:
                 for record in filter(None, map(log_record, handle)):
                     moment, level, msg, cls, sample = record
+                    if EXPECTED_CLASS.search(cls):
+                        continue
                     target, kind = (groups, "error") if level == "ERROR" else (warns, "warn")
                     target.add(kind, level, "daemon-log", msg, cls, moment, sample)
         except (OSError, EOFError, zlib.error):

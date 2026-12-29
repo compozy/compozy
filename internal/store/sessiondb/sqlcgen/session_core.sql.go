@@ -464,6 +464,17 @@ func (q *Queries) GetTranscriptUserAnchor(ctx context.Context, messageID sql.Nul
 	return i, err
 }
 
+const hasEventsBeyond = `-- name: HasEventsBeyond :one
+SELECT EXISTS(SELECT 1 FROM events LIMIT 1 OFFSET ?1)
+`
+
+func (q *Queries) HasEventsBeyond(ctx context.Context, rowLimit int64) (bool, error) {
+	row := q.db.QueryRowContext(ctx, hasEventsBeyond, rowLimit)
+	var exists bool
+	err := row.Scan(&exists)
+	return exists, err
+}
+
 const hasUnauditedRewind = `-- name: HasUnauditedRewind :one
 SELECT EXISTS (
     SELECT 1 FROM conversation_rewind_receipts AS receipt
@@ -798,6 +809,47 @@ func (q *Queries) RefreshConversationRewindBaseline(ctx context.Context, arg Ref
 	return result.RowsAffected()
 }
 
+const summarizeRecentEventContent = `-- name: SummarizeRecentEventContent :many
+SELECT kind, COUNT(*) AS row_count, CAST(COALESCE(SUM(size), 0) AS INTEGER) AS size_bytes
+FROM (
+    SELECT CAST(substr(type, 1, 64) AS TEXT) AS kind, octet_length(content) AS size
+    FROM events
+    ORDER BY rowid DESC
+    LIMIT ?1
+)
+GROUP BY kind
+`
+
+type SummarizeRecentEventContentRow struct {
+	Kind      string `json:"kind"`
+	RowCount  int64  `json:"row_count"`
+	SizeBytes int64  `json:"size_bytes"`
+}
+
+// The inner query reads stored lengths from row headers. It does not read payload or overflow pages.
+func (q *Queries) SummarizeRecentEventContent(ctx context.Context, rowLimit int64) ([]SummarizeRecentEventContentRow, error) {
+	rows, err := q.db.QueryContext(ctx, summarizeRecentEventContent, rowLimit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []SummarizeRecentEventContentRow{}
+	for rows.Next() {
+		var i SummarizeRecentEventContentRow
+		if err := rows.Scan(&i.Kind, &i.RowCount, &i.SizeBytes); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const upsertConversationRewindState = `-- name: UpsertConversationRewindState :exec
 INSERT INTO conversation_rewind_state (
     singleton, target_message_id, covered_through_sequence, messages_json, updated_at
@@ -826,6 +878,67 @@ func (q *Queries) UpsertConversationRewindState(ctx context.Context, arg UpsertC
 		arg.CoveredThroughSequence,
 		arg.MessagesJson,
 		arg.UpdatedAt,
+	)
+	return err
+}
+
+const upsertTokenSnapshot = `-- name: UpsertTokenSnapshot :exec
+INSERT INTO token_usage (
+    turn_id, input_tokens, output_tokens, total_tokens, thought_tokens,
+    cache_read_tokens, cache_write_tokens, context_used, context_size,
+    cost_amount, reported_cost_amount, cost_currency, timestamp
+) VALUES (
+    ?1, ?2, ?3,
+    ?4, ?5, ?6,
+    ?7, ?8, ?9,
+    ?10, ?11, ?12, ?13
+)
+ON CONFLICT(turn_id) DO UPDATE SET
+    input_tokens = excluded.input_tokens,
+    output_tokens = excluded.output_tokens,
+    total_tokens = excluded.total_tokens,
+    thought_tokens = excluded.thought_tokens,
+    cache_read_tokens = excluded.cache_read_tokens,
+    cache_write_tokens = excluded.cache_write_tokens,
+    context_used = COALESCE(excluded.context_used, token_usage.context_used),
+    context_size = COALESCE(excluded.context_size, token_usage.context_size),
+    cost_amount = COALESCE(excluded.cost_amount, token_usage.cost_amount),
+    reported_cost_amount = COALESCE(excluded.reported_cost_amount, token_usage.reported_cost_amount),
+    cost_currency = COALESCE(excluded.cost_currency, token_usage.cost_currency),
+    timestamp = excluded.timestamp
+`
+
+type UpsertTokenSnapshotParams struct {
+	TurnID             string          `json:"turn_id"`
+	InputTokens        sql.NullInt64   `json:"input_tokens"`
+	OutputTokens       sql.NullInt64   `json:"output_tokens"`
+	TotalTokens        sql.NullInt64   `json:"total_tokens"`
+	ThoughtTokens      sql.NullInt64   `json:"thought_tokens"`
+	CacheReadTokens    sql.NullInt64   `json:"cache_read_tokens"`
+	CacheWriteTokens   sql.NullInt64   `json:"cache_write_tokens"`
+	ContextUsed        sql.NullInt64   `json:"context_used"`
+	ContextSize        sql.NullInt64   `json:"context_size"`
+	CostAmount         sql.NullFloat64 `json:"cost_amount"`
+	ReportedCostAmount sql.NullFloat64 `json:"reported_cost_amount"`
+	CostCurrency       sql.NullString  `json:"cost_currency"`
+	Timestamp          string          `json:"timestamp"`
+}
+
+func (q *Queries) UpsertTokenSnapshot(ctx context.Context, arg UpsertTokenSnapshotParams) error {
+	_, err := q.db.ExecContext(ctx, upsertTokenSnapshot,
+		arg.TurnID,
+		arg.InputTokens,
+		arg.OutputTokens,
+		arg.TotalTokens,
+		arg.ThoughtTokens,
+		arg.CacheReadTokens,
+		arg.CacheWriteTokens,
+		arg.ContextUsed,
+		arg.ContextSize,
+		arg.CostAmount,
+		arg.ReportedCostAmount,
+		arg.CostCurrency,
+		arg.Timestamp,
 	)
 	return err
 }

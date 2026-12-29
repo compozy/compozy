@@ -9,6 +9,8 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/compozy/compozy/internal/credential"
+
 	"github.com/compozy/compozy/internal/sessionpanel"
 
 	"github.com/compozy/compozy/internal/agentmemory"
@@ -126,6 +128,8 @@ type BaseHandlerConfig struct {
 	Account                     AccountService
 	Remote                      RemoteHostService
 	Computers                   ComputersService
+	Credentials                 *credential.Engine
+	CredentialSources           credential.Connections
 	MoveCoordinator             *sessionmove.Coordinator
 	Ingress                     IngressService
 	MigrationNotices            MigrationNoticeStore
@@ -233,6 +237,8 @@ type BaseHandlers struct {
 	Account                      AccountService
 	Remote                       RemoteHostService
 	Computers                    ComputersService
+	Credentials                  *credential.Engine
+	CredentialSources            credential.Connections
 	MoveCoordinator              *sessionmove.Coordinator
 	Ingress                      IngressService
 	MigrationNotices             MigrationNoticeStore
@@ -276,6 +282,8 @@ func NewBaseHandlers(cfg *BaseHandlerConfig) *BaseHandlers {
 	handlers.Account = cfg.Account
 	handlers.Remote = cfg.Remote
 	handlers.Computers = cfg.Computers
+	handlers.Credentials = cfg.Credentials
+	handlers.CredentialSources = cfg.CredentialSources
 	handlers.MoveCoordinator = cfg.MoveCoordinator
 	handlers.Ingress = cfg.Ingress
 	handlers.MigrationNotices = cfg.MigrationNotices

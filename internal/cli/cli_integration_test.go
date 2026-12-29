@@ -33,6 +33,7 @@ import (
 	automationpkg "github.com/compozy/compozy/internal/automation"
 
 	compozyconfig "github.com/compozy/compozy/internal/config"
+	"github.com/compozy/compozy/internal/credential"
 	compozydaemon "github.com/compozy/compozy/internal/daemon"
 	extensionpkg "github.com/compozy/compozy/internal/extension"
 	"github.com/compozy/compozy/internal/heartbeat"
@@ -968,6 +969,43 @@ func TestTerminalAgentHTTPClientShouldHonorBoundaryContract(t *testing.T) {
 				return err
 			},
 		},
+
+		{
+			name:     "Should treat an absent identity endpoint as unsupported",
+			method:   http.MethodGet,
+			path:     "/api/status/identity",
+			query:    "profile=work+profile",
+			status:   http.StatusNotFound,
+			response: "not found",
+			invoke: func(ctx context.Context, client *daemonClient) error {
+				supported, err := client.terminalCredentialCapability(ctx)
+				if supported {
+					return errors.New("unexpected credential support")
+				}
+				return err
+			},
+		},
+		{
+			name:   "Should read credential support from the target identity",
+			method: http.MethodGet, path: "/api/status/identity", query: "profile=work+profile", status: http.StatusOK,
+			response: "{\"capabilities\":[\"credentials.v1\"]}",
+			invoke: func(ctx context.Context, client *daemonClient) error {
+				supported, err := client.terminalCredentialCapability(ctx)
+				if err == nil && !supported {
+					return errors.New("missing credential support")
+				}
+				return err
+			},
+		},
+		{
+			name:   "Should send only the reference to the answer endpoint",
+			method: http.MethodPost, path: basePath + "/term%20%2Fa/input-requests/request%20%2Fa/answer",
+			query: "profile=work+profile", body: "{\"credential\":{\"ref\":\"op://a/b/c\"}}", status: http.StatusOK,
+			response: "{\"delivered\":true,\"redacted\":true}",
+			invoke: func(ctx context.Context, client *daemonClient) error {
+				return client.answerTerminalCredential(ctx, workspaceID, terminalID, requestID, "op://a/b/c")
+			},
+		},
 		{
 			name:   "Should answer an escaped terminal input request",
 			method: http.MethodPost, path: basePath + "/term%20%2Fa/input-requests/request%20%2Fa/answer",
@@ -1141,6 +1179,9 @@ func assertTerminalJSONParity(t *testing.T, stdout string, want any) {
 }
 
 type terminalAgentCommandClient struct {
+	credentialSupport             bool
+	capabilityCalls, pendingCalls int
+	credentialAnswer              string
 	DaemonClient
 	terminal      contract.TerminalInfoPayload
 	attaches      int
@@ -1225,6 +1266,7 @@ func (c *terminalAgentCommandClient) ListTerminalInputRequests(
 	_ TerminalInputRequestQuery,
 ) (TerminalInputRequests, error) {
 	selection, ok := ctx.Value(profileReadSelectionContextKey{}).(profileReadSelection)
+	c.pendingCalls++
 	c.inputAllProfiles = ok && selection.AllProfiles
 	if c.noInputRequests {
 		return TerminalInputRequests{}, nil
@@ -3702,14 +3744,14 @@ func TestSessionCompactIntegration(t *testing.T) {
 	}
 }
 
-// Invariant: prompt origin is opt-in. Only --from-session auto (or an id)
+// Invariant: local prompt origin is opt-in. Only --from-session auto (or an id)
 // stamps the daemon-validated sender origin; inside a managed session without the flag the prompt stays
 // operator input and stderr hints at --from-session auto; --from-session auto outside a session and
 // --in-reply-to without a calling session are refused. Creation defaults to the managed caller.
 // Owner: CLI integration (#760, #2336).
 func TestSessionPromptOriginIntegration(t *testing.T) {
 	t.Parallel()
-	t.Run("Should infer the creator and require an explicit sender for prompts", func(t *testing.T) {
+	t.Run("Should infer the creator and require an explicit sender for local prompts", func(t *testing.T) {
 		t.Parallel()
 
 		h := newIntegrationHarness(t)
@@ -3778,9 +3820,11 @@ func TestSessionPromptOriginIntegration(t *testing.T) {
 		if hint := prompt(inside, "from inside the sender", optIn...); strings.Contains(hint, "--from-session auto") {
 			t.Fatalf("opted-in prompt stderr = %q, want no hint", hint)
 		}
-		if hint := prompt(inside, "explicit operator input"); !strings.Contains(hint, "--from-session auto") ||
-			!strings.Contains(hint, sender.ID) {
-			t.Fatalf("inside default stderr = %q, want the --from-session auto hint naming %s", hint, sender.ID)
+		if warning := prompt(inside, "explicit operator input"); warning != fromSessionWarning+"\n" {
+			t.Fatalf("inside default stderr = %q, want the local operator warning", warning)
+		}
+		if warning := prompt(inside, "selected operator input", "--from-session", "none"); warning != "" {
+			t.Fatalf("explicit operator stderr = %q, want no warning", warning)
 		}
 		if hint := prompt(h.deps, "plain operator input"); hint != "" {
 			t.Fatalf("outside stderr = %q, want no hint", hint)
@@ -3823,24 +3867,36 @@ func TestSessionPromptOriginIntegration(t *testing.T) {
 			if err := json.Unmarshal(event.Content, &payload); err != nil {
 				t.Fatalf("json.Unmarshal(event content) error = %v", err)
 			}
-			for _, message := range []string{"from inside the sender", "explicit operator input", "plain operator input"} {
+			for _, message := range []string{
+				"from inside the sender", "explicit operator input", "selected operator input", "plain operator input",
+			} {
 				if strings.Contains(payload.Text, message) {
 					origins[message] = event.Origin
 				}
 			}
 		}
-		if len(origins) != 3 {
-			t.Fatalf("user messages = %v, want the three admitted prompts", origins)
+		if len(origins) != 4 {
+			t.Fatalf("user messages = %v, want the four admitted prompts", origins)
+		}
+		// IT-012: the CLI reads the same receipt that the UDS catalog exposes.
+		out := mustExecuteRoot(t, h.deps, "session", "messages", "--all-workspaces", "--limit", "1", "--json")
+		var page contract.SessionMessagesResponse
+		if err := json.Unmarshal(
+			[]byte(out),
+			&page,
+		); err != nil || len(page.Messages) != 1 || page.NextCursor != "" || page.Messages[0].Kind != "answer" ||
+			page.Messages[0].From.SessionID != sender.ID || page.Messages[0].To.SessionID != target.ID ||
+			strings.Contains(out, "from inside the sender") {
+			t.Fatalf("session messages = %s, %v", out, err)
 		}
 		stamped := origins["from inside the sender"]
 		if stamped == nil || stamped.SessionID != sender.ID || stamped.Hop != 1 || stamped.InReplyTo != "msg-question" {
 			t.Fatalf("inside origin = %+v, want sender %s at hop 1 replying to msg-question", stamped, sender.ID)
 		}
-		if origins["explicit operator input"] != nil || origins["plain operator input"] != nil {
-			t.Fatalf(
-				"operator origins = %+v / %+v, want none",
-				origins["explicit operator input"], origins["plain operator input"],
-			)
+		for _, message := range []string{"explicit operator input", "selected operator input", "plain operator input"} {
+			if origins[message] != nil {
+				t.Fatalf("operator origin for %q = %+v, want none", message, origins[message])
+			}
 		}
 	})
 }
@@ -3885,7 +3941,7 @@ func (r cliIntegrationMCPAuthority) EffectiveMCPAuthority(
 		}
 	}
 	lineage := store.NormalizeSessionLineage(id, info.Lineage)
-	policy := store.DecodeIntent(lineage.PermissionPolicy, lineage.Kind, string(info.Type))
+	policy := store.DecodeIntent(lineage.PermissionPolicy.Thaw(), lineage.Kind, string(info.Type))
 	policy.MCPServers = store.BoundMCPServers(policy, nil)
 	return policy, nil
 }
@@ -3917,5 +3973,64 @@ func TestSessionToolPageIntegration(t *testing.T) {
 				t.Fatalf("%v missing %s in %s", args, field, output)
 			}
 		}
+	}
+}
+
+func (c *terminalAgentCommandClient) terminalCredentialCapability(context.Context) (bool, error) {
+	c.capabilityCalls++
+	return c.credentialSupport, nil
+}
+func (c *terminalAgentCommandClient) answerTerminalCredential(_ context.Context, _, _, id, ref string) error {
+	c.credentialAnswer = id + " " + ref
+	return nil
+}
+
+// IT-007, IT-008. A missing capability must stop the command before prompt lookup or stdin.
+func TestTerminalCredentialCommands(t *testing.T) {
+	const ref = "op://vault/login/password"
+	for _, tc := range []struct {
+		name      string
+		supported bool
+		args      []string
+	}{
+		{"Should stop an unsupported exec", false, []string{"exec", "--credential-stdin", ref, "tool"}},
+		{"Should stop an unsupported answer", false, []string{"respond", "--credential", ref, "term-a"}},
+		{"Should send both exec bindings", true, []string{"exec", "--credential", "KEY=" + ref, "--credential-stdin", "op://vault/login/otp", "tool"}},
+		{"Should answer only the selected request", true, []string{"respond", "--credential", ref, "--request", "input-a", "term-a"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			client := &terminalAgentCommandClient{
+				DaemonClient:      newDefaultProfileTestClient(&stubClient{}),
+				credentialSupport: tc.supported,
+			}
+			root := newRootCommand(newTestDeps(t, client))
+			in := strings.NewReader("untouched")
+			root.SetIn(in)
+			root.SetOut(io.Discard)
+			root.SetErr(io.Discard)
+			root.SetArgs(append([]string{"terminal", tc.args[0], "--workspace", "workspace-a"}, tc.args[1:]...))
+			err := root.ExecuteContext(t.Context())
+			if client.capabilityCalls != 1 || client.pendingCalls != 0 || in.Len() != len("untouched") {
+				t.Fatal("unexpected lookup or stdin read")
+			}
+			if !tc.supported {
+				if !errors.Is(err, credential.ErrUnsupported) ||
+					client.exec.Workspace != "" ||
+					client.credentialAnswer != "" {
+					t.Fatalf("unsupported call: %v", err)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			if tc.args[0] == "respond" {
+				if client.credentialAnswer != "input-a "+ref {
+					t.Fatal("wrong answer")
+				}
+			} else if fields := client.exec.Request.Credentials; len(fields) != 2 || fields[0].Env != "KEY" || fields[0].Ref != ref || !fields[1].Stdin {
+				t.Fatal("incorrect exec fields")
+			}
+		})
 	}
 }

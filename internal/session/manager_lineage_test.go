@@ -12,14 +12,239 @@ import (
 	compozyconfig "github.com/compozy/compozy/internal/config"
 	hookspkg "github.com/compozy/compozy/internal/hooks"
 	"github.com/compozy/compozy/internal/store"
+	"github.com/compozy/compozy/internal/store/globaldb"
 	"github.com/compozy/compozy/internal/testutil"
 	toolspkg "github.com/compozy/compozy/internal/tools"
 	workspacepkg "github.com/compozy/compozy/internal/workspace"
 	"github.com/compozy/compozy/internal/workspaceaccess"
 )
 
+func grantCreatorTestTargets(t *testing.T, h *harness) {
+	t.Helper()
+	workspace, err := h.resolver.Resolve(t.Context(), h.workspaceID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i := range workspace.Agents {
+		workspace.Agents[i].WorkspaceAccess = workspaceaccess.Unrestricted
+	}
+	h.resolver.upsert(&workspace)
+}
+
+func creatorTestTools(*globaldb.GlobalDB) Option {
+	return WithToolUniverse([]toolspkg.ToolID{toolspkg.ToolIDSkillView, toolspkg.ToolIDTerminalExec})
+}
+
+func creatorTestLauncher(*globaldb.GlobalDB) Option {
+	return WithHostedMCPLauncher(newRecordingReplayLauncher())
+}
+
+func newRemoteCreatorSession(t *testing.T) (*deriveHarness, *Info, Creator) {
+	t.Helper()
+	h := newDeriveHarness(t, creatorTestTools, creatorTestLauncher)
+	setHarnessAgentLevel(h.harness, compozyconfig.PermissionModeApproveAll)
+	grantCreatorTestTargets(t, h.harness)
+	list := []string{toolspkg.ToolIDSkillView.String()}
+	creator := RemoteCreator(
+		&toolspkg.RemoteCaller{
+			ComputerID:  "computer",
+			DisplayName: "Laptop",
+			SessionID:   "foreign",
+			Title:       "Review",
+			WorkspaceID: "other",
+			ProfileID:   "owner",
+			Ceiling:     toolspkg.CallerCeiling{Level: "approve-reads", Tools: &list},
+		},
+	)
+	info, err := h.manager.CreateAccepted(
+		t.Context(),
+		&CreateAcceptedOpts{
+			Session: CreateOpts{
+				Workspace: h.workspaceID,
+				AgentName: "coder",
+				Creator:   creator,
+				Origin:    creator.Origin,
+			},
+		},
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return h, info, creator
+}
+
+// UT-011. Both live authority and the next start must retain the lower limits.
+func requireCreatorCeiling(
+	t *testing.T, h *deriveHarness, info *Info, parent string, startedBy store.SessionStartedBy, tools []string,
+) {
+	t.Helper()
+	const level = string(compozyconfig.PermissionModeApproveReads)
+	check := func(where, permission, grant string, creator store.SessionStartedBy, lineage *store.SessionLineage) {
+		t.Helper()
+		if creator != startedBy || permission != level || grant != "" || lineage == nil ||
+			lineage.ParentSessionID != parent ||
+			lineage.PermissionPolicy.Thaw().ToolsMode != store.PermissionList ||
+			!slices.Equal(lineage.PermissionPolicy.Thaw().Tools, tools) {
+			t.Fatalf(
+				"%s level = %s, grant = %q, creator = %+v, lineage = %+v",
+				where,
+				permission,
+				grant,
+				creator,
+				lineage,
+			)
+		}
+	}
+	check("live", info.EffectivePermissions, info.EffectiveWorkspaceAccess, info.StartedBy, info.Lineage)
+	meta := h.childMeta(t, info.ID)
+	check("stored", meta.EffectivePermissionsValue(), meta.EffectiveWorkspaceAccess, meta.StartedBy, meta.Lineage)
+	limits := meta.CreatorLimits
+	if limits == nil || limits.Level != level || limits.WorkspaceAccess != "" || limits.Tools == nil ||
+		!slices.Equal(*limits.Tools, tools) {
+		t.Fatalf("stored creator limits = %+v, want %s without wider access and tools %v", limits, level, tools)
+	}
+}
+
+// UT-011. Admission persists creator limits independently of family links.
+func TestSessionCreator(t *testing.T) {
+	t.Parallel()
+	t.Run("Should recover a remote creator and its ceiling before the first prompt", func(t *testing.T) {
+		t.Parallel()
+		h, info, creator := newRemoteCreatorSession(t)
+		list := []string{toolspkg.ToolIDSkillView.String()}
+		if info.Lineage.ParentSessionID != "" || info.StartedBy != creator.StartedBy ||
+			info.EffectivePermissions != "approve-reads" {
+			t.Fatalf("unexpected admission: %+v", info)
+		}
+		meta := h.childMeta(t, info.ID)
+		if meta.CreatorLimits == nil || meta.CreatorLimits.PathsMode != store.PermissionInherit ||
+			meta.CreatorLimits.Tools == nil ||
+			!slices.Equal(*meta.CreatorLimits.Tools, list) {
+			t.Fatalf("creator limits = %+v", meta.CreatorLimits)
+		}
+		h.restartManager(t, creatorTestTools, creatorTestLauncher)
+		recovered, err := h.manager.StoredStatus(t.Context(), info.ID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if recovered.StartedBy != creator.StartedBy || recovered.EffectivePermissions != "approve-reads" ||
+			recovered.InitiatorKind != string(
+				workspaceaccess.ActorRemoteAgent,
+			) || recovered.EffectiveWorkspaceAccess != "" ||
+			recovered.Lineage.PermissionPolicy.Thaw().ToolsMode != store.PermissionList ||
+			!slices.Equal(recovered.Lineage.PermissionPolicy.Thaw().Tools, list) {
+			t.Fatalf("recovered session = %+v, policy = %+v", recovered, recovered.Lineage.PermissionPolicy.Thaw())
+		}
+	})
+	for _, tc := range []struct {
+		name   string
+		mode   store.PermissionIntent
+		allow  bool
+		reject bool
+	}{
+		{"Should keep inherited tools and folders", store.PermissionInherit, false, false},
+		{"Should retain a narrow folder list", store.PermissionList, true, false},
+		{"Should reject an empty folder list", store.PermissionList, false, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			h := newHostedMCPHarness(t)
+			setHarnessAgentLevel(h, compozyconfig.PermissionModeApproveAll)
+			caller, err := h.manager.CreateAccepted(t.Context(), &CreateAcceptedOpts{
+				Session: CreateOpts{
+					Workspace:   h.workspaceID,
+					AgentName:   "coder",
+					Permissions: compozyconfig.PermissionModeApproveReads,
+				},
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			cleanupSessionStop(t, h, caller.ID)
+			authority := h.manager.mcpAuthorityResolver()
+			h.manager.SetMCPAuthorityResolver(
+				lineageAuthorityFunc(func(ctx context.Context, id string) (store.SessionPermissionPolicy, error) {
+					policy, err := authority.EffectiveMCPAuthority(ctx, id)
+					if id == caller.ID {
+						policy.ToolsMode = store.PermissionInherit
+						policy.MaterializedTools = true
+						policy.Tools = []string{toolspkg.ToolIDSkillView.String()}
+						policy.WorkspacePathsMode = tc.mode
+						policy.WorkspacePaths = nil
+						if tc.allow {
+							policy.WorkspacePaths = []string{h.workspace}
+						}
+					}
+					return policy, err
+				}),
+			)
+			creator, err := LocalCreator(t.Context(), h.manager, caller.ID)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if creator.Limits.Tools != nil || creator.StartedBy.SessionID != caller.ID ||
+				creator.Limits.Level != "approve-reads" {
+				t.Fatalf("local creator = %+v limits = %+v", creator.StartedBy, creator.Limits)
+			}
+			child, err := h.manager.CreateAccepted(
+				t.Context(),
+				&CreateAcceptedOpts{
+					Session: CreateOpts{Workspace: h.workspaceID, AgentName: "coder", Creator: creator},
+				},
+			)
+			if tc.reject {
+				if !errors.Is(err, ErrValidation) {
+					t.Fatalf("create error = %v", err)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			cleanupSessionStop(t, h, child.ID)
+			p := child.Lineage.PermissionPolicy.Thaw()
+			if p.ToolsMode != store.PermissionInherit || p.WorkspacePathsMode != tc.mode ||
+				tc.allow && !slices.Equal(p.WorkspacePaths, []string{h.workspace}) ||
+				child.EffectivePermissions != "approve-reads" || child.StartedBy != creator.StartedBy {
+				t.Fatalf("policy = %+v, attribution = %+v", p, child.StartedBy)
+			}
+		})
+	}
+}
+
 func TestCreateManualSessionProducesRootLineage(t *testing.T) {
 	t.Parallel()
+
+	t.Run("Should restore an inherited root budget on resume with current agent denials", func(t *testing.T) {
+		t.Parallel()
+		h := newHostedMCPHarness(t, WithToolUniverse([]toolspkg.ToolID{
+			toolspkg.ToolIDSkillView, toolspkg.ToolIDTerminalExec,
+		}))
+		addHarnessAgent(t, h, compozyconfig.AgentDef{
+			Name: "restricted", Provider: "claude", Prompt: "Read skills.",
+			DenyTools: []string{toolspkg.ToolIDTerminalExec.String()},
+		})
+		parent, err := h.manager.Create(t.Context(), &CreateOpts{Workspace: h.workspaceID, AgentName: "restricted"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		parent.SetMCPPermissionPolicy(store.SessionPermissionPolicy{ToolsMode: store.PermissionInherit})
+		if err := h.manager.Stop(t.Context(), parent.ID); err != nil {
+			t.Fatal(err)
+		}
+		resumed, err := h.manager.Resume(t.Context(), parent.ID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		cleanupSessionStop(t, h, resumed.ID)
+		if err := waitForSessionStartRun(t.Context(), h.manager.sessionStartRun(resumed.ID)); err != nil {
+			t.Fatal(err)
+		}
+		got := readMeta(t, resumed.MetaPath()).Lineage.PermissionPolicy.Thaw()
+		if !got.MaterializedTools || !slices.Equal(got.Tools, []string{toolspkg.ToolIDSkillView.String()}) {
+			t.Fatalf("resumed root tools = %+v", got)
+		}
+	})
 
 	t.Run("Should persist the complete root policy for bounded instance resume", func(t *testing.T) {
 		t.Parallel()
@@ -50,13 +275,14 @@ func TestCreateManualSessionProducesRootLineage(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		policy := readMeta(t, created.MetaPath()).Lineage.PermissionPolicy
+		policy := readMeta(t, created.MetaPath()).Lineage.PermissionPolicy.Thaw()
 		want := store.NormalizeSessionPermissionPolicy(
 			store.SessionPermissionPolicy{
 				Tools:                  policy.Tools,
 				Skills:                 []string{"review", "directory"},
 				MCPServersMode:         store.PermissionInherit,
 				ToolsMode:              store.PermissionInherit,
+				WorkspacePathsMode:     store.PermissionInherit,
 				WorkspacePaths:         []string{h.workspace, additional},
 				MaterializedTools:      true,
 				MaterializedMCPServers: false,
@@ -85,7 +311,7 @@ func TestCreateManualSessionProducesRootLineage(t *testing.T) {
 		if err := waitForSessionStartRun(t.Context(), h.manager.sessionStartRun(resumed.ID)); err != nil {
 			t.Fatal(err)
 		}
-		if got := resumed.Info().Lineage.PermissionPolicy; !reflect.DeepEqual(got, want) {
+		if got := resumed.Info().Lineage.PermissionPolicy.Thaw(); !reflect.DeepEqual(got, want) {
 			t.Fatalf("resumed ceiling = %+v, want %+v", got, want)
 		}
 	})
@@ -106,13 +332,13 @@ func TestCreateManualSessionProducesRootLineage(t *testing.T) {
 						return store.SessionPermissionPolicy{}, err
 					}
 				}
-				policy := info.Lineage.PermissionPolicy
+				policy := info.Lineage.PermissionPolicy.Thaw()
 				policy.MCPServers = store.BoundMCPServers(policy, admitted)
 				return policy, nil
 			}),
 		)
 		created := createSession(t, h)
-		before := readMeta(t, created.MetaPath()).Lineage.PermissionPolicy
+		before := readMeta(t, created.MetaPath()).Lineage.PermissionPolicy.Thaw()
 		if err := h.manager.Stop(t.Context(), created.ID); err != nil {
 			t.Fatal(err)
 		}
@@ -125,7 +351,7 @@ func TestCreateManualSessionProducesRootLineage(t *testing.T) {
 		if err := waitForSessionStartRun(t.Context(), h.manager.sessionStartRun(resumed.ID)); err != nil {
 			t.Fatal(err)
 		}
-		after := readMeta(t, resumed.MetaPath()).Lineage.PermissionPolicy
+		after := readMeta(t, resumed.MetaPath()).Lineage.PermissionPolicy.Thaw()
 		if !reflect.DeepEqual(before, after) {
 			t.Fatalf("policy rewritten: before=%+v after=%+v", before, after)
 		}
@@ -205,14 +431,14 @@ func TestCreateAllowedToolsOverrideNarrowsAgentProfile(t *testing.T) {
 			t.Fatal("session lineage = nil, want narrowed policy")
 		}
 		wantTools := []string{toolspkg.ToolIDSessionList.String()}
-		if got := info.Lineage.PermissionPolicy.Tools; !testutil.EqualStringSlices(got, wantTools) {
+		if got := info.Lineage.PermissionPolicy.Thaw().Tools; !testutil.EqualStringSlices(got, wantTools) {
 			t.Fatalf("lineage tools = %#v, want %#v", got, wantTools)
 		}
 		meta := readMeta(t, sess.MetaPath())
 		if meta.Lineage == nil {
 			t.Fatal("meta lineage = nil, want persisted narrowed policy")
 		}
-		if got := meta.Lineage.PermissionPolicy.Tools; !testutil.EqualStringSlices(got, wantTools) {
+		if got := meta.Lineage.PermissionPolicy.Thaw().Tools; !testutil.EqualStringSlices(got, wantTools) {
 			t.Fatalf("persisted lineage tools = %#v, want %#v", got, wantTools)
 		}
 	})
@@ -332,23 +558,23 @@ func TestCreateAllowedToolsOverrideNarrowsAgentProfile(t *testing.T) {
 				if len(tt.denyTools) > 0 || len(tt.override) > 0 {
 					wantTools = []string{toolspkg.ToolIDSessionList.String()}
 				}
-				if got := info.Lineage.PermissionPolicy.Tools; !testutil.EqualStringSlices(got, wantTools) {
+				if got := info.Lineage.PermissionPolicy.Thaw().Tools; !testutil.EqualStringSlices(got, wantTools) {
 					t.Fatalf("lineage tools = %#v, want concrete delegation policy %#v", got, wantTools)
 				}
-				if got := info.Lineage.PermissionPolicy.WorkspacePaths; !testutil.EqualStringSlices(
+				if got := info.Lineage.PermissionPolicy.Thaw().WorkspacePaths; !testutil.EqualStringSlices(
 					got,
 					[]string{h.workspace},
 				) {
 					t.Fatalf("root workspace paths = %v, want %s", got, h.workspace)
 				}
 				meta := readMeta(t, sess.MetaPath())
-				if got := meta.Lineage.PermissionPolicy.WorkspacePaths; !testutil.EqualStringSlices(
+				if got := meta.Lineage.PermissionPolicy.Thaw().WorkspacePaths; !testutil.EqualStringSlices(
 					got,
 					[]string{h.workspace},
 				) {
 					t.Fatalf("persisted root workspace paths = %v, want %s", got, h.workspace)
 				}
-				if got := meta.Lineage.PermissionPolicy.Tools; !testutil.EqualStringSlices(got, wantTools) {
+				if got := meta.Lineage.PermissionPolicy.Thaw().Tools; !testutil.EqualStringSlices(got, wantTools) {
 					t.Fatalf("persisted lineage tools = %#v, want %#v", got, wantTools)
 				}
 			})
@@ -358,6 +584,118 @@ func TestCreateAllowedToolsOverrideNarrowsAgentProfile(t *testing.T) {
 
 func TestCreateSpawnedAndCoordinatorSessionsValidateLineage(t *testing.T) {
 	t.Parallel()
+
+	for _, tc := range []struct {
+		name           string
+		mode           store.PermissionIntent
+		materialized   bool
+		deleteParent   bool
+		removeAgent    bool
+		removeProvider bool
+		relaxDeny      bool
+		saved          []string
+	}{
+		{
+			name:  "Should retain the original native tools on worker resume",
+			mode:  store.PermissionInherit,
+			saved: []string{toolspkg.ToolIDSkillView.String()},
+		},
+		{name: "Should keep an empty inherited worker list closed on resume", mode: store.PermissionInherit},
+		{name: "Should preserve an authored empty worker list on resume", mode: store.PermissionList},
+		{name: "Should preserve an unmarked legacy worker restriction on resume"},
+		{name: "Should preserve a resolved empty worker ceiling", mode: store.PermissionInherit, materialized: true},
+		{name: "Should keep a worker closed after parent deletion", mode: store.PermissionInherit, deleteParent: true},
+		{name: "Should keep a worker closed after parent agent removal", mode: store.PermissionInherit, removeAgent: true},
+		{name: "Should resume without grants after parent provider removal", mode: store.PermissionInherit, removeProvider: true},
+		{name: "Should not inherit a tool denied only during spawn", mode: store.PermissionInherit, relaxDeny: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			h := newHostedMCPHarness(t)
+			parent := createSpawnParent(t, h, store.SessionPermissionPolicy{
+				ToolsMode: store.PermissionInherit,
+				Tools:     []string{toolspkg.ToolIDSkillView.String(), toolspkg.ToolIDSessionSpawn.String()},
+			}, store.SessionSpawnBudget{})
+			if tc.relaxDeny {
+				editResumeAgent(t, h, "coder", func(agent *compozyconfig.AgentDef) {
+					agent.DenyTools = []string{toolspkg.ToolIDSkillView.String()}
+				})
+			}
+			// Reproduce the persisted worker policy from the old release, before the parent rules change.
+			deadline := h.manager.now().Add(time.Hour)
+			child, err := h.manager.Create(t.Context(), &CreateOpts{
+				AgentName: compozyconfig.DefaultAgentName, Workspace: h.workspaceID, Type: SessionTypeSpawned,
+				Lineage: &store.SessionLineage{
+					ParentSessionID: parent.ID,
+					RootSessionID:   parent.ID,
+					SpawnDepth:      1,
+					SpawnRole:       DefaultSpawnRole,
+					TTLExpiresAt:    &deadline,
+					PermissionPolicy: store.FreezePermissionPolicy(store.SessionPermissionPolicy{
+						Tools: tc.saved, ToolsMode: tc.mode, MaterializedTools: tc.materialized,
+						MCPServersMode: store.PermissionInherit,
+					}),
+				},
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := h.manager.Stop(t.Context(), child.ID); err != nil {
+				t.Fatal(err)
+			}
+			switch {
+			case tc.removeProvider:
+				if err := h.manager.Stop(t.Context(), parent.ID); err != nil {
+					t.Fatal(err)
+				}
+				meta := readMeta(t, parent.MetaPath())
+				meta.Provider = "removed-provider"
+				if err := store.WriteSessionMeta(parent.MetaPath(), &meta); err != nil {
+					t.Fatal(err)
+				}
+			case tc.deleteParent:
+				if err := h.manager.Delete(t.Context(), parent.ID); err != nil {
+					t.Fatal(err)
+				}
+			default:
+				cleanupSessionStop(t, h, parent.ID)
+			}
+			if tc.removeAgent {
+				editResumeAgent(t, h, "coder", func(agent *compozyconfig.AgentDef) { agent.Name = "removed" })
+			}
+			if tc.relaxDeny {
+				editResumeAgent(t, h, "coder", func(agent *compozyconfig.AgentDef) { agent.DenyTools = nil })
+			}
+			resumed, err := h.manager.Resume(t.Context(), child.ID)
+			if err != nil {
+				t.Fatal(err)
+			}
+			cleanupSessionStop(t, h, resumed.ID)
+			if err := waitForSessionStartRun(t.Context(), h.manager.sessionStartRun(resumed.ID)); err != nil {
+				t.Fatal(err)
+			}
+			got := readMeta(t, resumed.MetaPath()).Lineage.PermissionPolicy.Thaw()
+			if !slices.Equal(got.Tools, tc.saved) {
+				t.Fatalf("resumed tools = %v, want %v", got.Tools, tc.saved)
+			}
+			if tc.relaxDeny {
+				fresh, err := h.manager.Spawn(t.Context(), &SpawnOpts{
+					ParentSessionID: parent.ID, AgentName: compozyconfig.DefaultAgentName,
+					TTL: time.Hour, InheritPermissions: true,
+				})
+				if err != nil {
+					t.Fatal(err)
+				}
+				cleanupSessionStop(t, h, fresh.ID)
+				if !slices.Contains(
+					fresh.Info().Lineage.PermissionPolicy.Thaw().Tools,
+					toolspkg.ToolIDSkillView.String(),
+				) {
+					t.Fatal("new worker did not inherit skill_view after the parent denial ended")
+				}
+			}
+		})
+	}
 
 	t.Run("Should validate spawned and coordinator lineage", func(t *testing.T) {
 		t.Parallel()
@@ -389,10 +727,10 @@ func TestCreateSpawnedAndCoordinatorSessionsValidateLineage(t *testing.T) {
 					MaxDepth:              1,
 					MaxActivePerWorkspace: 4,
 				},
-				PermissionPolicy: store.SessionPermissionPolicy{
+				PermissionPolicy: store.FreezePermissionPolicy(store.SessionPermissionPolicy{
 					Tools:  []string{testToolEdit, testToolRead},
 					Skills: []string{"go"},
-				},
+				}),
 			},
 		}))
 		if err != nil {
@@ -427,7 +765,7 @@ func TestCreateSpawnedAndCoordinatorSessionsValidateLineage(t *testing.T) {
 				childInfo.Lineage.SpawnBudget.TTLSeconds,
 			)
 		}
-		if got := childInfo.Lineage.PermissionPolicy.Tools; len(got) != 2 ||
+		if got := childInfo.Lineage.PermissionPolicy.Thaw().Tools; len(got) != 2 ||
 			got[0] != testToolEdit ||
 			got[1] != testToolRead {
 			t.Fatalf("child policy tools = %#v, want normalized atoms", got)
@@ -489,6 +827,9 @@ func TestCreateUserSessionRecordsProvenanceLineage(t *testing.T) {
 		}
 		if info.Lineage == nil {
 			t.Fatal("child lineage = nil, want provenance metadata")
+		}
+		if info.Lineage.PermissionPolicy.Thaw().ConfinedToPaths() {
+			t.Fatal("provenance alone restricted the child folders [UT-003]")
 		}
 		if info.Lineage.ParentSessionID != parent.ID ||
 			info.Lineage.RootSessionID != parent.ID ||
@@ -563,8 +904,10 @@ func TestCreateUserSessionRecordsProvenanceLineage(t *testing.T) {
 			{
 				name: "Should reject a permission policy",
 				lineage: &store.SessionLineage{
-					ParentSessionID:  parent.ID,
-					PermissionPolicy: store.SessionPermissionPolicy{Skills: []string{"go"}},
+					ParentSessionID: parent.ID,
+					PermissionPolicy: store.FreezePermissionPolicy(
+						store.SessionPermissionPolicy{Skills: []string{"go"}},
+					),
 				},
 				wantErr: "permission policy",
 			},
@@ -768,7 +1111,7 @@ func TestCreateSystemSessionRecordsInternalProvenance(t *testing.T) {
 			t.Fatalf("system provenance info = %#v, want system child of %q", info, parent.ID)
 		}
 		if info.Lineage.TTLExpiresAt != nil || info.Lineage.AutoStopOnParent ||
-			info.Lineage.SpawnRole != "" || !sessionPermissionPolicyIsEmpty(info.Lineage.PermissionPolicy) {
+			info.Lineage.SpawnRole != "" || !sessionPermissionPolicyIsEmpty(info.Lineage.PermissionPolicy.Thaw()) {
 			t.Fatalf("system provenance lineage = %#v, want no spawn governance", info.Lineage)
 		}
 		meta := readMeta(t, child.MetaPath())
@@ -956,9 +1299,9 @@ func TestCreateRejectsInvalidLineage(t *testing.T) {
 				RootSessionID:   parent.ID,
 				SpawnDepth:      1,
 				TTLExpiresAt:    &future,
-				PermissionPolicy: store.SessionPermissionPolicy{
+				PermissionPolicy: store.FreezePermissionPolicy(store.SessionPermissionPolicy{
 					Tools: []string{testToolEdit, " "},
-				},
+				}),
 			}),
 			wantErr: "empty atom",
 		},
@@ -1021,6 +1364,54 @@ func (f lineageAuthorityFunc) EffectiveMCPAuthority(
 	return f(ctx, id)
 }
 
+// UT-003. A spawn hook can replace inherited folders with an explicit empty list.
+func TestSpawnFolderIntent(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name   string
+		narrow bool
+		paths  []string
+		want   store.PermissionIntent
+	}{
+		{name: "Should inherit generated folders", want: store.PermissionInherit},
+		{name: "Should store a hook restriction", narrow: true, want: store.PermissionList},
+		{name: "Should confine an explicit empty list", paths: []string{}, want: store.PermissionList},
+		{name: "Should accept a named folder outside the generated budget", paths: []string{t.TempDir()}, want: store.PermissionList},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			hooks := &recordingSessionSpawnHooks{
+				preCreatePatch: func(p hookspkg.SpawnPreCreatePayload) hookspkg.SpawnPreCreatePayload {
+					if tc.narrow {
+						if len(p.ChildPermissions.WorkspacePaths) == 0 {
+							t.Fatal("missing generated paths")
+						}
+						p.ChildPermissions.WorkspacePaths = nil
+					}
+					return p
+				},
+			}
+			h := newHostedMCPHarness(t, WithHookSet(HookSet{Spawn: hooks}))
+			parent := createSpawnParent(t, h, store.SessionPermissionPolicy{
+				WorkspacePathsMode: store.PermissionInherit, WorkspacePaths: []string{h.workspace},
+			}, store.SessionSpawnBudget{MaxDepth: 1, MaxChildren: 1})
+			cleanupSessionStop(t, h, parent.ID)
+			opts := &SpawnOpts{ParentSessionID: parent.ID, AgentName: "coder", TTL: time.Hour, InheritPermissions: true,
+				PermissionNarrowing: &SubagentPermissionNarrowing{WorkspacePaths: tc.paths}}
+			child, err := h.manager.Spawn(t.Context(), opts)
+			if err != nil {
+				t.Fatal(err)
+			}
+			cleanupSessionStop(t, h, child.ID)
+			policy := readMeta(t, child.MetaPath()).Lineage.PermissionPolicy.Thaw()
+			if policy.WorkspacePathsMode != tc.want ||
+				(tc.want == store.PermissionList && !slices.Equal(policy.WorkspacePaths, tc.paths)) {
+				t.Fatalf("stored folders: %+v", policy)
+			}
+		})
+	}
+}
+
 // Invariant: spawn persists intent and ceilings once, while hooks only narrow effective authority.
 // Owner: session spawn admission; canonical suite: manager lineage.
 func TestSpawnPermissionIntent(t *testing.T) {
@@ -1077,7 +1468,7 @@ func TestSpawnPermissionIntent(t *testing.T) {
 				t.Fatal(err)
 			}
 			cleanupSessionStop(t, h, child.ID)
-			stored := readMeta(t, child.MetaPath()).Lineage.PermissionPolicy
+			stored := readMeta(t, child.MetaPath()).Lineage.PermissionPolicy.Thaw()
 			if stored.MCPServersMode != tc.wantMode {
 				t.Fatalf("intent=%+v", stored)
 			}
@@ -1144,11 +1535,11 @@ func TestCrossWorkspaceSpawnIntent(t *testing.T) {
 	scopes := map[string][]string{h.workspaceID: {"linear"}, "ws-other": {"linear", "only-b"}}
 	installLineageAuthority(h, scopes)
 	parent := &Info{ID: "parent", WorkspaceID: h.workspaceID, ProfileID: store.DefaultProfileID, Type: SessionTypeUser,
-		Lineage: &store.SessionLineage{PermissionPolicy: store.SessionPermissionPolicy{
+		Lineage: &store.SessionLineage{PermissionPolicy: store.FreezePermissionPolicy(store.SessionPermissionPolicy{
 			MCPServersMode: store.PermissionInherit,
 			ToolsMode:      store.PermissionInherit,
 			Tools:          []string{"compozy__session_list"},
-		}}}
+		})}}
 	policy, err := h.manager.resolveSpawnPermissionPolicy(
 		t.Context(),
 		parent,
@@ -1185,7 +1576,7 @@ func installLineageAuthority(h *harness, scopes map[string][]string) {
 				}
 			}
 			lineage := store.NormalizeSessionLineage(id, info.Lineage)
-			policy := store.DecodeIntent(lineage.PermissionPolicy, lineage.Kind, string(info.Type))
+			policy := store.DecodeIntent(lineage.PermissionPolicy.Thaw(), lineage.Kind, string(info.Type))
 			policy.MCPServers = store.BoundMCPServers(policy, scopes[info.WorkspaceID])
 			return policy, nil
 		}),
@@ -1218,7 +1609,7 @@ func TestSpawnRetainsAncestorMCPCeiling(t *testing.T) {
 		t.Fatal(err)
 	}
 	cleanupSessionStop(t, h, child.ID)
-	stored := readMeta(t, child.MetaPath()).Lineage.PermissionPolicy
+	stored := readMeta(t, child.MetaPath()).Lineage.PermissionPolicy.Thaw()
 	if stored.MCPServersMode != store.PermissionInherit || stored.AncestorMCPCeiling == nil ||
 		!slices.Equal(*stored.AncestorMCPCeiling, []string{"linear"}) {
 		t.Fatalf("descendant ceiling=%+v", stored)

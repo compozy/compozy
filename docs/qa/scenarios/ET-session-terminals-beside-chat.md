@@ -23,6 +23,8 @@ overlaps: ET-terminal-browser-lifecycle; ET-terminal-redaction-boundaries; ET-te
 2. Select the button again. Expect the terminal to leave the screen and the caret to return to the composer. Confirm
    with `compozy terminal list` that the process still runs.
 3. Press the shortcut. Expect the same terminal, with its previous output.
+   Select **Hide terminal** in the Terminal header. Check that the chat stays visible and the terminal count stays at one.
+   Select Terminal in the session header. Check the same terminal ID and output beside the chat.
 4. Ask the agent to open two more terminals, one from a subagent. Expect the count 3 and a list on select. The row of
    the subagent shows its name.
 5. Choose another row. Expect the terminal in the same split, not in a new tab that hides the chat.

@@ -2,6 +2,7 @@ import { useLocale } from "@compozy/i18n/react";
 import { NativeTabs } from "expo-router/native-tabs";
 import type { ImageSourcePropType } from "react-native";
 
+import { usePasswordCount } from "@/features/credentials/credentials-context";
 import { useNeedsYouCount } from "@/features/needs-you/needs-you-context";
 import { SHELL_FEATURES } from "@/features/shell/start-route";
 import { needsYouBadge, visibleTabs, type TabName } from "@/features/shell/tabs";
@@ -31,7 +32,7 @@ export default function TabsLayout() {
   const line = useThemeColor("line-soft");
   const indicator = useThemeColor("surface-2");
   const attention = useThemeColor("attn");
-  const badge = needsYouBadge(useNeedsYouCount());
+  const badge = needsYouBadge(useNeedsYouCount() + usePasswordCount());
   return (
     <NativeTabs
       tintColor={tint}

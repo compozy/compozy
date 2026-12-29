@@ -14,16 +14,21 @@ const (
 )
 
 type UISessionMessagePayload struct {
-	ToolCallID        string `json:"tool_call_id"`
-	TargetSessionID   string `json:"target_session_id"`
-	TargetWorkspaceID string `json:"target_workspace_id,omitempty"`
-	MessageID         string `json:"message_id,omitempty"`
-	Mode              string `json:"mode,omitempty"`
-	Delivery          string `json:"delivery,omitempty"`
-	SteerDelivery     string `json:"steer_delivery,omitempty"`
-	ReplyWatchID      string `json:"reply_watch_id,omitempty"`
-	InReplyTo         string `json:"in_reply_to,omitempty"`
-	State             string `json:"state"`
+	// TargetComputer is the selector of the call: a name or an ID. A name can move to another computer.
+	TargetComputer string `json:"target_computer,omitempty"`
+	// TargetComputerID and TargetComputerName are the computer that got the message, from the result.
+	TargetComputerID   string `json:"target_computer_id,omitempty"`
+	TargetComputerName string `json:"target_computer_name,omitempty"`
+	ToolCallID         string `json:"tool_call_id"`
+	TargetSessionID    string `json:"target_session_id"`
+	TargetWorkspaceID  string `json:"target_workspace_id,omitempty"`
+	MessageID          string `json:"message_id,omitempty"`
+	Mode               string `json:"mode,omitempty"`
+	Delivery           string `json:"delivery,omitempty"`
+	SteerDelivery      string `json:"steer_delivery,omitempty"`
+	ReplyWatchID       string `json:"reply_watch_id,omitempty"`
+	InReplyTo          string `json:"in_reply_to,omitempty"`
+	State              string `json:"state"`
 }
 
 func (b *uiMessageBuilder) appendSessionMessagePart(decoded *decodedStoredEvent) {
@@ -100,6 +105,9 @@ func sessionMessagePartPayload(
 	payload.TargetSessionID, payload.TargetWorkspaceID = input.SessionID, input.WorkspaceID
 	payload.MessageID, payload.Mode = input.MessageID, input.Mode
 	payload.InReplyTo = input.InReplyTo
+	if input.Computer != "local" {
+		payload.TargetComputer = input.Computer
+	}
 	switch decoded.parsed.Type {
 	case acp.EventTypeToolCall:
 	case acp.EventTypeToolResult:
@@ -140,6 +148,9 @@ func (p UISessionMessagePayload) withOutput(output sessionMessageOutput) UISessi
 	if output.TargetWorkspaceID != "" {
 		p.TargetWorkspaceID = output.TargetWorkspaceID
 	}
+	if output.TargetComputerID != "" {
+		p.TargetComputerID, p.TargetComputerName = output.TargetComputerID, output.TargetComputerName
+	}
 	if output.MessageID != "" {
 		p.MessageID = output.MessageID
 	}
@@ -157,6 +168,12 @@ func (p UISessionMessagePayload) withOutput(output sessionMessageOutput) UISessi
 func (p UISessionMessagePayload) WithFallback(prior UISessionMessagePayload) UISessionMessagePayload {
 	if p.TargetWorkspaceID == "" {
 		p.TargetWorkspaceID = prior.TargetWorkspaceID
+	}
+	if p.TargetComputer == "" {
+		p.TargetComputer = prior.TargetComputer
+	}
+	if p.TargetComputerID == "" {
+		p.TargetComputerID, p.TargetComputerName = prior.TargetComputerID, prior.TargetComputerName
 	}
 	if p.TargetSessionID == "" {
 		p.TargetSessionID = prior.TargetSessionID

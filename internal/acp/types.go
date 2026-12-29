@@ -10,6 +10,7 @@ import (
 	"time"
 
 	compozyconfig "github.com/compozy/compozy/internal/config"
+	"github.com/compozy/compozy/internal/mcpbridge"
 	authproviders "github.com/compozy/compozy/internal/providers"
 	speedpkg "github.com/compozy/compozy/internal/speed"
 )
@@ -78,6 +79,21 @@ const (
 	RuntimeLiveApplyNextTurn RuntimeLiveApplication = "next_turn"
 )
 
+// MCPStartupHooks controls the hosted tool launch across ACP process attempts.
+type MCPStartupHooks struct {
+	Activate  func(context.Context) error
+	Renew     func(context.Context) ([]compozyconfig.MCPServer, error)
+	StartHTTP func(context.Context, compozyconfig.MCPServer) (*mcpbridge.Bridge, error)
+}
+
+// Value gives each launch a copy so that configuring one attempt cannot change the others.
+func (h *MCPStartupHooks) Value() MCPStartupHooks {
+	if h == nil {
+		return MCPStartupHooks{}
+	}
+	return *h
+}
+
 // StartOpts defines how to launch and initialize an ACP agent process.
 type StartOpts struct {
 	PermissionPolicy  *StartPermissionPolicy
@@ -110,7 +126,7 @@ type StartOpts struct {
 	ProviderConfig         *compozyconfig.ProviderConfig
 	ProviderAuthEnv        *authproviders.ProbeEnv
 	PermissionEventHandler func(AgentEvent, bool)
-	ActivateMCPServers     func(context.Context) error
+	MCPStartup             *MCPStartupHooks
 	FinalizeStartup        func(context.Context) (string, StartupManifest, error)
 	CheckInTools           bool
 	Inspection             bool
@@ -315,39 +331,45 @@ type PromptActivityReport struct {
 
 // Caps captures the usable capabilities exposed by an ACP agent.
 type Caps struct {
-	AgentName              string
-	AgentVersion           string
-	PermissionModeDegraded bool
-	SteerCapability        compozyconfig.SteerCapability
-	SupportsLoadSession    bool
-	SupportsCloseSession   bool
-	SupportsForkSession    bool
-	SupportsResumeSession  bool
-	PromptImage            bool
-	PromptAudio            bool
-	PromptEmbeddedContext  bool
-	SupportedModes         []string
-	ConfigOptions          []SessionConfigOption
-	SpeedResolution        *speedpkg.Resolution
+	AgentName                     string
+	AgentVersion                  string
+	PermissionModeDegraded        bool
+	SteerCapability               compozyconfig.SteerCapability
+	SupportsHTTPMCP               bool
+	SupportsLoadSession           bool
+	SupportsCloseSession          bool
+	SupportsForkSession           bool
+	SupportsResumeSession         bool
+	supportsInitialConfigOptions  bool
+	supportsAdditionalDirectories bool
+	PromptImage                   bool
+	PromptAudio                   bool
+	PromptEmbeddedContext         bool
+	SupportedModes                []string
+	ConfigOptions                 []SessionConfigOption
+	SpeedResolution               *speedpkg.Resolution
 }
 
 // CloneCaps returns a deep copy of ACP caps.
 func CloneCaps(caps Caps) Caps {
 	return Caps{
-		AgentName:              caps.AgentName,
-		AgentVersion:           caps.AgentVersion,
-		PermissionModeDegraded: caps.PermissionModeDegraded,
-		SteerCapability:        caps.SteerCapability,
-		SupportsLoadSession:    caps.SupportsLoadSession,
-		SupportsCloseSession:   caps.SupportsCloseSession,
-		SupportsForkSession:    caps.SupportsForkSession,
-		SupportsResumeSession:  caps.SupportsResumeSession,
-		PromptImage:            caps.PromptImage,
-		PromptAudio:            caps.PromptAudio,
-		PromptEmbeddedContext:  caps.PromptEmbeddedContext,
-		SupportedModes:         append([]string(nil), caps.SupportedModes...),
-		ConfigOptions:          CloneSessionConfigOptions(caps.ConfigOptions),
-		SpeedResolution:        speedpkg.CloneResolution(caps.SpeedResolution),
+		AgentName:                     caps.AgentName,
+		AgentVersion:                  caps.AgentVersion,
+		PermissionModeDegraded:        caps.PermissionModeDegraded,
+		SteerCapability:               caps.SteerCapability,
+		SupportsHTTPMCP:               caps.SupportsHTTPMCP,
+		SupportsLoadSession:           caps.SupportsLoadSession,
+		SupportsCloseSession:          caps.SupportsCloseSession,
+		SupportsForkSession:           caps.SupportsForkSession,
+		SupportsResumeSession:         caps.SupportsResumeSession,
+		supportsInitialConfigOptions:  caps.supportsInitialConfigOptions,
+		supportsAdditionalDirectories: caps.supportsAdditionalDirectories,
+		PromptImage:                   caps.PromptImage,
+		PromptAudio:                   caps.PromptAudio,
+		PromptEmbeddedContext:         caps.PromptEmbeddedContext,
+		SupportedModes:                append([]string(nil), caps.SupportedModes...),
+		ConfigOptions:                 CloneSessionConfigOptions(caps.ConfigOptions),
+		SpeedResolution:               speedpkg.CloneResolution(caps.SpeedResolution),
 	}
 }
 

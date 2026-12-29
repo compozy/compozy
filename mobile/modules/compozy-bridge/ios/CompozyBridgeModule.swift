@@ -132,6 +132,24 @@ public final class CompozyBridgeModule: Module {
       PushKey.delete()
     }
 
+    AsyncFunction("createApprovalKey") { (ref: String) -> [String: String] in
+      try ApprovalKey.create(ref)
+    }
+
+    AsyncFunction("approvalKeyState") { (ref: String) -> String in
+      try ApprovalKey.state(ref).rawValue
+    }
+
+    // iOS names the button that cancels the check.
+    AsyncFunction("signWithApprovalKey") {
+      (ref: String, signingInput: String, reason: String, _: String) async throws -> String in
+      try await ApprovalKey.sign(ref, input: signingInput, reason: reason)
+    }
+
+    AsyncFunction("deleteApprovalKey") { (ref: String) in
+      ApprovalKey.delete(ref)
+    }
+
     Function("setVisibleSession") { (_: String?, _: String?) in
       // iOS asks the notification handler in JavaScript before it shows a banner in the open app.
     }

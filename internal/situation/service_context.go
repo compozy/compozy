@@ -73,6 +73,18 @@ func (s *Service) ContextForStartup(
 		Clock:        s.clock(),
 	}
 
+	if s.creator != nil && startup.StartedBy.Kind != "" {
+		payload.Session.StartedBy = s.creator(
+			ctx,
+			&session.Info{
+				ID:          startup.SessionID,
+				ProfileID:   startup.ProfileID,
+				WorkspaceID: startup.WorkspaceID,
+				AgentName:   agentName,
+				StartedBy:   startup.StartedBy,
+			},
+		)
+	}
 	normalized := contract.NormalizeAgentContextPayload(&payload)
 	return normalized, nil
 }
@@ -143,6 +155,9 @@ func (s *Service) ContextForSession(
 		return contract.AgentContextPayload{}, err
 	}
 
+	if s.creator != nil && info.StartedBy.Kind != "" {
+		payload.Session.StartedBy = s.creator(ctx, info)
+	}
 	normalized := contract.NormalizeAgentContextPayload(&payload)
 	return normalized, nil
 }

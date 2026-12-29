@@ -17,7 +17,7 @@ func (m *Manager) finishRecoveredStop(ctx context.Context, id string) error {
 	snapshot := NotificationSessionFromInfo(m.sessionInfoFromMeta(cleanupCtx, &meta))
 	m.clearResumeReplay(id)
 	if m.hostedMCP != nil {
-		m.hostedMCP.ReleaseSession(id)
+		m.hostedMCP.ReleaseSession(cleanupCtx, id)
 	}
 	m.dispatchSessionPostStop(cleanupCtx, snapshot)
 	if m.notifier != nil {

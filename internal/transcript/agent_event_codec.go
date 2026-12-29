@@ -111,6 +111,7 @@ func canonicalPayloadFromAgentEvent(event acp.AgentEvent, authoredText string) c
 		Resource:                 event.Resource,
 		Decision:                 event.Decision,
 		ResolvedBy:               event.ResolvedByValue(),
+		Resolver:                 event.Resolver(),
 		Error:                    event.Error,
 		Failure:                  store.CloneSessionFailure(event.Failure),
 		ProviderError:            acp.CloneProviderErrorDiagnostic(event.ProviderError),
@@ -233,6 +234,7 @@ func agentEventFromCanonicalPayload(decoded *canonicalEventPayload) acp.AgentEve
 		WithPromptOrigin(decoded.Origin).
 		WithRequestID(decoded.RequestID).
 		WithResolvedBy(decoded.ResolvedBy).
+		WithResolver(decoded.Resolver).
 		WithPermissionAttribution(decoded.ProviderToolCallID, decoded.OriginalDenialActor).
 		WithDelivery(decoded.Delivery).
 		WithDailyBudgetUsageEvidence(decoded.CanonicalUsageProjection, decoded.ProviderUsageMissing)

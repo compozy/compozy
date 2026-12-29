@@ -14,7 +14,8 @@ import (
 func loadSwarmChecks(ctx context.Context, db *swarmStore, id string) (checks []swarmCheck, err error) {
 	rows, err := db.QueryContext(ctx, `SELECT id, lead_session_id, state, expected_annotation_key, created_at, epoch
 		FROM swarms WHERE (? = '' OR id = ?) AND (state <> 'finished' OR EXISTS (
-			SELECT 1 FROM members WHERE swarm_id = swarms.id AND worktree_kept_reason IS NOT NULL)) ORDER BY rowid`, id, id)
+			SELECT 1 FROM members WHERE swarm_id = swarms.id AND worktree_kept_reason IS NOT NULL)
+			OR `+swarmNeedsRepair+`) ORDER BY rowid`, id, id)
 	if err != nil {
 		return nil, err
 	}
@@ -74,19 +75,25 @@ func (p *provider) recoverStart(
 		return nil
 	}
 	defer unlock()
-	var current string
-	err := c.db.QueryRowContext(ctx, "SELECT state FROM swarms WHERE id = ?", s.id).Scan(&current)
+	var current, landing string
+	err := c.db.QueryRowContext(ctx, "SELECT state, landing_worktree_id FROM swarms WHERE id = ?", s.id).
+		Scan(&current, &landing)
 	if errors.Is(err, sql.ErrNoRows) || (err == nil && current != stateStarting) {
 		return nil
 	}
 	if err != nil {
 		return err
 	}
-	if row.ID == "" || row.Annotation.Key != s.id || row.Annotation.Kind != roleLead {
-		if now.Sub(s.createdAt) >= addTimeout {
-			_, err := c.db.ExecContext(ctx, "DELETE FROM swarms WHERE id = ? AND state = 'starting'", s.id)
-			return err
-		}
+	annotated := row.ID != "" && isSwarmLead(s.id, row.Annotation)
+	if !annotated && now.Sub(s.createdAt) >= addTimeout {
+		_, err := c.db.ExecContext(ctx, "DELETE FROM swarms WHERE id = ? AND state = 'starting'", s.id)
+		return err
+	}
+	// Only a lead invocation can validate a managed landing. Resume it through start.
+	if landing != "" {
+		return nil
+	}
+	if !annotated {
 		if row.Archived {
 			return nil
 		}
@@ -118,7 +125,7 @@ func (p *provider) recoverAdd(
 	row, parent contracts.AnnotatedSessionSummary,
 	now time.Time,
 ) error {
-	unlock, locked := p.intents.tryLock("add\x00" + c.workspace + "\x00" + m.parentSession + "\x00" + m.requestID)
+	unlock, locked := p.intents.tryLock(addLockKey(c, m.parentSession, m.requestID))
 	if !locked {
 		return nil
 	}
@@ -223,10 +230,14 @@ func removeExpiredAddCheckout(ctx context.Context, c call, m addIntent, parent s
 	if m.input.Workspace != checkoutOwn || m.worktreeID == "" || m.step < addStepCreating || m.SessionID != "" {
 		return nil, nil
 	}
+	target, err := landingTarget(ctx, c, m.actor.swarmID, parent)
+	if err != nil {
+		return nil, err
+	}
 	var result contracts.WorktreesRemoveResult
-	err := c.host.Request(ctx, sdk.HostAPIMethodWorktreesRemove, contracts.WorktreesRemoveParams{
+	err = c.host.Request(ctx, sdk.HostAPIMethodWorktreesRemove, contracts.WorktreesRemoveParams{
 		WorkspaceID: c.workspace, WorktreeID: m.worktreeID,
-		LandedIn: &contracts.WorktreeLandedIn{SessionID: parent},
+		LandedIn: target,
 	}, &result)
 	code, _ := hostError(err)
 	if (err == nil && result.Removed) || code == codeWorktreeNotFound {

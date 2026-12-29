@@ -40,7 +40,9 @@ Agent requests to create, archive, or restore an instance over HTTP or UDS requi
 Other modes receive `403 tool_approval_required`.
 Use `compozy__agent_instance_create`, `compozy__agent_instance_archive`, or `compozy__agent_instance_unarchive` to request approval.
 These native tools and real checks accept an approval receipt or effective `approve-all`.
-Instance ownership, lineage, profile, and workspace restrictions still apply.
+Use `computer` on supported instance tools for a linked computer. See `references/agent-reach.md`.
+Full access permits control of other instances within the session limits.
+An agent can resume an agent pause. Leave protected pauses and budget stops to the operator.
 
 Archive stops the main session, moves it to Archive, and clears its pin.
 Use `compozy__agent_instance_unarchive` with `id` or `agent` and the target `workspace` (`@user` for User scope).

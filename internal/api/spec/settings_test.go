@@ -324,6 +324,7 @@ func TestSettingsRoutesAndSchemas(t *testing.T) {
 			"restart_required",
 			"restart_scope",
 			"warnings",
+			"warning_codes",
 			"partial_failures",
 			"skipped",
 			"skipped_reason",

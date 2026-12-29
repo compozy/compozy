@@ -127,6 +127,8 @@ export function useSessionsBoardComputers(options: {
   sort: SessionListSort;
   showAutomation: boolean;
   population?: Pick<SessionListFilters, "children" | "subagents">;
+  /** The Filter and the search of the window, as query parameters. */
+  filterParams?: SessionListFilters;
   labelView?: SessionLabelViewState;
   workspaces?: readonly WorkspacePayload[];
   enabled: boolean;
@@ -141,6 +143,7 @@ export function useSessionsBoardComputers(options: {
     sort,
     showAutomation,
     population,
+    filterParams,
     labelView,
     workspaces = [],
     enabled,
@@ -157,6 +160,7 @@ export function useSessionsBoardComputers(options: {
     shelf: "active",
     showAutomation,
     population,
+    filterParams,
     includeProfiles: true,
     includeResidents: groupBy === "project" && !labelColumnsActive,
     enabled,
@@ -180,7 +184,7 @@ export function useSessionsBoardComputers(options: {
     localLens,
     shelf: "active",
     showAutomation,
-    filterParams: population ?? {},
+    filterParams: { ...filterParams, ...population },
     labelView: labelInputs.facetLabelView,
     labelSources: rawLabelSources,
   });

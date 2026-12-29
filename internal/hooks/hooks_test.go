@@ -1129,6 +1129,52 @@ func TestRequiredToolGatewayScope(t *testing.T) {
 	}
 }
 
+func TestDispatchToolPreCallRemoteCaller(t *testing.T) {
+	t.Parallel()
+	t.Run("Should isolate the caller from changes inside a native callback", func(t *testing.T) {
+		t.Parallel()
+		const name = "observe-origin"
+		called := false
+		hooks := newTestHooks(
+			t,
+			WithNativeDeclarations(
+				[]HookDecl{
+					{
+						Name:         name,
+						Event:        HookToolPreCall,
+						Mode:         HookModeSync,
+						ExecutorKind: HookExecutorNative,
+						Required:     true,
+					},
+				},
+			),
+			WithExecutorResolver(testExecutorResolver(map[string]Executor{
+				name: NewTypedNativeExecutor(
+					func(_ context.Context, _ RegisteredHook, payload ToolPreCallPayload) (ToolCallPatch, error) {
+						called = true
+						payload.RemoteCaller.SessionID = "replacement"
+						return ToolCallPatch{}, nil
+					},
+				),
+			})),
+		)
+		if err := hooks.Rebuild(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+		result, err := hooks.DispatchToolPreCall(
+			t.Context(),
+			ToolPreCallPayload{
+				Event:        HookToolPreCall,
+				ToolID:       "compozy__write",
+				RemoteCaller: &ToolRemoteCaller{SessionID: "source"},
+			},
+		)
+		if err != nil || !called || result.RemoteCaller == nil || result.RemoteCaller.SessionID != "source" {
+			t.Fatalf("called=%t caller=%+v err=%v", called, result.RemoteCaller, err)
+		}
+	})
+}
+
 func TestDispatchToolPreCallReturnsDenyError(t *testing.T) {
 	t.Parallel()
 

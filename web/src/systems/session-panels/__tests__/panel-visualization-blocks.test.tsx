@@ -55,7 +55,7 @@ vi.mock("@xyflow/react", async importOriginal => ({
 
 function renderBlocks(blocks: PanelBlock[], overrides: Partial<PanelBlockHost> = {}) {
   const host: PanelBlockHost = {
-    extensionName: "spec-cycle",
+    extensionName: "release-checks",
     actions: createPanelActionStore(),
     runAction: vi.fn(async () => true),
     renderBlocks: children => <PanelBlockList blocks={children} />,

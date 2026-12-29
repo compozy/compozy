@@ -59,6 +59,7 @@ export const API_SECTIONS: ApiSection[] = [
       "migration-notices",
       "app-tokens",
       "vault",
+      "credentials",
       "agent",
       "openai",
       "roles",

@@ -35,7 +35,8 @@ const sessionArchiveStoppedInputSchema = `{
 		},
 		"all_workspaces":{
 			"type":"boolean",
-			"description":"Archive stopped threads in every project, ignoring workspace; needs unrestricted access."
+			"description":"Archive stopped threads in every project, ignoring workspace. ` +
+	`Needs access to all projects. Full access has it. Other levels ask."
 		},
 		"dry_run":{
 			"type":"boolean",

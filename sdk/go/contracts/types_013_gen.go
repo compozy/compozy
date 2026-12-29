@@ -4,6 +4,18 @@ package contracts
 
 import "time"
 
+// HookRunOutcome classifies the result of one hook execution.
+type HookRunOutcome string
+
+/*
+HookSkillSource captures the existing skill-registry precedence without
+importing internal/skills into the hooks base package.
+*/
+type HookSkillSource uint8
+
+// HookSource identifies where a hook was declared.
+type HookSource uint8
+
 type Image struct {
 	URL   string `json:"url,omitempty"`
 	Token string `json:"token,omitempty"`
@@ -159,6 +171,20 @@ type InputPreSubmitPayload struct {
 	Mentions        []InputMentionMetadata    `json:"mentions,omitempty"`
 }
 
+/*
+InteractionResolver names the agent that decided an interaction, with the names of that moment.
+It never holds a device ID. It contains only Hidden when the viewer cannot read the agent.
+*/
+type InteractionResolver struct {
+	Kind         string `json:"kind,omitempty"`
+	Hidden       bool   `json:"hidden,omitempty"`
+	AgentName    string `json:"agent_name,omitempty"`
+	ComputerID   string `json:"computer_id,omitempty"`
+	ComputerName string `json:"computer_name,omitempty"`
+	SessionID    string `json:"session_id,omitempty"`
+	SessionTitle string `json:"session_title,omitempty"`
+}
+
 // IssueSeverity classifies one extension-package validation issue.
 type IssueSeverity string
 
@@ -212,55 +238,4 @@ type JobTaskConfig struct {
 type JobTaskOwnership struct {
 	Kind string `json:"kind,omitempty"`
 	Ref  string `json:"ref,omitempty"`
-}
-
-type JournalDetail struct {
-	Action     string `json:"action,omitempty"`
-	TargetRole string `json:"target_role,omitempty"`
-	TargetName string `json:"target_name,omitempty"`
-}
-
-type JournalEntry struct {
-	WorkspaceID string         `json:"workspace_id,omitempty"`
-	ActorKind   ActorKind      `json:"actor_kind,omitempty"`
-	ActorLabel  string         `json:"actor_label,omitempty"`
-	SessionID   string         `json:"session_id,omitempty"`
-	TabTitle    string         `json:"tab_title,omitempty"`
-	DurationMS  int64          `json:"duration_ms,omitempty"`
-	Detail      *JournalDetail `json:"detail,omitempty"`
-	Outcome     ActionOutcome  `json:"outcome,omitempty"`
-	ErrorCode   ErrorCode      `json:"error_code,omitempty"`
-	ID          string         `json:"id"`
-	TabID       string         `json:"tab_id"`
-	Kind        string         `json:"kind"`
-	Summary     string         `json:"summary"`
-	URL         string         `json:"url"`
-	ArtifactID  string         `json:"artifact_id"`
-	CreatedAt   time.Time      `json:"created_at"`
-}
-
-// LineageKind is the typed relation between a session and its parent.
-type LineageKind string
-
-/*
-ListLogsParams filters one page of the workspace runtime logs. The default limit is 200 rows. A limit
-above 1,000 reads 1,000 rows. A full page can have more matching rows: send its lowest sequence as
-before_seq to read older rows, or its highest sequence as after_seq to read newer rows.
-*/
-type ListLogsParams struct {
-	WorkspaceID    string    `json:"workspace_id"`
-	SessionID      string    `json:"session_id,omitempty"`
-	AgentName      string    `json:"agent_name,omitempty"`
-	Type           string    `json:"type,omitempty"`
-	RunID          string    `json:"run,omitempty"`
-	ActorKind      string    `json:"actor_kind,omitempty"`
-	ActorID        string    `json:"actor_id,omitempty"`
-	Provider       string    `json:"provider,omitempty"`
-	Outcome        string    `json:"outcome,omitempty"`
-	Component      string    `json:"component,omitempty"`
-	ErrorOnly      bool      `json:"error_only,omitempty"`
-	AfterSequence  int64     `json:"after_seq,omitempty"`
-	BeforeSequence int64     `json:"before_seq,omitempty"`
-	Since          time.Time `json:"since,omitzero"`
-	Limit          int       `json:"limit,omitempty"`
 }

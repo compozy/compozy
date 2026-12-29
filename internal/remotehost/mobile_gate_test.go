@@ -4,6 +4,7 @@ import (
 	"errors"
 	"net/http"
 	"net/url"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -32,6 +33,58 @@ func TestAdmitMobile(t *testing.T) {
 		}
 	})
 
+	t.Run("Should admit only a paged subagent roster and refuse subagent changes", func(t *testing.T) {
+		t.Parallel()
+		const roster = session + "/subagents"
+		if err := AdmitMobile(
+			phone,
+			http.MethodGet,
+			roster,
+			url.Values{"limit": {"10"}, "cursor": {"next"}},
+			nil,
+		); err != nil {
+			t.Fatal(err)
+		}
+		if err := AdmitMobile(phone, http.MethodGet, roster, url.Values{"all_profiles": {"true"}}, nil); err == nil {
+			t.Fatal("accepted an unlisted query")
+		}
+		for _, method := range []string{http.MethodPost, http.MethodDelete, http.MethodPatch} {
+			if err := AdmitMobile(
+				phone,
+				method,
+				roster,
+				nil,
+				nil,
+			); !errors.Is(
+				err,
+				ErrOperationNotAllowedForDeviceKind,
+			) {
+				t.Fatalf("%s: %v", method, err)
+			}
+		}
+	})
+	t.Run("Should refuse all_profiles on both mark seen routes", func(t *testing.T) {
+		t.Parallel()
+		for _, route := range []string{session + "/mark-seen", "/api/sessions/mark-seen"} {
+			if err := AdmitMobile(
+				phone,
+				http.MethodPost,
+				route,
+				url.Values{"all_profiles": {"true"}},
+				nil,
+			); err == nil {
+				t.Fatal("accepted all_profiles in query")
+			}
+			if err := AdmitMobile(phone, http.MethodPost, route, nil, []byte(`{"all_profiles":true}`)); err == nil {
+				t.Fatal("accepted all_profiles in body")
+			}
+		}
+		for _, body := range []string{`{"all_workspaces":true}`, `{"root_session_id":"root","acknowledge_blockers":true,"dry_run":true}`} {
+			if err := AdmitMobile(phone, http.MethodPost, "/api/sessions/mark-seen", nil, []byte(body)); err != nil {
+				t.Fatal(err)
+			}
+		}
+	})
 	t.Run("Should refuse operations outside the mobile operation set", func(t *testing.T) {
 		t.Parallel()
 		// UT-011.
@@ -49,6 +102,7 @@ func TestAdmitMobile(t *testing.T) {
 			{http.MethodGet, session + "/changes/contents"},
 			{http.MethodGet, session + "/changes/bases"},
 			{http.MethodPost, session + "/worktree-fork"},
+			{http.MethodPut, session + "/worktree"},
 			{http.MethodPost, "/api/session-labels/edits"},
 			{http.MethodGet, "/api/sessions/search"},
 			{http.MethodGet, "/api/sessions/search/preview"},
@@ -63,6 +117,33 @@ func TestAdmitMobile(t *testing.T) {
 				t.Fatalf("AdmitMobile(%s %s) error = %v, want operation_not_allowed_for_device_kind",
 					tc.method, tc.route, err)
 			}
+		}
+	})
+
+	t.Run("Should require the current worktree for a phone to unbind a session", func(t *testing.T) {
+		t.Parallel()
+		const route = session + "/worktree"
+		op, ok := MobileOperationFor(http.MethodDelete, route)
+		if !ok || !op.Managed {
+			t.Fatal("expected a managed operation")
+		}
+		for _, values := range [][]string{nil, {""}, {" "}, {"old", "new"}} {
+			query := url.Values{"expected_worktree_id": values}
+			failure := DescribeError(AdmitMobile(phone, http.MethodDelete, route, query, nil))
+			if _, hasField := failure.Details["field"]; failure.Status != http.StatusBadRequest ||
+				failure.Code != "invalid_remote_request" || hasField {
+				t.Fatalf(
+					"expected_worktree_id = %q: got %+v, want 400 invalid_remote_request without a field",
+					values,
+					failure,
+				)
+			}
+		}
+		query := url.Values{"expected_worktree_id": {"old"}}
+		failure := DescribeError(AdmitMobile(phone, http.MethodDelete, route, query, []byte(`{"force":true}`)))
+		if failure.Status != http.StatusForbidden || failure.Code != "field_not_allowed_for_device_kind" ||
+			failure.Details["field"] != "force" {
+			t.Fatalf("unbind body: got %+v, want 403 field_not_allowed_for_device_kind for force", failure)
 		}
 	})
 
@@ -141,6 +222,7 @@ func TestAdmitMobile(t *testing.T) {
 		}{
 			{http.MethodPost, session + "/pin", "profile=work", "profile"},
 			{http.MethodDelete, session, "all_profiles=true", "all_profiles"},
+			{http.MethodDelete, session + "/worktree", "expected_worktree_id=old&profile=work", "profile"},
 			{http.MethodGet, "/api/session-labels", "archived=true", "archived"},
 			{http.MethodGet, session + "/changes", "scope=session&base=main", "base"},
 			{http.MethodGet, session + "/changes/patches", "revision=r&path=a&reveal=true", "reveal"},
@@ -149,6 +231,7 @@ func TestAdmitMobile(t *testing.T) {
 			{http.MethodPost, session + "/prompt", "profile=work", "profile"},
 			{http.MethodPost, session + "/stop", "profile=work", "profile"},
 			{http.MethodPost, session + "/mark-seen", "all_profiles=true", "all_profiles"},
+			{http.MethodPost, "/api/sessions/mark-seen", "profile=work", "profile"},
 			{http.MethodPost, session + "/attachments", "profile=work", "profile"},
 			{http.MethodPost, "/api/notifications/attention/acknowledge", "receipt_profile=work", "receipt_profile"},
 		} {
@@ -294,6 +377,9 @@ func mobileGateBody(op MobileOperation) []byte {
 	members := make([]string, 0, len(op.Fields))
 	for _, field := range op.Fields {
 		value := `"value"`
+		if op.Route == "/api/credentials/approvers/challenges" && field == "kind" {
+			value = `"mobile"`
+		}
 		if nested := op.Nested[field]; len(nested) > 0 {
 			value = `{"` + strings.Join(nested, `":"value","`) + `":"value"}`
 		}
@@ -306,4 +392,39 @@ func mobileGateBody(op MobileOperation) []byte {
 		members = append(members, `"`+field+`":`+value)
 	}
 	return []byte("{" + strings.Join(members, ",") + "}")
+}
+
+func TestMobileCredentials(t *testing.T) {
+	t.Parallel()
+	t.Run("Should advertise credential approval with existing phone operations (IT-014)", func(t *testing.T) {
+		t.Parallel()
+		if !slices.Contains(controlCapabilities(), remoteproto.CapabilityMobileCredentials) {
+			t.Fatal("missing mobile capability")
+		}
+		for _, path := range []string{"/approve", "/clarifications/:request_id/answer"} {
+			if _, ok := MobileOperationFor("POST", "/api/workspaces/:workspace_id/sessions/:session_id"+path); !ok {
+				t.Error(path)
+			}
+		}
+	})
+	t.Run("Should admit only phone operations and phone proofs (IT-004)", func(t *testing.T) {
+		t.Parallel()
+		phone := Principal{Kind: remoteproto.DeviceKindMobile}
+		for _, op := range mobileCredentialOperations {
+			if err := AdmitMobile(phone, op.Method, op.Route, mobileGateQuery(op), mobileGateBody(op)); err != nil {
+				t.Error(op.Route, err)
+			}
+			if AdmitMobile(phone, op.Method, op.Route, url.Values{"profile": {"other"}}, nil) == nil ||
+				AdmitMobile(phone, op.Method, op.Route, nil, []byte(`{"extra":true}`)) == nil {
+				t.Error(op.Route)
+			}
+		}
+		for _, tc := range []struct{ method, path, body string }{
+			{"GET", "/uses", ""}, {"GET", "/source", ""}, {"GET", "/items", ""}, {"POST", "/requests/:id/cancel", ""}, {"POST", "/approvers/challenges", `{"kind":"desktop"}`}, {"POST", "/requests/:id/approve", `{"proof":{"webauthn":{}}}`}, {"POST", "/approvers/:id/confirm", `{"proof":{"webauthn":{}}}`}, {"POST", "/requests/:id/deny", `{"code":"x"}`},
+		} {
+			if AdmitMobile(phone, tc.method, "/api/credentials"+tc.path, nil, []byte(tc.body)) == nil {
+				t.Error(tc.path)
+			}
+		}
+	})
 }

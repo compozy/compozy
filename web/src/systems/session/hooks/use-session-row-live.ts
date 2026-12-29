@@ -15,10 +15,8 @@ export function useSessionRowLive<T extends SessionPayload>(
   session: T
 ): { runtime: SessionRuntimeLabel; shown: T } {
   const runtime = useSessionRowRuntimeLabel(session);
-  // The set keeps its identity until a session starts or stops waiting.
-  const waiting = useSelector(
-    sessionTerminalInputWaitingStore,
-    ({ context }) => context.sessionIds
+  const waiting = useSelector(sessionTerminalInputWaitingStore, ({ context }) =>
+    context.sessionIds.has(session.id)
   );
   return { runtime, shown: withTerminalInputWaiting(session, waiting) };
 }

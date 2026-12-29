@@ -196,7 +196,11 @@ export function createFixtureSessionsApi(latencyMs: number): SessionsApi {
       turn_running: true,
       activity: runningTurn(`turn_${send.messageId}`, Date.now()),
       available_commands: fixtureCommands,
-      runtime: { ...runtime, effective: runtime.selected ?? runtime.effective },
+      runtime: {
+        ...runtime,
+        status: "ready",
+        effective: runtime.selected ?? runtime.effective ?? runtime.last_known,
+      },
       provider: runtime.selected?.provider ?? provider,
     });
     const words = REPLY.split(" ");
@@ -263,10 +267,36 @@ export function createFixtureSessionsApi(latencyMs: number): SessionsApi {
     async get(ref) {
       return (await open(ref)).summary;
     },
-    async markSeen(ref) {
+    async subagents(ref) {
+      await open(ref);
+      return { subagents: [], next_cursor: null };
+    },
+    async markFamilySeen(ref) {
+      const root = await open(ref);
+      const family = [root.summary, ...(await this.descendants(ref))];
+      let marked = 0,
+        acknowledged = 0;
+      for (const row of family) {
+        if (!row.attention_dismissible && !row.attention_acknowledgeable) continue;
+        // react-doctor-disable-next-line react-doctor/async-await-in-loop -- Each write changes the shared fixture list. A fixed order keeps the stories stable.
+        await this.markSeen({ ...ref, sessionId: row.id }, { acknowledgeBlockers: true });
+        marked++;
+        if (row.attention_acknowledgeable) acknowledged++;
+      }
+      return { marked, acknowledged, skipped: 0, failures: [] };
+    },
+    async markSeen(ref, options) {
       const session = await open(ref);
       const { badge } = session.summary;
-      if (badge === "done" || badge === "failed") {
+      if (options?.acknowledgeBlockers && session.summary.attention_acknowledgeable) {
+        change(session, {
+          badge: "waiting",
+          attention_acknowledged: true,
+          attention_acknowledgeable: false,
+          attention_dismissible: false,
+          board_column: "waiting",
+        });
+      } else if (badge === "done" || badge === "failed" || session.summary.attention_dismissible) {
         change(session, { badge: "idle", board_column: "done", attention_dismissible: false });
       }
     },
@@ -408,6 +438,17 @@ export function createFixtureSessionsApi(latencyMs: number): SessionsApi {
           id: `ses_new_${created}`,
           agent_name: input.agentName,
           provider: agent?.provider ?? null,
+          runtime: {
+            status: "unbound",
+            selection_revision: 0,
+            last_known: agent?.provider
+              ? {
+                  provider: agent.provider,
+                  model: agent.model ?? undefined,
+                  reasoning_effort: agent.reasoningEffort ?? undefined,
+                }
+              : null,
+          },
           workspace_id: input.workspaceId,
           workspace_name: project?.name ?? null,
           workspace_path: null,

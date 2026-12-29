@@ -1,5 +1,5 @@
 import type { PermissionRequest } from "@compozy/client-core";
-import { isRemoteComputerId } from "@/lib/computer-scope";
+import { isRemoteComputerId, type ComputerId } from "@/lib/computer-scope";
 import { useCurrentComputerId } from "@/hooks/use-current-computer-id";
 import { useSelector, useStore } from "@xstate/store-react";
 import { useQueryClient } from "@tanstack/react-query";
@@ -16,6 +16,8 @@ interface UseSessionPermissionDecisionOptions {
   workspaceId: string;
   sessionId: string;
   permission: PermissionRequest;
+  /** Computer of the session. Absent: the computer of the window. */
+  computerId?: ComputerId;
   /** Runs once the daemon has accepted the decision, never before. */
   onResolved?: (decision: PermissionDecision) => void;
 }
@@ -24,9 +26,10 @@ export function useSessionPermissionDecision({
   workspaceId,
   sessionId,
   permission,
+  computerId: ownerComputerId,
   onResolved,
 }: UseSessionPermissionDecisionOptions) {
-  const computerId = useCurrentComputerId();
+  const computerId = useCurrentComputerId(ownerComputerId);
   const store = useStore(sessionPermissionDecisionLogic);
   const queryClient = useQueryClient();
   const state = useSelector(store, snapshot => snapshot.context);

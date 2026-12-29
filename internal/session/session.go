@@ -54,6 +54,7 @@ const (
 
 // Info is the external read model returned by session list/get operations.
 type Info struct {
+	StartedBy                store.SessionStartedBy        `json:"-"`
 	OwnedSubagentCount       int                           `json:"-"`
 	DeleteFamilyRevision     string                        `json:"-"`
 	SideSubagentSummary      store.SubagentSummary         `json:"-"`
@@ -110,6 +111,7 @@ type Info struct {
 	Lineage                  *store.SessionLineage
 	// Derivation is present only on continued or forked children.
 	Derivation             *store.SessionDerivation
+	FirstMessagePending    bool // unset on inventory rows
 	State                  State
 	Prompting              bool
 	PendingPermission      bool
@@ -132,13 +134,15 @@ type Info struct {
 	AttachedTo             string
 	AttachExpiresAt        *time.Time
 	TranscriptEpoch        int64
+	PendingCredentialCount int
 	PendingPermissionCount int
 	PendingClarifyCount    int
-	AttentionRevision      int64
-	LastSettledRevision    int64
-	LastSeenRevision       int64
-	LastSeenAt             *time.Time
-	AttentionChangedAt     *time.Time
+	store.BlockerState
+	AttentionRevision   int64
+	LastSettledRevision int64
+	LastSeenRevision    int64
+	LastSeenAt          *time.Time
+	AttentionChangedAt  *time.Time
 	// EndedEarlyTurnID names the settled turn that ended without delivering work, or marks a failed turn.
 	EndedEarlyTurnID    string
 	PendingInteractions []store.PendingInteraction
@@ -153,18 +157,21 @@ type Info struct {
 	LaterReturnedAt *time.Time
 	// FailureSeenAt marks a stopped session's failure the operator marked as seen.
 	FailureSeenAt *time.Time
-	CreatedAt     time.Time
-	UpdatedAt     time.Time
+
+	CreatedAt time.Time
+	UpdatedAt time.Time
 }
 
 // Session is the in-memory runtime representation of one active or stopping session.
 type Session struct {
+	creator            Creator
 	currentCheckpoint  *turnCheckpoint
 	consumedQueueIDs   []string // Immutable IDs delivered to the latest turn, even before its sent receipts commit.
 	creatorSteerTurnID string
 	creatorSteerInputs map[string]creatorSteerInput
 
 	checkInToolsStatus           string
+	triageCleanupPending         bool // Protected by mu.
 	interactionLifecycleMu       sync.Mutex
 	lifecycleNotifyMu            sync.Mutex // Orders creation and terminal callbacks across activation hooks.
 	hostedMCPRequiresReload      bool
@@ -286,26 +293,28 @@ type Session struct {
 	AttachedTo             string
 	AttachExpiresAt        *time.Time
 	TranscriptEpoch        int64
+	PendingCredentialCount int
 	PendingPermissionCount int
 	PendingClarifyCount    int
-	AttentionRevision      int64
-	LastSettledRevision    int64
-	LastSeenRevision       int64
-	LastSeenAt             *time.Time
-	AttentionChangedAt     *time.Time
-	EndedEarlyTurnID       string
-	FailureSeenAt          *time.Time
-	PendingInteractions    []store.PendingInteraction
-	CreatedAt              time.Time
-	UpdatedAt              time.Time
-	creationProfile        *store.SessionCreationProfile
-	creationOptions        *store.SessionCreationOptions
-	creationIdentity       *store.SessionCreationIdentity
-	providerRoute          compozyconfig.ResolvedAgent
-	acceptedRoute          *store.SessionAcceptedRoute
-	restartBoundary        *store.SessionRestartCheckpoint
-	earlyStopRetry         store.SessionEarlyStopRetry
-	earlyStopRetryDirty    bool
+	store.BlockerState
+	AttentionRevision   int64
+	LastSettledRevision int64
+	LastSeenRevision    int64
+	LastSeenAt          *time.Time
+	AttentionChangedAt  *time.Time
+	EndedEarlyTurnID    string
+	FailureSeenAt       *time.Time
+	PendingInteractions []store.PendingInteraction
+	CreatedAt           time.Time
+	UpdatedAt           time.Time
+	creationProfile     *store.SessionCreationProfile
+	creationOptions     *store.SessionCreationOptions
+	creationIdentity    *store.SessionCreationIdentity
+	providerRoute       compozyconfig.ResolvedAgent
+	acceptedRoute       *store.SessionAcceptedRoute
+	restartBoundary     *store.SessionRestartCheckpoint
+	earlyStopRetry      store.SessionEarlyStopRetry
+	earlyStopRetryDirty bool
 	// Promotion preserves the original derivation and imported context.
 	sidePromotion       *store.SessionSidePromotion
 	derivation          *store.SessionDerivation
@@ -325,13 +334,13 @@ type Session struct {
 	nativeToolsUnavailable bool
 
 	sessionDir                 string
-	metaPath                   string
-	dbPath                     string
+	metaPath, dbPath           string
 	recorder                   EventRecorder
 	contextHistory             *contextHistory // belongs to recorder
 	process                    *AgentProcess
 	worktreeForkReserved       bool
 	worktreeBindingReserved    bool
+	agentStart                 agentStart // Protected by mu.
 	worktreeBindingAdmissionMu sync.RWMutex
 	worktreeTransition         *store.SessionWorktreeTransition
 	promptSetupCount           int
@@ -449,16 +458,6 @@ func (s *Session) RequestPermission(
 		return acp.RequestPermissionResponse{}, errors.New("session: agent process is not available")
 	}
 	return process.RequestPermission(ctx, req)
-}
-
-func (s *Session) recorderHandle() EventRecorder {
-	if s == nil {
-		return nil
-	}
-
-	s.mu.RLock()
-	defer s.mu.RUnlock()
-	return s.recorder
 }
 
 func (s *Session) clearProcess(now time.Time) {

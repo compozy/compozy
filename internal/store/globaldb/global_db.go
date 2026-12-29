@@ -11,6 +11,8 @@ import (
 	"time"
 
 	"github.com/compozy/compozy/internal/store"
+	"github.com/compozy/compozy/internal/store/globaldb/sqlcgen"
+	"github.com/compozy/compozy/internal/store/sessionrows"
 	"github.com/compozy/compozy/internal/store/telemetrydb"
 	compozyworkspace "github.com/compozy/compozy/internal/workspace"
 	"github.com/compozy/compozy/internal/worktree"
@@ -30,9 +32,13 @@ func OpenGlobalDB(ctx context.Context, path string, options ...OpenOption) (*Glo
 	}
 
 	config := newOpenConfig(options)
+	config.rowTracker = &sessionrows.Tracker{}
 	db, err := openGlobalSQLite(ctx, path, config)
 	if err != nil {
 		return nil, err
+	}
+	if err := config.rowTracker.Bind(ctx, db); err != nil {
+		return nil, errors.Join(err, db.Close())
 	}
 	if err := enforcePrivateGlobalDBFiles(path); err != nil {
 		closeErr := db.Close()
@@ -192,13 +198,13 @@ func openGlobalSQLite(
 			return db, nil
 		}
 	}
-	return store.OpenSQLiteDatabaseWithPragmas(
+	return store.OpenObservedSQLiteDatabase(
 		ctx,
 		path,
 		[]string{sqliteWALAutocheckpointOffPragma},
 		func(ctx context.Context, db *sql.DB) error {
 			return initializeGlobalSQLiteSchema(ctx, db, path, homeDir, plan, upgradedViaCopy, config)
-		},
+		}, config.rowTracker,
 	)
 }
 
@@ -230,11 +236,11 @@ func openAtHeadGlobalSQLite(
 	if err := rejectSessionMetadataWithoutRuntime(ctx, path); err != nil {
 		return nil, false, fmt.Errorf("store: initialize sqlite database %q: %w", path, err)
 	}
-	db, err := store.OpenSQLiteDatabaseWithPragmas(
+	db, err := store.OpenObservedSQLiteDatabase(
 		ctx,
 		path,
 		[]string{sqliteWALAutocheckpointOffPragma},
-		nil,
+		nil, config.rowTracker,
 	)
 	if err != nil {
 		return nil, false, err
@@ -361,6 +367,12 @@ func initializeGlobalSQLiteSchema(
 	}
 	if err := applyGlobalMigrations(ctx, db, path, homeDir, config.migrationProgress); err != nil {
 		return err
+	}
+	// A fresh database has no agents from an earlier release.
+	if before.Version == 0 {
+		if err := recordAgentReachNotice(ctx, sqlcgen.New(db), false, time.Now().UTC()); err != nil {
+			return err
+		}
 	}
 	if before.Version < userScopeMigrationVersion ||
 		(upgradedViaCopy && plan.Version > 0 && plan.Version < userScopeMigrationVersion) {

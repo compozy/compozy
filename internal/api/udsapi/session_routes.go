@@ -10,6 +10,11 @@ func registerSessionCommandRoutes(routes gin.IRouter, handlers *Handlers) {
 	routes.POST("/:session_id/commands/:name/invoke", handlers.InvokeSessionCommand)
 }
 
+func registerSessionBatchRoutes(sessions gin.IRouter, handlers *Handlers) {
+	sessions.POST("/archive-stopped", handlers.ArchiveStoppedSessions)
+	sessions.POST("/mark-seen", handlers.MarkSessionsSeen)
+}
+
 func registerSessionRoutes(api gin.IRouter, handlers *Handlers) {
 	core.RegisterExtensionAssetRoutes(api, handlers.BaseHandlers)
 	api.POST("/workspaces/:workspace_id/checkpoints/recover", handlers.RecoverCheckoutRewind)
@@ -18,15 +23,10 @@ func registerSessionRoutes(api gin.IRouter, handlers *Handlers) {
 	api.GET("/mobile/runtime-options", handlers.GetMobileRuntimeOptions)
 	sessions := api.Group("/sessions")
 	{
-		sessions.GET("", handlers.ListSessions)
-		sessions.GET("/facets", handlers.ListSessionFacets)
-		sessions.GET("/catalog-stream", handlers.StreamSessionCatalog)
-		sessions.GET("/attention-summary", handlers.SessionAttentionSummary)
-		sessions.GET("/finished-summary", handlers.SummarizeFinishedSessions)
-		sessions.GET("/agent-choices", handlers.ListSessionAgentChoices)
+		core.RegisterSessionCatalogRoutes(sessions, handlers.BaseHandlers)
 		registerSessionHistoryCleanupRoutes(sessions, handlers)
 		registerSessionSearchRoutes(sessions, handlers)
-		sessions.POST("/archive-stopped", handlers.ArchiveStoppedSessions)
+		registerSessionBatchRoutes(sessions, handlers)
 		sessions.GET("/:session_id", handlers.GetSessionByID)
 		sessions.POST("/:session_id/pull-request/refresh", handlers.RefreshSessionPullRequest)
 		sessions.GET("/:session_id/owner", handlers.GetSessionOwner)
@@ -39,6 +39,7 @@ func registerSessionRoutes(api gin.IRouter, handlers *Handlers) {
 	core.RegisterSessionLabelRoutes(api, handlers.BaseHandlers)
 	workspaceSessions := api.Group("/workspaces/:workspace_id/sessions")
 	workspaceSessions.GET("", handlers.ListSessions)
+	workspaceSessions.GET("/rows", handlers.ListSessionRows)
 	core.RegisterSessionPanelRoutes(workspaceSessions, handlers.BaseHandlers)
 	core.RegisterSessionToolGrantRoutes(workspaceSessions, handlers.BaseHandlers)
 	registerSessionLinkRoutes(workspaceSessions, handlers)
@@ -120,6 +121,7 @@ func registerSessionReadRoutes(sessions gin.IRouter, handlers *Handlers) {
 	sessions.GET("/:session_id/transcript/search", handlers.SessionTranscriptSearch)
 	sessions.GET("/:session_id/transcript/outline", handlers.SessionTranscriptOutline)
 	sessions.GET("/:session_id/transcript/images/:digest", handlers.SessionTranscriptImage)
+	sessions.GET("/:session_id/transcript/tools/:tool_call_id", handlers.SessionTranscriptTool)
 	sessions.GET("/:session_id/trace", handlers.SessionTrace)
 }
 

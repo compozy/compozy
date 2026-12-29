@@ -2,12 +2,17 @@ package cloudclient
 
 import (
 	"context"
+	"crypto/ed25519"
+	"crypto/rand"
+	"encoding/json/v2"
 	"errors"
+	"io"
 	"net"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"os/exec"
+	"reflect"
 	"slices"
 	"strings"
 	"sync"
@@ -203,14 +208,26 @@ func TestCloudBackoff(t *testing.T) {
 	}
 }
 
-// Invariant: a limit on one group of endpoints leaves the other groups open. An unavailable cloud stops all groups.
+// Invariant: Cloud retries stay within their group, except for the shared outage wait across ordinary calls.
 func TestCloudBackoffGroups(t *testing.T) {
 	t.Parallel()
 	calls := []struct {
 		name string
 		send func(context.Context, *Client) error
 	}{
-		{"sign-in", func(ctx context.Context, c *Client) error { return c.CancelDeviceFlow(ctx, "grant") }},
+		{"sign-in start", func(ctx context.Context, c *Client) error {
+			_, err := c.StartDeviceFlow(ctx, remoteproto.DeviceFlowRequest{})
+			return err
+		}},
+		{"sign-in cancel", func(ctx context.Context, c *Client) error { return c.CancelDeviceFlow(ctx, "grant") }},
+		{"sign-in poll", func(ctx context.Context, c *Client) error {
+			_, err := c.PollDeviceFlow(ctx, "grant")
+			return err
+		}},
+		{"sign-in enroll", func(ctx context.Context, c *Client) error {
+			_, err := c.Enroll(ctx, "token", nil, remoteproto.DeviceEnrollRequest{})
+			return err
+		}},
 		{
 			"account",
 			func(ctx context.Context, c *Client) error { return c.RevokeDevice(ctx, Credentials{}, "dev_test") },
@@ -230,20 +247,32 @@ func TestCloudBackoffGroups(t *testing.T) {
 			return err
 		}},
 	}
-	everyCall := []string{"sign-in", "account", "computer", "control link", "hosted tunnel", "push"}
+	ordinaryCalls := []string{
+		"sign-in start",
+		"sign-in cancel",
+		"account",
+		"computer",
+		"control link",
+		"hosted tunnel",
+		"push",
+	}
+	continuationCalls := []string{"sign-in poll", "sign-in enroll"}
 	for _, tc := range []struct {
 		name, limited string
 		status        int
 		blocked       []string
 	}{
-		{"Should keep computers connected during a sign-in limit", "sign-in", http.StatusTooManyRequests,
-			[]string{"sign-in"}},
+		{"Should continue an issued grant during a grant creation limit", "sign-in start", http.StatusTooManyRequests,
+			[]string{"sign-in start", "sign-in cancel"}},
+		{"Should respect rate limiting within grant continuation", "sign-in poll", http.StatusTooManyRequests, continuationCalls},
+		{"Should respect service unavailability within grant continuation", "sign-in enroll", http.StatusServiceUnavailable,
+			continuationCalls},
 		{"Should limit the control link with the other computer calls", "computer", http.StatusTooManyRequests,
 			[]string{"computer", "control link"}},
 		{"Should limit only phone notifications", "push", http.StatusTooManyRequests, []string{"push"}},
 		{"Should stop only hosted tunnel calls when Cloudflare fails", "hosted tunnel", http.StatusServiceUnavailable,
 			[]string{"hosted tunnel"}},
-		{"Should stop every call while the cloud is unavailable", "account", http.StatusServiceUnavailable, everyCall},
+		{"Should continue an issued grant during an unrelated outage wait", "account", http.StatusServiceUnavailable, ordinaryCalls},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
@@ -256,7 +285,8 @@ func TestCloudBackoffGroups(t *testing.T) {
 			requests := 0
 			client.http.Transport = accountRoundTrip(func(*http.Request) (*http.Response, error) {
 				requests++
-				response := &http.Response{StatusCode: http.StatusNoContent, Header: http.Header{}, Body: http.NoBody}
+				response := &http.Response{StatusCode: http.StatusOK, Header: http.Header{},
+					Body: io.NopCloser(strings.NewReader("{}"))}
 				if limit {
 					response.StatusCode = tc.status
 					response.Header.Set("Retry-After", "3600")
@@ -280,10 +310,90 @@ func TestCloudBackoffGroups(t *testing.T) {
 					if RetryDelay(now, err) != time.Hour {
 						t.Errorf("%s call failed with %v, want the wait that the cloud asked for", call.name, err)
 					}
+				} else if slices.Contains(continuationCalls, call.name) && err != nil {
+					t.Errorf("%s reached the Cloud but failed: %v", call.name, err)
 				}
 			}
 			if !slices.Equal(blocked, tc.blocked) {
 				t.Fatalf("blocked calls = %v, want %v", blocked, tc.blocked)
+			}
+		})
+	}
+}
+
+// Only the emitter can check the recipients again after the relay rejects a signed event.
+func TestCloudPushRelay(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name, kind string
+		lifetime   time.Duration
+	}{
+		{"Should return an alert refusal", remoteproto.PushKindNeedsYou, remoteproto.PushDeliveryLifetime},
+		{"Should return a withdrawal refusal", remoteproto.PushKindResolved, remoteproto.PushDeliveryLifetime},
+		{"Should preserve a shorter deadline", remoteproto.PushKindNeedsYou, time.Minute},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			now := time.Date(2026, 12, 23, 12, 0, 0, 0, time.UTC)
+			client, err := newClient(true, WithClock(func() time.Time { return now }))
+			if err != nil {
+				t.Fatal(err)
+			}
+			public, key, err := ed25519.GenerateKey(rand.Reader)
+			if err != nil {
+				t.Fatal(err)
+			}
+			jwk, err := remoteproto.NewPublicJWK(public)
+			if err != nil {
+				t.Fatal(err)
+			}
+			event := remoteproto.PushRelayRequest{
+				EventID:     "event",
+				Kind:        tc.kind,
+				SessionID:   "session",
+				WorkspaceID: "workspace",
+				RequestID:   "crq_card",
+				GroupKey:    "group",
+				Seq:         now.UnixMilli(),
+				ExpiresAt:   now.Add(tc.lifetime),
+				Envelopes: []remoteproto.PushEnvelope{
+					{DeviceID: "phone"},
+				},
+				Silent: tc.kind == remoteproto.PushKindResolved,
+			}
+			if !event.Silent {
+				event.Envelopes[0].Fallback = remoteproto.PushFallbackNamed
+			}
+			calls := 0
+			client.http.Transport = accountRoundTrip(func(req *http.Request) (*http.Response, error) {
+				calls++
+				defer req.Body.Close()
+				body, err := io.ReadAll(req.Body)
+				if err != nil {
+					return nil, err
+				}
+				proof := req.Header.Get(remoteproto.ComputerProofHeader)
+				if _, err := remoteproto.VerifyComputerProof(
+					proof,
+					jwk,
+					req.Method,
+					req.URL.String(),
+					body,
+					now,
+				); err != nil {
+					t.Errorf("invalid proof on attempt %d", calls)
+				}
+				var got remoteproto.PushRelayRequest
+				if err := json.Unmarshal(body, &got); err != nil || !reflect.DeepEqual(got, event) {
+					t.Errorf("unexpected notification on attempt %d: %v", calls, err)
+				}
+				return &http.Response{StatusCode: http.StatusBadRequest,
+					Body: io.NopCloser(strings.NewReader(`{"code":"invalid_request"}`))}, nil
+			})
+			_, err = client.RelayPush(t.Context(), "cmp_test", key, event)
+			failure, ok := errors.AsType[*Failure](err)
+			if calls != 1 || !ok || failure.Status != http.StatusBadRequest || failure.Code != "invalid_request" {
+				t.Fatalf("relay: %d calls, %v", calls, err)
 			}
 		})
 	}

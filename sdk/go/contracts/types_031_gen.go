@@ -4,6 +4,67 @@ package contracts
 
 import "time"
 
+// Visibility identifies which surfaces may display a descriptor.
+type Visibility string
+
+type Weekday string
+
+// WindowManagerActor identifies the command initiator.
+type WindowManagerActor struct {
+	Kind string `json:"kind,omitempty"`
+	ID   string `json:"id,omitempty"`
+}
+
+// WindowManagerChanges identifies entities changed by one committed command.
+type WindowManagerChanges struct {
+	TabIDs     []string `json:"tab_ids,omitempty"`
+	TabSplit   []string `json:"tab_split,omitempty"`
+	TabUnsplit []string `json:"tab_unsplit,omitempty"`
+	DesktopIDs []string `json:"desktop_ids,omitempty"`
+	WindowIDs  []string `json:"window_ids,omitempty"`
+	NodeIDs    []string `json:"node_ids,omitempty"`
+	ClientIDs  []string `json:"client_ids,omitempty"`
+}
+
+// WindowManagerDesktopCreatedPayload observes one durable topology mutation.
+type WindowManagerDesktopCreatedPayload struct {
+	Event       HookEvent            `json:"event"`
+	Timestamp   time.Time            `json:"timestamp"`
+	ProfileID   string               `json:"profile_id,omitempty"`
+	WorkspaceID string               `json:"workspace_id"`
+	Revision    uint64               `json:"revision"`
+	CommandID   string               `json:"command_id"`
+	Changes     WindowManagerChanges `json:"changes"`
+	Actor       WindowManagerActor   `json:"actor"`
+	Origin      string               `json:"origin,omitempty"`
+}
+
+// WindowManagerDesktopDeletedPayload observes one durable topology mutation.
+type WindowManagerDesktopDeletedPayload struct {
+	Event       HookEvent            `json:"event"`
+	Timestamp   time.Time            `json:"timestamp"`
+	ProfileID   string               `json:"profile_id,omitempty"`
+	WorkspaceID string               `json:"workspace_id"`
+	Revision    uint64               `json:"revision"`
+	CommandID   string               `json:"command_id"`
+	Changes     WindowManagerChanges `json:"changes"`
+	Actor       WindowManagerActor   `json:"actor"`
+	Origin      string               `json:"origin,omitempty"`
+}
+
+// WindowManagerLayoutAppliedPayload observes one durable topology mutation.
+type WindowManagerLayoutAppliedPayload struct {
+	Event       HookEvent            `json:"event"`
+	Timestamp   time.Time            `json:"timestamp"`
+	ProfileID   string               `json:"profile_id,omitempty"`
+	WorkspaceID string               `json:"workspace_id"`
+	Revision    uint64               `json:"revision"`
+	CommandID   string               `json:"command_id"`
+	Changes     WindowManagerChanges `json:"changes"`
+	Actor       WindowManagerActor   `json:"actor"`
+	Origin      string               `json:"origin,omitempty"`
+}
+
 // WindowManagerObservationPatch is the no-op patch surface for durable observations.
 type WindowManagerObservationPatch struct{}
 
@@ -117,7 +178,8 @@ type WorktreeControlPatch struct {
 }
 
 type WorktreeLandedIn struct {
-	SessionID string `json:"session_id"`
+	SessionID  string `json:"session_id,omitempty"`
+	WorktreeID string `json:"worktree_id,omitempty"`
 }
 
 type WorktreeObservationPatch struct{}
@@ -161,37 +223,4 @@ type WorktreePreRemovePayload struct {
 	Discovered bool            `json:"discovered,omitempty"`
 	Denied     bool            `json:"denied,omitempty"`
 	DenyReason string          `json:"deny_reason,omitempty"`
-}
-
-type WorktreeRisk struct {
-	ChangedFiles    int  `json:"changed_files"`
-	Insertions      int  `json:"insertions"`
-	Deletions       int  `json:"deletions"`
-	UnpushedCommits int  `json:"unpushed_commits"`
-	ExistsOnRemote  bool `json:"exists_on_remote"`
-}
-
-type WorktreesGetParams struct {
-	WorkspaceID string `json:"workspace_id"`
-	WorktreeID  string `json:"worktree_id"`
-}
-
-type WorktreesGetResult struct {
-	ID             string `json:"id"`
-	Path           string `json:"path"`
-	Branch         string `json:"branch"`
-	BaseCommit     string `json:"base_commit"`
-	Ahead          int    `json:"ahead"`
-	ChangedFiles   int    `json:"changed_files"`
-	ExistsOnRemote bool   `json:"exists_on_remote"`
-}
-
-type WorktreesRemoveParams struct {
-	WorkspaceID string            `json:"workspace_id"`
-	WorktreeID  string            `json:"worktree_id"`
-	LandedIn    *WorktreeLandedIn `json:"landed_in,omitempty"`
-}
-
-type WorktreesRemoveResult struct {
-	Removed bool `json:"removed"`
 }

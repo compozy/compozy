@@ -1,4 +1,8 @@
-import type { AgentAppearance } from "@compozy/client-core/identity";
+import {
+  AGENT_CHARACTER_IDS,
+  type AgentAppearance,
+  type AgentCharacterId,
+} from "@compozy/client-core/identity";
 import type { Meta, StoryObj } from "@storybook/react-native";
 import { View } from "react-native";
 
@@ -16,6 +20,13 @@ const STATES: AgentFaceState[] = [
 ];
 
 const NAMES = ["analyst", "release-watch", "ledger", "frontend", "checker", "docs-writer"];
+
+const character = (id: AgentCharacterId, color?: string): AgentAppearance => ({
+  version: 1,
+  avatar: "character",
+  character: id,
+  color,
+});
 
 const icon = (name: string, color: string, background?: "none"): AgentAppearance => ({
   version: 1,
@@ -52,6 +63,48 @@ export const Sizes: Story = {
     <View className="flex-row items-end gap-4">
       {[19, 26, 34, 42, 52, 72].map(size => (
         <AgentFace key={size} agent={{ name: "release-watch" }} size={size} />
+      ))}
+    </View>
+  ),
+};
+
+/** Every character, at the size of a session and at the size of a small row. */
+export const Characters: Story = {
+  render: () => (
+    <View className="flex-row flex-wrap gap-3">
+      {[...AGENT_CHARACTER_IDS].map((id, index) => (
+        <View key={id} className="flex-row items-end gap-1">
+          <AgentFace agent={{ name: id, appearance: character(id) }} size={42} />
+          <AgentFace
+            agent={{ name: id, appearance: character(id) }}
+            size={18}
+            state={STATES[index % STATES.length]}
+          />
+        </View>
+      ))}
+    </View>
+  ),
+};
+
+export const CharacterStates: Story = {
+  render: () => (
+    <View className="gap-4">
+      {STATES.map(state => (
+        <View key={state} className="flex-row items-center gap-3">
+          <AgentFace
+            agent={{ name: "a", appearance: character("robots/bolt") }}
+            size={34}
+            state={state}
+            decorative
+          />
+          <AgentFace
+            agent={{ name: "a", appearance: character("people/chef", "#2aa8a8") }}
+            size={18}
+            state={state}
+            decorative
+          />
+          <Text variant="meta">{state}</Text>
+        </View>
       ))}
     </View>
   ),

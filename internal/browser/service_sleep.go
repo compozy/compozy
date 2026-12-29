@@ -121,7 +121,8 @@ func (m *Manager) sleepBlockedLocked(t *liveTab, now time.Time) bool {
 func (t *liveTab) mediaBusy() bool {
 	t.mu.Lock()
 	defer t.mu.Unlock()
-	return t.info.Audible || t.info.PendingDialog != nil || len(t.info.PendingFileChoosers) > 0 ||
+	return t.media.closeRequest != nil || t.info.Audible || t.info.PendingDialog != nil ||
+		len(t.info.PendingFileChoosers) > 0 ||
 		t.media.chooser != nil || t.media.transfers != nil || t.media.authRequest != "" || t.media.answering != nil
 }
 

@@ -211,6 +211,16 @@ func (p *MCPProvider) refreshCatalog(ctx context.Context) {
 func (p *MCPProvider) catalogDemand(ctx context.Context, sources []SourceRef) map[SourceRef][]Scope {
 	p.catalog.mu.Lock()
 	scopes := maps.Clone(p.catalog.scopes)
+	p.catalog.mu.Unlock()
+	return p.catalogDemandForScopes(ctx, sources, scopes)
+}
+
+func (p *MCPProvider) catalogDemandForScopes(
+	ctx context.Context,
+	sources []SourceRef,
+	scopes map[Scope]int,
+) map[SourceRef][]Scope {
+	p.catalog.mu.Lock()
 	authority := p.catalog.authority
 	prepare := p.catalog.demandContext
 	p.catalog.mu.Unlock()

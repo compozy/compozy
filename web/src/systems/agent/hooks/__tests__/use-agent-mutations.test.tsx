@@ -1,3 +1,5 @@
+import { getLocalePreference, setLocalePreference } from "@compozy/i18n";
+import { toast } from "@compozy/ui";
 import { onlineManager, QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, renderHook, waitFor } from "@testing-library/react";
 import { createElement, type ReactNode } from "react";
@@ -122,7 +124,9 @@ describe("use-agent-mutations", () => {
         delete: mockDeleteAgent,
         duplicate: mockDuplicateAgent,
       }[operation];
-      adapter.mockReturnValue(pending);
+      adapter.mockReturnValue(
+        operation === "delete" ? pending : pending.then(agent => ({ agent }))
+      );
       const { result, unmount } = renderHook(
         () => ({
           profile: useProfileReadScope().destination,
@@ -222,12 +226,49 @@ describe("use-agent-mutations", () => {
     );
   });
 
+  it("Should show the project approval warning in the current language after a successful save", async () => {
+    const previous = getLocalePreference();
+    const warning = vi.spyOn(toast, "warning").mockImplementation(() => "warning");
+    const client = new QueryClient();
+    const agent = makeAgent();
+    mockCreateAgent.mockResolvedValue({
+      agent,
+      warnings: ["Other warning", "Saved but waiting"],
+      warning_codes: ["", "project_agent_approval_failed"],
+    });
+    const { result, unmount } = renderHook(() => useCreateAgent(), {
+      wrapper: createWrapper(client),
+    });
+    try {
+      setLocalePreference("pt-BR");
+      await act(async () => {
+        const saved = await result.current.mutateAsync({
+          profile: "default",
+          params: {
+            scope: "workspace",
+            workspace: "ws_alpha",
+            agent: { name: agent.name, prompt: agent.prompt },
+          },
+        });
+        expect(saved).toEqual(agent);
+      });
+      expect(warning).toHaveBeenCalledExactlyOnceWith(
+        "O CompozyOS salvou o agente. Revise a aprovação do projeto em Configurações."
+      );
+    } finally {
+      unmount();
+      client.clear();
+      warning.mockRestore();
+      setLocalePreference(previous);
+    }
+  });
+
   it("Should cache created agents on create success", async () => {
     const queryClient = new QueryClient({
       defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
     });
     const created = makeAgent({ name: "new-agent" });
-    mockCreateAgent.mockResolvedValue(created);
+    mockCreateAgent.mockResolvedValue({ agent: created });
     const { result } = renderHook(() => useCreateAgent(), {
       wrapper: createWrapper(queryClient),
     });
@@ -249,7 +290,7 @@ describe("use-agent-mutations", () => {
       defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
     });
     const updated = makeAgent({ prompt: "Updated", definition_digest: "d2" });
-    mockUpdateAgent.mockResolvedValue(updated);
+    mockUpdateAgent.mockResolvedValue({ agent: updated });
     const invalidateSpy = vi.spyOn(queryClient, "invalidateQueries");
 
     const { result } = renderHook(() => useUpdateAgent(), {
@@ -314,7 +355,7 @@ describe("use-agent-mutations", () => {
     queryClient.setQueryData(activeViewKey, staleView);
     queryClient.setQueryData(otherWorkspaceKey, staleView);
     queryClient.setQueryData(globalNullKey, staleView);
-    mockUpdateAgent.mockResolvedValue(updated);
+    mockUpdateAgent.mockResolvedValue({ agent: updated });
 
     const { result } = renderHook(() => useUpdateAgent(), {
       wrapper: createWrapper(queryClient),
@@ -476,7 +517,7 @@ describe("use-agent-mutations", () => {
       name: "coder-copy",
       definition_digest: "d3",
     });
-    mockDuplicateAgent.mockResolvedValue(copy);
+    mockDuplicateAgent.mockResolvedValue({ agent: copy });
 
     const { result } = renderHook(() => useDuplicateAgent(), {
       wrapper: createWrapper(queryClient),

@@ -6,6 +6,7 @@ import (
 	"compress/gzip"
 	"context"
 	"crypto/sha256"
+	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -24,6 +25,9 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
+
+	"github.com/compozy/compozy/internal/credential"
+	"github.com/compozy/compozy/internal/credential/onepassword"
 
 	"github.com/compozy/compozy/internal/apptoken"
 	loggerpkg "github.com/compozy/compozy/internal/logger"
@@ -69,9 +73,14 @@ type sessionCommandCatalogManagerStub struct {
 }
 
 type sessionStopManagerStub struct {
+	treeTarget string
 	testutil.StubSessionManager
 	request func(context.Context, string, session.StopCause) error
 	await   func(context.Context, string) (session.StopOutcome, error)
+}
+
+func (s *sessionStopManagerStub) RequestStopDescendants(_ context.Context, workspace, id string) {
+	s.treeTarget = workspace + "/" + id
 }
 
 func (s *sessionStopManagerStub) RequestStop(ctx context.Context, id string, cause session.StopCause) error {
@@ -831,7 +840,7 @@ func TestBaseHandlersSessionEndpoints(t *testing.T) {
 			if id != "sess-a" || query.Limit != 2 || query.BeforeSequence != 9 {
 				t.Fatalf("TranscriptPage() call = %q %#v, want bounded backward page", id, query)
 			}
-			return transcript.Page{Entries: []transcript.Entry{{
+			return transcript.Page{Epoch: 1, Entries: []transcript.Entry{{
 				StartSequence: 1,
 				Sequence:      1,
 				Message: transcript.UIMessage{
@@ -1143,8 +1152,26 @@ func TestBaseHandlersSessionEndpoints(t *testing.T) {
 			status          int
 			wantState       session.State
 			requests, waits int
+			treeTarget      string
 			attention       string
 		}{
+			{
+				name:       "also stop descendants",
+				body:       `{"wait":false,"include_children":true}`,
+				state:      session.StateActive,
+				status:     http.StatusAccepted,
+				wantState:  session.StateStopping,
+				requests:   1,
+				treeTarget: "ws-workspace/sess-a",
+			},
+			{
+				name:       "stop descendants of a stopped parent",
+				body:       `{"wait":false,"include_children":true}`,
+				state:      session.StateStopped,
+				status:     http.StatusOK,
+				wantState:  session.StateStopped,
+				treeTarget: "ws-workspace/sess-a",
+			},
 			{name: "accept without waiting", body: `{"wait":false}`, state: session.StateActive,
 				status: http.StatusAccepted, wantState: session.StateStopping, requests: 1},
 			{name: "return verified escalation", body: `{"wait":true}`, state: session.StateActive,
@@ -1208,6 +1235,9 @@ func TestBaseHandlersSessionEndpoints(t *testing.T) {
 					"/workspaces/ws-workspace/sessions/sess-a/stop", []byte(tt.body))
 				if response.Code != tt.status {
 					t.Fatalf("status = %d, body=%s", response.Code, response.Body.String())
+				}
+				if got := fixture.Handlers.Sessions.(*sessionStopManagerStub).treeTarget; got != tt.treeTarget {
+					t.Fatalf("tree target=%q, want %q", got, tt.treeTarget)
 				}
 				if requests != tt.requests || waits != tt.waits {
 					t.Fatalf("stop calls = %d/%d", requests, waits)
@@ -1403,6 +1433,41 @@ func TestBaseHandlersSessionEndpoints(t *testing.T) {
 		}
 	})
 
+	t.Run("Should preview, acknowledge and report conflicts for each session in scope", func(t *testing.T) {
+		previous := fixture.Handlers.Sessions
+		batch := &batchSeenManager{StubSessionManager: *manager, now: now}
+		fixture.Handlers.Sessions = batch
+		defer func() { fixture.Handlers.Sessions = previous }()
+		for _, input := range []string{`{}`, `{"session_ids":[]}`, `{"root_session_id":"sess-a","all_workspaces":true}`, `{"session_ids":[" "]}`} {
+			response := performRequest(t, fixture.Engine, http.MethodPost, "/sessions/mark-seen", []byte(input))
+			if response.Code != http.StatusBadRequest {
+				t.Fatalf("scope %s: %d %s", input, response.Code, response.Body)
+			}
+		}
+		for _, dryRun := range []bool{true, false} {
+			body := fmt.Sprintf(`{"all_workspaces":true,"acknowledge_blockers":true,"dry_run":%t}`, dryRun)
+			response := performRequest(t, fixture.Engine, http.MethodPost, "/sessions/mark-seen", []byte(body))
+			var result contract.SessionMarkSeenBatchResponse
+			decodeJSON(t, response.Body.Bytes(), &result)
+			if response.Code != http.StatusOK || result.DryRun != dryRun || result.Matched != 3 || result.Marked != 1 ||
+				result.Acknowledged != 1 || result.Skipped != 1 || result.Unchanged != 1 || result.SkipCounts["attention_changed"] != 1 ||
+				len(
+					result.Failures,
+				) != 1 || result.Failures[0].SessionID != "changed" || (batch.writes == 0) != dryRun {
+				t.Fatalf("preview %t: %d %s writes %d", dryRun, response.Code, response.Body, batch.writes)
+			}
+		}
+		response := performRequest(
+			t,
+			fixture.Engine,
+			http.MethodPost,
+			"/workspaces/ws-workspace/sessions/sess-a/mark-seen",
+			[]byte(`{"acknowledge_blockers":true}`),
+		)
+		if response.Code != http.StatusOK || batch.writes != 2 {
+			t.Fatalf("single opt-in: %d %s writes %d", response.Code, response.Body, batch.writes)
+		}
+	})
 	t.Run("Should mark Needs you as seen and refuse a session waiting on an answer", func(t *testing.T) {
 		previous := fixture.Handlers.Sessions
 		later := &laterHandlerSessionManager{StubSessionManager: *manager, now: now}
@@ -1857,10 +1922,10 @@ func TestBaseHandlersSessionReadsOmitToolImagesForPhones(t *testing.T) {
 			return []store.TurnHistory{{TurnID: "turn-1", Events: events}}, nil
 		},
 		TranscriptPageFn: func(context.Context, string, transcript.PageQuery) (transcript.Page, error) {
-			return transcript.Page{Entries: entries, Generation: 4, MaxSequence: 6}, nil
+			return transcript.Page{Epoch: 2, Entries: entries, Generation: 4, MaxSequence: 6}, nil
 		},
 		TranscriptChangesFn: func(context.Context, string, transcript.ChangeQuery) (transcript.ChangePage, error) {
-			return transcript.ChangePage{Entries: entries, Generation: 4, MaxSequence: 6, NextAfter: 6}, nil
+			return transcript.ChangePage{Epoch: 2, Entries: entries, Generation: 4, MaxSequence: 6, NextAfter: 6}, nil
 		},
 	}
 	fixture := newHandlerFixture(t, manager, testutil.StubObserver{}, testutil.StubWorkspaceService{})
@@ -2483,6 +2548,40 @@ func TestSessionRuntimeSelectionHandlers(t *testing.T) {
 // TestSessionLifecycleProfileScope verifies owner access and wrong-profile mutation refusal.
 func TestSessionLifecycleProfileScope(t *testing.T) {
 	t.Parallel()
+	t.Run("Should scope phone batch marks to the profile of single session marks", func(t *testing.T) {
+		t.Parallel()
+		other := testutil.NewSessionInfo("foreign")
+		other.ProfileID = "profile-marketing"
+		other.WorkspaceID = "ws-workspace"
+		manager := &testutil.StubSessionManager{
+			StatusFn: func(context.Context, string) (*session.Info, error) { return other, nil },
+		}
+		fixture := newHandlerFixture(t, manager, testutil.StubObserver{}, testutil.StubWorkspaceService{})
+		fixture.Handlers.Profiles = sessionProfileServiceStub{}
+		batch := &batchSeenManager{StubSessionManager: *manager}
+		fixture.Handlers.Sessions = batch
+		phone := testutil.MobileRemoteRequestContext(t, remoteproto.ScopeSessions)
+		for _, tc := range []struct {
+			path, body string
+			want       int
+		}{
+			{"/workspaces/ws-workspace/sessions/foreign/mark-seen", `{"acknowledge_blockers":true}`, http.StatusNotFound},
+			{"/sessions/mark-seen", `{"root_session_id":"foreign","acknowledge_blockers":true}`, http.StatusNotFound},
+			{"/sessions/mark-seen", `{"all_workspaces":true,"acknowledge_blockers":true}`, http.StatusOK},
+		} {
+			req := httptest.NewRequestWithContext(phone, http.MethodPost, tc.path, strings.NewReader(tc.body))
+			req.Header.Set("Content-Type", "application/json")
+			response := httptest.NewRecorder()
+			fixture.Engine.ServeHTTP(response, req)
+			if response.Code != tc.want || strings.Contains(response.Body.String(), `"session_id":"foreign"`) {
+				t.Fatalf("phone %s: %d %s", tc.body, response.Code, response.Body)
+			}
+		}
+		if batch.writes != 1 {
+			t.Fatalf("writes %d, want one local session", batch.writes)
+		}
+	})
+
 	for _, action := range []string{"archive", "unarchive", "rename", "adopt", "detach", "mark-seen"} {
 		for _, selector := range []string{"", "?profile=default", "?profile=marketing", "?all_profiles=true"} {
 			t.Run("Should scope "+action+" with "+selector, func(t *testing.T) {
@@ -2824,6 +2923,11 @@ func TestSessionDetailFolder(t *testing.T) {
 func TestSessionDetailWorkingDirIT002(t *testing.T) {
 	t.Parallel()
 
+	missing := testutil.NewSessionInfo("sess-missing")
+	missing.ProfileID = store.DefaultProfileID
+	missing.WorkspaceID = "ws-wd"
+	missing.WorktreeID = "wt-gone"
+	missing.Type = session.SessionTypeUser
 	bound := testutil.NewSessionInfo("sess-wt")
 	bound.ProfileID = store.DefaultProfileID
 	bound.WorkspaceID = "ws-wd"
@@ -2834,7 +2938,7 @@ func TestSessionDetailWorkingDirIT002(t *testing.T) {
 	broken.Type = session.SessionTypeUser
 	manager := &testutil.StubSessionManager{
 		ListAllFn: func(context.Context) ([]*session.Info, error) {
-			return []*session.Info{bound, broken}, nil
+			return []*session.Info{bound, broken, missing}, nil
 		},
 		RenameFn: func(_ context.Context, _ string, sessionID string, name string) (*session.Info, error) {
 			if sessionID != bound.ID {
@@ -2848,11 +2952,15 @@ func TestSessionDetailWorkingDirIT002(t *testing.T) {
 			if id == bound.ID {
 				return "/wt/web", nil
 			}
+			if id == missing.ID {
+				return "", fmt.Errorf("resolve worktree: %w", worktree.ErrMissing)
+			}
 			return "", fmt.Errorf("session: resolve working-directory worktree for %q: %w", id, fs.ErrNotExist)
 		},
 	}
 	fixture := newHandlerFixture(t, manager, testutil.StubObserver{}, testutil.StubWorkspaceService{})
 
+	fixture.Handlers.Worktrees = missingDetailWorktrees{}
 	sessionFields := func(t *testing.T, response *httptest.ResponseRecorder) map[string]json.RawMessage {
 		t.Helper()
 		if response.Code != http.StatusOK {
@@ -2866,6 +2974,18 @@ func TestSessionDetailWorkingDirIT002(t *testing.T) {
 		}
 		return envelope.Session
 	}
+
+	t.Run("Should report the missing worktree by name without a working directory", func(t *testing.T) {
+		t.Parallel()
+		fields := sessionFields(
+			t,
+			performRequest(t, fixture.Engine, http.MethodGet, "/workspaces/ws-wd/sessions/sess-missing", nil),
+		)
+		if string(fields["worktree_missing"]) != "true" || string(fields["worktree_name"]) != `"topic"` ||
+			string(fields["worktree_id"]) != `"wt-gone"` || fields["working_dir"] != nil {
+			t.Fatalf("unexpected missing worktree detail: %s", fields)
+		}
+	})
 
 	for _, path := range []string{"/sessions/sess-wt", "/workspaces/ws-wd/sessions/sess-wt"} {
 		t.Run("Should return the resolved working_dir on GET "+path, func(t *testing.T) {
@@ -2881,6 +3001,9 @@ func TestSessionDetailWorkingDirIT002(t *testing.T) {
 		t.Run("Should omit working_dir and keep 200 when resolution fails on GET "+path, func(t *testing.T) {
 			t.Parallel()
 			fields := sessionFields(t, performRequest(t, fixture.Engine, http.MethodGet, path, nil))
+			if fields["worktree_missing"] != nil {
+				t.Fatal("an unrelated directory error must not report a missing worktree")
+			}
 			if raw, ok := fields["working_dir"]; ok {
 				t.Fatalf("working_dir = %s, want omitted", raw)
 			}
@@ -2924,8 +3047,25 @@ func TestSessionDetailWorkingDirIT002(t *testing.T) {
 	})
 }
 
-// Invariant: a phone gets no permission atoms or provider capabilities on a session read, and it gets
-// the command catalog only from the detail read. A list gives the same small rows to a reader that
+type missingDetailWorktrees struct{ core.WorktreeService }
+
+func (missingDetailWorktrees) Resolve(_ context.Context, workspaceID, id string) (*worktree.Worktree, error) {
+	if workspaceID != "ws-wd" || id != "wt-gone" {
+		return nil, worktree.ErrNotFound
+	}
+	return &worktree.Worktree{ID: id, ProfileID: store.DefaultProfileID, Name: "topic"}, nil
+}
+
+type mobileBindingSessions struct{ *testutil.StubSessionManager }
+
+func (m mobileBindingSessions) ChangeWorktreeBinding(
+	ctx context.Context, id, _ string, _ *string,
+) (*session.Info, error) {
+	return m.Status(ctx, id)
+}
+
+// Invariant: phone reads and unbind responses omit permission atoms and provider capabilities.
+// Detail and unbind keep the command catalog. A list gives the same small rows to a reader that
 // declines the capabilities. Every other caller keeps every field.
 func TestSessionReadsLeaveOutCatalogs(t *testing.T) {
 	t.Parallel()
@@ -2938,15 +3078,20 @@ func TestSessionReadsLeaveOutCatalogs(t *testing.T) {
 	info.ACPCaps = acp.Caps{SupportsLoadSession: true}
 	info.Lineage = &store.SessionLineage{
 		RootSessionID: "sess-root", ParentSessionID: "sess-root", SpawnDepth: 1,
-		PermissionPolicy: store.SessionPermissionPolicy{
+		PermissionPolicy: store.FreezePermissionPolicy(store.SessionPermissionPolicy{
 			Tools: []string{"read_file"}, Skills: []string{"review"},
 			MCPServers: []string{"docs"}, WorkspacePaths: []string{"/workspace"},
-		},
+		}),
 	}
 	manager := &testutil.StubSessionManager{
 		ListAllFn: func(context.Context) ([]*session.Info, error) { return []*session.Info{info}, nil },
 	}
 	fixture := newHandlerFixture(t, manager, testutil.StubObserver{}, testutil.StubWorkspaceService{})
+	fixture.Handlers.Sessions = mobileBindingSessions{defaultCoreSessionManager(manager)}
+	fixture.Engine.DELETE(
+		"/api/workspaces/:workspace_id/sessions/:session_id/worktree",
+		fixture.Handlers.UnbindSessionWorktree,
+	)
 	desktop := testutil.RemoteRequestContext(t, remoteproto.ScopeSessions)
 	phone := testutil.MobileRemoteRequestContext(t, remoteproto.ScopeSessions)
 
@@ -2968,22 +3113,23 @@ func TestSessionReadsLeaveOutCatalogs(t *testing.T) {
 	}
 
 	for _, tc := range []struct {
-		name, path    string
-		decode        func(*testing.T, []byte) contract.SessionPayload
-		phoneCommands int
+		name, method, path string
+		decode             func(*testing.T, []byte) contract.SessionPayload
+		phoneCommands      int
 	}{
-		{"Should slim the session list", "/sessions?all_workspaces=true", list, 0},
-		{"Should keep the commands on the detail read", "/workspaces/ws-phone/sessions/sess-phone", detail, 1},
+		{"Should slim the session list", http.MethodGet, "/sessions?all_workspaces=true", list, 0},
+		{"Should keep the commands on the detail read", http.MethodGet, "/workspaces/ws-phone/sessions/sess-phone", detail, 1},
+		{"Should slim the phone unbind response", http.MethodDelete, "/api/workspaces/ws-phone/sessions/sess-phone/worktree?expected_worktree_id=wt-old", detail, 1},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			read := func(ctx context.Context) (string, contract.SessionPayload) {
 				t.Helper()
 				reply := httptest.NewRecorder()
-				request := httptest.NewRequestWithContext(ctx, http.MethodGet, tc.path, http.NoBody)
+				request := httptest.NewRequestWithContext(ctx, tc.method, tc.path, http.NoBody)
 				fixture.Engine.ServeHTTP(reply, request)
 				if reply.Code != http.StatusOK {
-					t.Fatalf("GET %s = %d %s, want 200", tc.path, reply.Code, reply.Body)
+					t.Fatalf("%s %s = %d %s, want 200", tc.method, tc.path, reply.Code, reply.Body)
 				}
 				return reply.Body.String(), tc.decode(t, reply.Body.Bytes())
 			}
@@ -3010,6 +3156,36 @@ func TestSessionReadsLeaveOutCatalogs(t *testing.T) {
 			}
 		})
 	}
+
+	t.Run("Should keep negotiated runtime values when the client omits catalogs", func(t *testing.T) {
+		t.Parallel()
+		row := *info
+		row.Provider, row.RuntimeStatus, row.ReasoningEffort = "claude", session.RuntimeStatusReady, "low"
+		row.ACPCaps.ConfigOptions = []acp.SessionConfigOption{{
+			ID: "effort", Kind: acp.SessionConfigOptionKindSelect, CurrentValueID: "high",
+		}}
+		row.Lineage = store.CloneSessionLineage(info.Lineage)
+		row.Lineage.EffectiveMCPServers = []string{"effective"}
+		omit := false
+		catalog := newHandlerFixture(t, &testutil.StubSessionManager{
+			ListPageFn: func(_ context.Context, query session.ListQuery) (session.ListPage, error) {
+				omit = query.OmitPermissionPolicy
+				return session.ListPage{Sessions: []*session.Info{&row}, Total: 1, Limit: 1}, nil
+			},
+		}, testutil.StubObserver{}, testutil.StubWorkspaceService{})
+		reply := performRequest(
+			t, catalog.Engine, http.MethodGet, "/sessions?all_workspaces=true&include_capabilities=false", nil,
+		)
+		if reply.Code != http.StatusOK {
+			t.Fatalf("compact page status=%d body=%s", reply.Code, reply.Body)
+		}
+		got := list(t, reply.Body.Bytes())
+		if !omit || got.Runtime.Effective == nil || got.Runtime.Effective.ReasoningEffort != "high" ||
+			got.Runtime.ACPCaps != nil || got.Lineage == nil || len(got.Lineage.PermissionPolicy.MCPServers) != 0 ||
+			!slices.Equal(row.Lineage.EffectiveMCPServers, []string{"effective"}) {
+			t.Fatalf("compact row=%+v omit=%t", got, omit)
+		}
+	})
 
 	t.Run("Should slim the rows and the ancestors only when a reader declines the capabilities", func(t *testing.T) {
 		t.Parallel()
@@ -4366,7 +4542,7 @@ func TestBaseHandlersStreamingAndObserveEndpoints(t *testing.T) {
 				if id != "sess-a" || query.Limit <= 0 || query.BeforeSequence != 0 {
 					t.Fatalf("TranscriptPage() call = %q %#v, want bounded tail read", id, query)
 				}
-				return transcript.Page{
+				return transcript.Page{Epoch: 3,
 					Entries: []transcript.Entry{{
 						StartSequence: 7,
 						Sequence:      7,
@@ -4482,7 +4658,7 @@ func TestBaseHandlersStreamingAndObserveEndpoints(t *testing.T) {
 				if id != "sess-a" || query.AfterSequence != 3 || query.Limit <= 0 {
 					t.Fatalf("TranscriptChanges() call = %q %#v, want changes after 3", id, query)
 				}
-				return transcript.ChangePage{
+				return transcript.ChangePage{Epoch: 2,
 					Entries: []transcript.Entry{{
 						StartSequence: 2,
 						Sequence:      6,
@@ -5298,6 +5474,57 @@ func TestBaseHandlersCreateAgentEndpoint(t *testing.T) {
 		)
 		if resp.Code != http.StatusBadRequest || !strings.Contains(resp.Body.String(), "provider is required") {
 			t.Fatalf("update status = %d, body=%s; want unresolved runtime", resp.Code, resp.Body.String())
+		}
+	})
+
+	t.Run("Should save a new always-on look and accept an independent duplicate override", func(t *testing.T) {
+		t.Parallel()
+		fixture := newHandlerFixture(
+			t,
+			&testutil.StubSessionManager{},
+			testutil.StubObserver{},
+			testutil.StubWorkspaceService{},
+		)
+		resp := performRequest(t, fixture.Engine, http.MethodPost, "/agents", mustJSON(t, contract.CreateAgentRequest{
+			Scope: contract.AgentCreateScopeGlobal,
+			Agent: contract.CreateAgentPayload{Name: "scout", Provider: "codex", Kind: "always_on", Prompt: "Work."},
+		}))
+		if resp.Code != http.StatusCreated {
+			t.Fatalf("create status = %d, body = %s", resp.Code, resp.Body.String())
+		}
+		var created contract.AgentResponse
+		decodeJSON(t, resp.Body.Bytes(), &created)
+		source, err := compozyconfig.LoadAgentDef("scout", fixture.HomePaths)
+		if err != nil || source.Appearance["avatar"] != "character" || source.Appearance["body"] == nil ||
+			!compozyconfig.EqualAgentAppearance(source.Appearance, created.Agent.ResolvedAppearance) {
+			t.Fatalf(
+				"saved appearance = %#v, resolved = %#v, error = %v",
+				source.Appearance,
+				created.Agent.ResolvedAppearance,
+				err,
+			)
+		}
+		look := map[string]any{
+			"version": 1, "avatar": "character", "character": "robots/bolt",
+			"body": map[string]any{"id": "rides/saucer", "color": "#e0a458"},
+		}
+		resp = performRequest(
+			t,
+			fixture.Engine,
+			http.MethodPost,
+			"/agents/scout/duplicate",
+			mustJSON(t, contract.DuplicateAgentRequest{
+				Name: "second-scout", Overrides: &contract.DuplicateAgentOverrides{Appearance: look},
+			}),
+		)
+		if resp.Code != http.StatusCreated {
+			t.Fatalf("duplicate status = %d, body = %s", resp.Code, resp.Body.String())
+		}
+		var copied contract.AgentResponse
+		decodeJSON(t, resp.Body.Bytes(), &copied)
+		if !compozyconfig.EqualAgentAppearance(copied.Agent.Appearance, look) ||
+			!compozyconfig.EqualAgentAppearance(copied.Agent.ResolvedAppearance, look) {
+			t.Fatalf("duplicate look = %#v, want %#v", copied.Agent.ResolvedAppearance, look)
 		}
 	})
 
@@ -8330,6 +8557,53 @@ func TestDaemonStatusProjectsWorkspaceSkills(t *testing.T) {
 	})
 }
 
+type checkpointDoctorSessions struct {
+	testutil.StubSessionManager
+	attempts, failures int
+}
+
+func (m *checkpointDoctorSessions) CheckpointCaptureCounts() (int, int) {
+	return m.attempts, m.failures
+}
+
+func TestDoctorCheckpointCapture(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name               string
+		attempts, failures int
+		warn               bool
+	}{
+		{"Should ignore a short burst", 9, 9, false},
+		{"Should ignore a minority of failed attempts", 11, 5, false},
+		{"Should warn when half of ten attempts fail", 10, 5, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			source := &checkpointDoctorSessions{attempts: tc.attempts, failures: tc.failures}
+			fixture := newHandlerFixture(
+				t,
+				&source.StubSessionManager,
+				okStatusObserver(),
+				testutil.StubWorkspaceService{},
+			)
+			fixture.Handlers.Sessions = source
+			response := performRequest(t, fixture.Engine, http.MethodGet, "/doctor?only=runtime.checkpoints", nil)
+			var payload contract.DoctorPayload
+			decodeJSON(t, response.Body.Bytes(), &payload)
+			if response.Code != http.StatusOK || (len(payload.Items) != 0) != tc.warn {
+				t.Fatalf("checkpoint report = %d, %+v", response.Code, payload)
+			}
+			if tc.warn {
+				item := payload.Items[0]
+				if item.ID != "runtime.checkpoints" || item.Severity != contract.SeverityWarn ||
+					fmt.Sprint(item.Evidence["failures"]) != "5" || fmt.Sprint(item.Evidence["attempts"]) != "10" {
+					t.Fatalf("checkpoint warning = %+v", item)
+				}
+			}
+		})
+	}
+}
+
 type subprocessHealthSessionManager struct {
 	testutil.StubSessionManager
 	snapshots []session.SubprocessHealthSnapshot
@@ -8397,6 +8671,10 @@ func TestDaemonDrainProjectsStatusAndDoctor(t *testing.T) {
 			if response.Code != http.StatusOK ||
 				!reflect.DeepEqual(payload.Daemon.Readiness, controller.DaemonReadiness()) {
 				t.Fatalf("identity readiness=%+v", payload.Daemon.Readiness)
+			}
+			// IT-014. Both transports advertise the credential contract.
+			if !slices.Contains(payload.Capabilities, contract.CapabilityCredentials) {
+				t.Fatal("missing credentials capability")
 			}
 			if payload.Daemon.OS != runtime.GOOS {
 				t.Fatalf("identity daemon.os=%q, want %q", payload.Daemon.OS, runtime.GOOS)
@@ -9080,6 +9358,47 @@ func (s sessionProfileServiceStub) ListIdentities(ctx context.Context) ([]profil
 	return profiles, nil
 }
 
+type batchSeenManager struct {
+	laterHandlerSessionManager
+	writes int
+}
+
+func (s *batchSeenManager) AttentionTargets(
+	_ context.Context,
+	profile, workspace, root string,
+	ids []string,
+) ([]store.AttentionTarget, error) {
+	if profile == store.DefaultProfileID && root == "foreign" {
+		return nil, session.ErrSessionNotFound
+	}
+	if profile != store.DefaultProfileID || workspace != "" || root != "" || len(ids) != 0 {
+		return nil, errors.New("unexpected batch scope")
+	}
+	return []store.AttentionTarget{{ID: "sess-a"}, {ID: "changed"}, {ID: "idle"}}, nil
+}
+
+func (s *batchSeenManager) MarkAttentionSeenWithOptions(
+	ctx context.Context,
+	id string,
+	opts session.AttentionSeenOptions,
+) (*session.Info, error) {
+	if !opts.AcknowledgeBlockers || opts.Expected != nil && opts.Expected.ID != id {
+		return nil, errors.New("unexpected attention options")
+	}
+	if id == "changed" {
+		return nil, session.ErrAttentionChanged
+	}
+	if id == "sess-a" {
+		if !opts.DryRun {
+			s.writes++
+		}
+		if opts.Result != nil {
+			opts.Result.Marked, opts.Result.Acknowledged = true, true
+		}
+	}
+	return s.MarkAttentionSeen(ctx, id)
+}
+
 // laterHandlerSessionManager adds the Later operations to the shared session stub.
 type laterHandlerSessionManager struct {
 	testutil.StubSessionManager
@@ -9375,7 +9694,7 @@ func TestBaseHandlersWorkspaceAgentMCPApproval(t *testing.T) {
 	t.Parallel()
 	fixture, path := workspaceAgentMCPFixture(t)
 	calls := 0
-	fixture.Handlers.Settings = &agentMCPApprovalSettings{
+	settings := &agentMCPApprovalSettings{
 		stubSettingsService: &stubSettingsService{},
 		record: func(_ context.Context, write settingspkg.WorkspaceMCPWrite) (string, error) {
 			calls++
@@ -9392,6 +9711,7 @@ func TestBaseHandlersWorkspaceAgentMCPApproval(t *testing.T) {
 			return "saved but waiting for approval", nil
 		},
 	}
+	fixture.Handlers.Settings = &failedAgentConsent{settings}
 	payload := contract.CreateAgentPayload{
 		Name:       "worker",
 		Provider:   "codex",
@@ -9412,6 +9732,12 @@ func TestBaseHandlersWorkspaceAgentMCPApproval(t *testing.T) {
 		!strings.Contains(created.Body.String(), "saved but waiting for approval") ||
 		calls != 1 {
 		t.Fatalf("create=%d %s calls=%d", created.Code, created.Body.String(), calls)
+	}
+	var response contract.AgentResponse
+	decodeJSON(t, created.Body.Bytes(), &response)
+	if !slices.Equal(response.WarningCodes, []string{"", "project_agent_approval_failed"}) ||
+		len(response.Warnings) != 2 || response.Warnings[1] == "" {
+		t.Fatalf("agent warnings = %v, codes = %v", response.Warnings, response.WarningCodes)
 	}
 	agent, err := compozyconfig.LoadAgentDefFile(path)
 	if err != nil {
@@ -9469,6 +9795,16 @@ func workspaceAgentMCPFixture(t *testing.T) (handlerFixture, string) {
 	}
 	fixture := newHandlerFixture(t, &testutil.StubSessionManager{}, testutil.StubObserver{}, workspaces)
 	return fixture, path
+}
+
+type failedAgentConsent struct {
+	*agentMCPApprovalSettings
+}
+
+func (*failedAgentConsent) RecordProjectAgentWrite(
+	context.Context, string, string, *compozyconfig.AgentDef, compozyconfig.AgentDef,
+) error {
+	return errors.New("approval unavailable")
 }
 
 type agentMCPApprovalSettings struct {
@@ -9818,4 +10154,677 @@ func (s *sessionMCPSummaryHandlerStub) SessionMCPSummary(context.Context, string
 		return nil, s.summaryErr
 	}
 	return &s.summary, nil
+}
+
+func TestCredentialCallerBoundaries(t *testing.T) {
+	t.Parallel()
+	t.Run("Should limit pending choices without changing the signed request", func(t *testing.T) {
+		t.Parallel()
+		ctx := t.Context()
+		fixture := newHandlerFixture(
+			t,
+			&testutil.StubSessionManager{},
+			testutil.StubObserver{},
+			testutil.StubWorkspaceService{},
+		)
+		db, err := globaldb.OpenGlobalDB(ctx, filepath.Join(t.TempDir(), "compozy.db"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() {
+			if err := db.Close(context.WithoutCancel(ctx)); err != nil {
+				t.Error(err)
+			}
+		})
+		if err := db.InsertWorkspace(
+			ctx,
+			workspacepkg.Workspace{ID: "ws", Name: "project", RootDir: t.TempDir()},
+		); err != nil {
+			t.Fatal(err)
+		}
+		if err := db.RegisterSession(ctx, &store.SessionInfo{
+			ID: "s", ProfileID: store.DefaultProfileID, WorkspaceID: "ws", AgentName: "coder",
+			Provider: "claude", State: "active", RuntimeStatus: store.SessionRuntimeUnbound,
+		}); err != nil {
+			t.Fatal(err)
+		}
+		const id = "crq_offer"
+		subject := []byte(`{"type":"request","request_id":"crq_offer","asked_seconds":14400}`)
+		digest := remoteproto.CredentialDigest(subject)
+		original := []int64{3600, 14400}
+		if err := db.CredentialTransaction(ctx, time.Now, func(tx credential.Transaction, at time.Time) error {
+			return tx.Insert(credential.Request{
+				RequestID: id, SessionID: "s", WorkspaceID: "ws", ProfileID: store.DefaultProfileID,
+				Subject: subject, SubjectDigest: digest, UseDigest: "use", OfferedSeconds: original,
+				CreatedAt: at, ExpiresAt: at.Add(time.Hour),
+			})
+		}); err != nil {
+			t.Fatal(err)
+		}
+		var limit time.Duration
+		fixture.Handlers.Credentials = credential.New(credential.Options{
+			Store: db, Limits: func() (time.Duration, time.Duration) { return time.Hour, limit },
+		})
+		core.RegisterCredentialRoutes(fixture.Engine.Group("/api"), fixture.Handlers)
+		get := func(ctx context.Context, path string, result any) {
+			t.Helper()
+			reply := httptest.NewRecorder()
+			fixture.Engine.ServeHTTP(
+				reply,
+				httptest.NewRequestWithContext(ctx, http.MethodGet, "/api/credentials/requests"+path, nil),
+			)
+			if reply.Code != http.StatusOK {
+				t.Fatalf("GET requests%s returned %d", path, reply.Code)
+			}
+			if err := json.Unmarshal(reply.Body.Bytes(), result); err != nil {
+				t.Fatal(err)
+			}
+		}
+		assertOffer := func(r contract.CredentialRequest, want []int64) {
+			t.Helper()
+			if r.RequestID != id || r.Subject != base64.RawURLEncoding.EncodeToString(subject) {
+				t.Fatal("the request identity or subject changed")
+			}
+			if r.OfferedSeconds == nil || !reflect.DeepEqual(*r.OfferedSeconds, want) {
+				t.Fatalf("expected offered_seconds %v at limit %s", want, limit)
+			}
+		}
+		phone := testutil.MobileRemoteRequestContext(t, remoteproto.ScopeSessions)
+		for _, tc := range []struct {
+			limit time.Duration
+			want  []int64
+		}{
+			{4 * time.Hour, original},
+			{time.Hour, []int64{3600}},
+			{0, []int64{}},
+			{8 * time.Hour, original},
+		} {
+			limit = tc.limit
+			var detail contract.CredentialRequestResponse
+			get(ctx, "/"+id, &detail)
+			assertOffer(detail.Request, tc.want)
+			var list contract.CredentialRequestsResponse
+			get(phone, "", &list)
+			if len(list.Requests) != 1 {
+				t.Fatal("expected one pending request")
+			}
+			assertOffer(list.Requests[0], tc.want)
+		}
+		limit = 0
+		actor := credential.Actor{LocalOperator: true, DeviceID: credential.LocalDeviceID}
+		resolved, err := fixture.Handlers.Credentials.Deny(ctx, actor, id)
+		if err != nil || resolved.SubjectDigest != digest || !bytes.Equal(resolved.Subject, subject) {
+			t.Fatal("the stored subject or digest changed", err)
+		}
+		var detail contract.CredentialRequestResponse
+		get(ctx, "/"+id, &detail)
+		assertOffer(detail.Request, original)
+	})
+	t.Run(
+		"Should require a current caller and an approval proof on the credential routes (IT-004)",
+		func(t *testing.T) {
+			t.Parallel()
+			info := testutil.NewSessionInfo("session")
+			manager := &testutil.StubSessionManager{
+				StatusFn: func(context.Context, string) (*session.Info, error) { return info, nil },
+				ActivePromptRunFn: func(context.Context, string) (session.PromptRunIdentity, error) {
+					return session.PromptRunIdentity{
+						RunID:       "run",
+						Generation:  1,
+						SessionID:   info.ID,
+						ProfileID:   info.ProfileID,
+						WorkspaceID: info.WorkspaceID,
+					}, nil
+				},
+			}
+			fixture := newHandlerFixture(t, manager, testutil.StubObserver{}, testutil.StubWorkspaceService{})
+			db, err := globaldb.OpenGlobalDB(t.Context(), filepath.Join(t.TempDir(), "compozy.db"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			t.Cleanup(func() {
+				if err := db.Close(context.WithoutCancel(t.Context())); err != nil {
+					t.Error(err)
+				}
+			})
+			fixture.Handlers.Credentials = credential.New(
+				credential.Options{
+					Store:      db,
+					Authorized: func(context.Context, remoteproto.DeviceID) bool { return true },
+				},
+			)
+			core.RegisterCredentialRoutes(fixture.Engine.Group("/api"), fixture.Handlers)
+			sources := onepassword.NewManager(db, nil, nil)
+			t.Cleanup(sources.Close)
+			fixture.Handlers.CredentialSources = sources
+			core.RegisterCredentialSourceRoutes(fixture.Engine.Group("/api"), fixture.Handlers)
+			local := t.Context()
+			app := core.ContextWithAppToken(local, apptoken.Token{})
+			desktop := testutil.RemoteRequestContext(t, remoteproto.ScopeSessions)
+			unscoped := testutil.RemoteRequestContext(t, remoteproto.ScopeTerminal)
+			phone := testutil.MobileRemoteRequestContext(t, remoteproto.ScopeSessions)
+			call := func(ctx context.Context, agent bool, method, path string) int {
+				t.Helper()
+				req := httptest.NewRequestWithContext(ctx, method, "/api/credentials/"+path, strings.NewReader("{}"))
+				req.Header.Set("Content-Type", "application/json")
+				if agent {
+					req.Header.Set(agentidentity.HeaderSessionID, info.ID)
+					req.Header.Set(agentidentity.HeaderAgent, info.AgentName)
+				}
+				reply := httptest.NewRecorder()
+				fixture.Engine.ServeHTTP(reply, req)
+				return reply.Code
+			}
+			for _, tc := range []struct {
+				method, path string
+				session      bool
+			}{
+				{"GET", "requests", true}, {"GET", "requests/missing", true}, {"GET", "grants", true}, {"GET", "uses", false}, {"POST", "requests/id/approve", false}, {"POST", "requests/id/deny", false}, {"POST", "requests/id/cancel", true}, {"DELETE", "grants/id", false}, {"GET", "signing-context", false}, {"GET", "approvers", false}, {"POST", "approvers/challenges", false}, {"POST", "approvers", false}, {"POST", "approvers/id/confirm", false}, {"DELETE", "approvers/id", false},
+			} {
+				for _, ctx := range []context.Context{app, unscoped} {
+					if code := call(ctx, false, tc.method, tc.path); code != 403 {
+						t.Errorf("unauthorized %s = %d", tc.path, code)
+					}
+				}
+				if got := call(
+					local,
+					true,
+					tc.method,
+					tc.path,
+				); !tc.session && got != 403 ||
+					tc.session && got != 200 && got != 404 {
+					t.Errorf("agent %s = %d", tc.path, got)
+				}
+			}
+			assertCredentialSourceCallers(t, call, fixture.Engine)
+			for _, ctx := range []context.Context{local, desktop, phone} {
+				if got := call(ctx, false, "GET", "signing-context"); got != 200 {
+					t.Error("context", got)
+				}
+				if got := call(ctx, false, "POST", "requests/id/approve"); got != 403 {
+					t.Error("unsigned approval", got)
+				}
+				if got := call(ctx, false, "POST", "requests/id/cancel"); got != 400 {
+					t.Error("operator cancellation", got)
+				}
+			}
+			if got := call(local, true, "GET", "requests?session=other"); got != 404 {
+				t.Error("foreign session", got)
+			}
+		},
+	)
+	t.Run("Should preserve an explicit empty input and a zero delivery count (IT-014)", func(t *testing.T) {
+		t.Parallel()
+		var input contract.TerminalAnswerInputRequest
+		if err := json.Unmarshal(
+			[]byte(`{"input":""}`),
+			&input,
+		); err != nil || input.Input == nil || *input.Input != "" ||
+			input.Credential != nil {
+			t.Fatal("empty input", err)
+		}
+		for _, value := range []*int{new(0), nil} {
+			data, err := json.Marshal(
+				contract.TerminalInputAnswerResponse{DeliveredBytes: value, Delivered: value == nil},
+			)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if bytes.Contains(data, []byte(`"delivered_bytes":0`)) != (value != nil) {
+				t.Error("delivery count presence")
+			}
+		}
+	})
+}
+
+func assertCredentialSourceCallers(
+	t *testing.T,
+	call func(context.Context, bool, string, string) int,
+	router http.Handler,
+) {
+	t.Helper()
+	local := t.Context()
+	app := core.ContextWithAppToken(local, apptoken.Token{})
+	admin := testutil.RemoteRequestContext(t, remoteproto.ScopeAdmin)
+	desktop := testutil.RemoteRequestContext(t, remoteproto.ScopeSessions)
+	phone := testutil.MobileRemoteRequestContext(t, remoteproto.ScopeSessions)
+	for _, tc := range []struct {
+		method, path    string
+		operator, agent int
+	}{
+		{"GET", "source", 200, 403}, {"PUT", "source", 409, 403}, {"POST", "source/check", 409, 403},
+		{"DELETE", "source", 204, 403}, {"GET", "items", 409, 409}, {"GET", "items/fields?ref=op://v/i", 409, 409},
+	} {
+		for _, ctx := range []context.Context{app, desktop, phone} {
+			if got := call(ctx, false, tc.method, tc.path); got != 403 {
+				t.Errorf("unauthorized %s %s = %d", tc.method, tc.path, got)
+			}
+		}
+		for _, ctx := range []context.Context{local, admin} {
+			if got := call(ctx, false, tc.method, tc.path); got != tc.operator {
+				t.Errorf("operator %s %s = %d", tc.method, tc.path, got)
+			}
+		}
+		if got := call(local, true, tc.method, tc.path); got != tc.agent {
+			t.Errorf("agent %s %s = %d", tc.method, tc.path, got)
+		}
+	}
+	for _, path := range []string{"items?profile=foreign", "items?all_profiles=true", "items/fields?profile=foreign"} {
+		if got := call(local, true, "GET", path); got != 404 {
+			t.Error("foreign profile", got)
+		}
+	}
+	request := httptest.NewRequestWithContext(
+		admin,
+		"PUT",
+		"/api/credentials/source",
+		strings.NewReader(`{"reset_approvers":true}`),
+	)
+	response := httptest.NewRecorder()
+	router.ServeHTTP(response, request)
+	if response.Code != 403 {
+		t.Error("remote reset", response.Code)
+	}
+}
+
+type transcriptToolSessions struct {
+	testutil.StubSessionManager
+	db *sessiondb.SessionDB
+}
+
+func (s *transcriptToolSessions) TranscriptToolDetail(
+	ctx context.Context,
+	id, entryID, callID string,
+) (transcript.ToolDetail, bool, error) {
+	if id != "sess-tools" {
+		return transcript.ToolDetail{}, false, session.ErrSessionNotFound
+	}
+	detail, found, err := s.db.TranscriptToolDetail(ctx, entryID, callID)
+	detail.Epoch = 3
+	return detail, found, err
+}
+
+func newToolTranscript(t *testing.T, workspace string) (handlerFixture, *transcriptToolSessions) {
+	t.Helper()
+	db, err := sessiondb.OpenSessionDB(
+		t.Context(),
+		// Global sessions retain the workspace identity of their original events.db.
+		store.SessionDBOwner{SessionID: "sess-tools", WorkspaceID: cmp.Or(workspace, "ws-created")},
+		filepath.Join(t.TempDir(), "events.db"),
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		if err := db.Close(context.WithoutCancel(t.Context())); err != nil {
+			t.Error(err)
+		}
+	})
+	manager := &transcriptToolSessions{db: db}
+	manager.StatusFn = func(_ context.Context, id string) (*session.Info, error) {
+		info := testutil.NewSessionInfo(id)
+		info.State, info.TranscriptEpoch, info.WorkspaceID = session.StateStopped, 3, workspace
+		return info, nil
+	}
+	manager.TranscriptPageFn = func(ctx context.Context, _ string, query transcript.PageQuery) (transcript.Page, error) {
+		page, err := db.TranscriptPage(ctx, query)
+		page.Epoch = 3
+		return page, err
+	}
+	manager.TranscriptChangesFn = func(ctx context.Context, _ string, query transcript.ChangeQuery) (transcript.ChangePage, error) {
+		page, err := db.TranscriptChanges(ctx, query)
+		page.Epoch = 3
+		return page, err
+	}
+	fixture := newHandlerFixture(
+		t,
+		&manager.StubSessionManager,
+		testutil.StubObserver{},
+		testutil.StubWorkspaceService{},
+	)
+	fixture.Handlers.Sessions = manager
+	fixture.Handlers.Profiles = sessionProfileServiceStub{}
+	return fixture, manager
+}
+
+func (s *transcriptToolSessions) recordToolEvent(t *testing.T, turn, kind, fields string) {
+	t.Helper()
+	if err := s.db.Record(t.Context(), store.SessionEvent{
+		TurnID:    turn,
+		Type:      kind,
+		AgentName: "coder",
+		Content: fmt.Sprintf(
+			`{"schema":%q,"type":%q,"turn_id":%q,%s}`,
+			transcript.CanonicalSchema,
+			kind,
+			turn,
+			fields,
+		),
+	}); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func toolTranscriptPage(t *testing.T, fixture handlerFixture, path string) contract.SessionTranscriptResponse {
+	t.Helper()
+	response := performRequest(t, fixture.Engine, http.MethodGet, path, nil)
+	var page contract.SessionTranscriptResponse
+	if err := json.Unmarshal(
+		response.Body.Bytes(),
+		&page,
+	); err != nil || response.Code != http.StatusOK ||
+		len(page.Entries) == 0 {
+		t.Fatalf("GET %s = %d %s, %v", path, response.Code, response.Body, err)
+	}
+	return page
+}
+
+func TestSessionTranscriptToolDetails(t *testing.T) {
+	t.Parallel()
+	const root = "/workspaces/ws-workspace/sessions/sess-tools/"
+	for _, tc := range []struct{ name, path, message string }{
+		{"Should reject an unknown page mode", "transcript?tool_details=short", `invalid tool_details query: "short"; use inline or reference`},
+		{"Should reject an unknown stream mode", "stream?tool_details=short", `invalid tool_details query: "short"; use inline or reference`},
+		{"Should reject raw frames", "stream?frames=raw&tool_details=reference", "tool_details=reference is not supported for raw frames; use frames=transcript"},
+		{"Should reject inherited references", "transcript/inherited?tool_details=reference", "tool_details=reference is not supported for the inherited transcript"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			fixture := newHandlerFixture(
+				t,
+				testSessionManager("ws-workspace", "sess-tools"),
+				testutil.StubObserver{},
+				testutil.StubWorkspaceService{},
+			)
+			response := performRequest(t, fixture.Engine, http.MethodGet, root+tc.path, nil)
+			var payload contract.ErrorPayload
+			if err := json.Unmarshal(
+				response.Body.Bytes(),
+				&payload,
+			); err != nil || response.Code != http.StatusBadRequest || payload.Error != tc.message ||
+				payload.Code != "" {
+				t.Fatalf("GET %s = %d %s, %v", tc.path, response.Code, response.Body, err)
+			}
+		})
+	}
+	for _, mode := range []string{"inline", "reference"} {
+		t.Run("Should preserve closed cards in pages and stream frames with images "+mode, func(t *testing.T) {
+			t.Parallel()
+			fixture, manager := newToolTranscript(t, "ws-workspace")
+			manager.recordToolEvent(t, "turn", acp.EventTypeUserMessage, `"message_id":"prompt","text":"inspect"`)
+			const image = `{"type":"image","mimeType":"image/png","data":"c2NyZWVuc2hvdC1ieXRlcw=="}`
+			result := func(id string, size int) string {
+				return fmt.Sprintf(
+					`"tool_call_id":%q,"tool_result":{"stdout":%q,"raw_output":%s}`,
+					id,
+					strings.Repeat("o", size),
+					image,
+				)
+			}
+			for _, id := range []string{"small", "large", "running"} {
+				manager.recordToolEvent(t, "turn", acp.EventTypeToolCall, fmt.Sprintf(
+					`"tool_call_id":%q,"tool_name":"Read","tool_input":{"path":"a.png","image":%s},"raw":{"rawInput":{"path":"a.png"}}`,
+					id,
+					image,
+				))
+				if id == "small" {
+					manager.recordToolEvent(t, "turn", acp.EventTypeToolResult, result(id, 10))
+				}
+				if id == "large" {
+					manager.recordToolEvent(t, "turn", acp.EventTypeToolResult, result(id, 8192))
+				}
+			}
+			query := "tool_images=" + mode
+			full := toolTranscriptPage(t, fixture, root+"transcript?"+query)
+			reference := toolTranscriptPage(t, fixture, root+"transcript?tool_details=reference&"+query)
+			if len(full.Entries) != 2 || len(reference.Entries) != 2 {
+				t.Fatalf("full and reference counts = %d, %d", len(full.Entries), len(reference.Entries))
+			}
+			want := reference.Entries[1]
+			if len(want.Message.Parts) != 6 {
+				t.Fatalf("unexpected parts: %+v", want.Message.Parts)
+			}
+			for i, part := range want.Message.Parts {
+				inline := full.Entries[1].Message.Parts[i]
+				switch part.ToolCallID {
+				case "small", "running":
+					if part.Details != nil || !reflect.DeepEqual(part, inline) {
+						t.Fatalf("incomplete part: %+v", part)
+					}
+				case "large":
+					if part.Details == nil || len(part.Details.Images) != 1 || part.Details.Images[0].Bytes != 16 ||
+						len(part.Output)+len(part.RawInput)+len(part.Data) != 0 {
+						t.Fatalf("invalid card: %+v", part)
+					}
+				default:
+					if !bytes.Contains(inline.Data, []byte(`"raw"`)) || bytes.Contains(part.Data, []byte(`"raw"`)) {
+						t.Fatalf("event retained raw or control lacked raw: %s / %s", part.Data, inline.Data)
+					}
+				}
+			}
+			detailPath := root + "transcript/tools/large?entry_id=" + url.QueryEscape(want.Message.ID) + "&" + query
+			detail := performRequest(t, fixture.Engine, http.MethodGet, detailPath, nil)
+			var got transcript.ToolDetail
+			if err := json.Unmarshal(
+				detail.Body.Bytes(),
+				&got,
+			); err != nil || detail.Code != http.StatusOK || detail.Header().Get("Cache-Control") != "no-store" ||
+				got.EntryID != want.Message.ID || got.Epoch != reference.Epoch || got.Generation != reference.Generation ||
+				got.UpdatedSequence != want.Sequence ||
+				got.PartUpdatedSequence <= 0 || got.PartUpdatedSequence >= got.UpdatedSequence ||
+				want.Message.Parts[2].Details == nil ||
+				got.PartUpdatedSequence != want.Message.Parts[2].Details.UpdatedSequence ||
+				!reflect.DeepEqual(got.Part, full.Entries[1].Message.Parts[2]) {
+				t.Fatalf("detail = %d %s, %v", detail.Code, detail.Body, err)
+			}
+
+			path := root + "stream?tool_details=reference&" + query
+			snapshot := performRequest(t, fixture.Engine, http.MethodGet, path, nil)
+			var seed contract.TranscriptSnapshotPayload
+			for _, frame := range testutil.ParseSSE(t, snapshot.Body.String()) {
+				if frame.Event == contract.SessionStreamEventTranscriptSnapshot {
+					testutil.DecodeSSEData(t, frame, &seed)
+				}
+			}
+			if snapshot.Code != http.StatusOK || !reflect.DeepEqual(seed.Entries, reference.Entries) {
+				t.Fatalf("snapshot = %d %s", snapshot.Code, snapshot.Body)
+			}
+			changes := manager.TranscriptChangesFn
+			manager.TranscriptChangesFn = func(ctx context.Context, id string, q transcript.ChangeQuery) (transcript.ChangePage, error) {
+				page, err := changes(ctx, id, q)
+				if q.AfterSequence == 1 && err == nil {
+					manager.recordToolEvent(t, "turn", acp.EventTypeToolResult, result("running", 8192))
+					page.HasMore = true
+				}
+				return page, err
+			}
+			path += fmt.Sprintf("&after_sequence=1&epoch=3&generation=%d&parts_patch=true", reference.Generation)
+			delta := performRequest(t, fixture.Engine, http.MethodGet, path, nil)
+			var frames []transcript.Entry
+			for _, frame := range testutil.ParseSSE(t, delta.Body.String()) {
+				if frame.Event == contract.SessionStreamEventTranscriptDelta {
+					var body contract.TranscriptDeltaPayload
+					testutil.DecodeSSEData(t, frame, &body)
+					frames = append(frames, body.Entries...)
+				}
+			}
+			if delta.Code != http.StatusOK || len(frames) != 2 || !reflect.DeepEqual(frames[0], want) {
+				t.Fatalf("delta = %d %s", delta.Code, delta.Body)
+			}
+			patch := frames[1]
+			after := toolTranscriptPage(t, fixture, root+"transcript?tool_details=reference&"+query)
+			if patch.PartsPatch == nil || !slices.Equal(patch.PartsPatch.Indexes, []int{4}) ||
+				len(patch.Message.Parts) != 1 ||
+				patch.Message.Parts[0].Details == nil ||
+				patch.Message.Parts[0].Details.UpdatedSequence != patch.Sequence ||
+				!reflect.DeepEqual(want.Message.Parts[2], after.Entries[1].Message.Parts[2]) ||
+				!reflect.DeepEqual(patch.Message.Parts[0], after.Entries[1].Message.Parts[4]) {
+				t.Fatalf("patch = %+v", patch)
+			}
+		})
+	}
+	t.Run("Should keep a tool revision across text updates and replace it after a new result", func(t *testing.T) {
+		t.Parallel()
+		fixture, manager := newToolTranscript(t, "ws-workspace")
+		manager.recordToolEvent(
+			t,
+			"turn",
+			acp.EventTypeToolCall,
+			`"tool_call_id":"call","tool_name":"Bash","tool_input":{"command":"pwd"}`,
+		)
+		result := func(value string) {
+			t.Helper()
+			manager.recordToolEvent(t, "turn", acp.EventTypeToolResult,
+				`"tool_call_id":"call","tool_result":{"stdout":"`+strings.Repeat(value, 8192)+`"}`)
+		}
+		read := func() (*transcript.Entry, int64) {
+			t.Helper()
+			page := toolTranscriptPage(t, fixture, root+"transcript?tool_details=reference")
+			entry := page.Entries[0]
+			if len(page.Entries) != 1 || len(entry.Message.Parts) == 0 || entry.Message.Parts[0].Details == nil {
+				t.Fatalf("missing reference in page: %+v", page)
+			}
+			return &entry, page.Generation
+		}
+		result("a")
+		first, generation := read()
+		path := root + "transcript/tools/call?entry_id=" + url.QueryEscape(first.Message.ID)
+		checkDetail := func(entry *transcript.Entry, sequence int64, value string) {
+			t.Helper()
+			response := performRequest(t, fixture.Engine, http.MethodGet, path, nil)
+			var got transcript.ToolDetail
+			if err := json.Unmarshal(response.Body.Bytes(), &got); err != nil || response.Code != http.StatusOK ||
+				got.EntryID != first.Message.ID || got.UpdatedSequence != entry.Sequence ||
+				got.PartUpdatedSequence != sequence || entry.Message.Parts[0].Details.UpdatedSequence != sequence ||
+				!bytes.Contains(got.Part.Output, []byte(strings.Repeat(value, 8192))) {
+				t.Fatalf("invalid tool revision: %d %s, %v", response.Code, response.Body, err)
+			}
+		}
+		manager.recordToolEvent(t, "turn", acp.EventTypeAgentMessage, `"text":"Still working"`)
+		text, _ := read()
+		if text.Sequence <= first.Sequence || !reflect.DeepEqual(text.Message.Parts[0], first.Message.Parts[0]) {
+			t.Fatal("text changed the closed tool card or failed to advance the entry")
+		}
+		checkDetail(text, first.Sequence, "a")
+
+		// The content changes even though the size and all other card facts stay equal.
+		result("b")
+		updated, _ := read()
+		manager.recordToolEvent(t, "turn", acp.EventTypeAgentMessage, `"text":"Done"`)
+		latest, _ := read()
+		if updated.Sequence <= text.Sequence || latest.Sequence <= updated.Sequence {
+			t.Fatalf("entry revisions = %d, %d, %d", text.Sequence, updated.Sequence, latest.Sequence)
+		}
+		checkDetail(latest, updated.Sequence, "b")
+		// A slow viewer receives both text events and the new tool output in one patch.
+		changes, err := manager.db.TranscriptChanges(t.Context(), transcript.ChangeQuery{
+			Details:       transcript.DetailReference,
+			AfterSequence: first.Sequence,
+			PatchBase: &transcript.PatchBase{
+				Generation:    generation,
+				StartSequence: first.StartSequence,
+				Sequence:      first.Sequence,
+				PartCount:     len(first.Message.Parts),
+			},
+		})
+		if err != nil || len(changes.Entries) != 1 {
+			t.Fatalf("tool update: %+v, %v", changes, err)
+		}
+		patch := &changes.Entries[0]
+		if patch.PartsPatch == nil || len(patch.PartsPatch.Indexes) == 0 || patch.PartsPatch.Indexes[0] != 0 ||
+			len(patch.Message.Parts) == 0 || patch.Sequence != latest.Sequence ||
+			!reflect.DeepEqual(patch.Message.Parts[0], latest.Message.Parts[0]) {
+			t.Fatalf("tool patch differs from the latest page: %+v", patch)
+		}
+	})
+	for _, workspace := range []string{"ws-workspace", ""} {
+		t.Run("Should scope reused calls and rewinds to the entry in "+cmp.Or(workspace, "Global"), func(t *testing.T) {
+			t.Parallel()
+			fixture, manager := newToolTranscript(t, workspace)
+			base := root + "transcript"
+			if workspace == "" {
+				base = "/sessions/sess-tools/transcript"
+			}
+			for _, turn := range []string{"alpha", "beta"} {
+				manager.recordToolEvent(
+					t,
+					turn,
+					acp.EventTypeUserMessage,
+					`"message_id":"prompt-`+turn+`","text":"run"`,
+				)
+				manager.recordToolEvent(
+					t,
+					turn,
+					acp.EventTypeToolCall,
+					`"tool_call_id":"same","tool_name":"Bash","title":"Run `+turn+`","tool_input":{"command":"`+turn+`"}`,
+				)
+				manager.recordToolEvent(
+					t,
+					turn,
+					acp.EventTypeToolResult,
+					`"tool_call_id":"same","tool_error":true,"tool_result":{"error":"failed `+turn+`","stderr":"`+strings.Repeat(
+						turn,
+						1500,
+					)+`"}`,
+				)
+			}
+			page := toolTranscriptPage(t, fixture, base)
+			if len(page.Entries) != 4 {
+				t.Fatalf("page has %d entries", len(page.Entries))
+			}
+			call := base + "/tools/same"
+			for _, index := range []int{1, 3} {
+				entry := page.Entries[index]
+				response := performRequest(
+					t,
+					fixture.Engine,
+					http.MethodGet,
+					call+"?entry_id="+url.QueryEscape(entry.Message.ID),
+					nil,
+				)
+				var got transcript.ToolDetail
+				if err := json.Unmarshal(
+					response.Body.Bytes(),
+					&got,
+				); err != nil || response.Code != http.StatusOK ||
+					got.EntryID != entry.Message.ID ||
+					!reflect.DeepEqual(got.Part, entry.Message.Parts[0]) {
+					t.Fatalf("detail = %d %s, %v", response.Code, response.Body, err)
+				}
+			}
+			second := call + "?entry_id=" + url.QueryEscape(page.Entries[3].Message.ID)
+			refused := func(path string, status int, code string) {
+				t.Helper()
+				response := performRequest(t, fixture.Engine, http.MethodGet, path, nil)
+				var failure contract.ErrorPayload
+				if err := json.Unmarshal(
+					response.Body.Bytes(),
+					&failure,
+				); err != nil || response.Code != status || failure.Error == "" ||
+					failure.Code != code {
+					t.Fatalf("GET %s = %d %s, %v", path, response.Code, response.Body, err)
+				}
+			}
+			refused(call, http.StatusBadRequest, "entry_id_required")
+			refused(call+"?entry_id=absent", http.StatusNotFound, "tool_call_not_found")
+			refused(
+				base+"/tools/other?entry_id="+url.QueryEscape(page.Entries[3].Message.ID),
+				http.StatusNotFound,
+				"tool_call_not_found",
+			)
+			refused(second+"&profile=marketing", http.StatusNotFound, "")
+			if _, err := manager.db.RewindConversation(t.Context(), store.ConversationRewindRequest{
+				MessageID:           "prompt-beta",
+				IdempotencyKey:      "rewind",
+				RequestHash:         "rewind-hash",
+				ExpectedGeneration:  page.Generation,
+				ExpectedMaxSequence: page.MaxSequence,
+				TranscriptEpoch:     4,
+				BaselineJSON:        "[]",
+			}); err != nil {
+				t.Fatal(err)
+			}
+			refused(second, http.StatusNotFound, "tool_call_not_found")
+		})
+	}
 }

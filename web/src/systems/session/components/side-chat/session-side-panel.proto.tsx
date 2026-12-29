@@ -1,8 +1,11 @@
 import { Eyebrow, PageContent } from "@compozy/ui";
 
 import { definePrototype, type PrototypeProps } from "@protohq/cli";
+import type { ReactNode } from "react";
 
+import { SessionSentMessageFrame } from "@/components/assistant-ui/session-sent-message-frame";
 import { SessionThreadSkeleton } from "@/components/assistant-ui/session-thread-skeleton";
+import { UserMessageBubble } from "@/components/assistant-ui/user-message-bubble";
 
 import { sideChatPanelToggle } from "../../lib/session-side";
 import {
@@ -30,8 +33,8 @@ export const meta = definePrototype({
   roles: ["operator", "viewer"],
   states: [
     { id: "draft", label: "New side chat draft" },
-    { id: "opening", label: "Draft starting" },
-    { id: "failed", label: "Draft failed with Retry" },
+    { id: "opening", label: "Question sent, side chat opening" },
+    { id: "failed", label: "Open failed with Edit and Retry" },
     { id: "answering", label: "Answering" },
     { id: "permission", label: "Side permission pending" },
     { id: "rename", label: "Inline rename" },
@@ -67,7 +70,17 @@ const draftHeader = sideChatHeaderModelFixture({
   onDiscardDraft: ignore,
 });
 
-function draftBody(opening: { message: string; error: string | null } | null) {
+/** The sent message without the transcript's directives, which reach the daemon. */
+function SentQuestion({ text, notice }: { text: string; notice: ReactNode }) {
+  return (
+    <SessionSentMessageFrame>
+      <UserMessageBubble>{text}</UserMessageBubble>
+      {notice}
+    </SessionSentMessageFrame>
+  );
+}
+
+function draftBody(sent: { message: string; error: string | null } | null) {
   return {
     kind: "draft",
     hero: {
@@ -77,9 +90,14 @@ function draftBody(opening: { message: string; error: string | null } | null) {
       modelLabel: "Opus 5.5",
       quoted: false,
     },
-    opening,
+    question: sent
+      ? {
+          error: sent.error,
+          render: (notice: ReactNode) => <SentQuestion notice={notice} text={sent.message} />,
+        }
+      : null,
     onRetry: ignore,
-    retrying: false,
+    onEdit: ignore,
     readOnly: false,
     composer: null,
   } satisfies SessionSidePanelBodyState;

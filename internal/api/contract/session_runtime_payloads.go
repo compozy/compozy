@@ -85,6 +85,7 @@ type ReplyWatchPayload struct {
 type SessionInstanceSummary store.SessionInstanceSummary
 
 type SessionPayload struct {
+	StartedBy       *SessionStartedBy          `json:"started_by,omitempty"`
 	InstanceSummary *SessionInstanceSummary    `json:"instance_summary,omitempty"`
 	LabelRootID     string                     `json:"label_root_id,omitempty"`
 	LabelRevision   string                     `json:"label_revision,omitempty"`
@@ -143,6 +144,8 @@ type SessionPayload struct {
 	WorkspaceID                 string                               `json:"workspace_id,omitempty"`
 	WorkspacePath               string                               `json:"workspace_path,omitempty"`
 	WorktreeID                  string                               `json:"worktree_id,omitempty"`
+	WorktreeMissing             bool                                 `json:"worktree_missing,omitempty"`
+	WorktreeName                string                               `json:"worktree_name,omitempty"`
 	WorkingDir                  string                               `json:"working_dir,omitempty"`
 	Type                        session.Type                         `json:"type,omitempty"`
 	State                       session.State                        `json:"state"`
@@ -152,6 +155,7 @@ type SessionPayload struct {
 	AttachExpiresAt             *time.Time                           `json:"attach_expires_at,omitempty"`
 	TranscriptEpoch             int64                                `json:"transcript_epoch,omitzero"`
 	AttentionChangedAt          *time.Time                           `json:"attention_changed_at,omitempty"`
+	PendingCredentialCount      int                                  `json:"pending_credential_count,omitzero"`
 	PendingInteractions         []PendingInteractionPayload          `json:"pending_interactions"`
 	ArchivedAt                  *time.Time                           `json:"archived_at"`
 	// PinnedAt is when the operator pinned the session above the session list; omitted when unpinned.
@@ -166,9 +170,11 @@ type SessionPayload struct {
 	Attention  string           `json:"attention,omitempty"`
 	// AttentionDismissible reports a Needs you the operator can mark as seen; it is
 	// false while the session waits on an answer, a sign-in, or a stop.
-	AttentionDismissible bool  `json:"attention_dismissible,omitzero"`
-	Verified             *bool `json:"verified,omitzero"`
-	Escalated            *bool `json:"escalated,omitzero"`
+	AttentionDismissible     bool  `json:"attention_dismissible,omitzero"`
+	AttentionAcknowledgeable bool  `json:"attention_acknowledgeable,omitzero"`
+	AttentionAcknowledged    bool  `json:"attention_acknowledged,omitzero"`
+	Verified                 *bool `json:"verified,omitzero"`
+	Escalated                *bool `json:"escalated,omitzero"`
 	// StopDetail is the session-level stop context paired with StopReason.
 	StopDetail        string                       `json:"stop_detail,omitempty"`
 	Failure           *SessionFailurePayload       `json:"failure,omitzero"`

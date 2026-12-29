@@ -27,7 +27,8 @@ type Scenario =
   | "sign-in-sign-out"
   | "remote-link-signed-out"
   | "account-delete-pro"
-  | "session-move";
+  | "session-move"
+  | "agent-reach";
 
 const CONTROLLER_ONLY_SCENARIOS: ReadonlySet<Scenario> = new Set([
   "browser-purchase",
@@ -63,6 +64,10 @@ export interface RemoteComputersLab {
   session_id?: string;
   session_title?: string;
   workspace_id?: string;
+  /** The session of the first linked computer, when the scenario also has a local session. */
+  remote_session_id?: string;
+  remote_session_title?: string;
+  remote_workspace_id?: string;
   hostname?: string;
   project_file?: string;
   project_file_content?: string;

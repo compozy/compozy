@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	compozyconfig "github.com/compozy/compozy/internal/config"
+	"github.com/compozy/compozy/internal/fileutil"
 	"github.com/compozy/compozy/internal/store"
 )
 
@@ -99,30 +100,62 @@ func (m *Manager) updateActiveRuntimeSelection(
 	active.persistMu.Lock()
 	defer active.persistMu.Unlock()
 
+	if err := m.persistActiveRuntimeSelection(
+		active,
+		selection,
+		expectedRevision,
+		writeSessionMetaSnapshot,
+	); err != nil {
+		return nil, err
+	}
+	if err := m.projectSessionLifecycleState(ctx, active, false, nil, "", nil, false); err != nil {
+		return nil, err
+	}
+	return active.Info(), nil
+}
+
+func (m *Manager) persistActiveRuntimeSelection(
+	active *Session,
+	selection *RuntimeSelection,
+	expectedRevision int64,
+	write func(string, *store.SessionMeta) error,
+) error {
+	// Keep runtime failure updates and worktree reservations outside the save.
 	active.mu.Lock()
+	defer active.mu.Unlock()
+
 	if active.worktreeBindingReserved {
-		active.mu.Unlock()
-		return nil, ErrPromptInProgress
+		return ErrPromptInProgress
 	}
 	if active.RuntimeSelectionRevision != expectedRevision {
-		current := active.RuntimeSelectionRevision
-		active.mu.Unlock()
-		return nil, runtimeSelectionConflict(expectedRevision, current)
+		return runtimeSelectionConflict(expectedRevision, active.RuntimeSelectionRevision)
 	}
+
+	meta := active.metaLocked()
+	meta.SetRuntimeSelection(store.NewSessionRuntimeSelectionState(
+		storeSessionRuntimeSelection(selection), expectedRevision+1,
+	))
+	meta.UpdatedAt = m.now()
+	// A refused live apply belongs to the previous selection.
+	if active.runtimeFailureFromLiveApply {
+		meta.SetRuntimeFailure("")
+	}
+	err := write(active.metaPath, &meta)
+	if err != nil && !errors.Is(err, fileutil.ErrPublishedNotDurable) {
+		return err
+	}
+
 	active.SelectedRuntime = cloneRuntimeSelection(selection)
-	active.RuntimeSelectionRevision++
-	// A refused live apply described the superseded selection, not this one.
+	active.RuntimeSelectionRevision = expectedRevision + 1
 	if active.runtimeFailureFromLiveApply {
 		active.RuntimeFailure = ""
 		active.runtimeFailureFromLiveApply = false
 	}
-	active.UpdatedAt = m.now()
-	active.mu.Unlock()
-
-	if err := m.persistSessionLifecycleStateLocked(ctx, active, false); err != nil {
-		return nil, err
+	active.UpdatedAt = meta.UpdatedAt
+	if err == nil {
+		active.earlyStopRetryDirty = false
 	}
-	return active.Info(), nil
+	return err
 }
 
 // applyActiveRuntimeSelection persists the selection, then applies it to the live process

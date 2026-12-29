@@ -322,12 +322,33 @@ func TestOpenGlobalDBAppliesGlobalMigrationsAndEnablesWAL(t *testing.T) {
 			"worktree_forge_status_legacy",
 			"forge_pull_requests",
 			"worktree_exit_ops",
+			"credential_sources",
+			"credential_admission",
+			"credential_approval_keys",
+			"credential_requests",
+			"credential_grants",
+			"credential_uses",
 		)
+		assertIndexesPresent(t, globalDB.db, "credential_approval_keys", "idx_credential_keys_slot")
+		assertIndexesPresent(
+			t,
+			globalDB.db,
+			"credential_requests",
+			"idx_credential_requests_open",
+			"idx_credential_requests_due",
+			"idx_credential_requests_wake",
+			"idx_credential_requests_session",
+		)
+		assertIndexesPresent(t, globalDB.db, "credential_grants", "idx_credential_grants_active")
+		assertIndexesPresent(t, globalDB.db, "credential_uses", "idx_credential_uses_time")
 		assertTableHasColumns(t, globalDB.db, "sessions", []string{
 			"worktree_id",
 			"notify_creator",
 			"pending_permission_count",
 			"pending_clarify_count",
+			"pending_credential_count",
+			"blocker_revision",
+			"blocker_ack_revision",
 			"attention_revision",
 			"last_settled_revision",
 			"last_seen_revision",
@@ -1056,6 +1077,80 @@ func TestRepositoryCheckReady(t *testing.T) {
 }
 
 func TestGlobalDBRegisterUpdateAndListSessions(t *testing.T) {
+	t.Run("Should report pool saturation when the session read deadline expires", func(t *testing.T) {
+		t.Parallel()
+		db := openTestGlobalDB(t)
+		db.readDB.SetMaxOpenConns(1)
+		conn, err := db.readDB.Conn(t.Context())
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() {
+			if err := conn.Close(); err != nil {
+				t.Error(err)
+			}
+		})
+		const id = "private-session-id"
+		ctx, cancel := context.WithTimeout(t.Context(), 100*time.Millisecond)
+		defer cancel()
+		_, err = db.ListSessions(ctx, store.SessionListQuery{
+			ReadScope: store.ReadScope{AllProfiles: true}, ID: id, Limit: 1,
+		})
+		if !errors.Is(err, context.DeadlineExceeded) {
+			t.Fatalf("ListSessions() error = %v, want deadline exceeded", err)
+		}
+		message := err.Error()
+		for _, field := range []string{"pool_max=1", "pool_in_use_start=1", "budget=", "by_id=true"} {
+			if !strings.Contains(message, field) {
+				t.Errorf("ListSessions() error = %q, want %q", message, field)
+			}
+		}
+		if strings.Contains(message, id) {
+			t.Fatalf("ListSessions() error exposed the query ID: %q", message)
+		}
+	})
+
+	t.Run("Should retain a retired spec binding until the session leads a swarm", func(t *testing.T) {
+		t.Parallel()
+		ctx, db := t.Context(), openTestGlobalDB(t)
+		ws := registerWorkspaceForGlobalTests(t, db, "legacy-spec", t.TempDir())
+		info := sessionInfoForWorkspaceStateIndexTest("old-lead", ws, "stopped", time.Now().UTC())
+		info.Annotation = &store.SessionAnnotation{
+			Namespace: "spec-cycle",
+			Key:       "spec",
+			Kind:      "lead",
+			Name:      "conductor",
+		}
+		if err := db.RegisterSession(ctx, &info); err != nil {
+			t.Fatal(err)
+		}
+		rows, err := db.SessionAnnotationsByIDs(ctx, []string{info.ID})
+		if err != nil || rows[info.ID].Annotation != *info.Annotation {
+			t.Fatalf("old binding = %+v, %v", rows, err)
+		}
+		update := store.SessionAnnotationUpdate{
+			SessionID:   info.ID,
+			WorkspaceID: ws,
+			ProfileID:   store.DefaultProfileID,
+			Namespace:   "swarm",
+			Annotation:  &store.SessionAnnotation{Namespace: "swarm", Key: "sw_example", Kind: "lead", Name: "lead"},
+		}
+		if err := db.CompareAndSetSessionAnnotation(ctx, update); err != nil {
+			t.Fatal(err)
+		}
+		if err := db.CompareAndSetSessionAnnotation(ctx, update); !errors.Is(err, store.ErrSessionAnnotationConflict) {
+			t.Fatalf("second claim = %v", err)
+		}
+		info.ID = "old-builder"
+		info.Annotation.Kind = "builder"
+		if err := db.RegisterSession(ctx, &info); err != nil {
+			t.Fatal(err)
+		}
+		update.SessionID = info.ID
+		if err := db.CompareAndSetSessionAnnotation(ctx, update); !errors.Is(err, store.ErrSessionAnnotationConflict) {
+			t.Fatalf("claim builder binding = %v", err)
+		}
+	})
 	t.Run("Should atomically store and filter workspace-scoped annotations", func(t *testing.T) {
 		t.Parallel()
 		testSessionAnnotationStore(t)
@@ -2818,6 +2913,8 @@ func TestGlobalDBRegisterAndListSessionsUseWorkspaceID(t *testing.T) {
 				"transcript_epoch",
 				"pending_permission_count",
 				"pending_clarify_count",
+				"blocker_revision",
+				"blocker_ack_revision",
 				"attention_revision",
 				"last_settled_revision",
 				"last_seen_revision",
@@ -2860,6 +2957,14 @@ func TestGlobalDBRegisterAndListSessionsUseWorkspaceID(t *testing.T) {
 				"failure_seen_at",
 				"pinned_at",
 				"pin_position",
+				"pending_credential_count",
+				"started_by_kind",
+				"started_by_computer_id",
+				"started_by_name",
+				"started_by_session_id",
+				"started_by_workspace_id",
+				"started_by_profile_id",
+				"started_by_title",
 				"annotation_namespace",
 				"annotation_key",
 				"annotation_kind",

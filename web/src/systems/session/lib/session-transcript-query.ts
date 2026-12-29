@@ -1,7 +1,9 @@
 import {
   flattenTranscriptEntries,
   isAgentEventPayload,
+  toolCardDetails,
   transcriptStreamCursor,
+  type ToolEntryRevision,
 } from "@compozy/client-core";
 import type { InfiniteData } from "@tanstack/react-query";
 
@@ -9,7 +11,11 @@ import { isProviderErrorEvent, isProviderFailureMarker } from "./provider-error"
 import { isSpeechFailureEvent } from "./session-speech-failure";
 import { partTurnId } from "./timeline-message-parts";
 
-import type { SessionMessage, SessionTranscriptPage } from "../types";
+import type {
+  NormalizedSessionTranscriptEntry,
+  SessionMessage,
+  SessionTranscriptPage,
+} from "../types";
 
 export type SessionTranscriptData = InfiniteData<SessionTranscriptPage, unknown>;
 
@@ -82,6 +88,70 @@ function providerFailureParts(message: SessionMessage): readonly ProviderFailure
   return result;
 }
 
+/** Older reference pages only carried an entry sequence. Inline parts have no detail address. */
+export function toolPartSequence(part: unknown, entrySequence: number) {
+  if (!isRecord(part)) return undefined;
+  const details = toolCardDetails(part.details);
+  if (!details) return undefined;
+  return details.updated_sequence ?? entrySequence;
+}
+
+// An unrelated text patch replaces the message but keeps this source part. Reuse
+// its wrapper so the thread can also reuse the converted tool.
+type SessionPart = NonNullable<SessionMessage["parts"]>[number];
+const addressedParts = new WeakMap<
+  SessionPart,
+  SessionPart & { toolRevision: ToolEntryRevision }
+>();
+function addressToolPart(
+  part: SessionPart,
+  entryId: string,
+  sequence: number,
+  { epoch, generation }: SessionTranscriptPage
+) {
+  const cached = addressedParts.get(part);
+  if (
+    cached &&
+    cached.toolRevision.entryId === entryId &&
+    cached.toolRevision.sequence === sequence &&
+    cached.toolRevision.epoch === epoch &&
+    cached.toolRevision.generation === generation
+  )
+    return cached;
+  const toolRevision = { entryId, epoch, generation, sequence };
+  const next = Object.assign({}, part, { toolRevision });
+  addressedParts.set(part, next);
+  return next;
+}
+
+// Attach the part revision only to omitted tools. Unchanged entries keep their
+// identity when a stream frame replaces the tail or an older page arrives.
+const addressed = new WeakMap<
+  NormalizedSessionTranscriptEntry,
+  { epoch: number; generation: number; message: SessionMessage }
+>();
+function addressToolParts(
+  entry: NormalizedSessionTranscriptEntry,
+  head: SessionTranscriptPage | undefined
+): SessionMessage {
+  const { message } = entry;
+  if (!head || !message.parts) return message;
+  const { epoch, generation } = head;
+  const previous = addressed.get(entry);
+  if (previous?.epoch === epoch && previous.generation === generation) return previous.message;
+  let parts: typeof message.parts | undefined;
+  for (const [index, part] of message.parts.entries()) {
+    if (!("details" in part)) continue;
+    const sequence = toolPartSequence(part, entry.sequence);
+    if (sequence === undefined) continue;
+    parts ??= message.parts.slice();
+    parts[index] = addressToolPart(part, message.id, sequence, head);
+  }
+  const next = parts ? { ...message, parts } : message;
+  addressed.set(entry, { epoch, generation, message: next });
+  return next;
+}
+
 /**
  * Collect failure turn IDs while extracting messages so ordinary updates
  * need only one pass. The daemon emits both a raw `error` event and a
@@ -99,9 +169,17 @@ export function projectTranscriptMessages(data: SessionTranscriptData | undefine
   let markerTurnIDs: Set<string> | undefined;
   let diagnosticTurnIDs: Set<string> | undefined;
   const failedTurnIDs = new Set<string>();
-  for (const { message } of entries) {
+  const head = data?.pages[0];
+  for (const entry of entries) {
+    // Most history is one text part. Skip both caches when it needs no projection.
+    const parts = entry.message.parts;
+    const single = parts?.length === 1 ? parts[0] : undefined;
+    if (single && single.type !== "data-compozy-event") {
+      messages.push("details" in single ? addressToolParts(entry, head) : entry.message);
+      continue;
+    }
+    const message = addressToolParts(entry, head);
     messages.push(message);
-    if (message.parts?.length === 1 && message.parts[0]?.type !== "data-compozy-event") continue;
     for (const failure of providerFailureParts(message)) {
       if (failure.kind === "marker") (markerTurnIDs ??= new Set()).add(failure.turnID);
       else if (failure.kind === "diagnostic") (diagnosticTurnIDs ??= new Set()).add(failure.turnID);

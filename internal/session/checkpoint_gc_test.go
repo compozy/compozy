@@ -1,9 +1,11 @@
 package session
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
 	"os"
 	"path/filepath"
 	"strings"
@@ -226,6 +228,41 @@ func TestCheckpointCaptureBoundaries(t *testing.T) {
 			}
 		})
 	}
+	t.Run("Should store only a blob ID for a large exclusion list and load it on preview", func(t *testing.T) {
+		t.Parallel()
+		h, s, root := newCheckpointHarness(t)
+		stopCheckpointHarness(t, h, s.ID)
+		cfg := config.DefaultSessionCheckpointsConfig()
+		cfg.MaxUntrackedFileBytes = 64 << 10
+		if err := h.manager.SetSessionCheckpoints(cfg); err != nil {
+			t.Fatal(err)
+		}
+		payload := strings.Repeat("x", int(cfg.MaxUntrackedFileBytes)+1)
+		var name string
+		for i := range 100 {
+			name = fmt.Sprintf("%03d-%s", i, strings.Repeat("x", 80))
+			checkpointWrite(t, root, name, payload)
+		}
+		checkpointPrompts(t, h, s.ID, "large exclusion list")
+		point := checkpointPage(t, h.manager, s.ID, 1).Checkpoints[0]
+		row, err := h.manager.checkpoint(t.Context(), s.ID, point.MessageID)
+		if err != nil || row.FileState != "ready" || len(row.SkippedPathsJSON) > 80 ||
+			!strings.HasPrefix(row.SkippedPathsJSON, `{"blob":"`) {
+			t.Fatalf(
+				"checkpoint state = %s, exclusions = %d bytes, error = %v",
+				row.FileState,
+				len(row.SkippedPathsJSON),
+				err,
+			)
+		}
+		checkpointWrite(t, root, name, "now small")
+		preview := checkpointPreviewFor(t, h.manager, s.ID, point.MessageID)
+		if preview.FileRestoreEligible || preview.RestorePlanDigest != "" ||
+			preview.FileRestoreIneligibleReason != "skipped_path_conflict" {
+			t.Fatalf("preview lost protected path: %+v", preview)
+		}
+	})
+
 	t.Run("Should keep conversation rewind when capture cannot preserve global excludes", func(t *testing.T) {
 		t.Parallel()
 		h, s, root := newCheckpointHarness(t)
@@ -255,6 +292,117 @@ func TestCheckpointCaptureBoundaries(t *testing.T) {
 		requireCheckpointFile(t, root, "notes.private", "existing")
 	})
 
+	t.Run("Should report durations and a safe error class on degraded captures", func(t *testing.T) {
+		t.Parallel()
+		now := time.Unix(100000, 0)
+		var output bytes.Buffer
+		m := &Manager{
+			now: func() time.Time { return now }, checkpoints: &checkpointServices{},
+			logger: slog.New(slog.NewJSONHandler(&output, nil)),
+		}
+		c := &turnCheckpoint{session: &Session{}, stats: sessioncheckpoint.CaptureStats{Lock: 250 * time.Millisecond}}
+		err := &os.PathError{Op: "read", Path: "private-checkout", Err: context.DeadlineExceeded}
+		m.logCapture(t.Context(), c, store.SessionCheckpoint{}, "baseline", time.Now(), checkpointCaptureTimeout, err)
+		log := output.String()
+		for _, want := range []string{`"outcome":"timeout"`, `"error":"context deadline exceeded"`, `"error_type":"deadline_exceeded"`, `"lock_ms":250`, `"finalize_ms":0`} {
+			if !strings.Contains(log, want) || strings.Contains(log, "private-checkout") {
+				t.Fatalf("degraded capture log = %s", log)
+			}
+		}
+
+		for _, reason := range []string{"projection_unavailable", "storage_failed"} {
+			output.Reset()
+			m.logCapture(
+				t.Context(),
+				c,
+				store.SessionCheckpoint{},
+				"baseline",
+				time.Now(),
+				reason,
+				errors.New("database is locked"),
+			)
+			if !strings.Contains(output.String(), `"error":"database is locked"`) {
+				t.Fatalf("%s lost the cause: %s", reason, output.String())
+			}
+		}
+	})
+
+	t.Run("Should age failures out of a bounded sample and ignore ineligible turns", func(t *testing.T) {
+		t.Parallel()
+		now := time.Unix(100000, 0)
+		m := &Manager{now: func() time.Time { return now }}
+		WithSessionCheckpoints(CheckpointDependencies{})(m)
+		for range 21 {
+			m.checkpoints.recordCapture("slow", now, checkpointCaptureTimeout, false)
+		}
+		for range 10 {
+			m.checkpoints.recordCapture("fast", now, "", false)
+			m.checkpoints.recordCapture("slow", now, "shared_workspace", false)
+		}
+		if attempts, failures := m.CheckpointCaptureCounts(); attempts != 20 || failures != 10 {
+			t.Fatalf("capture counts = %d attempts, %d failures", attempts, failures)
+		}
+		now = now.Add(15 * time.Minute)
+		if attempts, failures := m.CheckpointCaptureCounts(); attempts != 0 || failures != 0 {
+			t.Fatalf("expired capture counts = %d attempts, %d failures", attempts, failures)
+		}
+	})
+
+	t.Run("Should count queue timeouts without penalizing the checkout", func(t *testing.T) {
+		t.Parallel()
+		now := time.Unix(100000, 0)
+		m := &Manager{now: func() time.Time { return now }, logger: slog.Default()}
+		WithSessionCheckpoints(CheckpointDependencies{})(m)
+		const full = 5 * time.Second
+		c := &turnCheckpoint{
+			root: "queued", session: &Session{},
+			stats: sessioncheckpoint.CaptureStats{Lock: full, Queue: full, QueueExpired: true},
+		}
+		m.logCapture(t.Context(), c, store.SessionCheckpoint{}, "baseline", time.Now(),
+			checkpointCaptureTimeout, context.DeadlineExceeded)
+		if budget := m.checkpoints.baselineBudget(c.root, now, full); budget != full {
+			t.Fatalf("budget after queue timeout = %v", budget)
+		}
+		if attempts, failures := m.CheckpointCaptureCounts(); attempts != 1 || failures != 1 {
+			t.Fatalf("capture counts = %d attempts, %d failures", attempts, failures)
+		}
+	})
+
+	t.Run(
+		"Should keep the full baseline budget after admission leaves too little time for the snapshot",
+		func(t *testing.T) {
+			t.Parallel()
+			now := time.Unix(100000, 0)
+			m := &Manager{now: func() time.Time { return now }, logger: slog.Default()}
+			WithSessionCheckpoints(CheckpointDependencies{})(m)
+			const full = 5 * time.Second
+			const queued = 4700 * time.Millisecond
+			c := &turnCheckpoint{
+				root: "admitted", session: &Session{},
+				stats: sessioncheckpoint.CaptureStats{Lock: queued, Queue: queued, Discovery: full - queued},
+			}
+			m.logCapture(t.Context(), c, store.SessionCheckpoint{}, "baseline", time.Now().Add(-full),
+				checkpointCaptureTimeout, context.DeadlineExceeded)
+			if budget := m.checkpoints.baselineBudget(c.root, now.Add(time.Second), full); budget != full {
+				t.Fatalf("next baseline got %v after a queued snapshot timeout, want %v", budget, full)
+			}
+			if attempts, failures := m.CheckpointCaptureCounts(); attempts != 1 || failures != 1 {
+				t.Fatalf("capture counts = %d attempts, %d failures", attempts, failures)
+			}
+			c.stats = sessioncheckpoint.CaptureStats{Discovery: full}
+			m.logCapture(t.Context(), c, store.SessionCheckpoint{}, "baseline", time.Now().Add(-full),
+				checkpointCaptureTimeout, context.DeadlineExceeded)
+			if budget := m.checkpoints.baselineBudget(c.root, now, full); budget != checkpointProbeBudget {
+				t.Fatalf("uncontended snapshot timeout left budget at %v", budget)
+			}
+			c.stats = sessioncheckpoint.CaptureStats{Lock: time.Millisecond, Queue: time.Millisecond}
+			m.logCapture(t.Context(), c, store.SessionCheckpoint{}, "baseline", time.Now(), "", nil)
+			if budget := m.checkpoints.baselineBudget(c.root, now, full); budget != full {
+				t.Fatalf("successful queued capture left budget at %v", budget)
+			}
+		},
+	)
+
 	t.Run("Should shorten only the affected checkout budget until success or a new full probe", func(t *testing.T) {
 		t.Parallel()
 		m := &Manager{}
@@ -268,13 +416,13 @@ func TestCheckpointCaptureBoundaries(t *testing.T) {
 				t.Fatalf("budget for %s at %s = %s, want %s", root, at, got, want)
 			}
 		}
-		services.recordCapture("slow", now, "capture_timeout")
+		services.recordCapture("slow", now, "capture_timeout", false)
 		assertBudget("slow", now, 500*time.Millisecond)
 		assertBudget("other", now, full)
-		services.recordCapture("slow", now.Add(time.Second), "capture_timeout")
+		services.recordCapture("slow", now.Add(time.Second), "capture_timeout", false)
 		assertBudget("slow", now.Add(30*time.Second), full)
-		services.recordCapture("slow", now, "capture_timeout")
-		services.recordCapture("slow", now, "")
+		services.recordCapture("slow", now, "capture_timeout", false)
+		services.recordCapture("slow", now, "", false)
 		assertBudget("slow", now, full)
 	})
 
@@ -285,7 +433,7 @@ func TestCheckpointCaptureBoundaries(t *testing.T) {
 		m := &Manager{}
 		WithSessionCheckpoints(CheckpointDependencies{ProbeBudget: budget, ProbeWindow: window})(m)
 		now := time.Now()
-		m.checkpoints.recordCapture("slow", now, "capture_timeout")
+		m.checkpoints.recordCapture("slow", now, "capture_timeout", false)
 		if got := m.checkpoints.baselineBudget("slow", now, time.Second); got != budget {
 			t.Fatalf("custom probe budget = %s", got)
 		}

@@ -48,6 +48,16 @@ func TestDaemonComputers(t *testing.T) {
 		addAccountComputer(t, controller, id)
 		waitComputerRoute(t, controller, id, remoteproto.RouteDirect)
 		initial := readControllerComputer(t, controller, id)
+		list := controller.uds(t, http.MethodGet, contract.ComputersPath, nil)
+		list.expect(t, http.StatusOK, string(id))
+		result := authJSON[contract.ComputerListResponse](t, list)
+		if result.Local.Name == "" || result.Local.Platform == "" || result.Local.Version == "" {
+			t.Fatalf("local computer = %+v", result.Local)
+		}
+		if len(result.Computers) != 1 || result.Computers[0].ID != id ||
+			result.Computers[0].DeviceKind != "mac-studio" || result.Computers[0].Model != "Mac Studio" {
+			t.Fatalf("listed computers = %+v", result.Computers)
+		}
 
 		// IT-032 and IT-016. Safety Invariants 7 and 11. Local removal deletes the row and its routes.
 		remove := controller.uds(t, http.MethodDelete, computerAPI(id), nil)
@@ -93,6 +103,15 @@ func TestDaemonComputers(t *testing.T) {
 			addAccountComputer(t, controller, id)
 			waitComputerRoute(t, controller, id, remoteproto.RouteDirect)
 		}
+		localReply := first.request(t, http.MethodGet, contract.ComputersPath, nil)
+		localReply.expect(t, http.StatusOK, string(a))
+		local := authJSON[contract.ComputerListResponse](t, localReply).Local
+		peer := readControllerComputer(t, controller, a)
+		if local.ID != a || local.Platform != peer.Platform || local.Version != peer.Version ||
+			local.DeviceKind != peer.DeviceKind || local.Model != peer.Model {
+			t.Fatalf("local computer = %+v, peer = %+v", local, peer)
+		}
+
 		// IT-033. Safety Invariants 11 and 18. Identity is enforced on both controller transports.
 		for _, route := range []struct {
 			path string

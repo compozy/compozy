@@ -4,6 +4,35 @@ package client
 
 import "time"
 
+// AutomationSuggestionAcceptanceResponse is a daemon API value.
+type AutomationSuggestionAcceptanceResponse struct {
+	Suggestion AutomationSuggestionPayload `json:"suggestion"`
+	Job        JobPayload                  `json:"job"`
+}
+
+// AutomationSuggestionPayload is a daemon API value.
+type AutomationSuggestionPayload struct {
+	ID          string           `json:"id"`
+	ProfileID   string           `json:"profile_id"`
+	WorkspaceID string           `json:"workspace_id"`
+	Source      SuggestionSource `json:"source"`
+	DedupKey    string           `json:"dedup_key"`
+	Status      SuggestionStatus `json:"status"`
+	Payload     JobPayload       `json:"payload"`
+	CreatedAt   time.Time        `json:"created_at"`
+	ResolvedAt  *time.Time       `json:"resolved_at,omitempty"`
+}
+
+// AutomationSuggestionResponse is a daemon API value.
+type AutomationSuggestionResponse struct {
+	Suggestion AutomationSuggestionPayload `json:"suggestion"`
+}
+
+// AutomationSuggestionsResponse is a daemon API value.
+type AutomationSuggestionsResponse struct {
+	Suggestions []AutomationSuggestionPayload `json:"suggestions"`
+}
+
 // AutonomyMatcher is a daemon API value.
 type AutonomyMatcher struct {
 	TaskID               string `json:"task_id,omitempty"`
@@ -304,6 +333,15 @@ type BusyInputState struct {
 	SteerDelivery   SteerDeliveryMode `json:"steer_delivery,omitempty"`
 }
 
+// CallerCeiling is a daemon API value.
+type CallerCeiling struct {
+	Level           string    `json:"level"`
+	WorkspaceAccess string    `json:"workspace_access,omitempty"`
+	Tools           *[]string `json:"tools,omitzero"`
+	Approvals       string    `json:"approvals"`
+	InstanceDepth   int       `json:"instance_depth"`
+}
+
 // CancelComputerMoveResponse is a daemon API value.
 type CancelComputerMoveResponse struct {
 	Phase string `json:"phase"`
@@ -409,29 +447,4 @@ type CaseAttemptsPage struct {
 type CaseBatch struct {
 	SignalCount int             `json:"signal_count"`
 	Cases       []CaseBatchCase `json:"cases"`
-}
-
-// CaseBatchCase is a daemon API value.
-type CaseBatchCase struct {
-	CaseID string `json:"case_id"`
-	Title  string `json:"title"`
-	State  string `json:"state"`
-}
-
-// CaseChange is a daemon API value.
-type CaseChange struct {
-	CaseID   string `json:"case_id"`
-	Revision int64  `json:"revision"`
-}
-
-// CaseCounts is a daemon API value.
-type CaseCounts struct {
-	Sessions        int `json:"sessions"`
-	Attempts        int `json:"attempts"`
-	Failures        int `json:"failures"`
-	Retries         int `json:"retries"`
-	Again           int `json:"again"`
-	Stalls          int `json:"stalls"`
-	WaitingOperator int `json:"waiting_operator"`
-	Gaps            int `json:"gaps"`
 }

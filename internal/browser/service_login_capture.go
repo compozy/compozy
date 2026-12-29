@@ -300,7 +300,8 @@ func (s *Stream) loginFrame(ctx context.Context, now, slot time.Time) error {
 			return nil
 		}
 		motion := len(raw) > 0 && motionWidth == 0
-		accepted, err := s.window.OfferFrame(data, motion, time.Now(), meta, version)
+		// Both capture paths allocate a private JPEG for this viewer.
+		accepted, err := s.window.OfferOwnedFrame(data, motion, time.Now(), meta, version)
 		if accepted {
 			s.captureSlot = slot
 			s.recovery = time.Time{}

@@ -271,7 +271,7 @@ func subagentPermissions(
 		// An unset mode leaves the child on its own resolved level, not a copy of the limit.
 		mode = ""
 	}
-	ceiling := store.NormalizeSessionLineage(info.ID, info.Lineage).PermissionPolicy
+	ceiling := store.NormalizeSessionLineage(info.ID, info.Lineage).PermissionPolicy.Thaw()
 	policy := ceiling
 	if n := req.Narrowing; n != nil {
 		if n.Tools != nil {
@@ -288,6 +288,7 @@ func subagentPermissions(
 		}
 		if n.WorkspacePaths != nil {
 			policy.WorkspacePaths = n.WorkspacePaths
+			policy.WorkspacePathsMode = store.PermissionList
 		}
 	}
 	policy.MaterializedMCPServers = false
@@ -320,8 +321,7 @@ func subagentFirstLine(text string, limit int) string {
 
 func (m *Manager) validateSubagentSpawn(ctx context.Context, parent *Info, opts *SpawnOpts) error {
 	active, ok := m.Get(parent.ID)
-	if !ok || !active.IsPrompting() || active.promptCancellationRequested(active.CurrentTurnID()) ||
-		(opts.ParentTurnID != "" && active.CurrentTurnID() != opts.ParentTurnID) {
+	if !ok || !active.permitsSubagentStart(opts) {
 		return ErrSubagentParentNotActive
 	}
 	if opts.Subagent == nil {

@@ -10,6 +10,53 @@ import (
 	"strings"
 )
 
+// BrowserLoginList List pending sign-in requests
+func (c *Client) BrowserLoginList(ctx context.Context, params BrowserLoginListParams) (*LoginPage, error) {
+	path := "/api/workspaces/{workspace_id}/browser-login-requests"
+	path = strings.ReplaceAll(path, "{workspace_id}", url.PathEscape(params.WorkspaceID))
+	query := url.Values{}
+	query.Set("session_id", params.SessionID)
+	if params.Profile != nil {
+		query.Set("profile", *params.Profile)
+	}
+	if len(query) > 0 {
+		path += "?" + query.Encode()
+	}
+	var out LoginPage
+	if err := c.doContent(ctx, "GET", path, nil, nil, &out, "", ""); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+// BrowserLoginResolveParams carries the path, query, and header parameters.
+type BrowserLoginResolveParams struct {
+	WorkspaceID string  `url:"workspace_id"`
+	TabID       string  `url:"tab_id"`
+	ReqID       string  `url:"req_id"`
+	Profile     *string `url:"profile"`
+}
+
+// BrowserLoginResolve Browser login resolve
+func (c *Client) BrowserLoginResolve(ctx context.Context, params BrowserLoginResolveParams, body LoginResolution) (*LoginResult, error) {
+	path := "/api/workspaces/{workspace_id}/browsers/{tab_id}/login-requests/{req_id}/resolve"
+	path = strings.ReplaceAll(path, "{workspace_id}", url.PathEscape(params.WorkspaceID))
+	path = strings.ReplaceAll(path, "{tab_id}", url.PathEscape(params.TabID))
+	path = strings.ReplaceAll(path, "{req_id}", url.PathEscape(params.ReqID))
+	query := url.Values{}
+	if params.Profile != nil {
+		query.Set("profile", *params.Profile)
+	}
+	if len(query) > 0 {
+		path += "?" + query.Encode()
+	}
+	var out LoginResult
+	if err := c.doContent(ctx, "POST", path, nil, body, &out, "", ""); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
 // BrowserLogsParams carries the path, query, and header parameters.
 type BrowserLogsParams struct {
 	WorkspaceID string  `url:"workspace_id"`
@@ -393,53 +440,4 @@ func (c *Client) BrowserRecentVisitsForProfile(ctx context.Context, params Brows
 // BrowserRelayTicketParams carries the path, query, and header parameters.
 type BrowserRelayTicketParams struct {
 	Profile *string `url:"profile"`
-}
-
-// BrowserRelayTicket Browser relay ticket
-func (c *Client) BrowserRelayTicket(ctx context.Context, params BrowserRelayTicketParams, body RelayTicketRequest) (*RelayTicketResult, error) {
-	path := "/api/browser/desktop-relay/ticket"
-	query := url.Values{}
-	if params.Profile != nil {
-		query.Set("profile", *params.Profile)
-	}
-	if len(query) > 0 {
-		path += "?" + query.Encode()
-	}
-	var out RelayTicketResult
-	if err := c.doContent(ctx, "POST", path, nil, body, &out, "", ""); err != nil {
-		return nil, err
-	}
-	return &out, nil
-}
-
-// BrowserReopenParams carries the path, query, and header parameters.
-type BrowserReopenParams struct {
-	WorkspaceID string  `url:"workspace_id"`
-	TabID       string  `url:"tab_id"`
-	Profile     *string `url:"profile"`
-}
-
-// BrowserReopen Reopen a tab
-func (c *Client) BrowserReopen(ctx context.Context, params BrowserReopenParams) (*TabSnapshot, error) {
-	path := "/api/workspaces/{workspace_id}/browsers/{tab_id}/reopen"
-	path = strings.ReplaceAll(path, "{workspace_id}", url.PathEscape(params.WorkspaceID))
-	path = strings.ReplaceAll(path, "{tab_id}", url.PathEscape(params.TabID))
-	query := url.Values{}
-	if params.Profile != nil {
-		query.Set("profile", *params.Profile)
-	}
-	if len(query) > 0 {
-		path += "?" + query.Encode()
-	}
-	var out TabSnapshot
-	if err := c.doContent(ctx, "POST", path, nil, nil, &out, "", ""); err != nil {
-		return nil, err
-	}
-	return &out, nil
-}
-
-// BrowserReopenLatestParams carries the path, query, and header parameters.
-type BrowserReopenLatestParams struct {
-	WorkspaceID string  `url:"workspace_id"`
-	Profile     *string `url:"profile"`
 }

@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"net/url"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/compozy/compozy/internal/remoteproto"
@@ -45,7 +46,7 @@ type MobileOperation struct {
 	Nested map[string][]string
 	// Managed marks an operation of Decision D9. It refuses every session outside the default profile.
 	Managed bool
-	// Query is the query allowlist of a mutating or managed operation. Other reads do not check it.
+	// Query limits parameters for writes, managed operations and reads with an explicit list.
 	Query []string
 	// Upload marks a multipart route. The handler accepts one "file" part and checks its bytes.
 	Upload bool
@@ -53,13 +54,15 @@ type MobileOperation struct {
 
 // MobileOperations is the server-owned mobile operation set (Business Rule 18, Decisions D1 and D9).
 // Every other route returns operation_not_allowed_for_device_kind for a mobile remote session.
-var MobileOperations = slices.Concat(mobileSessionOperations, mobileManagementOperations)
+var MobileOperations = slices.Concat(mobileSessionOperations, mobileManagementOperations, mobileCredentialOperations)
 
 var mobileSessionOperations = []MobileOperation{
 	// SDK startup: @compozy/client reads the daemon identity before the first call.
 	{Method: http.MethodGet, Route: "/api/status/identity"},
 	// Session list.
 	{Method: http.MethodGet, Route: "/api/sessions"},
+	{Method: http.MethodGet, Route: "/api/sessions/rows"},
+	{Method: http.MethodGet, Route: mobileWorkspacePath + "/sessions/rows"},
 	{Method: http.MethodGet, Route: "/api/sessions/catalog-stream"},
 	{Method: http.MethodGet, Route: "/api/sessions/attention-summary"},
 	{Method: http.MethodGet, Route: mobileWorkspacePath + "/sessions"},
@@ -67,6 +70,7 @@ var mobileSessionOperations = []MobileOperation{
 	{Method: http.MethodGet, Route: mobileSessionPath},
 	{Method: http.MethodGet, Route: mobileSessionPath + "/status"},
 	{Method: http.MethodGet, Route: mobileSessionPath + "/transcript"},
+	{Method: http.MethodGet, Route: mobileSessionPath + "/subagents", Query: []string{"limit", "cursor"}},
 	{Method: http.MethodGet, Route: mobileSessionPath + "/stream"},
 	{Method: http.MethodGet, Route: mobileSessionPath + "/history"},
 	// Needs you.
@@ -99,7 +103,10 @@ var mobileSessionOperations = []MobileOperation{
 	}},
 	{Method: http.MethodPost, Route: mobileSessionPath + "/prompt/cancel", Fields: []string{}},
 	{Method: http.MethodPost, Route: mobileSessionPath + "/stop", Fields: []string{fieldProcesses, "wait"}},
-	{Method: http.MethodPost, Route: mobileSessionPath + "/mark-seen", Fields: []string{}},
+	{Method: http.MethodPost, Route: mobileSessionPath + "/mark-seen", Fields: []string{"acknowledge_blockers"}},
+	{Method: http.MethodPost, Route: "/api/sessions/mark-seen", Fields: []string{
+		"session_ids", "root_session_id", "workspace_id", "all_workspaces", "acknowledge_blockers", "dry_run",
+	}},
 	{Method: http.MethodGet, Route: mobileSessionPath + "/prompt/queue"},
 	// Attach (Decision D8): images only, no delete.
 	{Method: http.MethodPost, Route: mobileSessionPath + "/attachments", Fields: []string{"file"}, Upload: true},
@@ -197,9 +204,15 @@ func AdmitMobile(p Principal, method, route string, query url.Values, body []byt
 	if !ok {
 		return ErrOperationNotAllowedForDeviceKind
 	}
-	if op.Managed || op.Method != http.MethodGet {
+	if op.Managed || op.Query != nil || op.Method != http.MethodGet {
 		if err := admitMobileNames(slices.Collect(maps.Keys(query)), op.Query, ""); err != nil {
 			return err
+		}
+	}
+	if op.Route == mobileUnbindRoute {
+		values := query[fieldExpectedWorktreeID]
+		if len(values) != 1 || strings.TrimSpace(values[0]) == "" {
+			return &Failure{http.StatusBadRequest, invalidRemoteRequestCode, "Specify one current worktree ID.", nil}
 		}
 	}
 	if op.Fields == nil || op.Upload {
@@ -224,6 +237,9 @@ func admitMobileFields(op MobileOperation, body []byte) error {
 		if _, err := admitMobileObject(raw, op.Nested[name], name+"."); err != nil {
 			return err
 		}
+	}
+	if op.Route == "/api/credentials/approvers/challenges" && string(fields["kind"]) != `"mobile"` {
+		return FieldNotAllowedForDeviceKind("kind")
 	}
 	if raw, ok := fields["answers"]; ok {
 		var answers []jsontext.Value

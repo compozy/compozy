@@ -10,6 +10,7 @@ import (
 )
 
 const (
+	providerModelHiddenKey      = "hidden"
 	providerModelLabelPrefix    = "provider_model."
 	providerModelsErrorValue    = "Error"
 	providerModelsModelValue    = "Model"
@@ -97,7 +98,7 @@ func newProviderModelsSetCommand(deps commandDeps) *cobra.Command {
 				return err
 			}
 			request := ProviderModelCurationRequest{ModelID: modelID}
-			if cmd.Flags().Changed("hidden") {
+			if cmd.Flags().Changed(providerModelHiddenKey) {
 				request.Hidden = &hidden
 			}
 			if cmd.Flags().Changed("featured") {
@@ -119,7 +120,7 @@ func newProviderModelsSetCommand(deps commandDeps) *cobra.Command {
 			return writeCommandOutput(cmd, providerModelCurationBundle(&record))
 		},
 	}
-	cmd.Flags().BoolVar(&hidden, "hidden", false, "Set whether the model is hidden")
+	cmd.Flags().BoolVar(&hidden, providerModelHiddenKey, false, "Set whether the model is hidden")
 	cmd.Flags().BoolVar(&featured, "featured", false, "Set whether the model is featured")
 	cmd.Flags().BoolVar(&deprecated, "deprecated", false, "Set whether the model is deprecated")
 	cmd.Flags().StringVar(&defaultEffort, "default-effort", "", "Set the model's default reasoning effort")
@@ -206,7 +207,7 @@ func providerModelListBundle(record ProviderModelListRecord) outputBundle {
 			providerModelsProviderIDKey,
 			"model_id",
 			providerModelViewCurated,
-			"hidden",
+			providerModelHiddenKey,
 			"deprecated",
 			"featured",
 			"default_reasoning_effort",
@@ -270,7 +271,7 @@ func providerModelCurationBundle(record *ProviderModelCurationRecord) outputBund
 					providerModelsProviderIDKey,
 					"model_id",
 					providerModelViewCurated,
-					"hidden",
+					providerModelHiddenKey,
 					"deprecated",
 					"featured",
 					"default_reasoning_effort",

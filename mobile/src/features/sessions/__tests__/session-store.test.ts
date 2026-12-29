@@ -1,4 +1,5 @@
 import type { PromptSend, SendPromptResult, SessionStreamCursor } from "@compozy/client-core";
+import { act, renderHook } from "@testing-library/react-native";
 import { AppState, type AppStateStatus, type NativeEventSubscription } from "react-native";
 
 import { ComputerApiError, SUSPENDED_CODE } from "@/data/api-error";
@@ -22,6 +23,7 @@ import type {
 } from "@/data/sessions";
 
 import { createDraftStorage } from "../composer/draft-storage";
+import { useWorktreeRepair, worktreeSendState } from "../composer/use-worktree-repair";
 import { forgetOutboxes } from "../session-outbox";
 import { openSessionViewReader } from "../open-session-view";
 import { sessionScreenModel } from "../session-screen-state";
@@ -44,11 +46,11 @@ interface Opened {
 }
 
 /** Each call is one launch of the app. A later launch gets the `storage` of the earlier one. */
-function setup(storage = createMemoryStore()) {
+function setup(storage = createMemoryStore(), entries = HISTORY) {
   const computer = {
     summary: RUNNING as SessionSummary | null,
     queue: [] as QueuedInput[],
-    entries: HISTORY,
+    entries,
     send: async (_send: PromptSend): Promise<Partial<SendPromptResult>> => ({}),
   };
   const streams: Opened[] = [];
@@ -70,7 +72,7 @@ function setup(storage = createMemoryStore()) {
       entries: computer.entries,
       has_older: false,
       limit: 80,
-      max_sequence: computer.entries.at(-1)!.sequence,
+      max_sequence: computer.entries.at(-1)?.sequence ?? 0,
     }),
     openTranscript: (_ref, cursor, handlers) => {
       streams.push({ cursor, handlers });
@@ -430,6 +432,519 @@ describe("SessionStore prompts (US-014)", () => {
   const outgoing = (store: SessionStore) =>
     store.getSnapshot().outgoing.map(({ text, status }) => ({ text, status }));
   const queued = (store: SessionStore) => store.getSnapshot().queued.map(({ preview }) => preview);
+
+  it.each([false, true])(
+    "Should only repeat a refused prompt after confirmation (refused %s)",
+    async refused => {
+      const { store, stop, computer, api, sent } = setup(createMemoryStore(), []);
+      await advance(0);
+      computer.summary = {
+        ...RUNNING,
+        worktree_id: "wt_1",
+        worktree_name: "topic",
+        worktree_missing: !refused,
+      };
+      store.refresh();
+      await advance(0);
+      if (refused) {
+        computer.summary = { ...computer.summary, worktree_missing: true };
+        computer.send = async () => {
+          throw new ComputerApiError({
+            status: 409,
+            message: 'session: resolve resume worktree for "ses_private": worktree_missing',
+          });
+        };
+        store.send(DRAFT);
+        store.send({ ...DRAFT, text: "Then review the result" });
+        await advance(0);
+        expect(store.getSnapshot().feedback?.rest).toBe("worktree_missing");
+        expect(outgoing(store)).toEqual([
+          { text: DRAFT.text, status: "failed" },
+          { text: "Then review the result", status: "failed" },
+        ]);
+        computer.send = async () => ({ disposition: "direct" });
+      }
+      const unbind = jest.fn(async () => {
+        computer.summary = { ...RUNNING, worktree_id: undefined };
+        return computer.summary;
+      });
+      api.unbindWorktree = unbind;
+      const { result, rerender } = await renderHook(() =>
+        useWorktreeRepair(
+          api as SessionsApi,
+          REF,
+          store,
+          openSessionViewReader(store.getSnapshot)()
+        )
+      );
+      const draft = { text: "A new message", quote: null, editing: null, images: [], notice: null };
+      const state = worktreeSendState(draft, result.current, store.getSnapshot().feedback);
+      expect(state.worktree?.name).toBe("topic");
+      expect(state.feedback).toBeNull();
+      expect(state.canSend).toBe(false);
+      expect(unbind).not.toHaveBeenCalled();
+      await act(async () => {
+        result.current?.onContinue?.();
+        result.current?.onContinue?.();
+        await advance(0);
+      });
+      expect(unbind).toHaveBeenCalledTimes(1);
+      expect(unbind).toHaveBeenCalledWith(REF, "wt_1");
+      await rerender(undefined);
+      expect(result.current).toBeUndefined();
+      expect(worktreeSendState(draft, result.current, store.getSnapshot().feedback).canSend).toBe(
+        true
+      );
+      expect(sent).toHaveLength(refused ? 4 : 0);
+      if (refused) {
+        const identities = sent.map(({ messageId, idempotencyKey }) => ({
+          messageId,
+          idempotencyKey,
+        }));
+        expect(identities.slice(2)).toEqual(identities.slice(0, 2));
+      }
+      stop();
+    }
+  );
+
+  it.each([50, 150])(
+    "Should retry once when a second worktree refusal arrives at %i ms during or after unbind",
+    async delay => {
+      const { store, stop, computer, api, sent } = setup();
+      await advance(0);
+      computer.summary = { ...RUNNING, worktree_id: "wt_old" };
+      store.refresh();
+      await advance(0);
+      computer.send = async send => {
+        if (send.attempts > 1 && send.text === DRAFT.text) return { disposition: "direct" };
+        if (send.attempts === 1 && send.text === "Second") {
+          await new Promise(resolve => setTimeout(resolve, delay));
+        }
+        // Even a second refusal on the retry must not trigger another send.
+        throw new ComputerApiError({ status: 409, code: "worktree_missing" });
+      };
+      store.send(DRAFT);
+      store.send({ ...DRAFT, text: "Second" });
+      await advance(0);
+      api.unbindWorktree = async () => {
+        await new Promise(resolve => setTimeout(resolve, 100));
+        computer.summary = RUNNING;
+        return RUNNING;
+      };
+      const { result } = await renderHook(() =>
+        useWorktreeRepair(
+          api as SessionsApi,
+          REF,
+          store,
+          openSessionViewReader(store.getSnapshot)()
+        )
+      );
+      await act(async () => {
+        result.current?.onContinue?.();
+        await advance(200);
+      });
+      expect(sent.map(send => send.attempts)).toEqual([1, 1, 2, 2]);
+      expect(sent.slice(2)).toEqual(sent.slice(0, 2).map(send => ({ ...send, attempts: 2 })));
+      expect(outgoing(store)).toContainEqual({ text: "Second", status: "failed" });
+      stop();
+    }
+  );
+
+  it.each(["missing", "older", "changed"])(
+    "Should use only the first binding when send precedes session detail (%s)",
+    async scenario => {
+      const { stop, open, computer, api, sent } = setup(createMemoryStore(), []);
+      stop();
+      const first = {
+        ...RUNNING,
+        worktree_id: "wt_first",
+        worktree_missing: scenario === "older" ? undefined : true,
+      };
+      computer.summary = scenario === "changed" ? { ...RUNNING, worktree_id: "wt_new" } : first;
+      jest.spyOn(api, "get").mockImplementationOnce(async () => {
+        await new Promise(resolve => setTimeout(resolve, 100));
+        return first;
+      });
+      const opened = open();
+      const { store } = opened;
+      await advance(0);
+      expect(store.getSnapshot().status).toBe("ready");
+      expect(store.getSnapshot().summary).toBeNull();
+      computer.send = async () => {
+        throw new ComputerApiError({ status: 409, code: "worktree_missing" });
+      };
+      store.send(DRAFT);
+      await advance(100);
+      computer.send = async () => ({ disposition: "direct" });
+      const unbind = jest.fn(async () => {
+        computer.summary = RUNNING;
+        return RUNNING;
+      });
+      api.unbindWorktree = unbind;
+      const { result } = await renderHook(() =>
+        useWorktreeRepair(
+          api as SessionsApi,
+          REF,
+          store,
+          openSessionViewReader(store.getSnapshot)()
+        )
+      );
+      await act(async () => {
+        result.current?.onContinue?.();
+        await advance(0);
+      });
+      if (scenario === "missing") {
+        expect(unbind).toHaveBeenCalledWith(REF, "wt_first");
+        expect(sent).toHaveLength(2);
+        expect(sent[1]!.idempotencyKey).toBe(sent[0]!.idempotencyKey);
+      } else {
+        expect(result.current?.failure).toBe(scenario === "older" ? "computer" : "changed");
+        expect(unbind).not.toHaveBeenCalled();
+        expect(sent).toHaveLength(1);
+      }
+      opened.stop();
+    }
+  );
+
+  it("Should release the prompt for manual retry when the computer restores the same worktree", async () => {
+    const { store, stop, computer, api, sent } = setup();
+    await advance(0);
+    const available = { ...RUNNING, worktree_id: "wt_topic", worktree_missing: false };
+    computer.summary = available;
+    store.refresh();
+    await advance(0);
+    // A read that began before the refusal cannot confirm a restore.
+    jest.spyOn(api, "get").mockImplementationOnce(async () => {
+      await new Promise(resolve => setTimeout(resolve, 100));
+      return available;
+    });
+    store.refresh();
+    computer.summary = { ...available, worktree_missing: undefined };
+    computer.send = async () => {
+      throw new ComputerApiError({ status: 409, code: "worktree_missing" });
+    };
+    store.send(DRAFT);
+    await advance(100);
+    const { result, rerender } = await renderHook(() =>
+      useWorktreeRepair(api as SessionsApi, REF, store, openSessionViewReader(store.getSnapshot)())
+    );
+    expect(result.current?.onContinue).toBeDefined();
+    expect(screenState(store)).toMatchObject({ outgoing: [{ awaitingRepair: true }] });
+    computer.summary = available;
+    store.refresh();
+    await advance(0);
+    await rerender(undefined);
+    expect(result.current).toBeUndefined();
+    expect(store.getSnapshot().feedback).toBeNull();
+    const state = screenState(store);
+    if (state.status !== "ready") throw new Error("Expected an open session");
+    expect(state.outgoing[0]!.awaitingRepair).toBeFalsy();
+    expect(sent).toHaveLength(1);
+    computer.send = async () => ({ disposition: "direct" });
+    store.retryPrompt(state.outgoing[0]!.id);
+    await advance(0);
+    expect(sent).toHaveLength(2);
+    expect(sent[1]!.idempotencyKey).toBe(sent[0]!.idempotencyKey);
+    stop();
+  });
+
+  it("Should keep a folder restored before the tap and release the prompt for manual retry", async () => {
+    const { store, stop, computer, api, sent } = setup();
+    await advance(0);
+    computer.summary = { ...RUNNING, worktree_id: "wt_topic" };
+    store.refresh();
+    await advance(0);
+    computer.send = async () => {
+      throw new ComputerApiError({ status: 409, code: "worktree_missing" });
+    };
+    store.send(DRAFT);
+    await advance(0);
+    const unbind = jest.fn(async () => RUNNING);
+    api.unbindWorktree = unbind;
+    const { result, rerender } = await renderHook(() =>
+      useWorktreeRepair(api as SessionsApi, REF, store, openSessionViewReader(store.getSnapshot)())
+    );
+    computer.summary = { ...computer.summary, worktree_missing: false };
+    await act(async () => {
+      result.current?.onContinue?.();
+      await advance(0);
+    });
+    await rerender(undefined);
+    expect(result.current).toBeUndefined();
+    expect(unbind).not.toHaveBeenCalled();
+    expect(sent).toHaveLength(1);
+    const state = screenState(store);
+    if (state.status !== "ready") throw new Error("Expected an open session");
+    expect(state.outgoing[0]!.awaitingRepair).toBeFalsy();
+    stop();
+  });
+
+  describe("after the computer confirms the folder (#2601)", () => {
+    const refuse = async (): Promise<Partial<SendPromptResult>> => {
+      throw new ComputerApiError({ status: 409, code: "worktree_missing" });
+    };
+    const offline = new ComputerApiError({ status: 0 });
+    const later = <T>(ms: number, value: T) =>
+      new Promise<T>(resolve => setTimeout(() => resolve(value), ms));
+    const awaiting = (store: SessionStore) => {
+      const state = screenState(store);
+      if (state.status !== "ready") throw new Error("Expected an open session");
+      return state.outgoing.map(({ awaitingRepair }) => Boolean(awaitingRepair));
+    };
+
+    it("Should keep the unbind when an older read answers late and the next read fails", async () => {
+      const { store, stop, computer, api, sent } = setup();
+      await advance(0);
+      const missing = { ...RUNNING, worktree_id: "wt_1", worktree_missing: true };
+      computer.summary = missing;
+      store.refresh();
+      await advance(0);
+      computer.send = refuse;
+      store.send(DRAFT);
+      await advance(0);
+      const markSeen = jest.fn(async () => undefined);
+      api.markSeen = markSeen;
+      const get = jest.spyOn(api, "get");
+      // This read began before the unbind, so its answer still has the missing folder.
+      get.mockImplementationOnce(() => later(100, { ...missing, badge: "done" as const }));
+      store.refresh();
+      computer.send = async () => ({ disposition: "direct" });
+      api.unbindWorktree = async () => {
+        computer.summary = RUNNING;
+        return RUNNING;
+      };
+      const { result, rerender } = await renderHook(() =>
+        useWorktreeRepair(
+          api as SessionsApi,
+          REF,
+          store,
+          openSessionViewReader(store.getSnapshot)()
+        )
+      );
+      await act(async () => {
+        result.current?.onContinue?.();
+        await advance(0);
+      });
+      expect(sent).toHaveLength(2);
+      get.mockRejectedValue(offline);
+      await act(async () => {
+        await advance(100);
+      });
+      await rerender(undefined);
+      expect(get).toHaveBeenCalledTimes(3);
+      expect(store.getSnapshot().summary?.worktree_id).toBeUndefined();
+      expect(result.current).toBeUndefined();
+      expect(markSeen).not.toHaveBeenCalled();
+      // A new prompt records the confirmed binding, not the one of the late answer.
+      computer.send = refuse;
+      store.send({ ...DRAFT, text: "Next" });
+      await advance(0);
+      const next = store.getSnapshot().outgoing.find(({ text }) => text === "Next");
+      expect(next).toMatchObject({ status: "failed", missingWorktreeId: null });
+      expect(sent).toHaveLength(3);
+      stop();
+    });
+
+    it("Should show Retry at once for a confirmed restore when the next read fails", async () => {
+      const { store, stop, computer, api, sent, discarded } = setup();
+      await advance(0);
+      const missing = { ...RUNNING, worktree_id: "wt_topic", worktree_missing: true };
+      const restored = { ...missing, worktree_missing: false };
+      computer.summary = missing;
+      store.refresh();
+      await advance(0);
+      computer.send = refuse;
+      const photo = "file:///cache/shot.jpg";
+      store.send({ ...DRAFT, imageUris: [photo] });
+      await advance(0);
+      const unbind = jest.fn(async () => RUNNING);
+      api.unbindWorktree = unbind;
+      const get = jest.spyOn(api, "get");
+      // This read began before the restore, so its answer still has the missing folder.
+      get.mockImplementationOnce(() => later(100, missing));
+      store.refresh();
+      computer.summary = restored;
+      get.mockImplementationOnce(async () => restored).mockRejectedValue(offline);
+      const { result, rerender } = await renderHook(() =>
+        useWorktreeRepair(
+          api as SessionsApi,
+          REF,
+          store,
+          openSessionViewReader(store.getSnapshot)()
+        )
+      );
+      expect(result.current?.onContinue).toBeDefined();
+      await act(async () => {
+        result.current?.onContinue?.();
+        await advance(0);
+      });
+      await rerender(undefined);
+      expect(result.current).toBeUndefined();
+      expect(awaiting(store)).toEqual([false]);
+      expect(store.getSnapshot().feedback).toBeNull();
+      await act(async () => {
+        await advance(100);
+      });
+      await rerender(undefined);
+      expect(get).toHaveBeenCalledTimes(3);
+      expect(result.current).toBeUndefined();
+      expect(awaiting(store)).toEqual([false]);
+      expect(store.getSnapshot().outgoing).toMatchObject([{ images: [photo], status: "failed" }]);
+      expect(unbind).not.toHaveBeenCalled();
+      expect(sent).toHaveLength(1);
+      expect(discarded).toEqual([]);
+      computer.send = async () => ({ disposition: "direct" });
+      store.retryPrompt(sent[0]!.messageId);
+      await advance(0);
+      expect(sent).toHaveLength(2);
+      expect(sent[1]!.idempotencyKey).toBe(sent[0]!.idempotencyKey);
+      stop();
+    });
+
+    it("Should release only a prompt refused before the check, for the same folder", async () => {
+      const { store, stop, computer, sent } = setup();
+      await advance(0);
+      const missing = { ...RUNNING, worktree_id: "wt_topic", worktree_missing: true };
+      const restored = { ...missing, worktree_missing: false };
+      computer.summary = missing;
+      store.refresh();
+      await advance(0);
+      computer.send = refuse;
+      store.send(DRAFT);
+      await advance(0);
+      // A restore of another binding cannot release the prompt.
+      store.acceptWorktreeRestore(store.checkWorktree(), { ...restored, worktree_id: "wt_other" });
+      expect(store.getSnapshot().summary?.worktree_id).toBe("wt_topic");
+      expect(awaiting(store)).toEqual([true]);
+      const check = store.checkWorktree();
+      store.send({ ...DRAFT, text: "Second" });
+      await advance(0);
+      store.acceptWorktreeRestore(check, restored);
+      await advance(0);
+      expect(awaiting(store)).toEqual([false, true]);
+      // A check that began before a fork changed folders is old. The fork sends nothing.
+      const late = store.checkWorktree();
+      store.acceptWorktreeChange("wt_topic", RUNNING, "fork");
+      store.acceptWorktreeRestore(late, restored);
+      await advance(0);
+      expect(store.getSnapshot().summary?.worktree_id).toBeUndefined();
+      // The latest summary has no binding, so a restore of the old folder cannot return it.
+      store.acceptWorktreeRestore(store.checkWorktree(), restored);
+      await advance(0);
+      expect(store.getSnapshot().summary?.worktree_id).toBeUndefined();
+      expect(sent).toHaveLength(2);
+      stop();
+    });
+
+    it("Should ignore the failure of a read that began before a confirmed change", async () => {
+      const { store, stop, computer, api } = setup();
+      await advance(0);
+      computer.summary = { ...RUNNING, worktree_id: "wt_1", worktree_missing: true };
+      store.refresh();
+      await advance(0);
+      const stream = store.getSnapshot().stream;
+      const get = jest.spyOn(api, "get");
+      get.mockImplementationOnce(async () => {
+        await later(100, null);
+        throw new ComputerApiError({ status: 500, code: "internal" });
+      });
+      store.refresh();
+      computer.summary = RUNNING;
+      store.acceptWorktreeChange("wt_1", RUNNING, "fork");
+      await advance(100);
+      expect(store.getSnapshot().stream).toBe(stream);
+      expect(store.getSnapshot().summary?.worktree_id).toBeUndefined();
+      stop();
+    });
+
+    it("Should start no second read after the screen closes during a read", async () => {
+      const { store, stop, api } = setup();
+      await advance(0);
+      const get = jest.spyOn(api, "get");
+      get.mockImplementationOnce(() => later(100, RUNNING));
+      store.refresh();
+      store.refresh();
+      stop();
+      await advance(100);
+      expect(get).toHaveBeenCalledTimes(1);
+    });
+  });
+
+  it("Should leave a refused prompt for manual retry when a fork changes folders", async () => {
+    const { store, stop, computer, api, sent } = setup();
+    await advance(0);
+    computer.summary = { ...RUNNING, worktree_id: "wt_old" };
+    store.refresh();
+    await advance(0);
+    computer.send = async () => {
+      throw new ComputerApiError({ status: 409, code: "worktree_missing" });
+    };
+    store.send(DRAFT);
+    await advance(0);
+    store.acceptWorktreeChange("wt_old", RUNNING, "fork");
+    const { result } = await renderHook(() =>
+      useWorktreeRepair(api as SessionsApi, REF, store, openSessionViewReader(store.getSnapshot)())
+    );
+    expect(result.current).toBeUndefined();
+    expect(store.getSnapshot().feedback).toBeNull();
+    expect(sent).toHaveLength(1);
+    expect(outgoing(store)).toEqual([{ text: DRAFT.text, status: "failed" }]);
+    const state = screenState(store);
+    if (state.status !== "ready") throw new Error("Expected an open session");
+    expect(state.outgoing[0]!.awaitingRepair).toBeFalsy();
+    stop();
+  });
+
+  it.each([
+    [409, "session_worktree_conflict", "changed"],
+    [409, "session_busy", "busy"],
+    [403, "operation_not_allowed_for_device_kind", "computer"],
+    [0, null, "offline"],
+  ] as const)(
+    "Should preserve the prompt after a repair refusal (%s, %s)",
+    async (status, code, failure) => {
+      const { store, stop, computer, api, sent } = setup();
+      await advance(0);
+      computer.summary = { ...RUNNING, worktree_id: "wt_1" };
+      store.refresh();
+      await advance(0);
+      computer.send = async () => {
+        throw new ComputerApiError({ status: 409, code: "worktree_missing" });
+      };
+      store.send(DRAFT);
+      await advance(0);
+      api.unbindWorktree = async () => {
+        throw new ComputerApiError({ status, code });
+      };
+      const { result, rerender } = await renderHook(() =>
+        useWorktreeRepair(
+          api as SessionsApi,
+          REF,
+          store,
+          openSessionViewReader(store.getSnapshot)()
+        )
+      );
+      await act(async () => {
+        result.current?.onContinue?.();
+        await advance(0);
+      });
+      expect(result.current?.failure).toBe(failure);
+      expect(sent).toHaveLength(1);
+      expect(outgoing(store)).toEqual([{ text: DRAFT.text, status: "failed" }]);
+      computer.summary = { ...RUNNING, worktree_id: "wt_1", worktree_missing: false };
+      store.refresh();
+      await advance(0);
+      await rerender(undefined);
+      expect(result.current).toBeUndefined();
+      computer.summary = { ...computer.summary, worktree_missing: true };
+      store.refresh();
+      await advance(0);
+      await rerender(undefined);
+      expect(result.current?.onContinue).toBeDefined();
+      expect(result.current?.failure).toBeUndefined();
+      stop();
+    }
+  );
 
   it("Should keep a failed prompt and retry it with the same identity", async () => {
     const { store, stop, computer, sent } = setup();

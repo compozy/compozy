@@ -1,4 +1,6 @@
 import { isRemoteComputerId } from "@/lib/computer-scope";
+import { useDocumentVisible } from "@/hooks/use-document-visible";
+import { useCurrentWindowLiveDataEnabled } from "@/hooks/use-window-live-data";
 import { useCurrentComputerId } from "@/hooks/use-current-computer-id";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 
@@ -56,7 +58,9 @@ export function useSessionProcesses(
   const computerId = useCurrentComputerId();
   const queryClient = useQueryClient();
   const options = sessionProcessesOptions(workspaceId, sessionId, profile, computerId);
-  const queryEnabled = options.enabled === true && enabled;
+  const visible = useDocumentVisible();
+  const windowLive = useCurrentWindowLiveDataEnabled();
+  const queryEnabled = options.enabled === true && enabled && visible && windowLive;
   const query = useQuery({ ...options, enabled: queryEnabled });
   const mutation = useMutation({
     mutationFn: (request: SessionProcessStopRequest) => {

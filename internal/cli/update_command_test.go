@@ -140,6 +140,40 @@ func TestUpdateCommandContract(t *testing.T) {
 		}
 	})
 
+	t.Run("Should show the standalone runtime when the app state cannot be read", func(t *testing.T) {
+		t.Parallel()
+		deps := newTestDeps(t, &stubClient{})
+		deps.newUpdateManager = func(compozyconfig.HomePaths) (updateManager, error) {
+			return stubUpdateManager{
+				checkAllFn: func(context.Context, compozyupdate.CheckOptions) (compozyupdate.MultiState, *compozyupdate.Release, error) {
+					state := compozyupdate.ProjectMultiState(compozyupdate.State{
+						InstallMethod:  string(compozyupdate.InstallMethodDirectBinary),
+						Status:         compozyupdate.StatusAvailable,
+						CurrentVersion: "v1.1.0",
+						LatestVersion:  "v1.2.0",
+					}, nil, nil)
+					return state, &compozyupdate.Release{Version: "v1.2.0"},
+						&compozyupdate.TargetError{
+							Target: compozyupdate.TargetApp,
+							Err:    errors.New("unreadable app state"),
+						}
+				},
+			}, nil
+		}
+		stdout, progress, err := executeRootCommand(t, deps, "update", "--check", "-o", "json")
+		if err != nil || progress != "" {
+			t.Fatalf("update --check = %q, %v", progress, err)
+		}
+		var record updateRecord
+		if err := json.Unmarshal([]byte(stdout), &record); err != nil {
+			t.Fatal(err)
+		}
+		if record.Status != compozyupdate.StatusAvailable || record.Runtime.LatestVersion != "v1.2.0" ||
+			record.App != nil {
+			t.Fatalf("update record = %+v, want only the promoted runtime", record)
+		}
+	})
+
 	t.Run("Should reject combining check and cancel", func(t *testing.T) {
 		t.Parallel()
 

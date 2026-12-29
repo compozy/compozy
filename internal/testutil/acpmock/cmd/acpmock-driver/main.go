@@ -14,6 +14,7 @@ import (
 	sdkmcp "github.com/modelcontextprotocol/go-sdk/mcp"
 
 	"github.com/compozy/compozy/internal/testutil/acpmock"
+	"github.com/compozy/compozy/internal/testutil/acpwire"
 )
 
 var (
@@ -100,7 +101,7 @@ func main() {
 		cancelLifecycle:  cancelLifecycle,
 		sessions:         make(map[string]*sessionState),
 	}
-	conn := acpsdk.NewAgentSideConnection(agent, os.Stdout, os.Stdin)
+	conn := acpsdk.NewAgentSideConnection(agent, acpwire.WithPromptUsage(os.Stdout), os.Stdin)
 	agent.SetAgentConnection(conn)
 	<-conn.Done()
 	if err := agent.closeNativeTools(); err != nil {
@@ -144,9 +145,13 @@ func (a *mockAgent) Initialize(
 	_ context.Context,
 	_ acpsdk.InitializeRequest,
 ) (acpsdk.InitializeResponse, error) {
+	var meta acpsdk.Meta
+	if err := meta.Set("steering", map[string]bool{"supported": a.agent.SteerOutcome != ""}); err != nil {
+		return acpsdk.InitializeResponse{}, err
+	}
 	return acpsdk.InitializeResponse{
 		ProtocolVersion: acpsdk.ProtocolVersionNumber,
-		Meta:            map[string]any{"steering": map[string]any{"supported": a.agent.SteerOutcome != ""}},
+		Meta:            meta,
 		AgentCapabilities: acpsdk.AgentCapabilities{
 			LoadSession: a.agent.SupportsLoadSession(),
 			PromptCapabilities: acpsdk.PromptCapabilities{
@@ -182,6 +187,13 @@ func (a *mockAgent) CloseSession(
 	params acpsdk.CloseSessionRequest,
 ) (acpsdk.CloseSessionResponse, error) {
 	return acpsdk.CloseSessionResponse{}, a.closeSessionNativeTools(string(params.SessionId))
+}
+
+func (a *mockAgent) DeleteSession(
+	context.Context,
+	acpsdk.DeleteSessionRequest,
+) (acpsdk.DeleteSessionResponse, error) {
+	return acpsdk.DeleteSessionResponse{}, acpsdk.NewMethodNotFound(acpsdk.AgentMethodSessionDelete)
 }
 
 func (a *mockAgent) ListSessions(

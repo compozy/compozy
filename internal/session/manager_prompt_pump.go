@@ -94,7 +94,12 @@ func (m *Manager) batchPromptPumpEvent(
 	runtimeEvent bool,
 ) bool {
 	if run.session.hasProviderSecretRedactions() {
+		hadText := event.Text != ""
 		event = coalescer.redactReply(event)
+		if hadText && event.Text == "" && event.Type == acp.EventTypeAgentMessage {
+			// The secret filter holds this prefix. It has no visible or durable event yet.
+			return false
+		}
 	}
 	// Track tool ingress before deciding whether a waiting boundary needs a durable flush.
 	boundary := run.session.trackSteerToolEvent(event, run.turnState.turnID)
@@ -118,6 +123,9 @@ func promptStreamFailureWithoutTerminal(
 		return promptCancellationTerminalEvent(), true
 	}
 	info := run.session.Info()
+	if info != nil && info.State == StateStopping && run.session.userStopRequested() {
+		return promptCancellationTerminalEvent(), true
+	}
 	if info == nil || info.State != StateActive {
 		return acp.AgentEvent{}, false
 	}
@@ -363,7 +371,7 @@ func (m *Manager) revalidateSettledWorkSignals(ctx context.Context, target *Sess
 	}
 	state := m.workSignals.Inspect(ctx, target.ID, m.now().UTC())
 	target.mu.Lock()
-	target.supervisionState = state
+	target.installSupervisionLocked(state)
 	target.mu.Unlock()
 }
 

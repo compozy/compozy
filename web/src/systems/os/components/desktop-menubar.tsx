@@ -3,6 +3,7 @@ import { useLocale } from "@compozy/i18n/react";
 import { useEffect } from "react";
 
 import { ScriptApprovalsBellSection } from "@/systems/agent";
+import { DeviceConfirmationsBellSection } from "@/systems/credentials";
 import { HostedComputerMenu, useHostedBrowserContext } from "@/systems/computers";
 import { DaemonRecoveryStatusHost } from "@/systems/status";
 import type { WorktreeRemovalBatch } from "@/systems/workspace";
@@ -228,10 +229,8 @@ function DesktopMenubarChrome({
     onOpenChange: (open: boolean) => onOverlayOpenChange(id, open),
   });
 
-  const { focusAttentionRow, scriptApprovals } = useMenubarAttention(
-    onOverlayOpenChange,
-    activeOverlay === "bell"
-  );
+  const { focusAttentionRow, scriptApprovals, deviceConfirmations, waitingCount } =
+    useMenubarAttention(onOverlayOpenChange, activeOverlay === "bell");
   const usage = useProviderUsageSurface();
   const usageVisible = usage.trayVisible;
   const usageOpen = activeOverlay === "usage";
@@ -270,7 +269,7 @@ function DesktopMenubarChrome({
           state={update.state}
         />
       }
-      notifications={attention.notificationCount + scriptApprovals.items.length}
+      notifications={attention.notificationCount + waitingCount}
       onCommandClick={() => onRunCommand("palette.open")}
       onDesktopsClick={() => onOverlayOpenChange("desktops", activeOverlay !== "desktops")}
       desktopsOpen={activeOverlay === "desktops"}
@@ -368,6 +367,8 @@ function DesktopMenubarChrome({
             data-testid="os-bell-popover"
           >
             <AttentionBell
+              deviceCount={deviceConfirmations.devices.length}
+              devices={<DeviceConfirmationsBellSection {...deviceConfirmations} />}
               scriptCount={scriptApprovals.items.length}
               scriptsUnavailable={scriptApprovals.unavailable}
               scripts={

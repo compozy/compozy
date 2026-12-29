@@ -34,6 +34,7 @@ Also read the applicable references below before the operation. Paths are relati
 - Background roles, builtin identities and fallback routing: references/runtime-operations-daemon.md; references/agent-definitions.md.
 - Virtual desktops, windows and layouts: references/window-management.md.
 - Terminals, command execution, input and journal: references/terminal.md.
+- Passwords and one-time codes from 1Password, `op://` references and approval requests: references/credentials.md.
 - Browser tabs, page actions, login handoff, browser monitors and evidence: [references/browser.md](references/browser.md).
 - Skill proposals, installation scope and operator review: references/skill-authoring.md.
 - Explicit always-on notes/memory: references/agent-memory.md.
@@ -45,6 +46,7 @@ Also read the applicable references below before the operation. Paths are relati
 - Extension code, manifests, permissions, SDK declarations and palette contributions: references/extension-authoring.md; references/extensions.md.
 - Discover, read and develop session panels: references/session-panels.md.
 - Config keys/defaults/scopes/apply lifecycle, including `runtime_mcp` and `external_default`; Automations and suggestions: references/configuration.md.
+- To message a session or run a command elsewhere, read `references/agent-reach.md`.
 - For Remote Computers cloud readiness, verification keys, sign-in policy, phones, and push notifications, read references/computers.md.
 - Worktree creation/binding/exit/delivery/removal/recovery; isolated delegation and subagent Git/PR facts: references/worktrees.md.
 - Operator profile selection and lifecycle: references/profiles.md.

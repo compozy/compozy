@@ -16,8 +16,10 @@ const (
 	ModeApproveAll   Mode = "approve-all"
 )
 
-// ModeSource resolves the effective permission mode of a live session.
+// SessionFacts describes the effective permission mode of a live session.
 type SessionFacts struct {
+	Confined        bool
+	WorkspacePaths  []string
 	Mode            Mode
 	WorkspaceAccess string
 	ProfileID       string
@@ -35,10 +37,10 @@ const (
 	ConsentReject Consent = "reject"
 )
 
-// SessionConsentCache stores one cross-workspace answer per live session.
+// SessionConsentCache stores one answer per live session and place.
 type SessionConsentCache interface {
-	ConsentFor(ctx context.Context, sessionID string) (Consent, bool)
-	PutConsent(ctx context.Context, sessionID string, consent Consent)
+	ConsentFor(ctx context.Context, sessionID, place string) (Consent, bool)
+	PutConsent(ctx context.Context, sessionID, place string, consent Consent)
 }
 
 // AuditEmitter appends one best-effort record per decision.
@@ -48,8 +50,9 @@ type AuditEmitter interface {
 
 // Deps contains every dependency required by DefaultPolicy.
 type Deps struct {
-	Facts   SessionFactsSource
-	Consent SessionConsentCache
-	Audit   AuditEmitter
-	Log     *slog.Logger
+	WorkspaceInFolders func(context.Context, string, []string) bool
+	Facts              SessionFactsSource
+	Consent            SessionConsentCache
+	Audit              AuditEmitter
+	Log                *slog.Logger
 }

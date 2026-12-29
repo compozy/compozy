@@ -117,6 +117,9 @@ func (m *Manager) prepareStartingSessionStop(
 			return session, run, true, persistErr
 		}
 	}
+	if stopRun != nil {
+		m.onStopCommitted(ctx, session, stopRun)
+	}
 	if run == nil {
 		return session, nil, true, nil
 	}

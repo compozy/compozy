@@ -5,7 +5,9 @@ import (
 	"sync"
 	"sync/atomic"
 
+	"github.com/compozy/compozy/internal/credential"
 	"github.com/compozy/compozy/internal/loop/execution"
+	"github.com/compozy/compozy/internal/store"
 )
 
 // outboxSignalKind identifies which durable outbox a transaction wrote.
@@ -49,16 +51,21 @@ func (s *outboxSignalSet) load() outboxSignalKind {
 type outboxSignalExecutor struct {
 	globalSQLExecutor
 	outboxSignalSet
+	signals                *outboxSignalHub
+	messages               []messageCommit
+	decisions              sessionDecisions
 	supersededReplyWatches []string
 	reservations           []execution.Execution
 }
 
 // outboxSignalHub owns the post-commit wake callbacks shared by all repositories.
 type outboxSignalHub struct {
-	mu          sync.RWMutex
-	loopEffect  func()
-	goalSession func()
-	reservation func(context.Context, *execution.Execution)
+	mu                 sync.RWMutex
+	message            func(string, store.SessionMessageReceipt)
+	loopEffect         func()
+	goalSession        func()
+	reservation        func(context.Context, *execution.Execution)
+	credentialDecision func(context.Context, credential.Change)
 }
 
 // SetLoopEffectCommitSignal installs the callback invoked after a transaction

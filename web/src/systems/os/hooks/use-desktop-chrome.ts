@@ -160,10 +160,7 @@ export function useDesktopChrome(
     recoverClient: rejectedToken => recoverClient.current?.(rejectedToken),
   }));
   useEffect(() => {
-    const browserCloses = browserWindowCloseMemory({
-      windows: () => manager.getState().windows,
-      partition: () => activeWorkspaceId,
-    });
+    const browserCloses = browserWindowCloseMemory(manager, activeWorkspaceId);
     // Unsaved edits ask first: keeping them must not leave a terminal already terminated.
     manager.setCloseGuard(
       composeCloseGuards(
@@ -177,6 +174,7 @@ export function useDesktopChrome(
       }
     );
     return () => {
+      browserCloses.dispose();
       unsavedClose.cancel();
       terminalClose.cancel();
       manager.setCloseGuard(null);
@@ -188,6 +186,7 @@ export function useDesktopChrome(
     terminalCloseWorkspaceId,
     queryClient,
     activeWorkspaceId,
+    profileId,
   ]);
   useEffect(() => {
     let lastRejected = "";

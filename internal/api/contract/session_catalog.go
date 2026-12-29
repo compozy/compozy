@@ -8,6 +8,14 @@ import (
 	"github.com/compozy/compozy/internal/session"
 )
 
+const CapabilitySessionRows = "session_rows.v1"
+
+// SessionRowsResponse omits list-specific labels and groups inaccessible IDs with unknown IDs.
+type SessionRowsResponse struct {
+	Sessions []SessionPayload `json:"sessions"`
+	Missing  []string         `json:"missing"`
+}
+
 // SessionCatalogResponse wraps one bounded public session catalog page.
 type SessionCatalogResponse struct {
 	LabelBuckets         []store.SessionLabelBucket `json:"label_buckets,omitempty"`

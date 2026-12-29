@@ -59,12 +59,17 @@ DELETE FROM messages WHERE session_id = sqlc.arg(session_id);
 -- name: DeleteSessionToolTargets :exec
 DELETE FROM tool_targets WHERE session_id = sqlc.arg(session_id);
 
--- name: UpsertMessage :exec
+-- name: DeletePageMessages :exec
+DELETE FROM messages
+WHERE session_id = sqlc.arg(session_id)
+ AND entry_key IN (SELECT value FROM json_each(sqlc.arg(page), '$.Removed'));
+
+-- name: UpsertPageMessages :exec
 INSERT INTO messages (session_id, entry_key, sequence, author, occurred_at, content, sender_title)
-VALUES (
-	sqlc.arg(session_id), sqlc.arg(entry_key), sqlc.arg(sequence), sqlc.arg(author),
-	sqlc.arg(occurred_at), sqlc.arg(content), sqlc.arg(sender_title)
-)
+SELECT sqlc.arg(session_id), json_extract(m.value, '$.EntryKey'), json_extract(m.value, '$.Sequence'),
+ json_extract(m.value, '$.Author'), json_extract(m.value, '$.OccurredAt'),
+ json_extract(m.value, '$.Content'), json_extract(m.value, '$.SenderTitle')
+FROM json_each(sqlc.arg(page), '$.Messages') AS m WHERE true
 ON CONFLICT (session_id, entry_key) DO UPDATE SET
 	sequence = excluded.sequence,
 	author = excluded.author,
@@ -77,46 +82,81 @@ WHERE messages.content <> excluded.content
 	OR messages.occurred_at <> excluded.occurred_at
 	OR messages.sender_title <> excluded.sender_title;
 
--- name: DeleteMessage :exec
-DELETE FROM messages WHERE session_id = sqlc.arg(session_id) AND entry_key = sqlc.arg(entry_key);
+-- name: ListPageTargetIDs :many
+SELECT DISTINCT target_id FROM tool_target_uses
+WHERE session_id = sqlc.arg(session_id)
+ AND sequence IN (SELECT value FROM json_each(sqlc.arg(page), '$.Sequences'));
 
--- name: ListEntryToolTargetIDs :many
-SELECT target_id FROM tool_target_uses
-WHERE session_id = sqlc.arg(session_id) AND sequence = sqlc.arg(sequence);
+-- name: HasEntryToolUse :one
+SELECT CAST(EXISTS (
+	SELECT 1 FROM tool_target_uses
+	WHERE session_id = sqlc.arg(session_id) AND sequence = sqlc.arg(sequence)
+) AS BOOLEAN);
 
--- name: DeleteEntryToolTargetUses :exec
+-- name: DeletePageUses :exec
 DELETE FROM tool_target_uses
-WHERE session_id = sqlc.arg(session_id) AND sequence = sqlc.arg(sequence);
+WHERE session_id = sqlc.arg(session_id)
+ AND sequence IN (SELECT value FROM json_each(sqlc.arg(page), '$.Sequences'));
 
--- name: EnsureToolTarget :one
+-- name: EnsurePageTargets :many
 INSERT INTO tool_targets (session_id, kind, action, target, uses, last_sequence, last_at)
-VALUES (sqlc.arg(session_id), sqlc.arg(kind), sqlc.arg(action), sqlc.arg(target), 0, 0, 0)
+SELECT sqlc.arg(session_id), json_extract(u.value, '$.Kind'), json_extract(u.value, '$.Action'),
+ json_extract(u.value, '$.Target'), 0, 0, 0
+FROM json_each(sqlc.arg(page), '$.Uses') AS u WHERE true
 ON CONFLICT (session_id, action, target) DO UPDATE SET kind = excluded.kind
 RETURNING id;
 
--- name: InsertToolTargetUses :exec
+-- name: InsertPageUses :exec
 INSERT INTO tool_target_uses (target_id, session_id, sequence, uses, used_at)
-VALUES (
-	sqlc.arg(target_id), sqlc.arg(session_id), sqlc.arg(sequence), sqlc.arg(uses), sqlc.arg(used_at)
-);
+SELECT t.id, t.session_id, json_extract(u.value, '$.Sequence'), json_extract(u.value, '$.Uses'),
+ json_extract(u.value, '$.UsedAt')
+FROM json_each(sqlc.arg(page), '$.Uses') AS u CROSS JOIN tool_targets AS t
+WHERE t.session_id = sqlc.arg(session_id)
+ AND t.action = json_extract(u.value, '$.Action') AND t.target = json_extract(u.value, '$.Target');
 
--- name: RefreshToolTarget :exec
+-- name: RefreshPageTargets :exec
 UPDATE tool_targets
 SET uses = (SELECT COALESCE(SUM(u.uses), 0) FROM tool_target_uses AS u WHERE u.target_id = tool_targets.id),
 	last_sequence = (
 		SELECT COALESCE(MAX(u.sequence), 0) FROM tool_target_uses AS u WHERE u.target_id = tool_targets.id
 	),
 	last_at = (SELECT COALESCE(MAX(u.used_at), 0) FROM tool_target_uses AS u WHERE u.target_id = tool_targets.id)
-WHERE tool_targets.id = sqlc.arg(id);
+WHERE tool_targets.id IN (SELECT value FROM json_each(sqlc.arg(ids)));
 
--- name: DeleteUnusedToolTarget :exec
-DELETE FROM tool_targets WHERE id = sqlc.arg(id) AND uses = 0;
+-- name: DeleteUnusedPageTargets :exec
+DELETE FROM tool_targets WHERE id IN (SELECT value FROM json_each(sqlc.arg(ids))) AND uses = 0;
 
 -- name: ListSessionMessages :many
 SELECT entry_key, sequence, author, occurred_at, content, sender_title
 FROM messages
 WHERE session_id = sqlc.arg(session_id)
 ORDER BY sequence;
+
+-- name: ListConversationTail :many
+SELECT * FROM messages
+WHERE session_id = sqlc.arg(session_id)
+ORDER BY sequence DESC, id DESC
+LIMIT sqlc.arg(row_limit);
+
+-- name: ListConversationNeighbors :many
+-- Each side can fill the window when a tool has no message at the selected sequence.
+WITH earlier AS (
+	SELECT a.id FROM messages AS a
+	WHERE a.session_id = sqlc.arg(session_id) AND a.sequence < sqlc.arg(anchor)
+	ORDER BY a.sequence DESC, a.id DESC LIMIT sqlc.arg(row_limit)
+), selected AS (
+	SELECT b.id FROM messages AS b
+	WHERE b.session_id = sqlc.arg(session_id) AND b.sequence = sqlc.arg(anchor)
+	ORDER BY b.id DESC LIMIT 1
+), later AS (
+	SELECT c.id FROM messages AS c
+	WHERE c.session_id = sqlc.arg(session_id) AND c.sequence > sqlc.arg(anchor)
+	ORDER BY c.sequence, c.id LIMIT sqlc.arg(row_limit)
+)
+SELECT m.* FROM (
+	SELECT id FROM earlier UNION ALL SELECT id FROM selected UNION ALL SELECT id FROM later
+) AS pick CROSS JOIN messages AS m ON m.id = pick.id
+ORDER BY m.sequence, m.id;
 
 -- name: ListMessagesByID :many
 SELECT id, session_id, entry_key, sequence, author, occurred_at, content, sender_title

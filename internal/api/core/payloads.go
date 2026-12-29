@@ -36,6 +36,7 @@ func HookCatalogPayloadsFromEntries(entries []hookspkg.CatalogEntry) []contract.
 	payloads := make([]contract.HookCatalogPayload, 0, len(entries))
 	for _, entry := range entries {
 		payload := contract.HookCatalogPayload{
+			ApprovalState:         entry.ApprovalState,
 			Order:                 entry.Order,
 			Name:                  entry.Name,
 			Event:                 entry.Event.String(),

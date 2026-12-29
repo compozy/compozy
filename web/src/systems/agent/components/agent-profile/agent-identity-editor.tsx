@@ -1,177 +1,28 @@
 import { type Locale, getLocale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/agent";
+import * as looks from "@compozy/i18n/messages/agent_looks";
 import { useLocale } from "@compozy/i18n/react";
-/** S5: who the agent is, edited where it's shown. The avatar opens its picker, the words edit in place. */
-import { Dices, Pencil } from "@compozy/ui/icons";
+/** S5: who the agent is, edited where it's shown. The avatar opens the look chooser, the words edit in place. */
+import { Pencil } from "@compozy/ui/icons";
 import { useState, type KeyboardEvent } from "react";
 
 import {
-  Button,
   FieldError,
   Input,
   isImeKey,
-  PillGroup,
-  Popover,
-  PopoverContent,
-  PopoverTrigger,
-  SymbolPicker,
   Textarea,
   cn,
-  identitySurfaceFor,
   type AgentAvatarAppearance,
   type AgentAvatarState,
-  type SymbolValue,
 } from "@compozy/ui";
 
-import {
-  PROFILE_EMOJIBASE_URL,
-  PROFILE_IDENTITY_SWATCHES,
-  profileIdentitySwatches,
-  profileSpriteUrl,
-  useProfileIconCatalog,
-} from "@/systems/profiles";
-import { useThemePreference } from "@/systems/theme";
-
-import { nextAgentAvatarSeed } from "../../lib/agent-avatar-seed";
-import { withAutoAvatarColor } from "../../lib/agent-create-identity";
-import {
-  agentSymbolAppearance,
-  agentSymbolBackgroundOf,
-  agentSymbolOf,
-} from "../../lib/agent-symbol-appearance";
+import { agentAvatarColors } from "../../lib/agent-avatar-colors";
+import { drawnLook } from "../../lib/agent-create-identity";
+import { sameAppearance, type LooksInUse } from "../../lib/agent-look-model";
+import { AgentAvatarChooserDialog } from "../agent-avatar-chooser";
 import { AgentMark } from "../agent-mark";
 
-type AvatarMode = "generated" | "symbol";
-
-const MODE_ITEMS = (locale: Locale) => [
-  {
-    value: "generated" as const,
-    get label() {
-      return m.agent_generated({}, { locale });
-    },
-  },
-  {
-    value: "symbol" as const,
-    get label() {
-      return m.agent_icon_or_emoji({}, { locale });
-    },
-  },
-];
-
-const SYMBOL_COLOR = "#2aa8a8";
-
-/**
- * A pending pick shows the color it will save with, so an Auto pick doesn't change color on save.
- * The saved face stays as every other view draws it: a default face keeps its seed-chosen hue.
- */
-function previewFace(appearance: AgentAvatarAppearance, pending: boolean) {
-  return pending
-    ? withAutoAvatarColor(
-        appearance,
-        PROFILE_IDENTITY_SWATCHES.map(swatch => swatch.value)
-      )
-    : appearance;
-}
-
-interface PaneProps {
-  appearance: AgentAvatarAppearance;
-  name: string;
-  label: string;
-  onPick: (next: AgentAvatarAppearance) => void;
-}
-
-function generated(seed: string, color: string | undefined): AgentAvatarAppearance {
-  return { avatar: "generated", seed, generation: 1, ...(color ? { color } : {}) };
-}
-
-function GeneratedPane({
-  appearance,
-  name,
-  label,
-  onPick,
-  pending,
-}: PaneProps & { pending: boolean }) {
-  const locale = useLocale();
-
-  const seed = appearance.avatar === "generated" ? appearance.seed : name;
-  const { color } = appearance;
-  return (
-    <div className="flex flex-col gap-3">
-      <div className="flex items-center gap-3 rounded-md bg-sunken p-3">
-        <AgentMark
-          appearance={previewFace(generated(seed, color), pending)}
-          label={label}
-          quietIdle
-          size={48}
-          surfaceClassName="ring-sunken"
-        />
-        <Button
-          onClick={() => onPick(generated(nextAgentAvatarSeed(seed), color))}
-          size="sm"
-          type="button"
-          variant="secondary"
-        >
-          <Dices aria-hidden="true" />
-          {m.agent_shuffle({}, { locale })}
-        </Button>
-      </div>
-      <fieldset className="flex flex-wrap items-center gap-1.5">
-        <legend className="sr-only">{m.agent_color({}, { locale })}</legend>
-        <Button
-          aria-pressed={color === undefined}
-          onClick={() => onPick(generated(seed, undefined))}
-          size="xs"
-          type="button"
-          variant={color === undefined ? "secondary" : "ghost"}
-        >
-          {m.agent_auto({}, { locale })}
-        </Button>
-        {profileIdentitySwatches(locale).map(swatch => (
-          <button
-            aria-label={swatch.label}
-            aria-pressed={color === swatch.value}
-            className={cn(
-              "size-5 rounded-full outline-none focus-visible:shadow-focus-ring",
-              color === swatch.value && "ring-2 ring-fg ring-offset-2 ring-offset-popover"
-            )}
-            key={swatch.value}
-            onClick={() => onPick(generated(seed, swatch.value))}
-            style={{ backgroundColor: swatch.value }}
-            type="button"
-          />
-        ))}
-      </fieldset>
-    </div>
-  );
-}
-
-function SymbolPane({ appearance, onPick }: Pick<PaneProps, "appearance" | "onPick">) {
-  const locale = useLocale();
-  const { resolvedTheme } = useThemePreference();
-  const catalog = useProfileIconCatalog();
-  const color = appearance.color ?? SYMBOL_COLOR;
-  const symbol = agentSymbolOf(appearance);
-  const background = agentSymbolBackgroundOf(appearance);
-  const commit = (next: SymbolValue, nextColor: string, nextBackground = background) =>
-    onPick(agentSymbolAppearance(next, nextColor, nextBackground));
-  return (
-    <SymbolPicker
-      color={color}
-      emojibaseUrl={PROFILE_EMOJIBASE_URL}
-      icons={catalog.icons}
-      iconsLoading={catalog.loading}
-      background={background}
-      onBackgroundChange={next => commit(symbol, color, next)}
-      onColorChange={next => commit(symbol, next)}
-      onSymbolChange={next => commit(next, color)}
-      spriteUrl={profileSpriteUrl}
-      surface={identitySurfaceFor(resolvedTheme)}
-      swatches={profileIdentitySwatches(locale)}
-      symbol={symbol}
-    />
-  );
-}
-
+/** The avatar opens the chooser. Closing it saves the look, and only when the look is another one. */
 export function AgentAvatarEditor({
   appearance,
   name,
@@ -180,6 +31,8 @@ export function AgentAvatarEditor({
   state,
   size,
   readOnly,
+  hasBody = false,
+  looksInUse,
   onSave,
 }: {
   appearance: AgentAvatarAppearance;
@@ -189,18 +42,19 @@ export function AgentAvatarEditor({
   state: AgentAvatarState;
   size: number;
   readOnly: boolean;
+  /** Only an always-on agent has a body. */
+  hasBody?: boolean;
+  /** The looks of the other agents of the profile. */
+  looksInUse?: LooksInUse;
   onSave: (next: AgentAvatarAppearance) => void;
 }) {
   const locale = useLocale();
-
+  const [open, setOpen] = useState(false);
   const [picked, setPicked] = useState<AgentAvatarAppearance | null>(null);
-  const [mode, setMode] = useState<AvatarMode>(
-    appearance.avatar === "generated" ? "generated" : "symbol"
-  );
   const current = picked ?? appearance;
   const avatar = (
     <AgentMark
-      appearance={previewFace(current, picked !== null)}
+      appearance={drawnLook(current, appearance, agentAvatarColors())}
       label={label}
       provider={provider}
       quietIdle
@@ -209,18 +63,20 @@ export function AgentAvatarEditor({
     />
   );
   if (readOnly) return avatar;
+  const onOpenChange = (next: boolean) => {
+    setOpen(next);
+    if (next || !picked) return;
+    if (!sameAppearance(picked, appearance)) onSave(picked);
+    setPicked(null);
+  };
   return (
-    <Popover
-      onOpenChange={open => {
-        if (open || !picked) return;
-        onSave(picked);
-        setPicked(null);
-      }}
-    >
-      <PopoverTrigger
-        aria-label={m.agent_change_picture({}, { locale })}
-        className="group/avatar relative shrink-0 rounded-full outline-none focus-visible:shadow-focus-ring"
+    <>
+      <button
+        aria-label={looks.agent_looks_chooser_open({}, { locale })}
+        className="group/avatar relative shrink-0 cursor-pointer rounded-full outline-none focus-visible:shadow-focus-ring"
         data-testid="agent-profile-avatar"
+        onClick={() => onOpenChange(true)}
+        type="button"
       >
         {avatar}
         <span
@@ -229,22 +85,18 @@ export function AgentAvatarEditor({
         >
           <Pencil className="size-3" />
         </span>
-      </PopoverTrigger>
-      <PopoverContent align="start" className="flex w-96 max-w-(--available-width) flex-col gap-3">
-        <PillGroup items={MODE_ITEMS(locale)} onChange={setMode} size="md" value={mode} />
-        {mode === "generated" ? (
-          <GeneratedPane
-            appearance={current}
-            label={label}
-            name={name}
-            onPick={setPicked}
-            pending={picked !== null}
-          />
-        ) : (
-          <SymbolPane appearance={current} onPick={setPicked} />
-        )}
-      </PopoverContent>
-    </Popover>
+      </button>
+      <AgentAvatarChooserDialog
+        alwaysOn={hasBody}
+        appearance={current}
+        inUse={looksInUse}
+        label={label}
+        name={name}
+        onChange={setPicked}
+        onOpenChange={onOpenChange}
+        open={open}
+      />
+    </>
   );
 }
 

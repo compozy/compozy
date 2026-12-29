@@ -16,6 +16,15 @@ last_report: docs/qa/reports/2026-10-02-untested.md
 overlaps: ET-terminal-browser-lifecycle
 ---
 
+## Terminal header controls
+
+1. Open two terminals in a split. Select **Hide terminal** in one window. Check that its neighbor fills the tab.
+2. Right-click the tab and select **Reopen closed tab**. Check that both terminals occupy their previous positions.
+3. Pin the tab. Check that each split member still offers **Hide terminal**.
+4. Hide one member. The last window in the pinned tab must omit the action until you unpin the tab.
+5. Check that the empty launcher and other apps omit **Hide terminal**.
+6. Check both themes at 320 and 2560 pixels. Switch to Brazilian Portuguese. Check the tooltip and accessible name **Ocultar terminal**.
+
 ## Work in the grid and return to the prompt (PR #2394)
 
 1. Open a worktree. Change to a subdirectory with spaces. Check the shortened path, full tooltip, and worktree.

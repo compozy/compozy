@@ -63,7 +63,9 @@ import {
   resetProfileViews,
   setProfileView,
 } from "@/systems/profiles";
-import { useSessions } from "@/systems/session";
+import { sessionTranscriptOptions, useSessions } from "@/systems/session";
+import { useRuntimeIdentity } from "@/systems/status";
+import { runtimeIdentityFixture } from "@/systems/status/mocks/fixtures";
 import {
   useHookCatalog,
   useSettingsApplyRecords,
@@ -94,6 +96,8 @@ const adapterMocks = vi.hoisted(() => ({
   fetchOnboardingStatus: vi.fn(),
   fetchProfileSelection: vi.fn(),
   fetchStatus: vi.fn(),
+  fetchRuntimeIdentity: vi.fn(),
+  fetchSessionTranscript: vi.fn(),
   fetchSessions: vi.fn(),
   fetchWorkspace: vi.fn(),
   fetchWorkspaces: vi.fn(),
@@ -180,11 +184,13 @@ vi.mock("@/systems/profiles/adapters/profiles-api", async importOriginal => ({
 
 vi.mock("@/systems/session/adapters/session-api", async importOriginal => ({
   ...(await importOriginal<typeof import("@/systems/session/adapters/session-api")>()),
+  fetchSessionTranscript: adapterMocks.fetchSessionTranscript,
   fetchSessions: adapterMocks.fetchSessions,
 }));
 
 vi.mock("@/systems/status/adapters/daemon-api", async importOriginal => ({
   ...(await importOriginal<typeof import("@/systems/status/adapters/daemon-api")>()),
+  fetchRuntimeIdentity: adapterMocks.fetchRuntimeIdentity,
   fetchStatus: adapterMocks.fetchStatus,
 }));
 
@@ -272,7 +278,13 @@ vi.mock("@/systems/loops/adapters/loop-run-reads-api", async importOriginal => (
 }));
 
 import { Route as AppRoute } from "../../_app";
-import { ensureRouteQueryData } from "../-route-preload";
+import { browserApi } from "@/systems/browser/adapters/browser-api";
+import { browserQueries } from "@/systems/browser/queries";
+import {
+  browserStatusFixture,
+  browserTabPageFixture,
+} from "@/systems/browser/mocks/browser-wire-fixtures";
+import { ensureRouteQueryData, preloadBrowserRoute } from "../-route-preload";
 import { Route as AgentDetailRoute } from "../agents.$name.index";
 import { Route as AgentPageRoute } from "../agents.$name.$page";
 import { Route as AgentsRoute } from "../agents.index";
@@ -777,6 +789,7 @@ describe("route query preloading", () => {
     adapterMocks.fetchWorkspace.mockResolvedValue({ ...workspace, providers: [] });
     adapterMocks.fetchOnboardingStatus.mockResolvedValue({ completed: true });
     adapterMocks.getProviderUsage.mockResolvedValue(defaultUsageEnvelope());
+    adapterMocks.fetchRuntimeIdentity.mockResolvedValue(runtimeIdentityFixture);
     adapterMocks.fetchStatus.mockResolvedValue({ daemon: { user_home_dir: "/home/operator" } });
     adapterMocks.fetchProfileSelection.mockResolvedValue({ profile: "default" });
     adapterMocks.fetchAgents.mockResolvedValue([]);
@@ -911,6 +924,46 @@ describe("route query preloading", () => {
       queryClient.clear();
     }
   });
+
+  it.each([true, false])(
+    "Should negotiate the first transcript before the shell mounts (supports tool details %s)",
+    async supported => {
+      const queryClient = createQueryClient();
+      const identity = createDeferred<typeof runtimeIdentityFixture>();
+      adapterMocks.fetchRuntimeIdentity.mockReturnValueOnce(identity.promise);
+      adapterMocks.fetchSessionTranscript.mockResolvedValueOnce({
+        entries: [],
+        epoch: 1,
+        generation: 1,
+        max_sequence: 0,
+        limit: 200,
+        has_older: false,
+      });
+      await prepareAppProfile(queryClient);
+      expect(adapterMocks.fetchRuntimeIdentity).toHaveBeenCalledTimes(1);
+      const page = queryClient.ensureInfiniteQueryData(
+        sessionTranscriptOptions(workspace.id, "session-1")
+      );
+      expect(adapterMocks.fetchSessionTranscript).not.toHaveBeenCalled();
+      identity.resolve({
+        ...runtimeIdentityFixture,
+        capabilities: supported ? ["tool_details.v1"] : [],
+      });
+      await page;
+      expect(adapterMocks.fetchSessionTranscript).toHaveBeenCalledExactlyOnceWith(
+        workspace.id,
+        "session-1",
+        supported ? { tool_details: "reference" } : {},
+        expect.any(AbortSignal)
+      );
+      const unmount = mountQueries(queryClient, () => {
+        useRuntimeIdentity();
+      });
+      expect(adapterMocks.fetchRuntimeIdentity).toHaveBeenCalledTimes(1);
+      unmount();
+      queryClient.clear();
+    }
+  );
 
   // The usage tray read is optional to the desktop: an unanswered /api/provider-usage must neither
   // hold the app route nor delay the warmups beside it, and it still warms the acting profile's key.
@@ -1114,6 +1167,28 @@ describe("route query preloading", () => {
       }
       unmount();
       queryClient.clear();
+    }
+  );
+
+  it.each(["global", "@user", workspace.id])(
+    "Should reuse the Browser Start list for %s",
+    async workspaceId => {
+      const client = createQueryClient();
+      const scope = { workspaceId, profile: readActingProfile(client) };
+      const status = vi.spyOn(browserApi, "status").mockResolvedValue(browserStatusFixture());
+      const list = vi.spyOn(browserApi, "list").mockResolvedValue(browserTabPageFixture());
+      try {
+        await preloadBrowserRoute(client, workspaceId);
+        await client.ensureInfiniteQueryData(browserQueries.tabs(scope, ""));
+        expect(list).toHaveBeenCalledTimes(1);
+        expect(list.mock.calls[0]?.[1]).toMatchObject({ session_id: "" });
+        expect(status).toHaveBeenCalledTimes(1);
+        expect(client.getQueryState(browserQueries.tabs(scope).queryKey)).toBeUndefined();
+      } finally {
+        list.mockRestore();
+        status.mockRestore();
+        client.clear();
+      }
     }
   );
 

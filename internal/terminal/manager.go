@@ -42,6 +42,11 @@ type tombstone struct {
 
 // Service is the daemon-owned terminal domain authority.
 type Service struct {
+	credentials          CredentialLeaser
+	credentialUses       int
+	credentialsIdle      chan struct{}
+	credentialCtx        context.Context
+	cancelCredentials    context.CancelFunc
 	sessionWriteGuard    func(context.Context, string) (context.Context, func(), error)
 	pty                  terminalpty.PTY
 	workspaces           WorkspaceResolver
@@ -62,6 +67,7 @@ type Service struct {
 	activityProbeTimeout time.Duration
 	closeProbeTimeout    time.Duration
 	agentNiceness        int
+	commandPace          *commandPace
 	accountShell         AccountShellResolver
 	sessionHome          SessionHomeResolver
 	inspectProcess       func(pid int) (procutil.ScannedProcess, error)
@@ -360,6 +366,9 @@ func (m *Service) Shutdown(ctx context.Context) error {
 		return m.waitForShutdown(ctx, done)
 	}
 	m.closing = true
+	if m.cancelCredentials != nil {
+		m.cancelCredentials()
+	}
 	reaperStop := m.reaperStop
 	done := m.shutdownDone
 	m.mu.Unlock()
@@ -393,7 +402,7 @@ func (m *Service) drain(ctx context.Context, reaperStop chan struct{}) {
 	closeErrors := []error{m.archiveTerminals(ctx, "shutdown", "daemon-shutdown", func(terminalKey) bool {
 		return true
 	})}
-	closeErrors = append(closeErrors, m.waitAllProducers(ctx))
+	closeErrors = append(closeErrors, m.waitAllProducers(ctx), m.WaitCredentialDeliveries(ctx))
 	journalCtx, cancelJournal := context.WithTimeout(ctx, defaultJournalShutdownTimeout)
 	closeErrors = append(closeErrors, m.journal.Shutdown(journalCtx))
 	cancelJournal()
@@ -429,6 +438,10 @@ func (m *Service) lookup(key terminalKey) (*session, error) {
 func (m *Service) admit(ctx context.Context, _ string, actor Actor) error {
 	if strings.TrimSpace(actor.ProfileID) == "" {
 		return errors.New("terminal: actor profile is required")
+	}
+	if actor.Kind == ActorKindRemoteAgent &&
+		(actor.SenderKey == "" || actor.ID == "" || actor.SessionID != "" || actor.RunID != "" || actor.Generation != 0) {
+		return ErrRunIdentityIncomplete
 	}
 	if actor.Kind == ActorKindAgent && !validRunActor(actor) {
 		return fmt.Errorf("terminal agent run identity is incomplete: %w", ErrRunIdentityIncomplete)

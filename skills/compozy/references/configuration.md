@@ -73,14 +73,20 @@ Read and write scalar keys with `compozy config show|list|get|set|unset|path` or
 
 ## Project approvals and local HTTP
 
-Only the operator can add `[[project_approvals]]` to the user config.
-Each entry contains an absolute `root`, a relative `file`, and a reviewed `sha256`.
-Use a path under `.compozy` or the path to an alternative skill source's `SKILL.md`.
-Recheck approvals after changes to project config, `AGENT.md`, or `SKILL.md`.
-Approval also covers `command`, `session_env`, and permission options on each project fallback route.
-Unapproved execution settings and hooks stay inactive. Refer to the operator for review.
+Use `compozy workspace approvals list --workspace <id> -o json` to inspect project declarations for one profile.
+CompozyOS records each approval only for the current profile and requests it again in profiles you create later.
+Check `source`, `details`, `state`, and `active` for each declaration. Do not approve or revoke a change from an agent session.
+Direct the operator to **Settings → General → Project approvals**. **Settings → Hooks** also shows waiting hooks.
+The operator can use `compozy workspace approvals allow <id>` or `compozy workspace approvals revoke <id>`.
+Approvals apply without a restart. If a declaration changes, the operator must review the new version.
+A waiting hook cannot run. Other waiting values remain active for this release. From v0.9.0 they require approval.
+The first upgrade approves existing projects once. A new clone needs review. An operator save approves the declaration that changed.
+
+In User scope, `approve-edits` and `auto` allow ordinary edits in the home folder.
+Credentials, shell startup files, autostart entries and the CompozyOS home still require approval.
+
 The user can set `http.enabled = false` to disable the TCP listener and retain the private socket.
-Both changes require a daemon restart.
+Restart the daemon after a change to this setting.
 
 ## Profile Layers And Credentials
 
@@ -108,6 +114,14 @@ native-auth editor offers an optional `Sign-in method` instead of key fields: em
 built-in default while the harness is `acp`. Switching to `pi_acp` with an empty method drops the
 inherited ACP method without changing `native_cli` ownership; an explicit nonempty method is rejected.
 Clearing a custom value under `acp` removes the local override so the built-in default applies again.
+
+### Credential Approval
+
+Set `[credentials]` only in the user configuration. `request_ttl` defaults to `"24h"` and accepts `"10m"` through `"72h"`.
+`max_grant` defaults to `"8h"` and accepts `"0"` through `"24h"`. Use `"0"` for single uses only.
+A change applies without a daemon restart. Open requests keep their time limit.
+
+For 1Password references, requests and approved uses, read [credentials.md](credentials.md).
 
 ### Declared Session Environment
 
@@ -378,8 +392,8 @@ wait. An absent key or `0` sets no limit. An agent counts from its start until t
 an idle session does not count. At the limit:
 
 - New sessions of scheduled or triggered automations and of Loops wait until an agent ends its turn.
-- `compozy__session_spawn` and `compozy__subagent_delegate` wait up to 20 seconds. Then they fail with
-  `agent_limit_reached`. The caller also counts. Wait until an agent ends its turn, then retry.
+- `compozy__session_spawn` waits up to 20 seconds. Then it fails with `agent_limit_reached`. The caller also counts.
+- `compozy__subagent_delegate` queues the request until capacity returns. Use async mode so the parent can release its slot.
 - The scheduled check of an always-on agent stays due.
 - A session that the user starts goes through, and the daemon log gets `session.start.over_agent_limit`.
 
@@ -533,6 +547,8 @@ manual automation runs are never delayed. Read the live state from the `runtime.
 `compozy doctor -o json` (`pressured`, `normalized_load`, `waiting`, `deferred_total`). All three keys
 are restart-required.
 
+See [subagent admission](runtime-operations-subagents.md#subagent-admission) for queue limits and CPU pressure.
+
 ## Stdio MCP Server Processes
 
 The daemon keeps one stdio MCP server process per MCP target and launch definition, shared by tool
@@ -588,6 +604,8 @@ profile config only (workspace layers are rejected), applies live, and defaults 
   `defaults.provider` first. Re-enabling removes the key and an emptied `[providers.<id>]` block.
 
 ## Runtime MCP Switch And External Tool Policy
+
+See [listed schemas](native-tools-discovery.md#listed-schemas) for `tools.hosted_mcp.schema_max_bytes`.
 
 `[tools.hosted_mcp].tool_list_threshold` is experimental and read at daemon startup. The default
 `0` keeps the full MCP listing. Set a positive count to defer tools from external servers above

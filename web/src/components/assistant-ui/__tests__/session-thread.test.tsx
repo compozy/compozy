@@ -85,6 +85,7 @@ import {
 import { SessionChatRuntimeProvider } from "@/systems/session/components/session-chat-runtime-provider";
 import { SessionProfileOwnerNotice } from "@/systems/os/apps/session/session-profile-owner-notice";
 import { primarySessionFixture, sessionTranscriptFixture } from "@/systems/session/mocks/fixtures";
+import { runtimeIdentityFixture } from "@/systems/status/mocks/fixtures";
 import { SessionSideDraftComposer } from "@/systems/session/components/side-chat/session-side-draft-composer";
 import { emptySideDraft } from "@/systems/session/contexts/session-side-panel-state";
 import type { SideDraftComposerModel } from "@/systems/session/hooks/use-side-draft-composer";
@@ -162,6 +163,7 @@ import {
   sessionComposerArrivalsStore,
 } from "@/systems/session";
 import { parseSideCommand, SessionSideThreadBoundary } from "@/systems/session";
+import { SessionSideFirstQuestion } from "@/systems/os/apps/session/session-side-first-question";
 
 beforeEach(() => {
   vi.spyOn(toast, "error").mockReturnValue("toast");
@@ -432,6 +434,8 @@ function createFetchMock(options?: {
   return vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
     const pathname = getPathname(input);
 
+    if (pathname === "/api/status/identity") return jsonResponse(runtimeIdentityFixture);
+
     if (pathname === "/api/voice") {
       return jsonResponse({
         enabled: options?.voiceTranscript !== undefined || options?.voiceTranscripts !== undefined,
@@ -560,6 +564,7 @@ interface ThreadStateOptions {
   error?: Error | null;
   retry?: () => void;
   isSessionRunning?: boolean;
+  onCancelPrompt?: ComponentProps<typeof SessionThread>["onCancelPrompt"];
   statusSession?: ComponentProps<typeof SessionThread>["statusSession"];
   stopCompletionNote?: boolean;
   stopPhase?: ComponentProps<typeof SessionThread>["stopPhase"];
@@ -583,6 +588,7 @@ interface ThreadStateOptions {
   subagentNavigation?: ComponentProps<typeof SessionThread>["subagentNavigation"];
   /** Rendered as a side chat's thread inside the main window's derive hosts (S6). */
   sideChat?: boolean;
+  undeliveredMessage?: ComponentProps<typeof SessionThread>["undeliveredMessage"];
 }
 
 function threadStateElement(
@@ -593,6 +599,7 @@ function threadStateElement(
     error = null,
     retry = vi.fn(),
     isSessionRunning = false,
+    onCancelPrompt = () => {},
     statusSession = isSessionRunning ? runningStatusSession() : primarySessionFixture,
     stopCompletionNote = false,
     stopPhase = "idle",
@@ -613,6 +620,7 @@ function threadStateElement(
     commandCatalog,
     subagentNavigation = null,
     sideChat = false,
+    undeliveredMessage,
   }: ThreadStateOptions
 ) {
   if (durableMessageIds.length > 0) {
@@ -648,7 +656,7 @@ function threadStateElement(
       sessionId={primarySessionFixture.id}
       agentName={primarySessionFixture.agent_name}
       canPrompt
-      onCancelPrompt={() => {}}
+      onCancelPrompt={onCancelPrompt}
       isSessionRunning={isSessionRunning}
       statusSession={statusSession}
       stopCompletionNote={stopCompletionNote}
@@ -664,6 +672,7 @@ function threadStateElement(
       submitInterceptor={submitInterceptor}
       commandCatalog={commandCatalog}
       subagentNavigation={subagentNavigation}
+      undeliveredMessage={undeliveredMessage}
     />
   );
 
@@ -3931,6 +3940,115 @@ describe("SessionThread transcript states", () => {
     expect(await screen.findByTestId("user-message-rewind")).toBeInTheDocument();
     expect(screen.queryByTestId("user-message-fork")).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Fork from here" })).not.toBeInTheDocument();
+  });
+
+  function sideQuestion(props: {
+    running: boolean;
+    canSend?: boolean;
+    failure?: string;
+    state?: SessionPayload["state"];
+  }) {
+    const { running, canSend = true, failure, state = primarySessionFixture.state } = props;
+    return (
+      <SessionSideFirstQuestion
+        canSend={canSend}
+        message={{
+          text: "what is this repo?",
+          attachments: [
+            {
+              id: "att-1",
+              name: "run.log",
+              mime_type: "text/plain",
+              bytes: 12,
+              sha256: "aa",
+              kind: "file",
+              width: 0,
+              height: 0,
+            },
+          ],
+        }}
+        running={running}
+        side={{
+          ...primarySessionFixture,
+          state,
+          runtime: { ...primarySessionFixture.runtime, ...(failure ? { failure } : {}) },
+        }}
+        workspaceId={fixtureWorkspaceId()}
+      />
+    );
+  }
+
+  // Invariant: the question that opened a side chat is on screen from its first frame until the
+  // transcript holds it, and exactly once. Owner: thread rendering.
+  it("Should show a side chat's question while its transcript loads and its agent starts", async () => {
+    const base = {
+      isSessionRunning: true,
+      sideChat: true,
+      undeliveredMessage: sideQuestion({ running: true }),
+    };
+    const view = renderThreadState({ ...base, status: "pending" });
+
+    const sent = await screen.findByTestId("session-sent-message");
+    expect(sent).toHaveTextContent("what is this repo?");
+    expect(sent).toHaveTextContent("run.log");
+    expect(screen.queryByTestId("thread-transcript-skeleton")).not.toBeInTheDocument();
+
+    view.rerenderWith({ status: "success" });
+    expect(screen.getByTestId("session-sent-message")).toBeVisible();
+    expect(screen.queryByText(/a message to get started/i)).not.toBeInTheDocument();
+    expect(screen.queryByTestId("side-chat-question-notice")).not.toBeInTheDocument();
+
+    // The transcript holds the question now: its own row takes over.
+    view.rerenderWith({
+      status: "success",
+      messages: toReadonlyThreadMessages(sessionTranscriptFixture.slice(0, 1)),
+    });
+    expect(await screen.findByTestId("user-message-bubble")).toBeVisible();
+    expect(screen.queryByTestId("session-sent-message")).not.toBeInTheDocument();
+  });
+
+  it("Should say that the agent did not get a side chat's question and send it again", async () => {
+    const promptCalls: string[] = [];
+    vi.stubGlobal("fetch", createPromptRecordingFetchMock(promptCalls));
+    renderThreadState({
+      status: "success",
+      sideChat: true,
+      undeliveredMessage: sideQuestion({ running: false, failure: "claude did not start" }),
+    });
+
+    const notice = await screen.findByTestId("side-chat-question-notice");
+    expect(notice).toHaveTextContent("The agent didn't get this question.");
+    expect(notice).toHaveTextContent("claude did not start");
+    fireEvent.click(screen.getByTestId("side-chat-send-again"));
+
+    await waitFor(() => expect(promptCalls).toHaveLength(1));
+    expect(promptCalls[0]).toContain("what is this repo?");
+    expect(promptCalls[0]).toContain("att-1");
+    expect(screen.queryByTestId("side-chat-question-notice")).not.toBeInTheDocument();
+    expect(screen.getByTestId("session-sent-message")).toHaveTextContent("what is this repo?");
+  });
+
+  it("Should not call a side chat's question undelivered while its session starts", async () => {
+    renderThreadState({
+      status: "success",
+      sideChat: true,
+      undeliveredMessage: sideQuestion({ running: false, canSend: false, state: "starting" }),
+    });
+
+    expect(await screen.findByTestId("session-sent-message")).toBeVisible();
+    expect(screen.queryByTestId("side-chat-question-notice")).not.toBeInTheDocument();
+  });
+
+  it("Should offer no way to send a side chat's question again to a viewer", async () => {
+    renderThreadState({
+      status: "success",
+      sideChat: true,
+      readOnly: true,
+      undeliveredMessage: sideQuestion({ running: false, canSend: false }),
+    });
+
+    expect(await screen.findByTestId("side-chat-question-notice")).toBeVisible();
+    expect(screen.queryByTestId("side-chat-send-again")).not.toBeInTheDocument();
   });
 
   it("Should not offer Fork from here for an optimistic tail, without a host, or read-only", async () => {
@@ -9175,6 +9293,154 @@ describe("SessionThread composer running semantics", () => {
     expect(onCancelPrompt).toHaveBeenCalledOnce();
   });
 
+  // Invariant (#2588): Escape in the composer never touches a running turn. Only Stop
+  // stops it. The library cancel aborted only this page's prompt stream and never told the
+  // daemon, so each test starts the turn from this page and watches that stream.
+  // Owner: SessionComposerInput Escape wiring; canonical suite: this file.
+  function stubOpenPromptStream() {
+    const turn = { aborted: vi.fn(), promptCalls: [] as string[] };
+    const base = createFetchMock();
+    const filesPath = `/api/workspaces/${fixtureWorkspaceId()}/sessions/${primarySessionFixture.id}/files`;
+    vi.stubGlobal(
+      "fetch",
+      vi.fn((input: RequestInfo | URL, init?: RequestInit) => {
+        const pathname = getPathname(input);
+        if (pathname === "/api/status") return Promise.resolve(jsonResponse({}));
+        if (pathname === filesPath) {
+          return Promise.resolve(
+            jsonResponse({
+              entries: [{ path: "README.md", name: "README.md", kind: "file" }],
+              truncated: false,
+            })
+          );
+        }
+        // The `@` menu reads the paged workspace catalog.
+        const href =
+          typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
+        if (
+          pathname === "/api/sessions" &&
+          new URL(href, "http://localhost").searchParams.has("workspace_id")
+        ) {
+          return Promise.resolve(
+            jsonResponse({
+              sessions: [primarySessionFixture],
+              page: { has_more: false, limit: 50 },
+            })
+          );
+        }
+        if (pathname.endsWith("/prompt")) {
+          turn.promptCalls.push(String(init?.body ?? ""));
+          const signal = input instanceof Request ? input.signal : init?.signal;
+          signal?.addEventListener("abort", turn.aborted);
+          // The turn stays open: the stream never ends during the test.
+          return createDeferred<Response>().promise;
+        }
+        return base(input, init);
+      })
+    );
+    return turn;
+  }
+
+  async function startPageTurn(turn: { promptCalls: string[] }) {
+    const editable = await findComposerEditable();
+    await setComposerText("run the long migration");
+    await act(async () => {
+      fireEvent.keyDown(editable, { key: "Enter" });
+    });
+    await waitFor(() => expect(turn.promptCalls).toHaveLength(1));
+    // The local runtime owns this turn, so the library cancel would act on it.
+    await waitFor(() => expect(requireComposerAui().thread.getState().isRunning).toBe(true));
+    return editable;
+  }
+
+  async function pressEscape(editable: HTMLElement) {
+    await act(async () => {
+      fireEvent.keyDown(editable, { key: "Escape" });
+    });
+  }
+
+  it("Should keep a turn that this page started running when Escape is pressed in the composer", async () => {
+    const turn = stubOpenPromptStream();
+    const onCancelPrompt = vi.fn();
+    renderComposer({ isSessionRunning: false, onCancelPrompt });
+
+    const editable = await startPageTurn(turn);
+    await pressEscape(editable);
+    await pressEscape(editable);
+
+    expect(turn.aborted).not.toHaveBeenCalled();
+    expect(onCancelPrompt).not.toHaveBeenCalled();
+    expect(requireComposerAui().thread.getState().isRunning).toBe(true);
+    expect(screen.getByTestId("composer-stop-button")).toHaveAttribute("data-state", "stop");
+  });
+
+  it.each([
+    { trigger: "/", menuTestId: "composer-command-menu" },
+    { trigger: "@", menuTestId: "composer-mention-menu" },
+  ])(
+    "Should close an open $trigger menu with Escape and keep the running turn",
+    async ({ trigger, menuTestId }) => {
+      const turn = stubOpenPromptStream();
+      const onCancelPrompt = vi.fn();
+      const command = {
+        id: "frontend-qa",
+        token: "/frontend-qa",
+        label: "Frontend QA",
+        lane: "skill" as const,
+      };
+      renderComposer({
+        isSessionRunning: false,
+        onCancelPrompt,
+        commandCatalog: {
+          standaloneSections: [{ id: "skills", label: "Skills", commands: [command] }],
+          inlineSkills: [command],
+        },
+      });
+
+      const editable = await startPageTurn(turn);
+      await setComposerText(trigger);
+      // The send left no editor selection, and the `@` trigger reads the caret.
+      await placeComposerCursor(trigger.length);
+      expect(await screen.findByTestId(menuTestId)).toBeInTheDocument();
+
+      await pressEscape(editable);
+      await waitFor(() => expect(screen.queryByTestId(menuTestId)).not.toBeInTheDocument());
+      expect(composerText()).toBe(trigger);
+      await pressEscape(editable);
+
+      expect(turn.aborted).not.toHaveBeenCalled();
+      expect(onCancelPrompt).not.toHaveBeenCalled();
+      expect(requireComposerAui().thread.getState().isRunning).toBe(true);
+    }
+  );
+
+  it("Should cancel an active message edit with Escape and keep the running turn", async () => {
+    const turn = stubOpenPromptStream();
+    const onCancelPrompt = vi.fn();
+    renderThreadState({
+      status: "success",
+      messages: toReadonlyThreadMessages(sessionTranscriptFixture.slice(0, 2)),
+      durableMessageIds: ["transcript_user_001"],
+      contextControl: <ComposerAuiProbe />,
+      onCancelPrompt,
+    });
+
+    const editable = await startPageTurn(turn);
+    const edit = await screen.findByTestId("user-message-rewind");
+    await waitFor(() => expect(edit).toBeEnabled());
+    fireEvent.click(edit);
+    await screen.findByRole("button", { name: "Cancel edit" });
+
+    await pressEscape(editable);
+
+    await waitFor(() =>
+      expect(screen.queryByRole("button", { name: "Cancel edit" })).not.toBeInTheDocument()
+    );
+    expect(turn.aborted).not.toHaveBeenCalled();
+    expect(onCancelPrompt).not.toHaveBeenCalled();
+    expect(requireComposerAui().thread.getState().isRunning).toBe(true);
+  });
+
   it("Should show the accent Send disc while idle and the danger Stop disc while running", async () => {
     const { rerender } = renderComposerRerenderable({ isSessionRunning: false });
 
@@ -11267,7 +11533,7 @@ describe("SessionThread composer attachments", () => {
       runtimeSpeed: "normal",
       runtimeError: null,
       canSend: false,
-      opening: false,
+      sent: false,
       onTextChange: vi.fn(),
       onAgentChange: vi.fn(),
       onRuntimeChange: vi.fn(),
@@ -11279,7 +11545,7 @@ describe("SessionThread composer attachments", () => {
     };
   }
 
-  // A viewer's draft, or one whose send is on its way, keeps its staged files.
+  // A viewer's draft keeps its staged files.
   it.each([
     ["an editable draft", false, true],
     ["a read-only draft", true, false],
@@ -11325,52 +11591,38 @@ describe("SessionThread composer attachments", () => {
     }
   );
 
-  // Send takes focus on the way; a refusal gives the draft back, so the question takes it back,
-  // unless the operator moved focus out of the composer meanwhile.
-  it.each([
-    ["Send kept focus", false, "question"],
-    ["focus moved out of the composer", true, "outside"],
-  ] as const)(
-    "Should refocus a refused draft's question only when %s",
-    async (_label, moveOut, expected) => {
-      const user = userEvent.setup();
-      const draft = { ...emptySideDraft("draft-1"), text: "is this too early?" };
-      const sending = {
-        ...draft,
-        opening: {
-          key: "k-1",
-          message: draft.text,
-          request: { idempotency_key: "k-1", message: draft.text },
-          error: null,
-          edited: false,
-        },
-      };
-      const queryClient = createQueryClient();
-      const view = (current: typeof draft, model: SideDraftComposerModel) => (
-        <QueryClientProvider client={queryClient}>
-          <button type="button">Outside</button>
-          <SessionSideDraftComposer
-            commands={[]}
-            disabled={false}
-            draft={current}
-            model={model}
-            parent={primarySessionFixture}
-            workspaceId={fixtureWorkspaceId()}
-          />
-        </QueryClientProvider>
-      );
-      const { rerender } = render(view(draft, sideDraftModel({ canSend: true })));
-      const question = await screen.findByTestId("side-chat-question-input");
+  // The question left the composer: the next message is typed at once, on the runtime already sent.
+  it("Should keep a side chat draft's composer ready to type after Send, with its choices locked", async () => {
+    const user = userEvent.setup();
+    const send = vi.fn();
+    const onTextChange = vi.fn<(text: string) => void>();
+    const queryClient = createQueryClient();
+    const view = (model: SideDraftComposerModel) => (
+      <QueryClientProvider client={queryClient}>
+        <SessionSideDraftComposer
+          commands={[]}
+          disabled={false}
+          draft={emptySideDraft("draft-1")}
+          model={model}
+          parent={primarySessionFixture}
+          workspaceId={fixtureWorkspaceId()}
+        />
+      </QueryClientProvider>
+    );
+    const { rerender } = render(view(sideDraftModel({ canSend: true, send })));
+    const question = await screen.findByTestId("side-chat-question-input");
 
-      await user.click(screen.getByTestId("side-chat-question-send"));
-      rerender(view(sending, sideDraftModel({ opening: true })));
-      if (moveOut) screen.getByRole("button", { name: "Outside" }).focus();
-      rerender(view(draft, sideDraftModel({ canSend: true })));
+    await user.click(screen.getByTestId("side-chat-question-send"));
 
-      if (expected === "question") expect(question).toHaveFocus();
-      else expect(screen.getByRole("button", { name: "Outside" })).toHaveFocus();
-    }
-  );
+    expect(send).toHaveBeenCalledOnce();
+    expect(question).toHaveFocus();
+    rerender(view(sideDraftModel({ onTextChange, sent: true })));
+    expect(question).toHaveFocus();
+    await user.keyboard("n");
+    expect(onTextChange).toHaveBeenLastCalledWith("n");
+    expect(screen.getByTestId("side-chat-question-send")).toBeDisabled();
+    expect(screen.getByTestId("side-composer-attach-button")).toBeDisabled();
+  });
 
   // A side chat draft stages its own files (`model.onAttach`) through the same drop handling.
   it("Should stage dropped and pasted files on a side chat draft and keep a text paste", async () => {
@@ -13820,7 +14072,11 @@ describe("SessionThread session messages", () => {
   function inboundMessage(
     id: string,
     text: string,
-    { from = senderId, inReplyTo }: { from?: string; inReplyTo?: string } = {}
+    {
+      from = senderId,
+      inReplyTo,
+      computerId,
+    }: { from?: string; inReplyTo?: string; computerId?: string } = {}
   ): SessionMessage {
     return {
       id,
@@ -13834,6 +14090,7 @@ describe("SessionThread session messages", () => {
           workspace_id: fixtureWorkspaceId(),
           hop: 1,
           ...(inReplyTo ? { in_reply_to: inReplyTo } : {}),
+          ...(computerId ? { computer_id: computerId, computer_name: "Office" } : {}),
         },
       },
       parts: [{ type: "text", text }],
@@ -13948,6 +14205,60 @@ describe("SessionThread session messages", () => {
     expect(
       within(card).getByRole("button", { name: "In reply: show the original message" })
     ).toHaveAttribute("data-target-message-id", "msg-sender-turn");
+  });
+
+  it("Should mark only the send of the computer that answered when two hold the same session", async () => {
+    const send = (computerId: string, computerName: string) =>
+      ({
+        id: `turn-${computerId}`,
+        role: "assistant",
+        metadata: { turn_id: `turn-${computerId}` },
+        parts: [
+          {
+            type: "tool-compozy__session_prompt",
+            toolCallId: `call-${computerId}`,
+            state: "output-available",
+            turnId: `turn-${computerId}`,
+            input: { computer: computerName, session_id: targetId, message: "Is CI green?" },
+            output: { status: "accepted" },
+          },
+          {
+            type: "data-compozy-session-message",
+            turnId: `turn-${computerId}`,
+            data: {
+              tool_call_id: `call-${computerId}`,
+              target_session_id: targetId,
+              target_computer_id: computerId,
+              target_computer_name: computerName,
+              message_id: "rel-1",
+              state: "done",
+            },
+          },
+        ],
+      }) as unknown as SessionMessage;
+    renderThreadState(
+      {
+        status: "success",
+        messages: toReadonlyThreadMessages([
+          send("cmp_b", "Office"),
+          send("cmp_c", "Lab"),
+          inboundMessage("msg-answer", "Green.", {
+            from: targetId,
+            inReplyTo: "rel-1",
+            computerId: "cmp_b",
+          }),
+        ]),
+      },
+      clientWithPeers()
+    );
+
+    expect(
+      await screen.findByRole("article", { name: `Sent to ${targetId} on Office, replied` })
+    ).toBeInTheDocument();
+    expect(screen.getByRole("article", { name: `Sent to ${targetId} on Lab` })).toBeInTheDocument();
+    expect(
+      screen.getByRole("button", { name: "In reply: show the original message" })
+    ).toHaveAttribute("data-target-message-id", "turn-cmp_b");
   });
 
   it("Should read a send as replied when its answer arrived after the watch expired (#760)", async () => {

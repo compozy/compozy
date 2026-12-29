@@ -39,6 +39,7 @@ func (format OutputFormat) renderExecutionError(err error) (string, bool) {
 	var renderers []func(error) (string, bool)
 	if localize {
 		renderers = append(renderers,
+			renderProjectApprovalError,
 			renderUsageAndPromptError,
 			renderRetiredTaskExecutionError,
 			renderComputerExecutionError,

@@ -19,6 +19,8 @@ import (
 
 func TestMessageWakes(t *testing.T) {
 	t.Parallel()
+	t.Run("Should withdraw queued wakes before replacement [UT-012]", testRestartWake)
+	t.Run("Should distinguish stops across sessions [UT-012]", testRestartStops)
 	t.Run("Should coalesce mentions until a read and report retired targets", testCoalescedWakes)
 	t.Run("Should wake the lead from the original member invocation for urgent reports [UT-015]", testReportWakes)
 	t.Run("Should wake only the member that a question mentions [UT-015]", func(t *testing.T) {
@@ -526,7 +528,7 @@ func testOperatorStopWake(t *testing.T) {
 	}
 	blocked := requirePost(t, memberCall(c, "peer"), postInput{Text: "@api Review", RequestID: "peer"})
 	if !slices.Equal(blocked.NotWoken, []wakeOutcome{{Name: "api", Reason: "stopped"}}) ||
-		!slices.Equal(host.prompts[0].RefuseIfStoppedBy, []string{"human"}) ||
+		!slices.Equal(host.prompts[0].RefuseIfStoppedBy, []string{stopActorHuman, callerSession}) ||
 		number(t, c.db, "SELECT COUNT(*) FROM outbox WHERE state = 'refused' AND last_error = 'stopped'") != 1 {
 		t.Fatalf("member wake = %#v, prompts = %#v", blocked, host.prompts)
 	}
@@ -562,7 +564,7 @@ func testOperatorStopWake(t *testing.T) {
 	}
 	last := host.prompts[len(host.prompts)-1]
 	if last.InvocationID != operator.invocation || !last.ExtensionNotice ||
-		!slices.Equal(last.RefuseIfStoppedBy, []string{"human"}) {
+		!slices.Equal(last.RefuseIfStoppedBy, []string{stopActorHuman, callerSession}) {
 		t.Fatalf("resume lost the member-authored wake guard: %#v", last)
 	}
 }
@@ -1995,7 +1997,7 @@ func testLeadResumePointer(t *testing.T) {
 					t.Fatalf("read lead wake replayed: %+v", host.prompts)
 				}
 			} else if len(host.prompts) != 1 || host.prompts[0].SessionID != "sess-lead" ||
-				!slices.Equal(host.prompts[0].RefuseIfStoppedBy, []string{stopActorHuman}) {
+				!slices.Equal(host.prompts[0].RefuseIfStoppedBy, []string{stopActorHuman, callerSession}) {
 				t.Fatalf("unread lead wake was not recovered: %+v", host.prompts)
 			}
 		})
@@ -2242,5 +2244,168 @@ func testRunningWakeStatus(t *testing.T) {
 	current = contracts.SessionPromptStatusResult{State: turnStateRunning, QueueEntryID: "entry", TurnID: "next"}
 	if got := wakeState(); got != promptAdmitted {
 		t.Fatalf("running wake = %q, want admitted", got)
+	}
+}
+
+func testRestartWake(t *testing.T) {
+	t.Parallel()
+	p, c, h, in := restartFixture(t, checkoutShared)
+	id := h.creates[0].Annotation.Key
+	requirePost(t, c, postInput{Text: "@stream old", RequestID: "old"})
+	key := h.prompts[1].IdempotencyKey
+	applySQL(t, c.db, "UPDATE outbox SET state='pending',origin='extension',turn_id=NULL WHERE idempotency_key=?", key)
+	started, release := make(chan struct{}), make(chan struct{})
+	unblock := sync.OnceFunc(func() { close(release) })
+	defer unblock()
+	switched, resume := make(chan struct{}), make(chan struct{})
+	proceed := sync.OnceFunc(func() { close(resume) })
+	defer proceed()
+	h.onPrompt = func(params contracts.SessionsPromptParams) (contracts.SessionPromptResult, error) {
+		if params.IdempotencyKey == key {
+			close(started)
+			<-release
+			return contracts.SessionPromptResult{Disposition: "queued", QueueEntryID: "old-entry"}, nil
+		}
+		return contracts.SessionPromptResult{Disposition: "started"}, nil
+	}
+	h.onPromptStatus = func(params contracts.SessionPromptStatusParams) (contracts.SessionPromptStatusResult, error) {
+		if params.IdempotencyKey == key {
+			if params.SessionID != "sess-stream" {
+				t.Errorf("old key used on %s", params.SessionID)
+			}
+			return contracts.SessionPromptStatusResult{State: promptStateQueued, QueueEntryID: "old-entry"}, nil
+		}
+		return contracts.SessionPromptStatusResult{State: promptStateCompleted}, nil
+	}
+	var withdrew bool
+	h.onRequest = func(method sdk.HostAPIMethod, args, _ any) (bool, error) {
+		if method == cancelInputMethod {
+			target := args.(contracts.SessionInputTargetParams)
+			withdrew = target.SessionID == "sess-stream" && target.QueueEntryID == "old-entry"
+		}
+		if method == sdk.HostAPIMethodSessionsArchive {
+			close(switched)
+			<-resume
+		}
+		return true, nil
+	}
+	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+	defer cancel()
+	wakes, restarts, posts := make(chan error, 1), make(chan error, 1), make(chan error, 1)
+	go func() { wakes <- recoverAbandonedWakes(ctx, c, id, nil) }()
+	select {
+	case <-started:
+	case <-ctx.Done():
+		t.Fatal(ctx.Err())
+	}
+	go func() { _, err := p.restart(ctx, c, in); restarts <- err }()
+	waitForSwarmLock(t, &c.db.controls, id, 2)
+	unblock()
+	if err := <-wakes; err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case <-switched:
+	case err := <-restarts:
+		t.Fatalf("restart ended before archive: %v", err)
+	case <-ctx.Done():
+		t.Fatal(ctx.Err())
+	}
+	go func() { _, err := post(ctx, c, postInput{Text: "@stream new", RequestID: "new"}); posts <- err }()
+	waitForSwarmLock(t, &c.db.gates, id, 2)
+	proceed()
+	if err := errors.Join(<-restarts, <-posts); err != nil {
+		t.Fatal(err)
+	}
+	if !withdrew || len(h.prompts) != 5 || !strings.Contains(h.prompts[3].Message, "You continue as stream") ||
+		h.prompts[4].SessionID != "sess-stream#1" || number(t, c.db, "SELECT COUNT(*) FROM outbox WHERE idempotency_key=? AND state='canceled'", key) != 1 {
+		t.Fatalf("delivery = %+v", h.prompts)
+	}
+}
+
+func testRestartStops(t *testing.T) {
+	t.Parallel()
+	p, c, h, in := restartFixture(t, checkoutShared)
+	id := h.creates[0].Annotation.Key
+	applySQL(
+		t,
+		c.db,
+		"INSERT INTO members(swarm_id,name,kind,state,session_id) SELECT id,'peer','member','live','sess-peer' FROM swarms",
+	)
+	for i, session := range []string{"sess-stream", "sess-stream#1"} {
+		lead := snapshot(id, "sess-lead", roleLead, roleLead, activityWorking)
+		api := snapshot(id, session, roleMember, strings.TrimPrefix(session, "sess-"), activityFailed)
+		api.StopSeq = 1
+		setReconcileCatalog(t, h.testHost, lead, api)
+		applySQL(t, c.db, "UPDATE members SET activity='failed', last_stop_seq=1 WHERE name='stream'")
+		s, err := status(t.Context(), c, statusInput{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		rows := needRows(&s)
+		if len(rows) != 1 || rows[0].Code != needStopped {
+			t.Fatalf("alerts = %+v", rows)
+		}
+		if i == 0 {
+			if _, err := dismissNeed(
+				t.Context(),
+				operatorCall(c, lead.ID),
+				dismissNeedInput{needOccurrence: s.occurrence(&rows[0])},
+			); err != nil {
+				t.Fatal(err)
+			}
+		}
+		applySQL(t, c.db, "UPDATE members SET operator_stopped=1,activity='stopped' WHERE name='stream'")
+		requirePost(t, memberCall(c, "peer"), postInput{Text: "@stream resume", RequestID: session})
+		if i == 0 {
+			requireRestart(t, p, c, in)
+		}
+	}
+	if number(
+		t,
+		c.db,
+		"SELECT COUNT(*) FROM provider_notice_events WHERE event_key IN ('stop:stream:1','stop:stream:r1:1')",
+	) != 2 {
+		t.Fatal("the previous session hid a new stop")
+	}
+}
+
+func TestRestartControlOrder(t *testing.T) {
+	t.Parallel()
+	for _, operation := range []string{"stop", "retire"} {
+		t.Run("Should serialize "+operation+" behind wake delivery [UT-012]", func(t *testing.T) {
+			t.Parallel()
+			_, c, h, in := restartFixture(t, checkoutShared)
+			id := h.creates[0].Annotation.Key
+			ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+			defer cancel()
+			release, err := c.db.controls.lock(ctx, id)
+			if err != nil {
+				t.Fatal(err)
+			}
+			unlock := sync.OnceFunc(release)
+			defer unlock()
+			result := make(chan error, 1)
+			go func() {
+				target := memberInput{Name: in.Name}
+				if operation == "stop" {
+					_, err := stopMember(ctx, c, target)
+					result <- err
+					return
+				}
+				_, err := retire(ctx, c, retireInput{memberInput: target})
+				result <- err
+			}()
+			waitForSwarmLock(t, &c.db.controls, id, 2)
+			gate, ok := c.db.gates.tryLock(id)
+			if !ok {
+				t.Fatal("control acquired lifecycle first")
+			}
+			gate()
+			unlock()
+			if err := <-result; err != nil {
+				t.Fatal(err)
+			}
+		})
 	}
 }

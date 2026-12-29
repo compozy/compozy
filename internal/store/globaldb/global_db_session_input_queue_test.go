@@ -987,6 +987,45 @@ func TestGlobalDBSessionInputQueueGeneration(t *testing.T) {
 		}
 	})
 
+	t.Run(
+		"Should combine queued inputs and nonhuman pending injections without counting sent history",
+		func(t *testing.T) {
+			t.Parallel()
+			ctx := t.Context()
+			db := openTestGlobalDB(t)
+			id := registerInputQueueSession(t, db)
+			if empty, err := db.SessionInputQueueSummary(ctx, id); err != nil || empty.SessionID != id ||
+				empty.Generation != 0 || empty.PendingActive != 0 {
+				t.Fatalf("empty queue = %+v, error = %v", empty, err)
+			}
+			if _, err := db.SessionInputQueueSummary(ctx, "missing"); !errors.Is(err, store.ErrSessionNotFound) {
+				t.Fatalf("missing session error = %v, want ErrSessionNotFound", err)
+			}
+			_, err := db.db.ExecContext(ctx, `INSERT INTO session_input_queue
+ (id, session_id, status, mode, origin_class, steer_delivery, owner_kind, session_generation, text, enqueued_at, updated_at)
+ VALUES ('queued', ?1, 'queued', 'queue', 'human', NULL, NULL, 0, 'text', ?2, ?2),
+        ('lease', ?1, 'dispatching', 'steer', 'agent', NULL, NULL, 0, 'text', ?2, ?2),
+        ('agent', ?1, 'sent', 'steer', 'agent', 'pending_injection', NULL, 0, 'text', ?2, ?2),
+        ('synthetic', ?1, 'sent', 'steer', 'synthetic', 'pending_injection', NULL, 0, 'text', ?2, ?2),
+        ('human', ?1, 'sent', 'steer', 'human', 'pending_injection', NULL, 0, 'text', ?2, ?2),
+        ('injected', ?1, 'sent', 'steer', 'agent', 'injected', NULL, 0, 'text', ?2, ?2),
+        ('goal', ?1, 'sent', 'steer', 'agent', 'pending_injection', 'goal', 0, 'text', ?2, ?2),
+        ('later', ?1, 'sent', 'steer', 'agent', 'pending_injection', NULL, 1, 'text', ?2, ?2)`,
+				id, store.FormatTimestamp(time.Date(2026, 5, 21, 12, 7, 0, 0, time.UTC)))
+			if err != nil {
+				t.Fatal(err)
+			}
+			got, err := db.SessionInputQueueSummary(ctx, id)
+			want := store.SessionInputQueueSummary{
+				SessionID: id, Generation: 0, PendingActive: 4, PendingQueued: 1, PendingSteer: 3,
+				PendingLeased: 1, PendingLeaseIDs: []string{"lease"},
+			}
+			if err != nil || !reflect.DeepEqual(got, want) {
+				t.Fatalf("queue summary = %+v, error = %v, want %+v", got, err, want)
+			}
+		},
+	)
+
 	t.Run("Should summarize only current generation pending input", func(t *testing.T) {
 		t.Parallel()
 
@@ -1644,12 +1683,39 @@ func TestGlobalDBSessionInputQueueOriginPolicy(t *testing.T) {
 			t.Fatalf("PromoteSessionInputToSteer() = %v, %v", created, err)
 		}
 		if promoted.OriginClass != store.SessionInputOriginClassHuman || promoted.OriginSessionID != "" ||
-			string(promoted.Origin) != string(agent.Origin) {
+			promoted.OriginSenderKey != "sess-a" || string(promoted.Origin) != string(agent.Origin) {
 			t.Fatalf("promoted origin = %q/%q/%s, want human-initiated with sender attribution",
 				promoted.OriginClass, promoted.OriginSessionID, promoted.Origin)
 		}
 		if !slices.Equal(promoted.SupersededIDs, []string{"human-steer"}) {
 			t.Fatalf("superseded = %v, want the older human steer", promoted.SupersededIDs)
+		}
+		next := store.SessionInputQueueInsert{
+			ID:           "agent-followup",
+			SessionID:    sessionID,
+			TargetTurnID: promoted.TargetTurnID,
+			Text:         "next message",
+			Origin:       agent.Origin,
+			QueueCap:     10,
+			Now:          now,
+		}
+		if staged, err := db.StageSessionSteer(ctx, next); err != nil || len(staged.SupersededIDs) != 0 {
+			t.Fatalf("agent superseded the promoted steer: %v, %v", staged.SupersededIDs, err)
+		}
+		human := store.SessionInputQueueInsert{
+			ID:           "human-followup",
+			SessionID:    sessionID,
+			TargetTurnID: promoted.TargetTurnID,
+			Text:         "new guidance",
+			QueueCap:     10,
+			Now:          now,
+		}
+		if staged, err := db.StageSessionSteer(
+			ctx,
+			human,
+		); err != nil ||
+			!slices.Equal(staged.SupersededIDs, []string{promoted.ID}) {
+			t.Fatalf("human superseded = %v, %v", staged.SupersededIDs, err)
 		}
 	})
 
@@ -1938,6 +2004,59 @@ func TestGlobalDBSessionInputQueueOriginPolicy(t *testing.T) {
 }
 
 func TestGlobalDBSessionPromptAdmission(t *testing.T) {
+	t.Run("Should commit one file receipt only after the queue sends the message", func(t *testing.T) {
+		t.Parallel()
+		ctx := t.Context()
+		db := openTestGlobalDB(t)
+		id := registerInputQueueSession(t, db)
+		now := time.Now().UTC()
+		req := promptAdmissionRequest("ws-input-queue-workspace", id, "file", now)
+		req.Origin = json.RawMessage(
+			`{"kind":"session","session_id":"sender","computer_id":"cmp_source","computer_name":"Studio"}`,
+		)
+		req.OriginSenderKey = "cmp:cmp_source/sender"
+		req.Attachments = []store.SessionInputAttachment{testSessionInputAttachment()}
+		_, entry, _, created, err := db.EnqueueAdmittedSessionInput(
+			ctx,
+			req,
+			store.SessionInputQueueInsert{
+				ID:        "queue-file",
+				SessionID: id,
+				Text:      req.AuthoredText,
+				QueueCap:  10,
+				Now:       now,
+			},
+		)
+		if err != nil || !created {
+			t.Fatalf("queue = %t, %v", created, err)
+		}
+		itemID := store.SessionMessageReceiptID("msg:" + id + ":" + req.MessageID)
+		if _, err := db.GetSessionMessageReceipt(ctx, itemID); !errors.Is(err, sql.ErrNoRows) {
+			t.Fatalf("queued receipt = %v", err)
+		}
+		if _, ok, err := db.ClaimNextSessionInput(ctx, id, now); err != nil || !ok {
+			t.Fatalf("claim = %t, %v", ok, err)
+		}
+		var signals int
+		db.SetSessionMessageCommitSignal(func(profile string, r store.SessionMessageReceipt) {
+			signals++
+			if profile != store.DefaultProfileID || r.ItemID != itemID {
+				t.Errorf("commit = %s %+v", profile, r)
+			}
+		})
+		for range 2 {
+			if err := db.MarkSessionInputSent(ctx, id, entry.ID, now); err != nil {
+				t.Fatal(err)
+			}
+		}
+		got, err := db.GetSessionMessageReceipt(ctx, itemID)
+		if err != nil || got.Kind != "file" || got.SenderKey != req.OriginSenderKey ||
+			got.SenderComputerID != "cmp_source" ||
+			signals != 1 {
+			t.Fatalf("receipt = %+v, signals = %d, %v", got, signals, err)
+		}
+	})
+
 	t.Run("Should complete superseded steering for exact replay", func(t *testing.T) {
 		t.Parallel()
 		for _, tc := range []struct {
@@ -3108,6 +3227,13 @@ func TestGlobalDBReplyWatchHandoff(t *testing.T) {
 		if changed, err := reopened.DeliverReplyWatch(t.Context(), w.ID, entry, false); err != nil || changed {
 			t.Fatalf("redelivery = %v, %v", changed, err)
 		}
+		rows, err := reopened.ListSessionMessageReceipts(t.Context(), store.SessionMessageReceiptQuery{
+			Scope: store.ReadScope{AllProfiles: true}, AllWorkspaces: true, Limit: 2,
+		})
+		if err != nil || len(rows) != 1 || rows[0].SenderProfileID != store.DefaultProfileID ||
+			rows[0].ItemID != store.SessionAnswerReceiptID(w.ID, 1) {
+			t.Fatalf("receipts after restart = %+v, %v", rows, err)
+		}
 		var count int
 		if err := reopened.DB().
 			QueryRowContext(t.Context(), "SELECT count(*) FROM session_input_queue WHERE message_id = ?", entry.MessageID).
@@ -3232,6 +3358,16 @@ func TestGlobalDBReplyWatchSupersededDelivery(t *testing.T) {
 		wake, err := db.GetSessionInputQueueEntry(ctx, w.SenderSessionID, entry.ID)
 		if err != nil || wake.MessageID != followUpID || wake.Text != fire.Text {
 			t.Fatalf("follow-up input = %+v, %v", wake, err)
+		}
+		rows, err := db.ListSessionMessageReceipts(ctx, store.SessionMessageReceiptQuery{
+			Scope: store.ReadScope{AllProfiles: true}, AllWorkspaces: true, Limit: 3,
+		})
+		if err != nil || len(rows) != 2 || rows[0].ItemID != store.SessionAnswerReceiptID(w.ID, 1) ||
+			rows[1].ItemID != store.SessionAnswerReceiptID(
+				w.ID,
+				2,
+			) || rows[0].Kind != "answer" || rows[1].Kind != "answer" {
+			t.Fatalf("answer receipts = %+v, %v", rows, err)
 		}
 	})
 }

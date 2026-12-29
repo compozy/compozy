@@ -168,6 +168,7 @@ func (s *service) recordProjectedMutationApply(
 		RestartRequired: configLifecycle == lifecycle.RestartRequired,
 		RestartScope:    restartScopeForLifecycle(configLifecycle),
 		Warnings:        warnings,
+		WarningCodes:    result.WarningCodes,
 		PartialFailures: plan.partialFailures,
 		Skipped:         noChanges,
 		SkippedReason:   skippedReason(noChanges),

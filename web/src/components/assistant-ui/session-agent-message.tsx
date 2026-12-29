@@ -82,7 +82,7 @@ export function SessionAgentMessage({ origin }: { origin: SessionMessageOrigin }
             <SessionMessageReplyTo
               replyDirection="incoming"
               inReplyTo={origin.inReplyTo}
-              peerSessionId={origin.sessionId}
+              peer={origin}
             />
           ) : undefined
         }
@@ -184,6 +184,8 @@ export function SessionReplyMessage({ reply }: { reply: SessionReplyMeta }) {
     workspaceId: reply.targetWorkspaceId,
     currentWorkspaceId: context?.workspaceId ?? "",
     agentName: reply.targetAgentName,
+    titleAtSend: reply.targetTitle,
+    address: reply,
   });
   const onOpen = useSessionMessageOpen();
   return (

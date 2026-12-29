@@ -199,6 +199,7 @@ type MCPDefinitionRetirer interface {
 
 // Dependencies captures the runtime dependencies required by the settings service.
 type Dependencies struct {
+	ProjectConsent              ProjectConsentWriter
 	RuntimeMCPInventory         RuntimeMCPInventory
 	RuntimeMCPContext           func() (runtimemcp.ReadContext, error)
 	MCPConsent                  MCPConsentProvider
@@ -240,6 +241,7 @@ type ShellScopeRevisionStore interface {
 }
 
 type service struct {
+	projectConsent              ProjectConsentWriter
 	mcpMutationMu               sync.Mutex
 	mcpProbeMu                  sync.RWMutex
 	mcpProbeGeneration          uint64
@@ -319,6 +321,7 @@ func NewService(homePaths compozyconfig.HomePaths, deps Dependencies) (Service, 
 		runtimeMCP:                  deps.RuntimeMCPInventory,
 		runtimeMCPContext:           deps.RuntimeMCPContext,
 		homePaths:                   homePaths,
+		projectConsent:              deps.ProjectConsent,
 		workspaceResolver:           deps.WorkspaceResolver,
 		profileResolver:             deps.ProfileResolver,
 		attentionWorkspaceMutes:     deps.AttentionWorkspaceMutes,

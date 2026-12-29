@@ -19,7 +19,7 @@ func sessionPromptAdmissionFromGenerated(
 		return store.SessionPromptAdmission{}, err
 	}
 	admission := store.SessionPromptAdmission{
-		ID:                     strings.TrimSpace(row.ID),
+		ID: strings.TrimSpace(row.ID), OriginSenderKey: row.OriginSenderKey,
 		WorkspaceID:            strings.TrimSpace(row.WorkspaceID),
 		SessionID:              strings.TrimSpace(row.SessionID),
 		MessageID:              strings.TrimSpace(row.MessageID),
@@ -30,7 +30,7 @@ func sessionPromptAdmissionFromGenerated(
 		State:                  strings.TrimSpace(row.State),
 		Mode:                   strings.TrimSpace(row.Mode),
 		AuthoredText:           row.AuthoredText,
-		Runtime:                runtime,
+		Runtime:                &runtime,
 		TurnID:                 strings.TrimSpace(row.TurnID),
 		EventID:                strings.TrimSpace(row.EventID),
 		IndeterminateReason:    strings.TrimSpace(row.IndeterminateReason),

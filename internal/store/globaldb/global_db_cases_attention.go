@@ -43,3 +43,18 @@ func recordCaseAttentionChange(ctx context.Context, exec globalSQLExecutor, sess
 		})
 	}
 }
+
+// Password decisions change the case filter even after the last turn ends. They do not extend that turn.
+func recordCaseCredentialChange(ctx context.Context, exec globalSQLExecutor, sessionID string, now time.Time) {
+	q := sqlcgen.New(exec)
+	ids, err := q.ListSessionCredentialCases(ctx, sessionID)
+	if err != nil {
+		slog.WarnContext(ctx, "case credential lookup failed", "error", err)
+		return
+	}
+	for _, id := range ids {
+		caseSavepoint(ctx, exec, "attention", &id, sessionID, now, func() error {
+			return q.MarkCaseDirty(ctx, sqlcgen.MarkCaseDirtyParams{ID: id, UpdatedAt: ""})
+		})
+	}
+}

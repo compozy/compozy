@@ -189,8 +189,13 @@ func (m *Manager) hydrateSessionAttention(ctx context.Context, target *Session) 
 		return fmt.Errorf("session: hydrate pending interactions for %q: %w", target.ID, err)
 	}
 	target.mu.Lock()
-	applyAttentionProjectionLocked(target, projection)
-	target.PendingInteractions = clonePendingInteractions(interactions)
+	// A write can commit while the interaction list is loading. Keep the
+	// resident projection and its requests together if either revision advanced.
+	if projection.AttentionRevision >= target.AttentionRevision &&
+		projection.BlockerRevision >= target.BlockerRevision {
+		applyAttentionProjectionLocked(target, projection)
+		target.PendingInteractions = clonePendingInteractions(interactions)
+	}
 	target.mu.Unlock()
 	return nil
 }
@@ -310,8 +315,10 @@ func pendingInteractionIsActionable(status string) bool {
 }
 
 func applyAttentionProjectionLocked(target *Session, projection store.SessionAttention) {
+	target.PendingCredentialCount = projection.PendingCredentialCount
 	target.PendingPermissionCount = projection.PendingPermissionCount
 	target.PendingClarifyCount = projection.PendingClarifyCount
+	target.BlockerState = projection.BlockerState
 	target.AttentionRevision = projection.AttentionRevision
 	target.LastSettledRevision = projection.LastSettledRevision
 	target.LastSeenRevision = projection.LastSeenRevision

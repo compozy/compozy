@@ -4,7 +4,10 @@ import { CornerUpLeft } from "@compozy/ui/icons";
 import { use } from "react";
 
 import { SessionMessageJumpContext } from "../../contexts/session-message-jump-context-value";
-import { sessionReplyTargetMessageId } from "../../lib/session-message-replies";
+import {
+  sessionReplyTargetMessageId,
+  type SessionReplyPeer,
+} from "../../lib/session-message-replies";
 import { SessionMessageReplyIndexContext } from "../../lib/session-transcript-thread-context-value";
 import { SessionMessageChip } from "./session-message-frame";
 
@@ -17,12 +20,12 @@ const getLabel = m.transcript_messages_in_reply;
  */
 export function SessionMessageReplyTo({
   inReplyTo,
-  peerSessionId,
+  peer,
   replyDirection,
 }: {
   inReplyTo: string;
   /** The other session of the exchange: the answering sender, or the target this session answered. */
-  peerSessionId: string;
+  peer: SessionReplyPeer;
   replyDirection: "incoming" | "outgoing";
 }) {
   const locale = useLocale();
@@ -31,7 +34,7 @@ export function SessionMessageReplyTo({
   const targetMessageId = sessionReplyTargetMessageId(
     use(SessionMessageReplyIndexContext),
     inReplyTo,
-    peerSessionId,
+    peer,
     replyDirection
   );
   const chip = (

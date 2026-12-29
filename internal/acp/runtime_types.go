@@ -96,6 +96,8 @@ const (
 	PermissionDecisionCanceled PermissionDecision = "canceled"
 	// PermissionDecisionAllowOnce permits one operation.
 	PermissionDecisionAllowOnce PermissionDecision = "allow-once"
+	// PermissionDecisionAllowSession admits one place for this session.
+	PermissionDecisionAllowSession PermissionDecision = "allow-session"
 	// PermissionDecisionAllowAlways permits this class of operation persistently.
 	PermissionDecisionAllowAlways PermissionDecision = "allow-always"
 	// PermissionDecisionRejectOnce rejects one operation.

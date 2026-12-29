@@ -8,6 +8,7 @@ holds a cloud token or a computer credential (Safety Invariant 10).
 | Device signing key (P-256, non-exportable) | Secure Enclave (software key on the simulator)                      | Android Keystore, StrongBox when present                     |
 | Cloud access and refresh tokens            | Keychain, after first unlock, this device only                      | EncryptedSharedPreferences                                   |
 | Push key (ECDH, for notification text)     | Secure Enclave, shared access group with the NSE                    | software key wrapped by a Keystore AES-GCM key               |
+| Approval keys (P-256, for 1Password items) | Secure Enclave, a biometric check for each signature                | Android Keystore, a strong biometric for each signature      |
 | Provider sign-in                           | `ASWebAuthenticationSession` (ephemeral) and the native Apple sheet | Custom Tab (ephemeral where supported) and App Link callback |
 | Computer transport                         | `Mobilebridge.xcframework` (gomobile)                               | `mobilebridge.aar` (gomobile)                                |
 
@@ -34,12 +35,33 @@ holds a cloud token or a computer credential (Safety Invariant 10).
   one more time and deletes the keys and tokens.
 - `generatePushKey`, `pushPublicKey`, `signPushAttestation`, and `deletePushKey` serve push
   registration (`src/platform/notifications/push-registration.ts` in the app).
+- `createApprovalKey`, `approvalKeyState`, `signWithApprovalKey`, and `deleteApprovalKey` serve the
+  approval of 1Password items. See "Approval keys".
 - `setVisibleSession(computerId, sessionId)` stops Android notifications of the session on the screen.
 - `deliveredNotifications()` and `dismissNotifications(eventIds)` list and remove the notifications
   that Android shows now. On iOS the app uses `expo-notifications` for both.
 - `setLocale(locale)` stores the language of the app for the native code that draws notifications.
 - The event `pushToken` reports a new Firebase token. iOS reports its token through
   `expo-notifications`.
+
+## Approval keys
+
+A phone that approves the use of 1Password items has one key for each computer. It is not the device
+key.
+
+- Each signature needs a new biometric check. The passcode or the screen lock is not sufficient.
+- A change of the enrolled biometrics makes the key invalid. `approvalKeyState` then answers
+  `invalid`, and the user must set up approvals again.
+- JavaScript builds the signed text with the pure functions of `src/approval-key.ts`. Native code
+  shows the system check and returns only the signature.
+- A cancelled check rejects with `approval_cancelled`. It is a normal result, and the app sends
+  nothing.
+- A sign-out, a new sign-in and a remote revocation delete every approval key.
+- The iOS simulator has no Secure Enclave. Its software key signs without a system check, so an E2E
+  flow can approve there. Test the check itself on a phone.
+
+`internal/remoteproto/testdata/credential_approval.json` holds the byte vectors that the computer and
+this module share.
 
 ## Notifications
 

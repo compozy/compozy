@@ -6,18 +6,23 @@ import (
 	"errors"
 	"log/slog"
 	"net/http"
+	"path/filepath"
 	"strings"
 	"sync/atomic"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	acpsdk "github.com/coder/acp-go-sdk"
 	"github.com/compozy/compozy/internal/acp"
+	"github.com/compozy/compozy/internal/agentinstance"
+	"github.com/compozy/compozy/internal/api/contract"
 	core "github.com/compozy/compozy/internal/api/core"
 	apitest "github.com/compozy/compozy/internal/api/testutil"
 	monitorpkg "github.com/compozy/compozy/internal/monitor"
 	profilepkg "github.com/compozy/compozy/internal/profile"
 	"github.com/compozy/compozy/internal/session"
+	"github.com/compozy/compozy/internal/store"
 	"github.com/compozy/compozy/internal/testutil"
 	toolspkg "github.com/compozy/compozy/internal/tools"
 	builtintools "github.com/compozy/compozy/internal/tools/builtin"
@@ -33,19 +38,24 @@ func TestWorkspaceAccessConsentLifecycle(t *testing.T) {
 		ctx := testutil.Context(t)
 		cache := newWorkspaceAccessConsentCache()
 		fanout := newSessionLifecycleFanout(cache)
-		cache.PutConsent(ctx, "sess-a", workspaceaccess.ConsentAllow)
-		cache.PutConsent(ctx, "sess-b", workspaceaccess.ConsentReject)
+		cache.PutConsent(ctx, "sess-a", "profile:p1", workspaceaccess.ConsentAllow)
+		cache.PutConsent(ctx, "sess-b", "profile:p1", workspaceaccess.ConsentReject)
 
 		fanout.OnSessionStopped(ctx, &session.Session{ID: "sess-a", AgentName: "coder"})
 
-		if consent, ok := cache.ConsentFor(ctx, "sess-a"); ok || consent != "" {
+		if consent, ok := cache.ConsentFor(ctx, "sess-a", "profile:p1"); ok || consent != "" {
 			t.Fatalf("ConsentFor(sess-a) = (%q, %t), want miss", consent, ok)
 		}
-		if consent, ok := cache.ConsentFor(ctx, "sess-b"); !ok || consent != workspaceaccess.ConsentReject {
+		if consent, ok := cache.ConsentFor(
+			ctx,
+			"sess-b",
+			"profile:p1",
+		); !ok ||
+			consent != workspaceaccess.ConsentReject {
 			t.Fatalf("ConsentFor(sess-b) = (%q, %t), want reject hit", consent, ok)
 		}
 		fanout.OnSessionCreated(ctx, &session.Session{ID: "sess-c", AgentName: "coder"})
-		if consent, ok := cache.ConsentFor(ctx, "sess-c"); ok || consent != "" {
+		if consent, ok := cache.ConsentFor(ctx, "sess-c", "profile:p1"); ok || consent != "" {
 			t.Fatalf("ConsentFor(new same-agent session) = (%q, %t), want miss", consent, ok)
 		}
 	})
@@ -67,6 +77,32 @@ func TestNativeSessionTargetAccess(t *testing.T) {
 		),
 		ReadOnly: true,
 	}
+	t.Run("Should bind the remote User destination without reading a deleted source [UT-021]", func(t *testing.T) {
+		t.Parallel()
+		binder := newNativeWorkspaceInputBinder(nil, nil, nil, nil)
+		scope := toolspkg.Scope{
+			Operator:     true,
+			ProfileID:    "p-y",
+			RemoteCaller: &toolspkg.RemoteCaller{SessionID: "sender"},
+		}
+		for _, id := range []toolspkg.ToolID{toolspkg.ToolIDSessionStatus, toolspkg.ToolIDSessionContinue, toolspkg.ToolIDSessionFork} {
+			descriptor := statusDescriptor
+			descriptor.ID = id
+			bound, err := binder.BindCallInput(
+				t.Context(),
+				scope,
+				descriptor,
+				json.RawMessage(`{"session_id":"sess-user"}`),
+			)
+			if err != nil {
+				t.Fatal(err)
+			}
+			var input map[string]string
+			if err := json.Unmarshal(bound, &input); err != nil || input["workspace"] != workspaceaccess.UserSelector {
+				t.Fatalf("bound %s = %s, %v", id, bound, err)
+			}
+		}
+	})
 	actorScope := toolspkg.Scope{SessionID: "sess-actor", WorkspaceID: homeWorkspace, AgentName: "coder"}
 	sessionsFor := func(mode workspaceaccess.Mode) *apitest.StubSessionManager {
 		return &apitest.StubSessionManager{StatusFn: func(_ context.Context, id string) (*session.Info, error) {
@@ -108,23 +144,7 @@ func TestNativeSessionTargetAccess(t *testing.T) {
 			}
 		}}
 	}
-	newPolicy := func(t *testing.T, sessions *apitest.StubSessionManager) workspaceaccess.Policy {
-		t.Helper()
-		facts, err := newWorkspaceAccessModeSource(sessions)
-		if err != nil {
-			t.Fatalf("newWorkspaceAccessModeSource() error = %v", err)
-		}
-		policy, err := workspaceaccess.New(workspaceaccess.Deps{
-			Facts:   facts,
-			Consent: newWorkspaceAccessConsentCache(),
-			Audit:   nativeSessionTargetAuditStub{},
-			Log:     slog.New(slog.DiscardHandler),
-		})
-		if err != nil {
-			t.Fatalf("workspaceaccess.New() error = %v", err)
-		}
-		return policy
-	}
+	newPolicy := testReachPolicy
 	t.Run("Should apply the policy matrix to id-only orchestration targets", func(t *testing.T) {
 		t.Parallel()
 		for _, id := range []toolspkg.ToolID{
@@ -142,8 +162,8 @@ func TestNativeSessionTargetAccess(t *testing.T) {
 					{name: "Should allow own scope", target: "sess-own", mode: workspaceaccess.ModeDenyAll},
 					{name: "Should allow same-profile approve-all", target: "sess-sibling", mode: workspaceaccess.ModeApproveAll},
 					{name: "Should require consent in the default mode", target: "sess-sibling", mode: workspaceaccess.ModeApproveReads, hint: "operator's approval"},
-					{name: "Should refuse deny-all", target: "sess-sibling", mode: workspaceaccess.ModeDenyAll, hint: "deny-all"},
-					{name: "Should require the grant for cross-profile writes", target: "sess-foreign", mode: workspaceaccess.ModeApproveAll, hint: "workspace_access: unrestricted"},
+					{name: "Should refuse deny-all", target: "sess-sibling", mode: workspaceaccess.ModeDenyAll, hint: "Deny all"},
+					{name: "Should allow cross-profile writes at Full access", target: "sess-foreign", mode: workspaceaccess.ModeApproveAll},
 					{name: "Should allow unrestricted", target: "sess-foreign", mode: workspaceaccess.ModeDenyAll, grant: true},
 					{name: "Should allow the operator", target: "sess-foreign", operator: true},
 				} {
@@ -191,10 +211,6 @@ func TestNativeSessionTargetAccess(t *testing.T) {
 							ToolID: id, Input: json.RawMessage(input),
 						})
 						hint := tc.hint
-						if (descriptor.ReadOnly || id == toolspkg.ToolIDMonitorCreate) &&
-							hint == "workspace_access: unrestricted" {
-							hint = ""
-						}
 						if hint == "" {
 							if err != nil {
 								t.Fatal(err)
@@ -295,7 +311,7 @@ func TestNativeSessionTargetAccess(t *testing.T) {
 			})
 		}
 	})
-	t.Run("Should authorize global reads while retaining grants for global definition writes", func(t *testing.T) {
+	t.Run("Should authorize global reads and writes at Full access", func(t *testing.T) {
 		t.Parallel()
 		sessions := sessionsFor(workspaceaccess.ModeApproveAll)
 		binder := newNativeWorkspaceInputBinder(nativeTestWorkspaceService(t), sessions, newPolicy(t, sessions), nil)
@@ -318,20 +334,16 @@ func TestNativeSessionTargetAccess(t *testing.T) {
 					descriptor,
 					json.RawMessage(`{"scope":"global"}`),
 				)
-				if descriptor.ReadOnly {
-					if err == nil {
-						err = binder.AuthorizeCallInput(
-							t.Context(),
-							actorScope,
-							descriptor,
-							toolspkg.CallRequest{ToolID: id, Input: input},
-						)
-					}
-					if err != nil {
-						t.Fatalf("global read %s: %v", id, err)
-					}
-				} else if err == nil || !strings.Contains(err.Error(), "workspace_access: unrestricted") {
-					t.Fatalf("global write %s: %v", id, err)
+				if err == nil {
+					err = binder.AuthorizeCallInput(
+						t.Context(),
+						actorScope,
+						descriptor,
+						toolspkg.CallRequest{ToolID: id, Input: input},
+					)
+				}
+				if err != nil {
+					t.Fatalf("global access %s: %v", id, err)
 				}
 			})
 		}
@@ -500,7 +512,12 @@ func TestNativeSessionTargetAccess(t *testing.T) {
 				deps.WorkspaceAccess = newPolicy(t, sessionsFor(workspaceaccess.ModeDenyAll))
 				check(false)
 				consent := newWorkspaceAccessConsentCache()
-				consent.PutConsent(t.Context(), scope.SessionID, workspaceaccess.ConsentReject)
+				consent.PutConsent(
+					t.Context(),
+					scope.SessionID,
+					workspaceaccess.ScopeTarget(foreignWorkspace, "p-x").PlaceKey(),
+					workspaceaccess.ConsentReject,
+				)
 				facts, err := newWorkspaceAccessModeSource(sessions)
 				if err != nil {
 					t.Fatal(err)
@@ -569,10 +586,8 @@ func TestNativeSessionTargetAccess(t *testing.T) {
 		if err := write(t, binder, `{"session_id":"sess-missing"}`); err != nil {
 			t.Fatalf("missing-session write error = %v, want the handler to report not found", err)
 		}
-		err := write(t, binder, `{"session_id":"sess-foreign"}`)
-		requireToolReason(t, err, toolspkg.ErrToolDenied, toolspkg.ReasonWorkspaceAccessDenied)
-		if !strings.Contains(err.Error(), "workspace_access: unrestricted") {
-			t.Fatalf("cross-profile write error = %v, want the grant named", err)
+		if err := write(t, binder, `{"session_id":"sess-foreign"}`); err != nil {
+			t.Fatal(err)
 		}
 		denySessions := sessionsFor(workspaceaccess.ModeDenyAll)
 		denied := newNativeWorkspaceInputBinder(
@@ -614,8 +629,11 @@ func TestNativeSessionTargetAccess(t *testing.T) {
 		if err := fork(t, binder, `{"session_id":"sess-own"}`); err != nil {
 			t.Fatalf("same-profile fork error = %v, want the caller's own work to fork", err)
 		}
-		// The derive manager checks only the workspace of a project source, so this boundary is
-		// what keeps one profile from copying another profile's transcript in a shared project.
+		if err := fork(t, binder, `{"session_id":"sess-peer"}`); err != nil {
+			t.Fatal(err)
+		}
+		sessions = sessionsFor(workspaceaccess.ModeDenyAll)
+		binder = newNativeWorkspaceInputBinder(nativeTestWorkspaceService(t), sessions, newPolicy(t, sessions), nil)
 		err := fork(t, binder, `{"session_id":"sess-peer"}`)
 		requireToolReason(t, err, toolspkg.ErrToolDenied, toolspkg.ReasonWorkspaceAccessDenied)
 	})
@@ -631,11 +649,11 @@ func TestNativeSessionTargetAccess(t *testing.T) {
 		if foreignErr.Error() != missingErr.Error() {
 			t.Fatalf("denials differ:\nforeign: %v\nmissing: %v", foreignErr, missingErr)
 		}
-		if !strings.Contains(foreignErr.Error(), "deny-all") || strings.Contains(foreignErr.Error(), foreignWorkspace) {
+		if !strings.Contains(foreignErr.Error(), "Deny all") || strings.Contains(foreignErr.Error(), foreignWorkspace) {
 			t.Fatalf("denial = %v, want the deny-all axis without the target workspace", foreignErr)
 		}
 		public := core.ToolErrorResponseForError(foreignErr, http.StatusForbidden, true).Error.Message
-		if !strings.Contains(public, "deny-all") {
+		if !strings.Contains(public, "Deny all") {
 			t.Fatalf("public denial message = %q, want the axis guidance on every transport", public)
 		}
 		if _, err := authorize(t, binder, `{"session_id":"sess-own"}`); err != nil {
@@ -698,7 +716,7 @@ func TestNativeSessionTargetAccess(t *testing.T) {
 	t.Run("Should prompt approve-reads identically for foreign and missing sessions", func(t *testing.T) {
 		t.Parallel()
 		sessions := sessionsFor(workspaceaccess.ModeApproveReads)
-		requester := selectedPermissionRequester(workspaceAccessRejectOnceID)
+		requester := selectedPermissionRequester(workspaceAccessRejectSessionID)
 		binder := newNativeWorkspaceInputBinder(
 			nativeTestWorkspaceService(t),
 			sessions,
@@ -721,8 +739,9 @@ func TestNativeSessionTargetAccess(t *testing.T) {
 			t.Fatalf("permission requests = %d, want one prompt per call", len(requester.requests))
 		}
 		for _, request := range requester.requests {
-			title := *request.ToolCall.Title
-			if !strings.HasPrefix(title, "Read session sess-foreign") || strings.Contains(title, foreignWorkspace) {
+			title, ok := request.ToolCall.Title.Value()
+			if !ok || !strings.Contains(title, "wants to work in session sess-foreign") ||
+				strings.Contains(title, foreignWorkspace) {
 				t.Fatalf("prompt title = %q, want a session label without its owner", title)
 			}
 		}
@@ -743,8 +762,9 @@ func TestNativeSessionTargetAccess(t *testing.T) {
 		if len(requester.requests) != 3 {
 			t.Fatalf("permission requests = %d, want the write prompted too", len(requester.requests))
 		}
-		if title := *requester.requests[2].ToolCall.Title; !strings.HasPrefix(title, "Change session sess-sibling") {
-			t.Fatalf("write prompt title = %q, want the change named, not a read", title)
+		title, ok := requester.requests[2].ToolCall.Title.Value()
+		if !ok || !strings.Contains(title, "wants to work in session sess-sibling") {
+			t.Fatalf("write prompt title = %q, want the named session", title)
 		}
 	})
 
@@ -788,8 +808,9 @@ func TestNativeSessionTargetAccess(t *testing.T) {
 		}
 		requirePrompts(t, 1)
 		options := requester.requests[0].Options
-		if len(options) < 2 || options[1].OptionId != workspaceAccessAllowAlwaysID ||
-			options[1].Name != "Always allow" {
+		if len(options) != 4 || options[1].OptionId != workspaceAccessAllowSessionID ||
+			options[2].OptionId != workspaceAccessAllowAlwaysID ||
+			options[2].Name != "Always allow" {
 			t.Fatalf("read prompt options = %#v, want a remembered Always allow", options)
 		}
 		wantScope := "read:workspace:" + foreignWorkspace + "@p-x"
@@ -808,15 +829,28 @@ func TestNativeSessionTargetAccess(t *testing.T) {
 			t.Fatalf("tool input digest = %q, %v, want a separate read-grant namespace", toolDigest, err)
 		}
 
+		// A durable read never authorizes a write.
+		requester.response.Outcome = acpsdk.NewRequestPermissionOutcomeSelected(workspaceAccessAllowOnceID)
+		rename := statusDescriptor
+		rename.ID, rename.ReadOnly = toolspkg.ToolIDSessionRename, false
+		if err := call(rename, `{"session_id":"sess-sibling"}`); err != nil {
+			t.Fatal(err)
+		}
+		requirePrompts(t, 2)
+		if options := requester.requests[1].Options; len(options) != 3 ||
+			options[1].OptionId != workspaceAccessAllowSessionID {
+			t.Fatalf("write options = %+v", options)
+		}
+
 		// The same tool reading the same scope through a different input asks nobody.
-		requester.response.Outcome = acpsdk.NewRequestPermissionOutcomeSelected(workspaceAccessRejectOnceID)
+		requester.response.Outcome = acpsdk.NewRequestPermissionOutcomeSelected(workspaceAccessRejectSessionID)
 		if err := call(statusDescriptor, `{"session_id":"sess-sibling"}`); err != nil {
 			t.Fatalf("repeat read error = %v, want the remembered grant", err)
 		}
 		if err := call(statusDescriptor, `{"workspace":"`+foreignWorkspace+`"}`); err != nil {
 			t.Fatalf("workspace read error = %v, want the remembered grant", err)
 		}
-		requirePrompts(t, 1)
+		requirePrompts(t, 2)
 
 		// Recreating the bridge and rotating the actor session must not lose the grant.
 		scope.SessionID = "sess-actor-next"
@@ -830,7 +864,7 @@ func TestNativeSessionTargetAccess(t *testing.T) {
 		if err := call(statusDescriptor, `{"session_id":"sess-sibling-next"}`); err != nil {
 			t.Fatalf("rotated session read error = %v, want the remembered grant", err)
 		}
-		requirePrompts(t, 1)
+		requirePrompts(t, 2)
 
 		// Another target scope and another tool stay outside the grant.
 		err = call(statusDescriptor, `{"session_id":"sess-foreign"}`)
@@ -839,36 +873,35 @@ func TestNativeSessionTargetAccess(t *testing.T) {
 		historyDescriptor.ID = toolspkg.ToolIDSessionHistory
 		err = call(historyDescriptor, `{"session_id":"sess-sibling"}`)
 		requireToolReason(t, err, toolspkg.ErrToolDenied, toolspkg.ReasonWorkspaceAccessDenied)
-		requirePrompts(t, 3)
+		requirePrompts(t, 4)
 		err = call(statusDescriptor, `{"workspace":"@user"}`)
 		requireToolReason(t, err, toolspkg.ErrToolDenied, toolspkg.ReasonWorkspaceAccessDenied)
-		requirePrompts(t, 4)
+		requirePrompts(t, 5)
 
-		// A write to the remembered scope still asks, and offers no durable answer.
-		renameDescriptor := statusDescriptor
-		renameDescriptor.ID, renameDescriptor.ReadOnly = toolspkg.ToolIDSessionRename, false
-		err = call(renameDescriptor, `{"session_id":"sess-sibling"}`)
+		// Rejection of a different tool in this place outranks the stored read grant.
+		err = call(statusDescriptor, `{"session_id":"sess-sibling"}`)
 		requireToolReason(t, err, toolspkg.ErrToolDenied, toolspkg.ReasonWorkspaceAccessDenied)
 		requirePrompts(t, 5)
-		if option := requester.requests[4].Options[1]; option.OptionId != workspaceAccessAllowSessionID {
-			t.Fatalf("write prompt allow option = %q, want the per-session answer", option.OptionId)
-		}
-
-		// Revocation restores the prompt.
 		if err := grants.RevokeApprovalGrant(t.Context(), "p-x", homeWorkspace, grants.grants[0].ID); err != nil {
-			t.Fatalf("RevokeApprovalGrant() error = %v", err)
+			t.Fatal(err)
 		}
+		binder.prompter = newWorkspaceAccessPromptBridge(
+			func() sessionPermissionRequester { return requester },
+			time.Second,
+			newWorkspaceAccessConsentCache(),
+			grants,
+			nil,
+		)
 		err = call(statusDescriptor, `{"session_id":"sess-sibling"}`)
 		requireToolReason(t, err, toolspkg.ErrToolDenied, toolspkg.ReasonWorkspaceAccessDenied)
 		requirePrompts(t, 6)
-
 		// A missing session asks the same question and leaves nothing behind.
 		requester.response.Outcome = acpsdk.NewRequestPermissionOutcomeSelected(workspaceAccessAllowAlwaysID)
 		if err := call(statusDescriptor, `{"session_id":"sess-missing"}`); err != nil {
 			t.Fatalf("missing-session read error = %v, want the handler to report not found", err)
 		}
 		requirePrompts(t, 7)
-		if requester.requests[6].Options[1].OptionId != workspaceAccessAllowAlwaysID {
+		if requester.requests[6].Options[2].OptionId != workspaceAccessAllowAlwaysID {
 			t.Fatalf("missing-session prompt options = %#v, want the found-session question",
 				requester.requests[6].Options)
 		}
@@ -916,4 +949,445 @@ type nativeSessionTargetAuditStub struct{}
 
 func (nativeSessionTargetAuditStub) EmitWorkspaceAccess(context.Context, workspaceaccess.AccessRecord) error {
 	return nil
+}
+
+func testReachPolicy(t *testing.T, sessions workspaceAccessSessionStatus) workspaceaccess.Policy {
+	t.Helper()
+	facts, err := newWorkspaceAccessModeSource(sessions)
+	if err != nil {
+		t.Fatal(err)
+	}
+	policy, err := workspaceaccess.New(
+		workspaceaccess.Deps{
+			Facts:   facts,
+			Consent: newWorkspaceAccessConsentCache(),
+			Audit:   nativeSessionTargetAuditStub{},
+			Log:     slog.New(slog.DiscardHandler),
+		},
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return policy
+}
+
+// UT-002 shares reach while each action keeps its own approval.
+func TestReachWaiters(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name    string
+		answer  acpsdk.PermissionOptionId
+		count   int32
+		allowed bool
+		stop    bool
+	}{
+		{"Should share session consent", workspaceAccessAllowSessionID, 1, true, false},
+		{"Should ask again after one use", workspaceAccessAllowOnceID, 2, true, false},
+		{"Should share a rejection", workspaceAccessRejectSessionID, 1, false, false},
+		{"Should forget a timeout", "", 1, false, false},
+		{"Should close the question at session end", "", 1, false, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			synctest.Test(t, func(t *testing.T) {
+				cache := newWorkspaceAccessConsentCache()
+				var count atomic.Int32
+				release := make(chan struct{})
+				requester := permissionRequesterFunc(
+					func(ctx context.Context, _ string, _ acp.RequestPermissionRequest) (acp.RequestPermissionResponse, error) {
+						count.Add(1)
+						select {
+						case <-ctx.Done():
+							return acp.RequestPermissionResponse{}, ctx.Err()
+						case <-release:
+							if tc.answer == "" {
+								return acp.RequestPermissionResponse{}, acp.ErrPermissionExpired
+							}
+							return acp.RequestPermissionResponse{
+								Outcome: acpsdk.NewRequestPermissionOutcomeSelected(tc.answer),
+							}, nil
+						}
+					},
+				)
+				bridge := newWorkspaceAccessPromptBridge(
+					func() sessionPermissionRequester { return requester },
+					time.Minute,
+					cache,
+					nil,
+					nil,
+				)
+				scope := toolspkg.Scope{SessionID: "live"}
+				call := toolspkg.CallRequest{ToolID: toolspkg.ToolIDSessionRename, SessionID: scope.SessionID}
+				prompt := workspaceAccessPrompt{place: "computer:a", label: "computer a"}
+				type result struct {
+					allowed bool
+					err     error
+				}
+				results := make(chan result, 2)
+				for range 2 {
+					go func() {
+						ok, err := bridge.RequestWorkspaceAccess(
+							t.Context(),
+							scope,
+							call,
+							toolspkg.Descriptor{ID: call.ToolID},
+							prompt,
+						)
+						results <- result{ok, err}
+					}()
+				}
+				synctest.Wait()
+				if tc.stop {
+					cache.OnSessionStopped(t.Context(), &session.Session{ID: scope.SessionID})
+				} else {
+					close(release)
+				}
+				for range 2 {
+					got := <-results
+					if got.allowed != tc.allowed || (got.err != nil) != (tc.answer == "") {
+						t.Fatalf("answer = %+v", got)
+					}
+				}
+				if count.Load() != tc.count {
+					t.Fatalf("questions = %d, want %d", count.Load(), tc.count)
+				}
+				_, cached := cache.ConsentFor(t.Context(), scope.SessionID, prompt.place)
+				if cached != (tc.answer == workspaceAccessAllowSessionID || tc.answer == workspaceAccessRejectSessionID) {
+					t.Fatalf("cached = %t", cached)
+				}
+				if _, ok := cache.ConsentFor(t.Context(), scope.SessionID, "computer:b"); ok {
+					t.Fatal("answer crossed places")
+				}
+			})
+		})
+	}
+}
+
+func newAllowOnceRegistry(
+	t *testing.T,
+	deps *daemonNativeToolsDeps,
+) (*toolspkg.RuntimeRegistry, *recordingPermissionRequester) {
+	t.Helper()
+	requester := selectedPermissionRequester(workspaceAccessAllowOnceID)
+	ask := func() sessionPermissionRequester { return requester }
+	deps.Workspaces = nativeTestWorkspaceService(t)
+	deps.WorkspaceAccessPrompter = newWorkspaceAccessPromptBridge(
+		ask,
+		time.Minute,
+		newWorkspaceAccessConsentCache(),
+		nil,
+		nil,
+	)
+	inputs := nativeApproveAllPolicyInputs()
+	inputs.SystemPermissionMode = toolspkg.PermissionModeApproveReads
+	return newDaemonNativeRegistryWithPolicyResolverAndWorkspaceAccess(
+		t,
+		deps,
+		toolspkg.NewStaticPolicyInputResolver(inputs),
+		deps.WorkspaceAccess,
+		toolspkg.WithApprovalBridge(newToolApprovalBridge(ask, time.Minute, nil, nil, nil)),
+	), requester
+}
+
+func TestDispatchPlaceIsolation(t *testing.T) {
+	t.Parallel()
+	t.Run("Should check other places, other sessions and direct calls against policy", func(t *testing.T) {
+		t.Parallel()
+		ctx := workspaceaccess.WithDispatch(t.Context())
+		target := workspaceaccess.ScopeTarget("project", "profile")
+		actor := workspaceaccess.ActorRef{SessionID: "actor", Kind: workspaceaccess.ActorAgentSession}
+		policy := &recordingNativeWorkspaceAccessPolicy{}
+		reach := instanceWorkspaceReach{policy: policy}
+		workspaceaccess.RecordDispatchDecision(
+			ctx,
+			actor.SessionID,
+			target,
+			workspaceaccess.Decision{Allowed: true, Source: workspaceaccess.SourceToolConsent},
+		)
+		if err := reach.AuthorizeInstanceWorkspace(ctx, actor, target.WorkspaceID, target.ProfileID); err != nil {
+			t.Fatal(err)
+		}
+		if policy.calls != 0 {
+			t.Fatalf("policy calls = %d", policy.calls)
+		}
+		for _, tc := range []struct {
+			ctx                         context.Context
+			session, workspace, profile string
+		}{
+			{ctx, actor.SessionID, "other", target.ProfileID},
+			{ctx, actor.SessionID, target.WorkspaceID, "other"},
+			{ctx, "other", target.WorkspaceID, target.ProfileID},
+			{workspaceaccess.WithDispatch(ctx), actor.SessionID, target.WorkspaceID, target.ProfileID},
+			{t.Context(), actor.SessionID, target.WorkspaceID, target.ProfileID},
+		} {
+			actor.SessionID = tc.session
+			err := reach.AuthorizeInstanceWorkspace(tc.ctx, actor, tc.workspace, tc.profile)
+			if !errors.Is(err, agentinstance.ErrWorkspaceAccessDenied) {
+				t.Fatalf("unexpected decision for %s in %s/%s: %v", tc.session, tc.workspace, tc.profile, err)
+			}
+		}
+		if policy.calls != 5 {
+			t.Fatalf("policy calls = %d", policy.calls)
+		}
+	})
+}
+
+func TestAllowOnceInstanceDispatch(t *testing.T) {
+	t.Parallel()
+	const home = "ws_0000000000000001"
+	scope := toolspkg.Scope{
+		SessionID:   "caller",
+		AgentName:   "coder",
+		WorkspaceID: home,
+		ProfileID:   store.DefaultProfileID,
+	}
+	t.Run("Should pause the approved instance and ask again on the next call", func(t *testing.T) {
+		t.Parallel()
+		ctx := t.Context()
+		db := openDaemonTestGlobalDB(t)
+		repo := db.Instances()
+		instance, _, err := repo.AdmitCreate(
+			ctx,
+			agentinstance.Instance{
+				ProfileID:         scope.ProfileID,
+				AgentName:         "coder",
+				CreatedByKind:     "human",
+				PermissionCeiling: "{}",
+			},
+			10,
+		)
+		if err != nil {
+			t.Fatal(err)
+		}
+		// Only an active instance can pause, and the main session makes it active.
+		if _, err := db.RegisterInstanceSession(ctx, &store.SessionInfo{
+			ID:            "main",
+			ProfileID:     scope.ProfileID,
+			AgentName:     "coder",
+			State:         "active",
+			RuntimeStatus: store.SessionRuntimeUnbound,
+			SessionType:   "user",
+		}, instance.ID, nil); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := repo.BindMain(ctx, instance.ID, "main"); err != nil {
+			t.Fatal(err)
+		}
+		service, err := agentinstance.NewService(
+			agentinstance.WithStore(repo),
+			agentinstance.WithAdmission(&instanceAdmission{}),
+			agentinstance.WithActiveLimit(10),
+			agentinstance.WithMainSessions(instanceMainSessions{}),
+		)
+		if err != nil {
+			t.Fatal(err)
+		}
+		sessions := nativeTestSessionManager(home)
+		status := sessions.StatusFn
+		sessions.StatusFn = func(ctx context.Context, id string) (*session.Info, error) {
+			info, err := status(ctx, id)
+			if info != nil {
+				info.EffectivePermissions = string(workspaceaccess.ModeApproveReads)
+			}
+			return info, err
+		}
+		policy := testReachPolicy(t, sessions)
+		api := &core.AgentInstanceAPI{Store: repo, Service: service, Authority: agentinstance.Authority{Access: policy}}
+		registry, requester := newAllowOnceRegistry(t, &daemonNativeToolsDeps{
+			Sessions: sessions, WorkspaceAccess: policy, AgentInstances: func() *core.AgentInstanceAPI { return api },
+		})
+		call := toolspkg.CallRequest{
+			ToolID: toolspkg.ToolIDAgentInstancePause,
+			Input:  json.RawMessage(`{"workspace":"@user","agent":"coder"}`),
+		}
+		for i := range 2 {
+			if _, err := registry.Call(ctx, scope, call); err != nil {
+				t.Fatal(err)
+			}
+			got, err := repo.Get(ctx, instance.ID)
+			if err != nil || got.PauseReason != "agent" || len(requester.requests) != i+1 {
+				t.Fatalf("pause=%+v prompts=%d error=%v", got, len(requester.requests), err)
+			}
+		}
+	})
+}
+
+func TestAllowOnceMessageDispatch(t *testing.T) {
+	t.Parallel()
+	const home = "ws_0000000000000001"
+	const other = "ws_0000000000000002"
+	scope := toolspkg.Scope{
+		SessionID:   "caller",
+		AgentName:   "coder",
+		WorkspaceID: home,
+		ProfileID:   store.DefaultProfileID,
+	}
+	for _, tc := range []struct {
+		name, input string
+		all         bool
+	}{
+		{"Should show the approved workspace receipts once", `{"workspace":"` + other + `","limit":1}`, false},
+		{"Should show the approved profile receipts once", `{"scope":"all","limit":1}`, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			manager := &messageCatalogManager{
+				StubSessionManager: nativeTestSessionManager(home),
+				receipt: store.SessionMessageReceipt{
+					Seq:                 1,
+					ItemID:              store.SessionMessageReceiptID("msg:target:question"),
+					Kind:                "message",
+					CreatedAt:           time.Now().UTC(),
+					ReceiverSessionID:   "target",
+					ReceiverWorkspaceID: other,
+					SenderKind:          acp.PromptOriginKindSession,
+					SenderSessionID:     "hidden",
+					SenderWorkspaceID:   "ws_0000000000000003",
+				},
+			}
+			if !tc.all {
+				manager.workspace = other
+			}
+			policy := &recordingNativeWorkspaceAccessPolicy{
+				decision: workspaceaccess.Decision{PromptEligible: true, Denial: workspaceaccess.DenialConsentRequired},
+			}
+			registry, requester := newAllowOnceRegistry(
+				t,
+				&daemonNativeToolsDeps{Sessions: manager, WorkspaceAccess: policy},
+			)
+			call := toolspkg.CallRequest{ToolID: toolspkg.ToolIDSessionMessages, Input: json.RawMessage(tc.input)}
+			for i := range 2 {
+				result, err := registry.Call(t.Context(), scope, call)
+				if err != nil {
+					t.Fatal(err)
+				}
+				var got contract.SessionMessagesResponse
+				if err := json.Unmarshal(result.Structured, &got); err != nil {
+					t.Fatal(err)
+				}
+				if len(requester.requests) != i+1 || len(got.Messages) != 1 ||
+					got.Messages[0].ID != manager.receipt.ItemID ||
+					!got.Messages[0].From.Hidden {
+					t.Fatalf("prompts=%d receipts=%s", len(requester.requests), result.Structured)
+				}
+			}
+		})
+	}
+}
+
+func TestCombinedReachApproval(t *testing.T) {
+	t.Parallel()
+	t.Run("Should approve the final workspace, profile and action once", func(t *testing.T) {
+		t.Parallel()
+		const home = "ws_0000000000000001"
+		const other = "ws_0000000000000002"
+		sessions := nativeTestSessionManager(home, "home")
+		var created []session.CreateOpts
+		sessions.CreateAcceptedFn = func(_ context.Context, opts *session.CreateAcceptedOpts) (*session.Info, error) {
+			created = append(created, opts.Session)
+			return &session.Info{
+				ID:          "child",
+				ProfileID:   opts.Session.ProfileID,
+				WorkspaceID: opts.Session.Workspace,
+				AgentName:   "general",
+				State:       session.StateActive,
+			}, nil
+		}
+		requester := selectedPermissionRequester(workspaceAccessAllowSessionID)
+		ask := func() sessionPermissionRequester { return requester }
+		cache := newWorkspaceAccessConsentCache()
+		policy := &recordingNativeWorkspaceAccessPolicy{
+			decision: workspaceaccess.Decision{PromptEligible: true, Denial: workspaceaccess.DenialConsentRequired},
+		}
+		deps := &daemonNativeToolsDeps{
+			Sessions:                sessions,
+			Workspaces:              nativeTestWorkspaceService(t),
+			WorkspaceAccess:         policy,
+			WorkspaceAccessPrompter: newWorkspaceAccessPromptBridge(ask, time.Minute, cache, nil, nil),
+			Profiles: nativeProfileReaderStub{
+				profiles: []profilepkg.WithCounts{{ID: "target", Name: "work", State: profilepkg.StateActive}},
+			},
+		}
+		inputs := nativeApproveAllPolicyInputs()
+		inputs.SystemPermissionMode = toolspkg.PermissionModeApproveReads
+		registry := newDaemonNativeRegistryWithPolicyResolverAndWorkspaceAccess(
+			t,
+			deps,
+			toolspkg.NewStaticPolicyInputResolver(inputs),
+			policy,
+			toolspkg.WithApprovalBridge(newToolApprovalBridge(ask, time.Minute, nil, nil, nil)),
+		)
+		scope := toolspkg.Scope{SessionID: "caller", AgentName: "coder", WorkspaceID: home, ProfileID: "home"}
+		call := toolspkg.CallRequest{
+			ToolID: toolspkg.ToolIDSessionCreate,
+			Input:  json.RawMessage(`{"agent":"general","workspace":"` + other + `","profile":"work"}`),
+		}
+		if _, err := registry.Call(t.Context(), scope, call); err != nil {
+			t.Fatal(err)
+		}
+		if len(requester.requests) != 1 || policy.calls != 1 ||
+			policy.last.Target != workspaceaccess.ScopeTarget(other, "target") ||
+			len(created) != 1 ||
+			created[0].ProfileID != "target" ||
+			created[0].Workspace != other {
+			t.Fatalf("requests=%d policy=%+v created=%+v", len(requester.requests), policy, created)
+		}
+		raw, _ := requester.requests[0].ToolCall.RawInput.Value()
+		var prompt map[string]any
+		if err := json.Unmarshal(raw, &prompt); err != nil {
+			t.Fatal(err)
+		}
+		action, _ := prompt["action"].(map[string]any)
+		if action["workspace"] != other || action["agent"] != "general" || prompt["target_profile"] != "target" {
+			t.Fatalf("prompt = %+v", prompt)
+		}
+		if _, ok := cache.ConsentFor(t.Context(), "caller", workspaceaccess.ScopeTarget(other, "home").PlaceKey()); ok {
+			t.Fatal("consent opened the wrong profile")
+		}
+		requester.response.Outcome = acpsdk.NewRequestPermissionOutcomeSelected(toolApprovalAllowOnceID)
+		if _, err := registry.Call(t.Context(), scope, call); err != nil {
+			t.Fatal(err)
+		}
+		if len(requester.requests) != 2 || len(created) != 2 {
+			t.Fatalf("next action did not get its own tool approval: %+v", requester.requests)
+		}
+		if _, hasKind := requester.requests[1].ToolCall.Kind.Value(); !hasKind {
+			t.Fatalf("next action did not get its own tool approval: %+v", requester.requests)
+		}
+	})
+	t.Run("Should keep authored folders on this computer", func(t *testing.T) {
+		t.Parallel()
+		root := t.TempDir()
+		if !insideReachFolders(filepath.Join(root, "child"), []string{root}) ||
+			insideReachFolders(root+"-other", []string{root}) ||
+			insideReachFolders(root, nil) {
+			t.Fatal("incorrect root containment")
+		}
+		sessions := nativeTestSessionManager("ws_0000000000000001", "home")
+		status := sessions.StatusFn
+		sessions.StatusFn = func(ctx context.Context, id string) (*session.Info, error) {
+			info, err := status(ctx, id)
+			if err != nil {
+				return nil, err
+			}
+			info.EffectivePermissions = "approve-all"
+			info.Lineage = &store.SessionLineage{
+				PermissionPolicy: store.FreezePermissionPolicy(store.SessionPermissionPolicy{
+					WorkspacePathsMode: store.PermissionList,
+					WorkspacePaths:     []string{root},
+				}),
+			}
+			return info, nil
+		}
+		binder := newNativeWorkspaceInputBinder(nil, sessions, testReachPolicy(t, sessions), nil)
+		d := toolspkg.Descriptor{ID: toolspkg.ToolIDSessionStatus, ReadOnly: true}
+		err := binder.AuthorizeComputer(
+			t.Context(),
+			toolspkg.Scope{SessionID: "caller"},
+			d,
+			toolspkg.CallRequest{ToolID: d.ID, Input: json.RawMessage(`{}`)},
+			"studio",
+		)
+		requireToolCode(t, err, toolspkg.ErrorCodeForwardDenied)
+	})
 }

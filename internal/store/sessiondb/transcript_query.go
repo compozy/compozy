@@ -95,15 +95,11 @@ func queryTranscriptPage(
 	if err != nil {
 		return transcript.Page{}, err
 	}
-	tx, err := db.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
+	tx, cleanup, err := beginTranscriptRead(ctx, db, query.History)
 	if err != nil {
 		return transcript.Page{}, fmt.Errorf("store: begin transcript page read: %w", err)
 	}
-	defer func() {
-		if rollbackErr := tx.Rollback(); rollbackErr != nil && !errors.Is(rollbackErr, sql.ErrTxDone) {
-			joinSessionCleanupError(&err, fmt.Errorf("store: close transcript page read: %w", rollbackErr))
-		}
-	}()
+	defer cleanup(&err)
 	state, err := loadProjectionState(ctx, tx)
 	if err != nil {
 		return transcript.Page{}, err
@@ -117,11 +113,12 @@ func queryTranscriptPage(
 		page.MaxSequence = min(page.MaxSequence, *query.ThroughSequence)
 	}
 
+	read := transcriptRead{query.History, page.Generation, query.Details}
 	var entries []transcript.Entry
 	if query.ConversationTail {
-		entries, page.MessageCount, err = queryTranscriptConversationTail(ctx, sqlcgen.New(tx), query.Limit+1)
+		entries, page.MessageCount, err = read.conversationTail(ctx, sqlcgen.New(tx), query.Limit+1)
 	} else {
-		entries, err = queryMaterializedTranscriptPage(ctx, tx, query)
+		entries, err = read.page(ctx, tx, query)
 	}
 	if err != nil {
 		return transcript.Page{}, fmt.Errorf("store: query transcript page: %w", err)
@@ -141,7 +138,13 @@ func queryTranscriptPage(
 	return page, nil
 }
 
-func queryMaterializedTranscriptPage(
+type transcriptRead struct {
+	history    transcript.HistoryReader
+	generation int64
+	details    transcript.DetailMode
+}
+
+func (read transcriptRead) page(
 	ctx context.Context,
 	tx *sql.Tx,
 	query transcript.PageQuery,
@@ -160,7 +163,7 @@ func queryMaterializedTranscriptPage(
 		}
 		entries := make([]transcript.Entry, 0, len(rows))
 		for _, row := range rows {
-			entry, mapErr := materializedTranscriptEntry(
+			entry, mapErr := read.entry(
 				ctx, queries,
 				projectedMessage{row.EntryKey, row.MessageJson, row.PartCount, row.Complete != 0},
 				row.StartSequence,
@@ -184,7 +187,7 @@ func queryMaterializedTranscriptPage(
 	}
 	entries := make([]transcript.Entry, 0, len(rows))
 	for _, row := range rows {
-		entry, mapErr := transcriptEntryBefore(ctx, queries, row, query.PartHeaders)
+		entry, mapErr := read.entryBefore(ctx, queries, row, query.PartHeaders)
 		if mapErr != nil {
 			return nil, mapErr
 		}
@@ -193,15 +196,16 @@ func queryMaterializedTranscriptPage(
 	return entries, nil
 }
 
-func transcriptEntryBefore(
+func (read transcriptRead) entryBefore(
 	ctx context.Context, queries *sqlcgen.Queries, row sqlcgen.ListTranscriptEntriesBeforeRow, partHeaders bool,
 ) (transcript.Entry, error) {
 	stored := projectedMessage{row.EntryKey, row.MessageJson, row.PartCount, row.Complete != 0}
 	if partHeaders {
 		// Decode only the message itself. The part headers follow.
 		stored.parts = 0
+		read.history = nil
 	}
-	entry, err := materializedTranscriptEntry(
+	entry, err := read.entry(
 		ctx, queries, stored, row.StartSequence, row.UpdatedSequence, row.EventType, row.MarkerJson,
 	)
 	if err != nil || !partHeaders || row.PartCount == 0 {
@@ -247,7 +251,7 @@ func projectedPartHeaders(
 const transcriptWhitespace = "\t\n\v\f\r \u0085\u00a0\u1680\u2000\u2001\u2002\u2003\u2004\u2005" +
 	"\u2006\u2007\u2008\u2009\u200a\u2028\u2029\u202f\u205f\u3000"
 
-func queryTranscriptConversationTail(
+func (read transcriptRead) conversationTail(
 	ctx context.Context, queries *sqlcgen.Queries, limit int,
 ) ([]transcript.Entry, int, error) {
 	params := sqlcgen.ListLatestTranscriptConversationEntriesParams{
@@ -263,7 +267,7 @@ func queryTranscriptConversationTail(
 	entries := make([]transcript.Entry, 0, len(rows))
 	var count int
 	for _, row := range rows {
-		entry, err := materializedTranscriptEntry(
+		entry, err := read.entry(
 			ctx, queries,
 			projectedMessage{row.EntryKey, row.MessageJson, row.PartCount, row.Complete != 0},
 			row.StartSequence, row.UpdatedSequence, row.EventType, row.MarkerJson,
@@ -286,15 +290,11 @@ func queryTranscriptChanges(
 	if err != nil {
 		return transcript.ChangePage{}, err
 	}
-	tx, err := db.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
+	tx, cleanup, err := beginTranscriptRead(ctx, db, query.History)
 	if err != nil {
 		return transcript.ChangePage{}, fmt.Errorf("store: begin transcript changes read: %w", err)
 	}
-	defer func() {
-		if rollbackErr := tx.Rollback(); rollbackErr != nil && !errors.Is(rollbackErr, sql.ErrTxDone) {
-			joinSessionCleanupError(&err, fmt.Errorf("store: close transcript changes read: %w", rollbackErr))
-		}
-	}()
+	defer cleanup(&err)
 	state, err := loadProjectionState(ctx, tx)
 	if err != nil {
 		return transcript.ChangePage{}, err
@@ -319,7 +319,8 @@ func queryTranscriptChanges(
 		(base.Generation != page.Generation || base.Sequence > query.AfterSequence) {
 		query.PatchBase = nil
 	}
-	entries, hasMore, err := materializedChangeEntries(ctx, sqlcgen.New(tx), rows, query)
+	read := transcriptRead{query.History, page.Generation, query.Details}
+	entries, hasMore, err := read.changes(ctx, sqlcgen.New(tx), rows, query)
 	if err != nil {
 		return transcript.ChangePage{}, err
 	}
@@ -336,7 +337,47 @@ func queryTranscriptChanges(
 	return page, nil
 }
 
+func beginTranscriptRead(
+	ctx context.Context,
+	db *sql.DB,
+	history transcript.HistoryReader,
+) (*sql.Tx, func(*error), error) {
+	opts := &sql.TxOptions{ReadOnly: true}
+	var tx *sql.Tx
+	var conn *sql.Conn
+	var err error
+	if history == nil {
+		tx, err = db.BeginTx(ctx, opts)
+	} else {
+		// Keep pool admission cancellable, but let a shared decode finish in its original snapshot.
+		conn, err = db.Conn(ctx)
+		if err != nil {
+			return nil, nil, err
+		}
+		tx, err = conn.BeginTx(context.WithoutCancel(ctx), opts)
+		if err != nil {
+			return nil, nil, errors.Join(err, conn.Close())
+		}
+	}
+	if err != nil {
+		return nil, nil, err
+	}
+	return tx, func(result *error) {
+		if rollbackErr := tx.Rollback(); rollbackErr != nil && !errors.Is(rollbackErr, sql.ErrTxDone) {
+			joinSessionCleanupError(result, fmt.Errorf("store: close transcript read: %w", rollbackErr))
+		}
+		if conn != nil {
+			if closeErr := conn.Close(); closeErr != nil {
+				joinSessionCleanupError(result, fmt.Errorf("store: release transcript connection: %w", closeErr))
+			}
+		}
+	}, nil
+}
+
 func commitTranscriptRead(ctx context.Context, tx *sql.Tx) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
 	err := tx.Commit()
 	if errors.Is(err, sql.ErrTxDone) && ctx.Err() != nil {
 		return ctx.Err()
@@ -344,7 +385,7 @@ func commitTranscriptRead(ctx context.Context, tx *sql.Tx) error {
 	return err
 }
 
-func materializedChangeEntries(
+func (read transcriptRead) changes(
 	ctx context.Context,
 	queries *sqlcgen.Queries,
 	rows []sqlcgen.ListTranscriptChangesRow,
@@ -363,7 +404,7 @@ func materializedChangeEntries(
 			hasMore = true
 			break
 		}
-		entry, err := readChangedTranscriptEntry(ctx, queries, row, query.PatchBase)
+		entry, err := read.readChangedTranscriptEntry(ctx, queries, row, query.PatchBase)
 		if err != nil {
 			return nil, false, err
 		}
@@ -373,6 +414,13 @@ func materializedChangeEntries(
 }
 
 func materializedTranscriptEntry(
+	ctx context.Context, queries *sqlcgen.Queries, stored projectedMessage, startSequence, updatedSequence int64,
+	eventType string, markerJSON sql.NullString,
+) (transcript.Entry, error) {
+	return transcriptRead{}.entry(ctx, queries, stored, startSequence, updatedSequence, eventType, markerJSON)
+}
+
+func (read transcriptRead) entry(
 	ctx context.Context,
 	queries *sqlcgen.Queries,
 	stored projectedMessage,
@@ -381,24 +429,30 @@ func materializedTranscriptEntry(
 	eventType string,
 	markerJSON sql.NullString,
 ) (transcript.Entry, error) {
-	message, err := stored.decode(ctx, queries)
-	if err != nil {
-		return transcript.Entry{}, err
-	}
-	entry := transcript.Entry{
-		Message:       message,
-		StartSequence: startSequence,
-		Sequence:      updatedSequence,
-		EventType:     eventType,
-	}
-	if markerJSON.Valid {
-		var marker transcript.Marker
-		if err := json.Unmarshal([]byte(markerJSON.String), &marker); err != nil {
-			return transcript.Entry{}, fmt.Errorf(
-				"%w: decode marker at sequence %d: %v", transcript.ErrProjectionCorrupt, startSequence, err,
-			)
+	load := func(ctx context.Context) (transcript.Entry, error) {
+		message, err := stored.decodeWithDetails(ctx, queries, read.details, startSequence)
+		if err != nil {
+			return transcript.Entry{}, err
 		}
-		entry.Marker = &marker
+		entry := transcript.Entry{
+			Message:       message,
+			StartSequence: startSequence,
+			Sequence:      updatedSequence,
+			EventType:     eventType,
+		}
+		if markerJSON.Valid {
+			var marker transcript.Marker
+			if err := json.Unmarshal([]byte(markerJSON.String), &marker); err != nil {
+				return transcript.Entry{}, fmt.Errorf(
+					"%w: decode marker at sequence %d: %v", transcript.ErrProjectionCorrupt, startSequence, err,
+				)
+			}
+			entry.Marker = &marker
+		}
+		return entry, nil
 	}
-	return entry, nil
+	if !stored.complete || read.history == nil {
+		return load(ctx)
+	}
+	return read.history.ReadEntry(ctx, read.generation, stored.key, updatedSequence, read.details, load)
 }

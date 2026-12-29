@@ -18,6 +18,7 @@ type Entry struct {
 
 // PatchBase identifies a full message already delivered on this stream.
 type PatchBase struct {
+	Epoch         int64
 	Generation    int64
 	StartSequence int64
 	Sequence      int64

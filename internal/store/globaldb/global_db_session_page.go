@@ -52,6 +52,8 @@ const sessionLaterPendingMessagesExpression = `(CASE WHEN parked_at IS NULL THEN
  AND later_input.session_generation = sessions.input_generation) END)`
 
 const sessionInfoSelectQuery = `SELECT COALESCE(instance_id, ''), initiator_kind, initiator_id,
+ started_by_kind, started_by_computer_id, started_by_name, started_by_session_id,
+ started_by_workspace_id, started_by_profile_id, started_by_title,
  effective_workspace_access,
  id, profile_id, name, agent_name, provider, model,
 	reasoning_effort, speed,
@@ -68,7 +70,8 @@ const sessionInfoSelectQuery = `SELECT COALESCE(instance_id, ''), initiator_kind
 	failure_kind, failure_summary, crash_bundle_path,
 	subprocess_pid, subprocess_started_at, last_update_at, stall_state, stall_reason,
 	activity_json, attached_to, attach_expires_at, transcript_epoch,
-	pending_permission_count, pending_clarify_count, attention_revision,
+	pending_credential_count, pending_permission_count, pending_clarify_count,
+	blocker_revision, blocker_ack_revision, attention_revision,
 	last_settled_revision, last_seen_revision, last_seen_at, attention_changed_at, ended_early_turn_id,
 	soul_snapshot_id, soul_digest, parent_soul_digest,
 	parked_at, park_reason, park_until, later_returned_at, ` + sessionLaterPendingMessagesExpression + `,
@@ -107,7 +110,7 @@ func (g *SessionRepo) PageSessions(
 		if err != nil {
 			return store.SessionCatalogPage{}, err
 		}
-		clearExpiredSessionAttaches(page.Sessions, now)
+		expireSessionCatalogState(page.Sessions, now)
 		return page, nil
 	}
 
@@ -138,7 +141,7 @@ func (g *SessionRepo) PageSessions(
 	// Reading a page must not acquire the writer or sweep unrelated history.
 	// Expired leases are absent in the read projection; attach mutations still
 	// own durable lease reclamation.
-	clearExpiredSessionAttaches(page.Sessions, now)
+	expireSessionCatalogState(page.Sessions, now)
 	if err := tx.Commit(); err != nil {
 		if ctxErr := ctx.Err(); ctxErr != nil {
 			// database/sql already rolled back the read, and its error hides the cancellation.
@@ -172,12 +175,9 @@ func readSessionCatalogPageOverlay(
 	return nil
 }
 
-func clearExpiredSessionAttaches(sessions []store.SessionInfo, now time.Time) {
+func expireSessionCatalogState(sessions []store.SessionInfo, now time.Time) {
 	for index := range sessions {
-		info := &sessions[index]
-		if expiry := info.AttachExpiresAtValue(); expiry != nil && !expiry.After(now) {
-			info.SetAttach("", nil)
-		}
+		sessions[index].ExpireCatalogState(now)
 	}
 }
 
@@ -367,7 +367,7 @@ func sessionCatalogPageFilters(
 		args = append(args, now)
 	}
 	where, args = appendSessionArchiveFilter(where, args, query.Archive)
-	where = appendSessionLaterFilter(where, query.Later)
+	where, args = appendSessionLaterFilter(where, args, query.Later, now)
 	where = appendSessionPinnedFilter(where, query.Pinned)
 	where, args, err = appendSessionInstanceThreadFilter(where, args, query)
 	if err != nil {
@@ -410,14 +410,16 @@ func appendSessionArchiveFilter(
 	return where, args
 }
 
-func appendSessionLaterFilter(where []string, filter store.SessionLaterFilter) []string {
+func appendSessionLaterFilter(
+	where []string, args []any, filter store.SessionLaterFilter, now string,
+) ([]string, []any) {
 	switch filter {
 	case store.SessionLaterExclude:
-		return append(where, "parked_at IS NULL")
+		return append(where, "(parked_at IS NULL OR park_until <= ?)"), append(args, now)
 	case store.SessionLaterOnly:
-		return append(where, "parked_at IS NOT NULL")
+		return append(where, "parked_at IS NOT NULL AND (park_until IS NULL OR park_until > ?)"), append(args, now)
 	default:
-		return where
+		return where, args
 	}
 }
 

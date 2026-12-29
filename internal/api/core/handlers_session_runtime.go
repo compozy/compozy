@@ -70,7 +70,7 @@ func (h *BaseHandlers) SetSessionRuntime(c *gin.Context) {
 		h.respondError(c, StatusForSessionError(err), err)
 		return
 	}
-	payload, err := h.sessionPayloadWithOptionalHealth(c.Request.Context(), info, false)
+	payload, err := h.sessionPayloadForCaller(c, info, false)
 	if err != nil {
 		h.respondError(c, StatusForSessionError(err), err)
 		return
@@ -98,7 +98,7 @@ func (h *BaseHandlers) ClearSessionRuntime(c *gin.Context) {
 		h.respondError(c, StatusForSessionError(err), err)
 		return
 	}
-	payload, err := h.sessionPayloadWithOptionalHealth(c.Request.Context(), info, false)
+	payload, err := h.sessionPayloadForCaller(c, info, false)
 	if err != nil {
 		h.respondError(c, StatusForSessionError(err), err)
 		return

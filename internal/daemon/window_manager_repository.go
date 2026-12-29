@@ -1,6 +1,7 @@
 package daemon
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -8,6 +9,7 @@ import (
 	"log/slog"
 	"strings"
 	"sync"
+	"sync/atomic"
 
 	"github.com/compozy/compozy/internal/clientstate"
 	"github.com/compozy/compozy/internal/ctxlock"
@@ -36,6 +38,15 @@ func windowManagerSnapshotProfile(key string) (string, bool) {
 	return profileID, true
 }
 
+// A commit needs the previous revision and windows for Browser links. Keep one validated
+// document per profile. The commit still reads the store and compares the complete value.
+type windowManagerCommitBase struct {
+	encoded   []byte
+	workspace windowmanager.WorkspaceID
+	revision  windowmanager.Revision
+	windows   map[windowmanager.WindowID]windowmanager.Window
+}
+
 // windowManagerRepository persists one typed aggregate per workspace, for one profile.
 type windowManagerRepository struct {
 	browserHomes browserLayoutSource
@@ -43,8 +54,9 @@ type windowManagerRepository struct {
 	profileID    string
 	logger       *slog.Logger
 
-	mu    sync.Mutex
-	locks map[windowmanager.WorkspaceID]*ctxlock.Mutex
+	lastRead atomic.Pointer[windowManagerCommitBase]
+	mu       sync.Mutex
+	locks    map[windowmanager.WorkspaceID]*ctxlock.Mutex
 	// emptyDesktopsSettled caches the workspaces whose durable empty-desktop marker this process
 	// has seen or written; see emptyDesktopsPending.
 	emptyDesktopsSettled sync.Map
@@ -75,6 +87,7 @@ var errWindowManagerProfileDeleted = errors.New("daemon: window-manager profile 
 func (r *windowManagerRepository) seal() {
 	r.writeMu.Lock()
 	r.sealed = true
+	r.lastRead.Store(nil)
 	r.writeMu.Unlock()
 }
 
@@ -163,14 +176,18 @@ func (r *windowManagerRepository) loadBrowserLayout(
 	if err != nil {
 		return windowmanager.Snapshot{}, nil, mapWindowManagerStoreError("load snapshot", err)
 	}
-	if storedWindowManagerSnapshotVersion(entry.Value) < windowmanager.SnapshotVersion {
+	version := storedWindowManagerSnapshotVersion(entry.Value)
+	if version < windowmanager.SnapshotVersion {
 		snapshot, err := r.migrateSnapshot(ctx, workspaceID, entry)
 		return snapshot, nil, err
 	}
-	snapshot, err := decodeWindowManagerSnapshot(entry.Value, workspaceID)
+	snapshot, err := decodeWindowManagerSnapshot(entry.Value, workspaceID, version)
 	if err != nil {
 		return snapshot, nil, err
 	}
+	r.lastRead.Store(&windowManagerCommitBase{
+		encoded: entry.Value, workspace: workspaceID, revision: snapshot.Revision, windows: snapshot.CloneWindows(),
+	})
 	// Read the notice first. A later read error must not hide a committed repair from subscribers.
 	status, err := r.readMigrationRecord(ctx, workspaceID)
 	if err != nil {
@@ -286,10 +303,12 @@ func (r *windowManagerRepository) DeleteWorkspace(
 	}
 	r.liveBrowserLayouts.Delete(workspaceID)
 	r.deferredBrowserLayouts.Delete(workspaceID)
+	r.forgetCommitBase(workspaceID)
 	r.emptyDesktopsSettled.Delete(workspaceID)
 	return nil
 }
 
+// loadCurrent reads the revision and previous windows. Other snapshot fields can be absent.
 func (r *windowManagerRepository) loadCurrent(
 	ctx context.Context,
 	workspaceID windowmanager.WorkspaceID,
@@ -309,7 +328,18 @@ func (r *windowManagerRepository) loadCurrent(
 			err,
 		)
 	}
-	snapshot, err := decodeWindowManagerSnapshot(entry.Value, workspaceID)
+	if base := r.lastRead.Load(); base != nil && base.workspace == workspaceID &&
+		bytes.Equal(base.encoded, entry.Value) {
+		r.lastRead.CompareAndSwap(base, nil)
+		return windowmanager.Snapshot{
+			WorkspaceID: workspaceID, Revision: base.revision, Windows: base.windows,
+		}, entry.Rev, true, nil
+	}
+	snapshot, err := decodeWindowManagerSnapshot(
+		entry.Value,
+		workspaceID,
+		storedWindowManagerSnapshotVersion(entry.Value),
+	)
 	if err != nil {
 		return windowmanager.Snapshot{}, 0, false, err
 	}
@@ -333,7 +363,14 @@ func (r *windowManagerRepository) lockWorkspace(
 	return lock.Unlock, nil
 }
 
+func (r *windowManagerRepository) forgetCommitBase(workspaceID windowmanager.WorkspaceID) {
+	if base := r.lastRead.Load(); base != nil && base.workspace == workspaceID {
+		r.lastRead.CompareAndSwap(base, nil)
+	}
+}
+
 func (r *windowManagerRepository) forgetWorkspace(workspaceID windowmanager.WorkspaceID) {
+	r.forgetCommitBase(workspaceID)
 	r.mu.Lock()
 	r.liveBrowserLayouts.Delete(workspaceID)
 	r.deferredBrowserLayouts.Delete(workspaceID)

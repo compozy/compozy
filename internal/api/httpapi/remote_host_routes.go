@@ -7,6 +7,7 @@ import (
 	"github.com/gin-gonic/gin"
 
 	"github.com/compozy/compozy/internal/agentidentity"
+	"github.com/compozy/compozy/internal/api/contract"
 	"github.com/compozy/compozy/internal/api/core"
 	"github.com/compozy/compozy/internal/api/ginutil"
 	"github.com/compozy/compozy/internal/remotehost"
@@ -63,10 +64,21 @@ func newRemoteOperatorRouter(handlers *Handlers, browser bool) *gin.Engine {
 			maxAPIRequestBodyBytes,
 			uploadRouteBodyLimits(handlers.Config.Session),
 		), mobileOperationGate(), remoteCompression(handlers.Logger))
+		// Each authenticated computer can read this without a scope. A phone never calls another agent.
+		routes.router.GET(contract.RemoteAgentReachPath, handlers.AgentReach)
 		api := routes.router.Group("/api", sameOriginFetchGuard, handlers.WorkspaceReferenceGuard)
 		operator := operatorRouteGroups{router: api, remote: true}
 		registerOperatorRoutes(operator, handlers)
 		registerSignedOutOperatorRoutes(operator, handlers)
+		if !browser {
+			operator.group("", remoteproto.ScopeSessions).POST(core.MonitorSessionsPath, handlers.RemoteMonitorSessions)
+			operator.group("", remoteproto.ScopeTerminal).
+				POST(core.MonitorTerminalsPath, handlers.RemoteMonitorTerminals)
+		}
+		core.RegisterRemoteReplyRoutes(
+			operator.group("/remote/replies", remoteproto.ScopeSessions),
+			handlers.BaseHandlers,
+		)
 		admin := operator.group("", remoteproto.ScopeAdmin)
 		core.RegisterRemoteHostAdminRoutes(admin.Group("/remote"), handlers.BaseHandlers)
 		core.RegisterIngressRoutes(admin, handlers.BaseHandlers, handlers.privilegedMutationGuard())

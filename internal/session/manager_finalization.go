@@ -15,6 +15,13 @@ type sessionFinalization struct {
 	completed bool
 }
 
+type stoppedChildSettlement struct {
+	session *Session
+	service SubagentService
+	done    chan struct{}
+	err     error
+}
+
 func (m *Manager) claimOrWaitFinalization(ctx context.Context, session *Session) (bool, error) {
 	if ctx == nil {
 		return false, errors.New("session: finalization context is required")
@@ -41,6 +48,74 @@ func (m *Manager) finishFinalization(id string, err error) {
 		close(finalization.done)
 	}
 	delete(m.finalizing, id)
+}
+
+// abandonUnclaimedFinalization releases waiters on a stop observation with no owner.
+func (m *Manager) abandonUnclaimedFinalization(observed *sessionFinalization, err error) {
+	if observed == nil {
+		return
+	}
+	id := observed.session.ID
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.finalizing[id] != observed || !observed.claimable {
+		return
+	}
+	delete(m.finalizing, id)
+	observed.err = err
+	observed.completed = true
+	close(observed.done)
+}
+
+// holdStoppedChildSettlement keeps the stopped transcript available until the result is settled.
+func (m *Manager) holdStoppedChildSettlement(session *Session, service SubagentService) *stoppedChildSettlement {
+	receipt := &stoppedChildSettlement{session: session, service: service, done: make(chan struct{})}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.settlingStoppedChildren == nil {
+		m.settlingStoppedChildren = make(map[string]*stoppedChildSettlement)
+	}
+	m.settlingStoppedChildren[session.ID] = receipt
+	return receipt
+}
+
+func (m *Manager) finishStoppedChildSettlement(receipt *stoppedChildSettlement, err error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	receipt.err = err
+	if err == nil && m.settlingStoppedChildren[receipt.session.ID] == receipt {
+		delete(m.settlingStoppedChildren, receipt.session.ID)
+	}
+	close(receipt.done)
+}
+
+// Wait under the conversation operation lock, before a change to the transcript.
+func (m *Manager) waitForStoppedChildSettlement(ctx context.Context, id string) error {
+	if _, err := m.waitForSessionFinalization(ctx, id); err != nil {
+		return err
+	}
+	m.mu.RLock()
+	receipt := m.settlingStoppedChildren[id]
+	m.mu.RUnlock()
+	if receipt == nil {
+		return nil
+	}
+	select {
+	case <-receipt.done:
+	case <-ctx.Done():
+		return ctx.Err()
+	}
+	if receipt.err != nil {
+		if err := m.settleFinalizedChild(ctx, receipt.session, receipt.service); err != nil {
+			return fmt.Errorf("session: retry stopped child settlement: %w", err)
+		}
+		m.mu.Lock()
+		if m.settlingStoppedChildren[id] == receipt {
+			delete(m.settlingStoppedChildren, id)
+		}
+		m.mu.Unlock()
+	}
+	return nil
 }
 
 func (m *Manager) stopTarget(id string) (*Session, *sessionFinalization, error) {

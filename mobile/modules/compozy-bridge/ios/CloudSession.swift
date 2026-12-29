@@ -93,6 +93,7 @@ actor CloudSession {
     endSession()
     DeviceKey.delete()
     PushKey.delete()
+    ApprovalKey.deleteAll()
     BridgeClientHolder.shared.forget()
     let key = try DeviceKey.create()
     // The mark belongs to the former session, and the next start must keep the new one.
@@ -340,6 +341,7 @@ enum LocalCredentials {
   static func wipeKeys() {
     DeviceKey.delete()
     PushKey.delete()
+    ApprovalKey.deleteAll()
     BridgeClientHolder.shared.forget()
   }
 }

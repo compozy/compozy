@@ -68,10 +68,14 @@ func (h *BaseHandlers) instanceActor(c *gin.Context) (workspaceaccess.ActorRef, 
 		return workspaceaccess.ActorRef{}, false
 	}
 	return workspaceaccess.ActorRef{
-		Kind:        workspaceaccess.ActorAgentSession,
-		SessionID:   caller.Session.ID,
-		WorkspaceID: caller.Session.WorkspaceID,
-		AgentName:   caller.Session.AgentName,
+		Kind:            workspaceaccess.ActorAgentSession,
+		SessionID:       caller.Session.ID,
+		ProfileID:       caller.Session.ProfileID,
+		Level:           caller.Session.EffectivePermissions,
+		WorkspaceAccess: caller.Session.EffectiveWorkspaceAccess,
+		InstanceControl: caller.Session.EffectivePermissions == string(compozyconfig.PermissionModeApproveAll),
+		WorkspaceID:     caller.Session.WorkspaceID,
+		AgentName:       caller.Session.AgentName,
 	}, true
 }
 
@@ -102,10 +106,6 @@ func (h *BaseHandlers) instanceByID(c *gin.Context, id, verb string) (agentinsta
 		h.instanceError(c, agentinstance.ErrNotFound)
 		return agentinstance.Instance{}, false
 	}
-	if err := h.AgentInstances.Authority.Authorize(c.Request.Context(), actor, instance, verb); err != nil {
-		h.instanceError(c, err)
-		return agentinstance.Instance{}, false
-	}
 	if !actor.Operator && h.WorkspaceAccess == nil {
 		h.instanceError(c, agentinstance.ErrForbidden)
 		return agentinstance.Instance{}, false
@@ -125,6 +125,11 @@ func (h *BaseHandlers) instanceByID(c *gin.Context, id, verb string) (agentinsta
 			h.instanceError(c, agentinstance.ErrForbidden)
 			return agentinstance.Instance{}, false
 		}
+	}
+	actor.InstanceControl = agentinstance.ControlsInReach(actor, instance.WorkspaceID, instance.ProfileID)
+	if err := h.AgentInstances.Authority.Authorize(c.Request.Context(), actor, instance, verb); err != nil {
+		h.instanceError(c, err)
+		return agentinstance.Instance{}, false
 	}
 	return instance, true
 }
@@ -183,7 +188,15 @@ func (h *BaseHandlers) mutateAgentInstance(c *gin.Context, verb string) {
 	var err error
 	switch verb {
 	case agentInstancePause:
-		instance, err = h.AgentInstances.Service.Pause(c.Request.Context(), instance.ID, "manual")
+		actor, ok := h.instanceActor(c)
+		if !ok {
+			return
+		}
+		instance, err = h.AgentInstances.Service.Pause(
+			c.Request.Context(),
+			instance.ID,
+			agentinstance.PauseReason(actor),
+		)
 	case "resume", "unarchive":
 		actor, ok := h.instanceActor(c)
 		if !ok {
@@ -292,8 +305,10 @@ func (api *AgentInstanceAPI) payloadWithOwners(
 	i agentinstance.Instance,
 	owners map[string]profileOwnerIdentity,
 ) (contract.AgentInstancePayload, error) {
-	payload := AgentInstancePayload(i)
-	if api.ReadPayload != nil {
+	var payload contract.AgentInstancePayload
+	if api.ReadPayload == nil {
+		payload = fallbackAgentInstancePayload(i)
+	} else {
 		var err error
 		payload, err = api.ReadPayload(ctx, i)
 		if err != nil {
@@ -404,6 +419,13 @@ func populateNextCheckWake(
 			}
 		}
 	}
+}
+
+func fallbackAgentInstancePayload(i agentinstance.Instance) contract.AgentInstancePayload {
+	payload := AgentInstancePayload(i)
+	fallback := compozyconfig.AgentDef{Name: i.AgentName, Kind: compozyconfig.AgentKindAlwaysOn}
+	payload.ResolvedAppearance = fallback.AppearanceOrDefault()
+	return payload
 }
 
 func AgentInstancePayload(i agentinstance.Instance) contract.AgentInstancePayload {

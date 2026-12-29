@@ -434,13 +434,7 @@ func TestCaseLedgerLifecycle(t *testing.T) {
 		if _, err := db.db.ExecContext(t.Context(), `DROP TRIGGER reject_case_stall`); err != nil {
 			t.Fatal(err)
 		}
-		if err := db.SessionRepo.withImmediateTransaction(
-			t.Context(),
-			"repair fixture",
-			func(exec globalSQLExecutor) error {
-				return repairCaseFacts(t.Context(), exec, 100, at.Add(2*time.Minute))
-			},
-		); err != nil {
+		if err := db.Cases().Maintain(t.Context(), 100); err != nil {
 			t.Fatal(err)
 		}
 		facts, err := db.SessionRepo.readQueries.ListCaseFacts(t.Context(), caseID)

@@ -20,6 +20,19 @@ const (
 )
 
 var schemaCustomizers = map[reflect.Type]func(*openapi3.Schema){
+	reflect.TypeFor[contract.SessionMessagePayload](): func(schema *openapi3.Schema) {
+		schema.Properties["id"].Value.Pattern = "^rcpt_[0-9a-f]{32}$"
+		setStringEnum(schema.Properties["kind"].Value, []string{"message", "answer", "file"})
+	},
+	reflect.TypeFor[contract.ClientPerformanceRequest](): clientPerformanceSchema,
+	reflect.TypeFor[contract.ClientTimingSample]():       clientTimingSchema,
+	reflect.TypeFor[contract.DesktopProcessSample]():     desktopProcessSchema,
+	reflect.TypeFor[contract.ApproveSessionRequest](): func(schema *openapi3.Schema) {
+		setStringEnum(
+			schema.Properties["decision"].Value,
+			[]string{"allow-once", "allow-session", "allow-always", "reject-once", "reject-always"},
+		)
+	},
 	reflect.TypeFor[contract.StopSessionRequest](): func(schema *openapi3.Schema) {
 		schema.Properties["wait"].Value.Nullable = false
 	},
@@ -206,6 +219,10 @@ var schemaCustomizers = map[reflect.Type]func(*openapi3.Schema){
 	reflect.TypeFor[contract.SettingsMCPAuthExchangeRequest](): customizeSettingsMCPAuthExchangeRequestSchema,
 	reflect.TypeFor[contract.AttachSessionRequest]():           customizeAttachSessionRequestSchema,
 	reflect.TypeFor[contract.AgentMCPServerInput]():            customizeAgentMCPServerInputSchema,
+	reflect.TypeFor[contract.AgentPayload]():                   customizeAgentAppearanceSchema,
+	reflect.TypeFor[contract.SessionAgentChoice]():             customizeAgentAppearanceSchema,
+	reflect.TypeFor[contract.MobileAgentOption]():              customizeAgentAppearanceSchema,
+	reflect.TypeFor[contract.AgentInstancePayload]():           customizeAgentAppearanceSchema,
 	reflect.TypeFor[contract.CreateAgentPayload]():             customizeCreateAgentPayloadSchema,
 	reflect.TypeFor[contract.DuplicateAgentRequest]():          customizeDuplicateAgentRequestSchema,
 	reflect.TypeFor[contract.DuplicateAgentOverrides]():        customizeDuplicateAgentOverridesSchema,

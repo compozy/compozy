@@ -1,5 +1,6 @@
 import { cn } from "@compozy/ui";
 
+import { normalizeComputerDevice } from "../lib/computer-device";
 import type { ComputerIconKind, ComputerPlatform } from "../lib/remote-computers-types";
 import { ComputerPlatformIcon } from "./computer-platform-icon";
 
@@ -9,11 +10,14 @@ export interface ComputerMarkProps {
   className?: string;
 }
 
-/** Platform icon used in the chevron cell of Together-layer headers and inline tags (`F6`). */
+/**
+ * Computer icon used in the 12 px chevron cell of Together-layer headers and inline tags (`F6`). A
+ * machine needs 16 px to be clear, so it draws over the edges of the cell and moves nothing.
+ */
 export function ComputerMark({ platform, iconKind, className }: ComputerMarkProps) {
   return (
     <ComputerPlatformIcon
-      className={cn("size-3 shrink-0", className)}
+      className={cn("size-3 shrink-0", normalizeComputerDevice(iconKind) && "-m-0.5", className)}
       iconKind={iconKind}
       platform={platform}
       size="sm"

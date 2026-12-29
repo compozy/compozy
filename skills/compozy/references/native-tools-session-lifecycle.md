@@ -13,9 +13,14 @@ governance) when the new session lands in the caller's workspace; the link is no
 
 ## Stop A Session
 
-`compozy__session_stop` stops another policy-authorized session and is destructive/approval-gated. It is
-idempotent for an already stopped target. `compozy__session_prompt_cancel` cancels only another
-session's active prompt and returns `canceled` or `nothing-in-flight` without stopping the session.
+`compozy__session_stop` stops another authorized session. The destructive action requires approval.
+Set `wait` to `false` for acceptance or `true` for the target's final outcome.
+Bound children start to stop together when the target commits its stop.
+Set `include_children: true` to also stop independent descendants in the same workspace and profile.
+This option works after the target stops. The calling session must be outside the target tree.
+The result covers the target only. Inspect each child's status for its own outcome.
+`compozy__session_prompt_cancel` cancels only another session's active prompt and returns
+`canceled` or `nothing-in-flight`.
 
 ## Compact A Session
 
@@ -67,8 +72,7 @@ side chat) archives whole, and nothing is stopped. Threads that are running, wai
 queued input, are pinned, in Later, or hold an always-on main session are skipped and counted in
 `skip_counts`; the thread containing the calling session is always skipped as `caller`. Input is
 `{workspace?, all_workspaces?, dry_run?}`; it defaults to the caller's workspace, `dry_run: true`
-previews and runs without approval, and `all_workspaces` needs operator authority or unrestricted
-workspace access (otherwise `tool_denied` with reason `workspace_access_denied`) and takes precedence
+previews the operation. The All projects access policy applies to `all_workspaces`, which takes precedence
 over `workspace`, as on `compozy__session_cleanup`. The result's
 `archived[].session_ids` lists the archived sessions root first. To undo, call
 `compozy__session_unarchive` on each of `archived[].restore_ids` in order: the same list without
@@ -86,7 +90,7 @@ the daemon's background, a few archived sessions at a time; `action: "status"` f
 archived more than 7 days ago (`older_than_days`, `archived_before`, or `any_time`); `delete`
 defaults to everything, or narrows to `children` and `subagents` while keeping main sessions.
 To delete no more than a preview counted, send its `plan.counted_at` as `counted_at`.
-It defaults to the caller's workspace; `all_workspaces` needs unrestricted workspace access.
+The default is your workspace. For `all_workspaces`, follow the All projects access policy.
 Worktrees stay, as with a single delete. Retry failed threads with `session_ids`. The CLI fallback is
 `compozy session cleanup [--yes]`, with `status` and `stop` subcommands.
 
@@ -105,12 +109,22 @@ also brings back parked children). CLI fallbacks: `compozy session later <id>` a
 
 ## Mark As Seen
 
-`compozy__session_mark_seen` clears the operator's current
-Needs you for a failed turn, a turn that ended early, a return from Later, or a stopped session's failure until
-it happens again; it never wakes the creator. A session waiting on a permission, a question, a
-sign-in, a stop, or a work signal is refused with `attention_requires_action`; session payloads
-report `attention_dismissible`. A newer occurrence that lands while marking is kept and the call
-fails with `tool_conflict`; read the session again before retrying. CLI fallback: `compozy session mark-seen <id>`.
+`compozy__session_mark_seen` clears one occurrence without waking the creator.
+Use it for a failed turn, an early stop, a return from Later or a stopped session’s failure.
+For a failed delegation, pass its child session ID. The action also works while the child is idle or stopped.
+The roster and transcript keep the failed result. A new failure raises the alert again.
+Check `attention_dismissible` and `attention_acknowledgeable` in the session or subagent payload.
+For a blocker, set `acknowledge_blockers: true` or expect `attention_requires_action`.
+The request stays open. The payload reports `attention_acknowledged` until resolution or a new occurrence.
+A stop still needs verified process exit. On `tool_conflict`, read the new occurrence before another mark.
+
+Use `compozy__session_mark_seen_batch` with one scope in the current profile.
+Select `session_ids` (1–500), `root_session_id` or `all_workspaces: true`.
+Without a selector, the call covers `workspace`, by default your own workspace.
+The root includes all descendants, including subagents and folded swarm members.
+Set `dry_run: true` to preview counts. Set `acknowledge_blockers: true` to include blockers.
+The marked count includes acknowledgements. Check `skip_counts` and up to 100 failures.
+CLI examples are `compozy session mark-seen <id>` and `compozy session mark-seen --root <id> --acknowledge-blockers`.
 
 ## Attachments
 
@@ -147,7 +161,7 @@ worktree owned by that profile. Git-ignored files such as `.env.local` are copie
 ignored folders named in `session.move.ignored_regenerable`. The result carries the copy as `session`, the archived `original`,
 and `worktree_id`/`branch` when a worktree moved. An agent cannot move its own session
 (`self_target_denied`), and its write to the target profile passes the workspace-access policy like
-any other cross-profile write, so it needs the unrestricted grant. Refusals carry a
+any other cross-profile write. Refusals carry a
 `session_move_to_profile_*` code (`same_profile`, `own_session`, `not_movable`, `running`, `archived`, `has_children`, `worktree_dirty`, `worktree_detached`, `worktree_shared`, `worktree_run_owned`, `worktree_not_ready`, `worktree_ignored_files`, `worktree_changed`, `recovery_incomplete`). The CLI fallback is
 `compozy session move-to-profile <id> <profile>`. Not `compozy__session_move`, which only places a
 session in a folder.

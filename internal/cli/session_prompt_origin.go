@@ -13,15 +13,13 @@ const (
 	fromSessionFlagName = "from-session"
 	// fromSessionAuto acts as the managed session the CLI runs in (its daemon-issued environment).
 	fromSessionAuto = "auto"
-	// fromSessionNone acts as the operator. It remains the default for prompts.
+	// fromSessionNone acts as the operator.
 	fromSessionNone = "none"
 )
 
-// fromSessionHint tells a CLI caller running inside a managed session how to send as that session. Stamping
-// is opt-in this release so operator semantics (interrupt, slash commands, human priority) do not change
-// silently for existing scripts.
-const fromSessionHint = "Hint: this prompt is sent as operator input. Pass --from-session auto to send it as " +
-	"this session (%s) so the receiver sees the sender and can reply; that becomes the default in a later release."
+// Remove in v0.8.22. Managed local prompts then default to the calling session.
+const fromSessionWarning = "warning: this message is sent as the operator. " +
+	"From the next release, a managed session sends as itself. Use --from-session auto now."
 
 type sessionPromptAsClient interface {
 	SendSessionPromptAs(
@@ -60,9 +58,8 @@ func bindSessionPromptOriginFlags(cmd *cobra.Command, flags *sessionPromptComman
 		&flags.fromSession,
 		fromSessionFlagName,
 		"",
-		"Send as an agent session so the receiver sees who wrote it and can reply: a session id, or "+
-			"\"auto\" for the managed session this runs in ("+agentidentity.EnvSessionID+"). "+
-			"Omitted or \"none\" sends as operator input",
+		"Send as a session ID, auto for this session, or none for the operator. "+
+			"With --computer, a managed session always sends as itself",
 	)
 	cmd.Flags().StringVar(
 		&flags.inReplyTo,
@@ -78,11 +75,6 @@ func bindSessionPromptOriginFlags(cmd *cobra.Command, flags *sessionPromptComman
 	)
 }
 
-// originCredentials resolves which agent session, if any, the prompt is sent as. Stamping is opt-in this
-// release: only --from-session auto (the daemon-issued environment) or --from-session <id> (validated by the
-// daemon like every agent identity) sends as a session. The daemon trusts the local session id it receives;
-// identity is not protected against a local operator who names another session. Without the flag a caller
-// inside a managed session gets a one-line stderr hint and the prompt stays operator input.
 func (flags *sessionPromptCommandFlags) originCredentials(
 	cmd *cobra.Command,
 	deps commandDeps,
@@ -90,8 +82,10 @@ func (flags *sessionPromptCommandFlags) originCredentials(
 ) (agentidentity.Credentials, error) {
 	fromSession := strings.TrimSpace(flags.fromSession)
 	if fromSession == "" {
-		if err := hintFromSession(cmd, deps, fromSessionHint); err != nil {
-			return agentidentity.Credentials{}, err
+		if hasOriginCredentials(agentCredentialsFromEnv(deps)) {
+			if _, err := fmt.Fprintln(cmd.ErrOrStderr(), commandLabel(cmd, fromSessionWarning)); err != nil {
+				return agentidentity.Credentials{}, err
+			}
 		}
 		return agentidentity.Credentials{}, flags.requireNoReply()
 	}
@@ -103,16 +97,6 @@ func (flags *sessionPromptCommandFlags) originCredentials(
 		return agentidentity.Credentials{}, flags.requireNoReply()
 	}
 	return credentials, nil
-}
-
-// hintFromSession writes the hint to stderr only inside a managed session.
-func hintFromSession(cmd *cobra.Command, deps commandDeps, hint string) error {
-	env := agentCredentialsFromEnv(deps)
-	if env.SessionID == "" {
-		return nil
-	}
-	_, err := fmt.Fprintf(cmd.ErrOrStderr(), commandLabel(cmd, hint)+"\n", env.SessionID)
-	return err
 }
 
 // fromSessionCredentials resolves a named --from-session value. "none" gives no identity.
@@ -165,10 +149,6 @@ func (flags *sessionPromptCommandFlags) validateOriginFlags(cmd *cobra.Command) 
 	}
 	if cmd.Flags().Changed("in-reply-to") && strings.TrimSpace(flags.inReplyTo) == "" {
 		return cliErrorf("cli: --in-reply-to must not be blank")
-	}
-	if flags.steer &&
-		(cmd.Flags().Changed(fromSessionFlagName) || cmd.Flags().Changed("in-reply-to") || flags.supersede) {
-		return cliErrorf("cli: --from-session, --in-reply-to, and --supersede apply only to submitted prompts")
 	}
 	return nil
 }

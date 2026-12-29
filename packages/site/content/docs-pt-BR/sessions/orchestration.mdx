@@ -47,7 +47,13 @@ Os agentes usam `compozy__session_prompt` para enviar mensagens a outra sessão.
 
 O CompozyOS registra uma `origin` imutável a partir da sessão do agente remetente. As respostas da fila e dos eventos incluem `kind: "session"`, `session_id`, `workspace_id` e `hop`. Os campos `agent_name`, `title_at_send`, `notify_on_complete`, `reply_watch_id` e `in_reply_to` são opcionais. A origem persiste em todos os modos de entrega e após reinicializações do daemon. O corpo da requisição não pode definir a origem. Prompts HTTP sem cabeçalhos de identidade de agente validados pelo daemon continuam como entradas do operador sem atribuição.
 
-Por padrão, `compozy session prompt` envia uma entrada do operador. Em uma sessão gerenciada, use `--from-session auto` para enviar a mensagem com os dados de identidade `COMPOZY_SESSION_ID` e `COMPOZY_AGENT` emitidos pelo daemon. A mensagem indica a sessão de origem da mesma forma que a ferramenta nativa. O destinatário vê quem enviou a mensagem e pode responder. Use `--from-session <id>` para indicar uma sessão específica. Sem a flag, o prompt continua como entrada do operador mesmo em uma sessão gerenciada. A CLI exibe uma dica de uma linha em stderr. Em uma versão futura, o envio pela sessão será o padrão. O daemon valida a sessão indicada como qualquer identidade de agente. Essa identidade usa um cabeçalho local de confiança com o ID da sessão. Um operador local ainda pode indicar outra sessão. Um prompt da CLI com origem registrada segue as mesmas regras da ferramenta nativa para envio à própria sessão, saltos, frequência e workspace. Ele perde os recursos exclusivos do operador, como interrupção, comandos de barra e prioridade. A opção `--steer` continua enviando entradas do operador. As opções `--in-reply-to` e `--supersede` exigem uma sessão remetente. Sem `--from-session`, a CLI recusa essas opções. O HTTP e a ferramenta nativa retornam `invalid_request` quando a chamada não vem de uma sessão de agente.
+Em uma sessão gerenciada, `compozy session prompt` com `--computer` envia a mensagem em nome da própria sessão.
+A CLI recusa `--from-session none` para destinos remotos. Consulte [Computadores remotos](/docs/computers).
+Para mensagens locais, use `--from-session auto` para a sessão atual ou `--from-session <id>` para indicar uma sessão.
+Só nesta versão, omitir a flag em chamadas locais envia como operador e gera um aviso.
+Na v0.8.22, a sessão gerenciada será o remetente padrão.
+Um operador local pode indicar uma sessão. O daemon verifica identidade, alcance, número de saltos e limite de frequência.
+O uso local de `--steer` mantém a entrada do operador. As opções `--in-reply-to` e `--supersede` exigem uma sessão remetente.
 
 O provider de destino recebe uma linha de cabeçalho com o remetente e, em seguida, a mensagem. O cabeçalho não faz parte do texto armazenado. Quando não há acompanhamento de resposta, o cabeçalho orienta o destinatário a chamar `compozy__session_prompt` com o ID da sessão remetente para responder. Defina `notify_on_complete: true` para solicitar o acompanhamento de resposta em uma sessão de agente. Sem essa opção, a conclusão do trabalho do destinatário não reativa ninguém. Alterar essa flag em uma nova tentativa gera conflito. O mesmo ocorre ao reutilizar a identidade de uma mensagem de outro remetente. Renomear o remetente preserva o registro original de aceitação.
 
@@ -65,7 +71,8 @@ Mensagens de outras sessões nunca cancelam o trabalho do destinatário. O Compo
 
 Usar a própria sessão como destino na ferramenta nativa retorna `invalid_request`. Para continuar o trabalho na mesma sessão, encerre o turno. Para agendar trabalho, use um subagente ou envie `compozy__session_prompt` a outra sessão. Essa exceção de compatibilidade já está em vigor. O sistema ainda reproduz os comprovantes de aceitação existentes da v4 sem origem e sem um novo acompanhamento de resposta. A remoção da camada de compatibilidade na interface está prevista para a v0.10.0.
 
-A ferramenta de mensagens mantém o acesso entre workspaces. A origem inclui o workspace do remetente para que o destinatário identifique a sessão correta.
+A origem remota pode incluir `computer_id`, `computer_name` e `profile_id`. Para responder diretamente, selecione o computador vinculado e a sessão de origem. Informe o ID da mensagem recebida em `in_reply_to`.
+Um dispositivo sem endereço de computador não recebe respostas diretas. A resposta automática requer apenas o vínculo original.
 
 ## Avisos de sessões filhas com limites e permissões
 

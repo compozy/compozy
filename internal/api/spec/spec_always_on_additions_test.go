@@ -224,17 +224,16 @@ func addAlwaysOnHardeningSchemas(t *testing.T, baseline map[string]any) {
 	}
 	// Align both session streams and the catalog before pairing alternatives by index.
 	addSubagentRemovedStreamEvent(t, baseline, current)
-	addMCPAuthGrantRejectedStreamSchema(t, baseline, walker)
+	addCatalogStreamSchema(t, baseline, walker, "MCPAuthGrantRejectedEventPayload")
+	addCatalogStreamSchema(t, baseline, walker, "SessionMessagePayload")
 	walker.copy(baseline["paths"], current["paths"], "#/paths")
 	walker.copy(baseline["components"].(map[string]any)["schemas"], components, "#/components/schemas")
 }
 
-// Add the #2141 event before the walker pairs the stream alternatives by index.
-func addMCPAuthGrantRejectedStreamSchema(t *testing.T, baseline map[string]any, walker approvedAdditionWalker) {
+func addCatalogStreamSchema(t *testing.T, baseline map[string]any, walker approvedAdditionWalker, name string) {
 	t.Helper()
-	const name = "MCPAuthGrantRejectedEventPayload"
 	if walker.components[name] == nil {
-		t.Fatal("approved MCP OAuth grant rejection: current component is missing")
+		t.Fatalf("approved catalog event: missing component %s", name)
 	}
 	ref := map[string]any{"$ref": "#/components/schemas/" + name}
 	walker.carryComponents(ref)
@@ -361,6 +360,10 @@ var alwaysOnHardeningEnumValues = map[string][]string{
 
 // copyApprovedEnum extends a baseline enum with approved members the current document added.
 func copyApprovedEnum(expected, actual map[string]any, pointer, reference string) {
+	if pointer == "#/components/schemas/ApproveSessionRequest/properties/decision" && expected["enum"] == nil {
+		expected["enum"] = []any{"allow-once", "allow-session", "allow-always", "reject-once", "reject-always"}
+		return
+	}
 	oldEnum, okOld := expected["enum"].([]any)
 	newEnum, okNew := actual["enum"].([]any)
 	if !okOld || !okNew || len(newEnum) <= len(oldEnum) {
@@ -465,6 +468,15 @@ func (w approvedAdditionWalker) copy(oldValue, nextValue any, pointer string) {
 		newProperties, hasNew := actual["properties"].(map[string]any)
 		if hasOld && hasNew {
 			addApprovedSessionDeriveFields(childPointer, oldProperties)
+			component := strings.TrimPrefix(childPointer, "#/components/schemas/")
+			for _, field := range agentReachFields[component] {
+				approved[field] = true
+			}
+			for _, field := range agentLookFields[component] {
+				if look, ok := oldProperties[field].(map[string]any); ok && look["properties"] == nil {
+					look["properties"] = agentLookProperties()
+				}
+			}
 			added := []string{}
 			for key, schema := range newProperties {
 				if _, exists := oldProperties[key]; !exists && approved[key] {

@@ -30,6 +30,7 @@ export {
   type PermissionDecisionActor,
   maskedAttentionNote,
   pendingClarifyCount,
+  pendingCredentialCount,
   pendingInteractionReason,
   pendingPermissionCount,
   RESTART_EXPIRED_RESOLUTION,

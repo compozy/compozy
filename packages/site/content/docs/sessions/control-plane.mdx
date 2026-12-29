@@ -56,12 +56,18 @@ fence is strict: an obsolete ID returns `409 active_turn_mismatch` with `current
 queue mutation or cancellation. CLI `--expected-turn` supplies this fence. The older
 `--expected-turn-id` flag still works with a deprecation warning. A later release removes it.
 
-Keep both returned identities when retrying an uncertain send:
+For a CLI retry, reuse `prompt.message_id` and `prompt.idempotency_key`.
 
 ```bash
 compozy session prompt sess_1234 "Prefer the smaller patch." \
   --message-id msg_original --idempotency-key idem_original
 ```
+
+In a managed session, repeat the same `--computer` selection. The CLI also shows the remote IDs
+in `target_message_id` and `target_idempotency_key`. Use `target_message_id` to find the message on the other computer.
+
+For a remote `compozy__session_prompt` call, reuse `retry.message_id` and `retry.idempotency_key` as inputs.
+The native tool keeps the remote IDs in `prompt`.
 
 Reuse the original text, runtime, mode, and explicit fence. A changed request with the same identity
 returns `send_conflict`. A resolved steer acceptance replays the recorded delivery without injecting

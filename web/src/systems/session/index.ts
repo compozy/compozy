@@ -147,6 +147,7 @@ export {
   isNeedsYouBadge,
   maskedAttentionNote,
   pendingClarifyCount,
+  pendingCredentialCount,
   pendingInteractionReason,
   pendingPermissionCount,
   releaseSessionPresence,
@@ -205,6 +206,7 @@ export {
   SessionTransportHistoryResetNotice,
 } from "./components/session-transport-notices";
 export { sessionKeys } from "./lib/query-keys";
+export { invalidateSessionAttention } from "./lib/session-seen-invalidation";
 export { sessionRowKey } from "./lib/session-row-ref";
 export { sessionLaunchPreviewOptions } from "./lib/session-catalog-options";
 export {
@@ -472,7 +474,7 @@ export {
 export * from "./processes";
 export * from "./board-drawer";
 export * from "./always-on";
-export { useRemoteSessionsFanout } from "./hooks/use-remote-sessions-fanout";
+export * from "./asks";
 export * from "./hooks/use-linked-search-scope";
 export { useSessionSearch } from "./hooks/use-session-search";
 export { useSessionSearchCounts, type SessionSearchCount } from "./hooks/use-session-search-counts";

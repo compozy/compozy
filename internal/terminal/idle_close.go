@@ -33,7 +33,7 @@ func agentIdleClose(profileID string, unattended bool) idleClose {
 
 // agentShell is true for a shell that an agent opened. The idle rule never sees another terminal.
 func (s *session) agentShell() bool {
-	return s.origin.Kind == ActorKindAgent && s.vt != nil && !s.runsCommand
+	return s.origin.IsAgent() && s.vt != nil && !s.runsCommand
 }
 
 // agentIdleDue uses only stored facts. It decides when a process scan is worth its cost, and never

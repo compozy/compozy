@@ -107,10 +107,12 @@ func (s *StoreSource) sessionEvents(ctx context.Context, id string, from time.Ti
 func SessionEvents(info *store.SessionInfo, interactions []store.PendingInteraction, from time.Time) []Event {
 	base := Event{
 		ProfileID: cmp.Or(info.ProfileID, store.DefaultProfileID), SessionID: info.ID, WorkspaceID: info.WorkspaceID,
-		Title: sessionTitle(info),
+		Title: sessionTitle(info.Name, info.AgentName),
 	}
 	var events []Event
-	pending := false
+	// Credential requests update attention outside the interaction list. A finished alert for an
+	// older turn would replace the pending request in the same phone notification group.
+	pending := info.Attention != nil && info.Attention.PendingCredentialCount > 0
 	for _, interaction := range interactions {
 		if interaction.Payload.Mode == "nonblocking" {
 			continue // The turn does not wait for it, so the phone never got an alert to withdraw.
@@ -119,16 +121,9 @@ func SessionEvents(info *store.SessionInfo, interactions []store.PendingInteract
 		case store.PendingInteractionStatusPending, store.PendingInteractionStatusOrphaned:
 			// A daemon restart orphans the request, but the operator can still answer it.
 			pending = true
-			if interaction.CreatedAt.Before(from) || info.ArchivedAt != nil {
-				continue
+			if event, ok := pendingRequestEvent(&base, info, &interaction, from); ok {
+				events = append(events, event)
 			}
-			event := base
-			event.Kind, event.RequestID = KindNeedsYou, interaction.InteractionID
-			if interaction.ExpiresAt != nil {
-				event.ExpiresAt = interaction.ExpiresAt.UTC()
-			}
-			event.Seq, event.Body = interaction.CreatedAt.UnixMilli(), truncate(requestText(interaction), BodyMaxBytes)
-			events = append(events, event)
 		default:
 			if interaction.ResolvedAt == nil || interaction.ResolvedAt.Before(from) {
 				continue
@@ -162,6 +157,31 @@ func SessionEvents(info *store.SessionInfo, interactions []store.PendingInteract
 	return events
 }
 
+// pendingRequestEvent alerts for an open request. It withdraws the alert after the operator marks it as seen.
+func pendingRequestEvent(
+	base *Event, info *store.SessionInfo, interaction *store.PendingInteraction, from time.Time,
+) (Event, bool) {
+	event := *base
+	event.RequestID = interaction.InteractionID
+	if a := info.Attention; a != nil && a.Acknowledged() {
+		if a.AttentionChangedAt == nil || a.AttentionChangedAt.Before(from) {
+			return Event{}, false
+		}
+		event.Kind, event.Seq = KindResolved, a.AttentionChangedAt.UnixMilli()
+		event.Silent, event.Title = true, ""
+		return event, true
+	}
+	if interaction.CreatedAt.Before(from) || info.ArchivedAt != nil {
+		return Event{}, false
+	}
+	event.Kind = KindNeedsYou
+	if interaction.ExpiresAt != nil {
+		event.ExpiresAt = interaction.ExpiresAt.UTC()
+	}
+	event.Seq, event.Body = interaction.CreatedAt.UnixMilli(), truncate(requestText(*interaction), BodyMaxBytes)
+	return event, true
+}
+
 // finishedEvent reports a settled turn the operator has not seen. Subagent turns report to their parent.
 // A phone opens and marks as seen only sessions of the default profile, so turns of other profiles stay silent.
 func finishedEvent(base Event, info *store.SessionInfo, pending bool, from time.Time) (Event, bool) {
@@ -177,8 +197,8 @@ func finishedEvent(base Event, info *store.SessionInfo, pending bool, from time.
 	return base, true
 }
 
-func sessionTitle(info *store.SessionInfo) string {
-	return truncate(cmp.Or(info.Name, info.AgentName, "Session"), store.PendingInteractionTitleMaxBytes)
+func sessionTitle(name, agentName string) string {
+	return truncate(cmp.Or(name, agentName, "Session"), store.PendingInteractionTitleMaxBytes)
 }
 
 // requestText is the decrypted body of a needs_you alert: the request itself, never a transcript excerpt.

@@ -115,6 +115,7 @@ func (s *streamHasher) writeScope(scope Scope) {
 	s.writeString(scope.ActorKind)
 	s.writeInt64(scope.Generation)
 	s.writeBool(scope.Operator)
+	s.writeBool(scope.HumanOperator())
 	s.writeBool(scope.AllProfiles)
 	s.writeBool(scope.ProfileSwitchAuthorized)
 }

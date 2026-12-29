@@ -8,6 +8,7 @@ import { Button, CopyIconButton, Pill, Spinner, Switch } from "@compozy/ui";
 import { SettingRow } from "@/systems/settings/components/setting-row";
 import { SettingsGroup } from "@/systems/settings/components/settings-group";
 
+import { modelLine } from "../lib/model-line";
 import {
   type AccountDeviceFixture,
   type AccountStateFixture,
@@ -15,6 +16,7 @@ import {
   type PendingApprovalFixture,
   type RemoteScope,
 } from "../lib/remote-computers-types";
+import { ComputerPlatformIcon } from "./computer-platform-icon";
 import { LocalDevicesDisclosure } from "./local-devices-disclosure";
 import { PhoneAppRow } from "./phone-app-row";
 import { ThisComputerNameRow } from "./this-computer-name-row";
@@ -165,6 +167,26 @@ function HostedRouteSubRow({
   );
 }
 
+/** The machine, the name and the model, as in the rows of the other computers. */
+function ThisComputerTitle({ local }: Pick<ComputersThisComputerSectionProps, "local">) {
+  const locale = useLocale();
+
+  const model = modelLine(local);
+  return (
+    <span className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
+      <ComputerPlatformIcon iconKind={local.iconKind} platform={local.platform} size="md" />
+      <span className="min-w-0 wrap-anywhere">
+        {local.name && local.name !== "This computer"
+          ? m.computers_this_computer_name_9({ name: local.name }, { locale })
+          : m.computers_this_computer({}, { locale })}
+      </span>
+      {model ? (
+        <span className="text-meta font-normal tracking-normal text-muted-foreground">{model}</span>
+      ) : null}
+    </span>
+  );
+}
+
 /**
  * Block 1 of Settings → Computers (`_uiux.md` U1):
  * Run agents toggle, Remote access toggle, and indented Hosted route,
@@ -198,11 +220,7 @@ export function ComputersThisComputerSection({
   return (
     <SettingsGroup
       data-testid="computers-this-computer"
-      title={
-        local.name && local.name !== "This computer"
-          ? m.computers_this_computer_name_9({ name: local.name }, { locale })
-          : m.computers_this_computer({}, { locale })
-      }
+      title={<ThisComputerTitle local={local} />}
     >
       {local.linked && onRequestRename ? <ThisComputerNameRow onRename={onRequestRename} /> : null}
 

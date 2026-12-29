@@ -112,7 +112,11 @@ func (m *Manager) Execute(ctx context.Context, a Actor, op, id string, raw []byt
 			}
 		}
 		if a.Kind == ActorAgent {
-			defer m.trackUse(a, id, op, raw)()
+			release := m.trackUse(a, id, op, raw)
+			if release == nil {
+				return nil, missingTab()
+			}
+			defer release()
 		}
 	}
 	switch op {

@@ -328,6 +328,7 @@
     "browser_completed": "Concluído",
     "browser_failed": "Falhou",
     "browser_interrupted": "Interrompido",
+    "browser_close_unrecorded": "A aba foi fechada, mas o histórico não registrou a ação.",
     "browser_applied_without_a_record": "Aplicado sem registro",
     "browser_opened_the_tab": "Abriu a aba",
     "browser_closed_the_tab": "Fechou a aba",

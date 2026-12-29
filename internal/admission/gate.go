@@ -115,6 +115,14 @@ func (g *Gate) FinishBoot() {
 	}
 }
 
+// LoadSnapshot reads the same host sample for background admission and delegated starts.
+func (g *Gate) LoadSnapshot() LoadSnapshot {
+	if g == nil {
+		return LoadSnapshot{}
+	}
+	return g.load.Load().Snapshot()
+}
+
 // SetLoadMonitor attaches host-load-aware admission for background work; nil detaches it.
 func (g *Gate) SetLoadMonitor(monitor *LoadMonitor) {
 	if g == nil {

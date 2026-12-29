@@ -62,6 +62,9 @@ func replaceDerivedSource(ctx context.Context, exec globalSQLExecutor, receipt s
 	if affected == 0 {
 		return store.ErrSessionNotReplaceable
 	}
+	if err := endReplacementCredentials(ctx, exec, source.ID); err != nil {
+		return err
+	}
 	if side {
 		return nil
 	}

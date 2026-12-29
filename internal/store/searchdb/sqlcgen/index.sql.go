@@ -28,21 +28,6 @@ func (q *Queries) CountIndexedSessions(ctx context.Context, format int64) (Count
 	return i, err
 }
 
-const deleteEntryToolTargetUses = `-- name: DeleteEntryToolTargetUses :exec
-DELETE FROM tool_target_uses
-WHERE session_id = ?1 AND sequence = ?2
-`
-
-type DeleteEntryToolTargetUsesParams struct {
-	SessionID string
-	Sequence  int64
-}
-
-func (q *Queries) DeleteEntryToolTargetUses(ctx context.Context, arg DeleteEntryToolTargetUsesParams) error {
-	_, err := q.db.ExecContext(ctx, deleteEntryToolTargetUses, arg.SessionID, arg.Sequence)
-	return err
-}
-
 const deleteIndexedSession = `-- name: DeleteIndexedSession :exec
 DELETE FROM indexed_sessions WHERE session_id = ?1
 `
@@ -52,17 +37,35 @@ func (q *Queries) DeleteIndexedSession(ctx context.Context, sessionID string) er
 	return err
 }
 
-const deleteMessage = `-- name: DeleteMessage :exec
-DELETE FROM messages WHERE session_id = ?1 AND entry_key = ?2
+const deletePageMessages = `-- name: DeletePageMessages :exec
+DELETE FROM messages
+WHERE session_id = ?1
+ AND entry_key IN (SELECT value FROM json_each(?2, '$.Removed'))
 `
 
-type DeleteMessageParams struct {
+type DeletePageMessagesParams struct {
 	SessionID string
-	EntryKey  string
+	Page      any
 }
 
-func (q *Queries) DeleteMessage(ctx context.Context, arg DeleteMessageParams) error {
-	_, err := q.db.ExecContext(ctx, deleteMessage, arg.SessionID, arg.EntryKey)
+func (q *Queries) DeletePageMessages(ctx context.Context, arg DeletePageMessagesParams) error {
+	_, err := q.db.ExecContext(ctx, deletePageMessages, arg.SessionID, arg.Page)
+	return err
+}
+
+const deletePageUses = `-- name: DeletePageUses :exec
+DELETE FROM tool_target_uses
+WHERE session_id = ?1
+ AND sequence IN (SELECT value FROM json_each(?2, '$.Sequences'))
+`
+
+type DeletePageUsesParams struct {
+	SessionID string
+	Page      any
+}
+
+func (q *Queries) DeletePageUses(ctx context.Context, arg DeletePageUsesParams) error {
+	_, err := q.db.ExecContext(ctx, deletePageUses, arg.SessionID, arg.Page)
 	return err
 }
 
@@ -84,39 +87,50 @@ func (q *Queries) DeleteSessionToolTargets(ctx context.Context, sessionID string
 	return err
 }
 
-const deleteUnusedToolTarget = `-- name: DeleteUnusedToolTarget :exec
-DELETE FROM tool_targets WHERE id = ?1 AND uses = 0
+const deleteUnusedPageTargets = `-- name: DeleteUnusedPageTargets :exec
+DELETE FROM tool_targets WHERE id IN (SELECT value FROM json_each(?1)) AND uses = 0
 `
 
-func (q *Queries) DeleteUnusedToolTarget(ctx context.Context, id int64) error {
-	_, err := q.db.ExecContext(ctx, deleteUnusedToolTarget, id)
+func (q *Queries) DeleteUnusedPageTargets(ctx context.Context, ids any) error {
+	_, err := q.db.ExecContext(ctx, deleteUnusedPageTargets, ids)
 	return err
 }
 
-const ensureToolTarget = `-- name: EnsureToolTarget :one
+const ensurePageTargets = `-- name: EnsurePageTargets :many
 INSERT INTO tool_targets (session_id, kind, action, target, uses, last_sequence, last_at)
-VALUES (?1, ?2, ?3, ?4, 0, 0, 0)
+SELECT ?1, json_extract(u.value, '$.Kind'), json_extract(u.value, '$.Action'),
+ json_extract(u.value, '$.Target'), 0, 0, 0
+FROM json_each(?2, '$.Uses') AS u WHERE true
 ON CONFLICT (session_id, action, target) DO UPDATE SET kind = excluded.kind
 RETURNING id
 `
 
-type EnsureToolTargetParams struct {
+type EnsurePageTargetsParams struct {
 	SessionID string
-	Kind      string
-	Action    string
-	Target    string
+	Page      any
 }
 
-func (q *Queries) EnsureToolTarget(ctx context.Context, arg EnsureToolTargetParams) (int64, error) {
-	row := q.db.QueryRowContext(ctx, ensureToolTarget,
-		arg.SessionID,
-		arg.Kind,
-		arg.Action,
-		arg.Target,
-	)
-	var id int64
-	err := row.Scan(&id)
-	return id, err
+func (q *Queries) EnsurePageTargets(ctx context.Context, arg EnsurePageTargetsParams) ([]int64, error) {
+	rows, err := q.db.QueryContext(ctx, ensurePageTargets, arg.SessionID, arg.Page)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []int64{}
+	for rows.Next() {
+		var id int64
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		items = append(items, id)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const getIndexedSession = `-- name: GetIndexedSession :one
@@ -151,55 +165,137 @@ func (q *Queries) GetLastMessageID(ctx context.Context) (int64, error) {
 	return id, err
 }
 
-const insertToolTargetUses = `-- name: InsertToolTargetUses :exec
-INSERT INTO tool_target_uses (target_id, session_id, sequence, uses, used_at)
-VALUES (
-	?1, ?2, ?3, ?4, ?5
-)
+const hasEntryToolUse = `-- name: HasEntryToolUse :one
+SELECT CAST(EXISTS (
+	SELECT 1 FROM tool_target_uses
+	WHERE session_id = ?1 AND sequence = ?2
+) AS BOOLEAN)
 `
 
-type InsertToolTargetUsesParams struct {
-	TargetID  int64
+type HasEntryToolUseParams struct {
 	SessionID string
 	Sequence  int64
-	Uses      int64
-	UsedAt    int64
 }
 
-func (q *Queries) InsertToolTargetUses(ctx context.Context, arg InsertToolTargetUsesParams) error {
-	_, err := q.db.ExecContext(ctx, insertToolTargetUses,
-		arg.TargetID,
-		arg.SessionID,
-		arg.Sequence,
-		arg.Uses,
-		arg.UsedAt,
-	)
+func (q *Queries) HasEntryToolUse(ctx context.Context, arg HasEntryToolUseParams) (bool, error) {
+	row := q.db.QueryRowContext(ctx, hasEntryToolUse, arg.SessionID, arg.Sequence)
+	var column_1 bool
+	err := row.Scan(&column_1)
+	return column_1, err
+}
+
+const insertPageUses = `-- name: InsertPageUses :exec
+INSERT INTO tool_target_uses (target_id, session_id, sequence, uses, used_at)
+SELECT t.id, t.session_id, json_extract(u.value, '$.Sequence'), json_extract(u.value, '$.Uses'),
+ json_extract(u.value, '$.UsedAt')
+FROM json_each(?1, '$.Uses') AS u CROSS JOIN tool_targets AS t
+WHERE t.session_id = ?2
+ AND t.action = json_extract(u.value, '$.Action') AND t.target = json_extract(u.value, '$.Target')
+`
+
+type InsertPageUsesParams struct {
+	Page      any
+	SessionID string
+}
+
+func (q *Queries) InsertPageUses(ctx context.Context, arg InsertPageUsesParams) error {
+	_, err := q.db.ExecContext(ctx, insertPageUses, arg.Page, arg.SessionID)
 	return err
 }
 
-const listEntryToolTargetIDs = `-- name: ListEntryToolTargetIDs :many
-SELECT target_id FROM tool_target_uses
-WHERE session_id = ?1 AND sequence = ?2
+const listConversationNeighbors = `-- name: ListConversationNeighbors :many
+WITH earlier AS (
+	SELECT a.id FROM messages AS a
+	WHERE a.session_id = ?1 AND a.sequence < ?2
+	ORDER BY a.sequence DESC, a.id DESC LIMIT ?3
+), selected AS (
+	SELECT b.id FROM messages AS b
+	WHERE b.session_id = ?1 AND b.sequence = ?2
+	ORDER BY b.id DESC LIMIT 1
+), later AS (
+	SELECT c.id FROM messages AS c
+	WHERE c.session_id = ?1 AND c.sequence > ?2
+	ORDER BY c.sequence, c.id LIMIT ?3
+)
+SELECT m.id, m.session_id, m.entry_key, m.sequence, m.author, m.occurred_at, m.content, m.sender_title FROM (
+	SELECT id FROM earlier UNION ALL SELECT id FROM selected UNION ALL SELECT id FROM later
+) AS pick CROSS JOIN messages AS m ON m.id = pick.id
+ORDER BY m.sequence, m.id
 `
 
-type ListEntryToolTargetIDsParams struct {
+type ListConversationNeighborsParams struct {
 	SessionID string
-	Sequence  int64
+	Anchor    int64
+	RowLimit  int64
 }
 
-func (q *Queries) ListEntryToolTargetIDs(ctx context.Context, arg ListEntryToolTargetIDsParams) ([]int64, error) {
-	rows, err := q.db.QueryContext(ctx, listEntryToolTargetIDs, arg.SessionID, arg.Sequence)
+// Each side can fill the window when a tool has no message at the selected sequence.
+func (q *Queries) ListConversationNeighbors(ctx context.Context, arg ListConversationNeighborsParams) ([]Message, error) {
+	rows, err := q.db.QueryContext(ctx, listConversationNeighbors, arg.SessionID, arg.Anchor, arg.RowLimit)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	items := []int64{}
+	items := []Message{}
 	for rows.Next() {
-		var target_id int64
-		if err := rows.Scan(&target_id); err != nil {
+		var i Message
+		if err := rows.Scan(
+			&i.ID,
+			&i.SessionID,
+			&i.EntryKey,
+			&i.Sequence,
+			&i.Author,
+			&i.OccurredAt,
+			&i.Content,
+			&i.SenderTitle,
+		); err != nil {
 			return nil, err
 		}
-		items = append(items, target_id)
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listConversationTail = `-- name: ListConversationTail :many
+SELECT id, session_id, entry_key, sequence, author, occurred_at, content, sender_title FROM messages
+WHERE session_id = ?1
+ORDER BY sequence DESC, id DESC
+LIMIT ?2
+`
+
+type ListConversationTailParams struct {
+	SessionID string
+	RowLimit  int64
+}
+
+func (q *Queries) ListConversationTail(ctx context.Context, arg ListConversationTailParams) ([]Message, error) {
+	rows, err := q.db.QueryContext(ctx, listConversationTail, arg.SessionID, arg.RowLimit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []Message{}
+	for rows.Next() {
+		var i Message
+		if err := rows.Scan(
+			&i.ID,
+			&i.SessionID,
+			&i.EntryKey,
+			&i.Sequence,
+			&i.Author,
+			&i.OccurredAt,
+			&i.Content,
+			&i.SenderTitle,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
 	}
 	if err := rows.Close(); err != nil {
 		return nil, err
@@ -296,6 +392,40 @@ func (q *Queries) ListMessagesByID(ctx context.Context, ids any) ([]Message, err
 			return nil, err
 		}
 		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listPageTargetIDs = `-- name: ListPageTargetIDs :many
+SELECT DISTINCT target_id FROM tool_target_uses
+WHERE session_id = ?1
+ AND sequence IN (SELECT value FROM json_each(?2, '$.Sequences'))
+`
+
+type ListPageTargetIDsParams struct {
+	SessionID string
+	Page      any
+}
+
+func (q *Queries) ListPageTargetIDs(ctx context.Context, arg ListPageTargetIDsParams) ([]int64, error) {
+	rows, err := q.db.QueryContext(ctx, listPageTargetIDs, arg.SessionID, arg.Page)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []int64{}
+	for rows.Next() {
+		var target_id int64
+		if err := rows.Scan(&target_id); err != nil {
+			return nil, err
+		}
+		items = append(items, target_id)
 	}
 	if err := rows.Close(); err != nil {
 		return nil, err
@@ -431,18 +561,18 @@ func (q *Queries) MarkSessionPending(ctx context.Context, arg MarkSessionPending
 	return err
 }
 
-const refreshToolTarget = `-- name: RefreshToolTarget :exec
+const refreshPageTargets = `-- name: RefreshPageTargets :exec
 UPDATE tool_targets
 SET uses = (SELECT COALESCE(SUM(u.uses), 0) FROM tool_target_uses AS u WHERE u.target_id = tool_targets.id),
 	last_sequence = (
 		SELECT COALESCE(MAX(u.sequence), 0) FROM tool_target_uses AS u WHERE u.target_id = tool_targets.id
 	),
 	last_at = (SELECT COALESCE(MAX(u.used_at), 0) FROM tool_target_uses AS u WHERE u.target_id = tool_targets.id)
-WHERE tool_targets.id = ?1
+WHERE tool_targets.id IN (SELECT value FROM json_each(?1))
 `
 
-func (q *Queries) RefreshToolTarget(ctx context.Context, id int64) error {
-	_, err := q.db.ExecContext(ctx, refreshToolTarget, id)
+func (q *Queries) RefreshPageTargets(ctx context.Context, ids any) error {
+	_, err := q.db.ExecContext(ctx, refreshPageTargets, ids)
 	return err
 }
 
@@ -485,12 +615,12 @@ func (q *Queries) SaveIndexedSession(ctx context.Context, arg SaveIndexedSession
 	return err
 }
 
-const upsertMessage = `-- name: UpsertMessage :exec
+const upsertPageMessages = `-- name: UpsertPageMessages :exec
 INSERT INTO messages (session_id, entry_key, sequence, author, occurred_at, content, sender_title)
-VALUES (
-	?1, ?2, ?3, ?4,
-	?5, ?6, ?7
-)
+SELECT ?1, json_extract(m.value, '$.EntryKey'), json_extract(m.value, '$.Sequence'),
+ json_extract(m.value, '$.Author'), json_extract(m.value, '$.OccurredAt'),
+ json_extract(m.value, '$.Content'), json_extract(m.value, '$.SenderTitle')
+FROM json_each(?2, '$.Messages') AS m WHERE true
 ON CONFLICT (session_id, entry_key) DO UPDATE SET
 	sequence = excluded.sequence,
 	author = excluded.author,
@@ -504,25 +634,12 @@ WHERE messages.content <> excluded.content
 	OR messages.sender_title <> excluded.sender_title
 `
 
-type UpsertMessageParams struct {
-	SessionID   string
-	EntryKey    string
-	Sequence    int64
-	Author      string
-	OccurredAt  int64
-	Content     string
-	SenderTitle string
+type UpsertPageMessagesParams struct {
+	SessionID string
+	Page      any
 }
 
-func (q *Queries) UpsertMessage(ctx context.Context, arg UpsertMessageParams) error {
-	_, err := q.db.ExecContext(ctx, upsertMessage,
-		arg.SessionID,
-		arg.EntryKey,
-		arg.Sequence,
-		arg.Author,
-		arg.OccurredAt,
-		arg.Content,
-		arg.SenderTitle,
-	)
+func (q *Queries) UpsertPageMessages(ctx context.Context, arg UpsertPageMessagesParams) error {
+	_, err := q.db.ExecContext(ctx, upsertPageMessages, arg.SessionID, arg.Page)
 	return err
 }

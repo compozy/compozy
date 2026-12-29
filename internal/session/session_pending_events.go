@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"strconv"
 	"strings"
 	"time"
 
@@ -14,14 +15,16 @@ import (
 )
 
 type permissionAttentionPayload struct {
-	RequestID string `json:"request_id"`
-	ToolID    string `json:"tool_id"`
+	ToolInput json.RawMessage `json:"tool_input"`
+	RequestID string          `json:"request_id"`
+	ToolID    string          `json:"tool_id"`
 	Options   []struct {
 		Decision string `json:"decision"`
 	} `json:"options"`
 	ToolCall struct {
-		Title string `json:"title"`
-		Kind  string `json:"kind"`
+		Title     string            `json:"title"`
+		Kind      string            `json:"kind"`
+		Locations []json.RawMessage `json:"locations"`
 	} `json:"tool_call"`
 }
 
@@ -90,6 +93,7 @@ func (m *Manager) commitApplyAttentionAgentEvent(
 		Status:        status,
 		Resolution:    resolution,
 		ResolvedBy:    resolvedBy,
+		Resolver:      event.Resolver(),
 		At:            event.Timestamp,
 	})
 	return commit, err == nil, err
@@ -110,8 +114,20 @@ func permissionInteractionPayload(event acp.AgentEvent) (store.PendingInteractio
 	}
 	payload.ToolID = strings.TrimSpace(raw.ToolID)
 	payload.ToolKind = strings.TrimSpace(raw.ToolCall.Kind)
+	input := raw.ToolInput
 	for _, option := range raw.Options {
 		payload.Decisions = append(payload.Decisions, option.Decision)
+		if option.Decision == string(acp.PermissionDecisionAllowSession) && payload.ToolID != "" {
+			if reach, action := pendingReach(raw.ToolInput); reach != nil {
+				payload.Reach, input = reach, action
+			}
+		}
+	}
+	payload.Input = pendingActionInput(input)
+	// Without an input, the title is the only description of the action.
+	if len(payload.Input.Fields) == 0 && len(title) > store.PendingInteractionTitleMaxBytes ||
+		len(raw.ToolCall.Locations) > 1 {
+		payload.Input.Complete = false
 	}
 	return payload, title
 }
@@ -180,6 +196,7 @@ func (m *Manager) commitApplyClarifyAttentionEvent(
 		Status:        status,
 		At:            event.At,
 		ResolvedBy:    event.ResolvedBy,
+		Resolver:      event.Resolver,
 	}
 	if status == store.PendingInteractionStatusResolved {
 		question := event.Request.AsQuestion()
@@ -302,4 +319,57 @@ func pendingInteractionByProviderRequest(info *Info, kind string, requestID stri
 		}
 	}
 	return nil
+}
+
+// pendingReach divides the input of a combined question into its place and its action.
+func pendingReach(raw json.RawMessage) (*store.PendingReach, json.RawMessage) {
+	var input struct {
+		Agent         string          `json:"agent"`
+		Place         string          `json:"place"`
+		ComputerID    string          `json:"target_computer_id"`
+		ComputerName  string          `json:"target_computer_name"`
+		WorkspaceID   string          `json:"target_workspace_id"`
+		WorkspaceName string          `json:"target_workspace_name"`
+		SessionID     string          `json:"target_session_id"`
+		SessionTitle  string          `json:"target_session_title"`
+		Profile       string          `json:"target_profile"`
+		AllProfiles   bool            `json:"all_profiles"`
+		Action        json.RawMessage `json:"action"`
+	}
+	if err := json.Unmarshal(raw, &input); err != nil || input.Place == "" {
+		return nil, nil
+	}
+	place := map[string]string{
+		"label":          input.Place,
+		"computer_id":    input.ComputerID,
+		"computer_name":  input.ComputerName,
+		"workspace_id":   input.WorkspaceID,
+		"workspace_name": input.WorkspaceName,
+		"session_id":     input.SessionID,
+		"session_title":  input.SessionTitle,
+		"profile_id":     input.Profile,
+	}
+	if input.AllProfiles {
+		place["all_profiles"] = strconv.FormatBool(input.AllProfiles)
+	}
+	return &store.PendingReach{Agent: input.Agent, Place: place}, input.Action
+}
+
+// pendingActionInput keeps an input that is not an object under its own name, so no action is lost.
+func pendingActionInput(raw json.RawMessage) *store.PendingActionInput {
+	if len(raw) == 0 {
+		return &store.PendingActionInput{Complete: true}
+	}
+	var value any
+	if err := json.Unmarshal(raw, &value); err != nil {
+		return &store.PendingActionInput{}
+	}
+	switch typed := value.(type) {
+	case nil:
+		return &store.PendingActionInput{Complete: true}
+	case map[string]any:
+		return &store.PendingActionInput{Fields: typed, Complete: true}
+	default:
+		return &store.PendingActionInput{Fields: map[string]any{"input": value}, Complete: true}
+	}
 }

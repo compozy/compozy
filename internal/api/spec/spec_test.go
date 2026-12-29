@@ -776,6 +776,18 @@ func TestDocumentTracksRequiredFieldsAndEnums(t *testing.T) {
 				t.Helper()
 
 				listSessions := operationFor(t, doc, "/api/sessions", "GET")
+				for _, path := range []string{"/api/sessions/rows", "/api/workspaces/{workspace_id}/sessions/rows"} {
+					rows := operationFor(t, doc, path, http.MethodGet)
+					assertRequired(t, jsonResponseSchema(t, rows, 200), "sessions", "missing")
+					assertParameter(t, rows, "session_id", openapi3.ParameterInQuery, true)
+					ids := parameterSchema(t, rows, "session_id", openapi3.ParameterInQuery)
+					if ids.MinItems != 1 || ids.MaxItems == nil || *ids.MaxItems != 100 {
+						t.Fatalf("%s session_id limits = %#v", path, ids)
+					}
+					for _, field := range []string{"profile", "all_profiles", "include_health", "include_capabilities"} {
+						assertParameter(t, rows, field, openapi3.ParameterInQuery, false)
+					}
+				}
 				listSessionsSchema := jsonResponseSchema(t, listSessions, 200)
 				assertRequired(t, listSessionsSchema, "sessions", "page")
 				assertRequired(t, propertySchema(t, listSessionsSchema, "page"), "has_more", "limit")
@@ -1016,8 +1028,8 @@ func TestDocumentTracksRequiredFieldsAndEnums(t *testing.T) {
 
 				operation := operationFor(t, doc, "/api/sessions/catalog-stream", "GET")
 				stream := responseSchema(t, operation, 200, specContentTypeEventStream)
-				if len(stream.OneOf) != 5 {
-					t.Fatalf("session catalog SSE has %d named payloads, want 5", len(stream.OneOf))
+				if len(stream.OneOf) != 6 {
+					t.Fatalf("session catalog SSE has %d named payloads, want 6", len(stream.OneOf))
 				}
 				assertRequired(
 					t,
@@ -1031,6 +1043,7 @@ func TestDocumentTracksRequiredFieldsAndEnums(t *testing.T) {
 					"now",
 					"needs_attention",
 				)
+				assertRequired(t, stream.OneOf[5].Value, "id", "kind", "created_at", "from", "to")
 				catalog := stream.OneOf[0].Value
 				attention := stream.OneOf[1].Value
 				notification := stream.OneOf[2].Value
@@ -1098,6 +1111,37 @@ func TestDocumentTracksRequiredFieldsAndEnums(t *testing.T) {
 					contract.SessionToolImagesInline,
 					contract.SessionToolImagesReference,
 				)
+				for _, root := range []string{"/api/workspaces/{workspace_id}/sessions/{session_id}", "/api/sessions/{session_id}"} {
+					for _, suffix := range []string{"/transcript", "/stream"} {
+						mode := parameterSchema(
+							t,
+							operationFor(t, doc, root+suffix, "GET"),
+							"tool_details",
+							openapi3.ParameterInQuery,
+						)
+						assertEnumValues(
+							t,
+							mode,
+							contract.SessionToolDetailsInline,
+							contract.SessionToolDetailsReference,
+						)
+					}
+					inherited := operationFor(t, doc, root+"/transcript/inherited", "GET")
+					assertEnumValues(
+						t,
+						parameterSchema(t, inherited, "tool_details", openapi3.ParameterInQuery),
+						contract.SessionToolDetailsInline,
+					)
+					tool := operationFor(t, doc, root+"/transcript/tools/{tool_call_id}", "GET")
+					assertParameter(t, tool, "tool_call_id", openapi3.ParameterInPath, true)
+					assertParameter(t, tool, "entry_id", openapi3.ParameterInQuery, true)
+					assertParameter(t, tool, "tool_images", openapi3.ParameterInQuery, false)
+					assertResponseStatus(t, tool, 400)
+					assertResponseStatus(t, tool, 404)
+					detail := jsonResponseSchema(t, tool, 200)
+					assertRequired(t, detail, "entry_id", "epoch", "generation", "updated_sequence", "part")
+					propertySchema(t, propertySchema(t, detail, "part"), "details")
+				}
 				imageOperation := operationFor(
 					t,
 					doc,
@@ -2821,7 +2865,7 @@ func TestDocumentPreservesSchemaSemantics(t *testing.T) {
 		addAgentMCPAttachmentSchemas(t, baseline)
 		addInstanceReadSchemas(t, baseline)
 		addProfileRemovalInstanceCounts(t, baseline)
-		addAttentionTerminalApprovalSchema(t, baseline)
+		addAttentionSummaryFields(t, baseline)
 		correctProviderSettingsCommandAuthorship(t, baseline)
 		addProviderUsageSettingsSection(t, baseline)
 		addAlwaysOnHardeningSchemas(t, baseline)
@@ -2892,6 +2936,7 @@ func TestDocumentPreservesSchemaSemantics(t *testing.T) {
 		// clarify-text: the pending clarification payload discloses whether free text is accepted.
 		addClarifyChoicesOnlyField(t, baseline)
 		doc := sharedSpecDocument(t)
+		assertAgentReachDocument(t, doc)
 		data, err := json.Marshal(doc)
 		if err != nil {
 			t.Fatalf("marshal: %v", err)
@@ -3035,6 +3080,7 @@ func TestDocumentPreservesSchemaSemantics(t *testing.T) {
 		addSwarmViewTransportSchemas(t, baseline, oldComponents, newComponents)
 		assertExtensionAssetDocument(t, doc)
 		addBrowserAndLoopHookEvents(t, baseline)
+		addCredentialHookEvents(t, baseline)
 		applyLoopSubstrateSpecCutover(t, baseline, current)
 		addSessionComputerMoveSchemas(t, baseline, newComponents)
 		assertAlwaysOnHardeningFields(t, current)
@@ -3047,11 +3093,14 @@ func TestDocumentPreservesSchemaSemantics(t *testing.T) {
 		addSessionQuestionnaireFields(t, baseline, newComponents)
 		addSessionLabelFields(t, baseline, newComponents)
 		addSessionRewindFields(t, baseline)
+		// #2586: a side chat reports its first message until its agent gets it.
+		addSideFirstMessageField(t, baseline, newComponents)
 		addTranscriptSearchWords(t, baseline, current)
 		// Insert the resume cursor first. It shifts the historical index of limit.
 		addOptionalStreamUpgrades(t, baseline, current)
 		addTranscriptPartPatches(t, baseline, current)
-		addTranscriptToolImages(t, baseline, current)
+		addTranscriptToolMode(t, baseline, current, "tool_images")
+		addTranscriptToolMode(t, baseline, current, "tool_details")
 		addOptionalQueryFlag(t, baseline, current,
 			"/api/workspaces/{workspace_id}/worktrees/{worktree_id}", "delete", "force", "confirm_submodules")
 		addBrowserAnnotationFields(t, baseline, newComponents)
@@ -3066,6 +3115,9 @@ func TestDocumentPreservesSchemaSemantics(t *testing.T) {
 		addMobileAppSchemas(t, baseline)
 		addToolReadAgentNotFoundBody(t, baseline)
 		addToolAndMCPReadParameters(t, baseline)
+		if addCredentialSchemas(t, baseline) == 0 {
+			t.Fatal("approved credential count: no historical session schemas found")
+		}
 		compareDocumentSchemas(t, baseline["paths"], current["paths"], "#/paths", oldComponents, newComponents)
 		for name, oldSchema := range oldComponents {
 			compareSchemaContract(
@@ -3253,6 +3305,7 @@ func addUnifiedToolCallFields(t *testing.T, baseline, components map[string]any)
 		t.Fatal("UIMessagePart.toolPresentation must reference ToolPresentationPart")
 	}
 	fields := []string{
+		"details",
 		"canonicalToolId",
 		"mcpServer",
 		"mcpTool",
@@ -3460,7 +3513,7 @@ func addAttentionNotificationSessionOrigin(value any) int {
 	return count
 }
 
-func addAttentionTerminalApprovalSchema(t *testing.T, baseline map[string]any) {
+func addAttentionSummaryFields(t *testing.T, baseline map[string]any) {
 	t.Helper()
 	properties := baseline
 	for _, key := range []string{
@@ -3472,6 +3525,12 @@ func addAttentionTerminalApprovalSchema(t *testing.T, baseline map[string]any) {
 			t.Fatalf("approved attention summary addition: missing object %q", key)
 		}
 		properties = next
+	}
+	if _, exists := properties["working_profile_ids"]; exists {
+		t.Fatal("working_profile_ids already exists in the historical summary baseline")
+	}
+	properties["working_profile_ids"] = map[string]any{
+		"type": "array", "items": map[string]any{"type": "string"},
 	}
 	if _, exists := properties["terminal_approvals"]; exists {
 		t.Fatal("terminal_approvals already exists in the historical summary baseline")
@@ -3933,6 +3992,11 @@ func addNativeReadPagingSchemas(t *testing.T, baseline map[string]any) {
 
 func applyApprovedAdditiveSchemaChanges(t *testing.T, baseline map[string]any) {
 	t.Helper()
+	// Project hooks can report their approval state. The required fields stay unchanged.
+	hookProperties := nodeAt(t, baseline, "paths", "/api/hooks/catalog", "get", "responses", "200",
+		"content", "application/json", "schema", "properties", "hooks", "items", "properties")
+	hookProperties["approval_state"] = map[string]any{"type": "string"}
+
 	// Queue confirmation precedes the profile selector added by addSessionRouteProfileSelectors.
 	const queuePath = "/api/workspaces/{workspace_id}/sessions/{session_id}/prompt/queue"
 	clearQueue := baseline["paths"].(map[string]any)[queuePath].(map[string]any)["delete"].(map[string]any)
@@ -5549,6 +5613,9 @@ func addSubagentArchiveFields(node any) int {
 				"type": "string", "format": "date-time", "nullable": true,
 			}
 			properties["attention_dismissible"] = map[string]any{"type": "boolean"}
+			properties["failure_seen"] = map[string]any{"type": "boolean"}
+			properties["attention_acknowledgeable"] = map[string]any{"type": "boolean"}
+			properties["attention_acknowledged"] = map[string]any{"type": "boolean"}
 			// The renderer sorts required names. Preserve the order of all existing entries.
 			schema["required"] = slices.Insert(schema["required"].([]any), 0, any("archived_at"))
 			count++
@@ -5705,7 +5772,7 @@ func addSessionWorktreeBindingSchemas(value any) int {
 	return count
 }
 
-// addSessionWorkingDir adds the optional `working_dir` string to every historical session payload schema.
+// addSessionWorkingDir adds the optional directory and missing worktree details to historical session payloads.
 func addSessionWorkingDir(value any) int {
 	count := 0
 	switch node := value.(type) {
@@ -5721,6 +5788,9 @@ func addSessionWorkingDir(value any) int {
 		if ok && properties["badge"] != nil && properties["attachable"] != nil && properties["workspace_id"] != nil &&
 			properties["worktree_id"] != nil && properties["id"] != nil && properties["working_dir"] == nil {
 			properties["working_dir"] = map[string]any{"type": "string"}
+			// #2595: only session detail reports a confirmed missing worktree and its display name.
+			properties["worktree_missing"] = map[string]any{"type": "boolean"}
+			properties["worktree_name"] = map[string]any{"type": "string"}
 			count++
 		}
 	}
@@ -6008,6 +6078,16 @@ func addSessionInstanceThreadMainField(t *testing.T, baseline, components map[st
 	if addSchemaPropertiesBySignature(baseline, []string{"id", "agent_name", "attachable", "runtime", "state"}, 0,
 		[]string{"instance_thread_main_session_id"}, source, components) == 0 {
 		t.Fatal("approved instance_thread_main_session_id: no historical session schemas found")
+	}
+}
+
+func addSideFirstMessageField(t *testing.T, baseline, components map[string]any) {
+	t.Helper()
+	source := components["SessionDerivationPayload"].(map[string]any)["properties"].(map[string]any)
+	if addSchemaPropertiesBySignature(baseline,
+		[]string{"kind", "source_session_id", "seed", "first_prompt", "inherited_message_count"}, 0,
+		[]string{"first_message"}, source, components) == 0 {
+		t.Fatal("approved derivation first_message: no historical derivation schemas found")
 	}
 }
 
@@ -6317,6 +6397,8 @@ func addSessionAttentionDismissibleSchema(value any) int {
 			return count
 		}
 		properties["attention_dismissible"] = map[string]any{"type": "boolean"}
+		properties["attention_acknowledgeable"] = map[string]any{"type": "boolean"}
+		properties["attention_acknowledged"] = map[string]any{"type": "boolean"}
 		count++
 	}
 	return count
@@ -6447,6 +6529,10 @@ func addSessionProcessPolicyParameters(t *testing.T, baseline map[string]any) {
 	body["schema"].(map[string]any)["properties"].(map[string]any)["processes"] = map[string]any{
 		"type": "string",
 		"enum": []any{"keep", "terminate"},
+	}
+	// The optional flag also stops every live descendant; omission keeps the previous scope.
+	body["schema"].(map[string]any)["properties"].(map[string]any)["include_children"] = map[string]any{
+		"type": "boolean",
 	}
 	for _, target := range []struct{ path, method string }{{prefix, "delete"}, {prefix + "/archive", "post"}} {
 		operation := paths[target.path].(map[string]any)[target.method].(map[string]any)
@@ -7998,7 +8084,7 @@ func addDaemonOSAndSettingsRevisionSchemas(t *testing.T, baseline, components ma
 		{
 			"SettingsApplyResponse",
 			[]string{"active_config_hash", "active_generation", "apply_record_id", "write_target"},
-			[]string{"revision"},
+			[]string{"revision", "warning_codes"},
 		},
 	}
 	for _, target := range targets {
@@ -8327,6 +8413,7 @@ func addMCPHotActivationSchemas(t *testing.T, baseline, current map[string]any) 
 			}
 			if len(properties) == 1 && properties["agent"] != nil {
 				properties["warnings"] = map[string]any{"type": "array", "items": map[string]any{"type": "string"}}
+				properties["warning_codes"] = map[string]any{"type": "array", "items": map[string]any{"type": "string"}}
 			}
 			if properties["approve_scope_escalation"] != nil && properties["approved_scopes"] != nil &&
 				properties["mode"] != nil {
@@ -8456,5 +8543,96 @@ func addAutomationJobUpdateLoopInputCommandSchema(value any) int {
 		properties["loop_input_command"] = map[string]any{"nullable": true, "type": "string"}
 		count++
 	}
+	return count
+}
+
+// Each hook event enum gains the three credential events after permission.denied, and the family
+// filter gains credential after permission.
+func addCredentialHookEvents(t *testing.T, baseline map[string]any) {
+	t.Helper()
+	events := []any{
+		string(hooks.HookCredentialRequested),
+		string(hooks.HookCredentialDecided),
+		string(hooks.HookCredentialUsed),
+	}
+	permission := any(string(hooks.HookEventFamilyPermission))
+	contextFamily := any(string(hooks.HookEventFamilyContext))
+	changes, families := 0, 0
+	var walk func(any)
+	walk = func(value any) {
+		switch node := value.(type) {
+		case map[string]any:
+			values, _ := node["enum"].([]any)
+			if index := slices.Index(values, any(string(hooks.HookPermissionDenied))); index >= 0 {
+				node["enum"] = slices.Insert(values, index+1, events...)
+				changes++
+			}
+			if index := slices.Index(values, permission); index >= 0 && slices.Contains(values, contextFamily) {
+				node["enum"] = slices.Insert(values, index+1, any(string(hooks.HookEventFamilyCredential)))
+				families++
+			}
+			for _, child := range node {
+				walk(child)
+			}
+		case []any:
+			for _, child := range node {
+				walk(child)
+			}
+		}
+	}
+	walk(baseline)
+	if changes != 5 || families != 1 {
+		t.Fatalf("approved credential hooks: updated %d event and %d family enums, want 5 and 1", changes, families)
+	}
+}
+
+// The credential form replaces input and delivered_bytes only for a field reference.
+func addCredentialSchemas(t *testing.T, baseline map[string]any) int {
+	t.Helper()
+	field := map[string]any{"pending_credential_count": map[string]any{"type": "integer"}}
+	count := addSchemaPropertiesBySignature(
+		baseline,
+		[]string{"id", "agent_name", "attachable", "runtime", "state"},
+		0,
+		[]string{"pending_credential_count"},
+		field,
+		nil,
+	)
+	paths := baseline["paths"].(map[string]any)
+	exec := paths[terminalPath+"/exec"].(map[string]any)["post"].(map[string]any)
+	answer := paths[terminalPath+"/{id}/input-requests/{request_id}/answer"].(map[string]any)["post"].(map[string]any)
+	schema := func(body any) map[string]any {
+		return body.(map[string]any)["content"].(map[string]any)["application/json"].(map[string]any)["schema"].(map[string]any)
+	}
+	command := schema(exec["requestBody"])["properties"].(map[string]any)
+	command["credentials"] = map[string]any{"type": "array", "items": map[string]any{
+		"type": "object", "required": []any{"ref"}, "properties": map[string]any{
+			"ref": map[string]any{
+				"type": "string",
+			},
+			"env":    map[string]any{"type": "string"},
+			"stdin":  map[string]any{"type": "boolean"},
+			"prompt": map[string]any{"type": "boolean"},
+		},
+	}}
+	input := schema(answer["requestBody"])
+	response := schema(answer["responses"].(map[string]any)["200"])
+	if !reflect.DeepEqual(input["required"], []any{"input"}) ||
+		!reflect.DeepEqual(response["required"], []any{"delivered_bytes", "redacted"}) {
+		t.Fatal("unexpected historical terminal answer contract")
+	}
+	delete(input, "required")
+	props := input["properties"].(map[string]any)
+	props["input"].(map[string]any)["nullable"] = true
+	props["credential"] = map[string]any{
+		"type":       "object",
+		"nullable":   true,
+		"required":   []any{"ref"},
+		"properties": map[string]any{"ref": map[string]any{"type": "string"}},
+	}
+	response["required"] = []any{"redacted"}
+	output := response["properties"].(map[string]any)
+	output["delivered_bytes"].(map[string]any)["nullable"] = true
+	output["delivered"] = map[string]any{"type": "boolean"}
 	return count
 }

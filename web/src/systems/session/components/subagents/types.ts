@@ -93,6 +93,10 @@ export type SubagentView = Pick<
     archived_at?: string | null;
     /** The child session's Needs you can be marked as seen; absent reads `false`. */
     attention_dismissible?: boolean;
+    /** The operator marked the child session's failure as seen; absent reads `false`. */
+    failure_seen?: boolean;
+    attention_acknowledgeable?: boolean;
+    attention_acknowledged?: boolean;
     created_at: string;
     /** Absent reads as `shared` (older daemons, fixtures). */
     isolation?: SubagentIsolation;

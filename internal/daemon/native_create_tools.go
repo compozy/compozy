@@ -55,28 +55,11 @@ func (n *daemonNativeTools) agentCreate(
 	if err := decodeNativeInput(req, &input); err != nil {
 		return toolspkg.ToolResult{}, err
 	}
-	if scope.SessionID != "" && (input.SessionApproval != "" || input.PermissionRules != nil) {
-		field := "session_approval"
-		if input.SessionApproval == "" {
-			field = "permission_rules"
-		}
-		return toolspkg.ToolResult{}, toolspkg.NewToolError(toolspkg.ErrorCodeDenied, req.ToolID,
-			"only the operator may set "+field, toolspkg.ErrToolDenied, toolspkg.ReasonCode(field+"_operator_only"))
-	}
-	if input.WorkspaceAccess != "" && scope.SessionID != "" {
-		return toolspkg.ToolResult{}, toolspkg.NewToolError(
-			toolspkg.ErrorCodeDenied,
-			req.ToolID,
-			"only the operator may set workspace_access",
-			toolspkg.ErrToolDenied,
-			toolspkg.ReasonCode("workspace_access_operator_only"),
-		)
-	}
 	createReq, err := n.agentCreateRequest(req.ToolID, scope, input)
 	if err != nil {
 		return toolspkg.ToolResult{}, err
 	}
-	profileName, err := n.nativeAgentCreateProfileName(ctx, createReq.Scope, scope.ProfileID)
+	profileName, err := n.nativeAgentCreateProfileName(ctx, &createReq, scope.ProfileID)
 	if err != nil {
 		return toolspkg.ToolResult{}, nativeAgentCreateToolError(req.ToolID, err)
 	}
@@ -127,13 +110,16 @@ func (n *daemonNativeTools) agentCreate(
 
 func (n *daemonNativeTools) nativeAgentCreateProfileName(
 	ctx context.Context,
-	scope contract.AgentCreateScope,
+	req *contract.CreateAgentRequest,
 	profileID string,
 ) (string, error) {
-	if scope != contract.AgentCreateScopeWorkspace {
+	if req.Scope != contract.AgentCreateScopeWorkspace && req.Agent.Appearance != nil {
 		return "", nil
 	}
 	profileID = strings.TrimSpace(profileID)
+	if profileID == "" {
+		profileID = store.DefaultProfileID
+	}
 	if n.deps.Profiles != nil {
 		profileName, err := n.deps.Profiles.ProfileName(ctx, profileID)
 		if err != nil {
@@ -145,7 +131,7 @@ func (n *daemonNativeTools) nativeAgentCreateProfileName(
 		}
 		return profileName, nil
 	}
-	if profileID == "" || profileID == store.DefaultProfileID {
+	if profileID == store.DefaultProfileID {
 		return daemonDefaultProfileName, nil
 	}
 	return "", errors.New("daemon: profile lookup is unavailable for agent create")
@@ -173,7 +159,25 @@ func (n *daemonNativeTools) agentCreateRequest(
 	scope toolspkg.Scope,
 	input agentCreateInput,
 ) (contract.CreateAgentRequest, error) {
-	if scope.SessionID != "" {
+	managed := scope.SessionID != "" || !scope.HumanOperator()
+	if managed && (input.SessionApproval != "" || input.PermissionRules != nil) {
+		field := "session_approval"
+		if input.SessionApproval == "" {
+			field = "permission_rules"
+		}
+		return contract.CreateAgentRequest{}, toolspkg.NewToolError(toolspkg.ErrorCodeDenied, id,
+			"only the operator may set "+field, toolspkg.ErrToolDenied, toolspkg.ReasonCode(field+"_operator_only"))
+	}
+	if input.WorkspaceAccess != "" && managed {
+		return contract.CreateAgentRequest{}, toolspkg.NewToolError(
+			toolspkg.ErrorCodeDenied,
+			id,
+			"only the operator may set workspace_access",
+			toolspkg.ErrToolDenied,
+			toolspkg.ReasonCode("workspace_access_operator_only"),
+		)
+	}
+	if managed {
 		for _, server := range input.MCPServers {
 			if len(server.SecretHeaderValues)+len(server.SecretEnvValues) > 0 {
 				return contract.CreateAgentRequest{}, toolspkg.NewToolError(

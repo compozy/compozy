@@ -4,7 +4,13 @@ Read `references/runtime-operations.md` first. It has the safety rules and the l
 
 ## Session Lineage And Governed Children
 
-Sessions created from inside another session record creation provenance in `lineage`: `compozy__session_create` links the calling session automatically (same-workspace only), and `session new --parent <id>` / `parent_session_id` on `POST /api/sessions` link explicitly. In a managed shell, `session new` defaults to `--from-session auto` and records the calling session. Elsewhere the operator creates the session. Pass `--from-session none` for operator behavior or `--from-session <id>` for another active session. This default applies only to creation. Use `session prompt --from-session auto` to identify a prompt sender. A named `--parent` in another workspace is refused. An inferred creator in another workspace or profile, or in a side chat, is not linked; only the `initiator_kind`/`initiator_id` of its permission decisions name it. Provenance keeps `type=user` and carries no TTL, auto-stop, budget, or permission narrowing — governed children still come only from `compozy spawn`. Query hierarchy with `parent=<id>` (direct children) or `root=<id>` (whole tree, root included) on the catalog — CLI `session list --parent/--root`, same fields on `compozy__session_list`. Every session read carries `lineage.kind`: `""` (root), `provenance` (created with a parent, the default), `recovery` (`session new --parent <id> --lineage-kind recovery` or `"lineage_kind": "recovery"` on create; only `provenance`/`recovery` are accepted there, and only with a parent), `spawn` (governed spawned or spawn-role sessions), `continue`, or `fork` (these two also carry `origin_agent_name`; forks carry `origin_message_id`; request `result_view: "full"` on native session reads for those origin fields). Sessions created before kinds existed read `spawn`/`provenance`/`""` automatically. `continue`/`fork` sessions are top-level, not children: lists show them as their own rows and they never count as the source's active child, but `parent=`/`root=` still match their stored fields, so filter on `lineage.kind` to separate them.
+For local creation in the same workspace, `compozy__session_create` records the caller in `lineage`.
+The options `session new --parent <id>` / `parent_session_id` on `POST /api/sessions` link explicitly. In a managed shell, `session new` defaults to `--from-session auto` and records the calling session. Elsewhere the operator creates the session. Pass `--from-session none` for operator behavior or `--from-session <id>` for another active session. This default applies only to creation. Use `session prompt --from-session auto` to identify a prompt sender. A named `--parent` in another workspace is refused. A creator in another workspace, profile or computer can appear in `started_by` without a local parent link.
+The creator sets an upper limit on permissions. A remote session stays active when its creator stops.
+Use `references/agent-reach.md` for remote creation.
+Provenance keeps `type=user`. Use `compozy spawn` or `compozy__session_spawn` for governed children with a TTL and spawn budget.
+
+Query hierarchy with `parent=<id>` (direct children) or `root=<id>` (whole tree, root included) on the catalog — CLI `session list --parent/--root`, same fields on `compozy__session_list`. Every session read carries `lineage.kind`: `""` (root), `provenance` (created with a parent, the default), `recovery` (`session new --parent <id> --lineage-kind recovery` or `"lineage_kind": "recovery"` on create; only `provenance`/`recovery` are accepted there, and only with a parent), `spawn` (governed spawned or spawn-role sessions), `continue`, or `fork` (these two also carry `origin_agent_name`; forks carry `origin_message_id`; request `result_view: "full"` on native session reads for those origin fields). Sessions created before kinds existed read `spawn`/`provenance`/`""` automatically. `continue`/`fork` sessions are top-level, not children: lists show them as their own rows and they never count as the source's active child, but `parent=`/`root=` still match their stored fields, so filter on `lineage.kind` to separate them.
 
 Governed children without an explicit agent command inherit the creator's resolved command only
 for the same native CLI provider, operator-home policy, compatible environment/runtime policies,
@@ -23,8 +29,9 @@ start at the same time. This
 the CLI or explicit `notify_creator: false` in the HTTP/UDS or native-tool request to opt out for that
 child.
 
-`auto_stop_on_parent` also defaults to on, including for a child spawned into another workspace: the
-spawn reaper stops the child (`spawn_reaper:parent_stopped`) when its parent stops. A stop that lands
+`auto_stop_on_parent` defaults to on, including for a child spawned into another workspace.
+Bound siblings start to stop together at the parent stop commit (`spawn_reaper:parent_stopped`).
+The periodic reaper retries missed stops. A stop that lands
 while a launch is still starting settles as a canceled stop, never a failed runtime, so the child
 stays resumable. Resuming a child whose parent is no longer live releases its `auto_stop_on_parent`
 binding before launch (lineage, TTL, and permission narrowing stay), so the reaper does not cancel a
@@ -48,6 +55,15 @@ Subagent children set `notify_creator=false`; the subagent wake replaces the cre
 plain `session_spawn` children keep the creator wake above. Claude's own Agent/Task tool calls are
 recorded too, as `origin: "provider_native"` rows with no child session; they never wake the parent and
 cannot be canceled.
+
+### Subagent admission
+
+The daemon admits three delegated starts at once and queues up to 256 more in order.
+With CPU sampling, delegated starts also wait when the working agent count reaches the logical CPU count, with a minimum of two.
+A lower `limits.max_concurrent_agents` still applies. Under CPU pressure, a delegation waits until load drops or `admission_max_wait` expires.
+The daemon then admits at most one start per sample while capacity permits. The daemon logs `subagent.start.queued` and `subagent.start.admitted`.
+
+### Subagent commands
 
 Use the CLI or the equivalent HTTP and UDS routes to manage a subagent:
 
@@ -88,13 +104,14 @@ A failure leaves the child link and the roster row available for a retry.
 Tree deletion proceeds deepest first. A retry continues with the remaining sessions.
 An inaccessible session returns `session_not_found`. An inaccessible subagent returns `subagent_not_found`.
 The roster reports `attention_dismissible` when the operator can mark the child session as seen.
+It reports `failure_seen` after the operator marks a stopped child's failure as seen.
 Use the child session's existing mark-seen action.
 
 Lifecycle rules that matter for operations:
 
-- Stopping a parent cancels its live delegated subagents depth-first in the same stop, and no wake
-  follows. Interrupting a parent turn keeps that turn's subagents running, but their results no longer
-  wake the parent; read them with `compozy session subagents show`.
+- Stopping a parent cancels live delegations and stops bound child sessions concurrently, including those with settled results.
+  A late result cannot wake the parent after an operator stop or a subsequent resume.
+  A turn interrupt keeps the children running and suppresses their wakes. Read results with `compozy session subagents show`.
 - To archive a subagent directly, its delegation must be terminal. Archive stops an idle child session first.
   A live delegation or a child with a turn in flight returns 409 `subagent_archive_requires_settled`.
   The parent still receives a pending result. Archiving the parent also archives its delegated subagents.

@@ -46,7 +46,7 @@ func readStallCheck(ctx context.Context, tx *sql.Tx, id string) (s stallCheck, e
 		stall_minutes, quiet_since_ms, last_stall_notice_at,
 		NOT EXISTS (SELECT 1 FROM members m WHERE m.swarm_id = s.id AND (
 			m.state IN ('adding', 'retiring') OR (m.state = 'live' AND (
-				m.pending_questions > 0 OR m.pending_approvals > 0 OR
+				m.pending_questions > 0 OR m.pending_approvals > 0 OR m.pending_credentials > 0 OR
 				(m.activity <> 'standing_by' AND NOT (m.kind = 'lead' AND m.activity = 'working'
 					AND EXISTS (SELECT 1 FROM turn_spans t WHERE t.swarm_id = m.swarm_id
 						AND t.member_name = m.name AND t.turn_id = m.latest_turn_id AND t.provider_notice = 1)))
@@ -145,4 +145,12 @@ func queueUnreadReportNotice(ctx context.Context, tx *sql.Tx, id string) error {
 		return fmt.Errorf("swarm %s: queue unread reminder through #%d: %w", id, seq, err)
 	}
 	return nil
+}
+
+func reportProviderError(ctx context.Context, tx *sql.Tx, id, body string) error {
+	seq, err := appendMessage(ctx, tx, id, messageDraft{author: system, role: system, kind: kindError, body: body})
+	if err != nil {
+		return err
+	}
+	return queueProviderNotice(ctx, tx, id, fmt.Sprintf("error:%d", seq), body)
 }

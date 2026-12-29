@@ -1,6 +1,7 @@
 package daemon
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -55,10 +56,14 @@ type mobilePushPresence interface{ SessionWatched(sessionID string) bool }
 
 var _ mobilePushPresence = (*session.Manager)(nil)
 
-// mobilePushChanges forwards the ID of each changed session. The catalog wakes on every committed row change,
-// so a computer without phones skips the reload. The first change after a phone appears closes the stream, and
-// the source then replays the window that holds the skipped changes.
-func mobilePushChanges(catalog mobilePushCatalog, host *remotehost.Host) mobilepush.Changes {
+// mobilePushChanges forwards session changes that can affect a phone notification.
+// A computer without phones skips reloads. The first change after reconnection closes the stream
+// so the source replays the missed window.
+func mobilePushChanges(
+	catalog mobilePushCatalog,
+	host mobilePushTransport,
+	credentials *mobilepush.CredentialSource,
+) mobilepush.Changes {
 	return func(ctx context.Context) (<-chan string, error) {
 		events, cancel, err := catalog.SubscribeSessionCatalogEvents(ctx, session.CatalogScope{
 			ReadScope: store.ReadScope{AllProfiles: true}, AllWorkspaces: true, ExcludeOperatorNotifications: true,
@@ -79,6 +84,9 @@ func mobilePushChanges(catalog mobilePushCatalog, host *remotehost.Host) mobilep
 					if !open {
 						return
 					}
+					if credentials != nil && !event.ActivityOnly {
+						credentials.NotifySession(cmp.Or(event.SideSessionID, event.SessionID))
+					}
 					if event.Name != session.CatalogEventNameChanged || event.Kind != session.CatalogEventUpserted ||
 						event.SessionID == "" {
 						continue
@@ -89,6 +97,10 @@ func mobilePushChanges(catalog mobilePushCatalog, host *remotehost.Host) mobilep
 					}
 					if skipped {
 						return
+					}
+					// A progress event can trigger the reconnect replay above, but it cannot change an alert.
+					if event.TurnProgress {
+						continue
 					}
 					select {
 					case changes <- event.SessionID:
@@ -102,8 +114,16 @@ func mobilePushChanges(catalog mobilePushCatalog, host *remotehost.Host) mobilep
 	}
 }
 
+type mobilePushTransport interface {
+	mobilepush.Eligibility
+	mobilepush.Relay
+	HasPushPhones() bool
+}
+
 // mobilePushHost adapts the remote host to the recipient and relay contracts of the emitter.
 type mobilePushHost struct{ host *remotehost.Host }
+
+func (h mobilePushHost) HasPushPhones() bool { return h.host.HasPushPhones() }
 
 func (h mobilePushHost) Identity() (remoteproto.ComputerID, string) { return h.host.PushIdentity() }
 
@@ -175,15 +195,17 @@ func (s remoteHostService) SendTestPush(
 
 func (d *Daemon) newMobilePush(
 	state *bootState,
-	host *remotehost.Host,
+	host mobilePushTransport,
 	settings config.RemotePushConfig,
 ) *mobilepush.Emitter {
-	adapter := mobilePushHost{host: host}
 	options := mobilepush.Options{
-		Eligibility: adapter, Relay: adapter, Config: settings, Now: d.now, Logger: state.logger,
+		Eligibility: host, Relay: host, Config: settings, Now: d.now, Logger: state.logger,
 		Observe: func(ctx context.Context, observation mobilepush.Observation) {
 			d.observeMobilePush(ctx, state, observation)
 		},
+	}
+	if db, ok := state.registry.(mobilepush.CredentialStore); ok {
+		options.Credentials = mobilepush.NewCredentialSource(db, d.now, state.logger)
 	}
 	if presence, ok := state.sessions.(mobilePushPresence); ok {
 		options.Watched = presence.SessionWatched
@@ -192,7 +214,7 @@ func (d *Daemon) newMobilePush(
 	catalog, live := state.sessions.(mobilePushCatalog)
 	if readable && live {
 		options.Source = mobilepush.NewStoreSource(
-			mobilePushReader{store: reader}, mobilePushChanges(catalog, host), d.now, state.logger,
+			mobilePushReader{store: reader}, mobilePushChanges(catalog, host, options.Credentials), d.now, state.logger,
 		)
 	}
 	return mobilepush.NewEmitter(options)

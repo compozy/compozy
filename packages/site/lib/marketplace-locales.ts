@@ -77,14 +77,12 @@ export function localizedEntry(entry: ExtensionEntry, locale: Locale): Extension
   };
 }
 
-type Message = typeof m.site_marketplace_catalog_attach;
+type Message = typeof m.site_marketplace_catalog_render_overview;
 
 /** Two extensions can declare a tool with the same name, so the extension comes first. */
 const toolMessages: Record<string, Record<string, Message>> = {
   "open-design": { lint_artifact: m.site_marketplace_catalog_lint_artifact },
   "spec-cycle": {
-    attach: m.site_marketplace_catalog_attach,
-    panel_read: m.site_marketplace_catalog_panel_read,
     render_overview: m.site_marketplace_catalog_render_overview,
   },
   swarm: {
@@ -93,12 +91,14 @@ const toolMessages: Record<string, Record<string, Message>> = {
     finish: m.site_marketplace_catalog_swarm_finish,
     limits: m.site_marketplace_catalog_swarm_limits,
     list: m.site_marketplace_catalog_swarm_list,
+    dismiss_need: m.site_marketplace_catalog_swarm_dismiss_need,
     mark_handled: m.site_marketplace_catalog_swarm_mark_handled,
     panel_read: m.site_marketplace_catalog_swarm_panel_read,
     pause: m.site_marketplace_catalog_swarm_pause,
     plan: m.site_marketplace_catalog_swarm_plan,
     post: m.site_marketplace_catalog_swarm_post,
     read: m.site_marketplace_catalog_swarm_read,
+    restart: m.site_marketplace_catalog_swarm_restart,
     resume: m.site_marketplace_catalog_swarm_resume,
     retire: m.site_marketplace_catalog_swarm_retire,
     set_runtime: m.site_marketplace_catalog_swarm_set_runtime,

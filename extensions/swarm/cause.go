@@ -7,6 +7,9 @@ import (
 	"fmt"
 	"strings"
 	"time"
+
+	sdk "github.com/compozy/compozy/sdk/go"
+	"github.com/compozy/compozy/sdk/go/contracts"
 )
 
 const (
@@ -127,18 +130,109 @@ func (r *statusResult) applyStopCauses() {
 	}
 }
 
-// recordStopCaller keeps who stopped the members. The host reports each of these stops as the extension.
-func recordStopCaller(ctx context.Context, db *swarmStore, a actor, names ...string) error {
-	if len(names) == 0 {
+// Persist the request before contacting the host. Only a later host stop can confirm it.
+// A missing catalog or a journal failure must not prevent an emergency stop.
+func requestAttributedStop(
+	ctx context.Context, c call, a actor, m lifecycleMember, row contracts.AnnotatedSessionSummary, r stopMemberResult,
+) (stopMemberResult, error) {
+	if c.db.readOnly || row.Archived || row.State == activityStopped {
+		return requestMemberStop(ctx, c, m, r)
+	}
+	before, after, journalErr := journalStop(ctx, c.db, a, m, row)
+	if journalErr != nil {
+		journalErr = fmt.Errorf("swarm %s: journal stop of %s: %w", a.swarmID, m.name, journalErr)
+	}
+	result, err := requestMemberStop(ctx, c, m, r)
+	// A transport interruption leaves the outcome unknown. Keep the request for reconciliation.
+	code, _ := hostError(err)
+	if journalErr == nil && before != after && !result.Stopped &&
+		(err == nil || code != "" || errors.Is(err, sdk.ErrCanceledBeforeDispatch)) {
+		cleanup, cancel := context.WithTimeout(context.WithoutCancel(ctx), c.db.limits().stopTimeout)
+		defer cancel()
+		// Do not restore a request that reconciliation has already consumed.
+		_, restoreErr := c.db.ExecContext(
+			cleanup,
+			`UPDATE members SET pending_stop_role = NULLIF(?, ''), pending_stop_after = ?
+			WHERE swarm_id = ? AND name = ? AND session_id = ? AND pending_stop_after = ?
+			AND pending_stop_role IS NULLIF(?, '')`,
+			before.role,
+			before.seq,
+			a.swarmID,
+			m.name,
+			m.sessionID,
+			after.seq,
+			after.role,
+		)
+		if restoreErr != nil {
+			return result, errors.Join(
+				err,
+				fmt.Errorf("swarm %s: restore stop request for %s: %w", a.swarmID, m.name, restoreErr),
+			)
+		}
+	}
+	return result, errors.Join(journalErr, err)
+}
+
+// A sequence without a role means that the host can report a stop but cannot identify its caller.
+type stopIntent struct {
+	role string
+	seq  sql.NullInt64
+}
+
+func journalStop(
+	ctx context.Context, db *swarmStore, a actor, m lifecycleMember, row contracts.AnnotatedSessionSummary,
+) (before, after stopIntent, err error) {
+	err = db.write(ctx, func(tx *sql.Tx) error {
+		var seen int64
+		err := tx.QueryRowContext(ctx, `SELECT COALESCE(pending_stop_role, ''), pending_stop_after, last_stop_seq
+			FROM members WHERE swarm_id = ? AND name = ? AND session_id = ? AND state = 'live'`,
+			a.swarmID, m.name, m.sessionID).Scan(&before.role, &before.seq, &seen)
+		if errors.Is(err, sql.ErrNoRows) {
+			return nil
+		}
+		if err != nil {
+			return err
+		}
+		after.seq = sql.NullInt64{Int64: max(row.StopSeq, seen), Valid: true}
+		after.role = a.role
+		// Two requests can share one host stop. An idle release does not settle the first request.
+		unknown := row.ID == "" || row.StopSeq < seen
+		if before.seq.Valid && (unknown || row.StopSeq <= before.seq.Int64 || row.StoppedBy == callerDaemon) {
+			after = before
+			if before.role != a.role {
+				after.role = ""
+			}
+		} else if unknown || row.State == stateStopping {
+			// A retry cannot identify who started a stop already in progress.
+			after.role = ""
+		}
+		if before == after {
+			return nil
+		}
+		_, err = tx.ExecContext(ctx, `UPDATE members SET pending_stop_role = NULLIF(?, ''), pending_stop_after = ?
+			WHERE swarm_id = ? AND name = ? AND session_id = ?`, after.role, after.seq, a.swarmID, m.name, m.sessionID)
+		return err
+	})
+	return before, after, err
+}
+
+func refreshStoppedMembers(ctx context.Context, c call, id string, stopped ...lifecycleMember) error {
+	if len(stopped) == 0 {
 		return nil
 	}
-	return db.write(ctx, func(tx *sql.Tx) error {
-		for _, name := range names {
-			if _, err := tx.ExecContext(ctx, "UPDATE members SET stopped_by = ? WHERE swarm_id = ? AND name = ?",
-				a.role, a.swarmID, name); err != nil {
-				return fmt.Errorf("swarm %s: record who stopped %s: %w", a.swarmID, name, err)
-			}
+	catalog, err := annotatedSessions(ctx, c, id)
+	if err != nil {
+		return fmt.Errorf("swarm %s: read completed stops: %w", id, err)
+	}
+	var result error
+	for _, m := range stopped {
+		row, ok := catalog[m.sessionID]
+		if !ok || row.Archived || row.State != activityStopped || row.StopSeq <= m.stopSeq {
+			continue
 		}
-		return nil
-	})
+		if err := saveMemberSnapshot(ctx, c.db, id, m.name, row); err != nil {
+			result = errors.Join(result, fmt.Errorf("swarm %s: record stop of %s: %w", id, m.name, err))
+		}
+	}
+	return result
 }

@@ -36,6 +36,8 @@ import (
 	automationpkg "github.com/compozy/compozy/internal/automation"
 	"github.com/compozy/compozy/internal/cases"
 	compozyconfig "github.com/compozy/compozy/internal/config"
+	"github.com/compozy/compozy/internal/credential"
+	"github.com/compozy/compozy/internal/credential/onepassword"
 	"github.com/compozy/compozy/internal/listcursor"
 	"github.com/compozy/compozy/internal/resources"
 	"github.com/compozy/compozy/internal/session"
@@ -45,6 +47,7 @@ import (
 	"github.com/compozy/compozy/internal/testutil/acpmock"
 	e2etest "github.com/compozy/compozy/internal/testutil/e2e"
 	transcriptpkg "github.com/compozy/compozy/internal/transcript"
+	"github.com/compozy/compozy/internal/vault"
 	"github.com/compozy/compozy/internal/windowmanager"
 	workspacepkg "github.com/compozy/compozy/internal/workspace"
 	"github.com/compozy/compozy/internal/workspaceaccess"
@@ -806,6 +809,14 @@ func TestUDSTransportRuntimeMemoryDoctorMatchesHTTPAndCLI(t *testing.T) {
 			!transportPositiveNumber(httpItem.Evidence["heap_alloc_bytes"]) ||
 			!transportPositiveNumber(httpItem.Evidence["goroutines"]) {
 			t.Fatalf("runtime.memory evidence = %#v, want populated daemon snapshot", httpItem.Evidence)
+		}
+		for _, name := range []string{
+			"non_go_memory_bytes", "sqlite_cache_bytes", "tool_catalogs", "tool_catalog_bytes",
+			"session_rows", "session_rows_bytes", "history_cache_bytes", "hosted_sessions_http", "hosted_sessions_stdio",
+		} {
+			if value, ok := httpItem.Evidence[name].(float64); !ok || value < 0 {
+				t.Fatalf("runtime.memory %s = %v, want a nonnegative number", name, httpItem.Evidence[name])
+			}
 		}
 	})
 }
@@ -2139,6 +2150,22 @@ func assertTransportSessionProvenanceParity(
 		{name: "UDS", request: runtimeHarness.UDSJSON},
 		{name: "HTTP", request: runtimeHarness.HTTPJSON},
 	} {
+		for _, path := range []string{
+			"/api/sessions/rows?all_workspaces=true",
+			"/api/workspaces/" + url.PathEscape(parent.WorkspaceID) + "/sessions/rows?include_capabilities=false",
+		} {
+			var rows compozycontract.SessionRowsResponse
+			path += "&session_id=" + explicitChild.Session.ID + "&session_id=unknown&session_id=" + parent.ID +
+				"&session_id=" + explicitChild.Session.ID
+			if err := read.request(ctx, http.MethodGet, path, nil, &rows); err != nil {
+				t.Fatalf("%s read session rows: %v", read.name, err)
+			}
+			if len(rows.Sessions) != 2 || rows.Sessions[0].ID != explicitChild.Session.ID ||
+				rows.Sessions[1].ID != parent.ID || !slices.Equal(rows.Missing, []string{"unknown"}) ||
+				rows.Sessions[1].Children == nil || rows.Sessions[1].Children.Total != 2 {
+				t.Fatalf("%s unexpected session rows: %+v", read.name, rows)
+			}
+		}
 		for _, text := range []string{"ος", "i̇ ος"} {
 			var visibleMatches compozycontract.SessionCatalogResponse
 			path := rootQuery + "&skip_total=true&search_fields=title_agent&q=" + url.QueryEscape(text)
@@ -2979,6 +3006,11 @@ func TestUDSTransportSettingsReadParityMatchesHTTP(t *testing.T) {
 			name:   "providers collection",
 			path:   "/api/settings/providers",
 			decode: func() any { return &compozycontract.SettingsProvidersResponse{} },
+		},
+		{
+			name:   "project declarations",
+			path:   "/api/settings/project-declarations?workspace_id=" + url.QueryEscape(workspaceID),
+			decode: func() any { return &compozycontract.ProjectDeclarationsResponse{} },
 		},
 		{
 			name: "workspace mcp servers collection",
@@ -4436,6 +4468,71 @@ func assertTransportTraceBoundaries(
 	}
 }
 
+// Compare the JSON fields to distinguish an absent label field from an empty or null value.
+func assertTransportSessionRows(
+	t *testing.T, transport string, listBody, rowBody []byte, want []string,
+) {
+	t.Helper()
+	type response struct {
+		Sessions []map[string]any `json:"sessions"`
+		Missing  []string         `json:"missing"`
+	}
+	var list, rows response
+	if err := json.Unmarshal(listBody, &list); err != nil {
+		t.Fatalf("%s decode catalog: %v", transport, err)
+	}
+	if err := json.Unmarshal(rowBody, &rows); err != nil {
+		t.Fatalf("%s decode rows: %v", transport, err)
+	}
+	if !slices.Equal(rows.Missing, []string{"absent"}) || len(rows.Sessions) != len(want) {
+		t.Fatalf("%s row count = %d, missing = %v", transport, len(rows.Sessions), rows.Missing)
+	}
+	byID := make(map[string]map[string]any, len(list.Sessions))
+	for _, row := range list.Sessions {
+		id, ok := row["id"].(string)
+		if !ok || id == "" {
+			t.Fatalf("%s catalog row has no session ID", transport)
+		}
+		for _, field := range []string{"label_root_id", "label_revision", "session_labels", "label_sort_key", "label_last_activity_at"} {
+			delete(row, field)
+		}
+		byID[id] = row
+	}
+	for index, id := range want {
+		expected := byID[id]
+		if expected == nil || !reflect.DeepEqual(rows.Sessions[index], expected) {
+			t.Fatalf("%s row %s = %#v, want catalog fields %#v", transport, id, rows.Sessions[index], expected)
+		}
+	}
+}
+
+// Stop the test sessions before the two reads so supervision cannot change a field between requests.
+func seedTransportSessionRows(t *testing.T, h *e2etest.RuntimeHarness) []string {
+	t.Helper()
+	var ids []string
+	for _, name := range []string{"Parent", "Child"} {
+		input := compozycontract.CreateSessionRequest{
+			AgentName: transportUDSAutomationAgent, WorkspacePath: h.WorkspaceRoot, Name: name,
+		}
+		if len(ids) > 0 {
+			input.ParentSessionID = ids[0]
+		}
+		created, err := h.CreateSession(t.Context(), input)
+		if err != nil {
+			t.Fatal(err)
+		}
+		waitForTransportSessionActive(t, t.Context(), h, created)
+		ids = append(ids, created.ID)
+	}
+	slices.Reverse(ids)
+	for _, id := range ids {
+		if err := h.StopSession(t.Context(), id); err != nil {
+			t.Fatal(err)
+		}
+	}
+	return ids
+}
+
 func TestUDSTransportAppTokenLifecycleMatchesHTTP(t *testing.T) {
 	acpmock.RequireDriver(t)
 	t.Parallel()
@@ -4443,7 +4540,12 @@ func TestUDSTransportAppTokenLifecycleMatchesHTTP(t *testing.T) {
 		"Should manage one durable credential through both transports and enforce browser boundaries [IT-001 IT-002 IT-009]",
 		func(t *testing.T) {
 			t.Parallel()
-			harness := e2etest.StartRuntimeHarness(t, &e2etest.RuntimeHarnessOptions{})
+			harness := e2etest.StartRuntimeHarness(t, &e2etest.RuntimeHarnessOptions{
+				MockAgents: []e2etest.MockAgentSpec{{
+					FixturePath:  transportMockFixturePath(t, "automation_task_fixture.json"),
+					FixtureAgent: "automation-runner", AgentName: transportUDSAutomationAgent,
+				}},
+			})
 			clients, err := harness.TransportClients()
 			if err != nil {
 				t.Fatalf("TransportClients() error = %v", err)
@@ -4547,6 +4649,63 @@ func TestUDSTransportAppTokenLifecycleMatchesHTTP(t *testing.T) {
 			if !bytes.Equal(localBody, ownOriginBody) || !bytes.Equal(localBody, browserBody) {
 				t.Fatalf("session reads differ across local, own-origin and app-token requests")
 			}
+			rowsPath := "/api/sessions/rows?workspace_id=" + url.QueryEscape(harness.WorkspaceID)
+			for _, uds := range []bool{false, true} {
+				decodeError(
+					request(uds, http.MethodGet, rowsPath, "", nil, http.StatusBadRequest),
+					"session_ids_required",
+				)
+				decodeError(request(uds, http.MethodGet, rowsPath+strings.Repeat("&session_id=s", 101),
+					"", nil, http.StatusBadRequest), "session_ids_limit")
+			}
+			var rows compozycontract.SessionRowsResponse
+			body := request(false, http.MethodGet, rowsPath+"&session_id=absent", "", browserHeaders, http.StatusOK)
+			if err := json.Unmarshal(body, &rows); err != nil || rows.Sessions == nil || len(rows.Sessions) != 0 ||
+				!slices.Equal(rows.Missing, []string{"absent"}) {
+				t.Fatalf("app token session rows = %s, error = %v", body, err)
+			}
+			ids := seedTransportSessionRows(t, harness)
+			selection := "&session_id=" + url.QueryEscape(ids[0]) + "&session_id=absent&session_id=" +
+				url.QueryEscape(ids[1]) + "&session_id=" + url.QueryEscape(ids[0])
+			for _, reader := range []struct {
+				name    string
+				uds     bool
+				headers map[string]string
+			}{
+				{"HTTP", false, nil}, {"UDS", true, nil}, {"restricted app token", false, browserHeaders},
+			} {
+				for _, endpoint := range []struct {
+					rows  string
+					flags string
+				}{
+					{rowsPath, ""},
+					{"/api/workspaces/" + url.PathEscape(harness.WorkspaceID) + "/sessions/rows?include_capabilities=false", "&include_capabilities=false"},
+				} {
+					counted := request(
+						reader.uds,
+						http.MethodGet,
+						listPath+"&include_labels=true"+endpoint.flags,
+						"",
+						reader.headers,
+						http.StatusOK,
+					)
+					selected := request(
+						reader.uds,
+						http.MethodGet,
+						endpoint.rows+selection,
+						"",
+						reader.headers,
+						http.StatusOK,
+					)
+					assertTransportSessionRows(t, reader.name, counted, selected, ids)
+				}
+			}
+			blocked := maps.Clone(browserHeaders)
+			blocked["Origin"] = "https://other.example.com"
+			decodeError(
+				request(false, http.MethodGet, rowsPath+selection, "", blocked, http.StatusForbidden),
+				"app_origin_not_allowed",
+			)
 			// Existing local privileges remain unchanged, including mutations and vault reads.
 			resolveBody, err := json.Marshal(compozycontract.ResolveWorkspaceRequest{Path: harness.WorkspaceRoot})
 			if err != nil {
@@ -5586,5 +5745,254 @@ func assertLabelTransportOwner(t *testing.T, h *e2etest.RuntimeHarness, child, r
 				t.Fatalf("descendant %s %s status %d %s", method, path, resp.StatusCode, raw)
 			}
 		}
+	}
+}
+
+type parityCredentialSource struct {
+	credential.Source
+	empty  bool
+	failed *atomic.Bool
+}
+
+func (s parityCredentialSource) Pin() (credential.Source, func(), error) { return s, func() {}, nil }
+func (s parityCredentialSource) Close()                                  {}
+func (s parityCredentialSource) Check(context.Context) (credential.SourceInfo, error) {
+	if s.failed.Load() {
+		return credential.SourceInfo{}, credential.ErrSourceRateLimited
+	}
+	if s.empty {
+		return credential.SourceInfo{}, nil
+	}
+	return credential.SourceInfo{
+		Vaults:          []credential.Vault{{ID: "v", Name: "Agents", Items: 1}},
+		WritePermission: true,
+	}, nil
+}
+func (parityCredentialSource) Items(context.Context) ([]credential.Item, error) {
+	return []credential.Item{{VaultID: "v", Vault: "Agents", ItemID: "i", Item: "Demo", Ref: "op://v/i"}}, nil
+}
+func (parityCredentialSource) Fields(_ context.Context, ref credential.Ref) ([]credential.Field, error) {
+	if ref != "op://v/i" {
+		return nil, credential.ErrRefInvalid
+	}
+	return []credential.Field{
+		{
+			ID: credential.FieldID{
+				VaultID:   "v",
+				ItemID:    "i",
+				SectionID: "s",
+				FieldID:   "f",
+			},
+			Label: "Code",
+			Kind:  "one_time_code",
+		},
+	}, nil
+}
+
+type sourceTransport struct {
+	db     *globaldb.GlobalDB
+	client *http.Client
+	base   string
+}
+
+func (s sourceTransport) call(t *testing.T, method, path, body string, status int) []byte {
+	t.Helper()
+	response := mustUnixRequest(t, s.client, method, s.base+path, []byte(body), nil)
+	data := readAndCloseHTTPBody(t, response)
+	if response.StatusCode != status || bytes.Contains(data, []byte("private-canary")) {
+		t.Fatalf("%s %s returned status %d or disclosed a private value", method, path, response.StatusCode)
+	}
+	return data
+}
+
+func sourceTransports(t *testing.T, failed *atomic.Bool) []sourceTransport {
+	t.Helper()
+	paths := newTestHomePaths(t)
+	db, err := globaldb.OpenGlobalDB(t.Context(), paths.DatabaseFile, globaldb.WithDaemonUpgradeAuthority(paths))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		if err := db.Close(context.Background()); err != nil {
+			t.Error(err)
+		}
+	})
+	secrets, err := vault.NewService(
+		db,
+		compozyconfig.NewVaultKeyProvider(filepath.Dir(paths.DatabaseFile), os.LookupEnv),
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	sources := onepassword.NewManager(
+		db,
+		secrets,
+		func(_ context.Context, value credential.Secret) (onepassword.Client, error) {
+			if value.Reveal() == "private-canary-rejected" {
+				return nil, credential.ErrSourceRejected
+			}
+			return parityCredentialSource{empty: value.Reveal() == "private-canary-empty", failed: failed}, nil
+		},
+	)
+	t.Cleanup(sources.Close)
+	engine := credential.New(credential.Options{Store: db, Acquire: sources.Acquire})
+	cfg := testConfigForTest(paths)
+	cfg.HTTP.Host = "127.0.0.1"
+	sessions := &stubSessionManager{}
+	router := gin.New()
+	_, err = httpapi.New(httpapi.WithEngine(router), httpapi.WithHomePaths(paths), httpapi.WithConfig(&cfg),
+		httpapi.WithHost(cfg.HTTP.Host), httpapi.WithSessionManager(sessions), httpapi.WithObserver(stubObserver{}),
+		httpapi.WithWorkspaceResolver(stubWorkspaceService{}), httpapi.WithVaultService(secrets),
+		httpapi.WithCredentials(engine), httpapi.WithCredentialSources(sources))
+	if err != nil {
+		t.Fatal(err)
+	}
+	server := httptest.NewServer(router)
+	t.Cleanup(server.Close)
+	socket := shortSocketPath(t)
+	uds, err := New(WithSocketPath(socket), WithHomePaths(paths), WithConfig(&cfg), WithSessionManager(sessions),
+		WithObserver(stubObserver{}), WithWorkspaceResolver(stubWorkspaceService{}), WithVaultService(secrets),
+		WithCredentials(engine), WithCredentialSources(sources))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := uds.Start(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		if err := uds.Shutdown(context.Background()); err != nil {
+			t.Error(err)
+		}
+	})
+	return []sourceTransport{{db, server.Client(), server.URL}, {db, newUnixClient(t, socket), "http://unix"}}
+}
+
+func TestUDSCredentialSourceMatchesHTTP(t *testing.T) {
+	t.Parallel()
+	t.Run(
+		"Should change the same protected source and expose only metadata on both transports (IT-006)",
+		func(t *testing.T) {
+			t.Parallel()
+			var failed atomic.Bool
+			transports := sourceTransports(t, &failed)
+			const path = "/api/credentials/source"
+			const body = `{"token":"private-canary-valid"}`
+			for i, s := range transports {
+				peer := transports[1-i]
+				var before compozycontract.CredentialSourceResponse
+				if err := json.Unmarshal(
+					s.call(t, "GET", path, "", 200),
+					&before,
+				); err != nil ||
+					before.Source != nil ||
+					i == 0 && before.Admission != "never" {
+					t.Fatal("incorrect disconnected state")
+				}
+				var saved compozycontract.PutCredentialSourceResponse
+				if err := json.Unmarshal(
+					s.call(t, "PUT", path, body, 200),
+					&saved,
+				); err != nil ||
+					saved.Source.Revision == "" ||
+					!slices.Contains(saved.Warnings, "write_permission") {
+					t.Fatal("missing revision or warning")
+				}
+				if saved.Source.LastReadAt == nil || !saved.Source.LastReadAt.Equal(saved.Source.CheckedAt) {
+					t.Fatal("connection did not return its successful read time")
+				}
+				for _, tc := range []struct{ suffix, code string }{
+					{"rejected", "credential_source_rejected"}, {"empty", "credential_source_no_vault"},
+				} {
+					data := peer.call(t, "PUT", path, `{"token":"private-canary-`+tc.suffix+`"}`, 409)
+					if !bytes.Contains(data, []byte(tc.code)) {
+						t.Error("incorrect refusal")
+					}
+				}
+				status := peer.call(t, "GET", path, "", 200)
+				if !bytes.Contains(status, []byte(saved.Source.Revision)) {
+					t.Fatal("failed replacement changed revision")
+				}
+				s.call(t, "PUT", path, body, 200) // Ignore the answer and reconcile with the other transport.
+				status = peer.call(t, "GET", path, "", 200)
+				if bytes.Contains(status, []byte(saved.Source.Revision)) || !bytes.Contains(status, []byte("csr_")) {
+					t.Fatal("lost answer did not expose a new revision")
+				}
+				assertSourceCatalog(t, s, &failed)
+				peer.call(t, "DELETE", path, "", 204)
+				s.call(t, "GET", "/api/credentials/items", "", 409)
+			}
+		},
+	)
+}
+
+func assertSourceCatalog(t *testing.T, s sourceTransport, failed *atomic.Bool) {
+	t.Helper()
+	const path = "/api/credentials/source"
+	lastRead := time.Unix(123, 0).UTC()
+	if _, err := s.db.DB().ExecContext(t.Context(),
+		"UPDATE credential_sources SET checked_at = ?, last_read_at = ?", lastRead.Unix(), lastRead.Unix(),
+	); err != nil {
+		t.Fatal(err)
+	}
+	failed.Store(true)
+	s.call(t, "POST", path+"/check", "{}", 429)
+	var status compozycontract.CredentialSourceResponse
+	if err := json.Unmarshal(s.call(t, "GET", path, "", 200), &status); err != nil || status.Source == nil {
+		t.Fatal("missing source after a failed check", err)
+	}
+	source := status.Source
+	if !source.CheckedAt.After(lastRead) || source.LastReadAt == nil || !source.LastReadAt.Equal(lastRead) {
+		t.Fatal("a failed check must advance only the attempt time")
+	}
+	for _, url := range []string{path, "/api/doctor?only=runtime.credentials"} {
+		data := s.call(t, "GET", url, "", 200)
+		if !bytes.Contains(data, []byte("credential_source_rate_limited")) {
+			t.Error("missing last error", url)
+		}
+	}
+	failed.Store(false)
+	assertSourceCheckRecovery(t, s, path)
+	for _, tc := range []struct{ url, want string }{
+		{"/api/credentials/items", "op://v/i"},
+		{"/api/credentials/items/fields?ref=op://v/i", "op://v/i/s/f"},
+		{"/api/doctor?only=runtime.credentials", "runtime.credentials.approvers"},
+	} {
+		data := s.call(t, "GET", tc.url, "", 200)
+		if !bytes.Contains(data, []byte(tc.want)) || bytes.Contains(data, []byte("credential_source_rate_limited")) {
+			t.Error("incorrect source metadata", tc.url)
+		}
+	}
+	if bytes.Contains(s.call(t, "GET", "/api/vault/secrets", "", 200), []byte("vault:credentials/")) {
+		t.Fatal("private record listed")
+	}
+	for _, ns := range []string{"unknown", "credentials"} {
+		s.call(t, "GET", "/api/vault/secrets?namespace="+ns, "", 400)
+	}
+}
+
+func assertSourceCheckRecovery(t *testing.T, s sourceTransport, path string) {
+	t.Helper()
+	if _, err := s.db.DB().ExecContext(t.Context(), "UPDATE credential_sources SET last_read_at = NULL"); err != nil {
+		t.Fatal(err)
+	}
+	var unknown struct {
+		Source map[string]json.RawMessage `json:"source"`
+	}
+	if err := json.Unmarshal(s.call(t, "GET", path, "", 200), &unknown); err != nil ||
+		string(unknown.Source["last_read_at"]) != "null" {
+		t.Fatal("an unknown read time must be null", err)
+	}
+	var checked compozycontract.CheckCredentialSourceResponse
+	if err := json.Unmarshal(s.call(t, "POST", path+"/check", "", 200), &checked); err != nil {
+		t.Fatal(err)
+	}
+	if checked.Source.LastReadAt == nil || !checked.Source.LastReadAt.Equal(checked.Source.CheckedAt) {
+		t.Fatal("successful check did not update the read time")
+	}
+	var refreshed compozycontract.CredentialSourceResponse
+	if err := json.Unmarshal(s.call(t, "GET", path, "", 200), &refreshed); err != nil ||
+		refreshed.Source == nil || refreshed.Source.LastReadAt == nil ||
+		!refreshed.Source.LastReadAt.Equal(checked.Source.CheckedAt) || refreshed.Source.LastErrorCode != "" {
+		t.Fatal("successful check did not persist the read time and clear the error", err)
 	}
 }

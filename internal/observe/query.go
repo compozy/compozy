@@ -73,6 +73,11 @@ func (o *Observer) QueryHookCatalog(
 		return nil, nil
 	}
 
+	if catalog, ok := source.(interface {
+		CatalogForWorkspace(context.Context, hookspkg.CatalogFilter) ([]hookspkg.CatalogEntry, error)
+	}); ok {
+		return catalog.CatalogForWorkspace(ctx, filter)
+	}
 	return source.Catalog(filter)
 }
 

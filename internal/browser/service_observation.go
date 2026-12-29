@@ -76,7 +76,8 @@ func (m *Manager) SubscribeBrowser(ctx context.Context, s monitor.Spec) (<-chan 
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	t := m.tabs[s.BrowserTabID]
-	if t == nil || !t.ready || m.stoppingLocked(t) || !t.same(a) || m.removing[a.WorkspaceID] != "" || m.closed {
+	if t == nil || !t.ready || m.stoppingLocked(t) || !t.same(a) || m.removing[a.WorkspaceID] != "" ||
+		m.closed || t.windowCloseCommitted() {
 		return nil, nil, missingTab()
 	}
 	return t.subscribeBrowser(ctx, s)
@@ -362,22 +363,30 @@ func (r UnrecordedResult) MarshalJSON() ([]byte, error) {
 	return json.Marshal(fields)
 }
 
+func (m *Manager) journalTab(a Actor, id string) *liveTab {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	t := m.tabs[id]
+	if t == nil || !t.ready || !t.same(a) {
+		return nil
+	}
+	return t
+}
+
 func (m *Manager) executeRecorded(ctx context.Context, a Actor, op, id string, raw []byte) (any, error) {
 	if op == opClose {
 		return m.executeClose(ctx, a, id, raw)
 	}
-	m.mu.Lock()
-	t := m.tabs[id]
-	if t != nil && (!t.ready || !t.same(a)) {
-		t = nil
-	}
-	m.mu.Unlock()
+	t := m.journalTab(a, id)
 	entry := journalOperation(op, raw)
 	if entry.Detail != nil && t != nil && !t.profile.Ephemeral && m.cfg.Journal != nil {
 		ctx = context.WithValue(ctx, journalTargetKey{}, &entry)
 	}
 	started := time.Now()
 	out, err := m.dispatchRecorded(ctx, a, op, id, raw, t)
+	if errors.Is(err, errCloseUnrecorded) {
+		return unrecordedResult(out), nil
+	}
 	entry.DurationMS = time.Since(started).Milliseconds()
 	if reused, ok := out.(reusedTab); ok {
 		return reused.TabSnapshot, err
@@ -414,7 +423,7 @@ func (m *Manager) executeRecorded(ctx context.Context, a Actor, op, id string, r
 func (m *Manager) executeClose(ctx context.Context, a Actor, id string, raw []byte) (any, error) {
 	out, err := m.execute(ctx, a, opClose, id, raw)
 	if errors.Is(err, errCloseUnrecorded) {
-		return unrecordedResult(CloseResult{TabID: id, Closed: true}), nil
+		return unrecordedResult(out), nil
 	}
 	return out, err
 }

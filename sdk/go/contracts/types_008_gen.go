@@ -128,6 +128,25 @@ type CountedCursorPagePayload struct {
 	Limit      int    `json:"limit"`
 }
 
+type CredentialField struct {
+	Item  string `json:"item"`
+	Field string `json:"field"`
+}
+
+type CredentialObservationPatch struct{}
+
+// Profile and workspace select the declarations. They are not part of the hook input.
+type CredentialPayload struct {
+	Event     HookEvent         `json:"event"`
+	SessionID string            `json:"session_id"`
+	RequestID string            `json:"request_id,omitempty"`
+	GrantID   string            `json:"grant_id,omitempty"`
+	UseID     string            `json:"use_id,omitempty"`
+	Fields    []CredentialField `json:"fields"`
+	Scope     string            `json:"scope,omitempty"`
+	Result    string            `json:"result"`
+}
+
 // DescribeHookEvent binds one supported hook event to every profile or one named profile.
 type DescribeHookEvent struct {
 	Event   HookEvent `json:"event"`
@@ -232,34 +251,4 @@ type DetailBody struct {
 	Markdown  string      `json:"markdown,omitempty"`
 	Metadata  []MetaField `json:"metadata,omitempty"`
 	Actions   []RowAction `json:"actions,omitempty"`
-}
-
-// DiagnosticItem is the canonical actionable-diagnostic wire shape.
-type DiagnosticItem struct {
-	ID               string         `json:"id"`
-	Code             string         `json:"code"`
-	Severity         string         `json:"severity"`
-	Category         string         `json:"category"`
-	Title            string         `json:"title"`
-	Message          string         `json:"message"`
-	SuggestedCommand string         `json:"suggested_command,omitempty"`
-	DocURL           string         `json:"doc_url,omitempty"`
-	DataFreshness    string         `json:"data_freshness"`
-	Evidence         map[string]any `json:"evidence,omitempty"`
-}
-
-type Dialog struct {
-	DialogID      string `json:"dialog_id,omitempty"`
-	DocumentGen   uint64 `json:"document_gen,omitempty"`
-	Type          string `json:"type"`
-	Message       string `json:"message"`
-	DefaultPrompt string `json:"default_prompt"`
-}
-
-// DialogResponse excludes operator credentials from the Host API.
-type DialogResponse struct {
-	DialogID    string `json:"dialog_id,omitempty"`
-	DocumentGen uint64 `json:"document_gen,omitempty"`
-	Accept      bool   `json:"accept"`
-	PromptText  string `json:"prompt_text,omitempty"`
 }

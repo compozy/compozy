@@ -72,6 +72,7 @@ export {
   type ComputerDetailsPanelProps,
   type ComputerDetailsTabId,
 } from "./components/computer-details-panel";
+export { ComputerIcon, type ComputerIconProps } from "./components/computer-icon";
 export { ComputerLoadMeter, type ComputerLoadMeterProps } from "./components/computer-load-meter";
 export {
   ComputerMark,
@@ -191,8 +192,14 @@ export {
   type ComputerReadInput,
 } from "./lib/computer-read";
 export {
+  COMPUTER_DEVICES,
+  normalizeComputerDevice,
+  type ComputerDevice,
+} from "./lib/computer-device";
+export { modelLine } from "./lib/model-line";
+export {
+  computerIconKind,
   extractLocalPendingApprovals,
-  iconKindForPlatform,
   isComputersCloudUnreachableError,
   normalizeComputerPlatform,
   normalizeComputerStatus,
@@ -270,4 +277,5 @@ export type {
   RemoveComputerResponse,
 } from "./types";
 
+export { useMigrationNotice } from "./hooks/use-migration-notice";
 export { GatewayUpgradeNotice } from "./components/gateway-upgrade-notice";

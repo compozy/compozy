@@ -139,6 +139,31 @@ func TestProductionMigrationStreams(t *testing.T) {
 		}
 	})
 
+	t.Run("Should preserve local journal rows without a computer on workspace upgrade", func(t *testing.T) {
+		t.Parallel()
+		ctx := migrationTestContext(t)
+		db := openStreamTestDB(t, "workspace-v12-upgrade.db")
+		stream := workspacedb.MigrationStream()
+		if err := store.Apply(ctx, db, migrationPrefixStream(t, stream, 11)); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := db.ExecContext(ctx, `INSERT INTO terminal_commands
+ (id,profile_id,actor_kind,actor_id,command,cwd,started_at,exit_cause,detected_by,approval,output_bytes,truncated)
+ VALUES ('cmd','profile','agent','local','pwd','/tmp',10,'exited','exact','allowlisted',4,0)`); err != nil {
+			t.Fatal(err)
+		}
+		if err := store.Apply(ctx, db, stream); err != nil {
+			t.Fatal(err)
+		}
+		var actor, computerID, computerName string
+		if err := db.QueryRowContext(ctx, `SELECT actor_id,actor_computer_id,actor_computer_name FROM terminal_commands WHERE id='cmd'`).
+			Scan(&actor, &computerID, &computerName); err != nil {
+			t.Fatal(err)
+		}
+		if actor != "local" || computerID != "" || computerName != "" {
+			t.Fatalf("upgraded actor = %q, %q, %q", actor, computerID, computerName)
+		}
+	})
 	t.Run("Should roll back and retry workspace v4 while preserving terminal relations", func(t *testing.T) {
 		t.Parallel()
 

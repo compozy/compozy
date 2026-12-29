@@ -106,7 +106,6 @@ var Matrix = []Rule{
 	{Pattern: "mcp.tool_call_timeout", Lifecycle: RestartRequired, DiffClass: DiffClassRestartRequired},
 	{Pattern: "mcp-servers.*", Lifecycle: Live, DiffClass: DiffClassLive},
 	{Pattern: "mcp_servers", Lifecycle: Live, DiffClass: DiffClassLive},
-	{Pattern: "project_approvals", Lifecycle: RestartRequired, DiffClass: DiffClassRestartRequired},
 	{Pattern: "hooks.*", Lifecycle: RestartRequired, DiffClass: DiffClassRestartRequired},
 	{Pattern: "extensions.*", Lifecycle: RestartRequired, DiffClass: DiffClassRestartRequired},
 	// A session start reads its project config from the file, so a new session uses these keys at once.
@@ -138,6 +137,7 @@ var Matrix = []Rule{
 	{Pattern: "session.derive.*", Lifecycle: SessionRebind, DiffClass: DiffClassSessionRebind},
 	{Pattern: "session.*", Lifecycle: RestartRequired, DiffClass: DiffClassRestartRequired},
 	{Pattern: "permissions.*", Lifecycle: SessionRebind, DiffClass: DiffClassSessionRebind},
+	{Pattern: "tools.hosted_mcp.schema_max_bytes", Lifecycle: Live, DiffClass: DiffClassLive},
 	{Pattern: "tools.*", Lifecycle: RestartRequired, DiffClass: DiffClassRestartRequired},
 	{Pattern: "http.*", Lifecycle: RestartRequired, DiffClass: DiffClassRestartRequired},
 	{Pattern: "daemon.keep_awake", Lifecycle: RestartRequired, DiffClass: DiffClassRestartRequired},
@@ -176,6 +176,8 @@ var Matrix = []Rule{
 	// Launch settings apply to the next Chromium process without a daemon restart.
 	{Pattern: "browser.*", Lifecycle: Live, DiffClass: DiffClassLive},
 	{Pattern: "terminal.*", Lifecycle: Live, DiffClass: DiffClassLive},
+	// Each request and approval reads the active limits.
+	{Pattern: "credentials.*", Lifecycle: Live, DiffClass: DiffClassLive},
 	// The CLI resolves the client budget per invocation, so a change applies live.
 	{Pattern: "client.*", Lifecycle: Live, DiffClass: DiffClassLive},
 	{Pattern: "skills.*", Lifecycle: RestartRequired, DiffClass: DiffClassRestartRequired},

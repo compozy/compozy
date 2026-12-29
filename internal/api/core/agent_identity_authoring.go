@@ -17,11 +17,8 @@ func applyDuplicateAgentIdentity(
 	if overrides.Description != nil {
 		draft.Description = *overrides.Description
 	}
-	if overrides.Kind != "" {
-		draft.Kind = overrides.Kind
-	}
 	if overrides.Appearance != nil {
-		if err := compozyconfig.ValidateAgentAppearance(overrides.Appearance); err != nil {
+		if err := compozyconfig.ValidateAgentAppearanceForKind(overrides.Appearance, draft.Kind); err != nil {
 			return errors.Join(compozyconfig.ErrInvalidAgentDefinition, err)
 		}
 		draft.Appearance = compozyconfig.CloneAgentAppearance(overrides.Appearance)
@@ -39,11 +36,6 @@ func duplicateAgentDraft(
 		return compozyconfig.AgentDefinitionDraft{}, err
 	}
 	draft.Name = compozyconfig.NormalizeAgentName(req.Name)
-	// A copy is a new write, so an unsupported saved appearance cannot ride along the way it
-	// does on unchanged edits. Drop it and let the copy draw the default face for its own name.
-	if compozyconfig.ValidateAgentAppearance(draft.Appearance) != nil {
-		draft.Appearance = nil
-	}
 	label := []rune(source.Label())
 	draft.DisplayName = string(label[:min(len(label), 75)]) + " copy"
 	if req.Kind != "" {
@@ -55,6 +47,11 @@ func duplicateAgentDraft(
 		}
 		draft.Kind = req.Kind
 	}
+	// A copy can change kind. Inherit only parts that the target can save.
+	if req.Overrides != nil && req.Overrides.Kind != "" {
+		draft.Kind = req.Overrides.Kind
+	}
+	draft.Appearance = compozyconfig.DuplicateAgentAppearance(draft.Name, draft.Kind, draft.Appearance)
 	if req.Overrides == nil {
 		return draft, nil
 	}

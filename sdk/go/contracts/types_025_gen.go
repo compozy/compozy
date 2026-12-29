@@ -4,6 +4,87 @@ package contracts
 
 import "time"
 
+// SessionReadParams identifies one session within the extension's workspace.
+type SessionReadParams struct {
+	WorkspaceID string `json:"workspace_id,omitempty"`
+	SessionID   string `json:"session_id"`
+}
+
+// SessionReadResult is a bounded projection of one session's retained conversation.
+type SessionReadResult struct {
+	SessionID    string               `json:"session_id"`
+	Title        string               `json:"title"`
+	StartedAt    time.Time            `json:"started_at"`
+	UpdatedAt    time.Time            `json:"updated_at"`
+	MessageCount int                  `json:"message_count"`
+	Messages     []SessionReadMessage `json:"messages"`
+	HasOlder     bool                 `json:"has_older"`
+}
+
+// SessionRuntimeClearParams clears the durable runtime selection.
+type SessionRuntimeClearParams struct {
+	WorkspaceID      string `json:"workspace_id"`
+	SessionID        string `json:"session_id"`
+	ExpectedRevision *int64 `json:"expected_revision"`
+}
+
+// SessionRuntimePayload reports the current ACP binding and its effective runtime.
+type SessionRuntimePayload struct {
+	Status            SessionRuntimeStatus           `json:"status"`
+	Transition        SessionRuntimeTransition       `json:"transition,omitempty"`
+	Failure           string                         `json:"failure,omitempty"`
+	Generation        int64                          `json:"generation,omitempty"`
+	Recovery          *SessionRuntimeRecoveryPayload `json:"recovery,omitempty"`
+	Selected          *PromptRuntimeSelectionPayload `json:"selected,omitempty"`
+	SelectionRevision int64                          `json:"selection_revision"`
+	Effective         *RuntimeSelectionPayload       `json:"effective,omitempty"`
+	Requested         *PromptRuntimeSelectionPayload `json:"requested,omitempty"`
+	LastKnown         *RuntimeSelectionPayload       `json:"last_known,omitempty"`
+	ACPSessionID      string                         `json:"acp_session_id,omitempty"`
+	ACPCaps           *ACPCapsPayload                `json:"acp_caps,omitempty"`
+}
+
+// SessionRuntimeRecoveryExhaustedPayload reports one automatic runtime recovery lifecycle event.
+type SessionRuntimeRecoveryExhaustedPayload struct {
+	Event           HookEvent `json:"event"`
+	Timestamp       time.Time `json:"timestamp"`
+	LineageKind     string    `json:"lineage_kind,omitempty"`
+	ParentSessionID string    `json:"parent_session_id,omitempty"`
+	ProfileID       string    `json:"profile_id,omitempty"`
+	SessionID       string    `json:"session_id,omitempty"`
+	SessionName     string    `json:"session_name,omitempty"`
+	SessionType     string    `json:"session_type,omitempty"`
+	AgentName       string    `json:"agent_name,omitempty"`
+	WorkspaceID     string    `json:"workspace_id,omitempty"`
+	Workspace       string    `json:"workspace,omitempty"`
+	WorktreeID      string    `json:"worktree_id,omitempty"`
+	ACPSessionID    string    `json:"acp_session_id,omitempty"`
+	State           string    `json:"state,omitempty"`
+	SoulSnapshotID  string    `json:"soul_snapshot_id,omitempty"`
+	SoulDigest      string    `json:"soul_digest,omitempty"`
+	CreatedAt       time.Time `json:"created_at"`
+	UpdatedAt       time.Time `json:"updated_at"`
+	TurnID          string    `json:"turn_id,omitempty"`
+	RunID           string    `json:"run_id"`
+	Attempt         int       `json:"attempt"`
+	MaxAttempts     int       `json:"max_attempts"`
+	Generation      int64     `json:"generation"`
+	FailureKind     string    `json:"failure_kind,omitempty"`
+	FailureDetail   string    `json:"failure_detail,omitempty"`
+}
+
+// SessionRuntimeRecoveryPayload reports bounded automatic recovery progress.
+type SessionRuntimeRecoveryPayload struct {
+	Reason        SessionRuntimeRecoveryReason `json:"reason,omitempty"`
+	Attempt       int                          `json:"attempt"`
+	MaxAttempts   int                          `json:"max_attempts"`
+	Generation    int64                        `json:"generation"`
+	StartedAt     time.Time                    `json:"started_at"`
+	LastAttemptAt time.Time                    `json:"last_attempt_at"`
+	NextAttemptAt *time.Time                   `json:"next_attempt_at,omitempty"`
+	LastError     string                       `json:"last_error,omitempty"`
+}
+
 // SessionRuntimeRecoveryReason names the failure an automatic recovery is waiting out.
 type SessionRuntimeRecoveryReason string
 
@@ -205,51 +286,4 @@ type SessionUsageRow struct {
 type SessionUsageTurns struct {
 	SessionID string   `json:"session_id"`
 	TurnIDs   []string `json:"turn_ids"`
-}
-
-// SessionUsageWindow selects completed usage receipts in [from, to).
-type SessionUsageWindow struct {
-	SessionID string `json:"session_id"`
-	From      string `json:"from"`
-	To        string `json:"to"`
-}
-
-type SessionsAnnotateParams struct {
-	RequireChildEligible bool                      `json:"require_child_eligible,omitempty"`
-	InvocationID         string                    `json:"invocation_id"`
-	WorkspaceID          string                    `json:"workspace_id,omitempty"`
-	SessionID            string                    `json:"session_id,omitempty"`
-	Annotation           *SessionAnnotationPayload `json:"annotation,omitempty"`
-	Clear                bool                      `json:"clear,omitempty"`
-	ExpectKey            *string                   `json:"expect_key"`
-}
-
-type SessionsAnnotateResult struct {
-	SessionID  string                    `json:"session_id"`
-	Annotation *SessionAnnotationPayload `json:"annotation"`
-}
-
-type SessionsAnnotatedListResult struct {
-	Sessions   []AnnotatedSessionSummary `json:"sessions"`
-	Complete   bool                      `json:"complete"`
-	NextCursor string                    `json:"next_cursor,omitempty"`
-}
-
-type SessionsChildCreateParams struct {
-	InvocationID  string                         `json:"invocation_id"`
-	Agent         string                         `json:"agent"`
-	Name          string                         `json:"name,omitempty"`
-	Runtime       *PromptRuntimeSelectionPayload `json:"runtime,omitempty"`
-	Worktree      *SessionChildWorktree          `json:"worktree,omitempty"`
-	Annotation    SessionAnnotationPayload       `json:"annotation"`
-	GrantOwnTools bool                           `json:"grant_own_tools,omitempty"`
-}
-
-type SessionsChildCreateResult struct {
-	SessionID           string                    `json:"session_id"`
-	Created             bool                      `json:"created"`
-	ParentSessionID     string                    `json:"parent_session_id"`
-	Worktree            *SessionChildWorktreeInfo `json:"worktree,omitempty"`
-	UncommittedInCaller int                       `json:"uncommitted_in_caller"`
-	Grant               string                    `json:"grant,omitempty"`
 }

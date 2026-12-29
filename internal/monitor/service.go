@@ -54,6 +54,7 @@ type Service struct {
 	pullRequests PullRequestSource
 	prReads      pullRequestReads
 	targets      SessionTargets
+	remote       remoteWatches
 
 	// quiesced closes before a shutdown stops sessions, and ends every session watch without an outcome.
 	quiesced    chan struct{}
@@ -133,6 +134,9 @@ func NewService(ctx context.Context, terminals TerminalWatcher, waker Waker, opt
 	for _, opt := range opts {
 		opt(service)
 	}
+	if service.remote.read != nil {
+		service.wg.Go(service.pollRemote)
+	}
 	service.logs = newLogQueue()
 	service.wg.Go(service.dispatchLogs)
 	if service.store != nil {
@@ -164,12 +168,12 @@ func (s *Service) Create(ctx context.Context, spec Spec) (Monitor, error) {
 		}
 	}
 	// Reuse a watch before resolving a terminal or subscribing to a browser again.
-	if normalized.Kind == KindTerminal || normalized.Kind == KindBrowser {
+	if normalized.ComputerID == "" && (normalized.Kind == KindTerminal || normalized.Kind == KindBrowser) {
 		if existing, ok := s.reuse(normalized); ok {
 			return existing, nil
 		}
 	}
-	watch, err := s.prepareWatch(ctx, normalized)
+	watch, err := s.prepareWatch(ctx, &normalized)
 	if err != nil {
 		return Monitor{}, err
 	}
@@ -192,18 +196,8 @@ func (s *Service) Create(ctx context.Context, spec Spec) (Monitor, error) {
 		}
 	}
 	now := s.now()
-	window := normalized.Timeout
-	if normalized.Kind == KindTimer {
-		window = normalized.Delay
-	}
 	item := &entry{
-		state: Monitor{
-			ID: id, SessionID: normalized.SessionID, Kind: normalized.Kind, Description: normalized.Description,
-			BrowserTabID: normalized.BrowserTabID, StatusMin: normalized.StatusMin,
-			TerminalID: normalized.TerminalID, Until: normalized.Until, Pattern: normalized.Pattern,
-			Branch: normalized.Branch, Status: StatusActive, CreatedAt: now, DeadlineAt: now.Add(window),
-			TargetSessionIDs: normalized.Targets, States: normalized.States, TargetScopes: normalized.TargetScopes,
-		},
+		state:       newMonitorState(&normalized, id, now),
 		pullRequest: newPullRequestWatch(normalized, target),
 		terminalKey: terminalKey(normalized),
 		sessionKey:  sessionKey(normalized),
@@ -229,7 +223,37 @@ func (s *Service) Create(ctx context.Context, spec Spec) (Monitor, error) {
 	return created, nil
 }
 
-func (s *Service) prepareWatch(ctx context.Context, spec Spec) (Watch, error) {
+func newMonitorState(spec *Spec, id string, now time.Time) Monitor {
+	window := spec.Timeout
+	if spec.Kind == KindTimer {
+		window = spec.Delay
+	}
+	return Monitor{
+		ComputerID:       spec.ComputerID,
+		ID:               id,
+		SessionID:        spec.SessionID,
+		Kind:             spec.Kind,
+		Description:      spec.Description,
+		BrowserTabID:     spec.BrowserTabID,
+		StatusMin:        spec.StatusMin,
+		TerminalID:       spec.TerminalID,
+		Until:            spec.Until,
+		Pattern:          spec.Pattern,
+		Branch:           spec.Branch,
+		Status:           StatusActive,
+		CreatedAt:        now,
+		DeadlineAt:       now.Add(window),
+		TargetSessionIDs: spec.Targets,
+		States:           spec.States,
+		TargetScopes:     spec.TargetScopes,
+	}
+}
+
+func (s *Service) prepareWatch(ctx context.Context, normalized *Spec) (Watch, error) {
+	if normalized.ComputerID != "" {
+		return s.prepareRemote(ctx, normalized)
+	}
+	spec := *normalized
 	switch spec.Kind {
 	case KindSession:
 		if s.targets == nil {
@@ -461,33 +485,6 @@ func (s *Service) pruneSessionLocked(sessionID string, now time.Time) {
 	if len(bucket) == 0 {
 		delete(s.sessions, sessionID)
 	}
-}
-
-func terminalKey(spec Spec) string {
-	if spec.Kind != KindTerminal {
-		return ""
-	}
-	return spec.WorkspaceID + "\x00" + spec.ProfileID + "\x00" + spec.TerminalID
-}
-
-func compareMonitors(a, b Monitor) int {
-	aActive, bActive := a.Status == StatusActive, b.Status == StatusActive
-	if aActive != bActive {
-		if aActive {
-			return -1
-		}
-		return 1
-	}
-	if c := b.CreatedAt.Compare(a.CreatedAt); c != 0 {
-		return c
-	}
-	if a.ID < b.ID {
-		return -1
-	}
-	if a.ID > b.ID {
-		return 1
-	}
-	return 0
 }
 
 func newID() (string, error) {

@@ -5,6 +5,7 @@ import { Folder, SquareTerminal, TriangleAlert } from "@compozy/ui/icons";
 import { CodeBlock, cn, MonoId } from "@compozy/ui";
 
 import type { TerminalPermissionDetail } from "../lib/terminal-permission";
+import { ApprovalParameters } from "./approval-parameters";
 
 export interface TerminalApprovalDetailProps {
   detail: TerminalPermissionDetail;
@@ -51,6 +52,7 @@ function TerminalOpenApprovalDetail({
             {detail.shell ? <span>{detail.cwd ? `· ${detail.shell}` : detail.shell}</span> : null}
           </span>
         ) : null}
+        <ApprovalParameters parameters={detail.parameters} />
       </div>
     </div>
   );
@@ -103,6 +105,7 @@ function TerminalExecApprovalDetail({
           ) : null}
         </span>
       ) : null}
+      <ApprovalParameters parameters={detail.parameters} />
       {detail.risk === "unclassifiable" ? (
         <p className="text-eyebrow text-faint" data-testid="terminal-approval-unclassifiable">
           {m.terminal_couldnt_be_classified_so_it_always_asks({}, { locale })}

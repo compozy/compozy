@@ -10,11 +10,11 @@ import { useDataSource } from "@/data/data-source-context";
 import { sessionRuntimeProjection } from "@/data/session-runtime";
 import type { SessionRef } from "@/data/sessions";
 
-import type { OpenSessionView } from "../open-session-view";
+import { composerAccess, type OpenSessionView } from "../open-session-view";
 import type { SessionStore } from "../session-store";
 import type { ComposerProps, ImageSource } from "./composer";
 import { MAX_IMAGES } from "./composer-notice";
-import { canSendDraft, ComposerStore } from "./composer-store";
+import { ComposerStore } from "./composer-store";
 import { createDraftStorage } from "./draft-storage";
 import { takeInterruptedPick, withPickMark } from "./interrupted-pick";
 import { pickFromLibrary, picksBeforeRestart, takePhoto } from "./pick-image";
@@ -22,6 +22,7 @@ import { discardImage, prepareImage } from "./prepare-image";
 import { isQueueFull, type QueueAction, type QueuedPrompt } from "./queued-prompts";
 import { sendModeChoices } from "./send-feedback";
 import { commandToken } from "./slash-commands";
+import { useWorktreeRepair, worktreeSendState } from "./use-worktree-repair";
 
 export interface SessionComposerInput {
   session: SessionRef;
@@ -61,11 +62,10 @@ export function useSessionComposer({
   );
   const draft = useSyncExternalStore(composer.subscribe, composer.getSnapshot);
   const { summary, queued, stopping, feedback, contextPercent } = view;
+  const worktree = useWorktreeRepair(sessions, session, store, view);
   const turnRunning = summary?.turn_running ?? false;
   const runtime = sessionRuntimeProjection(summary?.runtime);
-
-  // A stopped session has no stream, and that is not a lost connection.
-  const reachable = summary?.state === "stopped" || view.stream.connection === "live";
+  const { reachable, canOpenRuntime } = composerAccess(summary, view.stream.connection);
 
   useEffect(() => {
     store.outbox.takeRefused().forEach(composer.rejoin);
@@ -172,13 +172,13 @@ export function useSessionComposer({
   return {
     onQuote: composer.setQuote,
     props: {
+      computerName,
       text: draft.text,
       quote: draft.quote,
       images: draft.images,
       notice: draft.notice,
-      feedback,
+      ...worktreeSendState(draft, worktree, feedback),
       queued: reachable ? queued : queued.map(prompt => ({ ...prompt, actions: [] })),
-      canSend: canSendDraft(draft),
       turnRunning,
       stopping,
       workingSince: turnRunning ? (summary?.activity?.turn_started_at ?? null) : null,
@@ -197,7 +197,7 @@ export function useSessionComposer({
         store.clearFeedback();
       },
       onPickCommand: command => composer.setText(`${commandToken(command)} `),
-      onOpenRuntime: summary && reachable ? openRuntime : undefined,
+      onOpenRuntime: canOpenRuntime ? openRuntime : undefined,
       onQueueAction: queueAction,
       onCancelEdit: composer.endEdit,
       onRemoveQuote: () => composer.setQuote(null),

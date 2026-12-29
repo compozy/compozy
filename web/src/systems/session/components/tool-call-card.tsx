@@ -1,34 +1,29 @@
+import type { ToolEntryRevision, ToolFileDiffStat } from "@compozy/client-core";
+import { useCallback, useState, type ReactNode } from "react";
+import { useToolCallDetails } from "../hooks/use-tool-call-details";
 import {
-  deriveToolRowStatus,
-  fileDiffStatForTool,
-  hasToolInput,
-  toolResultIsEmpty,
-  type ToolFileDiffStat,
-} from "@compozy/client-core";
+  diffStatLabel,
+  formatToolPayload,
+  toolCallPresentation,
+} from "../lib/tool-call-presentation";
 import { type Locale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/transcript_cards";
 import { useLocale } from "@compozy/i18n/react";
-import { browserStepDisplay, browserStepHost, browserToolStep } from "../lib/browser-tool-step";
 import { SessionToolCallFrame } from "./session-browser-tool-step";
 import { SessionToolCallPreview } from "./session-tool-call-preview";
 import { SessionToolImages } from "./session-tool-images";
-import { CopyIconButton, ToolCallRow, type ToolCallStatus } from "@compozy/ui";
+import { Button, CopyIconButton, Spinner, ToolCallRow } from "@compozy/ui";
 
 import { deferComponent } from "@/lib/defer-component";
 
 import { useDisclosureChoice } from "../hooks/use-disclosure-choice";
-import { messagingPreview, messagingToolSummary } from "../lib/messaging-tool";
 import { isDeliberateTerminalTool, readSupervisedTerminalId } from "../lib/session-terminal-tools";
-import { resolveToolDisplay, type ToolDisplay } from "../lib/tool-display";
-import { getToolLabel, getToolSettledLabel, toolHeadingName } from "../lib/tool-labels";
 import { ToolCallInspector, type InspectorPermissions } from "./tool-call-inspector";
 import { TranscriptToolIcon } from "./tool-renderers/tool-icon";
-import { toolIdentity, toolArguments, mcpServerName } from "../lib/tool-identity";
-import { resolveRowStatus } from "../lib/tool-row-status";
+import { toolIdentity, mcpServerName } from "../lib/tool-identity";
 import { toolExitCode } from "../lib/tool-exit-code";
 import * as tools from "@compozy/i18n/messages/transcript_tools";
 import type { UIMessage } from "../types";
-import { isToolBodyField } from "../lib/tool-matched-field";
 
 const DeferredSessionTerminalToolRow = deferComponent(() =>
   import("./session-terminal-tool-row").then(module => module.SessionTerminalToolRow)
@@ -62,230 +57,6 @@ export interface SessionToolCallRowProps {
   turnFailed?: boolean;
   /** Keep the icon aligned with its rail branch. */
   onRail?: boolean;
-}
-
-/** These renderers provide their own frame and scrollable output. */
-const FRAMED_BODY_TOOLS = new Set(["Edit", "Write", "Bash"]);
-
-/** Tools with specialized expanded renderers own input+output — no card-level JSON. */
-const SPECIALIZED_TOOLS = new Set(["Bash", "Read", "Write", "Edit", "Grep", "Glob", "TodoWrite"]);
-
-/** Serializes original tool identity, title, input, and output for detail copying. */
-function formatToolPayload(message: UIMessage): string {
-  try {
-    return JSON.stringify(
-      {
-        tool: message.toolName,
-        ...(message.toolTitle ? { title: message.toolTitle } : {}),
-        input: message.toolInput ?? {},
-        output: message.toolResult ?? null,
-        error: message.toolError === true,
-      },
-      null,
-      2
-    );
-  } catch {
-    return String(message.toolName ?? "tool");
-  }
-}
-
-// The verb keeps its tense on failure — "Ran", never "Failed to run"; the ×
-// glyph and exit badge carry the failure. Only a family whose copy
-// names the attempt ("Tried to …", subagent tools) differs.
-function rowDisplay(message: UIMessage, status: ToolCallStatus, locale: Locale): ToolDisplay {
-  const live = status === "pending" || status === "running";
-  const display = resolveToolDisplay(
-    {
-      ...message,
-      toolName: message.toolName ?? "tool",
-      ...(message.toolTitle ? { toolTitle: message.toolTitle } : {}),
-      ...(message.toolInput ? { args: message.toolInput } : {}),
-    },
-    live ? "active" : "past",
-    locale
-  );
-  if (
-    message.toolPresentation?.source === "descriptor" ||
-    (status !== "failed" && status !== "absorbed")
-  )
-    return display;
-  const registryTool = toolIdentity(message);
-  const tried = getToolSettledLabel(registryTool, true, locale);
-  return tried === getToolLabel(registryTool, "past", locale)
-    ? display
-    : { ...display, verb: tried };
-}
-
-function failureText(message: UIMessage, locale: Locale): string {
-  const error = message.toolResult?.error;
-  if (typeof error === "string" && error.trim().length > 0) return error;
-  const stderr = message.toolResult?.stderr;
-  if (typeof stderr === "string" && stderr.trim().length > 0) return stderr;
-  return m.transcript_cards_tool_call_failed({}, { locale });
-}
-
-function diffStatLabel(additions: number, deletions: number, locale: Locale): string {
-  return `${additions} ${additions === 1 ? m.transcript_cards_addition({}, { locale }) : m.transcript_cards_additions({}, { locale })}, ${deletions} ${deletions === 1 ? m.transcript_cards_deletion({}, { locale }) : m.transcript_cards_deletions({}, { locale })}`;
-}
-
-function hasExtraReadInput(args: Record<string, unknown> | undefined): boolean {
-  if (!args) return false;
-  return Object.entries(args).some(
-    ([key, value]) =>
-      key !== "file_path" &&
-      key !== "filePath" &&
-      key !== "path" &&
-      key !== "Path" &&
-      key !== "AbsolutePath" &&
-      value !== undefined &&
-      value !== null &&
-      value !== ""
-  );
-}
-
-/** Derives compact row presentation while retaining the complete inspection payload. */
-function toolCallPresentation({
-  locale,
-  message,
-  turnSettled,
-  interrupted,
-  turnFailed,
-  revealOpen,
-  revealField,
-}: Required<
-  Pick<
-    SessionToolCallRowProps,
-    "message" | "turnSettled" | "interrupted" | "turnFailed" | "revealOpen"
-  >
-> &
-  Pick<SessionToolCallRowProps, "revealField"> & { locale: Locale }) {
-  const registryTool = toolIdentity(message);
-  const args = toolArguments(message.toolInput);
-  const messaging = messagingToolSummary(
-    { ...message, toolName: registryTool, toolInput: args },
-    locale
-  );
-  const derived = deriveToolRowStatus({
-    toolError: message.toolError || Boolean(messaging?.failure),
-    toolResult: message.toolResult,
-    resultReceived: message.role === "tool_result",
-    hasInput: hasToolInput(message.toolInput),
-    turnSettled,
-  });
-  const status = resolveRowStatus({
-    outcome: message.toolOutcome,
-    interrupted,
-    turnFailed,
-    derivedStatus: derived.status,
-    hasMessagingState: Boolean(messaging?.state),
-  });
-  const browserStep = browserToolStep(message);
-  const row = rowDisplay(message, status, locale);
-  const page =
-    browserStep && status !== "declined" && status !== "timed_out"
-      ? browserStepDisplay(
-          registryTool,
-          args,
-          browserStep.title || browserStep.url,
-          status === "pending" || status === "running" ? "active" : "past",
-          locale
-        )
-      : null;
-  const base: ToolDisplay = page ? { ...row, ...page } : row;
-  const failed = status === "failed" || status === "absorbed";
-  const display: ToolDisplay =
-    messaging &&
-    !failed &&
-    !message.toolTarget &&
-    message.toolPresentation?.source !== "descriptor" &&
-    status !== "declined" &&
-    status !== "timed_out"
-      ? {
-          ...base,
-          verb: messaging.verb ?? base.verb,
-          target: messagingPreview(messaging),
-          fullTarget: messaging.subject || messaging.state,
-          targetKind: "text",
-        }
-      : base;
-  const preview = display.target ?? (failed ? messaging?.subject : undefined);
-  const previewTitle = display.fullTarget ?? preview;
-  const previewVariant: "chip" | "text" = display.targetKind === "text" ? "text" : "chip";
-  const hasOutput = !toolResultIsEmpty(message.toolResult);
-  const isSpecialized = SPECIALIZED_TOOLS.has(registryTool);
-  const showArtifactResult = message.toolResult?.truncated === true;
-  const bodyVariant: "card" | "plain" =
-    FRAMED_BODY_TOOLS.has(registryTool) && !showArtifactResult ? "plain" : "card";
-  const showsCommandError =
-    registryTool === "Bash" &&
-    !showArtifactResult &&
-    !messaging &&
-    (message.toolResult?.error?.trim() || message.toolResult?.stderr?.trim());
-  const errorMessage =
-    failed && !showsCommandError ? (messaging?.failure ?? failureText(message, locale)) : undefined;
-  // The word that carries a state the glyph does not: "failed" beside the
-  // subtle × of an absorbed failure, "stopped" on the call the operator cut.
-  const stateWord =
-    status === "absorbed"
-      ? m.transcript_cards_failed_state({}, { locale })
-      : status === "stopped"
-        ? m.transcript_cards_stopped_state({}, { locale })
-        : null;
-  const diffStat =
-    status === "success" && message.toolInput
-      ? fileDiffStatForTool(registryTool, toolArguments(message.toolInput))
-      : null;
-  // A find jump names the field it matched: that payload renders in full beside
-  // the tool's own display, so the searched text is on screen (not only the
-  // specialized summary of it). Title/name matches open the original title below.
-  const matchedField = revealOpen && isToolBodyField(revealField) ? revealField : null;
-  const titleDetail =
-    revealField === "tool_name" ? message.toolName : (message.toolTitle ?? message.toolName);
-  const showTitleDetail = Boolean(
-    titleDetail &&
-    ((!messaging && titleDetail !== toolHeadingName(registryTool)) ||
-      (revealOpen && (revealField === "title" || revealField === "tool_name")))
-  );
-  const readOnlyPath =
-    registryTool === "Read" &&
-    status !== "running" &&
-    status !== "pending" &&
-    !hasOutput &&
-    !failed &&
-    !hasExtraReadInput(args) &&
-    message.toolResult?.rawOutput == null;
-  const showExpandedBody =
-    showTitleDetail ||
-    showArtifactResult ||
-    failed ||
-    message.toolResult?.rawOutput != null ||
-    hasOutput ||
-    matchedField !== null ||
-    (!readOnlyPath && ((isSpecialized && Boolean(message.toolTarget)) || hasToolInput(args)));
-
-  return {
-    display,
-    messaging,
-    bodyVariant,
-    preview,
-    previewTitle,
-    previewVariant,
-    // Built on demand: a closed row must not serialize its complete input and output.
-    readPayload: () => formatToolPayload(message),
-    status,
-    errorMessage,
-    stateWord,
-    diffStat,
-    matchedField,
-    showArtifactResult,
-    browserStep,
-    // The title says which page. The host says where it is.
-    previewPage: page !== null,
-    previewDetail: page && browserStep?.title ? browserStepHost(browserStep) : null,
-    showExpandedBody,
-    showTitleDetail,
-    titleDetail,
-  };
 }
 
 type ToolCallDiffStat = ToolFileDiffStat | null;
@@ -355,40 +126,125 @@ function ToolCallBadges({
  * and the exit badge;
  * successful Edit/Write rows carry their per-file `+a −d` stat.
  */
-export function SessionToolCallRow({
-  message,
-  permissions,
-  defaultExpanded = false,
-  partIndex,
-  revealOpen = false,
-  revealField,
-  onRevealRelease,
-  turnSettled = false,
-  interrupted = false,
-  turnFailed = false,
-  onRail = false,
-}: SessionToolCallRowProps) {
-  const locale = useLocale();
+export function SessionToolCallRow(props: SessionToolCallRowProps) {
   const [choice, setOwnExpanded] = useDisclosureChoice("row");
-  const ownExpanded = choice ?? defaultExpanded;
+  const expanded = Boolean(props.revealOpen || (choice ?? props.defaultExpanded));
+  const onExpandedChange = (next: boolean) => {
+    if (!next && props.revealOpen) props.onRevealRelease?.();
+    setOwnExpanded(next);
+  };
+  const view = { ...props, expanded, onExpandedChange };
+  const revision = props.message.toolRevision;
+  if (props.message.details && revision) {
+    return (
+      <ReferencedToolCallRow
+        {...view}
+        revision={revision}
+        waitForView={choice === null && !props.revealOpen && Boolean(props.defaultExpanded)}
+      />
+    );
+  }
+  return <ToolCallView {...view} />;
+}
 
+type ToolCallViewProps = SessionToolCallRowProps & {
+  expanded: boolean;
+  onExpandedChange: (next: boolean) => void;
+  pendingBody?: ReactNode;
+  readDetails?: () => Promise<UIMessage>;
+};
+
+function ReferencedToolCallRow({
+  revision,
+  waitForView,
+  ...props
+}: ToolCallViewProps & {
+  revision: ToolEntryRevision;
+  waitForView: boolean;
+}) {
+  const locale = useLocale();
+  const [visible, setVisible] = useState(false);
+  const observe = waitForView && !visible && typeof IntersectionObserver !== "undefined";
+  // Observe the actual body mount. A terminal row may render after its lazy import completes.
+  const observeBody = useCallback(
+    (node: HTMLDivElement | null) => {
+      if (!node || !observe) return;
+      const observer = new IntersectionObserver(entries => {
+        if (entries.some(entry => entry.isIntersecting)) setVisible(true);
+      });
+      observer.observe(node);
+      return () => observer.disconnect();
+    },
+    [observe]
+  );
+  const details = useToolCallDetails(props.message, revision, props.expanded && !observe);
+  const pendingBody = details.message ? undefined : (
+    <div
+      ref={observeBody}
+      className="flex min-h-[2lh] items-center gap-2 text-small-body text-muted-foreground"
+    >
+      {details.failed ? (
+        <>
+          <span role="alert" className="text-destructive">
+            {m.transcript_cards_couldnt_load_tool_details({}, { locale })}
+          </span>
+          <Button type="button" size="xs" variant="quiet" onClick={details.retry}>
+            {m.transcript_cards_retry({}, { locale })}
+          </Button>
+        </>
+      ) : details.loading ? (
+        <Spinner aria-label={m.transcript_cards_loading_tool_details({}, { locale })} />
+      ) : null}
+    </div>
+  );
+  return (
+    <ToolCallView
+      {...props}
+      message={details.message ?? props.message}
+      pendingBody={pendingBody}
+      readDetails={details.message ? undefined : details.read}
+    />
+  );
+}
+
+function ToolCallView(props: ToolCallViewProps) {
+  const { message } = props;
   if (
     isDeliberateTerminalTool(toolIdentity(message)) &&
-    readSupervisedTerminalId(message.toolResult?.rawOutput)
+    (message.details?.terminal_id ?? readSupervisedTerminalId(message.toolResult?.rawOutput))
   ) {
     return (
       <DeferredSessionTerminalToolRow
         message={message}
-        permissions={permissions}
-        defaultExpanded={defaultExpanded}
-        partIndex={partIndex}
-        revealOpen={revealOpen}
-        onRevealRelease={onRevealRelease}
-        onRail={onRail}
+        permissions={props.permissions}
+        controlledExpanded={props.expanded}
+        onExpandedChange={props.onExpandedChange}
+        pendingBody={props.pendingBody}
+        revealField={props.revealField}
+        partIndex={props.partIndex}
+        revealOpen={props.revealOpen}
+        onRail={props.onRail}
       />
     );
   }
+  return <ToolCallInspectorRow {...props} />;
+}
 
+function ToolCallInspectorRow({
+  message,
+  permissions,
+  expanded,
+  onExpandedChange,
+  pendingBody,
+  readDetails,
+  partIndex,
+  revealOpen = false,
+  revealField,
+  turnSettled = false,
+  interrupted = false,
+  turnFailed = false,
+}: ToolCallViewProps) {
+  const locale = useLocale();
   const presentation = toolCallPresentation({
     locale,
     message,
@@ -434,21 +290,21 @@ export function SessionToolCallRow({
       bodyVariant={presentation.bodyVariant}
       previewVariant={presentation.previewVariant}
       status={presentation.status}
-      errorMessage={presentation.errorMessage}
+      errorMessage={pendingBody ? undefined : presentation.errorMessage}
       actions={
         <CopyIconButton
-          value={presentation.readPayload}
+          value={
+            readDetails ? () => readDetails().then(formatToolPayload) : presentation.readPayload
+          }
           copyLabel={m.transcript_cards_copy_tool_details({}, { locale })}
           copiedLabel={m.transcript_cards_tool_details_copied({}, { locale })}
           copyFailedLabel={m.transcript_cards_couldnt_copy_tool_details({}, { locale })}
+          copyFailedToastLabel={m.transcript_cards_couldnt_copy_tool_details({}, { locale })}
           className="text-subtle hover:text-fg"
         />
       }
-      expanded={ownExpanded || revealOpen}
-      onExpandedChange={next => {
-        if (!next && revealOpen) onRevealRelease?.();
-        setOwnExpanded(next);
-      }}
+      expanded={expanded}
+      onExpandedChange={onExpandedChange}
       statLabel={statLabel}
       stat={
         statLabel ? (
@@ -456,17 +312,19 @@ export function SessionToolCallRow({
         ) : undefined
       }
     >
-      {hasInspector ? (
-        <ToolCallInspector
-          permissions={permissions}
-          message={message}
-          messaging={presentation.messaging}
-          readPayload={presentation.readPayload}
-          titleDetail={presentation.showTitleDetail ? presentation.titleDetail : undefined}
-          matchedField={presentation.matchedField}
-          showArtifactResult={presentation.showArtifactResult}
-        />
-      ) : null}
+      {hasInspector
+        ? (pendingBody ?? (
+            <ToolCallInspector
+              permissions={permissions}
+              message={message}
+              messaging={presentation.messaging}
+              readPayload={presentation.readPayload}
+              titleDetail={presentation.showTitleDetail ? presentation.titleDetail : undefined}
+              matchedField={presentation.matchedField}
+              showArtifactResult={presentation.showArtifactResult}
+            />
+          ))
+        : null}
     </ToolCallRow>
   );
   return (

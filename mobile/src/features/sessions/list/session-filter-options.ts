@@ -4,6 +4,7 @@ import * as m from "@compozy/i18n/messages/mobile_list";
 import { modelName } from "@/data/session-runtime";
 import { ALL_PROJECTS_ID } from "@/data/session-summary";
 import { SESSION_KINDS, type FacetMatch, type SessionKind } from "@/data/sessions";
+import type { ComputerSnapshot } from "@/data/types";
 
 import { projectName } from "../session-status";
 import {
@@ -20,6 +21,7 @@ import {
   isLabelFacet,
   modelOf,
   modelValue,
+  parseModelValue,
   providerName,
   toggleAutomation,
   toggleFilter,
@@ -70,6 +72,8 @@ function absentOption(
   title: string,
   locale: Locale
 ): FilterOption {
+  // The cached list can lack the selected computer. Never show its internal ID.
+  if (facet === "computer") return { value, name: title };
   if (value === NO_LABEL) {
     return { value, name: m.mobile_list_no_value({ value: title }, { locale }) };
   }
@@ -81,10 +85,10 @@ function absentOption(
 }
 
 function modelOption(value: string): FilterOption {
-  const split = value.indexOf("/");
-  const provider = value.slice(0, split);
-  const every = value === anyModel(provider);
-  const name = every ? providerName(provider) : modelName(value.slice(split + 1));
+  const parsed = parseModelValue(value);
+  if (!parsed) return { value, name: value };
+  const { provider, model } = parsed;
+  const name = value === anyModel(provider) ? providerName(provider) : modelName(model);
   return { value, name, provider };
 }
 
@@ -162,7 +166,8 @@ const labelOption = ({ key, name, color }: SharedLabel): FilterOption => ({
 export function filterGroups(
   computers: readonly ComputerSessions[],
   filter: SessionListFilter,
-  locale: Locale
+  locale: Locale,
+  blockedComputer?: ComputerSnapshot
 ): FilterGroup[] {
   const group = (
     facet: FilterFacet,
@@ -199,6 +204,13 @@ export function filterGroups(
     value: computer.id,
     name: computer.name,
   }));
+  if (
+    blockedComputer &&
+    !computerOptions.some(option => option.value === blockedComputer.computer.id)
+  ) {
+    const { id, name } = blockedComputer.computer;
+    computerOptions.push({ value: id, name });
+  }
   const kinds = SESSION_KINDS.map(value => ({ value, name: kindName(value, locale) }));
   return [
     ...group("computer", m.mobile_list_computer({}, { locale }), computerOptions, 2),

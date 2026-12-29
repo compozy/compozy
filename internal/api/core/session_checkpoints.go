@@ -241,7 +241,7 @@ func (h *BaseHandlers) RewindSessionConversation(c *gin.Context) {
 		h.respondCheckpointError(c, err)
 		return
 	}
-	payload, err := h.sessionPayloadWithOptionalHealth(ctx, result.Session.Info(), false)
+	payload, err := h.sessionPayloadForCaller(c, result.Session.Info(), false)
 	if err != nil {
 		h.respondCheckpointError(c, err)
 		return

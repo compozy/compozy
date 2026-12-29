@@ -1959,6 +1959,24 @@ func TestUnixSocketClientHostedMCPMethods(t *testing.T) {
 		}
 	})
 
+	t.Run("Should send the installed projection digest for a list refresh", func(t *testing.T) {
+		t.Parallel()
+		client := &daemonClient{target: LocalClientTarget("/tmp/compozy.sock"), httpClient: &http.Client{
+			Transport: roundTripperFunc(func(req *http.Request) (*http.Response, error) {
+				query := req.URL.Query()
+				if req.URL.Path != "/api/internal/hosted-mcp/projection" || query.Get("bind_id") != "bind-current" ||
+					query.Get("installed_digest") != "current" || query.Has("stream_snapshot") {
+					t.Fatalf("unexpected projection request: %s", req.URL)
+				}
+				return newHTTPResponse(http.StatusOK, `{"digest":"current"}`), nil
+			}),
+		}}
+		response, err := client.RefreshHostedMCPProjection(t.Context(), "bind-current", "current")
+		if err != nil || response.Digest != "current" || response.Tools != nil {
+			t.Fatalf("refresh=%+v, %v", response, err)
+		}
+	})
+
 	t.Run("Should fetch a complete large catalog after a projection notification", func(t *testing.T) {
 		t.Parallel()
 		projection := mcppkg.HostedProjectionResponse{
@@ -3308,6 +3326,7 @@ func TestUnixSocketClientMethods(t *testing.T) {
 	if result, err := client.StopSession(
 		ctx,
 		"sess-1",
+		false,
 		false,
 		"",
 	); err != nil ||
@@ -5735,6 +5754,10 @@ func TestUnixSocketClientSessionProcessPolicy(t *testing.T) {
 							if present != (policy != "") || (present && actual != string(policy)) {
 								t.Fatalf("stop process policy: %#v", body)
 							}
+							if included, present := body["include_children"]; present != choice.flag ||
+								present && included != true {
+								t.Fatalf("stop children option: %#v", body)
+							}
 							if body["wait"] != choice.flag || req.URL.Query().Has("processes") {
 								t.Fatalf("stop request: %#v %s", body, req.URL)
 							}
@@ -5766,7 +5789,7 @@ func TestUnixSocketClientSessionProcessPolicy(t *testing.T) {
 				var err error
 				switch operation {
 				case "stop":
-					_, err = client.StopSession(t.Context(), "sess-1", choice.flag, policy)
+					_, err = client.StopSession(t.Context(), "sess-1", choice.flag, choice.flag, policy)
 				case "archive":
 					_, err = client.ArchiveSession(t.Context(), "sess-1", choice.flag, !choice.flag, policy)
 				case "delete":

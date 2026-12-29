@@ -1,4 +1,6 @@
+import * as list from "@compozy/i18n/messages/session_list";
 import { getLocale, type Locale } from "@compozy/i18n";
+import { mobile_composer_worktree_changing } from "@compozy/i18n/messages/mobile_composer";
 import * as m from "@compozy/i18n/messages/mobile_list";
 import { useLocale } from "@compozy/i18n/react";
 import { useEffect, useSyncExternalStore } from "react";
@@ -8,6 +10,8 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { Text } from "@/components/ui";
 import { useDataSource } from "@/data/data-source-context";
+import { numberFormat } from "@/lib/number-format";
+import { pluralForm } from "@/lib/plural";
 import { useThemeColor } from "@/theme/use-theme-color";
 
 import {
@@ -27,12 +31,36 @@ const LEAVE = FadeOutDown.duration(140).reduceMotion(ReduceMotion.System);
 
 function noticeText(notice: SessionNoticeText, locale: Locale): string {
   switch (notice.kind) {
+    case "seen": {
+      const number = numberFormat(locale);
+      const one = (n: number) => pluralForm(n, locale) === "one";
+      const done = one(notice.marked) ? list.session_list_seen_one : list.session_list_seen_other;
+      const pending = one(notice.acknowledged)
+        ? list.session_list_still_pending_one
+        : list.session_list_still_pending_other;
+      const skipped = one(notice.skipped)
+        ? list.session_list_seen_skipped_one
+        : list.session_list_seen_skipped_other;
+      return [
+        `${done({ count: number.format(notice.marked) }, { locale })}.`,
+        notice.acknowledged
+          ? pending({ count: number.format(notice.acknowledged) }, { locale })
+          : null,
+        notice.skipped ? skipped({ count: number.format(notice.skipped) }, { locale }) : null,
+        notice.failed ? m.mobile_list_couldnt_mark_as_seen({}, { locale }) : null,
+      ]
+        .filter(Boolean)
+        .join(" ");
+    }
+
     case "archived":
       return notice.count === 1
         ? m.mobile_list_notice_archived({}, { locale })
         : m.mobile_list_notice_archived_many({ count: notice.count }, { locale });
     case "later":
       return m.mobile_list_notice_later({}, { locale });
+    case "changingFolder":
+      return mobile_composer_worktree_changing({}, { locale });
     case "forking":
       return m.mobile_list_notice_forking({}, { locale });
     case "started":

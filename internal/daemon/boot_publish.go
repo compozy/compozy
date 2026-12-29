@@ -67,6 +67,7 @@ func (d *Daemon) publishBootStateLocked(state *bootState) {
 		skillsRegistry:        state.skillsRegistry,
 		modelCatalog:          state.modelCatalog,
 		mcpStdioPool:          state.mcpStdioPool,
+		mcpSavedCatalogs:      state.mcpSavedCatalogs,
 		mcpRemoteSessions:     state.mcpRemoteSessions,
 		providerUsage:         state.providerUsage,
 		providerAdapters:      state.providerAdapters,

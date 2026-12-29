@@ -32,6 +32,8 @@ type ComputerDiagnosis struct {
 }
 
 type Computer struct {
+	DeviceKind          string                     `json:"device_kind,omitempty"`
+	Model               string                     `json:"model,omitempty"`
 	ID                  remoteproto.ComputerID     `json:"id"`
 	AccountID           string                     `json:"account_id"`
 	Name                string                     `json:"name"`
@@ -51,9 +53,15 @@ type Computer struct {
 }
 
 type LocalComputer struct {
-	RunAgents           bool `json:"run_agents"`
-	LoadBalancing       bool `json:"load_balancing"`
-	LoadBalancingWeight int  `json:"load_balancing_weight"`
+	DeviceKind          string                 `json:"device_kind,omitempty"`
+	Model               string                 `json:"model,omitempty"`
+	ID                  remoteproto.ComputerID `json:"id,omitempty"`
+	Name                string                 `json:"name,omitempty"`
+	Platform            string                 `json:"platform,omitempty"`
+	Version             string                 `json:"version,omitempty"`
+	RunAgents           bool                   `json:"run_agents"`
+	LoadBalancing       bool                   `json:"load_balancing"`
+	LoadBalancingWeight int                    `json:"load_balancing_weight"`
 }
 
 type PatchLocalComputerRequest struct {

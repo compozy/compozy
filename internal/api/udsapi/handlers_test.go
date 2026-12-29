@@ -303,6 +303,27 @@ func TestRegisterRoutesCoversTechSpecEndpoints(t *testing.T) {
 			"GET /api/automation/triggers/:id",
 			"GET /api/automation/triggers/:id/runs",
 			"GET /api/workspaces/:workspace_id/automation/suggestions",
+			"POST /api/workspaces/:workspace_id/sessions/:session_id/credential-requests",
+			"GET /api/credentials/requests",
+			"GET /api/credentials/requests/:id",
+			"POST /api/credentials/requests/:id/approve",
+			"POST /api/credentials/requests/:id/deny",
+			"POST /api/credentials/requests/:id/cancel",
+			"GET /api/credentials/grants",
+			"DELETE /api/credentials/grants/:id",
+			"GET /api/credentials/uses",
+			"GET /api/credentials/signing-context",
+			"GET /api/credentials/approvers",
+			"POST /api/credentials/approvers/challenges",
+			"POST /api/credentials/approvers",
+			"POST /api/credentials/approvers/:id/confirm",
+			"DELETE /api/credentials/approvers/:id",
+			"DELETE /api/credentials/source",
+			"GET /api/credentials/source",
+			"PUT /api/credentials/source",
+			"POST /api/credentials/source/check",
+			"GET /api/credentials/items",
+			"GET /api/credentials/items/fields",
 			"GET /api/doctor",
 			"GET /api/drain",
 			"POST /api/drain",
@@ -409,6 +430,7 @@ func TestRegisterRoutesCoversTechSpecEndpoints(t *testing.T) {
 			"GET /api/resources/:kind",
 			"GET /api/resources/:kind/:id",
 			"GET /api/sessions",
+			"GET /api/sessions/rows",
 			"GET /api/sessions/agent-choices",
 			"GET /api/sessions/attention-summary",
 			"GET /api/sessions/facets",
@@ -417,6 +439,7 @@ func TestRegisterRoutesCoversTechSpecEndpoints(t *testing.T) {
 			"GET /api/sessions/search",
 			"GET /api/sessions/search/index",
 			"GET /api/sessions/search/preview",
+			"GET /api/sessions/messages",
 			"GET /api/sessions/catalog-stream",
 			"GET /api/session-moves",
 			"GET /api/session-moves/:move_id",
@@ -431,6 +454,7 @@ func TestRegisterRoutesCoversTechSpecEndpoints(t *testing.T) {
 			"GET /api/sessions/:session_id/release-checkout/preview",
 			"POST /api/sessions/:session_id/release-checkout",
 			"GET /api/workspaces/:workspace_id/sessions",
+			"GET /api/workspaces/:workspace_id/sessions/rows",
 			"GET /api/workspaces/:workspace_id/sessions/:session_id/subagents",
 			"GET /api/workspaces/:workspace_id/sessions/:session_id/monitors",
 			"POST /api/workspaces/:workspace_id/sessions/:session_id/monitors/:monitor_id/cancel",
@@ -486,10 +510,12 @@ func TestRegisterRoutesCoversTechSpecEndpoints(t *testing.T) {
 			"GET /api/sessions/:session_id/stream",
 			"GET /api/sessions/:session_id/transcript/search",
 			"GET /api/sessions/:session_id/transcript/images/:digest",
+			"GET /api/sessions/:session_id/transcript/tools/:tool_call_id",
 			"GET /api/sessions/:session_id/transcript/outline",
 			"GET /api/sessions/:session_id/trace",
 			"GET /api/workspaces/:workspace_id/sessions/:session_id/transcript/search",
 			"GET /api/workspaces/:workspace_id/sessions/:session_id/transcript/images/:digest",
+			"GET /api/workspaces/:workspace_id/sessions/:session_id/transcript/tools/:tool_call_id",
 			"GET /api/workspaces/:workspace_id/sessions/:session_id/transcript/outline",
 			"GET /api/workspaces/:workspace_id/sessions/:session_id/trace",
 			"GET /api/workspaces/:workspace_id/sessions/:session_id/stream",
@@ -506,6 +532,9 @@ func TestRegisterRoutesCoversTechSpecEndpoints(t *testing.T) {
 			"GET /api/settings/hooks-extensions",
 			"GET /api/settings/runtime-mcp-servers",
 			"POST /api/settings/runtime-mcp-servers/:runtime/:name/import",
+			"GET /api/settings/project-declarations",
+			"PUT /api/settings/project-declarations/:id/approval",
+			"DELETE /api/settings/project-declarations/:id/approval",
 			"PUT /api/settings/mcp-servers/:name/approval",
 			"DELETE /api/settings/mcp-servers/:name/approval",
 			"GET /api/workspaces/:workspace_id/sessions/:session_id/mcp",
@@ -669,6 +698,7 @@ func TestRegisterRoutesCoversTechSpecEndpoints(t *testing.T) {
 			"POST /api/workspaces/:workspace_id/loops/:name/validate",
 			"POST /api/sessions",
 			"POST /api/sessions/archive-stopped",
+			"POST /api/sessions/mark-seen",
 			"POST /api/sessions/history-cleanup",
 			"POST /api/sessions/history-cleanup/stop",
 			"POST /api/sessions/search/index/rebuild",
@@ -2821,7 +2851,7 @@ func TestSessionTranscriptHandlerReturnsEntries(t *testing.T) {
 	manager := &stubSessionManager{
 		StatusFn: func(_ context.Context, id string) (*session.Info, error) {
 			info := newSessionInfo(id)
-			info.TranscriptEpoch = 5
+			info.TranscriptEpoch = 4
 			return info, nil
 		},
 		TranscriptPageFn: func(_ context.Context, id string, query transcript.PageQuery) (transcript.Page, error) {
@@ -2829,6 +2859,7 @@ func TestSessionTranscriptHandlerReturnsEntries(t *testing.T) {
 				t.Fatalf("TranscriptPage() call = %q %#v, want bounded default tail", id, query)
 			}
 			return transcript.Page{
+				Epoch: 5,
 				Entries: []transcript.Entry{{
 					StartSequence: 1,
 					Sequence:      1,

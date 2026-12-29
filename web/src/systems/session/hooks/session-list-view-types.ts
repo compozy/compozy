@@ -26,7 +26,10 @@ import type { SessionListPinnedRead } from "./use-session-list-pinned-read";
 import type { SessionFoldAll, SessionFoldSet } from "./use-session-sidebar-state";
 import type { WorkspaceLayout } from "./use-workspace-layout";
 
+import type { SessionListTopTab } from "../lib/session-list-needs-you";
 export interface SessionListViewModel {
+  topTab?: SessionListTopTab;
+  setTopTab?: (tab: SessionListTopTab) => void;
   /** Owning computer for this view (`"local"` or a remote computer id). */
   computerId?: ComputerId;
   /** True when the computer is offline or lacks `sessions:operate` (`F10`, `F11`). */
@@ -185,6 +188,8 @@ export interface UseSessionListViewOptions {
   readOnly?: boolean;
   /** Controlled search string from a parent multi-computer container (`F7`, `F12`). */
   search?: string;
+  /** The list of the window: its board and its map obey the search text too. */
+  sharesSearch?: boolean;
   /** Whether the window currently shows multiple computers (`O3`, `Q-G`). */
   multiComputer?: boolean;
   /** Skip the Pinned read when a parent container renders one combined Pinned section (`F12`). */

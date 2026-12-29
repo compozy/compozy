@@ -245,12 +245,11 @@ export {
   buildAgentTeamFilterFields,
   matchesAgentFilters,
   matchesAgentFocus,
-  agentPausePlain,
-  agentPauseShort,
   type AgentTeamFocus,
   type AgentTeamMember,
   type AgentTeamPlace,
 } from "./lib/agent-team";
+export { agentPausePlain, agentPauseShort } from "./lib/agent-pause-copy";
 export { AGENT_PLACE_LATER } from "./lib/agent-create-draft";
 export { formatAgentOwner, isAgentReadOnly } from "./lib/agent-ownership";
 
@@ -393,6 +392,8 @@ export {
   useCreateAgentInstance,
   useAlwaysOnAgents,
 } from "./hooks/use-agent-instances";
+export { useEnsureAgentMain, type EnsureAgentMainInput } from "./hooks/use-ensure-agent-main";
+export { useMinuteClock } from "./hooks/use-minute-clock";
 export { useSessionAgentMains } from "./hooks/use-session-agent-mains";
 export {
   agentPauseCopy,

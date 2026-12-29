@@ -57,9 +57,21 @@ var (
 	ErrPendingInteractionStatusInvalid   = errors.New("store: pending interaction status is invalid")
 )
 
+// BlockerState distinguishes a new request from changes to already acknowledged requests.
+type BlockerState struct {
+	BlockerRevision    int64
+	BlockerAckRevision int64
+}
+
+func (b BlockerState) Acknowledged() bool {
+	return b.BlockerRevision > 0 && b.BlockerAckRevision >= b.BlockerRevision
+}
+
 // SessionAttention is the catalog-owned attention projection for one session.
 type SessionAttention struct {
+	BlockerState
 	FailureIdentity        string
+	PendingCredentialCount int
 	PendingPermissionCount int
 	PendingClarifyCount    int
 	AttentionRevision      int64
@@ -78,6 +90,9 @@ type SessionAttention struct {
 	// FailureSeenAt records when the operator marked a stopped session's failure as
 	// seen; the failure then leaves Needs you until the session changes state or fails again.
 	FailureSeenAt *time.Time
+
+	// DelegationFailureUnseen reports a failed delegation that the operator can dismiss.
+	DelegationFailureUnseen bool
 }
 
 // CloneSessionAttention returns an isolated copy of an optional attention projection.
@@ -113,44 +128,6 @@ func (s *SessionInfo) AttentionSnapshot() SessionAttention {
 // Unseen reports whether the latest settled turn has not been observed.
 func (a SessionAttention) Unseen() bool {
 	return a.LastSettledRevision > a.LastSeenRevision
-}
-
-// PendingInteractionPayload is the allowlisted interaction body, including the canonical answer for idempotent retries.
-type PendingInteractionPayload struct {
-	Answer             *PendingClarifyAnswer `json:"answer,omitempty"`
-	Mode               string                `json:"mode,omitempty"`
-	Description        string                `json:"description,omitempty"`
-	Recommended        *int                  `json:"recommended,omitempty"`
-	ChoiceDescriptions []string              `json:"choice_descriptions,omitempty"`
-	Questions          []PendingClarifyItem  `json:"questions,omitempty"`
-
-	Action    string   `json:"action,omitempty"`
-	Resource  string   `json:"resource,omitempty"`
-	Choices   []string `json:"choices,omitempty"`
-	Decisions []string `json:"decisions,omitempty"`
-	// ChoicesOnly marks a clarify question that refuses free-text answers.
-	ChoicesOnly bool `json:"choices_only,omitempty"`
-	// Multiple marks a clarify question answered with a set of choices.
-	Multiple bool `json:"multiple,omitempty"`
-	// AnswerIndices carries the indices the winning answer marked on a multiple
-	// clarify question. The stored resolution is display text; these indices are
-	// the structured winner, so a competing answer returns the same set instead of
-	// rebuilding it from labels.
-	AnswerIndices []int `json:"answer_indices,omitempty"`
-	// AnswerText carries the winning answer's free-text companion. It travels with
-	// the indices so the structured winner survives a truncated or ambiguous
-	// display resolution. A companion the durable budget cut short carries the
-	// truncation marker, so a shortened copy never reads as a complete one.
-	AnswerText string `json:"answer_text,omitempty"`
-	// AnswerTextTruncated records that the winning answer's free-text companion
-	// did not fit the durable budget at all. The mirror then carries no note
-	// body, and this flag says so: a reader never mistakes a companion the
-	// budget dropped for a note the operator never gave.
-	AnswerTextTruncated bool   `json:"answer_text_truncated,omitempty"`
-	ToolID              string `json:"tool_id,omitempty"`
-	// ToolKind is the ACP tool kind of a permission request (edit, execute, ...); Action holds
-	// the ACP operation that raised it.
-	ToolKind string `json:"tool_kind,omitempty"`
 }
 
 type PendingClarifyAnswer struct {
@@ -217,6 +194,7 @@ func SanitizePendingInteraction(interaction PendingInteraction) PendingInteracti
 		Status:        interaction.Status,
 		Resolution:    interaction.Resolution,
 		ResolvedBy:    interaction.ResolvedBy,
+		Resolver:      interaction.Payload.Resolver,
 		At:            interaction.CreatedAt,
 	}.Normalize()
 	interaction.InteractionID = content.InteractionID
@@ -226,6 +204,8 @@ func SanitizePendingInteraction(interaction PendingInteraction) PendingInteracti
 	interaction.TurnID = content.TurnID
 	interaction.Title = content.Title
 	interaction.Payload = content.Payload
+	// The answer budget of the payload does not count the resolver, so it returns after the fit.
+	interaction.Payload.Resolver = resolution.Resolver
 	interaction.Status = strings.TrimSpace(interaction.Status)
 	interaction.Resolution = resolution.Resolution
 	interaction.ResolvedBy = resolution.ResolvedBy
@@ -318,6 +298,7 @@ type PendingInteractionTransition struct {
 	Status            string
 	Resolution        string
 	ResolvedBy        string
+	Resolver          *InteractionResolver
 	At                time.Time
 	ContinuationInput *SessionInputQueueInsert
 	// AnswerIndices carries the indices the winning answer marked on a multiple
@@ -337,6 +318,7 @@ func (r PendingInteractionTransition) Normalize() PendingInteractionTransition {
 	r.Resolution = diagnostics.RedactAndBound(r.Resolution, PendingInteractionResolutionMaxBytes)
 	// The resolver is an identity such as device:<id>. Clients match it with their own ID.
 	r.ResolvedBy = diagnostics.RedactExactAndBound(r.ResolvedBy, PendingInteractionResolutionMaxBytes)
+	r.Resolver = SanitizeInteractionResolver(r.Resolver)
 	// The winning answer's companion reaches the payload the same way the
 	// resolution does: redacted and bounded before it can reach persistence.
 	r.AnswerText = BoundPendingInteractionAnswerText(r.AnswerText, PendingInteractionAnswerTextMaxBytes)
@@ -385,6 +367,9 @@ func (r PendingInteractionTransition) Validate() error {
 	return nil
 }
 
+// SessionAttentionOutcomeUnchanged records a write that left the current occurrence unchanged.
+const SessionAttentionOutcomeUnchanged = "unchanged"
+
 // SessionAttentionCommit reports one committed canonical attention mutation.
 type SessionAttentionCommit struct {
 	Before      SessionAttention
@@ -395,6 +380,7 @@ type SessionAttentionCommit struct {
 
 // SessionAttentionSummary is the exact operator-wide attention aggregate.
 type SessionAttentionSummary struct {
+	WorkingProfileIDs []string
 	TerminalApprovals []TerminalApprovalCount
 	NeedsYou          int
 	Finished          int
@@ -420,6 +406,8 @@ type SessionAttentionStore interface {
 	HasPermissionOccurrence(ctx context.Context, sessionID, requestID, turnID string, createdAt time.Time) (bool, error)
 	MarkSessionSettled(ctx context.Context, sessionID string, seen bool, at time.Time) (SessionAttentionCommit, error)
 	MarkSessionSeen(ctx context.Context, sessionID string, at time.Time) (SessionAttentionCommit, error)
+	// RaiseDelegationFailure restores the alert after a later turn fails on a delegated child.
+	RaiseDelegationFailure(ctx context.Context, sessionID string) (SessionAttentionCommit, error)
 	// MarkSessionEndedEarly records the early-stopped turn; an empty turn id clears it.
 	MarkSessionEndedEarly(ctx context.Context, sessionID string, turnID string) (SessionAttentionCommit, error)
 	// DismissSessionAttention marks the operator-dismissible Needs you sources as seen
@@ -431,25 +419,6 @@ type SessionAttentionStore interface {
 		fence SessionAttentionFence,
 		at time.Time,
 	) (SessionAttentionCommit, error)
-}
-
-// ErrSessionAttentionChanged rejects a dismissal whose observed occurrence was replaced.
-var ErrSessionAttentionChanged = errors.New("store: session attention changed")
-
-// SessionAttentionFence identifies the revision, early-stop turn, and failure occurrence the operator saw.
-type SessionAttentionFence struct {
-	FailureIdentity   string
-	AttentionRevision int64
-	EndedEarlyTurnID  string
-}
-
-// Fence returns the occurrence fence of this attention projection.
-func (a SessionAttention) Fence() SessionAttentionFence {
-	return SessionAttentionFence{
-		FailureIdentity:   a.FailureIdentity,
-		AttentionRevision: a.AttentionRevision,
-		EndedEarlyTurnID:  a.EndedEarlyTurnID,
-	}
 }
 
 // ValidPendingInteractionKind reports whether kind belongs to the durable vocabulary.

@@ -163,6 +163,7 @@ func schemaRefForParameter(spec ParameterSpec) *openapi3.SchemaRef {
 	switch spec.Kind {
 	case specArrayKind:
 		schema = openapi3.NewArraySchema().WithItems(openapi3.NewStringSchema())
+		schema.MinItems, schema.MaxItems = spec.MinItems, spec.MaxItems
 	case "boolean":
 		schema = openapi3.NewBoolSchema()
 		if spec.TrueOnly {

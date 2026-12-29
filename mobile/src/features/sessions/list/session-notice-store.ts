@@ -2,10 +2,12 @@ import type { SessionsApi } from "@/data/sessions";
 
 /** What a notice says. The bar selects the words, so a new language also changes an open notice. */
 export type SessionNoticeText =
+  | { kind: "seen"; marked: number; acknowledged: number; skipped: number; failed: boolean }
   /** `count` has the session and its child sessions. */
   | { kind: "archived"; count: number }
   | { kind: "later" }
   | { kind: "forking" }
+  | { kind: "changingFolder" }
   /** A new session started after the user closed its sheet. */
   | { kind: "started" };
 

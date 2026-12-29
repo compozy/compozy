@@ -20,6 +20,7 @@ import { REMOTE_SESSION_REFETCH_MS } from "./session-catalog-options";
 import type { SessionLabelCatalogResponse, SessionLabelPayload } from "./session-labels-types";
 import { invalidateWorkspaceSessionCatalog } from "./session-query-invalidation";
 import { queryKeyHasScope } from "./session-query-policy";
+import { remoteCatalogRefetchInterval } from "./session-remote-catalog-live";
 
 const MAX_VERIFIED_ARCHIVE_PAGES = 500;
 const DEFAULT_VERIFIED_ARCHIVE_PAGE_LIMIT = 100;
@@ -174,8 +175,10 @@ export function isRemoteLabelCatalogPaused(error: unknown): boolean {
   );
 }
 
-function remoteLabelCatalogInterval(error: unknown): number | false {
-  return isRemoteLabelCatalogPaused(error) ? false : REMOTE_SESSION_REFETCH_MS;
+function remoteLabelCatalogInterval(computerId: ComputerId) {
+  const interval = remoteCatalogRefetchInterval(computerId, REMOTE_SESSION_REFETCH_MS);
+  return (query: Parameters<typeof interval>[0] & { state: { error: Error | null } }) =>
+    isRemoteLabelCatalogPaused(query.state.error) ? false : interval(query);
 }
 
 /** Active catalog definitions for one computer and profile. */
@@ -195,7 +198,7 @@ export function sessionLabelCatalogOptions(
         computerId
       ),
     staleTime: 10_000,
-    refetchInterval: remote ? query => remoteLabelCatalogInterval(query.state.error) : undefined,
+    refetchInterval: remote ? remoteLabelCatalogInterval(computerId) : undefined,
     refetchOnWindowFocus: false,
     retry: false,
   });
@@ -227,7 +230,7 @@ export function sessionArchivedLabelsOptions(
     getNextPageParam: page =>
       page.page?.has_more && page.page.next_cursor ? page.page.next_cursor : undefined,
     staleTime: 10_000,
-    refetchInterval: remote ? query => remoteLabelCatalogInterval(query.state.error) : undefined,
+    refetchInterval: remote ? remoteLabelCatalogInterval(computerId) : undefined,
     refetchOnWindowFocus: false,
     retry: false,
   });

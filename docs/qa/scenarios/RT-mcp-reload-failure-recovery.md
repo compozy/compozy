@@ -51,8 +51,23 @@ Steps:
    Clear the fault and send a message. The agent has the tools, and the history is complete.
 10. Delay the first projection for 25 seconds. Stop the proxy process after 5 seconds, and let the
     agent start a second one. The second proxy gets the tools, and the daemon builds them only once.
+11. For one Codex launch, start a second hosted proxy under the same runtime before the first proxy
+    exits. Repeat before and after the first `tools/list`. List and call an allowed tool through both proxies.
+    Stop the first proxy. List and call the tool again through the second proxy.
+12. Stop the last proxy while Codex stays active. Wait for one unavailable tools notice in the Web
+    transcript. Repeat with a forceful exit. Restart the proxy within the grace period and delay its
+    projection past the grace period. Confirm there is no notice while the bind can still finish.
+    Repeat with projection blocked through the bind deadline. Confirm one notice after expiry.
+13. Repeat start, resume, and MCP reload with the Spec conductor and a Swarm member in Codex.
+    Repeat with Claude. List and call a hosted tool after each operation.
+14. Delay the first bind of an agent with a custom Codex command. Confirm there is no notice before
+    the bind deadline. Let the bind finish and call a hosted tool. Repeat with no connection.
+    Confirm one notice after the bind window and loss grace expire.
+15. Stop all hosted proxies of one launch. Start the replacement under the same runtime parent.
+    Confirm the new proxy binds. Repeat under a different runtime parent and confirm refusal.
+    Start a fresh runtime launch and confirm its proxy binds with the new nonce.
 
-Pass: steps 2, 4, 6, 7, 8, 9 and 10 as described. Failed binds leave the previous activation fingerprint
+Pass: Steps 2, 4, and 6 through 15 match their expected results. Failed binds leave the previous activation fingerprint
 and user message count intact.
 
 src: .compozy/tasks/mcp-extension-hot-activation/_tests.md
@@ -70,3 +85,39 @@ Write different HTML to `docs/design/example/index.html` in each checkout. Recor
 Release the idle runtime. Force the next native load to fail and let the session replay its history.
 Check the worktree ID at creation, native load and replay. Each launch must use the same worktree and a new nonce.
 Call `ext__open_design__lint_artifact` from the resumed session. Verify that the output contains only the worktree digest.
+
+### Direct HTTP readiness
+
+1. Prevent the local Codex adapter from binding its hosted HTTP endpoint before the deadline.
+2. Confirm that startup fails and the daemon records one `hosted_mcp.transport_fallback` event.
+3. Remove the fault. Start the same command again and verify that it uses the helper process.
+4. Start Claude and verify that it still uses direct HTTP. Cancel a start before readiness.
+5. Confirm that the cancellation leaves the next Claude start on HTTP.
+6. Restart the daemon. Verify that Codex uses direct HTTP with a new bearer.
+7. Stop and replace the runtime during a pending call. Verify cancellation and rejection of requests to the old endpoint.
+
+### Loss after a successful Codex start (#2625)
+
+Select `stdio` for hosted tools. Direct HTTP uses one daemon bind for all clients.
+
+1. Confirm a hosted call. Stop only the lab proxy and prevent a replacement through the loss grace.
+2. Check the Web transcript and session history for the existing tools-unavailable marker.
+3. Allow the next start. Send another message and verify a successful hosted call.
+4. Repeat with a replacement admitted during the loss grace. Verify that the transcript contains no loss marker.
+5. Repeat after idle release, session stop, runtime replacement and daemon shutdown. Check that no delayed marker appears.
+6. Set the lab bind window to one second. Interrupt the projection stream and keep the proxy alive.
+7. Stop the proxy after the first second, before the three-second retry. Wait for one loss marker.
+8. Repeat with a successful stream reconnect. Verify that hosted calls still work and no marker appears.
+9. On Linux, let the last proxy exit. Delay the parent process wait until after the reconnect window.
+10. While the proxy is a zombie, verify that readiness and the served receipt clear. Expect one loss marker.
+11. Hold the transcript writer until a loss notice retries. Admit a replacement, then release the writer.
+12. Keep the replacement pending until its bind expires. Expect one notice after expiry and the loss grace.
+
+Check the daemon log for `launch_missing`, `nonce_mismatch`, `launch_unarmed` and `takeover_refused` in the corresponding negative cases.
+The UDS response must keep the generic `hosted_mcp_nonce_invalid` error.
+
+### Projection failure before activation
+
+1. Use an ACP fixture that starts without waiting for hosted tools.
+2. Fail the first hosted projection before the fixture returns its session ID.
+3. Let startup finish. Verify that the session is active and its transcript contains one tools-unavailable marker.

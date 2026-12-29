@@ -63,7 +63,12 @@ function tabList(query: Query, scope: BrowserScope): TabList | undefined {
   };
 }
 
-function reads(list: TabList, scope: BrowserScope, change?: BrowserCatalogChange) {
+type BrowserCatalogTarget = Pick<
+  BrowserCatalogChange,
+  "workspace_id" | "home_session_id" | "previous_home_session_id"
+>;
+
+function reads(list: TabList, scope: BrowserScope, change?: BrowserCatalogTarget) {
   if (!change) return scope.workspaceId === "global" || list.workspaceId === scope.workspaceId;
   if (list.workspaceId !== "global" && list.workspaceId !== change.workspace_id) return false;
   const homes = [change.home_session_id, change.previous_home_session_id];
@@ -99,7 +104,7 @@ export async function rereadBrowserQuery(
 export function refreshBrowserCatalog(
   client: QueryClient,
   scope: BrowserScope,
-  { change, position }: { change?: BrowserCatalogChange; position?: BrowserCatalogPosition } = {}
+  { change, position }: { change?: BrowserCatalogTarget; position?: BrowserCatalogPosition } = {}
 ): Promise<unknown> {
   const stale = client.getQueryCache().findAll({
     predicate: query => {

@@ -120,11 +120,14 @@ func annotatedSessionSummary(info *session.Info) extensioncontract.AnnotatedSess
 	activity := "idle"
 	var providerError string
 	switch {
+	case info.State == session.StateStopped && (info.StopActor == "human" || info.StopActor == "agent_session" ||
+		strings.HasPrefix(info.StopActor, "extension:")):
+		activity = sessionActivityStopped
 	case info.Failure != nil && info.Failure.Kind != store.FailureCanceled:
 		activity = "failed"
 		providerError = cmp.Or(string(info.Failure.ReasonCode), string(info.Failure.Kind))
 	case info.State == session.StateStopped || info.State == session.StateStopping:
-		activity = "stopped"
+		activity = sessionActivityStopped
 	case info.Prompting:
 		activity = "working"
 	}
@@ -136,11 +139,15 @@ func annotatedSessionSummary(info *session.Info) extensioncontract.AnnotatedSess
 		Activity: activity,
 		CreatedByExtension: info.InitiatorKind == string(workspaceaccess.ActorExtension) &&
 			info.InitiatorID == info.Annotation.Namespace,
-		ParentSessionID:   store.NormalizeSessionLineage(info.ID, info.Lineage).ParentSessionID,
-		WorktreeID:        info.WorktreeID,
-		LastProviderError: providerError,
+		ParentSessionID:       store.NormalizeSessionLineage(info.ID, info.Lineage).ParentSessionID,
+		WorktreeID:            info.WorktreeID,
+		LastProviderError:     providerError,
+		AttentionSeen:         info.FailureSeenAt != nil || session.AttentionAcknowledged(info),
+		AttentionAcknowledged: session.AttentionAcknowledged(info),
 		Pending: extensioncontract.SessionAnnotationPending{
-			Questions: info.PendingClarifyCount, Approvals: info.PendingPermissionCount,
+			Questions:   info.PendingClarifyCount,
+			Approvals:   info.PendingPermissionCount,
+			Credentials: info.PendingCredentialCount,
 		},
 	}
 }

@@ -3,7 +3,7 @@ import { useLocale } from "@compozy/i18n/react";
 import CircleAlert from "lucide-react-native/icons/circle-alert";
 import Folder from "lucide-react-native/icons/folder";
 import Monitor from "lucide-react-native/icons/monitor";
-import { TextInput, View } from "react-native";
+import { View } from "react-native";
 
 import {
   Button,
@@ -16,7 +16,6 @@ import {
   useAnnouncement,
 } from "@/components/ui";
 import type { SessionAgentOption, SessionProjectOption } from "@/data/sessions";
-import { useThemeColor } from "@/theme/use-theme-color";
 
 import { ProviderMessage } from "../provider-message";
 import { SheetCancel, SheetConfirm } from "../sheet-buttons";
@@ -46,26 +45,22 @@ export interface NewSessionSheetProps {
   agents: OptionList<SessionAgentOption>;
   projectId: string | null;
   agentName: string | null;
-  prompt: string;
   creating?: boolean;
   error?: NewSessionError | null;
   canStart: boolean;
   onSelectComputer(id: string): void;
   onSelectProject(id: string): void;
   onSelectAgent(name: string): void;
-  onChangePrompt(prompt: string): void;
   onRetryOptions(): void;
   onStart(): void;
   onCancel(): void;
   onShowComputers(): void;
 }
 
-/** M6: a prompt, then where it runs and who does it (US-016). */
+/** M6. Choose where the empty session opens and which agent it uses. */
 export function NewSessionSheet(props: NewSessionSheetProps) {
-  const { computers, computerId, projects, prompt, creating = false, error, canStart } = props;
+  const { computers, computerId, projects, creating = false, error, canStart } = props;
   const locale = useLocale();
-  const placeholder = useThemeColor("subtle");
-  const cursor = useThemeColor("brand");
   const cancel = <SheetCancel onPress={props.onCancel} />;
 
   if (computers?.length === 0) {
@@ -102,18 +97,6 @@ export function NewSessionSheet(props: NewSessionSheetProps) {
       }
     >
       <View className="gap-3 px-4 pt-1">
-        <TextInput
-          className="max-h-56 min-h-32 rounded-xl border border-line bg-card px-3.5 py-3 font-sans text-body text-foreground"
-          value={prompt}
-          onChangeText={props.onChangePrompt}
-          editable={!creating}
-          multiline
-          placeholder={m.mobile_new_session_prompt_placeholder({}, { locale })}
-          placeholderTextColor={placeholder}
-          selectionColor={cursor}
-          accessibilityLabel={m.mobile_new_session_prompt({}, { locale })}
-          textAlignVertical="top"
-        />
         {error && <CreateError error={error} />}
         <View className="flex-row flex-wrap gap-x-2">
           {computers ? (

@@ -193,38 +193,42 @@ const insertTerminalCommand = `-- name: InsertTerminalCommand :exec
 INSERT INTO terminal_commands (
   id, terminal_id, profile_id, actor_kind, actor_id, session_id, run_id,
   command, argv_digest, cwd, started_at, duration_ms, exit_code, exit_signal,
-  exit_cause, detected_by, approval, output_bytes, truncated, recording_id
+  exit_cause, detected_by, approval, output_bytes, truncated, recording_id,
+  actor_computer_id, actor_computer_name
 ) VALUES (
   ?1, ?2, ?3, ?4,
   ?5, ?6, ?7, ?8,
   ?9, ?10, ?11, ?12,
   ?13, ?14, ?15,
   ?16, ?17, ?18,
-  ?19, ?20
+  ?19, ?20,
+  ?21, ?22
 )
 `
 
 type InsertTerminalCommandParams struct {
-	ID          string         `json:"id"`
-	TerminalID  sql.NullString `json:"terminal_id"`
-	ProfileID   string         `json:"profile_id"`
-	ActorKind   string         `json:"actor_kind"`
-	ActorID     string         `json:"actor_id"`
-	SessionID   sql.NullString `json:"session_id"`
-	RunID       sql.NullString `json:"run_id"`
-	Command     string         `json:"command"`
-	ArgvDigest  sql.NullString `json:"argv_digest"`
-	Cwd         string         `json:"cwd"`
-	StartedAt   int64          `json:"started_at"`
-	DurationMs  sql.NullInt64  `json:"duration_ms"`
-	ExitCode    sql.NullInt64  `json:"exit_code"`
-	ExitSignal  sql.NullString `json:"exit_signal"`
-	ExitCause   string         `json:"exit_cause"`
-	DetectedBy  string         `json:"detected_by"`
-	Approval    string         `json:"approval"`
-	OutputBytes int64          `json:"output_bytes"`
-	Truncated   int64          `json:"truncated"`
-	RecordingID sql.NullString `json:"recording_id"`
+	ID                string         `json:"id"`
+	TerminalID        sql.NullString `json:"terminal_id"`
+	ProfileID         string         `json:"profile_id"`
+	ActorKind         string         `json:"actor_kind"`
+	ActorID           string         `json:"actor_id"`
+	SessionID         sql.NullString `json:"session_id"`
+	RunID             sql.NullString `json:"run_id"`
+	Command           string         `json:"command"`
+	ArgvDigest        sql.NullString `json:"argv_digest"`
+	Cwd               string         `json:"cwd"`
+	StartedAt         int64          `json:"started_at"`
+	DurationMs        sql.NullInt64  `json:"duration_ms"`
+	ExitCode          sql.NullInt64  `json:"exit_code"`
+	ExitSignal        sql.NullString `json:"exit_signal"`
+	ExitCause         string         `json:"exit_cause"`
+	DetectedBy        string         `json:"detected_by"`
+	Approval          string         `json:"approval"`
+	OutputBytes       int64          `json:"output_bytes"`
+	Truncated         int64          `json:"truncated"`
+	RecordingID       sql.NullString `json:"recording_id"`
+	ActorComputerID   string         `json:"actor_computer_id"`
+	ActorComputerName string         `json:"actor_computer_name"`
 }
 
 func (q *Queries) InsertTerminalCommand(ctx context.Context, arg InsertTerminalCommandParams) error {
@@ -249,6 +253,8 @@ func (q *Queries) InsertTerminalCommand(ctx context.Context, arg InsertTerminalC
 		arg.OutputBytes,
 		arg.Truncated,
 		arg.RecordingID,
+		arg.ActorComputerID,
+		arg.ActorComputerName,
 	)
 	return err
 }

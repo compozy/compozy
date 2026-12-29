@@ -23,6 +23,7 @@ type workspaceAccessAuditPayload struct {
 	TargetProfileID   string                         `json:"target_profile_id"`
 	TargetKind        workspaceaccess.TargetKind     `json:"target_kind"`
 	AllProfiles       bool                           `json:"all_profiles"`
+	TargetComputerID  string                         `json:"target_computer_id,omitempty"`
 	TargetWorkspaceID string                         `json:"target_workspace_id"`
 	Seam              workspaceaccess.Seam           `json:"seam"`
 	Source            workspaceaccess.DecisionSource `json:"source"`
@@ -59,6 +60,7 @@ func (e *workspaceAccessAuditEmitter) EmitWorkspaceAccess(
 		summary = "workspace access granted"
 	}
 	content, err := json.Marshal(workspaceAccessAuditPayload{
+		TargetComputerID:  record.Target.ComputerID,
 		TargetWorkspaceID: strings.TrimSpace(record.TargetID),
 		ActorProfileID:    record.ActorProfileID,
 		TargetProfileID:   record.Target.ProfileID,

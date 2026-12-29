@@ -7,6 +7,34 @@ import (
 	"time"
 )
 
+// CheckInSource is a daemon API value.
+type CheckInSource struct {
+	SourceID      string `json:"source_id"`
+	Polled        bool   `json:"polled"`
+	Result        string `json:"result"`
+	Items         int64  `json:"items"`
+	ItemsMissing  int64  `json:"items_missing"`
+	Error         *Error `json:"error,omitempty"`
+	LastSuccessAt string `json:"last_success_at,omitempty"`
+}
+
+// CheckInToolCall is a daemon API value.
+type CheckInToolCall struct {
+	MatchedReadIDs []string `json:"matched_read_ids"`
+	Seq            int64    `json:"seq"`
+	ToolID         string   `json:"tool_id"`
+	Backend        string   `json:"backend"`
+	MCPServer      string   `json:"mcp_server,omitempty"`
+	Access         string   `json:"access"`
+	Decision       string   `json:"decision"`
+	DenyReason     string   `json:"deny_reason,omitempty"`
+	Outcome        string   `json:"outcome"`
+	Effect         string   `json:"effect"`
+	ErrorCode      string   `json:"error_code,omitempty"`
+	ArgsPreview    string   `json:"args_preview,omitempty"`
+	DurationMS     int64    `json:"duration_ms"`
+}
+
 // CheckInToolSummary is a daemon API value.
 type CheckInToolSummary struct {
 	Errors      int64 `json:"errors"`
@@ -159,6 +187,22 @@ type ClientID string
 // ClientKind is a daemon API value.
 type ClientKind string
 
+// ClientPerformanceRequest is a daemon API value.
+type ClientPerformanceRequest struct {
+	Timings   []ClientTimingSample   `json:"timings,omitempty"`
+	Processes []DesktopProcessSample `json:"processes,omitempty"`
+}
+
+// ClientTimingSample is a daemon API value.
+type ClientTimingSample struct {
+	Kind       string `json:"kind"`
+	Route      string `json:"route"`
+	Source     string `json:"source"`
+	DurationMS int    `json:"duration_ms"`
+	ScriptMS   *int   `json:"script_ms"`
+	LayoutMS   *int   `json:"layout_ms"`
+}
+
 // CloseFailure is a daemon API value.
 type CloseFailure struct {
 	TabID   string    `json:"tab_id"`
@@ -180,6 +224,12 @@ type CloseResult struct {
 // CloseSessionComponentLiveResponse is a daemon API value.
 type CloseSessionComponentLiveResponse struct {
 	Closed bool `json:"closed"`
+}
+
+// ClosedWatch is a daemon API value.
+type ClosedWatch struct {
+	WatchID string `json:"watch_id"`
+	Reason  string `json:"reason"`
 }
 
 // CmdPaletteCatalogChangedEvent is a daemon API value.
@@ -381,68 +431,4 @@ type CompleteRequest struct {
 // ComponentImageRequest is a daemon API value.
 type ComponentImageRequest struct {
 	URL string `json:"url"`
-}
-
-// Computer is a daemon API value.
-type Computer struct {
-	ID                  ComputerID          `json:"id"`
-	AccountID           string              `json:"account_id"`
-	Name                string              `json:"name"`
-	Enabled             bool                `json:"enabled"`
-	Status              string              `json:"status"`
-	PlanState           string              `json:"plan_state"`
-	Version             string              `json:"version"`
-	Platform            string              `json:"platform"`
-	RouteInUse          *ComputerRouteInUse `json:"route_in_use"`
-	Routes              []ComputerRoute     `json:"routes"`
-	Scopes              []Scope             `json:"scopes"`
-	Diagnosis           *ComputerDiagnosis  `json:"diagnosis"`
-	Protocol            *ProtocolRange      `json:"protocol"`
-	LoadBalancingWeight int                 `json:"load_balancing_weight"`
-	AddedAt             time.Time           `json:"added_at"`
-	LastConnectedAt     *time.Time          `json:"last_connected_at"`
-}
-
-// ComputerChange is a daemon API value.
-type ComputerChange struct {
-	ComputerID ComputerID           `json:"computer_id,omitempty"`
-	Computer   *Computer            `json:"computer,omitempty"`
-	Removed    bool                 `json:"removed,omitzero"`
-	SetupID    string               `json:"setup_id,omitempty"`
-	Step       string               `json:"step,omitempty"`
-	State      string               `json:"state,omitempty"`
-	Prompt     *ComputerSetupPrompt `json:"prompt,omitempty"`
-	Error      *ErrorPayload        `json:"error,omitempty"`
-	Answered   bool                 `json:"answered,omitzero"`
-}
-
-// ComputerDiagnosis is a daemon API value.
-type ComputerDiagnosis struct {
-	Step    string    `json:"step"`
-	Code    string    `json:"code"`
-	Message string    `json:"message"`
-	At      time.Time `json:"at"`
-}
-
-// ComputerEvent is a daemon API value.
-type ComputerEvent struct {
-	ID    string         `json:"id"`
-	Event string         `json:"event"`
-	Data  ComputerChange `json:"data"`
-}
-
-// ComputerID is a daemon API value.
-type ComputerID string
-
-// ComputerListResponse is a daemon API value.
-type ComputerListResponse struct {
-	Computers []Computer    `json:"computers"`
-	Local     LocalComputer `json:"local"`
-}
-
-// ComputerMoveBranch is a daemon API value.
-type ComputerMoveBranch struct {
-	Name       string `json:"name"`
-	TargetName string `json:"target_name"`
-	State      string `json:"state"`
 }

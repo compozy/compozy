@@ -24,6 +24,13 @@ Interrupt one child before delivery and check **Stopped early** for an early-sto
 Repeat with a watched reply for the same child and turn. Confirm only one completion reaches
 the parent, while a later unrelated completion still arrives.
 
+Stop a delegated child after it writes an answer. Read its transcript while the stop drains supervision.
+Request a resume during that drain. Confirm the resume waits until the subagent result records the stopped child's answer.
+Confirm the resumed session retains its ID and starts a new runtime instance.
+Repeat with Clear Conversation and an armed reply watch. Verify that a successful watch reconciliation reads the transcript before Clear replaces it.
+Make the result read fail during the stop. Confirm another resume retries the read before it starts a new instance.
+The stop settlement regressions in `internal/session/stop_reason_test.go` cover these requests.
+
 Spawn children through CLI, HTTP/UDS, and the native tool with omitted, true, and false
 `notify_creator`. Exercise needs-input, failure, and stop while the parent is idle, prompting, and
 stopped. Confirm one wake per cause episode, correct child identity and badge metadata, queued
@@ -377,6 +384,21 @@ turn while the child's done badge stays unchanged: a transient eligibility looku
 failure must retry, and a reply watch on an older turn must not cover the newer
 completion. Retry injection must fail the first notifier attempt for each child,
 independently of whether the stop caller or process watcher finalizes it.
+
+## Native tools after the first prompt
+
+1. Use `compozy__session_create` in the same workspace. Confirm that the new session has a provenance link and an unbound runtime.
+2. Send the first prompt. Use `compozy__session_spawn` with `inherit_permissions: true` from that session.
+3. Call `compozy__skill_view` with `name: "compozy"` in the worker. Confirm that the result contains the skill text.
+4. Repeat after the parent becomes a top-level session. Check that the worker cannot call a tool the parent agent denies.
+5. Repeat with an explicit empty tool list. Confirm that the worker cannot read the skill.
+6. Resume a worker from the previous release with an empty inherited tool list. Confirm that it still cannot read the skill.
+7. Repeat after removing a parent denial that applied only at spawn. The old worker must retain its original limits.
+8. Spawn a new worker from the same parent. Confirm that it can read the skill when both agents permit it.
+
+Older workers lack a record of the tools their parent could delegate at spawn. Resume preserves the stored list, even when empty.
+
+The automated cases use `TestManagerSpawnResolvesPermissionSelection`, `TestCreateSpawnedAndCoordinatorSessionsValidateLineage` and `TestDaemonHostedCatalog`.
 
 ## Report every child result (planned, not walked)
 

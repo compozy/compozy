@@ -295,6 +295,80 @@ func (s *memoryVaultStore) DeleteVaultSecret(_ context.Context, ref string) erro
 
 func TestServiceStoresEncryptedSecretsAndResolvesRefs(t *testing.T) {
 	t.Parallel()
+
+	t.Run("Should keep credential tokens private to the owning profile", func(t *testing.T) {
+		t.Parallel()
+		ctx := t.Context()
+		store := newMemoryVaultStore()
+		key := bytes.Repeat([]byte{7}, keySizeBytes)
+		service, err := NewService(store, staticKeyProvider{key: key})
+		if err != nil {
+			t.Fatal(err)
+		}
+		const profile = "00000000000000000000000000"
+		const other = "00000000000000000000000001"
+		const secret = "synthetic-service-account"
+		ref, err := service.PutCredentialToken(ctx, profile, secret)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if ref != "vault:credentials/"+profile+"/onepassword" ||
+			strings.Contains(store.records[ref].EncryptedValue, secret) {
+			t.Fatal("incorrect token storage")
+		}
+		const public = "vault:sessions/demo/other"
+		if _, err := service.PutSecret(ctx, public, "token", "another fixture"); err != nil {
+			t.Fatal(err)
+		}
+		rows, err := service.ListMetadata(ctx, "")
+		if err != nil || len(rows) != 1 || rows[0].Ref != public {
+			t.Fatal("unfiltered metadata must include only public records")
+		}
+		if n, err := verifyStoredKeys(ctx, store, key); err != nil || n != 2 {
+			t.Fatal("key migration must verify both records")
+		}
+		if _, err := service.ResolveCredentialToken(ctx, other); !errors.Is(err, ErrSecretNotFound) {
+			t.Fatal("another profile must have no token")
+		}
+		if _, err := service.ResolveCredentialToken(
+			ctx,
+			profile+"/../"+other,
+		); !errors.Is(
+			err,
+			ErrUnsupportedSecretRef,
+		) {
+			t.Fatal("accepted an invalid profile ID")
+		}
+		_, getErr := service.GetMetadata(ctx, ref)
+		_, putErr := service.PutSecret(ctx, ref, "token", "replacement")
+		_, listErr := service.ListMetadata(ctx, "vault:credentials/")
+		_, resolveErr := service.ResolveRef(ctx, ref)
+		for operation, err := range map[string]error{
+			"metadata": getErr, "put": putErr, "prefix": listErr, "resolve": resolveErr,
+			"delete":              service.DeleteSecret(ctx, ref),
+			"namespace":           ValidateNamespace("credentials"),
+			"session environment": ValidateRef(ref),
+			"hook":                ValidateSecretEnvMap("hook", "hooks", map[string]string{"TOKEN": ref}),
+			"MCP":                 ValidateMCPSecretRefAccess(ref, MCPSecretTarget{Scope: MCPUserScope, ServerName: "demo"}),
+			"extension":           ValidateExtensionSecretRefOwner(ref, "demo"),
+		} {
+			if !errors.Is(err, ErrUnsupportedSecretRef) {
+				t.Errorf("%s must reject the private namespace", operation)
+			}
+		}
+		if value, err := service.ResolveCredentialToken(ctx, profile); err != nil || value != secret {
+			t.Fatal("the credential reader lost access to the original token")
+		}
+		foreignRef, err := CredentialTokenRef(other)
+		if err != nil {
+			t.Fatal(err)
+		}
+		store.records[foreignRef] = store.records[ref]
+		if _, err := service.ResolveCredentialToken(ctx, other); err == nil {
+			t.Fatal("a token copied between profiles must fail authentication")
+		}
+	})
+
 	// Invariant: MCP literal credentials round-trip byte-for-byte, while other secret kinds reject blanks.
 	// Owner: Vault; canonical suite: TestServiceStoresEncryptedSecretsAndResolvesRefs.
 	for _, value := range []string{"", " \t"} {

@@ -2,6 +2,7 @@ import * as m from "@compozy/i18n/messages/session_inspector";
 import { useLocale } from "@compozy/i18n/react";
 import type { ReactNode } from "react";
 import { DetailInspector, cn } from "@compozy/ui";
+import type { SubagentNavigation } from "../contexts/session-subagents-context-value";
 import { deriveSessionContext, type SessionContextView } from "../lib/session-context";
 import { sessionSubagentCounts } from "../lib/session-subagent-summary";
 import type { SessionPayload, SessionCommandsResponse, SessionUsageTurnsResponse } from "../types";
@@ -28,7 +29,7 @@ export interface SessionInspectorProps {
   turnsLoading?: boolean;
   activity?: SessionActivityView;
   /**
-   * The inspected session; a continued or forked one gains its Origin rows, and
+   * The inspected session; a started, continued or forked one gains its Origin rows, and
    * an agent advertising `compact`/`compress` gains Compact now.
    */
   session?: SessionPayload;
@@ -39,6 +40,8 @@ export interface SessionInspectorProps {
   commandsLoading?: boolean;
   /** Opens one of the session's subagents from the Subagents roster (S10). */
   onOpenSubagent?: (subagent: SubagentView, options: SubagentOpenOptions) => void;
+  /** Opens the session that started this one, from the Origin section. */
+  onOpenSession?: SubagentNavigation["openSession"];
   injectedDefaultOpen?: boolean;
   turnsDefaultOpen?: boolean;
   drawerOpen?: boolean;
@@ -58,6 +61,7 @@ export function SessionInspector({
   commands,
   commandsLoading,
   onOpenSubagent,
+  onOpenSession,
   injectedDefaultOpen,
   turnsDefaultOpen,
   drawerOpen,
@@ -99,7 +103,9 @@ export function SessionInspector({
         {session && sessionSubagentCounts(session) !== null ? (
           <SessionInspectorSubagents session={session} onOpen={onOpenSubagent} />
         ) : null}
-        {session ? <SessionInspectorOriginSection session={session} /> : null}
+        {session ? (
+          <SessionInspectorOriginSection session={session} onOpenSession={onOpenSession} />
+        ) : null}
         {caseSection}
       </div>
     </DetailInspector>

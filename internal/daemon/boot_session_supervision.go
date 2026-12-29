@@ -8,6 +8,7 @@ import (
 
 	"github.com/compozy/compozy/internal/retention"
 	"github.com/compozy/compozy/internal/session"
+	"github.com/compozy/compozy/internal/store"
 	"github.com/compozy/compozy/internal/toolruntime"
 )
 
@@ -35,7 +36,13 @@ func sweepSupervisionHistory(ctx context.Context, state *bootState, now time.Tim
 		cutoff := now.Add(-toolruntime.FinishedRecordRetention)
 		_, processErr = sweeper.SweepFinishedProcessRecords(ctx, cutoff, finishedProcessSweepLimit)
 	}
-	return errors.Join(wakeErr, previewErr, processErr)
+	var messageErr error
+	if sweeper, ok := state.registry.(interface {
+		DeleteOldSessionMessageReceipts(context.Context, time.Time) (int64, error)
+	}); ok {
+		_, messageErr = sweeper.DeleteOldSessionMessageReceipts(ctx, now.Add(-store.SessionMessageRetention))
+	}
+	return errors.Join(wakeErr, previewErr, processErr, messageErr)
 }
 
 func (d *Daemon) prepareBootSessionWorkSources(ctx context.Context, state *bootState) error {
@@ -152,7 +159,7 @@ func (d *Daemon) bootSessionSupervision(ctx context.Context, state *bootState, c
 	state.runtimeWorkers.checkpoints = checkpoints
 
 	replacementStops := retention.NewPeriodicWorker("replacement stop settlement", func(ctx context.Context) error {
-		return manager.SweepReplacementStops(ctx, d.currentTime())
+		return errors.Join(manager.SweepReplacementStops(ctx, d.currentTime()), manager.SweepUnverifiedStops(ctx))
 	}, interval, func(err error) { state.logger.Error("replacement stop settlement failed", "error", err) })
 	if err := replacementStops.Start(ctx); err != nil {
 		return fmt.Errorf("daemon: start replacement stop settlement: %w", err)

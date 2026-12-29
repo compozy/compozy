@@ -204,9 +204,8 @@ func (s *MoveService) checkSourceEligibility(ctx context.Context, info *Info) er
 		(info.State != StateActive && info.State != StateStopped) {
 		return moveError("move_not_eligible")
 	}
-	if info.PendingPermissionCount > 0 || info.PendingClarifyCount > 0 || info.PendingPermission ||
-		len(info.PendingInteractions) > 0 {
-		return moveError("move_session_busy_interaction")
+	if err := s.checkMoveInteractions(ctx, info); err != nil {
+		return err
 	}
 	stopped, err := s.checkMoveDescendants(ctx, info)
 	if err != nil {

@@ -71,8 +71,8 @@ func (g *WorkspaceRepo) DeleteWorkspace(ctx context.Context, id string) error {
 		return errors.New("store: workspace id is required")
 	}
 
-	if err := store.ExecuteWrite(ctx, g.db, func(ctx context.Context, tx *store.WriteTx) error {
-		return deleteWorkspaceTx(ctx, sqlcgen.New(tx), trimmedID, store.FormatTimestamp(g.now()))
+	if err := g.withImmediateTransaction(ctx, "delete workspace", func(tx globalSQLExecutor) error {
+		return deleteWorkspaceTx(ctx, tx, trimmedID, store.FormatTimestamp(g.now()))
 	}); err != nil {
 		return err
 	}

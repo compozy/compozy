@@ -97,7 +97,7 @@ func (m *Manager) reuseLocked(t *liveTab) *tabMatch {
 	var best tabMatch
 	bestRank := 3
 	// The list is in ID order. A ready page wins a tie only within its rank.
-	for _, id := range m.listedTabsLocked(t.owner) {
+	for _, id := range m.listedTabsLocked(t.owner, nil) {
 		current := m.tabs[id]
 		if current != nil && current.ready {
 			if m.unloads[current.pageKey()] != nil || current.profile != t.profile {

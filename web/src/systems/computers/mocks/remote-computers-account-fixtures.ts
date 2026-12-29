@@ -170,7 +170,7 @@ export const ACCOUNT_UNADDED_COMPUTERS: readonly AccountUnaddedComputerFixture[]
     id: "cmp_2d7n4k6v",
     name: "homelab",
     platform: "linux_arm64",
-    iconKind: "server",
+    iconKind: "linux",
     online: false,
     hostedOnly: false,
     linkedVia: "device",

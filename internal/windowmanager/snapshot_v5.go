@@ -15,6 +15,10 @@ func decodeSnapshotJSON(encoded []byte, target any) error {
 	if err != nil {
 		return err
 	}
+	return decodeStrictSnapshot(encoded, target)
+}
+
+func decodeStrictSnapshot(encoded []byte, target any) error {
 	decoder := json.NewDecoder(bytes.NewReader(encoded))
 	decoder.DisallowUnknownFields()
 	if err := decoder.Decode(target); err != nil {
@@ -35,18 +39,8 @@ func DecodeSnapshot(encoded []byte) (Snapshot, MigrationSummary, error) {
 		return Snapshot{}, MigrationSummary{}, err
 	}
 	if header.Version == SnapshotVersion {
-		var current Snapshot
-		if err := decodeSnapshotJSON(encoded, &current); err != nil {
-			return Snapshot{}, MigrationSummary{}, err
-		}
-		migrateSavedWindows(current.Windows, current.ClosedEntries)
-		for _, entries := range [][]HistoryEntry{current.History.Undo, current.History.Redo} {
-			for i := range entries {
-				migrateSavedHistoryState(&entries[i].Before)
-				migrateSavedHistoryState(&entries[i].After)
-			}
-		}
-		return current, MigrationSummary{}, ValidateSnapshot(current)
+		current, err := DecodeCurrentSnapshot(encoded)
+		return current, MigrationSummary{}, err
 	}
 	var legacy SnapshotV5
 	var err error
@@ -64,6 +58,34 @@ func DecodeSnapshot(encoded []byte) (Snapshot, MigrationSummary, error) {
 		return Snapshot{}, MigrationSummary{}, err
 	}
 	return ConvertSnapshotV5(legacy)
+}
+
+// DecodeCurrentSnapshot reads the current format after the caller checks the version.
+// Decode the overrides separately so translation never has to encode the window history again.
+func DecodeCurrentSnapshot(encoded []byte) (Snapshot, error) {
+	var saved struct {
+		Snapshot
+		Overrides json.RawMessage `json:"overrides"`
+	}
+	if err := decodeStrictSnapshot(encoded, &saved); err != nil {
+		return Snapshot{}, err
+	}
+	current := saved.Snapshot
+	if saved.Overrides != nil {
+		overrides, _, err := DecodeWorkspaceConfigJSON(saved.Overrides)
+		if err != nil {
+			return Snapshot{}, fmt.Errorf("decode workspace overrides: %w", err)
+		}
+		current.Overrides = overrides
+	}
+	migrateSavedWindows(current.Windows, current.ClosedEntries)
+	for _, entries := range [][]HistoryEntry{current.History.Undo, current.History.Redo} {
+		for i := range entries {
+			migrateSavedHistoryState(&entries[i].Before)
+			migrateSavedHistoryState(&entries[i].After)
+		}
+	}
+	return current, ValidateSnapshot(current)
 }
 
 type snapshotConverter struct {

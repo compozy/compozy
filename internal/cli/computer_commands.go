@@ -107,6 +107,7 @@ config set
 config show
 config unset
 config validate
+credential
 daemon
 doc
 extension build

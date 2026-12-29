@@ -31,6 +31,7 @@ import (
 	apitestutil "github.com/compozy/compozy/internal/api/testutil"
 	"github.com/compozy/compozy/internal/computers"
 	compozyconfig "github.com/compozy/compozy/internal/config"
+	"github.com/compozy/compozy/internal/credential"
 	"github.com/compozy/compozy/internal/diagnostics"
 	mcpauth "github.com/compozy/compozy/internal/mcp/auth"
 	"github.com/compozy/compozy/internal/mention"
@@ -181,6 +182,7 @@ func assertRegisteredRouteContract(t *testing.T) {
 		"POST /api/computers/placement",
 		"POST /api/computers/setups/:setup_id/answer",
 		"GET /api/host/resources",
+		"POST /api/client-performance",
 		"CONNECT /c/:computer_id/*path",
 		"DELETE /c/:computer_id/*path",
 		"GET /c/:computer_id/*path",
@@ -340,6 +342,27 @@ func assertRegisteredRouteContract(t *testing.T) {
 		"GET /api/automation/triggers/:id",
 		"GET /api/automation/triggers/:id/runs",
 		"GET /api/workspaces/:workspace_id/automation/suggestions",
+		"POST /api/workspaces/:workspace_id/sessions/:session_id/credential-requests",
+		"GET /api/credentials/requests",
+		"GET /api/credentials/requests/:id",
+		"POST /api/credentials/requests/:id/approve",
+		"POST /api/credentials/requests/:id/deny",
+		"POST /api/credentials/requests/:id/cancel",
+		"GET /api/credentials/grants",
+		"DELETE /api/credentials/grants/:id",
+		"GET /api/credentials/uses",
+		"GET /api/credentials/signing-context",
+		"GET /api/credentials/approvers",
+		"POST /api/credentials/approvers/challenges",
+		"POST /api/credentials/approvers",
+		"POST /api/credentials/approvers/:id/confirm",
+		"DELETE /api/credentials/approvers/:id",
+		"DELETE /api/credentials/source",
+		"GET /api/credentials/source",
+		"PUT /api/credentials/source",
+		"POST /api/credentials/source/check",
+		"GET /api/credentials/items",
+		"GET /api/credentials/items/fields",
 		"GET /api/doctor",
 		"GET /api/drain",
 		"POST /api/drain",
@@ -427,6 +450,7 @@ func assertRegisteredRouteContract(t *testing.T) {
 		"GET /api/roles",
 		"GET /api/roles/:role",
 		"GET /api/sessions",
+		"GET /api/sessions/rows",
 		"GET /api/sessions/agent-choices",
 		"GET /api/sessions/attention-summary",
 		"GET /api/sessions/facets",
@@ -435,6 +459,7 @@ func assertRegisteredRouteContract(t *testing.T) {
 		"GET /api/sessions/search",
 		"GET /api/sessions/search/index",
 		"GET /api/sessions/search/preview",
+		"GET /api/sessions/messages",
 		"GET /api/sessions/catalog-stream",
 		"GET /api/session-moves",
 		"GET /api/session-moves/:move_id",
@@ -449,6 +474,7 @@ func assertRegisteredRouteContract(t *testing.T) {
 		"GET /api/sessions/:session_id/release-checkout/preview",
 		"POST /api/sessions/:session_id/release-checkout",
 		"GET /api/workspaces/:workspace_id/sessions",
+		"GET /api/workspaces/:workspace_id/sessions/rows",
 		"GET /api/workspaces/:workspace_id/sessions/:session_id/subagents",
 		"GET /api/workspaces/:workspace_id/sessions/:session_id/monitors",
 		"POST /api/workspaces/:workspace_id/sessions/:session_id/monitors/:monitor_id/cancel",
@@ -509,10 +535,12 @@ func assertRegisteredRouteContract(t *testing.T) {
 		"GET /api/sessions/:session_id/stream",
 		"GET /api/sessions/:session_id/transcript/search",
 		"GET /api/sessions/:session_id/transcript/images/:digest",
+		"GET /api/sessions/:session_id/transcript/tools/:tool_call_id",
 		"GET /api/sessions/:session_id/transcript/outline",
 		"GET /api/sessions/:session_id/trace",
 		"GET /api/workspaces/:workspace_id/sessions/:session_id/transcript/search",
 		"GET /api/workspaces/:workspace_id/sessions/:session_id/transcript/images/:digest",
+		"GET /api/workspaces/:workspace_id/sessions/:session_id/transcript/tools/:tool_call_id",
 		"GET /api/workspaces/:workspace_id/sessions/:session_id/transcript/outline",
 		"GET /api/workspaces/:workspace_id/sessions/:session_id/trace",
 		"GET /api/workspaces/:workspace_id/sessions/:session_id/stream",
@@ -529,6 +557,9 @@ func assertRegisteredRouteContract(t *testing.T) {
 		"GET /api/settings/hooks-extensions",
 		"GET /api/settings/runtime-mcp-servers",
 		"POST /api/settings/runtime-mcp-servers/:runtime/:name/import",
+		"GET /api/settings/project-declarations",
+		"PUT /api/settings/project-declarations/:id/approval",
+		"DELETE /api/settings/project-declarations/:id/approval",
 		"PUT /api/settings/mcp-servers/:name/approval",
 		"DELETE /api/settings/mcp-servers/:name/approval",
 		"GET /api/workspaces/:workspace_id/sessions/:session_id/mcp",
@@ -692,6 +723,7 @@ func assertRegisteredRouteContract(t *testing.T) {
 		"POST /api/notifications/attention/acknowledge",
 		"POST /api/sessions",
 		"POST /api/sessions/archive-stopped",
+		"POST /api/sessions/mark-seen",
 		"POST /api/sessions/history-cleanup",
 		"POST /api/sessions/history-cleanup/stop",
 		"POST /api/sessions/search/index/rebuild",
@@ -1999,11 +2031,23 @@ func TestRuntimeIdentityHandlerStaysIndependentFromRuntimeAggregation(t *testing
 
 		var response map[string]json.RawMessage
 		decodeJSONResponse(t, recorder, &response)
-		if len(response) != 2 || response["schema_version"] == nil || response["daemon"] == nil {
+		if len(response) != 3 || response["schema_version"] == nil || response["daemon"] == nil {
 			t.Fatalf(
-				"identity response keys = %v, want schema_version and daemon only",
+				"identity response keys = %v, want schema_version, capabilities and daemon only",
 				slices.Sorted(maps.Keys(response)),
 			)
+		}
+		var capabilities []string
+		if err := json.Unmarshal(response["capabilities"], &capabilities); err != nil ||
+			!slices.Equal(
+				capabilities,
+				[]string{
+					contract.CapabilityCredentials,
+					contract.CapabilitySessionRows,
+					contract.CapabilityToolDetails,
+				},
+			) {
+			t.Fatalf("identity capabilities = %v, error = %v", capabilities, err)
 		}
 		var daemon contract.DaemonIdentityPayload
 		if err := json.Unmarshal(response["daemon"], &daemon); err != nil {
@@ -3681,7 +3725,7 @@ func TestSessionTranscriptHandlerReturnsEntries(t *testing.T) {
 	manager := &stubSessionManager{
 		StatusFn: func(_ context.Context, id string) (*session.Info, error) {
 			info := apitestutil.NewSessionInfo(id)
-			info.TranscriptEpoch = 5
+			info.TranscriptEpoch = 4
 			return info, nil
 		},
 		TranscriptPageFn: func(_ context.Context, id string, query transcript.PageQuery) (transcript.Page, error) {
@@ -3689,6 +3733,7 @@ func TestSessionTranscriptHandlerReturnsEntries(t *testing.T) {
 				t.Fatalf("TranscriptPage() call = %q %#v, want bounded default tail", id, query)
 			}
 			return transcript.Page{
+				Epoch: 5,
 				Entries: []transcript.Entry{{
 					StartSequence: 1,
 					Sequence:      1,
@@ -4448,8 +4493,9 @@ func TestRequestLoggingLevels(t *testing.T) {
 		}
 	})
 	const (
-		sessionsRoute = "/api/sessions"
-		presenceRoute = "/api/workspaces/:workspace_id/sessions/:session_id/presence"
+		sessionsRoute    = "/api/sessions"
+		performanceRoute = "/api/client-performance"
+		presenceRoute    = "/api/workspaces/:workspace_id/sessions/:session_id/presence"
 	)
 	for _, tc := range []struct {
 		name, method, route, wantLevel string
@@ -4475,6 +4521,22 @@ func TestRequestLoggingLevels(t *testing.T) {
 		{
 			name: "Should omit a presence renewal at info", method: http.MethodPost, route: presenceRoute,
 			status: http.StatusOK, configured: slog.LevelInfo,
+		},
+		{
+			name: "Should omit client reports at info", method: http.MethodPost, route: performanceRoute,
+			status: http.StatusOK, configured: slog.LevelInfo,
+		},
+		{
+			name: "Should log throttled client reports at debug", method: http.MethodPost, route: performanceRoute,
+			status: http.StatusTooManyRequests, configured: slog.LevelDebug, wantLevel: "DEBUG",
+		},
+		{
+			name: "Should retain invalid client reports at warn", method: http.MethodPost, route: performanceRoute,
+			status: http.StatusBadRequest, configured: slog.LevelInfo, wantLevel: "WARN",
+		},
+		{
+			name: "Should retain other rate limits at warn", method: http.MethodPost, route: sessionsRoute,
+			status: http.StatusTooManyRequests, configured: slog.LevelInfo, wantLevel: "WARN",
 		},
 		{
 			name: "Should retain a refused presence renewal at warn", method: http.MethodPost, route: presenceRoute,
@@ -4716,6 +4778,107 @@ func TestRequestLoggingContent(t *testing.T) {
 			}
 			if strings.Contains(logs.String(), "private") {
 				t.Fatalf("request log contains request data: %s", logs.String())
+			}
+		})
+	}
+}
+
+type failingCredentialReadStore struct {
+	credential.Store
+	err error
+}
+
+func (s failingCredentialReadStore) CredentialRead(
+	ctx context.Context, _ func() time.Time, _ func(credential.Reader, time.Time) error,
+) error {
+	if err := ctx.Err(); err != nil {
+		return fmt.Errorf("read credential requests: %w", err)
+	}
+	return s.err
+}
+
+func TestCredentialRequestFailureLogging(t *testing.T) {
+	t.Parallel()
+	const (
+		requestsPath  = "/api/credentials/requests"
+		approversPath = "/api/credentials/approvers"
+		secret        = "synthetic-bearer-value"
+		storeError    = "database is locked; Authorization: Bearer " + secret
+		safeCause     = "database is locked; Authorization: [REDACTED]"
+	)
+	for _, tc := range []struct {
+		name      string
+		path      string
+		storeErr  error
+		canceled  bool
+		status    int
+		level     string
+		loggedErr any
+	}{
+		{
+			name: "Should record a canceled credential read without an error",
+			path: requestsPath, canceled: true, status: 499, level: "DEBUG",
+		},
+		{
+			name: "Should record the redacted cause of a credential store failure",
+			path: requestsPath, storeErr: errors.New(storeError),
+			status: http.StatusServiceUnavailable, level: "ERROR", loggedErr: safeCause,
+		},
+		{
+			name: "Should record a canceled approver read without an error",
+			path: approversPath, canceled: true, status: 499, level: "DEBUG",
+		},
+		{
+			name: "Should record the redacted cause of a wrapped approver store failure",
+			path: approversPath, storeErr: fmt.Errorf("read approval state: %w", errors.New(storeError)),
+			status: http.StatusServiceUnavailable, level: "ERROR",
+			loggedErr: "read approval state: " + safeCause,
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			var logs bytes.Buffer
+			logger := slog.New(slog.NewJSONHandler(&logs, &slog.HandlerOptions{Level: slog.LevelDebug}))
+			engine := gin.New()
+			engine.Use(requestLoggingMiddleware(logger, engine))
+			core.RegisterCredentialRoutes(engine.Group("/api"), &core.BaseHandlers{
+				Credentials: credential.New(credential.Options{
+					Store: failingCredentialReadStore{err: tc.storeErr},
+				}),
+			})
+
+			ctx, cancel := context.WithCancel(t.Context())
+			defer cancel()
+			if tc.canceled {
+				cancel()
+			}
+			response := httptest.NewRecorder()
+			engine.ServeHTTP(response, httptest.NewRequestWithContext(ctx, http.MethodGet, tc.path, http.NoBody))
+
+			if strings.Contains(response.Body.String(), secret) || strings.Contains(logs.String(), secret) {
+				t.Fatal("credential value appeared in the response or log")
+			}
+			var payload contract.ErrorPayload
+			if err := json.Unmarshal(response.Body.Bytes(), &payload); err != nil {
+				t.Fatal(err)
+			}
+			if response.Code != tc.status || payload.Code != "credential_source_unavailable" ||
+				payload.Error != credential.ErrSourceUnavailable.Message() || len(payload.Details) != 0 {
+				t.Fatalf(
+					"response = %d %#v, want %d with the public credential error",
+					response.Code,
+					payload,
+					tc.status,
+				)
+			}
+
+			var entry map[string]any
+			if err := json.Unmarshal(logs.Bytes(), &entry); err != nil {
+				t.Fatal(err)
+			}
+			if entry["path"] != tc.path || entry["status"] != float64(tc.status) ||
+				entry["level"] != tc.level || entry["error"] != tc.loggedErr {
+				t.Fatalf("request log = %s", logs.String())
 			}
 		})
 	}

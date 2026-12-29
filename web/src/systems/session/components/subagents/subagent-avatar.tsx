@@ -3,6 +3,7 @@ import { useReducedMotionConfig } from "motion/react";
 import { Avatar, AvatarFallback, KindIcon, StatusDot, cn } from "@compozy/ui";
 
 import { AgentIdentityMark } from "@/systems/agent/components/agent-identity-mark";
+import type { AgentIdentityScope } from "@/systems/agent/lib/agent-identity-context";
 
 import { subagentDot } from "./subagent-format";
 import type { SubagentStatus } from "./types";
@@ -14,6 +15,8 @@ export interface SubagentAvatarProps {
   provider: string | null | undefined;
   /** The delegated agent's slug: its face replaces the provider tile, which stays the fallback. */
   agent?: string | null;
+  /** Where the agent is, when it is not on the computer of this surface. */
+  agentScope?: AgentIdentityScope;
   /** Outcome dot (reply cards); subagent rows omit it and carry a `StateGlyph` in their trail. */
   status?: SubagentStatus;
   /** `md` = 24 px (cards, groups); `sm` = 20 px (roster, chip preview). */
@@ -38,6 +41,7 @@ const RING_SURFACE = {
 export function SubagentAvatar({
   provider,
   agent,
+  agentScope,
   status,
   size = "md",
   surface = "canvas",
@@ -66,7 +70,12 @@ export function SubagentAvatar({
         data-slot="subagent-avatar"
         data-status={status}
       >
-        <AgentIdentityMark name={agent} quietIdle size={size === "sm" ? 20 : 24} />
+        <AgentIdentityMark
+          agentScope={agentScope}
+          name={agent}
+          quietIdle
+          size={size === "sm" ? 20 : 24}
+        />
         {statusDot}
       </span>
     );

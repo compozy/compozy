@@ -94,6 +94,7 @@ var allowedMatcherFieldsByFamily = map[HookEventFamily]map[string]struct{}{
 		"message_role":        {},
 		"message_delta_type":  {},
 	},
+	HookEventFamilyCredential: {matcherWorkspaceIDKey: {}},
 	HookEventFamilyContext: {
 		matcherWorkspaceIDKey: {},
 		matcherWorktreeIDKey:  {},

@@ -1,30 +1,39 @@
+import { parseTimestamp } from "@compozy/client-core";
 import * as m from "@compozy/i18n/messages/mobile_needs_you";
 import { useLocale } from "@compozy/i18n/react";
 import CloudOff from "lucide-react-native/icons/cloud-off";
 import CircleCheck from "lucide-react-native/icons/circle-check";
 import RotateCw from "lucide-react-native/icons/rotate-cw";
-import type { ReactNode } from "react";
+import { Fragment, type ReactNode } from "react";
 import { RefreshControl, View } from "react-native";
 import { KeyboardAwareScrollView } from "react-native-keyboard-controller";
-import Animated, { FadeOut, LinearTransition, ReduceMotion } from "react-native-reanimated";
 
 import { Button, EmptyState, Icon, Notice, Skeleton, Surface, Text } from "@/components/ui";
 import { useThemeColor } from "@/theme/use-theme-color";
 
+import { CardMotion } from "./card-motion";
 import type { NeedsYouEntry, NeedsYouSnapshot, QuestionAnswer } from "./needs-you-store";
 import { RequestCard } from "./request-card";
 
 const ROW_OF_CHOICES = ["refuse", "always", "once"] as const;
 
-/** `--duration-slow` and `--duration-fast`. */
-const CARD_MOVE = LinearTransition.duration(260).reduceMotion(ReduceMotion.System);
-const CARD_LEAVE = FadeOut.duration(120).reduceMotion(ReduceMotion.System);
+/** A card of another feature between the requests, at the place of its age. */
+export interface QueueCard {
+  key: string;
+  createdAt: string;
+  /** A `CardMotion` with the card. */
+  content: ReactNode;
+}
 
 export interface NeedsYouListProps {
   state: Pick<
     NeedsYouSnapshot,
     "status" | "stale" | "entries" | "offlineComputers" | "unreadComputers" | "loadedAt"
   >;
+  /** More cards that wait for the user. */
+  extra?: readonly QueueCard[];
+  /** What needs the user but is not a request of an agent. It shows above the requests. */
+  header?: ReactNode;
   refreshing?: boolean;
   onRefresh?(): void;
   onDecide?(entry: NeedsYouEntry, decision: string): void;
@@ -90,8 +99,12 @@ export function RequestScroll({
   );
 }
 
+const NO_CARDS: readonly QueueCard[] = [];
+
 function ListBody({
   state,
+  extra = NO_CARDS,
+  header,
   refreshing,
   onRefresh,
   onDecide,
@@ -100,7 +113,7 @@ function ListBody({
   onOpenSession,
 }: NeedsYouListProps) {
   const locale = useLocale();
-  if (state.status === "loading") {
+  if (state.status === "loading" && extra.length === 0) {
     return (
       <View
         accessible
@@ -114,7 +127,7 @@ function ListBody({
     );
   }
 
-  if (state.status === "error") {
+  if (state.status === "error" && extra.length === 0) {
     return (
       <EmptyState
         icon={CloudOff}
@@ -135,35 +148,52 @@ function ListBody({
     );
   }
 
-  const { entries } = state;
   // The time of the load, so the ages change together and not in the middle of a tap.
   const now = new Date(state.loadedAt);
+  const requests = state.entries.map(entry => ({
+    key: entry.item.key,
+    createdAt: entry.item.interaction.created_at,
+    content: (
+      <CardMotion>
+        <RequestCard
+          entry={entry}
+          now={now}
+          onDecide={onDecide && (decision => onDecide(entry, decision))}
+          onAnswer={onAnswer && (answer => onAnswer(entry, answer))}
+          onDraft={onDraft && (text => onDraft(entry, text))}
+          onOpenSession={onOpenSession && (() => onOpenSession(entry))}
+        />
+      </CardMotion>
+    ),
+  }));
+  const cards = withExtra(requests, extra);
   return (
     <View className="flex-1 gap-3">
+      {state.status === "error" && (
+        <Notice icon={CloudOff} text={m.mobile_needs_you_load_failed({}, { locale })} />
+      )}
       {state.stale && <Notice icon={CloudOff} text={m.mobile_needs_you_stale({}, { locale })} />}
       {/* Above the requests: below them, a long list hides that requests are missing. */}
       <ComputerLines offline={state.offlineComputers} unread={state.unreadComputers} />
-      {entries.length === 0 ? (
+      {header}
+      {cards.length === 0 && !header ? (
         <EmptyState
           icon={CircleCheck}
           title={m.mobile_needs_you_empty({}, { locale })}
           className="flex-1"
         />
       ) : (
-        entries.map(entry => (
-          <Animated.View key={entry.item.key} layout={CARD_MOVE} exiting={CARD_LEAVE}>
-            <RequestCard
-              entry={entry}
-              now={now}
-              onDecide={onDecide && (decision => onDecide(entry, decision))}
-              onAnswer={onAnswer && (answer => onAnswer(entry, answer))}
-              onDraft={onDraft && (text => onDraft(entry, text))}
-              onOpenSession={onOpenSession && (() => onOpenSession(entry))}
-            />
-          </Animated.View>
-        ))
+        cards.map(({ key, content }) => <Fragment key={key}>{content}</Fragment>)
       )}
     </View>
+  );
+}
+
+/** The queue is already sorted, so only the cards of other features need a place in it. */
+function withExtra(requests: QueueCard[], extra: readonly QueueCard[]): QueueCard[] {
+  if (extra.length === 0) return requests;
+  return [...requests, ...extra].sort(
+    (a, b) => parseTimestamp(a.createdAt) - parseTimestamp(b.createdAt)
   );
 }
 

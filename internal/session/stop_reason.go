@@ -170,22 +170,12 @@ func (m *Manager) RequestStopWithCause(ctx context.Context, id string, cause Sto
 		}
 		defer releaseFamily()
 	}
-	_, err := m.requestSessionStop(ctx, id, cause, detail)
+	run, err := m.requestSessionStop(ctx, id, cause, detail)
 	if err != nil {
 		return err
 	}
-	if cause == CauseUserRequested {
-		if sideErr := m.stopSideSessions(ctx, id, false); sideErr != nil {
-			m.logger.ErrorContext(ctx, "session.side.stop_cascade", "session_id", id, "error", sideErr)
-			err = errors.Join(err, sideErr)
-		}
-	}
-	if cause != CauseShutdown && cause != CauseProcessExited {
-		if service := m.subagentService(); service != nil {
-			err = errors.Join(err, service.OnParentStopped(ctx, id))
-		}
-	}
-	return err
+	m.stopOwnedSessions(ctx, id, cause, run)
+	return nil
 }
 
 // StopWithCause waits for the same operation used by asynchronous stop requests.
@@ -235,22 +225,23 @@ func (m *Manager) guardedStopWithCauseReceipt(
 	if err != nil || run == nil {
 		return false, err
 	}
-	cascade := guard == nil || !guard.sourceOnly
-	var sideErr error
+	cascade := (guard == nil || !guard.sourceOnly) && (run.guard == nil || !run.guard.sourceOnly)
 	if cascade {
-		sideErr = m.stopOwnedSessions(ctx, id, cause)
+		m.stopOwnedSessions(ctx, id, cause, run)
 	}
 	outcome, err := m.waitSessionStopRun(ctx, strings.TrimSpace(id), run)
 	if previousRun == run && outcome.Verified && outcome.FinalState == StateStopped {
 		err = nil
 	}
 	if err == nil {
-		err = settleStoppedChild(ctx, run, previousRun, subagentService, id)
+		_, err = settleStoppedChild(ctx, run, previousRun, subagentService, id)
 	}
-	if cascade && cause == CauseUserRequested {
-		sideErr = errors.Join(sideErr, m.stopSideSessions(ctx, id, true))
+	if cascade && run.cascadeCause(cause) == CauseUserRequested {
+		if sideErr := m.stopSideSessions(ctx, id, true); sideErr != nil {
+			m.logger.ErrorContext(ctx, "session.side.stop_cascade", "session_id", id, "error", sideErr)
+		}
 	}
-	return true, errors.Join(err, coverageErr, sideErr)
+	return true, errors.Join(err, coverageErr)
 }
 
 func settleStoppedChild(
@@ -258,24 +249,24 @@ func settleStoppedChild(
 	run, previousRun *sessionStopRun,
 	service SubagentService,
 	id string,
-) error {
+) (bool, error) {
 	if run.childSettled.Load() {
-		return nil
+		return true, nil
 	}
 	if service == nil {
 		if previousRun != run {
 			run.childSettled.Store(true)
 		}
-		return nil
+		return previousRun != run, nil
 	}
 	settled, err := settleChildOnStop(ctx, service, id)
 	if err != nil {
-		return err
+		return false, err
 	}
 	if settled {
 		run.childSettled.Store(true)
 	}
-	return nil
+	return settled, nil
 }
 
 func settleChildOnStop(ctx context.Context, service SubagentService, id string) (bool, error) {
@@ -288,21 +279,24 @@ func settleChildOnStop(ctx context.Context, service SubagentService, id string) 
 	return true, nil
 }
 
-func (m *Manager) stopOwnedSessions(ctx context.Context, id string, cause StopCause) error {
-	var sideErr error
+func (m *Manager) stopOwnedSessions(ctx context.Context, id string, requested StopCause, run *sessionStopRun) {
+	if run.guard != nil && run.guard.sourceOnly {
+		return
+	}
+	cause := run.cascadeCause(requested)
+	if !stopCauseCascades(cause) {
+		return
+	}
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), defaultLifecycleTimeout)
+	defer cancel()
 	if cause == CauseUserRequested {
-		sideErr = m.stopSideSessions(ctx, id, false)
+		sideErr := m.stopSideSessions(ctx, id, false)
 		if sideErr != nil {
 			m.logger.ErrorContext(ctx, "session.side.stop_cascade", "session_id", id, "error", sideErr)
 		}
 	}
-	if service := m.subagentService(); service != nil && cause != CauseShutdown && cause != CauseProcessExited {
-		if cascadeErr := service.OnParentStopped(ctx, id); cascadeErr != nil {
-			m.logger.ErrorContext(ctx, "subagent.stop_cascade", "session_id", id, "error", cascadeErr)
-			return errors.Join(sideErr, cascadeErr)
-		}
-	}
-	return sideErr
+	// Recovered sessions can stop without an in-memory commit.
+	m.notifyParentStop(ctx, id, cause, run)
 }
 
 func (m *Manager) finalizedStopRun(id string) *sessionStopRun {
@@ -392,6 +386,9 @@ func (m *Manager) prepareStopWithCauseMode(
 	if err != nil {
 		return nil, nil, false, false, false, err
 	}
+	if run != nil {
+		m.onStopCommitted(ctx, session, run)
+	}
 	if err := waitForPromptSetup(ctx, session, promptSetupDone); err != nil {
 		return nil, nil, false, false, false, fmt.Errorf("session: prepare stop prompt setup wait for %q: %w", id, err)
 	}
@@ -432,6 +429,9 @@ func (m *Manager) prepareStopStateAndGoals(
 		return nil, fmt.Errorf("session: prepare stop state sync for %q: %w", session.ID, err)
 	}
 	if writeMeta {
+		if stop := m.daemonShutdown.Load(); stop != nil && !stop.restart && cause == CauseUserRequested {
+			markInterruptedDaemonStop(session, cause, detail, nil)
+		}
 		if err := m.persistSessionLifecycleState(ctx, session, false); err != nil {
 			return nil, fmt.Errorf(
 				"session: prepare stop lifecycle write for %q: %w",

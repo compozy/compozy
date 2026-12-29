@@ -65,7 +65,7 @@ func (s *daemonExtensionService) resolveExtensionScope(
 	if scope == extensionInstallationScopeGlobal && workspaceID != "" {
 		return target, extensionScopeError("workspace_id", "global scope cannot select a workspace")
 	}
-	if scope == "workspace" && workspaceID == "" {
+	if scope == resourceScopeWorkspaceKind && workspaceID == "" {
 		workspaceID = strings.TrimSpace(actor.Scope.WorkspaceID)
 		if workspaceID == "" {
 			return target, extensionScopeError("workspace_id", "workspace scope requires a workspace")

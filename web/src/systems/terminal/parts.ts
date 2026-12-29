@@ -36,6 +36,7 @@ export {
 export { TerminalQuoteBlock, TerminalSelectionActions } from "./components/terminal-quote-block";
 export {
   isTerminalPermission,
+  reachTerminalPermissionDetail,
   terminalBlockedRememberedDecisions,
   terminalPermissionDetail,
   type TerminalPermissionDetail,

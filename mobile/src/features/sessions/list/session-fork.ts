@@ -12,13 +12,14 @@ const running = new Set<string>();
 export interface ForkOptions {
   /** Forks from one message ("Fork from here"). Without it, the fork has the whole conversation. */
   messageId?: string;
+  repairWorktree?(): Promise<boolean>;
 }
 
 /** Forks a session. Null while the same fork already runs. */
 export async function forkSession(
   api: SessionsApi,
   ref: SessionRef,
-  { messageId }: ForkOptions = {}
+  { messageId, repairWorktree }: ForkOptions = {}
 ): Promise<SessionRef | null> {
   const point = `${sessionKey(ref)}:${messageId ?? ""}`;
   if (running.has(point)) return null;
@@ -26,7 +27,12 @@ export async function forkSession(
   const idempotencyKey = openKeys.get(point) ?? Crypto.randomUUID();
   openKeys.set(point, idempotencyKey);
   try {
-    const fork = await api.fork(ref, { ...(messageId ? { messageId } : {}), idempotencyKey });
+    const request = { ...(messageId ? { messageId } : {}), idempotencyKey };
+    const fork = await api.fork(ref, request).catch(async (cause: unknown) => {
+      if (!repairWorktree || toComputerApiError(cause).code !== "worktree_missing") throw cause;
+      if (!(await repairWorktree())) return null;
+      return api.fork(ref, request);
+    });
     openKeys.delete(point);
     return fork;
   } catch (cause) {

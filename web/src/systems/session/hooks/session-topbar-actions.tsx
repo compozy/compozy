@@ -1,3 +1,4 @@
+import type { SessionWorktreeRecovery } from "../components/session-worktree-binding-chip";
 import type { SessionBrowserProps } from "../components/session-browser-actions";
 import type { SessionTerminalProps } from "../components/session-terminal-actions";
 import type { WorktreePayload } from "@/systems/workspace";
@@ -10,6 +11,7 @@ import type { SessionPayload } from "../types";
 import type { SessionLinkedWorkModel } from "./use-session-linked-work";
 
 interface SessionTopbarWorktreeBinding {
+  recovery?: SessionWorktreeRecovery;
   worktreeId: string;
   worktree: WorktreePayload | undefined;
   onOpenContext?: () => void;
@@ -91,7 +93,7 @@ export interface UseSessionTopbarSlotInput {
    */
   composerContextControl?: boolean;
   onSidebarToggle: () => void;
-  onStop: (processes?: SessionProcessPolicy) => void;
+  onStop: (processes?: SessionProcessPolicy, includeChildren?: boolean) => void;
   onUnarchive: () => void;
   /** Continued/forked origin shown as the status-line pill. */
   origin?: SessionOriginView | null;

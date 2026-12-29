@@ -57,6 +57,7 @@ func (h *BaseHandlers) enrichAgentMePayload(
 
 func sessionInfoFromAgentCaller(caller agentidentity.Caller) *session.Info {
 	return &session.Info{
+		StartedBy:        caller.Session.StartedBy,
 		ID:               strings.TrimSpace(caller.Session.ID),
 		ProfileID:        strings.TrimSpace(caller.Session.ProfileID),
 		Name:             strings.TrimSpace(caller.Session.Name),

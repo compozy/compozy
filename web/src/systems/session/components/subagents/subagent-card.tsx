@@ -1,3 +1,4 @@
+import { SubagentSeenSlot } from "./subagent-seen-slot";
 import { type Locale } from "@compozy/i18n";
 import { useLocale } from "@compozy/i18n/react";
 import * as m from "@compozy/i18n/messages/session_subagents";
@@ -245,6 +246,7 @@ function SubagentCardTrail({
   return (
     <>
       <span className="inline-flex shrink-0 items-center gap-2">
+        <SubagentSeenSlot subagent={subagent} />
         {pullRequest ? <SubagentPullRequestLink pr={pullRequest} /> : null}
         <SubagentRowTrail subagent={subagent} stale={stale} glyph />
       </span>

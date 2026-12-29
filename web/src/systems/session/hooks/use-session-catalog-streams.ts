@@ -1,4 +1,4 @@
-import { isRemoteComputerId } from "@/lib/computer-scope";
+import { isRemoteComputerId, type ComputerId } from "@/lib/computer-scope";
 import { useCurrentComputerId } from "@/hooks/use-current-computer-id";
 import { useStore, useSelector } from "@xstate/store-react";
 import { useEffect, useRef } from "react";
@@ -17,12 +17,32 @@ import { useProfileReadScope, useProfileReadScopeParams } from "@/systems/profil
 import { USER_SCOPE_SELECTOR } from "@/systems/workspace";
 
 import { sessionKeys } from "../lib/query-keys";
+import { createCredentialRequestReconciler } from "../lib/session-credential-reconciler";
 import {
   sessionCatalogStreamStatusOptions,
   sessionCatalogStreamURL,
 } from "../lib/session-catalog-stream-coverage";
+import {
+  AGENT_INSTANCE_UPDATED_EVENT,
+  createCatalogStreamLiveness,
+  instanceCatalogChange,
+  MCP_AUTH_GRANT_REJECTED_EVENT,
+  OPERATOR_NOTIFICATION_EVENT,
+  parseNamedEvent,
+  parseSessionCatalogEvent,
+  parseSessionMessageEvent,
+  SESSION_ATTENTION_CHANGED_EVENT,
+  SESSION_CATALOG_CHANGED_EVENT,
+  SESSION_MESSAGE_EVENT,
+  SESSION_SIDE_CHANGED_EVENT,
+  type SessionCatalogEventSource,
+  type SessionCatalogEventSourceFactory,
+} from "../lib/session-catalog-stream-events";
+import { addSessionMessage } from "../lib/session-messages-options";
 import { invalidateSessionMonitorsQueries } from "../lib/session-query-invalidation";
+import { isRemoteCatalogLive, remoteCatalogLiveStore } from "../lib/session-remote-catalog-live";
 import { isSessionSidesQuery } from "../lib/session-side-query-options";
+import { createSideChatReconciler } from "../lib/session-side-reconciler";
 import {
   createCatalogReconciler,
   createSessionReadReconciler,
@@ -31,27 +51,12 @@ import type {
   MCPAuthGrantRejectedEventPayload,
   OperatorNotificationEventPayload,
   SessionAttentionEventPayload,
-  SessionCatalogEventPayload,
-  SessionPayload,
 } from "../types";
 import {
   sessionCatalogStreamsLogic,
   type SessionCatalogStreamStatus,
 } from "./session-catalog-streams-store";
-
-// Covers multiple transport backoff attempts without introducing another read.
-const SESSION_CATALOG_DISCONNECT_GRACE_MS = 10_000;
-
-const SESSION_CATALOG_CHANGED_EVENT = "session_catalog_changed";
-const AGENT_INSTANCE_UPDATED_EVENT = "agent_instance.updated";
-/** Transition edges — ephemeral delivery signals, never a state patch. */
-const SESSION_ATTENTION_CHANGED_EVENT = "session_attention_changed";
-/** Sanitized agent-sent notifications riding the same stream. */
-const OPERATOR_NOTIFICATION_EVENT = "operator_notification";
-/** A provider ended an MCP sign-in: no session, never replayed (the bell keeps it). */
-const MCP_AUTH_GRANT_REJECTED_EVENT = "mcp_auth_grant_rejected";
-/** A side chat of `session_id` was created, changed, closed or deleted (`_dx.md`). */
-const SESSION_SIDE_CHANGED_EVENT = "session_side_changed";
+import { useRemoteSessionCatalogStreams } from "./use-remote-session-catalog-streams";
 
 interface SessionSideChangedPayload {
   session_id: string;
@@ -59,82 +64,19 @@ interface SessionSideChangedPayload {
   side_session_id: string;
 }
 
-export interface SessionCatalogEventSource {
-  addEventListener: (type: string, listener: EventListenerOrEventListenerObject) => void;
-  removeEventListener: (type: string, listener: EventListenerOrEventListenerObject) => void;
-  close: () => void;
-}
-
-export type SessionCatalogEventSourceFactory = (url: string) => SessionCatalogEventSource;
-
 interface UseSessionCatalogStreamsOptions extends SessionCatalogStreamHandlers {
   enabled?: boolean;
   eventSourceFactory?: SessionCatalogEventSourceFactory;
 }
 
 export type { SessionCatalogStreamStatus } from "./session-catalog-streams-store";
+export type {
+  SessionCatalogEventSource,
+  SessionCatalogEventSourceFactory,
+} from "../lib/session-catalog-stream-events";
 
 function defaultEventSourceFactory(url: string): SessionCatalogEventSource {
   return createStreamEventSource(url, { transport: "websocket", resumeWithLastEventId: true });
-}
-
-function parseSessionCatalogEvent(
-  event: Event
-):
-  | SessionCatalogEventPayload
-  | "workspace_layout"
-  | "history_cleanup"
-  | { labelCatalog: true; profile_name?: string }
-  | undefined {
-  if (!(event instanceof MessageEvent) || typeof event.data !== "string") return undefined;
-  try {
-    const payload = JSON.parse(event.data) as Partial<SessionCatalogEventPayload> & {
-      kind?: string;
-      profile_name?: string;
-    };
-    if (payload.kind === "workspace_layout" || payload.kind === "history_cleanup")
-      return payload.kind;
-    if (payload.kind === "label_catalog") {
-      return {
-        labelCatalog: true,
-        profile_name: typeof payload.profile_name === "string" ? payload.profile_name : undefined,
-      };
-    }
-    // A folder or manual-order change names its workspace but no session.
-    if (payload.kind === "layout") {
-      return typeof payload.workspace_id === "string" && payload.workspace_id.trim() !== ""
-        ? (payload as SessionCatalogEventPayload)
-        : undefined;
-    }
-    if (
-      (payload.kind !== "upserted" && payload.kind !== "deleted") ||
-      typeof payload.workspace_id !== "string" ||
-      typeof payload.session_id !== "string" ||
-      payload.session_id.trim() === ""
-    ) {
-      return undefined;
-    }
-    return payload as SessionCatalogEventPayload;
-  } catch {
-    return undefined;
-  }
-}
-
-function parseNamedEvent<T extends object>(
-  event: Event,
-  required: readonly (keyof T & string)[]
-): T | undefined {
-  if (!(event instanceof MessageEvent) || typeof event.data !== "string") return undefined;
-  try {
-    const payload = JSON.parse(event.data) as Record<string, unknown>;
-    for (const key of required) {
-      const value = payload[key];
-      if (typeof value !== "string" || value.trim() === "") return undefined;
-    }
-    return payload as T;
-  } catch {
-    return undefined;
-  }
 }
 
 export interface SessionCatalogStreamHandlers {
@@ -205,30 +147,20 @@ function openSessionCatalogStream(
 ): () => void {
   const reconciler = createCatalogReconciler(queryClient);
   const subagentLists = createSubagentListReconciler(queryClient);
+  const sideChats = createSideChatReconciler(queryClient);
   const sessionReads = createSessionReadReconciler(queryClient);
-  let staleTimer: ReturnType<typeof setTimeout> | undefined;
-  const clearStaleTimer = () => {
-    if (staleTimer !== undefined) clearTimeout(staleTimer);
-    staleTimer = undefined;
-  };
-  const markLive = () => {
-    clearStaleTimer();
-    onStatusChange("live");
-  };
-  const handleStreamError = () => {
-    if (staleTimer !== undefined) return;
-    staleTimer = setTimeout(() => {
-      staleTimer = undefined;
-      onStatusChange("stale");
-    }, SESSION_CATALOG_DISCONNECT_GRACE_MS);
-  };
+  const credentialRequests = createCredentialRequestReconciler(queryClient);
+  const liveness = createCatalogStreamLiveness(onStatusChange);
+  const markLive = liveness.live;
   const reconcileWorkspaces: EventListener = () => {
     markLive();
     reconciler.wake();
     sessionReads.reconnect();
+    credentialRequests.wake();
     // Monitor changes missed while disconnected can fall outside the replay
     // window, so an open monitor popover re-reads on every (re)connect.
     void queryClient.invalidateQueries({ predicate: isSessionMonitorsQuery });
+    void queryClient.invalidateQueries({ queryKey: sessionKeys.messages() });
     // A process list is a scan, so every (re)connect rereads an open processes view too.
     void queryClient.invalidateQueries({ predicate: isSessionProcessesQuery });
     // So can a workspace_layout change: project folders reread on every (re)connect.
@@ -285,28 +217,22 @@ function openSessionCatalogStream(
     }
     if (!payload) return;
     markLive();
+    if (
+      payload.kind === "upserted" &&
+      payload.activity_only &&
+      !payload.name_changed &&
+      !payload.execution_location_changed &&
+      reconciler.progress(payload)
+    )
+      return;
     reconciler.wake(payload.workspace_id, payload);
     if (payload.kind === "layout") {
-      const ids = new Set<string>();
-      const base = sessionKeys.all.length;
-      for (const query of queryClient.getQueryCache().findAll({ queryKey: sessionKeys.all })) {
-        const key = query.queryKey;
-        const data = query.state.data as SessionPayload | undefined;
-        if (
-          key[base] === "workspace" &&
-          key[base + 1] === payload.workspace_id &&
-          key[base + 2] === "detail" &&
-          key.length === base + 4
-        )
-          ids.add(key[base + 3] as string);
-        if (key[base] === "by-id" && data?.workspace_id === payload.workspace_id)
-          ids.add(key[base + 1] as string);
-      }
-      for (const id of ids) sessionReads.wake(id, { ...payload, session_id: id });
+      sessionReads.wakeLayout(payload);
       return;
     }
     sessionReads.wake(payload.session_id, payload);
     subagentLists.wake(payload.workspace_id, payload.session_id);
+    credentialRequests.wake();
     // Only an open monitor popover observes this small read; elsewhere it is just
     // marked stale. An in-flight read may predate the change, so it is replaced.
     void invalidateSessionMonitorsQueries(queryClient, payload.workspace_id, payload.session_id);
@@ -318,8 +244,7 @@ function openSessionCatalogStream(
     if (payload) {
       applyAgentInstanceUpdate(queryClient, payload);
       invalidateAgentInstanceReads(queryClient, payload.id);
-      if (payload.workspace_id) reconciler.wake(payload.workspace_id);
-      else reconciler.wake();
+      reconciler.wake(payload.workspace_id || undefined, instanceCatalogChange(payload));
     } else {
       void invalidateAgentInstances(queryClient);
       reconciler.wake();
@@ -372,33 +297,40 @@ function openSessionCatalogStream(
     markLive();
     const sideWorkspaceId = payload.workspace_id.trim() || USER_SCOPE_SELECTOR;
     // Every window showing the parent rereads the same list (US-006); the side's own read follows.
-    void queryClient.invalidateQueries({
-      predicate: query => isSessionSidesQuery(query.queryKey, payload.session_id),
+    sideChats.changed({
+      workspaceId: sideWorkspaceId,
+      parentId: payload.session_id,
+      sideId: payload.side_session_id,
     });
-    void queryClient.invalidateQueries({
-      queryKey: sessionKeys.detail(sideWorkspaceId, payload.side_session_id),
-      exact: true,
-    });
+  };
+  const handleSessionMessage: EventListener = event => {
+    const message = parseSessionMessageEvent(event);
+    if (!message) return;
+    markLive();
+    addSessionMessage(queryClient, message);
   };
   const listeners: Array<[string, EventListener]> = [
     ["open", reconcileWorkspaces],
-    ["error", handleStreamError],
+    ["error", liveness.lost],
     [SESSION_CATALOG_CHANGED_EVENT, handleCatalogChange],
     [SESSION_ATTENTION_CHANGED_EVENT, handleAttentionEdge],
     [OPERATOR_NOTIFICATION_EVENT, handleOperatorNotification],
     [MCP_AUTH_GRANT_REJECTED_EVENT, handleMCPAuthGrantRejected],
     [SESSION_SIDE_CHANGED_EVENT, handleSideChange],
     [AGENT_INSTANCE_UPDATED_EVENT, handleInstanceUpdate],
+    [SESSION_MESSAGE_EVENT, handleSessionMessage],
   ];
   const source = eventSourceFactory(url);
   const detach = () => {
-    clearStaleTimer();
+    liveness.close();
     reconciler.close();
     subagentLists.close();
+    sideChats.close();
     sessionReads.close();
+    credentialRequests.close();
     for (const [type, listener] of listeners) source.removeEventListener(type, listener);
   };
-  handleStreamError();
+  liveness.lost();
   try {
     for (const [type, listener] of listeners) source.addEventListener(type, listener);
   } catch (error) {
@@ -426,12 +358,20 @@ export function useSessionCatalogStreams({
   // point the live stream at a handler that never reached the screen.
   const handlersRef = useRef<SessionCatalogStreamHandlers>({});
   useEffect(() => {
-    handlersRef.current = { onAttentionEdge, onOperatorNotification, onMCPAuthGrantRejected };
+    handlersRef.current = {
+      onAttentionEdge,
+      onOperatorNotification,
+      onMCPAuthGrantRejected,
+    };
   });
   const canConnect =
     enabled &&
     typeof window !== "undefined" &&
     (eventSourceFactory !== undefined || typeof WebSocket !== "undefined");
+  useRemoteSessionCatalogStreams({
+    enabled: canConnect,
+    eventSourceFactory: eventSourceFactory ?? defaultEventSourceFactory,
+  });
   const store = useStore(sessionCatalogStreamsLogic);
   const status = useSelector(store, snapshot => snapshot.context.status);
   // The URL carries the profile scope, so it doubles as the reconnect identity:
@@ -455,8 +395,11 @@ export function useSessionCatalogStreams({
           queryClient,
           eventSourceFactory ?? defaultEventSourceFactory,
           status => {
-            onStatusChange(status);
-            queryClient.setQueryData(statusKey, status);
+            if (store.getSnapshot().context.status !== status) onStatusChange(status);
+            const cached = queryClient.getQueryState(statusKey);
+            if (cached?.data !== status || cached.isInvalidated || cached.status !== "success") {
+              queryClient.setQueryData(statusKey, status);
+            }
           },
           {
             onAttentionEdge: edge => handlersRef.current.onAttentionEdge?.(edge),
@@ -483,11 +426,24 @@ export function useSessionCatalogStreams({
  * follows the operator's profile read scope and spans every workspace, so a covered read
  * of a session in that scope needs no fast poll. A session of another profile, an unknown
  * owner, or a connecting, stale or disabled stream leaves the read on its fallback poll.
+ * The stream of a linked computer carries every profile of that computer.
  */
 export function useSessionCatalogStreamLive(ownerProfile: string | undefined): boolean {
-  const computerId = useCurrentComputerId();
+  return useComputerCatalogStreamLive(ownerProfile, useCurrentComputerId());
+}
+
+/** The same answer for the session of a named computer. */
+export function useComputerCatalogStreamLive(
+  ownerProfile: string | undefined,
+  computerId: ComputerId
+): boolean {
   const params = useProfileReadScopeParams();
   const { data } = useQuery(sessionCatalogStreamStatusOptions(sessionCatalogStreamURL(params)));
-  if (isRemoteComputerId(computerId) || data !== "live" || !ownerProfile) return false;
+  const remoteLive = useSelector(remoteCatalogLiveStore, ({ context }) =>
+    isRemoteCatalogLive(context.sources, computerId)
+  );
+  if (!ownerProfile) return false;
+  if (isRemoteComputerId(computerId)) return remoteLive;
+  if (data !== "live") return false;
   return "all_profiles" in params || params.profile === ownerProfile;
 }

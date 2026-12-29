@@ -2,6 +2,7 @@ import type { UIMessage } from "../types";
 import { asRecord, readTerminalEnvelope } from "./session-terminal-tools";
 
 export function toolExitCode(message: UIMessage): number | undefined {
+  if (message.details) return message.details.exit_code;
   const result = message.toolResult;
   const raw = asRecord(result?.rawOutput);
   const envelope = readTerminalEnvelope(raw);

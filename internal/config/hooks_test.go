@@ -2,7 +2,6 @@ package config
 
 import (
 	"errors"
-	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -383,12 +382,17 @@ command = "/bin/workspace-shared"
 		unapproved.Hooks.Declarations[1].Command != "/bin/global-shared" {
 		t.Fatalf("unapproved overlay replaced user hooks: %#v, %v", unapproved.Hooks.Declarations, err)
 	}
-	approveConfigFixture(t, homePaths, workspaceRoot, ".compozy/config.toml")
-	cfg, err := Load(WithWorkspaceRoot(workspaceRoot))
-	if err != nil {
-		t.Fatalf("Load() error = %v", err)
+	cfg := CloneConfig(&unapproved)
+	grants := cfg.ProjectDeclarations(workspaceRoot)
+	if len(grants) != 2 {
+		t.Fatalf("hook declarations = %v", grants)
 	}
-
+	partial := CloneConfig(&cfg)
+	partial.ApplyProjectApprovals(workspaceRoot, nil, grants[:1])
+	if got := partial.Hooks.Declarations; len(got) != 2 || got[1].Command != "/bin/workspace-shared" {
+		t.Fatalf("one approval = %v", got)
+	}
+	cfg.ApplyProjectApprovals(workspaceRoot, nil, grants)
 	decls, err := HookDeclarations(cfg.Hooks, nil)
 	if err != nil {
 		t.Fatalf("HookDeclarations() error = %v", err)
@@ -579,26 +583,115 @@ func TestHookDeclarationsReturnsEmptySliceForEmptyHooksSection(t *testing.T) {
 	}
 }
 
-func approveConfigFixture(t *testing.T, home HomePaths, root, file string) {
-	t.Helper()
-	data, err := os.ReadFile(filepath.Join(root, file))
-	if err != nil {
-		t.Fatal(err)
+func TestProjectHookDigest(t *testing.T) {
+	t.Parallel()
+	h := hookspkg.HookDecl{
+		Name:    "one",
+		Source:  hookspkg.HookSourceConfig,
+		Event:   hookspkg.HookSessionPostCreate,
+		Command: "script",
+		Args:    []string{"check", "two words", "--token", "private-argument", "last"},
+		Env:     map[string]string{"TOKEN": "secret-value"},
 	}
-	f, err := os.OpenFile(home.ConfigFile, os.O_WRONLY|os.O_CREATE|os.O_APPEND, 0o600)
-	if err != nil {
-		t.Fatal(err)
-	}
-	_, err = fmt.Fprintf(
-		f,
-		"\n[[project_approvals]]\nroot = %q\nfile = %q\nsha256 = %q\n",
-		root,
-		file,
-		ProjectFileDigest(data),
-	)
-	if err := errors.Join(err, f.Close()); err != nil {
-		t.Fatal(err)
-	}
+	t.Run("Should review and activate only the last hook with a given name in one file", func(t *testing.T) {
+		t.Parallel()
+		var cfg Config
+		root := t.TempDir()
+		path := workspaceConfigFile(root)
+		cfg.AddProjectHook(path, h)
+		last := h.Clone()
+		last.Command = "replacement"
+		cfg.AddProjectHook(path, last)
+		items := cfg.ProjectDeclarations(root)
+		if len(items) != 1 || items[0].Digest != ProjectHookDigest(last) {
+			t.Fatalf("duplicate hooks = %+v", items)
+		}
+		cfg.ApplyProjectApprovals(root, nil, items)
+		if len(cfg.Hooks.Declarations) != 1 || cfg.Hooks.Declarations[0].Command != last.Command {
+			t.Fatalf("active hooks = %+v", cfg.Hooks.Declarations)
+		}
+	})
+	t.Run("Should keep every agent and skill hook that shares a name", func(t *testing.T) {
+		t.Parallel()
+		for _, source := range []hookspkg.HookSource{
+			hookspkg.HookSourceAgentDefinition, hookspkg.HookSourceSkill,
+		} {
+			var cfg Config
+			root := t.TempDir()
+			path := filepath.Join(root, "definition.md")
+			first := h.Clone()
+			first.Source = source
+			second := first.Clone()
+			second.Event = hookspkg.HookToolPreCall
+			third := first.Clone()
+			third.Name = h.Name + " (2)"
+			decls := []hookspkg.HookDecl{first, second, third}
+			for _, decl := range []hookspkg.HookDecl{first, second, second, third} {
+				cfg.AddProjectHook(path, decl)
+			}
+			items := cfg.ProjectDeclarations(root)
+			ids := make(map[string]bool)
+			for _, item := range items {
+				ids[item.ID] = true
+			}
+			if len(items) != 3 || len(ids) != 3 {
+				t.Fatalf("%s declarations = %+v", source, items)
+			}
+			agents := []AgentDef{{SourcePath: path}}
+			cfg.ApplyProjectApprovals(root, agents, items)
+			active := agents[0].Hooks
+			if source == hookspkg.HookSourceSkill {
+				active = cfg.ApprovedProjectHooks(path, decls)
+			}
+			if len(active) != 3 || active[0].Event != first.Event || active[1].Event != second.Event ||
+				active[2].Name != third.Name {
+				t.Fatalf("%s active hooks = %+v", source, active)
+			}
+			cfg.ApplyProjectApprovals(root, []AgentDef{{SourcePath: path}}, items[:1])
+			if waiting := cfg.WaitingProjectHooks(); len(waiting) != 2 {
+				t.Fatalf("%s waiting hooks = %+v", source, waiting)
+			}
+		}
+	})
+	original := ProjectHookDigest(h)
+	t.Run("Should show the hook command and environment names without secrets", func(t *testing.T) {
+		t.Parallel()
+		if original == "" {
+			t.Fatal("empty digest")
+		}
+		var cfg Config
+		root := t.TempDir()
+		cfg.AddProjectHook(workspaceConfigFile(root), h)
+		shown := make(map[string]string)
+		for _, d := range cfg.ProjectDeclarations(root)[0].Details {
+			if strings.Contains(d.Value, "secret-value") || strings.Contains(d.Value, "private-argument") {
+				t.Fatal("secret in review details")
+			}
+			shown[d.Field] = d.Value
+		}
+		argv, err := SplitCommand(shown["command"])
+		if err != nil || len(argv) != 6 || argv[0] != "script" || argv[1] != "check" ||
+			argv[2] != "two words" || argv[3] != "--token" || !strings.Contains(argv[4], "REDACTED") ||
+			argv[5] != "last" || shown["env"] != "TOKEN" || shown["args"] != "" {
+			t.Fatalf("review command = %q, env = %q, err = %v", argv, shown["env"], err)
+		}
+	})
+	t.Run("Should invalidate the digest when hook execution changes", func(t *testing.T) {
+		t.Parallel()
+		for _, mutate := range []func(*hookspkg.HookDecl){
+			func(h *hookspkg.HookDecl) { h.Args[1] = "new" },
+			func(h *hookspkg.HookDecl) { h.Args[3] = "replacement-secret" },
+			func(h *hookspkg.HookDecl) { h.Command = "other" },
+			func(h *hookspkg.HookDecl) { h.Env["TOKEN"] = "new" },
+			func(h *hookspkg.HookDecl) { h.Matcher.AgentName = "other" },
+		} {
+			changed := h.Clone()
+			mutate(&changed)
+			if ProjectHookDigest(changed) == original {
+				t.Fatal("sensitive edit retained approval")
+			}
+		}
+	})
 }
 
 func prepareHookConfigTestEnv(t *testing.T) (string, HomePaths) {

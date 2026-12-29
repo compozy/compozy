@@ -386,6 +386,22 @@ describe("visibleSessionOrder", () => {
     };
 
     expect(order(sessionListVisibleOrder(source([]), input))).toEqual(["pinned", "listed"]);
+    const priority = { ...source([]), needsYou: { sessions: [session("asking"), listed] } };
+    expect(order(sessionListVisibleOrder(priority, input))).toEqual(["asking", "listed"]);
+    expect(order(sessionListVisibleOrder({ ...priority, topTab: "pinned" }, input))).toEqual([
+      "pinned",
+      "listed",
+    ]);
+    const child = { ...listed, tree_parent_session_id: "asking" };
+    const folded = { ...priority, needsYou: { sessions: [session("asking"), child] } };
+    expect(
+      order(
+        sessionListVisibleOrder(folded, {
+          ...input,
+          collapsedThreadIds: new Set(["asking"]),
+        })
+      )
+    ).toEqual(["asking"]);
     expect(order(sessionListVisibleOrder(source(["pinned"]), input))).toEqual(["listed"]);
   });
 
@@ -794,6 +810,20 @@ describe("applySessionsMovedFirst", () => {
 });
 
 describe("sessionBulkMove", () => {
+  it("Should skip the catalog when no rows are selected", () => {
+    const root = session("r1");
+    const catalog = [root];
+    const readRow = vi.fn(() => root);
+    Object.defineProperty(catalog, 0, { get: readRow });
+
+    expect(sessionBulkMove(catalog, new Set(), ["r1"])).toEqual({
+      sessions: [],
+      computerIds: [],
+      profileIds: [],
+    });
+    expect(readRow).not.toHaveBeenCalled();
+  });
+
   it("Should move selected thread roots in on-screen order, hidden ones last in catalog order", () => {
     const catalog = [
       session("r1"),

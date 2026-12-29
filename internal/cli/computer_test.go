@@ -7,6 +7,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/compozy/compozy/internal/agentidentity"
 	"github.com/compozy/compozy/internal/api/contract"
 	"github.com/compozy/compozy/internal/computers/sshsetup"
 )
@@ -15,7 +16,10 @@ func TestComputerOutputLanguage(t *testing.T) {
 	t.Run(
 		"Should keep names, setup identifiers and TOON values when the connection state changes language",
 		func(t *testing.T) {
-			item := contract.Computer{Name: "connected", ID: "cmp_one", Status: "connected", PlanState: "limited"}
+			item := contract.Computer{
+				Name: "connected", ID: "cmp_one", Status: "connected", PlanState: "limited",
+				DeviceKind: "mac-studio", Model: "Mac Studio",
+			}
 			setup := contract.ComputerSetupStatus{SetupID: "running", Step: "verify", State: "needs_input"}
 			t.Setenv("COMPOZY_LANG", "")
 			if got := computerSetupStatusLine(setup); got != "running  verify  needs_input" {
@@ -25,10 +29,12 @@ func TestComputerOutputLanguage(t *testing.T) {
 			if got := computerSetupStatusLine(setup); got != "running  Verificando a versão  aguardando resposta" {
 				t.Fatalf("Portuguese setup status = %q", got)
 			}
-			if got := computerHumanRow(item); got[0] != item.Name || got[2] != "conectado" || got[4] != "limitado" {
+			if got := computerHumanRow(item); got[0] != item.Name || got[2] != "conectado" || got[4] != "limitado" ||
+				got[5] != item.DeviceKind || got[6] != item.Model {
 				t.Fatalf("human computer row = %q", got)
 			}
-			if got := computerRow(item); got[2] != item.Status || got[4] != item.PlanState {
+			if got := computerRow(item); got[2] != item.Status || got[4] != item.PlanState ||
+				got[5] != item.DeviceKind || got[6] != item.Model {
 				t.Fatalf("TOON computer row = %q", got)
 			}
 		},
@@ -98,6 +104,16 @@ func TestComputerSelection(t *testing.T) {
 			switch r.URL.Path {
 			case "/api/computers":
 				status, body = http.StatusOK, `{"computers":[{"id":"cmp_one","name":"Build box"}]}`
+			case "/c/cmp_one/api/sessions/target":
+				status, body = http.StatusOK, `{"session":{"id":"target","workspace_id":"ws-1"}}`
+			case "/c/cmp_one/api/workspaces/ws-1/sessions/target/prompt":
+				if r.Method != http.MethodPost || r.Header.Get(agentidentity.HeaderSessionID) != "" ||
+					r.Header.Get(
+						agentidentity.HeaderShellSession,
+					) != "" || r.Header.Get(agentidentity.HeaderAgent) != "" {
+					t.Fatalf("operator prompt = %s, headers %v", r.Method, r.Header)
+				}
+				status, body = http.StatusOK, `{"prompt":{"status":"accepted","target_session_id":"target"}}`
 			case "/c/cmp_one/api/skills":
 				status, body = http.StatusOK, `{"skills":[{"name":"build-box-skill","source":"user","enabled":true}]}`
 			case "/c/cmp_one/api/providers/claude/auth/probe":
@@ -113,6 +129,20 @@ func TestComputerSelection(t *testing.T) {
 		}
 		return deps
 	}
+
+	t.Run("Should keep a prompt from a person on the operator bridge", func(t *testing.T) {
+		t.Parallel()
+		out, stderr, err := executeRootCommand(t, newDeps(t), "session", "prompt", "target", "hi",
+			"--computer", "Build box", "-o", "json")
+		if err != nil || stderr != "" {
+			t.Fatalf("operator prompt = %q, %q, %v", out, stderr, err)
+		}
+		var record SessionPromptRecord
+		decodeJSONOutput(t, out, &record)
+		if record.Prompt.Status != "accepted" || record.Prompt.TargetSessionID != "target" {
+			t.Fatalf("operator prompt result = %+v", record)
+		}
+	})
 
 	for _, item := range []struct {
 		name string

@@ -5,14 +5,16 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"strings"
 )
 
 // DefaultPolicy applies the fixed workspace-access decision chain.
 type DefaultPolicy struct {
-	facts   SessionFactsSource
-	consent SessionConsentCache
-	audit   AuditEmitter
-	log     *slog.Logger
+	workspaceInFolders func(context.Context, string, []string) bool
+	facts              SessionFactsSource
+	consent            SessionConsentCache
+	audit              AuditEmitter
+	log                *slog.Logger
 }
 
 var _ Policy = (*DefaultPolicy)(nil)
@@ -32,10 +34,11 @@ func New(deps Deps) (*DefaultPolicy, error) {
 		return nil, errors.New("workspace access: logger is required")
 	}
 	return &DefaultPolicy{
-		facts:   deps.Facts,
-		consent: deps.Consent,
-		audit:   deps.Audit,
-		log:     deps.Log,
+		workspaceInFolders: deps.WorkspaceInFolders,
+		facts:              deps.Facts,
+		consent:            deps.Consent,
+		audit:              deps.Audit,
+		log:                deps.Log,
 	}, nil
 }
 
@@ -82,7 +85,8 @@ func (p *DefaultPolicy) authorize(ctx context.Context, req Request, record *Acce
 	if facts.ProfileID == "" {
 		return deniedDecisionFor(DenialInvalid), mode, errors.New("workspace access: session profile is required")
 	}
-	if !req.Target.AllProfiles && req.Target.ProfileID == "" && req.Target.Kind != TargetUnresolved {
+	if !req.Target.AllProfiles && req.Target.ProfileID == "" && req.Target.Kind != TargetUnresolved &&
+		req.Target.Kind != TargetComputer {
 		// Callers that only know the target workspace (task claims from a project session) act in
 		// the session's own profile; the boundary is still decided below.
 		req.Target.ProfileID = facts.ProfileID
@@ -93,34 +97,30 @@ func (p *DefaultPolicy) authorize(ctx context.Context, req Request, record *Acce
 		((req.Target.Kind == TargetUser && facts.WorkspaceID == "") || req.Target.Kind == TargetWorkspace) {
 		return Decision{Allowed: true, Source: SourceSameWorkspace}, mode, nil
 	}
+	if facts.Confined && !p.insideFolders(ctx, req.Target, facts.WorkspacePaths) {
+		return Decision{
+			Source:  SourceDenied,
+			Denial:  DenialFolders,
+			Folders: strings.Join(facts.WorkspacePaths, ", "),
+		}, mode, nil
+	}
 	if facts.WorkspaceAccess == Unrestricted {
 		return Decision{Allowed: true, Source: SourceAgentGrant}, mode, nil
 	}
-	decision, mode, err := p.authorizeFromMode(ctx, req.Actor.SessionID, mode)
-	if err != nil {
-		return decision, mode, err
-	}
-	return requireGrantForWrite(decision, req, sameProfile), mode, nil
+	return p.authorizeFromMode(ctx, req.Actor.SessionID, req.Target.PlaceKey(), mode)
 }
 
-// requireGrantForWrite keeps the permission mode's reach to reads for another profile and the
-// All projects aggregate; writes there need the grant. Same-profile crossings keep the full
-// mode table. The mode is applied first so an unresolved target, which never needs the grant,
-// gets the same answer as a real one whenever the caller is denied reach at all.
-func requireGrantForWrite(decision Decision, req Request, sameProfile bool) Decision {
-	crossProfile := !sameProfile && req.Target.Kind != TargetUnresolved
-	if req.ReadOnly || (!crossProfile && req.Target.Kind != TargetAggregate) {
-		return decision
-	}
-	if decision.Allowed {
-		return deniedDecisionFor(DenialNeedsGrant)
-	}
-	decision.NeedsGrantAfterConsent = decision.PromptEligible
-	return decision
+func (p *DefaultPolicy) insideFolders(ctx context.Context, target TargetRef, paths []string) bool {
+	return target.Kind == TargetWorkspace && !target.AllProfiles && len(paths) > 0 && p.workspaceInFolders != nil &&
+		p.workspaceInFolders(ctx, target.WorkspaceID, paths)
 }
 
 // authorizeFromMode applies the permission-mode table to a crossing the grant did not decide.
-func (p *DefaultPolicy) authorizeFromMode(ctx context.Context, sessionID string, mode Mode) (Decision, Mode, error) {
+func (p *DefaultPolicy) authorizeFromMode(
+	ctx context.Context,
+	sessionID, place string,
+	mode Mode,
+) (Decision, Mode, error) {
 	switch mode {
 	case ModeApproveAll:
 		return Decision{Allowed: true, Source: SourcePermissionMode}, mode, nil
@@ -128,7 +128,7 @@ func (p *DefaultPolicy) authorizeFromMode(ctx context.Context, sessionID string,
 		return deniedDecisionFor(DenialModeDenyAll), mode, nil
 	case ModeApproveReads, ModeApproveEdits, ModeAuto:
 		// approve-edits and auto widen provider edits only; reaching another scope asks as in approve-reads.
-		return p.authorizeFromConsent(ctx, sessionID, mode)
+		return p.authorizeFromConsent(ctx, sessionID, place, mode)
 	default:
 		return deniedDecisionFor(DenialInvalid), mode,
 			fmt.Errorf("workspace access: unrecognized permission mode %q", mode)
@@ -137,10 +137,14 @@ func (p *DefaultPolicy) authorizeFromMode(ctx context.Context, sessionID string,
 
 func (p *DefaultPolicy) authorizeFromConsent(
 	ctx context.Context,
-	sessionID string,
+	sessionID, place string,
 	mode Mode,
 ) (Decision, Mode, error) {
-	consent, ok := p.consent.ConsentFor(ctx, sessionID)
+	var consent Consent
+	var ok bool
+	if place != "" {
+		consent, ok = p.consent.ConsentFor(ctx, sessionID, place)
+	}
 	if !ok {
 		return Decision{Source: SourceDenied, PromptEligible: true, Denial: DenialConsentRequired}, mode, nil
 	}

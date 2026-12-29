@@ -269,11 +269,10 @@ func (r *InstanceRepo) Archive(ctx context.Context, id string) (agentinstance.In
 		return agentinstance.Instance{}, err
 	}
 	now := store.FormatTimestamp(r.now())
-	err := store.ExecuteWriteOperation(
+	err := r.withImmediateTransaction(
 		ctx,
-		r.db,
 		"archive instance wake",
-		func(ctx context.Context, tx *store.WriteTx) error {
+		func(tx globalSQLExecutor) error {
 			q := sqlcgen.New(tx)
 			at := sql.NullString{String: now, Valid: true}
 			if err := q.CancelInstanceAutoPicks(
@@ -309,6 +308,9 @@ func (r *InstanceRepo) Archive(ctx context.Context, id string) (agentinstance.In
 				return err
 			}
 			// Only the session manager can stop a live main. Refuse a live successor and roll back the archive.
+			if err := captureSessionCredentials(ctx, tx, main.String); err != nil {
+				return err
+			}
 			changed, err := q.ArchiveInstanceMain(ctx, sqlcgen.ArchiveInstanceMainParams{
 				SessionID: main.String, Now: at,
 			})

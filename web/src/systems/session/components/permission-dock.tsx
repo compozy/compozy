@@ -1,18 +1,16 @@
 import * as m from "@compozy/i18n/messages/transcript_cards";
 import type { PermissionRequest } from "@compozy/client-core";
 import { useLocale } from "@compozy/i18n/react";
-import { useCurrentComputerId } from "@/hooks/use-current-computer-id";
 import {
   terminalBlockedRememberedDecisions,
   terminalIdFromDetail,
-  terminalPermissionDetail,
   useKnownTerminalTitle,
 } from "@/systems/terminal/parts";
 
+import { usePermissionAsk } from "../hooks/use-permission-ask";
+import { usePermissionAsker } from "../hooks/use-permission-asker";
 import { usePermissionDock } from "../hooks/use-permission-dock";
-import { useSession } from "../hooks/use-sessions";
 import { PermissionDockView } from "./permission-dock-view";
-import { useAgentIdentityView } from "@/systems/agent/hooks/use-agent-identity-view";
 
 export interface PermissionDockProps {
   enabled?: boolean;
@@ -29,16 +27,17 @@ export interface PermissionDockProps {
  * identity well + the ask, the subject on the sunken inset, then the pill
  * actions with the inverted "Allow once" last. Buttons render only for the
  * decisions the runtime offers; reject-always lives behind the reject split
- * menu on ordinary asks; digit keys 1–4 decide directly (ignoring focused
+ * menu on ordinary asks; digit keys 1–5 decide directly (ignoring focused
  * inputs) and each button shows its digit. Exec that always asks withholds
- * both remembered polarities.
+ * both remembered polarities. A reach question names the place and shows the
+ * action itself, so one answer covers both; its "Reject" is always offered.
  *
  * Host chrome stays Dock — the live decision surface. Terminal facts flavor
  * the body as an attention-row read inside that host.
  */
 export function PermissionDock({
   enabled = true,
-  permission,
+  permission: request,
   sessionId,
   workspaceId,
   countLabel,
@@ -46,14 +45,10 @@ export function PermissionDock({
 }: PermissionDockProps) {
   const locale = useLocale();
 
-  const computerId = useCurrentComputerId();
+  const { permission, isReach, reachAgent, place, terminalDetail } = usePermissionAsk(request);
   // The runtime classification governs both the visible actions and keyboard
   // shortcuts. A hidden remembered decision must not remain reachable by key.
-  const terminalDetail = terminalPermissionDetail(
-    permission.toolId ?? permission.toolName,
-    permission.toolInput
-  );
-  const blockedDecisions = terminalBlockedRememberedDecisions(terminalDetail);
+  const blockedDecisions = isReach ? [] : terminalBlockedRememberedDecisions(terminalDetail);
   const { decide, decisionOptions, isResolved, isSubmitting, isUnavailable, subject } =
     usePermissionDock({
       enabled,
@@ -63,18 +58,12 @@ export function PermissionDock({
       onResolved,
       blockedDecisions,
     });
-  const session = useSession(sessionId);
-  const sessionAgent = session.data?.agent_name?.trim() ?? "";
-  const agent = useAgentIdentityView(sessionAgent, {
-    workspace: workspaceId,
-    profile: session.data?.profile_name,
-    computerId,
-    enabled: Boolean(sessionAgent),
-  });
-  const agentName = sessionAgent ? agent.label : m.transcript_cards_the_agent_2({}, { locale });
+  const { computerId, profile, sessionAgentName } = usePermissionAsker(sessionId, workspaceId);
+  const agentName =
+    sessionAgentName ?? reachAgent ?? m.transcript_cards_the_agent_2({}, { locale });
   const catalogTitle = useKnownTerminalTitle(
     workspaceId,
-    session.data?.profile_name,
+    profile,
     terminalDetail ? terminalIdFromDetail(terminalDetail) : null,
     computerId
   );
@@ -92,6 +81,7 @@ export function PermissionDock({
       decisionOptions={decisionOptions}
       isSubmitting={isSubmitting}
       permission={permission}
+      place={place}
       subject={subject}
       terminalDetail={terminalDetail}
     />

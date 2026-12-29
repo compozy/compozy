@@ -48,6 +48,7 @@ const (
 )
 
 func TestStdioSessionPool(t *testing.T) {
+	t.Run("Should reuse a saved catalog until the first call after restart", testSavedCatalogStdioRestart)
 	t.Run("Should recycle only after stdio response deadlines and back off by target", func(t *testing.T) {
 		t.Parallel()
 

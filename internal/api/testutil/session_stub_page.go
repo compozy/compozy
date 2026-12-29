@@ -55,7 +55,7 @@ func stubSessionListPage(infos []*session.Info, query session.ListQuery) session
 }
 
 func stubSessionListMatch(info *session.Info, query session.ListQuery, now time.Time) bool {
-	if info == nil {
+	if info == nil || !query.Rows.Includes(info.ID) {
 		return false
 	}
 	if lineage := info.Lineage; lineage != nil && session.IsInternalSpawnRole(lineage.SpawnRole) {

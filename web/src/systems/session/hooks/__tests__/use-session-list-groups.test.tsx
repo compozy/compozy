@@ -517,18 +517,25 @@ describe("useSessionListView", () => {
 
   // Invariant: a ready label catalog adds `include_labels` to row reads only. The footer totals
   // and the Later count keep one shared facets identity, so one catalog wake costs one facets read.
-  it("Should keep one facets read per catalog wake once the label catalog is ready", async () => {
+  it("Should keep one facets read per catalog wake with labels ready and the tray active", async () => {
     labelCatalogReady = true;
     const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
     client.setQueryData(profilesListOptions().queryKey, [defaultProfileFixture]);
-    const { result } = renderHook(() => useSessionListView(), { wrapper: clientWrapper(client) });
+    const { result } = renderHook(
+      () => ({
+        list: useSessionListView(),
+        tray: useWorkspaceWorkingSessions(false, [defaultProfileFixture.id]),
+      }),
+      { wrapper: clientWrapper(client) }
+    );
 
     await waitFor(() =>
       expect(
         vi.mocked(fetchSessionCatalogPage).mock.calls.some(([query]) => query?.include_labels)
       ).toBe(true)
     );
-    await waitFor(() => expect(result.current.laterCount).toBe(0));
+    await waitFor(() => expect(result.current.list.laterCount).toBe(0));
+    expect(result.current.tray.trayWorking).toBe(true);
     const facetKeys = client
       .getQueryCache()
       .findAll({ queryKey: sessionKeys.lists() })
@@ -1493,7 +1500,9 @@ describe("useWorkspaceWorkingSessions", () => {
     });
     const { result } = renderHook(() => useWorkspaceWorkingSessions(true), { wrapper });
 
-    await waitFor(() => expect(result.current).toEqual({ "ws-alpha": 2, "ws-gamma": 1 }));
+    await waitFor(() =>
+      expect(result.current.workingSessionsByWorkspace).toEqual({ "ws-alpha": 2, "ws-gamma": 1 })
+    );
     expect(fetchSessionFacets).toHaveBeenCalledTimes(1);
     expect(fetchSessionFacets).toHaveBeenCalledWith(
       expect.objectContaining({
@@ -1506,10 +1515,51 @@ describe("useWorkspaceWorkingSessions", () => {
     expect(fetchSessions).not.toHaveBeenCalled();
   });
 
+  it("Should update tray activity across workspaces from the summary without a facets read", () => {
+    const client = new QueryClient();
+    client.setQueryData(profilesListOptions().queryKey, [
+      defaultProfileFixture,
+      marketingProfileFixture,
+    ]);
+    const { result, rerender } = renderHook(
+      (ids: string[] | undefined) => useWorkspaceWorkingSessions(false, ids),
+      { wrapper: clientWrapper(client) }
+    );
+    expect(result.current.trayWorking).toBe(false);
+    rerender([marketingProfileFixture.id]);
+    expect(result.current.trayWorking).toBe(false);
+    rerender([defaultProfileFixture.id]);
+    expect(result.current.trayWorking).toBe(true);
+    rerender([marketingProfileFixture.id]);
+    try {
+      act(() => {
+        setProfileView({ kind: "aggregate" });
+      });
+      expect(result.current.trayWorking).toBe(true);
+    } finally {
+      act(() => resetProfileViews());
+    }
+    rerender([]);
+    expect(result.current.trayWorking).toBe(false);
+    expect(fetchSessionFacets).not.toHaveBeenCalled();
+    expect(fetchSessionCatalogPage).not.toHaveBeenCalled();
+  });
+
+  it("Should use one scoped read for the tray on an older daemon", async () => {
+    vi.mocked(fetchSessionFacets).mockResolvedValue(facetsResponse([["ws-other", counts(1, 1)]]));
+    const { result } = renderHook(() => useWorkspaceWorkingSessions(false, null), { wrapper });
+    await waitFor(() => expect(result.current.trayWorking).toBe(true));
+    expect(fetchSessionFacets).toHaveBeenCalledTimes(1);
+    expect(fetchSessionFacets).toHaveBeenCalledWith(
+      { all_workspaces: true, subagents: "exclude", profile: "default" },
+      expect.any(AbortSignal)
+    );
+  });
+
   it("Should not read the catalog while no switcher is open", () => {
     const { result } = renderHook(() => useWorkspaceWorkingSessions(false), { wrapper });
 
-    expect(result.current).toEqual({});
+    expect(result.current.workingSessionsByWorkspace).toEqual({});
     expect(fetchSessionFacets).not.toHaveBeenCalled();
   });
 });

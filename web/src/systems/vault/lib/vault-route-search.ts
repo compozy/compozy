@@ -5,7 +5,13 @@ import { VAULT_NAMESPACES, type VaultNamespace } from "../types";
 
 export type VaultNamespaceFilter = VaultNamespace | "all";
 
+/** The parts of Vault: the stored secrets, and the approvals of items in 1Password. */
+export const VAULT_TABS = ["secrets", "1password"] as const;
+export type VaultTab = (typeof VAULT_TABS)[number];
+
 export interface VaultRouteSearch {
+  /** Absent on the secrets, which open first. */
+  tab?: Exclude<VaultTab, "secrets">;
   q?: string;
   namespace?: VaultNamespace;
   ref?: string;
@@ -34,6 +40,7 @@ export function validateVaultSearch(search: Record<string, unknown>): VaultRoute
   const namespace = parseVaultNamespaceFilter(search.namespace);
   const ref = typeof search.ref === "string" ? search.ref.trim() || undefined : undefined;
   return {
+    tab: search.tab === "1password" ? search.tab : undefined,
     q: normalizeVaultPrefixForNamespace(search.q, namespace),
     namespace,
     ref,

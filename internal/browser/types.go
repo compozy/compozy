@@ -226,6 +226,7 @@ type TabSnapshot struct {
 	PendingDialog       *Dialog       `json:"pending_dialog"`
 }
 type TabPage struct {
+	WindowClose   bool          `json:"window_close,omitempty"`
 	Awake         int           `json:"awake"`
 	AgentsActive  int           `json:"agents_active"`
 	Audible       int           `json:"audible"`

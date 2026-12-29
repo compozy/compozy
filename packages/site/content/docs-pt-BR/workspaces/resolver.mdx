@@ -242,7 +242,11 @@ Uma worktree nunca cria outro escopo de propriedade. Seu registro e seus caminho
 
 Usuário é um escopo independente. Uma sessão de usuário que acessa um projeto e uma sessão de projeto que acessa Usuário também cruzam esse limite. Acessar o mesmo workspace em outro perfil também conta como mudança de escopo.
 
-A política consulta o modo de permissão da sessão. A exceção ocorre quando o operador concede [`workspace_access: unrestricted`](/docs/user-scope/unrestricted-agents), que permite e registra cada acesso entre escopos. `approve-all` permite o acesso sem perguntar. `deny-all` sempre bloqueia e nunca pergunta. `approve-reads` pede confirmação na interface de ferramentas nativas e bloqueia o acesso nas demais. Ao negar uma solicitação, a orientação indica `permissions.mode` para que o agente informe o que você precisa alterar. [Permissões](/docs/sessions/permissions#cross-workspace-access) documenta as regras completas, as opções de confirmação e as respostas válidas para a sessão.
+Acesso total permite leituras e alterações em outros projetos, perfis e computadores conectados.
+Em `approve-reads`, `approve-edits` e `auto`, as ferramentas nativas pedem autorização para cada novo destino.
+Em `deny-all`, a sessão permanece no escopo inicial.
+O [acesso irrestrito](/docs/user-scope/unrestricted-agents) dispensa essa autorização até em `deny-all`.
+Os limites explícitos de pastas continuam em vigor. Consulte [Permissões](/docs/sessions/permissions#cross-workspace-access).
 
 Seu acesso permanece igual. Comandos do operador, consultas agregadas de [Todos os projetos](/docs/all-projects) como `GET /api/sessions?all_workspaces=true` e o catálogo de workspaces alcançam todos os workspaces registrados e o escopo do usuário. No app web, um link direto para uma sessão de outro workspace pede confirmação antes da troca. O CompozyOS resolve apenas o ID e o nome do workspace responsável e mostra a confirmação. Só após a confirmação ele muda o workspace ativo e as janelas. Cancelar mantém o contexto atual. Um link para uma sessão inexistente continua mostrando o estado de item não encontrado.
 
@@ -256,7 +260,7 @@ Estas limitações são conhecidas e aceitas na versão atual.
 - Enquanto a sessão estiver ativa, você não pode listar ou revogar uma resposta válida para toda a sessão sobre acesso entre workspaces. A resposta expira quando a sessão para.
 - As consultas globais do operador continuam disponíveis na interface local de loopback. Isso inclui os catálogos de sessões e workspaces e a consulta ao responsável pela sessão usada na confirmação de links diretos.
 
-Defina `deny-all` para sessões que nunca devem sair do próprio workspace. Consulte o histórico de eventos para identificar os acessos reais entre escopos.
+Para impedir o acesso a outros destinos, remova o acesso irrestrito e selecione `deny-all`.
 
 ## Páginas relacionadas
 

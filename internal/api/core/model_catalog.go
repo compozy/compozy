@@ -160,7 +160,7 @@ func (h *BaseHandlers) curateProviderModel(c *gin.Context, providerParam string)
 	}
 	c.JSON(http.StatusOK, contract.ProviderModelCurationResponse{
 		Model:        ProviderModelPayloadFromModel(result.Model),
-		Apply:        SettingsApplyResponseFromResult(result.Apply),
+		Apply:        SettingsApplyResponseFromResult(&result.Apply),
 		DefaultSpeed: result.DefaultSpeed,
 	})
 }

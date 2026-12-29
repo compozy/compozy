@@ -62,7 +62,7 @@ export const LINK_WITH_COMMAND_FIXTURE = {
     id: "cmp_9k2m7x4p",
     name: "ubuntu-office",
     platform: "linux_x86_64" as const,
-    iconKind: "server" as const,
+    iconKind: "linux" as const,
     online: true,
     hostedOnly: false,
     linkedVia: "command" as const,

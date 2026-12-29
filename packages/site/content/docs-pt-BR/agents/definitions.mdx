@@ -172,7 +172,7 @@ O leitor atual de `internal/config` aceita os campos de cabeçalho a seguir.
 | `display_name`        | string                           | não         | forma legível de `name`                                              | Até 80 caracteres após a remoção dos espaços nas extremidades. Consulte [Identidade e tipo](#identity-and-kind).                                                                                                                                                                                                                                 |
 | `description`         | string                           | não         | vazio                                                                | Até 280 caracteres.                                                                                                                                                                                                                                                                                                                              |
 | `kind`                | string                           | não         | `on_demand`                                                          | `on_demand` ou `always_on`. Fica fixo na criação.                                                                                                                                                                                                                                                                                                |
-| `appearance`          | objeto                           | não         | rosto gerado                                                         | Avatar com versão. Consulte [Identidade e tipo](#identity-and-kind).                                                                                                                                                                                                                                                                             |
+| `appearance`          | objeto                           | não         | veja abaixo                                                          | Avatar com versão. Consulte [Identidade e tipo](#identity-and-kind).                                                                                                                                                                                                                                                                             |
 | `provider`            | string                           | não         | `defaults.provider`                                                  | ID do provedor, como `claude`, `codex` ou um provedor personalizado configurado. Obrigatório na resolução, salvo se `defaults.provider` estiver definido.                                                                                                                                                                                        |
 | `command`             | string                           | não         | `command` do provedor                                                | Substitui o comando de inicialização do provedor para este agente. O leitor interpreta aspas no estilo do shell, mas inicia o processo sem um shell.                                                                                                                                                                                             |
 | `model`               | string                           | não         | `defaults.model`, depois `models.default` do provedor                | Preferência exata de modelo. Após criar ou carregar a sessão ACP, o CompozyOS aplica o valor pela opção de modelo anunciada. Ele não cria aliases nem recorre a outro modelo se desconhecer o ID.                                                                                                                                                |
@@ -401,6 +401,15 @@ O runtime continua responsável pela resolução de skills. Agora, o sistema sal
 
 Os campos de identidade do agente são opcionais no cabeçalho. Os arquivos existentes continuam válidos e dispensam alterações.
 
+Abra ou crie um agente. Selecione a cabeça para escolher um personagem e sua cor, um rosto gerado, um ícone ou um emoji.
+Para agentes sempre ativos, escolha o corpo e sua cor separadamente. Confira as seis poses antes de salvar.
+A mesma cabeça aparece em listas, abas, notificações e no app do celular. Só o seletor e o [Mapa](/docs/sessions) mostram o corpo.
+
+Novos agentes recebem um personagem livre quando possível. Se todos estiverem em uso, o CompozyOS escolhe o menos usado.
+Um novo agente sempre ativo também recebe um corpo aleatório. Agentes existentes mantêm a cabeça. O nome determina o corpo padrão.
+
+Use este exemplo no `AGENT.md` ou passe o objeto `appearance` para `compozy__agent_create`.
+
 ```yaml
 ---
 name: triage
@@ -409,15 +418,21 @@ description: Watches issues and proposes the next step
 kind: always_on
 appearance:
   version: 1
-  avatar: generated
-  seed: triage
-  generation: 1
-  color: "#7c5cff"
+  avatar: character
+  character: robots/bolt
+  body:
+    id: rides/saucer
+    color: "#e0a458"
 ---
 Watch issues and propose the next step.
 ```
 
-`kind` usa `on_demand` por padrão e fica fixo na criação. Para escolher outro tipo, duplique o agente. Declarar `always_on` em uma extensão não inicia uma sessão nem cria uma instância. Uma solicitação com o valor antigo `stays_on` falha com `agent_kind_invalid` e a mensagem “agent kind must be on_demand or always_on (stays_on was renamed to always_on in v0.5.1)”. Um `AGENT.md` salvo com `kind: stays_on` ainda é carregado como `always_on`. O CompozyOS altera o valor no arquivo quando pode e registra um aviso quando não pode. Use `always_on` em todas as raízes de descoberta. Após a remoção dos espaços nas extremidades, os nomes de exibição aceitam até 80 caracteres e as descrições, até 280. Quando o nome de exibição está vazio, o sistema converte o slug em um nome legível. A aparência aceita `generated` (semente e geração), `icon` (slug de um ícone Lucide) ou `emoji` (um emoji), com uma cor `#rrggbb`. O ícone ou emoji aparece sobre um fundo colorido, exceto quando `background: none` o exibe sozinho na cor escolhida. Se a aparência estiver ausente, o sistema a determina pelo slug durante a leitura. A exceção é o agente integrado `general`, que mostra um ícone `sparkles` cinza sem fundo. Os agentes sob demanda das extensões integradas do CompozyOS também usam ícones cinza sem fundo. Todos os agentes sempre ativos mantêm o rosto gerado.
+`kind` usa `on_demand` por padrão e fica fixo na criação. Para escolher outro tipo, duplique o agente. Declarar `always_on` em uma extensão não inicia uma sessão nem cria uma instância. Uma solicitação com o valor antigo `stays_on` falha com `agent_kind_invalid` e a mensagem “agent kind must be on_demand or always_on (stays_on was renamed to always_on in v0.5.1)”. Um `AGENT.md` salvo com `kind: stays_on` ainda é carregado como `always_on`. O CompozyOS altera o valor no arquivo quando pode e registra um aviso quando não pode. Use `always_on` em todas as raízes de descoberta. Após a remoção dos espaços nas extremidades, os nomes de exibição aceitam até 80 caracteres e as descrições, até 280. Quando o nome de exibição está vazio, o sistema converte o slug em um nome legível. As cores do personagem e do corpo são opcionais. Use `#rrggbb` para alterar cada cor.
+Um personagem desconhecido usa o rosto padrão. Um corpo desconhecido usa o nome do agente.
+O sistema preserva a outra parte válida e mantém o arquivo intacto.
+
+Rostos `generated` usam seed, geração e cor. Use um slug Lucide em `icon` ou um emoji em `emoji`.
+Use `background: none` para remover o fundo colorido. O agente integrado `general` usa o ícone `sparkles` cinza sem fundo.
 
 ```yaml
 appearance:

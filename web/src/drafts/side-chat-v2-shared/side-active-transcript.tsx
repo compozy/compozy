@@ -26,7 +26,7 @@ export function SideDraftBody({
     version: 1,
     avatar: "generated",
     seed: agent.name,
-  }) as Parameters<typeof AgentMark>[0]["appearance"];
+  }) as unknown as Parameters<typeof AgentMark>[0]["appearance"];
 
   if (draft.openingError) {
     return (

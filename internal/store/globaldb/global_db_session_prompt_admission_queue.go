@@ -186,6 +186,7 @@ func stageAdmittedSessionSteerInTransaction(
 ) error {
 	// Use the same durable sender for reservation and dispatch, even if the caller
 	// supplied no queue origin.
+	queueReq.OriginSenderKey = admissionReq.OriginSenderKey
 	queueReq.OriginClass, queueReq.OriginSessionID = store.SessionInputOriginClassFor(
 		queueReq.OwnerKind,
 		admissionReq.Origin,
@@ -196,7 +197,7 @@ func stageAdmittedSessionSteerInTransaction(
 	// A concurrent reservation still owns the sender's steer slot. Admit the new message behind it.
 	if queueReq.OriginClass == store.SessionInputOriginClassAgent && !queueReq.Supersede {
 		busy, err := sqlcgen.New(exec).HasQueuedAgentSteer(ctx, sqlcgen.HasQueuedAgentSteerParams{
-			SessionID: queueReq.SessionID, OriginSessionID: queueReq.OriginSessionID,
+			SessionID: queueReq.SessionID, OriginSenderKey: queueReq.OriginSenderKey,
 		})
 		if err != nil {
 			return err
@@ -335,6 +336,7 @@ func cancelPriorAdmittedSessionSteers(
 	now time.Time,
 ) ([]string, error) {
 	nowRaw := store.FormatTimestamp(now)
+	normalized := queueReq.Normalize()
 	ids, err := sqlcgen.New(exec).CancelPriorSessionSteers(
 		ctx,
 		sqlcgen.CancelPriorSessionSteersParams{
@@ -348,7 +350,7 @@ func cancelPriorAdmittedSessionSteers(
 			SessionID:       queueReq.SessionID,
 			SteerMode:       store.SessionInputQueueModeSteer,
 			QueuedStatus:    store.SessionInputQueueStatusQueued,
-			OriginSessionID: queueReq.Normalize().OriginSessionID,
+			OriginSenderKey: normalized.SteerSenderKey(),
 		},
 	)
 	if err != nil {
@@ -367,7 +369,7 @@ func cancelSupersededAgentSessionInputs(
 ) ([]string, error) {
 	normalized := queueReq.Normalize()
 	if !normalized.Supersede || normalized.OriginClass != store.SessionInputOriginClassAgent ||
-		normalized.OriginSessionID == "" {
+		normalized.OriginSenderKey == "" {
 		return nil, nil
 	}
 	ids, err := sqlcgen.New(exec).CancelSupersededAgentSessionInputs(
@@ -376,7 +378,7 @@ func cancelSupersededAgentSessionInputs(
 			ReplacementID:   sql.NullString{String: normalized.ID, Valid: true},
 			Now:             nullableSessionTime(now),
 			SessionID:       normalized.SessionID,
-			OriginSessionID: normalized.OriginSessionID,
+			OriginSenderKey: normalized.OriginSenderKey,
 		},
 	)
 	if err != nil {
@@ -459,7 +461,7 @@ func bindQueueAdmission(
 	req.TurnID = admission.TurnID
 	req.EventID = admission.EventID
 	req.Text = admission.AuthoredText
-	req.Runtime = new(admission.Runtime)
+	req.Runtime = new(admission.Runtime.Value())
 	req.SkillInvocations = append([]commandpkg.Invocation(nil), admission.SkillInvocations...)
 	req.MentionsJSON = admission.MentionsJSON
 	req.BrowserAnnotationsJSON = admission.BrowserAnnotationsJSON
@@ -468,6 +470,7 @@ func bindQueueAdmission(
 	req.Origin = append(req.Origin[:0:0], admission.Origin...)
 	// The bound admission origin decides the dispatch class and sender.
 	req.OriginClass, req.OriginSessionID = "", ""
+	req.OriginSenderKey = admission.OriginSenderKey
 	if req.HumanSpawnOrigin {
 		req.OriginClass = store.SessionInputOriginClassHuman
 	}

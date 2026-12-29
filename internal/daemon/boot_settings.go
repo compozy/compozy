@@ -28,6 +28,7 @@ func (d *Daemon) bootSettings(ctx context.Context, state *bootState, cleanup *bo
 		return errors.New("daemon: shell scope revision store is required")
 	}
 	service, err := settingspkg.NewService(d.homePaths, settingspkg.Dependencies{
+		ProjectConsent:          state,
 		WorkspaceResolver:       state.workspaceResolver,
 		RuntimeMCPInventory:     state.runtimeMCPInventory,
 		ProfileResolver:         state.profiles,

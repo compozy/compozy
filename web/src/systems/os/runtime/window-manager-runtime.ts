@@ -317,7 +317,7 @@ export class WindowManagerRuntime extends WindowManagerDesktopRuntime implements
       target.desktopId ??
       (target.afterWindowId ? state.windows[target.afterWindowId]?.desktopId : undefined) ??
       state.activeDesktopId;
-    const id = randomOsWindowId();
+    const id = target.newWindowId ?? randomOsWindowId();
     if (desktopId === null || desktopId === undefined) {
       return { windowId: id, accepted: false, completion: Promise.resolve(false) };
     }

@@ -79,12 +79,12 @@ func WithAgentLimit(maxAgents int) Option {
 			manager.agentLimit = nil
 			return
 		}
-		manager.agentLimit = &agentLimit{
-			max:     maxAgents,
-			queue:   make(chan struct{}, 1),
-			started: make(map[string]time.Time),
-		}
+		manager.agentLimit = newAgentLimit(maxAgents)
 	}
+}
+
+func newAgentLimit(maxAgents int) *agentLimit {
+	return &agentLimit{max: maxAgents, queue: make(chan struct{}, 1), started: make(map[string]time.Time)}
 }
 
 // AgentSlotAvailable reports whether the agent limit permits one more background start now.
@@ -94,15 +94,16 @@ func (m *Manager) AgentSlotAvailable() bool {
 
 // workingAgents counts the agents that hold a slot, without the session named by exclude.
 func (m *Manager) workingAgents(exclude string) int {
-	limit := m.agentLimit
+	return m.countWorkingAgents(m.agentLimit, exclude)
+}
+
+func (m *Manager) countWorkingAgents(limit *agentLimit, exclude string) int {
 	// The lock comes before the session snapshot, so a start that ends now is counted once at least.
 	limit.mu.Lock()
 	defer limit.mu.Unlock()
 	now := m.now()
-	live := make(map[string]bool)
 	count := limit.starting
 	for _, session := range m.activeSessions() {
-		live[session.ID] = true
 		working, hadTurn := session.agentTurnState()
 		startedAt, newSession := limit.started[session.ID]
 		if newSession && (hadTurn || now.Sub(startedAt) >= newAgentSlotGrace) {
@@ -113,7 +114,10 @@ func (m *Manager) workingAgents(exclude string) int {
 			count++
 		}
 	}
-	maps.DeleteFunc(limit.started, func(id string, _ time.Time) bool { return !live[id] })
+	maps.DeleteFunc(limit.started, func(id string, _ time.Time) bool {
+		_, live := m.Get(id)
+		return !live
+	})
 	return count
 }
 
@@ -143,8 +147,12 @@ func (m *Manager) holdSpawnAgentSlot(
 	if opts == nil {
 		return ctx, func(*Session) {}, nil
 	}
-	exempt := opts.SpawnRole == SpawnRoleAutoTitle
-	if key := strings.TrimSpace(opts.IdempotencyKey); key != "" && opts.SpawnRole == store.SubagentSpawnRole {
+	exempt := opts.SpawnRole == SpawnRoleAutoTitle ||
+		(opts.SpawnRole == store.SubagentSpawnRole && opts.subagentSlotReserved)
+	if key := strings.TrimSpace(
+		opts.IdempotencyKey,
+	); !exempt && key != "" &&
+		opts.SpawnRole == store.SubagentSpawnRole {
 		_, exempt = m.Get(subagentChildSessionID(strings.TrimSpace(opts.ParentSessionID), key))
 	}
 	if exempt {
@@ -172,8 +180,12 @@ func (m *Manager) holdAgentSlot(
 	if err := m.waitForAgentSlot(ctx, maxWait, recheck); err != nil {
 		return nil, nil, err
 	}
+	return context.WithValue(ctx, agentSlotKey{}, struct{}{}), m.agentSlotRelease(limit), nil
+}
+
+func (m *Manager) agentSlotRelease(limit *agentLimit) func(*Session) {
 	var once sync.Once
-	release := func(started *Session) {
+	return func(started *Session) {
 		once.Do(func() {
 			now := m.now()
 			limit.mu.Lock()
@@ -184,7 +196,6 @@ func (m *Manager) holdAgentSlot(
 			}
 		})
 	}
-	return context.WithValue(ctx, agentSlotKey{}, struct{}{}), release, nil
 }
 
 func (m *Manager) waitForAgentSlot(ctx context.Context, maxWait time.Duration, recheck func() error) error {

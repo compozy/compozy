@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"log/slog"
 	"maps"
 	"net/http"
@@ -29,6 +30,7 @@ import (
 	speedpkg "github.com/compozy/compozy/internal/speed"
 	"github.com/compozy/compozy/internal/store"
 	"github.com/compozy/compozy/internal/testutil"
+	"github.com/compozy/compozy/internal/toolmeta"
 	"github.com/compozy/compozy/internal/version"
 	sdkmcp "github.com/modelcontextprotocol/go-sdk/mcp"
 )
@@ -64,8 +66,9 @@ func TestStartInitializeContract(t *testing.T) {
 			)
 		}
 		var capabilities struct {
-			Meta        map[string]any `json:"_meta"`
-			Terminal    bool           `json:"terminal"`
+			Meta        map[string]any                    `json:"_meta"`
+			Terminal    bool                              `json:"terminal"`
+			Session     *acpsdk.ClientSessionCapabilities `json:"session"`
 			Elicitation *struct {
 				Form json.RawMessage `json:"form"`
 			} `json:"elicitation"`
@@ -75,6 +78,10 @@ func TestStartInitializeContract(t *testing.T) {
 		}
 		if !capabilities.Terminal {
 			t.Fatal("clientCapabilities.terminal = false, want true")
+		}
+		if capabilities.Session == nil || capabilities.Session.ConfigOptions == nil ||
+			capabilities.Session.ConfigOptions.Boolean == nil {
+			t.Fatal("client does not advertise boolean session options")
 		}
 		if capabilities.Elicitation == nil || len(capabilities.Elicitation.Form) == 0 {
 			t.Fatal("clientCapabilities.elicitation.form is absent, want form elicitation advertised")
@@ -233,7 +240,7 @@ func TestStartActivatesMCPAfterInitializeBeforeSessionNegotiation(t *testing.T) 
 				Transport: compozyconfig.MCPServerTransportStdio,
 				Command:   "/bin/compozy",
 			}},
-			ActivateMCPServers: func(ctx context.Context) error {
+			MCPStartup: &MCPStartupHooks{Activate: func(ctx context.Context) error {
 				if err := ctx.Err(); err != nil {
 					return err
 				}
@@ -245,12 +252,12 @@ func TestStartActivatesMCPAfterInitializeBeforeSessionNegotiation(t *testing.T) 
 				}
 				activated = true
 				return nil
-			},
+			}},
 		})
 		defer stopProcess(t, driver, proc)
 
 		if !activated {
-			t.Fatal("ActivateMCPServers was not called")
+			t.Fatal("MCP activation did not run")
 		}
 		if !captureMethodExists(t, captureFile, acpsdk.AgentMethodSessionNew) {
 			t.Fatal("ACP session/new was not sent after MCP activation")
@@ -274,9 +281,9 @@ func TestStartActivatesMCPAfterInitializeBeforeSessionNegotiation(t *testing.T) 
 				Transport: compozyconfig.MCPServerTransportStdio,
 				Command:   "/bin/compozy",
 			}},
-			ActivateMCPServers: func(context.Context) error {
+			MCPStartup: &MCPStartupHooks{Activate: func(context.Context) error {
 				return activationErr
-			},
+			}},
 		})
 		if proc != nil {
 			defer stopProcess(t, driver, proc)
@@ -850,7 +857,9 @@ func TestProviderNativePermissionRequestMarksShellExecution(t *testing.T) {
 	t.Parallel()
 	title := "Run gh pr checks 1 --watch"
 	permissionRequest := func(kind acpsdk.ToolKind) acpsdk.RequestPermissionRequest {
-		return acpsdk.RequestPermissionRequest{ToolCall: acpsdk.ToolCallUpdate{Title: &title, Kind: &kind}}
+		return acpsdk.RequestPermissionRequest{
+			ToolCall: acpsdk.ToolCallUpdate{Title: acpsdk.PatchSet(title), Kind: acpsdk.PatchSet(kind)},
+		}
 	}
 
 	t.Run("Should mark an execute permission whatever its provider title", func(t *testing.T) {
@@ -1051,6 +1060,89 @@ func TestStartDenyAllWithToolGatewayPrefersApprovalMediatedSessionMode(t *testin
 
 func TestStartCapturesSessionConfigOptions(t *testing.T) {
 	t.Parallel()
+
+	for _, tc := range []struct {
+		scenario, method, resumeID string
+		wantUpdates                []string
+	}{
+		{"setup_options_new", acpsdk.AgentMethodSessionNew, "", nil},
+		{"setup_options_load", acpsdk.AgentMethodSessionLoad, "sess-existing", nil},
+		{"setup_options_resume", acpsdk.AgentMethodSessionResume, "sess-existing", nil},
+		{"setup_options_ignore", acpsdk.AgentMethodSessionNew, "", []string{"model:other-model"}},
+	} {
+		t.Run("Should confirm initial values and apply only ignored options for "+tc.scenario, func(t *testing.T) {
+			t.Parallel()
+			driver := New()
+			capture := filepath.Join(t.TempDir(), "requests.jsonl")
+			root := t.TempDir()
+			proc := startHelperProcess(t, driver, tc.scenario, "", StartOpts{
+				ResumeSessionID: tc.resumeID, AdditionalDirs: []string{root},
+				PreferredModel: "other-model", ReasoningEffort: "high",
+				ProviderConfig: reasoningACPProviderConfig(),
+				ACPOptions:     []SessionConfigOptionSelection{{ID: "thinking", BoolValue: new(false)}},
+				Env:            helperEnvWithCapture(tc.scenario, "", capture),
+			})
+			defer stopProcess(t, driver, proc)
+			params := captureRequestParams(t, capture, tc.method)
+			var roots []string
+			if err := json.Unmarshal(params["additionalDirectories"], &roots); err != nil ||
+				!slices.Equal(roots, []string{mustCanonicalDir(t, root)}) || params["additional_dirs"] != nil {
+				t.Fatalf("additional roots = %v, legacy field = %s, error = %v", roots, params["additional_dirs"], err)
+			}
+			var sent []map[string]any
+			want := []map[string]any{
+				{"configId": "model", "value": "other-model"},
+				{"configId": "reasoning_effort", "value": "high"},
+				{"configId": "thinking", "type": "boolean", "value": false},
+			}
+			if err := json.Unmarshal(params["configOptions"], &sent); err != nil || !jsonEqual(t, sent, want) {
+				t.Fatalf("initial options = %#v, want %#v, error = %v", sent, want, err)
+			}
+			if got := captureNegotiationSequence(t, capture); !slices.Equal(got, tc.wantUpdates) {
+				t.Fatalf("negotiation = %v, want %v", got, tc.wantUpdates)
+			}
+			options := proc.CapsSnapshot().ConfigOptions
+			assertConfigOption(t, options, "model", "other-model", "other-model")
+			assertConfigOption(t, options, "reasoning_effort", "high", "high")
+			thinking, ok := findConfigOptionByID(options, "thinking")
+			if !ok || thinking.CurrentBool == nil || *thinking.CurrentBool {
+				t.Fatalf("thinking option = %+v, want false", thinking)
+			}
+		})
+	}
+
+	t.Run("Should keep permission controls and unconfirmed speed out of setup", func(t *testing.T) {
+		t.Parallel()
+		proc := &AgentProcess{}
+		opts := StartOpts{
+			RuntimeStrategy: RuntimeApplicationSessionConfig, Speed: speedpkg.SpeedFast,
+			ACPOptions: []SessionConfigOptionSelection{
+				{ID: sessionConfigModeKey, ValueID: "bypassPermissions"},
+				{ID: compozyconfig.CopilotAllowAllOptionID, ValueID: compozyconfig.CopilotAllowAllOn},
+			},
+		}
+		caps := Caps{supportsInitialConfigOptions: true}
+		if got := proc.sessionSetupRequest(opts, caps, acpsdk.AgentMethodSessionNew).ConfigOptions; len(got) != 0 {
+			t.Fatalf("setup contains permission or speed options: %+v", got)
+		}
+		opts.PreferredModel = "other-model"
+		for _, strategy := range []RuntimeApplicationStrategy{RuntimeApplicationLaunchArg, RuntimeApplicationProviderManaged} {
+			opts.RuntimeStrategy = strategy
+			if got := proc.sessionSetupRequest(opts, caps, acpsdk.AgentMethodSessionNew).ConfigOptions; len(got) != 0 {
+				t.Fatalf("setup for %s contains options: %+v", strategy, got)
+			}
+		}
+		opts.RuntimeStrategy = RuntimeApplicationSessionConfig
+		opts.Inspection = true
+		if got := proc.sessionSetupRequest(opts, caps, acpsdk.AgentMethodSessionNew).ConfigOptions; len(got) != 0 {
+			t.Fatalf("inspection setup contains options: %+v", got)
+		}
+		opts.Inspection = false
+		opts.ACPOptions = []SessionConfigOptionSelection{{ID: "model", ValueID: "new-model"}}
+		if got := proc.sessionSetupRequest(opts, caps, acpsdk.AgentMethodSessionNew).ConfigOptions; len(got) != 0 {
+			t.Fatalf("setup contains conflicting selections: %+v", got)
+		}
+	})
 
 	tests := []struct {
 		name          string
@@ -1506,6 +1598,13 @@ func TestStartHandlesCurrentSessionConfigValues(t *testing.T) {
 		})
 		defer stopProcess(t, driver, proc)
 
+		if params := captureRequestParams(
+			t,
+			captureFile,
+			acpsdk.AgentMethodSessionNew,
+		); params["configOptions"] != nil {
+			t.Fatalf("sent initial options without support: %s", params["configOptions"])
+		}
 		request := decodeCapturedSetSessionConfigOptionRequest(
 			t,
 			captureRequestParams(t, captureFile, acpsdk.AgentMethodSessionSetConfigOption),
@@ -2761,6 +2860,277 @@ func TestStartMCPServersSkipsRemoteTransports(t *testing.T) {
 func TestStartMCPServersBridgeOverHTTP(t *testing.T) {
 	t.Parallel()
 
+	for _, tc := range []struct {
+		name          string
+		command       string
+		advertised    bool
+		explicitStdio bool
+		httpOnly      bool
+		proxy         string
+		budget        bool
+		catalog       bool
+		remote        bool
+		unavailable   bool
+		wantDirect    bool
+	}{
+		{name: "Should offer a local Codex bridge the direct server", command: "codex-acp", advertised: true, wantDirect: true},
+		{name: "Should offer a local Claude bridge the direct server", command: "claude-agent-acp", advertised: true, wantDirect: true},
+		{
+			name: "Should recognize a resolved package runner", command: "/bin/npx -y @agentclientprotocol/codex-acp@latest",
+			advertised: true, wantDirect: true,
+		},
+		{
+			name: "Should recognize a direct Node entry", command: "node /opt/@agentclientprotocol/claude-agent-acp/dist/index.js",
+			advertised: true, wantDirect: true,
+		},
+		{
+			name:    "Should preserve stdio when a wrapper can change the environment",
+			command: "setup --compozy-acp npx -y @agentclientprotocol/codex-acp@latest", advertised: true,
+		},
+		{
+			name:    "Should ignore a package passed to another script",
+			command: "node custom.js @agentclientprotocol/codex-acp@latest", advertised: true,
+		},
+		{name: "Should keep stdio without the HTTP capability", command: "codex-acp"},
+		{name: "Should bridge the hosted helper for HTTP-only Copilot", advertised: true, httpOnly: true},
+		{name: "Should preserve explicit stdio", command: "codex-acp", advertised: true, explicitStdio: true},
+		{name: "Should preserve stdio for an unknown adapter", command: "custom-acp", advertised: true},
+		{name: "Should keep the bearer away from an HTTP proxy", command: "codex-acp", advertised: true, proxy: "http_proxy=http://proxy.invalid"},
+		{name: "Should respect HTTPS proxy settings", command: "codex-acp", advertised: true, proxy: "HTTPS_PROXY=http://proxy.invalid"},
+		{name: "Should respect ALL_PROXY", command: "codex-acp", advertised: true, proxy: "ALL_PROXY=socks5://proxy.invalid"},
+		{name: "Should use HTTP with an empty proxy variable", command: "codex-acp", advertised: true, proxy: "HTTP_PROXY=", wantDirect: true},
+		{name: "Should keep a budgeted list on stdio", command: "claude-agent-acp", advertised: true, budget: true},
+		{name: "Should send a fixed catalog over HTTP", command: "codex-acp", advertised: true, catalog: true, wantDirect: true},
+		{name: "Should keep the bearer local", command: "codex-acp", advertised: true, remote: true},
+		{name: "Should keep the helper when loopback is unavailable", command: "codex-acp", advertised: true, wantDirect: true, unavailable: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			proc := &AgentProcess{}
+			proc.setCaps(Caps{SupportsHTTPMCP: tc.advertised})
+			opts := StartOpts{
+				Command:  tc.command,
+				Launcher: NewLocalLauncher(nil, time.Second),
+				MCPServers: []compozyconfig.MCPServer{
+					{
+						Name:    toolmeta.HostedServerName,
+						Command: "compozy",
+						Args: []string{
+							"tool",
+							"mcp",
+							"--session",
+							"session",
+							toolmeta.HostedBindNonceFlag,
+							"fixture",
+						},
+					},
+				},
+				ProviderConfig: &compozyconfig.ProviderConfig{},
+			}
+			if tc.httpOnly {
+				copilot := compozyconfig.BuiltinProviders()["copilot"]
+				opts.Command, opts.ProviderConfig = copilot.Command, &copilot
+				opts.Cwd = t.TempDir()
+				bin, err := os.Executable()
+				if err != nil {
+					t.Fatal(err)
+				}
+				hosted := &opts.MCPServers[0]
+				hosted.Command = bin
+				hosted.Args = append([]string{"-test.run=^TestACPBridgedMCPHelperProcess$", "--"}, hosted.Args...)
+				hosted.Env = map[string]string{bridgedMCPHelperEnvKey: "1"}
+			}
+			if tc.explicitStdio {
+				opts.ProviderConfig.SessionMCPTransport = compozyconfig.MCPServerTransportStdio
+			}
+			if tc.proxy != "" {
+				opts.Env = []string{tc.proxy}
+			}
+			if tc.budget {
+				opts.MCPServers[0].Args = append(opts.MCPServers[0].Args, toolmeta.HostedToolListThresholdFlag, "4")
+			}
+			if tc.catalog {
+				opts.MCPServers[0].Args = append(opts.MCPServers[0].Args, toolmeta.HostedCatalogFlag)
+			}
+			if tc.remote {
+				opts.Launcher = &recordingLauncher{}
+			}
+			called := false
+			opts.MCPStartup = &MCPStartupHooks{
+				StartHTTP: func(ctx context.Context, server compozyconfig.MCPServer) (*mcpbridge.Bridge, error) {
+					called = true
+					if tc.unavailable {
+						return nil, nil
+					}
+					return mcpbridge.StartDirect(ctx, server.Name, &testDirectMCPServer{}, nil)
+				},
+			}
+			if err := New().prepareSessionMCPServers(t.Context(), proc, opts); err != nil {
+				t.Fatal(err)
+			}
+			t.Cleanup(func() {
+				if err := proc.closeMCPBridges(); err != nil {
+					t.Error(err)
+				}
+			})
+			servers := proc.sessionSetupRequest(opts, proc.CapsSnapshot(), acpsdk.AgentMethodSessionNew).McpServers
+			if called != tc.wantDirect || len(servers) != 1 {
+				t.Fatalf("direct attempt = %v, want %v and one server", called, tc.wantDirect)
+			}
+			if tc.httpOnly || tc.wantDirect && !tc.unavailable {
+				if servers[0].Http == nil || servers[0].Stdio != nil || len(proc.mcpBridges) != 1 ||
+					servers[0].Http.Url != proc.mcpBridges[0].URL() {
+					t.Fatal("session/new did not receive the hosted endpoint")
+				}
+			} else if servers[0].Stdio == nil || len(proc.mcpBridges) != 0 ||
+				!slices.Equal(servers[0].Stdio.Args, opts.MCPServers[0].Args) {
+				t.Fatal("session/new did not preserve the stdio launch")
+			}
+		})
+	}
+
+	t.Run(
+		"Should replace only the hosted entry and keep the live endpoint when the next launch uses stdio",
+		func(t *testing.T) {
+			t.Parallel()
+			opts := StartOpts{
+				Command: "codex-acp", Launcher: NewLocalLauncher(nil, time.Second),
+				ProviderConfig: &compozyconfig.ProviderConfig{},
+				MCPServers: []compozyconfig.MCPServer{
+					{
+						Name:    "user-stdio",
+						Command: "/bin/echo",
+						Args:    []string{"data"},
+						Env:     map[string]string{"KEY": "one"},
+					},
+					{
+						Name:    toolmeta.HostedServerName,
+						Command: "compozy",
+						Args: []string{
+							"tool",
+							"mcp",
+							"--session",
+							"session",
+							toolmeta.HostedBindNonceFlag,
+							"fixture",
+							toolmeta.HostedCatalogFlag,
+						},
+					},
+					{
+						Name:    "user-http",
+						URL:     "https://example.test/mcp",
+						Headers: map[string]string{"X-Account": "two"},
+					},
+				},
+			}
+			opts.MCPStartup = &MCPStartupHooks{
+				StartHTTP: func(ctx context.Context, server compozyconfig.MCPServer) (*mcpbridge.Bridge, error) {
+					if server.Name != toolmeta.HostedServerName || !slices.Equal(server.Args, opts.MCPServers[1].Args) {
+						t.Fatal("unexpected server for the direct endpoint")
+					}
+					return mcpbridge.StartDirect(ctx, server.Name, &testDirectMCPServer{}, nil)
+				},
+			}
+			launch := func() acpsdk.McpServer {
+				t.Helper()
+				proc := &AgentProcess{}
+				proc.setCaps(Caps{SupportsHTTPMCP: true})
+				if err := New().prepareSessionMCPServers(t.Context(), proc, opts); err != nil {
+					t.Fatal(err)
+				}
+				t.Cleanup(func() {
+					if err := proc.closeMCPBridges(); err != nil {
+						t.Error(err)
+					}
+				})
+				servers := proc.sessionSetupRequest(opts, proc.CapsSnapshot(), acpsdk.AgentMethodSessionNew).McpServers
+				if len(servers) != 3 || servers[0].Stdio == nil || servers[2].Http == nil {
+					t.Fatal("a user server changed position or transport")
+				}
+				local, remote := servers[0].Stdio, servers[2].Http
+				if local.Name != "user-stdio" || local.Command != "/bin/echo" ||
+					!slices.Equal(local.Args, opts.MCPServers[0].Args) ||
+					len(local.Env) != 1 ||
+					local.Env[0].Name != "KEY" ||
+					local.Env[0].Value != "one" ||
+					remote.Name != "user-http" ||
+					remote.Url != opts.MCPServers[2].URL ||
+					remote.Type != "http" ||
+					len(remote.Headers) != 1 ||
+					remote.Headers[0].Name != "X-Account" ||
+					remote.Headers[0].Value != "two" {
+					t.Fatal("user MCP settings changed")
+				}
+				return servers[1]
+			}
+			first, retry := launch().Http, launch().Http
+			if first == nil || retry == nil || first.Url == retry.Url || len(first.Headers) != 1 ||
+				len(retry.Headers) != 1 ||
+				first.Headers[0].Value == retry.Headers[0].Value ||
+				first.Name != toolmeta.HostedServerName {
+				t.Fatal("expected a separate hosted endpoint and token per launch")
+			}
+			opts.ProviderConfig.SessionMCPTransport = compozyconfig.MCPServerTransportStdio
+			if stdio := launch().Stdio; stdio == nil || !slices.Equal(stdio.Args, opts.MCPServers[1].Args) {
+				t.Fatal("the explicit stdio setting did not select the helper")
+			}
+			req, err := http.NewRequestWithContext(t.Context(), http.MethodPost, first.Url, http.NoBody)
+			if err != nil {
+				t.Fatal(err)
+			}
+			req.Header.Set("Authorization", first.Headers[0].Value)
+			res, err := (&http.Client{Timeout: time.Second}).Do(req)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := res.Body.Close(); err != nil || res.StatusCode != http.StatusNoContent ||
+				res.Header.Get("X-Test-Hosted") != "live" {
+				t.Fatalf("previous endpoint stopped after configuration changed: %d, %v", res.StatusCode, err)
+			}
+		},
+	)
+
+	t.Run("Should redact a bearer echoed in a session creation error", func(t *testing.T) {
+		t.Parallel()
+		bin, err := os.Executable()
+		if err != nil {
+			t.Fatal(err)
+		}
+		var logs lockedBuffer
+		driver := New(WithLogger(slog.New(slog.NewTextHandler(&logs, &slog.HandlerOptions{Level: slog.LevelDebug}))))
+		captureFile := filepath.Join(t.TempDir(), "rejected-session.jsonl")
+		proc, err := driver.Start(testutil.Context(t), StartOpts{
+			AgentName:      "helper",
+			Command:        helperCommand(t),
+			Cwd:            t.TempDir(),
+			Env:            helperEnvWithCapture("new_session_echo_bearer", "", captureFile),
+			ProviderConfig: &compozyconfig.ProviderConfig{SessionMCPTransport: compozyconfig.MCPServerTransportHTTP},
+			MCPServers: []compozyconfig.MCPServer{{
+				Name: "compozy-hosted-tools", Command: bin,
+				Args: []string{"-test.run=^TestACPBridgedMCPHelperProcess$"},
+				Env:  map[string]string{bridgedMCPHelperEnvKey: "1"},
+			}},
+		})
+		if proc != nil {
+			defer stopProcess(t, driver, proc)
+			t.Fatal("the adapter accepted the rejected session")
+		}
+		request, ok := errors.AsType[*acpsdk.RequestError](err)
+		if !ok || request.Code != -32602 || request.Message != "rejected Bearer [REDACTED]" ||
+			string(request.Data) != `{"credential":"[REDACTED]"}` {
+			t.Fatal("expected the original RPC code and redacted message and data")
+		}
+		params := captureRequestParams(t, captureFile, acpsdk.AgentMethodSessionNew)
+		servers := decodeCapturedNewSessionRequest(t, params).MCPServers
+		if len(servers) != 1 || servers[0].Http == nil || len(servers[0].Http.Headers) != 1 {
+			t.Fatal("expected one HTTP server with a bearer")
+		}
+		token, bearer := strings.CutPrefix(servers[0].Http.Headers[0].Value, "Bearer ")
+		if !bearer || token == "" || strings.Contains(err.Error(), token) || strings.Contains(logs.String(), token) {
+			t.Fatal("the returned error and logs must hide the session bearer")
+		}
+	})
+
 	t.Run("Should deliver the bridged server on session/load too", func(t *testing.T) {
 		t.Parallel()
 
@@ -2889,6 +3259,97 @@ func TestStartMCPServersBridgeOverHTTP(t *testing.T) {
 
 func TestAgentProcessClosesBridgesRegisteredAfterExit(t *testing.T) {
 	t.Parallel()
+
+	t.Run("Should cancel a tool and refuse its bearer when the ACP process crashes", func(t *testing.T) {
+		t.Parallel()
+		driver := New()
+		proc := startHelperProcess(t, driver, "crash_on_prompt", "", StartOpts{})
+		t.Cleanup(func() {
+			select {
+			case <-proc.Done():
+			default:
+				stopProcess(t, driver, proc)
+			}
+		})
+		var calls atomic.Int32
+		started, ended := make(chan struct{}), make(chan struct{})
+		server := sdkmcp.NewServer(&sdkmcp.Implementation{Name: "held", Version: "1"}, nil)
+		server.AddTool(&sdkmcp.Tool{Name: "hold", InputSchema: json.RawMessage(`{"type":"object"}`)},
+			func(ctx context.Context, _ *sdkmcp.CallToolRequest) (*sdkmcp.CallToolResult, error) {
+				if calls.Add(1) != 1 {
+					return nil, errors.New("unexpected call after process exit")
+				}
+				close(started)
+				<-ctx.Done()
+				close(ended)
+				return nil, ctx.Err()
+			})
+		handler := mcpbridge.NewStatelessHandler(server, nil)
+		endpoint, err := mcpbridge.StartDirect(
+			t.Context(),
+			toolmeta.HostedServerName,
+			&testDirectMCPServer{handler},
+			nil,
+		)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := proc.setSessionMCPServers(
+			[]acpsdk.McpServer{httpMCPServer(endpoint)},
+			[]*mcpbridge.Bridge{endpoint},
+		); err != nil {
+			t.Fatal(err)
+		}
+		ctx, cancel := context.WithTimeout(t.Context(), 15*time.Second)
+		defer cancel()
+		client := &http.Client{Transport: bearerRoundTripper{value: endpoint.AuthorizationHeader()}}
+		const payload = `{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"hold","arguments":{}}}`
+		call := func() error {
+			request, err := http.NewRequestWithContext(ctx, http.MethodPost, endpoint.URL(), strings.NewReader(payload))
+			if err != nil {
+				return err
+			}
+			request.Header.Set("Content-Type", "application/json")
+			request.Header.Set("Accept", "application/json, text/event-stream")
+			request.Header.Set("Mcp-Protocol-Version", "2025-06-18")
+			response, err := client.Do(request)
+			if err != nil {
+				return err
+			}
+			_, readErr := io.Copy(io.Discard, response.Body)
+			return errors.Join(readErr, response.Body.Close())
+		}
+		done := make(chan error, 1)
+		go func() { done <- call() }()
+		select {
+		case <-started:
+		case err := <-done:
+			t.Fatalf("tool returned before the process crash: %v", err)
+		case <-ctx.Done():
+			t.Fatal("the tool did not start")
+		}
+		events, err := driver.Prompt(ctx, proc, PromptRequest{TurnID: "turn-crash", Message: "trigger crash"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		collectEvents(t, events)
+		if err := waitForProcess(t, proc); err == nil {
+			t.Fatal("the ACP process did not report a crash")
+		}
+		select {
+		case <-ended:
+		case <-ctx.Done():
+			t.Fatal("process exit did not cancel the tool")
+		}
+		select {
+		case <-done:
+		case <-ctx.Done():
+			t.Fatal("the client still waits for the tool")
+		}
+		if err := call(); err == nil || calls.Load() != 1 || ctx.Err() != nil {
+			t.Fatalf("the original token reached the closed endpoint, calls = %d", calls.Load())
+		}
+	})
 
 	t.Run("Should close a bridge that finishes starting after its agent exited", func(t *testing.T) {
 		t.Parallel()
@@ -3120,8 +3581,10 @@ func TestLoadSessionRequiresFreshThread(t *testing.T) {
 		wantFresh    bool
 	}{
 		{
-			name:         "Should classify the provider backend mismatch as permanent",
-			err:          loadFailure(&acpsdk.RequestError{Code: -32603, Message: "Internal error", Data: mismatch}),
+			name: "Should classify the provider backend mismatch as permanent",
+			err: loadFailure(
+				&acpsdk.RequestError{Code: -32603, Message: "Internal error", Data: mustSDKJSON(t, mismatch)},
+			),
 			wantMismatch: true,
 			wantFresh:    true,
 		},
@@ -3144,8 +3607,12 @@ func TestLoadSessionRequiresFreshThread(t *testing.T) {
 		{
 			name: "Should keep a load error that only names the current provider transient",
 			err: loadFailure(&acpsdk.RequestError{
-				Code: -32603, Message: "Internal error",
-				Data: map[string]any{"details": "your current provider is cliproxyapi and it is overloaded"},
+				Code:    -32603,
+				Message: "Internal error",
+				Data: mustSDKJSON(
+					t,
+					map[string]any{"details": "your current provider is cliproxyapi and it is overloaded"},
+				),
 			}),
 		},
 		{
@@ -3153,7 +3620,7 @@ func TestLoadSessionRequiresFreshThread(t *testing.T) {
 			err: loadFailure(&acpsdk.RequestError{
 				Code:    -32600,
 				Message: "Invalid request: This chat uses model provider `openai` and cannot continue on `proxy`.",
-				Data:    map[string]any{"reason": "model_provider_mismatch"},
+				Data:    mustSDKJSON(t, map[string]any{"reason": "model_provider_mismatch"}),
 			}),
 			wantMismatch: true,
 			wantFresh:    true,
@@ -3163,7 +3630,7 @@ func TestLoadSessionRequiresFreshThread(t *testing.T) {
 			err: loadFailure(&acpsdk.RequestError{
 				Code:    -32600,
 				Message: "Invalid request",
-				Data:    map[string]any{"reason": "model_provider_not_configured"},
+				Data:    mustSDKJSON(t, map[string]any{"reason": "model_provider_not_configured"}),
 			}),
 			wantMismatch: true,
 			wantFresh:    true,
@@ -3171,9 +3638,9 @@ func TestLoadSessionRequiresFreshThread(t *testing.T) {
 		{
 			name: "Should classify the mismatch sentence of the Codex app server as permanent",
 			err: loadFailure(&acpsdk.RequestError{
-				Code: -32603, Message: "Internal error", Data: map[string]any{
+				Code: -32603, Message: "Internal error", Data: mustSDKJSON(t, map[string]any{
 					"details": "Cannot change this thread's model provider from `openai` to `proxy` on resume",
-				},
+				}),
 			}),
 			wantMismatch: true,
 			wantFresh:    true,
@@ -3182,7 +3649,7 @@ func TestLoadSessionRequiresFreshThread(t *testing.T) {
 			name: "Should replace a Codex thread without a rollout",
 			err: loadFailure(&acpsdk.RequestError{
 				Code: -32603, Message: "Internal error",
-				Data: map[string]any{"details": "no rollout found for thread id sess-existing"},
+				Data: mustSDKJSON(t, map[string]any{"details": "no rollout found for thread id sess-existing"}),
 			}),
 			wantFresh: true,
 		},
@@ -3191,7 +3658,7 @@ func TestLoadSessionRequiresFreshThread(t *testing.T) {
 			err: loadFailure(&acpsdk.RequestError{
 				Code:    -32603,
 				Message: "Internal error",
-				Data:    map[string]any{"details": "thread not loaded: sess-existing"},
+				Data:    mustSDKJSON(t, map[string]any{"details": "thread not loaded: sess-existing"}),
 			}),
 			wantFresh: true,
 		},
@@ -3199,7 +3666,7 @@ func TestLoadSessionRequiresFreshThread(t *testing.T) {
 			name: "Should replace a Claude conversation that no longer exists",
 			err: loadFailure(&acpsdk.RequestError{
 				Code: -32603, Message: "Internal error",
-				Data: map[string]any{"details": "No conversation found with session ID: sess-existing"},
+				Data: mustSDKJSON(t, map[string]any{"details": "No conversation found with session ID: sess-existing"}),
 			}),
 			wantFresh: true,
 		},
@@ -3207,12 +3674,12 @@ func TestLoadSessionRequiresFreshThread(t *testing.T) {
 			name: "Should keep a thread that another Codex client uses",
 			err: loadFailure(&acpsdk.RequestError{
 				Code: -32600, Message: "Invalid request: another client writes to this thread",
-				Data: map[string]any{"reason": "thread_active_writer"},
+				Data: mustSDKJSON(t, map[string]any{"reason": "thread_active_writer"}),
 			}),
 		},
 		{
 			name: "Should ignore the mismatch wording outside a session load failure",
-			err:  &acpsdk.RequestError{Code: -32603, Message: "Internal error", Data: mismatch},
+			err:  &acpsdk.RequestError{Code: -32603, Message: "Internal error", Data: mustSDKJSON(t, mismatch)},
 		},
 	}
 
@@ -3246,7 +3713,7 @@ func TestLoadSessionTimeoutClassification(t *testing.T) {
 		{
 			name:   "Should classify provider context deadline text as transient",
 			method: acpsdk.AgentMethodSessionLoad, requestErr: &acpsdk.RequestError{
-				Code: -32603, Message: "Internal error", Data: map[string]any{"error": "context deadline exceeded"},
+				Code: -32603, Message: "Internal error", Data: mustSDKJSON(t, map[string]any{"error": "context deadline exceeded"}),
 			},
 			wantTimeout: true,
 		},
@@ -3267,7 +3734,7 @@ func TestLoadSessionTimeoutClassification(t *testing.T) {
 			name:   "Should keep a provider mismatch permanent when the diagnostic also reports a deadline",
 			method: acpsdk.AgentMethodSessionLoad, requestErr: &acpsdk.RequestError{
 				Code: -32603, Message: "This chat uses openai, but your current provider is cliproxyapi.",
-				Data: map[string]any{"error": "context deadline exceeded"},
+				Data: mustSDKJSON(t, map[string]any{"error": "context deadline exceeded"}),
 			},
 			wantFresh: true,
 		},
@@ -3275,7 +3742,7 @@ func TestLoadSessionTimeoutClassification(t *testing.T) {
 			name:   "Should keep a missing provider session permanent when the diagnostic also reports a deadline",
 			method: acpsdk.AgentMethodSessionLoad, requestErr: &acpsdk.RequestError{
 				Code: requestErrorResourceNotFoundCode, Message: "Resource not found: sess-existing",
-				Data: map[string]any{"error": "context deadline exceeded"},
+				Data: mustSDKJSON(t, map[string]any{"error": "context deadline exceeded"}),
 			},
 			wantFresh: true,
 		},
@@ -3352,7 +3819,9 @@ func TestCleanupFailedStartReturnsJoinedErrorWhenStopFails(t *testing.T) {
 			errors.New("load failed"),
 		)
 		err := driver.cleanupFailedStart(proc, startErr)
-		assertACPErrorContains(t, err, "stop failed while cleaning up failed start")
+		if !errors.Is(err, ErrStartCleanupFailed) {
+			t.Fatalf("cleanupFailedStart() error = %v, want ErrStartCleanupFailed", err)
+		}
 		if !errors.Is(err, ErrLoadSessionFailed) {
 			t.Fatalf("cleanupFailedStart() error = %v, want ErrLoadSessionFailed", err)
 		}
@@ -3364,6 +3833,42 @@ func TestCleanupFailedStartReturnsJoinedErrorWhenStopFails(t *testing.T) {
 
 func TestCleanupFailedStartIncludesRedactedBoundedStderr(t *testing.T) {
 	t.Parallel()
+
+	t.Run("Should remove bare MCP credentials from adapter output even after teardown", func(t *testing.T) {
+		t.Parallel()
+		process := &AgentProcess{stderr: &lockedBuffer{}}
+		servers := []acpsdk.McpServer{
+			{Http: &acpsdk.McpServerHttpInline{
+				Headers: []acpsdk.HttpHeader{{Name: "Authorization", Value: "Bearer session-secret-value"}},
+			}},
+			{Http: &acpsdk.McpServerHttpInline{
+				Name: "user-http", Headers: []acpsdk.HttpHeader{{Name: "X-API-Key", Value: "remote-secret-value"}},
+			}},
+			{Stdio: &acpsdk.McpServerStdio{
+				Name: "compozy-hosted-tools", Args: []string{"--bind-nonce", "launch-secret-value"},
+			}},
+		}
+		if err := process.setSessionMCPServers(servers, nil); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := process.stderr.Write(
+			[]byte("failure: session-secret-value launch-secret-value remote-secret-value"),
+		); err != nil {
+			t.Fatal(err)
+		}
+		cause := fmt.Errorf("adapter echoed session-secret-value and launch-secret-value: %w", context.Canceled)
+		safe := process.redactSessionMCPError(cause)
+		if !errors.Is(safe, cause) || !errors.Is(safe, context.Canceled) ||
+			safe.Error() != "adapter echoed [REDACTED] and [REDACTED]: context canceled" {
+			t.Fatal("the returned error must hide both credentials and preserve its causes")
+		}
+		if err := process.closeMCPBridges(); err != nil {
+			t.Fatal(err)
+		}
+		if got := process.Stderr(); got != "failure: [REDACTED] [REDACTED] [REDACTED]" {
+			t.Fatal("stderr did not preserve the diagnostic and remove all credentials")
+		}
+	})
 
 	t.Run("Should redact and bound startup stderr", func(t *testing.T) {
 		t.Parallel()
@@ -4613,3 +5118,16 @@ func TestStartRuntimeIdentity(t *testing.T) {
 		}
 	})
 }
+
+type testDirectMCPServer struct{ handler http.Handler }
+
+func (s *testDirectMCPServer) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	if s.handler != nil {
+		s.handler.ServeHTTP(w, r)
+		return
+	}
+	w.Header().Set("X-Test-Hosted", "live")
+	w.WriteHeader(http.StatusNoContent)
+}
+
+func (*testDirectMCPServer) Close() error { return nil }

@@ -90,6 +90,11 @@ func (h *testHost) CreateChildSession(
 				BaseCommit: "abc",
 			}
 			child.Worktree, child.UncommittedInCaller = &h.lastResult, 2
+		} else if p.LandingWorktreeID != "" {
+			child.Worktree = &contracts.SessionChildWorktreeInfo{
+				ID:   p.LandingWorktreeID,
+				Path: filepath.Join("test", "integration"),
+			}
 		}
 		h.children[key] = child
 	}
@@ -350,6 +355,68 @@ func TestStart(t *testing.T) {
 			t.Fatalf("restart after resume = %+v, %v", fresh, err)
 		}
 	})
+	t.Run("Should preserve the landing checkout across replay, child creation and retirement", func(t *testing.T) {
+		t.Parallel()
+		p, c, h := newTestSwarm(t)
+		ctx := t.Context()
+		in := startInput{Objective: "Build invoices", RequestID: "spec", LandingWorktreeID: "wt-integration"}
+		h.onRequest = func(method sdk.HostAPIMethod, args, out any) (bool, error) {
+			if method == sdk.HostAPIMethodWorktreesGet {
+				params := args.(contracts.WorktreesGetParams)
+				if params.LandingInvocationID != c.invocation || params.WorkspaceID != c.workspace {
+					t.Errorf("landing scope = %+v", params)
+				}
+				out.(*contracts.WorktreesGetResult).ID = params.WorktreeID
+				return true, nil
+			}
+			return false, nil
+		}
+		run, err := p.start(ctx, c, in)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var removals []contracts.WorktreesRemoveParams
+		h.onRequest = func(method sdk.HostAPIMethod, args, out any) (bool, error) {
+			switch method {
+			case sdk.HostAPIMethodWorktreesGet:
+				if args.(contracts.WorktreesGetParams).LandingInvocationID != "" {
+					return true, hostFailure(codeWorktreeNotFound, "")
+				}
+				out.(*contracts.WorktreesGetResult).Path = h.lastResult.Path
+				return true, nil
+			case sdk.HostAPIMethodWorktreesRemove:
+				removals = append(removals, args.(contracts.WorktreesRemoveParams))
+				out.(*contracts.WorktreesRemoveResult).Removed = true
+				return true, nil
+			}
+			return false, nil
+		}
+		resumed, err := freshProvider().start(ctx, c, in)
+		if err != nil || resumed.SwarmID != run.SwarmID || resumed.LandingWorktreeID != "wt-integration" {
+			t.Fatalf("resume = %+v, %v", resumed, err)
+		}
+		for _, mode := range []string{checkoutOwn, checkoutShared} {
+			input := addTestInput("worker-" + mode)
+			input.Workspace = mode
+			if _, err := p.add(ctx, c, input); err != nil {
+				t.Fatal(err)
+			}
+			got := h.creates[len(h.creates)-1]
+			if got.LandingWorktreeID != resumed.LandingWorktreeID || (got.Worktree != nil) != (mode == checkoutOwn) {
+				t.Fatalf("child = %+v", got)
+			}
+		}
+		for _, mode := range []string{checkoutOwn, checkoutShared} {
+			result, err := retire(ctx, c, retireInput{Name: "worker-" + mode})
+			if err != nil || result.State != stateRetired || result.Worktree.Removed != (mode == checkoutOwn) {
+				t.Fatalf("retire %s = %+v, %v", mode, result, err)
+			}
+		}
+		if len(removals) != 1 || removals[0].WorktreeID != h.lastResult.ID || removals[0].LandedIn == nil ||
+			*removals[0].LandedIn != (contracts.WorktreeLandedIn{WorktreeID: resumed.LandingWorktreeID}) {
+			t.Fatalf("retirement requests = %+v", removals)
+		}
+	})
 	t.Run("Should cancel a waiting start without blocking another workspace", func(t *testing.T) {
 		t.Parallel()
 		p, c, _ := newTestSwarm(t)
@@ -422,6 +489,134 @@ func TestStart(t *testing.T) {
 		}
 	})
 	t.Run("Should repair a restart before and after lead annotation", testStartRepair)
+	t.Run("Should release only the original lead reservation when its landing disappears", func(t *testing.T) {
+		t.Parallel()
+		p, c, h := newTestSwarm(t)
+		ctx := t.Context()
+		in := startInput{Objective: "Build invoices", RequestID: "spec", LandingWorktreeID: "wt-integration"}
+		available := true
+		h.onRequest = func(method sdk.HostAPIMethod, _, out any) (bool, error) {
+			switch method {
+			case sdk.HostAPIMethodWorktreesGet:
+				if !available {
+					return true, hostFailure(codeWorktreeNotFound, "")
+				}
+				out.(*contracts.WorktreesGetResult).ID = in.LandingWorktreeID
+				return true, nil
+			case sdk.HostAPIMethodSessionsUsage:
+				return true, errInterrupted
+			default:
+				return false, nil
+			}
+		}
+		if _, err := p.start(ctx, c, in); !errors.Is(err, errInterrupted) {
+			t.Fatal(err)
+		}
+		id := h.annotations[c.caller.SessionID].Key
+		available = false
+		_, err := p.start(ctx, c, in)
+		code, _ := hostError(err)
+		if code != codeWorktreeNotFound || id == "" || number(t, c.db, "SELECT COUNT(*) FROM members") != 0 {
+			t.Fatalf("unavailable landing = %q, %v", id, err)
+		}
+		cancel := finishInput{SwarmID: id, Summary: "Landing removed", Outcome: outcomeCancelled}
+		other := c
+		other.caller.SessionID, other.invocation = "other", "other"
+		_, err = p.finishOrCancelStart(ctx, other, cancel)
+		wantCode(t, err, "forbidden")
+		h.annotateErr = errInterrupted
+		if _, err := p.finishOrCancelStart(ctx, c, cancel); !errors.Is(err, errInterrupted) ||
+			number(t, c.db, "SELECT COUNT(*) FROM swarms WHERE state='starting'") != 1 {
+			t.Fatalf("interrupted cleanup = %v", err)
+		}
+		h.annotateErr = nil
+		result, err := p.finishOrCancelStart(ctx, c, cancel)
+		if err != nil || result.Outcome != outcomeCancelled || len(h.annotations) != 0 {
+			t.Fatalf("cancel = %+v, %v, annotations = %+v", result, err, h.annotations)
+		}
+		h.onRequest = nil
+		next := startTestSwarm(t, p, c)
+		if next.SwarmID == id || next.State != stateOpen || next.LandingWorktreeID != "" {
+			t.Fatalf("new start = %+v", next)
+		}
+	})
+	t.Run("Should restore the previous lead annotation when the next start is canceled", func(t *testing.T) {
+		t.Parallel()
+		p, c, h := newTestSwarm(t)
+		ctx := t.Context()
+		prior := startTestSwarm(t, p, c)
+		if _, err := finish(ctx, c, finishInput{Summary: "Done", Outcome: outcomeDelivered}); err != nil {
+			t.Fatal(err)
+		}
+		h.onRequest = func(method sdk.HostAPIMethod, _, out any) (bool, error) {
+			if method == sdk.HostAPIMethodWorktreesGet {
+				out.(*contracts.WorktreesGetResult).ID = "wt-next"
+				return true, nil
+			}
+			return true, errInterrupted
+		}
+		in := startInput{Objective: "Second run", RequestID: "second", LandingWorktreeID: "wt-next"}
+		if _, err := p.start(ctx, c, in); !errors.Is(err, errInterrupted) {
+			t.Fatal(err)
+		}
+		cancel := finishInput{Summary: "Cancel reservation", Outcome: outcomeCancelled}
+		if _, err := p.finishOrCancelStart(ctx, c, cancel); err != nil {
+			t.Fatal(err)
+		}
+		got := h.annotations[c.caller.SessionID]
+		if !isSwarmLead(prior.SwarmID, got) || got.Outcome != string(outcomeDelivered) {
+			t.Fatalf("restored annotation = %+v", got)
+		}
+	})
+	t.Run("Should validate the reserved landing after an interrupted start", func(t *testing.T) {
+		t.Parallel()
+		p, c, h := newTestSwarm(t)
+		ctx := t.Context()
+		const landing = "wt-integration"
+		available := true
+		h.onRequest = func(method sdk.HostAPIMethod, args, out any) (bool, error) {
+			if method != sdk.HostAPIMethodWorktreesGet {
+				return false, nil
+			}
+			id := args.(contracts.WorktreesGetParams).WorktreeID
+			if id != landing {
+				t.Fatalf("retry selected %s instead of %s", id, landing)
+			}
+			if !available {
+				return true, hostFailure(codeWorktreeNotFound, "")
+			}
+			out.(*contracts.WorktreesGetResult).ID = id
+			return true, nil
+		}
+		in := startInput{Objective: "Build invoices", RequestID: "spec", LandingWorktreeID: landing}
+		h.annotateErr = errInterrupted
+		if _, err := p.start(ctx, c, in); !errors.Is(err, errInterrupted) {
+			t.Fatalf("start = %v", err)
+		}
+		h.annotateErr, available = nil, false
+		saved, err := existingStart(ctx, c.db, c, in)
+		if err != nil || saved.State != stateStarting {
+			t.Fatalf("reservation = %+v, %v", saved, err)
+		}
+		check := swarmCheck{id: saved.SwarmID, lead: c.caller.SessionID}
+		if err := p.recoverStart(ctx, c, check, contracts.AnnotatedSessionSummary{}, check.createdAt); err != nil {
+			t.Fatal(err)
+		}
+		for _, retry := range []string{"", "wt-alternate", landing} {
+			in.LandingWorktreeID = retry
+			_, err := freshProvider().start(ctx, c, in)
+			if code, _ := hostError(err); code != codeWorktreeNotFound || len(h.annotations) != 0 {
+				t.Fatalf("retry with %q = %v, annotations = %+v", retry, err, h.annotations)
+			}
+		}
+		available = true
+		in.LandingWorktreeID = ""
+		resumed, err := freshProvider().start(ctx, c, in)
+		if err != nil || resumed.SwarmID != saved.SwarmID ||
+			resumed.LandingWorktreeID != landing || resumed.State != stateOpen {
+			t.Fatalf("resumed = %+v, %v", resumed, err)
+		}
+	})
 }
 
 func testStartRepair(t *testing.T) {
@@ -501,10 +696,13 @@ func TestPlanAndCallerRoles(t *testing.T) {
 			t.Fatalf("post contract = %+v", post)
 		}
 		for id, tool := range tools {
-			destructive := id == "stop" || id == "retire" || id == "finish"
+			destructive := id == "stop" || id == "retire" || id == "finish" || id == "restart"
 			if tool.Destructive != destructive || tool.ConcurrencySafe != tool.ReadOnly {
 				t.Errorf("%s execution policy = %+v", id, tool)
 			}
+		}
+		if !tools["restart"].Destructive || tools["restart"].ReadOnly {
+			t.Fatal("restart must be published as a destructive write")
 		}
 		if !tools["status"].ReadOnly {
 			t.Fatal("status must be published as a read-only snapshot")

@@ -58,6 +58,9 @@ func (s *Service) RollbackRunMaterialization(
 		(current.State != StatePending && current.State != StateReady) {
 		return ErrNotFound
 	}
+	if s.locks.checkoutQueued(commonDir, *current) {
+		return ErrOperationInProgress
+	}
 	rollbackCtx, cancelRollback := context.WithTimeout(context.WithoutCancel(ctx), runMaterializationRollbackTimeout)
 	rollbackErr := s.rollbackCreate(rollbackCtx, workspace, commonDir, *current)
 	cancelRollback()

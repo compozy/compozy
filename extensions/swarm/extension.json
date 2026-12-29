@@ -95,7 +95,7 @@
                         "workspace": {
                             "type": "string",
                             "enum": ["own", "shared"],
-                            "description": "Working copy mode. Choose own for a separate Git working copy from the caller's current commit, which retire removes only after its HEAD merges into the landing checkout. Choose shared to use the caller's checkout directly."
+                            "description": "Working copy mode. Choose own for a separate Git working copy from the landing commit, which retire removes only after its HEAD merges into the landing checkout. Choose shared to use the landing checkout directly. The caller checkout is the default."
                         },
                         "runtime": {
                             "type": ["object", "null"],
@@ -130,6 +130,38 @@
                 "read_only": false,
                 "risk": "mutating",
                 "visibility": "model"
+            },
+            "dismiss_need": {
+                "backend": {
+                    "handler": "dismiss_need",
+                    "kind": "extension_host"
+                },
+                "concurrency_safe": false,
+                "description": "Operator only. Dismiss one alert in an open or paused swarm. The request stays open.",
+                "destructive": false,
+                "handler": "dismiss_need",
+                "input_schema": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": ["key", "occurrence"],
+                    "properties": {
+                        "swarm_id": {
+                            "type": "string",
+                            "description": "Required when an operator calls without a selected participant session. The runtime infers it from a participant session."
+                        },
+                        "key": {
+                            "type": "string",
+                            "description": "Need key from the panel action."
+                        },
+                        "occurrence": {
+                            "type": "string",
+                            "description": "Occurrence ID from the same panel action."
+                        }
+                    }
+                },
+                "read_only": false,
+                "risk": "mutating",
+                "visibility": "operator"
             },
             "done": {
                 "backend": {
@@ -194,7 +226,7 @@
                     "kind": "extension_host"
                 },
                 "concurrency_safe": false,
-                "description": "Close the swarm, retire remaining members, record the result, and leave the feed read-only. Give outcome, result, links, proof and left, so the operator sees what the swarm delivered.",
+                "description": "Close the swarm, retire remaining members, record the result, and leave the feed read-only. Give outcome, result, links, proof and left, so the operator sees what the swarm delivered. The original lead can cancel an interrupted start with a landing worktree. Use outcome cancelled.",
                 "destructive": true,
                 "handler": "finish",
                 "input_schema": {
@@ -659,6 +691,63 @@
                 "risk": "mutating",
                 "visibility": "model"
             },
+            "restart": {
+                "backend": {
+                    "handler": "restart",
+                    "kind": "extension_host"
+                },
+                "concurrency_safe": false,
+                "description": "Replace the session of a live member with a new one that has a fresh context. The name, working copy, branch, commits and uncommitted files stay. The earlier session is stopped and archived.",
+                "destructive": true,
+                "handler": "restart",
+                "input_schema": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": ["name", "brief", "request_id"],
+                    "properties": {
+                        "name": {
+                            "type": "string",
+                            "description": "Roster name of a live member or your own helper."
+                        },
+                        "brief": {
+                            "type": "string",
+                            "maxLength": 131072,
+                            "description": "Public instructions for the new session. Use 1 to 131,072 bytes."
+                        },
+                        "assignment": {
+                            "type": "string",
+                            "description": "Optional title. Swarm shortens it to 120 characters."
+                        },
+                        "runtime": {
+                            "type": ["object", "null"],
+                            "additionalProperties": false,
+                            "required": ["provider"],
+                            "description": "Optional runtime. The default is the present runtime of the member.",
+                            "properties": {
+                                "provider": {
+                                    "type": "string",
+                                    "description": "Provider name (for example claude, codex, or agy)."
+                                },
+                                "model": {
+                                    "type": "string",
+                                    "description": "Optional model identifier supported by the provider."
+                                },
+                                "reasoning_effort": {
+                                    "type": "string",
+                                    "description": "Optional reasoning effort level supported by the provider and model."
+                                }
+                            }
+                        },
+                        "request_id": {
+                            "type": "string",
+                            "description": "Unique request ID of up to 256 bytes. Use the same ID for each retry."
+                        }
+                    }
+                },
+                "read_only": false,
+                "risk": "destructive",
+                "visibility": "model"
+            },
             "resume": {
                 "backend": {
                     "handler": "resume",
@@ -838,6 +927,11 @@
                     "additionalProperties": false,
                     "required": ["objective", "request_id"],
                     "properties": {
+                        "landing_worktree_id": {
+                            "type": "string",
+                            "minLength": 1,
+                            "description": "Managed integration checkout for direct members and merge checks. Defaults to the lead checkout."
+                        },
                         "objective": {
                             "type": "string",
                             "maxLength": 8192,
@@ -872,7 +966,7 @@
                     "properties": {
                         "compact": {
                             "type": "boolean",
-                            "description": "Set true to omit the objective text and members in state retired or add_failed. The counts still include them."
+                            "description": "Set true to omit the objective text and members in state retired or add_failed. Omit previous session IDs. The counts still include them."
                         },
                         "swarm_id": {
                             "type": "string",

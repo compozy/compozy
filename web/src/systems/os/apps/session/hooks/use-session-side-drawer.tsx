@@ -41,7 +41,7 @@ function draftTabs(
 ): SessionSideDraftTab[] {
   return panel.drafts.map(draft => ({
     id: draft.id,
-    title: sideDraftTitle(draft.text, locale),
+    title: sideDraftTitle(draft.opening?.message ?? draft.text, locale),
     agentName: draft.agentName ?? parent.agent_name,
   }));
 }
@@ -88,7 +88,7 @@ function sidePanelView(
 /**
  * A discardable draft shows × in place of the `…` menu: one with content, or one among others.
  * A draft whose open request is on its way stays until the request settles: its side chat may
- * already exist, and the submission that sent it waits on that outcome.
+ * already exist.
  */
 function isDiscardable(view: SidePanelView, sideCount: number): boolean {
   if (view.currentDraft === null || sideDraftSending(view.currentDraft)) return false;

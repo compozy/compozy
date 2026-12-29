@@ -48,13 +48,6 @@ func cloneStringPtr(value *string) *string {
 	return new(*value)
 }
 
-func cloneIntPtr(value *int) *int {
-	if value == nil {
-		return nil
-	}
-	return new(*value)
-}
-
 func withoutCancelPreservingDeadline(ctx context.Context) (context.Context, context.CancelFunc) {
 	detached := context.WithoutCancel(ctx)
 	deadline, ok := ctx.Deadline()

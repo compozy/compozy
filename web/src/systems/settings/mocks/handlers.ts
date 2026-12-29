@@ -353,6 +353,9 @@ export const handlers: HttpHandler[] = [
   compozyApiMock.get("/api/settings/hooks", ({ request }) =>
     HttpResponse.json(settingsHooksTarget(request))
   ),
+  compozyApiMock.get("/api/settings/project-declarations", () =>
+    HttpResponse.json({ declarations: [] })
+  ),
   compozyApiMock.get("/api/hooks/catalog", () => HttpResponse.json({ hooks: [] })),
   compozyApiMock.put("/api/settings/hooks/{name}", () =>
     HttpResponse.json(mutationResult("hooks-extensions", true))

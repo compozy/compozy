@@ -74,6 +74,9 @@ Uma versão anterior do CompozyOS recusa um `config.toml` com uma chave que ela 
 | `[[marketplace.plugin_sources]]`                           | Registros de marketplaces de plugins e seleção de predefinições.                                                                   | valores das predefinições e registros personalizados ativados por padrão                                                                                              |
 | `[observability]`                                          | Atividade dos agentes, retenção e limite de armazenamento da telemetria.                                                           | ativada, 7 dias e 1 GiB                                                                                                                                               |
 | `[observability.transcripts]`                              | Obsoletas. Essas chaves não têm efeito e a v0.10.0 as remove.                                                                      | sem efeito                                                                                                                                                            |
+| `[observability.pyroscope]`                                | Perfis contínuos de CPU do daemon para o Pyroscope local. Apenas no escopo global.                                                 | desativado, porta 4040                                                                                                                                                |
+| `[observability.slow]`                                     | Limites globais para comandos SQL e requisições lentas.                                                                            | `1s` para cada limite                                                                                                                                                 |
+| `[observability.capture]`                                  | Capturas locais de CPU e operações lentas. Apenas no escopo global.                                                                | desativadas                                                                                                                                                           |
 | `[observability.otel]`                                     | Exportação de traces e métricas via OTLP para um coletor OpenTelemetry. Apenas no escopo global.                                   | desativada, `http/protobuf`, coletor local, amostragem `1.0` e métricas a cada `60s`                                                                                  |
 | `[observability.otel.headers]`                             | Cabeçalhos das requisições de exportação obtidos de referências `env:` ou `vault:observability/`.                                  | nenhum                                                                                                                                                                |
 | `[log]`                                                    | Nível do log estruturado e rotação gerenciada pelo daemon.                                                                         | `level = "info"`, 10 MiB, 5 backups, 30 dias e compactação ativada                                                                                                    |
@@ -456,6 +459,7 @@ max_age = "720h"
 bind_nonce_ttl_seconds = 30
 # Experimental. A positive value enables budgeted listing on the Claude ACP bridge.
 tool_list_threshold = 0
+schema_max_bytes = 5000
 
 [tools.clarify]
 # Omitted entirely: no automatic expiration (the default).
@@ -568,6 +572,24 @@ secret_env = { GITHUB_TOKEN = "env:GITHUB_TOKEN" }
 enabled = true
 retention_days = 7
 max_global_bytes = 1073741824
+
+[observability.pyroscope]
+enabled = false
+port = 4040
+
+[observability.slow]
+statement_threshold = "1s"
+request_threshold = "1s"
+
+[observability.capture]
+enabled = false
+cpu_percent = 80
+sustained = "10s"
+seconds = 10
+heap = false
+cooldown = "5m"
+max_count = 5
+max_bytes = 268435456
 
 [observability.otel]
 enabled = false
@@ -846,16 +868,30 @@ O padrão de `shutdown_grace` é `"30s"`. O campo aceita durações de `"0s"` a 
 
 O daemon registra uma medição inicial na inicialização, medições periódicas nesse intervalo e uma medição final durante o encerramento. Cada registro de log `[memory]` e o item `runtime.memory` de `compozy doctor -o json` informam a memória do processo, a memória do runtime do Go, as goroutines e o tempo de atividade. O intervalo `0s` não inicia o processo de medição, e o doctor informa que o recurso está desativado. Alterar esse campo exige reinicialização.
 
-| Campo do registro            | Significado                                                                                                |
-| ---------------------------- | ---------------------------------------------------------------------------------------------------------- |
-| `resident_memory_bytes`      | Memória que o processo usa agora. No macOS, é o valor de Memória do Monitor de Atividade.                  |
-| `resident_memory_peak_bytes` | Maior uso de memória desde o início do daemon.                                                             |
-| `resident_memory_kind`       | `current` no macOS, no Linux e no Windows. `unavailable` quando o sistema operacional não informa o valor. |
-| `heap_alloc_bytes`           | Objetos no heap do Go, inclusive os que a próxima coleta de lixo libera.                                   |
-| `heap_in_use_bytes`          | Páginas do heap do Go que contêm objetos.                                                                  |
-| `heap_idle_bytes`            | Páginas do heap do Go sem nenhum objeto.                                                                   |
-| `heap_released_bytes`        | Parte de `heap_idle_bytes` que o Go já devolveu ao sistema operacional.                                    |
-| `runtime_sys_bytes`          | Espaço de endereços que o runtime do Go reservou, inclusive as páginas devolvidas.                         |
+| Campo do registro            | Significado                                                                                                                                  |
+| ---------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------- |
+| `resident_memory_bytes`      | Memória que o processo usa agora. No macOS, é o valor de Memória do Monitor de Atividade.                                                    |
+| `resident_memory_peak_bytes` | Maior uso de memória desde o início do daemon.                                                                                               |
+| `resident_memory_kind`       | `current` no macOS, no Linux e no Windows. `unavailable` quando o sistema operacional não informa o valor.                                   |
+| `heap_alloc_bytes`           | Objetos no heap do Go, inclusive os que a próxima coleta de lixo libera.                                                                     |
+| `heap_in_use_bytes`          | Páginas do heap do Go que contêm objetos.                                                                                                    |
+| `heap_idle_bytes`            | Páginas do heap do Go sem nenhum objeto.                                                                                                     |
+| `heap_released_bytes`        | Parte de `heap_idle_bytes` que o Go já devolveu ao sistema operacional.                                                                      |
+| `runtime_sys_bytes`          | Espaço de endereços que o runtime do Go reservou, inclusive as páginas devolvidas.                                                           |
+| `non_go_memory_bytes`        | Memória atual do processo menos a memória que o Go usa. O mínimo é zero. O campo só aparece quando `resident_memory_available` é verdadeiro. |
+| `sqlite_cache_bytes`         | Soma das últimas amostras do cache de páginas das conexões SQLite abertas, mesmo com a exportação de telemetria desligada.                   |
+| `tool_catalogs`              | Número de catálogos de tools distintos na memória.                                                                                           |
+| `tool_catalog_bytes`         | Tamanho dos catálogos de tools em bytes.                                                                                                     |
+| `session_rows`               | Número de linhas de sessões salvas que estão na memória.                                                                                     |
+| `session_rows_bytes`         | Tamanho das linhas de sessões em bytes.                                                                                                      |
+| `history_cache_bytes`        | Tamanho do cache de transcrições decodificadas em bytes. O daemon mantém até 64 MiB.                                                         |
+| `hosted_sessions_http`       | Sessões ativas que usam HTTP para tools hospedadas.                                                                                          |
+| `hosted_sessions_stdio`      | Sessões ativas que usam stdio para tools hospedadas.                                                                                         |
+
+Após dois minutos sem leituras ou gravações, o daemon libera os caches de páginas das conexões ociosas de escrita.
+O banco permanece aberto. A próxima leitura pode demorar mais.
+Para comparar dois relatórios, use a mesma carga de sessões e confira `captured_at`.
+As estimativas de memória podem incluir os mesmos bytes. Não some os valores.
 
 Um vazamento aumenta `resident_memory_bytes` de um registro para o outro. Depois de uma carga curta, só `resident_memory_peak_bytes` continua alto.
 
@@ -889,8 +925,9 @@ O CompozyOS inicia cada agente no próprio grupo de processos. No Linux, ele apl
 
 Com `admission_threshold` acima de zero, o daemon mede a carga média a cada cinco segundos. Enquanto a carga normalizada excede o limite, as novas sessões e os prompts iniciados por automações agendadas ou acionadas, por Loops e pelo agendador aguardam. A espera termina quando a carga cai ou quando `admission_max_wait` se esgota. As sessões e os prompts que você inicia e as execuções manuais de automações nunca aguardam. O item `runtime.load` de `compozy doctor -o json` informa o estado atual: a carga medida e a normalizada, se há trabalho em espera e quantas admissões sofreram atraso. As plataformas sem carga média, como o Windows, informam que o recurso não está disponível e nunca atrasam o trabalho. Alterar qualquer campo exige reinicialização.
 
-Somente o arquivo do usuário aceita `[[project_approvals]]`. Cada entrada associa um arquivo revisado do projeto ao seu SHA-256.
-Veja [Aprovar um arquivo do projeto](/docs/workspaces/config-overlays).
+Revise cada [alteração do projeto](/docs/workspaces/config-overlays) em **Configurações → Geral → Aprovações do projeto**.
+O CompozyOS registra a aprovação apenas no perfil atual e pede nova aprovação nos perfis que você criar depois.
+A aprovação e a revogação têm efeito imediato. Você não precisa editar `config.toml`.
 
 ## `[http]`
 
@@ -1193,7 +1230,8 @@ Por padrão, o CompozyOS não define limite. Um agente conta desde a inicializa�
 Quando o número de agentes em trabalho atinge o limite, o CompozyOS aplica as regras a seguir.
 
 - As novas sessões de automações agendadas ou acionadas e de Loops aguardam até um agente terminar o turno.
-- Um agente que cria uma sessão filha ou delega a um subagente aguarda até 20 segundos. Depois disso, a inicialização falha com o motivo `agent_limit_reached`. O agente que faz o pedido também conta.
+- Uma solicitação de `compozy__session_spawn` aguarda até 20 segundos. Depois, falha com `agent_limit_reached`.
+- Uma solicitação de `compozy__subagent_delegate` entra na [fila de subagentes](/docs/sessions/subagents). A sessão pai também conta durante o turno.
 - A verificação agendada de um agente always-on não é executada. Ela continua pendente e ocorre quando um agente termina o turno.
 - Uma sessão que você inicia sempre prossegue. O daemon registra o aviso `session.start.over_agent_limit` no log.
 
@@ -1586,10 +1624,20 @@ Quando o resultado de uma ferramenta excede o limite efetivo após os hooks e a 
 
 ## `[tools.hosted_mcp]`
 
-| Campo                    | Tipo    | Padrão | Valores válidos             | Descrição                                                                                                                                                                            |
-| ------------------------ | ------- | ------ | --------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `bind_nonce_ttl_seconds` | inteiro | `30`   | De `1` a `300` segundos.    | Prazo de validade do nonce não secreto de vínculo do MCP hospedado antes da associação ao par UDS. Também define a janela após a liberação que permite vincular um proxy substituto. |
-| `tool_list_threshold`    | inteiro | `0`    | `0` ou um inteiro positivo. | Limite experimental de ferramentas por servidor na listagem reduzida. Zero mantém a listagem completa.                                                                               |
+| Campo                    | Tipo    | Padrão | Valores válidos               | Descrição                                                                                                                                                                            |
+| ------------------------ | ------- | ------ | ----------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `bind_nonce_ttl_seconds` | inteiro | `30`   | De `1` a `300` segundos.      | Prazo de validade do nonce não secreto de vínculo do MCP hospedado antes da associação ao par UDS. Também define a janela após a liberação que permite vincular um proxy substituto. |
+| `tool_list_threshold`    | inteiro | `0`    | `0` ou um inteiro positivo.   | Limite experimental de ferramentas por servidor na listagem reduzida. Zero mantém a listagem completa.                                                                               |
+| `schema_max_bytes`       | inteiro | `5000` | `0` ou de `1000` a `1000000`. | Tamanho desejado em bytes para cada schema de entrada externo. Zero desativa a redução.                                                                                              |
+
+A próxima listagem do MCP hospedado usa o novo limite, inclusive em sessões stdio e HTTP já abertas.
+Um schema de MCP ou extensão pode exceder o limite para manter os campos obrigatórios e as restrições.
+Use `compozy__tool_info` para consultar o schema completo. O daemon sempre valida as chamadas com esse schema.
+Remova `schema_max_bytes` antes de iniciar uma versão anterior que não reconheça essa chave.
+
+Após uma reinicialização normal, o daemon pode listar ferramentas MCP do cache privado em `$COMPOZY_HOME/cache/mcp-catalogs`.
+A primeira chamada consulta a lista atual antes de avaliar as regras e solicitar aprovação.
+Mudanças na conta, nos escopos, na definição do servidor ou nos segredos configurados invalidam a lista salva.
 
 O daemon lê o limite experimental na inicialização. A integração ACP do Claude lista todas as ferramentas dos servidores MCP externos com contagem igual ou inferior ao limite. Para servidores maiores, a descrição de `compozy__tool_search` mostra um diretório com até 16 servidores e suas contagens de ferramentas. Busque, liste ou inspecione um resultado disponível para adicionar o nome real à conexão atual. Uma nova conexão começa com o limite inicial. Outras integrações de provedores e sessões sem acesso à busca de ferramentas recebem a lista completa.
 
@@ -1717,28 +1765,28 @@ O HTTP com streaming na versão 2026-07-28 do protocolo também ignora nomes que
 
 As chaves de provedores substituem os provedores integrados de mesmo nome ou criam um provedor personalizado. Os provedores integrados são `claude`, `codex`, `gemini`, `opencode`, `copilot`, `cursor`, `kimi-cli`, `qwen-code`, `agy`, `pi`, `openrouter`, `zai`, `moonshot`, `vercel-ai-gateway` e `xai`. Os antigos provedores integrados `hermes`, `openclaw`, `blackbox`, `cline`, `goose`, `junie`, `kiro`, `openhands`, `qoder`, `mistral`, `groq` e `minimax` continuam disponíveis com um aviso `provider.retired_builtin`. Uma versão futura remove essa alternativa. Para continuar a usá-los, declare-os aqui com o próprio `command`. Consulte [Provedores integrados descontinuados](/docs/agents/providers#retired-built-in-providers).
 
-| Campo                   | Tipo                             | Padrão                                                                                              | Valores válidos                                                     | Descrição                                                                                                                                                                                                                                                                                                                                                                                           |
-| ----------------------- | -------------------------------- | --------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `command`               | string                           | Comando integrado ou vazio para provedores personalizados.                                          | Obrigatório após combinar a definição integrada e as substituições. | Comando de inicialização do ACP para este provedor.                                                                                                                                                                                                                                                                                                                                                 |
-| `display_name`          | string                           | Rótulo integrado ou vazio.                                                                          | Qualquer string.                                                    | Rótulo que o operador vê nas configurações e nos seletores de provedores.                                                                                                                                                                                                                                                                                                                           |
-| `models`                | tabela                           | Padrões integrados ou vazio.                                                                        | Bloco aninhado de configuração de modelos (veja abaixo).            | Padrões de modelo anteriores à sessão, metadados selecionados e configuração opcional de descoberta.                                                                                                                                                                                                                                                                                                |
-| `harness`               | string                           | `acp`, salvo quando um provedor integrado define `pi_acp`.                                          | `acp`, `pi_acp`.                                                    | Estratégia de inicialização. `pi_acp` encaminha o provedor pelo adaptador ACP do Pi.                                                                                                                                                                                                                                                                                                                |
-| `runtime_provider`      | string                           | Chave do provedor.                                                                                  | ID do provedor específico do ambiente de execução.                  | ID do provedor de destino usado pelo Pi e por outros ambientes de execução.                                                                                                                                                                                                                                                                                                                         |
-| `transport`             | string                           | vazio.                                                                                              | String específica do ambiente de execução.                          | Substituição opcional do transporte ou da família de API para modelos do Pi.                                                                                                                                                                                                                                                                                                                        |
-| `base_url`              | string                           | vazio.                                                                                              | String de URL.                                                      | Substituição opcional da URL base dos modelos do Pi para gateways personalizados.                                                                                                                                                                                                                                                                                                                   |
-| `auth_mode`             | string                           | `bound_secret` apenas quando há campos de credenciais configurados. Nos demais casos, `native_cli`. | `native_cli`, `bound_secret`, `none`.                               | Indica se a autenticação usa a CLI do provedor, um segredo vinculado pelo CompozyOS ou nenhuma credencial.                                                                                                                                                                                                                                                                                          |
-| `none_security`         | string                           | `local_transport`.                                                                                  | `local_transport`, `external_identity`, `public_readonly`.          | Justificativa de segurança obrigatória para `auth_mode = "none"`.                                                                                                                                                                                                                                                                                                                                   |
-| `env_policy`            | string                           | `filtered`.                                                                                         | `filtered`, `isolated`.                                             | Controla quais variáveis de ambiente do daemon o subprocesso do provedor herda.                                                                                                                                                                                                                                                                                                                     |
-| `auto_compact_window`   | inteiro                          | sem definição                                                                                       | 100000–1000000                                                      | Janela de compactação automática do Claude em tokens. As definições de agentes podem substituir esse valor com a mesma chave. Omitir a chave mantém o padrão do provedor. As chaves `session.compaction` descontinuadas continuam inativas.                                                                                                                                                         |
-| `home_policy`           | string                           | `operator`.                                                                                         | `operator`, `isolated`.                                             | Controla se a CLI nativa usa o estado do diretório pessoal do operador ou de um diretório do provedor no CompozyOS.                                                                                                                                                                                                                                                                                 |
-| `auth_status_command`   | string                           | vazio.                                                                                              | Comando em string com sintaxe de shell.                             | Verificação de status opcional executada por `compozy provider auth status <provider>`.                                                                                                                                                                                                                                                                                                             |
-| `auth_login_command`    | string                           | vazio, salvo quando um provedor integrado define um comando.                                        | Comando em string com sintaxe de shell.                             | Comando de login que aceita apenas gravação e é executado localmente por `compozy provider auth login <provider>`. As consultas retornam apenas o descritor seguro de login.                                                                                                                                                                                                                        |
-| `session_mcp`           | booleano                         | `true`, salvo se o provedor desativar a opção.                                                      | `true`, `false`.                                                    | Permite ao CompozyOS disponibilizar o MCP da sessão para provedores compatíveis.                                                                                                                                                                                                                                                                                                                    |
-| `session_mcp_transport` | string                           | `stdio` por padrão. `http` para `copilot` e ferramentas hospedadas do Claude no Windows.            | `stdio`, `http`.                                                    | Como o provedor ACP acessa os servidores MCP via stdio de cada sessão. `http` disponibiliza cada servidor em um endpoint de loopback com um token de portador por sessão. Agentes em versões do protocolo MCP anteriores a 2026-07-28 não recebem por esse meio notificações de mudanças na lista de ferramentas. Exige `harness = "acp"`.                                                          |
-| `runtime_mcp`           | string                           | `load`.                                                                                             | `load`, `off`.                                                      | Indica se a CLI do runtime carrega os servidores MCP dos próprios arquivos nas sessões do CompozyOS. Somente `claude`, `copilot` e `qwen-code` aceitam `off`. Os demais provedores geram `runtime_mcp_unsupported`. A mudança entra em vigor na próxima mensagem de cada sessão, sem reiniciar. Consulte [Servidores do runtime](/docs/mcp/runtime-servers#step-3-turn-a-runtimes-own-servers-off). |
-| `enabled`               | booleano                         | `true`.                                                                                             | `true`, `false`.                                                    | Defina `false` para desativar o provedor. A opção só vale nas configurações global e de perfil. O sistema rejeita camadas de workspace. A mudança tem efeito imediato. Consulte [Como desativar um provedor](#turn-off-a-provider).                                                                                                                                                                 |
-| `credential_slots`      | array                            | vazio.                                                                                              | Veja abaixo.                                                        | Referências de segredos vinculados fornecidas às variáveis de ambiente do subprocesso do provedor na inicialização.                                                                                                                                                                                                                                                                                 |
-| `mcp_servers`           | array de objetos de servidor MCP | vazio.                                                                                              | Mesmo formato de `[[mcp_servers]]`.                                 | Servidores MCP específicos do provedor, combinados após a configuração de nível superior e antes dos servidores MCP do agente.                                                                                                                                                                                                                                                                      |
+| Campo                   | Tipo                             | Padrão                                                                                                                                          | Valores válidos                                                     | Descrição                                                                                                                                                                                                                                                                                                                                                                                           |
+| ----------------------- | -------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `command`               | string                           | Comando integrado ou vazio para provedores personalizados.                                                                                      | Obrigatório após combinar a definição integrada e as substituições. | Comando de inicialização do ACP para este provedor.                                                                                                                                                                                                                                                                                                                                                 |
+| `display_name`          | string                           | Rótulo integrado ou vazio.                                                                                                                      | Qualquer string.                                                    | Rótulo que o operador vê nas configurações e nos seletores de provedores.                                                                                                                                                                                                                                                                                                                           |
+| `models`                | tabela                           | Padrões integrados ou vazio.                                                                                                                    | Bloco aninhado de configuração de modelos (veja abaixo).            | Padrões de modelo anteriores à sessão, metadados selecionados e configuração opcional de descoberta.                                                                                                                                                                                                                                                                                                |
+| `harness`               | string                           | `acp`, salvo quando um provedor integrado define `pi_acp`.                                                                                      | `acp`, `pi_acp`.                                                    | Estratégia de inicialização. `pi_acp` encaminha o provedor pelo adaptador ACP do Pi.                                                                                                                                                                                                                                                                                                                |
+| `runtime_provider`      | string                           | Chave do provedor.                                                                                                                              | ID do provedor específico do ambiente de execução.                  | ID do provedor de destino usado pelo Pi e por outros ambientes de execução.                                                                                                                                                                                                                                                                                                                         |
+| `transport`             | string                           | vazio.                                                                                                                                          | String específica do ambiente de execução.                          | Substituição opcional do transporte ou da família de API para modelos do Pi.                                                                                                                                                                                                                                                                                                                        |
+| `base_url`              | string                           | vazio.                                                                                                                                          | String de URL.                                                      | Substituição opcional da URL base dos modelos do Pi para gateways personalizados.                                                                                                                                                                                                                                                                                                                   |
+| `auth_mode`             | string                           | `bound_secret` apenas quando há campos de credenciais configurados. Nos demais casos, `native_cli`.                                             | `native_cli`, `bound_secret`, `none`.                               | Indica se a autenticação usa a CLI do provedor, um segredo vinculado pelo CompozyOS ou nenhuma credencial.                                                                                                                                                                                                                                                                                          |
+| `none_security`         | string                           | `local_transport`.                                                                                                                              | `local_transport`, `external_identity`, `public_readonly`.          | Justificativa de segurança obrigatória para `auth_mode = "none"`.                                                                                                                                                                                                                                                                                                                                   |
+| `env_policy`            | string                           | `filtered`.                                                                                                                                     | `filtered`, `isolated`.                                             | Controla quais variáveis de ambiente do daemon o subprocesso do provedor herda.                                                                                                                                                                                                                                                                                                                     |
+| `auto_compact_window`   | inteiro                          | sem definição                                                                                                                                   | 100000–1000000                                                      | Janela de compactação automática do Claude em tokens. As definições de agentes podem substituir esse valor com a mesma chave. Omitir a chave mantém o padrão do provedor. As chaves `session.compaction` descontinuadas continuam inativas.                                                                                                                                                         |
+| `home_policy`           | string                           | `operator`.                                                                                                                                     | `operator`, `isolated`.                                             | Controla se a CLI nativa usa o estado do diretório pessoal do operador ou de um diretório do provedor no CompozyOS.                                                                                                                                                                                                                                                                                 |
+| `auth_status_command`   | string                           | vazio.                                                                                                                                          | Comando em string com sintaxe de shell.                             | Verificação de status opcional executada por `compozy provider auth status <provider>`.                                                                                                                                                                                                                                                                                                             |
+| `auth_login_command`    | string                           | vazio, salvo quando um provedor integrado define um comando.                                                                                    | Comando em string com sintaxe de shell.                             | Comando de login que aceita apenas gravação e é executado localmente por `compozy provider auth login <provider>`. As consultas retornam apenas o descritor seguro de login.                                                                                                                                                                                                                        |
+| `session_mcp`           | booleano                         | `true`, salvo se o provedor desativar a opção.                                                                                                  | `true`, `false`.                                                    | Permite ao CompozyOS disponibilizar o MCP da sessão para provedores compatíveis.                                                                                                                                                                                                                                                                                                                    |
+| `session_mcp_transport` | string                           | Claude e Codex locais podem usar HTTP direto. `copilot` e Claude hospedado no Windows usam `http` por padrão. Os demais providers usam `stdio`. | `stdio`, `http`.                                                    | Como o provedor ACP acessa os servidores MCP via stdio de cada sessão. `http` disponibiliza cada servidor em um endpoint de loopback com um token de portador por sessão. Agentes em versões do protocolo MCP anteriores a 2026-07-28 não recebem por esse meio notificações de mudanças na lista de ferramentas. Exige `harness = "acp"`.                                                          |
+| `runtime_mcp`           | string                           | `load`.                                                                                                                                         | `load`, `off`.                                                      | Indica se a CLI do runtime carrega os servidores MCP dos próprios arquivos nas sessões do CompozyOS. Somente `claude`, `copilot` e `qwen-code` aceitam `off`. Os demais provedores geram `runtime_mcp_unsupported`. A mudança entra em vigor na próxima mensagem de cada sessão, sem reiniciar. Consulte [Servidores do runtime](/docs/mcp/runtime-servers#step-3-turn-a-runtimes-own-servers-off). |
+| `enabled`               | booleano                         | `true`.                                                                                                                                         | `true`, `false`.                                                    | Defina `false` para desativar o provedor. A opção só vale nas configurações global e de perfil. O sistema rejeita camadas de workspace. A mudança tem efeito imediato. Consulte [Como desativar um provedor](#turn-off-a-provider).                                                                                                                                                                 |
+| `credential_slots`      | array                            | vazio.                                                                                                                                          | Veja abaixo.                                                        | Referências de segredos vinculados fornecidas às variáveis de ambiente do subprocesso do provedor na inicialização.                                                                                                                                                                                                                                                                                 |
+| `mcp_servers`           | array de objetos de servidor MCP | vazio.                                                                                                                                          | Mesmo formato de `[[mcp_servers]]`.                                 | Servidores MCP específicos do provedor, combinados após a configuração de nível superior e antes dos servidores MCP do agente.                                                                                                                                                                                                                                                                      |
 
 `auth_login_command` aceita gravações em `config.toml`, por `compozy config set` ou pela ferramenta nativa `compozy__config_set`. Nenhuma consulta de configuração mostra o valor. A resposta da gravação e `compozy config show`, `list`, `get` e `diff` o ocultam. O status do provedor, o doctor, as Configurações, o HTTP e o UDS também nunca expõem o comando, os argumentos ou o caminho resolvido.
 
@@ -2019,6 +2067,50 @@ O indicador inclui os bancos global, de telemetria, de busca e das sessões com 
 | `enabled`               | booleano | `true`      | `true` ou `false` | Obsoleta, sem efeito. |
 | `segment_bytes`         | inteiro  | `1048576`   | Inteiro positivo. | Obsoleta, sem efeito. |
 | `max_bytes_per_session` | inteiro  | `268435456` | Inteiro positivo. | Obsoleta, sem efeito. |
+
+## `[observability.pyroscope]`
+
+O daemon envia perfis de CPU somente quando `observability.enabled` e `observability.pyroscope.enabled` têm o valor `true`.
+O valor padrão de `observability.pyroscope.enabled` é `false`. O valor padrão de `observability.pyroscope.port` é `4040`.
+Use uma porta inteira entre 1 e 65535. O destino sempre usa `127.0.0.1`.
+Somente o operador pode alterar esse bloco global. Reinicie o daemon após a alteração.
+Consulte [Perfis locais de CPU](/docs/operations/telemetry-export#local-cpu-profiles).
+
+## `[observability.slow]`
+
+Defina os limites no arquivo global `config.toml`. Reinicie o daemon após a alteração.
+Os logs locais funcionam mesmo com a exportação do OpenTelemetry desativada.
+
+| Campo                 | Tipo    | Padrão | Efeito no limite ou acima dele                                                                                         |
+| --------------------- | ------- | ------ | ---------------------------------------------------------------------------------------------------------------------- |
+| `statement_threshold` | duração | `"1s"` | O daemon registra um aviso para o comando SQL. O mesmo limite identifica gravações lentas para captura.                |
+| `request_threshold`   | duração | `"1s"` | O daemon registra requisições GET bem-sucedidas em `info`. O limite exclui streams de eventos e upgrades de WebSocket. |
+
+Use uma duração como `"500ms"` ou `"2s"`. O valor `"0s"` restaura o padrão.
+O daemon rejeita valores negativos. Apenas o operador pode alterar os limites.
+
+O daemon registra esperas intencionais sem iniciar capturas automáticas.
+Isso inclui esperas de sessões, navegadores e terminais, chamadas de tools e perfis manuais.
+Consulte [Métricas de leitura e espera](/docs/operations/telemetry-export#sqlite).
+
+## `[observability.capture]`
+
+Defina estes valores no arquivo global `config.toml`. Reinicie o daemon após cada mudança.
+O daemon requer `observability.enabled = true` para iniciar o flight recorder. A exportação via OTLP é opcional.
+Somente o operador pode alterar estas chaves.
+
+| Campo         | Padrão      | Valores e efeito                                                                 |
+| ------------- | ----------- | -------------------------------------------------------------------------------- |
+| `enabled`     | `false`     | Use `true` para capturar uso alto de CPU, requisições lentas e gravações lentas. |
+| `cpu_percent` | `80`        | De 1 a 100000. Um núcleo em uso pleno equivale a 100%.                           |
+| `sustained`   | `"10s"`     | De 1s a 1h de uso contínuo de CPU no limite ou acima dele.                       |
+| `seconds`     | `10`        | De 1 a 120 segundos de amostragem da CPU após o gatilho.                         |
+| `heap`        | `false`     | Use `true` para incluir o perfil de heap.                                        |
+| `cooldown`    | `"5m"`      | De 1s a 24h de espera após cada tentativa.                                       |
+| `max_count`   | `5`         | De 1 a 100 arquivos ZIP.                                                         |
+| `max_bytes`   | `268435456` | De 1048576 a 1073741824 bytes para o total dos arquivos ZIP.                     |
+
+Consulte [Capturas automáticas](/docs/operations/telemetry-export#automatic-captures) para listar os arquivos e analisar os traces.
 
 ## `[observability.otel]`
 
@@ -2434,6 +2526,29 @@ Um comando que instala ou atualiza uma extensão, ou que adiciona, ativa ou atua
 
 Perfis e configurações de workspace rejeitam `client.*`, pois a CLI resolve o prazo antes de selecionar o perfil do comando.
 
+## `[credentials]`
+
+```toml
+[credentials]
+request_ttl = "24h"
+max_grant = "8h"
+```
+
+Use esta seção apenas na configuração do usuário. O daemon recusa arquivos de projeto ou perfil que incluam esta seção.
+Uma alteração vale sem reiniciar o daemon. As solicitações abertas mantêm o prazo delas, mas não oferecem acesso da sessão acima do novo `max_grant`.
+
+- `request_ttl` define por quanto tempo uma solicitação fica aberta. Use uma duração de `10m` a `72h`.
+- `max_grant` limita o acesso da sessão. Use uma duração de `0` a `24h`. Defina `"0"` para permitir apenas um uso.
+  Um valor abaixo de `1h` também permite apenas um uso, pois o menor acesso da sessão é de 1 hora.
+
+O dispositivo oferece 1, 4 ou 8 horas dentro desse limite. A aprovação para um uso expira após uma hora.
+O acesso da sessão permite usar os campos aprovados em qualquer comando ou prompt de entrada oculta da sessão.
+
+Consulte a decisão com `compozy credential status <request-id>`. Sem um ID, o comando lista só os pedidos pendentes e o acesso ativo. Use `compozy credential history` para ver os últimos 90 dias, do mais recente ao mais antigo.
+Somente um dispositivo cadastrado pode aprovar uma solicitação. Qualquer programa executado pelo seu usuário pode cadastrar o primeiro dispositivo enquanto o cadastro estiver aberto.
+Se você não reconhecer um dispositivo, abra **Cofre → 1Password** antes de continuar. Selecione **Não é meu dispositivo** se a página mostrar o código dele. Selecione **Remover** se o dispositivo estiver na lista e depois revogue o acesso dele em **Ativo**.
+**Começar de novo** aparece no computador que executa os agentes quando nenhum dispositivo pode aprovar, por exemplo depois que você remove o último. Consulte o [guia de configuração](/docs/guides/approve-1password-passwords).
+
 ## `[computers]`
 
 Estas chaves entram em vigor imediatamente a partir do arquivo global `config.toml` da instalação.
@@ -2469,6 +2584,10 @@ preview = "full"    # "full": título da sessão e pedido; "title": só o títul
 - `preview` define o conteúdo do texto criptografado. `full` envia o título da sessão e o pedido.
   `title` envia só o título da sessão. `none` não envia texto criptografado. O celular então mostra
   "CompozyOS: uma sessão precisa de você", sem o nome do computador.
+
+Nos alertas e lembretes do 1Password, `full` e `title` incluem apenas o nome do computador e o título da sessão.
+O celular mostra o texto da notificação no idioma do app. O ID do pedido nunca aparece na prévia.
+Nos três modos, o celular usa o ID do pedido nos dados de roteamento para abrir o cartão.
 
 As duas chaves são somente globais, como as outras chaves `remote.*`. Defina-as no `config.toml`
 global. Uma mudança entra em vigor sem reiniciar o daemon.

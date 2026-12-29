@@ -16,7 +16,7 @@ const AgentOverridesConfigKey = "overrides"
 
 // AgentOverride replaces selected runtime fields of the effective agent definition with the
 // same name while its prompt, appearance, and every other field keep tracking the source.
-// The operator can replace permissions. An unapproved project can only tighten them.
+// A project override that tightens the user limit preserves stricter agent permissions.
 type AgentOverride struct {
 	// Agent discovery follows config loading. Preserve stricter permissions in the agent file.
 	permissionsCeiling bool

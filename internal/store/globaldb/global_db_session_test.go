@@ -33,6 +33,7 @@ func TestScanSessionInfoReadsStopFields(t *testing.T) {
             '',
             '',
             '',
+            '', '', '', '', '', '', '',
             '',
 			'sess-scan',
 			?,
@@ -91,8 +92,11 @@ func TestScanSessionInfoReadsStopFields(t *testing.T) {
 			'',
 			NULL,
 			0,
+			3,
 			2,
 			1,
+			9,
+			8,
 			7,
 			6,
 			5,
@@ -201,11 +205,17 @@ func TestScanSessionInfoReadsStopFields(t *testing.T) {
 			t.Fatalf("info.ParentSoulDigest = %q, want %q", got, want)
 		}
 		attention := info.AttentionSnapshot()
+		if got, want := attention.PendingCredentialCount, 3; got != want {
+			t.Fatalf("info.PendingCredentialCount = %d, want %d", got, want)
+		}
 		if got, want := attention.PendingPermissionCount, 2; got != want {
 			t.Fatalf("info.PendingPermissionCount = %d, want %d", got, want)
 		}
 		if got, want := attention.PendingClarifyCount, 1; got != want {
 			t.Fatalf("info.PendingClarifyCount = %d, want %d", got, want)
+		}
+		if attention.BlockerRevision != 9 || attention.BlockerAckRevision != 8 {
+			t.Fatalf("blocker revisions = %d/%d, want 9/8", attention.BlockerRevision, attention.BlockerAckRevision)
 		}
 		if got, want := attention.AttentionRevision, int64(7); got != want {
 			t.Fatalf("info.AttentionRevision = %d, want %d", got, want)
@@ -306,6 +316,7 @@ func TestScanSessionInfoHandlesNullStopReason(t *testing.T) {
             '',
             '',
             '',
+            '', '', '', '', '', '', '',
             '',
 			'sess-null',
 			?,
@@ -363,6 +374,9 @@ func TestScanSessionInfoHandlesNullStopReason(t *testing.T) {
 			'',
 			'',
 			NULL,
+			0,
+			0,
+			0,
 			0,
 			0,
 			0,
@@ -437,6 +451,7 @@ func TestScanSessionInfoRejectsStallStateWithoutReason(t *testing.T) {
             '',
             '',
             '',
+            '', '', '', '', '', '', '',
             '',
 			'sess-invalid-stall',
 			?,
@@ -494,6 +509,9 @@ func TestScanSessionInfoRejectsStallStateWithoutReason(t *testing.T) {
 			'',
 			'',
 			NULL,
+			0,
+			0,
+			0,
 			0,
 			0,
 			0,

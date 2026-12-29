@@ -18,8 +18,15 @@ is **Command+Option+S** on macOS and **Control+Alt+S** on other platforms.
 To quote the main session, select text in its transcript and choose **Ask in side chat**. CompozyOS
 opens a new draft that quotes the selection, up to 2,000 characters.
 
-A new draft creates no session. Sending its first question or file creates the side chat. If the
-open fails, the draft keeps its text, files, agent, and runtime. **Retry** sends the same request once.
+A new draft creates no session. Sending its first question or file creates the side chat. The question
+moves to the conversation at once, and you can type the next message while the agent starts.
+
+If the open fails, the question stays in the panel. **Retry** sends the same request once. **Edit** puts
+the question and its files back in the composer. If you send it without a change, it repeats the same
+request. If the window closes before the open fails, the question waits for the next window of the main
+session. If the side chat opens but its agent does not start,
+or you stop it first, the question shows that the agent did not get it. **Send again** sends it in the
+same side chat.
 
 ## Choose the agent and runtime
 
@@ -149,6 +156,13 @@ Optional fields are `name`, `agent_name`, and `runtime` (`provider`, `model`, `r
 Changed inputs with that key return `idempotency_conflict`. The response's `derived` includes
 `child_session_id`, `source_session_id`, `seed`, `source_turn_in_progress`, and `replayed`. A failure
 after creation includes `child_session_id` so the committed side chat can still be opened.
+
+POST answers when the first message is admitted, before the agent starts. Until the agent gets that
+message, the side chat's session has `derivation.first_message` with `text` and `attachments`, and its
+transcript has no entry for it. If the session has no prompt in progress, the agent did not get the
+message. The next message that the agent gets, this one or another one, ends `first_message`, so send
+this message first if you still want an answer. After a daemon restart, CompozyOS sends an admitted message again, unless a person stopped the
+side chat or its agent failed.
 
 Each list item has `id`, `name`, `agent_name`, `state`, `badge`, `prompting`, `has_failure`,
 `last_reply_revision`, `owned_subagent_count`, `delete_family_revision`, `pending_permission_count`,

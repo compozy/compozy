@@ -14,7 +14,6 @@ import { WindowLiveDataContext } from "@/hooks/use-window-live-data";
 import { useOsWindowPane } from "../hooks/use-os-window-pane";
 import { osAppId } from "../lib/app-catalog";
 import { getOsApp } from "../lib/app-registry";
-import { ensureWindowSlotStore } from "../lib/window-slot-registry";
 import { OsWindowErrorBoundary } from "./os-window-error-boundary";
 import { OsWindowLoadingFallback } from "./os-window-loading-fallback";
 import { OsWindowSurface } from "./os-window-surface";
@@ -61,8 +60,9 @@ export const OsWindowPane = memo(function OsWindowPane({ windowId }: { windowId:
       leading={projectBadgeLead(app, windowBinding.badge, windowId)}
       focused={focused}
       onClose={member.close}
+      onHideTerminal={member.hideTerminal}
       onUnsplit={win.inSplit ? member.unsplit : undefined}
-      slotStore={ensureWindowSlotStore(windowId)}
+      slotStore={member.slotStore}
       // The runtime animates in-window drills against this one named body.
       bodyTransitionName={focused && win.shown ? "os-window-body" : undefined}
       onHeadPointerDown={startHeadDrag}

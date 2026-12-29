@@ -309,8 +309,10 @@ function SessionComposerInput() {
           : meta.inactivePlaceholder
       }
       submitMode="enter"
-      // Escape cancels the edit first; it never stops a turn from under an open edit.
-      cancelOnEscape={!edit?.active}
+      // Escape never touches a running turn (#2588). The library cancel acts on the local
+      // runtime only, and the daemon turn keeps running. The Stop control stops a turn.
+      // Open menus still take Escape first, and the root `onKeyDown` cancels an active edit.
+      cancelOnEscape={false}
       formatter={state.commandFormatter}
       directiveChip={SessionComposerDirectiveChip}
       directivePluginProps={{

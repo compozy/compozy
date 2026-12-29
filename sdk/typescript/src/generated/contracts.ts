@@ -147,6 +147,9 @@ export type HookEvent =
   | "permission.request"
   | "permission.resolved"
   | "permission.denied"
+  | "credential.requested"
+  | "credential.decided"
+  | "credential.used"
   | "context.pre_compact"
   | "context.post_compact"
   | "loop.started"
@@ -1684,6 +1687,7 @@ export interface CatalogCursor {
 }
 
 export interface BrowserTabPage {
+  window_close?: boolean;
   awake: number;
   agents_active: number;
   audible: number;
@@ -2052,6 +2056,24 @@ export interface CoordinatorSpawnPatch {
   agent_name?: string;
   provider?: string;
   model?: string;
+}
+
+export type CredentialObservationPatch = Record<string, never>;
+
+export interface CredentialField {
+  item: string;
+  field: string;
+}
+
+export interface CredentialPayload {
+  event: HookEvent;
+  session_id: string;
+  request_id?: string;
+  grant_id?: string;
+  use_id?: string;
+  fields: CredentialField[];
+  scope?: string;
+  result: string;
 }
 
 export interface DescribeInputBinding {
@@ -3027,6 +3049,7 @@ export type HookEventFamily =
   | "message"
   | "tool"
   | "permission"
+  | "credential"
   | "context"
   | "loop"
   | "spawn"
@@ -5879,7 +5902,23 @@ export type Badge =
   | "needs-attention"
   | "waiting";
 
+export interface InteractionResolver {
+  kind?: string;
+  hidden?: boolean;
+  agent_name?: string;
+  computer_id?: string;
+  computer_name?: string;
+  session_id?: string;
+  session_title?: string;
+}
+
 export interface PendingInteractionPayload {
+  agent?: string;
+  place?: Record<string, string>;
+  action?: Record<string, JSONValue>;
+  action_complete?: boolean;
+  action_hidden_fields?: string[];
+  resource?: string;
   mode?: string;
   choices_only?: boolean;
   multiple?: boolean;
@@ -5902,6 +5941,7 @@ export interface PendingInteractionPayload {
   resolved_at?: ISODateTime;
   resolution?: string;
   resolved_by?: string;
+  resolver?: InteractionResolver;
 }
 
 export type LineageKind = string;
@@ -5935,6 +5975,22 @@ export interface SessionLineagePayload {
   permission_policy: SpawnPermissionPolicyPayload;
 }
 
+export interface PromptAttachmentRef {
+  id: string;
+  name: string;
+  mime_type: string;
+  bytes: number;
+  sha256: string;
+  kind: string;
+  width: number;
+  height: number;
+}
+
+export interface SessionFirstMessagePayload {
+  text?: string;
+  attachments?: PromptAttachmentRef[];
+}
+
 export interface SessionDerivationPayload {
   forked_from_moved?: boolean;
   kind: LineageKind;
@@ -5944,6 +6000,7 @@ export interface SessionDerivationPayload {
   native_state?: string;
   native_fork_error?: string;
   first_prompt: string;
+  first_message?: SessionFirstMessagePayload;
   inherited_message_count?: number;
   replay_message_count?: number;
   replay_omitted_count?: number;
@@ -6115,6 +6172,7 @@ export interface SessionsAnnotateResult {
 }
 
 export interface SessionAnnotationPending {
+  credentials?: number;
   questions: number;
   approvals: number;
 }
@@ -6140,6 +6198,8 @@ export interface AnnotatedSessionSummary {
   created_by_extension?: boolean;
   parent_session_id?: string;
   worktree_id?: string;
+  attention_seen?: boolean;
+  attention_acknowledged?: boolean;
   last_provider_error?: string;
 }
 
@@ -6162,6 +6222,8 @@ export interface SessionsChildCreateParams {
   name?: string;
   runtime?: PromptRuntimeSelectionPayload;
   worktree?: SessionChildWorktree;
+  landing_worktree_id?: string;
+  worktree_id?: string;
   annotation: SessionAnnotationPayload;
   grant_own_tools?: boolean;
 }
@@ -6972,7 +7034,19 @@ export interface ToolCallPatch {
   tool_input?: JSONValue;
 }
 
+export interface ToolRemoteCaller {
+  kind: string;
+  computer_id?: string;
+  computer_name?: string;
+  session_id?: string;
+  workspace_id?: string;
+  profile_id?: string;
+  agent_name?: string;
+  title?: string;
+}
+
 export interface ToolCallRef {
+  remote_caller?: ToolRemoteCaller;
   computer_id?: string;
   tool_call_id?: string;
   tool_id?: string;
@@ -7001,6 +7075,7 @@ export interface ToolPostCallPayload {
   created_at: ISODateTime;
   updated_at: ISODateTime;
   turn_id?: string;
+  remote_caller?: ToolRemoteCaller;
   computer_id?: string;
   tool_call_id?: string;
   tool_id?: string;
@@ -7041,6 +7116,7 @@ export interface ToolPostErrorPayload {
   created_at: ISODateTime;
   updated_at: ISODateTime;
   turn_id?: string;
+  remote_caller?: ToolRemoteCaller;
   computer_id?: string;
   tool_call_id?: string;
   tool_id?: string;
@@ -7072,6 +7148,7 @@ export interface ToolPreCallPayload {
   created_at: ISODateTime;
   updated_at: ISODateTime;
   turn_id?: string;
+  remote_caller?: ToolRemoteCaller;
   computer_id?: string;
   tool_call_id?: string;
   tool_id?: string;
@@ -7709,6 +7786,7 @@ export interface WorktreePreRemovePayload {
 }
 
 export interface WorktreesGetParams {
+  landing_invocation_id?: string;
   workspace_id: string;
   worktree_id: string;
 }
@@ -7724,7 +7802,8 @@ export interface WorktreesGetResult {
 }
 
 export interface WorktreeLandedIn {
-  session_id: string;
+  session_id?: string;
+  worktree_id?: string;
 }
 
 export interface WorktreesRemoveParams {
@@ -7785,6 +7864,9 @@ export interface HookPayloadByEvent {
   "permission.request": PermissionRequestPayload;
   "permission.resolved": PermissionResolvedPayload;
   "permission.denied": PermissionDeniedPayload;
+  "credential.requested": CredentialPayload;
+  "credential.decided": CredentialPayload;
+  "credential.used": CredentialPayload;
   "context.pre_compact": ContextPreCompactPayload;
   "context.post_compact": ContextPostCompactPayload;
   "loop.started": LoopStartedPayload;
@@ -7893,6 +7975,9 @@ export interface HookPatchByEvent {
   "permission.request": PermissionRequestPatch;
   "permission.resolved": PermissionResolvedPatch;
   "permission.denied": PermissionDeniedPatch;
+  "credential.requested": CredentialObservationPatch;
+  "credential.decided": CredentialObservationPatch;
+  "credential.used": CredentialObservationPatch;
   "context.pre_compact": ContextPreCompactPatch;
   "context.post_compact": ContextPostCompactPatch;
   "loop.started": LoopObservationPatch;

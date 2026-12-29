@@ -15,7 +15,6 @@ import (
 	"github.com/compozy/compozy/internal/session"
 	"github.com/compozy/compozy/internal/store"
 	workspacepkg "github.com/compozy/compozy/internal/workspace"
-	"github.com/compozy/compozy/internal/workspaceaccess"
 	"github.com/compozy/compozy/internal/worktree"
 	"github.com/gin-gonic/gin"
 )
@@ -119,6 +118,10 @@ func (h *BaseHandlers) acceptLocalSession(
 	if !h.requireCreateSessionFolder(c, mutationScope.ProfileID, req) {
 		return nil, ""
 	}
+	creator, ok := h.requestSessionCreator(c)
+	if !ok {
+		return nil, ""
+	}
 	worktreeTarget, err := h.resolveCreateSessionWorktree(c, mutationScope.ProfileID, req)
 	if err != nil {
 		h.respondError(c, StatusForWorktreeError(err), err)
@@ -138,11 +141,7 @@ func (h *BaseHandlers) acceptLocalSession(
 	if !h.linkCreateSessionParent(c, &opts, parent, mutationScope, req.LineageKind) {
 		return nil, ""
 	}
-	origin, ok := h.createSessionOrigin(c)
-	if !ok {
-		return nil, ""
-	}
-	opts.Origin = origin
+	opts.Creator, opts.Origin = creator, creator.Origin
 	info, err := h.SessionAcceptance.CreateAccepted(c.Request.Context(), new(session.CreateAcceptedOpts{Session: opts}))
 	if err != nil {
 		status := StatusForSessionError(err)
@@ -153,27 +152,21 @@ func (h *BaseHandlers) acceptLocalSession(
 	return info, h.placeCreatedSession(c.Request.Context(), info, req.FolderID)
 }
 
-// createSessionOrigin is the operator origin, or the creating agent session's effective grant.
-func (h *BaseHandlers) createSessionOrigin(c *gin.Context) (workspaceaccess.Origin, bool) {
+func (h *BaseHandlers) requestSessionCreator(c *gin.Context) (session.Creator, bool) {
 	credentials := agentCallerCredentialsFromRequest(c)
 	if !hasAgentCallerIdentityCredentials(credentials) {
-		return requestOperatorOrigin(c), true
+		return session.Creator{Origin: requestOperatorOrigin(c)}, true
 	}
-	caller, err := h.resolveAgentCaller(c.Request.Context(), credentials, agentActionSessionCreate)
-	if err != nil {
-		h.respondError(c, StatusForAgentIdentityError(err), err)
-		return workspaceaccess.Origin{}, false
+	caller, ok := h.requireAgentCaller(c, agentActionSessionCreate)
+	if !ok {
+		return session.Creator{}, false
 	}
-	creator, err := h.Sessions.Status(c.Request.Context(), caller.Session.ID)
+	creator, err := session.LocalCreator(c.Request.Context(), h.Sessions, caller.Session.ID)
 	if err != nil {
 		h.respondError(c, StatusForSessionError(err), err)
-		return workspaceaccess.Origin{}, false
+		return session.Creator{}, false
 	}
-	return workspaceaccess.Origin{
-		Kind:    workspaceaccess.ActorAgentSession,
-		ID:      creator.ID,
-		Ceiling: creator.EffectiveWorkspaceAccess,
-	}, true
+	return creator, true
 }
 
 func (h *BaseHandlers) resolveCreateSessionWorktree(
@@ -217,7 +210,7 @@ func (h *BaseHandlers) GetSession(c *gin.Context) {
 		h.respondError(c, http.StatusBadRequest, err)
 		return
 	}
-	payload, err := h.sessionPayloadWithOptionalHealth(c.Request.Context(), info, includeHealth)
+	payload, err := h.sessionPayloadForCaller(c, info, includeHealth)
 	if err != nil {
 		h.respondError(c, StatusForHeartbeatError(err), err)
 		return
@@ -290,7 +283,7 @@ func (h *BaseHandlers) StopSession(c *gin.Context) {
 		return
 	}
 	if h.prepareProcessPolicy(c, req.Processes) {
-		h.stopSessionWithResult(c, info, *req.Wait, req.Processes)
+		h.stopSessionWithResult(c, info, req)
 	}
 }
 

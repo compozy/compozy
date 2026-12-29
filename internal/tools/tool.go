@@ -296,6 +296,8 @@ type CallInputAuthorizer interface {
 
 // Scope identifies the caller context used for projections and dispatch.
 type Scope struct {
+	// RemoteCaller identifies the agent behind a device with operator authority.
+	RemoteCaller *RemoteCaller `json:"-"`
 	// AgentShell is true for a request from the shell of a managed session. The caller is then not a person,
 	// but every other part of the scope stays the one of the operator.
 	AgentShell bool `json:"-"`
@@ -389,8 +391,19 @@ const (
 	ToolResultTruncated ToolCallEventKind = "tool.result_truncated"
 )
 
+// RemoteToolCallOrigin identifies the verified caller on the source computer.
+type RemoteToolCallOrigin struct {
+	RemoteComputerID string `json:"remote_computer_id,omitempty"`
+	RemoteDeviceID   string `json:"remote_device_id,omitempty"`
+	RemoteSessionID  string `json:"remote_session_id,omitempty"`
+	RemoteAgent      string `json:"remote_agent,omitempty"`
+}
+
 // ToolCallEvent is the redacted dispatch event envelope emitted by Registry.Call.
 type ToolCallEvent struct {
+	ComputerID string `json:"computer_id,omitempty"`
+	*RemoteToolCallOrigin
+	ApprovalLabel        string            `json:"approval_label,omitempty"`
 	RoutedBy             ToolID            `json:"routed_by,omitempty"`
 	SubagentID           string            `json:"subagent_id,omitempty"`
 	Kind                 ToolCallEventKind `json:"kind"`

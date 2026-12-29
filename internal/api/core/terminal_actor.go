@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	"github.com/compozy/compozy/internal/agentidentity"
+	"github.com/compozy/compozy/internal/credential"
 	"github.com/compozy/compozy/internal/remotehost"
 	"github.com/compozy/compozy/internal/session"
 	terminalpkg "github.com/compozy/compozy/internal/terminal"
@@ -115,4 +116,12 @@ func (h *BaseHandlers) bindTerminalHumanClient(
 	}
 	actor.ID = clientID
 	return actor, nil
+}
+
+func (h *BaseHandlers) terminalCredentialCaller(c *gin.Context, actor terminalpkg.Actor) bool {
+	if _, app := AppTokenFromContext(c.Request.Context()); app || actor.Kind != terminalpkg.ActorKindAgent {
+		h.respondTerminalError(c, credential.ErrSessionRequired)
+		return false
+	}
+	return true
 }

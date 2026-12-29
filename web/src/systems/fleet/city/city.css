@@ -1,0 +1,218 @@
+/* Art palette of the City style. Interface colors stay in tokens. */
+.city-art {
+  --city-lawn: #63735f;
+  --city-meadow: #707657;
+  --city-path: #958a7c;
+  --city-stone: #8c8580;
+  --city-cobble: #7d726d;
+  --city-water: #47616b;
+  --city-water-lit: #55737d;
+  --city-soil: #75604f;
+  --city-sand: #a08f73;
+  --city-asphalt: #4b4d55;
+  --city-court: #8a665a;
+  --city-mark: #b9b3ac;
+  --city-pave-dark: #6e6764;
+  --city-pave: #77706d;
+  --city-pave-lot: #847c78;
+  --city-pave-joint: #575150;
+  --city-curb: #a0978f;
+  --city-curb-left: #5c5552;
+  --city-curb-right: #443e3d;
+  --city-road: #2b3039;
+  --city-road-line: #7d828c;
+  --city-shadow: #241c20;
+
+  position: absolute;
+  overflow: visible;
+  pointer-events: none;
+}
+
+.city-art[data-tone="night"] {
+  --city-lawn: #3c475a;
+  --city-meadow: #414a5c;
+  --city-path: #555d74;
+  --city-stone: #525a70;
+  --city-cobble: #474e63;
+  --city-water: #2c3750;
+  --city-water-lit: #34415d;
+  --city-soil: #444a5e;
+  --city-sand: #565d74;
+  --city-asphalt: #2f3546;
+  --city-court: #464d63;
+  --city-mark: #68718a;
+  --city-pave-dark: #3e4558;
+  --city-pave: #434a5e;
+  --city-pave-lot: #4a5167;
+  --city-pave-joint: #363c4e;
+  --city-curb: #59617a;
+  --city-curb-left: #343a4c;
+  --city-curb-right: #282d3c;
+  --city-road: #232836;
+  --city-road-line: #4d556a;
+  --city-shadow: #171a26;
+}
+
+[data-theme="light"] .city-art {
+  --city-lawn: #b3c4a4;
+  --city-meadow: #c6c99f;
+  --city-path: #dfd5c6;
+  --city-stone: #ddd8d2;
+  --city-cobble: #cfc5bd;
+  --city-water: #95b4bd;
+  --city-water-lit: #aac7ce;
+  --city-soil: #c2ab95;
+  --city-sand: #dccdae;
+  --city-asphalt: #a3a8b0;
+  --city-court: #d0a797;
+  --city-mark: #f4f1ec;
+  --city-pave-dark: #c0b9b2;
+  --city-pave: #c9c3bc;
+  --city-pave-lot: #d5cfc8;
+  --city-pave-joint: #b7b0a9;
+  --city-curb: #ece8e2;
+  --city-curb-left: #aaa29b;
+  --city-curb-right: #8e8781;
+  --city-road: #b3b9c2;
+  --city-road-line: #eef0f3;
+  --city-shadow: #5a4c4a;
+}
+
+[data-theme="light"] .city-art[data-tone="night"] {
+  --city-lawn: #75849a;
+  --city-meadow: #7c899f;
+  --city-path: #929bb4;
+  --city-stone: #8f98b1;
+  --city-cobble: #828ba5;
+  --city-water: #5f6e90;
+  --city-water-lit: #6b7b9c;
+  --city-soil: #7a839c;
+  --city-sand: #8f97b0;
+  --city-asphalt: #616a84;
+  --city-court: #7b84a0;
+  --city-mark: #aab3ca;
+  --city-pave-dark: #757e98;
+  --city-pave: #7d86a0;
+  --city-pave-lot: #8790aa;
+  --city-pave-joint: #6b748f;
+  --city-curb: #97a0b9;
+  --city-curb-left: #626b85;
+  --city-curb-right: #525a73;
+  --city-shadow: #333a50;
+}
+
+.city-night {
+  --city-sky-top: #232c4d;
+  --city-sky: #1a213a;
+  --city-moon: #d5dcef;
+  --city-cloud: #39456b;
+}
+
+[data-theme="light"] .city-night {
+  --city-sky-top: #8f9cc4;
+  --city-sky: #b3bcd8;
+  --city-moon: #f6f8fd;
+  --city-cloud: #a5b0d2;
+}
+
+.city-plane {
+  position: absolute;
+  inset: 0;
+  background: radial-gradient(120% 90% at 50% 35%, #171c25, #101319);
+}
+
+[data-theme="light"] .city-plane {
+  background: radial-gradient(120% 90% at 50% 35%, #f1f3f5, #e3e7ec);
+}
+
+.city-things,
+.city-wheel {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 0;
+  height: 0;
+  pointer-events: none;
+}
+
+.city-prop {
+  position: absolute;
+  max-width: none;
+  pointer-events: none;
+}
+
+/* On a light plane the night art is two steps too dark. One filter serves the whole group. */
+[data-theme="light"] .city-things[data-tone="night"] {
+  filter: brightness(1.35);
+}
+
+/* On a light plane dark lines are loud. This keeps the scenery behind the characters. */
+[data-theme="light"] .city-scenery:not([data-tone="night"]) {
+  filter: contrast(0.8) brightness(1.17);
+}
+
+/* The quiet loops. A block has three at most, and they move only transform and opacity. */
+@media (prefers-reduced-motion: no-preference) {
+  .city-prop[data-motion="spin"] {
+    transform-origin: 50% 50%;
+    animation: city-spin 48s linear infinite;
+  }
+
+  .city-prop[data-motion="bob"] {
+    animation: city-bob 5.5s ease-in-out infinite alternate;
+  }
+
+  .city-prop[data-motion="hoist"] {
+    animation: city-hoist 14s ease-in-out infinite alternate;
+  }
+
+  .city-drive {
+    animation: city-drive 20s linear infinite;
+  }
+}
+
+.city-drive {
+  opacity: 0;
+}
+
+@keyframes city-spin {
+  to {
+    transform: rotate(1turn);
+  }
+}
+
+@keyframes city-bob {
+  from {
+    transform: translate(-2px, -1px);
+  }
+  to {
+    transform: translate(3px, 1.6px);
+  }
+}
+
+@keyframes city-hoist {
+  0%,
+  20% {
+    transform: translateY(0);
+  }
+  80%,
+  100% {
+    transform: translateY(16px);
+  }
+}
+
+@keyframes city-drive {
+  0% {
+    opacity: 0;
+    translate: var(--city-from);
+  }
+  8%,
+  54% {
+    opacity: 1;
+  }
+  62%,
+  100% {
+    opacity: 0;
+    translate: var(--city-to);
+  }
+}

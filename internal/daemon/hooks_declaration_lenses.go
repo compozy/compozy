@@ -117,12 +117,14 @@ func (l *hookProfileLenses) inProject(
 		return l.load(project)
 	}
 	lenses := make([]profileHookDeclarations, 0, len(l.profiles))
+	consent, changingConsent := ctx.Value(hookConsentChangeKey{}).(hookConsentChange)
 	for _, profile := range l.profiles {
 		lens, err := l.loadProfile(profile, func() (workspacepkg.ResolvedWorkspace, error) {
 			return l.resolver.ResolveForProfile(ctx, project.ID, profile.Name)
 		})
 		if err != nil {
-			if ctx.Err() != nil {
+			if ctx.Err() != nil ||
+				(changingConsent && consent.approvesWorkspace(project.ID) && consent.profileID == profile.ID) {
 				return projectHookDeclarations{}, fmt.Errorf(
 					"daemon: declare hooks of profile %q for workspace %q: %w", profile.Name, project.ID, err,
 				)
@@ -131,6 +133,8 @@ func (l *hookProfileLenses) inProject(
 			lens, err = l.loadProfile(profile, func() (workspacepkg.ResolvedWorkspace, error) {
 				// The skills of a profile are selected by its ID.
 				fallback := *project
+				fallback.Agents = slices.Clone(project.Agents)
+				fallback.Config = project.Config.WithoutProjectConsent(fallback.Agents)
 				fallback.ProfileID, fallback.ProfileName = profile.ID, profile.Name
 				return fallback, nil
 			})
@@ -177,8 +181,8 @@ func (l *hookProfileLenses) loadProfile(
 	}, nil
 }
 
-// merge publishes a hook one time without an owner when each active profile declares it. Another hook keeps
-// the profile that declares it. The hooks do not run for work of the shadowed projects.
+// merge shares identical hooks across active profiles unless consent belongs to each profile.
+// The hooks do not run for work of the shadowed projects.
 func (l *hookProfileLenses) merge(
 	lenses []profileHookDeclarations,
 	shadowed []string,
@@ -231,7 +235,8 @@ func (l *hookProfileLenses) mergeSource(
 	for idx := range hooks {
 		hook := &hooks[idx]
 		profileID := hook.profileID
-		if owners[hook.key] == len(l.profiles) {
+		// A held project must let one profile revoke consent without removing the other profiles' hooks.
+		if owners[hook.key] == len(l.profiles) && hook.decl.PlacementConsentKey() == "" {
 			if _, done := published[hook.key]; done {
 				continue
 			}
@@ -300,6 +305,8 @@ func (d *profileHookDeclarations) unscopedKey(decl hookspkg.HookDecl) (string, e
 	if strings.TrimSpace(decl.WorkingDir) == d.rootDir {
 		decl.WorkingDir = ""
 	}
+	// Consent identifies the binding, but does not change what runs for an event without a project.
+	decl.HookPlacement = nil
 	return hookDeclarationKey(decl)
 }
 

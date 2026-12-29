@@ -16,9 +16,17 @@ type sessionStopRun struct {
 	prepareErr          error
 	recoveredID         string
 	recoveredSettlement *recoveredStopSettlement
-	outcome             StopOutcome
-	err                 error
-	childSettled        atomic.Bool
+	// unverified is the receipt this run replaced. A failed preparation restores it.
+	unverified        *sessionStopRun
+	outcome           StopOutcome
+	err               error
+	childSettled      atomic.Bool
+	delegatesNotified atomic.Bool
+	// The owner publishes the accepted cause before closing ready. The
+	// termination goroutine can still update outcome after that point.
+	cause StopCause
+	// settlement marks a request that only settles an exit an earlier stop caused.
+	settlement bool
 	// guard and onCommitted belong to the claiming caller. stopCommitted records that
 	// the guard admitted the stop; joiners read it only after ready closes.
 	guard         *stopGuard
@@ -93,7 +101,7 @@ func (m *Manager) requestGuardedSessionStop(
 	if cause == CauseNone {
 		cause = CauseUserRequested
 	}
-	if err := m.waitForConversationFinalization(ctx, id); err != nil {
+	if err := m.waitForConversationBarrier(ctx, id, true); err != nil {
 		return nil, err
 	}
 	run, owned := m.claimSessionStopRun(id)
@@ -110,6 +118,12 @@ func (m *Manager) requestGuardedSessionStop(
 		run, owned = m.claimSessionStopRun(id)
 	}
 	run.guard, run.onCommitted = guard, onCommitted
+	run.cause = cause
+	if run.outcome.Cause != CauseNone {
+		// A retry can inherit an already verified process or a recovered receipt.
+		run.cause = run.outcome.Cause
+		run.settlement = !stopCauseCascades(cause)
+	}
 	if run.session == nil {
 		m.prepareRecoveredStopRun(ctx, run, cause, detail)
 		return run, run.prepareErr
@@ -130,6 +144,7 @@ func (m *Manager) claimSessionStopRun(id string) (*sessionStopRun, bool) {
 	}
 	var settlement *recoveredStopSettlement
 	var verifiedOutcome StopOutcome
+	var unverified *sessionStopRun
 	if previous := m.stopRuns[id]; previous != nil &&
 		(!signalClosed(previous.ready) || active == nil || previous.session == active) {
 		select {
@@ -145,6 +160,7 @@ func (m *Manager) claimSessionStopRun(id string) (*sessionStopRun, bool) {
 				verifiedOutcome = previous.outcome
 			}
 			settlement = previous.recoveredSettlement
+			unverified = previous.takeUnverifiedReceipt()
 		default:
 			return previous, false
 		}
@@ -158,6 +174,7 @@ func (m *Manager) claimSessionStopRun(id string) (*sessionStopRun, bool) {
 	if active == nil {
 		run.recoveredID = id
 		run.recoveredSettlement = settlement
+		run.unverified = unverified
 		if settlement != nil {
 			run.outcome = settlement.outcome
 		}
@@ -186,6 +203,16 @@ func (m *Manager) failStopPreparation(run *sessionStopRun, err error) {
 	}
 	close(run.ready)
 	close(run.done)
+}
+
+// takeUnverifiedReceipt returns a finished run that could not prove its stop. It drops the
+// receipt that run replaced, so repeated attempts keep only the latest one.
+func (r *sessionStopRun) takeUnverifiedReceipt() *sessionStopRun {
+	r.unverified = nil
+	if errors.Is(r.err, ErrStopVerificationFailed) {
+		return r
+	}
+	return nil
 }
 
 // uncommittedGuardedStop reports a guarded run that failed before committing. A run
@@ -254,7 +281,10 @@ func (m *Manager) prepareSessionStopRun(ctx context.Context, run *sessionStopRun
 func (m *Manager) startSessionStopTermination(
 	ctx context.Context, run *sessionStopRun, session *Session, proc *AgentProcess, cause StopCause, requested bool,
 ) {
-	observed := m.observeFinalization(session)
+	var observed *sessionFinalization
+	if !m.daemonShuttingDown() {
+		observed = m.observeFinalization(session)
+	}
 	promptDone := session.currentPromptCompletion()
 	m.startTrackedPromptTask(func() {
 		defer close(run.done)
@@ -268,6 +298,10 @@ func (m *Manager) startSessionStopTermination(
 		if !result.Verified {
 			target := m.sessionStopTerminationTarget(session, promptDone, cause)
 			result, ladderErr = m.runTerminationLadder(ctx, stopProc, target)
+		}
+		if err := m.stopStartSurvivor(session); err != nil {
+			result.Verified = false
+			ladderErr = errors.Join(ladderErr, err)
 		}
 		outcome := result.StopOutcome
 		outcome.Cause = cause
@@ -290,7 +324,12 @@ func (m *Manager) startSessionStopTermination(
 			waitErr = proc.Wait()
 		}
 		reconcileObservedTerminalStop(session, requested, waitErr)
-		m.awaitDaemonShutdownTurnTerminal(ctx, promptDone)
+		if !m.daemonShuttingDown() && outcome.Escalated && cause == CauseUserRequested {
+			// RequestStop releases its lock context before the termination goroutine finishes.
+			if err := m.awaitStoppedTurnTerminal(context.WithoutCancel(ctx), promptDone); err != nil {
+				m.sessionLogger(session).Debug("session: wait for terminal event before stop", "error", err)
+			}
+		}
 		run.err = errors.Join(run.err, m.finalizeObservedStop(context.WithoutCancel(ctx), session, observed, waitErr))
 		if run.err == nil && session.Info().State == StateStopped {
 			session.drainSupervisionInspection()

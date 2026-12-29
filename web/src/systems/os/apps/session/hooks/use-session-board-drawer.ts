@@ -6,17 +6,11 @@ import { normalizeComputerId, type ComputerId } from "@/lib/computer-scope";
 import { sessionOwnerKeyFor, sessionRowKey } from "@/systems/session/lib/session-row-ref";
 import { notifyUser } from "@/lib/user-feedback";
 import {
-  SESSION_BOARD_DRAWER_OPEN,
-  SESSION_BOARD_DRAWER_SEARCH_KEY,
   sessionHasUnsentInput,
   type SessionLifecycleActionHandlers,
   withoutSessionComposerFocus,
 } from "@/systems/session";
 
-import {
-  sessionWindowInstanceKey,
-  sessionWindowRouteComputer,
-} from "../../../lib/session-window-identity";
 import { useOsShell } from "../../../hooks/use-os-shell";
 import type { SessionListRemoval } from "../../../hooks/use-session-list-lifecycle-actions";
 import {
@@ -24,6 +18,7 @@ import {
   type SessionBoardDrawerCycleDirection,
 } from "../../../lib/session-board-drawer-cycle";
 import type { SessionWindowSidebarTarget } from "../use-session-window-open-session";
+import { useSessionDrawerClose } from "./use-session-drawer-close";
 
 /** A card on screen, read from the board's DOM in visual order (columns, lanes, Archive). */
 interface BoardCard extends SessionWindowSidebarTarget {
@@ -213,7 +208,7 @@ export function useSessionBoardDrawer({
   openSession: (target: SessionWindowSidebarTarget) => boolean;
 }) {
   const locale = useLocale();
-  const { coordinator, manager } = useOsShell();
+  const { manager } = useOsShell();
   const routeComputer = manager.getState().windows[windowId]?.route?.search?.computer;
   const computerId = normalizeComputerId(
     typeof routeComputer === "string" ? routeComputer : undefined
@@ -240,25 +235,7 @@ export function useSessionBoardDrawer({
   /** Whether the drawer is open now; a removal confirms asynchronously, after renders moved on. */
   const openRef = useRef(open);
 
-  const setOpen = (next: boolean) => {
-    const win = manager.getState().windows[windowId];
-    if (!win?.instanceKey) return;
-    const search = Object.fromEntries(
-      Object.entries(win.route.search).filter(([key]) => key !== SESSION_BOARD_DRAWER_SEARCH_KEY)
-    );
-    void coordinator.userRetarget(windowId, {
-      app: "session",
-      instanceKey: sessionWindowInstanceKey(win.instanceKey, sessionWindowRouteComputer(win.route)),
-      route: {
-        pathname: win.route.pathname,
-        search: next
-          ? { ...search, [SESSION_BOARD_DRAWER_SEARCH_KEY]: SESSION_BOARD_DRAWER_OPEN }
-          : search,
-      },
-    });
-  };
-
-  const close = () => setOpen(false);
+  const close = useSessionDrawerClose(windowId);
 
   const openCard = (target: SessionWindowSidebarTarget, occurrence: string) => {
     if (!openSession(target)) return;

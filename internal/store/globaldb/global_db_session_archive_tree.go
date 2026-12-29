@@ -59,7 +59,8 @@ SELECT CAST(thread.root_id AS TEXT) AS root_id,member.id,member.workspace_id,
  CAST(EXISTS(
   SELECT 1 FROM agent_instances a
   WHERE a.main_session_id = member.id AND a.archived_at IS NULL) AS BOOLEAN) AS instance_main,
- CAST(member.pending_permission_count > 0 OR member.pending_clarify_count > 0 OR EXISTS(
+ CAST(member.pending_credential_count > 0 OR member.pending_permission_count > 0 OR
+  member.pending_clarify_count > 0 OR EXISTS(
   SELECT 1 FROM session_pending_interactions i
   WHERE i.session_id = member.id AND i.status IN ('pending','orphaned')) AS BOOLEAN) AS waiting_on_you,
  CAST(EXISTS(

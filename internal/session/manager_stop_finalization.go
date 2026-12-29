@@ -9,6 +9,9 @@ import (
 )
 
 func (m *Manager) finalizeStopped(ctx context.Context, session *Session, waitErr error) error {
+	if err := m.awaitDaemonShutdownPrompt(ctx, session, waitErr); err != nil {
+		return err
+	}
 	owned, err := m.claimOrWaitFinalization(ctx, session)
 	if err != nil || !owned {
 		return err
@@ -22,6 +25,10 @@ func (m *Manager) finalizeObservedStop(
 	observed *sessionFinalization,
 	waitErr error,
 ) error {
+	if err := m.awaitDaemonShutdownPrompt(ctx, session, waitErr); err != nil {
+		m.abandonUnclaimedFinalization(observed, err)
+		return err
+	}
 	owned, err := m.claimOrWaitObservedFinalization(ctx, session, observed)
 	if err != nil || !owned {
 		return err
@@ -50,7 +57,7 @@ func (m *Manager) finalizeStoppedOwned(
 
 	var errs []error
 	errs = appendLifecycleErr(errs, m.beginStoppingSession(ctx, session))
-	if verifyErr := m.verifySessionProcessExit(session); verifyErr != nil {
+	if verifyErr := m.releaseHostedLaunchAfterExit(ctx, session); verifyErr != nil {
 		return errors.Join(append(errs, verifyErr)...)
 	}
 	// A concurrent turn cancellation owns its quiescence receipt until done.
@@ -73,6 +80,12 @@ func (m *Manager) finalizeStoppedOwned(
 	if errors.Is(classificationErr, ErrRecoveryPersistence) {
 		m.dispatchSessionPostStop(ctx, session)
 		return errors.Join(errs...)
+	}
+	shuttingDown := m.daemonShuttingDown()
+	if shuttingDown {
+		if err := m.joinShutdownRecorderWriters(ctx, session); err != nil {
+			return errors.Join(append(errs, err)...)
+		}
 	}
 	if !session.stopProcessExitRecorded {
 		processErr := m.recordProcessExitEvent(ctx, session, waitErr, promptOwnsTerminalFailure)
@@ -97,12 +110,26 @@ func (m *Manager) finalizeStoppedOwned(
 
 	errs = appendLifecycleErr(errs, m.finalizeStoppedRuntimeResources(ctx, session, waitErr))
 	// The record of the last turn writes to this recorder.
-	if recordErr := m.awaitTurnRecord(ctx, session.ID); recordErr != nil {
-		m.sessionLogger(session).WarnContext(ctx, "session: stop before the last turn record", "error", recordErr)
+	if !shuttingDown {
+		if recordErr := m.awaitTurnRecord(ctx, session.ID); recordErr != nil {
+			m.sessionLogger(session).WarnContext(ctx, "session: stop before the last turn record", "error", recordErr)
+		}
 	}
 	errs = appendLifecycleErr(errs, m.closeSessionRecorder(session))
 	session.stopFinalizationErr = errors.Join(errs...)
 	return m.finishStoppedPersistence(ctx, session)
+}
+
+func (m *Manager) releaseHostedLaunchAfterExit(ctx context.Context, session *Session) error {
+	if err := m.verifySessionProcessExit(session); err != nil {
+		return err
+	}
+	// Release the hosted launch at verified exit. If the wait is canceled,
+	// the session writer still orders a commit in progress before terminal events.
+	if m.hostedMCP != nil {
+		m.hostedMCP.ReleaseSession(ctx, session.ID)
+	}
+	return nil
 }
 
 func (m *Manager) finishStoppedFinalization(ctx context.Context, session *Session, err error) {
@@ -115,6 +142,10 @@ func (m *Manager) finishStoppedFinalization(ctx context.Context, session *Sessio
 	// cannot observe post-return observer rewiring during finalization cleanup.
 	replyWatches := m.ReplyWatches()
 	subagentService := m.subagentService()
+	var childSettlement *stoppedChildSettlement
+	if subagentService != nil {
+		childSettlement = m.holdStoppedChildSettlement(session, subagentService)
+	}
 	// Keep post-stop work drainable while releasing the barrier its transcript reads need.
 	finishDrain := m.trackPromptDrain()
 	defer finishDrain()
@@ -125,9 +156,43 @@ func (m *Manager) finishStoppedFinalization(ctx context.Context, session *Sessio
 	if replyWatches != nil {
 		replyWatches.OnTurnSettled(ctx, session.ID, "")
 	}
-	if subagentService != nil {
-		m.logSubagentError(subagentService.OnChildSettled(ctx, session.ID))
+	if childSettlement != nil {
+		settleErr := m.settleFinalizedChild(context.WithoutCancel(ctx), session, subagentService)
+		m.finishStoppedChildSettlement(childSettlement, settleErr)
+		m.logSubagentError(settleErr)
 	}
+}
+
+func (m *Manager) settleFinalizedChild(ctx context.Context, session *Session, service SubagentService) error {
+	m.mu.RLock()
+	run := m.stopRuns[session.ID]
+	matches := run != nil && run.session == session
+	m.mu.RUnlock()
+	var settled bool
+	var err error
+	if matches {
+		settled, err = settleStoppedChild(ctx, run, nil, service, session.ID)
+	} else {
+		settled, err = settleChildOnStop(ctx, service, session.ID)
+	}
+	if settled {
+		return err
+	}
+	reporter, ok := service.(*subagentService)
+	if !ok {
+		return err
+	}
+	if session.Info().StopReason == store.StopShutdown || reporter.childSettlementSuppressed(session.ID) {
+		m.logSubagentError(err)
+		return nil
+	}
+	readCtx, cancel := context.WithTimeout(ctx, defaultLifecycleTimeout)
+	defer cancel()
+	if resultErr := reporter.requireStoppedChildResult(readCtx, session.ID); resultErr != nil {
+		return errors.Join(err, resultErr)
+	}
+	m.logSubagentError(err)
+	return nil
 }
 
 // drainSupervisionInspection waits for any in-flight prompt or work-supervision
@@ -189,9 +254,6 @@ func (m *Manager) finishStoppedPersistence(ctx context.Context, session *Session
 	m.clearResumeReplay(session.ID)
 
 	m.removeActive(session.ID)
-	if m.hostedMCP != nil {
-		m.hostedMCP.ReleaseSession(session.ID)
-	}
 	m.dispatchSessionPostStop(ctx, session)
 	m.notifyStoppedSession(ctx, session)
 	if _, healthErr := m.persistSessionStoppedHealth(ctx, session, m.now()); healthErr != nil {

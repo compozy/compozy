@@ -13,7 +13,7 @@ func sourceMovePermissionPolicy(
 	info *Info,
 	workspaceRoot string,
 ) (store.SessionPermissionPolicy, error) {
-	policy := store.NormalizeSessionLineage(info.ID, info.Lineage).PermissionPolicy
+	policy := store.NormalizeSessionLineage(info.ID, info.Lineage).PermissionPolicy.Thaw()
 	// The workspace root is generated when a normal session starts. Its equivalent on the
 	// destination is the matched workspace root. Other absolute grants are extra registered
 	// directories (add_dirs): they cannot be represented by their source-machine path, so
@@ -48,4 +48,24 @@ func sameMoveDirectory(ctx context.Context, path, root string) bool {
 	}
 	second, err := os.Stat(root)
 	return err == nil && os.SameFile(first, second)
+}
+
+func (s *MoveService) checkMoveInteractions(ctx context.Context, info *Info) error {
+	if journal, ok := s.journal.(interface {
+		CredentialMoveBusy(context.Context, string) (bool, error)
+	}); ok {
+		busy, err := journal.CredentialMoveBusy(ctx, info.ID)
+		if err != nil {
+			return err
+		}
+		if busy {
+			return moveError("move_session_busy_interaction")
+		}
+	}
+	if info.PendingCredentialCount > 0 || info.PendingPermissionCount > 0 || info.PendingClarifyCount > 0 ||
+		info.PendingPermission ||
+		len(info.PendingInteractions) > 0 {
+		return moveError("move_session_busy_interaction")
+	}
+	return nil
 }

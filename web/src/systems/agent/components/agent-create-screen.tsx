@@ -34,6 +34,7 @@ import {
   type AgentInstructionTemplate,
 } from "../lib/agent-instruction-templates";
 import type { AgentInstanceCapacity } from "../lib/agent-instance";
+import type { LooksInUse } from "../lib/agent-look-model";
 import { useAgentCreateViewState } from "../hooks/use-agent-create-view-state";
 import { AgentCreateAdvanced } from "./agent-create-advanced";
 import {
@@ -69,6 +70,8 @@ export interface AgentCreateScreenProps {
   /** Names an on-demand agent's destination in the footer. */
   workspaceName: string | null;
   takenNames: ReadonlySet<string>;
+  /** The other agents of the profile, so the first head is a free one. */
+  looksInUse: LooksInUse;
   workspaces: readonly WorkspacePayload[];
   instanceCapacity: AgentInstanceCapacity;
   /** Set while duplicating: the source's label heads the screen. */
@@ -190,7 +193,7 @@ function AgentCreateMain({
       ) : null}
       {startFailure ? (
         <>
-          <AgentCreateIdentityRead draft={draft} />
+          <AgentCreateIdentityRead draft={draft} looksInUse={screen.looksInUse} />
           <AgentCreateInstructionsRead value={draft.prompt} />
         </>
       ) : (
@@ -198,6 +201,7 @@ function AgentCreateMain({
           <AgentCreateIdentity
             draft={draft}
             issue={issue}
+            looksInUse={screen.looksInUse}
             onChange={next => onDraftChange({ ...draft, ...next })}
           />
           <AgentCreateInstructions

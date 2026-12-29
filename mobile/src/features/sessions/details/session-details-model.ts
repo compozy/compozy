@@ -1,6 +1,8 @@
 import type { Locale } from "@compozy/i18n";
+import { mobile_composer_worktree_missing } from "@compozy/i18n/messages/mobile_composer";
 import * as m from "@compozy/i18n/messages/mobile_details";
 
+import { missingWorktreeError } from "@/data/api-error";
 import { runtimeModelLabel, sessionRuntimeProjection } from "@/data/session-runtime";
 import type { SessionRef, SessionSummary } from "@/data/sessions";
 import { permissionTitle } from "@/features/needs-you/permission-request";
@@ -247,7 +249,9 @@ export function sessionDetails(input: SessionDetailsInput): SessionDetails {
     agentName: summary.agent_name,
     signal: staleLabel ? staleStatus(staleLabel) : sessionStatus(summary, locale),
     workingSince: summary.turn_running ? (summary.activity?.turn_started_at ?? null) : null,
-    failure: text(summary.failure?.summary),
+    failure: missingWorktreeError(summary.failure?.summary)
+      ? mobile_composer_worktree_missing({}, { locale })
+      : text(summary.failure?.summary),
     provider: summary.provider,
     model: runtimeModelLabel(current) || null,
     nextModel: runtimeModelLabel(next) || null,

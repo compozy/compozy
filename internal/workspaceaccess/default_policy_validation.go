@@ -15,6 +15,7 @@ func normalizeRequest(req Request) Request {
 	req.Actor.AgentName = strings.TrimSpace(req.Actor.AgentName)
 	req.Target.WorkspaceID = strings.TrimSpace(req.Target.WorkspaceID)
 	req.Target.ProfileID = strings.TrimSpace(req.Target.ProfileID)
+	req.Target.ComputerID = strings.TrimSpace(req.Target.ComputerID)
 	req.Target.Surface = strings.TrimSpace(req.Target.Surface)
 	return req
 }
@@ -27,10 +28,12 @@ func validateRequest(ctx context.Context, req Request) error {
 		return invalidRequest(fmt.Sprintf("workspace access: unknown actor kind %q", req.Actor.Kind))
 	}
 	if req.Target.AllProfiles {
-		if !req.ReadOnly || req.Target.ProfileID != "" {
-			return invalidRequest("workspace access: all profiles requires a read without a concrete profile")
+		if (!req.ReadOnly && req.Target.Kind != TargetAggregate) || req.Target.ProfileID != "" {
+			return invalidRequest(
+				"workspace access: all profiles requires an aggregate or a read without a concrete profile",
+			)
 		}
-	} else if req.Target.ProfileID == "" && req.Target.Kind != TargetUnresolved &&
+	} else if req.Target.ProfileID == "" && req.Target.Kind != TargetUnresolved && req.Target.Kind != TargetComputer &&
 		(req.Actor.Kind != ActorAgentSession || req.Actor.Operator) {
 		// An agent session that names no profile acts in its own; authorize resolves it.
 		return invalidRequest("workspace access: target profile is required")
@@ -41,7 +44,7 @@ func validateRequest(ctx context.Context, req Request) error {
 	if !validSeam(req.Seam) {
 		return invalidRequest(fmt.Sprintf("workspace access: unknown seam %q", req.Seam))
 	}
-	if req.Actor.Kind == ActorAgentSession && req.Actor.SessionID == "" {
+	if (req.Actor.Kind == ActorAgentSession || req.Actor.Kind == ActorRemoteAgent) && req.Actor.SessionID == "" {
 		return invalidRequest("workspace access: agent session id is required")
 	}
 	return nil
@@ -49,7 +52,7 @@ func validateRequest(ctx context.Context, req Request) error {
 
 func validActorKind(kind ActorKind) bool {
 	switch kind {
-	case ActorAgentSession, ActorHuman, ActorExtension, ActorAutomation, ActorDaemon:
+	case ActorAgentSession, ActorRemoteAgent, ActorHuman, ActorExtension, ActorAutomation, ActorDaemon:
 		return true
 	default:
 		return false
@@ -66,7 +69,14 @@ func validSeam(seam Seam) bool {
 }
 
 func validateTarget(target TargetRef) error {
+	if target.Kind != TargetComputer && target.ComputerID != "" {
+		return invalidRequest("workspace access: only a computer target can have a computer ID")
+	}
 	switch target.Kind {
+	case TargetComputer:
+		if target.ComputerID == "" || target.WorkspaceID != "" || target.ProfileID != "" || target.AllProfiles {
+			return invalidRequest("workspace access: a computer target requires only a computer ID")
+		}
 	case TargetWorkspace:
 		if !workspaceIDPattern.MatchString(target.WorkspaceID) {
 			return invalidRequest(

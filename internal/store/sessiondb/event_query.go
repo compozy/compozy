@@ -12,9 +12,20 @@ const (
 	sessionEventMetadataColumns = "id, sequence, turn_id, type, agent_name, timestamp"
 )
 
+// Tool boundaries split replies. Keep provider attribution without reading content blobs.
+const sessionReplyColumns = `id, sequence, turn_id, type, agent_name,
+CASE WHEN type IN ('tool_call', 'tool_result') AND json_valid(content) THEN (
+  SELECT json_group_object(key, value) FROM json_each(events.content)
+  WHERE key COLLATE NOCASE IN ('schema', 'type', 'parent_tool_call_id')
+) ELSE content END AS content, archived, timestamp,
+CASE WHEN type IN ('tool_call', 'tool_result') THEN 0 ELSE content_encoding END AS content_encoding`
+
 func sessionEventProjection(query store.EventQuery) string {
 	if query.ReplayShape {
 		return sessionReplayShapeColumns
+	}
+	if query.ToolBoundariesOnly {
+		return sessionReplyColumns
 	}
 	return sessionEventColumns
 }
@@ -63,7 +74,7 @@ func eventQueryFilters(query store.EventQuery) ([]string, []any) {
 		store.StringClause("turn_id", query.TurnID),
 		store.TimeClause("timestamp", ">=", query.Since),
 		store.TimeClause("timestamp", "<", query.Until),
-		store.Int64Clause("sequence", ">", query.AfterSequence),
+		store.Int64Clause("sequence", ">", max(query.AfterSequence, query.SequenceFloor)),
 		store.Int64Clause("sequence", "<", query.BeforeSequence),
 	)
 	if len(query.Types) > 0 {

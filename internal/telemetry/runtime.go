@@ -262,9 +262,13 @@ func (r *exportRuntime) start(
 		reader := sdkmetric.NewPeriodicReader(
 			newSanitizingMetricExporter(newTrackingMetricExporter(metricExporter, r.metrics), sanitizer),
 			sdkmetric.WithInterval(cfg.MetricInterval),
+			runtimeHistograms(),
 		)
 		provider := sdkmetric.NewMeterProvider(append(meterProviderOptions(res), sdkmetric.WithReader(reader))...)
 		r.shutdowns = append(r.shutdowns, provider.Shutdown)
+		if err := startRuntimeMetrics(provider); err != nil {
+			opts.logger.WarnContext(ctx, "telemetry: Go metrics unavailable")
+		}
 		meterProvider = provider
 	}
 	opts.install(tracerProvider, meterProvider)

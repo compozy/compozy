@@ -149,6 +149,7 @@ func deleteProfileOwnedRows(
 		{label: "loop_definition_snapshots", statement: `DELETE FROM loop_definition_snapshots WHERE workspace_id = '' AND profile_id = ?`},
 		{label: "loop_ui_annotations", statement: `DELETE FROM loop_ui_annotations WHERE profile_id = ?`},
 		{label: "loop_admission_claims", statement: `DELETE FROM loop_admission_claims WHERE profile_id = ?`},
+		{label: "credential source token", statement: `DELETE FROM vault_secrets WHERE ref = 'vault:credentials/' || ? || '/onepassword'`},
 		{label: "credential requirements", statement: `DELETE FROM profile_credential_requirements WHERE profile_id = ?`},
 		{label: "browser profiles", statement: `DELETE FROM browser_profiles WHERE profile_id = ?`},
 		{label: "browser retirements", statement: `DELETE FROM browser_profile_retirements WHERE profile_id = ?`},

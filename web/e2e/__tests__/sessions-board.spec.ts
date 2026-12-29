@@ -1,11 +1,22 @@
+import { randomUUID } from "node:crypto";
 import { writeFile } from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
-import type { APIResponse, Locator, Page, Request, Route } from "@playwright/test";
+import type { APIResponse, Locator, Page, Request, Route, TestInfo } from "@playwright/test";
 
+import type { SessionPayload } from "@/systems/session/types";
+
+import {
+  attachPicture,
+  chooseTheme,
+  MAP_STYLES,
+  mapInStyle,
+  pickMapStyle,
+  serveTwoComputers,
+} from "../fixtures/fleet-map";
 import { reloadDaemonServedPage } from "../fixtures/navigation";
-import { sessionWindow } from "../fixtures/os-navigation";
+import { appWindow, sessionWindow, setGlobalScope } from "../fixtures/os-navigation";
 import type { BrowserRuntime, WorkspacePayload } from "../fixtures/runtime";
 import { runBrowserRuntimeCLIJSON } from "../fixtures/scenario-contracts";
 import { seedSessionsBoard } from "../fixtures/sessions-board";
@@ -19,7 +30,9 @@ import { ensureProjectWorkspace } from "../fixtures/workspace";
 // page by 50; archived sessions live in the Archive bar; child sessions start hidden, link
 // to their parent once shown (E2E-005..E2E-007); cards multi-select and run the List's bulk
 // verbs against the daemon (E2E-008). In List, annotated child sessions fold under their lead
-// with the catalog's group summary, and an unfolded branch survives a reload (E2E-003).
+// with the catalog's group summary, and an unfolded branch survives a reload (E2E-003). The third
+// view is the map of all computers. It keeps its style in a reload, and the keyboard changes the
+// view and the style and opens a session (agent-reach E2E-003).
 // Owner: public session window + daemon catalog. Durable rows come from the store
 // seeder; mapping rules and rendering states are owned by the Vitest suites.
 // Use the blank page fixture: the seeder restarts the daemon, so loading the app
@@ -162,6 +175,207 @@ async function expectColumnCounts(frame: Locator, counts: Record<BoardColumn, nu
     await expect(frame.getByRole("region", { name: label })).toBeVisible();
   }
 }
+
+async function captureSessionRows(
+  page: Page,
+  info: TestInfo,
+  surface: "board" | "list",
+  target: Locator
+) {
+  for (const width of [2560, 320]) {
+    await page.setViewportSize({ width, height: width === 320 ? 800 : 1440 });
+    if (width === 320 && surface === "list") {
+      const toggle = page.getByTestId("session-sidebar-toggle");
+      await expect(toggle).toBeVisible();
+      await expect(target).toBeHidden();
+      await toggle.click();
+    }
+    await expect(target).toBeVisible();
+    await target.scrollIntoViewIfNeeded();
+    for (const theme of ["dark", "light"]) {
+      await page.evaluate(async value => {
+        document.documentElement.classList.toggle("dark", value === "dark");
+        document.documentElement.dataset.theme = value;
+        await document.fonts.ready;
+      }, theme);
+      if (surface === "board") {
+        await expect(target).toBeInViewport({ ratio: 1 });
+        await expect(target.getByText("Background task", { exact: true })).toBeInViewport({
+          ratio: 1,
+        });
+        await expect(target.getByText("Review notes", { exact: true })).toBeInViewport({
+          ratio: 1,
+        });
+      }
+      await page.screenshot({
+        animations: "disabled",
+        path: info.outputPath(`session-rows-${surface}-${theme}-${width}.png`),
+      });
+    }
+  }
+  await page.setViewportSize({ width: 1600, height: 1000 });
+}
+
+test.describe("Session progress", () => {
+  const message = "Inspect ten files";
+  test.use({
+    viewport: { width: 1600, height: 1000 },
+    runtimeOptions: async ({ browserName: _browserName }, use, info) => {
+      const fixturePath = info.outputPath("session-rows.json");
+      const tools = Array.from({ length: 10 }, (_, index) => [
+        {
+          kind: "tool_call",
+          tool_call_id: `file-${index}`,
+          title: `Inspect file ${index + 1}`,
+          tool_kind: "read",
+        },
+        { kind: "driver_control", driver_control: { action: "delay", delay_ms: 1_200 } },
+      ]).flat();
+      // Start the ten tools only after both running cards and their counts have loaded.
+      const turns = [
+        {
+          name: "background",
+          match: { turn_source: "user", user_text: "Hold the other row" },
+          steps: [
+            {
+              kind: "tool_call",
+              tool_call_id: "background",
+              title: "Review notes",
+              tool_kind: "read",
+            },
+            { kind: "driver_control", driver_control: { action: "block_until_cancel" } },
+          ],
+        },
+        {
+          name: "progress",
+          match: { turn_source: "user", user_text: message },
+          steps: [
+            { kind: "driver_control", driver_control: { action: "wait_for_steer" } },
+            ...tools,
+            {
+              kind: "native_tool_call",
+              tool_id: "compozy__clarify",
+              tool_call_id: "review",
+              raw_input: { question: "Which file should I edit?", choices: ["First", "Last"] },
+            },
+          ],
+        },
+      ];
+      await writeFile(
+        fixturePath,
+        JSON.stringify({
+          version: 2,
+          agents: [
+            {
+              name: agentName,
+              provider: "acpmock",
+              permissions: "approve-all",
+              // Release the driver without a second user-message event during the measured turn.
+              steer_outcome: "pending_injection",
+              turns,
+            },
+          ],
+        })
+      );
+      await use({ seed: { mockAgents: [{ fixturePath, fixtureAgent: agentName }] } });
+    },
+  });
+
+  test("E2E-001: ten tools refresh the row in place and a question changes the Needs you count", async ({
+    page,
+    runtime,
+  }, info) => {
+    const workspace = await resolveWorkspace(runtime);
+    const host = await createLiveSession(runtime, workspace.id, "Background task");
+    const target = await createLiveSession(runtime, workspace.id, "Review changes");
+    const api = (id: string) => `/api/workspaces/${workspace.id}/sessions/${id}`;
+    const prompt = (id: string, text: string) =>
+      fetch(runtime.url(`${api(id)}/prompt`), {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({
+          message: text,
+          message_id: randomUUID(),
+          idempotency_key: randomUUID(),
+        }),
+      });
+    const { frame } = await openBoardPage(page, runtime, host);
+    await switchToKanban(frame);
+    const background = await prompt(host, "Hold the other row");
+    expect(background.ok).toBe(true);
+    const working = column(frame, "working");
+    await expect(working.getByTestId(`session-board-card-${host}`)).toBeVisible();
+    const reads = { full: [] as string[], rows: 0 };
+    const countRead = (request: Request) => {
+      const url = new URL(request.url());
+      if (request.method() !== "GET") return;
+      if (/^\/api\/(?:workspaces\/[^/]+\/)?sessions\/?$/.test(url.pathname))
+        reads.full.push(url.pathname + url.search);
+      if (
+        url.pathname === "/api/sessions/rows" &&
+        url.searchParams.getAll("session_id").includes(target)
+      )
+        reads.rows++;
+    };
+    const response = await prompt(target, message);
+    expect(response.ok).toBe(true);
+    try {
+      const status = working.getByTestId(`session-board-card-status-${target}`);
+      const positions = () =>
+        working
+          .locator("[data-board-column][data-session-id]")
+          .evaluateAll(cards => cards.map(card => card.getAttribute("data-session-id")));
+      await expect(working.getByTestId(`session-board-card-${target}`)).toBeVisible();
+      const before = await boardFacets(runtime, workspace.id, "exclude");
+      await expectColumnCounts(frame, before);
+      const order = await positions();
+      expect(order).toEqual(expect.arrayContaining([host, target]));
+      // A turn starts with a lifecycle refresh. Count every list request from the first tool to the last.
+      page.on("request", countRead);
+      await runtime.requestJSON(`${api(target)}/steer`, {
+        method: "POST",
+        body: JSON.stringify({
+          text: "Start the inspection",
+          message_id: randomUUID(),
+          idempotency_key: randomUUID(),
+        }),
+      });
+      await expect(status).toHaveText(/^Inspect file [1-9]$/);
+      expect(await positions()).toEqual(order);
+      await expect(status).toHaveText("Inspect file 10");
+      expect(await positions()).toEqual(order);
+      page.off("request", countRead);
+      expect(reads.rows).toBeGreaterThan(0);
+      expect(reads.full.length, JSON.stringify(reads.full)).toBeLessThanOrEqual(2);
+      const needsYou = column(frame, "needs_you");
+      await expect(needsYou.getByTestId(`session-board-card-status-${target}`)).toHaveText("Input");
+      const after = await boardFacets(runtime, workspace.id, "exclude");
+      expect(after.needs_you).toBe(before.needs_you + 1);
+      await expectColumnCounts(frame, after);
+      const hostCard = working.getByTestId(`session-board-card-${host}`);
+      await expect(hostCard.getByTestId(`session-board-card-status-${host}`)).toHaveText(
+        "Review notes"
+      );
+      // The notification covers the working row in the narrow viewport until it leaves.
+      await expect(page.getByTestId("os-attention-toast-needs-you")).toBeHidden();
+      await captureSessionRows(page, info, "board", hostCard);
+      await frame
+        .getByRole("group", { name: "View" })
+        .getByRole("button", { name: "List" })
+        .click();
+      const row = page.getByTestId(`session-sidebar-session-${host}`);
+      await expect(row).toHaveAccessibleName(/Review notes/);
+      await expect(page.getByTestId(`session-sidebar-session-${target}`)).toHaveAttribute(
+        "data-status",
+        "waiting-for-input"
+      );
+      await captureSessionRows(page, info, "list", row);
+    } finally {
+      page.off("request", countRead);
+      await Promise.all([response.body?.cancel(), background.body?.cancel()]);
+    }
+  });
+});
 
 test("E2E-005: operator switches to Kanban, opens a card in the drawer over the board, and keeps both across reloads", async ({
   page: appPage,
@@ -1264,6 +1478,109 @@ test("E2E-006: Kanban label columns render dynamic buckets, preserve grandchild 
   } finally {
     if (!appPage.isClosed()) {
       await appPage.unroute("**/api/sessions**", boardRoutes);
+    }
+  }
+});
+
+test("agent-reach E2E-003: the window shows List, Kanban and the map in three styles, and a reload keeps them", async ({
+  page,
+  runtime,
+}) => {
+  await page.setViewportSize({ width: 1600, height: 1000 });
+  const workspace = await resolveWorkspace(runtime);
+  const sessionId = await createLiveSession(runtime, workspace.id, "Plan the release");
+  const { frame } = await openBoardPage(page, runtime, sessionId);
+  const view = frame.getByRole("group", { name: "View" });
+  const button = (name: string) => view.getByRole("button", { name });
+
+  await test.step("The pointer changes the view and the style", async () => {
+    await button("List").click();
+    await expect(frame.locator(`[data-testid$="-session-${sessionId}"]`)).toBeVisible();
+    await switchToKanban(frame);
+    await expect(frame.getByTestId(`session-board-card-${sessionId}`)).toBeVisible();
+    await button("Map").click();
+    const map = await mapInStyle(page, "offices");
+    await expect(map.getByRole("button", { name: /^Plan the release\./ })).toBeVisible();
+    for (const style of ["islands", "city"] as const) {
+      const styled = await pickMapStyle(page, style);
+      await expect(styled.getByRole("button", { name: /^Plan the release\./ })).toBeVisible();
+    }
+  });
+
+  await test.step("A reload keeps the view and the style", async () => {
+    await page.reload({ waitUntil: "domcontentloaded" });
+    await expect(button("Map")).toHaveAttribute("aria-pressed", "true");
+    await mapInStyle(page, "city");
+  });
+
+  await test.step("The keyboard changes the view and the style, and opens a session", async () => {
+    await button("Kanban").focus();
+    await page.keyboard.press("Enter");
+    await expect(frame.getByTestId("sessions-board")).toBeVisible();
+    await button("Map").focus();
+    await page.keyboard.press("Enter");
+    await mapInStyle(page, "city");
+
+    await page.getByTestId("fleet-style-picker").focus();
+    await page.keyboard.press("Enter");
+    await expect(page.getByTestId("fleet-style-city")).toBeFocused();
+    await page.keyboard.press("ArrowRight");
+    await expect(page.getByTestId("fleet-style-islands")).toBeFocused();
+    await page.keyboard.press("Escape");
+    await expect(page.getByTestId("fleet-style-picker")).toBeFocused();
+    const map = await mapInStyle(page, "islands");
+
+    await map.focus();
+    await page.keyboard.press("Tab");
+    const character = map.getByRole("button", { name: /^Plan the release\./ });
+    await expect(character).toBeFocused();
+    await page.keyboard.press("Enter");
+    const drawer = frame.getByRole("dialog", { name: "Plan the release" });
+    await expect(drawer).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(drawer).toHaveCount(0);
+    await expect(character).toBeFocused();
+  });
+
+  await test.step("The map speaks the second language", async () => {
+    await page.locator('[data-slot="os-rail-language"]').click();
+    await page.getByRole("option", { name: "Português (Brasil)", exact: true }).click();
+    await expect(frame.getByRole("region", { name: "Mapa dos seus computadores" })).toBeVisible();
+    await expect(page.getByTestId("fleet-style-picker")).toHaveAccessibleName(/Ilhas$/);
+  });
+});
+
+test("agent-reach E2E-003: the map shows two computers, their agents and a message in each style", async ({
+  appPage,
+  runtime,
+}, testInfo) => {
+  test.setTimeout(180_000);
+  await appPage.setViewportSize({ width: 1600, height: 1000 });
+  await ensureProjectWorkspace(appPage, runtime);
+  const workspace = await resolveWorkspace(runtime);
+  const id = await createLiveSession(runtime, workspace.id, "Ship the new checkout");
+  const { session: lead } = await runtime.requestJSON<{ session: SessionPayload }>(
+    `/api/workspaces/${workspace.id}/sessions/${id}`
+  );
+  await serveTwoComputers(appPage, runtime, lead);
+
+  for (const theme of ["dark", "light"] as const) {
+    await chooseTheme(appPage, runtime, theme);
+    // Each scope has its own desktop, so the scope changes before the window opens.
+    await setGlobalScope(appPage, true);
+    await appPage.goto(runtime.url("/sessions"), { waitUntil: "domcontentloaded" });
+    const frame = appWindow(appPage, "session");
+    await frame.getByRole("group", { name: "View" }).getByRole("button", { name: "Map" }).click();
+    for (const style of MAP_STYLES) {
+      const map = await pickMapStyle(appPage, style);
+      await expect(map.locator(".fv-place")).toHaveCount(2);
+      await expect(map.getByRole("button", { name: /^Ship the new checkout\./ })).toBeVisible();
+      await expect(
+        map.getByRole("button", { name: /^Lookout\..*Always-on agent\..*On studio\.$/ })
+      ).toBeVisible();
+      await expect(map.getByRole("button", { name: "Keep it" })).toBeVisible();
+      await expect(map.locator('.fv-link[data-type="message"]')).not.toHaveCount(0);
+      await attachPicture(frame, testInfo, `map-${style}-${theme}`);
     }
   }
 });

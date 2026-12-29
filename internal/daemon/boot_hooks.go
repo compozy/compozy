@@ -9,6 +9,7 @@ import (
 	hookspkg "github.com/compozy/compozy/internal/hooks"
 	"github.com/compozy/compozy/internal/observe"
 	"github.com/compozy/compozy/internal/resources"
+	settingspkg "github.com/compozy/compozy/internal/settings"
 )
 
 func (d *Daemon) bootHooks(ctx context.Context, state *bootState, cleanup *bootCleanup) error {
@@ -31,7 +32,9 @@ func (d *Daemon) bootHooks(ctx context.Context, state *bootState, cleanup *bootC
 			return err
 		}
 		if state.browser != nil && state.hookDispatcher != nil {
-			return state.browser.RefreshDesktopPolicy(ctx)
+			return settingspkg.CompleteProjectHookPublication(ctx, func() error {
+				return state.browser.RefreshDesktopPolicy(ctx)
+			})
 		}
 		return nil
 	})
@@ -42,7 +45,7 @@ func (d *Daemon) bootHooks(ctx context.Context, state *bootState, cleanup *bootC
 	if hookAwareObserver, ok := state.observer.(interface {
 		AttachHooks(observe.HookCatalogSource)
 	}); ok {
-		hookAwareObserver.AttachHooks(hooks)
+		hookAwareObserver.AttachHooks(projectHookCatalog{Hooks: hooks, state: state})
 	}
 	state.notifier.setRuntime(hooks, state.observer, state.registry)
 	cleanup.add(func(context.Context) error {
@@ -155,17 +158,32 @@ func (d *Daemon) newHookBindingPublisher(
 		hookCodec,
 		hookBindingSyncActor(),
 		state.logger,
-		func(ctx context.Context, kind resources.ResourceKind, reason resources.ReconcileReason) error {
-			if state.resourceReconcile == nil {
-				return nil
-			}
-			_, err := state.resourceReconcile.Trigger(ctx, kind, reason)
-			return err
-		},
+		state.triggerHookReconcile,
 		providers...,
 	)
 	if syncer, ok := publisher.(*hookBindingSourceSyncer); ok {
 		syncer.held = state.heldSources
 	}
 	return publisher, nil
+}
+
+func (s *bootState) triggerHookReconcile(
+	ctx context.Context,
+	kind resources.ResourceKind,
+	reason resources.ReconcileReason,
+) error {
+	_, changingConsent := ctx.Value(hookConsentChangeKey{}).(hookConsentChange)
+	if s.resourceReconcile == nil {
+		if changingConsent {
+			return errors.New("daemon: hook reconciliation is unavailable")
+		}
+		return nil
+	}
+	ticket, err := s.resourceReconcile.Trigger(ctx, kind, reason)
+	if err != nil || !changingConsent {
+		return err
+	}
+	return settingspkg.CompleteProjectHookPublication(ctx, func() error {
+		return s.resourceReconcile.WaitForIdle(ctx, ticket)
+	})
 }

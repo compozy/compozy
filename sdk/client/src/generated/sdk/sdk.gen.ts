@@ -22,6 +22,9 @@ import type {
   AcknowledgeAttentionNotificationsData,
   AcknowledgeAttentionNotificationsErrors,
   AcknowledgeAttentionNotificationsResponses,
+  AckRemoteReplyData,
+  AckRemoteReplyErrors,
+  AckRemoteReplyResponses,
   ActivatePeerComputerMoveData,
   ActivatePeerComputerMoveErrors,
   ActivatePeerComputerMoveResponses,
@@ -31,6 +34,9 @@ import type {
   AddAgentMemoryData,
   AddAgentMemoryErrors,
   AddAgentMemoryResponses,
+  AddCredentialApproverData,
+  AddCredentialApproverErrors,
+  AddCredentialApproverResponses,
   AddMarketplaceSourceData,
   AddMarketplaceSourceErrors,
   AddMarketplaceSourceResponses,
@@ -79,9 +85,15 @@ import type {
   ApproveAgentSkillReviewData,
   ApproveAgentSkillReviewErrors,
   ApproveAgentSkillReviewResponses,
+  ApproveCredentialRequestData,
+  ApproveCredentialRequestErrors,
+  ApproveCredentialRequestResponses,
   ApproveLoopRunData,
   ApproveLoopRunErrors,
   ApproveLoopRunResponses,
+  ApproveProjectDeclarationData,
+  ApproveProjectDeclarationErrors,
+  ApproveProjectDeclarationResponses,
   ApproveSessionData,
   ApproveSessionErrors,
   ApproveSessionResponses,
@@ -346,6 +358,9 @@ import type {
   CancelComputerSetupData,
   CancelComputerSetupErrors,
   CancelComputerSetupResponses,
+  CancelCredentialRequestData,
+  CancelCredentialRequestErrors,
+  CancelCredentialRequestResponses,
   CancelLoopNodeData,
   CancelLoopNodeErrors,
   CancelLoopNodeResponses,
@@ -385,6 +400,9 @@ import type {
   CheckComputerMoveTargetData,
   CheckComputerMoveTargetErrors,
   CheckComputerMoveTargetResponses,
+  CheckCredentialSourceData,
+  CheckCredentialSourceErrors,
+  CheckCredentialSourceResponses,
   CheckoutAccountData,
   CheckoutAccountErrors,
   CheckoutAccountResponses,
@@ -433,6 +451,9 @@ import type {
   ConfirmComputerMoveData,
   ConfirmComputerMoveErrors,
   ConfirmComputerMoveResponses,
+  ConfirmCredentialApproverData,
+  ConfirmCredentialApproverErrors,
+  ConfirmCredentialApproverResponses,
   ContinueSessionData,
   ContinueSessionErrors,
   ContinueSessionResponses,
@@ -457,6 +478,12 @@ import type {
   CreateAutomationTriggerData,
   CreateAutomationTriggerErrors,
   CreateAutomationTriggerResponses,
+  CreateCredentialChallengeData,
+  CreateCredentialChallengeErrors,
+  CreateCredentialChallengeResponses,
+  CreateCredentialRequestData,
+  CreateCredentialRequestErrors,
+  CreateCredentialRequestResponses,
   CreateFilePreviewData,
   CreateFilePreviewErrors,
   CreateFilePreviewResponses,
@@ -520,6 +547,9 @@ import type {
   DeleteAutomationTriggerData,
   DeleteAutomationTriggerErrors,
   DeleteAutomationTriggerResponses,
+  DeleteCredentialSourceData,
+  DeleteCredentialSourceErrors,
+  DeleteCredentialSourceResponses,
   DeleteExtensionSecretData,
   DeleteExtensionSecretErrors,
   DeleteExtensionSecretResponses,
@@ -583,6 +613,9 @@ import type {
   DeliverWorkspaceWebhookData,
   DeliverWorkspaceWebhookErrors,
   DeliverWorkspaceWebhookResponses,
+  DenyCredentialRequestData,
+  DenyCredentialRequestErrors,
+  DenyCredentialRequestResponses,
   DevExtensionData,
   DevExtensionErrors,
   DevExtensionResponses,
@@ -670,6 +703,9 @@ import type {
   FindFilesData,
   FindFilesErrors,
   FindFilesResponses,
+  FindRemoteReplyData,
+  FindRemoteReplyErrors,
+  FindRemoteReplyResponses,
   FindSessionFilesData,
   FindSessionFilesErrors,
   FindSessionFilesResponses,
@@ -726,6 +762,9 @@ import type {
   GetAgentMemoryErrors,
   GetAgentMemoryResponses,
   GetAgentMeResponses,
+  GetAgentReachData,
+  GetAgentReachErrors,
+  GetAgentReachResponses,
   GetAgentResponses,
   GetAgentSkillReviewData,
   GetAgentSkillReviewErrors,
@@ -775,6 +814,15 @@ import type {
   GetComputerSetupData,
   GetComputerSetupErrors,
   GetComputerSetupResponses,
+  GetCredentialRequestData,
+  GetCredentialRequestErrors,
+  GetCredentialRequestResponses,
+  GetCredentialSigningContextData,
+  GetCredentialSigningContextErrors,
+  GetCredentialSigningContextResponses,
+  GetCredentialSourceData,
+  GetCredentialSourceErrors,
+  GetCredentialSourceResponses,
   GetDoctorData,
   GetDoctorErrors,
   GetDoctorResponses,
@@ -1246,6 +1294,24 @@ import type {
   ListComputerSSHHostsData,
   ListComputerSSHHostsErrors,
   ListComputerSSHHostsResponses,
+  ListCredentialApproversData,
+  ListCredentialApproversErrors,
+  ListCredentialApproversResponses,
+  ListCredentialFieldsData,
+  ListCredentialFieldsErrors,
+  ListCredentialFieldsResponses,
+  ListCredentialGrantsData,
+  ListCredentialGrantsErrors,
+  ListCredentialGrantsResponses,
+  ListCredentialItemsData,
+  ListCredentialItemsErrors,
+  ListCredentialItemsResponses,
+  ListCredentialRequestsData,
+  ListCredentialRequestsErrors,
+  ListCredentialRequestsResponses,
+  ListCredentialUsesData,
+  ListCredentialUsesErrors,
+  ListCredentialUsesResponses,
   ListExtensionCommandsData,
   ListExtensionCommandsErrors,
   ListExtensionCommandsResponses,
@@ -1330,6 +1396,9 @@ import type {
   ListProfilesData,
   ListProfilesErrors,
   ListProfilesResponses,
+  ListProjectDeclarationsData,
+  ListProjectDeclarationsErrors,
+  ListProjectDeclarationsResponses,
   ListProviderModelsByProviderData,
   ListProviderModelsByProviderErrors,
   ListProviderModelsByProviderResponses,
@@ -1399,6 +1468,9 @@ import type {
   ListSessionLinkedWorkData,
   ListSessionLinkedWorkErrors,
   ListSessionLinkedWorkResponses,
+  ListSessionMessagesData,
+  ListSessionMessagesErrors,
+  ListSessionMessagesResponses,
   ListSessionMonitorsData,
   ListSessionMonitorsErrors,
   ListSessionMonitorsResponses,
@@ -1411,6 +1483,9 @@ import type {
   ListSessionProcessesData,
   ListSessionProcessesErrors,
   ListSessionProcessesResponses,
+  ListSessionRowsData,
+  ListSessionRowsErrors,
+  ListSessionRowsResponses,
   ListSessionsData,
   ListSessionsErrors,
   ListSessionSidesData,
@@ -1470,6 +1545,9 @@ import type {
   ListWindowManagerLayoutProfilesResponses,
   ListWorkspacesData,
   ListWorkspacesErrors,
+  ListWorkspaceSessionRowsData,
+  ListWorkspaceSessionRowsErrors,
+  ListWorkspaceSessionRowsResponses,
   ListWorkspaceSessionsData,
   ListWorkspaceSessionsErrors,
   ListWorkspaceSessionsResponses,
@@ -1492,6 +1570,9 @@ import type {
   MarkSessionSeenData,
   MarkSessionSeenErrors,
   MarkSessionSeenResponses,
+  MarkSessionsSeenData,
+  MarkSessionsSeenErrors,
+  MarkSessionsSeenResponses,
   MintBrowserStreamTicketData,
   MintBrowserStreamTicketErrors,
   MintBrowserStreamTicketResponses,
@@ -1573,6 +1654,9 @@ import type {
   PlanSessionHistoryCleanupData,
   PlanSessionHistoryCleanupErrors,
   PlanSessionHistoryCleanupResponses,
+  PollRemoteRepliesData,
+  PollRemoteRepliesErrors,
+  PollRemoteRepliesResponses,
   PreflightComputerMoveData,
   PreflightComputerMoveErrors,
   PreflightComputerMoveResponses,
@@ -1633,6 +1717,9 @@ import type {
   PutAgentSoulData,
   PutAgentSoulErrors,
   PutAgentSoulResponses,
+  PutCredentialSourceData,
+  PutCredentialSourceErrors,
+  PutCredentialSourceResponses,
   PutLoopAnnotationsData,
   PutLoopAnnotationsErrors,
   PutLoopAnnotationsResponses,
@@ -1690,6 +1777,9 @@ import type {
   ReadGlobalSessionTranscriptImageData,
   ReadGlobalSessionTranscriptImageErrors,
   ReadGlobalSessionTranscriptImageResponses,
+  ReadGlobalSessionTranscriptToolData,
+  ReadGlobalSessionTranscriptToolErrors,
+  ReadGlobalSessionTranscriptToolResponses,
   ReadLoopExecutionResultData,
   ReadLoopExecutionResultErrors,
   ReadLoopExecutionResultResponses,
@@ -1708,6 +1798,9 @@ import type {
   ReadSessionTranscriptImageData,
   ReadSessionTranscriptImageErrors,
   ReadSessionTranscriptImageResponses,
+  ReadSessionTranscriptToolData,
+  ReadSessionTranscriptToolErrors,
+  ReadSessionTranscriptToolResponses,
   ReadTerminalData,
   ReadTerminalErrors,
   ReadTerminalResponses,
@@ -1726,6 +1819,9 @@ import type {
   ReconfirmPeerComputerMoveData,
   ReconfirmPeerComputerMoveErrors,
   ReconfirmPeerComputerMoveResponses,
+  RecordClientPerformanceData,
+  RecordClientPerformanceErrors,
+  RecordClientPerformanceResponses,
   RecordCmdPaletteUsageData,
   RecordCmdPaletteUsageErrors,
   RecordCmdPaletteUsageResponses,
@@ -1783,6 +1879,9 @@ import type {
   RemoveComputerRouteData,
   RemoveComputerRouteErrors,
   RemoveComputerRouteResponses,
+  RemoveCredentialApproverData,
+  RemoveCredentialApproverErrors,
+  RemoveCredentialApproverResponses,
   RemoveDiscoveredWorktreeData,
   RemoveDiscoveredWorktreeErrors,
   RemoveDiscoveredWorktreeResponses,
@@ -1918,6 +2017,12 @@ import type {
   RevokeAppTokenData,
   RevokeAppTokenErrors,
   RevokeAppTokenResponses,
+  RevokeCredentialGrantData,
+  RevokeCredentialGrantErrors,
+  RevokeCredentialGrantResponses,
+  RevokeProjectDeclarationData,
+  RevokeProjectDeclarationErrors,
+  RevokeProjectDeclarationResponses,
   RevokeRemoteDeviceData,
   RevokeRemoteDeviceErrors,
   RevokeRemoteDeviceResponses,
@@ -7996,6 +8101,204 @@ export class cases extends HeyApiClient {
   }
 }
 
+export class diagnostics extends HeyApiClient {
+  /**
+   * Record a local batch of Web timings or desktop process samples
+   */
+  public recordClientPerformance<ThrowOnError extends boolean = true>(
+    options: Options<RecordClientPerformanceData, ThrowOnError>
+  ): RequestResult<
+    RecordClientPerformanceResponses,
+    RecordClientPerformanceErrors,
+    ThrowOnError,
+    "data"
+  > {
+    return (options.client ?? this.client).post<
+      RecordClientPerformanceResponses,
+      RecordClientPerformanceErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/client-performance",
+      ...options,
+      headers: {
+        "Content-Type": "application/json",
+        ...options.headers,
+      },
+    });
+  }
+
+  /**
+   * Capture a runtime profile over the local socket
+   *
+   * @stability experimental
+   */
+  public captureDaemonProfile<ThrowOnError extends boolean = true>(
+    options: Options<CaptureDaemonProfileData, ThrowOnError>
+  ): RequestResult<
+    CaptureDaemonProfileResponses,
+    CaptureDaemonProfileErrors,
+    ThrowOnError,
+    "data"
+  > {
+    return (options.client ?? this.client).get<
+      CaptureDaemonProfileResponses,
+      CaptureDaemonProfileErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/daemon/profile/{kind}",
+      ...options,
+    });
+  }
+
+  /**
+   * Run runtime diagnostics
+   */
+  public getDoctor<ThrowOnError extends boolean = true>(
+    options?: Options<GetDoctorData, ThrowOnError>
+  ): RequestResult<GetDoctorResponses, GetDoctorErrors, ThrowOnError, "data"> {
+    return (options?.client ?? this.client).get<
+      GetDoctorResponses,
+      GetDoctorErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/doctor",
+      ...options,
+    });
+  }
+
+  /**
+   * Get daemon drain status without changing admission
+   */
+  public getDrainStatus<ThrowOnError extends boolean = true>(
+    options?: Options<GetDrainStatusData, ThrowOnError>
+  ): RequestResult<GetDrainStatusResponses, GetDrainStatusErrors, ThrowOnError, "data"> {
+    return (options?.client ?? this.client).get<
+      GetDrainStatusResponses,
+      GetDrainStatusErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/drain",
+      ...options,
+    });
+  }
+
+  /**
+   * Stop admitting new work
+   */
+  public drainDaemon<ThrowOnError extends boolean = true>(
+    options?: Options<DrainDaemonData, ThrowOnError>
+  ): RequestResult<DrainDaemonResponses, DrainDaemonErrors, ThrowOnError, "data"> {
+    return (options?.client ?? this.client).post<
+      DrainDaemonResponses,
+      DrainDaemonErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/drain",
+      ...options,
+    });
+  }
+
+  /**
+   * Get the latest host resource sample
+   */
+  public getHostResources<ThrowOnError extends boolean = true>(
+    options?: Options<GetHostResourcesData, ThrowOnError>
+  ): RequestResult<GetHostResourcesResponses, unknown, ThrowOnError, "data"> {
+    return (options?.client ?? this.client).get<
+      GetHostResourcesResponses,
+      unknown,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/host/resources",
+      ...options,
+    });
+  }
+
+  /**
+   * Get the running daemon's OpenAPI document
+   */
+  public getOpenAPIDocument<ThrowOnError extends boolean = true>(
+    options?: Options<GetOpenAPIDocumentData, ThrowOnError>
+  ): RequestResult<GetOpenAPIDocumentResponses, GetOpenAPIDocumentErrors, ThrowOnError, "data"> {
+    return (options?.client ?? this.client).get<
+      GetOpenAPIDocumentResponses,
+      GetOpenAPIDocumentErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/openapi.json",
+      ...options,
+    });
+  }
+
+  /**
+   * Get the runtime status snapshot
+   */
+  public getStatus<ThrowOnError extends boolean = true>(
+    options?: Options<GetStatusData, ThrowOnError>
+  ): RequestResult<GetStatusResponses, GetStatusErrors, ThrowOnError, "data"> {
+    return (options?.client ?? this.client).get<
+      GetStatusResponses,
+      GetStatusErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/status",
+      ...options,
+    });
+  }
+
+  /**
+   * Get the bounded runtime identity
+   */
+  public getRuntimeIdentity<ThrowOnError extends boolean = true>(
+    options?: Options<GetRuntimeIdentityData, ThrowOnError>
+  ): RequestResult<GetRuntimeIdentityResponses, unknown, ThrowOnError, "data"> {
+    return (options?.client ?? this.client).get<
+      GetRuntimeIdentityResponses,
+      unknown,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/status/identity",
+      ...options,
+    });
+  }
+
+  /**
+   * Resume admission of new work
+   */
+  public undrainDaemon<ThrowOnError extends boolean = true>(
+    options?: Options<UndrainDaemonData, ThrowOnError>
+  ): RequestResult<UndrainDaemonResponses, UndrainDaemonErrors, ThrowOnError, "data"> {
+    return (options?.client ?? this.client).post<
+      UndrainDaemonResponses,
+      UndrainDaemonErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/undrain",
+      ...options,
+    });
+  }
+}
+
 export class cmdPalette extends HeyApiClient {
   /**
    * List attached command palette clients
@@ -8597,173 +8900,491 @@ export class computers extends HeyApiClient {
   }
 }
 
-export class diagnostics extends HeyApiClient {
+export class credentials extends HeyApiClient {
   /**
-   * Capture a runtime profile over the local socket
-   *
-   * @stability experimental
+   * List approval devices
    */
-  public captureDaemonProfile<ThrowOnError extends boolean = true>(
-    options: Options<CaptureDaemonProfileData, ThrowOnError>
+  public listCredentialApprovers<ThrowOnError extends boolean = true>(
+    options?: Options<ListCredentialApproversData, ThrowOnError>
   ): RequestResult<
-    CaptureDaemonProfileResponses,
-    CaptureDaemonProfileErrors,
+    ListCredentialApproversResponses,
+    ListCredentialApproversErrors,
+    ThrowOnError,
+    "data"
+  > {
+    return (options?.client ?? this.client).get<
+      ListCredentialApproversResponses,
+      ListCredentialApproversErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/credentials/approvers",
+      ...options,
+    });
+  }
+
+  /**
+   * Register an approval device
+   */
+  public addCredentialApprover<ThrowOnError extends boolean = true>(
+    options: Options<AddCredentialApproverData, ThrowOnError>
+  ): RequestResult<
+    AddCredentialApproverResponses,
+    AddCredentialApproverErrors,
+    ThrowOnError,
+    "data"
+  > {
+    return (options.client ?? this.client).post<
+      AddCredentialApproverResponses,
+      AddCredentialApproverErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/credentials/approvers",
+      ...options,
+      headers: {
+        "Content-Type": "application/json",
+        ...options.headers,
+      },
+    });
+  }
+
+  /**
+   * Start device registration
+   */
+  public createCredentialChallenge<ThrowOnError extends boolean = true>(
+    options: Options<CreateCredentialChallengeData, ThrowOnError>
+  ): RequestResult<
+    CreateCredentialChallengeResponses,
+    CreateCredentialChallengeErrors,
+    ThrowOnError,
+    "data"
+  > {
+    return (options.client ?? this.client).post<
+      CreateCredentialChallengeResponses,
+      CreateCredentialChallengeErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/credentials/approvers/challenges",
+      ...options,
+      headers: {
+        "Content-Type": "application/json",
+        ...options.headers,
+      },
+    });
+  }
+
+  /**
+   * Remove an approval device
+   */
+  public removeCredentialApprover<ThrowOnError extends boolean = true>(
+    options: Options<RemoveCredentialApproverData, ThrowOnError>
+  ): RequestResult<
+    RemoveCredentialApproverResponses,
+    RemoveCredentialApproverErrors,
+    ThrowOnError,
+    "data"
+  > {
+    return (options.client ?? this.client).delete<
+      RemoveCredentialApproverResponses,
+      RemoveCredentialApproverErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/credentials/approvers/{id}",
+      ...options,
+    });
+  }
+
+  /**
+   * Confirm an approval device
+   */
+  public confirmCredentialApprover<ThrowOnError extends boolean = true>(
+    options: Options<ConfirmCredentialApproverData, ThrowOnError>
+  ): RequestResult<
+    ConfirmCredentialApproverResponses,
+    ConfirmCredentialApproverErrors,
+    ThrowOnError,
+    "data"
+  > {
+    return (options.client ?? this.client).post<
+      ConfirmCredentialApproverResponses,
+      ConfirmCredentialApproverErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/credentials/approvers/{id}/confirm",
+      ...options,
+      headers: {
+        "Content-Type": "application/json",
+        ...options.headers,
+      },
+    });
+  }
+
+  /**
+   * List active access
+   */
+  public listCredentialGrants<ThrowOnError extends boolean = true>(
+    options?: Options<ListCredentialGrantsData, ThrowOnError>
+  ): RequestResult<
+    ListCredentialGrantsResponses,
+    ListCredentialGrantsErrors,
+    ThrowOnError,
+    "data"
+  > {
+    return (options?.client ?? this.client).get<
+      ListCredentialGrantsResponses,
+      ListCredentialGrantsErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/credentials/grants",
+      ...options,
+    });
+  }
+
+  /**
+   * Revoke access
+   */
+  public revokeCredentialGrant<ThrowOnError extends boolean = true>(
+    options: Options<RevokeCredentialGrantData, ThrowOnError>
+  ): RequestResult<
+    RevokeCredentialGrantResponses,
+    RevokeCredentialGrantErrors,
+    ThrowOnError,
+    "data"
+  > {
+    return (options.client ?? this.client).delete<
+      RevokeCredentialGrantResponses,
+      RevokeCredentialGrantErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/credentials/grants/{id}",
+      ...options,
+    });
+  }
+
+  /**
+   * List item names
+   */
+  public listCredentialItems<ThrowOnError extends boolean = true>(
+    options?: Options<ListCredentialItemsData, ThrowOnError>
+  ): RequestResult<ListCredentialItemsResponses, ListCredentialItemsErrors, ThrowOnError, "data"> {
+    return (options?.client ?? this.client).get<
+      ListCredentialItemsResponses,
+      ListCredentialItemsErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/credentials/items",
+      ...options,
+    });
+  }
+
+  /**
+   * List field names
+   */
+  public listCredentialFields<ThrowOnError extends boolean = true>(
+    options: Options<ListCredentialFieldsData, ThrowOnError>
+  ): RequestResult<
+    ListCredentialFieldsResponses,
+    ListCredentialFieldsErrors,
     ThrowOnError,
     "data"
   > {
     return (options.client ?? this.client).get<
-      CaptureDaemonProfileResponses,
-      CaptureDaemonProfileErrors,
+      ListCredentialFieldsResponses,
+      ListCredentialFieldsErrors,
       ThrowOnError,
       "data"
     >({
       responseStyle: "data",
-      url: "/api/daemon/profile/{kind}",
+      url: "/api/credentials/items/fields",
       ...options,
     });
   }
 
   /**
-   * Run runtime diagnostics
+   * List credential requests
    */
-  public getDoctor<ThrowOnError extends boolean = true>(
-    options?: Options<GetDoctorData, ThrowOnError>
-  ): RequestResult<GetDoctorResponses, GetDoctorErrors, ThrowOnError, "data"> {
+  public listCredentialRequests<ThrowOnError extends boolean = true>(
+    options?: Options<ListCredentialRequestsData, ThrowOnError>
+  ): RequestResult<
+    ListCredentialRequestsResponses,
+    ListCredentialRequestsErrors,
+    ThrowOnError,
+    "data"
+  > {
     return (options?.client ?? this.client).get<
-      GetDoctorResponses,
-      GetDoctorErrors,
+      ListCredentialRequestsResponses,
+      ListCredentialRequestsErrors,
       ThrowOnError,
       "data"
     >({
       responseStyle: "data",
-      url: "/api/doctor",
+      url: "/api/credentials/requests",
       ...options,
     });
   }
 
   /**
-   * Get daemon drain status without changing admission
+   * Read a credential request
    */
-  public getDrainStatus<ThrowOnError extends boolean = true>(
-    options?: Options<GetDrainStatusData, ThrowOnError>
-  ): RequestResult<GetDrainStatusResponses, GetDrainStatusErrors, ThrowOnError, "data"> {
+  public getCredentialRequest<ThrowOnError extends boolean = true>(
+    options: Options<GetCredentialRequestData, ThrowOnError>
+  ): RequestResult<
+    GetCredentialRequestResponses,
+    GetCredentialRequestErrors,
+    ThrowOnError,
+    "data"
+  > {
+    return (options.client ?? this.client).get<
+      GetCredentialRequestResponses,
+      GetCredentialRequestErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/credentials/requests/{id}",
+      ...options,
+    });
+  }
+
+  /**
+   * Approve access with a signature
+   */
+  public approveCredentialRequest<ThrowOnError extends boolean = true>(
+    options: Options<ApproveCredentialRequestData, ThrowOnError>
+  ): RequestResult<
+    ApproveCredentialRequestResponses,
+    ApproveCredentialRequestErrors,
+    ThrowOnError,
+    "data"
+  > {
+    return (options.client ?? this.client).post<
+      ApproveCredentialRequestResponses,
+      ApproveCredentialRequestErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/credentials/requests/{id}/approve",
+      ...options,
+      headers: {
+        "Content-Type": "application/json",
+        ...options.headers,
+      },
+    });
+  }
+
+  /**
+   * Cancel a credential request
+   */
+  public cancelCredentialRequest<ThrowOnError extends boolean = true>(
+    options: Options<CancelCredentialRequestData, ThrowOnError>
+  ): RequestResult<
+    CancelCredentialRequestResponses,
+    CancelCredentialRequestErrors,
+    ThrowOnError,
+    "data"
+  > {
+    return (options.client ?? this.client).post<
+      CancelCredentialRequestResponses,
+      CancelCredentialRequestErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/credentials/requests/{id}/cancel",
+      ...options,
+    });
+  }
+
+  /**
+   * Deny access
+   */
+  public denyCredentialRequest<ThrowOnError extends boolean = true>(
+    options: Options<DenyCredentialRequestData, ThrowOnError>
+  ): RequestResult<
+    DenyCredentialRequestResponses,
+    DenyCredentialRequestErrors,
+    ThrowOnError,
+    "data"
+  > {
+    return (options.client ?? this.client).post<
+      DenyCredentialRequestResponses,
+      DenyCredentialRequestErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/credentials/requests/{id}/deny",
+      ...options,
+    });
+  }
+
+  /**
+   * Read the approval authority
+   */
+  public getCredentialSigningContext<ThrowOnError extends boolean = true>(
+    options?: Options<GetCredentialSigningContextData, ThrowOnError>
+  ): RequestResult<
+    GetCredentialSigningContextResponses,
+    GetCredentialSigningContextErrors,
+    ThrowOnError,
+    "data"
+  > {
     return (options?.client ?? this.client).get<
-      GetDrainStatusResponses,
-      GetDrainStatusErrors,
+      GetCredentialSigningContextResponses,
+      GetCredentialSigningContextErrors,
       ThrowOnError,
       "data"
     >({
       responseStyle: "data",
-      url: "/api/drain",
+      url: "/api/credentials/signing-context",
       ...options,
     });
   }
 
   /**
-   * Stop admitting new work
+   * Disconnect the credential source
    */
-  public drainDaemon<ThrowOnError extends boolean = true>(
-    options?: Options<DrainDaemonData, ThrowOnError>
-  ): RequestResult<DrainDaemonResponses, DrainDaemonErrors, ThrowOnError, "data"> {
+  public deleteCredentialSource<ThrowOnError extends boolean = true>(
+    options?: Options<DeleteCredentialSourceData, ThrowOnError>
+  ): RequestResult<
+    DeleteCredentialSourceResponses,
+    DeleteCredentialSourceErrors,
+    ThrowOnError,
+    "data"
+  > {
+    return (options?.client ?? this.client).delete<
+      DeleteCredentialSourceResponses,
+      DeleteCredentialSourceErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/credentials/source",
+      ...options,
+    });
+  }
+
+  /**
+   * Read the credential connection
+   */
+  public getCredentialSource<ThrowOnError extends boolean = true>(
+    options?: Options<GetCredentialSourceData, ThrowOnError>
+  ): RequestResult<GetCredentialSourceResponses, GetCredentialSourceErrors, ThrowOnError, "data"> {
+    return (options?.client ?? this.client).get<
+      GetCredentialSourceResponses,
+      GetCredentialSourceErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/credentials/source",
+      ...options,
+    });
+  }
+
+  /**
+   * Connect a credential source
+   */
+  public putCredentialSource<ThrowOnError extends boolean = true>(
+    options: Options<PutCredentialSourceData, ThrowOnError>
+  ): RequestResult<PutCredentialSourceResponses, PutCredentialSourceErrors, ThrowOnError, "data"> {
+    return (options.client ?? this.client).put<
+      PutCredentialSourceResponses,
+      PutCredentialSourceErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/credentials/source",
+      ...options,
+      headers: {
+        "Content-Type": "application/json",
+        ...options.headers,
+      },
+    });
+  }
+
+  /**
+   * Check the credential connection
+   */
+  public checkCredentialSource<ThrowOnError extends boolean = true>(
+    options?: Options<CheckCredentialSourceData, ThrowOnError>
+  ): RequestResult<
+    CheckCredentialSourceResponses,
+    CheckCredentialSourceErrors,
+    ThrowOnError,
+    "data"
+  > {
     return (options?.client ?? this.client).post<
-      DrainDaemonResponses,
-      DrainDaemonErrors,
+      CheckCredentialSourceResponses,
+      CheckCredentialSourceErrors,
       ThrowOnError,
       "data"
     >({
       responseStyle: "data",
-      url: "/api/drain",
+      url: "/api/credentials/source/check",
       ...options,
     });
   }
 
   /**
-   * Get the latest host resource sample
+   * Read the access history
    */
-  public getHostResources<ThrowOnError extends boolean = true>(
-    options?: Options<GetHostResourcesData, ThrowOnError>
-  ): RequestResult<GetHostResourcesResponses, unknown, ThrowOnError, "data"> {
+  public listCredentialUses<ThrowOnError extends boolean = true>(
+    options?: Options<ListCredentialUsesData, ThrowOnError>
+  ): RequestResult<ListCredentialUsesResponses, ListCredentialUsesErrors, ThrowOnError, "data"> {
     return (options?.client ?? this.client).get<
-      GetHostResourcesResponses,
-      unknown,
+      ListCredentialUsesResponses,
+      ListCredentialUsesErrors,
       ThrowOnError,
       "data"
     >({
       responseStyle: "data",
-      url: "/api/host/resources",
+      url: "/api/credentials/uses",
       ...options,
     });
   }
 
   /**
-   * Get the running daemon's OpenAPI document
+   * Request access for a session
    */
-  public getOpenAPIDocument<ThrowOnError extends boolean = true>(
-    options?: Options<GetOpenAPIDocumentData, ThrowOnError>
-  ): RequestResult<GetOpenAPIDocumentResponses, GetOpenAPIDocumentErrors, ThrowOnError, "data"> {
-    return (options?.client ?? this.client).get<
-      GetOpenAPIDocumentResponses,
-      GetOpenAPIDocumentErrors,
+  public createCredentialRequest<ThrowOnError extends boolean = true>(
+    options: Options<CreateCredentialRequestData, ThrowOnError>
+  ): RequestResult<
+    CreateCredentialRequestResponses,
+    CreateCredentialRequestErrors,
+    ThrowOnError,
+    "data"
+  > {
+    return (options.client ?? this.client).post<
+      CreateCredentialRequestResponses,
+      CreateCredentialRequestErrors,
       ThrowOnError,
       "data"
     >({
       responseStyle: "data",
-      url: "/api/openapi.json",
+      url: "/api/workspaces/{workspace_id}/sessions/{id}/credential-requests",
       ...options,
-    });
-  }
-
-  /**
-   * Get the runtime status snapshot
-   */
-  public getStatus<ThrowOnError extends boolean = true>(
-    options?: Options<GetStatusData, ThrowOnError>
-  ): RequestResult<GetStatusResponses, GetStatusErrors, ThrowOnError, "data"> {
-    return (options?.client ?? this.client).get<
-      GetStatusResponses,
-      GetStatusErrors,
-      ThrowOnError,
-      "data"
-    >({
-      responseStyle: "data",
-      url: "/api/status",
-      ...options,
-    });
-  }
-
-  /**
-   * Get the bounded runtime identity
-   */
-  public getRuntimeIdentity<ThrowOnError extends boolean = true>(
-    options?: Options<GetRuntimeIdentityData, ThrowOnError>
-  ): RequestResult<GetRuntimeIdentityResponses, unknown, ThrowOnError, "data"> {
-    return (options?.client ?? this.client).get<
-      GetRuntimeIdentityResponses,
-      unknown,
-      ThrowOnError,
-      "data"
-    >({
-      responseStyle: "data",
-      url: "/api/status/identity",
-      ...options,
-    });
-  }
-
-  /**
-   * Resume admission of new work
-   */
-  public undrainDaemon<ThrowOnError extends boolean = true>(
-    options?: Options<UndrainDaemonData, ThrowOnError>
-  ): RequestResult<UndrainDaemonResponses, UndrainDaemonErrors, ThrowOnError, "data"> {
-    return (options?.client ?? this.client).post<
-      UndrainDaemonResponses,
-      UndrainDaemonErrors,
-      ThrowOnError,
-      "data"
-    >({
-      responseStyle: "data",
-      url: "/api/undrain",
-      ...options,
+      headers: {
+        "Content-Type": "application/json",
+        ...options.headers,
+      },
     });
   }
 }
@@ -11606,6 +12227,79 @@ export class settings extends HeyApiClient {
   }
 
   /**
+   * List project declarations and their approval states
+   */
+  public listProjectDeclarations<ThrowOnError extends boolean = true>(
+    options: Options<ListProjectDeclarationsData, ThrowOnError>
+  ): RequestResult<
+    ListProjectDeclarationsResponses,
+    ListProjectDeclarationsErrors,
+    ThrowOnError,
+    "data"
+  > {
+    return (options.client ?? this.client).get<
+      ListProjectDeclarationsResponses,
+      ListProjectDeclarationsErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/settings/project-declarations",
+      ...options,
+    });
+  }
+
+  /**
+   * Revoke approval for a project declaration
+   */
+  public revokeProjectDeclaration<ThrowOnError extends boolean = true>(
+    options: Options<RevokeProjectDeclarationData, ThrowOnError>
+  ): RequestResult<
+    RevokeProjectDeclarationResponses,
+    RevokeProjectDeclarationErrors,
+    ThrowOnError,
+    "data"
+  > {
+    return (options.client ?? this.client).delete<
+      RevokeProjectDeclarationResponses,
+      RevokeProjectDeclarationErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/settings/project-declarations/{id}/approval",
+      ...options,
+    });
+  }
+
+  /**
+   * Approve the reviewed version of a project declaration
+   */
+  public approveProjectDeclaration<ThrowOnError extends boolean = true>(
+    options: Options<ApproveProjectDeclarationData, ThrowOnError>
+  ): RequestResult<
+    ApproveProjectDeclarationResponses,
+    ApproveProjectDeclarationErrors,
+    ThrowOnError,
+    "data"
+  > {
+    return (options.client ?? this.client).put<
+      ApproveProjectDeclarationResponses,
+      ApproveProjectDeclarationErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/settings/project-declarations/{id}/approval",
+      ...options,
+      headers: {
+        "Content-Type": "application/json",
+        ...options.headers,
+      },
+    });
+  }
+
+  /**
    * Read the managed ACP adapter settings section
    */
   public getSettingsProviderAdapters<ThrowOnError extends boolean = true>(
@@ -13213,6 +13907,64 @@ export class sessions extends HeyApiClient {
   }
 
   /**
+   * Mark sessions as seen in one profile. Choose up to 500 session IDs, one family, one workspace or all workspaces.
+   */
+  public markSessionsSeen<ThrowOnError extends boolean = true>(
+    options: Options<MarkSessionsSeenData, ThrowOnError>
+  ): RequestResult<MarkSessionsSeenResponses, MarkSessionsSeenErrors, ThrowOnError, "data"> {
+    return (options.client ?? this.client).post<
+      MarkSessionsSeenResponses,
+      MarkSessionsSeenErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/sessions/mark-seen",
+      ...options,
+      headers: {
+        "Content-Type": "application/json",
+        ...options.headers,
+      },
+    });
+  }
+
+  /**
+   * List message deliveries without message text
+   */
+  public listSessionMessages<ThrowOnError extends boolean = true>(
+    options?: Options<ListSessionMessagesData, ThrowOnError>
+  ): RequestResult<ListSessionMessagesResponses, ListSessionMessagesErrors, ThrowOnError, "data"> {
+    return (options?.client ?? this.client).get<
+      ListSessionMessagesResponses,
+      ListSessionMessagesErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/sessions/messages",
+      ...options,
+    });
+  }
+
+  /**
+   * Read session rows by ID
+   */
+  public listSessionRows<ThrowOnError extends boolean = true>(
+    options: Options<ListSessionRowsData, ThrowOnError>
+  ): RequestResult<ListSessionRowsResponses, ListSessionRowsErrors, ThrowOnError, "data"> {
+    return (options.client ?? this.client).get<
+      ListSessionRowsResponses,
+      ListSessionRowsErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/sessions/rows",
+      ...options,
+    });
+  }
+
+  /**
    * Search sessions by title and by the text of their messages
    */
   public searchSessions<ThrowOnError extends boolean = true>(
@@ -13798,6 +14550,29 @@ export class sessions extends HeyApiClient {
   }
 
   /**
+   * Read one complete tool call and its transcript revision for a Global session
+   */
+  public readGlobalSessionTranscriptTool<ThrowOnError extends boolean = true>(
+    options: Options<ReadGlobalSessionTranscriptToolData, ThrowOnError>
+  ): RequestResult<
+    ReadGlobalSessionTranscriptToolResponses,
+    ReadGlobalSessionTranscriptToolErrors,
+    ThrowOnError,
+    "data"
+  > {
+    return (options.client ?? this.client).get<
+      ReadGlobalSessionTranscriptToolResponses,
+      ReadGlobalSessionTranscriptToolErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/sessions/{session_id}/transcript/tools/{tool_call_id}",
+      ...options,
+    });
+  }
+
+  /**
    * Report whether composer dictation is configured
    */
   public getVoiceStatus<ThrowOnError extends boolean = true>(
@@ -14120,6 +14895,29 @@ export class sessions extends HeyApiClient {
     >({
       responseStyle: "data",
       url: "/api/workspaces/{workspace_id}/sessions",
+      ...options,
+    });
+  }
+
+  /**
+   * Read session rows by ID
+   */
+  public listWorkspaceSessionRows<ThrowOnError extends boolean = true>(
+    options: Options<ListWorkspaceSessionRowsData, ThrowOnError>
+  ): RequestResult<
+    ListWorkspaceSessionRowsResponses,
+    ListWorkspaceSessionRowsErrors,
+    ThrowOnError,
+    "data"
+  > {
+    return (options.client ?? this.client).get<
+      ListWorkspaceSessionRowsResponses,
+      ListWorkspaceSessionRowsErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/workspaces/{workspace_id}/sessions/rows",
       ...options,
     });
   }
@@ -14894,7 +15692,7 @@ export class sessions extends HeyApiClient {
   }
 
   /**
-   * Mark a session's Needs you as seen until its next occurrence; a session waiting on an answer, a sign-in, or a stop is refused
+   * Mark the current occurrence as seen. Set acknowledge_blockers to silence pending requests without answering them.
    */
   public markSessionSeen<ThrowOnError extends boolean = true>(
     options: Options<MarkSessionSeenData, ThrowOnError>
@@ -14908,6 +15706,10 @@ export class sessions extends HeyApiClient {
       responseStyle: "data",
       url: "/api/workspaces/{workspace_id}/sessions/{session_id}/mark-seen",
       ...options,
+      headers: {
+        "Content-Type": "application/json",
+        ...options.headers,
+      },
     });
   }
 
@@ -15982,6 +16784,29 @@ export class sessions extends HeyApiClient {
     >({
       responseStyle: "data",
       url: "/api/workspaces/{workspace_id}/sessions/{session_id}/transcript/search",
+      ...options,
+    });
+  }
+
+  /**
+   * Read one complete tool call and its transcript revision
+   */
+  public readSessionTranscriptTool<ThrowOnError extends boolean = true>(
+    options: Options<ReadSessionTranscriptToolData, ThrowOnError>
+  ): RequestResult<
+    ReadSessionTranscriptToolResponses,
+    ReadSessionTranscriptToolErrors,
+    ThrowOnError,
+    "data"
+  > {
+    return (options.client ?? this.client).get<
+      ReadSessionTranscriptToolResponses,
+      ReadSessionTranscriptToolErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/workspaces/{workspace_id}/sessions/{session_id}/transcript/tools/{tool_call_id}",
       ...options,
     });
   }
@@ -17170,6 +17995,24 @@ export class remote extends HeyApiClient {
   }
 
   /**
+   * Read the agent protocol and the current nonce
+   */
+  public getAgentReach<ThrowOnError extends boolean = true>(
+    options?: Options<GetAgentReachData, ThrowOnError>
+  ): RequestResult<GetAgentReachResponses, GetAgentReachErrors, ThrowOnError, "data"> {
+    return (options?.client ?? this.client).get<
+      GetAgentReachResponses,
+      GetAgentReachErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/remote/agent-reach",
+      ...options,
+    });
+  }
+
+  /**
    * List devices allowed on this computer
    */
   public listRemoteDevices<ThrowOnError extends boolean = true>(
@@ -17285,6 +18128,72 @@ export class remote extends HeyApiClient {
       headers: {
         "Content-Type": "application/json",
         ...options?.headers,
+      },
+    });
+  }
+
+  /**
+   * Acknowledge all revisions through the specified revision
+   */
+  public ackRemoteReply<ThrowOnError extends boolean = true>(
+    options: Options<AckRemoteReplyData, ThrowOnError>
+  ): RequestResult<AckRemoteReplyResponses, AckRemoteReplyErrors, ThrowOnError, "data"> {
+    return (options.client ?? this.client).post<
+      AckRemoteReplyResponses,
+      AckRemoteReplyErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/remote/replies/ack",
+      ...options,
+      headers: {
+        "Content-Type": "application/json",
+        ...options.headers,
+      },
+    });
+  }
+
+  /**
+   * Find a reply watch by request ID
+   */
+  public findRemoteReply<ThrowOnError extends boolean = true>(
+    options: Options<FindRemoteReplyData, ThrowOnError>
+  ): RequestResult<FindRemoteReplyResponses, FindRemoteReplyErrors, ThrowOnError, "data"> {
+    return (options.client ?? this.client).post<
+      FindRemoteReplyResponses,
+      FindRemoteReplyErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/remote/replies/find",
+      ...options,
+      headers: {
+        "Content-Type": "application/json",
+        ...options.headers,
+      },
+    });
+  }
+
+  /**
+   * Wait up to 25 seconds for reply revisions
+   */
+  public pollRemoteReplies<ThrowOnError extends boolean = true>(
+    options: Options<PollRemoteRepliesData, ThrowOnError>
+  ): RequestResult<PollRemoteRepliesResponses, PollRemoteRepliesErrors, ThrowOnError, "data"> {
+    return (options.client ?? this.client).post<
+      PollRemoteRepliesResponses,
+      PollRemoteRepliesErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/remote/replies/poll",
+      ...options,
+      headers: {
+        "Content-Type": "application/json",
+        ...options.headers,
       },
     });
   }
@@ -18612,6 +19521,11 @@ export class Compozy extends HeyApiClient {
     return (this._cases ??= new cases({ client: this.client }));
   }
 
+  private _diagnostics?: diagnostics;
+  get diagnostics(): diagnostics {
+    return (this._diagnostics ??= new diagnostics({ client: this.client }));
+  }
+
   private _cmdPalette?: cmdPalette;
   get cmdPalette(): cmdPalette {
     return (this._cmdPalette ??= new cmdPalette({ client: this.client }));
@@ -18622,9 +19536,9 @@ export class Compozy extends HeyApiClient {
     return (this._computers ??= new computers({ client: this.client }));
   }
 
-  private _diagnostics?: diagnostics;
-  get diagnostics(): diagnostics {
-    return (this._diagnostics ??= new diagnostics({ client: this.client }));
+  private _credentials?: credentials;
+  get credentials(): credentials {
+    return (this._credentials ??= new credentials({ client: this.client }));
   }
 
   private _extensions?: extensions;

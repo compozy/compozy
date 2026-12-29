@@ -1583,6 +1583,7 @@ func TestSideLifecycle(t *testing.T) {
 			t.Fatal(err)
 		}
 		side, _ := h.manager.Get(opened.ChildSessionID)
+		waitForDeriveConsumption(t, h, side.ID)
 		waitForCondition(t, "side turn running", side.IsPrompting)
 		if _, err := h.manager.Archive(
 			t.Context(),
@@ -1633,7 +1634,8 @@ func TestSideLifecycle(t *testing.T) {
 		}
 	})
 
-	// Invariant B-002: source stop admission precedes side cascades and side failures do not skip siblings.
+	// Invariant B-002: source stop admission precedes side cascades. A side failure neither skips
+	// its siblings nor fails the accepted source stop.
 	t.Run("Should accept the source stop before attempting every failing side", func(t *testing.T) {
 		t.Parallel()
 		var mu sync.Mutex
@@ -1660,8 +1662,8 @@ func TestSideLifecycle(t *testing.T) {
 		}
 		h.manager.hooks = fullHookSet(dispatcher)
 		err := h.manager.RequestStopWithCause(t.Context(), source.ID, CauseUserRequested, "")
-		if !errors.Is(err, sideFailure) {
-			t.Fatalf("cascade error=%v", err)
+		if err != nil {
+			t.Fatalf("a side failure failed the source stop: %v", err)
 		}
 		mu.Lock()
 		count := len(visited)
@@ -1761,6 +1763,7 @@ func TestSideLifecycle(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
+		waitForDeriveConsumption(t, h, result.ChildSessionID)
 		// UT-025
 		if err := h.manager.Stop(t.Context(), source.ID); err != nil {
 			t.Fatal(err)

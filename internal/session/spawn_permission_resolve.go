@@ -54,9 +54,6 @@ func (m *Manager) resolveSpawnPermissionPolicyWithCeiling(
 			if n.MCPServers != nil {
 				policy.MCPServers = n.MCPServers
 			}
-			if n.WorkspacePaths != nil {
-				policy.WorkspacePaths = n.WorkspacePaths
-			}
 		}
 	}
 	if len(opts.Toolsets) > 0 {
@@ -104,8 +101,21 @@ func bindSpawnPermissionIntent(
 	parent *Info, opts *SpawnOpts, ceiling, policy store.SessionPermissionPolicy,
 ) (store.SessionPermissionPolicy, error) {
 	lineage := store.NormalizeSessionLineage(parent.ID, parent.Lineage)
-	stored := store.DecodeIntent(lineage.PermissionPolicy, lineage.Kind, string(parent.Type))
+	stored := lineage.PermissionPolicy.WithIntent(lineage.Kind, string(parent.Type)).Thaw()
 	sameScope, mcpNamed, toolsNamed := spawnPermissionSelections(parent, opts)
+	requested := opts.PermissionPolicy
+	switch {
+	case opts.PermissionNarrowing != nil && opts.PermissionNarrowing.WorkspacePaths != nil:
+		policy.WorkspacePaths = opts.PermissionNarrowing.WorkspacePaths
+		policy.WorkspacePathsMode = store.PermissionList
+	case requested.WorkspacePathsMode == store.PermissionList ||
+		(len(requested.WorkspacePaths) > 0 && requested.ConfinedToPaths()):
+		policy.WorkspacePaths = requested.WorkspacePaths
+		policy.WorkspacePathsMode = store.PermissionList
+	default:
+		policy.WorkspacePathsMode = ceiling.WorkspacePathsMode
+		policy.WorkspacePaths = ceiling.WorkspacePaths
+	}
 	if toolsNamed {
 		if err := validatePermissionAtoms("tools", ceiling.Tools, policy.Tools); err != nil {
 			return store.SessionPermissionPolicy{}, err
@@ -128,13 +138,11 @@ func bindSpawnPermissionIntent(
 		policy.MCPServersMode = store.PermissionList
 	}
 	policy.ToolsMode = store.PermissionList
-	if stored.ToolsMode == store.PermissionInherit && sameScope && !toolsNamed {
-		policy.ToolsMode = store.PermissionInherit
-	}
 	if !toolsNamed {
-		policy.Tools = stored.Tools
-		if !sameScope {
-			policy.Tools = ceiling.Tools
+		policy.Tools = ceiling.Tools
+		if sameScope && stored.ToolsMode == store.PermissionInherit {
+			policy.ToolsMode = store.PermissionInherit
+			policy.Tools = inheritedNativeTools(ceiling.Tools)
 		}
 	}
 	if policy.MCPServersMode == store.PermissionInherit {
@@ -142,6 +150,17 @@ func bindSpawnPermissionIntent(
 	}
 	policy.MaterializedMCPServers = false
 	return store.NormalizeSessionPermissionPolicy(policy), nil
+}
+
+// Only native tools need a snapshot. The child resolves MCP and extension tools in its own scope.
+func inheritedNativeTools(tools []string) []string {
+	var native []string
+	for _, id := range tools {
+		if strings.HasPrefix(id, "compozy__") {
+			native = append(native, id)
+		}
+	}
+	return native
 }
 
 // expandSpawnToolsets returns the parent-granted members of the named toolsets.

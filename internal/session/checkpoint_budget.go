@@ -21,13 +21,19 @@ func (c *checkpointServices) baselineBudget(root string, now time.Time, configur
 	return configured
 }
 
-func (c *checkpointServices) recordCapture(root string, now time.Time, reason string) {
+func (c *checkpointServices) recordCapture(root string, now time.Time, reason string, queued bool) {
 	c.captureMu.Lock()
 	defer c.captureMu.Unlock()
+	c.health.record(now, reason)
 	switch reason {
 	case "":
 		delete(c.slowUntil, root)
 	case checkpointCaptureTimeout:
+		// A queued capture had less time to finish its snapshot. Only an
+		// uncontended timeout measures the checkout against its full budget.
+		if queued {
+			return
+		}
 		if c.slowUntil == nil {
 			c.slowUntil = make(map[string]time.Time)
 		}

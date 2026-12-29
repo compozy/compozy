@@ -8,7 +8,7 @@ export function attachmentAllowedReason(): string {
 }
 
 export const SESSION_ATTACHMENT_PART_NAME = "compozy-attachment";
-export const SESSION_ATTACHMENT_DATA_TYPE = `data-${SESSION_ATTACHMENT_PART_NAME}`;
+export const SESSION_ATTACHMENT_DATA_TYPE = `data-${SESSION_ATTACHMENT_PART_NAME}` as const;
 
 const PNG_SIGNATURE = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a] as const;
 const JPEG_SIGNATURE = [0xff, 0xd8, 0xff] as const;

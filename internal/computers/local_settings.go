@@ -5,12 +5,24 @@ import (
 	"net/http"
 
 	"github.com/compozy/compozy/internal/config"
+	"github.com/compozy/compozy/internal/remoteproto"
 )
 
 type LocalSettingsPatch struct {
 	RunAgents     *bool
 	LoadBalancing *bool
 	Weight        *int
+}
+
+func WithLocalDescriptor(read func() remoteproto.Descriptor) Option {
+	return func(r *Registry) { r.localHost = read }
+}
+
+func (r *Registry) LocalDescriptor() remoteproto.Descriptor {
+	if r.localHost == nil {
+		return remoteproto.Descriptor{}
+	}
+	return r.localHost()
 }
 
 func WithLocalSettings(

@@ -1,9 +1,11 @@
+import * as credentials from "@compozy/i18n/messages/mobile_credentials";
 import * as m from "@compozy/i18n/messages/mobile_settings";
 import { useLocale } from "@compozy/i18n/react";
 import Bell from "lucide-react-native/icons/bell";
 import CircleQuestionMark from "lucide-react-native/icons/circle-question-mark";
 import ClipboardCopy from "lucide-react-native/icons/clipboard-copy";
 import FileText from "lucide-react-native/icons/file-text";
+import KeyRound from "lucide-react-native/icons/key-round";
 import Lock from "lucide-react-native/icons/lock";
 import ShieldCheck from "lucide-react-native/icons/shield-check";
 import Smartphone from "lucide-react-native/icons/smartphone";
@@ -45,6 +47,7 @@ export interface SettingsViewProps {
   onAccount(): void;
   onDevices(): void;
   onNotifications(): void;
+  onPasswordApprovals(): void;
   /** Copies the last error and the version for support. */
   onCopyDiagnostics(): void;
 }
@@ -62,6 +65,7 @@ export function SettingsView({
   onAccount,
   onDevices,
   onNotifications,
+  onPasswordApprovals,
   onCopyDiagnostics,
 }: SettingsViewProps) {
   const locale = useLocale();
@@ -101,6 +105,11 @@ export function SettingsView({
             value={m.mobile_settings_not_available({}, { locale })}
           />
         )}
+        <SettingsRow
+          icon={KeyRound}
+          label={credentials.mobile_credentials_title({}, { locale })}
+          onPress={onPasswordApprovals}
+        />
         <SettingsRow
           icon={Smartphone}
           label={m.mobile_settings_devices({}, { locale })}

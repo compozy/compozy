@@ -5,6 +5,7 @@ import { memo, useMemo } from "react";
 import { ActivityIndicator, RefreshControl, ScrollView, View } from "react-native";
 import { Easing, LinearTransition } from "react-native-reanimated";
 
+import type { ComputerSnapshot } from "@/data/types";
 import { useStableHandler } from "@/lib/use-stable-handler";
 import { useThemeColor } from "@/theme/use-theme-color";
 
@@ -36,6 +37,7 @@ import { SessionsEmpty } from "./sessions-empty";
 
 export interface SessionsListProps {
   state: SessionsListState;
+  blockedComputer?: ComputerSnapshot;
   view?: SessionView;
   folds?: SessionFolds;
   filter?: SessionListFilter;
@@ -90,22 +92,24 @@ export function SessionsList(props: SessionsListProps) {
   const { state, filter = NO_FILTER, search = "", now, refreshing = false } = props;
   const { loadingMore = false, searching = false } = props;
   const { view = DEFAULT_VIEW, folds = DEFAULT_FOLDS } = props;
+  const { blockedComputer } = props;
   const { onRefresh, onEndReached, onFoldsChange } = props;
   const locale = useLocale();
   const background = useThemeColor("background");
   const spinner = useThemeColor("muted-foreground");
   const sections = useMemo(() => {
-    if (state.status !== "ready") return [];
+    if (state.status !== "ready" || blockedComputer) return [];
     const computers = filteredComputers(state.computers, filter);
     const match = sessionMatcher(filter, search, locale);
     return sessionLayout({ computers, match, view, now, locale });
-  }, [state, filter, search, view, now, locale]);
+  }, [state, filter, search, view, now, locale, blockedComputer]);
   const typed = search.trim() !== "";
   const items = useMemo(() => sessionListItems(sections, folds, typed), [sections, folds, typed]);
-  const groups = useMemo(
-    () => (state.status === "ready" ? filterGroups(state.computers, filter, locale) : []),
-    [state, filter, locale]
-  );
+  const groups = useMemo(() => {
+    if (state.status !== "ready" && !blockedComputer) return [];
+    const computers = state.status === "ready" ? state.computers : [];
+    return filterGroups(computers, filter, locale, blockedComputer);
+  }, [state, filter, locale, blockedComputer]);
   const openRow = useStableHandler((row: ListedSession) => props.onOpen?.(row));
   const showMenu = useStableHandler((row: ListedSession) => props.onMenu?.(row));
   const act = useStableHandler((action: SessionAction, row: ListedSession) =>
@@ -139,6 +143,7 @@ export function SessionsList(props: SessionsListProps) {
         {strip}
         <SessionsEmpty
           state={state}
+          blockedComputer={blockedComputer}
           filter={filter}
           search={search}
           searching={searching}

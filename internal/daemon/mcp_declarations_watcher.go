@@ -12,6 +12,7 @@ import (
 
 	compozyconfig "github.com/compozy/compozy/internal/config"
 	"github.com/compozy/compozy/internal/filesnap"
+	"github.com/compozy/compozy/internal/profiling"
 	"github.com/compozy/compozy/internal/tools"
 )
 
@@ -118,7 +119,7 @@ func runMCPDeclarationWatcher(
 	ticker := time.NewTicker(interval)
 	defer ticker.Stop()
 	delay := interval
-	refresh := func() {
+	refresh := func(ctx context.Context) {
 		if state.runtimeMCPInventory != nil {
 			state.runtimeMCPInventory.Poll(ctx)
 		}
@@ -140,13 +141,13 @@ func runMCPDeclarationWatcher(
 		}
 		ticker.Reset(delay)
 	}
-	refresh()
+	profiling.Do(ctx, refresh, "operation", "mcp.declarations")
 	for {
 		select {
 		case <-ctx.Done():
 			return
 		case <-ticker.C:
-			refresh()
+			profiling.Do(ctx, refresh, "operation", "mcp.declarations")
 		}
 	}
 }
@@ -175,7 +176,11 @@ func runAgentConfigWatcher(ctx context.Context, state *bootState, interval time.
 		case <-ticker.C:
 			// Policy reads overlay current authored definitions on published records. Full
 			// agent/skill publication may block independently without delaying this observer.
-			_, err := state.workspaceResolver.PollAgentConfig(ctx)
+			err := profiling.Operation(
+				ctx,
+				"agent.config",
+				func(ctx context.Context) error { _, err := state.workspaceResolver.PollAgentConfig(ctx); return err },
+			)
 			if err != nil && ctx.Err() == nil && state.logger != nil {
 				state.logger.DebugContext(ctx, "daemon: agent policy refresh deferred")
 			}

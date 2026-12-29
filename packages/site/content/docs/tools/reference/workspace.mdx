@@ -68,7 +68,7 @@ Read one resolved workspace detail projection with sessions, agents, skills, and
 
 **Workspace Folder Create**
 
-Create a named root folder at the top of the All-projects folder order. Folders hold workspaces only. Requires an operator or an unrestricted agent.
+Create a named root folder at the top of the All-projects folder order. Folders hold workspaces only. Needs access to all projects. Full access has it. Other levels ask.
 
 - Risk · `mutating`
 - Approval · required
@@ -79,7 +79,7 @@ Create a named root folder at the top of the All-projects folder order. Folders 
 
 **Workspace Folder Delete**
 
-Delete one root workspace folder. Its workspaces return to the root; no workspace or session is touched. Requires an operator or an unrestricted agent.
+Delete one root workspace folder. Its workspaces return to the root; no workspace or session is touched. Needs access to all projects. Full access has it. Other levels ask.
 
 - Risk · `mutating`
 - Approval · required
@@ -90,7 +90,7 @@ Delete one root workspace folder. Its workspaces return to the root; no workspac
 
 **Workspace Folder List**
 
-Read the caller profile&#39;s root workspace folders and manual workspace order shown in All projects. Placements list workspaces (or @user) by folder, then the root; unplaced workspaces follow in name order. Requires an operator or an unrestricted agent.
+Read the caller profile&#39;s root workspace folders and manual workspace order shown in All projects. Placements list workspaces (or @user) by folder, then the root; unplaced workspaces follow in name order. Needs access to all projects. Full access has it. Other levels ask.
 
 - Risk · `read`
 - Approval · automatic
@@ -101,7 +101,7 @@ Read the caller profile&#39;s root workspace folders and manual workspace order 
 
 **Workspace Folder Rename**
 
-Rename one root workspace folder. Requires an operator or an unrestricted agent.
+Rename one root workspace folder. Needs access to all projects. Full access has it. Other levels ask.
 
 - Risk · `mutating`
 - Approval · required
@@ -112,7 +112,7 @@ Rename one root workspace folder. Requires an operator or an unrestricted agent.
 
 **Workspace Folder Reorder**
 
-Set the complete workspace folder order; folder_ids must list every folder exactly once. Requires an operator or an unrestricted agent.
+Set the complete workspace folder order; folder_ids must list every folder exactly once. Needs access to all projects. Full access has it. Other levels ask.
 
 - Risk · `mutating`
 - Approval · required
@@ -145,7 +145,7 @@ List registered workspaces. A session-bound caller sees its own workspace plus e
 
 **Workspace Move**
 
-Move one workspace (ID, name, path, or @user; defaults to the caller&#39;s workspace) to the end of a root folder, or to the end of the root when folder_id is omitted. A workspace already there keeps its position. Requires an operator or an unrestricted agent.
+Move one workspace (ID, name, path, or @user; defaults to the caller&#39;s workspace) to the end of a root folder, or to the end of the root when folder_id is omitted. A workspace already there keeps its position. Needs access to all projects. Full access has it. Other levels ask.
 
 - Risk · `mutating`
 - Approval · required
@@ -156,7 +156,7 @@ Move one workspace (ID, name, path, or @user; defaults to the caller&#39;s works
 
 **Workspace Reorder**
 
-Pin a manual workspace order in one root folder, or in the root when folder_id is omitted. Listed workspaces move into that container in order; members not listed keep their order after them. Requires an operator or an unrestricted agent.
+Pin a manual workspace order in one root folder, or in the root when folder_id is omitted. Listed workspaces move into that container in order; members not listed keep their order after them. Needs access to all projects. Full access has it. Other levels ask.
 
 - Risk · `mutating`
 - Approval · required

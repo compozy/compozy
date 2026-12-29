@@ -6,6 +6,7 @@ import (
 	"encoding/json/v2"
 	"errors"
 	"fmt"
+	"log/slog"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -45,8 +46,11 @@ func TestResumeUsesPersistedEffectivePermissions(t *testing.T) {
 			t.Fatal(err)
 		}
 		meta := readMeta(t, created.MetaPath())
-		meta.Lineage.PermissionPolicy.ToolsMode = store.PermissionList
-		meta.Lineage.PermissionPolicy.MCPServersMode = store.PermissionList
+		changedPolicy := meta.Lineage.PermissionPolicy.Thaw()
+		changedPolicy.WorkspacePathsMode = ""
+		changedPolicy.ToolsMode = store.PermissionList
+		changedPolicy.MCPServersMode = store.PermissionList
+		meta.Lineage.PermissionPolicy = store.FreezePermissionPolicy(changedPolicy)
 		payload, err := json.Marshal(meta)
 		if err != nil {
 			t.Fatal(err)
@@ -58,8 +62,8 @@ func TestResumeUsesPersistedEffectivePermissions(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if bound.Lineage.PermissionPolicy.ToolsMode != store.PermissionInherit ||
-			bound.Lineage.PermissionPolicy.MCPServersMode != store.PermissionInherit {
+		if policy := bound.Lineage.PermissionPolicy.Thaw(); policy.ConfinedToPaths() ||
+			policy.ToolsMode != store.PermissionInherit || policy.MCPServersMode != store.PermissionInherit {
 			t.Fatalf("catalog intent not bound: %+v", bound.Lineage.PermissionPolicy)
 		}
 		unchanged, err := os.ReadFile(created.MetaPath())
@@ -70,8 +74,8 @@ func TestResumeUsesPersistedEffectivePermissions(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if resumed.Meta().Lineage.PermissionPolicy.ToolsMode != store.PermissionInherit ||
-			resumed.Meta().Lineage.PermissionPolicy.MCPServersMode != store.PermissionInherit {
+		if policy := resumed.Meta().Lineage.PermissionPolicy.Thaw(); policy.ConfinedToPaths() ||
+			policy.ToolsMode != store.PermissionInherit || policy.MCPServersMode != store.PermissionInherit {
 			t.Fatal("resume lost corrected authority")
 		}
 	})
@@ -245,6 +249,155 @@ func setHarnessPermissionMode(h *harness, mode compozyconfig.PermissionMode) {
 	}
 }
 
+// UT-003. Instance launches must preserve the independent session and instance folder limits.
+func TestInstanceFolderIntent(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name     string
+		depth    int
+		mode     store.PermissionIntent
+		confined bool
+	}{
+		{name: "Should ignore generated folders at depth zero"},
+		{name: "Should retain an old delegated list", depth: 1, confined: true},
+		{name: "Should keep explicit inheritance at depth one", depth: 1, mode: store.PermissionInherit},
+		{name: "Should keep an authored list at depth zero", mode: store.PermissionList, confined: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			dh := newDeriveHarness(t)
+			h := dh.harness
+			root := h.workspace
+			if !tc.confined {
+				root = t.TempDir()
+			}
+			raw := store.SessionPermissionPolicy{WorkspacePaths: []string{root}, WorkspacePathsMode: tc.mode}
+			reader := func(context.Context, string, string) (*InstanceCeiling, error) {
+				return &InstanceCeiling{Policy: store.DecodeInstanceCeilingIntent(raw, tc.depth), Main: true}, nil
+			}
+			assertMode := func(s *Session) {
+				t.Helper()
+				for _, policy := range []store.SessionPermissionPolicy{
+					s.Info().Lineage.PermissionPolicy.Thaw(), readMeta(t, s.MetaPath()).Lineage.PermissionPolicy.Thaw(),
+				} {
+					if policy.ConfinedToPaths() != tc.confined ||
+						!slices.Equal(policy.WorkspacePaths, raw.WorkspacePaths) {
+						t.Fatalf("unexpected session folders: %+v", policy)
+					}
+				}
+			}
+			h.manager.SetInstanceCeilingReader(reader)
+			first := createSession(t, h)
+			assertMode(first)
+			if err := h.manager.Stop(t.Context(), first.ID); err != nil {
+				t.Fatal(err)
+			}
+			dh.restartManager(t)
+			h.manager.SetInstanceCeilingReader(reader)
+			resumed, err := h.manager.Resume(t.Context(), first.ID)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := waitForSessionStartRun(t.Context(), h.manager.sessionStartRun(resumed.ID)); err != nil {
+				t.Fatal(err)
+			}
+			assertMode(resumed)
+			if err := h.manager.Stop(t.Context(), resumed.ID); err != nil {
+				t.Fatal(err)
+			}
+		})
+	}
+	t.Run("Should keep the spawned list under an inherited instance ceiling", func(t *testing.T) {
+		t.Parallel()
+		root := t.TempDir()
+		child := store.DecodeIntent(
+			store.SessionPermissionPolicy{WorkspacePaths: []string{root}},
+			store.LineageKindSpawn,
+			"spawned",
+		)
+		instance := store.DecodeInstanceCeilingIntent(
+			store.SessionPermissionPolicy{WorkspacePaths: []string{t.TempDir()}},
+			0,
+		)
+		for _, p := range []store.SessionPermissionPolicy{
+			agentinstance.IntersectPermissions(instance, child), agentinstance.IntersectPermissions(child, instance),
+		} {
+			if !p.ConfinedToPaths() || !slices.Equal(p.WorkspacePaths, child.WorkspacePaths) {
+				t.Fatalf("lost the child list: %+v", p)
+			}
+			if err := validateInstancePaths(p, root, nil); err != nil {
+				t.Fatal(err)
+			}
+			if err := validateInstancePaths(p, instance.WorkspacePaths[0], nil); !errors.Is(err, ErrValidation) {
+				t.Fatalf("launch outside the child list: %v", err)
+			}
+		}
+	})
+}
+
+// UT-011. Every main and triage launch uses the stored level of the instance creator.
+func TestInstanceCreatorLevel(t *testing.T) {
+	t.Parallel()
+	for _, kind := range []Type{SessionTypeUser, SessionTypeTriage} {
+		t.Run("Should limit "+string(kind)+" on launch and resume after restart", func(t *testing.T) {
+			t.Parallel()
+			dh := newDeriveHarness(t)
+			h := dh.harness
+			setHarnessAgentLevel(h, compozyconfig.PermissionModeApproveAll)
+			reader := func(context.Context, string, string) (*InstanceCeiling, error) {
+				return &InstanceCeiling{
+					Main:         true,
+					CreatorLevel: compozyconfig.PermissionModeDenyAll,
+					Policy:       store.SessionPermissionPolicy{WorkspacePathsMode: store.PermissionInherit},
+				}, nil
+			}
+			h.manager.SetInstanceCeilingReader(reader)
+			check := func(created *Session) {
+				t.Helper()
+				if err := waitForSessionStartRun(t.Context(), h.manager.sessionStartRun(created.ID)); err != nil {
+					t.Fatal(err)
+				}
+				h.driver.mu.Lock()
+				got := h.driver.startCalls[len(h.driver.startCalls)-1].Permissions
+				h.driver.mu.Unlock()
+				meta := readMeta(t, created.MetaPath())
+				if got != compozyconfig.PermissionModeDenyAll || created.Info().EffectivePermissions != "deny-all" ||
+					meta.EffectivePermissionsValue() != "deny-all" {
+					t.Fatalf("launch level=%s, session level=%s", got, created.Info().EffectivePermissions)
+				}
+				if err := h.manager.Stop(t.Context(), created.ID); err != nil {
+					t.Fatal(err)
+				}
+			}
+			start := func() *Session {
+				t.Helper()
+				created, err := h.manager.Create(
+					t.Context(),
+					&CreateOpts{AgentName: "coder", Workspace: h.workspaceID, Type: kind},
+				)
+				if err != nil {
+					t.Fatal(err)
+				}
+				return created
+			}
+			first := start()
+			check(first)
+			dh.restartManager(t)
+			h.manager.SetInstanceCeilingReader(reader)
+			resumed, err := h.manager.Resume(t.Context(), first.ID)
+			if err != nil {
+				t.Fatal(err)
+			}
+			check(resumed)
+			separate := start()
+			if separate.ID == first.ID {
+				t.Fatal("the separate launch reused the first session ID")
+			}
+			check(separate)
+		})
+	}
+}
+
 func TestInstancePermissionMode(t *testing.T) {
 	parentCeiling := func(parentID string, policy store.SessionPermissionPolicy) InstanceCeilingReader {
 		return func(_ context.Context, id, _ string) (*InstanceCeiling, error) {
@@ -318,13 +471,13 @@ func TestInstancePermissionMode(t *testing.T) {
 			if got := child.Info().EffectivePermissions; got != string(tc.want) {
 				t.Fatalf("child permissions = %s, want %s", got, tc.want)
 			}
-			if got := child.Info().Lineage.PermissionPolicy.WorkspacePaths; !reflect.DeepEqual(
+			if got := child.Info().Lineage.PermissionPolicy.Thaw().WorkspacePaths; !reflect.DeepEqual(
 				got,
 				policy.WorkspacePaths,
 			) {
 				t.Fatalf("child workspace ceiling = %v, want %v", got, policy.WorkspacePaths)
 			}
-			if got := child.Info().Lineage.PermissionPolicy.Tools; len(got) != 0 {
+			if got := child.Info().Lineage.PermissionPolicy.Thaw().Tools; len(got) != 0 {
 				t.Fatalf("child tool ceiling = %v, want the empty inherited ceiling", got)
 			}
 			h.driver.mu.Lock()
@@ -639,7 +792,7 @@ func TestTriageSessionPermissions(t *testing.T) {
 			if opts.ExecutionPolicyValue() != "triage" ||
 				opts.Permissions != compozyconfig.PermissionModeApproveReads ||
 				len(opts.MCPServers) != 0 ||
-				opts.ActivateMCPServers != nil {
+				opts.MCPStartup != nil {
 				t.Fatalf(
 					"unsafe start opts: policy=%s permissions=%s mcp=%v",
 					opts.ExecutionPolicyValue(),
@@ -868,10 +1021,11 @@ func TestTriagePromptApprovedAction(t *testing.T) {
 }
 
 func TestTriageDispatcher(t *testing.T) {
+	// The dispatcher preserves the triage result while the sweep completes cleanup.
 	for _, tc := range []struct{ primaryFailure, stopFailure bool }{
 		{}, {primaryFailure: true}, {stopFailure: true},
 	} {
-		name := "Should preserve a proposal and recover failed cleanup after restart"
+		name := "Should preserve a proposal and archive after transient cleanup failures"
 		if tc.primaryFailure {
 			name = "Should preserve the primary failure when cleanup also fails"
 		}
@@ -880,17 +1034,23 @@ func TestTriageDispatcher(t *testing.T) {
 		}
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
-			cleanupFailure := errors.New("archive unavailable")
+			cleanupFailure := context.DeadlineExceeded
+			if tc.stopFailure || tc.primaryFailure {
+				cleanupFailure = errors.New("archive unavailable")
+			}
 			if tc.primaryFailure {
 				cleanupFailure = errors.Join(cleanupFailure, context.DeadlineExceeded)
 			}
 			fault := &triageArchiveFault{failure: cleanupFailure}
 			fault.fail.Store(!tc.stopFailure)
+			logs := &mentionLogSink{}
 			dh := newDeriveHarness(t, func(db *globaldb.GlobalDB) Option {
 				fault.GlobalDB = db
 				return WithSessionCatalog(fault)
 			}, func(*globaldb.GlobalDB) Option {
 				return WithSessionStopConfig(compozyconfig.SessionStopConfig{CooperativeGrace: 5 * time.Millisecond})
+			}, func(*globaldb.GlobalDB) Option {
+				return WithLogger(slog.New(slog.NewJSONHandler(logs, nil)))
 			})
 			h := dh.harness
 			if tc.stopFailure {
@@ -947,6 +1107,14 @@ func TestTriageDispatcher(t *testing.T) {
 			if err != nil || info.ArchivedAt != nil {
 				t.Fatalf("pending cleanup=%+v error=%v", info, err)
 			}
+			message, level := "triage sweep will retry session cleanup", "WARN"
+			if tc.primaryFailure || tc.stopFailure {
+				message, level = "triage session cleanup failed", "ERROR"
+			}
+			if entry := logs.record(t, message); entry["level"] != level ||
+				!strings.Contains(fmt.Sprint(entry["error"]), cleanupFailure.Error()) {
+				t.Fatalf("cleanup log = %v, want %s with %v", entry, level, cleanupFailure)
+			}
 			if tc.stopFailure {
 				if info.State != StateStopping {
 					t.Fatalf("unverified state=%s", info.State)
@@ -954,7 +1122,13 @@ func TestTriageDispatcher(t *testing.T) {
 				h.driver.mu.Lock()
 				h.driver.stopHook, h.driver.killHook, h.driver.verifyExitHook = nil, nil, nil
 				h.driver.mu.Unlock()
-				if err := h.manager.SweepTriageSessions(t.Context(), info.CreatedAt.Add(-time.Hour)); err != nil {
+				if err := h.manager.SweepTriageSessions(
+					t.Context(),
+					info.CreatedAt.Add(-time.Hour),
+				); !errors.Is(
+					err,
+					cleanupFailure,
+				) {
 					t.Fatal(err)
 				}
 				stopped, err := h.manager.AwaitStopped(t.Context(), hidden)
@@ -970,7 +1144,21 @@ func TestTriageDispatcher(t *testing.T) {
 				t.Fatal("triage provider was not stopped")
 			}
 
-			dh.restartManager(t)
+			if tc.primaryFailure || tc.stopFailure {
+				dh.restartManager(t)
+			} else {
+				fault.fail.Store(true)
+				if err := h.manager.SweepTriageSessions(t.Context(), info.CreatedAt.Add(-time.Hour)); err != nil {
+					t.Fatalf("sweep after a transient archive timeout: %v", err)
+				}
+				if fault.fail.Load() {
+					t.Fatal("the sweep did not attempt to archive the triage session")
+				}
+				const warning = `"level":"WARN","msg":"triage sweep will retry session cleanup"`
+				if got := strings.Count(logs.String(), warning); got != 2 {
+					t.Fatalf("cleanup warnings = %d, want one for dispatch and one for the sweep", got)
+				}
+			}
 			if err := dh.manager.SweepTriageSessions(t.Context(), info.CreatedAt.Add(-time.Hour)); err != nil {
 				t.Fatal(err)
 			}
@@ -986,6 +1174,94 @@ func TestTriageDispatcher(t *testing.T) {
 			}
 		})
 	}
+	t.Run("Should retry cleanup after stop admission times out", func(t *testing.T) {
+		t.Parallel()
+		ctx := testutil.Context(t)
+		fault := &triageArchiveFault{}
+		h := newDeriveHarness(t, func(db *globaldb.GlobalDB) Option {
+			fault.GlobalDB = db
+			return WithSessionCatalog(fault)
+		}).harness
+		dispatcher := &TriageDispatcher{
+			Manager: h.manager, Reports: triageTestReports{}, MaxProposals: 2, StopTimeout: time.Second,
+		}
+		bindingErr := errors.New("occurrence binding failed")
+		var id string
+		_, err := dispatcher.Dispatch(ctx, &heartbeat.CheckTarget{Instance: agentinstance.Instance{
+			ID: "cleanup-instance", AgentName: "coder", WorkspaceID: h.workspaceID,
+		}}, heartbeat.CheckDigest{}, func(sessionID string) error {
+			id = sessionID
+			fault.failMoveRead.Store(true)
+			return bindingErr
+		})
+		if !errors.Is(err, bindingErr) || fault.failMoveRead.Load() {
+			t.Fatalf("dispatch = %v, want the binding failure and the injected admission timeout", err)
+		}
+		info, err := h.manager.Status(ctx, id)
+		if err != nil || info.State != StateActive {
+			t.Fatalf("triage after failed stop admission = %+v, %v, want active", info, err)
+		}
+		cutoff := info.CreatedAt.Add(-time.Hour)
+		if err := h.manager.SweepTriageSessions(ctx, cutoff); err != nil {
+			t.Fatal(err)
+		}
+		if outcome, err := h.manager.AwaitStopped(ctx, id); err != nil || !outcome.Verified ||
+			outcome.FinalState != StateStopped {
+			t.Fatalf("triage stop retry = %+v, %v, want verified stopped", outcome, err)
+		}
+		if err := h.manager.SweepTriageSessions(ctx, cutoff); err != nil {
+			t.Fatal(err)
+		}
+		if info, err := h.manager.Status(ctx, id); err != nil || info.ArchivedAt == nil {
+			t.Fatalf("triage after cleanup retry = %+v, %v, want archived", info, err)
+		}
+	})
+	t.Run("Should skip archive until the stop settles in the catalog", func(t *testing.T) {
+		t.Parallel()
+		ctx := testutil.Context(t)
+		entered, unblock := make(chan struct{}), make(chan struct{})
+		release := sync.OnceFunc(func() { close(unblock) })
+		fault := &triageArchiveFault{beforeStoppedUpdate: sync.OnceFunc(func() {
+			close(entered)
+			<-unblock
+		})}
+		h := newDeriveHarness(t, func(db *globaldb.GlobalDB) Option {
+			fault.GlobalDB = db
+			return WithSessionCatalog(fault)
+		}).harness
+		defer release()
+		target, err := h.manager.Create(ctx, new(CreateOpts{
+			AgentName: "coder", Workspace: h.workspaceID, Type: SessionTypeTriage,
+		}))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := h.manager.RequestStop(ctx, target.ID, CauseUserRequested); err != nil {
+			t.Fatal(err)
+		}
+		select {
+		case <-entered:
+		case <-ctx.Done():
+			t.Fatal(ctx.Err())
+		}
+		cutoff := target.Info().CreatedAt.Add(-time.Hour)
+		if err := h.manager.SweepTriageSessions(ctx, cutoff); err != nil {
+			t.Fatal(err)
+		}
+		if got := fault.archiveAttempts.Load(); got != 0 {
+			t.Fatalf("archive attempts while stop settles = %d, want 0", got)
+		}
+		release()
+		if _, err := h.manager.AwaitStopped(ctx, target.ID); err != nil {
+			t.Fatal(err)
+		}
+		if err := h.manager.SweepTriageSessions(ctx, cutoff); err != nil {
+			t.Fatal(err)
+		}
+		if info, err := h.manager.Status(ctx, target.ID); err != nil || info.ArchivedAt == nil {
+			t.Fatalf("triage after settlement = %+v, %v, want archived", info, err)
+		}
+	})
 
 	t.Run("Should discard failed triage starts without durable artifacts", func(t *testing.T) {
 		t.Parallel()
@@ -2227,7 +2503,7 @@ func TestDueInstanceTriagePolicy(t *testing.T) {
 		if opts.ExecutionPolicyValue() != "triage" ||
 			opts.Permissions != compozyconfig.PermissionModeApproveReads ||
 			len(opts.MCPServers) != 0 ||
-			opts.ActivateMCPServers != nil {
+			opts.MCPStartup != nil {
 			t.Fatalf("unsafe options: policy=%s permissions=%s", opts.ExecutionPolicyValue(), opts.Permissions)
 		}
 		var reports []agentinstance.Report
@@ -2389,8 +2665,11 @@ func TestDraftInstructionsPolicy(t *testing.T) {
 
 type triageArchiveFault struct {
 	*globaldb.GlobalDB
-	failure error
-	fail    atomic.Bool
+	failure             error
+	fail                atomic.Bool
+	failMoveRead        atomic.Bool
+	archiveAttempts     atomic.Int32
+	beforeStoppedUpdate func()
 }
 
 var _ store.SessionArchiveStore = (*triageArchiveFault)(nil)
@@ -2400,10 +2679,27 @@ func (f *triageArchiveFault) SetSessionArchived(
 	workspaceID, sessionID string,
 	archived bool,
 ) (store.SessionInfo, error) {
+	if archived {
+		f.archiveAttempts.Add(1)
+	}
 	if archived && f.fail.CompareAndSwap(true, false) {
 		return store.SessionInfo{}, f.failure
 	}
 	return f.GlobalDB.SetSessionArchived(ctx, workspaceID, sessionID, archived)
+}
+
+func (f *triageArchiveFault) UpdateSessionState(ctx context.Context, update store.SessionStateUpdate) error {
+	if f.beforeStoppedUpdate != nil && update.State == string(StateStopped) {
+		f.beforeStoppedUpdate()
+	}
+	return f.GlobalDB.UpdateSessionState(ctx, update)
+}
+
+func (f *triageArchiveFault) LatestSessionMove(ctx context.Context, id string) (store.SessionMove, bool, error) {
+	if f.failMoveRead.CompareAndSwap(true, false) {
+		return store.SessionMove{}, false, context.DeadlineExceeded
+	}
+	return f.GlobalDB.LatestSessionMove(ctx, id)
 }
 
 func TestSessionApprovalAuthority(t *testing.T) {

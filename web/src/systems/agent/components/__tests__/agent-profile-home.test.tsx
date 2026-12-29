@@ -413,6 +413,20 @@ describe("AgentProfileHome", () => {
     expect(screen.queryByRole("button", { name: "Resume" })).not.toBeInTheDocument();
   });
 
+  it.each([
+    ["agent", "Another agent paused it"],
+    ["daily_budget", "Daily budget needs review"],
+  ] as const)("Should not blame failed heartbeats for a %s pause", (reason, title) => {
+    const stopped = agentPlaceFromInstance(
+      agentInstanceFixture({ state: "paused", pause_reason: reason }),
+      new Map()
+    );
+    render(<AgentProfileHome page={pageFixture({ places: [stopped], state: "paused" })} />);
+    const banner = screen.getByTestId("agent-profile-stopped");
+    expect(banner).toHaveTextContent(title);
+    expect(banner).not.toHaveTextContent("Heartbeats kept failing");
+  });
+
   it("Should pick the model in the Model row and apply it with no panel or Save", async () => {
     const onChange = vi.fn();
     renderHome(pageFixture({ model: modelFixture({ onChange }) }));

@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"github.com/compozy/compozy/internal/session"
+	"github.com/compozy/compozy/internal/store"
 	"github.com/compozy/compozy/internal/workspaceaccess"
 )
 
@@ -38,7 +39,7 @@ func (s *workspaceAccessModeSource) SessionFacts(
 	if sessionID == "" {
 		return workspaceaccess.SessionFacts{}, errors.New("daemon: workspace access session id is required")
 	}
-	info, err := s.sessions.Status(ctx, sessionID)
+	info, err := storedSessionStatus(ctx, s.sessions, sessionID)
 	if err != nil {
 		return workspaceaccess.SessionFacts{}, fmt.Errorf(
 			"daemon: read workspace access session %q: %w",
@@ -62,7 +63,13 @@ func (s *workspaceAccessModeSource) SessionFacts(
 			sessionID,
 		)
 	}
+	var policy store.SessionPermissionPolicy
+	if info.Lineage != nil {
+		policy = info.Lineage.PermissionPolicy.Thaw()
+	}
 	return workspaceaccess.SessionFacts{
+		Confined:        policy.WorkspacePathsMode == store.PermissionList,
+		WorkspacePaths:  policy.WorkspacePaths,
 		Mode:            mode,
 		WorkspaceAccess: info.EffectiveWorkspaceAccess,
 		ProfileID:       info.ProfileID,

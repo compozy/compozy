@@ -235,3 +235,12 @@ shelf context case in `session-hierarchy.test.ts` and the
 `profile-bound subagents` adapter cases. Live walk pending; verdict unchanged.
 
 With touch input, check that Stop is visible for a running child and absent for a settled child. Open a detail with long text in a narrow window and read status, elapsed time, tools and tokens. Inspect a bulk deletion with long names and scroll the selection by keyboard before canceling.
+
+## Acknowledge a delegated session
+
+1. Delegate a session that asks for input. Open the sidebar row menu with its visible button.
+2. Select **Mark as seen**. Confirm that the child still waits for an answer.
+3. Repeat with new requests from the inspector roster, composer roster, detail, card, drawer and side header.
+4. Confirm the parent count and the open roster update together. Answer the request in the child.
+5. Repeat with a failure. Confirm the transcript keeps the failure after the alert clears.
+6. Open a provider-native card. Confirm the menu offers no **Mark as seen** action.

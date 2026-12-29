@@ -14,7 +14,16 @@ last_report: docs/qa/reports/2026-12-24-case-tracking.md
 Use synthetic source items and isolated sessions. Accept a proposal, send work to an existing
 session, reply to wake the caller, and delegate from that reply turn. Confirm all three reads
 retain the recorded turn membership. After the picked turn ends, start unrelated work in the
-main session and confirm the earlier case does not change.
+main session. Request a password during that work, at least one second after the picked turn ends.
+After the summary refresh, check that the earlier case stays settled and keeps its update time.
+Confirm that the `needs_operator` filter excludes it.
+
+Request a password in a picked turn. After the summary refresh, find the case with `compozy case list --state needs_operator`.
+End the turn before the decision. Check that only the current attempt waits and keeps its result and end time.
+Deny the request without sending a message. After the next refresh, check that the case leaves the filtered list.
+Repeat with a session stop instead of a denial.
+Kill the daemon during a picked turn and restart it. Request a password in a later unrelated turn, and check that the earlier case does not wait.
+Repeat with a second message in the same case before the decision. After that turn ends, only the latest attempt shows the wait.
 
 Create concurrent attempts, an explicit retry, a refusal without a child session, and a stalled
 session resumed by an outside sender. Confirm separate, retry and resumed relations, one
@@ -43,3 +52,11 @@ conflicting key: `compozy doctor` names the agent and the source.
 2026-12-24 isolated-lab walk (synthetic provider): the attempt pages of a step with 150 attempts, the event filter,
 and a deleted session. The injected failures, stalls and repairs ran in the integration suite only. See
 `docs/qa/reports/2026-12-24-case-tracking.md`.
+
+## Recover the ledger during concurrent writes
+
+1. Seed an isolated database with closed repair gaps and a recoverable backlog.
+2. Run case maintenance while a session saves a monitor. Verify that the monitor saves before its deadline.
+3. Interrupt maintenance between row commits. Reopen the database and run maintenance again.
+4. Verify that completed rows stay complete, a failing row leaves its gap, and later rows still recover.
+5. Run maintenance with all gaps closed. Verify that gap discovery does not acquire the writer.

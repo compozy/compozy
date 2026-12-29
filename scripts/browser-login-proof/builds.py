@@ -2,11 +2,12 @@
 
 import json
 import secrets
+from pathlib import Path
 
 from lab import BUILDS, CHROME_APP, CHROME_DIR, ROOT, KitError, claim, require_owned, run, say
 
 REPOSITORY = "compozy/compozy"
-TEAM = "B652LX5VLB"
+DAEMON_REQUIREMENT = Path(__file__).resolve().parents[2] / "internal/macsec/daemon.requirement"
 
 
 def source_of_builds(options):
@@ -29,6 +30,9 @@ def prepare(options):
         raise KitError("an earlier proof exists. Run cleanup first")
     if not CHROME_APP.is_dir():
         raise KitError("Google Chrome is not in /Applications")
+    requirement = DAEMON_REQUIREMENT.read_text(encoding="utf-8").strip()
+    if not requirement:
+        raise KitError("The daemon signature requirement is empty.")
     source = source_of_builds(options)
     mark = secrets.token_hex(16)
     for folder in (ROOT, CHROME_DIR):
@@ -48,10 +52,7 @@ def prepare(options):
         app = next(target.glob("*.app"))
         run("/usr/bin/codesign", "--verify", "--deep", "--strict", app)
         run("/usr/sbin/spctl", "--assess", "--type", "execute", app)
-        identity = run("/usr/bin/codesign", "-d", "-r-", "--verbose=2", app / "Contents/Resources/runtime/compozy")
-        text = identity.stdout + identity.stderr
-        if f"TeamIdentifier={TEAM}" not in text or "Identifier=compozy\n" not in text:
-            raise KitError(f"the daemon of build {build} does not have the CompozyOS signature")
+        run("/usr/bin/codesign", "--verify", "--strict", f"-R={requirement}", app / "Contents/Resources/runtime/compozy")
         (target / "version").write_text(versions[build])
         say(f"Build {build}: {versions[build]}, signature and notarization are valid.")
     (BUILDS / "source").write_text(source)

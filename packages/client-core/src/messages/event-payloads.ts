@@ -4,9 +4,13 @@
  */
 import type { components } from "@compozy/client";
 
+import type { ToolCardDetails, ToolEntryRevision } from "./tool-details";
+
 export type ToolArtifactRef = components["schemas"]["ArtifactRef"];
 
 export interface ToolMetadata {
+  details?: ToolCardDetails;
+  toolRevision?: ToolEntryRevision;
   canonicalToolId?: string;
   toolCategory?: string;
   toolKind?: string;
@@ -112,6 +116,8 @@ export interface AgentEventPayload extends ToolMetadata {
   decision?: string;
   /** Who settled a permission ask: `operator`, `timeout`, `policy`, `rule`, `repeat_denied`, … */
   resolved_by?: string;
+  /** The agent that settled the ask. Absent for a person and in an old record. */
+  resolver?: components["schemas"]["InteractionResolver"];
   error?: string;
   failure?: components["schemas"]["SessionFailurePayload"];
   provider_error?: components["schemas"]["ProviderErrorDiagnostic"] | null;

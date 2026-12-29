@@ -22,12 +22,14 @@ import (
 	"github.com/compozy/compozy/internal/store"
 	"github.com/compozy/compozy/internal/store/sessiondb"
 	toolspkg "github.com/compozy/compozy/internal/tools"
+	"github.com/compozy/compozy/internal/transcript/historycache"
 	workspacepkg "github.com/compozy/compozy/internal/workspace"
 	"github.com/compozy/compozy/internal/workspaceaccess"
 )
 
 // CreateOpts defines the inputs required to create a new session.
 type CreateOpts struct {
+	Creator Creator `json:"-"`
 	// InstanceID is supplied only by the daemon's instance service.
 	InstanceID       string
 	Origin           workspaceaccess.Origin
@@ -119,12 +121,13 @@ type HostedMCPLauncher interface {
 	WaitForBind(ctx context.Context, sessionID string) error
 	BindRun(ctx context.Context, sessionID, runID string, generation int64) error
 	ReleaseRun(sessionID, runID string, generation int64)
-	CancelLaunch(sessionID string)
-	ReleaseSession(sessionID string)
+	CancelLaunch(ctx context.Context, sessionID string)
+	ReleaseSession(ctx context.Context, sessionID string)
 }
 
 // HostedMCPLaunchRequest describes the session identity for a hosted MCP entry.
 type HostedMCPLaunchRequest struct {
+	Codex       bool
 	EagerTools  bool
 	Automation  bool
 	SessionID   string
@@ -199,6 +202,8 @@ type Manager struct {
 	laterOpMu                     sync.Mutex
 	laterProcesses                LaterProcessReleaser
 	subagents                     SubagentService
+	reapBoundChild                func(context.Context, *Info, *Info) error
+	cancelStopWaits               func(context.Context, string) error
 	metadataWarnings              loggerpkg.FailureWarnings
 	heldRecoveries                recoveryFailureRecord
 	missingAncestorWarned         sync.Map
@@ -217,9 +222,10 @@ type Manager struct {
 	sessions                      map[string]*Session
 	pending                       map[string]sessionReservation
 	finalizing                    map[string]*sessionFinalization
+	settlingStoppedChildren       map[string]*stoppedChildSettlement
 	stopRuns                      map[string]*sessionStopRun
 	turnStopRuns                  map[string]*turnStopRun
-	conversationFinalizing        map[string]chan struct{}
+	conversationFinalizing        map[string]*conversationFinalization
 	conversationOperationMu       sync.Mutex
 	conversationOperationLocks    map[string]*conversationOperationLock
 	moveAdmissionMu               sync.Mutex
@@ -329,16 +335,20 @@ type Manager struct {
 	mcpResolver                  MCPResolver
 	mcpConsentFilter             MCPConsentFilter
 	hostedMCP                    HostedMCPLauncher
+	hostedHTTPRefusals           hostedHTTPRefusals
 	hostedMCPToolListThreshold   int
 	runtimeMCPInventory          RuntimeMCPInventory
 	mcpReader                    MCPReader
 	soulStore                    SoulSnapshotStore
 	soulRunChecker               SoulRunActivityChecker
 	sessionHealthStore           HealthStore
+	catalogWorker                catalogWorker
+	catalogReads                 CatalogReads
 	sessionCatalog               store.SessionCatalog
 	eventLedger                  store.EventSummaryStore
 	attentionStore               store.SessionAttentionStore
 	creationStore                store.SessionCreationStore
+	historyCache                 historycache.Cache
 	transcriptEpochStore         store.SessionTranscriptEpochStore
 	homePaths                    compozyconfig.HomePaths
 	workspace                    WorkspaceResolver

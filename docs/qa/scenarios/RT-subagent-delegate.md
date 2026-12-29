@@ -4,7 +4,7 @@ area: RT
 title: Delegate to a subagent, get woken, and read the result
 persona: Ada
 journey: J-15-operate-session-via-cli-api
-expected: From an active turn, compozy__subagent_capabilities reports the caller's inherited runtime, depth, live count, and per-agent/provider can_delegate with the exact constraint strings; compozy__subagent_delegate in async mode returns status running with subagent_id and child_session_id within 3 s on a warm provider, the child's first prompt is exactly the task (role prefix when role is not general, no parent history, no attachments), the parent turn completes independently, and when the child settles the parent receives exactly one pointer wake per batch (steered into a running turn only when the agent declares steer_ext or concurrent_prompt and no user steer is queued, otherwise queued ahead of user prompts) whose text matches the fixed wake lines; compozy__subagent_status returns the result capped at [subagents].result_max_chars and moves delivery to acknowledged; wait mode returns the result or wait_timed_out without canceling the child; cancel, cancel after completion (which retires the idle child session and makes it non-resumable), stop cascade, interrupt disposal, narrowing-only permissions, idempotency, and every documented error code behave as in the spec; CLI compozy session subagents list/show/cancel and the HTTP/UDS routes return the documented shapes and exit codes.
+expected: From an active turn, compozy__subagent_capabilities reports the caller's inherited runtime, depth, live count, and per-agent/provider can_delegate with the exact constraint strings; compozy__subagent_delegate in async mode returns status running with subagent_id and child_session_id within 3 s on a warm provider with available capacity, or status queued with subagent_id while admission waits, the child's first prompt is exactly the task (role prefix when role is not general, no parent history, no attachments), the parent turn completes independently, and when the child settles the parent receives exactly one pointer wake per batch (steered into a running turn only when the agent declares steer_ext or concurrent_prompt and no user steer is queued, otherwise queued ahead of user prompts) whose text matches the fixed wake lines; compozy__subagent_status returns the result capped at [subagents].result_max_chars and moves delivery to acknowledged; wait mode returns the result or wait_timed_out without canceling the child; cancel, cancel after completion (which retires the idle child session and makes it non-resumable), stop cascade, interrupt disposal, narrowing-only permissions, idempotency, and every documented error code behave as in the spec; CLI compozy session subagents list/show/cancel and the HTTP/UDS routes return the documented shapes and exit codes.
 entry_points: native tools compozy__subagent_capabilities, compozy__subagent_delegate, compozy__subagent_status, compozy__subagent_cancel (toolset sessions); compozy session subagents <session-id> [--json]; compozy session subagents show|cancel|delete <subagent-id>; compozy session list --subagents include|exclude|only; GET /api/workspaces/{workspace_id}/sessions/{session_id}/subagents and GET|POST|DELETE /api/workspaces/{workspace_id}/subagents/{subagent_id}[/cancel] over HTTP and UDS; [subagents] result_max_chars; hooks spawn.pre_create (spawn_role subagent) and subagent.settled
 qa_status: untested
 bug_ids: BUG-20261009-subagent-routes-unavailable; BUG-20261009-subagent-idempotency-default; BUG-20261009-subagent-status-empty-input; BUG-20261009-subagent-show-needs-workspace; BUG-20261009-subagent-runtime-speed-empty; BUG-20261009-subagent-capabilities-oversized; BUG-20261009-subagent-settled-hook-canceled; BUG-20261009-subagent-deny-message-prefixed
@@ -15,6 +15,34 @@ evidence: .compozy/tasks/subagents/orchestration/screens/pr/
 last_report: docs/qa/reports/2026-10-09-subagents-r2.md
 overlaps: RT-session-spawn-wake; RT-subagent-restart; ET-web-subagent-card; ET-web-native-subagent
 ---
+
+## Admission before launch
+
+Follow [the host load scenario](MS-daemon-host-load-governance.md#delegated-starts).
+While a request waits, disconnect its original client. Verify that the child still receives its task once when capacity returns.
+Deny a queued start in `spawn.pre_create`. Verify one failed reservation and one wake.
+Repeat with a short wait timeout while another session occupies the last slot. Verify `wait_timed_out` and one later wake.
+Set the limit to one. In wait mode, verify that the sole parent receives `queued` immediately.
+End its turn and verify one child start and one wake.
+
+Let a delegated child queue its own child and end its turn. Verify `waiting_for_children`.
+Cancel the queued child. Verify that its parent settles and the original caller receives one wake.
+Repeat with a denial in `spawn.pre_create`. Confirm that the parent can process the failure and settle.
+
+Delete a queued delegation while the daemon creates its isolated worktree.
+Verify that the daemon cancels provisioning and removes the clean checkout before deleting the reservation.
+Repeat with a rollback failure. Verify that the reservation keeps its pending cleanup marker for recovery.
+
+## Release after a completed delegation
+
+1. Set `session.supervision.idle_release_after` to `1h`.
+2. Delegate a short task to an agent that supports `session/load`.
+3. Read the stored result while the parent continues its turn.
+4. Confirm that the child stays active and its runtime becomes `unbound` before the idle timeout.
+5. Send another prompt to the child.
+6. Verify one `session/load`, the original result, and no duplicate wake.
+7. Repeat with an active ACP terminal. Confirm that the provider keeps the terminal alive.
+8. Set `idle_release_after` to `0s`. Repeat the short task. Confirm that the child keeps its runtime.
 
 ## Queued notification and later work
 
@@ -63,6 +91,12 @@ that explicitly selects an unrestricted mode with narrower permissions is refuse
    `canceled`, delivery `disposed`, no wake. Stopping the parent session stops a child and grandchild
    in the same operation (no reaper tick), rows `canceled`, no wake. Interrupting a parent turn keeps
    that turn's children running; their results are readable but never wake the parent.
+   Let a bound child finish its task and keep its runtime idle. Stop the parent with `wait: false`.
+   Expect immediate acceptance. The idle child stops and keeps its completed result.
+   Settle a second child during the parent's cooperative grace. Resume the parent and verify no late wake.
+   Interrupt a turn with a live delegation, a spawned worker and a created child.
+   Expect one composer banner with three children. Select **Stop all** and verify the parent stays active.
+   Repeat with a shared child that links during cancellation. Its process must exit even after the caller disconnects.
    `compozy session subagents delete <sub-id>` (or `DELETE
    /api/workspaces/{workspace_id}/subagents/{subagent_id}`) removes the child session's transcript and
    history and then the roster row, prints `Deleted subagent …`, answers 204, and the parent stream
@@ -262,6 +296,7 @@ Retry through the same roster route. Confirm the child history and roster row di
 2. Rename through the child session route. Confirm the roster title changes.
 3. Check that blank titles and titles longer than 64 characters fail. Confirm both titles stay the same.
 4. Mark a child as seen through its session route. Confirm its roster no longer reports `attention_dismissible`.
+   For a stopped child with a failure, confirm the roster reports `failure_seen` and the parent row drops the failure mark.
 5. Run CLI cancel, delete, archive, and unarchive with a missing ID between valid IDs. Use `-o json`.
 6. Confirm three receipts in argument order, exit status 1, and success for both valid IDs.
 7. Run native rename, archive, unarchive, and delete against your own delegated subagent.
@@ -274,6 +309,16 @@ Retry through the same roster route. Confirm the child history and roster row di
 
 See [Independent subagent archive](RT-session-archive-catalog.md#independent-subagent-archive)
 for archive eligibility, filters, and pending delivery. The manual walk is pending.
+
+## Seen delegation failures (#2610)
+
+1. Fail a delegated prompt. Keep the child session idle and confirm the parent has one failed delegation.
+2. Mark the failure as seen in the roster. Confirm the parent loses the alert and the roster reports `failure_seen: true`.
+3. Confirm the transcript, roster status, result, error, and failed count still show the failed delegation.
+4. Wait for the idle runtime to release. Reopen the parent and confirm the alert stays cleared.
+5. Resume the child and fail another turn. Confirm the parent alert returns and the original delegation result stays visible.
+6. Mark it again. Stop the child with a new runtime failure and confirm the alert returns.
+7. Use the family or batch action to clear the alert. The child runtime failure stays in its history.
 
 ## User-scope (`@user`) subagent routes
 

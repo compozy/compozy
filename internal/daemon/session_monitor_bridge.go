@@ -8,6 +8,7 @@ import (
 
 	"github.com/compozy/compozy/internal/acp"
 	"github.com/compozy/compozy/internal/api/core"
+	"github.com/compozy/compozy/internal/computers"
 	monitorpkg "github.com/compozy/compozy/internal/monitor"
 	"github.com/compozy/compozy/internal/session"
 	"github.com/compozy/compozy/internal/store"
@@ -306,13 +307,17 @@ func newSessionMonitorService(
 	}
 	opts := []monitorpkg.Option{
 		monitorpkg.WithBrowserSource(browserMonitorSource{state}),
-		monitorpkg.WithLogger(logger), monitorpkg.WithObserver(publish),
+		monitorpkg.WithLogger(logger),
+		monitorpkg.WithObserver(publish),
 		monitorpkg.WithOwners(monitorSessionOwners{sessions: func() any { return state.sessions }}),
 		monitorpkg.WithPullRequests(lateMonitorPullRequests{source: func() *sessionMonitorPullRequests {
 			return state.monitorPullRequests
 		}}),
 		monitorpkg.WithSessionTargets(monitorSessionTargets{sessions: func() any { return state.sessions }}),
 		monitorpkg.WithSessionWatchGate(state.sessionWatchGate),
+		monitorpkg.WithRemoteReader(
+			remoteMonitorReader{registry: func() *computers.Registry { return state.runtimeWorkers.computers }},
+		),
 	}
 	if persistence, ok := state.registry.(monitorpkg.Store); ok {
 		opts = append(opts, monitorpkg.WithStore(persistence))

@@ -23,6 +23,7 @@ import type { SessionAction } from "./session-menu";
 export const SESSION_ACTION_ICON: Record<SessionAction, IconComponent> = {
   open: MessageSquare,
   "mark-seen": CheckCheck,
+  "mark-family-seen": CheckCheck,
   rename: Pencil,
   labels: Tag,
   pin: Pin,

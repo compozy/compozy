@@ -199,6 +199,9 @@ func (s *Service) recoverInterruptedCreate(
 		return err
 	}
 	defer release()
+	if s.locks.checkoutQueued(commonDir, item) {
+		return nil
+	}
 	if checkoutGone {
 		if _, statErr := os.Lstat(item.Path); statErr == nil {
 			return nil
@@ -215,7 +218,7 @@ func (s *Service) recoverInterruptedCreate(
 		if err != nil {
 			return err
 		}
-		if !samePendingChild(current, item) {
+		if !samePendingCreation(current, item) {
 			return nil
 		}
 		item = *current
@@ -235,7 +238,7 @@ func (s *Service) recoverInterruptedCreate(
 	return s.recordCreateFailure(ctx, item, errCreationInterrupted, rollbackErr)
 }
 
-func samePendingChild(current *Worktree, item Worktree) bool {
+func samePendingCreation(current *Worktree, item Worktree) bool {
 	return current != nil && current.ID == item.ID && current.ProfileID == item.ProfileID &&
 		current.State == StatePending && current.PendingPhase == item.PendingPhase &&
 		current.ExtensionOwner == item.ExtensionOwner && current.CreatedAt.Equal(item.CreatedAt)

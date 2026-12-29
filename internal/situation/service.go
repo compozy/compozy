@@ -4,6 +4,8 @@ import (
 	"context"
 	"time"
 
+	"github.com/compozy/compozy/internal/api/contract"
+
 	compozyconfig "github.com/compozy/compozy/internal/config"
 	"github.com/compozy/compozy/internal/loop/execution"
 	"github.com/compozy/compozy/internal/session"
@@ -68,6 +70,7 @@ type ContextObservation struct {
 }
 
 type Deps struct {
+	Creator            func(context.Context, *session.Info) *contract.SessionStartedBy
 	ContextUsage       func(context.Context, *session.Info) (ContextObservation, error)
 	CompactionBoundary func(context.Context, string) (*int64, error)
 	Subagents          func() SubagentProvider
@@ -98,6 +101,7 @@ type Deps struct {
 
 // Service assembles contract.AgentContextPayload and renders prompt sections.
 type Service struct {
+	creator            func(context.Context, *session.Info) *contract.SessionStartedBy
 	contextUsage       func(context.Context, *session.Info) (ContextObservation, error)
 	compactionBoundary func(context.Context, string) (*int64, error)
 	subagents          func() SubagentProvider
@@ -134,6 +138,7 @@ func NewService(deps Deps) *Service {
 	}
 
 	return &Service{
+		creator:               deps.Creator,
 		contextUsage:          deps.ContextUsage,
 		compactionBoundary:    deps.CompactionBoundary,
 		subagents:             deps.Subagents,

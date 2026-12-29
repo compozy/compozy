@@ -6,6 +6,7 @@ import { browserApi } from "../adapters/browser-api";
 import { BrowserApiError } from "../adapters/browser-http";
 import type { BrowserWireInput } from "../lib/browser-wire-client";
 import { browserKeys } from "../lib/query-keys";
+import { answerWindowClose, recoverWindowLeave } from "./use-browser-tab-commands";
 import type { BrowserScope, BrowserTab } from "../types";
 
 export interface BrowserPagePromptOptions {
@@ -15,6 +16,7 @@ export interface BrowserPagePromptOptions {
   onFirstPress?: () => Promise<boolean>;
   /** The page permits one exit, and the operator must repeat the action that started it. */
   onRepeatAction?: (tab: BrowserTab) => void;
+  onShowPrompt?: (tabId: string) => void;
   onRefresh: () => void;
 }
 
@@ -109,7 +111,15 @@ export function useBrowserPromptOpener(open: boolean) {
 }
 
 export function useBrowserPagePrompt(
-  { scope, tab, send, onFirstPress, onRepeatAction, onRefresh }: BrowserPagePromptOptions,
+  {
+    scope,
+    tab,
+    send,
+    onFirstPress,
+    onRepeatAction,
+    onShowPrompt,
+    onRefresh,
+  }: BrowserPagePromptOptions,
   opener: RefObject<HTMLElement | null>
 ) {
   const locale = useLocale();
@@ -187,7 +197,32 @@ export function useBrowserPagePrompt(
       return sent ? undefined : "disconnected";
     }
     // A native page has no stream, so its credentials go with the answer.
-    const result = await browserApi.answerDialog(scope, tab.tab_id, { ...fields, ...credentials });
+    let result;
+    try {
+      result = await browserApi.answerDialog(scope, tab.tab_id, { ...fields, ...credentials });
+    } catch (error) {
+      if (
+        dialog.type === "beforeunload" &&
+        fields.accept &&
+        (!(error instanceof BrowserApiError) ||
+          error.status >= 500 ||
+          error.code === "invalid_response") &&
+        (await recoverWindowLeave(scope, tab))
+      ) {
+        onRefresh();
+        return undefined;
+      }
+      throw error;
+    }
+    if (result.ok && dialog.type === "beforeunload") {
+      answerWindowClose(
+        client,
+        scope,
+        tab,
+        fields.accept && result.leave === "continued",
+        onShowPrompt
+      );
+    }
     repeats.current = result.leave === "repeat_action";
     return result.ok ? undefined : "refused";
   }

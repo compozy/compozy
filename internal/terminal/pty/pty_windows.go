@@ -49,7 +49,7 @@ func startInteractive(ctx context.Context, spec ProcSpec) (Proc, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, fmt.Errorf("terminal pty: start context: %w", err)
 	}
-	environmentList := environment(spec.Env, spec.UnsetEnv)
+	environmentList := launchEnvironment(spec.Env, spec.CredentialKeys, spec.UnsetEnv)
 	path, err := interp.LookPathDir(spec.Cwd, expand.ListEnviron(environmentList...), spec.Argv[0])
 	if err != nil {
 		return nil, fmt.Errorf("terminal pty: resolve %q: %w", spec.Argv[0], err)
@@ -76,6 +76,7 @@ func startInteractive(ctx context.Context, spec ProcSpec) (Proc, error) {
 		Env: environmentList,
 		Sys: &syscall.SysProcAttr{CreationFlags: windows.CREATE_NEW_PROCESS_GROUP | windows.CREATE_SUSPENDED},
 	})
+	*spec.created = pid != 0 || rawHandle != 0
 	if err != nil {
 		return nil, errors.Join(
 			fmt.Errorf("terminal pty: start %q: %w", spec.Argv[0], err),

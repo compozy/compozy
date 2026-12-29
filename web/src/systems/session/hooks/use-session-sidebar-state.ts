@@ -34,6 +34,7 @@ import {
   type SessionWindowComputerScope,
   type SessionWindowViewMode,
 } from "../lib/session-sidebar-scope";
+import { sessionWindowSearchStore } from "../lib/session-window-search";
 import {
   clearRemovedComputerFromSidebarState,
   evictRemoteSessionSidebarState,
@@ -324,8 +325,11 @@ export function pruneSessionSidebarScopes(
     liveScopeIds
   );
   sessionSidebarStore.trigger.scopesPruned({ partition, liveScopeIds });
-  // A closed window's shelf goes with its rail entry.
-  if (closed.length > 0) sessionListShelfStore.trigger.scopesReleased({ scopeIds: closed });
+  // A closed window's shelf and search text go with its rail entry.
+  if (closed.length > 0) {
+    sessionListShelfStore.trigger.scopesReleased({ scopeIds: closed });
+    sessionWindowSearchStore.trigger.scopesReleased({ scopeIds: closed });
+  }
   persistSessionSidebarPrune(
     { key: SESSION_SIDEBAR_STORAGE_KEY, version: SESSION_SIDEBAR_SCHEMA_VERSION },
     partition,

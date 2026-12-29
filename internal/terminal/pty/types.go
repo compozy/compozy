@@ -32,7 +32,21 @@ const (
 	SignalHUP  Signal = "HUP"
 )
 
+// StartError distinguishes failures after process creation from preflight errors.
+type StartError struct {
+	Started bool
+	Err     error
+}
+
+var _ error = (*StartError)(nil)
+
+func (e *StartError) Error() string { return e.Err.Error() }
+func (e *StartError) Unwrap() error { return e.Err }
+
 type ProcSpec struct {
+	CredentialKeys   []string
+	CredentialStdin  bool
+	created          *bool
 	Niceness         int
 	Logger           *slog.Logger
 	Argv             []string
@@ -80,7 +94,14 @@ func New() *Platform {
 	return &Platform{}
 }
 
-func (p *Platform) Start(ctx context.Context, spec ProcSpec) (Proc, error) {
+func (p *Platform) Start(ctx context.Context, spec ProcSpec) (proc Proc, err error) {
+	var started bool
+	spec.created = &started
+	defer func() {
+		if err != nil {
+			err = &StartError{Started: started, Err: err}
+		}
+	}()
 	if ctx == nil {
 		return nil, errors.New("terminal pty: start context is required")
 	}

@@ -15,6 +15,7 @@ import (
 )
 
 const computerArgument = "computer"
+const localComputerTarget = "local"
 
 type computerInputProjection struct {
 	schema json.RawMessage
@@ -23,7 +24,14 @@ type computerInputProjection struct {
 
 type ComputerForwarder interface {
 	ResolveComputer(context.Context, Scope, Descriptor, CallRequest) (remoteproto.ComputerID, error)
-	CallComputer(context.Context, remoteproto.ComputerID, CallRequest) (ToolResult, error)
+	PrepareComputer(context.Context, Scope, Descriptor, CallRequest) (ComputerCall, error)
+}
+
+// ComputerCall owns one destination and one link for the lifetime of a dispatch.
+type ComputerCall interface {
+	Authorize(context.Context, CallRequest) error
+	Recheck(context.Context) (context.Context, error)
+	Send(context.Context, CallRequest) (ToolResult, error)
 }
 
 func WithComputerForwarder(forwarder ComputerForwarder) RegistryOption {
@@ -42,7 +50,8 @@ func computerForwardingDisabled(ctx context.Context) bool {
 
 func prepareComputerInputSchema(descriptor *Descriptor) error {
 	metadata := descriptor.ExecutionMetadata()
-	if descriptor.Source.Kind != SourceBuiltin || metadata.RemoteScope == "" {
+	if descriptor.Source.Kind != SourceBuiltin ||
+		(metadata.RemoteScope == "" && metadata.ComputerMode != ComputerModeSource) {
 		return nil
 	}
 	var schema map[string]jsontext.Value
@@ -90,6 +99,14 @@ func splitComputerInput(req CallRequest) (CallRequest, error) {
 	if err := jsonv2.Unmarshal(input, &args); err != nil {
 		return req, invalidInputError(req.ToolID, "expected an unambiguous JSON object", err)
 	}
+	if args["remote_caller"] != nil || args["computer_proof"] != nil {
+		return req, computerCallError(
+			req.ToolID,
+			"remote_caller_override_forbidden",
+			"Tool input cannot set the remote caller.",
+			http.StatusForbidden,
+		)
+	}
 	if req.ToolID == ToolIDComputerSetupAnswer && hasSSHSecretAnswer(args) {
 		return req, computerCallError(
 			req.ToolID,
@@ -110,10 +127,28 @@ func splitComputerInput(req CallRequest) (CallRequest, error) {
 		return req, invalidInputError(req.ToolID, "computer must be a name or ID", err)
 	}
 	req.ForwardComputer = strings.TrimSpace(req.ForwardComputer)
+	if req.ForwardComputer != localComputerTarget {
+		if err := remoteCredentialError(req.ToolID, args); err != nil {
+			return req, err
+		}
+	}
 	delete(args, computerArgument)
 	stripped, err := jsonv2.Marshal(args, jsonv2.Deterministic(true))
 	req.Input = stripped
 	return req, err
+}
+
+func remoteCredentialError(id ToolID, args map[string]jsontext.Value) error {
+	if (id == ToolIDTerminalExec && args["credentials"] != nil) ||
+		(id == ToolIDTerminalWrite && args["credential"] != nil) {
+		return computerCallError(
+			id,
+			"credential_remote_unsupported",
+			"Run the session on the computer that needs the credential.",
+			http.StatusBadRequest,
+		)
+	}
+	return nil
 }
 
 func hasSSHSecretAnswer(args map[string]jsontext.Value) bool {
@@ -146,15 +181,40 @@ func (r *RuntimeRegistry) prepareComputerDispatch(
 	if err := r.ensureDispatchTargetCallable(ctx, target, *req, started); err != nil {
 		return err
 	}
+	if scope.RemoteCaller != nil && req.ForwardComputer != localComputerTarget {
+		return r.failDispatch(
+			ctx,
+			target,
+			*req,
+			started,
+			computerCallError(
+				req.ToolID,
+				ErrorCodeNotForwardable,
+				"A remote call cannot cross a second link.",
+				http.StatusBadRequest,
+			),
+			ToolCallDenied,
+		)
+	}
 	if err := r.resolveComputerCall(ctx, scope, target.descriptor, req); err != nil {
 		return r.failDispatch(ctx, target, *req, started, err, ToolCallDenied)
+	}
+	if req.ForwardComputer != "" {
+		call, err := r.computerForwarder.PrepareComputer(ctx, scope, target.descriptor, *req)
+		if err != nil {
+			return r.failDispatch(ctx, target, *req, started, err, ToolCallDenied)
+		}
+		target.computer = call
 	}
 	return nil
 }
 
 func checkComputerForwardable(ctx context.Context, desc Descriptor, req CallRequest) error {
+	if req.ForwardComputer == localComputerTarget {
+		return nil
+	}
 	if computerForwardingDisabled(ctx) || desc.Source.Kind != SourceBuiltin ||
-		desc.ExecutionMetadata().RemoteScope == "" {
+		(desc.ExecutionMetadata().ComputerMode != ComputerModeSource && desc.ExecutionMetadata().RemoteScope == "") {
 		return computerCallError(
 			req.ToolID,
 			ErrorCodeNotForwardable,
@@ -171,7 +231,7 @@ func (r *RuntimeRegistry) resolveComputerCall(
 	desc Descriptor,
 	req *CallRequest,
 ) error {
-	if req.ForwardComputer == "local" {
+	if req.ForwardComputer == localComputerTarget {
 		req.ForwardComputer = ""
 		return nil
 	}
@@ -220,6 +280,15 @@ func (r *RuntimeRegistry) authorizeDispatchInput(
 	if req.ForwardComputer == "" {
 		return r.authorizeBoundCallInput(ctx, scope, desc, req)
 	}
+	if req.ToolID == ToolIDTerminalExec || req.ToolID == ToolIDTerminalWrite {
+		var args map[string]jsontext.Value
+		if err := jsonv2.Unmarshal(req.Input, &args); err != nil {
+			return invalidInputError(req.ToolID, "expected an unambiguous JSON object", err)
+		}
+		if err := remoteCredentialError(req.ToolID, args); err != nil {
+			return err
+		}
+	}
 	inner, err := splitComputerInput(req)
 	if err != nil {
 		return err
@@ -239,7 +308,7 @@ func (r *RuntimeRegistry) invokeComputerCall(
 	ctx context.Context, scope Scope, target *dispatchTarget, req CallRequest, started time.Time,
 ) (ToolResult, error) {
 	id := remoteproto.ComputerID(req.ForwardComputer)
-	result, err := r.computerForwarder.CallComputer(ctx, id, req)
+	result, err := target.computer.Send(ctx, req)
 	if contextError := contextErr(ctx, req.ToolID); contextError != nil {
 		err = contextError
 	}
@@ -257,6 +326,13 @@ func (r *RuntimeRegistry) invokeComputerCall(
 		)
 	}
 	result.ComputerID = id
+	if callScopeAccessFrom(ctx).outsideCallerScope() {
+		// The destination sees operator authority, so only the source can redact for its agent.
+		result = redactOutsideScopeResult(result)
+		if err := refreshResultEnvelopeBytes(&result); err != nil {
+			return ToolResult{}, r.failDispatch(ctx, target, req, started, err, ToolCallFailed)
+		}
+	}
 	if err := r.emit(
 		ctx,
 		target,
@@ -283,4 +359,23 @@ func InputWithComputer(input json.RawMessage, computer string) (json.RawMessage,
 	}
 	args[computerArgument] = encoded
 	return jsonv2.Marshal(args, jsonv2.Deterministic(true))
+}
+
+// RequireRemoteTerminalWorkspace prevents an implicit local workspace from reaching another computer.
+func RequireRemoteTerminalWorkspace(id ToolID, raw json.RawMessage) error {
+	switch id {
+	case ToolIDTerminalExec, ToolIDTerminalOpen, ToolIDTerminalList:
+		var input struct {
+			Workspace string `json:"workspace"`
+		}
+		if err := jsonv2.Unmarshal(raw, &input); err != nil || strings.TrimSpace(input.Workspace) == "" {
+			return computerCallError(
+				id,
+				ErrorCodeInvalidInput,
+				"workspace is required on another computer. List them with compozy__workspace_list and the same computer.",
+				http.StatusBadRequest,
+			)
+		}
+	}
+	return nil
 }

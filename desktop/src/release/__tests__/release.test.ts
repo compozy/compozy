@@ -1,11 +1,18 @@
-import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { createRequire } from "node:module";
+import type { SignOptions } from "@electron/osx-sign";
 import { parse as parseYAML } from "yaml";
 
 import { describe, expect, it } from "vitest";
 
 import packageMetadata from "../../../package.json";
+import {
+  assertMacProvisioningProfile,
+  keychainEntitlements,
+  macKeychainIdentity,
+} from "../mac-keychain";
 import { assertMacZipSymlinks, parseZipInfoLongListing, requiredMacZipSymlinks } from "../mac-zip";
 import { appleIDNotaryArguments } from "../notary-auth";
 import {
@@ -53,21 +60,58 @@ describe("desktop release policy", () => {
     });
   });
 
-  it("Should point stable builds at the stable channel feed", () => {
-    expect(
-      buildReleaseConfig({
-        arch: "x64",
-        channel: "stable",
-        notarize: true,
-        platform: "mac",
-        version: "0.4.0",
-      })
-    ).toMatchObject({
-      publish: {
-        provider: "generic",
-        url: "https://raw.githubusercontent.com/compozy/compozy/channel-stable/desktop/",
-      },
+  it("Should isolate the signed stable Mac feed and preserve the other feeds", () => {
+    const base = { arch: "x64", channel: "stable", version: "1.2.0" } as const;
+    const stable = "https://raw.githubusercontent.com/compozy/compozy/channel-stable/desktop/";
+    const signed = buildReleaseConfig({ ...base, platform: "mac", notarize: true });
+    expect(signed).toMatchObject({
+      mac: { sign: "./scripts/sign-mac.cjs" },
+      publish: { provider: "generic", url: `${stable}mac/` },
     });
+    for (const platform of ["mac", "win", "linux"] as const) {
+      const other = buildReleaseConfig({ ...base, platform, notarize: false });
+      expect(other).toMatchObject({ publish: { provider: "generic", url: stable } });
+      expect(other).not.toHaveProperty("mac.sign");
+    }
+  });
+
+  it("Should change only the outer requirement and retain the profile and per-file entitlements", () => {
+    const { bridgeOptions } = createRequire(import.meta.url)("../../../scripts/sign-mac.cjs") as {
+      bridgeOptions(
+        options: SignOptions
+      ): Required<Pick<SignOptions, "optionsForFile">> & SignOptions;
+    };
+    const app = "/out/CompozyOS.app";
+    const options = bridgeOptions({
+      app,
+      identity: "signer",
+      provisioningProfile: "app.provisionprofile",
+      optionsForFile: file => ({
+        hardenedRuntime: true,
+        entitlements: file === app ? "app.plist" : "inherit.plist",
+      }),
+    });
+    expect(options.identity).toBe("signer");
+    expect(options.provisioningProfile).toBe("app.provisionprofile");
+    expect(options.optionsForFile(app)).toEqual({
+      hardenedRuntime: true,
+      entitlements: "app.plist",
+      requirements:
+        '=designated => identifier "com.compozy.os" and anchor apple generic' +
+        " and certificate 1[field.1.2.840.113635.100.6.2.6]" +
+        " and certificate leaf[field.1.2.840.113635.100.6.1.13]" +
+        ' and (certificate leaf[subject.OU] = "B652LX5VLB" or certificate leaf[subject.OU] = "2TRP2P2Q2A")',
+    });
+    for (const path of [
+      "Frameworks/CompozyOS Helper.app",
+      "Frameworks/Squirrel.framework",
+      "Resources/runtime/compozy",
+    ]) {
+      expect(options.optionsForFile(`${app}/Contents/${path}`)).toEqual({
+        hardenedRuntime: true,
+        entitlements: "inherit.plist",
+      });
+    }
   });
 
   // Invariant: the cookie store changes one way, so only a build that keeps its signature encrypts it.
@@ -82,6 +126,101 @@ describe("desktop release policy", () => {
         "electronFuses"
       );
     }
+  });
+
+  // Invariant: the keychain entitlement, its profile and the app setting ship together or not at all (UT-016).
+  // Owner: release configuration. Canonical suite: release.test.ts.
+  it("Should sign with the keychain entitlement and its profile together or with none", () => {
+    const base = { arch: "arm64", channel: "stable", version: "1.2.0" } as const;
+    const macKeychain = {
+      accessGroup: "TEAM123456.com.compozy.os.webauthn",
+      entitlements: "/signing/entitlements.mac.plist",
+      provisioningProfile: "/signing/embedded.provisionprofile",
+    };
+    const signed = buildReleaseConfig({ ...base, platform: "mac", notarize: true, macKeychain });
+    expect(signed).toMatchObject({
+      extraMetadata: { version: "1.2.0", deviceKeyKeychainGroup: macKeychain.accessGroup },
+      mac: {
+        entitlements: macKeychain.entitlements,
+        provisioningProfile: macKeychain.provisioningProfile,
+      },
+    });
+    expect(signed).not.toHaveProperty("mac.entitlementsInherit");
+
+    const plain = buildReleaseConfig({ ...base, platform: "mac", notarize: true });
+    expect(plain).toHaveProperty("extraMetadata", { version: "1.2.0" });
+    expect(plain).not.toHaveProperty("mac.entitlements");
+    expect(plain).not.toHaveProperty("mac.provisioningProfile");
+
+    for (const platform of ["mac", "win", "linux"] as const) {
+      expect(() =>
+        buildReleaseConfig({ ...base, arch: "x64", platform, notarize: false, macKeychain })
+      ).toThrow("only to signed macOS releases");
+    }
+  });
+
+  it("Should refuse a provisioning profile that macOS would refuse", () => {
+    const identity = macKeychainIdentity("TEAM123456", "com.compozy.os");
+    const now = new Date("2026-12-26T00:00:00Z");
+    const entitlements = {
+      "com.apple.application-identifier": "TEAM123456.com.compozy.os",
+      "keychain-access-groups": ["TEAM123456.*"],
+    };
+    const profile = {
+      teams: ["TEAM123456"],
+      provisionsAllDevices: true,
+      expiresAt: "2044-12-26T00:00:00Z",
+      entitlements,
+    };
+    const check = (change: Partial<typeof profile> | { entitlements: Record<string, unknown> }) =>
+      assertMacProvisioningProfile({ ...profile, ...change }, identity, now);
+
+    expect(() => check({})).not.toThrow();
+    expect(() =>
+      check({
+        entitlements: { ...entitlements, "keychain-access-groups": [identity.accessGroup] },
+      })
+    ).not.toThrow();
+    expect(() => check({ teams: ["OTHER12345"] })).toThrow("the team TEAM123456");
+    expect(() =>
+      check({
+        entitlements: {
+          ...entitlements,
+          "com.apple.application-identifier": "TEAM123456.com.compozy.other",
+        },
+      })
+    ).toThrow("is for the app TEAM123456.com.compozy.other, not for TEAM123456.com.compozy.os");
+    expect(() =>
+      check({ entitlements: { ...entitlements, "keychain-access-groups": ["OTHER12345.*"] } })
+    ).toThrow("the keychain access group TEAM123456.com.compozy.os.webauthn");
+    expect(() => check({ provisionsAllDevices: false })).toThrow("not a Developer ID profile");
+    expect(() => check({ expiresAt: "2026-12-25T00:00:00Z" })).toThrow(
+      "expired on 2026-12-25T00:00:00Z"
+    );
+    expect(() => check({ expiresAt: "an unknown date" })).toThrow("expired on an unknown date");
+    expect(() => macKeychainIdentity(undefined, "com.compozy.os")).toThrow("APPLE_TEAM_ID");
+  });
+
+  it("Should add only the keychain identity to the base entitlements", async () => {
+    const base = await readFile(
+      join(import.meta.dirname, "../../../build/entitlements.mac.plist"),
+      "utf8"
+    );
+    const identity = macKeychainIdentity("TEAM123456", "com.compozy.os");
+    const keys = (plist: string) =>
+      [...plist.matchAll(/<key>([^<]+)<\/key>/gu)].map(match => match[1]);
+
+    const signed = keychainEntitlements(base, identity);
+
+    expect(keys(signed)).toEqual([
+      ...keys(base),
+      "com.apple.application-identifier",
+      "com.apple.developer.team-identifier",
+      "keychain-access-groups",
+    ]);
+    expect(signed).toContain("<string>TEAM123456.com.compozy.os</string>");
+    expect(signed).toContain("<string>TEAM123456.com.compozy.os.webauthn</string>");
+    expect(() => keychainEntitlements("", identity)).toThrow("not a property list");
   });
 
   it("Should publish an NSIS installer on the same update channel as the Windows app", () => {

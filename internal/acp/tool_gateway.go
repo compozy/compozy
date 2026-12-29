@@ -3,13 +3,17 @@ package acp
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
 	"encoding/json"
+	"encoding/json/jsontext"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 
 	acpsdk "github.com/coder/acp-go-sdk"
+	compozyconfig "github.com/compozy/compozy/internal/config"
 )
 
 const (
@@ -37,16 +41,18 @@ type ToolExecutionGateway interface {
 
 type providerNativeToolPrecheck struct {
 	turnID        string
+	toolCallID    acpsdk.ToolCallId
 	toolID        string
-	inputDigest   string
+	inputDigest   [sha256.Size]byte
 	recordedAtUTC time.Time
 }
 
 type providerNativeToolUpdatePayload struct {
+	Name      string          `json:"name,omitempty"`
 	Title     string          `json:"title,omitempty"`
-	Kind      string          `json:"kind,omitempty"`
+	Kind      acpsdk.ToolKind `json:"kind,omitempty"`
 	ToolInput json.RawMessage `json:"rawInput,omitempty"`
-	Meta      map[string]any  `json:"_meta,omitempty"`
+	Meta      acpsdk.Meta     `json:"_meta,omitempty"`
 }
 
 func canonicalProviderNativeToolID(name string) string {
@@ -71,22 +77,26 @@ func cloneToolExecutionRequest(req ToolExecutionRequest) ToolExecutionRequest {
 	}
 }
 
-func providerNativeToolInputDigest(raw json.RawMessage) string {
+// Permission comparisons must distinguish integers above the exact range of float64.
+func decodePermissionJSON(raw json.RawMessage, dst any) bool {
 	if len(raw) == 0 {
-		return ""
+		return false
 	}
-	var normalized any
-	if err := json.Unmarshal(raw, &normalized); err == nil {
-		canonical, marshalErr := json.Marshal(normalized)
-		if marshalErr == nil {
-			return string(canonical)
-		}
+	decoder := json.NewDecoder(bytes.NewReader(raw))
+	decoder.UseNumber()
+	return decoder.Decode(dst) == nil && len(bytes.TrimSpace(raw[decoder.InputOffset():])) == 0
+}
+
+// Keep only the digest in the precheck queue. Reorder object keys without
+// converting provider numbers to float64.
+func providerNativeToolInputDigest(raw json.RawMessage) [sha256.Size]byte {
+	if len(raw) == 0 {
+		return [sha256.Size]byte{}
 	}
-	var compact bytes.Buffer
-	if err := json.Compact(&compact, raw); err != nil {
-		return string(raw)
+	if canonical, err := jsontext.AppendFormat(nil, raw, jsontext.ReorderRawObjects(true)); err == nil {
+		return sha256.Sum256(canonical)
 	}
-	return compact.String()
+	return sha256.Sum256(raw)
 }
 
 func decodeProviderNativeToolUpdate(raw json.RawMessage, fallbackTitle string) (string, json.RawMessage, bool) {
@@ -99,102 +109,63 @@ func decodeProviderNativeToolUpdate(raw json.RawMessage, fallbackTitle string) (
 		return "", nil, false
 	}
 
-	toolID := canonicalProviderNativeToolID(providerNativeToolName(payload, fallbackTitle))
+	toolID := payload.toolID(fallbackTitle)
 	if toolID == "" {
 		return "", nil, false
 	}
 
-	return toolID, CloneRawMessage(payload.ToolInput), true
+	return toolID, payload.ToolInput, true
 }
 
 func decodeProviderNativePermissionRequest(
 	request acpsdk.RequestPermissionRequest,
 ) (ToolExecutionRequest, bool, error) {
-	toolID := providerNativePermissionToolID(request)
+	kind, _ := request.ToolCall.Kind.Value()
+	name, _ := request.ToolCall.Name.Value()
+	meta, _ := request.ToolCall.Meta.Value()
+	payload := providerNativeToolUpdatePayload{Kind: kind, Name: name, Meta: meta}
+	toolID := payload.toolID(toolCallTitle(request.ToolCall))
 	if toolID == "" {
 		return ToolExecutionRequest{}, false, nil
 	}
 
-	input, err := marshalPermissionRequestToolInput(request.ToolCall.RawInput)
-	if err != nil {
-		return ToolExecutionRequest{}, false, err
+	input, supplied := request.ToolCall.RawInput.Value()
+	if supplied && !json.Valid(input) {
+		return ToolExecutionRequest{}, false, errors.New("acp: the permission input must contain valid JSON")
 	}
-
 	return ToolExecutionRequest{
 		ToolID:   toolID,
-		ReadOnly: providerNativePermissionReadOnly(request),
-		Input:    input,
-		Execute:  request.ToolCall.Kind != nil && *request.ToolCall.Kind == acpsdk.ToolKindExecute,
+		ReadOnly: kind == acpsdk.ToolKindRead,
+		Input:    CloneRawMessage(input),
+		Execute:  kind == acpsdk.ToolKindExecute,
 	}, true, nil
 }
 
-func providerNativePermissionToolID(request acpsdk.RequestPermissionRequest) string {
-	if request.ToolCall.Kind != nil {
-		switch *request.ToolCall.Kind {
-		case acpsdk.ToolKindRead:
-			return providerNativeToolIDRead
-		case acpsdk.ToolKindEdit:
-			return providerNativeToolIDWrite
+// Permission hooks and tool events must use the same identity, even if the display title differs.
+func (payload providerNativeToolUpdatePayload) toolID(fallbackTitle string) string {
+	switch payload.Kind {
+	case acpsdk.ToolKindRead:
+		return providerNativeToolIDRead
+	case acpsdk.ToolKindEdit:
+		return providerNativeToolIDWrite
+	}
+	if name := strings.TrimSpace(payload.Name); name != "" {
+		return canonicalProviderNativeToolID(name)
+	}
+	for _, value := range payload.Meta {
+		var nested map[string]any
+		if json.Unmarshal(value, &nested) != nil {
+			continue
+		}
+		if toolName := stringMapValue(nested, "toolName"); toolName != "" {
+			return canonicalProviderNativeToolID(toolName)
 		}
 	}
-
-	toolName := providerNativeToolName(
-		providerNativeToolUpdatePayload{
-			Title: firstTrimmedNonEmpty(requestPermissionToolTitle(request)),
-			Meta:  permissionRequestMetaMap(request.ToolCall.Meta),
-		},
-		requestPermissionToolTitle(request),
-	)
-	// An ACP execute callback can omit its title and provider metadata.
-	if toolName == "" && request.ToolCall.Kind != nil && *request.ToolCall.Kind == acpsdk.ToolKindExecute {
+	title := firstTrimmedNonEmpty(payload.Title, fallbackTitle)
+	if title == "" && payload.Kind == acpsdk.ToolKindExecute {
 		return providerNativeToolIDBash
 	}
-	return canonicalProviderNativeToolID(toolName)
-}
-
-func providerNativePermissionReadOnly(request acpsdk.RequestPermissionRequest) bool {
-	return request.ToolCall.Kind != nil && *request.ToolCall.Kind == acpsdk.ToolKindRead
-}
-
-func requestPermissionToolTitle(request acpsdk.RequestPermissionRequest) string {
-	if request.ToolCall.Title == nil {
-		return ""
-	}
-	return strings.TrimSpace(*request.ToolCall.Title)
-}
-
-func permissionRequestMetaMap(raw any) map[string]any {
-	typed, ok := raw.(map[string]any)
-	if !ok {
-		return nil
-	}
-	return typed
-}
-
-func marshalPermissionRequestToolInput(raw any) (json.RawMessage, error) {
-	if raw == nil {
-		return nil, nil
-	}
-	input, err := json.Marshal(raw)
-	if err != nil {
-		return nil, err
-	}
-	return input, nil
-}
-
-func providerNativeToolName(payload providerNativeToolUpdatePayload, fallbackTitle string) string {
-	if len(payload.Meta) > 0 {
-		for _, value := range payload.Meta {
-			nested, ok := value.(map[string]any)
-			if !ok {
-				continue
-			}
-			if toolName := stringMapValue(nested, "toolName"); toolName != "" {
-				return toolName
-			}
-		}
-	}
-	return firstTrimmedNonEmpty(payload.Title, payload.Kind, fallbackTitle)
+	return canonicalProviderNativeToolID(title)
 }
 
 func stringMapValue(payload map[string]any, key string) string {
@@ -219,14 +190,16 @@ func providerNativeToolPatchUnsupported(
 	if canonicalProviderNativeToolID(original.ToolID) != canonicalProviderNativeToolID(patched.ToolID) {
 		return true
 	}
-	return providerNativeToolInputDigest(original.Input) != providerNativeToolInputDigest(patched.Input)
+	return !bytes.Equal(original.Input, patched.Input) &&
+		providerNativeToolInputDigest(original.Input) != providerNativeToolInputDigest(patched.Input)
 }
 
 func (p *AgentProcess) interceptProviderNativeTool(
 	ctx context.Context,
 	request ToolExecutionRequest,
 ) (ToolExecutionRequest, error) {
-	if p != nil && p.executionPolicy == ExecutionPolicyTriage && (!request.ReadOnly || request.Execute) {
+	if p != nil && p.executionPolicy == ExecutionPolicyTriage &&
+		(p.permissions.mode == compozyconfig.PermissionModeDenyAll || !request.ReadOnly || request.Execute) {
 		p.emitTriageDenial("")
 		return ToolExecutionRequest{}, ErrPermissionDenied
 	}
@@ -244,7 +217,7 @@ func (p *AgentProcess) interceptProviderNativeTool(
 	if err != nil {
 		return ToolExecutionRequest{}, err
 	}
-	p.recordProviderNativeToolPrecheck(normalized.ToolID, normalized.Input)
+	p.recordProviderNativeToolPrecheck("", normalized)
 	return cloneToolExecutionRequest(patched), nil
 }
 
@@ -272,36 +245,37 @@ func (p *AgentProcess) interceptProviderNativePermissionRequest(
 	patched, err := p.toolGateway.Intercept(ctx, normalized)
 	if err != nil {
 		if !errors.Is(err, context.Canceled) && !errors.Is(err, context.DeadlineExceeded) {
-			p.recordProviderNativeToolPrecheck(normalized.ToolID, normalized.Input)
+			p.recordProviderNativeToolPrecheck(request.ToolCall.ToolCallId, normalized)
 		}
 		return true, err
 	}
 	if providerNativeToolPatchUnsupported(normalized, patched) {
-		p.recordProviderNativeToolPrecheck(normalized.ToolID, normalized.Input)
+		p.recordProviderNativeToolPrecheck(request.ToolCall.ToolCallId, normalized)
 		return true, fmt.Errorf(
 			"%w: provider-native permission callbacks do not support tool input patches",
 			ErrPermissionDenied,
 		)
 	}
 
-	p.recordProviderNativeToolPrecheck(normalized.ToolID, normalized.Input)
+	p.recordProviderNativeToolPrecheck(request.ToolCall.ToolCallId, normalized)
 	return true, nil
 }
 
-func (p *AgentProcess) recordProviderNativeToolPrecheck(toolID string, input json.RawMessage) {
+func (p *AgentProcess) recordProviderNativeToolPrecheck(callID acpsdk.ToolCallId, request ToolExecutionRequest) {
 	if p == nil {
 		return
 	}
 
 	precheck := providerNativeToolPrecheck{
 		turnID:        strings.TrimSpace(p.activeTurnID()),
-		toolID:        canonicalProviderNativeToolID(toolID),
-		inputDigest:   providerNativeToolInputDigest(input),
+		toolCallID:    callID,
+		toolID:        canonicalProviderNativeToolID(request.ToolID),
 		recordedAtUTC: timeNowUTC(),
 	}
 	if precheck.turnID == "" || precheck.toolID == "" {
 		return
 	}
+	precheck.inputDigest = providerNativeToolInputDigest(request.Input)
 
 	p.toolPrecheckMu.Lock()
 	defer p.toolPrecheckMu.Unlock()
@@ -315,12 +289,19 @@ func (p *AgentProcess) markToolEventPrechecked(event AgentEvent) AgentEvent {
 		return event
 	}
 
+	// Most status patches arrive without a pending permission check.
+	p.toolPrecheckMu.Lock()
+	pending := len(p.toolPrechecks) != 0
+	p.toolPrecheckMu.Unlock()
+	if !pending {
+		return event
+	}
 	toolID, input, ok := decodeProviderNativeToolUpdate(event.Raw, event.Title)
 	if !ok {
 		return event
 	}
 
-	if !p.consumeProviderNativeToolPrecheck(strings.TrimSpace(event.TurnID), toolID, input) {
+	if !p.consumeProviderNativeToolPrecheck(&event, toolID, input) {
 		return event
 	}
 
@@ -328,12 +309,12 @@ func (p *AgentProcess) markToolEventPrechecked(event AgentEvent) AgentEvent {
 	return event
 }
 
-func (p *AgentProcess) consumeProviderNativeToolPrecheck(turnID string, toolID string, input json.RawMessage) bool {
+func (p *AgentProcess) consumeProviderNativeToolPrecheck(event *AgentEvent, toolID string, input json.RawMessage) bool {
 	if p == nil {
 		return false
 	}
 
-	normalizedTurnID := strings.TrimSpace(turnID)
+	normalizedTurnID := strings.TrimSpace(event.TurnID)
 	normalizedToolID := canonicalProviderNativeToolID(toolID)
 	if normalizedTurnID == "" || normalizedToolID == "" {
 		return false
@@ -346,14 +327,19 @@ func (p *AgentProcess) consumeProviderNativeToolPrecheck(turnID string, toolID s
 	defer p.toolPrecheckMu.Unlock()
 
 	p.pruneProviderNativeToolPrechecksLocked(now)
+	var emptyDigest [sha256.Size]byte
 	for i, candidate := range p.toolPrechecks {
 		if candidate.turnID != normalizedTurnID || candidate.toolID != normalizedToolID {
 			continue
 		}
-		if inputDigest != "" && candidate.inputDigest != "" && candidate.inputDigest != inputDigest {
+		// Direct filesystem and terminal requests have no ACP tool call ID.
+		if candidate.toolCallID != "" && candidate.toolCallID != acpsdk.ToolCallId(event.ToolCallID) {
 			continue
 		}
-		p.toolPrechecks = append(p.toolPrechecks[:i], p.toolPrechecks[i+1:]...)
+		if inputDigest != emptyDigest && candidate.inputDigest != emptyDigest && candidate.inputDigest != inputDigest {
+			continue
+		}
+		p.toolPrechecks = slices.Delete(p.toolPrechecks, i, i+1)
 		return true
 	}
 	return false
@@ -371,5 +357,6 @@ func (p *AgentProcess) pruneProviderNativeToolPrechecksLocked(now time.Time) {
 			kept = append(kept, candidate)
 		}
 	}
+	clear(p.toolPrechecks[len(kept):])
 	p.toolPrechecks = kept
 }

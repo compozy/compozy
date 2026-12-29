@@ -24,7 +24,7 @@ const (
 )
 
 const (
-	// HostedServerName is the single stdio MCP server name injected into ACP sessions.
+	// HostedServerName identifies the daemon server on both transports.
 	HostedServerName = toolmeta.HostedServerName
 	hostedNonceBytes = 32
 	hostedBindBytes  = 24
@@ -58,13 +58,20 @@ type HostedResumeWaiter func(
 	ctx context.Context, sessionID, originRun string,
 ) (runID string, generation int64, transferred bool)
 
+// HostedToolsLossReporter prepares one durable report for repeated delivery attempts.
+type HostedToolsLossReporter func(context.Context, string) (func(context.Context) error, error)
+
 // HostedConfig configures hosted MCP launch and bind validation.
 type HostedConfig struct {
-	ComponentRenderer    ComponentRenderer
-	ActiveTurnID         func(context.Context, string, string, int64) string
-	AwaitResume          HostedResumeWaiter
-	Enabled              bool
-	BindNonceTTL         time.Duration
+	SchemaMaxBytes    func() int
+	ProxyClient       HostedProxyClient
+	ComponentRenderer ComponentRenderer
+	ActiveTurnID      func(context.Context, string, string, int64) string
+	AwaitResume       HostedResumeWaiter
+	Enabled           bool
+	BindNonceTTL      time.Duration
+	// MaxCodexProxies limits concurrent projections per launch. Zero selects the maximum of 16.
+	MaxCodexProxies      int
 	ExpectedBinary       string
 	HomePaths            compozyconfig.HomePaths
 	Registry             HostedRegistry
@@ -79,6 +86,12 @@ type HostedConfig struct {
 	ProjectionChanges func() <-chan struct{}
 	// ProjectionFailed runs when the first tool list of a started agent could not be built.
 	ProjectionFailed func(ctx context.Context, sessionID string)
+	// ToolsLost prepares a report when a launch stays without a confirmed proxy.
+	ToolsLost HostedToolsLossReporter
+	// ToolsLossGrace is the delay before a loss report and the disconnected proxy check interval.
+	ToolsLossGrace time.Duration
+	// ToolsReportTimeout is the timeout for one loss report attempt.
+	ToolsReportTimeout time.Duration
 	// StreamRefresh is the projection stream fallback re-read interval during a run; zero selects
 	// HostedProjectionFallbackRefresh. A stream without a run waits longer.
 	StreamRefresh time.Duration
@@ -86,6 +99,8 @@ type HostedConfig struct {
 
 // HostedService owns session-scoped hosted MCP launch and bind lifecycle.
 type HostedService struct {
+	schemaMaxBytes    func() int
+	proxyClient       HostedProxyClient
 	componentRenderer ComponentRenderer
 	activeTurnID      func(context.Context, string, string, int64) string
 	awaitResume       HostedResumeWaiter
@@ -93,6 +108,7 @@ type HostedService struct {
 
 	enabled              bool
 	bindNonceTTL         time.Duration
+	maxCodexProxies      int
 	expectedBinary       string
 	homePaths            compozyconfig.HomePaths
 	registry             HostedRegistry
@@ -100,11 +116,18 @@ type HostedService struct {
 	projectionEpoch      func() uint64
 	projectionChanges    func() <-chan struct{}
 	projectionFailed     func(ctx context.Context, sessionID string)
+	toolsLost            HostedToolsLossReporter
+	toolsLossGrace       time.Duration
+	toolsReportTimeout   time.Duration
 	streamRefresh        time.Duration
 	logger               *slog.Logger
 	now                  func() time.Time
 	nonceReader          func([]byte) error
 	peerAlive            func(pid int) bool
+	inspectProcess       func(int) (procutil.ScannedProcess, error)
+	watchesStopped       bool
+	watchCallbacks       int
+	watchesDrained       chan struct{}
 
 	launches           map[string]*hostedLaunchRecord
 	binds              map[string]*hostedBindRecord
@@ -120,6 +143,7 @@ type HostedService struct {
 
 // HostedLaunchRequest describes one session-bound MCP launch.
 type HostedLaunchRequest struct {
+	Codex       bool
 	EagerTools  bool
 	Automation  bool
 	SessionID   string
@@ -146,9 +170,10 @@ type HostedBindResponse struct {
 
 // HostedProjectionResponse is a full session-callable projection snapshot.
 type HostedProjectionResponse struct {
-	Catalog tools.AdvertisedCatalog `json:"catalog"`
-	Tools   []tools.ToolView        `json:"tools"`
-	Digest  string                  `json:"digest"`
+	shortSchemas []*shortSchema
+	Catalog      tools.AdvertisedCatalog `json:"catalog"`
+	Tools        []tools.ToolView        `json:"tools"`
+	Digest       string                  `json:"digest"`
 }
 
 // HostedCallRequest invokes one hosted MCP tool through the registry.
@@ -179,6 +204,19 @@ type HostedReleaseRequest struct {
 }
 
 type hostedLaunchRecord struct {
+	direct           *hostedHTTPServer
+	codex            bool
+	parent           hostedParent
+	bindIDs          []string
+	everReady        bool
+	retired          map[int]time.Time
+	watch            *time.Timer
+	lossBase         context.Context
+	cancelLossBase   context.CancelFunc
+	cancelLoss       context.CancelFunc
+	toolsReport      *hostedToolsReport
+	watchStartup     bool
+	toolsMissingAt   time.Time
 	eagerTools       bool
 	projectionFailed bool
 	readiness        changeSignal
@@ -206,6 +244,10 @@ type hostedLaunchRecord struct {
 }
 
 type hostedBindRecord struct {
+	pendingReceipts   int
+	proxyStarted      time.Time
+	openStreams       int
+	codex             bool
 	initialToolDigest string
 	initialCatalog    tools.AdvertisedCatalog
 	servedDigest      string
@@ -256,16 +298,34 @@ func NewHostedService(cfg *HostedConfig) (*HostedService, error) {
 	if ttl <= 0 {
 		ttl = compozyconfig.DefaultHostedMCPBindNonceTTLSeconds * time.Second
 	}
+	limit := cfg.MaxCodexProxies
+	if limit < 0 || limit > maxHostedCodexProxies {
+		return nil, fmt.Errorf("mcp: MaxCodexProxies must be between 0 and %d", maxHostedCodexProxies)
+	}
+	if limit == 0 {
+		limit = maxHostedCodexProxies
+	}
+	lossGrace := cfg.ToolsLossGrace
+	if lossGrace <= 0 {
+		lossGrace = defaultHostedToolsLossGrace
+	}
+	reportTimeout := cfg.ToolsReportTimeout
+	if reportTimeout <= 0 {
+		reportTimeout = defaultHostedToolsReportTimeout
+	}
 	expected, err := normalizeExecutablePath(cfg.ExpectedBinary)
 	if err != nil {
 		return nil, fmt.Errorf("mcp: normalize hosted MCP binary: %w", err)
 	}
 	return &HostedService{
+		schemaMaxBytes:       cfg.SchemaMaxBytes,
+		proxyClient:          cfg.ProxyClient,
 		componentRenderer:    cfg.ComponentRenderer,
 		activeTurnID:         cfg.ActiveTurnID,
 		awaitResume:          cfg.AwaitResume,
 		enabled:              cfg.Enabled,
 		bindNonceTTL:         ttl,
+		maxCodexProxies:      limit,
 		expectedBinary:       expected,
 		homePaths:            cfg.HomePaths,
 		registry:             cfg.Registry,
@@ -273,11 +333,15 @@ func NewHostedService(cfg *HostedConfig) (*HostedService, error) {
 		projectionEpoch:      cfg.ProjectionEpoch,
 		projectionChanges:    cfg.ProjectionChanges,
 		projectionFailed:     cfg.ProjectionFailed,
+		toolsLost:            cfg.ToolsLost,
+		toolsLossGrace:       lossGrace,
+		toolsReportTimeout:   reportTimeout,
 		streamRefresh:        cfg.StreamRefresh,
 		logger:               cfg.Logger,
 		now:                  now,
 		nonceReader:          nonceReader,
 		peerAlive:            procutil.Alive,
+		inspectProcess:       procutil.InspectProcess,
 		launches:             make(map[string]*hostedLaunchRecord),
 		binds:                make(map[string]*hostedBindRecord),
 		projectionCache:      newHostedProjectionCache(),
@@ -285,7 +349,7 @@ func NewHostedService(cfg *HostedConfig) (*HostedService, error) {
 	}, nil
 }
 
-// Launch mints a session-bound hosted MCP launch record that admits at most one active bind.
+// Launch mints a nonce for one provider runtime and retires every proxy of the previous launch.
 func (s *HostedService) Launch(ctx context.Context, req HostedLaunchRequest) (compozyconfig.MCPServer, error) {
 	if err := ctxErr(ctx); err != nil {
 		return compozyconfig.MCPServer{}, err
@@ -307,6 +371,7 @@ func (s *HostedService) Launch(ctx context.Context, req HostedLaunchRequest) (co
 	}
 	now := s.now().UTC()
 	record := &hostedLaunchRecord{
+		codex:         req.Codex,
 		eagerTools:    req.EagerTools,
 		sessionID:     sessionID,
 		profileID:     strings.TrimSpace(req.ProfileID),
@@ -319,20 +384,19 @@ func (s *HostedService) Launch(ctx context.Context, req HostedLaunchRequest) (co
 		createdAt:     now,
 		correlationID: correlation,
 	}
-	s.mu.Lock()
-	releasedBindIDs := make([]string, 0)
-	for bindID, bind := range s.binds {
-		if bind != nil && bind.sessionID == sessionID {
-			s.removeBindLocked(bindID)
-			releasedBindIDs = append(releasedBindIDs, bindID)
+
+	unlock := s.lockToolsTransition(ctx, sessionID, nil)
+	if err := ctx.Err(); err != nil {
+		if unlock != nil {
+			unlock()
 		}
+		return compozyconfig.MCPServer{}, fmt.Errorf("mcp: install hosted launch: %w", err)
 	}
-	if previous := s.launches[sessionID]; previous != nil {
-		previous.readiness.notify(nil)
-	}
+	record.lossBase, record.cancelLossBase = context.WithCancel(context.WithoutCancel(ctx))
+	previous := s.revokeLaunchLocked(sessionID)
 	s.launches[sessionID] = record
-	s.mu.Unlock()
-	s.releaseProjectionCaches(releasedBindIDs)
+	unlock()
+	s.releaseRevokedLaunch(previous)
 
 	env := map[string]string{}
 	if home := strings.TrimSpace(s.homePaths.HomeDir); home != "" {
@@ -398,37 +462,7 @@ func (s *HostedService) discardUnarmedLaunch(sessionID string, target *hostedLau
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if record := s.launches[sessionID]; record == target && !record.armed {
-		record.readiness.notify(nil)
+		record.revoke()
 		delete(s.launches, sessionID)
 	}
-}
-
-// CancelLaunch removes all hosted state for a failed session start.
-func (s *HostedService) CancelLaunch(sessionID string) {
-	s.ReleaseSession(sessionID)
-}
-
-// ReleaseSession removes all hosted state for a stopped session.
-func (s *HostedService) ReleaseSession(sessionID string) {
-	if s == nil {
-		return
-	}
-	sessionID = strings.TrimSpace(sessionID)
-	if sessionID == "" {
-		return
-	}
-	s.mu.Lock()
-	if record := s.launches[sessionID]; record != nil {
-		record.readiness.notify(nil)
-	}
-	delete(s.launches, sessionID)
-	releasedBindIDs := make([]string, 0)
-	for bindID, record := range s.binds {
-		if record.sessionID == sessionID {
-			s.removeBindLocked(bindID)
-			releasedBindIDs = append(releasedBindIDs, bindID)
-		}
-	}
-	s.mu.Unlock()
-	s.releaseProjectionCaches(releasedBindIDs)
 }

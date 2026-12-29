@@ -307,14 +307,17 @@ func (s *Service) validateAdoptionIdentity(
 }
 
 func validateAdoptionAdminPath(adminPath string, commonDir string) (string, error) {
-	adminRoot := filepath.Join(commonDir, "worktrees")
-	lexicallyContained, lexicalErr := fileutil.PathWithinRoot(adminRoot, adminPath)
+	adminRoot, err := worktreeAdminRoot(commonDir)
+	if err != nil {
+		return "", refusal(ErrAdoptionUnreadable, "linked-worktree admin root is invalid")
+	}
+	lexicallyContained, lexicalErr := fileutil.PathWithinRoot(filepath.Join(commonDir, "worktrees"), adminPath)
 	adminGitDir, err := fileutil.CanonicalExistingDirectory(adminPath)
 	if err != nil {
 		return "", refusal(ErrAdoptionUnreadable, "linked-worktree admin directory is unreadable")
 	}
 	contained, err := fileutil.PathWithinRoot(adminRoot, adminGitDir)
-	if err == nil && contained && adminGitDir != filepath.Clean(adminRoot) {
+	if err == nil && contained && adminGitDir != adminRoot {
 		return adminGitDir, nil
 	}
 	if lexicalErr == nil && lexicallyContained {

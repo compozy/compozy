@@ -37,12 +37,9 @@ func (s *Session) LiveInfo() (*Info, bool) {
 func (s *Session) infoLocked() *Info {
 	acpCaps, acpCapsKnown := s.capabilitiesSnapshotLocked()
 	leaderKernelToken, pendingPermission := s.runtimeSignalsLocked()
-	resolution := speedpkg.CloneResolution(s.SpeedResolution)
-	if acpCaps.SpeedResolution != nil {
-		resolution = s.speedResolutionForCapsLocked(acpCaps)
-	}
+	resolution := s.reportedSpeedResolutionLocked(acpCaps)
 
-	return &Info{
+	info := &Info{
 		ActiveTurnID:  s.currentTurnID,
 		Prompting:     s.isPromptingLocked(),
 		InstanceID:    s.InstanceID,
@@ -70,6 +67,7 @@ func (s *Session) infoLocked() *Info {
 		RuntimeRecovery:          store.CloneSessionRuntimeRecovery(s.RuntimeRecovery),
 		SelectedRuntime:          cloneRuntimeSelection(s.SelectedRuntime),
 		RuntimeSelectionRevision: s.RuntimeSelectionRevision,
+		StartedBy:                s.creator.StartedBy,
 		EffectiveWorkspaceAccess: s.EffectiveWorkspaceAccess,
 		EffectiveSessionApproval: s.EffectiveSessionApproval,
 		PermissionRules:          append([]store.SessionPermissionRule(nil), s.PermissionRules...),
@@ -81,6 +79,7 @@ func (s *Session) infoLocked() *Info {
 		Type:                     normalizeSessionType(s.Type),
 		Lineage:                  store.NormalizeSessionLineage(s.ID, s.Lineage),
 		Derivation:               store.CloneSessionDerivation(s.derivation),
+		FirstMessagePending:      sideFirstMessagePending(s.derivation, s.importedContext),
 		State:                    s.State,
 		PendingPermission:        pendingPermission,
 		StopActor:                s.stopActor,
@@ -102,19 +101,26 @@ func (s *Session) infoLocked() *Info {
 		AttachedTo:               strings.TrimSpace(s.AttachedTo),
 		AttachExpiresAt:          cloneSessionTimePtr(s.AttachExpiresAt),
 		TranscriptEpoch:          s.TranscriptEpoch,
-		PendingPermissionCount:   s.PendingPermissionCount,
-		PendingClarifyCount:      s.PendingClarifyCount,
-		AttentionRevision:        s.AttentionRevision,
-		LastSettledRevision:      s.LastSettledRevision,
-		LastSeenRevision:         s.LastSeenRevision,
-		LastSeenAt:               cloneSessionTimePtr(s.LastSeenAt),
-		AttentionChangedAt:       cloneSessionTimePtr(s.AttentionChangedAt),
-		EndedEarlyTurnID:         s.EndedEarlyTurnID,
-		FailureSeenAt:            cloneSessionTimePtr(s.FailureSeenAt),
-		PendingInteractions:      clonePendingInteractions(s.PendingInteractions),
 		CreatedAt:                s.CreatedAt,
 		UpdatedAt:                s.UpdatedAt,
 	}
+	s.fillAttentionLocked(info)
+	return info
+}
+
+func (s *Session) fillAttentionLocked(info *Info) {
+	info.PendingCredentialCount = s.PendingCredentialCount
+	info.PendingPermissionCount = s.PendingPermissionCount
+	info.PendingClarifyCount = s.PendingClarifyCount
+	info.BlockerState = s.BlockerState
+	info.AttentionRevision = s.AttentionRevision
+	info.LastSettledRevision = s.LastSettledRevision
+	info.LastSeenRevision = s.LastSeenRevision
+	info.LastSeenAt = cloneSessionTimePtr(s.LastSeenAt)
+	info.AttentionChangedAt = cloneSessionTimePtr(s.AttentionChangedAt)
+	info.EndedEarlyTurnID = s.EndedEarlyTurnID
+	info.FailureSeenAt = cloneSessionTimePtr(s.FailureSeenAt)
+	info.PendingInteractions = clonePendingInteractions(s.PendingInteractions)
 }
 
 // currentState reads the state without an Info snapshot. Prompt delivery calls it for each event.
@@ -151,9 +157,10 @@ func (s *Session) IdentityInfo() *Info {
 	links := store.SessionLineage{}
 	if s.Lineage != nil {
 		links = *s.Lineage
-		links.PermissionPolicy = store.SessionPermissionPolicy{}
+		links.PermissionPolicy = nil
 	}
 	return &Info{
+		StartedBy:                s.creator.StartedBy,
 		ID:                       s.ID,
 		ProfileID:                s.ProfileID,
 		Name:                     s.Name,
@@ -261,6 +268,7 @@ func (s *Session) infoSummaryLocked() *Info {
 		RuntimeRecovery:          store.CloneSessionRuntimeRecovery(s.RuntimeRecovery),
 		SelectedRuntime:          cloneRuntimeSelection(s.SelectedRuntime),
 		RuntimeSelectionRevision: s.RuntimeSelectionRevision,
+		StartedBy:                s.creator.StartedBy,
 		EffectiveWorkspaceAccess: s.EffectiveWorkspaceAccess,
 		EffectiveSessionApproval: s.EffectiveSessionApproval,
 		PermissionRules:          append([]store.SessionPermissionRule(nil), s.PermissionRules...),
@@ -272,6 +280,7 @@ func (s *Session) infoSummaryLocked() *Info {
 		Type:                     normalizeSessionType(s.Type),
 		Lineage:                  store.NormalizeSessionLineage(s.ID, s.Lineage),
 		Derivation:               store.CloneSessionDerivation(s.derivation),
+		FirstMessagePending:      sideFirstMessagePending(s.derivation, s.importedContext),
 		State:                    s.State,
 		PendingPermission:        pendingPermission,
 		StopActor:                s.stopActor,
@@ -290,8 +299,10 @@ func (s *Session) infoSummaryLocked() *Info {
 		AttachedTo:               strings.TrimSpace(s.AttachedTo),
 		AttachExpiresAt:          cloneSessionTimePtr(s.AttachExpiresAt),
 		TranscriptEpoch:          s.TranscriptEpoch,
+		PendingCredentialCount:   s.PendingCredentialCount,
 		PendingPermissionCount:   s.PendingPermissionCount,
 		PendingClarifyCount:      s.PendingClarifyCount,
+		BlockerState:             s.BlockerState,
 		AttentionRevision:        s.AttentionRevision,
 		LastSettledRevision:      s.LastSettledRevision,
 		LastSeenRevision:         s.LastSeenRevision,
@@ -312,10 +323,7 @@ func (s *Session) hydrateLiveDetails(info *Info) {
 	}
 	s.mu.RLock()
 	acpCaps, acpCapsKnown := s.capabilitiesSnapshotLocked()
-	resolution := speedpkg.CloneResolution(s.SpeedResolution)
-	if acpCaps.SpeedResolution != nil {
-		resolution = s.speedResolutionForCapsLocked(acpCaps)
-	}
+	resolution := s.reportedSpeedResolutionLocked(acpCaps)
 	busyInput := s.busyInputStateLocked(acpCaps)
 	effectivePerms := reportedPermissionMode(s.EffectivePermissions, acpCaps.PermissionModeDegraded)
 	commands := s.advertisedCommandsViewLocked()
@@ -388,4 +396,14 @@ func (s *Session) runtimeSignalsLocked() (string, bool) {
 		return "", false
 	}
 	return s.process.KernelToken, s.process.HasPendingPermission()
+}
+
+func (s *Session) recorderHandle() EventRecorder {
+	if s == nil {
+		return nil
+	}
+
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	return s.recorder
 }

@@ -84,6 +84,25 @@ export const AGENT_SUDO_TERMINAL = baseTerminal({
   foreground: { command: "sudo", started_at: "2026-08-25T12:47:30Z" },
 });
 
+/** A shell that an agent on another computer opened here. */
+export const REMOTE_AGENT_TERMINAL = baseTerminal({
+  id: "term-7b20d4c9e1f3",
+  title: "",
+  viewers: 0,
+  owner: {
+    session_id: "",
+    home_session_id: "",
+    opened_by: "remote_agent",
+    remote: {
+      agent_name: "release-lead",
+      computer_id: "cmp_studio",
+      computer_name: "Mac Studio",
+      session_id: "sess-release",
+      title: "Cut the release",
+    },
+  },
+});
+
 /** `make gate` — exec-born, so a read-only log rather than a prompt. */
 export const MAKE_GATE_TERMINAL = baseTerminal({
   id: "term-a03b558d21f0",

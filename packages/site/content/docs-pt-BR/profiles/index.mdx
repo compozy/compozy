@@ -28,7 +28,9 @@ Dois aspectos merecem atenção. **As worktrees aparecem em todos os perfis** po
 
 Os perfis organizam o trabalho sem restringir o acesso.
 
-Você pode selecionar qualquer perfil a qualquer momento. A visualização agregada mostra todos de uma vez. Não há bloqueios nem regras de ocultação entre perfis. O CompozyOS opera com uma pessoa em um computador. Nesse modelo, não há outra identidade contra a qual aplicar uma barreira entre perfis. As sessões de agente trabalham no perfil em que começaram. O [modo de permissão](/docs/sessions/permissions#cross-workspace-access) da sessão rege a leitura de outros perfis. `approve-all` permite a leitura, `approve-reads` pede autorização antes e `deny-all` nunca permite. Somente um agente com a permissão [`workspace_access: unrestricted`](/docs/user-scope/unrestricted-agents) pode alterar trabalho em outros perfis.
+Você pode selecionar qualquer perfil a qualquer momento. A visualização agregada mostra todos de uma vez. Não há bloqueios nem regras de ocultação entre perfis. O CompozyOS opera com uma pessoa em um computador. Nesse modelo, não há outra identidade contra a qual aplicar uma barreira entre perfis. O [nível da sessão](/docs/sessions/permissions#cross-workspace-access) rege leituras e alterações em outros perfis.
+Acesso total permite ambas. Os níveis intermediários perguntam por destino. `deny-all` recusa ambas.
+O [acesso ampliado](/docs/user-scope/unrestricted-agents) dispensa a pergunta nos níveis inferiores.
 
 Para garantir confidencialidade entre dois contextos, use outro mecanismo. O controle de acesso para várias pessoas é uma iniciativa separada e está fora deste recurso.
 

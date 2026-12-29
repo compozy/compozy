@@ -14,6 +14,9 @@ import {
   useTopbarSlot,
 } from "@compozy/ui";
 
+import { LOCAL_COMPUTER_ID } from "@/lib/computer-scope";
+import { OnePasswordView } from "@/systems/credentials";
+
 import { useVaultPage } from "../hooks/use-vault-page";
 import { vaultSecretTitle } from "../lib/vault-secret-title";
 import type { VaultRouteSearch } from "../lib/vault-route-search";
@@ -22,6 +25,7 @@ import { VaultListFilters } from "../components/vault-list-filters";
 import { VaultSecretSheet } from "../components/vault-secret-sheet";
 import { VaultSecretsList } from "../components/vault-secrets-list";
 import { VaultSecurityNote } from "../components/vault-security-note";
+import { VaultTabSwitch } from "../components/vault-tab-switch";
 import type { VaultSecret } from "../types";
 
 type VaultPageModel = ReturnType<typeof useVaultPage>;
@@ -30,16 +34,23 @@ export function VaultPage({ search = {} }: { search?: VaultRouteSearch }) {
   const locale = useLocale();
 
   const page = useVaultPage(search);
+  const onePassword = page.tab === "1password";
 
   useTopbarSlot({
     glyph: <KeyRound />,
-    count: vaultHeadCount(page),
+    count: onePassword ? undefined : vaultHeadCount(page),
     crumb: m.vault_vault({}, { locale }),
-    actions: <VaultTopbarActions page={page} />,
+    actions: onePassword ? undefined : <VaultTopbarActions page={page} />,
     // Search, namespace and view are static controls: they stay put while the list loads.
     toolbar: <VaultListingToolbar page={page} />,
   });
 
+  if (onePassword)
+    return (
+      <ListingPage data-testid="vault-shell">
+        <OnePasswordView computerId={LOCAL_COMPUTER_ID} />
+      </ListingPage>
+    );
   return (
     <ListingPage data-testid="vault-shell">
       <VaultSecurityNote browser={page.namespace === "browser"} />
@@ -126,9 +137,19 @@ function VaultTopbarActions({ page }: { page: VaultPageModel }) {
 function VaultListingToolbar({ page }: { page: VaultPageModel }) {
   const locale = useLocale();
 
+  const tabs = page.hasOnePassword ? (
+    <VaultTabSwitch onChange={page.setTab} tab={page.tab} />
+  ) : null;
+  if (page.tab === "1password")
+    return (
+      <ListingToolbar>
+        <ListingToolbar.Leading>{tabs}</ListingToolbar.Leading>
+      </ListingToolbar>
+    );
   return (
     <ListingToolbar>
       <ListingToolbar.Leading>
+        {tabs}
         <ListingToolbar.Search
           aria-label={m.vault_search_secrets({}, { locale })}
           data-testid="vault-page-prefix"

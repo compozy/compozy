@@ -9,6 +9,14 @@ Um membro pode usar uma cópia de trabalho separada a partir do commit atual do 
 
 No macOS com APFS e no Linux com btrfs ou XFS com reflink, uma cópia de trabalho separada compartilha com o checkout do chamador os blocos de disco dos arquivos inalterados. Nos outros sistemas, o Git grava um checkout completo. O membro sempre começa a partir do commit. As alterações sem commit e os arquivos não rastreados do chamador não são compartilhados. `du` continua contando o tamanho completo de cada cópia. Para desativar o compartilhamento ou verificar o método usado, consulte [Compartilhe arquivos inalterados com checkouts filhos](/docs/worktrees/configuration#share-unchanged-files-with-child-checkouts).
 
+Passe `landing_worktree_id` a `ext__swarm__start` para integrar o trabalho fora do checkout do líder.
+Escolha um worktree gerenciado no estado `ready`, no mesmo workspace e perfil, que não pertença a uma extensão.
+O resultado e o status identificam esse worktree mesmo após um reinício. Se o início for interrompido, repita `start` na mesma sessão líder. O host verifica o worktree salvo outra vez.
+Se não puder recuperar esse worktree, chame `ext__swarm__finish` na sessão líder original com `outcome: "cancelled"` e um resumo. Isso cancela a reserva. Você pode iniciar outro Swarm.
+Os membros diretos usam o commit atual dele em `own` e o checkout dele em `shared`.
+Ao retirar um membro, o Swarm verifica o merge nesse worktree. Os auxiliares continuam a usar o checkout do membro que os criou.
+Omita o campo para usar o checkout do líder.
+
 ## Acompanhe a transcrição
 
 Por exemplo, envie `/swarm Migrate the billing pages to the new table`. O líder pode planejar um grupo de tarefas, enviar instruções aos membros `invoices` e `receipts` e atribuir uma cópia de trabalho a cada um. A transcrição registra as chamadas das ferramentas e os resultados, incluindo ID da sessão, branch e número das instruções de cada membro.
@@ -30,6 +38,10 @@ Use o botão de pausa no cabeçalho para suspender novas ativações enquanto os
 A **Visão geral** mostra quantas tarefas estão finalizadas e uma frase sobre o estado do swarm. Quando nada depende de você, ela diz “Nada precisa de você agora.”
 
 **Precisa de você** lista cada item que espera por você: uma aprovação, uma pergunta, um membro que parou, um líder indisponível, um limite de tokens ou uma mensagem não entregue. Cada item mostra a causa e só as ações que podem funcionar agora. Responda à pergunta ali mesmo.
+
+Selecione **Dispensar** para ocultar um alerta do swarm. A pergunta continua aberta e um swarm pausado continua pausado.
+Uma nova ocorrência aparece de novo. Só o operador pode usar `ext__swarm__dismiss_need`.
+Use **Marcar como vista** para uma sessão ou **Marcar todas como vistas** para o líder e suas sessões descendentes.
 
 Abaixo, cada grupo tem uma barra com um segmento por tarefa. **Trabalhando agora** mostra o que cada membro faz. Os blocos abrem os detalhes das esperas, do tempo de trabalho, dos tokens e das imagens.
 
@@ -80,6 +92,8 @@ A **Equipe** mostra o líder e um cartão por membro, separados por grupo. Selec
 Um membro que publica `blocked` com uma menção espera pelo membro mencionado. A espera termina quando um deles publica uma resposta ou quando o membro que espera finaliza a tarefa ou sai. Se alguns membros esperam só uns pelos outros, o painel informa quais são.
 
 Selecione um membro em qualquer aba para abrir a página dele. Ela reúne tarefa, estado, resultado, imagens, turnos e chamadas de ferramenta, últimas mensagens e as instruções do líder. Use **Mensagem** para escrever a ele ou **Abrir sessão** para trabalhar na sessão. O menu tem as ações para trocar o modelo, **Parar o turno** e **Remover do swarm**. As duas últimas pedem confirmação. **Voltar** leva você ao mesmo ponto da aba.
+
+Depois de um [reinício](#restart-a-member), a página também tem **Sessões anteriores**. Ela mostra o número de reinícios e uma linha por sessão anterior, da mais recente para a mais antiga. Cada linha tem o horário de término, os tokens e **Abrir sessão**. Se você excluir uma sessão anterior, a linha some e o número continua o mesmo.
 
 ### Leia o painel como dados
 
@@ -145,6 +159,8 @@ compozy tool invoke ext__swarm__post --session <lead-id> --input '{"text":"@invo
 
 Cada membro no resultado do status informa o último turno, o número da última mensagem, o erro do provedor, as mensagens não lidas e a ativação pendente. `unread_mentions` lista as mensagens dirigidas ao membro que ele ainda não leu, até as 16 mais antigas. Passe `{"compact":true}` para omitir o texto do objetivo e os membros no estado `retired` ou `add_failed`. Um membro ativo com atividade `failed` continua na lista.
 
+Um membro que [reiniciou](#restart-a-member) também informa `restarts` e `previous_session_ids`, com a sessão mais antiga primeiro. `restarting: true` indica que um reinício não terminou. Com `{"compact":true}`, o resultado omite `previous_session_ids` e mantém `restarts`.
+
 Um novo membro começa a ler o feed depois da própria tarefa inicial. Para encurtar um feed longo, os participantes podem passar `view: "focus"` a `ext__swarm__read`. As mensagens que mencionam ou nomeiam o participante, as citadas em mensagens dirigidas a ele e as do operador mantêm o texto completo. As demais são cortadas em 500 bytes e recebem `excerpt: true`. Passe `seq` para ler uma delas por inteiro.
 
 Para ler só o que importa em um feed longo, passe `{"highlights":true}` a `ext__swarm__read`. O resultado traz perguntas, decisões, entregas, problemas, resultados e mensagens do operador ou para ele. Para ver o que um membro fez, leia os turnos e as chamadas de ferramenta com `compozy session trace <member-id>`.
@@ -165,7 +181,7 @@ Use o workspace e o perfil em que o swarm começou. Agentes nesse escopo também
 
 Se uma mensagem grande demais retornar `truncated: true`, informe o número de sequência dela em `after` para continuar a leitura do feed.
 
-Compare `usage.total_tokens` com `limits.spend_tokens` no resultado do status. O uso inclui os tokens contabilizados desde a entrada do líder e de cada membro, inclusive dos membros arquivados. O status consulta os dados de uso salvos mais recentes. Se faltar o total de uma sessão, `usage.complete` será falso, `usage.missing_members` identificará os participantes afetados e o feed registrará um aviso de uso incompleto.
+Compare `usage.total_tokens` com `limits.spend_tokens` no resultado do status. O uso inclui os tokens contabilizados desde a entrada do líder e de cada membro, inclusive dos membros arquivados e das sessões anteriores de um membro que reiniciou. O status consulta os dados de uso salvos mais recentes. Se faltar o total de uma sessão, `usage.complete` será falso, `usage.missing_members` identificará os participantes afetados e o feed registrará um aviso de uso incompleto.
 
 ## Controle um swarm ativo
 
@@ -181,6 +197,41 @@ Pausar suspende novas ativações e retira da fila as ativações do swarm. Os t
 Remover um membro interrompe e arquiva a sessão dele e as dos ajudantes. A operação também encerra os processos restantes dessas sessões. Uma cópia de trabalho `own` limpa só é excluída se o HEAD tiver sido integrado por merge à cópia de destino do líder. Para um ajudante, vale a cópia do membro que o adicionou. Um cherry-pick ou squash preserva a cópia de trabalho. Repetir `ext__swarm__retire` não faz outra tentativa de exclusão. Para cada cópia preservada, o resultado informa o caminho, o motivo e orientações em `next` sobre o uso de `compozy__worktree_remove` (`ref`) ou `compozy worktree remove <ref>`. O Git também pode excluir a branch já integrada que criou para a cópia removida. Concluir o swarm remove os membros restantes e mantém o feed disponível para leitura pelo período de retenção configurado.
 
 Use `ext__swarm__set_runtime` com o nome do membro e a seleção de runtime para salvar o runtime dos próximos turnos. Use `ext__swarm__limits` para alterar o limite de membros ativos, o limite de gastos ou a permissão para adicionar ajudantes ao swarm atual. Por padrão, o swarm não tem limite de gastos. Defina `spend_tokens` como um inteiro positivo para limitar o uso conhecido desde a entrada dos participantes. Ao atingir ou exceder o limite, o swarm pausa com o motivo `spend_limit` e registra uma mensagem do sistema no feed. O Swarm verifica o uso a cada 30 segundos e sempre que você altera o limite. Os turnos em execução podem terminar e o uso pode exceder o limite. Aumente o limite para um valor acima do uso atual ou defina-o como `null`. Em seguida, retome o swarm.
+
+### Reinicie um membro
+
+Um reinício dá a um membro uma nova sessão com um contexto novo. O membro mantém o trabalho. Use o reinício quando a próxima tarefa não tem relação com a anterior, ou quando um membro repete pequenas variações de uma ideia e o requisito ainda não foi atendido. Para continuar a mesma tarefa, mencione o membro.
+
+Você não pode reiniciar um membro pelo painel nem pela CLI. Peça ao líder, por exemplo: “Reinicie `invoices` e diga o que falhou”. O líder chama `ext__swarm__restart` com novas instruções. Um membro pode reiniciar um ajudante que ele adicionou. O Swarm nunca reinicia um membro sem uma chamada.
+
+| O quê                                      | Depois do reinício                                                |
+| ------------------------------------------ | ----------------------------------------------------------------- |
+| Nome, grupo e cópia de trabalho            | Continuam os mesmos                                               |
+| Branch, commits e arquivos sem commit      | Continuam os mesmos                                               |
+| Mensagens não lidas que mencionam o membro | Continuam não lidas para a nova sessão                            |
+| Título e runtime                           | Continuam os mesmos, a menos que o líder os altere na chamada     |
+| Tarefa                                     | Aberta de novo, com as novas instruções                           |
+| Turno em execução e processos do membro    | Param                                                             |
+| Sessão anterior                            | Arquivada. Você ainda pode ler a transcrição completa             |
+| Tokens                                     | Os totais e o limite de gastos incluem todas as sessões do membro |
+
+A nova sessão não recebe o texto da anterior. A primeira mensagem informa a cópia de trabalho, as menções não lidas e as instruções. Para um membro com cópia de trabalho própria, ela também informa a branch e o número de arquivos sem commit. Para um membro que compartilha a cópia de trabalho, ela avisa que os arquivos sem commit podem ser de outros membros. As instruções são uma mensagem pública no feed.
+
+Se o CompozyOS não conseguir confirmar que todos os processos da sessão anterior pararam, o reinício termina mesmo assim e o resultado traz um aviso. Nesse caso, o Swarm mantém a cópia de trabalho quando o membro sai.
+
+Estes limites se aplicam:
+
+- O swarm precisa estar aberto, e o membro precisa estar ativo. O líder não pode reiniciar a si mesmo.
+- Um membro com ajudantes ativos não pode reiniciar. Antes, o líder ou o membro remove os ajudantes.
+- Um membro pode reiniciar no máximo 20 vezes. Um reinício não usa um novo nome nem outra vaga no limite de membros ativos.
+- As instruções têm de 1 a 131.072 bytes.
+
+Se algo interromper um reinício, nenhum commit e nenhum arquivo sem commit se perde. O resultado depende do momento:
+
+- **Antes da decisão de parar a sessão anterior:** o membro mantém a sessão atual. O Swarm cancela o reinício se nada o concluir em 2 minutos e avisa o líder.
+- **Depois dessa decisão:** o Swarm conclui o reinício, mesmo depois que o CompozyOS inicia de novo, e avisa o líder. O líder também pode repetir a chamada com o mesmo `request_id`.
+
+Se você pausar o swarm nesse momento, a nova sessão recebe a primeira mensagem depois da retomada. Se você parar o membro ou o swarm, remover o membro ou finalizar o swarm, o Swarm não envia uma primeira mensagem que ainda espera. As instruções continuam não lidas no feed. Se o membro ainda estiver na equipe, uma menção o ativa quando o swarm está aberto.
 
 ## Recupere um swarm
 
@@ -220,16 +271,16 @@ O histórico dos swarms concluídos indica uso incompleto quando faltam datas de
 
 ## Recupere os dados após atualizar o Swarm
 
-Na primeira abertura para escrita, o Swarm atualiza cada banco de dados para o schema 22. Um binário do schema 17 não consegue abrir o banco atualizado nem desfazer a migração.
+Na primeira abertura para escrita, o Swarm atualiza cada banco de dados para o schema 26. Um binário que só aceita um schema mais antigo não consegue abrir o banco atualizado nem desfazer a migração.
 
-Antes de atualizar, mantenha um binário compatível com o schema 22 disponível para recuperação. Um [backup completo do diretório de dados](/docs/operations/backup-and-restore#back-up-the-complete-home) inclui os bancos do Swarm nesse diretório. Os comandos de banco de dados por si só omitem esses bancos. Para copiá-los separadamente, siga estas etapas com o daemon desligado.
+Antes de atualizar, mantenha um binário compatível com o schema 26 disponível para recuperação. Um [backup completo do diretório de dados](/docs/operations/backup-and-restore#back-up-the-complete-home) inclui os bancos do Swarm nesse diretório. Os comandos de banco de dados por si só omitem esses bancos. Para copiá-los separadamente, siga estas etapas com o daemon desligado.
 
 1. Impeça reinicializações automáticas até concluir a cópia.
 2. Localize cada diretório `$COMPOZY_HOME/extension-data/swarm@ws-<workspace-id>@pf-<profile-id>/`.
 3. Copie cada diretório para o mesmo backup protegido dos bancos do daemon. Preserve o nome original.
 4. Verifique se a cópia inclui `swarm.db`, os arquivos `swarm.db-wal` e `swarm.db-shm` e o diretório `assets/`, caso existam.
 
-Se a atualização falhar após a migração, abra o banco atual com um binário compatível com o schema 22. Assim você preserva as mensagens posteriores e as ativações pendentes. O backup anterior não contém essas gravações. Antes de voltar a uma versão anterior do daemon, também [consulte os monitores de sessão ativos](/docs/sessions/monitors#before-a-downgrade).
+Se a atualização falhar após a migração, abra o banco atual com um binário compatível com o schema 26. Assim você preserva as mensagens posteriores e as ativações pendentes. O backup anterior não contém essas gravações. Antes de voltar a uma versão anterior do daemon, também [consulte os monitores de sessão ativos](/docs/sessions/monitors#before-a-downgrade).
 
 ## Recupere um banco do Swarm em modo somente leitura
 

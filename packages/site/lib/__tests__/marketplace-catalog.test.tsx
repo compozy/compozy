@@ -414,12 +414,9 @@ describe("marketplace bundled resources", () => {
         extension.name
       ).toEqual([]);
     }
-    const panels = ["spec-cycle", "swarm"].map(name => {
-      const extension = bundledExtensions.find(item => item.name === name)!;
-      return localizedBundle(extension, "pt-BR").tools.find(tool => tool.name === "panel_read")
-        ?.description;
-    });
-    expect(panels[0]).not.toBe(panels[1]);
+    expect(
+      bundledExtensions.find(item => item.name === "spec-cycle")?.tools.map(tool => tool.name)
+    ).toEqual(["render_overview"]);
   });
 
   it("offers inspection and a detail page for each bundled extension", async () => {

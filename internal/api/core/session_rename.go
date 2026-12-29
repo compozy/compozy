@@ -39,7 +39,7 @@ func (h *BaseHandlers) RenameSession(c *gin.Context) {
 		h.respondError(c, StatusForSessionError(err), err)
 		return
 	}
-	payload, err := h.sessionPayloadWithOptionalHealth(c.Request.Context(), info, false)
+	payload, err := h.sessionPayloadForCaller(c, info, false)
 	if err != nil {
 		h.respondError(c, StatusForSessionError(err), err)
 		return

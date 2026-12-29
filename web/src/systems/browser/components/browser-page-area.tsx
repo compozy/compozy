@@ -154,6 +154,7 @@ function BrowserPageSurface({
           onRefresh={view.refresh}
           onFirstPress={view.onFirstPress}
           onRepeatAction={onRepeatAction}
+          onShowPrompt={app.onOpenTab}
         />
       )}
       {editor.session && (!native || editor.tool !== "select") && (

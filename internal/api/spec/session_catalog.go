@@ -20,8 +20,11 @@ const (
 func sessionCatalogOperations() []OperationSpec {
 	return append(sessionLabelOperations(), []OperationSpec{
 		sessionCatalogListOperation(),
+		sessionRowsOperation(false),
+		sessionRowsOperation(true),
 		sessionCatalogFacetsOperation(),
 		sessionCatalogStreamOperation(),
+		sessionMessagesOperation(),
 		sessionWaitOperation(),
 		sessionPromptCancelOperation(),
 		sessionPresenceOperation(),
@@ -363,6 +366,7 @@ func sessionCatalogStreamOperation() OperationSpec {
 					responseBodyOf[contract.OperatorNotificationEventPayload](),
 					responseBodyOf[contract.AgentInstancePayload](),
 					responseBodyOf[contract.MCPAuthGrantRejectedEventPayload](),
+					responseBodyOf[contract.SessionMessagePayload](),
 				),
 				ContentType: specContentTypeEventStream,
 			},

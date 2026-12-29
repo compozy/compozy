@@ -32,9 +32,11 @@ type seeder struct {
 	lifetime context.Context
 	stop     context.CancelFunc
 	slot     chan struct{}
+	treeSlot chan struct{}
 	tasks    sync.WaitGroup
 	mu       sync.Mutex
 	runs     map[string]*seedRun
+	treeRuns map[string]bool
 	retries  map[string]seedRetry
 }
 
@@ -53,6 +55,7 @@ func newSeeder() *seeder {
 	return &seeder{
 		lifetime: lifetime, stop: stop, slot: make(chan struct{}, 1),
 		runs: make(map[string]*seedRun), retries: make(map[string]seedRetry),
+		treeSlot: make(chan struct{}, 1), treeRuns: make(map[string]bool),
 	}
 }
 
@@ -73,7 +76,7 @@ func (q *seeder) start(dir string, task func(context.Context) error) *seedRun {
 	default:
 	}
 	q.tasks.Go(func() {
-		err := q.run(admitted, task)
+		err := q.run(q.slot, admitted, task)
 		q.settle(dir, run, err)
 	})
 	if !admitted {
@@ -82,15 +85,40 @@ func (q *seeder) start(dir string, task func(context.Context) error) *seedRun {
 	return run
 }
 
-func (q *seeder) run(admitted bool, task func(context.Context) error) error {
+// Private writes must not delay imports, even for a new HEAD in the same checkout.
+// A busy write slot leaves the next write under the caller's deadline.
+func (q *seeder) startTree(dir string, write func(context.Context) error) <-chan error {
+	q.mu.Lock()
+	defer q.mu.Unlock()
+	if q.lifetime.Err() != nil || q.treeRuns[dir] {
+		return nil
+	}
+	select {
+	case q.treeSlot <- struct{}{}:
+	default:
+		return nil
+	}
+	done := make(chan error, 1)
+	q.treeRuns[dir] = true
+	q.tasks.Go(func() {
+		err := q.run(q.treeSlot, true, write)
+		q.mu.Lock()
+		delete(q.treeRuns, dir)
+		q.mu.Unlock()
+		done <- err
+	})
+	return done
+}
+
+func (q *seeder) run(slot chan struct{}, admitted bool, task func(context.Context) error) error {
 	if !admitted {
 		select {
-		case q.slot <- struct{}{}:
+		case slot <- struct{}{}:
 		case <-q.lifetime.Done():
 			return q.lifetime.Err()
 		}
 	}
-	defer func() { <-q.slot }()
+	defer func() { <-slot }()
 	ctx, cancel := context.WithTimeout(q.lifetime, seedTimeout)
 	defer cancel()
 	return task(ctx)
@@ -113,10 +141,10 @@ func (q *seeder) settle(dir string, run *seedRun, err error) {
 func (q *seeder) active(dir string) bool {
 	q.mu.Lock()
 	defer q.mu.Unlock()
-	return q.runs[dir] != nil
+	return q.runs[dir] != nil || q.treeRuns[dir]
 }
 
-// Shutdown cancels outstanding imports and joins them.
+// Shutdown cancels and joins both imports and private writes.
 func (s *Store) Shutdown(ctx context.Context) error {
 	s.seeds.mu.Lock()
 	s.seeds.stop()

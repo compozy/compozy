@@ -36,6 +36,7 @@ describe("terminalPermissionDetail", () => {
       cwd: "~/dev/atlas-api",
       terminalId: null,
       risk: "ordinary",
+      parameters: [],
     });
   });
 
@@ -68,6 +69,7 @@ describe("terminalPermissionDetail", () => {
       title: "release shell",
       cwd: "~/dev/atlas-api",
       shell: "/bin/zsh",
+      parameters: [],
     });
   });
 
@@ -77,6 +79,7 @@ describe("terminalPermissionDetail", () => {
       title: null,
       cwd: null,
       shell: null,
+      parameters: [],
     });
   });
 
@@ -92,7 +95,29 @@ describe("terminalPermissionDetail", () => {
       cwd: null,
       terminalId: null,
       risk: "ordinary",
+      parameters: [],
     });
+  });
+
+  it.each([
+    ["compozy__terminal_exec", { command: "bun", risk: "ordinary" }],
+    ["compozy__terminal_open", { title: "release shell" }],
+  ])("Should keep every other field of %s, and never drop one in silence", (tool, input) => {
+    const detail = terminalPermissionDetail(tool, {
+      ...input,
+      env: { STAGE: "production", TOKEN: "[REDACTED]" },
+      workspace: "ws_web",
+      cwd: 7,
+      visible: true,
+    });
+
+    expect(detail?.parameters).toEqual([
+      { name: "env.STAGE", value: "production", protected: false },
+      { name: "env.TOKEN", value: null, protected: true },
+      { name: "workspace", value: "ws_web", protected: false },
+      { name: "cwd", value: "7", protected: false },
+      { name: "visible", value: "true", protected: false },
+    ]);
   });
 
   it("Should withhold remembered decisions when the command always asks", () => {
@@ -165,6 +190,7 @@ describe("TerminalApprovalDetail", () => {
           title: "release shell",
           cwd: "~/dev/atlas-api",
           shell: "/bin/zsh",
+          parameters: [],
         }}
       />
     );
@@ -184,6 +210,7 @@ describe("TerminalApprovalDetail", () => {
           cwd: "~/dev/atlas-api",
           terminalId: null,
           risk: "ordinary",
+          parameters: [],
         }}
       />
     );
@@ -195,6 +222,32 @@ describe("TerminalApprovalDetail", () => {
     expect(screen.queryByTestId("terminal-approval-irreversible")).not.toBeInTheDocument();
   });
 
+  it("Should show the environment, and name a protected variable without its value", () => {
+    render(
+      <TerminalApprovalDetail
+        detail={{
+          kind: "exec",
+          command: "make deploy",
+          cwd: null,
+          terminalId: null,
+          risk: "ordinary",
+          parameters: [
+            { name: "env.STAGE", value: "production", protected: false },
+            { name: "env.TOKEN", value: null, protected: true },
+          ],
+        }}
+      />
+    );
+
+    const rows = screen.getAllByRole("definition");
+    expect(screen.getAllByRole("term").map(term => term.textContent)).toEqual([
+      "env.STAGE",
+      "env.TOKEN",
+    ]);
+    expect(rows[0]).toHaveTextContent(/^production$/);
+    expect(rows[1]).toHaveTextContent(/^protected$/);
+  });
+
   it("Should omit invented folder and title when the payload left them out", () => {
     const { rerender } = render(
       <TerminalApprovalDetail
@@ -204,6 +257,7 @@ describe("TerminalApprovalDetail", () => {
           cwd: null,
           terminalId: null,
           risk: "ordinary",
+          parameters: [],
         }}
       />
     );
@@ -212,7 +266,7 @@ describe("TerminalApprovalDetail", () => {
 
     rerender(
       <TerminalApprovalDetail
-        detail={{ kind: "open", title: null, cwd: null, shell: "/bin/zsh" }}
+        detail={{ kind: "open", title: null, cwd: null, shell: "/bin/zsh", parameters: [] }}
       />
     );
     const open = screen.getByTestId("terminal-open-approval-detail");
@@ -230,6 +284,7 @@ describe("TerminalApprovalDetail", () => {
           cwd: "~/dev/atlas-api",
           terminalId: null,
           risk: "irreversible",
+          parameters: [],
         }}
       />
     );
@@ -248,6 +303,7 @@ describe("TerminalApprovalDetail", () => {
           cwd: "~/dev/atlas-api",
           terminalId: null,
           risk: "unclassifiable",
+          parameters: [],
         }}
       />
     );

@@ -135,7 +135,7 @@ func legacyJournalProfiles(ctx context.Context, path string) (profiles []string,
 	} else if err != nil {
 		return nil, err
 	}
-	uri := url.URL{Scheme: "file", Path: path, RawQuery: "mode=ro"}
+	uri := url.URL{Scheme: sqliteFileScheme, Path: path, RawQuery: "mode=ro"}
 	db, err := sql.Open("sqlite", uri.String())
 	if err != nil {
 		return nil, err

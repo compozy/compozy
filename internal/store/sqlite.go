@@ -19,7 +19,7 @@ func OpenSQLiteDatabase(
 	path string,
 	initialize func(context.Context, *sql.DB) error,
 ) (*sql.DB, error) {
-	return openSQLiteDatabaseWithPragmas(ctx, path, nil, initialize)
+	return openSQLiteDatabaseWithPragmas(ctx, path, nil, initialize, nil)
 }
 
 // OpenSQLiteDatabaseWithPragmas opens a SQLite database with additional driver-level pragmas.
@@ -29,7 +29,7 @@ func OpenSQLiteDatabaseWithPragmas(
 	pragmas []string,
 	initialize func(context.Context, *sql.DB) error,
 ) (*sql.DB, error) {
-	return openSQLiteDatabaseWithPragmas(ctx, path, pragmas, initialize)
+	return openSQLiteDatabaseWithPragmas(ctx, path, pragmas, initialize, nil)
 }
 
 // OpenSQLiteReadPool reserves read-only connections independently of writer admission and capacity.
@@ -65,11 +65,19 @@ func OpenSQLiteImmutableReadOnly(ctx context.Context, path string) (*sql.DB, err
 	return db, nil
 }
 
+// OpenObservedSQLiteDatabase installs write hooks on every runtime writer after initialization.
+func OpenObservedSQLiteDatabase(ctx context.Context, path string, pragmas []string,
+	initialize func(context.Context, *sql.DB) error, observer SQLiteWriteObserver,
+) (*sql.DB, error) {
+	return openSQLiteDatabaseWithPragmas(ctx, path, pragmas, initialize, observer)
+}
+
 func openSQLiteDatabaseWithPragmas(
 	ctx context.Context,
 	path string,
 	pragmas []string,
 	initialize func(context.Context, *sql.DB) error,
+	observer SQLiteWriteObserver,
 ) (*sql.DB, error) {
 	cleanPath := strings.TrimSpace(path)
 	if cleanPath == "" {
@@ -82,7 +90,7 @@ func openSQLiteDatabaseWithPragmas(
 		return nil, classifySQLiteOpenError(cleanPath, err)
 	}
 
-	db, err := openSQLiteDatabaseOnce(ctx, cleanPath, initialize, pragmas...)
+	db, err := openSQLiteWriter(ctx, cleanPath, initialize, observer, pragmas...)
 	if err != nil {
 		return nil, classifySQLiteOpenError(cleanPath, err)
 	}
@@ -93,6 +101,16 @@ func openSQLiteDatabaseOnce(
 	ctx context.Context,
 	path string,
 	initialize func(context.Context, *sql.DB) error,
+	extraPragmas ...string,
+) (*sql.DB, error) {
+	return openSQLiteWriter(ctx, path, initialize, nil, extraPragmas...)
+}
+
+func openSQLiteWriter(
+	ctx context.Context,
+	path string,
+	initialize func(context.Context, *sql.DB) error,
+	observer SQLiteWriteObserver,
 	extraPragmas ...string,
 ) (*sql.DB, error) {
 	if initialize != nil {
@@ -117,7 +135,7 @@ func openSQLiteDatabaseOnce(
 		ctx,
 		path,
 		sqliteDSN(path, extraPragmas...),
-		defaultSQLiteStmtCacheLimit,
+		defaultSQLiteStmtCacheLimit, observer,
 	)
 	if err != nil {
 		return nil, err
@@ -151,18 +169,23 @@ func openSQLiteHandleWithStmtCache(
 	ctx context.Context,
 	path string,
 	dsn string,
-	stmtCacheLimit int,
+	stmtCacheLimit int, observers ...SQLiteWriteObserver,
 ) (*sql.DB, error) {
 	connector, err := NewSQLiteConnector(dsn)
 	if err != nil {
 		return nil, fmt.Errorf("store: open sqlite database %q: %w", path, err)
 	}
 	identity := &sqliteFileDriver{Driver: connector.Driver()}
+	database := sqliteDatabaseKind(filepath.Base(path))
 	var wrapped = connector
 	if stmtCacheLimit > 0 {
-		wrapped = &stmtCacheConnector{Connector: connector, limit: stmtCacheLimit}
+		cache := &stmtCacheConnector{Connector: connector, limit: stmtCacheLimit, database: database}
+		if len(observers) != 0 {
+			cache.observer = observers[0]
+		}
+		wrapped = cache
 	}
-	db := sql.OpenDB(&sqliteFileConnector{Connector: wrapped, identity: identity})
+	db := OpenSQLitePool(&sqliteFileConnector{Connector: wrapped, identity: identity}, database)
 	db.SetMaxOpenConns(defaultMaxOpenConns)
 	db.SetMaxIdleConns(defaultMaxIdleConns)
 	db.SetConnMaxIdleTime(defaultConnMaxIdleTime)

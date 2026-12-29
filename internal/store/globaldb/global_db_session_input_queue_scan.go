@@ -105,6 +105,7 @@ func scanSessionInputOrigin(row *sqlcgen.SessionInputQueue, entry *store.Session
 	entry.HumanIngress = row.HumanIngress != 0
 	entry.AppIngress = row.AppIngress != 0
 	entry.SupersededBy = strings.TrimSpace(row.SupersededBy.String)
+	entry.OriginSenderKey = row.OriginSenderKey
 	entry.OriginSessionID = strings.TrimSpace(row.OriginSessionID)
 }
 

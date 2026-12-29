@@ -1,3 +1,4 @@
+import { SubagentSeenAction } from "@/systems/session/components/subagents/subagent-seen-action";
 import * as m from "@compozy/i18n/messages/shell_apps";
 import { useLocale } from "@compozy/i18n/react";
 import { useCurrentComputerId } from "@/hooks/use-current-computer-id";
@@ -96,24 +97,29 @@ function SubagentDrawerSelection({
       }
       actions={
         target && subagent?.origin !== "provider_native" ? (
-          <Tooltip>
-            <TooltipTrigger
-              render={
-                <Button
-                  variant="quiet"
-                  size="icon-sm"
-                  aria-label={m.shell_apps_open_as_session({}, { locale })}
-                  onClick={event => {
-                    onClose();
-                    navigation.openSession(target, { newWindow: event.metaKey || event.ctrlKey });
-                  }}
-                >
-                  <ArrowUpRight />
-                </Button>
-              }
-            />
-            <TooltipContent>{m.shell_apps_open_as_session({}, { locale })}</TooltipContent>
-          </Tooltip>
+          <>
+            {subagent ? (
+              <SubagentSeenAction subagent={subagent} computerId={selected?.computerId} />
+            ) : null}
+            <Tooltip>
+              <TooltipTrigger
+                render={
+                  <Button
+                    variant="quiet"
+                    size="icon-sm"
+                    aria-label={m.shell_apps_open_as_session({}, { locale })}
+                    onClick={event => {
+                      onClose();
+                      navigation.openSession(target, { newWindow: event.metaKey || event.ctrlKey });
+                    }}
+                  >
+                    <ArrowUpRight />
+                  </Button>
+                }
+              />
+              <TooltipContent>{m.shell_apps_open_as_session({}, { locale })}</TooltipContent>
+            </Tooltip>
+          </>
         ) : null
       }
       content={

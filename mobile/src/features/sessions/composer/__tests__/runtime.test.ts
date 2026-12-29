@@ -1,8 +1,10 @@
 import { ComputerApiError } from "@/data/api-error";
 import { fixtureRuntimeOptions } from "@/data/fixture-session-details";
+import { createFixtureSessionsApi } from "@/data/fixture-sessions-source";
 import { fixtureSessionSummary } from "@/data/fixture-sessions";
 import type { SessionsApi, SessionSummary } from "@/data/sessions";
 
+import { composerAccess } from "../../open-session-view";
 import {
   chooseModel,
   chooseProvider,
@@ -92,6 +94,33 @@ describe("RuntimeStore", () => {
 
   const sonnet: RuntimeDraft = { ...OPUS, model: "claude-sonnet-5-6", fast: false };
 
+  it("Should offer the agent defaults and remember a change while the session is empty", async () => {
+    const api = createFixtureSessionsApi(0);
+    const session = await api.create(REF.computerId, {
+      workspaceId: REF.workspaceId,
+      agentName: "release-watch",
+      idempotencyKey: "empty",
+    });
+    expect(composerAccess(session, "connecting")).toMatchObject({
+      canOpenRuntime: true,
+      reachable: false,
+    });
+    expect(composerAccess(summary(1), "connecting").canOpenRuntime).toBe(false);
+    const ref = { ...REF, sessionId: session.id };
+    const store = new RuntimeStore(api, ref);
+    await store.load();
+    expect(store.getSnapshot()).toMatchObject({
+      current: { provider: "claude", model: "claude-sonnet-5-6", effort: null, fast: false },
+      canReset: false,
+    });
+    store.change(OPUS);
+    await expect(store.save()).resolves.toBe(true);
+    await store.load();
+    expect(store.getSnapshot()).toMatchObject({ current: OPUS, draft: OPUS, canReset: true });
+    expect((await api.get(ref)).runtime.status).toBe("unbound");
+    expect((await api.transcript(ref)).entries).toEqual([]);
+  });
+
   it("Should save a change with the revision that the user saw", async () => {
     const setRuntime = jest.fn(async () => summary(5));
     const { store } = await setup(setRuntime);
@@ -121,6 +150,28 @@ describe("RuntimeStore", () => {
     await store.save();
     expect(setRuntime).toHaveBeenLastCalledWith(REF, runtimeSelection(sonnet), 7);
   });
+
+  it.each([0, 500])(
+    "Should show the active selection after an uncertain save (status %i)",
+    async status => {
+      const { store, computer } = await setup(async () => {
+        throw new ComputerApiError({ status });
+      });
+      store.change(sonnet);
+      computer.session = {
+        ...computer.session,
+        runtime: { status: "unbound", selection_revision: 5, selected: runtimeSelection(sonnet) },
+      };
+      await expect(store.save()).resolves.toBe(false);
+      expect(store.getSnapshot()).toMatchObject({
+        current: sonnet,
+        draft: sonnet,
+        canReset: true,
+        saving: false,
+        error: "conflict",
+      });
+    }
+  );
 
   it.each([
     { status: 409, code: null, error: "A prompt is in progress." },

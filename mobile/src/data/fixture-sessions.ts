@@ -138,6 +138,7 @@ export const fixtureStudioSessions: SessionSummary[] = [
     name: "Ship the Mexico partial-refund fix",
     agent_name: "release-watch",
     badge: "waiting-for-auth",
+    attention_acknowledgeable: true,
     board_column: "needs_you",
     turn_running: true,
     updated_at: minutesAgo(3),
@@ -152,6 +153,7 @@ export const fixtureStudioSessions: SessionSummary[] = [
     agent_name: "ledger",
     provider: "codex",
     badge: "waiting-for-input",
+    attention_acknowledgeable: true,
     board_column: "needs_you",
     turn_running: true,
     updated_at: minutesAgo(9),
@@ -296,6 +298,7 @@ export const fixtureManySessions: SessionSummary[] = Array.from({ length: 50 }, 
 
 /** The faces that agents saved. The others get a face from their name, as on the computer. */
 const SAVED_FACES: Record<string, AgentAppearance> = {
+  analyst: { version: 1, avatar: "character", character: "animals/owl" },
   checker: { version: 1, avatar: "icon", icon: "shield-check", color: "#4db6ac" },
   frontend: { version: 1, avatar: "generated", seed: "frontend", color: "#f0a860" },
   ledger: { version: 1, avatar: "emoji", emoji: "📒", color: "#a78bfa" },

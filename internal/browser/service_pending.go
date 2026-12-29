@@ -208,7 +208,9 @@ func (m *Manager) updatePendingPlacement(
 
 func (m *Manager) opened(ctx context.Context, a Actor, v *TabSnapshot, reveal, restore bool) {
 	if a.Kind == ActorAgent && !restore {
-		m.trackUse(a, v.TabID, opOpen, nil)()
+		if release := m.trackUse(a, v.TabID, opOpen, nil); release != nil {
+			release()
+		}
 	}
 	change := catalogUpsert(a, v.TabID, v.HomeSessionID)
 	if v.State == tabDormant {

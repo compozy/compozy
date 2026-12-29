@@ -1,7 +1,8 @@
+import { useState } from "react";
 import type { Locale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/transcript";
 import { useLocale } from "@compozy/i18n/react";
-import { History, WifiOff } from "@compozy/ui/icons";
+import { History, WifiOff, X } from "@compozy/ui/icons";
 
 import { Button, Marker } from "@compozy/ui";
 
@@ -72,7 +73,8 @@ export function SessionTransportHistoryResetNotice() {
 
   const transport = useSessionTransportState();
   const reset = transport.historyReset;
-  if (reset === null) return null;
+  const [dismissed, setDismissed] = useState<typeof reset>(null);
+  if (!reset || dismissed === reset) return null;
   const sentence = describeSessionHistoryReset(reset, locale);
   return (
     <Marker
@@ -85,6 +87,16 @@ export function SessionTransportHistoryResetNotice() {
     >
       <b>{sentence.lead}</b>
       {sentence.rest}
+      <Button
+        variant="quiet"
+        size="icon-xs"
+        type="button"
+        aria-label={m.transcript_dismiss({}, { locale })}
+        title={m.transcript_dismiss({}, { locale })}
+        onClick={() => setDismissed(reset)}
+      >
+        <X aria-hidden />
+      </Button>
     </Marker>
   );
 }

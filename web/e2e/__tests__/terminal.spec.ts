@@ -19,6 +19,7 @@ import {
   setGlobalScope,
   windowID,
 } from "../fixtures/os-navigation";
+import { executeWindowManagerCommand, windowManagerPath } from "../fixtures/os-shell-wm";
 import { type BrowserRuntime, type RuntimePaths } from "../fixtures/runtime";
 import {
   closeTerminalWatchers,
@@ -345,6 +346,49 @@ async function closeAllTabsFrom(page: Page, windowId: string): Promise<void> {
   await page.getByRole("menuitem", { name: "All tabs", exact: true }).click();
 }
 
+test("E2E-020: Hide terminal keeps the command running and restores the same terminal", async ({
+  appPage,
+  runtime,
+  browserArtifacts,
+}) => {
+  assertLaunchRuntime(runtime);
+  const workspace = await runtimeWorkspace(runtime);
+  await ensureProjectWorkspace(appPage, runtime);
+  const terminal = await openAppWindow(appPage, "Terminal", "terminal");
+  const id = await visibleTerminalPaneID(terminal);
+  const tab = tabOfWindow(appPage, await windowID(terminal));
+  await startForegroundWork(appPage, runtime, terminal, workspace.id, id);
+
+  const hide = terminal.getByRole("button", { name: "Hide terminal" });
+  const root = appPage.locator("html");
+  for (const theme of ["dark", "light"]) {
+    if ((await root.getAttribute("data-theme")) !== theme) {
+      await appPage.locator("button[data-resolved-theme]:visible").click();
+    }
+    await expect(root).toHaveAttribute("data-theme", theme);
+    for (const width of [320, 2560]) {
+      await appPage.setViewportSize({ width, height: width === 320 ? 800 : 1440 });
+      await expect(hide).toBeInViewport({ ratio: 1 });
+      await expect(terminal.getByRole("button", { name: "Close window" })).toBeInViewport({
+        ratio: 1,
+      });
+      await browserArtifacts.captureScreenshot(`hide-terminal-${theme}-${width}`, appPage);
+    }
+  }
+
+  await hide.click();
+  await expect(tab).toHaveCount(0);
+  await expect(terminal).toHaveCount(0);
+  await expect(appPage.getByTestId("terminal-close-dialog")).toBeHidden();
+  expect((await terminalActivity(runtime, workspace.id, id)).state).toBe("busy");
+
+  await appPage.keyboard.press("ControlOrMeta+Shift+T");
+  await expect(tab).toBeVisible();
+  await expect(terminal.getByTestId(`terminal-pane-${id}`)).toBeVisible();
+  await interactiveTerminalLog(terminal);
+  expect((await terminalActivity(runtime, workspace.id, id)).state).toBe("busy");
+});
+
 test("E2E-020: an idle prompt closes without a dialog and a changed group stays open", async ({
   appPage,
   runtime,
@@ -588,6 +632,73 @@ test("E2E-002: browser restores terminal tabs and confirms group termination", a
   expect(firstQuote.quote).toContain("first-screen-intact");
 });
 
+/** Restore a window that names a missing terminal, with or without its project binding. */
+async function openMissingTerminal(
+  page: Page,
+  runtime: BrowserRuntime,
+  partition: string,
+  target?: string
+) {
+  await executeWindowManagerCommand(runtime, partition, {
+    commandId: "window.open",
+    payload: {
+      window: {
+        id: "e2e-missing-terminal",
+        app: "terminal",
+        instance_key: "term-missing",
+        route: {
+          pathname: "/terminal/term-missing",
+          search: target ? { workspace: target } : {},
+        },
+        desktop_id: "desktop-default",
+      },
+    },
+  });
+  await tabOfWindow(page, "e2e-missing-terminal").click();
+  const missing = page.locator('[data-slot="os-window-surface"][data-app="terminal"]');
+  await expect(missing).toBeVisible();
+  await expect(missing.getByTestId("terminal-not-found")).toBeVisible();
+  await expect(missing.getByRole("button", { name: "Hide terminal" })).toHaveCount(0);
+  return missing;
+}
+
+test("E2E-020: restore a replacement terminal after hiding the last tab", async ({
+  appPage,
+  runtime,
+}) => {
+  assertLaunchRuntime(runtime);
+  const workspace = await runtimeWorkspace(runtime);
+  await ensureProjectWorkspace(appPage, runtime);
+  const [registration] = await Promise.all([
+    appPage.waitForResponse(
+      response =>
+        response.request().method() === "POST" &&
+        new URL(response.url()).pathname === `${windowManagerPath("global")}/clients`
+    ),
+    setGlobalScope(appPage, true),
+  ]);
+  expect(registration.ok()).toBe(true);
+  const empty = appPage.getByTestId("os-desk-empty");
+  await expect(empty).toBeVisible();
+  const terminal = await openMissingTerminal(appPage, runtime, "global");
+  const windowId = await windowID(terminal);
+  await terminal.getByRole("button", { name: "Open a new terminal" }).click();
+  const launcher = terminal.getByTestId("terminal-launcher");
+  await expect(launcher).toBeVisible();
+  const hide = terminal.getByRole("button", { name: "Hide terminal" });
+  await expect(hide).toHaveCount(0);
+  await launcher.getByTestId(`terminal-launcher-new-${workspace.id}`).click();
+  const id = await visibleTerminalPaneID(terminal);
+  await hide.click();
+  await expect(terminal).toHaveCount(0);
+  await expect(empty).toBeVisible();
+  const other = await openAppWindow(appPage, "Loops", "loops");
+  await tabOfWindow(appPage, await windowID(other)).click({ button: "right" });
+  await appPage.getByRole("menuitem", { name: /^Reopen closed tab/ }).click();
+  await expect(terminal.getByTestId(`terminal-pane-${id}`)).toBeVisible();
+  expect(await windowID(terminal)).toBe(windowId);
+});
+
 // Invariant: desktop viewer identity and a terminal's data binding remain independent.
 // Owner: browser terminal lifecycle; this suite exercises real registration, PTY, and close.
 for (const destination of ["global-project", "global-user", "user"] as const) {
@@ -685,32 +796,7 @@ for (const destination of ["global-project", "global-user", "user"] as const) {
       .toBe(0);
     await browserArtifacts.captureScreenshot(`${destination}-closed`, appPage);
 
-    // Recreate a persisted window whose terminal no longer exists through the public WM API.
-    const wmPath = `/api/workspaces/${partition}/window-manager`;
-    const snapshot = await runtime.requestJSON<{ revision: number }>(wmPath);
-    await runtime.requestJSON(`${wmPath}/commands`, {
-      method: "POST",
-      body: JSON.stringify({
-        workspace_id: partition,
-        command_id: "window.open",
-        expected_revision: snapshot.revision,
-        actor: { kind: "e2e", id: "terminal" },
-        origin: "web-e2e",
-        payload: {
-          window: {
-            id: "e2e-missing-terminal",
-            app: "terminal",
-            instance_key: "term-missing",
-            route: { pathname: "/terminal/term-missing", search: { workspace: target } },
-            desktop_id: "desktop-default",
-          },
-        },
-      }),
-    });
-    // A client-less open does not change the tab this client is looking at; activate it.
-    await tabOfWindow(appPage, "e2e-missing-terminal").click();
-    const missing = appPage.locator('[data-slot="os-window-surface"][data-app="terminal"]');
-    await expect(missing).toBeVisible();
+    const missing = await openMissingTerminal(appPage, runtime, partition, target);
     await browserArtifacts.captureScreenshot(`${destination}-missing`, appPage);
     await missing.getByRole("button", { name: "Close window" }).click();
     await expect(missing).toBeHidden();

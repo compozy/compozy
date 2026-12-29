@@ -74,15 +74,12 @@ func (m *Manager) sessionStartOpts(
 		),
 		PermissionEventHandler: m.permissionEventHandler(session),
 		ToolGateway:            newProviderNativeToolGateway(m, session, s.runtimeMode, shellWaitGuard),
-		ActivateMCPServers: m.sessionMCPServerActivator(
-			s.sessionID,
-			mcpServers,
-		),
 	}
+	m.configureSessionMCPActivation(s.sessionID, &opts)
 	if s.sessionType == SessionTypeTriage {
 		session.checkInToolsStatus = s.checkInToolsStatus
 		opts.SetExecutionPolicy(acp.ExecutionPolicyTriage)
-		opts.Permissions = compozyconfig.PermissionModeApproveReads
+		opts.Permissions = lowerLevel(opts.Permissions, compozyconfig.PermissionModeApproveReads)
 		opts.CheckInTools = len(mcpServers) > 0
 		opts.ShellWaitGuard = false
 	}

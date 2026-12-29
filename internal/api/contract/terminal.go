@@ -101,8 +101,10 @@ func TerminalExitPayloadFromDomain(exit *terminalpkg.Exit) *TerminalExitPayload 
 }
 
 type TerminalCommandActorPayload struct {
-	Kind TerminalActorKind `json:"kind"`
-	ID   string            `json:"id"`
+	ComputerID   string            `json:"computer_id,omitempty"`
+	ComputerName string            `json:"computer_name,omitempty"`
+	Kind         TerminalActorKind `json:"kind"`
+	ID           string            `json:"id"`
 }
 
 type TerminalCommandRowPayload struct {
@@ -127,12 +129,14 @@ type TerminalCommandRowPayload struct {
 }
 
 func TerminalCommandRowPayloadFromDomain(row terminalpkg.CommandRow, profileName string) TerminalCommandRowPayload {
+	remote := row.Actor.RemoteOwnerValue()
 	return TerminalCommandRowPayload{
 		ID:          row.ID,
 		TerminalID:  terminalIDFromDomain(row.TerminalID),
 		ProfileID:   row.ProfileID,
 		ProfileName: profileName,
-		Actor:       TerminalCommandActorPayload{Kind: TerminalActorKind(row.Actor.Kind), ID: row.Actor.ID},
+		Actor: TerminalCommandActorPayload{Kind: TerminalActorKind(row.Actor.Kind), ID: row.Actor.ID,
+			ComputerID: remote.ComputerID, ComputerName: remote.ComputerName},
 		Command:     row.Command,
 		ArgvDigest:  row.ArgvDigest,
 		Cwd:         row.Cwd,
@@ -155,11 +159,7 @@ func TerminalCommandRowFromPayload(row TerminalCommandRowPayload) terminalpkg.Co
 		TerminalID:  terminalIDToDomain(row.TerminalID),
 		ProfileID:   row.ProfileID,
 		ProfileName: row.ProfileName,
-		Actor: terminalpkg.Actor{
-			Kind:      terminalpkg.ActorKind(row.Actor.Kind),
-			ID:        row.Actor.ID,
-			ProfileID: row.ProfileID,
-		},
+		Actor:       terminalCommandActorToDomain(row.Actor, row.ProfileID),
 		Command:     row.Command,
 		ArgvDigest:  row.ArgvDigest,
 		Cwd:         row.Cwd,
@@ -197,14 +197,15 @@ type TerminalAttachTicketRequest struct {
 }
 
 type TerminalExecRequest struct {
-	Worktree string              `json:"worktree,omitempty"`
-	Command  string              `json:"command"`
-	Args     []string            `json:"args,omitempty"`
-	Cwd      string              `json:"cwd,omitempty"`
-	Env      map[string]string   `json:"env,omitempty"`
-	YieldMs  int                 `json:"yield_ms,omitzero"`
-	Visible  bool                `json:"visible,omitzero"`
-	Output   TerminalOutputShape `json:"output,omitzero"`
+	Credentials []CredentialBinding `json:"credentials,omitempty"`
+	Worktree    string              `json:"worktree,omitempty"`
+	Command     string              `json:"command"`
+	Args        []string            `json:"args,omitempty"`
+	Cwd         string              `json:"cwd,omitempty"`
+	Env         map[string]string   `json:"env,omitempty"`
+	YieldMs     int                 `json:"yield_ms,omitzero"`
+	Visible     bool                `json:"visible,omitzero"`
+	Output      TerminalOutputShape `json:"output,omitzero"`
 }
 
 type TerminalExecResponse struct {
@@ -263,7 +264,8 @@ type TerminalSignalRequest struct {
 }
 
 type TerminalAnswerInputRequest struct {
-	Input string `json:"input"`
+	Credential *CredentialRef `json:"credential,omitzero"`
+	Input      *string        `json:"input,omitzero"`
 }
 
 type TerminalRejectInputRequest struct {
@@ -407,7 +409,8 @@ func terminalInputActorFromDomain(actor terminalpkg.InputActorProjection) Termin
 }
 
 type TerminalInputAnswerResponse struct {
-	DeliveredBytes int  `json:"delivered_bytes"`
+	Delivered      bool `json:"delivered,omitzero"`
+	DeliveredBytes *int `json:"delivered_bytes,omitzero"`
 	Redacted       bool `json:"redacted"`
 }
 

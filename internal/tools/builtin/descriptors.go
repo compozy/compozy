@@ -58,6 +58,7 @@ func NativeDescriptors() []toolspkg.Descriptor {
 		workspaceDescriptors(),
 		profileDescriptors(),
 		vaultDescriptors(),
+		credentialDescriptors(),
 		worktreeDescriptors(),
 		providerModelsDescriptors(),
 		providerUsageDescriptors(),
@@ -110,7 +111,9 @@ func nativeDescriptor(
 	searchHints []string,
 ) toolspkg.Descriptor {
 	var metadata *toolspkg.ToolExecutionMetadata
-	if scope, ok := RemoteToolScope(id.String()); ok {
+	if id == toolspkg.ToolIDMonitorCreate {
+		metadata = &toolspkg.ToolExecutionMetadata{ComputerMode: toolspkg.ComputerModeSource}
+	} else if scope, ok := RemoteToolScope(id.String()); ok {
 		metadata = &toolspkg.ToolExecutionMetadata{RemoteScope: scope}
 	}
 	return toolspkg.Descriptor{

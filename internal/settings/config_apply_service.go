@@ -4,6 +4,8 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
+	"slices"
 	"sync"
 
 	compozyconfig "github.com/compozy/compozy/internal/config"
@@ -57,6 +59,29 @@ func (s *service) ApplySection(ctx context.Context, req SectionUpdateRequest) (A
 
 // ApplyCollectionItem persists a collection upsert through the config apply lifecycle.
 func (s *service) ApplyCollectionItem(ctx context.Context, req CollectionItemPutRequest) (ApplyResult, error) {
+	if req.Collection != CollectionHooks {
+		return s.applyCollectionItem(ctx, req)
+	}
+	var pending []func() error
+	result, err := s.applyCollectionItem(context.WithValue(ctx, projectHookPublicationWaitKey{}, &pending), req)
+	var publicationErr error
+	for _, finish := range pending {
+		publicationErr = errors.Join(publicationErr, finish())
+	}
+	if publicationErr != nil {
+		slog.WarnContext(ctx, "settings: cannot confirm hook publication",
+			"workspace_id", req.WorkspaceID, "hook_name", req.Name, "error", publicationErr)
+		result.WarningCodes, result.Warnings = appendProjectWarning(
+			result.WarningCodes, result.Warnings, ProjectHookPublicationFailedCode, ProjectHookPublicationMessage,
+		)
+		if err != nil {
+			err = errors.Join(err, ErrProjectHookPublication)
+		}
+	}
+	return result, err
+}
+
+func (s *service) applyCollectionItem(ctx context.Context, req CollectionItemPutRequest) (ApplyResult, error) {
 	s.applyMu.Lock()
 	defer s.applyMu.Unlock()
 
@@ -84,9 +109,13 @@ func (s *service) ApplyCollectionItem(ctx context.Context, req CollectionItemPut
 		return s.recordExtensionMCPApply(ctx, result)
 	}
 	result = applyCollectionLifecycle(result, req.Collection, collectionMutationPut, before)
-	return s.recordMutationApply(
+	applied, err := s.recordMutationApply(
 		ctx, result, collectionLiveRoots(&state.config, req.Collection, result.Lifecycle, req.Name)...,
 	)
+	if err != nil && slices.Contains(result.WarningCodes, ProjectHookPublicationFailedCode) {
+		err = errors.Join(err, ErrProjectHookPublication)
+	}
+	return applied, err
 }
 
 // ApplyCollectionDelete persists a collection deletion through the config apply lifecycle.

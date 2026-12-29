@@ -10,6 +10,7 @@ import {
   deriveDecidedPermissionRequestIds,
   derivePendingPermissions,
 } from "../pending-permissions";
+import { permissionParameters } from "../permission-parameters";
 import {
   normalizePermissionDecision,
   permissionCancellationStatus,
@@ -18,6 +19,7 @@ import {
   toPermissionRequest,
   type PermissionRequest,
 } from "../permission-parts";
+import { reachQuestion } from "../reach-question";
 
 function permissionPart(data: Record<string, unknown>) {
   return { type: "data-compozy-permission", data };
@@ -57,6 +59,19 @@ describe("toPermissionRequest", () => {
     expect(permissionSubject(request)).toBe("rm -rf build");
   });
 
+  it("Should keep an input that is not an object, and each file of the request", () => {
+    const request = toPermissionRequest({
+      request_id: "perm-1",
+      resource: "a.txt",
+      raw: {
+        tool_input: ["a.txt", "b.txt"],
+        tool_call: { locations: [{ path: "a.txt" }, { path: "b.txt" }] },
+      },
+    });
+    expect(request.toolInput).toEqual({ input: ["a.txt", "b.txt"] });
+    expect(request.resource).toBe("a.txt\nb.txt");
+  });
+
   it("Should normalize decisions and classify cancellations", () => {
     expect(normalizePermissionDecision(" allow-always ")).toBe("allow-always");
     expect(normalizePermissionDecision("canceled")).toBeNull();
@@ -87,6 +102,71 @@ describe("toPermissionRequest", () => {
       permissionDecisionOptions({ ...base, supportedDecisions: ["reject-once", "allow-once"] })
     ).toEqual(["allow-once", "reject-once"]);
     expect(permissionDecisionOptions({ ...base, supportedDecisions: ["custom"] })).toEqual([]);
+    expect(
+      permissionDecisionOptions({
+        ...base,
+        supportedDecisions: ["reject-always", "allow-session", "allow-once"],
+      })
+    ).toEqual(["allow-once", "allow-session", "reject-always"]);
+  });
+});
+
+describe("permissionParameters", () => {
+  it("Should name each other field and mark the values that the daemon protects", () => {
+    const input = {
+      command: "deploy",
+      env: { STAGE: "production", TOKEN: "[REDACTED]" },
+      url: "https://user:[REDACTED]@example.com",
+      visible: false,
+      worktree: "",
+      cwd: null,
+    };
+    expect(permissionParameters(input, ["command"])).toEqual([
+      { name: "env.STAGE", value: "production", protected: false },
+      { name: "env.TOKEN", value: null, protected: true },
+      { name: "url", value: "https://user:[REDACTED]@example.com", protected: true },
+      { name: "visible", value: "false", protected: false },
+      { name: "worktree", value: '""', protected: false },
+    ]);
+  });
+});
+
+describe("reachQuestion", () => {
+  const input = {
+    agent: "coder",
+    place: "ws_web",
+    target_workspace_id: "ws_web",
+    tool_id: "compozy__terminal_exec",
+    action: { command: "git", args: ["status"] },
+  };
+  const request = (toolInput: Record<string, unknown>, decisions: string[]): PermissionRequest => ({
+    requestId: "reach-1",
+    toolId: "compozy__terminal_exec",
+    toolName: "coder wants to work in ws_web",
+    toolInput,
+    action: "",
+    resource: "coder wants to work in ws_web",
+    supportedDecisions: decisions,
+  });
+  const decisions = ["allow-once", "allow-session", "reject-always"];
+
+  it("Should split one request into its place and the action of the tool", () => {
+    expect(reachQuestion(request(input, decisions))).toMatchObject({
+      agent: "coder",
+      place: { label: "ws_web", workspaceId: "ws_web", computerId: null, allProjects: false },
+      action: {
+        requestId: "reach-1",
+        toolName: "compozy__terminal_exec",
+        toolInput: { command: "git", args: ["status"] },
+        resource: "",
+        supportedDecisions: decisions,
+      },
+    });
+  });
+
+  it("Should not read a tool with a `place` input, or a reach without its input, as a place", () => {
+    expect(reachQuestion(request(input, ["allow-once", "reject-once"]))).toBeNull();
+    expect(reachQuestion(request({}, decisions))).toBeNull();
   });
 });
 

@@ -3,14 +3,9 @@ title: Give an agent access to everything
 description: Grant one agent unrestricted workspace access so its sessions can read and act on every project, the User scope, and every profile — and see exactly what it did.
 ---
 
-Agents normally stay inside the project (or User scope) and profile they started in. That is the right
-default, but an always-on assistant that keeps track of all your work needs to see everything you see.
-
-`workspace_access: unrestricted` is the switch for that one agent. Its sessions reach every project,
-the User scope, and every profile, including [All projects](/docs/all-projects) aggregates, without
-asking. Every decision it makes this way is written to the event log.
-
-Expect about ten minutes.
+Use `workspace_access: unrestricted` when an agent at a lower level needs access to other places without a reach question.
+This includes other projects, User scope, profiles, All projects and linked computers, even at `deny-all`.
+Full access already includes those destinations. [Folder limits and tool approvals](/docs/sessions/permissions#cross-workspace-access) still apply.
 
 <OperatorNote>
   Grant this only to agents you trust with all of your work. A prompt-injected granted agent can
@@ -40,7 +35,8 @@ You are my always-on assistant. You keep track of work across every project.
 `workspace_access` has one value besides absent: `unrestricted`. `permissions` is independent. Here
 `approve-reads` lets the agent read freely and asks you before risky tools.
 
-You can also set **Access: Unrestricted** in the Web agent editor, which shows the same warning.
+Below Full access, select **Unrestricted** in the agent editor under **Access**.
+Full access hides the field and preserves its value. Check it again if you lower the level.
 
 ## Step 2: Confirm the definition
 
@@ -117,7 +113,7 @@ and on what (trimmed):
 }
 ```
 
-`target_kind` is `workspace`, `user`, `aggregate`, or `unresolved` (a session id that matches no
+`target_kind` is `workspace`, `user`, `aggregate`, `computer`, or `unresolved` (a session id that matches no
 session).
 
 ## What the grant allows
@@ -127,10 +123,10 @@ session).
 | Work in its own project or User scope                            | allowed                          | allowed                          |
 | Reach another project, or User from a project                    | permission mode and consent      | allowed, audited                 |
 | Read another profile (`profile=`, `all_profiles=true`)           | permission mode and consent      | allowed, audited                 |
-| Change work in another profile                                   | denied                           | allowed, audited                 |
+| Change work in another profile                                   | permission mode and consent      | allowed, audited                 |
 | Read All projects aggregates                                     | permission mode and consent      | allowed, audited                 |
-| Write through an All projects route                              | `agent_scope_denied`             | allowed, audited                 |
-| Windows and layouts on project desktops and its own User desktop | own project only                 | allowed, audited                 |
+| Write through an All projects route                              | permission mode and consent      | allowed, audited                 |
+| Windows and layouts on project desktops and its own User desktop | permission mode and consent      | allowed, audited                 |
 | The All projects desktop, other profiles' desktops               | denied                           | denied                           |
 | Presence, notification receipts and acknowledgements             | denied                           | denied                           |
 | Set or raise `workspace_access`                                  | `workspace_access_operator_only` | `workspace_access_operator_only` |

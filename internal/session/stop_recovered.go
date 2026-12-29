@@ -104,10 +104,8 @@ func (m *Manager) prepareRecoveredStopRun(
 		m.failRecoveredStopPreparation(run, err)
 		return
 	}
-	operatorStop := m.stopActorForRequest(ctx, cause) == stopActorHuman
-	settleUnbound := (operatorStop || run.guard != nil && run.guard.settleUnbound) &&
-		meta.State == string(StateActive) && unboundRuntimeWithoutProcess(&meta)
-	if run.recoveredSettlement == nil && !settleUnbound &&
+	actor := m.stopActorForRequest(ctx, cause)
+	if run.recoveredSettlement == nil && !canSettleUnboundStop(&meta, run.guard, actor, cause) &&
 		meta.State != string(StateStopping) && meta.State != string(StateStopped) {
 		unlock()
 		m.failRecoveredStopPreparation(
@@ -120,7 +118,11 @@ func (m *Manager) prepareRecoveredStopRun(
 		m.replayRecoveredStopSettlement(operationCtx, run, &meta, settlement, unlock)
 		return
 	}
-	if err := m.commitRecoveredStop(operationCtx, run, &meta); err != nil {
+	err = m.dispatchRecoveredPreStop(operationCtx, &meta, run.guard)
+	if err == nil {
+		err = m.commitRecoveredStop(operationCtx, run, &meta)
+	}
+	if err != nil {
 		unlock()
 		m.failRecoveredStopPreparation(run, err)
 		return
@@ -129,7 +131,7 @@ func (m *Manager) prepareRecoveredStopRun(
 	run.notifyCommitted()
 	close(run.ready)
 	if meta.State == string(StateStopped) {
-		run.err = m.finalizeStoppedRecovery(operationCtx, id, &meta, cause, operatorStop)
+		run.err = m.finalizeStoppedRecovery(operationCtx, id, &meta, cause, actor == stopActorHuman)
 		run.outcome.FinalState, run.outcome.Verified = StateStopped, !errors.Is(run.err, ErrRecoveryPersistence)
 		close(run.done)
 		unlock()
@@ -140,6 +142,20 @@ func (m *Manager) prepareRecoveredStopRun(
 		defer close(run.done)
 		m.runRecoveredStop(context.WithoutCancel(operationCtx), run, &meta, cause, detail)
 	})
+}
+
+func canSettleUnboundStop(meta *store.SessionMeta, guard *stopGuard, actor string, cause StopCause) bool {
+	if meta.State != string(StateActive) || !unboundRuntimeWithoutProcess(meta) {
+		return false
+	}
+	if actor == stopActorHuman || guard != nil && guard.settleUnbound {
+		return true
+	}
+	if !isUnboundLogicalResume(meta) || actor == stopActorDaemon || !ValidStopActor(actor) {
+		return false
+	}
+	return cause == CauseUserRequested ||
+		actor == stopActorAutomation && (cause == CauseCompleted || cause == CauseFailed)
 }
 
 func (m *Manager) finalizeStoppedRecovery(
@@ -193,8 +209,12 @@ func (m *Manager) replayRecoveredStopSettlement(
 func (m *Manager) failRecoveredStopPreparation(run *sessionStopRun, err error) {
 	run.prepareErr, run.err = err, err
 	m.mu.Lock()
-	if m.stopRuns[run.recoveredID] == run && run.recoveredSettlement == nil {
-		delete(m.stopRuns, run.recoveredID)
+	if id := run.recoveredID; m.stopRuns[id] == run && run.recoveredSettlement == nil {
+		if run.unverified != nil && m.sessions[id] == nil && m.finalizing[id] == nil {
+			m.stopRuns[id] = run.unverified
+		} else {
+			delete(m.stopRuns, id)
+		}
 	}
 	m.mu.Unlock()
 	close(run.ready)

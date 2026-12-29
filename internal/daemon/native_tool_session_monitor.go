@@ -68,20 +68,30 @@ func (n *daemonNativeTools) monitorCreate(
 	}
 	kind := monitorpkg.Kind(strings.TrimSpace(input.Kind))
 	var targetScopes []monitorpkg.TargetScope
-	if kind == monitorpkg.KindSession {
+	if kind == monitorpkg.KindSession && req.ForwardComputer == "" {
 		targetScopes, err = n.authorizeMonitorTargets(ctx, scope, req.ToolID, sessionID, input.TargetSessionIDs)
 		if err != nil {
 			return toolspkg.ToolResult{}, err
 		}
 	}
 	created, err := service.Create(ctx, monitorpkg.Spec{
-		WorkspaceID: workspaceID, ProfileID: strings.TrimSpace(scope.ProfileID), SessionID: sessionID,
-		Kind: kind, Description: input.Description,
-		BrowserTabID: input.BrowserTabID, StatusMin: input.StatusMin,
-		TerminalID: input.TerminalID, Until: input.Until, Pattern: input.Pattern, Branch: input.Branch,
-		Timeout: time.Duration(input.TimeoutSeconds) * time.Second,
-		Delay:   time.Duration(input.DelaySeconds) * time.Second,
-		Targets: input.TargetSessionIDs, States: input.States, TargetScopes: targetScopes,
+		ComputerID:   req.ForwardComputer,
+		WorkspaceID:  workspaceID,
+		ProfileID:    strings.TrimSpace(scope.ProfileID),
+		SessionID:    sessionID,
+		Kind:         kind,
+		Description:  input.Description,
+		BrowserTabID: input.BrowserTabID,
+		StatusMin:    input.StatusMin,
+		TerminalID:   input.TerminalID,
+		Until:        input.Until,
+		Pattern:      input.Pattern,
+		Branch:       input.Branch,
+		Timeout:      time.Duration(input.TimeoutSeconds) * time.Second,
+		Delay:        time.Duration(input.DelaySeconds) * time.Second,
+		Targets:      input.TargetSessionIDs,
+		States:       input.States,
+		TargetScopes: targetScopes,
 	})
 	if err != nil {
 		return toolspkg.ToolResult{}, monitorToolError(req.ToolID, err)
@@ -223,6 +233,9 @@ func (n *daemonNativeTools) monitorScope(
 }
 
 func monitorToolError(id toolspkg.ToolID, err error) error {
+	if failure, ok := errors.AsType[*toolspkg.ToolError](err); ok {
+		return failure
+	}
 	switch {
 	case errors.Is(err, monitorpkg.ErrInvalid):
 		// Monitor spec validation authors static field guidance; it never includes input values.

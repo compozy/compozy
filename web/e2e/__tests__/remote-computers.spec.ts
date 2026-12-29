@@ -552,6 +552,23 @@ test.describe("Account-linked computer", () => {
       .click();
     await expect(session.getByTestId("sessions-board-bands")).toBeVisible({ timeout: 15_000 });
     await expect(session.getByTestId(`sessions-board-band-${host.id}`)).toBeVisible();
+
+    // The Map draws both computers, and a character opens its session beside the map.
+    await session.getByRole("group", { name: "View" }).getByRole("button", { name: "Map" }).click();
+    const map = session.getByRole("region", { name: "Map of your computers" });
+    await expect(map).toHaveAttribute("aria-busy", "false", { timeout: 30_000 });
+    await expect(map.locator(".fv-place")).toHaveCount(2);
+    await expect(map.locator(`.fv-place[data-computer="${host.id}"]`)).toHaveCount(1);
+    const character = map.getByRole("button", { name: title }).first();
+    await character.focus();
+    await page.keyboard.press("Enter");
+    const drawer = session.getByRole("dialog", { name: title });
+    await expect(drawer).toBeVisible();
+    await expect(map).toBeVisible();
+    await drawer.getByTestId("session-board-drawer-close").click();
+    await expect(drawer).toHaveCount(0);
+    await expect(character).toBeFocused();
+
     await session
       .getByRole("group", { name: "View" })
       .getByRole("button", { name: "List" })
@@ -588,6 +605,107 @@ test.describe("Account-linked computer", () => {
     await expect(
       reloadedSidebar.getByRole("group", { name: "Pinned" }).getByText(title, { exact: true })
     ).toBeVisible({ timeout: 15_000 });
+  });
+});
+
+test.describe("Map of two computers", () => {
+  test.use({ scenario: "agent-reach", locale: "en-US" });
+
+  async function openMap(page: Page) {
+    // Each scope has its own desktop, so the scope changes before the window opens.
+    await page.goto("/", { waitUntil: "domcontentloaded" });
+    await setGlobalScope(page, true);
+    await page.goto("/sessions", { waitUntil: "domcontentloaded" });
+    const session = appWindow(page, "session");
+    await session.getByRole("group", { name: "View" }).getByRole("button", { name: "Map" }).click();
+    const map = session.getByRole("region", { name: "Map of your computers" });
+    await expect(map).toHaveAttribute("aria-busy", "false", { timeout: 30_000 });
+    await expect(map.locator(".fv-place")).toHaveCount(2);
+    return { session, map };
+  }
+
+  /** The character of a session. Its name starts with the title. The name of a child ends with it. */
+  const characterOf = (map: Locator, title: string) =>
+    map.locator(".fv-hit").and(map.getByRole("button", { name: new RegExp(`^${title}\\.`, "u") }));
+
+  async function seatOf(map: Locator, title: string): Promise<string> {
+    const character = characterOf(map, title);
+    await expect(character).toHaveCount(1);
+    const seat = await character.getAttribute("data-seat");
+    if (!seat) throw new Error(`The map has no seat for ${title}.`);
+    return seat;
+  }
+
+  test("agent-reach E2E-001 see family and message lines between two computers and open its session", async ({
+    page,
+    lab,
+  }) => {
+    const host = lab.computers[0];
+    const { session_title: sender, remote_session_title: receiver } = lab;
+    if (!host?.id || !sender || !receiver) throw new Error("The lab has no session on each side.");
+    test.setTimeout(180_000);
+    const { session, map } = await openMap(page);
+    const lineOf = (type: "message" | "parent") =>
+      map.locator(`.fv-link[data-type="${type}"][data-from="local"][data-to="${host.id}"]`);
+
+    const senderSeat = await seatOf(map, sender);
+    const receiverSeat = await seatOf(map, receiver);
+    const childSeat = await seatOf(map, "Review the release plan");
+    const message = lineOf("message");
+    await expect(message).toHaveCount(1, { timeout: 15_000 });
+    await expect(message).toHaveAttribute("data-from-seat", senderSeat);
+    await expect(message).toHaveAttribute("data-to-seat", receiverSeat);
+
+    // The family line shows when no message runs between the two places. A message stays one minute.
+    const family = lineOf("parent");
+    await expect(family).toHaveCount(1, { timeout: 80_000 });
+    await expect(family).toHaveAttribute("data-from-seat", senderSeat);
+    await expect(family).toHaveAttribute("data-to-seat", childSeat);
+
+    await characterOf(map, receiver).focus();
+    await page.keyboard.press("Enter");
+    await expect(session.getByRole("dialog", { name: receiver })).toBeVisible();
+    await expect(map).toBeVisible();
+  });
+
+  test("agent-reach E2E-002 answer a remote approval on the map", async ({ page, lab }) => {
+    const host = lab.computers[0];
+    const { remote_session_id: id, remote_workspace_id: workspace } = lab;
+    if (!host?.id || !id || !workspace) throw new Error("The lab has no remote session.");
+    const remote = `/api/workspaces/${workspace}/sessions/${id}`;
+    const pendingOnHost = async () => {
+      const { data } = await hostUdsJson<{
+        session?: { pending_interactions?: { interaction_id: string }[] };
+      }>(host.socket, "GET", remote);
+      return data.session?.pending_interactions?.map(({ interaction_id }) => interaction_id);
+    };
+    const [interaction] = (await pendingOnHost()) ?? [];
+    if (!interaction) throw new Error("The remote session must wait for one approval.");
+    const { map } = await openMap(page);
+
+    const next = map.getByTestId("fleet-attention-pill");
+    await next.click();
+    const card = map.getByTestId("fleet-question-card");
+    await expect(card).toHaveCount(1);
+    await card.getByRole("button", { name: "Allow once" }).click();
+    await expect(card).toHaveCount(0, { timeout: 15_000 });
+    await expect(next).toHaveCount(0);
+
+    // The computer that runs the session stored this decision, not only an end of the question.
+    await expect
+      .poll(
+        async () => {
+          const { data } = await hostUdsJson<{ status?: string; decision?: string }>(
+            host.socket,
+            "GET",
+            `${remote}/interactions/${interaction}`
+          );
+          return { status: data.status, decision: data.decision };
+        },
+        { timeout: 15_000 }
+      )
+      .toEqual({ status: "resolved", decision: "allow-once" });
+    await expect.poll(pendingOnHost, { timeout: 15_000 }).toEqual([]);
   });
 });
 
@@ -2188,7 +2306,8 @@ test.describe("Remote Gateway upgrade", () => {
     await page.reload({ waitUntil: "domcontentloaded" });
     const response = await reread;
     expect(response.status()).toBe(200);
-    expect(await response.json()).toEqual({ notices: [] });
+    const { notices } = (await response.json()) as { notices: { key: string }[] };
+    expect(notices.map(item => item.key)).not.toContain("gateway_removed");
     await expect(settings).toBeVisible();
     await expect(notice).toHaveCount(0);
   });

@@ -123,7 +123,7 @@ func RenderOverview(ctx context.Context, workspaceRoot, specDir string, summaryR
 
 func writeOverviewPage(ctx context.Context, path string, page *overview.Page, mode os.FileMode) error {
 	var output bytes.Buffer
-	if err := overview.Render(&output, panelCatalog(), page); err != nil {
+	if err := overview.Render(&output, overviewCatalog(), page); err != nil {
 		return fmt.Errorf("render overview: %w", err)
 	}
 	if err := ctx.Err(); err != nil {
@@ -233,4 +233,25 @@ func changedOverviewSources(current, previous map[string]string) []string {
 	}
 	slices.Sort(stale)
 	return stale
+}
+
+func resolveSpecDirectory(ctx context.Context, root, dir string) (string, string, error) {
+	if err := ctx.Err(); err != nil {
+		return "", "", err
+	}
+	if !filepath.IsAbs(root) || !filepath.IsAbs(dir) {
+		return "", "", sdk.NewInvalidParamsError("Use an absolute spec directory in the workspace", nil)
+	}
+	resolvedRoot, resolvedDir, err := fileutil.ResolveExistingPathWithinRoot(root, dir)
+	if err != nil {
+		return "", "", sdk.NewInvalidParamsError("Use an existing spec directory in the workspace", nil)
+	}
+	if err := ctx.Err(); err != nil {
+		return "", "", err
+	}
+	info, err := os.Stat(resolvedDir)
+	if err != nil || !info.IsDir() {
+		return "", "", sdk.NewInvalidParamsError("The spec path must be a directory", nil)
+	}
+	return resolvedRoot, resolvedDir, nil
 }

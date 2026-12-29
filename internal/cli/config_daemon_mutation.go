@@ -34,6 +34,7 @@ func maybeApplyConfigSetViaDaemon(
 		return nil, nil
 	}
 
+	cmd.SetContext(withClientAgentShell(cmd.Context(), deps))
 	var result SettingsMutationRecord
 	switch {
 	case isSkillSourceMutation(path):

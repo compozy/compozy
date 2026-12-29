@@ -85,13 +85,15 @@ export function SessionBoardCardMetaRow({
       </span>
       {status ? (
         <Pill
-          className="ml-auto shrink-0"
+          className="ml-auto min-w-0 max-w-full"
           data-testid={`session-board-card-status-${sessionId}`}
           form="plain"
           tone={status.tone}
         >
           <Pill.Dot />
-          {status.label}
+          <span className="truncate" title={status.label}>
+            {status.label}
+          </span>
         </Pill>
       ) : null}
     </span>

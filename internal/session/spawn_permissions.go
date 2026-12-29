@@ -16,12 +16,19 @@ import (
 	"github.com/compozy/compozy/internal/store"
 )
 
-// ValidatePermissionSubset fails closed unless every child permission atom is
-// present in the corresponding known parent category.
+// ValidatePermissionSubset checks named limits. Generated folders do not limit the child.
 func ValidatePermissionSubset(parent store.SessionPermissionPolicy, child store.SessionPermissionPolicy) error {
 	normalizedParent := store.NormalizeSessionPermissionPolicy(parent)
 	normalizedChild := store.NormalizeSessionPermissionPolicy(child)
 	for _, category := range knownPermissionCategories {
+		if category.name == workspacePathsPermission {
+			if !normalizedParent.ConfinedToPaths() {
+				continue
+			}
+			if !normalizedChild.ConfinedToPaths() {
+				return fmt.Errorf("%w: the child must keep the parent folder limit", ErrSpawnPermissionDenied)
+			}
+		}
 		if err := validatePermissionAtoms(
 			category.name,
 			category.values(normalizedParent),
@@ -148,9 +155,15 @@ func (m *Manager) effectiveSpawnAuthority(
 		workspaceID = ""
 	}
 	child := &Info{
-		ID: parent.ID + "/pending-spawn", ProfileID: parent.ProfileID, WorkspaceID: workspaceID,
-		AgentName: opts.AgentName, Type: SessionTypeSpawned,
-		Lineage: &store.SessionLineage{Kind: store.LineageKindSpawn, PermissionPolicy: opts.PermissionPolicy},
+		ID:          parent.ID + "/pending-spawn",
+		ProfileID:   parent.ProfileID,
+		WorkspaceID: workspaceID,
+		AgentName:   opts.AgentName,
+		Type:        SessionTypeSpawned,
+		Lineage: &store.SessionLineage{
+			Kind:             store.LineageKindSpawn,
+			PermissionPolicy: store.FreezePermissionPolicy(opts.PermissionPolicy),
+		},
 	}
 	return m.EffectiveMCPAuthority(WithMCPAuthoritySession(ctx, child), child.ID)
 }

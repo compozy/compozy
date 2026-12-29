@@ -12,7 +12,7 @@ import {
 } from "@compozy/client-core";
 import { QueryClient, QueryObserver, type QueryKey } from "@tanstack/react-query";
 import type { ThreadMessage } from "@assistant-ui/react";
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { PROFILE_AGGREGATE } from "@/systems/profiles";
 import { USER_SCOPE_SELECTOR } from "@/systems/workspace";
@@ -33,6 +33,7 @@ import {
   pruneInactiveToolArtifacts,
 } from "../session-cache-bounds";
 import { mirrorSessionDetailToScoped, mirrorSessionScopedToDetail } from "../session-detail-sync";
+import { sessionQueryEntry } from "../session-query-policy";
 import { indexTranscriptSequences } from "../session-navigation-transcript";
 import {
   expiredInteractionsByRequest,
@@ -64,7 +65,13 @@ import {
   sessionFoldersOptions,
   workspaceLayoutOptions,
 } from "../session-catalog-options";
+import { invalidateSessionAttention } from "../session-seen-invalidation";
+import { dashboardKeys } from "@/systems/dashboard";
+import { notificationKeys } from "@/systems/notifications";
+import { limitFinishedSessions } from "../all-computers-catalog";
 import { sessionKeys } from "../query-keys";
+import { sessionCatalogAllPagesOptions } from "../session-catalog-all-pages";
+import { recordCatalogChanges } from "../session-catalog-changes";
 import {
   sessionArchivedLabelsOptions,
   sessionLabelCatalogOptions,
@@ -862,6 +869,13 @@ describe("session read invalidation", () => {
   }
 });
 
+/** The poll that a read asks for after it succeeded. */
+function settledReadInterval({ refetchInterval }: { refetchInterval?: unknown }): unknown {
+  return typeof refetchInterval === "function"
+    ? refetchInterval({ state: { status: "success" } })
+    : refetchInterval;
+}
+
 describe("computer-scoped catalog, facets, folder and layout keys (T-F1)", () => {
   it("Should prefix remote folder, layout, facets, board and descendant keys with ['computer', id] and poll remote facets/pages at 15 s", () => {
     const folders = sessionFoldersOptions(
@@ -879,11 +893,12 @@ describe("computer-scoped catalog, facets, folder and layout keys (T-F1)", () =>
 
     const facets = sessionFacetsOptions({ all_profiles: true }, "cmp_dev");
     expect(facets.queryKey.slice(0, 2)).toEqual(["computer", "cmp_dev"]);
-    expect(facets.refetchInterval).toBe(REMOTE_SESSION_REFETCH_MS);
+    // No catalog stream of cmp_dev is live here, so both reads poll.
+    expect(settledReadInterval(facets)).toBe(REMOTE_SESSION_REFETCH_MS);
     expect(sessionFacetsOptions({ all_profiles: true }).refetchInterval).toBeUndefined();
 
     const page = sessionCatalogOptions({ all_profiles: true }, "cmp_dev");
-    expect(page.refetchInterval).toBe(REMOTE_SESSION_REFETCH_MS);
+    expect(settledReadInterval(page)).toBe(REMOTE_SESSION_REFETCH_MS);
     expect(sessionCatalogOptions({ all_profiles: true }).refetchInterval).toBeUndefined();
 
     const board = sessionBoardPageOptions({ board_column: ["working"] }, "cmp_dev");
@@ -897,7 +912,401 @@ describe("computer-scoped catalog, facets, folder and layout keys (T-F1)", () =>
   });
 });
 
+describe("sessionCatalogAllPagesOptions", () => {
+  const PAGE_ROWS = 100;
+  const isDone = (query: URLSearchParams) => query.getAll("board_column").join() === "done";
+
+  /** A daemon with this many open and finished sessions. The cursor is the index of the next row. */
+  function serveCatalog(open: number, done: number, fails: (query: URLSearchParams) => boolean) {
+    const requests: URLSearchParams[] = [];
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: RequestInfo | URL) => {
+        const url = input instanceof Request ? input.url : String(input);
+        const query = new URL(url, "http://localhost").searchParams;
+        requests.push(query);
+        if (fails(query)) return Response.json({ error: "busy" }, { status: 503 });
+        const total = isDone(query) ? done : open;
+        const start = Number(query.get("cursor") ?? 0);
+        const end = Math.min(total, start + PAGE_ROWS);
+        const name = isDone(query) ? "done" : "open";
+        return Response.json({
+          sessions: Array.from({ length: end - start }, (_, index) => ({
+            ...primarySessionFixture,
+            id: `${name}-${start + index}`,
+          })),
+          ancestors: [],
+          page: {
+            limit: PAGE_ROWS,
+            has_more: end < total,
+            ...(end < total ? { next_cursor: String(end) } : {}),
+            ...(query.get("skip_total") === "true" ? {} : { total }),
+          },
+        });
+      })
+    );
+    return requests;
+  }
+
+  const readAll = async (client: QueryClient) => {
+    const options = sessionCatalogAllPagesOptions({});
+    const error = await client.fetchQuery(options).then(
+      () => null,
+      (reason: unknown) => reason
+    );
+    return { error, data: client.getQueryData(options.queryKey) };
+  };
+
+  afterEach(() => vi.unstubAllGlobals());
+
+  // Invariant: only finished sessions have a limit. Owning layer: session query policy.
+  it("Should read every open session and only the newest 2,000 finished ones", async () => {
+    const requests = serveCatalog(2_150, 2_340, () => false);
+    const { error, data } = await readAll(new QueryClient());
+    expect(error).toBeNull();
+    const ids = new Set(data?.sessions.map(({ id }) => id));
+    expect([...ids].filter(id => id.startsWith("open-"))).toHaveLength(2_150);
+    expect([...ids].filter(id => id.startsWith("done-"))).toHaveLength(2_000);
+    expect(data?.finishedBeyondLimit).toBe(340);
+    expect(requests.filter(isDone)).toHaveLength(20);
+  });
+
+  it("Should keep the open sessions when a page of the finished ones fails", async () => {
+    serveCatalog(120, 10, isDone);
+    const { error, data } = await readAll(new QueryClient());
+    expect(error).toBeInstanceOf(SessionApiError);
+    expect(data?.sessions).toHaveLength(120);
+  });
+
+  // Invariant: after events that name their sessions, a read costs as much as the change, and it
+  // gives the same rows as a whole read.
+  describe("after events that name their sessions", () => {
+    const wholeOptions = sessionCatalogAllPagesOptions({ exclude_automation: true });
+    const minute = (count: number) => new Date(Date.UTC(2026, 11, 28, 12, count)).toISOString();
+    const row = (
+      id: string,
+      startedMinute: number,
+      name = id,
+      column: SessionPayload["board_column"] = "working"
+    ): SessionPayload => ({
+      ...primarySessionFixture,
+      id,
+      name,
+      board_column: column,
+      lineage: null,
+      activity: null,
+      created_at: minute(startedMinute),
+      updated_at: minute(startedMinute),
+    });
+
+    /** A daemon whose sessions change between two reads. The cursor is the index of a row. */
+    function serve(first: SessionPayload[]) {
+      const daemon = {
+        rows: first,
+        /** The filter hides this run, but a search finds it. */
+        automation: undefined as SessionPayload | undefined,
+        /** The ID that so many titles contain that its session is not on the first page. */
+        crowded: undefined as string | undefined,
+        pageRows: PAGE_ROWS,
+        isBusy: false,
+        requests: [] as URLSearchParams[],
+      };
+      vi.stubGlobal(
+        "fetch",
+        vi.fn(async (input: RequestInfo | URL) => {
+          const url = input instanceof Request ? input.url : String(input);
+          const query = new URL(url, "http://localhost").searchParams;
+          daemon.requests.push(query);
+          if (daemon.isBusy) return Response.json({ error: "busy" }, { status: 503 });
+          const found = matching(daemon, query);
+          const start = Number(query.get("cursor") ?? 0);
+          const end = start + daemon.pageRows;
+          const hasMore = end < found.length;
+          return Response.json({
+            sessions: found.slice(start, end),
+            ancestors: [],
+            page: {
+              limit: daemon.pageRows,
+              has_more: hasMore,
+              ...(hasMore ? { next_cursor: String(end) } : {}),
+              total: found.length,
+            },
+          });
+        })
+      );
+      return daemon;
+    }
+
+    function matching(
+      daemon: Pick<ReturnType<typeof serve>, "rows" | "automation" | "crowded">,
+      query: URLSearchParams
+    ): SessionPayload[] {
+      const search = query.get("q");
+      if (search && search === daemon.crowded) {
+        const titles = Array.from({ length: PAGE_ROWS + 1 }, (_, at) => row(`title-${at}`, at));
+        return [...titles, ...daemon.rows.filter(({ id }) => id === search)];
+      }
+      if (search && query.get("search_fields") === "title_agent") {
+        return daemon.rows.filter(({ name }) => name?.includes(search));
+      }
+      if (search) {
+        const all = daemon.automation ? [...daemon.rows, daemon.automation] : daemon.rows;
+        return all.filter(({ id }) => id === search);
+      }
+      const columns = query.getAll("board_column");
+      const rows = daemon.rows.filter(
+        ({ board_column }) => columns.length === 0 || columns.includes(board_column)
+      );
+      return query.get("sort") === "last_activity"
+        ? rows.sort((left, right) => right.updated_at.localeCompare(left.updated_at))
+        : rows;
+    }
+
+    const kindOf = (query: URLSearchParams) =>
+      query.get("q") ?? (query.has("board_column") ? "whole" : "newest");
+
+    /** Reads everything one time, applies `change`, records `changes` and reads again. */
+    async function readTwice(
+      first: SessionPayload[],
+      change: (daemon: ReturnType<typeof serve>) => void,
+      changes?: { whole?: boolean; sessionIds: string[] },
+      options = wholeOptions
+    ) {
+      const daemon = serve(first);
+      const client = new QueryClient();
+      await client.fetchQuery(options);
+      const query = client.getQueryCache().find({ queryKey: options.queryKey });
+      if (query && changes) {
+        const { whole = false, sessionIds } = changes;
+        recordCatalogChanges(query, { whole, sessionIds: new Set(sessionIds) });
+      }
+      change(daemon);
+      const readAgain = async () => {
+        daemon.requests.length = 0;
+        await client.fetchQuery({ ...options, staleTime: 0 }).catch(() => undefined);
+        const sessions = client.getQueryData(options.queryKey)?.sessions ?? [];
+        return { names: sessions.map(({ name }) => name), reads: daemon.requests.map(kindOf) };
+      };
+      const shown = () => {
+        const data = client.getQueryData(options.queryKey);
+        return limitFinishedSessions(data?.sessions ?? [], [{ data, isError: false }]);
+      };
+      return { daemon, readAgain, shown, ...(await readAgain()) };
+    }
+
+    it("Should read one session that the view shows, and keep the others", async () => {
+      const { names, reads } = await readTwice(
+        [row("a", 1), row("b", 2)],
+        daemon => {
+          daemon.rows = [row("a", 1, "a renamed"), row("b", 2)];
+        },
+        { sessionIds: ["a"] }
+      );
+      expect(names).toEqual(["a renamed", "b"]);
+      expect(reads).toEqual(["a"]);
+    });
+
+    it("Should add a new session, remove a deleted one and keep an automation run hidden", async () => {
+      const { names, reads } = await readTwice(
+        [row("a", 1), row("b", 2)],
+        daemon => {
+          daemon.rows = [row("a", 1), row("c", 3)];
+          daemon.automation = row("run", 4);
+        },
+        { sessionIds: ["b", "c", "run"] }
+      );
+      expect(names).toEqual(["a", "c"]);
+      // A page without a next one has every session, so no session needs its own read.
+      expect(reads).toEqual(["newest"]);
+    });
+
+    // Invariant: only a sure answer removes a session. Titles can contain the ID of a session.
+    it.each([
+      { name: "that changed alone", sessionIds: ["a"], pageRows: PAGE_ROWS },
+      { name: "that is not on the newest page", sessionIds: ["a", "b"], pageRows: 1 },
+    ])(
+      "Should keep a session $name when its search has more pages",
+      async ({ sessionIds, pageRows }) => {
+        const { names } = await readTwice(
+          [row("a", 1), row("b", 2)],
+          daemon => {
+            daemon.rows = [row("a", 1, "a renamed"), row("b", 2)];
+            daemon.crowded = "a";
+            daemon.pageRows = pageRows;
+          },
+          { sessionIds }
+        );
+        expect(names).toEqual(["a renamed", "b"]);
+      }
+    );
+
+    it("Should read only the changed sessions that the newest page does not have", async () => {
+      const { names, reads } = await readTwice(
+        [row("a", 1), row("b", 2), row("c", 3)],
+        daemon => {
+          daemon.rows = [row("a", 1, "a renamed"), row("c", 3, "c renamed")];
+          daemon.pageRows = 1;
+        },
+        { sessionIds: ["a", "b", "c"] }
+      );
+      expect(names).toEqual(["a renamed", "c renamed"]);
+      expect(reads).toEqual(["newest", "a", "b"]);
+    });
+
+    it("Should remove a session that the search of the window does not match now", async () => {
+      const { names } = await readTwice(
+        [row("a", 1, "fix a"), row("b", 2, "fix b")],
+        daemon => {
+          daemon.rows = [row("a", 1, "other"), row("b", 2, "fix b")];
+        },
+        { sessionIds: ["a"] },
+        sessionCatalogAllPagesOptions({ q: "fix", search_fields: "title_agent" })
+      );
+      expect(names).toEqual(["fix b"]);
+    });
+
+    it("Should apply one limit to all reads of a computer and never to an open session", () => {
+      const readOf = (profile: string, offset: number) => {
+        const finished = Array.from({ length: 1_500 }, (_, at) =>
+          row(`${profile}-${at}`, at * 2 + offset, `${profile}-${at}`, "done")
+        );
+        const failed = row(`${profile}-failed`, 0, "failed", "needs_you");
+        return { sessions: [failed, ...finished], finishedBeyondLimit: 20 };
+      };
+      const reads = [readOf("home", 0), readOf("work", 1)];
+      const { sessions, finishedBeyondLimit } = limitFinishedSessions(
+        reads.flatMap(read => read.sessions),
+        reads.map(read => ({
+          data: { ...read, newestStartMs: 0, page: { limit: PAGE_ROWS, has_more: false } },
+          isError: false,
+        }))
+      );
+      const ids = new Set(sessions.map(({ id }) => id));
+      expect(ids.size).toBe(2_002);
+      expect(finishedBeyondLimit).toBe(1_040);
+      // The limit keeps the newest activity of both reads.
+      const kept = ["home-failed", "work-failed", "home-500", "work-500"];
+      expect(kept.filter(id => !ids.has(id))).toEqual([]);
+      expect(ids.has("home-499") || ids.has("work-499")).toBe(false);
+    });
+
+    // Invariant: a view shows the 2,000 newest finished sessions and the right number of the rest.
+    describe("with 2,001 finished sessions", () => {
+      const finished = Array.from({ length: 2_001 }, (_, at) =>
+        row(`done-${at}`, at, `done-${at}`, "done")
+      );
+      const open = row("open", 3_000);
+
+      it.each([
+        {
+          name: "a shown one goes",
+          rows: [...finished.slice(0, -1), open],
+          changed: "done-2000",
+          has: ["done-0", "open"],
+          hasNot: ["done-2000"],
+          beyond: 0,
+        },
+        {
+          name: "one that is only a number goes",
+          rows: [...finished.slice(1), open],
+          changed: "done-0",
+          has: ["done-1", "open"],
+          hasNot: ["done-0"],
+          beyond: 0,
+        },
+        {
+          name: "an open one finishes",
+          rows: [...finished, row("open", 3_000, "open", "done")],
+          changed: "open",
+          has: ["done-2", "open"],
+          hasNot: ["done-0", "done-1"],
+          beyond: 2,
+        },
+        {
+          name: "a finished one opens again",
+          rows: [...finished.slice(0, -1), row("done-2000", 2_000, "done-2000", "working"), open],
+          changed: "done-2000",
+          has: ["done-0", "done-2000", "open"],
+          hasNot: [],
+          beyond: 0,
+        },
+      ])("Should keep the limit and its count when $name", async scenario => {
+        const { shown } = await readTwice(
+          [...finished, open],
+          daemon => {
+            daemon.rows = scenario.rows;
+          },
+          { sessionIds: [scenario.changed] }
+        );
+        const { sessions, finishedBeyondLimit } = shown();
+        const ids = new Set(sessions.map(({ id }) => id));
+        const done = sessions.filter(({ board_column }) => board_column === "done");
+        expect(done).toHaveLength(2_000);
+        expect(scenario.has.filter(id => !ids.has(id))).toEqual([]);
+        expect(scenario.hasNot.filter(id => ids.has(id))).toEqual([]);
+        expect(finishedBeyondLimit).toBe(scenario.beyond);
+      });
+    });
+
+    it.each([
+      ["without a record", undefined, [row("a", 1), row("b", 2)]],
+      ["after a gap", { whole: true, sessionIds: ["b"] }, [row("a", 1), row("b", 2)]],
+      ["when an older session comes back", { sessionIds: ["old"] }, [row("old", 0), row("b", 2)]],
+    ])("Should read every session %s", async (_name, changes, rows) => {
+      const { names, reads } = await readTwice(
+        [row("a", 1), row("b", 2)],
+        daemon => {
+          daemon.rows = rows;
+        },
+        changes
+      );
+      expect(names).toEqual(rows.map(({ name }) => name));
+      expect(reads.filter(read => read === "whole")).toHaveLength(2);
+    });
+
+    it("Should read the same session again after a read that failed", async () => {
+      const { daemon, readAgain, names } = await readTwice(
+        [row("a", 1), row("b", 2)],
+        served => {
+          served.rows = [row("a", 1, "a renamed"), row("b", 2)];
+          served.isBusy = true;
+        },
+        { sessionIds: ["a"] }
+      );
+      expect(names).toEqual(["a", "b"]);
+      daemon.isBusy = false;
+      expect(await readAgain()).toEqual({ names: ["a renamed", "b"], reads: ["a"] });
+    });
+  });
+});
+
 describe("session detail cache deduplication, delta coalescing, bounds, and memoized derivations (#2295)", () => {
+  it("Should resolve exact session reads without walking other retained queries", () => {
+    const client = new QueryClient({
+      defaultOptions: {
+        queries: { queryKeyHashFn: key => "configured:" + JSON.stringify(key) },
+      },
+    });
+    const session = { ...primarySessionFixture, workspace_id: "ws", profile_name: "owner" };
+    for (let i = 0; i < 200; i++) client.setQueryData(sessionKeys.detail("ws", "other-" + i), i);
+    const scans = vi.spyOn(client.getQueryCache(), "getAll");
+    try {
+      mirrorSessionScopedToDetail(client, session);
+      mirrorSessionDetailToScoped(client, session);
+      expect(sessionQueryEntry(client, sessionKeys.detail("ws", session.id))?.state.data).toEqual(
+        session
+      );
+      expect(sessionQueryEntry(client, sessionKeys.byId(session.id, "owner"))?.state.data).toEqual(
+        session
+      );
+      expect(sessionQueryEntry(client, sessionKeys.byId(session.id, "other"))).toBeUndefined();
+      expect(scans).not.toHaveBeenCalled();
+    } finally {
+      scans.mockRestore();
+      client.clear();
+    }
+  });
+
   it("Should mirror scoped and workspace detail payloads without breaching profile or computer isolation", () => {
     const client = new QueryClient();
     const marketingSession: SessionPayload = {
@@ -1267,5 +1676,32 @@ describe("session detail cache deduplication, delta coalescing, bounds, and memo
     expect(orderBA.label_sort_order).toEqual(["l-high", "l-urgent"]);
     expect(sessionKeys.list(orderAB)).not.toEqual(sessionKeys.list(orderBA));
     expect(sessionKeys.list(orderAB)).not.toEqual(sessionKeys.list(otherBucket));
+  });
+});
+
+describe("Session attention invalidation", () => {
+  it("Should refresh the parent, branch, detail, catalogs, home and bell in the affected scope", async () => {
+    const client = new QueryClient();
+    const reads = [
+      sessionKeys.detail("ws", "parent"),
+      sessionKeys.subagentBranch("ws", "parent"),
+      sessionKeys.subagents("ws", "parent"),
+      sessionKeys.byId("child", "work"),
+      sessionKeys.detail("ws", "child"),
+      sessionKeys.workspaceLists("ws"),
+      sessionKeys.workspaceLists(""),
+      sessionKeys.attentionSummary(),
+      notificationKeys.attention("work"),
+      dashboardKeys.overviewRoot(),
+    ];
+    const other = sessionKeys.workspaceLists("other");
+    for (const key of [...reads, other]) client.setQueryData(key, {});
+    await invalidateSessionAttention(client, {
+      workspaceId: "ws",
+      sessionId: "child",
+      parentId: "parent",
+    });
+    for (const key of reads) expect(client.getQueryState(key)?.isInvalidated).toBe(true);
+    expect(client.getQueryState(other)?.isInvalidated).toBe(false);
   });
 });

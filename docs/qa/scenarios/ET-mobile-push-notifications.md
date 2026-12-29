@@ -4,7 +4,7 @@ area: ET
 title: Receive end-to-end encrypted needs-you notifications on real phones
 persona: Iris
 journey: J-operate-from-phone
-expected: "On TestFlight and Play internal testing builds with production APNs and FCM, a needs-you event shows \"{computer} · {session title}\" and the request within 15 seconds on a locked phone, decrypted on the phone. The tap opens the exact card after app lock, from a cold start too. One notification per session updates in place, silently within 30 seconds. A resolved request removes its own notification only. While a desktop window shows the session, the notification waits 30 seconds, and an answer in that time sends nothing. Preferences and per-computer mute apply. The fallback texts show for an unattested phone and for preview `none`. The words of the app follow the language that the user selected in the app. No banner shows when the same session is open. The cloud never stores plaintext."
+expected: "On TestFlight and Play internal testing builds with production APNs and FCM, a needs-you event shows \"{computer} · {session title}\" and the request within 15 seconds on a locked phone, decrypted on the phone. The tap opens the exact card after app lock, from a cold start too. One notification per session updates in place, silently within 30 seconds. A resolved request removes its own notification only. While a desktop window shows the session, permission requests and questions wait 30 seconds. An answer in that time sends nothing. Password requests alert confirmed phones immediately and once more after 30 minutes if still open. Preferences and per-computer mute apply. The fallback texts show for an unattested phone and for preview `none`. The words of the app follow the language that the user selected in the app. No banner shows when the same session is open. The cloud never stores plaintext."
 entry_points: Lock screen and notification center (iOS NSE, Android FirebaseMessagingService); Settings → Notifications; [remote.push]; Android channels Needs you and Finished
 qa_status: untested
 bug_ids:
@@ -125,3 +125,49 @@ starts the app in the background opens no connection. Not walked. They need a ne
 3. Enable **Needs you** and airplane mode. Ask an unbounded question. Leave it pending for 15 minutes.
 4. Restore the network. Check the alert and open the question. Answer it from the phone.
 5. Repeat with a five-minute permission. Verify that the expired request no longer alerts the phone.
+
+### Password requests
+
+1. Enable **Needs you** on two linked phones. Confirm only the first phone for password approvals on the computer.
+2. Keep the session visible on the desktop. Ask the agent to request a test item from 1Password.
+3. Check that only the first phone receives the alert within 15 seconds. Check the computer name, session title and localized text. The preview must omit the password and request ID.
+4. Open the alert. Record the request ID from the relay routing data. Leave the request open and lock the phone.
+5. Restart the daemon after 15 minutes. Check for one reminder 30 minutes after the original request.
+6. Compare the two request IDs in the relay data. Open the reminder. Check that it opens the same card.
+7. Repeat with a new request. After the alert, remove the first phone in **Vault → 1Password → Approval devices**. Keep the phone linked.
+8. Deny the request on the computer. Open the phone app. Check that the alert disappears without a new sound.
+9. Request a permission in the same visible session. Answer within 30 seconds. Both phones must stay silent.
+10. Confirm the first phone again. Leave a completed turn unread and lock the phone.
+11. Request a password in the same session. Restart the daemon while the request is pending.
+12. Check that a turn completion alert does not replace the password alert. Tap the alert and check the request.
+
+### Password alerts with the v0.8.19 relay
+
+1. Confirm a linked phone for password approvals. Use a test relay on v0.8.19.
+2. Request a test password. Delay the relay response to the first POST.
+3. Remove the approval key. Keep the phone linked. Release the response.
+4. Check that the daemon sends no second POST to that phone.
+5. Confirm the phone again. Repeat the request. Delay the response until the request expires.
+6. Check that the relay receives no retry.
+7. Repeat with an open request and an active key. Check for one retry with the same event ID.
+8. Check that only the retry omits `expires_at`. The phone must alert once.
+9. Deny the request. Check that the phone removes the alert without a sound.
+
+### Password reminder after a long outage
+
+1. Set `credentials.request_ttl` to `72h`. Request a test password and leave the card open.
+2. Wait 30 minutes. Pause the relay response after it accepts the reminder.
+3. Stop the daemon before it records the acknowledgement. Check that the phone received the reminder.
+4. Restart the daemon 26 hours later. Check that the card stays open and the relay receives no second reminder.
+
+### Password alerts when a session ends
+
+1. Confirm a linked phone for password approvals on the computer.
+2. Create a test session. Request a test item from 1Password.
+3. Wait for the alert on the phone. Leave the request open.
+4. Archive the session on the computer.
+5. Check that the phone removes the alert without a sound. Check that no reminder arrives after 30 minutes.
+6. Repeat steps 2 through 5 with each alternative to step 4.
+   - Delete the test session.
+   - Replace the test session with a new session.
+   - Move the test session to another profile.

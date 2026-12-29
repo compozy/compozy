@@ -942,6 +942,25 @@ describe("panel list [UT-044]", () => {
     expect(trigger).toHaveAttribute("aria-pressed", "false");
   });
 
+  it("Should close a saved Spec Cycle panel when the upgraded catalog no longer lists it", async () => {
+    vi.mocked(listSessionPanels).mockResolvedValueOnce({ panels: [] });
+    sessionRightRegionStore.trigger.opened({
+      sessionId: "sess-disable",
+      kind: "extension",
+      panel: "ext.spec-cycle.spec-cycle",
+    });
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    render(
+      <UIProvider>
+        <QueryClientProvider client={client}>
+          <HostProbe />
+        </QueryClientProvider>
+      </UIProvider>
+    );
+    await waitFor(() => expect(sessionRightRegion("sess-disable")).toMatchObject({ kind: "none" }));
+    expect(screen.getByTestId("open-panel")).toHaveTextContent("none");
+  });
+
   it("Should remove the menu and close the panel when its extension is disabled", async () => {
     const list = vi.mocked(listSessionPanels);
     list.mockResolvedValueOnce({ panels: [FIXTURE_PANEL] });

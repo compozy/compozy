@@ -605,6 +605,7 @@ func TestAgentExitClassification(t *testing.T) {
 
 	cases := []struct {
 		name         string
+		storeTimeout bool
 		shutdown     bool
 		restart      bool
 		wantReason   store.StopReason
@@ -615,6 +616,15 @@ func TestAgentExitClassification(t *testing.T) {
 	}{
 		{
 			name:         "Should classify an agent exit while the daemon runs as a crash",
+			wantReason:   store.StopAgentCrashed,
+			wantDetail:   "boom",
+			wantFailure:  store.FailureProcess,
+			wantCrash:    true,
+			wantErrorEvt: true,
+		},
+		{
+			name:         "Should settle the same crash after a catalog timeout",
+			storeTimeout: true,
 			wantReason:   store.StopAgentCrashed,
 			wantDetail:   "boom",
 			wantFailure:  store.FailureProcess,
@@ -660,7 +670,19 @@ func TestAgentExitClassification(t *testing.T) {
 				},
 			)
 			logs := diagnostics.NewTailBuffer(64 << 10)
-			h := newHarness(t, WithHookSet(fullHookSet(hooks)), WithLogger(slog.New(slog.NewJSONHandler(logs, nil))))
+			opts := []Option{WithHookSet(fullHookSet(hooks)), WithLogger(slog.New(slog.NewJSONHandler(logs, nil)))}
+			var failed atomic.Bool
+			if tc.storeTimeout {
+				catalog := newRecordingSessionCatalog()
+				catalog.updateHook = func(update store.SessionStateUpdate) error {
+					if update.State == string(StateStopped) && failed.CompareAndSwap(false, true) {
+						return context.DeadlineExceeded
+					}
+					return nil
+				}
+				opts = append(opts, WithSessionCatalog(catalog))
+			}
+			h := newHarness(t, opts...)
 			session := createSession(t, h)
 			if tc.shutdown {
 				if err := h.manager.PrepareDaemonShutdown(t.Context(), tc.restart); err != nil {
@@ -670,6 +692,9 @@ func TestAgentExitClassification(t *testing.T) {
 
 			h.driver.lastProcess().crash(errors.New("boom"), "stderr trace")
 			h.notifier.waitForStopped(t, session.ID)
+			if tc.storeTimeout && !failed.Load() {
+				t.Fatal("the stopped catalog write did not use the injected timeout")
+			}
 			if _, ok := h.manager.Get(session.ID); ok {
 				t.Fatalf("Get(%q) found session after stopped notification", session.ID)
 			}
@@ -1047,6 +1072,111 @@ func TestConcurrentCreateStopGet(t *testing.T) {
 
 func TestStopRequiresVerifiedProcessExit(t *testing.T) {
 	t.Parallel()
+	for _, tc := range []struct {
+		name  string
+		ctx   func(context.Context) context.Context
+		cause StopCause
+		actor string
+	}{
+		{
+			name:  "Should record an extension stop before archiving a recovered logical session",
+			ctx:   func(ctx context.Context) context.Context { return WithExtensionStopActor(ctx, "swarm") },
+			cause: CauseUserRequested, actor: stopActorExtension + "swarm",
+		},
+		{
+			name:  "Should record an agent stop of a recovered logical session",
+			ctx:   func(ctx context.Context) context.Context { return WithActingSession(ctx, "sender") },
+			cause: CauseUserRequested, actor: actingSessionActorKind,
+		},
+		{
+			name: "Should record an automation stop of a recovered logical session",
+			ctx:  WithAutomationStopActor, cause: CauseCompleted, actor: stopActorAutomation,
+		},
+		{
+			name:  "Should record an operator stop of a recovered logical session",
+			cause: CauseUserRequested, actor: stopActorHuman,
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			h, active := restartAfterAcceptance(t)
+			preStops := 0
+			h.manager.hooks = fullHookSet(&spyHookDispatcher{
+				dispatchSessionPreStopFn: func(
+					_ context.Context, payload hookspkg.SessionPreStopPayload,
+				) (hookspkg.SessionPreStopPayload, error) {
+					preStops++
+					payload.SessionName = "Renamed by hook"
+					return payload, nil
+				},
+			})
+			ctx := t.Context()
+			if tc.ctx != nil {
+				ctx = tc.ctx(ctx)
+			}
+			if err := h.manager.StopWithCause(ctx, active.ID, tc.cause, ""); err != nil {
+				t.Fatal(err)
+			}
+			meta := readMeta(t, active.MetaPath())
+			if meta.State != string(StateStopped) || meta.StopActor != tc.actor || meta.StopSeq != 1 {
+				t.Fatalf("state = %s, actor = %q, sequence = %d", meta.State, meta.StopActor, meta.StopSeq)
+			}
+			if preStops != 1 || meta.Name != "Renamed by hook" {
+				t.Fatalf("pre-stop dispatches = %d, name = %q", preStops, meta.Name)
+			}
+			rows, err := h.db.ListSessions(t.Context(), store.SessionListQuery{
+				ReadScope: store.ReadScope{AllProfiles: true}, ID: active.ID, Limit: 1,
+			})
+			if err != nil || len(rows) != 1 || rows[0].Name != meta.Name {
+				t.Fatalf("catalog = %+v, %v, want the name %q", rows, err, meta.Name)
+			}
+			_, err = h.manager.SendPrompt(t.Context(), active.ID, SendPromptOpts{
+				Message: "Respect the recorded stop", RefuseIfStoppedBy: []string{tc.actor},
+			})
+			if !errors.Is(err, ErrSessionStoppedByActor) {
+				t.Fatalf("prompt after stop by %s = %v, want ErrSessionStoppedByActor", tc.actor, err)
+			}
+			archived, err := h.manager.Archive(t.Context(), h.workspaceID, active.ID)
+			if err != nil || archived.ArchivedAt == nil || archived.StopActor != tc.actor ||
+				archived.Name != meta.Name || len(h.driver.startCalls) != 0 {
+				t.Fatalf("Archive() = %+v, %v, starts = %d", archived, err, len(h.driver.startCalls))
+			}
+		})
+	}
+	t.Run("Should keep a recovered logical session active when session.pre_stop refuses the stop", func(t *testing.T) {
+		t.Parallel()
+		h, active := restartAfterAcceptance(t)
+		refused := errors.New("stop refused by the hook")
+		h.manager.hooks = fullHookSet(&spyHookDispatcher{
+			dispatchSessionPreStopFn: func(
+				_ context.Context, payload hookspkg.SessionPreStopPayload,
+			) (hookspkg.SessionPreStopPayload, error) {
+				return payload, refused
+			},
+		})
+		defer func() { h.manager.hooks = HookSet{} }()
+		ctx := WithExtensionStopActor(t.Context(), "swarm")
+		if err := h.manager.StopWithCause(ctx, active.ID, CauseUserRequested, ""); !errors.Is(err, refused) {
+			t.Fatalf("StopWithCause() = %v, want the hook error", err)
+		}
+		if meta := readMeta(t, active.MetaPath()); meta.State != string(StateActive) || meta.StopSeq != 0 {
+			t.Fatalf("state = %s, sequence = %d", meta.State, meta.StopSeq)
+		}
+	})
+	t.Run("Should keep a recovered logical session active on daemon stops", func(t *testing.T) {
+		t.Parallel()
+		h, active := restartAfterAcceptance(t)
+		for _, cause := range []StopCause{CauseShutdown, CauseInactivity, CauseProcessExited, CauseUserRequested} {
+			err := h.manager.StopWithCause(WithDaemonStopActor(t.Context()), active.ID, cause, "")
+			if !errors.Is(err, ErrSessionNotActive) {
+				t.Fatalf("StopWithCause(%s) = %v, want ErrSessionNotActive", cause, err)
+			}
+		}
+		if meta := readMeta(t, active.MetaPath()); meta.State != string(StateActive) || meta.StopSeq != 0 {
+			t.Fatalf("state = %s, sequence = %d", meta.State, meta.StopSeq)
+		}
+	})
+
 	for _, reason := range []store.StopReason{
 		store.StopUserCanceled, store.StopTimeout, store.StopCompleted, store.StopHookStopped,
 	} {
@@ -1115,6 +1245,110 @@ func TestStopRequiresVerifiedProcessExit(t *testing.T) {
 			if strings.Count(err.Error(), cause.Error()) != 1 || strings.Count(err.Error(), stopErr.Error()) != 1 {
 				t.Fatalf("repeated verification cause: %v", err)
 			}
+		}
+	})
+	t.Run("Should settle a recovered unverified stop only after exit proof", func(t *testing.T) {
+		t.Parallel()
+		h := newHarness(t)
+		active := seedRecoveredUnverifiedStop(t, h)
+		ctx := t.Context()
+		if err := h.manager.RecoverPendingStops(ctx); err != nil {
+			t.Fatal(err)
+		}
+		if err := h.manager.SweepUnverifiedStops(ctx); err != nil {
+			t.Fatal(err)
+		}
+		meta := readMeta(t, active.MetaPath())
+		if !meta.StopVerificationFailed || meta.State != string(StateStopping) {
+			t.Fatalf("missing proof: %+v", meta)
+		}
+		// A released, unbound runtime has already cleared both process identity fields.
+		meta.Liveness = nil
+		meta.RuntimeStatus = store.SessionRuntimeUnbound
+		if err := store.WriteSessionMeta(active.MetaPath(), &meta); err != nil {
+			t.Fatal(err)
+		}
+		_, release, err := h.manager.lockConversationOperation(ctx, active.ID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		err = h.manager.SweepUnverifiedStops(ctx)
+		waitCtx, cancel := context.WithTimeout(ctx, 50*time.Millisecond)
+		stopErr := h.manager.RequestStopWithCause(waitCtx, active.ID, CauseSpawnTTLExpired, "")
+		cancel()
+		release()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !errors.Is(stopErr, context.DeadlineExceeded) {
+			t.Fatalf("stop during contention: %v", stopErr)
+		}
+		if _, err := h.manager.AwaitStopped(ctx, active.ID); !errors.Is(err, ErrStopVerificationFailed) {
+			t.Fatalf("lost the unverified stop during contention: %v", err)
+		}
+		if err := h.manager.SweepUnverifiedStops(ctx); err != nil {
+			t.Fatal(err)
+		}
+		if got := readMeta(t, active.MetaPath()); got.State != string(StateStopped) || got.StopVerificationFailed {
+			t.Fatalf("after release: %+v", got)
+		}
+	})
+	t.Run("Should preserve an acknowledged stop until a new request or verified exit", func(t *testing.T) {
+		t.Parallel()
+		ctx := t.Context()
+		h, _ := newMentionHarness(t)
+		active := createSession(t, h)
+		var exited atomic.Bool
+		h.driver.mu.Lock()
+		h.driver.verifyExitHook = func(*AgentProcess) (bool, error) { return exited.Load(), nil }
+		h.driver.mu.Unlock()
+		t.Cleanup(func() { h.driver.mu.Lock(); h.driver.verifyExitHook = nil; h.driver.mu.Unlock() })
+		h.driver.stopHook = func(*fakeProcess) error { return errors.New("stop remains unverified") }
+		failStop := func() {
+			t.Helper()
+			if err := h.manager.Stop(ctx, active.ID); !errors.Is(err, ErrStopVerificationFailed) {
+				t.Fatalf("Stop: %v", err)
+			}
+			if !AttentionAcknowledgeable(active.Info()) {
+				t.Fatal("new stop failure did not require attention")
+			}
+		}
+		failStop()
+		seen, err := h.manager.MarkAttentionSeenWithOptions(
+			ctx,
+			active.ID,
+			AttentionSeenOptions{AcknowledgeBlockers: true},
+		)
+		if err != nil || !AttentionAcknowledged(seen) {
+			t.Fatalf("mark stop seen: %+v, %v", seen, err)
+		}
+		for range 2 {
+			if err := h.manager.SweepUnverifiedStops(ctx); err != nil {
+				t.Fatal(err)
+			}
+			current := active.Info()
+			if !AttentionAcknowledged(current) || current.BlockerRevision != seen.BlockerRevision ||
+				!current.StopVerificationFailed ||
+				current.State != StateStopping {
+				t.Fatalf("recheck changed acknowledgement: %+v", current)
+			}
+		}
+		if _, err := h.manager.Archive(ctx, h.workspaceID, active.ID); err == nil {
+			t.Fatal("archived an unverified stop")
+		}
+		if err := h.manager.Delete(ctx, active.ID); err == nil {
+			t.Fatal("deleted an unverified stop")
+		}
+		failStop()
+		if active.Info().BlockerRevision <= seen.BlockerRevision {
+			t.Fatal("a new stop request reused the acknowledged revision")
+		}
+		exited.Store(true)
+		if err := h.manager.SweepUnverifiedStops(ctx); err != nil {
+			t.Fatal(err)
+		}
+		if got := active.Info(); got.State != StateStopped || got.StopVerificationFailed {
+			t.Fatalf("after verified exit: %+v", got)
 		}
 	})
 	t.Run("Should retain stopping until process death is verified", func(t *testing.T) {

@@ -84,13 +84,25 @@ func (s *hookBindingSourceSyncer) Sync(ctx context.Context) error {
 	if ctx == nil {
 		return errors.New("daemon: hook binding sync context is required")
 	}
+	consent, changingConsent := ctx.Value(hookConsentChangeKey{}).(hookConsentChange)
+	changed, err := s.syncBindings(ctx, consent)
+	if err != nil {
+		return err
+	}
+	// A previous consent change can write the binding without publishing it.
+	if (changed || changingConsent) && s.trigger != nil {
+		return s.trigger(ctx, hookBindingResourceKind, resources.ReconcileReasonWrite)
+	}
+	return nil
+}
 
+func (s *hookBindingSourceSyncer) syncBindings(ctx context.Context, consent hookConsentChange) (bool, error) {
 	s.syncMu.Lock()
 	defer s.syncMu.Unlock()
 
 	desired, held, err := s.desiredBindings(ctx)
 	if err != nil {
-		return err
+		return false, err
 	}
 	s.held.report(ctx, "hook bindings", held)
 
@@ -99,7 +111,7 @@ func (s *hookBindingSourceSyncer) Sync(ctx context.Context) error {
 		Source: &source,
 	})
 	if err != nil {
-		return fmt.Errorf("daemon: list managed hook bindings: %w", err)
+		return false, fmt.Errorf("daemon: list managed hook bindings: %w", err)
 	}
 
 	currentByID := make(map[string]resources.Record[hookspkg.HookDecl], len(current))
@@ -131,28 +143,23 @@ func (s *hookBindingSourceSyncer) Sync(ctx context.Context) error {
 			ExpectedVersion: expectedVersion,
 			Spec:            desiredBinding.spec,
 		}); err != nil {
-			return fmt.Errorf("daemon: sync hook binding %q: %w", desiredBinding.id, err)
+			return false, fmt.Errorf("daemon: sync hook binding %q: %w", desiredBinding.id, err)
 		}
 		changed = true
 		delete(currentByID, id)
 	}
 
 	for _, stale := range currentByID {
-		if held.keepsHook(&stale) {
+		if held.keepsHook(&stale) && !consent.revokes(stale.Spec) {
 			continue
 		}
 		if err := s.store.Delete(ctx, s.actor, stale.ID, stale.Version); err != nil {
-			return fmt.Errorf("daemon: delete stale hook binding %q: %w", stale.ID, err)
+			return false, fmt.Errorf("daemon: delete stale hook binding %q: %w", stale.ID, err)
 		}
 		changed = true
 	}
 
-	if changed && s.trigger != nil {
-		if err := s.trigger(ctx, hookBindingResourceKind, resources.ReconcileReasonWrite); err != nil {
-			return err
-		}
-	}
-	return nil
+	return changed, nil
 }
 
 type desiredHookBinding struct {

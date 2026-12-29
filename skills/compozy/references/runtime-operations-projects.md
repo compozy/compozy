@@ -43,9 +43,8 @@ apply. It has no worktrees.
 
 **All projects** is the Web's breadth mode (the topbar globe): every registered project plus User,
 within the profile lens. Agents and scripts read the same aggregates with `--all-workspaces` or
-`all_workspaces=true`; agent identities need the unrestricted grant or a permission mode that
-reaches All projects for reads (`approve-all`, or `approve-reads` with a session answer), and are
-otherwise denied (`agent_scope_denied`). The route
+`all_workspaces=true`; agent identities need access to this aggregate.
+Full access and wider access permit the crossing. Intermediate levels need consent for this aggregate. The route
 matrix, `workspace_ids` filter, cursors, and per-route rules are in
 `references/native-tools-workspaces.md` (All-Projects Aggregates). Session lists take `--all-workspaces` and, over HTTP/UDS,
 `workspace_ids` (`@user` selects User rows); facets add `by_profile`.
@@ -105,9 +104,8 @@ folder at the top; `_rename` and `_reorder` (every folder id exactly once) edit 
 session. `compozy__workspace_move` moves one workspace (default: the caller's) to the end of a folder,
 or to the end of the root when `folder_id` is omitted (one already there keeps its position).
 `compozy__workspace_reorder` pins the listed
-`workspace_ids`, in order, at the head of a folder or of the root. These tools span every workspace,
-so they require the operator or an agent with the `workspace_access: unrestricted` grant; other agents
-get `denied`. HTTP/UDS: `/api/workspace-folders` and `/api/workspace-order/{folders,workspaces,move}`
+`workspace_ids`, in order, at the head of a folder or of the root. These tools use the All projects access policy. See `references/agent-reach.md`.
+HTTP/UDS: `/api/workspace-folders` and `/api/workspace-order/{folders,workspaces,move}`
 (app tokens are denied). CLI fallbacks: `compozy workspace folder list|create|rename|delete|reorder`,
 `compozy workspace move <ref> [--folder <id>]`, and `compozy workspace reorder <ref>... [--folder <id>]`.
 

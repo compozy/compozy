@@ -427,6 +427,7 @@ type daemonAccountFixture struct {
 	socket                              string
 	databasePath                        string
 	stop                                func()
+	daemon                              *daemon.Daemon
 }
 
 func startDaemonAccountFixture(t *testing.T, f authFixture, home string) (daemonAccountFixture, *daemonAccountKeyring) {
@@ -612,6 +613,7 @@ func startConfiguredDaemonAccount(
 		socket:       paths.DaemonSocket,
 		databasePath: paths.DatabaseFile,
 		stop:         stop,
+		daemon:       daemonInstance,
 	}, ring
 }
 
@@ -888,7 +890,11 @@ func TestRequiredSignInDaemon(t *testing.T) {
 		signInDaemonAccount(t, f, d, progress, "upgrade@example.test")
 		progress.cancel()
 		reply = d.request(t, http.MethodGet, "/api/migration-notices", nil)
-		reply.expect(t, http.StatusOK, `"notices":[]`)
+		// The upgrade announces only the wider reach of Full access, and nothing about the account.
+		reply.expect(t, http.StatusOK, `"notices":[{"key":"agent_reach"`)
+		if notices := authJSON[contract.MigrationNoticesResponse](t, reply).Notices; len(notices) != 1 {
+			t.Fatalf("notices after the account upgrade = %+v", notices)
+		}
 		for id, title := range map[string]string{
 			"sess_legacy_alpha": "Before upgrade one",
 			"sess_legacy_beta":  "Before upgrade two",

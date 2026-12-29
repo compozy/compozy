@@ -156,6 +156,24 @@ describe("send modes", () => {
     expect(sendFeedbackText(refused!, "pt-BR").rest).toBe("Disk full.");
   });
 
+  it.each(["provider_not_authenticated", "provider_auth_required"])(
+    "Should keep the provider message and translate the sign-in instruction for %s",
+    code => {
+      const error = new ComputerApiError({
+        status: 409,
+        code,
+        providerError: "Claude is signed out.",
+      });
+      const feedback = refusalFeedback(error)!;
+      expect(sendFeedbackText(feedback, "en", "Studio").rest).toBe(
+        "Claude is signed out.\nSign in on Studio."
+      );
+      expect(sendFeedbackText(feedback, "pt-BR", "Studio").rest).toBe(
+        "Claude is signed out.\nFaça login em Studio."
+      );
+    }
+  );
+
   it("Should ask for another try when the computer refuses without a reason", () => {
     const refused = refusalFeedback(new ComputerApiError({ status: 500 }));
     expect(sendFeedbackText(refused!, "pt-BR").rest).toBe("Tente de novo.");

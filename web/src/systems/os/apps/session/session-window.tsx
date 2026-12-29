@@ -6,6 +6,7 @@ import { DeferredSessionLaterDialog, useSessionWindowViewState } from "@/systems
 import { useSessionWindowController } from "./hooks/use-session-window-controller";
 import { useSessionFindRoute } from "./hooks/use-session-find-route";
 import { SessionBoardWindow } from "./session-board-window";
+import { SessionMapWindow } from "./session-map-window";
 import { preloadSessionWindowModules } from "./session-window-module-loader";
 import { SessionProfileOwnerNotice } from "./session-profile-owner-notice";
 import { SessionWindowEmpty } from "./session-window-empty";
@@ -38,6 +39,15 @@ export function SessionWindow({ windowId }: { windowId: string }) {
   if (view === "kanban") {
     return (
       <SessionBoardWindow
+        windowId={windowId}
+        session={<SessionWindowSession windowId={windowId} />}
+      />
+    );
+  }
+  // The map shows the window's session in the same drawer.
+  if (view === "map") {
+    return (
+      <SessionMapWindow
         windowId={windowId}
         session={<SessionWindowSession windowId={windowId} />}
       />

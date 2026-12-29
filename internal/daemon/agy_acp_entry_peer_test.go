@@ -306,6 +306,10 @@ func (p *agyEntryPeer) dispatch(frame agyEntryEnvelope) {
 
 func (p *agyEntryPeer) editOutsideFile(sessionID string) error {
 	path := filepath.Join(p.state, agyEntryPermissionFile)
+	input, err := json.Marshal(map[string]string{"Path": path})
+	if err != nil {
+		return err
+	}
 	for _, kind := range []acpsdk.ToolKind{acpsdk.ToolKindRead, acpsdk.ToolKindEdit} {
 		id := "agy-file-" + string(kind)
 		p.encode(map[string]any{
@@ -314,10 +318,10 @@ func (p *agyEntryPeer) editOutsideFile(sessionID string) error {
 				SessionId: acpsdk.SessionId(sessionID),
 				ToolCall: acpsdk.ToolCallUpdate{
 					ToolCallId: acpsdk.ToolCallId(id),
-					Kind:       new(kind),
-					Title:      new("File " + path),
-					Locations:  []acpsdk.ToolCallLocation{{Path: path}},
-					RawInput:   map[string]any{"Path": path},
+					Kind:       acpsdk.PatchSet(kind),
+					Title:      acpsdk.PatchSet("File " + path),
+					Locations:  acpsdk.PatchSet([]acpsdk.ToolCallLocation{{Path: path}}),
+					RawInput:   acpsdk.PatchSet(json.RawMessage(input)),
 				},
 				Options: []acpsdk.PermissionOption{
 					{OptionId: "allow", Name: "Allow", Kind: acpsdk.PermissionOptionKindAllowOnce},

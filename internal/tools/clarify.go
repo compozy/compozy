@@ -7,6 +7,8 @@ import (
 	"slices"
 	"strings"
 	"time"
+
+	"github.com/compozy/compozy/internal/store"
 )
 
 const (
@@ -367,7 +369,9 @@ type ClarifyEvent struct {
 	Request    ClarifyPending `json:"request"`
 	Answer     *ClarifyAnswer `json:"answer,omitzero"`
 	ResolvedBy string         `json:"resolved_by,omitempty"`
-	At         time.Time      `json:"at"`
+	// Resolver names the agent that answered. The event envelope carries it, not this payload.
+	Resolver *store.InteractionResolver `json:"-"`
+	At       time.Time                  `json:"at"`
 }
 
 func (a *ClarifyAnswer) isTimeoutFallback() bool {

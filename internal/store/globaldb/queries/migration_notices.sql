@@ -29,3 +29,8 @@ SET payload = json_set(payload, '$.bindings_needing_confirmation',
 	(SELECT count(*) FROM ingress_bindings
 	 WHERE endpoint_generation < (SELECT endpoint_generation FROM ingress_endpoint_state WHERE id = 1)))
 WHERE key = 'gateway_removed' AND dismissed_at IS NULL;
+
+-- name: RecordAgentReachNotice :exec
+INSERT INTO migration_notices (key, payload, created_at, dismissed_at)
+VALUES (sqlc.arg(key), '{}', sqlc.arg(created_at), sqlc.narg(dismissed_at))
+ON CONFLICT(key) DO NOTHING;

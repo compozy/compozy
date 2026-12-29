@@ -15,6 +15,64 @@ import (
 	"time"
 )
 
+// UT-003. Only catalog binding can resolve the absent folder mode in a metadata file.
+func TestSessionMetaFolderIntent(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name            string
+		file, row, want PermissionIntent
+	}{
+		{name: "Should fail closed without a catalog row", want: PermissionList},
+		{name: "Should inherit from the upgraded root row", row: PermissionInherit, want: PermissionInherit},
+		{name: "Should keep an explicit empty list", file: PermissionList, row: PermissionInherit, want: PermissionList},
+		{name: "Should preserve explicit inheritance", file: PermissionInherit, want: PermissionInherit},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			path := filepath.Join(t.TempDir(), SessionMetaName)
+			meta := sessionCreationWitnessForTest(t)
+			meta.Lineage = NormalizeSessionLineage(meta.ID, nil)
+			policy := meta.Lineage.PermissionPolicy.Thaw()
+			policy.WorkspacePathsMode = tc.file
+			meta.Lineage.PermissionPolicy = FreezePermissionPolicy(policy)
+			if err := WriteSessionMeta(path, &meta); err != nil {
+				t.Fatal(err)
+			}
+			before, err := os.ReadFile(path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			got, err := ReadSessionMeta(path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if tc.row != "" {
+				owner, err := got.DatabaseOwner()
+				if err != nil {
+					t.Fatal(err)
+				}
+				row := SessionOwner{
+					SessionID:        meta.ID,
+					DatabaseOwner:    owner,
+					ProfileID:        meta.ProfileID,
+					WorkspaceID:      meta.WorkspaceID,
+					PermissionPolicy: FreezePermissionPolicy(SessionPermissionPolicy{WorkspacePathsMode: tc.row}),
+				}
+				if err := row.BindMetadata(&got); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if mode := got.Lineage.PermissionPolicy.Thaw().WorkspacePathsMode; mode != tc.want {
+				t.Fatalf("folder mode = %q, want %q", mode, tc.want)
+			}
+			after, err := os.ReadFile(path)
+			if err != nil || !bytes.Equal(before, after) {
+				t.Fatalf("metadata changed after a read: %v", err)
+			}
+		})
+	}
+}
+
 func TestWriteSessionMetaAndReadBack(t *testing.T) {
 	t.Parallel()
 

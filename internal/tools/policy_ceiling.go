@@ -132,10 +132,10 @@ func (e *EffectivePolicyEvaluator) inputSkipsPermissionCeiling(d Descriptor, inp
 	switch e.permissionMode() {
 	case PermissionModeApproveReads:
 		return isInstanceSelfServiceCall(d, input) || classifySessionCleanupCall(d, input) == sessionCleanupReads ||
-			isExtensionSetupRead(d, input) || isSessionArchiveStoppedPreview(d, input)
+			isExtensionSetupRead(d, input) || isSessionBatchPreview(d, input)
 	case PermissionModeApproveEdits, PermissionModeAuto:
 		return classifySessionCleanupCall(d, input) != sessionCleanupDeletes ||
-			isExtensionSetupRead(d, input) || isSessionArchiveStoppedPreview(d, input)
+			isExtensionSetupRead(d, input) || isSessionBatchPreview(d, input)
 	default:
 		return false
 	}
@@ -204,10 +204,10 @@ func isExtensionSetupRead(d Descriptor, input json.RawMessage) bool {
 	return len(call.Inputs) == 0
 }
 
-// isSessionArchiveStoppedPreview reports an Archive stopped call with
-// dry_run=true; dry_run defaults to false, so a call without it archives.
-func isSessionArchiveStoppedPreview(d Descriptor, input json.RawMessage) bool {
-	if d.Source.Kind != SourceBuiltin || d.ID != ToolIDSessionArchiveStopped || len(input) == 0 {
+// Session batch writes require an explicit dry_run to qualify as previews.
+func isSessionBatchPreview(d Descriptor, input json.RawMessage) bool {
+	if d.Source.Kind != SourceBuiltin || (d.ID != ToolIDSessionArchiveStopped && d.ID != ToolIDSessionMarkSeenBatch) ||
+		len(input) == 0 {
 		return false
 	}
 	var call struct {

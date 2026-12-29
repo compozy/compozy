@@ -57,30 +57,40 @@ func (l *readOnlyPoolLease) TranscriptToolPart(
 
 func queryTranscriptToolPart(
 	ctx context.Context, db *sql.DB, toolCallID string, accept func(transcript.UIMessagePart) bool,
-) (part transcript.UIMessagePart, found bool, err error) {
+) (transcript.UIMessagePart, bool, error) {
+	return queryProjectedTool(ctx, db, func(tx *sql.Tx, _ int64) (transcript.UIMessagePart, bool, error) {
+		return transcriptToolPart(ctx, tx, toolCallID, accept)
+	})
+}
+
+func queryProjectedTool[T any](
+	ctx context.Context, db *sql.DB, read func(*sql.Tx, int64) (T, bool, error),
+) (result T, found bool, err error) {
+	var zero T
 	if ctx == nil {
-		return transcript.UIMessagePart{}, false, errors.New("store: transcript tool call context is required")
+		return zero, false, errors.New("store: transcript tool call context is required")
 	}
 	tx, err := db.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
 	if err != nil {
-		return transcript.UIMessagePart{}, false, fmt.Errorf("store: begin transcript tool call read: %w", err)
+		return zero, false, fmt.Errorf("store: begin transcript tool call read: %w", err)
 	}
 	defer func() {
 		if rollbackErr := tx.Rollback(); rollbackErr != nil && !errors.Is(rollbackErr, sql.ErrTxDone) {
 			joinSessionCleanupError(&err, fmt.Errorf("store: close transcript tool call read: %w", rollbackErr))
 		}
 	}()
-	if _, err := loadProjectionState(ctx, tx); err != nil {
-		return transcript.UIMessagePart{}, false, err
-	}
-	part, found, err = transcriptToolPart(ctx, tx, toolCallID, accept)
+	state, err := loadProjectionState(ctx, tx)
 	if err != nil {
-		return transcript.UIMessagePart{}, false, err
+		return zero, false, err
+	}
+	result, found, err = read(tx, state.Generation)
+	if err != nil {
+		return zero, false, err
 	}
 	if err := commitTranscriptRead(ctx, tx); err != nil {
-		return transcript.UIMessagePart{}, false, fmt.Errorf("store: commit transcript tool call read: %w", err)
+		return zero, false, fmt.Errorf("store: commit transcript tool call read: %w", err)
 	}
-	return part, found, nil
+	return result, found, nil
 }
 
 func transcriptToolPart(

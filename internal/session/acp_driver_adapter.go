@@ -31,13 +31,11 @@ func NewACPDriverAdapter(driver *acp.Driver) *ACPDriverAdapter {
 	return &ACPDriverAdapter{driver: driver}
 }
 
-// Start launches a new ACP-backed runtime process.
+// Start launches a new ACP-backed runtime process. A failed start returns the process that its cleanup
+// could not stop.
 func (a *ACPDriverAdapter) Start(ctx context.Context, opts acp.StartOpts) (*AgentProcess, error) {
 	proc, err := a.driver.Start(ctx, opts)
-	if err != nil {
-		return nil, err
-	}
-	return wrapACPProcess(proc), nil
+	return wrapACPProcess(proc), err
 }
 
 // Prompt streams prompt events from the wrapped ACP runtime.

@@ -3,6 +3,8 @@ import { useLocale } from "@compozy/i18n/react";
 import { ActionResultBanner, Button, ConfirmDialog } from "@compozy/ui";
 import { RefreshCw, X } from "@compozy/ui/icons";
 
+import { useMigrationNotice } from "@/systems/computers";
+
 import { useOsUpgradeNotice, type UpgradeNoticeState } from "../hooks/use-os-upgrade-notice";
 
 const NOTICE_FRAME = "border-b border-line bg-canvas px-3 py-2";
@@ -89,6 +91,47 @@ export function OsUpgradeNoticeView({
         description={m.shell_your_previous_layout_is_saved_and_nothing_was_2({}, { locale })}
         title={m.shell_we_could_not_move_your_layout_to_tabs({}, { locale })}
         tone="warning"
+      />
+    </div>
+  );
+}
+
+/** The key of the notice that the daemon records when an upgrade finds an agent at Full access. */
+const AGENT_REACH_NOTICE = "agent_reach";
+
+/** The wider reach of Full access, one time after the upgrade. Review also dismisses it. */
+export function AgentReachNotice({ onReview }: { onReview: () => void }) {
+  const locale = useLocale();
+  const { notice, dismiss, dismissing } = useMigrationNotice(AGENT_REACH_NOTICE);
+  if (notice === null || dismissing) return null;
+  return (
+    <div className={NOTICE_FRAME} data-slot="agent-reach-notice">
+      <ActionResultBanner
+        actions={
+          <>
+            <Button
+              onClick={() => {
+                dismiss();
+                onReview();
+              }}
+              size="sm"
+              variant="neutral"
+            >
+              {m.shell_agent_reach_review({}, { locale })}
+            </Button>
+            <Button
+              aria-label={m.shell_dismiss({}, { locale })}
+              onClick={dismiss}
+              size="icon-sm"
+              variant="quiet"
+            >
+              <X aria-hidden="true" className="size-3.75" />
+            </Button>
+          </>
+        }
+        description={m.shell_agent_reach_description({}, { locale })}
+        title={m.shell_agent_reach_title({}, { locale })}
+        tone="info"
       />
     </div>
   );

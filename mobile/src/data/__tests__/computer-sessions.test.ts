@@ -2,6 +2,7 @@ import { createPromptSend } from "@compozy/client-core";
 
 import { createComputerSessionsApi, type ComputerTransport } from "../computer-sessions";
 import { fixtureLabelCatalog } from "../fixture-session-details";
+import { sessionRuntimeProjection } from "../session-runtime";
 
 const REF = { computerId: "cmp_studio", workspaceId: "ws_platform", sessionId: "ses_replay" };
 const SESSION = "/api/workspaces/ws_platform/sessions/ses_replay";
@@ -61,6 +62,39 @@ const rootLabels = (ids: string[], catalog = fixtureLabelCatalog.revision) => ({
 });
 
 describe("createComputerSessionsApi", () => {
+  it("Should keep automatic reads separate from explicit session and family acknowledgement", async () => {
+    const one = `POST ${SESSION}/mark-seen`;
+    const family = "POST /api/sessions/mark-seen";
+    const roster = `GET ${SESSION}/subagents`;
+    const { api, sent } = setup({
+      [one]: { body: {} },
+      [family]: { body: { marked: 2, acknowledged: 1, skipped: 0, failures: [] } },
+      [roster]: { body: { subagents: [], next_cursor: null } },
+      [`GET ${SESSION}`]: {
+        body: {
+          session: { ...session, attention_acknowledgeable: true, attention_acknowledged: false },
+        },
+      },
+    });
+    expect(await api.get(REF)).toMatchObject({
+      attention_acknowledgeable: true,
+      attention_acknowledged: false,
+    });
+    await api.markSeen(REF);
+    await api.markSeen(REF, { acknowledgeBlockers: true });
+    expect(sent(one).map(request => request.body)).toEqual([
+      undefined,
+      { acknowledge_blockers: true },
+    ]);
+    await api.markFamilySeen(REF);
+    expect(sent(family)[0]?.body).toEqual({
+      root_session_id: REF.sessionId,
+      acknowledge_blockers: true,
+    });
+    await api.subagents(REF, "next");
+    expect(sent(roster)[0]?.url.searchParams.get("cursor")).toBe("next");
+  });
+
   it.each([true, false])(
     "Should read all profiles and widen only a safe stream (%s)",
     async safe => {
@@ -115,6 +149,30 @@ describe("createComputerSessionsApi", () => {
     refuse();
     expect(onError).toHaveBeenCalledWith(expect.objectContaining({ code: "access_unconfirmed" }));
     expect(reportFailure).toHaveBeenCalledWith(REF.computerId, "access_unconfirmed");
+  });
+
+  it("Should read the missing binding and unbind only that worktree in the same project", async () => {
+    const missing = { worktree_id: "wt+old", worktree_name: "topic", worktree_missing: true };
+    const route = `DELETE ${SESSION}/worktree`;
+    const { api, sent } = setup({
+      [`GET ${SESSION}`]: { body: { session: { ...session, ...missing } } },
+      [route]: { body: { session } },
+    });
+    expect(await api.get(REF)).toMatchObject(missing);
+    expect((await api.unbindWorktree(REF, missing.worktree_id)).worktree_id).toBeUndefined();
+    expect(sent(route)).toHaveLength(1);
+    expect(sent(route)[0]!.url.search).toBe("?expected_worktree_id=wt%2Bold");
+    expect(sent(route)[0]!.body).toBeUndefined();
+  });
+
+  it("Should distinguish a resolved worktree from an unknown directory without retaining the path", async () => {
+    const bound = { ...session, worktree_id: "wt_topic" };
+    const { api, answers } = setup({ [`GET ${SESSION}`]: { body: { session: bound } } });
+    expect((await api.get(REF)).worktree_missing).toBeUndefined();
+    answers[`GET ${SESSION}`] = { body: { session: { ...bound, working_dir: "/wt/topic" } } };
+    const restored = await api.get(REF);
+    expect(restored.worktree_missing).toBe(false);
+    expect(restored).not.toHaveProperty("working_dir");
   });
 
   it("Should show the new labels in every session answer after a label change", async () => {
@@ -239,6 +297,67 @@ describe("createComputerSessionsApi", () => {
     await api.clearRuntime(REF, 5);
     expect(sent(`DELETE ${SESSION}/runtime`)[0]!.url.search).toBe("?expected_revision=5");
   });
+
+  it("Should use the v0.8.19 runtime route before the first message and keep the prompt free of overrides", async () => {
+    const lastKnown = { provider: "claude", model: "claude-opus-5-6", reasoning_effort: "medium" };
+    const runtime = { status: "unbound", selection_revision: 0, last_known: lastKnown };
+    const created = { ...session, runtime };
+    const selected = {
+      provider: "codex",
+      model: "gpt-6-astra",
+      reasoning_effort: "high",
+      speed: "fast" as const,
+    };
+    const saved = { ...created, runtime: { ...runtime, selection_revision: 1, selected } };
+    const { api, sent } = setup({
+      "POST /api/sessions": { status: 201, body: { session: created } },
+      [`PUT ${SESSION}/runtime`]: { body: { session: saved } },
+      [`POST ${SESSION}/prompt`]: { status: 202, body: { prompt: { message_id: "first" } } },
+    });
+    const empty = await api.create(REF.computerId, {
+      workspaceId: REF.workspaceId,
+      agentName: "coder",
+      idempotencyKey: "create",
+    });
+    expect(sent("GET /api/workspaces")).toHaveLength(0);
+    expect(sessionRuntimeProjection(empty.runtime).current).toEqual(lastKnown);
+    expect(sent(`POST ${SESSION}/prompt`)).toHaveLength(0);
+    const next = await api.setRuntime(REF, selected, empty.runtime.selection_revision);
+    expect(sent(`PUT ${SESSION}/runtime`)[0]!.body).toEqual({
+      expected_revision: 0,
+      runtime: selected,
+    });
+    expect(sessionRuntimeProjection(next.runtime).current).toEqual(selected);
+    await api.sendPrompt(
+      REF,
+      createPromptSend({ text: "Review the report" }, () => "first")
+    );
+    expect(sent(`POST ${SESSION}/prompt`)[0]!.body).toEqual({
+      message: "Review the report",
+      message_id: "first",
+      idempotency_key: "first",
+    });
+  });
+
+  it.each(["workspace", "agent_name"])(
+    "Should not retry a refused %s without a creation key",
+    async field => {
+      const { api, sent } = setup({
+        "POST /api/sessions": {
+          status: 403,
+          body: { code: "field_not_allowed_for_device_kind", field },
+        },
+      });
+      await expect(
+        api.create(REF.computerId, {
+          workspaceId: REF.workspaceId,
+          agentName: "coder",
+          idempotencyKey: "create",
+        })
+      ).rejects.toMatchObject({ field });
+      expect(sent("POST /api/sessions")).toHaveLength(1);
+    }
+  );
 
   it("Should start a session on an older computer, which refuses the key", async () => {
     let refused = false;

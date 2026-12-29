@@ -75,7 +75,7 @@ func editAgentDefFileInDirectory(
 		return AgentDef{}, ErrAgentKindImmutable
 	}
 	if !EqualAgentAppearance(originalAppearance, agent.Appearance) {
-		if err := ValidateAgentAppearance(agent.Appearance); err != nil {
+		if err := ValidateAgentAppearanceForKind(agent.Appearance, agent.Kind); err != nil {
 			return AgentDef{}, err
 		}
 	}

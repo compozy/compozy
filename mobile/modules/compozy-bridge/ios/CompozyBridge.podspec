@@ -15,7 +15,7 @@ Pod::Spec.new do |s|
   s.source = { :path => '.' }
   s.static_framework = true
   s.dependency 'ExpoModulesCore'
-  s.frameworks = 'AuthenticationServices', 'Security', 'CryptoKit'
+  s.frameworks = 'AuthenticationServices', 'LocalAuthentication', 'Security', 'CryptoKit'
   # The Go net package in Mobilebridge.xcframework calls libresolv, and a static framework does not
   # link it.
   s.libraries = 'resolv'

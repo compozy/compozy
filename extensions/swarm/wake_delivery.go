@@ -97,7 +97,7 @@ func sendWake(ctx context.Context, c call, w wake) (wakeSettlement, error) {
 		Message:                  message,
 	}
 	if w.refuseHumanStop {
-		params.RefuseIfStoppedBy = []string{stopActorHuman}
+		params.RefuseIfStoppedBy = []string{stopActorHuman, callerSession}
 	}
 	requestCtx, cancel := context.WithTimeout(ctx, wakeHostTimeout)
 	result, err := submitPrompt(requestCtx, c, params, unreadPointer(w)+readPointer)
@@ -161,6 +161,10 @@ func isMissingWakeSession(err error) bool {
 	if code, _ := hostError(err); code == "session_archived" {
 		return true
 	}
+	return isSessionNotFound(err)
+}
+
+func isSessionNotFound(err error) bool {
 	rpc, ok := errors.AsType[*sdk.RPCError](err)
 	if !ok || rpc.Code != sdk.HostAPINotFoundCode {
 		return false

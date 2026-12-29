@@ -1,17 +1,28 @@
+import type { components } from "@compozy/client";
+
 import { isRecord } from "../internal/records";
 import type { CompozyPermissionData } from "./event-payloads";
 
-/** The four ACP permission decisions, in canonical order. */
-export const PERMISSION_DECISIONS = [
+/** The decisions that the approve call accepts. */
+export type PermissionDecision = components["schemas"]["ApproveSessionRequest"]["decision"];
+
+/** Each permission decision, in canonical order. Only the reach question offers `allow-session`. */
+export const PERMISSION_DECISIONS: readonly PermissionDecision[] = [
   "allow-once",
+  "allow-session",
   "allow-always",
   "reject-once",
   "reject-always",
-] as const;
+];
 
-export type PermissionDecision = (typeof PERMISSION_DECISIONS)[number];
+/** The four ACP decisions, for a request that advertises none. */
+export const ACP_PERMISSION_DECISIONS = PERMISSION_DECISIONS.filter(
+  decision => decision !== "allow-session"
+);
 
-const FALLBACK_PERMISSION_DECISIONS: PermissionDecision[] = [...PERMISSION_DECISIONS];
+export function isAllowPermissionDecision(decision: string): boolean {
+  return decision === "allow-once" || decision === "allow-session" || decision === "allow-always";
+}
 
 /**
  * The fields of a `compozy-permission` transcript data part that the permission models read.
@@ -23,6 +34,7 @@ export type PermissionPartData = Pick<
   | "request_id"
   | "decision"
   | "resolved_by"
+  | "resolver"
   | "timestamp"
   | "title"
   | "action"
@@ -32,8 +44,19 @@ export type PermissionPartData = Pick<
   | "raw"
 >;
 
+/** What a copy of a permission request does not show. */
+export interface IncompletePermission {
+  /** The fields that the daemon removed or masked. Empty when it does not name the missing part. */
+  readonly hiddenFields: readonly string[];
+}
+
 /** One permission request as the transcript and the decision surfaces show it. */
 export interface PermissionRequest {
+  /**
+   * Present when this copy does not show the full action. Nobody can allow the request from it. The
+   * transcript has the full request, so a request from there never sets this.
+   */
+  incomplete?: IncompletePermission;
   requestId: string;
   timestamp?: string;
   /** Stable runtime identity when the permission originated from a CompozyOS native tool. */
@@ -49,9 +72,23 @@ export interface PermissionRequest {
 
 export function normalizePermissionDecision(value: unknown): PermissionDecision | null {
   const decision = typeof value === "string" ? value.trim() : "";
-  return (PERMISSION_DECISIONS as readonly string[]).includes(decision)
-    ? (decision as PermissionDecision)
-    : null;
+  return PERMISSION_DECISIONS.find(known => known === decision) ?? null;
+}
+
+/** The recorded names of the agent that decided. A side is null when the record has no name for it. */
+export interface DecisionAgent {
+  agent: string | null;
+  computer: string | null;
+}
+
+/** The agent to name, or null for an old record, a hidden agent and an agent without a name. */
+export function decisionAgent(
+  resolver: PermissionPartData["resolver"] | null
+): DecisionAgent | null {
+  if (!resolver || resolver.hidden) return null;
+  const agent = resolver.agent_name?.trim() || null;
+  const computer = resolver.computer_name?.trim() || null;
+  return agent || computer ? { agent, computer } : null;
 }
 
 export function permissionCancellationStatus(
@@ -82,8 +119,21 @@ function permissionSupportedDecisions(
   return decisions;
 }
 
-function permissionToolInput(raw: Record<string, unknown> | undefined): Record<string, unknown> {
-  return isRecord(raw?.tool_input) ? raw.tool_input : {};
+/** An input that is not an object stays visible under its own name. */
+export function toolInputRecord(input: unknown): Record<string, unknown> {
+  if (isRecord(input)) return input;
+  return input == null ? {} : { input };
+}
+
+/** The daemon names only the first file, so a request for more files reads them all. */
+function permissionResource(data: PermissionPartData): string {
+  const toolCall = data.raw?.tool_call;
+  const locations =
+    isRecord(toolCall) && Array.isArray(toolCall.locations) ? toolCall.locations : [];
+  const paths = locations.flatMap(location =>
+    isRecord(location) && typeof location.path === "string" ? [location.path] : []
+  );
+  return paths.length > 1 ? [...new Set(paths)].join("\n") : (data.resource ?? "");
 }
 
 export function toPermissionRequest(data: PermissionPartData): PermissionRequest {
@@ -94,9 +144,9 @@ export function toPermissionRequest(data: PermissionPartData): PermissionRequest
     timestamp: data.timestamp,
     ...(toolId ? { toolId } : {}),
     toolName: data.title ?? "unknown",
-    toolInput: permissionToolInput(raw),
+    toolInput: toolInputRecord(raw?.tool_input),
     action: data.action ?? "",
-    resource: data.resource ?? "",
+    resource: permissionResource(data),
     supportedDecisions: permissionSupportedDecisions(raw),
     turnId: data.turn_id,
     toolCallId: data.tool_call_id,
@@ -134,14 +184,17 @@ export function permissionSubject(
 /**
  * The decisions a decision surface may offer, in canonical order. An absent or empty
  * advertisement falls back to all four ACP decisions; a non-empty advertisement
- * containing no canonical decisions intentionally renders no decision buttons.
+ * containing no canonical decisions intentionally renders no decision buttons. An incomplete
+ * request offers only its rejections, so no button and no shortcut allows an action that the
+ * surface does not show.
  */
 export function permissionDecisionOptions(
-  permission: Pick<PermissionRequest, "supportedDecisions">
+  permission: Pick<PermissionRequest, "supportedDecisions" | "incomplete">
 ): PermissionDecision[] {
-  if (permission.supportedDecisions == null || permission.supportedDecisions.length === 0) {
-    return FALLBACK_PERMISSION_DECISIONS;
-  }
-  const supported = new Set(permission.supportedDecisions);
-  return PERMISSION_DECISIONS.filter(decision => supported.has(decision));
+  const advertised = permission.supportedDecisions ?? [];
+  const supported = new Set(advertised.length > 0 ? advertised : ACP_PERMISSION_DECISIONS);
+  return PERMISSION_DECISIONS.filter(
+    decision =>
+      supported.has(decision) && !(permission.incomplete && isAllowPermissionDecision(decision))
+  );
 }

@@ -111,6 +111,10 @@ func (h *BaseHandlers) MarkAgentInstanceSeen(c *gin.Context) {
 
 // MarkSeen keeps operator acknowledgement separate from provider report delivery.
 func (api *AgentInstanceAPI) MarkSeen(ctx context.Context, id string, now time.Time) (time.Time, error) {
+	return api.markSeen(ctx, id, now, false)
+}
+
+func (api *AgentInstanceAPI) markSeen(ctx context.Context, id string, now time.Time, main bool) (time.Time, error) {
 	reader, ok := api.Store.(agentinstance.SeenStore)
 	if !ok {
 		return time.Time{}, errors.New("instance seen storage unavailable")
@@ -119,7 +123,18 @@ func (api *AgentInstanceAPI) MarkSeen(ctx context.Context, id string, now time.T
 	if err != nil {
 		return time.Time{}, err
 	}
-	at, err := reader.MarkSeen(ctx, id, agentinstance.LocalOperator, now)
+	var at agentinstance.SeenResult
+	if main {
+		r, ok := api.Store.(interface {
+			MarkMainSeen(context.Context, string, time.Time) (agentinstance.SeenResult, error)
+		})
+		if !ok {
+			return time.Time{}, errors.New("instance main acknowledgement is unavailable")
+		}
+		at, err = r.MarkMainSeen(ctx, id, now)
+	} else {
+		at, err = reader.MarkSeen(ctx, id, agentinstance.LocalOperator, now)
+	}
 	if err != nil {
 		return time.Time{}, err
 	}

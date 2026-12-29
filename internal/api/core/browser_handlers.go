@@ -68,7 +68,7 @@ func browserInput(c *gin.Context) ([]byte, error) {
 	}
 	fields := map[string]any{}
 	for _, key := range []string{
-		"mine", "group", browserStateKey, "creator_session_id", "closed", "life",
+		"mine", "group", browserStateKey, "creator_session_id", "closed", "life", "window_close",
 		"kind", "level", "cursor", "failed_only", limitKey, "after_seq",
 		"tab_id", "session_id", sinceQueryKey, untilQueryKey, "format", "actor_kind", "q", "outcome",
 	} {
@@ -80,7 +80,7 @@ func browserInput(c *gin.Context) ([]byte, error) {
 		switch key {
 		case limitKey, "after_seq", "life":
 			fields[key], err = strconv.ParseUint(value, 10, 64)
-		case "failed_only", "closed", "mine":
+		case "failed_only", "closed", "mine", "window_close":
 			fields[key], err = strconv.ParseBool(value)
 		default:
 			fields[key] = value
@@ -174,6 +174,13 @@ func (h *BaseHandlers) BrowserOperation(op string) gin.HandlerFunc {
 		if err == nil {
 			raw, err = browserPathInput(c, raw)
 		}
+		if value, ok := c.GetQuery("life"); err == nil && op == "reopen" && ok {
+			var life int64
+			life, err = strconv.ParseInt(value, 10, 64)
+			if err == nil {
+				raw, err = browserInputField(raw, "life", life)
+			}
+		}
 		if err != nil {
 			browserError(c, browserDenied(browser.ErrorCodeInvalidRequest))
 			return
@@ -223,20 +230,24 @@ func browserPathInput(c *gin.Context, raw []byte) ([]byte, error) {
 		if id == "" {
 			continue
 		}
-		fields := map[string]json.RawMessage{}
-		if len(raw) > 0 {
-			if err := json.Unmarshal(raw, &fields); err != nil || fields == nil {
-				return nil, browserDenied(browser.ErrorCodeInvalidRequest)
-			}
-		}
-		value, err := json.Marshal(id)
-		if err != nil {
-			return nil, err
-		}
-		fields[key] = value
-		return json.Marshal(fields)
+		return browserInputField(raw, key, id)
 	}
 	return raw, nil
+}
+
+func browserInputField(raw []byte, key string, input any) ([]byte, error) {
+	fields := map[string]json.RawMessage{}
+	if len(raw) > 0 {
+		if err := json.Unmarshal(raw, &fields); err != nil || fields == nil {
+			return nil, browserDenied(browser.ErrorCodeInvalidRequest)
+		}
+	}
+	value, err := json.Marshal(input)
+	if err != nil {
+		return nil, err
+	}
+	fields[key] = value
+	return json.Marshal(fields)
 }
 
 // Find and profile preview are interactive requests. They never enter the tool or action journal.

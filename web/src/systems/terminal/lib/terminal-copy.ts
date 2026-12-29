@@ -80,6 +80,8 @@ export function terminalApprovalCopy(approval: TerminalApproval, locale = getLoc
     case "allowlisted":
     case "approved_always":
       return m.terminal_always_allowed({}, { locale });
+    case "approved_on_source":
+      return m.terminal_approved_on_source({}, { locale });
     case "approved_once":
       return m.terminal_approved_once({}, { locale });
     case "human":

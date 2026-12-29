@@ -4,10 +4,14 @@ import { afterEach, describe, expect, it } from "vitest";
 
 import { TooltipProvider } from "@compozy/ui";
 
+import { AgentIdentityCatalogContext } from "@/systems/agent/lib/agent-identity-context";
+
 import { EvidenceLine, EvidenceTag } from "../components/evidence";
 import { ExternalLink } from "../components/external-link";
 import { CaseStateLabel } from "../components/outcome-mark";
+import { AgentFace, StepFace } from "../components/step-face";
 import { UntrustedText } from "../components/untrusted-text";
+import { caseAgentScope } from "../lib/selectors";
 import { CASE_STATES, type CaseState } from "../types";
 
 const EN: Record<CaseState, string> = {
@@ -87,6 +91,48 @@ describe("case state labels (WT-001, WT-010)", () => {
     for (const state of CASE_STATES) {
       expect(stateLabel(state)).toHaveTextContent(PT_BR[state]);
     }
+  });
+});
+
+describe("agent faces (US-018)", () => {
+  it("Should show the saved look of the agent, not a face from its name", () => {
+    const agents = [
+      {
+        name: "triage",
+        label: "Triage",
+        resolved_appearance: { version: 1, avatar: "emoji", emoji: "🔍", color: "#22a06b" },
+      },
+    ];
+    render(
+      <AgentIdentityCatalogContext value={() => agents}>
+        <StepFace step={{ kind: "agent", label: "Triage", agent_name: "triage" }} />
+      </AgentIdentityCatalogContext>
+    );
+
+    expect(screen.getByRole("img", { name: "Triage, Idle" })).toHaveTextContent("🔍");
+  });
+});
+
+describe("agent owner of a case", () => {
+  it("Should read the agent from the project and the profile of the case", () => {
+    const scopes: unknown[] = [];
+    render(
+      <AgentIdentityCatalogContext
+        value={scope => {
+          scopes.push(scope);
+          return undefined;
+        }}
+      >
+        <AgentFace
+          label="Triage"
+          name="triage"
+          scope={caseAgentScope({ workspace_ids: ["ws-a", "ws-b"], profile_name: "work" })}
+          size={16}
+        />
+      </AgentIdentityCatalogContext>
+    );
+
+    expect(scopes).toContainEqual({ workspace: "ws-a", profile: "work" });
   });
 });
 

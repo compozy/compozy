@@ -5,8 +5,9 @@ import { rereadWithoutAbort } from "@/lib/reread-without-abort";
 import { PROFILE_AGGREGATE } from "@/systems/profiles";
 
 import { isSessionUnavailable } from "../adapters/session-api-errors";
-import type { SessionPayload } from "../types";
+import type { SessionCatalogEventPayload, SessionPayload } from "../types";
 import { sessionKeys } from "./query-keys";
+import { recordCatalogChanges, recordCatalogSessions } from "./session-catalog-changes";
 import { queryKeyHasScope } from "./session-query-policy";
 
 /**
@@ -35,6 +36,59 @@ function isSettledForeignByIdRead(queryClient: QueryClient, query: Query): boole
     aggregate.data !== undefined &&
     aggregate.data.profile_name !== lens
   );
+}
+
+/**
+ * A layout wake names a workspace. Mark its idle cached sessions stale together.
+ * Return the IDs with observed, in-flight or pending reads for individual reconciliation.
+ */
+export function invalidateIdleLayoutReads(
+  client: QueryClient,
+  payload: SessionCatalogEventPayload,
+  running: ReadonlySet<string>
+): Set<string> {
+  const ids = new Set<string>();
+  const busy = new Set<string>();
+  const reads = new Map<Query, string>();
+  const base = sessionKeys.all.length;
+  for (const query of client.getQueryCache().findAll({ queryKey: sessionKeys.all })) {
+    const key = query.queryKey;
+    const byId = key[base] === "by-id";
+    const id = key[base + (byId ? 1 : 3)];
+    if (typeof id !== "string") continue;
+    if (byId) {
+      const data = query.state.data as SessionPayload | undefined;
+      if (data?.workspace_id === payload.workspace_id) ids.add(id);
+    } else {
+      const detail = sessionKeys.detail(payload.workspace_id, id);
+      if (!queryKeyHasScope(key, detail)) continue;
+      if (key.length === detail.length) ids.add(id);
+      else if (
+        !queryKeyHasScope(key, sessionKeys.processes(payload.workspace_id, id)) &&
+        !queryKeyHasScope(key, sessionKeys.linkedWork(payload.workspace_id, id))
+      )
+        continue;
+    }
+    if (query.getObserversCount() > 0 || query.state.fetchStatus !== "idle") busy.add(id);
+    reads.set(query, id);
+  }
+  if (payload.execution_location_changed) return ids;
+  const idle = new Set<string>();
+  for (const id of ids) {
+    if (busy.has(id) || running.has(id)) continue;
+    idle.add(id);
+    ids.delete(id);
+  }
+  if (idle.size > 0) {
+    void client.invalidateQueries({
+      predicate: query => {
+        const id = reads.get(query);
+        return id !== undefined && idle.has(id) && !isSettledForeignByIdRead(client, query);
+      },
+      refetchType: "none",
+    });
+  }
+  return ids;
 }
 
 /** Rereads every lens of one session's by-id family, except lenses already settled as foreign. */
@@ -86,6 +140,7 @@ export function invalidateSessionMutationQueries(
   sessionId: string,
   computerId?: ComputerId
 ): Promise<void> {
+  recordCatalogSessions(queryClient, sessionCatalogScopes(workspaceId, computerId), [sessionId]);
   return invalidateSessionReads(
     queryClient,
     sessionMutationReads(workspaceId, [sessionId], computerId)
@@ -120,6 +175,7 @@ export function rereadSessionMutationQueries(
   sessionIds: readonly string[],
   computerId?: ComputerId
 ): Promise<void> {
+  recordCatalogSessions(queryClient, sessionCatalogScopes(workspaceId, computerId), sessionIds);
   return rereadWithoutAbort(
     queryClient,
     sessionReadFilter(queryClient, sessionMutationReads(workspaceId, sessionIds, computerId))
@@ -192,6 +248,7 @@ export function createSessionLiveQueryInvalidator(
           }
           tailRefreshes.set(query, now);
           if (active) activeCatalogRefreshes.set(query, now);
+          recordCatalogChanges(query, { whole: false, sessionIds: new Set([sessionId]) });
           selected.add(query);
           return true;
         },

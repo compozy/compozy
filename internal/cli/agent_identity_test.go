@@ -5,8 +5,15 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
+	"net/http"
+	"net/url"
 	"strings"
 	"testing"
+	"time"
+
+	"github.com/compozy/compozy/internal/api/contract"
+	"github.com/compozy/compozy/internal/credential"
 
 	"github.com/compozy/compozy/internal/actor"
 	"github.com/compozy/compozy/internal/agentidentity"
@@ -288,4 +295,254 @@ func TestHeartbeatScriptAgentRejection(t *testing.T) {
 			},
 		)
 	}
+}
+
+type approvalCLIClient struct {
+	*stubClient
+	supported   bool
+	identityErr error
+	request     *contract.CreateCredentialRequest
+}
+
+func (c *approvalCLIClient) doJSON(_ context.Context, method, path string, _ url.Values, _, response any) error {
+	if method != "GET" || path != "/api/status/identity" {
+		return errors.New("unexpected credential operation")
+	}
+	if c.identityErr != nil {
+		return c.identityErr
+	}
+	if c.supported {
+		response.(*contract.RuntimeIdentityPayload).Capabilities = []string{contract.CapabilityCredentials}
+	}
+	return nil
+}
+
+func (c *approvalCLIClient) doJSONWithWait(
+	ctx context.Context,
+	wait time.Duration,
+	method, path string,
+	_ url.Values,
+	input, _ any,
+) error {
+	if method != "POST" || path != "/api/workspaces/ws-1/sessions/sess-1/credential-requests" ||
+		clientAgentCredentials(ctx).SessionID != "sess-1" ||
+		wait < 20*time.Second {
+		return errors.New("wrong request context")
+	}
+	c.request = new(input.(contract.CreateCredentialRequest))
+	return credential.ErrApproverMissing
+}
+
+func TestCredentialIdentityErrors(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name        string
+		err         error
+		unsupported bool
+	}{
+		{"report a missing identity route", &daemonAPIError{statusCode: http.StatusNotFound}, true},
+		{"report a nested identity 404", &terminalAPIError{statusCode: http.StatusNotFound}, true},
+		{"preserve an identity refusal", &daemonAPIError{statusCode: http.StatusForbidden}, false},
+		{"preserve a server failure", &terminalAPIError{statusCode: http.StatusInternalServerError}, false},
+		{"preserve an identity timeout", context.DeadlineExceeded, false},
+	} {
+		t.Run("Should "+tc.name+" on credential status", func(t *testing.T) {
+			t.Parallel()
+			client := &approvalCLIClient{stubClient: &stubClient{}, identityErr: tc.err}
+			cmd := newCredentialCommand(newTestDeps(t, client))
+			cmd.SetArgs([]string{credentialStatusKey})
+			cmd.SetOut(io.Discard)
+			cmd.SetErr(io.Discard)
+			want := tc.err
+			if tc.unsupported {
+				want = credential.ErrUnsupported
+			}
+			if err := cmd.ExecuteContext(t.Context()); !errors.Is(err, want) {
+				t.Fatalf("credential status returned %v, want %v", err, want)
+			}
+		})
+	}
+}
+
+func TestCredentialRequestCommand(t *testing.T) {
+	t.Parallel()
+	t.Run("Should check capabilities and preserve the native use digest (UT-002, IT-014)", func(t *testing.T) {
+		t.Parallel()
+		client := &approvalCLIClient{
+			stubClient: &stubClient{getSessionFn: func(context.Context, string) (SessionRecord, error) {
+				return SessionRecord{
+					ID:          "sess-1",
+					ProfileID:   store.DefaultProfileID,
+					AgentName:   "coder",
+					WorkspaceID: "ws-1",
+					State:       session.StateActive,
+				}, nil
+			}},
+		}
+		deps := newTestDeps(t, client)
+		deps.getenv = func(name string) string {
+			return map[string]string{agentidentity.EnvSessionID: "sess-1", agentidentity.EnvAgent: "coder"}[name]
+		}
+		cwd := t.TempDir()
+		run := func() error {
+			cmd := newCredentialRequestCommand(deps)
+			cmd.SetOut(io.Discard)
+			cmd.SetErr(io.Discard)
+			cmd.SetArgs(
+				[]string{
+					"--purpose",
+					"deploy",
+					"--credential",
+					"TOKEN=op://vault/item/field",
+					"--env",
+					"MODE=test",
+					"--cwd",
+					cwd,
+					"--visible",
+					"--",
+					"deploy",
+					"--dry-run",
+				},
+			)
+			return cmd.ExecuteContext(t.Context())
+		}
+		if err := run(); !errors.Is(err, credential.ErrUnsupported) || client.request != nil {
+			t.Fatal("unsupported daemon received a request", err)
+		}
+		client.supported = true
+		if err := run(); !errors.Is(err, credential.ErrApproverMissing) || client.request == nil {
+			t.Fatal("missing request", err)
+		}
+		r := client.request
+		if len(r.Credentials) != 1 || r.Credentials[0].Ref != "op://vault/item/field" {
+			t.Fatal("wrong field")
+		}
+		id := credential.FieldID{VaultID: "v", ItemID: "i", FieldID: "f"}
+		native := credential.Use{
+			Kind:      "command",
+			SessionID: "sess-1",
+			Command:   "deploy",
+			Cwd:       cwd,
+			Visible:   true,
+			Args:      []string{"--dry-run"},
+			Env:       map[string]string{"MODE": "test"},
+			Bindings:  []credential.Binding{{Field: id, Env: "TOKEN"}},
+		}
+		fromCLI := credential.Use{
+			Kind:      "command",
+			SessionID: "sess-1",
+			Command:   r.Command,
+			Cwd:       r.Cwd,
+			Visible:   r.Visible,
+			Args:      r.Args,
+			Env:       r.Env,
+			Bindings:  []credential.Binding{{Field: id, Env: r.Credentials[0].Env}},
+		}
+		digest := func(u credential.Use) string {
+			t.Helper()
+			normalized, err := credential.NormalizeUse(u)
+			if err != nil {
+				t.Fatal(err)
+			}
+			d, err := normalized.Digest()
+			if err != nil {
+				t.Fatal(err)
+			}
+			return d
+		}
+		if digest(native) != digest(fromCLI) {
+			t.Error("native and CLI approval scopes differ")
+		}
+	})
+}
+
+type sourceCLIClient struct {
+	*approvalCLIClient
+	reads, writes int
+}
+
+func (c *sourceCLIClient) doJSON(ctx context.Context, method, path string, q url.Values, body, out any) error {
+	if method == "GET" && path == credentialSourcePath {
+		c.reads++
+		if c.writes > 0 {
+			out.(*contract.CredentialSourceResponse).Source = &contract.CredentialSource{Revision: "csr_saved"}
+		}
+		return nil
+	}
+	if method == "DELETE" && path == credentialSourcePath {
+		c.writes--
+		return context.DeadlineExceeded
+	}
+	return c.approvalCLIClient.doJSON(ctx, method, path, q, body, out)
+}
+
+func (c *sourceCLIClient) doJSONWithWait(
+	_ context.Context,
+	wait time.Duration,
+	method, path string,
+	_ url.Values,
+	body, _ any,
+) error {
+	req, ok := body.(contract.PutCredentialSourceRequest)
+	if !ok || req.Token != "synthetic-input" || method != "PUT" || path != credentialSourcePath ||
+		wait < 20*time.Second {
+		return errors.New("unexpected source request")
+	}
+	c.writes++
+	return context.DeadlineExceeded
+}
+
+func TestCredentialSourceCommand(t *testing.T) {
+	t.Parallel()
+	t.Run(
+		"Should read stdin only for a supported operator and reconcile timeouts without replay (IT-006)",
+		func(t *testing.T) {
+			t.Parallel()
+			client := &sourceCLIClient{approvalCLIClient: &approvalCLIClient{stubClient: &stubClient{}}}
+			deps := newTestDeps(t, client)
+			input := strings.NewReader("synthetic-input\n")
+			var output strings.Builder
+			cmd := newCredentialSourceCommand(deps)
+			cmd.Flags().String(outputFlagName, "json", "")
+			cmd.SetContext(t.Context())
+			cmd.SetIn(input)
+			cmd.SetOut(&output)
+			cmd.SetErr(io.Discard)
+			deps.getenv = func(string) string { return "" }
+			if err := changeCredentialSource(
+				cmd,
+				deps,
+				true,
+				false,
+			); !errors.Is(err, credential.ErrUnsupported) ||
+				input.Len() == 0 {
+				t.Fatal("unsupported target consumed input")
+			}
+			client.supported = true
+			deps.getenv = func(key string) string {
+				if key == agentidentity.EnvSessionID {
+					return "sess-1"
+				}
+				return ""
+			}
+			if err := changeCredentialSource(
+				cmd,
+				deps,
+				true,
+				false,
+			); !errors.Is(err, credential.ErrOperatorOnly) ||
+				input.Len() == 0 {
+				t.Fatal("session consumed input")
+			}
+			deps.getenv = func(string) string { return "" }
+			for _, connect := range []bool{true, false} {
+				if err := changeCredentialSource(cmd, deps, connect, false); err != nil {
+					t.Fatal("revision recovery failed", err)
+				}
+			}
+			if client.reads != 4 || client.writes != 0 || strings.Contains(output.String(), "synthetic-input") {
+				t.Fatal("unexpected source request count or private output")
+			}
+		},
+	)
 }

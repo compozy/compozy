@@ -74,11 +74,9 @@ Do not use categories or slash strings for hierarchy. They are not runtime seman
 
 ## Unrestricted Workspace Access
 
-`workspace_access: unrestricted` lets sessions of one agent read and act on every workspace, the
-User scope, and every profile, the way the operator does. It exists for always-on agents that live in
-the operator's home. It is the only grant vocabulary in CompozyOS (User Scope Work ADR-003, which
-supersedes cross-workspace ADR-007 §1 for this one field); there is no grants table, config section,
-or grant-management tool.
+Only the operator can give an agent `workspace_access: unrestricted`.
+At lower levels this removes the reach question, even at Deny all. Full access already has this reach.
+Folder lists, tool limits and device scopes still apply. See `references/agent-reach.md`.
 
     ---
     name: companion
@@ -116,28 +114,21 @@ or grant-management tool.
 
 Authority matrix (HTTP, UDS, and native tools enforce the same rules):
 
-| Surface                                                                    | Operator | Ordinary agent                                                     | Agent with `unrestricted`            | App token         |
-| -------------------------------------------------------------------------- | -------- | ------------------------------------------------------------------ | ------------------------------------ | ----------------- |
-| Own workspace or own User scope                                            | allow    | allow                                                              | allow                                | per route         |
-| Another workspace, or User from a project                                  | allow    | permission mode + consent                                          | allow, audited                       | per route         |
-| Another profile (`profile=`, `all_profiles=true`, a session id in it)      | allow    | reads: permission mode + consent; writes: denied                   | allow, audited                       | per route         |
-| All-projects aggregates                                                    | allow    | reads: permission mode + consent; writes: `403 agent_scope_denied` | allow, audited (`aggregate`)         | new routes denied |
-| Window, desktop, layout tools on project partitions and own-profile `user` | allow    | own workspace only                                                 | allow, audited                       | per route         |
-| Reserved `global` partition, other profiles' partitions                    | allow    | denied                                                             | denied                               | denied            |
-| Presence leases, notification receipts and acknowledgements                | allow    | denied                                                             | denied                               | per route         |
-| Set or raise `workspace_access`                                            | allow    | `403 workspace_access_operator_only`                               | `403 workspace_access_operator_only` | denied            |
-| Tool-risk approvals                                                        | n/a      | per `permissions`                                                  | per `permissions`                    | n/a               |
+| Surface                                                                    | Operator | Ordinary agent                       | Agent with `unrestricted`            | App token         |
+| -------------------------------------------------------------------------- | -------- | ------------------------------------ | ------------------------------------ | ----------------- |
+| Own workspace or own User scope                                            | allow    | allow                                | allow                                | per route         |
+| Another workspace, or User from a project                                  | allow    | permission mode + consent            | allow, audited                       | per route         |
+| Another profile (`profile=`, `all_profiles=true`, a session id in it)      | allow    | permission mode + consent            | allow, audited                       | per route         |
+| All-projects aggregates                                                    | allow    | permission mode + consent            | allow, audited (`aggregate`)         | new routes denied |
+| Window, desktop, layout tools on project partitions and own-profile `user` | allow    | permission mode + consent            | allow, audited                       | per route         |
+| Reserved `global` partition, other profiles' partitions                    | allow    | denied                               | denied                               | denied            |
+| Presence leases, notification receipts and acknowledgements                | allow    | denied                               | denied                               | per route         |
+| Set or raise `workspace_access`                                            | allow    | `403 workspace_access_operator_only` | `403 workspace_access_operator_only` | denied            |
+| Tool-risk approvals                                                        | n/a      | per `permissions`                    | per `permissions`                    | n/a               |
 
-"Permission mode + consent" means `approve-all` allows, `approve-reads` asks the operator at the
-native-tool seam (and honors an `allow_session` answer at every seam), and `deny-all` never crosses.
-An operator's "Always allow" on a read prompt is stored as a revocable tool approval scoped to the
-agent, tool, and target workspace or profile (`access_scope`), so later reads of that scope by the
-agent do not ask again; writes keep the per-session answer, and agents cannot create the grant.
-Since issue #1169 (owner decision 2026-11-03, superseding the part of User Scope Work ADR-003 that
-kept profiles and aggregates out of `approve-all`), an `approve-all` session reads other profiles
-and All projects as the operator would; changing another profile, or writing through an aggregate
-route, still needs `unrestricted`. Content an agent reads outside its own workspace or profile is
-secret-redacted at the dispatch boundary; see `references/native-tools-workspaces.md` (Workspace Boundary).
+Full access permits reads and changes in other profiles. Without wider access, Deny all prevents access outside the current place.
+The three intermediate levels ask for each place. The operator can remember eligible local reads.
+See `references/native-tools-workspaces.md` for redaction and stored decisions.
 
 Work a granted agent creates in profile P is owned by P. Older daemons reject AGENT.md files that
 contain `workspace_access` (strict decode), so upgrade every daemon that reads the file first.
@@ -303,9 +294,7 @@ never rendered into a session, and CompozyOS does not rewrite the file.
 - An operator `[agents.overrides.<name>].permissions` counts as the level set on the definition.
 - Only the level comes from the definition. Tool, skill, MCP server, and path ceilings still narrow
   descendants exactly as before. Provider built-in tools in triage stay read-only at every level; hosted tools follow the approved check-in policy.
-- The level is read when a session starts and has no frozen ceiling, unlike `workspace_access`. A session
-  that can write `.compozy/agents/<name>/AGENT.md` or the workspace `.compozy/config.toml` changes the
-  level of the next start. Treat write access to those files as authority over the level.
+- A creator can limit the effective level. Check the session level before you delegate work.
 
 ## Hidden Triage
 
@@ -362,10 +351,15 @@ account and organization details from probe responses and diagnostics.
 Create supports `display_name` (80 characters), `description` (280), `kind` (`on_demand` by default or `always_on`),
 and an open `appearance` object. `compozy__agent_create` accepts these fields; agent reads include `label`,
 `kind`, authored `appearance`, and `resolved_appearance` (pass `result_view: "full"` on native reads for authored and resolved appearance). The label falls back to the humanized slug.
+For a character, use `{"version":1,"avatar":"character","character":"robots/bolt"}`.
+The optional `color` overrides the character color. Only an always-on agent can have a body.
+Add `"body":{"id":"rides/saucer","color":"#e0a458"}` inside `appearance` to choose it.
+Without an explicit look, new agents receive an available character and new always-on agents also receive a random body.
+Existing agents keep their heads. The name determines the default body.
 A generated appearance uses `{version:1, avatar:"generated", seed:<slug>, generation:1, color:"#7c5cff"}`.
 Icon and emoji forms use `avatar:"icon", icon:<Lucide slug>` or `avatar:"emoji", emoji:<one emoji>` with a color,
-plus optional `background:"none"` to drop the tinted plate (`"plate"` or unset keeps it). Every write needs
-`version:1` and a `#rrggbb` color. Unsupported saved appearance never fails a read: it resolves to the default
+plus optional `background:"none"` to remove the tinted plate. Generated faces, icons and emoji require
+`version:1` and a `#rrggbb` color. An unsupported head resolves to the default
 face with an `agent_appearance_invalid` diagnostic, survives unrelated edits, and is replaced by the next valid save.
 Duplicate drops it, so the copy gets the default face seeded by its new name; an explicit appearance
 override on duplicate is still validated.
@@ -376,7 +370,7 @@ Changing it through update returns `agent_kind_immutable`. PUT preserves omitted
 across authorized scopes, with `items`, `scopes`, `active`, and `next_cursor`; label search uses `q`.
 Extension AGENT.md files use the same keys; installing an extension never creates an instance.
 Bundled on-demand built-in agents ship a bare gray Lucide icon (`background:"none"`, color `#8a8f98`); bundled
-always-on agents ship no `appearance` and keep their generated face, like every always-on agent. The bootstrap
+always-on agents ship no `appearance` and keep their generated face. The bootstrap
 `general` agent resolves the same kind of icon (`sparkles`) while its AGENT.md has no `appearance`, so an existing
 install changes face without its file being rewritten. The CLI sets the plate with `--appearance-background none|plate`.
 

@@ -1,0 +1,45 @@
+---
+title: "compozy daemon storage"
+description: "Mostrar tamanhos dos bancos locais e uma amostra do conteúdo das sessões por tipo de evento"
+---
+
+## compozy daemon storage
+
+Mostrar tamanhos dos bancos locais e uma amostra do conteúdo das sessões por tipo de evento
+
+```
+compozy daemon storage [flags]
+```
+
+### Opções
+
+```
+      --full          Ler todos os bancos, páginas e eventos
+  -h, --help          ajuda para storage
+      --kind string   Limitar --full a core, telemetry, search, session ou workspace
+```
+
+### Opções herdadas dos comandos superiores
+
+```
+      --computer string   Selecionar um computador pelo nome ou ID
+      --json              Gerar saída JSON
+  -o, --output string     Formato de saída: human, json, jsonl ou toon (padrão "human")
+```
+
+## Formatos de saída
+
+A flag global `-o, --output` aceita estes valores. O formato só é compatível quando o comando produz o resultado correspondente. Use `jsonl` para comandos que emitem um registro JSON por linha.
+
+| Formato | Resultado do comando                         |
+| ------- | -------------------------------------------- |
+| `human` | Exibição interativa no terminal              |
+| `json`  | Saída JSON legível por máquinas              |
+| `jsonl` | Um registro JSON por linha quando disponível |
+| `toon`  | Saída compacta para agentes                  |
+
+Exemplo:
+
+```bash
+compozy daemon storage -o json
+```

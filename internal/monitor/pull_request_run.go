@@ -165,7 +165,7 @@ func (s *Service) firePullRequest(
 	watch.pending, watch.cursor, watch.carry = &prFire{Changes: changes, Final: final}, next, PullRequestChanges{}
 	item.state.Status = StatusDelivering
 	item.state.FireCount = seq
-	item.state.LastFiredAt = s.now()
+	item.state.LastFiredAt = new(s.now())
 	item.state.Reason = reason
 	s.logLifecycle(eventFired, item.state, reason)
 	state, record := item.state, s.decideLocked(item)
@@ -213,7 +213,10 @@ func (s *Service) attemptPullRequestFire(
 func (r *pullRequestRun) horizon(view *pullRequestView) time.Time {
 	base := r.deadline
 	if view.pending.Final {
-		base = view.state.LastFiredAt
+		base = time.Time{}
+		if view.state.LastFiredAt != nil {
+			base = *view.state.LastFiredAt
+		}
 	}
 	if r.started.After(base) {
 		base = r.started

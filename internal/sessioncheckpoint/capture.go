@@ -3,6 +3,7 @@ package sessioncheckpoint
 import (
 	"context"
 	"errors"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -40,6 +41,7 @@ func captureContext(ctx context.Context, opts CaptureOptions) (context.Context, 
 }
 
 func (s *Store) capture(ctx context.Context, cwd, ref string, opts CaptureOptions) (CaptureResult, error) {
+	start := time.Now()
 	ctx, cancel := captureContext(ctx, opts)
 	defer cancel()
 	if cwd == "" || cwd == "@user" {
@@ -58,21 +60,44 @@ func (s *Store) capture(ctx context.Context, cwd, ref string, opts CaptureOption
 	}
 	release, err := s.AcquireCheckoutLock(ctx, root)
 	if err != nil {
-		return CaptureResult{}, err
+		return CaptureResult{Stats: CaptureStats{Lock: time.Since(start)}}, err
 	}
 	defer release()
+	// A queue for one checkout must not consume all slots for other checkouts.
+	wait, err := s.acquireCaptureSlot(ctx)
+	if err != nil {
+		return CaptureResult{Stats: CaptureStats{
+			Lock: time.Since(start), Queue: wait, QueueExpired: true,
+		}}, fmt.Errorf("wait for checkpoint capture admission: %w", err)
+	}
+	defer s.captureSlots.Release(1)
+	lock := time.Since(start)
 	result, err := s.snapshot(ctx, root, opts)
+	result.Stats.Lock, result.Stats.Queue = lock, wait
 	if err != nil || result.UnavailableReason != "" {
 		return result, err
 	}
-	if err := ValidateRef(ctx, ref); err != nil {
-		return CaptureResult{}, err
+	start = time.Now()
+	if err = ValidateRef(ctx, ref); err == nil {
+		err = s.shadow(root).pinCapture(ctx, ref, &result)
 	}
-	if err := s.shadow(root).pinSnapshot(ctx, ref, result.TreeOID); err != nil {
-		return CaptureResult{}, err
+	result.Stats.Pin = time.Since(start)
+	if err != nil {
+		return CaptureResult{Stats: result.Stats}, err
 	}
 	result.RefName = ref
 	return result, nil
+}
+
+// Return a zero wait for uncontended captures. The session uses this distinction
+// to decide whether a timeout measures checkout speed.
+func (s *Store) acquireCaptureSlot(ctx context.Context) (time.Duration, error) {
+	if ctx.Err() == nil && s.captureSlots.TryAcquire(1) {
+		return 0, nil
+	}
+	start := time.Now()
+	err := s.captureSlots.Acquire(ctx, 1)
+	return time.Since(start), err
 }
 
 func (s *Store) broad(root string) (bool, error) {
@@ -131,6 +156,8 @@ type checkout struct {
 
 func (s *Store) snapshot(ctx context.Context, root string, opts CaptureOptions) (result CaptureResult, err error) {
 	start := time.Now()
+	stage := &result.Stats.Discovery
+	defer func() { *stage = time.Since(start) }()
 	c := checkout{source: gitRepo{dir: root}, shadow: s.shadow(root)}
 	result.CheckoutRoot = root
 	top, err := c.source.value(ctx, "rev-parse", "--show-toplevel")
@@ -156,29 +183,23 @@ func (s *Store) snapshot(ctx context.Context, root string, opts CaptureOptions) 
 	if err := c.globalExcludes(new([]string)); err != nil {
 		return result, err
 	}
-	scratch, err := os.MkdirTemp(c.shadow.dir, "capture-")
-	if err != nil {
-		return result, err
-	}
-	defer func() { err = errors.Join(err, os.RemoveAll(scratch)) }()
-	c.shadow.index = filepath.Join(scratch, "index")
-	c.shadow.workTree = scratch
-	result.Stats.DiscoveryMS = time.Since(start).Milliseconds()
-	start = time.Now()
+	*stage = time.Since(start)
+	stage, start = &result.Stats.Seed, time.Now()
 	err = s.seed(ctx, &c)
-	result.Stats.SeedMS = time.Since(start).Milliseconds()
 	if err != nil {
 		return result, err
 	}
-	start = time.Now()
+	*stage = time.Since(start)
+	stage, start = &result.Stats.Inventory, time.Now()
 	files, skipped, rules, err := c.snapshotInventory(ctx, opts)
-	result.Stats.InventoryMS = time.Since(start).Milliseconds()
 	if err != nil {
 		return result, err
 	}
-	start = time.Now()
-	defer func() { result.Stats.TreeMS = time.Since(start).Milliseconds() }()
+	*stage = time.Since(start)
+	stage, start = &result.Stats.Tree, time.Now()
 	result.SkippedPaths = skipped
+	result.omittedLFS = files.omittedLFS
+	result.Stats.SkippedCount = len(skipped)
 	result.BaselineIgnoreRules = rules
 	if c.tree != "" && len(skipped) == 0 && !files.dirty {
 		result.TreeOID = c.tree
@@ -186,11 +207,10 @@ func (s *Store) snapshot(ctx context.Context, root string, opts CaptureOptions) 
 		result.TreeOID = oid
 		result.Stats.Reused = true
 	} else {
-		tree, err := c.writeTree(ctx, files, scratch)
+		tree, err := s.writeTree(ctx, c, files)
 		if err != nil {
 			return result, err
 		}
-		s.trees.remember(c.shadow.dir, tree)
 		result.TreeOID = tree.oid
 	}
 	return result, nil

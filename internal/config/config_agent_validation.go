@@ -395,6 +395,9 @@ func (c ObservabilityConfig) Validate() error {
 		return fmt.Errorf("observability.agent_probe_timeout must be zero or positive: %s", c.AgentProbeTimeout)
 	}
 
+	if err := c.Slow.validate(); err != nil {
+		return err
+	}
 	return c.Transcripts.Validate()
 }
 

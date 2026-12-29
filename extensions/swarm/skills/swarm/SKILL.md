@@ -13,7 +13,7 @@ Call `ext__swarm__start` with `objective` and a unique `request_id` (reuse on re
 
 ## Lead role
 
-Send code edits, investigations, builds, tests, and fixes to members. A lead who writes code stops watching the swarm. Exception: the lead merges finished work into the landing checkout (your own checkout). On a 2-member swarm, the lead also runs the one integration check, or reads CI results where checks are CI-only.
+Send code edits, investigations, builds, tests, and fixes to members. A lead who writes code stops watching the swarm. Exception: the lead merges finished work into the landing checkout (your checkout by default). On a 2-member swarm, the lead also runs the one integration check, or reads CI results where checks are CI-only.
 
 Do 1 or 2 read-only checks for layout, test commands, and shared interfaces, then add members at once. Skip a read-only exploration member before implementation starts. Give each member a vertical slice from turn 1.
 
@@ -44,7 +44,7 @@ Call `ext__swarm__add` once per slice with a unique `request_id` (reuse on retry
   6. Whom to address (`@lead` or the next `@name`).
   7. Paths the member may extend without a request, such as callers, tests, and generated files of its slice.
 - **Feed position:** A member starts to read after its brief. Cite each earlier message that it needs by `#seq`, including swarm-wide rules.
-- **Merge first:** The working copy starts at your current commit. Do not tell the member to merge first unless your branch changed after `add`.
+- **Merge first:** An `own` copy starts at the landing HEAD. To use a separate managed checkout, pass `landing_worktree_id` to `start`. If startup stops before completion, retry `start` from the same lead. The host checks the saved worktree again. Direct `shared` members use that checkout. Retirement checks merges there. Helpers still use their parent. Do not tell the member to merge first unless your branch changed after `add`.
 - **Interrupted add:** If `add` returns `add_timeout`, `daemon_starting`, or `daemon_draining`, read `ext__swarm__status`. If the member is `adding` or absent, repeat `add` with the same `request_id`. If it is `add_failed`, use a new name and a new `request_id`.
 
 ## Run the swarm
@@ -54,11 +54,12 @@ Call `ext__swarm__add` once per slice with a unique `request_id` (reuse on retry
 - A seq in `unread_mentions` means that the member did not read that message. `wake: "queued"` means that it receives the wake after its current turn. Do not send the same request again.
 - On `failed`, read `provider_error`. Change the runtime only on quota or capacity failure.
 - Call `ext__swarm__read` with `view: "focus"` for unread messages. Repeat only while `more` is true. Messages with `excerpt: true` are cut. Pass `seq` to read one cited message without moving your cursor. When a message has `truncated: true`, pass its number as `after` to continue with the next message.
-- Reuse members standing by (`@name`) before you add new members.
+- Mention a member that stands by (`@name`) to continue the same slice. For a new, unrelated slice, call `ext__swarm__restart` so that the member starts with a fresh context. Add a member only when no member stands by.
+- If a member repeats small variants of one idea and the requirement is still not met, restart it. The brief has the requirement, the present state, what failed, one or two directions to try, and the done bar. Do not paste its earlier reasoning. Long work, many review rounds or different CI failures are not a reason.
 - Cite `#seq` (`@verifier check #4 and #6`). Never copy or summarize one member's report for another.
 - Integrate incrementally. Have the entrypoint member land a compiling, runnable path with stubs at its first checkpoint. Wire sibling slices as checkpoints and `done` reports arrive.
 - Never copy or commit files a working member still edits. Integrate only from a reported commit or finished files.
-- If every live member is standing by and work remains, the swarm waits on you. Post next steps or add a member.
+- If every live member is standing by and work remains, the swarm waits on you. Mention a member for its slice, or restart one for a new slice.
 - A helper report also wakes you. Leave it to the member in `added_by` unless that member is retired.
 
 Sessions in this workspace and profile can read the swarm feed and status. Only roster participants and the operator can post. Keep secrets out of messages and captures.

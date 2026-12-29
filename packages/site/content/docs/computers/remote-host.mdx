@@ -254,6 +254,11 @@ signature shows the generic text "\{computer\} needs you". With `preview = "none
 shows "CompozyOS: a session needs you". [`[remote.push]`](/docs/configuration/config-toml#remotepush)
 turns notifications off and sets the preview.
 
+For a 1Password request, the computer sends the alert immediately, even when a window shows the session.
+It sends one reminder after 30 minutes if the request remains open.
+At each send, only eligible phones with an active approval key receive the alert.
+When the request closes, the computer sends a silent withdrawal to linked phones with an approval key, including revoked keys.
+
 ### Push status
 
 `compozy remote status`, `GET /api/remote`, and `compozy__remote_status` report a `push` object:
@@ -287,6 +292,8 @@ compozy remote status --json
 When Compozy Cloud is not reachable, `last_error.code` is `cloud_unreachable` and the computer retries
 for up to 10 minutes. After a daemon restart, the computer sends the events of the last 10 minutes
 again. Compozy Cloud drops the repeated events.
+If a 1Password reminder still needs delivery, the computer starts another 10-minute window with the same event ID.
+Retries stop when the request closes, the relay accepts or permanently refuses the reminder, or no phone qualifies.
 
 ### Send a test notification
 

@@ -231,7 +231,7 @@ func newManagerWithHarness(t testing.TB, h *harness, extraOpts ...Option) *Manag
 				}
 			}
 			lineage := store.NormalizeSessionLineage(id, info.Lineage)
-			policy := store.DecodeIntent(lineage.PermissionPolicy, lineage.Kind, string(info.Type))
+			policy := store.DecodeIntent(lineage.PermissionPolicy.Thaw(), lineage.Kind, string(info.Type))
 			names := fixtureMCPAuthorityNames(h, manager, info, policy)
 			policy.MCPServers = store.BoundMCPServers(policy, names)
 			return policy, nil
@@ -1082,13 +1082,13 @@ func (l *recordingHostedMCPLauncher) Launch(
 	return l.server, nil
 }
 
-func (l *recordingHostedMCPLauncher) CancelLaunch(sessionID string) {
+func (l *recordingHostedMCPLauncher) CancelLaunch(_ context.Context, sessionID string) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	l.cancels = append(l.cancels, sessionID)
 }
 
-func (l *recordingHostedMCPLauncher) ReleaseSession(sessionID string) {
+func (l *recordingHostedMCPLauncher) ReleaseSession(_ context.Context, sessionID string) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	l.releases = append(l.releases, sessionID)
@@ -1128,8 +1128,8 @@ func (d *fakeDriver) Start(ctx context.Context, opts acp.StartOpts) (*AgentProce
 	copied.MCPServers = append([]compozyconfig.MCPServer(nil), opts.MCPServers...)
 	copied.ACPOptions = acp.CloneSessionConfigOptionSelections(opts.ACPOptions)
 	d.startCalls = append(d.startCalls, copied)
-	if copied.ActivateMCPServers != nil {
-		if err := copied.ActivateMCPServers(ctx); err != nil {
+	if activate := copied.MCPStartup.Value().Activate; activate != nil {
+		if err := activate(ctx); err != nil {
 			return nil, err
 		}
 	}
@@ -1213,6 +1213,31 @@ func (d *fakeDriver) forkCallCount() int {
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	return len(d.forkCalls)
+}
+
+// restartPromptUntilProcessExit holds a turn open until the fake provider exits.
+func restartPromptUntilProcessExit(t *testing.T) func(*fakeProcess, acp.PromptRequest) (<-chan acp.AgentEvent, error) {
+	t.Helper()
+	return func(proc *fakeProcess, _ acp.PromptRequest) (<-chan acp.AgentEvent, error) {
+		stream := make(chan acp.AgentEvent)
+		closeRestartPromptWhenProcessExits(t, proc, func() { close(stream) })
+		return stream, nil
+	}
+}
+
+func closeRestartPromptWhenProcessExits(t *testing.T, proc *fakeProcess, closeStream func()) {
+	t.Helper()
+	done := make(chan struct{})
+	testDone := t.Context().Done()
+	go func() {
+		defer close(done)
+		select {
+		case <-proc.done:
+		case <-testDone:
+		}
+		closeStream()
+	}()
+	t.Cleanup(func() { <-done })
 }
 
 func (d *fakeDriver) Prompt(

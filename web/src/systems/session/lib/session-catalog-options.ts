@@ -7,9 +7,10 @@ import type { SessionCatalogPageResponse, SessionListFilters, SessionPayload } f
 import { sessionKeys } from "./query-keys";
 import { shareCatalogData } from "./session-catalog-sharing";
 import { normalizeSessionListFilters } from "./session-list-query";
+import { remoteCatalogRefetchInterval } from "./session-remote-catalog-live";
 import { withSessionsComputer } from "./session-row-ref";
 
-type OwnedCatalogPage = Omit<SessionCatalogPageResponse, "sessions"> & {
+export type OwnedCatalogPage = Omit<SessionCatalogPageResponse, "sessions"> & {
   sessions: SessionPayload[];
 };
 
@@ -32,8 +33,12 @@ function sessionFromCatalogPage(page: Partial<OwnedCatalogPage> | undefined, id:
   return page?.sessions?.find(row => row.id === id) ?? page?.ancestors?.find(row => row.id === id);
 }
 
-/** Live refresh interval for remote facets and visible remote pages (Q-C). */
+/** Refresh interval for remote reads that no live stream covers (Q-C). */
 export const REMOTE_SESSION_REFETCH_MS = 15_000;
+
+/** The poll of remote facets and pages: it runs only while the stream of the computer is not live. */
+const remoteSessionRefetchInterval = (computerId: ComputerId) =>
+  remoteCatalogRefetchInterval(computerId, REMOTE_SESSION_REFETCH_MS);
 
 export function sessionCatalogOptions(
   filters: SessionListFilters = {},
@@ -59,7 +64,7 @@ export function sessionCatalogOptions(
       page.page.has_more && page.page.next_cursor ? page.page.next_cursor : undefined,
     structuralSharing: shareCatalogData,
     staleTime: 5_000,
-    ...(remote ? { refetchInterval: REMOTE_SESSION_REFETCH_MS } : {}),
+    ...(remote ? { refetchInterval: remoteSessionRefetchInterval(computerId) } : {}),
     refetchOnWindowFocus: false,
     retry: false,
   });
@@ -76,7 +81,7 @@ export function sessionCatalogFirstPageOptions(
 /**
  * One cursor-addressed session catalog page query for multi-computer pagination (`useQueries`).
  * Keyed under `keys.catalogPage(normalized)` so workspace invalidations refresh every loaded page,
- * and polls remote daemons every 15s (`Q-C`).
+ * and polls a remote daemon every 15s while its catalog stream is not live (`Q-C`).
  */
 export function sessionCatalogPageQueryOptions(
   filters: SessionListFilters = {},
@@ -101,13 +106,17 @@ export function sessionCatalogPageQueryOptions(
     },
     structuralSharing: shareCatalogData,
     staleTime: 5_000,
-    ...(remote ? { refetchInterval: REMOTE_SESSION_REFETCH_MS } : {}),
+    ...(remote ? { refetchInterval: remoteSessionRefetchInterval(computerId) } : {}),
     refetchOnWindowFocus: false,
     retry: false,
   });
 }
 
-function catalogPageForComputer(page: OwnedCatalogPage, computerId: ComputerId): OwnedCatalogPage {
+/** A page of another computer, with its owner on each row. */
+export function catalogPageForComputer(
+  page: OwnedCatalogPage,
+  computerId: ComputerId
+): OwnedCatalogPage {
   return {
     ...page,
     sessions: withSessionsComputer(page.sessions, computerId),
@@ -161,7 +170,7 @@ export function sessionFacetsOptions(
     queryFn: ({ signal }) =>
       remote ? fetchSessionFacets(scope, signal, computerId) : fetchSessionFacets(scope, signal),
     staleTime: 5_000,
-    ...(remote ? { refetchInterval: REMOTE_SESSION_REFETCH_MS } : {}),
+    ...(remote ? { refetchInterval: remoteSessionRefetchInterval(computerId) } : {}),
     refetchOnWindowFocus: false,
     retry: false,
   });
@@ -200,7 +209,7 @@ export function sessionBoardPageOptions(
       page.page.has_more && page.page.next_cursor ? page.page.next_cursor : undefined,
     structuralSharing: shareCatalogData,
     staleTime: SESSION_BOARD_STALE_MS,
-    refetchInterval: remote ? REMOTE_SESSION_REFETCH_MS : SESSION_BOARD_REFETCH_MS,
+    refetchInterval: remote ? remoteSessionRefetchInterval(computerId) : SESSION_BOARD_REFETCH_MS,
     refetchOnWindowFocus: false,
     retry: false,
   });

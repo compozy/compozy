@@ -16,16 +16,20 @@ type outputCoalescer struct {
 }
 
 func newOutputCoalescer(flush func([]byte)) *outputCoalescer {
-	return &outputCoalescer{buffer: make([]byte, 0, outputCoalesceBytes), flush: flush}
+	return &outputCoalescer{flush: flush}
 }
 
 func (c *outputCoalescer) Push(input []byte) {
 	if len(input) == 0 {
 		return
 	}
-	if len(c.buffer) == 0 && len(input) < outputEchoBypass {
+	// The consumer can borrow a complete batch directly when no earlier bytes are pending.
+	if len(c.buffer) == 0 && (len(input) < outputEchoBypass || len(input) >= outputCoalesceBytes) {
 		c.flush(input)
 		return
+	}
+	if c.buffer == nil {
+		c.buffer = make([]byte, 0, outputCoalesceBytes)
 	}
 	c.buffer = append(c.buffer, input...)
 	if len(c.buffer) >= outputCoalesceBytes {

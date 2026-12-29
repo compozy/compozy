@@ -808,7 +808,7 @@ func (r *daemonWorktreeRegistrationStub) ResolveRegistration(
 // Terminal root authority belongs to the daemon's active session/worktree binding.
 func TestDaemonTerminalExecutionRoot(t *testing.T) {
 	t.Parallel()
-	for _, name := range []string{"bound", "unbound", "foreign workspace", "foreign profile", "foreign run", "stale generation", "missing worktree", "mismatched worktree", "foreign worktree profile", "inactive run", "missing session", "pending worktree", "backend unavailable"} {
+	for _, name := range []string{"bound", "unbound", "another workspace", "foreign workspace", "foreign profile", "foreign run", "stale generation", "missing worktree", "mismatched worktree", "foreign worktree profile", "inactive run", "missing session", "pending worktree", "backend unavailable"} {
 		t.Run("Should resolve or reject "+name, func(t *testing.T) {
 			t.Parallel()
 			root := t.TempDir()
@@ -889,13 +889,18 @@ func TestDaemonTerminalExecutionRoot(t *testing.T) {
 					}, nil
 				})
 			}}
-			got, err := resolveTerminalExecutionRoot(t.Context(), sessions, resolver, "ws-a", actor)
+			destination := "ws-a"
+			if name == "another workspace" {
+				actor.Source = &terminalpkg.ActorSource{WorkspaceID: info.WorkspaceID, ProfileID: info.ProfileID}
+				destination = "ws-b"
+			}
+			got, err := resolveTerminalExecutionRoot(t.Context(), sessions, resolver, destination, actor)
 			switch name {
 			case "bound":
 				if err != nil || got != root {
 					t.Fatalf("bound root = %q, %v", got, err)
 				}
-			case "unbound":
+			case "unbound", "another workspace":
 				if err != nil || got != "" {
 					t.Fatalf("unbound root = %q, %v", got, err)
 				}
@@ -1045,8 +1050,10 @@ func TestDaemonManagedDeliveryRecovery(t *testing.T) {
 			case "shutdown":
 				stopCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
 				defer cancel()
+				workers := workerShutdown{ctx: stopCtx}
+				state.runtimeWorkers.stop(&workers)
 				var errs []error
-				state.runtimeWorkers.shutdown(stopCtx, &errs)
+				workers.wait(&errs)
 				if err := errors.Join(errs...); err != nil {
 					t.Fatal(err)
 				}

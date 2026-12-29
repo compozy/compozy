@@ -71,8 +71,16 @@ func (m *Manager) loginTab(a Actor, id string) *liveTab {
 func (t *liveTab) loginPinned() bool { return t.control.Observe().LoginReqID != "" }
 
 func (t *liveTab) pinLogin(ctx context.Context, r LoginReceipt) error {
+	// Reserve the sign-in and native close in the same lock order. A new sign-in
+	// cannot start after the desktop has permission to destroy this document.
+	t.mu.Lock()
+	if request := t.media.closeRequest; request != nil && request.windowClose {
+		t.mu.Unlock()
+		return denied()
+	}
 	c := t.control
 	c.mu.Lock()
+	t.mu.Unlock()
 	if c.state.LoginReqID != "" || c.state.Draining || c.state.DevTools || c.state.Annotating ||
 		(c.state.Owner != Unclaimed && !c.owns(r.Requester) && c.owner.Kind != ActorHuman) {
 		c.mu.Unlock()

@@ -20,14 +20,26 @@ const (
 	worktreeBound        = "worktree_session_bound"
 )
 
+func journalOrphanCheckout(ctx context.Context, c call, row, parent contracts.AnnotatedSessionSummary) error {
+	if parent.ID == "" || row.WorktreeID == "" || row.WorktreeID == parent.WorktreeID {
+		return nil
+	}
+	target, err := landingTarget(ctx, c, row.Annotation.Key, parent.ID)
+	if err != nil || target.WorktreeID == row.WorktreeID {
+		return err
+	}
+	_, err = c.db.ExecContext(ctx, `INSERT OR IGNORE INTO orphan_checkout_cleanup
+		(session_id, workspace_id, worktree_id, landing_session_id) VALUES (?, ?, ?, ?)`,
+		row.ID, c.workspace, row.WorktreeID, parent.ID)
+	if err != nil {
+		return fmt.Errorf("journal orphan checkout for session %s: %w", row.ID, err)
+	}
+	return nil
+}
+
 func reconcileOrphanCheckout(ctx context.Context, c call, row, parent contracts.AnnotatedSessionSummary) error {
-	if parent.ID != "" && row.WorktreeID != "" && row.WorktreeID != parent.WorktreeID {
-		_, err := c.db.ExecContext(ctx, `INSERT OR IGNORE INTO orphan_checkout_cleanup
-			(session_id, workspace_id, worktree_id, landing_session_id) VALUES (?, ?, ?, ?)`,
-			row.ID, c.workspace, row.WorktreeID, parent.ID)
-		if err != nil {
-			return fmt.Errorf("journal orphan checkout for session %s: %w", row.ID, err)
-		}
+	if err := journalOrphanCheckout(ctx, c, row, parent); err != nil {
+		return err
 	}
 	var worktree, landing, disposition string
 	err := c.db.QueryRowContext(ctx, `SELECT worktree_id, landing_session_id, disposition
@@ -65,7 +77,7 @@ func reconcileOrphanCheckout(ctx context.Context, c call, row, parent contracts.
 	if worktree == "" {
 		return nil
 	}
-	removed, err := removeRetiredCheckout(ctx, c, worktree, landing)
+	removed, err := removeRetiredCheckout(ctx, c, row.Annotation.Key, worktree, landing)
 	if removed {
 		return settleOrphanCheckout(ctx, c, row.ID, "removed")
 	}

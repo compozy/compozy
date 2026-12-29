@@ -9,6 +9,7 @@
         "catalog",
         "clarify",
         "config",
+        "credentials",
         "extensions",
         "hooks",
         "loops",

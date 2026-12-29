@@ -297,7 +297,7 @@ describe("createAgent", () => {
 
     const result = await createAgent(request, undefined, "open-design");
 
-    expect(result).toEqual(response.agent);
+    expect(result).toEqual(response);
     await expectFetchRequest({
       path: "/api/agents?profile=open-design",
       method: "POST",
@@ -380,7 +380,7 @@ describe("updateAgent", () => {
 
     const result = await updateAgent("claude-agent", params, undefined, "open-design");
 
-    expect(result).toEqual(response.agent);
+    expect(result).toEqual(response);
     await expectFetchRequest({
       path: "/api/agents/claude-agent?profile=open-design",
       method: "PUT",
@@ -496,7 +496,7 @@ describe("duplicateAgent", () => {
 
     const result = await duplicateAgent("claude-agent", params, undefined, "open-design");
 
-    expect(result).toEqual(response.agent);
+    expect(result).toEqual(response);
     await expectFetchRequest({
       path: "/api/agents/claude-agent/duplicate?profile=open-design",
       method: "POST",

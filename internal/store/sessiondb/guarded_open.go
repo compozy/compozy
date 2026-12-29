@@ -53,7 +53,7 @@ func openSessionSQLiteHandle(ctx context.Context, connector *sessionSQLiteConnec
 		return nil, fmt.Errorf("store: initialize guarded session SQLite connector: %w", err)
 	}
 	connector.driver = base.Driver()
-	db := sql.OpenDB(connector)
+	db := store.OpenSQLitePool(connector, "session")
 	db.SetMaxOpenConns(1)
 	db.SetMaxIdleConns(1)
 	if err := db.PingContext(ctx); err != nil {

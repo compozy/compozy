@@ -226,6 +226,26 @@ func TestEngineShouldHonorStoreContract(t *testing.T) {
 		applyPut(t, engine, "w1", "other", "key:000", objectValue("updated"), 0, ApplyOptions{})
 	})
 
+	t.Run("Should enforce the workspace quota after a layout update in the same batch", func(t *testing.T) {
+		t.Parallel()
+		engine, _, _ := newTestEngine(t, Limits{MaxValueBytes: 1024, MaxKeysPerWorkspace: 3})
+		applyPut(t, engine, "w1", "os_shell", "other", objectValue("old"), 0, ApplyOptions{})
+		applyDelete(t, engine, "w1", "os_shell", "other", 0)
+		layout := applyPut(t, engine, "w1", "window_manager", "snapshot", objectValue("one"), 0, ApplyOptions{})
+		ops := []Op{
+			{Kind: OpPut, Key: "snapshot", Value: objectValue("two"), IfRev: layout.Rev},
+			{Kind: OpPut, Key: "marker", Value: objectValue("new")},
+			{Kind: OpPut, Key: "extra", Value: objectValue("over")},
+		}
+		_, err := engine.Apply(t.Context(), "w1", "window_manager", ops, ApplyOptions{})
+		if !errors.Is(err, ErrKeyQuota) {
+			t.Fatalf("Apply() error = %v, want ErrKeyQuota", err)
+		}
+		if _, err := engine.Apply(t.Context(), "w1", "window_manager", ops[:2], ApplyOptions{}); err != nil {
+			t.Fatalf("Apply() at the limit after rollback: %v", err)
+		}
+	})
+
 	t.Run("Should reject malformed domains (UT-008)", func(t *testing.T) {
 		t.Parallel()
 		engine, _, _ := newTestEngine(t, testLimits())

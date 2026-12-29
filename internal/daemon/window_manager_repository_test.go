@@ -80,6 +80,39 @@ func TestWindowManagerRepository(t *testing.T) {
 		}
 	})
 
+	t.Run("Should isolate the commit base and reject replaced data after a load", func(t *testing.T) {
+		t.Parallel()
+		f := newDaemonWindowManagerFixture(t)
+		ctx := t.Context()
+		ws := windowmanager.WorkspaceID(f.workspace.ID)
+		first := daemonWindowManagerSnapshot(ws, 1, "Primary")
+		decorateDaemonV3Snapshot(&first)
+		if err := f.repository.Commit(ctx, daemonWindowManagerCommit(first, 0)); err != nil {
+			t.Fatal(err)
+		}
+		loaded, err := f.repository.Load(ctx, ws)
+		if err != nil {
+			t.Fatal(err)
+		}
+		loaded.Windows["w1"].Route.Search["filter"] = json.RawMessage(`"different"`)
+		delete(loaded.Windows, "w2")
+		base, _, exists, err := f.repository.loadCurrent(ctx, ws)
+		if err != nil || !exists || base.Revision != 1 || !reflect.DeepEqual(base.Windows, first.Windows) {
+			t.Fatalf("commit base = %+v, exists = %v, error = %v", base, exists, err)
+		}
+		if _, err := f.repository.Load(ctx, ws); err != nil {
+			t.Fatal(err)
+		}
+		key := windowManagerSnapshotKey(testWindowManagerProfileID)
+		future := []byte(`{"version":7,"revision":1,"unknown":"future"}`)
+		putDaemonState(t, &f, key, future)
+		next := daemonWindowManagerSnapshot(ws, 2, "After")
+		err = f.repository.Commit(ctx, daemonWindowManagerCommit(next, 1))
+		if !errors.Is(err, windowmanager.ErrUnavailable) || !bytes.Equal(getDaemonState(t, &f, key).Value, future) {
+			t.Fatalf("commit over a newer format returned %v or changed the stored value", err)
+		}
+	})
+
 	t.Run("Should key desktop arrangements by workspace and profile [IT-057]", func(t *testing.T) {
 		t.Parallel()
 		fixture := newDaemonWindowManagerFixture(t)

@@ -1057,6 +1057,37 @@
         ],
         "type": "object"
       },
+      "AddCredentialApproverRequest": {
+        "properties": {
+          "jws": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "registration": {
+            "type": "string"
+          },
+          "webauthn": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/WebAuthnRegistration"
+              },
+              {
+                "enum": [
+                  null
+                ],
+                "nullable": true
+              }
+            ]
+          }
+        },
+        "required": [
+          "name",
+          "registration"
+        ],
+        "type": "object"
+      },
       "AddMarketplaceSourceRequest": {
         "properties": {
           "name": {
@@ -2259,6 +2290,25 @@
           },
           "resolved_appearance": {
             "additionalProperties": {},
+            "properties": {
+              "body": {
+                "properties": {
+                  "color": {
+                    "type": "string"
+                  },
+                  "id": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "id"
+                ],
+                "type": "object"
+              },
+              "character": {
+                "type": "string"
+              }
+            },
             "type": "object"
           },
           "scope": {
@@ -3531,6 +3581,25 @@
           },
           "appearance": {
             "additionalProperties": {},
+            "properties": {
+              "body": {
+                "properties": {
+                  "color": {
+                    "type": "string"
+                  },
+                  "id": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "id"
+                ],
+                "type": "object"
+              },
+              "character": {
+                "type": "string"
+              }
+            },
             "type": "object"
           },
           "auto_compact_window": {
@@ -3644,6 +3713,25 @@
           },
           "resolved_appearance": {
             "additionalProperties": {},
+            "properties": {
+              "body": {
+                "properties": {
+                  "color": {
+                    "type": "string"
+                  },
+                  "id": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "id"
+                ],
+                "type": "object"
+              },
+              "character": {
+                "type": "string"
+              }
+            },
             "type": "object"
           },
           "session_approval": {
@@ -3764,6 +3852,21 @@
         ],
         "type": "object"
       },
+      "AgentReachResponse": {
+        "properties": {
+          "nonce": {
+            "type": "string"
+          },
+          "protocol": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "nonce",
+          "protocol"
+        ],
+        "type": "object"
+      },
       "AgentRef": {
         "properties": {
           "label": {
@@ -3783,6 +3886,12 @@
         "properties": {
           "agent": {
             "$ref": "#/components/schemas/AgentPayload"
+          },
+          "warning_codes": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
           },
           "warnings": {
             "items": {
@@ -3849,6 +3958,19 @@
           },
           "name": {
             "type": "string"
+          },
+          "started_by": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/SessionStartedBy"
+              },
+              {
+                "enum": [
+                  null
+                ],
+                "nullable": true
+              }
+            ]
           },
           "state": {
             "enum": [
@@ -5058,6 +5180,27 @@
         ],
         "type": "object"
       },
+      "ApprovalProof": {
+        "properties": {
+          "jws": {
+            "type": "string"
+          },
+          "webauthn": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/WebAuthnAssertion"
+              },
+              {
+                "enum": [
+                  null
+                ],
+                "nullable": true
+              }
+            ]
+          }
+        },
+        "type": "object"
+      },
       "ApprovalResult": {
         "properties": {
           "id": {
@@ -5070,6 +5213,17 @@
         "required": [
           "id",
           "result"
+        ],
+        "type": "object"
+      },
+      "ApproveCredentialRequest": {
+        "properties": {
+          "proof": {
+            "$ref": "#/components/schemas/ApprovalProof"
+          }
+        },
+        "required": [
+          "proof"
         ],
         "type": "object"
       },
@@ -5096,6 +5250,13 @@
       "ApproveSessionRequest": {
         "properties": {
           "decision": {
+            "enum": [
+              "allow-once",
+              "allow-session",
+              "allow-always",
+              "reject-once",
+              "reject-always"
+            ],
             "type": "string"
           },
           "request_id": {
@@ -6577,6 +6738,35 @@
         "required": [
           "default_mode",
           "steer_capability"
+        ],
+        "type": "object"
+      },
+      "CallerCeiling": {
+        "properties": {
+          "approvals": {
+            "type": "string"
+          },
+          "instance_depth": {
+            "type": "integer"
+          },
+          "level": {
+            "type": "string"
+          },
+          "tools": {
+            "items": {
+              "type": "string"
+            },
+            "nullable": true,
+            "type": "array"
+          },
+          "workspace_access": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "approvals",
+          "instance_depth",
+          "level"
         ],
         "type": "object"
       },
@@ -8444,6 +8634,17 @@
         ],
         "type": "object"
       },
+      "CheckCredentialSourceResponse": {
+        "properties": {
+          "source": {
+            "$ref": "#/components/schemas/CredentialSource"
+          }
+        },
+        "required": [
+          "source"
+        ],
+        "type": "object"
+      },
       "CheckInCase": {
         "properties": {
           "attempt_id": {
@@ -9071,6 +9272,153 @@
         },
         "type": "object"
       },
+      "ClientPerformanceRequest": {
+        "additionalProperties": false,
+        "maxProperties": 1,
+        "minProperties": 1,
+        "properties": {
+          "processes": {
+            "items": {
+              "$ref": "#/components/schemas/DesktopProcessSample"
+            },
+            "maxItems": 64,
+            "minItems": 1,
+            "type": "array"
+          },
+          "timings": {
+            "items": {
+              "$ref": "#/components/schemas/ClientTimingSample"
+            },
+            "maxItems": 8,
+            "minItems": 1,
+            "type": "array"
+          }
+        },
+        "type": "object"
+      },
+      "ClientTimingSample": {
+        "additionalProperties": false,
+        "properties": {
+          "duration_ms": {
+            "maximum": 600000,
+            "minimum": 1,
+            "type": "integer"
+          },
+          "kind": {
+            "enum": [
+              "interaction",
+              "long_frame"
+            ],
+            "type": "string"
+          },
+          "layout_ms": {
+            "maximum": 600000,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "route": {
+            "enum": [
+              "/",
+              "/activity",
+              "/agents",
+              "/agents/$name",
+              "/agents/$name/$page",
+              "/agents/$name/sessions/$id",
+              "/agents/$name/settings",
+              "/automations",
+              "/automations/jobs/$jobId",
+              "/automations/triggers/$triggerId",
+              "/browser",
+              "/browser/$tabId",
+              "/browser/journal",
+              "/cases",
+              "/cases/$id",
+              "/design-system",
+              "/files",
+              "/files/$workspaceId",
+              "/loop-runs",
+              "/loop-runs/$runId",
+              "/loop-runs/$runId/diff",
+              "/loops",
+              "/loops/$name",
+              "/loops/$name/configure",
+              "/loops/$name/editor",
+              "/loops/$name/run",
+              "/marketplace",
+              "/marketplace/$entryId",
+              "/marketplace/categories/$category",
+              "/marketplace/installed",
+              "/new-tab",
+              "/quiet-heartbeats",
+              "/session/$id",
+              "/sessions",
+              "/settings",
+              "/settings/account",
+              "/settings/appearance",
+              "/settings/attention",
+              "/settings/automation",
+              "/settings/browser",
+              "/settings/computers",
+              "/settings/defaults",
+              "/settings/extensions",
+              "/settings/gateway",
+              "/settings/general",
+              "/settings/hooks",
+              "/settings/labels",
+              "/settings/layouts",
+              "/settings/marketplace",
+              "/settings/mcp",
+              "/settings/observability",
+              "/settings/palette",
+              "/settings/profiles",
+              "/settings/provider-usage",
+              "/settings/providers",
+              "/settings/roles",
+              "/settings/shortcuts",
+              "/settings/skills",
+              "/settings/terminal",
+              "/sign-in",
+              "/tasks",
+              "/tasks/$",
+              "/terminal",
+              "/terminal/$terminalId",
+              "/usage",
+              "/vault",
+              "other"
+            ],
+            "type": "string"
+          },
+          "script_ms": {
+            "maximum": 600000,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "source": {
+            "enum": [
+              "classic-script",
+              "event-listener",
+              "keyboard",
+              "layout",
+              "module-script",
+              "other",
+              "pointer",
+              "reject-promise",
+              "resolve-promise",
+              "user-callback"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "duration_ms",
+          "kind",
+          "layout_ms",
+          "route",
+          "script_ms",
+          "source"
+        ],
+        "type": "object"
+      },
       "CloseFailure": {
         "properties": {
           "code": {
@@ -9129,6 +9477,21 @@
         },
         "required": [
           "closed"
+        ],
+        "type": "object"
+      },
+      "ClosedWatch": {
+        "properties": {
+          "reason": {
+            "type": "string"
+          },
+          "watch_id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "reason",
+          "watch_id"
         ],
         "type": "object"
       },
@@ -9797,6 +10160,9 @@
             "format": "date-time",
             "type": "string"
           },
+          "device_kind": {
+            "type": "string"
+          },
           "diagnosis": {
             "oneOf": [
               {
@@ -9823,6 +10189,9 @@
           },
           "load_balancing_weight": {
             "type": "integer"
+          },
+          "model": {
+            "type": "string"
           },
           "name": {
             "type": "string"
@@ -11473,6 +11842,30 @@
         ],
         "type": "object"
       },
+      "ConfirmCredentialApproverRequest": {
+        "properties": {
+          "code": {
+            "type": "string"
+          },
+          "proof": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/ApprovalProof"
+              },
+              {
+                "enum": [
+                  null
+                ],
+                "nullable": true
+              }
+            ]
+          }
+        },
+        "required": [
+          "code"
+        ],
+        "type": "object"
+      },
       "Confirmation": {
         "properties": {
           "body": {
@@ -12615,6 +13008,25 @@
           },
           "appearance": {
             "additionalProperties": {},
+            "properties": {
+              "body": {
+                "properties": {
+                  "color": {
+                    "type": "string"
+                  },
+                  "id": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "id"
+                ],
+                "type": "object"
+              },
+              "character": {
+                "type": "string"
+              }
+            },
             "type": "object"
           },
           "auto_compact_window": {
@@ -12714,6 +13126,25 @@
           },
           "resolved_appearance": {
             "additionalProperties": {},
+            "properties": {
+              "body": {
+                "properties": {
+                  "color": {
+                    "type": "string"
+                  },
+                  "id": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "id"
+                ],
+                "type": "object"
+              },
+              "character": {
+                "type": "string"
+              }
+            },
             "type": "object"
           },
           "session_approval": {
@@ -12815,6 +13246,89 @@
         "required": [
           "name"
         ],
+        "type": "object"
+      },
+      "CreateCredentialRequest": {
+        "properties": {
+          "args": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "command": {
+            "type": "string"
+          },
+          "credentials": {
+            "items": {
+              "$ref": "#/components/schemas/CredentialBinding"
+            },
+            "type": "array"
+          },
+          "cwd": {
+            "type": "string"
+          },
+          "duration_seconds": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "env": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "type": "object"
+          },
+          "purpose": {
+            "type": "string"
+          },
+          "terminal_id": {
+            "type": "string"
+          },
+          "visible": {
+            "type": "boolean"
+          },
+          "worktree": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "credentials",
+          "purpose"
+        ],
+        "type": "object"
+      },
+      "CreateCredentialResponse": {
+        "properties": {
+          "grant": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/CredentialGrant"
+              },
+              {
+                "enum": [
+                  null
+                ],
+                "nullable": true
+              }
+            ]
+          },
+          "request": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/CredentialRequest"
+              },
+              {
+                "enum": [
+                  null
+                ],
+                "nullable": true
+              }
+            ]
+          },
+          "status": {
+            "type": "string"
+          }
+        },
         "type": "object"
       },
       "CreateJobRequest": {
@@ -13196,6 +13710,706 @@
             "type": "string"
           }
         },
+        "type": "object"
+      },
+      "CredentialApprover": {
+        "properties": {
+          "code": {
+            "type": "string"
+          },
+          "confirmed_at": {
+            "format": "date-time",
+            "nullable": true,
+            "type": "string"
+          },
+          "confirmed_by": {
+            "type": "string"
+          },
+          "created_at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "device_id": {
+            "type": "string"
+          },
+          "expires_at": {
+            "format": "date-time",
+            "nullable": true,
+            "type": "string"
+          },
+          "key_id": {
+            "type": "string"
+          },
+          "kind": {
+            "type": "string"
+          },
+          "last_used_at": {
+            "format": "date-time",
+            "nullable": true,
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "state": {
+            "type": "string"
+          },
+          "subject": {
+            "type": "string"
+          },
+          "this_device": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "confirmed_at",
+          "created_at",
+          "device_id",
+          "key_id",
+          "kind",
+          "last_used_at",
+          "name",
+          "state",
+          "this_device"
+        ],
+        "type": "object"
+      },
+      "CredentialApproverResponse": {
+        "properties": {
+          "approver": {
+            "$ref": "#/components/schemas/CredentialApprover"
+          }
+        },
+        "required": [
+          "approver"
+        ],
+        "type": "object"
+      },
+      "CredentialApproversResponse": {
+        "properties": {
+          "approvers": {
+            "items": {
+              "$ref": "#/components/schemas/CredentialApprover"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "approvers"
+        ],
+        "type": "object"
+      },
+      "CredentialBinding": {
+        "properties": {
+          "env": {
+            "type": "string"
+          },
+          "prompt": {
+            "type": "boolean"
+          },
+          "ref": {
+            "type": "string"
+          },
+          "stdin": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "ref"
+        ],
+        "type": "object"
+      },
+      "CredentialChallengeRequest": {
+        "properties": {
+          "kind": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind"
+        ],
+        "type": "object"
+      },
+      "CredentialChallengeResponse": {
+        "properties": {
+          "expires_at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "registration": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "expires_at",
+          "registration"
+        ],
+        "type": "object"
+      },
+      "CredentialDecider": {
+        "properties": {
+          "device_id": {
+            "type": "string"
+          },
+          "key_id": {
+            "type": "string"
+          },
+          "kind": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "device_id",
+          "key_id",
+          "kind",
+          "name"
+        ],
+        "type": "object"
+      },
+      "CredentialField": {
+        "properties": {
+          "field_id": {
+            "type": "string"
+          },
+          "kind": {
+            "type": "string"
+          },
+          "label": {
+            "type": "string"
+          },
+          "ref": {
+            "type": "string"
+          },
+          "section_id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "field_id",
+          "kind",
+          "label",
+          "ref",
+          "section_id"
+        ],
+        "type": "object"
+      },
+      "CredentialFieldsResponse": {
+        "properties": {
+          "fields": {
+            "items": {
+              "$ref": "#/components/schemas/CredentialField"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "fields"
+        ],
+        "type": "object"
+      },
+      "CredentialGrant": {
+        "properties": {
+          "created_at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "expires_at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "fields": {
+            "items": {
+              "$ref": "#/components/schemas/CredentialGrantField"
+            },
+            "type": "array"
+          },
+          "grant_id": {
+            "type": "string"
+          },
+          "profile": {
+            "type": "string"
+          },
+          "request_id": {
+            "type": "string"
+          },
+          "scope": {
+            "type": "string"
+          },
+          "session_id": {
+            "type": "string"
+          },
+          "state": {
+            "type": "string"
+          },
+          "uses": {
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "created_at",
+          "expires_at",
+          "fields",
+          "grant_id",
+          "profile",
+          "request_id",
+          "scope",
+          "session_id",
+          "state",
+          "uses"
+        ],
+        "type": "object"
+      },
+      "CredentialGrantField": {
+        "properties": {
+          "item": {
+            "type": "string"
+          },
+          "kind": {
+            "type": "string"
+          },
+          "label": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "item",
+          "kind",
+          "label"
+        ],
+        "type": "object"
+      },
+      "CredentialGrantsResponse": {
+        "properties": {
+          "grants": {
+            "items": {
+              "$ref": "#/components/schemas/CredentialGrant"
+            },
+            "type": "array"
+          },
+          "next_cursor": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "grants",
+          "next_cursor"
+        ],
+        "type": "object"
+      },
+      "CredentialItem": {
+        "properties": {
+          "item": {
+            "type": "string"
+          },
+          "item_id": {
+            "type": "string"
+          },
+          "ref": {
+            "type": "string"
+          },
+          "vault": {
+            "type": "string"
+          },
+          "vault_id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "item",
+          "item_id",
+          "ref",
+          "vault",
+          "vault_id"
+        ],
+        "type": "object"
+      },
+      "CredentialItemsResponse": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/CredentialItem"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "items"
+        ],
+        "type": "object"
+      },
+      "CredentialRef": {
+        "properties": {
+          "ref": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "ref"
+        ],
+        "type": "object"
+      },
+      "CredentialRequest": {
+        "properties": {
+          "agent": {
+            "type": "string"
+          },
+          "created_at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "decided_at": {
+            "format": "date-time",
+            "nullable": true,
+            "type": "string"
+          },
+          "decided_by": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/CredentialDecider"
+              },
+              {
+                "enum": [
+                  null
+                ],
+                "nullable": true
+              }
+            ]
+          },
+          "expires_at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "grant": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/CredentialGrant"
+              },
+              {
+                "enum": [
+                  null
+                ],
+                "nullable": true
+              }
+            ]
+          },
+          "offered_seconds": {
+            "items": {
+              "format": "int64",
+              "type": "integer"
+            },
+            "nullable": true,
+            "type": "array"
+          },
+          "parent_session_id": {
+            "type": "string"
+          },
+          "profile": {
+            "type": "string"
+          },
+          "reason": {
+            "type": "string"
+          },
+          "request_id": {
+            "type": "string"
+          },
+          "session_id": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string"
+          },
+          "subject": {
+            "type": "string"
+          },
+          "workspace_id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "agent",
+          "created_at",
+          "decided_at",
+          "decided_by",
+          "expires_at",
+          "grant",
+          "parent_session_id",
+          "profile",
+          "reason",
+          "request_id",
+          "session_id",
+          "status",
+          "workspace_id"
+        ],
+        "type": "object"
+      },
+      "CredentialRequestResponse": {
+        "properties": {
+          "request": {
+            "$ref": "#/components/schemas/CredentialRequest"
+          }
+        },
+        "required": [
+          "request"
+        ],
+        "type": "object"
+      },
+      "CredentialRequestsResponse": {
+        "properties": {
+          "next_cursor": {
+            "type": "string"
+          },
+          "recent": {
+            "items": {
+              "$ref": "#/components/schemas/CredentialRequest"
+            },
+            "type": "array"
+          },
+          "requests": {
+            "items": {
+              "$ref": "#/components/schemas/CredentialRequest"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "next_cursor",
+          "recent",
+          "requests"
+        ],
+        "type": "object"
+      },
+      "CredentialSigningContextResponse": {
+        "properties": {
+          "active_approvers": {
+            "type": "integer"
+          },
+          "admission": {
+            "type": "string"
+          },
+          "authority_id": {
+            "type": "string"
+          },
+          "computer_name": {
+            "type": "string"
+          },
+          "device_id": {
+            "type": "string"
+          },
+          "max_grant_seconds": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "server_time": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "this_device": {
+            "items": {
+              "$ref": "#/components/schemas/CredentialSigningKey"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "active_approvers",
+          "admission",
+          "authority_id",
+          "computer_name",
+          "device_id",
+          "max_grant_seconds",
+          "server_time",
+          "this_device"
+        ],
+        "type": "object"
+      },
+      "CredentialSigningKey": {
+        "properties": {
+          "credential_id": {
+            "type": "string"
+          },
+          "key_id": {
+            "type": "string"
+          },
+          "kind": {
+            "type": "string"
+          },
+          "origin": {
+            "type": "string"
+          },
+          "rp_id": {
+            "type": "string"
+          },
+          "state": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "credential_id",
+          "key_id",
+          "kind",
+          "origin",
+          "rp_id",
+          "state"
+        ],
+        "type": "object"
+      },
+      "CredentialSource": {
+        "properties": {
+          "checked_at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "connected_at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "kind": {
+            "type": "string"
+          },
+          "last_error_code": {
+            "type": "string"
+          },
+          "last_read_at": {
+            "format": "date-time",
+            "nullable": true,
+            "type": "string"
+          },
+          "revision": {
+            "type": "string"
+          },
+          "vaults": {
+            "items": {
+              "$ref": "#/components/schemas/CredentialVault"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "checked_at",
+          "connected_at",
+          "kind",
+          "last_error_code",
+          "last_read_at",
+          "revision",
+          "vaults"
+        ],
+        "type": "object"
+      },
+      "CredentialSourceResponse": {
+        "properties": {
+          "active_approvers": {
+            "type": "integer"
+          },
+          "admission": {
+            "type": "string"
+          },
+          "source": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/CredentialSource"
+              },
+              {
+                "enum": [
+                  null
+                ],
+                "nullable": true
+              }
+            ]
+          }
+        },
+        "required": [
+          "active_approvers",
+          "admission",
+          "source"
+        ],
+        "type": "object"
+      },
+      "CredentialUse": {
+        "properties": {
+          "approved_by": {
+            "$ref": "#/components/schemas/CredentialDecider"
+          },
+          "destination": {
+            "type": "string"
+          },
+          "error_code": {
+            "type": "string"
+          },
+          "fields": {
+            "items": {
+              "$ref": "#/components/schemas/CredentialGrantField"
+            },
+            "type": "array"
+          },
+          "grant_id": {
+            "type": "string"
+          },
+          "result": {
+            "type": "string"
+          },
+          "session_id": {
+            "type": "string"
+          },
+          "use_id": {
+            "type": "string"
+          },
+          "used_at": {
+            "format": "date-time",
+            "type": "string"
+          }
+        },
+        "required": [
+          "approved_by",
+          "destination",
+          "error_code",
+          "fields",
+          "grant_id",
+          "result",
+          "session_id",
+          "use_id",
+          "used_at"
+        ],
+        "type": "object"
+      },
+      "CredentialUsesResponse": {
+        "properties": {
+          "next_cursor": {
+            "type": "string"
+          },
+          "uses": {
+            "items": {
+              "$ref": "#/components/schemas/CredentialUse"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "next_cursor",
+          "uses"
+        ],
+        "type": "object"
+      },
+      "CredentialVault": {
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "items": {
+            "type": "integer"
+          },
+          "name": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "items",
+          "name"
+        ],
         "type": "object"
       },
       "CursorPagePayload": {
@@ -13620,6 +14834,42 @@
           "message",
           "removal_release",
           "surface"
+        ],
+        "type": "object"
+      },
+      "DesktopProcessSample": {
+        "additionalProperties": false,
+        "properties": {
+          "cpu_percent": {
+            "format": "double",
+            "maximum": 100000,
+            "minimum": 0,
+            "type": "number"
+          },
+          "memory_bytes": {
+            "format": "int64",
+            "maximum": 1125899906842624,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "process_type": {
+            "enum": [
+              "browser",
+              "gpu",
+              "other",
+              "plugin",
+              "renderer",
+              "sandbox",
+              "utility",
+              "zygote"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "cpu_percent",
+          "memory_bytes",
+          "process_type"
         ],
         "type": "object"
       },
@@ -14066,6 +15316,25 @@
           },
           "appearance": {
             "additionalProperties": {},
+            "properties": {
+              "body": {
+                "properties": {
+                  "color": {
+                    "type": "string"
+                  },
+                  "id": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "id"
+                ],
+                "type": "object"
+              },
+              "character": {
+                "type": "string"
+              }
+            },
             "type": "object"
           },
           "auto_compact_window": {
@@ -20537,6 +21806,9 @@
       },
       "HookCatalogPayload": {
         "properties": {
+          "approval_state": {
+            "type": "string"
+          },
           "event": {
             "type": "string"
           },
@@ -21162,6 +22434,32 @@
         ],
         "type": "object"
       },
+      "InteractionResolver": {
+        "properties": {
+          "agent_name": {
+            "type": "string"
+          },
+          "computer_id": {
+            "type": "string"
+          },
+          "computer_name": {
+            "type": "string"
+          },
+          "hidden": {
+            "type": "boolean"
+          },
+          "kind": {
+            "type": "string"
+          },
+          "session_id": {
+            "type": "string"
+          },
+          "session_title": {
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
       "Inventory": {
         "properties": {
           "generated_at": {
@@ -21702,14 +23000,32 @@
       },
       "LocalComputer": {
         "properties": {
+          "device_kind": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
           "load_balancing": {
             "type": "boolean"
           },
           "load_balancing_weight": {
             "type": "integer"
           },
+          "model": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "platform": {
+            "type": "string"
+          },
           "run_agents": {
             "type": "boolean"
+          },
+          "version": {
+            "type": "string"
           }
         },
         "required": [
@@ -28260,6 +29576,25 @@
         "properties": {
           "appearance": {
             "additionalProperties": {},
+            "properties": {
+              "body": {
+                "properties": {
+                  "color": {
+                    "type": "string"
+                  },
+                  "id": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "id"
+                ],
+                "type": "object"
+              },
+              "character": {
+                "type": "string"
+              }
+            },
             "type": "object"
           },
           "default": {
@@ -32813,6 +34148,22 @@
       },
       "PendingInteractionPayload": {
         "properties": {
+          "action": {
+            "additionalProperties": {},
+            "type": "object"
+          },
+          "action_complete": {
+            "type": "boolean"
+          },
+          "action_hidden_fields": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "agent": {
+            "type": "string"
+          },
           "choice_descriptions": {
             "items": {
               "type": "string"
@@ -32858,6 +34209,12 @@
           "multiple": {
             "type": "boolean"
           },
+          "place": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "type": "object"
+          },
           "provider_request_id": {
             "type": "string"
           },
@@ -32880,6 +34237,22 @@
             "type": "string"
           },
           "resolved_by": {
+            "type": "string"
+          },
+          "resolver": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/InteractionResolver"
+              },
+              {
+                "enum": [
+                  null
+                ],
+                "nullable": true
+              }
+            ]
+          },
+          "resource": {
             "type": "string"
           },
           "session_id": {
@@ -33595,6 +34968,110 @@
         ],
         "type": "object"
       },
+      "ProjectDeclarationApprovalRequest": {
+        "properties": {
+          "digest": {
+            "type": "string"
+          },
+          "profile": {
+            "type": "string"
+          },
+          "workspace_id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "digest",
+          "workspace_id"
+        ],
+        "type": "object"
+      },
+      "ProjectDeclarationDetail": {
+        "properties": {
+          "field": {
+            "type": "string"
+          },
+          "value": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "field",
+          "value"
+        ],
+        "type": "object"
+      },
+      "ProjectDeclarationPayload": {
+        "properties": {
+          "active": {
+            "type": "boolean"
+          },
+          "approved_at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "details": {
+            "items": {
+              "$ref": "#/components/schemas/ProjectDeclarationDetail"
+            },
+            "type": "array"
+          },
+          "digest": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
+          "kind": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "source": {
+            "type": "string"
+          },
+          "state": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "active",
+          "details",
+          "digest",
+          "id",
+          "kind",
+          "name",
+          "source",
+          "state"
+        ],
+        "type": "object"
+      },
+      "ProjectDeclarationResponse": {
+        "properties": {
+          "declaration": {
+            "$ref": "#/components/schemas/ProjectDeclarationPayload"
+          }
+        },
+        "required": [
+          "declaration"
+        ],
+        "type": "object"
+      },
+      "ProjectDeclarationsResponse": {
+        "properties": {
+          "declarations": {
+            "items": {
+              "$ref": "#/components/schemas/ProjectDeclarationPayload"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "declarations"
+        ],
+        "type": "object"
+      },
       "PromoteSessionInputRequest": {
         "properties": {
           "expected_turn_id": {
@@ -33736,6 +35213,12 @@
               "agent_name": {
                 "type": "string"
               },
+              "computer_id": {
+                "type": "string"
+              },
+              "computer_name": {
+                "type": "string"
+              },
               "hop": {
                 "maximum": 8,
                 "minimum": 1,
@@ -33750,6 +35233,9 @@
               },
               "notify_on_complete": {
                 "type": "boolean"
+              },
+              "profile_id": {
+                "type": "string"
               },
               "reply_watch_id": {
                 "type": "string"
@@ -35226,6 +36712,38 @@
         ],
         "type": "object"
       },
+      "PutCredentialSourceRequest": {
+        "properties": {
+          "reset_approvers": {
+            "type": "boolean"
+          },
+          "token": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "token"
+        ],
+        "type": "object"
+      },
+      "PutCredentialSourceResponse": {
+        "properties": {
+          "source": {
+            "$ref": "#/components/schemas/CredentialSource"
+          },
+          "warnings": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "source",
+          "warnings"
+        ],
+        "type": "object"
+      },
       "PutLoopAnnotationsRequest": {
         "properties": {
           "annotations": {
@@ -36144,6 +37662,52 @@
         ],
         "type": "object"
       },
+      "RemoteCaller": {
+        "properties": {
+          "agent_name": {
+            "type": "string"
+          },
+          "ceiling": {
+            "$ref": "#/components/schemas/CallerCeiling"
+          },
+          "hop": {
+            "type": "integer"
+          },
+          "nonce": {
+            "type": "string"
+          },
+          "profile_id": {
+            "type": "string"
+          },
+          "reply_request_id": {
+            "type": "string"
+          },
+          "session_id": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          },
+          "tool_call_id": {
+            "type": "string"
+          },
+          "turn_id": {
+            "type": "string"
+          },
+          "workspace_id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "ceiling",
+          "hop",
+          "nonce",
+          "profile_id",
+          "session_id",
+          "workspace_id"
+        ],
+        "type": "object"
+      },
       "RemoteDevicePatchRequest": {
         "properties": {
           "approval_id": {
@@ -36330,6 +37894,183 @@
         "required": [
           "event_id",
           "results"
+        ],
+        "type": "object"
+      },
+      "RemoteReply": {
+        "properties": {
+          "final": {
+            "type": "boolean"
+          },
+          "from": {
+            "$ref": "#/components/schemas/ReplySource"
+          },
+          "hop": {
+            "type": "integer"
+          },
+          "interim": {
+            "type": "boolean"
+          },
+          "outcome": {
+            "type": "string"
+          },
+          "revision": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "text": {
+            "type": "string"
+          },
+          "truncated": {
+            "type": "boolean"
+          },
+          "watch_id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "final",
+          "from",
+          "hop",
+          "interim",
+          "outcome",
+          "revision",
+          "text",
+          "truncated",
+          "watch_id"
+        ],
+        "type": "object"
+      },
+      "RemoteReplyAckInput": {
+        "properties": {
+          "nonce": {
+            "type": "string"
+          },
+          "revision": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "watch_id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "nonce",
+          "revision",
+          "watch_id"
+        ],
+        "type": "object"
+      },
+      "RemoteReplyAckRequest": {
+        "properties": {
+          "computer_proof": {
+            "type": "string"
+          },
+          "request": {
+            "$ref": "#/components/schemas/RemoteReplyAckInput"
+          }
+        },
+        "required": [
+          "request"
+        ],
+        "type": "object"
+      },
+      "RemoteReplyFindInput": {
+        "properties": {
+          "nonce": {
+            "type": "string"
+          },
+          "request_id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "nonce",
+          "request_id"
+        ],
+        "type": "object"
+      },
+      "RemoteReplyFindRequest": {
+        "properties": {
+          "computer_proof": {
+            "type": "string"
+          },
+          "request": {
+            "$ref": "#/components/schemas/RemoteReplyFindInput"
+          }
+        },
+        "required": [
+          "request"
+        ],
+        "type": "object"
+      },
+      "RemoteReplyFindResponse": {
+        "properties": {
+          "found": {
+            "type": "boolean"
+          },
+          "session_id": {
+            "type": "string"
+          },
+          "watch_id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "found"
+        ],
+        "type": "object"
+      },
+      "RemoteReplyPollInput": {
+        "properties": {
+          "cursors": {
+            "items": {
+              "$ref": "#/components/schemas/ReplyCursor"
+            },
+            "type": "array"
+          },
+          "nonce": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "cursors",
+          "nonce"
+        ],
+        "type": "object"
+      },
+      "RemoteReplyPollRequest": {
+        "properties": {
+          "computer_proof": {
+            "type": "string"
+          },
+          "request": {
+            "$ref": "#/components/schemas/RemoteReplyPollInput"
+          }
+        },
+        "required": [
+          "request"
+        ],
+        "type": "object"
+      },
+      "RemoteReplyPollResponse": {
+        "properties": {
+          "closed": {
+            "items": {
+              "$ref": "#/components/schemas/ClosedWatch"
+            },
+            "type": "array"
+          },
+          "replies": {
+            "items": {
+              "$ref": "#/components/schemas/RemoteReply"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "closed",
+          "replies"
         ],
         "type": "object"
       },
@@ -36729,6 +38470,49 @@
           "idempotency_key",
           "message_id",
           "text"
+        ],
+        "type": "object"
+      },
+      "ReplyCursor": {
+        "properties": {
+          "last_revision": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "watch_id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "last_revision",
+          "watch_id"
+        ],
+        "type": "object"
+      },
+      "ReplySource": {
+        "properties": {
+          "agent_name": {
+            "type": "string"
+          },
+          "profile_id": {
+            "type": "string"
+          },
+          "session_id": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          },
+          "workspace_id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "agent_name",
+          "profile_id",
+          "session_id",
+          "title",
+          "workspace_id"
         ],
         "type": "object"
       },
@@ -39285,6 +41069,25 @@
         "properties": {
           "appearance": {
             "additionalProperties": {},
+            "properties": {
+              "body": {
+                "properties": {
+                  "color": {
+                    "type": "string"
+                  },
+                  "id": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "id"
+                ],
+                "type": "object"
+              },
+              "character": {
+                "type": "string"
+              }
+            },
             "type": "object"
           },
           "fallback_chain": {
@@ -39848,6 +41651,12 @@
           "terminal_approvals": {
             "items": {
               "$ref": "#/components/schemas/TerminalApprovalCountPayload"
+            },
+            "type": "array"
+          },
+          "working_profile_ids": {
+            "items": {
+              "type": "string"
             },
             "type": "array"
           }
@@ -41467,6 +43276,19 @@
             "nullable": true,
             "type": "integer"
           },
+          "first_message": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/SessionFirstMessagePayload"
+              },
+              {
+                "enum": [
+                  null
+                ],
+                "nullable": true
+              }
+            ]
+          },
           "first_prompt": {
             "type": "string"
           },
@@ -42093,6 +43915,20 @@
           "entries",
           "truncated"
         ],
+        "type": "object"
+      },
+      "SessionFirstMessagePayload": {
+        "properties": {
+          "attachments": {
+            "items": {
+              "$ref": "#/components/schemas/PromptAttachmentRef"
+            },
+            "type": "array"
+          },
+          "text": {
+            "type": "string"
+          }
+        },
         "type": "object"
       },
       "SessionFolderPayload": {
@@ -43596,9 +45432,206 @@
         ],
         "type": "object"
       },
+      "SessionMarkSeenBatchRequest": {
+        "properties": {
+          "acknowledge_blockers": {
+            "type": "boolean"
+          },
+          "all_workspaces": {
+            "type": "boolean"
+          },
+          "dry_run": {
+            "type": "boolean"
+          },
+          "root_session_id": {
+            "type": "string"
+          },
+          "session_ids": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "workspace_id": {
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
+      "SessionMarkSeenBatchResponse": {
+        "properties": {
+          "acknowledged": {
+            "type": "integer"
+          },
+          "dry_run": {
+            "type": "boolean"
+          },
+          "failures": {
+            "items": {
+              "$ref": "#/components/schemas/SessionMarkSeenFailure"
+            },
+            "type": "array"
+          },
+          "marked": {
+            "type": "integer"
+          },
+          "matched": {
+            "type": "integer"
+          },
+          "skip_counts": {
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "type": "object"
+          },
+          "skipped": {
+            "type": "integer"
+          },
+          "unchanged": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "acknowledged",
+          "dry_run",
+          "failures",
+          "marked",
+          "matched",
+          "skip_counts",
+          "skipped",
+          "unchanged"
+        ],
+        "type": "object"
+      },
+      "SessionMarkSeenFailure": {
+        "properties": {
+          "code": {
+            "type": "string"
+          },
+          "error": {
+            "type": "string"
+          },
+          "session_id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "code",
+          "error",
+          "session_id"
+        ],
+        "type": "object"
+      },
+      "SessionMarkSeenRequest": {
+        "properties": {
+          "acknowledge_blockers": {
+            "type": "boolean"
+          }
+        },
+        "type": "object"
+      },
+      "SessionMessagePayload": {
+        "properties": {
+          "created_at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "from": {
+            "$ref": "#/components/schemas/SessionMessageSender"
+          },
+          "id": {
+            "pattern": "^rcpt_[0-9a-f]{32}$",
+            "type": "string"
+          },
+          "kind": {
+            "enum": [
+              "message",
+              "answer",
+              "file"
+            ],
+            "type": "string"
+          },
+          "to": {
+            "$ref": "#/components/schemas/SessionMessageReceiver"
+          }
+        },
+        "required": [
+          "created_at",
+          "from",
+          "id",
+          "kind",
+          "to"
+        ],
+        "type": "object"
+      },
+      "SessionMessageReceiver": {
+        "properties": {
+          "session_id": {
+            "type": "string"
+          },
+          "workspace_id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "session_id",
+          "workspace_id"
+        ],
+        "type": "object"
+      },
+      "SessionMessageSender": {
+        "properties": {
+          "agent_name": {
+            "type": "string"
+          },
+          "computer_id": {
+            "type": "string"
+          },
+          "computer_name": {
+            "type": "string"
+          },
+          "hidden": {
+            "type": "boolean"
+          },
+          "kind": {
+            "type": "string"
+          },
+          "session_id": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          },
+          "workspace_id": {
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
+      "SessionMessagesResponse": {
+        "properties": {
+          "messages": {
+            "items": {
+              "$ref": "#/components/schemas/SessionMessagePayload"
+            },
+            "type": "array"
+          },
+          "next_cursor": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "messages",
+          "next_cursor"
+        ],
+        "type": "object"
+      },
       "SessionMonitorPayload": {
         "properties": {
           "branch": {
+            "type": "string"
+          },
+          "computer_id": {
             "type": "string"
           },
           "created_at": {
@@ -43834,6 +45867,12 @@
           },
           "attention": {
             "type": "string"
+          },
+          "attention_acknowledgeable": {
+            "type": "boolean"
+          },
+          "attention_acknowledged": {
+            "type": "boolean"
           },
           "attention_changed_at": {
             "format": "date-time",
@@ -44111,6 +46150,9 @@
           "parent_title": {
             "type": "string"
           },
+          "pending_credential_count": {
+            "type": "integer"
+          },
           "pending_interactions": {
             "items": {
               "$ref": "#/components/schemas/PendingInteractionPayload"
@@ -44220,6 +46262,19 @@
               "$ref": "#/components/schemas/SessionLabel"
             },
             "type": "array"
+          },
+          "started_by": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/SessionStartedBy"
+              },
+              {
+                "enum": [
+                  null
+                ],
+                "nullable": true
+              }
+            ]
           },
           "state": {
             "enum": [
@@ -44345,6 +46400,12 @@
           },
           "worktree_id": {
             "type": "string"
+          },
+          "worktree_missing": {
+            "type": "boolean"
+          },
+          "worktree_name": {
+            "type": "string"
           }
         },
         "required": [
@@ -44416,6 +46477,9 @@
               "type": "string"
             },
             "type": "array"
+          },
+          "workspace_paths_mode": {
+            "type": "string"
           }
         },
         "required": [
@@ -45209,6 +47273,15 @@
           "outcome": {
             "type": "string"
           },
+          "sender_agent_name": {
+            "type": "string"
+          },
+          "sender_computer_id": {
+            "type": "string"
+          },
+          "sender_computer_name": {
+            "type": "string"
+          },
           "sender_session_id": {
             "type": "string"
           },
@@ -45423,6 +47496,27 @@
         "required": [
           "action",
           "path"
+        ],
+        "type": "object"
+      },
+      "SessionRowsResponse": {
+        "properties": {
+          "missing": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "sessions": {
+            "items": {
+              "$ref": "#/components/schemas/SessionPayload"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "missing",
+          "sessions"
         ],
         "type": "object"
       },
@@ -46242,6 +48336,35 @@
         "required": [
           "expected_digest"
         ],
+        "type": "object"
+      },
+      "SessionStartedBy": {
+        "properties": {
+          "computer_id": {
+            "type": "string"
+          },
+          "computer_name": {
+            "type": "string"
+          },
+          "hidden": {
+            "type": "boolean"
+          },
+          "kind": {
+            "type": "string"
+          },
+          "profile_id": {
+            "type": "string"
+          },
+          "session_id": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          },
+          "workspace_id": {
+            "type": "string"
+          }
+        },
         "type": "object"
       },
       "SessionStatusResponse": {
@@ -47257,6 +49380,12 @@
           "skipped_reason": {
             "type": "string"
           },
+          "warning_codes": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
           "warnings": {
             "items": {
               "type": "string"
@@ -48268,6 +50397,9 @@
               "permission.request",
               "permission.resolved",
               "permission.denied",
+              "credential.requested",
+              "credential.decided",
+              "credential.used",
               "context.pre_compact",
               "context.post_compact",
               "loop.started",
@@ -50861,6 +52993,12 @@
           "skipped_reason": {
             "type": "string"
           },
+          "warning_codes": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
           "warnings": {
             "items": {
               "type": "string"
@@ -51384,6 +53522,12 @@
           "sources": {
             "items": {
               "$ref": "#/components/schemas/SettingsSkillSourcePayload"
+            },
+            "type": "array"
+          },
+          "warning_codes": {
+            "items": {
+              "type": "string"
             },
             "type": "array"
           },
@@ -54064,6 +56208,9 @@
       },
       "StopSessionRequest": {
         "properties": {
+          "include_children": {
+            "type": "boolean"
+          },
           "processes": {
             "enum": [
               "keep",
@@ -54267,6 +56414,12 @@
             "nullable": true,
             "type": "string"
           },
+          "attention_acknowledgeable": {
+            "type": "boolean"
+          },
+          "attention_acknowledged": {
+            "type": "boolean"
+          },
           "attention_dismissible": {
             "type": "boolean"
           },
@@ -54295,6 +56448,9 @@
           "error": {
             "nullable": true,
             "type": "string"
+          },
+          "failure_seen": {
+            "type": "boolean"
           },
           "hint": {
             "type": "string"
@@ -55046,6 +57202,9 @@
           },
           "total": {
             "type": "integer"
+          },
+          "window_close": {
+            "type": "boolean"
           }
         },
         "required": [
@@ -55386,13 +57545,24 @@
       },
       "TerminalAnswerInputRequest": {
         "properties": {
+          "credential": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/CredentialRef"
+              },
+              {
+                "enum": [
+                  null
+                ],
+                "nullable": true
+              }
+            ]
+          },
           "input": {
+            "nullable": true,
             "type": "string"
           }
         },
-        "required": [
-          "input"
-        ],
         "type": "object"
       },
       "TerminalApprovalCountPayload": {
@@ -55495,6 +57665,12 @@
       },
       "TerminalCommandActorPayload": {
         "properties": {
+          "computer_id": {
+            "type": "string"
+          },
+          "computer_name": {
+            "type": "string"
+          },
           "id": {
             "type": "string"
           },
@@ -55502,6 +57678,7 @@
             "enum": [
               "human",
               "agent",
+              "remote_agent",
               "system"
             ],
             "type": "string"
@@ -55522,6 +57699,7 @@
             "enum": [
               "approved_once",
               "approved_always",
+              "approved_on_source",
               "allowlisted",
               "human",
               "none"
@@ -55741,6 +57919,12 @@
           },
           "command": {
             "type": "string"
+          },
+          "credentials": {
+            "items": {
+              "$ref": "#/components/schemas/CredentialBinding"
+            },
+            "type": "array"
           },
           "cwd": {
             "type": "string"
@@ -56047,6 +58231,7 @@
             "enum": [
               "human",
               "agent",
+              "remote_agent",
               "system"
             ],
             "type": "string"
@@ -56060,7 +58245,11 @@
       },
       "TerminalInputAnswerResponse": {
         "properties": {
+          "delivered": {
+            "type": "boolean"
+          },
           "delivered_bytes": {
+            "nullable": true,
             "type": "integer"
           },
           "redacted": {
@@ -56068,7 +58257,6 @@
           }
         },
         "required": [
-          "delivered_bytes",
           "redacted"
         ],
         "type": "object"
@@ -56183,9 +58371,23 @@
             "enum": [
               "human",
               "agent",
+              "remote_agent",
               "system"
             ],
             "type": "string"
+          },
+          "remote": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/TerminalRemoteOwnerPayload"
+              },
+              {
+                "enum": [
+                  null
+                ],
+                "nullable": true
+              }
+            ]
           },
           "session_id": {
             "type": "string"
@@ -56397,6 +58599,26 @@
         "required": [
           "reason"
         ],
+        "type": "object"
+      },
+      "TerminalRemoteOwnerPayload": {
+        "properties": {
+          "agent_name": {
+            "type": "string"
+          },
+          "computer_id": {
+            "type": "string"
+          },
+          "computer_name": {
+            "type": "string"
+          },
+          "session_id": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          }
+        },
         "type": "object"
       },
       "TerminalResolvedInputRequest": {
@@ -57560,6 +59782,139 @@
         ],
         "type": "object"
       },
+      "ToolCardDetails": {
+        "properties": {
+          "additions": {
+            "nullable": true,
+            "type": "integer"
+          },
+          "bytes": {
+            "type": "integer"
+          },
+          "deletions": {
+            "nullable": true,
+            "type": "integer"
+          },
+          "duration_ms": {
+            "format": "double",
+            "nullable": true,
+            "type": "number"
+          },
+          "error": {
+            "type": "string"
+          },
+          "exit_code": {
+            "nullable": true,
+            "type": "integer"
+          },
+          "expandable": {
+            "type": "boolean"
+          },
+          "files": {
+            "items": {
+              "$ref": "#/components/schemas/ToolCardFile"
+            },
+            "type": "array"
+          },
+          "images": {
+            "items": {
+              "$ref": "#/components/schemas/ToolImageRef"
+            },
+            "type": "array"
+          },
+          "input_shortened": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "omitted": {
+            "type": "boolean"
+          },
+          "outcome": {
+            "type": "string"
+          },
+          "page": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/ToolCardPage"
+              },
+              {
+                "enum": [
+                  null
+                ],
+                "nullable": true
+              }
+            ]
+          },
+          "signal": {
+            "type": "string"
+          },
+          "still_running": {
+            "nullable": true,
+            "type": "boolean"
+          },
+          "terminal_id": {
+            "type": "string"
+          },
+          "updated_sequence": {
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "bytes",
+          "expandable",
+          "omitted",
+          "outcome"
+        ],
+        "type": "object"
+      },
+      "ToolCardFile": {
+        "properties": {
+          "additions": {
+            "type": "integer"
+          },
+          "deletions": {
+            "type": "integer"
+          },
+          "path": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "additions",
+          "deletions",
+          "path"
+        ],
+        "type": "object"
+      },
+      "ToolCardPage": {
+        "properties": {
+          "artifact_id": {
+            "type": "string"
+          },
+          "browser_profile": {
+            "type": "string"
+          },
+          "ephemeral": {
+            "type": "boolean"
+          },
+          "tab_id": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          },
+          "url": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "tab_id"
+        ],
+        "type": "object"
+      },
       "ToolContent": {
         "properties": {
           "data": {},
@@ -57707,6 +60062,41 @@
           "source",
           "tool_id",
           "visibility"
+        ],
+        "type": "object"
+      },
+      "ToolDetail": {
+        "properties": {
+          "entry_id": {
+            "type": "string"
+          },
+          "epoch": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "generation": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "part": {
+            "$ref": "#/components/schemas/UIMessagePart"
+          },
+          "part_updated_sequence": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "updated_sequence": {
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "entry_id",
+          "epoch",
+          "generation",
+          "part",
+          "part_updated_sequence",
+          "updated_sequence"
         ],
         "type": "object"
       },
@@ -57936,6 +60326,25 @@
         ],
         "type": "object"
       },
+      "ToolImageRef": {
+        "properties": {
+          "bytes": {
+            "type": "integer"
+          },
+          "digest": {
+            "type": "string"
+          },
+          "mime": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "bytes",
+          "digest",
+          "mime"
+        ],
+        "type": "object"
+      },
       "ToolInvokeMetadata": {
         "properties": {
           "computer_id": {
@@ -57955,10 +60364,26 @@
           "approval_token": {
             "type": "string"
           },
+          "computer_proof": {
+            "type": "string"
+          },
           "correlation_id": {
             "type": "string"
           },
           "input": {},
+          "remote_caller": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/RemoteCaller"
+              },
+              {
+                "enum": [
+                  null
+                ],
+                "nullable": true
+              }
+            ]
+          },
           "sensitive_input_fields": {
             "items": {
               "type": "string"
@@ -59268,6 +61693,19 @@
             "type": "string"
           },
           "data": {},
+          "details": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/ToolCardDetails"
+              },
+              {
+                "enum": [
+                  null
+                ],
+                "nullable": true
+              }
+            ]
+          },
           "errorText": {
             "type": "string"
           },
@@ -60689,6 +63127,60 @@
           "matched",
           "tab_id",
           "url"
+        ],
+        "type": "object"
+      },
+      "WebAuthnAssertion": {
+        "properties": {
+          "authenticator_data": {
+            "type": "string"
+          },
+          "client_data_json": {
+            "type": "string"
+          },
+          "credential_id": {
+            "type": "string"
+          },
+          "signature": {
+            "type": "string"
+          },
+          "statement": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "authenticator_data",
+          "client_data_json",
+          "credential_id",
+          "signature",
+          "statement"
+        ],
+        "type": "object"
+      },
+      "WebAuthnRegistration": {
+        "properties": {
+          "algorithm": {
+            "type": "integer"
+          },
+          "authenticator_data": {
+            "type": "string"
+          },
+          "client_data_json": {
+            "type": "string"
+          },
+          "credential_id": {
+            "type": "string"
+          },
+          "public_key": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "algorithm",
+          "authenticator_data",
+          "client_data_json",
+          "credential_id",
+          "public_key"
         ],
         "type": "object"
       },
@@ -83157,6 +85649,85 @@
         ]
       }
     },
+    "/api/client-performance": {
+      "post": {
+        "operationId": "recordClientPerformance",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ClientPerformanceRequest"
+              }
+            }
+          },
+          "description": "JSON request body",
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "No Content"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Invalid performance batch"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Sign in required"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "413": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Payload too large"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Rate limited"
+          }
+        },
+        "summary": "Record a local batch of Web timings or desktop process samples",
+        "tags": [
+          "diagnostics"
+        ],
+        "x-compozy-app-access": "denied",
+        "x-compozy-transports": [
+          "http"
+        ]
+      }
+    },
     "/api/cmd-palette/clients": {
       "get": {
         "operationId": "listCmdPaletteClients",
@@ -86344,6 +88915,2245 @@
         ]
       }
     },
+    "/api/credentials/approvers": {
+      "get": {
+        "operationId": "listCredentialApprovers",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CredentialApproversResponse"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Too Many Requests"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          }
+        },
+        "summary": "List approval devices",
+        "tags": [
+          "credentials"
+        ],
+        "x-compozy-app-access": "denied",
+        "x-compozy-transports": [
+          "http",
+          "uds"
+        ]
+      },
+      "post": {
+        "operationId": "addCredentialApprover",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AddCredentialApproverRequest"
+              }
+            }
+          },
+          "description": "JSON request body",
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CredentialApproverResponse"
+                }
+              }
+            },
+            "description": "Created"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Too Many Requests"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          }
+        },
+        "summary": "Register an approval device",
+        "tags": [
+          "credentials"
+        ],
+        "x-compozy-app-access": "denied",
+        "x-compozy-transports": [
+          "http",
+          "uds"
+        ]
+      }
+    },
+    "/api/credentials/approvers/challenges": {
+      "post": {
+        "operationId": "createCredentialChallenge",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CredentialChallengeRequest"
+              }
+            }
+          },
+          "description": "JSON request body",
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CredentialChallengeResponse"
+                }
+              }
+            },
+            "description": "Created"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Too Many Requests"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          }
+        },
+        "summary": "Start device registration",
+        "tags": [
+          "credentials"
+        ],
+        "x-compozy-app-access": "denied",
+        "x-compozy-transports": [
+          "http",
+          "uds"
+        ]
+      }
+    },
+    "/api/credentials/approvers/{id}": {
+      "delete": {
+        "operationId": "removeCredentialApprover",
+        "parameters": [
+          {
+            "description": "Credential record ID",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "No Content"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Too Many Requests"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          }
+        },
+        "summary": "Remove an approval device",
+        "tags": [
+          "credentials"
+        ],
+        "x-compozy-app-access": "denied",
+        "x-compozy-transports": [
+          "http",
+          "uds"
+        ]
+      }
+    },
+    "/api/credentials/approvers/{id}/confirm": {
+      "post": {
+        "operationId": "confirmCredentialApprover",
+        "parameters": [
+          {
+            "description": "Credential record ID",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ConfirmCredentialApproverRequest"
+              }
+            }
+          },
+          "description": "JSON request body",
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CredentialApproverResponse"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Too Many Requests"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          }
+        },
+        "summary": "Confirm an approval device",
+        "tags": [
+          "credentials"
+        ],
+        "x-compozy-app-access": "denied",
+        "x-compozy-transports": [
+          "http",
+          "uds"
+        ]
+      }
+    },
+    "/api/credentials/grants": {
+      "get": {
+        "operationId": "listCredentialGrants",
+        "parameters": [
+          {
+            "description": "Session ID",
+            "in": "query",
+            "name": "session",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Next page cursor",
+            "in": "query",
+            "name": "cursor",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Page size up to 200",
+            "in": "query",
+            "name": "limit",
+            "schema": {
+              "format": "int32",
+              "type": "integer"
+            }
+          },
+          {
+            "description": "Read one profile's rows by name",
+            "in": "query",
+            "name": "profile",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Read the owner-labeled all-profiles aggregate",
+            "in": "query",
+            "name": "all_profiles",
+            "schema": {
+              "type": "boolean"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CredentialGrantsResponse"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Too Many Requests"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          }
+        },
+        "summary": "List active access",
+        "tags": [
+          "credentials"
+        ],
+        "x-compozy-app-access": "denied",
+        "x-compozy-transports": [
+          "http",
+          "uds"
+        ]
+      }
+    },
+    "/api/credentials/grants/{id}": {
+      "delete": {
+        "operationId": "revokeCredentialGrant",
+        "parameters": [
+          {
+            "description": "Credential record ID",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "No Content"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Too Many Requests"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          }
+        },
+        "summary": "Revoke access",
+        "tags": [
+          "credentials"
+        ],
+        "x-compozy-app-access": "denied",
+        "x-compozy-transports": [
+          "http",
+          "uds"
+        ]
+      }
+    },
+    "/api/credentials/items": {
+      "get": {
+        "operationId": "listCredentialItems",
+        "parameters": [
+          {
+            "description": "Act as this profile by name",
+            "in": "query",
+            "name": "profile",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CredentialItemsResponse"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Too Many Requests"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          }
+        },
+        "summary": "List item names",
+        "tags": [
+          "credentials"
+        ],
+        "x-compozy-app-access": "denied",
+        "x-compozy-transports": [
+          "http",
+          "uds"
+        ]
+      }
+    },
+    "/api/credentials/items/fields": {
+      "get": {
+        "operationId": "listCredentialFields",
+        "parameters": [
+          {
+            "description": "Item reference",
+            "in": "query",
+            "name": "ref",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Act as this profile by name",
+            "in": "query",
+            "name": "profile",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CredentialFieldsResponse"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Too Many Requests"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          }
+        },
+        "summary": "List field names",
+        "tags": [
+          "credentials"
+        ],
+        "x-compozy-app-access": "denied",
+        "x-compozy-transports": [
+          "http",
+          "uds"
+        ]
+      }
+    },
+    "/api/credentials/requests": {
+      "get": {
+        "operationId": "listCredentialRequests",
+        "parameters": [
+          {
+            "description": "Request status",
+            "in": "query",
+            "name": "status",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Session ID",
+            "in": "query",
+            "name": "session",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Next page cursor",
+            "in": "query",
+            "name": "cursor",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Page size up to 200",
+            "in": "query",
+            "name": "limit",
+            "schema": {
+              "format": "int32",
+              "type": "integer"
+            }
+          },
+          {
+            "description": "Read one profile's rows by name",
+            "in": "query",
+            "name": "profile",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Read the owner-labeled all-profiles aggregate",
+            "in": "query",
+            "name": "all_profiles",
+            "schema": {
+              "type": "boolean"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CredentialRequestsResponse"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Too Many Requests"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          }
+        },
+        "summary": "List credential requests",
+        "tags": [
+          "credentials"
+        ],
+        "x-compozy-app-access": "denied",
+        "x-compozy-transports": [
+          "http",
+          "uds"
+        ]
+      }
+    },
+    "/api/credentials/requests/{id}": {
+      "get": {
+        "operationId": "getCredentialRequest",
+        "parameters": [
+          {
+            "description": "Credential record ID",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CredentialRequestResponse"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Too Many Requests"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          }
+        },
+        "summary": "Read a credential request",
+        "tags": [
+          "credentials"
+        ],
+        "x-compozy-app-access": "denied",
+        "x-compozy-transports": [
+          "http",
+          "uds"
+        ]
+      }
+    },
+    "/api/credentials/requests/{id}/approve": {
+      "post": {
+        "operationId": "approveCredentialRequest",
+        "parameters": [
+          {
+            "description": "Credential record ID",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ApproveCredentialRequest"
+              }
+            }
+          },
+          "description": "JSON request body",
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CredentialRequestResponse"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Too Many Requests"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          }
+        },
+        "summary": "Approve access with a signature",
+        "tags": [
+          "credentials"
+        ],
+        "x-compozy-app-access": "denied",
+        "x-compozy-transports": [
+          "http",
+          "uds"
+        ]
+      }
+    },
+    "/api/credentials/requests/{id}/cancel": {
+      "post": {
+        "operationId": "cancelCredentialRequest",
+        "parameters": [
+          {
+            "description": "Credential record ID",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CredentialRequestResponse"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Too Many Requests"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          }
+        },
+        "summary": "Cancel a credential request",
+        "tags": [
+          "credentials"
+        ],
+        "x-compozy-app-access": "denied",
+        "x-compozy-transports": [
+          "http",
+          "uds"
+        ]
+      }
+    },
+    "/api/credentials/requests/{id}/deny": {
+      "post": {
+        "operationId": "denyCredentialRequest",
+        "parameters": [
+          {
+            "description": "Credential record ID",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CredentialRequestResponse"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Too Many Requests"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          }
+        },
+        "summary": "Deny access",
+        "tags": [
+          "credentials"
+        ],
+        "x-compozy-app-access": "denied",
+        "x-compozy-transports": [
+          "http",
+          "uds"
+        ]
+      }
+    },
+    "/api/credentials/signing-context": {
+      "get": {
+        "operationId": "getCredentialSigningContext",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CredentialSigningContextResponse"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Too Many Requests"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          }
+        },
+        "summary": "Read the approval authority",
+        "tags": [
+          "credentials"
+        ],
+        "x-compozy-app-access": "denied",
+        "x-compozy-transports": [
+          "http",
+          "uds"
+        ]
+      }
+    },
+    "/api/credentials/source": {
+      "delete": {
+        "operationId": "deleteCredentialSource",
+        "parameters": [
+          {
+            "description": "Act as this profile by name",
+            "in": "query",
+            "name": "profile",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "No Content"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Too Many Requests"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          }
+        },
+        "summary": "Disconnect the credential source",
+        "tags": [
+          "credentials"
+        ],
+        "x-compozy-app-access": "denied",
+        "x-compozy-transports": [
+          "http",
+          "uds"
+        ]
+      },
+      "get": {
+        "operationId": "getCredentialSource",
+        "parameters": [
+          {
+            "description": "Act as this profile by name",
+            "in": "query",
+            "name": "profile",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CredentialSourceResponse"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Too Many Requests"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          }
+        },
+        "summary": "Read the credential connection",
+        "tags": [
+          "credentials"
+        ],
+        "x-compozy-app-access": "denied",
+        "x-compozy-transports": [
+          "http",
+          "uds"
+        ]
+      },
+      "put": {
+        "operationId": "putCredentialSource",
+        "parameters": [
+          {
+            "description": "Act as this profile by name",
+            "in": "query",
+            "name": "profile",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PutCredentialSourceRequest"
+              }
+            }
+          },
+          "description": "JSON request body",
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PutCredentialSourceResponse"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Too Many Requests"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          }
+        },
+        "summary": "Connect a credential source",
+        "tags": [
+          "credentials"
+        ],
+        "x-compozy-app-access": "denied",
+        "x-compozy-transports": [
+          "http",
+          "uds"
+        ]
+      }
+    },
+    "/api/credentials/source/check": {
+      "post": {
+        "operationId": "checkCredentialSource",
+        "parameters": [
+          {
+            "description": "Act as this profile by name",
+            "in": "query",
+            "name": "profile",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CheckCredentialSourceResponse"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Too Many Requests"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          }
+        },
+        "summary": "Check the credential connection",
+        "tags": [
+          "credentials"
+        ],
+        "x-compozy-app-access": "denied",
+        "x-compozy-transports": [
+          "http",
+          "uds"
+        ]
+      }
+    },
+    "/api/credentials/uses": {
+      "get": {
+        "operationId": "listCredentialUses",
+        "parameters": [
+          {
+            "description": "Start time in RFC 3339",
+            "in": "query",
+            "name": "since",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Session ID",
+            "in": "query",
+            "name": "session",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Next page cursor",
+            "in": "query",
+            "name": "cursor",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Page size up to 200",
+            "in": "query",
+            "name": "limit",
+            "schema": {
+              "format": "int32",
+              "type": "integer"
+            }
+          },
+          {
+            "description": "Read one profile's rows by name",
+            "in": "query",
+            "name": "profile",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Read the owner-labeled all-profiles aggregate",
+            "in": "query",
+            "name": "all_profiles",
+            "schema": {
+              "type": "boolean"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CredentialUsesResponse"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Too Many Requests"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          }
+        },
+        "summary": "Read the access history",
+        "tags": [
+          "credentials"
+        ],
+        "x-compozy-app-access": "denied",
+        "x-compozy-transports": [
+          "http",
+          "uds"
+        ]
+      }
+    },
     "/api/daemon/profile/{kind}": {
       "get": {
         "operationId": "captureDaemonProfile",
@@ -86358,15 +91168,17 @@
                 "heap",
                 "allocs",
                 "goroutine",
+                "goroutineleak",
                 "mutex",
                 "block",
-                "threadcreate"
+                "threadcreate",
+                "trace"
               ],
               "type": "string"
             }
           },
           {
-            "description": "Capture window for cpu, mutex and block only; snapshot profiles reject this parameter",
+            "description": "Capture window for cpu, mutex, block and trace only",
             "in": "query",
             "name": "seconds",
             "schema": {
@@ -86388,7 +91200,7 @@
                 }
               }
             },
-            "description": "Raw gzip-compressed pprof protobuf"
+            "description": "Go execution trace or gzip-compressed pprof protobuf"
           },
           "400": {
             "content": {
@@ -86408,7 +91220,7 @@
                 }
               }
             },
-            "description": "profile_busy: CPU or contention capture already active"
+            "description": "profile_busy: CPU, trace or contention capture already active"
           },
           "500": {
             "content": {
@@ -89261,6 +94073,9 @@
                 "permission.request",
                 "permission.resolved",
                 "permission.denied",
+                "credential.requested",
+                "credential.decided",
+                "credential.used",
                 "context.pre_compact",
                 "context.post_compact",
                 "loop.started",
@@ -89422,6 +94237,7 @@
                 "message",
                 "tool",
                 "permission",
+                "credential",
                 "context",
                 "terminal"
               ],
@@ -96537,6 +101353,111 @@
         ]
       }
     },
+    "/api/remote/agent-reach": {
+      "get": {
+        "operationId": "getAgentReach",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AgentReachResponse"
+                }
+              }
+            },
+            "description": "Agent reach capability"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "402": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Payment Required"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Too Many Requests"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          }
+        },
+        "summary": "Read the agent protocol and the current nonce",
+        "tags": [
+          "remote"
+        ],
+        "x-compozy-app-access": "denied",
+        "x-compozy-transports": [
+          "http"
+        ]
+      }
+    },
     "/api/remote/devices": {
       "get": {
         "operationId": "listRemoteDevices",
@@ -97216,6 +102137,347 @@
         "x-compozy-transports": [
           "http",
           "uds"
+        ]
+      }
+    },
+    "/api/remote/replies/ack": {
+      "post": {
+        "operationId": "ackRemoteReply",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RemoteReplyAckRequest"
+              }
+            }
+          },
+          "description": "JSON request body",
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Acknowledgement accepted"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "402": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Payment Required"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Too Many Requests"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          }
+        },
+        "summary": "Acknowledge all revisions through the specified revision",
+        "tags": [
+          "remote"
+        ],
+        "x-compozy-app-access": "denied",
+        "x-compozy-transports": [
+          "http"
+        ]
+      }
+    },
+    "/api/remote/replies/find": {
+      "post": {
+        "operationId": "findRemoteReply",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RemoteReplyFindRequest"
+              }
+            }
+          },
+          "description": "JSON request body",
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RemoteReplyFindResponse"
+                }
+              }
+            },
+            "description": "Reply watch identity"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "402": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Payment Required"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Too Many Requests"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          }
+        },
+        "summary": "Find a reply watch by request ID",
+        "tags": [
+          "remote"
+        ],
+        "x-compozy-app-access": "denied",
+        "x-compozy-transports": [
+          "http"
+        ]
+      }
+    },
+    "/api/remote/replies/poll": {
+      "post": {
+        "operationId": "pollRemoteReplies",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RemoteReplyPollRequest"
+              }
+            }
+          },
+          "description": "JSON request body",
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RemoteReplyPollResponse"
+                }
+              }
+            },
+            "description": "Revisions after each cursor"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "402": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Payment Required"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Too Many Requests"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          }
+        },
+        "summary": "Wait up to 25 seconds for reply revisions",
+        "tags": [
+          "remote"
+        ],
+        "x-compozy-app-access": "denied",
+        "x-compozy-transports": [
+          "http"
         ]
       }
     },
@@ -103196,6 +108458,9 @@
                     },
                     {
                       "$ref": "#/components/schemas/MCPAuthGrantRejectedEventPayload"
+                    },
+                    {
+                      "$ref": "#/components/schemas/SessionMessagePayload"
                     }
                   ]
                 }
@@ -104229,6 +109494,397 @@
           "sessions"
         ],
         "x-compozy-app-access": "denied",
+        "x-compozy-transports": [
+          "http",
+          "uds"
+        ]
+      }
+    },
+    "/api/sessions/mark-seen": {
+      "post": {
+        "operationId": "markSessionsSeen",
+        "parameters": [
+          {
+            "description": "Act as this profile by name",
+            "in": "query",
+            "name": "profile",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SessionMarkSeenBatchRequest"
+              }
+            }
+          },
+          "description": "JSON request body",
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SessionMarkSeenBatchResponse"
+                }
+              }
+            },
+            "description": "Marked includes acknowledged sessions. Failures include attention_changed. Dry runs predict counts without writes."
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "invalid_request or profile_selection_conflict"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Agent identity is denied"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Workspace or session not found"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Internal server error"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Service unavailable - dependent service missing"
+          }
+        },
+        "summary": "Mark sessions as seen in one profile. Choose up to 500 session IDs, one family, one workspace or all workspaces.",
+        "tags": [
+          "sessions"
+        ],
+        "x-compozy-app-access": "denied",
+        "x-compozy-transports": [
+          "http",
+          "uds"
+        ]
+      }
+    },
+    "/api/sessions/messages": {
+      "get": {
+        "operationId": "listSessionMessages",
+        "parameters": [
+          {
+            "description": "Workspace ID or path",
+            "in": "query",
+            "name": "workspace_id",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Include all readable workspaces",
+            "in": "query",
+            "name": "all_workspaces",
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
+            "description": "Start time within the last seven days. The default is one hour ago.",
+            "in": "query",
+            "name": "since",
+            "schema": {
+              "format": "date-time",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Page size from 1 to 500. The default is 100.",
+            "in": "query",
+            "name": "limit",
+            "schema": {
+              "format": "int32",
+              "type": "integer"
+            }
+          },
+          {
+            "description": "Continuation cursor from the previous page",
+            "in": "query",
+            "name": "cursor",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Read one profile's rows by name",
+            "in": "query",
+            "name": "profile",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Read the owner-labeled all-profiles aggregate",
+            "in": "query",
+            "name": "all_profiles",
+            "schema": {
+              "type": "boolean"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SessionMessagesResponse"
+                }
+              }
+            },
+            "description": "Message deliveries"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Invalid range or cursor"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Catalog access denied (session_label_forbidden for label queries)"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Internal server error"
+          }
+        },
+        "summary": "List message deliveries without message text",
+        "tags": [
+          "sessions"
+        ],
+        "x-compozy-app-access": "denied",
+        "x-compozy-transports": [
+          "http",
+          "uds"
+        ]
+      }
+    },
+    "/api/sessions/rows": {
+      "get": {
+        "operationId": "listSessionRows",
+        "parameters": [
+          {
+            "description": "Workspace ID or path",
+            "in": "query",
+            "name": "workspace_id",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Read sessions across workspaces",
+            "in": "query",
+            "name": "all_workspaces",
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
+            "description": "Select projects or @user with all_workspaces=true",
+            "explode": true,
+            "in": "query",
+            "name": "workspace_ids",
+            "schema": {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            "style": "form"
+          },
+          {
+            "description": "Project match mode for workspace_ids",
+            "in": "query",
+            "name": "workspace_match",
+            "schema": {
+              "default": "is",
+              "enum": [
+                "is",
+                "is_not"
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "description": "Repeat this parameter for each session. The first occurrence determines the order.",
+            "explode": true,
+            "in": "query",
+            "name": "session_id",
+            "required": true,
+            "schema": {
+              "items": {
+                "type": "string"
+              },
+              "maxItems": 100,
+              "minItems": 1,
+              "type": "array"
+            },
+            "style": "form"
+          },
+          {
+            "description": "Include session health",
+            "in": "query",
+            "name": "include_health",
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
+            "description": "Include the slash commands, the provider capabilities and the permission policy of each session. The default is true. With false, these fields are empty and a page is small; the read of one session always has them.",
+            "in": "query",
+            "name": "include_capabilities",
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
+            "description": "Read one profile's rows by name",
+            "in": "query",
+            "name": "profile",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Read the owner-labeled all-profiles aggregate",
+            "in": "query",
+            "name": "all_profiles",
+            "schema": {
+              "type": "boolean"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SessionRowsResponse"
+                }
+              }
+            },
+            "description": "Rows omit list-specific labels. Missing IDs include unknown and inaccessible sessions."
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Invalid scope or session IDs (session_ids_required or session_ids_limit)"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Catalog access denied (session_label_forbidden for label queries)"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Workspace not found"
+          },
+          "410": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Workspace root is missing"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Internal server error"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Session rows are unavailable"
+          }
+        },
+        "summary": "Read session rows by ID",
+        "tags": [
+          "sessions"
+        ],
+        "x-compozy-app-access": "allowed",
         "x-compozy-transports": [
           "http",
           "uds"
@@ -106655,6 +112311,19 @@
             }
           },
           {
+            "description": "Use reference to omit large settled tool results. Raw frames require inline.",
+            "in": "query",
+            "name": "tool_details",
+            "schema": {
+              "default": "inline",
+              "enum": [
+                "inline",
+                "reference"
+              ],
+              "type": "string"
+            }
+          },
+          {
             "description": "Read one profile's rows by name",
             "in": "query",
             "name": "profile",
@@ -106955,6 +112624,19 @@
             }
           },
           {
+            "description": "Use reference to omit large settled tool results. Raw frames require inline.",
+            "in": "query",
+            "name": "tool_details",
+            "schema": {
+              "default": "inline",
+              "enum": [
+                "inline",
+                "reference"
+              ],
+              "type": "string"
+            }
+          },
+          {
             "description": "Read one profile's rows by name",
             "in": "query",
             "name": "profile",
@@ -107200,6 +112882,17 @@
               "enum": [
                 "inline",
                 "reference"
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "description": "Inherited tools retain all content",
+            "in": "query",
+            "name": "tool_details",
+            "schema": {
+              "enum": [
+                "inline"
               ],
               "type": "string"
             }
@@ -107491,6 +113184,130 @@
           }
         },
         "summary": "Search retained transcript messages by literal text or by words for a Global session",
+        "tags": [
+          "sessions"
+        ],
+        "x-compozy-app-access": "allowed",
+        "x-compozy-transports": [
+          "http",
+          "uds"
+        ]
+      }
+    },
+    "/api/sessions/{session_id}/transcript/tools/{tool_call_id}": {
+      "get": {
+        "operationId": "readGlobalSessionTranscriptTool",
+        "parameters": [
+          {
+            "description": "Session id",
+            "in": "path",
+            "name": "session_id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Tool call ID from the transcript part",
+            "in": "path",
+            "name": "tool_call_id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Message ID of the transcript entry",
+            "in": "query",
+            "name": "entry_id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "inline keeps the image bytes in each tool output; reference replaces them with a tool_images list of {mime, bytes, digest} in the output, and is not available for raw frames",
+            "in": "query",
+            "name": "tool_images",
+            "schema": {
+              "default": "inline",
+              "enum": [
+                "inline",
+                "reference"
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "description": "Read one profile's rows by name",
+            "in": "query",
+            "name": "profile",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Read the owner-labeled all-profiles aggregate",
+            "in": "query",
+            "name": "all_profiles",
+            "schema": {
+              "type": "boolean"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ToolDetail"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Missing entry ID or invalid image mode"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Session, entry or tool call not found"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Internal server error"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Transcript projection is incompatible"
+          }
+        },
+        "summary": "Read one complete tool call and its transcript revision for a Global session",
         "tags": [
           "sessions"
         ],
@@ -110748,6 +116565,331 @@
           }
         },
         "summary": "Update profile-layerable persona defaults",
+        "tags": [
+          "settings"
+        ],
+        "x-compozy-app-access": "denied",
+        "x-compozy-transports": [
+          "http",
+          "uds"
+        ]
+      }
+    },
+    "/api/settings/project-declarations": {
+      "get": {
+        "operationId": "listProjectDeclarations",
+        "parameters": [
+          {
+            "description": "Workspace ID",
+            "in": "query",
+            "name": "workspace_id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Profile name",
+            "in": "query",
+            "name": "profile",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProjectDeclarationsResponse"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Invalid declaration request"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Project or declaration not found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "The declaration changed"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Internal server error"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Settings are unavailable"
+          }
+        },
+        "summary": "List project declarations and their approval states",
+        "tags": [
+          "settings"
+        ],
+        "x-compozy-app-access": "denied",
+        "x-compozy-transports": [
+          "http",
+          "uds"
+        ]
+      }
+    },
+    "/api/settings/project-declarations/{id}/approval": {
+      "delete": {
+        "operationId": "revokeProjectDeclaration",
+        "parameters": [
+          {
+            "description": "Project declaration ID",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Workspace ID",
+            "in": "query",
+            "name": "workspace_id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Profile name",
+            "in": "query",
+            "name": "profile",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProjectDeclarationResponse"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Invalid declaration request"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Project or declaration not found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "The declaration changed, or CompozyOS could not remove the hook. The hook can still run"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Internal server error"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Settings are unavailable"
+          }
+        },
+        "summary": "Revoke approval for a project declaration",
+        "tags": [
+          "settings"
+        ],
+        "x-compozy-app-access": "denied",
+        "x-compozy-transports": [
+          "http",
+          "uds"
+        ]
+      },
+      "put": {
+        "operationId": "approveProjectDeclaration",
+        "parameters": [
+          {
+            "description": "Project declaration ID",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ProjectDeclarationApprovalRequest"
+              }
+            }
+          },
+          "description": "JSON request body",
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProjectDeclarationResponse"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Invalid declaration request"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Project or declaration not found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "The declaration changed, or CompozyOS saved the approval but could not confirm that the hook is active"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Internal server error"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Settings are unavailable"
+          }
+        },
+        "summary": "Approve the reviewed version of a project declaration",
         "tags": [
           "settings"
         ],
@@ -120175,6 +126317,14 @@
             }
           },
           {
+            "description": "Close only an unprotected personal page when its last window closes. Requires life.",
+            "in": "query",
+            "name": "window_close",
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
             "description": "Act as this profile by name",
             "in": "query",
             "name": "profile",
@@ -123880,6 +130030,15 @@
             }
           },
           {
+            "description": "Tab lifetime before the close",
+            "in": "query",
+            "name": "life",
+            "schema": {
+              "format": "int32",
+              "type": "integer"
+            }
+          },
+          {
             "description": "Act as this profile by name",
             "in": "query",
             "name": "profile",
@@ -126122,6 +132281,9 @@
                 "permission.request",
                 "permission.resolved",
                 "permission.denied",
+                "credential.requested",
+                "credential.decided",
+                "credential.used",
                 "context.pre_compact",
                 "context.post_compact",
                 "loop.started",
@@ -133221,6 +139383,288 @@
         ]
       }
     },
+    "/api/workspaces/{workspace_id}/sessions/rows": {
+      "get": {
+        "operationId": "listWorkspaceSessionRows",
+        "parameters": [
+          {
+            "description": "Workspace ID",
+            "in": "path",
+            "name": "workspace_id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Repeat this parameter for each session. The first occurrence determines the order.",
+            "explode": true,
+            "in": "query",
+            "name": "session_id",
+            "required": true,
+            "schema": {
+              "items": {
+                "type": "string"
+              },
+              "maxItems": 100,
+              "minItems": 1,
+              "type": "array"
+            },
+            "style": "form"
+          },
+          {
+            "description": "Include session health",
+            "in": "query",
+            "name": "include_health",
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
+            "description": "Include the slash commands, the provider capabilities and the permission policy of each session. The default is true. With false, these fields are empty and a page is small; the read of one session always has them.",
+            "in": "query",
+            "name": "include_capabilities",
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
+            "description": "Read one profile's rows by name",
+            "in": "query",
+            "name": "profile",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Read the owner-labeled all-profiles aggregate",
+            "in": "query",
+            "name": "all_profiles",
+            "schema": {
+              "type": "boolean"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SessionRowsResponse"
+                }
+              }
+            },
+            "description": "Rows omit list-specific labels. Missing IDs include unknown and inaccessible sessions."
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Invalid scope or session IDs (session_ids_required or session_ids_limit)"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Catalog access denied (session_label_forbidden for label queries)"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Workspace not found"
+          },
+          "410": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Workspace root is missing"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Internal server error"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Session rows are unavailable"
+          }
+        },
+        "summary": "Read session rows by ID",
+        "tags": [
+          "sessions"
+        ],
+        "x-compozy-app-access": "allowed",
+        "x-compozy-transports": [
+          "http",
+          "uds"
+        ]
+      }
+    },
+    "/api/workspaces/{workspace_id}/sessions/{id}/credential-requests": {
+      "post": {
+        "operationId": "createCredentialRequest",
+        "parameters": [
+          {
+            "description": "Workspace ID",
+            "in": "path",
+            "name": "workspace_id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Session ID",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateCredentialRequest"
+              }
+            }
+          },
+          "description": "JSON request body",
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CreateCredentialResponse"
+                }
+              }
+            },
+            "description": "Existing request or grant"
+          },
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CreateCredentialResponse"
+                }
+              }
+            },
+            "description": "Created"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Too Many Requests"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          }
+        },
+        "summary": "Request access for a session",
+        "tags": [
+          "credentials"
+        ],
+        "x-compozy-app-access": "denied",
+        "x-compozy-transports": [
+          "http",
+          "uds"
+        ]
+      }
+    },
     "/api/workspaces/{workspace_id}/sessions/{session_id}": {
       "delete": {
         "operationId": "deleteSession",
@@ -138949,6 +145393,16 @@
             }
           }
         ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SessionMarkSeenRequest"
+              }
+            }
+          },
+          "description": "JSON request body"
+        },
         "responses": {
           "200": {
             "content": {
@@ -138988,7 +145442,7 @@
                 }
               }
             },
-            "description": "The session still waits on an answer, a sign-in, or a stop, or a newer occurrence replaced the one checked"
+            "description": "attention_requires_action or attention_changed"
           },
           "500": {
             "content": {
@@ -139011,7 +145465,7 @@
             "description": "Service unavailable - dependent service missing"
           }
         },
-        "summary": "Mark a session's Needs you as seen until its next occurrence; a session waiting on an answer, a sign-in, or a stop is refused",
+        "summary": "Mark the current occurrence as seen. Set acknowledge_blockers to silence pending requests without answering them.",
         "tags": [
           "sessions"
         ],
@@ -143642,6 +150096,19 @@
             }
           },
           {
+            "description": "Use reference to omit large settled tool results. Raw frames require inline.",
+            "in": "query",
+            "name": "tool_details",
+            "schema": {
+              "default": "inline",
+              "enum": [
+                "inline",
+                "reference"
+              ],
+              "type": "string"
+            }
+          },
+          {
             "description": "Read one profile's rows by name",
             "in": "query",
             "name": "profile",
@@ -144552,6 +151019,19 @@
             }
           },
           {
+            "description": "Use reference to omit large settled tool results. Raw frames require inline.",
+            "in": "query",
+            "name": "tool_details",
+            "schema": {
+              "default": "inline",
+              "enum": [
+                "inline",
+                "reference"
+              ],
+              "type": "string"
+            }
+          },
+          {
             "description": "Read one profile's rows by name",
             "in": "query",
             "name": "profile",
@@ -144815,6 +151295,17 @@
               "enum": [
                 "inline",
                 "reference"
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "description": "Inherited tools retain all content",
+            "in": "query",
+            "name": "tool_details",
+            "schema": {
+              "enum": [
+                "inline"
               ],
               "type": "string"
             }
@@ -145124,6 +151615,139 @@
           }
         },
         "summary": "Search retained transcript messages by literal text or by words",
+        "tags": [
+          "sessions"
+        ],
+        "x-compozy-app-access": "allowed",
+        "x-compozy-transports": [
+          "http",
+          "uds"
+        ]
+      }
+    },
+    "/api/workspaces/{workspace_id}/sessions/{session_id}/transcript/tools/{tool_call_id}": {
+      "get": {
+        "operationId": "readSessionTranscriptTool",
+        "parameters": [
+          {
+            "description": "Workspace id",
+            "in": "path",
+            "name": "workspace_id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Session id",
+            "in": "path",
+            "name": "session_id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Tool call ID from the transcript part",
+            "in": "path",
+            "name": "tool_call_id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Message ID of the transcript entry",
+            "in": "query",
+            "name": "entry_id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "inline keeps the image bytes in each tool output; reference replaces them with a tool_images list of {mime, bytes, digest} in the output, and is not available for raw frames",
+            "in": "query",
+            "name": "tool_images",
+            "schema": {
+              "default": "inline",
+              "enum": [
+                "inline",
+                "reference"
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "description": "Read one profile's rows by name",
+            "in": "query",
+            "name": "profile",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Read the owner-labeled all-profiles aggregate",
+            "in": "query",
+            "name": "all_profiles",
+            "schema": {
+              "type": "boolean"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ToolDetail"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Missing entry ID or invalid image mode"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Session, entry or tool call not found"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Internal server error"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Transcript projection is incompatible"
+          }
+        },
+        "summary": "Read one complete tool call and its transcript revision",
         "tags": [
           "sessions"
         ],
@@ -147313,7 +153937,9 @@
             "schema": {
               "enum": [
                 "human",
-                "agent"
+                "agent",
+                "remote_agent",
+                "system"
               ],
               "type": "string"
             }

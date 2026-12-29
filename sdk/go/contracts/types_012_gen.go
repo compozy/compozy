@@ -7,6 +7,33 @@ import (
 	"time"
 )
 
+// HeartbeatRollbackRequest restores a prior HEARTBEAT.md revision or snapshot body.
+type HeartbeatRollbackRequest struct {
+	WorkspaceID    string `json:"workspace_id,omitempty"`
+	AgentName      string `json:"agent_name"`
+	RevisionID     string `json:"revision_id,omitempty"`
+	TargetDigest   string `json:"target_digest,omitempty"`
+	ExpectedDigest string `json:"expected_digest"`
+	IdempotencyKey string `json:"idempotency_key,omitempty"`
+}
+
+type HeartbeatSourceItem struct {
+	CaseKey    string          `json:"case_key,omitempty"`
+	Status     string          `json:"status,omitempty"`
+	Key        string          `json:"key"`
+	Title      string          `json:"title"`
+	Summary    string          `json:"summary,omitempty"`
+	URL        string          `json:"url,omitempty"`
+	Attributes json.RawMessage `json:"attributes,omitempty"`
+}
+
+type HeartbeatSourceKind struct {
+	Kind         string          `json:"kind"`
+	Title        string          `json:"title"`
+	Description  string          `json:"description,omitempty"`
+	ParamsSchema json.RawMessage `json:"params_schema,omitempty"`
+}
+
 type HeartbeatSourceLimits struct {
 	MaxItems        int `json:"max_items"`
 	MaxSummaryBytes int `json:"max_summary_bytes"`
@@ -197,15 +224,3 @@ type HookMatcher struct {
 
 // HookMode controls whether a hook runs inline or in the background.
 type HookMode string
-
-// HookRunOutcome classifies the result of one hook execution.
-type HookRunOutcome string
-
-/*
-HookSkillSource captures the existing skill-registry precedence without
-importing internal/skills into the hooks base package.
-*/
-type HookSkillSource uint8
-
-// HookSource identifies where a hook was declared.
-type HookSource uint8

@@ -2,6 +2,7 @@ package core
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"strconv"
 	"time"
@@ -10,6 +11,8 @@ import (
 	"github.com/compozy/compozy/internal/session"
 	"github.com/compozy/compozy/internal/transcript"
 )
+
+var errTranscriptEpochChanged = errors.New("transcript epoch changed during replay")
 
 func (h *BaseHandlers) writeTranscriptChangePages(
 	ctx context.Context,
@@ -22,8 +25,8 @@ func (h *BaseHandlers) writeTranscriptChangePages(
 	patches *transcriptRevisions,
 ) (int64, int64, error) {
 	cursor := afterSequence
-	var generation int64
-	generationSet := false
+	var epoch, generation int64
+	fenceSet := false
 	page := first
 	for {
 		if page == nil {
@@ -33,7 +36,10 @@ func (h *BaseHandlers) writeTranscriptChangePages(
 			}
 			page = &next
 		}
-		if generationSet && page.Generation != generation {
+		if fenceSet && page.Epoch != epoch {
+			return cursor, generation, errTranscriptEpochChanged
+		}
+		if fenceSet && page.Generation != generation {
 			return cursor, generation, fmt.Errorf(
 				"%w: generation changed from %d to %d while draining changes",
 				transcript.ErrProjectionIncompatible,
@@ -41,8 +47,8 @@ func (h *BaseHandlers) writeTranscriptChangePages(
 				page.Generation,
 			)
 		}
-		generation = page.Generation
-		generationSet = true
+		epoch, generation = page.Epoch, page.Generation
+		fenceSet = true
 
 		nextCursor := page.NextAfter
 		if !page.HasMore && page.MaxSequence > nextCursor {
@@ -81,7 +87,7 @@ type transcriptRevisions struct {
 	base *transcript.PatchBase
 }
 
-func (patches *transcriptRevisions) remember(entries []transcript.Entry, generation int64, reset bool) {
+func (patches *transcriptRevisions) remember(entries []transcript.Entry, epoch, generation int64, reset bool) {
 	if patches == nil {
 		return
 	}
@@ -98,7 +104,11 @@ func (patches *transcriptRevisions) remember(entries []transcript.Entry, generat
 			count = entry.PartsPatch.PartCount
 		}
 		patches.base = &transcript.PatchBase{
-			StartSequence: entry.StartSequence, Sequence: entry.Sequence, PartCount: count, Generation: generation,
+			Epoch:         epoch,
+			StartSequence: entry.StartSequence,
+			Sequence:      entry.Sequence,
+			PartCount:     count,
+			Generation:    generation,
 		}
 	}
 }
@@ -117,6 +127,7 @@ func (h *BaseHandlers) queryTranscriptChangesPage(
 		base = patches.base
 	}
 	page, err := h.Sessions.TranscriptChanges(ctx, sessionID, transcript.ChangeQuery{
+		Details:       streamToolDetails(ctx),
 		PatchBase:     base,
 		AfterSequence: afterSequence,
 		Limit:         limit,
@@ -148,7 +159,7 @@ func (h *BaseHandlers) writeTranscriptDeltaPage(
 	patches *transcriptRevisions,
 ) error {
 	workspaceID, workspacePath := h.streamWorkspaceFields(info)
-	entries := transcriptEntriesFor(ctx, page.Entries)
+	entries := transcriptEntriesFor(ctx, sessionID, page.Entries)
 	err := WriteSSE(writer, SSEMessage{
 		ID:   strconv.FormatInt(cursor, 10),
 		Name: contract.SessionStreamEventTranscriptDelta,
@@ -156,7 +167,7 @@ func (h *BaseHandlers) writeTranscriptDeltaPage(
 			SessionID:     sessionID,
 			WorkspaceID:   workspaceID,
 			WorkspacePath: workspacePath,
-			Epoch:         transcriptEpoch(info),
+			Epoch:         page.Epoch,
 			Generation:    page.Generation,
 			Entries:       entries,
 			Cursor:        cursor,
@@ -165,7 +176,7 @@ func (h *BaseHandlers) writeTranscriptDeltaPage(
 		},
 	})
 	if err == nil {
-		patches.remember(entries, page.Generation, false)
+		patches.remember(entries, page.Epoch, page.Generation, false)
 	}
 	return err
 }

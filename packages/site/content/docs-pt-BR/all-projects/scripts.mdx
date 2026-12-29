@@ -9,7 +9,7 @@ Reserve cerca de dez minutos.
 
 ## Antes de começar
 
-- Use o daemon v0.4.0 ou posterior e execute os comandos como operador, fora de uma sessão de agente. Sessões de agente podem ler essas listas no modo `approve-all` ou no modo `approve-reads` com uma resposta válida para a sessão. A leitura também é possível quando o agente tem [acesso irrestrito](/docs/user-scope/unrestricted-agents). Nos demais casos, a operação retorna `agent_scope_denied`.
+- Use o daemon v0.4.0 ou posterior e execute os comandos como operador, fora de uma sessão de agente. Sessões de agente podem ler essas listas no modo `approve-all` ou com `approve-reads`, `approve-edits` ou `auto` e aprovação para esse agregado. A leitura também é possível quando o agente tem [acesso irrestrito](/docs/user-scope/unrestricted-agents). Nos demais casos, a operação retorna `agent_scope_denied`.
 - Registre dois projetos. Os exemplos usam `checkout-api` e `marketing-site`.
 
 ## Etapa 1 — Use a mesma flag em todas as listas

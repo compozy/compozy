@@ -59,8 +59,8 @@ func (n *daemonNativeTools) sessionMoveToProfile(
 	if !ok {
 		return toolspkg.ToolResult{}, errors.New("daemon: session profile move is unavailable")
 	}
-	if !scope.Operator {
-		ctx = session.WithActingSession(ctx, scope.SessionID)
+	if !scope.HumanOperator() {
+		ctx = session.WithToolActor(ctx, scope)
 	}
 	result, err := mover.MoveToProfile(ctx, session.MoveToProfileOpts{
 		WorkspaceID: workspaceID, ProfileID: source.ProfileID,
@@ -95,7 +95,11 @@ func (n *daemonNativeTools) authorizeNativeProfileMove(
 	}
 	for _, descriptor := range builtintools.NativeDescriptors() {
 		if descriptor.ID == req.ToolID {
-			selection := nativeProfileSelectionInput{requested: targetProfile, present: true}
+			selection, err := decodeNativeProfileSelection(descriptor, req)
+			if err != nil {
+				return err
+			}
+			selection.requested, selection.present = targetProfile, true
 			return n.authorizeNativeProfileSwitch(ctx, scope, req, descriptor, selection, targetID)
 		}
 	}

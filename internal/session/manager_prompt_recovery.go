@@ -345,7 +345,7 @@ func (m *Manager) recoverPromptRuntimeWithLoad(
 		m.now(),
 	)
 	if err != nil {
-		return nil, "", errors.Join(err, m.stopReplacedRuntime(session, candidate, false))
+		return nil, "", errors.Join(err, m.discardStartedAgent(session, candidate))
 	}
 	attempt := 0
 	if snapshot.acceptedRoute != nil {
@@ -357,7 +357,7 @@ func (m *Manager) recoverPromptRuntimeWithLoad(
 	session.setPendingResumeReplay(plan.spec.resumeReplayBlock)
 	if err := m.persistSessionLifecycleState(ctx, session, false); err != nil {
 		session.restoreRecoveryBinding(candidate, &snapshot, err.Error(), m.now())
-		stopErr := m.stopReplacedRuntime(session, candidate, false)
+		stopErr := m.discardStartedAgent(session, candidate)
 		return nil, "", errors.Join(err, stopErr)
 	}
 
@@ -382,7 +382,7 @@ func (m *Manager) startPromptRecoveryCandidate(
 	if err != nil {
 		return nil, err
 	}
-	candidate, err := m.startAgentProcess(ctx, &plan.spec, startOpts)
+	candidate, err := m.startBoundAgentProcess(ctx, session, &plan.spec, startOpts)
 	if err == nil {
 		return candidate, nil
 	}
@@ -391,11 +391,7 @@ func (m *Manager) startPromptRecoveryCandidate(
 	}
 
 	plan.spec.acpSessionID = ""
-	startOpts, prepareErr := m.prepareSessionLaunch(ctx, &plan.spec, session, runtime, nil)
-	if prepareErr != nil {
-		return nil, errors.Join(err, prepareErr)
-	}
-	candidate, fallbackErr := m.startAgentProcess(ctx, &plan.spec, startOpts)
+	candidate, fallbackErr := m.launchPromptRuntimeReplay(ctx, session, plan, runtime)
 	if fallbackErr != nil {
 		return nil, errors.Join(err, fallbackErr)
 	}

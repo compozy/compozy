@@ -103,6 +103,31 @@ func TestGroupContinuity(t *testing.T) {
 func TestAgentStartupProtection(t *testing.T) {
 	t.Parallel()
 	start := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
+	t.Run("Should verify each parent age before reusing its ancestry without modifying the scan", func(t *testing.T) {
+		t.Parallel()
+		pid := os.Getpid() + 100
+		live := Owner{SessionID: "agent", LeaderPID: pid, LeaderStartedAt: start, Live: true}
+		input := []procutil.ScannedProcess{
+			{PID: pid, PPID: 1, PGID: pid, StartedAt: start},
+			{PID: pid + 1, PPID: pid, PGID: pid + 1, StartedAt: start.Add(time.Second)},
+			{PID: pid + 2, PPID: pid + 1, PGID: pid + 2, StartedAt: start.Add(2 * time.Second)},
+			{PID: pid + 3, PPID: pid + 1, PGID: pid + 3, StartedAt: start},
+		}
+		service := &Service{source: attributionSource{}}
+		raw := procutil.ProcessSnapshot{Supported: true, ScannedAt: start.Add(time.Minute), Processes: input}
+		_, rows, err := service.reconcile(t.Context(), raw, []Owner{live}, nil, true)
+		if err != nil || len(rows) != 2 {
+			t.Fatalf("rows = %+v, error = %v", rows, err)
+		}
+		for i, row := range rows {
+			if row.PID != pid+i+1 || row.Kind != kindTool || row.Owner.SessionID != live.SessionID {
+				t.Fatalf("unexpected ownership: %+v", row)
+			}
+			if input[i+1].SessionID != "" {
+				t.Fatal("projected ownership changed the source snapshot")
+			}
+		}
+	})
 	process := procutil.ScannedProcess{PID: 501, PPID: 1, PGID: 501, StartedAt: start, SessionID: "sess-starting"}
 	owner := Owner{SessionID: process.SessionID, ProfileID: "profile-test", Live: true, Starting: true}
 	for _, retained := range []bool{false, true} {
@@ -172,7 +197,7 @@ func TestAgentStartupProtection(t *testing.T) {
 
 type attributionSource struct{}
 
-func (attributionSource) ProcessActivity() (bool, bool) { return false, false }
+func (attributionSource) ProcessActivity() (bool, Activity) { return false, ActivityIdle }
 
 func (attributionSource) Owners(context.Context) ([]Owner, error) { return nil, nil }
 func (attributionSource) Owner(context.Context, string) (Owner, bool, error) {
@@ -195,6 +220,23 @@ func TestProcessCatalogChanges(t *testing.T) {
 		Owner: Owner{SessionID: "sess-test"}, Kind: "background", Attribution: "env",
 		Command: "node server.js", CWD: "/project", Ports: []int{3000},
 	}
+	t.Run("Should retain details only for identical processes and report removed owners", func(t *testing.T) {
+		t.Parallel()
+		removed := Process{PID: 502, Owner: Owner{SessionID: "removed"}}
+		reused := Process{PID: 503, Owner: Owner{SessionID: "replacement"}, Ports: []int{8000}}
+		previous := indexProcesses([]Process{original, removed, reused})
+		next := []Process{original, reused}
+		next[0].CWD, next[0].Command, next[0].Ports = "", "", nil
+		next[1].StartedAt, next[1].Ports = original.StartedAt, nil
+		service := &Service{}
+		service.enrich(t.Context(), next, false, previous)
+		if !sameProcessView(&original, &next[0]) || len(next[1].Ports) != 0 {
+			t.Fatalf("unexpected process details: %+v", next)
+		}
+		if got := changedProcessSessions(previous, next); !slices.Equal(got, []string{"removed", "replacement"}) {
+			t.Fatalf("changed sessions = %v", got)
+		}
+	})
 	cases := []struct {
 		name   string
 		change func(*Process)
@@ -236,7 +278,7 @@ func TestProcessCatalogChanges(t *testing.T) {
 			t.Parallel()
 			next := original
 			tc.change(&next)
-			got := changedProcessSessions([]Process{original}, []Process{next})
+			got := changedProcessSessions(indexProcesses([]Process{original}), []Process{next})
 			if !slices.Equal(got, tc.want) {
 				t.Fatalf("changed sessions = %v, want %v", got, tc.want)
 			}
@@ -284,6 +326,26 @@ func (s *failingAuditSource) RecordTermination(context.Context, Process, Result)
 // Owning layer/canonical suite: sessionprocess summary projection.
 func TestProcessSummaryPorts(t *testing.T) {
 	t.Parallel()
+	t.Run("Should count only non-tool roots and merge the ports of their session", func(t *testing.T) {
+		t.Parallel()
+		a, b := Owner{SessionID: "a"}, Owner{SessionID: "b"}
+		rows := []Process{
+			{PID: 10, Owner: a, Kind: kindTool, Ports: []int{80}},
+			{PID: 11, Owner: a, PPID: 10, Kind: kindBackground, Ports: []int{8000}},
+			{PID: 12, Owner: a, Kind: kindTerminal, Ports: []int{8000, 4000}},
+			{PID: 13, Owner: b, Kind: kindBackground, Ports: []int{5000}},
+		}
+		assignTrees(rows)
+		got := summarize(Snapshot{Supported: true, Processes: rows})
+		if got["a"].Trees != 1 || got["b"].Trees != 1 ||
+			!slices.Equal(got["a"].Ports, []int{4000, 8000}) || !slices.Equal(got["b"].Ports, []int{5000}) {
+			t.Fatalf("summaries = %+v", got)
+		}
+		if rows[3].TreeRole != TreeRoleLead || rows[3].Tree != identity(rows[3].ScannedProcess) ||
+			!slices.Equal(rows[2].Ports, []int{8000, 4000}) {
+			t.Fatalf("unexpected process details: %+v", rows)
+		}
+	})
 	t.Run("Should leave foreground tool ports in the detailed list only", func(t *testing.T) {
 		t.Parallel()
 		owner := Owner{SessionID: "sess-test"}
@@ -379,13 +441,13 @@ func TestBusyRefreshRetainsObservedProcess(t *testing.T) {
 		owner := Owner{SessionID: "sess-retained", ProfileID: "default", Live: true, ToolBusy: true}
 		id := identity(p)
 		service := &Service{
-			source: attributionSource{}, store: discardObservations{}, lastFull: time.Now(),
+			source: attributionSource{}, store: discardObservations{},
 			observations: map[Identity]Observation{
 				id: {Identity: id, KernelToken: p.KernelToken, Owner: owner, PGID: p.PGID, Attribution: "lineage"},
 			},
 		}
 		owners := []Owner{owner}
-		snap, err := service.refresh(t.Context(), owners)
+		snap, err := service.refresh(t.Context(), owners, false)
 		if err != nil || len(snap.Processes) != 1 || identity(snap.Processes[0].ScannedProcess) != id ||
 			snap.Processes[0].Kind != kindBackground {
 			t.Fatalf("detached process not retained: snapshot=%+v err=%v", snap, err)
@@ -396,7 +458,7 @@ func TestBusyRefreshRetainsObservedProcess(t *testing.T) {
 		if err := child.Wait(); err != nil {
 			t.Fatal(err)
 		}
-		snap, err = service.refresh(t.Context(), owners)
+		snap, err = service.refresh(t.Context(), owners, false)
 		if err != nil || len(snap.Processes) != 0 || len(service.observations) != 0 {
 			t.Fatalf("exited process retained: snapshot=%+v observations=%+v err=%v", snap, service.observations, err)
 		}
@@ -757,8 +819,11 @@ func (s *resumedProcessSource) RecordTermination(_ context.Context, p Process, _
 	return nil
 }
 
-func (s *resumedProcessSource) ProcessActivity() (bool, bool) {
-	return s.owner.Live, s.owner.Live && s.owner.ToolBusy
+func (s *resumedProcessSource) ProcessActivity() (bool, Activity) {
+	if s.owner.Live && s.owner.ToolBusy {
+		return true, ActivityTool
+	}
+	return s.owner.Live, ActivityIdle
 }
 
 func (s *resumedProcessSource) Owners(context.Context) ([]Owner, error) { return []Owner{s.owner}, nil }
@@ -1126,14 +1191,17 @@ type processDemandSource struct {
 	cancel     context.CancelFunc
 }
 
-func (s *processDemandSource) ProcessActivity() (bool, bool) {
+func (s *processDemandSource) ProcessActivity() (bool, Activity) {
 	s.polls++
 	if s.polls == 2 {
 		s.cancel()
 		close(s.observed)
-		return false, false
+		return false, ActivityIdle
 	}
-	return s.live, s.busy
+	if s.busy {
+		return s.live, ActivityTool
+	}
+	return s.live, ActivityIdle
 }
 func (s *processDemandSource) Owners(context.Context) ([]Owner, error) {
 	s.reads.Add(1)
@@ -1310,7 +1378,7 @@ func TestCheckoutSnapshot(t *testing.T) {
 		root := t.TempDir()
 		scan := &attributionScan{
 			selfPID: 2,
-			byPID: map[int]procutil.ScannedProcess{
+			byPID: map[int]*procutil.ScannedProcess{
 				1: {PID: 1, CWD: root, Command: "external"},
 				2: {PID: 2, CWD: t.TempDir()},
 			},
@@ -1398,6 +1466,116 @@ func TestCheckoutDirectoryIdentity(t *testing.T) {
 			if !errors.Is(err, tc.want) || (err == nil && p.CWD != tc.path) || (err != nil && p.CWD != "") {
 				t.Fatalf("directory = %q, error = %v, want %v", p.CWD, err, tc.want)
 			}
+		})
+	}
+}
+
+type timedProcessSource struct {
+	attributionSource
+	started     time.Time
+	level       atomic.Uint32
+	appOnly     bool
+	full, trees []time.Duration
+}
+
+func (s *timedProcessSource) ProcessActivity() (bool, Activity) {
+	return !s.appOnly, Activity(s.level.Load())
+}
+
+func (s *timedProcessSource) Owners(context.Context) ([]Owner, error) {
+	return []Owner{{SessionID: "waiting", Live: true}}, nil
+}
+
+func (s *timedProcessSource) scanInputs(
+	_ context.Context,
+	_ []Owner,
+	full bool,
+) (procutil.ProcessSnapshot, []Terminal, error) {
+	elapsed := time.Since(s.started)
+	if full {
+		s.full = append(s.full, elapsed)
+	} else {
+		s.trees = append(s.trees, elapsed)
+	}
+	return procutil.ProcessSnapshot{Supported: true, ScannedAt: time.Now(), Processes: []procutil.ScannedProcess{{
+		PID: os.Getpid() + 1, PGID: 100, StartedAt: s.started, SessionID: "waiting",
+	}}}, nil, nil
+}
+
+func (s *timedProcessSource) enrich(_ context.Context, rows []Process, full bool, _ map[Identity]*Process) {
+	if full && time.Since(s.started) > 0 && len(rows) > 0 {
+		rows[0].Ports = []int{8080}
+	}
+}
+
+func TestBackgroundScanLevels(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name            string
+		appOnly, prompt bool
+	}{
+		{"Should scan an idle session once each thirty seconds with the app connected", false, false},
+		{"Should scan once each thirty seconds with only the app connected", true, false},
+		{"Should scan at each escalation and return to idle after the turn", false, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			synctest.Test(t, func(t *testing.T) {
+				ctx, cancel := context.WithCancel(t.Context())
+				defer cancel()
+				source := &timedProcessSource{started: time.Now(), appOnly: tc.appOnly}
+				service := &Service{
+					source: source,
+					probe:  source,
+					store:  discardObservations{},
+					done:   make(chan struct{}),
+					logger: slog.Default(),
+				}
+				release := service.Acquire()
+				defer release()
+				if _, err := service.Refresh(ctx); err != nil {
+					t.Fatal(err)
+				}
+				if len(service.Summary("waiting").Ports) != 0 {
+					t.Fatal("new port appeared before the first idle scan")
+				}
+				go service.run(ctx)
+				defer func() { cancel(); <-service.done }()
+				advance := func(d time.Duration) { t.Helper(); time.Sleep(d); synctest.Wait() }
+				advance(30 * time.Second)
+				if !slices.Equal(service.Summary("waiting").Ports, []int{8080}) {
+					t.Fatal("new port did not appear in the idle summary")
+				}
+				want := []time.Duration{0, 30 * time.Second}
+				if tc.prompt {
+					advance(750 * time.Millisecond)
+					source.level.Store(uint32(ActivityTurn))
+					advance(5250 * time.Millisecond)
+					want = append(want, 31*time.Second, 36*time.Second)
+					advance(750 * time.Millisecond)
+					source.level.Store(uint32(ActivityTool))
+					advance(5250 * time.Millisecond)
+					want = append(want, 37*time.Second, 42*time.Second)
+					source.level.Store(uint32(ActivityIdle))
+					advance(30 * time.Second)
+					want = append(want, 72*time.Second)
+				} else {
+					advance(30 * time.Second)
+					want = append(want, 60*time.Second)
+				}
+				if !slices.Equal(source.full, want) {
+					t.Fatalf("full scans = %v, want %v", source.full, want)
+				}
+				var trees []time.Duration
+				if tc.prompt {
+					for tick := 1; tick < 20; tick++ {
+						trees = append(trees, 37*time.Second+time.Duration(tick)*250*time.Millisecond)
+					}
+				}
+				if !slices.Equal(source.trees, trees) {
+					t.Fatalf("tree scans = %v, want %v", source.trees, trees)
+				}
+			})
 		})
 	}
 }

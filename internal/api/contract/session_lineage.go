@@ -16,6 +16,9 @@ type SessionDerivationPayload struct {
 	NativeState     string            `json:"native_state,omitempty"`
 	NativeForkError string            `json:"native_fork_error,omitempty"`
 	FirstPrompt     string            `json:"first_prompt"`
+	// FirstMessage is present on a side chat until its agent gets the first message. The transcript
+	// has no entry for this message. No prompt in progress means that the agent did not get it.
+	FirstMessage *SessionFirstMessagePayload `json:"first_message,omitzero"`
 	// InheritedMessageCount counts visible entries in the direct source at the derive cut.
 	InheritedMessageCount *int `json:"inherited_message_count,omitzero"`
 	// Replay counts describe the bounded replay, including the fallback for native forks.
@@ -23,6 +26,12 @@ type SessionDerivationPayload struct {
 	ReplayOmittedCount *int `json:"replay_omitted_count,omitzero"`
 	// CopyOmittedCount counts transcript items omitted by the move copy budget.
 	CopyOmittedCount *int `json:"copy_omitted_count,omitzero"`
+}
+
+// SessionFirstMessagePayload is the first message of a side chat before its agent gets it.
+type SessionFirstMessagePayload struct {
+	Text        string                `json:"text,omitempty"`
+	Attachments []PromptAttachmentRef `json:"attachments,omitempty"`
 }
 
 // SessionLineagePayloadWithSpawnDefault converts durable session lineage metadata into
@@ -37,8 +46,9 @@ func SessionLineagePayloadWithSpawnDefault(
 		return nil
 	}
 	normalized := store.NormalizeSessionLineage("", lineage)
+	policy := normalized.PermissionPolicy.Thaw()
 	if normalized.EffectiveMCPServers != nil {
-		normalized.PermissionPolicy.MCPServers = normalized.EffectiveMCPServers
+		policy.MCPServers = append([]string(nil), normalized.EffectiveMCPServers...)
 	}
 	// Project the enforced budget: a stored zero means "unset" and agents read it literally.
 	budget := store.EffectiveSessionSpawnBudget(normalized.SpawnBudget, defaultMaxChildren)
@@ -60,10 +70,10 @@ func SessionLineagePayloadWithSpawnDefault(
 			MaxActivePerWorkspace: budget.MaxActivePerWorkspace,
 		},
 		PermissionPolicy: SpawnPermissionPolicyPayload{
-			Tools:          append([]string(nil), normalized.PermissionPolicy.Tools...),
-			Skills:         append([]string(nil), normalized.PermissionPolicy.Skills...),
-			MCPServers:     append([]string(nil), normalized.PermissionPolicy.MCPServers...),
-			WorkspacePaths: append([]string(nil), normalized.PermissionPolicy.WorkspacePaths...),
+			Tools:          policy.Tools,
+			Skills:         policy.Skills,
+			MCPServers:     policy.MCPServers,
+			WorkspacePaths: policy.WorkspacePaths,
 		},
 	}
 	return NormalizeSessionLineagePayload(payload)

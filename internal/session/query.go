@@ -172,6 +172,16 @@ func (m *Manager) Status(ctx context.Context, id string) (*Info, error) {
 
 // StoredStatus reads session state for internal decisions without display-only pins or MCP authority.
 func (m *Manager) StoredStatus(ctx context.Context, id string) (*Info, error) {
+	return m.storedStatus(ctx, id, true)
+}
+
+// StoredStatusWithoutInstance omits the instance binding for monitors and extension events.
+// Its empty InstanceID does not indicate whether the session has a binding.
+func (m *Manager) StoredStatusWithoutInstance(ctx context.Context, id string) (*Info, error) {
+	return m.storedStatus(ctx, id, false)
+}
+
+func (m *Manager) storedStatus(ctx context.Context, id string, includeInstance bool) (*Info, error) {
 	if ctx == nil {
 		return nil, errors.New("session: status context is required")
 	}
@@ -187,6 +197,10 @@ func (m *Manager) StoredStatus(ctx context.Context, id string) (*Info, error) {
 
 	if session, ok := m.Get(target); ok {
 		info := normalizeExpiredSessionAttach(m.sessionInfoForRead(session), m.now())
+		if !includeInstance {
+			info.InstanceID = ""
+			return info, nil
+		}
 		if err := m.populateInstanceMetadata(ctx, info); err != nil {
 			return nil, err
 		}
@@ -206,8 +220,10 @@ func (m *Manager) StoredStatus(ctx context.Context, id string) (*Info, error) {
 	if err := m.hydrateSessionInfoAttention(ctx, info); err != nil {
 		return nil, err
 	}
-	if err := m.populateInstanceMetadata(ctx, info); err != nil {
-		return nil, err
+	if includeInstance {
+		if err := m.populateInstanceMetadata(ctx, info); err != nil {
+			return nil, err
+		}
 	}
 	if err := m.populateCatalogMetadata(ctx, info); err != nil {
 		return nil, err

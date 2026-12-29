@@ -3,6 +3,14 @@ import type { AgentAvatarAppearance } from "@compozy/ui";
 import { stripAccents } from "@/lib/strip-accents";
 
 import type { CreateAgentParams, UpdateAgentParams } from "../types";
+import {
+  NO_LOOKS,
+  sameHead,
+  startingBody,
+  startingHead,
+  withBody,
+  type LooksInUse,
+} from "./agent-look-model";
 
 interface AgentNameFields {
   displayName: string;
@@ -22,22 +30,29 @@ export function agentCreateSlug(draft: AgentNameFields) {
   return draft.name.trim() || agentSlugFor(draft.displayName);
 }
 
-const FACE_SEED_PLACEHOLDER = "new-agent";
-
-/** The face the screen shows, which is also the one saved: it follows the slug until picked. */
-export function agentCreateAppearance(
-  draft: AgentNameFields & { appearance: AgentAvatarAppearance | null }
-): AgentAvatarAppearance {
-  return (
-    draft.appearance ?? {
-      avatar: "generated",
-      seed: agentCreateSlug(draft) || FACE_SEED_PLACEHOLDER,
-      generation: 1,
-    }
-  );
+interface AgentLookFields extends AgentNameFields {
+  appearance: AgentAvatarAppearance | null;
+  kind: "on_demand" | "always_on";
+  lookChance: number;
 }
 
-/** The saved block: the daemon's contract asks every appearance for a version and a color. */
+/**
+ * The look that the screen shows, which is also the one saved. Until someone picks, the head is one
+ * that no other agent has and the body is any one. Only an always-on agent has a body.
+ */
+export function agentCreateAppearance(
+  draft: AgentLookFields,
+  inUse: LooksInUse = NO_LOOKS
+): AgentAvatarAppearance {
+  // The list has the new agent too, once it exists and could not start.
+  const slug = agentCreateSlug(draft);
+  const others = inUse.filter(({ name }) => name !== slug);
+  const look = draft.appearance ?? startingHead(draft.lookChance, others);
+  if (draft.kind !== "always_on") return withBody(look, undefined);
+  return look.body ? look : withBody(look, startingBody(draft.lookChance));
+}
+
+/** The generated wire type leaves avatar open. The chooser requires the discriminated union. */
 export function appearancePayload(
   appearance: AgentAvatarAppearance,
   colors: readonly string[]
@@ -45,14 +60,29 @@ export function appearancePayload(
   return { version: 1, ...withAutoAvatarColor(appearance, colors) };
 }
 
-/** The face as it will be saved: an Auto face shows the seeded color it saves with. */
+/**
+ * The face as it will be saved: an Auto face shows the seeded color it saves with. A character
+ * without a color wears its own, so it stays without one.
+ */
 export function withAutoAvatarColor(
   appearance: AgentAvatarAppearance,
   colors: readonly string[]
 ): AgentAvatarAppearance {
-  return appearance.color
+  return appearance.color || appearance.avatar === "character"
     ? appearance
     : { ...appearance, color: autoAvatarColor(appearance, colors) };
+}
+
+/**
+ * How the chooser draws a look. A new blob without a color shows the one that it saves with, so it
+ * does not change color later. The look of now stays as every other view draws it.
+ */
+export function drawnLook(
+  look: AgentAvatarAppearance,
+  now: AgentAvatarAppearance | null,
+  colors: readonly string[]
+): AgentAvatarAppearance {
+  return now && sameHead(look, now) ? look : withAutoAvatarColor(look, colors);
 }
 
 /** Auto keeps a seeded color rather than one shared default, so new agents stay distinct. */

@@ -244,9 +244,9 @@ func TestSessionPayloadFromInfo(t *testing.T) {
 					TTLSeconds:            3600,
 					MaxActivePerWorkspace: 3,
 				},
-				PermissionPolicy: store.SessionPermissionPolicy{
+				PermissionPolicy: store.FreezePermissionPolicy(store.SessionPermissionPolicy{
 					Tools: []string{"edit"},
-				},
+				}),
 			},
 			State:      session.StateActive,
 			StopReason: store.StopTimeout,

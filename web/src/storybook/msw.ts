@@ -4,6 +4,7 @@ import { handlers as accountHandlers } from "@/systems/account/mocks/handlers";
 import { handlers as agentHandlers } from "@/systems/agent/mocks";
 import { handlers as automationHandlers } from "@/systems/automation/mocks";
 import { computersHandlers } from "@/systems/computers/mocks/handlers";
+import { handlers as credentialHandlers } from "@/systems/credentials/mocks";
 import { handlers as daemonHandlers } from "@/systems/status/mocks";
 import { handlers as dashboardHandlers } from "@/systems/dashboard/mocks";
 import { handlers as extensionHandlers } from "@/systems/extensions/mocks";
@@ -76,7 +77,7 @@ export const storybookSystemHandlerGroups: StorybookHandlerGroups = {
   skill: skillHandlers,
   terminal: terminalHandlers,
   "tool-approvals": toolApprovalsHandlers,
-  vault: vaultHandlers,
+  vault: [...vaultHandlers, ...credentialHandlers],
   workspace: workspaceHandlers,
   guard: [
     http.all("/api/*", () => {

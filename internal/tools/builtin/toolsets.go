@@ -61,6 +61,7 @@ var builtinToolsets = []toolspkg.Toolset{
 		ID: toolspkg.ToolsetIDSessions,
 		Tools: []string{
 			toolspkg.ToolIDSessionList.String(),
+			toolspkg.ToolIDSessionMessages.String(),
 			toolspkg.ToolIDSessionSearchAll.String(),
 			toolspkg.ToolIDSessionArchive.String(),
 			toolspkg.ToolIDSessionUnarchive.String(),
@@ -69,6 +70,7 @@ var builtinToolsets = []toolspkg.Toolset{
 			toolspkg.ToolIDSessionLater.String(),
 			toolspkg.ToolIDSessionResumeLater.String(),
 			toolspkg.ToolIDSessionMarkSeen.String(),
+			toolspkg.ToolIDSessionMarkSeenBatch.String(),
 			toolspkg.ToolIDSessionPin.String(),
 			toolspkg.ToolIDSessionUnpin.String(),
 			toolspkg.ToolIDSessionRename.String(),
@@ -243,6 +245,7 @@ var builtinToolsets = []toolspkg.Toolset{
 	{ID: toolspkg.ToolsetIDExtensions, Tools: []string{"compozy__extensions_*"}},
 	{ID: toolspkg.ToolsetIDResources, Tools: []string{"compozy__resources_*"}},
 	terminalToolset(),
+	{ID: toolspkg.ToolsetIDCredentials, Tools: []string{"compozy__credential_*"}},
 	browserToolset(),
 	{
 		ID: toolspkg.ToolsetIDWindowManager,

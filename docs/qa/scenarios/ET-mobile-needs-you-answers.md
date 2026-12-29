@@ -4,7 +4,7 @@ area: ET
 title: Answer permission requests and questions from the phone
 persona: Iris
 journey: J-operate-from-phone
-expected: "The Needs you tab lists pending permission requests and questions from all online computers, oldest first, with a badge count. A permission card shows a title in plain words and the exact command or file change. For another tool it shows the complete input. When the input is missing, it says so and \"Allow once\" is not the main action. It says when a command cannot be undone. Up to three choices show, the rest are under \"More choices\", and every choice stays reachable. In an open session, the request takes the place of the composer and shows its position (\"1/2\") when more wait. An answer needs a biometric check when app lock is on and the last check is older than 1 minute. The first answer wins: a later answer shows \"Already answered on {device name}\", \"…on another device\", \"…on the computer\", or \"…by an agent\" from `resolved_by`, and expired or canceled requests show their copy. A double tap sends one decision. A decision that the user makes just before the app leaves the screen still arrives."
+expected: "The Needs you tab lists pending permission requests and questions from all online computers, oldest first, with a badge count. A permission card shows a title in plain words and the exact command or file change. For another tool it shows the complete input. When the input is missing, it says so and \"Allow once\" is not the main action. When the computer hides a part of the action, the card names it and offers only the rejection until the details load. It says when a command cannot be undone. Up to three choices show, the rest are under \"More choices\", and every choice stays reachable. In an open session, the request takes the place of the composer and shows its position (\"1/2\") when more wait. An answer needs a biometric check when app lock is on and the last check is older than 1 minute. The first answer wins: a later answer shows \"Already answered on {device name}\", \"…on another device\", \"…on the computer\", or \"…by an agent\" from `resolved_by`, and expired or canceled requests show their copy. A double tap sends one decision. A decision that the user makes just before the app leaves the screen still arrives."
 entry_points: Phone app Needs you tab and badge; permission card; question card; request dock of the session screen; GET …/interactions/{request_id}
 qa_status: untested
 bug_ids:
@@ -13,7 +13,7 @@ retest_status:
 fix_commits:
 evidence:
 last_report:
-overlaps: ET-web-session-permission-dock; ET-mobile-push-notifications
+overlaps: ET-web-session-permission-dock; ET-mobile-push-notifications; ET-credential-approval-phone
 ---
 
 Preconditions:
@@ -33,6 +33,9 @@ Walk (E2E-006, US-017–US-019, US-008.AC-2, Business Rule 24):
    the other main choices show, three at most. Tap **More choices**. Every other choice of the agent
    shows, "Allow for session" included. Wait more than 1 minute, then select **Allow once**. Face ID
    or fingerprint is asked. The card shows the decision and the session continues.
+   Repeat with a command that has `env`, and block the transcript read of that session. The card names `env`
+   as hidden and offers only the rejection. The rejection asks for Face ID or fingerprint. After the
+   transcript loads, the card shows the environment and the approvals.
 3. Answer the question with a choice. Repeat with free text. The badge reads 0.
    - Request a command that deletes files. The card says that it can't be undone.
    - Open a session with two pending requests. The request is in the place of the composer and shows
@@ -67,6 +70,11 @@ Walk (E2E-006, US-017–US-019, US-008.AC-2, Business Rule 24):
     an offline computer does not show for a computer that the Computers tab calls online. Repeat, and
     leave the app and return while the daemon is frozen. The request and the badge stay again.
 
+QA impact 2026-12-28: step 2 also covers a request with hidden fields. Not walked.
+
+QA impact 2026-12-26: the queue also shows password requests and devices that wait for a confirmation.
+The section "Next to a password request" is new. Not walked.
+
 QA impact 2026-12-24: step 10 added for a decision that finishes after the app leaves the screen, and
 step 11 for a computer that answers too late. Not walked.
 
@@ -94,3 +102,16 @@ added **More choices**. On 2026-12-22 the card changed to show the complete inpu
 3. Use **Back** to review the saved answers. Send once. Confirm one ordered answer on the computer.
 4. Repeat with a group of one and a separate multiple-choice request in the session dock.
 5. Connect an older computer without `mobile_answers.v1`. Check that the card directs you to that computer.
+
+### Next to a password request
+
+[ET-credential-approval-phone](ET-credential-approval-phone.md) covers the password request itself.
+
+1. Create a permission request, then a password request, then a question. The queue shows the three in
+   that order, and the badge reads 3.
+2. Open the session with the question and the password request. The question takes the place of the
+   message field, and the password row shows above it. Answer the question. The row stays.
+3. Answer the permission request. The biometric rule of app lock is the same as before.
+4. Deny the password request. The badge reads 0. The denied card stays until you leave the tab.
+5. Stop the computer. Its permission requests hide as before. The password card stays, and
+   **Approve** says that the computer is offline.

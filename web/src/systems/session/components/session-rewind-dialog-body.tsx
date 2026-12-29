@@ -47,7 +47,7 @@ function RewindTurnStatusBanner({ preview }: { preview: SessionRewindPreview }) 
       </Alert>
     );
   }
-  if (!preview.activeTurnRunning) return null;
+  if (!preview.activeTurnRunning && !preview.hasOpenDecision) return null;
   return (
     <div
       className="flex items-start gap-2.5 rounded-md bg-info-tint px-3.5 py-2.5 text-small-body text-fg-2"
@@ -57,11 +57,13 @@ function RewindTurnStatusBanner({ preview }: { preview: SessionRewindPreview }) 
       <Clock aria-hidden="true" className="mt-0.5 size-3.5 shrink-0 text-info" />
       <div className="min-w-0 flex-1">
         <p className="font-medium text-fg">
-          {m.session_dialogs_the_current_turn_will_stop_before_rewinding({}, { locale })}
+          {preview.activeTurnRunning
+            ? m.session_dialogs_the_current_turn_will_stop_before_rewinding({}, { locale })
+            : m.session_dialogs_rewind_stops_session({}, { locale })}
         </p>
         {preview.hasOpenDecision ? (
           <p className="mt-0.5 text-form-hint text-muted-foreground">
-            {m.session_dialogs_the_open_approval_prompt_for_this_turn_will({}, { locale })}
+            {m.session_dialogs_rewind_pending_requests({}, { locale })}
           </p>
         ) : null}
       </div>

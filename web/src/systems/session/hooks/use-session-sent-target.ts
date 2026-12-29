@@ -1,6 +1,7 @@
 import { useCurrentComputerId } from "@/hooks/use-current-computer-id";
 import { useAgentInstances } from "@/systems/agent";
 
+import type { SessionReplyMeta, SessionSentMessagePart } from "../lib/session-message-payload";
 import { useSessionLabel } from "../components/session-messages/use-session-label";
 
 /**
@@ -8,19 +9,37 @@ import { useSessionLabel } from "../components/session-messages/use-session-labe
  * (S12): a `delivery: held` send stays held only while that is true.
  */
 export function useSessionSentTarget({
-  sessionId,
-  workspaceId,
+  part,
+  peer,
   currentWorkspaceId,
 }: {
-  sessionId: string;
-  workspaceId: string;
+  part: SessionSentMessagePart;
+  peer?: SessionReplyMeta;
   currentWorkspaceId: string;
 }) {
-  const target = useSessionLabel({ sessionId, workspaceId, currentWorkspaceId, agentName: null });
-  const computerId = useCurrentComputerId();
+  const sessionId = part.targetSessionId;
+  // Only an ID finds the computer. A name can belong to another computer now, so a record that has
+  // only the name shows it without a link.
+  const address = peer ?? {
+    computerId: part.targetComputerId ?? part.targetComputer,
+    computerName: part.targetComputerName ?? part.targetComputer,
+  };
+  const target = useSessionLabel({
+    sessionId,
+    workspaceId: part.targetWorkspaceId,
+    currentWorkspaceId,
+    agentName: peer?.targetAgentName ?? null,
+    titleAtSend: peer?.targetTitle,
+    address,
+  });
+  const current = useCurrentComputerId();
+  const computerId = target.computer?.id ?? current;
   const paused = useAgentInstances(computerId).some(
     instance =>
-      sessionId !== "" && instance.main_session_id === sessionId && instance.state === "paused"
+      target.computer?.id !== null &&
+      sessionId !== "" &&
+      instance.main_session_id === sessionId &&
+      instance.state === "paused"
   );
   return { target, paused };
 }

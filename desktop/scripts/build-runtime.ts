@@ -57,7 +57,10 @@ const ldflags = [
   `-X github.com/compozy/compozy/internal/version.BuildDate=${buildDate}`,
   `-X github.com/compozy/compozy/internal/version.MinAppVersion=${minAppVersion}`,
   ...(process.env.COMPOZY_RELEASE_BUILD === "1"
-    ? ["-X github.com/compozy/compozy/internal/version.SignInRequired=true"]
+    ? [
+        "-X github.com/compozy/compozy/internal/version.SignInRequired=true",
+        `-X github.com/compozy/compozy/internal/update.appleTeamBridge=${version}`,
+      ]
     : []),
 ].join(" ");
 

@@ -111,6 +111,8 @@ func (e SessionEvent) Validate() error {
 type EventQuery struct {
 	// ReplayShape selects only the fields needed to count and locate canonical replay messages.
 	ReplayShape bool
+	// ToolBoundariesOnly keeps tool attribution without the inputs or results.
+	ToolBoundariesOnly bool
 	// Forward selects the next bounded page even when AfterSequence is zero.
 	Forward        bool
 	ID             string
@@ -123,6 +125,7 @@ type EventQuery struct {
 	Since          time.Time
 	Until          time.Time // An exclusive upper timestamp bound.
 	Limit          int
+	SequenceFloor  int64 // Excludes events at or below this sequence without changing the page direction.
 	AfterSequence  int64
 	BeforeSequence int64
 	Archive        EventArchiveFilter
@@ -132,6 +135,9 @@ type EventQuery struct {
 func (q EventQuery) Validate() error {
 	if err := requirePositiveLimit(q.Limit, "event limit"); err != nil {
 		return err
+	}
+	if q.SequenceFloor < 0 {
+		return fmt.Errorf("store: invalid event sequence floor %d", q.SequenceFloor)
 	}
 	if q.AfterSequence < 0 {
 		return fmt.Errorf("store: invalid event after sequence %d", q.AfterSequence)
@@ -231,6 +237,8 @@ func (q HookRunQuery) Validate() error {
 
 // TokenUsage captures per-turn usage data reported by an ACP provider.
 type TokenUsage struct {
+	// ReplaceTokenCounts treats missing counts as unknown. Context and costs remain partial updates.
+	ReplaceTokenCounts bool `json:"-"`
 	TurnID             string
 	InputTokens        *int64
 	OutputTokens       *int64

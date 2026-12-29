@@ -29,14 +29,6 @@ func (g *SessionMonitorRepo) SaveMonitor(ctx context.Context, record monitor.Rec
 	if !mon.FiredAt.IsZero() {
 		firedAt = mon.FiredAt.UTC().Format(time.RFC3339Nano)
 	}
-	checkFailedAt := ""
-	if record.OwnerCheckFailedAt != nil && !record.OwnerCheckFailedAt.IsZero() {
-		checkFailedAt = record.OwnerCheckFailedAt.UTC().Format(time.RFC3339Nano)
-	}
-	lastFiredAt := ""
-	if !mon.LastFiredAt.IsZero() {
-		lastFiredAt = mon.LastFiredAt.UTC().Format(time.RFC3339Nano)
-	}
 	targetSessionIDs, states, targets, err := encodeMonitorTargets(mon)
 	if err != nil {
 		return err
@@ -46,16 +38,39 @@ func (g *SessionMonitorRepo) SaveMonitor(ctx context.Context, record monitor.Rec
 		return fmt.Errorf("store: encode session monitor %s target scopes: %w", mon.ID, err)
 	}
 	params := sqlcgen.UpsertSessionMonitorParams{
-		ID: mon.ID, SessionID: mon.SessionID, WorkspaceID: record.WorkspaceID, ProfileID: record.ProfileID,
-		Kind: string(mon.Kind), Description: mon.Description, TerminalID: mon.TerminalID, Until: mon.Until,
-		BrowserTabID: mon.BrowserTabID, StatusMin: int64(mon.StatusMin),
-		Pattern: mon.Pattern, TimeoutMs: record.Timeout.Milliseconds(), Status: string(mon.Status),
-		CreatedAt:  mon.CreatedAt.UTC().Format(time.RFC3339Nano),
-		DeadlineAt: mon.DeadlineAt.UTC().Format(time.RFC3339Nano),
-		FiredAt:    firedAt, Reason: mon.Reason, ExitCode: exitCode, OwnerBinding: record.OwnerBinding,
-		OwnerCheckFailedAt: checkFailedAt, Version: record.Version, Branch: mon.Branch, RepoKey: record.RepoKey,
-		PrCursor: record.Cursor, FireCount: int64(mon.FireCount), LastFiredAt: lastFiredAt,
-		TargetSessionIds: targetSessionIDs, States: states, Targets: targets, TargetScopes: string(targetScopes),
+		ID:          mon.ID,
+		SessionID:   mon.SessionID,
+		WorkspaceID: record.WorkspaceID,
+		ProfileID:   record.ProfileID,
+		Kind: string(
+			mon.Kind,
+		),
+		Description:        mon.Description,
+		ComputerID:         mon.ComputerID,
+		TerminalID:         mon.TerminalID,
+		Until:              mon.Until,
+		BrowserTabID:       mon.BrowserTabID,
+		StatusMin:          int64(mon.StatusMin),
+		Pattern:            mon.Pattern,
+		TimeoutMs:          record.Timeout.Milliseconds(),
+		Status:             string(mon.Status),
+		CreatedAt:          mon.CreatedAt.UTC().Format(time.RFC3339Nano),
+		DeadlineAt:         mon.DeadlineAt.UTC().Format(time.RFC3339Nano),
+		FiredAt:            firedAt,
+		Reason:             mon.Reason,
+		ExitCode:           exitCode,
+		OwnerBinding:       record.OwnerBinding,
+		OwnerCheckFailedAt: monitorTimestamp(record.OwnerCheckFailedAt),
+		Version:            record.Version,
+		Branch:             mon.Branch,
+		RepoKey:            record.RepoKey,
+		PrCursor:           record.Cursor,
+		FireCount:          int64(mon.FireCount),
+		LastFiredAt:        monitorTimestamp(mon.LastFiredAt),
+		TargetSessionIds:   targetSessionIDs,
+		States:             states,
+		Targets:            targets,
+		TargetScopes:       string(targetScopes),
 	}
 	return store.ExecuteWriteOperation(
 		ctx,
@@ -173,10 +188,14 @@ func sessionMonitorRecord(row sqlcgen.SessionMonitor) (monitor.Record, error) {
 		}
 		checkFailed = &failedAt
 	}
-	var lastFired time.Time
+	var lastFired *time.Time
 	if row.LastFiredAt != "" {
-		if lastFired, err = time.Parse(time.RFC3339Nano, row.LastFiredAt); err != nil {
+		parsed, err := time.Parse(time.RFC3339Nano, row.LastFiredAt)
+		if err != nil {
 			return monitor.Record{}, fmt.Errorf("store: parse session monitor %s last_fired_at: %w", row.ID, err)
+		}
+		if !parsed.IsZero() {
+			lastFired = &parsed
 		}
 	}
 	var exitCode *int
@@ -184,11 +203,25 @@ func sessionMonitorRecord(row sqlcgen.SessionMonitor) (monitor.Record, error) {
 		exitCode = new(int(row.ExitCode.Int64))
 	}
 	mon := monitor.Monitor{
-		ID: row.ID, SessionID: row.SessionID, Kind: monitor.Kind(row.Kind), Description: row.Description,
-		BrowserTabID: row.BrowserTabID, StatusMin: int(row.StatusMin),
-		TerminalID: row.TerminalID, Until: row.Until, Pattern: row.Pattern, Status: monitor.Status(row.Status),
-		CreatedAt: created, DeadlineAt: deadline, FiredAt: fired, Reason: row.Reason, ExitCode: exitCode,
-		Branch: row.Branch, FireCount: int(row.FireCount), LastFiredAt: lastFired,
+		ID:           row.ID,
+		SessionID:    row.SessionID,
+		Kind:         monitor.Kind(row.Kind),
+		Description:  row.Description,
+		BrowserTabID: row.BrowserTabID,
+		StatusMin:    int(row.StatusMin),
+		ComputerID:   row.ComputerID,
+		TerminalID:   row.TerminalID,
+		Until:        row.Until,
+		Pattern:      row.Pattern,
+		Status:       monitor.Status(row.Status),
+		CreatedAt:    created,
+		DeadlineAt:   deadline,
+		FiredAt:      fired,
+		Reason:       row.Reason,
+		ExitCode:     exitCode,
+		Branch:       row.Branch,
+		FireCount:    int(row.FireCount),
+		LastFiredAt:  lastFired,
 	}
 	if err := decodeMonitorTargets(row, &mon); err != nil {
 		return monitor.Record{}, err
@@ -244,6 +277,15 @@ func encodeMonitorTargets(mon monitor.Monitor) (targetSessionIDs, states, target
 }
 
 func decodeMonitorTargets(row sqlcgen.SessionMonitor, mon *monitor.Monitor) error {
+	if mon.Kind == monitor.KindTerminal && mon.ComputerID != "" {
+		if err := decodeTargetScopes([]byte(row.TargetScopes), mon); err != nil {
+			return fmt.Errorf("store: parse terminal monitor %s target_scopes: %w", row.ID, err)
+		}
+		if len(mon.TargetScopes) == 0 {
+			mon.TargetScopes = nil
+		}
+		return nil
+	}
 	if row.Kind != string(monitor.KindSession) {
 		return nil
 	}
@@ -266,4 +308,11 @@ func decodeMonitorTargets(row sqlcgen.SessionMonitor, mon *monitor.Monitor) erro
 		mon.Targets = nil
 	}
 	return nil
+}
+
+func monitorTimestamp(at *time.Time) string {
+	if at == nil || at.IsZero() {
+		return ""
+	}
+	return at.UTC().Format(time.RFC3339Nano)
 }

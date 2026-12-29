@@ -223,9 +223,11 @@ export class NeedsYouStore {
     if (changed) this.publish();
   };
 
-  /** Answers a permission request with one of the choices the agent offers (US-018.AC-2). */
+  /** Answers with a choice of the card (US-018.AC-2). An incomplete card has no approval to check. */
   decide(entry: NeedsYouEntry, decision: string, confirm: ConfirmAnswer): Promise<AnswerPhase> {
     const card = permissionCardModel(entry.item.interaction, entry.permission);
+    const offered = card.choices.some(choice => choice.decision === decision);
+    if (!offered) return Promise.resolve(this.phaseOf(entry.item.key));
     return this.send(entry, decision, decision, confirm, target =>
       this.deps.api.approve(target, permissionDecisionBody(card, decision))
     );

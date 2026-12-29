@@ -1,9 +1,12 @@
 package daemon
 
 import (
+	"context"
 	"errors"
 	"fmt"
+	"path/filepath"
 
+	"github.com/compozy/compozy/internal/fileutil"
 	"github.com/compozy/compozy/internal/store"
 	"github.com/compozy/compozy/internal/workspaceaccess"
 )
@@ -26,6 +29,13 @@ func (d *Daemon) bootWorkspaceAccess(state *bootState, sessions SessionManager) 
 		return err
 	}
 	policy, err := workspaceaccess.New(workspaceaccess.Deps{
+		WorkspaceInFolders: func(ctx context.Context, id string, paths []string) bool {
+			if state.workspaceResolver == nil {
+				return false
+			}
+			workspace, err := state.workspaceResolver.Get(ctx, id)
+			return err == nil && workspace.ID == id && insideReachFolders(workspace.RootDir, paths)
+		},
 		Facts:   modeSource,
 		Consent: consent,
 		Audit:   audit,
@@ -45,20 +55,40 @@ func (d *Daemon) bootWorkspaceAccess(state *bootState, sessions SessionManager) 
 }
 
 func nativeWorkspaceAccessBinderForBoot(state *bootState) *nativeWorkspaceInputBinder {
-	return newNativeWorkspaceInputBinder(
+	binder := newNativeWorkspaceInputBinder(
 		state.workspaceResolver,
 		state.sessions,
 		state.accessPolicy,
 		nativeWorkspaceAccessPrompterForBoot(state),
 	)
+	binder.profiles = state.profiles
+	binder.computers = state.deps.Computers
+	return binder
 }
 
 func nativeWorkspaceAccessPrompterForBoot(state *bootState) *workspaceAccessPromptBridge {
-	return newWorkspaceAccessPromptBridge(
+	bridge := newWorkspaceAccessPromptBridge(
 		sessionPermissionRequesterProvider(state),
 		state.cfg.Tools.Policy.ApprovalTimeout(),
 		state.accessConsent,
 		state.deps.ApprovalGrants,
 		state.logger,
 	)
+	bridge.permissionWaitResolver = instancePermissionWaitResolver(state)
+	return bridge
+}
+
+func insideReachFolders(root string, paths []string) bool {
+	if !filepath.IsAbs(root) {
+		return false
+	}
+	for _, path := range paths {
+		if !filepath.IsAbs(path) {
+			continue
+		}
+		if _, err := fileutil.ResolvePathWithinRoot(path, root); err == nil {
+			return true
+		}
+	}
+	return false
 }
