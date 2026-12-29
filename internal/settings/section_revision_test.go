@@ -9,6 +9,7 @@ import (
 	"os"
 	"os/exec"
 	"runtime"
+	"slices"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -710,6 +711,38 @@ func (f failingAutomationRuntimeProvider) AutomationRuntimeStatus(
 
 func TestAlwaysOnSettingsRevision(t *testing.T) {
 	t.Parallel()
+	t.Run("Should validate reminders and apply the new schedule live", func(t *testing.T) {
+		t.Parallel()
+		svc := testSectionRevisionService(t, testHomePaths(t))
+		req := SectionRequest{Section: SectionAlwaysOn, Scope: ScopeUser}
+		for _, tc := range []struct {
+			delays []string
+			quiet  string
+			valid  bool
+		}{
+			{[]string{"2h", "1h"}, "", false}, {[]string{"1h"}, "25:00-06:00", false},
+			{[]string{"20m"}, "20:00-07:00", true}, {[]string{}, "", true},
+		} {
+			before, err := svc.GetSection(t.Context(), req)
+			if err != nil {
+				t.Fatal(err)
+			}
+			result, err := svc.ApplySection(t.Context(), SectionUpdateRequest{SectionRequest: req, ExpectedRevision: before.Revision, AlwaysOn: &AlwaysOnPatch{ReminderDelays: &tc.delays, QuietHours: &tc.quiet}})
+			if !tc.valid {
+				if !errors.Is(err, ErrValidation) {
+					t.Fatalf("invalid schedule: %v", err)
+				}
+				continue
+			}
+			if err != nil || !result.Applied || result.RestartRequired {
+				t.Fatalf("apply reminders: %+v %v", result, err)
+			}
+			active, err := svc.ActiveConfig(t.Context())
+			if err != nil || !slices.Equal(active.Remote.Push.ReminderDelays, tc.delays) || active.Remote.Push.QuietHours != tc.quiet {
+				t.Fatalf("active schedule: %+v %v", active.Remote.Push, err)
+			}
+		}
+	})
 	t.Run("Should set and remove monthly limits live without changing the approval timeout", func(t *testing.T) {
 		t.Parallel()
 		svc := testSectionRevisionService(t, testHomePaths(t))

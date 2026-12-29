@@ -1,6 +1,7 @@
 package terminal
 
 import (
+	"maps"
 	"slices"
 	"strconv"
 	"strings"
@@ -89,39 +90,47 @@ var inspectionCatalog = map[string]inspectionFlags{
 	},
 }
 
+var versionExecutables = map[string][]string{
+	"-V":        {"git", "rg", "grep", "jq", "python", "python3", "rustc", "cargo"},
+	"-v":        {"node", "npm", "bun", "ruby"},
+	"--version": {"git", "gh", "go", "node", "bun", "python", "python3", "ruby", "rustc", "cargo", "make", "npm", "deno", "java", "bash"},
+}
+
+var ghSubjects = []string{"pr", "issue", "run"}
+var ghActions = []string{"view", "list", "status"}
+
+// InspectionBuiltins lists the command shapes. The classifier still checks options and paths.
+func InspectionBuiltins() []string {
+	result := slices.Sorted(maps.Keys(inspectionCatalog))
+	for i, key := range result {
+		if key == "git branch" {
+			result[i] = "git branch --list"
+		}
+		if !strings.Contains(key, " ") {
+			result = append(result, key+" --version")
+		}
+	}
+	for flag, names := range versionExecutables {
+		for _, name := range names {
+			result = append(result, name+" "+flag)
+		}
+	}
+	for _, subject := range ghSubjects {
+		for _, action := range ghActions {
+			result = append(result, "gh "+subject+" "+action)
+		}
+	}
+	slices.Sort(result)
+	return result
+}
+
 func inspectionShape(name string, argv []string, extra [][]string) bool {
 	args := argv[1:]
-	if len(args) == 1 && args[0] == "-V" &&
-		slices.Contains([]string{"git", "rg", "grep", "jq", "python", "python3", "rustc", "cargo"}, name) {
-		return true
-	}
-	if len(args) == 1 && args[0] == "-v" && slices.Contains([]string{"node", "npm", "bun", "ruby"}, name) {
-		return true
-	}
-	if len(args) == 1 && args[0] == "--version" {
-		if _, ok := inspectionCatalog[name]; ok {
+	if len(args) == 1 {
+		if _, ok := inspectionCatalog[name]; ok && args[0] == "--version" {
 			return true
 		}
-		if slices.Contains(
-			[]string{
-				"git",
-				"gh",
-				"go",
-				"node",
-				"bun",
-				"python",
-				"python3",
-				"ruby",
-				"rustc",
-				"cargo",
-				"make",
-				"npm",
-				"deno",
-				"java",
-				"bash",
-			},
-			name,
-		) {
+		if slices.Contains(versionExecutables[args[0]], name) {
 			return true
 		}
 	}
@@ -137,8 +146,8 @@ func inspectionShape(name string, argv []string, extra [][]string) bool {
 			return false
 		}
 	case "gh":
-		if len(args) < 2 || !slices.Contains([]string{"pr", "issue", "run"}, args[0]) ||
-			!slices.Contains([]string{"view", "list", "status"}, args[1]) {
+		if len(args) < 2 || !slices.Contains(ghSubjects, args[0]) ||
+			!slices.Contains(ghActions, args[1]) {
 			return false
 		}
 		return inspectionOptions(

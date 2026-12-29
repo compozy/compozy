@@ -5,6 +5,10 @@ type SettingsInspectionPattern struct {
 }
 
 type SettingsAlwaysOnConfigPayload struct {
+	InspectionBuiltins    []string                    `json:"inspection_builtins"`
+	PushEnabled           bool                        `json:"push_enabled"`
+	ReminderDelays        []string                    `json:"reminder_delays"`
+	QuietHours            string                      `json:"quiet_hours"`
 	MonthlyUSDLimit       float64                     `json:"monthly_usd_limit"`
 	MonthlyTokenLimit     int64                       `json:"monthly_token_limit"`
 	DeliveryCheck         bool                        `json:"delivery_check"`
@@ -26,6 +30,8 @@ type SettingsAlwaysOnConfigPayload struct {
 }
 
 type SettingsAlwaysOnPatch struct {
+	ReminderDelays        *[]string                    `json:"reminder_delays,omitempty"`
+	QuietHours            *string                      `json:"quiet_hours,omitempty"`
 	MonthlyUSDLimit       *float64                     `json:"monthly_usd_limit,omitempty"`
 	MonthlyTokenLimit     *int64                       `json:"monthly_token_limit,omitempty"`
 	DeliveryCheck         *bool                        `json:"delivery_check,omitempty"`

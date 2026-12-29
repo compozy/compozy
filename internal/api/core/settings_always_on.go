@@ -9,6 +9,7 @@ import (
 	"github.com/compozy/compozy/internal/api/contract"
 	compozyconfig "github.com/compozy/compozy/internal/config"
 	settingspkg "github.com/compozy/compozy/internal/settings"
+	"github.com/compozy/compozy/internal/terminal"
 	"github.com/gin-gonic/gin"
 )
 
@@ -90,6 +91,7 @@ func alwaysOnPatch(p contract.SettingsAlwaysOnPatch) (*settingspkg.AlwaysOnPatch
 		}
 		*field.dst = &value
 	}
+	patch.ReminderDelays, patch.QuietHours = p.ReminderDelays, p.QuietHours
 	if p.Inspection != nil {
 		patch.Inspection = make([]compozyconfig.InspectionPattern, len(*p.Inspection))
 		for i, item := range *p.Inspection {
@@ -111,6 +113,10 @@ func settingsAlwaysOnResponse(envelope settingspkg.SectionEnvelope) (any, error)
 	return contract.SettingsAlwaysOnResponse{
 		SettingsUserSectionResponseMetaPayload: settingsUserSectionMetaPayload(envelope),
 		Config: contract.SettingsAlwaysOnConfigPayload{
+			PushEnabled:           envelope.AlwaysOn.Push.Enabled,
+			ReminderDelays:        append([]string{}, envelope.AlwaysOn.Push.ReminderDelays...),
+			QuietHours:            envelope.AlwaysOn.Push.QuietHours,
+			InspectionBuiltins:    terminal.InspectionBuiltins(),
 			MonthlyTokenLimit:     c.MonthlyTokenLimit,
 			MonthlyUSDLimit:       c.MonthlyUSDLimit,
 			DeliveryCheck:         c.DeliveryCheck,

@@ -10,13 +10,16 @@ import (
 )
 
 type AlwaysOnSection struct {
+	Push     compozyconfig.RemotePushConfig
 	Config   compozyconfig.AlwaysOnConfig
 	Terminal compozyconfig.ToolsTerminalConfig
 }
 
 type AlwaysOnPatch struct {
-	Config     compozyconfig.AlwaysOnOverlay
-	Inspection []compozyconfig.InspectionPattern
+	ReminderDelays *[]string
+	QuietHours     *string
+	Config         compozyconfig.AlwaysOnOverlay
+	Inspection     []compozyconfig.InspectionPattern
 }
 
 const inspectionPath = "tools.terminal.inspection"
@@ -44,7 +47,7 @@ func alwaysOnValues(c compozyconfig.AlwaysOnConfig) map[string]any {
 }
 
 func alwaysOnChanges(cfg *compozyconfig.Config, patch *AlwaysOnPatch) (AlwaysOnSection, []string) {
-	desired := AlwaysOnSection{Config: cfg.Agents.AlwaysOn, Terminal: cfg.Tools.Terminal}
+	desired := AlwaysOnSection{Config: cfg.Agents.AlwaysOn, Terminal: cfg.Tools.Terminal, Push: cfg.Remote.Push}
 	patch.Config.Apply(&desired.Config)
 	var changed []string
 	before := alwaysOnValues(cfg.Agents.AlwaysOn)
@@ -57,6 +60,14 @@ func alwaysOnChanges(cfg *compozyconfig.Config, patch *AlwaysOnPatch) (AlwaysOnS
 		func(a, b compozyconfig.InspectionPattern) bool { return slices.Equal(a.Argv, b.Argv) }) {
 		desired.Terminal.Inspection = patch.Inspection
 		changed = append(changed, inspectionPath)
+	}
+	if patch.ReminderDelays != nil && !slices.Equal(*patch.ReminderDelays, desired.Push.ReminderDelays) {
+		desired.Push.ReminderDelays = slices.Clone(*patch.ReminderDelays)
+		changed = append(changed, "remote.push.reminder_delays")
+	}
+	if patch.QuietHours != nil && *patch.QuietHours != desired.Push.QuietHours {
+		desired.Push.QuietHours = *patch.QuietHours
+		changed = append(changed, "remote.push.quiet_hours")
 	}
 	slices.Sort(changed)
 	return desired, changed
@@ -75,11 +86,16 @@ func (s *service) updateAlwaysOnSection(ctx context.Context, req SectionUpdateRe
 	if err := cfg.Agents.Validate(); err != nil {
 		return MutationResult{}, validationError(err)
 	}
+	if err := desired.Push.Validate(); err != nil {
+		return MutationResult{}, validationError(err)
+	}
 	if err := desired.Terminal.Validate(); err != nil {
 		return MutationResult{}, validationError(err)
 	}
 	return s.updateConfigSection(ctx, req.Section, changed, target, func(editor *compozyconfig.OverlayEditor) error {
 		values := alwaysOnValues(desired.Config)
+		values["remote.push.reminder_delays"] = desired.Push.ReminderDelays
+		values["remote.push.quiet_hours"] = desired.Push.QuietHours
 		for _, field := range changed {
 			if field == inspectionPath {
 				rows := make([]map[string]any, len(desired.Terminal.Inspection))

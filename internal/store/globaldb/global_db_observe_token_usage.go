@@ -260,7 +260,8 @@ func (g *ObserveRepo) insertTokenUsageReceipt(
 			return nil, fmt.Errorf("store: project daily budget receipt for session %q: %w", stats.SessionID, err)
 		}
 	}
-	if receipt.InstanceID != "" && agentinstance.BudgetMonth(daily.UpdatedAt) == agentinstance.BudgetMonth(g.now()) {
+	now := g.now()
+	if receipt.InstanceID != "" && agentinstance.BudgetMonth(daily.UpdatedAt) == agentinstance.BudgetMonth(now) {
 		if err := monthlyReceipt(ctx, tx, &receipt, now); err != nil {
 			return nil, err
 		}
