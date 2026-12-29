@@ -248,6 +248,55 @@ func TestMCPProviderSecretDescriptorCache(t *testing.T) {
 			t.Fatal("releasing the matching secret did not restore the revision")
 		}
 	})
+
+	t.Run("Should keep a masked tool while secrets match only the raw text that its mask hides", func(t *testing.T) {
+		const prefix, described = "mcp-mask-prefix-5e1d-", "mcp-mask-description-5e1d"
+		source := SourceRef{Kind: SourceMCP, Owner: "masked", RawServerName: "masked"}
+		raw := MCPToolDescriptor{
+			RawName: "send", Description: described,
+			InputSchema: json.RawMessage(
+				`{"type":"object","properties":{"` + prefix + `alpha":{},"` + prefix + `beta":{}}}`,
+			),
+		}
+		catalog, err := InternMCPCatalog(toolcatalog.Digest{}, []MCPToolDescriptor{raw})
+		if err != nil {
+			t.Fatal(err)
+		}
+		release := redact.RegisterRequiredSecret(prefix)
+		listed, err := RedactMCPToolDescriptor(raw, redact.RegisteredSecretSnapshot())
+		release()
+		if err != nil {
+			t.Fatal(err)
+		}
+		provider := &MCPProvider{catalog: &mcpCatalogRefresh{}}
+		if _, err := provider.normalizeDiscoveredCatalog(
+			source, MCPToolListing{Descriptors: []MCPToolDescriptor{listed}, Catalog: catalog}, false,
+		); err != nil {
+			t.Fatal(err)
+		}
+		value, _ := provider.discovered.Load(source)
+		discovered := value.(*mcpDiscoverySnapshot)
+		t.Cleanup(redact.RegisterRequiredSecret(described))
+		// Both raw names become the same masked name, so the shared view omits the raw tool.
+		releaseNames := []func(){
+			redact.RegisterRequiredSecret(prefix + "alpha"), redact.RegisterRequiredSecret(prefix + "beta"),
+		}
+		for _, releaseName := range releaseNames {
+			t.Cleanup(releaseName)
+		}
+		if shared := catalog.ToolsAt(redact.RegisteredSecretSnapshot()); len(shared) != 0 {
+			t.Fatalf("shared view = %d tools, want the raw tool omitted", len(shared))
+		}
+		for range 2 {
+			current := discovered.currentDescriptors()
+			if len(current) != 1 || current[0].Description != redact.Marker {
+				t.Fatalf("current descriptors = %+v, want the masked tool", current)
+			}
+			for _, releaseName := range releaseNames {
+				releaseName()
+			}
+		}
+	})
 }
 
 func TestMCPProviderProjectionGeneration(t *testing.T) {

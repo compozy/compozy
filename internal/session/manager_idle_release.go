@@ -322,8 +322,8 @@ func (m *Manager) rebindReleasedRuntime(
 		routePlan.attempt = snapshot.acceptedRoute.Attempt
 	}
 	routePlan.spec.fallbackAttempt = routePlan.attempt
-	// A staged replay belongs to an unused thread that replaced a used one. The load path carries it.
-	if !snapshot.runtimeRelease.threadUnused || snapshot.pendingResumeReplay != "" {
+	// No process can load an unused thread. A staged replay stays staged for the first prompt of the new one.
+	if !snapshot.runtimeRelease.threadUnused {
 		routePlan.reloadACPSessionID = snapshot.runtimeRelease.acpSessionID
 	}
 	process, err := m.replacePromptRuntime(ctx, session, snapshot, routePlan)

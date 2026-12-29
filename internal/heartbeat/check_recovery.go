@@ -95,7 +95,7 @@ func (s *CheckService) recoverUnready(ctx context.Context) error {
 }
 
 func (s *CheckService) recoverCheck(ctx context.Context, state InstanceWakeState) error {
-	stopErr := s.stopInterrupted(ctx, state.InstanceID, state.TriageSessionID)
+	noSession, stopErr := s.stopInterrupted(ctx, state.InstanceID, state.TriageSessionID)
 	now := s.now()
 	source := checkTimerSource
 	if strings.HasPrefix(state.OccurrenceID, "instance_check-") {
@@ -125,6 +125,7 @@ func (s *CheckService) recoverCheck(ctx context.Context, state InstanceWakeState
 		Report:              outcome.Report,
 		Now:                 now,
 		ExpiresAt:           now.Add(s.config.Retention),
+		NoSession:           noSession,
 	}))
 }
 
@@ -137,24 +138,33 @@ func (s *CheckService) runningPreviews(ctx context.Context) ([]CheckPreviewRecor
 }
 
 func (s *CheckService) recoverPreview(ctx context.Context, row CheckPreviewRecord) error {
+	noSession, stopErr := s.stopInterrupted(ctx, row.InstanceID, row.TriageSessionID)
 	return errors.Join(
-		s.stopInterrupted(ctx, row.InstanceID, row.TriageSessionID),
+		stopErr,
 		s.finishInterrupted(ctx, &FinishRequest{
 			InstanceID: row.InstanceID, OccurrenceID: row.OccurrenceID, Preview: true,
 			Result: string(WakeResultFailed), Reason: string(WakeReasonTriageInterrupted), Now: s.now(),
-			ReadStatus: string(WakeResultFailed),
+			ReadStatus: string(WakeResultFailed), NoSession: noSession,
 		}),
 	)
 }
 
-func (s *CheckService) stopInterrupted(ctx context.Context, instanceID, sessionID string) error {
+// stopInterrupted stops the triage session of an interrupted check. The daemon binds the session ID before
+// the session starts, so an interruption between them leaves an ID that has no session.
+func (s *CheckService) stopInterrupted(
+	ctx context.Context, instanceID, sessionID string,
+) (noSession bool, err error) {
 	if sessionID == "" {
-		return nil
+		return false, nil
 	}
-	if err := s.dispatcher.Stop(ctx, sessionID); err != nil {
-		return fmt.Errorf("stop interrupted check of agent instance %s: %w", instanceID, err)
+	err = s.dispatcher.Stop(ctx, sessionID)
+	if errors.Is(err, ErrTriageSessionNotFound) {
+		return true, nil
 	}
-	return nil
+	if err != nil {
+		return false, fmt.Errorf("stop interrupted check of agent instance %s: %w", instanceID, err)
+	}
+	return false, nil
 }
 
 func (s *CheckService) finishInterrupted(ctx context.Context, req *FinishRequest) error {

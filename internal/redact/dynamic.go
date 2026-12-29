@@ -344,7 +344,7 @@ func (s *SecretSnapshot) EffectiveCorpusRevision(corpus *BinaryCorpus) ([sha256.
 func (s *SecretSnapshot) EffectiveCorpusRegistration(corpus *BinaryCorpus) ([sha256.Size]byte, bool) {
 	return s.corpusRevision(corpus, func(hasher hash.Hash, buf *[256]byte, i int) {
 		binary.LittleEndian.PutUint64(buf[:8], s.sequences[i])
-		_, _ = hasher.Write(buf[:8])
+		_, _ = hasher.Write(buf[:8]) // hash.Hash documents that Write never returns an error.
 	})
 }
 

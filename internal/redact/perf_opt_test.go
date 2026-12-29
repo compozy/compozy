@@ -85,23 +85,31 @@ func TestEffectiveCorpusRevisionEdgeCases(t *testing.T) {
 		t.Fatalf("unrelated secret changed effective revision: got %x want %x", rev2, rev1)
 	}
 
-	// Projection keys follow registrations: unrelated churn keeps them, a new registration of the match does not.
-	registered, ok := RegisteredSecretSnapshot().EffectiveCorpusRegistration(matchCorpus)
-	if !ok || registered == [32]byte{} {
-		t.Fatalf("matching corpus registration = (%x, %v), want (non-zero, true)", registered, ok)
-	}
-	relChurn = RegisterRequiredSecret("another-unrelated-churn-secret")
-	churned, _ := RegisteredSecretSnapshot().EffectiveCorpusRegistration(matchCorpus)
-	relChurn()
-	if churned != registered {
-		t.Fatal("unrelated secret changed the matching registration")
-	}
-	relMatch()
-	defer RegisterRequiredSecret(matchingSecret)()
-	again, _ := RegisteredSecretSnapshot().EffectiveCorpusRegistration(matchCorpus)
-	if again == registered || again == [32]byte{} {
-		t.Fatal("a new registration of the matching secret reused the old one")
-	}
+	// Projection keys follow registrations, not values.
+	t.Run("Should change the registration only when the matching secret registers again", func(t *testing.T) {
+		const secret = "registration-lifetime-secret"
+		var builder BinaryCorpusBuilder
+		builder.AddString("header " + secret + " footer")
+		corpus := builder.Build()
+		release := RegisterRequiredSecret(secret)
+		t.Cleanup(release)
+		registered, ok := RegisteredSecretSnapshot().EffectiveCorpusRegistration(corpus)
+		if !ok || registered == [32]byte{} {
+			t.Fatalf("matching corpus registration = (%x, %v), want (non-zero, true)", registered, ok)
+		}
+		releaseChurn := RegisterRequiredSecret("another-unrelated-churn-secret")
+		churned, _ := RegisteredSecretSnapshot().EffectiveCorpusRegistration(corpus)
+		releaseChurn()
+		if churned != registered {
+			t.Fatal("unrelated secret changed the matching registration")
+		}
+		release()
+		t.Cleanup(RegisterRequiredSecret(secret))
+		again, _ := RegisteredSecretSnapshot().EffectiveCorpusRegistration(corpus)
+		if again == registered || again == [32]byte{} {
+			t.Fatal("a new registration of the matching secret reused the old one")
+		}
+	})
 
 	// Each reversible form must match, also when its alphabets, padding or letter cases differ. The private
 	// registry holds one secret, so the scan does not use the matcher for many secrets.
@@ -110,13 +118,15 @@ func TestEffectiveCorpusRevisionEdgeCases(t *testing.T) {
 	registry.register(encodedSecret)
 	encoded := registry.snapshot.Load()
 	for i, form := range encodeSingleSecret(encodedSecret) {
-		var builder BinaryCorpusBuilder
-		builder.AddString("prefix " + form + " suffix")
-		corpus := builder.Build()
-		registration, ok := encoded.EffectiveCorpusRegistration(corpus)
-		if !encoded.MayAffectCorpus(corpus) || !ok || registration == [32]byte{} {
-			t.Fatalf("encoding %d of a registered secret did not match: registration=%x, known=%t", i, registration, ok)
-		}
+		t.Run(fmt.Sprintf("Should match encoding %d of a registered secret", i), func(t *testing.T) {
+			var builder BinaryCorpusBuilder
+			builder.AddString("prefix " + form + " suffix")
+			corpus := builder.Build()
+			registration, ok := encoded.EffectiveCorpusRegistration(corpus)
+			if !encoded.MayAffectCorpus(corpus) || !ok || registration == [32]byte{} {
+				t.Fatalf("registration=%x, known=%t, want a match", registration, ok)
+			}
+		})
 	}
 
 	// Registering a secret containing '[' or ']' must perturb the effective revision of a matched corpus

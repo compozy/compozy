@@ -2023,9 +2023,11 @@ func TestPromptMCPActivationLifecycle(t *testing.T) {
 	for _, tc := range []struct {
 		name   string
 		unused bool
+		replay string
 	}{
-		{"Should create a new thread when the reload precedes the first prompt", true},
-		{"Should load the thread when the reload follows a prompt", false},
+		{"Should create a new thread when the reload precedes the first prompt", true, ""},
+		{"Should carry a staged replay to the new thread", true, "staged history of the replaced thread"},
+		{"Should load the thread when the reload follows a prompt", false, ""},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
@@ -2034,6 +2036,7 @@ func TestPromptMCPActivationLifecycle(t *testing.T) {
 			t.Cleanup(func() { reportSessionStop(t, h, active.ID) })
 			previous := active.processHandle()
 			previous.native = threadUseProbe(tc.unused)
+			h.manager.stageResumeReplay(active.ID, tc.replay)
 			want := previous.SessionID
 			if tc.unused {
 				want = ""
@@ -2049,6 +2052,12 @@ func TestPromptMCPActivationLifecycle(t *testing.T) {
 			h.driver.mu.Unlock()
 			if len(starts) != 2 || starts[1].ResumeSessionID != want {
 				t.Fatalf("starts=%d, last resume=%q, want %q", len(starts), starts[len(starts)-1].ResumeSessionID, want)
+			}
+			if prompts := managerPromptCalls(h); len(prompts) != 1 || !strings.Contains(prompts[0].Message, tc.replay) {
+				t.Fatalf("prompts=%+v, want one prompt with the staged replay", prompts)
+			}
+			if pending := h.manager.pendingResumeReplay(active.ID); pending != "" {
+				t.Fatalf("pending replay=%q, want it consumed", pending)
 			}
 			if active.activation.lastReload == nil || active.activation.lastReload.Outcome != "applied" {
 				t.Fatalf("reload=%+v, want applied", active.activation.lastReload)

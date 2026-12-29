@@ -38,7 +38,7 @@ var _ heartbeat.TriageDispatcher = (*TriageDispatcher)(nil)
 func (d *TriageDispatcher) Stop(ctx context.Context, id string) error {
 	err := d.Manager.Stop(ctx, id)
 	if errors.Is(err, ErrSessionNotFound) {
-		return nil
+		return fmt.Errorf("%w: %w", heartbeat.ErrTriageSessionNotFound, err)
 	}
 	if err != nil {
 		return err
@@ -129,13 +129,17 @@ func (d *TriageDispatcher) startBound(
 	opts := triageCreateOpts(target)
 	id, err := d.Manager.createSessionID("")
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("session: create triage session id: %w", err)
 	}
 	if err := bind(id); err != nil {
-		return nil, err
+		return nil, fmt.Errorf("session: bind triage occurrence: %w", err)
 	}
 	opts.DesiredSessionID = id
-	return d.Manager.Create(ctx, &opts)
+	child, err := d.Manager.Create(ctx, &opts)
+	if err != nil {
+		return nil, fmt.Errorf("session: start triage session: %w", err)
+	}
+	return child, nil
 }
 
 func (d *TriageDispatcher) checkPrompt(

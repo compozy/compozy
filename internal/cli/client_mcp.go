@@ -45,8 +45,8 @@ const (
 
 const (
 	hostedMCPProjectionPath = "/api/internal/hosted-mcp/projection"
-	// hostedMCPSnapshotTimeout bounds one catalog read of an open projection stream.
-	hostedMCPSnapshotTimeout = 2 * time.Minute
+	// minHostedMCPSnapshotTimeout is the shortest limit for one catalog read of an open projection stream.
+	minHostedMCPSnapshotTimeout = 2 * time.Minute
 )
 
 // MCPSettingsClient exposes settings-owned MCP management.
@@ -240,10 +240,11 @@ func (c *daemonClient) hostedMCPProjection(
 
 // hostedMCPStreamSnapshot reads the catalog that a stream event announced. A large catalog on a busy
 // daemon can exceed the unary budget, and a failed read ends the stream and starts a full rebuild.
+// A longer client.request_timeout extends the limit.
 func (c *daemonClient) hostedMCPStreamSnapshot(
 	ctx context.Context, bindID string,
 ) (mcppkg.HostedProjectionResponse, error) {
-	ctx, cancel := context.WithTimeout(ctx, hostedMCPSnapshotTimeout)
+	ctx, cancel := context.WithTimeout(ctx, max(minHostedMCPSnapshotTimeout, c.httpClient.Timeout))
 	defer cancel()
 	query := url.Values{"bind_id": {strings.TrimSpace(bindID)}, "stream_snapshot": {"true"}}
 	var response mcppkg.HostedProjectionResponse

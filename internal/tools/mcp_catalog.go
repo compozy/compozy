@@ -209,21 +209,38 @@ func (s *mcpDiscoverySnapshot) secretRegistration(secrets *redact.SecretSnapshot
 	return matches
 }
 
-func (s *mcpDiscoverySnapshot) buildDescriptorView(snapshot *redact.SecretSnapshot) []Descriptor {
+// toolsAt returns the tools that snapshot permits. A masked tool depends only on its published text. The
+// shared view can omit it for raw text that the mask hides, and that text is not in the binding corpus.
+func (s *mcpDiscoverySnapshot) toolsAt(snapshot *redact.SecretSnapshot) []toolcatalog.Tool {
 	shared, raw := s.catalog.ToolsAt(snapshot), s.catalog.Tools()
+	if len(s.masked) == 0 {
+		return shared
+	}
+	tools := make([]toolcatalog.Tool, 0, len(raw))
+	for i := range raw {
+		var tool toolcatalog.Tool
+		permitted := len(shared) > 0 && shared[0].Index == i
+		if permitted {
+			tool, shared = shared[0], shared[1:]
+		}
+		if protected, ok := s.masked[i]; ok {
+			tool, permitted = protected.Redacted(snapshot)
+		}
+		if permitted {
+			tools = append(tools, tool)
+		}
+	}
+	return tools
+}
+
+func (s *mcpDiscoverySnapshot) buildDescriptorView(snapshot *redact.SecretSnapshot) []Descriptor {
+	shared, raw := s.toolsAt(snapshot), s.catalog.Tools()
 	same := len(shared) == len(raw) && (len(raw) == 0 || &shared[0] == &raw[0])
 	safe := make([]Descriptor, 0, len(shared))
 	for i := range shared {
 		item := &shared[i]
 		d := s.descriptors[item.Index]
-		if protected, ok := s.masked[item.Index]; ok {
-			current, valid := protected.Redacted(snapshot)
-			if !valid {
-				continue
-			}
-			item = &current
-		}
-		if !same || len(s.masked) > 0 {
+		if !same {
 			if toolmeta.ValidateDescriptorMetadata(item.FriendlyVerb, item.Preview) != nil {
 				continue
 			}

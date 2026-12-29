@@ -365,8 +365,9 @@ func TestPromptPrependsSystemPromptOnce(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Prompt(refused) error = %v", err)
 	}
-	if events := collectEvents(t, refused); len(events) != 1 || events[0].Type != EventTypeError {
-		t.Fatalf("refused prompt events = %#v, want one local error", events)
+	if events := collectEvents(t, refused); len(events) != 1 || events[0].Type != EventTypeError ||
+		!strings.Contains(events[0].Error, ErrPromptImagesUnsupported.Error()) {
+		t.Fatalf("refused prompt events = %#v, want one unsupported image error", events)
 	}
 	if !proc.ThreadUnused() {
 		t.Fatal("a prompt that never left the daemon marked the thread as used")

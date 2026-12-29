@@ -2154,8 +2154,8 @@ func TestTriageDispatcher(t *testing.T) {
 		if _, err := h.manager.Status(t.Context(), ordinary.ID); err != nil {
 			t.Fatalf("ordinary session lost: %v", err)
 		}
-		if err := dispatcher.Stop(t.Context(), triage.ID); err != nil {
-			t.Fatal(err)
+		if err := dispatcher.Stop(t.Context(), triage.ID); !errors.Is(err, heartbeat.ErrTriageSessionNotFound) {
+			t.Fatalf("stop of an expired triage = %v, want %v", err, heartbeat.ErrTriageSessionNotFound)
 		}
 	})
 
@@ -2355,8 +2355,8 @@ func TestTriageDispatcher(t *testing.T) {
 		if _, err := h.manager.Status(t.Context(), hidden); err == nil {
 			t.Fatal("quiet session retained")
 		}
-		if err := dispatcher.Stop(t.Context(), hidden); err != nil {
-			t.Fatalf("recover deleted quiet triage: %v", err)
+		if err := dispatcher.Stop(t.Context(), hidden); !errors.Is(err, heartbeat.ErrTriageSessionNotFound) {
+			t.Fatalf("recover deleted quiet triage = %v, want %v", err, heartbeat.ErrTriageSessionNotFound)
 		}
 		h.driver.mu.Lock()
 		defer h.driver.mu.Unlock()
