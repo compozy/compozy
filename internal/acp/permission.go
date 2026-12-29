@@ -404,7 +404,11 @@ func isWithinRoot(root, target string) bool {
 
 func parsePermissionDecision(raw string) (permissionDecision, error) {
 	switch permissionDecision(strings.TrimSpace(raw)) {
-	case decisionAllowOnce, decisionAllowAlways, decisionRejectOnce, decisionRejectAlways:
+	case decisionAllowOnce,
+		PermissionDecisionAllowSession,
+		decisionAllowAlways,
+		decisionRejectOnce,
+		decisionRejectAlways:
 		return permissionDecision(strings.TrimSpace(raw)), nil
 	default:
 		return "", fmt.Errorf("acp: invalid decision %q", raw)

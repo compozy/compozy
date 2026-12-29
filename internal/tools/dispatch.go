@@ -171,9 +171,6 @@ func (r *RuntimeRegistry) executeDispatchTarget(
 	if err := checkPinnedResultView(target.descriptor, patchedReq); err != nil {
 		return ToolResult{}, r.failDispatch(ctx, target, patchedReq, started, err, ToolCallDenied)
 	}
-	if err := r.authorizeDispatchInput(ctx, scope, target.descriptor, patchedReq); err != nil {
-		return ToolResult{}, r.failDispatch(ctx, target, patchedReq, started, err, ToolCallDenied)
-	}
 	if err := contextErr(ctx, target.descriptor.ID); err != nil {
 		return ToolResult{}, r.failDispatch(ctx, target, patchedReq, started, err, ToolCallFailed)
 	}
@@ -187,6 +184,12 @@ func (r *RuntimeRegistry) executeDispatchTarget(
 		if err := r.ensureDispatchTargetCallable(ctx, target, patchedReq, started); err != nil {
 			return ToolResult{}, err
 		}
+	}
+	if err := r.authorizeDispatchInput(ctx, scope, target.descriptor, patchedReq); err != nil {
+		return ToolResult{}, r.failDispatch(ctx, target, patchedReq, started, err, ToolCallDenied)
+	}
+	if err := contextErr(ctx, target.descriptor.ID); err != nil {
+		return ToolResult{}, r.failDispatch(ctx, target, patchedReq, started, err, ToolCallFailed)
 	}
 	if err := r.requestApproval(ctx, scope, target, &patchedReq); err != nil {
 		return ToolResult{}, r.failDispatch(ctx, target, patchedReq, started, err, ToolCallDenied)

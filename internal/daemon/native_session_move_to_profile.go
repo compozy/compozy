@@ -95,7 +95,11 @@ func (n *daemonNativeTools) authorizeNativeProfileMove(
 	}
 	for _, descriptor := range builtintools.NativeDescriptors() {
 		if descriptor.ID == req.ToolID {
-			selection := nativeProfileSelectionInput{requested: targetProfile, present: true}
+			selection, err := decodeNativeProfileSelection(descriptor, req)
+			if err != nil {
+				return err
+			}
+			selection.requested, selection.present = targetProfile, true
 			return n.authorizeNativeProfileSwitch(ctx, scope, req, descriptor, selection, targetID)
 		}
 	}

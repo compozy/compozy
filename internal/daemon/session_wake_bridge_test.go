@@ -956,11 +956,14 @@ func TestMonitorSessionTargets(t *testing.T) {
 		if err != nil || profileID != store.DefaultProfileID {
 			t.Fatalf("profile = %q, %v; want %q", profileID, err, store.DefaultProfileID)
 		}
-		native := &daemonNativeTools{deps: &daemonNativeToolsDeps{Sessions: manager}}
-		if err := native.requireWorkspaceLayoutAuthority(
+		policy := &recordingNativeWorkspaceAccessPolicy{
+			decision: workspaceaccess.Decision{Allowed: true, Source: workspaceaccess.SourceAgentGrant},
+		}
+		native := &daemonNativeTools{deps: &daemonNativeToolsDeps{Sessions: manager, WorkspaceAccess: policy}}
+		if err := native.requireAggregateAccess(
 			ctx, "compozy__workspace_move", toolspkg.Scope{SessionID: "sess-stored"},
 		); err != nil {
-			t.Fatalf("layout authority error = %v, want the stored unrestricted access", err)
+			t.Fatalf("layout authority error = %v, want the policy to admit the stored profile", err)
 		}
 		if reads := authority.reads.Load(); reads != 0 {
 			t.Fatalf("display authority reads = %d, want 0", reads)

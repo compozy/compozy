@@ -293,7 +293,7 @@ func TestWorkspaceAccessIntegration(t *testing.T) {
 			t.Fatalf("SessionFacts(live) error = %v", err)
 		}
 		if mode.Mode != workspaceaccess.ModeApproveAll {
-			t.Fatalf("SessionFacts(live) = %q, want %q", mode, workspaceaccess.ModeApproveAll)
+			t.Fatalf("SessionFacts(live) = %+v, want %q", mode, workspaceaccess.ModeApproveAll)
 		}
 		if _, err := source.SessionFacts(testutil.Context(t), "missing"); !errors.Is(
 			err,
@@ -333,8 +333,8 @@ func TestWorkspaceAccessIntegration(t *testing.T) {
 		if err != nil {
 			t.Fatalf("workspaceaccess.New() error = %v", err)
 		}
-		cache.PutConsent(testutil.Context(t), managed.ID, workspaceaccess.ConsentAllow)
 		req := workspaceAccessIntegrationRequest(workspaceAccessIntegrationTarget)
+		cache.PutConsent(testutil.Context(t), managed.ID, req.Target.PlaceKey(), workspaceaccess.ConsentAllow)
 		req.Actor.SessionID = managed.ID
 
 		decision, err := policy.Authorize(testutil.Context(t), req)
@@ -347,7 +347,12 @@ func TestWorkspaceAccessIntegration(t *testing.T) {
 		if err := manager.Stop(testutil.Context(t), managed.ID); err != nil {
 			t.Fatalf("Manager.Stop() error = %v", err)
 		}
-		if consent, ok := cache.ConsentFor(testutil.Context(t), managed.ID); ok || consent != "" {
+		if consent, ok := cache.ConsentFor(
+			testutil.Context(t),
+			managed.ID,
+			req.Target.PlaceKey(),
+		); ok ||
+			consent != "" {
 			t.Fatalf("ConsentFor(stopped session) = (%q, %t), want miss", consent, ok)
 		}
 	})
@@ -540,14 +545,14 @@ type workspaceAccessIntegrationConsentStub struct{}
 
 func (workspaceAccessIntegrationConsentStub) ConsentFor(
 	context.Context,
-	string,
+	string, string,
 ) (workspaceaccess.Consent, bool) {
 	return "", false
 }
 
 func (workspaceAccessIntegrationConsentStub) PutConsent(
 	context.Context,
-	string,
+	string, string,
 	workspaceaccess.Consent,
 ) {
 }

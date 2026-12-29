@@ -9,9 +9,19 @@ import (
 	"github.com/compozy/compozy/internal/workspaceaccess"
 )
 
+type consentKey struct{ session, place string }
+
+type reachQuestion struct {
+	done    chan struct{}
+	cancel  context.CancelFunc
+	consent workspaceaccess.Consent
+	err     error
+}
+
 type workspaceAccessConsentCache struct {
-	mu        sync.RWMutex
-	bySession map[string]workspaceaccess.Consent
+	mu      sync.Mutex
+	answers map[consentKey]workspaceaccess.Consent
+	pending map[consentKey]*reachQuestion
 }
 
 var (
@@ -20,35 +30,81 @@ var (
 )
 
 func newWorkspaceAccessConsentCache() *workspaceAccessConsentCache {
-	return &workspaceAccessConsentCache{bySession: make(map[string]workspaceaccess.Consent)}
+	return &workspaceAccessConsentCache{
+		answers: make(map[consentKey]workspaceaccess.Consent),
+		pending: make(map[consentKey]*reachQuestion),
+	}
 }
 
 func (c *workspaceAccessConsentCache) ConsentFor(
 	_ context.Context,
-	sessionID string,
+	sessionID, place string,
 ) (workspaceaccess.Consent, bool) {
-	sessionID = strings.TrimSpace(sessionID)
-	if sessionID == "" {
-		return "", false
-	}
-	c.mu.RLock()
-	defer c.mu.RUnlock()
-	consent, ok := c.bySession[sessionID]
-	return consent, ok
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	answer, ok := c.answers[consentKey{strings.TrimSpace(sessionID), place}]
+	return answer, ok
 }
 
 func (c *workspaceAccessConsentCache) PutConsent(
 	_ context.Context,
-	sessionID string,
+	sessionID, place string,
 	consent workspaceaccess.Consent,
 ) {
 	sessionID = strings.TrimSpace(sessionID)
-	if sessionID == "" {
+	if sessionID == "" || place == "" {
 		return
 	}
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	c.bySession[sessionID] = consent
+	c.answers[consentKey{sessionID, place}] = consent
+}
+
+// Only the displayed call can use a one-time answer. Other calls recheck the place.
+func (c *workspaceAccessConsentCache) ask(
+	ctx context.Context,
+	key consentKey,
+	show func(context.Context) (workspaceaccess.Consent, bool, error),
+) (bool, error) {
+	for {
+		c.mu.Lock()
+		if answer, ok := c.answers[key]; ok {
+			c.mu.Unlock()
+			return answer == workspaceaccess.ConsentAllow, nil
+		}
+		if active := c.pending[key]; active != nil {
+			c.mu.Unlock()
+			select {
+			case <-ctx.Done():
+				return false, ctx.Err()
+			case <-active.done:
+				if active.err != nil || active.consent != "" {
+					return active.consent == workspaceaccess.ConsentAllow, active.err
+				}
+				continue
+			}
+		}
+		questionCtx, cancel := context.WithCancel(context.WithoutCancel(ctx))
+		question := &reachQuestion{done: make(chan struct{}), cancel: cancel}
+		c.pending[key] = question
+		c.mu.Unlock()
+
+		consent, allowed, err := show(questionCtx)
+		c.mu.Lock()
+		if questionCtx.Err() != nil {
+			allowed, err = false, questionCtx.Err()
+		}
+		cancel()
+		if err == nil && consent != "" && key.place != "" {
+			question.consent = consent
+			c.answers[key] = consent
+		}
+		question.err = err
+		delete(c.pending, key)
+		close(question.done)
+		c.mu.Unlock()
+		return allowed, err
+	}
 }
 
 func (*workspaceAccessConsentCache) OnSessionCreated(context.Context, *session.Session) {}
@@ -57,11 +113,17 @@ func (c *workspaceAccessConsentCache) OnSessionStopped(_ context.Context, sess *
 	if sess == nil {
 		return
 	}
-	sessionID := strings.TrimSpace(sess.ID)
-	if sessionID == "" {
-		return
-	}
+	id := strings.TrimSpace(sess.ID)
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	delete(c.bySession, sessionID)
+	for k := range c.answers {
+		if k.session == id {
+			delete(c.answers, k)
+		}
+	}
+	for k, q := range c.pending {
+		if k.session == id {
+			q.cancel()
+		}
+	}
 }

@@ -18,7 +18,6 @@ const (
 	workspaceAccessAllowOnceID     acpsdk.PermissionOptionId = "allow_once"
 	workspaceAccessAllowSessionID  acpsdk.PermissionOptionId = "allow_session"
 	workspaceAccessAllowAlwaysID   acpsdk.PermissionOptionId = "allow_always"
-	workspaceAccessRejectOnceID    acpsdk.PermissionOptionId = "reject_once"
 	workspaceAccessRejectSessionID acpsdk.PermissionOptionId = "reject_session"
 )
 
@@ -36,6 +35,7 @@ type workspaceAccessPrompter interface {
 // the durable key that answer leaves for the same agent, tool, and target scope. A target that
 // resolves to no owner has no key, yet asks the same question so the prompt reveals nothing.
 type workspaceAccessPrompt struct {
+	place            string
 	unresolvedTarget bool
 	targetWorkspace  string
 	label            string
@@ -44,11 +44,12 @@ type workspaceAccessPrompt struct {
 }
 
 type workspaceAccessPromptBridge struct {
-	sessions func() sessionPermissionRequester
-	timeout  time.Duration
-	consent  workspaceaccess.SessionConsentCache
-	grants   toolspkg.ApprovalGrantStore
-	logger   *slog.Logger
+	sessions               func() sessionPermissionRequester
+	permissionWaitResolver acp.PermissionWaitResolver
+	timeout                time.Duration
+	consent                *workspaceAccessConsentCache
+	grants                 toolspkg.ApprovalGrantStore
+	logger                 *slog.Logger
 }
 
 var _ workspaceAccessPrompter = (*workspaceAccessPromptBridge)(nil)
@@ -56,7 +57,7 @@ var _ workspaceAccessPrompter = (*workspaceAccessPromptBridge)(nil)
 func newWorkspaceAccessPromptBridge(
 	sessions func() sessionPermissionRequester,
 	timeout time.Duration,
-	consent workspaceaccess.SessionConsentCache,
+	consent *workspaceAccessConsentCache,
 	grants toolspkg.ApprovalGrantStore,
 	logger *slog.Logger,
 ) *workspaceAccessPromptBridge {
@@ -85,47 +86,77 @@ func (b *workspaceAccessPromptBridge) RequestWorkspaceAccess(
 	if b == nil {
 		return false, errors.New("daemon: workspace access prompt channel is unavailable")
 	}
-	remember := b.grants != nil && prompt.remember && descriptor.ReadOnly &&
-		(prompt.grant != nil || prompt.unresolvedTarget)
-	var grant *toolspkg.ApprovalGrantKey
-	if remember {
-		grant = prompt.grant
+	sessionID := strings.TrimSpace(scope.SessionID)
+	if sessionID == "" {
+		sessionID = strings.TrimSpace(call.SessionID)
 	}
-	if b.rememberedAllow(ctx, grant) {
-		return true, nil
+	if sessionID == "" || b.consent == nil {
+		return false, errors.New("daemon: workspace access session or consent cache is unavailable")
+	}
+	return b.consent.ask(
+		ctx,
+		consentKey{sessionID, prompt.place},
+		func(questionCtx context.Context) (workspaceaccess.Consent, bool, error) {
+			return b.showQuestion(questionCtx, sessionID, scope, call, descriptor, prompt)
+		},
+	)
+}
+
+type reachTimeout struct {
+	place string
+	wait  time.Duration
+}
+
+func (e *reachTimeout) Error() string {
+	return fmt.Sprintf("Nobody answered the question about %s in %s.", e.place, e.wait)
+}
+
+func (*reachTimeout) Unwrap() error { return context.DeadlineExceeded }
+
+func (b *workspaceAccessPromptBridge) showQuestion(
+	ctx context.Context,
+	sessionID string,
+	scope toolspkg.Scope,
+	call toolspkg.CallRequest,
+	descriptor toolspkg.Descriptor,
+	prompt workspaceAccessPrompt,
+) (workspaceaccess.Consent, bool, error) {
+	remember := b.grants != nil && descriptor.ReadOnly && prompt.remember &&
+		(prompt.grant != nil || prompt.unresolvedTarget)
+	if remember && b.rememberedAllow(ctx, prompt.grant) {
+		return "", true, nil
 	}
 	if b.sessions == nil {
-		return false, errors.New("daemon: workspace access prompt channel is unavailable")
+		return "", false, errors.New("daemon: workspace access prompt channel is unavailable")
 	}
 	sessions := b.sessions()
 	if sessions == nil {
-		return false, errors.New("daemon: workspace access prompt channel is unavailable")
+		return "", false, errors.New("daemon: workspace access prompt channel is unavailable")
 	}
-	sessionID := strings.TrimSpace(call.SessionID)
-	if sessionID == "" {
-		sessionID = strings.TrimSpace(scope.SessionID)
-	}
-	if sessionID == "" {
-		return false, errors.New("daemon: workspace access prompt session is unavailable")
-	}
-	timeout := b.timeout
-	if timeout <= 0 {
-		timeout = 120 * time.Second
-	}
-	detached := context.WithoutCancel(ctx)
-	promptCtx, cancel := context.WithTimeout(detached, timeout)
+	wait := toolApprovalBridge{timeout: b.timeout, permissionWaitResolver: b.permissionWaitResolver}
+	timeout := wait.sessionRequestTimeout(sessionID, descriptor.ID)
+	promptCtx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
-	title := workspaceAccessPromptTitle(prompt.label, descriptor.ReadOnly)
 	input := workspaceAccessPromptInput(descriptor.ID, prompt.label)
+	place := prompt.label
 	if prompt.targetWorkspace != "" {
 		if prompt.targetWorkspace == workspaceaccess.UserSelector {
-			title += " in User scope"
+			place += " in User scope"
 		} else {
-			title += " in workspace " + prompt.targetWorkspace
+			place += " in workspace " + prompt.targetWorkspace
 		}
 		input["target_workspace_id"] = prompt.targetWorkspace
 	}
+	agent := scope.AgentName
+	if agent == "" {
+		agent = "This session"
+	}
+	title := agent + " wants to work in " + place
+	input["action"] = toolApprovalRawInput(call.Input)
+	input["place"] = place
+	input["agent"] = agent
 	response, err := sessions.RequestPermission(promptCtx, sessionID, acp.RequestPermissionRequest{
+		Meta:      map[string]any{acp.PermissionToolIDMetaKey: descriptor.ID.String()},
 		SessionId: acpsdk.SessionId(sessionID),
 		ToolCall: acpsdk.ToolCallUpdate{
 			ToolCallId: acpsdk.ToolCallId(toolApprovalCallID(call)),
@@ -135,93 +166,73 @@ func (b *workspaceAccessPromptBridge) RequestWorkspaceAccess(
 		},
 		Options: workspaceAccessPromptOptions(remember),
 	})
-	if err != nil {
-		if errors.Is(promptCtx.Err(), context.DeadlineExceeded) {
-			return false, fmt.Errorf("daemon: workspace access prompt timed out: %w", promptCtx.Err())
-		}
-		return false, fmt.Errorf("daemon: workspace access prompt failed: %w", err)
+	if errors.Is(promptCtx.Err(), context.DeadlineExceeded) || errors.Is(err, acp.ErrPermissionExpired) ||
+		errors.Is(err, context.DeadlineExceeded) {
+		return "", false, &reachTimeout{place: place, wait: timeout}
 	}
-	return b.applyWorkspaceAccessOutcome(promptCtx, sessionID, workspaceAccessAnswer{
-		remember: remember, grant: grant,
-	}, response.Outcome)
-}
-
-// workspaceAccessAnswer is what an "Always allow" answer to one prompt may leave behind.
-type workspaceAccessAnswer struct {
-	remember bool
-	grant    *toolspkg.ApprovalGrantKey
-}
-
-func (b *workspaceAccessPromptBridge) applyWorkspaceAccessOutcome(
-	ctx context.Context,
-	sessionID string,
-	answer workspaceAccessAnswer,
-	outcome acpsdk.RequestPermissionOutcome,
-) (bool, error) {
+	if err != nil {
+		return "", false, fmt.Errorf("daemon: workspace access prompt failed: %w", err)
+	}
+	if promptCtx.Err() != nil {
+		return "", false, promptCtx.Err()
+	}
+	outcome := response.Outcome
 	if err := outcome.Validate(); err != nil {
-		return false, fmt.Errorf("daemon: validate workspace access prompt outcome: %w", err)
+		return "", false, fmt.Errorf("daemon: validate workspace access prompt outcome: %w", err)
 	}
 	if outcome.Selected == nil {
-		return false, errors.New("daemon: workspace access prompt returned no selected outcome")
+		return "", false, errors.New("daemon: workspace access prompt returned no selected outcome")
 	}
+	var consent workspaceaccess.Consent
 	switch outcome.Selected.OptionId {
 	case workspaceAccessAllowOnceID:
-		return true, nil
-	case workspaceAccessRejectOnceID:
-		return false, nil
-	case workspaceAccessAllowAlwaysID:
-		if !answer.remember {
-			return false, errors.New("daemon: workspace access prompt selected an unavailable option")
-		}
-		if answer.grant == nil {
-			// An unresolved target has no scope to remember; the handler reports it as not found.
-			return true, nil
-		}
-		if err := b.rememberAllow(ctx, *answer.grant); err != nil {
-			return false, err
-		}
-		return true, nil
 	case workspaceAccessAllowSessionID:
-		if answer.remember {
-			return false, errors.New("daemon: workspace access prompt selected an unavailable option")
-		}
-		if b.consent == nil {
-			return false, errors.New("daemon: workspace access consent cache is unavailable")
-		}
-		b.consent.PutConsent(ctx, sessionID, workspaceaccess.ConsentAllow)
-		return true, nil
+		consent = workspaceaccess.ConsentAllow
 	case workspaceAccessRejectSessionID:
-		if b.consent == nil {
-			return false, errors.New("daemon: workspace access consent cache is unavailable")
+		return workspaceaccess.ConsentReject, false, nil
+	case workspaceAccessAllowAlwaysID:
+		if !remember {
+			return "", false, errors.New("daemon: workspace access prompt selected an unavailable option")
 		}
-		b.consent.PutConsent(ctx, sessionID, workspaceaccess.ConsentReject)
-		return false, nil
+		if prompt.grant != nil {
+			if err := b.rememberAllow(promptCtx, *prompt.grant); err != nil {
+				return "", false, err
+			}
+		}
 	default:
-		return false, errors.New("daemon: workspace access prompt selected an unknown option")
+		return "", false, errors.New("daemon: workspace access prompt selected an unknown option")
 	}
+	toolspkg.MarkReachActionApproved(ctx, descriptor.ID)
+	return consent, true, nil
 }
 
-// workspaceAccessPromptOptions offers a remembered "Always allow" for a read crossing; writes keep
-// the per-session answer.
 func workspaceAccessPromptOptions(remember bool) []acpsdk.PermissionOption {
-	allow := acpsdk.PermissionOption{
-		Kind:     acpsdk.PermissionOptionKindAllowAlways,
-		Name:     "Allow for this session",
-		OptionId: workspaceAccessAllowSessionID,
-	}
-	if remember {
-		allow.Name, allow.OptionId = "Always allow", workspaceAccessAllowAlwaysID
-	}
-	return []acpsdk.PermissionOption{
+	options := []acpsdk.PermissionOption{
 		{Kind: acpsdk.PermissionOptionKindAllowOnce, Name: "Allow once", OptionId: workspaceAccessAllowOnceID},
-		allow,
-		{Kind: acpsdk.PermissionOptionKindRejectOnce, Name: "Reject once", OptionId: workspaceAccessRejectOnceID},
 		{
-			Kind:     acpsdk.PermissionOptionKindRejectAlways,
-			Name:     "Reject for this session",
-			OptionId: workspaceAccessRejectSessionID,
+			Kind:     acpsdk.PermissionOptionKindAllowAlways,
+			Name:     "Allow for this session",
+			OptionId: workspaceAccessAllowSessionID,
 		},
 	}
+	if remember {
+		options = append(
+			options,
+			acpsdk.PermissionOption{
+				Kind:     acpsdk.PermissionOptionKindAllowAlways,
+				Name:     "Always allow",
+				OptionId: workspaceAccessAllowAlwaysID,
+			},
+		)
+	}
+	return append(
+		options,
+		acpsdk.PermissionOption{
+			Kind:     acpsdk.PermissionOptionKindRejectAlways,
+			Name:     "Reject",
+			OptionId: workspaceAccessRejectSessionID,
+		},
+	)
 }
 
 // nativeAccessPromptSessionPrefix marks a prompt target that names a session rather than a
@@ -234,25 +245,6 @@ const workspaceAccessPromptToolIDKey = "tool_id"
 // nativeAccessPromptProfilePrefix marks a prompt target that names another profile.
 const nativeAccessPromptProfilePrefix = "profile "
 
-// workspaceAccessPromptTitle names the operation, so approving a write is never presented as a read.
-func workspaceAccessPromptTitle(target string, readOnly bool) string {
-	target = strings.TrimSpace(target)
-	verb := "Change"
-	if readOnly {
-		verb = "Read"
-	}
-	if sessionID, ok := strings.CutPrefix(target, nativeAccessPromptSessionPrefix); ok {
-		return fmt.Sprintf("%s session %s outside this workspace or profile", verb, sessionID)
-	}
-	if profile, ok := strings.CutPrefix(target, nativeAccessPromptProfilePrefix); ok {
-		return fmt.Sprintf("%s %s", verb, workspaceAccessProfileSubject(profile))
-	}
-	if !readOnly {
-		return fmt.Sprintf("Change workspace %s", target)
-	}
-	return fmt.Sprintf("Access workspace %s", target)
-}
-
 func workspaceAccessPromptInput(id toolspkg.ToolID, target string) map[string]any {
 	target = strings.TrimSpace(target)
 	if sessionID, ok := strings.CutPrefix(target, nativeAccessPromptSessionPrefix); ok {
@@ -261,12 +253,11 @@ func workspaceAccessPromptInput(id toolspkg.ToolID, target string) map[string]an
 	if profile, ok := strings.CutPrefix(target, nativeAccessPromptProfilePrefix); ok {
 		return map[string]any{workspaceAccessPromptToolIDKey: id.String(), "target_profile": profile}
 	}
-	return map[string]any{workspaceAccessPromptToolIDKey: id.String(), "target_workspace_id": target}
-}
-
-func workspaceAccessProfileSubject(profile string) string {
-	if profile == "all profiles" {
-		return "all profiles"
+	if computer, ok := strings.CutPrefix(target, "computer "); ok {
+		return map[string]any{workspaceAccessPromptToolIDKey: id.String(), "target_computer_id": computer}
 	}
-	return "profile " + profile
+	if target == "All projects" {
+		return map[string]any{workspaceAccessPromptToolIDKey: id.String(), "all_profiles": true}
+	}
+	return map[string]any{workspaceAccessPromptToolIDKey: id.String(), "target_workspace_id": target}
 }

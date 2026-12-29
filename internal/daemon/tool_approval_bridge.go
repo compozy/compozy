@@ -113,6 +113,11 @@ func (b *toolApprovalBridge) RequestToolApproval(
 			return durableErr
 		}
 	}
+	if toolspkg.ConsumeReachActionApproval(ctx, toolID) {
+		setToolApprovalLabel(request, toolApprovalApprovedOnceLabel)
+		b.logToolApprovalApplied(ctx, scope, *request, "reach_question")
+		return nil
+	}
 	if b == nil || b.sessions == nil {
 		return toolApprovalError(
 			toolID,

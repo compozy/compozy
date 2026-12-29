@@ -70,10 +70,8 @@ type Decision struct {
 	Source         DecisionSource
 	PromptEligible bool
 	// Denial names the axis that refused a denied decision; empty when allowed.
-	Denial Denial
-	// NeedsGrantAfterConsent marks a prompt-eligible write to another profile or through an
-	// aggregate: an operator "allow" grants reach, but the write itself still needs the grant.
-	NeedsGrantAfterConsent bool
+	Denial  Denial
+	Folders string
 }
 
 // Policy is the single decision funnel for cross-workspace access.
@@ -84,6 +82,7 @@ type Policy interface {
 type TargetKind string
 
 const (
+	TargetComputer  TargetKind = "computer"
 	TargetWorkspace TargetKind = "workspace"
 	TargetUser      TargetKind = "user"
 	TargetAggregate TargetKind = "aggregate"
@@ -95,6 +94,7 @@ const (
 
 type TargetRef struct {
 	Kind        TargetKind
+	ComputerID  string
 	WorkspaceID string
 	ProfileID   string
 	AllProfiles bool
@@ -110,4 +110,22 @@ func ScopeTarget(workspaceID, profileID string) TargetRef {
 		return TargetRef{Kind: TargetUser, ProfileID: profileID}
 	}
 	return TargetRef{Kind: TargetWorkspace, WorkspaceID: workspaceID, ProfileID: profileID}
+}
+
+// PlaceKey identifies one resolved place. An unresolved target cannot retain consent.
+func (t TargetRef) PlaceKey() string {
+	switch {
+	case t.AllProfiles:
+		return "all"
+	case t.Kind == TargetWorkspace:
+		return "ws:" + t.WorkspaceID + ":" + t.ProfileID
+	case t.Kind == TargetUser:
+		return "user:" + t.ProfileID
+	case t.Kind == TargetAggregate:
+		return "profile:" + t.ProfileID
+	case t.Kind == TargetComputer:
+		return "computer:" + t.ComputerID
+	default:
+		return ""
+	}
 }

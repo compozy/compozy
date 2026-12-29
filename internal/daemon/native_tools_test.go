@@ -10631,7 +10631,7 @@ func (p *consentAwareNativeWorkspaceAccessPolicy) Authorize(
 	ctx context.Context,
 	req workspaceaccess.Request,
 ) (workspaceaccess.Decision, error) {
-	if consent, ok := p.cache.ConsentFor(ctx, req.Actor.SessionID); ok {
+	if consent, ok := p.cache.ConsentFor(ctx, req.Actor.SessionID, req.Target.PlaceKey()); ok {
 		return workspaceaccess.Decision{
 			Allowed: consent == workspaceaccess.ConsentAllow,
 			Source:  workspaceaccess.SourceSessionConsent,
@@ -12819,7 +12819,16 @@ func newDaemonNativeRegistryWithPolicyResolverAndWorkspaceAccess(
 	if err != nil {
 		t.Fatalf("builtin.ToolsetCatalog() error = %v", err)
 	}
-	workspaceBinder := newNativeWorkspaceInputBinder(deps.Workspaces, deps.Sessions, workspaceAccess, nil)
+	if workspaceAccess == nil {
+		workspaceAccess = deps.WorkspaceAccess
+	}
+	workspaceBinder := newNativeWorkspaceInputBinder(
+		deps.Workspaces,
+		deps.Sessions,
+		workspaceAccess,
+		deps.WorkspaceAccessPrompter,
+	)
+	workspaceBinder.profiles = deps.Profiles
 	registryOptions := []toolspkg.RegistryOption{
 		toolspkg.WithProviders(provider),
 		toolspkg.WithPolicyInputResolver(resolver, toolsets),
@@ -15365,11 +15374,16 @@ func TestNativeWorkspaceLayoutTools(t *testing.T) {
 				workspaceID = ""
 			}
 			return &session.Info{
-				ID: id, WorkspaceID: workspaceID, ProfileID: store.DefaultProfileID, EffectiveWorkspaceAccess: access,
+				ID:                       id,
+				WorkspaceID:              workspaceID,
+				ProfileID:                store.DefaultProfileID,
+				State:                    session.StateActive,
+				EffectiveWorkspaceAccess: access,
+				EffectivePermissions:     "deny-all",
 			}, nil
 		}
 		registry := newDaemonNativeRegistry(t, &daemonNativeToolsDeps{
-			Sessions:   sessions,
+			Sessions: sessions, WorkspaceAccess: testReachPolicy(t, sessions),
 			Workspaces: workspaces,
 		}, nativeApproveAllPolicyInputs())
 		return sessions, registry
@@ -15533,11 +15547,11 @@ func TestNativeSessionCleanupTool(t *testing.T) {
 		sessions.StatusFn = func(_ context.Context, id string) (*session.Info, error) {
 			return &session.Info{
 				ID: id, ProfileID: store.DefaultProfileID, WorkspaceID: "ws-1", State: session.StateActive,
-				EffectiveWorkspaceAccess: access,
+				EffectiveWorkspaceAccess: access, EffectivePermissions: "deny-all",
 			}, nil
 		}
 		registry := newDaemonNativeRegistry(t, &daemonNativeToolsDeps{
-			Sessions:   sessions,
+			Sessions: sessions, WorkspaceAccess: testReachPolicy(t, sessions),
 			Workspaces: nativeTestWorkspaceService(t),
 		}, nativeApproveAllPolicyInputs())
 		return sessions, registry
@@ -15688,7 +15702,7 @@ func TestNativeSessionArchiveStoppedTool(t *testing.T) {
 		sessions.StatusFn = func(_ context.Context, id string) (*session.Info, error) {
 			return &session.Info{
 				ID: id, ProfileID: callerProfileID, WorkspaceID: "ws-1", State: session.StateActive,
-				EffectiveWorkspaceAccess: access,
+				EffectiveWorkspaceAccess: access, EffectivePermissions: "deny-all",
 			}, nil
 		}
 		workspaces := nativeTestWorkspaceService(t)
@@ -15702,7 +15716,7 @@ func TestNativeSessionArchiveStoppedTool(t *testing.T) {
 			return workspace, err
 		}
 		registry := newDaemonNativeRegistry(t, &daemonNativeToolsDeps{
-			Sessions:   sessions,
+			Sessions: sessions, WorkspaceAccess: testReachPolicy(t, sessions),
 			Workspaces: workspaces,
 		}, nativeApproveAllPolicyInputs())
 		return sessions, registry
@@ -17849,7 +17863,7 @@ func TestNativeSessionMoveToProfile(t *testing.T) {
 	t.Run("Should deny the move without permission to write the target profile", func(t *testing.T) {
 		t.Parallel()
 		registry, _, calls := newRegistry(t, workspaceaccess.Decision{
-			Denial: workspaceaccess.DenialNeedsGrant,
+			Denial: workspaceaccess.DenialModeDenyAll,
 		}, func(session.MoveToProfileOpts) error { return nil })
 		_, err := registry.Call(t.Context(), agent, request("sess-source"))
 		if !errors.Is(err, toolspkg.ErrToolDenied) || len(*calls) != 0 {

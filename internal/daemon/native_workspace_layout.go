@@ -28,9 +28,7 @@ type workspaceLayoutCall func(
 	input workspaceLayoutInput,
 ) (toolspkg.ToolResult, error)
 
-// workspaceLayoutTool binds one workspace layout operation. The layout spans
-// every workspace of the caller profile, so it is an aggregate surface: only
-// the operator or a session with the unrestricted grant may use it.
+// Each layout operation applies to one profile.
 func (n *daemonNativeTools) workspaceLayoutTool(call workspaceLayoutCall) toolspkg.NativeToolFunc {
 	return func(ctx context.Context, scope toolspkg.Scope, req toolspkg.CallRequest) (toolspkg.ToolResult, error) {
 		var input workspaceLayoutInput
@@ -44,7 +42,7 @@ func (n *daemonNativeTools) workspaceLayoutTool(call workspaceLayoutCall) toolsp
 				"workspace layout capability is unavailable",
 			)
 		}
-		if err := n.requireWorkspaceLayoutAuthority(ctx, req.ToolID, scope); err != nil {
+		if err := n.requireAggregateAccess(ctx, req.ToolID, scope); err != nil {
 			return toolspkg.ToolResult{}, err
 		}
 		readScope, err := n.nativeProfileReadScope(ctx, scope)
@@ -60,26 +58,6 @@ func (n *daemonNativeTools) workspaceLayoutTool(call workspaceLayoutCall) toolsp
 		}
 		return result, err
 	}
-}
-
-func (n *daemonNativeTools) requireWorkspaceLayoutAuthority(
-	ctx context.Context,
-	id toolspkg.ToolID,
-	scope toolspkg.Scope,
-) error {
-	if nativeWorkspaceScopeHasOperatorAuthority(scope) {
-		return nil
-	}
-	if n.deps.Sessions != nil && strings.TrimSpace(scope.SessionID) != "" {
-		info, err := storedSessionStatus(ctx, n.deps.Sessions, scope.SessionID)
-		if err != nil {
-			return err
-		}
-		if info != nil && info.EffectiveWorkspaceAccess == workspaceaccess.Unrestricted {
-			return nil
-		}
-	}
-	return nativeWorkspaceAccessDecisionError(id, workspaceaccess.Decision{Denial: workspaceaccess.DenialNeedsGrant})
 }
 
 // resolveWorkspaceLayoutInput maps workspace references to registry ids;

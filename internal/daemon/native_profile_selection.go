@@ -101,13 +101,26 @@ func (n *daemonNativeTools) nativeProfileTarget(
 	req toolspkg.CallRequest,
 	requested string,
 ) (string, error) {
+	if bound := toolspkg.BoundCallProfile(ctx, requested); bound != "" {
+		return bound, nil
+	}
+	return resolveNativeProfile(ctx, n.deps.Profiles, scope, req, requested)
+}
+
+func resolveNativeProfile(
+	ctx context.Context,
+	reader nativeProfileReader,
+	scope toolspkg.Scope,
+	req toolspkg.CallRequest,
+	requested string,
+) (string, error) {
 	if requested == "" {
 		return scope.ProfileID, nil
 	}
-	if n.deps.Profiles == nil {
+	if reader == nil {
 		return "", errors.New("profile service is unavailable")
 	}
-	profiles, err := n.deps.Profiles.List(ctx)
+	profiles, err := reader.List(ctx)
 	if err != nil {
 		return "", err
 	}
@@ -119,9 +132,25 @@ func (n *daemonNativeTools) nativeProfileTarget(
 	return "", nativeInputError(req.ToolID, errors.New("active profile not found"))
 }
 
-// authorizeNativeProfileSwitch admits an agent session's cross-profile call through the
-// workspace-access policy: the grant, approve-all for reads, or approve-reads consent.
+// authorizeNativeProfileSwitch also protects direct handler calls outside dispatch.
 func (n *daemonNativeTools) authorizeNativeProfileSwitch(
+	ctx context.Context,
+	scope toolspkg.Scope,
+	req toolspkg.CallRequest,
+	descriptor toolspkg.Descriptor,
+	selection nativeProfileSelectionInput,
+	targetProfile string,
+) error {
+	b := newNativeWorkspaceInputBinder(
+		n.deps.Workspaces,
+		n.deps.Sessions,
+		n.deps.WorkspaceAccess,
+		n.deps.WorkspaceAccessPrompter,
+	)
+	return b.authorizeProfile(ctx, scope, req, descriptor, selection, targetProfile)
+}
+
+func (b *nativeWorkspaceInputBinder) authorizeProfile(
 	ctx context.Context,
 	scope toolspkg.Scope,
 	req toolspkg.CallRequest,
@@ -132,78 +161,119 @@ func (n *daemonNativeTools) authorizeNativeProfileSwitch(
 	if descriptor.ExecutionMetadata().ReservedWorkspacePartition {
 		return toolspkg.NewWorkspaceAccessDeniedError(req.ToolID, "this desktop partition is operator-only")
 	}
-	if n.deps.WorkspaceAccess == nil {
-		return nativeWorkspaceAccessDeniedError(req.ToolID)
-	}
-	targetWorkspace := scope.WorkspaceID
+	workspace := scope.WorkspaceID
 	if raw, ok := selection.input["workspace"]; ok {
-		if err := json.Unmarshal(raw, &targetWorkspace); err != nil {
+		if err := json.Unmarshal(raw, &workspace); err != nil {
 			return err
 		}
 	}
-	target := workspaceaccess.ScopeTarget(targetWorkspace, targetProfile)
-	if selection.all {
-		target.ProfileID = ""
-		target.AllProfiles = true
+	target := workspaceaccess.ScopeTarget(workspace, targetProfile)
+	if workspace == "" {
+		workspace = workspaceaccess.UserSelector
+	}
+	if selection.all || nativeAggregateTool(descriptor.ID, req.Input) || nativeInputHasGlobalScope(selection.input) {
+		target = aggregateTarget(descriptor.ID, targetProfile, selection.all)
+		workspace = ""
 	}
 	actor := workspaceaccess.ActorRef{
 		Kind:        workspaceaccess.ActorAgentSession,
 		SessionID:   scope.SessionID,
 		WorkspaceID: scope.WorkspaceID,
 		AgentName:   scope.AgentName,
+		Operator:    scope.Operator,
 	}
-	decision, err := n.deps.WorkspaceAccess.Authorize(ctx, workspaceaccess.Request{
-		Actor:    actor,
-		Target:   target,
-		ReadOnly: descriptor.ReadOnly,
-		Seam:     workspaceaccess.SeamTool,
-	})
+	_, err := b.authorizeAccessTarget(
+		ctx,
+		scope,
+		descriptor,
+		req,
+		actor,
+		nativeAccessTarget{
+			ref:       target,
+			label:     nativeProfilePromptLabel(selection, targetProfile),
+			workspace: workspace,
+		},
+	)
+	return err
+}
+
+func (b *nativeWorkspaceInputBinder) authorizeProfileInput(
+	ctx context.Context,
+	scope toolspkg.Scope,
+	d toolspkg.Descriptor,
+	req toolspkg.CallRequest,
+	sessionID string,
+) (bool, error) {
+	if d.InputSchema == nil {
+		return false, nil
+	}
+	selection, err := decodeNativeProfileSelection(d, req)
 	if err != nil {
-		return err
+		return false, err
 	}
-	if !decision.Allowed && decision.PromptEligible && n.deps.WorkspaceAccessPrompter != nil {
-		prompt := workspaceAccessPrompt{
-			label:           nativeProfilePromptLabel(selection, targetProfile),
-			remember:        !decision.NeedsGrantAfterConsent,
-			targetWorkspace: targetWorkspace,
+	if d.ID == toolspkg.ToolIDSessionMoveToProfile {
+		if sessionID == scope.SessionID {
+			return false, nativeSelfTargetError(req.ToolID)
 		}
-		if prompt.targetWorkspace == "" {
-			prompt.targetWorkspace = workspaceaccess.UserSelector
-		}
-		if prompt.remember {
-			prompt.grant = toolspkg.WorkspaceAccessReadGrantKey(scope, req, descriptor, actor, target)
-		}
-		allowed, promptErr := n.deps.WorkspaceAccessPrompter.RequestWorkspaceAccess(
-			ctx, scope, req, descriptor, prompt,
-		)
-		if promptErr != nil {
-			return errors.Join(nativeWorkspaceAccessDecisionError(req.ToolID, decision), promptErr)
-		}
-		decision.Allowed = allowed && !decision.NeedsGrantAfterConsent
-		if decision.Allowed {
-			recordWorkspaceReadConsent(ctx, n.deps.WorkspaceAccess, workspaceaccess.Request{
-				Actor: actor, Target: target, ReadOnly: descriptor.ReadOnly, Seam: workspaceaccess.SeamTool,
-			})
-		}
-		switch {
-		case !allowed:
-			decision.Denial = workspaceaccess.DenialConsentRejected
-		case decision.NeedsGrantAfterConsent:
-			decision.Denial = workspaceaccess.DenialNeedsGrant
+		if raw, ok := selection.input["target_profile"]; ok {
+			if err := json.Unmarshal(raw, &selection.requested); err != nil {
+				return false, err
+			}
+			selection.requested = strings.TrimSpace(selection.requested)
+			selection.present = true
 		}
 	}
-	if !decision.Allowed {
-		return nativeWorkspaceAccessDecisionError(req.ToolID, decision)
+	if !selection.present || (selection.requested == "" && !selection.all) {
+		return false, nil
 	}
-	if decision.Source != workspaceaccess.SourceSameWorkspace {
-		toolspkg.MarkOutsideCallerScope(ctx)
+	if selection.all && (!d.ReadOnly || selection.requested != "") {
+		return false, nativeInputError(req.ToolID, errors.New("all_profiles requires a read without profile"))
 	}
-	return nil
+	actor, profile, err := b.nativeWorkspaceAccessActor(ctx, scope)
+	if err != nil {
+		return false, errors.Join(nativeWorkspaceAccessDeniedError(req.ToolID), err)
+	}
+	workspace, _ := nativeWorkspaceInputValue(selection.input["workspace"])
+	if d.ID == toolspkg.ToolIDSessionMoveToProfile && workspace != "" && nativeTargetCrossesActor(workspace, actor) {
+		return false, nativeWorkspaceAccessDeniedError(d.ID)
+	}
+	scope.WorkspaceID, scope.ProfileID, scope.AgentName = actor.WorkspaceID, profile, actor.AgentName
+	target, err := resolveNativeProfile(ctx, b.profiles, scope, req, selection.requested)
+	if err != nil {
+		return false, err
+	}
+	toolspkg.BindCallProfile(ctx, selection.requested, target)
+	if !selection.all && target == scope.ProfileID {
+		return false, nil
+	}
+	resolvedSession := false
+	if sessionID != "" && d.ID != toolspkg.ToolIDSessionMoveToProfile {
+		owner, err := b.resolveNativeSessionTargetForTool(ctx, d.ID, sessionID)
+		if err != nil {
+			return false, nativeWorkspaceAccessDeniedError(d.ID)
+		}
+		if owner.info != nil && !selection.all && owner.info.ProfileID != target {
+			return false, nativeWorkspaceAccessDeniedError(d.ID)
+		}
+		if owner.info != nil {
+			resolvedSession = true
+			if workspace != "" && workspace != owner.workspaceSelector() {
+				return false, nativeWorkspaceAccessDeniedError(d.ID)
+			}
+		}
+	}
+	if err := b.authorizeProfile(ctx, scope, req, d, selection, target); err != nil {
+		return false, err
+	}
+	if resolvedSession {
+		toolspkg.MarkSessionTargetAuthorized(ctx, sessionID)
+	}
+	return true, nil
 }
 
 func nativeProfilePromptLabel(selection nativeProfileSelectionInput, targetProfile string) string {
 	if selection.all {
-		return nativeAccessPromptProfilePrefix + "all profiles"
+		return "All projects"
 	}
 	return nativeAccessPromptProfilePrefix + targetProfile
 }

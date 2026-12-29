@@ -11,9 +11,12 @@ import (
 // callScopeAccess records, for one dispatched call, what the workspace-access boundary
 // authorized beyond the caller's own workspace and profile.
 type callScopeAccess struct {
-	mu       sync.Mutex
-	outside  bool
-	sessions map[string]struct{}
+	mu                     sync.Mutex
+	outside                bool
+	sessions               map[string]struct{}
+	places                 map[string]struct{}
+	approvedAction         ToolID
+	profileName, profileID string
 }
 
 type callScopeAccessKey struct{}
@@ -111,4 +114,73 @@ func crossScopeRawMap[M ~map[string]V, V ~[]byte](values M) {
 	for key, value := range values {
 		values[key] = V(crossScopeRawJSON(value))
 	}
+}
+
+// MarkPlaceAuthorized binds the handler to the place approved for this dispatch.
+func MarkPlaceAuthorized(ctx context.Context, place string) {
+	if a := callScopeAccessFrom(ctx); a != nil && place != "" {
+		a.mu.Lock()
+		defer a.mu.Unlock()
+		if a.places == nil {
+			a.places = make(map[string]struct{})
+		}
+		a.places[place] = struct{}{}
+	}
+}
+
+// PlaceAuthorized reports whether this dispatch admitted this exact place.
+func PlaceAuthorized(ctx context.Context, place string) bool {
+	a := callScopeAccessFrom(ctx)
+	if a == nil {
+		return false
+	}
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	_, ok := a.places[place]
+	return ok
+}
+
+// MarkReachActionApproved records the displayed action only on its own dispatch.
+func MarkReachActionApproved(ctx context.Context, id ToolID) {
+	if a := callScopeAccessFrom(ctx); a != nil {
+		a.mu.Lock()
+		a.approvedAction = id
+		a.mu.Unlock()
+	}
+}
+
+// ConsumeReachActionApproval applies a combined answer once.
+func ConsumeReachActionApproval(ctx context.Context, id ToolID) bool {
+	a := callScopeAccessFrom(ctx)
+	if a == nil || id == "" {
+		return false
+	}
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if a.approvedAction != id {
+		return false
+	}
+	a.approvedAction = ""
+	return true
+}
+
+// BindCallProfile preserves the resolved profile if a name changes during approval.
+func BindCallProfile(ctx context.Context, name, id string) {
+	if a := callScopeAccessFrom(ctx); a != nil {
+		a.mu.Lock()
+		a.profileName, a.profileID = name, id
+		a.mu.Unlock()
+	}
+}
+
+// BoundCallProfile returns the identity selected by this call's input authorizer.
+func BoundCallProfile(ctx context.Context, name string) string {
+	if a := callScopeAccessFrom(ctx); a != nil {
+		a.mu.Lock()
+		defer a.mu.Unlock()
+		if a.profileName == name {
+			return a.profileID
+		}
+	}
+	return ""
 }

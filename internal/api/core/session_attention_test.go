@@ -489,7 +489,7 @@ func TestBaseHandlersAttentionOperatorScope(t *testing.T) {
 		}
 	})
 
-	t.Run("Should admit approve-all aggregate reads while keeping aggregate writes operator-only", func(t *testing.T) {
+	t.Run("Should enforce the policy decision for each aggregate read and write", func(t *testing.T) {
 		t.Parallel()
 
 		fixture := newHandlerFixture(
@@ -506,7 +506,7 @@ func TestBaseHandlersAttentionOperatorScope(t *testing.T) {
 				targets = append(targets, req)
 				if req.Target.Kind == workspaceaccess.TargetAggregate && !req.ReadOnly {
 					return workspaceaccess.Decision{
-						Source: workspaceaccess.SourceDenied, Denial: workspaceaccess.DenialNeedsGrant,
+						Source: workspaceaccess.SourceDenied, Denial: workspaceaccess.DenialModeDenyAll,
 					}, nil
 				}
 				return workspaceaccess.Decision{Allowed: true, Source: workspaceaccess.SourcePermissionMode}, nil
@@ -530,8 +530,8 @@ func TestBaseHandlersAttentionOperatorScope(t *testing.T) {
 		}
 		var payload contract.ErrorPayload
 		testutil.DecodeJSONResponse(t, write, &payload)
-		if payload.Code != "agent_scope_denied" || !strings.Contains(payload.Error, "workspace_access: unrestricted") {
-			t.Fatalf("aggregate write error = %#v, want agent_scope_denied naming the grant", payload)
+		if payload.Code != "agent_scope_denied" || !strings.Contains(payload.Error, "Deny all") {
+			t.Fatalf("aggregate write error = %#v, want agent_scope_denied naming the level", payload)
 		}
 		if len(targets) < 2 || !targets[0].ReadOnly || targets[len(targets)-1].ReadOnly {
 			t.Fatalf("policy requests = %#v, want a read then a write aggregate request", targets)

@@ -24,7 +24,7 @@ func (s *sessionLabelManageSessions) Status(_ context.Context, id string) (*sess
 		ID:                       id,
 		ProfileID:                store.DefaultProfileID,
 		WorkspaceID:              "ws-1",
-		EffectiveWorkspaceAccess: s.access,
+		EffectiveWorkspaceAccess: s.access, EffectivePermissions: "deny-all", State: session.StateActive,
 	}, nil
 }
 
@@ -65,7 +65,7 @@ func TestSessionLabelManageWorkspaceAuthorityError(t *testing.T) {
 		sessions := &sessionLabelManageSessions{access: ""}
 		registry := newDaemonNativeRegistry(
 			t,
-			&daemonNativeToolsDeps{Sessions: sessions},
+			&daemonNativeToolsDeps{Sessions: sessions, WorkspaceAccess: testReachPolicy(t, sessions)},
 			nativeApproveAllPolicyInputs(),
 		)
 
@@ -85,7 +85,7 @@ func TestSessionLabelManageWorkspaceAuthorityError(t *testing.T) {
 		sessions := &sessionLabelManageSessions{access: workspaceaccess.Unrestricted}
 		registry := newDaemonNativeRegistry(
 			t,
-			&daemonNativeToolsDeps{Sessions: sessions},
+			&daemonNativeToolsDeps{Sessions: sessions, WorkspaceAccess: testReachPolicy(t, sessions)},
 			nativeApproveAllPolicyInputs(),
 		)
 
@@ -104,7 +104,7 @@ func TestSessionLabelManageWorkspaceAuthorityError(t *testing.T) {
 		sessions := &sessionLabelManageSessions{access: ""}
 		registry := newDaemonNativeRegistry(
 			t,
-			&daemonNativeToolsDeps{Sessions: sessions},
+			&daemonNativeToolsDeps{Sessions: sessions, WorkspaceAccess: testReachPolicy(t, sessions)},
 			nativeApproveAllPolicyInputs(),
 		)
 
@@ -127,7 +127,7 @@ func TestSessionLabelManageToolInfoReflectsAuthority(t *testing.T) {
 		sessions := &sessionLabelManageSessions{access: access}
 		registry := newDaemonNativeRegistry(
 			t,
-			&daemonNativeToolsDeps{Sessions: sessions},
+			&daemonNativeToolsDeps{Sessions: sessions, WorkspaceAccess: testReachPolicy(t, sessions)},
 			nativeApproveAllPolicyInputs(),
 		)
 		v, err := registry.DiagnosticGet(t.Context(), scope, toolspkg.ToolIDSessionLabelManage)
@@ -202,7 +202,9 @@ func TestSessionLabelManageHandlerPropagatesAuthorityError(t *testing.T) {
 	t.Parallel()
 
 	sessions := &sessionLabelManageSessions{access: ""}
-	native := &daemonNativeTools{deps: &daemonNativeToolsDeps{Sessions: sessions}}
+	native := &daemonNativeTools{
+		deps: &daemonNativeToolsDeps{Sessions: sessions, WorkspaceAccess: testReachPolicy(t, sessions)},
+	}
 
 	_, err := native.sessionLabels(
 		t.Context(),

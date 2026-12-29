@@ -90,7 +90,7 @@ func normalizePendingInteractionPayload(payload PendingInteractionPayload) Pendi
 
 func validPendingInteractionDecision(value string) bool {
 	switch value {
-	case "allow-once", "allow-always", "reject-once", "reject-always":
+	case "allow-once", "allow-session", "allow-always", "reject-once", "reject-always":
 		return true
 	default:
 		return false

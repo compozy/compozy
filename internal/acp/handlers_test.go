@@ -2192,6 +2192,29 @@ func TestAccessorsAndValidationHelpers(t *testing.T) {
 
 func TestPermissionHelperBranches(t *testing.T) {
 	t.Parallel()
+	t.Run("Should distinguish reach for this session from permanent read approval", func(t *testing.T) {
+		t.Parallel()
+		options := []acpsdk.PermissionOption{
+			{OptionId: "allow_session", Kind: acpsdk.PermissionOptionKindAllowAlways},
+			{OptionId: "allow_always", Kind: acpsdk.PermissionOptionKindAllowAlways},
+			{OptionId: "reject_session", Kind: acpsdk.PermissionOptionKindRejectAlways},
+		}
+		if _, ok := supportedPermissionDecisions(options[:1])[PermissionDecisionAllowAlways]; !ok {
+			t.Fatal("provider option lost its ACP meaning")
+		}
+		for decision, id := range map[PermissionDecision]acpsdk.PermissionOptionId{
+			PermissionDecisionAllowSession: "allow_session",
+			PermissionDecisionAllowAlways:  "allow_always",
+		} {
+			if _, ok := supportedPermissionDecisions(options)[decision]; !ok {
+				t.Fatalf("missing decision %q", decision)
+			}
+			outcome, applied := selectPermissionOutcome(options, decision)
+			if outcome.Selected == nil || outcome.Selected.OptionId != id || applied != decision {
+				t.Fatalf("decision %s: %+v %s", decision, outcome, applied)
+			}
+		}
+	})
 
 	root := t.TempDir()
 	policy, err := newPermissionPolicy(compozyconfig.PermissionModeApproveAll, root)
