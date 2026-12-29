@@ -177,6 +177,8 @@ describe("answerSessionAsk for an approval", () => {
         provider_request_id: "req-123",
         turn_id: "turn-1",
         title: "Bash",
+        action: { command: "make fmt" },
+        action_complete: true,
         decisions: ["allow-once", "reject-once"],
         status: "pending",
         created_at: "2026-11-18T22:00:00Z",
@@ -253,6 +255,15 @@ describe("answerSessionAsk for an approval", () => {
       callIndex: 2,
       path: "/c/cmp_remote/api/workspaces/ws_alpha/sessions/sess-001/interactions/int-1",
     });
+  });
+
+  it("Should not allow an action that the computer does not report as complete", async () => {
+    const [ask] = session.pending_interactions;
+    const older = { ...ask, action_complete: undefined };
+    mockResponses({ body: { session: { ...session, pending_interactions: [older] } } });
+
+    await expect(decide()).resolves.toMatchObject({ outcome: "failed", reason: "needs_session" });
+    expect(globalThis.fetch).toHaveBeenCalledTimes(1);
   });
 
   it("Should fail as not sent when the queue of the session is full", async () => {
