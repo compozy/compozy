@@ -1,3 +1,4 @@
+import { createClientId } from "@/lib/client-id";
 import { formatArgument } from "../lib/always-on-settings";
 import { useLocale } from "@compozy/i18n/react";
 import * as m from "@compozy/i18n/messages/settings_forms";
@@ -36,7 +37,9 @@ function InspectionSettings({ config, draft, errors, disabled, onChange }: Props
           variant="outline"
           type="button"
           disabled={disabled}
-          onClick={() => onChange({ ...draft, patterns: [...patterns, ""] })}
+          onClick={() =>
+            onChange({ ...draft, patterns: [...patterns, { id: createClientId(), value: "" }] })
+          }
         >
           {m.settings_forms_ao_add({}, { locale })}
         </Button>
@@ -59,12 +62,12 @@ function InspectionSettings({ config, draft, errors, disabled, onChange }: Props
         const error = errors[`pattern-${i}`];
         return (
           <SettingRow
-            key={id}
+            key={pattern.id}
             data-testid={id}
             label={label}
             description={
               config.inspection[i] &&
-              pattern === config.inspection[i].argv.map(formatArgument).join(" ")
+              pattern.value === config.inspection[i].argv.map(formatArgument).join(" ")
                 ? m.settings_forms_ao_file({}, { locale })
                 : undefined
             }
@@ -76,12 +79,14 @@ function InspectionSettings({ config, draft, errors, disabled, onChange }: Props
                   aria-label={label}
                   aria-invalid={Boolean(error)}
                   aria-describedby={error ? `${id}-error` : undefined}
-                  value={pattern}
+                  value={pattern.value}
                   disabled={disabled}
                   onChange={e =>
                     onChange({
                       ...draft,
-                      patterns: patterns.map((v, n) => (n === i ? e.target.value : v)),
+                      patterns: patterns.map(row =>
+                        row.id === pattern.id ? { ...row, value: e.target.value } : row
+                      ),
                     })
                   }
                 />
@@ -92,7 +97,7 @@ function InspectionSettings({ config, draft, errors, disabled, onChange }: Props
                   disabled={disabled}
                   aria-label={m.settings_forms_ao_remove_pattern({ number: i + 1 }, { locale })}
                   onClick={() =>
-                    onChange({ ...draft, patterns: patterns.filter((_, index) => index !== i) })
+                    onChange({ ...draft, patterns: patterns.filter(row => row.id !== pattern.id) })
                   }
                 >
                   {m.settings_forms_remove({}, { locale })}
@@ -125,7 +130,10 @@ function ReminderSettings({ config, draft, errors, disabled, onChange }: Props) 
             variant="outline"
             disabled={disabled}
             onClick={() =>
-              onChange({ ...draft, delays: [...delays, delays.length ? "4h" : "15m"] })
+              onChange({
+                ...draft,
+                delays: [...delays, { id: createClientId(), value: delays.length ? "4h" : "15m" }],
+              })
             }
           >
             {m.settings_forms_ao_add_reminder({}, { locale })}
@@ -141,7 +149,7 @@ function ReminderSettings({ config, draft, errors, disabled, onChange }: Props) 
         const error = errors[`delay-${i}`];
         return (
           <SettingRow
-            key={i}
+            key={delay.id}
             data-testid={`reminder-${i}`}
             label={label}
             error={error}
@@ -154,11 +162,13 @@ function ReminderSettings({ config, draft, errors, disabled, onChange }: Props) 
                   aria-invalid={Boolean(error)}
                   aria-describedby={error ? `reminder-${i}-error` : undefined}
                   disabled={disabled}
-                  value={delay}
+                  value={delay.value}
                   onChange={e =>
                     onChange({
                       ...draft,
-                      delays: delays.map((v, n) => (n === i ? e.target.value : v)),
+                      delays: delays.map(row =>
+                        row.id === delay.id ? { ...row, value: e.target.value } : row
+                      ),
                     })
                   }
                 />
@@ -169,7 +179,7 @@ function ReminderSettings({ config, draft, errors, disabled, onChange }: Props) 
                   disabled={disabled}
                   aria-label={m.settings_forms_ao_remove_reminder({ number: i + 1 }, { locale })}
                   onClick={() =>
-                    onChange({ ...draft, delays: delays.filter((_, index) => index !== i) })
+                    onChange({ ...draft, delays: delays.filter(row => row.id !== delay.id) })
                   }
                 >
                   {m.settings_forms_remove({}, { locale })}

@@ -5,7 +5,12 @@ import { useWindowQuery } from "@/hooks/use-window-query";
 import { agentKeys } from "@/systems/agent";
 import { settingsAlwaysOnOptions } from "../lib/query-options";
 import { updateAlwaysOnSettings } from "../adapters/settings-always-on-api";
-import { alwaysOnPatch, alwaysOnDraft, type AlwaysOnPanel } from "../lib/always-on-settings";
+import {
+  alwaysOnPatch,
+  alwaysOnDraft,
+  draftValues,
+  type AlwaysOnPanel,
+} from "../lib/always-on-settings";
 import { isSettingsStaleError, withExpectedRevision } from "../lib/revision";
 import { useSettingsDraftStore } from "./use-settings-draft-store";
 import { useSettingsSaveBarState } from "./use-settings-save-bar-state";
@@ -37,7 +42,8 @@ export function useAlwaysOnSettings(panel: AlwaysOnPanel) {
   });
   const draft = form.draft;
   const { errors } = draft ? alwaysOnPatch(panel, draft, locale) : { errors: {} };
-  const dirty = form.hasDraft && JSON.stringify(draft) !== JSON.stringify(baseline);
+  const dirty =
+    form.hasDraft && JSON.stringify(draftValues(draft)) !== JSON.stringify(draftValues(baseline));
   const invalid = Object.keys(errors).length > 0;
   const saveState = useSettingsSaveBarState({
     isDirty: dirty,

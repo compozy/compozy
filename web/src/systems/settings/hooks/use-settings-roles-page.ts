@@ -22,7 +22,12 @@ import {
   firstRoleFieldError,
   toRoleErrorMap,
 } from "../lib/roles-validation";
-import type { RoleName, SettingsRolesConfig, SettingsUpdateRolesRequest } from "../types";
+import type {
+  RoleName,
+  RolesStatusResponse,
+  SettingsRolesConfig,
+  SettingsUpdateRolesRequest,
+} from "../types";
 import { useRolesDisclosure, type RolesDisclosure } from "./use-roles-disclosure";
 import { useRolesRuntimeOptions, type RolesRuntimeOptions } from "./use-roles-runtime-options";
 import { settingsWarnings } from "./settings-mutation-helpers";
@@ -70,6 +75,34 @@ function lastAppliedLabel(hasApplied: boolean, locale: Locale): string | null {
 function hasCompleteRoleRoster(roles: readonly { role: string }[]): boolean {
   const received = new Set(roles.map(role => role.role));
   return roles.length === ROLE_ORDER.length && ROLE_ORDER.every(role => received.has(role));
+}
+
+function roleValidation(
+  draft: SettingsRolesConfig | null,
+  numberErrors: NumberErrors,
+  locale: Locale
+) {
+  const errors = draft ? collectRoleValidationErrors(draft, locale) : [];
+  const validationErrors = { ...toRoleErrorMap(errors), ...filterActiveErrors(numberErrors) };
+  return { errors, validationErrors, isInvalid: Object.keys(validationErrors).length > 0 };
+}
+
+function roleProjection(
+  status: RolesStatusResponse | null,
+  draft: SettingsRolesConfig | null,
+  locale: Locale
+): { projectionUnavailable: boolean; roles: RoleViewModel[] } {
+  if (!status) return { projectionUnavailable: false, roles: [] };
+  if (
+    !hasCompleteRoleRoster(status.roles ?? []) ||
+    (draft !== null && ROLE_ORDER.some(role => !draft[role]))
+  ) {
+    return { projectionUnavailable: true, roles: [] };
+  }
+  return {
+    projectionUnavailable: false,
+    roles: draft ? buildRolesViewModel(status.roles, draft, locale) : [],
+  };
 }
 
 /**
@@ -131,21 +164,8 @@ export function useSettingsRolesPage() {
   const isDirty =
     envelope && draft ? JSON.stringify(envelope.config) !== JSON.stringify(draft) : false;
 
-  const fallbackErrors = draft ? collectRoleValidationErrors(draft, locale) : [];
-  const validationErrors = {
-    ...toRoleErrorMap(fallbackErrors),
-    ...filterActiveErrors(numberErrors),
-  };
-  const isInvalid = Object.keys(validationErrors).length > 0;
-
-  const projectionUnavailable =
-    Boolean(status) &&
-    (!hasCompleteRoleRoster(status?.roles ?? []) ||
-      (draft !== null && ROLE_ORDER.some(role => !draft[role])));
-  const roles: RoleViewModel[] =
-    status && draft && !projectionUnavailable
-      ? buildRolesViewModel(status.roles, draft, locale)
-      : [];
+  const { validationErrors, isInvalid } = roleValidation(draft, numberErrors, locale);
+  const { projectionUnavailable, roles } = roleProjection(status, draft, locale);
 
   const runtimeOptions = useRolesRuntimeOptions();
   const disclosure = useRolesDisclosure({ roles, validationErrors });
@@ -205,9 +225,12 @@ export function useSettingsRolesPage() {
     if (!activeDraft) {
       return;
     }
-    const errors = collectRoleValidationErrors(activeDraft, locale);
-    const combined = { ...toRoleErrorMap(errors), ...filterActiveErrors(numberErrors) };
-    if (Object.keys(combined).length > 0) {
+    const {
+      errors,
+      validationErrors: combined,
+      isInvalid: invalid,
+    } = roleValidation(activeDraft, numberErrors, locale);
+    if (invalid) {
       focusField(firstRoleFieldError(errors)?.id ?? Object.keys(combined)[0] ?? null);
       return;
     }

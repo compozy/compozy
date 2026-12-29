@@ -379,6 +379,26 @@ describe("Always-on controls", () => {
     expect(input).toHaveAttribute("aria-invalid", "false");
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
   });
+  it("Should retain the editable pattern when an identical earlier row is removed", async () => {
+    const user = userEvent.setup();
+    render(<AlwaysOnHarness panel="inspection" />);
+    await user.click(screen.getByRole("button", { name: "Add pattern" }));
+    const second = screen.getByRole("textbox", { name: "Pattern 2" });
+    await user.type(second, "make -n *");
+    await user.click(screen.getByRole("button", { name: "Remove pattern 1" }));
+    expect(screen.getByRole("textbox", { name: "Pattern 1" })).toBe(second);
+    expect(second).toHaveValue("make -n *");
+  });
+  it("Should keep the edited second reminder when it becomes the first reminder", async () => {
+    const user = userEvent.setup();
+    render(<AlwaysOnHarness panel="notifications" />);
+    const second = screen.getByRole("textbox", { name: "Second reminder" });
+    await user.clear(second);
+    await user.type(second, "3h");
+    await user.click(screen.getByRole("button", { name: "Remove reminder 1" }));
+    expect(screen.getByRole("textbox", { name: "First reminder" })).toBe(second);
+    expect(second).toHaveValue("3h");
+  });
   it("Should translate the settings controls when the locale changes", () => {
     const previous = getLocalePreference();
     try {
@@ -401,7 +421,11 @@ describe("Always-on controls", () => {
     });
     for (const pattern of ["", "*", "/bin/tool -v", "tool *suffix", 'tool "unfinished']) {
       expect(
-        alwaysOnPatch("inspection", { ...draft, patterns: [pattern] }, "en").errors["pattern-0"]
+        alwaysOnPatch(
+          "inspection",
+          { ...draft, patterns: [{ id: "invalid", value: pattern }] },
+          "en"
+        ).errors["pattern-0"]
       ).toBeTruthy();
     }
   });
@@ -411,7 +435,14 @@ describe("Always-on controls", () => {
       Object.keys(
         alwaysOnPatch(
           "notifications",
-          { ...draft, delays: ["2h", "10m"], quiet: "24:00-09:00" },
+          {
+            ...draft,
+            delays: [
+              { id: "first", value: "2h" },
+              { id: "second", value: "10m" },
+            ],
+            quiet: "24:00-09:00",
+          },
           "en"
         ).errors
       )

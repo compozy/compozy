@@ -5,9 +5,14 @@ import { parsePositiveDurationMilliseconds } from "./terminal-settings-duration"
 
 export type AlwaysOnPanel = "inspection" | "notifications" | "agents";
 export type AlwaysOnConfig = SettingsAlwaysOnSection["config"];
+interface DraftRow {
+  id: string;
+  value: string;
+}
+
 export interface AlwaysOnDraft {
-  patterns: string[];
-  delays: string[];
+  patterns: DraftRow[];
+  delays: DraftRow[];
   quiet: string;
   usd: string;
   tokens: string;
@@ -21,10 +26,30 @@ export function formatArgument(value: string) {
   return /[\s"\\]/.test(value) ? JSON.stringify(value) : value;
 }
 
+// Equal values can occur more than once. Keep their identities while the user edits the draft.
+function initialRows(values: string[]): DraftRow[] {
+  const counts = new Map<string, number>();
+  return values.map(value => {
+    const ordinal = counts.get(value) ?? 0;
+    counts.set(value, ordinal + 1);
+    return { id: ordinal + ":" + value, value };
+  });
+}
+
+export function draftValues(draft: AlwaysOnDraft | null) {
+  if (!draft) return null;
+  const { patterns, delays, ...fields } = draft;
+  return {
+    ...fields,
+    patterns: patterns.map(row => row.value),
+    delays: delays.map(row => row.value),
+  };
+}
+
 export function alwaysOnDraft(c: AlwaysOnConfig): AlwaysOnDraft {
   return {
-    patterns: c.inspection.map(p => p.argv.map(formatArgument).join(" ")),
-    delays: c.reminder_delays,
+    patterns: initialRows(c.inspection.map(p => p.argv.map(formatArgument).join(" "))),
+    delays: initialRows(c.reminder_delays),
     quiet: c.quiet_hours,
     usd: String(c.monthly_usd_limit),
     tokens: String(c.monthly_token_limit),
@@ -58,7 +83,7 @@ function patternArgv(pattern: string): string[] | undefined {
     argv.push(arg);
     offset += match[0].length;
   }
-  if (offset !== input.length || !argv.length || /[*\/\\ \t]/.test(argv[0])) return undefined;
+  if (offset !== input.length || !argv.length || /[*/\\ \t]/.test(argv[0])) return undefined;
   return argv;
 }
 
@@ -75,21 +100,21 @@ export function alwaysOnPatch(panel: AlwaysOnPanel, draft: AlwaysOnDraft, locale
   const config: SettingsUpdateAlwaysOnRequest["config"] = {};
   if (panel === "inspection") {
     config.inspection = draft.patterns.map((pattern, index) => {
-      const argv = patternArgv(pattern);
+      const argv = patternArgv(pattern.value);
       if (!argv) errors[`pattern-${index}`] = m.settings_forms_ao_pattern_error({}, { locale });
       return { argv: argv ?? [] };
     });
   } else if (panel === "notifications") {
     let previous = 0;
     for (const [i, raw] of draft.delays.entries()) {
-      const ms = parsePositiveDurationMilliseconds(raw);
+      const ms = parsePositiveDurationMilliseconds(raw.value);
       if (!ms || !Number.isFinite(ms) || ms <= previous)
         errors[`delay-${i}`] = m.settings_forms_ao_delay_error({}, { locale });
       previous = ms ?? 0;
     }
     if (!validQuietHours(draft.quiet))
       errors.quiet = m.settings_forms_ao_quiet_error({}, { locale });
-    config.reminder_delays = draft.delays;
+    config.reminder_delays = draft.delays.map(row => row.value);
     config.quiet_hours = draft.quiet;
   } else {
     const tokens = Number(draft.tokens),

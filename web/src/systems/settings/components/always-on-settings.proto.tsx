@@ -28,7 +28,10 @@ export default function AlwaysOnSettingsPrototype({ state }: PrototypeProps) {
         ? "notifications"
         : "agents";
   const draft = alwaysOnDraft(config);
-  const value = state === "invalid" ? { ...draft, patterns: ["make -n file*"] } : draft;
+  const value =
+    state === "invalid"
+      ? { ...draft, patterns: [{ id: "invalid", value: "make -n file*" }] }
+      : draft;
   return (
     <AlwaysOnSettingsView
       panel={panel}
