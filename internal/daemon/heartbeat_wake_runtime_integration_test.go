@@ -3379,7 +3379,8 @@ func TestTriageEconomyIntegration(t *testing.T) {
 			}
 		}
 		catalog := &recordingModelCatalogService{models: []modelcatalog.Model{model(agentModel, 3), model(cheap, 1)}}
-		observer, err := observe.New(ctx, observe.WithRegistry(db), observe.WithHomePaths(home))
+		observer, err := observe.New(ctx, observe.WithRegistry(db), observe.WithHomePaths(home),
+			observe.WithWorkspaceResolver(&harnessIntegrationWorkspaceResolver{resolved: ws}))
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -3506,6 +3507,16 @@ func TestTriageEconomyIntegration(t *testing.T) {
 				return events, nil
 			}
 			out, err := dispatcher.Dispatch(ctx, &target, heartbeat.CheckDigest{}, func(id string) error {
+				owner, err := db.DailyBudgetSessionOwner(ctx, id)
+				if err != nil || owner.Unresolved || owner.InstanceID != instance.ID {
+					return fmt.Errorf(
+						"triage budget owner for %s = %+v, want %s, error %v",
+						id,
+						owner,
+						instance.ID,
+						err,
+					)
+				}
 				bound, err := repo.BindTriage(ctx, instance.ID, occurrence, id)
 				if err != nil || !bound {
 					return fmt.Errorf("bind triage %t, %v", bound, err)

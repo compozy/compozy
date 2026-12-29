@@ -15,9 +15,14 @@ ON CONFLICT(session_id) DO UPDATE SET
 
 -- name: GetTokenUsageReceiptSessionOwner :one
 WITH RECURSIVE ancestry(id, parent_session_id, instance_id, profile_id, lineage_kind, nearest_instance_id) AS (
-    SELECT id, parent_session_id, instance_id, profile_id, lineage_kind,
-        COALESCE(NULLIF(instance_id, ''), '')
-    FROM sessions WHERE id = sqlc.arg(session_id)
+    -- A triage session records its main session as provenance. Rotation keeps the instance on that parent.
+    SELECT leaf.id, leaf.parent_session_id, COALESCE(NULLIF(leaf.instance_id, ''), parent.instance_id),
+        leaf.profile_id, leaf.lineage_kind, COALESCE(NULLIF(leaf.instance_id, ''), parent.instance_id, '')
+    FROM sessions leaf
+    LEFT JOIN sessions parent ON leaf.session_type = 'triage' AND leaf.lineage_kind = 'provenance'
+        AND parent.id = leaf.parent_session_id AND parent.profile_id = leaf.profile_id
+        AND parent.workspace_id = leaf.workspace_id
+    WHERE leaf.id = sqlc.arg(session_id)
     UNION
     SELECT COALESCE(s.id, deleted.id),
         CASE WHEN s.id IS NOT NULL THEN s.parent_session_id ELSE deleted.parent_session_id END,
@@ -152,6 +157,14 @@ WITH RECURSIVE eligible_owners AS (
     WHERE NOT EXISTS (SELECT 1 FROM sessions live WHERE live.id = root.id)
 ), candidates AS (
     SELECT owned.id, owned.profile_id, owned.instance_id, 0 AS ancestry_gap FROM owned_sessions owned
+    UNION ALL
+    SELECT child.id, child.profile_id, parent.instance_id, 0
+    FROM eligible_owners instance
+    JOIN sessions parent ON parent.instance_id = instance.id AND parent.profile_id = instance.profile_id
+    JOIN sessions child ON child.parent_session_id = parent.id
+    WHERE child.session_type = 'triage' AND child.lineage_kind = 'provenance'
+      AND child.profile_id = parent.profile_id AND child.workspace_id = parent.workspace_id
+      AND NULLIF(child.instance_id, '') IS NULL
     UNION ALL
     SELECT child.id, child.profile_id, root.instance_id, 1
     FROM owned_roots root
