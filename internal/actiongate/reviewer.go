@@ -3,7 +3,6 @@ package actiongate
 import (
 	"context"
 	"encoding/json"
-	"encoding/json/jsontext"
 	jsonv2 "encoding/json/v2"
 	"errors"
 	"strings"
@@ -155,7 +154,7 @@ func (r *ModelReviewer) Review(ctx context.Context, req ReviewRequest) (ReviewRe
 
 func decodeReview(raw json.RawMessage) (ReviewResult, error) {
 	var result ReviewResult
-	if !jsontext.Value(raw).IsValid() || jsonv2.Unmarshal(raw, &result, jsonv2.RejectUnknownMembers(true)) != nil ||
+	if !raw.IsValid() || jsonv2.Unmarshal(raw, &result, jsonv2.RejectUnknownMembers(true)) != nil ||
 		(result.Decision != ReviewAllow && result.Decision != ReviewAsk && result.Decision != ReviewDeny) ||
 		(result.Risk != "low" && result.Risk != "medium" && result.Risk != "high") ||
 		strings.TrimSpace(result.Reason) == "" || utf8.RuneCountInString(result.Reason) > 240 {

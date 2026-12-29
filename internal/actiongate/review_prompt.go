@@ -2,7 +2,6 @@ package actiongate
 
 import (
 	"encoding/json"
-	"encoding/json/jsontext"
 	"errors"
 	"slices"
 	"strings"
@@ -33,7 +32,7 @@ Give a brief reason without secrets or quoted arguments.`
 func RedactText(value string) string { return redact.String(value) }
 
 func RedactAction(action ActionView) (ActionView, error) {
-	if strings.TrimSpace(action.Tool) == "" || !jsontext.Value(action.Arguments).IsValid() {
+	if strings.TrimSpace(action.Tool) == "" || !action.Arguments.IsValid() {
 		return ActionView{}, errors.New("invalid review action")
 	}
 	action.Arguments = redact.ProcessEngine().RedactJSONEverywhere(action.Arguments)

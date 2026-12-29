@@ -64,13 +64,28 @@ func classifyTool(c Call, id, kind string, input map[string]json.RawMessage) Cla
 		result.Class = ClassPersonOnly
 	case strings.HasPrefix(id, "compozy__automation_jobs_") && !c.ReadOnly:
 		result.Class = classifyJob(c, id, input)
-	case c.OwnWork && !remote && !c.Outside && (!deletionTool(id) || id == "compozy__agent_memory_remove") && kind != "delete":
+	case ownWork(c, remote, id, kind):
 		result.Class = ClassOwnWork
 	case kind == "delete" || deletionTool(id) || id == "compozy__session_cleanup" && !c.ReadOnly:
 		result.External = result.External || remote
 		if !c.Owned || remote {
 			result.Class = ClassPersonOnly
 		}
+	default:
+		return classifyToolEffect(c, id, kind, input, remote, result)
+	}
+	return result
+}
+
+func ownWork(c Call, remote bool, id, kind string) bool {
+	return c.OwnWork && !remote && !c.Outside &&
+		(!deletionTool(id) || id == "compozy__agent_memory_remove") && kind != "delete"
+}
+
+func classifyToolEffect(
+	c Call, id, kind string, input map[string]json.RawMessage, remote bool, result Classification,
+) Classification {
+	switch {
 	case remote && c.ReadOnly && !c.Destructive:
 		// Trust the effective read policy. A noun in the tool name is not an action.
 		result.Class = ClassRead
@@ -78,18 +93,25 @@ func classifyTool(c Call, id, kind string, input map[string]json.RawMessage) Cla
 		result.Class = classifyFetch(c, input)
 	case id == "compozy__browser_act" || id == "compozy__browser_control" || id == "compozy__browser_evaluate":
 		result.External = true
-	case kind == "search" || c.Inspection:
-		result.Class = ClassInspect
-	case remote:
-		result.Class = ClassOutward
-	case id == "compozy__notify" && result.Target != "" || outwardTool(id):
-		result.Class = ClassOutward
-	case kind == "edit" && c.ContainedEdit && !c.Outside:
-		result.Class = ClassEdit
-	case kind == "read" || c.ReadOnly && !c.Destructive:
-		result.Class = ClassRead
+	default:
+		result.Class = classifyOperation(c, id, kind, remote, result.Target)
 	}
 	return result
+}
+
+func classifyOperation(c Call, id, kind string, remote bool, target string) Class {
+	switch {
+	case kind == "search" || c.Inspection:
+		return ClassInspect
+	case remote || id == "compozy__notify" && target != "" || outwardTool(id):
+		return ClassOutward
+	case kind == "edit" && c.ContainedEdit && !c.Outside:
+		return ClassEdit
+	case kind == "read" || c.ReadOnly && !c.Destructive:
+		return ClassRead
+	default:
+		return ClassChange
+	}
 }
 
 func classifyJob(c Call, id string, input map[string]json.RawMessage) Class {
@@ -115,7 +137,10 @@ func accessAction(id string, readOnly bool) bool {
 	if readOnly {
 		return false
 	}
-	for _, prefix := range []string{"compozy__config_", "compozy__tool_approvals_", "compozy__hooks_", "compozy__extensions_", "compozy__provider_models_", "compozy__credential_", "compozy__session_tool_grant_"} {
+	for _, prefix := range []string{
+		"compozy__config_", "compozy__tool_approvals_", "compozy__hooks_", "compozy__extensions_",
+		"compozy__provider_models_", "compozy__credential_", "compozy__session_tool_grant_",
+	} {
 		if strings.HasPrefix(id, prefix) {
 			return true
 		}
@@ -125,8 +150,8 @@ func accessAction(id string, readOnly bool) bool {
 
 func toolVerb(id string, verbs ...string) bool {
 	name := id
-	if index := strings.LastIndex(id, "__"); index >= 0 {
-		name = id[index+2:]
+	if _, suffix, found := strings.CutLast(id, "__"); found {
+		name = suffix
 	}
 	for word := range strings.FieldsFuncSeq(name, func(r rune) bool { return r == '_' || r == '-' || r == '.' }) {
 		if slices.Contains(verbs, word) {

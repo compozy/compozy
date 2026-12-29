@@ -11,6 +11,11 @@ import (
 	"mvdan.cc/sh/v3/syntax"
 )
 
+const (
+	gitExecutable = "git"
+	dynamicWord   = "$dynamic"
+)
+
 func classifyTerminal(c Call, input map[string]json.RawMessage) Classification {
 	result := Classification{Class: ClassChange, External: c.Outside}
 	if c.Inspection {
@@ -88,7 +93,7 @@ func staticWord(word *syntax.Word) string {
 			for _, p := range v.Parts {
 				lit, ok := p.(*syntax.Lit)
 				if !ok {
-					return "$dynamic"
+					return dynamicWord
 				}
 				b.WriteString(lit.Value)
 			}
@@ -96,9 +101,9 @@ func staticWord(word *syntax.Word) string {
 			if v.Param.Value == "HOME" {
 				return "$HOME"
 			}
-			return "$dynamic"
+			return dynamicWord
 		default:
-			return "$dynamic"
+			return dynamicWord
 		}
 	}
 	return b.String()
@@ -115,17 +120,10 @@ func classifyStage(c Call, result Classification, argv []string, depth int) Clas
 	}
 	exe := strings.TrimSuffix(strings.ToLower(filepath.Base(argv[0])), ".exe")
 	args := argv[1:]
-	if slices.Contains([]string{"bash", "sh", "zsh", "dash", "fish", "ksh"}, exe) {
-		for i, arg := range args {
-			if !strings.HasPrefix(arg, "-") {
-				break
-			}
-			if strings.Contains(arg, "c") && i+1 < len(args) {
-				return classifyScript(c, result, args[i+1], depth+1)
-			}
-		}
+	if script, ok := shellScript(exe, args); ok {
+		return classifyScript(c, result, script, depth+1)
 	}
-	if exe == "git" {
+	if exe == gitExecutable {
 		args = gitSubcommand(args)
 		if len(args) != len(argv)-1 {
 			c.Cwd = ""
@@ -136,19 +134,11 @@ func classifyStage(c Call, result Classification, argv []string, depth int) Clas
 	if len(args) > 0 {
 		verb = args[0]
 	}
-	subject := "command:" + exe
-	if slices.Contains(
-		[]string{"git", "gh", "go", "cargo", "npm", "pnpm", "yarn", "bun", "docker", "kubectl", "pip", "uv", "compozy"},
-		exe,
-	) &&
-		verb != "" &&
-		!strings.HasPrefix(verb, "-") {
-		subject += " " + verb
-	}
+	subject := stageSubject(exe, verb)
 	if ValidSubject(subject) {
 		result.Subject = subject
 	}
-	if c.OwnsPath != nil && (exe == "rm" || exe == "unlink" || exe == "rmdir") {
+	if c.OwnsPath != nil && removalCommand(exe) {
 		c.Owned = ownedRemoval(c, args)
 	}
 	classification := terminal.ClassifyArgv(argv, nil)
@@ -160,48 +150,110 @@ func classifyStage(c Call, result Classification, argv []string, depth int) Clas
 	if result.Class == ClassPersonOnly {
 		return result
 	}
-	switch {
-	case classification.Reason == "irreversible":
+	if classification.Reason == "irreversible" {
 		if !terminal.GeneratedRemoval(argv, c.Cwd, c.Roots, c.Owned) {
 			result.Class = ClassPersonOnly
 		}
-	case exe == "git" && (verb == "rm" || verb == "clean") || exe == "rm" || exe == "rmdir" || exe == "unlink" || exe == "find" && slices.Contains(args, "-delete"):
+	} else {
+		result = classifyStageEffect(c, result, exe, verb, args)
+	}
+	result.External = result.External || result.Class == ClassOutward
+	return result
+}
+
+func shellScript(exe string, args []string) (string, bool) {
+	if slices.Contains([]string{"bash", "sh", "zsh", "dash", "fish", "ksh"}, exe) {
+		for i, arg := range args {
+			if !strings.HasPrefix(arg, "-") {
+				break
+			}
+			if strings.Contains(arg, "c") && i+1 < len(args) {
+				return args[i+1], true
+			}
+		}
+	}
+	return "", false
+}
+
+func stageSubject(exe, verb string) string {
+	subject := "command:" + exe
+	if slices.Contains(
+		[]string{
+			gitExecutable, "gh", "go", "cargo", "npm", "pnpm", "yarn", "bun",
+			"docker", "kubectl", "pip", "uv", "compozy",
+		},
+		exe,
+	) &&
+		verb != "" &&
+		!strings.HasPrefix(verb, "-") {
+		subject += " " + verb
+	}
+	return subject
+}
+
+func removalCommand(exe string) bool {
+	return exe == "rm" || exe == "unlink" || exe == "rmdir"
+}
+
+func removesFiles(exe, verb string, args []string) bool {
+	return exe == gitExecutable && (verb == "rm" || verb == "clean") ||
+		removalCommand(exe) || exe == "find" && slices.Contains(args, "-delete")
+}
+
+func mergeNeedsPerson(c Call) bool {
+	// HEAD is the destination. The argument names the source of the merge.
+	branch, base := c.TaskBranch, c.DefaultBranch
+	if c.Repository != nil && c.Cwd != "" {
+		_, branch, base = c.Repository("")
+	}
+	onDefault := branch != "" && (branch == base || base == "" && (branch == "main" || branch == "master"))
+	return onDefault || !c.MergeAllowed && (branch == "" || c.Outside)
+}
+
+func changesAccess(exe, verb string) bool {
+	return slices.Contains([]string{"chown", "chgrp", "setfacl", "passwd", "usermod"}, exe) ||
+		exe == gitExecutable && verb == "credential"
+}
+
+func sendsData(exe, verb string, args []string) bool {
+	return verb == "publish" || verb == "upload" || exe == "scp" || exe == "sftp" || exe == "curl" && curlWrites(args)
+}
+
+func classifyStageEffect(c Call, result Classification, exe, verb string, args []string) Classification {
+	switch {
+	case removesFiles(exe, verb, args):
 		if !c.Owned {
 			result.Class = ClassPersonOnly
 		}
-	case exe == "git" && verb == "push":
+	case exe == gitExecutable && verb == "push":
 		result.External = true
 		result.Class, result.Target = pushClass(c, args[1:])
-	case exe == "git" && verb == "merge":
-		// HEAD is the destination. The argument names the source of the merge.
-		branch, base := c.TaskBranch, c.DefaultBranch
-		if c.Repository != nil && c.Cwd != "" {
-			_, branch, base = c.Repository("")
-		}
-		onDefault := branch != "" && (branch == base || base == "" && (branch == "main" || branch == "master"))
-		if onDefault || !c.MergeAllowed && (branch == "" || c.Outside) {
+	case exe == gitExecutable && verb == "merge":
+		if mergeNeedsPerson(c) {
 			result.Class = ClassPersonOnly
 		}
-	case exe == "gh" && verb == "pr" && len(args) > 1 && args[1] == "merge":
-		result.Class = ClassPersonOnly
-		if c.MergeAllowed {
+	case exe == "gh" && verb == "pr" && len(args) > 1:
+		switch args[1] {
+		case "merge":
+			result.Class = ClassPersonOnly
+			if c.MergeAllowed {
+				result.Class = ClassOutward
+			}
+			result.External = true
+			result.Target = repositoryArgument(args[2:])
+		case "create":
 			result.Class = ClassOutward
+			result.Target = repositoryArgument(args[2:])
 		}
-		result.External = true
-		result.Target = repositoryArgument(args[2:])
-	case exe == "gh" && verb == "pr" && len(args) > 1 && args[1] == "create":
-		result.Class = ClassOutward
-		result.Target = repositoryArgument(args[2:])
 	case exe == "chmod":
 		if !workspaceChmod(c, args) {
 			result.Class, result.External = ClassPersonOnly, true
 		}
-	case slices.Contains([]string{"chown", "chgrp", "setfacl", "passwd", "usermod"}, exe) || exe == "git" && verb == "credential":
+	case changesAccess(exe, verb):
 		result.Class = ClassPersonOnly
-	case verb == "publish" || verb == "upload" || exe == "scp" || exe == "sftp" || exe == "curl" && curlWrites(args):
+	case sendsData(exe, verb, args):
 		result.Class = ClassOutward
 	}
-	result.External = result.External || result.Class == ClassOutward
 	return result
 }
 
@@ -217,73 +269,6 @@ func gitSubcommand(args []string) []string {
 		}
 	}
 	return args
-}
-
-func pushClass(c Call, args []string) (Class, string) {
-	var remote string
-	var branches []string
-	forced, options := false, true
-	for i := 0; i < len(args); i++ {
-		arg := args[i]
-		if options && arg == "--" {
-			options = false
-			continue
-		}
-		if options && strings.HasPrefix(arg, "-") {
-			switch {
-			case arg == "--mirror" || arg == "--delete" || arg == "--prune" || strings.HasPrefix(arg, "-") && !strings.HasPrefix(arg, "--") && strings.Contains(arg, "d"):
-				return ClassPersonOnly, ""
-			case strings.HasPrefix(arg, "--for") && arg != "--force-if-includes" || !strings.HasPrefix(arg, "--") && strings.Contains(arg, "f"):
-				forced = true
-			case arg == "-o" || arg == "--push-option" || arg == "--receive-pack" || arg == "--exec":
-				i++
-			case arg == "--repo" && i+1 < len(args):
-				i++
-				remote = args[i]
-			case strings.HasPrefix(arg, "--repo="):
-				remote = strings.TrimPrefix(arg, "--repo=")
-			}
-			continue
-		}
-		if remote == "" {
-			remote = arg
-			continue
-		}
-		if strings.HasPrefix(arg, "+") {
-			forced = true
-			arg = strings.TrimPrefix(arg, "+")
-		}
-		src, dest, refspec := strings.Cut(arg, ":")
-		if src == "" || refspec && dest == "" {
-			return ClassPersonOnly, ""
-		}
-		if !refspec {
-			dest = src
-			if dest == "HEAD" {
-				dest = ""
-			}
-		}
-		branches = append(branches, strings.TrimPrefix(dest, "refs/heads/"))
-	}
-	target := ""
-	if c.Repository != nil && c.Cwd != "" && remote != "" {
-		target, c.TaskBranch, c.DefaultBranch = c.Repository(remote)
-	}
-	if forced {
-		if c.TaskBranch == "" || len(branches) == 0 {
-			return ClassPersonOnly, ""
-		}
-		for _, branch := range branches {
-			if branch == "" {
-				branch = c.TaskBranch
-			}
-			if branch != c.TaskBranch || branch == c.DefaultBranch ||
-				c.DefaultBranch == "" && (branch == "main" || branch == "master") {
-				return ClassPersonOnly, ""
-			}
-		}
-	}
-	return ClassOutward, target
 }
 
 func repositoryArgument(args []string) string {
@@ -381,25 +366,29 @@ func workspaceChmod(c Call, args []string) bool {
 			mode = true
 			continue
 		}
-		if arg == "" || strings.ContainsAny(arg, "$*?[]{}") || strings.HasPrefix(arg, "~") {
-			return false
-		}
-		if !filepath.IsAbs(arg) {
-			if !filepath.IsAbs(c.Cwd) {
-				return false
-			}
-			arg = filepath.Join(c.Cwd, arg)
-		}
-		if !slices.ContainsFunc(c.Roots, func(root string) bool {
-			if !filepath.IsAbs(root) {
-				return false
-			}
-			_, err := fileutil.ResolvePathWithinRoot(root, arg)
-			return err == nil
-		}) {
+		if !workspaceChmodTarget(c, arg) {
 			return false
 		}
 		targets++
 	}
 	return targets > 0
+}
+
+func workspaceChmodTarget(c Call, arg string) bool {
+	if arg == "" || strings.ContainsAny(arg, "$*?[]{}") || strings.HasPrefix(arg, "~") {
+		return false
+	}
+	if !filepath.IsAbs(arg) {
+		if !filepath.IsAbs(c.Cwd) {
+			return false
+		}
+		arg = filepath.Join(c.Cwd, arg)
+	}
+	return slices.ContainsFunc(c.Roots, func(root string) bool {
+		if !filepath.IsAbs(root) {
+			return false
+		}
+		_, err := fileutil.ResolvePathWithinRoot(root, arg)
+		return err == nil
+	})
 }
