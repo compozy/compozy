@@ -137,7 +137,8 @@ func TestSubagentFailureSeenMigration(t *testing.T) {
 			for _, id := range []string{"seen", "unseen"} {
 				row, err := db.GetSubagent(ctx, ws, id)
 				if err != nil || row.DelegationFailureSeen != (id == "seen") || row.Status != store.SubagentStatusFailed ||
-					row.Result == nil || *row.Result != "partial answer" || row.Error == nil ||
+					row.Result == nil || *row.Result != "partial answer" ||
+					row.Error == nil ||
 					*row.Error != "provider failed" ||
 					row.SettledAt == nil ||
 					!row.SettledAt.Equal(now) {
