@@ -312,7 +312,7 @@ func (p *AgentProcess) resolvePermissionRequest(
 			resource,
 			appliedDecision,
 			resolvedBy,
-			permissionReceipt(raw, providerID, ""),
+			permissionReceipt(raw, providerID, result.originalDenialActor),
 		)
 		response := acpsdk.RequestPermissionResponse{Outcome: outcome}
 		if result.Reason != "" && decision == decisionRejectOnce {
@@ -361,7 +361,7 @@ func (p *AgentProcess) gatePermission(
 		decision != decisionRejectOnce && decision != decisionRejectAlways:
 		decision, interactive, source = decisionPending, true, "action_gate"
 	case source == permissionSourceInspection && p.permissionDenials.Contains(permissionRequestDigest(request)):
-		decision, interactive, source = decisionRejectOnce, false, "repeat_denied"
+		decision, interactive, source = decisionRejectOnce, false, permissionSourceRepeatDenied
 	}
 	return ProviderActionResult{Decision: decision, Source: source}, interactive, nil
 }

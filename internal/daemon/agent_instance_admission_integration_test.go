@@ -1539,6 +1539,9 @@ func TestInstancePermissionExpiryIntegration(t *testing.T) {
 			if event.Decision == "" {
 				pending++
 			} else {
+				if event.ResolvedByValue() == "repeat_denied" && event.OriginalDenialActor() != "timeout" {
+					t.Fatalf("original denial actor = %q, want timeout", event.OriginalDenialActor())
+				}
 				sources = append(sources, event.ResolvedByValue())
 			}
 		}

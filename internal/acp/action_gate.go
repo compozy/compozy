@@ -24,11 +24,12 @@ type ProviderAction struct {
 }
 
 type ProviderActionResult struct {
-	Hold           *ProviderHold
-	Decision       PermissionDecision
-	Source, Reason string
-	OnceOnly       bool
-	Answered       func(context.Context, bool) error
+	originalDenialActor string
+	Hold                *ProviderHold
+	Decision            PermissionDecision
+	Source, Reason      string
+	OnceOnly            bool
+	Answered            func(context.Context, bool) error
 }
 
 type ProviderActionGate func(context.Context, ProviderAction) (ProviderActionResult, error)
@@ -76,21 +77,26 @@ func (p *AgentProcess) providerAction(ctx context.Context, request RequestPermis
 			name = native.ToolID
 		}
 	}
+	var denialActor string
 	result, err := p.actionGate(ctx, ProviderAction{
-		Title:         title,
-		CallID:        string(request.ToolCall.ToolCallId),
-		ToolName:      name,
-		Locations:     locations,
-		HasAllowOnce:  offersAllowOnce(request.Options),
-		SessionID:     p.compozySessionID,
-		TurnID:        turnID,
-		Kind:          string(kind),
-		Cwd:           cwd,
-		Roots:         p.permissions.roots,
-		Input:         raw,
-		Level:         p.permissions.mode,
-		Denied:        decision == decisionRejectOnce || decision == decisionRejectAlways,
-		Rejected:      func() bool { return p.permissionDenials.Contains(permissionRequestDigest(request)) },
+		Title:        title,
+		CallID:       string(request.ToolCall.ToolCallId),
+		ToolName:     name,
+		Locations:    locations,
+		HasAllowOnce: offersAllowOnce(request.Options),
+		SessionID:    p.compozySessionID,
+		TurnID:       turnID,
+		Kind:         string(kind),
+		Cwd:          cwd,
+		Roots:        p.permissions.roots,
+		Input:        raw,
+		Level:        p.permissions.mode,
+		Denied:       decision == decisionRejectOnce || decision == decisionRejectAlways,
+		Rejected: func() bool {
+			var found bool
+			denialActor, found = p.permissionDenials.lookup(permissionRequestDigest(request))
+			return found
+		},
 		Permitted:     source == permissionSourceRule && decision == decisionAllowOnce,
 		Inspection:    source == permissionSourceInspection,
 		ContainedEdit: kind == acpsdk.ToolKindEdit && decision == decisionAllowOnce,
@@ -99,6 +105,12 @@ func (p *AgentProcess) providerAction(ctx context.Context, request RequestPermis
 	if err == nil && result.Decision == decision &&
 		(source == permissionSourceRule || source == permissionSourceInspection) {
 		result.Source = source
+	}
+	// Reuse the actor from the gate lookup. A new prompt can clear the denial before the receipt.
+	if err == nil && denialActor != "" && result.Decision == decisionRejectOnce &&
+		result.Reason == "remembered_reject" {
+		result.Source = permissionSourceRepeatDenied
+		result.originalDenialActor = denialActor
 	}
 	return result, err
 }

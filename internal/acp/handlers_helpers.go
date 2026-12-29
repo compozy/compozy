@@ -201,7 +201,7 @@ func (p *AgentProcess) resolveInteractivePermission(
 		outcome, appliedDecision := selectPermissionOutcome(request.Options, decisionRejectOnce)
 		raw := buildPermissionEventRaw(in.requestID, appliedDecision, request)
 		p.emitPermissionEvent(sessionID, in.turnID, in.requestID, in.title, in.toolCallID, in.resource,
-			appliedDecision, "repeat_denied", permissionReceipt(raw, in.providerID, denialActor))
+			appliedDecision, permissionSourceRepeatDenied, permissionReceipt(raw, in.providerID, denialActor))
 		if in.cancellationActor == permissionActorSystem && denialActor == permissionActorTimeout {
 			return acpsdk.RequestPermissionResponse{Outcome: outcome}, ErrPermissionExpired
 		}
