@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -68,7 +69,8 @@ func TestStore(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if restored != reopened {
+		if restored.Content != reopened.Content || restored.Digest != reopened.Digest ||
+			restored.Budget != reopened.Budget || !slices.Equal(restored.Entries, reopened.Entries) {
 			t.Fatalf("want %v, got %v", restored, reopened)
 		}
 	})

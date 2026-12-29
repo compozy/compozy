@@ -1,4 +1,6 @@
 {
+    "mobile_needs_you_mail_recipient": "To",
+    "mobile_needs_you_mail_message": "Message",
     "mobile_needs_you_loading": "Loading requests",
     "mobile_needs_you_load_failed": "Can't load your requests",
     "mobile_needs_you_unreachable": "Can't reach CompozyOS. Check your connection and try again.",

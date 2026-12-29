@@ -1,4 +1,6 @@
 {
+    "mobile_needs_you_mail_recipient": "Para",
+    "mobile_needs_you_mail_message": "Mensagem",
     "mobile_needs_you_loading": "Carregando solicitações",
     "mobile_needs_you_load_failed": "Não foi possível carregar suas solicitações",
     "mobile_needs_you_unreachable": "Não foi possível conectar ao CompozyOS. Verifique sua conexão e tente de novo.",
