@@ -90,7 +90,7 @@ WHERE sub.wake_message_id = ?;
 SELECT * FROM case_facts WHERE attempt_id = ? AND kind IN ('stall_detected','stall_cleared') ORDER BY at DESC, rowid DESC LIMIT 1;
 
 -- name: ListCaseRecentAdmissions :many
-SELECT * FROM session_prompt_admissions WHERE created_at >= sqlc.arg(created_at) AND id > sqlc.arg(after_id)
+SELECT id FROM session_prompt_admissions WHERE created_at >= sqlc.arg(created_at) AND id > sqlc.arg(after_id)
 AND (origin_json IS NOT NULL OR human_ingress = 1) ORDER BY id LIMIT sqlc.arg(batch_limit);
 
 -- name: GetCaseChangeHead :one

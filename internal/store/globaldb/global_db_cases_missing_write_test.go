@@ -1,7 +1,9 @@
 package globaldb
 
 import (
+	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"slices"
 	"testing"
@@ -40,11 +42,7 @@ func TestCaseMissingWrites(t *testing.T) {
 	}
 	repair := func(t *testing.T, db *GlobalDB, limit int, at time.Time) {
 		t.Helper()
-		if err := db.SessionRepo.withImmediateTransaction(
-			t.Context(),
-			"repair fixture",
-			func(tx globalSQLExecutor) error { return repairCaseFacts(t.Context(), tx, limit, at) },
-		); err != nil {
+		if err := db.Cases().repairCaseBatch(t.Context(), limit, at); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -384,6 +382,77 @@ func TestCaseMissingWrites(t *testing.T) {
 		want := store.FormatTimestamp(at.Add(2 * time.Minute))
 		if updated := caseUpdatedAt(t, db, caseID); updated != want {
 			t.Fatalf("updated=%s, want the time of the message %s and not of its repair", updated, want)
+		}
+	})
+
+	t.Run("Should commit each repair with its cursor before an interruption", func(t *testing.T) {
+		t.Parallel()
+		db, workspace, parent, at := subagentFixture(t)
+		caseID := seedCaseLifecycleAttempt(t, db, workspace, parent, at, true)
+		exec(t, db, `CREATE TRIGGER fail_both BEFORE INSERT ON case_attempts WHEN NEW.kind='prompted'
+			BEGIN SELECT RAISE(FAIL,'fixture'); END`)
+		for index, receiver := range []string{"first", "second"} {
+			registerSubagentSession(t, db, workspace, receiver, "", "", at)
+			admit(t, db, workspace, receiver, receiver, parent, at.Add(time.Duration(index+1)*time.Minute))
+		}
+		exec(t, db, "DROP TRIGGER fail_both")
+		interrupted := errors.New("fixture interrupted repair")
+		commits := 0
+		ctx := store.ContextWithMutationCommitFence(t.Context(), func(context.Context) error {
+			commits++
+			if commits == 2 {
+				return interrupted
+			}
+			return nil
+		})
+		if err := db.Cases().repairCaseBatch(ctx, 100, at.Add(time.Hour)); !errors.Is(err, interrupted) {
+			t.Fatalf("repair error = %v, want interruption at second row", err)
+		}
+		path := db.Path()
+		if err := db.Close(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+		db = openGlobalDBForTest(t, path)
+		cursor, err := loadCaseRepairCursor(t.Context(), db.Cases().readQueries)
+		if err != nil || cursor.ID == "" || cursor.At != store.FormatTimestamp(at.Add(time.Minute)) {
+			t.Fatalf("cursor = %+v, error = %v, want the first repair", cursor, err)
+		}
+		if closed := count(t, db, caseID, caseFactWriteRepaired); closed != 1 {
+			t.Fatalf("closed = %d, want the first repair only", closed)
+		}
+		repair(t, db, 100, at.Add(time.Hour))
+		if closed := count(t, db, caseID, caseFactWriteRepaired); closed != 2 {
+			t.Fatalf("closed = %d, want both repairs", closed)
+		}
+	})
+
+	t.Run("Should find a large closed repair history without writing", func(t *testing.T) {
+		t.Parallel()
+		db, workspace, parent, at := subagentFixture(t)
+		caseID := seedCaseLifecycleAttempt(t, db, workspace, parent, at, true)
+		admit(t, db, workspace, parent, "self", parent, at.Add(time.Minute))
+		_, err := db.DB().ExecContext(t.Context(), `
+			WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 4000)
+			INSERT INTO case_facts (id, case_id, kind, at, detail)
+			SELECT printf('gap%05d', i), ?, 'write_missing', ?,
+				'{"transition":"message","source_id":"admission-self"}' FROM n`,
+			caseID, store.FormatTimestamp(at),
+		)
+		if err != nil {
+			t.Fatal(err)
+		}
+		exec(t, db, `INSERT INTO case_facts (id, case_id, kind, at, detail)
+			SELECT 'repaired_' || id, case_id, 'write_repaired', at, json_object('missing_id', id)
+			FROM case_facts WHERE kind='write_missing'`)
+		ctx := store.ContextWithMutationCommitFence(t.Context(), func(context.Context) error {
+			return errors.New("an empty repair pass attempted a commit")
+		})
+		if err := db.Cases().repairCaseBatch(ctx, 100, at); err != nil {
+			t.Fatal(err)
+		}
+		health, err := db.Cases().Health(t.Context())
+		if err != nil || health.RepairPending != 0 || health.Unrecoverable != 0 {
+			t.Fatalf("health = %+v, error = %v, want no gaps", health, err)
 		}
 	})
 

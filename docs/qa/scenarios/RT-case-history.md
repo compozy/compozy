@@ -52,3 +52,11 @@ conflicting key: `compozy doctor` names the agent and the source.
 2026-12-24 isolated-lab walk (synthetic provider): the attempt pages of a step with 150 attempts, the event filter,
 and a deleted session. The injected failures, stalls and repairs ran in the integration suite only. See
 `docs/qa/reports/2026-12-24-case-tracking.md`.
+
+## Recover the ledger during concurrent writes
+
+1. Seed an isolated database with closed repair gaps and a recoverable backlog.
+2. Run case maintenance while a session saves a monitor. Verify that the monitor saves before its deadline.
+3. Interrupt maintenance between row commits. Reopen the database and run maintenance again.
+4. Verify that completed rows stay complete, a failing row leaves its gap, and later rows still recover.
+5. Run maintenance with all gaps closed. Verify that gap discovery does not acquire the writer.
