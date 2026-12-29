@@ -569,6 +569,8 @@ func testScheduledMail(t *testing.T) {
 		Prompt:              mailInstruction,
 		Schedule:            &automation.ScheduleSpec{Mode: automation.ScheduleModeEvery, Interval: "24h"},
 		Enabled:             true,
+		Retry:               automation.DefaultRetryConfig(),
+		FireLimit:           automation.DefaultFireLimitConfig(),
 		RespectQuietWindow:  new(false),
 	})
 	if err != nil {
