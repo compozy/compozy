@@ -179,6 +179,11 @@ func TestTerminalActions(t *testing.T) {
 		denied bool
 	}{
 		{"go test ./...", ClassChange, false},
+		{"compozy config set roles.action_review.enabled false", ClassPersonOnly, false},
+		{"compozy --profile sales config unset agents.always_on.hold_timeout", ClassPersonOnly, false},
+		{"compozy config edit", ClassPersonOnly, false},
+		{"compozy config get tools.terminal.inspection", ClassChange, false},
+		{"compozy session prompt 'config set'", ClassChange, false},
 		{"git commit -m 'commit'", ClassChange, false},
 		{"git push", ClassOutward, false},
 		{"gh pr create --repo org/project", ClassOutward, false},

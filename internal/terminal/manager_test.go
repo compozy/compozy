@@ -7339,6 +7339,13 @@ func TestInspectionCatalog(t *testing.T) {
 			"which git",
 			"tree -L 2",
 			"rg -n needle src",
+			"rg --glob=*.go -tgo -e -foo src",
+			"find . -mtime -7",
+			"cut -d: -f1",
+			"sort -k2 -t:",
+			"git blame -L1,10 main.go",
+			"gh pr view https://github.com/team/repo/pull/2 --json=number,title",
+			"go version",
 			"grep -ri needle src",
 			"find . -type f -name *.go",
 			"jq -r .name package.json",
@@ -7376,6 +7383,7 @@ func TestInspectionCatalog(t *testing.T) {
 		}
 		for _, command := range []string{
 			"make docs", "make -n docs extra", "make -n --eval=run", "rg --pre run needle", "rg -g -- --pre run",
+			"rg --glob", "grep -e", "cut -d", "sort -k", "find . -mtime -7 -delete", "git blame -L", "gh issue list --repo", "go version -m file",
 			"find . -delete", "find . -exec run", "find . -- -delete", "jq -f script", "sort -o target", "uniq src dst", "tree -o file",
 			"git branch new", "git branch --list -D main", "git diff --output=file", "git -c diff.external=run diff", "gh pr merge", "gh issue view --web",
 		} {
@@ -7405,6 +7413,14 @@ func TestInspectionCatalog(t *testing.T) {
 			}
 		}
 	})
+	t.Run("Should keep only documented aliases for installed binaries", func(t *testing.T) {
+		t.Parallel()
+		if !inspectionBinaryName("python3", "python3.13") || !inspectionBinaryName("which", "which.debianutils") ||
+			inspectionBinaryName("python3", "python3.sh") ||
+			inspectionBinaryName("cat", "sh") {
+			t.Fatal("Unexpected binary alias")
+		}
+	})
 	t.Run("Should distinguish literal search patterns from file operands", func(t *testing.T) {
 		t.Parallel()
 		root := t.TempDir()
@@ -7417,6 +7433,36 @@ func TestInspectionCatalog(t *testing.T) {
 		request := ExecRequest{Command: "grep", Cwd: root, Args: []string{"-E", "foo|bar", "src"}}
 		if got := ClassifyExec(request, roots, nil); got.Reason != ApprovalInspection {
 			t.Fatalf("structured search: %+v", got)
+		}
+		for _, argv := range [][]string{
+			{"rg", "--glob=*.go", "-tgo", "-e", "-foo", "src"},
+			{"rg", "https://example.com", "src"},
+			{"grep", "-e", "-needle", "src"},
+			{"find", ".", "-mtime", "-7", "-name", "*.go"},
+			{"cut", "-d", " ", "-f1", "file"},
+			{"jq", ".. | .foo?", "data.json"},
+			{"gh", "pr", "view", "https://github.com/team/repo/pull/2", "--json=number,title"},
+		} {
+			if !inspectionShape(argv[0], argv, nil) {
+				t.Fatalf("unexpected shape: %q", argv)
+			}
+			operands := inspectionOperands(argv[0], argv)
+			if ClassifyArgv(operands, nil).Reason != commandReasonApprovalRequired {
+				t.Fatalf("unexpected classification: %q", argv)
+			}
+			for _, arg := range operands[1:] {
+				if !inspectionPath(arg, root, roots) {
+					t.Fatalf("unexpected path %q from %q", arg, argv)
+				}
+			}
+		}
+		for _, argv := range [][]string{
+			{"rg", "--files", "../outside"}, {"rg", "--regexp=foo", "../outside"}, {"grep", "-e", "-foo", "../outside"},
+			{"jq", ".. | .foo?", "../outside"}, {"cut", "-d", " ", "-f1", "../outside"}, {"find", "../outside", "-mtime", "-7"},
+		} {
+			if !slices.Contains(inspectionOperands(argv[0], argv), "../outside") {
+				t.Fatalf("lost path for %q", argv)
+			}
 		}
 		for _, argv := range [][]string{
 			{"rg", "foo|bar", "src"}, {"rg", `func \w+`, "internal"}, {"rg", "-g", "*.go", "-e", "a|b", "src"},

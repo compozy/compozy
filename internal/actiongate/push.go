@@ -9,6 +9,19 @@ type pushRequest struct {
 	remote   string
 	branches []string
 	forced   bool
+	multiple bool
+}
+
+func multiplePushRefs(arg string) bool {
+	if !strings.HasPrefix(arg, "--") || len(arg) < 3 {
+		return false
+	}
+	for _, option := range []string{"--all", "--branches", "--tags", "--follow-tags", "--mirror", "--prune"} {
+		if strings.HasPrefix(option, arg) {
+			return true
+		}
+	}
+	return false
 }
 
 func (p *pushRequest) option(args []string) (skip int, allowed bool) {
@@ -17,6 +30,8 @@ func (p *pushRequest) option(args []string) (skip int, allowed bool) {
 	switch {
 	case arg == "--mirror" || arg == "--delete" || arg == "--prune" || short && strings.Contains(arg, "d"):
 		return 0, false
+	case multiplePushRefs(arg):
+		p.multiple = true
 	case strings.HasPrefix(arg, "--for") && arg != "--force-if-includes" || short && strings.Contains(arg, "f"):
 		p.forced = true
 	case arg == "-o" || arg == "--push-option" || arg == "--receive-pack" || arg == "--exec":
@@ -74,25 +89,40 @@ func pushClass(c Call, args []string) (Class, string) {
 	if !p.parse(args) {
 		return ClassPersonOnly, ""
 	}
-	target := ""
-	if c.Repository != nil && c.Cwd != "" && p.remote != "" {
-		target, c.TaskBranch, c.DefaultBranch = c.Repository(p.remote)
-	}
-	if p.forced {
-		if c.TaskBranch == "" || len(p.branches) == 0 {
-			return ClassPersonOnly, ""
-		}
-		for _, branch := range p.branches {
-			if branch == "" {
-				branch = c.TaskBranch
-			}
-			if branch != c.TaskBranch || branch == c.DefaultBranch ||
-				c.DefaultBranch == "" && (branch == "main" || branch == "master") {
-				return ClassPersonOnly, ""
-			}
-		}
+	target := p.resolve(&c)
+	if p.forced && !p.singleTaskBranch(c.TaskBranch, c.DefaultBranch) {
+		return ClassPersonOnly, target
 	}
 	return ClassOutward, target
+}
+
+func (p *pushRequest) resolve(c *Call) string {
+	target := ""
+	if c.PushDefaults != nil && c.Cwd != "" && len(p.branches) == 0 && !p.multiple {
+		target, c.TaskBranch, c.DefaultBranch = c.PushDefaults(p.remote)
+		if c.TaskBranch != "" {
+			p.branches = []string{c.TaskBranch}
+		}
+	} else if c.Repository != nil && c.Cwd != "" && p.remote != "" {
+		target, c.TaskBranch, c.DefaultBranch = c.Repository(p.remote)
+	}
+	return target
+}
+
+func (p *pushRequest) singleTaskBranch(taskBranch, defaultBranch string) bool {
+	if p.multiple || taskBranch == "" || len(p.branches) == 0 {
+		return false
+	}
+	for _, branch := range p.branches {
+		if branch == "" {
+			branch = taskBranch
+		}
+		if branch != taskBranch || branch == defaultBranch ||
+			defaultBranch == "" && (branch == "main" || branch == "master") {
+			return false
+		}
+	}
+	return true
 }
 
 // Identify the remote operation before looking at positional data such as a comment body.

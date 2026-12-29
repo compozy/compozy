@@ -133,7 +133,9 @@ func changesLocation(argv []string) bool {
 		return true
 	case gitExecutable:
 		cmd := gitSubcommand(args[1:])
-		return len(cmd) > 0 && slices.Contains([]string{"checkout", "switch", "symbolic-ref", dynamicWord}, cmd[0])
+		return len(cmd) > 0 && slices.Contains(
+			[]string{"checkout", "switch", "symbolic-ref", "config", "remote", "branch", dynamicWord}, cmd[0],
+		)
 	case "gh":
 		cmd := githubCommand(args[1:])
 		return len(cmd) > 1 && cmd[0] == "pr" && cmd[1] == "checkout"
@@ -301,12 +303,34 @@ func classifyStageEffect(c Call, result Classification, exe, verb string, args [
 		if !workspaceChmod(c, args) {
 			result.Class, result.External = ClassPersonOnly, true
 		}
-	case changesAccess(exe, verb):
+	case changesAccess(exe, verb), exe == "compozy" && configMutation(args):
 		result.Class = ClassPersonOnly
 	case sendsData(exe, verb, args):
 		result.Class = ClassOutward
 	}
 	return result
+}
+
+func configMutation(args []string) bool {
+	config := false
+	for i := 0; i < len(args); i++ {
+		arg := args[i]
+		if strings.HasPrefix(arg, "-") {
+			switch arg {
+			case "--profile", "--workspace", "--computer", "--config", "--home", "--output", "--socket":
+				i++
+			}
+			continue
+		}
+		if config {
+			return arg == "set" || arg == "unset" || arg == "edit"
+		}
+		if arg != "config" {
+			return false
+		}
+		config = true
+	}
+	return false
 }
 
 func gitSubcommand(args []string) []string {

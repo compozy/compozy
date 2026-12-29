@@ -8,15 +8,24 @@ import (
 )
 
 const (
-	grepExecutable   = "grep"
-	gitExecutable    = "git"
-	headExecutable   = "head"
-	tailExecutable   = "tail"
-	catExecutable    = "cat"
-	uniqExecutable   = "uniq"
-	gitBranchCommand = "git branch"
-	versionFlag      = "--version"
-	bashExecutable   = "bash"
+	grepExecutable       = "grep"
+	gitExecutable        = "git"
+	headExecutable       = "head"
+	tailExecutable       = "tail"
+	catExecutable        = "cat"
+	uniqExecutable       = "uniq"
+	gitBranchCommand     = "git branch"
+	versionFlag          = "--version"
+	inspectionRegexpFlag = "--regexp"
+	python3Executable    = "python3"
+	githubExecutable     = "gh"
+	findExecutable       = "find"
+	jqExecutable         = "jq"
+	gitBlameCommand      = "git blame"
+	sortExecutable       = "sort"
+	cutExecutable        = "cut"
+	whichExecutable      = "which"
+	bashExecutable       = "bash"
 )
 
 // Only switches with no operand can form a short option group.
@@ -32,47 +41,45 @@ var inspectionCatalog = map[string]inspectionFlags{
 		"--all --almost-all --classify --directory --human-readable --recursive --reverse --color=never --color=auto",
 		"",
 	},
-	"pwd":          {"LP", "", ""},
-	catExecutable:  {"AbEnstTuv", "--number --show-all --squeeze-blank", ""},
-	headExecutable: {"qv", "--quiet --verbose", "-n -c --lines --bytes"},
-	tailExecutable: {"qv", "--quiet --verbose", "-n -c --lines --bytes"},
-	"wc":           {"clLmw", "--lines --words --bytes --chars --max-line-length", ""},
-	"stat":         {"Ltx", "--dereference --terse", ""},
-	"file":         {"biIhLN", "--brief --mime --mime-type --mime-encoding", ""},
-	"which":        {"as", "--all", ""},
-	"tree":         {"adfFhilnpqrsu", "--dirsfirst --noreport", "-L"},
+	"pwd":           {"LP", "", ""},
+	catExecutable:   {"AbEnstTuv", "--number --show-all --squeeze-blank", ""},
+	headExecutable:  {"qv", "--quiet --verbose", "-n -c --lines --bytes"},
+	tailExecutable:  {"qv", "--quiet --verbose", "-n -c --lines --bytes"},
+	"wc":            {"clLmw", "--lines --words --bytes --chars --max-line-length", ""},
+	"stat":          {"Ltx", "--dereference --terse", ""},
+	"file":          {"biIhLN", "--brief --mime --mime-type --mime-encoding", ""},
+	whichExecutable: {"as", "--all", ""},
+	"tree":          {"adfFhilnpqrsu", "--dirsfirst --noreport", "-L"},
 	"rg": {
 		"aibcFHhIlnNoqSsuvwWx",
 		"--files --hidden --no-ignore --line-number --files-with-matches --files-without-match " +
 			"--count --fixed-strings --ignore-case --smart-case --no-heading --heading --no-filename " +
-			"--with-filename --word-regexp --stats --json --no-config --color=never --sort=path -g " +
-			"--glob -t --type -e --regexp",
+			"--with-filename --word-regexp --stats --json --no-config --color=never --sort=path",
 		"-A -B -C -m --max-count --max-depth --context --before-context --after-context",
 	},
 	grepExecutable: {
 		"abcilnoshvwxEFHIqrz",
 		"--recursive --line-number --ignore-case --fixed-strings --extended-regexp --invert-match " +
-			"--count --files-with-matches --word-regexp --no-filename --with-filename --color=never -e " +
-			"--regexp",
+			"--count --files-with-matches --word-regexp --no-filename --with-filename --color=never",
 		"-A -B -C -m --max-count --context",
 	},
-	"find": {
+	findExecutable: {
 		"",
-		"-name -iname -path -ipath -type -size -mtime -mmin -empty -regex -iregex -not -and -or -a -o -print -print0",
+		"-empty -not -and -or -a -o -print -print0",
 		"-maxdepth -mindepth",
 	},
-	"jq": {
+	jqExecutable: {
 		"cerRsSMaj",
 		"--compact-output --exit-status --raw-output --raw-input --slurp --sort-keys --monochrome-output",
 		"",
 	},
-	"sort": {
+	sortExecutable: {
 		"bcdfghinrstuV",
-		"--reverse --numeric-sort --unique --ignore-case --human-numeric-sort -k -t",
+		"--reverse --numeric-sort --unique --ignore-case --human-numeric-sort",
 		"",
 	},
 	uniqExecutable: {"cdiuz", "--count --repeated --unique --ignore-case", ""},
-	"cut":          {"ns", "-b -c -d -f --bytes --characters --delimiter --fields --complement --only-delimited", ""},
+	cutExecutable:  {"ns", "--complement --only-delimited", ""},
 	"git status": {
 		"sbu",
 		"--short --branch --porcelain --porcelain=v1 --porcelain=v2 --ignored --show-stash " +
@@ -106,7 +113,7 @@ var inspectionCatalog = map[string]inspectionFlags{
 			"--is-inside-work-tree --is-bare-repository --symbolic-full-name",
 		"",
 	},
-	"git blame": {"belnsw", "--line-porcelain --porcelain --show-email -L", ""},
+	gitBlameCommand: {"belnsw", "--line-porcelain --porcelain --show-email", ""},
 	"git ls-files": {
 		"cdimostuvz",
 		"--cached --deleted --modified --others --ignored --stage --unmerged --exclude-standard --full-name",
@@ -115,16 +122,17 @@ var inspectionCatalog = map[string]inspectionFlags{
 }
 
 var versionExecutables = map[string][]string{
-	"-V": {gitExecutable, "rg", grepExecutable, "jq", "python", "python3", "rustc", "cargo"},
-	"-v": {"node", "npm", "bun", "ruby"},
+	"version": {"go"},
+	"-V":      {gitExecutable, "rg", grepExecutable, jqExecutable, "python", python3Executable, "rustc", "cargo"},
+	"-v":      {"node", "npm", "bun", "ruby"},
 	versionFlag: {
 		gitExecutable,
-		"gh",
+		githubExecutable,
 		"go",
 		"node",
 		"bun",
 		"python",
-		"python3",
+		python3Executable,
 		"ruby",
 		"rustc",
 		"cargo",
@@ -185,9 +193,9 @@ func inspectionShape(name string, argv []string, extra [][]string) bool {
 		if key == gitBranchCommand && (len(args) == 0 || args[0] != "--list") {
 			return false
 		}
-	case "gh":
+	case githubExecutable:
 		return inspectionGH(argv, extra)
-	case "jq":
+	case jqExecutable:
 		for _, arg := range args {
 			if strings.Contains(arg, "import") || strings.Contains(arg, "include") {
 				return false
@@ -207,12 +215,11 @@ func inspectionGH(argv []string, extra [][]string) bool {
 		return matchesExtraInspection(argv, extra)
 	}
 	return inspectionOptions(
-		"gh",
+		githubExecutable,
 		args[2:],
 		inspectionFlags{
 			"",
-			"--json --state --author --assignee --label --search --repo --comments --log --log-failed " +
-				"--status --branch --workflow -R -s -a -l -S",
+			"--comments --log --log-failed",
 			"-L --limit",
 		},
 	)
@@ -224,7 +231,7 @@ func matchesExtraInspection(argv []string, extra [][]string) bool {
 			continue
 		}
 		// A wildcard operand must not select a Git or GitHub command.
-		if (argv[0] == gitExecutable || argv[0] == "gh") &&
+		if (argv[0] == gitExecutable || argv[0] == githubExecutable) &&
 			(len(pattern) < 2 || strings.HasPrefix(pattern[1], "-") || pattern[1] == "*" ||
 				len(pattern) > 2 && pattern[2] == "*") {
 			continue
@@ -256,28 +263,42 @@ func inspectionOptions(key string, args []string, flags inspectionFlags) bool {
 			continue
 		}
 		if arg == "--" {
-			if key == "find" {
+			if key == findExecutable {
 				return false
 			}
 			operandsOnly = true
 			continue
 		}
-		if slices.Contains(strings.Fields(flags.exact), arg) {
-			continue
-		}
-		if slices.Contains(strings.Fields(flags.numbers), arg) {
-			remaining := args[i+1:]
-			i++
-			if len(remaining) == 0 || !inspectionNumber(remaining[0]) {
-				return false
-			}
-			continue
-		}
-		if !inspectionShortOption(key, arg, flags) {
+		size := inspectionOptionSize(key, args[i:], flags)
+		if size == 0 {
 			return false
 		}
+		i += size - 1
 	}
 	return key != uniqExecutable || positional <= 1
+}
+
+func inspectionOptionSize(key string, args []string, flags inspectionFlags) int {
+	arg := args[0]
+	if _, separate, ok := inspectionValue(key, arg); ok {
+		if !separate {
+			return 1
+		}
+		if len(args) < 2 || args[1] == "--" {
+			return 0
+		}
+		return 2
+	}
+	if slices.Contains(strings.Fields(flags.numbers), arg) {
+		if len(args) < 2 || !inspectionNumber(args[1]) {
+			return 0
+		}
+		return 2
+	}
+	if slices.Contains(strings.Fields(flags.exact), arg) || inspectionShortOption(key, arg, flags) {
+		return 1
+	}
+	return 0
 }
 
 func inspectionShortOption(key, arg string, flags inspectionFlags) bool {
@@ -295,47 +316,104 @@ func inspectionNumber(value string) bool {
 	return err == nil
 }
 
-// Search patterns are literal data, not filenames or shell programs. Keep every
-// option and path intact for the normal classification and containment checks.
+// These flags take literal data. A file option must never enter this table.
+var inspectionValueFlags = map[string][]string{
+	"rg":            {"-g", "--glob", "-t", "--type", "-e", inspectionRegexpFlag},
+	grepExecutable:  {"-e", inspectionRegexpFlag},
+	findExecutable:  {"-name", "-iname", "-path", "-ipath", "-type", "-size", "-mtime", "-mmin", "-regex", "-iregex"},
+	sortExecutable:  {"-k", "-t"},
+	cutExecutable:   {"-b", "-c", "-d", "-f", "--bytes", "--characters", "--delimiter", "--fields"},
+	gitBlameCommand: {"-L"},
+	githubExecutable: {
+		"--json", "--state", "--author", "--assignee", "--label", "--search", "--repo",
+		"--status", "--branch", "--workflow", "-R", "-s", "-a", "-l", "-S",
+	},
+}
+
+func inspectionValue(key, arg string) (flag string, separate, found bool) {
+	for _, option := range inspectionValueFlags[key] {
+		if arg == option {
+			return option, true, true
+		}
+		if len(option) == 2 && strings.HasPrefix(arg, option) ||
+			strings.HasPrefix(option, "--") && strings.HasPrefix(arg, option+"=") {
+			return option, false, true
+		}
+	}
+	return "", false, false
+}
+
+// Keep paths intact. Shell parsing, blocked commands and option validation still use the original input.
 func inspectionOperands(name string, argv []string) []string {
-	if name != "rg" && name != grepExecutable {
+	start := 1
+	switch name {
+	case gitExecutable:
+		if len(argv) < 2 || argv[1] != "blame" {
+			return argv
+		}
+		name, start = gitBlameCommand, 2
+	case githubExecutable:
+		if len(argv) < 3 || !slices.Contains(ghSubjects, argv[1]) || !slices.Contains(ghActions, argv[2]) {
+			return argv
+		}
+		start = 3
+	}
+	if inspectionValueFlags[name] == nil && name != jqExecutable {
 		return argv
 	}
-	flags := inspectionCatalog[name]
+	return literalInspectionOperands(name, argv, start)
+}
+
+func skipInspectionLiteral(argv []string, i int, separate bool) (int, bool) {
+	if separate {
+		i++
+	}
+	return i, i < len(argv) && !strings.ContainsAny(argv[i], "\x00\r\n")
+}
+
+func literalInspectionOperands(name string, argv []string, start int) []string {
 	checked := slices.Clone(argv)
 	first := 0
 	explicit := false
-	for i := 1; i < len(argv); i++ {
+	options := true
+	for i := start; i < len(argv); i++ {
 		arg := argv[i]
-		switch {
-		case arg == "--files":
+		if strings.ContainsAny(arg, "\x00\r\n") {
 			return argv
-		case arg == "--":
-			if first == 0 && i+1 < len(argv) {
-				first = i + 1
-			}
-			i = len(argv)
-		case slices.Contains(strings.Fields(flags.numbers), arg):
-			i++
-		case slices.Contains([]string{"-g", "--glob", "-t", "--type", "-e", "--regexp"}, arg):
-			i++
-			if i >= len(argv) || !literalSearchPattern(argv[i]) {
-				return argv
-			}
-			if arg == "-e" || arg == "--regexp" {
-				checked[i] = "."
+		}
+		if options && len(arg) > 1 && arg[0] == '-' {
+			flag, separate, value := inspectionValue(name, arg)
+			switch {
+			case arg == "--":
+				options = false
+			case arg == "--files":
 				explicit = true
+			case value:
+				explicit = explicit || flag == "-e" || flag == inspectionRegexpFlag
+				var ok bool
+				i, ok = skipInspectionLiteral(argv, i, separate)
+				if !ok {
+					return argv
+				}
+				checked[i] = "."
+			case slices.Contains(strings.Fields(inspectionCatalog[name].numbers), arg):
+				i++
 			}
-		case first == 0 && (!strings.HasPrefix(arg, "-") || arg == "-"):
+			continue
+		}
+		if first == 0 {
 			first = i
 		}
+		if name == githubExecutable && strings.HasPrefix(arg, "https://github.com/") {
+			checked[i] = "."
+		}
 	}
-	if !explicit && first > 0 && literalSearchPattern(argv[first]) {
+	if isLiteralPattern(name, first, explicit) {
 		checked[first] = "."
 	}
 	return checked
 }
 
-func literalSearchPattern(value string) bool {
-	return !strings.HasPrefix(value, "-") && !strings.ContainsAny(value, "\x00\r\n")
+func isLiteralPattern(name string, first int, explicit bool) bool {
+	return !explicit && first > 0 && slices.Contains([]string{"rg", grepExecutable, jqExecutable}, name)
 }

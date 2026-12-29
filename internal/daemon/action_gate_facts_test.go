@@ -178,7 +178,7 @@ func TestActionMergeFacts(t *testing.T) {
 
 func TestActionPushFacts(t *testing.T) {
 	t.Parallel()
-	item := &worktree.Worktree{CreatedBranch: true, State: worktree.StateReady, Branch: "task", Path: "/workspace/task"}
+	item := &worktree.Worktree{CreatedBranch: true, State: worktree.StateReady, Branch: "task", Path: t.TempDir()}
 	answers := map[string]string{
 		"remote get-url --push --all origin":            "https://user:token@example.org/Team/Repo.git",
 		"rev-parse --show-toplevel":                     item.Path,
@@ -194,6 +194,9 @@ func TestActionPushFacts(t *testing.T) {
 				Kind:    "execute",
 				Command: command,
 				Cwd:     item.Path,
+				PushDefaults: func(remote string) (string, string, string) {
+					return actionPushDefaults(t.Context(), read, item, remote)
+				},
 				Repository: func(remote string) (string, string, string) {
 					return actionPushFacts(t.Context(), read, item, remote)
 				},
@@ -246,6 +249,43 @@ func TestActionPushFacts(t *testing.T) {
 	if got := classify("git merge main"); got.Class != actiongate.ClassChange {
 		t.Fatalf("merge into the active task branch: %+v", got)
 	}
+	const routing = "config --null --get-regexp " + pushRoutingKeys
+	const simple = "branch.task.remote\norigin\x00branch.task.merge\nrefs/heads/task\x00"
+	answers[routing] = simple
+	for _, cmd := range []string{"git push", "git push --force-with-lease", "git push -f origin"} {
+		if got := classify(cmd); got.Class != actiongate.ClassOutward || got.Target != "example.org/team/repo" {
+			t.Fatalf("implicit push %q: %+v", cmd, got)
+		}
+	}
+	answers[routing] = "push.default\ncurrent\x00remote.origin.fetch\n+refs/heads/*:refs/remotes/origin/*\x00"
+	answers["remote"] = "origin"
+	if got := classify(
+		"git push --force-with-lease",
+	); got.Class != actiongate.ClassOutward ||
+		got.Target != "example.org/team/repo" {
+		t.Fatalf("current task branch: %+v", got)
+	}
+	for _, cfg := range []string{"push.default\nmatching", "remote.origin.push\nHEAD:main", "remote.origin.mirror\ntrue", "branch.task.merge\nrefs/heads/main", "remote.pushdefault\nupstream", "branch.task.pushremote\nupstream"} {
+		answers[routing] = simple + cfg + "\x00"
+		if got := classify("git push --force-with-lease"); got.Class != actiongate.ClassPersonOnly {
+			t.Fatalf("unverified routing %q: %+v", cfg, got)
+		}
+	}
+	answers[routing] = simple
+	for _, cmd := range []string{"git push -f --all", "git push --force-with-lease --tags", "git config push.default matching && git push -f"} {
+		if classify(cmd).Class != actiongate.ClassPersonOnly {
+			t.Fatalf("expected a person for %q", cmd)
+		}
+	}
+	t.Run("Should compare the physical worktree when a path is a link", func(t *testing.T) {
+		link := filepath.Join(t.TempDir(), "linked")
+		if err := os.Symlink(item.Path, link); err != nil {
+			t.Fatal(err)
+		}
+		if !sameActionWorktree(link, item.Path) || sameActionWorktree(link, t.TempDir()) {
+			t.Fatal("wrong worktree identity")
+		}
+	})
 	const push = "git push --force-with-lease origin HEAD"
 	if got := classify(push); got.Class != actiongate.ClassOutward || got.Target != "example.org/team/repo" {
 		t.Fatalf("Task push = %+v", got)
@@ -256,7 +296,8 @@ func TestActionPushFacts(t *testing.T) {
 		}
 	}
 	item.CreatedBranch = false
-	if classify(push).Class != actiongate.ClassPersonOnly {
+	if classify(push).Class != actiongate.ClassPersonOnly ||
+		classify("git push -f").Class != actiongate.ClassPersonOnly {
 		t.Fatal("A borrowed branch needs a person.")
 	}
 	item.CreatedBranch = true

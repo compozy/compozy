@@ -11,6 +11,7 @@ type Call struct {
 	Tool, Kind, Command            string
 	Cwd, Agent                     string
 	TaskBranch, DefaultBranch      string
+	PushDefaults                   func(remote string) (target, taskBranch, defaultBranch string)
 	Repository                     func(remote string) (target, taskBranch, defaultBranch string)
 	OwnsPath                       func(path string) bool
 	Argv, Roots                    []string

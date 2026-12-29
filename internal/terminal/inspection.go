@@ -227,7 +227,8 @@ func inspectionExecutable(command, cwd string, roots []string) (string, bool) {
 		return "", false
 	}
 	resolved, err := filepath.EvalSymlinks(path)
-	if err != nil || filepath.Base(resolved) != filepath.Base(path) || !inspectionInstallDir(resolved) {
+	if err != nil || !inspectionBinaryName(filepath.Base(path), filepath.Base(resolved)) ||
+		!inspectionInstallDir(resolved) {
 		return "", false
 	}
 	for _, root := range roots {
@@ -258,12 +259,29 @@ func inspectionExecutable(command, cwd string, roots []string) (string, bool) {
 	return resolved, info.Mode().Perm()&0o002 == 0
 }
 
+func inspectionBinaryName(command, resolved string) bool {
+	if command == resolved || command == whichExecutable && resolved == "which.debianutils" {
+		return true
+	}
+	minor, ok := strings.CutPrefix(resolved, python3Executable+".")
+	return command == python3Executable && ok && inspectionNumber(minor)
+}
+
 func inspectionInstallDir(path string) bool {
 	// Ubuntu links system utilities to same-name rust-coreutils applets.
 	// Trust only the inspection applets in that exact package directory.
 	if runtime.GOOS == "linux" && filepath.Dir(path) == "/usr/lib/cargo/bin/coreutils" {
 		switch filepath.Base(path) {
-		case "ls", "pwd", catExecutable, headExecutable, tailExecutable, "wc", "stat", "sort", uniqExecutable, "cut":
+		case "ls",
+			"pwd",
+			catExecutable,
+			headExecutable,
+			tailExecutable,
+			"wc",
+			"stat",
+			sortExecutable,
+			uniqExecutable,
+			cutExecutable:
 			return true
 		default:
 			return false

@@ -19,7 +19,11 @@ import (
 	"github.com/compozy/compozy/internal/worktree"
 )
 
-const actionKindExecute = "execute"
+const (
+	actionKindExecute = "execute"
+	actionRemoteKey   = "remote"
+	actionHeadPrefix  = "refs/heads/"
+)
 
 // The persisted author class has no session identity. After a restart a deletion
 // needs a person until the daemon has proof of creation for the specific job.
@@ -113,7 +117,10 @@ func collectActionFacts(ctx context.Context, state *bootState, info *session.Inf
 		c.OwnsPath = actionTemporaryPath(state.deps.HomePaths.SessionsDir, info.ID)
 		cwd := c.Cwd
 		c.Repository = func(remote string) (string, string, string) {
-			return actionRepository(ctx, state, info, cwd, remote)
+			return actionRepository(ctx, state, info, cwd, remote, false)
+		}
+		c.PushDefaults = func(remote string) (string, string, string) {
+			return actionRepository(ctx, state, info, cwd, remote, true)
 		}
 	case c.Kind == "delete":
 		collectDeleteFacts(state, info, c)
@@ -260,6 +267,7 @@ func actionRepository(
 	state *bootState,
 	info *session.Info,
 	cwd, remote string,
+	implicit bool,
 ) (string, string, string) {
 	if !filepath.IsAbs(cwd) || strings.HasPrefix(remote, "-") ||
 		strings.ContainsAny(remote, "$*?[]{}\\") {
@@ -272,14 +280,118 @@ func actionRepository(
 	defer cancel()
 	read := worktree.ReadGitWith(worktree.NewDeferredGitRunner(2*time.Second), cwd)
 	var item *worktree.Worktree
-	if remote != "" && state.worktrees != nil && info.WorktreeID != "" {
+	if (implicit || remote != "") && state.worktrees != nil && info.WorktreeID != "" {
 		row, err := state.worktrees.Get(ctx, info.WorkspaceID, info.WorktreeID)
 		if err == nil && row != nil && row.ID == info.WorktreeID && row.WorkspaceID == info.WorkspaceID &&
 			row.ProfileID == info.ProfileID {
 			item = row
 		}
 	}
+	if implicit {
+		return actionPushDefaults(ctx, read, item, remote)
+	}
 	return actionPushFacts(ctx, read, item, remote)
+}
+
+// Read only push routing keys. Never infer the destination from the local branch alone.
+const pushRoutingKeys = `^(branch\..*\.(remote|pushremote|merge)|remote\..*\.(mirror|push|fetch)|` +
+	`remote\.pushdefault|push\.(default|followtags))$`
+
+// The full ref stays unambiguous when a tag shares the branch name.
+func actionLocalBranch(ctx context.Context, read worktree.GitReadFunc) string {
+	ref, err := read(ctx, "symbolic-ref", "--quiet", "HEAD")
+	branch, ok := strings.CutPrefix(strings.TrimSpace(string(ref)), actionHeadPrefix)
+	if err != nil || !ok {
+		return ""
+	}
+	return branch
+}
+
+func actionPushDefaults(
+	ctx context.Context, read worktree.GitReadFunc, item *worktree.Worktree, remote string,
+) (string, string, string) {
+	branch := actionLocalBranch(ctx, read)
+	if branch == "" {
+		return "", "", ""
+	}
+	raw, err := read(ctx, "config", "--null", "--get-regexp", pushRoutingKeys)
+	if err != nil {
+		return "", "", ""
+	}
+	prefix := "branch." + branch + "."
+	keys := make(map[string]string)
+	for record := range strings.SplitSeq(string(raw), "\x00") {
+		k, v, _ := strings.Cut(record, "\n")
+		if _, duplicate := keys[k]; duplicate && k == prefix+"merge" {
+			return "", "", ""
+		}
+		keys[k] = v
+	}
+	if remote == "" {
+		remote = firstPushRemote(ctx, read, keys, prefix)
+	}
+	if remote == "" || strings.HasPrefix(remote, "-") {
+		return "", "", ""
+	}
+	if item == nil || item.Branch != branch || !singlePushBranch(keys, prefix, branch, remote) {
+		item = nil
+	}
+	return actionPushFacts(ctx, read, item, remote)
+}
+
+func firstPushRemote(ctx context.Context, read worktree.GitReadFunc, keys map[string]string, prefix string) string {
+	for _, k := range []string{prefix + "pushremote", "remote.pushdefault", prefix + actionRemoteKey} {
+		if v, ok := keys[k]; ok {
+			return v
+		}
+	}
+	raw, err := read(ctx, actionRemoteKey)
+	if err != nil {
+		return ""
+	}
+	if names := strings.Fields(string(raw)); len(names) == 1 {
+		return names[0]
+	}
+	return "origin"
+}
+
+func gitFalseSetting(value string) bool {
+	switch strings.ToLower(value) {
+	case "0", "off", "no", "false":
+		return true
+	}
+	return false
+}
+
+func singlePushBranch(keys map[string]string, prefix, branch, remote string) bool {
+	if value, ok := keys["push.followtags"]; ok && !gitFalseSetting(value) {
+		return false
+	}
+	if _, ok := keys["remote."+remote+".push"]; ok {
+		return false
+	}
+	if value, ok := keys["remote."+remote+".mirror"]; ok && !gitFalseSetting(value) {
+		return false
+	}
+	switch keys["push.default"] {
+	case "current":
+		return true
+	case "simple", "", "upstream", "tracking":
+		return keys[prefix+actionRemoteKey] == remote && keys[prefix+"merge"] == actionHeadPrefix+branch
+	}
+	return false
+}
+
+func sameActionWorktree(top, path string) bool {
+	if !filepath.IsAbs(top) || !filepath.IsAbs(path) {
+		return false
+	}
+	actual, err := fileutil.CanonicalExistingDirectoryExact(top)
+	if err != nil {
+		return false
+	}
+	expected, err := fileutil.CanonicalExistingDirectoryExact(path)
+	return err == nil && actual == expected
 }
 
 func actionPushFacts(
@@ -291,7 +403,7 @@ func actionPushFacts(
 	// A local merge has no remote argument. It still needs the checked-out task branch.
 	var key string
 	if remote != "" {
-		raw, err := read(ctx, "remote", "get-url", "--push", "--all", remote)
+		raw, err := read(ctx, actionRemoteKey, "get-url", "--push", "--all", remote)
 		if err != nil || len(strings.Fields(string(raw))) != 1 {
 			return "", "", ""
 		}
@@ -304,14 +416,12 @@ func actionPushFacts(
 			return key, "", ""
 		}
 		top, err := read(ctx, "rev-parse", "--show-toplevel")
-		if err != nil || filepath.Clean(strings.TrimSpace(string(top))) != filepath.Clean(item.Path) {
+		if err != nil || !sameActionWorktree(strings.TrimSpace(string(top)), item.Path) {
 			return key, "", ""
 		}
 	}
-	// The full ref stays unambiguous when a tag shares the branch name.
-	ref, err := read(ctx, "symbolic-ref", "--quiet", "HEAD")
-	branch, local := strings.CutPrefix(strings.TrimSpace(string(ref)), "refs/heads/")
-	if err != nil || !local || branch == "" || remote != "" && branch != item.Branch {
+	branch := actionLocalBranch(ctx, read)
+	if branch == "" || remote != "" && branch != item.Branch {
 		return key, "", ""
 	}
 	head, ok, err := worktree.RemoteDefaultBranch(ctx, read)
