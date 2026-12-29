@@ -3744,14 +3744,14 @@ func TestSessionCompactIntegration(t *testing.T) {
 	}
 }
 
-// Invariant: prompt origin is opt-in. Only --from-session auto (or an id)
+// Invariant: local prompt origin is opt-in. Only --from-session auto (or an id)
 // stamps the daemon-validated sender origin; inside a managed session without the flag the prompt stays
 // operator input and stderr hints at --from-session auto; --from-session auto outside a session and
 // --in-reply-to without a calling session are refused. Creation defaults to the managed caller.
 // Owner: CLI integration (#760, #2336).
 func TestSessionPromptOriginIntegration(t *testing.T) {
 	t.Parallel()
-	t.Run("Should infer the creator and require an explicit sender for prompts", func(t *testing.T) {
+	t.Run("Should infer the creator and require an explicit sender for local prompts", func(t *testing.T) {
 		t.Parallel()
 
 		h := newIntegrationHarness(t)
@@ -3820,9 +3820,11 @@ func TestSessionPromptOriginIntegration(t *testing.T) {
 		if hint := prompt(inside, "from inside the sender", optIn...); strings.Contains(hint, "--from-session auto") {
 			t.Fatalf("opted-in prompt stderr = %q, want no hint", hint)
 		}
-		if hint := prompt(inside, "explicit operator input"); !strings.Contains(hint, "--from-session auto") ||
-			!strings.Contains(hint, sender.ID) {
-			t.Fatalf("inside default stderr = %q, want the --from-session auto hint naming %s", hint, sender.ID)
+		if warning := prompt(inside, "explicit operator input"); warning != fromSessionWarning+"\n" {
+			t.Fatalf("inside default stderr = %q, want the local operator warning", warning)
+		}
+		if warning := prompt(inside, "selected operator input", "--from-session", "none"); warning != "" {
+			t.Fatalf("explicit operator stderr = %q, want no warning", warning)
 		}
 		if hint := prompt(h.deps, "plain operator input"); hint != "" {
 			t.Fatalf("outside stderr = %q, want no hint", hint)
@@ -3865,24 +3867,25 @@ func TestSessionPromptOriginIntegration(t *testing.T) {
 			if err := json.Unmarshal(event.Content, &payload); err != nil {
 				t.Fatalf("json.Unmarshal(event content) error = %v", err)
 			}
-			for _, message := range []string{"from inside the sender", "explicit operator input", "plain operator input"} {
+			for _, message := range []string{
+				"from inside the sender", "explicit operator input", "selected operator input", "plain operator input",
+			} {
 				if strings.Contains(payload.Text, message) {
 					origins[message] = event.Origin
 				}
 			}
 		}
-		if len(origins) != 3 {
-			t.Fatalf("user messages = %v, want the three admitted prompts", origins)
+		if len(origins) != 4 {
+			t.Fatalf("user messages = %v, want the four admitted prompts", origins)
 		}
 		stamped := origins["from inside the sender"]
 		if stamped == nil || stamped.SessionID != sender.ID || stamped.Hop != 1 || stamped.InReplyTo != "msg-question" {
 			t.Fatalf("inside origin = %+v, want sender %s at hop 1 replying to msg-question", stamped, sender.ID)
 		}
-		if origins["explicit operator input"] != nil || origins["plain operator input"] != nil {
-			t.Fatalf(
-				"operator origins = %+v / %+v, want none",
-				origins["explicit operator input"], origins["plain operator input"],
-			)
+		for _, message := range []string{"explicit operator input", "selected operator input", "plain operator input"} {
+			if origins[message] != nil {
+				t.Fatalf("operator origin for %q = %+v, want none", message, origins[message])
+			}
 		}
 	})
 }

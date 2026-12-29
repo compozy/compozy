@@ -40,6 +40,12 @@ func publicShims() []Shim {
 			"internal/cli/extension_authoring.go"),
 		public("extension-event-page", "v0.8.21", "Supply limit and offset to sessions/events.",
 			"internal/extension/host_api_sessions.go"),
+		public(
+			"cli-local-prompt-operator",
+			"v0.8.22",
+			"Use compozy session prompt --from-session auto in a managed session.",
+			"internal/cli/session_prompt_origin.go",
+		),
 		public("gateway-verbs", "v0.9.0", "Use compozy computer.",
 			"internal/cli/removed_verbs.go"),
 		public("config-home", "v0.9.0", "Set COMPOZY_HOME in the shell.",

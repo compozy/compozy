@@ -5,7 +5,7 @@ title: Attribute session messages across delivery and restart
 persona: Ada
 journey: J-15-operate-session-via-cli-api
 expected: Native agent messages retain daemon-stamped origin through direct, queue, steer, interrupt and restart; provider text has the sender header while stored text does not; replay is actor-scoped, self-targeting and hop nine are rejected, and agent-authored queue entries can be canceled or promoted but not replaced.
-entry_points: compozy__session_prompt; session input list/replace/promote/cancel; session events; HTTP and UDS prompt/queue and events
+entry_points: compozy session prompt; compozy__session_prompt; session input list/replace/promote/cancel; session events; HTTP and UDS prompt/queue and events
 qa_status: untested
 bug_ids: none
 fix_status: not-applicable
@@ -119,12 +119,19 @@ Busy-target policy regression (#760)
     HTTP (429) and the native tool carry the same message: "Message rate limit reached: <limit>
     messages to session <id> within <window>. Retry after <d>, and send fewer, milestone-level
     messages." Other sends and sessions are unaffected; `-1` disables the budget.
-15. CLI origin: inside a managed session run `compozy session prompt <id> "hi"`; it stays operator
-    input and stderr prints the `--from-session auto` hint. With `--from-session auto` the receiver sees
-    A as sender, `--in-reply-to` links the card, and `--supersede` replaces the older queued prompt.
-    `--from-session auto` outside a managed session is refused, and so are `--in-reply-to` and
-    `--supersede` without `--from-session` (HTTP and the native tool return `invalid_request` for a
-    caller without an agent session).
+15. In managed session A, run `compozy session prompt <id> "hi"` without `--computer`.
+    Expect operator input and a warning on stderr about the next release and `--from-session auto`.
+    Repeat with `--from-session none`. Expect operator input without the warning.
+    With `--from-session auto`, verify that the receiver sees A.
+    Verify that `--in-reply-to` links the card and `--supersede` replaces the older queued prompt.
+    Both flags require a sender. HTTP and the native tool return `invalid_request` without an agent session.
+    Outside a managed session, verify that the CLI refuses `--from-session auto`.
+
+    From A, run `compozy session prompt <remote-id> --computer studio "hi"`.
+    Verify that the receiver sees A and its computer. Repeat with `--from-session auto`.
+    Verify that `--from-session none` and another session ID fail without delivery.
+    Refuse the native call and verify that no operator message arrives.
+    Repeat the original remote command from a person’s terminal. Expect operator input without a warning.
 16. Web: the queue strip shows "From {title}" with Steer and Remove; consecutive inbound cards from one
     sender collapse into "{title} · N messages"; a reply shows the "In reply" chip; a session in
     Needs attention shows its reason.
