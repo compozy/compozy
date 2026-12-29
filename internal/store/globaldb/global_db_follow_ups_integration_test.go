@@ -36,7 +36,12 @@ func TestInstanceFollowUps(t *testing.T) {
 			}
 			records := followups.NewService(repo)
 			quote := "I will send the proposal to Ana tomorrow at 9"
-			turn := followups.Turn{At: time.Now().UTC(), Operator: quote, SessionID: main, TurnID: "turn"}
+			turn := followups.Turn{
+				At:        time.Now().UTC(),
+				Operator:  quote + ". I will call Pedro.",
+				SessionID: main,
+				TurnID:    "turn",
+			}
 			c := followups.Candidate{
 				Speaker:       "person",
 				Owner:         "person",
@@ -66,7 +71,17 @@ func TestInstanceFollowUps(t *testing.T) {
 			if err != nil || replay.ID != item.ID || replay.State != item.State {
 				t.Fatalf("replay=%+v err=%v", replay, err)
 			}
+			c.Quote += "."
+			overlap, err := records.Accept(ctx, instance.ID, turn, c)
+			if err != nil || overlap.ID != item.ID || overlap.State != item.State || overlap.Quote != quote {
+				t.Fatalf("changed quote boundary: %+v, %v", overlap, err)
+			}
 			if scenario == "dismissed" {
+				c.Quote, c.DateQuote, c.Title, c.Person = "I will call Pedro.", "", "Call Pedro", "Pedro"
+				second, err := records.Accept(ctx, instance.ID, turn, c)
+				if err != nil || second.ID == item.ID || second.State != "open" {
+					t.Fatalf("distinct promise: %+v, %v", second, err)
+				}
 				return
 			}
 			now := *item.DueAt

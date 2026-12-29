@@ -28,6 +28,7 @@ var (
 )
 
 type Item struct {
+	SourceAnchor       string     `json:"-"`
 	EvidenceAfter      *time.Time `json:"-"`
 	ID                 string     `json:"id"`
 	InstanceID         string     `json:"instance_id"`

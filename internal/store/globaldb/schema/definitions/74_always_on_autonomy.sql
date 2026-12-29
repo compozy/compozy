@@ -54,6 +54,7 @@ CREATE TABLE agent_follow_ups (
     source_session_id TEXT,
     source_turn_id TEXT,
     evidence_after INTEGER,
+    source_anchor TEXT NOT NULL DEFAULT '',
     state TEXT NOT NULL DEFAULT 'open' CHECK (state IN ('open', 'snoozed', 'done', 'dismissed')),
     snoozed_until INTEGER,
     deadline_generation INTEGER NOT NULL DEFAULT 1,

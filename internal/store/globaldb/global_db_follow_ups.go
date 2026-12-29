@@ -46,6 +46,7 @@ func followItem(row sqlcgen.AgentFollowUp) followups.Item {
 		SourceRef:       row.SourceRef,
 		SourceSessionID: row.SourceSessionID.String,
 		SourceTurnID:    row.SourceTurnID.String,
+		SourceAnchor:    row.SourceAnchor,
 		EvidenceAfter:   date(row.EvidenceAfter),
 		State:           row.State,
 		SnoozedUntil: date(
@@ -130,6 +131,7 @@ func (r *InstanceRepo) InsertFollowUp(ctx context.Context, item followups.Item) 
 		SourceRef:       item.SourceRef,
 		SourceSessionID: text(item.SourceSessionID),
 		SourceTurnID:    text(item.SourceTurnID),
+		SourceAnchor:    item.SourceAnchor,
 		EvidenceAfter:   followTime(item.EvidenceAfter),
 	}
 	var saved sqlcgen.AgentFollowUp
@@ -147,6 +149,15 @@ func (r *InstanceRepo) InsertFollowUp(ctx context.Context, item followups.Item) 
 		}
 		if item.Origin == "conversation" {
 			if err := checkFollowUpSource(ctx, q, item.InstanceID, item.SourceSessionID); err != nil {
+				return err
+			}
+		}
+		if item.SourceAnchor != "" {
+			saved, err = q.GetFollowUpByAnchor(ctx, sqlcgen.GetFollowUpByAnchorParams{
+				InstanceID: item.InstanceID, SourceSessionID: args.SourceSessionID,
+				SourceTurnID: args.SourceTurnID, SourceAnchor: item.SourceAnchor,
+			})
+			if !errors.Is(err, sql.ErrNoRows) {
 				return err
 			}
 		}

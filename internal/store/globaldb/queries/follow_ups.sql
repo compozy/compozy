@@ -10,11 +10,16 @@ SELECT * FROM agent_follow_ups WHERE id=?;
 -- name: GetFollowUpByQuote :one
 SELECT * FROM agent_follow_ups WHERE instance_id=? AND source_session_id=? AND source_turn_id=? AND quote_digest=? AND origin='conversation';
 
+-- name: GetFollowUpByAnchor :one
+SELECT * FROM agent_follow_ups
+WHERE instance_id=? AND source_session_id=? AND source_turn_id=? AND source_anchor=?
+  AND source_anchor<>'' AND origin='conversation';
+
 -- name: InsertFollowUp :execrows
 INSERT INTO agent_follow_ups (
  id,instance_id,origin,kind,owner,title,quote,quote_digest,due_at,due_date_only,timezone,person,subject,
- source_tool,source_account,source_ref,source_session_id,source_turn_id,evidence_after
-) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
+ source_tool,source_account,source_ref,source_session_id,source_turn_id,evidence_after,source_anchor
+) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
 ON CONFLICT(source_session_id,source_turn_id,quote_digest) WHERE origin='conversation' DO NOTHING;
 
 -- name: ChangeFollowUp :execrows

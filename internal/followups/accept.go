@@ -78,6 +78,7 @@ func accept(instanceID string, t Turn, c Candidate) (Item, error) {
 		Owner:           c.Owner,
 		Title:           strings.TrimSpace(c.Title),
 		Quote:           quote,
+		SourceAnchor:    c.sourceAnchor(text, quote),
 		QuoteDigest:     fmt.Sprintf("%x", sha256.Sum256([]byte(quote))),
 		Person:          c.Person,
 		Subject:         c.Subject,
@@ -104,6 +105,20 @@ func accept(instanceID string, t Turn, c Candidate) (Item, error) {
 	}
 	return item, nil
 }
+
+// The speaker and the start of the promise survive a change in quote boundaries.
+func (c Candidate) sourceAnchor(text, quote string) string {
+	pattern := promise
+	if c.Kind == kindReply {
+		pattern = waiting
+	}
+	start := pattern.FindStringIndex(quote)
+	if start == nil {
+		return ""
+	}
+	return c.Speaker + ":" + strconv.Itoa(strings.Index(text, quote)+start[0])
+}
+
 func (c Candidate) matchesQuote(quote string) bool {
 	switch c.Kind {
 	case kindCommitment:
