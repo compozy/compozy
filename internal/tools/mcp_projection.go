@@ -371,13 +371,27 @@ func (p *MCPProvider) activeMCPSourcesForProjection(
 	return filtered, nil
 }
 
+type projectionDiscoveryDeadlineKey struct{}
+
+// WithProjectionDiscoveryDeadline supplies a renewable caller deadline for MCP discovery budgeting.
+func WithProjectionDiscoveryDeadline(ctx context.Context, deadline func() time.Time) context.Context {
+	return context.WithValue(ctx, projectionDiscoveryDeadlineKey{}, deadline)
+}
+
 func (p *MCPProvider) projectionDiscoveryDeadline(ctx context.Context) time.Time {
 	if p.discoveryBudget <= 0 {
 		return time.Time{}
 	}
-	deadline := time.Now().Add(p.discoveryBudget)
-	if callerDeadline, ok := ctx.Deadline(); ok {
-		remaining := time.Now().Add(time.Until(callerDeadline) / 2)
+	now := time.Now()
+	deadline := now.Add(p.discoveryBudget)
+	callerDeadline, hasDeadline := ctx.Deadline()
+	if read, ok := ctx.Value(projectionDiscoveryDeadlineKey{}).(func() time.Time); ok && read != nil {
+		if bound := read(); !bound.IsZero() && (!hasDeadline || bound.Before(callerDeadline)) {
+			callerDeadline, hasDeadline = bound, true
+		}
+	}
+	if hasDeadline {
+		remaining := now.Add(callerDeadline.Sub(now) / 2)
 		if remaining.Before(deadline) {
 			return remaining
 		}

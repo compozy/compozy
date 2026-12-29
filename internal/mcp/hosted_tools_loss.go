@@ -41,6 +41,7 @@ func (launch *hostedLaunchRecord) cancelToolsReport() {
 }
 
 func (s *HostedService) beginToolsReportLocked(launch *hostedLaunchRecord) (context.Context, context.CancelFunc) {
+	launch.cancelToolsReport()
 	ctx, cancel := context.WithTimeout(context.Background(), s.toolsReportTimeout)
 	report := &hostedToolsReport{cancel: cancel}
 	launch.toolsReport = report
@@ -62,13 +63,7 @@ func (s *HostedService) checkHostedTools(launch *hostedLaunchRecord) {
 		s.mu.Unlock()
 		return
 	}
-	var released []string
-	for _, id := range [...]string{launch.bindID, launch.overlapBindID} {
-		if record := s.binds[id]; record != nil && !s.peerAlive(record.peer.PID) {
-			s.detachBindLocked(record)
-			released = append(released, id)
-		}
-	}
+	released := s.detachExitedBindsLocked(launch, false)
 	bind := s.preferredBindLocked(launch)
 	now := s.now().UTC()
 	lost := false
