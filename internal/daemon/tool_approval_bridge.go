@@ -96,6 +96,11 @@ func (b *toolApprovalBridge) RequestToolApproval(
 	descriptor := toolApprovalDescriptor(call, view)
 	operationCall := call
 	operationCall.Input = toolspkg.ApprovalOperationInput(descriptor, call.Input)
+	// An operator call without a token already has its answer when the reach question showed this action.
+	if scope.Operator && strings.TrimSpace(call.ApprovalToken) == "" &&
+		b.consumeReachApproval(ctx, scope, request, toolID) {
+		return nil
+	}
 	if handled, err := b.consumeLocalToolApproval(ctx, scope, operationCall); handled {
 		if err == nil {
 			setToolApprovalLabel(request, toolApprovalApprovedOnceLabel)
@@ -113,9 +118,7 @@ func (b *toolApprovalBridge) RequestToolApproval(
 			return durableErr
 		}
 	}
-	if toolspkg.ConsumeReachActionApproval(ctx, toolID) {
-		setToolApprovalLabel(request, toolApprovalApprovedOnceLabel)
-		b.logToolApprovalApplied(ctx, scope, *request, "reach_question")
+	if b.consumeReachApproval(ctx, scope, request, toolID) {
 		return nil
 	}
 	sessions, sessionID, err := b.approvalSession(toolID, call.SessionID, scope.SessionID)
@@ -134,6 +137,18 @@ func (b *toolApprovalBridge) RequestToolApproval(
 		b.logToolApprovalApplied(ctx, scope, *request, "permission_response")
 	}
 	return err
+}
+
+// consumeReachApproval applies the answer of a reach question that showed the complete action.
+func (b *toolApprovalBridge) consumeReachApproval(
+	ctx context.Context, scope toolspkg.Scope, request *toolspkg.CallRequest, toolID toolspkg.ToolID,
+) bool {
+	if !toolspkg.ConsumeReachActionApproval(ctx, toolID) {
+		return false
+	}
+	setToolApprovalLabel(request, toolApprovalApprovedOnceLabel)
+	b.logToolApprovalApplied(ctx, scope, *request, "reach_question")
+	return true
 }
 
 // logToolApprovalApplied links decisions to dispatch outcomes without recording command input.

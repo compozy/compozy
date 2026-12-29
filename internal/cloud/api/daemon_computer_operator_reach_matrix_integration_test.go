@@ -49,13 +49,14 @@ func TestDaemonComputerAgentReplies(t *testing.T) {
 	t.Run("Should isolate replies of two computers on one device (IT-002)", testReplyOwners)
 	for _, tc := range []struct {
 		name      string
-		interrupt func(*reachBridge)
+		interrupt func(b *reachBridge, release func())
 	}{
 		{"Should wake the sender over a one-way link (IT-002)", nil},
 		{"Should collect a pending answer after A restarts (IT-002)", (*reachBridge).restartSource},
-		{"Should collect a pending answer after B restarts (IT-002)", func(b *reachBridge) { b.restartTarget(nil) }},
-		{"Should collect a pending answer after reconnection (IT-002)", func(b *reachBridge) {
+		{"Should collect a pending answer after B restarts (IT-002)", (*reachBridge).restartTarget},
+		{"Should collect a pending answer after reconnection (IT-002)", func(b *reachBridge, release func()) {
 			b.setConnected(false)
+			release()
 			b.setConnected(true)
 		}},
 	} {
@@ -81,8 +82,8 @@ func TestDaemonComputerAgentReplies(t *testing.T) {
 			release()
 			if tc.interrupt != nil {
 				b.waitForAnswer(true)
-				tc.interrupt(b)
-				hold.Store(false)
+				// Release the poll during the interruption, so the first poll after it collects the answer.
+				tc.interrupt(b, func() { hold.Store(false) })
 			}
 			record := reachPrompt(t, b.controller, b.source, b.target)
 			meta := record.PromptMeta.Synthetic

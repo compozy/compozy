@@ -141,7 +141,7 @@ func (setup reachSetup) startComputer(
 	d, ring := startConfiguredDaemonAccount(t, cloud, home, daemonAccountBoot{
 		direct: true, automation: true, options: opts,
 		edit: func(editor *config.OverlayEditor) error {
-			return editor.SetTable([]string{"mcp_servers", "reach-fixture"}, map[string]any{
+			return editor.UpsertArrayTableItem([]string{"mcp_servers"}, "name", "reach-fixture", map[string]any{
 				"command": "unused", "disabled": true,
 			})
 		},
@@ -225,10 +225,12 @@ func reachPrompt(t *testing.T, d daemonAccountFixture, sessionID, message string
 	return found
 }
 
-func (b *reachBridge) restartSource() {
+// The callback runs while A is offline. The same home and keyring retain its identity.
+func (b *reachBridge) restartSource(offline func()) {
 	t := b.t
 	t.Helper()
 	b.controller.stop()
+	offline()
 	b.controller, _ = startConfiguredDaemonAccount(
 		t,
 		b.cloud,
