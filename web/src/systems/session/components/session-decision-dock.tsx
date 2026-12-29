@@ -1,17 +1,11 @@
 import * as m from "@compozy/i18n/messages/composer";
-import { derivePendingPermissions } from "@compozy/client-core";
 import { useLocale } from "@compozy/i18n/react";
 
 import { Activity } from "react";
 import { X } from "@compozy/ui/icons";
 import { Button, Dock } from "@compozy/ui";
 
-import { useDecisionDockDismissals } from "../hooks/use-decision-dock-dismissals";
-import { useSessionClarifications } from "../hooks/use-session-clarifications";
-import { useSessionRuntimeRenderContext } from "../hooks/use-session-runtime-render-context";
-import { useSessionDecisionMessages } from "../hooks/use-session-transcript-thread-messages";
-import { useSessionQuestionnaireQueue } from "@/systems/session/hooks/use-session-questionnaire";
-import { permissionOccurrenceKey } from "../lib/session-pending-interactions";
+import { useLiveDecision } from "../hooks/use-live-decision";
 import { SessionHeldActions } from "./session-held-actions";
 import { PermissionDock } from "./permission-dock";
 import { SessionQuestionnaireDock } from "@/systems/session/components/session-questionnaire";
@@ -30,10 +24,10 @@ export interface SessionDecisionDockProps {
  * transcript keeps only one-line receipts.
  */
 export function SessionDecisionDock(props: SessionDecisionDockProps) {
-  const live = useLiveDecision(props);
+  const live = useLiveDecision(props.sessionId, props.workspaceId, props.enabled ?? true);
   return (
     <>
-      {live}
+      {live ? <LiveDecision {...props} decision={live} /> : null}
       <Activity mode={live ? "hidden" : "visible"}>
         <SessionHeldActions {...props} enabled={props.enabled ?? true}>
           <RelayedApprovalDock sessionId={props.sessionId} workspaceId={props.workspaceId} />
@@ -43,45 +37,28 @@ export function SessionDecisionDock(props: SessionDecisionDockProps) {
   );
 }
 
-function useLiveDecision({ enabled = true, sessionId, workspaceId }: SessionDecisionDockProps) {
+function LiveDecision({
+  enabled = true,
+  sessionId,
+  workspaceId,
+  decision,
+}: SessionDecisionDockProps & { decision: NonNullable<ReturnType<typeof useLiveDecision>> }) {
   const locale = useLocale();
-
-  const { dismissedError, dismissError, resolvedIds, markResolved } = useDecisionDockDismissals();
-  const decisionMessages = useSessionDecisionMessages();
-  // Decisions the daemon already settled behind the transcript's back (expired at a
-  // restart) are not asks: the transcript renders their receipt, the dock never docks them.
-  const expiredInteractions = useSessionRuntimeRenderContext()?.expiredInteractions;
-  const clarifications = useSessionClarifications(workspaceId, sessionId, { enabled });
-  // A failed read offers nothing to answer. A question that closed on an unsent answer still shows.
-  const questionnaires = useSessionQuestionnaireQueue(
-    sessionId,
-    clarifications.error ? [] : (clarifications.data ?? [])
-  );
-
-  const pendingPermissions = derivePendingPermissions(decisionMessages).filter(
-    permission =>
-      !resolvedIds.has(permissionOccurrenceKey(permission)) &&
-      !expiredInteractions?.has(permissionOccurrenceKey(permission))
-  );
-  const permission = pendingPermissions[0];
-  if (permission) {
-    const total = pendingPermissions.length + questionnaires.length;
+  if (decision.kind === "permission") {
     return (
       <PermissionDock
         enabled={enabled}
-        key={permissionOccurrenceKey(permission)}
-        permission={permission}
+        key={decision.occurrence}
+        permission={decision.permission}
         sessionId={sessionId}
         workspaceId={workspaceId}
-        countLabel={total > 1 ? `1/${total}` : null}
-        onResolved={() => markResolved(permissionOccurrenceKey(permission))}
+        countLabel={decision.countLabel}
+        onResolved={decision.onResolved}
       />
     );
   }
 
-  const total = questionnaires.length;
-  const occurrence = JSON.stringify([workspaceId, sessionId, clarifications.errorUpdatedAt]);
-  if (clarifications.error && total === 0 && dismissedError !== occurrence) {
+  if (decision.kind === "error") {
     return (
       <Dock
         role="region"
@@ -94,8 +71,8 @@ function useLiveDecision({ enabled = true, sessionId, workspaceId }: SessionDeci
             type="button"
             variant="link"
             size="xs"
-            disabled={!enabled || clarifications.isFetching}
-            onClick={() => void clarifications.refetch()}
+            disabled={decision.retryDisabled}
+            onClick={decision.retry}
           >
             {m.composer_try_again({}, { locale })}
           </Button>
@@ -105,7 +82,7 @@ function useLiveDecision({ enabled = true, sessionId, workspaceId }: SessionDeci
             type="button"
             aria-label={m.composer_dismiss({}, { locale })}
             title={m.composer_dismiss({}, { locale })}
-            onClick={() => dismissError(occurrence)}
+            onClick={decision.dismiss}
           >
             <X aria-hidden />
           </Button>
@@ -114,12 +91,7 @@ function useLiveDecision({ enabled = true, sessionId, workspaceId }: SessionDeci
     );
   }
 
-  const countLabel = total > 1 ? `1/${total}` : null;
-
-  const clarification = questionnaires[0];
-  if (!clarification) {
-    return null;
-  }
+  const { clarification, countLabel } = decision;
   return (
     <SessionQuestionnaireDock
       enabled={enabled}
