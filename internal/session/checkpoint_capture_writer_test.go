@@ -69,7 +69,7 @@ func TestCheckoutWriterCloseRetry(t *testing.T) {
 		if point.FileState != statusUnavailable || point.UnavailableReason != checkpointSharedWorkspace {
 			t.Fatalf("checkpoint before retry = %+v, want shared_workspace", point)
 		}
-		older := openCheckpointWriters(t, ctx, h.db)
+		older := openCheckpointWriters(ctx, t, h.db)
 		if len(older) != 1 || older[0].SessionID != writer.ID {
 			t.Fatalf("open writers before retry = %+v, want the first writer", older)
 		}
@@ -77,7 +77,7 @@ func TestCheckoutWriterCloseRetry(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		both := openCheckpointWriters(t, ctx, h.db)
+		both := openCheckpointWriters(ctx, t, h.db)
 		if len(both) != 2 || !slices.Contains(both, older[0]) {
 			t.Fatalf("open writers after admitting a new turn = %+v, want both turns", both)
 		}
@@ -85,7 +85,7 @@ func TestCheckoutWriterCloseRetry(t *testing.T) {
 		if err := h.manager.WaitForPromptDrains(ctx); err != nil {
 			t.Fatal(err)
 		}
-		open := openCheckpointWriters(t, ctx, h.db)
+		open := openCheckpointWriters(ctx, t, h.db)
 		if len(open) != 1 || open[0] == older[0] || !slices.Contains(both, open[0]) {
 			t.Fatalf("open writers after retry = %+v, want only the newer writer", open)
 		}
@@ -122,7 +122,7 @@ func TestCheckoutWriterCloseRetry(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		opened := openCheckpointWriters(t, ctx, db)
+		opened := openCheckpointWriters(ctx, t, db)
 		if len(opened) != 1 || opened[0].SessionID != writer.ID {
 			t.Fatalf("writer before close = %+v, want an open record for %s", opened, writer.ID)
 		}
@@ -130,7 +130,7 @@ func TestCheckoutWriterCloseRetry(t *testing.T) {
 		if err := h.manager.WaitForPromptDrains(ctx); err != nil {
 			t.Fatal(err)
 		}
-		if open := openCheckpointWriters(t, ctx, db); attempts != 1 || !slices.Equal(open, opened) {
+		if open := openCheckpointWriters(ctx, t, db); attempts != 1 || !slices.Equal(open, opened) {
 			t.Fatalf("writer records after interruption = %+v, close attempts = %d", open, attempts)
 		}
 		if err := h.manager.Stop(ctx, writer.ID); err != nil {
@@ -143,13 +143,13 @@ func TestCheckoutWriterCloseRetry(t *testing.T) {
 		if err := restarted.reconcileCheckoutWriters(ctx, NewCheckpointResumeFilter()); err != nil {
 			t.Fatal(err)
 		}
-		if open := openCheckpointWriters(t, ctx, db); len(open) != 0 {
+		if open := openCheckpointWriters(ctx, t, db); len(open) != 0 {
 			t.Fatalf("open writer records after restart reconciliation = %+v", open)
 		}
 	})
 }
 
-func openCheckpointWriters(t *testing.T, ctx context.Context, history store.CheckoutHistory) []store.CheckoutWriter {
+func openCheckpointWriters(ctx context.Context, t *testing.T, history store.CheckoutHistory) []store.CheckoutWriter {
 	t.Helper()
 	writers, err := history.OpenCheckoutWriters(ctx)
 	if err != nil {
