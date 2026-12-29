@@ -35,7 +35,7 @@ func (g *SessionRepo) deleteSession(ctx context.Context, sessionID, workspace, s
 		ctx,
 		"repair cases before session deletion",
 		func(exec globalSQLExecutor) error {
-			return repairCaseFacts(ctx, exec, -1, deletedAt, target)
+			return repairSessionCaseFacts(ctx, exec, target, deletedAt)
 		},
 	); err != nil {
 		slog.WarnContext(ctx, "case repair before deletion failed", "session_id", target, "error", err)

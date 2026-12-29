@@ -980,11 +980,21 @@ func TestCaseLedgerBackfillInvalidRows(t *testing.T) {
 				t.Fatalf("unexpected error = %v, want nil", err)
 			}
 		}
-		if err := db.Cases().Maintain(t.Context(), 1); err != nil {
-			t.Fatalf("db.Cases error = %v, want nil", err)
+		interrupted := errors.New("fixture interrupted backfill")
+		commits := 0
+		ctx := store.ContextWithMutationCommitFence(t.Context(), func(context.Context) error {
+			commits++
+			if commits == 3 {
+				return interrupted
+			}
+			return nil
+		})
+		if err := db.Cases().Maintain(ctx, 100); !errors.Is(err, interrupted) {
+			t.Fatalf("Maintain error = %v, want interruption at third row", err)
 		}
-		if err := db.Cases().Maintain(t.Context(), 1); err != nil {
-			t.Fatalf("db.Cases error = %v, want nil", err)
+		position, err := loadCaseBackfillPosition(t.Context(), db.Cases().readQueries)
+		if err != nil || position.After != "report-1" {
+			t.Fatalf("position = %+v, error = %v, want the skipped report", position, err)
 		}
 		if err := db.Close(t.Context()); err != nil {
 			t.Fatalf("db.Close error = %v, want nil", err)

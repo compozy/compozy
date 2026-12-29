@@ -512,7 +512,7 @@ func (q *Queries) ListCaseChanges(ctx context.Context, arg ListCaseChangesParams
 }
 
 const listCaseRecentAdmissions = `-- name: ListCaseRecentAdmissions :many
-SELECT id, workspace_id, session_id, message_id, idempotency_key, operation, fingerprint_version, request_fingerprint, state, mode, authored_text, skill_invocations_json, attachments_json, origin_json, runtime_provider, runtime_model, runtime_reasoning_effort, runtime_speed, runtime_acp_options_json, turn_id, event_id, result_json, indeterminate_reason, created_at, dispatch_committed_at, completed_at, updated_at, mentions_json, human_ingress, app_ingress, browser_annotations_json, origin_sender_key FROM session_prompt_admissions WHERE created_at >= ?1 AND id > ?2
+SELECT id FROM session_prompt_admissions WHERE created_at >= ?1 AND id > ?2
 AND (origin_json IS NOT NULL OR human_ingress = 1) ORDER BY id LIMIT ?3
 `
 
@@ -522,52 +522,19 @@ type ListCaseRecentAdmissionsParams struct {
 	BatchLimit int64  `json:"batch_limit"`
 }
 
-func (q *Queries) ListCaseRecentAdmissions(ctx context.Context, arg ListCaseRecentAdmissionsParams) ([]SessionPromptAdmission, error) {
+func (q *Queries) ListCaseRecentAdmissions(ctx context.Context, arg ListCaseRecentAdmissionsParams) ([]string, error) {
 	rows, err := q.db.QueryContext(ctx, listCaseRecentAdmissions, arg.CreatedAt, arg.AfterID, arg.BatchLimit)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	items := []SessionPromptAdmission{}
+	items := []string{}
 	for rows.Next() {
-		var i SessionPromptAdmission
-		if err := rows.Scan(
-			&i.ID,
-			&i.WorkspaceID,
-			&i.SessionID,
-			&i.MessageID,
-			&i.IdempotencyKey,
-			&i.Operation,
-			&i.FingerprintVersion,
-			&i.RequestFingerprint,
-			&i.State,
-			&i.Mode,
-			&i.AuthoredText,
-			&i.SkillInvocationsJson,
-			&i.AttachmentsJson,
-			&i.OriginJson,
-			&i.RuntimeProvider,
-			&i.RuntimeModel,
-			&i.RuntimeReasoningEffort,
-			&i.RuntimeSpeed,
-			&i.RuntimeAcpOptionsJson,
-			&i.TurnID,
-			&i.EventID,
-			&i.ResultJson,
-			&i.IndeterminateReason,
-			&i.CreatedAt,
-			&i.DispatchCommittedAt,
-			&i.CompletedAt,
-			&i.UpdatedAt,
-			&i.MentionsJson,
-			&i.HumanIngress,
-			&i.AppIngress,
-			&i.BrowserAnnotationsJson,
-			&i.OriginSenderKey,
-		); err != nil {
+		var id string
+		if err := rows.Scan(&id); err != nil {
 			return nil, err
 		}
-		items = append(items, i)
+		items = append(items, id)
 	}
 	if err := rows.Close(); err != nil {
 		return nil, err

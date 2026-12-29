@@ -424,6 +424,36 @@ func (q *Queries) GetLatestCasePullRequestFact(ctx context.Context, arg GetLates
 	return i, err
 }
 
+const getOpenCaseMissingFact = `-- name: GetOpenCaseMissingFact :one
+SELECT f.id, f.case_id, f.attempt_id, f.signal_id, f.kind, f.at, f.stated_by, f.outcome_kind, f.label, f.url, f.strength, f.note, f.author_session_id, f.request_key, f.detail FROM case_facts f WHERE f.id = ?1 AND f.kind = 'write_missing'
+AND NOT EXISTS (
+ SELECT 1 FROM case_facts repaired WHERE repaired.case_id = f.case_id AND repaired.kind = 'write_repaired' AND repaired.id = 'repaired_' || f.id
+)
+`
+
+func (q *Queries) GetOpenCaseMissingFact(ctx context.Context, id string) (CaseFact, error) {
+	row := q.db.QueryRowContext(ctx, getOpenCaseMissingFact, id)
+	var i CaseFact
+	err := row.Scan(
+		&i.ID,
+		&i.CaseID,
+		&i.AttemptID,
+		&i.SignalID,
+		&i.Kind,
+		&i.At,
+		&i.StatedBy,
+		&i.OutcomeKind,
+		&i.Label,
+		&i.Url,
+		&i.Strength,
+		&i.Note,
+		&i.AuthorSessionID,
+		&i.RequestKey,
+		&i.Detail,
+	)
+	return i, err
+}
+
 const insertCase = `-- name: InsertCase :exec
 INSERT INTO cases (id, profile_id, workspace_id, origin_kind, origin_label, source_id, source_ref, instance_id, title, opened_at, updated_at, backfilled)
 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
@@ -846,7 +876,8 @@ func (q *Queries) ListCaseAttempts(ctx context.Context, caseID string) ([]CaseAt
 }
 
 const listCaseBackfillPullRequests = `-- name: ListCaseBackfillPullRequests :many
-SELECT workspace_id, repo_key, branch, provider, pr_number, title, pr_url, pr_state, merged, draft, head_sha, base_ref, checks_state, checks_passed, checks_failed, checks_pending, checks_failed_names, review_decision, mergeable, pr_updated_at, observed_at, lookup_state, lookup_cause, attempt_at, failure_count, retry_after, origin_observation FROM forge_pull_requests WHERE workspace_id || char(10) || repo_key || char(10) || branch > ?1
+SELECT workspace_id, repo_key, branch FROM forge_pull_requests
+WHERE workspace_id || char(10) || repo_key || char(10) || branch > ?1
 ORDER BY workspace_id, repo_key, branch LIMIT ?2
 `
 
@@ -855,44 +886,22 @@ type ListCaseBackfillPullRequestsParams struct {
 	BatchLimit int64  `json:"batch_limit"`
 }
 
-func (q *Queries) ListCaseBackfillPullRequests(ctx context.Context, arg ListCaseBackfillPullRequestsParams) ([]ForgePullRequest, error) {
+type ListCaseBackfillPullRequestsRow struct {
+	WorkspaceID string `json:"workspace_id"`
+	RepoKey     string `json:"repo_key"`
+	Branch      string `json:"branch"`
+}
+
+func (q *Queries) ListCaseBackfillPullRequests(ctx context.Context, arg ListCaseBackfillPullRequestsParams) ([]ListCaseBackfillPullRequestsRow, error) {
 	rows, err := q.db.QueryContext(ctx, listCaseBackfillPullRequests, arg.AfterID, arg.BatchLimit)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	items := []ForgePullRequest{}
+	items := []ListCaseBackfillPullRequestsRow{}
 	for rows.Next() {
-		var i ForgePullRequest
-		if err := rows.Scan(
-			&i.WorkspaceID,
-			&i.RepoKey,
-			&i.Branch,
-			&i.Provider,
-			&i.PrNumber,
-			&i.Title,
-			&i.PrUrl,
-			&i.PrState,
-			&i.Merged,
-			&i.Draft,
-			&i.HeadSha,
-			&i.BaseRef,
-			&i.ChecksState,
-			&i.ChecksPassed,
-			&i.ChecksFailed,
-			&i.ChecksPending,
-			&i.ChecksFailedNames,
-			&i.ReviewDecision,
-			&i.Mergeable,
-			&i.PrUpdatedAt,
-			&i.ObservedAt,
-			&i.LookupState,
-			&i.LookupCause,
-			&i.AttemptAt,
-			&i.FailureCount,
-			&i.RetryAfter,
-			&i.OriginObservation,
-		); err != nil {
+		var i ListCaseBackfillPullRequestsRow
+		if err := rows.Scan(&i.WorkspaceID, &i.RepoKey, &i.Branch); err != nil {
 			return nil, err
 		}
 		items = append(items, i)
@@ -907,42 +916,30 @@ func (q *Queries) ListCaseBackfillPullRequests(ctx context.Context, arg ListCase
 }
 
 const listCaseBackfillReports = `-- name: ListCaseBackfillReports :many
-SELECT id, instance_id, source_key, kind, payload, fingerprint, state, prompt_admission_id, event_session_id, event_seq, created_at, delivered_at, recovery_noted, picks_tracked FROM agent_instance_reports WHERE id > ?1 AND kind = 'proposal' AND source_key LIKE 'occ:%' ORDER BY id LIMIT ?2
+SELECT id FROM agent_instance_reports WHERE id > ?1
+AND kind = 'proposal' AND source_key LIKE 'occ:%' AND created_at >= ?2
+ORDER BY id LIMIT ?3
 `
 
 type ListCaseBackfillReportsParams struct {
 	AfterID    string `json:"after_id"`
+	CreatedAt  string `json:"created_at"`
 	BatchLimit int64  `json:"batch_limit"`
 }
 
-func (q *Queries) ListCaseBackfillReports(ctx context.Context, arg ListCaseBackfillReportsParams) ([]AgentInstanceReport, error) {
-	rows, err := q.db.QueryContext(ctx, listCaseBackfillReports, arg.AfterID, arg.BatchLimit)
+func (q *Queries) ListCaseBackfillReports(ctx context.Context, arg ListCaseBackfillReportsParams) ([]string, error) {
+	rows, err := q.db.QueryContext(ctx, listCaseBackfillReports, arg.AfterID, arg.CreatedAt, arg.BatchLimit)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	items := []AgentInstanceReport{}
+	items := []string{}
 	for rows.Next() {
-		var i AgentInstanceReport
-		if err := rows.Scan(
-			&i.ID,
-			&i.InstanceID,
-			&i.SourceKey,
-			&i.Kind,
-			&i.Payload,
-			&i.Fingerprint,
-			&i.State,
-			&i.PromptAdmissionID,
-			&i.EventSessionID,
-			&i.EventSeq,
-			&i.CreatedAt,
-			&i.DeliveredAt,
-			&i.RecoveryNoted,
-			&i.PicksTracked,
-		); err != nil {
+		var id string
+		if err := rows.Scan(&id); err != nil {
 			return nil, err
 		}
-		items = append(items, i)
+		items = append(items, id)
 	}
 	if err := rows.Close(); err != nil {
 		return nil, err
@@ -954,7 +951,7 @@ func (q *Queries) ListCaseBackfillReports(ctx context.Context, arg ListCaseBackf
 }
 
 const listCaseBackfillSubagents = `-- name: ListCaseBackfillSubagents :many
-SELECT id, workspace_id, parent_session_id, parent_turn_id, parent_tool_call_id, child_session_id, origin, provider_tool_call_id, idempotency_key, request_fingerprint, title, role, task_chars, pending_task, runtime_agent, runtime_provider, runtime_model, runtime_reasoning_effort, runtime_speed, depth, status, work_state, progress, result, result_truncated, error, wake_policy, delivery, wake_message_id, acknowledged_turn_id, started_at, settled_at, created_at, updated_at, isolation, worktree_id, worktree_name, worktree_branch, worktree_base_ref, worktree_path, worktree_base_sha, worktree_cleanup, git_head_sha, git_commits_ahead, git_dirty_files, git_observed_at, pr_status, pr_url, pr_number, child_activity, usage_total_tokens, usage_tool_uses, usage_run_id, native_resume_seq, labels_json, failure_seen_at FROM session_subagents WHERE id > ?1 AND origin = 'delegated' ORDER BY id LIMIT ?2
+SELECT id FROM session_subagents WHERE id > ?1 AND origin = 'delegated' ORDER BY id LIMIT ?2
 `
 
 type ListCaseBackfillSubagentsParams struct {
@@ -962,76 +959,19 @@ type ListCaseBackfillSubagentsParams struct {
 	BatchLimit int64  `json:"batch_limit"`
 }
 
-func (q *Queries) ListCaseBackfillSubagents(ctx context.Context, arg ListCaseBackfillSubagentsParams) ([]SessionSubagent, error) {
+func (q *Queries) ListCaseBackfillSubagents(ctx context.Context, arg ListCaseBackfillSubagentsParams) ([]string, error) {
 	rows, err := q.db.QueryContext(ctx, listCaseBackfillSubagents, arg.AfterID, arg.BatchLimit)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	items := []SessionSubagent{}
+	items := []string{}
 	for rows.Next() {
-		var i SessionSubagent
-		if err := rows.Scan(
-			&i.ID,
-			&i.WorkspaceID,
-			&i.ParentSessionID,
-			&i.ParentTurnID,
-			&i.ParentToolCallID,
-			&i.ChildSessionID,
-			&i.Origin,
-			&i.ProviderToolCallID,
-			&i.IdempotencyKey,
-			&i.RequestFingerprint,
-			&i.Title,
-			&i.Role,
-			&i.TaskChars,
-			&i.PendingTask,
-			&i.RuntimeAgent,
-			&i.RuntimeProvider,
-			&i.RuntimeModel,
-			&i.RuntimeReasoningEffort,
-			&i.RuntimeSpeed,
-			&i.Depth,
-			&i.Status,
-			&i.WorkState,
-			&i.Progress,
-			&i.Result,
-			&i.ResultTruncated,
-			&i.Error,
-			&i.WakePolicy,
-			&i.Delivery,
-			&i.WakeMessageID,
-			&i.AcknowledgedTurnID,
-			&i.StartedAt,
-			&i.SettledAt,
-			&i.CreatedAt,
-			&i.UpdatedAt,
-			&i.Isolation,
-			&i.WorktreeID,
-			&i.WorktreeName,
-			&i.WorktreeBranch,
-			&i.WorktreeBaseRef,
-			&i.WorktreePath,
-			&i.WorktreeBaseSha,
-			&i.WorktreeCleanup,
-			&i.GitHeadSha,
-			&i.GitCommitsAhead,
-			&i.GitDirtyFiles,
-			&i.GitObservedAt,
-			&i.PrStatus,
-			&i.PrUrl,
-			&i.PrNumber,
-			&i.ChildActivity,
-			&i.UsageTotalTokens,
-			&i.UsageToolUses,
-			&i.UsageRunID,
-			&i.NativeResumeSeq,
-			&i.LabelsJson,
-			&i.FailureSeenAt,
-		); err != nil {
+		var id string
+		if err := rows.Scan(&id); err != nil {
 			return nil, err
 		}
-		items = append(items, i)
+		items = append(items, id)
 	}
 	if err := rows.Close(); err != nil {
 		return nil, err
@@ -1564,7 +1504,7 @@ AND ((json_extract(f.detail, '$.transition') IN ('proposal','pick') AND EXISTS (
  OR (json_extract(f.detail, '$.transition') = 'pull_request' AND EXISTS (SELECT 1 FROM forge_pull_requests p WHERE p.workspace_id || char(10) || p.repo_key || char(10) || p.branch = json_extract(f.detail, '$.source_id'))))
 AND (f.at > ?2 OR (f.at = ?2 AND f.id > ?3))
 AND NOT EXISTS (
- SELECT 1 FROM case_facts repaired WHERE repaired.case_id = f.case_id AND repaired.kind = 'write_repaired' AND json_extract(repaired.detail, '$.missing_id') = f.id
+ SELECT 1 FROM case_facts repaired WHERE repaired.case_id = f.case_id AND repaired.kind = 'write_repaired' AND repaired.id = 'repaired_' || f.id
 ) ORDER BY f.at,f.id LIMIT ?4
 `
 
@@ -1840,7 +1780,7 @@ func (q *Queries) ListCaseSourceCases(ctx context.Context, arg ListCaseSourceCas
 
 const listCaseUnrepairedFacts = `-- name: ListCaseUnrepairedFacts :many
 SELECT f.id, f.case_id, f.attempt_id, f.signal_id, f.kind, f.at, f.stated_by, f.outcome_kind, f.label, f.url, f.strength, f.note, f.author_session_id, f.request_key, f.detail FROM case_facts f WHERE f.kind = 'write_missing' AND NOT EXISTS (
- SELECT 1 FROM case_facts repaired WHERE repaired.case_id = f.case_id AND repaired.kind = 'write_repaired' AND json_extract(repaired.detail, '$.missing_id') = f.id
+ SELECT 1 FROM case_facts repaired WHERE repaired.case_id = f.case_id AND repaired.kind = 'write_repaired' AND repaired.id = 'repaired_' || f.id
 ) ORDER BY f.at,f.id
 `
 
