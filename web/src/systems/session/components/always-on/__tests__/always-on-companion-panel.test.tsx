@@ -350,6 +350,19 @@ describe("AlwaysOnCompanionPanelView [IT-007]", () => {
 
     const jobs = [
       makeJob({ id: "job-ok", name: "Morning calendar brief" }),
+      makeJob({ id: "job-new", delivery_mode: "act", name: "Plan the release" }),
+      makeJob({
+        id: "job-act",
+        delivery_mode: "act",
+        name: "Report retry results",
+        last_run: { id: "run-1", status: "completed" },
+      }),
+      makeJob({
+        id: "job-error",
+        delivery_mode: "act",
+        name: "Update release notes",
+        last_run: { id: "run-2", status: "failed" },
+      }),
       makeJob({
         id: "job-incomplete",
         name: "Ana quote watch",
@@ -396,6 +409,11 @@ describe("AlwaysOnCompanionPanelView [IT-007]", () => {
     expect(
       within(screen.getByTestId("companion-job-job-ok")).getByText("Verified clean")
     ).toBeInTheDocument();
+    const completed = within(screen.getByTestId("companion-job-job-act"));
+    expect(completed.getByText("Last run completed")).toBeVisible();
+    expect(completed.queryByText("Verified clean")).not.toBeInTheDocument();
+    expect(screen.getByTestId("companion-job-job-new")).toHaveTextContent("No runs yet");
+    expect(screen.getByTestId("companion-job-job-error")).toHaveTextContent("Last run failed");
     const incompleteJob = screen.getByTestId("companion-job-job-incomplete");
     expect(within(incompleteJob).getByText("Incomplete read")).toBeInTheDocument();
     expect(within(incompleteJob).getByText(/ana-thread/)).toBeInTheDocument();

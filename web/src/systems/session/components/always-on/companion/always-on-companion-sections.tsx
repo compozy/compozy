@@ -1,3 +1,4 @@
+import * as automationMessages from "@compozy/i18n/messages/automation";
 import * as m from "@compozy/i18n/messages/session_background";
 import { useLocale } from "@compozy/i18n/react";
 /**
@@ -21,13 +22,36 @@ import {
   type AgentInstanceCheckIn,
   type AgentInstancePayload,
 } from "@/systems/agent/companion-view";
-import type { AutomationJob } from "@/systems/automation/schedule-view";
+import {
+  automationLastRun,
+  automationLastRunMeta,
+  type AutomationJob,
+} from "@/systems/automation/schedule-view";
 
 import {
   formatJobCadence,
   formatJobNextRun,
   type CompanionMcpServerView,
 } from "./always-on-companion-types";
+
+function ScheduleStatus({ job }: { job: AutomationJob }) {
+  const locale = useLocale();
+  if (job.delivery_mode === "act") {
+    const run = automationLastRunMeta(automationLastRun(job), locale);
+    return (
+      <Pill size="xs" tone={run?.tone ?? "neutral"}>
+        {run?.text ?? automationMessages.automation_no_runs_yet({}, { locale })}
+      </Pill>
+    );
+  }
+  return job.last_read_status?.read_status ? (
+    <JobReadStatusPill status={job.last_read_status.read_status} />
+  ) : (
+    <Pill size="xs" tone="neutral">
+      {m.session_background_not_checked_yet({}, { locale })}
+    </Pill>
+  );
+}
 
 export function CompanionSchedulesSection({
   instance,
@@ -103,7 +127,7 @@ export function CompanionSchedulesSection({
         <ul className="flex flex-col divide-y divide-line-soft">
           {jobs.map(job => {
             const nextRun = formatJobNextRun(job, timeZone, locale);
-            const readStatus = job.last_read_status;
+            const readStatus = job.delivery_mode === "act" ? undefined : job.last_read_status;
             const unsatisfied = readStatus?.unsatisfied_reads ?? [];
             return (
               <li
@@ -135,13 +159,7 @@ export function CompanionSchedulesSection({
                 </div>
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <div className="flex flex-wrap items-center gap-1.5">
-                    {readStatus?.read_status ? (
-                      <JobReadStatusPill status={readStatus.read_status} />
-                    ) : (
-                      <Pill size="xs" tone="neutral">
-                        {m.session_background_not_checked_yet({}, { locale })}
-                      </Pill>
-                    )}
+                    <ScheduleStatus job={job} />
                     {readStatus?.error_code ? (
                       <span className="font-mono text-mono-id text-destructive">
                         {readStatus.error_code}

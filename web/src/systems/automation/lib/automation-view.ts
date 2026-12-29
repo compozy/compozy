@@ -108,7 +108,7 @@ function nonEmpty(value: string | null | undefined): string | undefined {
   return value ? value : undefined;
 }
 
-function toLastRun(entity: AutomationEntity): AutomationLastRun | undefined {
+export function automationLastRun(entity: AutomationEntity): AutomationLastRun | undefined {
   const run = entity.last_run;
   if (!run) return undefined;
   const skipReason = parseAutomationSkipReason(run.skip_reason);
@@ -155,7 +155,7 @@ export function toAutomationView(
   const workspaceName = entity.workspace_id
     ? (ctx.workspaceName?.(entity.workspace_id) ?? undefined)
     : undefined;
-  const lastRun = toLastRun(entity);
+  const lastRun = automationLastRun(entity);
   const failedRuns = pausedAfterFailures(entity);
   const nextRunAt =
     retired || isAutomationTrigger(entity)
