@@ -2893,6 +2893,7 @@ func TestDocumentPreservesSchemaSemantics(t *testing.T) {
 		// clarify-text: the pending clarification payload discloses whether free text is accepted.
 		addClarifyChoicesOnlyField(t, baseline)
 		doc := sharedSpecDocument(t)
+		assertAgentReachDocument(t, doc)
 		data, err := json.Marshal(doc)
 		if err != nil {
 			t.Fatalf("marshal: %v", err)

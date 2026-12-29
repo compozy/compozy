@@ -20,6 +20,9 @@ func addComponentPromptOriginSchema(value any) int {
 			properties["hop"] == nil || properties["title_at_send"] == nil {
 			return count
 		}
+		for _, field := range []string{"computer_id", "computer_name", "profile_id"} {
+			properties[field] = map[string]any{"type": "string"}
+		}
 		properties["kind"].(map[string]any)["pattern"] = "^session$"
 		hop := properties["hop"].(map[string]any)
 		hop["minimum"], hop["maximum"] = float64(1), float64(8)
