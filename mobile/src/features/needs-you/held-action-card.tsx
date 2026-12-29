@@ -5,7 +5,7 @@ import { ScrollView, View } from "react-native";
 import { KeyboardAvoidingView } from "react-native-keyboard-controller";
 
 import { Button, Surface, Text, TextField, useAnnouncement } from "@/components/ui";
-import type { HeldAction } from "@/data/held-actions";
+import type { Approval, HeldAction } from "@/data/held-actions";
 import { formatShortTime } from "@/lib/time";
 import { useNow } from "@/lib/use-now";
 
@@ -30,79 +30,27 @@ interface Props {
 export function HeldActionCard(props: Props) {
   const { entry, action: initial, docked = false, onEdit } = props;
   const decision = useHeldDecision(entry, initial);
-  const { action, busy, issue, clear, visible } = decision;
-  const { approval } = action;
+  const { action, issue, visible } = decision;
   const form = useDecisionForm(props, decision);
-  const { fields, editing, denying, draft, note, setNote, setDraft } = form;
   const locale = useLocale();
   const l = { locale };
   const current = useNow();
   const now = props.now ?? current;
-  const fixed = approval ? fixedArguments(approval) : "";
   const receipt = heldReceipt(props, decision, now, locale);
-  useAnnouncement(
-    !visible
-      ? null
-      : (receipt ??
-          (busy
-            ? m.mobile_needs_you_held_submitting({}, l)
-            : issue?.kind === "offline"
-              ? m.mobile_needs_you_held_offline({}, l)
-              : null))
-  );
+  useAnnouncement(heldAnnouncement(decision, receipt, locale));
   if (!visible) return null;
   const invalid = issue?.kind === "invalid" ? m.mobile_needs_you_held_invalid({}, l) : null;
   const content = (
     <View className="gap-3">
       <HeldSummary action={action} now={now} receipt={receipt} />
-      {fields.map((field, index) =>
-        editing && !receipt ? (
-          <TextField
-            key={field.path}
-            label={field.label}
-            autoFocus={index === 0}
-            disabled={busy}
-            value={draft[field.path] ?? field.text}
-            onChangeText={text => {
-              clear();
-              setDraft(previous => ({ ...previous, [field.path]: text }));
-            }}
-            multiline={field.kind === "multiline"}
-            keyboardType={field.kind === "email_list" ? "email-address" : "default"}
-            autoCapitalize="none"
-            autoCorrect={false}
-            error={issue?.field === field.path ? invalid : null}
-          />
-        ) : (
-          <View key={field.path} className="gap-1">
-            <Text variant="meta" tone="muted">
-              {field.label}
-            </Text>
-            <Text selectable>{field.text}</Text>
-          </View>
-        )
-      )}
-      {!!fixed && (
-        <Text variant="code" selectable>
-          {fixed}
-        </Text>
-      )}
-      {denying && !receipt && (
-        <TextField
-          autoFocus
-          label={m.mobile_needs_you_held_note({}, l)}
-          disabled={busy}
-          value={note}
-          onChangeText={setNote}
-        />
-      )}
+      <HeldFields decision={decision} form={form} invalid={invalid} receipt={receipt} />
       {receipt && <HeldResult action={action} receipt={receipt} />}
     </View>
   );
   const controls = receipt ? null : (
     <HeldControls
       decision={decision}
-      invalid={fields.some(f => f.path === issue?.field) ? null : invalid}
+      invalid={form.fields.some(f => f.path === issue?.field) ? null : invalid}
       form={form}
       onEdit={onEdit}
     />
@@ -120,6 +68,17 @@ export function HeldActionCard(props: Props) {
 }
 
 type Decision = ReturnType<typeof useHeldDecision>;
+
+function heldAnnouncement(
+  { visible, busy, issue }: Decision,
+  receipt: string | null,
+  locale: ReturnType<typeof useLocale>
+) {
+  if (!visible) return null;
+  if (receipt !== null) return receipt;
+  if (busy) return m.mobile_needs_you_held_submitting({}, { locale });
+  return issue?.kind === "offline" ? m.mobile_needs_you_held_offline({}, { locale }) : null;
+}
 
 function heldReceipt(
   { entry, action: initial }: Props,
@@ -263,10 +222,70 @@ function useDecisionForm(props: Props, { action, clear }: Decision) {
   return { fields, editing, denying, draft, note, setNote, setDraft, changeMode };
 }
 
-interface ControlProps {
+interface FormProps {
   decision: Decision;
   invalid: string | null;
   form: ReturnType<typeof useDecisionForm>;
+}
+
+function HeldFields({ decision, form, invalid, receipt }: FormProps & { receipt: string | null }) {
+  const l = { locale: useLocale() };
+  const {
+    action: { approval },
+    busy,
+    issue,
+    clear,
+  } = decision;
+  const { fields, editing, denying, draft, note, setNote, setDraft } = form;
+  const fixed = approval ? fixedArguments(approval) : "";
+  return (
+    <>
+      {fields.map((field, index) =>
+        editing && !receipt ? (
+          <TextField
+            key={field.path}
+            label={field.label}
+            autoFocus={index === 0}
+            disabled={busy}
+            value={draft[field.path] ?? field.text}
+            onChangeText={text => {
+              clear();
+              setDraft(previous => ({ ...previous, [field.path]: text }));
+            }}
+            multiline={field.kind === "multiline"}
+            keyboardType={field.kind === "email_list" ? "email-address" : "default"}
+            autoCapitalize="none"
+            autoCorrect={false}
+            error={issue?.field === field.path ? invalid : null}
+          />
+        ) : (
+          <View key={field.path} className="gap-1">
+            <Text variant="meta" tone="muted">
+              {field.label}
+            </Text>
+            <Text selectable>{field.text}</Text>
+          </View>
+        )
+      )}
+      {!!fixed && (
+        <Text variant="code" selectable>
+          {fixed}
+        </Text>
+      )}
+      {denying && !receipt && (
+        <TextField
+          autoFocus
+          label={m.mobile_needs_you_held_note({}, l)}
+          disabled={busy}
+          value={note}
+          onChangeText={setNote}
+        />
+      )}
+    </>
+  );
+}
+
+interface ControlProps extends FormProps {
   onEdit: Props["onEdit"];
 }
 
@@ -274,8 +293,6 @@ function HeldControls({ decision, invalid, form, onEdit }: ControlProps) {
   const l = { locale: useLocale() };
   const { action, busy, issue, send } = decision;
   const { approval, operation } = action;
-  const { fields, editing, denying, draft, note, changeMode } = form;
-  const returnFocus = useRef(false);
   return (
     <View className="gap-2">
       {busy && (
@@ -308,83 +325,101 @@ function HeldControls({ decision, invalid, form, onEdit }: ControlProps) {
         </>
       ) : (
         approval?.approval_status === "pending" && (
-          <>
-            {denying ? (
-              <Button
-                disabled={busy}
-                variant="destructive"
-                label={m.mobile_needs_you_held_deny({}, l)}
-                onPress={() =>
-                  void send({ decision: "denied", ...(note.trim() ? { note: note.trim() } : {}) })
-                }
-              />
-            ) : (
-              <Button
-                disabled={busy}
-                label={
-                  editing
-                    ? m.mobile_needs_you_held_version({}, l)
-                    : m.mobile_needs_you_held_approve({}, l)
-                }
-                onPress={() =>
-                  void send({
-                    decision: "approved",
-                    ...(editing ? { edits: editsFor(approval, draft) } : {}),
-                  })
-                }
-              />
-            )}
-            {editing || denying ? (
-              <Button
-                disabled={busy}
-                variant="ghost"
-                label={
-                  editing
-                    ? m.mobile_needs_you_held_discard({}, l)
-                    : m.mobile_needs_you_held_cancel({}, l)
-                }
-                onPress={() => {
-                  returnFocus.current = editing;
-                  changeMode("view");
-                }}
-              />
-            ) : (
-              <View className="flex-row gap-2">
-                {fields.length > 0 && (
-                  <Button
-                    className="flex-1"
-                    variant="secondary"
-                    disabled={busy}
-                    label={m.mobile_needs_you_held_edit({}, l)}
-                    onLayout={({ currentTarget }) => {
-                      if (returnFocus.current) {
-                        returnFocus.current = false;
-                        if (
-                          typeof currentTarget === "object" &&
-                          currentTarget &&
-                          "focus" in currentTarget &&
-                          typeof currentTarget.focus === "function"
-                        )
-                          currentTarget.focus();
-                      }
-                    }}
-                    onPress={onEdit ?? (() => changeMode("edit"))}
-                  />
-                )}
-                <Button
-                  className="flex-1"
-                  variant="secondary"
-                  disabled={busy}
-                  label={m.mobile_needs_you_held_deny({}, l)}
-                  onPress={() => changeMode("deny")}
-                />
-              </View>
-            )}
-          </>
+          <ApprovalControls approval={approval} decision={decision} form={form} onEdit={onEdit} />
         )
       )}
     </View>
   );
+}
+
+function ApprovalControls({
+  approval,
+  decision,
+  form,
+  onEdit,
+}: Omit<ControlProps, "invalid"> & { approval: Approval }) {
+  const l = { locale: useLocale() };
+  const { busy, send } = decision;
+  const { fields, editing, denying, draft, note, changeMode } = form;
+  const returnFocus = useRef(false);
+  return (
+    <>
+      {denying ? (
+        <Button
+          disabled={busy}
+          variant="destructive"
+          label={m.mobile_needs_you_held_deny({}, l)}
+          onPress={() =>
+            void send({ decision: "denied", ...(note.trim() ? { note: note.trim() } : {}) })
+          }
+        />
+      ) : (
+        <Button
+          disabled={busy}
+          label={
+            editing
+              ? m.mobile_needs_you_held_version({}, l)
+              : m.mobile_needs_you_held_approve({}, l)
+          }
+          onPress={() =>
+            void send({
+              decision: "approved",
+              ...(editing ? { edits: editsFor(approval, draft) } : {}),
+            })
+          }
+        />
+      )}
+      {editing || denying ? (
+        <Button
+          disabled={busy}
+          variant="ghost"
+          label={
+            editing ? m.mobile_needs_you_held_discard({}, l) : m.mobile_needs_you_held_cancel({}, l)
+          }
+          onPress={() => {
+            returnFocus.current = editing;
+            changeMode("view");
+          }}
+        />
+      ) : (
+        <View className="flex-row gap-2">
+          {fields.length > 0 && (
+            <Button
+              className="flex-1"
+              variant="secondary"
+              disabled={busy}
+              label={m.mobile_needs_you_held_edit({}, l)}
+              onLayout={({ currentTarget }) => {
+                if (returnFocus.current) {
+                  returnFocus.current = false;
+                  focusEditButton(currentTarget);
+                }
+              }}
+              onPress={onEdit ?? (() => changeMode("edit"))}
+            />
+          )}
+          <Button
+            className="flex-1"
+            variant="secondary"
+            disabled={busy}
+            label={m.mobile_needs_you_held_deny({}, l)}
+            onPress={() => changeMode("deny")}
+          />
+        </View>
+      )}
+    </>
+  );
+}
+
+function focusEditButton(target: unknown) {
+  if (
+    typeof target === "object" &&
+    target &&
+    "focus" in target &&
+    typeof target.focus === "function"
+  ) {
+    target.focus();
+  }
 }
 
 function HeldScreen({
