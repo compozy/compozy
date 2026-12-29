@@ -24,6 +24,8 @@ func (r *nativeToolPolicyResolver) MCPAuthorityReadContext(ctx context.Context) 
 	if mcpAuthorityRead(ctx) {
 		return ctx
 	}
+	// One policy read serves the whole listing. Otherwise each session opens its own.
+	ctx = r.PolicyReadContext(ctx, false)
 	return context.WithValue(ctx, mcpAuthorityReadKey{}, make(mcpAuthorityReadCache))
 }
 

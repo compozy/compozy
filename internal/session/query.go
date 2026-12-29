@@ -81,20 +81,32 @@ func (m *Manager) mergePersistedSessionInfos(
 	activeByID map[string]*Info,
 	rows sessionInventory,
 ) ([]*Info, error) {
+	infos, err := m.mergeUndecoratedSessionInfos(ctx, ids, activeByID, rows)
+	if err != nil {
+		return nil, err
+	}
+	m.decorateMCPAuthorities(ctx, infos, rows)
+	return sortSessionInfos(infos), nil
+}
+
+// mergeUndecoratedSessionInfos returns an unsorted inventory that does not resolve MCP authority.
+func (m *Manager) mergeUndecoratedSessionInfos(
+	ctx context.Context,
+	ids []string,
+	activeByID map[string]*Info,
+	rows sessionInventory,
+) ([]*Info, error) {
 	infos, seen, err := m.readPersistedSessionInfos(ctx, ids, activeByID, rows)
 	if err != nil {
 		return nil, err
 	}
-
 	for id, info := range activeByID {
 		if _, ok := seen[id]; ok || info == nil {
 			continue
 		}
 		infos = append(infos, info)
 	}
-
-	m.decorateMCPAuthorities(ctx, infos, rows)
-	return sortSessionInfos(infos), nil
+	return infos, nil
 }
 
 func (m *Manager) readPersistedSessionInfos(
@@ -144,6 +156,16 @@ func (m *Manager) readPersistedSessionInfos(
 
 // Status returns the current session status from memory or on-disk metadata.
 func (m *Manager) Status(ctx context.Context, id string) (*Info, error) {
+	info, err := m.StatusWithoutMCPAuthority(ctx, id)
+	if err != nil {
+		return nil, err
+	}
+	m.decorateMCPAuthority(m.MCPAuthorityReadContext(ctx), info)
+	return info, nil
+}
+
+// StatusWithoutMCPAuthority is Status for callers that do not read the effective MCP servers.
+func (m *Manager) StatusWithoutMCPAuthority(ctx context.Context, id string) (*Info, error) {
 	if ctx != nil {
 		if err := m.repairPendingPromotion(ctx, id); err != nil {
 			return nil, err
@@ -166,7 +188,6 @@ func (m *Manager) Status(ctx context.Context, id string) (*Info, error) {
 	if err != nil {
 		return nil, err
 	}
-	m.decorateMCPAuthority(m.MCPAuthorityReadContext(ctx), info)
 	return info, nil
 }
 

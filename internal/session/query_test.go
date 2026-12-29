@@ -6433,9 +6433,14 @@ func TestManagerListLive(t *testing.T) {
 			reads++
 			return store.ReadSessionMeta(path)
 		}
+		authority := &readModeAuthority{calls: map[string]bool{}}
+		manager.SetMCPAuthorityResolver(authority)
 		infos, err := manager.ListLive(t.Context())
 		if err != nil || len(infos) != 1 || infos[0].ID != id || reads != 1 {
 			t.Fatalf("live inventory=%#v reads=%d error=%v", infos, reads, err)
+		}
+		if len(authority.calls) != 0 {
+			t.Fatalf("live inventory resolved MCP authority: %v", authority.calls)
 		}
 	})
 }
