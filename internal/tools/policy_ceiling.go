@@ -230,7 +230,7 @@ func SessionContinueReplacesSource(d Descriptor, input json.RawMessage) bool {
 }
 
 // AllowsInspection keeps the source, scope and level limits on a bound call.
-func (v ToolView) AllowsInspection(ctx context.Context) bool {
+func (v *ToolView) AllowsInspection(ctx context.Context) bool {
 	if !v.Decision.Callable || !v.Decision.ApprovalRequired || v.Descriptor.Source.Kind != SourceBuiltin ||
 		callScopeAccessFrom(ctx).outsideCallerScope() {
 		return false

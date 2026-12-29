@@ -253,17 +253,7 @@ func (d Descriptor) Validate() error {
 	if err := toolmeta.ValidateDescriptorMetadata(presentation.FriendlyVerb, presentation.Preview); err != nil {
 		return NewValidationError("presentation", ReasonSchemaInvalid, err.Error())
 	}
-	v := schemaValidator{enforceMaxLength: metadata.InputErrorCode != ""}
-	if err := v.validateJSONObject("input_schema", d.InputSchema, true); err != nil {
-		return err
-	}
-	if err := ValidateJSONObject("output_schema", d.OutputSchema, false); err != nil {
-		return err
-	}
-	if err := ValidateApprovalDeclaration(d.InputSchema, metadata.Editable, metadata.IdempotencyKey); err != nil {
-		return err
-	}
-	if err := validateResultViews(d); err != nil {
+	if err := d.validateSchemas(metadata); err != nil {
 		return err
 	}
 	if metadata.MaxResultBytes < 0 {
@@ -286,6 +276,20 @@ func (d Descriptor) Validate() error {
 		}
 	}
 	return nil
+}
+
+func (d Descriptor) validateSchemas(metadata ToolExecutionMetadata) error {
+	v := schemaValidator{enforceMaxLength: metadata.InputErrorCode != ""}
+	if err := v.validateJSONObject("input_schema", d.InputSchema, true); err != nil {
+		return err
+	}
+	if err := ValidateJSONObject("output_schema", d.OutputSchema, false); err != nil {
+		return err
+	}
+	if err := ValidateApprovalDeclaration(d.InputSchema, metadata.Editable, metadata.IdempotencyKey); err != nil {
+		return err
+	}
+	return validateResultViews(d)
 }
 
 // Validate ensures the cold resource can normalize into a descriptor.

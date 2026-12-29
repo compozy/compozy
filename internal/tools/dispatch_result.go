@@ -19,15 +19,8 @@ func (r *RuntimeRegistry) completeDispatch(
 	if err != nil {
 		return r.failResultProcessing(ctx, scope, target, req, started, ToolResult{}, err)
 	}
-	if op := req.operation; op != nil && op.read && (target.audit == nil || !target.audit.semanticError) {
-		op.proof, err = json.Marshal(sanitized)
-		if err != nil {
-			return ToolResult{}, err
-		}
-	}
-	if op := req.operation; op != nil && op.effect && target.audit != nil && target.audit.semanticError {
-		answer := cloneToolResult(sanitized)
-		op.errorAnswer = &answer
+	if err := req.operation.recordResult(sanitized, target.audit != nil && target.audit.semanticError); err != nil {
+		return ToolResult{}, err
 	}
 	patched, err := r.runPostCallHook(ctx, scope, target, req, sanitized)
 	if err != nil {
@@ -66,6 +59,22 @@ func (r *RuntimeRegistry) completeDispatch(
 		a.policy.ObserveRead(a.decision.Seq, finalized)
 	}
 	return finalized, nil
+}
+
+func (op *operationCall) recordResult(sanitized ToolResult, semanticError bool) error {
+	if op == nil {
+		return nil
+	}
+	if op.read && !semanticError {
+		proof, err := json.Marshal(sanitized)
+		op.proof = proof
+		return err
+	}
+	if op.effect && semanticError {
+		answer := cloneToolResult(sanitized)
+		op.errorAnswer = &answer
+	}
+	return nil
 }
 
 func (r *RuntimeRegistry) failResultProcessing(

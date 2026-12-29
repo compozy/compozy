@@ -158,63 +158,9 @@ func (r *RuntimeRegistry) executeDispatchTarget(
 	target *dispatchTarget,
 	started time.Time,
 ) (ToolResult, error) {
-	req.Input = normalizeCallInput(req.Input)
-	if err := r.ensureDispatchTargetCallable(ctx, target, req, started); err != nil {
-		return ToolResult{}, err
-	}
-	req, err := r.bindCallInput(ctx, scope, target.descriptor, req)
-	if err != nil {
-		if emitErr := r.emit(ctx, target, req, ToolCallStarted, ToolEventData{
-			StartedAt: started,
-			Input:     req.Input,
-		}); emitErr != nil {
-			return ToolResult{}, emitErr
-		}
-		return ToolResult{}, r.failDispatch(ctx, target, req, started, err, callInputFailureEvent(err))
-	}
-	if err := r.emit(ctx, target, req, ToolCallStarted, ToolEventData{
-		StartedAt: started,
-		Input:     req.Input,
-	}); err != nil {
-		return ToolResult{}, err
-	}
-	if err := validateCallInput(target.descriptor, req.Input); err != nil {
-		if target.audit != nil {
-			target.audit.denyReason = string(ReasonCheckInInputInvalid)
-		}
-		return ToolResult{}, r.failDispatch(ctx, target, req, started, err, ToolCallFailed)
-	}
-	patchedReq, err := r.applyPreCallHook(ctx, scope, target, req, started)
+	patchedReq, err := r.prepareDispatch(ctx, scope, req, target, started)
 	if err != nil {
 		return ToolResult{}, err
-	}
-	if err := checkPinnedResultView(target.descriptor, patchedReq); err != nil {
-		return ToolResult{}, r.failDispatch(ctx, target, patchedReq, started, err, ToolCallDenied)
-	}
-	if err := contextErr(ctx, target.descriptor.ID); err != nil {
-		return ToolResult{}, r.failDispatch(ctx, target, patchedReq, started, err, ToolCallFailed)
-	}
-	// Hooks may change dry-run or checks-off into a mutating operation.
-	if target.evaluator != nil {
-		decision, err := target.evaluator.evaluateCallContext(ctx, scope, target.descriptor, patchedReq.Input)
-		if err != nil {
-			return ToolResult{}, r.failDispatch(ctx, target, patchedReq, started, err, ToolCallDenied)
-		}
-		target.view.Decision = applyAvailabilityDecision(decision, target.view.Availability)
-		if err := r.ensureDispatchTargetCallable(ctx, target, patchedReq, started); err != nil {
-			return ToolResult{}, err
-		}
-	}
-	if err := r.authorizeDispatchInput(ctx, scope, target.descriptor, patchedReq); err != nil {
-		return ToolResult{}, r.failDispatch(ctx, target, patchedReq, started, err, ToolCallDenied)
-	}
-	if err := contextErr(ctx, target.descriptor.ID); err != nil {
-		return ToolResult{}, r.failDispatch(ctx, target, patchedReq, started, err, ToolCallFailed)
-	}
-	if target.computer != nil {
-		if err := target.computer.Authorize(ctx, patchedReq); err != nil {
-			return ToolResult{}, r.failDispatch(ctx, target, patchedReq, started, err, ToolCallDenied)
-		}
 	}
 	var complete func(ToolResult, error)
 	if !patchedReq.ApprovedDispatch() && r.repeatGate != nil && !scope.HumanOperator() && scope.SessionID != "" {
@@ -241,6 +187,74 @@ func (r *RuntimeRegistry) executeDispatchTarget(
 		complete(result, err)
 	}
 	return result, err
+}
+
+func (r *RuntimeRegistry) prepareDispatch(
+	ctx context.Context,
+	scope Scope,
+	req CallRequest,
+	target *dispatchTarget,
+	started time.Time,
+) (CallRequest, error) {
+	req.Input = normalizeCallInput(req.Input)
+	if err := r.ensureDispatchTargetCallable(ctx, target, req, started); err != nil {
+		return CallRequest{}, err
+	}
+	req, err := r.bindCallInput(ctx, scope, target.descriptor, req)
+	if err != nil {
+		if emitErr := r.emit(ctx, target, req, ToolCallStarted, ToolEventData{
+			StartedAt: started,
+			Input:     req.Input,
+		}); emitErr != nil {
+			return CallRequest{}, emitErr
+		}
+		return CallRequest{}, r.failDispatch(ctx, target, req, started, err, callInputFailureEvent(err))
+	}
+	if err := r.emit(ctx, target, req, ToolCallStarted, ToolEventData{
+		StartedAt: started,
+		Input:     req.Input,
+	}); err != nil {
+		return CallRequest{}, err
+	}
+	if err := validateCallInput(target.descriptor, req.Input); err != nil {
+		if target.audit != nil {
+			target.audit.denyReason = string(ReasonCheckInInputInvalid)
+		}
+		return CallRequest{}, r.failDispatch(ctx, target, req, started, err, ToolCallFailed)
+	}
+	patchedReq, err := r.applyPreCallHook(ctx, scope, target, req, started)
+	if err != nil {
+		return CallRequest{}, err
+	}
+	if err := checkPinnedResultView(target.descriptor, patchedReq); err != nil {
+		return CallRequest{}, r.failDispatch(ctx, target, patchedReq, started, err, ToolCallDenied)
+	}
+	if err := contextErr(ctx, target.descriptor.ID); err != nil {
+		return CallRequest{}, r.failDispatch(ctx, target, patchedReq, started, err, ToolCallFailed)
+	}
+	// Hooks may change dry-run or checks-off into a mutating operation.
+	if target.evaluator != nil {
+		decision, err := target.evaluator.evaluateCallContext(ctx, scope, target.descriptor, patchedReq.Input)
+		if err != nil {
+			return CallRequest{}, r.failDispatch(ctx, target, patchedReq, started, err, ToolCallDenied)
+		}
+		target.view.Decision = applyAvailabilityDecision(decision, target.view.Availability)
+		if err := r.ensureDispatchTargetCallable(ctx, target, patchedReq, started); err != nil {
+			return CallRequest{}, err
+		}
+	}
+	if err := r.authorizeDispatchInput(ctx, scope, target.descriptor, patchedReq); err != nil {
+		return CallRequest{}, r.failDispatch(ctx, target, patchedReq, started, err, ToolCallDenied)
+	}
+	if err := contextErr(ctx, target.descriptor.ID); err != nil {
+		return CallRequest{}, r.failDispatch(ctx, target, patchedReq, started, err, ToolCallFailed)
+	}
+	if target.computer != nil {
+		if err := target.computer.Authorize(ctx, patchedReq); err != nil {
+			return CallRequest{}, r.failDispatch(ctx, target, patchedReq, started, err, ToolCallDenied)
+		}
+	}
+	return patchedReq, nil
 }
 
 func (r *RuntimeRegistry) applyPreCallHook(

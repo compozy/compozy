@@ -88,7 +88,7 @@ func (r *RuntimeRegistry) heldResult(
 	const text = "This action needs approval. Continue with independent work. Do not repeat this call."
 	result := ToolResult{
 		Structured: data,
-		Content:    []ToolContent{{Type: "text", Text: text}},
+		Content:    []ToolContent{{Type: approvalFieldText, Text: text}},
 		Bytes:      int64(len(text) + len(data)),
 	}
 	req.ApprovalLabel = "held"

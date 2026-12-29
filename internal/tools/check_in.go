@@ -72,6 +72,10 @@ func (p *CheckInPolicy) denial(ctx context.Context, d Descriptor, input json.Raw
 	if AccessOf(d) == AccessRead {
 		return ""
 	}
+	return p.writeDenial(ctx, d, input)
+}
+
+func (p *CheckInPolicy) writeDenial(ctx context.Context, d Descriptor, input json.RawMessage) ReasonCode {
 	if d.Backend.Kind != BackendMCP && !IsCheckInWritable(d.ID) {
 		return ReasonCheckInToolNotWritable
 	}

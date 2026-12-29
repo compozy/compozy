@@ -76,10 +76,7 @@ func (r *RuntimeRegistry) applyApproval(
 	if target == nil {
 		return nil
 	}
-	gate, applies := r.approvalBridge.(interface{ ChecksBoundActions() bool })
-	everyAction := applies && gate.ChecksBoundActions() && !scope.Operator && scope.SessionID != "" &&
-		(target.evaluator == nil || target.evaluator.inputs.CheckIn == nil)
-	if !target.view.Decision.ApprovalRequired && !everyAction && (req == nil || !req.ApprovedDispatch()) {
+	if !r.requiresApproval(scope, target, req) {
 		return nil
 	}
 	if req == nil {
@@ -132,6 +129,13 @@ func (r *RuntimeRegistry) applyApproval(
 		req.ApprovalLabel = "approved_once"
 	}
 	return nil
+}
+
+func (r *RuntimeRegistry) requiresApproval(scope Scope, target *dispatchTarget, req *CallRequest) bool {
+	gate, applies := r.approvalBridge.(interface{ ChecksBoundActions() bool })
+	everyAction := applies && gate.ChecksBoundActions() && !scope.Operator && scope.SessionID != "" &&
+		(target.evaluator == nil || target.evaluator.inputs.CheckIn == nil)
+	return target.view.Decision.ApprovalRequired || everyAction || (req != nil && req.ApprovedDispatch())
 }
 
 func normalizeApprovalBridgeError(id ToolID, err error) error {

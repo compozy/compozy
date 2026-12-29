@@ -3475,11 +3475,12 @@ func TestHeldDispatch(t *testing.T) {
 			})
 			hooks := &recordingHookRunner{
 				pre: func(_ context.Context, call CallRequest) (CallRequest, EffectiveToolDecision, error) {
-					if !call.ApprovedDispatch() {
+					switch {
+					case !call.ApprovedDispatch():
 						call.Input = json.RawMessage(bound)
-					} else if tc.rewrite {
-						copy(call.Input, []byte(`{"query":"edited"}`))
-					} else if tc.refuse {
+					case tc.rewrite:
+						copy(call.Input, `{"query":"edited"}`)
+					case tc.refuse:
 						return call, EffectiveToolDecision{}, nil
 					}
 					return call, hookAllowedDecision(), nil
@@ -3542,7 +3543,7 @@ func TestApprovalDeclaration(t *testing.T) {
 	d.InputSchema = json.RawMessage(
 		`{"type":"object","properties":{"client_request_id":{"type":"string"},"to":{"type":"array","items":{"type":"string"}},"draft":{"$ref":"#/$defs/draft"},"password":{"type":"string"}},"$defs":{"draft":{"type":"object","properties":{"subject":{"type":"string","maxLength":6},"a/b":{"type":"string"}}}}}`,
 	)
-	d.ToolExecutionMetadata = d.ToolExecutionMetadata.WithApprovalFields([]EditableField{
+	d.ToolExecutionMetadata = d.WithApprovalFields([]EditableField{
 		{Path: "/draft/subject", Kind: "text", Label: "Subject"},
 		{Path: "/draft/a~1b", Kind: "multiline", Label: "Message"},
 		{Path: "/to", Kind: "email_list", Label: "To"},

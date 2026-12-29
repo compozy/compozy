@@ -109,7 +109,8 @@ func (c *operationCall) readTool(ctx context.Context, op operations.Operation) s
 	if err != nil {
 		return ""
 	}
-	for _, view := range views {
+	for i := range views {
+		view := &views[i]
 		if view.Decision.Callable && AccessOf(view.Descriptor) == AccessRead &&
 			operationServer(view.Descriptor, "") == op.Server {
 			return string(view.Descriptor.ID)
