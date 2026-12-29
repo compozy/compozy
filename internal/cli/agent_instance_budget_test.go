@@ -115,6 +115,8 @@ func TestAgentInstanceMonthlyBudgetCLI(t *testing.T) {
 		{"Should resume all agents in a profile", []string{"resume", "--all-agents"}, "/api/agent-instances/monthly-budget/resume", "Autonomous work resumed"},
 		{"Should refuse mixed limits", []string{"ainst-test", "--usd", "3", "--monthly-usd", "20"}, "", "separate commands"},
 		{"Should refuse a negative limit", []string{"ainst-test", "--monthly-tokens", "-1"}, "", "nonnegative"},
+		{"Should refuse a nonfinite limit before workspace discovery", []string{"triage", "--monthly-usd", "NaN"}, "", "finite and nonnegative"},
+		{"Should refuse mixed limits even with an explicit zero", []string{"triage", "--clear", "--monthly-tokens", "0"}, "", "separate commands"},
 		{"Should refuse a global resume with an agent name", []string{"ainst-test", "--all-agents"}, "", "budget resume"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

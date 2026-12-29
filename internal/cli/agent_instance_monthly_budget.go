@@ -45,7 +45,14 @@ func (c *daemonClient) ResumeGlobalMonthlyBudget(ctx context.Context) (contract.
 	return result, err
 }
 
-func (options agentInstanceOptions) updateMonthlyBudget(cmd *cobra.Command, base any, id string) error {
+func monthlyBudgetRequested(cmd *cobra.Command) bool {
+	return cmd.Flags().Changed("monthly-tokens") || cmd.Flags().Changed("monthly-usd")
+}
+
+func (options agentInstanceOptions) validateMonthlyBudget(cmd *cobra.Command) error {
+	if options.resumeAll || !monthlyBudgetRequested(cmd) {
+		return nil
+	}
 	flags := cmd.Flags()
 	if flags.Changed("tokens") || flags.Changed("usd") || flags.Changed("clear") {
 		return withCommandExitCode(2, cliErrorf("Set daily and monthly limits in separate commands."))
@@ -54,11 +61,15 @@ func (options agentInstanceOptions) updateMonthlyBudget(cmd *cobra.Command, base
 	if input.Tokens < 0 || input.USD < 0 || math.IsNaN(input.USD) || math.IsInf(input.USD, 0) {
 		return withCommandExitCode(2, cliErrorf("Monthly limits must be finite and nonnegative."))
 	}
+	return nil
+}
+
+func (options agentInstanceOptions) updateMonthlyBudget(cmd *cobra.Command, base any, id string) error {
 	client, ok := base.(monthlyBudgetClient)
 	if !ok {
 		return cliErrorf("The monthly budget service is unavailable.")
 	}
-	result, err := client.SetAgentInstanceMonthlyBudget(cmd.Context(), id, input)
+	result, err := client.SetAgentInstanceMonthlyBudget(cmd.Context(), id, options.monthly)
 	if err != nil {
 		return err
 	}
@@ -71,8 +82,7 @@ func resumeAllAgentBudgets(cmd *cobra.Command, base any, action string) error {
 		flags.Changed("tokens") ||
 		flags.Changed("usd") ||
 		flags.Changed("clear") ||
-		flags.Changed("monthly-tokens") ||
-		flags.Changed("monthly-usd") {
+		monthlyBudgetRequested(cmd) {
 		return withCommandExitCode(2, cliErrorf("Use budget resume --all-agents without workspace or limit flags."))
 	}
 	client, ok := base.(monthlyBudgetClient)

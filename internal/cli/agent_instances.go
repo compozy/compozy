@@ -123,6 +123,11 @@ func newAgentInstanceAction(deps commandDeps, action string) *cobra.Command {
 				return err
 			}
 		}
+		if action == agentInstanceBudgetAction {
+			if err := options.validateMonthlyBudget(cmd); err != nil {
+				return err
+			}
+		}
 		return options.run(cmd, deps, action, args)
 	}
 	if action == agentListKey || action == configShowKey {

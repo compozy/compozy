@@ -17,7 +17,7 @@ import (
 func (options agentInstanceOptions) updateBudget(
 	cmd *cobra.Command, base any, id string,
 ) error {
-	if cmd.Flags().Changed("monthly-tokens") || cmd.Flags().Changed("monthly-usd") {
+	if monthlyBudgetRequested(cmd) {
 		return options.updateMonthlyBudget(cmd, base, id)
 	}
 	setTokens, setUSD := cmd.Flags().Changed("tokens"), cmd.Flags().Changed("usd")
