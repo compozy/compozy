@@ -454,7 +454,7 @@ export class SessionStore {
       await this.applySummary(summary, refusedBefore);
     } catch (cause) {
       // The rows stay. The stream reports the connection, and the poll reads the status again.
-      if (this.running) this.refused(cause);
+      if (this.running && !stale()) this.refused(cause);
     }
   }
 

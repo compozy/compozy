@@ -836,6 +836,27 @@ describe("SessionStore prompts (US-014)", () => {
       stop();
     });
 
+    it("Should ignore the failure of a read that began before a confirmed change", async () => {
+      const { store, stop, computer, api } = setup();
+      await advance(0);
+      computer.summary = { ...RUNNING, worktree_id: "wt_1", worktree_missing: true };
+      store.refresh();
+      await advance(0);
+      const stream = store.getSnapshot().stream;
+      const get = jest.spyOn(api, "get");
+      get.mockImplementationOnce(async () => {
+        await later(100, null);
+        throw new ComputerApiError({ status: 500, code: "internal" });
+      });
+      store.refresh();
+      computer.summary = RUNNING;
+      store.acceptWorktreeChange("wt_1", RUNNING, "fork");
+      await advance(100);
+      expect(store.getSnapshot().stream).toBe(stream);
+      expect(store.getSnapshot().summary?.worktree_id).toBeUndefined();
+      stop();
+    });
+
     it("Should start no second read after the screen closes during a read", async () => {
       const { store, stop, api } = setup();
       await advance(0);
