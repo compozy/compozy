@@ -72,10 +72,11 @@ Se `still_running` for verdadeiro, registre um [monitor de terminal](/docs/sessi
 
 ### Comandos irreversíveis
 
-As mesmas regras de terminal valem em ambos os computadores, inclusive com Acesso total.
+As mesmas regras de terminal valem em ambos os computadores.
 
-- O CompozyOS bloqueia o padrão de fork bomb e o `rm` recursivo forçado na raiz, em `.`, `..`, `$HOME` ou `~`.
-- Outros usos de `rm` recursivo forçado exigem aprovação. Isso vale para `shred`, `wipe`, `format`, `format.com` e `cipher /w`, inclusive com destinos `/w:`.
+- Em todos os níveis, o CompozyOS bloqueia o padrão de fork bomb e o `rm` recursivo forçado na raiz, em `.`, `..`, `$HOME` ou `~`.
+- O Acesso total executa todos os outros comandos sem perguntar. As regras abaixo valem para os níveis menores.
+- Outros usos de `rm` recursivo forçado sempre exigem aprovação. Isso vale para `shred`, `wipe`, `format`, `format.com` e `cipher /w`, inclusive com destinos `/w:`.
 - Os comandos de disco que exigem aprovação incluem `mkfs`, `mkfs.*`, `mkntfs`, `fdisk`, `sfdisk`, `cfdisk`, `gdisk`, `sgdisk` e `parted`.
 - A mesma regra vale para `dd` com `of=/dev/…` e `diskutil` com `eraseDisk`, `zeroDisk` ou `secureErase`.
 

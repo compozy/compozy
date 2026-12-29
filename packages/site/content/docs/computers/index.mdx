@@ -78,10 +78,11 @@ If `still_running` is true, register a [terminal monitor](/docs/sessions/monitor
 
 ### Irreversible commands
 
-The same terminal rules apply locally and remotely, even at Full access.
+The same terminal rules apply locally and remotely.
 
-- CompozyOS blocks the fork bomb pattern and forced recursive `rm` on the filesystem root, `.`, `..`, `$HOME` or `~`.
-- Other forced recursive `rm` commands require approval. So do `shred`, `wipe`, `format`, `format.com` and `cipher /w` (including `/w:` targets).
+- At every level, CompozyOS blocks the fork bomb pattern and forced recursive `rm` on the filesystem root, `.`, `..`, `$HOME` or `~`.
+- Full access runs all other commands without a question. The rules below apply to lower levels.
+- Other forced recursive `rm` commands require approval each time. So do `shred`, `wipe`, `format`, `format.com` and `cipher /w` (including `/w:` targets).
 - Disk commands that require approval include `mkfs`, `mkfs.*`, `mkntfs`, `fdisk`, `sfdisk`, `cfdisk`, `gdisk`, `sgdisk` and `parted`.
 - The same rule covers `dd` with `of=/dev/…` and `diskutil` with `eraseDisk`, `zeroDisk` or `secureErase`.
 
