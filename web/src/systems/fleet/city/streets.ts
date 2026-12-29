@@ -1,5 +1,5 @@
 /** The measures of the streets. */
-import type { PlacePlan } from "../contract";
+import type { DrawnPlan } from "./drawn-plan";
 import type { Lot } from "./geometry";
 
 /** Grid units that a street goes past the back corner and past the crossing. */
@@ -12,7 +12,7 @@ export type Side = "u" | "v";
 
 /** A box along a street: `from` and `to` go along it, `low` and `high` go away from the curb. */
 export function roadBox(
-  { width, depth }: PlacePlan,
+  { width, depth }: DrawnPlan,
   side: Side,
   from: number,
   to: number,
@@ -24,4 +24,4 @@ export function roadBox(
     : { u: width + low, v: from, width: high - low, depth: to - from };
 }
 
-export const lengthOf = ({ width, depth }: PlacePlan, side: Side) => (side === "u" ? width : depth);
+export const lengthOf = ({ width, depth }: DrawnPlan, side: Side) => (side === "u" ? width : depth);

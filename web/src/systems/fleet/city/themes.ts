@@ -1,4 +1,4 @@
-/** What each city is about. The theme follows the hue, so two computers never share both. */
+/** What each city is about. The theme follows the hue, so a hue always has one subject. */
 import type { PropName } from "./prop-boxes";
 import { toneOf, type Tone } from "./palette";
 import type { HEROES, STRIPS } from "./zones-wide";

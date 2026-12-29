@@ -24,3 +24,6 @@ export const placeStyle: StagedPlaceStyle = {
   Backdrop: CityBackdrop,
   Thumbnail: CityThumbnail,
 };
+
+/** For a dynamic import, which puts the code and the addresses of the art in their own chunk. */
+export default placeStyle;

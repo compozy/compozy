@@ -2,10 +2,9 @@
  * The home of an always-on agent: a low round tower with a roof terrace. Its light is on while the
  * agent is on, with or without work. A paused agent has a dark home.
  */
-import type { SeatArtProps } from "../contract";
 import { HALF_HEIGHT, HALF_WIDTH, HOME_LEVEL, HOME_RADIUS, rise, SHOP_HEIGHT } from "./geometry";
-import { buildingTone } from "./palette";
-import { artUrl, farUrl } from "./sprites";
+import type { Tone } from "./palette";
+import { artUrl } from "./sprites";
 import { pick } from "./stable";
 
 /** A circle on the grid is an ellipse on the screen. */
@@ -45,17 +44,23 @@ const IMAGE = {
   draggable: false,
 } as const;
 
-export function HomeBack({ session, detail }: SeatArtProps) {
-  const dark = session.alwaysOn?.pausedReason !== undefined || session.state === "asleep";
-  const tone = dark ? "night" : buildingTone(session);
-  const facade = pick(FACADES, session.id, FACADE_SEED);
-  const top = pick(DETAILS, session.id, DETAIL_SEED);
-  const wallUrl = detail === "far" ? farUrl : artUrl;
+export interface HomeBackProps {
+  /** The session of the agent. Its home always looks the same. */
+  id: string;
+  /** `night` for an agent that is paused or does not answer. */
+  tone: Tone;
+  far: boolean;
+}
+
+export function HomeBack({ id, tone, far }: HomeBackProps) {
+  const dark = tone === "night";
+  const facade = pick(FACADES, id, FACADE_SEED);
+  const top = pick(DETAILS, id, DETAIL_SEED);
   return (
     <span className="city-things" data-tone={tone}>
-      <img {...IMAGE} src={wallUrl(`${facade}-${tone}`)} style={BOX} />
-      {dark ? null : <img {...IMAGE} src={wallUrl(`${facade}-lit`)} style={BOX} />}
-      {detail === "far" ? null : (
+      <img {...IMAGE} src={artUrl(`${facade}-${tone}`, far)} style={BOX} />
+      {dark ? null : <img {...IMAGE} src={artUrl(`${facade}-lit`, far)} style={BOX} />}
+      {far ? null : (
         <img
           {...IMAGE}
           src={artUrl(dark ? `${top.name}-night` : top.name)}

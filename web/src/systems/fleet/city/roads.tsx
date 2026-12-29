@@ -1,5 +1,7 @@
 /** The two streets along the front of a block. They cross at the front corner and fade away. */
-import type { PlacePlan } from "../contract";
+import { useId } from "react";
+
+import type { DrawnPlan } from "./drawn-plan";
 import { CURB, lotPath, onStreet, ROAD, xy, type Lot, type Point } from "./geometry";
 import { themeOf } from "./themes";
 import { type Side, lengthOf, ENDS, roadBox, LANE } from "./streets";
@@ -41,10 +43,10 @@ interface FadeProps {
   share: readonly [number, number];
 }
 
-function Street({ plan, side, far }: { plan: PlacePlan; side: Side; far: boolean }) {
+function Street({ plan, side, far }: { plan: DrawnPlan; side: Side; far: boolean }) {
   const length = lengthOf(plan, side);
   const [start, end] = [-ENDS.back, length + ROAD + ENDS.front];
-  const id = `city-road-${plan.computerId}-${side}`;
+  const id = useId();
   const full = end - start;
   const line = [
     middleOf(roadBox(plan, side, start, start, 0, ROAD)),
@@ -106,7 +108,7 @@ function Street({ plan, side, far }: { plan: PlacePlan; side: Side; far: boolean
   );
 }
 
-export function Roads({ plan, far }: { plan: PlacePlan; far: boolean }) {
+export function Roads({ plan, far }: { plan: DrawnPlan; far: boolean }) {
   return (
     <>
       <Street far={far} plan={plan} side="v" />

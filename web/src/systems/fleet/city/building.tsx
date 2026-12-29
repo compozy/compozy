@@ -1,43 +1,44 @@
 /** The building under one character: its roof is the seat. */
 import type { SeatArtProps } from "../contract";
-import { at, project, type Point } from "./geometry";
+import { drawnPlan, type DrawnPlan } from "./drawn-plan";
+import { project } from "./geometry";
 import { HomeBack } from "./home";
-import { buildingTone } from "./palette";
+import { buildingTone, type Tone } from "./palette";
 import { CityProp } from "./prop";
-import type { PropName } from "./prop-boxes";
+import { roofsOf } from "./roofs";
 import { sceneryOf } from "./scenery";
 import { buildingOf } from "./sprites";
-import { share } from "./stable";
-import { themeOf } from "./themes";
 import { Traffic } from "./traffic-art";
 import { blocksOf } from "./view";
 
-/** The two free corners of a roof, in shares of its side. The character stands between them. */
-const CORNERS = { left: { u: -0.33, v: 0.29 }, right: { u: 0.29, v: -0.33 } };
-const ROOF = { seed: 21, both: 0.55, left: 0.78 };
-
-/** One or two things on the roof, stable for the seat. Two neighbors start at other places. */
-function roofThings(plan: SeatArtProps["plan"], id: string, side: number) {
-  const { roofs } = themeOf(plan.computerId);
-  const index = plan.seats.findIndex(seat => seat.id === id);
-  const value = share(id, ROOF.seed);
-  const spots: { name: PropName; at: Point }[] = [];
-  const add = (corner: keyof typeof CORNERS, step: number) => {
-    const { u, v } = CORNERS[corner];
-    spots.push({ name: roofs[(index + step) % roofs.length]!, at: at(u * side, v * side) });
-  };
-  if (value < ROOF.left) add("left", 0);
-  if (value < ROOF.both || value >= ROOF.left) add("right", 3);
-  return spots;
+export function BuildingBack({ plan, seat, session, detail }: SeatArtProps) {
+  const far = detail === "far";
+  if (seat.home) {
+    const dark = session.alwaysOn?.pausedReason !== undefined || session.state === "asleep";
+    return <HomeBack far={far} id={session.id} tone={dark ? "night" : buildingTone(session)} />;
+  }
+  return (
+    <SquareBack
+      far={far}
+      id={seat.id}
+      level={seat.at.level}
+      plan={drawnPlan(plan)}
+      tone={buildingTone(session)}
+    />
+  );
 }
 
-export function BuildingBack(props: SeatArtProps) {
-  return props.seat.home ? <HomeBack {...props} /> : <SquareBack {...props} />;
+interface SquareBackProps {
+  plan: DrawnPlan;
+  id: string;
+  level: number;
+  tone: Tone;
+  far: boolean;
 }
 
-function SquareBack({ plan, seat, session, detail }: SeatArtProps) {
-  const tone = buildingTone(session);
-  const { url, side, box, clip } = buildingOf(seat, tone, detail === "far");
+function SquareBack({ plan, id, level, tone, far }: SquareBackProps) {
+  const { url, box, clip } = buildingOf(id, level, tone, far);
+  const things = far ? [] : (roofsOf(plan).get(id) ?? []);
   return (
     <span className="city-things" data-tone={tone}>
       <img
@@ -48,23 +49,42 @@ function SquareBack({ plan, seat, session, detail }: SeatArtProps) {
         src={url}
         style={{ ...box, clipPath: clip }}
       />
-      {detail === "far"
-        ? null
-        : roofThings(plan, seat.id, side).map(item => (
-            <CityProp key={item.name} {...item} night={tone === "night"} />
-          ))}
+      {things.map(({ corner, name, at }) => (
+        <CityProp at={at} key={corner} name={name} night={tone === "night"} />
+      ))}
     </span>
   );
 }
 
 /** Everything that stands before this building and behind the next one. */
 export function BuildingFront({ plan, seat, session, detail }: SeatArtProps) {
-  const far = detail === "far";
-  const things = (sceneryOf(plan).bySeat.get(seat.id) ?? []).filter(item => !far || item.tall);
-  const last = !far && blocksOf(plan).at(-1)?.seat.id === seat.id;
-  if (things.length === 0 && !last) return null;
-  const night = session.state === "asleep";
   const { x, y } = project(seat.at);
+  return (
+    <StreetFront
+      far={detail === "far"}
+      id={seat.id}
+      night={session.state === "asleep"}
+      plan={drawnPlan(plan)}
+      x={x}
+      y={y}
+    />
+  );
+}
+
+interface StreetFrontProps {
+  plan: DrawnPlan;
+  id: string;
+  /** The ground point of the seat. The things have their places from the corner of the block. */
+  x: number;
+  y: number;
+  night: boolean;
+  far: boolean;
+}
+
+function StreetFront({ plan, id, x, y, night, far }: StreetFrontProps) {
+  const things = (sceneryOf(plan).bySeat.get(id) ?? []).filter(item => !far || item.tall);
+  const last = !far && blocksOf(plan).at(-1)?.seat.id === id;
+  if (things.length === 0 && !last) return null;
   return (
     <span
       className={far ? "city-things" : "city-things city-scenery"}

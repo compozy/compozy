@@ -92,6 +92,7 @@ export function inset({ u, v, width, depth }: Lot, by: number): Lot {
 
 const PITCH = 2.5;
 const MARGIN = 0.45;
+const SIDE_AIR = 32;
 
 export const metrics: PlaceMetrics = {
   seatPitch: { u: PITCH, v: PITCH },
@@ -99,9 +100,10 @@ export const metrics: PlaceMetrics = {
   margin: MARGIN,
   minPlace: { width: PITCH * 2 + MARGIN * 2, depth: PITCH * 2 + MARGIN * 2 },
   maxChildren: 12,
-  placeGap: 30,
+  placeGap: 34,
   homeLevel: HOME_LEVEL,
   project,
-  // The streets fade before they meet another place, so the gap between two places holds them.
-  overflow: { top: 60, right: 14, bottom: SHOP_HEIGHT + CURB + 8, left: 14 },
+  // The streets fade before they meet another place, so the gap between two places holds them. The
+  // name of a computer is wider than a small block, and the air at the two sides holds its ends.
+  overflow: { top: 60, right: SIDE_AIR, bottom: SHOP_HEIGHT + CURB + 8, left: SIDE_AIR },
 };

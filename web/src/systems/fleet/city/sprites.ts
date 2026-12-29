@@ -1,5 +1,7 @@
-/** The painted buildings. Each file holds one building in one hue, at twice its drawn size. */
-import type { Seat } from "../contract";
+/**
+ * The art files of the City, at twice their drawn size. Each building file holds one hue. The address
+ * of a file costs nothing: the browser reads the file when a place that shows it is on the screen.
+ */
 import {
   HALF_HEIGHT,
   HALF_WIDTH,
@@ -12,30 +14,29 @@ import {
 import type { Tone } from "./palette";
 import { pick } from "./stable";
 
-const FILES = import.meta.glob<string>("./art/*.webp", {
+// `no-inline` keeps the small files out of the script of the style.
+const FILES = import.meta.glob<string>(["./art/*.webp", "./art/props/*.webp"], {
   eager: true,
   import: "default",
-  query: "?url",
+  query: "?url&no-inline",
 });
 
-/** The same art with one quarter of the pixels. The far view shows hundreds of buildings. */
+/** The art that the far view shows, with one quarter of the pixels. */
 const FAR_FILES = import.meta.glob<string>("./art/far/*.webp", {
   eager: true,
   import: "default",
-  query: "?url",
+  query: "?url&no-inline",
 });
 
-export function farUrl(name: string): string {
-  const url = FAR_FILES[`./art/far/${name}.webp`];
-  if (!url) throw new Error(`No far city art ${name}`);
-  return url;
-}
-
-export function artUrl(name: string): string {
-  const url = FILES[`./art/${name}.webp`];
+function urlOf(folder: string, name: string, far: boolean): string {
+  const small = far ? FAR_FILES[`./art/far/${name}.webp`] : undefined;
+  const url = small ?? FILES[`${folder}/${name}.webp`];
   if (!url) throw new Error(`No city art ${name}`);
   return url;
 }
+
+export const artUrl = (name: string, far = false) => urlOf("./art", name, far);
+export const propUrl = (name: string, far = false) => urlOf("./art/props", name, far);
 
 interface Model {
   name: string;
@@ -67,27 +68,29 @@ function modelsOf(level: number): readonly Model[] {
   return level <= 2 / 3 + SAME ? MIDDLE : TALL;
 }
 
+/** The building of a seat. It stays the same while the height of the seat stays. */
+export const modelOf = (id: string, level: number): Model => pick(modelsOf(level), id, MODEL_SEED);
+
 export interface Building {
   url: string;
-  side: number;
   /** The file around the ground point of the seat. */
   box: { left: number; top: number; width: number; height: number };
   /** Hides the part of a taller model below the street. */
   clip: string | undefined;
 }
 
-export function buildingOf(seat: Seat, tone: Tone, far: boolean): Building {
-  const { name, side, height: full } = pick(modelsOf(seat.at.level), seat.id, MODEL_SEED);
-  const url = (far ? farUrl : artUrl)(`${name}-${tone}`);
+export function buildingOf(id: string, level: number, tone: Tone, far: boolean): Building {
+  const { name, side, height: full } = modelOf(id, level);
+  const url = artUrl(`${name}-${tone}`, far);
   const [halfWidth, halfDepth] = [side * HALF_WIDTH, side * HALF_HEIGHT];
   const width = (halfWidth + PAD) * 2;
   const top = halfDepth + PARAPET + PAD;
-  const height = SHOP_HEIGHT + rise(seat.at.level);
+  const height = SHOP_HEIGHT + rise(level);
   const box = { left: -halfWidth - PAD, top: -top, width, height: top + halfDepth + full + PAD };
   const corner = top + height + PAD;
   const clip =
     full - height > 1
       ? `polygon(0 0, 100% 0, 100% ${corner}px, 50% ${corner + halfDepth}px, 0 ${corner}px)`
       : undefined;
-  return { url, side, box, clip };
+  return { url, box, clip };
 }

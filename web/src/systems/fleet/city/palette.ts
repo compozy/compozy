@@ -3,7 +3,7 @@ import type { FleetComputer, FleetSession } from "../contract";
 import { pick } from "./stable";
 
 const TONES = ["slate", "brick", "cocoa", "teal", "sage", "sand", "stone", "mauve"] as const;
-/** Gives each online computer of the scenarios its own hue. */
+/** Chosen so the usual ids get hues that are far from each other. */
 const TONE_SEED = 237;
 
 export type Tone = (typeof TONES)[number] | "night";

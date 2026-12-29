@@ -1,6 +1,6 @@
 /** How high the drawing of a block goes over the back corner of its floor. */
 import { CHILD_SIZE, LEADER_SIZE } from "../characters/poses";
-import type { PlacePlan } from "../contract";
+import { perPlan, type DrawnPlan } from "./drawn-plan";
 import { CURB, metrics, onStreet, project, rise } from "./geometry";
 import { PROP_BOXES } from "./prop-boxes";
 import { sceneryOf } from "./scenery";
@@ -17,7 +17,7 @@ const MOST = rise(1) + metrics.overflow.top;
  * World pixels from the back corner of the floor up to the top of the sky. The sky is half an
  * ellipse over the two side corners, and every sleeping character fits under it.
  */
-export function skyRise(plan: PlacePlan): number {
+export function skyRise(plan: DrawnPlan): number {
   const left = onStreet(0, plan.depth, -CURB);
   const right = onStreet(plan.width, 0, -CURB);
   const middle = (left.x + right.x) / 2;
@@ -35,7 +35,7 @@ export function skyRise(plan: PlacePlan): number {
 const LABEL_HALF = 150;
 
 /** The top of everything that stands under the label, so the label covers no roof and no tree. */
-export function artRise(plan: PlacePlan): number {
+export const artRise = perPlan((plan): number => {
   const middle = (onStreet(plan.width, 0).x + onStreet(0, plan.depth).x) / 2;
   const { ground, bySeat } = sceneryOf(plan);
   const things = [ground, ...bySeat.values()].flat().map(({ name, at }) => {
@@ -47,4 +47,4 @@ export function artRise(plan: PlacePlan): number {
       left < middle + LABEL_HALF && right > middle - LABEL_HALF ? [-top] : []
   );
   return Math.max(skyRise(plan), ...tops);
-}
+});

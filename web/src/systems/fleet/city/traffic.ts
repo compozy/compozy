@@ -1,5 +1,5 @@
 /** The vehicles beside a block: some stand at the curb and one drives past. */
-import type { PlacePlan } from "../contract";
+import type { DrawnPlan } from "./drawn-plan";
 import { CURB, onStreet, ROAD, type Point } from "./geometry";
 import type { PropName } from "./prop-boxes";
 import { ENDS, LANE, lengthOf, roadBox, type Side } from "./streets";
@@ -29,12 +29,12 @@ const SPEED = { car: 0.62, tram: 0.42 };
 /** The drive uses this part of the loop. The street is empty in the other part. */
 const BUSY = 0.62;
 
-function spot(plan: PlacePlan, side: Side, along: number, lane: number): Point {
+function spot(plan: DrawnPlan, side: Side, along: number, lane: number): Point {
   const { u, v } = roadBox(plan, side, along, along, lane, lane);
   return onStreet(u, v, -CURB);
 }
 
-export function parkedOf(plan: PlacePlan): readonly Parked[] {
+export function parkedOf(plan: DrawnPlan): readonly Parked[] {
   const { parked, traffic } = themeOf(plan.computerId);
   // The one that drives has a color of its own.
   const cars = parked.filter(name => name !== traffic);
@@ -57,7 +57,7 @@ export function parkedOf(plan: PlacePlan): readonly Parked[] {
   });
 }
 
-export function driveOf(plan: PlacePlan): Drive {
+export function driveOf(plan: DrawnPlan): Drive {
   const { traffic } = themeOf(plan.computerId);
   const side: Side = share(plan.computerId, SEEDS.side) < 0.5 ? "u" : "v";
   const end = lengthOf(plan, side) + ROAD + ENDS.front;

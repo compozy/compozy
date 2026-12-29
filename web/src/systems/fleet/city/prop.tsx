@@ -2,14 +2,8 @@
 import type { CSSProperties } from "react";
 import type { Point } from "./geometry";
 import { PROP_BOXES, type PropName } from "./prop-boxes";
-import { farUrl } from "./sprites";
+import { propUrl } from "./sprites";
 import type { Motion } from "./zone-kit";
-
-const FILES = import.meta.glob<string>("./art/props/*.webp", {
-  eager: true,
-  import: "default",
-  query: "?url",
-});
 
 /** Maps a flat wheel to the plane that stands along the first or the second side of the grid. */
 const UPRIGHT = { u: "matrix(0.877,0.48,0,1,0,0)", v: "matrix(0.877,-0.48,0,1,0,0)" };
@@ -29,9 +23,7 @@ export interface PropProps {
 
 export function CityProp({ name, at, night, far, motion, turned, className, style }: PropProps) {
   const [left, top, width, height] = PROP_BOXES[name];
-  const file = `${name}${night ? "-night" : ""}`;
-  const url = far ? farUrl(file) : FILES[`./art/props/${file}.webp`];
-  if (!url) throw new Error(`No city prop ${name}`);
+  const url = propUrl(`${name}${night ? "-night" : ""}`, far);
   const wheel = name === "ferris-wheel";
   const image = (
     <img

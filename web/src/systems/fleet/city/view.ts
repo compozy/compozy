@@ -1,6 +1,6 @@
 /** What stands before what: buildings, characters and names of a block, on the plane of the screen. */
 import { AGENT_LEADER_SIZE, AGENT_SIZE, CHILD_SIZE, LEADER_SIZE } from "../characters/poses";
-import type { PlacePlan, Seat } from "../contract";
+import { perPlan, type DrawnSeat } from "./drawn-plan";
 import {
   HALF_HEIGHT,
   HALF_WIDTH,
@@ -19,7 +19,7 @@ export interface Box {
 }
 
 export interface Block {
-  seat: Seat;
+  seat: DrawnSeat;
   u: number;
   v: number;
   /** Half of the side, in grid units. */
@@ -51,8 +51,8 @@ export const meets = (a: Box, b: Box): boolean =>
   a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom;
 
 /** The seats of a block in the order that the stage paints them. */
-export function blocksOf(plan: PlacePlan): readonly Block[] {
-  return plan.seats
+export const blocksOf = perPlan((plan): readonly Block[] =>
+  plan.seats
     .map(seat => {
       const { u, v } = seat.at;
       const half = sideOf(seat) / 2;
@@ -91,8 +91,8 @@ export function blocksOf(plan: PlacePlan): readonly Block[] {
         },
       };
     })
-    .toSorted((a, b) => a.u + a.v - b.u - b.v || a.roof.x - b.roof.x);
-}
+    .sort((a, b) => a.u + a.v - b.u - b.v || a.roof.x - b.roof.x)
+);
 
 /** True when the building stands between the owner and this point of the pavement. */
 export function hides(block: Block, { x, y }: Point): boolean {

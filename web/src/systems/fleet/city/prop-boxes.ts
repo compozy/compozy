@@ -1,4 +1,4 @@
-/** Written by the bake script of the city art. Left, top, width and height in world pixels from the foot. */
+/** The box of each art file: left, top, width and height in world pixels from its foot. */
 export const PROP_BOXES = {
   "tree-round": [-28, -61, 52, 70],
   "tree-small": [-20, -42, 38, 51],
@@ -110,8 +110,6 @@ export const PROP_BOXES = {
   "cottage-red-v": [-55, -83, 110, 112],
   "cottage-slate-u": [-55, -83, 110, 112],
   "cottage-slate-v": [-55, -83, 110, 112],
-  "cottage-teal-u": [-55, -83, 110, 112],
-  "cottage-teal-v": [-55, -83, 110, 112],
   "rowhouse-u": [-60, -88, 118, 121],
   "rowhouse-v": [-58, -88, 118, 121],
   "sailboat-u": [-31, -69, 61, 83],

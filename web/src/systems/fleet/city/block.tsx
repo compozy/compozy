@@ -1,8 +1,11 @@
 /** The city block of one computer: streets, pavement, zones, and the things that stand on them. */
-import type { GroundProps, PlacePlan } from "../contract";
+import { useId } from "react";
+
+import type { GroundProps } from "../contract";
+import { drawnPlan, type DrawnPlan } from "./drawn-plan";
 import { CURB, inset, lotPath, onStreet, roundLotPath, sideOf, xy, type Lot } from "./geometry";
 import { NightSky } from "./night";
-import { groundTone } from "./palette";
+import { groundTone, type Tone } from "./palette";
 import { PavingPattern } from "./paving";
 import { CityProp } from "./prop";
 import { Roads } from "./roads";
@@ -29,7 +32,7 @@ function skirt(lot: Lot): string {
   return `${roundLotPath(lot, CORNER, -CURB)}M${xy(left)}L${xy(right)}L${xy(down(right))}L${xy(down(left))}Z`;
 }
 
-function shadows(plan: PlacePlan): string {
+function shadows(plan: DrawnPlan): string {
   return plan.seats
     .map(seat => {
       const side = sideOf(seat);
@@ -45,17 +48,36 @@ function shadows(plan: PlacePlan): string {
 }
 
 export function CityBlock({ plan, computer, detail }: GroundProps) {
+  return (
+    <BlockArt
+      far={detail === "far"}
+      offline={computer.link === "offline"}
+      plan={drawnPlan(plan)}
+      tone={groundTone(computer)}
+    />
+  );
+}
+
+interface BlockArtProps {
+  plan: DrawnPlan;
+  tone: Tone;
+  /** The block sleeps under a night sky. */
+  offline: boolean;
+  far: boolean;
+}
+
+function BlockArt({ plan, tone, offline, far }: BlockArtProps) {
+  const id = useId();
   const lot: Lot = { u: 0, v: 0, width: plan.width, depth: plan.depth };
-  const far = detail === "far";
-  const tone = groundTone(computer);
   const night = tone === "night";
   const front = onStreet(plan.width, plan.depth).x;
-  const side = `city-side-${plan.computerId}`;
-  const paving = `city-paving-${plan.computerId}`;
+  // Two maps can show the same computer, so the ids do not come from it.
+  const side = `${id}side`;
+  const paving = `${id}paving`;
   const things = sceneryOf(plan).ground.filter(item => !far || item.tall);
   return (
     <>
-      {computer.link === "offline" ? <NightSky plan={plan} /> : null}
+      {offline ? <NightSky plan={plan} /> : null}
       <svg aria-hidden="true" className="city-art" data-tone={tone} height="1" width="1">
         <linearGradient
           gradientUnits="userSpaceOnUse"

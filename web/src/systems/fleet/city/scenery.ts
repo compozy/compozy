@@ -2,7 +2,7 @@
  * Every thing on the pavement of a block, and who paints it. A thing in front of a building waits
  * for that building: its seat paints it. The ground paints the others.
  */
-import type { PlacePlan } from "../contract";
+import { perPlan, type DrawnPlan } from "./drawn-plan";
 import { onStreet, type Point } from "./geometry";
 import { PROP_BOXES, type PropName } from "./prop-boxes";
 import { pick, share } from "./stable";
@@ -70,7 +70,7 @@ const LOOPS = 2;
 const roomOf = (name: PropName) => Math.min(0.5, (PROP_BOXES[name][2] / UNIT) * 0.42);
 const hasSides = (name: PropName) => name.endsWith("-u");
 
-function zoneThings(plan: PlacePlan): readonly Candidate[] {
+function zoneThings(plan: DrawnPlan): readonly Candidate[] {
   return zonesOf(plan).flatMap(zone =>
     zone.things.map((item, index) => ({
       key: `${zone.key}:${index}`,
@@ -87,7 +87,7 @@ function zoneThings(plan: PlacePlan): readonly Candidate[] {
 }
 
 /** Trees, lamps and small things on a loose grid, denser along the curb. */
-function streetThings(plan: PlacePlan): readonly Candidate[] {
+function streetThings(plan: DrawnPlan): readonly Candidate[] {
   const theme = themeOf(plan.computerId);
   const things: Candidate[] = [];
   const cols = Math.round((plan.width - EDGE * 2) / STEP);
@@ -119,7 +119,7 @@ function streetThings(plan: PlacePlan): readonly Candidate[] {
 }
 
 /** Tables, bikes and crates against the two walls that the owner sees. */
-function wallThings(plan: PlacePlan, blocks: readonly Block[]): readonly Candidate[] {
+function wallThings(plan: DrawnPlan, blocks: readonly Block[]): readonly Candidate[] {
   const { walls } = themeOf(plan.computerId);
   return blocks.flatMap(({ seat, u, v, half }) => {
     // A round home has no straight wall, so its things stand a little in front of the curve.
@@ -145,7 +145,7 @@ function wallThings(plan: PlacePlan, blocks: readonly Block[]): readonly Candida
 function fits(
   item: Candidate,
   box: Box,
-  plan: PlacePlan,
+  plan: DrawnPlan,
   blocks: readonly Block[],
   lines: readonly Point[],
   placed: readonly Candidate[]
@@ -188,11 +188,7 @@ function isHidden(item: Candidate, box: Box, blocks: readonly Block[]): boolean 
   );
 }
 
-const cache = new WeakMap<PlacePlan, Scenery>();
-
-export function sceneryOf(plan: PlacePlan): Scenery {
-  const known = cache.get(plan);
-  if (known) return known;
+export const sceneryOf = perPlan((plan): Scenery => {
   const blocks = blocksOf(plan);
   const lines = linePointsOf(blocks);
   const placed: Candidate[] = [];
@@ -207,11 +203,14 @@ export function sceneryOf(plan: PlacePlan): Scenery {
   const done: { box: Box; host: number }[] = [];
   let loops = 0;
   // Back to front. A thing waits for the last building behind it, and for the things behind it.
-  for (const item of placed.toSorted((a, b) => a.u + a.v - b.u - b.v)) {
+  for (const item of [...placed].sort((a, b) => a.u + a.v - b.u - b.v)) {
     const box = boxOf(item);
-    let host = blocks.findLastIndex(
-      block => isBefore(item.u, item.v, block) && meets(box, block.bounds)
-    );
+    let host = blocks.length - 1;
+    while (host >= 0) {
+      const block = blocks[host]!;
+      if (isBefore(item.u, item.v, block) && meets(box, block.bounds)) break;
+      host -= 1;
+    }
     for (const other of done) if (other.host > host && meets(box, other.box)) host = other.host;
     const covers = blocks.some(
       (block, index) =>
@@ -233,7 +232,5 @@ export function sceneryOf(plan: PlacePlan): Scenery {
     if (!seat) ground.push(drawn);
     else bySeat.set(seat.id, [...(bySeat.get(seat.id) ?? []), drawn]);
   }
-  const scenery = { ground, bySeat };
-  cache.set(plan, scenery);
-  return scenery;
-}
+  return { ground, bySeat };
+});
