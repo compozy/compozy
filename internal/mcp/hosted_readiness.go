@@ -102,14 +102,28 @@ func (s *HostedService) acknowledgeHostedBind(record *hostedBindRecord) bool {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	launch := s.launches[record.sessionID]
-	if launch == nil || launch.bindID != record.bindID || !s.ownsBindRecord(record) ||
-		!s.now().UTC().Before(launch.expiresAt) {
+	if launch == nil || !s.ownsBindRecord(record) || !s.now().UTC().Before(launch.expiresAt) {
+		return false
+	}
+	active := s.binds[record.bindID]
+	if active.validatePeerCredentials(record.peer) != nil {
+		return false
+	}
+	if launch.pendingID == record.bindID {
+		first := active.flight != nil
+		active.flight = nil
+		return first
+	}
+	if launch.bindID != record.bindID {
 		return false
 	}
 	first := launch.readyBindID != record.bindID
 	launch.projectionFailed = false
 	launch.readyBindID = record.bindID
-	s.binds[record.bindID].flight = nil
+	active.flight = nil
+	if first {
+		s.watchHostedProxyLocked(launch)
+	}
 	launch.readiness.notify(nil)
 	return first
 }

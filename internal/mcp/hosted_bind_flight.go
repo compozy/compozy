@@ -136,9 +136,12 @@ func (s *HostedService) takeOverBindLocked(
 	now time.Time,
 ) (*hostedBindRecord, error) {
 	if !launch.expiresAt.After(now) || !s.lostBindLocked(launch) {
-		return nil, hostedRefusal("takeover_refused")
+		return nil, takeoverRefused
 	}
 	record := s.binds[launch.bindID]
+	if launch.codex && record.peer.PID != peer.PID {
+		launch.retired[record.peer.PID] = true
+	}
 	record.peer = peer
 	record.flight.request = request
 	return record.clone(), nil

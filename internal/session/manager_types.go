@@ -125,6 +125,7 @@ type HostedMCPLauncher interface {
 
 // HostedMCPLaunchRequest describes the session identity for a hosted MCP entry.
 type HostedMCPLaunchRequest struct {
+	Codex       bool
 	EagerTools  bool
 	Automation  bool
 	SessionID   string

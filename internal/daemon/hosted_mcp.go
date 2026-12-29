@@ -101,6 +101,7 @@ func (l hostedMCPLauncherAdapter) Launch(
 		return compozyconfig.MCPServer{}, mcppkg.ErrHostedDisabled
 	}
 	return l.service.Launch(ctx, mcppkg.HostedLaunchRequest{
+		Codex:       req.Codex,
 		EagerTools:  req.EagerTools,
 		Automation:  req.Automation,
 		SessionID:   req.SessionID,

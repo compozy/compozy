@@ -105,6 +105,7 @@ type HostedService struct {
 	now                  func() time.Time
 	nonceReader          func([]byte) error
 	peerAlive            func(pid int) bool
+	proxyParent          func(int) hostedParent
 
 	launches           map[string]*hostedLaunchRecord
 	binds              map[string]*hostedBindRecord
@@ -120,6 +121,7 @@ type HostedService struct {
 
 // HostedLaunchRequest describes one session-bound MCP launch.
 type HostedLaunchRequest struct {
+	Codex       bool
 	EagerTools  bool
 	Automation  bool
 	SessionID   string
@@ -179,6 +181,11 @@ type HostedReleaseRequest struct {
 }
 
 type hostedLaunchRecord struct {
+	codex            bool
+	parent           hostedParent
+	pendingID        string
+	retired          map[int]bool
+	watch            *time.Timer
 	eagerTools       bool
 	projectionFailed bool
 	readiness        changeSignal
@@ -206,6 +213,7 @@ type hostedLaunchRecord struct {
 }
 
 type hostedBindRecord struct {
+	codex             bool
 	initialToolDigest string
 	initialCatalog    tools.AdvertisedCatalog
 	servedDigest      string
@@ -278,6 +286,7 @@ func NewHostedService(cfg *HostedConfig) (*HostedService, error) {
 		now:                  now,
 		nonceReader:          nonceReader,
 		peerAlive:            procutil.Alive,
+		proxyParent:          hostedProxyParent,
 		launches:             make(map[string]*hostedLaunchRecord),
 		binds:                make(map[string]*hostedBindRecord),
 		projectionCache:      newHostedProjectionCache(),
@@ -307,6 +316,7 @@ func (s *HostedService) Launch(ctx context.Context, req HostedLaunchRequest) (co
 	}
 	now := s.now().UTC()
 	record := &hostedLaunchRecord{
+		codex:         req.Codex,
 		eagerTools:    req.EagerTools,
 		sessionID:     sessionID,
 		profileID:     strings.TrimSpace(req.ProfileID),
@@ -328,6 +338,7 @@ func (s *HostedService) Launch(ctx context.Context, req HostedLaunchRequest) (co
 		}
 	}
 	if previous := s.launches[sessionID]; previous != nil {
+		previous.stopWatch()
 		previous.readiness.notify(nil)
 	}
 	s.launches[sessionID] = record
@@ -419,6 +430,7 @@ func (s *HostedService) ReleaseSession(sessionID string) {
 	}
 	s.mu.Lock()
 	if record := s.launches[sessionID]; record != nil {
+		record.stopWatch()
 		record.readiness.notify(nil)
 	}
 	delete(s.launches, sessionID)

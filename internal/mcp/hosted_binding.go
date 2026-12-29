@@ -231,6 +231,11 @@ func (s *HostedService) Call(
 	if recordErr != nil {
 		return HostedCallResponse{}, recordErr
 	}
+	if record.codex {
+		if err := s.commitProxyCall(record); err != nil {
+			return HostedCallResponse{}, err
+		}
+	}
 	return s.callRecord(ctx, record, req)
 }
 
@@ -354,7 +359,11 @@ func (s *HostedService) BindRun(ctx context.Context, sessionID, runID string, ge
 	launch.runID = runID
 	launch.generation = generation
 	launch.runTrace.bind(trace.SpanContextFromContext(ctx))
-	if bind := s.binds[launch.bindID]; bind != nil {
+	for _, id := range []string{launch.bindID, launch.pendingID} {
+		bind := s.binds[id]
+		if bind == nil {
+			continue
+		}
 		started := bind.runID != runID
 		bind.runID = runID
 		bind.generation = generation
@@ -380,7 +389,11 @@ func (s *HostedService) ReleaseRun(sessionID, runID string, generation int64) {
 		launch.runID = ""
 		launch.generation = 0
 		launch.runTrace.release()
-		if bind := s.binds[launch.bindID]; bind != nil && bind.runID == runID && bind.generation == generation {
+		for _, id := range []string{launch.bindID, launch.pendingID} {
+			bind := s.binds[id]
+			if bind == nil || bind.runID != runID || bind.generation != generation {
+				continue
+			}
 			bind.lastRunID = runID
 			bind.runID = ""
 			bind.generation = 0
@@ -400,28 +413,17 @@ func (s *HostedService) ReleaseBind(bindID string) {
 	if bindID == "" {
 		return
 	}
-	s.mu.Lock()
-	record := s.removeBindLocked(bindID)
-	if record != nil {
-		if launch := s.launches[record.sessionID]; launch != nil && launch.bindID == bindID {
-			// Providers may replace their stdio proxy while retaining the same ACP session.
-			launch.established = false
-			launch.readyBindID = ""
-			launch.readiness.notify(nil)
-			launch.bindID = ""
-			launch.expiresAt = s.now().UTC().Add(s.bindNonceTTL)
-		}
-	}
-	s.mu.Unlock()
-	s.releaseProjectionCaches([]string{bindID})
+	s.releaseProxy(bindID, nil)
 }
 
-// ReleaseBindForPeer removes a bind only after validating the requesting peer still owns it.
+// ReleaseBindForPeer checks ownership under the same lock that removes the bind.
 func (s *HostedService) ReleaseBindForPeer(ctx context.Context, bindID string, peer PeerInfo) error {
 	record, err := s.recordForBind(ctx, bindID, peer)
 	if err != nil {
 		return err
 	}
-	s.ReleaseBind(record.bindID)
+	if !s.releaseProxy(record.bindID, &peer) {
+		return ErrHostedBindNotFound
+	}
 	return nil
 }

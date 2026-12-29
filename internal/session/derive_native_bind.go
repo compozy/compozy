@@ -153,7 +153,7 @@ func (m *Manager) remintHostedMCPForReplay(
 		}
 		// The failed load process released its proxy bind, so transcript replay needs a newly
 		// minted hosted launch rather than reusing the launch entry that process consumed.
-		hosted, err := m.hostedMCP.Launch(ctx, plan.spec.hostedLaunchRequest(runtime.agent.Name))
+		hosted, err := m.hostedMCP.Launch(ctx, plan.spec.hostedLaunchRequest(runtime.agent))
 		if err != nil {
 			return false, errors.Join(
 				ErrHostedMCPUnavailable,

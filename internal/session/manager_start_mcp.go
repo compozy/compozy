@@ -13,7 +13,7 @@ import (
 	"github.com/compozy/compozy/internal/store"
 )
 
-func (spec *sessionStartSpec) hostedLaunchRequest(agentName string) HostedMCPLaunchRequest {
+func (spec *sessionStartSpec) hostedLaunchRequest(agent compozyconfig.ResolvedAgent) HostedMCPLaunchRequest {
 	return HostedMCPLaunchRequest{
 		EagerTools:  true,
 		Automation:  spec.initiatorKind == string(workspaceaccess.ActorAutomation),
@@ -21,7 +21,8 @@ func (spec *sessionStartSpec) hostedLaunchRequest(agentName string) HostedMCPLau
 		ProfileID:   spec.profileID,
 		WorkspaceID: spec.workspace.ID,
 		WorktreeID:  spec.worktreeID,
-		AgentName:   agentName,
+		AgentName:   agent.Name,
+		Codex:       isCodexResolvedProvider(agent),
 	}
 }
 
@@ -65,7 +66,7 @@ func (m *Manager) sessionMCPServers(
 		}
 		return m.directSessionMCPServers(ctx, spec, resolved, agentDef)
 	}
-	hosted, err := m.hostedMCP.Launch(ctx, spec.hostedLaunchRequest(resolved.Name))
+	hosted, err := m.hostedMCP.Launch(ctx, spec.hostedLaunchRequest(resolved))
 	if err != nil {
 		if spec.sessionType == SessionTypeTriage {
 			spec.startLogger(m).Warn("check_in_tools_unavailable", "error", err)

@@ -81,3 +81,16 @@ The full projected catalog drives Ready and pending status throughout the walk.
 Release the idle provider and resume the same logical session. Its transcript should still show
 the earlier tool call. The replacement bind starts with the initial budget and can rediscover
 and call the deferred tool in the resumed turn.
+
+### Codex proxy replacement (#2625)
+
+1. Use an isolated, authenticated Codex home with an empty `config.toml`.
+2. Start `spec_conductor` and send a prompt that requests `compozy__workspace_info`.
+3. Repeat with the first assignment of a `swarm-member` session.
+4. Resume each session and repeat the call. Then reload MCP and repeat the call.
+5. Repeat the sequence with Claude. Verify tool discovery and successful calls after each transition.
+6. Correlate the Codex `refreshing MCP runtime` reasons with proxy PIDs, list receipts, bind outcomes and process exits.
+7. Record whether Codex still uses the first proxy when the second starts. Omit nonces and private paths.
+
+A replacement from the same Codex process can list and call tools before the first proxy exits.
+A probe that only lists tools and exits leaves the original connection usable.

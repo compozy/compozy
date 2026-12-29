@@ -11,12 +11,15 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/compozy/compozy/internal/tools"
 )
 
 // The UDS boundary maps all launch refusals to the same public error.
 type hostedRefusal string
+
+const takeoverRefused hostedRefusal = "takeover_refused"
 
 func (r hostedRefusal) Error() string { return ErrHostedNonceInvalid.Error() }
 func (r hostedRefusal) Unwrap() error { return ErrHostedNonceInvalid }
@@ -32,7 +35,11 @@ func (s *HostedService) bindLaunch(
 ) (*hostedBindRecord, error) {
 	now := s.now().UTC()
 	s.mu.Lock()
-	defer s.mu.Unlock()
+	var released []string
+	defer func() {
+		s.mu.Unlock()
+		s.releaseProjectionCaches(released)
+	}()
 	launch, ok := s.launches[sessionID]
 	if !ok || launch == nil {
 		return nil, hostedRefusal("launch_missing")
@@ -43,19 +50,43 @@ func (s *HostedService) bindLaunch(
 	if !launch.armed {
 		return nil, hostedRefusal("launch_unarmed")
 	}
+	if launch.codex {
+		if !s.acceptProxyLocked(launch, peer) {
+			return nil, takeoverRefused
+		}
+		if launch.readyBindID != "" {
+			released = s.reapProxiesLocked(launch)
+		}
+	}
 	if launch.established {
-		return s.takeOverBindLocked(launch, peer, flight.request, now)
+		if !launch.codex || launch.readyBindID != launch.bindID {
+			return s.takeOverBindLocked(launch, peer, flight.request, now)
+		}
+		if !launch.expiresAt.After(now) || launch.pendingID != "" || s.binds[launch.bindID].peer.PID == peer.PID {
+			return nil, takeoverRefused
+		}
+		launch.pendingID = bindID
+	} else {
+		if !launch.expiresAt.After(now) {
+			// Consume the nonce but retain the deadline until the launch owner observes it.
+			launch.nonceHash = ""
+			launch.readiness.notify(nil)
+			return nil, ErrHostedNonceExpired
+		}
+		launch.established = true
+		launch.everBound = true
+		launch.bindID = bindID
 	}
-	if !launch.expiresAt.After(now) {
-		// Consume the nonce but retain the deadline until the launch owner observes it.
-		launch.nonceHash = ""
-		launch.readiness.notify(nil)
-		return nil, ErrHostedNonceExpired
-	}
-	launch.established = true
-	launch.everBound = true
-	launch.bindID = bindID
-	record := &hostedBindRecord{
+	record := launch.newBind(bindID, peer, flight, now)
+	s.binds[bindID] = record
+	return record.clone(), nil
+}
+
+func (launch *hostedLaunchRecord) newBind(
+	bindID string, peer PeerInfo, flight *hostedBindFlight, now time.Time,
+) *hostedBindRecord {
+	return &hostedBindRecord{
+		codex:           launch.codex,
 		initialDeadline: launch.expiresAt,
 		eagerTools:      launch.eagerTools,
 		digestMemo:      new(hostedProjectionDigestMemo),
@@ -77,8 +108,6 @@ func (s *HostedService) bindLaunch(
 		runStarts:       new(changeSignal),
 		flight:          flight,
 	}
-	s.binds[bindID] = record
-	return record.clone(), nil
 }
 
 // removeBindLocked releases its background discovery interest and ends its build; callers hold s.mu.

@@ -70,3 +70,14 @@ Write different HTML to `docs/design/example/index.html` in each checkout. Recor
 Release the idle runtime. Force the next native load to fail and let the session replay its history.
 Check the worktree ID at creation, native load and replay. Each launch must use the same worktree and a new nonce.
 Call `ext__open_design__lint_artifact` from the resumed session. Verify that the output contains only the worktree digest.
+
+### Loss after a successful Codex start (#2625)
+
+1. Confirm a hosted call. Stop only the lab proxy and prevent a replacement for the configured bind window.
+2. Check the Web transcript and session history for the existing tools-unavailable marker.
+3. Allow the next start. Send another message and verify a successful hosted call.
+4. Repeat with a successful replacement inside the window. Verify that the transcript contains no loss marker.
+5. Repeat with a stopped session. Verify that the old launch emits no delayed marker.
+
+Check the daemon log for `launch_missing`, `nonce_mismatch`, `launch_unarmed` and `takeover_refused` in the corresponding negative cases.
+The UDS response must keep the generic `hosted_mcp_nonce_invalid` error.
