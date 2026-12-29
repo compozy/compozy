@@ -818,8 +818,8 @@ func TestChildSettleRecoveryParentReads(t *testing.T) {
 			)
 		}
 		if _, wakes := notifier.calls(); len(wakes) != before ||
-			!strings.Contains(logs.String(), "enrollment unavailable") {
-			t.Fatal("failed enrollment was delivered or did not log its cause")
+			strings.Count(logs.String(), "enrollment unavailable") != 1 {
+			t.Fatal("failed enrollment was delivered or did not log its cause once")
 		}
 		// Missing historical fixtures are not retained in the pending set after the failed pass.
 		recorder.unavailable.Store(false)
@@ -832,6 +832,38 @@ func TestChildSettleRecoveryParentReads(t *testing.T) {
 		}
 		if _, wakes := notifier.calls(); len(wakes) != before+1 || wakes[before].WakeEventID != wakes[0].WakeEventID {
 			t.Fatalf("wakes = %+v, want one replay of the refused admission", wakes)
+		}
+	})
+
+	t.Run("Should deliver a wake from a child enrolled after the parent read", func(t *testing.T) {
+		t.Parallel()
+		ctx := t.Context()
+		h, parent, notifier := newAlwaysOnWakeHarness(t)
+		existing := createAlwaysOnWakeChild(t, h, parent.ID)
+		parents := make(childWakeRecoveryParents)
+		if enrollment, err := h.manager.recoveryChildWake(
+			ctx,
+			existing.Info(),
+			parents,
+		); err != nil ||
+			!enrollment.eligible {
+			t.Fatalf("read existing enrollment = %t, %v", enrollment.eligible, err)
+		}
+		child := createAlwaysOnWakeChild(t, h, parent.ID)
+		notifier.err = ErrSpawnWakeRetryable
+		stream, err := h.manager.Prompt(ctx, child.ID, "complete the new assignment")
+		if err != nil {
+			t.Fatal(err)
+		}
+		collectEvents(t, stream)
+		notifier.mu.Lock()
+		notifier.err = nil
+		notifier.mu.Unlock()
+		h.manager.retryChildSettleWakeBatch(ctx, parents)
+		h.manager.retryChildSettleWakes(ctx)
+		if _, wakes := notifier.calls(); len(wakes) != 2 || wakes[1].ChildSessionID != child.ID ||
+			wakes[1].WakeEventID != wakes[0].WakeEventID {
+			t.Fatalf("wakes = %+v, want one retry of the new child's wake", wakes)
 		}
 	})
 }

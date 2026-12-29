@@ -62,6 +62,9 @@ func (m *Manager) recoveryChildWake(
 	if !found {
 		parent = m.readChildWakeRecoveryParent(ctx, id)
 		parents[id] = parent
+		if parent.err != nil {
+			m.logger.WarnContext(ctx, "Cannot read parent wake records", "parent_session_id", id, "error", parent.err)
+		}
 	}
 	_, enrolled := parent.registrations[childWatchEventID(info.ID)]
 	return childWakeEnrollment{
@@ -92,12 +95,25 @@ func (m *Manager) retryChildSettleWakeBatch(ctx context.Context, parents childWa
 		case err != nil:
 			m.logger.WarnContext(ctx, "Cannot read child for wake retry", "session_id", id, "error", err)
 		default:
-			enrollment, err := m.recoveryChildWake(ctx, info, parents)
-			m.dispatchPendingChildWake(ctx, info, "", enrollment, err)
+			m.retryChildWakeFromBatch(ctx, info, parents)
 		}
 		return true
 	})
 	return count
+}
+
+func (m *Manager) retryChildWakeFromBatch(ctx context.Context, info *Info, parents childWakeRecoveryParents) {
+	enrollment, err := m.recoveryChildWake(ctx, info, parents)
+	if err != nil {
+		return
+	}
+	if !enrollment.eligible {
+		// A child can enroll and settle while the batch holds an earlier parent snapshot.
+		// Check current enrollment before deleting a pending wake.
+		m.retryChildSettleWake(ctx, info)
+		return
+	}
+	m.dispatchPendingChildWake(ctx, info, "", enrollment, nil)
 }
 
 func (m *Manager) retryChildSettleWake(ctx context.Context, info *Info) {
@@ -146,9 +162,6 @@ func (m *Manager) recoverChildSettleWakes(ctx context.Context, infos []*Info) ch
 		enrollment, err := m.recoveryChildWake(ctx, info, parents)
 		if err != nil || enrollment.eligible {
 			m.childWakePending.Store(info.ID, struct{}{})
-		}
-		if err != nil {
-			m.logger.WarnContext(ctx, "session: recover child wake", "session_id", info.ID, "error", err)
 		}
 	}
 	m.logRestartPhase(ctx, "recoverChildSettleWakes", started, count)
