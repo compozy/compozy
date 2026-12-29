@@ -2561,3 +2561,51 @@ func TestInstanceDispositionRetention(t *testing.T) {
 		}
 	})
 }
+
+func TestAutonomyHistoryRetention(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	db, owner := catalogMainFixture(t)
+	now := time.Date(2026, 12, 29, 12, 0, 0, 0, time.UTC)
+	old := now.AddDate(0, 0, -91)
+	threshold := now.AddDate(0, 0, -30)
+	exec := func(stmt string, args ...any) {
+		t.Helper()
+		if _, err := db.DB().ExecContext(ctx, stmt, args...); err != nil {
+			t.Fatal(err)
+		}
+	}
+	exec(`INSERT INTO agent_follow_ups(id,instance_id,origin,kind,owner,title,state,closed_at)
+ VALUES ('old',?1,'manual','commitment','agent','old','done',?2),
+ ('current',?1,'manual','commitment','agent','current','dismissed',?3),
+ ('open',?1,'manual','commitment','agent','open','open',NULL)`, owner.ID, old.UnixMilli(), now.AddDate(0, 0, -90).UnixMilli())
+	exec(`INSERT INTO agent_proposal_outcomes(report_id,proposal_index,instance_id,kind,outcome,at)
+ VALUES ('old',0,?1,'work','seen',?2),('current',0,?1,'work','seen',?3)`, owner.ID, old.UnixMicro(), threshold.UnixMicro())
+	exec(`INSERT INTO turn_checks(origin_session_id,request_id,state,checked_turn_id,updated_at,published_at)
+ VALUES (?1,'published','done','t',?2,?2),(?1,'unpublished','done','t',?2,0),
+ (?1,'superseded','superseded','t',?2,0),(?1,'due','due','t',?2,0),(?1,'current','done','t',?3,?3)`,
+		owner.MainSessionID, old.UnixMilli(), threshold.UnixMilli())
+	for _, state := range []string{"confirmed", "failed", "prepared", "sent", "uncertain", "resolved"} {
+		exec(`INSERT INTO external_operations(id,session_id,instance_id,tool_id,effect_digest,request_key,state,created_at)
+ VALUES (?1,?2,?3,'send',?1,?1,?1,?4)`, state, owner.MainSessionID, owner.ID, old.UnixMicro())
+	}
+	exec(`UPDATE external_operations SET receipt_json='{"resolution":{"wake_state":"queued"}}' WHERE id='resolved'`)
+	exec(`INSERT INTO agent_extraction_turns(instance_id,extractor,session_id,turn_id,turn_at,profile_id,origin,agent_name,state)
+ VALUES (?1,'memory',?2,'turn',?3,?4,'local','coder','complete'),(?1,'follow_up',?2,'turn',?3,?4,'local','coder','failed')`,
+		owner.ID, owner.MainSessionID, old.UnixMilli(), owner.ProfileID)
+	if _, err := db.InstanceReports().SweepTerminalReports(ctx, now, 0, 10); err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct{ query, want string }{
+		{`SELECT group_concat(id) FROM (SELECT id FROM agent_follow_ups ORDER BY id)`, "current,open"},
+		{`SELECT report_id FROM agent_proposal_outcomes ORDER BY at LIMIT 1`, "current"},
+		{`SELECT group_concat(request_id) FROM (SELECT request_id FROM turn_checks ORDER BY request_id)`, "current,due,unpublished"},
+		{`SELECT group_concat(id) FROM (SELECT id FROM external_operations ORDER BY id)`, "prepared,resolved,sent,uncertain"},
+		{`SELECT group_concat(extractor) FROM (SELECT extractor FROM agent_extraction_turns ORDER BY extractor)`, "follow_up,memory"},
+	} {
+		var got string
+		if err := db.DB().QueryRowContext(ctx, tc.query).Scan(&got); err != nil || got != tc.want {
+			t.Errorf("%s = %q want %q err=%v", tc.query, got, tc.want, err)
+		}
+	}
+}

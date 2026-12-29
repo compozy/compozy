@@ -69,7 +69,7 @@ WHERE effect_digest=sqlc.arg(effect_digest) AND state='prepared';
 UPDATE external_operations SET state='uncertain', finished_at=? WHERE state='sent' RETURNING *;
 
 -- name: PruneExternalOperations :exec
-DELETE FROM external_operations WHERE created_at < ? AND state NOT IN ('uncertain','sent')
+DELETE FROM external_operations WHERE created_at < ? AND state IN ('confirmed','failed','resolved')
  AND COALESCE(json_extract(receipt_json,'$.resolution.wake_state'),'none') NOT IN ('due','queued');
 
 -- name: ConfirmRetriedApproval :exec

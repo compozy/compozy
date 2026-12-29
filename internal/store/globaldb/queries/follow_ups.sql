@@ -37,3 +37,6 @@ GROUP BY f.state;
 
 -- name: ExpireFollowUps :exec
 DELETE FROM agent_follow_ups WHERE instance_id=? AND closed_at IS NOT NULL AND closed_at < ? AND state IN ('dismissed','done');
+
+-- name: SweepClosedFollowUps :exec
+DELETE FROM agent_follow_ups WHERE closed_at < ? AND state IN ('dismissed','done');

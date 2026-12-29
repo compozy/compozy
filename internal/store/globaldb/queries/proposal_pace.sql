@@ -20,3 +20,6 @@ held_until=excluded.held_until,released_at=excluded.released_at,updated_at=exclu
 
 -- name: PruneProposalOutcomes :exec
 DELETE FROM agent_proposal_outcomes WHERE instance_id=? AND at<?;
+
+-- name: SweepProposalOutcomes :exec
+DELETE FROM agent_proposal_outcomes WHERE at<?;

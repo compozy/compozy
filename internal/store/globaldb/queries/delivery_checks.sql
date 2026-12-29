@@ -45,4 +45,5 @@ UPDATE automation_runs SET metadata_json=json_set(metadata_json,'$.delivery_stat
 WHERE queue_session_id=sqlc.arg(session_id) AND queue_message_id=sqlc.arg(message_id);
 
 -- name: ExpireDeliveryChecks :exec
-DELETE FROM turn_checks WHERE updated_at<? AND state NOT IN ('due','queued','checking');
+DELETE FROM turn_checks WHERE updated_at<? AND state NOT IN ('due','queued','checking')
+ AND (published_at>0 OR state='superseded');
