@@ -8836,6 +8836,8 @@ describe("SessionThread composer running semantics", () => {
 
       const editable = await startPageTurn(turn);
       await setComposerText(trigger);
+      // The send left no editor selection, and the `@` trigger reads the caret.
+      await placeComposerCursor(trigger.length);
       expect(await screen.findByTestId(menuTestId)).toBeInTheDocument();
 
       await pressEscape(editable);
