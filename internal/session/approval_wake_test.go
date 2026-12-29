@@ -324,22 +324,27 @@ func TestApprovalWakeChildRouting(t *testing.T) {
 			child := createSession(t, h)
 			registerManagerInputQueueSession(t, db, h, child)
 			t.Cleanup(func() { reportSessionStop(t, h, child.ID) })
-			if _, err := db.DB().ExecContext(ctx, `UPDATE sessions SET root_session_id=?,parent_session_id=? WHERE id=?`,
-				main.ID, main.ID, child.ID); err != nil {
+			if _, err := db.DB().
+				ExecContext(ctx, `UPDATE sessions SET root_session_id=?,parent_session_id=? WHERE id=?`,
+					main.ID, main.ID, child.ID); err != nil {
 				t.Fatal(err)
 			}
-			if _, err := db.DB().ExecContext(ctx, `UPDATE tool_approval_pending SET session_id=?,origin='provider_request',
+			if _, err := db.DB().
+				ExecContext(ctx, `UPDATE tool_approval_pending SET session_id=?,origin='provider_request',
  target_kind='provider_action',tool_id=NULL,execution_status=NULL,executed_at=NULL,result_json=NULL,
  approval_status=?, resolved_at=CASE WHEN ?='pending' THEN NULL ELSE 2 END,
  wake_state=CASE WHEN ?='pending' THEN 'none' ELSE 'due' END,
  grant_state=CASE WHEN ?='approved' THEN 'waiting' ELSE NULL END WHERE approval_id='apr_wake'`,
-				child.ID, decision, decision, decision, decision); err != nil {
+					child.ID, decision, decision, decision, decision); err != nil {
 				t.Fatal(err)
 			}
 			stop := func(reason string) {
 				t.Helper()
-				if err := db.UpdateSessionState(ctx, store.SessionStateUpdate{ID: child.ID, State: "stopped", StopReasonSet: true,
-					StopReason: &reason}); err != nil {
+				if err := db.UpdateSessionState(
+					ctx,
+					store.SessionStateUpdate{ID: child.ID, State: "stopped", StopReasonSet: true,
+						StopReason: &reason},
+				); err != nil {
 					t.Fatal(err)
 				}
 			}
@@ -356,7 +361,8 @@ func TestApprovalWakeChildRouting(t *testing.T) {
 			if decision == "pending" {
 				want = "canceled"
 			}
-			if err != nil || w.Target != main.ID || w.Decision != want || decision == "approved" && w.Grant != "expired" {
+			if err != nil || w.Target != main.ID || w.Decision != want ||
+				decision == "approved" && w.Grant != "expired" {
 				t.Fatalf("wake=%+v err=%v", w, err)
 			}
 			recoverWakeFixture(t, h)

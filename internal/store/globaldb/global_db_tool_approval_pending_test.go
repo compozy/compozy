@@ -400,7 +400,12 @@ func TestGlobalDBHeldApprovals(t *testing.T) {
 			}
 			claimed, err := db.GetApproval(ctx, "apr_claimed")
 			if err != nil || claimed.ExecutionStatus != toolspkg.ApprovalUncertain || dispatcher.calls.Load() != 0 {
-				t.Fatalf("before providers are ready: claimed=%+v calls=%d err=%v", claimed, dispatcher.calls.Load(), err)
+				t.Fatalf(
+					"before providers are ready: claimed=%+v calls=%d err=%v",
+					claimed,
+					dispatcher.calls.Load(),
+					err,
+				)
 			}
 			start()
 			start()

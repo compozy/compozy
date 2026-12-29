@@ -227,7 +227,11 @@ func TestProviderHoldIntegration(t *testing.T) {
 			var payload struct {
 				Reason string `json:"reason"`
 			}
-			if err := json.Unmarshal(stored.Target.Payload, &payload); err != nil || payload.Reason != "approval_required" {
+			if err := json.Unmarshal(
+				stored.Target.Payload,
+				&payload,
+			); err != nil ||
+				payload.Reason != "approval_required" {
 				t.Fatalf("held reason=%q err=%v", payload.Reason, err)
 			}
 			var decision, tool, approval string

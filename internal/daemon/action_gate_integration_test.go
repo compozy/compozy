@@ -415,8 +415,14 @@ func TestDelegatedActionGate(t *testing.T) {
 		}
 		action := boundAction{sessionID: child.ID, facts: actiongate.Facts{
 			Level: config.PermissionModeAuto, Origin: actiongate.OriginProviderRequest,
-		}, call: actiongate.Call{Kind: "execute", Tool: "acp__execute",
-			Input: []byte(`{"command":"git","args":["push","origin","task"]}`), TaskBranch: "task", DefaultBranch: "main",
+		}, call: actiongate.Call{
+			Kind: "execute",
+			Tool: "acp__execute",
+			Input: []byte(
+				`{"command":"git","args":["push","origin","task"]}`,
+			),
+			TaskBranch:    "task",
+			DefaultBranch: "main",
 		}}
 		result, err := gate.decide(t.Context(), action)
 		if err != nil || result.record.Reason != "always_ask" || result.record.Verdict != "ask" ||
@@ -464,7 +470,16 @@ func TestProviderActionIdentity(t *testing.T) {
 				},
 				record: func(_ context.Context, d agentinstance.ActionDecision) error { recorded = d; return nil },
 			}
-			result, err := gate.provider(t.Context(), acp.ProviderAction{SessionID: "agent", Level: config.PermissionModeAuto, Kind: tc.kind, ToolName: tc.tool, Input: []byte(tc.input)})
+			result, err := gate.provider(
+				t.Context(),
+				acp.ProviderAction{
+					SessionID: "agent",
+					Level:     config.PermissionModeAuto,
+					Kind:      tc.kind,
+					ToolName:  tc.tool,
+					Input:     []byte(tc.input),
+				},
+			)
 			if err != nil || tc.subject != "" && (recorded.Subject != tc.subject || recorded.ToolID != tc.subject) {
 				t.Fatalf("record=%+v err=%v", recorded, err)
 			}

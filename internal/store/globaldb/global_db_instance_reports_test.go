@@ -2631,13 +2631,24 @@ func TestAutonomyHistoryRetention(t *testing.T) {
  (?1,'superseded','superseded','t',?2,0),(?1,'due','due','t',?2,0),(?1,'current','done','t',?3,?3)`,
 		owner.MainSessionID, old.UnixMilli(), threshold.UnixMilli())
 	for _, state := range []string{"confirmed", "failed", "prepared", "sent", "uncertain", "resolved"} {
-		exec(`INSERT INTO external_operations(id,session_id,instance_id,tool_id,effect_digest,request_key,state,created_at)
- VALUES (?1,?2,?3,'send',?1,?1,?1,?4)`, state, owner.MainSessionID, owner.ID, old.UnixMicro())
+		exec(
+			`INSERT INTO external_operations(id,session_id,instance_id,tool_id,effect_digest,request_key,state,created_at)
+ VALUES (?1,?2,?3,'send',?1,?1,?1,?4)`,
+			state,
+			owner.MainSessionID,
+			owner.ID,
+			old.UnixMicro(),
+		)
 	}
 	exec(`UPDATE external_operations SET receipt_json='{"resolution":{"wake_state":"queued"}}' WHERE id='resolved'`)
-	exec(`INSERT INTO agent_extraction_turns(instance_id,extractor,session_id,turn_id,turn_at,profile_id,origin,agent_name,state)
+	exec(
+		`INSERT INTO agent_extraction_turns(instance_id,extractor,session_id,turn_id,turn_at,profile_id,origin,agent_name,state)
  VALUES (?1,'memory',?2,'turn',?3,?4,'local','coder','complete'),(?1,'follow_up',?2,'turn',?3,?4,'local','coder','failed')`,
-		owner.ID, owner.MainSessionID, old.UnixMilli(), owner.ProfileID)
+		owner.ID,
+		owner.MainSessionID,
+		old.UnixMilli(),
+		owner.ProfileID,
+	)
 	if _, err := db.InstanceReports().SweepTerminalReports(ctx, now, 0, 10); err != nil {
 		t.Fatal(err)
 	}

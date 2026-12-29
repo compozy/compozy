@@ -1588,7 +1588,14 @@ func TestProviderActionGate(t *testing.T) {
 				Kind:     acpsdk.PatchSet(acpsdk.ToolKindExecute),
 				RawInput: acpsdk.PatchSet(mustSDKJSON(t, map[string]string{key: t.TempDir()})),
 			}}
-			if _, err := proc.providerAction(t.Context(), req, "turn", decisionPending, permissionSourcePolicy); err != nil || !denied {
+			if _, err := proc.providerAction(
+				t.Context(),
+				req,
+				"turn",
+				decisionPending,
+				permissionSourcePolicy,
+			); err != nil ||
+				!denied {
 				t.Fatalf("key=%s denied=%v err=%v", key, denied, err)
 			}
 		}

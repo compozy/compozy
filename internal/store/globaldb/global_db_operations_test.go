@@ -247,7 +247,11 @@ func TestMobileUncertainOperations(t *testing.T) {
 	if err := repo.Resolve(ctx, orphan, proof); err != nil {
 		t.Fatal(err)
 	}
-	if op, err := repo.Get(ctx, orphan); err != nil || op.State != operations.Resolved || op.Resolution == nil || op.Resolution.Sent {
+	if op, err := repo.Get(
+		ctx,
+		orphan,
+	); err != nil || op.State != operations.Resolved || op.Resolution == nil ||
+		op.Resolution.Sent {
 		t.Fatalf("orphan resolution=%+v err=%v", op, err)
 	}
 	// The effect is available again after the person confirms it was not sent.
@@ -262,7 +266,8 @@ func TestMobileUncertainOperations(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := db.DB().ExecContext(ctx, "UPDATE external_operations SET approval_id=?,effect_digest='missing' WHERE id=?", approval.ApprovalID, retry); err != nil {
+	if _, err := db.DB().
+		ExecContext(ctx, "UPDATE external_operations SET approval_id=?,effect_digest='missing' WHERE id=?", approval.ApprovalID, retry); err != nil {
 		t.Fatal(err)
 	}
 	if err := repo.Resolve(ctx, retry, proof); !errors.Is(err, operations.ErrNotUncertain) {
