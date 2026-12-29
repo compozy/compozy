@@ -125,6 +125,9 @@ func (s *HostedService) abandonBind(bindID string, peer PeerInfo) {
 		return
 	}
 	launch.expiresAt = s.now().UTC().Add(s.bindNonceTTL)
+	// The running build keeps its original timeout. Its replacement can confirm
+	// the completed projection throughout the renewed admission window.
+	active.initialDeadline = launch.expiresAt
 	launch.readiness.notify(nil)
 }
 

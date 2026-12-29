@@ -136,13 +136,16 @@ func (s *HostedService) reapProxiesLocked(launch *hostedLaunchRecord) []string {
 	return released
 }
 
-func (launch *hostedLaunchRecord) stopWatch() {
+func (s *HostedService) stopWatchLocked(launch *hostedLaunchRecord) {
 	if launch.cancelLoss != nil {
 		launch.cancelLoss()
 		launch.cancelLoss = nil
 	}
 	if launch.watch != nil {
-		launch.watch.Stop()
+		// A stopped timer never enters its callback to release the wait group.
+		if launch.watch.Stop() {
+			s.watchCallbacks.Done()
+		}
 		launch.watch = nil
 	}
 }
@@ -150,11 +153,12 @@ func (launch *hostedLaunchRecord) stopWatch() {
 // StopHostedWatches prevents delayed transcript writes after manager shutdown.
 func (s *HostedService) StopHostedWatches() {
 	s.mu.Lock()
-	defer s.mu.Unlock()
 	s.watchesStopped = true
 	for _, launch := range s.launches {
-		launch.stopWatch()
+		s.stopWatchLocked(launch)
 	}
+	s.mu.Unlock()
+	s.watchCallbacks.Wait()
 }
 
 // TrackProxyStream registers an authenticated stream and returns its close handler.
@@ -169,7 +173,7 @@ func (s *HostedService) TrackProxyStream(id string, peer PeerInfo) func() {
 	record.openStreams++
 	launch := s.launches[record.sessionID]
 	if !s.hasDisconnectedProxyLocked(launch) {
-		launch.stopWatch()
+		s.stopWatchLocked(launch)
 	}
 	return func() {
 		s.mu.Lock()
@@ -195,9 +199,11 @@ func (s *HostedService) watchHostedProxyLocked(launch *hostedLaunchRecord) {
 	if !launch.codex || !launch.everReady || s.projectionFailed == nil || s.watchesStopped {
 		return
 	}
-	launch.stopWatch()
+	s.stopWatchLocked(launch)
 	var timer *time.Timer
+	s.watchCallbacks.Add(1)
 	timer = time.AfterFunc(s.bindNonceTTL, func() {
+		defer s.watchCallbacks.Done()
 		s.mu.Lock()
 		if s.launches[launch.sessionID] != launch || launch.watch != timer {
 			s.mu.Unlock()
@@ -208,7 +214,7 @@ func (s *HostedService) watchHostedProxyLocked(launch *hostedLaunchRecord) {
 		var loss context.Context
 		if !launch.established && !launch.projectionFailed {
 			// Reconnection, launch replacement and shutdown cancel this exact loss report.
-			loss, launch.cancelLoss = context.WithCancel(context.Background())
+			loss, launch.cancelLoss = context.WithCancel(launch.lossBase)
 			launch.projectionFailed = true
 			launch.readiness.notify(nil)
 		} else if s.hasDisconnectedProxyLocked(launch) {

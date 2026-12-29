@@ -84,3 +84,9 @@ Call `ext__open_design__lint_artifact` from the resumed session. Verify that the
 
 Check the daemon log for `launch_missing`, `nonce_mismatch`, `launch_unarmed` and `takeover_refused` in the corresponding negative cases.
 The UDS response must keep the generic `hosted_mcp_nonce_invalid` error.
+
+### Projection failure before activation
+
+1. Use an ACP fixture that starts without waiting for hosted tools.
+2. Fail the first hosted projection before the fixture returns its session ID.
+3. Let startup finish. Verify that the session is active and its transcript contains one tools-unavailable marker.

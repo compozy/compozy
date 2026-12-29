@@ -60,11 +60,13 @@ type HostedResumeWaiter func(
 
 // HostedConfig configures hosted MCP launch and bind validation.
 type HostedConfig struct {
-	ComponentRenderer    ComponentRenderer
-	ActiveTurnID         func(context.Context, string, string, int64) string
-	AwaitResume          HostedResumeWaiter
-	Enabled              bool
-	BindNonceTTL         time.Duration
+	ComponentRenderer ComponentRenderer
+	ActiveTurnID      func(context.Context, string, string, int64) string
+	AwaitResume       HostedResumeWaiter
+	Enabled           bool
+	BindNonceTTL      time.Duration
+	// MaxCodexProxies limits concurrent projections per launch. Zero selects the maximum of 16.
+	MaxCodexProxies      int
 	ExpectedBinary       string
 	HomePaths            compozyconfig.HomePaths
 	Registry             HostedRegistry
@@ -93,6 +95,7 @@ type HostedService struct {
 
 	enabled              bool
 	bindNonceTTL         time.Duration
+	maxCodexProxies      int
 	expectedBinary       string
 	homePaths            compozyconfig.HomePaths
 	registry             HostedRegistry
@@ -107,6 +110,7 @@ type HostedService struct {
 	peerAlive            func(pid int) bool
 	proxyParent          func(int) (hostedParent, time.Time)
 	watchesStopped       bool
+	watchCallbacks       sync.WaitGroup
 
 	launches           map[string]*hostedLaunchRecord
 	binds              map[string]*hostedBindRecord
@@ -188,6 +192,7 @@ type hostedLaunchRecord struct {
 	everReady        bool
 	retired          map[int]time.Time
 	watch            *time.Timer
+	lossBase         context.Context
 	cancelLoss       context.CancelFunc
 	eagerTools       bool
 	projectionFailed bool
@@ -269,6 +274,13 @@ func NewHostedService(cfg *HostedConfig) (*HostedService, error) {
 	if ttl <= 0 {
 		ttl = compozyconfig.DefaultHostedMCPBindNonceTTLSeconds * time.Second
 	}
+	limit := cfg.MaxCodexProxies
+	if limit < 0 || limit > maxHostedCodexProxies {
+		return nil, fmt.Errorf("mcp: MaxCodexProxies must be between 0 and %d", maxHostedCodexProxies)
+	}
+	if limit == 0 {
+		limit = maxHostedCodexProxies
+	}
 	expected, err := normalizeExecutablePath(cfg.ExpectedBinary)
 	if err != nil {
 		return nil, fmt.Errorf("mcp: normalize hosted MCP binary: %w", err)
@@ -279,6 +291,7 @@ func NewHostedService(cfg *HostedConfig) (*HostedService, error) {
 		awaitResume:          cfg.AwaitResume,
 		enabled:              cfg.Enabled,
 		bindNonceTTL:         ttl,
+		maxCodexProxies:      limit,
 		expectedBinary:       expected,
 		homePaths:            cfg.HomePaths,
 		registry:             cfg.Registry,
@@ -334,6 +347,9 @@ func (s *HostedService) Launch(ctx context.Context, req HostedLaunchRequest) (co
 		createdAt:     now,
 		correlationID: correlation,
 	}
+	if req.Codex {
+		record.lossBase = context.WithoutCancel(ctx)
+	}
 	s.mu.Lock()
 	releasedBindIDs := make([]string, 0)
 	for bindID, bind := range s.binds {
@@ -343,7 +359,7 @@ func (s *HostedService) Launch(ctx context.Context, req HostedLaunchRequest) (co
 		}
 	}
 	if previous := s.launches[sessionID]; previous != nil {
-		previous.stopWatch()
+		s.stopWatchLocked(previous)
 		previous.readiness.notify(nil)
 	}
 	s.launches[sessionID] = record
@@ -435,7 +451,7 @@ func (s *HostedService) ReleaseSession(sessionID string) {
 	}
 	s.mu.Lock()
 	if record := s.launches[sessionID]; record != nil {
-		record.stopWatch()
+		s.stopWatchLocked(record)
 		record.readiness.notify(nil)
 	}
 	delete(s.launches, sessionID)

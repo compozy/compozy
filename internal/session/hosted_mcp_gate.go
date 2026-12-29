@@ -113,5 +113,7 @@ func (s *Session) setHostedToolsReported(reported bool) {
 func (s *Session) canReportHostedLoss() bool {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
-	return !s.startReportsHostedTools && s.State == StateActive && s.RuntimeStatus != RuntimeStatusUnbound
+	// An ungated provider can fail its first projection before the driver returns.
+	return !s.startReportsHostedTools && (s.State == StateStarting || s.State == StateActive) &&
+		s.RuntimeStatus != RuntimeStatusUnbound
 }

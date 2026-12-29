@@ -60,7 +60,7 @@ func (s *HostedService) bindLaunch(
 	}
 	if launch.codex && launch.everReady {
 		released = s.reapProxiesLocked(launch)
-		if len(launch.bindIDs) >= maxHostedCodexProxies {
+		if len(launch.bindIDs) >= s.maxCodexProxies {
 			return nil, takeoverRefused
 		}
 	} else {

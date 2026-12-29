@@ -1457,6 +1457,13 @@ func TestSupervisionReleasesIdleRuntime(t *testing.T) {
 		t.Parallel()
 		hosted := newRecordingReplayLauncher()
 		h, target, clock, advance := idleReleaseHarness(t, nil, WithHostedMCPLauncher(hosted))
+		setStopHook(h, func(proc *fakeProcess) error {
+			if got := hosted.releaseSessionIDs(); !slices.Equal(got, []string{target.ID}) {
+				t.Errorf("released launches before process exit = %v, want only %q", got, target.ID)
+			}
+			proc.exit()
+			return nil
+		})
 		superviseFor(t, h, clock, advance, 3)
 		if got := hosted.releaseSessionIDs(); !slices.Equal(got, []string{target.ID}) {
 			t.Fatalf("released launches = %v, want only %q", got, target.ID)

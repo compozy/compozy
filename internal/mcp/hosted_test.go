@@ -430,6 +430,52 @@ func TestHostedServiceBindNonceLifecycle(t *testing.T) {
 		})
 	})
 
+	// A canceled bootstrap renews admission and confirmation together. The build
+	// finishes inside its original two seconds in both cases.
+	for _, admission := range []time.Duration{1750 * time.Millisecond, 2500 * time.Millisecond} {
+		t.Run("Should confirm a Codex replacement admitted at "+admission.String(), func(t *testing.T) {
+			t.Parallel()
+			synctest.Test(t, func(t *testing.T) {
+				service, req, first, replacement := hostedCodexLaunch(t)
+				release := make(chan struct{})
+				registry := service.currentRegistry().(*hostedRegistryStub)
+				registry.releaseList = release
+				ctx, cancel := context.WithCancel(t.Context())
+				defer cancel()
+				done := make(chan error, 1)
+				go func() { _, err := service.Bind(ctx, req, first); done <- err }()
+				synctest.Wait()
+				<-time.After(time.Second)
+				cancel()
+				if err := <-done; !errors.Is(err, context.Canceled) {
+					t.Fatalf("original bind = %v, want canceled", err)
+				}
+				close(release)
+				synctest.Wait()
+				<-time.After(admission - time.Second)
+				bound, err := service.Bind(t.Context(), req, replacement)
+				if err != nil {
+					t.Fatal(err)
+				}
+				<-time.After(2750*time.Millisecond - admission)
+				if _, err := service.StreamProjection(
+					t.Context(),
+					bound.BindID,
+					replacement,
+					bound.Digest,
+				); err != nil {
+					t.Fatal(err)
+				}
+				if err := service.WaitForBind(t.Context(), req.SessionID); err != nil {
+					t.Fatal(err)
+				}
+				if got := registry.listCallCount(); got != 1 {
+					t.Fatalf("projection builds = %d, want one shared build", got)
+				}
+			})
+		})
+	}
+
 	// Invariant: a proxy that replaces a lost one gets the bind and its projection, and no proxy takes a live bind.
 	// Owner: hosted service bind lifecycle; canonical suite: TestHostedServiceBindNonceLifecycle.
 	t.Run("Should give the running build of a lost proxy to its replacement", func(t *testing.T) {
@@ -942,6 +988,62 @@ func TestHostedServiceBindNonceLifecycle(t *testing.T) {
 			if !errors.Is(notice.Err(), context.Canceled) {
 				t.Fatal("delayed loss callback still owns a healthy launch")
 			}
+		})
+	})
+
+	t.Run("Should join a running Codex loss report at shutdown", func(t *testing.T) {
+		t.Parallel()
+		synctest.Test(t, func(t *testing.T) {
+			service, req, peer, _ := hostedCodexLaunch(t)
+			type launchKey struct{}
+			ctx, cancel := context.WithCancel(context.WithValue(t.Context(), launchKey{}, req.SessionID))
+			defer cancel()
+			server, err := service.Launch(
+				ctx,
+				HostedLaunchRequest{SessionID: req.SessionID, Codex: true, EagerTools: true},
+			)
+			if err != nil {
+				t.Fatal(err)
+			}
+			cancel()
+			req.Nonce = hostedLaunchNonce(t, server.Args)
+			if err := service.ArmLaunch(t.Context(), req.SessionID); err != nil {
+				t.Fatal(err)
+			}
+			started := make(chan context.Context, 1)
+			finish := make(chan struct{})
+			service.projectionFailed = func(ctx context.Context, _ string) {
+				started <- ctx
+				<-finish
+			}
+			bound, err := service.Bind(t.Context(), req, peer)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if _, err := service.StreamProjection(t.Context(), bound.BindID, peer, bound.Digest); err != nil {
+				t.Fatal(err)
+			}
+			service.ReleaseBind(bound.BindID)
+			report := <-started
+			if report.Value(launchKey{}) != req.SessionID || report.Err() != nil {
+				t.Error("loss report did not retain the detached launch context")
+			}
+			stopped := make(chan struct{})
+			go func() {
+				service.StopHostedWatches()
+				close(stopped)
+			}()
+			synctest.Wait()
+			if !errors.Is(report.Err(), context.Canceled) {
+				t.Error("shutdown did not cancel the report")
+			}
+			select {
+			case <-stopped:
+				t.Error("shutdown returned before the report finished")
+			default:
+			}
+			close(finish)
+			<-stopped
 		})
 	})
 
@@ -4254,6 +4356,17 @@ func TestHostedServiceReleaseAndFailureBranches(t *testing.T) {
 			ErrHostedDisabled,
 		) {
 			t.Fatalf("Launch(disabled) error = %v, want ErrHostedDisabled", err)
+		}
+		for _, limit := range []int{-1, maxHostedCodexProxies + 1} {
+			if _, err := NewHostedService(
+				&HostedConfig{ExpectedBinary: executable, MaxCodexProxies: limit},
+			); err == nil {
+				t.Fatalf("accepted invalid proxy limit %d", limit)
+			}
+		}
+		limited, err := NewHostedService(&HostedConfig{ExpectedBinary: executable, MaxCodexProxies: 2})
+		if err != nil || limited.maxCodexProxies != 2 {
+			t.Fatalf("expected a limit of two proxies, got error %v", err)
 		}
 		if _, err := NewHostedService(&HostedConfig{Enabled: true}); err == nil {
 			t.Fatal("NewHostedService(blank expected binary) error = nil, want error")
