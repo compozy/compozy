@@ -22,7 +22,6 @@ const (
 type promptPumpLoopState struct {
 	source              <-chan acp.AgentEvent
 	runtime             <-chan acp.AgentEvent
-	shutdown            <-chan struct{}
 	activity            *promptActivitySupervisor
 	turnEnded           bool
 	sourceProbeRequired bool
@@ -32,19 +31,6 @@ type promptPumpLoopState struct {
 
 func (s *promptPumpLoopState) active() bool {
 	return s != nil && (s.source != nil || s.runtime != nil)
-}
-
-// Read buffered output before treating a verified provider exit as the end of the stream.
-func (s *promptPumpLoopState) readStoppedSource() (acp.AgentEvent, bool) {
-	select {
-	case event, ok := <-s.source:
-		if ok {
-			return event, true
-		}
-	default:
-	}
-	s.source, s.runtime = nil, nil
-	return acp.AgentEvent{}, false
 }
 
 func (s *promptPumpLoopState) sourceClosedShouldReturn() bool {

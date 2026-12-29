@@ -172,9 +172,6 @@ func nextPromptPumpEvent(
 			}
 		}
 		select {
-		case <-loop.shutdown:
-			event, ok := loop.readStoppedSource()
-			return event, false, ok
 		case <-ctx.Done():
 			return acp.AgentEvent{}, false, false
 		case event, ok := <-loop.source:

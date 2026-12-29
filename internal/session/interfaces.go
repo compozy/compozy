@@ -406,6 +406,7 @@ func wrapACPProcess(proc *acp.AgentProcess) *AgentProcess {
 // AgentDriver defines the ACP functionality consumed by the session manager.
 type AgentDriver interface {
 	Start(ctx context.Context, opts acp.StartOpts) (*AgentProcess, error)
+	// On process exit, Prompt delivers accepted events before it closes the stream.
 	Prompt(ctx context.Context, proc *AgentProcess, req acp.PromptRequest) (<-chan acp.AgentEvent, error)
 	Cancel(ctx context.Context, proc *AgentProcess) error
 	Stop(ctx context.Context, proc *AgentProcess) error

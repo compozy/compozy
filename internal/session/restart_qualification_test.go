@@ -3,6 +3,7 @@ package session
 import (
 	"errors"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -188,6 +189,7 @@ func TestRestartContinuationBoundaryDelivery(t *testing.T) {
 			h := newHarness(
 				t,
 				WithSessionStopConfig(compozyconfig.SessionStopConfig{CooperativeGrace: time.Millisecond}),
+				WithDaemonShutdownTurnGrace(daemonShutdownTurnTerminalGrace),
 				WithSessionPromptAdmissionStore(admissions),
 				WithSessionCatalog(admissions),
 				WithSessionInputQueueStore(admissions),
@@ -201,7 +203,10 @@ func TestRestartContinuationBoundaryDelivery(t *testing.T) {
 			}
 			t.Cleanup(func() { reportSessionStop(t, h, target.ID) })
 			source := make(chan acp.AgentEvent)
-			h.driver.promptHook = func(_ *fakeProcess, _ acp.PromptRequest) (<-chan acp.AgentEvent, error) {
+			closeSource := sync.OnceFunc(func() { close(source) })
+			t.Cleanup(closeSource)
+			h.driver.promptHook = func(proc *fakeProcess, _ acp.PromptRequest) (<-chan acp.AgentEvent, error) {
+				closeRestartPromptWhenProcessExits(t, proc, closeSource)
 				// The boundary is recorded before the provider prompt; stamp the delivery a
 				// persisted checkpoint from an earlier dispatch may carry.
 				target.mu.Lock()
@@ -236,7 +241,7 @@ func TestRestartContinuationBoundaryDelivery(t *testing.T) {
 			if err := h.manager.StopWithCause(t.Context(), target.ID, CauseShutdown, "daemon restart"); err != nil {
 				t.Fatal(err)
 			}
-			close(source)
+			closeSource()
 			collectEvents(t, stream)
 			h.driver.mu.Lock()
 			h.driver.promptHook = nil

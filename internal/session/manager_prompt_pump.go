@@ -47,9 +47,7 @@ type promptPumpRun struct {
 
 // runPromptPumpLoop tracks tool ingress before coalescing and flushes boundaries with pending steering.
 func (m *Manager) runPromptPumpLoop(run *promptPumpRun) {
-	loop := promptPumpLoopState{
-		source: run.source, runtime: run.runtime, activity: run.activity, shutdown: run.session.promptShutdownSignal(),
-	}
+	loop := promptPumpLoopState{source: run.source, runtime: run.runtime, activity: run.activity}
 	coalescer := &promptChunkCoalescer{}
 	for {
 		for loop.active() {
@@ -112,9 +110,6 @@ func promptStreamFailureWithoutTerminal(
 ) (acp.AgentEvent, bool) {
 	if run == nil || loop == nil || run.lifecycleCtx.Err() != nil || loop.turnEnded {
 		return acp.AgentEvent{}, false
-	}
-	if signalClosed(loop.shutdown) {
-		return acp.PromptStreamIncompleteEvent(), true
 	}
 	if run.session == nil {
 		return acp.PromptStreamIncompleteEvent(), true

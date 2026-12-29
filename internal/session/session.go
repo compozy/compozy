@@ -359,7 +359,6 @@ type Session struct {
 	turnStop                   *turnStopRun
 	turnStopPending            bool
 	currentPromptDone          chan struct{}
-	currentPromptShutdown      chan struct{}
 	providerRedactions         []func()
 	// inputPromotionActive keeps at most one long-turn queue promotion pass running per session.
 	inputPromotionActive atomic.Bool

@@ -37,6 +37,17 @@ import (
 	workspacepkg "github.com/compozy/compozy/internal/workspace"
 )
 
+func closeRestartPromptWhenProcessExits(t *testing.T, proc *fakeProcess, closeStream func()) {
+	t.Helper()
+	go func() {
+		select {
+		case <-proc.done:
+			closeStream()
+		case <-t.Context().Done():
+		}
+	}()
+}
+
 // Invariant: restart recovery admits one continuation per interrupted turn and honors explicit stops and opt-out.
 // Owner: session manager; canonical resume suite. The ACP boundary is fake; checkpoints and admissions use SQLite.
 func TestResumeInterruptedSession(t *testing.T) {
@@ -378,6 +389,7 @@ func TestResumeInterruptedSession(t *testing.T) {
 			h := newHarness(
 				t,
 				WithSessionStopConfig(compozyconfig.SessionStopConfig{CooperativeGrace: time.Millisecond}),
+				WithDaemonShutdownTurnGrace(daemonShutdownTurnTerminalGrace),
 				WithSessionPromptAdmissionStore(admissions),
 				WithSessionInputQueueStore(admissions),
 			)
@@ -422,7 +434,10 @@ func TestResumeInterruptedSession(t *testing.T) {
 				instanceID = instance.ID
 			}
 			source := make(chan acp.AgentEvent)
-			h.driver.promptHook = func(_ *fakeProcess, _ acp.PromptRequest) (<-chan acp.AgentEvent, error) {
+			closeSource := sync.OnceFunc(func() { close(source) })
+			t.Cleanup(closeSource)
+			h.driver.promptHook = func(proc *fakeProcess, _ acp.PromptRequest) (<-chan acp.AgentEvent, error) {
+				closeRestartPromptWhenProcessExits(t, proc, closeSource)
 				return source, nil
 			}
 			opts := PromptOpts{Message: "finish the work"}
@@ -491,7 +506,7 @@ func TestResumeInterruptedSession(t *testing.T) {
 			}
 			if tc.completed {
 				source <- acp.AgentEvent{Type: acp.EventTypeDone, PromptStopReason: acp.PromptStopReasonEndTurn}
-				close(source)
+				closeSource()
 				collectEvents(t, stream)
 			}
 			cause := CauseShutdown
@@ -502,7 +517,7 @@ func TestResumeInterruptedSession(t *testing.T) {
 				t.Fatal(err)
 			}
 			if !tc.completed {
-				close(source)
+				closeSource()
 				collectEvents(t, stream)
 			}
 			h.driver.mu.Lock()

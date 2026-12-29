@@ -1235,14 +1235,14 @@ func TestPromptFatalProcessFailureStopsSessionAndPreservesReadOnlyHistory(t *tes
 		)
 		session := createSession(t, h)
 		originalACP := session.Info().ACPSessionID
-		source := make(chan acp.AgentEvent, 1)
+		source := make(chan acp.AgentEvent, 2)
+		const lateOutput = "Final output accepted before exit."
 		turnStarted := make(chan string, 1)
 		h.driver.promptHook = func(_ *fakeProcess, req acp.PromptRequest) (<-chan acp.AgentEvent, error) {
 			turnStarted <- req.TurnID
 			return source, nil
 		}
-		// A provider's prompt stream fails only once its process is gone, so the pump learns of the
-		// interruption after the stop has already verified the exit.
+		// The provider can exit before the ACP forwarder publishes its last accepted output.
 		var failStream sync.Once
 		h.driver.mu.Lock()
 		h.driver.verifyExitHook = func(proc *AgentProcess) (bool, error) {
@@ -1251,6 +1251,7 @@ func TestPromptFatalProcessFailureStopsSessionAndPreservesReadOnlyHistory(t *tes
 				failStream.Do(func() {
 					go func() {
 						defer close(source)
+						source <- acp.AgentEvent{Type: acp.EventTypeAgentMessage, Text: lateOutput}
 						source <- acp.AgentEvent{
 							Type:      acp.EventTypeError,
 							SessionID: originalACP,
@@ -1283,14 +1284,19 @@ func TestPromptFatalProcessFailureStopsSessionAndPreservesReadOnlyHistory(t *tes
 		}
 		collectEvents(t, eventsCh)
 
-		terminals := 0
+		terminals, retainedOutput := 0, false
 		for _, event := range readStoredEvents(t, session) {
-			if event.TurnID == turnID && event.Type == acp.EventTypeDone {
+			if event.TurnID != turnID {
+				continue
+			}
+			if event.Type == acp.EventTypeDone {
 				terminals++
 			}
+			retainedOutput = retainedOutput || (event.Type == acp.EventTypeAgentMessage &&
+				strings.Contains(event.Content, lateOutput))
 		}
-		if terminals != 1 {
-			t.Fatalf("stored terminal events of the interrupted turn = %d, want 1", terminals)
+		if terminals != 1 || !retainedOutput {
+			t.Fatalf("interrupted turn terminals = %d, retained final output = %t", terminals, retainedOutput)
 		}
 		meta := readMeta(t, session.MetaPath())
 		if meta.Failure != nil || meta.StopReason == nil || *meta.StopReason != store.StopShutdown {
