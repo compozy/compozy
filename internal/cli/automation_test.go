@@ -5,12 +5,14 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net/http"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/spf13/cobra"
 
+	"github.com/compozy/compozy/internal/agentidentity"
 	"github.com/compozy/compozy/internal/workspaceaccess"
 
 	"github.com/compozy/compozy/internal/api/contract"
@@ -1947,6 +1949,62 @@ func TestAutomationRunsCancel(t *testing.T) {
 			t.Fatalf("cancel receipt = %#v", got)
 		}
 	})
+}
+
+func TestAutomationAuthorHeaders(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name string
+		args []string
+	}{
+		{"create job", []string{"jobs", "create", "--scope", "global", "--name", "brief", "--agent", "coder",
+			"--target-kind", "agent_instance", "--schedule", "0 8 * * *", "--prompt", "Report", "--delivery-mode", "act"}},
+		{"update job", []string{"jobs", "update", "job-1", "--prompt", "Review"}},
+		{"create trigger", []string{"triggers", "create", "--scope", "global", "--name", "brief", "--agent", "coder",
+			"--event", "session.stopped", "--prompt", "Report"}},
+		{"update trigger", []string{"triggers", "update", "trigger-1", "--prompt", "Review"}},
+	} {
+		for _, agent := range []string{"", "coder"} {
+			t.Run(tc.name+" with agent "+agent, func(t *testing.T) {
+				t.Parallel()
+				var headers []http.Header
+				daemon := &daemonClient{
+					target: LocalClientTarget("/tmp/compozy.sock"),
+					httpClient: &http.Client{Transport: roundTripperFunc(func(r *http.Request) (*http.Response, error) {
+						headers = append(headers, r.Header.Clone())
+						return newHTTPResponse(
+							http.StatusOK,
+							`{"job":{"id":"job-1"},"trigger":{"id":"trigger-1"}}`,
+						), nil
+					})},
+				}
+				deps := newDefaultProfileTestDeps(t, &stubClient{
+					createAutomationJobFn:     daemon.CreateAutomationJob,
+					updateAutomationJobFn:     daemon.UpdateAutomationJob,
+					createAutomationTriggerFn: daemon.CreateAutomationTrigger,
+					updateAutomationTriggerFn: daemon.UpdateAutomationTrigger,
+					getSessionFn:              func(context.Context, string) (SessionRecord, error) { return agentCommandSessionRecord(), nil },
+					getAutomationJobFn:        func(context.Context, string) (JobRecord, error) { return sampleAutomationJobRecord(), nil },
+				})
+				var sessionID string
+				if agent != "" {
+					sessionID = "sess-agent"
+				}
+				deps.getenv = testAgentIdentityEnv(sessionID, agent)
+				args := append([]string{"automation"}, tc.args...)
+				args = append(args, "--json")
+				if _, _, err := executeRootCommand(t, deps, args...); err != nil {
+					t.Fatal(err)
+				}
+				if len(headers) != 1 || headers[0].Get(agentidentity.HeaderAgent) != agent ||
+					headers[0].Get(
+						agentidentity.HeaderSessionID,
+					) != sessionID || headers[0].Get(agentidentity.HeaderShellSession) != sessionID {
+					t.Fatalf("wrong author headers for %s", tc.name)
+				}
+			})
+		}
+	}
 }
 
 func TestScheduledInstanceJobCommands(t *testing.T) {

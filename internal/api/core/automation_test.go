@@ -23,6 +23,7 @@ import (
 	"github.com/compozy/compozy/internal/ingress"
 	"github.com/compozy/compozy/internal/session"
 	"github.com/compozy/compozy/internal/store"
+	"github.com/compozy/compozy/internal/tools"
 	workspacepkg "github.com/compozy/compozy/internal/workspace"
 	"github.com/compozy/compozy/internal/workspaceaccess"
 	"github.com/gin-gonic/gin"
@@ -494,6 +495,92 @@ func TestAutomationTriggerHandlersRejectPaddedEvents(t *testing.T) {
 			}
 			if body := response.Body.String(); !strings.Contains(body, "surrounding whitespace") {
 				t.Fatalf("body = %q, want surrounding whitespace validation", body)
+			}
+		})
+	}
+}
+
+func TestAutomationAuthorScope(t *testing.T) {
+	t.Parallel()
+	for _, route := range []struct{ method, path string }{
+		{http.MethodPost, "/automation/jobs"}, {http.MethodPatch, "/automation/jobs/job-1"},
+		{http.MethodPost, "/automation/triggers"}, {http.MethodPatch, "/automation/triggers/trigger-1"},
+	} {
+		t.Run("Should authenticate before parsing "+route.method+" "+route.path, func(t *testing.T) {
+			t.Parallel()
+			router := newAutomationCoreTestRouter(t, stubAutomationManager{})
+			for _, headers := range []map[string]string{
+				{agentidentity.HeaderShellSession: "managed"},
+				{agentidentity.HeaderShellSession: "managed", agentidentity.HeaderSessionID: "managed"},
+				{agentidentity.HeaderShellSession: "managed", agentidentity.HeaderSessionID: "other", agentidentity.HeaderAgent: "coder"},
+			} {
+				response := performAutomationCoreRequest(t, router, route.method, route.path, []byte(`{}`), headers)
+				if response.Code != http.StatusUnauthorized {
+					t.Fatalf("shell status = %d, body = %s", response.Code, response.Body.String())
+				}
+			}
+			ctx := session.WithToolActor(
+				t.Context(),
+				tools.Scope{RemoteCaller: &tools.RemoteCaller{SessionID: "foreign"}},
+			)
+			response := httptest.NewRecorder()
+			router.ServeHTTP(response, httptest.NewRequestWithContext(ctx, route.method, route.path, nil))
+			if response.Code != http.StatusForbidden {
+				t.Fatalf("remote status = %d", response.Code)
+			}
+		})
+	}
+	for _, expected := range []workspaceaccess.Origin{
+		{Kind: workspaceaccess.ActorHuman},
+		{Kind: workspaceaccess.ActorAgentSession, ID: "managed", Level: string(compozyconfig.PermissionModeApproveReads)},
+		{Kind: workspaceaccess.ActorAgentSession, ID: "granted", Level: string(compozyconfig.PermissionModeAuto), Ceiling: workspaceaccess.Unrestricted},
+	} {
+		t.Run("Should pass the verified author "+expected.ID, func(t *testing.T) {
+			t.Parallel()
+			var got workspaceaccess.Origin
+			router := newAutomationCoreTestRouter(t, stubAutomationManager{
+				CreateJobFn: func(ctx context.Context, job automationpkg.Job) (automationpkg.Job, error) {
+					got = workspaceaccess.OriginFromContext(ctx)
+					job.ID = "job-1"
+					return job, nil
+				},
+			}, func(c *BaseHandlerConfig) {
+				c.Sessions = sessionManagerStub{status: func(_ context.Context, id string) (*session.Info, error) {
+					return &session.Info{
+						ID:                       id,
+						AgentName:                "coder",
+						ProfileID:                store.DefaultProfileID,
+						State:                    session.StateActive,
+						WorkspaceID:              "ws_aaaaaaaaaaaaaaaa",
+						EffectivePermissions:     expected.Level,
+						EffectiveWorkspaceAccess: expected.Ceiling,
+					}, nil
+				}}
+			})
+			headers := map[string]string{}
+			if expected.ID != "" {
+				headers[agentidentity.HeaderShellSession] = expected.ID
+				headers[agentidentity.HeaderSessionID] = expected.ID
+				headers[agentidentity.HeaderAgent] = "coder"
+			}
+			response := performAutomationCoreRequest(
+				t,
+				router,
+				http.MethodPost,
+				"/automation/jobs",
+				[]byte(
+					`{"scope":"global","name":"brief","target_kind":"agent_instance","delivery_mode":"act","agent_name":"coder","prompt":"Review","schedule":{"mode":"every","interval":"1h"}}`,
+				),
+				headers,
+			)
+			if response.Code != http.StatusCreated || got != expected {
+				t.Fatalf(
+					"status = %d, origin = %+v, want %+v, body = %s",
+					response.Code,
+					got,
+					expected,
+					response.Body.String(),
+				)
 			}
 		})
 	}

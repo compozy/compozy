@@ -29,6 +29,7 @@ func runAutomationJobsCreate(
 	if err != nil {
 		return err
 	}
+	bindAutomationAuthor(cmd, deps)
 	scope, workspaceID, err := resolveAutomationScopeWorkspace(
 		cmd,
 		deps,

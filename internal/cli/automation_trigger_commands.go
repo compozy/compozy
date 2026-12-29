@@ -22,6 +22,7 @@ func newAutomationTriggersCreateCommand(deps commandDeps) *cobra.Command {
 				return err
 			}
 
+			bindAutomationAuthor(cmd, deps)
 			request, err := buildAutomationTriggerCreateRequest(
 				cmd,
 				deps,
@@ -122,6 +123,7 @@ func newAutomationTriggersUpdateCommand(deps commandDeps) *cobra.Command {
 				return err
 			}
 
+			bindAutomationAuthor(cmd, deps)
 			request, err := buildAutomationTriggerUpdateRequest(
 				cmd,
 				automationTriggerCommandInput{

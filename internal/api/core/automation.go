@@ -5,10 +5,14 @@ import (
 	"fmt"
 	"net/http"
 	"strconv"
+	"strings"
 	"time"
 
+	"github.com/compozy/compozy/internal/agentidentity"
 	"github.com/compozy/compozy/internal/api/contract"
 	automationpkg "github.com/compozy/compozy/internal/automation"
+	profilepkg "github.com/compozy/compozy/internal/profile"
+	"github.com/compozy/compozy/internal/session"
 	"github.com/gin-gonic/gin"
 )
 
@@ -95,13 +99,31 @@ func (h *BaseHandlers) ListAutomationJobs(c *gin.Context) {
 	})
 }
 
+// A managed shell cannot author a schedule as a person. Remote agents use
+// the tool route, which verifies their source identity and grant ceiling.
+func (h *BaseHandlers) resolveAutomationAuthorScope(c *gin.Context) (profilepkg.ReadScope, error) {
+	if session.ActingRemoteCaller(c.Request.Context()) != nil {
+		return profilepkg.ReadScope{}, agentidentity.ErrIdentityUnauthorized
+	}
+	if shell := strings.TrimSpace(c.GetHeader(agentidentity.HeaderShellSession)); shell != "" {
+		credentials := agentCallerCredentialsFromRequest(c)
+		if strings.TrimSpace(credentials.SessionID) == "" || strings.TrimSpace(credentials.AgentName) == "" {
+			return profilepkg.ReadScope{}, agentidentity.ErrIdentityRequired
+		}
+		if shell != strings.TrimSpace(credentials.SessionID) {
+			return profilepkg.ReadScope{}, agentidentity.ErrIdentityMismatch
+		}
+	}
+	return h.resolveProfileMutationScope(c)
+}
+
 // CreateAutomationJob stores a new dynamic automation job.
 func (h *BaseHandlers) CreateAutomationJob(c *gin.Context) {
 	manager, ok := h.requireAutomationManager(c)
 	if !ok {
 		return
 	}
-	mutationScope, err := h.resolveProfileMutationScope(c)
+	mutationScope, err := h.resolveAutomationAuthorScope(c)
 	if err != nil {
 		h.respondProfileReadScopeError(c, err)
 		return
@@ -214,7 +236,7 @@ func (h *BaseHandlers) UpdateAutomationJob(c *gin.Context) {
 	if !ok {
 		return
 	}
-	mutationScope, err := h.resolveProfileMutationScope(c)
+	mutationScope, err := h.resolveAutomationAuthorScope(c)
 	if err != nil {
 		h.respondProfileReadScopeError(c, err)
 		return

@@ -87,7 +87,7 @@ func (h *BaseHandlers) CreateAutomationTrigger(c *gin.Context) {
 	if !ok {
 		return
 	}
-	mutationScope, err := h.resolveProfileMutationScope(c)
+	mutationScope, err := h.resolveAutomationAuthorScope(c)
 	if err != nil {
 		h.respondProfileReadScopeError(c, err)
 		return
@@ -217,7 +217,7 @@ func (h *BaseHandlers) UpdateAutomationTrigger(c *gin.Context) {
 	if !ok {
 		return
 	}
-	mutationScope, err := h.resolveProfileMutationScope(c)
+	mutationScope, err := h.resolveAutomationAuthorScope(c)
 	if err != nil {
 		h.respondProfileReadScopeError(c, err)
 		return
