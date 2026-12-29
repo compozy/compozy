@@ -423,7 +423,12 @@ export function createComputerNeedsYouApi(deps: ComputerNeedsYouDeps): NeedsYouA
           held,
           interaction,
           computerName: name,
-          read: { kind: interaction.kind, status: "pending" },
+          read: {
+            kind: interaction.kind,
+            status: held.approval?.approval_status ?? held.operation?.state ?? "pending",
+            resolved_by: held.approval?.decided_by,
+            resolved_at: held.approval?.resolved_at,
+          },
           session: {
             id: target.sessionId,
             workspace_id: (held.approval ?? held.operation).workspace_id ?? target.workspaceId,

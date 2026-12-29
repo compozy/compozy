@@ -18,6 +18,7 @@ import { InteractionSlot } from "@/features/sessions/transcript/interaction-slot
 
 import { NeedsYouStoreProvider } from "../needs-you-context";
 import { MOVED_CARDS_GUARD_MS, NeedsYouStore } from "../needs-you-store";
+import { RequestScreen } from "../request-screen";
 import { RequestCard, type RequestCardProps } from "../request-card";
 import { answeredHere, storyEntry } from "../story-entries";
 
@@ -410,7 +411,7 @@ describe("InteractionSlot", () => {
           approval: { approval_status: "approved", execution_status: "dispatching" },
         })
       );
-      expect(screen.getByText("Approved. Sending")).toBeOnTheScreen();
+      expect(screen.getByText("Approved. Sending…")).toBeOnTheScreen();
       await act(async () => void (await jest.advanceTimersByTimeAsync(1000)));
       await act(async () => store.load());
       await act(async () => void (await jest.advanceTimersByTimeAsync(1000)));
@@ -547,6 +548,42 @@ describe("Held actions", () => {
     ).toBeOnTheScreen();
     expect(screen.queryByRole("button", { name: "Approve" })).toBeNull();
   });
+
+  it.each([
+    ["en", false, "Already approved."],
+    ["en", true, "Already approved with changes."],
+    ["pt-BR", false, "Já aprovada."],
+    ["pt-BR", true, "Já aprovada com mudanças."],
+  ] as const)(
+    "Should show a prior approval from a link in %s (edited %s)",
+    async (locale, edited, receipt) => {
+      const entry = heldMailEntry({ approval_status: "approved", decided_by: "human", edited });
+      const api = createFixtureNeedsYou([], { deviceId: "phone", latencyMs: 0 });
+      api.read = async () => ({
+        held: entry.held,
+        read: { status: "approved", resolved_by: "human", kind: "approval" },
+        interaction: entry.item.interaction,
+        computerName: entry.item.computerName,
+        permission: null,
+        session: null,
+      });
+      const store = new NeedsYouStore({ api, selfDeviceId: "phone" });
+      const lookup = await store.lookUp({
+        computerId: entry.item.computerId,
+        workspaceId: "ws_northstar",
+        sessionId: entry.item.interaction.session_id,
+        requestId: "apr_mail",
+      });
+      await render(
+        <LocaleProvider locale={locale}>
+          <RequestScreen lookup={lookup} now={FIXTURE_NOW} />
+        </LocaleProvider>
+      );
+      expect(screen.getByText(receipt)).toBeOnTheScreen();
+      expect(screen.queryByText(/another device|outro dispositivo/)).toBeNull();
+      expect(screen.queryByRole("button", { name: /^(Approve|Aprovar)$/ })).toBeNull();
+    }
+  );
 
   it("Should approve only the displayed recipient edits after biometric confirmation", async () => {
     const resolve = jest.fn(async () => completed);

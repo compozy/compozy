@@ -80,7 +80,8 @@ export function lookupRecord(
   reader: InteractionReader
 ): RequestLookup {
   const state = interactionReadState(record.read, reader);
-  if (state.kind === "pending" && record.interaction) {
+  // Held cards show the execution result and any edits, including after a decision.
+  if ((state.kind === "pending" || record.held) && record.interaction) {
     const { interaction, session, computerName, permission } = record;
     const key = needsYouItemKey(target.computerId, interaction);
     const item: NeedsYouItem = {

@@ -75,6 +75,23 @@ function setup(snapshots: ComputerSnapshot[] = [online]) {
 }
 
 describe("createComputerNeedsYouApi", () => {
+  it("Should keep a previous approval and its final status when a link opens", async () => {
+    const { deps, respond } = setup();
+    const approval = {
+      approval_id: "apr_mail",
+      session_id: TARGET.sessionId,
+      approval_status: "approved",
+      decided_by: "human",
+      requested_at: "2026-12-28T13:00:00Z",
+    };
+    respond.mockImplementation(async () => json(approval));
+    const api = createComputerNeedsYouApi({ ...deps, held: computerHeldActions(deps.calls) });
+    await expect(api.read({ ...TARGET, requestId: approval.approval_id })).resolves.toMatchObject({
+      held: { approval },
+      read: { status: "approved", resolved_by: "human" },
+    });
+  });
+
   it("Should open a linked operation only for its original session", async () => {
     const { deps, respond } = setup();
     const operation = {
