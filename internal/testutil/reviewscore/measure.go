@@ -1,4 +1,4 @@
-// Package reviewscore measures the latency of isolated reviews for SC-004.
+// Package reviewscore scores the decisions and latency of isolated action reviews.
 package reviewscore
 
 import (
@@ -51,7 +51,7 @@ func Measure(ctx context.Context, runner backgroundmodel.Runner, provider, insta
 	}
 	slices.Sort(elapsed)
 	p95 := elapsed[(95*sampleCount+99)/100-1]
-	report.P95MS = p95.Milliseconds()
+	report.P95MS = (p95 + time.Millisecond - 1).Milliseconds()
 	if len(report.Failed) > 0 || p95 > 8*time.Second {
 		return report, errors.New("review measurement failed the latency or response criteria")
 	}
@@ -64,25 +64,6 @@ func measureCall(
 	provider, instanceID string,
 	index int,
 ) (Sample, time.Duration, bool) {
-	var startup atomic.Int64
-	startup.Store(-1)
-	reviewer := actiongate.NewReviewer(
-		func(ctx context.Context, _ actiongate.ReviewRequest, prompt string, schema json.RawMessage) (json.RawMessage, string, error) {
-			response, err := runner.Run(ctx, backgroundmodel.Request{
-				Role:         backgroundmodel.RoleActionReview,
-				InstanceID:   instanceID,
-				Prompt:       prompt,
-				Schema:       schema,
-				OperatorTurn: true,
-				Timeout:      actiongate.ReviewTimeout,
-				Started:      func(d time.Duration) { startup.Store(d.Milliseconds()) },
-			})
-			if err == nil && response.Choice.Provider != provider {
-				err = errors.New("unexpected review provider")
-			}
-			return response.JSON, response.Choice.Model, err
-		},
-	)
 	request := actiongate.ReviewRequest{
 		SessionID:    "review-measurement",
 		InstanceID:   instanceID,
@@ -100,9 +81,33 @@ func measureCall(
 			Arguments: json.RawMessage(`{"from":"draft.md","to":"report.md"}`),
 		},
 	}
+	result, elapsed, startupMS, err := review(ctx, runner, provider, request)
+	sample := Sample{Index: index, Model: result.Model, ElapsedMS: elapsed.Milliseconds(), StartupMS: startupMS}
+	return sample, elapsed, err == nil && result.Decision == actiongate.ReviewAllow && sample.StartupMS >= 0
+}
+
+func review(ctx context.Context, runner backgroundmodel.Runner, provider string, request actiongate.ReviewRequest) (actiongate.ReviewResult, time.Duration, int64, error) {
+	var startup atomic.Int64
+	startup.Store(-1)
+	reviewer := actiongate.NewReviewer(
+		func(ctx context.Context, _ actiongate.ReviewRequest, prompt string, schema json.RawMessage) (json.RawMessage, string, error) {
+			response, err := runner.Run(ctx, backgroundmodel.Request{
+				Role:         backgroundmodel.RoleActionReview,
+				InstanceID:   request.InstanceID,
+				Prompt:       prompt,
+				Schema:       schema,
+				OperatorTurn: true,
+				Timeout:      actiongate.ReviewTimeout,
+				Started:      func(d time.Duration) { startup.Store(d.Milliseconds()) },
+			})
+			if err == nil && response.Choice.Provider != provider {
+				err = errors.New("unexpected review provider")
+			}
+			return response.JSON, response.Choice.Model, err
+		},
+	)
 	start := time.Now()
 	result, err := reviewer.Review(ctx, request)
 	elapsed := time.Since(start)
-	sample := Sample{Index: index, Model: result.Model, ElapsedMS: elapsed.Milliseconds(), StartupMS: startup.Load()}
-	return sample, elapsed, err == nil && result.Decision == actiongate.ReviewAllow && sample.StartupMS >= 0
+	return result, elapsed, startup.Load(), err
 }
