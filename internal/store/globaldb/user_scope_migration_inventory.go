@@ -69,6 +69,8 @@ var userScopeMigrationInventory = []string{
 	"notification_cursors",
 	// The outbox is created after the User-scope migration and is included in the current inventory.
 	"operator_notice_outbox",
+	// Reminders retain the workspace of the original request after migration.
+	"request_reminders",
 	"event_summaries",
 	"event_summary_outbox",
 	"dead_entities",
