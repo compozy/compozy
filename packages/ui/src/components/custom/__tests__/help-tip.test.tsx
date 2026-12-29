@@ -49,6 +49,7 @@ describe("HelpTip", () => {
       try {
         const trigger = screen.getByRole("button", { name: "About category path" });
         expect(screen.queryByText("Slash-separated catalog grouping.")).not.toBeInTheDocument();
+        expect(trigger).not.toHaveAttribute("aria-describedby");
 
         if (pointer === "mouse") await user.click(trigger);
         else {
@@ -60,10 +61,15 @@ describe("HelpTip", () => {
         // node must not make a flash pass.
         await act(() => vi.advanceTimersByTimeAsync(1000));
         expect(screen.getByText("Slash-separated catalog grouping.")).toBeInTheDocument();
+        const tip = screen.getByRole("tooltip");
+        expect(tip).toHaveTextContent("Slash-separated catalog grouping.");
+        expect(trigger).toHaveAttribute("aria-describedby", tip.id);
+        expect(trigger).toHaveAccessibleDescription("Slash-separated catalog grouping.");
 
         await user.keyboard("{Escape}");
         await act(() => vi.advanceTimersByTimeAsync(1000));
         expect(screen.queryByText("Slash-separated catalog grouping.")).not.toBeInTheDocument();
+        expect(trigger).not.toHaveAttribute("aria-describedby");
       } finally {
         unmount();
         vi.useRealTimers();
