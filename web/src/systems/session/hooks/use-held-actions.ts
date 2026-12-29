@@ -1,6 +1,12 @@
 import * as m from "@compozy/i18n/messages/session_api";
 import { useLocale } from "@compozy/i18n/react";
-import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import {
+  type MutationStatus,
+  useInfiniteQuery,
+  useMutation,
+  useQuery,
+  useQueryClient,
+} from "@tanstack/react-query";
 import { createStoreLogic } from "@xstate/store";
 import { useSelector, useStore } from "@xstate/store-react";
 import { useEffect, useEffectEvent } from "react";
@@ -85,34 +91,13 @@ export function useHeldActionDecision(
       void client.invalidateQueries({ queryKey: queue.queryKey, exact: true });
     },
   });
-  const problem = decision.error instanceof HeldActionError ? decision.error.problem : undefined;
-  const conflict = problem?.error === "approval_terminal";
-  const invalid = problem?.error === "approval_no_longer_valid";
+  const failure = decisionFailure(id, decision.error);
   const receipt = useQuery({
     ...detail,
-    enabled: !pending || decision.isSuccess || conflict || invalid,
+    enabled: !pending || decision.isSuccess || failure.final,
   });
-  const terminal = receipt.data?.approval_status !== "pending" ? receipt.data : undefined;
-  // A conflict can arrive before the final read. Never show the losing draft as accepted.
-  const fallback: ComponentToolApprovalStatus | undefined =
-    (conflict && problem?.approval_status) || invalid
-      ? {
-          approval_id: id,
-          approval_status: problem?.approval_status ?? "approved",
-          decided_by: problem?.decided_by,
-          edited: problem?.edited,
-          ...(invalid ? { execution_status: "failed", error: { code: problem?.error } } : {}),
-        }
-      : undefined;
-  const approval = terminal ?? decision.data ?? fallback ?? (conflict ? undefined : pending);
-  const decidedElsewhere = Boolean(
-    !decision.isSuccess &&
-    !decision.isPending &&
-    !invalid &&
-    approval &&
-    (approval.approval_status === "approved" || approval.approval_status === "denied") &&
-    approval.execution_status !== "failed"
-  );
+  const approval = displayedApproval(receipt.data, decision.data, failure, pending);
+  const decidedElsewhere = isExternalDecision(approval, decision.status, failure.invalid);
   const close = useEffectEvent(dismiss);
   useEffect(() => {
     if (!decidedElsewhere) return;
@@ -120,12 +105,12 @@ export function useHeldActionDecision(
     return () => clearTimeout(handle);
   }, [decidedElsewhere, id]);
   const error =
-    decision.isError && !conflict && !invalid ? decisionError(problem?.error, locale) : undefined;
+    decision.isError && !failure.final ? decisionError(failure.code, locale) : undefined;
   return {
     approval,
     decidedElsewhere,
     isSubmitting: decision.isPending,
-    fieldErrors: problem?.fields,
+    fieldErrors: failure.fields,
     error,
     receipt,
     decide: (request: HeldActionDecision) => {
@@ -138,6 +123,45 @@ export function useHeldActionDecision(
       decision.mutate(request);
     },
   };
+}
+
+// A conflict can arrive before the final read. Never show the losing draft as accepted.
+function decisionFailure(id: string, error: unknown) {
+  const problem = error instanceof HeldActionError ? error.problem : undefined;
+  const code = problem?.error;
+  const conflict = code === "approval_terminal";
+  const invalid = code === "approval_no_longer_valid";
+  const fallback: ComponentToolApprovalStatus | undefined =
+    (conflict && problem?.approval_status) || invalid
+      ? {
+          approval_id: id,
+          approval_status: problem?.approval_status ?? "approved",
+          decided_by: problem?.decided_by,
+          edited: problem?.edited,
+          ...(invalid ? { execution_status: "failed", error: { code } } : {}),
+        }
+      : undefined;
+  return { code, fields: problem?.fields, final: conflict || invalid, invalid, fallback };
+}
+
+function displayedApproval(
+  receipt: ComponentToolApprovalStatus | undefined,
+  local: ComponentToolApprovalStatus | undefined,
+  failure: ReturnType<typeof decisionFailure>,
+  pending: ComponentToolApprovalStatus | undefined
+) {
+  if (receipt && receipt.approval_status !== "pending") return receipt;
+  return local ?? (failure.final ? failure.fallback : pending);
+}
+
+function isExternalDecision(
+  approval: ComponentToolApprovalStatus | undefined,
+  mutationStatus: MutationStatus,
+  invalid: boolean
+) {
+  if (mutationStatus === "success" || mutationStatus === "pending" || invalid) return false;
+  if (!approval || approval.execution_status === "failed") return false;
+  return approval.approval_status === "approved" || approval.approval_status === "denied";
 }
 
 function decisionError(code: string | undefined, locale: ReturnType<typeof useLocale>) {

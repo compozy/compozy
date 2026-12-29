@@ -6,7 +6,6 @@ import { Button, Dock } from "@compozy/ui";
 import { useQuery } from "@tanstack/react-query";
 import type { ReactNode } from "react";
 
-import { useCurrentComputerId } from "@/hooks/use-current-computer-id";
 import type { HeldActionScope } from "../adapters/held-actions-api";
 import type { ComponentToolApprovalStatus } from "../adapters/session-component-api";
 import { heldReceiptOptions } from "../lib/session-component-query-options";
@@ -15,19 +14,9 @@ import {
   useHeldActionQueue,
   useHeldActionTurn,
 } from "../hooks/use-held-actions";
-import { useSessionRuntimeRenderContext } from "../hooks/use-session-runtime-render-context";
+import { useHeldScope } from "../hooks/use-held-scope";
 import { HeldActionDock, HeldActionReceipt } from "./held-action-dock";
 import type { SessionDecisionDockProps } from "./session-decision-dock";
-
-function useHeldScope(): HeldActionScope {
-  const runtime = useSessionRuntimeRenderContext();
-  return {
-    computerId: useCurrentComputerId(),
-    sessionId: runtime?.sessionId ?? "",
-    workspaceId: runtime?.workspaceId ?? "",
-    profile: runtime?.sessionProfileName ?? "",
-  };
-}
 
 export function SessionHeldActions({
   sessionId,
