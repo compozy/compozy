@@ -121,12 +121,3 @@ func (s *CheckService) followUpChecks(
 	}
 	return checks
 }
-
-// AfterTurn joins background work to the check service's shutdown lifetime.
-func (s *CheckService) AfterTurn(run func(context.Context)) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	if !s.closed {
-		s.wg.Go(func() { run(s.ctx) })
-	}
-}

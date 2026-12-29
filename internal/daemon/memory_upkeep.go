@@ -6,13 +6,12 @@ import (
 	"errors"
 	"log/slog"
 	"strings"
-	"sync"
 	"time"
 
-	"github.com/compozy/compozy/internal/agentinstance"
 	"github.com/compozy/compozy/internal/agentmemory"
 	"github.com/compozy/compozy/internal/backgroundmodel"
-	"github.com/compozy/compozy/internal/redact"
+	"github.com/compozy/compozy/internal/followups"
+	"github.com/compozy/compozy/internal/store/globaldb"
 )
 
 const (
@@ -41,7 +40,6 @@ type memoryTurn struct {
 	ID        string `json:"turn_id"`
 	Operator  string `json:"operator"`
 	sessionID string
-	at        time.Time
 }
 type memoryOwner struct {
 	id  string
@@ -55,31 +53,38 @@ type memoryUpkeep struct {
 	prune   func(context.Context, time.Time) error
 	resolve func(context.Context, string) (agentmemory.Key, bool, error)
 
-	mu      sync.Mutex
-	pending map[memoryOwner][]memoryTurn
-	wake    chan struct{}
+	repo     *globaldb.InstanceRepo
+	logger   *slog.Logger
+	read     func(context.Context, string, string, time.Time) (operatorTurn, bool, error)
+	followUp func(context.Context, string, operatorTurn) error
+	wake     chan struct{}
 }
 
-func startMemoryUpkeep(ctx context.Context, state *bootState, cleanup *bootCleanup) {
-	provider, ok := state.registry.(instanceRepositoryProvider)
-	if !ok || state.agentMemory == nil || state.backgroundModel == nil {
+func startMemoryUpkeep(
+	ctx context.Context, state *bootState, cleanup *bootCleanup,
+	env *instanceCheckEnvironment, records *followups.Service,
+) {
+	if state.backgroundModel == nil {
 		return
 	}
-	definitions := instanceDefinitions{
-		workspaces: state.workspaceResolver,
-		profiles:   state.profiles,
-		agents:     agentCatalogDependency(state.agentCatalog),
-	}
+	definitions := env.definitions
 	workerCtx, cancel := context.WithCancel(context.WithoutCancel(ctx))
 	w := &memoryUpkeep{
-		prune:   provider.Instances().PruneMemoryRemovals,
+		prune:   env.instances.PruneMemoryRemovals,
 		store:   state.agentMemory,
 		runner:  state.backgroundModel,
 		workers: newOwnedWorkerGroup(cancel),
-		pending: make(map[memoryOwner][]memoryTurn),
-		wake:    make(chan struct{}, 1),
+		repo:    env.instances,
+		logger:  state.logger,
+		read: func(ctx context.Context, sessionID, turnID string, at time.Time) (operatorTurn, bool, error) {
+			return readOperatorTurn(ctx, env.sessions, sessionID, turnID, at)
+		},
+		followUp: func(ctx context.Context, id string, turn operatorTurn) error {
+			return extractInstanceFollowUps(ctx, env, state.backgroundModel, records, id, turn)
+		},
+		wake: make(chan struct{}, 1),
 		resolve: func(ctx context.Context, id string) (agentmemory.Key, bool, error) {
-			instance, err := provider.Instances().Get(ctx, id)
+			instance, err := env.instances.Get(ctx, id)
 			if err != nil || !instance.AutoMemoryEnabled || instance.ArchivedAt != nil {
 				return agentmemory.Key{}, false, err
 			}
@@ -96,6 +101,7 @@ func startMemoryUpkeep(ctx context.Context, state *bootState, cleanup *bootClean
 		},
 	}
 	state.runtimeWorkers.memoryUpkeep = w
+	bindOperatorTurns(w, env.sessions)
 	cleanup.add(func(ctx context.Context) error { return stopOwnedWorker(ctx, "memory upkeep", w.workers) })
 	complete, ok := w.workers.Begin()
 	if !ok {
@@ -103,50 +109,6 @@ func startMemoryUpkeep(ctx context.Context, state *bootState, cleanup *bootClean
 		return
 	}
 	go func() { defer complete(); w.run(workerCtx) }()
-}
-
-func learnTurnMemory(ctx context.Context, state *bootState, instance agentinstance.Instance, turn operatorTurn) error {
-	w := state.runtimeWorkers.memoryUpkeep
-	if w == nil || !instance.AutoMemoryEnabled || turn.SessionID == "" || turn.TurnID == "" {
-		return nil
-	}
-	key, enabled, err := w.resolve(ctx, instance.ID)
-	if err != nil || !enabled {
-		return err
-	}
-	w.queue(memoryOwner{instance.ID, key}, turn)
-	return nil
-}
-
-func (w *memoryUpkeep) queue(owner memoryOwner, turn operatorTurn) {
-	text := []rune(redact.String(turn.Operator))
-	if len(text) == 0 {
-		return
-	}
-	if turn.At.IsZero() {
-		turn.At = time.Now()
-	}
-	w.mu.Lock()
-	defer w.mu.Unlock()
-	turns := w.pending[owner]
-	for _, item := range turns {
-		if item.ID == turn.TurnID && item.sessionID == turn.SessionID {
-			return
-		}
-	}
-	w.pending[owner] = append(
-		turns,
-		memoryTurn{
-			ID:        turn.TurnID,
-			sessionID: turn.SessionID,
-			at:        turn.At,
-			Operator:  string(text[:min(len(text), 4000)]),
-		},
-	)
-	select {
-	case w.wake <- struct{}{}:
-	default:
-	}
 }
 
 func (w *memoryUpkeep) run(ctx context.Context) {
@@ -162,54 +124,19 @@ func (w *memoryUpkeep) run(ctx context.Context) {
 		}
 		now := time.Now()
 		if !now.Before(sweep) {
-			if err := w.store.Sweep(ctx, now); err != nil && ctx.Err() == nil {
-				slog.Warn("daemon: could not update all memory files")
+			if w.store != nil {
+				if err := w.store.Sweep(ctx, now); err != nil && ctx.Err() == nil {
+					w.warn(ctx, "daemon: could not update all memory files", "", err)
+				}
 			}
 			if err := w.prune(ctx, now); err != nil && ctx.Err() == nil {
-				slog.Warn("daemon: could not prune memory removals")
+				w.warn(ctx, "daemon: could not prune memory removals", "", err)
 			}
 			sweep = now.Add(24 * time.Hour)
 		}
 		delay := w.runDue(ctx, now)
 		timer.Reset(min(time.Until(now.Add(delay)), time.Until(sweep)))
 	}
-}
-
-func (w *memoryUpkeep) runDue(ctx context.Context, now time.Time) time.Duration {
-	delay := 24 * time.Hour
-	due := make(map[memoryOwner][]memoryTurn)
-	w.mu.Lock()
-	for owner, turns := range w.pending {
-		wait := turns[len(turns)-1].at.Add(memoryIdle).Sub(now)
-		if len(turns) < memoryBatchSize && wait > 0 {
-			delay = min(delay, wait)
-			continue
-		}
-		n := min(len(turns), memoryBatchSize)
-		due[owner] = turns[:n:n]
-		if len(turns) > n {
-			w.pending[owner] = turns[n:]
-			delay = 0
-		} else {
-			delete(w.pending, owner)
-		}
-	}
-	w.mu.Unlock()
-	for owner, turns := range due {
-		if ctx.Err() != nil {
-			break
-		}
-		if err := w.extract(
-			ctx,
-			owner,
-			now,
-			turns,
-		); err != nil && ctx.Err() == nil &&
-			!errors.Is(err, backgroundmodel.ErrDisabled) {
-			slog.Warn("daemon: could not learn agent memory", "instance_id", owner.id)
-		}
-	}
-	return delay
 }
 
 func (w *memoryUpkeep) extract(ctx context.Context, owner memoryOwner, now time.Time, turns []memoryTurn) error {
@@ -244,6 +171,17 @@ func (w *memoryUpkeep) extract(ctx context.Context, owner memoryOwner, now time.
 	if err := json.Unmarshal(response.JSON, &proposals); err != nil {
 		return err
 	}
+	// A process can stop after writing a note but before saving the batch cursor.
+	// Match the original evidence even if the model changes the wording on replay.
+	origins, err := w.repo.MemoryOrigins(key)
+	if err != nil {
+		return err
+	}
+	type evidence struct{ sessionID, turnID, quote string }
+	seen := make(map[evidence]bool, len(origins))
+	for _, source := range origins {
+		seen[evidence{source.SessionID, source.TurnID, source.Quote}] = true
+	}
 	var failures []error
 	for _, proposal := range proposals.Notes {
 		if proposal.Action == "none" {
@@ -253,12 +191,18 @@ func (w *memoryUpkeep) extract(ctx context.Context, owner memoryOwner, now time.
 			if turn.ID != proposal.TurnID || !strings.Contains(turn.Operator, proposal.Quote) {
 				continue
 			}
+			source := evidence{turn.sessionID, turn.ID, proposal.Quote}
+			if seen[source] {
+				break
+			}
 			current, on, err := w.resolve(ctx, owner.id)
 			if err != nil || !on || current != key {
 				return err
 			}
 			if err := w.store.Learn(key, now, turn.sessionID, turn.Operator, proposal, on); err != nil {
 				failures = append(failures, err)
+			} else {
+				seen[source] = true
 			}
 			break
 		}

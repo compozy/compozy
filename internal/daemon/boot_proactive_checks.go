@@ -95,8 +95,7 @@ func (d *Daemon) bootProactiveChecks(ctx context.Context, state *bootState, clea
 	bindCheckConfigRecovery(state, service)
 	state.setProactiveChecks(service)
 	cleanup.add(service.Shutdown)
-	startMemoryUpkeep(ctx, state, cleanup)
-	bindOperatorTurns(state, manager, environment, service, records)
+	startMemoryUpkeep(ctx, state, cleanup, environment, records)
 	return d.startRoutineSuggestions(ctx, state, cleanup, manager, provider)
 }
 

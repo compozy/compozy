@@ -21,6 +21,8 @@ import (
 
 type operatorTurn = followups.Turn
 
+var errOperatorTranscriptPending = errors.New("the operator turn is not in the transcript yet")
+
 func newFollowUpService(state *bootState, repo *globaldb.InstanceRepo) *followups.Service {
 	s := followups.NewService(repo)
 	lifecycle := newInstanceLifecycleHooks(
@@ -52,20 +54,15 @@ func newFollowUpService(state *bootState, repo *globaldb.InstanceRepo) *followup
 			FollowUpID:    item.ID,
 		})
 		if err != nil {
-			state.logger.WarnContext(ctx, "Follow-up hook failed", "instance_id", instance.ID)
+			state.logger.WarnContext(ctx, "Follow-up hook failed", "instance_id", instance.ID,
+				"error", diagnostics.RedactAndBound(err.Error(), 2048))
 		}
 	}
 	return s
 }
 
-func bindOperatorTurns(
-	state *bootState,
-	manager *session.Manager,
-	env *instanceCheckEnvironment,
-	service *heartbeat.CheckService,
-	records *followups.Service,
-) {
-	manager.AddTurnEndNotifier(func(_ context.Context, id session.PromptRunIdentity) {
+func bindOperatorTurns(w *memoryUpkeep, manager *session.Manager) {
+	manager.AddTurnEndNotifier(func(ctx context.Context, id session.PromptRunIdentity) {
 		if id.TurnID == "" || id.LoopRunID != "" {
 			return
 		}
@@ -77,58 +74,75 @@ func bindOperatorTurns(
 		if info == nil || info.InstanceID == "" {
 			return
 		}
-		service.AfterTurn(func(ctx context.Context) {
-			instance, err := env.instances.Get(ctx, info.InstanceID)
-			if err != nil || instance.MainSessionID != id.SessionID || instance.ProfileID != info.ProfileID ||
-				instance.State != "active" ||
-				instance.ArchivedAt != nil ||
-				(!instance.AutoMemoryEnabled && !instance.FollowUpsEnabled) {
-				return
-			}
-			turn, ok := readOperatorTurn(ctx, manager, id)
-			if !ok {
-				return
-			}
-			if instance.FollowUpsEnabled && state.backgroundModel != nil {
-				target := heartbeat.CheckTarget{Instance: instance}
-				if resolveInstanceCheckPolicy(ctx, env.definitions, env.policies, &target) == nil {
-					if zone := target.Policy.Preferences.Timezone; zone != "" {
-						if loc, err := time.LoadLocation(zone); err == nil {
-							turn.At = turn.At.In(loc)
-						}
-					}
-				}
-				if err := extractFollowUps(
-					ctx,
-					state.backgroundModel,
-					records,
-					instance.ID,
-					turn,
-					target.Policy.Preferences.Context.Sources,
-				); err != nil {
-					state.logger.WarnContext(ctx, "Follow-up extraction failed", "instance_id", instance.ID)
-				}
-			}
-			if instance.AutoMemoryEnabled {
-				if err := learnTurnMemory(ctx, state, instance, turn); err != nil {
-					state.logger.WarnContext(ctx, "Turn memory update failed", "instance_id", instance.ID)
-				}
-			}
-		})
+		// Persist the reference before the callback returns. Model calls run in the owned worker.
+		ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+		defer cancel()
+		if err := w.recordOperatorTurn(ctx, info.InstanceID, info.ProfileID, id); err != nil {
+			w.warn(ctx, "Could not queue operator turn", info.InstanceID, err)
+		}
 	})
+}
+
+func (w *memoryUpkeep) recordOperatorTurn(
+	ctx context.Context, instanceID, profileID string, id session.PromptRunIdentity,
+) error {
+	instance, err := w.repo.Get(ctx, instanceID)
+	if err != nil || instance.MainSessionID != id.SessionID || instance.ProfileID != profileID ||
+		instance.State != "active" || instance.ArchivedAt != nil ||
+		(!instance.AutoMemoryEnabled && !instance.FollowUpsEnabled) {
+		return err
+	}
+	turn, ok, err := w.read(ctx, id.SessionID, id.TurnID, id.StartedAt.Local())
+	if errors.Is(err, errOperatorTranscriptPending) {
+		// The recorder can finish after this callback. Retain the identity and
+		// check the origin again before either extractor sees the transcript.
+		turn = operatorTurn{SessionID: id.SessionID, TurnID: id.TurnID, At: id.StartedAt}
+	} else if err != nil || !ok {
+		return err
+	}
+	owner := memoryOwner{id: instance.ID}
+	memory := instance.AutoMemoryEnabled && w.store != nil
+	if memory {
+		owner.key, memory, err = w.resolve(ctx, instance.ID)
+		if err != nil {
+			w.warn(ctx, "Turn memory update failed", instance.ID, err)
+			memory = false
+		}
+	}
+	return w.queue(ctx, owner, turn, memory, instance.FollowUpsEnabled)
+}
+
+func extractInstanceFollowUps(
+	ctx context.Context, env *instanceCheckEnvironment, runner backgroundmodel.Runner,
+	records *followups.Service, id string, turn operatorTurn,
+) error {
+	instance, err := env.instances.Get(ctx, id)
+	if err != nil || !instance.FollowUpsEnabled || instance.ArchivedAt != nil ||
+		instance.MainSessionID != turn.SessionID {
+		return err
+	}
+	target := heartbeat.CheckTarget{Instance: instance}
+	if resolveInstanceCheckPolicy(ctx, env.definitions, env.policies, &target) == nil {
+		if zone := target.Policy.Preferences.Timezone; zone != "" {
+			if loc, err := time.LoadLocation(zone); err == nil {
+				turn.At = turn.At.In(loc)
+			}
+		}
+	}
+	return extractFollowUps(ctx, runner, records, id, turn, target.Policy.Preferences.Context.Sources)
 }
 
 func readOperatorTurn(
 	ctx context.Context,
 	manager *session.Manager,
-	id session.PromptRunIdentity,
-) (operatorTurn, bool) {
-	t := operatorTurn{SessionID: id.SessionID, TurnID: id.TurnID, At: id.StartedAt.Local()}
+	sessionID, turnID string, at time.Time,
+) (operatorTurn, bool, error) {
+	t := operatorTurn{SessionID: sessionID, TurnID: turnID, At: at}
 	rows, err := manager.Events(
 		ctx,
-		id.SessionID,
+		sessionID,
 		store.EventQuery{
-			TurnID:       id.TurnID,
+			TurnID:       turnID,
 			Types:        []string{acp.EventTypeUserMessage, acp.EventTypeAgentMessage},
 			TopLevelOnly: true,
 			Forward:      true,
@@ -136,19 +150,22 @@ func readOperatorTurn(
 		},
 	)
 	if err != nil || len(rows) == 500 {
-		return t, false
+		return t, false, err
+	}
+	if len(rows) == 0 {
+		return t, false, errOperatorTranscriptPending
 	}
 	var operator, reply strings.Builder
 	for _, row := range rows {
 		e, err := transcript.UnmarshalAgentEvent(row.Content)
 		if err != nil || e.Synthetic != nil {
-			return t, false
+			return t, false, err
 		}
 		switch row.Type {
 		case acp.EventTypeUserMessage:
 			if origin := e.PromptOrigin(); origin != nil && origin.Kind != acp.PromptOriginKindOperator &&
 				!origin.IsComponent() {
-				return t, false
+				return t, false, nil
 			}
 			operator.WriteString(e.Text)
 		case acp.EventTypeAgentMessage:
@@ -156,7 +173,7 @@ func readOperatorTurn(
 		}
 	}
 	t.Operator, t.Reply = diagnostics.Redact(operator.String()), diagnostics.Redact(reply.String())
-	return t, strings.TrimSpace(t.Operator) != "" && !t.At.IsZero()
+	return t, strings.TrimSpace(t.Operator) != "" && !t.At.IsZero(), nil
 }
 
 const extractionSchema = `{"type":"object","required":["items"],"additionalProperties":false,"properties":{"items":{"type":"array","maxItems":10,"items":{"type":"object","additionalProperties":false,
