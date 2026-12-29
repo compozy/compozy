@@ -256,7 +256,8 @@ func WithOperatorMessageObserver(observe func(context.Context, string)) Option {
 }
 
 func (m *Manager) observeOperatorMessage(ctx context.Context, req *promptRequest) {
-	if m.operatorMessageObserver != nil && req.operatorAuthored() && isOperatorPromptMeta(req.meta) && !req.appIngress &&
+	if m.operatorMessageObserver != nil && req.operatorAuthored() && isOperatorPromptMeta(req.meta) &&
+		!req.appIngress &&
 		(req.meta.Origin == nil || req.meta.Origin.Kind == acp.PromptOriginKindOperator) {
 		m.operatorMessageObserver(ctx, req.target)
 	}

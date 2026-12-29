@@ -47,7 +47,12 @@ func (r *RuntimeRegistry) runPreCallHook(
 	return patched, nil
 }
 
-func (r *RuntimeRegistry) requestApproval(ctx context.Context, scope Scope, target *dispatchTarget, req *CallRequest) (Disposition, error) {
+func (r *RuntimeRegistry) requestApproval(
+	ctx context.Context,
+	scope Scope,
+	target *dispatchTarget,
+	req *CallRequest,
+) (Disposition, error) {
 	if err := r.applyApproval(ctx, scope, target, req); err != nil {
 		return "", err
 	}

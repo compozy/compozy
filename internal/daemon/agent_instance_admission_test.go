@@ -1575,7 +1575,12 @@ func TestBootAgentInstances(t *testing.T) {
 	t.Run("Should notify only the instance owner without forwarding external fields", func(t *testing.T) {
 		t.Parallel()
 		manager := &nativeNotificationSessionManager{}
-		owner := agentinstance.Instance{ID: "instance", ProfileID: "profile", WorkspaceID: "workspace", MainSessionID: "main"}
+		owner := agentinstance.Instance{
+			ID:            "instance",
+			ProfileID:     "profile",
+			WorkspaceID:   "workspace",
+			MainSessionID: "main",
+		}
 		state := &bootState{sessions: manager, agentInstances: &core.AgentInstanceAPI{
 			Store: nativeInstanceTargetStore{target: owner},
 		}}

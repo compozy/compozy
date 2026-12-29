@@ -16,10 +16,14 @@ const suspiciousContentCommand = "suspicious-content"
 
 func newInstanceSuspiciousContentCommand(deps commandDeps) *cobra.Command {
 	list := &cobra.Command{
-		Use: suspiciousContentCommand + " <agent-or-instance>", Short: "Show held check-in items", Args: exactOneNonBlankArg(),
+		Use:   suspiciousContentCommand + " <agent-or-instance>",
+		Short: "Show held check-in items",
+		Args:  exactOneNonBlankArg(),
 	}
 	release := &cobra.Command{
-		Use: "release <agent-or-instance> <item-id>", Short: "Give a held item to the agent once", Args: cobra.ExactArgs(2),
+		Use:   "release <agent-or-instance> <item-id>",
+		Short: "Give a held item to the agent once",
+		Args:  cobra.ExactArgs(2),
 	}
 	dismiss := &cobra.Command{
 		Use: "dismiss <agent-or-instance> <item-id>", Short: "Discard a held item", Args: cobra.ExactArgs(2),

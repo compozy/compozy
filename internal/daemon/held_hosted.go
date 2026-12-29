@@ -33,8 +33,15 @@ type hostedApprovalTarget struct {
 
 type holdHostedFunc func(context.Context, tools.Scope, *tools.CallRequest, tools.Descriptor, agentinstance.ActionDecision) (bool, error)
 
-func (s *bootState) holdHostedApproval(ctx context.Context, scope tools.Scope, req *tools.CallRequest, d tools.Descriptor, decision agentinstance.ActionDecision) (bool, error) {
-	if !req.CanHoldApproval() || req.ToolID == tools.ToolIDTerminalRequestInput || len(req.SensitiveInputFields) > 0 || req.ApprovalToken != "" {
+func (s *bootState) holdHostedApproval(
+	ctx context.Context,
+	scope tools.Scope,
+	req *tools.CallRequest,
+	d tools.Descriptor,
+	decision agentinstance.ActionDecision,
+) (bool, error) {
+	if !req.CanHoldApproval() || req.ToolID == tools.ToolIDTerminalRequestInput || len(req.SensitiveInputFields) > 0 ||
+		req.ApprovalToken != "" {
 		return false, nil
 	}
 	owner := decision.InstanceID
@@ -76,10 +83,17 @@ func (s *bootState) holdHostedApproval(ctx context.Context, scope tools.Scope, r
 		return false, err
 	}
 	ticket, err := s.approvalCoordinator.Begin(tools.WithApprovalProfile(ctx, scope.ProfileID), tools.ApprovalRequest{
-		Origin: tools.ApprovalOriginHostedTool, ProfileID: scope.ProfileID, WorkspaceID: req.WorkspaceID,
-		InvocationID: uuid.NewV4().String(), SessionID: req.SessionID, InstanceID: owner, ExecutorKey: string(req.ToolID),
-		Args: req.Input, Target: tools.ApprovalTarget{Kind: tools.ApprovalTargetTool, ToolID: req.ToolID, Payload: payload},
-		ExpiresAt: time.Now().UTC().Add(s.currentConfig().Agents.AlwaysOn.HoldTimeout),
+		Origin:      tools.ApprovalOriginHostedTool,
+		ProfileID:   scope.ProfileID,
+		WorkspaceID: req.WorkspaceID,
+		InvocationID: uuid.NewV4().
+			String(),
+		SessionID:   req.SessionID,
+		InstanceID:  owner,
+		ExecutorKey: string(req.ToolID),
+		Args:        req.Input,
+		Target:      tools.ApprovalTarget{Kind: tools.ApprovalTargetTool, ToolID: req.ToolID, Payload: payload},
+		ExpiresAt:   time.Now().UTC().Add(s.currentConfig().Agents.AlwaysOn.HoldTimeout),
 	})
 	if errors.Is(err, tools.ErrCannotDeferSecrets) {
 		return false, nil
@@ -92,7 +106,10 @@ func (s *bootState) holdHostedApproval(ctx context.Context, scope tools.Scope, r
 
 type hostedApprovalDispatcher struct{ state *bootState }
 
-func (d hostedApprovalDispatcher) DispatchApproval(ctx context.Context, status tools.ApprovalStatus) (json.RawMessage, error) {
+func (d hostedApprovalDispatcher) DispatchApproval(
+	ctx context.Context,
+	status tools.ApprovalStatus,
+) (json.RawMessage, error) {
 	var target hostedApprovalTarget
 	if status.Origin != tools.ApprovalOriginHostedTool || status.Target.Kind != tools.ApprovalTargetTool ||
 		status.ExecutorKey != string(status.Target.ToolID) || status.ApprovalStatus != tools.ApprovalApproved ||
@@ -104,11 +121,28 @@ func (d hostedApprovalDispatcher) DispatchApproval(ctx context.Context, status t
 	if err != nil || digest != status.InputDigest {
 		return nil, tools.ErrApprovalNoLongerValid
 	}
-	scope := tools.Scope{ProfileID: status.ProfileID, WorkspaceID: target.CallerWorkspace, SessionID: status.SessionID,
-		RunID: target.RunID, Generation: target.Generation, AgentName: target.AgentName, ActorKind: target.ActorKind, Automation: target.Automation}
-	call := tools.CallRequest{ToolID: status.Target.ToolID, Input: status.Args, ToolCallID: target.ToolCallID, TurnID: target.TurnID,
-		TrustedWorktreeID: target.WorktreeID, ExpectedExtension: target.ExtensionID, PinnedView: target.PinnedView,
-		WorkspaceID: status.WorkspaceID, RoutedBy: target.RoutedBy, CorrelationID: status.ApprovalID}
+	scope := tools.Scope{
+		ProfileID:   status.ProfileID,
+		WorkspaceID: target.CallerWorkspace,
+		SessionID:   status.SessionID,
+		RunID:       target.RunID,
+		Generation:  target.Generation,
+		AgentName:   target.AgentName,
+		ActorKind:   target.ActorKind,
+		Automation:  target.Automation,
+	}
+	call := tools.CallRequest{
+		ToolID:            status.Target.ToolID,
+		Input:             status.Args,
+		ToolCallID:        target.ToolCallID,
+		TurnID:            target.TurnID,
+		TrustedWorktreeID: target.WorktreeID,
+		ExpectedExtension: target.ExtensionID,
+		PinnedView:        target.PinnedView,
+		WorkspaceID:       status.WorkspaceID,
+		RoutedBy:          target.RoutedBy,
+		CorrelationID:     status.ApprovalID,
+	}
 	store, ok := d.state.registry.(tools.HeldApprovalStore)
 	if !ok {
 		return nil, tools.ErrApprovalInvalid
@@ -152,7 +186,8 @@ func (d hostedApprovalDispatcher) checkOwner(ctx context.Context, status tools.A
 		return tools.ErrApprovalNoLongerValid
 	}
 	instance, err := repo.Get(ctx, owner)
-	if err != nil || instance.ProfileID != status.ProfileID || instance.ArchivedAt != nil || instance.State == nativeInstanceStateArchived {
+	if err != nil || instance.ProfileID != status.ProfileID || instance.ArchivedAt != nil ||
+		instance.State == nativeInstanceStateArchived {
 		return tools.ErrApprovalNoLongerValid
 	}
 	return nil

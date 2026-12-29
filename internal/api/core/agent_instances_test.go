@@ -54,15 +54,29 @@ func TestAgentInstanceReports(t *testing.T) {
 			t.Fatal(err)
 		}
 		held, _, err := repo.HoldContent(ctx, contentscan.Item{
-			InstanceID: own.ID, Source: "mail", SourceRef: "private-key", Rule: "override", ContentRedacted: "private-text",
+			InstanceID:      own.ID,
+			Source:          "mail",
+			SourceRef:       "private-key",
+			Rule:            "override",
+			ContentRedacted: "private-text",
 		})
 		if err != nil {
 			t.Fatal(err)
 		}
-		fixture := newHandlerFixture(t, &testutil.StubSessionManager{StatusFn: func(context.Context, string) (*session.Info, error) {
-			return &session.Info{ID: "caller", AgentName: "coder", ProfileID: own.ProfileID, State: session.StateActive,
-				EffectiveWorkspaceAccess: workspaceaccess.Unrestricted}, nil
-		}}, testutil.StubObserver{}, testutil.StubWorkspaceService{})
+		fixture := newHandlerFixture(
+			t,
+			&testutil.StubSessionManager{StatusFn: func(context.Context, string) (*session.Info, error) {
+				return &session.Info{
+					ID:                       "caller",
+					AgentName:                "coder",
+					ProfileID:                own.ProfileID,
+					State:                    session.StateActive,
+					EffectiveWorkspaceAccess: workspaceaccess.Unrestricted,
+				}, nil
+			}},
+			testutil.StubObserver{},
+			testutil.StubWorkspaceService{},
+		)
 		fixture.Handlers.WorkspaceAccess = testutil.StubWorkspaceAccessPolicy{
 			AuthorizeFn: func(context.Context, workspaceaccess.Request) (workspaceaccess.Decision, error) {
 				return workspaceaccess.Decision{Allowed: true}, nil
@@ -72,7 +86,10 @@ func TestAgentInstanceReports(t *testing.T) {
 			Callers: instanceAPIInputs{instance: own},
 		}}
 		fixture.Engine.GET("/instances/:id/suspicious-content", fixture.Handlers.AgentInstanceSuspiciousContent)
-		fixture.Engine.POST("/instances/:id/suspicious-content/:item_id/release", fixture.Handlers.AgentInstanceSuspiciousContent)
+		fixture.Engine.POST(
+			"/instances/:id/suspicious-content/:item_id/release",
+			fixture.Handlers.AgentInstanceSuspiciousContent,
+		)
 		path := "/instances/" + own.ID + "/suspicious-content"
 		req := httptest.NewRequestWithContext(ctx, http.MethodGet, path, nil)
 		req.Header.Set(agentidentity.HeaderSessionID, "caller")
@@ -91,7 +108,12 @@ func TestAgentInstanceReports(t *testing.T) {
 			}
 		}
 		for _, header := range []string{agentidentity.HeaderShellSession, agentidentity.HeaderSessionID} {
-			req := httptest.NewRequestWithContext(ctx, http.MethodPost, path+"/"+held.ID+"/release", strings.NewReader(`{"decision":"dismiss"}`))
+			req := httptest.NewRequestWithContext(
+				ctx,
+				http.MethodPost,
+				path+"/"+held.ID+"/release",
+				strings.NewReader(`{"decision":"dismiss"}`),
+			)
 			req.Header.Set(header, "caller")
 			resp := httptest.NewRecorder()
 			fixture.Engine.ServeHTTP(resp, req)

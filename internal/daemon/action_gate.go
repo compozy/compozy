@@ -107,8 +107,19 @@ func (g *daemonActionGate) decide(ctx context.Context, a boundAction) (actionRes
 			return actionResult{}, err
 		}
 		if granted || p.waiting {
-			record := agentinstance.ActionDecision{SessionID: info.ID, InstanceID: info.InstanceID, ToolID: a.call.Tool, InputDigest: digest,
-				Verdict: string(actiongate.Ask), Reason: "approval_waiting", DecidedBy: "policy", Subject: subject, Summary: cmp.Or(subject, a.call.Tool)}
+			record := agentinstance.ActionDecision{
+				SessionID:   info.ID,
+				InstanceID:  info.InstanceID,
+				ToolID:      a.call.Tool,
+				InputDigest: digest,
+				Verdict: string(
+					actiongate.Ask,
+				),
+				Reason:    "approval_waiting",
+				DecidedBy: "policy",
+				Subject:   subject,
+				Summary:   cmp.Or(subject, a.call.Tool),
+			}
 			if granted {
 				record.Verdict, record.Reason, record.DecidedBy = string(actiongate.Run), "person_approved", "person"
 			}

@@ -25,7 +25,11 @@ func (h *BaseHandlers) approvalContext(c *gin.Context) (context.Context, bool) {
 	return toolspkg.WithApprovalProfile(c.Request.Context(), string(lens.ID)), true
 }
 
-func (h *BaseHandlers) canReadHeldAction(ctx context.Context, caller approvalCaller, status toolspkg.ApprovalStatus) bool {
+func (h *BaseHandlers) canReadHeldAction(
+	ctx context.Context,
+	caller approvalCaller,
+	status toolspkg.ApprovalStatus,
+) bool {
 	return !caller.agent || (caller.session.ID != "" && h.Sessions != nil &&
 		session.CanAccessHeldApproval(ctx, h.Sessions.Status, caller.session.ID, status.SessionID))
 }
@@ -86,11 +90,20 @@ func (h *BaseHandlers) GetPendingToolApproval(c *gin.Context) {
 func (h *BaseHandlers) ResolvePendingToolApproval(c *gin.Context) {
 	var request contract.ResolveToolApprovalRequest
 	if err := decodeStrictJSONBody(c, &request); err != nil {
-		c.JSON(http.StatusBadRequest, contract.CmdPaletteError{Error: cmdPaletteInvalidRequestError, Message: err.Error()})
+		c.JSON(
+			http.StatusBadRequest,
+			contract.CmdPaletteError{Error: cmdPaletteInvalidRequestError, Message: err.Error()},
+		)
 		return
 	}
 	if request.Decision != toolspkg.ApprovalApproved && request.Decision != toolspkg.ApprovalDenied {
-		c.JSON(http.StatusBadRequest, contract.CmdPaletteError{Error: cmdPaletteInvalidRequestError, Message: "decision must be approved or denied"})
+		c.JSON(
+			http.StatusBadRequest,
+			contract.CmdPaletteError{
+				Error:   cmdPaletteInvalidRequestError,
+				Message: "decision must be approved or denied",
+			},
+		)
 		return
 	}
 	h.decidePendingToolApproval(c, request)
@@ -117,7 +130,12 @@ func (h *BaseHandlers) decidePendingToolApproval(c *gin.Context, request contrac
 		if !ok {
 			return
 		}
-		resolution := toolspkg.ApprovalResolution{Outcome: request.Decision, Edits: request.Edits, Note: request.Note, DecidedBy: "human"}
+		resolution := toolspkg.ApprovalResolution{
+			Outcome:   request.Decision,
+			Edits:     request.Edits,
+			Note:      request.Note,
+			DecidedBy: "human",
+		}
 		if caller.agent {
 			if !cancel {
 				h.respondPendingToolApprovalError(c, toolspkg.ErrApprovalUnauthorized)
@@ -134,7 +152,8 @@ func (h *BaseHandlers) decidePendingToolApproval(c *gin.Context, request contrac
 			h.respondPendingToolApprovalError(c, errors.New("held approvals are unavailable"))
 			return
 		}
-		if len(request.Edits) > 0 && (request.Decision != toolspkg.ApprovalApproved || current.Origin != toolspkg.ApprovalOriginHostedTool) {
+		if len(request.Edits) > 0 &&
+			(request.Decision != toolspkg.ApprovalApproved || current.Origin != toolspkg.ApprovalOriginHostedTool) {
 			respondApprovalEditDenied(c)
 			return
 		}
@@ -189,8 +208,11 @@ func writeApprovalLifecycle(c *gin.Context, status toolspkg.ApprovalStatus) {
 		}
 		if json.Unmarshal(status.Error, &failure) == nil && failure.Code == toolspkg.ErrApprovalNoLongerValid.Error() {
 			c.JSON(http.StatusConflict, contract.CmdPaletteError{
-				Error: failure.Code, Message: "The action no longer meets the current rules. It did not run.",
-				ApprovalStatus: status.ApprovalStatus, DecidedBy: status.DecidedBy, Edited: new(len(status.OriginalArgs) > 0),
+				Error:          failure.Code,
+				Message:        "The action no longer meets the current rules. It did not run.",
+				ApprovalStatus: status.ApprovalStatus,
+				DecidedBy:      status.DecidedBy,
+				Edited:         new(len(status.OriginalArgs) > 0),
 			})
 			return
 		}
@@ -199,21 +221,42 @@ func writeApprovalLifecycle(c *gin.Context, status toolspkg.ApprovalStatus) {
 }
 
 func respondApprovalEditDenied(c *gin.Context) {
-	c.JSON(http.StatusBadRequest, contract.CmdPaletteError{Error: "approval_edit_not_allowed", Message: "This approval does not permit the requested changes."})
+	c.JSON(
+		http.StatusBadRequest,
+		contract.CmdPaletteError{
+			Error:   "approval_edit_not_allowed",
+			Message: "This approval does not permit the requested changes.",
+		},
+	)
 }
 
 func (h *BaseHandlers) respondPendingToolApprovalError(c *gin.Context, err error) {
 	switch {
 	case errors.Is(err, toolspkg.ErrApprovalUnauthorized):
-		c.JSON(http.StatusForbidden, contract.CmdPaletteError{Error: "person_only", Message: "Only the operator can decide this action."})
+		c.JSON(
+			http.StatusForbidden,
+			contract.CmdPaletteError{Error: "person_only", Message: "Only the operator can decide this action."},
+		)
 	case errors.Is(err, toolspkg.ErrCannotDeferSecrets):
-		c.JSON(http.StatusBadRequest, contract.CmdPaletteError{Error: "cannot_defer_secrets", Message: "Remove credentials from the request."})
+		c.JSON(
+			http.StatusBadRequest,
+			contract.CmdPaletteError{Error: "cannot_defer_secrets", Message: "Remove credentials from the request."},
+		)
 	case errors.Is(err, toolspkg.ErrApprovalInvalid):
-		c.JSON(http.StatusBadRequest, contract.CmdPaletteError{Error: cmdPaletteInvalidRequestError, Message: "The approval request is invalid."})
+		c.JSON(
+			http.StatusBadRequest,
+			contract.CmdPaletteError{Error: cmdPaletteInvalidRequestError, Message: "The approval request is invalid."},
+		)
 	case errors.Is(err, toolspkg.ErrApprovalNotFound):
-		c.JSON(http.StatusNotFound, contract.CmdPaletteError{Error: "approval_not_found", Message: "approval not found"})
+		c.JSON(
+			http.StatusNotFound,
+			contract.CmdPaletteError{Error: "approval_not_found", Message: "approval not found"},
+		)
 	case errors.Is(err, toolspkg.ErrApprovalTerminal):
-		c.JSON(http.StatusConflict, contract.CmdPaletteError{Error: "approval_terminal", Message: "approval is already terminal"})
+		c.JSON(
+			http.StatusConflict,
+			contract.CmdPaletteError{Error: "approval_terminal", Message: "approval is already terminal"},
+		)
 	default:
 		c.JSON(FailureStatus(c, http.StatusServiceUnavailable, err), contract.CmdPaletteError{
 			Error: runtimeUnavailableErrorCode, Message: "tool approval runtime is unavailable",

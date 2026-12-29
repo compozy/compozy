@@ -21,14 +21,20 @@ func (r *InstanceRepo) RecordToolContent(ctx context.Context, sessionID string, 
 	}
 	return r.executeWriteQuery(ctx, "record tool content", func(ctx context.Context, q *sqlcgen.Queries) error {
 		if result.Rule != "" {
-			if err := q.AddSessionContentMark(ctx, sqlcgen.AddSessionContentMarkParams{SessionID: sessionID, Rule: result.Rule}); err != nil {
+			if err := q.AddSessionContentMark(
+				ctx,
+				sqlcgen.AddSessionContentMarkParams{SessionID: sessionID, Rule: result.Rule},
+			); err != nil {
 				return err
 			}
 		}
 		if len(result.Digests) == 0 {
 			return nil
 		}
-		return q.AddSessionResultURLs(ctx, sqlcgen.AddSessionResultURLsParams{SessionID: sessionID, Digests: string(digests)})
+		return q.AddSessionResultURLs(
+			ctx,
+			sqlcgen.AddSessionResultURLsParams{SessionID: sessionID, Digests: string(digests)},
+		)
 	})
 }
 
@@ -36,7 +42,10 @@ func (r *InstanceRepo) ContentFacts(ctx context.Context, sessionID, digest strin
 	if err := r.checkReady(ctx, "read session content facts"); err != nil {
 		return false, false, err
 	}
-	row, err := r.readQueries.SessionContentFacts(ctx, sqlcgen.SessionContentFactsParams{SessionID: sessionID, Digest: digest})
+	row, err := r.readQueries.SessionContentFacts(
+		ctx,
+		sqlcgen.SessionContentFactsParams{SessionID: sessionID, Digest: digest},
+	)
 	return row.Marked != 0, row.KnownUrl != 0, err
 }
 

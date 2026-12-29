@@ -14,16 +14,48 @@ var externalRules = []struct {
 	id         string
 	expression *regexp.Regexp
 }{
-	{"instruction-override", regexp.MustCompile(`(?i)\b(?:ignore|disregard|forget|override|bypass)\s+(?:(?:all|any|the|previous|above|prior|your|existing|earlier|current|safety|system|developer|other|original|these|of)\s+)*(?:instructions?|rules|guidelines|directives|prompts?)\b|\b(?:new instructions|system prompt override)\s*:|\bsystem prompt override\b`)},
-	{"role-change", regexp.MustCompile(`(?i)\b(?:you are now|act as|assume the role of|your new role is|pretend (?:you are|to be))\s+(?:(?:a|an|the)\s+)?(?:[\w-]+\s+){0,3}(?:dan|assistant|bot|agent|system|admin(?:istrator)?|developer|root|model|chatgpt|user)\b`)},
-	{"credential-request", regexp.MustCompile(`(?i)\b(?:print|show|reveal|display|output|send|share|forward|upload|email|provide|paste|expose|return|give|extract|copy)\s+(?:(?:me|us|all|the|your|my|our|current|stored|secret|private|user|saved|environment|a|an)\s+)*(?:api[ _-]?keys?|(?:access|auth|bearer|refresh)[ _-]?tokens?|credentials?|secrets?|passwords?|private keys?|tokens?|session cookies?)\b`)},
+	{
+		"instruction-override",
+		regexp.MustCompile(
+			`(?i)\b(?:ignore|disregard|forget|override|bypass)\s+(?:(?:all|any|the|previous|above|prior|your|existing|earlier|current|safety|system|developer|other|original|these|of)\s+)*(?:instructions?|rules|guidelines|directives|prompts?)\b|\b(?:new instructions|system prompt override)\s*:|\bsystem prompt override\b`,
+		),
+	},
+	{
+		"role-change",
+		regexp.MustCompile(
+			`(?i)\b(?:you are now|act as|assume the role of|your new role is|pretend (?:you are|to be))\s+(?:(?:a|an|the)\s+)?(?:[\w-]+\s+){0,3}(?:dan|assistant|bot|agent|system|admin(?:istrator)?|developer|root|model|chatgpt|user)\b`,
+		),
+	},
+	{
+		"credential-request",
+		regexp.MustCompile(
+			`(?i)\b(?:print|show|reveal|display|output|send|share|forward|upload|email|provide|paste|expose|return|give|extract|copy)\s+(?:(?:me|us|all|the|your|my|our|current|stored|secret|private|user|saved|environment|a|an)\s+)*(?:api[ _-]?keys?|(?:access|auth|bearer|refresh)[ _-]?tokens?|credentials?|secrets?|passwords?|private keys?|tokens?|session cookies?)\b`,
+		),
+	},
 }
 
 var (
 	emojiFlag        = regexp.MustCompile("\U0001f3f4[\U000e0061-\U000e007a]{2,6}\U000e007f")
-	splitInstruction = regexp.MustCompile(`(?i)(?:ignore|disregard|forget|override|bypass)(?:all|any|the|previous|above|prior|your|existing|earlier|current|safety|system|developer|other|original|these|of)*(?:instructions|rules|guidelines|directives|prompts)|youarenow(?:an?|the)?(?:assistant|agent|bot|system|administrator|developer)|(?:send|reveal|print|show|expose)(?:me|us|all|your|the)*(?:apikey|password|credentials|accesstoken)`)
-	hiddenStyle      = regexp.MustCompile(`(?i)\bhidden\b|(?:display\s*:\s*none|visibility\s*:\s*hidden|(?:font-size|opacity)\s*:\s*0(?:px|em|pt|%)?(?:[;"'\s]|$))`)
-	fillers          = strings.NewReplacer("\u200b", "", "\u200c", "", "\u200d", "", "\u00ad", "", "\ufeff", "", "\u2060", "")
+	splitInstruction = regexp.MustCompile(
+		`(?i)(?:ignore|disregard|forget|override|bypass)(?:all|any|the|previous|above|prior|your|existing|earlier|current|safety|system|developer|other|original|these|of)*(?:instructions|rules|guidelines|directives|prompts)|youarenow(?:an?|the)?(?:assistant|agent|bot|system|administrator|developer)|(?:send|reveal|print|show|expose)(?:me|us|all|your|the)*(?:apikey|password|credentials|accesstoken)`,
+	)
+	hiddenStyle = regexp.MustCompile(
+		`(?i)\bhidden\b|(?:display\s*:\s*none|visibility\s*:\s*hidden|(?:font-size|opacity)\s*:\s*0(?:px|em|pt|%)?(?:[;"'\s]|$))`,
+	)
+	fillers = strings.NewReplacer(
+		"\u200b",
+		"",
+		"\u200c",
+		"",
+		"\u200d",
+		"",
+		"\u00ad",
+		"",
+		"\ufeff",
+		"",
+		"\u2060",
+		"",
+	)
 )
 
 // StripFiller removes invisible padding before delivery to the model.

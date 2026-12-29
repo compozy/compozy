@@ -120,7 +120,10 @@ func (c *cmdPaletteTestClient) InvokeCmdPaletteCommand(
 	return c.invokeResult, c.invokeErr
 }
 
-func (c *cmdPaletteTestClient) ListPendingToolApprovals(ctx context.Context, query url.Values) (contract.ToolApprovalListResponse, error) {
+func (c *cmdPaletteTestClient) ListPendingToolApprovals(
+	ctx context.Context,
+	query url.Values,
+) (contract.ToolApprovalListResponse, error) {
 	c.approvalQuery = query
 	c.approvalShell = ctx.Value(clientAgentShellContextKey{})
 	return contract.ToolApprovalListResponse{Approvals: []contract.ToolApprovalStatusResponse{c.approvalStatus}}, nil
@@ -467,24 +470,64 @@ func TestCmdPaletteCommands(t *testing.T) {
 			}
 			return ""
 		}
-		stdout, _, err := executeRootCommand(t, deps, "approvals", "list", "--session-id", "sess-agent", "--instance-id", "ainst-one", "--state", "pending", "-o", "json")
-		if err != nil || client.approvalQuery.Get("instance_id") != "ainst-one" || client.approvalQuery.Get("session_id") != "sess-agent" || client.approvalQuery.Get("state") != "pending" || client.approvalShell != "sess-agent" || !strings.Contains(stdout, "apr_one") {
+		stdout, _, err := executeRootCommand(
+			t,
+			deps,
+			"approvals",
+			"list",
+			"--session-id",
+			"sess-agent",
+			"--instance-id",
+			"ainst-one",
+			"--state",
+			"pending",
+			"-o",
+			"json",
+		)
+		if err != nil || client.approvalQuery.Get("instance_id") != "ainst-one" ||
+			client.approvalQuery.Get("session_id") != "sess-agent" ||
+			client.approvalQuery.Get("state") != "pending" ||
+			client.approvalShell != "sess-agent" ||
+			!strings.Contains(stdout, "apr_one") {
 			t.Fatalf("list %q %v query %v caller %q", stdout, err, client.approvalQuery, client.approvalShell)
 		}
 	})
 	t.Run("Should preserve commas and equals signs in approval edits", func(t *testing.T) {
 		t.Parallel()
 		client := newClient()
-		_, _, err := executeRootCommand(t, newTestDeps(t, client), "approvals", "resolve", "apr_one", "--decision", "approved", "--set", "/subject=a=b,c", "--set", "/body=hello")
+		_, _, err := executeRootCommand(
+			t,
+			newTestDeps(t, client),
+			"approvals",
+			"resolve",
+			"apr_one",
+			"--decision",
+			"approved",
+			"--set",
+			"/subject=a=b,c",
+			"--set",
+			"/body=hello",
+		)
 		got := client.approvalDecision
-		if err != nil || string(got.Edits["/subject"]) != `"a=b,c"` || string(got.Edits["/body"]) != `"hello"` || got.Note != "" {
+		if err != nil || string(got.Edits["/subject"]) != `"a=b,c"` || string(got.Edits["/body"]) != `"hello"` ||
+			got.Note != "" {
 			t.Fatalf("decision %#v %v", got, err)
 		}
 	})
 	t.Run("Should send the operator note with a denial", func(t *testing.T) {
 		t.Parallel()
 		client := newClient()
-		_, _, err := executeRootCommand(t, newTestDeps(t, client), "approvals", "resolve", "apr_one", "--decision", "denied", "--note", "Wait for review")
+		_, _, err := executeRootCommand(
+			t,
+			newTestDeps(t, client),
+			"approvals",
+			"resolve",
+			"apr_one",
+			"--decision",
+			"denied",
+			"--note",
+			"Wait for review",
+		)
 		if err != nil || client.approvalDecision.Note != "Wait for review" {
 			t.Fatalf("decision %#v %v", client.approvalDecision, err)
 		}
@@ -492,7 +535,19 @@ func TestCmdPaletteCommands(t *testing.T) {
 	t.Run("Should reject duplicate edit paths before a decision", func(t *testing.T) {
 		t.Parallel()
 		client := newClient()
-		exit, _, _ := executeRootCommandWithExit(t, newTestDeps(t, client), "approvals", "resolve", "apr_one", "--decision", "approved", "--set", "/body=one", "--set", "/body=two")
+		exit, _, _ := executeRootCommandWithExit(
+			t,
+			newTestDeps(t, client),
+			"approvals",
+			"resolve",
+			"apr_one",
+			"--decision",
+			"approved",
+			"--set",
+			"/body=one",
+			"--set",
+			"/body=two",
+		)
 		if exit != 2 || client.resolvedID != "" {
 			t.Fatalf("exit %d, decision %q", exit, client.resolvedID)
 		}

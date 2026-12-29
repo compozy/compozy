@@ -16,7 +16,13 @@ type ProviderHold struct {
 	Begin    func(context.Context) (notify func(), err error)
 }
 
-func (p *AgentProcess) awaitProviderHold(ctx context.Context, pending *pendingPermission, actor string, hold *ProviderHold, announce func()) (permissionDecision, string) {
+func (p *AgentProcess) awaitProviderHold(
+	ctx context.Context,
+	pending *pendingPermission,
+	actor string,
+	hold *ProviderHold,
+	announce func(),
+) (permissionDecision, string) {
 	wait := max(time.Until(pending.expiresAt), 0)
 	if hold == nil || hold.Begin == nil || hold.Delay >= wait {
 		announce()
@@ -50,10 +56,15 @@ func (p *AgentProcess) awaitProviderHold(ctx context.Context, pending *pendingPe
 	return p.awaitPendingPermission(ctx, pending, max(time.Until(pending.expiresAt), 0), actor)
 }
 
-func (p *AgentProcess) transferPermission(ctx context.Context, pending *pendingPermission, hold *ProviderHold) (func(), bool) {
+func (p *AgentProcess) transferPermission(
+	ctx context.Context,
+	pending *pendingPermission,
+	hold *ProviderHold,
+) (func(), bool) {
 	p.pendingPermissionMu.Lock()
 	defer p.pendingPermissionMu.Unlock()
-	if p.pendingPermissions[pending.requestID] != pending || ctx.Err() != nil || p.permissionConnectionClosed() || !timeNowUTC().Before(pending.expiresAt) {
+	if p.pendingPermissions[pending.requestID] != pending || ctx.Err() != nil || p.permissionConnectionClosed() ||
+		!timeNowUTC().Before(pending.expiresAt) {
 		return nil, false
 	}
 	if _, ok := pending.supportedDecisions[decisionAllowOnce]; !ok {

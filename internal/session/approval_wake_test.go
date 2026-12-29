@@ -50,7 +50,9 @@ func recoverWakeFixture(t *testing.T, h *harness) {
 func assertWakeState(t *testing.T, db *globaldb.GlobalDB, want, target string) {
 	t.Helper()
 	var state, sessionID string
-	err := db.DB().QueryRowContext(t.Context(), `SELECT wake_state,COALESCE(wake_session_id,'') FROM tool_approval_pending WHERE approval_id='apr_wake'`).Scan(&state, &sessionID)
+	err := db.DB().
+		QueryRowContext(t.Context(), `SELECT wake_state,COALESCE(wake_session_id,'') FROM tool_approval_pending WHERE approval_id='apr_wake'`).
+		Scan(&state, &sessionID)
 	if err != nil || state != want || sessionID != target {
 		t.Fatalf("wake state=%s session=%s err=%v", state, sessionID, err)
 	}
@@ -68,22 +70,29 @@ func TestApprovalWakeReceipt(t *testing.T) {
 		recoverWakeFixture(t, h)
 		assertWakeState(t, db, "queued", s.ID)
 		_, entry, err := db.ApprovalWake(ctx, "apr_wake")
-		if err != nil || entry.MessageID != "approval:apr_wake" || entry.HumanIngress || strings.Contains(entry.Text, "do-not-disclose") || !strings.Contains(entry.Text, "edited@example.com") {
+		if err != nil || entry.MessageID != "approval:apr_wake" || entry.HumanIngress ||
+			strings.Contains(entry.Text, "do-not-disclose") ||
+			!strings.Contains(entry.Text, "edited@example.com") {
 			t.Fatalf("queue entry=%+v err=%v", entry, err)
 		}
 		second := createSession(t, h)
 		registerManagerInputQueueSession(t, db, h, second)
 		t.Cleanup(func() { reportSessionStop(t, h, second.ID) })
-		if _, err := db.DB().ExecContext(ctx, `UPDATE sessions SET instance_id=? WHERE id=?`, instance, second.ID); err != nil {
+		if _, err := db.DB().
+			ExecContext(ctx, `UPDATE sessions SET instance_id=? WHERE id=?`, instance, second.ID); err != nil {
 			t.Fatal(err)
 		}
-		if _, err := db.DB().ExecContext(ctx, `UPDATE agent_instances SET main_session_id=? WHERE id=?`, second.ID, instance); err != nil {
+		if _, err := db.DB().
+			ExecContext(ctx, `UPDATE agent_instances SET main_session_id=? WHERE id=?`, second.ID, instance); err != nil {
 			t.Fatal(err)
 		}
 		recoverWakeFixture(t, h)
 		assertWakeState(t, db, "queued", second.ID)
 		var old string
-		if err := db.DB().QueryRowContext(ctx, `SELECT status FROM session_input_queue WHERE id=?`, entry.ID).Scan(&old); err != nil || old != "canceled" {
+		if err := db.DB().
+			QueryRowContext(ctx, `SELECT status FROM session_input_queue WHERE id=?`, entry.ID).
+			Scan(&old); err != nil ||
+			old != "canceled" {
 			t.Fatalf("old status=%s err=%v", old, err)
 		}
 		if _, err := db.Instances().Resume(ctx, instance, 10, true); err != nil {
@@ -99,7 +108,8 @@ func TestApprovalWakeReceipt(t *testing.T) {
 			t.Fatalf("provider calls=%v", calls)
 		}
 		meta := calls[1].Meta.Synthetic
-		if meta.OriginSessionID != s.ID || meta.RequestID != "request:1" || meta.WakeEventID != "apr_wake" || meta.Kind != approvalResultKind {
+		if meta.OriginSessionID != s.ID || meta.RequestID != "request:1" || meta.WakeEventID != "apr_wake" ||
+			meta.Kind != approvalResultKind {
 			t.Fatalf("identity=%+v", meta)
 		}
 	})
@@ -132,7 +142,10 @@ func TestApprovalWakeReceipt(t *testing.T) {
 		recoverWakeFixture(t, h)
 		assertWakeState(t, db, "done", s.ID)
 		var rows int
-		if err := db.DB().QueryRowContext(ctx, `SELECT count(*) FROM session_input_queue WHERE message_id='approval:apr_wake'`).Scan(&rows); err != nil || rows != 2 {
+		if err := db.DB().
+			QueryRowContext(ctx, `SELECT count(*) FROM session_input_queue WHERE message_id='approval:apr_wake'`).
+			Scan(&rows); err != nil ||
+			rows != 2 {
 			t.Fatalf("attempts=%d err=%v", rows, err)
 		}
 	})
@@ -156,7 +169,10 @@ func TestApprovalWakeReceipt(t *testing.T) {
 		}
 		assertWakeState(t, db, "none", s.ID)
 		var status string
-		if err := db.DB().QueryRowContext(ctx, `SELECT approval_status FROM tool_approval_pending WHERE approval_id='apr_pending'`).Scan(&status); err != nil || status != "canceled" {
+		if err := db.DB().
+			QueryRowContext(ctx, `SELECT approval_status FROM tool_approval_pending WHERE approval_id='apr_pending'`).
+			Scan(&status); err != nil ||
+			status != "canceled" {
 			t.Fatalf("status=%s err=%v", status, err)
 		}
 	})
@@ -168,7 +184,8 @@ func TestProviderWakeGrant(t *testing.T) {
 		t.Parallel()
 		h, s, db, instance := pendingWakeFixture(t)
 		ctx := t.Context()
-		if _, err := db.DB().ExecContext(ctx, `UPDATE tool_approval_pending SET origin='provider_request',target_json=json_set(target_json,'$.tool_name','send_mail','$.cwd','/work'),target_kind='provider_action',tool_id=NULL,execution_status=NULL,executed_at=NULL,result_json=NULL,grant_state='waiting' WHERE approval_id='apr_wake'`); err != nil {
+		if _, err := db.DB().
+			ExecContext(ctx, `UPDATE tool_approval_pending SET origin='provider_request',target_json=json_set(target_json,'$.tool_name','send_mail','$.cwd','/work'),target_kind='provider_action',tool_id=NULL,execution_status=NULL,executed_at=NULL,result_json=NULL,grant_state='waiting' WHERE approval_id='apr_wake'`); err != nil {
 			t.Fatal(err)
 		}
 		if _, err := db.Instances().Pause(ctx, instance, "operator"); err != nil {
@@ -179,7 +196,9 @@ func TestProviderWakeGrant(t *testing.T) {
 		grant := func() (string, int64, error) {
 			var state string
 			var deadline int64
-			err := db.DB().QueryRowContext(ctx, `SELECT grant_state,COALESCE(grant_expires_at,0) FROM tool_approval_pending WHERE approval_id='apr_wake'`).Scan(&state, &deadline)
+			err := db.DB().
+				QueryRowContext(ctx, `SELECT grant_state,COALESCE(grant_expires_at,0) FROM tool_approval_pending WHERE approval_id='apr_wake'`).
+				Scan(&state, &deadline)
 			return state, deadline, err
 		}
 		if state, deadline, err := grant(); err != nil || state != "waiting" || deadline != 0 {
@@ -217,38 +236,46 @@ func TestProviderWakeGrant(t *testing.T) {
 
 func TestApprovalWakeChildRouting(t *testing.T) {
 	t.Parallel()
-	t.Run("Should return a finished child result to its main without transferring a provider grant", func(t *testing.T) {
-		t.Parallel()
-		h, main, db, _ := pendingWakeFixture(t)
-		ctx := t.Context()
-		child := createSession(t, h)
-		registerManagerInputQueueSession(t, db, h, child)
-		t.Cleanup(func() { reportSessionStop(t, h, child.ID) })
-		if _, err := db.DB().ExecContext(ctx, `UPDATE sessions SET root_session_id=?,parent_session_id=? WHERE id=?`, main.ID, main.ID, child.ID); err != nil {
-			t.Fatal(err)
-		}
-		if _, err := db.DB().ExecContext(ctx, `UPDATE tool_approval_pending SET session_id=? WHERE approval_id='apr_wake'`, child.ID); err != nil {
-			t.Fatal(err)
-		}
-		target := func(want string) {
-			t.Helper()
-			row, _, err := db.ApprovalWake(ctx, "apr_wake")
-			if err != nil || row.Target != want {
-				t.Fatalf("wake target=%s want=%s err=%v", row.Target, want, err)
+	t.Run(
+		"Should return a finished child result to its main without transferring a provider grant",
+		func(t *testing.T) {
+			t.Parallel()
+			h, main, db, _ := pendingWakeFixture(t)
+			ctx := t.Context()
+			child := createSession(t, h)
+			registerManagerInputQueueSession(t, db, h, child)
+			t.Cleanup(func() { reportSessionStop(t, h, child.ID) })
+			if _, err := db.DB().
+				ExecContext(ctx, `UPDATE sessions SET root_session_id=?,parent_session_id=? WHERE id=?`, main.ID, main.ID, child.ID); err != nil {
+				t.Fatal(err)
 			}
-		}
-		target(child.ID)
-		if _, err := db.DB().ExecContext(ctx, `UPDATE sessions SET state='stopped' WHERE id=?`, child.ID); err != nil {
-			t.Fatal(err)
-		}
-		target(main.ID)
-		if _, err := db.DB().ExecContext(ctx, `UPDATE tool_approval_pending SET origin='provider_request',target_kind='provider_action',tool_id=NULL,execution_status=NULL,executed_at=NULL,result_json=NULL,grant_state='waiting' WHERE approval_id='apr_wake'`); err != nil {
-			t.Fatal(err)
-		}
-		target("")
-		if _, err := db.DB().ExecContext(ctx, `UPDATE sessions SET state='active' WHERE id=?`, child.ID); err != nil {
-			t.Fatal(err)
-		}
-		target(child.ID)
-	})
+			if _, err := db.DB().
+				ExecContext(ctx, `UPDATE tool_approval_pending SET session_id=? WHERE approval_id='apr_wake'`, child.ID); err != nil {
+				t.Fatal(err)
+			}
+			target := func(want string) {
+				t.Helper()
+				row, _, err := db.ApprovalWake(ctx, "apr_wake")
+				if err != nil || row.Target != want {
+					t.Fatalf("wake target=%s want=%s err=%v", row.Target, want, err)
+				}
+			}
+			target(child.ID)
+			if _, err := db.DB().
+				ExecContext(ctx, `UPDATE sessions SET state='stopped' WHERE id=?`, child.ID); err != nil {
+				t.Fatal(err)
+			}
+			target(main.ID)
+			if _, err := db.DB().
+				ExecContext(ctx, `UPDATE tool_approval_pending SET origin='provider_request',target_kind='provider_action',tool_id=NULL,execution_status=NULL,executed_at=NULL,result_json=NULL,grant_state='waiting' WHERE approval_id='apr_wake'`); err != nil {
+				t.Fatal(err)
+			}
+			target("")
+			if _, err := db.DB().
+				ExecContext(ctx, `UPDATE sessions SET state='active' WHERE id=?`, child.ID); err != nil {
+				t.Fatal(err)
+			}
+			target(child.ID)
+		},
+	)
 }

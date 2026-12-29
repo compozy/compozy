@@ -196,26 +196,26 @@ Esses payloads contêm IDs, digests e dados do autor sem conteúdo sensível. El
 
 ### Agentes always-on
 
-| Evento                           | Síncrono      | Payload                | Patch                           | Quando dispara                                                                         |
-| -------------------------------- | ------------- | ---------------------- | ------------------------------- | -------------------------------------------------------------------------------------- |
-| `agent.instance.created`         | Só assíncrono | `AgentInstancePayload` | `AgentInstanceObservationPatch` | Depois que um agente always-on recebe sua sessão principal.                            |
-| `agent.instance.adopted`         | Só assíncrono | `AgentInstancePayload` | `AgentInstanceObservationPatch` | Depois que uma sessão existente passa a ser a sessão principal de um agente always-on. |
-| `agent.instance.paused`          | Só assíncrono | `AgentInstancePayload` | `AgentInstanceObservationPatch` | Depois que um agente always-on é pausado.                                              |
-| `agent.instance.resumed`         | Só assíncrono | `AgentInstancePayload` | `AgentInstanceObservationPatch` | Depois que um agente always-on pausado é retomado.                                     |
-| `agent.instance.archived`        | Só assíncrono | `AgentInstancePayload` | `AgentInstanceObservationPatch` | Depois que um agente always-on é arquivado.                                            |
-| `agent.instance.proposal.picked` | Só assíncrono | `AgentInstancePayload` | `AgentInstanceObservationPatch` | Depois que uma pessoa escolhe uma proposta de um relatório de check-in.                |
-| `agent.instance.follow_up.changed` | Só assíncrono | `AgentInstancePayload` | `AgentInstanceObservationPatch` | Quando um acompanhamento muda de estado. |
+| Evento                             | Síncrono      | Payload                | Patch                           | Quando dispara                                                                         |
+| ---------------------------------- | ------------- | ---------------------- | ------------------------------- | -------------------------------------------------------------------------------------- |
+| `agent.instance.created`           | Só assíncrono | `AgentInstancePayload` | `AgentInstanceObservationPatch` | Depois que um agente always-on recebe sua sessão principal.                            |
+| `agent.instance.adopted`           | Só assíncrono | `AgentInstancePayload` | `AgentInstanceObservationPatch` | Depois que uma sessão existente passa a ser a sessão principal de um agente always-on. |
+| `agent.instance.paused`            | Só assíncrono | `AgentInstancePayload` | `AgentInstanceObservationPatch` | Depois que um agente always-on é pausado.                                              |
+| `agent.instance.resumed`           | Só assíncrono | `AgentInstancePayload` | `AgentInstanceObservationPatch` | Depois que um agente always-on pausado é retomado.                                     |
+| `agent.instance.archived`          | Só assíncrono | `AgentInstancePayload` | `AgentInstanceObservationPatch` | Depois que um agente always-on é arquivado.                                            |
+| `agent.instance.proposal.picked`   | Só assíncrono | `AgentInstancePayload` | `AgentInstanceObservationPatch` | Depois que uma pessoa escolhe uma proposta de um relatório de check-in.                |
+| `agent.instance.follow_up.changed` | Só assíncrono | `AgentInstancePayload` | `AgentInstanceObservationPatch` | Quando um acompanhamento muda de estado.                                               |
 
 ## Eventos de turnos e mensagens
 
-| Evento          | Síncrono      | Payload               | Patch               | Quando dispara                                            |
-| --------------- | ------------- | --------------------- | ------------------- | --------------------------------------------------------- |
-| `turn.start`    | Sim           | `TurnStartPayload`    | `TurnStartPatch`    | No início de um turno do agente.                          |
+| Evento                  | Síncrono      | Payload                      | Patch                             | Quando dispara                                                            |
+| ----------------------- | ------------- | ---------------------------- | --------------------------------- | ------------------------------------------------------------------------- |
+| `turn.start`            | Sim           | `TurnStartPayload`           | `TurnStartPatch`                  | No início de um turno do agente.                                          |
 | `turn.delivery_checked` | Só assíncrono | `TurnDeliveryCheckedPayload` | `AuthoredContextObservationPatch` | Depois que o daemon registra a verificação da entrega de uma solicitação. |
-| `turn.end`      | Sim           | `TurnEndPayload`      | `TurnEndPatch`      | No fim de um turno do agente.                             |
-| `message.start` | Sim           | `MessageStartPayload` | `MessageStartPatch` | No início da transmissão de uma mensagem.                 |
-| `message.delta` | Só assíncrono | `MessageDeltaPayload` | `MessageDeltaPatch` | A cada trecho incremental de uma mensagem em transmissão. |
-| `message.end`   | Sim           | `MessageEndPayload`   | `MessageEndPatch`   | No fim da transmissão de uma mensagem.                    |
+| `turn.end`              | Sim           | `TurnEndPayload`             | `TurnEndPatch`                    | No fim de um turno do agente.                                             |
+| `message.start`         | Sim           | `MessageStartPayload`        | `MessageStartPatch`               | No início da transmissão de uma mensagem.                                 |
+| `message.delta`         | Só assíncrono | `MessageDeltaPayload`        | `MessageDeltaPatch`               | A cada trecho incremental de uma mensagem em transmissão.                 |
+| `message.end`           | Sim           | `MessageEndPayload`          | `MessageEndPatch`                 | No fim da transmissão de uma mensagem.                                    |
 
 Patches de turno podem definir `labels` e incluem os campos comuns de recusa. Uma recusa de turno interrompe a sequência de hooks. Os eventos de turno atuais não devolvem ao usuário um erro de recusa visível. Patches de mensagem podem substituir `role`, `delta_type` ou `text`. Somente `message.start` e `message.end` aceitam hooks síncronos. Observações de uso e de runtime podem chegar entre os trechos enquanto a mesma mensagem permanece aberta.
 
@@ -243,14 +243,14 @@ Os payloads de ferramentas incluem `tool_call_id`, o `tool_id` canônico, `read_
 
 ## Eventos de permissão
 
-| Evento                | Síncrono      | Payload                     | Patch                     | Quando dispara                                  |
-| --------------------- | ------------- | --------------------------- | ------------------------- | ----------------------------------------------- |
-| `permission.request`  | Sim           | `PermissionRequestPayload`  | `PermissionRequestPatch`  | Antes da resolução de uma decisão de permissão. |
-| `approval.held` | Só assíncrono | `ApprovalObservationPayload` | `ApprovalObservationPatch` | Quando o daemon registra uma nova ação pendente. |
-| `approval.executed` | Só assíncrono | `ApprovalObservationPayload` | `ApprovalObservationPatch` | Depois que o daemon registra o resultado de uma chamada aprovada. |
-| `permission.reviewed` | Só assíncrono | `PermissionReviewedPayload` | `PermissionReviewedPatch` | Após o daemon registrar a revisão. O evento omite os argumentos da ferramenta. |
-| `permission.resolved` | Só assíncrono | `PermissionResolvedPayload` | `PermissionResolvedPatch` | Após a resolução de uma decisão de permissão.   |
-| `permission.denied`   | Só assíncrono | `PermissionDeniedPayload`   | `PermissionDeniedPatch`   | Após a resolução de uma recusa de permissão.    |
+| Evento                | Síncrono      | Payload                      | Patch                      | Quando dispara                                                                 |
+| --------------------- | ------------- | ---------------------------- | -------------------------- | ------------------------------------------------------------------------------ |
+| `permission.request`  | Sim           | `PermissionRequestPayload`   | `PermissionRequestPatch`   | Antes da resolução de uma decisão de permissão.                                |
+| `approval.held`       | Só assíncrono | `ApprovalObservationPayload` | `ApprovalObservationPatch` | Quando o daemon registra uma nova ação pendente.                               |
+| `approval.executed`   | Só assíncrono | `ApprovalObservationPayload` | `ApprovalObservationPatch` | Depois que o daemon registra o resultado de uma chamada aprovada.              |
+| `permission.reviewed` | Só assíncrono | `PermissionReviewedPayload`  | `PermissionReviewedPatch`  | Após o daemon registrar a revisão. O evento omite os argumentos da ferramenta. |
+| `permission.resolved` | Só assíncrono | `PermissionResolvedPayload`  | `PermissionResolvedPatch`  | Após a resolução de uma decisão de permissão.                                  |
+| `permission.denied`   | Só assíncrono | `PermissionDeniedPayload`    | `PermissionDeniedPatch`    | Após a resolução de uma recusa de permissão.                                   |
 
 Patches de `permission.request` podem definir `decision`, `decision_class` e `reason` ou recusar a solicitação. O CompozyOS recusa patches que tentem elevar permissões convertendo uma decisão de bloqueio, negação ou rejeição em autorização. Essas execuções de hooks recebem o registro `rejected`. Os payloads de solicitação e resolução incluem `tool_input`. Os de recusa omitem esse campo para não expor a entrada recusada a hooks assíncronos.
 

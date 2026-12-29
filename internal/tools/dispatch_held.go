@@ -38,7 +38,13 @@ type approvedDispatch struct {
 }
 
 // DispatchApproved repeats admission and binds the durable claim to this invocation only.
-func DispatchApproved(ctx context.Context, registry Registry, scope Scope, call CallRequest, claim func(context.Context) error) (ToolResult, error) {
+func DispatchApproved(
+	ctx context.Context,
+	registry Registry,
+	scope Scope,
+	call CallRequest,
+	claim func(context.Context) error,
+) (ToolResult, error) {
 	if claim == nil || scope.Operator || scope.RemoteCaller != nil || scope.SessionID == "" || registry == nil {
 		return ToolResult{}, ErrApprovalInvalid
 	}
@@ -64,7 +70,12 @@ func (r CallRequest) verifyApprovedInput() error {
 	return nil
 }
 
-func (r *RuntimeRegistry) heldResult(ctx context.Context, target *dispatchTarget, req CallRequest, started time.Time) (ToolResult, error) {
+func (r *RuntimeRegistry) heldResult(
+	ctx context.Context,
+	target *dispatchTarget,
+	req CallRequest,
+	started time.Time,
+) (ToolResult, error) {
 	ticket := req.disposition.ticket
 	data, err := json.Marshal(struct {
 		State      string    `json:"state"`
@@ -75,13 +86,23 @@ func (r *RuntimeRegistry) heldResult(ctx context.Context, target *dispatchTarget
 		return ToolResult{}, err
 	}
 	const text = "This action needs approval. Continue with independent work. Do not repeat this call."
-	result := ToolResult{Structured: data, Content: []ToolContent{{Type: "text", Text: text}}, Bytes: int64(len(text) + len(data))}
+	result := ToolResult{
+		Structured: data,
+		Content:    []ToolContent{{Type: "text", Text: text}},
+		Bytes:      int64(len(text) + len(data)),
+	}
 	req.ApprovalLabel = "held"
 	if target.audit != nil {
 		target.audit.approvalID = ticket.ApprovalID
 		target.audit.input = req.Input
 	}
-	if err := r.emit(ctx, target, req, ToolCallHeld, ToolEventData{StartedAt: started, Input: req.Input, Result: result}); err != nil {
+	if err := r.emit(
+		ctx,
+		target,
+		req,
+		ToolCallHeld,
+		ToolEventData{StartedAt: started, Input: req.Input, Result: result},
+	); err != nil {
 		return ToolResult{}, err
 	}
 	return result, nil

@@ -258,7 +258,8 @@ func (r *RuntimeRegistry) applyPreCallHook(
 		hookReq.Input = bytes.Clone(req.Input)
 	}
 	patchedReq, err := r.runPreCallHook(ctx, scope, target, hookReq)
-	if err == nil && (scope.RemoteCaller != nil || req.ApprovedDispatch()) && !bytes.Equal(req.Input, patchedReq.Input) {
+	if err == nil && (scope.RemoteCaller != nil || req.ApprovedDispatch()) &&
+		!bytes.Equal(req.Input, patchedReq.Input) {
 		err = NewToolError(
 			ErrorCodeDenied,
 			req.ToolID,

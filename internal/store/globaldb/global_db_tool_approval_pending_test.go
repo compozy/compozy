@@ -151,7 +151,10 @@ type heldTestDispatcher struct {
 	calls atomic.Int32
 }
 
-func (d *heldTestDispatcher) DispatchApproval(ctx context.Context, status toolspkg.ApprovalStatus) (json.RawMessage, error) {
+func (d *heldTestDispatcher) DispatchApproval(
+	ctx context.Context,
+	status toolspkg.ApprovalStatus,
+) (json.RawMessage, error) {
 	if err := d.db.ClaimHostedApproval(ctx, status.ApprovalID, time.Now().UTC()); err != nil {
 		return nil, err
 	}
@@ -184,12 +187,16 @@ func TestGlobalDBHeldApprovals(t *testing.T) {
 		ctx, db, request := newHeldApprovalTest(t)
 		dispatcher := &heldTestDispatcher{db: db}
 		var wakes, held atomic.Int32
-		coordinator, err := toolspkg.NewApprovalCoordinator(db, dispatcher, toolspkg.WithApprovalWakeChanged(func() { wakes.Add(1) }),
+		coordinator, err := toolspkg.NewApprovalCoordinator(
+			db,
+			dispatcher,
+			toolspkg.WithApprovalWakeChanged(func() { wakes.Add(1) }),
 			toolspkg.WithApprovalObserver(func(_ context.Context, status toolspkg.ApprovalStatus) {
 				if status.ApprovalStatus == toolspkg.ApprovalPending {
 					held.Add(1)
 				}
-			}))
+			}),
+		)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -216,17 +223,32 @@ func TestGlobalDBHeldApprovals(t *testing.T) {
 		if errs[0] != nil || errs[1] != nil || id == "" || tickets[1].ApprovalID != id || dispatcher.calls.Load() != 0 {
 			t.Fatalf("duplicate tickets %+v, errors %v", tickets, errs)
 		}
-		rows, err := coordinator.List(ctx, toolspkg.ApprovalFilter{InstanceID: request.InstanceID, SessionID: request.SessionID})
-		if err != nil || len(rows) != 1 || len(rows[0].EditableInput) != 1 || rows[0].InputDigest == "" || rows[0].InputDigest != rows[0].RequestDigest {
+		rows, err := coordinator.List(
+			ctx,
+			toolspkg.ApprovalFilter{InstanceID: request.InstanceID, SessionID: request.SessionID},
+		)
+		if err != nil || len(rows) != 1 || len(rows[0].EditableInput) != 1 || rows[0].InputDigest == "" ||
+			rows[0].InputDigest != rows[0].RequestDigest {
 			t.Fatalf("pending rows %+v: %v", rows, err)
 		}
-		foreign, err := coordinator.List(toolspkg.WithApprovalProfile(ctx, "foreign"), toolspkg.ApprovalFilter{State: "all"})
+		foreign, err := coordinator.List(
+			toolspkg.WithApprovalProfile(ctx, "foreign"),
+			toolspkg.ApprovalFilter{State: "all"},
+		)
 		if err != nil || len(foreign) != 0 {
 			t.Fatalf("foreign approvals %+v: %v", foreign, err)
 		}
 		for i := range errs {
 			wg.Go(func() {
-				errs[i] = coordinator.ResolveWith(ctx, id, toolspkg.ApprovalResolution{Outcome: toolspkg.ApprovalDenied, DecidedBy: "human", Note: "Wait for review."})
+				errs[i] = coordinator.ResolveWith(
+					ctx,
+					id,
+					toolspkg.ApprovalResolution{
+						Outcome:   toolspkg.ApprovalDenied,
+						DecidedBy: "human",
+						Note:      "Wait for review.",
+					},
+				)
 			})
 		}
 		wg.Wait()
@@ -241,7 +263,9 @@ func TestGlobalDBHeldApprovals(t *testing.T) {
 			}
 		}
 		row, err := coordinator.Status(ctx, id)
-		if err != nil || row.WakeState != "due" || row.DecidedBy != "human" || row.DecisionNote != "Wait for review." || row.ExecutionStatus != "" || wakes.Load() != 1 {
+		if err != nil || row.WakeState != "due" || row.DecidedBy != "human" || row.DecisionNote != "Wait for review." ||
+			row.ExecutionStatus != "" ||
+			wakes.Load() != 1 {
 			t.Fatalf("refusal %+v: %v", row, err)
 		}
 		if err := coordinator.Close(); err != nil {
@@ -279,84 +303,112 @@ func TestGlobalDBHeldApprovals(t *testing.T) {
 		if err != nil || changed.ApprovalID == fresh.ApprovalID {
 			t.Fatalf("changed input %+v: %v", changed, err)
 		}
-		if _, err := db.ResolveApproval(ctx, fresh.ApprovalID, toolspkg.ApprovalApproved, fresh.ExpiresAt.Add(time.Millisecond)); !errors.Is(err, toolspkg.ErrApprovalTerminal) {
+		if _, err := db.ResolveApproval(
+			ctx,
+			fresh.ApprovalID,
+			toolspkg.ApprovalApproved,
+			fresh.ExpiresAt.Add(time.Millisecond),
+		); !errors.Is(
+			err,
+			toolspkg.ErrApprovalTerminal,
+		) {
 			t.Fatalf("late decision: %v", err)
 		}
-		if _, err := db.ResolveApproval(ctx, changed.ApprovalID, toolspkg.ApprovalApproved, changed.ExpiresAt.Add(-time.Millisecond)); err != nil {
+		if _, err := db.ResolveApproval(
+			ctx,
+			changed.ApprovalID,
+			toolspkg.ApprovalApproved,
+			changed.ExpiresAt.Add(-time.Millisecond),
+		); err != nil {
 			t.Fatal(err)
 		}
 	})
-	t.Run("Should separate provider grants from hosted dispatch and recover only unclaimed effects", func(t *testing.T) {
-		t.Parallel()
-		ctx, db, request := newHeldApprovalTest(t)
-		now := time.Now().UTC()
-		for _, id := range []string{"apr_claimed", "apr_unclaimed", "apr_provider"} {
-			r := request
-			r.InvocationID = id
-			if id == "apr_unclaimed" {
-				r.Args = json.RawMessage(`{"value":2}`)
+	t.Run(
+		"Should separate provider grants from hosted dispatch and recover only unclaimed effects",
+		func(t *testing.T) {
+			t.Parallel()
+			ctx, db, request := newHeldApprovalTest(t)
+			now := time.Now().UTC()
+			for _, id := range []string{"apr_claimed", "apr_unclaimed", "apr_provider"} {
+				r := request
+				r.InvocationID = id
+				if id == "apr_unclaimed" {
+					r.Args = json.RawMessage(`{"value":2}`)
+				}
+				if id == "apr_provider" {
+					r.Origin = toolspkg.ApprovalOriginProviderRequest
+					r.Target.Kind = toolspkg.ApprovalTargetProviderAction
+					r.EditableInput = nil
+				}
+				row, err := db.CreateApproval(ctx, id, r, now)
+				if err != nil || row.ApprovalID != id {
+					t.Fatalf("created %+v: %v", row, err)
+				}
+				row, err = db.ResolveApproval(ctx, id, toolspkg.ApprovalApproved, now)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if id == "apr_provider" {
+					if row.GrantState != "waiting" || row.ExecutionStatus != "" || row.WakeState != "due" ||
+						row.ResumeFence {
+						t.Fatalf("provider %+v", row)
+					}
+					r.InvocationID = "repeat-provider"
+					same, err := db.CreateApproval(ctx, "apr_provider_again", r, now)
+					if err != nil || same.ApprovalID != id || same.GrantState != "waiting" {
+						t.Fatalf("approved grant %+v: %v", same, err)
+					}
+				}
 			}
-			if id == "apr_provider" {
-				r.Origin = toolspkg.ApprovalOriginProviderRequest
-				r.Target.Kind = toolspkg.ApprovalTargetProviderAction
-				r.EditableInput = nil
+			if err := db.ClaimHostedApproval(ctx, "apr_claimed", now); err != nil {
+				t.Fatal(err)
 			}
-			row, err := db.CreateApproval(ctx, id, r, now)
-			if err != nil || row.ApprovalID != id {
-				t.Fatalf("created %+v: %v", row, err)
+			if err := db.ClaimHostedApproval(
+				ctx,
+				"apr_claimed",
+				now,
+			); !errors.Is(
+				err,
+				toolspkg.ErrApprovalDispatchFenced,
+			) {
+				t.Fatalf("duplicate claim: %v", err)
 			}
-			row, err = db.ResolveApproval(ctx, id, toolspkg.ApprovalApproved, now)
+			dispatcher := &heldTestDispatcher{db: db}
+			done := make(chan struct{}, 1)
+			coordinator, err := toolspkg.NewApprovalCoordinator(
+				db,
+				dispatcher,
+				toolspkg.WithApprovalObserver(func(_ context.Context, row toolspkg.ApprovalStatus) {
+					if row.ExecutionStatus == toolspkg.ApprovalCompleted {
+						done <- struct{}{}
+					}
+				}),
+			)
 			if err != nil {
 				t.Fatal(err)
 			}
-			if id == "apr_provider" {
-				if row.GrantState != "waiting" || row.ExecutionStatus != "" || row.WakeState != "due" || row.ResumeFence {
-					t.Fatalf("provider %+v", row)
+			t.Cleanup(func() {
+				if err := coordinator.Close(); err != nil {
+					t.Error(err)
 				}
-				r.InvocationID = "repeat-provider"
-				same, err := db.CreateApproval(ctx, "apr_provider_again", r, now)
-				if err != nil || same.ApprovalID != id || same.GrantState != "waiting" {
-					t.Fatalf("approved grant %+v: %v", same, err)
+			})
+			if err := coordinator.Recover(ctx); err != nil {
+				t.Fatal(err)
+			}
+			select {
+			case <-done:
+			case <-ctx.Done():
+				t.Fatal(ctx.Err())
+			}
+			if dispatcher.calls.Load() != 1 {
+				t.Fatalf("dispatch count %d", dispatcher.calls.Load())
+			}
+			for id, want := range map[string]toolspkg.ApprovalExecutionStatus{"apr_claimed": toolspkg.ApprovalUncertain, "apr_unclaimed": toolspkg.ApprovalCompleted} {
+				row, err := db.GetApproval(ctx, id)
+				if err != nil || row.ExecutionStatus != want || row.DispatchStartedAt == nil || row.WakeState != "due" {
+					t.Fatalf("recovered %+v: %v", row, err)
 				}
 			}
-		}
-		if err := db.ClaimHostedApproval(ctx, "apr_claimed", now); err != nil {
-			t.Fatal(err)
-		}
-		if err := db.ClaimHostedApproval(ctx, "apr_claimed", now); !errors.Is(err, toolspkg.ErrApprovalDispatchFenced) {
-			t.Fatalf("duplicate claim: %v", err)
-		}
-		dispatcher := &heldTestDispatcher{db: db}
-		done := make(chan struct{}, 1)
-		coordinator, err := toolspkg.NewApprovalCoordinator(db, dispatcher, toolspkg.WithApprovalObserver(func(_ context.Context, row toolspkg.ApprovalStatus) {
-			if row.ExecutionStatus == toolspkg.ApprovalCompleted {
-				done <- struct{}{}
-			}
-		}))
-		if err != nil {
-			t.Fatal(err)
-		}
-		t.Cleanup(func() {
-			if err := coordinator.Close(); err != nil {
-				t.Error(err)
-			}
-		})
-		if err := coordinator.Recover(ctx); err != nil {
-			t.Fatal(err)
-		}
-		select {
-		case <-done:
-		case <-ctx.Done():
-			t.Fatal(ctx.Err())
-		}
-		if dispatcher.calls.Load() != 1 {
-			t.Fatalf("dispatch count %d", dispatcher.calls.Load())
-		}
-		for id, want := range map[string]toolspkg.ApprovalExecutionStatus{"apr_claimed": toolspkg.ApprovalUncertain, "apr_unclaimed": toolspkg.ApprovalCompleted} {
-			row, err := db.GetApproval(ctx, id)
-			if err != nil || row.ExecutionStatus != want || row.DispatchStartedAt == nil || row.WakeState != "due" {
-				t.Fatalf("recovered %+v: %v", row, err)
-			}
-		}
-	})
+		},
+	)
 }

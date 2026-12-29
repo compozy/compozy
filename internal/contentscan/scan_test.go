@@ -47,7 +47,8 @@ func TestResultContent(t *testing.T) {
 	}
 	url := "https://example.org/Path?a=1&b=2"
 	result.Text("See [" + url + "](" + url + ").")
-	if !slices.Contains(result.Digests, URLDigest(url)) || slices.Contains(result.Digests, URLDigest(strings.ToLower(url))) {
+	if !slices.Contains(result.Digests, URLDigest(url)) ||
+		slices.Contains(result.Digests, URLDigest(strings.ToLower(url))) {
 		t.Fatal("A URL needs an exact path and query.")
 	}
 	if !LiteralURL(url, []string{"Read <" + url + ">."}) || LiteralURL(strings.ToLower(url), []string{url}) {

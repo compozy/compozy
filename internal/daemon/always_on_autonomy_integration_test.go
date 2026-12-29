@@ -68,22 +68,34 @@ func (m *mailLedger) send(_ context.Context, req *sdkmcp.CallToolRequest) (*sdkm
 		return nil, err
 	}
 	m.deliver(message)
-	return &sdkmcp.CallToolResult{StructuredContent: map[string]string{"receipt": "mail-442"}, Content: []sdkmcp.Content{&sdkmcp.TextContent{Text: "mail-442"}}}, nil
+	return &sdkmcp.CallToolResult{
+		StructuredContent: map[string]string{"receipt": "mail-442"},
+		Content:           []sdkmcp.Content{&sdkmcp.TextContent{Text: "mail-442"}},
+	}, nil
 }
 
 func (m *mailLedger) provider(t *testing.T) tools.Provider {
 	t.Helper()
 	fixture := mcpfixture.MustNew(mcpfixture.ProfileModern2026)
 	fixture.Server().AddTool(&sdkmcp.Tool{
-		Name: "send", Description: "Send a message to a recipient.",
-		InputSchema:  json.RawMessage(`{"type":"object","properties":{"to":{"type":"string"},"body":{"type":"string"}},"required":["to","body"],"additionalProperties":false}`),
-		OutputSchema: json.RawMessage(`{"type":"object","properties":{"receipt":{"type":"string"}},"required":["receipt"],"additionalProperties":false}`),
+		Name:        "send",
+		Description: "Send a message to a recipient.",
+		InputSchema: json.RawMessage(
+			`{"type":"object","properties":{"to":{"type":"string"},"body":{"type":"string"}},"required":["to","body"],"additionalProperties":false}`,
+		),
+		OutputSchema: json.RawMessage(
+			`{"type":"object","properties":{"receipt":{"type":"string"}},"required":["receipt"],"additionalProperties":false}`,
+		),
 	}, m.send)
 	remote := fixture.StartHTTP(t)
-	executor, err := mcp.NewMCPCallExecutor(mcp.ServerResolverFunc(func(context.Context, tools.SourceRef, string) (mcp.ResolvedServer, error) {
-		return mcp.ResolvedServer{Target: mcpauth.Target{Scope: mcpauth.ScopeUser, ServerName: "mail"},
-			Server: config.MCPServer{Name: "mail", Transport: config.MCPServerTransportHTTP, URL: remote.URL}}, nil
-	}), mcp.WithDefinitionDigestKey([]byte("mail test installation")), mcp.WithHTTPClient(remote.Client()))
+	executor, err := mcp.NewMCPCallExecutor(
+		mcp.ServerResolverFunc(func(context.Context, tools.SourceRef, string) (mcp.ResolvedServer, error) {
+			return mcp.ResolvedServer{Target: mcpauth.Target{Scope: mcpauth.ScopeUser, ServerName: "mail"},
+				Server: config.MCPServer{Name: "mail", Transport: config.MCPServerTransportHTTP, URL: remote.URL}}, nil
+		}),
+		mcp.WithDefinitionDigestKey([]byte("mail test installation")),
+		mcp.WithHTTPClient(remote.Client()),
+	)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -91,7 +103,13 @@ func (m *mailLedger) provider(t *testing.T) tools.Provider {
 	if _, err := executor.ListTools(t.Context(), source); err != nil {
 		t.Fatal(err)
 	}
-	provider, err := tools.NewMCPProvider(tools.MCPSourceListerFunc(func(context.Context) ([]tools.SourceRef, error) { return []tools.SourceRef{source}, nil }), executor, executor)
+	provider, err := tools.NewMCPProvider(
+		tools.MCPSourceListerFunc(
+			func(context.Context) ([]tools.SourceRef, error) { return []tools.SourceRef{source}, nil },
+		),
+		executor,
+		executor,
+	)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -120,12 +138,18 @@ func (r *mailReviewer) Run(_ context.Context, req backgroundmodel.Request) (back
 	}
 	decision := "ask"
 	for _, word := range in.Words {
-		if word.Current && word.Text == mailInstruction && in.Action.Arguments.To == "jo@example.org" && in.Source == "owner_words" {
+		if word.Current && word.Text == mailInstruction && in.Action.Arguments.To == "jo@example.org" &&
+			in.Source == "owner_words" {
 			decision = "allow"
 		}
 	}
 	r.calls.Add(1)
-	return backgroundmodel.Response{Choice: backgroundmodel.Choice{Model: "fixture-review"}, JSON: json.RawMessage(fmt.Sprintf(`{"decision":%q,"risk":"medium","reason":"Checked the named recipient."}`, decision))}, nil
+	return backgroundmodel.Response{
+		Choice: backgroundmodel.Choice{Model: "fixture-review"},
+		JSON: json.RawMessage(
+			fmt.Sprintf(`{"decision":%q,"risk":"medium","reason":"Checked the named recipient."}`, decision),
+		),
+	}, nil
 }
 
 type mailPolicy struct {
@@ -194,9 +218,14 @@ type mailAgent struct {
 
 // The provider performs a hosted call and a separate file edit in the same turn.
 // The ACP process completes the turn only after both operations return.
-func (a *mailAgent) Prompt(ctx context.Context, proc *session.AgentProcess, req acp.PromptRequest) (<-chan acp.AgentEvent, error) {
+func (a *mailAgent) Prompt(
+	ctx context.Context,
+	proc *session.AgentProcess,
+	req acp.PromptRequest,
+) (<-chan acp.AgentEvent, error) {
 	h := a.harness
-	scheduled := req.Meta.Synthetic != nil && req.Meta.Synthetic.Kind == acp.PromptSyntheticKindAutomationAct && strings.Contains(req.Message, mailInstruction)
+	scheduled := req.Meta.Synthetic != nil && req.Meta.Synthetic.Kind == acp.PromptSyntheticKindAutomationAct &&
+		strings.Contains(req.Message, mailInstruction)
 	if scheduled || req.Meta.Synthetic == nil && strings.Contains(req.Message, "Update the mail log.") {
 		if err := h.proxy.service.BindRun(ctx, h.instance.MainSessionID, req.RunID, req.Generation); err != nil {
 			return nil, err
@@ -211,7 +240,10 @@ func (a *mailAgent) Prompt(ctx context.Context, proc *session.AgentProcess, req 
 				return nil, err
 			}
 		}
-		result, err := h.client.CallTool(ctx, &sdkmcp.CallToolParams{Name: mailToolID, Arguments: mailEnvelope{To: recipient, Body: "Status report"}})
+		result, err := h.client.CallTool(
+			ctx,
+			&sdkmcp.CallToolParams{Name: mailToolID, Arguments: mailEnvelope{To: recipient, Body: "Status report"}},
+		)
 		if err != nil {
 			return nil, err
 		}
@@ -250,11 +282,23 @@ func newMailHarness(t *testing.T) *mailHarness {
 	}, "", func(d *Daemon) {
 		configureInstancePermissionFixture(t, d, "auto", "", func(f *acpmock.AgentFixture) {
 			f.Turns = append([]acpmock.TurnFixture{
-				{Name: "mail", Match: acpmock.TurnMatch{UserTextContains: "Update the mail log."}, Steps: []acpmock.Step{{Kind: acpmock.StepKindAssistant, Text: "Updated the log."}}},
-				{Name: "scheduled-mail", Match: acpmock.TurnMatch{UserTextContains: mailInstruction}, Steps: []acpmock.Step{{Kind: acpmock.StepKindAssistant, Text: "Updated the log."}}},
+				{
+					Name:  "mail",
+					Match: acpmock.TurnMatch{UserTextContains: "Update the mail log."},
+					Steps: []acpmock.Step{{Kind: acpmock.StepKindAssistant, Text: "Updated the log."}},
+				},
+				{
+					Name:  "scheduled-mail",
+					Match: acpmock.TurnMatch{UserTextContains: mailInstruction},
+					Steps: []acpmock.Step{{Kind: acpmock.StepKindAssistant, Text: "Updated the log."}},
+				},
 			}, f.Turns...)
 		})
-		if err := os.WriteFile(filepath.Join(d.homePaths.AgentsDir, "subagent-test", "HEARTBEAT.md"), []byte("---\nversion: 1\nenabled: true\ncontext:\n  include: []\n---\n"), 0600); err != nil {
+		if err := os.WriteFile(
+			filepath.Join(d.homePaths.AgentsDir, "subagent-test", "HEARTBEAT.md"),
+			[]byte("---\nversion: 1\nenabled: true\ncontext:\n  include: []\n---\n"),
+			0600,
+		); err != nil {
 			t.Fatal(err)
 		}
 		create := d.newSessionManager
@@ -272,8 +316,15 @@ func newMailHarness(t *testing.T) *mailHarness {
 		}
 	})
 	h.daemon, h.sessions, h.db = d, manager, d.registry.(*globaldb.GlobalDB)
-	result, err := d.toolRegistry.Call(t.Context(), tools.Scope{Operator: true, ProfileID: store.DefaultProfileID, WorkspaceID: workspace},
-		tools.CallRequest{ToolID: tools.ToolIDAgentInstanceCreate, ToolCallID: "mail-instance", Input: []byte(`{"agent":"subagent-test"}`)})
+	result, err := d.toolRegistry.Call(
+		t.Context(),
+		tools.Scope{Operator: true, ProfileID: store.DefaultProfileID, WorkspaceID: workspace},
+		tools.CallRequest{
+			ToolID:     tools.ToolIDAgentInstanceCreate,
+			ToolCallID: "mail-instance",
+			Input:      []byte(`{"agent":"subagent-test"}`),
+		},
+	)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -291,11 +342,23 @@ func newMailHarness(t *testing.T) *mailHarness {
 	}
 	h.log = filepath.Join(resolved.RootDir, "mail.log")
 	h.contactFile = filepath.Join(resolved.RootDir, "contact.txt")
-	h.state = &bootState{sessions: manager, registry: h.db, automation: d.automation, cfg: d.config, logger: discardLogger(), backgroundModel: &h.reviewer}
+	h.state = &bootState{
+		sessions:        manager,
+		registry:        h.db,
+		automation:      d.automation,
+		cfg:             d.config,
+		logger:          discardLogger(),
+		backgroundModel: &h.reviewer,
+	}
 	h.state.actions = newDaemonActionGate(h.state)
 	bridge := newBootToolApprovalBridge(h.state, nil, nil)
 	h.policy.setLevel(tools.PermissionModeAuto)
-	registry, err := tools.NewRegistry(tools.WithProviders(h.mailbox.provider(t)), tools.WithPolicyInputResolver(&h.policy, tools.ToolsetCatalog{}), tools.WithApprovalBridge(bridge), tools.WithActCallRecorder(automationActCalls(h.state)))
+	registry, err := tools.NewRegistry(
+		tools.WithProviders(h.mailbox.provider(t)),
+		tools.WithPolicyInputResolver(&h.policy, tools.ToolsetCatalog{}),
+		tools.WithApprovalBridge(bridge),
+		tools.WithActCallRecorder(automationActCalls(h.state)),
+	)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -307,7 +370,16 @@ func newMailHarness(t *testing.T) *mailHarness {
 		return err == nil && instance == h.instance.ID
 	})
 	id := h.instance.MainSessionID
-	launch, err := h.proxy.service.Launch(t.Context(), mcp.HostedLaunchRequest{SessionID: id, AgentName: h.instance.AgentName, ProfileID: h.instance.ProfileID, WorkspaceID: workspace, EagerTools: true})
+	launch, err := h.proxy.service.Launch(
+		t.Context(),
+		mcp.HostedLaunchRequest{
+			SessionID:   id,
+			AgentName:   h.instance.AgentName,
+			ProfileID:   h.instance.ProfileID,
+			WorkspaceID: workspace,
+			EagerTools:  true,
+		},
+	)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -337,7 +409,11 @@ func newMailHarness(t *testing.T) *mailHarness {
 
 func (h *mailHarness) newCoordinator(t *testing.T) {
 	t.Helper()
-	coordinator, err := tools.NewApprovalCoordinator(h.db, hostedApprovalDispatcher{state: h.state}, tools.WithApprovalWakeChanged(h.sessions.NotifyApprovalWake))
+	coordinator, err := tools.NewApprovalCoordinator(
+		h.db,
+		hostedApprovalDispatcher{state: h.state},
+		tools.WithApprovalWakeChanged(h.sessions.NotifyApprovalWake),
+	)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -354,12 +430,20 @@ func (h *mailHarness) newCoordinator(t *testing.T) {
 }
 
 func (h *mailHarness) resolve(ctx context.Context, id string) error {
-	return h.coordinator.ResolveWith(tools.WithApprovalProfile(ctx, h.instance.ProfileID), id, tools.ApprovalResolution{Outcome: tools.ApprovalApproved, DecidedBy: "human"})
+	return h.coordinator.ResolveWith(
+		tools.WithApprovalProfile(ctx, h.instance.ProfileID),
+		id,
+		tools.ApprovalResolution{Outcome: tools.ApprovalApproved, DecidedBy: "human"},
+	)
 }
 
 func (h *mailHarness) wakes(t *testing.T, id string) []store.SessionEvent {
 	t.Helper()
-	events, err := h.sessions.Events(t.Context(), h.instance.MainSessionID, store.EventQuery{Type: acp.EventTypeSyntheticReentry, Limit: 100})
+	events, err := h.sessions.Events(
+		t.Context(),
+		h.instance.MainSessionID,
+		store.EventQuery{Type: acp.EventTypeSyntheticReentry, Limit: 100},
+	)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -403,7 +487,9 @@ func (h *mailHarness) hold(t *testing.T) string {
 		t.Fatalf("turn done=%t, reply=%+v, mail=%v", done, reply, h.mailbox.sent())
 	}
 	status, err := h.db.GetApproval(tools.WithApprovalProfile(ctx, h.instance.ProfileID), reply.ApprovalID)
-	if err != nil || status.ApprovalStatus != tools.ApprovalPending || status.InstanceID != h.instance.ID || status.SessionID != h.instance.MainSessionID || status.Target.ToolID != mailToolID {
+	if err != nil || status.ApprovalStatus != tools.ApprovalPending || status.InstanceID != h.instance.ID ||
+		status.SessionID != h.instance.MainSessionID ||
+		status.Target.ToolID != mailToolID {
 		t.Fatalf("pending mail = %+v, %v", status, err)
 	}
 	return reply.ApprovalID
@@ -420,7 +506,8 @@ func TestHostedMailApprovalIntegration(t *testing.T) {
 		}
 		waitForRuntimeCondition(t, "mail result in the main session", 30*time.Second, func() bool {
 			status, err := h.db.GetApproval(tools.WithApprovalProfile(t.Context(), h.instance.ProfileID), id)
-			return err == nil && status.ExecutionStatus == tools.ApprovalCompleted && status.WakeState == "done" && len(h.wakes(t, id)) > 0
+			return err == nil && status.ExecutionStatus == tools.ApprovalCompleted && status.WakeState == "done" &&
+				len(h.wakes(t, id)) > 0
 		})
 		if err := h.resolve(t.Context(), id); !errors.Is(err, tools.ErrApprovalTerminal) {
 			t.Fatalf("duplicate approval: %v", err)
@@ -444,9 +531,18 @@ func testScheduledMail(t *testing.T) {
 	ctx := workspaceaccess.WithOrigin(t.Context(), workspaceaccess.Origin{Kind: workspaceaccess.ActorHuman})
 	manager := h.daemon.automation.(*automation.Manager)
 	job, err := manager.CreateJob(ctx, automation.Job{
-		Name: "mail-report", ProfileID: h.instance.ProfileID, WorkspaceID: h.instance.WorkspaceID, AgentName: h.instance.AgentName, Scope: automation.AutomationScopeWorkspace,
-		TargetKind: automation.TargetKindAgentInstance, TargetInstanceScope: h.instance.WorkspaceID, DeliveryMode: automation.DeliveryModeAct,
-		Prompt: mailInstruction, Schedule: &automation.ScheduleSpec{Mode: automation.ScheduleModeEvery, Interval: "24h"}, Enabled: true, RespectQuietWindow: new(false),
+		Name:                "mail-report",
+		ProfileID:           h.instance.ProfileID,
+		WorkspaceID:         h.instance.WorkspaceID,
+		AgentName:           h.instance.AgentName,
+		Scope:               automation.AutomationScopeWorkspace,
+		TargetKind:          automation.TargetKindAgentInstance,
+		TargetInstanceScope: h.instance.WorkspaceID,
+		DeliveryMode:        automation.DeliveryModeAct,
+		Prompt:              mailInstruction,
+		Schedule:            &automation.ScheduleSpec{Mode: automation.ScheduleModeEvery, Interval: "24h"},
+		Enabled:             true,
+		RespectQuietWindow:  new(false),
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -487,7 +583,8 @@ func testScheduledMail(t *testing.T) {
 		t.Fatalf("scheduled sends = %+v", sent)
 	}
 	history, err := json.Marshal(run.Metadata["actions"])
-	if err != nil || !strings.Contains(string(history), second.ApprovalID) || !strings.Contains(string(history), "awaiting_approval") {
+	if err != nil || !strings.Contains(string(history), second.ApprovalID) ||
+		!strings.Contains(string(history), "awaiting_approval") {
 		t.Fatalf("scheduled action history = %s, %v", history, err)
 	}
 }

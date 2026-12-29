@@ -45,7 +45,10 @@ func (b *toolApprovalBridge) decideHosted(ctx context.Context, scope tools.Scope
 		}
 	}
 	if call.ApprovedDispatch() {
-		if action.facts.Denied || action.facts.Remembered == actiongate.DecisionReject || level == config.PermissionModeDenyAll || level.Rank() < 0 || actiongate.Classify(action.call).Denied {
+		if action.facts.Denied || action.facts.Remembered == actiongate.DecisionReject ||
+			level == config.PermissionModeDenyAll ||
+			level.Rank() < 0 ||
+			actiongate.Classify(action.call).Denied {
 			return tools.ErrApprovalNoLongerValid
 		}
 		setToolApprovalLabel(request, toolApprovalApprovedOnceLabel)

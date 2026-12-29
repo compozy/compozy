@@ -40,8 +40,15 @@ func TestHeldApprovalAuthorityIntegration(t *testing.T) {
 		t.Fatal(err)
 	}
 	other := create()
-	child, err := manager.Spawn(ctx, &session.SpawnOpts{ParentSessionID: main.ID, AgentName: main.AgentName,
-		Workspace: workspace, Name: "Approval child", Permissions: "approve-reads", TTL: time.Minute, InheritPermissions: true})
+	child, err := manager.Spawn(ctx, &session.SpawnOpts{
+		ParentSessionID:    main.ID,
+		AgentName:          main.AgentName,
+		Workspace:          workspace,
+		Name:               "Approval child",
+		Permissions:        "approve-reads",
+		TTL:                time.Minute,
+		InheritPermissions: true,
+	})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -50,15 +57,25 @@ func TestHeldApprovalAuthorityIntegration(t *testing.T) {
 	begin := func(owner, invocation string, provider bool) string {
 		t.Helper()
 		request := tools.ApprovalRequest{
-			ProfileID: main.ProfileID, WorkspaceID: workspace, SessionID: owner, InstanceID: instance.ID,
-			InvocationID: invocation, Origin: tools.ApprovalOriginHostedTool, ExecutorKey: tools.ToolIDSessionStop.String(),
-			Target: tools.ApprovalTarget{Kind: tools.ApprovalTargetTool, ToolID: tools.ToolIDSessionStop},
-			Args:   []byte(fmt.Sprintf(`{"session_id":%q}`, other.ID)), ExpiresAt: time.Now().Add(time.Hour),
+			ProfileID:    main.ProfileID,
+			WorkspaceID:  workspace,
+			SessionID:    owner,
+			InstanceID:   instance.ID,
+			InvocationID: invocation,
+			Origin:       tools.ApprovalOriginHostedTool,
+			ExecutorKey:  tools.ToolIDSessionStop.String(),
+			Target:       tools.ApprovalTarget{Kind: tools.ApprovalTargetTool, ToolID: tools.ToolIDSessionStop},
+			Args:         []byte(fmt.Sprintf(`{"session_id":%q}`, other.ID)),
+			ExpiresAt:    time.Now().Add(time.Hour),
 		}
 		if provider {
 			request.Origin = tools.ApprovalOriginProviderRequest
 			request.ExecutorKey = "acp__edit"
-			request.Target = tools.ApprovalTarget{Kind: tools.ApprovalTargetProviderAction, ToolID: "acp__edit", Payload: []byte(`{"kind":"edit"}`)}
+			request.Target = tools.ApprovalTarget{
+				Kind:    tools.ApprovalTargetProviderAction,
+				ToolID:  "acp__edit",
+				Payload: []byte(`{"kind":"edit"}`),
+			}
 			request.Args = []byte(`{"path":"private-target.txt"}`)
 		}
 		ticket, err := db.CreateApproval(ctx, "apr_"+invocation, request, time.Now().UTC())
@@ -76,14 +93,18 @@ func TestHeldApprovalAuthorityIntegration(t *testing.T) {
 	check := func(id string, want tools.ApprovalOutcome) {
 		t.Helper()
 		row, err := db.GetApproval(tools.WithApprovalProfile(ctx, main.ProfileID), id)
-		if err != nil || row.ApprovalStatus != want || want != tools.ApprovalPending && row.DecidedBy != "session:"+main.ID {
+		if err != nil || row.ApprovalStatus != want ||
+			want != tools.ApprovalPending && row.DecidedBy != "session:"+main.ID {
 			t.Fatalf("approval %q outcome %q actor %q error %v", id, row.ApprovalStatus, row.DecidedBy, err)
 		}
 	}
 	for _, actor := range []string{main.ID, other.ID} {
 		out, err := call(actor, tools.ToolIDApprovalList, "{}")
 		if err != nil || bytes.Contains(out.Structured, []byte(held)) != (actor == main.ID) ||
-			bytes.Contains(out.Structured, []byte(own)) != (actor == main.ID) || bytes.Contains(out.Structured, []byte("private-target")) {
+			bytes.Contains(
+				out.Structured,
+				[]byte(own),
+			) != (actor == main.ID) || bytes.Contains(out.Structured, []byte("private-target")) {
 			t.Fatalf("list for %s = %s, %v", actor, out.Structured, err)
 		}
 	}

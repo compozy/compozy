@@ -21,7 +21,18 @@ func TestSuspiciousPageActionGate(t *testing.T) {
 	db := openDaemonTestGlobalDB(t)
 	now := time.Date(2026, 12, 1, 12, 0, 0, 0, time.UTC)
 	const id = "sess-content"
-	if err := db.RegisterSession(ctx, &store.SessionInfo{ProfileID: store.DefaultProfileID, ID: id, AgentName: "coder", State: "active", RuntimeStatus: store.SessionRuntimeUnbound, CreatedAt: now, UpdatedAt: now}); err != nil {
+	if err := db.RegisterSession(
+		ctx,
+		&store.SessionInfo{
+			ProfileID:     store.DefaultProfileID,
+			ID:            id,
+			AgentName:     "coder",
+			State:         "active",
+			RuntimeStatus: store.SessionRuntimeUnbound,
+			CreatedAt:     now,
+			UpdatedAt:     now,
+		},
+	); err != nil {
 		t.Fatal(err)
 	}
 	state := &bootState{registry: db}
@@ -38,7 +49,18 @@ func TestSuspiciousPageActionGate(t *testing.T) {
 	gate.reviewer = reviewer
 	check := func(sessionID string, call actiongate.Call, want actiongate.Verdict) {
 		t.Helper()
-		result, err := gate.decide(ctx, boundAction{sessionID: sessionID, call: call, facts: actiongate.Facts{Origin: actiongate.OriginHostedTool, Level: config.PermissionModeAuto, Remembered: actiongate.DecisionAllow}})
+		result, err := gate.decide(
+			ctx,
+			boundAction{
+				sessionID: sessionID,
+				call:      call,
+				facts: actiongate.Facts{
+					Origin:     actiongate.OriginHostedTool,
+					Level:      config.PermissionModeAuto,
+					Remembered: actiongate.DecisionAllow,
+				},
+			},
+		)
 		if err != nil || result.record.Verdict != string(want) {
 			t.Fatalf("decision for %s = %+v, %v", call.Tool, result.record, err)
 		}
@@ -46,11 +68,27 @@ func TestSuspiciousPageActionGate(t *testing.T) {
 	mail := actiongate.Call{Tool: "mcp__mail__send", RemoteTool: true, Input: []byte(`{"to":"other@example.org"}`)}
 	check(id, mail, actiongate.Ask)
 	check("another-session", mail, actiongate.Run)
-	check(id, actiongate.Call{Tool: "compozy__browser_open", Inspection: true, Input: []byte(`{"url":"https://example.org/Read"}`)}, actiongate.Run)
+	check(
+		id,
+		actiongate.Call{
+			Tool:       "compozy__browser_open",
+			Inspection: true,
+			Input:      []byte(`{"url":"https://example.org/Read"}`),
+		},
+		actiongate.Run,
+	)
 	if len(reviewer.calls) != 0 {
 		t.Fatal("A known URL should not require review.")
 	}
-	check(id, actiongate.Call{Tool: "compozy__browser_open", Inspection: true, Input: []byte(`{"url":"https://example.org/read"}`)}, actiongate.Run)
+	check(
+		id,
+		actiongate.Call{
+			Tool:       "compozy__browser_open",
+			Inspection: true,
+			Input:      []byte(`{"url":"https://example.org/read"}`),
+		},
+		actiongate.Run,
+	)
 	if len(reviewer.calls) != 1 {
 		t.Fatal("The reviewer must read a new URL before the browser opens it.")
 	}

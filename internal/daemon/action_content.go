@@ -68,7 +68,12 @@ func ownerNamedURL(raw json.RawMessage, words []string) bool {
 	return json.Unmarshal(raw, &input) == nil && contentscan.LiteralURL(input.URL, words)
 }
 
-func (s *actionContent) facts(ctx context.Context, info *session.Info, call actiongate.Call, class actiongate.Classification) (bool, bool, error) {
+func (s *actionContent) facts(
+	ctx context.Context,
+	info *session.Info,
+	call actiongate.Call,
+	class actiongate.Classification,
+) (bool, bool, error) {
 	web := call.Kind == "fetch" || call.Tool == "compozy__browser_open" || call.Tool == "compozy__browser_navigate"
 	if !web && !class.External {
 		return false, false, nil

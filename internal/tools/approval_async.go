@@ -135,7 +135,8 @@ func (c *asyncApprovalCoordinator) ResolveWith(ctx context.Context, id string, r
 	if current.ApprovalStatus != ApprovalPending {
 		return ErrApprovalTerminal
 	}
-	if len(resolution.Edits) > 0 || resolution.Note != "" && (!current.Origin.Held() || resolution.Outcome != ApprovalDenied) {
+	if len(resolution.Edits) > 0 ||
+		resolution.Note != "" && (!current.Origin.Held() || resolution.Outcome != ApprovalDenied) {
 		return ErrApprovalInvalid
 	}
 	now := c.now().UTC()
@@ -212,7 +213,8 @@ func (c *asyncApprovalCoordinator) Recover(ctx context.Context) error {
 		return fmt.Errorf("fence dispatching tool approvals during recovery: %w", err)
 	}
 	for _, status := range recovered {
-		if status.Origin == ApprovalOriginHostedTool && status.ExecutionStatus == ApprovalDispatching && status.DispatchStartedAt == nil {
+		if status.Origin == ApprovalOriginHostedTool && status.ExecutionStatus == ApprovalDispatching &&
+			status.DispatchStartedAt == nil {
 			c.dispatch(status)
 			continue
 		}
@@ -288,7 +290,12 @@ func (c *asyncApprovalCoordinator) armExpiry(status ApprovalStatus) {
 		ctx, cancel := context.WithTimeout(c.ctx, time.Minute)
 		defer cancel()
 		ctx = WithApprovalProfile(ctx, status.ProfileID)
-		if err := c.Resolve(ctx, status.ApprovalID, ApprovalTimedOut); errors.Is(err, ErrApprovalTerminal) || errors.Is(err, ErrApprovalNotFound) {
+		if err := c.Resolve(
+			ctx,
+			status.ApprovalID,
+			ApprovalTimedOut,
+		); errors.Is(err, ErrApprovalTerminal) ||
+			errors.Is(err, ErrApprovalNotFound) {
 			c.stopExpiry(status.ApprovalID)
 		} else if err != nil {
 			c.logger.Error("expire tool approval", "approval_id", status.ApprovalID, "error", err)

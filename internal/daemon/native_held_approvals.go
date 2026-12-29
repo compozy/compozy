@@ -9,7 +9,10 @@ import (
 	"github.com/compozy/compozy/internal/tools"
 )
 
-func (n *daemonNativeTools) heldCaller(scope tools.Scope, id tools.ToolID) (tools.HeldApprovalCoordinator, string, error) {
+func (n *daemonNativeTools) heldCaller(
+	scope tools.Scope,
+	id tools.ToolID,
+) (tools.HeldApprovalCoordinator, string, error) {
 	caller := scope.SenderKey()
 	if scope.AgentShell {
 		caller = strings.TrimSpace(scope.ShellSessionID)
@@ -25,7 +28,11 @@ func (n *daemonNativeTools) heldCaller(scope tools.Scope, id tools.ToolID) (tool
 	return nil, "", nativeCommandDependencyError(id, "Pending approvals are unavailable.")
 }
 
-func (n *daemonNativeTools) approvalList(ctx context.Context, scope tools.Scope, req tools.CallRequest) (tools.ToolResult, error) {
+func (n *daemonNativeTools) approvalList(
+	ctx context.Context,
+	scope tools.Scope,
+	req tools.CallRequest,
+) (tools.ToolResult, error) {
 	coordinator, caller, err := n.heldCaller(scope, req.ToolID)
 	if err != nil {
 		return tools.ToolResult{}, err
@@ -47,7 +54,11 @@ func (n *daemonNativeTools) approvalList(ctx context.Context, scope tools.Scope,
 	return structuredResult(map[string]any{"approvals": approvals}, "Pending approvals")
 }
 
-func (n *daemonNativeTools) approvalCancel(ctx context.Context, scope tools.Scope, req tools.CallRequest) (tools.ToolResult, error) {
+func (n *daemonNativeTools) approvalCancel(
+	ctx context.Context,
+	scope tools.Scope,
+	req tools.CallRequest,
+) (tools.ToolResult, error) {
 	var input struct {
 		ApprovalID string `json:"approval_id"`
 	}
@@ -57,7 +68,12 @@ func (n *daemonNativeTools) approvalCancel(ctx context.Context, scope tools.Scop
 	return n.resolveHeld(ctx, scope, req.ToolID, input.ApprovalID, "", tools.ApprovalCanceled)
 }
 
-func (n *daemonNativeTools) approveHeld(ctx context.Context, scope tools.Scope, id tools.ToolID, input nativeSessionApproveInput) (tools.ToolResult, error) {
+func (n *daemonNativeTools) approveHeld(
+	ctx context.Context,
+	scope tools.Scope,
+	id tools.ToolID,
+	input nativeSessionApproveInput,
+) (tools.ToolResult, error) {
 	var outcome tools.ApprovalOutcome
 	switch strings.TrimSpace(input.Decision) {
 	case "allow-once":
@@ -65,7 +81,10 @@ func (n *daemonNativeTools) approveHeld(ctx context.Context, scope tools.Scope, 
 	case "reject-once":
 		outcome = tools.ApprovalDenied
 	default:
-		return tools.ToolResult{}, nativeCommandInvalidInputError(id, "Use allow-once or reject-once for a held action.")
+		return tools.ToolResult{}, nativeCommandInvalidInputError(
+			id,
+			"Use allow-once or reject-once for a held action.",
+		)
 	}
 	if input.RequestID != "" {
 		return tools.ToolResult{}, nativeCommandInvalidInputError(id, "Specify either request_id or approval_id.")
@@ -73,7 +92,13 @@ func (n *daemonNativeTools) approveHeld(ctx context.Context, scope tools.Scope, 
 	return n.resolveHeld(ctx, scope, id, input.ApprovalID, input.SessionID, outcome)
 }
 
-func (n *daemonNativeTools) resolveHeld(ctx context.Context, scope tools.Scope, id tools.ToolID, approvalID, target string, outcome tools.ApprovalOutcome) (tools.ToolResult, error) {
+func (n *daemonNativeTools) resolveHeld(
+	ctx context.Context,
+	scope tools.Scope,
+	id tools.ToolID,
+	approvalID, target string,
+	outcome tools.ApprovalOutcome,
+) (tools.ToolResult, error) {
 	coordinator, caller, err := n.heldCaller(scope, id)
 	if err != nil {
 		return tools.ToolResult{}, err
@@ -92,7 +117,11 @@ func (n *daemonNativeTools) resolveHeld(ctx context.Context, scope tools.Scope, 
 		(outcome != tools.ApprovalCanceled && status.SessionID == caller) {
 		return tools.ToolResult{}, heldToolError(id, tools.ErrApprovalUnauthorized)
 	}
-	err = coordinator.ResolveWith(ctx, approvalID, tools.ApprovalResolution{Outcome: outcome, DecidedBy: "session:" + caller})
+	err = coordinator.ResolveWith(
+		ctx,
+		approvalID,
+		tools.ApprovalResolution{Outcome: outcome, DecidedBy: "session:" + caller},
+	)
 	if err != nil {
 		return tools.ToolResult{}, heldToolError(id, err)
 	}
@@ -109,7 +138,13 @@ func (n *daemonNativeTools) resolveHeld(ctx context.Context, scope tools.Scope, 
 func heldToolError(id tools.ToolID, err error) error {
 	switch {
 	case errors.Is(err, tools.ErrApprovalUnauthorized), errors.Is(err, tools.ErrApprovalNotFound):
-		return tools.NewToolError(tools.ErrorCodeDenied, id, "This session cannot access the held action.", tools.ErrToolDenied, tools.ReasonPolicyDenied)
+		return tools.NewToolError(
+			tools.ErrorCodeDenied,
+			id,
+			"This session cannot access the held action.",
+			tools.ErrToolDenied,
+			tools.ReasonPolicyDenied,
+		)
 	case errors.Is(err, tools.ErrApprovalTerminal):
 		return nativeCommandInvalidInputError(id, "The held action already has a decision.")
 	default:

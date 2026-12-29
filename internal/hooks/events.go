@@ -121,8 +121,8 @@ const (
 	HookToolPostError HookEvent = "tool.post_error"
 
 	HookPermissionRequest  HookEvent = "permission.request"
-	HookApprovalHeld HookEvent = "approval.held"
-	HookApprovalExecuted HookEvent = "approval.executed"
+	HookApprovalHeld       HookEvent = "approval.held"
+	HookApprovalExecuted   HookEvent = "approval.executed"
 	HookPermissionReviewed HookEvent = "permission.reviewed"
 	HookPermissionResolved HookEvent = "permission.resolved"
 	HookPermissionDenied   HookEvent = "permission.denied"

@@ -2643,21 +2643,21 @@ A seção `[agents.always_on]` limita o ciclo de vida da instância e a execuç�
 
 A v0.5.1 mudou o nome desta seção. Quando um `config.toml` ainda contém a tabela antiga, o CompozyOS move os valores para `[agents.always_on]` e mantém a original como comentário inativo. A CLI e as ferramentas nativas recusam os caminhos de configuração antigos, e o erro indica o substituto em `agents.always_on`. Consulte [o guia de migração](/docs/migration#always-on-vocabulary). As mensagens de validação identificam `agents.always_on.*`.
 
-| Chave                      | Padrão      | Restrição                                      |
-| -------------------------- | ----------- | ---------------------------------------------- |
-| `rotation_threshold`       | `0.8`       | Maior que 0 e no máximo 1                      |
-| `max_active_instances`     | `10`        | Positivo                                       |
-| `unattended_turn_limit`    | `300`       | Não negativo. `0` desativa                     |
-| `delivery_check` | `true` | Verifica a entrega no fim do turno principal |
-| `repeat_limit` | `4` | De 2 a 20. Use `0` para desativar |
-| `hold_timeout` | `"72h"` | Somente para novas ações pendentes. Solicitações abertas mantêm o prazo original. |
-| `approval_timeout`         | `"12h"`     | De 1 min a 72 h                                |
-| `max_proposals`            | `2`         | 1–20                                           |
-| `triage_timeout`           | `"10m"`     | Duração positiva                               |
-| `check_in_tools`           | `"enabled"` | `enabled` ou `disabled`                        |
-| `check_in_max_tool_calls`  | `25`        | De 1 a 100 tentativas por verificação          |
-| `check_in_max_write_calls` | `5`         | De 0 a 50 gravações permitidas por verificação |
-| `check_in_audit_retention` | `"720h"`    | De 24 h a 8.760 h                              |
+| Chave                      | Padrão      | Restrição                                                                         |
+| -------------------------- | ----------- | --------------------------------------------------------------------------------- |
+| `rotation_threshold`       | `0.8`       | Maior que 0 e no máximo 1                                                         |
+| `max_active_instances`     | `10`        | Positivo                                                                          |
+| `unattended_turn_limit`    | `300`       | Não negativo. `0` desativa                                                        |
+| `delivery_check`           | `true`      | Verifica a entrega no fim do turno principal                                      |
+| `repeat_limit`             | `4`         | De 2 a 20. Use `0` para desativar                                                 |
+| `hold_timeout`             | `"72h"`     | Somente para novas ações pendentes. Solicitações abertas mantêm o prazo original. |
+| `approval_timeout`         | `"12h"`     | De 1 min a 72 h                                                                   |
+| `max_proposals`            | `2`         | 1–20                                                                              |
+| `triage_timeout`           | `"10m"`     | Duração positiva                                                                  |
+| `check_in_tools`           | `"enabled"` | `enabled` ou `disabled`                                                           |
+| `check_in_max_tool_calls`  | `25`        | De 1 a 100 tentativas por verificação                                             |
+| `check_in_max_write_calls` | `5`         | De 0 a 50 gravações permitidas por verificação                                    |
+| `check_in_audit_retention` | `"720h"`    | De 24 h a 8.760 h                                                                 |
 
 A opção `tools.terminal.inspection` adiciona comandos de leitura ao catálogo do terminal. Apenas uma pessoa pode alterar a lista. Cada entrada de `[[tools.terminal.inspection]]` usa `argv` para indicar o executável e seus argumentos. O daemon aplica a mudança imediatamente.
 

@@ -58,7 +58,9 @@ func WithApprovalObserver(observer func(context.Context, ApprovalStatus)) Approv
 	return func(c *asyncApprovalCoordinator) { c.observer = observer }
 }
 
-func (c *asyncApprovalCoordinator) SetHeldAuthorizer(authorize func(context.Context, ApprovalStatus, ApprovalResolution) error) {
+func (c *asyncApprovalCoordinator) SetHeldAuthorizer(
+	authorize func(context.Context, ApprovalStatus, ApprovalResolution) error,
+) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	c.authorize = authorize
@@ -167,7 +169,8 @@ func (r *ApprovalRequest) prepareHeld() error {
 	if CannotDeferApproval(r.Args) {
 		return ErrCannotDeferSecrets
 	}
-	if r.InputDigest != "" && r.InputDigest != digest || r.Origin == ApprovalOriginHostedTool && r.RequestDigest != "" && r.RequestDigest != digest {
+	if r.InputDigest != "" && r.InputDigest != digest ||
+		r.Origin == ApprovalOriginHostedTool && r.RequestDigest != "" && r.RequestDigest != digest {
 		return ErrApprovalInvalid
 	}
 	if r.RequestDigest == "" {
@@ -187,7 +190,8 @@ func (c *asyncApprovalCoordinator) List(ctx context.Context, f ApprovalFilter) (
 	if f.State == "" {
 		f.State = string(ApprovalPending)
 	}
-	if f.State != "all" && f.State != string(ApprovalPending) && validateApprovalOutcome(ApprovalOutcome(f.State)) != nil {
+	if f.State != "all" && f.State != string(ApprovalPending) &&
+		validateApprovalOutcome(ApprovalOutcome(f.State)) != nil {
 		return nil, ErrApprovalInvalid
 	}
 	store, ok := c.store.(HeldApprovalStore)
@@ -207,7 +211,11 @@ func (c *asyncApprovalCoordinator) List(ctx context.Context, f ApprovalFilter) (
 	return rows, nil
 }
 
-func (c *asyncApprovalCoordinator) authorizeResolution(ctx context.Context, current ApprovalStatus, resolution ApprovalResolution) error {
+func (c *asyncApprovalCoordinator) authorizeResolution(
+	ctx context.Context,
+	current ApprovalStatus,
+	resolution ApprovalResolution,
+) error {
 	if resolution.DecidedBy == "human" {
 		return nil
 	}

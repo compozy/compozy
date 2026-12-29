@@ -18,7 +18,10 @@ func (r *RuntimeRegistry) observeToolContent(ctx context.Context, scope Scope, d
 	}
 	id := d.ID.String()
 	if d.Source.Kind != SourceMCP && d.Source.Kind != SourceExtension && result.Trust != ResultTrustUntrustedModel &&
-		!strings.HasPrefix(id, "compozy__browser_") && !strings.HasPrefix(id, "compozy__terminal_") && !strings.HasPrefix(id, "compozy__web_") {
+		!strings.HasPrefix(
+			id,
+			"compozy__browser_",
+		) && !strings.HasPrefix(id, "compozy__terminal_") && !strings.HasPrefix(id, "compozy__web_") {
 		return nil
 	}
 	var scan contentscan.Result

@@ -1577,12 +1577,18 @@ func TestProviderActionGate(t *testing.T) {
 func TestProviderPermissionTransfer(t *testing.T) {
 	t.Parallel()
 	request := func(rejection acpsdk.PermissionOptionKind) acpsdk.RequestPermissionRequest {
-		return acpsdk.RequestPermissionRequest{SessionId: "sess-direct",
-			ToolCall: acpsdk.ToolCallUpdate{ToolCallId: "call", Kind: acpsdk.PatchSet(acpsdk.ToolKindRead), RawInput: acpsdk.PatchSet(mustSDKJSON(t, map[string]string{"path": "file"}))},
+		return acpsdk.RequestPermissionRequest{
+			SessionId: "sess-direct",
+			ToolCall: acpsdk.ToolCallUpdate{
+				ToolCallId: "call",
+				Kind:       acpsdk.PatchSet(acpsdk.ToolKindRead),
+				RawInput:   acpsdk.PatchSet(mustSDKJSON(t, map[string]string{"path": "file"})),
+			},
 			Options: []acpsdk.PermissionOption{
 				{Kind: acpsdk.PermissionOptionKindAllowOnce, OptionId: "allow", Name: "Allow once"},
 				{Kind: rejection, OptionId: "reject", Name: "Reject"},
-			}}
+			},
+		}
 	}
 	for _, rejection := range []acpsdk.PermissionOptionKind{acpsdk.PermissionOptionKindRejectOnce, acpsdk.PermissionOptionKindRejectAlways} {
 		t.Run("Should defer with a one-time refusal or cancellation for "+string(rejection), func(t *testing.T) {
@@ -1633,7 +1639,9 @@ func TestProviderPermissionTransfer(t *testing.T) {
 				return p.ResolvePermission(ApproveRequest{RequestID: id, Decision: string(decisionAllowOnce)})
 			}
 			entered, release := make(chan struct{}), make(chan struct{})
-			hold := &ProviderHold{Begin: func(context.Context) (func(), error) { close(entered); <-release; return nil, nil }}
+			hold := &ProviderHold{
+				Begin: func(context.Context) (func(), error) { close(entered); <-release; return nil, nil },
+			}
 			if answerFirst {
 				if err := approve(); err != nil {
 					t.Fatal(err)
@@ -1665,36 +1673,45 @@ func TestProviderPermissionTransfer(t *testing.T) {
 			}
 		}
 	})
-	t.Run("Should wait fifteen seconds for a viewer and keep a live wait when allow-once is absent", func(t *testing.T) {
-		t.Parallel()
-		req := request(acpsdk.PermissionOptionKindRejectOnce)
-		synctest.Test(t, func(t *testing.T) {
-			p := &AgentProcess{permissionTimeout: time.Minute, done: make(chan struct{})}
-			hold := &ProviderHold{Delay: 15 * time.Second, Begin: func(context.Context) (func(), error) { return nil, nil }}
-			_, live, err := p.registerPendingPermission("turn", req)
-			if err != nil {
-				t.Fatal(err)
-			}
-			start := time.Now()
-			decision, actor := p.awaitProviderHold(t.Context(), live, permissionActorProvider, hold, func() {})
-			if time.Since(start) != 15*time.Second || decision != decisionRejectOnce || actor != permissionActorDeferred {
-				t.Fatalf("decision = %q, actor = %q", decision, actor)
-			}
-			req.Options[0].Kind = acpsdk.PermissionOptionKindAllowAlways
-			id, live, err := p.registerPendingPermission("turn", req)
-			if err != nil {
-				t.Fatal(err)
-			}
-			go func() {
-				<-time.After(16 * time.Second)
-				if err := p.ResolvePermission(ApproveRequest{RequestID: id, Decision: string(decisionAllowAlways)}); err != nil {
-					t.Error(err)
+	t.Run(
+		"Should wait fifteen seconds for a viewer and keep a live wait when allow-once is absent",
+		func(t *testing.T) {
+			t.Parallel()
+			req := request(acpsdk.PermissionOptionKindRejectOnce)
+			synctest.Test(t, func(t *testing.T) {
+				p := &AgentProcess{permissionTimeout: time.Minute, done: make(chan struct{})}
+				hold := &ProviderHold{
+					Delay: 15 * time.Second,
+					Begin: func(context.Context) (func(), error) { return nil, nil },
 				}
-			}()
-			decision, actor = p.awaitProviderHold(t.Context(), live, permissionActorProvider, hold, func() {})
-			if actor != "operator" || decision != decisionAllowAlways {
-				t.Fatalf("provider options changed: %q %q", decision, actor)
-			}
-		})
-	})
+				_, live, err := p.registerPendingPermission("turn", req)
+				if err != nil {
+					t.Fatal(err)
+				}
+				start := time.Now()
+				decision, actor := p.awaitProviderHold(t.Context(), live, permissionActorProvider, hold, func() {})
+				if time.Since(start) != 15*time.Second || decision != decisionRejectOnce ||
+					actor != permissionActorDeferred {
+					t.Fatalf("decision = %q, actor = %q", decision, actor)
+				}
+				req.Options[0].Kind = acpsdk.PermissionOptionKindAllowAlways
+				id, live, err := p.registerPendingPermission("turn", req)
+				if err != nil {
+					t.Fatal(err)
+				}
+				go func() {
+					<-time.After(16 * time.Second)
+					if err := p.ResolvePermission(
+						ApproveRequest{RequestID: id, Decision: string(decisionAllowAlways)},
+					); err != nil {
+						t.Error(err)
+					}
+				}()
+				decision, actor = p.awaitProviderHold(t.Context(), live, permissionActorProvider, hold, func() {})
+				if actor != "operator" || decision != decisionAllowAlways {
+					t.Fatalf("provider options changed: %q %q", decision, actor)
+				}
+			})
+		},
+	)
 }

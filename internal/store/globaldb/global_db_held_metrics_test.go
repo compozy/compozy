@@ -38,7 +38,8 @@ func TestHeldApprovalMetrics(t *testing.T) {
 		t.Fatal(err)
 	}
 	metrics, err := db.Instances().Metrics(ctx, instance.ProfileID, workspace)
-	if err != nil || metrics.HeldActions["pending"] != 1 || metrics.HeldActionAgeSeconds < 60 || metrics.HeldActionAgeSeconds >= 3600 {
+	if err != nil || metrics.HeldActions["pending"] != 1 || metrics.HeldActionAgeSeconds < 60 ||
+		metrics.HeldActionAgeSeconds >= 3600 {
 		t.Fatalf("held metrics include an unrelated request: %+v, %v", metrics, err)
 	}
 	other, err := db.Instances().Metrics(ctx, instance.ProfileID, "")

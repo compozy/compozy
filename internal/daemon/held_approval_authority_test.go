@@ -35,7 +35,13 @@ func TestHeldApprovalAuthority(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			lookup := func(_ context.Context, id string) (*session.Info, error) {
-				info := &session.Info{ID: id, ProfileID: "profile", WorkspaceID: "workspace", InstanceID: "instance", EffectivePermissions: tc.level}
+				info := &session.Info{
+					ID:                   id,
+					ProfileID:            "profile",
+					WorkspaceID:          "workspace",
+					InstanceID:           "instance",
+					EffectivePermissions: tc.level,
+				}
 				switch id {
 				case "child":
 					info.Lineage = &store.SessionLineage{ParentSessionID: "main", Kind: store.LineageKindSpawn}
@@ -49,21 +55,39 @@ func TestHeldApprovalAuthority(t *testing.T) {
 				return info, nil
 			}
 			authority := heldAuthority{
-				actions: &daemonActionGate{status: lookup, ask: func(context.Context, string, string) (bool, error) { return false, nil },
+				actions: &daemonActionGate{
+					status: lookup,
+					ask:    func(context.Context, string, string) (bool, error) { return false, nil },
 					record: func(_ context.Context, d agentinstance.ActionDecision) error {
 						if d.SessionID != tc.caller || d.ToolID != "acp__edit" {
 							t.Fatalf("unexpected gate decision %+v", d)
 						}
 						return nil
-					}},
+					},
+				},
 				instance: func(context.Context, string) (agentinstance.Instance, error) {
 					return agentinstance.Instance{MainSessionID: "main"}, nil
 				},
 			}
-			status := tools.ApprovalStatus{ProfileID: "profile", WorkspaceID: "workspace", InstanceID: "instance",
-				SessionID: tc.target, Origin: tools.ApprovalOriginProviderRequest, ExecutorKey: "acp__edit", Args: []byte(`{"path":"test.go"}`),
-				Target: tools.ApprovalTarget{Kind: tools.ApprovalTargetProviderAction, ToolID: "acp__edit", Payload: []byte(`{"kind":"edit","contained_edit":true}`)}}
-			err := authority.authorize(t.Context(), status, tools.ApprovalResolution{DecidedBy: "session:" + tc.caller, Outcome: tc.outcome})
+			status := tools.ApprovalStatus{
+				ProfileID:   "profile",
+				WorkspaceID: "workspace",
+				InstanceID:  "instance",
+				SessionID:   tc.target,
+				Origin:      tools.ApprovalOriginProviderRequest,
+				ExecutorKey: "acp__edit",
+				Args:        []byte(`{"path":"test.go"}`),
+				Target: tools.ApprovalTarget{
+					Kind:    tools.ApprovalTargetProviderAction,
+					ToolID:  "acp__edit",
+					Payload: []byte(`{"kind":"edit","contained_edit":true}`),
+				},
+			}
+			err := authority.authorize(
+				t.Context(),
+				status,
+				tools.ApprovalResolution{DecidedBy: "session:" + tc.caller, Outcome: tc.outcome},
+			)
 			if tc.allow && err != nil || !tc.allow && !errors.Is(err, tools.ErrApprovalUnauthorized) {
 				t.Fatalf("allow=%v, error=%v", tc.allow, err)
 			}

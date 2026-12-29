@@ -391,7 +391,8 @@ func (s *CheckService) checkDigestGate(
 	if len(digest.Items) == 0 && (hasSources || strings.TrimSpace(target.Policy.GuidanceMarkdown) == "") {
 		return "digest_empty"
 	}
-	if digest.releaseID == "" && len(digest.FollowUps) == 0 && (hasSources || !manual) && digest.Fingerprint == state.LastDigest &&
+	if digest.releaseID == "" && len(digest.FollowUps) == 0 && (hasSources || !manual) &&
+		digest.Fingerprint == state.LastDigest &&
 		(hasSources || now.Sub(target.Scope.LastCompletedAt) < s.config.MaxInterval) {
 		return "digest_unchanged"
 	}

@@ -77,17 +77,27 @@ func (p *AgentProcess) providerAction(ctx context.Context, request RequestPermis
 		}
 	}
 	result, err := p.actionGate(ctx, ProviderAction{
-		Title: title, CallID: string(request.ToolCall.ToolCallId), ToolName: name, Locations: locations,
-		HasAllowOnce: offersAllowOnce(request.Options),
-		SessionID:    p.compozySessionID, TurnID: turnID, Kind: string(kind), Cwd: cwd, Roots: p.permissions.roots,
-		Input: raw, Level: p.permissions.mode, Denied: decision == decisionRejectOnce || decision == decisionRejectAlways,
+		Title:         title,
+		CallID:        string(request.ToolCall.ToolCallId),
+		ToolName:      name,
+		Locations:     locations,
+		HasAllowOnce:  offersAllowOnce(request.Options),
+		SessionID:     p.compozySessionID,
+		TurnID:        turnID,
+		Kind:          string(kind),
+		Cwd:           cwd,
+		Roots:         p.permissions.roots,
+		Input:         raw,
+		Level:         p.permissions.mode,
+		Denied:        decision == decisionRejectOnce || decision == decisionRejectAlways,
 		Rejected:      func() bool { return p.permissionDenials.Contains(permissionRequestDigest(request)) },
 		Permitted:     source == permissionSourceRule && decision == decisionAllowOnce,
 		Inspection:    source == permissionSourceInspection,
 		ContainedEdit: kind == acpsdk.ToolKindEdit && decision == decisionAllowOnce,
 		Escalated:     p.providerReviewerActive(),
 	})
-	if err == nil && result.Decision == decision && (source == permissionSourceRule || source == permissionSourceInspection) {
+	if err == nil && result.Decision == decision &&
+		(source == permissionSourceRule || source == permissionSourceInspection) {
 		result.Source = source
 	}
 	return result, err
@@ -118,5 +128,8 @@ func (p *AgentProcess) hasProviderGate() bool {
 }
 
 func offersAllowOnce(options []acpsdk.PermissionOption) bool {
-	return slices.ContainsFunc(options, func(o acpsdk.PermissionOption) bool { return o.Kind == acpsdk.PermissionOptionKindAllowOnce })
+	return slices.ContainsFunc(
+		options,
+		func(o acpsdk.PermissionOption) bool { return o.Kind == acpsdk.PermissionOptionKindAllowOnce },
+	)
 }

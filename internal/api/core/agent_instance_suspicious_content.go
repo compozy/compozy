@@ -49,7 +49,11 @@ func (h *BaseHandlers) resolveSuspiciousContent(
 	c *gin.Context, repo contentscan.Store, instance agentinstance.Instance,
 ) {
 	var request contract.SuspiciousContentReleaseRequest
-	err := json.UnmarshalRead(http.MaxBytesReader(c.Writer, c.Request.Body, 4096), &request, json.RejectUnknownMembers(true))
+	err := json.UnmarshalRead(
+		http.MaxBytesReader(c.Writer, c.Request.Body, 4096),
+		&request,
+		json.RejectUnknownMembers(true),
+	)
 	if err != nil || (request.Decision != "release" && request.Decision != "dismiss") {
 		c.JSON(http.StatusUnprocessableEntity, contract.ErrorPayload{
 			Code: "invalid_content_decision", Error: "Specify release or dismiss.",

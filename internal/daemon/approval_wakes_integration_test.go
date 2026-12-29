@@ -58,7 +58,9 @@ func TestApprovalWakeRecoveryIntegration(t *testing.T) {
 				t.Fatal(err)
 			}
 			status, err := h.db.GetApproval(ctx, id)
-			if err != nil || status.ApprovalStatus != tc.decision || status.ExecutionStatus != tc.execution || status.WakeState != "done" || status.WakeSessionID != h.instance.MainSessionID {
+			if err != nil || status.ApprovalStatus != tc.decision || status.ExecutionStatus != tc.execution ||
+				status.WakeState != "done" ||
+				status.WakeSessionID != h.instance.MainSessionID {
 				t.Fatalf("recovered approval=%+v err=%v", status, err)
 			}
 			if got := len(h.mailbox.sent()); got != tc.sends {
@@ -69,14 +71,23 @@ func TestApprovalWakeRecoveryIntegration(t *testing.T) {
 				t.Fatalf("wakes=%d", len(events))
 			}
 			event, err := transcript.UnmarshalAgentEvent(events[0].Content)
-			if err != nil || event.MessageIDValue() != "approval:"+id || !strings.Contains(event.Text, string(tc.decision)) || !strings.Contains(event.Text, string(tc.execution)) || !strings.Contains(event.Text, mailOther) {
+			if err != nil || event.MessageIDValue() != "approval:"+id ||
+				!strings.Contains(event.Text, string(tc.decision)) ||
+				!strings.Contains(event.Text, string(tc.execution)) ||
+				!strings.Contains(event.Text, mailOther) {
 				t.Fatalf("wake=%+v err=%v", event, err)
 			}
 		})
 	}
 }
 
-func prepareApprovalRestart(t *testing.T, ctx context.Context, h *mailHarness, id, boundary string, outcome tools.ApprovalOutcome) {
+func prepareApprovalRestart(
+	t *testing.T,
+	ctx context.Context,
+	h *mailHarness,
+	id, boundary string,
+	outcome tools.ApprovalOutcome,
+) {
 	t.Helper()
 	if boundary == "before decision" {
 		return
@@ -96,7 +107,14 @@ func prepareApprovalRestart(t *testing.T, ctx context.Context, h *mailHarness, i
 		t.Fatal(err)
 	}
 	if boundary == "after failure" {
-		if _, err := h.db.CompleteApprovalExecution(ctx, id, tools.ApprovalFailed, nil, json.RawMessage(`{"code":"approval_no_longer_valid"}`), time.Now()); err != nil {
+		if _, err := h.db.CompleteApprovalExecution(
+			ctx,
+			id,
+			tools.ApprovalFailed,
+			nil,
+			json.RawMessage(`{"code":"approval_no_longer_valid"}`),
+			time.Now(),
+		); err != nil {
 			t.Fatal(err)
 		}
 		return
@@ -113,7 +131,14 @@ func prepareApprovalRestart(t *testing.T, ctx context.Context, h *mailHarness, i
 	}
 	h.mailbox.deliver(mail)
 	if boundary == "after result" {
-		if _, err := h.db.CompleteApprovalExecution(ctx, id, tools.ApprovalCompleted, json.RawMessage(`{"receipt":"mail-442"}`), nil, time.Now()); err != nil {
+		if _, err := h.db.CompleteApprovalExecution(
+			ctx,
+			id,
+			tools.ApprovalCompleted,
+			json.RawMessage(`{"receipt":"mail-442"}`),
+			nil,
+			time.Now(),
+		); err != nil {
 			t.Fatal(err)
 		}
 	}

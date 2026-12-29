@@ -99,7 +99,8 @@ func TestSuspiciousContentTransportParity(t *testing.T) {
 		a := mustHTTPRequest(t, clients.HTTPClient, method, harness.HTTPURL(path), []byte(body), headers)
 		b := mustHTTPRequest(t, clients.UDSClient, method, harness.UDSURL(path), []byte(body), headers)
 		left, right := readAndCloseHTTPBody(t, a), readAndCloseHTTPBody(t, b)
-		if a.StatusCode != status || b.StatusCode != status || !reflect.DeepEqual(left, right) || !strings.Contains(string(left), fragment) {
+		if a.StatusCode != status || b.StatusCode != status || !reflect.DeepEqual(left, right) ||
+			!strings.Contains(string(left), fragment) {
 			t.Fatalf("%s: HTTP %d %s, UDS %d %s", path, a.StatusCode, left, b.StatusCode, right)
 		}
 	}
@@ -109,7 +110,11 @@ func TestSuspiciousContentTransportParity(t *testing.T) {
 		var previous compozycontract.SuspiciousContentItem
 		for _, transport := range []string{"http", "uds"} {
 			held, created, err := repo.HoldContent(ctx, contentscan.Item{
-				InstanceID: instance.ID, Source: "mail", SourceRef: transport + decision, Rule: "override", ContentRedacted: "stored preview",
+				InstanceID:      instance.ID,
+				Source:          "mail",
+				SourceRef:       transport + decision,
+				Rule:            "override",
+				ContentRedacted: "stored preview",
 			})
 			if err != nil || !created {
 				t.Fatalf("hold = %t, %v", created, err)
@@ -117,8 +122,22 @@ func TestSuspiciousContentTransportParity(t *testing.T) {
 			both(http.MethodGet, base, "", nil, 200, `"content_redacted":"stored preview"`)
 			path := base + "/" + held.ID + "/release"
 			body := `{"decision":"` + decision + `"}`
-			both(http.MethodPost, path, body, map[string]string{agentidentity.HeaderSessionID: "caller"}, 403, "person_only")
-			both(http.MethodPost, path, `{"decision":"release","text":"replacement"}`, nil, 422, "invalid_content_decision")
+			both(
+				http.MethodPost,
+				path,
+				body,
+				map[string]string{agentidentity.HeaderSessionID: "caller"},
+				403,
+				"person_only",
+			)
+			both(
+				http.MethodPost,
+				path,
+				`{"decision":"release","text":"replacement"}`,
+				nil,
+				422,
+				"invalid_content_decision",
+			)
 			client, target := clients.HTTPClient, harness.HTTPURL(path)
 			if transport == "uds" {
 				client, target = clients.UDSClient, harness.UDSURL(path)
@@ -269,14 +288,27 @@ func TestHeldApprovalTransportParity(t *testing.T) {
 	t.Parallel()
 	t.Run("Should restrict held decisions and return the winning state on both transports", func(t *testing.T) {
 		ctx := tools.WithApprovalProfile(t.Context(), store.DefaultProfileID)
-		harness := e2etest.StartRuntimeHarness(t, &e2etest.RuntimeHarnessOptions{MockAgents: []e2etest.MockAgentSpec{{
-			FixturePath: transportMockFixturePath(t, "permission_env_fixture.json"), FixtureAgent: "approver", AgentName: transportApprovalAgentName,
-		}}})
+		harness := e2etest.StartRuntimeHarness(t, &e2etest.RuntimeHarnessOptions{MockAgents: []e2etest.MockAgentSpec{
+			{
+				FixturePath: transportMockFixturePath(
+					t,
+					"permission_env_fixture.json",
+				),
+				FixtureAgent: "approver",
+				AgentName:    transportApprovalAgentName,
+			},
+		}})
 		clients, err := harness.TransportClients()
 		if err != nil {
 			t.Fatal(err)
 		}
-		active, err := harness.CreateSession(ctx, compozycontract.CreateSessionRequest{AgentName: transportApprovalAgentName, WorkspacePath: harness.WorkspaceRoot})
+		active, err := harness.CreateSession(
+			ctx,
+			compozycontract.CreateSessionRequest{
+				AgentName:     transportApprovalAgentName,
+				WorkspacePath: harness.WorkspaceRoot,
+			},
+		)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -290,18 +322,28 @@ func TestHeldApprovalTransportParity(t *testing.T) {
 				t.Error(err)
 			}
 		})
-		instance, err := db.Instances().Adopt(ctx, agentinstance.Instance{ProfileID: store.DefaultProfileID, WorkspaceID: harness.WorkspaceID, AgentName: transportApprovalAgentName, CreatedByKind: "human", PermissionCeiling: "{}"}, active.ID, 10)
+		instance, err := db.Instances().
+			Adopt(ctx, agentinstance.Instance{ProfileID: store.DefaultProfileID, WorkspaceID: harness.WorkspaceID, AgentName: transportApprovalAgentName, CreatedByKind: "human", PermissionCeiling: "{}"}, active.ID, 10)
 		if err != nil {
 			t.Fatal(err)
 		}
 		now := time.Now().UTC()
 		const id = "apr_parity"
 		_, err = db.CreateApproval(ctx, id, tools.ApprovalRequest{
-			ProfileID: store.DefaultProfileID, WorkspaceID: harness.WorkspaceID, InstanceID: instance.ID, SessionID: active.ID,
-			InvocationID: "parity-held", Origin: tools.ApprovalOriginHostedTool, Args: json.RawMessage(`{"subject":"Report"}`),
-			ExecutorKey: "mcp__mail__send",
-			Target:      tools.ApprovalTarget{Kind: tools.ApprovalTargetTool, ToolID: "mcp__mail__send", Payload: json.RawMessage(`{"title":"Send mail","reason":"Confirm address"}`)},
-			ExpiresAt:   now.Add(time.Hour),
+			ProfileID:    store.DefaultProfileID,
+			WorkspaceID:  harness.WorkspaceID,
+			InstanceID:   instance.ID,
+			SessionID:    active.ID,
+			InvocationID: "parity-held",
+			Origin:       tools.ApprovalOriginHostedTool,
+			Args:         json.RawMessage(`{"subject":"Report"}`),
+			ExecutorKey:  "mcp__mail__send",
+			Target: tools.ApprovalTarget{
+				Kind:    tools.ApprovalTargetTool,
+				ToolID:  "mcp__mail__send",
+				Payload: json.RawMessage(`{"title":"Send mail","reason":"Confirm address"}`),
+			},
+			ExpiresAt: now.Add(time.Hour),
 		}, now)
 		if err != nil {
 			t.Fatal(err)
@@ -323,18 +365,52 @@ func TestHeldApprovalTransportParity(t *testing.T) {
 				}
 			}
 		}
-		parity(http.MethodGet, "?instance_id="+instance.ID, "", agent, 200, id, "Send mail", "Confirm address", `"subject":"Report"`)
+		parity(
+			http.MethodGet,
+			"?instance_id="+instance.ID,
+			"",
+			agent,
+			200,
+			id,
+			"Send mail",
+			"Confirm address",
+			`"subject":"Report"`,
+		)
 		parity(http.MethodGet, "?session_id=unknown", "", nil, 200, `"approvals":[]`)
 		parity(http.MethodGet, "?state=invalid", "", nil, 400, "invalid_request")
 		parity(http.MethodPost, resolve, `{"decision":"approved"}`, agent, 403, "person_only")
 		parity(http.MethodPost, resolve, `{"decision":"denied"}`, agent, 403, "person_only")
-		parity(http.MethodPost, resolve, `{"decision":"approved","edits":{"/unknown":"value"}}`, nil, 400, "approval_edit_not_allowed")
-		canceled := mustHTTPRequest(t, clients.UDSClient, http.MethodPost, harness.UDSURL(base+"/"+id+"/cancel"), nil, agent)
+		parity(
+			http.MethodPost,
+			resolve,
+			`{"decision":"approved","edits":{"/unknown":"value"}}`,
+			nil,
+			400,
+			"approval_edit_not_allowed",
+		)
+		canceled := mustHTTPRequest(
+			t,
+			clients.UDSClient,
+			http.MethodPost,
+			harness.UDSURL(base+"/"+id+"/cancel"),
+			nil,
+			agent,
+		)
 		data := readAndCloseHTTPBody(t, canceled)
 		if canceled.StatusCode != 200 || !strings.Contains(string(data), `"approval_status":"canceled"`) {
 			t.Fatalf("cancel %d %s", canceled.StatusCode, data)
 		}
-		parity(http.MethodPost, resolve, `{"decision":"denied"}`, nil, 409, "approval_terminal", `"approval_status":"canceled"`, `"decided_by":"session:`+active.ID+`"`, `"edited":false`)
+		parity(
+			http.MethodPost,
+			resolve,
+			`{"decision":"denied"}`,
+			nil,
+			409,
+			"approval_terminal",
+			`"approval_status":"canceled"`,
+			`"decided_by":"session:`+active.ID+`"`,
+			`"edited":false`,
+		)
 		parity(http.MethodPost, "/"+id+"/cancel", "", nil, 409, "approval_terminal")
 	})
 }

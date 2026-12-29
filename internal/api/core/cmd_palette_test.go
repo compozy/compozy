@@ -1227,15 +1227,30 @@ func TestHeldApprovalVisibility(t *testing.T) {
 	t.Parallel()
 	t.Run("Should hide unrelated sessions and private executor fields", func(t *testing.T) {
 		t.Parallel()
-		coordinator := &heldCoordinatorStub{approvalCoordinatorStub: approvalCoordinatorStub{status: toolspkg.ApprovalStatus{
-			Origin: toolspkg.ApprovalOriginHostedTool, ApprovalID: "apr_mine", SessionID: "mine", ApprovalStatus: toolspkg.ApprovalPending,
-			Target: toolspkg.ApprovalTarget{ToolID: "mcp__mail__send", Payload: json.RawMessage(`{"title":"Send email","caller_workspace":"private-binding"}`)},
-			Args:   json.RawMessage(`{"subject":"Report"}`),
-		}}}
+		coordinator := &heldCoordinatorStub{
+			approvalCoordinatorStub: approvalCoordinatorStub{status: toolspkg.ApprovalStatus{
+				Origin:         toolspkg.ApprovalOriginHostedTool,
+				ApprovalID:     "apr_mine",
+				SessionID:      "mine",
+				ApprovalStatus: toolspkg.ApprovalPending,
+				Target: toolspkg.ApprovalTarget{
+					ToolID:  "mcp__mail__send",
+					Payload: json.RawMessage(`{"title":"Send email","caller_workspace":"private-binding"}`),
+				},
+				Args: json.RawMessage(`{"subject":"Report"}`),
+			}},
+		}
 		handlers := newCmdPaletteHandlers(nil, coordinator)
-		handlers.Sessions = &testutil.StubSessionManager{StatusFn: func(_ context.Context, id string) (*session.Info, error) {
-			return &session.Info{ID: id, ProfileID: store.DefaultProfileID, AgentName: "coder", State: session.StateActive}, nil
-		}}
+		handlers.Sessions = &testutil.StubSessionManager{
+			StatusFn: func(_ context.Context, id string) (*session.Info, error) {
+				return &session.Info{
+					ID:        id,
+					ProfileID: store.DefaultProfileID,
+					AgentName: "coder",
+					State:     session.StateActive,
+				}, nil
+			},
+		}
 		engine := gin.New()
 		engine.GET("/approvals", handlers.ListPendingToolApprovals)
 		engine.GET("/approvals/:id", handlers.GetPendingToolApproval)
@@ -1255,23 +1270,41 @@ func TestHeldApprovalVisibility(t *testing.T) {
 			res := httptest.NewRecorder()
 			engine.ServeHTTP(res, req)
 			body := res.Body.String()
-			if res.Code != tc.status || !strings.Contains(body, tc.wants) || strings.Contains(body, "private-binding") || (tc.caller == "other" && strings.Contains(body, "Report")) || coordinator.resolvedID != "" {
-				t.Fatalf("%s %s as %s = %d %s, decision %q", tc.method, tc.path, tc.caller, res.Code, body, coordinator.resolvedID)
+			if res.Code != tc.status || !strings.Contains(body, tc.wants) ||
+				strings.Contains(body, "private-binding") ||
+				(tc.caller == "other" && strings.Contains(body, "Report")) ||
+				coordinator.resolvedID != "" {
+				t.Fatalf(
+					"%s %s as %s = %d %s, decision %q",
+					tc.method,
+					tc.path,
+					tc.caller,
+					res.Code,
+					body,
+					coordinator.resolvedID,
+				)
 			}
 		}
 	})
 	t.Run("Should report a policy change after an asynchronous approval", func(t *testing.T) {
 		t.Parallel()
 		coordinator := &approvalCoordinatorStub{status: toolspkg.ApprovalStatus{
-			ApprovalID: "apr_failed", Origin: toolspkg.ApprovalOriginHostedTool, ApprovalStatus: toolspkg.ApprovalApproved,
-			ExecutionStatus: toolspkg.ApprovalFailed, Error: json.RawMessage(`{"code":"approval_no_longer_valid"}`),
+			ApprovalID:      "apr_failed",
+			Origin:          toolspkg.ApprovalOriginHostedTool,
+			ApprovalStatus:  toolspkg.ApprovalApproved,
+			ExecutionStatus: toolspkg.ApprovalFailed,
+			Error:           json.RawMessage(`{"code":"approval_no_longer_valid"}`),
 		}}
 		handlers := newCmdPaletteHandlers(nil, coordinator)
 		engine := gin.New()
 		engine.GET("/approvals/:id", handlers.GetPendingToolApproval)
 		res := httptest.NewRecorder()
-		engine.ServeHTTP(res, httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/approvals/apr_failed", http.NoBody))
-		if res.Code != http.StatusConflict || !strings.Contains(res.Body.String(), `"error":"approval_no_longer_valid"`) {
+		engine.ServeHTTP(
+			res,
+			httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/approvals/apr_failed", http.NoBody),
+		)
+		if res.Code != http.StatusConflict ||
+			!strings.Contains(res.Body.String(), `"error":"approval_no_longer_valid"`) {
 			t.Fatalf("status %d %s", res.Code, res.Body)
 		}
 	})

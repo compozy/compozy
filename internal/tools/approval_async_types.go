@@ -177,7 +177,8 @@ func (request ApprovalRequest) validate(now time.Time) error {
 	if strings.TrimSpace(request.ProfileID) == "" {
 		return fmt.Errorf("%w: profile_id is required", ErrApprovalInvalid)
 	}
-	if !request.Origin.Held() && strings.TrimSpace(request.WorkspaceID) == "" || strings.TrimSpace(request.InvocationID) == "" {
+	if !request.Origin.Held() && strings.TrimSpace(request.WorkspaceID) == "" ||
+		strings.TrimSpace(request.InvocationID) == "" {
 		return fmt.Errorf("%w: workspace_id and invocation_id are required", ErrApprovalInvalid)
 	}
 	if request.ContainsSecretArguments {

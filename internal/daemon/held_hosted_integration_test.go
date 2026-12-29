@@ -46,7 +46,8 @@ func TestHeldHostedAdmissionIntegration(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			decisions, _, err := h.db.Instances().ActionDecisions(ctx, agentinstance.DecisionQuery{InstanceID: h.instance.ID, Limit: 10})
+			decisions, _, err := h.db.Instances().
+				ActionDecisions(ctx, agentinstance.DecisionQuery{InstanceID: h.instance.ID, Limit: 10})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -61,12 +62,16 @@ func TestHeldHostedAdmissionIntegration(t *testing.T) {
 			}
 			sent := h.mailbox.sent()
 			if tc.denyRule || tc.denyAll {
-				if status.DispatchStartedAt != nil || status.ExecutionStatus != tools.ApprovalFailed || !strings.Contains(string(status.Error), "approval_no_longer_valid") || len(sent) != 0 {
+				if status.DispatchStartedAt != nil || status.ExecutionStatus != tools.ApprovalFailed ||
+					!strings.Contains(string(status.Error), "approval_no_longer_valid") ||
+					len(sent) != 0 {
 					t.Fatalf("invalid approval reached the backend or lost its reason: %+v, mail %v", status, sent)
 				}
 				return
 			}
-			if status.DispatchStartedAt == nil || status.ExecutionStatus != tools.ApprovalCompleted || len(sent) != 1 || sent[0].To != mailOther || sent[0].Body != "Status report" {
+			if status.DispatchStartedAt == nil || status.ExecutionStatus != tools.ApprovalCompleted || len(sent) != 1 ||
+				sent[0].To != mailOther ||
+				sent[0].Body != "Status report" {
 				t.Fatalf("expected one approved message: %+v, mail %v", status, sent)
 			}
 		})

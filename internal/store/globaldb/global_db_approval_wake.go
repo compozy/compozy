@@ -18,11 +18,18 @@ func (g *SessionRepo) PendingApprovalWakes(ctx context.Context) ([]string, error
 	return g.readQueries.ListApprovalWakeIDs(ctx)
 }
 
-func (g *SessionRepo) ApprovalWake(ctx context.Context, id string) (store.ApprovalWake, store.SessionInputQueueEntry, error) {
+func (g *SessionRepo) ApprovalWake(
+	ctx context.Context,
+	id string,
+) (store.ApprovalWake, store.SessionInputQueueEntry, error) {
 	return readApprovalWake(ctx, g.readQueries, id)
 }
 
-func readApprovalWake(ctx context.Context, q *sqlcgen.Queries, id string) (store.ApprovalWake, store.SessionInputQueueEntry, error) {
+func readApprovalWake(
+	ctx context.Context,
+	q *sqlcgen.Queries,
+	id string,
+) (store.ApprovalWake, store.SessionInputQueueEntry, error) {
 	var w store.ApprovalWake
 	var input store.SessionInputQueueEntry
 	row, err := q.GetPendingToolApproval(ctx, id)
@@ -32,7 +39,8 @@ func readApprovalWake(ctx context.Context, q *sqlcgen.Queries, id string) (store
 	if err != nil {
 		return w, input, err
 	}
-	if (row.WakeState != "queued" && row.WakeState != "due") || (row.Origin != "hosted_tool" && row.Origin != "provider_request") {
+	if (row.WakeState != "queued" && row.WakeState != "due") ||
+		(row.Origin != "hosted_tool" && row.Origin != "provider_request") {
 		return w, input, nil
 	}
 	target, err := q.ApprovalWakeTarget(ctx, id)
@@ -50,10 +58,24 @@ func readApprovalWake(ctx context.Context, q *sqlcgen.Queries, id string) (store
 	if err := json.Unmarshal([]byte(row.TargetJson), &meta); err != nil {
 		return w, input, err
 	}
-	w = store.ApprovalWake{ID: id, Origin: row.Origin, Executor: row.ExecutorKey, Decision: row.ApprovalStatus, Note: row.DecisionNote,
-		Execution: row.ExecutionStatus.String, Grant: row.GrantState.String, SessionID: row.SessionID.String, TurnID: meta.TurnID,
-		State: row.WakeState, WakeSessionID: row.WakeSessionID.String, Args: row.ArgsJson, Result: row.ResultJson.String, Failure: row.ErrorJson.String,
-		Target: approvalWakeDestination(&target, &row), Paused: target.InstanceState != "active"}
+	w = store.ApprovalWake{
+		ID:            id,
+		Origin:        row.Origin,
+		Executor:      row.ExecutorKey,
+		Decision:      row.ApprovalStatus,
+		Note:          row.DecisionNote,
+		Execution:     row.ExecutionStatus.String,
+		Grant:         row.GrantState.String,
+		SessionID:     row.SessionID.String,
+		TurnID:        meta.TurnID,
+		State:         row.WakeState,
+		WakeSessionID: row.WakeSessionID.String,
+		Args:          row.ArgsJson,
+		Result:        row.ResultJson.String,
+		Failure:       row.ErrorJson.String,
+		Target:        approvalWakeDestination(&target, &row),
+		Paused:        target.InstanceState != "active",
+	}
 	if w.Origin == "provider_request" {
 		if meta.ToolName != "" {
 			w.Executor = meta.ToolName
@@ -63,7 +85,10 @@ func readApprovalWake(ctx context.Context, q *sqlcgen.Queries, id string) (store
 	if w.WakeSessionID == "" {
 		return w, input, nil
 	}
-	entry, err := q.GetSyntheticReceiptInput(ctx, sqlcgen.GetSyntheticReceiptInputParams{SessionID: w.WakeSessionID, MessageID: w.MessageID()})
+	entry, err := q.GetSyntheticReceiptInput(
+		ctx,
+		sqlcgen.GetSyntheticReceiptInputParams{SessionID: w.WakeSessionID, MessageID: w.MessageID()},
+	)
 	if errors.Is(err, sql.ErrNoRows) {
 		return w, input, nil
 	}
@@ -82,7 +107,8 @@ func approvalWakeDestination(target *sqlcgen.ApprovalWakeTargetRow, row *sqlcgen
 		return target.MainSessionID.String
 	}
 	// A shutdown is temporary. A provider grant must never transfer to the parent of a finished child.
-	ended := target.ArchivedAt.Valid || !target.SessionID.Valid || target.State.String == "failed" || target.State.String == "crashed" ||
+	ended := target.ArchivedAt.Valid || !target.SessionID.Valid || target.State.String == "failed" ||
+		target.State.String == "crashed" ||
 		target.State.String == "stopped" && target.StopReason.String != string(store.StopShutdown)
 	if !ended {
 		return target.SessionID.String
@@ -93,8 +119,12 @@ func approvalWakeDestination(target *sqlcgen.ApprovalWakeTargetRow, row *sqlcgen
 	return ""
 }
 
-func (g *SessionRepo) QueueApprovalWake(ctx context.Context, w store.ApprovalWake, previous *store.SessionInputQueueEntry,
-	req store.SessionInputQueueInsert) (store.SessionInputQueueEntry, error) {
+func (g *SessionRepo) QueueApprovalWake(
+	ctx context.Context,
+	w store.ApprovalWake,
+	previous *store.SessionInputQueueEntry,
+	req store.SessionInputQueueInsert,
+) (store.SessionInputQueueEntry, error) {
 	var entry store.SessionInputQueueEntry
 	req = req.Normalize()
 	if err := req.Validate(); err != nil {
@@ -103,8 +133,11 @@ func (g *SessionRepo) QueueApprovalWake(ctx context.Context, w store.ApprovalWak
 	if err := validateCallerOwnedQueueIdentity(req); err != nil {
 		return entry, err
 	}
-	if w.ID == "" || req.MessageID != w.MessageID() || req.SessionID != w.Target || req.OwnerKind != store.SessionInputOwnerSynthetic ||
-		req.HumanIngress || req.OriginClass != store.SessionInputOriginClassSynthetic || req.SyntheticPrompt.CoalescedWakes() != 0 {
+	if w.ID == "" || req.MessageID != w.MessageID() || req.SessionID != w.Target ||
+		req.OwnerKind != store.SessionInputOwnerSynthetic ||
+		req.HumanIngress ||
+		req.OriginClass != store.SessionInputOriginClassSynthetic ||
+		req.SyntheticPrompt.CoalescedWakes() != 0 {
 		return entry, errors.New("store: invalid approval wake")
 	}
 	err := g.withImmediateTransaction(ctx, "queue approval wake", func(exec globalSQLExecutor) error {
@@ -113,10 +146,12 @@ func (g *SessionRepo) QueueApprovalWake(ctx context.Context, w store.ApprovalWak
 		if err != nil {
 			return err
 		}
-		if active != w || previous == nil || current.ID != previous.ID || current.Status != previous.Status || current.TurnID != previous.TurnID {
+		if active != w || previous == nil || current.ID != previous.ID || current.Status != previous.Status ||
+			current.TurnID != previous.TurnID {
 			return errors.New("store: approval wake changed during recovery")
 		}
-		if current.Status == store.SessionInputQueueStatusSent || current.Status == store.SessionInputQueueStatusDispatching ||
+		if current.Status == store.SessionInputQueueStatusSent ||
+			current.Status == store.SessionInputQueueStatusDispatching ||
 			current.Status == store.SessionInputQueueStatusQueued && current.SessionID == req.SessionID {
 			entry = current
 			return nil
@@ -125,7 +160,10 @@ func (g *SessionRepo) QueueApprovalWake(ctx context.Context, w store.ApprovalWak
 		if err != nil {
 			return err
 		}
-		n, err := q.BindApprovalWake(ctx, sqlcgen.BindApprovalWakeParams{ApprovalID: w.ID, SessionID: nullableSessionString(req.SessionID)})
+		n, err := q.BindApprovalWake(
+			ctx,
+			sqlcgen.BindApprovalWakeParams{ApprovalID: w.ID, SessionID: nullableSessionString(req.SessionID)},
+		)
 		if err != nil {
 			return err
 		}
@@ -141,24 +179,35 @@ func (g *SessionRepo) QueueApprovalWake(ctx context.Context, w store.ApprovalWak
 	return entry, nil
 }
 
-func (g *SessionRepo) CompleteApprovalWake(ctx context.Context, id string, receipt *store.SessionInputQueueEntry) error {
+func (g *SessionRepo) CompleteApprovalWake(
+	ctx context.Context,
+	id string,
+	receipt *store.SessionInputQueueEntry,
+) error {
 	return g.withImmediateTransaction(ctx, "complete approval wake", func(exec globalSQLExecutor) error {
 		q := sqlcgen.New(exec)
 		w, current, err := readApprovalWake(ctx, q, id)
 		if err != nil || w.ID == "" {
 			return err
 		}
-		if receipt == nil || receipt.ID == "" || current.ID != receipt.ID || current.TurnID != receipt.TurnID || current.Status != receipt.Status {
+		if receipt == nil || receipt.ID == "" || current.ID != receipt.ID || current.TurnID != receipt.TurnID ||
+			current.Status != receipt.Status {
 			return errors.New("store: approval wake receipt changed")
 		}
-		_, err = q.CompleteApprovalWake(ctx, sqlcgen.CompleteApprovalWakeParams{ApprovalID: id, SessionID: nullableSessionString(current.SessionID)})
+		_, err = q.CompleteApprovalWake(
+			ctx,
+			sqlcgen.CompleteApprovalWakeParams{ApprovalID: id, SessionID: nullableSessionString(current.SessionID)},
+		)
 		return err
 	})
 }
 
 func cancelArchivedApprovals(ctx context.Context, q *sqlcgen.Queries, instanceID string, now time.Time) error {
 	id := nullableSessionString(instanceID)
-	if err := q.CancelArchivedApprovals(ctx, sqlcgen.CancelArchivedApprovalsParams{InstanceID: id, Now: sql.NullInt64{Int64: now.UnixMilli(), Valid: true}}); err != nil {
+	if err := q.CancelArchivedApprovals(
+		ctx,
+		sqlcgen.CancelArchivedApprovalsParams{InstanceID: id, Now: sql.NullInt64{Int64: now.UnixMilli(), Valid: true}},
+	); err != nil {
 		return err
 	}
 	return q.SuppressArchivedApprovalWakes(ctx, id)

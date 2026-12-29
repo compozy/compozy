@@ -1790,10 +1790,12 @@ func TestDispatchPermissionAndContextHooksApplyPatches(t *testing.T) {
 				Name: "approval-observer", Event: event, Mode: HookModeAsync, ExecutorKind: HookExecutorNative,
 				Matcher: HookMatcher{ToolName: "compozy__terminal_exec"},
 			}}), WithExecutorResolver(testExecutorResolver(map[string]Executor{
-				"approval-observer": NewTypedNativeExecutor(func(_ context.Context, _ RegisteredHook, p ApprovalObservationPayload) (ApprovalObservationPatch, error) {
-					received <- p
-					return ApprovalObservationPatch{}, nil
-				}),
+				"approval-observer": NewTypedNativeExecutor(
+					func(_ context.Context, _ RegisteredHook, p ApprovalObservationPayload) (ApprovalObservationPatch, error) {
+						received <- p
+						return ApprovalObservationPatch{}, nil
+					},
+				),
 			})))
 			if err := observer.Rebuild(t.Context()); err != nil {
 				t.Fatal(err)
@@ -1810,7 +1812,8 @@ func TestDispatchPermissionAndContextHooksApplyPatches(t *testing.T) {
 			}
 			select {
 			case got := <-received:
-				if got.Event != event || got.ApprovalID != request.ApprovalID || got.ExecutionStatus != request.ExecutionStatus {
+				if got.Event != event || got.ApprovalID != request.ApprovalID ||
+					got.ExecutionStatus != request.ExecutionStatus {
 					t.Fatalf("approval event: %+v", got)
 				}
 			case <-time.After(time.Second):
@@ -1842,10 +1845,10 @@ func TestDispatchPermissionAndContextHooksApplyPatches(t *testing.T) {
 		}
 		if err := observer.DispatchPermissionReviewed(t.Context(), PermissionReviewedPayload{
 			PayloadBase: PayloadBase{Event: HookPermissionReviewed},
-			DecisionID: "adec-example",
-			ToolID:     "compozy__terminal_exec",
-			Verdict:    "run",
-			Reason:     "Inspection",
+			DecisionID:  "adec-example",
+			ToolID:      "compozy__terminal_exec",
+			Verdict:     "run",
+			Reason:      "Inspection",
 		}); err != nil {
 			t.Fatal(err)
 		}

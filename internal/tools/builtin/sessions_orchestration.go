@@ -63,19 +63,29 @@ func sessionOrchestrationDescriptors() []toolspkg.Descriptor {
 			toolspkg.RiskRead, true, false,
 		),
 		orchestrationDescriptor(
-			toolspkg.ToolIDApprovalCancel, "approval_cancel", "Cancel a pending approval",
+			toolspkg.ToolIDApprovalCancel,
+			"approval_cancel",
+			"Cancel a pending approval",
 			"Cancel one held action for your session or a session you started.",
 			`{"type":"object","required":["approval_id"],"properties":{"approval_id":{"type":"string","minLength":1}},"additionalProperties":false}`,
 			`{"type":"object","required":["approval_id","outcome"],"properties":{"approval_id":{"type":"string"},"outcome":{"const":"canceled"}},"additionalProperties":false}`,
-			toolspkg.RiskMutating, false, false,
+			toolspkg.RiskMutating,
+			false,
+			false,
 		),
 		orchestrationDescriptor(
-			toolspkg.ToolIDSessionApprove, "session_approve", "Session Approve",
+			toolspkg.ToolIDSessionApprove,
+			"session_approve",
+			"Session Approve",
 			"Use approval_id and allow-once or reject-once for a held action of a direct child within your permissions. "+
 				"Resolve one pending permission request on an authorized session. Use only the offered decisions. "+
 				"For a reach question, allow-session covers one place. It approves the displayed action once. "+
 				"Rejection blocks that place for the requesting session. A timeout stores no decision.",
-			sessionApproveInputSchema, sessionApproveOutputSchema, toolspkg.RiskMutating, false, false,
+			sessionApproveInputSchema,
+			sessionApproveOutputSchema,
+			toolspkg.RiskMutating,
+			false,
+			false,
 		),
 		orchestrationDescriptor(
 			toolspkg.ToolIDSessionClarifyAnswer, "session_clarify_answer", "Session Clarify Answer",

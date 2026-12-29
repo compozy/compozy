@@ -1336,7 +1336,11 @@ func TestAgentIdentityFlags(t *testing.T) {
 func TestAgentInstanceLanguage(t *testing.T) {
 	t.Run("Should translate the held item headings and quote external controls", func(t *testing.T) {
 		t.Setenv("COMPOZY_LANG", cliPortuguese)
-		text := suspiciousContentText([]contract.SuspiciousContentItem{{ID: "held", Source: "mail", Rule: "override", ContentRedacted: "\x1b[2J\ntext"}})
+		text := suspiciousContentText(
+			[]contract.SuspiciousContentItem{
+				{ID: "held", Source: "mail", Rule: "override", ContentRedacted: "\x1b[2J\ntext"},
+			},
+		)
 		if !strings.Contains(text, "Fonte\tRegra") || !strings.Contains(text, `"\x1b[2J\ntext"`) {
 			t.Fatalf("held item = %q", text)
 		}
@@ -1589,7 +1593,9 @@ func TestAgentInstanceCommands(t *testing.T) {
 					body = `{"items":[{"id":"held-1","source":"mail","rule":"override","content_redacted":"note\nline"}]}`
 				case "/api/agent-instances/ainst-test/suspicious-content/held-1/release":
 					var request contract.SuspiciousContentReleaseRequest
-					if err := json.NewDecoder(r.Body).Decode(&request); err != nil || r.Method != http.MethodPost || request.Decision != tc.args[1] {
+					if err := json.NewDecoder(r.Body).
+						Decode(&request); err != nil || r.Method != http.MethodPost ||
+						request.Decision != tc.args[1] {
 						t.Errorf("held content decision = %+v, error = %v", request, err)
 					}
 					body = `{"item":{"state":"released"}}`
@@ -1792,7 +1798,16 @@ func TestAgentInstanceCommands(t *testing.T) {
 		}
 		deps.newClient = func(ClientTarget) (DaemonClient, error) { t.Fatal("unexpected client"); return nil, nil }
 		for _, decision := range []string{"release", "dismiss"} {
-			_, _, err := executeRootCommand(t, deps, "agent", "instance", "suspicious-content", decision, "ainst-test", "held-1")
+			_, _, err := executeRootCommand(
+				t,
+				deps,
+				"agent",
+				"instance",
+				"suspicious-content",
+				decision,
+				"ainst-test",
+				"held-1",
+			)
 			if err == nil || !strings.Contains(err.Error(), "person_only") {
 				t.Fatalf("%s: %v", decision, err)
 			}

@@ -181,7 +181,11 @@ func hostedCatalogProxy(t *testing.T, registry tools.Registry) *hostedSkillTestC
 	return hostedCatalogProxyWithHolds(t, registry, nil)
 }
 
-func hostedCatalogProxyWithHolds(t *testing.T, registry tools.Registry, eligible func(context.Context, string) bool) *hostedSkillTestClient {
+func hostedCatalogProxyWithHolds(
+	t *testing.T,
+	registry tools.Registry,
+	eligible func(context.Context, string) bool,
+) *hostedSkillTestClient {
 	t.Helper()
 	executable, err := os.Executable()
 	if err != nil {
@@ -192,7 +196,10 @@ func hostedCatalogProxyWithHolds(t *testing.T, registry tools.Registry, eligible
 		t.Fatal(err)
 	}
 	service, err := mcp.NewHostedService(&mcp.HostedConfig{
-		HeldActions: eligible, Enabled: true, ExpectedBinary: executable, Registry: func() tools.Registry { return registry },
+		HeldActions:    eligible,
+		Enabled:        true,
+		ExpectedBinary: executable,
+		Registry:       func() tools.Registry { return registry },
 	})
 	if err != nil {
 		t.Fatal(err)

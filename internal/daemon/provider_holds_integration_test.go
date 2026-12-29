@@ -83,8 +83,16 @@ func TestProviderHoldIntegration(t *testing.T) {
 					t.Error(err)
 				}
 				var count int
-				if err := db.ReadDB().QueryRowContext(context.Background(), "SELECT count(*) FROM external_operations").Scan(&count); err != nil || count != 0 || observer.dispatches.Load() != 0 {
-					t.Errorf("provider operations = %d, dispatches = %d, error = %v", count, observer.dispatches.Load(), err)
+				if err := db.ReadDB().
+					QueryRowContext(context.Background(), "SELECT count(*) FROM external_operations").
+					Scan(&count); err != nil || count != 0 ||
+					observer.dispatches.Load() != 0 {
+					t.Errorf(
+						"provider operations = %d, dispatches = %d, error = %v",
+						count,
+						observer.dispatches.Load(),
+						err,
+					)
 				}
 				if err := db.Close(context.Background()); err != nil {
 					t.Error(err)
@@ -92,24 +100,53 @@ func TestProviderHoldIntegration(t *testing.T) {
 			}
 			open()
 			t.Cleanup(closeStore)
-			if err := db.InsertWorkspace(ctx, workspace.Workspace{ID: "ws", Name: "workspace", RootDir: t.TempDir(), CreatedAt: now, UpdatedAt: now}); err != nil {
+			if err := db.InsertWorkspace(
+				ctx,
+				workspace.Workspace{ID: "ws", Name: "workspace", RootDir: t.TempDir(), CreatedAt: now, UpdatedAt: now},
+			); err != nil {
 				t.Fatal(err)
 			}
 			instance, _, err := db.Instances().AdmitCreate(ctx, agentinstance.Instance{
-				ProfileID: store.DefaultProfileID, WorkspaceID: "ws", AgentName: "coder", PermissionCeiling: "{}", CreatedByKind: "human",
+				ProfileID:         store.DefaultProfileID,
+				WorkspaceID:       "ws",
+				AgentName:         "coder",
+				PermissionCeiling: "{}",
+				CreatedByKind:     "human",
 			}, 10)
 			if err != nil {
 				t.Fatal(err)
 			}
-			main := store.SessionInfo{ID: "main", ProfileID: instance.ProfileID, WorkspaceID: "ws", AgentName: "coder", SessionType: "user", State: "active", RuntimeStatus: store.SessionRuntimeUnbound}
+			main := store.SessionInfo{
+				ID:            "main",
+				ProfileID:     instance.ProfileID,
+				WorkspaceID:   "ws",
+				AgentName:     "coder",
+				SessionType:   "user",
+				State:         "active",
+				RuntimeStatus: store.SessionRuntimeUnbound,
+			}
 			if _, err := db.RegisterInstanceSession(ctx, &main, instance.ID, nil); err != nil {
 				t.Fatal(err)
 			}
 			if _, err := db.Instances().BindMain(ctx, instance.ID, main.ID); err != nil {
 				t.Fatal(err)
 			}
-			child := store.SessionInfo{ID: "child", ProfileID: instance.ProfileID, WorkspaceID: "ws", AgentName: "worker", SessionType: "spawned", State: "active", RuntimeStatus: store.SessionRuntimeUnbound,
-				Lineage: &store.SessionLineage{Kind: store.LineageKindSpawn, SpawnDepth: 1, ParentSessionID: main.ID, RootSessionID: main.ID, SpawnRole: "worker"}}
+			child := store.SessionInfo{
+				ID:            "child",
+				ProfileID:     instance.ProfileID,
+				WorkspaceID:   "ws",
+				AgentName:     "worker",
+				SessionType:   "spawned",
+				State:         "active",
+				RuntimeStatus: store.SessionRuntimeUnbound,
+				Lineage: &store.SessionLineage{
+					Kind:            store.LineageKindSpawn,
+					SpawnDepth:      1,
+					ParentSessionID: main.ID,
+					RootSessionID:   main.ID,
+					SpawnRole:       "worker",
+				},
+			}
 			if err := db.RegisterSession(ctx, &child); err != nil {
 				t.Fatal(err)
 			}
@@ -122,8 +159,15 @@ func TestProviderHoldIntegration(t *testing.T) {
 				}
 				return info, nil
 			}
-			input := acp.ProviderAction{SessionID: child.ID, TurnID: "source", Kind: "execute", CallID: "original", HasAllowOnce: true,
-				Level: config.PermissionModeApproveReads, Input: json.RawMessage(`{"command":"go","args":["build"]}`)}
+			input := acp.ProviderAction{
+				SessionID:    child.ID,
+				TurnID:       "source",
+				Kind:         "execute",
+				CallID:       "original",
+				HasAllowOnce: true,
+				Level:        config.PermissionModeApproveReads,
+				Input:        json.RawMessage(`{"command":"go","args":["build"]}`),
+			}
 			decide := func(a acp.ProviderAction) acp.ProviderActionResult {
 				t.Helper()
 				out, err := gate.provider(ctx, a)
@@ -172,7 +216,10 @@ func TestProviderHoldIntegration(t *testing.T) {
 			if err := coordinator.Resolve(ctx, id, tools.ApprovalApproved); err != nil {
 				t.Fatal(err)
 			}
-			if got := transfer(input); got != id || !strings.Contains(observer.message, "approved, it runs in the next turn") {
+			if got := transfer(
+				input,
+			); got != id ||
+				!strings.Contains(observer.message, "approved, it runs in the next turn") {
 				t.Fatalf("before wake = %q %q", got, observer.message)
 			}
 			wake, previous, err := db.ApprovalWake(ctx, id)
@@ -180,10 +227,20 @@ func TestProviderHoldIntegration(t *testing.T) {
 				t.Fatalf("wake = %+v, %v", wake, err)
 			}
 			_, err = db.QueueApprovalWake(ctx, wake, &previous, store.SessionInputQueueInsert{
-				ID: "queue", SessionID: child.ID, MessageID: wake.MessageID(), TurnID: "wake", EventID: "event",
-				Mode: store.SessionInputQueueModeQueue, Text: "Repeat the approved call.", OwnerKind: store.SessionInputOwnerSynthetic,
-				SyntheticPrompt: &store.SessionInputSyntheticPrompt{RunID: "run", Metadata: []byte(`{"reason":"approval_resolved","kind":"approval_result"}`)},
-				QueueCap:        8, Now: now,
+				ID:        "queue",
+				SessionID: child.ID,
+				MessageID: wake.MessageID(),
+				TurnID:    "wake",
+				EventID:   "event",
+				Mode:      store.SessionInputQueueModeQueue,
+				Text:      "Repeat the approved call.",
+				OwnerKind: store.SessionInputOwnerSynthetic,
+				SyntheticPrompt: &store.SessionInputSyntheticPrompt{
+					RunID:    "run",
+					Metadata: []byte(`{"reason":"approval_resolved","kind":"approval_result"}`),
+				},
+				QueueCap: 8,
+				Now:      now,
 			})
 			if err != nil {
 				t.Fatal(err)
@@ -200,7 +257,8 @@ func TestProviderHoldIntegration(t *testing.T) {
 				t.Fatal(err)
 			}
 			status, err := coordinator.Status(ctx, id)
-			if err != nil || status.ExecutionStatus != "" || status.GrantExpiresAt == nil || !status.GrantExpiresAt.Equal(now.Add(30*time.Minute)) {
+			if err != nil || status.ExecutionStatus != "" || status.GrantExpiresAt == nil ||
+				!status.GrantExpiresAt.Equal(now.Add(30*time.Minute)) {
 				t.Fatalf("ready = %+v, %v", status, err)
 			}
 			changed := input

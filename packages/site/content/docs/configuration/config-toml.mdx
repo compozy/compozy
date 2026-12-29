@@ -3437,21 +3437,21 @@ old config paths, and the error names the `agents.always_on` replacement. See
 [the migration guide](/docs/migration#always-on-vocabulary). Validation messages name
 `agents.always_on.*`.
 
-| Key                        | Default     | Constraint                       |
-| -------------------------- | ----------- | -------------------------------- |
-| `rotation_threshold`       | `0.8`       | Greater than 0, at most 1        |
-| `max_active_instances`     | `10`        | Positive                         |
-| `unattended_turn_limit`    | `300`       | Nonnegative; `0` disables        |
-| `delivery_check` | `true` | Checks delivery when the main turn ends |
-| `repeat_limit` | `4` | 2 to 20. Set `0` to disable |
-| `hold_timeout` | `"72h"` | New held actions only. Existing requests keep their expiry time. |
-| `approval_timeout`         | `"12h"`     | 1m–72h                           |
-| `max_proposals`            | `2`         | 1–20                             |
-| `triage_timeout`           | `"10m"`     | Positive duration                |
-| `check_in_tools`           | `"enabled"` | `enabled` or `disabled`          |
-| `check_in_max_tool_calls`  | `25`        | 1–100 attempts per check-in      |
-| `check_in_max_write_calls` | `5`         | 0–50 allowed writes per check-in |
-| `check_in_audit_retention` | `"720h"`    | 24h–8760h                        |
+| Key                        | Default     | Constraint                                                       |
+| -------------------------- | ----------- | ---------------------------------------------------------------- |
+| `rotation_threshold`       | `0.8`       | Greater than 0, at most 1                                        |
+| `max_active_instances`     | `10`        | Positive                                                         |
+| `unattended_turn_limit`    | `300`       | Nonnegative; `0` disables                                        |
+| `delivery_check`           | `true`      | Checks delivery when the main turn ends                          |
+| `repeat_limit`             | `4`         | 2 to 20. Set `0` to disable                                      |
+| `hold_timeout`             | `"72h"`     | New held actions only. Existing requests keep their expiry time. |
+| `approval_timeout`         | `"12h"`     | 1m–72h                                                           |
+| `max_proposals`            | `2`         | 1–20                                                             |
+| `triage_timeout`           | `"10m"`     | Positive duration                                                |
+| `check_in_tools`           | `"enabled"` | `enabled` or `disabled`                                          |
+| `check_in_max_tool_calls`  | `25`        | 1–100 attempts per check-in                                      |
+| `check_in_max_write_calls` | `5`         | 0–50 allowed writes per check-in                                 |
+| `check_in_audit_retention` | `"720h"`    | 24h–8760h                                                        |
 
 Use `tools.terminal.inspection` to add read commands to the terminal catalog. Only a person can change this list. Each `[[tools.terminal.inspection]]` entry specifies the executable and arguments in `argv`. Changes apply immediately.
 

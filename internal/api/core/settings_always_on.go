@@ -116,7 +116,7 @@ func settingsAlwaysOnResponse(envelope settingspkg.SectionEnvelope) (any, error)
 			CheckInAuditRetention: c.CheckInAuditRetention.String(),
 			UnattendedTurnLimit:   c.UnattendedTurnLimit,
 			RotationThreshold:     c.RotationThreshold,
-			HoldTimeout:       c.HoldTimeout.String(),
+			HoldTimeout:           c.HoldTimeout.String(),
 			ApprovalTimeout:       c.ApprovalTimeout.String(),
 			MaxProposals:          c.MaxProposals,
 			TriageTimeout:         c.TriageTimeout.String(),

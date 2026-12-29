@@ -8,7 +8,11 @@ import (
 
 // CanAccessHeldApproval limits inspection and cancellation to the requester or its direct creator.
 // A workspace grant or an adopted parent does not establish creation.
-func CanAccessHeldApproval(ctx context.Context, lookup func(context.Context, string) (*Info, error), callerID, targetSessionID string) bool {
+func CanAccessHeldApproval(
+	ctx context.Context,
+	lookup func(context.Context, string) (*Info, error),
+	callerID, targetSessionID string,
+) bool {
 	if lookup == nil || callerID == "" || targetSessionID == "" {
 		return false
 	}
@@ -20,7 +24,8 @@ func CanAccessHeldApproval(ctx context.Context, lookup func(context.Context, str
 		return true
 	}
 	if target.StartedBy.Kind != "" || target.StartedBy.SessionID != "" {
-		return target.StartedBy.Kind == "session" && target.StartedBy.ComputerID == "" && target.StartedBy.SessionID == callerID
+		return target.StartedBy.Kind == "session" && target.StartedBy.ComputerID == "" &&
+			target.StartedBy.SessionID == callerID
 	}
 	return target.Lineage != nil && target.Lineage.ParentSessionID == callerID &&
 		(target.Lineage.Kind == store.LineageKindSpawn || target.Type == SessionTypeSpawned)

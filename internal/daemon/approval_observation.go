@@ -29,7 +29,8 @@ func heldActionObserver(state *bootState) func(context.Context, tools.ApprovalSt
 		}
 		if state.sessions != nil {
 			info, err := state.sessions.Status(ctx, status.SessionID)
-			if err == nil && info != nil && info.ProfileID == status.ProfileID && info.WorkspaceID == status.WorkspaceID {
+			if err == nil && info != nil && info.ProfileID == status.ProfileID &&
+				info.WorkspaceID == status.WorkspaceID {
 				session = hookSessionInfoContext(info)
 			}
 		}
@@ -40,7 +41,14 @@ func heldActionObserver(state *bootState) func(context.Context, tools.ApprovalSt
 			ApprovalStatus: string(status.ApprovalStatus), ExecutionStatus: string(status.ExecutionStatus),
 		})
 		if err != nil {
-			state.logger.WarnContext(ctx, "Cannot dispatch the approval event", "event", event, "approval_id", status.ApprovalID)
+			state.logger.WarnContext(
+				ctx,
+				"Cannot dispatch the approval event",
+				"event",
+				event,
+				"approval_id",
+				status.ApprovalID,
+			)
 		}
 	}
 }

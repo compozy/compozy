@@ -6,11 +6,11 @@ import "context"
 type ApprovalObservationPayload struct {
 	PayloadBase
 	SessionContext
-	ApprovalID string `json:"approval_id"`
-	InstanceID string `json:"instance_id"`
-	Origin string `json:"origin"`
-	ToolID string `json:"tool_id,omitempty"`
-	ApprovalStatus string `json:"approval_status"`
+	ApprovalID      string `json:"approval_id"`
+	InstanceID      string `json:"instance_id"`
+	Origin          string `json:"origin"`
+	ToolID          string `json:"tool_id,omitempty"`
+	ApprovalStatus  string `json:"approval_status"`
 	ExecutionStatus string `json:"execution_status,omitempty"`
 }
 

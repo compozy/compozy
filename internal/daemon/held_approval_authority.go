@@ -32,7 +32,11 @@ func bindHeldAuthorizer(state *bootState, coordinator tools.ApprovalCoordinator)
 }
 
 // Both refusal and approval exercise authority over a child. Cancellation only withdraws a request.
-func (a heldAuthority) authorize(ctx context.Context, status tools.ApprovalStatus, resolution tools.ApprovalResolution) error {
+func (a heldAuthority) authorize(
+	ctx context.Context,
+	status tools.ApprovalStatus,
+	resolution tools.ApprovalResolution,
+) error {
 	id, ok := strings.CutPrefix(resolution.DecidedBy, "session:")
 	if !ok || !status.Origin.Held() || len(resolution.Edits) > 0 ||
 		!session.CanAccessHeldApproval(ctx, a.actions.status, id, status.SessionID) {
@@ -41,7 +45,8 @@ func (a heldAuthority) authorize(ctx context.Context, status tools.ApprovalStatu
 	if resolution.Outcome == tools.ApprovalCanceled {
 		return nil
 	}
-	if id == status.SessionID || (resolution.Outcome != tools.ApprovalApproved && resolution.Outcome != tools.ApprovalDenied) {
+	if id == status.SessionID ||
+		(resolution.Outcome != tools.ApprovalApproved && resolution.Outcome != tools.ApprovalDenied) {
 		return tools.ErrApprovalUnauthorized
 	}
 	info, err := a.actions.status(ctx, id)
@@ -67,7 +72,11 @@ func (a heldAuthority) authorize(ctx context.Context, status tools.ApprovalStatu
 	return nil
 }
 
-func (a heldAuthority) action(ctx context.Context, info *session.Info, status tools.ApprovalStatus) (boundAction, error) {
+func (a heldAuthority) action(
+	ctx context.Context,
+	info *session.Info,
+	status tools.ApprovalStatus,
+) (boundAction, error) {
 	level := config.PermissionMode(info.EffectivePermissions)
 	if status.Origin == tools.ApprovalOriginProviderRequest {
 		var payload struct {
@@ -77,12 +86,20 @@ func (a heldAuthority) action(ctx context.Context, info *session.Info, status to
 			ContainedEdit bool   `json:"contained_edit"`
 			Cwd           string `json:"cwd"`
 		}
-		if json.Unmarshal(status.Target.Payload, &payload) != nil || status.Target.Kind != tools.ApprovalTargetProviderAction ||
-			status.Target.ToolID.String() != "acp__"+cmp.Or(payload.Kind, "other") || status.ExecutorKey != status.Target.ToolID.String() {
+		if json.Unmarshal(status.Target.Payload, &payload) != nil ||
+			status.Target.Kind != tools.ApprovalTargetProviderAction ||
+			status.Target.ToolID.String() != "acp__"+cmp.Or(payload.Kind, "other") ||
+			status.ExecutorKey != status.Target.ToolID.String() {
 			return boundAction{}, tools.ErrApprovalUnauthorized
 		}
-		return boundAction{sessionID: info.ID, turnID: info.ActiveTurnID,
-			facts: actiongate.Facts{Origin: actiongate.OriginProviderRequest, Level: level, ProviderEscalated: payload.Escalated},
+		return boundAction{
+			sessionID: info.ID,
+			turnID:    info.ActiveTurnID,
+			facts: actiongate.Facts{
+				Origin:            actiongate.OriginProviderRequest,
+				Level:             level,
+				ProviderEscalated: payload.Escalated,
+			},
 			call: actiongate.Call{Tool: status.Target.ToolID.String(), Kind: payload.Kind, Input: status.Args,
 				Inspection: payload.Inspection, ContainedEdit: payload.ContainedEdit, Cwd: payload.Cwd},
 		}, nil
@@ -91,7 +108,12 @@ func (a heldAuthority) action(ctx context.Context, info *session.Info, status to
 		status.ExecutorKey != status.Target.ToolID.String() {
 		return boundAction{}, tools.ErrApprovalUnauthorized
 	}
-	scope := tools.Scope{SessionID: info.ID, AgentName: info.AgentName, ProfileID: info.ProfileID, WorkspaceID: info.WorkspaceID}
+	scope := tools.Scope{
+		SessionID:   info.ID,
+		AgentName:   info.AgentName,
+		ProfileID:   info.ProfileID,
+		WorkspaceID: info.WorkspaceID,
+	}
 	view, err := a.bridge.registry.Get(ctx, scope, status.Target.ToolID)
 	if err != nil {
 		return boundAction{}, err
@@ -99,8 +121,15 @@ func (a heldAuthority) action(ctx context.Context, info *session.Info, status to
 	if mode := config.PermissionMode(view.Decision.SystemPermissionMode); mode.Rank() < level.Rank() {
 		level = mode
 	}
-	call := tools.CallRequest{ToolID: status.Target.ToolID, Input: status.Args, SessionID: info.ID, TurnID: info.ActiveTurnID,
-		AgentName: info.AgentName, WorkspaceID: info.WorkspaceID, ProfileID: info.ProfileID}
+	call := tools.CallRequest{
+		ToolID:      status.Target.ToolID,
+		Input:       status.Args,
+		SessionID:   info.ID,
+		TurnID:      info.ActiveTurnID,
+		AgentName:   info.AgentName,
+		WorkspaceID: info.WorkspaceID,
+		ProfileID:   info.ProfileID,
+	}
 	action := a.bridge.boundHostedAction(ctx, scope, call, view, level)
 	call.Input = tools.ApprovalOperationInput(view.Descriptor, call.Input)
 	action.facts.Remembered, err = a.bridge.rememberedAction(ctx, scope, call, view.Descriptor)

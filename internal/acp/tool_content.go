@@ -14,7 +14,8 @@ func WithToolContentObserver(observer ToolContentObserver) Option {
 }
 
 func (p *AgentProcess) observeToolContent(event AgentEvent) {
-	if p.contentObserver == nil || p.compozySessionID == "" || event.Type != EventTypeToolCall && event.Type != EventTypeToolResult {
+	if p.contentObserver == nil || p.compozySessionID == "" ||
+		event.Type != EventTypeToolCall && event.Type != EventTypeToolResult {
 		return
 	}
 	var update struct {

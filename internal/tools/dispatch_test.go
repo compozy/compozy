@@ -3490,7 +3490,14 @@ func TestHeldDispatch(t *testing.T) {
 				},
 			}
 			ticket := ApprovalTicket{ApprovalID: "apr_test", ExpiresAt: time.Now().UTC().Add(time.Hour)}
-			registry := mustDispatchRegistry(t, provider, WithToolEventSink(events), WithPolicyEvaluator(staticPolicyEvaluator{decision: approvalRequiredDispatchDecision()}), WithHookRunner(hooks), WithApprovalBridge(pendingDispatchBridge{ticket: ticket}))
+			registry := mustDispatchRegistry(
+				t,
+				provider,
+				WithToolEventSink(events),
+				WithPolicyEvaluator(staticPolicyEvaluator{decision: approvalRequiredDispatchDecision()}),
+				WithHookRunner(hooks),
+				WithApprovalBridge(pendingDispatchBridge{ticket: ticket}),
+			)
 			scope := Scope{SessionID: "sess-1", WorkspaceID: "ws-1", AgentName: "codex", RunID: "run-1", Generation: 7}
 			call := CallRequest{ToolID: descriptor.ID, Input: json.RawMessage(`{"query":"original"}`)}
 			result, err := registry.Call(t.Context(), scope, call)
@@ -3499,10 +3506,14 @@ func TestHeldDispatch(t *testing.T) {
 				ApprovalID string    `json:"approval_id"`
 				ExpiresAt  time.Time `json:"expires_at"`
 			}
-			if err != nil || json.Unmarshal(result.Structured, &reply) != nil || reply.State != "awaiting_approval" || reply.ApprovalID != ticket.ApprovalID || !reply.ExpiresAt.Equal(ticket.ExpiresAt) || len(result.Content) != 1 {
+			if err != nil || json.Unmarshal(result.Structured, &reply) != nil || reply.State != "awaiting_approval" ||
+				reply.ApprovalID != ticket.ApprovalID ||
+				!reply.ExpiresAt.Equal(ticket.ExpiresAt) ||
+				len(result.Content) != 1 {
 				t.Fatalf("held result = %+v, %v", result, err)
 			}
-			if calls != 0 || posts != 0 || !slices.Equal(events.kinds(), []ToolCallEventKind{ToolCallStarted, ToolCallHeld}) {
+			if calls != 0 || posts != 0 ||
+				!slices.Equal(events.kinds(), []ToolCallEventKind{ToolCallStarted, ToolCallHeld}) {
 				t.Fatalf("premature execution: calls %d, posts %d, events %v", calls, posts, events.kinds())
 			}
 			call.Input = json.RawMessage(bound)

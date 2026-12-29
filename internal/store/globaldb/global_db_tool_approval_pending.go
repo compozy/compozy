@@ -54,14 +54,20 @@ func (g *ApprovalPendingRepo) CreateApproval(
 				predecessor = match.ApprovalID
 			}
 			return queries.CreatePendingToolApproval(ctx, sqlcgen.CreatePendingToolApprovalParams{
-				SessionID: nullableApprovalString(request.SessionID), InstanceID: nullableApprovalString(request.InstanceID),
-				ExecutorKey: request.ExecutorKey, RequestDigest: request.RequestDigest, InputDigest: request.InputDigest, EditableJson: string(editable),
-				ProfileID:    request.ProfileID,
-				ApprovalID:   approvalID,
-				WorkspaceID:  nullableApprovalString(request.WorkspaceID),
-				InvocationID: request.InvocationID,
-				TargetKind:   string(request.Target.Kind),
-				ToolID:       nullableApprovalString(string(request.Target.ToolID)),
+				SessionID: nullableApprovalString(
+					request.SessionID,
+				),
+				InstanceID:    nullableApprovalString(request.InstanceID),
+				ExecutorKey:   request.ExecutorKey,
+				RequestDigest: request.RequestDigest,
+				InputDigest:   request.InputDigest,
+				EditableJson:  string(editable),
+				ProfileID:     request.ProfileID,
+				ApprovalID:    approvalID,
+				WorkspaceID:   nullableApprovalString(request.WorkspaceID),
+				InvocationID:  request.InvocationID,
+				TargetKind:    string(request.Target.Kind),
+				ToolID:        nullableApprovalString(string(request.Target.ToolID)),
 				TargetJson: string(
 					targetJSON,
 				),
@@ -107,7 +113,12 @@ func (g *ApprovalPendingRepo) ResolveApproval(
 	outcome toolspkg.ApprovalOutcome,
 	resolvedAt time.Time,
 ) (toolspkg.ApprovalStatus, error) {
-	return g.ResolveHeldApproval(ctx, approvalID, toolspkg.ApprovalResolution{Outcome: outcome, DecidedBy: "human"}, resolvedAt)
+	return g.ResolveHeldApproval(
+		ctx,
+		approvalID,
+		toolspkg.ApprovalResolution{Outcome: outcome, DecidedBy: "human"},
+		resolvedAt,
+	)
 }
 
 func (g *ApprovalPendingRepo) ResolveHeldApproval(
@@ -128,8 +139,13 @@ func (g *ApprovalPendingRepo) ResolveHeldApproval(
 		"globaldb.ResolvePendingToolApproval",
 		func(ctx context.Context, queries *sqlcgen.Queries) (sqlcgen.ToolApprovalPending, error) {
 			row, err := queries.ResolvePendingToolApproval(ctx, sqlcgen.ResolvePendingToolApprovalParams{
-				DecidedBy: resolution.DecidedBy, DecisionNote: resolution.Note,
-				ApprovalStatus: string(resolution.Outcome), ResolvedAt: nullableMillis(resolvedAt), ApprovalID: approvalID,
+				DecidedBy:    resolution.DecidedBy,
+				DecisionNote: resolution.Note,
+				ApprovalStatus: string(
+					resolution.Outcome,
+				),
+				ResolvedAt: nullableMillis(resolvedAt),
+				ApprovalID: approvalID,
 			})
 			if err == nil && toolspkg.ApprovalOrigin(row.Origin).Held() &&
 				(resolution.Outcome == toolspkg.ApprovalApproved || resolution.Outcome == toolspkg.ApprovalDenied) {
@@ -288,26 +304,41 @@ func toolApprovalStatusesFromRows(rows []sqlcgen.ToolApprovalPending) ([]toolspk
 
 func toolApprovalStatusFromRow(row *sqlcgen.ToolApprovalPending) (toolspkg.ApprovalStatus, error) {
 	status := toolspkg.ApprovalStatus{
-		Origin:    toolspkg.ApprovalOrigin(row.Origin),
-		SessionID: row.SessionID.String, InstanceID: row.InstanceID.String, ExecutorKey: row.ExecutorKey,
-		RequestDigest: row.RequestDigest, InputDigest: row.InputDigest, OriginalArgs: rawJSON(row.OriginalArgsJson),
-		DecidedBy: row.DecidedBy, DecisionNote: row.DecisionNote,
-		DispatchStartedAt: nullableApprovalTime(row.DispatchStartedAt), GrantExpiresAt: nullableApprovalTime(row.GrantExpiresAt),
-		GrantState: row.GrantState.String, WakeState: row.WakeState, WakeSessionID: row.WakeSessionID.String,
-		ApprovalID: row.ApprovalID, ProfileID: row.ProfileID,
-		WorkspaceID: row.WorkspaceID.String, InvocationID: row.InvocationID,
-		CommandID: row.CommandID.String, ApprovalStatus: toolspkg.ApprovalOutcome(row.ApprovalStatus),
+		Origin:        toolspkg.ApprovalOrigin(row.Origin),
+		SessionID:     row.SessionID.String,
+		InstanceID:    row.InstanceID.String,
+		ExecutorKey:   row.ExecutorKey,
+		RequestDigest: row.RequestDigest,
+		InputDigest:   row.InputDigest,
+		OriginalArgs:  rawJSON(row.OriginalArgsJson),
+		DecidedBy:     row.DecidedBy,
+		DecisionNote:  row.DecisionNote,
+		DispatchStartedAt: nullableApprovalTime(
+			row.DispatchStartedAt,
+		),
+		GrantExpiresAt:  nullableApprovalTime(row.GrantExpiresAt),
+		GrantState:      row.GrantState.String,
+		WakeState:       row.WakeState,
+		WakeSessionID:   row.WakeSessionID.String,
+		ApprovalID:      row.ApprovalID,
+		ProfileID:       row.ProfileID,
+		WorkspaceID:     row.WorkspaceID.String,
+		InvocationID:    row.InvocationID,
+		CommandID:       row.CommandID.String,
+		ApprovalStatus:  toolspkg.ApprovalOutcome(row.ApprovalStatus),
 		ExecutionStatus: toolspkg.ApprovalExecutionStatus(row.ExecutionStatus.String),
 		Target: toolspkg.ApprovalTarget{
 			Kind: toolspkg.ApprovalTargetKind(row.TargetKind), ToolID: toolspkg.ToolID(row.ToolID.String),
 			Payload: json.RawMessage(row.TargetJson),
 		},
-		Args: json.RawMessage(row.ArgsJson), RequestedAt: time.UnixMilli(row.RequestedAt).UTC(),
-		ExpiresAt: time.UnixMilli(row.ExpiresAt).UTC(), ResumeFence: row.ResumeFence != 0,
-		Result:     rawJSON(row.ResultJson),
-		Error:      rawJSON(row.ErrorJson),
-		ResolvedAt: nullableApprovalTime(row.ResolvedAt),
-		ExecutedAt: nullableApprovalTime(row.ExecutedAt),
+		Args:        json.RawMessage(row.ArgsJson),
+		RequestedAt: time.UnixMilli(row.RequestedAt).UTC(),
+		ExpiresAt:   time.UnixMilli(row.ExpiresAt).UTC(),
+		ResumeFence: row.ResumeFence != 0,
+		Result:      rawJSON(row.ResultJson),
+		Error:       rawJSON(row.ErrorJson),
+		ResolvedAt:  nullableApprovalTime(row.ResolvedAt),
+		ExecutedAt:  nullableApprovalTime(row.ExecutedAt),
 	}
 	if err := json.Unmarshal([]byte(row.EditableJson), &status.EditableInput); err != nil {
 		return toolspkg.ApprovalStatus{}, fmt.Errorf("store: decode editable fields: %w", err)
