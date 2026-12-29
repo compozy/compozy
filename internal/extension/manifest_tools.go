@@ -1,6 +1,9 @@
 package extensionpkg
 
-import "strings"
+import (
+	"slices"
+	"strings"
+)
 
 func normalizeMCPServers(src map[string]MCPServerConfig) map[string]MCPServerConfig {
 	if len(src) == 0 {
@@ -48,6 +51,7 @@ func normalizeTools(src map[string]ToolConfig) map[string]ToolConfig {
 		}
 
 		tool := src[name]
+		tool.Approval.Editable = slices.Clone(tool.Approval.Editable)
 		dst[trimmedName] = ToolConfig{
 			Profile:      strings.TrimSpace(tool.Profile),
 			ID:           strings.TrimSpace(tool.ID),

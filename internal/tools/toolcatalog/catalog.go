@@ -13,6 +13,12 @@ import (
 
 type Digest [sha256.Size]byte
 
+type EditableField struct {
+	Path  string `toml:"path" json:"path"`
+	Label string `toml:"label" json:"label"`
+	Kind  string `toml:"kind" json:"kind"`
+}
+
 // Tool excludes the workspace, profile and credential target of its caller.
 type Tool struct {
 	ID                     string          `json:"id"`
@@ -26,6 +32,9 @@ type Tool struct {
 	ReadOnlyOverrideOrigin string          `json:"read_only_override_origin"`
 	ReadOnlyOverride       bool            `json:"read_only_override"`
 	Destructive            bool            `json:"destructive"`
+	Editable               []EditableField `json:"editable,omitempty"`
+	IdempotencyKey         string          `json:"idempotency_key,omitempty"`
+	IdempotentHint         bool            `json:"idempotent_hint,omitzero"`
 	Payment                bool            `json:"payment,omitzero"`
 	ReadOnly               bool            `json:"read_only"`
 	Index                  int             `json:"-"`
@@ -220,6 +229,10 @@ func (t *Tool) Redacted(snapshot *redact.SecretSnapshot) (Tool, bool) {
 		return *t, true
 	}
 	tool := *t
+	tool.Editable = slices.Clone(t.Editable)
+	for i := range tool.Editable {
+		tool.Editable[i].Label = snapshot.ExactBinaryString(tool.Editable[i].Label)
+	}
 	tool.Description = snapshot.ExactBinaryString(tool.Description)
 	tool.Title = snapshot.ExactBinaryString(tool.Title)
 	tool.FriendlyVerb = snapshot.ExactBinaryString(tool.FriendlyVerb)

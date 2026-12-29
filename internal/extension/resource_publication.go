@@ -135,6 +135,8 @@ func resolveManifestToolDescriptor(
 		ReadOnly:              cfg.ReadOnly,
 		Destructive:           cfg.Destructive,
 		Payment:               cfg.Approval.Payment,
+		Editable:              slices.Clone(cfg.Approval.Editable),
+		IdempotencyKey:        cfg.Approval.IdempotencyKey,
 		OpenWorld:             cfg.OpenWorld,
 		RequiresInteraction:   cfg.RequiresInteraction,
 		ConcurrencySafe:       concurrencySafe,

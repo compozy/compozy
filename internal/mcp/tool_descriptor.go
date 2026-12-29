@@ -62,7 +62,7 @@ func (e *CallExecutor) descriptorFromToolTracked(
 		ProfileID:       toolspkg.MCPDeclarationSource(source).ProfileID,
 		Scope:           source.Scope,
 	}
-	payment, _ := tool.Meta["compozy.com/payment"].(bool)
+	payment, _ := tool.Meta[paymentMetadataKey].(bool)
 	readOnlyOverride := false
 	var overrideOrigin toolspkg.MCPReadOnlyOverrideOrigin
 	readOnly := tool.Annotations != nil && tool.Annotations.ReadOnlyHint
@@ -100,6 +100,8 @@ func (e *CallExecutor) descriptorFromToolTracked(
 		ReadOnlyOverrideOrigin: overrideOrigin,
 		Destructive:            destructive,
 	}
+	descriptor.IdempotentHint = tool.Annotations != nil && tool.Annotations.IdempotentHint
+	applyApprovalMetadata(&descriptor, tool.Meta)
 	redacted, err := toolspkg.RedactMCPToolDescriptor(descriptor, snapshot)
 	if err != nil {
 		return toolspkg.MCPToolDescriptor{}, toolspkg.MCPToolDescriptor{}, false, err

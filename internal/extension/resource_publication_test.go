@@ -977,3 +977,30 @@ func TestResolveManifestMCPServerOptionalInvalidInputs(t *testing.T) {
 		})
 	}
 }
+
+func TestToolApprovalManifest(t *testing.T) {
+	t.Parallel()
+	cfg := ToolConfig{Description: "Send a message", Backend: ToolBackendConfig{Kind: "extension_host", Handler: "send.run"},
+		InputSchema: json.RawMessage(`{"type":"object","properties":{"to":{"type":"string"},"client_request_id":{"type":"string"}}}`),
+		Approval:    ToolApproval{IdempotencyKey: "/client_request_id", Editable: []toolspkg.EditableField{{Path: "/to", Label: "To", Kind: "email_list"}}}}
+	normalized := normalizeTools(map[string]ToolConfig{"send": cfg})
+	cfg.Approval.Editable[0].Path = "/invalid"
+	if validateToolConfigs("mail", map[string]ToolConfig{"send": cfg}) == nil {
+		t.Fatal("A missing field must invalidate the manifest.")
+	}
+	if err := validateToolConfigs("mail", normalized); err != nil {
+		t.Fatal(err)
+	}
+	published, err := resolveManifestToolDescriptor("mail", "send", normalized["send"])
+	if err != nil {
+		t.Fatal(err)
+	}
+	d := published.Tool.Descriptor()
+	if d.IdempotencyKey != "/client_request_id" || len(d.Editable) != 1 || d.Editable[0].Path != "/to" {
+		t.Fatalf("descriptor = %+v", d)
+	}
+	table, err := toolTOMLTable(normalized["send"])
+	if err != nil || table["approval"] == nil {
+		t.Fatalf("approval = %+v, %v", table["approval"], err)
+	}
+}

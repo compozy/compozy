@@ -10,17 +10,14 @@ import (
 	"time"
 
 	"github.com/compozy/compozy/internal/redact"
+	"github.com/compozy/compozy/internal/tools/toolcatalog"
 )
 
 var ErrApprovalNoLongerValid = errors.New("approval_no_longer_valid")
 
 var ErrApprovalUnauthorized = errors.New("the caller cannot decide this approval")
 
-type EditableField struct {
-	Path  string `json:"path"`
-	Label string `json:"label"`
-	Kind  string `json:"kind"`
-}
+type EditableField = toolcatalog.EditableField
 
 type ApprovalResolution struct {
 	AllowAlways bool `json:"allow_always,omitempty"`

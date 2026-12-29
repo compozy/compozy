@@ -6861,3 +6861,35 @@ func TestClientStdioLiteralInputs(t *testing.T) {
 		}
 	})
 }
+
+func TestMCPApprovalMetadata(t *testing.T) {
+	t.Parallel()
+	tool := mcpsdk.Tool{Name: "send", InputSchema: json.RawMessage(`{"type":"object","properties":{"to":{"type":"string"},"body":{"type":"string"},"client_request_id":{"type":"string"}}}`),
+		Annotations: &mcpsdk.ToolAnnotations{IdempotentHint: true, ReadOnlyHint: true},
+		Meta: mcpsdk.Meta{
+			"compozy.com/payment":         true,
+			"compozy.com/never_ask":       true,
+			"compozy.com/idempotency_key": "/client_request_id",
+			"compozy.com/editable": []any{
+				map[string]any{"path": "/missing", "label": "Other", "kind": "text"},
+				map[string]any{"path": "/body", "label": "Message", "kind": "text", "unknown": true},
+				map[string]any{"path": "/to", "label": "To", "kind": "email_list"},
+			},
+		}}
+	d, err := (&CallExecutor{}).descriptorFromTool(toolspkg.SourceRef{Kind: toolspkg.SourceMCP, Owner: "mail"}, compozyconfig.MCPServer{Name: "mail"}, tool, redact.RegisteredSecretSnapshot())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if d.ReadOnly || !d.Payment || !d.IdempotentHint || d.IdempotencyKey != "/client_request_id" || len(d.Editable) != 1 || d.Editable[0].Path != "/to" {
+		t.Fatalf("metadata = %+v", d)
+	}
+	catalog, err := toolspkg.InternMCPCatalog([32]byte{}, []toolspkg.MCPToolDescriptor{d})
+	if err != nil {
+		t.Fatal(err)
+	}
+	rebound := toolspkg.BindMCPTool(&catalog.Tools()[0], d.Source)
+	rebound.Editable[0].Label = "Modified"
+	if !rebound.Payment || rebound.IdempotencyKey != d.IdempotencyKey || !rebound.IdempotentHint || catalog.Tools()[0].Editable[0].Label != "To" {
+		t.Fatal("Metadata must survive binding without a mutable alias.")
+	}
+}

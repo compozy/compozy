@@ -133,7 +133,7 @@ func (d ToolDiscovery) bindAt(source tools.SourceRef, snapshot *redact.SecretSna
 }
 
 func mcpToolDescriptorChanged(before, after *tools.MCPToolDescriptor) bool {
-	return before.Title != after.Title ||
+	return !slices.Equal(before.Editable, after.Editable) || before.IdempotencyKey != after.IdempotencyKey || before.Title != after.Title ||
 		before.FriendlyVerb != after.FriendlyVerb ||
 		before.Preview != after.Preview ||
 		before.Description != after.Description ||
@@ -149,6 +149,7 @@ func cloneMCPToolDescriptors(descriptors []tools.MCPToolDescriptor) []tools.MCPT
 	copy(cloned, descriptors)
 	totalBytes := 0
 	for i := range cloned {
+		cloned[i].Editable = slices.Clone(descriptors[i].Editable)
 		totalBytes += len(cloned[i].InputSchema) + len(cloned[i].OutputSchema)
 	}
 	var slab []byte

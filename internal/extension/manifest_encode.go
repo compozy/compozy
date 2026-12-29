@@ -143,7 +143,7 @@ func toolTOMLTable(tool ToolConfig) (map[string]any, error) {
 			manifestHandlerKey: tool.Backend.Handler,
 		},
 	}
-	if tool.Approval.Payment {
+	if tool.Approval.Payment || len(tool.Approval.Editable) > 0 || tool.Approval.IdempotencyKey != "" {
 		table["approval"] = tool.Approval
 	}
 	putNonEmpty(table, manifestDescriptionKey, tool.Description)

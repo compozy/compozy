@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"context"
 	"encoding/json"
+	"encoding/json/jsontext"
 	"fmt"
 	"net/http"
 	"net/url"
@@ -22,8 +23,7 @@ func approvalEdits(changes []string, outcome toolspkg.ApprovalOutcome) (map[stri
 	entries := make(map[string]json.RawMessage, len(changes))
 	for _, change := range changes {
 		path, value, found := strings.Cut(change, "=")
-		if !found || !strings.HasPrefix(path, "/") || len(path) == 1 || entries[path] != nil ||
-			outcome != toolspkg.ApprovalApproved {
+		if !found || !jsontext.Pointer(path).IsValid() || path == "" || len(path) == 1 || entries[path] != nil || outcome != toolspkg.ApprovalApproved {
 			return nil, &cmdPaletteAPIError{statusCode: http.StatusBadRequest, payload: contract.CmdPaletteError{
 				Error:   "approval_edit_not_allowed",
 				Message: "Use --set /path=value once per field with --decision approved.",
@@ -149,4 +149,34 @@ func heldActionsText(rows []contract.ToolApprovalStatusResponse, agent string, n
 		)
 	}
 	return out.String()
+}
+
+// An email list can be one string or an array. Only interpret an array literal
+// for a declared list so that a JSON example in a message stays text.
+func approvalArrayEdits(ctx context.Context, client CmdPaletteClient, id string, edits map[string]json.RawMessage) error {
+	var status *contract.ToolApprovalStatusResponse
+	for path, raw := range edits {
+		var text string
+		if json.Unmarshal(raw, &text) != nil || !strings.HasPrefix(strings.TrimSpace(text), "[") {
+			continue
+		}
+		var addresses []string
+		if json.Unmarshal([]byte(text), &addresses) != nil {
+			continue
+		}
+		if status == nil {
+			current, err := client.GetPendingToolApproval(ctx, id)
+			if err != nil {
+				return err
+			}
+			status = &current
+		}
+		for _, field := range status.Editable {
+			if field.Path == path && field.Kind == "email_list" {
+				edits[path] = json.RawMessage(text)
+				break
+			}
+		}
+	}
+	return nil
 }

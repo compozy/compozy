@@ -365,6 +365,7 @@ func appendReason(reasons []ReasonCode, reason ReasonCode) []ReasonCode {
 // cloneDescriptor isolates all mutable descriptor fields, including schemas and backend capability requirements.
 func cloneDescriptor(src Descriptor) Descriptor {
 	cloned := src
+	cloned.Editable = slices.Clone(src.Editable)
 	cloned.Backend.RequiresCapabilities = slices.Clone(src.Backend.RequiresCapabilities)
 	cloned.ToolPresentation = CloneToolPresentation(src.ToolPresentation)
 	cloned.ToolExecutionMetadata = CloneToolExecutionMetadata(src.ToolExecutionMetadata)

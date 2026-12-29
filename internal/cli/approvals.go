@@ -100,6 +100,9 @@ func newApprovalResolveCommand(deps commandDeps) *cobra.Command {
 				return err
 			}
 			ctx := withClientAgentShell(cmd.Context(), deps)
+			if err := approvalArrayEdits(ctx, client, approvalID, edits); err != nil {
+				return err
+			}
 			status, err := client.ResolvePendingToolApproval(ctx, approvalID,
 				contract.ResolveToolApprovalRequest{Decision: outcome, Edits: edits, Note: note})
 			if err != nil {

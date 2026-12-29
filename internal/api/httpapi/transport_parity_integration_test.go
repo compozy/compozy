@@ -330,20 +330,12 @@ func TestHeldApprovalTransportParity(t *testing.T) {
 		now := time.Now().UTC()
 		const id = "apr_parity"
 		_, err = db.CreateApproval(ctx, id, tools.ApprovalRequest{
-			ProfileID:    store.DefaultProfileID,
-			WorkspaceID:  harness.WorkspaceID,
-			InstanceID:   instance.ID,
-			SessionID:    active.ID,
-			InvocationID: "parity-held",
-			Origin:       tools.ApprovalOriginHostedTool,
-			Args:         json.RawMessage(`{"subject":"Report"}`),
-			ExecutorKey:  "mcp__mail__send",
-			Target: tools.ApprovalTarget{
-				Kind:    tools.ApprovalTargetTool,
-				ToolID:  "mcp__mail__send",
-				Payload: json.RawMessage(`{"title":"Send mail","reason":"Confirm address"}`),
-			},
-			ExpiresAt: now.Add(time.Hour),
+			ProfileID: store.DefaultProfileID, WorkspaceID: harness.WorkspaceID, InstanceID: instance.ID, SessionID: active.ID,
+			EditableInput: []tools.EditableField{{Path: "/subject", Kind: "text", Label: "Subject"}},
+			InvocationID:  "parity-held", Origin: tools.ApprovalOriginHostedTool, Args: json.RawMessage(`{"subject":"Report"}`),
+			ExecutorKey: "mcp__mail__send",
+			Target:      tools.ApprovalTarget{Kind: tools.ApprovalTargetTool, ToolID: "mcp__mail__send", Payload: json.RawMessage(`{"title":"Send mail","reason":"Confirm address"}`)},
+			ExpiresAt:   now.Add(time.Hour),
 		}, now)
 		if err != nil {
 			t.Fatal(err)
@@ -380,22 +372,10 @@ func TestHeldApprovalTransportParity(t *testing.T) {
 		parity(http.MethodGet, "?state=invalid", "", nil, 400, "invalid_request")
 		parity(http.MethodPost, resolve, `{"decision":"approved"}`, agent, 403, "person_only")
 		parity(http.MethodPost, resolve, `{"decision":"denied"}`, agent, 403, "person_only")
-		parity(
-			http.MethodPost,
-			resolve,
-			`{"decision":"approved","edits":{"/unknown":"value"}}`,
-			nil,
-			400,
-			"approval_edit_not_allowed",
-		)
-		canceled := mustHTTPRequest(
-			t,
-			clients.UDSClient,
-			http.MethodPost,
-			harness.UDSURL(base+"/"+id+"/cancel"),
-			nil,
-			agent,
-		)
+		parity(http.MethodGet, "/"+id, "", nil, 200, `"editable":[`, `"path":"/subject"`)
+		parity(http.MethodPost, resolve, `{"decision":"approved","edits":{"/subject":42}}`, nil, 400, "approval_edit_not_allowed", `"/subject":"approval_edit_not_allowed"`)
+		parity(http.MethodPost, resolve, `{"decision":"approved","edits":{"/unknown":"value"}}`, nil, 400, "approval_edit_not_allowed")
+		canceled := mustHTTPRequest(t, clients.UDSClient, http.MethodPost, harness.UDSURL(base+"/"+id+"/cancel"), nil, agent)
 		data := readAndCloseHTTPBody(t, canceled)
 		if canceled.StatusCode != 200 || !strings.Contains(string(data), `"approval_status":"canceled"`) {
 			t.Fatalf("cancel %d %s", canceled.StatusCode, data)

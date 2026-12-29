@@ -185,6 +185,14 @@ func (h *BaseHandlers) decidePendingToolApproval(c *gin.Context, request contrac
 		})
 		return
 	}
+	if field, ok := errors.AsType[*toolspkg.ApprovalEditError](err); ok && field.Path != "" {
+		for _, declared := range current.EditableInput {
+			if declared.Path == field.Path {
+				c.JSON(http.StatusBadRequest, contract.CmdPaletteError{Error: "approval_edit_not_allowed", Message: "This approval does not permit the requested changes.", Fields: map[string]string{field.Path: "approval_edit_not_allowed"}})
+				return
+			}
+		}
+	}
 	if len(request.Edits) > 0 && errors.Is(err, toolspkg.ErrApprovalInvalid) {
 		respondApprovalEditDenied(c)
 		return
@@ -232,6 +240,8 @@ func respondApprovalEditDenied(c *gin.Context) {
 
 func (h *BaseHandlers) respondPendingToolApprovalError(c *gin.Context, err error) {
 	switch {
+	case errors.Is(err, toolspkg.ErrApprovalNoLongerValid):
+		c.JSON(http.StatusConflict, contract.CmdPaletteError{Error: toolspkg.ErrApprovalNoLongerValid.Error(), Message: "The action no longer meets the current rules. It did not run."})
 	case errors.Is(err, toolspkg.ErrApprovalUnauthorized):
 		c.JSON(
 			http.StatusForbidden,

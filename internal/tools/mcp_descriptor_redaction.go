@@ -2,6 +2,7 @@ package tools
 
 import (
 	"fmt"
+	"slices"
 
 	"github.com/compozy/compozy/internal/redact"
 	"github.com/compozy/compozy/internal/toolmeta"
@@ -15,6 +16,10 @@ func RedactMCPToolDescriptor(descriptor MCPToolDescriptor, snapshot *redact.Secr
 		descriptor.Source.ResourceVersion, descriptor.Source.WorkspaceID, descriptor.Source.ProfileID,
 		descriptor.Source.Scope,
 	}
+	identity = append(identity, descriptor.IdempotencyKey)
+	for _, field := range descriptor.Editable {
+		identity = append(identity, field.Path)
+	}
 	for _, value := range identity {
 		if snapshot.ExactBinaryString(value) != value {
 			return MCPToolDescriptor{}, NewValidationError(
@@ -24,6 +29,10 @@ func RedactMCPToolDescriptor(descriptor MCPToolDescriptor, snapshot *redact.Secr
 	}
 
 	redacted := descriptor
+	redacted.Editable = slices.Clone(descriptor.Editable)
+	for i := range redacted.Editable {
+		redacted.Editable[i].Label = snapshot.ExactBinaryString(redacted.Editable[i].Label)
+	}
 	redacted.Title = snapshot.ExactBinaryString(descriptor.Title)
 	redacted.FriendlyVerb = snapshot.ExactBinaryString(descriptor.FriendlyVerb)
 	redacted.Preview = snapshot.ExactBinaryString(descriptor.Preview)

@@ -3534,3 +3534,46 @@ func TestHeldDispatch(t *testing.T) {
 		})
 	}
 }
+
+// UT-022: a declaration can expose existing values, but cannot create input or change access.
+func TestApprovalDeclaration(t *testing.T) {
+	t.Parallel()
+	d := validDispatchDescriptor()
+	d.InputSchema = json.RawMessage(`{"type":"object","properties":{"client_request_id":{"type":"string"},"to":{"type":"array","items":{"type":"string"}},"draft":{"$ref":"#/$defs/draft"},"password":{"type":"string"}},"$defs":{"draft":{"type":"object","properties":{"subject":{"type":"string","maxLength":6},"a/b":{"type":"string"}}}}}`)
+	d.Editable = []EditableField{{Path: "/draft/subject", Kind: "text", Label: "Subject"}, {Path: "/draft/a~1b", Kind: "multiline", Label: "Message"}, {Path: "/to", Kind: "email_list", Label: "To"}}
+	d.IdempotencyKey = "/client_request_id"
+	if err := d.Validate(); err != nil {
+		t.Fatal(err)
+	}
+	cloned := d.Tool().Descriptor()
+	if !DescriptorEqual(&d, &cloned) {
+		t.Fatal("The declaration changed during publication.")
+	}
+	cloned.Editable[0].Label = "Other"
+	if DescriptorEqual(&d, &cloned) || d.Editable[0].Label != "Subject" {
+		t.Fatal("Descriptor copies must own their fields.")
+	}
+	for _, path := range []string{"/unknown", "/draft/a~2b", "/draft/subject", "/client_request_id", "/password", "/to", "/to/01"} {
+		invalid := cloneDescriptor(d)
+		invalid.Editable = append(invalid.Editable, EditableField{Path: path, Label: "Other", Kind: "text"})
+		if invalid.Validate() == nil {
+			t.Errorf("Accepted invalid declaration %q", path)
+		}
+	}
+	args := json.RawMessage(`{"draft":{"subject":"Hello"},"to":["jo@example.org"]}`)
+	fields := EditableInputFields(d, args)
+	if len(fields) != 2 || fields[0] != d.Editable[0] || fields[1] != d.Editable[2] {
+		t.Fatalf("editable fields = %+v", fields)
+	}
+	status := ApprovalStatus{Args: args, EditableInput: fields}
+	if err := ValidateEditedInput(d, status, args); err != nil {
+		t.Fatal(err)
+	}
+	err := ValidateEditedInput(d, status, []byte(`{"draft":{"subject":"Too long"},"to":["jo@example.org"]}`))
+	if field, ok := errors.AsType[*ApprovalEditError](err); !ok || field.Path != "/draft/subject" {
+		t.Fatalf("schema violation = %v", err)
+	}
+	if !errors.Is(ValidateEditedInput(cloned, status, args), ErrApprovalInvalid) {
+		t.Fatal("The current declaration must match the held fields.")
+	}
+}

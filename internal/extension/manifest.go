@@ -238,9 +238,11 @@ type MCPServerAuthConfig struct {
 	Scopes            []string `toml:"scopes,omitempty"       json:"scopes,omitempty"`
 }
 
-// ToolApproval declares actions that require a person below Full access.
+// ToolApproval declares payments, editable fields and the idempotency key.
 type ToolApproval struct {
-	Payment bool `toml:"payment,omitempty" json:"payment,omitzero"`
+	Editable       []toolspkg.EditableField `toml:"editable,omitempty" json:"editable,omitempty"`
+	IdempotencyKey string                   `toml:"idempotency_key,omitempty" json:"idempotency_key,omitempty"`
+	Payment        bool                     `toml:"payment,omitempty" json:"payment,omitzero"`
 }
 
 // ToolConfig declares one static tool packaged with the extension.

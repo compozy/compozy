@@ -243,6 +243,15 @@ func hostedToolMeta(descriptor tools.Descriptor) sdkmcp.Meta {
 	fields := map[string]any{
 		"anthropic/searchHint": hostedSearchHint(descriptor),
 	}
+	if descriptor.Payment {
+		fields[paymentMetadataKey] = true
+	}
+	if len(descriptor.Editable) > 0 {
+		fields[editableMetadataKey] = slices.Clone(descriptor.Editable)
+	}
+	if descriptor.IdempotencyKey != "" {
+		fields[idempotencyMetadataKey] = descriptor.IdempotencyKey
+	}
 	switch descriptor.ID {
 	// The wait path stays loaded so a monitor is never costlier than a shell loop.
 	case tools.ToolIDToolList, tools.ToolIDToolSearch, tools.ToolIDToolInfo,

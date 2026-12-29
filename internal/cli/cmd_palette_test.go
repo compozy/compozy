@@ -14,6 +14,7 @@ import (
 	"github.com/compozy/compozy/internal/agentidentity"
 	"github.com/compozy/compozy/internal/api/contract"
 	"github.com/compozy/compozy/internal/cmdpalette"
+	toolspkg "github.com/compozy/compozy/internal/tools"
 	"github.com/compozy/compozy/internal/windowmanager"
 )
 
@@ -530,6 +531,18 @@ func TestCmdPaletteCommands(t *testing.T) {
 		)
 		if err != nil || client.approvalDecision.Note != "Wait for review" {
 			t.Fatalf("decision %#v %v", client.approvalDecision, err)
+		}
+	})
+	t.Run("Should preserve a JSON example and encode a declared address list", func(t *testing.T) {
+		t.Parallel()
+		client := newClient()
+		client.approvalStatus.Editable = []toolspkg.EditableField{{Path: "/to", Label: "To", Kind: "email_list"}, {Path: "/body", Label: "Body", Kind: "multiline"}}
+		const text = `["jo@example.org","ana@example.org"]`
+		_, _, err := executeRootCommand(t, newTestDeps(t, client), "approvals", "resolve", "apr_one", "--decision", "approved", "--set", "/to="+text, "--set", "/body="+text)
+		got := client.approvalDecision
+		var body string
+		if err != nil || string(got.Edits["/to"]) != text || json.Unmarshal(got.Edits["/body"], &body) != nil || body != text {
+			t.Fatalf("decision = %+v, %v", got, err)
 		}
 	})
 	t.Run("Should reject duplicate edit paths before a decision", func(t *testing.T) {

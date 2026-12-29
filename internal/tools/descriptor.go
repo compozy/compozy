@@ -26,6 +26,8 @@ type Tool struct {
 	Risk                RiskClass       `json:"risk"`
 	ReadOnly            bool            `json:"read_only"`
 	Destructive         bool            `json:"destructive"`
+	Editable            []EditableField `json:"editable,omitempty"`
+	IdempotencyKey      string          `json:"idempotency_key,omitempty"`
 	Payment             bool            `json:"payment,omitzero"`
 	OpenWorld           bool            `json:"open_world"`
 	RequiresInteraction bool            `json:"requires_interaction"`
@@ -51,15 +53,17 @@ type Descriptor struct {
 	Risk                        RiskClass       `json:"risk"`
 	mcpReadOnlyOverride         bool
 	mcpReadOnlyOperatorOverride bool
-	ReadOnly                    bool        `json:"read_only"`
-	Destructive                 bool        `json:"destructive"`
-	Payment                     bool        `json:"payment,omitzero"`
-	OpenWorld                   bool        `json:"open_world"`
-	RequiresInteraction         bool        `json:"requires_interaction"`
-	ConcurrencySafe             bool        `json:"concurrency_safe"`
-	Toolsets                    []ToolsetID `json:"toolsets,omitempty"`
-	Tags                        []string    `json:"tags,omitempty"`
-	SearchHints                 []string    `json:"search_hints,omitempty"`
+	ReadOnly                    bool            `json:"read_only"`
+	Destructive                 bool            `json:"destructive"`
+	Editable                    []EditableField `json:"editable,omitempty"`
+	IdempotencyKey              string          `json:"idempotency_key,omitempty"`
+	Payment                     bool            `json:"payment,omitzero"`
+	OpenWorld                   bool            `json:"open_world"`
+	RequiresInteraction         bool            `json:"requires_interaction"`
+	ConcurrencySafe             bool            `json:"concurrency_safe"`
+	Toolsets                    []ToolsetID     `json:"toolsets,omitempty"`
+	Tags                        []string        `json:"tags,omitempty"`
+	SearchHints                 []string        `json:"search_hints,omitempty"`
 }
 
 // DescriptorEqual reports exact value equality between two descriptors without reflection on schemas.
@@ -89,7 +93,7 @@ func descriptorScalarsEqual(a, b *Descriptor) bool {
 		a.mcpReadOnlyOperatorOverride == b.mcpReadOnlyOperatorOverride &&
 		a.ReadOnly == b.ReadOnly &&
 		a.Destructive == b.Destructive &&
-		a.Payment == b.Payment &&
+		a.Payment == b.Payment && a.IdempotencyKey == b.IdempotencyKey &&
 		a.OpenWorld == b.OpenWorld &&
 		a.RequiresInteraction == b.RequiresInteraction &&
 		a.ConcurrencySafe == b.ConcurrencySafe
@@ -98,7 +102,7 @@ func descriptorScalarsEqual(a, b *Descriptor) bool {
 func descriptorSlicesEqual(a, b *Descriptor) bool {
 	return rawBytesEqual(a.InputSchema, b.InputSchema) &&
 		rawBytesEqual(a.OutputSchema, b.OutputSchema) &&
-		comparableSlicesEqual(a.Toolsets, b.Toolsets) &&
+		comparableSlicesEqual(a.Editable, b.Editable) && comparableSlicesEqual(a.Toolsets, b.Toolsets) &&
 		comparableSlicesEqual(a.Tags, b.Tags) &&
 		comparableSlicesEqual(a.SearchHints, b.SearchHints)
 }
@@ -187,6 +191,8 @@ func (t Tool) Descriptor() Descriptor {
 		ReadOnly:              t.ReadOnly,
 		Destructive:           t.Destructive,
 		Payment:               t.Payment,
+		Editable:              slices.Clone(t.Editable),
+		IdempotencyKey:        t.IdempotencyKey,
 		OpenWorld:             t.OpenWorld,
 		RequiresInteraction:   t.RequiresInteraction,
 		ConcurrencySafe:       t.ConcurrencySafe,
@@ -214,6 +220,8 @@ func (d Descriptor) Tool() Tool {
 		ReadOnly:              d.ReadOnly,
 		Destructive:           d.Destructive,
 		Payment:               d.Payment,
+		Editable:              slices.Clone(d.Editable),
+		IdempotencyKey:        d.IdempotencyKey,
 		OpenWorld:             d.OpenWorld,
 		RequiresInteraction:   d.RequiresInteraction,
 		ConcurrencySafe:       d.ConcurrencySafe,
@@ -256,6 +264,9 @@ func (d Descriptor) Validate() error {
 		return err
 	}
 	if err := ValidateJSONObject("output_schema", d.OutputSchema, false); err != nil {
+		return err
+	}
+	if err := ValidateApprovalDeclaration(d.InputSchema, d.Editable, d.IdempotencyKey); err != nil {
 		return err
 	}
 	if err := validateResultViews(d); err != nil {
