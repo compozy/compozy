@@ -57,13 +57,10 @@ func (e *EffectivePolicyEvaluator) evaluateCallContext(
 		HookResult:           policyResultAllowed,
 	}
 
-	if c := scope.RemoteCaller; c != nil {
-		if !scope.Operator || c.DeviceID == "" || c.SessionID == "" || d.ExecutionMetadata().RemoteScope == "" ||
-			(c.Ceiling.Tools != nil && !slices.Contains(*c.Ceiling.Tools, d.ID.String())) {
-			denyDecision(&decision, ReasonSessionDenied)
-			decision.SessionPolicyResult = policyResultDenied
-			return decision, nil
-		}
+	if !remoteCallerAllowed(scope, d) {
+		denyDecision(&decision, ReasonSessionDenied)
+		decision.SessionPolicyResult = policyResultDenied
+		return decision, nil
 	}
 	person := calledByPerson(ctx, scope)
 	if e.inputs.ToolsDisabled {
@@ -255,4 +252,13 @@ func (e *EffectivePolicyEvaluator) hasSessionToolGrant(d Descriptor) bool {
 		}
 	}
 	return false
+}
+
+func remoteCallerAllowed(scope Scope, d Descriptor) bool {
+	c := scope.RemoteCaller
+	if c == nil {
+		return true
+	}
+	return scope.Operator && c.DeviceID != "" && c.SessionID != "" && d.ExecutionMetadata().RemoteScope != "" &&
+		(c.Ceiling.Tools == nil || slices.Contains(*c.Ceiling.Tools, d.ID.String()))
 }

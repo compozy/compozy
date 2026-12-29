@@ -59,7 +59,10 @@ type remoteReplies struct {
 }
 
 func newRemoteReplies(db store.ReplyWatchStore) remoteReplies {
-	repo, _ := db.(remoteReplyStore)
+	var repo remoteReplyStore
+	if remote, ok := db.(remoteReplyStore); ok {
+		repo = remote
+	}
 	return remoteReplies{db: repo, refresh: make(chan struct{}, 1), changed: make(chan struct{})}
 }
 
@@ -184,7 +187,7 @@ func (s *replyWatchService) replyPage(
 		if len(rows) == 0 && (w.State == store.ReplyWatchAbandoned || w.State == store.ReplyWatchDelivered) {
 			reason := "ended"
 			if w.AbandonReason == "superseded" {
-				reason = "superseded"
+				reason = w.AbandonReason
 			}
 			page.Closed = append(page.Closed, remoteproto.ClosedWatch{WatchID: w.ID, Reason: reason})
 		}

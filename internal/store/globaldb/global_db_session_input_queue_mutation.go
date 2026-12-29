@@ -351,7 +351,7 @@ func replaySessionInputReplacement(
 	replayed, err := getSessionInputQueueEntry(ctx, exec, replacement.SessionID, replacement.ID)
 	editable, promotable := existing.OriginMutationPermissions()
 	sender := replacement.OriginSenderKey
-	remote := strings.HasPrefix(sender, "cmp:") || strings.HasPrefix(sender, "dev:")
+	remote := isRemoteSenderKey(sender)
 	if remote {
 		if existing.OriginSenderKey != sender || existing.OriginClass != store.SessionInputOriginClassAgent {
 			return nil, false, store.ErrSessionInputProtected

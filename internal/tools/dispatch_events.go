@@ -84,8 +84,12 @@ func buildToolCallEvent(
 	event.ComputerID = req.ForwardComputer
 	event.ApprovalLabel = req.ApprovalLabel
 	if c := target.remote; c != nil {
-		event.RemoteComputerID, event.RemoteDeviceID = c.ComputerID, c.DeviceID
-		event.RemoteSessionID, event.RemoteAgent = c.SessionID, c.AgentName
+		event.RemoteToolCallOrigin = &RemoteToolCallOrigin{
+			RemoteComputerID: c.ComputerID,
+			RemoteDeviceID:   c.DeviceID,
+			RemoteSessionID:  c.SessionID,
+			RemoteAgent:      c.AgentName,
+		}
 	}
 	if descriptor.ID == ToolIDSubagentDelegate && len(data.Result.Structured) > 0 {
 		var result struct {

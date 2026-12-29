@@ -26,7 +26,7 @@ func (n *daemonNativeTools) nativeProfileSelection(
 	if err != nil || !selection.present {
 		return scope, req, err
 	}
-	if selection.all && (!descriptor.ReadOnly || selection.requested != "") {
+	if selection.invalidAllProfiles(descriptor.ReadOnly) {
 		return scope, req, nativeInputError(req.ToolID, errors.New("all_profiles requires a read without profile"))
 	}
 	targetProfile, err := n.nativeProfileTarget(ctx, scope, req, selection.requested)
@@ -58,6 +58,10 @@ type nativeProfileSelectionInput struct {
 	all       bool
 	// present reports a profile or all_profiles field; without one the call keeps its scope.
 	present bool
+}
+
+func (s nativeProfileSelectionInput) invalidAllProfiles(readOnly bool) bool {
+	return s.all && (!readOnly || s.requested != "")
 }
 
 func decodeNativeProfileSelection(
@@ -212,21 +216,14 @@ func (b *nativeWorkspaceInputBinder) authorizeProfileInput(
 		return false, err
 	}
 	if d.ID == toolspkg.ToolIDSessionMoveToProfile {
-		if sessionID == scope.SessionID {
-			return false, nativeSelfTargetError(req.ToolID)
-		}
-		if raw, ok := selection.input["target_profile"]; ok {
-			if err := json.Unmarshal(raw, &selection.requested); err != nil {
-				return false, err
-			}
-			selection.requested = strings.TrimSpace(selection.requested)
-			selection.present = true
+		if err := selection.applyMoveTarget(req.ToolID, sessionID, scope.SessionID); err != nil {
+			return false, err
 		}
 	}
 	if !selection.present || (selection.requested == "" && !selection.all) {
 		return false, nil
 	}
-	if selection.all && (!d.ReadOnly || selection.requested != "") {
+	if selection.invalidAllProfiles(d.ReadOnly) {
 		return false, nativeInputError(req.ToolID, errors.New("all_profiles requires a read without profile"))
 	}
 	actor, profile, err := b.nativeWorkspaceAccessActor(ctx, scope)
@@ -246,21 +243,9 @@ func (b *nativeWorkspaceInputBinder) authorizeProfileInput(
 	if !selection.all && target == scope.ProfileID {
 		return false, nil
 	}
-	resolvedSession := false
-	if sessionID != "" && d.ID != toolspkg.ToolIDSessionMoveToProfile {
-		owner, err := b.resolveNativeSessionTargetForTool(ctx, d.ID, sessionID)
-		if err != nil {
-			return false, nativeWorkspaceAccessDeniedError(d.ID)
-		}
-		if owner.info != nil && !selection.all && owner.info.ProfileID != target {
-			return false, nativeWorkspaceAccessDeniedError(d.ID)
-		}
-		if owner.info != nil {
-			resolvedSession = true
-			if workspace != "" && workspace != owner.workspaceSelector() {
-				return false, nativeWorkspaceAccessDeniedError(d.ID)
-			}
-		}
+	resolvedSession, err := b.resolveProfileSession(ctx, d.ID, sessionID, workspace, target, selection.all)
+	if err != nil {
+		return false, err
 	}
 	if err := b.authorizeProfile(ctx, scope, req, d, selection, target); err != nil {
 		return false, err
@@ -273,7 +258,43 @@ func (b *nativeWorkspaceInputBinder) authorizeProfileInput(
 
 func nativeProfilePromptLabel(selection nativeProfileSelectionInput, targetProfile string) string {
 	if selection.all {
-		return "All projects"
+		return nativeAccessAllProjectsLabel
 	}
 	return nativeAccessPromptProfilePrefix + targetProfile
+}
+
+func (selection *nativeProfileSelectionInput) applyMoveTarget(id toolspkg.ToolID, sessionID, callerID string) error {
+	if sessionID == callerID {
+		return nativeSelfTargetError(id)
+	}
+	if raw, ok := selection.input["target_profile"]; ok {
+		if err := json.Unmarshal(raw, &selection.requested); err != nil {
+			return err
+		}
+		selection.requested = strings.TrimSpace(selection.requested)
+		selection.present = true
+	}
+	return nil
+}
+
+func (b *nativeWorkspaceInputBinder) resolveProfileSession(
+	ctx context.Context, id toolspkg.ToolID, sessionID, workspace, target string, all bool,
+) (bool, error) {
+	if sessionID == "" || id == toolspkg.ToolIDSessionMoveToProfile {
+		return false, nil
+	}
+	owner, err := b.resolveNativeSessionTargetForTool(ctx, id, sessionID)
+	if err != nil {
+		return false, nativeWorkspaceAccessDeniedError(id)
+	}
+	if owner.info == nil {
+		return false, nil
+	}
+	if !all && owner.info.ProfileID != target {
+		return false, nativeWorkspaceAccessDeniedError(id)
+	}
+	if workspace != "" && workspace != owner.workspaceSelector() {
+		return false, nativeWorkspaceAccessDeniedError(id)
+	}
+	return true, nil
 }

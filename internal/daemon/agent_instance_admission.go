@@ -61,28 +61,18 @@ func (a *instanceAdmission) ResolveCreate(
 		CreatedByID:   req.Actor.SessionID,
 	}
 	policy := store.DecodeInstanceCeilingIntent(definition.Policy, 0)
-	if req.Actor.Kind == workspaceaccess.ActorRemoteAgent {
-		remote := session.ActingRemoteCaller(ctx)
-		if remote == nil || !req.Actor.InstanceControl || req.Actor.SessionID != remote.SenderKey() {
-			return agentinstance.Instance{}, agentinstance.ErrForbidden
-		}
-		if remote.Ceiling.InstanceDepth != 0 {
-			return agentinstance.Instance{}, agentinstance.ErrDepth
+	switch {
+	case req.Actor.Kind == workspaceaccess.ActorRemoteAgent:
+		policy, err = remoteInstancePolicy(ctx, req.Actor, policy)
+		if err != nil {
+			return agentinstance.Instance{}, err
 		}
 		result.Depth = 1
-		if !agentinstance.CanLeavePlace(req.Actor) {
-			return agentinstance.Instance{}, agentinstance.ErrForbidden
-		}
-		if remote.Ceiling.Tools != nil {
-			caller := policy
-			caller.ToolsMode, caller.Tools = store.PermissionList, *remote.Ceiling.Tools
-			policy = agentinstance.IntersectPermissions(caller, policy)
-		}
-	} else if req.Actor.Operator {
+	case req.Actor.Operator:
 		if req.Workspace == "" {
 			result.GrantCeiling = definition.Grant
 		}
-	} else {
+	default:
 		if req.Actor.Kind != workspaceaccess.ActorAgentSession {
 			return agentinstance.Instance{}, agentinstance.ErrForbidden
 		}
@@ -249,4 +239,25 @@ func (a *instanceAdmission) validateAdoptionAuthority(
 		return agentinstance.ErrWorkspaceAccessDenied
 	}
 	return nil
+}
+
+func remoteInstancePolicy(
+	ctx context.Context, actor workspaceaccess.ActorRef, policy store.SessionPermissionPolicy,
+) (store.SessionPermissionPolicy, error) {
+	remote := session.ActingRemoteCaller(ctx)
+	if remote == nil || !actor.InstanceControl || actor.SessionID != remote.SenderKey() {
+		return store.SessionPermissionPolicy{}, agentinstance.ErrForbidden
+	}
+	if remote.Ceiling.InstanceDepth != 0 {
+		return store.SessionPermissionPolicy{}, agentinstance.ErrDepth
+	}
+	if !agentinstance.CanLeavePlace(actor) {
+		return store.SessionPermissionPolicy{}, agentinstance.ErrForbidden
+	}
+	if remote.Ceiling.Tools != nil {
+		caller := policy
+		caller.ToolsMode, caller.Tools = store.PermissionList, *remote.Ceiling.Tools
+		policy = agentinstance.IntersectPermissions(caller, policy)
+	}
+	return policy, nil
 }

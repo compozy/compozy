@@ -37,7 +37,7 @@ func registerAdmissionReplyWatch(
 		TargetWorkspaceID: admission.WorkspaceID, TargetSessionID: admission.SessionID,
 		MessageID: admission.MessageID, AdmissionID: admission.ID, Hop: origin.Hop, CreatedAt: admission.CreatedAt,
 	}
-	if strings.HasPrefix(admission.OriginSenderKey, "cmp:") || strings.HasPrefix(admission.OriginSenderKey, "dev:") {
+	if isRemoteSenderKey(admission.OriginSenderKey) {
 		w.SenderKey, w.RequestID = admission.OriginSenderKey, admission.ReplyRequestID
 		return RegisterRemoteReplyWatchTx(ctx, exec, w)
 	}
@@ -126,6 +126,10 @@ func replyWatchFromSQL(row sqlcgen.SessionPromptReplyWatch) (store.ReplyWatch, e
 	}
 	w.DeliveredAt, err = parseOptionalSessionInputTimestamp(row.DeliveredAt)
 	return w, err
+}
+
+func isRemoteSenderKey(key string) bool {
+	return strings.HasPrefix(key, "cmp:") || strings.HasPrefix(key, "dev:")
 }
 
 func prepareReplyWatchRegistration(w *store.ReplyWatchRegistration) error {

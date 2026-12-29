@@ -19,7 +19,7 @@ func (g *SessionRepo) GetRemoteReplyWatchByRequest(
 ) (store.ReplyWatch, error) {
 	prefix, tail, ok := strings.Cut(ownerPrefix, "/")
 	if !ok || tail != "" || len(prefix) <= 4 ||
-		(!strings.HasPrefix(prefix, "cmp:") && !strings.HasPrefix(prefix, "dev:")) {
+		!isRemoteSenderKey(prefix) {
 		return store.ReplyWatch{}, sql.ErrNoRows
 	}
 	row, err := g.readQueries.GetRemoteReplyWatchByRequest(
@@ -61,31 +61,9 @@ func (g *SessionRepo) DeliverRemoteReplyWatch(
 		if err != nil {
 			return err
 		}
-		if from.SessionID == "" {
-			target, readErr := q.RemoteReplySource(ctx, w.TargetSessionID)
-			if readErr == nil {
-				from = remoteproto.ReplySource{
-					SessionID:   w.TargetSessionID,
-					WorkspaceID: target.WorkspaceID,
-					ProfileID:   target.ProfileID,
-					AgentName:   target.AgentName,
-					Title:       target.Name.String,
-				}
-			} else if !errors.Is(readErr, sql.ErrNoRows) {
-				return readErr
-			}
-		}
-		if from.SessionID == "" {
-			from = remoteproto.ReplySource{
-				SessionID:   w.TargetSessionID,
-				WorkspaceID: w.FromWorkspaceID,
-				ProfileID:   w.FromProfileID,
-				AgentName:   w.FromAgentName,
-				Title:       w.FromTitle,
-			}
-		}
-		if from.SessionID != w.TargetSessionID {
-			return errors.New("store: the reply source differs from the watch target")
+		from, err = resolveReplySource(ctx, q, &w, from)
+		if err != nil {
+			return err
 		}
 		if err := q.SaveRemoteReplySource(ctx, sqlcgen.SaveRemoteReplySourceParams{
 			ID:              id,
@@ -159,7 +137,7 @@ func (g *SessionRepo) CollectRemoteReply(ctx context.Context, id, watch string, 
 			return nil
 		}
 		receipt.ItemID = store.SessionAnswerReceiptID(watch, revision)
-		receipt.Kind = "answer"
+		receipt.Kind = answerReceiptKind
 		return g.insertCollectedWake(ctx, tx, sender, c.SenderSessionID, watch, entry, receipt)
 	})
 	return changed && err == nil, err
@@ -229,4 +207,36 @@ func (g *SessionRepo) CloseRemoteReplyCollector(ctx context.Context, c store.Rem
 			return err
 		},
 	)
+}
+
+func resolveReplySource(
+	ctx context.Context, q *sqlcgen.Queries, w *store.ReplyWatch, from remoteproto.ReplySource,
+) (remoteproto.ReplySource, error) {
+	if from.SessionID == "" {
+		target, readErr := q.RemoteReplySource(ctx, w.TargetSessionID)
+		if readErr == nil {
+			from = remoteproto.ReplySource{
+				SessionID:   w.TargetSessionID,
+				WorkspaceID: target.WorkspaceID,
+				ProfileID:   target.ProfileID,
+				AgentName:   target.AgentName,
+				Title:       target.Name.String,
+			}
+		} else if !errors.Is(readErr, sql.ErrNoRows) {
+			return remoteproto.ReplySource{}, readErr
+		}
+	}
+	if from.SessionID == "" {
+		from = remoteproto.ReplySource{
+			SessionID:   w.TargetSessionID,
+			WorkspaceID: w.FromWorkspaceID,
+			ProfileID:   w.FromProfileID,
+			AgentName:   w.FromAgentName,
+			Title:       w.FromTitle,
+		}
+	}
+	if from.SessionID != w.TargetSessionID {
+		return remoteproto.ReplySource{}, errors.New("store: the reply source differs from the watch target")
+	}
+	return from, nil
 }

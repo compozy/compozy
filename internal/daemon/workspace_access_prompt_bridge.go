@@ -117,6 +117,10 @@ func (e *reachTimeout) Error() string {
 
 func (*reachTimeout) Unwrap() error { return context.DeadlineExceeded }
 
+func (b *workspaceAccessPromptBridge) canRemember(prompt workspaceAccessPrompt, readOnly bool) bool {
+	return b.grants != nil && readOnly && prompt.remember && (prompt.grant != nil || prompt.unresolvedTarget)
+}
+
 func (b *workspaceAccessPromptBridge) showQuestion(
 	ctx context.Context,
 	sessionID string,
@@ -125,8 +129,7 @@ func (b *workspaceAccessPromptBridge) showQuestion(
 	descriptor toolspkg.Descriptor,
 	prompt workspaceAccessPrompt,
 ) (workspaceaccess.Consent, bool, error) {
-	remember := b.grants != nil && descriptor.ReadOnly && prompt.remember &&
-		(prompt.grant != nil || prompt.unresolvedTarget)
+	remember := b.canRemember(prompt, descriptor.ReadOnly)
 	if remember && b.rememberedAllow(ctx, prompt.grant) {
 		return "", true, nil
 	}
@@ -141,55 +144,7 @@ func (b *workspaceAccessPromptBridge) showQuestion(
 	timeout := wait.sessionRequestTimeout(sessionID, descriptor.ID)
 	promptCtx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
-	input := workspaceAccessPromptInput(descriptor.ID, prompt.label)
-	place := prompt.label
-	if prompt.targetWorkspace != "" {
-		if prompt.targetWorkspace == workspaceaccess.UserSelector {
-			place += " in User scope"
-		} else {
-			place += " in workspace " + prompt.targetWorkspace
-		}
-		input["target_workspace_id"] = prompt.targetWorkspace
-	}
-	agent := scope.AgentName
-	if agent == "" {
-		agent = "This session"
-	}
-	title := agent + " wants to work in " + place
-	action := toolApprovalRawInput(call.Input)
-	if args, ok := action.(map[string]any); ok {
-		if descriptor.ID == toolspkg.ToolIDTerminalExec {
-			var command terminalExecInput
-			args["risk"] = "unclassifiable"
-			if err := json.Unmarshal(call.Input, &command); err == nil && command.Command != "" {
-				args["risk"] = terminalPermissionRisk(
-					terminalpkg.ClassifyArgv(append([]string{command.Command}, command.Args...), nil),
-				)
-			}
-		}
-		if input["target_computer_id"] != nil {
-			for _, key := range []string{"session_id", "workspace", "profile"} {
-				if value, ok := args[key].(string); ok && value != "" {
-					if key == "workspace" {
-						key = "workspace_id"
-					}
-					input["target_"+key] = value
-				}
-			}
-		}
-	}
-	if prompt.computerName != "" {
-		input["target_computer_name"] = prompt.computerName
-	}
-	if prompt.workspaceName != "" {
-		input["target_workspace_name"] = prompt.workspaceName
-	}
-	if prompt.sessionTitle != "" {
-		input["target_session_title"] = prompt.sessionTitle
-	}
-	input["action"] = action
-	input["place"] = place
-	input["agent"] = agent
+	input, place, title := prompt.question(scope.AgentName, descriptor.ID, call)
 	response, err := sessions.RequestPermission(promptCtx, sessionID, acp.RequestPermissionRequest{
 		Meta:      map[string]any{acp.PermissionToolIDMetaKey: descriptor.ID.String()},
 		SessionId: acpsdk.SessionId(sessionID),
@@ -280,6 +235,8 @@ const workspaceAccessPromptToolIDKey = "tool_id"
 // nativeAccessPromptProfilePrefix marks a prompt target that names another profile.
 const nativeAccessPromptProfilePrefix = "profile "
 
+const nativeAccessAllProjectsLabel = "All projects"
+
 func workspaceAccessPromptInput(id toolspkg.ToolID, target string) map[string]any {
 	target = strings.TrimSpace(target)
 	if sessionID, ok := strings.CutPrefix(target, nativeAccessPromptSessionPrefix); ok {
@@ -291,8 +248,62 @@ func workspaceAccessPromptInput(id toolspkg.ToolID, target string) map[string]an
 	if computer, ok := strings.CutPrefix(target, "computer "); ok {
 		return map[string]any{workspaceAccessPromptToolIDKey: id.String(), "target_computer_id": computer}
 	}
-	if target == "All projects" {
+	if target == nativeAccessAllProjectsLabel {
 		return map[string]any{workspaceAccessPromptToolIDKey: id.String(), "all_profiles": true}
 	}
 	return map[string]any{workspaceAccessPromptToolIDKey: id.String(), "target_workspace_id": target}
+}
+
+func (prompt workspaceAccessPrompt) question(
+	agent string, id toolspkg.ToolID, call toolspkg.CallRequest,
+) (map[string]any, string, string) {
+	input := workspaceAccessPromptInput(id, prompt.label)
+	place := prompt.label
+	if prompt.targetWorkspace != "" {
+		if prompt.targetWorkspace == workspaceaccess.UserSelector {
+			place += " in User scope"
+		} else {
+			place += " in workspace " + prompt.targetWorkspace
+		}
+		input["target_workspace_id"] = prompt.targetWorkspace
+	}
+	if agent == "" {
+		agent = "This session"
+	}
+	title := agent + " wants to work in " + place
+	action := toolApprovalRawInput(call.Input)
+	if args, ok := action.(map[string]any); ok {
+		if id == toolspkg.ToolIDTerminalExec {
+			var command terminalExecInput
+			args["risk"] = "unclassifiable"
+			if err := json.Unmarshal(call.Input, &command); err == nil && command.Command != "" {
+				args["risk"] = terminalPermissionRisk(
+					terminalpkg.ClassifyArgv(append([]string{command.Command}, command.Args...), nil),
+				)
+			}
+		}
+		if input["target_computer_id"] != nil {
+			for _, key := range []string{nativeSessionTargetInputKey, nativeWorkspaceInputKey, nativeProfileToolsProfileKey} {
+				if value, ok := args[key].(string); ok && value != "" {
+					if key == nativeWorkspaceInputKey {
+						key = daemonWorkspaceIDKey
+					}
+					input["target_"+key] = value
+				}
+			}
+		}
+	}
+	if prompt.computerName != "" {
+		input["target_computer_name"] = prompt.computerName
+	}
+	if prompt.workspaceName != "" {
+		input["target_workspace_name"] = prompt.workspaceName
+	}
+	if prompt.sessionTitle != "" {
+		input["target_session_title"] = prompt.sessionTitle
+	}
+	input["action"] = action
+	input["place"] = place
+	input["agent"] = agent
+	return input, place, title
 }

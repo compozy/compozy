@@ -26,11 +26,7 @@ func nativeSessionReplyTarget(
 	if !ok || scope.HumanOperator() || scope.RemoteCaller != nil || scope.SessionID == "" || input.InReplyTo == "" {
 		return nil, nil
 	}
-	// A reply grants message delivery only, never file access or runtime reconfiguration.
-	if input.Attachments != nil || input.Runtime != nil || input.Wait || input.Supersede ||
-		input.ExpectedTurnID != "" ||
-		input.Agent != "" ||
-		(input.Mode != "" && input.Mode != "queue" && input.Mode != "steer") {
+	if !input.isTextOnlyReply() {
 		return nil, nil
 	}
 	allowed, err := reader.CanReplyToSession(ctx, scope.SessionID,
@@ -73,4 +69,11 @@ func nativeReplyWorkspace(info *session.Info) string {
 		return workspaceaccess.UserSelector
 	}
 	return info.WorkspaceID
+}
+
+// A reply grants message delivery only, never file access or runtime reconfiguration.
+func (input *sessionPromptInput) isTextOnlyReply() bool {
+	return input.Attachments == nil && input.Runtime == nil && !input.Wait && !input.Supersede &&
+		input.ExpectedTurnID == "" && input.Agent == "" &&
+		(input.Mode == "" || input.Mode == "queue" || input.Mode == "steer")
 }

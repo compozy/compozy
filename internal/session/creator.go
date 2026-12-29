@@ -22,7 +22,7 @@ type Creator struct {
 func RemoteCreator(c *toolspkg.RemoteCaller) Creator {
 	kind := "device"
 	if c.ComputerID != "" {
-		kind = "computer"
+		kind = remoteComputerSenderKind
 	}
 	return Creator{
 		StartedBy: store.SessionStartedBy{Kind: kind, ComputerID: c.ComputerID, ComputerName: c.DisplayName,

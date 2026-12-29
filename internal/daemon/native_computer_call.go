@@ -8,6 +8,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/compozy/compozy/internal/agentinstance"
 	"github.com/compozy/compozy/internal/computers"
 	"github.com/compozy/compozy/internal/remoteproto"
 	"github.com/compozy/compozy/internal/session"
@@ -102,55 +103,17 @@ func (c *nativeComputerCall) identity(
 		info.EffectivePermissions == "" {
 		return nil, zero, denied
 	}
-	run, err := f.sessions.ActivePromptRun(ctx, info.ID)
-	if err != nil || run.SessionID != info.ID || run.RunID == "" || run.ProfileID != info.ProfileID ||
-		run.WorkspaceID != info.WorkspaceID || (info.RuntimeGeneration != 0 && run.Generation != info.RuntimeGeneration) {
-		return nil, zero, denied
-	}
-	if (s.RunID != "" && s.RunID != run.RunID) || (s.Generation != 0 && s.Generation != run.Generation) ||
-		(s.ProfileID != "" && s.ProfileID != info.ProfileID) {
+	run, ok := c.activeCallerRun(ctx, info)
+	if !ok {
 		return nil, zero, denied
 	}
 	instance, err := f.callers.InstanceCaller(ctx, info.ID)
 	if err != nil || instance.SessionID != info.ID {
 		return nil, zero, denied
 	}
-	policy := instance.PermissionPolicy
-	if !policy.ConfinedToPaths() && info.Lineage != nil {
-		lineage := store.DecodeIntent(info.Lineage.PermissionPolicy, info.Lineage.Kind, string(info.Type))
-		if lineage.ConfinedToPaths() {
-			policy = lineage
-		}
-	}
-	if policy.ConfinedToPaths() {
-		return nil, zero, nativeComputerToolError(
-			c.descriptor.ID,
-			toolspkg.ErrorCodeForwardDenied,
-			fmt.Sprintf(
-				"This session is limited to the folders %s. Ask its parent or the operator for a session without that limit.",
-				strings.Join(policy.WorkspacePaths, ", "),
-			),
-			http.StatusForbidden,
-			nil,
-		)
-	}
-	ceiling := remoteproto.CallerCeiling{
-		Level:           info.EffectivePermissions,
-		WorkspaceAccess: info.EffectiveWorkspaceAccess,
-		Approvals:       "any",
-		InstanceDepth:   instance.InstanceDepth,
-	}
-	if instance.InstanceID != "" || info.InstanceID != "" {
-		ceiling.Approvals = "none"
-		if info.EffectiveSessionApproval == "workspace" {
-			ceiling.Approvals = "once"
-		}
-	}
-	if policy.ToolsMode == store.PermissionList {
-		if !slices.Contains(policy.Tools, c.descriptor.ID.String()) {
-			return nil, zero, denied
-		}
-		ceiling.Tools = new(slices.Clone(policy.Tools))
+	ceiling, err := c.callerCeiling(info, instance)
+	if err != nil {
+		return nil, zero, err
 	}
 	return &remoteproto.RemoteCaller{
 		SessionID:   info.ID,
@@ -218,7 +181,10 @@ type sourceLinkKey struct{}
 
 // sourceComputerLink returns the checked tunnel for the first read of a source-owned monitor.
 func sourceComputerLink(ctx context.Context) computers.Link {
-	link, _ := ctx.Value(sourceLinkKey{}).(computers.Link)
+	link, ok := ctx.Value(sourceLinkKey{}).(computers.Link)
+	if !ok {
+		return nil
+	}
 	return link
 }
 
@@ -261,4 +227,64 @@ func sameCaller(a, b *remoteproto.RemoteCaller) bool {
 	return x == y && a.SessionID == b.SessionID && a.WorkspaceID == b.WorkspaceID && a.ProfileID == b.ProfileID &&
 		a.AgentName == b.AgentName &&
 		a.TurnID == b.TurnID
+}
+
+func (c *nativeComputerCall) activeCallerRun(
+	ctx context.Context,
+	info *session.Info,
+) (session.PromptRunIdentity, bool) {
+	s := c.scope
+	run, err := c.source.sessions.ActivePromptRun(ctx, info.ID)
+	if err != nil || run.SessionID != info.ID || run.RunID == "" || run.ProfileID != info.ProfileID ||
+		run.WorkspaceID != info.WorkspaceID || (info.RuntimeGeneration != 0 && run.Generation != info.RuntimeGeneration) {
+		return session.PromptRunIdentity{}, false
+	}
+	if (s.RunID != "" && s.RunID != run.RunID) || (s.Generation != 0 && s.Generation != run.Generation) ||
+		(s.ProfileID != "" && s.ProfileID != info.ProfileID) {
+		return session.PromptRunIdentity{}, false
+	}
+	return run, true
+}
+
+func (c *nativeComputerCall) callerCeiling(
+	info *session.Info, instance agentinstance.Caller,
+) (remoteproto.CallerCeiling, error) {
+	policy := instance.PermissionPolicy
+	if !policy.ConfinedToPaths() && info.Lineage != nil {
+		lineage := store.DecodeIntent(info.Lineage.PermissionPolicy, info.Lineage.Kind, string(info.Type))
+		if lineage.ConfinedToPaths() {
+			policy = lineage
+		}
+	}
+	if policy.ConfinedToPaths() {
+		return remoteproto.CallerCeiling{}, nativeComputerToolError(
+			c.descriptor.ID,
+			toolspkg.ErrorCodeForwardDenied,
+			fmt.Sprintf(
+				"This session is limited to the folders %s. Ask its parent or the operator for a session without that limit.",
+				strings.Join(policy.WorkspacePaths, ", "),
+			),
+			http.StatusForbidden,
+			nil,
+		)
+	}
+	ceiling := remoteproto.CallerCeiling{
+		Level:           info.EffectivePermissions,
+		WorkspaceAccess: info.EffectiveWorkspaceAccess,
+		Approvals:       "any",
+		InstanceDepth:   instance.InstanceDepth,
+	}
+	if instance.InstanceID != "" || info.InstanceID != "" {
+		ceiling.Approvals = "none"
+		if info.EffectiveSessionApproval == "workspace" {
+			ceiling.Approvals = "once"
+		}
+	}
+	if policy.ToolsMode == store.PermissionList {
+		if !slices.Contains(policy.Tools, c.descriptor.ID.String()) {
+			return remoteproto.CallerCeiling{}, forwardDenied(c.descriptor.ID)
+		}
+		ceiling.Tools = new(slices.Clone(policy.Tools))
+	}
+	return ceiling, nil
 }

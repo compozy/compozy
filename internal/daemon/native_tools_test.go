@@ -21566,7 +21566,7 @@ func TestInstancePauseCommitAuthority(t *testing.T) {
 					t.Fatal(err)
 				}
 				result, err := repo.Pause(ctx, instance.ID, second)
-				if err != nil || result.Instance.PauseReason != "manual" || result.Changed != (second == "manual") {
+				if err != nil || result.PauseReason != "manual" || result.Changed != (second == "manual") {
 					t.Fatalf("pause %s: result=%+v err=%v", reason, result, err)
 				}
 				if _, err := repo.Resume(ctx, instance.ID, 10, false); !errors.Is(err, agentinstance.ErrForbidden) {

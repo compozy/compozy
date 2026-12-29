@@ -34,20 +34,7 @@ func (n *daemonNativeTools) sessionMessages(
 	if err != nil {
 		return toolspkg.ToolResult{}, err
 	}
-	// The device can have operator access when an agent made the call.
-	origin := workspaceaccess.OriginFromContext(ctx)
-	actor := workspaceaccess.ActorRef{
-		Kind:        origin.Kind,
-		Operator:    scope.Operator,
-		SessionID:   scope.SessionID,
-		WorkspaceID: scope.WorkspaceID,
-		AgentName:   scope.AgentName,
-	}
-	if scope.AgentShell {
-		actor.Kind = workspaceaccess.ActorAgentSession
-		actor.Operator = false
-		actor.SessionID = scope.ShellSessionID
-	}
+	actor := sessionMessageActor(ctx, scope)
 	query := core.SessionMessagesQuery{Scope: profiles, Since: input.Since, Limit: input.Limit, Cursor: input.Cursor,
 		AllWorkspaces: input.Scope == "all" || (scope.Operator && input.Workspace == "" && scope.WorkspaceID == "")}
 	if query.AllWorkspaces {
@@ -94,4 +81,22 @@ func (n *daemonNativeTools) sessionMessages(
 		return toolspkg.ToolResult{}, err
 	}
 	return structuredResult(result, "Session messages")
+}
+
+func sessionMessageActor(ctx context.Context, scope toolspkg.Scope) workspaceaccess.ActorRef {
+	// The device can have operator access when an agent made the call.
+	origin := workspaceaccess.OriginFromContext(ctx)
+	actor := workspaceaccess.ActorRef{
+		Kind:        origin.Kind,
+		Operator:    scope.Operator,
+		SessionID:   scope.SessionID,
+		WorkspaceID: scope.WorkspaceID,
+		AgentName:   scope.AgentName,
+	}
+	if scope.AgentShell {
+		actor.Kind = workspaceaccess.ActorAgentSession
+		actor.Operator = false
+		actor.SessionID = scope.ShellSessionID
+	}
+	return actor
 }

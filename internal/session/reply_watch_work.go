@@ -12,6 +12,7 @@ import (
 	"github.com/compozy/compozy/internal/transcript"
 )
 
+const replyWaitOtherSessions = "replies from other sessions"
 const replyWaitUninspected = "remaining work could not be inspected"
 
 func (s *replyWatchService) initialReplyWait(ctx context.Context, w store.ReplyWatch, after int64) string {
@@ -54,14 +55,14 @@ func (s *replyWatchService) replyContinuationWork(ctx context.Context, w store.R
 		// Waiting on the sender cannot be the reason to hold the sender's answer.
 		if (w.Role == store.ReplyWatchRoleRemote || reply.TargetSessionID != w.SenderSessionID) &&
 			!s.replyWatchExpired(reply, now) {
-			add("replies from other sessions")
+			add(replyWaitOtherSessions)
 			break
 		}
 	}
 	if err := s.eachCollector(ctx, w.TargetSessionID, func(c store.RemoteReplyCollector) error {
 		if c.State != store.RemoteReplyClosing && now.Before(c.ExpiresAt) &&
-			w.SenderKey != "cmp:"+c.TargetComputerID+"/"+c.TargetSessionID {
-			add("replies from other sessions")
+			w.SenderKey != computerReplyKey(c.TargetComputerID, c.TargetSessionID) {
+			add(replyWaitOtherSessions)
 		}
 		return nil
 	}); err != nil {
@@ -196,10 +197,10 @@ func replyWakeLabel(meta *acp.PromptSyntheticMeta, sender string) string {
 	case acp.PromptSyntheticKindSessionReply:
 		key := meta.ChildSessionID
 		if meta.ChildComputerID != "" {
-			key = "cmp:" + meta.ChildComputerID + "/" + key
+			key = computerReplyKey(meta.ChildComputerID, key)
 		}
 		if meta.ChildSessionID != "" && key != sender {
-			return "replies from other sessions"
+			return replyWaitOtherSessions
 		}
 	case "":
 		// Plain creator notifications and scheduler task wakes predate discriminator kinds.

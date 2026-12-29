@@ -62,7 +62,10 @@ func sanitizePendingReach(reach *PendingReach) *PendingReach {
 		Place:  make(map[string]string),
 		Action: diagnostics.RedactEvidence(reach.Action),
 	}
-	for _, key := range []string{"label", "computer_id", "computer_name", "workspace_id", "workspace_name", "session_id", "session_title", "profile_id"} {
+	for _, key := range []string{
+		"label", "computer_id", "computer_name", "workspace_id", "workspace_name",
+		"session_id", "session_title", "profile_id",
+	} {
 		if value := reach.Place[key]; value != "" {
 			clean.Place[key] = diagnostics.RedactAndBound(value, PendingInteractionTitleMaxBytes)
 		}

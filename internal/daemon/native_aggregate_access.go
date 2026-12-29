@@ -57,7 +57,7 @@ func (b *nativeWorkspaceInputBinder) authorizeAggregate(
 	target := aggregateTarget(d.ID, profile, scope.AllProfiles)
 	label := nativeAccessPromptProfilePrefix + profile
 	if target.AllProfiles {
-		label = "All projects"
+		label = nativeAccessAllProjectsLabel
 	}
 	_, err = b.authorizeAccessTarget(ctx, scope, d, call, actor, nativeAccessTarget{ref: target, label: label})
 	return err

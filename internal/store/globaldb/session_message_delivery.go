@@ -12,6 +12,8 @@ import (
 	"github.com/compozy/compozy/internal/store/globaldb/sqlcgen"
 )
 
+const answerReceiptKind = "answer"
+
 func (g *SessionRepo) recordPromptReceipt(
 	ctx context.Context,
 	tx globalSQLExecutor,
@@ -82,7 +84,7 @@ func (g *SessionRepo) recordMessageReceipt(
 	receipt.ReceiverSessionID = receiver
 	switch {
 	case origin.InReplyTo != "":
-		receipt.Kind = "answer"
+		receipt.Kind = answerReceiptKind
 	case files:
 		receipt.Kind = "file"
 	default:
@@ -127,7 +129,7 @@ func (g *SessionRepo) recordReplyReceipt(ctx context.Context, tx globalSQLExecut
 		return err
 	}
 	_, err := g.InsertSessionMessageReceiptTx(ctx, tx, store.SessionMessageReceipt{
-		ItemID: store.SessionAnswerReceiptID(w.ID, revision), Kind: "answer", CreatedAt: g.now(),
+		ItemID: store.SessionAnswerReceiptID(w.ID, revision), Kind: answerReceiptKind, CreatedAt: g.now(),
 		ReceiverSessionID: w.SenderSessionID, ReceiverWorkspaceID: w.WorkspaceID,
 		SenderKind: acp.PromptOriginKindSession, SenderKey: w.TargetSessionID, SenderSessionID: w.TargetSessionID,
 		SenderWorkspaceID: w.TargetWorkspaceID, SenderAgentName: agent, SenderTitle: title,

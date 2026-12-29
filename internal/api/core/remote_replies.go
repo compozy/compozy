@@ -133,7 +133,7 @@ func (h *BaseHandlers) ackRemoteReply(c *gin.Context) {
 	if errors.Is(err, session.ErrRemoteWatchNotFound) {
 		err = &remotehost.Failure{
 			Status:  http.StatusNotFound,
-			Code:    "not_found",
+			Code:    remoteResourceNotFoundCode,
 			Message: "The reply watch was not found.",
 		}
 	}

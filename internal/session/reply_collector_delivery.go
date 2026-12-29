@@ -16,6 +16,11 @@ import (
 )
 
 const replyPollBatch = 64
+const remoteComputerSenderKind = "computer"
+
+func computerReplyKey(computerID, sessionID string) string {
+	return "cmp:" + computerID + "/" + sessionID
+}
 
 func (s *replyWatchService) collectGroup(ctx context.Context, g *replyGroup) time.Duration {
 	now := s.manager.now()
@@ -217,9 +222,9 @@ func (s *replyWatchService) collectReply(
 		Kind:               "answer",
 		CreatedAt:          entry.Now,
 		ReceiverSessionID:  c.SenderSessionID,
-		SenderKind:         "computer",
+		SenderKind:         remoteComputerSenderKind,
 		SenderComputerName: name,
-		SenderKey:          "cmp:" + c.TargetComputerID + "/" + r.From.SessionID,
+		SenderKey:          computerReplyKey(c.TargetComputerID, r.From.SessionID),
 		SenderComputerID:   c.TargetComputerID,
 		SenderSessionID:    r.From.SessionID,
 		SenderWorkspaceID:  r.From.WorkspaceID,

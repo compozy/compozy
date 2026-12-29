@@ -3240,11 +3240,24 @@ func TestRemoteApprovalBoundary(t *testing.T) {
 			if called {
 				got := events.snapshot()
 				last := got[len(got)-1]
-				if last.RemoteDeviceID != "device" || last.RemoteComputerID != "source" ||
+				if last.RemoteToolCallOrigin == nil || last.RemoteDeviceID != "device" ||
+					last.RemoteComputerID != "source" ||
 					last.RemoteSessionID != "sender" ||
 					last.RemoteAgent != "coder" ||
 					last.SessionID != "" {
 					t.Fatalf("audit=%+v", last)
+				}
+				raw, err := json.Marshal(last)
+				if err != nil {
+					t.Fatal(err)
+				}
+				var event map[string]any
+				if err := json.Unmarshal(raw, &event); err != nil {
+					t.Fatal(err)
+				}
+				if event["remote_computer_id"] != "source" || event["remote_device_id"] != "device" ||
+					event["remote_session_id"] != "sender" || event["remote_agent"] != "coder" {
+					t.Fatalf("remote audit fields at event root = %s", raw)
 				}
 			}
 		})

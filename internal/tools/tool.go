@@ -391,13 +391,18 @@ const (
 	ToolResultTruncated ToolCallEventKind = "tool.result_truncated"
 )
 
+// RemoteToolCallOrigin identifies the verified caller on the source computer.
+type RemoteToolCallOrigin struct {
+	RemoteComputerID string `json:"remote_computer_id,omitempty"`
+	RemoteDeviceID   string `json:"remote_device_id,omitempty"`
+	RemoteSessionID  string `json:"remote_session_id,omitempty"`
+	RemoteAgent      string `json:"remote_agent,omitempty"`
+}
+
 // ToolCallEvent is the redacted dispatch event envelope emitted by Registry.Call.
 type ToolCallEvent struct {
-	ComputerID           string            `json:"computer_id,omitempty"`
-	RemoteComputerID     string            `json:"remote_computer_id,omitempty"`
-	RemoteDeviceID       string            `json:"remote_device_id,omitempty"`
-	RemoteSessionID      string            `json:"remote_session_id,omitempty"`
-	RemoteAgent          string            `json:"remote_agent,omitempty"`
+	ComputerID string `json:"computer_id,omitempty"`
+	*RemoteToolCallOrigin
 	ApprovalLabel        string            `json:"approval_label,omitempty"`
 	RoutedBy             ToolID            `json:"routed_by,omitempty"`
 	SubagentID           string            `json:"subagent_id,omitempty"`

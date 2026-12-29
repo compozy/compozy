@@ -339,7 +339,8 @@ const sessionPromptInputSchema = `{
 	"type":"object",
 	"required":["message_id","idempotency_key"],
 	"properties":{
-		"workspace":{"type":"string","description":"Use the target project name or ID. With session_id, omit workspace to use the session's project."},
+		"workspace":{"type":"string","description":"Use the target project name or ID. ` +
+	`With session_id, omit workspace to use the session's project."},
 		"session_id":{"type":"string","minLength":1},
  "agent":{"type":"string","minLength":1,
  "description":"Always-on agent name in the selected workspace, resolved to its current main when admitted. ` +
@@ -355,7 +356,8 @@ const sessionPromptInputSchema = `{
 	`Omitted means session.busy_input.default_mode (steer by default)."},
 		"expected_turn_id":{"type":"string","minLength":1},
 		"notify_on_complete":{"type":"boolean","default":false,
- "description":"Set true to receive the answer when the target finishes its turn. Only an agent session can request this. ` +
+ "description":"Set true to receive the answer when the target finishes its turn. ` +
+	`Only an agent session can request this. ` +
 	`Keep the returned message_id for remote messages. A computer_offline error means the message did not enter the queue. ` +
 	`After acceptance, a pending answer can wait for reconnection until the watch expires. ` +
 	`The answer is interim if the target still awaits other work. ` +

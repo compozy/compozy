@@ -102,18 +102,8 @@ func (n *daemonNativeTools) agentInstanceCall(
 		return n.nativeAgentActivity(ctx, scope, req, input, actor)
 	}
 	action := strings.TrimPrefix(req.ToolID.String(), "compozy__agent_instance_")
-	if action == nativeInstanceActionCheck {
-		options, err := input.checkOptions()
-		if err != nil {
-			return toolspkg.ToolResult{}, nativeInputError(req.ToolID, err)
-		}
-		input.Mode = options.Mode
-	}
-	// Without a resolved home profile, the caller cannot claim access to another place.
-	if actor.ProfileID == "" {
-		if err := authorizeNativeInstanceApproval(actor, req, input, action); err != nil {
-			return toolspkg.ToolResult{}, err
-		}
+	if err := input.prepareInstanceAction(actor, req, action); err != nil {
+		return toolspkg.ToolResult{}, err
 	}
 	if action == "create" {
 		return n.createNativeInstance(ctx, api, scope, req, input, actor)
@@ -385,4 +375,21 @@ func nativeInstanceError(id toolspkg.ToolID, err error, maxActive int) error {
 		return fmt.Errorf("%w: %s", err, message)
 	}
 	return err
+}
+
+func (input *nativeInstanceInput) prepareInstanceAction(
+	actor workspaceaccess.ActorRef, req toolspkg.CallRequest, action string,
+) error {
+	if action == nativeInstanceActionCheck {
+		options, err := input.checkOptions()
+		if err != nil {
+			return nativeInputError(req.ToolID, err)
+		}
+		input.Mode = options.Mode
+	}
+	// Without a resolved home profile, the caller cannot claim access to another place.
+	if actor.ProfileID == "" {
+		return authorizeNativeInstanceApproval(actor, req, *input, action)
+	}
+	return nil
 }

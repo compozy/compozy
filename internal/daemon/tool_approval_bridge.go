@@ -118,31 +118,9 @@ func (b *toolApprovalBridge) RequestToolApproval(
 		b.logToolApprovalApplied(ctx, scope, *request, "reach_question")
 		return nil
 	}
-	if b == nil || b.sessions == nil {
-		return toolApprovalError(
-			toolID,
-			"tool approval channel is unreachable",
-			toolspkg.ReasonApprovalUnreachable,
-		)
-	}
-	sessions := b.sessions()
-	if sessions == nil {
-		return toolApprovalError(
-			toolID,
-			"tool approval channel is unreachable",
-			toolspkg.ReasonApprovalUnreachable,
-		)
-	}
-	sessionID := strings.TrimSpace(call.SessionID)
-	if sessionID == "" {
-		sessionID = strings.TrimSpace(scope.SessionID)
-	}
-	if sessionID == "" {
-		return toolApprovalError(
-			toolID,
-			"tool approval session is unavailable",
-			toolspkg.ReasonApprovalUnreachable,
-		)
+	sessions, sessionID, err := b.approvalSession(toolID, call.SessionID, scope.SessionID)
+	if err != nil {
+		return err
 	}
 	response, err := b.requestSessionToolApproval(
 		ctx, sessions, sessionID, providerToolCallID, call, descriptor, view, promptPolicy.remember,
@@ -439,4 +417,32 @@ func toolApprovalRejectedError(id toolspkg.ToolID) error {
 		errors.Join(toolspkg.ErrToolApprovalRequired, errToolApprovalRejected),
 		toolspkg.ReasonApprovalRequired,
 	)
+}
+
+func (b *toolApprovalBridge) approvalSession(
+	toolID toolspkg.ToolID, callSession, scopeSession string,
+) (sessionPermissionRequester, string, error) {
+	var sessions sessionPermissionRequester
+	if b != nil && b.sessions != nil {
+		sessions = b.sessions()
+	}
+	if sessions == nil {
+		return nil, "", toolApprovalError(
+			toolID,
+			"tool approval channel is unreachable",
+			toolspkg.ReasonApprovalUnreachable,
+		)
+	}
+	sessionID := strings.TrimSpace(callSession)
+	if sessionID == "" {
+		sessionID = strings.TrimSpace(scopeSession)
+	}
+	if sessionID == "" {
+		return nil, "", toolApprovalError(
+			toolID,
+			"tool approval session is unavailable",
+			toolspkg.ReasonApprovalUnreachable,
+		)
+	}
+	return sessions, sessionID, nil
 }
