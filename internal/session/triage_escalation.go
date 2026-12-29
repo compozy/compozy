@@ -18,6 +18,30 @@ Include the evidence from your reads in read_evidence.
 Each entry needs read_id, tool_id, call_seq, resource_ref, summary and complete.
 After a write attempt, return the final result. Do not escalate.`
 
+func (d *TriageDispatcher) runTriage(
+	ctx context.Context, child *Session, target *heartbeat.CheckTarget, prompt string,
+) (string, int64, error) {
+	agent := RuntimeSelection{
+		Provider: target.AgentProvider, Model: target.AgentModel, ReasoningEffort: target.AgentReasoningEffort,
+	}
+	info := child.Info()
+	canEscalate := d.Audit != nil && agent.Provider != "" && agent.Model != "" &&
+		(info.Provider != agent.Provider || info.Model != agent.Model)
+	if canEscalate {
+		prompt += triageEscalationInstruction
+	}
+	result, denied, err := d.triageTurn(ctx, child.ID, prompt)
+	if err != nil || !canEscalate {
+		return result.Text, denied, err
+	}
+	evidence, ok := heartbeat.TriageEscalation(result.Text)
+	if !ok {
+		return result.Text, denied, nil
+	}
+	text, extra, err := d.continueTriage(ctx, child, agent, evidence, target.Instance.ID)
+	return text, denied + extra, err
+}
+
 // Keep the occurrence binding, tool limits, read audit and instance usage receipts on the same session.
 func (d *TriageDispatcher) continueTriage(
 	ctx context.Context, child *Session, agent RuntimeSelection, evidence []heartbeat.ReadEvidence, instanceID string,

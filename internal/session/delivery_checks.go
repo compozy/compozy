@@ -10,6 +10,14 @@ import (
 	"github.com/compozy/compozy/internal/store"
 )
 
+const (
+	deliveryChecking  = "checking"
+	deliveryUnchecked = "unchecked"
+	deliveryBlocked   = "blocked"
+	deliveryWaiting   = "waiting"
+	deliveryDone      = "done"
+)
+
 type deliveryStore interface {
 	DeliveryMain(context.Context, string) (store.DeliveryMain, error)
 	DeliveryCheck(context.Context, string, string) (store.DeliveryCheck, error)
@@ -91,26 +99,32 @@ func (c *deliveryChecks) check(ctx context.Context, id PromptRunIdentity, blocke
 	if err != nil {
 		return err
 	}
-	if old.State != "" {
-		switch {
-		case old.CheckedTurnID == id.TurnID:
-			if old.State != "checking" || !recovery {
-				return nil
-			}
-		case r.correction:
-			if old.State != "queued" || old.CorrectionSessionID != id.SessionID {
-				return nil
-			}
-		case r.approval:
-			if old.State != "waiting" && old.State != "needs_you" {
-				return nil
-			}
-		default:
-			return nil
-		}
-	} else if r.correction {
+	if !r.canCheck(old, id, recovery) {
 		return nil
 	}
+	return c.evaluate(ctx, id, main, r, old, blocked)
+}
+
+func (r deliveryRequest) canCheck(old store.DeliveryCheck, id PromptRunIdentity, recovery bool) bool {
+	switch {
+	case old.State == "":
+		return !r.correction
+	case old.CheckedTurnID == id.TurnID:
+		return recovery && old.State == deliveryChecking
+	case r.correction:
+		return old.State == receiptQueued && old.CorrectionSessionID == id.SessionID
+	case r.approval:
+		return old.State == deliveryWaiting || old.State == "needs_you"
+	default:
+		return false
+	}
+}
+
+func (c *deliveryChecks) evaluate(
+	ctx context.Context, id PromptRunIdentity, main store.DeliveryMain,
+	r deliveryRequest, old store.DeliveryCheck, blocked bool,
+) error {
+	m := c.manager
 	result, err := m.TurnResult(ctx, id.SessionID, id.TurnID)
 	if err != nil {
 		return err
@@ -132,9 +146,9 @@ func (c *deliveryChecks) check(ctx context.Context, id PromptRunIdentity, blocke
 		blocked = true
 	}
 	current := old
-	if old.State != "checking" {
+	if old.State != deliveryChecking {
 		current.OriginSessionID, current.RequestID, current.CheckedTurnID = r.origin, r.id, id.TurnID
-		current.State = "checking"
+		current.State = deliveryChecking
 		current.UpdatedAt = m.now().UnixMilli()
 		if id.SessionID != r.origin {
 			current.CorrectionSessionID = id.SessionID
@@ -147,20 +161,10 @@ func (c *deliveryChecks) check(ctx context.Context, id PromptRunIdentity, blocke
 			return err
 		}
 	}
-	state := "blocked"
+	state := deliveryBlocked
 	if !blocked {
 		e.operator = r.operator
-		state = c.judge(ctx, main.InstanceID, e)
-	}
-	if !blocked && !c.Enabled() {
-		state = "unchecked"
-	}
-	if state == "continue" {
-		if current.CorrectionMessageID != "" || r.correction {
-			state = "blocked"
-		} else {
-			state = "due"
-		}
+		state = c.outcome(ctx, main.InstanceID, e, current.CorrectionMessageID != "" || r.correction)
 	}
 	next := current
 	next.State, next.UpdatedAt = state, m.now().UnixMilli()
@@ -168,10 +172,24 @@ func (c *deliveryChecks) check(ctx context.Context, id PromptRunIdentity, blocke
 	if err != nil || !saved {
 		return err
 	}
-	if state == "due" {
+	if state == receiptDue {
 		return c.reconcile(ctx, next)
 	}
 	return c.Publish(ctx, main, id, next)
+}
+
+func (c *deliveryChecks) outcome(ctx context.Context, instanceID string, e deliveryEvidence, corrected bool) string {
+	state := c.judge(ctx, instanceID, e)
+	if !c.Enabled() {
+		return deliveryUnchecked
+	}
+	if state != "continue" {
+		return state
+	}
+	if corrected {
+		return deliveryBlocked
+	}
+	return receiptDue
 }
 
 func (m *Manager) RecoverDeliveryChecks() {
@@ -216,7 +234,7 @@ func (c *deliveryChecks) reconcile(ctx context.Context, row store.DeliveryCheck)
 		ProfileID:   main.ProfileID,
 		WorkspaceID: main.WorkspaceID,
 	}
-	if row.State == "checking" {
+	if row.State == deliveryChecking {
 		c.launch(id, false, true)
 		return nil
 	}
@@ -229,7 +247,7 @@ func (c *deliveryChecks) reconcile(ctx context.Context, row store.DeliveryCheck)
 	if err != nil {
 		return err
 	}
-	if status == "done" {
+	if status == receiptDone {
 		id.SessionID, id.TurnID = entry.SessionID, entry.TurnID
 		interrupted, err := m.restartEventExists(ctx, id.SessionID, id.TurnID, restartInterruptedEvent)
 		if err != nil {
@@ -241,7 +259,7 @@ func (c *deliveryChecks) reconcile(ctx context.Context, row store.DeliveryCheck)
 		c.launch(id, false, true)
 		return nil
 	}
-	if status == "queued" &&
+	if status == receiptQueued &&
 		(entry.SessionID == main.SessionID || entry.Status == store.SessionInputQueueStatusDispatching) {
 		if entry.Status == store.SessionInputQueueStatusQueued {
 			m.startNextQueuedInputPromptWithContext(ctx, entry.SessionID)

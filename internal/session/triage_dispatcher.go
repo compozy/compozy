@@ -101,36 +101,14 @@ func (d *TriageDispatcher) Dispatch(
 		return outcome, err
 	}
 	defer d.Manager.bindFollowUpReads(child.ID, target.FollowUpReads)()
-	agent := RuntimeSelection{
-		Provider: target.AgentProvider, Model: target.AgentModel, ReasoningEffort: target.AgentReasoningEffort,
-	}
-	info := child.Info()
-	canEscalate := d.Audit != nil && agent.Provider != "" && agent.Model != "" &&
-		(info.Provider != agent.Provider || info.Model != agent.Model)
-	if canEscalate {
-		prompt += triageEscalationInstruction
-	}
-	result, deniedCalls, err := d.triageTurn(ctx, child.ID, prompt)
+	reply, deniedCalls, err := d.runTriage(ctx, child, target, prompt)
 	if err != nil {
 		if rejected, ok := triageConfigRejection(err); ok {
 			return rejected, nil
 		}
 		return outcome, err
 	}
-	if canEscalate {
-		if evidence, ok := heartbeat.TriageEscalation(result.Text); ok {
-			var extra int64
-			result.Text, extra, err = d.continueTriage(ctx, child, agent, evidence, target.Instance.ID)
-			deniedCalls += extra
-			if err != nil {
-				if rejected, ok := triageConfigRejection(err); ok {
-					return rejected, nil
-				}
-				return outcome, err
-			}
-		}
-	}
-	return heartbeat.ReviewTriageReply(result.Text, digest, d.MaxProposals, target.Policy.Frontmatter.Actions,
+	return heartbeat.ReviewTriageReply(reply, digest, d.MaxProposals, target.Policy.Frontmatter.Actions,
 		func(keys []string) (string, error) {
 			child.triageRepair.Store(true)
 			text, denied, repairErr := d.repairProposals(ctx, child.ID, keys)

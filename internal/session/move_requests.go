@@ -124,10 +124,10 @@ func (s *MoveService) Propose(
 		events.SessionMoveRequested,
 		row.RequestID,
 		map[string]any{
-			"by":          LinkProvenanceAgent,
-			"request_id":  row.RequestID,
-			"session_id":  row.SessionID,
-			"computer_id": row.ComputerID,
+			"by":              LinkProvenanceAgent,
+			"request_id":      row.RequestID,
+			sessionIDFieldKey: row.SessionID,
+			"computer_id":     row.ComputerID,
 		},
 	)
 	if updated, err := s.manager.Status(ctx, info.ID); err == nil {

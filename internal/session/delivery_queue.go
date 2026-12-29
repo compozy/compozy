@@ -23,10 +23,10 @@ func (c *deliveryChecks) enqueue(
 	}
 	opts := SyntheticPromptOpts{
 		MessageID: row.CorrectionID(),
-		Message: "Check the original request against the evidence. Complete missing work within your permissions. Report the result and evidence or the obstacle. Original request:\n" + diagnostics.RedactAndBound(
-			request,
-			8192,
-		),
+		Message: "Check the original request against the evidence. " +
+			"Complete missing work within your permissions. " +
+			"Report the result and evidence or the obstacle. Original request:\n" +
+			diagnostics.RedactAndBound(request, 8192),
 		Metadata: acp.PromptSyntheticMeta{
 			Kind:            deliveryCorrection,
 			Reason:          "missing_evidence",
@@ -51,7 +51,7 @@ func (c *deliveryChecks) enqueue(
 		return err
 	}
 	next := row
-	next.State, next.CorrectionSessionID, next.CorrectionMessageID = "queued", main.SessionID, opts.MessageID
+	next.State, next.CorrectionSessionID, next.CorrectionMessageID = receiptQueued, main.SessionID, opts.MessageID
 	saved, err := c.repo.TransitionDelivery(
 		ctx,
 		store.DeliveryTransition{
@@ -82,8 +82,7 @@ func (m *Manager) admitDeliveryCorrection(ctx context.Context, req *promptReques
 	if err != nil {
 		return err
 	}
-	if row.State != "queued" || row.CorrectionSessionID != req.target || row.CorrectionMessageID != req.messageID ||
-		req.messageID != row.CorrectionID() {
+	if !ownsDeliveryCorrection(row, req) {
 		return denied
 	}
 	entry, err := c.repo.DeliveryInput(ctx, row)
@@ -112,4 +111,9 @@ func (m *Manager) admitDeliveryCorrection(ctx context.Context, req *promptReques
 		return denied
 	}
 	return nil
+}
+
+func ownsDeliveryCorrection(row store.DeliveryCheck, req *promptRequest) bool {
+	return row.State == receiptQueued && row.CorrectionSessionID == req.target &&
+		row.CorrectionMessageID == req.messageID && req.messageID == row.CorrectionID()
 }

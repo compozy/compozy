@@ -12,8 +12,9 @@ import (
 )
 
 const (
-	repeatDetail = "The tool returned the same result repeatedly."
-	repeatReason = string(tools.ReasonRepeatedWithoutProgress)
+	repeatBlockedState = "blocked"
+	repeatDetail       = "The tool returned the same result repeatedly."
+	repeatReason       = string(tools.ReasonRepeatedWithoutProgress)
 )
 
 type repeatPolicy struct {
@@ -258,7 +259,7 @@ func (m *Manager) stopRepeat(s *Session, instance, turn string, policy *repeatPo
 		m.sessionLogger(s).WarnContext(ctx, "Cannot stop the repeated tool call.", "turn_id", turn)
 	}
 	payload, err := json.Marshal(map[string]string{
-		"session_id": s.ID, "turn_id": turn, "reason": repeatReason, "detail": repeatDetail, "state": "blocked",
+		"session_id": s.ID, "turn_id": turn, "reason": repeatReason, "detail": repeatDetail, "state": repeatBlockedState,
 	})
 	if err == nil && policy.reports != nil {
 		_, err = policy.reports.AppendReport(ctx, instance, agentinstance.ReportInput{

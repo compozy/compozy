@@ -314,15 +314,7 @@ func (m *Manager) finishPromptPump(
 	m.finishManagedInputPrompt(lifecycleCtx, session, turnState)
 	m.releasePromptSlot(session, turnState, fatalPromptFailure)
 	if identityErr == nil {
-		if turnState != nil && turnState.turnSource == TurnSourceSynthetic {
-			m.notifyActTurnSettled(lifecycleCtx, identity, "")
-		}
-		if fatalPromptFailure == nil {
-			notifier := m.currentTurnEndNotifier()
-			if notifier != nil {
-				notifier(lifecycleCtx, identity)
-			}
-		}
+		m.notifySettledTurn(lifecycleCtx, identity, turnState, fatalPromptFailure)
 	}
 	if session != nil && turnState != nil {
 		m.markSearchPending(lifecycleCtx, session.ID)
@@ -347,6 +339,19 @@ func (m *Manager) finishPromptPump(
 	}
 	closePromptOutput(out)
 	m.startNextQueuedInputPrompt(session.ID)
+}
+
+func (m *Manager) notifySettledTurn(
+	ctx context.Context, identity PromptRunIdentity, turn *promptTurnDispatchState, failure *store.SessionFailure,
+) {
+	if turn != nil && turn.turnSource == TurnSourceSynthetic {
+		m.notifyActTurnSettled(ctx, identity, "")
+	}
+	if failure == nil {
+		if notifier := m.currentTurnEndNotifier(); notifier != nil {
+			notifier(ctx, identity)
+		}
+	}
 }
 
 // promptTurnWasCanceled reports whether the finishing turn is still fenced as a

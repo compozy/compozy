@@ -24,7 +24,7 @@ func CanAccessHeldApproval(
 		return true
 	}
 	if target.StartedBy.Kind != "" || target.StartedBy.SessionID != "" {
-		return target.StartedBy.Kind == "session" && target.StartedBy.ComputerID == "" &&
+		return target.StartedBy.Kind == sessionCreatorKind && target.StartedBy.ComputerID == "" &&
 			target.StartedBy.SessionID == callerID
 	}
 	return target.Lineage != nil && target.Lineage.ParentSessionID == callerID &&

@@ -14,6 +14,8 @@ import (
 	"github.com/compozy/compozy/internal/transcript"
 )
 
+const daemonRestartedReason = "daemon_restarted"
+
 var ErrRestartContinuationSkipped = errors.New("session: restart continuation requires operator input")
 
 type checkpointResumeFilterKey struct{}
@@ -434,7 +436,7 @@ func (m *Manager) admitRestartContinuation(
 	identity := "restart:" + checkpoint.TurnID
 	opts := SyntheticPromptOpts{
 		Message: restartContinueMessage, TurnID: "turn-" + restartEventID(checkpoint.TurnID, "continue"),
-		Metadata: acp.PromptSyntheticMeta{Kind: restartContinuationKind, Reason: "daemon_restarted",
+		Metadata: acp.PromptSyntheticMeta{Kind: restartContinuationKind, Reason: daemonRestartedReason,
 			WakeEventID: restartEventID(checkpoint.TurnID, restartInterruptedEvent)},
 	}
 	req, err := m.parseSyntheticPromptRequest(ctx, active.ID, opts)

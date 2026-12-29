@@ -98,38 +98,7 @@ func (m *Manager) recordPromptInputEvent(
 		}
 	}
 
-	event := acp.AgentEvent{
-		Type:      acp.EventTypeUserMessage,
-		TurnID:    req.turnID,
-		Timestamp: m.now(),
-		Text:      req.message,
-	}
-	event = event.WithPromptOrigin(req.meta.Origin)
-	event = event.WithPromptRuntime(promptRuntimeFromSelectionPointer(req.runtime))
-	event = event.WithSkillInvocations(req.skillInvocations)
-	event = event.WithMentions(req.mentions)
-	if req.browserAnnotationsJSON != "" {
-		event = event.WithBrowserAnnotations([]byte(req.browserAnnotationsJSON))
-	}
-	event = event.WithAttachments(promptEventAttachments(req.attachments))
-	if messageID := strings.TrimSpace(req.messageID); messageID != "" {
-		event = event.WithMessageID(messageID)
-	}
-	if req.turnSource == TurnSourceSynthetic {
-		event.Type = acp.EventTypeSyntheticReentry
-		event.Synthetic = clonePromptSyntheticMeta(req.meta.Synthetic)
-		if event.Synthetic != nil {
-			event.Synthetic.Goal = nil
-		}
-	}
-	event = m.normalizeEvent(session, req.turnID, event)
-	if req.inputIdempotent {
-		if req.inputEvent == nil {
-			prepared := m.enrichRecordedAgentEvent(session, event)
-			req.inputEvent = &prepared
-		}
-		event = *req.inputEvent
-	}
+	event := m.preparePromptInputEvent(session, req)
 	if session != nil {
 		if inserted, err := m.recordPromptInputWithAuthoredText(
 			ctx,
@@ -166,6 +135,42 @@ func (m *Manager) recordPromptInputEvent(
 	req.inputRecorded = true
 	m.markSearchPending(ctx, req.target)
 	return nil
+}
+
+func (m *Manager) preparePromptInputEvent(session *Session, req *promptRequest) acp.AgentEvent {
+	event := acp.AgentEvent{
+		Type:      acp.EventTypeUserMessage,
+		TurnID:    req.turnID,
+		Timestamp: m.now(),
+		Text:      req.message,
+	}
+	event = event.WithPromptOrigin(req.meta.Origin)
+	event = event.WithPromptRuntime(promptRuntimeFromSelectionPointer(req.runtime))
+	event = event.WithSkillInvocations(req.skillInvocations)
+	event = event.WithMentions(req.mentions)
+	if req.browserAnnotationsJSON != "" {
+		event = event.WithBrowserAnnotations([]byte(req.browserAnnotationsJSON))
+	}
+	event = event.WithAttachments(promptEventAttachments(req.attachments))
+	if messageID := strings.TrimSpace(req.messageID); messageID != "" {
+		event = event.WithMessageID(messageID)
+	}
+	if req.turnSource == TurnSourceSynthetic {
+		event.Type = acp.EventTypeSyntheticReentry
+		event.Synthetic = clonePromptSyntheticMeta(req.meta.Synthetic)
+		if event.Synthetic != nil {
+			event.Synthetic.Goal = nil
+		}
+	}
+	event = m.normalizeEvent(session, req.turnID, event)
+	if req.inputIdempotent {
+		if req.inputEvent == nil {
+			prepared := m.enrichRecordedAgentEvent(session, event)
+			req.inputEvent = &prepared
+		}
+		event = *req.inputEvent
+	}
+	return event
 }
 
 func promptEventAttachments(attachments []AttachmentMeta) []acp.EventAttachment {

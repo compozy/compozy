@@ -37,7 +37,7 @@ func (p *AgentProcess) denyRepeatedCall(turnID string, request acpsdk.RequestPer
 func (p *AgentProcess) rejectRepeatedCall(
 	turnID, requestID string, request acpsdk.RequestPermissionRequest,
 ) acpsdk.RequestPermissionResponse {
-	outcome, decision := acpsdk.NewRequestPermissionOutcomeCancelled(), permissionDecision(decisionCanceled)
+	outcome, decision := acpsdk.NewRequestPermissionOutcomeCancelled(), decisionCanceled
 	for _, option := range request.Options {
 		if option.Kind == acpsdk.PermissionOptionKindRejectOnce {
 			outcome, decision = acpsdk.NewRequestPermissionOutcomeSelected(option.OptionId), decisionRejectOnce
@@ -111,6 +111,9 @@ func providerRepeatResult(event AgentEvent) json.RawMessage {
 			}
 		}
 	}
-	raw, _ := json.Marshal([]string{event.Text, event.Error, event.ToolErrorDetail()})
+	raw, err := json.Marshal([]string{event.Text, event.Error, event.ToolErrorDetail()})
+	if err != nil {
+		return nil
+	}
 	return raw
 }

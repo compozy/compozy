@@ -12,6 +12,12 @@ import (
 	"github.com/compozy/compozy/internal/transcript"
 )
 
+const (
+	receiptDone   = "done"
+	receiptDue    = "due"
+	receiptQueued = "queued"
+)
+
 type automationActStore interface {
 	AutomationActInput(context.Context, string) (store.SessionInputQueueEntry, error)
 	ActRunForRestart(context.Context, string, string, string) (string, error)
@@ -71,7 +77,7 @@ func (m *Manager) enqueueAutomationAct(
 	}
 	if interruptedTurn != "" {
 		opts.TurnID = "turn-" + restartEventID(interruptedTurn, "continue")
-		opts.Metadata.Reason = "daemon_restarted"
+		opts.Metadata.Reason = daemonRestartedReason
 	}
 	req, err := m.parseSyntheticPromptRequest(ctx, sessionID, opts)
 	if err != nil {
@@ -97,7 +103,7 @@ func (m *Manager) enqueueAutomationAct(
 		if err != nil {
 			return empty, err
 		}
-		if state == "done" {
+		if state == receiptDone {
 			return previous, nil
 		}
 	}
@@ -146,9 +152,9 @@ func (m *Manager) AutomationActReceipt(ctx context.Context, sessionID, runID str
 		return "", "", err
 	}
 	if sessionID != "" && entry.Status == store.SessionInputQueueStatusQueued && entry.SessionID != sessionID {
-		return "due", entry.TurnID, nil
+		return receiptDue, entry.TurnID, nil
 	}
-	if state == "done" {
+	if state == receiptDone {
 		interrupted, err := m.restartEventExists(ctx, entry.SessionID, entry.TurnID, restartInterruptedEvent)
 		if err != nil {
 			return "", "", err
@@ -159,7 +165,7 @@ func (m *Manager) AutomationActReceipt(ctx context.Context, sessionID, runID str
 				return "", "", err
 			}
 			if !skipped {
-				return "queued", entry.TurnID, nil
+				return receiptQueued, entry.TurnID, nil
 			}
 		}
 	}
@@ -169,20 +175,20 @@ func (m *Manager) AutomationActReceipt(ctx context.Context, sessionID, runID str
 func (m *Manager) syntheticReceiptState(ctx context.Context, entry *store.SessionInputQueueEntry) (string, error) {
 	switch entry.Status {
 	case store.SessionInputQueueStatusSent:
-		return "done", nil
+		return receiptDone, nil
 	case store.SessionInputQueueStatusQueued, store.SessionInputQueueStatusDispatching:
-		return "queued", nil
+		return receiptQueued, nil
 	case store.SessionInputQueueStatusFailed:
 		if entry.FailureSummary != store.SessionInputStaleDispatchSummary {
-			return "due", nil
+			return receiptDue, nil
 		}
 	case store.SessionInputQueueStatusCanceled:
 		if entry.DispatchStartedAt == nil {
-			return "due", nil
+			return receiptDue, nil
 		}
 	case "":
 		if entry.TurnID == "" {
-			return "due", nil
+			return receiptDue, nil
 		}
 	default:
 		return "", errors.New("session: unknown receipt status")
@@ -200,10 +206,10 @@ func (m *Manager) syntheticReceiptState(ctx context.Context, entry *store.Sessio
 			return "", err
 		}
 		if input.MessageIDValue() == entry.MessageID {
-			return "done", nil
+			return receiptDone, nil
 		}
 	}
-	return "due", nil
+	return receiptDue, nil
 }
 
 func (m *Manager) resumeAutomationAct(ctx context.Context, sessionID, turnID string) (SendPromptResult, bool, error) {

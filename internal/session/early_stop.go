@@ -339,7 +339,7 @@ type creatorSteerInput struct {
 func (m *Manager) trackCreatorSteerInput(
 	ctx context.Context, target *Session, entry *store.SessionInputQueueEntry, origin *acp.PromptOriginMeta,
 ) error {
-	if origin == nil || origin.Kind != "session" || origin.ComputerName != "" ||
+	if origin == nil || origin.Kind != sessionCreatorKind || origin.ComputerName != "" ||
 		store.NormalizeSessionLineage(target.ID, target.Info().Lineage).ParentSessionID != originAddress(origin) {
 		return nil
 	}
