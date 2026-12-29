@@ -332,7 +332,11 @@ func TestHostedToolsLoss(t *testing.T) {
 						if outcome == "replacement" {
 							serveHostedHandoff(t, service, fresh, second, "new-catalog")
 						} else {
-							time.Sleep(service.bindNonceTTL)
+							time.Sleep(service.bindNonceTTL - 3*service.toolsLossGrace - time.Nanosecond)
+							synctest.Wait()
+							if len(notices) != 0 {
+								t.Fatal("the replacement notice arrived before its bind deadline")
+							}
 						}
 					}
 				}

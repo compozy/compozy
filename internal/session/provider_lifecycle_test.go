@@ -553,7 +553,7 @@ func TestPromptRuntimeReplacementLifecycle(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			launcher := connectingHostedMCPLauncher{recordingHostedMCPLauncher: newRecordingReplayLauncher()}
+			launcher := &connectingHostedMCPLauncher{recordingHostedMCPLauncher: newRecordingReplayLauncher()}
 			launcher.started = tc.started
 			launcher.bindErr = tc.cause
 			h := newHarness(t, WithHostedMCPLauncher(launcher))
@@ -566,7 +566,7 @@ func TestPromptRuntimeReplacementLifecycle(t *testing.T) {
 				acp.StartOpts{Command: "agent-wrapper", ProviderName: "codex", MCPServers: servers},
 			)
 			launcher.mu.Lock()
-			launcher.waits, launcher.cancels = nil, nil
+			launcher.waits, launcher.cancels, launcher.watches = nil, nil, nil
 			launcher.mu.Unlock()
 			_, _, err := opts.FinalizeStartup(t.Context())
 			if canceled := errors.Is(
@@ -586,6 +586,13 @@ func TestPromptRuntimeReplacementLifecycle(t *testing.T) {
 			defer launcher.mu.Unlock()
 			if len(launcher.waits) != tc.waits || len(launcher.cancels) != tc.cancels || notices != tc.notices {
 				t.Fatalf("waits=%v cancellations=%v notices=%d", launcher.waits, launcher.cancels, notices)
+			}
+			var wantWatches []string
+			if !tc.started {
+				wantWatches = []string{active.ID}
+			}
+			if !slices.Equal(launcher.watches, wantWatches) {
+				t.Fatalf("startup watches = %v, want %v", launcher.watches, wantWatches)
 			}
 		})
 	}
@@ -772,7 +779,10 @@ func TestHostedToolsUnavailableDelivery(t *testing.T) {
 	t.Parallel()
 	t.Run("Should retry a failed startup notice on a later projection failure", func(t *testing.T) {
 		t.Parallel()
-		launcher := connectingHostedMCPLauncher{recordingHostedMCPLauncher: newRecordingReplayLauncher(), started: true}
+		launcher := &connectingHostedMCPLauncher{
+			recordingHostedMCPLauncher: newRecordingReplayLauncher(),
+			started:                    true,
+		}
 		launcher.bindErr = &HostedMCPReadinessError{Cause: errors.New("hosted tool projection failed")}
 		h := newHarness(t, WithHostedMCPLauncher(launcher))
 		active := createSession(t, h)
@@ -833,6 +843,32 @@ func TestHostedToolsUnavailableDelivery(t *testing.T) {
 		}
 		if got := countTranscriptMarkers(t, h.manager, active.ID, transcript.MarkerToolsUnavailable); got != 1 {
 			t.Fatalf("notices after process installation = %d, want one", got)
+		}
+	})
+	t.Run("Should discard a loss notice when the process exits before commit", func(t *testing.T) {
+		t.Parallel()
+		h := newHarness(t)
+		active := createSession(t, h)
+		t.Cleanup(func() { reportSessionStop(t, h, active.ID) })
+		process := h.driver.lastProcess()
+		deliver, err := h.manager.PrepareHostedToolsLost(t.Context(), active.ID)
+		if err != nil || deliver == nil {
+			t.Fatalf("prepare loss report = %v, want a delivery", err)
+		}
+		var released atomic.Bool
+		ctx := store.ContextWithMutationCommitGuard(t.Context(), func(context.Context) (func(), error) {
+			process.exit()
+			return func() { released.Store(true) }, nil
+		})
+		if err := deliver(ctx); err != nil {
+			t.Fatalf("delivery after process exit = %v, want a discarded notice", err)
+		}
+		if !released.Load() {
+			t.Fatal("the loss attempt did not release the prior commit guard")
+		}
+		reportSessionStop(t, h, active.ID)
+		if got := countTranscriptMarkers(t, h.manager, active.ID, transcript.MarkerToolsUnavailable); got != 0 {
+			t.Fatalf("notices after process exit = %d, want zero", got)
 		}
 	})
 	t.Run("Should publish the committed loss notice after its context cancels", func(t *testing.T) {
@@ -2299,10 +2335,16 @@ func countActivationEvents(events []store.SessionEvent, kind string) int {
 type connectingHostedMCPLauncher struct {
 	*recordingHostedMCPLauncher
 	started bool
+	watches []string
 }
 
-func (l connectingHostedMCPLauncher) BindStarted(string) bool        { return l.started }
-func (l connectingHostedMCPLauncher) WatchHostedToolsStartup(string) {}
+func (l *connectingHostedMCPLauncher) BindStarted(string) bool { return l.started }
+
+func (l *connectingHostedMCPLauncher) WatchHostedToolsStartup(sessionID string) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	l.watches = append(l.watches, sessionID)
+}
 
 func assertHostedMCPPromptRefusal(t *testing.T, path string, cause error, retryable bool, restoreFailure error) {
 	t.Helper()

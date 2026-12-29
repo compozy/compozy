@@ -18,6 +18,26 @@ func ContextWithMutationCommitGuard(ctx context.Context, guard MutationCommitGua
 	return context.WithValue(ctx, mutationCommitGuardContextKey{}, guard)
 }
 
+// ContextWithMutationCommitGuardCheck runs a check after the current guard grants commit access.
+func ContextWithMutationCommitGuardCheck(ctx context.Context, check MutationCommitFence) context.Context {
+	guard, _ := ctx.Value(mutationCommitGuardContextKey{}).(MutationCommitGuard)
+	return ContextWithMutationCommitGuard(ctx, func(ctx context.Context) (func(), error) {
+		release := func() {}
+		if guard != nil {
+			var err error
+			release, err = guard(ctx)
+			if err != nil {
+				return nil, err
+			}
+		}
+		if err := check(ctx); err != nil {
+			release()
+			return nil, err
+		}
+		return release, nil
+	})
+}
+
 // TrackMutationCommitGuard signals when the writer acquires a commit guard.
 // The writer must check for cancellation after the signal and before committing.
 func TrackMutationCommitGuard(ctx context.Context) (context.Context, <-chan struct{}) {

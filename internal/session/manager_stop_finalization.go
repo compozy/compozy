@@ -53,6 +53,10 @@ func (m *Manager) finalizeStoppedOwned(
 	if verifyErr := m.verifySessionProcessExit(session); verifyErr != nil {
 		return errors.Join(append(errs, verifyErr)...)
 	}
+	// Drain a guarded hosted marker commit before recording terminal events.
+	if m.hostedMCP != nil {
+		m.hostedMCP.ReleaseSession(ctx, session.ID)
+	}
 	// A concurrent turn cancellation owns its quiescence receipt until done.
 	// Keep the recorder open through that receipt, as the process watcher does.
 	if pending := session.pendingTurnStop(session.processHandle()); pending != nil {
@@ -227,9 +231,6 @@ func (m *Manager) finishStoppedPersistence(ctx context.Context, session *Session
 	m.clearResumeReplay(session.ID)
 
 	m.removeActive(session.ID)
-	if m.hostedMCP != nil {
-		m.hostedMCP.ReleaseSession(ctx, session.ID)
-	}
 	m.dispatchSessionPostStop(ctx, session)
 	m.notifyStoppedSession(ctx, session)
 	if _, healthErr := m.persistSessionStoppedHealth(ctx, session, m.now()); healthErr != nil {
