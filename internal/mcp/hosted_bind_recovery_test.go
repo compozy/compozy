@@ -193,6 +193,44 @@ func TestHostedBindTransitionDuringLossCommit(t *testing.T) {
 			t.Fatal("the timely acknowledgement did not make the proxy ready")
 		}
 	})
+	t.Run("Should time out when a receipt cancels before the loss commit completes", func(t *testing.T) {
+		t.Parallel()
+		synctest.Test(t, func(t *testing.T) {
+			service, request, first, _ := newHostedHandoffFixture(t)
+			bind := bindHostedHandoff(t, service, request, first)
+			unblock := holdHostedLossCommit(t, service, request.SessionID)
+			defer unblock()
+			deadline := service.binds[bind.BindID].initialDeadline
+			receiptCtx, cancelReceipt := context.WithCancel(t.Context())
+			defer cancelReceipt()
+			go func() {
+				if _, err := service.StreamProjection(receiptCtx, bind.BindID, first, bind.Digest); err != nil &&
+					!errors.Is(err, context.Canceled) {
+					t.Errorf("canceled receipt: %v", err)
+				}
+			}()
+			synctest.Wait()
+			time.Sleep(time.Until(deadline) + time.Millisecond)
+			readiness := make(chan error, 1)
+			go func() { readiness <- service.WaitForBind(t.Context(), request.SessionID) }()
+			synctest.Wait()
+			select {
+			case err := <-readiness:
+				t.Fatalf("readiness finished while the receipt was live: %v", err)
+			default:
+			}
+			cancelReceipt()
+			synctest.Wait()
+			select {
+			case err := <-readiness:
+				if !errors.Is(err, ErrHostedBindTimeout) {
+					t.Fatalf("readiness after receipt cancellation = %v, want bind timeout", err)
+				}
+			default:
+				t.Fatal("the canceled receipt kept readiness pending")
+			}
+		})
+	})
 }
 
 func observeHostedTransitionClock(service *HostedService, now func() time.Time) <-chan struct{} {
@@ -214,8 +252,10 @@ func holdHostedLossCommit(t *testing.T, service *HostedService, sessionID string
 	report := launch.toolsReport
 	service.mu.Unlock()
 	t.Cleanup(cancel)
-	report.commit.Lock()
-	unblock := sync.OnceFunc(report.commit.Unlock)
+	if err := report.commit.Acquire(t.Context(), 1); err != nil {
+		t.Fatal(err)
+	}
+	unblock := sync.OnceFunc(func() { report.commit.Release(1) })
 	t.Cleanup(unblock)
 	return unblock
 }

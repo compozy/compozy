@@ -2,15 +2,15 @@ package mcp
 
 import (
 	"context"
-	"sync"
 	"time"
 
 	"github.com/compozy/compozy/internal/store"
+	"golang.org/x/sync/semaphore"
 )
 
 type hostedToolsReport struct {
 	cancel context.CancelFunc
-	commit sync.Mutex
+	commit *semaphore.Weighted
 }
 
 const (
@@ -44,25 +44,27 @@ func (launch *hostedLaunchRecord) cancelToolsReport() {
 
 func (s *HostedService) beginToolsReportLocked(launch *hostedLaunchRecord) (context.Context, context.CancelFunc) {
 	ctx, cancel := context.WithCancel(context.Background())
-	report := &hostedToolsReport{cancel: cancel}
+	report := &hostedToolsReport{cancel: cancel, commit: semaphore.NewWeighted(1)}
 	launch.toolsReport = report
 	// Serialize this report's durable commit with recovery and launch removal.
-	ctx = store.ContextWithMutationCommitGuard(ctx, func(context.Context) (func(), error) {
-		report.commit.Lock()
+	ctx = store.ContextWithMutationCommitGuard(ctx, func(ctx context.Context) (func(), error) {
+		if err := report.commit.Acquire(ctx, 1); err != nil {
+			return nil, err
+		}
 		s.mu.Lock()
 		current := s.launches[launch.sessionID] == launch && launch.toolsReport == report
 		s.mu.Unlock()
 		if !current {
-			report.commit.Unlock()
+			report.commit.Release(1)
 			return nil, context.Canceled
 		}
-		return report.commit.Unlock, nil
+		return func() { report.commit.Release(1) }, nil
 	})
 	return ctx, cancel
 }
 
-// lockToolsTransition waits for the current report without delaying other launches.
-func (s *HostedService) lockToolsTransition(sessionID string) func() {
+// lockToolsTransition waits for the current report and returns nil if the wait is canceled.
+func (s *HostedService) lockToolsTransition(ctx context.Context, sessionID string) func() {
 	for {
 		s.mu.Lock()
 		launch := s.launches[sessionID]
@@ -71,16 +73,18 @@ func (s *HostedService) lockToolsTransition(sessionID string) func() {
 		}
 		report := launch.toolsReport
 		s.mu.Unlock()
-		report.commit.Lock()
+		if err := report.commit.Acquire(ctx, 1); err != nil {
+			return nil
+		}
 		s.mu.Lock()
 		if s.launches[sessionID] == launch && launch.toolsReport == report {
 			return func() {
 				s.mu.Unlock()
-				report.commit.Unlock()
+				report.commit.Release(1)
 			}
 		}
 		s.mu.Unlock()
-		report.commit.Unlock()
+		report.commit.Release(1)
 	}
 }
 
