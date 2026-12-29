@@ -9,6 +9,11 @@ port = 2123
 update_check = true
 update_check_interval = "6h"
 
+# The first notice is immediate. These delays apply to unanswered requests.
+[remote.push]
+reminder_delays = ["15m", "4h"]
+quiet_hours = "22:00-08:00"
+
 [cmd_palette]
 fallback_targets = ["agent"]
 personalization = true
@@ -192,6 +197,9 @@ max_global_bytes = 1073741824
 level = "info"
 
 [agents.always_on]
+# Zero disables the corresponding monthly limit.
+monthly_token_limit = 0
+monthly_usd_limit = 0
 # Each new held action keeps its own expiry time.
 hold_timeout = "72h"
 delivery_check = true
