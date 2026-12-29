@@ -1882,9 +1882,9 @@ type subagentStreamStub struct {
 }
 
 var _ session.SubagentService = (*subagentStreamStub)(nil)
-var _ session.SubagentUpdateSubscriber = (*subagentStreamStub)(nil)
+var _ subagentRosterSubscriber = (*subagentStreamStub)(nil)
 
-func (s *subagentStreamStub) SubscribeSubagentUpdates(
+func (s *subagentStreamStub) SubscribeSubagentRosterUpdates(
 	_ context.Context,
 	id string,
 ) (<-chan session.SubagentUpdate, func(), error) {

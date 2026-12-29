@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/compozy/compozy/internal/store"
+	"github.com/compozy/compozy/internal/store/globaldb/sqlcgen"
 )
 
 // GetSessionAttention returns the catalog-owned attention fence for one session.
@@ -160,7 +161,11 @@ func (g *SessionRepo) MarkSessionEndedEarly(
 			return readErr
 		}
 		if before.EndedEarlyTurnID == turn {
-			commit = store.SessionAttentionCommit{Before: before, After: before, Outcome: "unchanged"}
+			commit = store.SessionAttentionCommit{
+				Before:  before,
+				After:   before,
+				Outcome: store.SessionAttentionOutcomeUnchanged,
+			}
 			return nil
 		}
 		// dynamic-sql: the early-stop mark is part of the catalog-owned attention projection.
@@ -191,73 +196,40 @@ func getSessionAttention(
 	exec globalSQLExecutor,
 	sessionID string,
 ) (store.SessionAttention, error) {
-	var row sessionAttentionRow
-	err := exec.QueryRowContext(ctx, `SELECT pending_credential_count, pending_permission_count, pending_clarify_count,
-blocker_revision, blocker_ack_revision, attention_revision, last_settled_revision, last_seen_revision,
-last_seen_at, attention_changed_at,
-ended_early_turn_id, failure_seen_at,
-CASE WHEN COALESCE(failure_kind, '') <> ''
- THEN json_array(failure_kind, failure_summary, crash_bundle_path, updated_at) ELSE '' END
-FROM sessions WHERE id = ?`, sessionID).Scan(
-		&row.pendingCredentialCount,
-		&row.pendingPermissionCount,
-		&row.pendingClarifyCount,
-		&row.blockerRevision, &row.blockerAckRevision, &row.attentionRevision,
-		&row.lastSettledRevision,
-		&row.lastSeenRevision,
-		&row.lastSeenAt,
-		&row.attentionChangedAt,
-		&row.endedEarlyTurnID,
-		&row.failureSeenAt,
-		&row.failureIdentity,
-	)
+	row, err := sqlcgen.New(exec).GetSessionAttention(ctx, sessionID)
 	if errors.Is(err, sql.ErrNoRows) {
 		return store.SessionAttention{}, fmt.Errorf("%w: %s", store.ErrSessionNotFound, sessionID)
 	}
 	if err != nil {
 		return store.SessionAttention{}, fmt.Errorf("store: read session attention %q: %w", sessionID, err)
 	}
-	return row.toStore()
+	return sessionAttentionFromSQL(&row)
 }
 
-type sessionAttentionRow struct {
-	failureIdentity                     string
-	pendingCredentialCount              int
-	pendingPermissionCount              int
-	pendingClarifyCount                 int
-	blockerRevision, blockerAckRevision int64
-	attentionRevision                   int64
-	lastSettledRevision                 int64
-	lastSeenRevision                    int64
-	lastSeenAt                          sql.NullString
-	attentionChangedAt                  sql.NullString
-	endedEarlyTurnID                    string
-	failureSeenAt                       sql.NullString
-}
-
-func (r sessionAttentionRow) toStore() (store.SessionAttention, error) {
+func sessionAttentionFromSQL(row *sqlcgen.GetSessionAttentionRow) (store.SessionAttention, error) {
 	result := store.SessionAttention{
-		FailureIdentity:        r.failureIdentity,
-		PendingCredentialCount: r.pendingCredentialCount,
-		PendingPermissionCount: r.pendingPermissionCount,
-		PendingClarifyCount:    r.pendingClarifyCount,
-		BlockerRevision:        r.blockerRevision,
-		BlockerAckRevision:     r.blockerAckRevision,
-		AttentionRevision:      r.attentionRevision,
-		LastSettledRevision:    r.lastSettledRevision,
-		LastSeenRevision:       r.lastSeenRevision,
-		EndedEarlyTurnID:       strings.TrimSpace(r.endedEarlyTurnID),
+		BlockerRevision:        row.BlockerRevision,
+		BlockerAckRevision:     row.BlockerAckRevision,
+		FailureIdentity:        row.FailureIdentity,
+		PendingCredentialCount: int(row.PendingCredentialCount),
+		PendingPermissionCount: int(row.PendingPermissionCount),
+		PendingClarifyCount:    int(row.PendingClarifyCount),
+		AttentionRevision:      row.AttentionRevision,
+		LastSettledRevision:    row.LastSettledRevision,
+		LastSeenRevision:       row.LastSeenRevision,
+		EndedEarlyTurnID:       strings.TrimSpace(row.EndedEarlyTurnID),
 	}
+	result.DelegationFailureUnseen = row.DelegationFailureUnseen != 0
 	var err error
-	result.LastSeenAt, err = parseNullableAttentionTime(r.lastSeenAt, "last seen")
+	result.LastSeenAt, err = parseNullableAttentionTime(row.LastSeenAt, "last seen")
 	if err != nil {
 		return store.SessionAttention{}, err
 	}
-	result.AttentionChangedAt, err = parseNullableAttentionTime(r.attentionChangedAt, "attention changed")
+	result.AttentionChangedAt, err = parseNullableAttentionTime(row.AttentionChangedAt, "attention changed")
 	if err != nil {
 		return store.SessionAttention{}, err
 	}
-	result.FailureSeenAt, err = parseNullableAttentionTime(r.failureSeenAt, "failure seen")
+	result.FailureSeenAt, err = parseNullableAttentionTime(row.FailureSeenAt, "failure seen")
 	if err != nil {
 		return store.SessionAttention{}, err
 	}

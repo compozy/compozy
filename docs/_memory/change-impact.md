@@ -18,7 +18,7 @@
   The source handles tool approval. The destination recognizes `approved_on_source`.
   Extension tool dispatch identifies a remote session with its sender key and the `agent_session` actor kind.
 - **Config and state.** No new `config.toml` key. AGENT.md accepts character heads and an optional body for always-on agents.
-  Global migration 00281 preserves sender keys and watches, records folder intent, creators, computer models, remote monitors, replies and receipts.
+  Global migration 00282 preserves sender keys and watches, records folder intent, creators, computer models, remote monitors, replies and receipts.
   Workspace migration 00012 adds the caller computer to terminal commands. Older binaries refuse the upgraded databases.
   The saved-state decoder handles earlier policies without `workspace_paths_mode`.
 - **Compatibility (SD-013).** Without `agent_reach/1`, supported reads remain available. The source refuses writes with `computer_update_required`.

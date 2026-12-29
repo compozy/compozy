@@ -291,6 +291,7 @@ type SubagentUpdate struct {
 }
 
 // SubagentUpdateSubscriber streams committed subagent row changes for one parent session.
+// Roster presentation reads belong to the roster subscription.
 // The returned cancel func releases the subscription; the channel closes after cancel.
 type SubagentUpdateSubscriber interface {
 	SubscribeSubagentUpdates(ctx context.Context, parentSessionID string) (<-chan SubagentUpdate, func(), error)

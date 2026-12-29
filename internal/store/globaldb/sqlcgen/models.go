@@ -3294,6 +3294,7 @@ type SessionSubagent struct {
 	UsageRunID             string         `json:"usage_run_id"`
 	NativeResumeSeq        int64          `json:"native_resume_seq"`
 	LabelsJson             sql.NullString `json:"labels_json"`
+	FailureSeenAt          sql.NullString `json:"failure_seen_at"`
 }
 
 type SessionSubagentWake struct {

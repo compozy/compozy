@@ -310,6 +310,16 @@ Retry through the same roster route. Confirm the child history and roster row di
 See [Independent subagent archive](RT-session-archive-catalog.md#independent-subagent-archive)
 for archive eligibility, filters, and pending delivery. The manual walk is pending.
 
+## Seen delegation failures (#2610)
+
+1. Fail a delegated prompt. Keep the child session idle and confirm the parent has one failed delegation.
+2. Mark the failure as seen in the roster. Confirm the parent loses the alert and the roster reports `failure_seen: true`.
+3. Confirm the transcript, roster status, result, error, and failed count still show the failed delegation.
+4. Wait for the idle runtime to release. Reopen the parent and confirm the alert stays cleared.
+5. Resume the child and fail another turn. Confirm the parent alert returns and the original delegation result stays visible.
+6. Mark it again. Stop the child with a new runtime failure and confirm the alert returns.
+7. Use the family or batch action to clear the alert. The child runtime failure stays in its history.
+
 ## User-scope (`@user`) subagent routes
 
 1. For a delegated subagent owned by a User-scope parent, call `GET /api/workspaces/@user/sessions/{session_id}/subagents` and `GET /api/workspaces/@user/subagents/{subagent_id}`. Confirm HTTP 200 with the delegated row.

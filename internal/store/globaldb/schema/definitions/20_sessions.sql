@@ -543,6 +543,7 @@ CREATE TABLE session_subagents (
  usage_run_id TEXT NOT NULL DEFAULT '',
  native_resume_seq INTEGER NOT NULL DEFAULT 0,
  labels_json TEXT,
+ failure_seen_at TEXT,
  FOREIGN KEY (workspace_id,parent_session_id) REFERENCES sessions(workspace_id,id) ON DELETE CASCADE,
  UNIQUE (parent_session_id,idempotency_key)
 );
@@ -556,6 +557,28 @@ CREATE INDEX idx_session_subagents_provider_tool ON session_subagents(parent_ses
 CREATE INDEX idx_session_subagents_worktree_cleanup ON session_subagents(worktree_cleanup) WHERE worktree_cleanup = 'pending';
 CREATE INDEX idx_session_subagents_live ON session_subagents(origin, created_at, id) WHERE status IN ('queued', 'running', 'waiting');
 CREATE INDEX idx_session_subagents_delivery_pending ON session_subagents(created_at, id) WHERE delivery = 'pending';
+
+-- Fence a new delegation failure against single and batch marks already in flight.
+CREATE TRIGGER trg_subagent_failure_raised
+AFTER UPDATE OF status, failure_seen_at ON session_subagents
+WHEN NEW.origin = 'delegated' AND NEW.status = 'failed' AND NEW.failure_seen_at IS NULL
+ AND NEW.child_session_id IS NOT NULL
+BEGIN
+ UPDATE sessions SET attention_revision = attention_revision + 1
+ WHERE id = NEW.child_session_id AND workspace_id = NEW.workspace_id;
+END;
+
+-- A new runtime failure raises the alert again. A normal stop keeps the mark.
+CREATE TRIGGER trg_delegation_failure_on_child_failure
+AFTER UPDATE OF state, failure_kind, failure_summary ON sessions
+WHEN NEW.state = 'stopped' AND trim(COALESCE(NEW.failure_kind, '')) NOT IN ('', 'cancellation')
+ AND (NEW.state IS NOT OLD.state OR NEW.failure_kind IS NOT OLD.failure_kind
+  OR NEW.failure_summary IS NOT OLD.failure_summary)
+BEGIN
+ UPDATE session_subagents SET failure_seen_at = NULL
+ WHERE child_session_id = NEW.id AND workspace_id = NEW.workspace_id
+ AND origin = 'delegated' AND status = 'failed';
+END;
 
 CREATE INDEX idx_token_usage_daily_activity ON token_usage_daily(profile_id, agent_name, workspace_id, day);
 

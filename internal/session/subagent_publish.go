@@ -2,6 +2,8 @@ package session
 
 import (
 	"context"
+	"errors"
+	"fmt"
 	"sync"
 
 	"github.com/compozy/compozy/internal/store"
@@ -17,6 +19,22 @@ type subagentSubscription struct {
 func (s *subagentService) SubscribeSubagentUpdates(
 	ctx context.Context,
 	parent string,
+) (<-chan SubagentUpdate, func(), error) {
+	return s.subscribeSubagentUpdates(ctx, parent, false)
+}
+
+// SubscribeSubagentRosterUpdates includes the current child fields for the session stream.
+func (s *subagentService) SubscribeSubagentRosterUpdates(
+	ctx context.Context,
+	parent string,
+) (<-chan SubagentUpdate, func(), error) {
+	return s.subscribeSubagentUpdates(ctx, parent, true)
+}
+
+func (s *subagentService) subscribeSubagentUpdates(
+	ctx context.Context,
+	parent string,
+	enrichRoster bool,
 ) (<-chan SubagentUpdate, func(), error) {
 	sub := &subagentSubscription{
 		channel: make(chan SubagentUpdate),
@@ -66,13 +84,13 @@ func (s *subagentService) SubscribeSubagentUpdates(
 				if !found {
 					break
 				}
-				fields, err := s.readSubagentChildFields(ctx, &update.Subagent.SessionSubagent)
-				if err != nil {
-					s.logError(ctx, "read_child_fields", err)
-					// Reconnect reads a fresh roster snapshot before it sends any updates.
-					return
+				if enrichRoster {
+					if err := s.enrichSubagentUpdate(ctx, &update); err != nil {
+						s.logError(ctx, "enrich_roster_update", err)
+						// Reconnect reads a fresh roster snapshot before it sends any updates.
+						return
+					}
 				}
-				update.Subagent.SubagentChildFields = fields
 				select {
 				case <-ctx.Done():
 					return
@@ -86,6 +104,31 @@ func (s *subagentService) SubscribeSubagentUpdates(
 		}
 	})
 	return sub.channel, cancel, nil
+}
+
+func (s *subagentService) enrichSubagentUpdate(ctx context.Context, update *SubagentUpdate) error {
+	if update.Removed {
+		return nil
+	}
+	row := &update.Subagent.SessionSubagent
+	if row.Origin == store.SubagentOriginDelegated && row.Status == store.SubagentStatusFailed {
+		// A terminal update can arrive after the operator marks its failure as seen.
+		current, err := s.store.GetSubagent(ctx, row.WorkspaceID, row.ID)
+		if errors.Is(err, store.ErrSubagentNotFound) {
+			update.Removed = true
+			return nil
+		}
+		if err != nil {
+			return fmt.Errorf("session: reload failed delegation for roster update: %w", err)
+		}
+		update.Subagent = presentSubagent(&current)
+	}
+	fields, err := s.readSubagentChildFields(ctx, &update.Subagent.SessionSubagent)
+	if err != nil {
+		return fmt.Errorf("session: read child fields for roster update: %w", err)
+	}
+	update.Subagent.SubagentChildFields = fields
+	return nil
 }
 
 // SubagentSubscriberCount reports the active update subscribers watching parent.

@@ -310,6 +310,9 @@ Agents use `compozy__session_later` and `compozy__session_resume_later`; HTTP cl
 Choose **Mark as seen** in the session header, row menu or Kanban card menu. This clears the current **Needs you** alert.
 The next occurrence restores the alert. The action preserves pending requests and never wakes the creator.
 
+For a failed delegation, choose **Mark as seen** in the subagent roster or pass the child session ID.
+This clears the parent's failure mark while the child is idle or stopped. The transcript and failed count retain the failed result.
+
 ```bash
 compozy session mark-seen sess-123
 compozy session mark-seen --root sess-123 --acknowledge-blockers --dry-run
