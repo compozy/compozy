@@ -1124,7 +1124,7 @@ func TestServiceRecoveryHonorsOwnerAuthority(t *testing.T) {
 
 func TestServiceCreateRefusesMonitorItCannotPersist(t *testing.T) {
 	t.Run("Should fail creation instead of admitting a monitor a restart could not restore", func(t *testing.T) {
-		store := &failingStore{memoryStore: newMemoryStore()}
+		store := &failingStore{memoryStore: newMemoryStore(), err: errors.New("disk full")}
 		service := newDurableService(t, store, &fakeOwners{}, nil, &recordingWaker{})
 		if _, err := service.Create(t.Context(), timerSpec("sess-r")); err == nil {
 			t.Fatal("Create() error = nil, want a persistence failure")
@@ -1135,9 +1135,14 @@ func TestServiceCreateRefusesMonitorItCannotPersist(t *testing.T) {
 	})
 }
 
-type failingStore struct{ *memoryStore }
+type failingStore struct {
+	*memoryStore
+	err error
+}
 
-func (*failingStore) SaveMonitor(context.Context, Record) error { return errors.New("disk full") }
+func (s *failingStore) SaveMonitor(context.Context, Record) error { return s.err }
+
+func (s *failingStore) PruneFinishedMonitors(context.Context, time.Time) error { return s.err }
 
 // toggleStore fails every write after the first (version > 1) while fail is set.
 type toggleStore struct {
@@ -1305,6 +1310,43 @@ func (e *expiringTerminals) WatchTerminal(ctx context.Context, spec Spec) (Watch
 }
 
 func TestServiceLifecycleLoggingOfFailureAndInterruption(t *testing.T) {
+	t.Run("Should log redacted store errors with the existing monitor fields", func(t *testing.T) {
+		t.Parallel()
+		var output bytes.Buffer
+		cause := errors.New("store unavailable: token=example-secret")
+		service := &Service{
+			ctx:     t.Context(),
+			logger:  slog.New(slog.NewJSONHandler(&output, nil)),
+			now:     func() time.Time { return time.Unix(1000, 0) },
+			pending: make(map[string]*entry),
+			store:   &failingStore{memoryStore: newMemoryStore(), err: cause},
+		}
+		item := &entry{state: Monitor{ID: "mon-aaaaaaaaaaaa", SessionID: "sess-log", Status: StatusCanceled}}
+		if err := service.persistDecision(item, service.decideLocked(item), 1); !errors.Is(err, cause) {
+			t.Fatalf("persistDecision error = %v, want %v", err, cause)
+		}
+		service.pruneStore()
+
+		logs := json.NewDecoder(&output)
+		for _, want := range []map[string]string{
+			{"msg": "monitor.persist_failed", "level": "ERROR", "monitor_id": item.state.ID,
+				"session_id": item.state.SessionID, "status": string(StatusCanceled)},
+			{"msg": "monitor.prune_failed", "level": "WARN"},
+		} {
+			var row map[string]string
+			if err := logs.Decode(&row); err != nil {
+				t.Fatal(err)
+			}
+			want["event"] = want["msg"]
+			want["error"] = "store unavailable: token=[REDACTED]"
+			for key, value := range want {
+				if row[key] != value {
+					t.Errorf("%s attribute %s = %q, want %q", want["msg"], key, row[key], value)
+				}
+			}
+		}
+	})
+
 	t.Run("Should warn with a sanitized cause when a wake is abandoned", func(t *testing.T) {
 		synctest.Test(t, func(t *testing.T) {
 			var output bytes.Buffer

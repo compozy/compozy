@@ -4,9 +4,11 @@ import (
 	"context"
 	"encoding/json/v2"
 	"errors"
+	"log/slog"
 	"sync"
 
 	"github.com/compozy/compozy/internal/acp"
+	"github.com/compozy/compozy/internal/diagnostics"
 	"github.com/compozy/compozy/internal/store"
 )
 
@@ -29,7 +31,8 @@ func (m *Manager) prepareSubagentSessionDelete(ctx context.Context, child string
 		}
 		settleCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), defaultLifecycleTimeout)
 		defer cancel()
-		m.logSubagentError(service.onChildSessionDeleted(settleCtx, observed))
+		m.logSubagentError("child_session_deleted", child, []string{observed.ID},
+			service.onChildSessionDeleted(settleCtx, observed))
 	}, nil
 }
 
@@ -78,11 +81,25 @@ func (s *subagentService) onChildSessionDeleted(ctx context.Context, before *sto
 	return s.OnChildSettled(ctx, before.ParentSessionID)
 }
 
-func (m *Manager) logSubagentError(err error) {
-	if err != nil {
-		m.logger.Error("session: subagent transition failed", "error", err)
+func (m *Manager) logSubagentError(operation, sessionID string, subagentIDs []string, err error) {
+	if err == nil {
+		return
 	}
+	attrs := []slog.Attr{
+		slog.String("error", diagnostics.RedactAndBound(err.Error(), 2048)),
+		slog.String("operation", operation),
+		slog.String("session_id", sessionID),
+	}
+	switch len(subagentIDs) {
+	case 0:
+	case 1:
+		attrs = append(attrs, slog.String("subagent_id", subagentIDs[0]))
+	default:
+		attrs = append(attrs, slog.Any("subagent_ids", subagentIDs))
+	}
+	m.logger.LogAttrs(context.Background(), slog.LevelError, "session: subagent transition failed", attrs...)
 }
+
 func (m *Manager) publishSubagentLifecycleEdge(ctx context.Context, before, after *Info) {
 	service := m.subagentService()
 	if service == nil {
@@ -93,12 +110,13 @@ func (m *Manager) publishSubagentLifecycleEdge(ctx context.Context, before, afte
 	if BadgeForInfo(before) != BadgeForInfo(after) &&
 		after.State != StateStopped && after.State != StateStopping &&
 		after.Lineage != nil && after.Lineage.SpawnRole == store.SubagentSpawnRole {
-		m.logSubagentError(service.OnChildSettled(ctx, after.ID))
+		m.logSubagentError("child_settled", after.ID, nil, service.OnChildSettled(ctx, after.ID))
 	}
 	if before != nil && before.Liveness != nil && before.Liveness.Activity != nil &&
 		before.Liveness.Activity.TurnID != "" &&
 		(after.Liveness == nil || after.Liveness.Activity == nil || after.Liveness.Activity.TurnID == "") {
-		m.logSubagentError(service.OnParentTurnSettled(ctx, after.ID, before.Liveness.Activity.TurnID))
+		m.logSubagentError("parent_turn_settled", after.ID, nil,
+			service.OnParentTurnSettled(ctx, after.ID, before.Liveness.Activity.TurnID))
 	}
 }
 
@@ -106,7 +124,7 @@ func (m *Manager) publishSubagentLifecycleEdge(ctx context.Context, before, afte
 // parked during that start joins the queue before the kick.
 func (m *Manager) dispatchResumedInputs(ctx context.Context, id string) {
 	if service := m.subagentService(); service != nil {
-		m.logSubagentError(service.OnParentResumed(ctx, id))
+		m.logSubagentError("parent_resumed", id, nil, service.OnParentResumed(ctx, id))
 	}
 	m.startNextQueuedInputPromptWithContext(ctx, id)
 }
@@ -133,12 +151,13 @@ func (m *Manager) publishSubagentWakeCanceled(ctx context.Context, entry *store.
 	}
 	var meta acp.PromptSyntheticMeta
 	if err := json.Unmarshal(entry.SyntheticPrompt.Metadata, &meta); err != nil {
-		m.logSubagentError(err)
+		m.logSubagentError("decode_wake_metadata", entry.SessionID, nil, err)
 		return
 	}
 	if meta.Kind == subagentWakeKind {
 		if service := m.subagentService(); service != nil {
-			m.logSubagentError(service.OnWakeCanceled(ctx, entry.SessionID, entry.MessageID))
+			m.logSubagentError("wake_canceled", entry.SessionID, meta.SubagentIDs,
+				service.OnWakeCanceled(ctx, entry.SessionID, entry.MessageID))
 		}
 	}
 }
