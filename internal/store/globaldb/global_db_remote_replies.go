@@ -30,8 +30,11 @@ func (g *SessionRepo) InsertRemoteReplyCollector(
 func (g *SessionRepo) InsertRemoteReplyCollectorTx(
 	ctx context.Context, tx store.DBTX, c store.RemoteReplyCollector,
 ) (store.RemoteReplyCollector, error) {
-	if c.ID == "" || c.SenderSessionID == "" || c.TargetComputerID == "" || c.TargetAddress == "" || c.MessageID == "" ||
-		c.TargetSessionID != "" || c.RemoteWatchID != "" || c.LastRevision != 0 ||
+	if c.ID == "" || c.SenderSessionID == "" || c.TargetComputerID == "" || c.TargetAddress == "" ||
+		c.MessageID == "" ||
+		c.TargetSessionID != "" ||
+		c.RemoteWatchID != "" ||
+		c.LastRevision != 0 ||
 		(c.State != "" && c.State != store.RemoteReplySending) ||
 		c.CreatedAt.IsZero() ||
 		!c.ExpiresAt.After(c.CreatedAt) {
