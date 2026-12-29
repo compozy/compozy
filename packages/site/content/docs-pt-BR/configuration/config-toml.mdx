@@ -1191,12 +1191,12 @@ A [sobreposição do workspace](/docs/workspaces/config-overlays) substitui apen
 
 Cada função aceita apenas estes quatro campos.
 
-| Campo | Padrão | Valor aceito |
-| --- | --- | --- |
-| `enabled` | `true` | `true` ou `false` |
-| `provider` | Vazio | Nome de um provedor configurado. O campo vazio mantém o provedor atual. |
-| `model` | Vazio | ID exato do modelo. O campo vazio ativa a seleção automática. |
-| `reasoning_effort` | Vazio | O campo vazio mantém o esforço atual. Use um ID que o modelo oferece, como `low`, `medium` ou `high`. |
+| Campo              | Padrão | Valor aceito                                                                                          |
+| ------------------ | ------ | ----------------------------------------------------------------------------------------------------- |
+| `enabled`          | `true` | `true` ou `false`                                                                                     |
+| `provider`         | Vazio  | Nome de um provedor configurado. O campo vazio mantém o provedor atual.                               |
+| `model`            | Vazio  | ID exato do modelo. O campo vazio ativa a seleção automática.                                         |
+| `reasoning_effort` | Vazio  | O campo vazio mantém o esforço atual. Use um ID que o modelo oferece, como `low`, `medium` ou `high`. |
 
 No mesmo provedor, o modelo explícito da função tem prioridade. Em seguida, a triagem consulta `[agents.heartbeat.triage_models]`.
 Depois, o daemon busca um modelo econômico disponível no catálogo da conta atual com preço de entrada menor.

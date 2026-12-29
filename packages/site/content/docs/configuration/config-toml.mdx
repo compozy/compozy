@@ -1392,12 +1392,12 @@ A [workspace overlay](/docs/workspaces/config-overlays) replaces only the fields
 
 Each role accepts only these four fields.
 
-| Field | Default | Accepted value |
-| --- | --- | --- |
-| `enabled` | `true` | `true` or `false` |
-| `provider` | Empty | A configured provider name. Empty keeps the current provider. |
-| `model` | Empty | An exact model ID. Empty selects a model automatically. |
-| `reasoning_effort` | Empty | Empty keeps the current effort. Use an ID the model offers, such as `low`, `medium` or `high`. |
+| Field              | Default | Accepted value                                                                                 |
+| ------------------ | ------- | ---------------------------------------------------------------------------------------------- |
+| `enabled`          | `true`  | `true` or `false`                                                                              |
+| `provider`         | Empty   | A configured provider name. Empty keeps the current provider.                                  |
+| `model`            | Empty   | An exact model ID. Empty selects a model automatically.                                        |
+| `reasoning_effort` | Empty   | Empty keeps the current effort. Use an ID the model offers, such as `low`, `medium` or `high`. |
 
 For the same provider, an explicit role model takes priority. Triage then checks `[agents.heartbeat.triage_models]`.
 Next, the daemon looks for an available economy model with a lower input price in the current account catalog.
