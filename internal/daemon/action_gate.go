@@ -269,19 +269,7 @@ func (g *daemonActionGate) reviewAndRecord(
 		}
 		verdict, reason = actiongate.Decide(a.facts)
 	}
-	out := actionResult{
-		class: class.Class,
-		onceOnly: class.Class == actiongate.ClassPersonOnly || a.facts.AlwaysAsk ||
-			a.facts.Suspicious && class.External,
-		record: agentinstance.ActionDecision{
-			SessionID: info.ID, InstanceID: info.InstanceID, ToolID: a.call.Tool, Subject: subject,
-			InputDigest: digest, Verdict: string(verdict), Reason: string(reason), DecidedBy: "policy",
-			Summary: cmp.Or(subject, a.call.Tool),
-		},
-	}
-	if class.Target != "" {
-		out.record.Summary += " · " + diagnostics.RedactAndBound(class.Target, 160)
-	}
+	out := a.decisionRecord(info, class, subject, digest, verdict, reason)
 	if verdict == actiongate.Review {
 		if err := g.review(reviewCtx, prepared, &out.record); err != nil {
 			return actionResult{}, err
@@ -301,6 +289,29 @@ func (g *daemonActionGate) reviewAndRecord(
 		return actionResult{}, fmt.Errorf("record action decision: %w", err)
 	}
 	return out, ctx.Err()
+}
+
+func (a *boundAction) decisionRecord(
+	info *session.Info,
+	class actiongate.Classification,
+	subject, digest string,
+	verdict actiongate.Verdict,
+	reason actiongate.Reason,
+) actionResult {
+	out := actionResult{
+		class: class.Class,
+		onceOnly: class.Class == actiongate.ClassPersonOnly || a.facts.AlwaysAsk ||
+			a.facts.Suspicious && class.External,
+		record: agentinstance.ActionDecision{
+			SessionID: info.ID, InstanceID: info.InstanceID, ToolID: a.call.Tool, Subject: subject,
+			InputDigest: digest, Verdict: string(verdict), Reason: string(reason), DecidedBy: "policy",
+			Summary: cmp.Or(subject, a.call.Tool),
+		},
+	}
+	if class.Target != "" {
+		out.record.Summary += " · " + diagnostics.RedactAndBound(class.Target, 160)
+	}
+	return out
 }
 
 func (a *boundAction) applyOwnerWords(target string, prepared actiongate.ReviewRequest) {
