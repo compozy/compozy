@@ -1047,108 +1047,21 @@ The daemon selects an available economy model with a lower input price. Otherwis
 
 ### Monthly budgets
 
-Only the operator can change or resume monthly budgets.
-Set the shared limits in the home configuration. Usage totals stay separate for each profile.
-Profile and workspace files cannot set these keys.
-Zero or an absent monthly value removes that limit. A daily limit is optional.
-The daemon counts usage for the local calendar month. Unpriced usage makes the USD total a lower bound.
-Use a token limit to cover models without prices.
-
-The daemon sends one warning at 80%. At 100%, new autonomous work waits.
-Active work can finish. The operator can still converse with the agent.
-The pause survives a restart.
-
-Each monthly command replaces both instance limits. Specify both to retain both.
-Use a separate command for daily limits.
-
-```sh
-compozy agent instance budget assistant --workspace site --monthly-usd 20 --monthly-tokens 500000
-```
-
-For a monthly pause, the operator can resume one instance with `compozy agent instance resume assistant --workspace site`.
-Use `compozy agent instance budget resume --all-agents` for the shared limit.
-See [always-on operations](runtime-operations-always-on.md) for decisions and recovery.
+Only the operator can change or resume monthly budgets. Set shared limits in the home configuration.
+Workspace and profile files cannot set them. The daemon tracks each profile separately for the local calendar month.
+Zero or an absent value removes that limit. See [spending limits](runtime-operations-always-on.md#spending-limits) for instance settings, warnings and recovery.
 
 ### Proactive checks
 
-Proactive checks use `[agents.heartbeat]` limits: `max_concurrent_triage = 2` and
-`max_interval = "24h"` (at least `quiet_backoff_cap`). `[agents.always_on]` retains
-`max_proposals = 2` and `triage_timeout = "10m"`.
-`[agents.always_on]` was renamed in v0.5.1. Its old config paths are rejected since v0.5.3 with
-errors naming the replacement; a saved table with the old name migrates on load. See "Identity and kind" in
-`references/agent-definitions.md`. Validation messages name `agents.always_on.*`.
-All must be positive; `max_proposals` cannot exceed 20. Changes take effect after daemon
-restart. Cadence, enabled state and event retention use the existing `[agents.heartbeat]`
-settings. Boot settles interrupted checks before scheduler timer traffic starts.
-
-`cases.retention` (default `"8760h"`) sets how long a case stays after its work ends. `"0s"` keeps
-all cases; any other value must be at least `"48h"`. Set it in the global `config.toml`. A case with
-live work never expires, and a change applies at the next maintenance sweep. Quiet heartbeats follow
-`agents.heartbeat.wake_event_retention` instead.
-
-Timer checks double the interval after each three consecutive quiet outcomes, capped by
-`agents.heartbeat.quiet_backoff_cap` (default `"4h"`). Failures back off exponentially, capped
-by `agents.heartbeat.max_interval`. `agents.heartbeat.fatigue_limit` (default 10) pauses the
-instance after consecutive failures; both new settings must be positive. A reported outcome resets the delay to the resolved cadence.
-Finalization persists the delay with the outcome; retries do not compound it. Explicit checks
-update outcome streaks but preserve the timer deadline, as do cancelled occurrences.
-
-Proactive proposals are deduplicated within each instance against reports from the last 24 hours,
-regardless of delivery state. Identity uses sorted unique item keys, or a lowercase title with
-collapsed whitespace when no keys remain. Body edits do not create a new identity. A batch with
-only duplicates records `duplicate_suppressed` without inserting another report; mixed batches
-retain only new proposals. Deduplication and finalization commit in the same transaction.
-
-`agents.heartbeat.triage_provider` optionally overrides the provider used for hidden
-proactive checks while keeping the agent's main session provider unchanged (empty by default).
-`[agents.heartbeat.triage_models]` maps provider names to model IDs for hidden
-proactive checks. It is empty by default. An explicit background model takes priority.
-For the same provider, a configured triage model takes priority over automatic economy selection. A more specific configuration layer replaces the map; an empty
-table clears it. Model IDs and provider names must be nonempty and trimmed.
-When the provider rejects the configured model or runtime options, the check finishes
-`failed` with reason `triage_config_unavailable` and a detail naming the rejected value.
-That configuration diagnostic does not advance `failure_streak`, so it never triggers the
-`fatigue_limit` pause. Timer checks retry it only after `max_interval`; fix the model and run
-a manual check, or wait for the next timer check, to resume normally.
-
-HEARTBEAT.md `context.include` selects proactive collectors. Omitting `context`
-uses all seven collectors, including `follow_ups`. An explicit `include: []` disables them.
-The empty list survives saves, reloads and policy rollbacks.
+Read [check settings](runtime-operations-always-on.md#proactive-checks) for cadence, retention, deduplication, triage models and restart requirements.
 
 ### `[agents.heartbeat.sources]`
 
-These settings are daemon-wide and require a restart. Workspace and profile overlays are ignored with a warning.
-
-```toml
-[agents.heartbeat.sources]
-scripts_enabled = true
-timeout = "30s"
-max_concurrent_polls = 4
-max_per_agent = 8
-max_items = 20
-max_output_bytes = 262144
-max_state_bytes = 16384
-failure_threshold = 3
-env_allow = []
-```
-
-`timeout` must be 1s–5m; concurrent polls and sources per agent 1–32; items 1–100; output 4 KiB–4 MiB; state 1 KiB–256 KiB; failure threshold 1–20. Scripts require operator hash approval even when enabled. `env_allow` names daemon variables explicitly passed to scripts.
+See [source settings](runtime-operations-always-on.md#source-settings) for defaults, ranges and script approval.
 
 ### Check-in tool bounds
 
-`[agents.always_on]` accepts `check_in_tools = "enabled"` (`disabled` restores
-no hosted tools in triage), `check_in_max_tool_calls = 25` (1–100),
-`check_in_max_write_calls = 5` (0–50), and `check_in_audit_retention = "720h"`
-(24h–8760h). Attempts count toward the total cap; only allowed writes count toward
-the write cap. Listing never spends budget. Retention removes audit rows daily.
-Operator-authored MCP declarations support `read_only_tools` with raw tool names;
-extension/catalog declarations cannot override classification.
-
-`[agents.always_on].auto_accept_per_day` defaults to 20 and accepts 0–200.
-It limits auto-accepted proposals per instance over a rolling 24 hours. Zero
-disables auto picks. Queue capacity, approved authority, active lifecycle state,
-deduplication, fatigue and unattended limits still apply. A queue-cap miss leaves
-the proposal waiting and does not fail the completed check-in.
+See [check-in tool bounds](runtime-operations-always-on.md#check-in-tool-bounds) for call limits, audit retention and automatic picks.
 
 ## Client request budget
 
