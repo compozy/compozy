@@ -41,3 +41,10 @@ Forensic evidence contract (SD-006) — each item cites timestamp, exact command
 - Site build/link check confirming `SECURITY.md` renders and states `BackendLocal` is not isolation.
 
 src: .compozy/tasks/hermes-comparison/_user_stories.md#us-009-secrets-never-surface
+
+## Repeated MCP catalog reads
+
+Register a test secret that also occurs in an MCP tool description. Read the catalog and session status repeatedly.
+Confirm the description remains masked on each read. Replace the registration with a different test secret from the description.
+Confirm the next catalog read masks the new value. Remove both registrations and confirm the original description returns.
+`TestMCPProviderSecretDescriptorCache` checks the reused view and the registration changes in the Go race test shards.

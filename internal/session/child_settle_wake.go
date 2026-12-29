@@ -23,7 +23,7 @@ func (m *Manager) registerChildSettleWake(ctx context.Context, info *Info) error
 	if !provenanceWakeCandidate(info) {
 		return nil
 	}
-	parent, err := m.Status(ctx, info.Lineage.ParentSessionID)
+	parent, err := m.StoredStatus(ctx, info.Lineage.ParentSessionID)
 	if errors.Is(err, ErrSessionNotFound) {
 		return nil
 	}
@@ -46,28 +46,38 @@ func provenanceWakeCandidate(info *Info) bool {
 }
 
 func (m *Manager) automaticChildWake(ctx context.Context, info *Info) (bool, error) {
-	if !provenanceWakeCandidate(info) {
+	if !childWakeEligible(info) {
 		return false, nil
 	}
-	parent, err := m.Status(ctx, info.Lineage.ParentSessionID)
+	parent, err := m.StoredStatus(ctx, info.Lineage.ParentSessionID)
 	if errors.Is(err, ErrSessionNotFound) {
 		return false, nil
 	}
 	if err != nil {
 		return false, err
 	}
-	// Enrollment and coverage belong to the original parent, including an archived
-	// predecessor. The bridge resolves and checks the instance's current main.
-	eligible := parent.InstanceID != "" &&
-		parent.WorkspaceID == info.WorkspaceID && parent.ProfileID == info.ProfileID &&
-		info.ArchivedAt == nil && info.Later == nil &&
-		info.StopReason != store.StopUserCanceled && info.StopCause != CauseClearConversation &&
-		info.StopCause != CauseConversationRewind
-	if !eligible {
+	if !childWakeParentMatches(parent, info) {
 		return false, nil
 	}
-	rows, err := m.Events(ctx, parent.ID, store.EventQuery{ID: childWatchEventID(info.ID), Limit: 1})
+	return m.childWakeRegistered(ctx, parent.ID, info.ID)
+}
+
+func (m *Manager) childWakeRegistered(ctx context.Context, parentID, childID string) (bool, error) {
+	rows, err := m.Events(ctx, parentID, store.EventQuery{ID: childWatchEventID(childID), Limit: 1})
 	return len(rows) > 0, err
+}
+
+func childWakeEligible(info *Info) bool {
+	return provenanceWakeCandidate(info) && info.ArchivedAt == nil && info.Later == nil &&
+		info.StopReason != store.StopUserCanceled && info.StopCause != CauseClearConversation &&
+		info.StopCause != CauseConversationRewind
+}
+
+// Enrollment belongs to the original parent, including an archived predecessor.
+// The bridge resolves and checks the current instance main before delivery.
+func childWakeParentMatches(parent, child *Info) bool {
+	return parent != nil && parent.InstanceID != "" &&
+		parent.WorkspaceID == child.WorkspaceID && parent.ProfileID == child.ProfileID
 }
 
 func (m *Manager) automaticChildBadge(ctx context.Context, info *Info) (Badge, error) {
@@ -210,12 +220,12 @@ func (m *Manager) suppressConversationStopWake(ctx context.Context, id string, c
 }
 
 func (m *Manager) prepareCreatorWake(
-	ctx context.Context, info *Info, badge Badge, failedTurnID string,
+	ctx context.Context, info *Info, badge Badge, failedTurnID string, enrollment childWakeEnrollment,
 ) (SpawnWakeEvent, bool) {
 	if _, deferred := m.spawnShutdownWakeState(info, badge); deferred {
 		return SpawnWakeEvent{}, false
 	}
-	automatic, err := m.prepareAutomaticChildBadge(ctx, info, &badge)
+	automatic, err := m.prepareAutomaticChildBadge(ctx, info, &badge, enrollment.eligible)
 	if err != nil {
 		m.logger.WarnContext(ctx, "session: resolve child settle wake", "session_id", info.ID, "error", err)
 		return SpawnWakeEvent{}, false
@@ -236,7 +246,7 @@ func (m *Manager) prepareCreatorWake(
 	}
 	event.Automatic = automatic
 	if automatic {
-		if !m.prepareAutomaticWakeEvent(ctx, info, &event) {
+		if !m.prepareAutomaticWakeEvent(ctx, info, &event, enrollment.covered) {
 			return event, false
 		}
 		return event, m.reserveSpawnWakeEvent(event.WakeEventID)
@@ -257,7 +267,9 @@ func (m *Manager) prepareCreatorWake(
 
 // prepareAutomaticWakeEvent gives the wake its durable receipt. It returns false for a wake that has no
 // receipt yet or that another delivery covers.
-func (m *Manager) prepareAutomaticWakeEvent(ctx context.Context, info *Info, event *SpawnWakeEvent) bool {
+func (m *Manager) prepareAutomaticWakeEvent(
+	ctx context.Context, info *Info, event *SpawnWakeEvent, coveredWakes map[string]struct{},
+) bool {
 	var err error
 	event.WakeEventID, event.settledTurnID, err = m.automaticChildWakeID(ctx, info, event.Reason)
 	if errors.Is(err, errChildStopReceiptMissing) {
@@ -274,7 +286,7 @@ func (m *Manager) prepareAutomaticWakeEvent(ctx context.Context, info *Info, eve
 	if event.Reason == SpawnWakeReasonFailed && event.settledTurnID != "" {
 		m.reportFailedTurn(ctx, info, event, event.settledTurnID)
 	}
-	covered, err := m.automaticChildWakeCovered(ctx, info.Lineage.ParentSessionID, info, *event)
+	covered, err := m.automaticChildWakeCovered(ctx, info.Lineage.ParentSessionID, info, *event, coveredWakes)
 	if err != nil {
 		m.logSpawnWakeSuppressed(ctx, info.Lineage.ParentSessionID, *event, "delivery_failed", err)
 		return false
@@ -285,7 +297,12 @@ func (m *Manager) prepareAutomaticWakeEvent(ctx context.Context, info *Info, eve
 	return !covered
 }
 
-func (m *Manager) prepareAutomaticChildBadge(ctx context.Context, info *Info, badge *Badge) (bool, error) {
+func (m *Manager) prepareAutomaticChildBadge(
+	ctx context.Context,
+	info *Info,
+	badge *Badge,
+	enrolled bool,
+) (bool, error) {
 	switch *badge {
 	case BadgeDone, BadgeIdle, BadgeStopped, BadgeFailed:
 	default:
@@ -294,12 +311,14 @@ func (m *Manager) prepareAutomaticChildBadge(ctx context.Context, info *Info, ba
 	if provenanceWakeCandidate(info) {
 		m.childWakePending.Store(info.ID, struct{}{})
 	}
-	automatic, err := m.automaticChildWake(ctx, info)
-	if err != nil || !automatic {
-		if err == nil {
-			m.childWakePending.Delete(info.ID)
+	if !enrolled {
+		automatic, err := m.automaticChildWake(ctx, info)
+		if err != nil || !automatic {
+			if err == nil {
+				m.childWakePending.Delete(info.ID)
+			}
+			return false, err
 		}
-		return false, err
 	}
 	m.mu.RLock()
 	_, finalizing := m.finalizing[info.ID]
@@ -308,6 +327,7 @@ func (m *Manager) prepareAutomaticChildBadge(ctx context.Context, info *Info, ba
 		*badge = BadgeUnknown
 		return true, nil
 	}
+	var err error
 	*badge, err = m.automaticChildBadge(ctx, info)
 	if err == nil && *badge == BadgeUnknown {
 		m.childWakePending.Delete(info.ID)
@@ -316,9 +336,14 @@ func (m *Manager) prepareAutomaticChildBadge(ctx context.Context, info *Info, ba
 }
 
 func (m *Manager) automaticChildWakeCovered(
-	ctx context.Context, creatorID string, info *Info, event SpawnWakeEvent,
+	ctx context.Context, creatorID string, info *Info, event SpawnWakeEvent, coveredWakes map[string]struct{},
 ) (bool, error) {
 	id := event.WakeEventID + ":covered"
+	if _, covered := coveredWakes[id]; covered {
+		return true, nil
+	}
+	// A live monitor can record coverage after the recovery batch reads the parent.
+
 	rows, err := m.Events(ctx, creatorID, store.EventQuery{ID: id, Limit: 1})
 	if err != nil || len(rows) > 0 {
 		return len(rows) > 0, err
@@ -346,7 +371,7 @@ func (m *Manager) validateAutomaticChildWake(
 	creatorID string,
 	meta *acp.PromptSyntheticMeta,
 ) error {
-	info, err := m.Status(ctx, meta.ChildSessionID)
+	info, err := m.StoredStatus(ctx, meta.ChildSessionID)
 	if errors.Is(err, ErrSessionNotFound) {
 		return fmt.Errorf("%w: child no longer exists", errSpawnWakeStale)
 	}
@@ -384,11 +409,11 @@ func (m *Manager) validateChildWakeCreator(ctx context.Context, parentID, creato
 	if parentID == creatorID {
 		return nil
 	}
-	parent, err := m.Status(ctx, parentID)
+	parent, err := m.StoredStatus(ctx, parentID)
 	if err != nil {
 		return fmt.Errorf("%w: %w", errSpawnWakeLookup, err)
 	}
-	creator, err := m.Status(ctx, creatorID)
+	creator, err := m.StoredStatus(ctx, creatorID)
 	if err != nil {
 		return fmt.Errorf("%w: %w", errSpawnWakeLookup, err)
 	}
@@ -397,61 +422,4 @@ func (m *Manager) validateChildWakeCreator(ctx context.Context, parentID, creato
 		return fmt.Errorf("%w: creator is outside the owning instance", errSpawnWakeStale)
 	}
 	return nil
-}
-
-func (m *Manager) retryChildSettleWakes(ctx context.Context) {
-	m.childWakePending.Range(func(key, _ any) bool {
-		id, ok := key.(string)
-		if !ok {
-			return true
-		}
-		info, err := m.Status(ctx, id)
-		if errors.Is(err, ErrSessionNotFound) {
-			m.childWakePending.Delete(id)
-		} else if err == nil {
-			m.retryChildSettleWake(ctx, info)
-		}
-		return ctx.Err() == nil
-	})
-}
-
-func (m *Manager) retryChildSettleWake(ctx context.Context, info *Info) {
-	m.retryChildSettleWakeForTurn(ctx, info, "")
-}
-
-func (m *Manager) retryChildSettleWakeForTurn(ctx context.Context, info *Info, completedTurnID string) {
-	if provenanceWakeCandidate(info) {
-		m.childWakePending.Store(info.ID, struct{}{})
-	}
-	eligible, err := m.automaticChildWake(ctx, info)
-	if err != nil {
-		m.logger.WarnContext(ctx, "session: resolve pending child wake", "session_id", info.ID, "error", err)
-		return
-	}
-	if !eligible {
-		m.childWakePending.Delete(info.ID)
-		return
-	}
-	m.dispatchSpawnWakeForTurn(ctx, info, BadgeForInfo(info), completedTurnID)
-}
-
-func (m *Manager) recoverChildSettleWakes(ctx context.Context, infos []*Info) {
-	mains := make(map[string]bool)
-	for _, info := range infos {
-		if info.InstanceID != "" {
-			mains[info.ID] = true
-		}
-	}
-	for _, info := range infos {
-		if !provenanceWakeCandidate(info) || !mains[info.Lineage.ParentSessionID] {
-			continue
-		}
-		eligible, err := m.automaticChildWake(ctx, info)
-		if err != nil {
-			m.childWakePending.Store(info.ID, struct{}{})
-			m.logger.WarnContext(ctx, "session: recover child wake", "session_id", info.ID, "error", err)
-		} else if eligible {
-			m.childWakePending.Store(info.ID, struct{}{})
-		}
-	}
 }

@@ -177,6 +177,12 @@ func (m *Manager) dispatchSpawnWakeForTurn(ctx context.Context, info *Info, badg
 // that produced a done or failed edge, so a reply watch on that exact turn can carry the
 // result instead of a duplicate wake.
 func (m *Manager) dispatchSettledTurnWake(ctx context.Context, info *Info, badge Badge, turn settledTurn) {
+	m.dispatchChildWake(ctx, info, badge, turn, childWakeEnrollment{})
+}
+
+func (m *Manager) dispatchChildWake(
+	ctx context.Context, info *Info, badge Badge, turn settledTurn, enrollment childWakeEnrollment,
+) {
 	if m == nil || info == nil || m.spawnWakeNotifier == nil {
 		return
 	}
@@ -197,7 +203,7 @@ func (m *Manager) dispatchSettledTurnWake(ctx context.Context, info *Info, badge
 	if m.creatorWakeDisabled(ctx, creatorSessionID, info, badge) {
 		return
 	}
-	event, ready := m.prepareCreatorWake(ctx, info, badge, failedTurnID)
+	event, ready := m.prepareCreatorWake(ctx, info, badge, failedTurnID, enrollment)
 	if !ready {
 		return
 	}

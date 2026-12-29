@@ -63,16 +63,18 @@ func (p *MCPProvider) SecretRevision() [sha256.Size]byte {
 		// Reads discover upstream tools themselves, so a catalog can still be unknown here.
 		return redact.SecretFingerprint()
 	}
+	started := redact.SecretFingerprint()
 	changed := false
 	p.discovered.entries.Range(func(_, value any) bool {
 		snapshot, ok := value.(*mcpDiscoverySnapshot)
 		changed = !ok || snapshot.changedBySecrets()
 		return !changed
 	})
-	if !changed {
+	current := redact.SecretFingerprint()
+	if !changed && current == started {
 		return [sha256.Size]byte{}
 	}
-	return redact.SecretFingerprint()
+	return current
 }
 
 // projectionSecretRevision extends previous with the secrets that can change a cached projection.

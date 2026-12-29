@@ -754,6 +754,157 @@ func TestManagerDispatchSpawnWake(t *testing.T) {
 	}
 }
 
+// Parent enrollment recovery reads the original parent once per batch and keeps failed work pending.
+func TestChildSettleRecoveryParentReads(t *testing.T) {
+	t.Parallel()
+	t.Run("Should inspect one parent for 801 children and retry an unreadable enrollment", func(t *testing.T) {
+		t.Parallel()
+		h, parent, notifier := newAlwaysOnWakeHarness(t)
+		child := createAlwaysOnWakeChild(t, h, parent.ID)
+		notifier.err = ErrSpawnWakeRetryable
+		stream, err := h.manager.Prompt(t.Context(), child.ID, "complete the assignment")
+		if err != nil {
+			t.Fatal(err)
+		}
+		collectEvents(t, stream)
+		notifier.mu.Lock()
+		notifier.err = nil
+		notifier.mu.Unlock()
+		_, initialWakes := notifier.calls()
+		before := len(initialWakes)
+		if before != 1 {
+			t.Fatalf("initial wake attempts = %d, want one refused attempt", before)
+		}
+		infos, err := h.manager.ListAll(t.Context())
+		if err != nil {
+			t.Fatal(err)
+		}
+		for i := range 800 {
+			historical := child.Info()
+			historical.ID = fmt.Sprintf("sess-unenrolled-%d", i)
+			infos = append(infos, historical)
+		}
+
+		original := parent.recorderHandle()
+		recorder := &childWakeRecoveryRecorder{
+			EventRecorder: original, idempotentSessionEventAppender: original.(idempotentSessionEventAppender),
+		}
+		parent.setRecorder(recorder)
+		defer parent.setRecorder(original)
+		catalog := h.manager.sessionCatalog
+		status := &childWakeRecoveryCatalog{SessionCatalog: catalog, parentID: parent.ID}
+		h.manager.sessionCatalog = status
+		defer func() { h.manager.sessionCatalog = catalog }()
+		var authorityReads atomic.Int64
+		h.manager.SetMCPAuthorityResolver(
+			lineageAuthorityFunc(func(context.Context, string) (store.SessionPermissionPolicy, error) {
+				authorityReads.Add(1)
+				return store.SessionPermissionPolicy{}, nil
+			}),
+		)
+		defer h.manager.SetMCPAuthorityResolver(nil)
+		var logs bytes.Buffer
+		logger := h.manager.logger
+		h.manager.logger = slog.New(slog.NewTextHandler(&logs, nil))
+		defer func() { h.manager.logger = logger }()
+
+		recorder.unavailable.Store(true)
+		h.manager.recoverAndRetryChildSettleWakes(t.Context(), infos)
+		if recorder.reads.Load() != 1 || status.reads.Load() != 1 {
+			t.Fatalf(
+				"parent reads with an error = %d event, %d status, want one each",
+				recorder.reads.Load(),
+				status.reads.Load(),
+			)
+		}
+		if _, wakes := notifier.calls(); len(wakes) != before ||
+			strings.Count(logs.String(), "enrollment unavailable") != 1 {
+			t.Fatal("failed enrollment was delivered or did not log its cause once")
+		}
+		// Only the real child's pending wake remains. A periodic retry must query its exact enrollment.
+		h.manager.retryChildSettleWakes(t.Context())
+		if recorder.reads.Load() != 2 || recorder.historyReads.Load() != 1 || status.reads.Load() != 2 {
+			t.Fatalf("periodic retry read %d total, %d history, and %d status records, want 2, 1, 2",
+				recorder.reads.Load(), recorder.historyReads.Load(), status.reads.Load())
+		}
+		recorder.unavailable.Store(false)
+		for range 2 {
+			h.manager.recoverAndRetryChildSettleWakes(t.Context(), infos)
+		}
+		if recorder.reads.Load() != 5 || status.reads.Load() != 4 || authorityReads.Load() != 0 {
+			t.Fatalf("parent reads = %d event, %d status, %d authority, want 5, 4, 0",
+				recorder.reads.Load(), status.reads.Load(), authorityReads.Load())
+		}
+		if _, wakes := notifier.calls(); len(wakes) != before+1 || wakes[before].WakeEventID != wakes[0].WakeEventID {
+			t.Fatalf("wakes = %+v, want one replay of the refused admission", wakes)
+		}
+	})
+
+	t.Run("Should deliver a wake from a child enrolled after the parent read", func(t *testing.T) {
+		t.Parallel()
+		ctx := t.Context()
+		h, parent, notifier := newAlwaysOnWakeHarness(t)
+		existing := createAlwaysOnWakeChild(t, h, parent.ID)
+		parents := make(childWakeRecoveryParents)
+		enrollment, err := h.manager.recoveryChildWake(ctx, existing.Info(), parents, true)
+		if err != nil || !enrollment.eligible {
+			t.Fatalf("read existing enrollment = %t, %v", enrollment.eligible, err)
+		}
+		child := createAlwaysOnWakeChild(t, h, parent.ID)
+		notifier.err = ErrSpawnWakeRetryable
+		stream, err := h.manager.Prompt(ctx, child.ID, "complete the new assignment")
+		if err != nil {
+			t.Fatal(err)
+		}
+		collectEvents(t, stream)
+		notifier.mu.Lock()
+		notifier.err = nil
+		notifier.mu.Unlock()
+		h.manager.retryChildSettleWakeBatch(ctx, parents)
+		h.manager.retryChildSettleWakes(ctx)
+		if _, wakes := notifier.calls(); len(wakes) != 2 || wakes[1].ChildSessionID != child.ID ||
+			wakes[1].WakeEventID != wakes[0].WakeEventID {
+			t.Fatalf("wakes = %+v, want one retry of the new child's wake", wakes)
+		}
+	})
+}
+
+type childWakeRecoveryRecorder struct {
+	EventRecorder
+	idempotentSessionEventAppender
+	reads        atomic.Int64
+	historyReads atomic.Int64
+	unavailable  atomic.Bool
+}
+
+func (r *childWakeRecoveryRecorder) Query(ctx context.Context, query store.EventQuery) ([]store.SessionEvent, error) {
+	loadHistory := slices.Contains(query.Types, childWakeRegisteredEvent)
+	if loadHistory {
+		r.historyReads.Add(1)
+	}
+	if loadHistory || strings.HasPrefix(query.ID, "child-watch:") ||
+		strings.HasSuffix(query.ID, ":covered") {
+		r.reads.Add(1)
+		if r.unavailable.Load() {
+			return nil, errors.New("enrollment unavailable")
+		}
+	}
+	return r.EventRecorder.Query(ctx, query)
+}
+
+type childWakeRecoveryCatalog struct {
+	store.SessionCatalog
+	parentID string
+	reads    atomic.Int64
+}
+
+func (c *childWakeRecoveryCatalog) SessionInstanceID(ctx context.Context, id string) (string, error) {
+	if id == c.parentID {
+		c.reads.Add(1)
+	}
+	return c.SessionCatalog.SessionInstanceID(ctx, id)
+}
+
 // Invariant: each settled provenance revision wakes its instance main once, survives
 // restart, respects explicit stops and monitor coverage, and excludes ordinary creators.
 // Owner: session lifecycle; canonical suite: spawn_wake_test.go.

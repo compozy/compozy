@@ -92,12 +92,37 @@ func (s *mcpDiscoverySnapshot) currentDescriptors() []Descriptor {
 	return s.descriptorsAt(redact.RegisteredSecretSnapshot())
 }
 
+type mcpDescriptorView struct {
+	material    [sha256.Size]byte
+	descriptors []Descriptor
+}
+
 func (s *mcpDiscoverySnapshot) descriptorsAt(snapshot *redact.SecretSnapshot) []Descriptor {
-	shared := s.catalog.SafeTools(snapshot)
+	material := snapshot.MaterialFingerprint()
+	s.viewMu.Lock()
+	view := s.secretView
+	if view == nil || view.material != material {
+		shared, exact := s.catalog.CheckedTools(snapshot)
+		view = &mcpDescriptorView{material: material, descriptors: s.buildDescriptorView(snapshot, shared)}
+		// A view filtered against two registrations cannot be reused for either registration.
+		if exact && material == redact.RegisteredSecretSnapshot().MaterialFingerprint() {
+			s.secretView = view
+		}
+	}
+	s.viewMu.Unlock()
+	if material != redact.RegisteredSecretSnapshot().MaterialFingerprint() {
+		return filterDescriptorsAgainstCurrentSecrets(slices.Clone(view.descriptors))
+	}
+	return view.descriptors
+}
+
+func (s *mcpDiscoverySnapshot) buildDescriptorView(
+	snapshot *redact.SecretSnapshot,
+	shared []toolcatalog.Tool,
+) []Descriptor {
 	raw := s.catalog.Tools()
 	same := len(shared) == len(raw) && (len(raw) == 0 || &shared[0] == &raw[0])
-	if same && !snapshot.MayAffectCorpus(s.identityCorpus) &&
-		snapshot.MaterialFingerprint() == redact.RegisteredSecretSnapshot().MaterialFingerprint() {
+	if same && !snapshot.MayAffectCorpus(s.identityCorpus) {
 		return s.descriptors
 	}
 	safe := make([]Descriptor, 0, len(shared))
@@ -124,9 +149,6 @@ func (s *mcpDiscoverySnapshot) descriptorsAt(snapshot *redact.SecretSnapshot) []
 		if safeMCPDescriptor(snapshot, d) {
 			safe = append(safe, d)
 		}
-	}
-	if snapshot.MaterialFingerprint() != redact.RegisteredSecretSnapshot().MaterialFingerprint() {
-		return filterDescriptorsAgainstCurrentSecrets(safe)
 	}
 	return safe
 }
