@@ -245,7 +245,13 @@ func (c *checkout) discover(ctx context.Context, top string) error {
 
 func (c checkout) initialize(ctx context.Context) error {
 	if _, err := os.Stat(filepath.Join(c.shadow.dir, "HEAD")); err == nil {
-		return nil
+		objects, err := os.Stat(filepath.Join(c.shadow.dir, "objects"))
+		if err == nil && objects.IsDir() {
+			return nil
+		}
+		if err != nil && !errors.Is(err, os.ErrNotExist) {
+			return fmt.Errorf("inspect checkpoint shadow objects: %w", err)
+		}
 	} else if !errors.Is(err, os.ErrNotExist) {
 		return err
 	}
