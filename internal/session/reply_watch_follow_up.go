@@ -66,7 +66,7 @@ func (s *replyWatchService) reconcileStoppedFollowUp(
 ) error {
 	if target.StopReason == store.StopShutdown {
 		s.lifecycleMu.Lock()
-		closed := s.closed
+		closed := s.closeDone != nil
 		s.lifecycleMu.Unlock()
 		if closed {
 			return nil
