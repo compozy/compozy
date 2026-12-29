@@ -4469,7 +4469,8 @@ func TestRepeatedProviderCall(t *testing.T) {
 			return true
 		}
 		request := acpsdk.RequestPermissionRequest{
-			SessionId: "sess-direct", ToolCall: acpsdk.ToolCallUpdate{ToolCallId: "read", Kind: acpsdk.PatchSet(acpsdk.ToolKindRead)},
+			SessionId: "sess-direct",
+			ToolCall:  acpsdk.ToolCallUpdate{ToolCallId: "read", Kind: acpsdk.PatchSet(acpsdk.ToolKindRead)},
 			Options: []acpsdk.PermissionOption{
 				{OptionId: "allow", Kind: acpsdk.PermissionOptionKindAllowOnce},
 				{OptionId: "never", Kind: acpsdk.PermissionOptionKindRejectAlways},
@@ -4503,7 +4504,9 @@ func TestRepeatedProviderCall(t *testing.T) {
 			if err := json.Unmarshal([]byte(raw), &payload); err != nil {
 				t.Fatal(err)
 			}
-			proc.observeRepeatedCall(AgentEvent{Type: EventTypeToolResult, TurnID: "turn", ToolCallID: payload.ToolCallID, Raw: []byte(raw)})
+			proc.observeRepeatedCall(
+				AgentEvent{Type: EventTypeToolResult, TurnID: "turn", ToolCallID: payload.ToolCallID, Raw: []byte(raw)},
+			)
 		}
 		if !slices.Equal(results, []string{`"same"`, `"same"`, `"changed"`}) {
 			t.Fatalf("results %q", results)

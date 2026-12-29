@@ -7,6 +7,57 @@ import (
 	"time"
 )
 
+// CaseArtifact is a daemon API value.
+type CaseArtifact struct {
+	Ref   string `json:"ref"`
+	State string `json:"state"`
+}
+
+// CaseAttempt is a daemon API value.
+type CaseAttempt struct {
+	Truncated         bool              `json:"truncated,omitempty"`
+	ID                string            `json:"id"`
+	StepID            string            `json:"step_id"`
+	Session           *CaseSessionRef   `json:"session"`
+	TurnID            string            `json:"turn_id,omitempty"`
+	IdempotencyKey    string            `json:"idempotency_key,omitempty"`
+	Title             string            `json:"title"`
+	Status            string            `json:"status"`
+	WaitingOn         string            `json:"waiting_on,omitempty"`
+	WaitingFor        *CaseWaitingFor   `json:"waiting_for,omitempty"`
+	Waits             []CaseWait        `json:"waits,omitempty"`
+	StartedAt         string            `json:"started_at,omitempty"`
+	EndedAt           string            `json:"ended_at,omitempty"`
+	Asked             string            `json:"asked,omitempty"`
+	Returned          string            `json:"returned,omitempty"`
+	Error             *CaseAttemptError `json:"error,omitempty"`
+	SignalKeys        []string          `json:"signal_keys,omitempty"`
+	SignalEvidence    string            `json:"signal_evidence,omitempty"`
+	SharedWithCaseIDs []string          `json:"shared_with_case_ids,omitempty"`
+	NativeSubagents   int               `json:"native_subagents,omitempty"`
+	Relation          *CaseRelation     `json:"relation,omitempty"`
+	Stated            *CaseStated       `json:"stated,omitempty"`
+}
+
+// CaseAttemptError is a daemon API value.
+type CaseAttemptError struct {
+	Code   string `json:"code,omitempty"`
+	Detail string `json:"detail"`
+}
+
+// CaseAttemptsPage is a daemon API value.
+type CaseAttemptsPage struct {
+	Attempts   []CaseAttempt `json:"attempts"`
+	Total      int           `json:"total"`
+	NextCursor string        `json:"next_cursor"`
+}
+
+// CaseBatch is a daemon API value.
+type CaseBatch struct {
+	SignalCount int             `json:"signal_count"`
+	Cases       []CaseBatchCase `json:"cases"`
+}
+
 // CaseBatchCase is a daemon API value.
 type CaseBatchCase struct {
 	CaseID string `json:"case_id"`
@@ -388,59 +439,4 @@ type ChangeBaseRefPayload struct {
 type ChangeHeadPayload struct {
 	Branch string `json:"branch"`
 	SHA    string `json:"sha"`
-}
-
-// ChangePatchPayload is a daemon API value.
-type ChangePatchPayload struct {
-	Path        string `json:"path"`
-	Patch       string `json:"patch,omitempty"`
-	TooLarge    bool   `json:"too_large,omitzero"`
-	Sensitive   bool   `json:"sensitive,omitzero"`
-	Fingerprint string `json:"fingerprint"`
-}
-
-// ChangeSet is a daemon API value.
-type ChangeSet struct {
-	TabIDs     []TabID                 `json:"tab_ids,omitempty"`
-	TabSplit   []TabID                 `json:"tab_split,omitempty"`
-	TabUnsplit []TabID                 `json:"tab_unsplit,omitempty"`
-	DesktopIDs []DesktopID             `json:"desktop_ids,omitempty"`
-	WindowIDs  []WindowID              `json:"window_ids,omitempty"`
-	NodeIDs    []WindowmanagerNodeID   `json:"node_ids,omitempty"`
-	ClientIDs  []WindowmanagerClientID `json:"client_ids,omitempty"`
-}
-
-// ChangeSidePayload is a daemon API value.
-type ChangeSidePayload struct {
-	Text      *string `json:"text,omitempty"`
-	Sensitive bool    `json:"sensitive,omitzero"`
-}
-
-// ChangeTotalsPayload is a daemon API value.
-type ChangeTotalsPayload struct {
-	Files     int  `json:"files"`
-	Additions int  `json:"additions"`
-	Deletions int  `json:"deletions"`
-	Partial   bool `json:"partial,omitzero"`
-}
-
-// CheckCredentialSourceResponse is a daemon API value.
-type CheckCredentialSourceResponse struct {
-	Source CredentialSource `json:"source"`
-}
-
-// CheckInCase is a daemon API value.
-type CheckInCase struct {
-	ID            string `json:"id"`
-	AttemptID     string `json:"attempt_id"`
-	ProposalIndex int    `json:"proposal_index"`
-	ProposalTitle string `json:"proposal_title"`
-}
-
-// CheckInProposalSummary is a daemon API value.
-type CheckInProposalSummary struct {
-	Cases        []CheckInCase         `json:"cases,omitempty"`
-	Dispositions []ProposalDisposition `json:"dispositions,omitempty"`
-	AutoAccepted int64                 `json:"auto_accepted"`
-	Waiting      int64                 `json:"waiting"`
 }

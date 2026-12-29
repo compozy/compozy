@@ -189,7 +189,10 @@ func (s *Session) settlePendingTurnHopResetLocked(
 	}
 	switch delivery {
 	case store.SteerDeliveryInjected:
-		if slices.ContainsFunc(s.currentTurnHop.pendingResets, func(reset pendingTurnHopReset) bool { return reset.eventID == eventID }) {
+		if slices.ContainsFunc(
+			s.currentTurnHop.pendingResets,
+			func(reset pendingTurnHopReset) bool { return reset.eventID == eventID },
+		) {
 			s.repeat.reset(turnID)
 		}
 		s.currentTurnHop.confirmPendingReset(eventID)

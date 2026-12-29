@@ -35,10 +35,20 @@ import (
 func TestAgentInstanceReports(t *testing.T) {
 	t.Run("Should refuse agent changes to always-ask rules before target lookup", func(t *testing.T) {
 		t.Parallel()
-		fixture := newHandlerFixture(t, &testutil.StubSessionManager{}, testutil.StubObserver{}, testutil.StubWorkspaceService{})
+		fixture := newHandlerFixture(
+			t,
+			&testutil.StubSessionManager{},
+			testutil.StubObserver{},
+			testutil.StubWorkspaceService{},
+		)
 		for _, method := range []string{http.MethodPut, http.MethodDelete} {
 			fixture.Engine.Handle(method, "/instances/:id/always-ask", fixture.Handlers.AgentInstanceAlwaysAsk)
-			req := httptest.NewRequestWithContext(t.Context(), method, "/instances/missing/always-ask", strings.NewReader(`{"subject":"command:git push"}`))
+			req := httptest.NewRequestWithContext(
+				t.Context(),
+				method,
+				"/instances/missing/always-ask",
+				strings.NewReader(`{"subject":"command:git push"}`),
+			)
 			req.Header.Set(agentidentity.HeaderSessionID, "sess-agent")
 			resp := httptest.NewRecorder()
 			fixture.Engine.ServeHTTP(resp, req)

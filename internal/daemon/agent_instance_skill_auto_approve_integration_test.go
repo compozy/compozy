@@ -133,25 +133,59 @@ func TestInstanceSkillAutoApproveIntegration(t *testing.T) {
 
 		t.Run("Should manage one follow-up across HTTP, UDS and native tools", func(t *testing.T) {
 			followPath := instancePath + "/follow-ups"
-			status, raw := call(http.DefaultClient, httpBase, http.MethodPost, followPath, `{"title":"Call the bank","kind":"commitment","owner":"person"}`)
+			status, raw := call(
+				http.DefaultClient,
+				httpBase,
+				http.MethodPost,
+				followPath,
+				`{"title":"Call the bank","kind":"commitment","owner":"person"}`,
+			)
 			var created contract.FollowUpResponse
-			if status != http.StatusCreated || json.Unmarshal(raw, &created) != nil || created.FollowUp.InstanceID != instance.ID || created.FollowUp.ID == "" {
+			if status != http.StatusCreated || json.Unmarshal(raw, &created) != nil ||
+				created.FollowUp.InstanceID != instance.ID ||
+				created.FollowUp.ID == "" {
 				t.Fatalf("add follow-up = %d %s", status, raw)
 			}
 			status, raw = call(uds, "http://unix", http.MethodGet, followPath, "")
 			var listed contract.FollowUpsResponse
-			if status != http.StatusOK || json.Unmarshal(raw, &listed) != nil || len(listed.FollowUps) != 1 || listed.FollowUps[0].ID != created.FollowUp.ID {
+			if status != http.StatusOK || json.Unmarshal(raw, &listed) != nil || len(listed.FollowUps) != 1 ||
+				listed.FollowUps[0].ID != created.FollowUp.ID {
 				t.Fatalf("list follow-ups = %d %s", status, raw)
 			}
-			read, readErr := d.toolRegistry.Call(t.Context(), scope, toolspkg.CallRequest{ToolID: toolspkg.ToolIDFollowUpList, Input: []byte(`{"instance_id":"` + instance.ID + `"}`), ToolCallID: "list-follow-ups"})
+			read, readErr := d.toolRegistry.Call(
+				t.Context(),
+				scope,
+				toolspkg.CallRequest{
+					ToolID:     toolspkg.ToolIDFollowUpList,
+					Input:      []byte(`{"instance_id":"` + instance.ID + `"}`),
+					ToolCallID: "list-follow-ups",
+				},
+			)
 			if readErr != nil || !bytes.Contains(read.Structured, []byte(created.FollowUp.ID)) {
 				t.Fatalf("native list %s %v", read.Structured, readErr)
 			}
-			_, denied := d.toolRegistry.Call(t.Context(), scope, toolspkg.CallRequest{ToolID: toolspkg.ToolIDFollowUpUpdate, ApprovalGranted: true, Input: []byte(`{"instance_id":"` + instance.ID + `","follow_up_id":"` + created.FollowUp.ID + `","state":"dismissed"}`), ToolCallID: "dismiss-follow-up"})
+			_, denied := d.toolRegistry.Call(
+				t.Context(),
+				scope,
+				toolspkg.CallRequest{
+					ToolID:          toolspkg.ToolIDFollowUpUpdate,
+					ApprovalGranted: true,
+					Input: []byte(
+						`{"instance_id":"` + instance.ID + `","follow_up_id":"` + created.FollowUp.ID + `","state":"dismissed"}`,
+					),
+					ToolCallID: "dismiss-follow-up",
+				},
+			)
 			if toolErr, ok := errors.AsType[*toolspkg.ToolError](denied); !ok || toolErr.Code != "person_only" {
 				t.Fatalf("agent dismissal error = %v, want person_only", denied)
 			}
-			status, raw = call(uds, "http://unix", http.MethodPatch, "/api/agent-instances/@owner/follow-ups/"+created.FollowUp.ID, `{"state":"done"}`)
+			status, raw = call(
+				uds,
+				"http://unix",
+				http.MethodPatch,
+				"/api/agent-instances/@owner/follow-ups/"+created.FollowUp.ID,
+				`{"state":"done"}`,
+			)
 			if status != http.StatusOK || !bytes.Contains(raw, []byte(`"state":"done"`)) {
 				t.Fatalf("complete follow-up = %d %s", status, raw)
 			}

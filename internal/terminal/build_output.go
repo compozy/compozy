@@ -24,10 +24,12 @@ func GeneratedRemoval(argv []string, cwd string, roots []string, owned bool) boo
 		return false
 	}
 	for _, arg := range argv[1:] {
-		if strings.TrimSpace(arg) != arg || strings.ContainsAny(arg, "*?[]{}$\\") || slices.Contains(strings.Split(filepath.ToSlash(arg), "/"), "..") {
+		if strings.TrimSpace(arg) != arg || strings.ContainsAny(arg, "*?[]{}$\\") ||
+			slices.Contains(strings.Split(filepath.ToSlash(arg), "/"), "..") {
 			return false
 		}
-		if strings.HasPrefix(arg, "-") && arg != "--" && arg != "--recursive" && arg != "--force" && strings.Trim(arg[1:], "rRf") != "" {
+		if strings.HasPrefix(arg, "-") && arg != "--" && arg != "--recursive" && arg != "--force" &&
+			strings.Trim(arg[1:], "rRf") != "" {
 			return false
 		}
 	}
@@ -42,7 +44,11 @@ func GeneratedRemoval(argv []string, cwd string, roots []string, owned bool) boo
 	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 	defer cancel()
 	for _, target := range targets {
-		if !owned && !slices.Contains([]string{"dist", "build", "target", "node_modules", "coverage", ".next"}, filepath.Base(target)) {
+		if !owned &&
+			!slices.Contains(
+				[]string{"dist", "build", "target", "node_modules", "coverage", ".next"},
+				filepath.Base(target),
+			) {
 			return false
 		}
 		if !inspectionPath(target, cwd, roots) {
@@ -84,14 +90,23 @@ func generatedDirectory(ctx context.Context, path string, roots []string) bool {
 func ignoredAndUntracked(ctx context.Context, git, cwd, target string) bool {
 	check := func(args ...string) bool {
 		// #nosec G204 -- The caller validates Git and supplies a literal path after the option terminator.
-		cmd := execabs.CommandContext(ctx, git, append([]string{"--no-pager", "-c", "core.fsmonitor=false"}, args...)...)
+		cmd := execabs.CommandContext(
+			ctx,
+			git,
+			append([]string{"--no-pager", "-c", "core.fsmonitor=false"}, args...)...)
 		cmd.Dir = cwd
-		cmd.Env = []string{"GIT_CONFIG_NOSYSTEM=1", "GIT_CONFIG_GLOBAL=" + os.DevNull, "GIT_OPTIONAL_LOCKS=0", "GIT_NO_LAZY_FETCH=1"}
+		cmd.Env = []string{
+			"GIT_CONFIG_NOSYSTEM=1",
+			"GIT_CONFIG_GLOBAL=" + os.DevNull,
+			"GIT_OPTIONAL_LOCKS=0",
+			"GIT_NO_LAZY_FETCH=1",
+		}
 		cmd.WaitDelay = time.Second
 		cmd.Stdout = noTrackedFiles{}
 		return cmd.Run() == nil
 	}
-	return check("check-ignore", "--quiet", "--", target) && check("--literal-pathspecs", "ls-files", "--cached", "--", target)
+	return check("check-ignore", "--quiet", "--", target) &&
+		check("--literal-pathspecs", "ls-files", "--cached", "--", target)
 }
 
 type noTrackedFiles struct{}

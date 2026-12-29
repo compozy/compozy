@@ -98,9 +98,24 @@ func (s *Service) Add(ctx context.Context, in CreateInput) (Item, error) {
 	if in.Owner == "" {
 		in.Owner = "person"
 	}
-	return s.insert(ctx, Item{InstanceID: in.InstanceID, Origin: "manual", Kind: in.Kind, Owner: in.Owner, Title: strings.TrimSpace(in.Title),
-		DueAt: in.DueAt, DueDateOnly: in.DueDateOnly, Timezone: in.Timezone, Person: in.Person, Subject: in.Subject, SourceTool: in.SourceTool,
-		SourceAccount: in.SourceAccount, SourceRef: in.SourceRef})
+	return s.insert(
+		ctx,
+		Item{
+			InstanceID:    in.InstanceID,
+			Origin:        "manual",
+			Kind:          in.Kind,
+			Owner:         in.Owner,
+			Title:         strings.TrimSpace(in.Title),
+			DueAt:         in.DueAt,
+			DueDateOnly:   in.DueDateOnly,
+			Timezone:      in.Timezone,
+			Person:        in.Person,
+			Subject:       in.Subject,
+			SourceTool:    in.SourceTool,
+			SourceAccount: in.SourceAccount,
+			SourceRef:     in.SourceRef,
+		},
+	)
 }
 
 func (s *Service) insert(ctx context.Context, item Item) (Item, error) {
@@ -168,7 +183,9 @@ func change(item Item, in UpdateInput, now time.Time) (Item, error) {
 	} else {
 		switch in.State {
 		case "done", "dismissed":
-			item.State, item.ClosedAt, item.ClosedReason, item.SnoozedUntil = in.State, &now, strings.TrimSpace(in.Evidence), nil
+			item.State, item.ClosedAt, item.ClosedReason, item.SnoozedUntil = in.State, &now, strings.TrimSpace(
+				in.Evidence,
+			), nil
 		case "snoozed":
 			if in.SnoozedUntil == nil || !in.SnoozedUntil.After(now) {
 				return Item{}, ErrInvalid

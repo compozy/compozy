@@ -1590,5 +1590,15 @@
     "Start time within the last seven days. The default is one hour ago.": "Hora inicial dentro dos últimos sete dias. O padrão é uma hora atrás.",
     "Workspace ID or path": "ID ou caminho do projeto",
     "Proposal kind": "Tipo de proposta",
-    "Proposal kinds": "Tipos de proposta"
+    "Proposal kinds": "Tipos de proposta",
+    "Action decisions": "Decisões sobre ações",
+    "Current rule subjects": "Itens com regras ativas",
+    "Digest of the current or archived note": "Digest da nota atual ou arquivada",
+    "Earliest RFC3339 timestamp": "Data e hora iniciais no formato RFC3339",
+    "Filter by open, snoozed, done or dismissed": "Filtrar por estado aberto, adiado, concluído ou descartado",
+    "Follow-up ID": "ID do acompanhamento",
+    "Follow-ups": "Acompanhamentos",
+    "Instance ID or @owner to resolve the instance from the follow-up": "ID da instância ou @owner para identificar a instância pelo acompanhamento",
+    "Page size from 1 to 100": "Tamanho da página de 1 a 100",
+    "Set exactly one instance setting. An empty daily_budget object removes both caps. Only the operator can enable skill auto-approval or change follow-ups or automatic memory.": "Defina uma configuração da instância por vez. Um objeto daily_budget vazio remove os dois limites. Somente o operador pode ativar a aprovação automática de skills ou alterar os acompanhamentos ou a memória automática."
 }

@@ -18,8 +18,10 @@ func resolveInstanceID(cmd *cobra.Command, client agentInstancesClient, target, 
 			(cmd.Parent() != nil && cmd.Parent().Name() == proposalKindsCommand)
 		decision := cmd.Name() == "decisions" || cmd.Name() == "always-ask" ||
 			(cmd.Parent() != nil && cmd.Parent().Name() == "always-ask")
-		controls := cmd.Parent() != nil && (cmd.Parent().Name() == followUpsCommand || cmd.Parent().Name() == autoMemoryCommand)
-		if (restore || proposal || decision || controls) && (cmd.Flags().Changed(workspaceSkillSource) || cmd.Flags().Changed("global")) {
+		controls := cmd.Parent() != nil &&
+			(cmd.Parent().Name() == followUpsCommand || cmd.Parent().Name() == autoMemoryCommand)
+		if (restore || proposal || decision || controls) &&
+			(cmd.Flags().Changed(workspaceSkillSource) || cmd.Flags().Changed("global")) {
 			current, err := client.MutateAgentInstance(cmd.Context(), target, configShowKey)
 			if err != nil {
 				return "", err

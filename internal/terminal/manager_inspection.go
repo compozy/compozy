@@ -60,7 +60,14 @@ func (m *Service) ExecScope(ctx context.Context, request ExecRequest) (string, [
 	if m == nil || m.workspaces == nil || request.Actor.Kind != ActorKindAgent {
 		return "", nil
 	}
-	cwd, _, roots, release, err := m.resolveOpenWorkspace(ctx, request.WS, strings.TrimSpace(request.Worktree), request.Cwd, request.Actor.ProfileID, &request.Actor)
+	cwd, _, roots, release, err := m.resolveOpenWorkspace(
+		ctx,
+		request.WS,
+		strings.TrimSpace(request.Worktree),
+		request.Cwd,
+		request.Actor.ProfileID,
+		&request.Actor,
+	)
 	if err != nil {
 		return "", nil
 	}

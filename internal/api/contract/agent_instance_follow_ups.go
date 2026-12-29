@@ -44,6 +44,16 @@ type UpdateFollowUpRequest struct {
 }
 
 func (r UpdateFollowUpRequest) Input(instance, id string, agent bool) followups.UpdateInput {
-	return followups.UpdateInput{InstanceID: instance, ID: id, Agent: agent, State: r.State, DueAt: r.DueAt,
-		DueDateOnly: r.DueDateOnly, ClearDue: r.ClearDue, Timezone: r.Timezone, SnoozedUntil: r.SnoozedUntil, Evidence: r.Evidence}
+	return followups.UpdateInput{
+		InstanceID:   instance,
+		ID:           id,
+		Agent:        agent,
+		State:        r.State,
+		DueAt:        r.DueAt,
+		DueDateOnly:  r.DueDateOnly,
+		ClearDue:     r.ClearDue,
+		Timezone:     r.Timezone,
+		SnoozedUntil: r.SnoozedUntil,
+		Evidence:     r.Evidence,
+	}
 }

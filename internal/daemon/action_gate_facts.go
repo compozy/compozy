@@ -56,7 +56,8 @@ func (a *actionAuthors) forgetSide(id string) {
 
 func (a *actionAuthors) record(ctx context.Context, job automation.Job) {
 	origin := workspaceaccess.OriginFromContext(ctx)
-	if a == nil || origin.Kind != workspaceaccess.ActorAgentSession || origin.ID == "" || job.ID == "" || job.CreatedAt.IsZero() {
+	if a == nil || origin.Kind != workspaceaccess.ActorAgentSession || origin.ID == "" || job.ID == "" ||
+		job.CreatedAt.IsZero() {
 		return
 	}
 	a.mu.Lock()
@@ -102,14 +103,16 @@ func collectActionFacts(ctx context.Context, state *bootState, info *session.Inf
 			return
 		}
 		target, err := state.sessions.Status(ctx, input.SessionID)
-		c.Owned = err == nil && target != nil && target.ID == input.SessionID && state.actionAuthors.ownsSession(info, target)
+		c.Owned = err == nil && target != nil && target.ID == input.SessionID &&
+			state.actionAuthors.ownsSession(info, target)
 	case c.Kind == "execute" || c.Tool == string(tools.ToolIDTerminalExec):
 		c.MergeAllowed = c.Tool == "acp__execute" && actionMergeRule(info.PermissionRules)
 		var input struct {
 			Env         map[string]string `json:"env"`
 			Credentials json.RawMessage   `json:"credentials"`
 		}
-		if len(c.Input) > 0 && (json.Unmarshal(c.Input, &input) != nil || len(input.Env) != 0 || len(input.Credentials) > 0) {
+		if len(c.Input) > 0 &&
+			(json.Unmarshal(c.Input, &input) != nil || len(input.Env) != 0 || len(input.Credentials) > 0) {
 			c.Cwd = ""
 			return
 		}
@@ -133,12 +136,15 @@ func collectActionFacts(ctx context.Context, state *bootState, info *session.Inf
 }
 
 func (a *actionAuthors) ownsSession(info, target *session.Info) bool {
-	if info.ID == "" || info.ID == target.ID || target.ProfileID != info.ProfileID || target.WorkspaceID != info.WorkspaceID {
+	if info.ID == "" || info.ID == target.ID || target.ProfileID != info.ProfileID ||
+		target.WorkspaceID != info.WorkspaceID {
 		return false
 	}
 	by := target.StartedBy
 	if by.SessionID != "" {
-		return by.SessionID == info.ID && by.ComputerID == "" && (by.ProfileID == "" || by.ProfileID == info.ProfileID) && (by.WorkspaceID == "" || by.WorkspaceID == info.WorkspaceID)
+		return by.SessionID == info.ID && by.ComputerID == "" &&
+			(by.ProfileID == "" || by.ProfileID == info.ProfileID) &&
+			(by.WorkspaceID == "" || by.WorkspaceID == info.WorkspaceID)
 	}
 	a.mu.RLock()
 	defer a.mu.RUnlock()
@@ -147,7 +153,11 @@ func (a *actionAuthors) ownsSession(info, target *session.Info) bool {
 
 func actionTemporaryPath(sessionsDir, id string) func(string) bool {
 	return func(path string) bool {
-		if !filepath.IsAbs(sessionsDir) || !filepath.IsAbs(path) || path != filepath.Clean(path) || path != strings.TrimSpace(path) || !filepath.IsLocal(id) || id == "." || filepath.Base(id) != id {
+		if !filepath.IsAbs(sessionsDir) || !filepath.IsAbs(path) || path != filepath.Clean(path) ||
+			path != strings.TrimSpace(path) ||
+			!filepath.IsLocal(id) ||
+			id == "." ||
+			filepath.Base(id) != id {
 			return false
 		}
 		base, err := fileutil.CanonicalExistingDirectoryExact(sessionsDir)
@@ -192,28 +202,38 @@ func collectJobFacts(ctx context.Context, state *bootState, info *session.Info, 
 	if input.Workspace != "" && input.Workspace != info.WorkspaceID && input.Workspace != info.Workspace {
 		return
 	}
-	if input.InstanceScope != "" && input.InstanceScope != info.WorkspaceID && !(input.InstanceScope == "global" && info.WorkspaceID == "") {
+	if input.InstanceScope != "" && input.InstanceScope != info.WorkspaceID &&
+		!(input.InstanceScope == "global" && info.WorkspaceID == "") {
 		return
 	}
 	if c.Tool == string(tools.ToolIDAutomationJobsCreate) {
-		c.MorePower = info.AgentName == "" || info.AgentName != input.Agent || input.Scope == automation.AutomationScopeGlobal && info.WorkspaceID != ""
+		c.MorePower = info.AgentName == "" || info.AgentName != input.Agent ||
+			input.Scope == automation.AutomationScopeGlobal && info.WorkspaceID != ""
 		return
 	}
 	if state.automation == nil || input.JobID == "" {
 		return
 	}
 	job, err := state.automation.GetJob(ctx, input.JobID)
-	if err != nil || job.ID != input.JobID || job.ProfileID != info.ProfileID || job.WorkspaceID != info.WorkspaceID || job.AgentName != info.AgentName {
+	if err != nil || job.ID != input.JobID || job.ProfileID != info.ProfileID || job.WorkspaceID != info.WorkspaceID ||
+		job.AgentName != info.AgentName {
 		return
 	}
 	c.Owned = state.actionAuthors.owns(info.ID, job)
 	level := config.PermissionMode(job.AuthorLevel)
-	c.MorePower = job.AuthorLevel != "" && (level.Rank() < 0 || level.Rank() > config.PermissionMode(info.EffectivePermissions).Rank()) ||
+	c.MorePower = job.AuthorLevel != "" &&
+		(level.Rank() < 0 || level.Rank() > config.PermissionMode(info.EffectivePermissions).Rank()) ||
 		workspaceaccess.NarrowGrant(job.GrantCeiling, info.EffectiveWorkspaceAccess) != job.GrantCeiling
 }
 
-func actionRepository(ctx context.Context, state *bootState, info *session.Info, cwd, remote string) (string, string, string) {
-	if !filepath.IsAbs(cwd) || remote == "" || strings.HasPrefix(remote, "-") || strings.ContainsAny(remote, "$*?[]{}\\") {
+func actionRepository(
+	ctx context.Context,
+	state *bootState,
+	info *session.Info,
+	cwd, remote string,
+) (string, string, string) {
+	if !filepath.IsAbs(cwd) || remote == "" || strings.HasPrefix(remote, "-") ||
+		strings.ContainsAny(remote, "$*?[]{}\\") {
 		return "", "", ""
 	}
 	if key, err := worktree.NormalizeRepoKey(remote); err == nil {
@@ -225,14 +245,20 @@ func actionRepository(ctx context.Context, state *bootState, info *session.Info,
 	var item *worktree.Worktree
 	if state.worktrees != nil && info.WorktreeID != "" {
 		row, err := state.worktrees.Get(ctx, info.WorkspaceID, info.WorktreeID)
-		if err == nil && row != nil && row.ID == info.WorktreeID && row.WorkspaceID == info.WorkspaceID && row.ProfileID == info.ProfileID {
+		if err == nil && row != nil && row.ID == info.WorktreeID && row.WorkspaceID == info.WorkspaceID &&
+			row.ProfileID == info.ProfileID {
 			item = row
 		}
 	}
 	return actionPushFacts(ctx, read, item, remote)
 }
 
-func actionPushFacts(ctx context.Context, read worktree.GitReadFunc, item *worktree.Worktree, remote string) (string, string, string) {
+func actionPushFacts(
+	ctx context.Context,
+	read worktree.GitReadFunc,
+	item *worktree.Worktree,
+	remote string,
+) (string, string, string) {
 	raw, err := read(ctx, "remote", "get-url", "--push", "--all", remote)
 	if err != nil || len(strings.Fields(string(raw))) != 1 {
 		return "", "", ""

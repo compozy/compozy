@@ -148,6 +148,25 @@ func (q *Queries) CountScopedReadPreviews(ctx context.Context, arg CountScopedRe
 	return items, nil
 }
 
+const countScopedRepeatStops = `-- name: CountScopedRepeatStops :one
+SELECT count(*) FROM agent_instance_reports r
+JOIN agent_instances i ON i.id=r.instance_id
+WHERE i.profile_id=?1 AND i.workspace_id=?2
+  AND r.kind='repeat_stopped'
+`
+
+type CountScopedRepeatStopsParams struct {
+	ProfileID   string `json:"profile_id"`
+	WorkspaceID string `json:"workspace_id"`
+}
+
+func (q *Queries) CountScopedRepeatStops(ctx context.Context, arg CountScopedRepeatStopsParams) (int64, error) {
+	row := q.db.QueryRowContext(ctx, countScopedRepeatStops, arg.ProfileID, arg.WorkspaceID)
+	var count int64
+	err := row.Scan(&count)
+	return count, err
+}
+
 const getCheckPreview = `-- name: GetCheckPreview :one
 SELECT occurrence_id, instance_id, triage_session_id, state, result, reason, read_status, required_reads, unsatisfied_reads, read_evidence, preview_proposals, preview_summary, created_at, expires_at FROM agent_instance_check_previews WHERE instance_id=? AND occurrence_id=?
 `

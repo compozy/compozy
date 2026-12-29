@@ -45,7 +45,10 @@ func (r *RuntimeRegistry) completeDispatch(
 			return ToolResult{}, err
 		}
 	}
-	if a := target.audit; a != nil && a.policy != nil && a.policy.ObserveRead != nil && a.decision != nil && a.decision.Allowed && AccessOf(a.descriptor) == AccessRead && !a.semanticError {
+	if a := target.audit; a != nil && a.policy != nil && a.policy.ObserveRead != nil && a.decision != nil &&
+		a.decision.Allowed &&
+		AccessOf(a.descriptor) == AccessRead &&
+		!a.semanticError {
 		a.policy.ObserveRead(a.decision.Seq, finalized)
 	}
 	return finalized, nil

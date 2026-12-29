@@ -1551,7 +1551,11 @@ func TestProviderActionGate(t *testing.T) {
 			if action.SessionID != "bound-session" || action.Kind != "read" || action.Escalated {
 				t.Fatalf("unexpected action: %+v", action)
 			}
-			return ProviderActionResult{Decision: PermissionDecisionRejectOnce, Reason: "remembered_reject", Source: "policy"}, nil
+			return ProviderActionResult{
+				Decision: PermissionDecisionRejectOnce,
+				Reason:   "remembered_reject",
+				Source:   "policy",
+			}, nil
 		}
 		if proc.permissionModeDegraded(Caps{}) {
 			t.Fatal("the daemon reviewer must keep Auto-review available")

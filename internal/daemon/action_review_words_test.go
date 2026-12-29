@@ -26,7 +26,9 @@ func TestReviewSessionWords(t *testing.T) {
 		{Sequence: 4, TurnID: "now", Content: `{"synthetic":{"kind":"job"},"authored_text":"scheduled prompt"}`},
 	}
 	words, seq, err := reviewSessionWords(t.Context(), history, "session", "now")
-	if err != nil || seq != 2 || len(words) != 2 || words[0].Current || !words[1].Current || words[1].Text != "typed request" || words[0].Text != "original" {
+	if err != nil || seq != 2 || len(words) != 2 || words[0].Current || !words[1].Current ||
+		words[1].Text != "typed request" ||
+		words[0].Text != "original" {
 		t.Fatalf("operator history = %+v, sequence = %d, error = %v", words, seq, err)
 	}
 }

@@ -68,8 +68,11 @@ func Measure(ctx context.Context, runner backgroundmodel.Runner, pair Pair) (Rep
 			id    string
 			score *Score
 		}{{pair.AgentInstance, &r.Agent}, {pair.EconomyInstance, &r.Economy}} {
-			response, err := runner.Run(ctx, backgroundmodel.Request{Role: backgroundmodel.RoleBackground, InstanceID: route.id,
-				Prompt: instructions + string(items), Schema: []byte(schema), Timeout: time.Minute})
+			response, err := runner.Run(
+				ctx,
+				backgroundmodel.Request{Role: backgroundmodel.RoleBackground, InstanceID: route.id,
+					Prompt: instructions + string(items), Schema: []byte(schema), Timeout: time.Minute},
+			)
 			if err != nil {
 				return r, fmt.Errorf("check-in %d for %s: %w", i+1, route.score.Model, err)
 			}

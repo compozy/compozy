@@ -29,7 +29,9 @@ func TestMeasure(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		runner := &timedRunner{}
 		report, err := Measure(t.Context(), runner, "test", "instance")
-		if err != nil || runner.calls != 30 || len(report.Samples) != 30 || report.P95MS != 7250 || report.Samples[0].StartupMS != 400 || report.Samples[0].Model != "economy" {
+		if err != nil || runner.calls != 30 || len(report.Samples) != 30 || report.P95MS != 7250 ||
+			report.Samples[0].StartupMS != 400 ||
+			report.Samples[0].Model != "economy" {
 			t.Fatalf("measurement = %+v, error = %v", report, err)
 		}
 	})

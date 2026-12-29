@@ -4,6 +4,57 @@ package client
 
 import "time"
 
+// AgentSkillReviewResponse is a daemon API value.
+type AgentSkillReviewResponse struct {
+	Review             AgentSkillReviewPayload `json:"review"`
+	DuplicateOfPending bool                    `json:"duplicate_of_pending,omitempty"`
+	AutoApproveSkipped string                  `json:"auto_approve_skipped,omitempty"`
+}
+
+// AgentSkillReviewsResponse is a daemon API value.
+type AgentSkillReviewsResponse struct {
+	Reviews    []AgentSkillReviewPayload `json:"reviews"`
+	NextCursor string                    `json:"next_cursor,omitempty"`
+}
+
+// AgentSoulConfigProvenancePayload is a daemon API value.
+type AgentSoulConfigProvenancePayload struct {
+	Digest                 string `json:"digest"`
+	Source                 string `json:"source,omitempty"`
+	Enabled                bool   `json:"enabled"`
+	MaxBodyBytes           int64  `json:"max_body_bytes"`
+	ContextProjectionBytes int64  `json:"context_projection_bytes"`
+}
+
+// AgentSoulDeleteByPathRequest is a daemon API value.
+type AgentSoulDeleteByPathRequest struct {
+	WorkspaceID    string `json:"workspace_id,omitempty"`
+	ExpectedDigest string `json:"expected_digest"`
+}
+
+// AgentSoulFrontmatterPayload is a daemon API value.
+type AgentSoulFrontmatterPayload struct {
+	Version       string   `json:"version,omitempty"`
+	Role          string   `json:"role,omitempty"`
+	Tone          []string `json:"tone,omitempty"`
+	Principles    []string `json:"principles,omitempty"`
+	Constraints   []string `json:"constraints,omitempty"`
+	Collaboration []string `json:"collaboration,omitempty"`
+	Tags          []string `json:"tags,omitempty"`
+}
+
+// AgentSoulHistoryResponse is a daemon API value.
+type AgentSoulHistoryResponse struct {
+	Revisions  []AgentSoulRevisionPayload `json:"revisions"`
+	NextCursor string                     `json:"next_cursor,omitempty"`
+}
+
+// AgentSoulMutationResponse is a daemon API value.
+type AgentSoulMutationResponse struct {
+	Soul     AgentSoulPayload         `json:"soul"`
+	Revision AgentSoulRevisionPayload `json:"revision"`
+}
+
 // AgentSoulPayload is a daemon API value.
 type AgentSoulPayload struct {
 	AgentName        string                             `json:"agent_name,omitempty"`
@@ -396,52 +447,3 @@ type AuthoredContextLimitsPayload struct {
 
 // AuthoredDiagnosticSeverity is a daemon API value.
 type AuthoredDiagnosticSeverity string
-
-// AuthoredValidationStatus is a daemon API value.
-type AuthoredValidationStatus string
-
-// AutoAcceptStatus is a daemon API value.
-type AutoAcceptStatus string
-
-// AutomationHealthPayload is a daemon API value.
-type AutomationHealthPayload struct {
-	Enabled          bool                              `json:"enabled"`
-	Jobs             AutomationResourceStatusPayload   `json:"jobs"`
-	Triggers         AutomationResourceStatusPayload   `json:"triggers"`
-	SchedulerRunning bool                              `json:"scheduler_running"`
-	NextFire         *time.Time                        `json:"next_fire,omitempty"`
-	ScheduledJobs    []AutomationSchedulerStatePayload `json:"scheduled_jobs,omitempty"`
-}
-
-// AutomationLastRunPayload is a daemon API value.
-type AutomationLastRunPayload struct {
-	ID            string              `json:"id"`
-	Status        RunStatus           `json:"status"`
-	StartedAt     *time.Time          `json:"started_at,omitzero"`
-	EndedAt       *time.Time          `json:"ended_at,omitzero"`
-	SkipReason    SchedulerSkipReason `json:"skip_reason,omitempty"`
-	FailureStreak int                 `json:"failure_streak,omitempty"`
-	PausedJob     bool                `json:"paused_job,omitempty"`
-}
-
-// AutomationResourceStatusPayload is a daemon API value.
-type AutomationResourceStatusPayload struct {
-	Total   int `json:"total"`
-	Enabled int `json:"enabled"`
-}
-
-// AutomationSchedulerStatePayload is a daemon API value.
-type AutomationSchedulerStatePayload struct {
-	JobID                     string                 `json:"job_id"`
-	Registered                bool                   `json:"registered"`
-	NextRunAt                 *time.Time             `json:"next_run_at,omitempty"`
-	LastRunAt                 *time.Time             `json:"last_run_at,omitempty"`
-	LastScheduledAt           *time.Time             `json:"last_scheduled_at,omitempty"`
-	LastFireID                string                 `json:"last_fire_id,omitempty"`
-	CatchUpPolicy             SchedulerCatchUpPolicy `json:"catch_up_policy,omitempty"`
-	MisfireGraceSeconds       int                    `json:"misfire_grace_seconds,omitzero"`
-	ConsecutiveResumeFailures int                    `json:"consecutive_resume_failures,omitzero"`
-	LastMisfireAt             *time.Time             `json:"last_misfire_at,omitempty"`
-	MisfireCount              int                    `json:"misfire_count,omitzero"`
-	UpdatedAt                 *time.Time             `json:"updated_at,omitempty"`
-}

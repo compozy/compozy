@@ -24,8 +24,14 @@ func (m *Manager) PublishReviewActivity(ctx context.Context, sessionID, turnID s
 	}
 	now := m.now().UTC()
 	event := m.normalizeEvent(active, turnID, acp.AgentEvent{
-		Type: acp.EventTypeRuntimeProgress, Timestamp: now,
-		Runtime: &acp.RuntimeActivity{TurnID: turnID, TurnSource: string(active.CurrentTurnSource()), LastActivityAt: &now, LastActivityKind: kind},
+		Type:      acp.EventTypeRuntimeProgress,
+		Timestamp: now,
+		Runtime: &acp.RuntimeActivity{
+			TurnID:           turnID,
+			TurnSource:       string(active.CurrentTurnSource()),
+			LastActivityAt:   &now,
+			LastActivityKind: kind,
+		},
 	})
 	if err := m.recordEvent(ctx, active, event); err != nil {
 		return err

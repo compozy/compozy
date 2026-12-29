@@ -2,10 +2,90 @@
 
 package client
 
-import (
-	"encoding/json"
-	"time"
-)
+import "time"
+
+// Server is a daemon API value.
+type Server struct {
+	Runtime           string   `json:"runtime"`
+	Name              string   `json:"name"`
+	Scope             string   `json:"scope"`
+	Transport         string   `json:"transport"`
+	Target            string   `json:"target"`
+	SourcePath        string   `json:"source_path"`
+	SourceLabel       string   `json:"source_label"`
+	EnabledInRuntime  bool     `json:"enabled_in_runtime"`
+	Approval          string   `json:"approval"`
+	Auth              string   `json:"auth"`
+	EnvKeys           []string `json:"env_keys"`
+	HeaderKeys        []string `json:"header_keys"`
+	AlsoInCompozy     bool     `json:"also_in_compozy"`
+	Copyable          bool     `json:"copyable"`
+	CopyBlockedReason string   `json:"copy_blocked_reason"`
+	DefinitionDigest  string   `json:"definition_digest"`
+}
+
+// ServerWait is a daemon API value.
+type ServerWait struct {
+	Address string    `json:"address"`
+	Since   time.Time `json:"since"`
+}
+
+// SessionActivityHealthPayload is a daemon API value.
+type SessionActivityHealthPayload struct {
+	SessionID          string     `json:"session_id"`
+	TurnID             string     `json:"turn_id,omitempty"`
+	TurnSource         string     `json:"turn_source,omitempty"`
+	TurnStartedAt      *time.Time `json:"turn_started_at,omitempty"`
+	DeadlineAt         *time.Time `json:"deadline_at,omitempty"`
+	LastActivityAt     *time.Time `json:"last_activity_at,omitempty"`
+	LastActivityKind   string     `json:"last_activity_kind,omitempty"`
+	LastActivityDetail string     `json:"last_activity_detail,omitempty"`
+	CurrentTool        string     `json:"current_tool,omitempty"`
+	ToolCallID         string     `json:"tool_call_id,omitempty"`
+	LastProgressAt     *time.Time `json:"last_progress_at,omitempty"`
+	IterationCurrent   int        `json:"iteration_current"`
+	IterationMax       int        `json:"iteration_max"`
+	IdleSeconds        int64      `json:"idle_seconds"`
+	ElapsedSeconds     int64      `json:"elapsed_seconds"`
+	ElapsedMS          int64      `json:"elapsed_ms"`
+	Status             string     `json:"status"`
+	StallState         string     `json:"stall_state,omitempty"`
+	StallReason        string     `json:"stall_reason,omitempty"`
+}
+
+// SessionAgentChoice is a daemon API value.
+type SessionAgentChoice struct {
+	Name            string              `json:"name"`
+	Label           string              `json:"label"`
+	Kind            string              `json:"kind,omitempty"`
+	Appearance      map[string]any      `json:"appearance"`
+	Provider        string              `json:"provider"`
+	Model           string              `json:"model,omitempty"`
+	ReasoningEffort Effort              `json:"reasoning_effort,omitempty"`
+	Speed           Speed               `json:"speed,omitempty"`
+	FallbackChain   []SessionAgentRoute `json:"fallback_chain,omitempty"`
+}
+
+// SessionAgentChoicesResponse is a daemon API value.
+type SessionAgentChoicesResponse struct {
+	Agents    []SessionAgentChoice         `json:"agents"`
+	Instances []SessionAgentInstanceChoice `json:"instances"`
+}
+
+// SessionAgentInstanceChoice is a daemon API value.
+type SessionAgentInstanceChoice struct {
+	ID            string `json:"id"`
+	AgentName     string `json:"agent_name"`
+	MainSessionID string `json:"main_session_id"`
+}
+
+// SessionAgentRoute is a daemon API value.
+type SessionAgentRoute struct {
+	Provider        string `json:"provider"`
+	Model           string `json:"model"`
+	ReasoningEffort string `json:"reasoning_effort,omitempty"`
+	Speed           Speed  `json:"speed,omitempty"`
+}
 
 // SessionAggregatePayload is a daemon API value.
 type SessionAggregatePayload struct {
@@ -362,87 +442,3 @@ type SessionCommandsResponse struct {
 
 // SessionCompactRequest is a daemon API value.
 type SessionCompactRequest struct{}
-
-// SessionCompactResponse is a daemon API value.
-type SessionCompactResponse struct {
-	SessionID string `json:"session_id"`
-	PromptID  string `json:"prompt_id"`
-	Command   string `json:"command"`
-	Status    string `json:"status"`
-}
-
-// SessionCompactionContextAfterPayload is a daemon API value.
-type SessionCompactionContextAfterPayload struct {
-	Used     int64  `json:"used"`
-	Size     *int64 `json:"size,omitzero"`
-	Sequence int64  `json:"sequence"`
-}
-
-// SessionCompactionPayload is a daemon API value.
-type SessionCompactionPayload struct {
-	ContextAfter *SessionCompactionContextAfterPayload `json:"context_after,omitzero"`
-	TurnID       string                                `json:"turn_id"`
-	Sequence     int64                                 `json:"sequence"`
-	At           time.Time                             `json:"at"`
-	CompactionID string                                `json:"compaction_id"`
-	Trigger      string                                `json:"trigger"`
-	Status       string                                `json:"status"`
-	ContextUsed  *int64                                `json:"context_used,omitzero"`
-	ContextSize  *int64                                `json:"context_size,omitzero"`
-}
-
-// SessionComponentActionResult is a daemon API value.
-type SessionComponentActionResult struct {
-	Kind       ActionKind                      `json:"kind"`
-	ToolCall   *SessionComponentActionToolCall `json:"tool_call,omitempty"`
-	ApprovalID string                          `json:"approval_id,omitempty"`
-	InputID    string                          `json:"input_id,omitempty"`
-	App        string                          `json:"app,omitempty"`
-}
-
-// SessionComponentActionToolCall is a daemon API value.
-type SessionComponentActionToolCall struct {
-	Status string `json:"status"`
-}
-
-// SessionComponentActionsResponse is a daemon API value.
-type SessionComponentActionsResponse struct {
-	AvailableActionIDs []string `json:"available_action_ids"`
-}
-
-// SessionComponentDescriptor is a daemon API value.
-type SessionComponentDescriptor struct {
-	OpenUIName string                   `json:"openui_name"`
-	ID         string                   `json:"id"`
-	Title      string                   `json:"title"`
-	Args       []string                 `json:"args"`
-	Live       bool                     `json:"live"`
-	Status     ExtensionComponentStatus `json:"status"`
-}
-
-// SessionComponentLibraryResponse is a daemon API value.
-type SessionComponentLibraryResponse struct {
-	Root          string                       `json:"root"`
-	LibrarySchema json.RawMessage              `json:"library_schema"`
-	Components    []SessionComponentDescriptor `json:"components"`
-}
-
-// SessionComponentLiveClosedEvent is a daemon API value.
-type SessionComponentLiveClosedEvent struct {
-	Reason string `json:"reason"`
-}
-
-// SessionComponentLiveEventRequest is a daemon API value.
-type SessionComponentLiveEventRequest struct {
-	Handler      string        `json:"handler"`
-	Args         []any         `json:"args,omitempty"`
-	Revision     string        `json:"revision"`
-	Seq          int64         `json:"seq"`
-	AckEffects   []string      `json:"ack_effects,omitempty"`
-	EffectResult *EffectResult `json:"effect_result,omitempty"`
-}
-
-// SessionComponentLiveEventResponse is a daemon API value.
-type SessionComponentLiveEventResponse struct {
-	Accepted bool `json:"accepted"`
-}

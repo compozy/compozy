@@ -85,7 +85,11 @@ func (b *toolApprovalBridge) inspectionInput(
 	}
 }
 
-func terminalInspectionRequest(scope toolspkg.Scope, call *toolspkg.CallRequest, input terminalExecInput) terminalpkg.ExecRequest {
+func terminalInspectionRequest(
+	scope toolspkg.Scope,
+	call *toolspkg.CallRequest,
+	input terminalExecInput,
+) terminalpkg.ExecRequest {
 	return terminalpkg.ExecRequest{
 		WS: scope.WorkspaceID, Worktree: input.Worktree, Command: input.Command, Args: input.Args, Cwd: input.Cwd,
 		Actor: terminalpkg.Actor{

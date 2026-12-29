@@ -86,11 +86,32 @@ func TestInstanceDecisionTransportParity(t *testing.T) {
 			}
 		})
 		repo := db.Instances()
-		instance, _, err := repo.AdmitCreate(ctx, agentinstance.Instance{ProfileID: store.DefaultProfileID, AgentName: "coder", CreatedByKind: "human", PermissionCeiling: "{}"}, 10)
+		instance, _, err := repo.AdmitCreate(
+			ctx,
+			agentinstance.Instance{
+				ProfileID:         store.DefaultProfileID,
+				AgentName:         "coder",
+				CreatedByKind:     "human",
+				PermissionCeiling: "{}",
+			},
+			10,
+		)
 		if err != nil {
 			t.Fatal(err)
 		}
-		if _, err := repo.RecordActionDecision(ctx, agentinstance.ActionDecision{InstanceID: instance.ID, SessionID: "session", ToolID: "compozy__terminal_exec", Summary: "git push", Subject: "command:git push", Reason: "Operator decision", Verdict: "ask", DecidedBy: "reviewer"}); err != nil {
+		if _, err := repo.RecordActionDecision(
+			ctx,
+			agentinstance.ActionDecision{
+				InstanceID: instance.ID,
+				SessionID:  "session",
+				ToolID:     "compozy__terminal_exec",
+				Summary:    "git push",
+				Subject:    "command:git push",
+				Reason:     "Operator decision",
+				Verdict:    "ask",
+				DecidedBy:  "reviewer",
+			},
+		); err != nil {
 			t.Fatal(err)
 		}
 		for _, tc := range []struct {
@@ -109,7 +130,8 @@ func TestInstanceDecisionTransportParity(t *testing.T) {
 			a := mustHTTPRequest(t, clients.HTTPClient, tc.method, harness.HTTPURL(path), []byte(tc.body), nil)
 			b := mustHTTPRequest(t, clients.UDSClient, tc.method, harness.UDSURL(path), []byte(tc.body), nil)
 			left, right := readAndCloseHTTPBody(t, a), readAndCloseHTTPBody(t, b)
-			if a.StatusCode != tc.status || b.StatusCode != tc.status || !reflect.DeepEqual(left, right) || !strings.Contains(string(left), tc.fragment) {
+			if a.StatusCode != tc.status || b.StatusCode != tc.status || !reflect.DeepEqual(left, right) ||
+				!strings.Contains(string(left), tc.fragment) {
 				t.Fatalf("%s %s: HTTP %d %s, UDS %d %s", tc.method, path, a.StatusCode, left, b.StatusCode, right)
 			}
 		}

@@ -22,9 +22,16 @@ func (d *Daemon) bindDeliveryChecks(state *bootState, manager *session.Manager, 
 			if state.hookDispatcher != nil {
 				_, hookErr = state.hookDispatcher.DispatchTurnDeliveryChecked(ctx, hookspkg.TurnDeliveryCheckedPayload{
 					TurnPayload: hookspkg.TurnPayload{
-						PayloadBase:    hookspkg.PayloadBase{Event: hookspkg.HookTurnDeliveryChecked, Timestamp: d.now()},
-						SessionContext: hookspkg.SessionContext{SessionID: id.SessionID, WorkspaceID: main.WorkspaceID, ProfileID: main.ProfileID},
-						TurnContext:    hookspkg.TurnContext{TurnID: id.TurnID},
+						PayloadBase: hookspkg.PayloadBase{
+							Event:     hookspkg.HookTurnDeliveryChecked,
+							Timestamp: d.now(),
+						},
+						SessionContext: hookspkg.SessionContext{
+							SessionID:   id.SessionID,
+							WorkspaceID: main.WorkspaceID,
+							ProfileID:   main.ProfileID,
+						},
+						TurnContext: hookspkg.TurnContext{TurnID: id.TurnID},
 					},
 					RequestID: check.RequestID, OriginSessionID: check.OriginSessionID, DeliveryState: check.State,
 				})
@@ -46,7 +53,13 @@ func deliveryReport(check store.DeliveryCheck) (agentinstance.ReportInput, error
 	if check.State == "unchecked" {
 		kind, detail = "delivery_unchecked", "Delivery not checked. The original reply is available."
 	}
-	payload, err := json.Marshal(map[string]string{"reason": "delivery_check", "detail": detail, "delivery_state": check.State,
-		"request_id": check.RequestID, "origin_session_id": check.OriginSessionID, "turn_id": check.CheckedTurnID})
-	return agentinstance.ReportInput{Kind: kind, SourceKey: "turn:delivery:" + check.OriginSessionID + ":" + check.CheckedTurnID, Payload: payload}, err
+	payload, err := json.Marshal(
+		map[string]string{"reason": "delivery_check", "detail": detail, "delivery_state": check.State,
+			"request_id": check.RequestID, "origin_session_id": check.OriginSessionID, "turn_id": check.CheckedTurnID},
+	)
+	return agentinstance.ReportInput{
+		Kind:      kind,
+		SourceKey: "turn:delivery:" + check.OriginSessionID + ":" + check.CheckedTurnID,
+		Payload:   payload,
+	}, err
 }

@@ -23,7 +23,9 @@ type Learning struct {
 	Quote   string `json:"quote"`
 }
 
-var oneTimeDetail = regexp.MustCompile(`(?i)\b(otp|verification code|one[- ]time (code|password)|código de verificação|seat( number)? [0-9]{1,3}[a-z]|assento [0-9]{1,3}[a-z])\b`)
+var oneTimeDetail = regexp.MustCompile(
+	`(?i)\b(otp|verification code|one[- ]time (code|password)|código de verificação|seat( number)? [0-9]{1,3}[a-z]|assento [0-9]{1,3}[a-z])\b`,
+)
 
 // Learn checks the original operator turn again after the model returns.
 func (s *Store) Learn(key Key, now time.Time, sessionID, operator string, proposal Learning, enabled bool) error {
@@ -37,7 +39,9 @@ func (s *Store) Learn(key Key, now time.Time, sessionID, operator string, propos
 	if oneTimeDetail.MatchString(proposal.Text + " " + proposal.Quote) {
 		return nil
 	}
-	if strings.Contains(proposal.Text+proposal.Quote, redact.Marker) || proposal.Quote != redact.String(proposal.Quote) || proposal.Text != redact.String(proposal.Text) {
+	if strings.Contains(proposal.Text+proposal.Quote, redact.Marker) ||
+		proposal.Quote != redact.String(proposal.Quote) ||
+		proposal.Text != redact.String(proposal.Text) {
 		return errors.New("the memory note contains a secret")
 	}
 	text := strings.TrimSpace(proposal.Text)

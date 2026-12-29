@@ -22,7 +22,10 @@ type decisionSummary struct {
 	Text    string `json:"text"`
 }
 
-func (r *InstanceRepo) RecordActionDecision(ctx context.Context, d agentinstance.ActionDecision) (agentinstance.ActionDecision, error) {
+func (r *InstanceRepo) RecordActionDecision(
+	ctx context.Context,
+	d agentinstance.ActionDecision,
+) (agentinstance.ActionDecision, error) {
 	if err := r.checkReady(ctx, "record action decision"); err != nil {
 		return d, err
 	}
@@ -52,7 +55,10 @@ type decisionCursor struct {
 	ID       string
 }
 
-func (r *InstanceRepo) ActionDecisions(ctx context.Context, query agentinstance.DecisionQuery) ([]agentinstance.ActionDecision, string, error) {
+func (r *InstanceRepo) ActionDecisions(
+	ctx context.Context,
+	query agentinstance.DecisionQuery,
+) ([]agentinstance.ActionDecision, string, error) {
 	if err := r.checkReady(ctx, "read action decisions"); err != nil {
 		return nil, "", err
 	}
@@ -105,7 +111,10 @@ func (r *InstanceRepo) AlwaysAsk(ctx context.Context, id, subject string) (bool,
 	if err := r.checkReady(ctx, "read always ask rule"); err != nil {
 		return false, err
 	}
-	count, err := r.readQueries.HasAlwaysAskSubject(ctx, sqlcgen.HasAlwaysAskSubjectParams{InstanceID: id, Subject: subject})
+	count, err := r.readQueries.HasAlwaysAskSubject(
+		ctx,
+		sqlcgen.HasAlwaysAskSubjectParams{InstanceID: id, Subject: subject},
+	)
 	return count != 0, err
 }
 
@@ -124,6 +133,9 @@ func (r *InstanceRepo) SetAlwaysAsk(ctx context.Context, id, subject string, ena
 		if !enabled {
 			return q.DeleteAlwaysAskSubject(ctx, sqlcgen.DeleteAlwaysAskSubjectParams{InstanceID: id, Subject: subject})
 		}
-		return q.AddAlwaysAskSubject(ctx, sqlcgen.AddAlwaysAskSubjectParams{InstanceID: id, Subject: subject, CreatedAt: r.now().UnixMicro()})
+		return q.AddAlwaysAskSubject(
+			ctx,
+			sqlcgen.AddAlwaysAskSubjectParams{InstanceID: id, Subject: subject, CreatedAt: r.now().UnixMicro()},
+		)
 	})
 }

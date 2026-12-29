@@ -13,20 +13,55 @@ func TestFollowUpReads(t *testing.T) {
 	t.Parallel()
 	t.Run("Should require the exact successful gateway call and complete evidence [UT-011]", func(t *testing.T) {
 		now := time.Now()
-		item := followups.Item{ID: "i", Kind: "reply", State: "open", SourceAccount: "work", SourceRef: "thread", SourceTool: "mcp__mail__read", Person: "Bruno", DueAt: &now, DeadlineGeneration: 1}
+		item := followups.Item{
+			ID:                 "i",
+			Kind:               "reply",
+			State:              "open",
+			SourceAccount:      "work",
+			SourceRef:          "thread",
+			SourceTool:         "mcp__mail__read",
+			Person:             "Bruno",
+			DueAt:              &now,
+			DeadlineGeneration: 1,
+		}
 		reads := newFollowUpReads([]followups.Item{item})
-		if len(reads.Rules) != 1 || reads.Rules[0].ExpectedArgs["thread_id"] != "thread" || reads.Rules[0].ExpectedArgs["account"] != "work" {
+		if len(reads.Rules) != 1 || reads.Rules[0].ExpectedArgs["thread_id"] != "thread" ||
+			reads.Rules[0].ExpectedArgs["account"] != "work" {
 			t.Fatal(reads.Rules)
 		}
-		calls := []agentinstance.CheckInToolCall{{Seq: 1, ToolID: item.SourceTool, MatchedReadIDs: []string{item.Key()}, Access: "read", Decision: "allowed", Outcome: "ok"}}
-		evidence := []ReadEvidence{{CallSeq: 1, ReadID: item.Key(), ToolID: item.SourceTool, Complete: true, ResourceRef: "thread", Summary: "One reply"}}
-		result := tools.ToolResult{Structured: []byte(`{"messages":[{"id":"proof","account":"work","thread_id":"thread","person":"Bruno","received":true}]}`)}
+		calls := []agentinstance.CheckInToolCall{
+			{
+				Seq:            1,
+				ToolID:         item.SourceTool,
+				MatchedReadIDs: []string{item.Key()},
+				Access:         "read",
+				Decision:       "allowed",
+				Outcome:        "ok",
+			},
+		}
+		evidence := []ReadEvidence{
+			{
+				CallSeq:     1,
+				ReadID:      item.Key(),
+				ToolID:      item.SourceTool,
+				Complete:    true,
+				ResourceRef: "thread",
+				Summary:     "One reply",
+			},
+		}
+		result := tools.ToolResult{
+			Structured: []byte(
+				`{"messages":[{"id":"proof","account":"work","thread_id":"thread","person":"Bruno","received":true}]}`,
+			),
+		}
 		reads.Observe(2, result)
 		if c := reads.check(item, calls, evidence); c.Error != "unverified_read" {
 			t.Fatal(c)
 		}
 		reads.Observe(1, result)
-		if got, nudge := reads.check(item, calls, evidence).Settle(now, nil); nudge || got.ClosedReason != "message:proof" {
+		if got, nudge := reads.check(item, calls, evidence).
+			Settle(now, nil); nudge ||
+			got.ClosedReason != "message:proof" {
 			t.Fatal(got)
 		}
 		calls[0].Outcome = "error"

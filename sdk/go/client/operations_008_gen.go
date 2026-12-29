@@ -8,6 +8,45 @@ import (
 	"strings"
 )
 
+// BrowserVaultPoliciesForProfile Browser vault policies
+func (c *Client) BrowserVaultPoliciesForProfile(ctx context.Context, params BrowserVaultPoliciesForProfileParams) (*BrowserVaultPolicies, error) {
+	path := "/api/browser-vault-policies"
+	query := url.Values{}
+	if params.Profile != nil {
+		query.Set("profile", *params.Profile)
+	}
+	if len(query) > 0 {
+		path += "?" + query.Encode()
+	}
+	var out BrowserVaultPolicies
+	if err := c.doContent(ctx, "GET", path, nil, nil, &out, "", ""); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+// BrowserVaultPutForProfileParams carries the path, query, and header parameters.
+type BrowserVaultPutForProfileParams struct {
+	Profile *string `url:"profile"`
+}
+
+// BrowserVaultPutForProfile Browser vault put
+func (c *Client) BrowserVaultPutForProfile(ctx context.Context, params BrowserVaultPutForProfileParams, body SetVaultPolicyRequest) (*VaultBrowserPolicy, error) {
+	path := "/api/browser-vault-policies"
+	query := url.Values{}
+	if params.Profile != nil {
+		query.Set("profile", *params.Profile)
+	}
+	if len(query) > 0 {
+		path += "?" + query.Encode()
+	}
+	var out VaultBrowserPolicy
+	if err := c.doContent(ctx, "PUT", path, nil, body, &out, "", ""); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
 // BrowserWaitParams carries the path, query, and header parameters.
 type BrowserWaitParams struct {
 	WorkspaceID string  `url:"workspace_id"`
@@ -402,32 +441,4 @@ func (c *Client) CancelSubagent(ctx context.Context, params CancelSubagentParams
 type CancelWorktreeCreateParams struct {
 	WorkspaceID string `url:"workspace_id"`
 	WorktreeID  string `url:"worktree_id"`
-}
-
-// CancelWorktreeCreate Cancel a pending worktree creation
-func (c *Client) CancelWorktreeCreate(ctx context.Context, params CancelWorktreeCreateParams) error {
-	path := "/api/workspaces/{workspace_id}/worktrees/{worktree_id}/cancel"
-	path = strings.ReplaceAll(path, "{workspace_id}", url.PathEscape(params.WorkspaceID))
-	path = strings.ReplaceAll(path, "{worktree_id}", url.PathEscape(params.WorktreeID))
-	return c.doContent(ctx, "POST", path, nil, nil, nil, "", "")
-}
-
-// CancelWorktreeExitActionParams carries the path, query, and header parameters.
-type CancelWorktreeExitActionParams struct {
-	WorkspaceID string `url:"workspace_id"`
-	WorktreeID  string `url:"worktree_id"`
-}
-
-// CancelWorktreeExitAction Cancel a worktree exit action
-func (c *Client) CancelWorktreeExitAction(ctx context.Context, params CancelWorktreeExitActionParams, body CancelWorktreeExitActionRequest) error {
-	path := "/api/workspaces/{workspace_id}/worktrees/{worktree_id}/exit/cancel"
-	path = strings.ReplaceAll(path, "{workspace_id}", url.PathEscape(params.WorkspaceID))
-	path = strings.ReplaceAll(path, "{worktree_id}", url.PathEscape(params.WorktreeID))
-	return c.doContent(ctx, "POST", path, nil, body, nil, "", "")
-}
-
-// CaptureDaemonProfileParams carries the path, query, and header parameters.
-type CaptureDaemonProfileParams struct {
-	Kind    string `url:"kind"`
-	Seconds *int   `url:"seconds"`
 }

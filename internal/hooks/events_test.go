@@ -42,12 +42,12 @@ func TestSyncEligibleClassification(t *testing.T) {
 
 		asyncOnly := map[HookEvent]struct{}{
 			HookAgentInstanceFollowUpChanged: {},
-			HookAgentInstanceProposalPicked: {},
-			HookAgentInstanceCreated:        {},
-			HookAgentInstancePaused:         {},
-			HookAgentInstanceResumed:        {},
-			HookAgentInstanceArchived:       {},
-			HookAgentInstanceAdopted:        {},
+			HookAgentInstanceProposalPicked:  {},
+			HookAgentInstanceCreated:         {},
+			HookAgentInstancePaused:          {},
+			HookAgentInstanceResumed:         {},
+			HookAgentInstanceArchived:        {},
+			HookAgentInstanceAdopted:         {},
 
 			HookSubagentSettled:                 {},
 			HookMessageDelta:                    {},

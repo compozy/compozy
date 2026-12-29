@@ -17,20 +17,45 @@ func TestInstanceFollowUps(t *testing.T) {
 			db := openTestGlobalDB(t)
 			workspace, main := registerHeartbeatWorkspaceAndSession(t, db, "followups", "sess-followups")
 			repo := db.Instances()
-			instance, err := repo.Adopt(ctx, agentinstance.Instance{ProfileID: store.DefaultProfileID, AgentName: "coder", WorkspaceID: workspace, PermissionCeiling: "{}", CreatedByKind: "human"}, main, 10)
+			instance, err := repo.Adopt(
+				ctx,
+				agentinstance.Instance{
+					ProfileID:         store.DefaultProfileID,
+					AgentName:         "coder",
+					WorkspaceID:       workspace,
+					PermissionCeiling: "{}",
+					CreatedByKind:     "human",
+				},
+				main,
+				10,
+			)
 			if err != nil {
 				t.Fatal(err)
 			}
 			records := followups.NewService(repo)
 			quote := "I will send the proposal to Ana tomorrow at 9"
 			turn := followups.Turn{At: time.Now().UTC(), Operator: quote, SessionID: main, TurnID: "turn"}
-			c := followups.Candidate{Speaker: "person", Owner: "person", Title: "Send proposal", Kind: "commitment", Person: "Ana", Subject: "proposal", SourceTool: "mcp__mail__read", SourceAccount: "work", Quote: quote, DateQuote: "tomorrow at 9"}
+			c := followups.Candidate{
+				Speaker:       "person",
+				Owner:         "person",
+				Title:         "Send proposal",
+				Kind:          "commitment",
+				Person:        "Ana",
+				Subject:       "proposal",
+				SourceTool:    "mcp__mail__read",
+				SourceAccount: "work",
+				Quote:         quote,
+				DateQuote:     "tomorrow at 9",
+			}
 			item, err := records.Accept(ctx, instance.ID, turn, c)
 			if err != nil {
 				t.Fatal(err)
 			}
 			if scenario == "dismissed" {
-				item, err = records.Update(ctx, followups.UpdateInput{ID: item.ID, InstanceID: instance.ID, State: "dismissed"})
+				item, err = records.Update(
+					ctx,
+					followups.UpdateInput{ID: item.ID, InstanceID: instance.ID, State: "dismissed"},
+				)
 				if err != nil {
 					t.Fatal(err)
 				}
@@ -44,12 +69,21 @@ func TestInstanceFollowUps(t *testing.T) {
 			}
 			now := *item.DueAt
 			if scenario == "manual" {
-				item, err = records.Add(ctx, followups.CreateInput{InstanceID: instance.ID, Title: "Call Ana", DueAt: &now})
+				item, err = records.Add(
+					ctx,
+					followups.CreateInput{InstanceID: instance.ID, Title: "Call Ana", DueAt: &now},
+				)
 				if err != nil || item.Quote != "" || item.Bound() {
 					t.Fatalf("manual=%+v err=%v", item, err)
 				}
 			}
-			digest, err := heartbeat.CollectDigest(heartbeat.CollectorScope{InstanceID: instance.ID, Now: now}, heartbeat.CollectorFacts{FollowUps: []followups.Item{item}}, nil, "", "")
+			digest, err := heartbeat.CollectDigest(
+				heartbeat.CollectorScope{InstanceID: instance.ID, Now: now},
+				heartbeat.CollectorFacts{FollowUps: []followups.Item{item}},
+				nil,
+				"",
+				"",
+			)
 			if err != nil || len(digest.FollowUps) != 1 || len(digest.Items) != 1 || digest.Items[0].Key != item.Key() {
 				t.Fatalf("digest=%+v err=%v", digest, err)
 			}
@@ -57,7 +91,9 @@ func TestInstanceFollowUps(t *testing.T) {
 			state, reason, wantReports := "open", "", 0
 			switch scenario {
 			case "sent":
-				check.Messages = []followups.Proof{{ID: "sent", Account: "work", Person: "Ana", Subject: "proposal", Sent: true}}
+				check.Messages = []followups.Proof{
+					{ID: "sent", Account: "work", Person: "Ana", Subject: "proposal", Sent: true},
+				}
 				state = "done"
 			case "error":
 				reason = "tool_error"
@@ -66,23 +102,48 @@ func TestInstanceFollowUps(t *testing.T) {
 				wantReports = 1
 			case "snoozed":
 				later := now.Add(time.Hour)
-				if _, err := records.Update(ctx, followups.UpdateInput{ID: item.ID, InstanceID: instance.ID, State: "snoozed", SnoozedUntil: &later}); err != nil {
+				if _, err := records.Update(
+					ctx,
+					followups.UpdateInput{ID: item.ID, InstanceID: instance.ID, State: "snoozed", SnoozedUntil: &later},
+				); err != nil {
 					t.Fatal(err)
 				}
 				state = "snoozed"
 			}
 			for _, occ := range []string{"first", "racing"} {
-				admitted, err := repo.Admit(ctx, heartbeat.AdmitRequest{InstanceID: instance.ID, OccurrenceID: occ, Now: now, ManualCheck: true, MaxConcurrent: 2})
+				admitted, err := repo.Admit(
+					ctx,
+					heartbeat.AdmitRequest{
+						InstanceID:    instance.ID,
+						OccurrenceID:  occ,
+						Now:           now,
+						ManualCheck:   true,
+						MaxConcurrent: 2,
+					},
+				)
 				if err != nil || !admitted {
 					t.Fatalf("admit=%t err=%v", admitted, err)
 				}
-				_, err = repo.Finish(ctx, &heartbeat.FinishRequest{InstanceID: instance.ID, OccurrenceID: occ, Source: instanceManualCheckSource, Now: now, ExpiresAt: now.Add(time.Hour), Result: "quiet", Reason: "quiet", FollowUps: []followups.Check{check}})
+				_, err = repo.Finish(
+					ctx,
+					&heartbeat.FinishRequest{
+						InstanceID:   instance.ID,
+						OccurrenceID: occ,
+						Source:       instanceManualCheckSource,
+						Now:          now,
+						ExpiresAt:    now.Add(time.Hour),
+						Result:       "quiet",
+						Reason:       "quiet",
+						FollowUps:    []followups.Check{check},
+					},
+				)
 				if err != nil {
 					t.Fatal(err)
 				}
 			}
 			saved, err := records.GetByID(ctx, item.ID)
-			if err != nil || saved.State != state || saved.LastCheckError != reason || saved.NudgedGeneration != int64(wantReports) {
+			if err != nil || saved.State != state || saved.LastCheckError != reason ||
+				saved.NudgedGeneration != int64(wantReports) {
 				t.Fatalf("saved=%+v err=%v", saved, err)
 			}
 			reports, err := db.InstanceReports().RecentReports(ctx, instance.ID, 10)

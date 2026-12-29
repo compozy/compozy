@@ -4,6 +4,52 @@ package client
 
 import "time"
 
+// ComputerSetupStatus is a daemon API value.
+type ComputerSetupStatus struct {
+	SetupID    string               `json:"setup_id"`
+	Step       string               `json:"step"`
+	State      string               `json:"state"`
+	Prompt     *ComputerSetupPrompt `json:"prompt"`
+	PromptKind string               `json:"prompt_kind,omitempty"`
+	Error      *ErrorPayload        `json:"error"`
+	ComputerID *ComputerID          `json:"computer_id"`
+}
+
+// ComputerUpdateStarted is a daemon API value.
+type ComputerUpdateStarted struct {
+	SetupID string `json:"setup_id"`
+}
+
+// ConcurrencyPolicy is a daemon API value.
+type ConcurrencyPolicy string
+
+// ConfigApplyRecordPayload is a daemon API value.
+type ConfigApplyRecordPayload struct {
+	ID                string                  `json:"id"`
+	DesiredConfigHash string                  `json:"desired_config_hash"`
+	ActiveConfigHash  string                  `json:"active_config_hash"`
+	Generation        int64                   `json:"generation"`
+	Actor             string                  `json:"actor"`
+	WriteTarget       SettingsWriteTargetKind `json:"write_target,omitempty"`
+	WritePath         string                  `json:"write_path,omitempty"`
+	DiffClass         SettingsApplyLifecycle  `json:"diff_class"`
+	Status            ConfigApplyStatus       `json:"status"`
+	Lifecycle         SettingsApplyLifecycle  `json:"lifecycle"`
+	NextAction        SettingsApplyNextAction `json:"next_action"`
+	Diagnostics       []DiagnosticItem        `json:"diagnostics,omitempty"`
+	CreatedAt         time.Time               `json:"created_at"`
+	AppliedAt         *time.Time              `json:"applied_at,omitempty"`
+	UpdatedAt         time.Time               `json:"updated_at"`
+}
+
+// ConfigApplyRecordsResponse is a daemon API value.
+type ConfigApplyRecordsResponse struct {
+	Entries []ConfigApplyRecordPayload `json:"entries"`
+}
+
+// ConfigApplyStatus is a daemon API value.
+type ConfigApplyStatus string
+
 // ConfigLayerDiagnosticPayload is a daemon API value.
 type ConfigLayerDiagnosticPayload struct {
 	Code    string `json:"code"`
@@ -401,36 +447,4 @@ type CredentialGrant struct {
 	Uses      int64                  `json:"uses"`
 	CreatedAt time.Time              `json:"created_at"`
 	ExpiresAt time.Time              `json:"expires_at"`
-}
-
-// CredentialGrantField is a daemon API value.
-type CredentialGrantField struct {
-	Item  string `json:"item"`
-	Label string `json:"label"`
-	Kind  string `json:"kind"`
-}
-
-// CredentialGrantsResponse is a daemon API value.
-type CredentialGrantsResponse struct {
-	Grants     []CredentialGrant `json:"grants"`
-	NextCursor string            `json:"next_cursor"`
-}
-
-// CredentialItem is a daemon API value.
-type CredentialItem struct {
-	VaultID string `json:"vault_id"`
-	Vault   string `json:"vault"`
-	ItemID  string `json:"item_id"`
-	Item    string `json:"item"`
-	Ref     string `json:"ref"`
-}
-
-// CredentialItemsResponse is a daemon API value.
-type CredentialItemsResponse struct {
-	Items []CredentialItem `json:"items"`
-}
-
-// CredentialRef is a daemon API value.
-type CredentialRef struct {
-	Ref string `json:"ref"`
 }

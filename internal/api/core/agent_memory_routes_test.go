@@ -17,7 +17,12 @@ import (
 )
 
 func TestAgentMemoryRoutes(t *testing.T) {
-	fixture := newHandlerFixture(t, &testutil.StubSessionManager{}, testutil.StubObserver{}, testutil.StubWorkspaceService{})
+	fixture := newHandlerFixture(
+		t,
+		&testutil.StubSessionManager{},
+		testutil.StubObserver{},
+		testutil.StubWorkspaceService{},
+	)
 	fixture.Handlers.AgentMemory = agentmemory.NewStore(t.TempDir())
 	fixture.Handlers.AgentCatalog = stubAgentCatalog{
 		listForWorkspace: func(*workspacepkg.ResolvedWorkspace) ([]core.AgentCatalogEntry, error) {
@@ -47,7 +52,8 @@ func TestAgentMemoryRoutes(t *testing.T) {
 			t.Helper()
 			response := performRequest(t, fixture.Engine, method, base+suffix, []byte(body))
 			var doc contract.AgentMemoryDocument
-			if response.Code != http.StatusOK || json.Unmarshal(response.Body.Bytes(), &doc) != nil || doc.Entries == nil {
+			if response.Code != http.StatusOK || json.Unmarshal(response.Body.Bytes(), &doc) != nil ||
+				doc.Entries == nil {
 				t.Fatalf("%s %s: %d %s", method, suffix, response.Code, response.Body.String())
 			}
 			return doc

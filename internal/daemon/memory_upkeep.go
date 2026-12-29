@@ -65,10 +65,19 @@ func startMemoryUpkeep(ctx context.Context, state *bootState, cleanup *bootClean
 	if !ok || state.agentMemory == nil || state.backgroundModel == nil {
 		return
 	}
-	definitions := instanceDefinitions{workspaces: state.workspaceResolver, profiles: state.profiles, agents: agentCatalogDependency(state.agentCatalog)}
+	definitions := instanceDefinitions{
+		workspaces: state.workspaceResolver,
+		profiles:   state.profiles,
+		agents:     agentCatalogDependency(state.agentCatalog),
+	}
 	workerCtx, cancel := context.WithCancel(context.WithoutCancel(ctx))
-	w := &memoryUpkeep{prune: provider.Instances().PruneMemoryRemovals, store: state.agentMemory, runner: state.backgroundModel, workers: newOwnedWorkerGroup(cancel),
-		pending: make(map[memoryOwner][]memoryTurn), wake: make(chan struct{}, 1),
+	w := &memoryUpkeep{
+		prune:   provider.Instances().PruneMemoryRemovals,
+		store:   state.agentMemory,
+		runner:  state.backgroundModel,
+		workers: newOwnedWorkerGroup(cancel),
+		pending: make(map[memoryOwner][]memoryTurn),
+		wake:    make(chan struct{}, 1),
 		resolve: func(ctx context.Context, id string) (agentmemory.Key, bool, error) {
 			instance, err := provider.Instances().Get(ctx, id)
 			if err != nil || !instance.AutoMemoryEnabled || instance.ArchivedAt != nil {
@@ -84,7 +93,8 @@ func startMemoryUpkeep(ctx context.Context, state *bootState, cleanup *bootClean
 			}
 			key, err := agentMemoryKey(state.agentCatalog, instance.ProfileID, agent, &workspace)
 			return key, err == nil, err
-		}}
+		},
+	}
 	state.runtimeWorkers.memoryUpkeep = w
 	cleanup.add(func(ctx context.Context) error { return stopOwnedWorker(ctx, "memory upkeep", w.workers) })
 	complete, ok := w.workers.Begin()
@@ -124,7 +134,15 @@ func (w *memoryUpkeep) queue(owner memoryOwner, turn operatorTurn) {
 			return
 		}
 	}
-	w.pending[owner] = append(turns, memoryTurn{ID: turn.TurnID, sessionID: turn.SessionID, at: turn.At, Operator: string(text[:min(len(text), 4000)])})
+	w.pending[owner] = append(
+		turns,
+		memoryTurn{
+			ID:        turn.TurnID,
+			sessionID: turn.SessionID,
+			at:        turn.At,
+			Operator:  string(text[:min(len(text), 4000)]),
+		},
+	)
 	select {
 	case w.wake <- struct{}{}:
 	default:
@@ -181,7 +199,13 @@ func (w *memoryUpkeep) runDue(ctx context.Context, now time.Time) time.Duration 
 		if ctx.Err() != nil {
 			break
 		}
-		if err := w.extract(ctx, owner, now, turns); err != nil && ctx.Err() == nil && !errors.Is(err, backgroundmodel.ErrDisabled) {
+		if err := w.extract(
+			ctx,
+			owner,
+			now,
+			turns,
+		); err != nil && ctx.Err() == nil &&
+			!errors.Is(err, backgroundmodel.ErrDisabled) {
 			slog.Warn("daemon: could not learn agent memory", "instance_id", owner.id)
 		}
 	}
@@ -205,7 +229,11 @@ func (w *memoryUpkeep) extract(ctx context.Context, owner memoryOwner, now time.
 		return err
 	}
 	response, err := w.runner.Run(ctx, backgroundmodel.Request{
-		Role: backgroundmodel.RoleBackground, InstanceID: owner.id, Prompt: memoryInstruction + string(data), Schema: json.RawMessage(memorySchema), Timeout: time.Minute,
+		Role:       backgroundmodel.RoleBackground,
+		InstanceID: owner.id,
+		Prompt:     memoryInstruction + string(data),
+		Schema:     json.RawMessage(memorySchema),
+		Timeout:    time.Minute,
 	})
 	if err != nil {
 		return err

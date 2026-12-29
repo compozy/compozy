@@ -1035,58 +1035,65 @@ func checkSearchIndexes(t *testing.T, database *Store) {
 
 func TestSearchDatabaseMemory(t *testing.T) {
 	t.Parallel()
-	t.Run("Should rebuild from files and recall only related active notes outside the startup snapshot", func(t *testing.T) {
-		t.Parallel()
-		db, _ := openTestStore(t)
-		ctx := t.Context()
-		scope := MemoryScope{ProfileID: "profile", Origin: "user", Agent: "triage"}
-		other := scope
-		other.ProfileID = "other"
-		if _, err := db.SyncMemory(ctx, other, []MemoryNote{{Digest: "other", Text: "pnpm secrets"}}); err != nil {
-			t.Fatal(err)
-		}
-		notes := []MemoryNote{
-			{Digest: "startup", Text: "pnpm in startup"},
-			{Digest: "archive", Text: "archived pnpm", Archived: true},
-			{Digest: "rule", Text: "pnpm rule", Rule: true},
-			{Digest: "one", Text: "pnpm one"},
-			{Digest: "two", Text: "pnpm two"},
-			{Digest: "three", Text: "pnpm three"},
-			{Digest: "four", Text: "pnpm four"},
-		}
-		find := func(query string, recall bool) []MemoryNote {
-			t.Helper()
-			got, err := db.FindMemory(ctx, scope, notes, query, recall, map[string]bool{"startup": true})
-			if err != nil {
+	t.Run(
+		"Should rebuild from files and recall only related active notes outside the startup snapshot",
+		func(t *testing.T) {
+			t.Parallel()
+			db, _ := openTestStore(t)
+			ctx := t.Context()
+			scope := MemoryScope{ProfileID: "profile", Origin: "user", Agent: "triage"}
+			other := scope
+			other.ProfileID = "other"
+			if _, err := db.SyncMemory(ctx, other, []MemoryNote{{Digest: "other", Text: "pnpm secrets"}}); err != nil {
 				t.Fatal(err)
 			}
-			return got
-		}
-		if got := find("pnpm", true); len(got) != 0 {
-			t.Fatalf("cold recall = %v", got)
-		}
-		if got := find("pnpm", true); len(got) != 3 || got[0].Digest != "one" || got[1].Digest != "two" || got[2].Digest != "three" {
-			t.Fatalf("recall = %v", got)
-		}
-		if got := find("weather", true); len(got) != 0 {
-			t.Fatalf("unrelated = %v", got)
-		}
-		if got := find("secrets", false); len(got) != 0 {
-			t.Fatalf("other profile = %v", got)
-		}
-		if got := find("archived", false); len(got) != 1 || !got[0].Archived {
-			t.Fatalf("archive = %v", got)
-		}
-		notes = []MemoryNote{
-			{Digest: "first", Text: "pnpm" + strings.Repeat("ó", 746)},
-			{Digest: "second", Text: "pnpm" + strings.Repeat("ó", 745)},
-			{Digest: "third", Text: "pnpm"},
-		}
-		if got := find("pnpm", true); len(got) != 0 {
-			t.Fatalf("stale recall = %v", got)
-		}
-		if got := find("pnpm", true); len(got) != 2 || got[1].Digest != "second" {
-			t.Fatalf("budget = %v", got)
-		}
-	})
+			notes := []MemoryNote{
+				{Digest: "startup", Text: "pnpm in startup"},
+				{Digest: "archive", Text: "archived pnpm", Archived: true},
+				{Digest: "rule", Text: "pnpm rule", Rule: true},
+				{Digest: "one", Text: "pnpm one"},
+				{Digest: "two", Text: "pnpm two"},
+				{Digest: "three", Text: "pnpm three"},
+				{Digest: "four", Text: "pnpm four"},
+			}
+			find := func(query string, recall bool) []MemoryNote {
+				t.Helper()
+				got, err := db.FindMemory(ctx, scope, notes, query, recall, map[string]bool{"startup": true})
+				if err != nil {
+					t.Fatal(err)
+				}
+				return got
+			}
+			if got := find("pnpm", true); len(got) != 0 {
+				t.Fatalf("cold recall = %v", got)
+			}
+			if got := find(
+				"pnpm",
+				true,
+			); len(got) != 3 || got[0].Digest != "one" || got[1].Digest != "two" ||
+				got[2].Digest != "three" {
+				t.Fatalf("recall = %v", got)
+			}
+			if got := find("weather", true); len(got) != 0 {
+				t.Fatalf("unrelated = %v", got)
+			}
+			if got := find("secrets", false); len(got) != 0 {
+				t.Fatalf("other profile = %v", got)
+			}
+			if got := find("archived", false); len(got) != 1 || !got[0].Archived {
+				t.Fatalf("archive = %v", got)
+			}
+			notes = []MemoryNote{
+				{Digest: "first", Text: "pnpm" + strings.Repeat("ó", 746)},
+				{Digest: "second", Text: "pnpm" + strings.Repeat("ó", 745)},
+				{Digest: "third", Text: "pnpm"},
+			}
+			if got := find("pnpm", true); len(got) != 0 {
+				t.Fatalf("stale recall = %v", got)
+			}
+			if got := find("pnpm", true); len(got) != 2 || got[1].Digest != "second" {
+				t.Fatalf("budget = %v", got)
+			}
+		},
+	)
 }

@@ -18,7 +18,12 @@ type instanceDecisionClient interface {
 
 var _ instanceDecisionClient = (*daemonClient)(nil)
 
-func instanceDecisionTarget(cmd *cobra.Command, deps commandDeps, options agentInstanceOptions, target string) (instanceDecisionClient, string, error) {
+func instanceDecisionTarget(
+	cmd *cobra.Command,
+	deps commandDeps,
+	options agentInstanceOptions,
+	target string,
+) (instanceDecisionClient, string, error) {
 	base, err := clientFromDeps(deps)
 	if err != nil {
 		return nil, "", err
@@ -48,7 +53,11 @@ func decisionScopeFlags(cmd *cobra.Command, options *agentInstanceOptions) {
 func newInstanceDecisionsCommand(deps commandDeps) *cobra.Command {
 	var options agentInstanceOptions
 	var since string
-	cmd := &cobra.Command{Use: "decisions <agent-or-instance>", Short: "Show action decisions and their reasons", Args: exactOneNonBlankArg()}
+	cmd := &cobra.Command{
+		Use:   "decisions <agent-or-instance>",
+		Short: "Show action decisions and their reasons",
+		Args:  exactOneNonBlankArg(),
+	}
 	decisionScopeFlags(cmd, &options)
 	cmd.Flags().StringVar(&since, cliSinceKey, "", "Start time or duration for action decisions")
 	cmd.RunE = func(cmd *cobra.Command, args []string) error {
@@ -90,7 +99,15 @@ func newInstanceDecisionsCommand(deps commandDeps) *cobra.Command {
 			var out strings.Builder
 			out.WriteString(humanLabel("Time\tAction\tVerdict\tDecided by\tReason\n"))
 			for _, d := range result.Decisions {
-				fmt.Fprintf(&out, "%s\t%s\t%s\t%s\t%s\n", humanTime(d.CreatedAt), d.Summary, humanLabel(d.Verdict), humanLabel(d.DecidedBy), d.Reason)
+				fmt.Fprintf(
+					&out,
+					"%s\t%s\t%s\t%s\t%s\n",
+					humanTime(d.CreatedAt),
+					d.Summary,
+					humanLabel(d.Verdict),
+					humanLabel(d.DecidedBy),
+					d.Reason,
+				)
 			}
 			return out.String()
 		})
@@ -99,9 +116,21 @@ func newInstanceDecisionsCommand(deps commandDeps) *cobra.Command {
 }
 
 func newInstanceAlwaysAskCommand(deps commandDeps) *cobra.Command {
-	list := &cobra.Command{Use: "always-ask <agent-or-instance>", Short: "List always-ask rules", Args: exactOneNonBlankArg()}
-	add := &cobra.Command{Use: "add <agent-or-instance> <subject>", Short: "Add an always-ask rule", Args: cobra.ExactArgs(2)}
-	remove := &cobra.Command{Use: "remove <agent-or-instance> <subject>", Short: "Remove an always-ask rule", Args: cobra.ExactArgs(2)}
+	list := &cobra.Command{
+		Use:   "always-ask <agent-or-instance>",
+		Short: "List always-ask rules",
+		Args:  exactOneNonBlankArg(),
+	}
+	add := &cobra.Command{
+		Use:   "add <agent-or-instance> <subject>",
+		Short: "Add an always-ask rule",
+		Args:  cobra.ExactArgs(2),
+	}
+	remove := &cobra.Command{
+		Use:   "remove <agent-or-instance> <subject>",
+		Short: "Remove an always-ask rule",
+		Args:  cobra.ExactArgs(2),
+	}
 	for _, cmd := range []*cobra.Command{list, add, remove} {
 		var options agentInstanceOptions
 		decisionScopeFlags(cmd, &options)

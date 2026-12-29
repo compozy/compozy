@@ -269,6 +269,38 @@ type PermissionResolvedPayload struct {
 	ToolCall        PermissionToolCall `json:"tool_call"`
 }
 
+type PermissionReviewedPatch struct{}
+
+// PermissionReviewedPayload omits tool arguments and the input digest.
+type PermissionReviewedPayload struct {
+	Event           HookEvent `json:"event"`
+	Timestamp       time.Time `json:"timestamp"`
+	LineageKind     string    `json:"lineage_kind,omitempty"`
+	ParentSessionID string    `json:"parent_session_id,omitempty"`
+	ProfileID       string    `json:"profile_id,omitempty"`
+	SessionID       string    `json:"session_id,omitempty"`
+	SessionName     string    `json:"session_name,omitempty"`
+	SessionType     string    `json:"session_type,omitempty"`
+	AgentName       string    `json:"agent_name,omitempty"`
+	WorkspaceID     string    `json:"workspace_id,omitempty"`
+	Workspace       string    `json:"workspace,omitempty"`
+	WorktreeID      string    `json:"worktree_id,omitempty"`
+	ACPSessionID    string    `json:"acp_session_id,omitempty"`
+	State           string    `json:"state,omitempty"`
+	SoulSnapshotID  string    `json:"soul_snapshot_id,omitempty"`
+	SoulDigest      string    `json:"soul_digest,omitempty"`
+	CreatedAt       time.Time `json:"created_at"`
+	UpdatedAt       time.Time `json:"updated_at"`
+	DecisionID      string    `json:"decision_id"`
+	InstanceID      string    `json:"instance_id"`
+	ToolID          string    `json:"tool_id"`
+	Verdict         string    `json:"verdict"`
+	Risk            string    `json:"risk,omitempty"`
+	Reason          string    `json:"reason"`
+	Model           string    `json:"model,omitempty"`
+	Summary         string    `json:"summary"`
+}
+
 // PermissionSet captures concrete permission atoms that spawned children may only narrow.
 type PermissionSet struct {
 	Tools          []string `json:"tools,omitempty"`
@@ -294,20 +326,4 @@ type PersistenceHealth struct {
 	Status             string `json:"status"`
 	GlobalDBSizeBytes  int64  `json:"global_db_size_bytes"`
 	SessionDBSizeBytes int64  `json:"session_db_size_bytes"`
-}
-
-type PickFilesEffect struct {
-	Directories bool `json:"directories,omitempty"`
-}
-
-// ProbeResult is the structured health output for one downstream agent command.
-type ProbeResult struct {
-	AgentName  string    `json:"agent_name,omitempty"`
-	Provider   string    `json:"provider,omitempty"`
-	Command    string    `json:"command,omitempty"`
-	Executable string    `json:"executable,omitempty"`
-	Status     string    `json:"status"`
-	Error      string    `json:"error,omitempty"`
-	CheckedAt  time.Time `json:"checked_at"`
-	DurationMS int64     `json:"duration_ms"`
 }

@@ -21,7 +21,10 @@ func (f deliveryRunner) Run(ctx context.Context, req backgroundmodel.Request) (b
 	return f(ctx, req)
 }
 
-func newDeliveryHarness(t *testing.T, run deliveryRunner) (*harness, *Session, *globaldb.GlobalDB, <-chan store.DeliveryCheck) {
+func newDeliveryHarness(
+	t *testing.T,
+	run deliveryRunner,
+) (*harness, *Session, *globaldb.GlobalDB, <-chan store.DeliveryCheck) {
 	t.Helper()
 	db := openManagerInputQueueStore(t)
 	h := newHarness(t, WithSessionInputQueueStore(db), WithEventLedger(db))
@@ -29,7 +32,8 @@ func newDeliveryHarness(t *testing.T, run deliveryRunner) (*harness, *Session, *
 	s := createSession(t, h)
 	registerManagerInputQueueSession(t, db, h, s)
 	t.Cleanup(func() { reportSessionStop(t, h, s.ID) })
-	instance, _, err := db.Instances().AdmitCreate(t.Context(), agentinstance.Instance{ProfileID: store.DefaultProfileID, WorkspaceID: h.workspaceID, AgentName: s.AgentName, PermissionCeiling: "{}", CreatedByKind: "human"}, 10)
+	instance, _, err := db.Instances().
+		AdmitCreate(t.Context(), agentinstance.Instance{ProfileID: store.DefaultProfileID, WorkspaceID: h.workspaceID, AgentName: s.AgentName, PermissionCeiling: "{}", CreatedByKind: "human"}, 10)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -64,7 +68,15 @@ func newDeliveryHarness(t *testing.T, run deliveryRunner) (*harness, *Session, *
 func sendDeliveryRequest(t *testing.T, m *Manager, id, messageID, message string) {
 	t.Helper()
 	result, err := m.SendPrompt(t.Context(), id, SendPromptOpts{
-		Caller: PromptCaller{Kind: "human", ID: "operator", Source: "web"}, Message: message, MessageID: messageID, IdempotencyKey: "key-" + messageID, Mode: BusyInputModeQueue,
+		Caller: PromptCaller{
+			Kind:   "human",
+			ID:     "operator",
+			Source: "web",
+		},
+		Message:        message,
+		MessageID:      messageID,
+		IdempotencyKey: "key-" + messageID,
+		Mode:           BusyInputModeQueue,
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -87,25 +99,31 @@ func TestDeliveryChecks(t *testing.T) {
 		t.Parallel()
 		var calls atomic.Int32
 		var hold func()
-		h, first, db, reports := newDeliveryHarness(t, func(_ context.Context, req backgroundmodel.Request) (backgroundmodel.Response, error) {
-			if calls.Add(1)%2 == 1 {
-				hold()
-			}
-			if !strings.Contains(req.Prompt, "Change the file") || !strings.Contains(req.Prompt, "I updated the file.") {
-				t.Errorf("missing delivery evidence: %q", req.Prompt)
-			}
-			return backgroundmodel.Response{JSON: []byte(`{"state":"continue"}`)}, nil
-		})
+		h, first, db, reports := newDeliveryHarness(
+			t,
+			func(_ context.Context, req backgroundmodel.Request) (backgroundmodel.Response, error) {
+				if calls.Add(1)%2 == 1 {
+					hold()
+				}
+				if !strings.Contains(req.Prompt, "Change the file") ||
+					!strings.Contains(req.Prompt, "I updated the file.") {
+					t.Errorf("missing delivery evidence: %q", req.Prompt)
+				}
+				return backgroundmodel.Response{JSON: []byte(`{"state":"continue"}`)}, nil
+			},
+		)
 		ctx := t.Context()
 		second := createSession(t, h)
 		registerManagerInputQueueSession(t, db, h, second)
 		t.Cleanup(func() { reportSessionStop(t, h, second.ID) })
 		for _, s := range []*Session{first, second} {
 			if s == second {
-				if _, err := db.DB().ExecContext(ctx, `UPDATE sessions SET instance_id=(SELECT instance_id FROM sessions WHERE id=?) WHERE id=?`, first.ID, second.ID); err != nil {
+				if _, err := db.DB().
+					ExecContext(ctx, `UPDATE sessions SET instance_id=(SELECT instance_id FROM sessions WHERE id=?) WHERE id=?`, first.ID, second.ID); err != nil {
 					t.Fatal(err)
 				}
-				if _, err := db.DB().ExecContext(ctx, `UPDATE agent_instances SET main_session_id=? WHERE main_session_id=?`, second.ID, first.ID); err != nil {
+				if _, err := db.DB().
+					ExecContext(ctx, `UPDATE agent_instances SET main_session_id=? WHERE main_session_id=?`, second.ID, first.ID); err != nil {
 					t.Fatal(err)
 				}
 			}
@@ -130,7 +148,10 @@ func TestDeliveryChecks(t *testing.T) {
 			h.manager.RecoverDeliveryChecks()
 			drainDelivery(t, h.manager)
 			var count int
-			if err := db.DB().QueryRowContext(ctx, `SELECT count(*) FROM session_input_queue WHERE session_id=? AND message_id=? AND status='sent'`, s.ID, row.CorrectionMessageID).Scan(&count); err != nil || count != 1 {
+			if err := db.DB().
+				QueryRowContext(ctx, `SELECT count(*) FROM session_input_queue WHERE session_id=? AND message_id=? AND status='sent'`, s.ID, row.CorrectionMessageID).
+				Scan(&count); err != nil ||
+				count != 1 {
 				t.Fatalf("sent corrections=%d err=%v", count, err)
 			}
 		}
@@ -140,9 +161,12 @@ func TestDeliveryChecks(t *testing.T) {
 	})
 	t.Run("Should preserve the original reply when the model fails", func(t *testing.T) {
 		t.Parallel()
-		h, s, _, reports := newDeliveryHarness(t, func(context.Context, backgroundmodel.Request) (backgroundmodel.Response, error) {
-			return backgroundmodel.Response{}, errors.New("model unavailable")
-		})
+		h, s, _, reports := newDeliveryHarness(
+			t,
+			func(context.Context, backgroundmodel.Request) (backgroundmodel.Response, error) {
+				return backgroundmodel.Response{}, errors.New("model unavailable")
+			},
+		)
 		sendDeliveryRequest(t, h.manager, s.ID, "request", "Change the file")
 		drainDelivery(t, h.manager)
 		select {
@@ -158,15 +182,18 @@ func TestDeliveryChecks(t *testing.T) {
 	t.Run("Should admit the operator and discard a late correction", func(t *testing.T) {
 		t.Parallel()
 		start, release := make(chan struct{}, 1), make(chan struct{})
-		h, s, db, reports := newDeliveryHarness(t, func(ctx context.Context, _ backgroundmodel.Request) (backgroundmodel.Response, error) {
-			start <- struct{}{}
-			select {
-			case <-release:
-				return backgroundmodel.Response{JSON: []byte(`{"state":"continue"}`)}, nil
-			case <-ctx.Done():
-				return backgroundmodel.Response{}, ctx.Err()
-			}
-		})
+		h, s, db, reports := newDeliveryHarness(
+			t,
+			func(ctx context.Context, _ backgroundmodel.Request) (backgroundmodel.Response, error) {
+				start <- struct{}{}
+				select {
+				case <-release:
+					return backgroundmodel.Response{JSON: []byte(`{"state":"continue"}`)}, nil
+				case <-ctx.Done():
+					return backgroundmodel.Response{}, ctx.Err()
+				}
+			},
+		)
 		sendDeliveryRequest(t, h.manager, s.ID, "initial", "Change the file")
 		select {
 		case <-start:

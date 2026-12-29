@@ -19,7 +19,10 @@ func turnFamilyHookEventDescriptors() map[HookEvent]EventDescriptor {
 		PatchSchema:   "TurnStartPatch",
 	},
 		HookTurnDeliveryChecked: {
-			Event: HookTurnDeliveryChecked, Family: HookEventFamilyTurn, PayloadSchema: "TurnDeliveryCheckedPayload", PatchSchema: introspectionAuthoredContextObservationPatchValue,
+			Event:         HookTurnDeliveryChecked,
+			Family:        HookEventFamilyTurn,
+			PayloadSchema: "TurnDeliveryCheckedPayload",
+			PatchSchema:   introspectionAuthoredContextObservationPatchValue,
 		},
 		HookTurnEnd: {
 			Event:         HookTurnEnd,

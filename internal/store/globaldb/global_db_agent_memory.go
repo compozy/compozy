@@ -20,7 +20,12 @@ func (r *InstanceRepo) MemoryOrigins(k agentmemory.Key) (map[string]agentmemory.
 	}
 	out := make(map[string]agentmemory.Source, len(rows))
 	for _, row := range rows {
-		out[row.EntryDigest] = agentmemory.Source{SessionID: row.SessionID, TurnID: row.TurnID, Quote: row.Quote, CreatedAt: row.CreatedAt}
+		out[row.EntryDigest] = agentmemory.Source{
+			SessionID: row.SessionID,
+			TurnID:    row.TurnID,
+			Quote:     row.Quote,
+			CreatedAt: row.CreatedAt,
+		}
 	}
 	return out, nil
 }
@@ -41,51 +46,76 @@ func (r *InstanceRepo) MemoryIntents(k agentmemory.Key) ([]string, error) {
 
 func (r *InstanceRepo) MemoryRemoved(k agentmemory.Key, source agentmemory.Source) (bool, error) {
 	count, err := r.readQueries.MemoryTurnRemoved(context.Background(), sqlcgen.MemoryTurnRemovedParams{
-		ProfileID: k.ProfileID, Origin: k.Origin, AgentName: k.Agent, SessionID: source.SessionID, TurnID: source.TurnID,
+		ProfileID: k.ProfileID,
+		Origin:    k.Origin,
+		AgentName: k.Agent,
+		SessionID: source.SessionID,
+		TurnID:    source.TurnID,
 	})
 	return count > 0, err
 }
 
 func (r *InstanceRepo) BeginMemoryRemoval(k agentmemory.Key, entries map[string]agentmemory.Source) error {
-	return store.ExecuteWriteOperation(context.Background(), r.db, "record memory removal", func(ctx context.Context, tx *store.WriteTx) error {
-		q := sqlcgen.New(tx)
-		for digest, source := range entries {
-			if err := q.StartMemoryRemoval(ctx, sqlcgen.StartMemoryRemovalParams{
-				ProfileID: k.ProfileID, Origin: k.Origin, AgentName: k.Agent, EntryDigest: digest,
-				SessionID: source.SessionID, TurnID: source.TurnID, RemovedAt: r.now().UnixMilli(),
-			}); err != nil {
-				return err
+	return store.ExecuteWriteOperation(
+		context.Background(),
+		r.db,
+		"record memory removal",
+		func(ctx context.Context, tx *store.WriteTx) error {
+			q := sqlcgen.New(tx)
+			for digest, source := range entries {
+				if err := q.StartMemoryRemoval(ctx, sqlcgen.StartMemoryRemovalParams{
+					ProfileID: k.ProfileID, Origin: k.Origin, AgentName: k.Agent, EntryDigest: digest,
+					SessionID: source.SessionID, TurnID: source.TurnID, RemovedAt: r.now().UnixMilli(),
+				}); err != nil {
+					return err
+				}
 			}
-		}
-		return nil
-	})
+			return nil
+		},
+	)
 }
 
 // CommitMemoryOrigin updates provenance after the Markdown write. An empty next digest completes a deletion.
 func (r *InstanceRepo) CommitMemoryOrigin(k agentmemory.Key, old, next string, source agentmemory.Source) error {
-	return store.ExecuteWriteOperation(context.Background(), r.db, "commit memory origin", func(ctx context.Context, tx *store.WriteTx) error {
-		q := sqlcgen.New(tx)
-		if old != "" {
-			if err := q.DeleteMemoryOrigin(ctx, sqlcgen.DeleteMemoryOriginParams{
-				ProfileID: k.ProfileID, Origin: k.Origin, AgentName: k.Agent, EntryDigest: old,
-			}); err != nil {
-				return err
+	return store.ExecuteWriteOperation(
+		context.Background(),
+		r.db,
+		"commit memory origin",
+		func(ctx context.Context, tx *store.WriteTx) error {
+			q := sqlcgen.New(tx)
+			if old != "" {
+				if err := q.DeleteMemoryOrigin(ctx, sqlcgen.DeleteMemoryOriginParams{
+					ProfileID: k.ProfileID, Origin: k.Origin, AgentName: k.Agent, EntryDigest: old,
+				}); err != nil {
+					return err
+				}
 			}
-		}
-		if next == "" {
-			return q.CompleteMemoryRemoval(ctx, sqlcgen.CompleteMemoryRemovalParams{
-				ProfileID: k.ProfileID, Origin: k.Origin, AgentName: k.Agent, EntryDigest: old,
+			if next == "" {
+				return q.CompleteMemoryRemoval(ctx, sqlcgen.CompleteMemoryRemovalParams{
+					ProfileID: k.ProfileID, Origin: k.Origin, AgentName: k.Agent, EntryDigest: old,
+				})
+			}
+			return q.SetMemoryOrigin(ctx, sqlcgen.SetMemoryOriginParams{
+				ProfileID:   k.ProfileID,
+				Origin:      k.Origin,
+				AgentName:   k.Agent,
+				EntryDigest: next,
+				SessionID:   source.SessionID,
+				TurnID:      source.TurnID,
+				Quote:       source.Quote,
+				CreatedAt:   source.CreatedAt,
 			})
-		}
-		return q.SetMemoryOrigin(ctx, sqlcgen.SetMemoryOriginParams{
-			ProfileID: k.ProfileID, Origin: k.Origin, AgentName: k.Agent, EntryDigest: next, SessionID: source.SessionID,
-			TurnID: source.TurnID, Quote: source.Quote, CreatedAt: source.CreatedAt,
-		})
-	})
+		},
+	)
 }
 
 func (r *InstanceRepo) PruneMemoryRemovals(ctx context.Context, now time.Time) error {
-	return store.ExecuteWriteOperation(ctx, r.db, "prune memory removals", func(ctx context.Context, tx *store.WriteTx) error {
-		return sqlcgen.New(tx).PruneMemoryRemovals(ctx, now.Add(-180*24*time.Hour).UnixMilli())
-	})
+	return store.ExecuteWriteOperation(
+		ctx,
+		r.db,
+		"prune memory removals",
+		func(ctx context.Context, tx *store.WriteTx) error {
+			return sqlcgen.New(tx).PruneMemoryRemovals(ctx, now.Add(-180*24*time.Hour).UnixMilli())
+		},
+	)
 }

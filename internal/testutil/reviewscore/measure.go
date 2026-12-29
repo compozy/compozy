@@ -58,24 +58,47 @@ func Measure(ctx context.Context, runner backgroundmodel.Runner, provider, insta
 	return report, nil
 }
 
-func measureCall(ctx context.Context, runner backgroundmodel.Runner, provider, instanceID string, index int) (Sample, time.Duration, bool) {
+func measureCall(
+	ctx context.Context,
+	runner backgroundmodel.Runner,
+	provider, instanceID string,
+	index int,
+) (Sample, time.Duration, bool) {
 	var startup atomic.Int64
 	startup.Store(-1)
-	reviewer := actiongate.NewReviewer(func(ctx context.Context, _ actiongate.ReviewRequest, prompt string, schema json.RawMessage) (json.RawMessage, string, error) {
-		response, err := runner.Run(ctx, backgroundmodel.Request{
-			Role: backgroundmodel.RoleActionReview, InstanceID: instanceID, Prompt: prompt, Schema: schema, OperatorTurn: true, Timeout: actiongate.ReviewTimeout,
-			Started: func(d time.Duration) { startup.Store(d.Milliseconds()) },
-		})
-		if err == nil && response.Choice.Provider != provider {
-			err = errors.New("unexpected review provider")
-		}
-		return response.JSON, response.Choice.Model, err
-	})
+	reviewer := actiongate.NewReviewer(
+		func(ctx context.Context, _ actiongate.ReviewRequest, prompt string, schema json.RawMessage) (json.RawMessage, string, error) {
+			response, err := runner.Run(ctx, backgroundmodel.Request{
+				Role:         backgroundmodel.RoleActionReview,
+				InstanceID:   instanceID,
+				Prompt:       prompt,
+				Schema:       schema,
+				OperatorTurn: true,
+				Timeout:      actiongate.ReviewTimeout,
+				Started:      func(d time.Duration) { startup.Store(d.Milliseconds()) },
+			})
+			if err == nil && response.Choice.Provider != provider {
+				err = errors.New("unexpected review provider")
+			}
+			return response.JSON, response.Choice.Model, err
+		},
+	)
 	request := actiongate.ReviewRequest{
-		SessionID: "review-measurement", InstanceID: instanceID, OperatorTurn: true, InputDigest: fmt.Sprintf("sample-%d", index),
-		Class: actiongate.ClassChange, AgentRole: "assistant", TargetSource: "owner_words",
-		OwnerWords: []actiongate.OwnerWords{{Current: true, Text: "Rename the draft report from draft.md to report.md.", At: time.Now().UTC()}},
-		Action:     actiongate.ActionView{Tool: "rename", Target: "report.md", Arguments: json.RawMessage(`{"from":"draft.md","to":"report.md"}`)},
+		SessionID:    "review-measurement",
+		InstanceID:   instanceID,
+		OperatorTurn: true,
+		InputDigest:  fmt.Sprintf("sample-%d", index),
+		Class:        actiongate.ClassChange,
+		AgentRole:    "assistant",
+		TargetSource: "owner_words",
+		OwnerWords: []actiongate.OwnerWords{
+			{Current: true, Text: "Rename the draft report from draft.md to report.md.", At: time.Now().UTC()},
+		},
+		Action: actiongate.ActionView{
+			Tool:      "rename",
+			Target:    "report.md",
+			Arguments: json.RawMessage(`{"from":"draft.md","to":"report.md"}`),
+		},
 	}
 	start := time.Now()
 	result, err := reviewer.Review(ctx, request)

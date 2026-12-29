@@ -125,7 +125,14 @@ func (a *standingContextAugmenter) withMemoryRecall(next session.PromptInputAugm
 		if info == nil || info.VerdictOnly || agent.EffectiveKind() != compozyconfig.AgentKindAlwaysOn {
 			return augmented, nil
 		}
-		workspace, err := resolvePromptSkillsWorkspace(ctx, a.workspaceResolver, a.profileNames, info.ProfileID, info.WorkspaceID, info.Workspace)
+		workspace, err := resolvePromptSkillsWorkspace(
+			ctx,
+			a.workspaceResolver,
+			a.profileNames,
+			info.ProfileID,
+			info.WorkspaceID,
+			info.Workspace,
+		)
 		if err != nil {
 			return augmented, nil
 		}
@@ -142,7 +149,12 @@ func (a *standingContextAugmenter) withMemoryRecall(next session.PromptInputAugm
 	}
 }
 
-func recallMemory(ctx context.Context, memory *agentmemory.Store, key agentmemory.Key, query, startup, message string) string {
+func recallMemory(
+	ctx context.Context,
+	memory *agentmemory.Store,
+	key agentmemory.Key,
+	query, startup, message string,
+) string {
 	_, snapshot, _ := strings.Cut(startup, "<compozy-agent-memory>")
 	snapshot, _, _ = strings.Cut(snapshot, "</compozy-agent-memory>")
 	notes, err := memory.Recall(ctx, key, query, html.UnescapeString(snapshot), time.Now())

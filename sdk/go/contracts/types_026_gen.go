@@ -2,6 +2,16 @@
 
 package contracts
 
+type SessionUsageRow struct {
+	SessionID string       `json:"session_id"`
+	Usage     SessionUsage `json:"usage"`
+}
+
+type SessionUsageTurns struct {
+	SessionID string   `json:"session_id"`
+	TurnIDs   []string `json:"turn_ids"`
+}
+
 // SessionUsageWindow selects completed usage receipts in [from, to).
 type SessionUsageWindow struct {
 	SessionID string `json:"session_id"`
@@ -176,28 +186,3 @@ type SkillsListParams struct {
 
 // SourceKind identifies the provenance class for a descriptor.
 type SourceKind string
-
-// SourceRef preserves provenance without creating alternate tool identities.
-type SourceRef struct {
-	Kind            SourceKind `json:"kind"`
-	Owner           string     `json:"owner"`
-	RawServerName   string     `json:"raw_server_name,omitempty"`
-	RawToolName     string     `json:"raw_tool_name,omitempty"`
-	ResourceID      string     `json:"resource_id,omitempty"`
-	ResourceVersion string     `json:"resource_version,omitempty"`
-	ProfileID       string     `json:"profile_id,omitempty"`
-	WorkspaceID     string     `json:"workspace_id,omitempty"`
-	Scope           string     `json:"scope,omitempty"`
-}
-
-/*
-SpawnBudgetPayload is the transport read model for bounded spawn limits. It reports
-the effective budget the daemon enforces for this session's own governed children;
-unset caps resolve to the daemon defaults.
-*/
-type SpawnBudgetPayload struct {
-	MaxChildren           int   `json:"max_children"`
-	MaxDepth              int   `json:"max_depth"`
-	TTLSeconds            int64 `json:"ttl_seconds"`
-	MaxActivePerWorkspace int   `json:"max_active_per_workspace,omitempty"`
-}

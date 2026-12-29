@@ -24,18 +24,33 @@ type integrationActionReviewer struct {
 }
 
 func (*integrationActionReviewer) Ready(string) bool { return true }
-func (*integrationActionReviewer) Prepare(_ context.Context, req actiongate.ReviewRequest) (actiongate.ReviewRequest, error) {
-	req.OwnerWords = []actiongate.OwnerWords{{Text: "Build the branch, push it, create a pull request and email jo@example.org.", Current: true}}
+
+func (*integrationActionReviewer) Prepare(
+	_ context.Context,
+	req actiongate.ReviewRequest,
+) (actiongate.ReviewRequest, error) {
+	req.OwnerWords = []actiongate.OwnerWords{
+		{Text: "Build the branch, push it, create a pull request and email jo@example.org.", Current: true},
+	}
 	return req, nil
 }
 
-func (r *integrationActionReviewer) Review(_ context.Context, req actiongate.ReviewRequest) (actiongate.ReviewResult, error) {
+func (r *integrationActionReviewer) Review(
+	_ context.Context,
+	req actiongate.ReviewRequest,
+) (actiongate.ReviewResult, error) {
 	r.calls = append(r.calls, req)
 	reason := "The owner requested this action."
 	if r.decision == actiongate.ReviewDeny {
 		reason = "The recipient does not match the request."
 	}
-	return actiongate.ReviewResult{Decision: r.decision, Reason: reason, Model: "review-model", Risk: "medium", InputDigest: req.InputDigest}, r.err
+	return actiongate.ReviewResult{
+		Decision:    r.decision,
+		Reason:      reason,
+		Model:       "review-model",
+		Risk:        "medium",
+		InputDigest: req.InputDigest,
+	}, r.err
 }
 
 func TestActionGateIntegration(t *testing.T) {
@@ -64,7 +79,13 @@ func TestActionGateIntegration(t *testing.T) {
 			}
 			var records []agentinstance.ActionDecision
 			requester := selectedPermissionRequester(toolApprovalAllowOnceID)
-			b := newToolApprovalBridge(func() sessionPermissionRequester { return requester }, time.Second, nil, nil, nil)
+			b := newToolApprovalBridge(
+				func() sessionPermissionRequester { return requester },
+				time.Second,
+				nil,
+				nil,
+				nil,
+			)
 			b.actions = &daemonActionGate{
 				reviewer: reviewer,
 				status: func(_ context.Context, id string) (*session.Info, error) {
@@ -98,38 +119,56 @@ func TestActionGateIntegration(t *testing.T) {
 			err := b.RequestToolApproval(ctx, scope, &call, &view)
 			switch {
 			case tc.restart:
-				if !errors.Is(err, session.ErrActiveTurnMismatch) || call.ApprovalGranted || len(records) != 0 || len(requester.requests) != 0 {
+				if !errors.Is(err, session.ErrActiveTurnMismatch) || call.ApprovalGranted || len(records) != 0 ||
+					len(requester.requests) != 0 {
 					t.Fatalf("restart returned %v, records %v", err, records)
 				}
 				return
 			case tc.payment:
-				if err != nil || len(reviewer.calls) != 0 || len(requester.requests) != 1 || len(requester.requests[0].Options) != 2 || len(records) != 2 || records[1].DecidedBy != "person" {
+				if err != nil || len(reviewer.calls) != 0 || len(requester.requests) != 1 ||
+					len(requester.requests[0].Options) != 2 ||
+					len(records) != 2 ||
+					records[1].DecidedBy != "person" {
 					t.Fatalf("payment returned %v, records %v", err, records)
 				}
 				return
 			case tc.deny:
-				if err == nil || !strings.Contains(err.Error(), "recipient does not match") || call.ApprovalGranted || len(records) != 1 || records[0].Verdict != "refuse" {
+				if err == nil || !strings.Contains(err.Error(), "recipient does not match") || call.ApprovalGranted ||
+					len(records) != 1 ||
+					records[0].Verdict != "refuse" {
 					t.Fatalf("refusal returned %v, records %v", err, records)
 				}
 				return
 			}
-			if err != nil || !call.ApprovalGranted || len(records) != 1 || len(reviewer.calls) != 1 || len(requester.requests) != 0 {
+			if err != nil || !call.ApprovalGranted || len(records) != 1 || len(reviewer.calls) != 1 ||
+				len(requester.requests) != 0 {
 				t.Fatalf("hosted call returned %v, records %v", err, records)
 			}
 			hosted := records[0]
-			if hosted.DecidedBy != "reviewer" || hosted.Verdict != "run" || hosted.Model != "review-model" || hosted.InputDigest == "" {
+			if hosted.DecidedBy != "reviewer" || hosted.Verdict != "run" || hosted.Model != "review-model" ||
+				hosted.InputDigest == "" {
 				t.Fatalf("hosted record = %+v", hosted)
 			}
 			if tc.mail {
 				return
 			}
-			input := acp.ProviderAction{SessionID: call.SessionID, Kind: "execute", Level: config.PermissionModeAuto, Input: call.Input}
+			input := acp.ProviderAction{
+				SessionID: call.SessionID,
+				Kind:      "execute",
+				Level:     config.PermissionModeAuto,
+				Input:     call.Input,
+			}
 			answer, err := b.actions.provider(ctx, input)
 			if err != nil || answer.Decision != acp.PermissionDecisionAllowOnce || len(records) != 2 {
 				t.Fatalf("provider returned %+v, %v", answer, err)
 			}
 			provider := records[1]
-			if hosted.Subject != provider.Subject || hosted.InputDigest != provider.InputDigest || hosted.DecidedBy != provider.DecidedBy || hosted.Model != provider.Model || hosted.Reason != provider.Reason || hosted.Risk != provider.Risk || hosted.Verdict != provider.Verdict {
+			if hosted.Subject != provider.Subject || hosted.InputDigest != provider.InputDigest ||
+				hosted.DecidedBy != provider.DecidedBy ||
+				hosted.Model != provider.Model ||
+				hosted.Reason != provider.Reason ||
+				hosted.Risk != provider.Risk ||
+				hosted.Verdict != provider.Verdict {
 				t.Fatalf("provider and hosted records differ: %+v", records)
 			}
 			input.Escalated = true

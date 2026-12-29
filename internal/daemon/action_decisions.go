@@ -51,7 +51,12 @@ func recordActionDecision(ctx context.Context, state *bootState, d agentinstance
 func publishPermissionReview(ctx context.Context, state *bootState, d agentinstance.ActionDecision) {
 	info, err := state.sessions.Status(ctx, d.SessionID)
 	if err != nil || info == nil {
-		state.logger.WarnContext(ctx, "Cannot resolve the session for the permission review hook", "session_id", d.SessionID)
+		state.logger.WarnContext(
+			ctx,
+			"Cannot resolve the session for the permission review hook",
+			"session_id",
+			d.SessionID,
+		)
 		return
 	}
 	err = state.hookDispatcher.DispatchPermissionReviewed(ctx, hooks.PermissionReviewedPayload{

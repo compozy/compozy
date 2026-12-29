@@ -64,8 +64,14 @@ func (p *AgentProcess) providerAction(ctx context.Context, request RequestPermis
 		}
 	}
 	return p.actionGate(ctx, ProviderAction{
-		SessionID: p.compozySessionID, TurnID: turnID, Kind: string(kind), Cwd: cwd, Roots: p.permissions.roots,
-		Input: raw, Level: p.permissions.mode, Denied: decision == decisionRejectOnce || decision == decisionRejectAlways,
+		SessionID:     p.compozySessionID,
+		TurnID:        turnID,
+		Kind:          string(kind),
+		Cwd:           cwd,
+		Roots:         p.permissions.roots,
+		Input:         raw,
+		Level:         p.permissions.mode,
+		Denied:        decision == decisionRejectOnce || decision == decisionRejectAlways,
 		Rejected:      p.permissionDenials.Contains(permissionRequestDigest(request)),
 		Permitted:     source == permissionSourceRule && decision == decisionAllowOnce,
 		Inspection:    source == permissionSourceInspection,
@@ -76,7 +82,8 @@ func (p *AgentProcess) providerAction(ctx context.Context, request RequestPermis
 
 func onceOptions(options []acpsdk.PermissionOption) []acpsdk.PermissionOption {
 	return slices.DeleteFunc(slices.Clone(options), func(option acpsdk.PermissionOption) bool {
-		return option.Kind == acpsdk.PermissionOptionKindAllowAlways || option.Kind == acpsdk.PermissionOptionKindRejectAlways
+		return option.Kind == acpsdk.PermissionOptionKindAllowAlways ||
+			option.Kind == acpsdk.PermissionOptionKindRejectAlways
 	})
 }
 
@@ -86,7 +93,8 @@ func permissionAnswerAllowed(response RequestPermissionResponse, options []acpsd
 	}
 	for _, option := range options {
 		if option.OptionId == response.Outcome.Selected.OptionId {
-			return option.Kind == acpsdk.PermissionOptionKindAllowOnce || option.Kind == acpsdk.PermissionOptionKindAllowAlways
+			return option.Kind == acpsdk.PermissionOptionKindAllowOnce ||
+				option.Kind == acpsdk.PermissionOptionKindAllowAlways
 		}
 	}
 	return false

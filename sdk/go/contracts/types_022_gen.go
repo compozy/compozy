@@ -4,6 +4,12 @@ package contracts
 
 import "time"
 
+// RetryStrategy identifies how failed runs should be retried.
+type RetryStrategy string
+
+// RiskClass classifies the safety posture of a tool.
+type RiskClass string
+
 type Row struct {
 	ID          string            `json:"id"`
 	Title       string            `json:"title"`
@@ -202,29 +208,4 @@ type SessionAttentionObservationPatch struct{}
 type SessionChangePending struct {
 	Questions int `json:"questions"`
 	Approvals int `json:"approvals"`
-}
-
-// SessionChangedNotification is the latest committed snapshot for an annotated session.
-type SessionChangedNotification struct {
-	SessionID         string                   `json:"session_id"`
-	WorkspaceID       string                   `json:"workspace_id,omitempty"`
-	Revision          int64                    `json:"revision"`
-	Annotation        SessionAnnotationPayload `json:"annotation"`
-	Runtime           SessionRuntimePayload    `json:"runtime"`
-	Activity          string                   `json:"activity"`
-	Turn              *ExtensionSessionTurn    `json:"turn,omitempty"`
-	StoppedBy         string                   `json:"stopped_by,omitempty"`
-	StopSeq           int64                    `json:"stop_seq"`
-	Released          bool                     `json:"released"`
-	Archived          bool                     `json:"archived"`
-	Deleted           bool                     `json:"deleted"`
-	Pending           SessionChangePending     `json:"pending"`
-	LastProviderError string                   `json:"last_provider_error,omitempty"`
-}
-
-type SessionChildWorktree struct {
-	ID     string `json:"id"`
-	Name   string `json:"name"`
-	Branch string `json:"branch"`
-	Base   string `json:"base"`
 }

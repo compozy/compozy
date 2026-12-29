@@ -63,7 +63,12 @@ func (r *FollowUpReads) Observe(seq int, result tools.ToolResult) {
 	defer r.mu.Unlock()
 	r.messages[int64(seq)] = messages
 }
-func (r *FollowUpReads) check(i followups.Item, calls []agentinstance.CheckInToolCall, evidence []ReadEvidence) followups.Check {
+
+func (r *FollowUpReads) check(
+	i followups.Item,
+	calls []agentinstance.CheckInToolCall,
+	evidence []ReadEvidence,
+) followups.Check {
 	c := followups.Check{Item: i}
 	if !i.Bound() {
 		return c
@@ -92,7 +97,14 @@ func (r *FollowUpReads) check(i followups.Item, calls []agentinstance.CheckInToo
 	}
 	return c
 }
-func (s *CheckService) followUpChecks(ctx context.Context, target *CheckTarget, occurrence string, items []followups.Item, out TriageOutcome) []followups.Check {
+
+func (s *CheckService) followUpChecks(
+	ctx context.Context,
+	target *CheckTarget,
+	occurrence string,
+	items []followups.Item,
+	out TriageOutcome,
+) []followups.Check {
 	if target.Preview || len(items) == 0 {
 		return nil
 	}

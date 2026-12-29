@@ -3,6 +3,9 @@
     "pages": [
         "index",
         "add",
+        "archive",
+        "edit",
+        "forget",
         "history",
         "inspect",
         "remove",

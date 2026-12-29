@@ -41,7 +41,8 @@ type Check struct {
 }
 
 func (i Item) matches(p Proof, open []Item) bool {
-	if p.ID == "" || len(p.ID) > 512 || i.SourceAccount != p.Account || i.Person == "" || !strings.EqualFold(i.Person, p.Person) {
+	if p.ID == "" || len(p.ID) > 512 || i.SourceAccount != p.Account || i.Person == "" ||
+		!strings.EqualFold(i.Person, p.Person) {
 		return false
 	}
 	if p.Sent == p.Received || p.Received != (i.Kind == "reply") {
@@ -54,7 +55,8 @@ func (i Item) matches(p Proof, open []Item) bool {
 		return false
 	}
 	for _, o := range open {
-		if o.ID != i.ID && o.InstanceID == i.InstanceID && (o.State == "open" || o.State == "snoozed") && strings.EqualFold(o.Subject, i.Subject) {
+		if o.ID != i.ID && o.InstanceID == i.InstanceID && (o.State == "open" || o.State == "snoozed") &&
+			strings.EqualFold(o.Subject, i.Subject) {
 			return false
 		}
 	}

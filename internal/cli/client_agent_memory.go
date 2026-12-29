@@ -21,7 +21,8 @@ func (c *daemonClient) AgentMemory(
 	}
 	if operation == agentMemoryEditOperation || operation == agentMemoryForgetOperation {
 		mutation, ok := body.(agentMemoryEntryMutation)
-		if !ok || mutation.digest == "" || mutation.digest == "." || mutation.digest == ".." || strings.Contains(mutation.digest, "/") {
+		if !ok || mutation.digest == "" || mutation.digest == "." || mutation.digest == ".." ||
+			strings.Contains(mutation.digest, "/") {
 			return nil, cliErrorf("invalid memory entry digest")
 		}
 		path += "/" + url.PathEscape(mutation.digest)

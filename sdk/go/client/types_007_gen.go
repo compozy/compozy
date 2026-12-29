@@ -7,6 +7,61 @@ import (
 	"time"
 )
 
+// ChangePatchPayload is a daemon API value.
+type ChangePatchPayload struct {
+	Path        string `json:"path"`
+	Patch       string `json:"patch,omitempty"`
+	TooLarge    bool   `json:"too_large,omitzero"`
+	Sensitive   bool   `json:"sensitive,omitzero"`
+	Fingerprint string `json:"fingerprint"`
+}
+
+// ChangeSet is a daemon API value.
+type ChangeSet struct {
+	TabIDs     []TabID                 `json:"tab_ids,omitempty"`
+	TabSplit   []TabID                 `json:"tab_split,omitempty"`
+	TabUnsplit []TabID                 `json:"tab_unsplit,omitempty"`
+	DesktopIDs []DesktopID             `json:"desktop_ids,omitempty"`
+	WindowIDs  []WindowID              `json:"window_ids,omitempty"`
+	NodeIDs    []WindowmanagerNodeID   `json:"node_ids,omitempty"`
+	ClientIDs  []WindowmanagerClientID `json:"client_ids,omitempty"`
+}
+
+// ChangeSidePayload is a daemon API value.
+type ChangeSidePayload struct {
+	Text      *string `json:"text,omitempty"`
+	Sensitive bool    `json:"sensitive,omitzero"`
+}
+
+// ChangeTotalsPayload is a daemon API value.
+type ChangeTotalsPayload struct {
+	Files     int  `json:"files"`
+	Additions int  `json:"additions"`
+	Deletions int  `json:"deletions"`
+	Partial   bool `json:"partial,omitzero"`
+}
+
+// CheckCredentialSourceResponse is a daemon API value.
+type CheckCredentialSourceResponse struct {
+	Source CredentialSource `json:"source"`
+}
+
+// CheckInCase is a daemon API value.
+type CheckInCase struct {
+	ID            string `json:"id"`
+	AttemptID     string `json:"attempt_id"`
+	ProposalIndex int    `json:"proposal_index"`
+	ProposalTitle string `json:"proposal_title"`
+}
+
+// CheckInProposalSummary is a daemon API value.
+type CheckInProposalSummary struct {
+	Cases        []CheckInCase         `json:"cases,omitempty"`
+	Dispositions []ProposalDisposition `json:"dispositions,omitempty"`
+	AutoAccepted int64                 `json:"auto_accepted"`
+	Waiting      int64                 `json:"waiting"`
+}
+
 // CheckInSource is a daemon API value.
 type CheckInSource struct {
 	SourceID      string `json:"source_id"`
@@ -389,46 +444,3 @@ type CmdPaletteViewSessionOpenResponse struct {
 
 // CmdpaletteActionKind is a daemon API value.
 type CmdpaletteActionKind string
-
-// CommandFlag is a daemon API value.
-type CommandFlag struct {
-	Name       string          `json:"name"`
-	Field      string          `json:"field"`
-	Type       CommandFlagType `json:"type"`
-	Repeatable bool            `json:"repeatable"`
-	Required   bool            `json:"required"`
-	Nullable   bool            `json:"nullable"`
-	Enum       []string        `json:"enum,omitempty"`
-	Default    json.RawMessage `json:"default,omitempty"`
-	Minimum    *float64        `json:"minimum,omitempty"`
-	Maximum    *float64        `json:"maximum,omitempty"`
-}
-
-// CommandFlagType is a daemon API value.
-type CommandFlagType string
-
-const (
-	CommandFlagTypeString  CommandFlagType = "string"
-	CommandFlagTypeBoolean CommandFlagType = "boolean"
-	CommandFlagTypeInteger CommandFlagType = "integer"
-	CommandFlagTypeNumber  CommandFlagType = "number"
-)
-
-// CommandID is a daemon API value.
-type CommandID string
-
-// CompleteRequest is a daemon API value.
-type CompleteRequest struct {
-	Protocol              string `json:"protocol"`
-	ControllerID          string `json:"controller_computer_id"`
-	MoveID                string `json:"move_id"`
-	ComputerID            string `json:"computer_id"`
-	SessionID             string `json:"session_id"`
-	Attempt               int64  `json:"attempt"`
-	PreparedReceiptDigest string `json:"prepared_receipt_digest"`
-}
-
-// ComponentImageRequest is a daemon API value.
-type ComponentImageRequest struct {
-	URL string `json:"url"`
-}

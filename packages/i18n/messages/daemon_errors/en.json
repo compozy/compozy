@@ -1138,5 +1138,7 @@
     "daemon_errors_remote_caller_stale": "The other computer restarted. Try again.",
     "daemon_errors_remote_caller_unavailable": "The other computer cannot confirm agents now. Try again in a moment.",
     "daemon_errors_person_only": "Only a person can perform this action.",
-    "daemon_errors_act_mode_requires_schedule": "Select a schedule to use Act mode."
+    "daemon_errors_act_mode_requires_schedule": "Select a schedule to use Act mode.",
+    "daemon_errors_repeated_without_progress": "The agent repeated the same call without progress.",
+    "daemon_errors_follow_up_quote_missing": "The conversation does not contain the quoted text."
 }

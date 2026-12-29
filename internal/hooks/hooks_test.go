@@ -1785,20 +1785,31 @@ func TestDispatchPermissionAndContextHooksApplyPatches(t *testing.T) {
 	t.Run("Should observe a review for the matching tool without a decision patch", func(t *testing.T) {
 		t.Parallel()
 		received := make(chan PermissionReviewedPayload, 1)
-		observer := newTestHooks(t, WithNativeDeclarations([]HookDecl{{
-			Name: "review-observer", Event: HookPermissionReviewed, Mode: HookModeAsync, ExecutorKind: HookExecutorNative,
-			Matcher: HookMatcher{ToolName: "compozy__terminal_exec"},
-		}}), WithExecutorResolver(testExecutorResolver(map[string]Executor{
-			"review-observer": NewTypedNativeExecutor(func(_ context.Context, _ RegisteredHook, p PermissionReviewedPayload) (PermissionReviewedPatch, error) {
-				received <- p
-				return PermissionReviewedPatch{}, nil
-			}),
+		observer := newTestHooks(t, WithNativeDeclarations([]HookDecl{
+			{
+				Name:         "review-observer",
+				Event:        HookPermissionReviewed,
+				Mode:         HookModeAsync,
+				ExecutorKind: HookExecutorNative,
+				Matcher:      HookMatcher{ToolName: "compozy__terminal_exec"},
+			},
+		}), WithExecutorResolver(testExecutorResolver(map[string]Executor{
+			"review-observer": NewTypedNativeExecutor(
+				func(_ context.Context, _ RegisteredHook, p PermissionReviewedPayload) (PermissionReviewedPatch, error) {
+					received <- p
+					return PermissionReviewedPatch{}, nil
+				},
+			),
 		})))
 		if err := observer.Rebuild(t.Context()); err != nil {
 			t.Fatal(err)
 		}
 		if err := observer.DispatchPermissionReviewed(t.Context(), PermissionReviewedPayload{
-			Event: HookPermissionReviewed, DecisionID: "adec-example", ToolID: "compozy__terminal_exec", Verdict: "run", Reason: "Inspection",
+			Event:      HookPermissionReviewed,
+			DecisionID: "adec-example",
+			ToolID:     "compozy__terminal_exec",
+			Verdict:    "run",
+			Reason:     "Inspection",
 		}); err != nil {
 			t.Fatal(err)
 		}

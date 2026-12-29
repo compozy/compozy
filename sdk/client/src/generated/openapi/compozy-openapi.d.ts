@@ -331,8 +331,27 @@ export interface paths {
     delete: operations["archiveAgentInstance"];
     options?: never;
     head?: never;
-    /** Update instance checks or operator-owned daily spend limits */
+    /** Update instance checks, budgets, follow-ups, automatic memory or skill approval */
     patch: operations["updateAgentInstance"];
+    trace?: never;
+  };
+  "/api/agent-instances/{id}/always-ask": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** List subjects that require an operator decision */
+    get: operations["listAgentInstanceAlwaysAsk"];
+    /** Require an operator decision for a tool or command */
+    put: operations["addAgentInstanceAlwaysAsk"];
+    post?: never;
+    /** Remove an operator decision rule */
+    delete: operations["removeAgentInstanceAlwaysAsk"];
+    options?: never;
+    head?: never;
+    patch?: never;
     trace?: never;
   };
   "/api/agent-instances/{id}/away": {
@@ -387,6 +406,23 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/api/agent-instances/{id}/decisions": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** List redacted action decisions in reverse time order */
+    get: operations["listAgentInstanceDecisions"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/api/agent-instances/{id}/ensure-main": {
     parameters: {
       query?: never;
@@ -402,6 +438,41 @@ export interface paths {
     options?: never;
     head?: never;
     patch?: never;
+    trace?: never;
+  };
+  "/api/agent-instances/{id}/follow-ups": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** List commitments and expected replies */
+    get: operations["listAgentInstanceFollowUps"];
+    put?: never;
+    /** Add a manual follow-up */
+    post: operations["addAgentInstanceFollowUp"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/agent-instances/{id}/follow-ups/{follow_up_id}": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    /** Reschedule, snooze, complete or dismiss a follow-up */
+    patch: operations["updateAgentInstanceFollowUp"];
     trace?: never;
   };
   "/api/agent-instances/{id}/occurrences/{occurrence}": {
@@ -1143,6 +1214,23 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/api/agents/{name}/memory/archive": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Read archived agent memory (experimental) */
+    get: operations["getAgentMemoryArchive"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/api/agents/{name}/memory/entries": {
     parameters: {
       query?: never;
@@ -1160,6 +1248,24 @@ export interface paths {
     head?: never;
     /** Replace matching memory text (experimental) */
     patch: operations["replaceAgentMemory"];
+    trace?: never;
+  };
+  "/api/agents/{name}/memory/entries/{entry_digest}": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    post?: never;
+    /** Forget a memory note by digest (operator only) (experimental) */
+    delete: operations["forgetAgentMemoryEntry"];
+    options?: never;
+    head?: never;
+    /** Edit a memory note by digest (operator only) (experimental) */
+    patch: operations["editAgentMemoryEntry"];
     trace?: never;
   };
   "/api/agents/{name}/memory/history": {
@@ -11720,6 +11826,21 @@ export interface components {
       url?: string;
       view?: string;
     };
+    ActionDecision: {
+      /** Format: date-time */
+      created_at: string;
+      decided_by: string;
+      id: string;
+      instance_id: string;
+      model?: string;
+      reason: string;
+      risk?: string;
+      session_id: string;
+      subject?: string;
+      summary: string;
+      tool_id: string;
+      verdict: string;
+    };
     ActionDecl: {
       auto_accept: boolean;
       id: string;
@@ -11764,6 +11885,20 @@ export interface components {
       name: string;
       registration: string;
       webauthn?: components["schemas"]["WebAuthnRegistration"] | null;
+    };
+    AddFollowUpRequest: {
+      /** Format: date-time */
+      due_at?: string | null;
+      due_date_only?: boolean;
+      kind?: string;
+      owner?: string;
+      person?: string;
+      source_account?: string;
+      source_ref?: string;
+      source_tool?: string;
+      subject?: string;
+      timezone?: string;
+      title: string;
     };
     AddMarketplaceSourceRequest: {
       name?: string;
@@ -11927,6 +12062,12 @@ export interface components {
       agent: string;
       session_id: string;
     };
+    AgentInstanceAlwaysAskRequest: {
+      subject: string;
+    };
+    AgentInstanceAlwaysAskResponse: {
+      subjects: string[];
+    };
     AgentInstanceAwayResponse: {
       /** Format: date-time */
       last_seen_at: string | null;
@@ -12005,6 +12146,10 @@ export interface components {
       /** Format: int64 */
       tokens: number;
     };
+    AgentInstanceDecisionsResponse: {
+      decisions: components["schemas"]["ActionDecision"][];
+      next_cursor: string;
+    };
     AgentInstanceDispositionResponse: {
       disposition: components["schemas"]["AgentInstanceProposalDisposition"];
     };
@@ -12042,6 +12187,7 @@ export interface components {
       agent_name: string;
       attention_dismissible: boolean;
       authority_status: string;
+      auto_memory_enabled: boolean;
       checks_enabled: boolean;
       created: boolean;
       /** Format: date-time */
@@ -12051,6 +12197,7 @@ export interface components {
       /** Format: int64 */
       failure_streak: number;
       fatigue_limit: number;
+      follow_ups_enabled: boolean;
       /** Format: int64 */
       held_wakes: number;
       id: string;
@@ -12218,32 +12365,68 @@ export interface components {
     AgentInstanceUnsnoozeResponse: {
       cleared: boolean;
     };
-    /** @description Set exactly one of checks_enabled, daily_budget, or skill_auto_approve. An empty daily_budget object removes both caps. Only an operator can turn skill_auto_approve on. */
+    /** @description Set exactly one instance setting. An empty daily_budget object removes both caps. Only the operator can enable skill auto-approval or change follow-ups or automatic memory. */
     AgentInstanceUpdateRequest: {
+      auto_memory_enabled?: boolean | null;
       checks_enabled?: boolean | null;
       daily_budget?: components["schemas"]["AgentInstanceDailyBudgetInput"] | null;
+      follow_ups_enabled?: boolean | null;
       skill_auto_approve?: boolean | null;
     } & (
       | {
+          /** @enum {unknown|null} */
+          auto_memory_enabled?: null;
           checks_enabled: boolean;
           /** @enum {unknown|null} */
           daily_budget?: null;
           /** @enum {unknown|null} */
+          follow_ups_enabled?: null;
+          /** @enum {unknown|null} */
           skill_auto_approve?: null;
         }
       | {
+          /** @enum {unknown|null} */
+          auto_memory_enabled?: null;
           /** @enum {unknown|null} */
           checks_enabled?: null;
           daily_budget: components["schemas"]["AgentInstanceDailyBudgetInput"];
           /** @enum {unknown|null} */
+          follow_ups_enabled?: null;
+          /** @enum {unknown|null} */
           skill_auto_approve?: null;
         }
       | {
           /** @enum {unknown|null} */
+          auto_memory_enabled?: null;
+          /** @enum {unknown|null} */
           checks_enabled?: null;
           /** @enum {unknown|null} */
           daily_budget?: null;
+          /** @enum {unknown|null} */
+          follow_ups_enabled?: null;
           skill_auto_approve: boolean;
+        }
+      | {
+          /** @enum {unknown|null} */
+          auto_memory_enabled?: null;
+          /** @enum {unknown|null} */
+          checks_enabled?: null;
+          /** @enum {unknown|null} */
+          daily_budget?: null;
+          follow_ups_enabled: boolean;
+          /** @enum {unknown|null} */
+          skill_auto_approve?: null;
+        }
+      | {
+          auto_memory_enabled: boolean;
+          /** @enum {unknown|null} */
+          checks_enabled?: null;
+          /** @enum {unknown|null} */
+          daily_budget?: null;
+          /** @enum {unknown|null} */
+          follow_ups_enabled?: null;
+          /** @enum {unknown|null} */
+          skill_auto_approve?: null;
         }
     );
     AgentLimitsPayload: {
@@ -12365,6 +12548,17 @@ export interface components {
       budget: components["schemas"]["AgentMemoryBudget"];
       content: string;
       digest: string;
+      entries?: components["schemas"]["AgentMemoryEntry"][];
+    };
+    AgentMemoryEditRequest: {
+      text: string;
+    };
+    AgentMemoryEntry: {
+      entry_digest: string;
+      learned: boolean;
+      session_id?: string;
+      text: string;
+      turn_id?: string;
     };
     AgentMemoryHistoryResponse: {
       revisions: components["schemas"]["AgentMemoryRevision"][];
@@ -16247,6 +16441,12 @@ export interface components {
       max: number;
       window: string;
     };
+    FollowUpResponse: {
+      follow_up: components["schemas"]["Item"];
+    };
+    FollowUpsResponse: {
+      follow_ups: components["schemas"]["Item"][];
+    };
     ForkLoopRequest: {
       /** Format: int64 */
       generation: number;
@@ -17612,6 +17812,39 @@ export interface components {
     };
     /** @enum {string} */
     IssueSeverity: "error" | "warning" | "warn" | "info";
+    Item: {
+      /** Format: date-time */
+      closed_at?: string | null;
+      closed_reason?: string;
+      /** Format: int64 */
+      deadline_generation: number;
+      /** Format: date-time */
+      due_at?: string | null;
+      due_date_only: boolean;
+      id: string;
+      instance_id: string;
+      kind: string;
+      /** Format: date-time */
+      last_check_at?: string | null;
+      last_check_error?: string;
+      /** Format: int64 */
+      nudged_generation: number;
+      origin: string;
+      owner: string;
+      person?: string;
+      quote?: string;
+      /** Format: date-time */
+      snoozed_until?: string | null;
+      source_account?: string;
+      source_ref?: string;
+      source_session_id?: string;
+      source_tool?: string;
+      source_turn_id?: string;
+      state: string;
+      subject?: string;
+      timezone?: string;
+      title: string;
+    };
     JobPayload: {
       agent_name: string;
       author_level?: string;
@@ -24878,9 +25111,11 @@ export interface components {
       check_in_max_tool_calls: number;
       check_in_max_write_calls: number;
       check_in_tools: string;
+      delivery_check: boolean;
       inspection: components["schemas"]["SettingsInspectionPattern"][];
       max_active_instances: number;
       max_proposals: number;
+      repeat_limit: number;
       /** Format: double */
       rotation_threshold: number;
       triage_timeout: string;
@@ -24894,9 +25129,11 @@ export interface components {
       check_in_max_tool_calls?: number | null;
       check_in_max_write_calls?: number | null;
       check_in_tools?: string | null;
+      delivery_check?: boolean | null;
       inspection?: components["schemas"]["SettingsInspectionPattern"][] | null;
       max_active_instances?: number | null;
       max_proposals?: number | null;
+      repeat_limit?: number | null;
       /** Format: double */
       rotation_threshold?: number | null;
       triage_timeout?: string | null;
@@ -25322,6 +25559,7 @@ export interface components {
         | "agent.heartbeat.wake.after"
         | "session.health.update.after"
         | "turn.start"
+        | "turn.delivery_checked"
         | "turn.end"
         | "message.start"
         | "message.delta"
@@ -25330,6 +25568,7 @@ export interface components {
         | "tool.post_call"
         | "tool.post_error"
         | "permission.request"
+        | "permission.reviewed"
         | "permission.resolved"
         | "permission.denied"
         | "credential.requested"
@@ -25392,7 +25631,8 @@ export interface components {
         | "loop.execution.lease_recovered"
         | "loop.execution.released"
         | "loop.execution.completed"
-        | "loop.execution.failed";
+        | "loop.execution.failed"
+        | "agent.instance.follow_up.changed";
       /** @enum {string} */
       executor_kind?: "native" | "subprocess" | "wasm";
       matcher: components["schemas"]["HookMatcher"];
@@ -29154,6 +29394,17 @@ export interface components {
       version?: string;
       workspace_id?: string;
     };
+    UpdateFollowUpRequest: {
+      clear_due?: boolean;
+      /** Format: date-time */
+      due_at?: string | null;
+      due_date_only?: boolean;
+      evidence?: string;
+      /** Format: date-time */
+      snoozed_until?: string | null;
+      state?: string;
+      timezone?: string;
+    };
     UpdateJobRequest: {
       clear_expires_at?: boolean;
       delivery_mode?: string | null;
@@ -32893,6 +33144,312 @@ export interface operations {
       };
     };
   };
+  listAgentInstanceAlwaysAsk: {
+    parameters: {
+      query?: {
+        /** @description Read one profile's rows by name */
+        profile?: string;
+        /** @description Read the owner-labeled all-profiles aggregate */
+        all_profiles?: boolean;
+      };
+      header?: never;
+      path: {
+        /** @description Instance ID */
+        id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Current rule subjects */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["AgentInstanceAlwaysAskResponse"];
+        };
+      };
+      /** @description Invalid profile selection */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ProfileErrorPayload"];
+        };
+      };
+      /** @description Request failed */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Request failed */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Request failed */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Request failed */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Request failed */
+      429: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Request failed */
+      500: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Request failed */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+    };
+  };
+  addAgentInstanceAlwaysAsk: {
+    parameters: {
+      query?: {
+        /** @description Act as this profile by name */
+        profile?: string;
+      };
+      header?: never;
+      path: {
+        /** @description Instance ID */
+        id: string;
+      };
+      cookie?: never;
+    };
+    /** @description JSON request body */
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["AgentInstanceAlwaysAskRequest"];
+      };
+    };
+    responses: {
+      /** @description Current rule subjects */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["AgentInstanceAlwaysAskResponse"];
+        };
+      };
+      /** @description Invalid profile selection */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ProfileErrorPayload"];
+        };
+      };
+      /** @description Request failed */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Request failed */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Request failed */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Request failed */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Request failed */
+      429: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Request failed */
+      500: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Request failed */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+    };
+  };
+  removeAgentInstanceAlwaysAsk: {
+    parameters: {
+      query?: {
+        /** @description Act as this profile by name */
+        profile?: string;
+      };
+      header?: never;
+      path: {
+        /** @description Instance ID */
+        id: string;
+      };
+      cookie?: never;
+    };
+    /** @description JSON request body */
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["AgentInstanceAlwaysAskRequest"];
+      };
+    };
+    responses: {
+      /** @description Current rule subjects */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["AgentInstanceAlwaysAskResponse"];
+        };
+      };
+      /** @description Invalid profile selection */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ProfileErrorPayload"];
+        };
+      };
+      /** @description Request failed */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Request failed */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Request failed */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Request failed */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Request failed */
+      429: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Request failed */
+      500: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Request failed */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+    };
+  };
   getAgentInstanceAway: {
     parameters: {
       query?: {
@@ -33326,6 +33883,112 @@ export interface operations {
       };
     };
   };
+  listAgentInstanceDecisions: {
+    parameters: {
+      query?: {
+        /** @description Earliest RFC3339 timestamp */
+        since?: string;
+        /** @description Next page cursor */
+        cursor?: string;
+        /** @description Page size from 1 to 100 */
+        limit?: number;
+        /** @description Read one profile's rows by name */
+        profile?: string;
+        /** @description Read the owner-labeled all-profiles aggregate */
+        all_profiles?: boolean;
+      };
+      header?: never;
+      path: {
+        /** @description Instance ID */
+        id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Action decisions */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["AgentInstanceDecisionsResponse"];
+        };
+      };
+      /** @description Invalid profile selection */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ProfileErrorPayload"];
+        };
+      };
+      /** @description Request failed */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Request failed */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Request failed */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Request failed */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Request failed */
+      429: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Request failed */
+      500: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Request failed */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+    };
+  };
   ensureAgentInstanceMain: {
     parameters: {
       query?: {
@@ -33348,6 +34011,316 @@ export interface operations {
         };
         content: {
           "application/json": components["schemas"]["AgentInstanceResponse"];
+        };
+      };
+      /** @description Invalid profile selection */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ProfileErrorPayload"];
+        };
+      };
+      /** @description Request failed */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Request failed */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Request failed */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Request failed */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Request failed */
+      429: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Request failed */
+      500: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Request failed */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+    };
+  };
+  listAgentInstanceFollowUps: {
+    parameters: {
+      query?: {
+        /** @description Filter by open, snoozed, done or dismissed */
+        state?: string;
+        /** @description Read one profile's rows by name */
+        profile?: string;
+        /** @description Read the owner-labeled all-profiles aggregate */
+        all_profiles?: boolean;
+      };
+      header?: never;
+      path: {
+        /** @description Instance ID */
+        id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Follow-ups */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["FollowUpsResponse"];
+        };
+      };
+      /** @description Invalid profile selection */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ProfileErrorPayload"];
+        };
+      };
+      /** @description Request failed */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Request failed */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Request failed */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Request failed */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Request failed */
+      429: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Request failed */
+      500: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Request failed */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+    };
+  };
+  addAgentInstanceFollowUp: {
+    parameters: {
+      query?: {
+        /** @description Act as this profile by name */
+        profile?: string;
+      };
+      header?: never;
+      path: {
+        /** @description Instance ID */
+        id: string;
+      };
+      cookie?: never;
+    };
+    /** @description JSON request body */
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["AddFollowUpRequest"];
+      };
+    };
+    responses: {
+      /** @description Created */
+      201: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["FollowUpResponse"];
+        };
+      };
+      /** @description Invalid profile selection */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ProfileErrorPayload"];
+        };
+      };
+      /** @description Request failed */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Request failed */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Request failed */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Request failed */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Request failed */
+      429: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Request failed */
+      500: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Request failed */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+    };
+  };
+  updateAgentInstanceFollowUp: {
+    parameters: {
+      query?: {
+        /** @description Act as this profile by name */
+        profile?: string;
+      };
+      header?: never;
+      path: {
+        /** @description Instance ID or @owner to resolve the instance from the follow-up */
+        id: string;
+        /** @description Follow-up ID */
+        follow_up_id: string;
+      };
+      cookie?: never;
+    };
+    /** @description JSON request body */
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["UpdateFollowUpRequest"];
+      };
+    };
+    responses: {
+      /** @description Updated */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["FollowUpResponse"];
         };
       };
       /** @description Invalid profile selection */
@@ -37861,6 +38834,106 @@ export interface operations {
       };
     };
   };
+  getAgentMemoryArchive: {
+    parameters: {
+      query?: {
+        /** @description Workspace selecting the agent definition */
+        workspace?: string;
+        /** @description Act as this profile by name */
+        profile?: string;
+      };
+      header?: never;
+      path: {
+        /** @description Agent name */
+        name: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description OK */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["AgentMemoryDocument"];
+        };
+      };
+      /** @description Invalid request or profile selection */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Caller identity is missing or stale */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Caller cannot access this agent memory */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Agent, workspace or revision not found */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description agent_memory_conflict: reload the current digest */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description agent_not_always_on, agent_memory_entry_too_large, agent_memory_budget_exceeded or invalid input */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Memory persistence failed */
+      500: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Memory service unavailable */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+    };
+  };
   addAgentMemory: {
     parameters: {
       query?: {
@@ -38090,6 +39163,215 @@ export interface operations {
     requestBody: {
       content: {
         "application/json": components["schemas"]["AgentMemoryReplaceRequest"];
+      };
+    };
+    responses: {
+      /** @description OK */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["AgentMemoryDocument"];
+        };
+      };
+      /** @description Invalid request or profile selection */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Caller identity is missing or stale */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Caller cannot access this agent memory */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Agent, workspace or revision not found */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description agent_memory_conflict: reload the current digest */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description agent_not_always_on, agent_memory_entry_too_large, agent_memory_budget_exceeded or invalid input */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Memory persistence failed */
+      500: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Memory service unavailable */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+    };
+  };
+  forgetAgentMemoryEntry: {
+    parameters: {
+      query?: {
+        /** @description Workspace selecting the agent definition */
+        workspace?: string;
+        /** @description Act as this profile by name */
+        profile?: string;
+      };
+      header?: never;
+      path: {
+        /** @description Agent name */
+        name: string;
+        /** @description Digest of the current or archived note */
+        entry_digest: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description OK */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["AgentMemoryDocument"];
+        };
+      };
+      /** @description Invalid request or profile selection */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Caller identity is missing or stale */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Caller cannot access this agent memory */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Agent, workspace or revision not found */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description agent_memory_conflict: reload the current digest */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description agent_not_always_on, agent_memory_entry_too_large, agent_memory_budget_exceeded or invalid input */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Memory persistence failed */
+      500: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Memory service unavailable */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+    };
+  };
+  editAgentMemoryEntry: {
+    parameters: {
+      query?: {
+        /** @description Workspace selecting the agent definition */
+        workspace?: string;
+        /** @description Act as this profile by name */
+        profile?: string;
+      };
+      header?: never;
+      path: {
+        /** @description Agent name */
+        name: string;
+        /** @description Digest of the current or archived note */
+        entry_digest: string;
+      };
+      cookie?: never;
+    };
+    /** @description JSON request body */
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["AgentMemoryEditRequest"];
       };
     };
     responses: {
@@ -50210,6 +51492,7 @@ export interface operations {
           | "agent.heartbeat.wake.after"
           | "session.health.update.after"
           | "turn.start"
+          | "turn.delivery_checked"
           | "turn.end"
           | "message.start"
           | "message.delta"
@@ -50218,6 +51501,7 @@ export interface operations {
           | "tool.post_call"
           | "tool.post_error"
           | "permission.request"
+          | "permission.reviewed"
           | "permission.resolved"
           | "permission.denied"
           | "credential.requested"
@@ -50280,7 +51564,8 @@ export interface operations {
           | "loop.execution.lease_recovered"
           | "loop.execution.released"
           | "loop.execution.completed"
-          | "loop.execution.failed";
+          | "loop.execution.failed"
+          | "agent.instance.follow_up.changed";
         /** @description Hook source */
         source?: "native" | "config" | "agent_definition" | "skill";
         /** @description Hook mode */
@@ -76517,6 +77802,7 @@ export interface operations {
           | "agent.heartbeat.wake.after"
           | "session.health.update.after"
           | "turn.start"
+          | "turn.delivery_checked"
           | "turn.end"
           | "message.start"
           | "message.delta"
@@ -76525,6 +77811,7 @@ export interface operations {
           | "tool.post_call"
           | "tool.post_error"
           | "permission.request"
+          | "permission.reviewed"
           | "permission.resolved"
           | "permission.denied"
           | "credential.requested"
@@ -76587,7 +77874,8 @@ export interface operations {
           | "loop.execution.lease_recovered"
           | "loop.execution.released"
           | "loop.execution.completed"
-          | "loop.execution.failed";
+          | "loop.execution.failed"
+          | "agent.instance.follow_up.changed";
         /** @description Hook execution outcome */
         outcome?: "applied" | "denied" | "failed" | "skipped" | "dropped" | "rejected";
         /** @description Only runs recorded since this timestamp */

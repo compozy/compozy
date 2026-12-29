@@ -70,7 +70,8 @@ func Classify(c Call) Classification {
 	case kind == "search" || c.Inspection:
 		result.Class = ClassInspect
 	case remote:
-		if c.ReadOnly && !c.Destructive && !outwardTool(id) && !toolVerb(id, "update", "create", "post", "replace", "edit", "write") {
+		if c.ReadOnly && !c.Destructive && !outwardTool(id) &&
+			!toolVerb(id, "update", "create", "post", "replace", "edit", "write") {
 			result.Class = ClassRead
 		} else {
 			result.Class = ClassOutward

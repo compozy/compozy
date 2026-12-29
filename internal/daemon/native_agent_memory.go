@@ -132,13 +132,19 @@ func (n *daemonNativeTools) agentMemoryCall(
 	case toolspkg.ToolIDAgentMemorySearch:
 		if input.Document != "" {
 			if input.Query != "" || input.IncludeSessions {
-				return toolspkg.ToolResult{}, nativeInputError(req.ToolID, errors.New("use document without query or include_sessions"))
+				return toolspkg.ToolResult{}, nativeInputError(
+					req.ToolID,
+					errors.New("use document without query or include_sessions"),
+				)
 			}
 			result, err = n.nativeMemoryDocument(key, input.Document)
 			break
 		}
 		if input.Query == "" {
-			return toolspkg.ToolResult{}, nativeInputError(req.ToolID, errors.New("specify a query or a memory document"))
+			return toolspkg.ToolResult{}, nativeInputError(
+				req.ToolID,
+				errors.New("specify a query or a memory document"),
+			)
 		}
 		var results []agentmemory.SearchResult
 		results, err = n.deps.AgentMemory.Search(key, input.Query)

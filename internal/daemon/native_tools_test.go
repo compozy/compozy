@@ -18150,7 +18150,8 @@ func TestAgentMemoryNativeTools(t *testing.T) {
 				!strings.Contains(string(result.Structured), "remember deployments") {
 				t.Fatalf("search lost note: %s", result.Structured)
 			}
-			if item.input == `{"document":"current"}` && !strings.Contains(string(result.Structured), `"entry_digest":`) {
+			if item.input == `{"document":"current"}` &&
+				!strings.Contains(string(result.Structured), `"entry_digest":`) {
 				t.Fatalf("missing entry digest: %s", result.Structured)
 			}
 			if item.id == toolspkg.ToolIDAgentMemoryRemove &&

@@ -26,22 +26,45 @@ func (r *actionJobRuntime) GetJob(context.Context, string) (automation.Job, erro
 
 func TestActionJobFacts(t *testing.T) {
 	t.Parallel()
-	owner := &session.Info{ID: "caller", ProfileID: "p", WorkspaceID: "w", AgentName: "worker", EffectivePermissions: "auto"}
-	runtime := &actionJobRuntime{job: automation.Job{ID: "j", ProfileID: "p", WorkspaceID: "w", AgentName: "worker", Source: automation.JobSourceDynamic, CreatedAt: time.Unix(10, 0)}}
+	owner := &session.Info{
+		ID:                   "caller",
+		ProfileID:            "p",
+		WorkspaceID:          "w",
+		AgentName:            "worker",
+		EffectivePermissions: "auto",
+	}
+	runtime := &actionJobRuntime{
+		job: automation.Job{
+			ID:          "j",
+			ProfileID:   "p",
+			WorkspaceID: "w",
+			AgentName:   "worker",
+			Source:      automation.JobSourceDynamic,
+			CreatedAt:   time.Unix(10, 0),
+		},
+	}
 	state := &bootState{automation: runtime}
 	classify := func(tool, input string) actiongate.Class {
-		c := actiongate.Call{Tool: "compozy__automation_jobs_" + tool, Agent: owner.AgentName, Input: json.RawMessage(input)}
+		c := actiongate.Call{
+			Tool:  "compozy__automation_jobs_" + tool,
+			Agent: owner.AgentName,
+			Input: json.RawMessage(input),
+		}
 		collectActionFacts(t.Context(), state, owner, &c)
 		return actiongate.Classify(c).Class
 	}
 	const job = `{"job_id":"j"}`
-	if classify("create", `{"agent_name":"worker","workspace":"w"}`) != actiongate.ClassChange || classify("create", `{"agent_name":"worker","workspace":"other"}`) != actiongate.ClassPersonOnly {
+	if classify("create", `{"agent_name":"worker","workspace":"w"}`) != actiongate.ClassChange ||
+		classify("create", `{"agent_name":"worker","workspace":"other"}`) != actiongate.ClassPersonOnly {
 		t.Fatal("A schedule must stay in the caller workspace.")
 	}
 	if classify("delete", job) != actiongate.ClassPersonOnly {
 		t.Fatal("A matching target agent does not prove creation.")
 	}
-	ctx := workspaceaccess.WithOrigin(t.Context(), workspaceaccess.Origin{Kind: workspaceaccess.ActorAgentSession, ID: owner.ID})
+	ctx := workspaceaccess.WithOrigin(
+		t.Context(),
+		workspaceaccess.Origin{Kind: workspaceaccess.ActorAgentSession, ID: owner.ID},
+	)
 	state.actionAuthors.record(ctx, runtime.job)
 	if classify("delete", job) != actiongate.ClassChange {
 		t.Fatal("The creator can submit its job deletion for review.")
@@ -65,12 +88,20 @@ func TestActionJobFacts(t *testing.T) {
 func TestActionSessionFacts(t *testing.T) {
 	t.Parallel()
 	owner := &session.Info{ID: "caller", ProfileID: "p", WorkspaceID: "w"}
-	side := &session.Info{ID: "side", ProfileID: "p", WorkspaceID: "w", Lineage: &store.SessionLineage{Kind: store.LineageKindSide, ParentSessionID: owner.ID}}
+	side := &session.Info{
+		ID:          "side",
+		ProfileID:   "p",
+		WorkspaceID: "w",
+		Lineage:     &store.SessionLineage{Kind: store.LineageKindSide, ParentSessionID: owner.ID},
+	}
 	var authors actionAuthors
 	if authors.ownsSession(owner, side) {
 		t.Fatal("A shared parent does not prove creation.")
 	}
-	ctx := workspaceaccess.WithOrigin(t.Context(), workspaceaccess.Origin{Kind: workspaceaccess.ActorAgentSession, ID: owner.ID})
+	ctx := workspaceaccess.WithOrigin(
+		t.Context(),
+		workspaceaccess.Origin{Kind: workspaceaccess.ActorAgentSession, ID: owner.ID},
+	)
 	authors.recordSide(ctx, side.ID)
 	if !authors.ownsSession(owner, side) {
 		t.Fatal("The daemon knows the creator.")
@@ -132,10 +163,14 @@ func TestActionMergeFacts(t *testing.T) {
 		collectActionFacts(t.Context(), &bootState{}, owner, &c)
 		return actiongate.Classify(c).Class
 	}
-	if classify("acp__execute") != actiongate.ClassChange || classify("compozy__terminal_exec") != actiongate.ClassPersonOnly {
+	if classify("acp__execute") != actiongate.ClassChange ||
+		classify("compozy__terminal_exec") != actiongate.ClassPersonOnly {
 		t.Fatal("Provider rules apply only to the provider request.")
 	}
-	owner.PermissionRules = append(owner.PermissionRules, store.SessionPermissionRule{Kind: "execute", Decision: "deny"})
+	owner.PermissionRules = append(
+		owner.PermissionRules,
+		store.SessionPermissionRule{Kind: "execute", Decision: "deny"},
+	)
 	if classify("acp__execute") != actiongate.ClassPersonOnly {
 		t.Fatal("A denial overrides an allow rule.")
 	}
@@ -154,9 +189,16 @@ func TestActionPushFacts(t *testing.T) {
 		return []byte(answers[strings.Join(args, " ")]), nil
 	}
 	classify := func(command string) actiongate.Classification {
-		return actiongate.Classify(actiongate.Call{Kind: "execute", Command: command, Cwd: item.Path, Repository: func(remote string) (string, string, string) {
-			return actionPushFacts(t.Context(), read, item, remote)
-		}})
+		return actiongate.Classify(
+			actiongate.Call{
+				Kind:    "execute",
+				Command: command,
+				Cwd:     item.Path,
+				Repository: func(remote string) (string, string, string) {
+					return actionPushFacts(t.Context(), read, item, remote)
+				},
+			},
+		)
 	}
 	const push = "git push --force-with-lease origin HEAD"
 	if got := classify(push); got.Class != actiongate.ClassOutward || got.Target != "example.org/team/repo" {

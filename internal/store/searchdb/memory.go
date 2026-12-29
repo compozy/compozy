@@ -35,7 +35,12 @@ func (s *Store) replaceMemory(ctx context.Context, k MemoryScope, notes []Memory
 				archived = 1
 			}
 			if err := q.AddMemoryNote(ctx, sqlcgen.AddMemoryNoteParams{
-				ProfileID: k.ProfileID, Origin: k.Origin, AgentName: k.Agent, EntryDigest: note.Digest, Archived: archived, Content: note.Text,
+				ProfileID:   k.ProfileID,
+				Origin:      k.Origin,
+				AgentName:   k.Agent,
+				EntryDigest: note.Digest,
+				Archived:    archived,
+				Content:     note.Text,
 			}); err != nil {
 				return err
 			}
@@ -66,7 +71,14 @@ WHERE memory_notes_fts MATCH ? AND n.profile_id=? AND n.origin=? AND n.agent_nam
 AND (? OR n.archived=0) ORDER BY rank,n.id`
 
 // FindMemory returns text from the files only. The index supplies scoped candidates.
-func (s *Store) FindMemory(ctx context.Context, k MemoryScope, notes []MemoryNote, query string, recall bool, startup map[string]bool) ([]MemoryNote, error) {
+func (s *Store) FindMemory(
+	ctx context.Context,
+	k MemoryScope,
+	notes []MemoryNote,
+	query string,
+	recall bool,
+	startup map[string]bool,
+) ([]MemoryNote, error) {
 	terms := memoryTerms(query, recall)
 	if len(terms) == 0 {
 		return nil, nil
@@ -82,14 +94,20 @@ func (s *Store) FindMemory(ctx context.Context, k MemoryScope, notes []MemoryNot
 			hits = make(map[string]bool)
 			err = s.snapshot(ctx, func(tx *sql.Tx) error {
 				// dynamic-sql: sqlc cannot parse MATCH on a virtual table.
-				return readRows(ctx, tx, findMemoryNotes, []any{matchExpression(terms, " OR "), k.ProfileID, k.Origin, k.Agent, !recall}, func(rows *sql.Rows) error {
-					var id string
-					if err := rows.Scan(&id); err != nil {
-						return err
-					}
-					hits[id] = true
-					return nil
-				})
+				return readRows(
+					ctx,
+					tx,
+					findMemoryNotes,
+					[]any{matchExpression(terms, " OR "), k.ProfileID, k.Origin, k.Agent, !recall},
+					func(rows *sql.Rows) error {
+						var id string
+						if err := rows.Scan(&id); err != nil {
+							return err
+						}
+						hits[id] = true
+						return nil
+					},
+				)
 			})
 			if err != nil {
 				return nil, err
@@ -147,7 +165,28 @@ func memoryTerms(query string, recall bool) []string {
 			continue
 		}
 		switch term {
-		case "use", "the", "and", "for", "from", "that", "this", "with", "what", "how", "can", "you", "please", "que", "uma", "para", "com", "por", "como", "qual", "dos", "das":
+		case "use",
+			"the",
+			"and",
+			"for",
+			"from",
+			"that",
+			"this",
+			"with",
+			"what",
+			"how",
+			"can",
+			"you",
+			"please",
+			"que",
+			"uma",
+			"para",
+			"com",
+			"por",
+			"como",
+			"qual",
+			"dos",
+			"das":
 			continue
 		}
 		terms = append(terms, term)

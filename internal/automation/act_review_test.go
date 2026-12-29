@@ -10,8 +10,11 @@ func TestActOwnerWords(t *testing.T) {
 		{"agent", `[]`, ""},
 		{"package", `["event text"]`, ""},
 	} {
-		words, _, err := actOwnerWords(Job{AuthoredBy: tc.author, AuthorWordsJSON: tc.evidence, Prompt: "agent instruction"})
-		if err != nil || (tc.want == "" && len(words) != 0) || (tc.want != "" && (len(words) != 1 || words[0] != tc.want)) {
+		words, _, err := actOwnerWords(
+			Job{AuthoredBy: tc.author, AuthorWordsJSON: tc.evidence, Prompt: "agent instruction"},
+		)
+		if err != nil || (tc.want == "" && len(words) != 0) ||
+			(tc.want != "" && (len(words) != 1 || words[0] != tc.want)) {
 			t.Fatalf("%s evidence = %q, %v", tc.author, words, err)
 		}
 	}

@@ -50,6 +50,20 @@
             "resource": "computers",
             "app_access": "denied"
         },
+        "addAgentInstanceAlwaysAsk": {
+            "typescript": "import { Compozy } from \"@compozy/client\";\n\nconst compozy = await Compozy.connect();\nconst result = await compozy.agents.addAgentInstanceAlwaysAsk({ path: { \"id\": \"id\" }, body: { /* request fields */ } });",
+            "go": "c, err := client.New(ctx)\nif err != nil { return err }\n\nresult, err := c.AddAgentInstanceAlwaysAsk(ctx, client.AddAgentInstanceAlwaysAskParams{ID: \"id\"}, client.AgentInstanceAlwaysAskRequest{ /* request fields */ })\nif err != nil { return err }\nfmt.Println(result)",
+            "kind": "json",
+            "resource": "agents",
+            "app_access": "denied"
+        },
+        "addAgentInstanceFollowUp": {
+            "typescript": "import { Compozy } from \"@compozy/client\";\n\nconst compozy = await Compozy.connect();\nconst result = await compozy.agents.addAgentInstanceFollowUp({ path: { \"id\": \"id\" }, body: { /* request fields */ } });",
+            "go": "c, err := client.New(ctx)\nif err != nil { return err }\n\nresult, err := c.AddAgentInstanceFollowUp(ctx, client.AddAgentInstanceFollowUpParams{ID: \"id\"}, client.AddFollowUpRequest{ /* request fields */ })\nif err != nil { return err }\nfmt.Println(result)",
+            "kind": "json",
+            "resource": "agents",
+            "app_access": "denied"
+        },
         "addAgentMemory": {
             "typescript": "import { Compozy } from \"@compozy/client\";\n\nconst compozy = await Compozy.connect();\nconst result = await compozy.agents.addAgentMemory({ path: { \"name\": \"name\" }, body: { /* request fields */ } });",
             "go": "c, err := client.New(ctx)\nif err != nil { return err }\n\nresult, err := c.AddAgentMemory(ctx, client.AddAgentMemoryParams{Name: \"name\"}, client.AgentMemoryAddRequest{ /* request fields */ })\nif err != nil { return err }\nfmt.Println(result)",
@@ -1562,6 +1576,13 @@
             "resource": "agents",
             "app_access": "denied"
         },
+        "editAgentMemoryEntry": {
+            "typescript": "import { Compozy } from \"@compozy/client\";\n\nconst compozy = await Compozy.connect();\nconst result = await compozy.agents.editAgentMemoryEntry({ path: { \"name\": \"name\", \"entry_digest\": \"entry_digest\" }, body: { /* request fields */ } });",
+            "go": "c, err := client.New(ctx)\nif err != nil { return err }\n\nresult, err := c.EditAgentMemoryEntry(ctx, client.EditAgentMemoryEntryParams{Name: \"name\", EntryDigest: \"entry_digest\"}, client.AgentMemoryEditRequest{ /* request fields */ })\nif err != nil { return err }\nfmt.Println(result)",
+            "kind": "json",
+            "resource": "agents",
+            "app_access": "denied"
+        },
         "editSessionLabels": {
             "typescript": "import { Compozy } from \"@compozy/client\";\n\nconst compozy = await Compozy.connect();\nconst result = await compozy.sessions.editSessionLabels({ body: { /* request fields */ } });",
             "go": "c, err := client.New(ctx)\nif err != nil { return err }\n\nresult, err := c.EditSessionLabels(ctx, client.EditSessionLabelsParams{}, client.SessionLabelEdit(\"{}\"))\nif err != nil { return err }\nfmt.Println(result)",
@@ -1652,6 +1673,13 @@
             "kind": "json",
             "resource": "workspaces",
             "app_access": "allowed"
+        },
+        "forgetAgentMemoryEntry": {
+            "typescript": "import { Compozy } from \"@compozy/client\";\n\nconst compozy = await Compozy.connect();\nconst result = await compozy.agents.forgetAgentMemoryEntry({ path: { \"name\": \"name\", \"entry_digest\": \"entry_digest\" } });",
+            "go": "c, err := client.New(ctx)\nif err != nil { return err }\n\nresult, err := c.ForgetAgentMemoryEntry(ctx, client.ForgetAgentMemoryEntryParams{Name: \"name\", EntryDigest: \"entry_digest\"})\nif err != nil { return err }\nfmt.Println(result)",
+            "kind": "json",
+            "resource": "agents",
+            "app_access": "denied"
         },
         "forkLoopRun": {
             "typescript": "import { Compozy } from \"@compozy/client\";\n\nconst compozy = await Compozy.connect();\nconst result = await compozy.loops.forkLoopRun({ path: { \"workspace_id\": \"workspace_id\", \"run_id\": \"run_id\" }, body: { /* request fields */ } });",
@@ -1775,6 +1803,13 @@
         "getAgentMemory": {
             "typescript": "import { Compozy } from \"@compozy/client\";\n\nconst compozy = await Compozy.connect();\nconst result = await compozy.agents.getAgentMemory({ path: { \"name\": \"name\" } });",
             "go": "c, err := client.New(ctx)\nif err != nil { return err }\n\nresult, err := c.GetAgentMemory(ctx, client.GetAgentMemoryParams{Name: \"name\"})\nif err != nil { return err }\nfmt.Println(result)",
+            "kind": "json",
+            "resource": "agents",
+            "app_access": "denied"
+        },
+        "getAgentMemoryArchive": {
+            "typescript": "import { Compozy } from \"@compozy/client\";\n\nconst compozy = await Compozy.connect();\nconst result = await compozy.agents.getAgentMemoryArchive({ path: { \"name\": \"name\" } });",
+            "go": "c, err := client.New(ctx)\nif err != nil { return err }\n\nresult, err := c.GetAgentMemoryArchive(ctx, client.GetAgentMemoryArchiveParams{Name: \"name\"})\nif err != nil { return err }\nfmt.Println(result)",
             "kind": "json",
             "resource": "agents",
             "app_access": "denied"
@@ -2843,9 +2878,30 @@
             "resource": "agents",
             "app_access": "denied"
         },
+        "listAgentInstanceAlwaysAsk": {
+            "typescript": "import { Compozy } from \"@compozy/client\";\n\nconst compozy = await Compozy.connect();\nconst result = await compozy.agents.listAgentInstanceAlwaysAsk({ path: { \"id\": \"id\" } });",
+            "go": "c, err := client.New(ctx)\nif err != nil { return err }\n\nresult, err := c.ListAgentInstanceAlwaysAsk(ctx, client.ListAgentInstanceAlwaysAskParams{ID: \"id\"})\nif err != nil { return err }\nfmt.Println(result)",
+            "kind": "json",
+            "resource": "agents",
+            "app_access": "denied"
+        },
         "listAgentInstanceCheckIns": {
             "typescript": "import { Compozy } from \"@compozy/client\";\n\nconst compozy = await Compozy.connect();\nconst result = await compozy.agents.listAgentInstanceCheckIns({ path: { \"id\": \"id\" } });",
             "go": "c, err := client.New(ctx)\nif err != nil { return err }\n\nresult, err := c.ListAgentInstanceCheckIns(ctx, client.ListAgentInstanceCheckInsParams{ID: \"id\"})\nif err != nil { return err }\nfmt.Println(result)",
+            "kind": "json",
+            "resource": "agents",
+            "app_access": "denied"
+        },
+        "listAgentInstanceDecisions": {
+            "typescript": "import { Compozy } from \"@compozy/client\";\n\nconst compozy = await Compozy.connect();\nconst result = await compozy.agents.listAgentInstanceDecisions({ path: { \"id\": \"id\" } });",
+            "go": "c, err := client.New(ctx)\nif err != nil { return err }\n\nresult, err := c.ListAgentInstanceDecisions(ctx, client.ListAgentInstanceDecisionsParams{ID: \"id\"})\nif err != nil { return err }\nfmt.Println(result)",
+            "kind": "json",
+            "resource": "agents",
+            "app_access": "denied"
+        },
+        "listAgentInstanceFollowUps": {
+            "typescript": "import { Compozy } from \"@compozy/client\";\n\nconst compozy = await Compozy.connect();\nconst result = await compozy.agents.listAgentInstanceFollowUps({ path: { \"id\": \"id\" } });",
+            "go": "c, err := client.New(ctx)\nif err != nil { return err }\n\nresult, err := c.ListAgentInstanceFollowUps(ctx, client.ListAgentInstanceFollowUpsParams{ID: \"id\"})\nif err != nil { return err }\nfmt.Println(result)",
             "kind": "json",
             "resource": "agents",
             "app_access": "denied"
@@ -4390,6 +4446,13 @@
             "resource": "settings",
             "app_access": "denied"
         },
+        "removeAgentInstanceAlwaysAsk": {
+            "typescript": "import { Compozy } from \"@compozy/client\";\n\nconst compozy = await Compozy.connect();\nconst result = await compozy.agents.removeAgentInstanceAlwaysAsk({ path: { \"id\": \"id\" }, body: { /* request fields */ } });",
+            "go": "c, err := client.New(ctx)\nif err != nil { return err }\n\nresult, err := c.RemoveAgentInstanceAlwaysAsk(ctx, client.RemoveAgentInstanceAlwaysAskParams{ID: \"id\"}, client.AgentInstanceAlwaysAskRequest{ /* request fields */ })\nif err != nil { return err }\nfmt.Println(result)",
+            "kind": "json",
+            "resource": "agents",
+            "app_access": "denied"
+        },
         "removeAgentMemory": {
             "typescript": "import { Compozy } from \"@compozy/client\";\n\nconst compozy = await Compozy.connect();\nconst result = await compozy.agents.removeAgentMemory({ path: { \"name\": \"name\" }, body: { /* request fields */ } });",
             "go": "c, err := client.New(ctx)\nif err != nil { return err }\n\nresult, err := c.RemoveAgentMemory(ctx, client.RemoveAgentMemoryParams{Name: \"name\"}, client.AgentMemoryRemoveRequest{ /* request fields */ })\nif err != nil { return err }\nfmt.Println(result)",
@@ -5345,6 +5408,13 @@
         "updateAgentInstance": {
             "typescript": "import { Compozy } from \"@compozy/client\";\n\nconst compozy = await Compozy.connect();\nconst result = await compozy.agents.updateAgentInstance({ path: { \"id\": \"id\" }, body: { /* request fields */ } });",
             "go": "c, err := client.New(ctx)\nif err != nil { return err }\n\nresult, err := c.UpdateAgentInstance(ctx, client.UpdateAgentInstanceParams{ID: \"id\"}, client.AgentInstanceUpdateRequest{ /* request fields */ })\nif err != nil { return err }\nfmt.Println(result)",
+            "kind": "json",
+            "resource": "agents",
+            "app_access": "denied"
+        },
+        "updateAgentInstanceFollowUp": {
+            "typescript": "import { Compozy } from \"@compozy/client\";\n\nconst compozy = await Compozy.connect();\nconst result = await compozy.agents.updateAgentInstanceFollowUp({ path: { \"id\": \"id\", \"follow_up_id\": \"follow_up_id\" }, body: { /* request fields */ } });",
+            "go": "c, err := client.New(ctx)\nif err != nil { return err }\n\nresult, err := c.UpdateAgentInstanceFollowUp(ctx, client.UpdateAgentInstanceFollowUpParams{ID: \"id\", FollowUpID: \"follow_up_id\"}, client.UpdateFollowUpRequest{ /* request fields */ })\nif err != nil { return err }\nfmt.Println(result)",
             "kind": "json",
             "resource": "agents",
             "app_access": "denied"

@@ -1399,25 +1399,41 @@ func TestAgentInstanceCommands(t *testing.T) {
 	t.Run("Should send the item ID and a local snooze date without looking through instances", func(t *testing.T) {
 		t.Parallel()
 		var changed atomic.Bool
-		client := &daemonClient{target: LocalClientTarget("/tmp/compozy.sock"), httpClient: &http.Client{Transport: roundTripperFunc(func(req *http.Request) (*http.Response, error) {
-			res := httptest.NewRecorder()
-			res.Header().Set("Content-Type", "application/json")
-			switch req.URL.Path {
-			case "/api/profiles":
-				res.Body.WriteString(`[{"name":"default","state":"active"}]`)
-			case "/api/agent-instances/@owner/follow-ups/fup_12":
-				var input contract.UpdateFollowUpRequest
-				if err := json.NewDecoder(req.Body).Decode(&input); err != nil || req.Method != http.MethodPatch || input.State != "snoozed" || input.SnoozedUntil == nil || input.SnoozedUntil.Local().Format(time.DateOnly) != "2027-01-06" {
-					t.Errorf("snooze: %+v %v", input, err)
+		client := &daemonClient{
+			target: LocalClientTarget("/tmp/compozy.sock"),
+			httpClient: &http.Client{Transport: roundTripperFunc(func(req *http.Request) (*http.Response, error) {
+				res := httptest.NewRecorder()
+				res.Header().Set("Content-Type", "application/json")
+				switch req.URL.Path {
+				case "/api/profiles":
+					res.Body.WriteString(`[{"name":"default","state":"active"}]`)
+				case "/api/agent-instances/@owner/follow-ups/fup_12":
+					var input contract.UpdateFollowUpRequest
+					if err := json.NewDecoder(req.Body).
+						Decode(&input); err != nil || req.Method != http.MethodPatch || input.State != "snoozed" || input.SnoozedUntil == nil ||
+						input.SnoozedUntil.Local().Format(time.DateOnly) != "2027-01-06" {
+						t.Errorf("snooze: %+v %v", input, err)
+					}
+					changed.Store(true)
+					res.Body.WriteString(`{"follow_up":{"id":"fup_12","state":"snoozed"}}`)
+				default:
+					t.Errorf("unexpected request: %s", req.URL.Path)
 				}
-				changed.Store(true)
-				res.Body.WriteString(`{"follow_up":{"id":"fup_12","state":"snoozed"}}`)
-			default:
-				t.Errorf("unexpected request: %s", req.URL.Path)
-			}
-			return res.Result(), nil
-		})}}
-		out, _, err := executeRootCommand(t, newWorkspaceTestDeps(t, client), "agent", "instance", "follow-ups", "snooze", "fup_12", "--until", "2027-01-06", "--json")
+				return res.Result(), nil
+			})},
+		}
+		out, _, err := executeRootCommand(
+			t,
+			newWorkspaceTestDeps(t, client),
+			"agent",
+			"instance",
+			"follow-ups",
+			"snooze",
+			"fup_12",
+			"--until",
+			"2027-01-06",
+			"--json",
+		)
 		if err != nil || !changed.Load() || !strings.Contains(out, "snoozed") {
 			t.Fatalf("snooze: %s %v", out, err)
 		}
@@ -1546,7 +1562,9 @@ func TestAgentInstanceCommands(t *testing.T) {
 						body = `{"follow_ups":[{"id":"fup_1","kind":"reply","title":"Contract","state":"open","last_check_error":"login"}]}`
 					case http.MethodPost:
 						var input contract.AddFollowUpRequest
-						if err := json.NewDecoder(r.Body).Decode(&input); err != nil || input.Title != "Call the bank" || input.DueAt == nil || input.DueAt.Local().Hour() != 10 {
+						if err := json.NewDecoder(r.Body).
+							Decode(&input); err != nil || input.Title != "Call the bank" || input.DueAt == nil ||
+							input.DueAt.Local().Hour() != 10 {
 							t.Errorf("follow-up request: %+v %v", input, err)
 						}
 						body = `{"follow_up":{"id":"fup_2","kind":"commitment","title":"Call the bank","state":"open"}}`

@@ -411,7 +411,11 @@ var instruments = map[string]instrument{
 		kind: kindCounter, unit: "{observation}",
 		keys: newKeySet(AttrMCPProjectionLoop, AttrOutcome, AttrMCPProjectionReason),
 	},
-	MetricProposals:            {kind: kindCounter, unit: "{proposal}", keys: newKeySet(AttrProposalKind, AttrProposalResult)},
+	MetricProposals: {
+		kind: kindCounter,
+		unit: "{proposal}",
+		keys: newKeySet(AttrProposalKind, AttrProposalResult),
+	},
 	MetricCaseWriteFailures:    {kind: kindCounter, unit: "{failure}", keys: newKeySet(AttrCaseTransition)},
 	MetricCaseSummaryPending:   {kind: kindGauge, unit: "{case}", keys: newKeySet()},
 	MetricCaseSummaryAge:       {kind: kindGauge, unit: "s", keys: newKeySet()},

@@ -7,6 +7,40 @@ import (
 	"time"
 )
 
+// FindHighlight is a daemon API value.
+type FindHighlight struct {
+	ID     string  `json:"id"`
+	X      float64 `json:"x"`
+	Y      float64 `json:"y"`
+	Width  float64 `json:"width"`
+	Height float64 `json:"height"`
+}
+
+// FindRequest is a daemon API value.
+type FindRequest struct {
+	Query     string `json:"query,omitempty"`
+	Direction string `json:"direction,omitempty"`
+}
+
+// FindResult is a daemon API value.
+type FindResult struct {
+	Highlight   *FindHighlight `json:"highlight,omitempty"`
+	Count       int            `json:"count"`
+	ActiveIndex int            `json:"active_index"`
+	Truncated   bool           `json:"truncated"`
+}
+
+// FinishedSessionDayPayload is a daemon API value.
+type FinishedSessionDayPayload struct {
+	Date     string `json:"date"`
+	Finished int    `json:"finished"`
+}
+
+// FinishedSessionsSummaryResponse is a daemon API value.
+type FinishedSessionsSummaryResponse struct {
+	Days []FinishedSessionDayPayload `json:"days"`
+}
+
 // FireLimitConfig is a daemon API value.
 type FireLimitConfig struct {
 	Max    int    `json:"max"`
@@ -15,6 +49,16 @@ type FireLimitConfig struct {
 
 // FocusPolicy is a daemon API value.
 type FocusPolicy string
+
+// FollowUpResponse is a daemon API value.
+type FollowUpResponse struct {
+	FollowUp Item `json:"follow_up"`
+}
+
+// FollowUpsResponse is a daemon API value.
+type FollowUpsResponse struct {
+	FollowUps []Item `json:"follow_ups"`
+}
 
 // ForkLoopRequest is a daemon API value.
 type ForkLoopRequest struct {
@@ -402,46 +446,4 @@ type HeartbeatFrontmatterPreferencesPayload struct {
 type HeartbeatHistoryResponse struct {
 	Revisions  []HeartbeatRevisionPayload `json:"revisions"`
 	NextCursor string                     `json:"next_cursor,omitempty"`
-}
-
-// HeartbeatMutationResponse is a daemon API value.
-type HeartbeatMutationResponse struct {
-	Heartbeat HeartbeatPolicyPayload   `json:"heartbeat"`
-	Revision  HeartbeatRevisionPayload `json:"revision"`
-}
-
-// HeartbeatPolicyPayload is a daemon API value.
-type HeartbeatPolicyPayload struct {
-	Actions          []ActionDecl                       `json:"actions"`
-	Authority        HeartbeatAuthorityPayload          `json:"authority"`
-	AgentName        string                             `json:"agent_name,omitempty"`
-	Enabled          bool                               `json:"enabled"`
-	Present          bool                               `json:"present"`
-	Active           bool                               `json:"active"`
-	Valid            bool                               `json:"valid"`
-	ValidationStatus AuthoredValidationStatus           `json:"validation_status"`
-	SourcePath       string                             `json:"source_path,omitempty"`
-	Digest           string                             `json:"digest,omitempty"`
-	ConfigDigest     string                             `json:"config_digest,omitempty"`
-	SnapshotID       string                             `json:"snapshot_id,omitempty"`
-	SchemaVersion    int                                `json:"schema_version"`
-	Summary          string                             `json:"summary,omitempty"`
-	GuidanceMarkdown string                             `json:"guidance_markdown,omitempty"`
-	Frontmatter      HeartbeatFrontmatterPayload        `json:"frontmatter"`
-	Preferences      HeartbeatPreferencesPayload        `json:"preferences"`
-	ConfigProvenance HeartbeatConfigProvenancePayload   `json:"config_provenance"`
-	Prompt           HeartbeatPromptContributionPayload `json:"prompt"`
-	Diagnostics      []AuthoredContextDiagnosticPayload `json:"diagnostics,omitempty"`
-	Limits           AuthoredContextLimitsPayload       `json:"limits"`
-	CreatedAt        *time.Time                         `json:"created_at,omitempty"`
-}
-
-// HeartbeatPreferencesPayload is a daemon API value.
-type HeartbeatPreferencesPayload struct {
-	ActiveDays   []Weekday                         `json:"active_days,omitempty"`
-	Timezone     string                            `json:"timezone,omitempty"`
-	MinInterval  string                            `json:"min_interval"`
-	ActiveHours  []HeartbeatTimeWindowPayload      `json:"active_hours,omitempty"`
-	QuietWindows []HeartbeatTimeWindowPayload      `json:"quiet_windows,omitempty"`
-	Context      HeartbeatContextProjectionPayload `json:"context"`
 }

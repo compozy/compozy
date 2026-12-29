@@ -272,6 +272,22 @@ type Action struct {
 	Args map[string]any       `json:"args,omitempty"`
 }
 
+// ActionDecision is a daemon API value.
+type ActionDecision struct {
+	ID         string    `json:"id"`
+	SessionID  string    `json:"session_id"`
+	InstanceID string    `json:"instance_id"`
+	ToolID     string    `json:"tool_id"`
+	Subject    string    `json:"subject,omitempty"`
+	Verdict    string    `json:"verdict"`
+	DecidedBy  string    `json:"decided_by"`
+	Risk       string    `json:"risk,omitempty"`
+	Reason     string    `json:"reason"`
+	Model      string    `json:"model,omitempty"`
+	Summary    string    `json:"summary"`
+	CreatedAt  time.Time `json:"created_at"`
+}
+
 // ActionDecl is a daemon API value.
 type ActionDecl struct {
 	ID           string `json:"id"`
@@ -341,6 +357,21 @@ type AddCredentialApproverRequest struct {
 	Registration string                `json:"registration"`
 	WebAuthn     *WebAuthnRegistration `json:"webauthn,omitzero"`
 	JWS          string                `json:"jws,omitempty"`
+}
+
+// AddFollowUpRequest is a daemon API value.
+type AddFollowUpRequest struct {
+	Title         string     `json:"title"`
+	Kind          string     `json:"kind,omitempty"`
+	Owner         string     `json:"owner,omitempty"`
+	DueAt         *time.Time `json:"due_at,omitempty"`
+	DueDateOnly   bool       `json:"due_date_only,omitempty"`
+	Timezone      string     `json:"timezone,omitempty"`
+	Person        string     `json:"person,omitempty"`
+	Subject       string     `json:"subject,omitempty"`
+	SourceTool    string     `json:"source_tool,omitempty"`
+	SourceAccount string     `json:"source_account,omitempty"`
+	SourceRef     string     `json:"source_ref,omitempty"`
 }
 
 // AddMarketplaceSourceRequest is a daemon API value.
@@ -413,37 +444,4 @@ type AgentCapabilityPayload struct {
 type AgentCapabilitySectionPayload struct {
 	Section      AgentContextSectionMetaPayload `json:"section"`
 	Capabilities []AgentCapabilityPayload       `json:"capabilities"`
-}
-
-// AgentCatalogFacetsPayload is a daemon API value.
-type AgentCatalogFacetsPayload struct {
-	Categories []string `json:"categories"`
-	Total      int      `json:"total"`
-	Active     int      `json:"active"`
-	Idle       int      `json:"idle"`
-}
-
-// AgentCatalogItemPayload is a daemon API value.
-type AgentCatalogItemPayload struct {
-	Scopes   []string                    `json:"scopes,omitempty"`
-	Agent    AgentPayload                `json:"agent"`
-	Sessions *AgentSessionMetricsPayload `json:"sessions,omitzero"`
-}
-
-// AgentCatalogResponse is a daemon API value.
-type AgentCatalogResponse struct {
-	Items             []GroupedAgentCatalogItemPayload `json:"items,omitempty"`
-	NextCursor        string                           `json:"next_cursor"`
-	Diagnostics       []DiagnosticItem                 `json:"diagnostics,omitempty"`
-	Agents            []AgentCatalogItemPayload        `json:"agents"`
-	Page              CountedCursorPagePayload         `json:"page"`
-	Facets            AgentCatalogFacetsPayload        `json:"facets"`
-	SessionsAvailable bool                             `json:"sessions_available"`
-}
-
-// AgentClockPayload is a daemon API value.
-type AgentClockPayload struct {
-	Timezone  string `json:"timezone"`
-	UTCOffset string `json:"utc_offset"`
-	Now       string `json:"now"`
 }

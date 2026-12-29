@@ -31,6 +31,12 @@ import type {
   AddAccountComputerData,
   AddAccountComputerErrors,
   AddAccountComputerResponses,
+  AddAgentInstanceAlwaysAskData,
+  AddAgentInstanceAlwaysAskErrors,
+  AddAgentInstanceAlwaysAskResponses,
+  AddAgentInstanceFollowUpData,
+  AddAgentInstanceFollowUpErrors,
+  AddAgentInstanceFollowUpResponses,
   AddAgentMemoryData,
   AddAgentMemoryErrors,
   AddAgentMemoryResponses,
@@ -670,6 +676,9 @@ import type {
   DuplicateAgentData,
   DuplicateAgentErrors,
   DuplicateAgentResponses,
+  EditAgentMemoryEntryData,
+  EditAgentMemoryEntryErrors,
+  EditAgentMemoryEntryResponses,
   EditSessionLabelsData,
   EditSessionLabelsErrors,
   EditSessionLabelsResponses,
@@ -709,6 +718,9 @@ import type {
   FindSessionFilesData,
   FindSessionFilesErrors,
   FindSessionFilesResponses,
+  ForgetAgentMemoryEntryData,
+  ForgetAgentMemoryEntryErrors,
+  ForgetAgentMemoryEntryResponses,
   ForkLoopRunData,
   ForkLoopRunErrors,
   ForkLoopRunResponses,
@@ -758,6 +770,9 @@ import type {
   GetAgentInstanceResponses,
   GetAgentMeData,
   GetAgentMeErrors,
+  GetAgentMemoryArchiveData,
+  GetAgentMemoryArchiveErrors,
+  GetAgentMemoryArchiveResponses,
   GetAgentMemoryData,
   GetAgentMemoryErrors,
   GetAgentMemoryResponses,
@@ -1216,9 +1231,18 @@ import type {
   ListAgentHeartbeatHistoryData,
   ListAgentHeartbeatHistoryErrors,
   ListAgentHeartbeatHistoryResponses,
+  ListAgentInstanceAlwaysAskData,
+  ListAgentInstanceAlwaysAskErrors,
+  ListAgentInstanceAlwaysAskResponses,
   ListAgentInstanceCheckInsData,
   ListAgentInstanceCheckInsErrors,
   ListAgentInstanceCheckInsResponses,
+  ListAgentInstanceDecisionsData,
+  ListAgentInstanceDecisionsErrors,
+  ListAgentInstanceDecisionsResponses,
+  ListAgentInstanceFollowUpsData,
+  ListAgentInstanceFollowUpsErrors,
+  ListAgentInstanceFollowUpsResponses,
   ListAgentInstanceProposalKindsData,
   ListAgentInstanceProposalKindsErrors,
   ListAgentInstanceProposalKindsResponses,
@@ -1879,6 +1903,9 @@ import type {
   ReloadSettingsData,
   ReloadSettingsErrors,
   ReloadSettingsResponses,
+  RemoveAgentInstanceAlwaysAskData,
+  RemoveAgentInstanceAlwaysAskErrors,
+  RemoveAgentInstanceAlwaysAskResponses,
   RemoveAgentMemoryData,
   RemoveAgentMemoryErrors,
   RemoveAgentMemoryResponses,
@@ -2222,6 +2249,9 @@ import type {
   UpdateAgentErrors,
   UpdateAgentInstanceData,
   UpdateAgentInstanceErrors,
+  UpdateAgentInstanceFollowUpData,
+  UpdateAgentInstanceFollowUpErrors,
+  UpdateAgentInstanceFollowUpResponses,
   UpdateAgentInstanceResponses,
   UpdateAgentResponses,
   UpdateAppTokenData,
@@ -2890,7 +2920,7 @@ export class agents extends HeyApiClient {
   }
 
   /**
-   * Update instance checks or operator-owned daily spend limits
+   * Update instance checks, budgets, follow-ups, automatic memory or skill approval
    */
   public updateAgentInstance<ThrowOnError extends boolean = true>(
     options: Options<UpdateAgentInstanceData, ThrowOnError>
@@ -2903,6 +2933,83 @@ export class agents extends HeyApiClient {
     >({
       responseStyle: "data",
       url: "/api/agent-instances/{id}",
+      ...options,
+      headers: {
+        "Content-Type": "application/json",
+        ...options.headers,
+      },
+    });
+  }
+
+  /**
+   * Remove an operator decision rule
+   */
+  public removeAgentInstanceAlwaysAsk<ThrowOnError extends boolean = true>(
+    options: Options<RemoveAgentInstanceAlwaysAskData, ThrowOnError>
+  ): RequestResult<
+    RemoveAgentInstanceAlwaysAskResponses,
+    RemoveAgentInstanceAlwaysAskErrors,
+    ThrowOnError,
+    "data"
+  > {
+    return (options.client ?? this.client).delete<
+      RemoveAgentInstanceAlwaysAskResponses,
+      RemoveAgentInstanceAlwaysAskErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/agent-instances/{id}/always-ask",
+      ...options,
+      headers: {
+        "Content-Type": "application/json",
+        ...options.headers,
+      },
+    });
+  }
+
+  /**
+   * List subjects that require an operator decision
+   */
+  public listAgentInstanceAlwaysAsk<ThrowOnError extends boolean = true>(
+    options: Options<ListAgentInstanceAlwaysAskData, ThrowOnError>
+  ): RequestResult<
+    ListAgentInstanceAlwaysAskResponses,
+    ListAgentInstanceAlwaysAskErrors,
+    ThrowOnError,
+    "data"
+  > {
+    return (options.client ?? this.client).get<
+      ListAgentInstanceAlwaysAskResponses,
+      ListAgentInstanceAlwaysAskErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/agent-instances/{id}/always-ask",
+      ...options,
+    });
+  }
+
+  /**
+   * Require an operator decision for a tool or command
+   */
+  public addAgentInstanceAlwaysAsk<ThrowOnError extends boolean = true>(
+    options: Options<AddAgentInstanceAlwaysAskData, ThrowOnError>
+  ): RequestResult<
+    AddAgentInstanceAlwaysAskResponses,
+    AddAgentInstanceAlwaysAskErrors,
+    ThrowOnError,
+    "data"
+  > {
+    return (options.client ?? this.client).put<
+      AddAgentInstanceAlwaysAskResponses,
+      AddAgentInstanceAlwaysAskErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/agent-instances/{id}/always-ask",
       ...options,
       headers: {
         "Content-Type": "application/json",
@@ -3007,6 +3114,29 @@ export class agents extends HeyApiClient {
   }
 
   /**
+   * List redacted action decisions in reverse time order
+   */
+  public listAgentInstanceDecisions<ThrowOnError extends boolean = true>(
+    options: Options<ListAgentInstanceDecisionsData, ThrowOnError>
+  ): RequestResult<
+    ListAgentInstanceDecisionsResponses,
+    ListAgentInstanceDecisionsErrors,
+    ThrowOnError,
+    "data"
+  > {
+    return (options.client ?? this.client).get<
+      ListAgentInstanceDecisionsResponses,
+      ListAgentInstanceDecisionsErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/agent-instances/{id}/decisions",
+      ...options,
+    });
+  }
+
+  /**
    * Ensure the main session exists
    */
   public ensureAgentInstanceMain<ThrowOnError extends boolean = true>(
@@ -3026,6 +3156,83 @@ export class agents extends HeyApiClient {
       responseStyle: "data",
       url: "/api/agent-instances/{id}/ensure-main",
       ...options,
+    });
+  }
+
+  /**
+   * List commitments and expected replies
+   */
+  public listAgentInstanceFollowUps<ThrowOnError extends boolean = true>(
+    options: Options<ListAgentInstanceFollowUpsData, ThrowOnError>
+  ): RequestResult<
+    ListAgentInstanceFollowUpsResponses,
+    ListAgentInstanceFollowUpsErrors,
+    ThrowOnError,
+    "data"
+  > {
+    return (options.client ?? this.client).get<
+      ListAgentInstanceFollowUpsResponses,
+      ListAgentInstanceFollowUpsErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/agent-instances/{id}/follow-ups",
+      ...options,
+    });
+  }
+
+  /**
+   * Add a manual follow-up
+   */
+  public addAgentInstanceFollowUp<ThrowOnError extends boolean = true>(
+    options: Options<AddAgentInstanceFollowUpData, ThrowOnError>
+  ): RequestResult<
+    AddAgentInstanceFollowUpResponses,
+    AddAgentInstanceFollowUpErrors,
+    ThrowOnError,
+    "data"
+  > {
+    return (options.client ?? this.client).post<
+      AddAgentInstanceFollowUpResponses,
+      AddAgentInstanceFollowUpErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/agent-instances/{id}/follow-ups",
+      ...options,
+      headers: {
+        "Content-Type": "application/json",
+        ...options.headers,
+      },
+    });
+  }
+
+  /**
+   * Reschedule, snooze, complete or dismiss a follow-up
+   */
+  public updateAgentInstanceFollowUp<ThrowOnError extends boolean = true>(
+    options: Options<UpdateAgentInstanceFollowUpData, ThrowOnError>
+  ): RequestResult<
+    UpdateAgentInstanceFollowUpResponses,
+    UpdateAgentInstanceFollowUpErrors,
+    ThrowOnError,
+    "data"
+  > {
+    return (options.client ?? this.client).patch<
+      UpdateAgentInstanceFollowUpResponses,
+      UpdateAgentInstanceFollowUpErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/agent-instances/{id}/follow-ups/{follow_up_id}",
+      ...options,
+      headers: {
+        "Content-Type": "application/json",
+        ...options.headers,
+      },
     });
   }
 
@@ -4063,6 +4270,31 @@ export class agents extends HeyApiClient {
   }
 
   /**
+   * Read archived agent memory (experimental)
+   *
+   * @stability experimental
+   */
+  public getAgentMemoryArchive<ThrowOnError extends boolean = true>(
+    options: Options<GetAgentMemoryArchiveData, ThrowOnError>
+  ): RequestResult<
+    GetAgentMemoryArchiveResponses,
+    GetAgentMemoryArchiveErrors,
+    ThrowOnError,
+    "data"
+  > {
+    return (options.client ?? this.client).get<
+      GetAgentMemoryArchiveResponses,
+      GetAgentMemoryArchiveErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/agents/{name}/memory/archive",
+      ...options,
+    });
+  }
+
+  /**
    * Remove matching memory entries (experimental)
    *
    * @stability experimental
@@ -4126,6 +4358,60 @@ export class agents extends HeyApiClient {
     >({
       responseStyle: "data",
       url: "/api/agents/{name}/memory/entries",
+      ...options,
+      headers: {
+        "Content-Type": "application/json",
+        ...options.headers,
+      },
+    });
+  }
+
+  /**
+   * Forget a memory note by digest (operator only) (experimental)
+   *
+   * @stability experimental
+   */
+  public forgetAgentMemoryEntry<ThrowOnError extends boolean = true>(
+    options: Options<ForgetAgentMemoryEntryData, ThrowOnError>
+  ): RequestResult<
+    ForgetAgentMemoryEntryResponses,
+    ForgetAgentMemoryEntryErrors,
+    ThrowOnError,
+    "data"
+  > {
+    return (options.client ?? this.client).delete<
+      ForgetAgentMemoryEntryResponses,
+      ForgetAgentMemoryEntryErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/agents/{name}/memory/entries/{entry_digest}",
+      ...options,
+    });
+  }
+
+  /**
+   * Edit a memory note by digest (operator only) (experimental)
+   *
+   * @stability experimental
+   */
+  public editAgentMemoryEntry<ThrowOnError extends boolean = true>(
+    options: Options<EditAgentMemoryEntryData, ThrowOnError>
+  ): RequestResult<
+    EditAgentMemoryEntryResponses,
+    EditAgentMemoryEntryErrors,
+    ThrowOnError,
+    "data"
+  > {
+    return (options.client ?? this.client).patch<
+      EditAgentMemoryEntryResponses,
+      EditAgentMemoryEntryErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/agents/{name}/memory/entries/{entry_digest}",
       ...options,
       headers: {
         "Content-Type": "application/json",

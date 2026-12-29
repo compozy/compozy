@@ -10,6 +10,57 @@ import (
 	"strings"
 )
 
+// BrowserLoginImportStatusParams carries the path, query, and header parameters.
+type BrowserLoginImportStatusParams struct {
+	Profile *string `url:"profile"`
+}
+
+// BrowserLoginImportStatus Read the state of the imported logins. An agent reads only the coarse state.
+func (c *Client) BrowserLoginImportStatus(ctx context.Context, params BrowserLoginImportStatusParams) (*LoginImportStatus, error) {
+	path := "/api/browser/logins"
+	query := url.Values{}
+	if params.Profile != nil {
+		query.Set("profile", *params.Profile)
+	}
+	if len(query) > 0 {
+		path += "?" + query.Encode()
+	}
+	var out LoginImportStatus
+	if err := c.doContent(ctx, "GET", path, nil, nil, &out, "", ""); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+// BrowserLoginImportUpdateParams carries the path, query, and header parameters.
+type BrowserLoginImportUpdateParams struct {
+	Profile *string `url:"profile"`
+}
+
+// BrowserLoginImportUpdate Change the sync of the imported logins or dismiss the offer
+func (c *Client) BrowserLoginImportUpdate(ctx context.Context, params BrowserLoginImportUpdateParams, body LoginImportUpdate) (*LoginImportStatus, error) {
+	path := "/api/browser/logins"
+	query := url.Values{}
+	if params.Profile != nil {
+		query.Set("profile", *params.Profile)
+	}
+	if len(query) > 0 {
+		path += "?" + query.Encode()
+	}
+	var out LoginImportStatus
+	if err := c.doContent(ctx, "PATCH", path, nil, body, &out, "", ""); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+// BrowserLoginListParams carries the path, query, and header parameters.
+type BrowserLoginListParams struct {
+	WorkspaceID string  `url:"workspace_id"`
+	SessionID   string  `url:"session_id"`
+	Profile     *string `url:"profile"`
+}
+
 // BrowserLoginList List pending sign-in requests
 func (c *Client) BrowserLoginList(ctx context.Context, params BrowserLoginListParams) (*LoginPage, error) {
 	path := "/api/workspaces/{workspace_id}/browser-login-requests"
@@ -395,49 +446,5 @@ func (c *Client) BrowserProfileImportForProfile(ctx context.Context, params Brow
 
 // BrowserProfilesForProfileParams carries the path, query, and header parameters.
 type BrowserProfilesForProfileParams struct {
-	Profile *string `url:"profile"`
-}
-
-// BrowserProfilesForProfile Browser profiles
-func (c *Client) BrowserProfilesForProfile(ctx context.Context, params BrowserProfilesForProfileParams) (*BrowserProfilesResult, error) {
-	path := "/api/browser-profiles"
-	query := url.Values{}
-	if params.Profile != nil {
-		query.Set("profile", *params.Profile)
-	}
-	if len(query) > 0 {
-		path += "?" + query.Encode()
-	}
-	var out BrowserProfilesResult
-	if err := c.doContent(ctx, "GET", path, nil, nil, &out, "", ""); err != nil {
-		return nil, err
-	}
-	return &out, nil
-}
-
-// BrowserRecentVisitsForProfileParams carries the path, query, and header parameters.
-type BrowserRecentVisitsForProfileParams struct {
-	Profile *string `url:"profile"`
-}
-
-// BrowserRecentVisitsForProfile List up to 32 recent visits
-func (c *Client) BrowserRecentVisitsForProfile(ctx context.Context, params BrowserRecentVisitsForProfileParams) (*RecentVisits, error) {
-	path := "/api/browser-journal/recent-visits"
-	query := url.Values{}
-	if params.Profile != nil {
-		query.Set("profile", *params.Profile)
-	}
-	if len(query) > 0 {
-		path += "?" + query.Encode()
-	}
-	var out RecentVisits
-	if err := c.doContent(ctx, "GET", path, nil, nil, &out, "", ""); err != nil {
-		return nil, err
-	}
-	return &out, nil
-}
-
-// BrowserRelayTicketParams carries the path, query, and header parameters.
-type BrowserRelayTicketParams struct {
 	Profile *string `url:"profile"`
 }

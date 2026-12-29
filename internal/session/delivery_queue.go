@@ -10,7 +10,12 @@ import (
 	"github.com/compozy/compozy/internal/store"
 )
 
-func (c *deliveryChecks) enqueue(ctx context.Context, main store.DeliveryMain, row store.DeliveryCheck, previous *store.SessionInputQueueEntry) error {
+func (c *deliveryChecks) enqueue(
+	ctx context.Context,
+	main store.DeliveryMain,
+	row store.DeliveryCheck,
+	previous *store.SessionInputQueueEntry,
+) error {
 	m := c.manager
 	request, err := m.originalDeliveryText(ctx, row.OriginSessionID, row.RequestID)
 	if err != nil {
@@ -18,8 +23,16 @@ func (c *deliveryChecks) enqueue(ctx context.Context, main store.DeliveryMain, r
 	}
 	opts := SyntheticPromptOpts{
 		MessageID: row.CorrectionID(),
-		Message:   "Check the original request against the evidence. Complete missing work within your permissions. Report the result and evidence or the obstacle. Original request:\n" + diagnostics.RedactAndBound(request, 8192),
-		Metadata:  acp.PromptSyntheticMeta{Kind: deliveryCorrection, Reason: "missing_evidence", OriginSessionID: row.OriginSessionID, RequestID: row.RequestID},
+		Message: "Check the original request against the evidence. Complete missing work within your permissions. Report the result and evidence or the obstacle. Original request:\n" + diagnostics.RedactAndBound(
+			request,
+			8192,
+		),
+		Metadata: acp.PromptSyntheticMeta{
+			Kind:            deliveryCorrection,
+			Reason:          "missing_evidence",
+			OriginSessionID: row.OriginSessionID,
+			RequestID:       row.RequestID,
+		},
 	}
 	req, err := m.parseSyntheticPromptRequest(ctx, main.SessionID, opts)
 	if err != nil {
@@ -39,7 +52,16 @@ func (c *deliveryChecks) enqueue(ctx context.Context, main store.DeliveryMain, r
 	}
 	next := row
 	next.State, next.CorrectionSessionID, next.CorrectionMessageID = "queued", main.SessionID, opts.MessageID
-	saved, err := c.repo.TransitionDelivery(ctx, store.DeliveryTransition{Before: row, After: next, Since: time.UnixMilli(row.UpdatedAt), Input: &insert, Previous: previous})
+	saved, err := c.repo.TransitionDelivery(
+		ctx,
+		store.DeliveryTransition{
+			Before:   row,
+			After:    next,
+			Since:    time.UnixMilli(row.UpdatedAt),
+			Input:    &insert,
+			Previous: previous,
+		},
+	)
 	if err == nil && saved {
 		m.startNextQueuedInputPromptWithContext(ctx, main.SessionID)
 	}
@@ -60,14 +82,16 @@ func (m *Manager) admitDeliveryCorrection(ctx context.Context, req *promptReques
 	if err != nil {
 		return err
 	}
-	if row.State != "queued" || row.CorrectionSessionID != req.target || row.CorrectionMessageID != req.messageID || req.messageID != row.CorrectionID() {
+	if row.State != "queued" || row.CorrectionSessionID != req.target || row.CorrectionMessageID != req.messageID ||
+		req.messageID != row.CorrectionID() {
 		return denied
 	}
 	entry, err := c.repo.DeliveryInput(ctx, row)
 	if err != nil {
 		return err
 	}
-	if entry.ID != req.queueEntryID || entry.TurnID != req.turnID || entry.Status != store.SessionInputQueueStatusDispatching {
+	if entry.ID != req.queueEntryID || entry.TurnID != req.turnID ||
+		entry.Status != store.SessionInputQueueStatusDispatching {
 		return denied
 	}
 	main, err := c.repo.DeliveryMain(ctx, row.OriginSessionID)
@@ -77,7 +101,10 @@ func (m *Manager) admitDeliveryCorrection(ctx context.Context, req *promptReques
 	if !main.Active || main.SessionID != req.target {
 		return denied
 	}
-	saved, err := c.repo.TransitionDelivery(ctx, store.DeliveryTransition{Before: row, After: row, Since: time.UnixMilli(row.UpdatedAt)})
+	saved, err := c.repo.TransitionDelivery(
+		ctx,
+		store.DeliveryTransition{Before: row, After: row, Since: time.UnixMilli(row.UpdatedAt)},
+	)
 	if err != nil {
 		return err
 	}

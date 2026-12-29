@@ -26,10 +26,17 @@ func newActionReviewer(state *bootState) *actionReviewer {
 }
 
 func (r *actionReviewer) Ready(sessionID string) bool {
-	return r != nil && r.state != nil && r.state.backgroundModel != nil && r.state.currentConfig().Roles.ActionReview.Enabled && r.model.Ready(sessionID)
+	return r != nil && r.state != nil && r.state.backgroundModel != nil &&
+		r.state.currentConfig().Roles.ActionReview.Enabled &&
+		r.model.Ready(sessionID)
 }
 
-func (r *actionReviewer) run(ctx context.Context, req actiongate.ReviewRequest, prompt string, schema json.RawMessage) (json.RawMessage, string, error) {
+func (r *actionReviewer) run(
+	ctx context.Context,
+	req actiongate.ReviewRequest,
+	prompt string,
+	schema json.RawMessage,
+) (json.RawMessage, string, error) {
 	if r.state.backgroundModel == nil {
 		return nil, "", errors.New("daemon: action reviewer is unavailable")
 	}
@@ -43,7 +50,12 @@ func (r *actionReviewer) run(ctx context.Context, req actiongate.ReviewRequest, 
 func (r *actionReviewer) Review(ctx context.Context, req actiongate.ReviewRequest) (actiongate.ReviewResult, error) {
 	sessions, ok := r.state.sessions.(*session.Manager)
 	if !ok || !r.Ready(req.SessionID) {
-		return actiongate.ReviewResult{Decision: actiongate.ReviewAsk, Risk: "high", Reason: "The reviewer is unavailable.", InputDigest: req.InputDigest}, nil
+		return actiongate.ReviewResult{
+			Decision:    actiongate.ReviewAsk,
+			Risk:        "high",
+			Reason:      "The reviewer is unavailable.",
+			InputDigest: req.InputDigest,
+		}, nil
 	}
 	started := time.Now()
 	stop := make(chan struct{})
@@ -76,10 +88,21 @@ func (r *actionReviewer) Review(ctx context.Context, req actiongate.ReviewReques
 	return result, err
 }
 
-func (r *actionReviewer) progress(ctx context.Context, sessions *session.Manager, req actiongate.ReviewRequest, active bool) {
+func (r *actionReviewer) progress(
+	ctx context.Context,
+	sessions *session.Manager,
+	req actiongate.ReviewRequest,
+	active bool,
+) {
 	activityCtx, cancel := context.WithTimeout(ctx, 2*time.Second)
 	defer cancel()
-	if err := sessions.PublishReviewActivity(activityCtx, req.SessionID, req.TurnID, active); err != nil && r.state.logger != nil {
+	if err := sessions.PublishReviewActivity(
+		activityCtx,
+		req.SessionID,
+		req.TurnID,
+		active,
+	); err != nil &&
+		r.state.logger != nil {
 		r.state.logger.Warn("daemon: cannot publish review activity", "session_id", req.SessionID)
 	}
 }

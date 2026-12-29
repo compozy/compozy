@@ -19,11 +19,16 @@ type PermissionReviewedPayload struct {
 type PermissionReviewedPatch struct{}
 
 func (h *Hooks) DispatchPermissionReviewed(ctx context.Context, p PermissionReviewedPayload) error {
-	_, err := h.executeDispatch(ctx, HookPermissionReviewed, p, dispatchConfig[PermissionReviewedPayload, PermissionReviewedPatch]{
-		match: func(m HookMatcher, p PermissionReviewedPayload) bool {
-			return m.matchSessionContext(p.SessionContext, false) && m.matchPermission(p.ToolID, p.Verdict)
+	_, err := h.executeDispatch(
+		ctx,
+		HookPermissionReviewed,
+		p,
+		dispatchConfig[PermissionReviewedPayload, PermissionReviewedPatch]{
+			match: func(m HookMatcher, p PermissionReviewedPayload) bool {
+				return m.matchSessionContext(p.SessionContext, false) && m.matchPermission(p.ToolID, p.Verdict)
+			},
+			apply: applyNoop[PermissionReviewedPayload, PermissionReviewedPatch],
 		},
-		apply: applyNoop[PermissionReviewedPayload, PermissionReviewedPatch],
-	})
+	)
 	return err
 }

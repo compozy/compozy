@@ -136,7 +136,12 @@ func classifyStage(c Call, result Classification, argv []string, depth int) Clas
 		verb = args[0]
 	}
 	subject := "command:" + exe
-	if slices.Contains([]string{"git", "gh", "go", "cargo", "npm", "pnpm", "yarn", "bun", "docker", "kubectl", "pip", "uv", "compozy"}, exe) && verb != "" && !strings.HasPrefix(verb, "-") {
+	if slices.Contains(
+		[]string{"git", "gh", "go", "cargo", "npm", "pnpm", "yarn", "bun", "docker", "kubectl", "pip", "uv", "compozy"},
+		exe,
+	) &&
+		verb != "" &&
+		!strings.HasPrefix(verb, "-") {
 		subject += " " + verb
 	}
 	if ValidSubject(subject) {
@@ -260,7 +265,8 @@ func pushClass(c Call, args []string) (Class, string) {
 			if branch == "" {
 				branch = c.TaskBranch
 			}
-			if branch != c.TaskBranch || branch == c.DefaultBranch || c.DefaultBranch == "" && (branch == "main" || branch == "master") {
+			if branch != c.TaskBranch || branch == c.DefaultBranch ||
+				c.DefaultBranch == "" && (branch == "main" || branch == "master") {
 				return ClassPersonOnly, ""
 			}
 		}
@@ -282,7 +288,11 @@ func repositoryArgument(args []string) string {
 
 func curlWrites(args []string) bool {
 	for _, arg := range args {
-		if strings.HasPrefix(arg, "--data") || strings.HasPrefix(arg, "--upload-file") || strings.HasPrefix(arg, "--form") || strings.HasPrefix(arg, "--request") || strings.HasPrefix(arg, "--json") || strings.HasPrefix(arg, "-") && !strings.HasPrefix(arg, "--") && strings.ContainsAny(arg, "dTFX") {
+		if strings.HasPrefix(arg, "--data") || strings.HasPrefix(arg, "--upload-file") ||
+			strings.HasPrefix(arg, "--form") ||
+			strings.HasPrefix(arg, "--request") ||
+			strings.HasPrefix(arg, "--json") ||
+			strings.HasPrefix(arg, "-") && !strings.HasPrefix(arg, "--") && strings.ContainsAny(arg, "dTFX") {
 			return true
 		}
 	}
@@ -305,7 +315,8 @@ func ownedRemoval(c Call, args []string) bool {
 			}
 			continue
 		}
-		if arg == "" || strings.ContainsAny(arg, "*?[]{}$\\") || slices.Contains(strings.Split(filepath.ToSlash(arg), "/"), "..") {
+		if arg == "" || strings.ContainsAny(arg, "*?[]{}$\\") ||
+			slices.Contains(strings.Split(filepath.ToSlash(arg), "/"), "..") {
 			return false
 		}
 		if !filepath.IsAbs(arg) {

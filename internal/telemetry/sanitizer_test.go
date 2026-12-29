@@ -287,8 +287,11 @@ var catalogInstruments = []struct {
 		want:       []attribute.Key{telemetry.AttrCaseTransition},
 	},
 	{
-		name: "Should export only the proposal kind and result", instrument: telemetry.MetricProposals,
-		kind: typeCounter, unit: "{proposal}", want: []attribute.Key{telemetry.AttrProposalKind, telemetry.AttrProposalResult},
+		name:       "Should export only the proposal kind and result",
+		instrument: telemetry.MetricProposals,
+		kind:       typeCounter,
+		unit:       "{proposal}",
+		want:       []attribute.Key{telemetry.AttrProposalKind, telemetry.AttrProposalResult},
 	},
 	{
 		name: "Should keep no pending case gauge dimensions", instrument: telemetry.MetricCaseSummaryPending,

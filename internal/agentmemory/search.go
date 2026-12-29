@@ -49,7 +49,16 @@ func memoryNotes(dir string) ([]searchdb.MemoryNote, error) {
 				continue
 			}
 			seen[id] = true
-			notes = append(notes, searchdb.MemoryNote{Digest: id, Line: i + 1, Text: text, Rule: IsRule(line), Archived: file == archiveFile})
+			notes = append(
+				notes,
+				searchdb.MemoryNote{
+					Digest:   id,
+					Line:     i + 1,
+					Text:     text,
+					Rule:     IsRule(line),
+					Archived: file == archiveFile,
+				},
+			)
 		}
 	}
 	return notes, nil
@@ -90,7 +99,10 @@ func (s *Store) Search(key Key, query string) ([]SearchResult, error) {
 		if note.Archived {
 			file = archiveFile
 		}
-		results = append(results, SearchResult{Source: "memory", File: file, Line: note.Line, Text: note.Text, Score: note.Score})
+		results = append(
+			results,
+			SearchResult{Source: "memory", File: file, Line: note.Line, Text: note.Text, Score: note.Score},
+		)
 	}
 	return results, nil
 }

@@ -4,6 +4,58 @@ package client
 
 import "time"
 
+// AgentInstanceSnoozeRequest is a daemon API value.
+type AgentInstanceSnoozeRequest struct {
+	Proposal *int   `json:"proposal"`
+	Until    string `json:"until"`
+}
+
+// AgentInstanceUnsnoozeResponse is a daemon API value.
+type AgentInstanceUnsnoozeResponse struct {
+	Cleared bool `json:"cleared"`
+}
+
+// AgentInstanceUpdateRequest is a daemon API value.
+type AgentInstanceUpdateRequest struct {
+	AutoMemoryEnabled *bool                          `json:"auto_memory_enabled,omitempty"`
+	FollowUpsEnabled  *bool                          `json:"follow_ups_enabled,omitempty"`
+	ChecksEnabled     *bool                          `json:"checks_enabled,omitempty"`
+	DailyBudget       *AgentInstanceDailyBudgetInput `json:"daily_budget,omitempty"`
+	SkillAutoApprove  *bool                          `json:"skill_auto_approve,omitempty"`
+}
+
+// AgentLimitsPayload is a daemon API value.
+type AgentLimitsPayload struct {
+	MaxChildren              int    `json:"max_children"`
+	MaxSpawnDepth            int    `json:"max_spawn_depth"`
+	MaxActivePerWorkspace    int    `json:"max_active_per_workspace,omitempty"`
+	GovernedSpawnDepth       int    `json:"governed_spawn_depth"`
+	CanSpawnChildren         bool   `json:"can_spawn_children"`
+	SpawnBlockedReason       string `json:"spawn_blocked_reason,omitempty"`
+	MaxActiveExecutionLeases int    `json:"max_active_execution_leases"`
+	ContextSectionLimit      int    `json:"context_section_limit"`
+}
+
+// AgentLoopExecutionContextPayload is a daemon API value.
+type AgentLoopExecutionContextPayload struct {
+	Available     bool                             `json:"available"`
+	ExecutionID   string                           `json:"execution_id,omitempty"`
+	LoopRunID     string                           `json:"loop_run_id,omitempty"`
+	LoopName      string                           `json:"loop_name,omitempty"`
+	Kind          Kind                             `json:"kind,omitempty"`
+	Generation    *int64                           `json:"generation,omitempty"`
+	NodeID        string                           `json:"node_id,omitempty"`
+	ItemIndex     *int64                           `json:"item_index,omitempty"`
+	Attempt       int64                            `json:"attempt,omitempty"`
+	MaxAttempts   int64                            `json:"max_attempts,omitempty"`
+	Status        ExecutionStatus                  `json:"status,omitempty"`
+	WorktreeID    string                           `json:"worktree_id,omitempty"`
+	Lease         *ExecutionLeaseSummaryPayload    `json:"lease,omitzero"`
+	PriorAttempts []ExecutionAttemptSummaryPayload `json:"prior_attempts,omitempty"`
+	HandoffError  string                           `json:"handoff_error,omitempty"`
+	Limits        *ExecutionContextLimitsPayload   `json:"limits,omitzero"`
+}
+
 // AgentMCPServerInput is a daemon API value.
 type AgentMCPServerInput struct {
 	ReadOnlyTools      []string                      `json:"read_only_tools,omitempty"`
@@ -75,9 +127,24 @@ type AgentMemoryBudget struct {
 
 // AgentMemoryDocument is a daemon API value.
 type AgentMemoryDocument struct {
-	Content string            `json:"content"`
-	Digest  string            `json:"digest"`
-	Budget  AgentMemoryBudget `json:"budget"`
+	Entries []AgentMemoryEntry `json:"entries,omitzero"`
+	Content string             `json:"content"`
+	Digest  string             `json:"digest"`
+	Budget  AgentMemoryBudget  `json:"budget"`
+}
+
+// AgentMemoryEditRequest is a daemon API value.
+type AgentMemoryEditRequest struct {
+	Text string `json:"text"`
+}
+
+// AgentMemoryEntry is a daemon API value.
+type AgentMemoryEntry struct {
+	EntryDigest string `json:"entry_digest"`
+	Text        string `json:"text"`
+	Learned     bool   `json:"learned"`
+	SessionID   string `json:"session_id,omitempty"`
+	TurnID      string `json:"turn_id,omitempty"`
 }
 
 // AgentMemoryHistoryResponse is a daemon API value.
@@ -377,55 +444,4 @@ type AgentSkillReviewPayload struct {
 	RevertedAt            *time.Time                   `json:"reverted_at,omitempty"`
 	Revert                *AgentSkillRevertEligibility `json:"revert,omitempty"`
 	Problem               string                       `json:"problem,omitempty"`
-}
-
-// AgentSkillReviewResponse is a daemon API value.
-type AgentSkillReviewResponse struct {
-	Review             AgentSkillReviewPayload `json:"review"`
-	DuplicateOfPending bool                    `json:"duplicate_of_pending,omitempty"`
-	AutoApproveSkipped string                  `json:"auto_approve_skipped,omitempty"`
-}
-
-// AgentSkillReviewsResponse is a daemon API value.
-type AgentSkillReviewsResponse struct {
-	Reviews    []AgentSkillReviewPayload `json:"reviews"`
-	NextCursor string                    `json:"next_cursor,omitempty"`
-}
-
-// AgentSoulConfigProvenancePayload is a daemon API value.
-type AgentSoulConfigProvenancePayload struct {
-	Digest                 string `json:"digest"`
-	Source                 string `json:"source,omitempty"`
-	Enabled                bool   `json:"enabled"`
-	MaxBodyBytes           int64  `json:"max_body_bytes"`
-	ContextProjectionBytes int64  `json:"context_projection_bytes"`
-}
-
-// AgentSoulDeleteByPathRequest is a daemon API value.
-type AgentSoulDeleteByPathRequest struct {
-	WorkspaceID    string `json:"workspace_id,omitempty"`
-	ExpectedDigest string `json:"expected_digest"`
-}
-
-// AgentSoulFrontmatterPayload is a daemon API value.
-type AgentSoulFrontmatterPayload struct {
-	Version       string   `json:"version,omitempty"`
-	Role          string   `json:"role,omitempty"`
-	Tone          []string `json:"tone,omitempty"`
-	Principles    []string `json:"principles,omitempty"`
-	Constraints   []string `json:"constraints,omitempty"`
-	Collaboration []string `json:"collaboration,omitempty"`
-	Tags          []string `json:"tags,omitempty"`
-}
-
-// AgentSoulHistoryResponse is a daemon API value.
-type AgentSoulHistoryResponse struct {
-	Revisions  []AgentSoulRevisionPayload `json:"revisions"`
-	NextCursor string                     `json:"next_cursor,omitempty"`
-}
-
-// AgentSoulMutationResponse is a daemon API value.
-type AgentSoulMutationResponse struct {
-	Soul     AgentSoulPayload         `json:"soul"`
-	Revision AgentSoulRevisionPayload `json:"revision"`
 }

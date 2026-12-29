@@ -1,0 +1,47 @@
+---
+title: "compozy agent instance follow-ups"
+description: "Gerenciar compromissos e respostas esperadas"
+---
+
+## compozy agent instance follow-ups
+
+Gerenciar compromissos e respostas esperadas
+
+### Opções
+
+```
+  -h, --help   ajuda para follow-ups
+```
+
+### Opções herdadas dos comandos superiores
+
+```
+      --computer string   Selecionar um computador pelo nome ou ID
+      --json              Gerar saída JSON
+  -o, --output string     Formato de saída: human, json, jsonl ou toon (padrão "human")
+      --profile string    Usar um perfil neste comando
+```
+
+## Formatos de saída
+
+Este comando mostra a ajuda e a lista de subcomandos. As flags herdadas `-o, --output` e `--json` não serializam a ajuda.
+
+| Formato | Saída                        |
+| ------- | ---------------------------- |
+| `human` | Ajuda e lista de subcomandos |
+| `json`  | Sem saída para a ajuda       |
+| `jsonl` | Sem saída para a ajuda       |
+| `toon`  | Sem saída para a ajuda       |
+
+## Subcomandos
+
+| Comando                                                                                        | Descrição                            |
+| ---------------------------------------------------------------------------------------------- | ------------------------------------ |
+| [compozy agent instance follow-ups add](/docs/cli/agent/instance/follow-ups/add)               | Adicionar um acompanhamento          |
+| [compozy agent instance follow-ups dismiss](/docs/cli/agent/instance/follow-ups/dismiss)       | Dispensar um acompanhamento          |
+| [compozy agent instance follow-ups done](/docs/cli/agent/instance/follow-ups/done)             | Concluir um acompanhamento           |
+| [compozy agent instance follow-ups list](/docs/cli/agent/instance/follow-ups/list)             | Listar acompanhamentos               |
+| [compozy agent instance follow-ups off](/docs/cli/agent/instance/follow-ups/off)               | Desativar este recurso               |
+| [compozy agent instance follow-ups on](/docs/cli/agent/instance/follow-ups/on)                 | Ativar este recurso                  |
+| [compozy agent instance follow-ups reschedule](/docs/cli/agent/instance/follow-ups/reschedule) | Alterar o prazo de um acompanhamento |
+| [compozy agent instance follow-ups snooze](/docs/cli/agent/instance/follow-ups/snooze)         | Adiar um acompanhamento              |

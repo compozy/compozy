@@ -2,7 +2,38 @@
 
 package client
 
-import "time"
+import (
+	"encoding/json"
+	"time"
+)
+
+// ExtensionInputStatusPayload is a daemon API value.
+type ExtensionInputStatusPayload struct {
+	ID       string                         `json:"id"`
+	Prompt   string                         `json:"prompt"`
+	Type     string                         `json:"type"`
+	Required bool                           `json:"required"`
+	Binding  MarketplaceInputBindingPayload `json:"binding"`
+	Default  json.RawMessage                `json:"default,omitempty"`
+	Targets  []string                       `json:"targets"`
+	State    string                         `json:"state"`
+}
+
+// ExtensionInputsPayload is a daemon API value.
+type ExtensionInputsPayload struct {
+	Extension      string                        `json:"extension"`
+	WorkspaceID    string                        `json:"workspace_id"`
+	Profile        string                        `json:"profile"`
+	Enabled        bool                          `json:"enabled"`
+	Inputs         []ExtensionInputStatusPayload `json:"inputs"`
+	Missing        []string                      `json:"missing"`
+	Invalid        []string                      `json:"invalid"`
+	DaemonEnv      []string                      `json:"daemon_env"`
+	MissingEnv     []string                      `json:"missing_env"`
+	MCPAuthServers []string                      `json:"mcp_auth_servers"`
+	Changed        []string                      `json:"changed,omitempty"`
+	Reloaded       bool                          `json:"reloaded,omitzero"`
+}
 
 // ExtensionInstallDeclaredProfilePayload is a daemon API value.
 type ExtensionInstallDeclaredProfilePayload struct {
@@ -413,38 +444,4 @@ type FileSearchResponse struct {
 type FileSearchTotals struct {
 	Files   int `json:"files"`
 	Matches int `json:"matches"`
-}
-
-// FindHighlight is a daemon API value.
-type FindHighlight struct {
-	ID     string  `json:"id"`
-	X      float64 `json:"x"`
-	Y      float64 `json:"y"`
-	Width  float64 `json:"width"`
-	Height float64 `json:"height"`
-}
-
-// FindRequest is a daemon API value.
-type FindRequest struct {
-	Query     string `json:"query,omitempty"`
-	Direction string `json:"direction,omitempty"`
-}
-
-// FindResult is a daemon API value.
-type FindResult struct {
-	Highlight   *FindHighlight `json:"highlight,omitempty"`
-	Count       int            `json:"count"`
-	ActiveIndex int            `json:"active_index"`
-	Truncated   bool           `json:"truncated"`
-}
-
-// FinishedSessionDayPayload is a daemon API value.
-type FinishedSessionDayPayload struct {
-	Date     string `json:"date"`
-	Finished int    `json:"finished"`
-}
-
-// FinishedSessionsSummaryResponse is a daemon API value.
-type FinishedSessionsSummaryResponse struct {
-	Days []FinishedSessionDayPayload `json:"days"`
 }

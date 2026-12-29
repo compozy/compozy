@@ -14,7 +14,10 @@ import (
 // The occurrence, generation claim and nudge share one transaction.
 func settleFollowUps(ctx context.Context, q *sqlcgen.Queries, req *heartbeat.FinishRequest) ([]followups.Item, error) {
 	cutoff := req.Now.AddDate(0, 0, -90)
-	if err := q.ExpireFollowUps(ctx, sqlcgen.ExpireFollowUpsParams{InstanceID: req.InstanceID, ClosedAt: followTime(&cutoff)}); err != nil {
+	if err := q.ExpireFollowUps(
+		ctx,
+		sqlcgen.ExpireFollowUpsParams{InstanceID: req.InstanceID, ClosedAt: followTime(&cutoff)},
+	); err != nil {
 		return nil, err
 	}
 	if len(req.FollowUps) == 0 {
@@ -53,14 +56,28 @@ func settleFollowUps(ctx context.Context, q *sqlcgen.Queries, req *heartbeat.Fin
 	}
 	return changed, nil
 }
-func recordFollowUpNudge(ctx context.Context, q *sqlcgen.Queries, req *heartbeat.FinishRequest, item followups.Item) error {
+
+func recordFollowUpNudge(
+	ctx context.Context,
+	q *sqlcgen.Queries,
+	req *heartbeat.FinishRequest,
+	item followups.Item,
+) error {
 	fact := "This follow-up is due. The source has no matching message."
 	if !item.Bound() {
 		fact = "This follow-up is due. No connected source can verify completion."
 	}
 	proposal := heartbeat.TriageProposal{
-		Kind: "source/follow_ups", Title: item.Title, Fact: fact, Body: fact + " Mark it done or snooze it.",
-		ItemKeys: []string{item.Key()}, NextStep: "act", ActionText: "Prepare a draft for review. Do not send it.", Confidence: "high",
+		Kind:  "source/follow_ups",
+		Title: item.Title,
+		Fact:  fact,
+		Body:  fact + " Mark it done or snooze it.",
+		ItemKeys: []string{
+			item.Key(),
+		},
+		NextStep:   "act",
+		ActionText: "Prepare a draft for review. Do not send it.",
+		Confidence: "high",
 	}
 	payload, err := json.Marshal(instanceProposalPayload{Proposals: []heartbeat.TriageProposal{proposal}})
 	if err != nil {

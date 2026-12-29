@@ -7,6 +7,27 @@ import (
 	"time"
 )
 
+// SessionInputPromoteParams atomically promotes one queued input to fenced steering.
+type SessionInputPromoteParams struct {
+	WorkspaceID    string `json:"workspace_id"`
+	SessionID      string `json:"session_id"`
+	QueueEntryID   string `json:"queue_entry_id"`
+	Text           string `json:"text"`
+	MessageID      string `json:"message_id"`
+	IdempotencyKey string `json:"idempotency_key"`
+	ExpectedTurnID string `json:"expected_turn_id"`
+}
+
+// SessionInputReplaceParams atomically replaces one queued input and its durable identity.
+type SessionInputReplaceParams struct {
+	WorkspaceID    string `json:"workspace_id"`
+	SessionID      string `json:"session_id"`
+	QueueEntryID   string `json:"queue_entry_id"`
+	Text           string `json:"text"`
+	MessageID      string `json:"message_id"`
+	IdempotencyKey string `json:"idempotency_key"`
+}
+
 // SessionInputResult returns one durable pending input.
 type SessionInputResult struct {
 	Input SessionInput `json:"input"`
@@ -339,20 +360,4 @@ type SessionPromptStatusResult struct {
 	State                PromptAdmissionState `json:"state"`
 	TurnID               string               `json:"turn_id,omitempty"`
 	QueueEntryID         string               `json:"queue_entry_id,omitempty"`
-}
-
-/*
-SessionQueueSummaryPayload exposes the daemon's current admission capacity. Entries counts every pending
-row; Cap bounds operator input, whose pool excludes agent messages and daemon wakes.
-*/
-type SessionQueueSummaryPayload struct {
-	Entries int `json:"entries"`
-	Cap     int `json:"cap"`
-}
-
-// SessionReadMessage contains visible text from a user or assistant message.
-type SessionReadMessage struct {
-	Origin *SessionInputOrigin `json:"origin,omitempty"`
-	Role   string              `json:"role"`
-	Text   string              `json:"text"`
 }

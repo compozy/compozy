@@ -174,7 +174,11 @@ func agentMemoryDocumentText(doc contract.AgentMemoryDocument, format OutputForm
 		for _, entry := range doc.Entries {
 			line := entry.EntryDigest + " " + entry.Text
 			if entry.Learned {
-				line += " " + fmt.Sprintf(format.label("(learned from session %s, turn %s)"), entry.SessionID, entry.TurnID)
+				line += " " + fmt.Sprintf(
+					format.label("(learned from session %s, turn %s)"),
+					entry.SessionID,
+					entry.TurnID,
+				)
 			}
 			annotations[entry.Text] = line
 		}

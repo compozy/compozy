@@ -771,5 +771,16 @@
     "End the hold on a proposal kind": "Retomar um tipo de proposta",
     "List pick rates and active holds for each proposal kind": "Listar a taxa de seleção e as pausas ativas por tipo de proposta",
     "Read the always-on settings": "Consultar as configurações dos agentes sempre ativos",
-    "Update the always-on settings": "Atualizar as configurações dos agentes sempre ativos"
+    "Update the always-on settings": "Atualizar as configurações dos agentes sempre ativos",
+    "Add a manual follow-up": "Adicionar um acompanhamento manual",
+    "Edit a memory note by digest (operator only) (experimental)": "Editar uma nota de memória pelo digest (somente operador) (experimental)",
+    "Forget a memory note by digest (operator only) (experimental)": "Esquecer uma nota de memória pelo digest (somente operador) (experimental)",
+    "List commitments and expected replies": "Listar compromissos e respostas esperadas",
+    "List redacted action decisions in reverse time order": "Listar decisões sobre ações da mais recente à mais antiga, sem dados sensíveis",
+    "List subjects that require an operator decision": "Listar itens que exigem uma decisão do operador",
+    "Read archived agent memory (experimental)": "Ler a memória arquivada do agente (experimental)",
+    "Remove an operator decision rule": "Remover uma regra de decisão do operador",
+    "Require an operator decision for a tool or command": "Exigir uma decisão do operador para uma ferramenta ou um comando",
+    "Reschedule, snooze, complete or dismiss a follow-up": "Reagendar, adiar, concluir ou descartar um acompanhamento",
+    "Update instance checks, budgets, follow-ups, automatic memory or skill approval": "Atualizar verificações, limites, acompanhamentos, memória automática ou aprovação de skills da instância"
 }

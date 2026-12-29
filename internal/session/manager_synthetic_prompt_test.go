@@ -1118,7 +1118,9 @@ VALUES ('repeat-test',?,'coder','active','human','operator','2026-11-03T00:00:00
 		m.SetRepeatPolicy(func() int { return 4 }, db.InstanceReports())
 		started := make(chan string, 1)
 		stream := make(chan acp.AgentEvent, 1)
-		finish := sync.OnceFunc(func() { stream <- acp.AgentEvent{Type: acp.EventTypeDone, TurnID: s.CurrentTurnID()}; close(stream) })
+		finish := sync.OnceFunc(
+			func() { stream <- acp.AgentEvent{Type: acp.EventTypeDone, TurnID: s.CurrentTurnID()}; close(stream) },
+		)
 		t.Cleanup(finish)
 		h.driver.promptHook = func(_ *fakeProcess, req acp.PromptRequest) (<-chan acp.AgentEvent, error) {
 			started <- req.TurnID
@@ -1142,7 +1144,10 @@ VALUES ('repeat-test',?,'coder','active','human','operator','2026-11-03T00:00:00
 		req.Input = []byte(`{"offset":1,"path":"private"}`)
 		for i := range 2 {
 			complete, err := m.BeginHostedRepeat(scope, req)
-			if reason, ok := tools.ReasonOf(err); !ok || reason != tools.ReasonRepeatedWithoutProgress || complete != nil {
+			if reason, ok := tools.ReasonOf(
+				err,
+			); !ok || reason != tools.ReasonRepeatedWithoutProgress ||
+				complete != nil {
 				t.Fatalf("call %d: %v", i+4, err)
 			}
 			if m.RepeatBlocked(s.ID, turn) != (i == 1) {
@@ -1204,7 +1209,10 @@ VALUES ('repeat-test',?,'coder','active','human','operator','2026-11-03T00:00:00
 	t.Run("Should reset on progress or operator input and ignore waits and monitors", func(t *testing.T) {
 		t.Parallel()
 		s := &Session{ID: "session", InstanceID: "instance", currentTurnID: "turn"}
-		m := &Manager{sessions: map[string]*Session{s.ID: s}, activePromptRuns: map[string]PromptRunIdentity{s.ID: {TurnID: "turn"}}}
+		m := &Manager{
+			sessions:         map[string]*Session{s.ID: s},
+			activePromptRuns: map[string]PromptRunIdentity{s.ID: {TurnID: "turn"}},
+		}
 		limit := 4
 		m.SetRepeatPolicy(func() int { return limit }, nil)
 		scope := tools.Scope{SessionID: s.ID}
@@ -1230,7 +1238,13 @@ VALUES ('repeat-test',?,'coder','active','human','operator','2026-11-03T00:00:00
 				t.Fatalf("counted %s", id)
 			}
 		}
-		if _, err := m.BeginHostedRepeat(scope, tools.CallRequest{ToolID: "read", Input: []byte("2")}); !errors.Is(err, tools.ErrToolDenied) {
+		if _, err := m.BeginHostedRepeat(
+			scope,
+			tools.CallRequest{ToolID: "read", Input: []byte("2")},
+		); !errors.Is(
+			err,
+			tools.ErrToolDenied,
+		) {
 			t.Fatalf("fourth call: %v", err)
 		}
 		m.promptMentionInputs(t.Context(), s, &promptRequest{humanIngress: true, turnSource: TurnSourceUser})
@@ -1241,13 +1255,23 @@ VALUES ('repeat-test',?,'coder','active','human','operator','2026-11-03T00:00:00
 		run("2", "b")
 		limit = 0
 		for range 5 {
-			if finish, err := m.BeginHostedRepeat(scope, tools.CallRequest{ToolID: "read", Input: []byte("2")}); err != nil || finish != nil {
+			if finish, err := m.BeginHostedRepeat(
+				scope,
+				tools.CallRequest{ToolID: "read", Input: []byte("2")},
+			); err != nil ||
+				finish != nil {
 				t.Fatal("disabled guard counted a call")
 			}
 		}
 		limit = 2
 		run("2", "b")
-		if _, err := m.BeginHostedRepeat(scope, tools.CallRequest{ToolID: "read", Input: []byte("2")}); !errors.Is(err, tools.ErrToolDenied) {
+		if _, err := m.BeginHostedRepeat(
+			scope,
+			tools.CallRequest{ToolID: "read", Input: []byte("2")},
+		); !errors.Is(
+			err,
+			tools.ErrToolDenied,
+		) {
 			t.Fatalf("second call: %v", err)
 		}
 	})

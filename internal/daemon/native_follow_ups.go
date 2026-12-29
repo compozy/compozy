@@ -16,7 +16,11 @@ type followUpTarget struct {
 	Workspace  string `json:"workspace"`
 }
 
-func (n *daemonNativeTools) followUpCall(ctx context.Context, scope toolspkg.Scope, req toolspkg.CallRequest) (result toolspkg.ToolResult, callErr error) {
+func (n *daemonNativeTools) followUpCall(
+	ctx context.Context,
+	scope toolspkg.Scope,
+	req toolspkg.CallRequest,
+) (result toolspkg.ToolResult, callErr error) {
 	api := n.deps.AgentInstances()
 	if api == nil || api.FollowUps == nil {
 		return result, nativeUnavailableError(req.ToolID, "Follow-ups are unavailable.")

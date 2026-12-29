@@ -15,7 +15,11 @@ import (
 
 var errDecisionsUnavailable = errors.New("action decision storage is unavailable")
 
-func (api *AgentInstanceAPI) Decisions(ctx context.Context, id, since, cursor string, limit int) (contract.AgentInstanceDecisionsResponse, error) {
+func (api *AgentInstanceAPI) Decisions(
+	ctx context.Context,
+	id, since, cursor string,
+	limit int,
+) (contract.AgentInstanceDecisionsResponse, error) {
 	var result contract.AgentInstanceDecisionsResponse
 	repo, ok := api.Store.(agentinstance.DecisionStore)
 	if !ok {
@@ -47,7 +51,13 @@ func (h *BaseHandlers) ListAgentInstanceDecisions(c *gin.Context) {
 		h.respondError(c, http.StatusUnprocessableEntity, agentinstance.ErrDecisionQuery)
 		return
 	}
-	result, err := h.AgentInstances.Decisions(c.Request.Context(), instance.ID, c.Query("since"), c.Query("cursor"), limit)
+	result, err := h.AgentInstances.Decisions(
+		c.Request.Context(),
+		instance.ID,
+		c.Query("since"),
+		c.Query("cursor"),
+		limit,
+	)
 	if errors.Is(err, agentinstance.ErrDecisionQuery) {
 		h.respondError(c, http.StatusUnprocessableEntity, err)
 		return
@@ -59,7 +69,10 @@ func (h *BaseHandlers) ListAgentInstanceDecisions(c *gin.Context) {
 	c.JSON(http.StatusOK, result)
 }
 
-func (api *AgentInstanceAPI) AlwaysAsk(ctx context.Context, id string) (contract.AgentInstanceAlwaysAskResponse, error) {
+func (api *AgentInstanceAPI) AlwaysAsk(
+	ctx context.Context,
+	id string,
+) (contract.AgentInstanceAlwaysAskResponse, error) {
 	var result contract.AgentInstanceAlwaysAskResponse
 	repo, ok := api.Store.(agentinstance.DecisionStore)
 	if !ok {
@@ -73,7 +86,10 @@ func (api *AgentInstanceAPI) AlwaysAsk(ctx context.Context, id string) (contract
 func (h *BaseHandlers) AgentInstanceAlwaysAsk(c *gin.Context) {
 	write := c.Request.Method != http.MethodGet
 	if write && hasAgentCallerIdentityCredentials(agentCallerCredentialsFromRequest(c)) {
-		c.JSON(http.StatusForbidden, contract.ErrorPayload{Code: "person_only", Error: "Only the operator can change an always-ask rule."})
+		c.JSON(
+			http.StatusForbidden,
+			contract.ErrorPayload{Code: "person_only", Error: "Only the operator can change an always-ask rule."},
+		)
 		return
 	}
 	instance, ok := h.instanceTarget(c, "reports")

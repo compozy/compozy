@@ -118,7 +118,15 @@ func TestTerminalActions(t *testing.T) {
 	} {
 		t.Run("Should classify "+tc.cmd, func(t *testing.T) {
 			t.Parallel()
-			got := Classify(Call{Tool: "compozy__terminal_exec", Command: tc.cmd, Destructive: true, TaskBranch: "task", DefaultBranch: "main"})
+			got := Classify(
+				Call{
+					Tool:          "compozy__terminal_exec",
+					Command:       tc.cmd,
+					Destructive:   true,
+					TaskBranch:    "task",
+					DefaultBranch: "main",
+				},
+			)
 			if got.Class != tc.class || got.Denied != tc.denied {
 				t.Fatalf("classification = %+v", got)
 			}
@@ -126,7 +134,12 @@ func TestTerminalActions(t *testing.T) {
 	}
 	t.Run("Should bind always ask to an exact command and preserve the earlier permission", func(t *testing.T) {
 		t.Parallel()
-		push := Classify(Call{Tool: "compozy__terminal_exec", Input: json.RawMessage(`{"command":"git","args":["push","origin","task"]}`)})
+		push := Classify(
+			Call{
+				Tool:  "compozy__terminal_exec",
+				Input: json.RawMessage(`{"command":"git","args":["push","origin","task"]}`),
+			},
+		)
 		status := Classify(Call{Kind: "execute", Command: "git status", Inspection: true})
 		if push.Subject != "command:git push" || status.Subject != "command:git status" {
 			t.Fatalf("subjects %q, %q", push.Subject, status.Subject)
@@ -137,8 +150,16 @@ func TestTerminalActions(t *testing.T) {
 		}
 		rule := push.Subject
 		for _, action := range []Classification{push, status} {
-			facts := Facts{Level: config.PermissionModeAuto, Class: action.Class, AlwaysAsk: action.Subject == rule, Remembered: DecisionAllow}
-			if verdict, _ := Decide(facts); (action.Subject == push.Subject && verdict != Ask) || (action.Subject == status.Subject && verdict != Run) {
+			facts := Facts{
+				Level:      config.PermissionModeAuto,
+				Class:      action.Class,
+				AlwaysAsk:  action.Subject == rule,
+				Remembered: DecisionAllow,
+			}
+			if verdict, _ := Decide(
+				facts,
+			); (action.Subject == push.Subject && verdict != Ask) ||
+				(action.Subject == status.Subject && verdict != Run) {
 				t.Fatalf("subject %q: %s", action.Subject, verdict)
 			}
 			facts.AlwaysAsk = false
@@ -164,7 +185,11 @@ func TestGeneratedOutput(t *testing.T) {
 			}
 		}
 		git("init", "-q")
-		if err := os.WriteFile(filepath.Join(root, ".gitignore"), []byte("dist/\ndesign-drafts/\nbuild/\n"), 0o600); err != nil {
+		if err := os.WriteFile(
+			filepath.Join(root, ".gitignore"),
+			[]byte("dist/\ndesign-drafts/\nbuild/\n"),
+			0o600,
+		); err != nil {
 			t.Fatal(err)
 		}
 		for _, name := range []string{"dist", "design-drafts", "build/.git"} {
@@ -174,13 +199,17 @@ func TestGeneratedOutput(t *testing.T) {
 		}
 		classify := func(name string, owned bool, want Class) {
 			t.Helper()
-			got := Classify(Call{Kind: "execute", Command: "rm -rf " + name, Cwd: root, Roots: []string{root}, Owned: owned})
+			got := Classify(
+				Call{Kind: "execute", Command: "rm -rf " + name, Cwd: root, Roots: []string{root}, Owned: owned},
+			)
 			if got.Class != want || got.Denied {
 				t.Fatalf("%s: got %+v, want %s", name, got, want)
 			}
 		}
 		classify("dist", false, ClassChange)
-		changed := Classify(Call{Kind: "execute", Command: "cd subproject && rm -rf dist", Cwd: root, Roots: []string{root}})
+		changed := Classify(
+			Call{Kind: "execute", Command: "cd subproject && rm -rf dist", Cwd: root, Roots: []string{root}},
+		)
 		if changed.Class != ClassPersonOnly {
 			t.Fatalf("used evidence from the wrong folder: %+v", changed)
 		}
@@ -200,17 +229,23 @@ func TestOwnerTarget(t *testing.T) {
 	t.Run("Should match a whole normalized token and reject extra recipients", func(t *testing.T) {
 		t.Parallel()
 		action := Classify(Call{Tool: "mcp__mail__send", Input: json.RawMessage(`{"to":"ANA@example.org"}`)})
-		if action.Target != "ana@example.org" || !TargetFromOwner(action.Target, []string{"Reply to <Ana@example.org>."}) {
+		if action.Target != "ana@example.org" ||
+			!TargetFromOwner(action.Target, []string{"Reply to <Ana@example.org>."}) {
 			t.Fatal("missing recipient")
 		}
-		if TargetFromOwner(action.Target, []string{"iana@example.org", "ana@example.org.uk"}) || TargetFromOwner("org/repo", []string{"org/repository"}) {
+		if TargetFromOwner(action.Target, []string{"iana@example.org", "ana@example.org.uk"}) ||
+			TargetFromOwner("org/repo", []string{"org/repository"}) {
 			t.Fatal("matched a substring")
 		}
-		extra := Classify(Call{Tool: "mcp__mail__send", Input: json.RawMessage(`{"to":"ana@example.org","bcc":"other@example.org"}`)})
+		extra := Classify(
+			Call{Tool: "mcp__mail__send", Input: json.RawMessage(`{"to":"ana@example.org","bcc":"other@example.org"}`)},
+		)
 		if extra.Target != "" || TargetFromOwner(extra.Target, []string{"ana@example.org"}) {
 			t.Fatal("ignored hidden recipient")
 		}
-		if !ValidSubject(action.Subject) || ValidSubject("command:git push origin") || ValidSubject("command:./git status") || ValidSubject("command:git *") {
+		if !ValidSubject(action.Subject) || ValidSubject("command:git push origin") ||
+			ValidSubject("command:./git status") ||
+			ValidSubject("command:git *") {
 			t.Fatal("unstable subject")
 		}
 	})

@@ -78,7 +78,8 @@ func (g *daemonActionGate) decide(ctx context.Context, a boundAction) (actionRes
 		g.collect(ctx, info, &a.call)
 	}
 	class := actiongate.Classify(a.call)
-	if a.facts.Origin == actiongate.OriginProviderRequest && a.call.Kind == "edit" && !a.call.ContainedEdit && a.facts.Level == config.PermissionModeAuto {
+	if a.facts.Origin == actiongate.OriginProviderRequest && a.call.Kind == "edit" && !a.call.ContainedEdit &&
+		a.facts.Level == config.PermissionModeAuto {
 		// A missing location or a sensitive home path requires an explicit answer.
 		class.Class = actiongate.ClassPersonOnly
 	}
@@ -123,13 +124,15 @@ func (g *daemonActionGate) decide(ctx context.Context, a boundAction) (actionRes
 			return actionResult{}, err
 		}
 		a.facts.Suspicious = suspicious
-		a.facts.BuiltURL = suspicious && !knownURL && (a.call.Kind == "fetch" || a.call.Tool == "compozy__browser_open" || a.call.Tool == "compozy__browser_navigate")
+		a.facts.BuiltURL = suspicious && !knownURL &&
+			(a.call.Kind == "fetch" || a.call.Tool == "compozy__browser_open" || a.call.Tool == "compozy__browser_navigate")
 	}
 	a.facts.ReviewerReady = g.reviewer != nil
 	verdict, reason := actiongate.Decide(a.facts)
 	reviewCtx := ctx
 	var prepared actiongate.ReviewRequest
-	if verdict == actiongate.Review || (reason == "suspicious_external" && a.facts.Level == config.PermissionModeAuto && g.reviewer != nil) {
+	if verdict == actiongate.Review ||
+		(reason == "suspicious_external" && a.facts.Level == config.PermissionModeAuto && g.reviewer != nil) {
 		var cancel context.CancelFunc
 		reviewCtx, cancel = context.WithTimeout(ctx, actiongate.ReviewTimeout)
 		defer cancel()
@@ -172,7 +175,13 @@ func (g *daemonActionGate) decide(ctx context.Context, a boundAction) (actionRes
 	return out, ctx.Err()
 }
 
-func (g *daemonActionGate) prepare(ctx context.Context, info *session.Info, a boundAction, class actiongate.Classification, digest string) (actiongate.ReviewRequest, error) {
+func (g *daemonActionGate) prepare(
+	ctx context.Context,
+	info *session.Info,
+	a boundAction,
+	class actiongate.Classification,
+	digest string,
+) (actiongate.ReviewRequest, error) {
 	args := a.call.Input
 	if len(a.sensitive) != 0 {
 		var err error
@@ -181,18 +190,31 @@ func (g *daemonActionGate) prepare(ctx context.Context, info *session.Info, a bo
 			return actiongate.ReviewRequest{}, err
 		}
 	}
-	action, err := actiongate.RedactAction(actiongate.ActionView{Tool: a.call.Tool, Target: class.Target, Arguments: args})
+	action, err := actiongate.RedactAction(
+		actiongate.ActionView{Tool: a.call.Tool, Target: class.Target, Arguments: args},
+	)
 	if err != nil {
 		return actiongate.ReviewRequest{}, err
 	}
-	req := actiongate.ReviewRequest{SessionID: info.ID, InstanceID: info.InstanceID, TurnID: a.turnID, Class: class.Class, Action: action, InputDigest: digest}
+	req := actiongate.ReviewRequest{
+		SessionID:   info.ID,
+		InstanceID:  info.InstanceID,
+		TurnID:      a.turnID,
+		Class:       class.Class,
+		Action:      action,
+		InputDigest: digest,
+	}
 	if info.Lineage != nil {
 		req.AgentRole = info.Lineage.SpawnRole
 	}
 	return g.reviewer.Prepare(ctx, req)
 }
 
-func (g *daemonActionGate) review(ctx context.Context, req actiongate.ReviewRequest, d *agentinstance.ActionDecision) error {
+func (g *daemonActionGate) review(
+	ctx context.Context,
+	req actiongate.ReviewRequest,
+	d *agentinstance.ActionDecision,
+) error {
 	d.Verdict, d.Reason = string(actiongate.Ask), "review_unavailable"
 	result, err := g.reviewer.Review(ctx, req)
 	if errors.Is(err, session.ErrActiveTurnMismatch) {
@@ -203,7 +225,9 @@ func (g *daemonActionGate) review(ctx context.Context, req actiongate.ReviewRequ
 		d.Reason = "review_failed"
 		return nil
 	}
-	d.Reason, d.Model, d.Risk = actiongate.RedactText(cmp.Or(result.Reason, "review_uncertain")), result.Model, result.Risk
+	d.Reason, d.Model, d.Risk = actiongate.RedactText(
+		cmp.Or(result.Reason, "review_uncertain"),
+	), result.Model, result.Risk
 	switch result.Decision {
 	case actiongate.ReviewAllow:
 		d.Verdict = string(actiongate.Run)
@@ -246,7 +270,11 @@ func (g *daemonActionGate) provider(ctx context.Context, input acp.ProviderActio
 	if err != nil {
 		return acp.ProviderActionResult{}, err
 	}
-	out := acp.ProviderActionResult{OnceOnly: result.onceOnly, Source: result.record.DecidedBy, Reason: result.record.Reason}
+	out := acp.ProviderActionResult{
+		OnceOnly: result.onceOnly,
+		Source:   result.record.DecidedBy,
+		Reason:   result.record.Reason,
+	}
 	switch actiongate.Verdict(result.record.Verdict) {
 	case actiongate.Run:
 		out.Decision = acp.PermissionDecisionAllowOnce

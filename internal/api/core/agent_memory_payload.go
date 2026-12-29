@@ -13,9 +13,17 @@ func agentMemoryDocumentPayload(doc agentmemory.Document) contract.AgentMemoryDo
 			SessionID: entry.SessionID, TurnID: entry.TurnID,
 		}
 	}
-	return contract.AgentMemoryDocument{Entries: entries, Content: doc.Content, Digest: doc.Digest, Budget: contract.AgentMemoryBudget{
-		Lines: doc.Budget.Lines, MaxLines: doc.Budget.MaxLines, Bytes: doc.Budget.Bytes, MaxBytes: doc.Budget.MaxBytes,
-	}}
+	return contract.AgentMemoryDocument{
+		Entries: entries,
+		Content: doc.Content,
+		Digest:  doc.Digest,
+		Budget: contract.AgentMemoryBudget{
+			Lines:    doc.Budget.Lines,
+			MaxLines: doc.Budget.MaxLines,
+			Bytes:    doc.Budget.Bytes,
+			MaxBytes: doc.Budget.MaxBytes,
+		},
+	}
 }
 func agentMemoryHistoryPayload(revisions []agentmemory.Revision) contract.AgentMemoryHistoryResponse {
 	result := contract.AgentMemoryHistoryResponse{Revisions: make([]contract.AgentMemoryRevision, 0, len(revisions))}

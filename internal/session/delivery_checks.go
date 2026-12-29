@@ -57,7 +57,16 @@ func (c *deliveryChecks) launch(identity PromptRunIdentity, blocked, recovery bo
 		defer c.running.Delete(key)
 		ctx := c.manager.lifecycleCtx
 		if err := c.check(ctx, identity, blocked, recovery); err != nil {
-			c.manager.logger.WarnContext(ctx, "Cannot check delivery", "session_id", identity.SessionID, "turn_id", identity.TurnID, "error", err)
+			c.manager.logger.WarnContext(
+				ctx,
+				"Cannot check delivery",
+				"session_id",
+				identity.SessionID,
+				"turn_id",
+				identity.TurnID,
+				"error",
+				err,
+			)
 		}
 	})
 }
@@ -130,7 +139,10 @@ func (c *deliveryChecks) check(ctx context.Context, id PromptRunIdentity, blocke
 		if id.SessionID != r.origin {
 			current.CorrectionSessionID = id.SessionID
 		}
-		saved, err := c.repo.TransitionDelivery(ctx, store.DeliveryTransition{Before: old, After: current, Since: r.since})
+		saved, err := c.repo.TransitionDelivery(
+			ctx,
+			store.DeliveryTransition{Before: old, After: current, Since: r.since},
+		)
 		if err != nil || !saved {
 			return err
 		}
@@ -175,7 +187,14 @@ func (m *Manager) RecoverDeliveryChecks() {
 		}
 		for _, row := range rows {
 			if err := c.reconcile(ctx, row); err != nil {
-				m.logger.WarnContext(ctx, "Cannot recover delivery check", "session_id", row.OriginSessionID, "error", err)
+				m.logger.WarnContext(
+					ctx,
+					"Cannot recover delivery check",
+					"session_id",
+					row.OriginSessionID,
+					"error",
+					err,
+				)
 			}
 		}
 	})
@@ -190,7 +209,12 @@ func (c *deliveryChecks) reconcile(ctx context.Context, row store.DeliveryCheck)
 	if row.CorrectionSessionID != "" {
 		source = row.CorrectionSessionID
 	}
-	id := PromptRunIdentity{SessionID: source, TurnID: row.CheckedTurnID, ProfileID: main.ProfileID, WorkspaceID: main.WorkspaceID}
+	id := PromptRunIdentity{
+		SessionID:   source,
+		TurnID:      row.CheckedTurnID,
+		ProfileID:   main.ProfileID,
+		WorkspaceID: main.WorkspaceID,
+	}
 	if row.State == "checking" {
 		c.launch(id, false, true)
 		return nil
@@ -216,7 +240,8 @@ func (c *deliveryChecks) reconcile(ctx context.Context, row store.DeliveryCheck)
 		c.launch(id, false, true)
 		return nil
 	}
-	if status == "queued" && (entry.SessionID == main.SessionID || entry.Status == store.SessionInputQueueStatusDispatching) {
+	if status == "queued" &&
+		(entry.SessionID == main.SessionID || entry.Status == store.SessionInputQueueStatusDispatching) {
 		if entry.Status == store.SessionInputQueueStatusQueued {
 			m.startNextQueuedInputPromptWithContext(ctx, entry.SessionID)
 		}

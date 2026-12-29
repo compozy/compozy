@@ -573,7 +573,11 @@ func TestStoreLearning(t *testing.T) {
 	setup := func(t *testing.T) (*Store, *learningLedger) {
 		t.Helper()
 		s := NewStore(t.TempDir())
-		ledger := &learningLedger{origins: map[string]Source{}, intents: map[string]Source{}, removed: map[[2]string]bool{}}
+		ledger := &learningLedger{
+			origins: map[string]Source{},
+			intents: map[string]Source{},
+			removed: map[[2]string]bool{},
+		}
 		s.BindLedger(ledger)
 		if _, err := s.AddRule(key, "Never publish · until 2025-01-01"); err != nil {
 			t.Fatal(err)
@@ -602,14 +606,22 @@ func TestStoreLearning(t *testing.T) {
 		if !entry.Learned || entry.TurnID != "turn1" {
 			t.Fatalf("source = %+v", entry)
 		}
-		update := Learning{Action: "replace", Replace: entry.EntryDigest, TurnID: "turn2", Quote: "use bun", Text: "use bun", Until: "2026-11-02"}
+		update := Learning{
+			Action:  "replace",
+			Replace: entry.EntryDigest,
+			TurnID:  "turn2",
+			Quote:   "use bun",
+			Text:    "use bun",
+			Until:   "2026-11-02",
+		}
 		learn(t, s, update)
 		doc := read(t, s, 1)
 		if strings.Contains(doc.Content, "pnpm") || !strings.Contains(doc.Content, "use bun") {
 			t.Fatal(doc.Content)
 		}
 		edited, err := s.EditEntry(key, doc.Entries[0].EntryDigest, "use bun here")
-		if err != nil || len(edited.Entries) != 1 || edited.Entries[0].TurnID != "turn2" || edited.Entries[0].EntryDigest == doc.Entries[0].EntryDigest {
+		if err != nil || len(edited.Entries) != 1 || edited.Entries[0].TurnID != "turn2" ||
+			edited.Entries[0].EntryDigest == doc.Entries[0].EntryDigest {
 			t.Fatalf("edit = %+v, %v", edited, err)
 		}
 		update.Replace = digest(strings.TrimSpace(rule))
@@ -624,7 +636,8 @@ func TestStoreLearning(t *testing.T) {
 		}
 		read(t, s, 0)
 		archive, err := s.Archive(key)
-		if err != nil || len(archive.Entries) != 1 || !archive.Entries[0].Learned || !strings.Contains(archive.Content, "use bun here") {
+		if err != nil || len(archive.Entries) != 1 || !archive.Entries[0].Learned ||
+			!strings.Contains(archive.Content, "use bun here") {
 			t.Fatalf("archive = %+v, %v", archive, err)
 		}
 	})

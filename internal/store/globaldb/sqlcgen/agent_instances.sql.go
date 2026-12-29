@@ -1186,6 +1186,88 @@ func (q *Queries) SessionMayHaveInstanceAncestry(ctx context.Context, id string)
 	return column_1, err
 }
 
+const setInstanceAutoMemory = `-- name: SetInstanceAutoMemory :one
+UPDATE agent_instances SET auto_memory_enabled = ?1, updated_at = ?2
+WHERE id = ?3 AND archived_at IS NULL RETURNING id, profile_id, agent_name, workspace_id, state, pause_reason, main_session_id, grant_ceiling, permission_ceiling, checks_enabled, depth, created_by_kind, created_by_id, created_at, updated_at, archived_at, skill_auto_approve, creator_limits, monthly_limit_tokens, monthly_limit_usd, follow_ups_enabled, auto_memory_enabled
+`
+
+type SetInstanceAutoMemoryParams struct {
+	Enabled    int64  `json:"enabled"`
+	Now        string `json:"now"`
+	InstanceID string `json:"instance_id"`
+}
+
+func (q *Queries) SetInstanceAutoMemory(ctx context.Context, arg SetInstanceAutoMemoryParams) (AgentInstance, error) {
+	row := q.db.QueryRowContext(ctx, setInstanceAutoMemory, arg.Enabled, arg.Now, arg.InstanceID)
+	var i AgentInstance
+	err := row.Scan(
+		&i.ID,
+		&i.ProfileID,
+		&i.AgentName,
+		&i.WorkspaceID,
+		&i.State,
+		&i.PauseReason,
+		&i.MainSessionID,
+		&i.GrantCeiling,
+		&i.PermissionCeiling,
+		&i.ChecksEnabled,
+		&i.Depth,
+		&i.CreatedByKind,
+		&i.CreatedByID,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+		&i.ArchivedAt,
+		&i.SkillAutoApprove,
+		&i.CreatorLimits,
+		&i.MonthlyLimitTokens,
+		&i.MonthlyLimitUsd,
+		&i.FollowUpsEnabled,
+		&i.AutoMemoryEnabled,
+	)
+	return i, err
+}
+
+const setInstanceFollowUps = `-- name: SetInstanceFollowUps :one
+UPDATE agent_instances SET follow_ups_enabled = ?1, updated_at = ?2
+WHERE id = ?3 AND archived_at IS NULL RETURNING id, profile_id, agent_name, workspace_id, state, pause_reason, main_session_id, grant_ceiling, permission_ceiling, checks_enabled, depth, created_by_kind, created_by_id, created_at, updated_at, archived_at, skill_auto_approve, creator_limits, monthly_limit_tokens, monthly_limit_usd, follow_ups_enabled, auto_memory_enabled
+`
+
+type SetInstanceFollowUpsParams struct {
+	Enabled    int64  `json:"enabled"`
+	Now        string `json:"now"`
+	InstanceID string `json:"instance_id"`
+}
+
+func (q *Queries) SetInstanceFollowUps(ctx context.Context, arg SetInstanceFollowUpsParams) (AgentInstance, error) {
+	row := q.db.QueryRowContext(ctx, setInstanceFollowUps, arg.Enabled, arg.Now, arg.InstanceID)
+	var i AgentInstance
+	err := row.Scan(
+		&i.ID,
+		&i.ProfileID,
+		&i.AgentName,
+		&i.WorkspaceID,
+		&i.State,
+		&i.PauseReason,
+		&i.MainSessionID,
+		&i.GrantCeiling,
+		&i.PermissionCeiling,
+		&i.ChecksEnabled,
+		&i.Depth,
+		&i.CreatedByKind,
+		&i.CreatedByID,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+		&i.ArchivedAt,
+		&i.SkillAutoApprove,
+		&i.CreatorLimits,
+		&i.MonthlyLimitTokens,
+		&i.MonthlyLimitUsd,
+		&i.FollowUpsEnabled,
+		&i.AutoMemoryEnabled,
+	)
+	return i, err
+}
+
 const setInstanceSkillAutoApprove = `-- name: SetInstanceSkillAutoApprove :execrows
 UPDATE agent_instances SET skill_auto_approve = ?1, updated_at = ?2
 WHERE id = ?3 AND archived_at IS NULL AND skill_auto_approve <> ?1

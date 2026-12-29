@@ -45,8 +45,17 @@ func (p *AgentProcess) rejectRepeatedCall(
 		}
 	}
 	resource, title := permissionRequestDisplay(request)
-	p.emitPermissionEvent(string(request.SessionId), turnID, requestID, title, string(request.ToolCall.ToolCallId), resource, decision,
-		"repeated_without_progress", buildPermissionEventRaw(requestID, decision, request))
+	p.emitPermissionEvent(
+		string(request.SessionId),
+		turnID,
+		requestID,
+		title,
+		string(request.ToolCall.ToolCallId),
+		resource,
+		decision,
+		"repeated_without_progress",
+		buildPermissionEventRaw(requestID, decision, request),
+	)
 	return acpsdk.RequestPermissionResponse{Outcome: outcome}
 }
 
@@ -71,9 +80,16 @@ func (p *AgentProcess) observeRepeatedCall(event AgentEvent) {
 		input = event.ToolInput()
 	}
 	status := acpsdk.ToolCallStatus(event.ToolStatus())
-	call := ProviderRepeatCall{TurnID: event.TurnID, CallID: event.ToolCallID, ToolID: id, Input: input,
-		Pending: status == acpsdk.ToolCallStatusPending, Failed: event.ToolError() || status == acpsdk.ToolCallStatusFailed,
-		Completed: event.Type == EventTypeToolResult || status == acpsdk.ToolCallStatusCompleted || status == acpsdk.ToolCallStatusFailed}
+	call := ProviderRepeatCall{
+		TurnID:  event.TurnID,
+		CallID:  event.ToolCallID,
+		ToolID:  id,
+		Input:   input,
+		Pending: status == acpsdk.ToolCallStatusPending,
+		Failed:  event.ToolError() || status == acpsdk.ToolCallStatusFailed,
+		Completed: event.Type == EventTypeToolResult || status == acpsdk.ToolCallStatusCompleted ||
+			status == acpsdk.ToolCallStatusFailed,
+	}
 	if call.Completed {
 		call.Result = providerRepeatResult(event)
 	}

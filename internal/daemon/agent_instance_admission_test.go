@@ -313,13 +313,31 @@ func TestNativeInstanceAuthority(t *testing.T) {
 		ctx := t.Context()
 		db := openDaemonTestGlobalDB(t)
 		repo := db.Instances()
-		instance, _, err := repo.AdmitCreate(ctx, agentinstance.Instance{ProfileID: store.DefaultProfileID, AgentName: "coder", CreatedByKind: "human", PermissionCeiling: "{}"}, 1)
+		instance, _, err := repo.AdmitCreate(
+			ctx,
+			agentinstance.Instance{
+				ProfileID:         store.DefaultProfileID,
+				AgentName:         "coder",
+				CreatedByKind:     "human",
+				PermissionCeiling: "{}",
+			},
+			1,
+		)
 		if err != nil {
 			t.Fatal(err)
 		}
 		state := &bootState{registry: db}
-		d := agentinstance.ActionDecision{SessionID: "sess-review", InstanceID: instance.ID, ToolID: "compozy__terminal_exec", Subject: "command:git push",
-			Verdict: "ask", DecidedBy: "reviewer", Reason: "token=cause-secret", Summary: "git push password=example-secret", InputDigest: "hidden-hash"}
+		d := agentinstance.ActionDecision{
+			SessionID:   "sess-review",
+			InstanceID:  instance.ID,
+			ToolID:      "compozy__terminal_exec",
+			Subject:     "command:git push",
+			Verdict:     "ask",
+			DecidedBy:   "reviewer",
+			Reason:      "token=cause-secret",
+			Summary:     "git push password=example-secret",
+			InputDigest: "hidden-hash",
+		}
 		if err := recordActionDecision(ctx, state, d); err != nil {
 			t.Fatal(err)
 		}
@@ -333,10 +351,16 @@ func TestNativeInstanceAuthority(t *testing.T) {
 			AgentInstances: func() *core.AgentInstanceAPI { return &core.AgentInstanceAPI{Store: repo} },
 		}, nativeApproveAllPolicyInputs())
 		for _, id := range []toolspkg.ToolID{toolspkg.ToolIDAgentInstanceDecisions, toolspkg.ToolIDAgentInstanceAlwaysAsk} {
-			result, err := registry.Call(ctx, toolspkg.Scope{ProfileID: instance.ProfileID, Operator: true}, toolspkg.CallRequest{
-				ToolID: id, Input: []byte(`{"agent":"coder","workspace":"@user"}`),
-			})
-			if err != nil || !bytes.Contains(result.Structured, []byte(d.Subject)) || bytes.Contains(result.Structured, []byte("secret")) || bytes.Contains(result.Structured, []byte("hidden-hash")) {
+			result, err := registry.Call(
+				ctx,
+				toolspkg.Scope{ProfileID: instance.ProfileID, Operator: true},
+				toolspkg.CallRequest{
+					ToolID: id, Input: []byte(`{"agent":"coder","workspace":"@user"}`),
+				},
+			)
+			if err != nil || !bytes.Contains(result.Structured, []byte(d.Subject)) ||
+				bytes.Contains(result.Structured, []byte("secret")) ||
+				bytes.Contains(result.Structured, []byte("hidden-hash")) {
 				t.Fatalf("decision projection for %s: %s, %v", id, result.Structured, err)
 			}
 		}

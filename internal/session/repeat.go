@@ -221,7 +221,12 @@ func (m *Manager) providerRepeat(s *Session, call acp.ProviderRepeatCall) bool {
 	return deny
 }
 
-func (g *repeatGuard) observe(call acp.ProviderRepeatCall, input repeatInput, output repeatOutput, limit int) (deny, stop bool) {
+func (g *repeatGuard) observe(
+	call acp.ProviderRepeatCall,
+	input repeatInput,
+	output repeatOutput,
+	limit int,
+) (deny, stop bool) {
 	if g.provider == nil {
 		g.provider = make(map[string]providerAttempt)
 	}

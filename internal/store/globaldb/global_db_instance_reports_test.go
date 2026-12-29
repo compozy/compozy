@@ -671,8 +671,18 @@ func TestInstanceReports(t *testing.T) {
 		repo := db.Instances()
 		now := main.CreatedAt.Add(time.Hour)
 		repo.now = func() time.Time { return now }
-		d := agentinstance.ActionDecision{InstanceID: main.ID, SessionID: main.MainSessionID, ToolID: "compozy__terminal_exec",
-			Subject: "command:git push", InputDigest: "private-hash", Verdict: "ask", DecidedBy: "reviewer", Risk: "medium", Reason: "Confirm the destination", Summary: "git push"}
+		d := agentinstance.ActionDecision{
+			InstanceID:  main.ID,
+			SessionID:   main.MainSessionID,
+			ToolID:      "compozy__terminal_exec",
+			Subject:     "command:git push",
+			InputDigest: "private-hash",
+			Verdict:     "ask",
+			DecidedBy:   "reviewer",
+			Risk:        "medium",
+			Reason:      "Confirm the destination",
+			Summary:     "git push",
+		}
 		for range 3 {
 			if _, err := repo.RecordActionDecision(ctx, d); err != nil {
 				t.Fatal(err)

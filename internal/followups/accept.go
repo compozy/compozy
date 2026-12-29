@@ -29,12 +29,18 @@ type Candidate struct {
 }
 
 var (
-	promise     = regexp.MustCompile(`(?i)\b(i will|i['’]ll|we will|we['’]ll|i promise|i commit to|vou|vamos|prometo|enviarei|farei)\s+\S+`)
-	waiting     = regexp.MustCompile(`(?i)\b((waiting|wait|looking) for|expect(ing)?|await(ing)?|aguard(o|ando)|esper(o|ando))\s+\S+`)
+	promise = regexp.MustCompile(
+		`(?i)\b(i will|i['’]ll|we will|we['’]ll|i promise|i commit to|vou|vamos|prometo|enviarei|farei)\s+\S+`,
+	)
+	waiting = regexp.MustCompile(
+		`(?i)\b((waiting|wait|looking) for|expect(ing)?|await(ing)?|aguard(o|ando)|esper(o|ando))\s+\S+`,
+	)
 	wish        = regexp.MustCompile(`(?i)\b(maybe|wish|might|perhaps|talvez|gostaria|quem sabe|if|se)\b`)
 	dateTail    = regexp.MustCompile(`(?i)^\s*(?:(?:at|às|as)\s+)?\d{1,2}(?::\d\d)?(?:\s*(?:am|pm))?\b`)
 	reported    = regexp.MustCompile(`(?i)\b(said|wrote|says|email|quoted|disse|escreveu)\b`)
-	datePattern = regexp.MustCompile(`(?i)^(today|tomorrow|hoje|amanhã|amanha|monday|tuesday|wednesday|thursday|friday|saturday|sunday|domingo|segunda|terça|quarta|quinta|sexta|sábado|\d{4}-\d{2}-\d{2})(?:-feira)?(?:[ t]+(?:(?:at|às|as) )?(\d{1,2})(?:[:h](\d\d)?)? *(am|pm)?)?$`)
+	datePattern = regexp.MustCompile(
+		`(?i)^(today|tomorrow|hoje|amanhã|amanha|monday|tuesday|wednesday|thursday|friday|saturday|sunday|domingo|segunda|terça|quarta|quinta|sexta|sábado|\d{4}-\d{2}-\d{2})(?:-feira)?(?:[ t]+(?:(?:at|às|as) )?(\d{1,2})(?:[:h](\d\d)?)? *(am|pm)?)?$`,
+	)
 )
 
 func (s *Service) Accept(ctx context.Context, instanceID string, turn Turn, c Candidate) (Item, error) {
@@ -67,16 +73,30 @@ func accept(instanceID string, t Turn, c Candidate) (Item, error) {
 			return Item{}, ErrInvalid
 		}
 	case "reply":
-		if c.Owner != "third_party" || !waiting.MatchString(quote) || strings.TrimSpace(c.Person) == "" || strings.TrimSpace(c.Subject) == "" {
+		if c.Owner != "third_party" || !waiting.MatchString(quote) || strings.TrimSpace(c.Person) == "" ||
+			strings.TrimSpace(c.Subject) == "" {
 			return Item{}, ErrInvalid
 		}
 	default:
 		return Item{}, ErrInvalid
 	}
-	item := Item{InstanceID: instanceID, Origin: "conversation", Kind: c.Kind, Owner: c.Owner, Title: strings.TrimSpace(c.Title),
-		Quote: quote, QuoteDigest: fmt.Sprintf("%x", sha256.Sum256([]byte(quote))), Person: c.Person, Subject: c.Subject,
-		SourceSessionID: t.SessionID, SourceTurnID: t.TurnID, SourceTool: c.SourceTool, SourceAccount: c.SourceAccount, SourceRef: c.SourceRef,
-		Timezone: t.At.Location().String()}
+	item := Item{
+		InstanceID:      instanceID,
+		Origin:          "conversation",
+		Kind:            c.Kind,
+		Owner:           c.Owner,
+		Title:           strings.TrimSpace(c.Title),
+		Quote:           quote,
+		QuoteDigest:     fmt.Sprintf("%x", sha256.Sum256([]byte(quote))),
+		Person:          c.Person,
+		Subject:         c.Subject,
+		SourceSessionID: t.SessionID,
+		SourceTurnID:    t.TurnID,
+		SourceTool:      c.SourceTool,
+		SourceAccount:   c.SourceAccount,
+		SourceRef:       c.SourceRef,
+		Timezone:        t.At.Location().String(),
+	}
 	if c.DateQuote != "" {
 		if !strings.Contains(quote, c.DateQuote) {
 			return Item{}, ErrQuoteMissing
@@ -85,7 +105,7 @@ func accept(instanceID string, t Turn, c Candidate) (Item, error) {
 		if err != nil {
 			return Item{}, err
 		}
-		_, _, remaining := strings.Cut(quote, c.DateQuote)
+		_, remaining, _ := strings.Cut(quote, c.DateQuote)
 		if dateOnly && dateTail.MatchString(remaining) {
 			return Item{}, ErrInvalid
 		}
@@ -97,7 +117,10 @@ func directStatement(text, quote string) bool {
 	before, _, _ := strings.Cut(text, quote)
 	prefix := strings.TrimSpace(before[strings.LastIndexAny(before, "\n.!?")+1:])
 	return !strings.ContainsAny(prefix, ">:\"“”\x60") && !strings.ContainsAny(quote, "\n\"“”\x60") &&
-		!strings.HasPrefix(quote, ">") && !reported.MatchString(prefix) && !wish.MatchString(prefix) && strings.Count(before, "\x60\x60\x60")%2 == 0
+		!strings.HasPrefix(
+			quote,
+			">",
+		) && !reported.MatchString(prefix) && !wish.MatchString(prefix) && strings.Count(before, "\x60\x60\x60")%2 == 0
 }
 func deadline(now time.Time, literal string) (time.Time, bool, error) {
 	parts := datePattern.FindStringSubmatch(strings.ToLower(strings.TrimSpace(literal)))
@@ -147,7 +170,8 @@ func deadline(now time.Time, literal string) (time.Time, bool, error) {
 		}
 	}
 	due := time.Date(date.Year(), date.Month(), date.Day(), hour, minute, 0, 0, now.Location())
-	if due.Hour() != hour || due.Minute() != minute || due.Before(now) && !(parts[2] == "" && date.Year() == now.Year() && date.YearDay() == now.YearDay()) {
+	if due.Hour() != hour || due.Minute() != minute ||
+		due.Before(now) && !(parts[2] == "" && date.Year() == now.Year() && date.YearDay() == now.YearDay()) {
 		return time.Time{}, false, ErrInvalid
 	}
 	return due, parts[2] == "", nil

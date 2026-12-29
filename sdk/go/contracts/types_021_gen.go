@@ -7,6 +7,21 @@ import (
 	"time"
 )
 
+// RemotePushPayload reports one phone notification relay. It never carries session or request text.
+type RemotePushPayload struct {
+	Event       HookEvent `json:"event"`
+	Timestamp   time.Time `json:"timestamp"`
+	EventID     string    `json:"event_id"`
+	Kind        string    `json:"kind"`
+	ProfileID   string    `json:"profile_id,omitempty"`
+	SessionID   string    `json:"session_id"`
+	DeviceCount int       `json:"device_count"`
+	State       string    `json:"state"`
+	Reason      string    `json:"reason,omitempty"`
+}
+
+type RemoteprotoScope string
+
 // SessionPayload is the shared session response payload.
 type ReplyWatchPayload struct {
 	ID              string    `json:"id"`
@@ -141,9 +156,3 @@ type RetryConfig struct {
 	MaxRetries int           `json:"max_retries"`
 	BaseDelay  string        `json:"base_delay"`
 }
-
-// RetryStrategy identifies how failed runs should be retried.
-type RetryStrategy string
-
-// RiskClass classifies the safety posture of a tool.
-type RiskClass string

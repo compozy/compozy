@@ -90,8 +90,10 @@ func TestSessionStartDropsUnrestrictedAgentModeUnderRestrictedPermissions(t *tes
 		for i := range calls {
 			call := &calls[i]
 			if call.Permissions != compozyconfig.PermissionModeDenyAll || !call.InputOnly || len(call.MCPServers) != 0 ||
-				call.SystemPrompt != "" || call.ResumeSessionID != "" ||
-				call.ProfileID != store.DefaultProfileID || call.Command != "account-driver" ||
+				call.SystemPrompt != "" ||
+				call.ResumeSessionID != "" ||
+				call.ProfileID != store.DefaultProfileID ||
+				call.Command != "account-driver" ||
 				call.PreferredModel != "model" ||
 				h.driver.promptCalls[i].Message != "only this prompt" {
 				t.Fatal("background launch lost isolation or account identity")

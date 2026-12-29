@@ -131,7 +131,14 @@ func CollectDigest(
 			continue
 		}
 		result.FollowUps = append(result.FollowUps, i)
-		result.Items = append(result.Items, DigestItem{Key: i.Key(), Summary: i.Title, Instruction: "Read the required source. Do not send a message or propose a reminder. The daemon checks completion."})
+		result.Items = append(
+			result.Items,
+			DigestItem{
+				Key:         i.Key(),
+				Summary:     i.Title,
+				Instruction: "Read the required source. Do not send a message or propose a reminder. The daemon checks completion.",
+			},
+		)
 	}
 	slices.Sort(result.Diagnostics)
 	result.Diagnostics = slices.Compact(result.Diagnostics)

@@ -42,6 +42,7 @@ const (
 	HookEventAgentHeartbeatWakeAfter         HookEvent = "agent.heartbeat.wake.after"
 	HookEventSessionHealthUpdateAfter        HookEvent = "session.health.update.after"
 	HookEventTurnStart                       HookEvent = "turn.start"
+	HookEventTurnDeliveryChecked             HookEvent = "turn.delivery_checked"
 	HookEventTurnEnd                         HookEvent = "turn.end"
 	HookEventMessageStart                    HookEvent = "message.start"
 	HookEventMessageDelta                    HookEvent = "message.delta"
@@ -50,6 +51,7 @@ const (
 	HookEventToolPostCall                    HookEvent = "tool.post_call"
 	HookEventToolPostError                   HookEvent = "tool.post_error"
 	HookEventPermissionRequest               HookEvent = "permission.request"
+	HookEventPermissionReviewed              HookEvent = "permission.reviewed"
 	HookEventPermissionResolved              HookEvent = "permission.resolved"
 	HookEventPermissionDenied                HookEvent = "permission.denied"
 	HookEventCredentialRequested             HookEvent = "credential.requested"
@@ -113,4 +115,5 @@ const (
 	HookEventLoopExecutionReleased           HookEvent = "loop.execution.released"
 	HookEventLoopExecutionCompleted          HookEvent = "loop.execution.completed"
 	HookEventLoopExecutionFailed             HookEvent = "loop.execution.failed"
+	HookEventAgentInstanceFollowUpChanged    HookEvent = "agent.instance.follow_up.changed"
 )

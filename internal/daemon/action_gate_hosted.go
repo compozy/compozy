@@ -53,7 +53,13 @@ func (b *toolApprovalBridge) decideHosted(ctx context.Context, scope tools.Scope
 		if action.facts.Remembered == actiongate.DecisionReject {
 			return toolApprovalRejectedError(call.ToolID)
 		}
-		return tools.NewToolError(tools.ErrorCodeDenied, call.ToolID, result.record.Reason, tools.ErrToolDenied, tools.ReasonPolicyDenied)
+		return tools.NewToolError(
+			tools.ErrorCodeDenied,
+			call.ToolID,
+			result.record.Reason,
+			tools.ErrToolDenied,
+			tools.ReasonPolicyDenied,
+		)
 	case actiongate.Run:
 		if !view.Decision.ApprovalRequired && call.ToolID != tools.ToolIDTerminalExec {
 			return nil
@@ -83,7 +89,16 @@ func (b *toolApprovalBridge) decideHosted(ctx context.Context, scope tools.Scope
 		if err != nil {
 			return err
 		}
-		response, err := b.requestSessionToolApproval(acp.WithHostedQuestion(ctx), sessions, id, providerID, call, d, view, remember)
+		response, err := b.requestSessionToolApproval(
+			acp.WithHostedQuestion(ctx),
+			sessions,
+			id,
+			providerID,
+			call,
+			d,
+			view,
+			remember,
+		)
 		if err != nil {
 			return err
 		}
@@ -103,14 +118,24 @@ func (b *toolApprovalBridge) decideHosted(ctx context.Context, scope tools.Scope
 	}
 }
 
-func (b *toolApprovalBridge) boundHostedAction(ctx context.Context, scope tools.Scope, call tools.CallRequest, view tools.ToolView, level config.PermissionMode) boundAction {
+func (b *toolApprovalBridge) boundHostedAction(
+	ctx context.Context,
+	scope tools.Scope,
+	call tools.CallRequest,
+	view tools.ToolView,
+	level config.PermissionMode,
+) boundAction {
 	d := view.Descriptor
 	c := actiongate.Call{
-		Tool: d.ID.String(), Input: call.Input, Payment: d.Payment, Destructive: d.Destructive,
-		RemoteTool: d.Source.Kind == tools.SourceMCP || d.Source.Kind == tools.SourceExtension,
-		ReadOnly:   tools.AccessOf(d) == tools.AccessRead && view.Decision.SourcePolicyResult != "approval_required",
-		OwnWork:    !view.Decision.ApprovalRequired && d.Source.Kind == tools.SourceBuiltin && !d.ReadOnly && level != config.PermissionModeApproveAll,
-		Outside:    tools.OutsideCallerScope(ctx) || scope.ProfileSwitchAuthorized || call.ForwardComputer != "",
+		Tool:        d.ID.String(),
+		Input:       call.Input,
+		Payment:     d.Payment,
+		Destructive: d.Destructive,
+		RemoteTool:  d.Source.Kind == tools.SourceMCP || d.Source.Kind == tools.SourceExtension,
+		ReadOnly:    tools.AccessOf(d) == tools.AccessRead && view.Decision.SourcePolicyResult != "approval_required",
+		OwnWork: !view.Decision.ApprovalRequired && d.Source.Kind == tools.SourceBuiltin && !d.ReadOnly &&
+			level != config.PermissionModeApproveAll,
+		Outside: tools.OutsideCallerScope(ctx) || scope.ProfileSwitchAuthorized || call.ForwardComputer != "",
 	}
 	if d.ID == tools.ToolIDTerminalExec {
 		var input terminalExecInput
@@ -133,7 +158,12 @@ func (b *toolApprovalBridge) boundHostedAction(ctx context.Context, scope tools.
 	}
 }
 
-func (b *toolApprovalBridge) rememberedAction(ctx context.Context, scope tools.Scope, call tools.CallRequest, d tools.Descriptor) (actiongate.Decision, error) {
+func (b *toolApprovalBridge) rememberedAction(
+	ctx context.Context,
+	scope tools.Scope,
+	call tools.CallRequest,
+	d tools.Descriptor,
+) (actiongate.Decision, error) {
 	if b.grants == nil || (scope.WorkspaceID == "" && call.WorkspaceID == "") {
 		return actiongate.DecisionNone, nil
 	}
@@ -151,8 +181,10 @@ func (b *toolApprovalBridge) rememberedAction(ctx context.Context, scope tools.S
 	if grant.Decision == tools.ApprovalGrantReject {
 		return actiongate.DecisionReject, nil
 	}
-	exact := tools.SessionContinueReplacesSource(d, call.Input) || d.ID == tools.ToolIDTerminalExec || call.ForwardComputer != ""
-	if grant.Decision == tools.ApprovalGrantAllow && (!exact || grant.AgentName == key.AgentName && grant.InputDigest == key.InputDigest) {
+	exact := tools.SessionContinueReplacesSource(d, call.Input) || d.ID == tools.ToolIDTerminalExec ||
+		call.ForwardComputer != ""
+	if grant.Decision == tools.ApprovalGrantAllow &&
+		(!exact || grant.AgentName == key.AgentName && grant.InputDigest == key.InputDigest) {
 		return actiongate.DecisionAllow, nil
 	}
 	return actiongate.DecisionNone, nil

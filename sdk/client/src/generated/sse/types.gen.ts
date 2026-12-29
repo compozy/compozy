@@ -51,6 +51,7 @@ export type AgentInstancePayload = {
   agent_name: string;
   attention_dismissible: boolean;
   authority_status: string;
+  auto_memory_enabled: boolean;
   checks_enabled: boolean;
   created: boolean;
   created_at: string;
@@ -58,6 +59,7 @@ export type AgentInstancePayload = {
   daily_budget_usage?: AgentInstanceDailyBudgetUsage | null;
   failure_streak: number;
   fatigue_limit: number;
+  follow_ups_enabled: boolean;
   held_wakes: number;
   id: string;
   label: string;

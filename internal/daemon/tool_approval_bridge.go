@@ -99,7 +99,8 @@ func (b *toolApprovalBridge) RequestToolApproval(
 	}
 	call = *request
 	descriptor := toolApprovalDescriptor(call, view)
-	if b.actions != nil && !scope.Operator && scope.RemoteCaller == nil && (call.SessionID != "" || scope.SessionID != "") {
+	if b.actions != nil && !scope.Operator && scope.RemoteCaller == nil &&
+		(call.SessionID != "" || scope.SessionID != "") {
 		return b.decideHosted(ctx, scope, request, view, promptPolicy, providerToolCallID)
 	}
 	if !promptPolicy.force {

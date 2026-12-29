@@ -97,7 +97,7 @@ func (q *Queries) PruneProposalOutcomes(ctx context.Context, arg PruneProposalOu
 	return err
 }
 
-const recordProposalOutcome = `-- name: RecordProposalOutcome :exec
+const recordProposalOutcome = `-- name: RecordProposalOutcome :execrows
 INSERT OR IGNORE INTO agent_proposal_outcomes(report_id, proposal_index, instance_id, kind, outcome, at)
 SELECT ?1, ?2, ?3, ?4, ?5, ?6
 WHERE ?5 <> 'seen' OR NOT EXISTS (
@@ -115,8 +115,8 @@ type RecordProposalOutcomeParams struct {
 	At            int64  `json:"at"`
 }
 
-func (q *Queries) RecordProposalOutcome(ctx context.Context, arg RecordProposalOutcomeParams) error {
-	_, err := q.db.ExecContext(ctx, recordProposalOutcome,
+func (q *Queries) RecordProposalOutcome(ctx context.Context, arg RecordProposalOutcomeParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, recordProposalOutcome,
 		arg.ReportID,
 		arg.ProposalIndex,
 		arg.InstanceID,
@@ -124,7 +124,10 @@ func (q *Queries) RecordProposalOutcome(ctx context.Context, arg RecordProposalO
 		arg.Outcome,
 		arg.At,
 	)
-	return err
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
 }
 
 const saveProposalKind = `-- name: SaveProposalKind :exec

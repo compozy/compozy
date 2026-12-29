@@ -4,6 +4,55 @@ package client
 
 import "time"
 
+// AuthoredValidationStatus is a daemon API value.
+type AuthoredValidationStatus string
+
+// AutoAcceptStatus is a daemon API value.
+type AutoAcceptStatus string
+
+// AutomationHealthPayload is a daemon API value.
+type AutomationHealthPayload struct {
+	Enabled          bool                              `json:"enabled"`
+	Jobs             AutomationResourceStatusPayload   `json:"jobs"`
+	Triggers         AutomationResourceStatusPayload   `json:"triggers"`
+	SchedulerRunning bool                              `json:"scheduler_running"`
+	NextFire         *time.Time                        `json:"next_fire,omitempty"`
+	ScheduledJobs    []AutomationSchedulerStatePayload `json:"scheduled_jobs,omitempty"`
+}
+
+// AutomationLastRunPayload is a daemon API value.
+type AutomationLastRunPayload struct {
+	ID            string              `json:"id"`
+	Status        RunStatus           `json:"status"`
+	StartedAt     *time.Time          `json:"started_at,omitzero"`
+	EndedAt       *time.Time          `json:"ended_at,omitzero"`
+	SkipReason    SchedulerSkipReason `json:"skip_reason,omitempty"`
+	FailureStreak int                 `json:"failure_streak,omitempty"`
+	PausedJob     bool                `json:"paused_job,omitempty"`
+}
+
+// AutomationResourceStatusPayload is a daemon API value.
+type AutomationResourceStatusPayload struct {
+	Total   int `json:"total"`
+	Enabled int `json:"enabled"`
+}
+
+// AutomationSchedulerStatePayload is a daemon API value.
+type AutomationSchedulerStatePayload struct {
+	JobID                     string                 `json:"job_id"`
+	Registered                bool                   `json:"registered"`
+	NextRunAt                 *time.Time             `json:"next_run_at,omitempty"`
+	LastRunAt                 *time.Time             `json:"last_run_at,omitempty"`
+	LastScheduledAt           *time.Time             `json:"last_scheduled_at,omitempty"`
+	LastFireID                string                 `json:"last_fire_id,omitempty"`
+	CatchUpPolicy             SchedulerCatchUpPolicy `json:"catch_up_policy,omitempty"`
+	MisfireGraceSeconds       int                    `json:"misfire_grace_seconds,omitzero"`
+	ConsecutiveResumeFailures int                    `json:"consecutive_resume_failures,omitzero"`
+	LastMisfireAt             *time.Time             `json:"last_misfire_at,omitempty"`
+	MisfireCount              int                    `json:"misfire_count,omitzero"`
+	UpdatedAt                 *time.Time             `json:"updated_at,omitempty"`
+}
+
 // AutomationSuggestionAcceptanceResponse is a daemon API value.
 type AutomationSuggestionAcceptanceResponse struct {
 	Suggestion AutomationSuggestionPayload `json:"suggestion"`
@@ -396,55 +445,4 @@ type Case struct {
 type CaseAgentRef struct {
 	AgentName string `json:"agent_name"`
 	Role      string `json:"role,omitempty"`
-}
-
-// CaseArtifact is a daemon API value.
-type CaseArtifact struct {
-	Ref   string `json:"ref"`
-	State string `json:"state"`
-}
-
-// CaseAttempt is a daemon API value.
-type CaseAttempt struct {
-	Truncated         bool              `json:"truncated,omitempty"`
-	ID                string            `json:"id"`
-	StepID            string            `json:"step_id"`
-	Session           *CaseSessionRef   `json:"session"`
-	TurnID            string            `json:"turn_id,omitempty"`
-	IdempotencyKey    string            `json:"idempotency_key,omitempty"`
-	Title             string            `json:"title"`
-	Status            string            `json:"status"`
-	WaitingOn         string            `json:"waiting_on,omitempty"`
-	WaitingFor        *CaseWaitingFor   `json:"waiting_for,omitempty"`
-	Waits             []CaseWait        `json:"waits,omitempty"`
-	StartedAt         string            `json:"started_at,omitempty"`
-	EndedAt           string            `json:"ended_at,omitempty"`
-	Asked             string            `json:"asked,omitempty"`
-	Returned          string            `json:"returned,omitempty"`
-	Error             *CaseAttemptError `json:"error,omitempty"`
-	SignalKeys        []string          `json:"signal_keys,omitempty"`
-	SignalEvidence    string            `json:"signal_evidence,omitempty"`
-	SharedWithCaseIDs []string          `json:"shared_with_case_ids,omitempty"`
-	NativeSubagents   int               `json:"native_subagents,omitempty"`
-	Relation          *CaseRelation     `json:"relation,omitempty"`
-	Stated            *CaseStated       `json:"stated,omitempty"`
-}
-
-// CaseAttemptError is a daemon API value.
-type CaseAttemptError struct {
-	Code   string `json:"code,omitempty"`
-	Detail string `json:"detail"`
-}
-
-// CaseAttemptsPage is a daemon API value.
-type CaseAttemptsPage struct {
-	Attempts   []CaseAttempt `json:"attempts"`
-	Total      int           `json:"total"`
-	NextCursor string        `json:"next_cursor"`
-}
-
-// CaseBatch is a daemon API value.
-type CaseBatch struct {
-	SignalCount int             `json:"signal_count"`
-	Cases       []CaseBatchCase `json:"cases"`
 }

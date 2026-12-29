@@ -28,17 +28,44 @@ func followItem(row sqlcgen.AgentFollowUp) followups.Item {
 		return new(time.UnixMilli(v.Int64).UTC())
 	}
 	return followups.Item{
-		ID: row.ID, InstanceID: row.InstanceID, Origin: row.Origin, Kind: row.Kind, Owner: row.Owner, Title: row.Title, Quote: row.Quote.String,
-		QuoteDigest: row.QuoteDigest.String, DueAt: date(row.DueAt), DueDateOnly: row.DueDateOnly != 0, Timezone: row.Timezone,
-		Person: row.Person, Subject: row.Subject, SourceTool: row.SourceTool, SourceAccount: row.SourceAccount, SourceRef: row.SourceRef,
-		SourceSessionID: row.SourceSessionID.String, SourceTurnID: row.SourceTurnID.String, State: row.State,
-		SnoozedUntil: date(row.SnoozedUntil), DeadlineGeneration: row.DeadlineGeneration, NudgedGeneration: row.NudgedGeneration,
-		LastCheckAt: date(row.LastCheckAt), LastCheckError: row.LastCheckError, ClosedAt: date(row.ClosedAt), ClosedReason: row.ClosedReason,
+		ID:              row.ID,
+		InstanceID:      row.InstanceID,
+		Origin:          row.Origin,
+		Kind:            row.Kind,
+		Owner:           row.Owner,
+		Title:           row.Title,
+		Quote:           row.Quote.String,
+		QuoteDigest:     row.QuoteDigest.String,
+		DueAt:           date(row.DueAt),
+		DueDateOnly:     row.DueDateOnly != 0,
+		Timezone:        row.Timezone,
+		Person:          row.Person,
+		Subject:         row.Subject,
+		SourceTool:      row.SourceTool,
+		SourceAccount:   row.SourceAccount,
+		SourceRef:       row.SourceRef,
+		SourceSessionID: row.SourceSessionID.String,
+		SourceTurnID:    row.SourceTurnID.String,
+		State:           row.State,
+		SnoozedUntil: date(
+			row.SnoozedUntil,
+		),
+		DeadlineGeneration: row.DeadlineGeneration,
+		NudgedGeneration:   row.NudgedGeneration,
+		LastCheckAt: date(
+			row.LastCheckAt,
+		),
+		LastCheckError: row.LastCheckError,
+		ClosedAt:       date(row.ClosedAt),
+		ClosedReason:   row.ClosedReason,
 	}
 }
 
 func (r *InstanceRepo) ListFollowUps(ctx context.Context, f followups.Filter) ([]followups.Item, error) {
-	rows, err := r.readQueries.ListFollowUps(ctx, sqlcgen.ListFollowUpsParams{InstanceID: f.InstanceID, FilterState: f.State})
+	rows, err := r.readQueries.ListFollowUps(
+		ctx,
+		sqlcgen.ListFollowUpsParams{InstanceID: f.InstanceID, FilterState: f.State},
+	)
 	if err != nil {
 		return nil, err
 	}
@@ -62,10 +89,26 @@ func (r *InstanceRepo) InsertFollowUp(ctx context.Context, item followups.Item) 
 	}
 	text := func(s string) sql.NullString { return sql.NullString{Valid: s != "", String: s} }
 	args := sqlcgen.InsertFollowUpParams{
-		ID: id, InstanceID: item.InstanceID, Origin: item.Origin, Kind: item.Kind, Owner: item.Owner, Title: item.Title,
-		Quote: text(item.Quote), QuoteDigest: text(item.QuoteDigest), DueAt: followTime(item.DueAt), DueDateOnly: boolInt64(item.DueDateOnly),
-		Timezone: item.Timezone, Person: item.Person, Subject: item.Subject, SourceTool: item.SourceTool, SourceAccount: item.SourceAccount,
-		SourceRef: item.SourceRef, SourceSessionID: text(item.SourceSessionID), SourceTurnID: text(item.SourceTurnID),
+		ID:         id,
+		InstanceID: item.InstanceID,
+		Origin:     item.Origin,
+		Kind:       item.Kind,
+		Owner:      item.Owner,
+		Title:      item.Title,
+		Quote: text(
+			item.Quote,
+		),
+		QuoteDigest:     text(item.QuoteDigest),
+		DueAt:           followTime(item.DueAt),
+		DueDateOnly:     boolInt64(item.DueDateOnly),
+		Timezone:        item.Timezone,
+		Person:          item.Person,
+		Subject:         item.Subject,
+		SourceTool:      item.SourceTool,
+		SourceAccount:   item.SourceAccount,
+		SourceRef:       item.SourceRef,
+		SourceSessionID: text(item.SourceSessionID),
+		SourceTurnID:    text(item.SourceTurnID),
 	}
 	var saved sqlcgen.AgentFollowUp
 	var created bool
@@ -77,7 +120,9 @@ func (r *InstanceRepo) InsertFollowUp(ctx context.Context, item followups.Item) 
 		if err != nil {
 			return err
 		}
-		if i.ArchivedAt.Valid || item.Origin == "conversation" && (i.FollowUpsEnabled == 0 || i.MainSessionID.String != item.SourceSessionID) {
+		if i.ArchivedAt.Valid ||
+			item.Origin == "conversation" &&
+				(i.FollowUpsEnabled == 0 || i.MainSessionID.String != item.SourceSessionID) {
 			return followups.ErrConflict
 		}
 		count, err := q.InsertFollowUp(ctx, args)
@@ -88,7 +133,15 @@ func (r *InstanceRepo) InsertFollowUp(ctx context.Context, item followups.Item) 
 		if created {
 			saved, err = q.GetFollowUp(ctx, id)
 		} else {
-			saved, err = q.GetFollowUpByQuote(ctx, sqlcgen.GetFollowUpByQuoteParams{InstanceID: item.InstanceID, SourceSessionID: args.SourceSessionID, SourceTurnID: args.SourceTurnID, QuoteDigest: args.QuoteDigest})
+			saved, err = q.GetFollowUpByQuote(
+				ctx,
+				sqlcgen.GetFollowUpByQuoteParams{
+					InstanceID:      item.InstanceID,
+					SourceSessionID: args.SourceSessionID,
+					SourceTurnID:    args.SourceTurnID,
+					QuoteDigest:     args.QuoteDigest,
+				},
+			)
 		}
 		return err
 	})
@@ -96,16 +149,33 @@ func (r *InstanceRepo) InsertFollowUp(ctx context.Context, item followups.Item) 
 }
 
 func (r *InstanceRepo) ChangeFollowUp(ctx context.Context, before, item followups.Item) (followups.Item, error) {
-	return executeWriteQueryResult(ctx, r.repoBase, "change follow-up", func(ctx context.Context, q *sqlcgen.Queries) (followups.Item, error) {
-		return changeFollowUp(ctx, q, before, item)
-	})
+	return executeWriteQueryResult(
+		ctx,
+		r.repoBase,
+		"change follow-up",
+		func(ctx context.Context, q *sqlcgen.Queries) (followups.Item, error) {
+			return changeFollowUp(ctx, q, before, item)
+		},
+	)
 }
 func changeFollowUp(ctx context.Context, q *sqlcgen.Queries, before, item followups.Item) (followups.Item, error) {
 	n, err := q.ChangeFollowUp(ctx, sqlcgen.ChangeFollowUpParams{
-		InstanceID: before.InstanceID, ID: before.ID, PreviousState: before.State, PreviousGeneration: before.DeadlineGeneration, PreviousNudge: before.NudgedGeneration,
-		State: item.State, DueAt: followTime(item.DueAt), DueDateOnly: boolInt64(item.DueDateOnly), Timezone: item.Timezone, SnoozedUntil: followTime(item.SnoozedUntil),
-		DeadlineGeneration: item.DeadlineGeneration, NudgedGeneration: item.NudgedGeneration, LastCheckAt: followTime(item.LastCheckAt), LastCheckError: item.LastCheckError,
-		ClosedAt: followTime(item.ClosedAt), ClosedReason: item.ClosedReason,
+		InstanceID:         before.InstanceID,
+		ID:                 before.ID,
+		PreviousState:      before.State,
+		PreviousGeneration: before.DeadlineGeneration,
+		PreviousNudge:      before.NudgedGeneration,
+		State:              item.State,
+		DueAt:              followTime(item.DueAt),
+		DueDateOnly:        boolInt64(item.DueDateOnly),
+		Timezone:           item.Timezone,
+		SnoozedUntil:       followTime(item.SnoozedUntil),
+		DeadlineGeneration: item.DeadlineGeneration,
+		NudgedGeneration:   item.NudgedGeneration,
+		LastCheckAt:        followTime(item.LastCheckAt),
+		LastCheckError:     item.LastCheckError,
+		ClosedAt:           followTime(item.ClosedAt),
+		ClosedReason:       item.ClosedReason,
 	})
 	if err != nil {
 		return followups.Item{}, err

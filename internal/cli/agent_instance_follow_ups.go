@@ -45,9 +45,14 @@ type followUpOptions struct {
 func newFollowUpAction(deps commandDeps, feature, action string) *cobra.Command {
 	var opts followUpOptions
 	descriptions := map[string]string{
-		"list": "List follow-ups", "add": "Add a follow-up", "done": "Complete a follow-up",
-		"snooze": "Snooze a follow-up", "dismiss": "Dismiss a follow-up", "reschedule": "Change the due date of a follow-up",
-		"on": "Enable this feature", "off": "Disable this feature",
+		"list":       "List follow-ups",
+		"add":        "Add a follow-up",
+		"done":       "Complete a follow-up",
+		"snooze":     "Snooze a follow-up",
+		"dismiss":    "Dismiss a follow-up",
+		"reschedule": "Change the due date of a follow-up",
+		"on":         "Enable this feature",
+		"off":        "Disable this feature",
 	}
 	cmd := &cobra.Command{Use: action + " <follow-up-id>", Short: descriptions[action], Args: exactOneNonBlankArg()}
 	flags := cmd.Flags()
@@ -119,7 +124,16 @@ func (o followUpOptions) run(cmd *cobra.Command, client followUpClient, feature,
 		if feature == autoMemoryCommand {
 			label = humanLabel("Automatic memory")
 		}
-		return writeInstanceOutput(cmd, result, fmt.Sprintf(humanLabel("%s is %s for %s.\n"), label, humanState("approval.", action), result.Instance.AgentName))
+		return writeInstanceOutput(
+			cmd,
+			result,
+			fmt.Sprintf(
+				humanLabel("%s is %s for %s.\n"),
+				label,
+				humanState("approval.", action),
+				result.Instance.AgentName,
+			),
+		)
 	case "list":
 		var result contract.FollowUpsResponse
 		query := url.Values{}
@@ -169,7 +183,13 @@ func (o followUpOptions) change(cmd *cobra.Command, client followUpClient, actio
 		}
 		input.DueAt, input.DueDateOnly, input.Timezone = due, dateOnly, zone
 	}
-	return writeFollowUp(cmd, client, http.MethodPatch, "/api/agent-instances/@owner/follow-ups/"+url.PathEscape(id), input)
+	return writeFollowUp(
+		cmd,
+		client,
+		http.MethodPatch,
+		"/api/agent-instances/@owner/follow-ups/"+url.PathEscape(id),
+		input,
+	)
 }
 
 func writeFollowUp(cmd *cobra.Command, client followUpClient, method, path string, input any) error {

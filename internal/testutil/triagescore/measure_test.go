@@ -13,7 +13,13 @@ import (
 
 func TestMeasure(t *testing.T) {
 	t.Parallel()
-	pair := Pair{Provider: "codex", Agent: "regular", Economy: "mini", AgentInstance: "primary", EconomyInstance: "candidate"}
+	pair := Pair{
+		Provider:        "codex",
+		Agent:           "regular",
+		Economy:         "mini",
+		AgentInstance:   "primary",
+		EconomyInstance: "candidate",
+	}
 	for _, tc := range []struct {
 		name, variant    string
 		pass, incomplete bool
@@ -30,54 +36,57 @@ func TestMeasure(t *testing.T) {
 			t.Parallel()
 			var calls, charged int
 			var prompt string
-			runner := backgroundmodel.New(func(_ context.Context, req backgroundmodel.Request) (backgroundmodel.Invocation, error) {
-				sample := checkIns[calls/2]
-				candidate := calls%2 == 1
-				calls++
-				choice := backgroundmodel.Choice{Provider: pair.Provider, Model: pair.Agent}
-				if candidate {
-					if req.InstanceID != pair.EconomyInstance || req.Prompt != prompt {
-						t.Fatal("comparison changed the prompt or instance")
+			runner := backgroundmodel.New(
+				func(_ context.Context, req backgroundmodel.Request) (backgroundmodel.Invocation, error) {
+					sample := checkIns[calls/2]
+					candidate := calls%2 == 1
+					calls++
+					choice := backgroundmodel.Choice{Provider: pair.Provider, Model: pair.Agent}
+					if candidate {
+						if req.InstanceID != pair.EconomyInstance || req.Prompt != prompt {
+							t.Fatal("comparison changed the prompt or instance")
+						}
+						choice.Model, choice.Economy = pair.Economy, true
+					} else {
+						if req.InstanceID != pair.AgentInstance {
+							t.Fatal("unexpected baseline instance")
+						}
+						prompt = req.Prompt
 					}
-					choice.Model, choice.Economy = pair.Economy, true
-				} else {
-					if req.InstanceID != pair.AgentInstance {
-						t.Fatal("unexpected baseline instance")
+					reply := `{"quiet":true}`
+					if sample.alert != "" {
+						reply = proposal(sample.alert)
 					}
-					prompt = req.Prompt
-				}
-				reply := `{"quiet":true}`
-				if sample.alert != "" {
-					reply = proposal(sample.alert)
-				}
-				if candidate && calls == 6 {
-					switch tc.variant {
-					case "escalate":
-						reply = `{"escalate":true}`
-					case "wrong-key":
-						reply = proposal("a")
-					case "quiet":
-						reply = `{"quiet":true}`
-					case "error":
-						return backgroundmodel.Invocation{}, errors.New("offline")
-					case "vendor":
-						choice.Provider = "other"
-					case "fallback":
-						choice.Model = pair.Agent
-					case "invalid":
-						reply = `{"quiet":true,"escalate":true}`
+					if candidate && calls == 6 {
+						switch tc.variant {
+						case "escalate":
+							reply = `{"escalate":true}`
+						case "wrong-key":
+							reply = proposal("a")
+						case "quiet":
+							reply = `{"quiet":true}`
+						case "error":
+							return backgroundmodel.Invocation{}, errors.New("offline")
+						case "vendor":
+							choice.Provider = "other"
+						case "fallback":
+							choice.Model = pair.Agent
+						case "invalid":
+							reply = `{"quiet":true,"escalate":true}`
+						}
 					}
-				}
-				return backgroundmodel.Invocation{
-					Choice: choice,
-					Execute: func(context.Context, string) ([]byte, acp.AgentEvent, error) {
-						return []byte(reply), acp.AgentEvent{Type: acp.EventTypeDone}, nil
-					},
-					Charge: func(context.Context, acp.AgentEvent) error { charged++; return nil },
-				}, nil
-			})
+					return backgroundmodel.Invocation{
+						Choice: choice,
+						Execute: func(context.Context, string) ([]byte, acp.AgentEvent, error) {
+							return []byte(reply), acp.AgentEvent{Type: acp.EventTypeDone}, nil
+						},
+						Charge: func(context.Context, acp.AgentEvent) error { charged++; return nil },
+					}, nil
+				},
+			)
 			report, err := Measure(t.Context(), runner, pair)
-			if (err != nil) != tc.incomplete || report.Passed != tc.pass || !tc.pass && report.RecommendedModel != pair.Agent {
+			if (err != nil) != tc.incomplete || report.Passed != tc.pass ||
+				!tc.pass && report.RecommendedModel != pair.Agent {
 				t.Fatalf("report %+v, error %v", report, err)
 			}
 			if tc.incomplete {

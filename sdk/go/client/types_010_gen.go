@@ -4,6 +4,38 @@ package client
 
 import "time"
 
+// CredentialGrantField is a daemon API value.
+type CredentialGrantField struct {
+	Item  string `json:"item"`
+	Label string `json:"label"`
+	Kind  string `json:"kind"`
+}
+
+// CredentialGrantsResponse is a daemon API value.
+type CredentialGrantsResponse struct {
+	Grants     []CredentialGrant `json:"grants"`
+	NextCursor string            `json:"next_cursor"`
+}
+
+// CredentialItem is a daemon API value.
+type CredentialItem struct {
+	VaultID string `json:"vault_id"`
+	Vault   string `json:"vault"`
+	ItemID  string `json:"item_id"`
+	Item    string `json:"item"`
+	Ref     string `json:"ref"`
+}
+
+// CredentialItemsResponse is a daemon API value.
+type CredentialItemsResponse struct {
+	Items []CredentialItem `json:"items"`
+}
+
+// CredentialRef is a daemon API value.
+type CredentialRef struct {
+	Ref string `json:"ref"`
+}
+
 // CredentialRequest is a daemon API value.
 type CredentialRequest struct {
 	RequestID       string             `json:"request_id"`
@@ -413,26 +445,4 @@ type DownloadList struct {
 type DraftAgentInstructionsRequest struct {
 	Goal    string            `json:"goal"`
 	Runtime AgentDraftRuntime `json:"runtime"`
-}
-
-// DraftAgentInstructionsResponse is a daemon API value.
-type DraftAgentInstructionsResponse struct {
-	Instructions string `json:"instructions"`
-}
-
-// DragAwayPolicy is a daemon API value.
-type DragAwayPolicy string
-
-// DrainState is a daemon API value.
-type DrainState string
-
-// DrainStatusResponse is a daemon API value.
-type DrainStatusResponse struct {
-	State                      DrainState `json:"state"`
-	AdmissionClosed            bool       `json:"admission_closed"`
-	ActiveSessionExecutions    int        `json:"active_session_executions"`
-	ActiveTaskClaims           int        `json:"active_task_claims"`
-	AuthoritativeClaimsSettled bool       `json:"authoritative_claims_settled"`
-	SessionExecutionSettled    bool       `json:"session_execution_settled"`
-	SafeToStop                 bool       `json:"safe_to_stop"`
 }

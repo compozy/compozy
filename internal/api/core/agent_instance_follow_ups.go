@@ -13,8 +13,14 @@ import (
 
 func (h *BaseHandlers) updateInstanceAutomation(c *gin.Context, request agentInstanceUpdateBody) {
 	ctx := c.Request.Context()
-	if _, app := AppTokenFromContext(ctx); app || hasAgentCallerIdentityCredentials(agentCallerCredentialsFromRequest(c)) {
-		c.JSON(http.StatusForbidden, contract.ErrorPayload{Code: "person_only", Error: "Only the operator can change this setting."})
+	if _, app := AppTokenFromContext(
+		ctx,
+	); app ||
+		hasAgentCallerIdentityCredentials(agentCallerCredentialsFromRequest(c)) {
+		c.JSON(
+			http.StatusForbidden,
+			contract.ErrorPayload{Code: "person_only", Error: "Only the operator can change this setting."},
+		)
 		return
 	}
 	instance, ok := h.instanceTarget(c, "automation_update")
@@ -125,7 +131,10 @@ func (h *BaseHandlers) followUpError(c *gin.Context, err error) {
 	case errors.Is(err, followups.ErrNotFound):
 		h.respondError(c, http.StatusNotFound, err)
 	case errors.Is(err, followups.ErrForbidden):
-		c.JSON(http.StatusForbidden, contract.ErrorPayload{Code: "person_only", Error: "Only the operator can dismiss a follow-up."})
+		c.JSON(
+			http.StatusForbidden,
+			contract.ErrorPayload{Code: "person_only", Error: "Only the operator can dismiss a follow-up."},
+		)
 	default:
 		h.instanceError(c, err)
 	}

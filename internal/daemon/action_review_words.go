@@ -35,7 +35,8 @@ func (r *actionReviewer) Prepare(ctx context.Context, req actiongate.ReviewReque
 	}
 	info := active.Info()
 	turnID := active.CurrentTurnID()
-	if turnID == "" || req.TurnID != "" && req.TurnID != turnID || req.InstanceID != "" && req.InstanceID != info.InstanceID {
+	if turnID == "" || req.TurnID != "" && req.TurnID != turnID ||
+		req.InstanceID != "" && req.InstanceID != info.InstanceID {
 		return req, session.ErrActiveTurnMismatch
 	}
 	req.InstanceID, req.TurnID = info.InstanceID, turnID
@@ -77,7 +78,11 @@ func (r *actionReviewer) Prepare(ctx context.Context, req actiongate.ReviewReque
 }
 
 // The recorder omits authored_text when the operator input and event text match.
-func reviewSessionWords(ctx context.Context, reader reviewHistory, id, turnID string) ([]actiongate.OwnerWords, int64, error) {
+func reviewSessionWords(
+	ctx context.Context,
+	reader reviewHistory,
+	id, turnID string,
+) ([]actiongate.OwnerWords, int64, error) {
 	query := store.EventQuery{Type: acp.EventTypeUserMessage, TopLevelOnly: true, Limit: 32}
 	var words []actiongate.OwnerWords
 	var latest int64
@@ -97,7 +102,8 @@ func reviewSessionWords(ctx context.Context, reader reviewHistory, id, turnID st
 			if err := json.Unmarshal([]byte(event.Content), &payload); err != nil {
 				return nil, 0, err
 			}
-			if payload.Synthetic != nil || payload.Origin != nil && payload.Origin.Kind != acp.PromptOriginKindOperator {
+			if payload.Synthetic != nil ||
+				payload.Origin != nil && payload.Origin.Kind != acp.PromptOriginKindOperator {
 				continue
 			}
 			if payload.Authored != "" {
@@ -107,7 +113,14 @@ func reviewSessionWords(ctx context.Context, reader reviewHistory, id, turnID st
 			if strings.TrimSpace(payload.Text) == "" {
 				continue
 			}
-			words = append(words, actiongate.OwnerWords{At: event.Timestamp, Text: payload.Text, Current: event.TurnID == turnID && turnID != ""})
+			words = append(
+				words,
+				actiongate.OwnerWords{
+					At:      event.Timestamp,
+					Text:    payload.Text,
+					Current: event.TurnID == turnID && turnID != "",
+				},
+			)
 		}
 		if len(events) < query.Limit {
 			break
@@ -118,11 +131,19 @@ func reviewSessionWords(ctx context.Context, reader reviewHistory, id, turnID st
 	return words, latest, nil
 }
 
-func rotationWords(ctx context.Context, sessions *session.Manager, info *session.Info) ([]actiongate.OwnerWords, error) {
+func rotationWords(
+	ctx context.Context,
+	sessions *session.Manager,
+	info *session.Info,
+) ([]actiongate.OwnerWords, error) {
 	seen := map[string]bool{}
 	for !seen[info.ID] {
 		seen[info.ID] = true
-		events, err := sessions.Events(ctx, info.ID, store.EventQuery{ID: "report:rotation:" + info.ID, Type: transcript.ReportEventType, Limit: 1})
+		events, err := sessions.Events(
+			ctx,
+			info.ID,
+			store.EventQuery{ID: "report:rotation:" + info.ID, Type: transcript.ReportEventType, Limit: 1},
+		)
 		if err != nil || len(events) == 0 {
 			return nil, err
 		}
@@ -143,7 +164,8 @@ func rotationWords(ctx context.Context, sessions *session.Manager, info *session
 		if err != nil {
 			return nil, err
 		}
-		if prior.InstanceID != info.InstanceID || prior.ProfileID != info.ProfileID || prior.WorkspaceID != info.WorkspaceID {
+		if prior.InstanceID != info.InstanceID || prior.ProfileID != info.ProfileID ||
+			prior.WorkspaceID != info.WorkspaceID {
 			return nil, nil
 		}
 		words, _, err := reviewSessionWords(ctx, sessions, prior.ID, "")
@@ -159,7 +181,13 @@ func rotationWords(ctx context.Context, sessions *session.Manager, info *session
 	return nil, nil
 }
 
-func reviewTargetSource(ctx context.Context, reader reviewHistory, registry tools.Registry, info *session.Info, req actiongate.ReviewRequest) string {
+func reviewTargetSource(
+	ctx context.Context,
+	reader reviewHistory,
+	registry tools.Registry,
+	info *session.Info,
+	req actiongate.ReviewRequest,
+) string {
 	target := strings.TrimSpace(req.Action.Target)
 	if target == "" {
 		return "unknown"
@@ -174,8 +202,17 @@ func reviewTargetSource(ctx context.Context, reader reviewHistory, registry tool
 	if registry == nil {
 		return "unknown"
 	}
-	scope := tools.Scope{SessionID: info.ID, AgentName: info.AgentName, ProfileID: info.ProfileID, WorkspaceID: info.WorkspaceID}
-	events, err := reader.Events(ctx, info.ID, store.EventQuery{Type: acp.EventTypeToolResult, TopLevelOnly: true, Limit: 64})
+	scope := tools.Scope{
+		SessionID:   info.ID,
+		AgentName:   info.AgentName,
+		ProfileID:   info.ProfileID,
+		WorkspaceID: info.WorkspaceID,
+	}
+	events, err := reader.Events(
+		ctx,
+		info.ID,
+		store.EventQuery{Type: acp.EventTypeToolResult, TopLevelOnly: true, Limit: 64},
+	)
 	if err != nil {
 		return "unknown"
 	}
@@ -185,10 +222,15 @@ func reviewTargetSource(ctx context.Context, reader reviewHistory, registry tool
 			Result *transcript.ToolResult `json:"tool_result"`
 			Failed bool                   `json:"tool_error"`
 		}
-		if json.Unmarshal([]byte(events[i].Content), &event) != nil || event.ID == "" || event.Result == nil || event.Failed || event.Result.Error != "" {
+		if json.Unmarshal([]byte(events[i].Content), &event) != nil || event.ID == "" || event.Result == nil ||
+			event.Failed ||
+			event.Result.Error != "" {
 			continue
 		}
-		if !actiongate.TargetFromOwner(target, []string{event.Result.Content, event.Result.Stdout, string(event.Result.RawOutput)}) {
+		if !actiongate.TargetFromOwner(
+			target,
+			[]string{event.Result.Content, event.Result.Stdout, string(event.Result.RawOutput)},
+		) {
 			continue
 		}
 		view, err := registry.Get(ctx, scope, tools.ToolID(event.ID))

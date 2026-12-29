@@ -159,7 +159,11 @@ func (r *InstanceRepo) SetSkillAutoApprove(
 }
 
 // SetInstanceAutomation changes one operator setting without replacing the other.
-func (r *InstanceRepo) SetInstanceAutomation(ctx context.Context, id string, followUps, autoMemory *bool) (agentinstance.Instance, error) {
+func (r *InstanceRepo) SetInstanceAutomation(
+	ctx context.Context,
+	id string,
+	followUps, autoMemory *bool,
+) (agentinstance.Instance, error) {
 	if err := r.checkReady(ctx, "set instance automation"); err != nil {
 		return agentinstance.Instance{}, err
 	}
@@ -167,24 +171,35 @@ func (r *InstanceRepo) SetInstanceAutomation(ctx context.Context, id string, fol
 		return agentinstance.Instance{}, errors.New("Specify exactly one instance setting.")
 	}
 	var result agentinstance.Instance
-	err := store.ExecuteWriteOperation(ctx, r.db, "set instance automation", func(ctx context.Context, tx *store.WriteTx) error {
-		q := sqlcgen.New(tx)
-		now := store.FormatTimestamp(r.now())
-		var row sqlcgen.AgentInstance
-		var err error
-		if followUps != nil {
-			row, err = q.SetInstanceFollowUps(ctx, sqlcgen.SetInstanceFollowUpsParams{Enabled: boolInt64(*followUps), Now: now, InstanceID: id})
-		} else {
-			row, err = q.SetInstanceAutoMemory(ctx, sqlcgen.SetInstanceAutoMemoryParams{Enabled: boolInt64(*autoMemory), Now: now, InstanceID: id})
-		}
-		if errors.Is(err, sql.ErrNoRows) {
-			return agentinstance.ErrNotFound
-		}
-		if err != nil {
+	err := store.ExecuteWriteOperation(
+		ctx,
+		r.db,
+		"set instance automation",
+		func(ctx context.Context, tx *store.WriteTx) error {
+			q := sqlcgen.New(tx)
+			now := store.FormatTimestamp(r.now())
+			var row sqlcgen.AgentInstance
+			var err error
+			if followUps != nil {
+				row, err = q.SetInstanceFollowUps(
+					ctx,
+					sqlcgen.SetInstanceFollowUpsParams{Enabled: boolInt64(*followUps), Now: now, InstanceID: id},
+				)
+			} else {
+				row, err = q.SetInstanceAutoMemory(
+					ctx,
+					sqlcgen.SetInstanceAutoMemoryParams{Enabled: boolInt64(*autoMemory), Now: now, InstanceID: id},
+				)
+			}
+			if errors.Is(err, sql.ErrNoRows) {
+				return agentinstance.ErrNotFound
+			}
+			if err != nil {
+				return err
+			}
+			result, err = instanceFromRow(row)
 			return err
-		}
-		result, err = instanceFromRow(row)
-		return err
-	})
+		},
+	)
 	return result, err
 }

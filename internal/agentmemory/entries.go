@@ -58,7 +58,16 @@ func (s *Store) describe(key Key, content string) (Document, error) {
 		}
 		id := digest(line)
 		source, learned := origins[id]
-		doc.Entries = append(doc.Entries, Entry{EntryDigest: id, Text: redact.String(line), Learned: learned, SessionID: source.SessionID, TurnID: source.TurnID})
+		doc.Entries = append(
+			doc.Entries,
+			Entry{
+				EntryDigest: id,
+				Text:        redact.String(line),
+				Learned:     learned,
+				SessionID:   source.SessionID,
+				TurnID:      source.TurnID,
+			},
+		)
 	}
 	return doc, nil
 }

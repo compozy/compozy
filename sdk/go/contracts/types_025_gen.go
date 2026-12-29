@@ -4,6 +4,22 @@ package contracts
 
 import "time"
 
+/*
+SessionQueueSummaryPayload exposes the daemon's current admission capacity. Entries counts every pending
+row; Cap bounds operator input, whose pool excludes agent messages and daemon wakes.
+*/
+type SessionQueueSummaryPayload struct {
+	Entries int `json:"entries"`
+	Cap     int `json:"cap"`
+}
+
+// SessionReadMessage contains visible text from a user or assistant message.
+type SessionReadMessage struct {
+	Origin *SessionInputOrigin `json:"origin,omitempty"`
+	Role   string              `json:"role"`
+	Text   string              `json:"text"`
+}
+
 // SessionReadParams identifies one session within the extension's workspace.
 type SessionReadParams struct {
 	WorkspaceID string `json:"workspace_id,omitempty"`
@@ -276,14 +292,4 @@ type SessionUsage struct {
 	CostStatus       string   `json:"cost_status,omitempty"`
 	CostSource       string   `json:"cost_source,omitempty"`
 	TurnCount        int64    `json:"turn_count"`
-}
-
-type SessionUsageRow struct {
-	SessionID string       `json:"session_id"`
-	Usage     SessionUsage `json:"usage"`
-}
-
-type SessionUsageTurns struct {
-	SessionID string   `json:"session_id"`
-	TurnIDs   []string `json:"turn_ids"`
 }

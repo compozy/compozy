@@ -7,6 +7,39 @@ import (
 	"time"
 )
 
+// AgentCatalogFacetsPayload is a daemon API value.
+type AgentCatalogFacetsPayload struct {
+	Categories []string `json:"categories"`
+	Total      int      `json:"total"`
+	Active     int      `json:"active"`
+	Idle       int      `json:"idle"`
+}
+
+// AgentCatalogItemPayload is a daemon API value.
+type AgentCatalogItemPayload struct {
+	Scopes   []string                    `json:"scopes,omitempty"`
+	Agent    AgentPayload                `json:"agent"`
+	Sessions *AgentSessionMetricsPayload `json:"sessions,omitzero"`
+}
+
+// AgentCatalogResponse is a daemon API value.
+type AgentCatalogResponse struct {
+	Items             []GroupedAgentCatalogItemPayload `json:"items,omitempty"`
+	NextCursor        string                           `json:"next_cursor"`
+	Diagnostics       []DiagnosticItem                 `json:"diagnostics,omitempty"`
+	Agents            []AgentCatalogItemPayload        `json:"agents"`
+	Page              CountedCursorPagePayload         `json:"page"`
+	Facets            AgentCatalogFacetsPayload        `json:"facets"`
+	SessionsAvailable bool                             `json:"sessions_available"`
+}
+
+// AgentClockPayload is a daemon API value.
+type AgentClockPayload struct {
+	Timezone  string `json:"timezone"`
+	UTCOffset string `json:"utc_offset"`
+	Now       string `json:"now"`
+}
+
 // AgentContextPayload is a daemon API value.
 type AgentContextPayload struct {
 	Soul                  AgentSoulSectionPayload          `json:"soul"`
@@ -114,6 +147,16 @@ type AgentInstanceAdoptRequest struct {
 	SessionID string `json:"session_id"`
 }
 
+// AgentInstanceAlwaysAskRequest is a daemon API value.
+type AgentInstanceAlwaysAskRequest struct {
+	Subject string `json:"subject"`
+}
+
+// AgentInstanceAlwaysAskResponse is a daemon API value.
+type AgentInstanceAlwaysAskResponse struct {
+	Subjects []string `json:"subjects"`
+}
+
 // AgentInstanceAwayResponse is a daemon API value.
 type AgentInstanceAwayResponse struct {
 	LastSeenAt    *time.Time                   `json:"last_seen_at"`
@@ -197,6 +240,12 @@ type AgentInstanceDailyBudgetUsage struct {
 	HasUnpricedUsage bool   `json:"has_unpriced_usage"`
 }
 
+// AgentInstanceDecisionsResponse is a daemon API value.
+type AgentInstanceDecisionsResponse struct {
+	Decisions  []ActionDecision `json:"decisions"`
+	NextCursor string           `json:"next_cursor"`
+}
+
 // AgentInstanceDispositionResponse is a daemon API value.
 type AgentInstanceDispositionResponse struct {
 	Disposition ProposalDisposition `json:"disposition"`
@@ -236,6 +285,8 @@ type AgentInstanceOccurrenceResponse struct {
 
 // AgentInstancePayload is a daemon API value.
 type AgentInstancePayload struct {
+	AutoMemoryEnabled    bool                            `json:"auto_memory_enabled"`
+	FollowUpsEnabled     bool                            `json:"follow_ups_enabled"`
 	TriageRemediation    *TriageRemediation              `json:"triage_remediation,omitempty"`
 	DailyBudget          *AgentInstanceDailyBudgetLimits `json:"daily_budget,omitempty"`
 	DailyBudgetUsage     *AgentInstanceDailyBudgetUsage  `json:"daily_budget_usage,omitempty"`
@@ -395,54 +446,4 @@ type AgentInstanceSeenRequest struct {
 // AgentInstanceSeenResponse is a daemon API value.
 type AgentInstanceSeenResponse struct {
 	LastSeenAt time.Time `json:"last_seen_at"`
-}
-
-// AgentInstanceSnoozeRequest is a daemon API value.
-type AgentInstanceSnoozeRequest struct {
-	Proposal *int   `json:"proposal"`
-	Until    string `json:"until"`
-}
-
-// AgentInstanceUnsnoozeResponse is a daemon API value.
-type AgentInstanceUnsnoozeResponse struct {
-	Cleared bool `json:"cleared"`
-}
-
-// AgentInstanceUpdateRequest is a daemon API value.
-type AgentInstanceUpdateRequest struct {
-	ChecksEnabled    *bool                          `json:"checks_enabled,omitempty"`
-	DailyBudget      *AgentInstanceDailyBudgetInput `json:"daily_budget,omitempty"`
-	SkillAutoApprove *bool                          `json:"skill_auto_approve,omitempty"`
-}
-
-// AgentLimitsPayload is a daemon API value.
-type AgentLimitsPayload struct {
-	MaxChildren              int    `json:"max_children"`
-	MaxSpawnDepth            int    `json:"max_spawn_depth"`
-	MaxActivePerWorkspace    int    `json:"max_active_per_workspace,omitempty"`
-	GovernedSpawnDepth       int    `json:"governed_spawn_depth"`
-	CanSpawnChildren         bool   `json:"can_spawn_children"`
-	SpawnBlockedReason       string `json:"spawn_blocked_reason,omitempty"`
-	MaxActiveExecutionLeases int    `json:"max_active_execution_leases"`
-	ContextSectionLimit      int    `json:"context_section_limit"`
-}
-
-// AgentLoopExecutionContextPayload is a daemon API value.
-type AgentLoopExecutionContextPayload struct {
-	Available     bool                             `json:"available"`
-	ExecutionID   string                           `json:"execution_id,omitempty"`
-	LoopRunID     string                           `json:"loop_run_id,omitempty"`
-	LoopName      string                           `json:"loop_name,omitempty"`
-	Kind          Kind                             `json:"kind,omitempty"`
-	Generation    *int64                           `json:"generation,omitempty"`
-	NodeID        string                           `json:"node_id,omitempty"`
-	ItemIndex     *int64                           `json:"item_index,omitempty"`
-	Attempt       int64                            `json:"attempt,omitempty"`
-	MaxAttempts   int64                            `json:"max_attempts,omitempty"`
-	Status        ExecutionStatus                  `json:"status,omitempty"`
-	WorktreeID    string                           `json:"worktree_id,omitempty"`
-	Lease         *ExecutionLeaseSummaryPayload    `json:"lease,omitzero"`
-	PriorAttempts []ExecutionAttemptSummaryPayload `json:"prior_attempts,omitempty"`
-	HandoffError  string                           `json:"handoff_error,omitempty"`
-	Limits        *ExecutionContextLimitsPayload   `json:"limits,omitzero"`
 }

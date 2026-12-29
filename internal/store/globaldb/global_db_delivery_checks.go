@@ -16,12 +16,25 @@ func (g *SessionRepo) DeliveryMain(ctx context.Context, id string) (store.Delive
 	if errors.Is(err, sql.ErrNoRows) {
 		return store.DeliveryMain{}, nil
 	}
-	return store.DeliveryMain{InstanceID: row.ID, SessionID: row.MainSessionID.String, WorkspaceID: row.WorkspaceID, ProfileID: row.ProfileID, Active: row.State == "active"}, err
+	return store.DeliveryMain{
+		InstanceID:  row.ID,
+		SessionID:   row.MainSessionID.String,
+		WorkspaceID: row.WorkspaceID,
+		ProfileID:   row.ProfileID,
+		Active:      row.State == "active",
+	}, err
 }
 
 func deliveryRow(row sqlcgen.TurnCheck) store.DeliveryCheck {
-	return store.DeliveryCheck{OriginSessionID: row.OriginSessionID, RequestID: row.RequestID, CheckedTurnID: row.CheckedTurnID, State: row.State,
-		CorrectionSessionID: row.CorrectionSessionID.String, CorrectionMessageID: row.CorrectionMessageID, UpdatedAt: row.UpdatedAt}
+	return store.DeliveryCheck{
+		OriginSessionID:     row.OriginSessionID,
+		RequestID:           row.RequestID,
+		CheckedTurnID:       row.CheckedTurnID,
+		State:               row.State,
+		CorrectionSessionID: row.CorrectionSessionID.String,
+		CorrectionMessageID: row.CorrectionMessageID,
+		UpdatedAt:           row.UpdatedAt,
+	}
 }
 
 func (g *SessionRepo) PendingDeliveryChecks(ctx context.Context, now time.Time) ([]store.DeliveryCheck, error) {
@@ -57,12 +70,19 @@ func (g *SessionRepo) DeliveryInput(ctx context.Context, c store.DeliveryCheck) 
 	return deliveryInput(ctx, g.readQueries, c)
 }
 
-func deliveryInput(ctx context.Context, q *sqlcgen.Queries, c store.DeliveryCheck) (store.SessionInputQueueEntry, error) {
+func deliveryInput(
+	ctx context.Context,
+	q *sqlcgen.Queries,
+	c store.DeliveryCheck,
+) (store.SessionInputQueueEntry, error) {
 	var empty store.SessionInputQueueEntry
 	if c.CorrectionMessageID == "" {
 		return empty, nil
 	}
-	row, err := q.GetSyntheticReceiptInput(ctx, sqlcgen.GetSyntheticReceiptInputParams{SessionID: c.CorrectionSessionID, MessageID: c.CorrectionMessageID})
+	row, err := q.GetSyntheticReceiptInput(
+		ctx,
+		sqlcgen.GetSyntheticReceiptInputParams{SessionID: c.CorrectionSessionID, MessageID: c.CorrectionMessageID},
+	)
 	if errors.Is(err, sql.ErrNoRows) {
 		return empty, nil
 	}
@@ -72,7 +92,11 @@ func deliveryInput(ctx context.Context, q *sqlcgen.Queries, c store.DeliveryChec
 	return sessionInputQueueFromGenerated(&row)
 }
 
-func enqueueCorrection(ctx context.Context, exec globalSQLExecutor, t store.DeliveryTransition) (store.SessionInputQueueEntry, error) {
+func enqueueCorrection(
+	ctx context.Context,
+	exec globalSQLExecutor,
+	t store.DeliveryTransition,
+) (store.SessionInputQueueEntry, error) {
 	var empty store.SessionInputQueueEntry
 	req := t.Input.Normalize()
 	if err := req.Validate(); err != nil {
@@ -82,8 +106,11 @@ func enqueueCorrection(ctx context.Context, exec globalSQLExecutor, t store.Deli
 		return empty, err
 	}
 	if req.OwnerKind != store.SessionInputOwnerSynthetic || req.HumanIngress || req.OriginClass != store.SessionInputOriginClassSynthetic ||
-		req.MessageID != t.After.CorrectionID() || req.MessageID != t.After.CorrectionMessageID || req.SessionID != t.After.CorrectionSessionID ||
-		req.SyntheticPrompt.CoalescedWakes() != 0 || t.After.State != "queued" {
+		req.MessageID != t.After.CorrectionID() ||
+		req.MessageID != t.After.CorrectionMessageID ||
+		req.SessionID != t.After.CorrectionSessionID ||
+		req.SyntheticPrompt.CoalescedWakes() != 0 ||
+		t.After.State != "queued" {
 		return empty, errors.New("store: invalid delivery correction")
 	}
 	current, err := deliveryInput(ctx, sqlcgen.New(exec), t.Before)
@@ -115,7 +142,14 @@ func (g *SessionRepo) TransitionDelivery(ctx context.Context, t store.DeliveryTr
 			return err
 		}
 		if !t.Since.IsZero() {
-			stale, err := q.DeliverySuperseded(ctx, sqlcgen.DeliverySupersededParams{InstanceID: nullableSessionString(main.ID), Since: store.FormatTimestamp(t.Since), TurnID: next.CheckedTurnID})
+			stale, err := q.DeliverySuperseded(
+				ctx,
+				sqlcgen.DeliverySupersededParams{
+					InstanceID: nullableSessionString(main.ID),
+					Since:      store.FormatTimestamp(t.Since),
+					TurnID:     next.CheckedTurnID,
+				},
+			)
 			if err != nil {
 				return err
 			}
@@ -135,8 +169,15 @@ func (g *SessionRepo) TransitionDelivery(ctx context.Context, t store.DeliveryTr
 			}
 		}
 		if err := q.SaveDeliveryCheck(ctx, sqlcgen.SaveDeliveryCheckParams{
-			OriginSessionID: next.OriginSessionID, RequestID: next.RequestID, State: next.State, CheckedTurnID: next.CheckedTurnID,
-			CorrectionSessionID: nullableSessionString(next.CorrectionSessionID), CorrectionMessageID: next.CorrectionMessageID, UpdatedAt: next.UpdatedAt,
+			OriginSessionID: next.OriginSessionID,
+			RequestID:       next.RequestID,
+			State:           next.State,
+			CheckedTurnID:   next.CheckedTurnID,
+			CorrectionSessionID: nullableSessionString(
+				next.CorrectionSessionID,
+			),
+			CorrectionMessageID: next.CorrectionMessageID,
+			UpdatedAt:           next.UpdatedAt,
 		}); err != nil {
 			return err
 		}
@@ -146,7 +187,14 @@ func (g *SessionRepo) TransitionDelivery(ctx context.Context, t store.DeliveryTr
 			if state == "due" {
 				state = "continue"
 			}
-			return q.RecordActDelivery(ctx, sqlcgen.RecordActDeliveryParams{SessionID: nullableSessionString(next.OriginSessionID), MessageID: nullableSessionString(next.RequestID), DeliveryState: state})
+			return q.RecordActDelivery(
+				ctx,
+				sqlcgen.RecordActDeliveryParams{
+					SessionID:     nullableSessionString(next.OriginSessionID),
+					MessageID:     nullableSessionString(next.RequestID),
+					DeliveryState: state,
+				},
+			)
 		}
 		return nil
 	})

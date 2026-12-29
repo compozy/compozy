@@ -14,6 +14,9 @@ func bootRepeatGate(state *bootState) tools.RepeatGate {
 	if !ok {
 		return nil
 	}
-	manager.SetRepeatPolicy(func() int { return state.currentConfig().Agents.AlwaysOn.RepeatLimit }, provider.InstanceReports())
+	manager.SetRepeatPolicy(
+		func() int { return state.currentConfig().Agents.AlwaysOn.RepeatLimit },
+		provider.InstanceReports(),
+	)
 	return manager.BeginHostedRepeat
 }

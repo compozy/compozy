@@ -7,6 +7,22 @@ import (
 	"time"
 )
 
+type PickFilesEffect struct {
+	Directories bool `json:"directories,omitempty"`
+}
+
+// ProbeResult is the structured health output for one downstream agent command.
+type ProbeResult struct {
+	AgentName  string    `json:"agent_name,omitempty"`
+	Provider   string    `json:"provider,omitempty"`
+	Command    string    `json:"command,omitempty"`
+	Executable string    `json:"executable,omitempty"`
+	Status     string    `json:"status"`
+	Error      string    `json:"error,omitempty"`
+	CheckedAt  time.Time `json:"checked_at"`
+	DurationMS int64     `json:"duration_ms"`
+}
+
 /*
 ProfileLens is the required profile axis for every command-palette projection.
 ID is either one stable profile ULID or the reserved aggregate identity @all.
@@ -171,18 +187,3 @@ type Ref struct {
 }
 
 type RemotePushObservationPatch struct{}
-
-// RemotePushPayload reports one phone notification relay. It never carries session or request text.
-type RemotePushPayload struct {
-	Event       HookEvent `json:"event"`
-	Timestamp   time.Time `json:"timestamp"`
-	EventID     string    `json:"event_id"`
-	Kind        string    `json:"kind"`
-	ProfileID   string    `json:"profile_id,omitempty"`
-	SessionID   string    `json:"session_id"`
-	DeviceCount int       `json:"device_count"`
-	State       string    `json:"state"`
-	Reason      string    `json:"reason,omitempty"`
-}
-
-type RemoteprotoScope string
