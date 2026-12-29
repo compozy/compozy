@@ -28,6 +28,21 @@ func (v SessionMessageViewer) ApplyCreators(
 	}
 }
 
+// sessionPayloadForCaller builds one session payload with the creator that the caller can read.
+func (h *BaseHandlers) sessionPayloadForCaller(
+	c *gin.Context,
+	info *session.Info,
+	includeHealth bool,
+) (contract.SessionPayload, error) {
+	ctx := c.Request.Context()
+	payload, err := h.sessionPayloadWithOptionalHealth(ctx, info, includeHealth)
+	if err != nil {
+		return contract.SessionPayload{}, err
+	}
+	payload.StartedBy = h.creatorViewer(c).StartedBy(ctx, info.StartedBy)
+	return payload, nil
+}
+
 func (h *BaseHandlers) creatorViewer(c *gin.Context) SessionMessageViewer {
 	ctx := c.Request.Context()
 	origin := requestOperatorOrigin(c)

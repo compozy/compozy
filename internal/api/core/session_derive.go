@@ -122,14 +122,11 @@ func (h *BaseHandlers) respondDerive(c *gin.Context, result session.DeriveResult
 		h.respondDeriveError(c, StatusForSessionError(err), err)
 		return
 	}
-	response, err := h.sessionDeriveResponse(c.Request.Context(), result)
+	response, err := h.sessionDeriveResponse(c, result)
 	if err != nil {
 		err = deriveFailure(err, committedDeriveChildID(result))
 		h.respondDeriveError(c, StatusForSessionError(err), err)
 		return
-	}
-	if response.Session != nil && result.Child != nil {
-		response.Session.StartedBy = h.creatorViewer(c).StartedBy(c.Request.Context(), result.Child.StartedBy)
 	}
 	status := http.StatusCreated
 	if result.Replayed {
@@ -255,14 +252,14 @@ func deriveRuntimeFromPayload(payload *contract.PromptRuntimeSelectionPayload) *
 }
 
 func (h *BaseHandlers) sessionDeriveResponse(
-	ctx context.Context,
+	c *gin.Context,
 	result session.DeriveResult,
 ) (contract.SessionDeriveResponse, error) {
 	response := contract.SessionDeriveResponse{Derived: SessionDerivedPayloadFromResult(result)}
 	if result.Child == nil {
 		return response, nil
 	}
-	payload, err := h.sessionPayloadWithOptionalHealth(ctx, result.Child, false)
+	payload, err := h.sessionPayloadForCaller(c, result.Child, false)
 	if err != nil {
 		return contract.SessionDeriveResponse{}, err
 	}

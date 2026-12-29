@@ -37,6 +37,7 @@ func (h *BaseHandlers) ListSessionDescendants(c *gin.Context) {
 	for _, info := range descendants {
 		payloads = append(payloads, SessionPayloadFromInfo(info, h.Config.Session.Spawn.MaxChildren))
 	}
+	h.creatorViewer(c).ApplyCreators(c.Request.Context(), descendants, payloads)
 	h.decorateProcessSummaries(payloads)
 	c.JSON(http.StatusOK, contract.SessionsResponse{Sessions: payloads})
 }

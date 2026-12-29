@@ -29,7 +29,7 @@ func (h *BaseHandlers) ClearSessionConversation(c *gin.Context) {
 		return
 	}
 
-	payload, err := h.sessionPayloadWithOptionalHealth(c.Request.Context(), sess.Info(), false)
+	payload, err := h.sessionPayloadForCaller(c, sess.Info(), false)
 	if err != nil {
 		h.respondError(c, StatusForSessionError(err), err)
 		return

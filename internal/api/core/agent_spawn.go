@@ -95,7 +95,7 @@ func (h *BaseHandlers) AgentSpawn(c *gin.Context) {
 			payload.Prompt = SpawnPromptPayloadFromResult(result)
 		}
 	}
-	sessionPayload, err := h.sessionPayloadWithOptionalHealth(ctx, child.Info(), false)
+	sessionPayload, err := h.sessionPayloadForCaller(c, child.Info(), false)
 	if err != nil {
 		h.respondError(c, http.StatusInternalServerError, err)
 		return

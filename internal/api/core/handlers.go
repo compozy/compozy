@@ -210,13 +210,12 @@ func (h *BaseHandlers) GetSession(c *gin.Context) {
 		h.respondError(c, http.StatusBadRequest, err)
 		return
 	}
-	payload, err := h.sessionPayloadWithOptionalHealth(c.Request.Context(), info, includeHealth)
+	payload, err := h.sessionPayloadForCaller(c, info, includeHealth)
 	if err != nil {
 		h.respondError(c, StatusForHeartbeatError(err), err)
 		return
 	}
 
-	payload.StartedBy = h.creatorViewer(c).StartedBy(c.Request.Context(), info.StartedBy)
 	payload.Diagnostics = MissingWorkspaceDiagnostics(c.GetString("workspace_root_missing"))
 	h.withSessionWorkingDir(c.Request.Context(), &payload)
 	if err := h.withSessionFolder(c.Request.Context(), &payload); err != nil {

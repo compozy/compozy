@@ -79,7 +79,7 @@ func (h *BaseHandlers) MoveSessionToProfile(c *gin.Context) {
 		h.respondError(c, StatusForSessionProfileMoveError(err), err)
 		return
 	}
-	c.JSON(http.StatusOK, h.sessionProfileMoveResponse(c.Request.Context(), result))
+	c.JSON(http.StatusOK, h.sessionProfileMoveResponse(c, result))
 }
 
 // resolveProfileMoveTarget resolves the target by name to an active, available profile.
@@ -122,19 +122,19 @@ func (h *BaseHandlers) bindProfileMoveActor(c *gin.Context, workspaceID, targetP
 // failed payload enrichment falls back to the plain session payloads instead of an error
 // that would hide the copy's identity.
 func (h *BaseHandlers) sessionProfileMoveResponse(
-	ctx context.Context,
+	c *gin.Context,
 	result session.MoveToProfileResult,
 ) contract.MoveSessionToProfileResponse {
 	return contract.MoveSessionToProfileResponse{
-		Session:    h.committedSessionPayload(ctx, result.Copy),
-		Original:   h.committedSessionPayload(ctx, result.Original),
+		Session:    h.committedSessionPayload(c, result.Copy),
+		Original:   h.committedSessionPayload(c, result.Original),
 		WorktreeID: result.WorktreeID,
 		Branch:     result.Branch,
 	}
 }
 
-func (h *BaseHandlers) committedSessionPayload(ctx context.Context, info *session.Info) contract.SessionPayload {
-	payload, err := h.sessionPayloadWithOptionalHealth(ctx, info, false)
+func (h *BaseHandlers) committedSessionPayload(c *gin.Context, info *session.Info) contract.SessionPayload {
+	payload, err := h.sessionPayloadForCaller(c, info, false)
 	if err != nil {
 		return SessionPayloadFromInfo(info, h.Config.Session.Spawn.MaxChildren)
 	}

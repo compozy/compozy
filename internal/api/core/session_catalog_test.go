@@ -28,6 +28,7 @@ import (
 const catalogWorkspace = "ws-catalog"
 
 type instanceCatalogFixture struct {
+	creator store.SessionStartedBy
 	handlerFixture
 	manager *session.Manager
 	db      *globaldb.GlobalDB
@@ -65,7 +66,8 @@ func newInstanceCatalogFixture(t *testing.T) *instanceCatalogFixture {
 		ListPageFn: manager.ListPage, CatalogFacetsFn: manager.CatalogFacets,
 		StatusFn: func(_ context.Context, id string) (*session.Info, error) {
 			return &session.Info{ID: id, AgentName: "peer", WorkspaceID: ws.ID, ProfileID: store.DefaultProfileID,
-				State: session.StateActive, EffectiveWorkspaceAccess: workspaceaccess.Unrestricted}, nil
+				State: session.StateActive, EffectiveWorkspaceAccess: workspaceaccess.Unrestricted,
+				StartedBy: f.creator}, nil
 		},
 	}, testutil.StubObserver{}, testutil.StubWorkspaceService{
 		GetFn:  func(context.Context, string) (workspacepkg.Workspace, error) { return ws, nil },
@@ -741,6 +743,24 @@ func TestSessionMessageCatalog(t *testing.T) {
 		); got == nil || got.ComputerID != source.ComputerID ||
 			got.SessionID != source.SessionID {
 			t.Fatalf("operator creator = %+v", got)
+		}
+	})
+	t.Run("Should show the remote creator in the session detail only to a person", func(t *testing.T) {
+		t.Parallel()
+		f := newInstanceCatalogFixture(t)
+		f.register(t, "child", "coder")
+		f.creator = store.SessionStartedBy{
+			Kind: "computer", ComputerID: "cmp_other", SessionID: "creator", Title: "Remote",
+		}
+		var person, agent contract.SessionResponse
+		f.read(t, "/child", "", false, &person)
+		if got := person.Session.StartedBy; got == nil || got.Hidden ||
+			got.ComputerID != f.creator.ComputerID || got.SessionID != f.creator.SessionID {
+			t.Fatalf("operator creator = %+v", got)
+		}
+		f.read(t, "/child", "", true, &agent)
+		if got := agent.Session.StartedBy; got == nil || *got != (contract.SessionStartedBy{Hidden: true}) {
+			t.Fatalf("agent creator = %+v", got)
 		}
 	})
 }
