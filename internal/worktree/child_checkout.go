@@ -121,7 +121,8 @@ func (s *Service) adoptChildUnderLock(
 		}
 		return &item, false, nil
 	}
-	if item.State == StateRemoving || s.getCreateOperation(workspace.ID, item.ID) != nil {
+	if item.State == StateRemoving || s.getCreateOperation(workspace.ID, item.ID) != nil ||
+		s.locks.checkoutQueued(commonDir, item) {
 		return nil, false, refusal(ErrOperationInProgress, "worktree is not available for adoption")
 	}
 	if item.State == StateFailed {

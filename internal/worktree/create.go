@@ -91,6 +91,15 @@ func (s *Service) CancelCreate(ctx context.Context, workspaceID, ref string) err
 	if current.State != StatePending || !current.CreatedAt.Equal(item.CreatedAt) {
 		return ErrNotPending
 	}
+	if s.locks.checkoutQueued(commonDir, *current) {
+		// An accepted operation can register after the initial lookup. It needs
+		// this lock to finish its cancellation.
+		release()
+		if canceled, err := s.cancelAcceptedCreation(ctx, workspaceID, worktreeID); canceled {
+			return err
+		}
+		return ErrOperationInProgress
+	}
 	cleanupCtx := context.WithoutCancel(ctx)
 	if current.ExtensionOwner != "" {
 		// A child can remain pending after restart because recovery found local files.
@@ -166,7 +175,10 @@ func (s *Service) createUnderLock(
 func (s *Service) finishPendingUnderLock(
 	ctx context.Context, workspace Workspace, commonDir string, item Worktree, options CreateOptions,
 ) (*Worktree, error) {
-	if err := s.materializePending(ctx, workspace, &item, options); err != nil {
+	if err := s.materializePending(ctx, workspace, commonDir, &item, options); err != nil {
+		if errors.Is(err, errCreationOwnershipLost) {
+			return nil, err
+		}
 		return nil, s.failPendingCreate(ctx, workspace, commonDir, item, err)
 	}
 	s.invalidateDiscovery(workspace.ID)
@@ -378,6 +390,7 @@ func (s *Service) validateCreateDestination(
 func (s *Service) materializePending(
 	ctx context.Context,
 	workspace Workspace,
+	commonDir string,
 	item *Worktree,
 	options CreateOptions,
 ) error {
@@ -398,7 +411,7 @@ func (s *Service) materializePending(
 			return refusal(ErrBaseRefNotFound, diagnostics.RedactAndBound(string(stderr), 2048))
 		}
 	}
-	if err := s.checkoutPending(ctx, workspace, item, options); err != nil {
+	if err := s.checkoutPending(ctx, workspace, commonDir, item, options); err != nil {
 		return err
 	}
 	gitDir, err := s.resolveGitDir(ctx, item.Path)

@@ -189,7 +189,7 @@ func (s *Service) materializeMoveCheckout(
 		return Worktree{}, err
 	}
 	defer func() {
-		if err == nil {
+		if err == nil || errors.Is(err, errCreationOwnershipLost) {
 			return
 		}
 		cleanupCtx := context.WithoutCancel(ctx)
@@ -418,6 +418,9 @@ func (s *Service) rollbackMoveCheckout(ctx context.Context, ws Workspace, common
 		// while retaining the abandoned attempt's worktree history.
 		return s.Dismiss(ctx, ws.ID, item.ID)
 	case StatePending:
+		if s.locks.checkoutQueued(commonDir, *item) {
+			return ErrOperationInProgress
+		}
 		if err := s.rollbackCreate(ctx, ws, commonDir, *item); err != nil {
 			return err
 		}

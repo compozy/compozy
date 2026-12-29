@@ -1008,6 +1008,163 @@ func TestServiceCreate(t *testing.T) {
 		}
 	})
 
+	for _, tc := range []struct {
+		name     string
+		accepted bool
+		child    bool
+	}{
+		{"Should release the repository while an accepted checkout waits", true, false},
+		{"Should release the repository while a synchronous checkout waits", false, false},
+		{"Should prevent adoption of a child that awaits checkout admission", false, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			f := newCreateTestFixture(t, config.DefaultWorktreesConfig())
+			f.service.locks = NewRepositoryLocks(0)
+			synctest.Test(t, func(t *testing.T) {
+				if !f.service.checkoutSlots.TryAcquire(defaultCheckoutConcurrency) {
+					t.Fatal("checkout slots are busy")
+				}
+				release := sync.OnceFunc(func() { f.service.checkoutSlots.Release(defaultCheckoutConcurrency) })
+				defer release()
+				opts := CreateOptions{ID: "queued", ProfileID: testWorktreeProfileID, Name: "Waiting"}
+				if tc.child {
+					opts.Branch, opts.BaseRef, opts.ExtensionOwner = "waiting", "first", "swarm"
+				}
+				done := make(chan error, 1)
+				if tc.accepted {
+					_, op, err := f.service.startAcceptedCreation(t.Context(), f.workspace.ID, opts)
+					if err != nil {
+						t.Fatal(err)
+					}
+					go func() {
+						<-op.done
+						_, err := op.result()
+						done <- err
+					}()
+				} else if tc.child {
+					go func() {
+						_, _, err := f.service.CreateOrAdoptChild(t.Context(), f.workspace.ID, opts)
+						done <- err
+					}()
+				} else {
+					go func() {
+						_, err := f.service.Create(t.Context(), f.workspace.ID, opts)
+						done <- err
+					}()
+				}
+				synctest.Wait()
+				pending, err := f.store.Get(t.Context(), f.workspace.ID, opts.ID)
+				if err != nil || pending == nil || pending.State != StatePending ||
+					pending.PendingPhase != PhaseBranch {
+					t.Fatalf("queued creation = %+v, %v", pending, err)
+				}
+				if tc.child {
+					if _, _, err := f.service.CreateOrAdoptChild(
+						t.Context(),
+						f.workspace.ID,
+						opts,
+					); !errors.Is(
+						err,
+						ErrOperationInProgress,
+					) {
+						t.Fatalf("concurrent adoption error = %v, want a live creation", err)
+					}
+				}
+				unlock, err := f.service.locks.Acquire(t.Context(), f.commonDir)
+				if err != nil {
+					t.Fatalf("another repository mutation could not start: %v", err)
+				}
+				defer unlock()
+				release()
+				synctest.Wait()
+				if !f.service.checkoutSlots.TryAcquire(defaultCheckoutConcurrency) {
+					t.Fatal("a checkout kept a slot while waiting for the repository")
+				}
+				f.service.checkoutSlots.Release(defaultCheckoutConcurrency)
+				unlock()
+				if err := <-done; err != nil {
+					t.Fatal(err)
+				}
+				ready, err := f.store.Get(t.Context(), f.workspace.ID, opts.ID)
+				if err != nil || ready == nil || ready.State != StateReady {
+					t.Fatalf("resumed creation = %+v, %v", ready, err)
+				}
+			})
+		})
+	}
+
+	t.Run("Should leave a replacement creation untouched after the checkout wait", func(t *testing.T) {
+		t.Parallel()
+		f := newCreateTestFixture(t, config.DefaultWorktreesConfig())
+		synctest.Test(t, func(t *testing.T) {
+			if !f.service.checkoutSlots.TryAcquire(defaultCheckoutConcurrency) {
+				t.Fatal("checkout slots are busy")
+			}
+			release := sync.OnceFunc(func() { f.service.checkoutSlots.Release(defaultCheckoutConcurrency) })
+			defer release()
+			item, op, err := f.service.startAcceptedCreation(t.Context(), f.workspace.ID,
+				CreateOptions{ProfileID: testWorktreeProfileID, Name: "Replace"})
+			if err != nil {
+				t.Fatal(err)
+			}
+			synctest.Wait()
+			if err := f.store.DeletePending(t.Context(), item.WorkspaceID, item.ID); err != nil {
+				t.Fatal(err)
+			}
+			replacement := *item
+			replacement.PendingPhase = PhaseBranch
+			replacement.CreatedAt = replacement.CreatedAt.Add(time.Second)
+			if err := f.store.Insert(t.Context(), replacement); err != nil {
+				t.Fatal(err)
+			}
+			release()
+			<-op.done
+			if _, err := op.result(); !errors.Is(err, ErrNotPending) {
+				t.Fatalf("replacement error = %v", err)
+			}
+			current, err := f.store.Get(t.Context(), item.WorkspaceID, item.ID)
+			if err != nil || current == nil || *current != replacement {
+				t.Fatalf("replacement = %+v, %v", current, err)
+			}
+			commands := invocationCommands(f.runner.invocations())
+			if containsCommandPrefix(commands, "worktree add ") || containsCommandPrefix(commands, "update-ref -d ") {
+				t.Fatalf("stale operation mutated the replacement: %v", commands)
+			}
+		})
+	})
+
+	t.Run("Should preserve a branch another checkout took before queued cancellation", func(t *testing.T) {
+		t.Parallel()
+		f := newCreateTestFixture(t, config.DefaultWorktreesConfig())
+		synctest.Test(t, func(t *testing.T) {
+			if !f.service.checkoutSlots.TryAcquire(defaultCheckoutConcurrency) {
+				t.Fatal("checkout slots are busy")
+			}
+			defer f.service.checkoutSlots.Release(defaultCheckoutConcurrency)
+			item, err := f.service.CreateAccepted(t.Context(), f.workspace.ID,
+				CreateOptions{ProfileID: testWorktreeProfileID, Name: "Held"})
+			if err != nil {
+				t.Fatal(err)
+			}
+			synctest.Wait()
+			f.listOutput = append(
+				f.listOutput,
+				worktreeListFixture(filepath.Join(f.worktreesRoot, "other"), item.Branch)...)
+			if err := f.service.CancelCreate(t.Context(), item.WorkspaceID, item.ID); !errors.Is(err, ErrBranchHeld) {
+				t.Fatalf("cancellation error = %v, want a branch conflict", err)
+			}
+			commands := invocationCommands(f.runner.invocations())
+			if containsCommandPrefix(commands, "update-ref -d ") || containsCommandPrefix(commands, "worktree add ") {
+				t.Fatalf("cancellation mutated a branch in use: %v", commands)
+			}
+			current, err := f.store.Get(t.Context(), item.WorkspaceID, item.ID)
+			if err != nil || current == nil || current.State != StateFailed || current.CreateRollbackError == "" {
+				t.Fatalf("incomplete rollback = %+v, %v", current, err)
+			}
+		})
+	})
+
 	t.Run(
 		"Should cancel a queued checkout without removing a checkout and admit the next creation",
 		func(t *testing.T) {

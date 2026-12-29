@@ -23,18 +23,21 @@ const defaultCheckoutConcurrency = 2
 func (s *Service) checkoutPending(
 	ctx context.Context,
 	workspace Workspace,
+	commonDir string,
 	item *Worktree,
 	options CreateOptions,
 ) error {
-	// Cancellation in the queue must undo only the branch. No checkout exists yet.
-	start := s.now()
-	if err := s.checkoutSlots.Acquire(ctx, 1); err != nil {
-		return fmt.Errorf("worktree: wait for a checkout slot: %w", err)
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	if !s.checkoutSlots.TryAcquire(1) {
+		if err := s.resumeQueuedCheckout(ctx, workspace, commonDir, *item); err != nil {
+			return err
+		}
 	}
 	defer s.checkoutSlots.Release(1)
-	if ms := s.now().Sub(start).Milliseconds(); ms > 0 {
-		s.logger.InfoContext(ctx, "worktree checkout wait ended",
-			logWorktreeIDKey, item.ID, "workspace_id", workspace.ID, "queue_ms", ms)
+	if err := ctx.Err(); err != nil {
+		return err
 	}
 	if err := s.validateCheckoutDestination(ctx, workspace, *item, options); err != nil {
 		return err
@@ -43,6 +46,94 @@ func (s *Service) checkoutPending(
 		return err
 	}
 	return s.addCheckout(ctx, workspace, *item, options.DonorPath)
+}
+
+// A stale creation cannot modify a replacement row, checkout or branch.
+var errCreationOwnershipLost = errors.New("worktree: the queued creation no longer owns its checkout")
+
+// A successful return transfers one slot to checkoutPending. Recheck ownership
+// even after cancellation because the caller must still roll back its branch.
+func (s *Service) resumeQueuedCheckout(
+	ctx context.Context,
+	workspace Workspace,
+	commonDir string,
+	item Worktree,
+) error {
+	start := s.now()
+	waitErr := s.locks.waitForCheckout(ctx, commonDir, createOperationKey(item.WorkspaceID, item.ID), s.checkoutSlots)
+	if ms := s.now().Sub(start).Milliseconds(); ms > 0 {
+		s.logger.InfoContext(ctx, "worktree checkout wait ended",
+			logWorktreeIDKey, item.ID, "workspace_id", workspace.ID, "queue_ms", ms)
+	}
+	checkCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), defaultGitTimeout)
+	defer cancel()
+	current, err := s.store.Get(checkCtx, item.WorkspaceID, item.ID)
+	if err == nil && !sameQueuedCreation(current, item) {
+		err = ErrNotPending
+	}
+	if err != nil {
+		if waitErr == nil {
+			s.checkoutSlots.Release(1)
+		}
+		return errors.Join(errCreationOwnershipLost, waitErr, fmt.Errorf("worktree: read queued creation: %w", err))
+	}
+	if err := s.verifyQueuedBranch(checkCtx, workspace, commonDir, item); err != nil {
+		if waitErr == nil {
+			s.checkoutSlots.Release(1)
+		}
+		// Record an unresolved branch for guarded recovery. A different checkout may own it now.
+		var rollbackErr error
+		if item.CreatedBranch {
+			rollbackErr = err
+		}
+		return errors.Join(
+			errCreationOwnershipLost,
+			waitErr,
+			err,
+			s.recordCreateFailure(context.WithoutCancel(ctx), item, err, rollbackErr),
+		)
+	}
+	if waitErr != nil {
+		return fmt.Errorf("worktree: wait for a checkout slot: %w", waitErr)
+	}
+	return nil
+}
+
+func sameQueuedCreation(current *Worktree, item Worktree) bool {
+	return samePendingCreation(current, item) && current.WorkspaceID == item.WorkspaceID &&
+		current.Path == item.Path && current.GitDir == item.GitDir && current.Branch == item.Branch &&
+		current.CreatedBranch == item.CreatedBranch && current.CreatedHead == item.CreatedHead &&
+		current.BaseRef == item.BaseRef && current.RunID == item.RunID && current.Origin == item.Origin
+}
+
+func (s *Service) verifyQueuedBranch(ctx context.Context, workspace Workspace, commonDir string, item Worktree) error {
+	dir, err := s.commonDir(ctx, workspace.Root)
+	if err != nil {
+		return err
+	}
+	if dir != commonDir {
+		return errCheckoutReplaced
+	}
+	entries, err := s.readWorktreeList(ctx, workspace.Root, commonDir)
+	if err != nil {
+		return err
+	}
+	for _, entry := range entries {
+		if entry.Branch == item.Branch {
+			return refusal(ErrBranchHeld, entry.Path)
+		}
+		if entry.Path == item.Path {
+			return refusal(ErrPathExists, item.Path)
+		}
+	}
+	_, head, err := s.resolveBaseRef(ctx, workspace.Root, "refs/heads/"+item.Branch)
+	if err != nil {
+		return err
+	}
+	if head != item.CreatedHead {
+		return refusal(ErrBranchHeld, item.Branch)
+	}
+	return nil
 }
 
 func (s *Service) validateCheckoutDestination(

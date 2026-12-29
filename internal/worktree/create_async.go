@@ -128,7 +128,11 @@ func (s *Service) runAcceptedCreation(
 	defer close(operation.done)
 	defer s.deleteCreateOperation(item.WorkspaceID, item.ID, operation)
 
-	err := s.materializePending(ctx, workspace, &item, options)
+	err := s.materializePending(ctx, workspace, commonDir, &item, options)
+	if errors.Is(err, errCreationOwnershipLost) {
+		operation.setResult(err, false)
+		return
+	}
 	if err != nil {
 		s.settleAcceptedFailure(ctx, operation, workspace, commonDir, item, err)
 		return
