@@ -30,27 +30,40 @@ type Classification struct {
 }
 
 func Classify(c Call) Classification {
-	var input map[string]json.RawMessage
-	if len(c.Input) > 0 && json.Unmarshal(c.Input, &input) != nil {
-		input = nil
+	input := callInput(c.Input)
+	id, kind := strings.ToLower(c.Tool), strings.ToLower(c.Kind)
+	var result Classification
+	if id == "compozy__terminal_exec" || kind == "execute" || c.Command != "" || len(c.Argv) > 0 {
+		result = classifyTerminal(c, input)
+	} else {
+		result = classifyTool(c, id, kind, input)
 	}
+	if c.Payment {
+		result.Class = ClassPersonOnly
+	}
+	result.External = result.External || result.Class == ClassOutward || c.Outside || c.Payment
+	return result
+}
+
+func callInput(raw json.RawMessage) map[string]json.RawMessage {
+	var input map[string]json.RawMessage
+	if len(raw) > 0 && json.Unmarshal(raw, &input) != nil {
+		return nil
+	}
+	return input
+}
+
+func classifyTool(c Call, id, kind string, input map[string]json.RawMessage) Classification {
 	result := Classification{Class: ClassChange, External: c.Outside, Target: boundTarget(input)}
 	if ValidSubject(c.Tool) && c.Tool != "acp__other" {
 		result.Subject = c.Tool
 	}
-	id := strings.ToLower(c.Tool)
-	kind := strings.ToLower(c.Kind)
 	remote := c.RemoteTool || strings.HasPrefix(id, "mcp__") || strings.HasPrefix(id, "ext__")
 	switch {
-	case id == "compozy__terminal_exec" || kind == "execute" || c.Command != "" || len(c.Argv) > 0:
-		result = classifyTerminal(c, input)
 	case accessAction(id, c.ReadOnly) || c.MorePower:
 		result.Class = ClassPersonOnly
 	case strings.HasPrefix(id, "compozy__automation_jobs_") && !c.ReadOnly:
-		agent := field(input, "agent_name", "agent")
-		if (agent != "" && agent != c.Agent) || strings.HasSuffix(id, "_delete") && !c.Owned {
-			result.Class = ClassPersonOnly
-		}
+		result.Class = classifyJob(c, id, input)
 	case c.OwnWork && !remote && !c.Outside && (!deletionTool(id) || id == "compozy__agent_memory_remove") && kind != "delete":
 		result.Class = ClassOwnWork
 	case kind == "delete" || deletionTool(id) || id == "compozy__session_cleanup" && !c.ReadOnly:
@@ -62,12 +75,7 @@ func Classify(c Call) Classification {
 		// Trust the effective read policy. A noun in the tool name is not an action.
 		result.Class = ClassRead
 	case kind == "fetch" || id == "compozy__browser_open" || id == "compozy__browser_navigate":
-		method := strings.ToUpper(field(input, "method"))
-		if len(input["body"]) > 0 || len(input["data"]) > 0 || (method != "" && method != "HEAD" && method != "GET") {
-			result.Class = ClassOutward
-		} else if c.Inspection {
-			result.Class = ClassInspect
-		}
+		result.Class = classifyFetch(c, input)
 	case id == "compozy__browser_act" || id == "compozy__browser_control" || id == "compozy__browser_evaluate":
 		result.External = true
 	case kind == "search" || c.Inspection:
@@ -81,11 +89,26 @@ func Classify(c Call) Classification {
 	case kind == "read" || c.ReadOnly && !c.Destructive:
 		result.Class = ClassRead
 	}
-	if c.Payment {
-		result.Class = ClassPersonOnly
-	}
-	result.External = result.External || result.Class == ClassOutward || c.Outside || c.Payment
 	return result
+}
+
+func classifyJob(c Call, id string, input map[string]json.RawMessage) Class {
+	agent := field(input, "agent_name", "agent")
+	if (agent != "" && agent != c.Agent) || strings.HasSuffix(id, "_delete") && !c.Owned {
+		return ClassPersonOnly
+	}
+	return ClassChange
+}
+
+func classifyFetch(c Call, input map[string]json.RawMessage) Class {
+	method := strings.ToUpper(field(input, "method"))
+	if len(input["body"]) > 0 || len(input["data"]) > 0 || (method != "" && method != "HEAD" && method != "GET") {
+		return ClassOutward
+	}
+	if c.Inspection {
+		return ClassInspect
+	}
+	return ClassChange
 }
 
 func accessAction(id string, readOnly bool) bool {

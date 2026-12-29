@@ -77,6 +77,28 @@ func (g *daemonActionGate) decide(ctx context.Context, a boundAction) (actionRes
 	if info == nil || info.ID != a.sessionID {
 		return actionResult{}, session.ErrSessionNotActive
 	}
+	class := g.classify(ctx, info, &a)
+	digest, err := tools.ApprovalInputDigest(a.call.Input, "")
+	if err != nil {
+		return actionResult{}, err
+	}
+	subject := class.Subject
+	if a.facts.Origin == actiongate.OriginProviderRequest && subject == a.call.Tool {
+		subject = ""
+	}
+	if a.provider != nil {
+		out, handled, err := g.providerDecision(ctx, info, &a, subject, digest)
+		if err != nil || handled {
+			return out, err
+		}
+	}
+	if err := g.applyPolicy(ctx, info, &a, class, subject); err != nil {
+		return actionResult{}, err
+	}
+	return g.reviewAndRecord(ctx, info, a, class, subject, digest)
+}
+
+func (g *daemonActionGate) classify(ctx context.Context, info *session.Info, a *boundAction) actiongate.Classification {
 	a.call.Agent = info.AgentName
 	if len(a.call.Input) == 0 {
 		a.call.Input = []byte("{}")
@@ -93,44 +115,44 @@ func (g *daemonActionGate) decide(ctx context.Context, a boundAction) (actionRes
 	a.facts.Class = class.Class
 	a.facts.Denied = a.facts.Denied || class.Denied
 	a.facts.External = class.External
-	digest, err := tools.ApprovalInputDigest(a.call.Input, "")
+	return class
+}
+
+func (g *daemonActionGate) providerDecision(ctx context.Context, info *session.Info, a *boundAction, subject, digest string) (actionResult, bool, error) {
+	p := a.provider
+	granted, err := g.prepareProviderHold(ctx, info, p, a.facts.Denied, subject)
 	if err != nil {
-		return actionResult{}, err
+		return actionResult{}, false, err
 	}
-	subject := class.Subject
-	if a.facts.Origin == actiongate.OriginProviderRequest && subject == a.call.Tool {
-		subject = ""
+	if granted || p.waiting {
+		record := agentinstance.ActionDecision{
+			SessionID:   info.ID,
+			InstanceID:  info.InstanceID,
+			ToolID:      a.call.Tool,
+			InputDigest: digest,
+			Verdict:     string(actiongate.Ask),
+			Reason:      "approval_waiting",
+			DecidedBy:   "policy",
+			Subject:     subject,
+			Summary:     cmp.Or(subject, a.call.Tool),
+		}
+		if granted {
+			record.Verdict, record.Reason, record.DecidedBy = string(actiongate.Run), "person_approved", "person"
+		}
+		return actionResult{onceOnly: true, record: record}, true, g.record(ctx, record)
 	}
-	if p := a.provider; p != nil {
-		granted, err := g.prepareProviderHold(ctx, info, p, a.facts.Denied, subject)
-		if err != nil {
-			return actionResult{}, err
-		}
-		if granted || p.waiting {
-			record := agentinstance.ActionDecision{
-				SessionID:   info.ID,
-				InstanceID:  info.InstanceID,
-				ToolID:      a.call.Tool,
-				InputDigest: digest,
-				Verdict: string(
-					actiongate.Ask,
-				),
-				Reason:    "approval_waiting",
-				DecidedBy: "policy",
-				Subject:   subject,
-				Summary:   cmp.Or(subject, a.call.Tool),
-			}
-			if granted {
-				record.Verdict, record.Reason, record.DecidedBy = string(actiongate.Run), "person_approved", "person"
-			}
-			return actionResult{onceOnly: true, record: record}, g.record(ctx, record)
-		}
-		if p.input.Rejected != nil && p.input.Rejected() {
-			a.facts.Remembered = actiongate.DecisionReject
-		}
+	if p.input.Rejected != nil && p.input.Rejected() {
+		a.facts.Remembered = actiongate.DecisionReject
 	}
-	if info.InstanceID != "" && !a.facts.Denied && a.facts.Remembered != actiongate.DecisionReject &&
-		a.facts.Level != config.PermissionModeApproveAll && a.facts.Level != config.PermissionModeDenyAll {
+	return actionResult{}, false, nil
+}
+
+func (g *daemonActionGate) applyPolicy(ctx context.Context, info *session.Info, a *boundAction, class actiongate.Classification, subject string) error {
+	if a.facts.Denied || a.facts.Remembered == actiongate.DecisionReject ||
+		a.facts.Level == config.PermissionModeApproveAll || a.facts.Level == config.PermissionModeDenyAll {
+		return nil
+	}
+	if info.InstanceID != "" {
 		keys := append([]string{subject}, class.Subjects...)
 		if a.facts.Origin == actiongate.OriginHostedTool && subject != a.call.Tool {
 			keys = append(keys, a.call.Tool)
@@ -141,7 +163,7 @@ func (g *daemonActionGate) decide(ctx context.Context, a boundAction) (actionRes
 			}
 			match, err := g.ask(ctx, info.InstanceID, key)
 			if err != nil {
-				return actionResult{}, err
+				return err
 			}
 			if match {
 				a.facts.AlwaysAsk = true
@@ -149,16 +171,20 @@ func (g *daemonActionGate) decide(ctx context.Context, a boundAction) (actionRes
 			}
 		}
 	}
-	if g.content != nil && !a.facts.AlwaysAsk && !a.facts.Denied && a.facts.Remembered != actiongate.DecisionReject &&
-		a.facts.Level != config.PermissionModeApproveAll && a.facts.Level != config.PermissionModeDenyAll {
+	if g.content != nil && !a.facts.AlwaysAsk {
 		suspicious, knownURL, err := g.content(ctx, info, a.call, class)
 		if err != nil {
-			return actionResult{}, err
+			return err
 		}
 		a.facts.Suspicious = suspicious
 		a.facts.BuiltURL = suspicious && !knownURL &&
 			(a.call.Kind == "fetch" || a.call.Tool == "compozy__browser_open" || a.call.Tool == "compozy__browser_navigate")
 	}
+	return nil
+}
+
+func (g *daemonActionGate) reviewAndRecord(ctx context.Context, info *session.Info, a boundAction, class actiongate.Classification, subject, digest string) (actionResult, error) {
+	var err error
 	a.facts.ReviewerReady = g.reviewer != nil
 	verdict, reason := actiongate.Decide(a.facts)
 	reviewCtx := ctx
@@ -174,14 +200,7 @@ func (g *daemonActionGate) decide(ctx context.Context, a boundAction) (actionRes
 		}
 		a.facts.ReviewerReady = err == nil && g.reviewer.Ready(info.ID)
 		if err == nil && a.facts.Suspicious {
-			var words []string
-			for _, word := range prepared.OwnerWords {
-				words = append(words, word.Text)
-			}
-			a.facts.TargetFromOwner = actiongate.TargetFromOwner(class.Target, words)
-			if a.facts.BuiltURL && ownerNamedURL(a.call.Input, words) {
-				a.facts.BuiltURL = false
-			}
+			a.applyOwnerWords(class.Target, prepared)
 		}
 		verdict, reason = actiongate.Decide(a.facts)
 	}
@@ -205,6 +224,17 @@ func (g *daemonActionGate) decide(ctx context.Context, a boundAction) (actionRes
 		return actionResult{}, fmt.Errorf("record action decision: %w", err)
 	}
 	return out, ctx.Err()
+}
+
+func (a *boundAction) applyOwnerWords(target string, prepared actiongate.ReviewRequest) {
+	var words []string
+	for _, word := range prepared.OwnerWords {
+		words = append(words, word.Text)
+	}
+	a.facts.TargetFromOwner = actiongate.TargetFromOwner(target, words)
+	if a.facts.BuiltURL && ownerNamedURL(a.call.Input, words) {
+		a.facts.BuiltURL = false
+	}
 }
 
 func (g *daemonActionGate) prepare(
