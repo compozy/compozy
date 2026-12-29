@@ -138,6 +138,7 @@ var Matrix = []Rule{
 	{Pattern: "session.*", Lifecycle: RestartRequired, DiffClass: DiffClassRestartRequired},
 	{Pattern: "permissions.*", Lifecycle: SessionRebind, DiffClass: DiffClassSessionRebind},
 	{Pattern: "tools.hosted_mcp.schema_max_bytes", Lifecycle: Live, DiffClass: DiffClassLive},
+	{Pattern: "tools.terminal.inspection", Lifecycle: Live, DiffClass: DiffClassLive},
 	{Pattern: "tools.*", Lifecycle: RestartRequired, DiffClass: DiffClassRestartRequired},
 	{Pattern: "http.*", Lifecycle: RestartRequired, DiffClass: DiffClassRestartRequired},
 	{Pattern: "daemon.keep_awake", Lifecycle: RestartRequired, DiffClass: DiffClassRestartRequired},

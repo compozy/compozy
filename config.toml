@@ -117,6 +117,10 @@ tool_list_threshold = 0
 # The next list uses this limit for external schemas. Zero keeps full schemas.
 # schema_max_bytes = 5000
 
+# Only the operator can add inspection commands. Each * matches one argument.
+# [[tools.terminal.inspection]]
+# argv = ["make", "-n", "*"]
+
 [tools.policy]
 external_default = "disabled"
 approval_timeout_seconds = 120

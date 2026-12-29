@@ -66,6 +66,7 @@ func applyConfigOverlayTracked(
 		overlay.Session.Checkpoints = sessionCheckpointsOverlay{}
 	}
 	if roleSource == RoleFieldSourceWorkspace || roleSource == RoleFieldSourceWorkspaceProfile {
+		overlay.Tools.Terminal = ToolsTerminalConfig{}
 		overlay.Tools.Policy.restrictTo(dst.Tools.Policy)
 	}
 	if roleSource != RoleFieldSourceGlobal && overlay.Defaults.Timezone != nil {

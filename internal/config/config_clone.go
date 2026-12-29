@@ -33,6 +33,7 @@ func CloneConfig(source *Config) Config {
 	cloned.RoleSources = CloneRoleFieldSources(source.RoleSources)
 	cloned.Skills = cloneSkillsConfig(source.Skills)
 	cloned.Extensions.Resources.AllowedKinds = slices.Clone(source.Extensions.Resources.AllowedKinds)
+	cloned.Tools.Terminal = source.Tools.Terminal.Clone()
 	cloned.Tools.Policy.TrustedSources = slices.Clone(source.Tools.Policy.TrustedSources)
 	cloned.Session.Move.IgnoredRegenerable = slices.Clone(source.Session.Move.IgnoredRegenerable)
 	cloned.Session.Attachments.AllowedMIME = slices.Clone(source.Session.Attachments.AllowedMIME)
