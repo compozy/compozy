@@ -232,7 +232,11 @@ func (d *Daemon) shutdownRuntimeSessions(ctx context.Context, targets *shutdownT
 	// Reply watches close first: a target that settles while sessions stop must not resume a sender
 	// being stopped; its fired watch is delivered by the next boot's recovery.
 	if quiescer, ok := targets.sessions.(replyWatchQuiescer); ok {
-		if err := quiescer.QuiesceReplyWatches(ctx); err != nil {
+		watchCtx, cancel := context.WithTimeout(ctx, shutdownPreludeWait(ctx))
+		err := quiescer.QuiesceReplyWatches(watchCtx)
+		cancel()
+		if err != nil {
+			targets.sessionShutdownIncomplete = true
 			*errs = append(*errs, fmt.Errorf("daemon: quiesce reply watches: %w", err))
 		}
 	}
@@ -251,6 +255,7 @@ func (d *Daemon) shutdownRuntimeSessions(ctx context.Context, targets *shutdownT
 		)
 	}
 	if err := d.stopSessions(ctx, targets.sessions); err != nil {
+		targets.sessionShutdownIncomplete = true
 		*errs = append(*errs, err)
 	}
 	// Each stop marks its session, and the indexer reads through the pool that the manager closes.

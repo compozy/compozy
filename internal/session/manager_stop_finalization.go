@@ -62,6 +62,12 @@ func (m *Manager) finalizeStoppedOwned(
 			return errors.Join(append(errs, ctx.Err())...)
 		}
 	}
+	shuttingDown := m.daemonShuttingDown()
+	if shuttingDown {
+		if err := m.joinInterruptedTurnWriters(ctx, session); err != nil {
+			return errors.Join(append(errs, err)...)
+		}
+	}
 	var classificationErr error
 	if session.pendingStopState() {
 		classificationErr = m.restoreActiveStopClassification(session)
@@ -97,8 +103,10 @@ func (m *Manager) finalizeStoppedOwned(
 
 	errs = appendLifecycleErr(errs, m.finalizeStoppedRuntimeResources(ctx, session, waitErr))
 	// The record of the last turn writes to this recorder.
-	if recordErr := m.awaitTurnRecord(ctx, session.ID); recordErr != nil {
-		m.sessionLogger(session).WarnContext(ctx, "session: stop before the last turn record", "error", recordErr)
+	if !shuttingDown {
+		if recordErr := m.awaitTurnRecord(ctx, session.ID); recordErr != nil {
+			m.sessionLogger(session).WarnContext(ctx, "session: stop before the last turn record", "error", recordErr)
+		}
 	}
 	errs = appendLifecycleErr(errs, m.closeSessionRecorder(session))
 	session.stopFinalizationErr = errors.Join(errs...)

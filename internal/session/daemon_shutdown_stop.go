@@ -3,6 +3,7 @@ package session
 import (
 	"context"
 	"errors"
+	"fmt"
 	"time"
 )
 
@@ -89,25 +90,39 @@ func (m *Manager) interruptStartForDaemonShutdown(
 	return true
 }
 
-// awaitStoppedTurnTerminal keeps the recorder open until the turn a stop interrupted
-// has recorded its terminal event. The prompt pump only learns of the exit once the process is gone,
-// and finalization closes the recorder, so finalizing first would drop that event. The wait ends
-// with the caller's stop budget or the grace, whichever comes first.
-func (m *Manager) awaitStoppedTurnTerminal(ctx context.Context, promptDone <-chan struct{}) {
+// awaitStoppedTurnTerminal keeps storage open until the interrupted turn releases its prompt slot.
+func (m *Manager) awaitStoppedTurnTerminal(ctx context.Context, promptDone <-chan struct{}) error {
 	if promptDone == nil {
-		return
+		return nil
 	}
 	grace := m.daemonShutdownTurnGrace
 	if grace <= 0 {
 		grace = daemonShutdownTurnTerminalGrace
 	}
-	timer := time.NewTimer(grace)
-	defer timer.Stop()
+	wait, cancel := context.WithTimeout(ctx, grace)
+	defer cancel()
 	select {
 	case <-promptDone:
-	case <-timer.C:
-	case <-ctx.Done():
+		return nil
+	case <-wait.Done():
+		return wait.Err()
 	}
+}
+
+// Join writers before the terminal receipt commits. A timeout leaves recovery ownership with the stop.
+func (m *Manager) joinInterruptedTurnWriters(ctx context.Context, session *Session) error {
+	if err := m.awaitStoppedTurnTerminal(ctx, session.currentPromptCompletion()); err != nil {
+		return fmt.Errorf("session: wait for interrupted turn: %w", err)
+	}
+	join, cancel := context.WithTimeout(ctx, defaultLifecycleTimeout)
+	defer cancel()
+	if err := m.QuiesceReplyWatches(join); err != nil {
+		return fmt.Errorf("session: wait for reply watches before recorder close: %w", err)
+	}
+	if err := m.awaitTurnRecord(join, session.ID); err != nil {
+		return fmt.Errorf("session: wait for interrupted turn record: %w", err)
+	}
+	return nil
 }
 
 // daemonShutdownCaptureReason is the restart checkpoint reason for a turn interrupted by daemon shutdown.

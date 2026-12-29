@@ -321,11 +321,11 @@ func (m *Manager) startSessionStopTermination(
 			waitErr = proc.Wait()
 		}
 		reconcileObservedTerminalStop(session, requested, waitErr)
-		if m.daemonShuttingDown() {
-			m.awaitStoppedTurnTerminal(ctx, promptDone)
-		} else if outcome.Escalated && cause == CauseUserRequested {
+		if !m.daemonShuttingDown() && outcome.Escalated && cause == CauseUserRequested {
 			// RequestStop releases its lock context before the termination goroutine finishes.
-			m.awaitStoppedTurnTerminal(context.WithoutCancel(ctx), promptDone)
+			if err := m.awaitStoppedTurnTerminal(context.WithoutCancel(ctx), promptDone); err != nil {
+				m.sessionLogger(session).Debug("session: wait for terminal event before stop", "error", err)
+			}
 		}
 		run.err = errors.Join(run.err, m.finalizeObservedStop(context.WithoutCancel(ctx), session, observed, waitErr))
 		if run.err == nil && session.Info().State == StateStopped {

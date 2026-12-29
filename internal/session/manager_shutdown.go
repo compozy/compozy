@@ -19,9 +19,8 @@ func (m *Manager) Shutdown(ctx context.Context) error {
 	if err := m.shutdownHistoryCleanup(ctx); err != nil {
 		shutdownErr = errors.Join(shutdownErr, fmt.Errorf("session: shut down history cleanup: %w", err))
 	}
-	if service := m.ReplyWatches(); service != nil {
-		shutdownErr = errors.Join(shutdownErr, service.Close(ctx))
-	}
+	watchErr := m.QuiesceReplyWatches(ctx)
+	shutdownErr = errors.Join(shutdownErr, watchErr)
 	if m.waitRegistry != nil {
 		m.waitRegistry.close()
 	}
@@ -32,19 +31,26 @@ func (m *Manager) Shutdown(ctx context.Context) error {
 	if err := m.waitForSessionResumes(ctx); err != nil {
 		shutdownErr = errors.Join(shutdownErr, fmt.Errorf("session: wait for resumes: %w", err))
 	}
-	if err := m.WaitForPromptDrains(ctx); err != nil {
-		shutdownErr = errors.Join(shutdownErr, fmt.Errorf("session: wait for prompt drains during shutdown: %w", err))
+	processErr := m.shutdownProcessWatchers(ctx)
+	if processErr != nil {
+		shutdownErr = errors.Join(shutdownErr, fmt.Errorf("session: shut down process watchers: %w", processErr))
+	}
+	promptErr := m.WaitForPromptDrains(ctx)
+	if promptErr != nil {
+		shutdownErr = errors.Join(
+			shutdownErr,
+			fmt.Errorf("session: wait for prompt drains during shutdown: %w", promptErr),
+		)
 	}
 	if m.checkpoints != nil {
 		if err := m.checkpoints.shadow.Shutdown(ctx); err != nil {
 			shutdownErr = errors.Join(shutdownErr, fmt.Errorf("session: shut down checkpoint seeds: %w", err))
 		}
 	}
-	if err := m.shutdownProcessWatchers(ctx); err != nil {
-		shutdownErr = errors.Join(shutdownErr, fmt.Errorf("session: shut down process watchers: %w", err))
-	}
-	if err := m.shutdownQueryStoreRuntime(ctx); err != nil {
-		shutdownErr = errors.Join(shutdownErr, fmt.Errorf("session: shut down query store runtime: %w", err))
+	if watchErr == nil && processErr == nil && promptErr == nil {
+		if err := m.shutdownQueryStoreRuntime(ctx); err != nil {
+			shutdownErr = errors.Join(shutdownErr, fmt.Errorf("session: shut down query store runtime: %w", err))
+		}
 	}
 	if err := m.deletedSessions.wait(ctx); err != nil {
 		shutdownErr = errors.Join(shutdownErr, fmt.Errorf("session: shut down deletion cleanup: %w", err))

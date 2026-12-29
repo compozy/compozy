@@ -43,7 +43,8 @@ type tombstone struct {
 // Service is the daemon-owned terminal domain authority.
 type Service struct {
 	credentials          CredentialLeaser
-	credentialUses       sync.WaitGroup
+	credentialUses       int
+	credentialsIdle      chan struct{}
 	credentialCtx        context.Context
 	cancelCredentials    context.CancelFunc
 	sessionWriteGuard    func(context.Context, string) (context.Context, func(), error)

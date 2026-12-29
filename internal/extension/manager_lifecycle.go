@@ -8,6 +8,7 @@ import (
 	"maps"
 	"slices"
 	"sync"
+	"time"
 )
 
 // Start loads every enabled extension through the six-phase pipeline.
@@ -311,16 +312,31 @@ func (m *Manager) stopManagedExtension(ctx context.Context, item *managedExtensi
 	item.active = false
 	proc, calls := item.process, item.toolCalls
 	m.mu.Unlock()
-	m.drainProcess(ctx, proc, calls, item.info.Name)
+	instance := item.instanceKey()
+	logger := m.logger.With(
+		managerExtensionKey, instance.Name, "profile_id", instance.ProfileID, "workspace_id", instance.WorkspaceID,
+	)
 	var itemErr error
 	if proc != nil {
+		logger = logger.With("pid", proc.PID())
+		logger.InfoContext(ctx, "extension.lifecycle.shutdown.started", "stage", "drain_calls")
+		drainStarted := time.Now()
+		m.drainProcess(ctx, proc, calls, item.info.Name)
+		logger.InfoContext(ctx, "extension.lifecycle.shutdown.started", "stage", "stop_process",
+			"drain_duration_ms", time.Since(drainStarted).Milliseconds())
+		started := time.Now()
 		if err := shutdownProcessWithTimeout(ctx, proc, m.defaultShutdownTimeout); err != nil {
-			itemErr = errors.Join(itemErr, fmt.Errorf("extension %q stop: %w", item.info.Name, err))
+			itemErr = fmt.Errorf("extension %q stop: %w", item.info.Name, err)
+			logger.ErrorContext(ctx, "extension.lifecycle.shutdown.stage_failed", "stage", "stop_process",
+				"duration_ms", time.Since(started).Milliseconds(), "terminated", processTerminal(proc), "error", err)
 		}
 	}
 
+	started := time.Now()
 	if err := m.unregisterResources(ctx, item); err != nil {
 		itemErr = errors.Join(itemErr, err)
+		logger.ErrorContext(ctx, "extension.lifecycle.shutdown.stage_failed", "stage", "unregister_resources",
+			"duration_ms", time.Since(started).Milliseconds(), "error", err)
 	}
 
 	m.mu.Lock()
@@ -341,7 +357,7 @@ func (m *Manager) stopManagedExtension(ctx context.Context, item *managedExtensi
 		})
 	}
 
-	m.logger.Info("extension.lifecycle.shutdown", managerExtensionKey, item.info.Name)
+	logger.Info("extension.lifecycle.shutdown")
 	return itemErr
 }
 

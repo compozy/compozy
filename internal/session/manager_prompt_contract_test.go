@@ -1298,6 +1298,72 @@ func TestPromptFatalProcessFailureStopsSessionAndPreservesReadOnlyHistory(t *tes
 		}
 	})
 
+	// Owner: session stop finalization. A prompt inside a pre-record hook owns its recorder.
+	t.Run("Should retain an interrupted turn when the recorder drain expires", func(t *testing.T) {
+		t.Parallel()
+		ctx := testutil.Context(t)
+		entered, hold := make(chan struct{}), make(chan struct{})
+		release := sync.OnceFunc(func() { close(hold) })
+		hooks := &spyHookDispatcher{
+			dispatchEventPreRecordFn: func(_ context.Context, payload hookspkg.EventPreRecordPayload) (hookspkg.EventPreRecordPayload, error) {
+				if payload.RecordType == acp.EventTypeAgentMessage {
+					close(entered)
+					<-hold
+				}
+				return payload, nil
+			},
+		}
+		h := newHarness(t, WithHookSet(fullHookSet(hooks)), WithDaemonShutdownTurnGrace(time.Millisecond),
+			WithSessionStopConfig(compozyconfig.SessionStopConfig{CooperativeGrace: time.Millisecond}))
+		defer release()
+		sess := createSession(t, h)
+		source := make(chan acp.AgentEvent, 2)
+		finishSource := sync.OnceFunc(func() { close(source) })
+		defer finishSource()
+		h.driver.promptHook = func(_ *fakeProcess, _ acp.PromptRequest) (<-chan acp.AgentEvent, error) {
+			return source, nil
+		}
+		events, err := h.manager.Prompt(ctx, sess.ID, "continue after restart")
+		if err != nil {
+			t.Fatal(err)
+		}
+		source <- acp.AgentEvent{Type: acp.EventTypeAgentMessage, Text: "partial reply"}
+		select {
+		case <-entered:
+		case <-ctx.Done():
+			t.Fatal(ctx.Err())
+		}
+		h.manager.BeginDaemonShutdown(true)
+		if err := h.manager.PrepareDaemonShutdown(ctx, true); err != nil {
+			t.Fatal(err)
+		}
+		cause, detail := DaemonShutdownStopCause(true)
+		if err := h.manager.StopWithCause(ctx, sess.ID, cause, detail); !errors.Is(err, context.DeadlineExceeded) {
+			t.Fatalf("stop while the recorder is in use = %v, want deadline", err)
+		}
+		if sess.recorderHandle() == nil {
+			t.Fatal("stop released the recorder with a prompt write pending")
+		}
+		source <- acp.AgentEvent{
+			Type: acp.EventTypeError, Error: "ACP connection closed",
+			Failure: &store.SessionFailure{Kind: store.FailureTransport, Summary: "ACP connection closed"},
+		}
+		finishSource()
+		release()
+		collectEvents(t, events)
+		if err := h.manager.StopWithCause(ctx, sess.ID, cause, detail); err != nil {
+			t.Fatalf("stop after the prompt drain: %v", err)
+		}
+		if pending, err := h.manager.HasPendingRestart(ctx, sess.ID); err != nil || !pending {
+			t.Fatalf("restart checkpoint after interrupted prompt = %t, %v", pending, err)
+		}
+		if !slices.ContainsFunc(readStoredEvents(t, sess), func(event store.SessionEvent) bool {
+			return event.Type == acp.EventTypeAgentMessage && strings.Contains(event.Content, "partial reply")
+		}) {
+			t.Fatal("stop lost the last output from the interrupted turn")
+		}
+	})
+
 	t.Run("Should classify an ACP error followed by exit code zero as a transport failure", func(t *testing.T) {
 		t.Parallel()
 

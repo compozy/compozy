@@ -16,6 +16,11 @@ func (s *replyWatchService) AwaitingReplySignals(
 	sender string,
 	until time.Time,
 ) ([]WorkSignal, error) {
+	ctx, finish, ok := s.admit(ctx)
+	if !ok {
+		return nil, nil
+	}
+	defer finish()
 	rows, err := s.store.ListPendingReplyWatchesBySender(ctx, sender)
 	if err != nil {
 		return nil, err
@@ -91,7 +96,7 @@ func (m *Manager) replySenderResumable(ctx context.Context, id string) bool {
 func (s *replyWatchService) resumeSender(ctx context.Context, watchID, sender string) {
 	s.lifecycleMu.Lock()
 	defer s.lifecycleMu.Unlock()
-	if s.closed {
+	if s.closeDone != nil {
 		s.manager.logger.InfoContext(ctx, "reply_watch.delivery_deferred", "id", watchID, "reason", "shutting_down")
 		return
 	}
@@ -103,7 +108,7 @@ func (s *replyWatchService) resumeSender(ctx context.Context, watchID, sender st
 		runCtx = s.manager.fallbackLifecycleContext()
 	}
 	// Admitted under lifecycleMu, so Close cannot start waiting between the closed check and Go.
-	s.wakes.Go(func() {
+	s.operations.Go(func() {
 		defer s.resuming.Delete(sender)
 		// A delivery can fire during boot, before the listeners its provider's tools need exist.
 		if err := s.manager.waitTransportsListening(runCtx); err != nil {

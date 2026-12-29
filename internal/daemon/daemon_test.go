@@ -2564,9 +2564,8 @@ func TestDaemonShutdownOperation(t *testing.T) {
 		}
 	})
 
-	// Invariant: a process-terminal shutdown checkpoints and closes the database even when session
-	// cleanup did not finish, while the singleton stays owned. Owner: daemon lifecycle.
-	t.Run("Should close the database when Run ends after incomplete session cleanup", func(t *testing.T) {
+	// Owner: daemon lifecycle. Unjoined session work keeps global storage and the singleton.
+	t.Run("Should keep the database accessible when Run ends after incomplete session cleanup", func(t *testing.T) {
 		t.Parallel()
 		home := testHomePaths(t)
 		d, err := New(WithHomePaths(home), WithLogger(discardLogger()))
@@ -2590,9 +2589,8 @@ func TestDaemonShutdownOperation(t *testing.T) {
 		if err := d.shutdownAfterRunTrigger(t.Context()); !errors.Is(err, context.DeadlineExceeded) {
 			t.Fatalf("Run shutdown = %v, want deadline", err)
 		}
-		if err := db.DB().PingContext(t.Context()); err == nil ||
-			!strings.Contains(err.Error(), "sql: database is closed") {
-			t.Fatalf("database after incomplete terminal shutdown = %v, want closed", err)
+		if err := db.DB().PingContext(t.Context()); err != nil {
+			t.Fatalf("database must remain open for pending session work: %v", err)
 		}
 		competitor, acquireErr := AcquireLock(home.DaemonLock, os.Getpid())
 		if competitor != nil {
@@ -2678,10 +2676,10 @@ func TestDaemonShutdownOperation(t *testing.T) {
 					t.Errorf("runtime worker received an expired budget: %v", err)
 				}
 			})
-			targets := &shutdownTargets{daemonRuntimeState: daemonRuntimeState{
+			targets := &shutdownTargets{
 				extensions: stalled, automation: automation,
 				runtimeWorkers: daemonRuntimeWorkers{keepAwake: worker},
-			}}
+			}
 			var errs []error
 			(&Daemon{}).shutdownBackgroundWorkers(ctx, targets, &errs)
 			if automation.shutdownCount != 1 || len(errs) != 1 ||

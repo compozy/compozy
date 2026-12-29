@@ -286,6 +286,11 @@ func (m *Service) startExec(
 	if err != nil {
 		return nil, err
 	}
+	if delivery != nil && delivery.request.Err() != nil {
+		delivery.finish(ctx, m, "terminal_start_canceled")
+		delivery.filter.close()
+		return nil, delivery.request.Err()
+	}
 	proc, err := m.startTerminalProcess(ctx, request.Actor, spec)
 	if err != nil {
 		if delivery != nil {

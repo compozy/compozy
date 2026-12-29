@@ -7,7 +7,7 @@ journey: J-daemon-restart-continuation
 expected: Eligible interrupted sessions preserve partial work, resume once, and finish without falsely reporting an agent failure; unsafe or explicitly stopped work waits for review.
 entry_points: compozy daemon restart; compozy session events; session permalink; HTTP/UDS session reads
 qa_status: untested
-bug_ids: GH-1580; GH-1815; GH-2032; GH-2072; GH-2073; GH-2085
+bug_ids: GH-1580; GH-1815; GH-2032; GH-2072; GH-2073; GH-2085; GH-2644
 fix_status:
 retest_status:
 fix_commits:
@@ -71,6 +71,12 @@ overlaps: RT-daemon-drain-admission; RT-subagent-restart
 13. Restart with many idle sessions. Verify one `session: restart continuation skipped` line with the
     count of sessions and the reason `no_pending_interruption`. Restart again without new turns. Verify
     that recovery does not read the complete history of these sessions again (planned, not walked).
+
+14. Start an eligible turn with partial output. Hold its pre-record hook past the shutdown drain.
+    Restart the daemon. Verify that shutdown reports the interrupted turn and leaves its storage available.
+    Confirm that the same session continues once on the next start, ahead of any queued input.
+    Check the shutdown log for the extension instance, process ID and stage if an extension stops late.
+    Verify that other workers stop within their budget and that an idle credential drain returns immediately.
 
 ## User service installation and restart
 
