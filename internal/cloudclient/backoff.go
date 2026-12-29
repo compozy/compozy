@@ -9,14 +9,14 @@ import (
 	"github.com/compozy/compozy/internal/remoteproto"
 )
 
-// endpointGroup names the endpoints that wait together. The cloud counts sign-ins per network and writes per
-// account, so a limit on one group says nothing about the others.
+// endpointGroup names the endpoints that wait together under Cloud rate limits.
 type endpointGroup uint8
 
 const (
 	everyEndpoint endpointGroup = iota
 	publicEndpoints
 	signInEndpoints
+	deviceFlowContinuationEndpoints
 	accountEndpoints
 	computerEndpoints
 	hostedTunnelEndpoints
@@ -25,7 +25,9 @@ const (
 
 func groupOf(path string) endpointGroup {
 	switch {
-	case strings.HasPrefix(path, "/v1/device-flow"), path == "/v1/devices/enroll":
+	case path == "/v1/device-flow/token", path == "/v1/devices/enroll":
+		return deviceFlowContinuationEndpoints
+	case strings.HasPrefix(path, "/v1/device-flow"):
 		return signInEndpoints
 	case path == "/v1/gate-policy", strings.HasPrefix(path, "/.well-known/"):
 		return publicEndpoints
@@ -52,18 +54,24 @@ type requestBackoff struct {
 func (b *requestBackoff) active(group endpointGroup, now time.Time) *Failure {
 	b.mu.Lock()
 	defer b.mu.Unlock()
-	for _, key := range [...]endpointGroup{group, everyEndpoint} {
-		if failure := b.waits[key]; failure != nil && now.Before(failure.RetryAt) {
+	failure := b.waits[group]
+	if failure != nil && now.Before(failure.RetryAt) {
+		return failure
+	}
+	// An issued grant has a deadline. Only its own responses can postpone its completion.
+	if group != deviceFlowContinuationEndpoints {
+		failure = b.waits[everyEndpoint]
+		if failure != nil && now.Before(failure.RetryAt) {
 			return failure
 		}
 	}
 	return nil
 }
 
-// extend records the wait of failure. An unavailable cloud stops every group. The hosted tunnel endpoints also answer
-// for Cloudflare, so their failure stops only them.
+// extend records the wait. Tunnel and device flow continuation responses affect only their groups.
 func (b *requestBackoff) extend(group endpointGroup, failure *Failure) {
-	if failure.Status != http.StatusTooManyRequests && group != hostedTunnelEndpoints {
+	if failure.Status != http.StatusTooManyRequests && group != hostedTunnelEndpoints &&
+		group != deviceFlowContinuationEndpoints {
 		group = everyEndpoint
 	}
 	b.mu.Lock()
