@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"slices"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/compozy/compozy/internal/redact"
@@ -98,6 +99,8 @@ type mcpDiscoverySnapshot struct {
 	availabilitySources      []SourceRef
 	allValid                 bool
 	hasAgentReadOnlyOverride bool
+	viewMu                   sync.Mutex
+	secretView               *mcpDescriptorView
 }
 
 var descriptorJSONKeys = [...]string{

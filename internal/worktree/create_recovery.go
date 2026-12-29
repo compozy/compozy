@@ -31,10 +31,12 @@ func creationRollbackRefusal(cause error) error {
 
 // retryFailedCreateRollback finishes a rollback a failed row records as
 // incomplete. The failed row no longer reserves its path or branch, so it
-// touches only what Git still attributes to it and never discards work:
+// touches only artifacts with independent Git evidence:
 //   - Git must still hold the initialization lock on the recorded path and branch.
 //     A partial checkout can contain user files. Rollback requires a clean status,
 //     including untracked and ignored files.
+//   - With no registration, the surviving pointer and recorded tree must
+//     account for the files on disk.
 //   - Rollback deletes a new branch only if it still points at the recorded
 //     commit and no checkout holds it.
 //
@@ -91,7 +93,7 @@ func (s *Service) retryCreationArtifacts(
 	}
 	branchHeld := false
 	for _, entry := range entries {
-		if filepath.Clean(entry.Path) != filepath.Clean(item.Path) {
+		if canonicalComparablePath(entry.Path) != item.Path {
 			branchHeld = branchHeld || entry.Branch == item.Branch
 			continue
 		}
@@ -99,15 +101,13 @@ func (s *Service) retryCreationArtifacts(
 			return err
 		}
 	}
-	if _, statErr := os.Lstat(item.Path); statErr == nil {
-		return fmt.Errorf("worktree: retry creation rollback: Git does not attribute %s to this creation", item.Path)
-	} else if !errors.Is(statErr, os.ErrNotExist) {
-		return fmt.Errorf("worktree: inspect creation rollback path: %w", statErr)
+	if item.CreatedBranch && item.CreatedHead != "" && branchHeld {
+		return fmt.Errorf("worktree: retry creation rollback: branch %s is checked out elsewhere", item.Branch)
+	}
+	if err := s.removePartialCheckout(ctx, workspace.Root, commonDir, item); err != nil {
+		return err
 	}
 	if item.CreatedBranch && item.CreatedHead != "" {
-		if branchHeld {
-			return fmt.Errorf("worktree: retry creation rollback: branch %s is checked out elsewhere", item.Branch)
-		}
 		if err := s.retryCreatedBranchRollback(ctx, workspace.Root, commonDir, item); err != nil {
 			return err
 		}

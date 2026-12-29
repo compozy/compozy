@@ -12,6 +12,8 @@ import (
 	"testing"
 	"testing/synctest"
 	"time"
+
+	"github.com/compozy/compozy/internal/redact"
 )
 
 type registryTestProvider struct {
@@ -512,6 +514,47 @@ func TestRuntimeRegistryIndexingAndCollisions(t *testing.T) {
 			t.Fatalf("OperatorProjection() error = %v", err)
 		}
 		requireToolIDs(t, views, sibling.ID)
+	})
+}
+
+// External projection validation must sort its own copy of an immutable MCP listing.
+func TestExternalProjectionFingerprintBorrowedMCP(t *testing.T) {
+	// This test keeps the process-wide secret registry stable between two reads.
+
+	t.Run("Should preserve the borrowed MCP descriptor order during fingerprinting", func(t *testing.T) {
+		const marker = "mcp-borrowed-view-fixture-6dd4"
+		source := SourceRef{Kind: SourceMCP, Owner: "docs", RawServerName: "docs", Scope: mcpSourceScopeUser}
+		descriptors := []MCPToolDescriptor{
+			{RawName: "z_last", Description: marker, InputSchema: json.RawMessage(`{"type":"object"}`)},
+			{RawName: "a_first", InputSchema: json.RawMessage(`{"type":"object"}`)},
+		}
+		provider, err := NewMCPProvider(MCPSourceListerFunc(func(context.Context) ([]SourceRef, error) {
+			return []SourceRef{source}, nil
+		}), newFakeMCPExecutor(descriptors), nil, WithMCPBackgroundDiscovery(nil, nil))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := provider.normalizeDiscoveryMode(source, descriptors, false); err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(redact.RegisterRequiredSecret(marker))
+		borrowed, complete, err := provider.listProjectionBorrowed(t.Context(), Scope{})
+		if err != nil || !complete || len(borrowed) != 2 || borrowed[0].Source.RawToolName != "z_last" ||
+			borrowed[0].Description != redact.Marker {
+			t.Fatalf(
+				"expected a borrowed unsorted redacted view, got %v, complete=%t, error=%v",
+				borrowed,
+				complete,
+				err,
+			)
+		}
+		registry := newMCPRegistry(t, provider)
+		if _, err := registry.ExternalProjectionFingerprint(t.Context(), Scope{}); err != nil {
+			t.Fatal(err)
+		}
+		if borrowed[0].Source.RawToolName != "z_last" || borrowed[1].Source.RawToolName != "a_first" {
+			t.Fatal("fingerprinting reordered the cached descriptor slice")
+		}
 	})
 }
 

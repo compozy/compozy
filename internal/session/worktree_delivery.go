@@ -62,7 +62,8 @@ func (m *Manager) AcquireWorktreeDeliveryFence(
 			// Stopping the delivery caller precedes its commit and PR. Settle the
 			// subagent only once the fence releases, so its final snapshot includes those effects.
 			if service := m.subagentService(); service != nil {
-				m.logSubagentError(service.OnChildSettled(context.WithoutCancel(ctx), callerID))
+				m.logSubagentError("settle_worktree_delivery", callerID, nil,
+					service.OnChildSettled(context.WithoutCancel(ctx), callerID))
 			}
 		},
 	), nil

@@ -2,6 +2,12 @@
 display_name: Log Triage
 description: Reads new error fingerprints from the CompozyOS daemon logs once a day, classifies them, and sends harness bugs to the issues agent.
 kind: always_on
+appearance:
+  version: 1
+  avatar: character
+  character: gadgets/tape
+  body:
+    id: outfits/diver
 name: log-triage
 provider: codex
 model: gpt-6.2-sol

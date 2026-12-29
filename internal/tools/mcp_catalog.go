@@ -106,12 +106,42 @@ func (s *mcpDiscoverySnapshot) currentDescriptors() []Descriptor {
 	return s.descriptorsAt(redact.RegisteredSecretSnapshot())
 }
 
+type mcpDescriptorView struct {
+	material    [sha256.Size]byte
+	descriptors []Descriptor
+}
+
 func (s *mcpDiscoverySnapshot) descriptorsAt(snapshot *redact.SecretSnapshot) []Descriptor {
-	shared := s.catalog.SafeTools(snapshot)
+	view, _ := s.descriptorViewAt(snapshot)
+	if view.material != redact.RegisteredSecretSnapshot().MaterialFingerprint() {
+		return filterDescriptorsAgainstCurrentSecrets(slices.Clone(view.descriptors))
+	}
+	return view.descriptors
+}
+
+func (s *mcpDiscoverySnapshot) descriptorViewAt(snapshot *redact.SecretSnapshot) (*mcpDescriptorView, bool) {
+	material := snapshot.MaterialFingerprint()
+	s.viewMu.Lock()
+	defer s.viewMu.Unlock()
+	if view := s.secretView; view != nil && view.material == material {
+		return view, true
+	}
+	shared, exact := s.catalog.CheckedTools(snapshot)
+	view := &mcpDescriptorView{material: material, descriptors: s.buildDescriptorView(snapshot, shared)}
+	// A view filtered against two registrations cannot be reused for either registration.
+	if exact && material == redact.RegisteredSecretSnapshot().MaterialFingerprint() {
+		s.secretView = view
+	}
+	return view, exact
+}
+
+func (s *mcpDiscoverySnapshot) buildDescriptorView(
+	snapshot *redact.SecretSnapshot,
+	shared []toolcatalog.Tool,
+) []Descriptor {
 	raw := s.catalog.Tools()
 	same := len(shared) == len(raw) && (len(raw) == 0 || &shared[0] == &raw[0])
-	if same && !snapshot.MayAffectCorpus(s.identityCorpus) &&
-		snapshot.MaterialFingerprint() == redact.RegisteredSecretSnapshot().MaterialFingerprint() {
+	if same && !snapshot.MayAffectCorpus(s.identityCorpus) {
 		return s.descriptors
 	}
 	safe := make([]Descriptor, 0, len(shared))
@@ -139,8 +169,10 @@ func (s *mcpDiscoverySnapshot) descriptorsAt(snapshot *redact.SecretSnapshot) []
 			safe = append(safe, d)
 		}
 	}
-	if snapshot.MaterialFingerprint() != redact.RegisteredSecretSnapshot().MaterialFingerprint() {
-		return filterDescriptorsAgainstCurrentSecrets(safe)
+	// Discovery already applied masks that no registered secret causes, such as credential-shaped text.
+	// Equal content keeps the published slice, so changedBySecrets reports only secret matches.
+	if DescriptorsEqual(safe, s.descriptors) {
+		return s.descriptors
 	}
 	return safe
 }

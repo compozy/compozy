@@ -14,8 +14,6 @@ import (
 	"github.com/compozy/compozy/internal/transcript"
 )
 
-const daemonRestartedReason = "daemon_restarted"
-
 var ErrRestartContinuationSkipped = errors.New("session: restart continuation requires operator input")
 
 type checkpointResumeFilterKey struct{}
@@ -38,9 +36,23 @@ func RestartResumeBlocked(ctx context.Context, id string) bool {
 // ResumeInterruptedSessions admits ordinary sessions through a bounded pool; delegated and task
 // sessions keep their owning recovery path.
 func (m *Manager) ResumeInterruptedSessions(ctx context.Context, blocked CheckpointResumeFilter) error {
-	infos, err := m.ListAll(ctx)
+	recoverChildWakes, err := m.ResumeInterruptedSessionsForBoot(ctx, blocked)
 	if err != nil {
 		return err
+	}
+	recoverChildWakes(ctx)
+	return ctx.Err()
+}
+
+// ResumeInterruptedSessionsForBoot returns historical child wake recovery for the daemon to run after readiness.
+func (m *Manager) ResumeInterruptedSessionsForBoot(
+	ctx context.Context, blocked CheckpointResumeFilter,
+) (func(context.Context), error) {
+	started := time.Now()
+	infos, err := m.ListAll(ctx)
+	if err != nil {
+		m.logRestartPhase(ctx, "resumes", started, 0)
+		return nil, err
 	}
 	blocked.lookup = m.sessionCheckoutRoot
 	resumable := m.admitRestartResumes(ctx, infos, &blocked)
@@ -51,8 +63,10 @@ func (m *Manager) ResumeInterruptedSessions(ctx context.Context, blocked Checkpo
 		return info != nil && !waiting[info.ID] && blocked.restartSettled(info.ID)
 	})
 	var idle atomic.Int64
-	if err := runRestartResumes(ctx, planRestartResumes(candidates), restartResumeConcurrency,
+	var attempted atomic.Int64
+	err = runRestartResumes(ctx, planRestartResumes(candidates), restartResumeConcurrency,
 		func(ctx context.Context, id string) {
+			attempted.Add(1)
 			resumed, err := m.ResumeInterruptedSession(ctx, id)
 			if err == nil && !resumed && waiting[id] {
 				err = m.resumeRestartWaitingSession(ctx, id)
@@ -64,19 +78,28 @@ func (m *Manager) ResumeInterruptedSessions(ctx context.Context, blocked Checkpo
 			} else if err == nil && !resumed {
 				idle.Add(1)
 			}
-		}); err != nil {
-		return err
+		})
+	m.logRestartPhase(ctx, "resumes", started, int(attempted.Load()))
+	if err != nil {
+		return nil, err
 	}
 	if count := idle.Load(); count > 0 {
 		m.logger.InfoContext(ctx, "session: restart continuation skipped", "sessions", count,
 			"reason", "no_pending_interruption")
 	}
 	if err := m.recoverSpawnShutdownWakes(ctx, infos); err != nil {
-		return err
+		return nil, err
 	}
-	m.recoverChildSettleWakes(ctx, infos)
-	m.retryChildSettleWakes(ctx)
-	return ctx.Err()
+	// The settlement pass reads durable enrollment. The notifier rechecks the live recipient
+	// and durable admission, so historical wake delivery can wait for public admission.
+	return func(ctx context.Context) {
+		m.recoverAndRetryChildSettleWakes(blocked.WithContext(ctx), infos)
+	}, ctx.Err()
+}
+
+func (m *Manager) logRestartPhase(ctx context.Context, phase string, started time.Time, count int) {
+	m.logger.InfoContext(ctx, "session.restart_recovery.phase", "phase", phase, "items", count,
+		"duration_ms", time.Since(started).Milliseconds())
 }
 
 // Idle instance mains and required worker parents reopen their binding without replaying a

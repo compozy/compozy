@@ -254,6 +254,14 @@ func WithLogger(logger *slog.Logger) Option {
 	}
 }
 
+// WithSubagentFailureLogBytes sets the byte limit for a redacted subagent error.
+// A non-positive value selects the default of 2048 bytes.
+func WithSubagentFailureLogBytes(limit int) Option {
+	return func(manager *Manager) {
+		manager.subagentFailureLogBytes = limit
+	}
+}
+
 // WithHomePaths overrides the resolved Compozy home directory layout.
 func WithHomePaths(homePaths compozyconfig.HomePaths) Option {
 	return func(manager *Manager) {

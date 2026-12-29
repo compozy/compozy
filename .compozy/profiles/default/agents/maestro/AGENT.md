@@ -2,6 +2,12 @@
 display_name: Maestro
 description: Orchestrates the work of this workspace. It accepts small work, dispatches executors in isolated worktrees, and recovers sessions that stop.
 kind: always_on
+appearance:
+  version: 1
+  avatar: character
+  character: animals/lion
+  body:
+    id: outfits/king
 name: maestro
 provider: agy
 model: gemini-4-neon

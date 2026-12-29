@@ -81,6 +81,14 @@ overlaps: RT-daemon-drain-admission; RT-subagent-restart
     Verify that other workers stop within their budget. With no delivery in progress, the log
     has no `wait for credential deliveries` timeout (planned, not walked).
 
+15. Restart with many retained children that share one instance main. Wait for daemon readiness.
+    Send a prompt while the supervisor recovers historical child wakes. Expect normal admission.
+    Check for four `session.restart_recovery.phase` lines with `items` and `duration_ms`.
+    Expect `resumes` and `recoverSpawnShutdownWakes` before readiness.
+    Expect `recoverChildSettleWakes` and `retryChildSettleWakes` after readiness.
+    Repeat the restart. Confirm that the main receives each eligible wake once.
+    The session and daemon suites cover enrollment read counts, failure recovery, and the readiness fence.
+
 ## User service installation and restart
 
 Use a disposable Linux user with systemd and a disposable macOS login with launchd.

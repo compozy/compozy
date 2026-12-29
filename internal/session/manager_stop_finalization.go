@@ -159,7 +159,7 @@ func (m *Manager) finishStoppedFinalization(ctx context.Context, session *Sessio
 	if childSettlement != nil {
 		settleErr := m.settleFinalizedChild(context.WithoutCancel(ctx), session, subagentService)
 		m.finishStoppedChildSettlement(childSettlement, settleErr)
-		m.logSubagentError(settleErr)
+		m.logSubagentError("settle_stopped_child", session.ID, nil, settleErr)
 	}
 }
 
@@ -183,7 +183,7 @@ func (m *Manager) settleFinalizedChild(ctx context.Context, session *Session, se
 		return err
 	}
 	if session.Info().StopReason == store.StopShutdown || reporter.childSettlementSuppressed(session.ID) {
-		m.logSubagentError(err)
+		m.logSubagentError("settle_stopped_child", session.ID, nil, err)
 		return nil
 	}
 	readCtx, cancel := context.WithTimeout(ctx, defaultLifecycleTimeout)
@@ -191,7 +191,7 @@ func (m *Manager) settleFinalizedChild(ctx context.Context, session *Session, se
 	if resultErr := reporter.requireStoppedChildResult(readCtx, session.ID); resultErr != nil {
 		return errors.Join(err, resultErr)
 	}
-	m.logSubagentError(err)
+	m.logSubagentError("settle_stopped_child", session.ID, nil, err)
 	return nil
 }
 

@@ -3,10 +3,11 @@ display_name: Issues
 description: Owns the issue intake of compozy/compozy. It triages each new issue once, turns reports into issues without duplicates, and sends small work to Maestro.
 kind: always_on
 appearance:
-  avatar: icon
-  color: "#7c5cff"
-  icon: radar
   version: 1
+  avatar: character
+  character: robots/magnet
+  body:
+    id: odd/box
 name: issues
 provider: claude
 model: claude-opus-5-6

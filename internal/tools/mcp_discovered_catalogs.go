@@ -46,9 +46,12 @@ func (c *mcpDiscoveredCatalogs) retiredCount() uint64 {
 	return c.retired
 }
 
-// Check both corpora against the same registrations. A publication can copy
-// unchanged descriptors when an unrelated secret changes during the read.
+// A view filtered against a newer registration cannot describe the captured
+// snapshot alone. In that case, check both corpora against the captured secrets.
 func (s *mcpDiscoverySnapshot) changedBySecrets(secrets *redact.SecretSnapshot) bool {
+	if view, exact := s.descriptorViewAt(secrets); exact {
+		return !sameDescriptorSlice(view.descriptors, s.descriptors)
+	}
 	return secrets.MayAffectCorpus(s.identityCorpus) || s.catalog.AffectedBy(secrets)
 }
 
@@ -71,10 +74,11 @@ func (p *MCPProvider) SecretRevision() [sha256.Size]byte {
 		changed = !ok || snapshot.changedBySecrets(secrets)
 		return !changed
 	})
-	if !changed {
+	current := redact.SecretFingerprint()
+	if !changed && current == secrets.RegistrationFingerprint() {
 		return [sha256.Size]byte{}
 	}
-	return secrets.RegistrationFingerprint()
+	return current
 }
 
 // projectionSecretRevision extends previous with the secrets that can change a cached projection.

@@ -167,11 +167,17 @@ func (c *Catalog) AffectedBy(snapshot *redact.SecretSnapshot) bool {
 
 // SafeTools checks both the supplied snapshot and the current secrets before publication.
 func (c *Catalog) SafeTools(snapshot *redact.SecretSnapshot) []Tool {
+	tools, _ := c.CheckedTools(snapshot)
+	return tools
+}
+
+// CheckedTools reports whether the view uses only the supplied snapshot.
+func (c *Catalog) CheckedTools(snapshot *redact.SecretSnapshot) ([]Tool, bool) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	view := c.viewAt(snapshot)
 	if view.revision == redact.RegisteredSecretSnapshot().MaterialFingerprint() {
-		return view.tools
+		return view.tools, true
 	}
 	var safe []Tool
 	redact.WithCurrentSecretSnapshot(func(current *redact.SecretSnapshot) {
@@ -183,7 +189,7 @@ func (c *Catalog) SafeTools(snapshot *redact.SecretSnapshot) []Tool {
 			return !safeMetadata(current, &tool)
 		})
 	})
-	return safe
+	return safe, false
 }
 
 func (c *Catalog) viewAt(snapshot *redact.SecretSnapshot) safeView {

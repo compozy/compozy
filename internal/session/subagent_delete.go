@@ -107,7 +107,7 @@ func (r managerSubagentRuntime) continueChildDeleteCleanup(ctx context.Context, 
 	defer cancel()
 	descendants, readErr := r.m.Descendants(ctx, target.workspace, target.child)
 	if readErr != nil {
-		r.m.logSubagentError(readErr)
+		r.m.logSubagentError("read_child_delete_descendants", target.child, []string{target.id}, readErr)
 	}
 	for _, member := range descendants {
 		target.ContinueCleanup(member.ID, err)

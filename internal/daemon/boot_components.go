@@ -95,6 +95,7 @@ func (d *Daemon) servingBootSteps(
 ) []bootStep {
 	// Boot and the deferred queue run these steps in order, on one goroutine at a time.
 	var resumeFilter *session.CheckpointResumeFilter
+	childWakeRecovery := make(chan func(context.Context), 1)
 	return []bootStep{
 		// Everything below runs in the serving phase: the read model is reachable, and only now may
 		// recovery start providers, whose hosted MCP proxies need the listeners.
@@ -132,13 +133,11 @@ func (d *Daemon) servingBootSteps(
 				return recoverBootDelegatedSessions(blocked.WithContext(ctx), state)
 			})
 		}},
-		{name: "resumeBootInterruptedSessions",
-			run: func() error {
-				return state.admitBootWork(ctx, func(ctx context.Context) error {
-					return resumeBootSessions(ctx, state, resumeFilter)
-				})
-			},
-		},
+		{name: "resumeBootInterruptedSessions", run: func() error {
+			return state.admitBootWork(ctx, func(ctx context.Context) error {
+				return resumeBootSessionsAndEnableWakes(ctx, state, resumeFilter, childWakeRecovery)
+			})
+		}},
 		{name: "recoverBootMonitors", run: func() error { return recoverBootMonitors(ctx, state) }},
 		{name: "recoverBootSessionMoves", run: func() error { return recoverBootSessionMoves(ctx, state, cleanup) }},
 		{name: "startMobilePush", run: func() error { return startMobilePush(ctx, state, cleanup) }},
@@ -152,39 +151,13 @@ func (d *Daemon) servingBootSteps(
 			)
 		}},
 		{name: "bootLoopMaintenance", run: func() error { return d.bootLoopMaintenance(ctx, state, cleanup) }},
-		{name: "bootSessionSupervision", run: func() error { return d.bootSessionSupervision(ctx, state, cleanup) }},
+		{name: "bootSessionSupervision", run: func() error {
+			return d.bootSessionSupervision(ctx, state, cleanup, childWakeRecovery)
+		}},
 		{name: "bootSessionLaterReturns",
 			run: func() error { return d.bootSessionLaterReturns(ctx, state, cleanup) },
 		},
 	}
-}
-
-func resumeBootSessions(ctx context.Context, state *bootState, blocked *session.CheckpointResumeFilter) error {
-	watermarks := state.sessionWatermarks
-	state.sessionWatermarks = nil
-	if blocked == nil {
-		state.logger.WarnContext(
-			ctx,
-			"Skipped interrupted session resume because checkpoint recovery did not finish",
-		)
-		return ctx.Err()
-	}
-	if err := resumeBootInterruptedSessions(ctx, state.sessions, *blocked, watermarks); err != nil {
-		return err
-	}
-	if manager, ok := state.sessions.(*session.Manager); ok {
-		manager.RecoverDeliveryChecks()
-	}
-	// The deferred queue continues after a failed step. Only a successful resume enables wakes.
-	if state.browser != nil {
-		state.browser.sessionRecovery.Store(blocked)
-	}
-	enableCredentialWakes(state, blocked)
-	state.enableApprovalWakes()
-	if recovery, ok := state.automation.(interface{ RecoverActRuns(context.Context) error }); ok {
-		return recovery.RecoverActRuns(ctx)
-	}
-	return nil
 }
 
 func reconcileBootDailyBudgetReceipts(ctx context.Context, state *bootState) error {

@@ -143,16 +143,54 @@ func (d *Daemon) recoverBootCheckpointRewinds(ctx context.Context, state *bootSt
 	return nil
 }
 
+func resumeBootSessionsAndEnableWakes(
+	ctx context.Context,
+	state *bootState,
+	blocked *session.CheckpointResumeFilter,
+	childWakeRecovery chan<- func(context.Context),
+) error {
+	watermarks := state.sessionWatermarks
+	state.sessionWatermarks = nil
+	if blocked == nil {
+		state.logger.WarnContext(ctx, "Skipped interrupted session resume because checkpoint recovery did not finish")
+		return ctx.Err()
+	}
+	recoverChildWakes, err := resumeBootInterruptedSessions(ctx, state.sessions, *blocked, watermarks)
+	if err != nil {
+		return err
+	}
+	if recoverChildWakes != nil {
+		childWakeRecovery <- recoverChildWakes
+	}
+	if manager, ok := state.sessions.(*session.Manager); ok {
+		manager.RecoverDeliveryChecks()
+	}
+	// The deferred queue continues after a failed step. Only a successful resume enables wakes.
+	if state.browser != nil {
+		state.browser.sessionRecovery.Store(blocked)
+	}
+	enableCredentialWakes(state, blocked)
+	state.enableApprovalWakes()
+	if recovery, ok := state.automation.(interface{ RecoverActRuns(context.Context) error }); ok {
+		return recovery.RecoverActRuns(ctx)
+	}
+	return nil
+}
+
 func resumeBootInterruptedSessions(
 	ctx context.Context,
 	sessions SessionManager,
 	blocked session.CheckpointResumeFilter,
 	watermarks *bootSessionWatermarks,
-) error {
-	if recoverer, ok := sessions.(restartSessionManager); ok {
-		return recoverer.ResumeInterruptedSessions(ctx, blocked.WithSettledRestarts(watermarks.restartSettled))
+) (func(context.Context), error) {
+	blocked = blocked.WithSettledRestarts(watermarks.restartSettled)
+	if manager, ok := sessions.(*session.Manager); ok {
+		return manager.ResumeInterruptedSessionsForBoot(ctx, blocked)
 	}
-	return nil
+	if recoverer, ok := sessions.(restartSessionManager); ok {
+		return nil, recoverer.ResumeInterruptedSessions(ctx, blocked)
+	}
+	return nil, nil
 }
 
 // Recovery can submit provider prompts, so tools and transports must already be listening.

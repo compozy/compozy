@@ -90,7 +90,7 @@ func (m *Manager) raiseDelegationFailure(ctx context.Context, info *Info) {
 		return m.attentionStore.RaiseDelegationFailure(ctx, info.ID)
 	})
 	if err != nil {
-		m.logSubagentError(err)
+		m.logSubagentError("raise_delegation_failure", info.ID, nil, err)
 		return
 	}
 	if commit.Outcome == "delegation-failed" {
