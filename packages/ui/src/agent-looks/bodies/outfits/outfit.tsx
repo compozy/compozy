@@ -2,7 +2,7 @@
 import type { ReactNode } from "react";
 
 import type { CharacterTones } from "../../contract";
-import type { BodyDefinition, BodyDrawingProps, BodyId, BodyPose } from "../contract";
+import type { BodyArt, BodyDrawingProps, BodyPose } from "../contract";
 import { CollarBack, CollarFront, Person, PersonFront, Seated, type PersonLook } from "../kit";
 import { personRig } from "../pose";
 import { fixed, onMap } from "../ink";
@@ -15,9 +15,6 @@ export const CREAM = fixed("#fff3df");
 export const RED = fixed("#e4504f");
 
 export interface OutfitParts {
-  id: BodyId;
-  name: string;
-  color: string;
   /** The person stands on a thing of this height. */
   lift?: number;
   limbs: (tones: CharacterTones) => PersonLook;
@@ -34,8 +31,8 @@ export interface OutfitParts {
 
 const lifted = (lift: number) => (lift ? `translate(0 ${-lift})` : undefined);
 
-export function outfit(parts: OutfitParts): BodyDefinition {
-  const { id, name, color, lift = 0, limbs, torso, behind, ground, collar, neck } = parts;
+export function outfit(parts: OutfitParts): BodyArt {
+  const { lift = 0, limbs, torso, behind, ground, collar, neck } = parts;
   const rig = (pose: BodyPose) => {
     const { chin, tilt, lamp } = personRig(pose);
     return {
@@ -71,5 +68,5 @@ export function outfit(parts: OutfitParts): BodyDefinition {
       </g>
     );
   }
-  return { id, name, color, rig, Back, Front };
+  return { rig, Back, Front };
 }

@@ -1,5 +1,5 @@
 /** Things that move on their own: a snail, a ghost, a cloud and a crab. */
-import type { BodyDefinition, BodyPose, BodyDrawingProps } from "../contract";
+import type { BodyArt, BodyPose, BodyDrawingProps } from "../contract";
 import { Limb, Shape } from "../kit";
 import { isDown, type Point } from "../pose";
 import { fixed, GOLD, inside, INK, line, STEEL, thin } from "../ink";
@@ -16,7 +16,7 @@ import {
   CRAB_PLACE,
 } from "./places";
 
-type Tones = Parameters<BodyDefinition["Back"]>[0]["tones"];
+type Tones = Parameters<BodyArt["Back"]>[0]["tones"];
 const SKIN = fixed("#f0c987");
 
 export function SnailBack({ pose, tones }: BodyDrawingProps) {

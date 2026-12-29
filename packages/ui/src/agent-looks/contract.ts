@@ -1,6 +1,8 @@
-/** The avatar library of agents. The conductor owns this file. */
+/** The types of the agent heads. */
 import type { AgentAvatarAppearance, AgentAvatarState } from "@compozy/client-core/identity";
 import type { ReactNode } from "react";
+
+import type { CatalogCharacterId, CharacterEntry } from "./catalog";
 
 export type AvatarFamily = "robots" | "monsters" | "people" | "animals" | "gadgets";
 export type CharacterId = `${AvatarFamily}/${string}`;
@@ -44,11 +46,14 @@ export interface CharacterDrawingProps {
 }
 
 /** A character draws SVG children for a box of 120 x 120. Its ink stays inside 4..116. */
-export interface CharacterDefinition {
-  id: CharacterId;
-  name: string;
-  color: string;
-  /** Colors that make the character unclear. */
-  avoidColors?: readonly string[];
-  Drawing: (props: CharacterDrawingProps) => ReactNode;
+export type CharacterDrawing = (props: CharacterDrawingProps) => ReactNode;
+
+/** One drawing for each character of a family in the catalog. */
+export type DrawingsOf<Family extends AvatarFamily> = Readonly<
+  Record<Extract<CatalogCharacterId, `${Family}/${string}`>, CharacterDrawing>
+>;
+
+/** An entry of the catalog with its drawing. `characterName` gives its name on the screen. */
+export interface CharacterDefinition extends CharacterEntry {
+  Drawing: CharacterDrawing;
 }

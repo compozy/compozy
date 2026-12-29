@@ -5,3 +5,4 @@ export { AgentHead, type AgentHeadProps } from "./library/agent-head";
 export { LookAvatar, type LookAvatarProps } from "./library/avatar";
 export { CHARACTERS, characterOf } from "./library/characters";
 export { darkPageInk, tonesOf } from "./library/tones";
+export { characterName, familyName } from "./names";

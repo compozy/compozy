@@ -2,19 +2,15 @@
  * The avatar of an agent in lists and panels. A current look goes to `AgentAvatar`. A character
  * gets the same dot, needs-you mark and provider badge.
  */
-import {
-  AgentAvatar,
-  agentAvatarStateLabels,
-  cn,
-  KindIcon,
-  providerKindIconRegistry,
-  StatusDot,
-  type AgentAvatarProps,
-  type StatusDotTone,
-} from "@compozy/ui";
 import type { AgentAvatarState } from "@compozy/client-core/identity";
 import { useLocale } from "@compozy/i18n/react";
-import { profileSpriteUrl } from "@/systems/profiles/lib/profile-identity";
+
+import { AgentAvatar, type AgentAvatarProps } from "../../components/custom/agent-avatar";
+import { KindIcon } from "../../components/custom/kind-icon";
+import { providerKindIconRegistry } from "../../components/custom/kind-icon-registry";
+import { StatusDot, type StatusDotTone } from "../../components/custom/status-dot";
+import { agentAvatarStateLabels } from "../../lib/agent-avatar";
+import { cn } from "../../lib/utils";
 import { MOOD_OF_STATE, type AgentLook, type CharacterLook } from "../contract";
 import { CharacterHead } from "./character-head";
 
@@ -36,7 +32,7 @@ export interface LookAvatarProps extends Omit<AgentAvatarProps, "appearance"> {
 
 export function LookAvatar({ look, ...props }: LookAvatarProps) {
   if (look.avatar === "character") return <CharacterAvatar look={look} {...props} />;
-  return <AgentAvatar spriteUrl={profileSpriteUrl} {...props} appearance={look} />;
+  return <AgentAvatar {...props} appearance={look} />;
 }
 
 function NeedsYouMark({ size }: { size: number }) {
@@ -45,6 +41,7 @@ function NeedsYouMark({ size }: { size: number }) {
     <svg
       aria-hidden="true"
       className="absolute -top-0.5 -right-0.5 text-attn"
+      data-slot="agent-avatar-needs-you"
       height={px}
       viewBox="0 0 12 12"
       width={px}
@@ -100,6 +97,7 @@ function CharacterAvatar({
             "absolute -right-0.5 -bottom-0.5 grid place-items-center rounded-full bg-surface-2 text-fg ring-2",
             surfaceClassName
           )}
+          data-slot="agent-avatar-provider"
           style={{ height: badge, width: badge }}
         >
           <KindIcon
@@ -118,6 +116,7 @@ function CharacterAvatar({
             tiny ? "-translate-y-0.5 translate-x-0.5 ring-1" : "ring-2",
             surfaceClassName
           )}
+          data-slot="agent-avatar-dot"
         >
           <StatusDot size={tiny ? "sm" : "default"} tone={dot} />
         </span>

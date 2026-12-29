@@ -14,7 +14,7 @@
 
 /* On a body, a blob, an icon or an emoji has the same dark outline as a drawn head. */
 .agent-head-now[data-ground="map"] {
-  /* The ink of the bodies, `INK` in `bodies/kit.tsx`. */
+  /* The ink of the bodies, `INK` in `bodies/ink.ts`. */
   --avatar-ink-map: #2b1a1a;
   filter: drop-shadow(var(--head-line) 0 0 var(--avatar-ink-map))
     drop-shadow(calc(-1 * var(--head-line)) 0 0 var(--avatar-ink-map))

@@ -11,8 +11,11 @@ import { palette } from "blobatar";
 import { MotionConfig } from "motion/react";
 import { describe, expect, it } from "vitest";
 
+import { AgentHead, LookAvatar } from "../../../agent-looks";
+import { bodyForName } from "../../../agent-looks/bodies/library";
 import { AGENT_AVATAR_STATE_LABEL } from "../../../lib/agent-avatar";
 import { AgentAvatar } from "../agent-avatar";
+import BODY_OF_NAME from "./fixtures/agent-body-names.json";
 
 const GENERATED: AgentAvatarAppearance = { avatar: "generated", seed: "triage", generation: 1 };
 
@@ -139,6 +142,38 @@ describe("AgentAvatar", () => {
 
   it("Should derive the same body hue from a saved color", () => {
     expect(agentAvatarHue("#7c5cff")).toBeCloseTo(agentAvatarHue("#7C5CFF"));
+  });
+});
+
+describe("agent looks", () => {
+  // Invariant (UT-016): the web app and the daemon give one body to one name. A Go test in
+  // internal/config reads the same file.
+  it("Should give each name of the shared list its body", () => {
+    const resolved = BODY_OF_NAME.map(({ name }) => ({ name, body: bodyForName(name).id }));
+    expect(resolved).toEqual(BODY_OF_NAME);
+  });
+
+  it("Should give a character the name, the state and the marks of the other looks", () => {
+    const { container } = render(
+      <LookAvatar
+        label="Triage"
+        look={{ avatar: "character", character: "robots/bolt" }}
+        provider="claude"
+        scope="compozy"
+        state="needs-you"
+      />
+    );
+    expect(screen.getByRole("img", { name: "Triage, compozy, Needs you" })).toBeTruthy();
+    expect(slot(container, "agent-avatar-needs-you")).not.toBeNull();
+    expect(slot(container, "agent-avatar-provider")).not.toBeNull();
+    expect(slot(container, "agent-avatar-dot")).toBeNull();
+  });
+
+  it("Should draw an icon head from the sprite of the caller", () => {
+    const { container } = render(
+      <AgentHead look={{ avatar: "icon", icon: "compass" }} size={32} spriteUrl="/sprite.svg" />
+    );
+    expect(container.querySelector("use")?.getAttribute("href")).toBe("/sprite.svg#compass");
   });
 });
 

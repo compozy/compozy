@@ -1,9 +1,9 @@
 /** The head of an agent: a library character, or the look that the agent has now. */
 import type { CSSProperties } from "react";
 
-import { AgentAvatar } from "@compozy/ui";
 import type { AgentAvatarState } from "@compozy/client-core/identity";
-import { profileSpriteUrl } from "@/systems/profiles/lib/profile-identity";
+
+import { AgentAvatar, type AgentAvatarProps } from "../../components/custom/agent-avatar";
 import type { AgentLook, HeadMood } from "../contract";
 import "./avatar.css";
 import { CharacterHead, type HeadGround } from "./character-head";
@@ -22,10 +22,12 @@ export interface AgentHeadProps {
   size: number;
   /** `map` keeps the outline dark in each theme. */
   ground?: HeadGround;
+  /** The Lucide sprite of an `icon` look. */
+  spriteUrl?: AgentAvatarProps["spriteUrl"];
 }
 
 /** Only the head: no dot, no mark and no badge. */
-export function AgentHead({ look, mood = "awake", size, ground }: AgentHeadProps) {
+export function AgentHead({ look, mood = "awake", size, ground, spriteUrl }: AgentHeadProps) {
   if (look.avatar === "character")
     return <CharacterHead ground={ground} look={look} mood={mood} size={size} />;
   return (
@@ -39,7 +41,7 @@ export function AgentHead({ look, mood = "awake", size, ground }: AgentHeadProps
         appearance={look}
         label=""
         size={size}
-        spriteUrl={profileSpriteUrl}
+        spriteUrl={spriteUrl}
         state={STATE_OF_MOOD[mood]}
       />
     </span>

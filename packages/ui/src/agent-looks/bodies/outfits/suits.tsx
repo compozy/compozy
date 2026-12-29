@@ -13,9 +13,6 @@ const HOSE = "M92 162Q46 162 40 122Q36 88 30 54";
 const MIRROR = "matrix(-1 0 0 1 240 0)";
 
 export const dino = outfit({
-  id: "outfits/dino",
-  name: "Dino suit",
-  color: "#6bbf59",
   limbs: tones => ({ sleeve: tones, hand: tones, leg: tones, shoe: tones, arm: 20 }),
   behind: ({ tones }) => (
     <>
@@ -56,9 +53,6 @@ export const dino = outfit({
 });
 
 export const astronaut = outfit({
-  id: "outfits/astronaut",
-  name: "Astronaut",
-  color: "#ff9d4d",
   limbs: tones => ({ sleeve: WHITE, cuff: tones, hand: tones, leg: WHITE, shoe: tones, arm: 20 }),
   behind: ({ tones }) => (
     <>
@@ -108,9 +102,6 @@ export const astronaut = outfit({
 });
 
 export const bee = outfit({
-  id: "outfits/bee",
-  name: "Bee",
-  color: "#f6c63f",
   limbs: () => ({ sleeve: BLACK, hand: BLACK, leg: BLACK, shoe: BLACK, arm: 11 }),
   behind: ({ pose }) => {
     const falls = isDown(pose);
@@ -146,9 +137,6 @@ export const bee = outfit({
 });
 
 export const diver = outfit({
-  id: "outfits/diver",
-  name: "Deep diver",
-  color: "#c9955c",
   limbs: tones => ({
     sleeve: tones,
     cuff: BRASS,

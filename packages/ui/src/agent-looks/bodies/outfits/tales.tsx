@@ -7,9 +7,6 @@ import { BOOT, CREAM, NAVY, outfit, RED, TORSO } from "./outfit";
 const STAR = "l4 8 9 1-6.5 6 1.5 9-8-4.5-8 4.5 1.5-9-6.5-6 9-1z";
 
 export const hero = outfit({
-  id: "outfits/hero",
-  name: "Hero",
-  color: "#e4504f",
   limbs: tones => ({ sleeve: DENIM, cuff: tones, hand: tones, leg: DENIM, shoe: tones }),
   behind: ({ pose, tones }) => (
     <Shape
@@ -49,9 +46,6 @@ export const hero = outfit({
 });
 
 export const wizard = outfit({
-  id: "outfits/wizard",
-  name: "Wizard",
-  color: "#7d63d8",
   limbs: tones => ({ sleeve: tones, cuff: GOLD, leg: NAVY, shoe: BOOT, arm: 23 }),
   ground: ({ pose }) => {
     const lies = pose === "failed";
@@ -92,9 +86,6 @@ export const wizard = outfit({
 });
 
 export const knight = outfit({
-  id: "outfits/knight",
-  name: "Knight",
-  color: "#4f9e8f",
   limbs: () => ({
     sleeve: STEEL,
     cuff: DARK_STEEL,
@@ -133,9 +124,6 @@ export const knight = outfit({
 });
 
 export const ninja = outfit({
-  id: "outfits/ninja",
-  name: "Ninja",
-  color: "#666f9c",
   limbs: tones => ({
     sleeve: tones,
     cuff: CREAM,
@@ -193,9 +181,6 @@ const ERMINE = fixed("#fbf6ea");
 const TICK = "l3 9h-6z";
 
 export const king = outfit({
-  id: "outfits/king",
-  name: "King",
-  color: "#b8487f",
   limbs: tones => ({ sleeve: tones, cuff: ERMINE, hand: CREAM, leg: CREAM, shoe: GOLD, arm: 21 }),
   behind: ({ pose, tones }) => (
     <Shape

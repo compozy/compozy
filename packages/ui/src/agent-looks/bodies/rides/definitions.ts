@@ -1,5 +1,5 @@
-/** The bodies that move: names, colors, rigs and drawings. */
-import type { BodyDefinition } from "../contract";
+/** The bodies that move: rigs and drawings. */
+import type { BodyArt } from "../contract";
 import { rigOf } from "./poses";
 import {
   SAUCER_LAPTOP,
@@ -28,10 +28,7 @@ import {
 } from "./land";
 import { DuckBack, DuckFront, SubmarineBack, SubmarineFront } from "./water";
 
-export const saucer: BodyDefinition = {
-  id: "rides/saucer",
-  name: "Saucer",
-  color: "#9a7fe0",
+export const saucer: BodyArt = {
   rig: rigOf({
     chin: { wait: { x: 120, y: 162 } },
     lamp: { wait: { x: 120, y: 180 } },
@@ -42,10 +39,7 @@ export const saucer: BodyDefinition = {
   Front: SaucerFront,
 };
 
-export const rocket: BodyDefinition = {
-  id: "rides/rocket",
-  name: "Rocket",
-  color: "#e9574f",
+export const rocket: BodyArt = {
   rig: rigOf({
     chin: { wait: { x: 120, y: 160 } },
     lamp: { wait: { x: 120, y: 187 } },
@@ -57,10 +51,7 @@ export const rocket: BodyDefinition = {
   Front: RocketFront,
 };
 
-export const walker: BodyDefinition = {
-  id: "rides/walker",
-  name: "Walker",
-  color: "#f2a93b",
+export const walker: BodyArt = {
   rig: rigOf({
     chin: { wait: { x: 120, y: 152 } },
     lamp: { wait: { x: 120, y: 161 } },
@@ -71,10 +62,7 @@ export const walker: BodyDefinition = {
   Front: WalkerFront,
 };
 
-export const rover: BodyDefinition = {
-  id: "rides/rover",
-  name: "Moon rover",
-  color: "#6fb565",
+export const rover: BodyArt = {
   rig: rigOf({
     chin: { wait: { x: 120, y: 152 } },
     lamp: { wait: { x: 120, y: 164 } },
@@ -86,10 +74,7 @@ export const rover: BodyDefinition = {
   Front: RoverFront,
 };
 
-export const unicycle: BodyDefinition = {
-  id: "rides/unicycle",
-  name: "Unicycle",
-  color: "#e86fa6",
+export const unicycle: BodyArt = {
   rig: rigOf({
     chin: { wait: { x: 120, y: 138 } },
     lamp: { wait: { x: 120, y: 149 } },
@@ -100,10 +85,7 @@ export const unicycle: BodyDefinition = {
   Front: UnicycleFront,
 };
 
-export const duck: BodyDefinition = {
-  id: "rides/duck",
-  name: "Duck float",
-  color: "#f7cf4a",
+export const duck: BodyArt = {
   rig: rigOf({
     chin: { wait: { x: 104, y: 172 }, sleep: { x: 104, y: 178 } },
     lamp: { wait: { x: 128, y: 198 } },
@@ -115,10 +97,7 @@ export const duck: BodyDefinition = {
   Front: DuckFront,
 };
 
-export const submarine: BodyDefinition = {
-  id: "rides/submarine",
-  name: "Submarine",
-  color: "#4f8fe0",
+export const submarine: BodyArt = {
   rig: rigOf({
     chin: { wait: { x: 116, y: 158 } },
     lamp: { wait: { x: 118, y: 191 } },

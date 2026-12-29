@@ -8,9 +8,6 @@ const KHAKI = fixed("#b9a27c");
 const WHEEL = "#fff3df";
 
 export const hoodie = outfit({
-  id: "outfits/hoodie",
-  name: "Hoodie",
-  color: "#f0795b",
   limbs: tones => ({ sleeve: tones, cuff: inside(tones), leg: NAVY, shoe: WHITE, arm: 20 }),
   behind: ({ tones }) => (
     <Shape
@@ -43,9 +40,6 @@ export const hoodie = outfit({
 });
 
 export const overalls = outfit({
-  id: "outfits/overalls",
-  name: "Overalls",
-  color: "#5b7fc4",
   limbs: tones => ({ sleeve: GOLD, cuff: CREAM, leg: tones, shoe: BOOT }),
   torso: ({ pose, tones }) => (
     <>
@@ -89,9 +83,6 @@ const BOARD_HEIGHT = 17;
 const DECK = "M26 198Q38 211 56 212H184Q202 211 214 198";
 
 export const skater = outfit({
-  id: "outfits/skater",
-  name: "Skater",
-  color: "#ee6f9e",
   lift: BOARD_HEIGHT,
   limbs: tones => ({ sleeve: STEEL, cuff: tones, leg: KHAKI, shoe: RED }),
   ground: () => (

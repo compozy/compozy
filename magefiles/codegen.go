@@ -46,6 +46,9 @@ func Codegen() error {
 	if err := SyncLucideIcons(); err != nil {
 		return err
 	}
+	if err := SyncAgentLooks(); err != nil {
+		return err
+	}
 	if err := SyncEmojibase(); err != nil {
 		return err
 	}
@@ -114,6 +117,9 @@ func CodegenCheck() error {
 		return err
 	}
 	if err := SyncLucideIconsCheck(); err != nil {
+		return err
+	}
+	if err := SyncAgentLooksCheck(); err != nil {
 		return err
 	}
 	if err := SyncEmojibaseCheck(); err != nil {
@@ -188,6 +194,16 @@ func SyncLucideIcons() error {
 // SyncLucideIconsCheck verifies the Lucide icon allowlist embedded by internal/profile.
 func SyncLucideIconsCheck() error {
 	return runCommandInDir(context.Background(), ".", "bun", "run", lucideIconsSyncScriptPath, "--check")
+}
+
+// SyncAgentLooks refreshes the list of agent looks embedded by internal/config.
+func SyncAgentLooks() error {
+	return runCommandInDir(context.Background(), ".", "bun", "run", agentLooksSyncScriptPath, "--write")
+}
+
+// SyncAgentLooksCheck verifies the list of agent looks embedded by internal/config.
+func SyncAgentLooksCheck() error {
+	return runCommandInDir(context.Background(), ".", "bun", "run", agentLooksSyncScriptPath, "--check")
 }
 
 // SyncEmojibase mirrors picker Emojibase JSON into web/public for native serving.

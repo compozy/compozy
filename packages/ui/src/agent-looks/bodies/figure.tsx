@@ -12,7 +12,7 @@ import { FOOT } from "./stand";
 import { SleepMarks } from "./sleep-marks";
 import "./characters.css";
 import type { AgentLook, HeadMood } from "../contract";
-import { AgentHead } from "../library/agent-head";
+import { AgentHead, type AgentHeadProps } from "../library/agent-head";
 import { tonesOf } from "../library/tones";
 import { BODY_BOX, HEAD_BOX, type BodyDefinition, type BodyId, type BodyPose } from "./contract";
 
@@ -60,6 +60,8 @@ export interface BodyFigureProps {
   light?: AgentLight;
   /** The face. Without it, the pose and the light give one. */
   mood?: HeadMood;
+  /** The Lucide sprite of an `icon` head. */
+  spriteUrl?: AgentHeadProps["spriteUrl"];
   crown?: boolean;
   /** A larger head with its small drawing, for a map far away. */
   far?: boolean;
@@ -77,6 +79,7 @@ export function BodyFigure({
   size,
   light = "on",
   mood = light === "off" ? "asleep" : MOOD[pose],
+  spriteUrl,
   crown = false,
   far = false,
   still = false,
@@ -117,7 +120,7 @@ export function BodyFigure({
             className="fv-head"
             style={{ transform: `translateY(${drop}px) scale(${(headSize / drawn) * fit})` }}
           >
-            <AgentHead ground="map" look={look} mood={mood} size={drawn} />
+            <AgentHead ground="map" look={look} mood={mood} size={drawn} spriteUrl={spriteUrl} />
           </span>
         </span>
         <svg className="fv-layer" viewBox={VIEW_BOX}>

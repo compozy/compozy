@@ -1,6 +1,7 @@
-/** The bodies that carry the head of an agent on the map. The conductor owns this file. */
+/** The types of the bodies that carry the head of an agent on the map. */
 import type { ReactNode } from "react";
 
+import type { BodyEntry, CatalogBodyId } from "../catalog";
 import type { CharacterTones } from "../contract";
 
 export type BodyGroup = "outfits" | "rides" | "odd";
@@ -33,13 +34,19 @@ export interface BodyDrawingProps {
   pose: BodyPose;
 }
 
-export interface BodyDefinition {
-  id: BodyId;
-  name: string;
-  color: string;
+/** What the folders of the bodies draw. */
+export interface BodyArt {
   rig: (pose: BodyPose) => BodyRig;
   /** Behind the head. */
   Back: (props: BodyDrawingProps) => ReactNode;
   /** In front of the head: a collar, a rim, hands or glass. */
   Front?: (props: BodyDrawingProps) => ReactNode;
 }
+
+/** One drawing for each body of a group in the catalog. */
+export type BodyArtOf<Group extends BodyGroup> = Readonly<
+  Record<Extract<CatalogBodyId, `${Group}/${string}`>, BodyArt>
+>;
+
+/** An entry of the catalog with its drawing. `bodyName` gives its name on the screen. */
+export interface BodyDefinition extends BodyEntry, BodyArt {}

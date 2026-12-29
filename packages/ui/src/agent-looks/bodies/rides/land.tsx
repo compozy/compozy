@@ -1,5 +1,5 @@
 /** Rides with legs, tracks or a wheel. */
-import type { BodyDefinition, BodyPose, BodyDrawingProps } from "../contract";
+import type { BodyArt, BodyPose, BodyDrawingProps } from "../contract";
 import { Hand, Limb, Shape } from "../kit";
 import { isDown, type Point } from "../pose";
 import { DARK_STEEL, DENIM, fixed, GLOVE, INK, line, STEEL } from "../ink";
@@ -223,7 +223,7 @@ export function UnicycleFront({ pose, tones }: BodyDrawingProps) {
   );
 }
 
-type Colors = Parameters<BodyDefinition["Back"]>[0]["tones"];
+type Colors = Parameters<BodyArt["Back"]>[0]["tones"];
 
 function BigWheel({ tones }: { tones: Colors }) {
   return (

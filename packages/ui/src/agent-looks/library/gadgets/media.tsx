@@ -6,11 +6,15 @@ import { outline } from "../strokes";
 import { PLATE, STEEL, STEEL_DARK } from "../metal";
 import { GLOW, SCREEN } from "../screen-colors";
 
+/** The two rods of the antenna. */
+const RODS = "M58 32L34 9M62 32L88 10";
+
 export function Telly({ tones, mood, small }: CharacterDrawingProps) {
   const line = outline(tones, small);
   return (
     <>
-      <path d="M58 32L34 9M62 32L88 10" {...line} fill="none" />
+      <path d={RODS} {...line} fill="none" strokeWidth={small ? 13 : 11} />
+      <path d={RODS} fill="none" stroke={STEEL} strokeLinecap="round" strokeWidth={small ? 4 : 5} />
       <circle cx={33} cy={10} fill={tones.light} r={5} {...line} />
       <circle cx={88} cy={10} fill={tones.light} r={5} {...line} />
       <Part

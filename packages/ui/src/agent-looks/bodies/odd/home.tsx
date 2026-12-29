@@ -1,5 +1,5 @@
 /** Things from the house: a box, a pot and a toy. */
-import type { BodyDefinition, BodyPose, BodyDrawingProps } from "../contract";
+import type { BodyArt, BodyPose, BodyDrawingProps } from "../contract";
 import { Limb, OpenHand, Shape, ThumbUp } from "../kit";
 import { isDown, type Point } from "../pose";
 import { fixed, GOLD, inside, INK, LEAF, STEEL, thin, WHITE } from "../ink";
@@ -80,7 +80,7 @@ export function BoxFront({ pose, tones }: BodyDrawingProps) {
   );
 }
 
-type Tones = Parameters<BodyDefinition["Back"]>[0]["tones"];
+type Tones = Parameters<BodyArt["Back"]>[0]["tones"];
 
 function BoxFlaps({ pose, tones }: { pose: BodyPose; tones: Tones }) {
   const flap = { ...tones, base: tones.light, dark: tones.base };

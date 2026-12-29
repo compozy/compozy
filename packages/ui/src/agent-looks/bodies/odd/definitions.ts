@@ -1,5 +1,5 @@
-/** The bodies that are things: names, colors, rigs and drawings. */
-import type { BodyDefinition } from "../contract";
+/** The bodies that are things: rigs and drawings. */
+import type { BodyArt } from "../contract";
 import { rigOf, type Poses, type Place } from "../rides/poses";
 import {
   CUP_LAPTOP,
@@ -34,10 +34,7 @@ import {
   CrabFront,
 } from "./wild";
 
-export const teacup: BodyDefinition = {
-  id: "odd/teacup",
-  name: "Teacup",
-  color: "#8fb8e8",
+export const teacup: BodyArt = {
   rig: rigOf({
     chin: { wait: { x: 114, y: 168 }, sleep: { x: 114, y: 186 } },
     lamp: { wait: { x: 114, y: 192 } },
@@ -49,10 +46,7 @@ export const teacup: BodyDefinition = {
   Front: TeacupFront,
 };
 
-export const cone: BodyDefinition = {
-  id: "odd/cone",
-  name: "Ice cream cone",
-  color: "#f59ab5",
+export const cone: BodyArt = {
   rig: rigOf({
     chin: { wait: { x: 120, y: 152 } },
     lamp: { wait: { x: 120, y: 160 } },
@@ -63,10 +57,7 @@ export const cone: BodyDefinition = {
   Front: ConeFront,
 };
 
-export const box: BodyDefinition = {
-  id: "odd/box",
-  name: "Cardboard box",
-  color: "#d3a06a",
+export const box: BodyArt = {
   rig: rigOf({
     chin: { wait: { x: 120, y: 158 }, sleep: { x: 120, y: 168 } },
     lamp: { wait: { x: 120, y: 187 } },
@@ -77,10 +68,7 @@ export const box: BodyDefinition = {
   Front: BoxFront,
 };
 
-export const pot: BodyDefinition = {
-  id: "odd/pot",
-  name: "Flower pot",
-  color: "#d9734e",
+export const pot: BodyArt = {
   rig: rigOf({
     chin: { wait: { x: 120, y: 148 }, sleep: { x: 114, y: 154 }, failed: { x: 130, y: 156 } },
     lamp: { wait: { x: 120, y: 206 } },
@@ -92,10 +80,7 @@ export const pot: BodyDefinition = {
   Front: PotFront,
 };
 
-export const spring: BodyDefinition = {
-  id: "odd/spring",
-  name: "Jack in the box",
-  color: "#3fa7a0",
+export const spring: BodyArt = {
   rig: rigOf({
     chin: SPRING_CHIN,
     lamp: { wait: { x: 120, y: 200 } },
@@ -109,10 +94,7 @@ export const spring: BodyDefinition = {
 
 const SNAIL_PLACE: Poses<Place> = { wait: {} };
 
-export const snail: BodyDefinition = {
-  id: "odd/snail",
-  name: "Snail",
-  color: "#e58fb0",
+export const snail: BodyArt = {
   rig: rigOf({
     chin: { wait: { x: 84, y: 170 }, sleep: { x: 82, y: 192 }, failed: { x: 84, y: 184 } },
     lamp: { wait: { x: 84, y: 200 }, sleep: { x: 106, y: 210 }, failed: { x: 106, y: 210 } },
@@ -124,10 +106,7 @@ export const snail: BodyDefinition = {
   Front: SnailFront,
 };
 
-export const ghost: BodyDefinition = {
-  id: "odd/ghost",
-  name: "Ghost",
-  color: "#dfe3f7",
+export const ghost: BodyArt = {
   rig: rigOf({
     chin: { wait: { x: 120, y: 150 } },
     lamp: { wait: { x: 120, y: 178 } },
@@ -138,10 +117,7 @@ export const ghost: BodyDefinition = {
   Front: GhostFront,
 };
 
-export const cloud: BodyDefinition = {
-  id: "odd/cloud",
-  name: "Cloud",
-  color: "#dce8f8",
+export const cloud: BodyArt = {
   rig: rigOf({
     chin: { wait: { x: 120, y: 164 } },
     lamp: { wait: { x: 120, y: 184 } },
@@ -152,10 +128,7 @@ export const cloud: BodyDefinition = {
   Front: CloudFront,
 };
 
-export const crab: BodyDefinition = {
-  id: "odd/crab",
-  name: "Crab",
-  color: "#ef7a4c",
+export const crab: BodyArt = {
   rig: rigOf({
     chin: { wait: { x: 120, y: 164 } },
     lamp: { wait: { x: 120, y: 192 } },
