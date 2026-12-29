@@ -90,10 +90,11 @@ func recordHeldAnswer(ctx context.Context, q *sqlcgen.Queries, row sqlcgen.ToolA
 }
 
 type decisionCursor struct {
-	Instance string
-	Since    int64
-	Before   int64
-	ID       string
+	WithoutQuestion bool `json:",omitempty"`
+	Instance        string
+	Since           int64
+	Before          int64
+	ID              string
 }
 
 func (r *InstanceRepo) ActionDecisions(
@@ -106,17 +107,22 @@ func (r *InstanceRepo) ActionDecisions(
 	if query.InstanceID == "" || query.Limit < 1 || query.Limit > 100 {
 		return nil, "", agentinstance.ErrDecisionQuery
 	}
-	cursor := decisionCursor{Instance: query.InstanceID, Since: query.Since.UnixMicro(), Before: math.MaxInt64}
+	cursor := decisionCursor{WithoutQuestion: query.WithoutQuestion, Instance: query.InstanceID, Since: query.Since.UnixMicro(), Before: math.MaxInt64}
 	if query.Cursor != "" {
 		cursor = decisionCursor{}
 		data, err := base64.RawURLEncoding.DecodeString(query.Cursor)
 		if err != nil || json.Unmarshal(data, &cursor) != nil || cursor.Instance != query.InstanceID ||
-			cursor.Since != query.Since.UnixMicro() || cursor.ID == "" || cursor.Before <= 0 {
+			cursor.WithoutQuestion != query.WithoutQuestion || cursor.Since != query.Since.UnixMicro() || cursor.ID == "" || cursor.Before <= 0 {
 			return nil, "", agentinstance.ErrDecisionQuery
 		}
 	}
+	var withoutQuestion int64
+	if query.WithoutQuestion {
+		withoutQuestion = 1
+	}
 	rows, err := r.readQueries.ListActionDecisions(ctx, sqlcgen.ListActionDecisionsParams{
-		InstanceID: query.InstanceID, SinceTime: max(cursor.Since, r.now().Add(-decisionRetention).UnixMicro()),
+		WithoutQuestion: withoutQuestion,
+		InstanceID:      query.InstanceID, SinceTime: max(cursor.Since, r.now().Add(-decisionRetention).UnixMicro()),
 		BeforeTime: cursor.Before, BeforeID: cursor.ID, PageLimit: int64(query.Limit + 1),
 	})
 	if err != nil {

@@ -6,6 +6,8 @@ import { useLocale } from "@compozy/i18n/react";
  * - Recent check-ins / Activity (honest `read_status` and expandable tool calls)
  * - Memory & Connected MCP tools
  */
+import { CompanionActivity } from "./companion-activity";
+import type { CompanionActivity as ActivityModel } from "../../../lib/companion-activity";
 import { Brain, CalendarClock, Eye, Plus, TriangleAlert } from "@compozy/ui/icons";
 
 import { Button, Eyebrow, Pill, Switch, useRelativeTick } from "@compozy/ui";
@@ -198,9 +200,23 @@ export function CompanionSchedulesSection({
 
 export function CompanionActivitySection({
   checkIns,
+  activity,
+  readOnly = false,
 }: {
   checkIns: readonly AgentInstanceCheckIn[];
+  activity?: ActivityModel;
+  readOnly?: boolean;
 }) {
+  const checks = <RecentCompanionChecks checkIns={checkIns} />;
+  if (!activity) return checks;
+  return (
+    <CompanionActivity activity={activity} readOnly={readOnly}>
+      {checks}
+    </CompanionActivity>
+  );
+}
+
+function RecentCompanionChecks({ checkIns }: { checkIns: readonly AgentInstanceCheckIn[] }) {
   const locale = useLocale();
 
   const recent = checkIns.slice(0, 5);
@@ -208,7 +224,7 @@ export function CompanionActivitySection({
   return (
     <section
       aria-label={m.session_background_recent_check_ins({}, { locale })}
-      className="flex flex-col gap-2.5 p-4"
+      className="flex flex-col gap-2.5 px-4 pb-4"
     >
       <Eyebrow className="text-fg">{m.session_background_recent_check_ins({}, { locale })}</Eyebrow>
       {recent.length === 0 ? (

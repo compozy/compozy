@@ -11,6 +11,7 @@ import (
 	"github.com/compozy/compozy/internal/actiongate"
 	"github.com/compozy/compozy/internal/agentinstance"
 	"github.com/compozy/compozy/internal/config"
+	"github.com/compozy/compozy/internal/diagnostics"
 	"github.com/compozy/compozy/internal/session"
 	"github.com/compozy/compozy/internal/tools"
 )
@@ -230,6 +231,9 @@ func (g *daemonActionGate) reviewAndRecord(
 			InputDigest: digest, Verdict: string(verdict), Reason: string(reason), DecidedBy: "policy",
 			Summary: cmp.Or(subject, a.call.Tool),
 		},
+	}
+	if class.Target != "" {
+		out.record.Summary += " · " + diagnostics.RedactAndBound(class.Target, 160)
 	}
 	if verdict == actiongate.Review {
 		if err := g.review(reviewCtx, prepared, &out.record); err != nil {

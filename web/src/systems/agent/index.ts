@@ -497,3 +497,5 @@ export { isMemoryRule, parseMemoryFile } from "./lib/agent-memory-notes";
 export { checkInReason } from "./lib/agent-check-in-activity";
 export { useMarkAgentInstanceSeen } from "./hooks/use-agent-instances";
 export { releaseProposalKind } from "./adapters/agent-check-in-controls";
+export { automaticDecisionOptions, agentAskRulesOptions } from "./lib/query-options";
+export { setAgentAskRule } from "./adapters/agent-decision-api";

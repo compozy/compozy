@@ -227,7 +227,7 @@ func executeNativeInstanceAction(
 	case "ensure_main":
 		instance, err = api.Service.EnsureMain(ctx, instance.ID)
 	case nativeInstanceActionDecisions:
-		result, readErr := api.Decisions(ctx, instance.ID, input.Since, input.Cursor, input.Limit)
+		result, readErr := api.Decisions(ctx, instance.ID, input.Since, input.Cursor, input.Limit, false)
 		if readErr != nil {
 			return toolspkg.ToolResult{}, readErr
 		}

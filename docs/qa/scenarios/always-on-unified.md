@@ -138,3 +138,13 @@ its name saves.
 5. Replace the main session while a result waits. Verify one result in the successor and none in the predecessor.
 6. Approve a provider request during a pause. Verify that the 30-minute period starts with the wake turn.
 7. Archive an agent with an open request. Restore the agent. Verify that the request remains canceled.
+
+## Decisions in companion activity
+
+1. Open **Activity** for an agent with **Auto-review**. Request a push to its task branch.
+2. During a review longer than two seconds, check that **Reviewing** adds no pending request.
+3. Select **Without a question**. Check the action, time, reviewer, and reason. Check that no secret appears.
+4. Select **Always ask for git push**. Confirm that another push requires a decision and a status read remains available.
+5. Select **Stop asking always** on the same row. Check that the original review behavior returns.
+6. Switch to **Full access**. Check that the disabled menu explains why the agent never asks.
+7. Open an agent with more than 50 automatic decisions. Load the next page and check for duplicate rows.

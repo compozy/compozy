@@ -213,6 +213,16 @@ func TestAgentInstanceReports(t *testing.T) {
 			}
 			return response.Code, body
 		}
+		if _, err := db.InstanceReports().AppendReport(t.Context(), other.ID, agentinstance.ReportInput{
+			Kind: "delivery_unchecked", SourceKey: "turn:delivery:origin:t1",
+			Payload: []byte(`{"reason":"delivery_check","detail":"Delivery not checked","request_id":"request","origin_session_id":"origin","delivery_state":"unchecked"}`),
+		}); err != nil {
+			t.Fatal(err)
+		}
+		code, delivery := read("/instances/" + other.ID + "/reports")
+		if code != 200 || len(delivery.Reports) != 1 || delivery.Reports[0].RequestID != "request" || delivery.Reports[0].OriginSessionID != "origin" || delivery.Reports[0].DeliveryState != "unchecked" {
+			t.Fatalf("delivery: %d %#v", code, delivery)
+		}
 		status, filtered := read("/instances/" + first.ID + "/reports?state=delivered")
 		if status != 200 || len(filtered.Reports) != 0 {
 			t.Fatalf("delivered filter: %d %#v", status, filtered)

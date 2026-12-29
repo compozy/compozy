@@ -241,6 +241,7 @@ export type AgentInstanceReportKind =
   | "interrupted"
   | "rotation_failed"
   | "rotation_deferred"
+  | "delivery_unchecked"
   | "activity";
 
 export type AgentInstanceReportState = "pending" | "reserved" | "delivered" | "indeterminate";
@@ -261,6 +262,9 @@ export interface AgentInstanceReportProposal extends Pick<
 }
 
 export interface AgentInstanceReport {
+  delivery_state?: string;
+  request_id?: string;
+  origin_session_id?: string;
   id: string;
   kind: AgentInstanceReportKind;
   state: AgentInstanceReportState;

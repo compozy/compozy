@@ -62,7 +62,7 @@ func TestActionGateIntegration(t *testing.T) {
 		{name: "Should review a build on both paths", input: `{"command":"go","args":["build"]}`},
 		{name: "Should review a branch push", input: `{"command":"git","args":["push","origin","task"]}`},
 		{name: "Should review a pull request", input: `{"command":"gh","args":["pr","create"]}`},
-		{name: "Should review mail to the named recipient", mail: true, input: `{"to":"jo@example.org"}`},
+		{name: "Should review mail to the named recipient", mail: true, input: `{"to":"jo@example.org","token":"test-private-value"}`},
 		{name: "Should return the reason for a refusal", mail: true, deny: true, input: `{"to":"other@example.org"}`},
 		{name: "Should ask a person for a payment despite a tool override", payment: true, input: `{"amount":100}`},
 		{name: "Should discard a late allow after a restart", restart: true, input: `{"command":"go","args":["build"]}`},
@@ -150,6 +150,9 @@ func TestActionGateIntegration(t *testing.T) {
 				t.Fatalf("hosted record = %+v", hosted)
 			}
 			if tc.mail {
+				if !strings.Contains(hosted.Summary, "jo@example.org") || strings.Contains(hosted.Summary, "test-private-value") {
+					t.Fatalf("decision summary = %q", hosted.Summary)
+				}
 				return
 			}
 			input := acp.ProviderAction{

@@ -698,6 +698,24 @@ func TestInstanceReports(t *testing.T) {
 		if err != nil || len(tail) != 1 || cursor != "" || tail[0].ID >= page[1].ID {
 			t.Fatalf("tail %+v %q %v", tail, cursor, err)
 		}
+		scoped := query
+		scoped.WithoutQuestion = true
+		if _, _, err := repo.ActionDecisions(ctx, scoped); !errors.Is(err, agentinstance.ErrDecisionQuery) {
+			t.Fatalf("cursor crossed the decision filter: %v", err)
+		}
+		scoped.Cursor = ""
+		d.Verdict = "run"
+		for _, actor := range []string{"reviewer", "policy", "person", "person", "person"} {
+			now = now.Add(time.Second)
+			d.DecidedBy = actor
+			if _, err := repo.RecordActionDecision(ctx, d); err != nil {
+				t.Fatal(err)
+			}
+		}
+		automatic, after, err := repo.ActionDecisions(ctx, scoped)
+		if err != nil || len(automatic) != 2 || after != "" || automatic[0].DecidedBy != "policy" || automatic[1].DecidedBy != "reviewer" {
+			t.Fatalf("automatic decisions before pagination: %+v, %q, %v", automatic, after, err)
+		}
 		query.InstanceID = "unrelated"
 		if _, _, err := repo.ActionDecisions(ctx, query); !errors.Is(err, agentinstance.ErrDecisionQuery) {
 			t.Fatalf("different scope: %v", err)

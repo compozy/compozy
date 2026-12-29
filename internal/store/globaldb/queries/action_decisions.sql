@@ -6,6 +6,8 @@ VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
 -- name: ListActionDecisions :many
 SELECT * FROM action_decisions
 WHERE instance_id = sqlc.arg(instance_id) AND created_at >= sqlc.arg(since_time)
+ AND (CAST(sqlc.arg(without_question) AS INTEGER) = 0 OR
+      (verdict = 'run' AND decided_by IN ('policy', 'reviewer')))
  AND (created_at < sqlc.arg(before_time) OR (created_at = sqlc.arg(before_time) AND id < sqlc.arg(before_id)))
 ORDER BY created_at DESC, id DESC LIMIT sqlc.arg(page_limit);
 

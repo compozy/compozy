@@ -26,10 +26,11 @@ type ActionDecision struct {
 }
 
 type DecisionQuery struct {
-	InstanceID string
-	Since      time.Time
-	Cursor     string
-	Limit      int
+	WithoutQuestion bool
+	InstanceID      string
+	Since           time.Time
+	Cursor          string
+	Limit           int
 }
 
 type DecisionStore interface {

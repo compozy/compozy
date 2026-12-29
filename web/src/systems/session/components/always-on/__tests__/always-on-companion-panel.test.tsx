@@ -41,6 +41,14 @@ import { partitionFollowUps, type CompanionFollowUps } from "../../../lib/compan
 import { companionNeedsFixture } from "../../../mocks/companion-needs";
 import { CompanionNeedsYouSection } from "../companion/always-on-companion-needs-you";
 import { extractCompanionProposals } from "../companion/always-on-companion-types";
+import * as decisionTransport from "@/systems/agent/adapters/agent-decision-api";
+import { useCompanionActivity } from "../../../hooks/use-companion-activity";
+import { requestDeliveries, reviewInProgress } from "../../../lib/companion-activity";
+import {
+  commandDecisionFixture,
+  companionActivityFixture,
+} from "../../../mocks/companion-activity";
+import { CompanionActivitySection } from "../companion/always-on-companion-sections";
 import { AlwaysOnCompanionPanel } from "../companion/always-on-companion-panel";
 import { AlwaysOnCompanionPanelView } from "../companion/always-on-companion-panel-view";
 import type {
@@ -1301,6 +1309,236 @@ describe("Needs you decisions [UT-024]", () => {
     } finally {
       visibility.mockRestore();
       vi.unstubAllGlobals();
+    }
+  });
+});
+
+describe("Companion activity [UT-024]", () => {
+  it("Should show each request once and keep an unchecked delivery neutral", () => {
+    const earlier = {
+      kind: "activity",
+      reason: "delivery_check",
+      id: "old",
+      state: "delivered",
+      request_id: "one",
+      origin_session_id: "origin",
+      delivery_state: "waiting",
+      created_at: "2026-12-18T11:00:00Z",
+    } as const;
+    const deliveries = requestDeliveries([
+      { ...earlier, id: "new", delivery_state: "done", created_at: "2026-12-18T12:00:00Z" },
+      earlier,
+      {
+        ...earlier,
+        id: "unchecked",
+        kind: "delivery_unchecked",
+        request_id: "two",
+        delivery_state: "unchecked",
+      },
+      { ...earlier, id: "other", origin_session_id: "other", delivery_state: "blocked" },
+      { ...earlier, id: "needs", request_id: "three", delivery_state: "needs_you" },
+    ]);
+    render(
+      <CompanionActivitySection
+        activity={{ ...companionActivityFixture, deliveries, reviewing: true }}
+        checkIns={[]}
+      />,
+      { wrapper: Wrapper }
+    );
+    expect(screen.getByText("Reviewing")).toBeInTheDocument();
+    expect(screen.getByText("Done")).toBeInTheDocument();
+    expect(screen.getByText("Blocked")).toBeInTheDocument();
+    expect(screen.getByText("Needs you")).toBeInTheDocument();
+    expect(screen.queryByText("Waiting")).not.toBeInTheDocument();
+    expect(screen.getByText("Delivery not checked").closest('[role="alert"]')).toBeNull();
+  });
+
+  it("Should use only the current turn's review progress until the review ends", () => {
+    function progress(...kinds: string[]) {
+      const entries = kinds.map((kind, index) => ({
+        sequence: index + 1,
+        start_sequence: index + 1,
+        message: {
+          id: String(index),
+          role: "assistant" as const,
+          parts: [
+            {
+              type: "data-compozy-event" as const,
+              data: {
+                type: "runtime_progress",
+                turn_id: "active",
+                runtime: { last_activity_kind: kind, elapsed_ms: 2100 },
+              },
+            },
+          ],
+        },
+      }));
+      return {
+        pageParams: [undefined],
+        pages: [
+          {
+            entries,
+            epoch: 1,
+            generation: 1,
+            cursor: entries.length,
+            limit: 200,
+            max_sequence: entries.length,
+            has_older: false,
+          },
+        ],
+      };
+    }
+    expect(reviewInProgress(progress("reviewing"), "active")).toBe(true);
+    expect(reviewInProgress(progress("reviewing"), "other")).toBeUndefined();
+    expect(reviewInProgress(progress("reviewing", "review_complete"), "active")).toBe(false);
+  });
+
+  it("Should explain an empty list and disable the menu at Full access", async () => {
+    const user = userEvent.setup();
+    const { rerender } = render(
+      <CompanionActivitySection
+        activity={{ ...companionActivityFixture, decisions: [] }}
+        checkIns={[]}
+      />,
+      { wrapper: Wrapper }
+    );
+    await user.click(screen.getByRole("button", { name: "Without a question" }));
+    expect(screen.getByText("No decisions yet.")).toBeInTheDocument();
+    rerender(
+      <CompanionActivitySection
+        activity={{ ...companionActivityFixture, fullAccess: true }}
+        checkIns={[]}
+      />
+    );
+    expect(screen.getByText("Full access never asks")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Rule for git push" })).toBeDisabled();
+    rerender(
+      <CompanionActivitySection activity={companionActivityFixture} readOnly checkIns={[]} />
+    );
+    expect(screen.queryByRole("button", { name: "Rule for git push" })).not.toBeInTheDocument();
+  });
+
+  it("Should expose a rule only for a stable subject and preserve redaction", async () => {
+    const user = userEvent.setup();
+    const other = {
+      ...commandDecisionFixture,
+      id: "unstable",
+      subject: undefined,
+      summary: "Request [REDACTED]",
+      raw: { token: "secret-not-for-the-view" },
+    };
+    const change = vi.fn();
+    render(
+      <CompanionActivitySection
+        checkIns={[]}
+        activity={{
+          ...companionActivityFixture,
+          subjects: [],
+          setRule: change,
+          decisions: [...companionActivityFixture.decisions, other],
+        }}
+      />,
+      { wrapper: Wrapper }
+    );
+    await user.click(screen.getByRole("button", { name: "Without a question" }));
+    expect(screen.getByText("Search mail · [REDACTED]")).toBeInTheDocument();
+    expect(screen.getByText("Request [REDACTED]")).toBeInTheDocument();
+    expect(document.body.innerHTML).not.toContain("secret-not-for-the-view");
+    expect(screen.getAllByRole("button", { name: /^Rule for/ })).toHaveLength(2);
+    await user.click(screen.getByRole("button", { name: "Rule for mcp__mail__search" }));
+    await user.click(await screen.findByRole("menuitem", { name: "Always ask for this tool" }));
+    expect(change).toHaveBeenCalledWith("mcp__mail__search", true);
+  });
+
+  it("Should load the next decision page for the same agent and add and remove a command rule", async () => {
+    const instance = agentInstanceFixture();
+    const user = userEvent.setup();
+    const page = Array.from({ length: 50 }, (_, i) => ({
+      ...commandDecisionFixture,
+      id: "row-" + i,
+      instance_id: instance.id,
+      subject: i === 0 ? "command:git push" : undefined,
+    }));
+    const list = vi
+      .spyOn(decisionTransport, "readAutomaticDecisions")
+      .mockImplementation(async (_ref, _computer, cursor) =>
+        cursor
+          ? {
+              decisions: [
+                {
+                  ...commandDecisionFixture,
+                  id: "last",
+                  instance_id: instance.id,
+                  summary: "Final decision",
+                  subject: undefined,
+                  decided_by: "policy",
+                  reason: "permitted",
+                },
+              ],
+              next_cursor: "",
+            }
+          : { decisions: page, next_cursor: "next-page" }
+      );
+    let subjects: string[] = [];
+    const rules = vi
+      .spyOn(decisionTransport, "readAskRules")
+      .mockImplementation(async () => ({ subjects }));
+    const change = vi
+      .spyOn(decisionTransport, "setAgentAskRule")
+      .mockImplementation(async (_ref, _computer, subject, enabled) => {
+        subjects = enabled ? [subject] : [];
+        return { subjects };
+      });
+    function LiveActivity() {
+      const activity = useCompanionActivity({
+        instance,
+        session: {
+          id: instance.main_session_id,
+          effective_permissions: "auto",
+          workspace_id: instance.workspace_id,
+        },
+        computerId: LOCAL_COMPUTER_ID,
+        readOnly: false,
+        archived: false,
+      });
+      return <CompanionActivitySection checkIns={[]} activity={activity} />;
+    }
+    try {
+      render(<LiveActivity />, { wrapper: Wrapper });
+      await user.click(screen.getByRole("button", { name: "Without a question" }));
+      await user.click(await screen.findByRole("button", { name: "Load more decisions" }));
+      expect(await screen.findByText("Final decision")).toBeInTheDocument();
+      expect(screen.getAllByText("Reviewer")).toHaveLength(50);
+      expect(screen.getByText("Rule")).toBeInTheDocument();
+      expect(list).toHaveBeenLastCalledWith(
+        instance,
+        LOCAL_COMPUTER_ID,
+        "next-page",
+        expect.any(AbortSignal)
+      );
+      expect(screen.queryByRole("button", { name: "Load more decisions" })).not.toBeInTheDocument();
+      const trigger = () => screen.getByRole("button", { name: "Rule for git push" });
+      for (const [enabled, name] of [
+        [true, "Always ask for git push"],
+        [false, "Stop asking always"],
+      ] as const) {
+        await waitFor(() => expect(trigger()).toBeEnabled());
+        await user.click(trigger());
+        await user.click(await screen.findByRole("menuitem", { name }));
+        await waitFor(() =>
+          expect(change).toHaveBeenLastCalledWith(
+            instance,
+            LOCAL_COMPUTER_ID,
+            "command:git push",
+            enabled
+          )
+        );
+      }
+      expect(subjects).toEqual([]);
+    } finally {
+      list.mockRestore();
+      rules.mockRestore();
+      change.mockRestore();
     }
   });
 });

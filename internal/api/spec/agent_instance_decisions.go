@@ -14,6 +14,7 @@ func agentInstanceDecisionOperations() []OperationSpec {
 				id,
 				queryParam("since", "Earliest RFC3339 timestamp", false),
 				queryParam("cursor", "Next page cursor", false),
+				boolQueryParam("without_question", "Show only actions that ran without an operator decision"),
 				intQueryParam("limit", "Page size from 1 to 100"),
 			},
 			Responses: []ResponseSpec{

@@ -18,7 +18,7 @@ var errDecisionsUnavailable = errors.New("action decision storage is unavailable
 func (api *AgentInstanceAPI) Decisions(
 	ctx context.Context,
 	id, since, cursor string,
-	limit int,
+	limit int, withoutQuestion bool,
 ) (contract.AgentInstanceDecisionsResponse, error) {
 	var result contract.AgentInstanceDecisionsResponse
 	repo, ok := api.Store.(agentinstance.DecisionStore)
@@ -28,7 +28,7 @@ func (api *AgentInstanceAPI) Decisions(
 	if limit == 0 {
 		limit = 50
 	}
-	query := agentinstance.DecisionQuery{InstanceID: id, Cursor: cursor, Limit: limit}
+	query := agentinstance.DecisionQuery{InstanceID: id, Cursor: cursor, Limit: limit, WithoutQuestion: withoutQuestion}
 	if since != "" {
 		at, err := time.Parse(time.RFC3339Nano, since)
 		if err != nil {
@@ -51,12 +51,17 @@ func (h *BaseHandlers) ListAgentInstanceDecisions(c *gin.Context) {
 		h.respondError(c, http.StatusUnprocessableEntity, agentinstance.ErrDecisionQuery)
 		return
 	}
+	withoutQuestion, err := strconv.ParseBool(c.DefaultQuery("without_question", "false"))
+	if err != nil {
+		h.respondError(c, http.StatusUnprocessableEntity, agentinstance.ErrDecisionQuery)
+		return
+	}
 	result, err := h.AgentInstances.Decisions(
 		c.Request.Context(),
 		instance.ID,
 		c.Query("since"),
 		c.Query("cursor"),
-		limit,
+		limit, withoutQuestion,
 	)
 	if errors.Is(err, agentinstance.ErrDecisionQuery) {
 		h.respondError(c, http.StatusUnprocessableEntity, err)

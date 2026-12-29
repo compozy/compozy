@@ -109,6 +109,9 @@ type AgentInstanceAdoptRequest struct {
 	SessionID string `json:"session_id"`
 }
 type AgentInstanceReportPayload struct {
+	DeliveryState   string `json:"delivery_state,omitempty"`
+	RequestID       string `json:"request_id,omitempty"`
+	OriginSessionID string `json:"origin_session_id,omitempty"`
 	agentinstance.ReadAudit
 	Summary       *agentinstance.CheckSummary         `json:"summary,omitempty"`
 	Dispositions  []agentinstance.ProposalDisposition `json:"dispositions"`
