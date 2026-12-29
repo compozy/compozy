@@ -34,7 +34,8 @@ You are my always-on assistant. You keep track of work across every project.
 
 Se você incluir `workspace_access`, o único valor aceito é `unrestricted`. O campo `permissions` é independente. Neste exemplo, `approve-reads` permite leituras sem confirmação e solicita sua autorização antes de usar ferramentas de risco.
 
-Você também pode definir **Acesso** como **Irrestrito** no editor de agentes do app web. Ele mostra o mesmo aviso.
+Abaixo de Acesso total, selecione **Irrestrito** em **Acesso** no editor do agente.
+Acesso total oculta o campo e mantém o valor. Revise esse valor se reduzir o nível.
 
 ## Etapa 2 — Confirme a definição
 
@@ -107,7 +108,7 @@ compozy logs --workspace @user --type workspace.access_granted --session <sessio
 }
 ```
 
-`target_kind` pode ser `workspace`, `user`, `aggregate` ou `unresolved`, quando o ID não corresponde a nenhuma sessão.
+`target_kind` pode ser `workspace`, `user`, `aggregate`, `computer` ou `unresolved`, quando o ID não corresponde a nenhuma sessão.
 
 ## O que a permissão permite
 
@@ -119,7 +120,7 @@ compozy logs --workspace @user --type workspace.access_granted --session <sessio
 | Alterar trabalho em outro perfil                                            | Depende do modo de permissão e do consentimento | Permitido com auditoria          |
 | Ler dados agregados de Todos os projetos                                    | Depende do modo de permissão e do consentimento | Permitido com auditoria          |
 | Gravar por uma rota de Todos os projetos                                    | Depende do modo de permissão e do consentimento | Permitido com auditoria          |
-| Janelas e layouts nos desktops dos projetos e no próprio desktop do usuário | Só no próprio projeto                           | Permitido com auditoria          |
+| Janelas e layouts nos desktops dos projetos e no próprio desktop do usuário | Modo de permissão e consentimento               | Permitido com auditoria          |
 | Desktop de Todos os projetos e desktops de outros perfis                    | Negado                                          | Negado                           |
 | Presença e confirmações de recebimento e leitura de notificações            | Negado                                          | Negado                           |
 | Definir ou ampliar `workspace_access`                                       | `workspace_access_operator_only`                | `workspace_access_operator_only` |

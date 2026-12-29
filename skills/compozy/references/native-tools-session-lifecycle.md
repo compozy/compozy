@@ -72,8 +72,7 @@ side chat) archives whole, and nothing is stopped. Threads that are running, wai
 queued input, are pinned, in Later, or hold an always-on main session are skipped and counted in
 `skip_counts`; the thread containing the calling session is always skipped as `caller`. Input is
 `{workspace?, all_workspaces?, dry_run?}`; it defaults to the caller's workspace, `dry_run: true`
-previews and runs without approval, and `all_workspaces` needs operator authority or unrestricted
-workspace access (otherwise `tool_denied` with reason `workspace_access_denied`) and takes precedence
+previews the operation. The All projects access policy applies to `all_workspaces`, which takes precedence
 over `workspace`, as on `compozy__session_cleanup`. The result's
 `archived[].session_ids` lists the archived sessions root first. To undo, call
 `compozy__session_unarchive` on each of `archived[].restore_ids` in order: the same list without
@@ -91,7 +90,7 @@ the daemon's background, a few archived sessions at a time; `action: "status"` f
 archived more than 7 days ago (`older_than_days`, `archived_before`, or `any_time`); `delete`
 defaults to everything, or narrows to `children` and `subagents` while keeping main sessions.
 To delete no more than a preview counted, send its `plan.counted_at` as `counted_at`.
-It defaults to the caller's workspace; `all_workspaces` needs unrestricted workspace access.
+The default is your workspace. For `all_workspaces`, follow the All projects access policy.
 Worktrees stay, as with a single delete. Retry failed threads with `session_ids`. The CLI fallback is
 `compozy session cleanup [--yes]`, with `status` and `stop` subcommands.
 
@@ -160,7 +159,7 @@ worktree owned by that profile. Git-ignored files such as `.env.local` are copie
 ignored folders named in `session.move.ignored_regenerable`. The result carries the copy as `session`, the archived `original`,
 and `worktree_id`/`branch` when a worktree moved. An agent cannot move its own session
 (`self_target_denied`), and its write to the target profile passes the workspace-access policy like
-any other cross-profile write, so it needs the unrestricted grant. Refusals carry a
+any other cross-profile write. Refusals carry a
 `session_move_to_profile_*` code (`same_profile`, `own_session`, `not_movable`, `running`, `archived`, `has_children`, `worktree_dirty`, `worktree_detached`, `worktree_shared`, `worktree_run_owned`, `worktree_not_ready`, `worktree_ignored_files`, `worktree_changed`, `recovery_incomplete`). The CLI fallback is
 `compozy session move-to-profile <id> <profile>`. Not `compozy__session_move`, which only places a
 session in a folder.

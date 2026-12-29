@@ -35,7 +35,8 @@ You are my always-on assistant. You keep track of work across every project.
 `workspace_access` has one value besides absent: `unrestricted`. `permissions` is independent. Here
 `approve-reads` lets the agent read freely and asks you before risky tools.
 
-You can also set **Access: Unrestricted** in the Web agent editor, which shows the same warning.
+Below Full access, select **Unrestricted** in the agent editor under **Access**.
+Full access hides the field and preserves its value. Check it again if you lower the level.
 
 ## Step 2: Confirm the definition
 
@@ -112,7 +113,7 @@ and on what (trimmed):
 }
 ```
 
-`target_kind` is `workspace`, `user`, `aggregate`, or `unresolved` (a session id that matches no
+`target_kind` is `workspace`, `user`, `aggregate`, `computer`, or `unresolved` (a session id that matches no
 session).
 
 ## What the grant allows
@@ -125,7 +126,7 @@ session).
 | Change work in another profile                                   | permission mode and consent      | allowed, audited                 |
 | Read All projects aggregates                                     | permission mode and consent      | allowed, audited                 |
 | Write through an All projects route                              | permission mode and consent      | allowed, audited                 |
-| Windows and layouts on project desktops and its own User desktop | own project only                 | allowed, audited                 |
+| Windows and layouts on project desktops and its own User desktop | permission mode and consent      | allowed, audited                 |
 | The All projects desktop, other profiles' desktops               | denied                           | denied                           |
 | Presence, notification receipts and acknowledgements             | denied                           | denied                           |
 | Set or raise `workspace_access`                                  | `workspace_access_operator_only` | `workspace_access_operator_only` |

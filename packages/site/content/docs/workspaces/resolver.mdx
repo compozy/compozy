@@ -295,13 +295,11 @@ the workspace. See [Worktrees](/docs/worktrees) for the nested Git lifecycle and
 The User scope counts as its own scope: a User session reaching a project, or a project session
 reaching User, is a crossing too. The same workspace under a different profile is also a crossing.
 
-The session's permission mode is what that policy reads, unless the agent holds the operator-granted
-[`workspace_access: unrestricted`](/docs/user-scope/unrestricted-agents), which allows every
-crossing and audits it. `approve-all` crosses without asking,
-`deny-all` never crosses and never prompts, and `approve-reads` asks at the native-tool boundary
-while denying at every other one. A denial names `permissions.mode` in its hint, so an agent can tell
-you exactly what to change. [Permissions](/docs/sessions/permissions#cross-workspace-access)
-documents the full mapping, the prompt options, and the session-scoped answers.
+Full access permits reads and changes in other projects, profiles and connected computers.
+At `approve-reads`, `approve-edits` and `auto`, native tools ask for each new destination.
+At `deny-all`, the session stays in its starting place.
+The [unrestricted grant](/docs/user-scope/unrestricted-agents) permits access without that question even at `deny-all`.
+Explicit folder limits still apply. See [Permissions](/docs/sessions/permissions#cross-workspace-access).
 
 Your own access is unchanged. Operator commands, [All projects](/docs/all-projects) aggregate reads
 such as `GET /api/sessions?all_workspaces=true`, and the workspace catalog reach every registered
@@ -327,8 +325,7 @@ These gaps are known and accepted today:
 - Global operator reads — the session catalog, the workspace catalog, and the session owner lookup
   the deep-link confirmation uses — stay open on the local loopback interface, as they are today.
 
-Set `deny-all` for sessions that must never leave their workspace, and use the event history to see
-what actually crossed.
+To prevent access to other places, remove wider access and select `deny-all`.
 
 ## Related Pages
 

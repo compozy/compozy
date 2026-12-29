@@ -374,7 +374,7 @@ Start and stop recordings from the terminal menu. A recording requires confirmat
 
 Terminal runtime, input requests, journal rows, artifacts, recordings, and approval decisions are
 scoped to one workspace and profile. A profile switch invalidates cached terminal lists and badges.
-Aggregate reads are operator-only and do not grant cross-profile mutation authority.
+Aggregate reads do not grant permission to change another profile.
 The operator-only `/api/sessions/attention-summary` includes optional `terminal_approvals`
 counts by `workspace_id` and `profile_id`, including child-session permissions. An absent array
 means no pending approvals. The shell combines the matching count with pending terminal input

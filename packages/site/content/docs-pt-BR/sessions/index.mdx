@@ -225,7 +225,7 @@ Arraste a borda entre a barra lateral de sessões e a conversa para dar mais esp
 
 ## Como ver as sessões por computador
 
-Quando houver um computador remoto habilitado, use o seletor de computador ao lado de **Lista e Kanban**. Escolha **Todos os computadores**, **Este computador** ou um computador remoto. Cada janela mantém o escopo após recarregar. Novas janelas começam em **Todos os computadores**.
+Quando houver um computador remoto habilitado, use o seletor de computador ao lado de **Lista | Kanban | Mapa**. Escolha **Todos os computadores**, **Este computador** ou um computador remoto. Cada janela mantém o escopo após recarregar. Novas janelas começam em **Todos os computadores**.
 
 Com **Todos os computadores** selecionado, abra **Opções de visualização** e escolha uma disposição em **Computadores**.
 
@@ -272,7 +272,7 @@ compozy workspace reorder web-app checkout-api   # pin the root order
 compozy workspace folder list -o json             # {"folders":[…],"placements":[…]}
 ```
 
-Agentes com a permissão `workspace_access: unrestricted` usam `compozy__workspace_folder_list`, `compozy__workspace_folder_create`, `compozy__workspace_folder_rename`, `compozy__workspace_folder_delete`, `compozy__workspace_folder_reorder`, `compozy__workspace_move` e `compozy__workspace_reorder`. O identificador `@user` representa o grupo do escopo do usuário.
+A [política de acesso a Todos os projetos](/docs/sessions/permissions#cross-workspace-access) se aplica a `compozy__workspace_folder_list`, `compozy__workspace_folder_create`, `compozy__workspace_folder_rename`, `compozy__workspace_folder_delete`, `compozy__workspace_folder_reorder`, `compozy__workspace_move` e `compozy__workspace_reorder`. O identificador `@user` representa o grupo do escopo do usuário.
 
 ### Totais de sessões
 

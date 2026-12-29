@@ -51,7 +51,7 @@ Em uma sessão gerenciada, `compozy session prompt` com `--computer` envia a men
 A CLI recusa `--from-session none` para destinos remotos. Consulte [Computadores remotos](/docs/computers).
 Para mensagens locais, use `--from-session auto` para a sessão atual ou `--from-session <id>` para indicar uma sessão.
 Só nesta versão, omitir a flag em chamadas locais envia como operador e gera um aviso.
-A próxima versão usará a sessão gerenciada por padrão.
+Na v0.8.22, a sessão gerenciada será o remetente padrão.
 Um operador local pode indicar uma sessão. O daemon verifica identidade, alcance, número de saltos e limite de frequência.
 O uso local de `--steer` mantém a entrada do operador. As opções `--in-reply-to` e `--supersede` exigem uma sessão remetente.
 
@@ -71,7 +71,8 @@ Mensagens de outras sessões nunca cancelam o trabalho do destinatário. O Compo
 
 Usar a própria sessão como destino na ferramenta nativa retorna `invalid_request`. Para continuar o trabalho na mesma sessão, encerre o turno. Para agendar trabalho, use um subagente ou envie `compozy__session_prompt` a outra sessão. Essa exceção de compatibilidade já está em vigor. O sistema ainda reproduz os comprovantes de aceitação existentes da v4 sem origem e sem um novo acompanhamento de resposta. A remoção da camada de compatibilidade na interface está prevista para a v0.10.0.
 
-A origem remota pode incluir `computer_id`, `computer_name` e `profile_id`. Para responder diretamente, use o computador e o ID da sessão de origem.
+A origem remota pode incluir `computer_id`, `computer_name` e `profile_id`. Para responder diretamente, selecione o computador vinculado e a sessão de origem. Informe o ID da mensagem recebida em `in_reply_to`.
+Um dispositivo sem endereço de computador não recebe respostas diretas. A resposta automática requer apenas o vínculo original.
 
 ## Avisos de sessões filhas com limites e permissões
 

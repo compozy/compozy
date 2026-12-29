@@ -55,7 +55,8 @@ Run `compozy session messages --computer studio --since 1h` to inspect deliverie
 The list shows time, kind, sender and recipient for messages, answers and files. It omits message text and hides inaccessible senders.
 The default window is one hour. The maximum is seven days.
 
-An older destination can accept reads but refuses agent writes with `computer_update_required`.
+If the destination lacks `agent_reach/1`, supported reads still work.
+The source blocks agent writes before transmission with `computer_update_required`.
 Messages from an older source can appear as operator input until you update it.
 
 ### Run a command

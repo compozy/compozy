@@ -27,7 +27,7 @@ Use `in_reply_to` with the received message ID for a text reply to the original 
 exception does not authorize attachments, runtime changes, status/history reads, or other workspace
 operations. Include the received message ID; knowing a session ID alone grants no reply authority.
 
-Origin survives queue, steer, interrupt and daemon restart. The receiving provider sees a sender
+Agent interrupts become steer. Origin survives queue, steer and daemon restart. The receiving provider sees a sender
 header before the message. Stored text remains the authored message; queue and event JSON expose
 origin separately. For a message without an open reply watch, the header tells the recipient to
 reply with `compozy__session_prompt` targeting the sender. A continuation turn with an outstanding

@@ -1,3 +1,37 @@
+## Agent reach and the sessions map (spec `agent-reach`, #2611) — 2026-12-28
+
+- **Behavior.** Full access now permits reads and changes across projects, profiles, All projects and linked, enabled computers.
+  Intermediate levels ask at the source for each new destination. Deny all stays local to the starting scope.
+  Explicit wider access bypasses that question even at Deny all. Check-ins cannot change work elsewhere.
+- **Isolation.** The destination key includes the workspace and profile, aggregate or computer.
+  A session decision covers that place. Explicit folder limits block computers and aggregates. Generated folders impose no such limit.
+  Creator limits, device scopes, tool policy and operator-only operations still apply. Remote creation records `started_by` without a stop cascade.
+- **Native tools.** `compozy__session_messages` lists received message, answer and file receipts without text.
+  Session wait, clarification answers, continue, fork and instance tools accept `computer`.
+  Remote terminal exec, open and list require `workspace`. Session and terminal monitors stay on the source.
+  An offline target gives unknown state. A reply watch works over a one-way link.
+- **HTTP, UDS and SDKs.** Add `GET /api/sessions/messages`, `compozy session messages` and catalog event `session.message`.
+  The receiver scope selects receipts. An unreadable sender has only `hidden: true`.
+  OpenAPI and the Go and TypeScript clients include the new fields and routes.
+  Device routes exchange reach capabilities and poll, find and acknowledge replies.
+- **Hooks and extensions.** No new hook or extension method. A spawn hook that narrows folders creates an explicit limit.
+  The source handles tool approval. The destination recognizes `approved_on_source`.
+  Extension tool dispatch identifies a remote session with its sender key and the `agent_session` actor kind.
+- **Config and state.** No new `config.toml` key. AGENT.md accepts character heads and an optional body for always-on agents.
+  Global migration 00281 preserves sender keys and watches, records folder intent, creators, computer models, remote monitors, replies and receipts.
+  Workspace migration 00012 adds the caller computer to terminal commands. Older binaries refuse the upgraded databases.
+  The saved-state decoder handles earlier policies without `workspace_paths_mode`.
+- **Compatibility (SD-013).** Without `agent_reach/1`, supported reads remain available. The source refuses writes with `computer_update_required`.
+  An old source without caller identity can appear as the operator. Session link and unlink remain local.
+  A managed `session prompt --computer` uses its own session. A local prompt without `--from-session` warns and retains operator identity.
+  Remove this local default in v0.8.22. Use `--from-session auto` now. See `internal/retired/shims.go`.
+- **Web and mobile.** Web adds the upgrade notice, destination questions, computer models, sender and creator details, and Map beside List and Kanban.
+  Offices, City and Islands share one style preference across windows. The editor selects heads and always-on bodies.
+  Mobile shows character heads and destination questions. The map and body chooser belong to Web.
+- **Skill and docs.** `skills/compozy/references/agent-reach.md` covers destinations, levels, receipts, replies, terminal commands and monitors.
+  Both site locales cover the changed behavior. See `.release-notes/agent-reach.md` and `docs/qa/scenarios/ET-web-sessions-map.md`.
+  CI owns automated evidence. No manual walk for this change.
+
 ## Spec delivery through Swarm (spec `spec-cycle-on-swarm`) — 2026-12-28
 
 - **Delivery.** The spec conductor leads one Swarm. Each ready slice has a separate checkout. Reviewers share integration. Git trailers identify integrated slices after interruption.

@@ -125,12 +125,11 @@ On denial, report the hint to the operator and stop that line of work. Do not re
 
 All projects means every registered project plus User rows (`workspace_id` absent or empty), within
 the current profile lens. It never widens the profile lens; that remains `profile=` or
-`all_profiles=true`. Agent identities read aggregates through the workspace-access policy: an
-effective unrestricted grant or `approve-all` allows the read (an `approve-reads` session needs a
-recorded `allow_session` answer), audited with target kind `aggregate`; other agents and every
-agent write through an aggregate route without the grant get `403 agent_scope_denied` with the
-denying axis in the message. The new aggregate routes deny app tokens. Native list tools keep their
-workspace-bound inputs and gain no aggregate parameters, so use the CLI or HTTP/UDS for these reads.
+`all_profiles=true`. Agent identities need access to this aggregate for reads and changes.
+Full access and wider access permit the crossing within the session limits.
+At intermediate levels, obtain consent for this aggregate through a native tool.
+A non-interactive route cannot ask. New aggregate routes refuse app tokens.
+For message receipts across projects, use `compozy__session_messages` with `scope: "all"`.
 
 Breadth vocabulary, the same on every route (each route keeps its existing selector, omission
 population, and envelope):

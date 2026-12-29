@@ -4,7 +4,7 @@ area: RT
 title: Attribute session messages across delivery and restart
 persona: Ada
 journey: J-15-operate-session-via-cli-api
-expected: Native agent messages retain daemon-stamped origin through direct, queue, steer, interrupt and restart; provider text has the sender header while stored text does not; replay is actor-scoped, self-targeting and hop nine are rejected, and agent-authored queue entries can be canceled or promoted but not replaced.
+expected: Native agent messages retain daemon-stamped origin through direct delivery, queue, steer and restart; provider text has the sender header while stored text does not; replay is actor-scoped, self-targeting and hop nine are rejected, and agent-authored queue entries can be canceled or promoted but not replaced.
 entry_points: compozy session prompt; compozy__session_prompt; session input list/replace/promote/cancel; session events; HTTP and UDS prompt/queue and events
 qa_status: untested
 bug_ids: none
@@ -15,6 +15,18 @@ evidence: internal/daemon/subagent_integration_test.go TestSessionMessageOriginD
 last_report: docs/qa/reports/2026-11-03-stays-on-hardening-qa.md
 overlaps: RT-session-message-reply; ET-web-session-message-card
 ---
+
+## Agent reach (2026-12-28)
+
+1. Send a native prompt from A to B on another computer. Save both request IDs and the returned message ID.
+2. Repeat with the same request IDs. Expect the same remote ID and one delivery on B.
+3. Inspect history and the provider input. Only the provider input adds the header with the sender session, agent and computer.
+4. Send an interrupt to a busy receiver. Expect steer. Verify a slash command remains text.
+5. Read B's receipts with `compozy session messages --limit 1`. Compare the native tool, HTTP and UDS with identical scope.
+6. Follow each cursor. Expect no text, duplicate or missing delivery. An inaccessible sender has only `hidden: true`.
+7. Repeat after restart. Compare a managed CLI call with a person’s call as in step 15 below.
+
+No manual walk for this change. CI coverage: Go integration `TestDaemonComputerAgentMessage`, `TestDaemonComputerAgentCLI` and Verify `TestSessionMessageTransportParity` and `TestSessionMessageCatalog`.
 
 ## Retained outline
 

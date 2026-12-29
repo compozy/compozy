@@ -396,7 +396,7 @@ Session window remembers its own width across reloads.
 
 ## View sessions by computer
 
-When a remote computer is enabled, use the computer picker beside **List | Kanban**.
+When a remote computer is enabled, use the computer picker beside **List | Kanban | Map**.
 Select **All computers**, **This computer**, or a remote computer. Each window remembers its scope
 across reloads. A new window starts at **All computers**.
 
@@ -482,7 +482,7 @@ compozy workspace reorder web-app checkout-api   # pin the root order
 compozy workspace folder list -o json             # {"folders":[…],"placements":[…]}
 ```
 
-Agents with the `workspace_access: unrestricted` grant use `compozy__workspace_folder_list`,
+The [All projects access policy](/docs/sessions/permissions#cross-workspace-access) applies to `compozy__workspace_folder_list`,
 `compozy__workspace_folder_create`, `compozy__workspace_folder_rename`,
 `compozy__workspace_folder_delete`, `compozy__workspace_folder_reorder`, `compozy__workspace_move`, and
 `compozy__workspace_reorder`; `@user` names the User group.

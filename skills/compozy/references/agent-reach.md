@@ -10,7 +10,12 @@ Read `references/native-tools.md` and `references/tools-and-skills.md` first. Us
 
 For User scope, use `workspace: "@user"`. For another profile, use `profile` where the tool supports it.
 With a known session ID, omit `workspace` for prompt, status, history, events or stop. Keep `computer` for remote calls.
-Each call can select one remote computer. A local-only tool cannot forward a call.
+Each call can select one remote computer. Put `computer` in the tool input.
+Remote tools include `compozy__session_create`, `compozy__session_wait`, `compozy__session_clarify_answer`,
+`compozy__session_continue`, `compozy__session_fork` and the agent instance tools.
+Check the live descriptor for availability. Use `compozy__session_link` and `compozy__session_unlink` only locally.
+A remote creator appears in `started_by` for the operator. Agent views show a hidden creator.
+Stopping the creator leaves the remote session running. A local-only tool cannot forward a call.
 For link setup, read `references/computers.md`. Never add a computer without authorization.
 
 ## Check your reach
@@ -60,11 +65,13 @@ For a manual text reply, use the sender address and the received message ID in `
 If the receiver knows the sender computer, a verified text reply needs no reach question. Folder and tool limits still apply.
 A device without a computer address cannot receive a direct prompt from here.
 Use `compozy__session_messages` on the receiving computer for message, answer and file receipts. Receipts omit text.
+Select a receiver workspace with `workspace` or request All projects with `scope: "all"`. Never combine them.
+The default page has 100 items. Set `limit` from 1 to 500. A hidden sender has no identity fields.
 The default interval is one hour. Use an RFC 3339 `since` within seven days. Continue with `next_cursor` as `cursor`.
 
 Use the native tool for messages. In a managed shell, `compozy session prompt` with `--computer` sends as the session.
 It refuses `--from-session none`. For local CLI messages, select `--from-session auto`.
-For this release only, omission on a local call sends as the operator with a warning.
+Omission on a local call sends as the operator with a warning until v0.8.22.
 
 ## Run a command and wait
 

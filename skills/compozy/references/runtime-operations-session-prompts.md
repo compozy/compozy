@@ -215,13 +215,12 @@ turn to stderr. `-o jsonl` streams each event, and `-o json` prints the record a
 turn continues when the command stops: read it with `compozy session history <session-id>`, or stop it
 with `compozy session prompt-cancel <session-id>`.
 
-`compozy session prompt` sends operator input by default, even inside a managed session (stderr prints
-a hint). Origin stamping is opt-in: `--from-session auto` uses the managed session's
-`COMPOZY_SESSION_ID`, and `--from-session <id>` names the sending session; the message then follows
-the native tool's self-target, hop, rate, and workspace rules. `--in-reply-to <message-id>` and
-`--supersede` require a sending session and are refused without `--from-session` (HTTP and the native
-tool return `invalid_request` for a caller without an agent session). Agents should still prefer
-`compozy__session_prompt`, which stamps the origin from the calling session.
+Prefer `compozy__session_prompt`. In a managed shell, `compozy session prompt --computer <target>` sends as the calling session.
+The CLI refuses `--from-session none` or a different sender ID on that path.
+For local prompts, use `--from-session auto`. Until v0.8.22, omission sends as the operator and prints a warning.
+A person can select a local sender with `--from-session <id>`.
+The options `--in-reply-to` and `--supersede` require a sender session.
+Read `references/agent-reach.md` for remote delivery and replies.
 
 An exact retry returns the stored prompt result with `replayed: true` and does not create another
 prompt stream or repeat its accepted side effect. Treat the result's `message_id` as the durable

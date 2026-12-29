@@ -120,13 +120,13 @@ Authority matrix (HTTP, UDS, and native tools enforce the same rules):
 | Another workspace, or User from a project                                  | allow    | permission mode + consent            | allow, audited                       | per route         |
 | Another profile (`profile=`, `all_profiles=true`, a session id in it)      | allow    | permission mode + consent            | allow, audited                       | per route         |
 | All-projects aggregates                                                    | allow    | permission mode + consent            | allow, audited (`aggregate`)         | new routes denied |
-| Window, desktop, layout tools on project partitions and own-profile `user` | allow    | own workspace only                   | allow, audited                       | per route         |
+| Window, desktop, layout tools on project partitions and own-profile `user` | allow    | permission mode + consent            | allow, audited                       | per route         |
 | Reserved `global` partition, other profiles' partitions                    | allow    | denied                               | denied                               | denied            |
 | Presence leases, notification receipts and acknowledgements                | allow    | denied                               | denied                               | per route         |
 | Set or raise `workspace_access`                                            | allow    | `403 workspace_access_operator_only` | `403 workspace_access_operator_only` | denied            |
 | Tool-risk approvals                                                        | n/a      | per `permissions`                    | per `permissions`                    | n/a               |
 
-Full access permits reads and changes in other profiles. Deny all prevents access outside the current place.
+Full access permits reads and changes in other profiles. Without wider access, Deny all prevents access outside the current place.
 The three intermediate levels ask for each place. The operator can remember eligible local reads.
 See `references/native-tools-workspaces.md` for redaction and stored decisions.
 

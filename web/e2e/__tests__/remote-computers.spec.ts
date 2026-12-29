@@ -622,7 +622,7 @@ test.describe("Map of two computers", () => {
     return { session, map };
   }
 
-  test("agent-reach E2E-001 see a message between two computers and open its session", async ({
+  test("agent-reach E2E-001 see family and message lines between two computers and open its session", async ({
     page,
     lab,
   }) => {
@@ -634,6 +634,11 @@ test.describe("Map of two computers", () => {
     await expect(map.getByRole("button", { name: sender }).first()).toBeAttached();
     await expect(
       map.locator(`.fv-link[data-type="message"][data-from="local"][data-to="${host.id}"]`)
+    ).toHaveCount(1, { timeout: 15_000 });
+
+    await expect(map.getByRole("button", { name: /^Review the release plan\./ })).toBeVisible();
+    await expect(
+      map.locator(`.fv-link[data-type="parent"][data-from="local"][data-to="${host.id}"]`)
     ).toHaveCount(1, { timeout: 15_000 });
 
     await map.getByRole("button", { name: receiver }).first().focus();

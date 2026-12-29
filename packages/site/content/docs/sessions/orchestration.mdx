@@ -81,7 +81,7 @@ In a managed session, `compozy session prompt` with `--computer` sends as that s
 The CLI refuses `--from-session none` for a remote target. See [Remote Computers](/docs/computers).
 For local messages, use `--from-session auto` to send as the current session or `--from-session <id>` to name one.
 For this release only, omission on a local call sends as the operator with a warning.
-The next release uses the managed session by default.
+In v0.8.22, the managed session becomes the default sender.
 A local operator can name a session. The daemon checks its identity, reach, hop count and rate limit.
 Local `--steer` keeps operator input. Both `--in-reply-to` and `--supersede` require a sending session.
 
@@ -142,7 +142,8 @@ to schedule work, use a subagent or send `compozy__session_prompt` to another se
 compatibility exception applies immediately. Existing v4 admission receipts still replay without
 origin or a new reply watch; their boundary compatibility shim is scheduled for removal in v0.10.0.
 
-Remote origin can include `computer_id`, `computer_name` and `profile_id`. Use the sender computer and session ID for a direct reply.
+Remote origin can include `computer_id`, `computer_name` and `profile_id`. For a direct reply, select the linked sender computer and session. Set `in_reply_to` to the received message ID.
+A device without a computer address cannot receive a direct reply. An automatic reply needs only the original link.
 
 ## Governed child feedback
 
