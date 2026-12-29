@@ -2,6 +2,154 @@
 
 Read `references/native-tools.md` first. It has the safety rules and the list of families.
 
+## When an action needs approval
+
+An always-on session can receive this result before a tool runs.
+
+```json
+{"state":"awaiting_approval","approval_id":"apr_7c1e","expires_at":"2027-01-04T09:12:00Z"}
+```
+
+Keep the ID. Continue independent work. Do not request the same decision in chat.
+Report the pending action once. Report it again when its state changes.
+The default hold lasts 72 hours.
+
+| Tool | Example input | Use |
+| --- | --- | --- |
+| `compozy__approval_list` | `{}` | Read `approvals` for this session and direct children it started in this profile. |
+| `compozy__approval_cancel` | `{"approval_id":"apr_7c1e"}` | Withdraw an obsolete request in the same scope. |
+| `compozy__session_approve` | `{"approval_id":"apr_child","decision":"allow-once"}` | Decide once for an eligible child. Use `reject-once` to refuse. |
+
+Use these controls locally. Never approve, reject or edit your own held action.
+Only the current main session of an unarchived instance can decide for a direct child it started.
+Both sessions must share a profile and workspace. Adoption alone gives no authority.
+The parent's action gate must return `run` for either decision.
+Use `approval_id` alone to identify a held request. Ordinary live requests retain `session_id` and `request_id`.
+A held decision cannot include edits or a permanent grant.
+
+Read the wake message before you continue.
+
+- **Hosted tool.** The daemon checks the current rules and executes the stored arguments after approval.
+  Never resubmit the call. Approval alone does not prove success. Wait for the result.
+- **Provider tool.** The provider must support one-time approval and refusal.
+  Without a viewer, the daemon holds the action immediately. With a viewer, it waits 15 seconds.
+  After an approval wake, repeat the exact provider action once within 30 minutes of the wake turn's start.
+  Changed arguments require a new decision.
+- **Refusal, cancellation or expiry.** Stop the dependent work. Report the outcome.
+  Secrets, interactive terminals and on-demand sessions retain their live prompts.
+
+## Verify an uncertain operation
+
+On `operation_uncertain`, stop. The daemon blocks an identical effect while the operation is `sent` or `uncertain`.
+Do not change arguments or keys to bypass this protection.
+
+1. Call `compozy__operation_list` with `{"instance_id":"ins_41","state":"uncertain"}`.
+2. Find the operation in `operations`. Compare `target`, `content` and `sent_at`.
+3. Use the indicated `read_tool` in this session on the same instance, server and account.
+4. Call `compozy__operation_resolve` with `{"instance_id":"ins_41","operation_id":"op_9","sent":true}` only after proof.
+
+The daemon records the successful read after dispatch. Do not supply a proof field.
+One result must match the target and distinctive content with a later timestamp, or identify the exact receipt or idempotency key.
+Never combine partial matches. The original session can also use a stored receipt for a completed step.
+For example, if delivery succeeded and archival failed, complete only the archival step.
+
+Only the operator can record `sent:false` or decide without proof.
+On `operation_proof_required`, leave the operation open for the operator.
+Use the local instance for resolution. Resolution closes the linked approval without another send.
+
+## Inspect decisions and proposal pacing
+
+Use an instance `id` or the `agent` and `workspace` pair.
+
+| Tool | Example input | Result |
+| --- | --- | --- |
+| `compozy__agent_instance_decisions` | `{"id":"ins_41","since":"2026-12-29T00:00:00Z","limit":25}` | Redacted decisions with verdict, source, risk, summary and reason. |
+| `compozy__agent_instance_always_ask` | `{"id":"ins_41"}` | Operator rules in `subjects`, such as `command:git push`. |
+| `compozy__agent_instance_proposal_kinds` | `{"id":"ins_41"}` | Proposal kinds with pick rates and `held_until`. |
+
+For decisions, pass `next_cursor` as `cursor` with the same filters.
+Use RFC 3339 for `since`. The default page contains 50 entries. Set `limit` from 1 to 100.
+A decision records permission before execution. Check the tool result for completion.
+
+Two consecutive observed dismissals hold that proposal kind for 24 hours.
+Further dismissals double the interval to seven days at most. A pick releases the hold.
+Login failures, approvals and due follow-ups remain visible.
+Only the operator can change Always ask rules or manually release a kind.
+
+## Track a follow-up
+
+Use `instance_id` or the `agent` and `workspace` pair in one profile.
+
+- `compozy__follow_up_list` accepts `{"instance_id":"ins_41","state":"open"}`.
+  Filter by `open`, `snoozed`, `done` or `dismissed`.
+- `compozy__follow_up_add` requires a title. Use the original source when available.
+  Specify `commitment` or `reply` for `kind` and `person`, `agent` or `third_party` for `owner`.
+
+```json
+{
+  "instance_id": "ins_41",
+  "kind": "reply",
+  "owner": "third_party",
+  "title": "Ana's quote",
+  "person": "Ana",
+  "subject": "Quote",
+  "source_tool": "mcp__mail__get_thread",
+  "source_account": "work",
+  "source_ref": "thread-18",
+  "due_at": "2027-01-06T14:00:00Z",
+  "timezone": "UTC"
+}
+```
+
+Call `compozy__follow_up_update` with evidence to mark an item complete.
+
+```json
+{"instance_id":"ins_41","follow_up_id":"fup_12","state":"done","evidence":"Ana replied in message 42."}
+```
+
+For `snoozed`, supply a future `snoozed_until`. Use `clear_due:true` separately from `due_at`.
+Only the operator can dismiss an item. Archived instances reject writes.
+See [follow-up sources](agent-memory.md#follow-ups) and [automatic memory](agent-memory.md#automatic-memory).
+
+## Schedule an action or a check
+
+For a new always-on schedule requested in chat, specify `act` unless the operator requests a check or report.
+Use `compozy__automation_jobs_create` with an explicit mode.
+
+```json
+{
+  "target_kind": "agent_instance",
+  "scope": "workspace",
+  "workspace": "site",
+  "agent_name": "assistant",
+  "name": "Weekly report",
+  "prompt": "Prepare the weekly report.",
+  "schedule": {"mode":"cron","expr":"0 9 * * 1","timezone":"UTC"},
+  "delivery_mode": "act"
+}
+```
+
+Use `compozy__automation_jobs_update` with `{"job_id":"job_1","delivery_mode":"check"}` to switch to triage.
+Required reads apply in all modes.
+
+- `act` uses normal session permissions in the main session or a restricted child under lower author limits.
+  Only scheduled instance jobs support Act. Events and webhooks return `act_mode_requires_schedule`.
+- `check` uses triage. Writes and automatic acceptance require standing authority.
+- `report_always` and read previews are read-only.
+
+## Review routine suggestions
+
+`compozy__automation_suggestions_list` accepts `{"workspace":"site","status":"pending"}`.
+A `usage` suggestion needs evidence from at least two conversations in 30 days.
+The daily pass proposes at most three routines and keeps at most five pending.
+A suggestion activates only after acceptance.
+
+Use `{"workspace":"site","suggestion_id":"sug_7"}` for either action.
+
+- `compozy__automation_suggestions_accept` accepts an eligible unedited suggestion.
+  Only the operator can accept a routine or submit an edited job. Stop on `person_only`.
+- `compozy__automation_suggestions_dismiss` dismisses the suggestion. A routine can return after 30 days.
+
 ## Heartbeat Tools
 
 Authored context tools: `compozy__agent_heartbeat_status`, `compozy__agent_heartbeat_wake`.
@@ -157,7 +305,7 @@ plus the tool summary. `instance check-ins` text has WHEN, OUTCOME, TOOLS and
 PROPOSALS columns, with counts such as `1 auto-accepted, 1 waiting`.
 An otherwise silent check-in with completed or uncertain writes publishes an
 `activity` report. Cancellation retains its outcome and discards pending source state.
-Check-ins never create approval or clarify requests: `compozy__clarify` and other
+Triage cannot create approval or clarification requests. `compozy__clarify` and other
 interaction tools are always denied (`check_in_tool_not_writable`). With no main
 session, every check-in call is denied `check_in_no_main_session`. Only the operator can approve standing
 check-in authority through the heartbeat authority CLI or HTTP/UDS routes; there is
@@ -210,7 +358,10 @@ lineage. Live sessions' requests still need an answer. New failures raise attent
 Reports retain their provider delivery state and history; acknowledgement does not deliver them
 to the provider. The catalog stream updates open avatars without a reload.
 
-## Instance daily budgets
+## Instance budgets
+
+The operator can also cap monthly spending and token usage.
+See [always-on settings](configuration.md#always-on-agents) and [budget recovery](runtime-operations-always-on.md#spending-limits).
 
 The instance list and show results include `daily_budget` and
 `daily_budget_usage` when the operator configured caps. `has_unpriced_usage`
