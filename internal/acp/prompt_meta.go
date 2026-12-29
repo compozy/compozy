@@ -71,22 +71,22 @@ func (m PromptMeta) ToMap() (acpsdk.Meta, error) {
 	return m.Normalize().sdkMeta()
 }
 
-func (normalized PromptMeta) sdkMeta() (acpsdk.Meta, error) {
+func (m PromptMeta) sdkMeta() (acpsdk.Meta, error) {
 	fields := make(map[string]any, 5)
-	if normalized.Origin != nil {
-		fields["origin"] = normalized.Origin.DisplayOrigin()
+	if m.Origin != nil {
+		fields["origin"] = m.Origin.DisplayOrigin()
 	}
-	if normalized.TurnSource != "" {
-		fields["turn_source"] = normalized.TurnSource
+	if m.TurnSource != "" {
+		fields["turn_source"] = m.TurnSource
 	}
-	if normalized.Synthetic != nil {
-		fields["synthetic"] = normalized.Synthetic
+	if m.Synthetic != nil {
+		fields["synthetic"] = m.Synthetic
 	}
-	if normalized.Judge != nil {
-		fields["judge"] = normalized.Judge
+	if m.Judge != nil {
+		fields["judge"] = m.Judge
 	}
-	if normalized.System != nil {
-		fields["system"] = normalized.System
+	if m.System != nil {
+		fields["system"] = m.System
 	}
 	return acpsdk.NewMeta(fields)
 }
@@ -96,41 +96,41 @@ func (m PromptMeta) Validate() error {
 	return m.Normalize().validateNormalized()
 }
 
-func (normalized PromptMeta) validateNormalized() error {
-	if normalized.System != nil {
-		if err := normalized.System.Validate(); err != nil {
+func (m PromptMeta) validateNormalized() error {
+	if m.System != nil {
+		if err := m.System.Validate(); err != nil {
 			return err
 		}
 	}
-	if normalized.Judge != nil {
-		if err := normalized.Judge.Validate(); err != nil {
+	if m.Judge != nil {
+		if err := m.Judge.Validate(); err != nil {
 			return err
 		}
 	}
-	if normalized.Origin != nil {
-		if err := normalized.Origin.Validate(); err != nil {
+	if m.Origin != nil {
+		if err := m.Origin.Validate(); err != nil {
 			return err
 		}
-		if normalized.TurnSource == PromptTurnSourceSynthetic {
+		if m.TurnSource == PromptTurnSourceSynthetic {
 			return invalidPromptMetadata("acp: synthetic prompt cannot include origin")
 		}
 	}
-	switch normalized.TurnSource {
+	switch m.TurnSource {
 	case "", PromptTurnSourceUser:
-		if normalized.Synthetic != nil {
+		if m.Synthetic != nil {
 			return invalidPromptMetadata("acp: user prompt metadata cannot include synthetic fields")
 		}
 		return nil
 	case PromptTurnSourceSynthetic:
-		if normalized.Judge != nil {
+		if m.Judge != nil {
 			return invalidPromptMetadata("acp: synthetic prompt metadata cannot include judge fields")
 		}
-		if normalized.Synthetic == nil {
+		if m.Synthetic == nil {
 			return invalidPromptMetadata("acp: synthetic prompt metadata requires synthetic fields")
 		}
-		return normalized.Synthetic.Validate()
+		return m.Synthetic.Validate()
 	default:
-		return invalidPromptMetadata(fmt.Sprintf("acp: invalid prompt turn source %q", normalized.TurnSource))
+		return invalidPromptMetadata(fmt.Sprintf("acp: invalid prompt turn source %q", m.TurnSource))
 	}
 }
 

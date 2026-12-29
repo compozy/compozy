@@ -632,10 +632,10 @@ func TestACPControlRequestDeadlines(t *testing.T) {
 					ResumeSessionID: tc.resume,
 					Permissions:     compozyconfig.PermissionModeApproveAll,
 					PreferredModel:  tc.model,
-					RenewHostedMCP: func(context.Context) ([]compozyconfig.MCPServer, error) {
+					MCPStartup: &MCPStartupHooks{Renew: func(context.Context) ([]compozyconfig.MCPServer, error) {
 						renewals++
 						return []compozyconfig.MCPServer{{Name: "hosted", Command: "replacement"}}, nil
-					},
+					}},
 				},
 			)
 			if (tc.scenario == "stall_new" && renewals != 1) || (tc.scenario != "stall_new" && renewals != 0) {

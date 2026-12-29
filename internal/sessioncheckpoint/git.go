@@ -67,29 +67,7 @@ func (g gitRepo) stream(ctx context.Context, in io.Reader, out io.Writer, args .
 	}
 	cmd.WaitDelay = gitOutputDrainLimit
 	cmd.Dir, cmd.Stdin, cmd.Stdout = g.dir, in, out
-	cmd.Env = slices.DeleteFunc(procutil.FilteredDaemonEnv(nil), func(entry string) bool {
-		return strings.HasPrefix(strings.ToUpper(entry), "GIT_")
-	})
-	// Only this read-only lookup can consult user configuration. Commands that
-	// read or write repository data still run without global filters or hooks.
-	if slices.Equal(args, []string{"config", "--path", "--get", "core.excludesFile"}) {
-		if global, ok := os.LookupEnv("GIT_CONFIG_GLOBAL"); ok {
-			cmd.Env = append(cmd.Env, "GIT_CONFIG_GLOBAL="+global)
-		}
-	} else {
-		cmd.Env = append(cmd.Env, "GIT_CONFIG_GLOBAL="+os.DevNull)
-	}
-	cmd.Env = append(cmd.Env, "GIT_CONFIG_NOSYSTEM=1",
-		"GIT_OPTIONAL_LOCKS=0", "GIT_NO_LAZY_FETCH=1", "GIT_NO_REPLACE_OBJECTS=1", "GIT_TERMINAL_PROMPT=0")
-	if g.gitDir != "" {
-		cmd.Env = append(cmd.Env, "GIT_DIR="+g.gitDir)
-	}
-	if g.workTree != "" {
-		cmd.Env = append(cmd.Env, "GIT_WORK_TREE="+g.workTree)
-	}
-	if g.index != "" {
-		cmd.Env = append(cmd.Env, "GIT_INDEX_FILE="+g.index)
-	}
+	cmd.Env = g.commandEnv(args)
 	var diagnostic bytes.Buffer
 	if slices.Equal(args, []string{"rev-parse", "--show-toplevel"}) {
 		cmd.Env = append(cmd.Env, "LC_ALL=C")
@@ -122,6 +100,33 @@ func (g gitRepo) stream(ctx context.Context, in io.Reader, out io.Writer, args .
 		return fmt.Errorf("checkpoint Git %s failed: %w", command, err)
 	}
 	return nil
+}
+
+func (g gitRepo) commandEnv(args []string) []string {
+	env := slices.DeleteFunc(procutil.FilteredDaemonEnv(nil), func(entry string) bool {
+		return strings.HasPrefix(strings.ToUpper(entry), "GIT_")
+	})
+	// Only this read-only lookup can consult user configuration. Commands that
+	// read or write repository data still run without global filters or hooks.
+	if slices.Equal(args, []string{"config", "--path", "--get", "core.excludesFile"}) {
+		if global, ok := os.LookupEnv("GIT_CONFIG_GLOBAL"); ok {
+			env = append(env, "GIT_CONFIG_GLOBAL="+global)
+		}
+	} else {
+		env = append(env, "GIT_CONFIG_GLOBAL="+os.DevNull)
+	}
+	env = append(env, "GIT_CONFIG_NOSYSTEM=1",
+		"GIT_OPTIONAL_LOCKS=0", "GIT_NO_LAZY_FETCH=1", "GIT_NO_REPLACE_OBJECTS=1", "GIT_TERMINAL_PROMPT=0")
+	if g.gitDir != "" {
+		env = append(env, "GIT_DIR="+g.gitDir)
+	}
+	if g.workTree != "" {
+		env = append(env, "GIT_WORK_TREE="+g.workTree)
+	}
+	if g.index != "" {
+		env = append(env, "GIT_INDEX_FILE="+g.index)
+	}
+	return env
 }
 
 // Seed imports can continue after the capture deadline. Keep interactive Git commands at normal disk priority.

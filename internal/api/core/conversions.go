@@ -95,8 +95,24 @@ func (parts sessionRowParts) payload(info *session.Info, spawnMaxChildren int, n
 		CreatedAt:                 info.CreatedAt,
 		UpdatedAt:                 info.UpdatedAt,
 	}
+	parts.populateRuntimeAndLineage(&payload, info, spawnMaxChildren)
+	if activity := RuntimeActivityPayloadFromSessionMeta(info.Liveness, now); activity != nil {
+		payload.Activity = activity
+	}
+	payload.Derivation = sessionDerivationPayload(info)
+	payload.ParentTitle = info.ParentTitle
+	payload.TreeParentSessionID = info.TreeParentSessionID
+	if info.BoardColumn != "" {
+		payload.BoardColumn = info.BoardColumn
+	}
+	return payload
+}
+
+func (parts sessionRowParts) populateRuntimeAndLineage(
+	payload *contract.SessionPayload, info *session.Info, spawnMaxChildren int,
+) {
 	// Effective runtime still depends on negotiated options when the client omits their catalogs.
-	populateSessionRuntimePayload(&payload, info)
+	populateSessionRuntimePayload(payload, info)
 	lineage := info.Lineage
 	if parts.capabilities {
 		payload.AvailableCommands = availableCommandPayloads(info.AdvertisedCommands)
@@ -108,16 +124,6 @@ func (parts sessionRowParts) payload(info *session.Info, spawnMaxChildren int, n
 		lineage = &compact
 	}
 	payload.Lineage = contract.SessionLineagePayloadWithSpawnDefault(lineage, spawnMaxChildren)
-	if activity := RuntimeActivityPayloadFromSessionMeta(info.Liveness, now); activity != nil {
-		payload.Activity = activity
-	}
-	payload.Derivation = sessionDerivationPayload(info)
-	payload.ParentTitle = info.ParentTitle
-	payload.TreeParentSessionID = info.TreeParentSessionID
-	if info.BoardColumn != "" {
-		payload.BoardColumn = info.BoardColumn
-	}
-	return payload
 }
 
 func sessionChildrenPayload(counts *store.SessionBoardCounts) *contract.SessionChildrenPayload {

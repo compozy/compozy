@@ -74,30 +74,7 @@ func (m *Manager) prepareSessionLaunch(
 	}
 	m.constrainTriageLaunch(spec, runtime, &startOpts)
 	startOpts.MCPServers = m.hostedMCPBudgetedServers(runtime.agent.Harness, startOpts)
-	if startOpts.StartHostedMCPHTTP != nil && len(startOpts.MCPServers) == 1 &&
-		startOpts.MCPServers[0].Name == toolmeta.HostedServerName &&
-		slices.Contains(startOpts.MCPServers[0].Args, toolmeta.HostedBindNonceFlag) {
-		retry := startOpts
-		startOpts.RenewHostedMCP = func(ctx context.Context) ([]compozyconfig.MCPServer, error) {
-			release, err := acquireSessionStartLaunchCommit(ctx, run)
-			if err != nil {
-				return nil, err
-			}
-			defer release()
-			if err := context.Cause(ctx); err != nil {
-				return nil, err
-			}
-			servers, err := m.sessionMCPServers(ctx, spec, runtime.agent, runtime.agentDef)
-			if err != nil {
-				return nil, err
-			}
-			if len(servers) != 1 {
-				return nil, ErrHostedMCPUnavailable
-			}
-			retry.MCPServers = servers
-			return m.hostedMCPBudgetedServers(runtime.agent.Harness, retry), nil
-		}
-	}
+	startOpts.MCPStartup = m.hostedMCPRetryHooks(spec, runtime, run, startOpts)
 
 	if spec.resumeReplay || spec.resumeReplayBlock != "" {
 		if err := m.prepareSessionReplay(ctx, spec, session, runtime, startOpts.Command); err != nil {
@@ -108,6 +85,42 @@ func (m *Manager) prepareSessionLaunch(
 		return acp.StartOpts{}, err
 	}
 	return startOpts, nil
+}
+
+// The previous process consumed its launch nonce. A retry must use the same policy and a fresh launch.
+func (m *Manager) hostedMCPRetryHooks(
+	spec *sessionStartSpec,
+	runtime *sessionStartRuntime,
+	run *sessionStartRun,
+	opts acp.StartOpts,
+) *acp.MCPStartupHooks {
+	hooks := opts.MCPStartup.Value()
+	if hooks.StartHTTP == nil || len(opts.MCPServers) != 1 ||
+		opts.MCPServers[0].Name != toolmeta.HostedServerName ||
+		!slices.Contains(opts.MCPServers[0].Args, toolmeta.HostedBindNonceFlag) {
+		return opts.MCPStartup
+	}
+	hooks.Renew = func(ctx context.Context) ([]compozyconfig.MCPServer, error) {
+		release, err := acquireSessionStartLaunchCommit(ctx, run)
+		if err != nil {
+			return nil, err
+		}
+		defer release()
+		if err := context.Cause(ctx); err != nil {
+			return nil, err
+		}
+		servers, err := m.sessionMCPServers(ctx, spec, runtime.agent, runtime.agentDef)
+		if err != nil {
+			return nil, err
+		}
+		if len(servers) != 1 {
+			return nil, ErrHostedMCPUnavailable
+		}
+		retry := opts
+		retry.MCPServers = servers
+		return m.hostedMCPBudgetedServers(runtime.agent.Harness, retry), nil
+	}
+	return &hooks
 }
 
 func (m *Manager) commitSessionLaunchIdentity(
@@ -179,18 +192,7 @@ func (m *Manager) prepareHostedMCPStartup(
 			required: required, reloadTools: reloadTools,
 			agentName: startOpts.AgentName, provider: startOpts.ProviderName, command: startOpts.Command,
 		}
-		if launcher, ok := m.hostedMCP.(hostedHTTPLauncher); ok && required {
-			startOpts.StartHostedMCPHTTP = func(ctx context.Context, server compozyconfig.MCPServer) (*mcpbridge.Bridge, error) {
-				bridge, err := launcher.StartHostedMCPHTTP(ctx, session.ID, server)
-				if bridge != nil {
-					gate.reloadTools = true
-					session.mu.Lock()
-					session.hostedMCPRequiresReload = true
-					session.mu.Unlock()
-				}
-				return bridge, err
-			}
-		}
+		m.configureHostedHTTP(session, &gate, &startOpts)
 		prompt, manifest := startOpts.SystemPrompt, startOpts.StartupManifest
 		finalize := startOpts.FinalizeStartup
 		startOpts.FinalizeStartup = func(ctx context.Context) (string, acp.StartupManifest, error) {
@@ -206,6 +208,25 @@ func (m *Manager) prepareHostedMCPStartup(
 	}
 
 	return startOpts
+}
+
+func (m *Manager) configureHostedHTTP(session *Session, gate *hostedMCPGate, opts *acp.StartOpts) {
+	launcher, ok := m.hostedMCP.(hostedHTTPLauncher)
+	if !ok || !gate.required {
+		return
+	}
+	hooks := opts.MCPStartup.Value()
+	hooks.StartHTTP = func(ctx context.Context, server compozyconfig.MCPServer) (*mcpbridge.Bridge, error) {
+		bridge, err := launcher.StartHostedMCPHTTP(ctx, session.ID, server)
+		if bridge != nil {
+			gate.reloadTools = true
+			session.mu.Lock()
+			session.hostedMCPRequiresReload = true
+			session.mu.Unlock()
+		}
+		return bridge, err
+	}
+	opts.MCPStartup = &hooks
 }
 
 // On Windows, launch the hosted child directly so its bind does not depend
@@ -314,7 +335,7 @@ func (m *Manager) constrainTriageLaunch(
 		startOpts.SetExecutionPolicy(acp.ExecutionPolicyTriage)
 		startOpts.Permissions = compozyconfig.PermissionModeApproveReads
 		startOpts.MCPServers = slices.Clone(runtime.mcpServers)
-		startOpts.ActivateMCPServers = m.sessionMCPServerActivator(spec.sessionID, runtime.mcpServers)
+		m.configureSessionMCPActivation(spec.sessionID, startOpts)
 		startOpts.CheckInTools = len(runtime.mcpServers) > 0
 	}
 }

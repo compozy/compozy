@@ -9,6 +9,7 @@ import (
 
 	"github.com/compozy/compozy/internal/workspaceaccess"
 
+	"github.com/compozy/compozy/internal/acp"
 	compozyconfig "github.com/compozy/compozy/internal/config"
 	"github.com/compozy/compozy/internal/store"
 )
@@ -131,17 +132,17 @@ func sessionRequiresHostedMCP(spec *sessionStartSpec, resolved compozyconfig.Res
 	return len(policy.Tools) > 0 && (!policy.MaterializedTools || !resolved.SessionMCP)
 }
 
-func (m *Manager) sessionMCPServerActivator(
-	sessionID string,
-	servers []compozyconfig.MCPServer,
-) func(context.Context) error {
-	if m.hostedMCP == nil || len(servers) == 0 {
-		return nil
+func (m *Manager) configureSessionMCPActivation(sessionID string, opts *acp.StartOpts) {
+	if m.hostedMCP == nil || len(opts.MCPServers) == 0 {
+		opts.MCPStartup = nil
+		return
 	}
-	return func(ctx context.Context) error {
+	hooks := opts.MCPStartup.Value()
+	hooks.Activate = func(ctx context.Context) error {
 		if err := m.hostedMCP.ArmLaunch(ctx, sessionID); err != nil {
 			return fmt.Errorf("session: arm hosted MCP launch for %q: %w", sessionID, err)
 		}
 		return nil
 	}
+	opts.MCPStartup = &hooks
 }

@@ -52,14 +52,16 @@ func TestTokenUsageParsing(t *testing.T) {
 			after.ContextUsed == nil || *after.ContextUsed != 30 || after.TurnID != "token-turn" {
 			t.Fatalf("usage before = %+v, after = %+v", before, after)
 		}
-		if err := send(
-			"sess-direct",
-			`{"sessionUpdate":"token_usage","usage":{"totalTokens":9223372036854775807}}`,
-		); err == nil || !strings.Contains(err.Error(), `token count exceeds the range for turn "token-turn"`) {
-			t.Fatalf("expected a token count overflow for token-turn, got %v", err)
-		}
-		if got := active.snapshotUsage(); !reflect.DeepEqual(got, *after) {
-			t.Fatalf("overflow changed the usage to %+v", got)
+		// Reject both a cumulative overflow and an individual count outside the signed range.
+		for _, count := range []string{"9223372036854775807", "9223372036854775808"} {
+			frame := `{"sessionUpdate":"token_usage","usage":{"totalTokens":` + count + `}}`
+			err := send("sess-direct", frame)
+			if err == nil || !strings.Contains(err.Error(), `token count exceeds the range for turn "token-turn"`) {
+				t.Fatalf("expected a token count overflow for %s, got %v", count, err)
+			}
+			if got := active.snapshotUsage(); !reflect.DeepEqual(got, *after) {
+				t.Fatalf("overflow changed the usage to %+v", got)
+			}
 		}
 		legacy := active.mergePromptUsage(
 			tokenUsageFromPromptResponse("token-turn", &wireUsage{TotalTokens: new(int64(19))}),

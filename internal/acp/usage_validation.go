@@ -115,10 +115,11 @@ func (a *activePromptState) addModelUsage(call acpsdk.Usage) (TokenUsage, error)
 		if *field.total != nil {
 			prior = **field.total
 		}
-		if *field.delta > uint64(math.MaxInt64-prior) {
+		delta := *field.delta
+		if delta > math.MaxInt64 || prior > math.MaxInt64-int64(delta) {
 			return TokenUsage{}, fmt.Errorf("acp: the token count exceeds the range for turn %q", a.turnID)
 		}
-		*field.total = new(prior + int64(*field.delta))
+		*field.total = new(prior + int64(delta))
 	}
 	next.TurnID, next.Timestamp = a.turnID, timeNowUTC()
 	a.usage = next

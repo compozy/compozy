@@ -24,8 +24,8 @@ import (
 // server through a loopback HTTP bridge owned by the agent process.
 func (d *Driver) prepareSessionMCPServers(ctx context.Context, process *AgentProcess, opts StartOpts) error {
 	process.setHostedToolIdentity(opts)
-	if canStartHostedMCPHTTP(process, opts) {
-		bridge, err := opts.StartHostedMCPHTTP(ctx, opts.MCPServers[0])
+	if start := opts.MCPStartup.Value().StartHTTP; start != nil && canStartHostedMCPHTTP(process, opts) {
+		bridge, err := start(ctx, opts.MCPServers[0])
 		if err != nil {
 			return WrapFailure(store.FailureStartup, "hosted MCP HTTP startup failed", err)
 		}
@@ -81,7 +81,7 @@ func httpMCPServer(bridge *mcpbridge.Bridge) acpsdk.McpServer {
 }
 
 func canStartHostedMCPHTTP(process *AgentProcess, opts StartOpts) bool {
-	if opts.StartHostedMCPHTTP == nil || len(opts.MCPServers) != 1 || !process.CapsSnapshot().SupportsHTTPMCP ||
+	if len(opts.MCPServers) != 1 || !process.CapsSnapshot().SupportsHTTPMCP ||
 		(opts.ProviderConfig != nil && opts.ProviderConfig.SessionMCPTransport == compozyconfig.MCPServerTransportStdio) {
 		return false
 	}

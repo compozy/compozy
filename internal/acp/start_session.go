@@ -150,9 +150,17 @@ func (d *Driver) applySessionConfiguration(
 	if normalized.RuntimeStrategy != RuntimeApplicationSessionConfig {
 		return nil
 	}
+	return d.applyStartupRuntimeConfig(ctx, process, normalized, initial)
+}
 
-	stageStartedAt = time.Now()
-	applied, err = d.applyStartupSessionModel(ctx, process, normalized, initial)
+func (d *Driver) applyStartupRuntimeConfig(
+	ctx context.Context,
+	process *AgentProcess,
+	normalized StartOpts,
+	initial []acpsdk.InitialSessionConfigOption,
+) error {
+	stageStartedAt := time.Now()
+	applied, err := d.applyStartupSessionModel(ctx, process, normalized, initial)
 	startTraceFrom(ctx).stage("set_model", stageOutcome(err, !applied), stageStartedAt)
 	if err != nil {
 		return WrapFailure(

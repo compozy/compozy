@@ -10,6 +10,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/compozy/compozy/internal/acpadapter"
 	contract "github.com/compozy/compozy/internal/diagnosticcontract"
 	"github.com/compozy/compozy/internal/diagnostics"
 	"github.com/compozy/compozy/internal/providerexec"
@@ -57,7 +58,7 @@ func (n *npxInstallations) shutdown(ctx context.Context) error {
 // Recognize resolved runner paths on Unix and Windows.
 func isNPX(command string) bool {
 	base := strings.ToLower(filepath.Base(command))
-	return base == "npx" || base == "npx.cmd" || base == "npx.exe"
+	return base == acpadapter.NPXExecutable || base == "npx.cmd" || base == "npx.exe"
 }
 
 // A no-op call resolves packages without starting the adapter or its ACP deadline.
@@ -327,6 +328,6 @@ func npxDiagnostic(stage string, cause error) error {
 		Category: contract.CategoryProvider, Severity: contract.SeverityWarn,
 		Title: "ACP adapter " + stage + " failed", Message: message,
 		DataFreshness: contract.FreshnessLive,
-	}, diagnostics.WithEvidence(map[string]any{stageLogKey: stage, "runner": "npx"}))
+	}, diagnostics.WithEvidence(map[string]any{stageLogKey: stage, "runner": acpadapter.NPXExecutable}))
 	return diagnostics.NewStructuredError(item, fmt.Errorf("acp: npx %s: %w", stage, cause))
 }

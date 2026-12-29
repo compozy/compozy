@@ -91,6 +91,27 @@ func (f *labelFilter) labelPageHits(
 	return matches, append(sourceArgs, args...), nil
 }
 
+func (f *labelFilter) labelPageUnits(q *store.SessionCatalogPageQuery, partition string) string {
+	unit, key, pinJoin, pin := "member", "member", "", "'' AS pin_id,0 AS pin_position"
+	if q.Labels.View == labelThreadView {
+		unit, key = labelOwnerColumn, labelOwnerColumn
+	}
+	if q.Sort == sessionCatalogSortLabel {
+		key = labelOwnerColumn
+	}
+	if q.Sort == sessionCatalogSortPinned {
+		pinJoin = " JOIN (" + sessionPinScopeCTE + "SELECT * FROM pin_scope) ON pin_member=member"
+		pin = "pin_root AS pin_id,pin_root_position AS pin_position"
+		unit = "pin_root"
+	}
+	membership := "hits JOIN membership ON mid=member"
+	if f.projectRows {
+		membership = "(SELECT member,signal,member AS owner,0 AS class,0 AS rank,'' AS tie FROM hits)"
+	}
+	return ` units AS (SELECT member,signal,owner,class,rank,tie,` + unit + ` AS unit,` + key + ` AS sort_id,` + pin + `
+ FROM ` + membership + pinJoin + partition + `)`
+}
+
 func (f *labelFilter) matchingRows(
 	ctx context.Context,
 	tx sessionCatalogRowQuerier,
@@ -138,18 +159,6 @@ func (f *labelFilter) matchingRows(
 			ctx, statement, slices.Concat(args, []any{string(live)}, folderArgs, windowArgs, []any{q.Limit})...,
 		)
 	}
-	unit, key, pinJoin, pin := "member", "member", "", "'' AS pin_id,0 AS pin_position"
-	if q.Labels.View == labelThreadView {
-		unit, key = labelOwnerColumn, labelOwnerColumn
-	}
-	if q.Sort == sessionCatalogSortLabel {
-		key = labelOwnerColumn
-	}
-	if q.Sort == sessionCatalogSortPinned {
-		pinJoin = " JOIN (" + sessionPinScopeCTE + "SELECT * FROM pin_scope) ON pin_member=member"
-		pin = "pin_root AS pin_id,pin_root_position AS pin_position"
-		unit = "pin_root"
-	}
 	args = append(args, folderArgs...)
 	keys, keyArgs, err := catalogInstanceSource(q, "sessions", nil)
 	if err != nil {
@@ -158,10 +167,6 @@ func (f *labelFilter) matchingRows(
 	args = append(args, keyArgs...)
 	args = append(args, windowArgs...)
 	args = append(args, q.Limit)
-	membership := "hits JOIN membership ON mid=member"
-	if f.projectRows {
-		membership = "(SELECT member,signal,member AS owner,0 AS class,0 AS rank,'' AS tie FROM hits)"
-	}
 	var relation string
 	var bindings []any
 	cycle := "0"
@@ -179,8 +184,7 @@ func (f *labelFilter) matchingRows(
  value->>'Band' AS live_band,value->>'Title' AS live_title FROM json_each(?)
  ), hits AS (` + matches + `
  UNION ALL SELECT lid,signal FROM live WHERE matched=1),
- units AS (SELECT member,signal,owner,class,rank,tie,` + unit + ` AS unit,` + key + ` AS sort_id,` + pin + `
- FROM ` + membership + pinJoin + partition + `),
+` + f.labelPageUnits(&q, partition) + `,
  keys AS (SELECT id,created_at,updated_at,` + labelSortColumns(q) + ` FROM ` + keys + `),
  ranked AS (
  SELECT units.*,COALESCE(created,created_at) AS stamp,COALESCE(pri,disk_primary) AS primary_at,

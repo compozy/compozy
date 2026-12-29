@@ -53,12 +53,9 @@ func (d *Daemon) buildHostedMCPService(state *bootState) (*mcppkg.HostedService,
 	if err != nil {
 		return nil, fmt.Errorf("daemon: resolve hosted MCP executable: %w", err)
 	}
-	var proxy mcppkg.HostedProxyClient
-	if d.hostedProxyClient != nil && state.cfg.Daemon.Socket != "" {
-		proxy, err = d.hostedProxyClient(state.cfg.Daemon.Socket, state.cfg.Client.RequestTimeout)
-		if err != nil {
-			return nil, fmt.Errorf("daemon: create the hosted MCP client: %w", err)
-		}
+	proxy, err := d.newHostedProxyClient(state)
+	if err != nil {
+		return nil, fmt.Errorf("daemon: create the hosted MCP client: %w", err)
 	}
 	return mcppkg.NewHostedService(&mcppkg.HostedConfig{
 		ProxyClient:       proxy,
@@ -108,6 +105,13 @@ func (d *Daemon) buildHostedMCPService(state *bootState) (*mcppkg.HostedService,
 			}
 		},
 	})
+}
+
+func (d *Daemon) newHostedProxyClient(state *bootState) (mcppkg.HostedProxyClient, error) {
+	if d.hostedProxyClient == nil || state.cfg.Daemon.Socket == "" {
+		return nil, nil
+	}
+	return d.hostedProxyClient(state.cfg.Daemon.Socket, state.cfg.Client.RequestTimeout)
 }
 
 func (l hostedMCPLauncherAdapter) Launch(

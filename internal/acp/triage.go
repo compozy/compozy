@@ -58,7 +58,7 @@ func constrainTriageStart(opts StartOpts) (StartOpts, error) {
 		})
 	} else {
 		opts.MCPServers = nil
-		opts.ActivateMCPServers = nil
+		opts.MCPStartup = nil
 	}
 	return opts, nil
 }

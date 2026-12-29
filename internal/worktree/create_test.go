@@ -1032,7 +1032,8 @@ func TestServiceCreate(t *testing.T) {
 					opts.Branch, opts.BaseRef, opts.ExtensionOwner = "waiting", "first", "swarm"
 				}
 				done := make(chan error, 1)
-				if tc.accepted {
+				switch {
+				case tc.accepted:
 					_, op, err := f.service.startAcceptedCreation(t.Context(), f.workspace.ID, opts)
 					if err != nil {
 						t.Fatal(err)
@@ -1042,12 +1043,12 @@ func TestServiceCreate(t *testing.T) {
 						_, err := op.result()
 						done <- err
 					}()
-				} else if tc.child {
+				case tc.child:
 					go func() {
 						_, _, err := f.service.CreateOrAdoptChild(t.Context(), f.workspace.ID, opts)
 						done <- err
 					}()
-				} else {
+				default:
 					go func() {
 						_, err := f.service.Create(t.Context(), f.workspace.ID, opts)
 						done <- err

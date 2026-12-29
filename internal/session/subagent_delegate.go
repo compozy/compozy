@@ -162,19 +162,26 @@ func (s *subagentService) Delegate(ctx context.Context, req SubagentRequest) (re
 		unlock()
 		return s.replay(ctx, &row)
 	}
-	finishFlight := s.trackFlight(id)
-	s.publish(ctx, &row)
-	s.runtime.PublishParent(ctx, row.ParentSessionID)
-	opts := subagentSpawnOptions(&row, resolution.target, resolution.mode, resolution.policy)
-	opts.resolvedParentAuthority = resolution.authority
-	start := &subagentStart{req: req, parent: snap.Info, row: row, opts: opts, finish: finishFlight}
+	start := s.prepareDelegationStart(ctx, &req, snap.Info, &row, &resolution)
 	queued, err := s.scheduleSubagent(ctx, start, resolution.limit)
 	unlock()
 	if err != nil {
-		defer finishFlight()
+		defer start.finish()
 		return s.failDelegation(ctx, &row, "", err)
 	}
 	return s.acceptSubagentStart(ctx, req, &row, start, queued)
+}
+
+// Register the flight before publishing its reservation under the parent lock.
+func (s *subagentService) prepareDelegationStart(
+	ctx context.Context, req *SubagentRequest, parent *Info, row *store.SessionSubagent, resolution *subagentResolution,
+) *subagentStart {
+	finish := s.trackFlight(row.ID)
+	s.publish(ctx, row)
+	s.runtime.PublishParent(ctx, row.ParentSessionID)
+	opts := subagentSpawnOptions(row, resolution.target, resolution.mode, resolution.policy)
+	opts.resolvedParentAuthority = resolution.authority
+	return &subagentStart{req: *req, parent: parent, row: *row, opts: opts, finish: finish}
 }
 
 // launchDelegation isolates and starts the child of a reserved delegation.
@@ -206,37 +213,19 @@ func (s *subagentService) startDelegation(
 	if err != nil {
 		return s.handleSubagentSpawnFailure(ctx, row, child, err)
 	}
-	unlock := s.lock(row.ParentSessionID)
-	current, readErr := s.store.GetSubagent(ctx, row.WorkspaceID, row.ID)
-	if readErr != nil {
-		unlock()
-		if errors.Is(readErr, store.ErrSubagentNotFound) {
-			// A delete won before the child was linked: the child session is the only
-			// leftover, so remove it instead of finalizing a row that no longer exists.
-			s.deleteOrphanChild(ctx, child)
-			return Subagent{}, ErrSubagentNotFound
-		}
-		return s.failDelegation(ctx, row, child, readErr)
-	}
-	if store.IsSubagentStatusTerminal(current.Status) {
-		unlock()
-		return s.stopCanceledDelegation(ctx, row, &current, child)
-	}
-
-	linked, err := s.store.LinkChild(ctx, id, child, s.now().UTC())
-	if err == nil {
-		row = &linked
-		s.publish(ctx, row)
-	}
-	unlock()
+	current, linked, err := s.linkDelegationChild(ctx, row, child)
 	if err != nil {
 		if errors.Is(err, store.ErrSubagentNotFound) {
-			// The roster row was deleted between the read and the link.
+			// Deletion won before the link. Only the child session remains.
 			s.deleteOrphanChild(ctx, child)
 			return Subagent{}, ErrSubagentNotFound
 		}
 		return s.failDelegation(ctx, row, child, err)
 	}
+	if !linked {
+		return s.stopCanceledDelegation(ctx, row, &current, child)
+	}
+	row = &current
 	// An isolated queue worker owns rollback through first prompt admission.
 	if opts.queuedGrant == nil || row.Isolation != SubagentIsolationWorktree {
 		finishFlight()
@@ -281,6 +270,22 @@ func (s *subagentService) startDelegation(
 		return presentSubagent(row), nil
 	}
 	return s.Get(ctx, row.WorkspaceID, id)
+}
+
+// Check cancellation and link the child under one parent lock. Cleanup runs after unlock.
+func (s *subagentService) linkDelegationChild(
+	ctx context.Context, row *store.SessionSubagent, child string,
+) (store.SessionSubagent, bool, error) {
+	defer s.lock(row.ParentSessionID)()
+	current, err := s.store.GetSubagent(ctx, row.WorkspaceID, row.ID)
+	if err != nil || store.IsSubagentStatusTerminal(current.Status) {
+		return current, false, err
+	}
+	linked, err := s.store.LinkChild(ctx, row.ID, child, s.now().UTC())
+	if err == nil {
+		s.publish(ctx, &linked)
+	}
+	return linked, err == nil, err
 }
 
 func (s *subagentService) stopCanceledDelegation(

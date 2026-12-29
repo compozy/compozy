@@ -772,21 +772,25 @@ func TestTriagePolicy(t *testing.T) {
 		) {
 			t.Fatalf("unknown provider err=%v", err)
 		}
+		hooks := &MCPStartupHooks{Activate: func(context.Context) error { t.Fatal("sidecars activated"); return nil }}
 		got, err := constrainTriageStart(
 			StartOpts{
-				PermissionPolicy:   &StartPermissionPolicy{ExecutionPolicy: ExecutionPolicyTriage},
-				ProviderName:       "test",
-				Permissions:        compozyconfig.PermissionModeApproveAll,
-				MCPServers:         []compozyconfig.MCPServer{{}},
-				ActivateMCPServers: func(context.Context) error { t.Fatal("sidecars activated"); return nil },
+				PermissionPolicy: &StartPermissionPolicy{ExecutionPolicy: ExecutionPolicyTriage},
+				ProviderName:     "test",
+				Permissions:      compozyconfig.PermissionModeApproveAll,
+				MCPServers:       []compozyconfig.MCPServer{{}},
+				MCPStartup:       hooks,
 			},
 		)
 		if err != nil {
 			t.Fatal(err)
 		}
 		if got.Permissions != compozyconfig.PermissionModeApproveReads || len(got.MCPServers) != 0 ||
-			got.ActivateMCPServers != nil {
+			got.MCPStartup != nil {
 			t.Fatalf("opts=%+v", got)
+		}
+		if hooks.Activate == nil {
+			t.Fatal("constraining triage changed the original launch callbacks")
 		}
 	})
 }

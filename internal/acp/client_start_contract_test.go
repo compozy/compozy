@@ -238,7 +238,7 @@ func TestStartActivatesMCPAfterInitializeBeforeSessionNegotiation(t *testing.T) 
 				Transport: compozyconfig.MCPServerTransportStdio,
 				Command:   "/bin/compozy",
 			}},
-			ActivateMCPServers: func(ctx context.Context) error {
+			MCPStartup: &MCPStartupHooks{Activate: func(ctx context.Context) error {
 				if err := ctx.Err(); err != nil {
 					return err
 				}
@@ -250,12 +250,12 @@ func TestStartActivatesMCPAfterInitializeBeforeSessionNegotiation(t *testing.T) 
 				}
 				activated = true
 				return nil
-			},
+			}},
 		})
 		defer stopProcess(t, driver, proc)
 
 		if !activated {
-			t.Fatal("ActivateMCPServers was not called")
+			t.Fatal("MCP activation did not run")
 		}
 		if !captureMethodExists(t, captureFile, acpsdk.AgentMethodSessionNew) {
 			t.Fatal("ACP session/new was not sent after MCP activation")
@@ -279,9 +279,9 @@ func TestStartActivatesMCPAfterInitializeBeforeSessionNegotiation(t *testing.T) 
 				Transport: compozyconfig.MCPServerTransportStdio,
 				Command:   "/bin/compozy",
 			}},
-			ActivateMCPServers: func(context.Context) error {
+			MCPStartup: &MCPStartupHooks{Activate: func(context.Context) error {
 				return activationErr
-			},
+			}},
 		})
 		if proc != nil {
 			defer stopProcess(t, driver, proc)
@@ -2913,10 +2913,12 @@ func TestStartMCPServersBridgeOverHTTP(t *testing.T) {
 				opts.Launcher = &recordingLauncher{}
 			}
 			called := false
-			opts.StartHostedMCPHTTP = func(context.Context, compozyconfig.MCPServer) (*mcpbridge.Bridge, error) {
-				called = true
-				// An unavailable listener leaves the original launch usable.
-				return nil, nil
+			opts.MCPStartup = &MCPStartupHooks{
+				StartHTTP: func(context.Context, compozyconfig.MCPServer) (*mcpbridge.Bridge, error) {
+					called = true
+					// An unavailable listener leaves the original launch usable.
+					return nil, nil
+				},
 			}
 			if err := New().prepareSessionMCPServers(t.Context(), proc, opts); err != nil {
 				t.Fatal(err)

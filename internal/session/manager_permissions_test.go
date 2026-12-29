@@ -639,7 +639,7 @@ func TestTriageSessionPermissions(t *testing.T) {
 			if opts.ExecutionPolicyValue() != "triage" ||
 				opts.Permissions != compozyconfig.PermissionModeApproveReads ||
 				len(opts.MCPServers) != 0 ||
-				opts.ActivateMCPServers != nil {
+				opts.MCPStartup != nil {
 				t.Fatalf(
 					"unsafe start opts: policy=%s permissions=%s mcp=%v",
 					opts.ExecutionPolicyValue(),
@@ -2227,7 +2227,7 @@ func TestDueInstanceTriagePolicy(t *testing.T) {
 		if opts.ExecutionPolicyValue() != "triage" ||
 			opts.Permissions != compozyconfig.PermissionModeApproveReads ||
 			len(opts.MCPServers) != 0 ||
-			opts.ActivateMCPServers != nil {
+			opts.MCPStartup != nil {
 			t.Fatalf("unsafe options: policy=%s permissions=%s", opts.ExecutionPolicyValue(), opts.Permissions)
 		}
 		var reports []agentinstance.Report

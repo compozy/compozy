@@ -22,6 +22,24 @@ type wireElicitationSchema struct {
 	Type        acpsdk.ElicitationSchemaType `json:"type,omitempty"`
 }
 
+func (schema wireElicitationSchema) requiredKeys() (map[string]struct{}, error) {
+	if schema.Type != "" && schema.Type != acpsdk.ElicitationSchemaTypeObject {
+		return nil, fmt.Errorf("%w: the form schema must describe an object", ErrElicitationUnsupported)
+	}
+	required := make(map[string]struct{}, len(schema.Required))
+	for _, key := range schema.Required {
+		if _, exists := schema.Properties[key]; !exists {
+			return nil, fmt.Errorf(
+				"%w: the form has no definition for required field %q",
+				ErrElicitationUnsupported,
+				key,
+			)
+		}
+		required[key] = struct{}{}
+	}
+	return required, nil
+}
+
 // elicitationQuestions renders a provider form as operator questions. String,
 // boolean and select fields are representable: oneOf and enum selects answer
 // with one choice, items.anyOf selects answer with a set. A form without fields
@@ -34,17 +52,9 @@ func elicitationQuestions(
 	requestMeta map[string]any,
 	nativeAgy bool,
 ) ([]elicitationQuestion, []string, error) {
-	if schema.Type != "" && schema.Type != acpsdk.ElicitationSchemaTypeObject {
-		return nil, nil, fmt.Errorf("%w: the form schema must describe an object", ErrElicitationUnsupported)
-	}
-	for _, key := range schema.Required {
-		if _, exists := schema.Properties[key]; !exists {
-			return nil, nil, fmt.Errorf(
-				"%w: the form has no definition for required field %q",
-				ErrElicitationUnsupported,
-				key,
-			)
-		}
+	required, err := schema.requiredKeys()
+	if err != nil {
+		return nil, nil, err
 	}
 	if len(schema.Properties) == 0 {
 		question, err := elicitationApprovalQuestion(message)
@@ -58,10 +68,6 @@ func elicitationQuestions(
 		keys = append(keys, key)
 	}
 	slices.Sort(keys)
-	required := make(map[string]struct{}, len(schema.Required))
-	for _, key := range schema.Required {
-		required[key] = struct{}{}
-	}
 	codexForm := elicitationIsCodexForm(requestMeta, schema.Properties)
 	// Pre-index optional Codex user_note companions keyed by their parent questionId.
 	noteCompanions := elicitationNoteCompanions(schema.Properties, required)

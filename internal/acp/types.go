@@ -79,6 +79,21 @@ const (
 	RuntimeLiveApplyNextTurn RuntimeLiveApplication = "next_turn"
 )
 
+// MCPStartupHooks controls the hosted tool launch across ACP process attempts.
+type MCPStartupHooks struct {
+	Activate  func(context.Context) error
+	Renew     func(context.Context) ([]compozyconfig.MCPServer, error)
+	StartHTTP func(context.Context, compozyconfig.MCPServer) (*mcpbridge.Bridge, error)
+}
+
+// Value gives each launch a copy so that configuring one attempt cannot change the others.
+func (h *MCPStartupHooks) Value() MCPStartupHooks {
+	if h == nil {
+		return MCPStartupHooks{}
+	}
+	return *h
+}
+
 // StartOpts defines how to launch and initialize an ACP agent process.
 type StartOpts struct {
 	PermissionPolicy  *StartPermissionPolicy
@@ -111,9 +126,7 @@ type StartOpts struct {
 	ProviderConfig         *compozyconfig.ProviderConfig
 	ProviderAuthEnv        *authproviders.ProbeEnv
 	PermissionEventHandler func(AgentEvent, bool)
-	ActivateMCPServers     func(context.Context) error
-	RenewHostedMCP         func(context.Context) ([]compozyconfig.MCPServer, error)
-	StartHostedMCPHTTP     func(context.Context, compozyconfig.MCPServer) (*mcpbridge.Bridge, error)
+	MCPStartup             *MCPStartupHooks
 	FinalizeStartup        func(context.Context) (string, StartupManifest, error)
 	CheckInTools           bool
 	Inspection             bool

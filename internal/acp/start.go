@@ -75,8 +75,8 @@ func (d *Driver) Start(ctx context.Context, opts StartOpts) (process *AgentProce
 			return survivingProcess(process, startErr), startErr
 		}
 		// A completed bind consumes the launch identity even if session/new times out.
-		if normalized.RenewHostedMCP != nil {
-			normalized.MCPServers, err = normalized.RenewHostedMCP(ctx)
+		if renew := normalized.MCPStartup.Value().Renew; renew != nil {
+			normalized.MCPServers, err = renew(ctx)
 			if err != nil {
 				return nil, WrapFailure(
 					store.FailureStartup,
@@ -124,8 +124,9 @@ func (d *Driver) startSessionAttempt(ctx context.Context, normalized StartOpts) 
 		return process, err
 	}
 	stageStartedAt := time.Now()
-	err = activateMCPServers(ctx, normalized)
-	startTraceFrom(ctx).stage("mcp_activation", stageOutcome(err, normalized.ActivateMCPServers == nil), stageStartedAt)
+	activate := normalized.MCPStartup.Value().Activate
+	err = activateMCPServers(ctx, activate)
+	startTraceFrom(ctx).stage("mcp_activation", stageOutcome(err, activate == nil), stageStartedAt)
 	if err != nil {
 		return process, err
 	}
@@ -154,11 +155,11 @@ func (d *Driver) startSessionAttempt(ctx context.Context, normalized StartOpts) 
 	return process, nil
 }
 
-func activateMCPServers(ctx context.Context, opts StartOpts) error {
-	if opts.ActivateMCPServers == nil {
+func activateMCPServers(ctx context.Context, activate func(context.Context) error) error {
+	if activate == nil {
 		return nil
 	}
-	if err := opts.ActivateMCPServers(ctx); err != nil {
+	if err := activate(ctx); err != nil {
 		return WrapFailure(store.FailureStartup, "hosted MCP activation failed", err)
 	}
 	return nil

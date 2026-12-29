@@ -35,6 +35,7 @@ func ExecAfterSetup(args []string) error {
 	if err != nil {
 		return fmt.Errorf("identify adapter directory: %w", err)
 	}
+	// #nosec G204 -- The wrapper passes absolute Node and adapter paths as separate arguments without a shell.
 	if err := syscall.Exec(args[1], args[1:], LaunchEnvironment(os.Environ(), cwd)); err != nil {
 		return fmt.Errorf("start managed adapter after account setup: %w", err)
 	}

@@ -47,7 +47,7 @@ var loadCatalog = sync.OnceValues(func() (catalog, error) {
 	c := catalog{adapters: make(map[string]Adapter), commands: make(map[string]Adapter)}
 	for name, provider := range compozyconfig.BuiltinProviders() {
 		parsed, err := compozyconfig.ParseLaunchCommand(provider.Command)
-		if err != nil || parsed.Executable != "npx" || len(parsed.Args) < 2 {
+		if err != nil || parsed.Executable != NPXExecutable || len(parsed.Args) < 2 {
 			continue
 		}
 		pkg, tag, _ := cutVersion(parsed.Args[1])
@@ -125,8 +125,12 @@ func Adapters() ([]Adapter, error) {
 	), nil
 }
 
-// WrapperFlag opts a setup executable into managed adapter selection.
-const WrapperFlag = "--compozy-acp"
+const (
+	// NPXExecutable identifies the bare runner in managed adapter commands.
+	NPXExecutable = "npx"
+	// WrapperFlag opts a setup executable into managed adapter selection.
+	WrapperFlag = "--compozy-acp"
+)
 
 // Match keeps the configured wrapper and manages only an exact built-in command.
 func Match(command string) (Adapter, []string, bool) {
@@ -140,8 +144,8 @@ func Match(command string) (Adapter, []string, bool) {
 // MatchLaunch shares one selection rule between provider status and local launches.
 func MatchLaunch(parsed compozyconfig.LaunchCommand) (Adapter, []string, bool) {
 	args := parsed.Args
-	if parsed.Executable != "npx" {
-		if len(args) < 2 || args[0] != WrapperFlag || args[1] != "npx" {
+	if parsed.Executable != NPXExecutable {
+		if len(args) < 2 || args[0] != WrapperFlag || args[1] != NPXExecutable {
 			return Adapter{}, nil, false
 		}
 		args = args[2:]

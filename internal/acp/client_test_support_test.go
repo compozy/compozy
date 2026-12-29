@@ -128,7 +128,7 @@ func startHelperProcess(
 	opts.ProviderName = overrides.ProviderName
 	opts.ProviderConfig = overrides.ProviderConfig
 	opts.ProviderAuthEnv = overrides.ProviderAuthEnv
-	opts.ActivateMCPServers = overrides.ActivateMCPServers
+	opts.MCPStartup = overrides.MCPStartup
 	opts.FinalizeStartup = overrides.FinalizeStartup
 	opts.InputOnly = overrides.InputOnly
 	opts.LeanEnvironment = overrides.LeanEnvironment

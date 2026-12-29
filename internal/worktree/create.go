@@ -78,18 +78,9 @@ func (s *Service) CancelCreate(ctx context.Context, workspaceID, ref string) err
 		return err
 	}
 	defer release()
-	current, err := s.store.Get(ctx, workspaceID, worktreeID)
-	if errors.Is(err, ErrNotFound) {
-		return ErrNotFound
-	}
+	current, err := s.pendingForCancel(ctx, workspaceID, item)
 	if err != nil {
-		return fmt.Errorf("worktree: reread create cancellation target: %w", err)
-	}
-	if current == nil || current.ID != worktreeID {
-		return ErrNotFound
-	}
-	if current.State != StatePending || !current.CreatedAt.Equal(item.CreatedAt) {
-		return ErrNotPending
+		return err
 	}
 	if s.locks.checkoutQueued(commonDir, *current) {
 		// An accepted operation can register after the initial lookup. It needs
@@ -117,6 +108,23 @@ func (s *Service) CancelCreate(ctx context.Context, workspaceID, ref string) err
 	s.invalidateDiscovery(workspaceID)
 	s.emit(ctx, EventCreationCanceled, *current)
 	return nil
+}
+
+func (s *Service) pendingForCancel(ctx context.Context, workspaceID string, item *Worktree) (*Worktree, error) {
+	current, err := s.store.Get(ctx, workspaceID, item.ID)
+	if errors.Is(err, ErrNotFound) {
+		return nil, ErrNotFound
+	}
+	if err != nil {
+		return nil, fmt.Errorf("worktree: reread create cancellation target: %w", err)
+	}
+	if current == nil || current.ID != item.ID {
+		return nil, ErrNotFound
+	}
+	if current.State != StatePending || !current.CreatedAt.Equal(item.CreatedAt) {
+		return nil, ErrNotPending
+	}
+	return current, nil
 }
 
 func (s *Service) MaterializeForRun(

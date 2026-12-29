@@ -1128,8 +1128,8 @@ func (d *fakeDriver) Start(ctx context.Context, opts acp.StartOpts) (*AgentProce
 	copied.MCPServers = append([]compozyconfig.MCPServer(nil), opts.MCPServers...)
 	copied.ACPOptions = acp.CloneSessionConfigOptionSelections(opts.ACPOptions)
 	d.startCalls = append(d.startCalls, copied)
-	if copied.ActivateMCPServers != nil {
-		if err := copied.ActivateMCPServers(ctx); err != nil {
+	if activate := copied.MCPStartup.Value().Activate; activate != nil {
+		if err := activate(ctx); err != nil {
 			return nil, err
 		}
 	}
