@@ -64,7 +64,7 @@ func recordFollowUpNudge(
 	item followups.Item,
 ) error {
 	fact := "This follow-up is due. The source has no matching message."
-	if !item.Bound() {
+	if !item.Bound() || item.LastCheckError != "" {
 		fact = "This follow-up is due. No connected source can verify completion."
 	}
 	proposal := heartbeat.TriageProposal{

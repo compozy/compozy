@@ -35,6 +35,9 @@ type Proof struct {
 	Sent      bool      `json:"sent"`
 	Received  bool      `json:"received"`
 }
+
+const UnverifiedRead = "unverified_read"
+
 type Check struct {
 	Item     Item
 	Error    string
@@ -75,11 +78,11 @@ func (c Check) Settle(now time.Time, open []Item) (Item, bool) {
 	}
 	snoozed := i.State == stateSnoozed
 	i.LastCheckAt, i.LastCheckError = &now, c.Error
-	if c.Error != "" {
+	if c.Error != "" && c.Error != UnverifiedRead && c.Error != "expected_args_mismatch" {
 		return i, false
 	}
 	i.State, i.SnoozedUntil = stateOpen, nil
-	if i.Bound() {
+	if i.Bound() && c.Error == "" {
 		for _, p := range c.Messages {
 			if i.matches(p, open) {
 				i.State, i.ClosedAt, i.ClosedReason = stateDone, &now, "message:"+p.ID

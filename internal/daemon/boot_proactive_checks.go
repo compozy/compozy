@@ -58,6 +58,7 @@ func (d *Daemon) bootProactiveChecks(ctx context.Context, state *bootState, clea
 	service, err := heartbeat.NewCheckService(ctx, provider.Instances(), environment, dispatcher, heartbeat.CheckConfig{
 		ContentHeld:      contentHeldObserver(state, provider.Instances()),
 		FollowUpChanged:  records.Changed,
+		FollowUpTools:    state.toolRegistry,
 		WakeSnoozes:      proposalWakeSweep(provider.Instances(), manager),
 		AutoAcceptPerDay: cfg.AutoAcceptPerDay, QueueCap: state.cfg.Session.BusyInput.QueueCap,
 		Sources:             hb.Sources,

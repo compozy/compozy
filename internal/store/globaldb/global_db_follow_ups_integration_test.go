@@ -13,7 +13,7 @@ import (
 )
 
 func TestInstanceFollowUps(t *testing.T) {
-	for _, scenario := range []string{"sent", "absent", "error", "dismissed", "snoozed", "manual"} {
+	for _, scenario := range []string{"sent", "absent", "unverified", "error", "dismissed", "snoozed", "manual"} {
 		t.Run("Should settle the deadline once for "+scenario+" [IT-009]", func(t *testing.T) {
 			ctx := t.Context()
 			db := openTestGlobalDB(t)
@@ -103,6 +103,9 @@ func TestInstanceFollowUps(t *testing.T) {
 					{ID: "sent", Timestamp: now, Account: "work", Person: "Ana", Subject: "proposal", Sent: true},
 				}
 				state = "done"
+			case "unverified":
+				reason, wantReports = followups.UnverifiedRead, 1
+				check.Error = reason
 			case "error":
 				reason = "tool_error"
 				check.Error = reason

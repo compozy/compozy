@@ -49,6 +49,7 @@ type TriageDispatcher interface {
 	Stop(context.Context, string) error
 }
 type CheckConfig struct {
+	FollowUpTools                                          FollowUpToolCatalog
 	ContentHeld                                            func(context.Context, contentscan.Item)
 	FollowUpChanged                                        func(context.Context, followups.Item)
 	WakeSnoozes                                            func(context.Context, time.Time) error

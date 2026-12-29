@@ -1,6 +1,7 @@
 package heartbeat
 
 import (
+	"context"
 	"testing"
 	"time"
 
@@ -8,6 +9,10 @@ import (
 	"github.com/compozy/compozy/internal/followups"
 	"github.com/compozy/compozy/internal/tools"
 )
+
+type followUpCatalog []tools.ToolView
+
+func (c followUpCatalog) List(context.Context, tools.Scope) ([]tools.ToolView, error) { return c, nil }
 
 func TestFollowUpReads(t *testing.T) {
 	t.Parallel()
@@ -30,6 +35,22 @@ func TestFollowUpReads(t *testing.T) {
 			reads.Rules[0].ExpectedArgs["account"] != "work" {
 			t.Fatal(reads.Rules)
 		}
+		// The mail connector fixture exposes threadId without an account argument.
+		catalog := followUpCatalog{{Descriptor: tools.Descriptor{
+			ID: tools.ToolID(item.SourceTool), ReadOnly: true, Risk: tools.RiskRead,
+			InputSchema: []byte(`{"type":"object","properties":{"threadId":{"type":"string"}}}`),
+		}}}
+		unsupported := newFollowUpReads([]followups.Item{item})
+		unsupported.bind(t.Context(), catalog, &agentinstance.Instance{})
+		check := unsupported.check(item, nil, nil)
+		if got, nudge := check.Settle(now, nil); len(unsupported.Rules) != 0 ||
+			got.LastCheckError != followups.UnverifiedRead || !nudge || got.State != "open" {
+			t.Fatalf("unsupported connector: %+v, nudge=%t", got, nudge)
+		}
+		catalog[0].Descriptor.InputSchema = []byte(
+			`{"type":"object","properties":{"thread_id":{"type":"string"},"account":{"type":"string"}}}`,
+		)
+		reads.bind(t.Context(), catalog, &agentinstance.Instance{})
 		calls := []agentinstance.CheckInToolCall{
 			{
 				Seq:            1,
@@ -57,6 +78,10 @@ func TestFollowUpReads(t *testing.T) {
 		}
 		reads.Observe(2, result)
 		if c := reads.check(item, calls, evidence); c.Error != "unverified_read" {
+			t.Fatal(c)
+		}
+		reads.Observe(1, tools.ToolResult{Structured: []byte(`{"messages":[{"id":"old","from":"Bruno"}]}`)})
+		if c := reads.check(item, calls, evidence); c.Error != followups.UnverifiedRead {
 			t.Fatal(c)
 		}
 		reads.Observe(1, result)

@@ -10,11 +10,16 @@ import (
 	"github.com/compozy/compozy/internal/tools"
 )
 
+type FollowUpToolCatalog interface {
+	List(context.Context, tools.Scope) ([]tools.ToolView, error)
+}
+
 // FollowUpReads lives only while the check owns its child session.
 type FollowUpReads struct {
-	Rules    []RequiredReadSpec
-	mu       sync.Mutex
-	messages map[int64][]followups.Proof
+	Rules       []RequiredReadSpec
+	mu          sync.Mutex
+	messages    map[int64][]followups.Proof
+	unavailable map[string]string
 }
 
 func newFollowUpReads(items []followups.Item) *FollowUpReads {
@@ -33,6 +38,58 @@ func newFollowUpReads(items []followups.Item) *FollowUpReads {
 	}
 	return r
 }
+
+// Bind against the current main session before exposing read arguments to the check.
+func (r *FollowUpReads) bind(ctx context.Context, catalog FollowUpToolCatalog, instance *agentinstance.Instance) {
+	if len(r.Rules) == 0 {
+		return
+	}
+	var views []tools.ToolView
+	var err error
+	if catalog != nil {
+		views, err = catalog.List(ctx, tools.Scope{
+			ProfileID: instance.ProfileID, WorkspaceID: instance.WorkspaceID,
+			SessionID: instance.MainSessionID, AgentName: instance.AgentName,
+		})
+	}
+	r.unavailable = make(map[string]string)
+	compatible := r.Rules[:0]
+	for _, rule := range r.Rules {
+		if err != nil {
+			r.unavailable[rule.ID] = "tool_error"
+		} else if supportsFollowUpRead(views, rule) {
+			compatible = append(compatible, rule)
+		} else {
+			r.unavailable[rule.ID] = followups.UnverifiedRead
+		}
+	}
+	r.Rules = compatible
+}
+
+func supportsFollowUpRead(views []tools.ToolView, rule RequiredReadSpec) bool {
+	for index := range views {
+		d := &views[index].Descriptor
+		if !rule.MatchesTool(string(d.ID)) || tools.AccessOf(*d) != tools.AccessRead {
+			continue
+		}
+		var schema struct {
+			Properties map[string]struct {
+				Type string `json:"type"`
+			} `json:"properties"`
+		}
+		if json.Unmarshal(d.InputSchema, &schema) != nil {
+			return false
+		}
+		for key := range rule.ExpectedArgs {
+			if schema.Properties[key].Type != "string" {
+				return false
+			}
+		}
+		return true
+	}
+	return false
+}
+
 func (r *FollowUpReads) Observe(seq int, result tools.ToolResult) {
 	if result.Truncated {
 		return
@@ -73,6 +130,10 @@ func (r *FollowUpReads) check(
 	if !i.Bound() {
 		return c
 	}
+	if reason := r.unavailable[i.Key()]; reason != "" {
+		c.Error = reason
+		return c
+	}
 	c.Error = "missing_call"
 	r.mu.Lock()
 	defer r.mu.Unlock()
@@ -84,18 +145,32 @@ func (r *FollowUpReads) check(
 		if c.Error != "" {
 			return c
 		}
-		c.Error = "unverified_read"
+		c.Error = followups.UnverifiedRead
 		for _, call := range calls {
 			if unsatisfiedReason(rule, []agentinstance.CheckInToolCall{call}, evidence) != "" {
 				continue
 			}
-			if messages, ok := r.messages[call.Seq]; ok {
+			if messages, ok := r.messages[call.Seq]; ok && validProofs(i, messages) {
 				c.Messages = append(c.Messages, messages...)
 				c.Error = ""
 			}
 		}
 	}
 	return c
+}
+
+func validProofs(i followups.Item, messages []followups.Proof) bool {
+	if i.EvidenceAfter == nil || i.Person == "" {
+		return false
+	}
+	for _, p := range messages {
+		if p.ID == "" || len(p.ID) > 512 || p.Account == "" || p.Person == "" ||
+			p.Timestamp.IsZero() || p.Sent == p.Received ||
+			i.SourceRef != "" && p.ThreadID == "" || i.SourceRef == "" && p.Subject == "" {
+			return false
+		}
+	}
+	return true
 }
 
 func (s *CheckService) followUpChecks(

@@ -19,6 +19,7 @@ func (s *CheckService) dispatch(
 	defer s.releaseCheck(target.Instance.ID, occurrence)
 	started := s.now()
 	target.FollowUpReads = newFollowUpReads(digest.FollowUps)
+	target.FollowUpReads.bind(ctx, s.config.FollowUpTools, &target.Instance)
 	outcome, err := s.dispatcher.Dispatch(ctx, target, digest, func(sessionID string) error {
 		return s.bindCheckSession(ctx, target, digest.releaseID, occurrence, sessionID)
 	})

@@ -267,9 +267,6 @@ Use only an identified read tool, account and thread from the conversation or so
 
 func bindSource(c *followups.Candidate, connected []followUpSource, t operatorTurn) {
 	text := t.Operator + "\n" + t.Reply
-	if c.SourceTool == "" && len(connected) == 1 && c.Subject != "" {
-		c.SourceTool, c.SourceAccount = connected[0].Tool, connected[0].Account
-	}
 	valid := strings.Contains(text, c.SourceTool) && strings.Contains(text, c.SourceAccount) &&
 		strings.Contains(text, c.SourceRef)
 	for _, src := range connected {
