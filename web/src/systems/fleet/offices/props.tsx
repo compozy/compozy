@@ -5,7 +5,7 @@ import { at, HALF_HEIGHT, HALF_WIDTH, tile } from "./iso";
 import { cornerOf, placedBox, type Placed, type WallThing } from "./wall-plan";
 import { OnWall } from "./wall-finish";
 
-export function FloorThing({ thing }: { thing: Placed }) {
+function FloorThing({ thing }: { thing: Placed }) {
   const { url, width, height } = floorArt(thing.name);
   const { x, y } = cornerOf(thing);
   const place = thing.turned

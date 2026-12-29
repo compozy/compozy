@@ -22,7 +22,7 @@ const CELL = HALF_HEIGHT * 2;
 
 export type WallSide = "left" | "right";
 
-export function overlaps(a: Shape, b: Shape): boolean {
+function overlaps(a: Shape, b: Shape): boolean {
   return (
     a.x[0] < b.x[1] &&
     b.x[0] < a.x[1] &&
@@ -95,7 +95,7 @@ export function boxShape({ u, v, width, depth, height }: FloorBox, gap = 0): Sha
   };
 }
 
-export interface WallBox {
+interface WallBox {
   side: WallSide;
   /** Grid cells from the back corner. */
   from: number;

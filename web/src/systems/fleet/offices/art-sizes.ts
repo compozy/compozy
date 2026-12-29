@@ -1,6 +1,6 @@
 /**
- * The measured size of each drawn sprite. `tools/offices/build.mjs` of the spec folder writes the
- * files and this table. All numbers are world pixels, except the footprints: they are grid cells.
+ * The measured size of each drawn sprite. A sprite with another picture needs a new measure here.
+ * All numbers are world pixels, except the footprints: they are grid cells.
  */
 
 /** Things on a wall, seen from the front: picture size, its top left corner, size of the thing. */

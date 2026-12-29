@@ -162,7 +162,7 @@
 }
 
 [data-theme="light"] .of-room[data-link]:not([data-link="online"]) .of-things,
-.of-room[data-link]:not([data-link="online"]) .of-prop,
+[data-theme="light"] .of-room[data-link]:not([data-link="online"]) .of-prop,
 [data-theme="light"] .fv-place[data-link]:not([data-link="online"]) .of-prop,
 [data-theme="light"] .fv-place[data-link]:not([data-link="online"]) .of-art {
   filter: saturate(0.3) brightness(1.18) contrast(0.8);

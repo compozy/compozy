@@ -1,12 +1,16 @@
 /**
  * The desk of a session. Its screen covers the laptop that a working character holds, so the
  * character works at the desk. A session that needs the owner stands up: only its ring is there.
+ *
+ * Each change of a session gives new objects to every seat. The drawings below take plain values,
+ * so a seat that looks the same is not drawn again.
  */
 import type { FleetSessionState, SeatArtProps } from "../contract";
 import { art, type ArtName } from "./art";
-import { HomeBack, HomeFront } from "./home";
-import { pick } from "./iso";
 import { DESK_SPOT } from "./desk-spot";
+import { HomeBack, HomeDesk } from "./home";
+import { homeThingsOf } from "./home-things";
+import { pick } from "./iso";
 
 const DESKS: readonly ArtName[] = ["desk-mug", "desk-papers", "desk-plant", "desk-book"];
 /** A sad character sits lower, so only a low screen leaves its face free. */
@@ -51,9 +55,24 @@ function Picture({ name, x, y, ...drawn }: PictureProps) {
   );
 }
 
-export function OfficeSeatBack(props: SeatArtProps) {
-  const { seat, session, detail } = props;
-  if (seat.home) return <HomeBack {...props} />;
+const isPaused = (session: SeatArtProps["session"]) =>
+  session.alwaysOn?.pausedReason !== undefined;
+
+/** The first letter of a name, for a small sign. The stage writes the whole name. */
+const letterOf = (title: string) => [...title][0]?.toLocaleUpperCase() ?? "";
+
+export function OfficeSeatBack({ plan, seat, session, detail }: SeatArtProps) {
+  if (seat.home) {
+    return (
+      <HomeBack
+        computerId={session.computerId}
+        far={detail === "far"}
+        letter={letterOf(session.title)}
+        object={homeThingsOf(plan, seat.id).object}
+        paused={isPaused(session)}
+      />
+    );
+  }
   if (detail === "far") return null;
   if (seat.kind === "group") {
     return (
@@ -73,10 +92,11 @@ export function OfficeSeatBack(props: SeatArtProps) {
   return <Picture height={height} name="beanbag" width={width} x={-width / 2} y={sink - height} />;
 }
 
-export function OfficeSeatFront(props: SeatArtProps) {
-  const { seat, session, detail } = props;
-  if (seat.home) return <HomeFront {...props} />;
+export function OfficeSeatFront({ plan, seat, session, detail }: SeatArtProps) {
   if (detail === "far") return null;
+  if (seat.home) {
+    return <HomeDesk name={homeThingsOf(plan, seat.id).desk} paused={isPaused(session)} />;
+  }
   if (seat.kind === "group") {
     const { width, height } = art("table");
     const drawn = (height * TABLE.width) / width;

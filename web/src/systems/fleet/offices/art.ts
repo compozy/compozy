@@ -1,10 +1,13 @@
-/** The cut furniture. Sizes are world pixels; the files are three times larger. */
+/**
+ * The cut furniture. Sizes are world pixels; the files are three times larger. This module has only
+ * the addresses of the files. An image loads when an office in the view draws it.
+ */
 import { FLOOR_SIZES, WALL_SIZES } from "./art-sizes";
 
 const FILES = import.meta.glob<string>("./art/*.webp", {
   eager: true,
   import: "default",
-  query: "?url",
+  query: "?url&no-inline",
 });
 
 /** The furniture of the seats. A seat knows where each picture stands. */
@@ -47,7 +50,7 @@ export type ArtName = keyof typeof SEAT_SIZES;
 export type WallItem = keyof typeof WALL_SIZES;
 export type FloorItem = keyof typeof FLOOR_SIZES | keyof typeof FIRST_SIZES;
 
-export interface Art {
+interface Art {
   url: string;
   width: number;
   height: number;
@@ -65,12 +68,12 @@ export function art(name: ArtName): Art {
 }
 
 /** A picture of a thing. `left` and `top` are the way from its corner to the corner of the thing. */
-export interface ThingArt extends Art {
+interface ThingArt extends Art {
   left: number;
   top: number;
 }
 
-export interface WallArt extends ThingArt {
+interface WallArt extends ThingArt {
   /** The size of the thing without its thick side. World pixels. */
   box: { width: number; height: number };
 }
@@ -87,7 +90,7 @@ export function wallArt(name: WallItem): WallArt {
   };
 }
 
-export interface FloorArt extends ThingArt {
+interface FloorArt extends ThingArt {
   /** The part of the floor that it covers. Grid cells. */
   foot: { width: number; depth: number };
 }

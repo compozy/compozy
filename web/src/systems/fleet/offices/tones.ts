@@ -13,7 +13,7 @@ const TONES = [
   "teal",
   "plum",
 ] as const;
-export type Tone = (typeof TONES)[number];
+type Tone = (typeof TONES)[number];
 
 /** A salt that gives the computers of one fleet different tones as often as possible. */
 const TONE_SALT = "office-3d06m:";

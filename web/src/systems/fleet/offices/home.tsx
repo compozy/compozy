@@ -3,12 +3,11 @@
  * sides, a door sign, a desk with two screens and one personal object. It never moves and it looks
  * lived in while the agent rests. Paused, its lights are off.
  */
-import type { GridPoint, SeatArtProps } from "../contract";
+import type { GridPoint } from "../contract";
 import { art, type ArtName } from "./art";
-import { at, LEVEL, line, pick, polygon, tile } from "./iso";
+import { at, LEVEL, line, polygon, tile } from "./iso";
+import { SLOPE } from "./shapes";
 import { toneOf } from "./tones";
-
-type HomeSession = SeatArtProps["session"];
 
 /** Half a side of the floor. Two homes side by side keep a narrow way between them. */
 const HALF = 1.17;
@@ -19,21 +18,6 @@ const THICK = 0.09;
 /** A frame post stands at each end and between two panes. */
 const PANES = 2;
 
-const DESKS: readonly ArtName[] = ["home-mug", "home-plant", "home-papers", "home-book"];
-const OBJECTS: readonly ArtName[] = [
-  "own-cactus",
-  "own-globe",
-  "own-guitar",
-  "own-telescope",
-  "own-rocket",
-  "own-books",
-  "own-radio",
-  "own-easel",
-  "own-cat",
-];
-/** These two give neighbors in the drafts different things. A production map needs a real rule. */
-const OBJECT_SALT = "own-i7c:";
-const DESK_SALT = "desk-18y:";
 /** The desk stands at the front left, so the chest of the agent stays free. */
 const DESK = { x: -78, bottom: 41 };
 /** The ground point of the personal object, from the middle of the floor. Grid cells. */
@@ -41,9 +25,6 @@ const OBJECT = { u: 0.68, v: -0.84, sink: 5 };
 
 /** The door sign over the left glass. World pixels, along the glass. */
 const SIGN = { v: 0.88, width: 27, height: 21, lift: 7, letter: 15 };
-const SLOPE = 23 / 42;
-
-const isPaused = (session: HomeSession) => session.alwaysOn?.pausedReason !== undefined;
 
 /** The floor of a home belongs to the room, so the family lines go over it. */
 export function HomeFloor({ seat }: { seat: GridPoint }) {
@@ -139,7 +120,7 @@ function Glass({ along }: { along: "u" | "v" }) {
 }
 
 /** The first letter of the name. The stage writes the whole name below the agent. */
-function DoorSign({ title }: { title: string }) {
+function DoorSign({ children }: { children: string }) {
   const { v, width, height, lift, letter } = SIGN;
   const from = at(-HALF, v, GLASS + lift);
   return (
@@ -161,68 +142,63 @@ function DoorSign({ title }: { title: string }) {
         x={width / 2}
         y={-height / 2 + 1}
       >
-        {[...title][0]?.toLocaleUpperCase()}
+        {children}
       </text>
     </g>
   );
 }
 
-export function HomeBack({ session, detail }: SeatArtProps) {
-  const paused = isPaused(session);
-  const shade = paused ? (
-    <polygon className="of-dark" points={tile(-HALF, -HALF, HALF * 2, HALF * 2)} />
-  ) : null;
-  const tone = toneOf(session.computerId);
-  if (detail === "far") {
-    return (
-      <svg
-        aria-hidden="true"
-        className="of-room"
-        data-paused={paused || undefined}
-        data-tone={tone}
-        height="1"
-        width="1"
-      >
-        {shade}
-        <FarWalls />
-      </svg>
-    );
-  }
-  const { url, width, height } = art(pick(OBJECTS, OBJECT_SALT + session.id));
+interface HomeBackProps {
+  computerId: string;
+  letter: string;
+  object: ArtName;
+  paused: boolean;
+  far: boolean;
+}
+
+export function HomeBack({ computerId, letter, object, paused, far }: HomeBackProps) {
+  const { url, width, height } = art(object);
   const own = at(OBJECT.u, OBJECT.v);
   return (
     <svg
       aria-hidden="true"
       className="of-room"
       data-paused={paused || undefined}
-      data-tone={tone}
+      data-tone={toneOf(computerId)}
       height="1"
       width="1"
     >
-      {shade}
-      <Glass along="v" />
-      <Glass along="u" />
-      <DoorSign title={session.title} />
-      <image
-        className="of-prop"
-        height={height}
-        href={url}
-        width={width}
-        x={own.x - width / 2}
-        y={own.y + OBJECT.sink - height}
-      />
+      {paused ? (
+        <polygon className="of-dark" points={tile(-HALF, -HALF, HALF * 2, HALF * 2)} />
+      ) : null}
+      {far ? (
+        <FarWalls />
+      ) : (
+        <>
+          <Glass along="v" />
+          <Glass along="u" />
+          <DoorSign>{letter}</DoorSign>
+          <image
+            className="of-prop"
+            height={height}
+            href={url}
+            width={width}
+            x={own.x - width / 2}
+            y={own.y + OBJECT.sink - height}
+          />
+        </>
+      )}
     </svg>
   );
 }
 
-export function HomeFront({ session, detail }: SeatArtProps) {
-  if (detail === "far") return null;
-  const { url, width, height } = art(pick(DESKS, DESK_SALT + session.id));
+export function HomeDesk({ name, paused }: { name: ArtName; paused: boolean }) {
+  const { url, width, height } = art(name);
   return (
     <img
       alt=""
-      className="of-art of-home-desk"
-      data-paused={isPaused(session) || undefined}
+      className="of-art"
+      data-paused={paused || undefined}
       decoding="async"
       draggable={false}
       height={height}

@@ -10,7 +10,7 @@ interface Part {
   v: number;
 }
 
-export interface Kit {
+interface Kit {
   /** Grid cells. A turned kit changes its two sides. */
   width: number;
   depth: number;

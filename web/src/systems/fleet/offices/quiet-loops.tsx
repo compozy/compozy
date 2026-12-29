@@ -33,7 +33,7 @@ export function QuietLoops({ things }: { things: readonly Placed[] }) {
         <span
           aria-hidden="true"
           className={loop.className}
-          key={`${thing.name}:${thing.u}`}
+          key={`${thing.name}:${thing.u}:${thing.v}`}
           style={{ left: x + across, top: y + loop.y }}
         />
       );

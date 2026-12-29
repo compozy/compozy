@@ -1,27 +1,21 @@
 /** One computer: a small open office, seen from above at an angle. */
-import type { CSSProperties } from "react";
+import { memo, type CSSProperties } from "react";
 
-import type { GroundProps, GridPoint } from "../contract";
+import type { GroundProps } from "../contract";
 import { art } from "./art";
+import { DESK_SPOT, FIRST_DESK } from "./desk-spot";
 import { Carpets, Fences, Slab, Walls } from "./floor";
 import { FloorPattern } from "./floor-pattern";
+import { isSameGround } from "./ground-key";
 import { HomeFloor } from "./home";
-import { at, LEVEL, MARGIN, SEAT_PITCH } from "./iso";
+import { at, LEVEL } from "./iso";
 import { Platform } from "./platform";
 import { DoorMat, FloorThings, RugArt, WallThings } from "./props";
 import { QuietLoops } from "./quiet-loops";
-import { planScenery, type Scenery } from "./scenery";
-import { DESK_SPOT } from "./desk-spot";
+import { sceneryOf, type Scenery } from "./scenery";
 import { toneOf } from "./tones";
 import { WallFinish } from "./wall-finish";
 import { RoomWindow, WindowLight } from "./windows";
-
-/** The desk of the first leader, before anybody works here. */
-const FIRST_DESK: GridPoint = {
-  u: MARGIN + SEAT_PITCH / 2,
-  v: MARGIN + SEAT_PITCH / 2,
-  level: 0.5,
-};
 
 function FreeDesk() {
   const { url, width, height } = art("lead-laptop");
@@ -97,11 +91,11 @@ function Things({ plan, scenery: { character, view, floor, walls }, far }: Dress
   );
 }
 
-export function Room({ plan, computer, detail }: GroundProps) {
+function RoomArt({ plan, computer, detail }: GroundProps) {
   const { width, depth, computerId } = plan;
   const far = detail === "far";
   const empty = plan.seats.length === 0;
-  const scenery = planScenery(plan, empty ? FIRST_DESK : null);
+  const scenery = sceneryOf(plan);
   const { walls, floor, character } = scenery;
   // From the back to the front: a platform never covers the floor of a home in front of it.
   const raised = plan.seats
@@ -139,3 +133,14 @@ export function Room({ plan, computer, detail }: GroundProps) {
     </>
   );
 }
+
+/** The stage gives new objects for each step of the camera and each change of a session. */
+function isSameRoom(before: GroundProps, after: GroundProps): boolean {
+  return (
+    (before.detail === "far") === (after.detail === "far") &&
+    before.computer.link === after.computer.link &&
+    isSameGround(before.plan, after.plan)
+  );
+}
+
+export const Room = memo(RoomArt, isSameRoom);
