@@ -9,8 +9,8 @@ import {
   type AgentInstancePayload,
   type AgentInstanceReport,
   type UnsatisfiedRead,
-} from "@/systems/agent";
-import { describeSchedule, type AutomationJob } from "@/systems/automation";
+} from "@/systems/agent/companion-view";
+import { describeSchedule, type AutomationJob } from "@/systems/automation/schedule-view";
 
 import type { SessionPayload } from "../../../types";
 import { activeProposalDisposition, webLink } from "../../../lib/session-report";

@@ -3,7 +3,7 @@ import { useLocale } from "@compozy/i18n/react";
 import { Clock3, Play, RotateCcw } from "@compozy/ui/icons";
 import { useState } from "react";
 import { Button, Pill, PillLink, useRelativeTick } from "@compozy/ui";
-import { formatRelativeClock, formatSnoozedUntilLabel } from "@/systems/agent";
+import { formatRelativeClock, formatSnoozedUntilLabel } from "@/systems/agent/companion-view";
 import { useVisibleProposal } from "../../../hooks/use-visible-proposal";
 import { ProposalSnoozeMenu } from "../proposal-snooze-menu";
 import type { CompanionProposalItem } from "./always-on-companion-types";

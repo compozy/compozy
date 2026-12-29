@@ -9,7 +9,7 @@ import {
   agentInstanceResumeBlocked,
   agentScopeLabel,
   type AgentInstancePayload,
-} from "@/systems/agent";
+} from "@/systems/agent/companion-view";
 import type { companionStateBadge } from "./always-on-companion-types";
 
 export function CompanionPanelHeader({

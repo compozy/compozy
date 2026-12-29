@@ -16,8 +16,8 @@ import {
   type AgentInstancePayload,
   type TriageRemediation,
   type UnsatisfiedRead,
-} from "@/systems/agent";
-import type { AutomationJob } from "@/systems/automation";
+} from "@/systems/agent/companion-view";
+import type { AutomationJob } from "@/systems/automation/schedule-view";
 
 import type { useCompanionSections } from "../../../hooks/use-companion-sections";
 import { CompanionPanelHeader } from "./always-on-companion-header";

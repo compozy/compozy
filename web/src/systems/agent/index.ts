@@ -445,8 +445,8 @@ export {
   IncompleteReadAlert,
   JobReadStatusPill,
   ReadEvidenceList,
-  ReportToolCalls,
 } from "./components/check-in-tool-calls";
+export { ReportToolCalls } from "./components/report-tool-calls";
 export {
   blockedReason,
   readStatusMeta,

@@ -20,8 +20,8 @@ import {
   formatRelativeClock,
   type AgentInstanceCheckIn,
   type AgentInstancePayload,
-} from "@/systems/agent";
-import type { AutomationJob } from "@/systems/automation";
+} from "@/systems/agent/companion-view";
+import type { AutomationJob } from "@/systems/automation/schedule-view";
 
 import {
   formatJobCadence,

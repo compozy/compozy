@@ -1,4 +1,4 @@
-import { agentInstanceFixture } from "@/systems/agent/mocks";
+import { agentInstanceFixture } from "@/systems/agent/mocks/instance-fixtures";
 import type { AlwaysOnCompanionPanelViewProps } from "../components/always-on/companion/always-on-companion-panel-view";
 import type { CompanionProposalItem } from "../components/always-on/companion/always-on-companion-types";
 import { companionActivityFixture } from "./companion-activity";

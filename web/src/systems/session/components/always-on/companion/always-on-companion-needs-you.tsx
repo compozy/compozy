@@ -3,7 +3,7 @@ import { useLocale } from "@compozy/i18n/react";
 import { Eye, Sparkles } from "@compozy/ui/icons";
 import type { ReactNode } from "react";
 import { Button, Disclosure, Eyebrow, FieldHeader, HelpTip, Pill, cn } from "@compozy/ui";
-import { IncompleteReadAlert, type UnsatisfiedRead } from "@/systems/agent";
+import { IncompleteReadAlert, type UnsatisfiedRead } from "@/systems/agent/companion-view";
 import {
   companionPendingCount,
   type CompanionProposalItem,
