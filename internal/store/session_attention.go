@@ -400,6 +400,9 @@ func (r PendingInteractionTransition) Validate() error {
 	return nil
 }
 
+// SessionAttentionOutcomeUnchanged records a write that left the current occurrence unchanged.
+const SessionAttentionOutcomeUnchanged = "unchanged"
+
 // SessionAttentionCommit reports one committed canonical attention mutation.
 type SessionAttentionCommit struct {
 	Before      SessionAttention

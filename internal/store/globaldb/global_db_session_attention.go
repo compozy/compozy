@@ -161,7 +161,11 @@ func (g *SessionRepo) MarkSessionEndedEarly(
 			return readErr
 		}
 		if before.EndedEarlyTurnID == turn {
-			commit = store.SessionAttentionCommit{Before: before, After: before, Outcome: "unchanged"}
+			commit = store.SessionAttentionCommit{
+				Before:  before,
+				After:   before,
+				Outcome: store.SessionAttentionOutcomeUnchanged,
+			}
 			return nil
 		}
 		// dynamic-sql: the early-stop mark is part of the catalog-owned attention projection.
@@ -204,10 +208,8 @@ func getSessionAttention(
 
 func sessionAttentionFromSQL(row *sqlcgen.GetSessionAttentionRow) (store.SessionAttention, error) {
 	result := store.SessionAttention{
-		BlockerState: store.BlockerState{
-			BlockerRevision:    row.BlockerRevision,
-			BlockerAckRevision: row.BlockerAckRevision,
-		},
+		BlockerRevision:        row.BlockerRevision,
+		BlockerAckRevision:     row.BlockerAckRevision,
 		FailureIdentity:        row.FailureIdentity,
 		PendingCredentialCount: int(row.PendingCredentialCount),
 		PendingPermissionCount: int(row.PendingPermissionCount),

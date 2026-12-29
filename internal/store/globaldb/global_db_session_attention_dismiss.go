@@ -83,7 +83,11 @@ func (g *SessionRepo) DismissSessionAttention(
 			affected += dismissed
 		}
 		if affected == 0 {
-			commit = store.SessionAttentionCommit{Before: before, After: before, Outcome: "unchanged"}
+			commit = store.SessionAttentionCommit{
+				Before:  before,
+				After:   before,
+				Outcome: store.SessionAttentionOutcomeUnchanged,
+			}
 			return nil
 		}
 		after, readErr := getSessionAttention(ctx, exec, target)
@@ -109,7 +113,7 @@ func (g *SessionRepo) RaiseDelegationFailure(
 		if err != nil {
 			return fmt.Errorf("store: raise session %q delegation failure: %w", sessionID, err)
 		}
-		commit.Outcome = "unchanged"
+		commit.Outcome = store.SessionAttentionOutcomeUnchanged
 		if affected > 0 {
 			commit.Outcome = "delegation-failed"
 		}

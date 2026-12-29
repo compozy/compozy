@@ -296,7 +296,7 @@ func (m *Manager) publishAttentionDismissal(
 	read func(context.Context, string) (*Info, error),
 ) (*Info, error) {
 	target := before.ID
-	if commit.Outcome != "unchanged" {
+	if commit.Outcome != store.SessionAttentionOutcomeUnchanged {
 		m.attentionCommitMu.Lock()
 		if m.attentionPublished == nil {
 			m.attentionPublished = make(map[string]store.SessionAttention)
@@ -322,7 +322,7 @@ func (m *Manager) publishAttentionDismissal(
 		applyAttentionToInfo(after, commit.After)
 		after.LaterReturnedAt = cloneTimePointer(commit.After.LaterReturnedAt)
 	}
-	if commit.Outcome != "unchanged" {
+	if commit.Outcome != store.SessionAttentionOutcomeUnchanged {
 		// Captured snapshots preserve Later's origin without another fallible read or a creator wake.
 		m.publishAttentionEdge(ctx, before, after, commit.Before.DelegationFailureUnseen)
 		m.sessionLogger(nil).InfoContext(ctx, "session.attention.seen", "session_id", target,
