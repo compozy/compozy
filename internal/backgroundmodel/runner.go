@@ -99,6 +99,9 @@ func (r *runner) Run(ctx context.Context, req Request) (Response, error) {
 	}
 	prompt := req.Prompt + "\n\nReturn only JSON that conforms to this schema.\n" + string(req.Schema)
 	raw, terminal, runErr := call.Execute(ctx, prompt)
+	if selected.Choice.Model == "" && call.ObservedModel != nil {
+		selected.Choice.Model = strings.TrimSpace(*call.ObservedModel)
+	}
 	// The provider charges even for an invalid answer. Finish accounting after cancellation.
 	interrupted := runErr != nil && terminal.Type == "" && terminal.TurnID != ""
 	if interrupted {
@@ -121,10 +124,8 @@ func (r *runner) Run(ctx context.Context, req Request) (Response, error) {
 	if err != nil || !jsontext.Value(raw).IsValid() || schema.Validate(value) != nil {
 		return selected, ErrInvalidResponse
 	}
-	if call.Choice.Model == "" && call.ObservedModel != nil {
-		call.Choice.Model = strings.TrimSpace(*call.ObservedModel)
-	}
-	return Response{JSON: raw, Choice: call.Choice}, nil
+	selected.JSON = raw
+	return selected, nil
 }
 
 func compileSchema(raw []byte) (*jsonschema.Schema, error) {

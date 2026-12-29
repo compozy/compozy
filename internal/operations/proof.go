@@ -132,7 +132,10 @@ func provesRecord(row map[string]any, op Operation, receipt string) bool {
 		if raw, ok := row[key]; ok {
 			value := proofString(raw)
 			at, err := time.Parse(time.RFC3339Nano, value)
-			return err == nil && at.After(op.SentAt)
+			if err == nil {
+				// A later field cannot override a known older send.
+				return at.After(op.SentAt)
+			}
 		}
 	}
 	return false

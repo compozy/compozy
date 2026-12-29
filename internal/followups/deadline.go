@@ -38,7 +38,7 @@ var (
 	datePattern = regexp.MustCompile(
 		`^(?:on |by |until |até )?(today|tomorrow|hoje|amanhã|amanha|\d{4}-\d{2}-\d{2}|` +
 			`(?:(?:next|próxima|próximo) )?(?:monday|tuesday|wednesday|thursday|friday|saturday|sunday|` +
-			`domingo|segunda|terça|quarta|quinta|sexta|sábado)(?:-feira)?|` +
+			`domingo|segunda|ter[çc]a|quarta|quinta|sexta|s[áa]bado)(?:-feira)?|` +
 			`(?:dia )?\d{1,2} de [a-zç]+(?: de \d{4})?|[a-z]+ \d{1,2}(?:,? \d{4})?|` +
 			`\d{1,2}/\d{1,2}(?:/\d{4})?)` +
 			`(?: (?:morning|afternoon|evening|night|de manhã|à tarde|à noite))?` +
@@ -106,6 +106,12 @@ func deadlineDate(now time.Time, day string, dayFirst bool) (time.Time, error) {
 		day = strings.TrimPrefix(day, prefix)
 	}
 	day = strings.TrimSuffix(day, "-feira")
+	switch day {
+	case "terca":
+		day = "terça"
+	case "sabado":
+		day = "sábado"
+	}
 	for n, name := range []string{"domingo", "segunda", "terça", "quarta", "quinta", "sexta", "sábado"} {
 		if day == name || strings.EqualFold(day, time.Weekday(n).String()) {
 			return now.AddDate(0, 0, 1+(n-int(now.Weekday())+6)%7), nil

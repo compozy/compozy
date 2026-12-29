@@ -203,6 +203,8 @@ func TestFollowUpCalendar(t *testing.T) {
 		{"Vou enviar 05/01 às 14h30", "05/01 às 14h30", "2027-01-05T14:30:00Z", false},
 		{"I will call 05/01", "05/01", "2027-05-01T00:00:00Z", true},
 		{"I will call next Friday", "next Friday", "2027-01-01T00:00:00Z", true},
+		{"Vou enviar na terca-feira", "terca-feira", "2027-01-05T00:00:00Z", true},
+		{"Vou enviar no sabado", "sabado", "2027-01-02T00:00:00Z", true},
 		{"Vou enviar na próxima sexta-feira", "próxima sexta-feira", "2027-01-01T00:00:00Z", true},
 		{"I will call tomorrow morning", "tomorrow morning", "2026-12-31T00:00:00Z", true},
 		{"Vou ligar amanhã de manhã", "amanhã de manhã", "2026-12-31T00:00:00Z", true},

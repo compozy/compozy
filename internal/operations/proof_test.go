@@ -26,6 +26,8 @@ func TestOperationProof(t *testing.T) {
 		{"Should reject a different server", match, func(r *Read) { r.Server = "calendar" }, false},
 		{"Should reject a different instance", match, func(r *Read) { r.InstanceID = "peer" }, false},
 		{"Should reject a missing target", `{"subject":"Quarterly report","sent_at":"2026-12-29T15:00:00Z"}`, nil, false},
+		{"Should accept a later creation when the send time is missing", `{"to":"recipient@example.com","subject":"Quarterly report","sent_at":null,"created_at":"2026-12-29T14:01:00Z"}`, nil, true},
+		{"Should require a time strictly after the send without a receipt", `{"to":"recipient@example.com","subject":"Quarterly report","sent_at":"2026-12-29T14:00:00Z"}`, nil, false},
 		{"Should reject an older email", `{"to":"recipient@example.com","subject":"Quarterly report","sent_at":"2026-12-29T13:59:00Z"}`, nil, false},
 		{"Should reject evidence from two messages", `[{"to":"recipient@example.com","subject":"Quarterly report"},{"sent_at":"2026-12-29T14:10:00Z"}]`, nil, false},
 		{"Should require the content", `{"to":"recipient@example.com","title":"Other","request_key":"once"}`, nil, false},
