@@ -190,4 +190,7 @@ starts the app in the background opens no connection. Not walked. They need a ne
 5. Enable reminders. Tap a reminder while its request is open. Check that the app shows only one card.
 6. Disconnect the computer. Check that the phone shows the last values and prevents changes.
 7. Disable push on the computer and reconnect it. Check the explanation and the disabled controls.
-8. Repeat the steps in Brazilian Portuguese. Check the labels and the alert text.
+8. Enable push on the computer. Mute it on one phone. Check that you can still change the shared schedule.
+9. Disable and enable **Quiet hours**. Check that the custom range returns.
+10. Interrupt a save. Reconnect and tap **Try again**. Check that the draft remains available.
+11. Repeat the steps in Brazilian Portuguese. Check the labels and the alert text.

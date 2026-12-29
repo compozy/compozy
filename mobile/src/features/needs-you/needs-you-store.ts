@@ -13,7 +13,7 @@ import {
 } from "@compozy/client-core";
 import { AppState, type NativeEventSubscription } from "react-native";
 
-import type { HeldAction } from "@/data/held-actions";
+import { heldNeedsAttention, type HeldAction } from "@/data/held-actions";
 import { isSuspended, toComputerApiError } from "@/data/api-error";
 import { CONNECTING_COMPUTER_STATUS, type NeedsYouApi, type RequestTarget } from "@/data/needs-you";
 
@@ -193,10 +193,12 @@ export class NeedsYouStore {
   };
 
   /** Removes the answered requests from the queue. The screen calls it when it opens and closes. */
-  dismissSettled = () => {
+  dismissSettled = (acknowledged?: string) => {
     let changed = false;
     for (const [key, phase] of this.phases) {
       if (phase.kind !== "settled" || this.dismissed.has(key)) continue;
+      if (acknowledged ? key !== acknowledged : heldNeedsAttention(this.touched.get(key)?.held))
+        continue;
       this.dismissed.add(key);
       changed = true;
     }
@@ -226,7 +228,7 @@ export class NeedsYouStore {
       return;
     }
     this.touched.set(key, { ...entry, held });
-    const decision = held.approval?.approval_status ?? String(held.operation?.sent);
+    const decision = held.approval?.approval_status ?? held.operation?.state ?? "unknown";
     this.setPhase(key, {
       kind: "settled",
       state: {
@@ -461,7 +463,7 @@ export class NeedsYouStore {
       drafts: new Map(this.drafts),
       offlineComputers: this.offlineComputers,
       unreadComputers: this.unreadComputers,
-      count: entries.filter(entry => entry.phase.kind !== "settled").length,
+      count: entries.filter(e => e.phase.kind !== "settled" || heldNeedsAttention(e.held)).length,
     };
     for (const listener of this.listeners) listener();
   }

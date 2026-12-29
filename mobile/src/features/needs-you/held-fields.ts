@@ -54,7 +54,7 @@ function recipients(text: string) {
       start = index + 1;
     }
   }
-  return [...parts, text.slice(start).trim()];
+  return [...parts, text.slice(start).trim()].filter(Boolean);
 }
 
 export function editsFor(approval: Approval, draft: Record<string, string>) {
@@ -98,6 +98,11 @@ export function heldFields(approval: Approval): HeldField[] {
   if (approval.origin !== "hosted_tool" || !input || typeof input !== "object") return [];
   const declared = new Map(editableFields(approval).map(field => [field.path, field]));
   if (!declared.size) return [];
+  const branches = new Set<string>();
+  for (const path of declared.keys()) {
+    for (let i = path.indexOf("/", 1); i !== -1; i = path.indexOf("/", i + 1))
+      branches.add(path.slice(0, i));
+  }
   const fields: HeldField[] = [];
   function visit(parent: object, prefix: string) {
     for (const [key, value] of Object.entries(parent as Record<string, unknown>)) {
@@ -106,7 +111,7 @@ export function heldFields(approval: Approval): HeldField[] {
       const field = declared.get(path);
       if (field) {
         fields.push(field);
-      } else if (value && typeof value === "object" && Object.keys(value).length) {
+      } else if (branches.has(path) && value && typeof value === "object") {
         visit(value, path);
       } else {
         fields.push({

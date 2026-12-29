@@ -14,18 +14,14 @@ import { useComputerReminders } from "./use-computer-reminders";
 interface Props {
   api: ReminderSettingsApi;
   computer: NotificationComputer;
-  disabled: boolean;
 }
 
-export function ComputerReminders({ api, computer, disabled }: Props) {
+export function ComputerReminders({ api, computer }: Props) {
   const locale = useLocale();
   const { connected } = computer;
-  const { settings, status, unavailable, retryRead, toggle, saveHours } = useComputerReminders(
-    api,
-    computer.id,
-    connected,
-    disabled
-  );
+  const { settings, status, unavailable, retryRead, toggle, toggleQuiet, saveHours } =
+    useComputerReminders(api, computer.id, connected);
+  if (status === "unsupported") return null;
   return (
     <View className="pb-3">
       {settings && (
@@ -47,7 +43,8 @@ export function ComputerReminders({ api, computer, disabled }: Props) {
             }
           />
           <QuietHours
-            key={settings.quietHours + "-" + status + "-" + connected}
+            key={computer.id + "-" + settings.quietHours}
+            toggle={toggleQuiet}
             name={computer.name}
             hours={settings.quietHours}
             disabled={unavailable || settings.delays.length === 0}
@@ -118,10 +115,12 @@ function QuietHours({
   hours,
   disabled,
   save,
+  toggle,
 }: {
   name: string;
   hours: string;
   disabled: boolean;
+  toggle: (enabled: boolean) => void;
   save: (range: string) => void;
 }) {
   const locale = useLocale();
@@ -140,7 +139,7 @@ function QuietHours({
             label={m.mobile_notifications_reminders_quiet_for({ computer: name }, { locale })}
             value={!!hours}
             disabled={disabled}
-            onChange={enabled => save(enabled ? "22:00-08:00" : "")}
+            onChange={toggle}
           />
         }
       />

@@ -9,7 +9,9 @@ import { useEffect, useRef, useState, type ReactNode } from "react";
 import { View } from "react-native";
 import Animated, { FadeInDown, FadeOut, ReduceMotion } from "react-native-reanimated";
 
+import { heldNeedsAttention } from "@/data/held-actions";
 import type { SessionRef } from "@/data/sessions";
+import { HeldDockReceipt } from "@/features/needs-you/held-action-card";
 import { OutcomeReceipt } from "@/features/needs-you/card-parts";
 import { useAnswerActions, useNeedsYouSnapshot } from "@/features/needs-you/needs-you-context";
 import {
@@ -88,7 +90,8 @@ export function InteractionSlot({
   const answered = answeredEntries(snapshot, session);
   // An outcome from before this screen opened is old news.
   const [seen, setSeen] = useState<ReadonlySet<string>>(
-    () => new Set(answered.map(({ item }) => item.key))
+    () =>
+      new Set(answered.filter(entry => !heldNeedsAttention(entry.held)).map(({ item }) => item.key))
   );
   const [heldKey, setHeldKey] = useState<string | null>(null);
 
@@ -111,7 +114,7 @@ export function InteractionSlot({
   for (const entry of snapshot.entries) {
     if (
       entry.held &&
-      entry.phase.kind !== "settled" &&
+      (entry.phase.kind !== "settled" || heldNeedsAttention(entry.held)) &&
       entry.item.computerId === session.computerId &&
       entry.item.interaction.session_id === session.sessionId
     )
@@ -119,11 +122,13 @@ export function InteractionSlot({
   }
   const listed = new Set(pending.map(({ item }) => item.key));
   const outcomes = [
-    ...answered.filter(({ item }) => !listed.has(item.key)),
-    ...pending.filter(({ phase }) => phase.kind === "settled"),
+    ...answered.filter(entry => !listed.has(entry.item.key) && !heldNeedsAttention(entry.held)),
+    ...pending.filter(({ phase, held }) => phase.kind === "settled" && !held),
   ].filter(({ item }) => !seen.has(item.key));
 
-  const { asks, blocks } = askLine(pending.filter(({ phase }) => phase.kind !== "settled"));
+  const { asks, blocks } = askLine(
+    pending.filter(({ phase, held }) => phase.kind !== "settled" || !!held)
+  );
   // A new request never takes the place of the one that the person reads.
   const current = asks.find(({ item }) => item.key === heldKey) ?? asks[0] ?? null;
   const currentKey = current?.item.key ?? null;
@@ -140,14 +145,18 @@ export function InteractionSlot({
   const latest = outcomes.at(-1);
   return (
     <View className="bg-background">
-      {latest?.phase.kind === "settled" && (
-        <Animated.View key={latest.item.key} exiting={LINE_LEAVE} className="px-4.5 pb-1 pt-2">
-          <OutcomeReceipt
-            phase={latest.phase}
-            question={isQuestion(latest)}
-            reach={isReach(latest)}
-          />
-        </Animated.View>
+      {latest?.held ? (
+        <HeldDockReceipt key={latest.item.key} entry={latest} action={latest.held} />
+      ) : (
+        latest?.phase.kind === "settled" && (
+          <Animated.View key={latest.item.key} exiting={LINE_LEAVE} className="px-4.5 pb-1 pt-2">
+            <OutcomeReceipt
+              phase={latest.phase}
+              question={isQuestion(latest)}
+              reach={isReach(latest)}
+            />
+          </Animated.View>
+        )
       )}
       {current && (
         <View

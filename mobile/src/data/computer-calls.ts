@@ -51,6 +51,9 @@ async function refusal(response: Response): Promise<ComputerApiError> {
     error?: string;
     message?: string;
     provider_error?: string;
+    approval_status?: string;
+    edited?: boolean;
+    decided_by?: string;
     diagnostic?: { code?: string } | null;
   }>(await response.text().catch(() => ""));
   return new ComputerApiError({
@@ -59,7 +62,25 @@ async function refusal(response: Response): Promise<ComputerApiError> {
     code:
       body?.code ??
       body?.diagnostic?.code ??
-      (body?.error === "approval_no_longer_valid" ? body.error : null),
+      (body?.error &&
+      [
+        "approval_terminal",
+        "cannot_defer_secrets",
+        "approval_no_longer_valid",
+        "approval_not_found",
+        "operation_not_found",
+        "approval_edit_not_allowed",
+      ].includes(body.error)
+        ? body.error
+        : null),
+    terminalApproval:
+      response.status === 409 && body?.error === "approval_terminal" && body.approval_status
+        ? {
+            approval_status: body.approval_status,
+            edited: body.edited,
+            decided_by: body.decided_by,
+          }
+        : undefined,
     message: body?.message ?? body?.error,
     providerError: body?.provider_error ?? null,
   });

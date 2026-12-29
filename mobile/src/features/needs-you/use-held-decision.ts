@@ -1,14 +1,68 @@
-import { useEffect, useState } from "react";
+import { useEffect, useEffectEvent, useState } from "react";
 import { AppState } from "react-native";
 
 import { toComputerApiError } from "@/data/api-error";
-import type { HeldAction, HeldDecision } from "@/data/held-actions";
+import type { HeldActionsApi, HeldAction, HeldDecision } from "@/data/held-actions";
+import type { RequestTarget } from "@/data/needs-you";
 import { haptic } from "@/lib/haptics";
 
+import { problemOf, type AnswerProblem } from "./answer-refusal";
 import { useHeldContext } from "./needs-you-context";
-import { requestTarget, type NeedsYouEntry } from "./needs-you-store";
+import { MOVED_CARDS_GUARD_MS, requestTarget, type NeedsYouEntry } from "./needs-you-store";
 
-type Issue = { kind: "offline" | "invalid" | "changed" | "answered"; field?: string | null };
+type Issue = {
+  kind: "offline" | "invalid" | "unconfirmed" | "problem";
+  field?: string | null;
+  problem?: AnswerProblem;
+};
+
+function changedApproval(action: HeldAction): HeldAction {
+  if (!action.approval) return action;
+  return {
+    approval: {
+      ...action.approval,
+      execution_status: "failed",
+      error: { code: "approval_no_longer_valid" },
+    },
+  };
+}
+
+async function reconcileDecision(
+  cause: unknown,
+  action: HeldAction,
+  api: HeldActionsApi,
+  target: RequestTarget
+): Promise<{ issue: Issue } | { action: HeldAction; other: boolean }> {
+  const error = toComputerApiError(cause);
+  if (error.code === "approval_no_longer_valid")
+    return { action: changedApproval(action), other: false };
+  if (
+    [400, 422].includes(error.status) &&
+    error.code !== "cannot_defer_secrets" &&
+    (error.field || error.code === "approval_edit_not_allowed")
+  ) {
+    return { issue: { kind: "invalid", field: error.field } };
+  }
+  if ([0, 404, 409].includes(error.status)) {
+    const final =
+      action.approval || target.requestId.startsWith("op_")
+        ? await api.read(target).catch(() => null)
+        : null;
+    if (!final && error.terminalApproval && action.approval) {
+      return {
+        action: { approval: { ...action.approval, ...error.terminalApproval } },
+        other: true,
+      };
+    }
+    if (error.status === 0 && action.operation && final?.operation?.state === "uncertain")
+      return { issue: { kind: "offline" } };
+    if (final && final.approval?.approval_status !== "pending") {
+      return { action: final, other: error.status === 409 && !final.operation };
+    }
+    if (error.status === 0) return { issue: { kind: final ? "offline" : "unconfirmed" } };
+  }
+  return { issue: { kind: "problem", problem: problemOf(error) } };
+}
 
 // Schedule the next read only after the previous one finishes.
 function pollDispatch(
@@ -47,7 +101,8 @@ function pollDispatch(
   };
 }
 
-export function useHeldDecision(entry: NeedsYouEntry, initial: HeldAction) {
+export function useHeldDecision(entry: NeedsYouEntry, initial: HeldAction, docked = false) {
+  const [shownAt] = useState(() => Date.now());
   const context = useHeldContext();
   const api = context?.store.heldApi;
   const [answer, setAnswer] = useState<HeldAction | null>(null);
@@ -59,18 +114,21 @@ export function useHeldDecision(entry: NeedsYouEntry, initial: HeldAction) {
   const running = visible && action.approval?.execution_status === "dispatching";
   const { computerId, sessionId, requestId, workspaceId } = requestTarget(entry.item);
   const store = context?.store;
+  const record = useEffectEvent((result?: HeldAction) => {
+    const final = result ?? changedApproval(action);
+    setAnswer(final);
+    store?.finishHeld(entry, final, other && !final.operation);
+  });
   useEffect(() => {
     if (!api || !store || !running) return;
     return pollDispatch(
       () => api.read({ computerId, sessionId, workspaceId, requestId }),
-      result => {
-        setAnswer(result);
-        store.finishHeld(entry, result, other);
-      },
-      () => setIssue({ kind: "changed" })
+      result => record(result),
+      () => record()
     );
-  }, [api, store, running, computerId, sessionId, workspaceId, requestId, entry, other]);
+  }, [api, store, running, computerId, sessionId, workspaceId, requestId]);
   async function send(decision: HeldDecision) {
+    if (docked && Date.now() - shownAt < MOVED_CARDS_GUARD_MS) return;
     if (!api || !context || !visible || busy || !context.store.beginHeld(entry)) return;
     const { store, confirm } = context;
     const target = requestTarget(entry.item);
@@ -87,20 +145,14 @@ export function useHeldDecision(entry: NeedsYouEntry, initial: HeldAction) {
       store.finishHeld(entry, result);
       haptic("success");
     } catch (cause) {
-      const error = toComputerApiError(cause);
-      if (error.code === "approval_no_longer_valid") {
-        setIssue({ kind: "changed" });
-        store.finishHeld(entry, action, true);
-      } else if (error.status === 409 || error.status === 404) {
-        const final = action.approval ? await api.read(target).catch(() => null) : null;
-        if (final && final.approval?.approval_status !== "pending") {
-          setAnswer(final);
-          setOther(true);
-        } else setIssue({ kind: "answered" });
-        store.finishHeld(entry, final ?? action, true);
-      } else {
-        setIssue({ kind: error.status === 0 ? "offline" : "invalid", field: error.field });
+      const result = await reconcileDecision(cause, action, api, target);
+      if ("issue" in result) {
+        setIssue(result.issue);
         store.finishHeld(entry);
+      } else {
+        setAnswer(result.action);
+        setOther(result.other);
+        store.finishHeld(entry, result.action, result.other);
       }
       haptic("error");
     } finally {
@@ -109,6 +161,12 @@ export function useHeldDecision(entry: NeedsYouEntry, initial: HeldAction) {
   }
   return {
     action,
+    dismiss:
+      store &&
+      (action.approval?.execution_status === "failed" ||
+        action.approval?.execution_status === "uncertain")
+        ? () => store.dismissSettled(entry.item.key)
+        : undefined,
     visible,
     send,
     busy,

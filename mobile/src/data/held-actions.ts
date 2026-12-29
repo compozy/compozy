@@ -19,6 +19,17 @@ export interface HeldActionsApi {
   resolve(target: RequestTarget, action: HeldAction, decision: HeldDecision): Promise<HeldAction>;
 }
 
+/** A decision can finish while the effect still needs a result or an acknowledgement. */
+export function heldNeedsAttention(held?: HeldAction) {
+  const status = held?.approval?.execution_status;
+  return (
+    held?.operation?.state === "uncertain" ||
+    status === "dispatching" ||
+    status === "failed" ||
+    status === "uncertain"
+  );
+}
+
 export function heldInteraction(action: HeldAction): PendingInteraction | null {
   const { approval, operation } = action;
   const id = approval?.approval_id ?? operation?.id;

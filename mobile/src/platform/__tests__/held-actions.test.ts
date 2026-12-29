@@ -67,8 +67,20 @@ describe("Phone decisions", () => {
     );
     await expect(
       api.resolve(target, { approval }, { decision: "approved", edits: { "/to": "bad" } })
-    ).rejects.toMatchObject({ status: 400, field: "/to" });
+    ).rejects.toMatchObject({ status: 400, field: "/to", code: "approval_edit_not_allowed" });
   });
+  it("Should preserve the terminal decision when a conflict has no follow-up read", async () => {
+    const terminalApproval = { approval_status: "approved", edited: true, decided_by: "human" };
+    const api = computerHeldActions(
+      createComputerCalls(
+        () => async () => json({ error: "approval_terminal", ...terminalApproval }, { status: 409 })
+      )
+    );
+    await expect(api.resolve(target, { approval }, { decision: "approved" })).rejects.toMatchObject(
+      { status: 409, code: "approval_terminal", terminalApproval }
+    );
+  });
+
   it("Should reject a notification that names another session", async () => {
     const api = computerHeldActions(createComputerCalls(() => async () => json(approval)));
     await expect(api.read({ ...target, sessionId: "other" })).rejects.toMatchObject({

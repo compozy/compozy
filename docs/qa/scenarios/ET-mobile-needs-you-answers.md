@@ -126,12 +126,14 @@ The retry in step 10 above applies to live requests. Use a held email for this c
 3. Tap **Edit**. Check the email keyboard for **To**. Enter two test recipients separated by a comma.
 4. Check that **Approve this version** remains reachable above the keyboard. Check accessible labels in both locales.
 5. Cancel biometric authentication. Confirm that the computer still shows the original pending request and both inboxes remain empty.
-6. Disconnect the phone. Submit a changed message. Check **Not sent. Try again** and the retained draft.
+6. Disconnect the phone. Submit a changed message. Check that the app keeps the draft and reports an unconfirmed decision.
 7. Reconnect. Confirm that the app does not submit this draft automatically. Approve it once with authentication.
 8. Compare the final receipt with the computer. Check one delivery per displayed recipient and none to the removed address.
 9. Repeat while the computer approves another version first. Check **Approved with changes on another device.** and no decision buttons.
 10. Open a tool without editable fields. Expect no **Edit**. Deny with a note and compare the computer's receipt.
-11. Reopen an expired request. Confirm that it cannot run. Check the badge after returning to the queue.
+11. Reopen an expired request. Check the expiry date and time. Confirm that the request cannot run.
+12. In a session, discard an edit. Check that the screen reader returns to **Edit**.
+13. Approve a request that fails during delivery. Check that the dock shows the failure until you dismiss it.
 
 ### Answer an uncertain delivery
 
@@ -142,6 +144,7 @@ Open **Needs you** on both phones before answering.
 2. Confirm delivery in the destination account. Answer that the message was sent.
 3. Refresh the other phone and the computer. Confirm that the question disappears and the destination still has one message.
 4. Repeat with verified non-delivery. Answer that the message was not sent. Confirm zero messages after reconnecting.
+5. Repeat while another device approves first. Check both delivery choices on the phone when delivery remains uncertain.
 
 ### Check reminders across phones
 

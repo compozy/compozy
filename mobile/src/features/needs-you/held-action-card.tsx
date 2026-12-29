@@ -1,19 +1,19 @@
 import * as m from "@compozy/i18n/messages/mobile_needs_you";
 import { useLocale } from "@compozy/i18n/react";
 import { useRef, useState, type ReactNode } from "react";
-import { ScrollView, View } from "react-native";
+import { AccessibilityInfo, ScrollView, View, type LayoutChangeEvent } from "react-native";
 import { KeyboardAvoidingView } from "react-native-keyboard-controller";
 
 import { Button, Surface, Text, TextField, useAnnouncement } from "@/components/ui";
 import type { Approval, HeldAction } from "@/data/held-actions";
-import { formatShortTime } from "@/lib/time";
 import { useNow } from "@/lib/use-now";
 
 import { AskBody, CardHeader } from "./card-parts";
+import { problemText } from "./interaction-copy";
 import { displayValue, editsFor, fixedInput, heldFields } from "./held-fields";
 import type { NeedsYouEntry } from "./needs-you-store";
-import { permissionTitle } from "./permission-request";
-import { permissionToolName } from "./terminal-request";
+import { HeldSummary } from "./held-summary";
+import { terminalRisk, permissionToolName } from "./terminal-request";
 import { useHeldDecision } from "./use-held-decision";
 
 interface Props {
@@ -29,7 +29,7 @@ interface Props {
 
 export function HeldActionCard(props: Props) {
   const { entry, action: initial, docked = false, onEdit } = props;
-  const decision = useHeldDecision(entry, initial);
+  const decision = useHeldDecision(entry, initial, docked);
   const { action, issue, visible } = decision;
   const form = useDecisionForm(props, decision);
   const locale = useLocale();
@@ -39,12 +39,26 @@ export function HeldActionCard(props: Props) {
   const receipt = heldReceipt(props, decision, now, locale);
   useAnnouncement(heldAnnouncement(decision, receipt, locale));
   if (!visible) return null;
-  const invalid = issue?.kind === "invalid" ? m.mobile_needs_you_held_invalid({}, l) : null;
+  const invalid = issue?.problem
+    ? problemText(issue.problem, entry.item.computerName, locale)
+    : issue?.kind === "unconfirmed"
+      ? m.mobile_needs_you_held_unconfirmed({}, l)
+      : issue?.kind === "invalid"
+        ? m.mobile_needs_you_held_invalid({}, l)
+        : null;
   const content = (
     <View className="gap-3">
-      <HeldSummary action={action} now={now} receipt={receipt} />
+      <HeldSummary docked={docked} action={action} now={now} receipt={receipt} />
       <HeldFields decision={decision} form={form} invalid={invalid} receipt={receipt} />
       {receipt && <HeldResult action={action} receipt={receipt} />}
+      {decision.dismiss && !props.screen && (
+        <Button
+          size="sm"
+          variant="ghost"
+          label={m.mobile_needs_you_held_dismiss_result({}, l)}
+          onPress={decision.dismiss}
+        />
+      )}
     </View>
   );
   const controls = receipt ? null : (
@@ -67,6 +81,24 @@ export function HeldActionCard(props: Props) {
   );
 }
 
+export function HeldDockReceipt({ entry, action }: Pick<Props, "entry" | "action">) {
+  const locale = useLocale();
+  const decision = useHeldDecision(entry, action);
+  const receipt = heldReceipt({ entry, action }, decision, useNow(), locale);
+  useAnnouncement(decision.visible ? receipt : null);
+  if (!decision.visible || !receipt) return null;
+  return (
+    <View className="gap-1 px-4.5 pt-2">
+      <Text
+        accessibilityLiveRegion="polite"
+        tone={decision.action.approval?.execution_status === "failed" ? "destructive" : "secondary"}
+      >
+        {receipt}
+      </Text>
+    </View>
+  );
+}
+
 type Decision = ReturnType<typeof useHeldDecision>;
 
 function heldAnnouncement(
@@ -82,7 +114,7 @@ function heldAnnouncement(
 
 function heldReceipt(
   { entry, action: initial }: Props,
-  { action, issue, other }: Decision,
+  { action, other }: Decision,
   now: Date,
   locale: ReturnType<typeof useLocale>
 ) {
@@ -96,19 +128,21 @@ function heldReceipt(
   const elsewhere =
     other ||
     (entry.phase.kind !== "settled" &&
+      action === initial &&
       initial.approval?.approval_status === "approved" &&
       approval?.edited);
 
   if (
-    issue?.kind === "changed" ||
-    (approval?.error &&
-      typeof approval.error === "object" &&
-      "code" in approval.error &&
-      approval.error.code === "approval_no_longer_valid")
+    approval?.error &&
+    typeof approval.error === "object" &&
+    "code" in approval.error &&
+    approval.error.code === "approval_no_longer_valid"
   )
     return m.mobile_needs_you_held_changed({}, l);
   if (expired) return m.mobile_needs_you_held_expired({}, l);
-  if (issue?.kind === "answered" || elsewhere)
+  if (phase === "failed") return m.mobile_needs_you_held_failed({}, l);
+  if (operation?.state === "uncertain") return null;
+  if (elsewhere)
     return approval?.edited
       ? m.mobile_needs_you_held_edited({}, l)
       : m.mobile_needs_you_held_other({}, l);
@@ -118,7 +152,6 @@ function heldReceipt(
       : m.mobile_needs_you_held_unsent({}, l);
   if (phase === "dispatching") return m.mobile_needs_you_held_sending({}, l);
   if (phase === "completed") return m.mobile_needs_you_held_done({}, l);
-  if (phase === "failed") return m.mobile_needs_you_held_failed({}, l);
   if (phase === "uncertain") return m.mobile_needs_you_held_unknown_result({}, l);
   switch (approval?.approval_status) {
     case "approved":
@@ -153,54 +186,6 @@ function HeldResult({ action, receipt }: { action: HeldAction; receipt: string }
         <Text selectable variant="code">
           {displayValue(approval.result)}
         </Text>
-      )}
-    </>
-  );
-}
-
-function HeldSummary({
-  action,
-  now,
-  receipt,
-}: {
-  action: HeldAction;
-  now: Date;
-  receipt: string | null;
-}) {
-  const locale = useLocale();
-  const l = { locale };
-  const { approval, operation } = action;
-  const expiry = approval?.expires_at ? new Date(approval.expires_at) : null;
-  const title = operation?.tool_id
-    ? permissionTitle(permissionToolName(null, operation.tool_id), null, locale)
-    : (approval?.title ?? approval?.tool_id ?? m.mobile_needs_you_held_request({}, l));
-  return (
-    <>
-      <Text variant="heading" tone="strong">
-        {title}
-      </Text>
-      {!!approval?.reason && <Text tone="secondary">{approval.reason}</Text>}
-      {!!expiry && approval?.requested_at && !receipt && (
-        <Text variant="meta" tone={+expiry - +now < 3600000 ? "warning" : "muted"}>
-          {m.mobile_needs_you_held_waiting(
-            {
-              age: formatShortTime(new Date(approval.requested_at), now, locale),
-              left: formatShortTime(now, expiry, locale),
-            },
-            l
-          )}
-        </Text>
-      )}
-      {operation && (
-        <>
-          {!!operation.target && <Text weight="medium">{operation.target}</Text>}
-          {!!operation.content && <Text>{operation.content}</Text>}
-          {!receipt && (
-            <Text variant="heading" tone="destructive">
-              {m.mobile_needs_you_held_unknown({}, l)}
-            </Text>
-          )}
-        </>
       )}
     </>
   );
@@ -343,6 +328,12 @@ function ApprovalControls({
   const { busy, send } = decision;
   const { firstEditable, editing, denying, draft, note, changeMode } = form;
   const returnFocus = useRef(false);
+  const edits = editing ? editsFor(approval, draft) : null;
+  const input =
+    approval.input && typeof approval.input === "object"
+      ? (approval.input as Record<string, unknown>)
+      : {};
+  const risk = terminalRisk(permissionToolName(null, approval.tool_id ?? ""), input);
   return (
     <>
       {denying ? (
@@ -356,7 +347,8 @@ function ApprovalControls({
         />
       ) : (
         <Button
-          disabled={busy}
+          disabled={busy || (!!edits && !Object.keys(edits).length)}
+          variant={risk === "irreversible" ? "destructive" : "primary"}
           label={
             editing
               ? m.mobile_needs_you_held_version({}, l)
@@ -365,7 +357,7 @@ function ApprovalControls({
           onPress={() =>
             void send({
               decision: "approved",
-              ...(editing ? { edits: editsFor(approval, draft) } : {}),
+              ...(edits ? { edits } : {}),
             })
           }
         />
@@ -412,15 +404,14 @@ function ApprovalControls({
   );
 }
 
-function focusEditButton(target: unknown) {
-  if (
-    typeof target === "object" &&
-    target &&
-    "focus" in target &&
-    typeof target.focus === "function"
-  ) {
-    target.focus();
+function focusEditButton(target: LayoutChangeEvent["currentTarget"]) {
+  if (typeof target === "number") {
+    AccessibilityInfo.setAccessibilityFocus(target);
+    return;
   }
+  if (!target) return;
+  target.focus();
+  AccessibilityInfo.sendAccessibilityEvent(target, "focus");
 }
 
 function HeldScreen({

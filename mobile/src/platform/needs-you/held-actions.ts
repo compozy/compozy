@@ -51,6 +51,13 @@ export function computerHeldActions(calls: ComputerCalls): HeldActionsApi {
       ];
     },
     async read(target) {
+      if (target.requestId.startsWith("op_")) {
+        const operation = (await operations(target.computerId)).find(
+          op => op.id === target.requestId && op.session_id === target.sessionId
+        );
+        if (!operation) throw new ComputerApiError({ status: 404, code: "operation_not_found" });
+        return { operation };
+      }
       const action = await current(target.computerId, target.requestId);
       if ((action.approval ?? action.operation).session_id !== target.sessionId)
         throw unavailable();

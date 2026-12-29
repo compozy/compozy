@@ -1,5 +1,7 @@
 import { fireEvent, render, screen } from "@testing-library/react-native";
 
+import { ComputerApiError } from "@/data/api-error";
+import { ComputerReminders } from "../computer-reminders";
 import { createComputerCalls } from "@/data/computer-calls";
 import { createReminderSettings } from "@/data/reminder-settings";
 import { DataSourceProvider } from "@/data/data-source-context";
@@ -98,6 +100,28 @@ describe("notification summary of Settings", () => {
 describe("computer reminders [UT-029]", () => {
   const label = "Remind me on " + online.computer.name;
   const save = "Save quiet hours";
+  it.each([403, 404, 405])(
+    "Should hide cached reminders when an older computer returns %i",
+    async status => {
+      const read = jest.fn(async () => {
+        throw new ComputerApiError({ status });
+      });
+      await render(
+        <ComputerReminders
+          api={{
+            cached: () => ({ pushEnabled: true, delays: ["15m"], quietHours: "" }),
+            read,
+            update: jest.fn(),
+            remember: jest.fn(),
+          }}
+          computer={{ ...online.computer, connected: true }}
+        />
+      );
+      expect(read).toHaveBeenCalledWith(online.computer.id);
+      expect(screen.queryByRole("switch", { name: label })).toBeNull();
+      expect(screen.queryByRole("button", { name: "Try again" })).toBeNull();
+    }
+  );
   async function setup({ offline = false, push = true, refuse = false, failRefresh = false } = {}) {
     const computer = offline
       ? { computer: { ...online.computer, online: false }, connection: { state: "idle" as const } }
@@ -176,6 +200,31 @@ describe("computer reminders [UT-029]", () => {
     expect(reminders.cached(online.computer.id)?.revision).toBe("rev9");
     expect(reminders.cached(online.computer.id)?.quietHours).toBe("");
     expect(reminders.cached("other")).toBeNull();
+  });
+  it("Should keep computer settings available when this phone mutes its notifications", async () => {
+    await setup();
+    await fireEvent(toggle(COMPUTER_SWITCH), "valueChange", false);
+    expect(toggle(COMPUTER_SWITCH)).toHaveProp("value", false);
+    expect(toggle(label)).toBeEnabled();
+    expect(screen.getByLabelText("Start")).toBeEnabled();
+  });
+  it("Should restore the last custom quiet hours after the switch returns to on", async () => {
+    const { reminders } = await setup();
+    const quiet = "Quiet hours for " + online.computer.name;
+    await fireEvent(toggle(quiet), "valueChange", false);
+    await fireEvent(toggle(quiet), "valueChange", true);
+    expect(reminders.cached(online.computer.id)?.quietHours).toBe("21:00-07:00");
+    expect(screen.getByLabelText("Start")).toHaveProp("value", "21:00");
+    expect(screen.getByLabelText("End")).toHaveProp("value", "07:00");
+  });
+  it("Should preserve an unsaved range through a failed save and a refresh", async () => {
+    await setup({ refuse: true });
+    await fireEvent.changeText(screen.getByLabelText("Start"), "2345");
+    await fireEvent.press(screen.getByRole("button", { name: save }));
+    expect(screen.getByLabelText("Start")).toHaveProp("value", "23:45");
+    await fireEvent.press(screen.getByRole("button", { name: "Try again" }));
+    expect(screen.getByLabelText("Start")).toHaveProp("value", "23:45");
+    expect(screen.getByRole("button", { name: save })).toBeEnabled();
   });
   it("Should retry only the read when the computer accepts a change but the next read fails", async () => {
     const { requests, reminders } = await setup({ failRefresh: true });

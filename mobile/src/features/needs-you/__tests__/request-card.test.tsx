@@ -5,10 +5,15 @@ import { uncertainMail, heldMailEntry } from "../held-story-entries";
 import { LocaleProvider } from "@compozy/i18n/react";
 import { act, fireEvent, render, screen } from "@testing-library/react-native";
 import { useState } from "react";
-import { AppState, Dimensions, Text } from "react-native";
+import { AccessibilityInfo, AppState, Dimensions, Text } from "react-native";
 
 import { createFixtureNeedsYou } from "@/data/fixture-needs-you";
-import { fixtureRequests, type RequestFixture } from "@/data/needs-you-fixtures";
+import {
+  fixtureStudio,
+  needsYouComputer,
+  fixtureRequests,
+  type RequestFixture,
+} from "@/data/needs-you-fixtures";
 import { InteractionSlot } from "@/features/sessions/transcript/interaction-slot";
 
 import { NeedsYouStoreProvider } from "../needs-you-context";
@@ -273,27 +278,45 @@ describe("InteractionSlot", () => {
   const inSession = (...requests: RequestFixture[]) =>
     requests.map(({ interaction }) => ({ ...interaction, session_id: session.sessionId }));
 
-  async function dock(...requests: RequestFixture[]) {
+  function dock(...requests: RequestFixture[]) {
+    return renderDock(requests);
+  }
+
+  async function renderDock(
+    requests: RequestFixture[],
+    held?: HeldActionsApi,
+    locale: "en" | "pt-BR" = "en"
+  ) {
     const confirm = jest.fn(async () => true);
     const deviceId = "dev_phone";
     const api = createFixtureNeedsYou([], { deviceId, latencyMs: 0 });
+    if (held) {
+      const entry = heldMailEntry({ expires_at: null });
+      const computer = needsYouComputer(fixtureStudio, { interaction: entry.item.interaction });
+      api.held = held;
+      if (!entry.held) throw new Error("The fixture needs a held action.");
+      const actions = new Map([[entry.item.key, entry.held]]);
+      api.list = async () => [{ ...computer, held: actions }];
+    }
     api.canAnswerSet = computerId => computerId === session.computerId;
     const approve = jest.spyOn(api, "approve");
     const store = new NeedsYouStore({ api, selfDeviceId: deviceId });
     const slot = (open: readonly RequestFixture[]) => (
-      <NeedsYouStoreProvider store={store} confirm={confirm}>
-        <InteractionSlot
-          session={session}
-          computerName="Studio MacBook Pro"
-          place="platform"
-          interactions={inSession(...open)}
-          permissions={open.flatMap(({ permission }) => permission ?? [])}
-          bottomInset={0}
-          onChanged={() => undefined}
-        >
-          <Text>{COMPOSER}</Text>
-        </InteractionSlot>
-      </NeedsYouStoreProvider>
+      <LocaleProvider locale={locale}>
+        <NeedsYouStoreProvider store={store} confirm={confirm}>
+          <InteractionSlot
+            session={session}
+            computerName="Studio MacBook Pro"
+            place="platform"
+            interactions={inSession(...open)}
+            permissions={open.flatMap(({ permission }) => permission ?? [])}
+            bottomInset={0}
+            onChanged={() => undefined}
+          >
+            <Text>{COMPOSER}</Text>
+          </InteractionSlot>
+        </NeedsYouStoreProvider>
+      </LocaleProvider>
     );
     const view = await render(slot(requests));
     return {
@@ -310,6 +333,94 @@ describe("InteractionSlot", () => {
     jest.spyOn(Date, "now").mockImplementation(() => time);
   });
   afterEach(() => jest.restoreAllMocks());
+
+  it("Should guard a new held request and keep the failure in the session until dismissal", async () => {
+    const resolve = jest.fn(async () => {
+      throw new ComputerApiError({ status: 409, code: "approval_no_longer_valid" });
+    });
+    await renderDock([], { list: async () => [], read: jest.fn(), resolve });
+    const approve = await screen.findByRole("button", { name: "Approve" });
+    expect(screen.getByText(/platform/)).toBeOnTheScreen();
+    expect(screen.getByText("Send a status report")).toHaveProp(
+      "accessibilityLiveRegion",
+      "assertive"
+    );
+    await fireEvent.press(approve);
+    expect(resolve).not.toHaveBeenCalled();
+    time += MOVED_CARDS_GUARD_MS;
+    await fireEvent.press(approve);
+    const failure = "A rule changed. This action did not run.";
+    expect(await screen.findByText(failure)).toBeOnTheScreen();
+    expect(screen.queryByText("Answered on another device.")).toBeNull();
+    await fireEvent.press(screen.getByRole("button", { name: "Dismiss result" }));
+    expect(screen.queryByText(failure)).toBeNull();
+  });
+
+  it("Should keep uncertain actions in the queue and show the Portuguese outcome", async () => {
+    const operation = uncertainMail.held?.operation;
+    if (!operation) throw new Error("The fixture needs an operation.");
+    const { store } = await renderDock(
+      [],
+      { list: async () => [], read: jest.fn(), resolve: jest.fn() },
+      "pt-BR"
+    );
+    const entry = heldMailEntry();
+    await act(async () => {
+      store.finishHeld(entry, { operation });
+      store.dismissSettled();
+    });
+    expect(store.getSnapshot().count).toBe(1);
+    expect(screen.getByRole("button", { name: "Não foi enviado" })).toBeOnTheScreen();
+    await act(async () =>
+      store.finishHeld(entry, { operation: { ...operation, state: "resolved", sent: false } })
+    );
+    expect(screen.getByText("Não foi enviado")).toBeOnTheScreen();
+    expect(screen.queryByRole("button", { name: "Não foi enviado" })).toBeNull();
+    expect(store.getSnapshot().count).toBe(0);
+  });
+
+  it("Should show a Portuguese denial receipt in the session", async () => {
+    await renderDock(
+      [],
+      {
+        list: async () => [],
+        read: jest.fn(),
+        resolve: async () => ({ approval: { approval_status: "denied" } }),
+      },
+      "pt-BR"
+    );
+    await screen.findByRole("button", { name: "Negar" });
+    time += MOVED_CARDS_GUARD_MS;
+    for (let i = 0; i < 2; i++)
+      await fireEvent.press(screen.getByRole("button", { name: "Negar" }));
+    expect(await screen.findByText("Negada.")).toBeOnTheScreen();
+    expect(screen.queryByText(/denied/i)).toBeNull();
+  });
+
+  it("Should keep polling in the dock across queue updates and show a late failure", async () => {
+    jest.useFakeTimers();
+    const app = jest.replaceProperty(AppState, "currentState", "active");
+    try {
+      const read = jest.fn(async () => ({
+        approval: { approval_status: "approved", execution_status: "failed" },
+      }));
+      const { store } = await renderDock([], { list: async () => [], read, resolve: jest.fn() });
+      await act(async () =>
+        store.finishHeld(heldMailEntry(), {
+          approval: { approval_status: "approved", execution_status: "dispatching" },
+        })
+      );
+      expect(screen.getByText("Approved. Sending")).toBeOnTheScreen();
+      await act(async () => void (await jest.advanceTimersByTimeAsync(1000)));
+      await act(async () => store.load());
+      await act(async () => void (await jest.advanceTimersByTimeAsync(1000)));
+      expect(read).toHaveBeenCalledTimes(1);
+      expect(screen.getByText("The action failed.")).toBeOnTheScreen();
+    } finally {
+      app.restore();
+      jest.useRealTimers();
+    }
+  });
 
   const allowOnce = async () => {
     await fireEvent.press(screen.getByRole("button", { name: "Allow once" }));
@@ -420,13 +531,30 @@ describe("Held actions", () => {
     }
   });
 
+  it("Should show seconds for short waits and the actual expiry for timeouts", async () => {
+    const expiry = new Date(+FIXTURE_NOW + 30000);
+    const entry = heldMailEntry({
+      requested_at: new Date(+FIXTURE_NOW - 30000).toISOString(),
+      expires_at: expiry.toISOString(),
+    });
+    const view = await render(<RequestCard entry={entry} now={FIXTURE_NOW} />);
+    expect(screen.getByText("Waiting 30s · expires in 30s")).toBeOnTheScreen();
+    await view.rerender(<RequestCard entry={entry} now={expiry} />);
+    expect(
+      screen.getByText(
+        "Expired " + expiry.toLocaleString("en", { dateStyle: "medium", timeStyle: "short" })
+      )
+    ).toBeOnTheScreen();
+    expect(screen.queryByRole("button", { name: "Approve" })).toBeNull();
+  });
+
   it("Should approve only the displayed recipient edits after biometric confirmation", async () => {
     const resolve = jest.fn(async () => completed);
     const confirm = jest.fn(async () => true);
     await card(api(resolve), confirm);
     await press("Edit");
     expect(screen.getByLabelText("To").props.keyboardType).toBe("email-address");
-    await fireEvent.changeText(screen.getByLabelText("To"), "jo@example.org, max@example.org");
+    await fireEvent.changeText(screen.getByLabelText("To"), "jo@example.org, max@example.org, ");
     await press("Approve this version");
     expect(confirm).toHaveBeenCalledTimes(1);
     expect(resolve).toHaveBeenCalledWith(
@@ -443,16 +571,88 @@ describe("Held actions", () => {
       })
     );
     await press("Edit");
+    expect(screen.getByRole("button", { name: "Approve this version" })).toBeDisabled();
+    await fireEvent.changeText(screen.getByLabelText("Message"), "Ready for review");
     await press("Approve this version");
     expect(await screen.findByText("Approved with changes on another device.")).toBeOnTheScreen();
     expect(screen.queryByText("Approve")).toBeNull();
     expect(screen.queryByText("Approve this version")).toBeNull();
   });
-  it("Should retain an offline draft without a second send", async () => {
+  it("Should allow resolution when a conflict returns an uncertain operation", async () => {
+    const operation = uncertainMail.held?.operation;
+    if (!operation) throw new Error("The test needs an operation.");
+    const resolve = jest.fn(async () => {
+      throw new ComputerApiError({ status: 409 });
+    });
+    await card({ ...api(resolve), read: async () => ({ operation }) });
+    await press("Approve");
+    expect(await screen.findByRole("button", { name: "It was sent" })).toBeOnTheScreen();
+    expect(screen.getByRole("button", { name: "It was not sent" })).toBeOnTheScreen();
+    expect(screen.queryByText("Answered on another device.")).toBeNull();
+  });
+
+  it.each([409, 503])("Should retain pending edits after a %i refusal", async status => {
+    await card({
+      ...api(async () => {
+        throw new ComputerApiError({ status });
+      }),
+      read: async () => ({ approval: { approval_status: "pending" } }),
+    });
+    await press("Edit");
+    await fireEvent.changeText(screen.getByLabelText("Message"), "Keep this draft");
+    await press("Approve this version");
+    expect(await screen.findByText(/did not accept the answer/)).toBeOnTheScreen();
+    expect(screen.getByDisplayValue("Keep this draft")).toBeOnTheScreen();
+    expect(screen.getByRole("button", { name: "Approve this version" })).toBeEnabled();
+  });
+
+  it("Should recover a lost acknowledgement without a second send", async () => {
     const resolve = jest.fn(async () => {
       throw new ComputerApiError({ status: 0 });
     });
     await card(api(resolve));
+    await press("Approve");
+    expect(await screen.findByText("Completed.")).toBeOnTheScreen();
+    expect(screen.queryByText(/another device/)).toBeNull();
+    expect(resolve).toHaveBeenCalledTimes(1);
+  });
+
+  it("Should return screen reader focus after discarding changes", async () => {
+    const announce = jest
+      .spyOn(AccessibilityInfo, "sendAccessibilityEvent")
+      .mockImplementation(() => {});
+    try {
+      await card(api(async () => completed));
+      await press("Edit");
+      await press("Discard changes");
+      const currentTarget = { focus: jest.fn() };
+      await fireEvent(screen.getByRole("button", { name: "Edit" }), "layout", { currentTarget });
+      expect(currentTarget.focus).toHaveBeenCalledTimes(1);
+      expect(announce).toHaveBeenCalledWith(currentTarget, "focus");
+    } finally {
+      announce.mockRestore();
+    }
+  });
+
+  it("Should report an unconfirmed decision when the reply and the status read both fail", async () => {
+    const offline = jest.fn(async () => {
+      throw new ComputerApiError({ status: 0 });
+    });
+    await card({ ...api(offline), read: offline });
+    await press("Approve");
+    expect(await screen.findByText(/could not confirm your decision/)).toBeOnTheScreen();
+    expect(screen.getByRole("button", { name: "Approve" })).toBeEnabled();
+    expect(offline).toHaveBeenCalledTimes(2);
+  });
+
+  it("Should retain an offline draft without a second send", async () => {
+    const resolve = jest.fn(async () => {
+      throw new ComputerApiError({ status: 0 });
+    });
+    await card({
+      ...api(resolve),
+      read: async () => ({ approval: { approval_status: "pending" } }),
+    });
     await press("Edit");
     await fireEvent.changeText(screen.getByLabelText("Message"), "Keep this draft");
     await press("Approve this version");
@@ -466,6 +666,7 @@ describe("Held actions", () => {
         to: ["ana@example.org"],
         subject: "Launch date",
         draft: { body: "We plan to launch on January 15.", "reply/to": "team@example.org" },
+        cc: ["cc@example.org"],
         replyTo: "ana@example.org",
         email_subject: "Release",
       },
@@ -491,6 +692,8 @@ describe("Held actions", () => {
       "value",
       "We plan to launch on January 15."
     );
+    expect(screen.queryByText("/cc/0")).toBeNull();
+    expect(screen.getByText(/cc@example.org/)).toBeOnTheScreen();
     expect(screen.queryByLabelText("Subject")).toBeNull();
     expect(screen.getByText("Launch date")).toBeOnTheScreen();
     expect(screen.getByText("team@example.org")).toBeOnTheScreen();

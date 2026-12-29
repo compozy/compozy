@@ -236,11 +236,7 @@ function ComputersSection({
               />
             }
           />
-          <ComputerReminders
-            api={reminders}
-            computer={computer}
-            disabled={disabled || muted.has(computer.id) || !prefs.needsYou}
-          />
+          <ComputerReminders api={reminders} computer={computer} />
         </View>
       ))}
     </Section>

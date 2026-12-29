@@ -1,4 +1,4 @@
-import { Dock, Surface } from "@/components/ui";
+import { Dock, Surface, Text } from "@/components/ui";
 
 import { HeldActionCard } from "./held-action-card";
 import { CardHeader } from "./card-parts";
@@ -70,7 +70,14 @@ export function RequestDock({
   return (
     <Dock>
       {entry.held ? (
-        <HeldActionCard key={entry.item.key} entry={entry} action={entry.held} docked />
+        <>
+          {(place || count) && (
+            <Text variant="meta" tone="muted">
+              {[place, count].filter(Boolean).join(" · ")}
+            </Text>
+          )}
+          <HeldActionCard key={entry.item.key} entry={entry} action={entry.held} docked />
+        </>
       ) : isQuestion(entry) ? (
         <QuestionCard entry={entry} docked count={count} onAnswer={onAnswer} onDraft={onDraft} />
       ) : (

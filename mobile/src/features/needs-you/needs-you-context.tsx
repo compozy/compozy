@@ -161,10 +161,13 @@ export function useRequestEnded(): (target: RequestTarget) => Promise<boolean> {
     async (target: RequestTarget) => {
       const snapshot = store.getSnapshot();
       const entry = findEntry(snapshot, target);
+      if (entry?.held?.operation) return entry.held.operation.state === "resolved";
       if (entry) return entry.phase.kind === "settled";
       const silent = [...snapshot.offlineComputers, ...snapshot.unreadComputers];
       if (silent.some(({ id }) => id === target.computerId)) return false;
       const lookup = await store.lookUp(target);
+      if (lookup.status === "found" && lookup.entry.held?.operation)
+        return lookup.entry.held.operation.state === "resolved";
       if (lookup.status === "found" && lookup.entry.held?.approval)
         return lookup.entry.held.approval.approval_status !== "pending";
       return lookup.status === "outcome" && lookup.state.kind !== "pending";

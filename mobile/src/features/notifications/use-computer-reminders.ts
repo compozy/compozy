@@ -1,22 +1,18 @@
 import { useEffect, useMemo, useRef, useState } from "react";
+import { toComputerApiError } from "@/data/api-error";
 import type { ReminderChange, ReminderSettingsApi } from "@/data/reminder-settings";
 
-function useReminderRequest(
-  api: ReminderSettingsApi,
-  id: string,
-  connected: boolean,
-  disabled: boolean
-) {
+function useReminderRequest(api: ReminderSettingsApi, id: string, connected: boolean) {
   const [settings, setSettings] = useState(() => api.cached(id));
   const [retry, setRetry] = useState(0);
   const request = useMemo(() => ({ api, id, connected, retry }), [api, id, connected, retry]);
   const [response, setResponse] = useState<{
     request: typeof request;
-    status: "ready" | "failed" | "saving";
+    status: "ready" | "failed" | "saving" | "unsupported";
   } | null>(null);
   const status = response?.request === request ? response.status : ("loading" as const);
 
-  const unavailable = disabled || !connected || !settings?.pushEnabled || status !== "ready";
+  const unavailable = !connected || !settings?.pushEnabled || status !== "ready";
   return {
     request,
     status,
@@ -28,16 +24,12 @@ function useReminderRequest(
   };
 }
 
-export function useComputerReminders(
-  api: ReminderSettingsApi,
-  id: string,
-  connected: boolean,
-  disabled: boolean
-) {
+export function useComputerReminders(api: ReminderSettingsApi, id: string, connected: boolean) {
   const { request, status, setResponse, settings, setSettings, unavailable, retryRead } =
-    useReminderRequest(api, id, connected, disabled);
+    useReminderRequest(api, id, connected);
   const pending = useRef({ generation: 0 });
   // Keep a custom schedule when the operator turns reminders off and on in this view.
+  const lastQuietHours = useRef("22:00-08:00");
   const delays = useRef(["15m", "4h"]);
   useEffect(() => {
     if (!request.connected) return;
@@ -46,13 +38,16 @@ export function useComputerReminders(
     void request.api.read(request.id).then(
       value => {
         if (current !== pendingRequest.generation) return;
+        if (value.quietHours) lastQuietHours.current = value.quietHours;
         if (value.delays.length) delays.current = value.delays;
         request.api.remember(request.id, value);
         setSettings(value);
         setResponse({ request, status: "ready" });
       },
-      () => {
-        if (current === pendingRequest.generation) setResponse({ request, status: "failed" });
+      cause => {
+        if (current !== pendingRequest.generation) return;
+        const unsupported = [403, 404, 405].includes(toComputerApiError(cause).status);
+        setResponse({ request, status: unsupported ? "unsupported" : "failed" });
       }
     );
     return () => {
@@ -68,6 +63,7 @@ export function useComputerReminders(
     try {
       const saved = await api.update(id, patch, settings.revision);
       if (current !== pendingRequest.generation) return;
+      if (saved.quietHours) lastQuietHours.current = saved.quietHours;
       api.remember(id, saved);
       setSettings(saved);
       setResponse({ request, status: "ready" });
@@ -82,6 +78,8 @@ export function useComputerReminders(
     unavailable,
     retryRead,
     toggle: (enabled: boolean) => void change({ reminder_delays: enabled ? delays.current : [] }),
+    toggleQuiet: (enabled: boolean) =>
+      void change({ quiet_hours: enabled ? lastQuietHours.current : "" }),
     saveHours: (quiet_hours: string) => void change({ quiet_hours }),
   };
 }

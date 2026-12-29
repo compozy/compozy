@@ -412,7 +412,7 @@ export function createComputerNeedsYouApi(deps: ComputerNeedsYouDeps): NeedsYouA
       send(target, `/clarifications/${encodeURIComponent(target.requestId)}/answer`, body),
 
     async read(target): Promise<RequestRecord> {
-      if (deps.held && target.requestId.startsWith("apr_")) {
+      if (deps.held && /^(apr|op)_/.test(target.requestId)) {
         const [held, name] = await Promise.all([
           deps.held.read(target),
           computerName(target.computerId),
