@@ -127,12 +127,15 @@ func packedRefsVersion(dir string) string {
 
 // collected reports that another collection has nothing to pack or to expire.
 func collected(dir string, delay time.Duration) (bool, error) {
-	loose, err := looseRefs(dir)
-	if err != nil || loose {
+	objects, err := os.ReadDir(filepath.Join(dir, "objects"))
+	if errors.Is(err, os.ErrNotExist) {
+		return true, nil
+	}
+	if err != nil {
 		return false, err
 	}
-	objects, err := os.ReadDir(filepath.Join(dir, "objects"))
-	if err != nil {
+	loose, err := looseRefs(dir)
+	if err != nil || loose {
 		return false, err
 	}
 	for _, entry := range objects {
