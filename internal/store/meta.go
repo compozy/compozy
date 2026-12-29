@@ -94,7 +94,7 @@ func (e *sessionMetaEncoder) release() {
 	}
 }
 
-// WriteSessionMeta writes the metadata file atomically via temp file and rename.
+// WriteSessionMeta marks errors after publication with fileutil.ErrPublishedNotDurable.
 func WriteSessionMeta(path string, meta *SessionMeta) (err error) {
 	cleanPath := strings.TrimSpace(path)
 	if cleanPath == "" {
@@ -131,6 +131,9 @@ func WriteSessionMeta(path string, meta *SessionMeta) (err error) {
 	}
 	defer func() {
 		if closeErr := directory.Close(); closeErr != nil {
+			if err == nil {
+				err = fileutil.ErrPublishedNotDurable
+			}
 			err = errors.Join(err, fmt.Errorf("store: close session meta directory for %q: %w", cleanPath, closeErr))
 		}
 	}()
