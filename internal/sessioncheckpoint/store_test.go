@@ -106,8 +106,11 @@ func (f fixture) capture(subdir string) CaptureResult {
 	return result
 }
 
-func (f fixture) incompleteShadow() string {
+func (f fixture) incompleteShadow(ctx context.Context) string {
 	f.t.Helper()
+	if err := ctx.Err(); err != nil {
+		f.t.Fatal(err)
+	}
 	dir := f.store.shadow(f.root).dir
 	if err := os.MkdirAll(filepath.Join(dir, "refs", "heads"), 0o700); err != nil {
 		f.t.Fatal(err)
@@ -157,7 +160,7 @@ func TestStore(t *testing.T) {
 	t.Run("Should capture a checkpoint after interrupted shadow initialization", func(t *testing.T) {
 		t.Parallel()
 		f := newFixture(t)
-		dir := f.incompleteShadow()
+		dir := f.incompleteShadow(t.Context())
 		f.write("a", "first")
 		f.git(f.root, "add", "a")
 		base := f.capture("")
@@ -1018,7 +1021,7 @@ func TestSeed(t *testing.T) {
 	t.Run("Should skip collection when the shadow object directory is missing", func(t *testing.T) {
 		t.Parallel()
 		f := newFixture(t)
-		dir := f.incompleteShadow()
+		dir := f.incompleteShadow(t.Context())
 		if err := f.store.Prune(t.Context(), 0); err != nil {
 			t.Fatal(err)
 		}
@@ -1030,7 +1033,7 @@ func TestSeed(t *testing.T) {
 	t.Run("Should report object directory read failures during collection", func(t *testing.T) {
 		t.Parallel()
 		f := newFixture(t)
-		objects := filepath.Join(f.incompleteShadow(), "objects")
+		objects := filepath.Join(f.incompleteShadow(t.Context()), "objects")
 		if err := os.WriteFile(objects, nil, 0o600); err != nil {
 			t.Fatal(err)
 		}

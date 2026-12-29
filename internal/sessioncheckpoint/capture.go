@@ -250,7 +250,7 @@ func (c checkout) initialize(ctx context.Context) error {
 			return nil
 		}
 		if err != nil && !errors.Is(err, os.ErrNotExist) {
-			return err
+			return fmt.Errorf("inspect checkpoint shadow objects: %w", err)
 		}
 	} else if !errors.Is(err, os.ErrNotExist) {
 		return err
