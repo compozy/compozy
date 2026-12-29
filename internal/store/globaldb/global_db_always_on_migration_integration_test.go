@@ -294,6 +294,10 @@ func seedAlwaysOnPrefix(t *testing.T, path string, now time.Time) {
 			"reminder_state": state, "reminder_at": now.Add(-30 * time.Minute).Unix(),
 		})
 	}
+	// The prefix template copies only compozy.db. Version 00282 requires the relocated telemetry database.
+	if err := bindGlobalMigrationFixtureTelemetry(globalMigrationTestContext(t), db, path); err != nil {
+		t.Fatal(err)
+	}
 }
 
 func seedLegacyApprovals(t *testing.T, db *sql.DB, profile, workspace string, now time.Time) {
