@@ -91,7 +91,9 @@ func (s *HostedService) streamAcknowledgedProjection(
 	}
 	response, err := s.streamProjection(ctx, record)
 	if err != nil {
-		s.failHostedProjection(record)
+		s.mu.Lock()
+		s.failHostedProjectionLocked(record)
+		s.mu.Unlock()
 	} else {
 		s.acknowledgeHostedBind(record)
 	}

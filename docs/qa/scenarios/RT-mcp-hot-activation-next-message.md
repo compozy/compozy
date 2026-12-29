@@ -91,10 +91,13 @@ and call the deferred tool in the resumed turn.
 5. Repeat the sequence with Claude. Verify tool discovery and successful calls after each transition.
 6. Correlate the Codex `refreshing MCP runtime` reasons with proxy PIDs, list receipts, bind outcomes and process exits.
 7. Record whether Codex still uses the first proxy when the second starts. Omit nonces and private paths.
-
 8. After five minutes, use `/mcp reconnect`. Repeat the hosted call.
 9. With native Codex subagents enabled, alternate calls between the main thread and two children.
 10. End one child. Repeat the call from each surviving thread.
+11. Delay the first projection. Start another proxy from the same Codex parent before the initial deadline.
+12. Confirm the second proxy first. Finish the first projection. List and call tools through each proxy.
+13. Repeat on Windows. Verify that the daemon rejects a proxy from another parent, even after the original proxy exits.
 
 Each proxy from the same Codex process can list and call tools until its own connection ends.
-The first confirmed proxy supplies the session catalog until it exits. The oldest remaining confirmed proxy then supplies it.
+The first confirmed proxy supplies readiness, the initial digest and the served receipt until it exits.
+A sibling's `tools/list` updates only its own receipt. After the owner exits, the oldest remaining confirmed proxy supplies all three.

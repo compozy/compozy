@@ -39,12 +39,15 @@ func (s *HostedService) proxyExited(bind *hostedBindRecord) bool {
 	if !bind.codex {
 		return false
 	}
-	child, err := s.inspectProcess(bind.peer.PID)
+	return s.identityExited(bind.peer.PID, bind.proxyStarted)
+}
+
+func (s *HostedService) identityExited(pid int, started time.Time) bool {
+	child, err := s.inspectProcess(pid)
 	if err != nil {
 		return errors.Is(err, procutil.ErrProcessIdentityGone)
 	}
-	return child.Zombie || !bind.proxyStarted.IsZero() && !child.StartedAt.IsZero() &&
-		!child.StartedAt.Equal(bind.proxyStarted)
+	return child.Zombie || !started.IsZero() && !child.StartedAt.IsZero() && !child.StartedAt.Equal(started)
 }
 
 func (s *HostedService) acceptProxyLocked(launch *hostedLaunchRecord, pid int) (time.Time, bool) {
@@ -73,18 +76,29 @@ func (s *HostedService) acceptProxyLocked(launch *hostedLaunchRecord, pid int) (
 			return time.Time{}, false
 		}
 	}
+	// Keep replay protection for live or unreadable processes. Bound inspection work per admission.
+	budget := maxHostedCodexProxies
+	for retiredPID, retiredStart := range launch.retired {
+		if s.identityExited(retiredPID, retiredStart) {
+			delete(launch.retired, retiredPID)
+		}
+		budget--
+		if budget == 0 {
+			break
+		}
+	}
 	return started, true
 }
 
 // Recheck ownership after a possible wait for a resumed run. A call never retires a sibling.
-func (s *HostedService) validateProxyCall(record *hostedBindRecord) error {
+func (s *HostedService) validateProxyCall(record *hostedBindRecord, requiresRun bool) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	active := s.binds[record.bindID]
 	if active == nil || active.validatePeerCredentials(record.peer) != nil {
 		return ErrHostedBindNotFound
 	}
-	if record.runID != active.runID || record.generation != active.generation {
+	if requiresRun && (record.runID != active.runID || record.generation != active.generation) {
 		return ErrHostedRunRequired
 	}
 	return nil
@@ -97,14 +111,18 @@ func (s *HostedService) releaseProxy(id string, peer *PeerInfo) bool {
 		s.mu.Unlock()
 		return false
 	}
-	launch := s.launches[record.sessionID]
-	s.releaseProxyLocked(launch, id)
-	if launch != nil && launch.readyBindID == "" {
-		s.watchHostedProxyLocked(launch)
-	}
+	s.releaseAndWatchLocked(record)
 	s.mu.Unlock()
 	s.releaseProjectionCaches([]string{id})
 	return true
+}
+
+func (s *HostedService) releaseAndWatchLocked(record *hostedBindRecord) {
+	launch := s.launches[record.sessionID]
+	s.releaseProxyLocked(launch, record.bindID)
+	if launch != nil && launch.readyBindID == "" {
+		s.watchHostedProxyLocked(launch)
+	}
 }
 
 func (s *HostedService) releaseProxyLocked(launch *hostedLaunchRecord, id string) {

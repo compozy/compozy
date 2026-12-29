@@ -127,14 +127,26 @@ func (s *HostedService) acknowledgeHostedBind(record *hostedBindRecord) bool {
 	return true
 }
 
-// failHostedProjection keeps only a safe failure marker, because upstream errors may contain credentials. It
-// reports whether the launch waited for record.
-func (s *HostedService) failHostedProjection(record *hostedBindRecord) bool {
+// Decide and release under one lock so simultaneous startup failures report exactly once.
+func (s *HostedService) releaseFailedBuild(record *hostedBindRecord) bool {
 	s.mu.Lock()
-	defer s.mu.Unlock()
+	active := s.binds[record.bindID]
+	if active == nil || active.flight != record.flight {
+		s.mu.Unlock()
+		return false
+	}
+	failed := record.eagerTools && s.failHostedProjectionLocked(record)
+	s.releaseAndWatchLocked(active)
+	s.mu.Unlock()
+	s.releaseProjectionCaches([]string{record.bindID})
+	return failed
+}
+
+// Keep only a safe failure marker because upstream errors may contain credentials.
+func (s *HostedService) failHostedProjectionLocked(record *hostedBindRecord) bool {
 	launch := s.launches[record.sessionID]
-	if launch != nil && launch.codex && launch.everReady {
-		// Loss after startup belongs to the reconnect window, not to an individual build.
+	if launch != nil && launch.codex && (launch.everReady || len(launch.bindIDs) > 1) {
+		// A sibling may still confirm. After startup the reconnect window owns loss reports.
 		return false
 	}
 	if launch != nil && launch.bindID == record.bindID &&

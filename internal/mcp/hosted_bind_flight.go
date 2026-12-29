@@ -51,9 +51,7 @@ func (s *HostedService) buildBind(ctx context.Context, record *hostedBindRecord)
 	if err == nil {
 		return true
 	}
-	failed := record.eagerTools && s.failHostedProjection(record)
-	s.ReleaseBind(record.bindID)
-	return !failed
+	return !s.releaseFailedBuild(record)
 }
 
 // wait returns the projection, or the end of the request that waits for it.
@@ -136,11 +134,8 @@ func (s *HostedService) takeOverBindLocked(
 	launch *hostedLaunchRecord,
 	peer PeerInfo,
 	request func() error,
-	now, started time.Time,
-) (*hostedBindRecord, error) {
-	if !launch.expiresAt.After(now) || !s.lostBindLocked(launch) {
-		return nil, takeoverRefused
-	}
+	started time.Time,
+) *hostedBindRecord {
 	record := s.binds[launch.bindID]
 	if launch.codex && record.peer.PID != peer.PID {
 		launch.retired[record.peer.PID] = record.proxyStarted
@@ -148,5 +143,5 @@ func (s *HostedService) takeOverBindLocked(
 	record.proxyStarted = started
 	record.peer = peer
 	record.flight.request = request
-	return record.clone(), nil
+	return record.clone()
 }

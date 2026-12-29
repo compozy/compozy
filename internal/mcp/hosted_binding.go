@@ -231,11 +231,6 @@ func (s *HostedService) Call(
 	if recordErr != nil {
 		return HostedCallResponse{}, recordErr
 	}
-	if record.codex {
-		if err := s.validateProxyCall(record); err != nil {
-			return HostedCallResponse{}, err
-		}
-	}
 	return s.callRecord(ctx, record, req)
 }
 
@@ -278,7 +273,13 @@ func (s *HostedService) callRecord(
 	if err := toolID.Validate(); err != nil {
 		return HostedCallResponse{}, err
 	}
-	if tools.RequiresPromptRun(toolID) && (strings.TrimSpace(record.runID) == "" || record.generation <= 0) {
+	requiresRun := tools.RequiresPromptRun(toolID)
+	if record.codex {
+		if err := s.validateProxyCall(record, requiresRun); err != nil {
+			return HostedCallResponse{}, err
+		}
+	}
+	if requiresRun && (strings.TrimSpace(record.runID) == "" || record.generation <= 0) {
 		return HostedCallResponse{}, ErrHostedRunRequired
 	}
 	input := cloneRaw(req.Input)

@@ -33,7 +33,6 @@ func (s *HostedService) bindLaunch(
 	peer PeerInfo,
 	flight *hostedBindFlight,
 ) (*hostedBindRecord, error) {
-	now := s.now().UTC()
 	s.mu.Lock()
 	var released []string
 	defer func() {
@@ -58,20 +57,24 @@ func (s *HostedService) bindLaunch(
 			return nil, takeoverRefused
 		}
 	}
-	if launch.codex && launch.everReady {
+	now := s.now().UTC()
+	if !launch.codex || !launch.everReady {
+		if err := launch.checkBindWindow(now); err != nil {
+			return nil, err
+		}
+		if launch.established && s.lostBindLocked(launch) {
+			return s.takeOverBindLocked(launch, peer, flight.request, started), nil
+		}
+		if launch.established && !launch.codex {
+			return nil, takeoverRefused
+		}
+	}
+	if launch.codex {
+		// Before the first confirmation, siblings share the initial deadline.
+		// A live sibling keeps its own build and can confirm in either order.
 		released = s.reapProxiesLocked(launch)
 		if len(launch.bindIDs) >= s.maxCodexProxies {
 			return nil, takeoverRefused
-		}
-	} else {
-		if launch.established {
-			return s.takeOverBindLocked(launch, peer, flight.request, now, started)
-		}
-		if !launch.expiresAt.After(now) {
-			// Consume the nonce but retain the deadline until the launch owner observes it.
-			launch.nonceHash = ""
-			launch.readiness.notify(nil)
-			return nil, ErrHostedNonceExpired
 		}
 	}
 	record := launch.newBind(bindID, peer, flight, now)
@@ -91,6 +94,19 @@ func (s *HostedService) bindLaunch(
 	launch.bindIDs = append(launch.bindIDs, bindID)
 	s.binds[bindID] = record
 	return record.clone(), nil
+}
+
+func (launch *hostedLaunchRecord) checkBindWindow(now time.Time) error {
+	if launch.expiresAt.After(now) {
+		return nil
+	}
+	if launch.established {
+		return takeoverRefused
+	}
+	// Consume the nonce but retain the deadline until the launch owner observes it.
+	launch.nonceHash = ""
+	launch.readiness.notify(nil)
+	return ErrHostedNonceExpired
 }
 
 func (launch *hostedLaunchRecord) newBind(
