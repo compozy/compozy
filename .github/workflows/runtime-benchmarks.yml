@@ -70,9 +70,21 @@ jobs:
         with:
           build-cache-job: go-build
       - uses: ./.github/actions/setup-node
+      # The production bridge uses a separately installed CLI. Use the same pinned
+      # dependency graph to supply that CLI on the empty runner.
+      - name: Install the native Codex CLI from the adapter lockfile
+        shell: bash
+        run: |
+          set -euo pipefail
+          cli="$RUNNER_TEMP/codex-cli"
+          mkdir -p "$cli"
+          cp internal/acpadapter/baselines/codex-acp/package{,-lock}.json "$cli/"
+          npm ci --prefix "$cli" --include=optional --ignore-scripts --no-audit --no-fund
+          test -x "$cli/node_modules/.bin/codex"
       - name: Initialize the locked Claude, Codex, and Pi adapters
         env:
           COMPOZY_TEST_ACP_BASELINES: "1"
+          COMPOZY_TEST_CODEX_CLI: ${{ runner.temp }}/codex-cli/node_modules/.bin/codex
         run: |
           go test -tags integration ./internal/acp -run '^TestACPIntegrationAdapterHandshakes$' \
             -count=1 -parallel=3 -timeout=5m -v

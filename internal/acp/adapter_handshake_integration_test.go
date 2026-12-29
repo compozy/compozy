@@ -42,6 +42,15 @@ func TestACPIntegrationAdapterHandshakes(t *testing.T) {
 				"PATH=" + filepath.Dir(node) + ":/usr/bin:/bin",
 				"CI=true", "DO_NOT_TRACK=1",
 			}
+			if id == "codex-acp" {
+				// The managed bridge omits the duplicate CLI. Keep the host CLI
+				// outside the adapter store and expose it only to Codex.
+				cli := os.Getenv("COMPOZY_TEST_CODEX_CLI")
+				if !filepath.IsAbs(cli) {
+					t.Fatal("COMPOZY_TEST_CODEX_CLI must identify the native Codex executable")
+				}
+				env = append(env, "CODEX_PATH="+cli)
+			}
 			manager, err := acpadapter.New(acpadapter.Options{
 				Root: t.TempDir(), Handshake: VerifyAdapter,
 				Environment: func() []string {
