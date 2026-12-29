@@ -99,12 +99,18 @@ func (b *lockedLogBuffer) String() string {
 
 func newCreateTestFixture(t *testing.T, worktreesConfig config.WorktreesConfig) *createTestFixture {
 	t.Helper()
-	root := t.TempDir()
+	root, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatalf("resolve test repository: %v", err)
+	}
 	commonDir := filepath.Join(root, ".git")
 	if err := os.MkdirAll(commonDir, 0o700); err != nil {
 		t.Fatalf("create Git common directory: %v", err)
 	}
-	worktreesRoot := t.TempDir()
+	worktreesRoot, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatalf("resolve test worktree root: %v", err)
+	}
 	adminGitDir := filepath.Join(commonDir, "worktrees", "created")
 	store := newMemoryWorktreeStore()
 	workspace := Workspace{ID: "ws-create", Name: "Create Workspace", Root: root}
@@ -185,7 +191,7 @@ func newCreateTestFixture(t *testing.T, worktreesConfig config.WorktreesConfig) 
 			return gitResponse{stdout: []byte("refs/heads/main \n")}
 		case strings.HasPrefix(command, "for-each-ref --format=%(refname) %(symref) refs/heads/"):
 			return gitResponse{}
-		case strings.HasPrefix(command, "for-each-ref --format=%(objectname) refs/heads/"):
+		case call.dir == root && strings.HasPrefix(command, fixture.pinnedCommand("for-each-ref --format=%(objectname) refs/heads/")):
 			return gitResponse{stdout: []byte("created-head\n")}
 		case strings.Contains(command, "worktree remove --force"):
 			if fixture.failCheckoutRemoval.Load() {
@@ -205,7 +211,7 @@ func newCreateTestFixture(t *testing.T, worktreesConfig config.WorktreesConfig) 
 				return gitResponse{err: err}
 			}
 			return gitResponse{}
-		case strings.HasPrefix(command, "update-ref -d "):
+		case call.dir == root && strings.HasPrefix(command, fixture.pinnedCommand("update-ref -d ")):
 			return gitResponse{}
 		default:
 			return gitResponse{err: errors.New("unexpected Git command: " + command)}
@@ -227,6 +233,16 @@ func newCreateTestFixture(t *testing.T, worktreesConfig config.WorktreesConfig) 
 		WithClock(func() time.Time { return time.Date(2026, 8, 12, 12, 0, 0, 0, time.UTC) }),
 	)
 	return fixture
+}
+
+func (f *createTestFixture) pinnedCommand(command string) string {
+	return "--git-dir " + f.commonDir + " " + command
+}
+
+func hasBranchDeletion(commands []string) bool {
+	return slices.ContainsFunc(commands, func(command string) bool {
+		return strings.Contains(command, "update-ref -d ")
+	})
 }
 
 // writeInterruptedCheckout mirrors what Git leaves after `worktree add` is
@@ -304,6 +320,33 @@ func worktreeListFixture(root, branch string) []byte {
 	return []byte("worktree " + root + "\x00HEAD root-head\x00branch refs/heads/" + branch + "\x00\x00")
 }
 
+// TMPDIR is process-wide. The child test gets a fresh temporary directory under the link.
+func TestCreateWithLinkedTempDir(t *testing.T) {
+	parent := t.TempDir()
+	alias := filepath.Join(parent, "temp-link")
+	if err := os.Symlink(t.TempDir(), alias); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("TMPDIR", alias)
+	t.Run("Should cancel a recorded checkout under a symlinked temporary directory", func(t *testing.T) {
+		f := newCreateTestFixture(t, config.DefaultWorktreesConfig())
+		row := Worktree{
+			ID: "wt-linked", WorkspaceID: f.workspace.ID, Name: "linked", Branch: "linked",
+			Path: filepath.Join(f.worktreesRoot, "linked"), GitDir: f.adminGitDir,
+			State: StatePending, PendingPhase: PhaseCheckout, CreatedBranch: true, CreatedHead: "created-head",
+		}
+		if err := f.store.Insert(t.Context(), row); err != nil {
+			t.Fatal(err)
+		}
+		if err := f.service.CancelCreate(t.Context(), row.WorkspaceID, row.ID); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := f.store.Get(t.Context(), row.WorkspaceID, row.ID); !errors.Is(err, ErrNotFound) {
+			t.Fatalf("canceled reservation: %v", err)
+		}
+	})
+}
+
 // Canonical suite: durable phased creation, rollback, cancellation, bootstrap, and path safety.
 func TestServiceCreate(t *testing.T) {
 	t.Parallel()
@@ -340,7 +383,10 @@ func TestServiceCreate(t *testing.T) {
 			t.Fatalf("failed record cause = %q, want Git stderr", stored.CreateError)
 		}
 		commands := invocationCommands(fixture.runner.invocations())
-		if !containsCommandPrefix(commands, "update-ref -d refs/heads/async-failure created-head") {
+		if !containsCommandPrefix(
+			commands,
+			fixture.pinnedCommand("update-ref -d refs/heads/async-failure created-head"),
+		) {
 			t.Fatalf("rollback Git calls = %#v, want compare-and-delete", commands)
 		}
 		if logs := fixture.logs.String(); !strings.Contains(logs, `"level":"WARN"`) ||
@@ -383,7 +429,10 @@ func TestServiceCreate(t *testing.T) {
 		removeIndex := slices.IndexFunc(commands, func(command string) bool {
 			return strings.HasSuffix(command, " worktree remove --force --force "+item.Path)
 		})
-		branchIndex := slices.Index(commands, "update-ref -d refs/heads/large-checkout created-head")
+		branchIndex := slices.Index(
+			commands,
+			fixture.pinnedCommand("update-ref -d refs/heads/large-checkout created-head"),
+		)
 		if removeIndex < 0 || branchIndex < removeIndex {
 			t.Fatalf("rollback Git calls = %#v, want locked checkout removed before branch", commands)
 		}
@@ -401,7 +450,7 @@ func TestServiceCreate(t *testing.T) {
 		if !strings.Contains(stored.CreateRollbackError, "permission denied") {
 			t.Fatalf("failed record cause = %q, want rollback stderr", stored.CreateError)
 		}
-		if containsCommandPrefix(invocationCommands(fixture.runner.invocations()), "update-ref -d ") {
+		if hasBranchDeletion(invocationCommands(fixture.runner.invocations())) {
 			t.Fatal("branch was deleted while its checkout is still registered")
 		}
 		if _, err := os.Lstat(item.Path); err != nil {
@@ -682,7 +731,7 @@ func TestServiceCreate(t *testing.T) {
 			t.Fatalf("Create(stuck rollback) error = %v, want rollback failure", err)
 		}
 		stored := requireFailedCreation(t, fixture, "wt-create-a", "rollback incomplete")
-		if containsCommandPrefix(invocationCommands(fixture.runner.invocations()), "update-ref -d ") {
+		if hasBranchDeletion(invocationCommands(fixture.runner.invocations())) {
 			t.Fatal("branch was deleted while its checkout is still registered")
 		}
 
@@ -705,7 +754,10 @@ func TestServiceCreate(t *testing.T) {
 			t.Fatalf("Lstat(leftover) error = %v, want removed on recovery", statErr)
 		}
 		if !containsCommandPrefix(
-			invocationCommands(fixture.runner.invocations()), "update-ref -d refs/heads/sync-stuck created-head",
+			invocationCommands(
+				fixture.runner.invocations(),
+			),
+			fixture.pinnedCommand("update-ref -d refs/heads/sync-stuck created-head"),
 		) {
 			t.Fatal("recovery did not compare-delete the minted branch")
 		}
@@ -752,7 +804,7 @@ func TestServiceCreate(t *testing.T) {
 				t.Fatalf("RecoverCreations() error = %v", err)
 			}
 			for _, command := range invocationCommands(fixture.runner.invocations()[before:]) {
-				if strings.Contains(command, "worktree remove") || strings.HasPrefix(command, "update-ref -d ") {
+				if strings.Contains(command, "worktree remove") || strings.Contains(command, "update-ref -d ") {
 					t.Fatalf("recovery ran %q against state it cannot attribute", command)
 				}
 			}
@@ -766,6 +818,59 @@ func TestServiceCreate(t *testing.T) {
 			if logs := fixture.logs.String(); !strings.Contains(logs, "rollback is still incomplete") ||
 				!strings.Contains(logs, testCase.wantRecovered) {
 				t.Fatalf("logs = %s, want recovery warning %q", logs, testCase.wantRecovered)
+			}
+		})
+	}
+
+	for _, tc := range []struct {
+		name, destination string
+	}{
+		{"outside the repository", "outside"},
+		{"at the common directory", "."},
+		{"at a missing target", "missing"},
+	} {
+		t.Run("Should refuse an admin root link "+tc.name, func(t *testing.T) {
+			t.Parallel()
+			f := newCreateTestFixture(t, config.DefaultWorktreesConfig())
+			destination := tc.destination
+			if destination == "outside" {
+				destination = t.TempDir()
+			}
+			if err := os.Symlink(destination, filepath.Join(f.commonDir, "worktrees")); err != nil {
+				t.Fatal(err)
+			}
+			row := Worktree{
+				Path: filepath.Join(f.worktreesRoot, "created"), GitDir: f.adminGitDir, PendingPhase: PhaseCopy,
+				Branch: "created", CreatedBranch: true, CreatedHead: "created-head",
+			}
+			ctx := t.Context()
+			if err := f.service.rollbackCreate(
+				ctx,
+				f.workspace,
+				f.commonDir,
+				row,
+			); !errors.Is(
+				err,
+				errCheckoutReplaced,
+			) {
+				t.Fatalf("rollback = %v, want a repository mismatch", err)
+			}
+			if err := f.service.retryCreationArtifacts(
+				ctx,
+				f.workspace,
+				f.commonDir,
+				row,
+			); !errors.Is(
+				err,
+				errCheckoutReplaced,
+			) {
+				t.Fatalf("recovery = %v, want a repository mismatch", err)
+			}
+			if calls := f.runner.invocations(); len(calls) != 0 {
+				t.Fatalf("unsafe admin root reached Git: %v", calls)
+			}
+			if err := dropCheckoutAdminEntries(f.commonDir, row.Path); err == nil {
+				t.Fatal("cleanup accepted an unsafe admin root")
 			}
 		})
 	}
@@ -844,7 +949,10 @@ func TestServiceCreate(t *testing.T) {
 		}) {
 			t.Fatalf("rollback Git calls = %#v, want forced checkout removal", commands)
 		}
-		if !containsCommandPrefix(commands, "update-ref -d refs/heads/"+item.Branch+" "+item.CreatedHead) {
+		if !containsCommandPrefix(
+			commands,
+			fixture.pinnedCommand("update-ref -d refs/heads/"+item.Branch+" "+item.CreatedHead),
+		) {
 			t.Fatalf("rollback Git calls = %#v, want compare-and-delete", commands)
 		}
 	})
@@ -1173,7 +1281,7 @@ func TestServiceCreate(t *testing.T) {
 				commands := invocationCommands(f.runner.invocations())
 				wantRollback := !tc.failPath && !tc.replace
 				if containsCommandPrefix(commands, "worktree add ") ||
-					containsCommandPrefix(commands, "update-ref -d ") != wantRollback {
+					hasBranchDeletion(commands) != wantRollback {
 					t.Fatalf("unexpected checkout or rollback commands: %v", commands)
 				}
 				switch {
@@ -1231,7 +1339,7 @@ func TestServiceCreate(t *testing.T) {
 				t.Fatalf("replacement = %+v, %v", current, err)
 			}
 			commands := invocationCommands(f.runner.invocations())
-			if containsCommandPrefix(commands, "worktree add ") || containsCommandPrefix(commands, "update-ref -d ") {
+			if containsCommandPrefix(commands, "worktree add ") || hasBranchDeletion(commands) {
 				t.Fatalf("stale operation mutated the replacement: %v", commands)
 			}
 		})
@@ -1258,7 +1366,7 @@ func TestServiceCreate(t *testing.T) {
 				t.Fatalf("cancellation error = %v, want a branch conflict", err)
 			}
 			commands := invocationCommands(f.runner.invocations())
-			if containsCommandPrefix(commands, "update-ref -d ") || containsCommandPrefix(commands, "worktree add ") {
+			if hasBranchDeletion(commands) || containsCommandPrefix(commands, "worktree add ") {
 				t.Fatalf("cancellation mutated a branch in use: %v", commands)
 			}
 			current, err := f.store.Get(t.Context(), item.WorkspaceID, item.ID)
@@ -1288,7 +1396,7 @@ func TestServiceCreate(t *testing.T) {
 					t.Fatal(err)
 				}
 				commands := invocationCommands(f.runner.invocations())
-				if !slices.Contains(commands, "update-ref -d refs/heads/queued created-head") ||
+				if !slices.Contains(commands, f.pinnedCommand("update-ref -d refs/heads/queued created-head")) ||
 					containsCommandPrefix(
 						commands,
 						"worktree add ",
@@ -1676,7 +1784,7 @@ func TestServiceCreate(t *testing.T) {
 			t.Fatalf("failed row = %#v, %v, want deleted", item, getErr)
 		}
 		commands := invocationCommands(fixture.runner.invocations())
-		if !containsCommandPrefix(commands, "update-ref -d refs/heads/retry-me created-head") {
+		if !containsCommandPrefix(commands, fixture.pinnedCommand("update-ref -d refs/heads/retry-me created-head")) {
 			t.Fatalf("rollback Git calls = %#v, want compare-and-delete", commands)
 		}
 		fixture.failWorktreeAdd.Store(false)

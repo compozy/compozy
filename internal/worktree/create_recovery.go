@@ -108,7 +108,7 @@ func (s *Service) retryCreationArtifacts(
 		if branchHeld {
 			return fmt.Errorf("worktree: retry creation rollback: branch %s is checked out elsewhere", item.Branch)
 		}
-		if err := s.retryCreatedBranchRollback(ctx, commonDir, item); err != nil {
+		if err := s.retryCreatedBranchRollback(ctx, workspace.Root, commonDir, item); err != nil {
 			return err
 		}
 	}
@@ -260,9 +260,9 @@ func (s *Service) cleanCreationGitDir(ctx context.Context, commonDir string, ite
 
 // retryCreatedBranchRollback deletes the minted branch only while it still
 // points at the recorded head. A missing ref is already rolled back.
-func (s *Service) retryCreatedBranchRollback(ctx context.Context, root string, item Worktree) error {
+func (s *Service) retryCreatedBranchRollback(ctx context.Context, root, commonDir string, item Worktree) error {
 	ref := "refs/heads/" + item.Branch
-	head, stderr, err := s.runner.Run(ctx, root, "for-each-ref", "--format=%(objectname)", ref)
+	head, stderr, err := s.runner.Run(ctx, root, gitDirFlag, commonDir, "for-each-ref", "--format=%(objectname)", ref)
 	if err != nil {
 		return fmt.Errorf(
 			"worktree: read branch for creation rollback: %s: %w",
@@ -276,7 +276,16 @@ func (s *Service) retryCreatedBranchRollback(ctx context.Context, root string, i
 	default:
 		return fmt.Errorf("worktree: retry creation rollback: branch %s moved past its recorded head", item.Branch)
 	}
-	if _, stderr, err := s.runner.Run(ctx, root, "update-ref", "-d", ref, item.CreatedHead); err != nil {
+	if _, stderr, err := s.runner.Run(
+		ctx,
+		root,
+		gitDirFlag,
+		commonDir,
+		"update-ref",
+		"-d",
+		ref,
+		item.CreatedHead,
+	); err != nil {
 		return fmt.Errorf(
 			"worktree: retry branch rollback: %s: %w",
 			diagnostics.RedactAndBound(string(stderr), 2048), err,

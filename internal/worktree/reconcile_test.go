@@ -90,6 +90,70 @@ func TestRecoverInterruptedCreations(t *testing.T) {
 		return filepath.Join(loop, "checkout")
 	}
 
+	for _, action := range []string{"rollback", "recovery"} {
+		t.Run("Should honor the linked admin root and the relative branch hook on "+action, func(t *testing.T) {
+			t.Parallel()
+			f := newMoveFixture(t)
+			s := f.service(f.runner, config.DefaultWorktreesConfig())
+			ctx := t.Context()
+			commonDir, err := s.commonDir(ctx, f.ws.Root)
+			if err != nil {
+				t.Fatal(err)
+			}
+			adminRoot := filepath.Join(commonDir, "linked-admin")
+			if err := os.Mkdir(adminRoot, 0o700); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.Symlink("linked-admin", filepath.Join(commonDir, "worktrees")); err != nil {
+				t.Fatal(err)
+			}
+			const branch = "linked-rollback"
+			const ref = "refs/heads/" + branch
+			checkout := filepath.Join(filepath.Dir(commonDir), "..", "linked-checkout")
+			f.git(f.ws.Root, "worktree", "add", "-b", branch, checkout, "HEAD")
+			gitDir, err := s.resolveGitDir(ctx, checkout)
+			if err != nil || filepath.Dir(gitDir) != adminRoot {
+				t.Fatalf("linked Git directory = %q, %v, want a child of %s", gitDir, err, adminRoot)
+			}
+			row := Worktree{
+				WorkspaceID: f.ws.ID, Branch: branch, Path: checkout, GitDir: gitDir,
+				State: StatePending, PendingPhase: PhaseCopy, CreatedBranch: true,
+				CreatedHead: f.git(f.ws.Root, "rev-parse", ref),
+			}
+			hook := filepath.Join(f.ws.Root, ".hooks", "reference-transaction")
+			if err := os.Mkdir(filepath.Dir(hook), 0o700); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(
+				hook,
+				[]byte("#!/bin/sh\nif test \"$1\" = committed; then cat >> rollback-events; fi\n"),
+				0o755,
+			); err != nil {
+				t.Fatal(err)
+			}
+			f.git(f.ws.Root, "config", "core.hooksPath", ".hooks")
+			if action == "recovery" {
+				f.git(f.ws.Root, "worktree", "lock", "--reason", gitAddLockReason, checkout)
+				err = s.retryCreationArtifacts(ctx, f.ws, commonDir, row)
+			} else {
+				err = s.rollbackCreate(ctx, f.ws, commonDir, row)
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, path := range []string{checkout, gitDir} {
+				if _, err := os.Lstat(path); !errors.Is(err, os.ErrNotExist) {
+					t.Fatalf("rollback left %q: %v", path, err)
+				}
+			}
+			checkMoveEqual(t, f.git(f.ws.Root, "for-each-ref", ref), "")
+			events, err := os.ReadFile(filepath.Join(f.ws.Root, "rollback-events"))
+			if err != nil || !strings.Contains(string(events), " "+ref+"\n") {
+				t.Fatalf("relative reference hook = %q, %v, want deletion of %s", events, err, ref)
+			}
+		})
+	}
+
 	for _, tc := range []struct {
 		name  string
 		phase PendingPhase

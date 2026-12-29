@@ -53,18 +53,7 @@ func (s *Service) rollbackMoveCheckout(ctx context.Context, ws Workspace, update
 	case StateReady:
 		return s.rollbackReadyMoveCheckout(ctx, ws, commonDir, *item)
 	case StatePending:
-		if s.locks.checkoutQueued(commonDir, *item) {
-			return ErrOperationInProgress
-		}
-		if err := s.rollbackCreate(ctx, ws, commonDir, *item); err != nil {
-			return err
-		}
-		if err := s.store.DeletePending(ctx, ws.ID, id); err != nil {
-			return err
-		}
-		s.invalidateDiscovery(ws.ID)
-		s.publishCatalogEvent(CatalogEventDeleted, *item)
-		return nil
+		return s.rollbackPendingMoveCheckout(ctx, ws, commonDir, *item)
 	case StateFailed:
 		// Only a reservation that never started checkout has no files to remove.
 		if item.PendingPhase != PhaseBranch || checkoutStarted(*item) || item.CreateRollbackError != "" {
@@ -106,4 +95,24 @@ func (s *Service) rollbackReadyMoveCheckout(ctx context.Context, ws Workspace, c
 	// A retried prepare binds the same branch and checkout name. Release that name
 	// while retaining the abandoned attempt's worktree history.
 	return s.Dismiss(ctx, ws.ID, item.ID)
+}
+
+func (s *Service) rollbackPendingMoveCheckout(
+	ctx context.Context,
+	ws Workspace,
+	commonDir string,
+	item Worktree,
+) error {
+	if s.locks.checkoutQueued(commonDir, item) {
+		return ErrOperationInProgress
+	}
+	if err := s.rollbackCreate(ctx, ws, commonDir, item); err != nil {
+		return err
+	}
+	if err := s.store.DeletePending(ctx, ws.ID, item.ID); err != nil {
+		return err
+	}
+	s.invalidateDiscovery(ws.ID)
+	s.publishCatalogEvent(CatalogEventDeleted, item)
+	return nil
 }
