@@ -8,6 +8,7 @@ import (
 	"log/slog"
 	"runtime/pprof"
 	"runtime/trace"
+	"sync"
 	"testing"
 	"time"
 
@@ -71,21 +72,57 @@ func TestExecutionTrace(t *testing.T) {
 		defer fr.Stop()
 		const before = "before-scheduled-rotation"
 		const after = "after-scheduled-rotation"
-		rotate := func() {
-			traceSession.Lock()
-			fr.rotate(true)
-			traceSession.Unlock()
-		}
-
 		trace.Log(t.Context(), "message", before)
-		rotate()
+		fr.rotateOnTick()
 		trace.Log(t.Context(), "message", after)
 		if got := fr.Snapshot(); !bytes.Contains(got, []byte(before)) || bytes.Contains(got, []byte(after)) {
 			t.Fatal("snapshot did not preserve the preceding trace")
 		}
-		rotate()
+		fr.rotateOnTick()
 		if got := fr.Snapshot(); !bytes.Contains(got, []byte(after)) {
 			t.Fatal("snapshot interrupted the active trace")
+		}
+	})
+	t.Run("Should keep the preceding trace during manual capture after rotation", func(t *testing.T) {
+		fr, err := StartFlightRecorder(t.Context(), time.Hour, maxTraceBytes, slog.New(slog.DiscardHandler))
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(fr.Stop)
+		const before = "before-rotation-and-manual-capture"
+		trace.Log(t.Context(), "message", before)
+		fr.rotateOnTick()
+		trace.Log(t.Context(), "message", "short-window-before-manual-capture")
+
+		ctx, cancel := context.WithCancel(t.Context())
+		writer := &traceStartWriter{started: make(chan struct{})}
+		done := make(chan struct{})
+		var manualErr error
+		t.Cleanup(func() {
+			cancel()
+			<-done
+		})
+		go func() {
+			defer close(done)
+			manualErr = Capture(ctx, writer, "trace", MaxSeconds)
+		}()
+		select {
+		case <-done:
+			t.Fatalf("manual trace stopped during startup: %v", manualErr)
+		case <-time.After(15 * time.Second):
+			t.Fatal("manual trace did not start")
+		case <-writer.started:
+		}
+		if got := fr.Snapshot(); !bytes.Contains(got, []byte(before)) {
+			t.Fatal("manual trace discarded the preceding trace")
+		}
+		cancel()
+		<-done
+		if !errors.Is(manualErr, context.Canceled) {
+			t.Fatalf("manual trace returned %v", manualErr)
+		}
+		if got := fr.Snapshot(); !bytes.Contains(got, []byte(before)) {
+			t.Fatal("resuming the recorder discarded the preceding trace")
 		}
 	})
 	t.Run("Should discard writes beyond the flight window limit", func(t *testing.T) {
@@ -114,6 +151,16 @@ func TestExecutionTrace(t *testing.T) {
 			t.Fatalf("bytes = %q, error = %v", dst.String(), err)
 		}
 	})
+}
+
+type traceStartWriter struct {
+	once    sync.Once
+	started chan struct{}
+}
+
+func (w *traceStartWriter) Write(p []byte) (int, error) {
+	w.once.Do(func() { close(w.started) })
+	return len(p), nil
 }
 
 func TestProfilePrivacy(t *testing.T) {

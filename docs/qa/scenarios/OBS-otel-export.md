@@ -354,3 +354,4 @@ The daemon CI suite exercises the trace limit with a small byte budget and a fix
 Check that the first archive has CPU and heap profiles and that the structured warning reports the byte limit.
 Check that the next archive includes a readable execution trace with the event recorded after the limit.
 The profiling CI suite checks that a snapshot after a scheduled rotation retains the preceding trace.
+It checks the same snapshot during a manual trace and after the recorder resumes.

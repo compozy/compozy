@@ -50,6 +50,14 @@ type traceSessionState struct {
 
 var traceSession traceSessionState
 
+type flightRotation uint8
+
+const (
+	captureRotation flightRotation = iota
+	scheduledRotation
+	manualRotation
+)
+
 func (s *traceSessionState) resume() {
 	if r := s.recorder; r != nil {
 		if err := r.start(); err != nil {
@@ -107,17 +115,21 @@ func (r *FlightRecorder) run() {
 		select {
 		case <-r.ctx.Done():
 			traceSession.Lock()
-			r.finish(false)
+			r.finish(captureRotation)
 			traceSession.recorder = nil
 			r.previous, r.window.data = nil, nil
 			traceSession.Unlock()
 			return
 		case <-ticker.C:
-			traceSession.Lock()
-			r.rotate(true)
-			traceSession.Unlock()
+			r.rotateOnTick()
 		}
 	}
+}
+
+func (r *FlightRecorder) rotateOnTick() {
+	traceSession.Lock()
+	defer traceSession.Unlock()
+	r.rotate(scheduledRotation)
 }
 
 func (r *FlightRecorder) Stop() {
@@ -130,8 +142,8 @@ func (r *FlightRecorder) Snapshot() []byte {
 	traceSession.Lock()
 	defer traceSession.Unlock()
 	// Keep the preceding history until the new window contains at least half its target interval.
-	if !r.savedOnTick || time.Since(r.savedAt) >= r.period/2 {
-		r.rotate(false)
+	if !r.keepScheduledWindow() {
+		r.rotate(captureRotation)
 	}
 	if time.Since(r.savedAt) > r.period {
 		return nil
@@ -139,10 +151,14 @@ func (r *FlightRecorder) Snapshot() []byte {
 	return bytes.Clone(r.previous)
 }
 
+func (r *FlightRecorder) keepScheduledWindow() bool {
+	return r.savedOnTick && time.Since(r.savedAt) < r.period/2
+}
+
 // The trace session lock serializes rotations, snapshots, shutdown and manual captures.
-func (r *FlightRecorder) rotate(scheduled bool) {
+func (r *FlightRecorder) rotate(reason flightRotation) {
 	if r.ctx.Err() == nil && !traceSession.manual {
-		r.finish(scheduled)
+		r.finish(reason)
 		traceSession.resume()
 	}
 }
@@ -158,7 +174,7 @@ func (r *FlightRecorder) start() error {
 	return nil
 }
 
-func (r *FlightRecorder) finish(scheduled bool) {
+func (r *FlightRecorder) finish(reason flightRotation) {
 	if !r.active {
 		return
 	}
@@ -170,10 +186,10 @@ func (r *FlightRecorder) finish(scheduled bool) {
 	if r.window.rejected != 0 {
 		r.logger.WarnContext(r.ctx, "profiling: discarded execution trace window at byte limit",
 			"limit_bytes", r.window.limit, "observed_bytes", r.window.rejected)
-	} else {
+	} else if reason != manualRotation || !r.keepScheduledWindow() {
 		r.previous, r.window.data = r.window.data, r.previous
 		r.savedAt = time.Now()
-		r.savedOnTick = scheduled
+		r.savedOnTick = reason == scheduledRotation
 	}
 	r.window.data = r.window.data[:0]
 	r.window.rejected = 0
