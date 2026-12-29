@@ -1,6 +1,7 @@
 package tools
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -19,7 +20,10 @@ func (r *RuntimeRegistry) completeDispatch(
 	if err != nil {
 		return r.failResultProcessing(ctx, scope, target, req, started, ToolResult{}, err)
 	}
-	if err := req.operation.recordResult(sanitized, target.audit != nil && target.audit.semanticError); err != nil {
+	if err := req.operation.recordResult(
+		sanitized,
+		bytes.Equal(providerResult.Metadata["is_error"], []byte("true")),
+	); err != nil {
 		return ToolResult{}, err
 	}
 	patched, err := r.runPostCallHook(ctx, scope, target, req, sanitized)
@@ -65,14 +69,15 @@ func (op *operationCall) recordResult(sanitized ToolResult, semanticError bool) 
 	if op == nil {
 		return nil
 	}
+	if op.effect {
+		answer := cloneToolResult(sanitized)
+		op.answer = &answer
+		op.answered, op.semantic = true, semanticError
+	}
 	if op.read && !semanticError {
 		proof, err := json.Marshal(sanitized)
 		op.proof = proof
 		return err
-	}
-	if op.effect && semanticError {
-		answer := cloneToolResult(sanitized)
-		op.errorAnswer = &answer
 	}
 	return nil
 }

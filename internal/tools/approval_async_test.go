@@ -15,6 +15,38 @@ import (
 func TestAsyncApprovalCoordinator(t *testing.T) {
 	t.Parallel()
 
+	t.Run("Should keep the uncertain operation identity on a refused twin", func(t *testing.T) {
+		t.Parallel()
+		failure := NewToolError(
+			ErrorCodeOperationUncertain,
+			"send",
+			"Check operation op-442 with mail_list.",
+			ErrToolConflict,
+		)
+		dispatcher := &recordingApprovalDispatcher{err: failure}
+		coordinator := newTestApprovalCoordinator(t, newMemoryApprovalStore(), dispatcher)
+		request := testApprovalRequest("refused-twin")
+		request.ContainsSecretArguments = false
+		ticket, err := coordinator.Begin(t.Context(), request)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := coordinator.Resolve(approvalContext(t), ticket.ApprovalID, ApprovalApproved); err != nil {
+			t.Fatal(err)
+		}
+		status := waitForApprovalStatus(t, coordinator, ticket.ApprovalID, ApprovalFailed)
+		var detail struct {
+			Code    ErrorCode
+			Message string
+		}
+		if err := json.Unmarshal(
+			status.Error,
+			&detail,
+		); err != nil || detail.Code != failure.Code || detail.Message != failure.Message ||
+			dispatcher.calls() != 1 {
+			t.Fatalf("refused approval: %s, %v", status.Error, err)
+		}
+	})
 	t.Run("Should reject secret-bearing arguments before persistence", func(t *testing.T) {
 		t.Parallel()
 		store := newMemoryApprovalStore()

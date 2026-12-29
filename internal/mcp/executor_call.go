@@ -6,11 +6,15 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net"
 	"strings"
 	"time"
 
 	compozyconfig "github.com/compozy/compozy/internal/config"
+	"github.com/compozy/compozy/internal/operations"
+	"github.com/compozy/compozy/internal/redact"
 	toolspkg "github.com/compozy/compozy/internal/tools"
+	"github.com/modelcontextprotocol/go-sdk/jsonrpc"
 	mcpsdk "github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
@@ -21,6 +25,7 @@ type mcpToolCall struct {
 	request   toolspkg.MCPToolCallRequest
 	limit     time.Duration
 	healthErr error
+	sent      bool
 }
 
 // CallTool invokes one configured MCP tool.
@@ -47,8 +52,9 @@ func (e *CallExecutor) CallTool(
 	}
 	ctx, releaseRedactions := withMCPRequestRedactions(ctx)
 	defer releaseRedactions()
+	call := &mcpToolCall{request: req}
 	defer func() {
-		err = redactMCPError(err)
+		err = call.dispatchError(err)
 	}()
 	// The preparation has its own limit, so a slow sign-in takes no time from the tool.
 	setup, cancelSetup := e.callContext(ctx)
@@ -60,10 +66,8 @@ func (e *CallExecutor) CallTool(
 	if err := e.authorizeServer(setup, source, &resolved); err != nil {
 		return toolspkg.ToolResult{}, err
 	}
-	call := &mcpToolCall{
-		resolved: &resolved, request: req,
-		limit: cmp.Or(resolved.Server.ToolTimeoutDuration(), e.toolCallTimeout),
-	}
+	call.resolved = &resolved
+	call.limit = cmp.Or(resolved.Server.ToolTimeoutDuration(), e.toolCallTimeout)
 	healthObservation := e.runtimeHealth.Begin(resolved.HealthKey)
 	defer func() {
 		e.recordBearerRejection(ctx, &resolved, call.healthErr)
@@ -102,12 +106,48 @@ func (e *CallExecutor) CallTool(
 	return redactMCPToolResult(result)
 }
 
+// A failed setup or an explicit error response has a known outcome. A lost reply does not.
+func (call *mcpToolCall) dispatchError(err error) error {
+	if err == nil {
+		return nil
+	}
+	network, dial := errors.AsType[*net.OpError](err)
+	if !call.sent || dial && network.Op == "dial" {
+		return toolspkg.DefiniteToolFailure(redactMCPError(err))
+	}
+	rpc, ok := errors.AsType[*jsonrpc.Error](err)
+	if !ok {
+		return redactMCPError(err)
+	}
+	failure := toolspkg.NewToolError(toolspkg.ErrorCodeBackendFailed, call.request.ToolID,
+		redactMCPDiagnosticString(rpc.Message), toolspkg.ErrToolBackendFailed)
+	if len(rpc.Data) != 0 {
+		var envelope struct {
+			Partial json.RawMessage `json:"partial_result"`
+		}
+		data := rpc.Data
+		if json.Unmarshal(data, &envelope) == nil && len(envelope.Partial) > 0 {
+			data = envelope.Partial
+		} else if !operations.PartialEffect(data) {
+			return toolspkg.DefiniteToolFailure(failure)
+		}
+		partial, redactionErr := redactMCPToolResult(toolspkg.ToolResult{
+			Structured: redact.ProcessEngine().RedactJSONEverywhere(data),
+		})
+		if redactionErr == nil {
+			failure = failure.WithPartialResult(partial)
+		}
+	}
+	return toolspkg.DefiniteToolFailure(failure)
+}
+
 // sendToolCall sends the call. When the MCP session of an earlier call is gone, the call goes out one more
 // time in a new session.
 func (e *CallExecutor) sendToolCall(ctx context.Context, call *mcpToolCall) (*mcpsdk.CallToolResult, error) {
 	result, resend, err := e.sendToolCallOnce(ctx, call)
 	if resend {
 		call.healthErr = nil
+		call.sent = false
 		result, _, err = e.sendToolCallOnce(ctx, call)
 	}
 	return result, err
@@ -135,6 +175,7 @@ func (e *CallExecutor) sendToolCallOnce(
 	defer budget.stop()
 	defer client.progress.track(params, budget)()
 	exchange := &remoteCallExchange{}
+	call.sent = true
 	result, err = client.session.CallTool(context.WithValue(limited, remoteCallExchangeKey{}, exchange), params)
 	alive := observeToolExchange(limited, client, err)
 	resend = client.observeRemoteSession(limited, exchange, err)

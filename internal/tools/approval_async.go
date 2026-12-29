@@ -10,6 +10,8 @@ import (
 	"time"
 
 	"uuid"
+
+	"github.com/compozy/compozy/internal/diagnostics"
 )
 
 const approvalExecutionTimeout = 10 * time.Minute
@@ -274,18 +276,8 @@ func (c *asyncApprovalCoordinator) dispatch(source *ApprovalStatus) {
 		executionStatus := ApprovalCompleted
 		var errorPayload json.RawMessage
 		if dispatchErr != nil {
-			executionStatus = ApprovalFailed
-			failure := map[string]string{"message": dispatchErr.Error()}
-			if toolErr, ok := errors.AsType[*ToolError](
-				dispatchErr,
-			); ok &&
-				toolErr.Code == ErrorCodeOperationUncertain {
-				executionStatus = ApprovalUncertain
-				failure["code"] = string(ErrorCodeOperationUncertain)
-			}
-			if errors.Is(dispatchErr, ErrApprovalNoLongerValid) {
-				failure["code"] = ErrApprovalNoLongerValid.Error()
-			}
+			var failure map[string]string
+			executionStatus, failure = approvalExecutionFailure(dispatchErr)
 			encoded, err := json.Marshal(failure)
 			if err != nil {
 				c.logger.Error(
@@ -411,4 +403,24 @@ func cloneApprovalStatus(source *ApprovalStatus) ApprovalStatus {
 	status.Result = append(json.RawMessage(nil), status.Result...)
 	status.Error = append(json.RawMessage(nil), status.Error...)
 	return status
+}
+
+func approvalExecutionFailure(err error) (ApprovalExecutionStatus, map[string]string) {
+	status := ApprovalFailed
+	if outcome, ok := errors.AsType[*approvalOutcomeError](err); ok {
+		status = outcome.status
+	}
+	message := err.Error()
+	failure := make(map[string]string)
+	if toolErr, ok := errors.AsType[*ToolError](err); ok {
+		failure["code"] = string(toolErr.Code)
+		if toolErr.PublicMessage != "" {
+			message = toolErr.PublicMessage
+		}
+	}
+	if errors.Is(err, ErrApprovalNoLongerValid) {
+		failure["code"] = ErrApprovalNoLongerValid.Error()
+	}
+	failure["message"] = diagnostics.RedactAndBound(message, 2048)
+	return status, failure
 }

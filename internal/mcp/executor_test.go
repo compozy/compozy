@@ -5313,6 +5313,27 @@ func TestMCPStdioHelperProcess(t *testing.T) {
 }
 
 func TestMCPCallExecutorHelpers(t *testing.T) {
+	t.Run("Should distinguish an RPC rejection from a lost response", func(t *testing.T) {
+		t.Parallel()
+		call := mcpToolCall{sent: true, request: toolspkg.MCPToolCallRequest{ToolID: "mcp__mail__send"}}
+		failure := call.dispatchError(&jsonrpc.Error{
+			Code: -32000, Message: "archive failed",
+			Data: json.RawMessage(`{"partial_result":{"sent":true,"password":"secret-value"}}`),
+		})
+		typed, ok := errors.AsType[*toolspkg.ToolError](failure)
+		if !ok || typed.Code != toolspkg.ErrorCodeBackendFailed || typed.Message != "archive failed" ||
+			typed.PartialResult == nil {
+			t.Fatalf("RPC error: %+v", failure)
+		}
+		body := string(typed.PartialResult.Structured)
+		if !strings.Contains(body, `"sent":true`) || strings.Contains(body, "secret-value") {
+			t.Fatalf("partial answer: %s", body)
+		}
+		if _, ok := errors.AsType[*toolspkg.ToolError](call.dispatchError(io.ErrUnexpectedEOF)); ok {
+			t.Fatal("lost response became an error answer")
+		}
+	})
+
 	// Invariant: a 401 is attributed to the credential actually read during a concurrent replacement.
 	// Owner: MCP request authorization; canonical suite: TestMCPCallExecutorHelpers.
 	t.Run("Should record rejection for a token replaced during authorization lookup", func(t *testing.T) {

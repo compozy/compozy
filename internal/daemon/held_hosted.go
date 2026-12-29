@@ -11,6 +11,7 @@ import (
 	"github.com/compozy/compozy/internal/actiongate"
 	"github.com/compozy/compozy/internal/agentinstance"
 	"github.com/compozy/compozy/internal/operations"
+	"github.com/compozy/compozy/internal/redact"
 	"github.com/compozy/compozy/internal/tools"
 )
 
@@ -147,8 +148,15 @@ func (d hostedApprovalDispatcher) DispatchApproval(
 		RoutedBy:          target.RoutedBy,
 		CorrelationID:     status.ApprovalID,
 	}
-	claimed := false
+	return d.dispatchHostedCall(ctx, status, scope, call)
+}
+
+func (d hostedApprovalDispatcher) dispatchHostedCall(
+	ctx context.Context, status *tools.ApprovalStatus, scope tools.Scope, call tools.CallRequest,
+) (json.RawMessage, error) {
+	claimAttempted, claimed := false, false
 	claim := func(ctx context.Context, markSent func() error) error {
+		claimAttempted = true
 		if err := d.checkOwner(ctx, status); err != nil {
 			return err
 		}
@@ -162,24 +170,66 @@ func (d hostedApprovalDispatcher) DispatchApproval(
 		return nil
 	}
 	ctx = tools.WithApprovalProfile(ctx, status.ProfileID)
-	if err := d.checkOwner(ctx, status); err != nil {
-		return nil, err
-	}
-	result, err := tools.DispatchApproved(ctx, d.state.toolRegistry, scope, call, claim)
-	if claimed && errors.Is(err, operations.ErrUncertain) {
-		data, encodeErr := json.Marshal(result)
-		return data, errors.Join(err, encodeErr)
-	}
-	if !claimed && !result.CachedOperation {
-		if errors.Is(err, tools.ErrApprovalDispatchFenced) {
-			return nil, tools.ErrApprovalDispatchFenced
+	for attempt := 0; ; attempt++ {
+		if err := d.checkOwner(ctx, status); err != nil {
+			return nil, err
 		}
-		return nil, tools.ErrApprovalNoLongerValid
+		result, err := tools.DispatchApproved(ctx, d.state.toolRegistry, scope, call, claim)
+		if claimed || result.CachedOperation {
+			return hostedReceipt(result, err)
+		}
+		if claimAttempted || !retryUnavailableTool(err) || attempt >= 3 {
+			return refusedHostedDispatch(err)
+		}
+		select {
+		case <-ctx.Done():
+			return nil, err
+		case <-time.After((100 * time.Millisecond) << attempt):
+		}
 	}
-	if err != nil {
+}
+
+func hostedReceipt(result tools.ToolResult, err error) (json.RawMessage, error) {
+	data, encodeErr := json.Marshal(result)
+	if encodeErr != nil {
+		return nil, errors.Join(err, encodeErr)
+	}
+	return redact.ProcessEngine().RedactJSONEverywhere(data), err
+}
+
+func retryUnavailableTool(err error) bool {
+	if errors.Is(err, tools.ErrApprovalDispatchFenced) || errors.Is(err, operations.ErrUncertain) {
+		return false
+	}
+	toolErr, ok := errors.AsType[*tools.ToolError](err)
+	if !ok || toolErr.Code != tools.ErrorCodeUnavailable {
+		return false
+	}
+	for _, reason := range toolErr.ReasonCodes {
+		switch reason {
+		case tools.ReasonBackendUnhealthy, tools.ReasonBackendDead, tools.ReasonBackendNotExecutable,
+			tools.ReasonExtensionInactive, tools.ReasonRuntimeDescriptorMissing:
+			return true
+		}
+	}
+	return toolErr.Retryable
+}
+
+func refusedHostedDispatch(err error) (json.RawMessage, error) {
+	switch {
+	case errors.Is(err, tools.ErrApprovalDispatchFenced):
+		return nil, tools.ErrApprovalDispatchFenced
+	case errors.Is(err, operations.ErrUncertain):
+		if toolErr, ok := errors.AsType[*tools.ToolError](err); ok && toolErr.PartialResult != nil {
+			return hostedReceipt(*toolErr.PartialResult, err)
+		}
+		return nil, err
+	case err == nil, errors.Is(err, tools.ErrApprovalInvalid), errors.Is(err, tools.ErrToolDenied),
+		errors.Is(err, tools.ErrToolApprovalRequired):
+		return nil, tools.ErrApprovalNoLongerValid
+	default:
 		return nil, err
 	}
-	return json.Marshal(result)
 }
 
 func (d hostedApprovalDispatcher) checkOwner(ctx context.Context, status *tools.ApprovalStatus) error {

@@ -16,14 +16,17 @@ import (
 )
 
 type operationCall struct {
-	store        operations.Recorder
-	op           operations.Operation
-	read, effect bool
-	registry     Registry
-	scope        Scope
-	started      time.Time
-	proof        json.RawMessage
-	errorAnswer  *ToolResult
+	store              operations.Recorder
+	op                 operations.Operation
+	read, effect       bool
+	registry           Registry
+	computer           string
+	scope              Scope
+	started            time.Time
+	proof              json.RawMessage
+	answer             *ToolResult
+	answered, semantic bool
+	backendErr         error
 }
 
 func operationServer(d Descriptor, computer string) string {
@@ -70,6 +73,7 @@ func (req *CallRequest) BindOperation(
 		}
 	}
 	bound := &operationCall{store: store, op: op, read: read, effect: effect, registry: registry, scope: scope}
+	bound.computer = req.ForwardComputer
 	req.operation = bound
 	if effect {
 		active, err := store.Active(ctx, op.EffectDigest)
@@ -112,7 +116,12 @@ func (c *operationCall) readTool(ctx context.Context, op operations.Operation) s
 	for i := range views {
 		view := &views[i]
 		if view.Decision.Callable && AccessOf(view.Descriptor) == AccessRead &&
-			operationServer(view.Descriptor, "") == op.Server {
+			operationServer(view.Descriptor, c.computer) == op.Server {
+			if c.computer != "" && checkComputerForwardable(ctx, view.Descriptor, CallRequest{
+				ToolID: view.Descriptor.ID, ForwardComputer: c.computer,
+			}) != nil {
+				continue
+			}
 			return string(view.Descriptor.ID)
 		}
 	}
@@ -224,40 +233,138 @@ func (c *operationCall) finish(ctx context.Context, result ToolResult, callErr e
 	if !c.effect {
 		return result, callErr
 	}
-	if partial, ok := partialResultFromError(callErr); ok {
-		result = partial
+	return c.finishEffect(finishCtx, result, callErr, semanticError)
+}
+
+// DefiniteToolFailure identifies an RPC error reply or a failure before the request left the adapter.
+// The underlying error retains its code and any partial receipt.
+func DefiniteToolFailure(err error) error {
+	if err == nil {
+		return nil
 	}
-	if c.errorAnswer != nil {
-		semanticError = true
-		result = *c.errorAnswer
+	return &definiteToolFailure{err}
+}
+
+type definiteToolFailure struct{ error }
+
+func (e *definiteToolFailure) Unwrap() error { return e.error }
+
+func (c *operationCall) observeBackend(result ToolResult, err error) {
+	if c == nil || !c.effect {
+		return
 	}
-	data, encodeErr := json.Marshal(result)
-	state := operations.Confirmed
-	switch {
-	case encodeErr != nil:
-		state = operations.Uncertain
-	case semanticError, errors.Is(callErr, ErrToolInvalidInput), errors.Is(callErr, ErrToolUnavailable):
-		state = operations.Failed
-		if operations.PartialEffect(data) {
-			state = operations.Uncertain
+	c.backendErr = err
+	c.answered = err == nil
+	c.semantic = bytes.Equal(result.Metadata["is_error"], []byte("true"))
+}
+
+func definiteOperationFailure(err error) bool {
+	if _, ok := errors.AsType[*definiteToolFailure](err); ok {
+		return true
+	}
+	if errors.Is(err, ErrToolInvalidInput) || errors.Is(err, ErrToolUnavailable) {
+		return true
+	}
+	if toolErr, ok := errors.AsType[*ToolError](err); ok {
+		if toolErr.PartialResult != nil {
+			return true
 		}
-	case callErr != nil:
-		state = operations.Uncertain
+		switch toolErr.Code {
+		case ErrorCodeInvalidInput, ErrorCodeUnavailable, ErrorCodeNotFound, ErrorCodeConflict, ErrorCodeDenied:
+			return true
+		}
 	}
-	if encodeErr == nil {
+	return false
+}
+
+func (c *operationCall) finishEffect(
+	ctx context.Context, result ToolResult, callErr error, semantic bool,
+) (ToolResult, error) {
+	receipt := c.effectReceipt(result, callErr)
+	if c.answered {
+		semantic = c.semantic
+	}
+	data, encodeErr := json.Marshal(receipt)
+	state := c.effectState(semantic, callErr, data)
+	if encodeErr != nil {
+		data = nil
+		callErr = errors.Join(callErr, encodeErr)
+	} else {
 		data = redact.ProcessEngine().RedactJSONEverywhere(data)
-	}
-	if c.op.ApprovalID == "" {
-		if err := c.store.Finish(finishCtx, c.op.ID, operations.Receipt{State: state, Result: data}); err != nil {
-			return ToolResult{}, errors.Join(c.uncertain(finishCtx, c.op), err)
-		}
 	}
 	if state == operations.Uncertain {
 		c.op.Receipt = data
-		return result, c.uncertain(finishCtx, c.op)
+		callErr = c.uncertain(ctx, c.op)
 	}
-	if state == operations.Failed && c.op.ApprovalID != "" {
-		return result, ErrToolBackendFailed
+	if c.op.ApprovalID != "" {
+		return c.approvedReceipt(data, state, callErr)
+	}
+	if err := c.store.Finish(ctx, c.op.ID, operations.Receipt{State: state, Result: data}); err != nil {
+		return ToolResult{}, errors.Join(c.uncertain(ctx, c.op), err)
 	}
 	return result, callErr
+}
+
+// The coordinator commits this redacted receipt and the approval in one transaction.
+func (c *operationCall) approvedReceipt(
+	data json.RawMessage, state operations.State, callErr error,
+) (ToolResult, error) {
+	var result ToolResult
+	if len(data) != 0 {
+		if err := json.Unmarshal(data, &result); err != nil {
+			callErr = errors.Join(callErr, err)
+		}
+	}
+	switch {
+	case state == operations.Uncertain:
+		return result, &approvalOutcomeError{callErr, ApprovalUncertain}
+	case state == operations.Confirmed && callErr != nil:
+		return result, &approvalOutcomeError{callErr, ApprovalCompleted}
+	case state == operations.Failed && callErr == nil:
+		message := result.Preview
+		if message == "" && len(result.Content) > 0 {
+			message = result.Content[0].Text
+		}
+		return result, NewToolError(ErrorCodeBackendFailed, ToolID(c.op.ToolID), message, ErrToolBackendFailed)
+	default:
+		return result, callErr
+	}
+}
+
+// Only a claimed operation can change its own approval to uncertain. A refused twin failed admission.
+type approvalOutcomeError struct {
+	error
+	status ApprovalExecutionStatus
+}
+
+func (e *approvalOutcomeError) Unwrap() error { return e.error }
+
+func (c *operationCall) effectState(semantic bool, err error, data json.RawMessage) operations.State {
+	switch {
+	case semantic, !c.answered && definiteOperationFailure(cmp.Or(c.backendErr, err)):
+		if operations.PartialEffect(data) {
+			return operations.Uncertain
+		}
+		return operations.Failed
+	case !c.answered && err != nil:
+		return operations.Uncertain
+	default:
+		return operations.Confirmed
+	}
+}
+
+func (c *operationCall) effectReceipt(result ToolResult, callErr error) ToolResult {
+	if c.answered && (callErr != nil || c.semantic) {
+		// A failed sanitizer cannot supply a receipt. Never keep the raw backend answer.
+		if c.answer == nil {
+			return ToolResult{}
+		}
+		return *c.answer
+	}
+	if !c.answered {
+		if partial, ok := partialResultFromError(cmp.Or(c.backendErr, callErr)); ok {
+			return partial
+		}
+	}
+	return result
 }

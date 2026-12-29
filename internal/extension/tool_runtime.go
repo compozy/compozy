@@ -66,7 +66,13 @@ func (m *Manager) CallToolForInstance(
 	ctx context.Context,
 	key InstanceKey,
 	req toolspkg.ExtensionToolCallRequest,
-) (toolspkg.ToolResult, error) {
+) (result toolspkg.ToolResult, callErr error) {
+	sent := false
+	defer func() {
+		if !sent {
+			callErr = toolspkg.DefiniteToolFailure(callErr)
+		}
+	}()
 	if err := req.ToolID.Validate(); err != nil {
 		return toolspkg.ToolResult{}, err
 	}
@@ -112,12 +118,13 @@ func (m *Manager) CallToolForInstance(
 	defer finishTracking()
 	defer toolspkg.BeginHostedWaitProgress(ctx)()
 	var response toolspkg.ExtensionToolCallResponse
+	sent = true
 	if err := process.Call(ctx, string(extensionprotocol.ExtensionServiceMethodToolsCall), req, &response); err != nil {
-		return toolspkg.ToolResult{}, fmt.Errorf(
-			"extension: call tool via %q: %w",
-			name,
-			extensionToolCallError(req.ToolID, err),
-		)
+		failure := extensionToolCallError(req.ToolID, err)
+		if _, answered := errors.AsType[*subprocess.RPCError](err); answered {
+			failure = toolspkg.DefiniteToolFailure(failure)
+		}
+		return toolspkg.ToolResult{}, fmt.Errorf("extension: call tool via %q: %w", name, failure)
 	}
 	return response.Result, nil
 }

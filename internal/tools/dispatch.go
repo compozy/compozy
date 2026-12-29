@@ -356,6 +356,7 @@ func (r *RuntimeRegistry) invokeDispatchTarget(
 	}
 	// Admission snapshots must not escape into handlers that mutate and then read again.
 	providerResult, err := target.handle.Call(handlerCtx, handlerReq)
+	patchedReq.operation.observeBackend(providerResult, err)
 	if target.audit != nil {
 		target.audit.semanticError = bytes.Equal(providerResult.Metadata["is_error"], []byte("true"))
 	}

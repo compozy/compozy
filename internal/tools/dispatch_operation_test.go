@@ -1,11 +1,14 @@
 package tools
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
 	"io"
+	"strings"
 	"testing"
+	"time"
 
 	"github.com/compozy/compozy/internal/operations"
 )
@@ -20,8 +23,53 @@ func (p *operationRecorderProbe) Finish(_ context.Context, _ string, r operation
 	return nil
 }
 
+type operationReadRegistry struct {
+	Registry
+	views []ToolView
+}
+
+func (r operationReadRegistry) List(context.Context, Scope) ([]ToolView, error) {
+	return r.views, nil
+}
+
+func TestForwardedOperationReadTool(t *testing.T) {
+	t.Parallel()
+	local, remote := validDescriptor(), validDescriptor()
+	remote.ID = "compozy__remote_read"
+	remote.ToolExecutionMetadata.ComputerMode = ComputerModeSource
+	registry := operationReadRegistry{views: []ToolView{{Descriptor: local}, {Descriptor: remote}}}
+	for i := range registry.views {
+		registry.views[i].Decision.Callable = true
+	}
+	req := CallRequest{ForwardComputer: "computer-a", Input: json.RawMessage("{}")}
+	if err := req.BindOperation(
+		t.Context(),
+		nil,
+		operations.Operation{ID: "op"},
+		remote,
+		true,
+		false,
+		registry,
+		Scope{},
+	); err != nil {
+		t.Fatal(err)
+	}
+	op := req.operation
+	if got := op.readTool(t.Context(), op.op); got != string(remote.ID) {
+		t.Fatalf("forwarded read tool = %q", got)
+	}
+	other := op.op
+	other.Server = operationServer(remote, "computer-b")
+	if got := op.readTool(t.Context(), other); got != "" {
+		t.Fatalf("cross-computer read tool = %q", got)
+	}
+}
+
 func TestOperationResponse(t *testing.T) {
 	t.Parallel()
+	invalid := NewToolError(ErrorCodeInvalidInput, "send", "invalid", errors.New("RPC error"))
+	rejected := NewToolError(ErrorCodeBackendFailed, "send", "not accepted", ErrToolBackendFailed)
+	lost := NewToolError(ErrorCodeBackendFailed, "send", "unreachable", io.ErrUnexpectedEOF)
 	for _, tc := range []struct {
 		name, structured string
 		semantic         bool
@@ -34,6 +82,11 @@ func TestOperationResponse(t *testing.T) {
 		{"successful send", `{"sent":true}`, true, nil, operations.Uncertain},
 		{"lost connection", "", false, io.ErrUnexpectedEOF, operations.Uncertain},
 		{"timeout", "", false, ErrToolTimedOut, operations.Uncertain},
+		{"before connection", "", false, DefiniteToolFailure(io.ErrClosedPipe), operations.Failed},
+		{"busy stdio slots", "", false, DefiniteToolFailure(ErrToolTimedOut), operations.Failed},
+		{"typed invalid input", "", false, invalid, operations.Failed},
+		{"received RPC error", "", false, DefiniteToolFailure(rejected), operations.Failed},
+		{"lost backend reply", "", false, lost, operations.Uncertain},
 		{"rejected arguments", "", false, ErrToolInvalidInput, operations.Failed},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -54,6 +107,99 @@ func TestOperationResponse(t *testing.T) {
 					!operations.PartialEffect(recorder.receipt.Result) {
 					t.Fatalf("lost the completed step: %s %v", recorder.receipt.Result, err)
 				}
+			}
+		})
+	}
+}
+
+func TestApprovedOperationResponse(t *testing.T) {
+	t.Parallel()
+	rejected := NewToolError(ErrorCodeConflict, "send", "recipient blocked", ErrToolConflict)
+	partial := NewToolError(ErrorCodeBackendFailed, "send", "archive failed", ErrToolBackendFailed).
+		WithPartialResult(ToolResult{Structured: json.RawMessage(`{"sent":true,"password":"secret-value"}`)})
+	answer := ToolResult{
+		Preview:  "invalid recipient domain",
+		Metadata: map[string]json.RawMessage{"is_error": json.RawMessage("true")},
+	}
+	for _, tc := range []struct {
+		name   string
+		answer ToolResult
+		cause  error
+		status ApprovalExecutionStatus
+	}{
+		{"semantic answer", answer, nil, ApprovalFailed},
+		{"typed failure", ToolResult{}, DefiniteToolFailure(rejected), ApprovalFailed},
+		{"partial failure", ToolResult{}, DefiniteToolFailure(partial), ApprovalUncertain},
+		{"lost reply", ToolResult{}, io.ErrUnexpectedEOF, ApprovalUncertain},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			op := operationCall{
+				op:     operations.Operation{ID: "op", ApprovalID: "approval", ToolID: "send"},
+				effect: true,
+			}
+			op.observeBackend(tc.answer, tc.cause)
+			if tc.cause == nil {
+				if err := op.recordResult(tc.answer, true); err != nil {
+					t.Fatal(err)
+				}
+			}
+			result, err := op.finish(t.Context(), tc.answer, tc.cause)
+			if err == nil {
+				t.Fatal("expected an execution error")
+			}
+			status, detail := approvalExecutionFailure(err)
+			if status != tc.status || result.Preview != tc.answer.Preview {
+				t.Fatalf("status %s, result %+v, error %v", status, result, err)
+			}
+			if errors.Is(tc.cause, ErrToolConflict) &&
+				(!errors.Is(err, ErrToolConflict) || detail["message"] != "recipient blocked") {
+				t.Fatalf("lost error: %v", detail)
+			}
+			_, hasPartial := partialResultFromError(tc.cause)
+			if hasPartial && (!bytes.Contains(result.Structured, []byte(`"sent":true`)) ||
+				bytes.Contains(result.Structured, []byte("secret-value"))) {
+				t.Fatalf("partial result %s", result.Structured)
+			}
+		})
+	}
+}
+
+func TestConfirmedOperationPostCallFailure(t *testing.T) {
+	t.Parallel()
+	for _, approvalID := range []string{"", "approved"} {
+		t.Run("Should preserve the receipt after a hook error "+approvalID, func(t *testing.T) {
+			recorder := &operationRecorderProbe{}
+			op := operationCall{
+				store:  recorder,
+				op:     operations.Operation{ID: "op", ApprovalID: approvalID},
+				effect: true,
+			}
+			answer := ToolResult{Structured: json.RawMessage(`{"receipt":"mail-442","password":"secret-value"}`)}
+			op.observeBackend(answer, nil)
+			registry := &RuntimeRegistry{
+				hooks: &recordingHookRunner{post: func(context.Context, CallRequest, ToolResult) (ToolResult, error) {
+					return ToolResult{}, errors.New("hook failed")
+				}},
+			}
+			target := &dispatchTarget{descriptor: validDescriptor()}
+			req := CallRequest{ToolID: target.descriptor.ID, operation: &op}
+			result, err := registry.completeDispatch(t.Context(), Scope{}, target, req, time.Now(), answer)
+			result, err = op.finish(t.Context(), result, err)
+			if !errors.Is(err, ErrToolDenied) || errors.Is(err, operations.ErrUncertain) {
+				t.Fatalf("lost local error: %v", err)
+			}
+			receipt := string(recorder.receipt.Result)
+			if approvalID != "" {
+				status, _ := approvalExecutionFailure(err)
+				if status != ApprovalCompleted || recorder.receipt.State != "" {
+					t.Fatalf("split approval: %s %+v", status, recorder.receipt)
+				}
+				receipt = string(result.Structured)
+			} else if recorder.receipt.State != operations.Confirmed {
+				t.Fatalf("state = %s", recorder.receipt.State)
+			}
+			if !strings.Contains(receipt, "mail-442") || strings.Contains(receipt, "secret-value") {
+				t.Fatalf("receipt %s", receipt)
 			}
 		})
 	}

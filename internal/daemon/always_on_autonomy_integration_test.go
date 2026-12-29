@@ -50,6 +50,8 @@ type mailEnvelope struct {
 }
 
 type mailLedger struct {
+	reject   atomic.Bool
+	attempts atomic.Int32
 	mu       sync.Mutex
 	messages []mailEnvelope
 	sentAt   []time.Time
@@ -72,6 +74,13 @@ func (m *mailLedger) send(_ context.Context, req *sdkmcp.CallToolRequest) (*sdkm
 	var message mailEnvelope
 	if err := json.Unmarshal(req.Params.Arguments, &message); err != nil {
 		return nil, err
+	}
+	m.attempts.Add(1)
+	if m.reject.Load() {
+		return &sdkmcp.CallToolResult{
+			IsError: true,
+			Content: []sdkmcp.Content{&sdkmcp.TextContent{Text: "invalid recipient domain"}},
+		}, nil
 	}
 	m.deliver(message)
 	return &sdkmcp.CallToolResult{
