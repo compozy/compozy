@@ -17,7 +17,7 @@ func (c *deliveryChecks) enqueue(
 	previous *store.SessionInputQueueEntry,
 ) error {
 	m := c.manager
-	request, err := m.originalDeliveryText(ctx, row.OriginSessionID, row.RequestID)
+	request, _, err := m.originalDeliveryInput(ctx, row.OriginSessionID, row.RequestID)
 	if err != nil {
 		return err
 	}

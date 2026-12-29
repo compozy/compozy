@@ -16,6 +16,26 @@ const inspectionSyntax = "inspection_syntax"
 
 // ClassifyInspection requires every stage to be a literal inspection command.
 func ClassifyInspection(command, cwd string, roots []string, extra [][]string) (bool, string) {
+	return inspectStages(
+		command,
+		func(argv []string) (bool, string) { return ClassifyInspectionArgv(argv, cwd, roots, extra) },
+	)
+}
+
+// MatchesInspectionSyntax recognizes read commands in transcripts. It cannot authorize execution.
+func MatchesInspectionSyntax(command string, argv []string) bool {
+	matches := func(args []string) (bool, string) {
+		return len(args) > 0 && inspectionShape(args[0], args, nil), inspectionSyntax
+	}
+	if len(argv) > 0 {
+		ok, _ := matches(argv)
+		return ok
+	}
+	ok, _ := inspectStages(command, matches)
+	return ok
+}
+
+func inspectStages(command string, classify func([]string) (bool, string)) (bool, string) {
 	if strings.ContainsAny(command, "\x00\n\r") || len(command) > 64<<10 {
 		return false, inspectionSyntax
 	}
@@ -50,7 +70,7 @@ func ClassifyInspection(command, cwd string, roots []string, extra [][]string) (
 				}
 				argv[i] = literal
 			}
-			if ok, reason := ClassifyInspectionArgv(argv, cwd, roots, extra); !ok {
+			if ok, reason := classify(argv); !ok {
 				return false, reason
 			}
 		default:

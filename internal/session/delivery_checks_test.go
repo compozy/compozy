@@ -94,6 +94,30 @@ func drainDelivery(t *testing.T, m *Manager) {
 }
 
 func TestDeliveryChecks(t *testing.T) {
+	t.Run("Should distinguish delivery from an inspection or a status description", func(t *testing.T) {
+		t.Parallel()
+		for _, tc := range []struct {
+			input, reply string
+			want         bool
+		}{
+			{`{"command":"git status"}`, "Two files changed.", false},
+			{`{"command":["git","status"]}`, "The author added a test.", false},
+			{`{"command":"git","args":["status"]}`, "This was resolved yesterday.", false},
+			{`{"command":"git status && git add ."}`, "OK", true},
+			{`{"command":"git status"}`, "I changed the file.", true},
+			{`{"command":"git status"}`, "Atualizei o arquivo.", true},
+			{`{"command":"git status"}`, "Done.", true},
+		} {
+			event := acp.AgentEvent{
+				Type: acp.EventTypeToolCall,
+			}.WithTool("shell", []byte(tc.input), false).
+				WithToolKind("execute")
+			evidence := deliveryEvidence{Reply: tc.reply, changed: deliveryChanged(event)}
+			if evidence.eligible() != tc.want {
+				t.Fatalf("input=%s reply=%q changed=%v", tc.input, tc.reply, evidence.changed)
+			}
+		}
+	})
 	t.Parallel()
 	t.Run("Should recover one correction for each origin with the same request ID", func(t *testing.T) {
 		t.Parallel()
@@ -102,6 +126,9 @@ func TestDeliveryChecks(t *testing.T) {
 		h, first, db, reports := newDeliveryHarness(
 			t,
 			func(_ context.Context, req backgroundmodel.Request) (backgroundmodel.Response, error) {
+				if !req.OperatorTurn {
+					t.Error("correction lost the operator origin")
+				}
 				if calls.Add(1)%2 == 1 {
 					hold()
 				}

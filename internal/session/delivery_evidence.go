@@ -12,6 +12,7 @@ import (
 	"github.com/compozy/compozy/internal/backgroundmodel"
 	"github.com/compozy/compozy/internal/diagnostics"
 	"github.com/compozy/compozy/internal/store"
+	"github.com/compozy/compozy/internal/terminal"
 	"github.com/compozy/compozy/internal/transcript"
 )
 
@@ -58,8 +59,7 @@ func (m *Manager) deliveryRequest(ctx context.Context, sessionID, turnID string)
 		if r.id == "" {
 			r.id = rows[0].ID
 		}
-		if rows[0].Type == acp.EventTypeUserMessage &&
-			isOperatorPromptMeta(acp.PromptMeta{Origin: e.PromptOrigin(), Synthetic: e.Synthetic}) {
+		if deliveryOperator(rows[0].Type, e) {
 			r.operator = true
 			return r, nil
 		}
@@ -91,13 +91,18 @@ func (m *Manager) deliveryRequest(ctx context.Context, sessionID, turnID string)
 		if r.origin == "" || r.id == "" {
 			return empty, nil
 		}
-		r.text, err = m.originalDeliveryText(ctx, r.origin, r.id)
+		r.text, r.operator, err = m.originalDeliveryInput(ctx, r.origin, r.id)
 		return r, err
 	}
 	return empty, nil
 }
 
-func (m *Manager) originalDeliveryText(ctx context.Context, origin, id string) (string, error) {
+func deliveryOperator(kind string, event acp.AgentEvent) bool {
+	return kind == acp.EventTypeUserMessage &&
+		isOperatorPromptMeta(acp.PromptMeta{Origin: event.PromptOrigin(), Synthetic: event.Synthetic})
+}
+
+func (m *Manager) originalDeliveryInput(ctx context.Context, origin, id string) (string, bool, error) {
 	query := store.EventQuery{
 		Types:        []string{acp.EventTypeUserMessage, acp.EventTypeSyntheticReentry},
 		TopLevelOnly: true,
@@ -106,23 +111,23 @@ func (m *Manager) originalDeliveryText(ctx context.Context, origin, id string) (
 	for {
 		rows, err := m.Events(ctx, origin, query)
 		if err != nil {
-			return "", err
+			return "", false, err
 		}
 		if len(rows) == 0 {
-			return "", errors.New("session: delivery request is missing")
+			return "", false, errors.New("session: delivery request is missing")
 		}
 		for _, row := range rows {
 			e, err := transcript.UnmarshalAgentEvent(row.Content)
 			if err != nil {
-				return "", err
+				return "", false, err
 			}
 			if (e.MessageIDValue() == id || row.ID == id) &&
 				(e.Synthetic == nil || e.Synthetic.Reason != daemonRestartedReason) {
-				return e.Text, nil
+				return e.Text, deliveryOperator(row.Type, e), nil
 			}
 		}
 		if rows[0].Sequence <= 0 || query.BeforeSequence == rows[0].Sequence {
-			return "", errors.New("session: delivery request is missing")
+			return "", false, errors.New("session: delivery request is missing")
 		}
 		query.BeforeSequence = rows[0].Sequence
 	}
@@ -143,7 +148,7 @@ type deliveryEvidence struct {
 }
 
 var deliveryClaim = regexp.MustCompile(
-	`(?i)\b(done|completed|implemented|fixed|delivered|created|updated|deployed|published|sent|saved|wrote|applied|removed|added|shipped|finished|resolved|changed|fe[ií]to|pronto|conclu[ií]do|terminei|corrigi|atualizei|entreguei|enviei|alterei|criei|implementei)\b`,
+	`(?i)(?:^|[.!?]\s+|\n)\s*[*#>-]*\s*(?:(?:i|we)(?:['’]ve| have)? |eu )?(done|completed|implemented|fixed|delivered|created|updated|deployed|published|sent|saved|wrote|applied|removed|added|shipped|finished|resolved|changed|fe[ií]to|pronto|conclu[ií]do|terminei|corrigi|atualizei|entreguei|enviei|alterei|criei|implementei)\b`,
 )
 var deliveryWait = regexp.MustCompile(`(?i)^(i('m| am) )?(waiting|aguardando|estou aguardando)\b`)
 
@@ -153,6 +158,38 @@ func (e deliveryEvidence) eligible() bool {
 		return false
 	}
 	return e.changed || deliveryClaim.MatchString(answer)
+}
+
+func deliveryChanged(event acp.AgentEvent) bool {
+	switch strings.ToLower(event.ToolKind()) {
+	case "edit", "write", "delete", "move":
+		return true
+	case "execute":
+		raw := event.ToolInput()
+		if len(raw) == 0 {
+			return event.Type == acp.EventTypeToolCall
+		}
+		var input struct {
+			Command json.RawMessage `json:"command"`
+			Cmd     string          `json:"cmd"`
+			Args    []string        `json:"args"`
+		}
+		if json.Unmarshal(raw, &input) != nil {
+			return true
+		}
+		command := input.Cmd
+		var argv []string
+		if len(input.Command) > 0 && json.Unmarshal(input.Command, &command) != nil {
+			if len(input.Args) > 0 || json.Unmarshal(input.Command, &argv) != nil {
+				return true
+			}
+		} else if len(input.Args) > 0 {
+			argv = append([]string{command}, input.Args...)
+		}
+		return !terminal.MatchesInspectionSyntax(command, argv)
+	}
+	name := strings.ToLower(event.ToolName())
+	return strings.Contains(name, "edit") || strings.Contains(name, "write") || strings.Contains(name, "apply_patch")
 }
 
 func (m *Manager) deliveryEvidence(
@@ -182,14 +219,7 @@ func (m *Manager) deliveryEvidence(
 		if err != nil {
 			return e, err
 		}
-		switch strings.ToLower(event.ToolKind()) {
-		case "edit", "write", "delete", "move", "execute":
-			e.changed = true
-		}
-		name := strings.ToLower(event.ToolName())
-		if strings.Contains(name, "edit") || strings.Contains(name, "write") || strings.Contains(name, "apply_patch") {
-			e.changed = true
-		}
+		e.changed = e.changed || deliveryChanged(event)
 		e.Steps = append(
 			e.Steps,
 			deliveryStep{
