@@ -52,19 +52,12 @@ func readMonitorTarget(
 			status.State = unreadableTargetState(err)
 			return status
 		}
-		if device && (info.Type == session.SessionTypeTriage || info.ID != target) {
+		sameScope := info.WorkspaceID == spec.WorkspaceID && info.ProfileID == spec.ProfileID
+		if !watchableTarget(info, target, spec, sameScope, device) {
 			return monitorpkg.TargetStatus{SessionID: target, State: monitorpkg.TargetStateUnknown}
 		}
-		if !device && len(spec.TargetScopes) == 0 &&
-			(info.WorkspaceID != spec.WorkspaceID || info.ProfileID != spec.ProfileID) {
-			// A Loop wait has no stored target ownership, so it stays inside its run's workspace and
-			// profile: a foreign state could settle the wait and reveal work this scope cannot read.
-			// Report it unknown so it never satisfies a condition and the authored expiry decides.
-			status.State = monitorpkg.TargetStateUnknown
-			return status
-		}
 		status.Name = info.Name
-		if info.WorkspaceID != spec.WorkspaceID || info.ProfileID != spec.ProfileID {
+		if !sameScope {
 			// A native monitor authorized this target explicitly; only its name is cross-scope.
 			status.Name = redact.CrossScopeString(status.Name)
 		}
@@ -90,6 +83,17 @@ func readMonitorTarget(
 			return status
 		}
 	}
+}
+
+// watchableTarget tells if the reader can see the state of a target.
+func watchableTarget(info *session.Info, target string, spec monitorpkg.Spec, sameScope, device bool) bool {
+	if device {
+		return info.Type != session.SessionTypeTriage && info.ID == target
+	}
+	// A Loop wait has no stored target ownership, so it stays inside its run's workspace and
+	// profile: a foreign state could settle the wait and reveal work this scope cannot read.
+	// An unknown state never satisfies a condition, so the authored expiry decides.
+	return sameScope || len(spec.TargetScopes) > 0
 }
 
 // unreadableTargetState separates a target that no longer exists from a read that failed.

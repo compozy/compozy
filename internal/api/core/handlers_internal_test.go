@@ -523,7 +523,7 @@ func TestAgentToolDestination(t *testing.T) {
 			t.Parallel()
 			w := httptest.NewRecorder()
 			c, _ := gin.CreateTestContext(w)
-			c.Request = httptest.NewRequest(http.MethodPost, "/", http.NoBody)
+			c.Request = httptest.NewRequestWithContext(t.Context(), http.MethodPost, "/", http.NoBody)
 			h := BaseHandlers{
 				Workspaces: reachWorkspaceStub{},
 				Profiles:   ownerTerminalProfileService{},
@@ -595,7 +595,7 @@ func TestAgentTerminalDestination(t *testing.T) {
 			t.Parallel()
 			w := httptest.NewRecorder()
 			c, _ := gin.CreateTestContext(w)
-			c.Request = httptest.NewRequest(http.MethodPost, "/", http.NoBody)
+			c.Request = httptest.NewRequestWithContext(t.Context(), http.MethodPost, "/", http.NoBody)
 			h := BaseHandlers{Terminal: reachTerminalStub{}}
 			scope := toolspkg.Scope{Operator: true, WorkspaceID: "source"}
 			accepted := h.bindAgentDestination(
@@ -645,7 +645,7 @@ func TestAgentDeriveDestination(t *testing.T) {
 			for _, computer := range []string{"studio", "other"} {
 				w := httptest.NewRecorder()
 				c, _ := gin.CreateTestContext(w)
-				c.Request = httptest.NewRequest(http.MethodPost, "/", http.NoBody)
+				c.Request = httptest.NewRequestWithContext(t.Context(), http.MethodPost, "/", http.NoBody)
 				scope := toolspkg.Scope{Operator: true}
 				call := toolspkg.CallRequest{
 					ToolID: id,

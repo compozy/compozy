@@ -104,7 +104,8 @@ func newSessionPromptCobraCommand(deps commandDeps, flags *sessionPromptCommandF
   compozy session prompt sess_1234 "Plan approved." --from-session auto --in-reply-to msg_5678
 
   # Retry the same submission with its original identities
-  # With --computer, reuse prompt.message_id and prompt.idempotency_key. Use target_message_id for the remote transcript.
+  # With --computer, reuse prompt.message_id and prompt.idempotency_key. Use target_message_id ` +
+			`for the remote transcript.
   compozy session prompt sess_1234 "Run the next check." \
     --message-id msg_1234 --idempotency-key idem_1234`,
 		Args: flags.validateArgs,

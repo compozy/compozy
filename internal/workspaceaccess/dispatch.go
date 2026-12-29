@@ -26,8 +26,10 @@ func decisionsFromContext(ctx context.Context) *dispatchDecisions {
 	if ctx == nil {
 		return nil
 	}
-	d, _ := ctx.Value(dispatchKey{}).(*dispatchDecisions)
-	return d
+	if d, ok := ctx.Value(dispatchKey{}).(*dispatchDecisions); ok {
+		return d
+	}
+	return nil
 }
 
 // RecordDispatchDecision stores only resolved places that the dispatcher admitted.

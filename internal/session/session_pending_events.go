@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"strconv"
 	"strings"
 	"time"
 
@@ -349,7 +350,7 @@ func pendingReach(raw json.RawMessage) (*store.PendingReach, json.RawMessage) {
 		"profile_id":     input.Profile,
 	}
 	if input.AllProfiles {
-		place["all_profiles"] = "true"
+		place["all_profiles"] = strconv.FormatBool(input.AllProfiles)
 	}
 	return &store.PendingReach{Agent: input.Agent, Place: place}, input.Action
 }
