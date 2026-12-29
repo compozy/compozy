@@ -6,6 +6,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/compozy/compozy/internal/tools"
+
 	"github.com/compozy/compozy/internal/agentinstance"
 	"github.com/compozy/compozy/internal/operations"
 	"github.com/compozy/compozy/internal/store"
@@ -170,9 +172,9 @@ func TestExternalOperationRetries(t *testing.T) {
 
 func TestMobileUncertainOperations(t *testing.T) {
 	t.Parallel()
-	ctx := t.Context()
 	db := openTestGlobalDB(t)
 	first := adoptCheckedInstance(t, db, "mobile-first")
+	ctx := tools.WithApprovalProfile(t.Context(), first.ProfileID)
 	second := adoptCheckedInstance(t, db, "mobile-second")
 	repo := db.Operations()
 	create := func(key, instanceID, sessionID string) string {
@@ -220,7 +222,7 @@ func TestMobileUncertainOperations(t *testing.T) {
 		t.Fatalf("other profile = %+v, %v", rows, err)
 	}
 	for _, tc := range []struct{ id, instance, profile string }{
-		{own, first.ID, "other-profile"}, {own, second.ID, first.ProfileID}, {mismatch, second.ID, second.ProfileID},
+		{orphan, first.ID, first.ProfileID}, {own, first.ID, "other-profile"}, {own, second.ID, first.ProfileID}, {mismatch, second.ID, second.ProfileID},
 	} {
 		err := repo.Resolve(
 			ctx,
@@ -241,6 +243,41 @@ func TestMobileUncertainOperations(t *testing.T) {
 	rows, err = repo.ListMobileUncertain(ctx, first.ProfileID, first.ID)
 	if err != nil || len(rows) != 0 {
 		t.Fatalf("resolved action = %+v, %v", rows, err)
+	}
+
+	proof := operations.Proof{InstanceID: first.ID, Person: true, Sent: false}
+	if err := repo.Resolve(ctx, orphan, proof); err != nil {
+		t.Fatal(err)
+	}
+	if op, err := repo.Get(ctx, orphan); err != nil || op.State != operations.Resolved || op.Resolution == nil || op.Resolution.Sent {
+		t.Fatalf("orphan resolution=%+v err=%v", op, err)
+	}
+	// The effect is available again after the person confirms it was not sent.
+	retry := create("new-effect", first.ID, first.MainSessionID)
+	target := registerWorkspaceForGlobalTests(t, db, "reach-target", t.TempDir())
+	now := approvalGrantTestTime()
+	request := pendingApprovalTestRequest(target, "invocation-reach", now.Add(time.Minute))
+	request.InstanceID, request.SessionID = first.ID, first.MainSessionID
+	request.Origin = tools.ApprovalOriginHostedTool
+	request.ExecutorKey = string(request.Target.ToolID)
+	approval, err := db.CreateApproval(ctx, "apr_reach", request, now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.DB().ExecContext(ctx, "UPDATE external_operations SET approval_id=?,effect_digest='missing' WHERE id=?", approval.ApprovalID, retry); err != nil {
+		t.Fatal(err)
+	}
+	if err := repo.Resolve(ctx, retry, proof); !errors.Is(err, operations.ErrNotUncertain) {
+		t.Fatalf("existing pending approval = %v", err)
+	}
+	if op, err := repo.Get(ctx, retry); err != nil || op.State != operations.Uncertain {
+		t.Fatalf("rollback=%+v err=%v", op, err)
+	}
+	if err := db.DeleteWorkspace(ctx, target); err != nil {
+		t.Fatal(err)
+	}
+	if err := repo.Resolve(ctx, retry, proof); err != nil {
+		t.Fatal(err)
 	}
 }
 

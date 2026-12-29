@@ -193,6 +193,16 @@ func resolveOperationApprovals(
 		if err != nil {
 			return err
 		}
+		if n == 0 {
+			// Reach stores the approval in the target workspace. Deleting it leaves the caller's effect intact.
+			_, lookupErr := q.GetPendingToolApproval(ctx, approvalID)
+			if errors.Is(lookupErr, sql.ErrNoRows) {
+				continue
+			}
+			if lookupErr != nil {
+				return lookupErr
+			}
+		}
 		if n != 1 {
 			return operations.ErrNotUncertain
 		}
