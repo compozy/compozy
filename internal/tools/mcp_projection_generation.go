@@ -110,6 +110,7 @@ func (p *MCPProvider) readCachedProjectionInputs(ctx context.Context, scope Scop
 	})
 	var stamp strings.Builder
 	var captured mcpProjectionInputs
+	secrets := redact.RegisteredSecretSnapshot()
 	for _, source := range sources {
 		if p.consent != nil {
 			allowed, err := p.consent(ctx, source, scope.ProfileID)
@@ -134,9 +135,9 @@ func (p *MCPProvider) readCachedProjectionInputs(ctx context.Context, scope Scop
 		}
 		captured.sources = append(captured.sources, snapshot)
 		fmt.Fprintf(&stamp, "%x", snapshot.content)
-		if snapshot.changedBySecrets() {
+		if snapshot.changedBySecrets(secrets) {
 			// Only a secret that changes this catalog is an input of its projection.
-			appendProjectionGenerationPart(&stamp, "redaction", fmt.Sprintf("%x", redact.SecretFingerprint()))
+			appendProjectionGenerationPart(&stamp, "redaction", fmt.Sprintf("%x", secrets.RegistrationFingerprint()))
 		}
 		appendProjectionGenerationPart(&stamp, sourceKey(source), source.ResourceVersion)
 		for _, healthSource := range snapshot.availabilitySources {

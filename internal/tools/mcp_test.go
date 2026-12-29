@@ -270,12 +270,21 @@ func TestMCPProviderProjectionGeneration(t *testing.T) {
 			if !slices.Equal(ids, scenario.want) {
 				t.Fatalf("published IDs = %v, want %v", ids, scenario.want)
 			}
+			// The current publication can differ from the dependency of the
+			// captured snapshot. Keep both observations independent.
+			during := redact.RegisteredSecretSnapshot()
+			if catalog.changedBySecrets(before) || catalog.changedBySecrets(during) != scenario.related {
+				t.Fatal("the catalog revision did not use the captured registrations")
+			}
 			if scenario.related {
 				next := catalog.currentDescriptors()
 				if len(next) != 2 || strings.Contains(next[1].Description, marker) {
 					t.Fatal("complete catalog was not available with its metadata redacted")
 				}
 				release()
+				if !catalog.changedBySecrets(during) || catalog.changedBySecrets(redact.RegisteredSecretSnapshot()) {
+					t.Fatal("release changed a captured revision or left a live match")
+				}
 				restored := catalog.currentDescriptors()
 				if len(restored) != 2 || restored[1].Description != marker {
 					t.Fatal("releasing the fixture secret did not restore its description")

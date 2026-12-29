@@ -46,9 +46,10 @@ func (c *mcpDiscoveredCatalogs) retiredCount() uint64 {
 	return c.retired
 }
 
-// changedBySecrets reports whether a registered secret changes the tools of this catalog.
-func (s *mcpDiscoverySnapshot) changedBySecrets() bool {
-	return !sameDescriptorSlice(s.currentDescriptors(), s.descriptors)
+// Check both corpora against the same registrations. A publication can copy
+// unchanged descriptors when an unrelated secret changes during the read.
+func (s *mcpDiscoverySnapshot) changedBySecrets(secrets *redact.SecretSnapshot) bool {
+	return secrets.MayAffectCorpus(s.identityCorpus) || s.catalog.AffectedBy(secrets)
 }
 
 // SecretRevision identifies the registered secrets that can change a discovered tool. It stays zero
@@ -63,16 +64,17 @@ func (p *MCPProvider) SecretRevision() [sha256.Size]byte {
 		// Reads discover upstream tools themselves, so a catalog can still be unknown here.
 		return redact.SecretFingerprint()
 	}
+	secrets := redact.RegisteredSecretSnapshot()
 	changed := false
 	p.discovered.entries.Range(func(_, value any) bool {
 		snapshot, ok := value.(*mcpDiscoverySnapshot)
-		changed = !ok || snapshot.changedBySecrets()
+		changed = !ok || snapshot.changedBySecrets(secrets)
 		return !changed
 	})
 	if !changed {
 		return [sha256.Size]byte{}
 	}
-	return redact.SecretFingerprint()
+	return secrets.RegistrationFingerprint()
 }
 
 // projectionSecretRevision extends previous with the secrets that can change a cached projection.

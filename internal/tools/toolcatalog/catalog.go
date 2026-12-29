@@ -156,6 +156,15 @@ func (c *Catalog) EffectiveRevision(snapshot *redact.SecretSnapshot) (Digest, bo
 	return snapshot.EffectiveCorpusRevision(c.corpus)
 }
 
+// AffectedBy checks the cached redaction dependency for one snapshot. SafeTools
+// must still check the current registrations before it publishes metadata.
+func (c *Catalog) AffectedBy(snapshot *redact.SecretSnapshot) bool {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	view := c.viewAt(snapshot)
+	return !view.known || view.effective != (Digest{})
+}
+
 // SafeTools checks both the supplied snapshot and the current secrets before publication.
 func (c *Catalog) SafeTools(snapshot *redact.SecretSnapshot) []Tool {
 	c.mu.Lock()

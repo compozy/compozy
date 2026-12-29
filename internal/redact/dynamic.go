@@ -433,7 +433,13 @@ func (r *dynamicSecretRegistry) withCurrentSnapshot(check func(*SecretSnapshot))
 }
 
 // SecretFingerprint identifies the current continuous registrations without exposing their values.
-func SecretFingerprint() [sha256.Size]byte { return RegisteredSecretSnapshot().fingerprint }
+func SecretFingerprint() [sha256.Size]byte {
+	return RegisteredSecretSnapshot().RegistrationFingerprint()
+}
+
+// RegistrationFingerprint identifies the continuous registrations in this snapshot.
+// Registering the same secret again after release gives a different fingerprint.
+func (s *SecretSnapshot) RegistrationFingerprint() [sha256.Size]byte { return s.fingerprint }
 
 // MaterialFingerprint identifies the same redaction inputs across repeated registrations.
 // The fingerprint is for in-process cache keys and must never be exposed or logged.
