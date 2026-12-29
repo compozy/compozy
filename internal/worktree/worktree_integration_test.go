@@ -37,8 +37,13 @@ func TestWorktreeLifecycleIntegration(t *testing.T) {
 		extra     string
 		edit      bool
 		noPointer bool
+		relative  bool
+		pathName  string
+		lateWrite bool
 	}{
-		{name: "Should clear an unregistered partial checkout after a timeout"},
+		{name: "Should clear an unregistered partial checkout after a timeout", lateWrite: true},
+		{name: "Should accept a relative Git pointer", relative: true},
+		{name: "Should accept a Git admin name for an explicit path", pathName: ".spaced name"},
 		{name: "Should clear a partial checkout from a failed row on retry", retry: true},
 		{name: "Should preserve ignored files during rollback", extra: ".env"},
 		{name: "Should preserve an edited tracked file on retry", retry: true, edit: true},
@@ -52,6 +57,7 @@ func TestWorktreeLifecycleIntegration(t *testing.T) {
 			if tc.edit {
 				want = "user edit\n"
 			}
+			var writer *os.File
 			leavePartial := func(path string) {
 				t.Helper()
 				root := f.workspace.Root
@@ -70,13 +76,36 @@ func TestWorktreeLifecycleIntegration(t *testing.T) {
 						t.Fatal(err)
 					}
 				}
+				if tc.relative {
+					rel, err := filepath.Rel(path, admin)
+					if err != nil {
+						t.Fatal(err)
+					}
+					writeCloneFixture(t, path, ".git", "gitdir: "+filepath.ToSlash(rel)+"\n", 0o644)
+				}
+				if tc.lateWrite {
+					file, err := os.OpenFile(filepath.Join(path, "README.md"), os.O_WRONLY, 0)
+					if err != nil {
+						t.Fatal(err)
+					}
+					t.Cleanup(func() {
+						if err := file.Close(); err != nil {
+							t.Error(err)
+						}
+					})
+					writer = file
+				}
 				_, stderr, err := f.runner.Run(t.Context(), root, "worktree", "remove", "--force", "--force", path)
 				if err == nil || !strings.Contains(string(stderr), "is not a working tree") {
 					t.Fatalf("Git removal stderr = %q, error = %v", stderr, err)
 				}
 			}
 
-			path, err := canonicalFuturePath(filepath.Join(f.worktreesRoot, branch))
+			pathName := tc.pathName
+			if pathName == "" {
+				pathName = branch
+			}
+			path, err := canonicalFuturePath(filepath.Join(f.worktreesRoot, pathName))
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -142,6 +171,17 @@ func TestWorktreeLifecycleIntegration(t *testing.T) {
 			if _, err := os.Lstat(path); !errors.Is(err, os.ErrNotExist) || branches != "" {
 				t.Fatalf("partial checkout stat = %v, remaining branches = %q", err, branches)
 			}
+			preserved, err := filepath.Glob(filepath.Join(filepath.Dir(path), partialCheckoutQuarantinePrefix+"*"))
+			if err != nil || len(preserved) != 1 {
+				t.Fatalf("quarantine = %v, error = %v", preserved, err)
+			}
+			if tc.lateWrite {
+				want = "changed\n"
+				if _, err := writer.WriteString(want); err != nil {
+					t.Fatal(err)
+				}
+			}
+			assertFileContent(t, filepath.Join(preserved[0], "README.md"), want)
 		})
 	}
 

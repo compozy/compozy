@@ -2,6 +2,7 @@ package worktree
 
 import (
 	"context"
+	"crypto/rand"
 	"crypto/sha1" // #nosec G505 -- Git object identity.
 	"crypto/sha256"
 	"encoding/hex"
@@ -11,11 +12,12 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
-	"slices"
 	"strings"
 
 	"github.com/compozy/compozy/internal/fileutil"
 )
+
+const partialCheckoutQuarantinePrefix = ".compozy-interrupted-"
 
 func (s *Service) removePartialCheckout(ctx context.Context, root, commonDir string, item Worktree) error {
 	info, err := os.Lstat(item.Path)
@@ -43,55 +45,65 @@ func (s *Service) removeVerifiedPartialCheckout(
 		canonicalComparablePath(item.Path) != item.Path {
 		return errCheckoutReplaced
 	}
-	parent, err := os.OpenRoot(filepath.Dir(item.Path))
+	parentPath := filepath.Dir(item.Path)
+	parent, err := fileutil.OpenDirectoryForMutation(parentPath)
 	if err != nil {
 		return err
 	}
 	defer func() { err = errors.Join(err, parent.Close()) }()
-	name := filepath.Base(item.Path)
-	dir, err := parent.OpenRoot(name)
+	source, err := parent.OpenDirectoryForMove(filepath.Base(item.Path))
+	if err != nil {
+		return err
+	}
+	defer func() { err = errors.Join(err, source.Close()) }()
+	sourceInfo, err := source.Stat()
+	if err != nil {
+		return err
+	}
+	if !os.SameFile(info, sourceInfo) {
+		return errCheckoutReplaced
+	}
+	if err := s.verifyPartialCheckout(ctx, root, commonDir, item, sourceInfo); err != nil {
+		return err
+	}
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+
+	// An external writer can retain a file handle across the move. Preserve the directory for recovery.
+	name := partialCheckoutQuarantinePrefix + strings.ToLower(rand.Text())
+	result, moveErr := source.MoveTo(parent, name, false)
+	if result.Committed() {
+		s.logger.InfoContext(ctx, "worktree: partial checkout moved to quarantine",
+			logWorktreeIDKey, item.ID, "path", item.Path, "quarantine_path", filepath.Join(parentPath, name))
+	}
+	return errors.Join(moveErr, result.PostCommitErr)
+}
+
+func (s *Service) verifyPartialCheckout(
+	ctx context.Context, root, commonDir string, item Worktree, sourceInfo os.FileInfo,
+) (err error) {
+	dir, err := os.OpenRoot(item.Path)
 	if err != nil {
 		return err
 	}
 	defer func() { err = errors.Join(err, dir.Close()) }()
-	if err := verifyPartialEntry(dir, ".", info); err != nil {
+	dirInfo, err := dir.Stat(".")
+	if err != nil {
 		return err
 	}
-	pointer, err := partialCheckoutPointer(ctx, dir, commonDir, item)
-	if err != nil {
+	if !os.SameFile(dirInfo, sourceInfo) {
+		return errCheckoutReplaced
+	}
+	if err := verifyPartialCheckoutPointer(ctx, dir, commonDir, item); err != nil {
 		return err
 	}
 	tree, err := s.readPartialCheckoutTree(ctx, root, commonDir, item.CreatedHead)
 	if err != nil {
 		return err
 	}
-
-	verified, err := verifyPartialFiles(ctx, dir, tree)
-	if err != nil {
-		return err
-	}
-	if err := verifyPartialEntry(parent, name, info); err != nil {
-		return err
-	}
-	if err := clearVerifiedPartialFiles(ctx, dir, verified, pointer); err != nil {
-		return err
-	}
-	if err := verifyPartialEntry(parent, name, info); err != nil {
-		return err
-	}
-	return parent.Remove(name)
-}
-
-type partialFile struct {
-	name string
-	info os.FileInfo
-}
-
-func verifyPartialFiles(ctx context.Context, dir *os.Root, tree map[string]moveTreeEntry) ([]partialFile, error) {
-	// Verify the whole tree before deleting anything. Record only names that passed verification.
-	var verified []partialFile
 	buffer := make([]byte, 64<<10)
-	err := fs.WalkDir(dir.FS(), ".", func(name string, entry fs.DirEntry, walkErr error) error {
+	return fs.WalkDir(dir.FS(), ".", func(name string, entry fs.DirEntry, walkErr error) error {
 		if walkErr != nil {
 			return walkErr
 		}
@@ -105,73 +117,49 @@ func verifyPartialFiles(ctx context.Context, dir *os.Root, tree map[string]moveT
 		if err != nil {
 			return err
 		}
-		local := filepath.FromSlash(name)
-		if err := verifyPartialContent(ctx, dir, local, info, tree[name], buffer); err != nil {
+		if err := verifyPartialContent(ctx, dir, filepath.FromSlash(name), info, tree[name], buffer); err != nil {
 			return fmt.Errorf("check %q: %w", name, err)
 		}
-		verified = append(verified, partialFile{local, info})
 		return nil
 	})
-	return verified, err
 }
 
-func clearVerifiedPartialFiles(ctx context.Context, dir *os.Root, verified []partialFile, pointer os.FileInfo) error {
-	// Remove children first. A late file that was not verified prevents directory removal.
-	for _, entry := range slices.Backward(verified) {
-		if err := ctx.Err(); err != nil {
-			return err
-		}
-		if err := verifyPartialEntry(dir, entry.name, entry.info); err != nil {
-			return err
-		}
-		if err := dir.Remove(entry.name); err != nil {
-			return err
-		}
-	}
-	names, err := fs.ReadDir(dir.FS(), ".")
+func verifyPartialCheckoutPointer(ctx context.Context, dir *os.Root, commonDir string, item Worktree) error {
+	pointer, err := fileutil.OpenRegularFileAt(ctx, dir, gitMetadataDir)
 	if err != nil {
 		return err
 	}
-	if len(names) != 1 || names[0].Name() != gitMetadataDir {
-		return errCheckoutReplaced
-	}
-	if err := verifyPartialEntry(dir, gitMetadataDir, pointer); err != nil {
+	raw, readErr := io.ReadAll(io.LimitReader(pointer, 4097))
+	if err := errors.Join(readErr, pointer.Close()); err != nil {
 		return err
-	}
-	return dir.Remove(gitMetadataDir)
-}
-
-func partialCheckoutPointer(
-	ctx context.Context, dir *os.Root, commonDir string, item Worktree,
-) (_ os.FileInfo, err error) {
-	file, err := fileutil.OpenRegularFileAt(ctx, dir, gitMetadataDir)
-	if err != nil {
-		return nil, err
-	}
-	defer func() { err = errors.Join(err, file.Close()) }()
-	info, err := file.Stat()
-	if err != nil {
-		return nil, err
-	}
-	raw, err := io.ReadAll(io.LimitReader(file, 4096))
-	if err != nil {
-		return nil, err
-	}
-	adminRoot, err := worktreeAdminRoot(commonDir)
-	if err != nil {
-		return nil, err
 	}
 	target, ok := strings.CutPrefix(string(raw), "gitdir: ")
-	target = strings.TrimSuffix(target, "\n")
-	if !ok || int64(len(raw)) != info.Size() || filepath.Clean(target) != target ||
-		filepath.Dir(target) != adminRoot || !adminEntryNamedFor(filepath.Base(target), filepath.Base(item.Path)) ||
-		(item.GitDir != "" && item.GitDir != commonDir && target != item.GitDir) {
-		return nil, errCheckoutReplaced
+	if !ok || len(raw) > 4096 {
+		return errCheckoutReplaced
+	}
+	target = filepath.FromSlash(strings.TrimSuffix(strings.TrimSuffix(target, "\n"), "\r"))
+	if !filepath.IsAbs(target) {
+		target = filepath.Join(item.Path, target)
+	}
+	target = filepath.Clean(target)
+	adminRoot, err := worktreeAdminRoot(commonDir)
+	if err != nil {
+		return err
+	}
+	if filepath.Dir(target) != adminRoot {
+		return errCheckoutReplaced
+	}
+	if item.GitDir != "" && item.GitDir != commonDir {
+		if target != item.GitDir {
+			return errCheckoutReplaced
+		}
+	} else if !adminEntryNamedFor(filepath.Base(target), filepath.Base(item.Path)) {
+		return errCheckoutReplaced
 	}
 	if _, err := os.Lstat(target); !errors.Is(err, os.ErrNotExist) {
-		return nil, errCheckoutReplaced
+		return errCheckoutReplaced
 	}
-	return info, nil
+	return nil
 }
 
 func (s *Service) readPartialCheckoutTree(

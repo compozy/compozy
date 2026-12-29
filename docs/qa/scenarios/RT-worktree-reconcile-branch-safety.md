@@ -179,7 +179,8 @@ branch. Delete the symbolic reference `refs/remotes/upstream/HEAD` and repeat. T
 
 1. Interrupt checkout after Git writes some files and removes its admin entry.
 2. Keep the original `.git` pointer and files that match the recorded commit.
-3. Confirm rollback removes the directory before it deletes the branch created for that checkout.
+3. Confirm rollback moves the directory to the recoverable sibling before it deletes the new branch.
+   Write through a file handle opened before rollback. Confirm the write survives in the sibling.
 4. Repeat with an older failed row. Confirm boot recovery clears the rollback error and retains the original cause.
 5. Repeat with an ignored file, an edited file, or a missing pointer.
 6. Confirm rollback preserves the files and branch. Check that the error gives the path and the recovery step.

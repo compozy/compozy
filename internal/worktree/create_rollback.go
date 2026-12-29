@@ -206,8 +206,12 @@ func dropCheckoutAdminEntries(commonDir, path string) error {
 }
 
 func adminEntryNamedFor(name, base string) bool {
+	return adminEntryWithSuffix(name, base) || adminEntryWithSuffix(name, gitAdminBasename(base))
+}
+
+func adminEntryWithSuffix(name, base string) bool {
 	suffix, ok := strings.CutPrefix(name, base)
-	if !ok {
+	if !ok || base == "" {
 		return false
 	}
 	for _, r := range suffix {
@@ -216,6 +220,30 @@ func adminEntryNamedFor(name, base string) bool {
 		}
 	}
 	return true
+}
+
+// New Git versions sanitize the basename as a ref component before adding a numeric suffix.
+func gitAdminBasename(base string) string {
+	name := make([]byte, 0, len(base))
+	for i := range len(base) {
+		ch := base[i]
+		switch {
+		case ch <= ' ' || ch == 0x7f || strings.ContainsRune(":?[\\^~*", rune(ch)):
+			ch = '-'
+		case ch == '.' && i == 0:
+			ch = '-'
+		case ch == '.' && i > 0 && base[i-1] == '.':
+			continue
+		case ch == '{' && i > 0 && base[i-1] == '@':
+			name[len(name)-1] = '-'
+		}
+		name = append(name, ch)
+	}
+	sanitized := string(name)
+	for strings.HasSuffix(sanitized, ".lock") {
+		sanitized = strings.TrimSuffix(sanitized, ".lock")
+	}
+	return sanitized
 }
 
 // recordCreateFailure keeps a failed creation visible as a failed row with its
