@@ -213,7 +213,7 @@ func collectJobFacts(ctx context.Context, state *bootState, info *session.Info, 
 		return
 	}
 	if input.InstanceScope != "" && input.InstanceScope != info.WorkspaceID &&
-		!(input.InstanceScope == nativeWorkspaceScopeGlobal && info.WorkspaceID == "") {
+		(input.InstanceScope != nativeWorkspaceScopeGlobal || info.WorkspaceID != "") {
 		return
 	}
 	if c.Tool == string(tools.ToolIDAutomationJobsCreate) {

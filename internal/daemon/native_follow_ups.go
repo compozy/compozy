@@ -76,7 +76,7 @@ func (n *daemonNativeTools) followUpCall(
 		return result, err
 	}
 	if input.ID == "" && input.Agent == "" {
-		return result, nativeInputError(req.ToolID, errors.New(missingInstanceTargetMessage))
+		return result, nativeCommandInvalidInputError(req.ToolID, missingInstanceTargetMessage)
 	}
 	instance, err := n.authorizedInstanceTarget(ctx, api, scope, actor, input, action)
 	if err != nil {
