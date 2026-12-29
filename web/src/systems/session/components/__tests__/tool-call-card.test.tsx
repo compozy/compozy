@@ -73,6 +73,19 @@ function createQueryClient() {
   });
 }
 
+function stubBrowserImageURLs() {
+  const createObjectURL = vi.fn(() => "blob:page");
+  const revokeObjectURL = vi.fn();
+  vi.stubGlobal(
+    "URL",
+    class extends URL {
+      static createObjectURL = createObjectURL;
+      static revokeObjectURL = revokeObjectURL;
+    }
+  );
+  return { createObjectURL, revokeObjectURL };
+}
+
 function encodedBytes(bytes: Uint8Array): string {
   let binary = "";
   for (const byte of bytes) binary += String.fromCharCode(byte);
@@ -454,15 +467,7 @@ describe("Session SessionToolCallRow — wraps <SessionToolCallRow> from @compoz
     ] as const)(
       "opens the full screenshot from %s and releases both images",
       async (_source, result) => {
-        const createObjectURL = vi.fn(() => "blob:page");
-        const revokeObjectURL = vi.fn();
-        vi.stubGlobal(
-          "URL",
-          class extends URL {
-            static createObjectURL = createObjectURL;
-            static revokeObjectURL = revokeObjectURL;
-          }
-        );
+        const { createObjectURL, revokeObjectURL } = stubBrowserImageURLs();
         const thumbnail = new Blob(["small"], { type: "image/png" });
         const full = new Blob(["full"], { type: "image/png" });
         vi.spyOn(browserApi, "list").mockResolvedValue(browserTabPageFixture([openTab]));
@@ -1887,7 +1892,18 @@ describe("tool details on demand", () => {
   });
 
   it.each(cardFixtures)("Should preserve the closed $name row and its controls", async fixture => {
-    const client = createQueryClient();
+    const thumbnail =
+      fixture.name === "browser"
+        ? vi
+            .spyOn(browserApi, "thumbnail")
+            .mockResolvedValue(new Blob(["small"], { type: "image/png" }))
+        : undefined;
+    if (thumbnail) {
+      stubBrowserImageURLs();
+      onTestFinished(() => {
+        thumbnail.mockRestore();
+      });
+    }
     // Web requests image references in both modes. The shared inline fixture holds the original bytes.
     const inline =
       fixture.name === "image"
@@ -1908,8 +1924,24 @@ describe("tool details on demand", () => {
         : fixture.inline;
     async function closed(part: Record<string, unknown>) {
       const projected = await projectTool(part);
-      const view = render(renderCardScope(client, projected));
+      const view = render(renderCardScope(createQueryClient(), projected));
       await waitFor(() => expect(queryRoot()).toBeInTheDocument());
+      // The row mounts before its thumbnail. Compare both modes after the same image is ready.
+      if (thumbnail) {
+        const trigger = await within(view.container).findByRole("button", {
+          name: "Open the image of Home",
+        });
+        expect(trigger).toBeEnabled();
+        await waitFor(() =>
+          expect(trigger.querySelector("img")).toHaveAttribute("src", "blob:page")
+        );
+        expect(thumbnail).toHaveBeenLastCalledWith(
+          { workspaceId: "ws", computerId: "local", profile: "one" },
+          "bart_2B",
+          480,
+          expect.any(AbortSignal)
+        );
+      }
       const row = queryRoot()!;
       if (fixture.name === "read-without-output") {
         expect(projected.data.pages[0]!.entries[0]!.message.parts[0]).not.toHaveProperty("output");
@@ -1935,6 +1967,7 @@ describe("tool details on demand", () => {
       return facts;
     }
     expect(await closed(fixture.reference)).toEqual(await closed(inline));
+    if (thumbnail) expect(thumbnail).toHaveBeenCalledTimes(2);
   });
 
   it("Should wait for a default-open row to enter the viewport", async () => {

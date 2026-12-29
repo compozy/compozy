@@ -186,6 +186,15 @@ async function captureSessionRows(
         document.documentElement.dataset.theme = value;
         await document.fonts.ready;
       }, theme);
+      if (surface === "board") {
+        await expect(target).toBeInViewport({ ratio: 1 });
+        await expect(target.getByText("Background task", { exact: true })).toBeInViewport({
+          ratio: 1,
+        });
+        await expect(target.getByText("Review notes", { exact: true })).toBeInViewport({
+          ratio: 1,
+        });
+      }
       await page.screenshot({
         animations: "disabled",
         path: info.outputPath(`session-rows-${surface}-${theme}-${width}.png`),
@@ -331,11 +340,13 @@ test.describe("Session progress", () => {
       const after = await boardFacets(runtime, workspace.id, "exclude");
       expect(after.needs_you).toBe(before.needs_you + 1);
       await expectColumnCounts(frame, after);
-      const running = working.getByTestId(`session-board-card-status-${host}`);
-      await expect(running).toHaveText("Review notes");
+      const hostCard = working.getByTestId(`session-board-card-${host}`);
+      await expect(hostCard.getByTestId(`session-board-card-status-${host}`)).toHaveText(
+        "Review notes"
+      );
       // The notification covers the working row in the narrow viewport until it leaves.
       await expect(page.getByTestId("os-attention-toast-needs-you")).toBeHidden();
-      await captureSessionRows(page, info, "board", running);
+      await captureSessionRows(page, info, "board", hostCard);
       await frame
         .getByRole("group", { name: "View" })
         .getByRole("button", { name: "List" })

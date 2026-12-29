@@ -502,7 +502,7 @@ async function captureDetailState(
   info: TestInfo,
   state: string,
   target: Locator,
-  scrollTarget: Locator = target
+  reveal: () => Promise<void> = () => target.scrollIntoViewIfNeeded()
 ) {
   const root = page.locator("html");
   for (const viewport of [
@@ -518,7 +518,7 @@ async function captureDetailState(
       await page.evaluate(async () => {
         await document.fonts.ready;
       });
-      await scrollTarget.scrollIntoViewIfNeeded();
+      await reveal();
       await expect(target).toBeVisible();
       await expect(target).toBeInViewport();
       await page.screenshot({
@@ -528,6 +528,36 @@ async function captureDetailState(
     }
   }
   await page.setViewportSize({ width: 1600, height: 1000 });
+}
+
+// Find owns the transcript and its nested payload scrollers. A resize changes both.
+// Check each line of the active word against clipping and other controls above it.
+async function revealOutputMatch(input: Locator, matched: Locator) {
+  await input.press("Enter");
+  await expect(matched).toHaveAttribute("data-field", "output");
+  await expect
+    .poll(() =>
+      matched.evaluate((field, word) => {
+        const active = Array.from(CSS.highlights.get("session-find-active") ?? []);
+        const hit = active.find(
+          range => field.contains(range.startContainer) && range.toString() === word
+        );
+        if (!(hit instanceof Range)) return false;
+        const text = hit.startContainer.parentElement;
+        const boxes = Array.from(hit.getClientRects());
+        return (
+          boxes.length > 0 &&
+          boxes.every(
+            box =>
+              box.width > 0 &&
+              box.height > 0 &&
+              text?.contains(document.elementFromPoint(box.left + 1, box.top + 1)) &&
+              text.contains(document.elementFromPoint(box.right - 1, box.bottom - 1))
+          )
+        );
+      }, hiddenWord)
+    )
+    .toBe(true);
 }
 
 test("E2E-002 loads omitted edit and shell results only on disclosure or Find", async ({
@@ -621,7 +651,7 @@ test("E2E-002 loads omitted edit and shell results only on disclosure or Find", 
     await expect(spinner).toBeVisible();
     // The spinner rotates continuously. Its enclosing body has stable bounds for scrolling.
     const body = edit.locator('[data-slot="tool-call-row-body"]');
-    await captureDetailState(page, info, "loading", spinner, body);
+    await captureDetailState(page, info, "loading", spinner, () => body.scrollIntoViewIfNeeded());
   } finally {
     release();
   }
@@ -654,6 +684,6 @@ test("E2E-002 loads omitted edit and shell results only on disclosure or Find", 
       )
     )
     .toContain(hiddenWord);
-  await captureDetailState(page, info, "find", matched);
+  await captureDetailState(page, info, "find", matched, () => revealOutputMatch(input, matched));
   expect(reads.at(-1)).toBe(`${api}/transcript/tools/report-check`);
 });
