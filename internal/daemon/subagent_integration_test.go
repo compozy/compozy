@@ -6226,7 +6226,7 @@ func callGoalControlWithApproval(
 	t *testing.T, d *Daemon, workspace string, info *session.Info, operation string, input []byte,
 ) toolspkg.ToolResult {
 	t.Helper()
-	ctx, cancel := context.WithTimeout(t.Context(), testutil.Scaled(15*time.Second))
+	ctx, cancel := context.WithTimeout(t.Context(), testutil.Scaled(t, 15*time.Second))
 	defer cancel()
 	result, err := d.toolRegistry.Call(ctx, toolspkg.Scope{
 		WorkspaceID: workspace, SessionID: info.ID, ProfileID: info.ProfileID, AgentName: info.AgentName,
