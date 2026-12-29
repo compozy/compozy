@@ -935,6 +935,7 @@ func (c *Client) Upload(body *UploadFile) {}
 					contract.OperatorNotificationEventPayload{},
 					contract.AgentInstancePayload{},
 					contract.MCPAuthGrantRejectedEventPayload{},
+					contract.SessionMessagePayload{},
 				}
 				if operation.Kind != sdkgo.ClientOperationSSE ||
 					!reflect.DeepEqual(operation.ResponseVariants, wantVariants) {
