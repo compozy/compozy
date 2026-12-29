@@ -233,6 +233,77 @@ func TestHostedBindTransitionDuringLossCommit(t *testing.T) {
 	})
 }
 
+func TestHostedReleaseDuringLossCommit(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name    string
+		replace bool
+	}{
+		{"Should finish a canceled release after the commit", false},
+		{"Should keep a new launch when deferred release resumes", true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			synctest.Test(t, func(t *testing.T) {
+				service, request, first, _ := newHostedHandoffFixture(t)
+				bind := bindHostedHandoff(t, service, request, first)
+				old := service.launchRecord(request.SessionID)
+				unblock := holdHostedLossCommit(t, service, request.SessionID)
+				defer unblock()
+				ctx, cancel := context.WithCancel(t.Context())
+				defer cancel()
+				returned := make(chan struct{})
+				go func() {
+					defer close(returned)
+					service.ReleaseSession(ctx, request.SessionID)
+				}()
+				synctest.Wait()
+				select {
+				case <-returned:
+					t.Fatal("release returned before cancellation or commit")
+				default:
+				}
+				if tc.replace {
+					go func() {
+						if _, err := service.Launch(
+							t.Context(),
+							HostedLaunchRequest{SessionID: request.SessionID},
+						); err != nil {
+							t.Errorf("replacement launch: %v", err)
+						}
+					}()
+					synctest.Wait()
+				}
+				cancel()
+				synctest.Wait()
+				select {
+				case <-returned:
+				default:
+					t.Fatal("the canceled cleanup caller kept waiting for the commit")
+				}
+				if service.launchRecord(request.SessionID) != old {
+					t.Fatal("the release retired the launch during a commit")
+				}
+				unblock()
+				synctest.Wait()
+				if _, err := service.Projection(
+					t.Context(),
+					bind.BindID,
+					first,
+				); !errors.Is(
+					err,
+					ErrHostedBindNotFound,
+				) {
+					t.Fatalf("old proxy after release = %v, want no bind", err)
+				}
+				if got := service.launchRecord(request.SessionID); (got != nil) != tc.replace || got == old {
+					t.Fatal("deferred release left the wrong launch")
+				}
+			})
+		})
+	}
+}
+
 func observeHostedTransitionClock(service *HostedService, now func() time.Time) <-chan struct{} {
 	entered := make(chan struct{})
 	signal := sync.OnceFunc(func() { close(entered) })

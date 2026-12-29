@@ -228,7 +228,7 @@ func (m *Manager) finishStoppedPersistence(ctx context.Context, session *Session
 
 	m.removeActive(session.ID)
 	if m.hostedMCP != nil {
-		m.hostedMCP.ReleaseSession(session.ID)
+		m.hostedMCP.ReleaseSession(ctx, session.ID)
 	}
 	m.dispatchSessionPostStop(ctx, session)
 	m.notifyStoppedSession(ctx, session)

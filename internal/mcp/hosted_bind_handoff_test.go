@@ -270,7 +270,7 @@ func TestHostedToolsLoss(t *testing.T) {
 				case "exit":
 					exited.Store(true)
 				case "stop":
-					service.ReleaseSession(request.SessionID)
+					service.ReleaseSession(t.Context(), request.SessionID)
 				default:
 					if err := service.ReleaseBindForPeer(t.Context(), old.BindID, first); err != nil {
 						t.Fatal(err)
@@ -462,7 +462,7 @@ func newHostedHandoffFixture(t *testing.T) (*HostedService, HostedBindRequest, P
 	if err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() { service.ReleaseSession(sessionID) })
+	t.Cleanup(func() { service.ReleaseSession(context.WithoutCancel(t.Context()), sessionID) })
 	if err := service.ArmLaunch(t.Context(), sessionID); err != nil {
 		t.Fatal(err)
 	}

@@ -328,7 +328,7 @@ func (m *Manager) discardClosedSessionStart(
 		m.remove(session.ID)
 	}
 	if m.hostedMCP != nil {
-		m.hostedMCP.CancelLaunch(session.ID)
+		m.hostedMCP.CancelLaunch(ctx, session.ID)
 	}
 	session.clearProviderSecretRedactions()
 	return false, errors.Join(startErr, cleanupErr, directoryErr)
@@ -443,20 +443,20 @@ func (m *Manager) discardUncommittedSessionStart(accepted *acceptedSessionStart,
 			processErr := m.joinFailedStartProcess(ctx, accepted, false)
 			m.joinFailedStartRecorder(ctx, accepted.storage.recorder)
 			m.finishSessionStartRun(accepted.session.ID, accepted.run,
-				errors.Join(failure, processErr, m.removeUncommittedSessionStart(accepted)))
+				errors.Join(failure, processErr, m.removeUncommittedSessionStart(ctx, accepted)))
 		}()
 		return failure
 	}
-	return errors.Join(failure, m.removeUncommittedSessionStart(accepted))
+	return errors.Join(failure, m.removeUncommittedSessionStart(m.lifecycleCtx, accepted))
 }
 
 // removeUncommittedSessionStart removes the captured child only after its process and recorder release ownership.
-func (m *Manager) removeUncommittedSessionStart(accepted *acceptedSessionStart) error {
+func (m *Manager) removeUncommittedSessionStart(ctx context.Context, accepted *acceptedSessionStart) error {
 	session := accepted.session
 	cleanupErr := m.cleanupFailedStart(accepted.storage.createdDir, nil, nil)
 	m.remove(session.ID)
 	if m.hostedMCP != nil {
-		m.hostedMCP.CancelLaunch(session.ID)
+		m.hostedMCP.CancelLaunch(ctx, session.ID)
 	}
 	session.clearProviderSecretRedactions()
 	return cleanupErr

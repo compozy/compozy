@@ -186,7 +186,7 @@ func TestHostedCallSpans(t *testing.T) {
 				!got.lastRunSpanCtx.Equal(runSpan) {
 				t.Fatalf("run trace after the matching release = %+v, want it moved to last", got)
 			}
-			service.ReleaseSession("sess-release")
+			service.ReleaseSession(t.Context(), "sess-release")
 			if launch := service.launchRecord("sess-release"); launch != nil {
 				t.Fatalf("launch after ReleaseSession = %+v, want it and its run trace deleted", launch)
 			}
@@ -204,7 +204,7 @@ func TestHostedCallSpans(t *testing.T) {
 		if err := service.BindRun(ctx, "sess-replace", "run-replace", 1); err != nil {
 			t.Fatalf("BindRun() error = %v", err)
 		}
-		service.ReleaseSession("sess-replace")
+		service.ReleaseSession(t.Context(), "sess-replace")
 		replacement := hostedSpanNonces{}.bind(t, service, peer, "sess-replace")
 		if err := service.BindRun(ctx, "sess-replace", "run-replace", 2); err != nil {
 			t.Fatalf("BindRun(replacement process) error = %v", err)

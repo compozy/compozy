@@ -2,6 +2,7 @@ package mcp
 
 import (
 	"context"
+	"fmt"
 	"time"
 
 	"github.com/compozy/compozy/internal/store"
@@ -49,7 +50,7 @@ func (s *HostedService) beginToolsReportLocked(launch *hostedLaunchRecord) (cont
 	// Serialize this report's durable commit with recovery and launch removal.
 	ctx = store.ContextWithMutationCommitGuard(ctx, func(ctx context.Context) (func(), error) {
 		if err := report.commit.Acquire(ctx, 1); err != nil {
-			return nil, err
+			return nil, fmt.Errorf("mcp: acquire hosted tools report commit guard: %w", err)
 		}
 		s.mu.Lock()
 		current := s.launches[launch.sessionID] == launch && launch.toolsReport == report
@@ -64,11 +65,12 @@ func (s *HostedService) beginToolsReportLocked(launch *hostedLaunchRecord) (cont
 }
 
 // lockToolsTransition waits for the current report and returns nil if the wait is canceled.
-func (s *HostedService) lockToolsTransition(ctx context.Context, sessionID string) func() {
+// A non-nil target limits the wait to reports from that launch.
+func (s *HostedService) lockToolsTransition(ctx context.Context, sessionID string, target *hostedLaunchRecord) func() {
 	for {
 		s.mu.Lock()
 		launch := s.launches[sessionID]
-		if launch == nil || launch.toolsReport == nil {
+		if launch == nil || launch.toolsReport == nil || (target != nil && launch != target) {
 			return s.mu.Unlock
 		}
 		report := launch.toolsReport
