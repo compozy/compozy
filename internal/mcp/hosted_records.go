@@ -36,15 +36,9 @@ func (s *HostedService) bindLaunch(
 		s.mu.Unlock()
 		s.releaseProjectionCaches(released)
 	}()
-	launch, ok := s.launches[sessionID]
-	if !ok || launch == nil {
-		return nil, hostedRefusal("launch_missing")
-	}
-	if !constantHashEqual(launch.nonceHash, tokenHash(nonce)) {
-		return nil, hostedRefusal("nonce_mismatch")
-	}
-	if !launch.armed {
-		return nil, hostedRefusal("launch_unarmed")
+	launch := s.launches[sessionID]
+	if err := launch.validateBindNonce(nonce); err != nil {
+		return nil, err
 	}
 	// HTTP clients share the daemon's single UDS connection. Only stdio has
 	// child proxies to replace. A failed HTTP listener leaves the stdio policy intact.
@@ -116,6 +110,19 @@ func (s *HostedService) registerBindLocked(launch *hostedLaunchRecord, record *h
 		launch.toolsMissingAt = time.Time{}
 		s.watchHostedProxyLocked(launch)
 	}
+}
+
+func (launch *hostedLaunchRecord) validateBindNonce(nonce string) error {
+	if launch == nil {
+		return hostedRefusal("launch_missing")
+	}
+	if !constantHashEqual(launch.nonceHash, tokenHash(nonce)) {
+		return hostedRefusal("nonce_mismatch")
+	}
+	if !launch.armed {
+		return hostedRefusal("launch_unarmed")
+	}
+	return nil
 }
 
 func (launch *hostedLaunchRecord) checkBindWindow(now time.Time) error {

@@ -270,7 +270,7 @@ func (s *HostedService) hasDisconnectedProxyLocked(launch *hostedLaunchRecord) b
 func (s *HostedService) watchHostedProxyLocked(launch *hostedLaunchRecord) {
 	durable := s.toolsLost != nil
 	if s.watchesStopped || launch.direct != nil || launch.watch != nil || launch.toolsReport != nil ||
-		!(launch.everReady || launch.watchStartup) || (!durable && (!launch.codex || s.projectionFailed == nil)) {
+		(!launch.everReady && !launch.watchStartup) || (!durable && (!launch.codex || s.projectionFailed == nil)) {
 		return
 	}
 	delay := s.bindNonceTTL
