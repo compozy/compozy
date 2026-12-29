@@ -5306,7 +5306,6 @@ func TestInstanceNativeCreateJourney(t *testing.T) {
 					t.Fatalf("main Goal command = %+v", result)
 				}
 			}
-			assertInstanceMainGoalTransports(t, d, workspace, info)
 			initialEvents, err := manager.Prompt(t.Context(), id, "child work")
 			if err != nil {
 				t.Fatal(err)
@@ -5316,6 +5315,8 @@ func TestInstanceNativeCreateJourney(t *testing.T) {
 					t.Fatalf("initial prompt failed: %#v", event)
 				}
 			}
+			// The native call asks for approval through the agent process, which starts with the first prompt.
+			assertInstanceMainGoalTransports(t, d, workspace, info)
 			cleared, err := manager.ClearConversation(t.Context(), id)
 			if err != nil {
 				t.Fatal(err)
@@ -6092,17 +6093,7 @@ func assertInstanceMainGoalTransports(t *testing.T, d *Daemon, workspace string,
 		if err != nil {
 			t.Fatal(err)
 		}
-		result, err := d.toolRegistry.Call(t.Context(), toolspkg.Scope{
-			WorkspaceID: workspace, SessionID: info.ID, ProfileID: info.ProfileID, AgentName: info.AgentName,
-		}, toolspkg.CallRequest{
-			ToolID:          toolspkg.ToolIDGoalControl,
-			Input:           body,
-			ApprovalGranted: true,
-			ToolCallID:      "main-goal-" + operation,
-		})
-		if err != nil {
-			t.Fatal(err)
-		}
+		result := callGoalControlWithApproval(t, d, workspace, info, operation, body)
 		if err := json.Unmarshal(result.Structured, &outcome); err != nil {
 			t.Fatal(err)
 		}
@@ -6110,6 +6101,47 @@ func assertInstanceMainGoalTransports(t *testing.T, d *Daemon, workspace string,
 			t.Fatalf("native %s = %+v", operation, outcome)
 		}
 	}
+}
+
+// callGoalControlWithApproval approves the question that an approve-reads main asks before a goal change.
+func callGoalControlWithApproval(
+	t *testing.T, d *Daemon, workspace string, info *session.Info, operation string, input []byte,
+) toolspkg.ToolResult {
+	t.Helper()
+	type callOutcome struct {
+		result toolspkg.ToolResult
+		err    error
+	}
+	called := make(chan callOutcome, 1)
+	go func() {
+		result, err := d.toolRegistry.Call(t.Context(), toolspkg.Scope{
+			WorkspaceID: workspace, SessionID: info.ID, ProfileID: info.ProfileID, AgentName: info.AgentName,
+		}, toolspkg.CallRequest{
+			ToolID: toolspkg.ToolIDGoalControl, Input: input, ToolCallID: "main-goal-" + operation,
+		})
+		called <- callOutcome{result: result, err: err}
+	}()
+	var requestID string
+	waitForRuntimeCondition(t, "native goal approval", 15*time.Second, func() bool {
+		rows, err := d.registry.(*globaldb.GlobalDB).ListPendingInteractions(
+			t.Context(), info.ID, []string{store.PendingInteractionStatusPending},
+		)
+		if err != nil || len(rows) != 1 {
+			return false
+		}
+		requestID = rows[0].ProviderRequestID
+		return true
+	})
+	if _, err := d.sessions.ApprovePermission(t.Context(), info.ID, acp.ApproveRequest{
+		RequestID: requestID, Decision: "allow-once",
+	}); err != nil {
+		t.Fatal(err)
+	}
+	outcome := testutil.Receive(t, "native goal result", 30*time.Second, called)
+	if outcome.err != nil {
+		t.Fatal(outcome.err)
+	}
+	return outcome.result
 }
 
 type monitorCheckRoundSource struct{ passed int }

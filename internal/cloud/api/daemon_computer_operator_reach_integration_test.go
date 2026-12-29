@@ -272,13 +272,23 @@ func (b *reachBridge) setConnected(enabled bool) {
 func (b *reachBridge) revokeSource() {
 	t := b.t
 	t.Helper()
-	status := b.controller.uds(t, http.MethodGet, contract.AccountPath, nil)
+	// The source signed in first, so it is the admin. The host needs that trust to remove another device.
+	b.controller.uds(t, http.MethodPatch, contract.AccountPath+"/devices/"+b.accountDevice(b.host),
+		remoteproto.AccountDevicePatch{Admin: new(true)}).expect(t, http.StatusOK, `"admin":true`)
+	b.host.uds(t, http.MethodDelete, contract.RemoteDevicesPath+"/"+b.accountDevice(b.controller), nil).
+		expect(t, http.StatusNoContent, "")
+}
+
+func (b *reachBridge) accountDevice(d daemonAccountFixture) string {
+	t := b.t
+	t.Helper()
+	status := d.uds(t, http.MethodGet, contract.AccountPath, nil)
 	status.expect(t, http.StatusOK, "signed_in")
 	device := authJSON[contract.AccountStatusResponse](t, status).Device
 	if device == nil {
-		t.Fatal("source has no account device")
+		t.Fatal("computer has no account device")
 	}
-	b.host.uds(t, http.MethodDelete, contract.RemoteDevicesPath+"/"+device.ID, nil).expect(t, http.StatusNoContent, "")
+	return device.ID
 }
 
 func (b *reachBridge) call(caller string, id toolspkg.ToolID, input map[string]any) authReply {

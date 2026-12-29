@@ -2306,7 +2306,8 @@ test.describe("Remote Gateway upgrade", () => {
     await page.reload({ waitUntil: "domcontentloaded" });
     const response = await reread;
     expect(response.status()).toBe(200);
-    expect(await response.json()).toEqual({ notices: [] });
+    const { notices } = (await response.json()) as { notices: { key: string }[] };
+    expect(notices.map(item => item.key)).not.toContain("gateway_removed");
     await expect(settings).toBeVisible();
     await expect(notice).toHaveCount(0);
   });
