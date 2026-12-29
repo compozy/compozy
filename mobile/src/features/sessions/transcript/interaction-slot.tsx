@@ -62,6 +62,55 @@ function answeredEntries(snapshot: NeedsYouSnapshot, session: SessionRef): Needs
   );
 }
 
+function pendingEntries(
+  snapshot: NeedsYouSnapshot,
+  {
+    session,
+    computerName,
+    interactions,
+    permissions,
+  }: Pick<InteractionSlotProps, "session" | "computerName" | "interactions" | "permissions">
+) {
+  const pending = interactions.map((interaction): NeedsYouEntry => {
+    const key = needsYouItemKey(session.computerId, interaction);
+    return {
+      item: {
+        key,
+        computerId: session.computerId,
+        computerName,
+        session: { id: session.sessionId, workspace_id: session.workspaceId },
+        interaction,
+      },
+      permission:
+        permissions.find(request => isPermissionOfInteraction(request, interaction)) ?? null,
+      ...answerStateOf(snapshot, key),
+      canAnswerSet: snapshot.canAnswerSet?.(session.computerId),
+    };
+  });
+  for (const entry of snapshot.entries) {
+    if (
+      entry.held &&
+      (entry.phase.kind !== "settled" || heldNeedsAttention(entry.held)) &&
+      entry.item.computerId === session.computerId &&
+      entry.item.interaction.session_id === session.sessionId
+    )
+      pending.push(entry);
+  }
+  return pending;
+}
+
+function unseenOutcomes(
+  answered: readonly NeedsYouEntry[],
+  pending: readonly NeedsYouEntry[],
+  seen: ReadonlySet<string>
+) {
+  const listed = new Set(pending.map(({ item }) => item.key));
+  return [
+    ...answered.filter(entry => !listed.has(entry.item.key) && !heldNeedsAttention(entry.held)),
+    ...pending.filter(({ phase, held }) => phase.kind === "settled" && !held),
+  ].filter(({ item }) => !seen.has(item.key));
+}
+
 /** The requests to answer now: the ones that stop the agent first, and then the other ones. */
 function askLine(waiting: readonly NeedsYouEntry[]) {
   const blocking = waiting.filter(
@@ -95,36 +144,8 @@ export function InteractionSlot({
   );
   const [heldKey, setHeldKey] = useState<string | null>(null);
 
-  const pending = interactions.map((interaction): NeedsYouEntry => {
-    const key = needsYouItemKey(session.computerId, interaction);
-    return {
-      item: {
-        key,
-        computerId: session.computerId,
-        computerName,
-        session: { id: session.sessionId, workspace_id: session.workspaceId },
-        interaction,
-      },
-      permission:
-        permissions.find(request => isPermissionOfInteraction(request, interaction)) ?? null,
-      ...answerStateOf(snapshot, key),
-      canAnswerSet: snapshot.canAnswerSet?.(session.computerId),
-    };
-  });
-  for (const entry of snapshot.entries) {
-    if (
-      entry.held &&
-      (entry.phase.kind !== "settled" || heldNeedsAttention(entry.held)) &&
-      entry.item.computerId === session.computerId &&
-      entry.item.interaction.session_id === session.sessionId
-    )
-      pending.push(entry);
-  }
-  const listed = new Set(pending.map(({ item }) => item.key));
-  const outcomes = [
-    ...answered.filter(entry => !listed.has(entry.item.key) && !heldNeedsAttention(entry.held)),
-    ...pending.filter(({ phase, held }) => phase.kind === "settled" && !held),
-  ].filter(({ item }) => !seen.has(item.key));
+  const pending = pendingEntries(snapshot, { session, computerName, interactions, permissions });
+  const outcomes = unseenOutcomes(answered, pending, seen);
 
   const { asks, blocks } = askLine(
     pending.filter(({ phase, held }) => phase.kind !== "settled" || !!held)
@@ -145,19 +166,7 @@ export function InteractionSlot({
   const latest = outcomes.at(-1);
   return (
     <View className="bg-background">
-      {latest?.held ? (
-        <HeldDockReceipt key={latest.item.key} entry={latest} action={latest.held} />
-      ) : (
-        latest?.phase.kind === "settled" && (
-          <Animated.View key={latest.item.key} exiting={LINE_LEAVE} className="px-4.5 pb-1 pt-2">
-            <OutcomeReceipt
-              phase={latest.phase}
-              question={isQuestion(latest)}
-              reach={isReach(latest)}
-            />
-          </Animated.View>
-        )
-      )}
+      <DockOutcome latest={latest} />
       {current && (
         <View
           className="px-3 pt-2"
@@ -176,6 +185,17 @@ export function InteractionSlot({
       )}
       {!blocks && children}
     </View>
+  );
+}
+
+function DockOutcome({ latest }: { latest: NeedsYouEntry | undefined }) {
+  if (latest?.held)
+    return <HeldDockReceipt key={latest.item.key} entry={latest} action={latest.held} />;
+  if (latest?.phase.kind !== "settled") return null;
+  return (
+    <Animated.View key={latest.item.key} exiting={LINE_LEAVE} className="px-4.5 pb-1 pt-2">
+      <OutcomeReceipt phase={latest.phase} question={isQuestion(latest)} reach={isReach(latest)} />
+    </Animated.View>
   );
 }
 

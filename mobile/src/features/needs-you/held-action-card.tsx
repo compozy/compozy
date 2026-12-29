@@ -316,50 +316,56 @@ function HeldControls({ decision, invalid, form, onEdit }: ControlProps) {
   );
 }
 
-function ApprovalControls({
-  approval,
-  decision,
-  form,
-  onEdit,
-}: Omit<ControlProps, "invalid"> & { approval: Approval }) {
-  const l = { locale: useLocale() };
-  const { busy, send } = decision;
-  const { firstEditable, editing, denying, draft, note, changeMode } = form;
-  const returnFocus = useRef(false);
-  const edits = editing ? editsFor(approval, draft) : null;
+type ApprovalControlProps = Omit<ControlProps, "invalid"> & { approval: Approval };
+
+function approvalRisk(approval: Approval) {
   const input =
     approval.input && typeof approval.input === "object"
       ? (approval.input as Record<string, unknown>)
       : {};
-  const risk = terminalRisk(permissionToolName(null, approval.tool_id ?? ""), input);
+  return terminalRisk(permissionToolName(null, approval.tool_id ?? ""), input);
+}
+
+function ApprovalSubmitButton({ approval, decision, form }: Omit<ApprovalControlProps, "onEdit">) {
+  const l = { locale: useLocale() };
+  const { busy, send } = decision;
+  const { editing, denying, draft, note } = form;
+  const edits = editing ? editsFor(approval, draft) : null;
+  const risk = approvalRisk(approval);
+  return denying ? (
+    <Button
+      disabled={busy}
+      variant="destructive"
+      label={m.mobile_needs_you_held_deny({}, l)}
+      onPress={() =>
+        void send({ decision: "denied", ...(note.trim() ? { note: note.trim() } : {}) })
+      }
+    />
+  ) : (
+    <Button
+      disabled={busy || (!!edits && !Object.keys(edits).length)}
+      variant={risk === "irreversible" ? "destructive" : "primary"}
+      label={
+        editing ? m.mobile_needs_you_held_version({}, l) : m.mobile_needs_you_held_approve({}, l)
+      }
+      onPress={() =>
+        void send({
+          decision: "approved",
+          ...(edits ? { edits } : {}),
+        })
+      }
+    />
+  );
+}
+
+function ApprovalControls({ approval, decision, form, onEdit }: ApprovalControlProps) {
+  const l = { locale: useLocale() };
+  const { busy } = decision;
+  const { firstEditable, editing, denying, changeMode } = form;
+  const returnFocus = useRef(false);
   return (
     <>
-      {denying ? (
-        <Button
-          disabled={busy}
-          variant="destructive"
-          label={m.mobile_needs_you_held_deny({}, l)}
-          onPress={() =>
-            void send({ decision: "denied", ...(note.trim() ? { note: note.trim() } : {}) })
-          }
-        />
-      ) : (
-        <Button
-          disabled={busy || (!!edits && !Object.keys(edits).length)}
-          variant={risk === "irreversible" ? "destructive" : "primary"}
-          label={
-            editing
-              ? m.mobile_needs_you_held_version({}, l)
-              : m.mobile_needs_you_held_approve({}, l)
-          }
-          onPress={() =>
-            void send({
-              decision: "approved",
-              ...(edits ? { edits } : {}),
-            })
-          }
-        />
-      )}
+      <ApprovalSubmitButton approval={approval} decision={decision} form={form} />
       {editing || denying ? (
         <Button
           disabled={busy}
