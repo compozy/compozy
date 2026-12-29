@@ -73,3 +73,13 @@ rule edits with `agent_memory_rule_protected`; `compozy agent memory add --kind 
 HTTP add route with `kind: "rule"` write one. Owning suites: `TestStore`,
 `TestAgentMemoryRoutes`, `TestAgentMemoryNativeTools`,
 `TestPromptInputCompositeIntegrationStandingContext`.
+
+## Note identity and source
+
+1. Add two notes with similar text. Inspect them with `compozy agent memory inspect <agent>`.
+2. Use `compozy agent memory edit <agent> <entry-digest> <text>`. Confirm only the selected digest changes.
+3. Use `compozy agent memory forget <agent> <entry-digest>` with the old digest. Expect HTTP 409 and `agent_memory_conflict`.
+4. Read an expired note with `compozy agent memory archive <agent>`. Compare the digest with the native search result for `{"document":"archive"}`.
+5. Compare learned notes across HTTP, UDS and CLI. Check the source session and turn.
+6. Repeat the digest changes as an agent. Expect HTTP 403 and `person_only`.
+7. Forget the archived note as the operator. Repeat extraction from the same source. Confirm the note stays absent.

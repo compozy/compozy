@@ -2618,6 +2618,8 @@
     "resolving": "em resolução",
     "memory arguments cannot be blank": "os argumentos da memória não podem ficar em branco",
     "--expected-digest is required; inspect memory before writing": "informe --expected-digest. Consulte a memória antes de gravar",
+    "invalid memory entry digest": "digest da nota de memória inválido",
+    "(learned from session %s, turn %s)": "(origem na sessão %s, turno %s)",
     "Saved agent memory.": "Memória do agente salva.",
     "%s\nBudget: %s of %s · %s of %s KiB\nDigest: %s": "%s\nLimite: %s de %s · %s de %s KiB\nDigest: %s",
     "cli: --file and --stdin cannot be combined": "cli: não combine --file com --stdin",

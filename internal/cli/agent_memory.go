@@ -13,6 +13,9 @@ func newAgentMemoryCommand(deps commandDeps) *cobra.Command {
 	cmd := &cobra.Command{Use: "memory", Short: "Inspect and manage agent memory (experimental)"}
 	for _, operation := range []string{
 		loopInspectKey,
+		agentMemoryArchiveOperation,
+		agentMemoryEditOperation,
+		agentMemoryForgetOperation,
 		agentMemoryAddOperation,
 		agentMemoryReplaceOperation,
 		cliRemoveAction,
@@ -31,7 +34,18 @@ func newAgentMemoryOperation(deps commandDeps, operation string) *cobra.Command 
 	var options agentMemoryOptions
 	count := 1
 	use := operation + " <agent>"
+	short := strings.ToUpper(operation[:1]) + operation[1:] + " agent memory"
 	switch operation {
+	case agentMemoryArchiveOperation:
+		short = "Read archived agent memory"
+	case agentMemoryEditOperation:
+		short = "Edit a memory note by digest"
+		count = 3
+		use += " <entry-digest> <text>"
+	case agentMemoryForgetOperation:
+		short = "Forget a memory note by digest"
+		count = 2
+		use += " <entry-digest>"
 	case agentMemoryAddOperation:
 		count = 2
 		use += " <text>"
@@ -50,7 +64,7 @@ func newAgentMemoryOperation(deps commandDeps, operation string) *cobra.Command 
 	}
 	cmd := &cobra.Command{
 		Use:   use,
-		Short: strings.ToUpper(operation[:1]) + operation[1:] + " agent memory",
+		Short: short,
 		Args: func(cmd *cobra.Command, args []string) error {
 			if err := cobra.ExactArgs(count)(cmd, args); err != nil {
 				return err
@@ -103,7 +117,7 @@ func newAgentMemoryOperation(deps commandDeps, operation string) *cobra.Command 
 func agentMemoryBundle(operation string, raw json.RawMessage) outputBundle {
 	render := func(format OutputFormat) (string, error) {
 		switch operation {
-		case loopInspectKey:
+		case loopInspectKey, agentMemoryArchiveOperation:
 			var doc contract.AgentMemoryDocument
 			if err := json.Unmarshal(raw, &doc); err != nil {
 				return "", err
@@ -154,9 +168,27 @@ func agentMemoryDocumentText(doc contract.AgentMemoryDocument, format OutputForm
 		limit = humanQuantity(int64(doc.Budget.MaxLines), "1 line", "%s lines")
 		usedKiB, maxKiB = portugueseAmount(usedKiB), portugueseAmount(maxKiB)
 	}
+	content := strings.TrimSuffix(doc.Content, "\n")
+	if len(doc.Entries) != 0 {
+		annotations := make(map[string]string, len(doc.Entries))
+		for _, entry := range doc.Entries {
+			line := entry.EntryDigest + " " + entry.Text
+			if entry.Learned {
+				line += " " + fmt.Sprintf(format.label("(learned from session %s, turn %s)"), entry.SessionID, entry.TurnID)
+			}
+			annotations[entry.Text] = line
+		}
+		rows := strings.Split(content, "\n")
+		for i, row := range rows {
+			if label, ok := annotations[row]; ok {
+				rows[i] = label
+			}
+		}
+		content = strings.Join(rows, "\n")
+	}
 	return fmt.Sprintf(
 		format.label("%s\nBudget: %s of %s · %s of %s KiB\nDigest: %s"),
-		strings.TrimSuffix(doc.Content, "\n"), format.count(doc.Budget.Lines), limit, usedKiB, maxKiB, doc.Digest,
+		content, format.count(doc.Budget.Lines), limit, usedKiB, maxKiB, doc.Digest,
 	)
 }
 
@@ -177,6 +209,12 @@ func (options agentMemoryOptions) requestBody(
 ) (any, error) {
 	var body any
 	switch operation {
+	case agentMemoryEditOperation, agentMemoryForgetOperation:
+		mutation := agentMemoryEntryMutation{digest: args[1]}
+		if operation == agentMemoryEditOperation {
+			mutation.edit = &contract.AgentMemoryEditRequest{Text: args[2]}
+		}
+		body = mutation
 	case agentMemoryAddOperation:
 		body = contract.AgentMemoryAddRequest{Text: args[1], Until: options.until, Kind: options.kind}
 	case agentMemoryReplaceOperation:
@@ -215,7 +253,15 @@ func (options agentMemoryOptions) requestBody(
 	return body, nil
 }
 
+type agentMemoryEntryMutation struct {
+	digest string
+	edit   *contract.AgentMemoryEditRequest
+}
+
 const (
+	agentMemoryArchiveOperation  = "archive"
+	agentMemoryEditOperation     = "edit"
+	agentMemoryForgetOperation   = "forget"
 	agentMemoryAddOperation      = "add"
 	agentMemoryReplaceOperation  = "replace"
 	agentMemorySearchOperation   = "search"

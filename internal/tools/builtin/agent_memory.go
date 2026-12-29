@@ -16,7 +16,7 @@ func agentMemoryDescriptors() []toolspkg.Descriptor {
 		{toolspkg.ToolIDAgentMemoryAdd, "agent_memory_add", "Add Agent Memory", "Save a dated, source-scoped note in the calling always-on agent's memory. Notes are data; binding operator rules are written only by the operator. For a procedure change backed by sessions, propose a skill lesson with compozy__agent_skill_propose instead. Experimental.", `{"type":"object","required":["text"],"properties":{"text":{"type":"string","minLength":1,"maxLength":1000},"until":{"type":"string","format":"date"}},"additionalProperties":false}`, false},
 		{toolspkg.ToolIDAgentMemoryReplace, "agent_memory_replace", "Replace Agent Memory", "Replace matching text in the calling always-on agent's notes. Operator rules are refused. Experimental.", `{"type":"object","required":["match","text"],"properties":{"match":{"type":"string","minLength":1},"text":{"type":"string","minLength":1,"maxLength":1000}},"additionalProperties":false}`, false},
 		{toolspkg.ToolIDAgentMemoryRemove, "agent_memory_remove", "Remove Agent Memory", "Remove matching notes from the calling always-on agent's memory. Operator rules are refused. Experimental.", `{"type":"object","required":["match"],"properties":{"match":{"type":"string","minLength":1}},"additionalProperties":false}`, false},
-		{toolspkg.ToolIDAgentMemorySearch, "agent_memory_search", "Search Agent Memory", "Search the calling always-on agent's current and archived notes and operator rules (lines starting `- [rule]`). Experimental.", `{"type":"object","required":["query"],"properties":{"query":{"type":"string","minLength":1},"include_sessions":{"type":"boolean","default":false}},"additionalProperties":false}`, true},
+		{toolspkg.ToolIDAgentMemorySearch, "agent_memory_search", "Search Agent Memory", "Use query to search your notes and operator rules. To read notes with digests and source turns, use document (current or archive) without query. Experimental.", `{"type":"object","properties":{"document":{"type":"string","enum":["current","archive"]},"query":{"type":"string","minLength":1},"include_sessions":{"type":"boolean","default":false}},"additionalProperties":false}`, true},
 	} {
 		risk := toolspkg.RiskMutating
 		if item.read {
@@ -53,7 +53,7 @@ func agentMemoryDescriptors() []toolspkg.Descriptor {
 			)
 		case toolspkg.ToolIDAgentMemorySearch:
 			descriptor.OutputSchema = json.RawMessage(
-				`{"type":"object","required":["results"],"properties":{"results":{"type":"array","items":{"type":"object","required":["source","text"],"properties":{"source":{"type":"string"},"text":{"type":"string"},"file":{"type":"string"},"line":{"type":"integer"},"score":{"type":"number"},"session_id":{"type":"string"}}}}},"additionalProperties":false}`,
+				`{"type":"object","required":["results"],"properties":{"results":{"type":"array","items":{"type":"object","required":["source","text"],"properties":{"source":{"type":"string"},"text":{"type":"string"},"file":{"type":"string"},"line":{"type":"integer"},"score":{"type":"number"},"session_id":{"type":"string"},"turn_id":{"type":"string"},"entry_digest":{"type":"string"},"learned":{"type":"boolean"}}}}},"additionalProperties":false}`,
 			)
 		}
 		result = append(result, descriptor)

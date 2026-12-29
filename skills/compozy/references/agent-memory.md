@@ -9,6 +9,15 @@ Memory tools derive the profile, definition origin, and agent from the calling s
 - Remove: `match`; remove matching current notes and report the count. Operator rules are refused.
 - Search: `query`; search current notes, operator rules and archives. Check the live capability before requesting session transcript search.
 
+To inspect notes, call `compozy__agent_memory_search` with `{"document":"current"}` or `{"document":"archive"}`. Omit `query` and `include_sessions`.
+Each note has an `entry_digest`. For learned notes, `session_id` and `turn_id` identify the source.
+
+Only the operator can edit or forget a note by digest.
+Use `compozy agent memory inspect <agent>` or `compozy agent memory archive <agent>` to find that digest.
+Use `compozy agent memory edit <agent> <entry-digest> <text>` to change the note text.
+Use `compozy agent memory forget <agent> <entry-digest>` to remove the note.
+If the digest changed, read the note again before another change.
+
 ## Lesson or memory?
 
 A note is a quick, unreviewed record of context: a host name, a temporary state, a date. It never changes how a task is done. When the next run of a task should be done differently and finished sessions show why, propose a skill lesson with `compozy__agent_skill_propose` instead (`references/skill-authoring.md`); the operator reviews it before it is installed. Never promote a note into a lesson by copying it, and never copy a lesson waiting for review into memory to act on it early. Memory and lessons share no storage, tool, or review path.

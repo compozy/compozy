@@ -1,0 +1,30 @@
+-- name: ListMemoryOrigins :many
+SELECT * FROM agent_memory_origins
+WHERE profile_id = ? AND origin = ? AND agent_name = ?;
+
+-- name: ListMemoryIntents :many
+SELECT * FROM agent_memory_removed
+WHERE profile_id = ? AND origin = ? AND agent_name = ? AND state = 'intent';
+
+-- name: MemoryTurnRemoved :one
+SELECT count(*) FROM agent_memory_removed
+WHERE profile_id = ? AND origin = ? AND agent_name = ? AND session_id = ? AND turn_id = ?;
+
+-- name: SetMemoryOrigin :exec
+INSERT INTO agent_memory_origins(profile_id, origin, agent_name, entry_digest, session_id, turn_id, quote, created_at)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+ON CONFLICT(profile_id, origin, agent_name, entry_digest) DO UPDATE SET
+ session_id=excluded.session_id, turn_id=excluded.turn_id, quote=excluded.quote, created_at=excluded.created_at;
+
+-- name: DeleteMemoryOrigin :exec
+DELETE FROM agent_memory_origins WHERE profile_id = ? AND origin = ? AND agent_name = ? AND entry_digest = ?;
+
+-- name: StartMemoryRemoval :exec
+INSERT INTO agent_memory_removed(profile_id, origin, agent_name, entry_digest, session_id, turn_id, state, removed_at)
+VALUES (?, ?, ?, ?, ?, ?, 'intent', ?)
+ON CONFLICT(profile_id, origin, agent_name, entry_digest, session_id, turn_id) DO UPDATE SET
+ state='intent', removed_at=excluded.removed_at;
+
+-- name: CompleteMemoryRemoval :exec
+UPDATE agent_memory_removed SET state='applied'
+WHERE profile_id = ? AND origin = ? AND agent_name = ? AND entry_digest = ? AND state='intent';

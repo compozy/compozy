@@ -6,7 +6,14 @@ import (
 )
 
 func agentMemoryDocumentPayload(doc agentmemory.Document) contract.AgentMemoryDocument {
-	return contract.AgentMemoryDocument{Content: doc.Content, Digest: doc.Digest, Budget: contract.AgentMemoryBudget{
+	entries := make([]contract.AgentMemoryEntry, len(doc.Entries))
+	for i, entry := range doc.Entries {
+		entries[i] = contract.AgentMemoryEntry{
+			EntryDigest: entry.EntryDigest, Text: entry.Text, Learned: entry.Learned,
+			SessionID: entry.SessionID, TurnID: entry.TurnID,
+		}
+	}
+	return contract.AgentMemoryDocument{Entries: entries, Content: doc.Content, Digest: doc.Digest, Budget: contract.AgentMemoryBudget{
 		Lines: doc.Budget.Lines, MaxLines: doc.Budget.MaxLines, Bytes: doc.Budget.Bytes, MaxBytes: doc.Budget.MaxBytes,
 	}}
 }

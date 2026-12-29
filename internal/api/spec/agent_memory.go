@@ -3,11 +3,23 @@ package spec
 import "github.com/compozy/compozy/internal/api/contract"
 
 func agentMemoryOperations() []OperationSpec {
-	operations := make([]OperationSpec, 0, 9)
+	operations := make([]OperationSpec, 0, 12)
 	for _, item := range []struct {
 		method, suffix, id, summary string
 		request, response           any
 	}{
+		{
+			httpMethodGet, "/archive", "getAgentMemoryArchive", "Read archived agent memory",
+			nil, contract.AgentMemoryDocument{},
+		},
+		{
+			httpMethodPatch, agentMemoryEntrySuffix, "editAgentMemoryEntry", "Edit a memory note by digest (operator only)",
+			contract.AgentMemoryEditRequest{}, contract.AgentMemoryDocument{},
+		},
+		{
+			httpMethodDelete, agentMemoryEntrySuffix, "forgetAgentMemoryEntry", "Forget a memory note by digest (operator only)",
+			nil, contract.AgentMemoryDocument{},
+		},
 		{httpMethodGet, "", "getAgentMemory", "Inspect agent memory", nil, contract.AgentMemoryDocument{}},
 		{
 			"PUT", "", "putAgentMemory", "Replace memory with a digest check",
@@ -42,6 +54,11 @@ func agentMemoryOperations() []OperationSpec {
 			contract.AgentMemoryRollbackRequest{}, contract.AgentMemoryDocument{},
 		},
 	} {
+		params := []ParameterSpec{pathParam("name", "Agent name")}
+		if item.suffix == agentMemoryEntrySuffix {
+			params = append(params, pathParam("entry_digest", "Digest of the current or archived note"))
+		}
+		params = append(params, queryParam("workspace", "Workspace selecting the agent definition", false))
 		operations = append(operations, OperationSpec{
 			Method:      item.method,
 			Path:        "/api/agents/{name}/memory" + item.suffix,
@@ -51,10 +68,7 @@ func agentMemoryOperations() []OperationSpec {
 			Tags:        []string{"agents"},
 			AppAccess:   AppAccessDenied,
 			Transports:  []Transport{TransportHTTP, TransportUDS},
-			Parameters: withProfileSelector(
-				pathParam("name", "Agent name"),
-				queryParam("workspace", "Workspace selecting the agent definition", false),
-			),
+			Parameters:  withProfileSelector(params...),
 			RequestBody: item.request,
 			Responses: []ResponseSpec{
 				{Status: 200, Description: "OK", Body: item.response},
@@ -81,3 +95,4 @@ func agentMemoryOperations() []OperationSpec {
 }
 
 const agentMemoryEntriesSuffix = "/entries"
+const agentMemoryEntrySuffix = agentMemoryEntriesSuffix + "/{entry_digest}"

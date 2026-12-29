@@ -20,6 +20,9 @@ func (h *BaseHandlers) RegisterAgentMemoryRoutes(agents gin.IRouter) {
 		{http.MethodDelete, agentMemoryEntriesRoute, "remove"}, {http.MethodPost, "/:name/memory/search", "search"},
 		{http.MethodPost, "/:name/memory/validate", "validate"}, {http.MethodGet, "/:name/memory/history", "history"},
 		{http.MethodPost, "/:name/memory/rollback", "rollback"},
+		{http.MethodGet, "/:name/memory/archive", "archive"},
+		{http.MethodPatch, agentMemoryEntriesRoute + "/:entry_digest", "edit"},
+		{http.MethodDelete, agentMemoryEntriesRoute + "/:entry_digest", "forget"},
 	} {
 		agents.Handle(route.method, route.path, func(c *gin.Context) { h.agentMemoryOperation(c, route.operation) })
 	}
@@ -75,6 +78,12 @@ func (h *BaseHandlers) agentMemoryTarget(c *gin.Context) (agentmemory.Key, strin
 }
 
 func (h *BaseHandlers) agentMemoryOperation(c *gin.Context, operation string) {
+	if (operation == "edit" || operation == "forget") && !projectOperator(c) {
+		c.JSON(http.StatusForbidden, contract.ErrorPayload{
+			Code: "person_only", Error: "Only the operator can edit or forget a memory entry.",
+		})
+		return
+	}
 	key, source, err := h.agentMemoryTarget(c)
 	if err != nil {
 		h.respondAgentMemoryError(c, err)
@@ -86,6 +95,15 @@ func (h *BaseHandlers) agentMemoryOperation(c *gin.Context, operation string) {
 	switch operation {
 	case "read":
 		result, err = h.AgentMemory.Read(key)
+	case "archive":
+		result, err = h.AgentMemory.Archive(key)
+	case "edit":
+		var req contract.AgentMemoryEditRequest
+		if err = decodeAuthoredJSONBody(c, &req, false); err == nil {
+			result, err = h.AgentMemory.EditEntry(key, c.Param("entry_digest"), req.Text)
+		}
+	case "forget":
+		result, err = h.AgentMemory.ForgetEntry(key, c.Param("entry_digest"))
 	case "history":
 		var revisions []agentmemory.Revision
 		revisions, err = h.AgentMemory.History(key)

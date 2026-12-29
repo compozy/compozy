@@ -870,11 +870,23 @@ func TestAgentMemoryLanguage(t *testing.T) {
 }
 
 func TestAgentMemoryCommands(t *testing.T) {
+	t.Run("Should identify learned notes in the archive", func(t *testing.T) {
+		t.Setenv("COMPOZY_LANG", cliPortuguese)
+		raw := json.RawMessage(`{"content":"note","entries":[{"text":"note","entry_digest":"abc",` +
+			`"learned":true,"session_id":"session-a","turn_id":"turn-b"}]}`)
+		got, err := agentMemoryBundle(agentMemoryArchiveOperation, raw).human()
+		if err != nil || !strings.Contains(got, "abc note (origem na sessão session-a, turno turn-b)") {
+			t.Fatalf("archive = %q, error = %v", got, err)
+		}
+	})
 	for _, tc := range []struct {
 		name, method, suffix, body string
 		args                       []string
 	}{
 		{"inspect", "GET", "", "", []string{"inspect", "triage"}},
+		{"archive", "GET", "/archive", "", []string{"archive", "triage"}},
+		{"edit", "PATCH", "/entries/abc", `"text":"updated"`, []string{"edit", "triage", "abc", "updated"}},
+		{"forget", "DELETE", "/entries/abc", "", []string{"forget", "triage", "abc"}},
 		{"add", "POST", "/entries", "remember", []string{"add", "triage", "remember", "--until", "2026-12-01"}},
 		{"replace", "PATCH", "/entries", "replacement", []string{"replace", "triage", "match", "replacement"}},
 		{"remove", "DELETE", "/entries", "match", []string{"remove", "triage", "match"}},

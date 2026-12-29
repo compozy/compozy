@@ -146,6 +146,9 @@ var alwaysOnHardeningAdditions = []struct {
 	{"#/", []string{"accepts"}},
 	// Extension removal reports whether a built-in was removed permanently and its tombstone time (`_dx.md`).
 	{"#/components/schemas/ManagedExtensionRemovePayload", []string{"permanent", "tombstoned_at"}},
+	// Agent memory documents identify notes and their source turns.
+	{"#/components/schemas/AgentMemoryDocument", []string{"entries"}},
+	{"#/paths/~1api~1agents~1{name}~1memory", []string{"entries"}},
 	// Agent memory add: note (default) or operator rule.
 	{"#/components/schemas/AgentMemoryAddRequest", []string{"kind"}},
 	{"#/paths/~1api~1agents~1{name}~1memory~1entries", []string{"kind"}},

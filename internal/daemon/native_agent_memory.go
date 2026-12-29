@@ -18,6 +18,7 @@ type nativeAgentMemoryInput struct {
 	Text            string `json:"text"`
 	Until           string `json:"until"`
 	Match           string `json:"match"`
+	Document        string `json:"document"`
 	Query           string `json:"query"`
 	IncludeSessions bool   `json:"include_sessions"`
 }
@@ -129,7 +130,16 @@ func (n *daemonNativeTools) agentMemoryCall(
 		doc, removed, err = n.deps.AgentMemory.AsAgent().Remove(key, input.Match)
 		result = map[string]any{agentMemoryDigestKey: doc.Digest, "removed": removed}
 	case toolspkg.ToolIDAgentMemorySearch:
-
+		if input.Document != "" {
+			if input.Query != "" || input.IncludeSessions {
+				return toolspkg.ToolResult{}, nativeInputError(req.ToolID, errors.New("use document without query or include_sessions"))
+			}
+			result, err = n.nativeMemoryDocument(key, input.Document)
+			break
+		}
+		if input.Query == "" {
+			return toolspkg.ToolResult{}, nativeInputError(req.ToolID, errors.New("specify a query or a memory document"))
+		}
 		var results []agentmemory.SearchResult
 		results, err = n.deps.AgentMemory.Search(key, input.Query)
 		if err == nil && input.IncludeSessions {
@@ -168,4 +178,29 @@ func (n *daemonNativeTools) agentMemoryCall(
 		return toolspkg.ToolResult{}, nativeInputError(req.ToolID, err)
 	}
 	return structuredResult(result, "Agent memory operation completed.")
+}
+
+func (n *daemonNativeTools) nativeMemoryDocument(key agentmemory.Key, document string) (any, error) {
+	var doc agentmemory.Document
+	var err error
+	switch document {
+	case "current":
+		doc, err = n.deps.AgentMemory.Read(key)
+	case "archive":
+		doc, err = n.deps.AgentMemory.Archive(key)
+	default:
+		return nil, errors.New("document must be current or archive")
+	}
+	if err != nil {
+		return nil, err
+	}
+	type note struct {
+		Source string `json:"source"`
+		agentmemory.Entry
+	}
+	results := make([]note, len(doc.Entries))
+	for i, entry := range doc.Entries {
+		results[i] = note{Source: document, Entry: entry}
+	}
+	return map[string]any{"results": results}, nil
 }

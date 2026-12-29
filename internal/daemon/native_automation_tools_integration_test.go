@@ -753,7 +753,7 @@ func TestScheduledAutomationJobsParity(t *testing.T) {
 			http.MethodPost,
 			"/triggers",
 			`{"scope":"global","name":"incoming","agent_name":"coder","target_kind":"agent_instance","event":"webhook","delivery_mode":"act"}`,
-			http.StatusUnprocessableEntity,
+			http.StatusBadRequest,
 		)
 		if !strings.Contains(string(refused), "act_mode_requires_schedule") {
 			t.Fatalf("trigger error: %s", refused)

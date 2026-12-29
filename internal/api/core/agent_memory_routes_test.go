@@ -1,0 +1,79 @@
+package core_test
+
+import (
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"testing"
+
+	"github.com/compozy/compozy/internal/agentidentity"
+	"github.com/compozy/compozy/internal/agentmemory"
+	"github.com/compozy/compozy/internal/api/contract"
+	"github.com/compozy/compozy/internal/api/core"
+	"github.com/compozy/compozy/internal/api/testutil"
+	compozyconfig "github.com/compozy/compozy/internal/config"
+	workspacepkg "github.com/compozy/compozy/internal/workspace"
+)
+
+func TestAgentMemoryRoutes(t *testing.T) {
+	fixture := newHandlerFixture(t, &testutil.StubSessionManager{}, testutil.StubObserver{}, testutil.StubWorkspaceService{})
+	fixture.Handlers.AgentMemory = agentmemory.NewStore(t.TempDir())
+	fixture.Handlers.AgentCatalog = stubAgentCatalog{
+		listForWorkspace: func(*workspacepkg.ResolvedWorkspace) ([]core.AgentCatalogEntry, error) {
+			return []core.AgentCatalogEntry{{
+				Def:    compozyconfig.AgentDef{Name: "coder", Kind: compozyconfig.AgentKindAlwaysOn},
+				Origin: contract.AgentOriginGlobal, MemoryOrigin: "user",
+			}}, nil
+		},
+	}
+	fixture.Handlers.RegisterAgentMemoryRoutes(fixture.Engine.Group("/agents"))
+	const base = "/agents/coder/memory"
+	t.Run("Should deny agent and shell callers before a digest lookup", func(t *testing.T) {
+		for _, header := range []string{agentidentity.HeaderSessionID, agentidentity.HeaderShellSession} {
+			for _, method := range []string{http.MethodPatch, http.MethodDelete} {
+				request := httptest.NewRequest(method, base+"/entries/unknown", nil)
+				request.Header.Set(header, "session")
+				recorder := httptest.NewRecorder()
+				fixture.Engine.ServeHTTP(recorder, request)
+				if recorder.Code != http.StatusForbidden || !strings.Contains(recorder.Body.String(), "person_only") {
+					t.Fatalf("%s %s: %d %s", method, header, recorder.Code, recorder.Body.String())
+				}
+			}
+		}
+	})
+	t.Run("Should edit one note and reject its stale digest before forgetting it", func(t *testing.T) {
+		read := func(method, suffix, body string) contract.AgentMemoryDocument {
+			t.Helper()
+			response := performRequest(t, fixture.Engine, method, base+suffix, []byte(body))
+			var doc contract.AgentMemoryDocument
+			if response.Code != http.StatusOK || json.Unmarshal(response.Body.Bytes(), &doc) != nil || doc.Entries == nil {
+				t.Fatalf("%s %s: %d %s", method, suffix, response.Code, response.Body.String())
+			}
+			return doc
+		}
+		read(http.MethodPost, "/entries", `{"text":"keep deployment notes"}`)
+		read(http.MethodPost, "/entries", `{"text":"keep release notes"}`)
+		doc := read(http.MethodGet, "", "")
+		if len(doc.Entries) != 2 || doc.Entries[0].Learned || doc.Entries[0].EntryDigest == "" {
+			t.Fatalf("entries = %+v", doc.Entries)
+		}
+		old := "/entries/" + doc.Entries[0].EntryDigest
+		edited := read(http.MethodPatch, old, `{"text":"new instruction"}`)
+		if len(edited.Entries) != 2 || !strings.Contains(edited.Entries[0].Text, "new instruction") ||
+			edited.Entries[1] != doc.Entries[1] || edited.Entries[0].EntryDigest == doc.Entries[0].EntryDigest {
+			t.Fatalf("edited entries = %+v", edited.Entries)
+		}
+		stale := performRequest(t, fixture.Engine, http.MethodDelete, base+old, nil)
+		if stale.Code != http.StatusConflict || !strings.Contains(stale.Body.String(), "agent_memory_conflict") {
+			t.Fatalf("stale delete: %d %s", stale.Code, stale.Body.String())
+		}
+		current := read(http.MethodDelete, "/entries/"+edited.Entries[0].EntryDigest, "")
+		if len(current.Entries) != 1 || current.Entries[0] != doc.Entries[1] {
+			t.Fatalf("remaining entries = %+v", current.Entries)
+		}
+		if archive := read(http.MethodGet, "/archive", ""); len(archive.Entries) != 0 {
+			t.Fatalf("forgotten note entered archive: %+v", archive.Entries)
+		}
+	})
+}

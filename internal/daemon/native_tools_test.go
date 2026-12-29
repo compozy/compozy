@@ -18135,6 +18135,7 @@ func TestAgentMemoryNativeTools(t *testing.T) {
 			{toolspkg.ToolIDAgentMemoryAdd, `{"text":"remember previews"}`},
 			{toolspkg.ToolIDAgentMemoryReplace, `{"match":"previews","text":"deployments"}`},
 			{toolspkg.ToolIDAgentMemorySearch, `{"query":"deployments"}`},
+			{toolspkg.ToolIDAgentMemorySearch, `{"document":"current"}`},
 			{toolspkg.ToolIDAgentMemoryRemove, `{"match":"deployments"}`},
 		} {
 			result, err := registry.Call(
@@ -18149,10 +18150,19 @@ func TestAgentMemoryNativeTools(t *testing.T) {
 				!strings.Contains(string(result.Structured), "remember deployments") {
 				t.Fatalf("search lost note: %s", result.Structured)
 			}
+			if item.input == `{"document":"current"}` && !strings.Contains(string(result.Structured), `"entry_digest":`) {
+				t.Fatalf("missing entry digest: %s", result.Structured)
+			}
 			if item.id == toolspkg.ToolIDAgentMemoryRemove &&
 				!strings.Contains(string(result.Structured), `"removed":1`) {
 				t.Fatalf("wrong removal count: %s", result.Structured)
 			}
+		}
+		archived, err := registry.Call(t.Context(), scope, toolspkg.CallRequest{
+			ToolID: toolspkg.ToolIDAgentMemorySearch, Input: json.RawMessage(`{"document":"archive"}`),
+		})
+		if err != nil || !strings.Contains(string(archived.Structured), `"results":[]`) {
+			t.Fatalf("archive = %s, error = %v", archived.Structured, err)
 		}
 		doc, err := memory.Read(agentmemory.Key{ProfileID: store.DefaultProfileID, Origin: "user", Agent: "coder"})
 		if err != nil {

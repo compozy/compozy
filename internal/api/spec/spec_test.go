@@ -6693,6 +6693,14 @@ func TestAgentMemoryOpenAPI(t *testing.T) {
 		}
 		document := jsonResponseSchema(t, operationFor(t, doc, "/api/agents/{name}/memory", "GET"), 200)
 		assertRequired(t, document, "content", "digest", "budget")
+		for _, path := range []string{"/api/agents/{name}/memory", "/api/agents/{name}/memory/archive"} {
+			docSchema := jsonResponseSchema(t, operationFor(t, doc, path, "GET"), 200)
+			entry := docSchema.Properties["entries"].Value.Items.Value
+			assertRequired(t, entry, "entry_digest", "text", "learned")
+			if entry.Properties["session_id"] == nil || entry.Properties["turn_id"] == nil {
+				t.Fatalf("missing memory provenance in %s", path)
+			}
+		}
 		budget := document.Properties["budget"].Value
 		assertRequired(t, budget, "lines", "max_lines", "bytes", "max_bytes")
 		search := jsonResponseSchema(t, operationFor(t, doc, "/api/agents/{name}/memory/search", "POST"), 200)
