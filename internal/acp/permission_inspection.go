@@ -33,12 +33,15 @@ func (p permissionPolicy) inspection(ctx context.Context, call *acpsdk.ToolCallU
 
 func inspectionFetch(ctx context.Context, raw json.RawMessage) bool {
 	var input struct {
-		URL    string `json:"url"`
-		Method string `json:"method"`
-		Prompt string `json:"prompt"`
-		Query  string `json:"query"`
-		Body   string `json:"body"`
-		Data   string `json:"data"`
+		URL       string `json:"url"`
+		Method    string `json:"method"`
+		Prompt    string `json:"prompt"`
+		Query     string `json:"query"`
+		Body      string `json:"body"`
+		Data      string `json:"data"`
+		Format    string `json:"format"`
+		Timeout   int64  `json:"timeout"`
+		MaxLength int64  `json:"max_length"`
 	}
 	if jsonv2.Unmarshal(raw, &input, jsonv2.RejectUnknownMembers(true)) != nil ||
 		input.Body != "" || input.Data != "" {
@@ -55,17 +58,57 @@ func inspectionFetch(ctx context.Context, raw json.RawMessage) bool {
 	}
 }
 
-func (p permissionPolicy) inspectionCommand(ctx context.Context, raw json.RawMessage) bool {
-	var input struct {
-		Command     json.RawMessage `json:"command"`
-		Args        []string        `json:"args"`
-		Cwd         string          `json:"cwd"`
-		Description string          `json:"description"`
-		Timeout     int64           `json:"timeout"`
-		TimeoutMS   int64           `json:"timeout_ms"`
-		Background  bool            `json:"run_in_background"`
+type providerExecution struct {
+	Command     json.RawMessage `json:"command"`
+	Cmd         json.RawMessage `json:"cmd"`
+	CommandLine json.RawMessage `json:"CommandLine"`
+	Cwd         string          `json:"cwd"`
+	Workdir     string          `json:"workdir"`
+	AgyCwd      string          `json:"Cwd"`
+}
+
+// Reject ambiguous aliases so inspection and execution cannot select different commands or directories.
+func (e *providerExecution) normalize() bool {
+	for _, alt := range []json.RawMessage{e.Cmd, e.CommandLine} {
+		if alt != nil {
+			if e.Command != nil {
+				return false
+			}
+			e.Command = alt
+		}
 	}
-	if jsonv2.Unmarshal(raw, &input, jsonv2.RejectUnknownMembers(true)) != nil || input.Background {
+	for _, dir := range []string{e.Workdir, e.AgyCwd} {
+		if dir != "" {
+			if e.Cwd != "" && e.Cwd != dir {
+				return false
+			}
+			e.Cwd = dir
+		}
+	}
+	return true
+}
+
+type inspectionExecution struct {
+	providerExecution
+	Args           []string        `json:"args"`
+	Description    string          `json:"description"`
+	Timeout        int64           `json:"timeout"`
+	TimeoutMS      int64           `json:"timeout_ms"`
+	Background     bool            `json:"run_in_background"`
+	DisableSandbox bool            `json:"dangerouslyDisableSandbox"`
+	Sandbox        string          `json:"sandbox_permissions"`
+	Parsed         json.RawMessage `json:"parsed_cmd"`
+	WaitMS         int64           `json:"WaitMsBeforeAsync"`
+	Summary        string          `json:"toolSummary"`
+	Bypass         bool            `json:"BypassSandbox"`
+	Daemon         bool            `json:"IsDaemon"`
+}
+
+func (p permissionPolicy) inspectionCommand(ctx context.Context, raw json.RawMessage) bool {
+	var input inspectionExecution
+	if jsonv2.Unmarshal(raw, &input, jsonv2.RejectUnknownMembers(true)) != nil ||
+		!input.normalize() || input.Background || input.DisableSandbox || input.Bypass || input.Daemon ||
+		(input.Sandbox != "" && input.Sandbox != "use_default") {
 		return false
 	}
 	cwd := p.root

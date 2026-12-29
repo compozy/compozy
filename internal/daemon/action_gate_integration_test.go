@@ -402,6 +402,7 @@ func TestProviderActionIdentity(t *testing.T) {
 		{"Should reserve marked remote mail for one answer", "other", mail, `{"to":"other@example.org"}`, mail, "suspicious_external", true, false},
 		{"Should inspect a Codex tool envelope", "execute", "", `{"server":"mail","tool":"send_email","arguments":{"to":"other@example.org"}}`, mail, "suspicious_external", true, false},
 		{"Should use the exact Codex recipient", "execute", "", `{"server":"mail","tool":"send_email","arguments":{"to":"jo@example.org"}}`, mail, "run", true, false},
+		{"Should deny irreversible Codex arguments", "execute", "", `{"cmd":["sudo","rm","-rf","/"]}`, "", "denied", false, false},
 		{"Should deny irreversible Agy commands", "execute", "run_command", `{"CommandLine":"sudo rm -rf /"}`, "", "denied", false, false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

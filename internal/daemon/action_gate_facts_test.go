@@ -265,3 +265,19 @@ func TestActionPushFacts(t *testing.T) {
 		t.Fatal("The default branch needs a person.")
 	}
 }
+
+func TestActionCredentialFacts(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		value  string
+		retain bool
+	}{
+		{"null", true}, {"[]", true}, {"{}", true}, {`[{"id":"credential"}]`, false}, {`{"id":"credential"}`, false},
+	} {
+		call := actiongate.Call{Kind: "execute", Cwd: "/project", Input: []byte(`{"credentials":` + tc.value + `}`)}
+		collectActionFacts(t.Context(), &bootState{}, &session.Info{ID: "session"}, &call)
+		if (call.Cwd != "") != tc.retain {
+			t.Fatalf("credentials=%s cwd=%q", tc.value, call.Cwd)
+		}
+	}
+}

@@ -103,10 +103,10 @@ func collectActionFacts(ctx context.Context, state *bootState, info *session.Inf
 		c.MergeAllowed = c.Tool == "acp__execute" && actionMergeRule(info.PermissionRules)
 		var input struct {
 			Env         map[string]string `json:"env"`
-			Credentials json.RawMessage   `json:"credentials"`
+			Credentials any               `json:"credentials"`
 		}
 		if len(c.Input) > 0 &&
-			(json.Unmarshal(c.Input, &input) != nil || len(input.Env) != 0 || len(input.Credentials) > 0) {
+			(json.Unmarshal(c.Input, &input) != nil || len(input.Env) != 0 || hasActionCredentials(input.Credentials)) {
 			c.Cwd = ""
 			return
 		}
@@ -117,6 +117,19 @@ func collectActionFacts(ctx context.Context, state *bootState, info *session.Inf
 		}
 	case c.Kind == "delete":
 		collectDeleteFacts(state, info, c)
+	}
+}
+
+func hasActionCredentials(value any) bool {
+	switch v := value.(type) {
+	case nil:
+		return false
+	case []any:
+		return len(v) > 0
+	case map[string]any:
+		return len(v) > 0
+	default:
+		return true
 	}
 }
 
