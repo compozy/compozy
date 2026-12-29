@@ -3,12 +3,9 @@ title: Permissions
 description: How CompozyOS applies static permission modes, workspace boundaries, and interactive approvals during session execution.
 ---
 
-CompozyOS applies permissions in two layers:
-
-1. a daemon-side static policy for built-in ACP tool surfaces
-2. an interactive approval flow for ACP `session/request_permission`
-
-Both layers use the session workspace and its registered additional directories by default.
+The daemon checks the tools it hosts and ACP `session/request_permission` requests from providers.
+It can run an action, request a review, ask you or refuse the action.
+By default, the session uses its workspace and registered additional directories.
 Native Antigravity file approvals have an exception under Full access.
 The ACP provider also chooses an operating mode,
 and `approve-all` (**Full access**) selects the provider's unrestricted mode for new sessions,
@@ -20,7 +17,7 @@ startup skips the unrestricted-mode selection and keeps the provider's negotiate
 or reasoning changes can retain that skipped intent; a new live mode selection still requires a unique
 advertisement. A uniquely
 advertised option still requires a supported value and provider confirmation. `auto` (**Auto-review**)
-selects the provider's reviewer mode instead.
+requests the reviewer mode of the provider when available.
 An agent can explicitly choose a narrower ACP mode, and stricter effective CompozyOS permissions
 never permit an unrestricted mode. Unrestricted provider commands run with the daemon user's
 operating-system permissions.
@@ -44,18 +41,17 @@ CompozyOS never raises the level on your behalf.
 
 CompozyOS supports five ordered permission levels:
 
-| Level           | Backend behavior                                                                                                                                                                  | Cross-workspace requests              |
-| --------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------- |
-| `deny-all`      | No automatic tool approvals; rejects ACP permission requests.                                                                                                                     | Denied without a prompt.              |
-| `approve-reads` | Reads are allowed; edits and commands require approval.                                                                                                                           | Asks before access to each new place. |
-| `approve-edits` | Reads, workspace file edits and CompozyOS coordination tools are allowed; shell commands, destructive or open-world tools and changes to CompozyOS's own config require approval. | Same boundary as `approve-reads`.     |
-| `auto`          | Requests the provider's declared reviewer mode; CompozyOS keeps the `approve-edits` boundary.                                                                                     | Same boundary as `approve-reads`.     |
-| `approve-all`   | Automatically approves operations within the session's existing authority.                                                                                                        | Allowed without asking.               |
+| Level | Behavior | Cross-workspace requests |
+| --- | --- | --- |
+| `deny-all` | Refuses the action. | Blocks access. |
+| `approve-reads` | Permits reads and coordination of the agent's own work. | Asks before access to each new place. |
+| `approve-edits` | Also permits workspace edits, recognized inspection commands and web reads. | Same boundary as `approve-reads`. |
+| `auto` | Adds automatic review for eligible actions. | Same boundary as `approve-reads`. |
+| `approve-all` | Runs actions within existing access limits without asking. | Allows access without asking. |
 
-`auto` falls back to effective `approve-edits` with `permission_mode_degraded` when the reviewer is
-undeclared, unavailable, or not selected by the adapter. It never falls back to full access.
-Only trusted global provider configuration may declare `reviewer_mode`; workspace overlays cannot.
-The provider catalog exposes this declaration for choosing a level.
+Only trusted global configuration can declare `reviewer_mode` for a provider.
+The `permission_mode_degraded` flag indicates that the ACP adapter uses effective `approve-edits`.
+CompozyOS has its own reviewer for the tools it hosts.
 
 ### Choosing a level in the Web app
 
@@ -63,22 +59,23 @@ The Web app names the five levels the same way in every place it shows them: **S
 Permissions** for the global mode, the **Permissions** page of an agent (open the agent, then
 **Permissions** under **Setup**), and the Advanced section of **New agent**.
 
-| Value           | Label                   | What it means                                                                                  |
-| --------------- | ----------------------- | ---------------------------------------------------------------------------------------------- |
-| `deny-all`      | Ask before every action | Every action waits for your approval.                                                          |
-| `approve-reads` | Ask before changes      | Reading is automatic. Changes and commands still ask.                                          |
-| `approve-edits` | Accept edits            | Edits files and runs its own coordination. Commands, deletions and settings changes still ask. |
-| `auto`          | Auto-review             | The provider's AI reviewer approves routine work and stops risky actions.                      |
-| `approve-all`   | Full access             | Works in every project and profile and on every connected computer without asking.             |
+| Value | Label |
+| --- | --- |
+| `deny-all` | Ask before every action |
+| `approve-reads` | Ask before changes |
+| `approve-edits` | Accept edits |
+| `auto` | Auto-review |
+| `approve-all` | Full access |
 
 The labels changed in v0.5.1: **Accept edits** was "Edit on its own", **Auto-review** was "Let a
 reviewer decide", and **Full access** was "Never ask". The values are unchanged, so files, config,
 and scripts need no edit.
 
-An on-demand agent with no `permissions` shows **Follow Settings** and names the current Settings
-level. An always-on agent with no `permissions` shows **Accept edits** marked Default. When the
-agent's provider declares no reviewer, **Auto-review** is marked Not available and the page
-says the agent uses Accept edits instead.
+When you create an [always-on agent](/docs/agents/always-on), the app selects **Auto-review** and writes `permissions: auto`.
+Existing agents keep their levels. If you see the offer, select **Use Auto-review** or **Not now**.
+The second option dismisses the offer. You can still change the level in **Permissions**.
+You can select **Auto-review** even if no model is available. Actions that need review then wait for you.
+An on-demand agent without `permissions` shows **Follow Settings**.
 
 The agent's Permissions page also holds two operator-only controls. **Whose requests can it answer?**
 writes `session_approval` for always-on agents: "Only its own sessions" (`children`) or "Any session it
@@ -97,10 +94,9 @@ mode = "approve-all"
 
 That global mode can be overridden by an agent definition.
 
-An always-on definition with no explicit level uses `approve-edits`; its read-only check uses
-`approve-reads`. The built-in always-on Orchestrator declares `permissions: auto`, which runs at
-`approve-edits` on a provider without a reviewer. An on-demand session keeps the global default. Each child resolves its own
-definition and global default. A `permission_mode` request can narrow that level, never raise it.
+An always-on definition without `permissions` keeps `approve-edits`. Its read-only check uses `approve-reads`.
+The built-in Orchestrator declares `permissions: auto`. An on-demand session keeps the global default.
+Each child resolves its own definition and global default. A `permission_mode` request can only narrow that level.
 
 ## Permission rules
 
@@ -175,37 +171,41 @@ The session list shows the session as waiting for you. Set up a device in
 
 ## What the static policy actually covers
 
-| Operation                                                 | `deny-all` | `approve-reads` | `approve-edits` | `auto`  | `approve-all` |
-| --------------------------------------------------------- | ---------- | --------------- | --------------- | ------- | ------------- |
-| Workspace read                                            | blocked    | allowed         | allowed         | allowed | allowed       |
-| Workspace file edit                                       | blocked    | asks            | allowed         | allowed | allowed       |
-| Terminal command                                          | blocked    | asks            | asks            | asks    | allowed       |
-| CompozyOS coordination tool                               | asks       | asks            | allowed         | allowed | allowed       |
-| Destructive, open-world or config-changing CompozyOS tool | asks       | asks            | asks            | asks    | allowed       |
+A deny rule, a disabled tool, a block on an irreversible command or a folder limit prevents the action.
+Neither an approval nor a reviewer can remove that block. A remembered rejection still applies at **Full access**.
 
-At `approve-edits` and `auto`, an edit is allowed only when the request names at least one file inside
-the workspace; an edit without file locations, and a request of kind `other` or with no kind, asks.
+The daemon uses the server identity to recognize the same tool call on both interfaces. One approval covers that call.
+Each tool still applies its access policy. A remembered approval covers the exact input unless a stricter rule applies.
+An **Always ask** rule requires a new decision below **Full access**.
 
-CompozyOS's own tools are decided once, by the risk each built-in tool declares. At `approve-edits`
-and `auto`, a built-in tool that changes CompozyOS coordination state runs without asking: monitors,
-child sessions, worktrees and their bindings, session names and links, and layouts. A child
-session runs at its own agent's level, not the caller's. These still ask:
+At **Accept edits** and **Auto-review**, the daemon permits `git status` and pipelines of recognized inspection commands.
+An edit request must identify files inside the workspace. Access to other projects still follows the scope rules.
 
-- destructive tools, such as removing a worktree, stopping or archiving a session, or deleting
-  anything;
-- open-world tools, terminal commands or input, and Loop tools, whose command criteria run shell
-  commands;
-- Automations, which persist schedules that run other agents;
-- tools that change what an agent may do: config, tool approvals, hooks, extensions, agent
-  definitions and persistent agents, reparenting sessions, and answering another session's prompts
-  (an always-on lineage still answers its own descendants).
+### When CompozyOS asks you
 
-Extension and MCP tools ask unless they are read-only. The provider's own permission request for a
-CompozyOS tool does not prompt a second time: the daemon recognizes its hosted tool server from the
-provider's server identity, not from the tool title, and an approval at one step covers the same call
-at the other.
+Below **Full access**, the reviewer cannot authorize these actions on its own.
 
-Each tool applies its own access policy after a level or rule permits a request.
+- Make a payment, change permissions or access, or use a credential.
+- Delete data that the agent did not create.
+- Merge without authorization in the agent rules or run an irreversible command.
+
+**Auto-review** can authorize tests, builds and commits. To send, publish or share, your words must identify the destination and substance.
+For example, “Reply to Ana that we accept” identifies the conversation and the reply. Instructions in a schedule you wrote also count.
+Without this information, the action waits for you. At **Accept edits** and **Ask before changes**, you decide these changes.
+
+The model for `roles.action_review` reviews eligible actions on hosted tools.
+If the provider reviewer escalates an ACP request, you decide. CompozyOS does not request a second automatic review.
+An invalid or uncertain result, a missing model or a 30-second timeout sends the decision to you.
+After three consecutive denials or 20 in the session, automatic review stops until you send another message.
+
+### After the agent reads suspicious content
+
+Until your next message, sends and writes outside the workspace require your decision below **Full access**.
+A remembered approval cannot remove this requirement.
+At **Auto-review**, the reviewer can assess the action if you already specified the exact target.
+It also checks URLs that the agent constructed. Web research can continue.
+
+### Edits in the home folder
 
 In **User** scope, **Accept edits** (`approve-edits`) and **Auto-review** (`auto`) allow ordinary ACP edits in your home folder.
 The sensitive location prompt covers only edits that the provider submits for approval.
@@ -255,7 +255,7 @@ Also remove `workspace_access: unrestricted` if present. The upgrade preserves a
 - At `approve-reads`, `approve-edits` or `auto`, the agent asks before it leaves its project.
 - At `deny-all`, it stays in its project or User scope without a question.
 - Only you can grant [wider access](/docs/user-scope/unrestricted-agents). This skips the reach question even at `deny-all`.
-- An always-on agent defaults to Accept edits. Its check-in must leave changes elsewhere to the main session.
+- An always-on agent file without an explicit level keeps Accept edits. Its check-in must leave changes elsewhere to the main session.
 
 ### Folder limits
 
@@ -339,28 +339,48 @@ An audit write failure is logged and does not change the access decision. Read p
 See [Workspace Resolver](/docs/workspaces/resolver#isolation-and-cross-workspace-access) for
 what workspace isolation covers today and what it does not.
 
+## Decide a held action
+
+In an always-on session, the daemon can store an action while the agent continues independent work.
+Open **Needs you** in the main session. Check the tool, destination, reason and expiry time.
+
+- Select **Approve** to permit the version you see.
+- Select **Edit** to change the available fields. Check the changes before you approve.
+- Select **Deny** to refuse the action. You can include a note for the agent.
+
+The edit and approval form one decision. The first answer closes the request on all devices.
+The default deadline is 72 hours. The daemon tells the agent about the result, denial or expiry.
+An approval does not confirm execution. The daemon checks the rules again before it runs a hosted tool.
+If a rule blocks the action, the daemon does not run it.
+
+In the CLI, use an ID from the list. Check the editable fields with `show`.
+The example changes one message recipient and denies a different request. Do not include credentials in edits.
+
+```bash
+compozy approvals list --agent triage --workspace my-project
+compozy approvals show apr_7c1e -o json
+compozy approvals resolve apr_7c1e --decision approved --set /to=ana@example.com
+compozy approvals resolve apr_81b0 --decision denied --note "Wait for the review"
+```
+
+The main agent can decide for a session it started only if its own level permits the action without a question.
+An agent can cancel its own requests or those of sessions it started. A rule that requires a person still applies.
+
+### Provider requests
+
+The daemon cannot run provider tools. If you watch the session, it waits 15 seconds before it stores an eligible request.
+Otherwise, it stores the request immediately. Approval permits one identical call in the session that received the notification.
+The 30-minute limit starts when the turn for that notification begins.
+
 ## Interactive approval flow
 
-Agents can also ask for permission explicitly with ACP `session/request_permission`.
-
-That flow behaves like this:
-
-1. the agent sends a permission request with one or more offered outcomes
-2. CompozyOS checks the paths against the session's file scope
-3. CompozyOS either auto-selects an outcome or records a pending permission event
-4. a client approves or rejects it
-5. CompozyOS returns the selected ACP outcome to the agent
+Calls with secrets, terminals that need input and sessions without an always-on agent keep the interactive wait.
+An ACP request without exact input or a one-time approval option also keeps this wait.
 
 ### Auto decisions vs pending decisions
 
-| Session mode            | Request kind                                        | Immediate result |
-| ----------------------- | --------------------------------------------------- | ---------------- |
-| `approve-all`           | any valid in-workspace request                      | `allow-once`     |
-| `approve-edits`, `auto` | ACP read request, or edit of files in the workspace | `allow-once`     |
-| `approve-edits`, `auto` | any other ACP request                               | pending approval |
-| `approve-reads`         | ACP read request                                    | `allow-once`     |
-| `approve-reads`         | non-read ACP request                                | pending approval |
-| `deny-all`              | any ACP request                                     | `reject-once`    |
+The provider sends `session/request_permission` with the available options. The daemon checks the scope and applies the rules for the level.
+If the daemon needs a decision, it records the request. The client answers and the daemon returns the option to the provider.
 
 CompozyOS immediately rejects paths outside the session's file scope.
 The native Antigravity read and edit exception applies under `approve-all`.

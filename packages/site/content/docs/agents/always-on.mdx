@@ -1,6 +1,6 @@
 ---
 title: "Always-on agents"
-description: "Create an agent that checks for changes, sends reports and waits for you to select a proposal."
+description: "Create an agent that checks for changes, acts within your permissions and asks for decisions."
 ---
 
 |            | On-demand agent                            | Always-on agent                                        |
@@ -53,6 +53,72 @@ The default limit is 20 automatic picks per rolling 24 hours. See [proposal acti
 
 Use **Mark as seen** on the agent card to acknowledge earlier failures.
 Answer pending requests in live sessions separately. See [attention](/docs/agents/heartbeat#acknowledge-attention).
+
+## Resolve open requests
+
+Open **Needs you** in the main session panel. Each group shows up to three items. Select **Show all** to see the rest.
+
+1. Check actions with unknown results first.
+2. Review [held actions](/docs/sessions/permissions) before you approve a change.
+3. Check [overdue follow-ups](/docs/agents/follow-ups).
+4. Check the fact and source of each proposal before you select its action.
+5. Review suspicious items and proposed skills.
+
+Only a proposal that appears on your screen counts as seen. Two consecutive dismissals pause that kind of proposal for 24 hours.
+Each further dismissal doubles the pause, up to seven days. The pause excludes approvals, login failures and follow-ups with deadlines.
+A pick of the same kind ends the pause. To end it manually, select **Show again**.
+The panel groups the proposals that still apply.
+
+List the kinds before you release one. Replace `source/calendar` with a kind from the list.
+
+```bash
+compozy agent instance proposal-kinds triage --workspace my-project
+compozy agent instance proposal-kinds release triage source/calendar --workspace my-project
+```
+
+### Check a send with an unknown result
+
+If the connection fails after a send, the daemon can lose the reply.
+It prevents the hosted tool from repeating the same action while the result remains unknown.
+
+1. Open the destination service. For example, check the Sent folder in your mailbox.
+2. Compare the recipient and content with the request.
+3. Select **It was sent** or **It was not sent** according to the service record.
+
+If you cannot confirm the result, leave the question open. Your answer records the result without sending another message.
+In the CLI, replace `op_9` with the operation ID. Use `--not-sent` instead of `--sent` if the send did not occur.
+
+```bash
+compozy agent instance operations triage --workspace my-project --state uncertain
+compozy agent instance operations resolve op_9 --sent
+```
+
+### Review suspicious content
+
+An external message can try to change the instructions of the agent. The daemon withholds suspicious text and processes the other items.
+For a configured alert with suspicious text, the agent receives the alert name, time and reason.
+
+Check the source and reason in **Needs you**. Select **Give it to the agent** to read the text without executing its contents.
+Confirm only if you want the agent to read the item. Select **Discard** to remove it.
+
+## Check what the agent did
+
+Open **Activity → Without a question** to see the action, time, rule or reviewer, and reason.
+Use the menu of a tool or command to require your decision on future calls.
+Select **Stop asking always** to remove that rule. **Full access** disables this control.
+
+```bash
+compozy agent instance decisions triage --workspace my-project --since 24h
+compozy agent instance always-ask add triage "command:git push" --workspace my-project
+compozy agent instance always-ask remove triage "command:git push" --workspace my-project
+```
+
+**Reviewing** means that the reviewer is examining an action. You can continue your work.
+When the agent makes a change or reports a delivery, the background model compares the request with the reply and tool results.
+It can request one correction per request. If the result remains incomplete, the state changes to **Blocked**.
+**Delivery not checked** means that the check failed. Read the original reply before you consider the task complete.
+
+To review what the agent learned, see [Agent memory](/docs/agents/memory).
 
 ## Pause or archive
 

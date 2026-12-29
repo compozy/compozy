@@ -1,6 +1,6 @@
 ---
 title: "Agentes sempre ativos"
-description: "Crie um agente que verifica mudanças, envia relatórios e aguarda sua escolha de uma proposta."
+description: "Crie um agente que verifica mudanças, age dentro das suas permissões e pede decisões."
 ---
 
 |              | Agente sob demanda                    | Agente sempre ativo                                                   |
@@ -54,6 +54,72 @@ O limite padrão é de 20 seleções automáticas nas últimas 24 horas. Consult
 
 Use **Marcar como visto** no cartão do agente para confirmar falhas anteriores.
 Responda às solicitações pendentes nas sessões ativas. Consulte os [avisos](/docs/agents/heartbeat#acknowledge-attention).
+
+## Resolva os pedidos em aberto
+
+Abra **Precisa de você** no painel da sessão principal. Cada grupo mostra até três itens. Selecione **Mostrar tudo** para ver os demais.
+
+1. Confira primeiro as ações com resultado desconhecido.
+2. Examine as [ações que aguardam aprovação](/docs/sessions/permissions) antes de autorizar uma mudança.
+3. Consulte os [acompanhamentos vencidos](/docs/agents/follow-ups).
+4. Confira o fato e a fonte de cada proposta antes de escolher a ação.
+5. Examine os itens suspeitos e as habilidades que aguardam revisão.
+
+Uma proposta só conta como vista quando aparece na tela. Depois de duas dispensas consecutivas, o agente pausa aquele tipo por 24 horas.
+Cada nova dispensa dobra o prazo até o limite de sete dias. A pausa não afeta aprovações, falhas de login nem acompanhamentos com prazo.
+Escolher uma proposta desse tipo encerra a pausa. Para encerrar a pausa manualmente, selecione **Mostrar de novo**.
+O painel agrupa as propostas que ainda valem.
+
+Consulte os tipos antes de usar o comando de liberação. Substitua `source/calendar` pelo tipo que a lista mostra.
+
+```bash
+compozy agent instance proposal-kinds triage --workspace my-project
+compozy agent instance proposal-kinds release triage source/calendar --workspace my-project
+```
+
+### Confira um envio com resultado desconhecido
+
+Se a conexão cair depois de um envio, o daemon pode perder a resposta.
+Ele impede que a ferramenta hospedada repita a mesma ação enquanto o resultado for desconhecido.
+
+1. Abra o serviço de destino. Por exemplo, consulte a pasta de mensagens enviadas.
+2. Compare o destinatário e o conteúdo com o pedido.
+3. Selecione **Foi enviado** ou **Não foi enviado** conforme o registro do serviço.
+
+Se você não conseguir confirmar o resultado, deixe a pergunta aberta. A resposta registra o resultado sem enviar outra mensagem.
+Na CLI, substitua `op_9` pelo ID da operação. Use `--not-sent` no lugar de `--sent` se o envio não ocorreu.
+
+```bash
+compozy agent instance operations triage --workspace my-project --state uncertain
+compozy agent instance operations resolve op_9 --sent
+```
+
+### Examine o conteúdo suspeito
+
+Uma mensagem externa pode tentar mudar as instruções do agente. O daemon separa o texto suspeito e processa os demais itens.
+Se um alerta configurado contiver esse texto, o agente recebe o nome, o horário e o motivo do alerta.
+
+Confira a fonte e o motivo em **Precisa de você**. Selecione **Entregar ao agente** para ler o texto sem executar seu conteúdo.
+Confirme apenas se quiser que o agente leia o item. Selecione **Descartar** para removê-lo.
+
+## Confira o que o agente fez
+
+Abra **Atividade → Sem pergunta** para consultar a ação, o horário, a regra ou o revisor e o motivo.
+O menu de uma ferramenta ou de um comando permite exigir sua decisão nas próximas chamadas.
+Selecione **Parar de perguntar sempre** para remover essa regra. **Acesso total** desativa essa opção.
+
+```bash
+compozy agent instance decisions triage --workspace my-project --since 24h
+compozy agent instance always-ask add triage "command:git push" --workspace my-project
+compozy agent instance always-ask remove triage "command:git push" --workspace my-project
+```
+
+**Revisando** indica que o revisor está analisando uma ação. Você pode continuar a trabalhar.
+Quando o agente altera algo ou informa uma entrega, o modelo de segundo plano compara o pedido com a resposta e os resultados das ferramentas.
+Ele pode pedir uma correção por pedido. Se o resultado continuar incompleto, o estado muda para **Bloqueado**.
+**Entrega não verificada** indica que a verificação falhou. Leia a resposta original antes de considerar a tarefa concluída.
+
+Para conferir o que o agente aprendeu, consulte a [memória do agente](/docs/agents/memory).
 
 ## Pause ou arquive
 
