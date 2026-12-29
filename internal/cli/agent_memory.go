@@ -100,6 +100,14 @@ func newAgentMemoryOperation(deps commandDeps, operation string) *cobra.Command 
 	return cmd
 }
 
+type agentMemoryOptions struct {
+	input           authoredBodyInput
+	until           string
+	kind            string
+	expectedDigest  string
+	includeSessions bool
+}
+
 func (options *agentMemoryOptions) bindFlags(cmd *cobra.Command, operation string) {
 	addWorkspaceFlag(cmd)
 	switch operation {
@@ -198,14 +206,6 @@ func agentMemoryDocumentText(doc contract.AgentMemoryDocument, format OutputForm
 		format.label("%s\nBudget: %s of %s · %s of %s KiB\nDigest: %s"),
 		content, format.count(doc.Budget.Lines), limit, usedKiB, maxKiB, doc.Digest,
 	)
-}
-
-type agentMemoryOptions struct {
-	input           authoredBodyInput
-	until           string
-	kind            string
-	expectedDigest  string
-	includeSessions bool
 }
 
 func (options agentMemoryOptions) requestBody(

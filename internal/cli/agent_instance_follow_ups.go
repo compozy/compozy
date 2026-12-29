@@ -14,6 +14,7 @@ import (
 )
 
 const followUpsCommand = "follow-ups"
+const followUpReschedule = "reschedule"
 const autoMemoryCommand = "auto-memory"
 
 type followUpClient interface {
@@ -27,7 +28,9 @@ func newInstanceAutomationCommand(deps commandDeps, name string) *cobra.Command 
 	parent := &cobra.Command{Use: name, Short: "Control automatic memory for an agent instance"}
 	if name == followUpsCommand {
 		parent.Short = "Manage commitments and expected replies"
-		for _, action := range []string{cliListVerb, cliAddVerb, "snooze", cliDoneKey, "dismiss", "reschedule"} {
+		for _, action := range []string{
+			cliListVerb, cliAddVerb, proposalSnooze, cliDoneKey, proposalDismiss, followUpReschedule,
+		} {
 			parent.AddCommand(newFollowUpAction(deps, name, action))
 		}
 	}
@@ -45,14 +48,14 @@ type followUpOptions struct {
 func newFollowUpAction(deps commandDeps, feature, action string) *cobra.Command {
 	var opts followUpOptions
 	descriptions := map[string]string{
-		cliListVerb:  "List follow-ups",
-		cliAddVerb:   "Add a follow-up",
-		cliDoneKey:   "Complete a follow-up",
-		"snooze":     "Snooze a follow-up",
-		"dismiss":    "Dismiss a follow-up",
-		"reschedule": "Change the due date of a follow-up",
-		"on":         "Enable this feature",
-		cliOffValue:  "Disable this feature",
+		cliListVerb:        "List follow-ups",
+		cliAddVerb:         "Add a follow-up",
+		cliDoneKey:         "Complete a follow-up",
+		proposalSnooze:     "Snooze a follow-up",
+		proposalDismiss:    "Dismiss a follow-up",
+		followUpReschedule: "Change the due date of a follow-up",
+		"on":               "Enable this feature",
+		cliOffValue:        "Disable this feature",
 	}
 	cmd := &cobra.Command{Use: action + " <follow-up-id>", Short: descriptions[action], Args: exactOneNonBlankArg()}
 	flags := cmd.Flags()
@@ -70,12 +73,12 @@ func newFollowUpAction(deps commandDeps, feature, action string) *cobra.Command 
 		flags.StringVar(&opts.owner, "owner", "person", "Owner (person, agent or third_party)")
 	case cliListVerb:
 		flags.StringVar(&opts.state, cliOutputStateKey, "", "Filter by state")
-	case "snooze":
+	case proposalSnooze:
 		flags.StringVar(&opts.until, "until", "", "Date or time to resume the follow-up")
 	case cliDoneKey:
 		flags.StringVar(&opts.evidence, cliEvidenceKey, "", "Evidence of completion")
 	}
-	if action == cliAddVerb || action == "reschedule" {
+	if action == cliAddVerb || action == followUpReschedule {
 		flags.StringVar(&opts.due, "due", "", "Due date or time")
 	}
 	cmd.RunE = func(cmd *cobra.Command, args []string) error {
@@ -166,7 +169,7 @@ func (o followUpOptions) change(cmd *cobra.Command, client followUpClient, actio
 	}
 	var input contract.UpdateFollowUpRequest
 	switch action {
-	case "snooze":
+	case proposalSnooze:
 		until, _, _, err := followUpTime(o.until)
 		if err != nil {
 			return err
@@ -174,9 +177,9 @@ func (o followUpOptions) change(cmd *cobra.Command, client followUpClient, actio
 		input.State, input.SnoozedUntil = "snoozed", until
 	case cliDoneKey:
 		input.State, input.Evidence = cliDoneKey, o.evidence
-	case "dismiss":
+	case proposalDismiss:
 		input.State = "dismissed"
-	case "reschedule":
+	case followUpReschedule:
 		due, dateOnly, zone, err := followUpTime(o.due)
 		if err != nil {
 			return err
