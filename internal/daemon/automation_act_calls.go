@@ -1,10 +1,15 @@
 package daemon
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	jsonv2 "encoding/json/v2"
 	"errors"
+	"log/slog"
+
+	"github.com/compozy/compozy/internal/acp"
+	"github.com/compozy/compozy/internal/actiongate"
 
 	"github.com/compozy/compozy/internal/agentinstance"
 	"github.com/compozy/compozy/internal/automation/model"
@@ -88,5 +93,40 @@ func automationActCalls(state *bootState) tools.ActCallRecorder {
 			call.ErrorCode = reason
 		}
 		return repo.AppendActCall(ctx, run, call)
+	}
+}
+
+// Record the decision only. The provider owns execution and does not report a hosted effect.
+func (g *daemonActionGate) recordActProvider(
+	ctx context.Context, input acp.ProviderAction, allowed bool, reason, approval string,
+) {
+	if g.actCalls == nil || input.SessionID == "" || input.TurnID == "" {
+		return
+	}
+	run, err := g.actCalls.ActByTurn(ctx, input.SessionID, input.TurnID)
+	if errors.Is(err, model.ErrRunNotFound) {
+		return
+	}
+	if err == nil {
+		call := agentinstance.CheckInToolCall{
+			ToolID: "acp__" + cmp.Or(input.Kind, "other"), Backend: "acp", Access: "unknown",
+			Decision: actCallAllowed, Outcome: "permitted",
+		}
+		if approval != "" {
+			call.Decision, call.Outcome, call.ApprovalID = "held", "awaiting_approval", approval
+		} else if !allowed {
+			call.Decision, call.Outcome, call.DenyReason = actCallDenied, actCallDenied, actiongate.RedactText(reason)
+		}
+		err = g.actCalls.AppendActCall(ctx, run, call)
+	}
+	if err != nil {
+		slog.WarnContext(
+			ctx,
+			"Cannot record the provider decision for the Act run",
+			"turn_id",
+			input.TurnID,
+			"error",
+			err,
+		)
 	}
 }

@@ -68,6 +68,7 @@ func TestProviderHoldIntegration(t *testing.T) {
 				if err != nil {
 					t.Fatal(err)
 				}
+				gate.actCalls = db
 				coordinator, err = tools.NewApprovalCoordinator(db, observer)
 				if err != nil {
 					t.Fatal(err)
@@ -208,6 +209,16 @@ func TestProviderHoldIntegration(t *testing.T) {
 			if got := decide(unavailable); got.Hold != nil || got.Decision != acp.PermissionDecisionPending {
 				t.Fatalf("missing input = %+v", got)
 			}
+			if _, err := db.DB().ExecContext(ctx, `INSERT INTO automation_runs
+				(id,job_id,profile_id,workspace_id,status,session_id,queue_session_id,queue_message_id,turn_id,metadata_json)
+				VALUES('held-act','job',?,'ws','running','child','child','job:held-act','source',?)`,
+				instance.ProfileID, `{"actions":[],"act_main_session":"main"}`); err != nil {
+				t.Fatal(err)
+			}
+			owner, err := db.DeliveryMain(ctx, child.ID)
+			if err != nil || owner.SessionID != child.ID || owner.InstanceID != instance.ID {
+				t.Fatalf("Act delivery destination=%+v, error=%v", owner, err)
+			}
 			id := transfer(input)
 			stored, err := db.GetApproval(ctx, id)
 			if err != nil {
@@ -218,6 +229,13 @@ func TestProviderHoldIntegration(t *testing.T) {
 			}
 			if err := json.Unmarshal(stored.Target.Payload, &payload); err != nil || payload.Reason != "approval_required" {
 				t.Fatalf("held reason=%q err=%v", payload.Reason, err)
+			}
+			var decision, tool, approval string
+			if err := db.ReadDB().QueryRowContext(ctx, `SELECT
+				json_extract(metadata_json,'$.actions[0].decision'), json_extract(metadata_json,'$.actions[0].tool_id'),
+				json_extract(metadata_json,'$.actions[0].approval_id') FROM automation_runs WHERE id='held-act' `).
+				Scan(&decision, &tool, &approval); err != nil || decision != "held" || tool != "acp__execute" || approval != id {
+				t.Fatalf("Act decision=%s tool=%s approval=%s error=%v", decision, tool, approval, err)
 			}
 			input.Input = json.RawMessage(`{"args":["build"],"command":"go"}`)
 			input.CallID = "repeat"

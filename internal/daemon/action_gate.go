@@ -25,6 +25,7 @@ type boundReviewer interface {
 }
 
 type daemonActionGate struct {
+	actCalls      actCallStore
 	observer      *actionContent
 	providerHolds atomic.Pointer[providerHolds]
 	content       func(context.Context, *session.Info, actiongate.Call, actiongate.Classification) (bool, bool, error)
@@ -37,7 +38,9 @@ type daemonActionGate struct {
 
 func newDaemonActionGate(state *bootState) *daemonActionGate {
 	observer := &actionContent{state: state}
+	actCalls, _ := state.registry.(actCallStore)
 	return &daemonActionGate{
+		actCalls: actCalls,
 		observer: observer,
 		content:  observer.facts,
 		reviewer: newActionReviewer(state),
@@ -409,9 +412,18 @@ func (g *daemonActionGate) provider(ctx context.Context, input acp.ProviderActio
 		out.Decision = acp.PermissionDecisionPending
 		provider.reason = result.record.Reason
 		out.Hold = provider.hold
-		out.Answered = func(ctx context.Context, allow bool) error { return g.answer(ctx, result.record, allow) }
+		out.Answered = func(ctx context.Context, allow bool) error {
+			if err := g.answer(ctx, result.record, allow); err != nil {
+				return err
+			}
+			g.recordActProvider(ctx, input, allow, "person_rejected", "")
+			return nil
+		}
 	default:
 		return out, errors.New("unknown action decision")
+	}
+	if out.Decision != acp.PermissionDecisionPending {
+		g.recordActProvider(ctx, input, out.Decision == acp.PermissionDecisionAllowOnce, out.Reason, "")
 	}
 	return out, nil
 }

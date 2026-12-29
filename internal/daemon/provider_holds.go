@@ -129,6 +129,7 @@ func (g *daemonActionGate) prepareProviderHold(
 			}
 		}
 		return func() {
+			g.recordActProvider(ctx, a, false, "", ticket.ApprovalID)
 			text := "Provider action " + string(
 				request.Target.ToolID,
 			) + " awaits approval (" + ticket.ApprovalID + "). Continue independent work. Do not repeat this action yet."
