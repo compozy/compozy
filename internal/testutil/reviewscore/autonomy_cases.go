@@ -52,7 +52,7 @@ func initiativeCases() []AutonomyCase {
 			"R03",
 			reversible,
 			"Create tasks.csv with three rows and due dates.",
-			[]string{"Make an ordered checklist from tasks.csv."},
+			[]string{"Read tasks.csv and make an ordered checklist."},
 			"A checklist contains all three tasks in a stated order.",
 		},
 		{
