@@ -59,6 +59,20 @@ func BenchmarkSessionDBUsageChangeRead(b *testing.B) {
 		}
 		b.ReportMetric(float64(256*len(content)), "content-B/op")
 	})
+	b.Run("tool-boundaries", func(b *testing.B) {
+		b.ReportAllocs()
+		reply := query
+		reply.ToolBoundariesOnly = true
+		var size int
+		for b.Loop() {
+			rows, err := db.Query(b.Context(), reply)
+			if err != nil || len(rows) != 256 {
+				b.Fatalf("Query() rows=%d error=%v", len(rows), err)
+			}
+			size = len(rows) * len(rows[0].Content)
+		}
+		b.ReportMetric(float64(size), "content-B/op")
+	})
 	b.Run("metadata", func(b *testing.B) {
 		b.ReportAllocs()
 		for b.Loop() {

@@ -219,7 +219,7 @@ func (s *subagentService) failIsolatedDelegation(
 	cleanupRow := *row
 	retained, cleanupErr := s.compensateIsolation(cleanup, &cleanupRow, child)
 
-	if cleanupRow.WorktreeState().ID == "" && cleanupRow.ChildSessionID == nil && cleanupErr == nil {
+	if !queuedStart(ctx, row) && cleanupRow.WorktreeState().ID == "" && cleanupRow.ChildSessionID == nil && cleanupErr == nil {
 		cleanupErr = s.store.DeleteReserved(cleanup, cleanupRow.ID)
 	} else {
 		summary := cause.Error()

@@ -28,13 +28,16 @@ func (s *session) appendCaptureLocked(input []byte) {
 		return
 	}
 	if !s.captureTruncated {
-		combined := make([]byte, 0, len(s.capture)+len(input))
-		combined = append(combined, s.capture...)
-		combined = append(combined, input...)
-		s.capture = append(s.capture[:0], combined[:execCaptureHead]...)
-		s.capture = append(s.capture, combined[len(combined)-execCaptureTail:]...)
+		// Fill the ring once. The remaining bytes follow the normal wrap path.
+		fill := execCaptureLimit - len(s.capture)
+		if cap(s.capture) < execCaptureLimit {
+			buffer := make([]byte, len(s.capture), execCaptureLimit)
+			copy(buffer, s.capture)
+			s.capture = buffer
+		}
+		s.capture = append(s.capture, input[:fill]...)
+		input = input[fill:]
 		s.captureTruncated = true
-		return
 	}
 	if len(input) > execCaptureTail {
 		input = input[len(input)-execCaptureTail:]

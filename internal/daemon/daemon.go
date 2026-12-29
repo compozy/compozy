@@ -243,6 +243,7 @@ type Daemon struct {
 	checkpointBootAttempts  int
 	checkpointBootBaseDelay time.Duration
 	sessionMonitorOptions   []monitor.Option
+	hostedProxyClient       hostedProxyClientFactory
 	observeTerminal         func(terminal.Manager)
 
 	accountOptions                       []account.Option

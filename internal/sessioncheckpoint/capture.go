@@ -58,13 +58,22 @@ func (s *Store) capture(ctx context.Context, cwd, ref string, opts CaptureOption
 		return CaptureResult{CheckoutRoot: root, UnavailableReason: broadDirectory}, nil
 	}
 	release, err := s.AcquireCheckoutLock(ctx, root)
-	lock := time.Since(start)
 	if err != nil {
-		return CaptureResult{Stats: CaptureStats{Lock: lock}}, err
+		return CaptureResult{Stats: CaptureStats{Lock: time.Since(start)}}, err
 	}
 	defer release()
+	// A queue for one checkout must not consume all slots for other checkouts.
+	queued := time.Now()
+	if err := s.captureSlots.Acquire(ctx, 1); err != nil {
+		end := time.Now()
+		return CaptureResult{Stats: CaptureStats{
+			Lock: end.Sub(start), Queue: end.Sub(queued), QueueExpired: true,
+		}}, err
+	}
+	defer s.captureSlots.Release(1)
+	admitted := time.Now()
 	result, err := s.snapshot(ctx, root, opts)
-	result.Stats.Lock = lock
+	result.Stats.Lock, result.Stats.Queue = admitted.Sub(start), admitted.Sub(queued)
 	if err != nil || result.UnavailableReason != "" {
 		return result, err
 	}

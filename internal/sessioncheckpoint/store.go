@@ -16,6 +16,7 @@ import (
 
 	"github.com/compozy/compozy/internal/fileutil"
 	"github.com/compozy/compozy/internal/worktree"
+	"golang.org/x/sync/semaphore"
 )
 
 type CaptureOptions struct {
@@ -28,6 +29,8 @@ type CaptureOptions struct {
 // CaptureStats separates Git and filesystem costs without retaining paths or content.
 type CaptureStats struct {
 	Lock, Discovery, Seed, Inventory, Tree, Pin time.Duration
+	Queue                                       time.Duration
+	QueueExpired                                bool
 	Reused                                      bool
 	SkippedCount                                int
 }
@@ -82,14 +85,21 @@ type RestorePlan struct {
 }
 
 type Store struct {
-	dir   string
-	locks *worktree.RepositoryLocks
-	seeds *seeder
-	trees capturedTrees
+	dir          string
+	locks        *worktree.RepositoryLocks
+	captureSlots *semaphore.Weighted
+	seeds        *seeder
+	trees        capturedTrees
 }
 
+// Each capture can run two Git index threads. Long checkouts must not consume capture slots.
+const maxConcurrentCaptures = 4
+
 func NewStore(dir string) *Store {
-	return &Store{dir: dir, locks: worktree.NewRepositoryLocks(math.MaxInt), seeds: newSeeder()}
+	return &Store{
+		dir: dir, locks: worktree.NewRepositoryLocks(math.MaxInt), seeds: newSeeder(),
+		captureSlots: semaphore.NewWeighted(maxConcurrentCaptures),
+	}
 }
 
 func checksum(value string) string {

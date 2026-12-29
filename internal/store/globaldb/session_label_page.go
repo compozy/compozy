@@ -66,7 +66,9 @@ func (f *labelFilter) decodeBuckets(raw string) ([]store.SessionLabelBucket, err
 	return f.buckets(sizes.Counts, sizes.Archived), nil
 }
 
-func (f *labelFilter) labelPageHits(q *store.SessionCatalogPageQuery, now, badge string) (string, []any, error) {
+func (f *labelFilter) labelPageHits(
+	q *store.SessionCatalogPageQuery, now, badge string, ownKeys bool,
+) (string, []any, error) {
 	where, args, err := sessionCatalogPageFilters(*q, now)
 	if err != nil {
 		return "", nil, err
@@ -81,7 +83,11 @@ func (f *labelFilter) labelPageHits(q *store.SessionCatalogPageQuery, now, badge
 		where = append(where, "id IN (SELECT value FROM json_each(?))")
 		args = append(args, f.candidates)
 	}
-	matches := store.AppendWhere("SELECT id AS member,"+badge+" AS signal FROM "+source, where)
+	projection := "SELECT id AS member," + badge + " AS signal"
+	if ownKeys {
+		projection += ",created_at,updated_at," + labelSortColumns(*q)
+	}
+	matches := store.AppendWhere(projection+" FROM "+source, where)
 	return matches, append(sourceArgs, args...), nil
 }
 
@@ -108,9 +114,29 @@ func (f *labelFilter) matchingRows(
 	if countSignals {
 		badge, liveBadge = catalogPageBadge(q), "value->>'Badge'"
 	}
-	matches, args, err := f.labelPageHits(&q, now, badge)
+	order := labelRankOrder(q.Sort, q.Labels.View)
+	window, windowArgs, err := order.window(q.After, q.Sort == sessionCatalogSortLabel)
 	if err != nil {
 		return nil, err
+	}
+	// Ordinary rows carry their own keys. Only manual placement needs a durable key for live rows.
+	ownKeys := f.projectRows && q.Sort != sessionCatalogSortManual && q.Sort != sessionCatalogSortPinned
+	matches, args, err := f.labelPageHits(&q, now, badge, ownKeys)
+	if err != nil {
+		return nil, err
+	}
+	if ownKeys {
+		statement := `WITH hits AS (` + matches + `
+ UNION ALL SELECT value->>'ID',` + liveBadge + `,value->>'Created',value->>'Secondary',
+ value->>'Band',value->>'Primary',value->>'Title',0,0 FROM json_each(?) WHERE value->>'Match'=1),
+ ranked AS (
+ SELECT member,signal,member AS owner,member AS unit,0 AS pin_position,created_at AS stamp,
+ updated_at AS secondary_at,disk_band AS band,disk_primary AS primary_at,disk_title AS title
+ FROM hits` + partition + "), " + window + order.pageCut("0", false, countSignals)
+		// dynamic-sql: the row filters, folder predicate and cursor use the same order as the owner walk.
+		return tx.QueryContext(
+			ctx, statement, slices.Concat(args, []any{string(live)}, folderArgs, windowArgs, []any{q.Limit})...,
+		)
 	}
 	unit, key, pinJoin, pin := "member", "member", "", "'' AS pin_id,0 AS pin_position"
 	if q.Labels.View == labelThreadView {
@@ -125,11 +151,6 @@ func (f *labelFilter) matchingRows(
 		unit = "pin_root"
 	}
 	args = append(args, folderArgs...)
-	order := labelRankOrder(q.Sort, q.Labels.View)
-	window, windowArgs, err := order.window(q.After, q.Sort == sessionCatalogSortLabel)
-	if err != nil {
-		return nil, err
-	}
 	keys, keyArgs, err := catalogInstanceSource(q, "sessions", nil)
 	if err != nil {
 		return nil, err
@@ -384,7 +405,7 @@ func (f *labelFilter) hydrateLabelPage(
 	ids []string,
 	page *store.SessionCatalogPage,
 ) error {
-	byID := map[string]store.SessionInfo{}
+	byID := make(map[string]*store.SessionInfo, len(ids))
 	for chunk := range slices.Chunk(ids, store.MaxSessionPlacementLookup) {
 		encoded, err := json.Marshal(chunk)
 		if err != nil {
@@ -401,16 +422,21 @@ func (f *labelFilter) hydrateLabelPage(
 			return err
 		}
 		for i := range rows {
-			byID[rows[i].ID] = rows[i]
+			byID[rows[i].ID] = &rows[i]
 		}
 	}
+	if len(ids) == 0 {
+		return nil
+	}
+	page.Sessions = make([]store.SessionInfo, len(ids))
 	for i, id := range ids {
-		row := byID[id]
-		if len(f.pins) > 0 {
-			row.PinScope = &f.pins[i]
+		if row := byID[id]; row != nil {
+			page.Sessions[i] = *row
 		}
-		row.ID = id
-		page.Sessions = append(page.Sessions, row)
+		if len(f.pins) > 0 {
+			page.Sessions[i].PinScope = &f.pins[i]
+		}
+		page.Sessions[i].ID = id
 	}
 	return nil
 }

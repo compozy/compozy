@@ -100,9 +100,10 @@ type ListQuery struct {
 	ExcludeFinishedAutomation bool
 	// ExcludeAutomation hides every automation job or trigger run family the
 	// operator has not prompted; normalizeListQuery clears it for an explicit lookup.
-	ExcludeAutomation bool
-	SkipTotal         bool
-	SkipDecorations   bool
+	ExcludeAutomation    bool
+	SkipTotal            bool
+	SkipDecorations      bool
+	OmitPermissionPolicy bool
 	// IncludeAncestors adds hierarchy context to a decorated page.
 	IncludeAncestors bool
 }
@@ -246,7 +247,7 @@ func (m *Manager) mergeCatalogPage(
 	after := durableQuery.After
 	var err error
 	var placements map[string]store.SessionPlacement
-	if catalogPageNeedsPlacement(normalized) {
+	if normalized.Sort == ListSortManual {
 		placements, err = m.sessionCatalogPlacements(ctx, durable.Sessions, activeMatches)
 		if err != nil {
 			return ListPage{}, err
@@ -272,7 +273,10 @@ func (m *Manager) mergeCatalogPage(
 		return ListPage{}, err
 	}
 	if !normalized.SkipDecorations {
-		page.Placements = pageSessionPlacements(candidates, placements)
+		page.Placements, err = m.pageSessionPlacements(ctx, candidates, placements)
+		if err != nil {
+			return ListPage{}, err
+		}
 		if err := m.decorateCatalogPage(ctx, normalized, durableQuery, activeByID, activeMatches, &page); err != nil {
 			return ListPage{}, err
 		}
@@ -493,8 +497,4 @@ func normalizeSubagentListFilter(value string) (string, error) {
 	default:
 		return "", fmt.Errorf("%w: unsupported subagents %q", ErrListQueryInvalid, value)
 	}
-}
-
-func catalogPageNeedsPlacement(query ListQuery) bool {
-	return !query.SkipDecorations || query.Sort == ListSortManual || query.Folder != ""
 }

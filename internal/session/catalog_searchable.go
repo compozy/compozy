@@ -100,7 +100,8 @@ func searchableNames(stored *store.SearchableSessions) (projects map[string]stri
 // label or the text leaves it out.
 func (query *ListQuery) searchShelf() ListQuery {
 	return ListQuery{
-		ReadScope: query.ReadScope, WorkspaceID: query.WorkspaceID, WorkspaceIDs: query.WorkspaceIDs,
+		OmitPermissionPolicy: query.OmitPermissionPolicy,
+		ReadScope:            query.ReadScope, WorkspaceID: query.WorkspaceID, WorkspaceIDs: query.WorkspaceIDs,
 		AllWorkspaces: query.AllWorkspaces, Archive: query.Archive, Later: query.Later, Pinned: query.Pinned,
 		Sort: query.Sort, Limit: query.Limit, Facets: query.Facets.WorkspaceOnly(),
 		InstanceSignals: query.InstanceSignals, parsedSearch: parseListSearch(""),

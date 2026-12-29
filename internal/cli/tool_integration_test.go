@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"net"
 	"net/http"
 	"net/http/httptrace"
@@ -24,8 +25,10 @@ import (
 	"github.com/compozy/compozy/internal/api/udsapi"
 	compozyconfig "github.com/compozy/compozy/internal/config"
 	mcppkg "github.com/compozy/compozy/internal/mcp"
+	"github.com/compozy/compozy/internal/mcpbridge"
 	profilepkg "github.com/compozy/compozy/internal/profile"
 	"github.com/compozy/compozy/internal/store/globaldb"
+	"github.com/compozy/compozy/internal/toolmeta"
 	toolspkg "github.com/compozy/compozy/internal/tools"
 	workspacepkg "github.com/compozy/compozy/internal/workspace"
 
@@ -377,6 +380,141 @@ func TestCLIHostedMCPCallLifetimeIntegration(t *testing.T) {
 	}
 }
 
+func TestCLIHostedHTTPIntegration(t *testing.T) {
+	t.Parallel()
+
+	t.Run("Should authorize each session through the daemon socket and revoke its old endpoint", func(t *testing.T) {
+		t.Parallel()
+		registry := &cliHostedHTTPRegistry{
+			cliToolIntegrationRegistry: newCLIToolIntegrationRegistry(),
+			calls:                      make(chan toolspkg.CallRequest, 1),
+		}
+		_, service, launch := startCLIHostedDaemon(t, registry)
+		launch.Args = append(launch.Args, toolmeta.HostedCatalogFlag)
+		endpoint := startHostedTestHTTP(t, service, cliHostedWaitSessionID, launch)
+		const sibling = "sibling-session"
+		other, err := service.Launch(t.Context(), mcppkg.HostedLaunchRequest{
+			SessionID: sibling, WorkspaceID: "ws-2", AgentName: "coder", EagerTools: true,
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := service.ArmLaunch(t.Context(), sibling); err != nil {
+			t.Fatal(err)
+		}
+		siblingEndpoint := startHostedTestHTTP(t, service, sibling, other)
+		requireHostedHTTPDenial(t, endpoint.URL(), siblingEndpoint.AuthorizationHeader(), "", http.StatusUnauthorized)
+		requireHostedHTTPDenial(t, endpoint.URL(), endpoint.AuthorizationHeader(), "https://example.test", http.StatusForbidden)
+		if service.BindStarted(cliHostedWaitSessionID) || service.BindStarted(sibling) {
+			t.Fatal("a rejected request consumed a launch nonce")
+		}
+
+		ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+		defer cancel()
+		client := sdkmcp.NewClient(&sdkmcp.Implementation{Name: "hosted-test", Version: "1"}, nil)
+		httpClient := &http.Client{Transport: roundTripperFunc(func(req *http.Request) (*http.Response, error) {
+			clone := req.Clone(req.Context())
+			clone.Header.Set("Authorization", endpoint.AuthorizationHeader())
+			return http.DefaultTransport.RoundTrip(clone)
+		})}
+		conn, err := client.Connect(ctx, &sdkmcp.StreamableClientTransport{Endpoint: endpoint.URL(), HTTPClient: httpClient}, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() {
+			if err := conn.Close(); err != nil {
+				t.Error(err)
+			}
+		})
+		list, err := conn.ListTools(ctx, nil)
+		if err != nil || len(list.Tools) != 1 || list.Tools[0].Name != toolspkg.ToolIDSkillView.String() {
+			t.Fatalf("hosted list = %#v, %v", list, err)
+		}
+		if err := service.WaitForBind(ctx, cliHostedWaitSessionID); err != nil {
+			t.Fatal(err)
+		}
+		if service.ServedCatalogDigest(cliHostedWaitSessionID) == "" || service.BindStarted(sibling) {
+			t.Fatal("the tool receipt does not belong exclusively to the active session")
+		}
+		if err := service.BindRun(ctx, cliHostedWaitSessionID, "run-direct", 7); err != nil {
+			t.Fatal(err)
+		}
+		result, err := conn.CallTool(ctx, &sdkmcp.CallToolParams{
+			Name: toolspkg.ToolIDSkillView.String(), Arguments: map[string]any{},
+			Meta: sdkmcp.Meta{"compozyHostedRequestId": "forged"},
+		})
+		if err != nil || result.IsError || len(result.Content) == 0 {
+			t.Fatalf("hosted tool call = %#v, %v", result, err)
+		}
+		select {
+		case call := <-registry.calls:
+			if call.CorrelationID == "" || call.CorrelationID == "forged" || call.SessionID != cliHostedWaitSessionID ||
+				call.WorkspaceID != "ws-1" || call.RunID != "run-direct" || call.Generation != 7 {
+				t.Fatalf("unexpected hosted call identity: %+v", call)
+			}
+		case <-ctx.Done():
+			t.Fatal(ctx.Err())
+		}
+		service.ReleaseSession(cliHostedWaitSessionID)
+		requireHostedHTTPDenial(t, endpoint.URL(), endpoint.AuthorizationHeader(), "", http.StatusGone)
+	})
+}
+
+type cliHostedHTTPRegistry struct {
+	*cliToolIntegrationRegistry
+	calls chan toolspkg.CallRequest
+}
+
+func (r *cliHostedHTTPRegistry) Call(
+	ctx context.Context, scope toolspkg.Scope, request toolspkg.CallRequest,
+) (toolspkg.ToolResult, error) {
+	select {
+	case r.calls <- request:
+	case <-ctx.Done():
+		return toolspkg.ToolResult{}, ctx.Err()
+	}
+	return r.cliToolIntegrationRegistry.Call(ctx, scope, request)
+}
+
+func startHostedTestHTTP(
+	t *testing.T, service *mcppkg.HostedService, id string, launch compozyconfig.MCPServer,
+) *mcpbridge.Bridge {
+	t.Helper()
+	endpoint, err := service.StartHostedHTTP(t.Context(), id, launch)
+	if err != nil || endpoint == nil {
+		t.Fatalf("StartHostedHTTP() missing endpoint: %v", err)
+	}
+	t.Cleanup(func() {
+		if err := endpoint.Close(); err != nil {
+			t.Error(err)
+		}
+	})
+	return endpoint
+}
+
+func requireHostedHTTPDenial(t *testing.T, url, authorization, origin string, status int) {
+	t.Helper()
+	req, err := http.NewRequestWithContext(t.Context(), http.MethodPost, url, strings.NewReader(`{"jsonrpc":"2.0","id":1,"method":"tools/list"}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	req.Header.Set("Authorization", authorization)
+	if origin != "" {
+		req.Header.Set("Origin", origin)
+	}
+	response, err := (&http.Client{Timeout: 5 * time.Second}).Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	body, readErr := io.ReadAll(response.Body)
+	if err := errors.Join(readErr, response.Body.Close()); err != nil {
+		t.Fatal(err)
+	}
+	if response.StatusCode != status || strings.TrimSpace(string(body)) != http.StatusText(status) {
+		t.Fatalf("got HTTP %d %q, want %d", response.StatusCode, body, status)
+	}
+}
+
 type cliHostedWaitRegistry struct {
 	*cliToolIntegrationRegistry
 	release       <-chan struct{}
@@ -420,13 +558,29 @@ const cliHostedWaitSessionID = "hosted-lifetime-session"
 
 func startCLIHostedWaitDaemon(t *testing.T, registry *cliHostedWaitRegistry) (*daemonClient, string) {
 	t.Helper()
+	client, _, launch := startCLIHostedDaemon(t, registry)
+	return client, launch.Args[slices.Index(launch.Args, "--bind-nonce")+1]
+}
+
+func startCLIHostedDaemon(t *testing.T, registry toolspkg.Registry) (*daemonClient, *mcppkg.HostedService, compozyconfig.MCPServer) {
+	t.Helper()
+	socket := shortSocketPath(t)
+	proxy, err := hostedProxyClient(socket, compozyconfig.DefaultClientRequestTimeout)
+	if err != nil {
+		t.Fatal(err)
+	}
+	client, ok := proxy.(*daemonClient)
+	if !ok {
+		t.Fatalf("daemon client = %T, want *daemonClient", proxy)
+	}
+	t.Cleanup(client.streamClient.CloseIdleConnections)
 
 	executable, err := os.Executable()
 	if err != nil {
 		t.Fatal(err)
 	}
 	service, err := mcppkg.NewHostedService(&mcppkg.HostedConfig{
-		Enabled: true, ExpectedBinary: executable, BindNonceTTL: time.Minute,
+		Enabled: true, ExpectedBinary: executable, BindNonceTTL: time.Minute, ProxyClient: proxy,
 		Registry: func() toolspkg.Registry { return registry },
 	})
 	if err != nil {
@@ -454,7 +608,6 @@ func startCLIHostedWaitDaemon(t *testing.T, registry *cliHostedWaitRegistry) (*d
 			return mcppkg.ContextWithPeerInfo(ctx, peer, err)
 		},
 	}
-	socket := shortSocketPath(t)
 	listen := net.ListenConfig{}
 	listener, err := listen.Listen(t.Context(), clientUnixNetwork, socket)
 	if err != nil {
@@ -470,17 +623,7 @@ func startCLIHostedWaitDaemon(t *testing.T, registry *cliHostedWaitRegistry) (*d
 			t.Errorf("serve hosted socket: %v", err)
 		}
 	})
-
-	daemon, err := NewClient(LocalClientTarget(socket))
-	if err != nil {
-		t.Fatal(err)
-	}
-	client, ok := daemon.(*daemonClient)
-	if !ok {
-		t.Fatalf("daemon client = %T, want *daemonClient", daemon)
-	}
-	t.Cleanup(client.streamClient.CloseIdleConnections)
-	return client, launch.Args[index+1]
+	return client, service, launch
 }
 
 func startCLIHostedWaitProxy(

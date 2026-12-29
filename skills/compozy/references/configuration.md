@@ -392,8 +392,8 @@ wait. An absent key or `0` sets no limit. An agent counts from its start until t
 an idle session does not count. At the limit:
 
 - New sessions of scheduled or triggered automations and of Loops wait until an agent ends its turn.
-- `compozy__session_spawn` and `compozy__subagent_delegate` wait up to 20 seconds. Then they fail with
-  `agent_limit_reached`. The caller also counts. Wait until an agent ends its turn, then retry.
+- `compozy__session_spawn` waits up to 20 seconds. Then it fails with `agent_limit_reached`. The caller also counts.
+- `compozy__subagent_delegate` queues the request until capacity returns. Use async mode so the parent can release its slot.
 - The scheduled check of an always-on agent stays due.
 - A session that the user starts goes through, and the daemon log gets `session.start.over_agent_limit`.
 
@@ -546,6 +546,11 @@ triggered automations, Loops, and scheduler wakes wait; `daemon.load.admission_m
 manual automation runs are never delayed. Read the live state from the `runtime.load` item of
 `compozy doctor -o json` (`pressured`, `normalized_load`, `waiting`, `deferred_total`). All three keys
 are restart-required.
+
+The daemon admits three delegated starts at once and queues up to 256 more in order.
+With CPU sampling, delegated starts also wait when the working agent count reaches the logical CPU count, with a minimum of two.
+A lower `limits.max_concurrent_agents` still applies. Under CPU pressure, a delegation waits until load drops or `admission_max_wait` expires.
+The daemon then admits at most one start per sample while capacity permits. The daemon logs `subagent.start.queued` and `subagent.start.admitted`.
 
 ## Stdio MCP Server Processes
 

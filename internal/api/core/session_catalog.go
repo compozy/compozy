@@ -132,15 +132,18 @@ func (h *BaseHandlers) sessionCatalogRows(
 	placements map[string]store.SessionPlacement,
 	parts sessionRowParts,
 ) ([]contract.SessionPayload, error) {
-	result := make([]contract.SessionPayload, 0, len(infos))
+	result := []contract.SessionPayload{}
+	if len(infos) > session.MaxListLimit {
+		result = make([]contract.SessionPayload, 0, len(infos))
+	}
 	for chunk := range slices.Chunk(infos, session.MaxListLimit) {
-		rows, err := h.sessionPayloadsWithOptionalHealth(ctx, chunk, parts.health)
+		rows, err := h.sessionPayloadsWithOptionalHealth(ctx, chunk, parts)
 		if err != nil {
 			return nil, err
 		}
 		ApplySessionPlacements(rows, placements)
-		if !parts.capabilities || MobileRequest(ctx) {
-			slimSessionRows(rows)
+		if len(chunk) == len(infos) {
+			return rows, nil
 		}
 		result = append(result, rows...)
 	}
@@ -190,7 +193,9 @@ func (h *BaseHandlers) parseSessionListQuery(c *gin.Context) (session.ListQuery,
 	if err != nil {
 		return session.ListQuery{}, sessionRowParts{}, err
 	}
+	flags.parts.capabilities = flags.parts.capabilities && !MobileRequest(c.Request.Context())
 	query := session.ListQuery{
+		OmitPermissionPolicy:      !flags.parts.capabilities,
 		Folder:                    strings.TrimSpace(c.Query("folder")),
 		ExcludeFinishedAutomation: board.excludeFinishedAutomation,
 		ExcludeAutomation:         board.excludeAutomation,

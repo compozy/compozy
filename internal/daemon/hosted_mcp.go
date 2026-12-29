@@ -5,12 +5,21 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"time"
 
 	compozyconfig "github.com/compozy/compozy/internal/config"
 	mcppkg "github.com/compozy/compozy/internal/mcp"
+	"github.com/compozy/compozy/internal/mcpbridge"
 	"github.com/compozy/compozy/internal/session"
 	toolspkg "github.com/compozy/compozy/internal/tools"
 )
+
+type hostedProxyClientFactory func(string, time.Duration) (mcppkg.HostedProxyClient, error)
+
+// WithHostedProxyClient gives the daemon the same UDS client as the hosted stdio process.
+func WithHostedProxyClient(factory hostedProxyClientFactory) Option {
+	return func(d *Daemon) { d.hostedProxyClient = factory }
+}
 
 type hostedMCPLauncherAdapter struct {
 	service *mcppkg.HostedService
@@ -44,7 +53,15 @@ func (d *Daemon) buildHostedMCPService(state *bootState) (*mcppkg.HostedService,
 	if err != nil {
 		return nil, fmt.Errorf("daemon: resolve hosted MCP executable: %w", err)
 	}
+	var proxy mcppkg.HostedProxyClient
+	if d.hostedProxyClient != nil && state.cfg.Daemon.Socket != "" {
+		proxy, err = d.hostedProxyClient(state.cfg.Daemon.Socket, state.cfg.Client.RequestTimeout)
+		if err != nil {
+			return nil, fmt.Errorf("daemon: create the hosted MCP client: %w", err)
+		}
+	}
 	return mcppkg.NewHostedService(&mcppkg.HostedConfig{
+		ProxyClient:       proxy,
 		Enabled:           true,
 		ComponentRenderer: hostedComponentRenderer{state: state},
 		ActiveTurnID:      state.hostedComponentTurnID,
@@ -203,4 +220,10 @@ func (l hostedMCPLauncherAdapter) BoundActivationCatalog(sessionID string) (tool
 
 func (l hostedMCPLauncherAdapter) ServedCatalogDigest(sessionID string) string {
 	return l.service.ServedCatalogDigest(sessionID)
+}
+
+func (l hostedMCPLauncherAdapter) StartHostedMCPHTTP(
+	ctx context.Context, sessionID string, server compozyconfig.MCPServer,
+) (*mcpbridge.Bridge, error) {
+	return l.service.StartHostedHTTP(ctx, sessionID, server)
 }

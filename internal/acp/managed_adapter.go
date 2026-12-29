@@ -26,8 +26,9 @@ func UseManagedAdapters(manager *acpadapter.Manager) func() {
 }
 
 type managedAdapter struct {
-	id   string
-	args []string
+	id      string
+	args    []string
+	wrapped bool
 	// avoid is the version that just failed to initialize in this start.
 	avoid string
 	// waited is the part of the preparation budget that the managed install used.
@@ -45,7 +46,11 @@ func (l *localLauncher) selectAdapter(
 		return spec, nil, nil
 	}
 	started := time.Now()
-	env := acpadapter.LaunchEnvironment(spec.Env, spec.Cwd)
+	env := spec.Env
+	// A wrapper runs account setup before npm could add project executables to PATH.
+	if !spec.adapter.wrapped {
+		env = acpadapter.LaunchEnvironment(env, spec.Cwd)
+	}
 	// A registry that does not answer must not hold the start. The install continues
 	// after this limit, and npx gets the rest of the same budget.
 	waitCtx, cancel := context.WithTimeout(ctx, l.prepareBudget/5*4)
@@ -62,8 +67,12 @@ func (l *localLauncher) selectAdapter(
 	spec.trace.stage("adapter_prepare", startOutcomeSucceeded, started,
 		"adapter", spec.adapter.id, "version", lease.Version)
 	next := cloneLaunchSpec(spec)
-	next.ResolvedExecutable, next.Env = node, env
-	next.Args = append([]string{lease.Entry}, spec.adapter.args...)
+	if spec.adapter.wrapped {
+		next.Args = append([]string{acpadapter.WrapperFlag, node, lease.Entry}, spec.adapter.args...)
+	} else {
+		next.ResolvedExecutable, next.Env = node, env
+		next.Args = append([]string{lease.Entry}, spec.adapter.args...)
+	}
 	return next, lease, nil
 }
 

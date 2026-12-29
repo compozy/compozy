@@ -1,0 +1,228 @@
+package mcp
+
+import (
+	"bytes"
+	"context"
+	"encoding/json/jsontext"
+	"encoding/json/v2"
+	"errors"
+	"io"
+	"net/http"
+	"slices"
+	"sync"
+
+	compozyconfig "github.com/compozy/compozy/internal/config"
+	"github.com/compozy/compozy/internal/mcpbridge"
+	"github.com/compozy/compozy/internal/toolmeta"
+	"github.com/compozy/compozy/internal/tools"
+	"github.com/compozy/compozy/internal/version"
+	sdkmcp "github.com/modelcontextprotocol/go-sdk/mcp"
+)
+
+// StartHostedHTTP accepts only the launch that the daemon issued for this session.
+func (s *HostedService) StartHostedHTTP(
+	ctx context.Context, sessionID string, server compozyconfig.MCPServer,
+) (*mcpbridge.Bridge, error) {
+	if s == nil || s.proxyClient == nil || server.Name != HostedServerName || server.Command != s.expectedBinary ||
+		len(server.Args) < 6 || !slices.Equal(server.Args[:5], []string{
+		"tool", hostedMCPKey, "--session", sessionID, toolmeta.HostedBindNonceFlag,
+	}) {
+		return nil, nil
+	}
+	// Claude needs stdio list_changed for the optional deferred tool budget.
+	catalog := slices.Equal(server.Args[6:], []string{toolmeta.HostedCatalogFlag})
+	if !catalog && len(server.Args) != 6 {
+		return nil, nil
+	}
+	nonce := server.Args[5]
+	s.mu.Lock()
+	launch := s.launches[sessionID]
+	valid := launch != nil && launch.armed && constantHashEqual(launch.nonceHash, tokenHash(nonce))
+	s.mu.Unlock()
+	if !valid {
+		return nil, ErrHostedNonceInvalid
+	}
+	// Keep the nonce inside the daemon. Only the separate loopback bearer goes to the adapter.
+	lifetime, cancel := context.WithCancel(context.Background())
+	handler := &hostedHTTPServer{
+		service: s, sessionID: sessionID, nonce: nonce, catalog: catalog,
+		ctx: lifetime, cancel: cancel,
+	}
+	bridge, err := mcpbridge.StartDirect(ctx, HostedServerName, handler, s.logger)
+	if err != nil && ctx.Err() == nil {
+		// No credentials have left the daemon. The original stdio launch is still valid.
+		if s.logger != nil {
+			s.logger.Warn("mcp: use stdio because the loopback endpoint is unavailable", "session_id", sessionID)
+		}
+		return nil, nil
+	}
+	return bridge, err
+}
+
+type hostedHTTPServer struct {
+	service   *HostedService
+	sessionID string
+	nonce     string
+	catalog   bool
+	ctx       context.Context
+	cancel    context.CancelFunc
+	once      sync.Once
+	server    *sdkmcp.Server
+	handler   http.Handler
+	bindID    string
+	mu        sync.Mutex
+	closed    bool
+	inflight  sync.WaitGroup
+}
+
+var _ mcpbridge.DirectServer = (*hostedHTTPServer)(nil)
+
+// Bind only when the adapter connects. A skipped or conflicting provider configuration must fail the readiness gate.
+func (h *hostedHTTPServer) connect() {
+	client := h.service.proxyClient
+	bind, err := bindHostedMCPWithDialRetry(h.ctx, client, HostedBindRequest{SessionID: h.sessionID, Nonce: h.nonce})
+	h.nonce = ""
+	if err != nil {
+		return
+	}
+	h.bindID = bind.BindID
+	server, catalog := newHostedServer(client, HostedProxyOptions{Catalog: h.catalog}, bind, version.Current().Version, true)
+	h.server = server
+	bind.Tools, bind.Catalog = nil, tools.AdvertisedCatalog{}
+	h.handler = sdkmcp.NewStreamableHTTPHandler(
+		func(*http.Request) *sdkmcp.Server { return server },
+		&sdkmcp.StreamableHTTPOptions{Stateless: true, PropagateRequestCancellation: true},
+	)
+	h.inflight.Go(func() {
+		streamHostedProjectionCatalog(h.ctx, client, server, bind, catalog)
+	})
+}
+
+func (h *hostedHTTPServer) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		w.Header().Set("Allow", http.MethodPost)
+		http.Error(w, http.StatusText(http.StatusMethodNotAllowed), http.StatusMethodNotAllowed)
+		return
+	}
+	h.mu.Lock()
+	if h.closed {
+		h.mu.Unlock()
+		http.Error(w, http.StatusText(http.StatusGone), http.StatusGone)
+		return
+	}
+	h.inflight.Add(1)
+	h.mu.Unlock()
+	defer h.inflight.Done()
+	requestCtx, cancel := context.WithCancel(r.Context())
+	defer cancel()
+	stop := context.AfterFunc(h.ctx, cancel)
+	defer stop()
+	r = r.WithContext(requestCtx)
+	request, err := hostedHTTPRequest(w, r)
+	if err != nil {
+		status := http.StatusBadRequest
+		if _, ok := errors.AsType[*http.MaxBytesError](err); ok {
+			status = http.StatusRequestEntityTooLarge
+		}
+		http.Error(w, http.StatusText(status), status)
+		return
+	}
+	h.once.Do(h.connect)
+	if h.handler == nil {
+		http.Error(w, http.StatusText(http.StatusServiceUnavailable), http.StatusServiceUnavailable)
+		return
+	}
+	// A replacement launch revokes the prior listener even before its ACP process exits.
+	h.service.mu.Lock()
+	bind := h.service.binds[h.bindID]
+	valid := bind != nil && bind.sessionID == h.sessionID
+	h.service.mu.Unlock()
+	if !valid || h.ctx.Err() != nil {
+		http.Error(w, http.StatusText(http.StatusGone), http.StatusGone)
+		return
+	}
+	r.Header.Del(hostedListRequestHeader)
+	h.handler.ServeHTTP(w, r.WithContext(context.WithValue(r.Context(), hostedHTTPKey{}, request)))
+}
+
+func (h *hostedHTTPServer) Close() error {
+	h.mu.Lock()
+	h.closed = true
+	h.mu.Unlock()
+	h.cancel()
+	h.inflight.Wait()
+	if h.server != nil {
+		hostedServerToolFingerprints.Delete(h.server)
+	}
+	if h.bindID != "" {
+		h.service.ReleaseBind(h.bindID)
+	}
+	return nil
+}
+
+func newHostedServer(
+	client HostedProxyClient, opts HostedProxyOptions, bind HostedBindResponse, serverVersion string, direct bool,
+) (*sdkmcp.Server, *hostedProxyCatalog) {
+	options := hostedServerOptions(opts.Catalog, bind.Tools)
+	server := sdkmcp.NewServer(&sdkmcp.Implementation{Name: HostedServerName, Version: serverVersion}, options)
+	catalog := newHostedProxyCatalog(opts)
+	if !direct {
+		server.AddReceivingMiddleware(privateToolListCacheMiddleware())
+	}
+	server.AddReceivingMiddleware(catalog.middleware(client, bind.BindID))
+	server.AddReceivingMiddleware(catalog.callMiddleware(server, client, bind.BindID))
+	server.AddReceivingMiddleware(hostedProviderProtocolVersionMiddleware())
+	if direct {
+		server.AddReceivingMiddleware(hostedHTTPMiddleware)
+	}
+	catalog.apply(server, client, bind.BindID, HostedProjectionResponse{Tools: bind.Tools, Catalog: bind.Catalog})
+	return server, catalog
+}
+
+type hostedHTTPKey struct{}
+type hostedHTTPIdentity struct {
+	id      string
+	request context.Context
+}
+
+// A stateless POST owns one JSON-RPC message. Preserve the wire ID independently of provider metadata.
+func hostedHTTPRequest(w http.ResponseWriter, r *http.Request) (hostedHTTPIdentity, error) {
+	raw, err := io.ReadAll(http.MaxBytesReader(w, r.Body, sdkmcp.DefaultMaxRequestBodyBytes))
+	if err != nil {
+		return hostedHTTPIdentity{}, err
+	}
+	var envelope struct {
+		Version string         `json:"jsonrpc"`
+		Method  string         `json:"method"`
+		ID      jsontext.Value `json:"id"`
+	}
+	if err := json.Unmarshal(raw, &envelope); err != nil {
+		return hostedHTTPIdentity{}, err
+	}
+	if envelope.Version != "2.0" || envelope.Method == "" {
+		return hostedHTTPIdentity{}, errors.New("mcp: expected a JSON-RPC request")
+	}
+	r.Body = io.NopCloser(bytes.NewReader(raw))
+	return hostedHTTPIdentity{id: string(envelope.ID), request: r.Context()}, nil
+}
+
+func hostedHTTPMiddleware(next sdkmcp.MethodHandler) sdkmcp.MethodHandler {
+	return func(ctx context.Context, method string, request sdkmcp.Request) (sdkmcp.Result, error) {
+		identity, ok := ctx.Value(hostedHTTPKey{}).(hostedHTTPIdentity)
+		if !ok {
+			return nil, ErrHostedPeerInvalid
+		}
+		if call, ok := request.(*sdkmcp.CallToolRequest); ok && call.Params != nil {
+			if call.Params.Meta == nil {
+				call.Params.Meta = sdkmcp.Meta{}
+			}
+			call.Params.Meta[hostedRequestIDMeta] = identity.id
+		}
+		// Legacy MCP releases do not propagate cancellation from a disconnected POST.
+		callCtx, cancel := context.WithCancel(ctx)
+		defer cancel()
+		stop := context.AfterFunc(identity.request, cancel)
+		defer stop()
+		return next(callCtx, method, request)
+	}
+}

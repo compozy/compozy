@@ -835,7 +835,7 @@ func TestSubagentTranscriptResult(t *testing.T) {
 				t.Fatal(err)
 			}
 			got, err := (managerSubagentRuntime{h.manager}).Result(t.Context(), child.ID)
-			if err != nil || got.Text != tc.want || got.Error != tc.turnError {
+			if err != nil || got.TurnID != "current" || got.Text != tc.want || got.Error != tc.turnError {
 				t.Fatalf("got %#v want %q / %q err %v", got, tc.want, tc.turnError, err)
 			}
 		})

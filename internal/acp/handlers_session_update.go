@@ -16,7 +16,8 @@ func (p *AgentProcess) translateSessionUpdate(
 	active *activePromptState,
 ) (AgentEvent, error) {
 	event, err := translateSessionUpdate(notification, rawUpdate, active.id())
-	if err != nil || !config.IsNativeAgyACPLaunch(p.Command, p.Args) {
+	if err != nil || (event.Type != EventTypeToolCall && event.Type != EventTypeToolResult) ||
+		!config.IsNativeAgyACPLaunch(p.Command, p.Args) {
 		return event, err
 	}
 	return normalizeAgyToolCall(event, active.agyToolProjection(event.ToolCallID))
@@ -31,7 +32,8 @@ func translateSessionUpdate(
 		SessionID: string(notification.SessionId),
 		TurnID:    turnID,
 		Timestamp: timeNowUTC(),
-		Raw:       CloneRawMessage(rawUpdate),
+		// wireSessionNotification already owns a copy of the update.
+		Raw: rawUpdate,
 	}
 
 	switch {
@@ -41,9 +43,15 @@ func translateSessionUpdate(
 	case notification.Update.AgentMessageChunk != nil:
 		event.Type = EventTypeAgentMessage
 		event.Text = extractContentText(notification.Update.AgentMessageChunk.Content)
+		if notification.Update.AgentMessageChunk.Meta == nil {
+			return event, nil
+		}
 	case notification.Update.AgentThoughtChunk != nil:
 		event.Type = EventTypeThought
 		event.Text = extractContentText(notification.Update.AgentThoughtChunk.Content)
+		if notification.Update.AgentThoughtChunk.Meta == nil {
+			return event, nil
+		}
 	case notification.Update.ToolCall != nil:
 		toolCall := notification.Update.ToolCall
 		event.Type = EventTypeToolCall

@@ -1438,8 +1438,8 @@ session does not count.
 When the number of working agents reaches the limit:
 
 - New sessions of scheduled or triggered automations and of Loops wait until an agent ends its turn.
-- An agent that spawns a child or delegates to a subagent waits up to 20 seconds. Then the start fails
-  with the reason `agent_limit_reached`. The agent that asks for the start also counts.
+- A `compozy__session_spawn` request waits up to 20 seconds. Then it fails with `agent_limit_reached`.
+- A `compozy__subagent_delegate` request enters the [subagent queue](/docs/sessions/subagents). The parent also counts while its turn runs.
 - The scheduled check of an always-on agent does not run. It stays due and runs when an agent ends its
   turn.
 - A session that you start goes through. The daemon writes the `session.start.over_agent_limit` warning

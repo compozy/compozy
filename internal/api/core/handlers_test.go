@@ -3157,6 +3157,36 @@ func TestSessionReadsLeaveOutCatalogs(t *testing.T) {
 		})
 	}
 
+	t.Run("Should keep negotiated runtime values when the client omits catalogs", func(t *testing.T) {
+		t.Parallel()
+		row := *info
+		row.Provider, row.RuntimeStatus, row.ReasoningEffort = "claude", session.RuntimeStatusReady, "low"
+		row.ACPCaps.ConfigOptions = []acp.SessionConfigOption{{
+			ID: "effort", Kind: acp.SessionConfigOptionKindSelect, CurrentValueID: "high",
+		}}
+		row.Lineage = store.CloneSessionLineage(info.Lineage)
+		row.Lineage.EffectiveMCPServers = []string{"effective"}
+		omit := false
+		catalog := newHandlerFixture(t, &testutil.StubSessionManager{
+			ListPageFn: func(_ context.Context, query session.ListQuery) (session.ListPage, error) {
+				omit = query.OmitPermissionPolicy
+				return session.ListPage{Sessions: []*session.Info{&row}, Total: 1, Limit: 1}, nil
+			},
+		}, testutil.StubObserver{}, testutil.StubWorkspaceService{})
+		reply := performRequest(
+			t, catalog.Engine, http.MethodGet, "/sessions?all_workspaces=true&include_capabilities=false", nil,
+		)
+		if reply.Code != http.StatusOK {
+			t.Fatalf("compact page status=%d body=%s", reply.Code, reply.Body)
+		}
+		got := list(t, reply.Body.Bytes())
+		if !omit || got.Runtime.Effective == nil || got.Runtime.Effective.ReasoningEffort != "high" ||
+			got.Runtime.ACPCaps != nil || got.Lineage == nil || len(got.Lineage.PermissionPolicy.MCPServers) != 0 ||
+			!slices.Equal(row.Lineage.EffectiveMCPServers, []string{"effective"}) {
+			t.Fatalf("compact row=%+v omit=%t", got, omit)
+		}
+	})
+
 	t.Run("Should slim the rows and the ancestors only when a reader declines the capabilities", func(t *testing.T) {
 		t.Parallel()
 		catalog := newHandlerFixture(t, &testutil.StubSessionManager{

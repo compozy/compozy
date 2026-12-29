@@ -8,6 +8,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/compozy/compozy/internal/mcpbridge"
 	"github.com/compozy/compozy/internal/providerexec"
 	"github.com/compozy/compozy/internal/store"
 	"github.com/compozy/compozy/internal/toolmeta"
@@ -73,6 +74,30 @@ func (m *Manager) prepareSessionLaunch(
 	}
 	m.constrainTriageLaunch(spec, runtime, &startOpts)
 	startOpts.MCPServers = m.hostedMCPBudgetedServers(runtime.agent.Harness, startOpts)
+	if startOpts.StartHostedMCPHTTP != nil && len(startOpts.MCPServers) == 1 &&
+		startOpts.MCPServers[0].Name == toolmeta.HostedServerName &&
+		slices.Contains(startOpts.MCPServers[0].Args, toolmeta.HostedBindNonceFlag) {
+		retry := startOpts
+		startOpts.RenewHostedMCP = func(ctx context.Context) ([]compozyconfig.MCPServer, error) {
+			release, err := acquireSessionStartLaunchCommit(ctx, run)
+			if err != nil {
+				return nil, err
+			}
+			defer release()
+			if err := context.Cause(ctx); err != nil {
+				return nil, err
+			}
+			servers, err := m.sessionMCPServers(ctx, spec, runtime.agent, runtime.agentDef)
+			if err != nil {
+				return nil, err
+			}
+			if len(servers) != 1 {
+				return nil, ErrHostedMCPUnavailable
+			}
+			retry.MCPServers = servers
+			return m.hostedMCPBudgetedServers(runtime.agent.Harness, retry), nil
+		}
+	}
 
 	if spec.resumeReplay || spec.resumeReplayBlock != "" {
 		if err := m.prepareSessionReplay(ctx, spec, session, runtime, startOpts.Command); err != nil {
@@ -119,6 +144,10 @@ func (m *Manager) commitSessionLaunchIdentity(
 	return nil
 }
 
+type hostedHTTPLauncher interface {
+	StartHostedMCPHTTP(context.Context, string, compozyconfig.MCPServer) (*mcpbridge.Bridge, error)
+}
+
 func (m *Manager) prepareHostedMCPStartup(
 	session *Session,
 	runtime *sessionStartRuntime,
@@ -149,6 +178,18 @@ func (m *Manager) prepareHostedMCPStartup(
 		gate := hostedMCPGate{
 			required: required, reloadTools: reloadTools,
 			agentName: startOpts.AgentName, provider: startOpts.ProviderName, command: startOpts.Command,
+		}
+		if launcher, ok := m.hostedMCP.(hostedHTTPLauncher); ok && required {
+			startOpts.StartHostedMCPHTTP = func(ctx context.Context, server compozyconfig.MCPServer) (*mcpbridge.Bridge, error) {
+				bridge, err := launcher.StartHostedMCPHTTP(ctx, session.ID, server)
+				if bridge != nil {
+					gate.reloadTools = true
+					session.mu.Lock()
+					session.hostedMCPRequiresReload = true
+					session.mu.Unlock()
+				}
+				return bridge, err
+			}
 		}
 		prompt, manifest := startOpts.SystemPrompt, startOpts.StartupManifest
 		finalize := startOpts.FinalizeStartup

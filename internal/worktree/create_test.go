@@ -18,6 +18,7 @@ import (
 	"sync"
 	"sync/atomic"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/compozy/compozy/internal/config"
@@ -991,6 +992,71 @@ func TestServiceCreate(t *testing.T) {
 		if item := <-result; item == nil || item.State != StateReady {
 			t.Fatalf("CreateReady() = %#v, want ready row", item)
 		}
+	})
+
+	t.Run("Should cancel a queued checkout without removing a checkout and admit the next creation", func(t *testing.T) {
+		t.Parallel()
+		f := newCreateTestFixture(t, config.DefaultWorktreesConfig())
+		opts := CreateOptions{ProfileID: testWorktreeProfileID, Name: "Queued"}
+		synctest.Test(t, func(t *testing.T) {
+			if !f.service.checkoutSlots.TryAcquire(maxConcurrentCheckouts) {
+				t.Fatal("checkout slots are busy")
+			}
+			defer f.service.checkoutSlots.Release(maxConcurrentCheckouts)
+			item, err := f.service.CreateAccepted(t.Context(), f.workspace.ID, opts)
+			if err != nil {
+				t.Fatal(err)
+			}
+			synctest.Wait()
+			if err := f.service.CancelCreate(t.Context(), f.workspace.ID, item.ID); err != nil {
+				t.Fatal(err)
+			}
+			commands := invocationCommands(f.runner.invocations())
+			if !slices.Contains(commands, "update-ref -d refs/heads/queued created-head") ||
+				containsCommandPrefix(commands, "worktree add ") || strings.Contains(strings.Join(commands, "\n"), "worktree remove ") {
+				t.Fatalf("queued cancellation changed a checkout or kept its branch: %v", commands)
+			}
+		})
+		item, err := f.service.CreateReady(t.Context(), f.workspace.ID, opts)
+		if err != nil || item.State != StateReady {
+			t.Fatalf("creation after cancellation = %+v, %v", item, err)
+		}
+		if !f.service.checkoutSlots.TryAcquire(maxConcurrentCheckouts) {
+			t.Fatal("the completed checkout kept a slot")
+		}
+		f.service.checkoutSlots.Release(maxConcurrentCheckouts)
+	})
+
+	t.Run("Should preserve a destination that appeared while the checkout waited", func(t *testing.T) {
+		t.Parallel()
+		f := newCreateTestFixture(t, config.DefaultWorktreesConfig())
+		synctest.Test(t, func(t *testing.T) {
+			if !f.service.checkoutSlots.TryAcquire(maxConcurrentCheckouts) {
+				t.Fatal("checkout slots are busy")
+			}
+			release := sync.OnceFunc(func() { f.service.checkoutSlots.Release(maxConcurrentCheckouts) })
+			defer release()
+			item, op, err := f.service.startAcceptedCreation(t.Context(), f.workspace.ID,
+				CreateOptions{ProfileID: testWorktreeProfileID, Name: "Busy"})
+			if err != nil {
+				t.Fatal(err)
+			}
+			synctest.Wait()
+			if err := os.Mkdir(item.Path, 0o700); err != nil {
+				t.Fatal(err)
+			}
+			release()
+			<-op.done
+			if _, err := op.result(); !errors.Is(err, ErrPathExists) {
+				t.Fatalf("occupied destination error = %v", err)
+			}
+			if _, err := os.Stat(item.Path); err != nil {
+				t.Fatalf("occupied destination changed: %v", err)
+			}
+			if containsCommandPrefix(invocationCommands(f.runner.invocations()), "worktree add ") {
+				t.Fatal("Git started a checkout at an occupied destination")
+			}
+		})
 	})
 
 	t.Run("Should cancel and roll back CreateReady when its caller stops waiting", func(t *testing.T) {

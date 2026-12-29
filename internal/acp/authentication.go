@@ -225,6 +225,7 @@ func initializeAuthSession(
 	}
 	proc.setCaps(captureCaps(Caps{
 		SteerCapability:       captureSteerCapability(response.Meta, proc.CapsSnapshot().SteerCapability),
+		SupportsHTTPMCP:       response.AgentCapabilities.McpCapabilities.Http,
 		SupportsLoadSession:   response.AgentCapabilities.LoadSession,
 		SupportsCloseSession:  response.AgentCapabilities.SessionCapabilities.Close != nil,
 		SupportsForkSession:   response.AgentCapabilities.SessionCapabilities.Fork != nil,

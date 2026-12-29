@@ -60,6 +60,7 @@ type HostedResumeWaiter func(
 
 // HostedConfig configures hosted MCP launch and bind validation.
 type HostedConfig struct {
+	ProxyClient          HostedProxyClient
 	ComponentRenderer    ComponentRenderer
 	ActiveTurnID         func(context.Context, string, string, int64) string
 	AwaitResume          HostedResumeWaiter
@@ -86,6 +87,7 @@ type HostedConfig struct {
 
 // HostedService owns session-scoped hosted MCP launch and bind lifecycle.
 type HostedService struct {
+	proxyClient       HostedProxyClient
 	componentRenderer ComponentRenderer
 	activeTurnID      func(context.Context, string, string, int64) string
 	awaitResume       HostedResumeWaiter
@@ -261,6 +263,7 @@ func NewHostedService(cfg *HostedConfig) (*HostedService, error) {
 		return nil, fmt.Errorf("mcp: normalize hosted MCP binary: %w", err)
 	}
 	return &HostedService{
+		proxyClient:          cfg.ProxyClient,
 		componentRenderer:    cfg.ComponentRenderer,
 		activeTurnID:         cfg.ActiveTurnID,
 		awaitResume:          cfg.AwaitResume,

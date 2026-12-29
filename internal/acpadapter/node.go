@@ -30,10 +30,23 @@ type nodeVersion struct {
 	readAt  time.Time
 }
 
-var nodeVersions = struct {
-	sync.Mutex
-	known map[nodeKey]nodeVersion
-}{known: make(map[nodeKey]nodeVersion)}
+type nodeProbe struct {
+	done     chan struct{}
+	version  string
+	canceled bool
+}
+
+type nodeVersionCache struct {
+	mu      sync.Mutex
+	known   map[nodeKey]nodeVersion
+	pending map[nodeKey]*nodeProbe
+}
+
+func newNodeVersionCache() *nodeVersionCache {
+	return &nodeVersionCache{known: make(map[nodeKey]nodeVersion), pending: make(map[nodeKey]*nodeProbe)}
+}
+
+var nodeVersions = newNodeVersionCache()
 
 // NodeVersion returns the version of a Node executable. An empty result means
 // that the version is unknown. A shim can lag by nodeVersionMaxAge.
@@ -43,29 +56,58 @@ func NodeVersion(ctx context.Context, node, dir string, env []string) string {
 		return ""
 	}
 	key := nodeKey{path: node, dir: dir, size: info.Size(), modified: info.ModTime()}
-	nodeVersions.Lock()
-	known, ok := nodeVersions.known[key]
-	nodeVersions.Unlock()
-	if ok && time.Since(known.readAt) < nodeVersionMaxAge {
-		return known.version
+	return nodeVersions.get(ctx, key, func() string {
+		ctx, cancel := context.WithTimeout(ctx, nodeVersionTimeout)
+		defer cancel()
+		cmd := execabs.CommandContext(ctx, node, "--version")
+		cmd.Dir, cmd.Env = dir, env
+		cmd.WaitDelay = time.Second
+		out, err := output(cmd)
+		if err != nil {
+			return ""
+		}
+		return strings.TrimPrefix(strings.TrimSpace(out), "v")
+	})
+}
+
+func (c *nodeVersionCache) get(ctx context.Context, key nodeKey, read func() string) string {
+	for ctx.Err() == nil {
+		c.mu.Lock()
+		if known, ok := c.known[key]; ok && time.Since(known.readAt) < nodeVersionMaxAge {
+			c.mu.Unlock()
+			return known.version
+		}
+		if probe := c.pending[key]; probe != nil {
+			c.mu.Unlock()
+			select {
+			case <-ctx.Done():
+				return ""
+			case <-probe.done:
+				if probe.canceled {
+					continue
+				}
+				return probe.version
+			}
+		}
+		probe := &nodeProbe{done: make(chan struct{})}
+		c.pending[key] = probe
+		c.mu.Unlock()
+
+		probe.version = read()
+		probe.canceled = probe.version == "" && ctx.Err() != nil
+		c.mu.Lock()
+		if probe.version != "" {
+			if len(c.known) >= nodeVersionLimit {
+				clear(c.known)
+			}
+			c.known[key] = nodeVersion{version: probe.version, readAt: time.Now()}
+		}
+		delete(c.pending, key)
+		close(probe.done)
+		c.mu.Unlock()
+		return probe.version
 	}
-	ctx, cancel := context.WithTimeout(ctx, nodeVersionTimeout)
-	defer cancel()
-	cmd := execabs.CommandContext(ctx, node, "--version")
-	cmd.Dir, cmd.Env = dir, env
-	cmd.WaitDelay = time.Second
-	out, err := output(cmd)
-	version := strings.TrimPrefix(strings.TrimSpace(out), "v")
-	if err != nil || version == "" {
-		return ""
-	}
-	nodeVersions.Lock()
-	defer nodeVersions.Unlock()
-	if len(nodeVersions.known) >= nodeVersionLimit {
-		clear(nodeVersions.known)
-	}
-	nodeVersions.known[key] = nodeVersion{version: version, readAt: time.Now()}
-	return version
+	return ""
 }
 
 func output(cmd *exec.Cmd) (string, error) {

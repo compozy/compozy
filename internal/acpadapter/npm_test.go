@@ -1,6 +1,7 @@
 package acpadapter
 
 import (
+	"context"
 	"errors"
 	"io"
 	"log/slog"
@@ -9,6 +10,7 @@ import (
 	"runtime"
 	"slices"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"testing/synctest"
 
@@ -402,5 +404,78 @@ func TestLaunchEnvironment(t *testing.T) {
 				}
 			})
 		}
+	})
+}
+
+func TestNodeVersion(t *testing.T) {
+	t.Parallel()
+
+	t.Run("Should share a cold Node probe across fifty starts in one directory", func(t *testing.T) {
+		t.Parallel()
+		synctest.Test(t, func(t *testing.T) {
+			cache := newNodeVersionCache()
+			var calls atomic.Int32
+			release := make(chan struct{})
+			read := func() string {
+				calls.Add(1)
+				<-release
+				return "24.0.0"
+			}
+			key := nodeKey{path: "/bin/node", dir: "/project"}
+			results := make(chan string, 50)
+			for range cap(results) {
+				go func() { results <- cache.get(t.Context(), key, read) }()
+			}
+			synctest.Wait()
+			close(release)
+			for range cap(results) {
+				if got := <-results; got != "24.0.0" {
+					t.Fatalf("get() = %q, want 24.0.0", got)
+				}
+			}
+			if got := cache.get(t.Context(), key, read); got != "24.0.0" || calls.Load() != 1 {
+				t.Fatalf("cached version = %q after %d probes, want 24.0.0 after one probe", got, calls.Load())
+			}
+			key.dir = "/other"
+			if got := cache.get(t.Context(), key, func() string { return "22.0.0" }); got != "22.0.0" {
+				t.Fatalf("version in another directory = %q, want 22.0.0", got)
+			}
+		})
+	})
+
+	t.Run("Should cancel a waiter and allow a new owner after the first owner exits", func(t *testing.T) {
+		t.Parallel()
+		synctest.Test(t, func(t *testing.T) {
+			cache := newNodeVersionCache()
+			key := nodeKey{path: "/bin/node", dir: "/project"}
+			first, stopFirst := context.WithCancel(t.Context())
+			defer stopFirst()
+			waiter, stopWaiter := context.WithCancel(t.Context())
+			defer stopWaiter()
+			owner := make(chan string, 1)
+			go func() {
+				owner <- cache.get(first, key, func() string {
+					<-first.Done()
+					return ""
+				})
+			}()
+			synctest.Wait()
+			abandoned := make(chan string, 1)
+			active := make(chan string, 1)
+			go func() { abandoned <- cache.get(waiter, key, func() string { return "unexpected" }) }()
+			go func() { active <- cache.get(t.Context(), key, func() string { return "24.0.0" }) }()
+			synctest.Wait()
+			stopWaiter()
+			if got := <-abandoned; got != "" {
+				t.Fatalf("canceled waiter got %q, want no version", got)
+			}
+			stopFirst()
+			if got := <-owner; got != "" {
+				t.Fatalf("canceled owner got %q, want no version", got)
+			}
+			if got := <-active; got != "24.0.0" {
+				t.Fatalf("active waiter got %q, want 24.0.0", got)
+			}
+		})
 	})
 }

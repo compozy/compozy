@@ -111,6 +111,8 @@ func (e SessionEvent) Validate() error {
 type EventQuery struct {
 	// ReplayShape selects only the fields needed to count and locate canonical replay messages.
 	ReplayShape bool
+	// ToolBoundariesOnly keeps tool attribution without the inputs or results.
+	ToolBoundariesOnly bool
 	// Forward selects the next bounded page even when AfterSequence is zero.
 	Forward        bool
 	ID             string

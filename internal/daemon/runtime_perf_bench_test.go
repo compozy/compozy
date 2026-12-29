@@ -8,6 +8,8 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -17,6 +19,7 @@ import (
 
 	"github.com/compozy/compozy/internal/acp"
 	"github.com/compozy/compozy/internal/api/core"
+	apitest "github.com/compozy/compozy/internal/api/testutil"
 	"github.com/compozy/compozy/internal/browser"
 	"github.com/compozy/compozy/internal/config"
 	"github.com/compozy/compozy/internal/profile"
@@ -32,7 +35,66 @@ import (
 	"github.com/compozy/compozy/internal/workspace"
 	"github.com/compozy/compozy/internal/worktree"
 	compozysdk "github.com/compozy/compozy/sdk/go"
+	"github.com/gin-gonic/gin"
 )
+
+func BenchmarkRuntimeAgentCatalogList(b *testing.B) {
+	catalog := newResourceCatalog(cloneAgentDef)
+	catalog.Replace(1, daemonBenchmarkAgentRecords(256, "ws-bench"))
+	dependency := agentCatalogDependency(catalog)
+	resolved := &workspace.ResolvedWorkspace{ID: "ws-bench"}
+	b.ReportAllocs()
+	for b.Loop() {
+		rows, err := dependency.ListAgentsForWorkspace(b.Context(), resolved)
+		if err != nil || len(rows) != 256 || rows[255].Def.Prompt != "workspace prompt 255" {
+			b.Fatalf("workspace rows = %d, error = %v", len(rows), err)
+		}
+	}
+}
+
+func BenchmarkRuntimeCompactSessionPage(b *testing.B) {
+	commands := make([]store.SessionAdvertisedCommand, 256)
+	for i := range commands {
+		commands[i] = store.SessionAdvertisedCommand{
+			Name: fmt.Sprintf("command-%03d", i), Input: &store.SessionAdvertisedCommandInput{Hint: "input"},
+		}
+	}
+	infos := make([]*session.Info, 50)
+	for i := range infos {
+		infos[i] = &session.Info{
+			ID: fmt.Sprintf("sess-%02d", i), ProfileID: store.DefaultProfileID, AgentName: "coder", Provider: "claude",
+			AdvertisedCommands: commands, ACPCapsKnown: true,
+			ACPCaps: acp.Caps{SupportsLoadSession: true, ConfigOptions: []acp.SessionConfigOption{{
+				ID: "model", Kind: acp.SessionConfigOptionKindSelect, Values: make([]acp.SessionConfigOptionValue, 80),
+			}}},
+			Lineage: &store.SessionLineage{RootSessionID: "root", ParentSessionID: "root", SpawnDepth: 1,
+				PermissionPolicy: store.SessionPermissionPolicy{Tools: []string{"read_file"}, Skills: []string{"review"}},
+			},
+		}
+	}
+	manager := &apitest.StubSessionManager{
+		ListPageFn: func(context.Context, session.ListQuery) (session.ListPage, error) {
+			return session.ListPage{Sessions: infos, Limit: len(infos), Total: len(infos)}, nil
+		},
+	}
+	handlers := core.NewBaseHandlers(&core.BaseHandlerConfig{Sessions: manager, Logger: discardLogger()})
+	engine := gin.New()
+	engine.GET("/sessions", handlers.ListSessions)
+	request := httptest.NewRequestWithContext(
+		b.Context(), http.MethodGet, "/sessions?all_workspaces=true&include_capabilities=false", http.NoBody,
+	)
+	last := []byte(`"id":"sess-49"`)
+	commandsKey := []byte(`"available_commands":[]`)
+	b.ReportAllocs()
+	for b.Loop() {
+		reply := httptest.NewRecorder()
+		engine.ServeHTTP(reply, request)
+		if reply.Code != http.StatusOK || !bytes.Contains(reply.Body.Bytes(), last) ||
+			bytes.Count(reply.Body.Bytes(), commandsKey) != len(infos) {
+			b.Fatalf("compact page status=%d bytes=%d", reply.Code, reply.Body.Len())
+		}
+	}
+}
 
 // Count actual SQLite reads at the resolver boundary, including failed root probes.
 type runtimeRootRegistry struct {

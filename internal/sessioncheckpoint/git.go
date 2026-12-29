@@ -8,6 +8,8 @@ import (
 	"io"
 	"os"
 	"os/exec"
+	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"time"
@@ -60,6 +62,9 @@ func (g gitRepo) stream(ctx context.Context, in io.Reader, out io.Writer, args .
 	// Cancellation goes through StopCommandProcessGroup: an immediate kill would leave ref and index lock files.
 	// #nosec G204 -- The package selects Git subcommands. Paths use separate arguments or stdin. No shell runs.
 	cmd := execabs.CommandContext(context.WithoutCancel(ctx), "git", append(prefix, args...)...)
+	if g.nice > 0 && (args[0] == "pack-objects" || args[0] == "index-pack") {
+		lowerSeedDiskPriority(cmd)
+	}
 	cmd.WaitDelay = gitOutputDrainLimit
 	cmd.Dir, cmd.Stdin, cmd.Stdout = g.dir, in, out
 	cmd.Env = slices.DeleteFunc(procutil.FilteredDaemonEnv(nil), func(entry string) bool {
@@ -117,6 +122,19 @@ func (g gitRepo) stream(ctx context.Context, in io.Reader, out io.Writer, args .
 		return fmt.Errorf("checkpoint Git %s failed: %w", command, err)
 	}
 	return nil
+}
+
+// Seed imports can continue after the capture deadline. Keep interactive Git commands at normal disk priority.
+func lowerSeedDiskPriority(cmd *exec.Cmd) {
+	if runtime.GOOS != "darwin" || cmd.Err != nil || !filepath.IsAbs(cmd.Path) {
+		return
+	}
+	policy, err := execabs.LookPath("/usr/sbin/taskpolicy")
+	if err != nil {
+		return
+	}
+	cmd.Args = append([]string{policy, "-d", "throttle", cmd.Path}, cmd.Args[1:]...)
+	cmd.Path = policy
 }
 
 func exited(err error, code int) bool {

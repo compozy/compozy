@@ -310,6 +310,7 @@ func (d *Driver) initializeConnection(
 
 	process.setCaps(captureCaps(Caps{
 		SteerCapability:       captureSteerCapability(initializeResponse.Meta, process.CapsSnapshot().SteerCapability),
+		SupportsHTTPMCP:       initializeResponse.AgentCapabilities.McpCapabilities.Http,
 		SupportsLoadSession:   initializeResponse.AgentCapabilities.LoadSession,
 		SupportsCloseSession:  initializeResponse.AgentCapabilities.SessionCapabilities.Close != nil,
 		SupportsForkSession:   initializeResponse.AgentCapabilities.SessionCapabilities.Fork != nil,

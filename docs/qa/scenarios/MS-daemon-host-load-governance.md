@@ -4,7 +4,7 @@ area: MS
 title: Keep the host responsive while many agent sessions run
 persona: Dora
 journey: J-drain-daemon-safely
-expected: Agent ACP process groups and every tool they spawn run at `daemon.load.agent_niceness` (default 10, `ps -o nice` shows it on the agent tree); with normalized 1-minute load above `daemon.load.admission_threshold`, scheduled/trigger automation runs, Loop sessions/prompts, and scheduler wakes wait up to `daemon.load.admission_max_wait` while user prompts, user-created sessions, subagent spawns, and manual automation runs start immediately; `compozy doctor -o json` reports the `runtime.load` item (pressured as warning); threshold `0` disables sampling and niceness `0` keeps normal priority. An idle daemon with bound hosted-MCP clients stays near zero CPU (no 100ms projection polling, no 30s model-catalog full hydration for fresh sources).
+expected: Agent ACP process groups and every tool they spawn run at `daemon.load.agent_niceness` (default 10, `ps -o nice` shows it on the agent tree); with normalized 1-minute load above `daemon.load.admission_threshold`, scheduled/trigger automation runs, Loop sessions/prompts, and scheduler wakes wait up to `daemon.load.admission_max_wait` while user prompts, user-created sessions and manual automation runs start immediately. Delegations queue before worktree setup when the host lacks capacity; `compozy doctor -o json` reports the `runtime.load` item (pressured as warning); threshold `0` disables sampling and niceness `0` keeps normal priority. An idle daemon with bound hosted-MCP clients stays near zero CPU (no 100ms projection polling, no 30s model-catalog full hydration for fresh sources).
 entry_points: config.toml [daemon.load]; compozy config get|set daemon.load.*; HTTP/UDS GET /api/doctor; compozy doctor -o json; ps/top on the agent process tree
 qa_status: untested
 bug_ids:
@@ -82,7 +82,19 @@ Agent limit 2026-12-24: set `limits.max_concurrent_agents = 1` in the user `conf
 session in a long turn. A scheduled automation creates no session until that turn ends, and the log has
 `session.start.agent_slot_wait` and then `session.start.agent_slot_acquired`. A spawn from the working session fails after
 20 seconds with `agent_limit_reached`. The due check of an always-on agent stays due and runs after the turn. A new
-session of the user starts at once and the log has `session.start.over_agent_limit`. Remove the key and restart: no start
-waits. Open a home whose earlier General save wrote `max_concurrent_agents = 20` and both
+session of the user starts at once and the log has `session.start.over_agent_limit`. Remove the key and restart. The configured agent limit no longer delays new work. Open a home whose earlier General save wrote `max_concurrent_agents = 20` and both
 `daemon.reload_timeouts` keys: the first load changes the three lines into comments, no limit applies, and a new
 explicit `20` stays.
+
+## Delegated starts
+
+1. Set `limits.max_concurrent_agents = 1`. Restart the daemon.
+2. Delegate 50 async tasks in one active turn. Keep that turn active for more than 20 seconds.
+3. Verify 50 distinct `queued` rows without child sessions or new worktrees. Repeat one idempotency key.
+4. Cancel one queued request. End the parent turn normally.
+5. Verify that 49 requests start in order, one at a time. Confirm one result per task.
+6. Repeat with CPU sampling enabled and a limit above the logical CPU count.
+7. Verify at most three concurrent starts across parents, including worktree setup.
+8. Raise normalized load above the threshold. Confirm that user prompts still start immediately.
+9. Keep the host under pressure through `admission_max_wait`. Verify at most one new delegated start per sample.
+10. Verify that a drain, parent stop or turn interruption prevents pending requests from starting.

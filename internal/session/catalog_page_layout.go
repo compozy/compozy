@@ -78,17 +78,22 @@ func compareSessionCatalogManualPosition(left store.SessionCatalogPosition, righ
 	return compareStringsDescending(left.ID, right.ID)
 }
 
-func pageSessionPlacements(
+func (m *Manager) pageSessionPlacements(
+	ctx context.Context,
 	page []store.SessionInfo,
 	placements map[string]store.SessionPlacement,
-) map[string]store.SessionPlacement {
+) (map[string]store.SessionPlacement, error) {
+	// Only manual order needs off-page placements to select the page.
+	if placements == nil {
+		return m.sessionCatalogPlacements(ctx, page, nil)
+	}
 	selected := make(map[string]store.SessionPlacement)
 	for index := range page {
 		if placement, ok := placements[page[index].ID]; ok {
 			selected[placement.SessionID] = placement
 		}
 	}
-	return selected
+	return selected, nil
 }
 
 // readCatalogPageRows excludes live identities from the durable count, then

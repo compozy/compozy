@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/compozy/compozy/internal/config"
+	"golang.org/x/sync/semaphore"
 )
 
 type Workspace struct {
@@ -54,6 +55,7 @@ type Service struct {
 	sessions            SessionGuard
 	deliverySessions    ManagedDeliverySessions
 	locks               *RepositoryLocks
+	checkoutSlots       *semaphore.Weighted
 	usage               *worktreeUsageLocks
 	hooks               HookDispatcher
 	events              EventSink
@@ -94,9 +96,10 @@ func NewService(store Store, runner GitRunner, opts ...Option) *Service {
 	s := &Service{
 		store: store, runner: runner, capability: NewCapabilityGate(runner),
 		locks: NewRepositoryLocks(8), now: time.Now, newID: generateID, getenv: os.Getenv, environ: os.Environ,
-		usage:  newWorktreeUsageLocks(),
-		hosts:  newSSHHosts(),
-		logger: slog.Default(), discovery: make(map[string]discoveryCacheEntry),
+		checkoutSlots: semaphore.NewWeighted(maxConcurrentCheckouts),
+		usage:         newWorktreeUsageLocks(),
+		hosts:         newSSHHosts(),
+		logger:        slog.Default(), discovery: make(map[string]discoveryCacheEntry),
 		scans:   newDiscoveryScans(),
 		catalog: newCatalogBroadcaster(), creates: make(map[string]*createOperation),
 		exits: make(map[string]*exitOperationControl),

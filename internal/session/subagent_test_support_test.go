@@ -674,6 +674,10 @@ func (r *subagentTestRuntime) Stop(ctx context.Context, id string) error {
 	}
 	return nil
 }
+func (*subagentTestRuntime) ReleaseCompleted(context.Context, string, string, int64) error {
+	return nil
+}
+
 func (r *subagentTestRuntime) Result(_ context.Context, id string) (subagentTurnResult, error) {
 	r.mu.Lock()
 	defer r.mu.Unlock()

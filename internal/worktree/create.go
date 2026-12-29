@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"os"
 	"path/filepath"
 	"strings"
 
@@ -345,12 +344,7 @@ func (s *Service) validateCreateUnderLock(
 func (s *Service) validateCreateDestination(
 	ctx context.Context, workspace Workspace, commonDir string, item Worktree, options CreateOptions,
 ) error {
-	if _, err := os.Lstat(item.Path); err == nil {
-		return refusal(ErrPathExists, item.Path)
-	} else if !errors.Is(err, os.ErrNotExist) {
-		return fmt.Errorf("worktree: inspect create path: %w", err)
-	}
-	if err := s.validateCreatePath(ctx, workspace, item.Path, options.Path != "", item.ID); err != nil {
+	if err := s.validateCheckoutDestination(ctx, workspace, item, options); err != nil {
 		return err
 	}
 	entries, err := s.readWorktreeList(ctx, workspace.Root, commonDir)
@@ -404,13 +398,7 @@ func (s *Service) materializePending(
 			return refusal(ErrBaseRefNotFound, diagnostics.RedactAndBound(string(stderr), 2048))
 		}
 	}
-	if err := s.setPending(ctx, item, PhaseCheckout); err != nil {
-		return err
-	}
-	if err := s.validateCreatePath(ctx, workspace, item.Path, options.Path != "", item.ID); err != nil {
-		return err
-	}
-	if err := s.addCheckout(ctx, workspace, *item, options.DonorPath); err != nil {
+	if err := s.checkoutPending(ctx, workspace, item, options); err != nil {
 		return err
 	}
 	gitDir, err := s.resolveGitDir(ctx, item.Path)

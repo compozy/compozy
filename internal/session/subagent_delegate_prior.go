@@ -45,7 +45,9 @@ func (s *subagentService) trackFlight(id string) func() {
 	s.mu.Unlock()
 	return sync.OnceFunc(func() {
 		s.mu.Lock()
-		delete(s.flights, id)
+		if s.flights[id] == flight {
+			delete(s.flights, id)
+		}
 		close(flight.done)
 		s.mu.Unlock()
 	})

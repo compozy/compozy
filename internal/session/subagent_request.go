@@ -320,8 +320,7 @@ func subagentFirstLine(text string, limit int) string {
 
 func (m *Manager) validateSubagentSpawn(ctx context.Context, parent *Info, opts *SpawnOpts) error {
 	active, ok := m.Get(parent.ID)
-	if !ok || !active.IsPrompting() || active.promptCancellationRequested(active.CurrentTurnID()) ||
-		(opts.ParentTurnID != "" && active.CurrentTurnID() != opts.ParentTurnID) {
+	if !ok || !active.permitsSubagentStart(opts) {
 		return ErrSubagentParentNotActive
 	}
 	if opts.Subagent == nil {

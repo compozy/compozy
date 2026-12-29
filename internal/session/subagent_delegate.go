@@ -58,34 +58,33 @@ func (s *subagentService) delegationPermissions(
 	return mode, policy, resolvedParent, nil
 }
 
+type subagentResolution struct {
+	target      SubagentTarget
+	mode, limit compozyconfig.PermissionMode
+	policy      store.SessionPermissionPolicy
+	authority   *store.SessionPermissionPolicy
+}
+
 func (s *subagentService) resolveDelegationTarget(
-	ctx context.Context,
-	parent *Info,
-	req SubagentRequest,
-) (
-	SubagentTarget,
-	compozyconfig.PermissionMode,
-	store.SessionPermissionPolicy,
-	*store.SessionPermissionPolicy,
-	error,
-) {
+	ctx context.Context, parent *Info, req SubagentRequest,
+) (subagentResolution, error) {
 	limit, err := s.runtime.PermissionLimit(ctx, parent, req.Target)
 	if err != nil {
-		return SubagentTarget{}, "", store.SessionPermissionPolicy{}, nil, fmt.Errorf(
+		return subagentResolution{}, fmt.Errorf(
 			"session: resolve subagent permission limit: %w",
 			err,
 		)
 	}
 	mode, policy, resolvedParent, err := s.delegationPermissions(ctx, parent, req, limit)
 	if err != nil {
-		return SubagentTarget{}, "", store.SessionPermissionPolicy{}, nil, fmt.Errorf(
+		return subagentResolution{}, fmt.Errorf(
 			"session: resolve subagent delegation policy: %w",
 			err,
 		)
 	}
 	target, err := s.runtime.Resolve(ctx, parent, req.Target)
 	if err != nil {
-		return SubagentTarget{}, "", store.SessionPermissionPolicy{}, nil, fmt.Errorf(
+		return subagentResolution{}, fmt.Errorf(
 			"session: resolve subagent target: %w",
 			err,
 		)
@@ -93,7 +92,7 @@ func (s *subagentService) resolveDelegationTarget(
 	if req.Target.ACPOptions == nil {
 		target.ACPOptions = RestrictInheritedACPOptions(target.Provider, cmp.Or(mode, limit.Mode), target.ACPOptions)
 	}
-	return target, mode, policy, resolvedParent, nil
+	return subagentResolution{target: target, mode: mode, limit: limit.Mode, policy: policy, authority: resolvedParent}, nil
 }
 
 func (s *subagentService) Delegate(ctx context.Context, req SubagentRequest) (result Subagent, resultErr error) {
@@ -130,8 +129,12 @@ func (s *subagentService) Delegate(ctx context.Context, req SubagentRequest) (re
 		unlock()
 		return s.replay(ctx, &existing)
 	}
+	if s.hasQueuedStart(id) {
+		unlock()
+		return Subagent{}, ErrSubagentNotFound
+	}
 	// A saved delegation replayed above outlives its target, so only new work resolves permissions.
-	target, mode, policy, resolvedParent, err := s.resolveDelegationTarget(ctx, snap.Info, req)
+	resolution, err := s.resolveDelegationTarget(ctx, snap.Info, req)
 	if err != nil {
 		unlock()
 		return Subagent{}, err
@@ -148,7 +151,7 @@ func (s *subagentService) Delegate(ctx context.Context, req SubagentRequest) (re
 			return Subagent{}, err
 		}
 	}
-	row, created, err := s.reserveDelegation(ctx, req, target, depth, fingerprint)
+	row, created, err := s.reserveDelegation(ctx, req, resolution.target, depth, fingerprint)
 	if err != nil {
 		unlock()
 		if errors.Is(err, store.ErrSubagentIdempotencyConflict) {
@@ -161,13 +164,18 @@ func (s *subagentService) Delegate(ctx context.Context, req SubagentRequest) (re
 		return s.replay(ctx, &row)
 	}
 	finishFlight := s.trackFlight(id)
-	defer finishFlight()
 	s.publish(ctx, &row)
 	s.runtime.PublishParent(ctx, row.ParentSessionID)
+	opts := subagentSpawnOptions(&row, resolution.target, resolution.mode, resolution.policy)
+	opts.resolvedParentAuthority = resolution.authority
+	start := &subagentStart{req: req, parent: snap.Info, row: row, opts: opts, finish: finishFlight}
+	queued, err := s.scheduleSubagent(ctx, start, resolution.limit)
 	unlock()
-	opts := subagentSpawnOptions(&row, target, mode, policy)
-	opts.resolvedParentAuthority = resolvedParent
-	return s.launchDelegation(ctx, req, snap.Info, &row, &opts, finishFlight)
+	if err != nil {
+		defer finishFlight()
+		return s.failDelegation(ctx, &row, "", err)
+	}
+	return s.acceptSubagentStart(ctx, req, &row, start, queued)
 }
 
 // savedDelegation returns the delegation already stored for an idempotency key.
@@ -250,7 +258,7 @@ func (s *subagentService) startDelegation(
 	}
 	finishFlight()
 	// Stop can win while the provider starts; never admit work after that boundary.
-	caller, err := s.caller(ctx, req.Caller)
+	caller, err := s.delegationParent(ctx, req.Caller, opts)
 	if err != nil {
 		return s.failDelegation(ctx, row, child, err)
 	}
@@ -265,6 +273,8 @@ func (s *subagentService) startDelegation(
 		return s.failDelegation(ctx, row, child, err)
 	} else if store.IsSubagentStatusTerminal(current.Status) {
 		return s.stopCanceledDelegation(ctx, row, &current, child)
+	} else if opts.queuedGrant != nil && current.Delivery == store.SubagentDeliveryDisposed {
+		return s.failDelegation(ctx, row, child, ErrSubagentParentNotActive)
 	}
 	if err = s.runtime.Admit(ctx, row, s.firstPrompt(ctx, row, req.Task), false); err != nil {
 		if current, readErr := s.store.GetSubagentByID(ctx, id); readErr == nil &&
@@ -284,7 +294,7 @@ func (s *subagentService) startDelegation(
 		return Subagent{}, err
 	}
 	if req.Mode == SubagentModeWait {
-		return s.wait(ctx, row, req.Timeout)
+		return presentSubagent(row), nil
 	}
 	return s.Get(ctx, row.WorkspaceID, id)
 }
@@ -316,7 +326,7 @@ func (s *subagentService) handleSubagentSpawnFailure(
 	if row.Isolation == SubagentIsolationWorktree {
 		return s.failIsolatedDelegation(ctx, row, child, err)
 	}
-	if errors.Is(err, ErrSubagentCapabilityDenied) {
+	if errors.Is(err, ErrSubagentCapabilityDenied) && !queuedStart(ctx, row) {
 		if deleteErr := s.store.DeleteReserved(context.WithoutCancel(ctx), id); deleteErr != nil {
 			return Subagent{}, errors.Join(err, deleteErr)
 		}
@@ -392,8 +402,9 @@ func (s *subagentService) replay(ctx context.Context, row *store.SessionSubagent
 	}
 	s.mu.Lock()
 	flight := s.flights[row.ID]
+	queued := flight != nil && flight.grant != nil
 	s.mu.Unlock()
-	if flight == nil {
+	if flight == nil || queued {
 		return presentSubagent(row), nil
 	}
 	timer := time.NewTimer(defaultLifecycleTimeout)

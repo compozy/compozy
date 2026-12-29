@@ -71,6 +71,37 @@ func BenchmarkRuntimeCatalogPage(b *testing.B) {
 	}
 }
 
+func BenchmarkRuntimeLabelCatalogPage(b *testing.B) {
+	db := runtimeCatalogFixture(b)
+	ctx := b.Context()
+	for _, active := range []int{10, 20, 50} {
+		b.Run(fmt.Sprintf("Active%d", active), func(b *testing.B) {
+			q := store.SessionCatalogPageQuery{
+				ReadScope: store.ReadScope{ProfileID: store.DefaultProfileID}, WorkspaceID: "ws-perf",
+				Limit: 50, Sort: "recent", Labels: &store.LabelQuery{Include: true},
+				Overlay: &store.SessionCatalogOverlay{},
+			}
+			stamp := store.FormatTimestamp(time.Date(2026, 11, 2, 12, 0, 0, 0, time.UTC))
+			for i := range active {
+				id := fmt.Sprintf("perf-session-%04d", i*4)
+				q.ExcludeIDs = append(q.ExcludeIDs, id)
+				q.Overlay.LabelLive = append(q.Overlay.LabelLive, store.LabelLiveRow{
+					ID: id, Profile: store.DefaultProfileID, Workspace: q.WorkspaceID, Match: true,
+					Badge: "running", Created: stamp, Primary: stamp, Secondary: stamp,
+				})
+			}
+			b.ReportAllocs()
+			for b.Loop() {
+				page, err := db.PageSessions(ctx, q)
+				if err != nil || len(page.Sessions) != 50 || page.Total != 2048 ||
+					page.Working != active || page.Labels.Next == nil {
+					b.Fatalf("rows=%d total=%d working=%d error=%v", len(page.Sessions), page.Total, page.Working, err)
+				}
+			}
+		})
+	}
+}
+
 // Cover both live human history and agent history left by a queue clear.
 func BenchmarkRuntimeSessionInputSummary(b *testing.B) {
 	for _, tc := range []struct {

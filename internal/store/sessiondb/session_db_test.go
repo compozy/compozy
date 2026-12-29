@@ -7494,6 +7494,47 @@ func TestSessionDBQueryOrderedBySequence(t *testing.T) {
 		}
 	})
 
+	t.Run("Should read tool boundaries without loading blobs and preserve child attribution", func(t *testing.T) {
+		t.Parallel()
+
+		ctx := t.Context()
+		db := openTestSessionDB(t, "sess-reply-boundaries")
+		payload := strings.Repeat("tool output ", contentBlobMinBytes)
+		for _, event := range []SessionEvent{
+			{Type: acp.EventTypeToolCall, Content: `{"type":"tool_call","tool_input":{"text":"inline payload"}}`},
+			{Type: acp.EventTypeToolResult, Content: fmt.Sprintf(
+				`{"type":"tool_result","PARENT_TOOL_CALL_ID":"inner","tool_result":{"content":%q}}`, payload)},
+			{Type: acp.EventTypeAgentMessage, Content: `{"type":"agent_message","text":"answer"}`},
+		} {
+			event.TurnID, event.AgentName = "current", "coder"
+			if err := db.Record(ctx, event); err != nil {
+				t.Fatal(err)
+			}
+		}
+		full, err := db.Query(ctx, EventQuery{})
+		if err != nil || len(full) != 3 || !strings.Contains(full[1].Content, payload) {
+			t.Fatalf("full event payload missing, err = %v", err)
+		}
+		var encoding int
+		if err := db.db.QueryRowContext(ctx, "SELECT content_encoding FROM events WHERE sequence = 2").
+			Scan(&encoding); err != nil || encoding != contentReferenced {
+			t.Fatalf("tool encoding = %d, %v, want a blob", encoding, err)
+		}
+		page, err := db.Query(ctx, EventQuery{ToolBoundariesOnly: true, Limit: 3})
+		if err != nil {
+			t.Fatal(err)
+		}
+		assertEventSequences(t, page, []int64{1, 2, 3})
+		if page[2] != full[2] || strings.Contains(page[0].Content, "inline payload") ||
+			strings.Contains(page[1].Content, payload) || strings.Contains(page[1].Content, contentMarkerPrefix) {
+			t.Fatal("the reply query changed the answer or returned a tool payload")
+		}
+		nested, err := transcript.UnmarshalAgentEvent(page[1].Content)
+		if err != nil || nested.ParentToolCallID() != "inner" {
+			t.Fatalf("tool parent = %q, %v", nested.ParentToolCallID(), err)
+		}
+	})
+
 	t.Run("Should preserve the replay projection and order across an archived gap", func(t *testing.T) {
 		t.Parallel()
 

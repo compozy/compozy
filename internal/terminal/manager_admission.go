@@ -29,15 +29,17 @@ func (m *Service) reserveAdmission(ctx context.Context, request OpenRequest, set
 		m.mu.Unlock()
 		return nil, err
 	}
-	workspaceIDs, daemonIDs := m.liveTerminalsLocked(scope)
-	workspaceCount := len(workspaceIDs) + m.pendingByScope[scope]
-	daemonCount := len(daemonIDs) + m.pendingDaemon
+	workspaceCount, daemonCount := m.liveCountsLocked(scope)
+	workspaceCount += m.pendingByScope[scope]
+	daemonCount += m.pendingDaemon
 	if workspaceCount >= settings.MaxPerWorkspace {
+		workspaceIDs, _ := m.liveTerminalsLocked(scope)
 		m.mu.Unlock()
 		m.rejectAtLimit(ctx, request, limitScopeWorkspace, workspaceCount, settings.MaxPerWorkspace)
 		return nil, limitError(workspaceCount, settings.MaxPerWorkspace, workspaceIDs)
 	}
 	if daemonCount >= settings.MaxPerDaemon {
+		_, daemonIDs := m.liveTerminalsLocked(scope)
 		m.mu.Unlock()
 		m.rejectAtLimit(ctx, request, limitScopeDaemon, daemonCount, settings.MaxPerDaemon)
 		return nil, limitError(daemonCount, settings.MaxPerDaemon, daemonIDs)
@@ -83,8 +85,8 @@ func (m *Service) reserveHiddenExec(ctx context.Context, request OpenRequest, se
 		m.mu.Unlock()
 		return nil, err
 	}
-	_, daemonIDs := m.liveTerminalsLocked(terminalScope{})
-	running := len(daemonIDs) + m.pendingDaemon + m.pendingExecs
+	_, running := m.liveCountsLocked(terminalScope{})
+	running += m.pendingDaemon + m.pendingExecs
 	if running/execCeilingFactor >= settings.MaxPerDaemon {
 		m.mu.Unlock()
 		ceiling := settings.MaxPerDaemon * execCeilingFactor
@@ -114,6 +116,19 @@ func (m *Service) admissionClosedLocked(workspaceID string) error {
 	return nil
 }
 
+// Only a refusal needs sorted terminal IDs.
+func (m *Service) liveCountsLocked(scope terminalScope) (workspace, daemon int) {
+	for key, item := range m.terminals {
+		if !item.exited() {
+			daemon++
+			if key.workspaceID == scope.workspaceID && key.profileID == scope.profileID {
+				workspace++
+			}
+		}
+	}
+	return workspace, daemon
+}
+
 // liveTerminalsLocked returns the sorted IDs of the terminals that still run, for one scope and for
 // the daemon. The caller holds mu.
 func (m *Service) liveTerminalsLocked(scope terminalScope) (workspaceIDs, daemonIDs []string) {
@@ -135,11 +150,11 @@ func (m *Service) liveTerminalsLocked(scope terminalScope) (workspaceIDs, daemon
 // next terminal that somebody opens is refused, and this line tells why.
 func (m *Service) logExecOverLimit(info *Info, settings Settings) {
 	m.mu.RLock()
-	workspaceIDs, daemonIDs := m.liveTerminalsLocked(terminalScope{workspaceID: info.WS, profileID: info.ProfileID})
+	workspace, daemon := m.liveCountsLocked(terminalScope{workspaceID: info.WS, profileID: info.ProfileID})
 	m.mu.RUnlock()
-	limit, current, maximum := limitScopeWorkspace, len(workspaceIDs), settings.MaxPerWorkspace
+	limit, current, maximum := limitScopeWorkspace, workspace, settings.MaxPerWorkspace
 	if current != maximum+1 {
-		limit, current, maximum = limitScopeDaemon, len(daemonIDs), settings.MaxPerDaemon
+		limit, current, maximum = limitScopeDaemon, daemon, settings.MaxPerDaemon
 	}
 	if current != maximum+1 {
 		return

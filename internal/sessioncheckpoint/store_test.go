@@ -12,6 +12,7 @@ import (
 	"strings"
 	"syscall"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/compozy/compozy/internal/testutil"
@@ -512,6 +513,32 @@ func TestStore(t *testing.T) {
 		}
 	})
 
+	t.Run("Should bound capture queue time and release the checkout after a timeout", func(t *testing.T) {
+		t.Parallel()
+		f := newFixture(t)
+		f.write("a", "unborn")
+		synctest.Test(t, func(t *testing.T) {
+			if !f.store.captureSlots.TryAcquire(maxConcurrentCaptures) {
+				t.Fatal("capture slots are busy")
+			}
+			defer f.store.captureSlots.Release(maxConcurrentCaptures)
+			const budget = time.Second
+			result, err := f.store.CaptureAfter(t.Context(), f.root, AfterRef("s", "m"), CaptureOptions{Timeout: budget})
+			if !errors.Is(err, context.DeadlineExceeded) || result.RefName != "" ||
+				!result.Stats.QueueExpired || result.Stats.Queue != budget || result.Stats.Lock != budget {
+				t.Fatalf("queued capture = %+v, %v", result, err)
+			}
+			if _, err := os.Stat(filepath.Join(f.store.shadow(f.root).dir, "HEAD")); !errors.Is(err, os.ErrNotExist) {
+				t.Fatalf("a queued capture initialized the shadow: %v", err)
+			}
+		})
+		f.capture("")
+		if !f.store.captureSlots.TryAcquire(maxConcurrentCaptures) {
+			t.Fatal("the completed capture kept a slot")
+		}
+		f.store.captureSlots.Release(maxConcurrentCaptures)
+	})
+
 	t.Run(
 		"Should include checkout lock contention in the deadline and release it without lock files",
 		func(t *testing.T) {
@@ -657,6 +684,20 @@ func TestStore(t *testing.T) {
 
 func TestSeed(t *testing.T) {
 	t.Parallel()
+	t.Run("Should preserve the resolved Git path and each argument under the disk policy", func(t *testing.T) {
+		t.Parallel()
+		git := filepath.Join(t.TempDir(), "custom git")
+		cmd := exec.CommandContext(t.Context(), git, "index-pack", "--stdin", "pack file")
+		lowerSeedDiskPriority(cmd)
+		want := []string{git, "index-pack", "--stdin", "pack file"}
+		const policy = "/usr/sbin/taskpolicy"
+		if _, err := exec.LookPath(policy); err == nil && runtime.GOOS == "darwin" {
+			want = append([]string{policy, "-d", "throttle"}, want...)
+		}
+		if cmd.Path != want[0] || !slices.Equal(cmd.Args, want) {
+			t.Fatalf("command = %s %q, want %q", cmd.Path, cmd.Args, want)
+		}
+	})
 	// Git compares whole seconds, so an object of the present second does not expire.
 	expire := func(t *testing.T, dir string) {
 		t.Helper()

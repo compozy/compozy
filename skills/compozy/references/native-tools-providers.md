@@ -11,7 +11,7 @@ Provider adapter tools (toolset `compozy__provider_adapters`): `compozy__provide
 manages. It never contacts npm. `compozy__provider_adapter_manage` (`provider_id`, `action`) runs
 `check`, `update`, or `rollback`. `update` returns with the state `installing`. Read the status again
 for the result. `tool_conflict` means that another operation runs, that no previous version exists, or
-that the provider has a custom command and thus no managed adapter. CLI fallback:
+that the provider has no managed adapter. CLI fallback:
 `compozy provider adapter status|check|update|rollback <provider>`. See
 `references/runtime-operations-providers.md#managed-acp-adapters`.
 

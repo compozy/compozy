@@ -76,6 +76,9 @@ type SpawnOpts struct {
 	// resolvedParentAuthority carries a parent ceiling already computed by the caller
 	// (such as subagent delegation) so prepareSpawn does not recompute it.
 	resolvedParentAuthority *store.SessionPermissionPolicy
+	// Only a reserved delegation can outlive the turn that requested it.
+	queuedGrant          *subagentStartGrant
+	subagentSlotReserved bool
 }
 
 type permissionCategory struct {
@@ -222,7 +225,7 @@ func (m *Manager) prepareSpawnWithPolicies(
 			return SpawnOpts{}, nil, nil, zeroPolicy, zeroPolicy, err
 		}
 	}
-	if err := ValidatePermissionSubset(parentPolicy, childPolicy); err != nil {
+	if err := normalized.validateSpawnAuthority(parentPolicy, childPolicy); err != nil {
 		return SpawnOpts{}, nil, nil, zeroPolicy, zeroPolicy, err
 	}
 
@@ -246,7 +249,7 @@ func (m *Manager) prepareSpawnWithPolicies(
 		if err != nil {
 			return SpawnOpts{}, nil, nil, zeroPolicy, zeroPolicy, err
 		}
-		if err := ValidatePermissionSubset(parentPolicy, childPolicy); err != nil {
+		if err := normalized.validateSpawnAuthority(parentPolicy, childPolicy); err != nil {
 			return SpawnOpts{}, nil, nil, zeroPolicy, zeroPolicy, err
 		}
 	}

@@ -1453,6 +1453,80 @@ func TestSupervisionReleasesIdleRuntime(t *testing.T) {
 		}
 	}
 
+	for _, tc := range []struct {
+		name            string
+		disabled        bool
+		staleTurn       bool
+		staleGeneration bool
+		unknown         bool
+		toolRunning     bool
+		release         bool
+	}{
+		{name: "Should release after completion despite fresh progress evidence", release: true},
+		{name: "Should keep the completed runtime when idle release is disabled", disabled: true},
+		{name: "Should keep the runtime of a later turn", staleTurn: true},
+		{name: "Should keep a replacement runtime", staleGeneration: true},
+		{name: "Should retain a completed runtime if a work source fails", unknown: true},
+		{name: "Should retain a completed runtime with a live ACP tool", toolRunning: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			cfg := testSupervisionConfig()
+			cfg.IdleReleaseAfter = time.Hour
+			if tc.disabled {
+				cfg.IdleReleaseAfter = 0
+			}
+			h, target, clock, _ := idleReleaseHarness(t, nil, WithSessionSupervision(cfg))
+			events, err := h.manager.Prompt(testutil.Context(t), target.ID, "child task")
+			if err != nil {
+				t.Fatal(err)
+			}
+			drainPromptEvents(t, events)
+			target.mu.RLock()
+			turn, generation := target.lastReleasedTurnID, target.RuntimeGeneration
+			target.mu.RUnlock()
+			if turn == "" {
+				t.Fatal("the completed prompt has no turn ID")
+			}
+			if tc.staleTurn {
+				turn = "older-turn"
+			}
+			if tc.staleGeneration {
+				generation--
+			}
+			h.manager.recordWorkProgress(target, clock())
+			h.manager.SetWorkSignalSources(WorkSignalSource{
+				Kind: WorkSignalToolRunning,
+				Source: SignalSourceFunc(func(context.Context, string) ([]WorkSignal, error) {
+					if tc.unknown {
+						return nil, errors.New("tool registry unavailable")
+					}
+					if tc.toolRunning {
+						return []WorkSignal{{
+							Kind: WorkSignalToolRunning, Since: clock(), ValidUntil: clock().Add(time.Minute),
+						}}, nil
+					}
+					return nil, nil
+				}),
+			})
+			runtime := managerSubagentRuntime{m: h.manager}
+			if err := runtime.ReleaseCompleted(t.Context(), target.ID, turn, generation); err != nil {
+				t.Fatal(err)
+			}
+			info := target.Info()
+			if tc.release {
+				release := target.runtimeBindingSnapshot().runtimeRelease
+				if release == nil || release.process != nil || release.acpSessionID != info.ACPSessionID {
+					t.Fatal("the release must retain the ACP session ID and discard the verified process")
+				}
+			}
+			if info.State != StateActive || (info.RuntimeStatus == RuntimeStatusUnbound) != tc.release ||
+				(target.processHandle() == nil) != tc.release {
+				t.Fatalf("completed session = %s/%s, want release = %t", info.State, info.RuntimeStatus, tc.release)
+			}
+		})
+	}
+
 	// Idle detachment must retain the latest provider observation, not startup confirmation.
 	t.Run("Should preserve revoked Fast and reduced effort through idle release", func(t *testing.T) {
 		h, target, clock, advance := idleReleaseHarness(t, nil)
@@ -1771,6 +1845,10 @@ func TestSupervisionReleasesIdleRuntime(t *testing.T) {
 		if meta := readMeta(t, target.MetaPath()); meta.Liveness == nil || meta.Liveness.SubprocessPID == 0 {
 			t.Fatalf("failed release liveness = %#v, want the unverified process identity kept", meta.Liveness)
 		}
+		release := target.runtimeBindingSnapshot().runtimeRelease
+		if release == nil || release.unverifiedProcess() == nil {
+			t.Fatal("the failed release lost ownership of its process")
+		}
 		_, before := driverCounts(h)
 		if _, err := h.manager.Prompt(testutil.Context(t), target.ID, "too early"); !errors.Is(err, stopErr) {
 			t.Fatalf("Prompt() while the released process runs error = %v, want the refused stop", err)
@@ -1783,6 +1861,9 @@ func TestSupervisionReleasesIdleRuntime(t *testing.T) {
 			t.Fatalf("Prompt() after the released process exit error = %v", err)
 		}
 		drainPromptEvents(t, events)
+		if release.process != nil {
+			t.Fatal("the verified retry retained the stopped process")
+		}
 		_, starts := driverCounts(h)
 		if last := starts[len(starts)-1]; last.ResumeSessionID != acpSessionID {
 			t.Fatalf("rebind ResumeSessionID = %q, want session/load of %q", last.ResumeSessionID, acpSessionID)
@@ -2083,7 +2164,7 @@ func TestIdleReleaseRollbackCommands(t *testing.T) {
 	latest := []store.SessionAdvertisedCommand{{Name: "compact"}}
 	proc.commandsSnapshotFn = func() ([]store.SessionAdvertisedCommand, bool) { return latest, true }
 	target.replaceAdvertisedCommands(latest, h.manager.now())
-	release := &runtimeRelease{process: proc, done: make(chan struct{})}
+	release := newRuntimeRelease(target.Info().ACPSessionID, proc)
 	target.mu.Lock()
 	target.process = nil
 	target.runtimeRelease = release

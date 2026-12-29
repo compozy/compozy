@@ -125,22 +125,39 @@ func Adapters() ([]Adapter, error) {
 	), nil
 }
 
-// Match returns the managed adapter of a command that equals a built-in default,
-// and the arguments that the adapter receives. Every other command is a user choice.
+// WrapperFlag opts a setup executable into managed adapter selection.
+const WrapperFlag = "--compozy-acp"
+
+// Match keeps the configured wrapper and manages only an exact built-in command.
 func Match(command string) (Adapter, []string, bool) {
 	parsed, err := compozyconfig.ParseLaunchCommand(command)
-	if err != nil || parsed.Executable != "npx" || slices.ContainsFunc(parsed.Environment, selectsPackage) {
+	if err != nil {
+		return Adapter{}, nil, false
+	}
+	return MatchLaunch(parsed)
+}
+
+// MatchLaunch shares one selection rule between provider status and local launches.
+func MatchLaunch(parsed compozyconfig.LaunchCommand) (Adapter, []string, bool) {
+	args := parsed.Args
+	if parsed.Executable != "npx" {
+		if len(args) < 2 || args[0] != WrapperFlag || args[1] != "npx" {
+			return Adapter{}, nil, false
+		}
+		args = args[2:]
+	}
+	if slices.ContainsFunc(parsed.Environment, selectsPackage) {
 		return Adapter{}, nil, false
 	}
 	c, err := loadCatalog()
 	if err != nil {
 		return Adapter{}, nil, false
 	}
-	adapter, ok := c.commands[commandKey(parsed.Args)]
+	adapter, ok := c.commands[commandKey(args)]
 	if !ok {
 		return Adapter{}, nil, false
 	}
-	return adapter, slices.Clone(parsed.Args[2:]), true
+	return adapter, slices.Clone(args[2:]), true
 }
 
 // selectsPackage reports an assignment that can change the package or the runtime

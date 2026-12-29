@@ -74,6 +74,13 @@ func (d *Driver) Start(ctx context.Context, opts StartOpts) (process *AgentProce
 			!d.failedStartProcessExited(process) {
 			return survivingProcess(process, startErr), startErr
 		}
+		// A completed bind consumes the launch identity even if session/new times out.
+		if normalized.RenewHostedMCP != nil {
+			normalized.MCPServers, err = normalized.RenewHostedMCP(ctx)
+			if err != nil {
+				return nil, WrapFailure(store.FailureStartup, "failed to renew the hosted MCP launch", errors.Join(startErr, err))
+			}
+		}
 		trace.logger.Warn("acp: retry session/new on a fresh process", "attempt", attempt+2)
 	}
 	return nil, startErr

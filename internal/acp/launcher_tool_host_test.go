@@ -26,10 +26,12 @@ import (
 	diagnosticspkg "github.com/compozy/compozy/internal/diagnostics"
 	"github.com/compozy/compozy/internal/fileutil"
 	"github.com/compozy/compozy/internal/procutil"
+	"github.com/compozy/compozy/internal/providerexec"
 	"github.com/compozy/compozy/internal/providers"
 	"github.com/compozy/compozy/internal/store"
 	"github.com/compozy/compozy/internal/subprocess"
 	"github.com/compozy/compozy/internal/testutil"
+	"github.com/compozy/compozy/internal/toolmeta"
 	"github.com/compozy/compozy/internal/toolruntime"
 	shellquote "github.com/kballard/go-shellquote"
 )
@@ -1748,11 +1750,12 @@ func TestLocalLauncherManagedAdapter(t *testing.T) {
 	baseline := adapters[slices.IndexFunc(adapters, func(a acpadapter.Adapter) bool { return a.ID == id })].Baseline
 
 	type fixture struct {
-		root     string
-		manager  *acpadapter.Manager
-		launcher *localLauncher
-		start    func(*testing.T) *AgentProcess
-		calls    func(*testing.T) []string
+		root      string
+		manager   *acpadapter.Manager
+		launcher  *localLauncher
+		start     func(*testing.T) *AgentProcess
+		startWith func(*testing.T, string) *AgentProcess
+		calls     func(*testing.T) []string
 	}
 	newFixture := func(t *testing.T, files ...string) fixture {
 		t.Helper()
@@ -1777,12 +1780,21 @@ mkdir -p node_modules/pi-acp
 echo '{"name":"pi-acp","version":"'$version'","bin":{"pi-acp":"index.js"}}' > node_modules/pi-acp/package.json
 : > node_modules/pi-acp/index.js
 `,
+			"setup": `test "$1" = --compozy-acp || exit 9
+case "$PATH" in *ROOT/node_modules/.bin*) exit 10;; esac
+shift
+echo "setup:$ACP_TEST_ACCOUNT" >> ROOT/calls
+export CODEX_HOME="ROOT/account"
+exec "$@"
+`,
 			"node": `if [ "$1" = --version ]; then echo v24.0.0; exit 0; fi
+if [ "$ACP_TEST_ACCOUNT" = demo ]; then test "$CODEX_HOME" = "ROOT/account" || exit 11; fi
 echo "node $1" >> ROOT/calls
 case "$1" in */NEXT/*) test ! -f ROOT/broken || exit 1;; esac
 exec HELPER
 `,
-			"npx": `echo npx >> ROOT/calls
+			"npx": `if [ "$ACP_TEST_ACCOUNT" = demo ]; then test "$CODEX_HOME" = "ROOT/account" || exit 12; fi
+echo npx >> ROOT/calls
 case "$*" in *'--call exit 0'*) exit 0;; esac
 exec HELPER
 `,
@@ -1829,22 +1841,26 @@ exec HELPER
 		launcher.adapters = func() *acpadapter.Manager { return manager }
 		driver := New(WithLogger(testDiscardLogger()))
 		driver.launcher = launcher
+		startWith := func(t *testing.T, command string) *AgentProcess {
+			t.Helper()
+			process, err := driver.Start(t.Context(), StartOpts{
+				AgentName:  "managed-adapter",
+				Command:    command,
+				Cwd:        root,
+				Env:        env,
+				Inspection: true,
+			})
+			if err != nil {
+				t.Fatalf("Start() error = %v", err)
+			}
+			t.Cleanup(func() { stopProcess(t, driver, process) })
+			return process
+		}
 		return fixture{
-			root: root, manager: manager, launcher: launcher,
+			root: root, manager: manager, launcher: launcher, startWith: startWith,
 			start: func(t *testing.T) *AgentProcess {
 				t.Helper()
-				process, err := driver.Start(t.Context(), StartOpts{
-					AgentName:  "managed-adapter",
-					Command:    "npx -y pi-acp@latest",
-					Cwd:        root,
-					Env:        env,
-					Inspection: true,
-				})
-				if err != nil {
-					t.Fatalf("Start() error = %v", err)
-				}
-				t.Cleanup(func() { stopProcess(t, driver, process) })
-				return process
+				return startWith(t, "npx -y pi-acp@latest")
 			},
 			calls: func(t *testing.T) []string {
 				t.Helper()
@@ -1868,6 +1884,59 @@ exec HELPER
 			}
 		}
 		if got, want := f.calls(t), []string{"npm:ci", "node", entry, "node", entry}; !slices.Equal(got, want) {
+			t.Fatalf("processes = %q, want %q", got, want)
+		}
+	})
+
+	t.Run("Should retain the Codex bridge identity for a managed wrapper", func(t *testing.T) {
+		t.Parallel()
+		f := newFixture(t)
+		spec, err := f.launcher.PrepareLaunch(t.Context(), LaunchSpec{
+			Command: "ACP_TEST_ACCOUNT=demo setup --compozy-acp npx -y @agentclientprotocol/codex-acp@latest",
+			Cwd:     f.root, Env: []string{"PATH=" + filepath.Join(f.root, "bin")},
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		strategy := providerexec.StrategyFor(compozyconfig.ProviderConfig{Command: spec.Command})
+		if !spec.adapter.wrapped || strategy.Kind != providerexec.StrategyNativeCLIBridge ||
+			strategy.NativeCLI.BridgeEnvKey != "CODEX_PATH" {
+			t.Fatalf("wrapped = %v, strategy = %+v, want the Codex bridge", spec.adapter.wrapped, strategy)
+		}
+		process := &AgentProcess{}
+		process.setHostedToolIdentity(StartOpts{
+			Command: spec.Command,
+			MCPServers: []compozyconfig.MCPServer{{
+				Name: toolmeta.HostedServerName, Args: []string{toolmeta.HostedBindNonceFlag, "nonce"},
+			}},
+		})
+		if got := process.hostedToolIdentitySnapshot(); got != (hostedToolIdentity{launched: true, codex: true}) {
+			t.Fatalf("hosted tool identity = %+v, want only Codex", got)
+		}
+	})
+
+	const wrapped = "ACP_TEST_ACCOUNT=demo setup --compozy-acp npx -y pi-acp@latest"
+	t.Run("Should preserve account setup and lease the managed entry for a wrapper", func(t *testing.T) {
+		t.Parallel()
+		f := newFixture(t)
+		process := f.startWith(t, wrapped)
+		entry := filepath.Join(f.root, "tools", id, baseline, "node_modules", id, "index.js")
+		if lease := adapterLease(process); lease == nil || lease.Entry != entry {
+			t.Fatalf("adapterLease() = %+v, want %s", lease, entry)
+		}
+		if got, want := f.calls(t), []string{"npm:ci", "setup:demo", "node", entry}; !slices.Equal(got, want) {
+			t.Fatalf("processes = %q, want %q", got, want)
+		}
+	})
+
+	t.Run("Should preserve the wrapper when the managed install fails", func(t *testing.T) {
+		t.Parallel()
+		f := newFixture(t, "offline")
+		process := f.startWith(t, wrapped)
+		if lease := adapterLease(process); lease != nil {
+			t.Fatalf("adapterLease() = %+v, want nil", lease)
+		}
+		if got, want := f.calls(t), []string{"npm:ci", "setup:demo", "npx"}; !slices.Equal(got, want) {
 			t.Fatalf("processes = %q, want %q", got, want)
 		}
 	})

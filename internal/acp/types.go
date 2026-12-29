@@ -10,6 +10,7 @@ import (
 	"time"
 
 	compozyconfig "github.com/compozy/compozy/internal/config"
+	"github.com/compozy/compozy/internal/mcpbridge"
 	authproviders "github.com/compozy/compozy/internal/providers"
 	speedpkg "github.com/compozy/compozy/internal/speed"
 )
@@ -111,6 +112,8 @@ type StartOpts struct {
 	ProviderAuthEnv        *authproviders.ProbeEnv
 	PermissionEventHandler func(AgentEvent, bool)
 	ActivateMCPServers     func(context.Context) error
+	RenewHostedMCP         func(context.Context) ([]compozyconfig.MCPServer, error)
+	StartHostedMCPHTTP     func(context.Context, compozyconfig.MCPServer) (*mcpbridge.Bridge, error)
 	FinalizeStartup        func(context.Context) (string, StartupManifest, error)
 	CheckInTools           bool
 	Inspection             bool
@@ -319,6 +322,7 @@ type Caps struct {
 	AgentVersion           string
 	PermissionModeDegraded bool
 	SteerCapability        compozyconfig.SteerCapability
+	SupportsHTTPMCP        bool
 	SupportsLoadSession    bool
 	SupportsCloseSession   bool
 	SupportsForkSession    bool
@@ -338,6 +342,7 @@ func CloneCaps(caps Caps) Caps {
 		AgentVersion:           caps.AgentVersion,
 		PermissionModeDegraded: caps.PermissionModeDegraded,
 		SteerCapability:        caps.SteerCapability,
+		SupportsHTTPMCP:        caps.SupportsHTTPMCP,
 		SupportsLoadSession:    caps.SupportsLoadSession,
 		SupportsCloseSession:   caps.SupportsCloseSession,
 		SupportsForkSession:    caps.SupportsForkSession,

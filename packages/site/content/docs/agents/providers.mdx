@@ -912,10 +912,30 @@ Set `globalconfig` in the user file to select the global file. The environment v
 Otherwise, the adapter reads `<prefix>/etc/npmrc`. The environment variable `npm_config_prefix` takes priority over the user `prefix`.
 Use `proxy=null` or an empty `node-options=` in a later file to clear an earlier value.
 
-A provider with your own `command` has no managed adapter. This is also true for the built-in command
+By default, a custom `command` has no managed adapter. This is also true for the built-in command
 with a pinned version, an extra argument, or an npm or Node setting such as `npm_config_registry=…`
 before it. CompozyOS runs these commands unchanged. A prefix that only selects an account, such as
 `CLAUDE_CONFIG_DIR=…`, keeps the managed adapter.
+
+To run account setup before a managed adapter, use a wrapper that accepts `--compozy-acp`.
+Put the exact built-in command after the marker. For example, set the Codex command in `config.toml`.
+
+```toml
+[providers.codex]
+command = "/opt/bin/account-setup --compozy-acp npx -y @agentclientprotocol/codex-acp@latest"
+```
+
+Keep the account setup in the wrapper. End the wrapper with these lines.
+
+```sh
+[ "${1-}" = --compozy-acp ] || exit 64
+shift
+exec "$@"
+```
+
+CompozyOS passes the Node executable and the installed entry point after the marker.
+If the adapter is unavailable, the wrapper receives the original `npx` command.
+For direct Node starts, the wrapper controls the environment. CompozyOS does not add project executables or npm file settings to the wrapper.
 
 ```bash
 compozy provider adapter status claude

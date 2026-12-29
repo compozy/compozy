@@ -2761,6 +2761,59 @@ func TestStartMCPServersSkipsRemoteTransports(t *testing.T) {
 func TestStartMCPServersBridgeOverHTTP(t *testing.T) {
 	t.Parallel()
 
+	for _, tc := range []struct {
+		name          string
+		command       string
+		advertised    bool
+		explicitStdio bool
+		routeProxy    bool
+		remote        bool
+		wantDirect    bool
+	}{
+		{name: "Should offer a local Codex bridge the direct server", command: "codex-acp", advertised: true, wantDirect: true},
+		{name: "Should offer a local Claude bridge the direct server", command: "claude-agent-acp", advertised: true, wantDirect: true},
+		{name: "Should keep stdio without the HTTP capability", command: "codex-acp"},
+		{name: "Should preserve explicit stdio", command: "codex-acp", advertised: true, explicitStdio: true},
+		{name: "Should preserve stdio for an unknown adapter", command: "custom-acp", advertised: true},
+		{name: "Should keep the bearer away from an HTTP proxy", command: "codex-acp", advertised: true, routeProxy: true},
+		{name: "Should keep the bearer local", command: "codex-acp", advertised: true, remote: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			proc := &AgentProcess{}
+			proc.setCaps(Caps{SupportsHTTPMCP: tc.advertised})
+			opts := StartOpts{
+				Command:        tc.command,
+				Launcher:       NewLocalLauncher(nil, time.Second),
+				MCPServers:     []compozyconfig.MCPServer{{Name: "compozy", Command: "compozy", Args: []string{"tool", "mcp"}}},
+				ProviderConfig: &compozyconfig.ProviderConfig{},
+			}
+			if tc.explicitStdio {
+				opts.ProviderConfig.SessionMCPTransport = compozyconfig.MCPServerTransportStdio
+			}
+			if tc.routeProxy {
+				opts.Env = []string{"http_proxy=http://proxy.invalid"}
+			}
+			if tc.remote {
+				opts.Launcher = &recordingLauncher{}
+			}
+			called := false
+			opts.StartHostedMCPHTTP = func(context.Context, compozyconfig.MCPServer) (*mcpbridge.Bridge, error) {
+				called = true
+				// An unavailable listener leaves the original launch usable.
+				return nil, nil
+			}
+			if err := New().prepareSessionMCPServers(t.Context(), proc, opts); err != nil {
+				t.Fatal(err)
+			}
+			servers := proc.sessionMCPServers()
+			if called != tc.wantDirect || len(servers) != 1 || servers[0].Stdio == nil ||
+				!slices.Equal(servers[0].Stdio.Args, opts.MCPServers[0].Args) {
+				t.Fatalf("direct attempt = %v, want %v and unchanged stdio fallback", called, tc.wantDirect)
+			}
+		})
+	}
+
 	t.Run("Should deliver the bridged server on session/load too", func(t *testing.T) {
 		t.Parallel()
 

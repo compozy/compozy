@@ -1215,7 +1215,8 @@ Por padrão, o CompozyOS não define limite. Um agente conta desde a inicializa�
 Quando o número de agentes em trabalho atinge o limite, o CompozyOS aplica as regras a seguir.
 
 - As novas sessões de automações agendadas ou acionadas e de Loops aguardam até um agente terminar o turno.
-- Um agente que cria uma sessão filha ou delega a um subagente aguarda até 20 segundos. Depois disso, a inicialização falha com o motivo `agent_limit_reached`. O agente que faz o pedido também conta.
+- Uma solicitação de `compozy__session_spawn` aguarda até 20 segundos. Depois, falha com `agent_limit_reached`.
+- Uma solicitação de `compozy__subagent_delegate` entra na [fila de subagentes](/docs/sessions/subagents). A sessão pai também conta durante o turno.
 - A verificação agendada de um agente always-on não é executada. Ela continua pendente e ocorre quando um agente termina o turno.
 - Uma sessão que você inicia sempre prossegue. O daemon registra o aviso `session.start.over_agent_limit` no log.
 

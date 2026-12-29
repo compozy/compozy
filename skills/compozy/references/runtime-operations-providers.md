@@ -69,6 +69,10 @@ CompozyOS installs the npm ACP adapter of a built-in `npx` provider in
 `$COMPOZY_HOME/tools/acp/<package>/<version>` and starts it directly with Node. This covers Claude,
 Codex, Qwen Code, and the providers with the Pi harness. A custom command, a pinned version, an extra
 argument, or a preceding npm or Node setting stays on the configured command.
+A local setup wrapper can request a managed adapter with `<wrapper> --compozy-acp <exact built-in npx command>`.
+The wrapper must remove the marker and execute the remaining arguments.
+It receives Node and the entry point when available. Otherwise, it receives the original `npx` command.
+Do not add the marker to a wrapper that lacks this behavior.
 
 - Read the state with `compozy provider adapter status <provider> [-o json]` or
   `GET /api/providers/{provider_id}` (`adapter`, absent without a managed adapter). States:

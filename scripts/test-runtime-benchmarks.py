@@ -16,6 +16,10 @@ class WorkloadSelection(unittest.TestCase):
                 self.assertIn(package, packages)
                 self.assertFalse(search or web)
 
+    def test_acp_and_consumers(self):
+        self.assertEqual(select({"internal/acp/connection_io.go"}, False),
+                         ({"acp", "session", "store/sessiondb"}, False))
+
     def test_daemon_entry_points(self):
         for path in (
             "internal/daemon/provider_usage_resolver.go",

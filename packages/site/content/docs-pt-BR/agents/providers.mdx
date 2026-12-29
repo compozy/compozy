@@ -563,7 +563,28 @@ Use `globalconfig` no arquivo do usuário para selecionar o arquivo global. A va
 Sem essa configuração, o adaptador lê `<prefix>/etc/npmrc`. A variável de ambiente `npm_config_prefix` tem prioridade sobre o `prefix` do usuário.
 Use `proxy=null` ou `node-options=` sem valor em um arquivo posterior para remover um valor anterior.
 
-Um provider com `command` próprio não tem adaptador gerenciado. O mesmo vale para o comando integrado com versão fixa, argumento extra ou configuração do npm ou do Node antes dele, como `npm_config_registry=…`. O CompozyOS executa esses comandos sem alterações. Um prefixo que só seleciona a conta, como `CLAUDE_CONFIG_DIR=…`, mantém o adaptador gerenciado.
+Por padrão, um provider com `command` próprio não tem adaptador gerenciado. O mesmo vale para o comando integrado com versão fixa, argumento extra ou configuração do npm ou do Node antes dele, como `npm_config_registry=…`. O CompozyOS executa esses comandos sem alterações. Um prefixo que só seleciona a conta, como `CLAUDE_CONFIG_DIR=…`, mantém o adaptador gerenciado.
+
+Para preparar a conta antes de iniciar um adaptador gerenciado, use um wrapper que aceite `--compozy-acp`.
+Mantenha o comando integrado exato após o marcador. Este exemplo configura o Codex no arquivo `config.toml`.
+
+```toml
+[providers.codex]
+command = "/opt/bin/account-setup --compozy-acp npx -y @agentclientprotocol/codex-acp@latest"
+```
+
+Mantenha a preparação da conta no wrapper. Termine o wrapper com estas linhas.
+
+```sh
+[ "${1-}" = --compozy-acp ] || exit 64
+shift
+exec "$@"
+```
+
+O CompozyOS informa o executável do Node e o arquivo de entrada do adaptador instalado após o marcador.
+Se o adaptador estiver indisponível, o wrapper recebe o comando `npx` original.
+Quando o Node inicia diretamente, o wrapper controla o ambiente.
+O CompozyOS preserva o ambiente do wrapper sem adicionar executáveis do projeto ou configurações dos arquivos do npm.
 
 ```bash
 compozy provider adapter status claude

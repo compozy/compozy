@@ -332,6 +332,11 @@ func (s *subagentService) OnParentTurnInterrupted(ctx context.Context, parent, t
 	for i := range rows {
 		row := &rows[i]
 		if row.ParentTurnID == turn && !protected[row.ID] {
+			if row.Status == store.SubagentStatusQueued && s.hasQueuedStart(row.ID) {
+				if err := s.finalizeCanceled(ctx, row); err != nil {
+					return err
+				}
+			}
 			disposeIDs = append(disposeIDs, row.ID)
 		}
 	}
@@ -400,6 +405,7 @@ func (s *subagentService) finalizeCanceled(ctx context.Context, row *store.Sessi
 	}
 	settleCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), subagentFinalizeBudget)
 	defer cancel()
+	s.cancelQueuedStart(row.ID)
 	if s.deferSettledHookForFacts(settleCtx, &settled) {
 		s.publish(settleCtx, &settled)
 		s.runtime.PublishParent(settleCtx, settled.ParentSessionID)

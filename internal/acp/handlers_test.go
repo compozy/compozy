@@ -1674,6 +1674,31 @@ func TestHandleReleaseTerminalReleasesExternalTerminal(t *testing.T) {
 }
 
 func TestHandleSessionUpdateVariants(t *testing.T) {
+	t.Run("Should match the SDK for text variants and preserve extended or invalid frames", func(t *testing.T) {
+		t.Parallel()
+		for _, kind := range []string{sessionUpdateAgentMessage, sessionUpdateAgentThought} {
+			for _, fields := range []string{
+				`"content":{"type":"text","text":"Olá🌍\\n"},"messageId":"m"`,
+				`"content":{"text":"","type":"text"}`,
+				`"content":{"type":"text","text":"ok","_meta":{"key":"value"}}`,
+				`"content":{"type":"text","text":"ok"},"_meta":{"parentToolCallId":"p"}`,
+				`"content":{"type":"resource_link","uri":"file:///note","name":"note"}`,
+				`"content":{"type":"text","text":4}`,
+				`"content":{"type":"text","text":"one","text":"two"}`,
+				`"content":{"type":"text","text":"ok"},"messageId":false`,
+			} {
+				params := json.RawMessage(`{"sessionId":"s","update":{"sessionUpdate":"` + kind + `",` + fields + `}}`)
+				var want acpsdk.SessionNotification
+				sdkErr := json.Unmarshal(params, &want)
+				update := boundSessionUpdate{kind: kind, params: params, raw: wireSessionNotification{SessionID: "s"}}
+				got, err := update.decode()
+				if (err != nil) != (sdkErr != nil) || (err == nil && !reflect.DeepEqual(got, &want)) {
+					t.Fatalf("decode %s = %#v, %v, want SDK result %#v, %v", params, got, err, &want, sdkErr)
+				}
+			}
+		}
+	})
+
 	t.Run("Should preserve late startup diagnostics without completing the tool twice", func(t *testing.T) {
 		t.Parallel()
 		proc := newDirectProcess(t, compozyconfig.PermissionModeApproveAll)
@@ -1842,6 +1867,33 @@ func TestHandleSessionUpdateVariants(t *testing.T) {
 		case extra := <-active.events:
 			t.Fatalf("unexpected invalid observation: %#v", extra)
 		default:
+		}
+	})
+
+	t.Run("Should retain the text frame after the transport reuses its buffer", func(t *testing.T) {
+		t.Parallel()
+		proc := newDirectProcess(t, compozyconfig.PermissionModeApproveAll)
+		active, err := proc.beginPrompt(t.Context(), "turn-text", 2)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer proc.endPrompt(active)
+		for _, tc := range []struct {
+			raw, parent string
+		}{
+			{`{"sessionUpdate":"agent_message_chunk","content":{"type":"text","text":"hello"}}`, ""},
+			{`{"sessionUpdate":"agent_thought_chunk","content":{"type":"text","text":"hello"},` +
+				`"_meta":{"claudeCode":{"parentToolUseId":"parent"}}}`, "parent"},
+		} {
+			payload := json.RawMessage(`{"sessionId":"sess-direct","update":` + tc.raw + `}`)
+			if err := proc.handleSessionUpdate(payload); err != nil {
+				t.Fatal(err)
+			}
+			clear(payload)
+			event := collectEventsUntilCount(t, active.events, 1)[0]
+			if string(event.Raw) != tc.raw || event.Text != "hello" || event.ParentToolCallID() != tc.parent {
+				t.Fatalf("text frame = %#v, parent = %q", event, event.ParentToolCallID())
+			}
 		}
 	})
 

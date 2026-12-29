@@ -13,6 +13,7 @@ import (
 	compozyconfig "github.com/compozy/compozy/internal/config"
 	"github.com/compozy/compozy/internal/mcpbridge"
 	"github.com/compozy/compozy/internal/procutil"
+	"github.com/compozy/compozy/internal/providerexec"
 	"github.com/compozy/compozy/internal/store"
 )
 
@@ -21,6 +22,15 @@ import (
 // server through a loopback HTTP bridge owned by the agent process.
 func (d *Driver) prepareSessionMCPServers(ctx context.Context, process *AgentProcess, opts StartOpts) error {
 	process.setHostedToolIdentity(opts)
+	if canStartHostedMCPHTTP(process, opts) {
+		bridge, err := opts.StartHostedMCPHTTP(ctx, opts.MCPServers[0])
+		if err != nil {
+			return WrapFailure(store.FailureStartup, "hosted MCP HTTP startup failed", err)
+		}
+		if bridge != nil {
+			return process.setSessionMCPServers([]acpsdk.McpServer{httpMCPServer(bridge)}, []*mcpbridge.Bridge{bridge})
+		}
+	}
 	if opts.ProviderConfig == nil || !opts.ProviderConfig.SessionMCPOverHTTP() {
 		return process.setSessionMCPServers(toSDKMCPServers(opts.MCPServers), nil)
 	}
@@ -53,17 +63,41 @@ func (d *Driver) prepareSessionMCPServers(ctx context.Context, process *AgentPro
 			))
 		}
 		bridges = append(bridges, bridge)
-		servers = append(servers, acpsdk.McpServer{Http: &acpsdk.McpServerHttpInline{
-			Name:    bridge.Name(),
-			Type:    "http",
-			Url:     bridge.URL(),
-			Headers: []acpsdk.HttpHeader{{Name: "Authorization", Value: bridge.AuthorizationHeader()}},
-		}})
+		servers = append(servers, httpMCPServer(bridge))
 	}
 	if err := process.setSessionMCPServers(servers, bridges); err != nil {
 		return WrapFailure(store.FailureStartup, "session MCP bridge startup failed", err)
 	}
 	return nil
+}
+
+func httpMCPServer(bridge *mcpbridge.Bridge) acpsdk.McpServer {
+	return acpsdk.McpServer{Http: &acpsdk.McpServerHttpInline{
+		Name: bridge.Name(), Type: "http", Url: bridge.URL(),
+		Headers: []acpsdk.HttpHeader{{Name: "Authorization", Value: bridge.AuthorizationHeader()}},
+	}}
+}
+
+func canStartHostedMCPHTTP(process *AgentProcess, opts StartOpts) bool {
+	if opts.StartHostedMCPHTTP == nil || len(opts.MCPServers) != 1 || !process.CapsSnapshot().SupportsHTTPMCP ||
+		(opts.ProviderConfig != nil && opts.ProviderConfig.SessionMCPTransport == compozyconfig.MCPServerTransportStdio) {
+		return false
+	}
+	if _, local := opts.Launcher.(*localLauncher); !local ||
+		!providerexec.IsCodexAgentBridge(opts.Command) && !providerexec.IsClaudeAgentBridge(opts.Command) {
+		return false
+	}
+	// A provider proxy could receive the session bearer. Preserve stdio when the route is uncertain.
+	for _, entry := range opts.Env {
+		name, value, _ := strings.Cut(entry, "=")
+		switch strings.ToUpper(name) {
+		case "HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY":
+			if value != "" {
+				return false
+			}
+		}
+	}
+	return true
 }
 
 // bridgedServerEnv gives a bridged child the environment the agent would have

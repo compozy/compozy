@@ -500,8 +500,83 @@ func TestManagerListAllMergesActiveAndStoppedSessions(t *testing.T) {
 	}
 }
 
+type catalogPlacementRecorder struct {
+	*globaldb.GlobalDB
+	ids []string
+}
+
+func (r *catalogPlacementRecorder) SessionPlacements(
+	ctx context.Context, ids []string,
+) (map[string]store.SessionPlacement, error) {
+	r.ids = append(r.ids, ids...)
+	return r.GlobalDB.SessionPlacements(ctx, ids)
+}
+
 func TestManagerListPageOverlaysActiveAndBindsCursor(t *testing.T) {
 	t.Parallel()
+
+	t.Run("Should read only displayed placements unless they determine the order", func(t *testing.T) {
+		t.Parallel()
+		manager := newWorkspaceSessionReadFixture(t, 4, 1)
+		reader := &catalogPlacementRecorder{GlobalDB: manager.sessionCatalog.(*globaldb.GlobalDB)}
+		manager.sessionCatalog = reader
+		for _, id := range []string{"live-a", "live-b"} {
+			manager.sessions[id] = &Session{
+				ID: id, ProfileID: store.DefaultProfileID, AgentName: "coder", WorkspaceID: "ws-read-00",
+				State: StateActive, CreatedAt: benchmarkSessionTime, UpdatedAt: benchmarkSessionTime,
+			}
+		}
+		q := ListQuery{
+			ReadScope: store.ReadScope{ProfileID: store.DefaultProfileID}, WorkspaceID: "ws-read-00",
+			Sort: ListSortCreated, Limit: 1,
+		}
+		page, err := manager.ListPage(t.Context(), q)
+		if err != nil || page.Total != 6 || len(page.Sessions) != 1 ||
+			!slices.Equal(reader.ids, []string{page.Sessions[0].ID}) {
+			t.Fatalf("created page=%+v placements=%v err=%v", page, reader.ids, err)
+		}
+		reader.ids = nil
+		q.Sort = ListSortManual
+		page, err = manager.ListPage(t.Context(), q)
+		if err != nil || page.Total != 6 || len(page.Sessions) != 1 || len(reader.ids) != 4 ||
+			!slices.Contains(reader.ids, "live-a") || !slices.Contains(reader.ids, "live-b") {
+			t.Fatalf("manual page=%+v placements=%v err=%v", page, reader.ids, err)
+		}
+	})
+
+	t.Run("Should omit display authority reads for compact pages and ancestors", func(t *testing.T) {
+		t.Parallel()
+		manager := newWorkspaceSessionReadFixture(t, 2, 1)
+		db := manager.sessionCatalog.(*globaldb.GlobalDB)
+		ctx := t.Context()
+		execSessionListFixture(ctx, t, db, `UPDATE sessions SET parent_session_id='sess-read-000',
+ root_session_id='sess-read-000', lineage_kind='spawn', spawn_depth=1, spawn_role='worker'
+ WHERE id='sess-read-001'`)
+		authority := &readModeAuthority{calls: map[string]bool{}}
+		manager.SetMCPAuthorityResolver(authority)
+		q := ListQuery{
+			ReadScope: store.ReadScope{ProfileID: store.DefaultProfileID}, WorkspaceID: "ws-read-00",
+			Sort: ListSortCreated, Limit: 1, IncludeAncestors: true, AncestorScope: AncestorScopeThread,
+			OmitPermissionPolicy: true,
+		}
+		compact, err := manager.ListPage(ctx, q)
+		if err != nil || len(compact.Sessions) != 1 || len(compact.Ancestors) != 1 ||
+			compact.Sessions[0].ID != "sess-read-001" || compact.Ancestors[0].ID != "sess-read-000" ||
+			len(authority.calls) != 0 || compact.NextCursor == "" {
+			t.Fatalf("compact page=%+v calls=%v err=%v", compact, authority.calls, err)
+		}
+		search, err := manager.SearchResultPage(ctx, q, []string{"sess-read-001"})
+		if err != nil || len(search.Sessions) != 1 || len(authority.calls) != 0 {
+			t.Fatalf("compact search=%+v calls=%v err=%v", search, authority.calls, err)
+		}
+		q.OmitPermissionPolicy = false
+		full, err := manager.ListPage(ctx, q)
+		if err != nil || len(full.Sessions) != 1 || full.NextCursor != compact.NextCursor ||
+			!authority.calls["sess-read-001"] || !authority.calls["sess-read-000"] || full.Sessions[0].Lineage == nil ||
+			!slices.Equal(full.Sessions[0].Lineage.EffectiveMCPServers, []string{"grafana"}) {
+			t.Fatalf("full page=%+v calls=%v err=%v", full, authority.calls, err)
+		}
+	})
 
 	t.Run("Should apply list facets before counting and paging durable and live sessions", func(t *testing.T) {
 		t.Parallel()

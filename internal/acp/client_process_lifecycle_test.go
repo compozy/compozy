@@ -613,7 +613,8 @@ func TestACPControlRequestDeadlines(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			driver := New(WithControlTimeout(500*time.Millisecond), WithStopTimeout(time.Second))
+			driver := New(WithControlTimeout(500*time.Millisecond), WithStopTimeout(time.Second), WithStartAttempts(2))
+			renewals := 0
 			proc, err := driver.Start(
 				t.Context(),
 				StartOpts{
@@ -624,8 +625,15 @@ func TestACPControlRequestDeadlines(t *testing.T) {
 					ResumeSessionID: tc.resume,
 					Permissions:     compozyconfig.PermissionModeApproveAll,
 					PreferredModel:  tc.model,
+					RenewHostedMCP: func(context.Context) ([]compozyconfig.MCPServer, error) {
+						renewals++
+						return []compozyconfig.MCPServer{{Name: "hosted", Command: "replacement"}}, nil
+					},
 				},
 			)
+			if (tc.scenario == "stall_new" && renewals != 1) || (tc.scenario != "stall_new" && renewals != 0) {
+				t.Fatalf("hosted launch renewals for %s = %d", tc.method, renewals)
+			}
 			if proc != nil || !errors.Is(err, context.DeadlineExceeded) || !strings.Contains(err.Error(), tc.method) {
 				t.Fatalf("Start() = %v, %v, want stage deadline", proc, err)
 			}

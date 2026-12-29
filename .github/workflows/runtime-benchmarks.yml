@@ -127,7 +127,7 @@ jobs:
           mkdir -p "$REPORT" .benchmark-base/web/scripts
           printf 'base=%s\nhead=%s\n' "$BASE_SHA" "$HEAD_SHA" | tee "$REPORT/commits.txt"
           python3 scripts/check-runtime-benchmarks.py --base .benchmark-base
-          cp --parents internal/{daemon,mcp,procutil,session,skills,sse,store/globaldb,terminal}/runtime_perf_bench_test.go .benchmark-base/
+          cp --parents internal/{acp,daemon,mcp,procutil,session,skills,sse,store/globaldb,terminal}/runtime_perf_bench_test.go .benchmark-base/
           cp --parents internal/{daemon/provider_usage,logger/runtime_log,projectfiles/filequery}_perf_bench_test.go .benchmark-base/
           cp --parents internal/{store/globaldb/relations,store/sessiondb/stream,transcript/events}_perf_bench_test.go .benchmark-base/
           if [[ "$MEASURE_WEB" != true ]]; then exit 0; fi

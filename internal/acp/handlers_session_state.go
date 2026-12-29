@@ -2,6 +2,7 @@ package acp
 
 import (
 	"encoding/json"
+	jsonv2 "encoding/json/v2"
 	"fmt"
 
 	acpsdk "github.com/coder/acp-go-sdk"
@@ -59,7 +60,45 @@ type boundSessionUpdate struct {
 	decoded *acpsdk.SessionNotification
 }
 
+// The SDK discovers both unions through maps. Decode only the exact text variants directly.
+func (u *boundSessionUpdate) plainText() *acpsdk.SessionNotification {
+	if u.kind != sessionUpdateAgentMessage && u.kind != sessionUpdateAgentThought {
+		return nil
+	}
+	var wire struct {
+		SessionID acpsdk.SessionId `json:"sessionId"`
+		Update    struct {
+			Kind      string  `json:"sessionUpdate"`
+			MessageID *string `json:"messageId"`
+			Content   struct {
+				Type string `json:"type"`
+				Text string `json:"text"`
+			} `json:"content"`
+		} `json:"update"`
+	}
+	// Extensions, annotations, ambiguous keys and mixed content retain the SDK path.
+	if err := jsonv2.Unmarshal(u.params, &wire, jsonv2.RejectUnknownMembers(true)); err != nil ||
+		wire.Update.Content.Type != textContentType || wire.Update.Kind != u.kind || wire.SessionID != u.raw.SessionID {
+		return nil
+	}
+	result := &acpsdk.SessionNotification{SessionId: wire.SessionID}
+	block := acpsdk.ContentBlock{Text: &acpsdk.ContentBlockText{Type: textContentType, Text: wire.Update.Content.Text}}
+	if u.kind == sessionUpdateAgentMessage {
+		result.Update.AgentMessageChunk = &acpsdk.SessionUpdateAgentMessageChunk{
+			SessionUpdate: u.kind, Content: block, MessageId: wire.Update.MessageID,
+		}
+	} else {
+		result.Update.AgentThoughtChunk = &acpsdk.SessionUpdateAgentThoughtChunk{
+			SessionUpdate: u.kind, Content: block, MessageId: wire.Update.MessageID,
+		}
+	}
+	return result
+}
+
 func (u *boundSessionUpdate) decode() (*acpsdk.SessionNotification, error) {
+	if u.decoded == nil {
+		u.decoded = u.plainText()
+	}
 	if u.decoded == nil {
 		var notification acpsdk.SessionNotification
 		if err := json.Unmarshal(u.params, &notification); err != nil {

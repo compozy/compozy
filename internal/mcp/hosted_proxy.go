@@ -113,18 +113,9 @@ func RunHostedProxy(ctx context.Context, client HostedProxyClient, opts HostedPr
 		}
 	}()
 
-	mcpServer := sdkmcp.NewServer(
-		&sdkmcp.Implementation{Name: HostedServerName, Version: version},
-		hostedServerOptions(opts.Catalog, bind.Tools),
-	)
+	mcpServer, catalog := newHostedServer(client, opts, bind, version, false)
 	defer hostedServerToolFingerprints.Delete(mcpServer)
-	catalog := newHostedProxyCatalog(opts)
 	defer catalog.memory.stop()
-	mcpServer.AddReceivingMiddleware(privateToolListCacheMiddleware())
-	mcpServer.AddReceivingMiddleware(catalog.middleware(client, bind.BindID))
-	mcpServer.AddReceivingMiddleware(catalog.callMiddleware(mcpServer, client, bind.BindID))
-	mcpServer.AddReceivingMiddleware(hostedProviderProtocolVersionMiddleware())
-	catalog.apply(mcpServer, client, bind.BindID, HostedProjectionResponse{Tools: bind.Tools, Catalog: bind.Catalog})
 	// The server owns its registered tools, so the process does not keep the decoded projection too.
 	bind.Tools, bind.Catalog = nil, tools.AdvertisedCatalog{}
 	budgeted := catalog.budgeted()

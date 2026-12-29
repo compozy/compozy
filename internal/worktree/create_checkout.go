@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"os"
 	"time"
 
 	"github.com/compozy/compozy/internal/config"
@@ -15,6 +16,40 @@ const gitWorktreeAddCommand = "add"
 
 // errCreationInterrupted names a pending creation the daemon restart cut short.
 var errCreationInterrupted = errors.New("creation interrupted by daemon restart")
+
+// Each donor checkout can run four file workers. Keep at most eight across repositories.
+const maxConcurrentCheckouts = 2
+
+func (s *Service) checkoutPending(ctx context.Context, workspace Workspace, item *Worktree, options CreateOptions) error {
+	// Cancellation in the queue must undo only the branch. No checkout exists yet.
+	start := s.now()
+	if err := s.checkoutSlots.Acquire(ctx, 1); err != nil {
+		return fmt.Errorf("worktree: wait for a checkout slot: %w", err)
+	}
+	defer s.checkoutSlots.Release(1)
+	if ms := s.now().Sub(start).Milliseconds(); ms > 0 {
+		s.logger.InfoContext(ctx, "worktree checkout wait ended",
+			logWorktreeIDKey, item.ID, "workspace_id", workspace.ID, "queue_ms", ms)
+	}
+	if err := s.validateCheckoutDestination(ctx, workspace, *item, options); err != nil {
+		return err
+	}
+	if err := s.setPending(ctx, item, PhaseCheckout); err != nil {
+		return err
+	}
+	return s.addCheckout(ctx, workspace, *item, options.DonorPath)
+}
+
+func (s *Service) validateCheckoutDestination(
+	ctx context.Context, workspace Workspace, item Worktree, options CreateOptions,
+) error {
+	if _, err := os.Lstat(item.Path); err == nil {
+		return refusal(ErrPathExists, item.Path)
+	} else if !errors.Is(err, os.ErrNotExist) {
+		return fmt.Errorf("worktree: inspect create path: %w", err)
+	}
+	return s.validateCreatePath(ctx, workspace, item.Path, options.Path != "", item.ID)
+}
 
 // addCheckout runs `git worktree add` under worktrees.checkout_timeout rather
 // than the runner's short per-command default: checkout time scales with the

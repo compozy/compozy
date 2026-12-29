@@ -157,6 +157,7 @@ func (s *subagentService) removeSubagent(
 				return nil, nil, fmt.Errorf("subagent delete: remove row %q: %w", target.id, err)
 			}
 		}
+		s.cancelQueuedStart(row.ID)
 		wakeErr := s.rewriteDeletedWake(ctx, row.ParentSessionID)
 		settleErr := s.settleParent(ctx, row.ParentSessionID)
 		unlock()

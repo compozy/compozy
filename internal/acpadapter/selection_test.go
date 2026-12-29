@@ -141,6 +141,20 @@ func TestMatch(t *testing.T) {
 	}{
 		{name: "Should manage a built-in default", command: command, want: "claude-agent-acp"},
 		{
+			name:    "Should manage the exact Codex command after a wrapper marker",
+			command: "ACCOUNT=work '/opt/my tools/setup' --compozy-acp npx -y @agentclientprotocol/codex-acp@latest",
+			want:    "codex-acp",
+		},
+		{name: "Should keep an unmarked wrapper", command: "setup " + command},
+		{name: "Should keep a wrapper with extra arguments", command: "setup --compozy-acp " + command + " --help"},
+		{name: "Should keep a wrapper with a different runner", command: "setup --compozy-acp /opt/" + command},
+		{
+			name:    "Should keep a wrapper with a registry override",
+			command: "npm_config_registry=custom setup --compozy-acp " + command,
+		},
+		{name: "Should keep a wrapper with an incomplete command", command: "setup --compozy-acp npx"},
+		{name: "Should keep a wrapper with a fixed version", command: "setup --compozy-acp npx -y pi-acp@1.0.0"},
+		{
 			name:    "Should manage a second account",
 			command: "CLAUDE_CONFIG_DIR=/tmp/work " + command,
 			want:    "claude-agent-acp",
