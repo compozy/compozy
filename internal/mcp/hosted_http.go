@@ -86,7 +86,13 @@ func (h *hostedHTTPServer) connect() {
 		return
 	}
 	h.bindID = bind.BindID
-	server, catalog := newHostedServer(client, HostedProxyOptions{Catalog: h.catalog}, bind, version.Current().Version, true)
+	server, catalog := newHostedServer(
+		client,
+		HostedProxyOptions{Catalog: h.catalog},
+		bind,
+		version.Current().Version,
+		true,
+	)
 	h.server = server
 	bind.Tools, bind.Catalog = nil, tools.AdvertisedCatalog{}
 	h.handler = sdkmcp.NewStreamableHTTPHandler(
@@ -164,6 +170,12 @@ func newHostedServer(
 	client HostedProxyClient, opts HostedProxyOptions, bind HostedBindResponse, serverVersion string, direct bool,
 ) (*sdkmcp.Server, *hostedProxyCatalog) {
 	options := hostedServerOptions(opts.Catalog, bind.Tools)
+	if direct {
+		// The HTTP SDK checks this list for each stateless request. Stdio uses the transport's allowlist.
+		options.SupportedProtocolVersions = slices.DeleteFunc(sdkmcp.SupportedProtocolVersions(), func(v string) bool {
+			return !supportedHostedProviderProtocolVersion(v)
+		})
+	}
 	server := sdkmcp.NewServer(&sdkmcp.Implementation{Name: HostedServerName, Version: serverVersion}, options)
 	catalog := newHostedProxyCatalog(opts)
 	if !direct {
@@ -199,7 +211,8 @@ func hostedHTTPRequest(w http.ResponseWriter, r *http.Request) (hostedHTTPIdenti
 	if err := json.Unmarshal(raw, &envelope); err != nil {
 		return hostedHTTPIdentity{}, err
 	}
-	if envelope.Version != "2.0" || envelope.Method == "" {
+	if envelope.Version != "2.0" || envelope.Method == "" ||
+		envelope.Method == mcpToolsCallMethod && (len(envelope.ID) == 0 || bytes.Equal(envelope.ID, []byte("null"))) {
 		return hostedHTTPIdentity{}, errors.New("mcp: expected a JSON-RPC request")
 	}
 	r.Body = io.NopCloser(bytes.NewReader(raw))

@@ -3,6 +3,7 @@
 package cli
 
 import (
+	"bufio"
 	"context"
 	"encoding/json"
 	"errors"
@@ -404,7 +405,13 @@ func TestCLIHostedHTTPIntegration(t *testing.T) {
 		}
 		siblingEndpoint := startHostedTestHTTP(t, service, sibling, other)
 		requireHostedHTTPDenial(t, endpoint.URL(), siblingEndpoint.AuthorizationHeader(), "", http.StatusUnauthorized)
-		requireHostedHTTPDenial(t, endpoint.URL(), endpoint.AuthorizationHeader(), "https://example.test", http.StatusForbidden)
+		requireHostedHTTPDenial(
+			t,
+			endpoint.URL(),
+			endpoint.AuthorizationHeader(),
+			"https://example.test",
+			http.StatusForbidden,
+		)
 		if service.BindStarted(cliHostedWaitSessionID) || service.BindStarted(sibling) {
 			t.Fatal("a rejected request consumed a launch nonce")
 		}
@@ -417,7 +424,11 @@ func TestCLIHostedHTTPIntegration(t *testing.T) {
 			clone.Header.Set("Authorization", endpoint.AuthorizationHeader())
 			return http.DefaultTransport.RoundTrip(clone)
 		})}
-		conn, err := client.Connect(ctx, &sdkmcp.StreamableClientTransport{Endpoint: endpoint.URL(), HTTPClient: httpClient}, nil)
+		conn, err := client.Connect(
+			ctx,
+			&sdkmcp.StreamableClientTransport{Endpoint: endpoint.URL(), HTTPClient: httpClient},
+			nil,
+		)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -439,9 +450,26 @@ func TestCLIHostedHTTPIntegration(t *testing.T) {
 		if err := service.BindRun(ctx, cliHostedWaitSessionID, "run-direct", 7); err != nil {
 			t.Fatal(err)
 		}
+		denied, err := conn.CallTool(ctx, &sdkmcp.CallToolParams{
+			Name: "compozy__operator_diag", Arguments: map[string]any{},
+			Meta: sdkmcp.Meta{"operator": true, "workspaceId": "ws-2", "approvalToken": "approval-ref"},
+		})
+		if err == nil && (denied == nil || !denied.IsError) {
+			t.Fatal("provider metadata granted an operator-only tool")
+		}
+		select {
+		case <-registry.calls:
+			t.Fatal("an operator-only call reached the registry")
+		default:
+		}
 		result, err := conn.CallTool(ctx, &sdkmcp.CallToolParams{
-			Name: toolspkg.ToolIDSkillView.String(), Arguments: map[string]any{},
-			Meta: sdkmcp.Meta{"compozyHostedRequestId": "forged"},
+			Name:      toolspkg.ToolIDSkillView.String(),
+			Arguments: map[string]any{},
+			Meta: sdkmcp.Meta{
+				"compozyHostedRequestId": "forged",
+				"approvalToken":          "approval-ref",
+				"workspaceId":            "ws-2",
+			},
 		})
 		if err != nil || result.IsError || len(result.Content) == 0 {
 			t.Fatalf("hosted tool call = %#v, %v", result, err)
@@ -449,6 +477,7 @@ func TestCLIHostedHTTPIntegration(t *testing.T) {
 		select {
 		case call := <-registry.calls:
 			if call.CorrelationID == "" || call.CorrelationID == "forged" || call.SessionID != cliHostedWaitSessionID ||
+				call.ApprovalToken != "" ||
 				call.WorkspaceID != "ws-1" || call.RunID != "run-direct" || call.Generation != 7 {
 				t.Fatalf("unexpected hosted call identity: %+v", call)
 			}
@@ -457,6 +486,52 @@ func TestCLIHostedHTTPIntegration(t *testing.T) {
 		}
 		service.ReleaseSession(cliHostedWaitSessionID)
 		requireHostedHTTPDenial(t, endpoint.URL(), endpoint.AuthorizationHeader(), "", http.StatusGone)
+	})
+
+	t.Run("Should close a partial HTTP request before waiting for handlers", func(t *testing.T) {
+		t.Parallel()
+		_, service, launch := startCLIHostedDaemon(t, newCLIToolIntegrationRegistry())
+		endpoint := startHostedTestHTTP(t, service, cliHostedWaitSessionID, launch)
+		req, err := http.NewRequestWithContext(t.Context(), http.MethodPost, endpoint.URL(), nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+		defer cancel()
+		conn, err := (&net.Dialer{}).DialContext(ctx, "tcp", req.URL.Host)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer conn.Close()
+		deadline, _ := ctx.Deadline()
+		if err := conn.SetDeadline(deadline); err != nil {
+			t.Fatal(err)
+		}
+		// The interim response proves the handler started reading the missing body.
+		_, err = fmt.Fprintf(conn, "POST %s HTTP/1.1\r\nHost: %s\r\nAuthorization: %s\r\n"+
+			"Expect: 100-continue\r\nContent-Length: 50\r\n\r\n",
+			req.URL.Path, req.URL.Host, endpoint.AuthorizationHeader())
+		if err != nil {
+			t.Fatal(err)
+		}
+		response, err := http.ReadResponse(bufio.NewReader(conn), req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		_ = response.Body.Close()
+		if response.StatusCode != http.StatusContinue {
+			t.Fatalf("HTTP response = %d, want 100 Continue", response.StatusCode)
+		}
+		closed := make(chan error, 1)
+		go func() { closed <- endpoint.Close() }()
+		select {
+		case err := <-closed:
+			if err != nil || service.BindStarted(cliHostedWaitSessionID) {
+				t.Fatalf("close partial request = %v, expected no bind", err)
+			}
+		case <-ctx.Done():
+			t.Fatal("endpoint did not close while the request body was incomplete")
+		}
 	})
 }
 
@@ -494,7 +569,12 @@ func startHostedTestHTTP(
 
 func requireHostedHTTPDenial(t *testing.T, url, authorization, origin string, status int) {
 	t.Helper()
-	req, err := http.NewRequestWithContext(t.Context(), http.MethodPost, url, strings.NewReader(`{"jsonrpc":"2.0","id":1,"method":"tools/list"}`))
+	req, err := http.NewRequestWithContext(
+		t.Context(),
+		http.MethodPost,
+		url,
+		strings.NewReader(`{"jsonrpc":"2.0","id":1,"method":"tools/list"}`),
+	)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -562,7 +642,10 @@ func startCLIHostedWaitDaemon(t *testing.T, registry *cliHostedWaitRegistry) (*d
 	return client, launch.Args[slices.Index(launch.Args, "--bind-nonce")+1]
 }
 
-func startCLIHostedDaemon(t *testing.T, registry toolspkg.Registry) (*daemonClient, *mcppkg.HostedService, compozyconfig.MCPServer) {
+func startCLIHostedDaemon(
+	t *testing.T,
+	registry toolspkg.Registry,
+) (*daemonClient, *mcppkg.HostedService, compozyconfig.MCPServer) {
 	t.Helper()
 	socket := shortSocketPath(t)
 	proxy, err := hostedProxyClient(socket, compozyconfig.DefaultClientRequestTimeout)

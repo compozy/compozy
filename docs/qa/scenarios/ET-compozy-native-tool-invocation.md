@@ -207,3 +207,18 @@ integrated CLI/HTTP/UDS walk.
    The internal reads disclosure retains the call. The default rows and work count exclude it.
 6. Repeat with a workspace JSON file and a failed cache read. Both stay visible.
 7. Reload in `en` and `pt-BR`. Compare labels, accessible names, child order and counts with the live session.
+
+## Hosted tools on local Codex and Claude sessions
+
+Use local ACP adapters that advertise HTTP. Disable proxy variables in the test environment.
+Record process counts and response statuses. Exclude authorization headers, launch nonces, and process arguments from evidence.
+
+1. Start one Codex session and one Claude session in different workspaces.
+2. Check that each session lists its permitted tools without a separate hosted MCP helper process.
+3. Call an allowed tool. Deny a second call that requires approval and confirm that it makes no change.
+4. Request a tool outside the workspace scope. Verify that the daemon denies access.
+5. Change a tool grant. Send another prompt and check the updated tool list.
+6. Simulate a `session/new` timeout after the initial bind. Verify a fresh launch and one active endpoint after recovery.
+7. Stop the session during a tool call. Verify cancellation and closure of its endpoint. Keep the other session active.
+8. Repeat with `session_mcp_transport = "stdio"`. Verify a helper process and the same tool permissions.
+9. Repeat with an adapter that lacks HTTP support. Verify the original provider transport.

@@ -14,7 +14,9 @@ import (
 	"github.com/compozy/compozy/internal/mcpbridge"
 	"github.com/compozy/compozy/internal/procutil"
 	"github.com/compozy/compozy/internal/providerexec"
+	"github.com/compozy/compozy/internal/redact"
 	"github.com/compozy/compozy/internal/store"
+	"github.com/compozy/compozy/internal/toolmeta"
 )
 
 // prepareSessionMCPServers resolves the MCP servers sent in session/new or
@@ -83,8 +85,7 @@ func canStartHostedMCPHTTP(process *AgentProcess, opts StartOpts) bool {
 		(opts.ProviderConfig != nil && opts.ProviderConfig.SessionMCPTransport == compozyconfig.MCPServerTransportStdio) {
 		return false
 	}
-	if _, local := opts.Launcher.(*localLauncher); !local ||
-		!providerexec.IsCodexAgentBridge(opts.Command) && !providerexec.IsClaudeAgentBridge(opts.Command) {
+	if _, local := opts.Launcher.(*localLauncher); !local || !providerexec.IsDirectAgentBridge(opts.Command) {
 		return false
 	}
 	// A provider proxy could receive the session bearer. Preserve stdio when the route is uncertain.
@@ -140,6 +141,31 @@ func (p *AgentProcess) sessionMCPServers() []acpsdk.McpServer {
 		return []acpsdk.McpServer{}
 	}
 	return slices.Clone(p.sessionMCP)
+}
+
+// An adapter can echo a bare credential after the bridge closes. Keep redaction local to its process.
+func (p *AgentProcess) redactSessionMCPSecrets(output string) string {
+	if output == "" {
+		return output
+	}
+	for _, server := range p.sessionMCPServers() {
+		if server.Http != nil {
+			for _, header := range server.Http.Headers {
+				token, bearer := strings.CutPrefix(header.Value, "Bearer ")
+				if bearer && token != "" && strings.EqualFold(header.Name, "Authorization") {
+					output = strings.ReplaceAll(output, token, redact.Marker)
+				}
+			}
+		}
+		if server.Stdio != nil && server.Stdio.Name == toolmeta.HostedServerName {
+			args := server.Stdio.Args
+			index := slices.Index(args, toolmeta.HostedBindNonceFlag)
+			if index >= 0 && index+1 < len(args) && args[index+1] != "" {
+				output = strings.ReplaceAll(output, args[index+1], redact.Marker)
+			}
+		}
+	}
+	return output
 }
 
 // closeMCPBridges tears down the bridges this process owns when it exits.
