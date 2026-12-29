@@ -109,7 +109,9 @@ func customizeAgentAppearanceSchema(schema *openapi3.Schema) {
 		if field == nil || field.Value == nil {
 			continue
 		}
-		body := openapi3.NewObjectSchema().WithProperty("id", openapi3.NewStringSchema()).WithProperty("color", openapi3.NewStringSchema())
+		body := openapi3.NewObjectSchema().
+			WithProperty("id", openapi3.NewStringSchema()).
+			WithProperty("color", openapi3.NewStringSchema())
 		body.Required = []string{"id"}
 		appearance := *field.Value
 		appearance.WithProperty("character", openapi3.NewStringSchema()).WithProperty("body", body)

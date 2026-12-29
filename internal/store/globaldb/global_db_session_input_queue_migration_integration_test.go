@@ -1334,8 +1334,16 @@ func TestAgentReachMigration(t *testing.T) {
 				"event_id": "event-" + sender, "created_at": stamp, "updated_at": stamp,
 			})
 			insertPrefixRow(t, old, "session_input_queue", map[string]any{
-				"id": "queue-" + sender, "session_id": target, "status": "queued", "mode": "steer", "text": "work",
-				"origin_json": origin, "origin_class": "agent", "origin_session_id": sender, "enqueued_at": stamp, "updated_at": stamp,
+				"id":                "queue-" + sender,
+				"session_id":        target,
+				"status":            "queued",
+				"mode":              "steer",
+				"text":              "work",
+				"origin_json":       origin,
+				"origin_class":      "agent",
+				"origin_session_id": sender,
+				"enqueued_at":       stamp,
+				"updated_at":        stamp,
 			})
 		}
 		watchID := store.ReplyWatchID(target, "peer-a")
@@ -1367,19 +1375,32 @@ func TestAgentReachMigration(t *testing.T) {
 				t.Fatalf("admission %s: key %q, found %v, error %v", sender, admission.OriginSenderKey, found, err)
 			}
 			entry, err := db.GetSessionInputQueueEntry(ctx, target, "queue-"+sender)
-			if err != nil || entry.OriginSenderKey != sender || entry.OriginSessionID != sender || entry.Text != "work" {
+			if err != nil || entry.OriginSenderKey != sender || entry.OriginSessionID != sender ||
+				entry.Text != "work" {
 				t.Fatalf("queue %s: %+v, %v", sender, entry, err)
 			}
 		}
 		watch, err := db.GetReplyWatch(ctx, watchID)
-		if err != nil || watch.Role != store.ReplyWatchRoleLocal || watch.SenderKey != "peer-a" || watch.ReplyText != "result" {
+		if err != nil || watch.Role != store.ReplyWatchRoleLocal || watch.SenderKey != "peer-a" ||
+			watch.ReplyText != "result" {
 			t.Fatalf("watch: %+v, %v", watch, err)
 		}
 		wake := store.SessionInputQueueInsert{
-			ID: "wake", SessionID: watch.SenderSessionID, MessageID: watch.WakeMessageID(), Priority: 1,
-			OwnerKind: store.SessionInputOwnerSynthetic, Text: watch.ReplyText, TurnID: "reply-turn",
-			Mode: store.SessionInputQueueModeQueue, Delivery: store.SessionInputDeliveryAfterTurn, QueueCap: 1, Now: now,
-			SyntheticPrompt: &store.SessionInputSyntheticPrompt{RunID: watch.WakeMessageID(), Metadata: []byte(`{"kind":"session_reply","reason":"completed"}`)},
+			ID:        "wake",
+			SessionID: watch.SenderSessionID,
+			MessageID: watch.WakeMessageID(),
+			Priority:  1,
+			OwnerKind: store.SessionInputOwnerSynthetic,
+			Text:      watch.ReplyText,
+			TurnID:    "reply-turn",
+			Mode:      store.SessionInputQueueModeQueue,
+			Delivery:  store.SessionInputDeliveryAfterTurn,
+			QueueCap:  1,
+			Now:       now,
+			SyntheticPrompt: &store.SessionInputSyntheticPrompt{
+				RunID:    watch.WakeMessageID(),
+				Metadata: []byte(`{"kind":"session_reply","reason":"completed"}`),
+			},
 		}
 		if ok, err := db.DeliverReplyWatch(ctx, watchID, wake, false); err != nil || !ok {
 			t.Fatalf("delivery: %v, %v", ok, err)
@@ -1395,8 +1416,17 @@ func seedReachPolicies(t *testing.T, db *sql.DB, stamp, workspace string) {
 	const policy = `{"workspace_paths":["/project"],"tools_mode":"list"}`
 	for depth, id := range []string{"owner", "delegate"} {
 		insertPrefixRow(t, db, "agent_instances", map[string]any{
-			"id": id, "profile_id": store.DefaultProfileID, "agent_name": id, "workspace_id": workspace, "state": "starting",
-			"created_by_kind": "human", "created_by_id": "", "depth": depth, "created_at": stamp, "updated_at": stamp, "permission_ceiling": policy,
+			"id":                 id,
+			"profile_id":         store.DefaultProfileID,
+			"agent_name":         id,
+			"workspace_id":       workspace,
+			"state":              "starting",
+			"created_by_kind":    "human",
+			"created_by_id":      "",
+			"depth":              depth,
+			"created_at":         stamp,
+			"updated_at":         stamp,
+			"permission_ceiling": policy,
 		})
 	}
 	for _, row := range []struct{ id, kind, lineage, instance string }{
@@ -1404,8 +1434,15 @@ func seedReachPolicies(t *testing.T, db *sql.DB, stamp, workspace string) {
 		{"child", "user", "provenance", ""}, {"spawn-local", "spawned", "spawn", ""},
 	} {
 		values := map[string]any{
-			"id": row.id, "profile_id": store.DefaultProfileID, "agent_name": "peer", "workspace_id": workspace,
-			"state": "active", "created_at": stamp, "updated_at": stamp, "session_type": row.kind, "lineage_kind": row.lineage,
+			"id":                     row.id,
+			"profile_id":             store.DefaultProfileID,
+			"agent_name":             "peer",
+			"workspace_id":           workspace,
+			"state":                  "active",
+			"created_at":             stamp,
+			"updated_at":             stamp,
+			"session_type":           row.kind,
+			"lineage_kind":           row.lineage,
 			"permission_policy_json": policy,
 		}
 		if row.instance != "" {
@@ -1425,11 +1462,13 @@ func assertReachPolicies(t *testing.T, db *GlobalDB, target string) {
 		"child": store.PermissionInherit, "spawn": store.PermissionList, "spawn-local": store.PermissionList,
 	} {
 		var raw string
-		if err := db.db.QueryRowContext(t.Context(), "SELECT permission_policy_json FROM sessions WHERE id = ?", id).Scan(&raw); err != nil {
+		if err := db.db.QueryRowContext(t.Context(), "SELECT permission_policy_json FROM sessions WHERE id = ?", id).
+			Scan(&raw); err != nil {
 			t.Fatal(err)
 		}
 		policy, err := store.DecodeSessionPermissionPolicy(raw)
-		if err != nil || policy.WorkspacePathsMode != want || (id != target && (policy.ToolsMode != store.PermissionList || !reflect.DeepEqual(policy.WorkspacePaths, []string{"/project"}))) {
+		if err != nil || policy.WorkspacePathsMode != want ||
+			(id != target && (policy.ToolsMode != store.PermissionList || !reflect.DeepEqual(policy.WorkspacePaths, []string{"/project"}))) {
 			t.Fatalf("session %s policy: %+v, %v", id, policy, err)
 		}
 	}
@@ -1439,7 +1478,8 @@ func assertReachPolicies(t *testing.T, db *GlobalDB, target string) {
 			t.Fatal(err)
 		}
 		policy, err := store.DecodeSessionPermissionPolicy(instance.PermissionCeiling)
-		if err != nil || policy.WorkspacePathsMode != want || policy.ToolsMode != store.PermissionList || !reflect.DeepEqual(policy.WorkspacePaths, []string{"/project"}) {
+		if err != nil || policy.WorkspacePathsMode != want || policy.ToolsMode != store.PermissionList ||
+			!reflect.DeepEqual(policy.WorkspacePaths, []string{"/project"}) {
 			t.Fatalf("instance %s ceiling: %+v, %v", id, policy, err)
 		}
 	}

@@ -46,9 +46,16 @@ func (r *ComputersRepo) ControllerComputers(ctx context.Context, owner string) (
 
 func computerFromRow(row sqlcgen.Computer) (store.Computer, error) {
 	item := store.Computer{
-		ID: remoteproto.ComputerID(row.ID), AccountID: row.AccountID, Name: row.Name, Enabled: row.Enabled != 0,
-		DeviceKind: row.DeviceKind, Model: row.Model, Platform: row.Platform.String, Version: row.Version.String, TLSRootSHA: row.TlsRootSha256,
-		Weight: int(row.Weight),
+		ID:         remoteproto.ComputerID(row.ID),
+		AccountID:  row.AccountID,
+		Name:       row.Name,
+		Enabled:    row.Enabled != 0,
+		DeviceKind: row.DeviceKind,
+		Model:      row.Model,
+		Platform:   row.Platform.String,
+		Version:    row.Version.String,
+		TLSRootSHA: row.TlsRootSha256,
+		Weight:     int(row.Weight),
 	}
 	var err error
 	item.AddedAt, err = store.ParseTimestamp(row.AddedAt)
@@ -85,10 +92,17 @@ func computerRouteFromRow(row sqlcgen.ComputerRoute) store.ComputerRoute {
 func (r *ComputersRepo) AddComputer(ctx context.Context, item store.Computer) error {
 	return r.executeWriteQuery(ctx, "globaldb.AddComputer", func(ctx context.Context, q *sqlcgen.Queries) error {
 		err := q.AddControllerComputer(ctx, sqlcgen.AddControllerComputerParams{
-			ID: string(item.ID), AccountID: item.AccountID, Name: item.Name,
-			DeviceKind: item.DeviceKind, Model: item.Model, Enabled: boolToInt64(item.Enabled), Platform: nullableSessionStringPointer(&item.Platform),
-			Version: nullableSessionStringPointer(&item.Version), TlsRootSha256: item.TLSRootSHA,
-			Weight: int64(item.Weight), AddedAt: store.FormatTimestamp(item.AddedAt),
+			ID:            string(item.ID),
+			AccountID:     item.AccountID,
+			Name:          item.Name,
+			DeviceKind:    item.DeviceKind,
+			Model:         item.Model,
+			Enabled:       boolToInt64(item.Enabled),
+			Platform:      nullableSessionStringPointer(&item.Platform),
+			Version:       nullableSessionStringPointer(&item.Version),
+			TlsRootSha256: item.TLSRootSHA,
+			Weight:        int64(item.Weight),
+			AddedAt:       store.FormatTimestamp(item.AddedAt),
 		})
 		if err != nil {
 			return err
@@ -229,10 +243,13 @@ func (r *ComputersRepo) RecordComputerConnection(
 		"globaldb.RecordComputerConnection",
 		func(ctx context.Context, q *sqlcgen.Queries) error {
 			return q.RecordControllerConnection(ctx, sqlcgen.RecordControllerConnectionParams{
-				AccountID: owner, ID: string(descriptor.ComputerID),
+				AccountID:       owner,
+				ID:              string(descriptor.ComputerID),
 				LastConnectedAt: sql.NullString{String: store.FormatTimestamp(at), Valid: true},
-				DeviceKind:      descriptor.DeviceKind, Model: descriptor.Model, Platform: nullableSessionStringPointer(&descriptor.Platform),
-				Version: nullableSessionStringPointer(&descriptor.Version),
+				DeviceKind:      descriptor.DeviceKind,
+				Model:           descriptor.Model,
+				Platform:        nullableSessionStringPointer(&descriptor.Platform),
+				Version:         nullableSessionStringPointer(&descriptor.Version),
 			})
 		},
 	)

@@ -12,7 +12,11 @@ import (
 )
 
 // InsertSessionMessageReceiptTx returns zero on replay. Only a new sequence can emit an event.
-func (g *SessionRepo) InsertSessionMessageReceiptTx(ctx context.Context, tx store.DBTX, r store.SessionMessageReceipt) (int64, error) {
+func (g *SessionRepo) InsertSessionMessageReceiptTx(
+	ctx context.Context,
+	tx store.DBTX,
+	r store.SessionMessageReceipt,
+) (int64, error) {
 	seq, err := sqlcgen.New(tx).InsertSessionMessageReceipt(ctx, sqlcgen.InsertSessionMessageReceiptParams{
 		ItemID: r.ItemID, Kind: r.Kind, CreatedAt: store.FormatTimestamp(r.CreatedAt),
 		ReceiverSessionID: r.ReceiverSessionID, ReceiverWorkspaceID: r.ReceiverWorkspaceID,
@@ -26,7 +30,10 @@ func (g *SessionRepo) InsertSessionMessageReceiptTx(ctx context.Context, tx stor
 	return seq, err
 }
 
-func (g *SessionRepo) GetSessionMessageReceipt(ctx context.Context, itemID string) (store.SessionMessageReceipt, error) {
+func (g *SessionRepo) GetSessionMessageReceipt(
+	ctx context.Context,
+	itemID string,
+) (store.SessionMessageReceipt, error) {
 	row, err := g.readQueries.GetSessionMessageReceipt(ctx, itemID)
 	if err != nil {
 		return store.SessionMessageReceipt{}, err
@@ -35,7 +42,10 @@ func (g *SessionRepo) GetSessionMessageReceipt(ctx context.Context, itemID strin
 }
 
 // ListSessionMessageReceipts restricts receivers before pagination. The viewer projection controls sender visibility.
-func (g *SessionRepo) ListSessionMessageReceipts(ctx context.Context, filter store.SessionMessageReceiptQuery) ([]store.SessionMessageReceipt, error) {
+func (g *SessionRepo) ListSessionMessageReceipts(
+	ctx context.Context,
+	filter store.SessionMessageReceiptQuery,
+) ([]store.SessionMessageReceipt, error) {
 	if err := filter.Scope.Validate(); err != nil {
 		return nil, err
 	}
@@ -47,8 +57,13 @@ func (g *SessionRepo) ListSessionMessageReceipts(ctx context.Context, filter sto
 		return nil, err
 	}
 	rows, err := g.readQueries.ListSessionMessageReceipts(ctx, sqlcgen.ListSessionMessageReceiptsParams{
-		Since: store.FormatTimestamp(filter.Since), AfterSeq: filter.AfterSeq, PageSize: int64(filter.Limit),
-		AllProfiles: filter.Scope.AllProfiles, ProfileID: filter.Scope.ProfileID, AllWorkspaces: filter.AllWorkspaces, WorkspaceIds: string(ids),
+		Since:         store.FormatTimestamp(filter.Since),
+		AfterSeq:      filter.AfterSeq,
+		PageSize:      int64(filter.Limit),
+		AllProfiles:   filter.Scope.AllProfiles,
+		ProfileID:     filter.Scope.ProfileID,
+		AllWorkspaces: filter.AllWorkspaces,
+		WorkspaceIds:  string(ids),
 	})
 	if err != nil {
 		return nil, err
@@ -78,7 +93,12 @@ func messageReceiptFromSQL(r *sqlcgen.SessionMessageReceipt) (store.SessionMessa
 }
 
 func (g *SessionRepo) DeleteOldSessionMessageReceipts(ctx context.Context, before time.Time) (int64, error) {
-	return executeWriteQueryResult(ctx, g.repoBase, "globaldb.DeleteOldSessionMessageReceipts", func(ctx context.Context, q *sqlcgen.Queries) (int64, error) {
-		return q.DeleteOldSessionMessageReceipts(ctx, store.FormatTimestamp(before))
-	})
+	return executeWriteQueryResult(
+		ctx,
+		g.repoBase,
+		"globaldb.DeleteOldSessionMessageReceipts",
+		func(ctx context.Context, q *sqlcgen.Queries) (int64, error) {
+			return q.DeleteOldSessionMessageReceipts(ctx, store.FormatTimestamp(before))
+		},
+	)
 }

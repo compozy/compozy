@@ -78,12 +78,24 @@ func insertReplyWatchTx(
 		}
 	}
 	err = q.InsertReplyWatch(ctx, sqlcgen.InsertReplyWatchParams{
-		ID: id, Role: w.Role, SenderKey: w.SenderKey, RequestID: w.RequestID,
-		FromWorkspaceID: w.FromWorkspaceID, FromProfileID: w.FromProfileID, FromAgentName: w.FromAgentName, FromTitle: w.FromTitle,
-		WorkspaceID: w.WorkspaceID, SenderSessionID: w.SenderSessionID,
-		TargetWorkspaceID: w.TargetWorkspaceID, TargetSessionID: w.TargetSessionID,
-		MessageID: w.MessageID, AdmissionID: w.AdmissionID, TurnID: replyNull(w.TurnID),
-		QueueEntryID: replyNull(w.QueueEntryID), Hop: int64(w.Hop), CreatedAt: store.FormatTimestamp(w.CreatedAt),
+		ID:                id,
+		Role:              w.Role,
+		SenderKey:         w.SenderKey,
+		RequestID:         w.RequestID,
+		FromWorkspaceID:   w.FromWorkspaceID,
+		FromProfileID:     w.FromProfileID,
+		FromAgentName:     w.FromAgentName,
+		FromTitle:         w.FromTitle,
+		WorkspaceID:       w.WorkspaceID,
+		SenderSessionID:   w.SenderSessionID,
+		TargetWorkspaceID: w.TargetWorkspaceID,
+		TargetSessionID:   w.TargetSessionID,
+		MessageID:         w.MessageID,
+		AdmissionID:       w.AdmissionID,
+		TurnID:            replyNull(w.TurnID),
+		QueueEntryID:      replyNull(w.QueueEntryID),
+		Hop:               int64(w.Hop),
+		CreatedAt:         store.FormatTimestamp(w.CreatedAt),
 	})
 	if err != nil {
 		return store.ReplyWatch{}, err
@@ -99,7 +111,9 @@ func validateReplyWatchReplay(
 	row sqlcgen.SessionPromptReplyWatch,
 	w store.ReplyWatchRegistration,
 ) (store.ReplyWatch, error) {
-	if row.RequestID != w.RequestID || row.Role != w.Role || row.SenderKey != w.SenderKey || row.SenderSessionID != w.SenderSessionID || row.WorkspaceID != w.WorkspaceID ||
+	if row.RequestID != w.RequestID || row.Role != w.Role || row.SenderKey != w.SenderKey ||
+		row.SenderSessionID != w.SenderSessionID ||
+		row.WorkspaceID != w.WorkspaceID ||
 		row.AdmissionID != w.AdmissionID ||
 		row.Hop != int64(w.Hop) {
 		return store.ReplyWatch{}, store.ErrSessionPromptIdempotencyConflict
@@ -328,7 +342,8 @@ func (g *SessionRepo) DeliverReplyWatch(
 		if err != nil {
 			return err
 		}
-		if w.Role != store.ReplyWatchRoleLocal || w.State != store.ReplyWatchFired || entry.MessageID != watch.WakeMessageID() ||
+		if w.Role != store.ReplyWatchRoleLocal || w.State != store.ReplyWatchFired ||
+			entry.MessageID != watch.WakeMessageID() ||
 			(watch.InterimWait != "") != interim {
 			return nil
 		}
