@@ -596,6 +596,24 @@ describe("HeldActionDock", () => {
     });
   });
 
+  it("Should format simple keys and preserve declared labels and nested paths", () => {
+    const approval = {
+      ...heldMail,
+      input: {
+        ...heldMail.input,
+        replyTo: "support@example.org",
+        sender_name: "Ana",
+        draft: { ...heldMail.input.draft, "ref/id": "A12" },
+      },
+    };
+    render(<HeldActionDock approval={approval} decide={vi.fn()} isSubmitting={false} />);
+    expect(screen.getByText("Subject")).toBeVisible();
+    expect(screen.getByText("Reply to")).toBeVisible();
+    expect(screen.getByText("Sender name")).toBeVisible();
+    expect(screen.getByText("Message")).toBeVisible();
+    expect(screen.getByText("/draft/ref~1id")).toBeVisible();
+  });
+
   it("Should submit only the declared changes and keep an invalid draft available", () => {
     const decide = vi.fn();
     const props = { approval: heldMail, decide, isSubmitting: false };

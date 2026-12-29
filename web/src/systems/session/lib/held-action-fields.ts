@@ -14,6 +14,16 @@ export function actionText(value: unknown): string {
   return typeof value === "string" ? value : (JSON.stringify(value, null, 2) ?? "");
 }
 
+function fieldLabel(key: string): string {
+  if (!/^[a-zA-Z][a-zA-Z0-9_-]*$/.test(key)) return key;
+  const words = key
+    .replace(/[_-]+/g, " ")
+    .replace(/([a-z0-9])([A-Z][a-z])/g, (_, left: string, right: string) =>
+      `${left} ${right.toLowerCase()}`
+    );
+  return words.charAt(0).toUpperCase() + words.slice(1);
+}
+
 // Descend only into branches with declared fields. Keep every other argument visible.
 export function actionFields({ input, editable }: ComponentToolApprovalStatus): ActionField[] {
   if (!editable?.length || !input || typeof input !== "object") return [];
@@ -52,7 +62,7 @@ export function actionFields({ input, editable }: ComponentToolApprovalStatus): 
       if (branches.has(path) && value && typeof value === "object" && Object.keys(value).length) {
         visit(value, path);
       } else {
-        fields.push({ path, label: prefix ? path : key, value: actionText(value) });
+        fields.push({ path, label: prefix ? path : fieldLabel(key), value: actionText(value) });
       }
     }
   }
