@@ -424,9 +424,12 @@ func TestRemoteSessionMessagePolicy(t *testing.T) {
 		}}
 		f.driveTurn(t, meta)
 		for computer, want := range map[string]int{"remote": 1, "other": 2} {
-			base, err := f.h.manager.RemoteMessageBaseHop(t.Context(), f.sender.ID, computer, f.peer.ID, "")
-			if err != nil || base != want {
-				t.Fatalf("base hop for %s = %d, %v", computer, base, err)
+			hop, _, err := f.h.manager.RemoteMessageHop(t.Context(), f.sender.ID, &toolspkg.CallRequest{
+				ToolID: toolspkg.ToolIDSessionPrompt, ForwardComputer: computer,
+				Input: []byte(`{"session_id":"` + f.peer.ID + `"}`),
+			})
+			if err != nil || hop != want {
+				t.Fatalf("hop for %s = %d, %v", computer, hop, err)
 			}
 		}
 		local, err := f.send(t, f.peer, "")
