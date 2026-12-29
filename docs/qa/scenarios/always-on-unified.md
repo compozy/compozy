@@ -66,6 +66,13 @@ overlaps: MS-web-stays-on-placement, ET-web-session-list-pinned, MS-web-stays-on
    - Verify one read-only repair turn. Return `verify` again for the second proposal.
    - Verify that Needs you shows only the third proposal. Check the history for both rejected proposals and their reasons.
    - Verify that an invalid source consumes no automatic picks. Confirm that an expired login generates a failure report.
+   - Open **Needs you** with an uncertain send, a held action, an overdue follow-up, a proposal, suspicious text and a skill review.
+   - Confirm that the groups appear in that order. Each item appears once. A held proposal kind appears last and does not increase the count.
+   - Add four proposals. Confirm that **Show all** reveals the fourth and that the count includes it before expansion.
+   - Confirm that **Follow-ups** appears before **Schedules and watches**. Check that the overdue item appears only in **Needs you**.
+   - Delay the report response. Confirm that the panel shows loading instead of an empty state.
+   - Fail that response. Confirm that the other sources remain visible. Retry and confirm that the report appears once.
+   - Disconnect the remote computer. Confirm that the panel allows no changes.
    - Surface a tracked proposal (`picks_tracked=true`) alongside a pending Skill Review; verify Action Proposals and Pending Skill Reviews stay strictly separated in the Companion Panel.
    - Verify `Snooze` hides `Later today` at/after `17:00` local time, persists across report retention sweeps, wakes `Needs you` on expiry via `agent_instance.updated`, and supports `Unsnooze` and `Dismiss` with parity across Web, CLI, HTTP/UDS, and operator-only native tools.
    - Verify legacy untracked reports (`picks_tracked=false`) keep transcript pick inference without offering broken disposition buttons.

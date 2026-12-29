@@ -4,27 +4,14 @@ import { useLocale } from "@compozy/i18n/react";
  * Pure presentational view for the Always-On Companion Panel (S3).
  * Receives pre-shaped view models and handlers — zero TanStack Query or API calls.
  */
-import {
-  Archive,
-  Eye,
-  Pause,
-  Play,
-  RefreshCw,
-  Settings,
-  ShieldAlert,
-  TriangleAlert,
-  X,
-} from "@compozy/ui/icons";
+import { Archive, ShieldAlert, TriangleAlert } from "@compozy/ui/icons";
 import type { ReactNode } from "react";
 
-import { Alert, AlertActions, AlertDescription, AlertTitle, Button, Pill } from "@compozy/ui";
+import { Alert, AlertActions, AlertDescription, AlertTitle, Button } from "@compozy/ui";
 
 import {
-  AgentMark,
-  agentAvatarAppearance,
   agentInstanceResumeBlocked,
   agentPauseCopy,
-  agentScopeLabel,
   type AgentInstanceCheckIn,
   type AgentInstancePayload,
   type TriageRemediation,
@@ -32,6 +19,9 @@ import {
 } from "@/systems/agent";
 import type { AutomationJob } from "@/systems/automation";
 
+import type { useCompanionSections } from "../../../hooks/use-companion-sections";
+import { CompanionPanelHeader } from "./always-on-companion-header";
+import { CompanionFollowUpsSection } from "./always-on-companion-follow-ups";
 import { CompanionBudgetSection } from "./always-on-companion-budget";
 import {
   CompanionNeedsYouSection,
@@ -44,6 +34,7 @@ import {
   CompanionSchedulesSection,
 } from "./always-on-companion-sections";
 import {
+  companionPendingCount,
   companionStateBadge,
   extractCompanionBudget,
   type CompanionBudgetSnapshot,
@@ -53,7 +44,11 @@ import {
   type CompanionSkillReviewSummary,
 } from "./always-on-companion-types";
 
-export interface AlwaysOnCompanionPanelViewProps {
+export interface AlwaysOnCompanionPanelViewProps extends Partial<
+  ReturnType<typeof useCompanionSections>
+> {
+  reportsState?: "ready" | "loading" | "error";
+  onRetryReports?: () => void;
   instance: AgentInstancePayload;
   archived?: boolean;
   readOnly?: boolean;
@@ -61,7 +56,7 @@ export interface AlwaysOnCompanionPanelViewProps {
   proposals: readonly CompanionProposalItem[];
   skillReviews?: readonly CompanionSkillReviewSummary[];
   /** Optional container-rendered skill review rows (bound to live skill review queries). */
-  skillReviewSlots?: ReactNode;
+  skillReviewSlots?: readonly ReactNode[];
   jobs: readonly AutomationJob[];
   /** The automation zone of the computer, which a schedule without a zone inherits. */
   timeZone?: string;
@@ -132,130 +127,6 @@ function TriageRemediationAlert({
         </AlertActions>
       ) : null}
     </Alert>
-  );
-}
-
-function CompanionPanelHeader({
-  instance,
-  badge,
-  readOnly,
-  previewRunning,
-  canOpenSettings,
-  onClose,
-  onTogglePause,
-  onCheckNow,
-  onPreviewRead,
-  onOpenSettings,
-}: {
-  instance: AgentInstancePayload;
-  badge: ReturnType<typeof companionStateBadge>;
-  readOnly: boolean;
-  previewRunning: boolean;
-  canOpenSettings: boolean;
-  onClose: () => void;
-  onTogglePause: () => void;
-  onCheckNow: () => void;
-  onPreviewRead: () => void;
-  onOpenSettings?: () => void;
-}) {
-  const locale = useLocale();
-
-  const paused = instance.state === "paused";
-  const resumeBlocked = agentInstanceResumeBlocked(instance);
-  const appearance = agentAvatarAppearance(instance.resolved_appearance, instance.agent_name);
-  return (
-    <header className="flex shrink-0 flex-col gap-3 border-b border-line px-4 py-3.5">
-      <div className="flex items-center gap-2.5">
-        <AgentMark
-          appearance={appearance}
-          label={instance.label}
-          provider={instance.provider}
-          quietIdle
-          size={28}
-          state={badge.avatarState}
-        />
-        <div className="flex min-w-0 flex-1 flex-col">
-          <div className="flex items-center gap-1.5">
-            <h2 className="truncate text-item-title font-medium text-fg-strong">
-              {instance.label}
-            </h2>
-            <Pill size="xs" tone="neutral">
-              {agentScopeLabel(instance.scope, locale)}
-            </Pill>
-          </div>
-          {instance.provider ? (
-            <span className="truncate text-eyebrow text-subtle">{instance.provider}</span>
-          ) : null}
-        </div>
-        <Pill size="xs" tone={badge.tone}>
-          {badge.label}
-        </Pill>
-        <Button
-          aria-label={m.session_background_close_companion_panel({}, { locale })}
-          onClick={onClose}
-          size="icon-xs"
-          type="button"
-          variant="quiet"
-        >
-          <X aria-hidden="true" />
-        </Button>
-      </div>
-
-      <div className="flex flex-wrap items-center gap-1.5">
-        {!readOnly ? (
-          <>
-            <Button
-              disabled={paused && resumeBlocked}
-              onClick={onTogglePause}
-              size="xs"
-              type="button"
-              variant="secondary"
-            >
-              {paused ? (
-                <Play aria-hidden="true" className="size-3" />
-              ) : (
-                <Pause aria-hidden="true" className="size-3" />
-              )}
-              {paused
-                ? m.session_background_resume({}, { locale })
-                : m.session_background_pause({}, { locale })}
-            </Button>
-            <Button
-              disabled={paused}
-              onClick={onCheckNow}
-              size="xs"
-              type="button"
-              variant="secondary"
-            >
-              <RefreshCw aria-hidden="true" className="size-3" />
-              {m.session_background_check_now({}, { locale })}
-            </Button>
-            <Button
-              disabled={previewRunning}
-              onClick={onPreviewRead}
-              size="xs"
-              type="button"
-              variant="secondary"
-            >
-              <Eye aria-hidden="true" className="size-3" />
-              {m.session_background_preview_read({}, { locale })}
-            </Button>
-          </>
-        ) : null}
-        {canOpenSettings && onOpenSettings ? (
-          <Button
-            className="ml-auto"
-            onClick={onOpenSettings}
-            size="xs"
-            type="button"
-            variant="quiet"
-          >
-            <Settings aria-hidden="true" className="size-3" />
-            {m.session_background_open_settings({}, { locale })}
-          </Button>
-        ) : null}
-      </div>
-    </header>
   );
 }
 
@@ -374,6 +245,13 @@ const EMPTY_SKILL_REVIEWS: readonly CompanionSkillReviewSummary[] = [];
 const EMPTY_UNSATISFIED_READS: readonly UnsatisfiedRead[] = [];
 
 export function AlwaysOnCompanionPanelView({
+  reportsState,
+  onRetryReports,
+  needs,
+  uncertain,
+  followUps,
+  activity,
+  monthlyBudget,
   instance,
   archived = false,
   readOnly = false,
@@ -407,10 +285,14 @@ export function AlwaysOnCompanionPanelView({
 
   const effectiveReadOnly = readOnly || archived;
   const budget = extractCompanionBudget(instance);
-  const pendingCount =
-    proposals.filter(item => item.picksTracked && item.state === "pending").length +
-    skillReviews.length +
-    (unsatisfiedReads.length > 0 ? 1 : 0);
+  const pendingCount = companionPendingCount({
+    proposals,
+    skillReviews,
+    unsatisfiedReads,
+    needs,
+    uncertain,
+    followUps,
+  });
   const badge = companionStateBadge(instance, pendingCount, archived, locale);
   const nonManualPause =
     !archived && instance.state === "paused" && instance.pause_reason !== "manual";
@@ -448,6 +330,11 @@ export function AlwaysOnCompanionPanelView({
         <CompanionPreviewCard onDismiss={onDismissPreview} preview={preview} />
 
         <CompanionNeedsYouSection
+          needs={needs}
+          uncertain={uncertain}
+          followUps={followUps}
+          reportsState={reportsState}
+          onRetryReports={onRetryReports}
           handlers={proposalHandlers}
           now={now}
           onPreviewRead={onPreviewRead}
@@ -457,6 +344,10 @@ export function AlwaysOnCompanionPanelView({
           skillReviews={skillReviews}
           unsatisfiedReads={unsatisfiedReads}
         />
+
+        {followUps ? (
+          <CompanionFollowUpsSection followUps={followUps} readOnly={effectiveReadOnly} />
+        ) : null}
 
         <CompanionSchedulesSection
           canOpenSettings={canOpenSettings}
@@ -473,13 +364,19 @@ export function AlwaysOnCompanionPanelView({
           timeZone={timeZone}
         />
 
-        <CompanionActivitySection checkIns={checkIns} />
+        <CompanionActivitySection
+          checkIns={checkIns}
+          activity={activity}
+          readOnly={effectiveReadOnly}
+        />
 
         <section
           aria-label={m.session_background_budget_memory_and_connected_tools({}, { locale })}
           className="flex flex-col gap-4 p-4"
         >
           <CompanionBudgetSection
+            monthlyBudget={monthlyBudget}
+            readOnly={effectiveReadOnly}
             budget={budget}
             budgetAlertShownInHeader={nonManualPause && budget.pausedForBudget}
             canOpenSettings={canOpenSettings}

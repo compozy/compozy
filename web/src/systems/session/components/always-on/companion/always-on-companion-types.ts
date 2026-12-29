@@ -2,15 +2,57 @@ import type { Locale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/session_background";
 import { localeFormatter, type AgentAvatarState, type PillTone } from "@compozy/ui";
 
+import type { ComputerId } from "@/lib/computer-scope";
 import {
   agentInstanceAvatarState,
   type AgentInstanceOccurrence,
   type AgentInstancePayload,
   type AgentInstanceReport,
+  type UnsatisfiedRead,
 } from "@/systems/agent";
 import { describeSchedule, type AutomationJob } from "@/systems/automation";
 
+import type { SessionPayload } from "../../../types";
 import { activeProposalDisposition } from "../../../lib/session-report";
+
+export interface CompanionScope {
+  session?: Pick<SessionPayload, "id" | "effective_permissions" | "workspace_id" | "activity">;
+  instance: AgentInstancePayload | null;
+  computerId: ComputerId;
+  readOnly: boolean;
+  archived: boolean;
+}
+
+interface PendingSource {
+  pendingCount: number;
+}
+
+/** Count actionable rows before each group is collapsed. One incomplete read can miss several sources. */
+export function companionPendingCount({
+  proposals,
+  skillReviews,
+  unsatisfiedReads,
+  needs,
+  uncertain,
+  followUps,
+}: {
+  proposals: readonly CompanionProposalItem[];
+  skillReviews: readonly CompanionSkillReviewSummary[];
+  unsatisfiedReads: readonly UnsatisfiedRead[];
+  needs?: PendingSource;
+  uncertain?: PendingSource;
+  followUps?: PendingSource;
+}) {
+  const pending = proposals.filter(item => item.picksTracked && item.state === "pending");
+  return (
+    new Set(pending.map(item => item.id)).size +
+    new Set(skillReviews.map(item => item.reviewId)).size +
+    (unsatisfiedReads.length > 0 ? 1 : 0) +
+    (needs?.pendingCount ?? 0) +
+    (uncertain?.pendingCount ?? 0) +
+    (followUps?.pendingCount ?? 0)
+  );
+}
 
 export type CompanionProposalState =
   | "pending"

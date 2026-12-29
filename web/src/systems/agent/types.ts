@@ -128,6 +128,10 @@ export interface AgentInstancePayload {
     200
   >["instances"][number]["auto_memory_enabled"];
   checks_enabled: boolean;
+  follow_ups_enabled?: OperationResponse<
+    "listAgentInstances",
+    200
+  >["instances"][number]["follow_ups_enabled"];
   /** Operator-only: approve this place's eligible skill lessons without review (3 per UTC day). */
   skill_auto_approve?: boolean;
   monthly_budget?: OperationResponse<

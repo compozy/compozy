@@ -15,6 +15,8 @@ import {
   useHeldActionTurn,
 } from "../hooks/use-held-actions";
 import { useRelayedAsks } from "../hooks/use-relayed-asks";
+import { useDockUncertain } from "../hooks/use-companion-uncertain";
+import { UncertainActionDock } from "./uncertain-action-row";
 import { useHeldScope } from "../hooks/use-held-scope";
 import { HeldActionDock, HeldActionReceipt } from "./held-action-dock";
 import type { SessionDecisionDockProps } from "./session-decision-dock";
@@ -56,10 +58,10 @@ function HeldQueue({ scope, children }: { scope: HeldActionScope; children: Reac
       />
     );
   return (
-    <>
+    <OperationSlot scope={scope}>
       {query.isError ? <HeldReadError retry={() => void query.refetch()} /> : null}
       {children}
-    </>
+    </OperationSlot>
   );
 }
 
@@ -93,7 +95,7 @@ function HeldDecision({
     return receipt.isError ? (
       <HeldReadError retry={() => void receipt.refetch()} dismiss={dismiss} />
     ) : null;
-  return (
+  const dock = (
     <HeldActionDock
       {...decision}
       approval={approval}
@@ -102,6 +104,49 @@ function HeldDecision({
       onDismiss={dismiss}
       onOpenTurn={open}
     />
+  );
+  return approval.execution_status === "uncertain" ? (
+    <OperationSlot scope={scope} instanceId={approval.instance_id} approvalId={id}>
+      {dock}
+    </OperationSlot>
+  ) : (
+    dock
+  );
+}
+
+function OperationSlot({
+  scope,
+  instanceId,
+  approvalId,
+  children,
+}: {
+  scope: HeldActionScope;
+  instanceId?: string;
+  approvalId?: string;
+  children: ReactNode;
+}) {
+  const model = useDockUncertain(scope, instanceId);
+  const item = model.items.find(row =>
+    approvalId ? row.approval_id === approvalId : row.session_id === scope.sessionId
+  );
+  if (item) return <UncertainActionDock key={item.id} item={item} model={model} />;
+  return (
+    <>
+      {model.error ? <OperationReadError message={model.error} retry={model.onRetry} /> : null}
+      {children}
+    </>
+  );
+}
+
+function OperationReadError({ message, retry }: { message: string; retry: () => void }) {
+  const locale = useLocale();
+  return (
+    <Dock.Status tone="destructive" role="status">
+      {message}
+      <Button type="button" variant="link" size="xs" onClick={retry}>
+        {composer.composer_retry({}, { locale })}
+      </Button>
+    </Dock.Status>
   );
 }
 

@@ -17,6 +17,9 @@ import {
   type AgentInstancePayload,
 } from "@/systems/agent";
 
+import { useCompanionSections } from "../../../hooks/use-companion-sections";
+import { CompanionHeldDecision } from "./companion-held-decision";
+import type { CompanionScope } from "./always-on-companion-types";
 import { AlwaysOnCompanionPanelView } from "./always-on-companion-panel-view";
 import { useAlwaysOnCompanionPanel } from "./use-always-on-companion-panel";
 
@@ -145,6 +148,7 @@ function ArchivedCompanionFallback({
 }
 
 export interface AlwaysOnCompanionPanelProps {
+  session?: CompanionScope["session"];
   instance: AgentInstancePayload | null;
   /** Fallback agent title if the instance was archived while the panel remained open. */
   fallbackLabel?: string;
@@ -157,6 +161,7 @@ export interface AlwaysOnCompanionPanelProps {
 }
 
 export function AlwaysOnCompanionPanel({
+  session,
   instance,
   fallbackLabel,
   archived = false,
@@ -164,33 +169,46 @@ export function AlwaysOnCompanionPanel({
   computerId,
   onClose,
 }: AlwaysOnCompanionPanelProps) {
+  const effectiveReadOnly = readOnly || archived;
   const model = useAlwaysOnCompanionPanel({ instance, archived, computerId });
+  const sections = useCompanionSections({
+    session,
+    instance,
+    archived,
+    computerId,
+    readOnly: effectiveReadOnly,
+  });
 
   if (!instance || !model.proposalHandlers) {
     if (!archived) return null;
     return <ArchivedCompanionFallback fallbackLabel={fallbackLabel} onClose={onClose} />;
   }
 
-  const effectiveReadOnly = readOnly || archived;
-  const skillReviewSlots =
-    model.pendingSkillReviewItems.length > 0 ? (
-      <>
-        {model.pendingSkillReviewItems.map(item => (
-          <CompanionSkillReviewRow
-            agentLabel={instance.label}
-            computerId={computerId}
-            createdAt={item.createdAt}
-            key={item.reviewId}
-            profile={instance.profile_name}
-            readOnly={effectiveReadOnly}
-            reviewId={item.reviewId}
-          />
-        ))}
-      </>
-    ) : undefined;
+  const skillReviewSlots = model.pendingSkillReviewItems.length
+    ? model.pendingSkillReviewItems.map(item => (
+        <CompanionSkillReviewRow
+          agentLabel={instance.label}
+          computerId={computerId}
+          createdAt={item.createdAt}
+          key={item.reviewId}
+          profile={instance.profile_name}
+          readOnly={effectiveReadOnly}
+          reviewId={item.reviewId}
+        />
+      ))
+    : undefined;
 
   return (
     <AlwaysOnCompanionPanelView
+      {...sections}
+      reportsState={model.reportsState}
+      onRetryReports={model.onRetryReports}
+      needs={{
+        ...sections.needs,
+        renderHeld: approval => (
+          <CompanionHeldDecision approval={approval} needs={sections.needs} />
+        ),
+      }}
       archived={archived}
       canOpenSettings={model.canOpenSettings}
       checkIns={model.checkIns}

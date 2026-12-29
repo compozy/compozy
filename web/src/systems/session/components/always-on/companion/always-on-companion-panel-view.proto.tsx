@@ -1,0 +1,37 @@
+import { PageContent } from "@compozy/ui";
+import { definePrototype, type PrototypeProps } from "@protohq/cli";
+import { HeldActionDock, type HeldActionDockProps } from "../../held-action-dock";
+import { companionPanelState } from "../../../mocks/companion-panel";
+import { AlwaysOnCompanionPanelView } from "./always-on-companion-panel-view";
+
+export const meta = definePrototype({
+  title: "Always-on companion",
+  spec: "always-on-autonomy",
+  surface: "S19",
+  route: "/sessions/$id",
+  states: [
+    { id: "together", label: "One decision of each type" },
+    { id: "many", label: "All groups with more proposals" },
+    { id: "partial", label: "Reports unavailable" },
+    { id: "loading", label: "Loading reports" },
+    { id: "empty", label: "No pending decisions" },
+    { id: "offline", label: "Offline computer" },
+  ],
+});
+
+export default function CompanionPrototype({ state }: PrototypeProps) {
+  const panel = companionPanelState(state);
+  const needs = panel.readOnly
+    ? panel.needs
+    : panel.needs && {
+        ...panel.needs,
+        renderHeld: (approval: HeldActionDockProps["approval"]) => (
+          <HeldActionDock approval={approval} isSubmitting={false} decide={() => undefined} />
+        ),
+      };
+  return (
+    <PageContent density="compact" className="mx-auto h-dvh max-w-[390px] px-0">
+      <AlwaysOnCompanionPanelView {...panel} needs={needs} />
+    </PageContent>
+  );
+}
