@@ -427,6 +427,7 @@ type daemonAccountFixture struct {
 	socket                              string
 	databasePath                        string
 	stop                                func()
+	daemon                              *daemon.Daemon
 }
 
 func startDaemonAccountFixture(t *testing.T, f authFixture, home string) (daemonAccountFixture, *daemonAccountKeyring) {
@@ -612,6 +613,7 @@ func startConfiguredDaemonAccount(
 		socket:       paths.DaemonSocket,
 		databasePath: paths.DatabaseFile,
 		stop:         stop,
+		daemon:       daemonInstance,
 	}, ring
 }
 

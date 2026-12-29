@@ -230,6 +230,8 @@ func reachPrompt(t *testing.T, d daemonAccountFixture, sessionID, message string
 func (b *reachBridge) restartSource(offline func()) {
 	t := b.t
 	t.Helper()
+	// An operator stop keeps the sender stopped, so its answer would wait for the operator.
+	b.controller.daemon.StopAsRestart()
 	b.controller.stop()
 	offline()
 	b.controller, _ = startConfiguredDaemonAccount(

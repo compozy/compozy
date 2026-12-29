@@ -507,7 +507,8 @@ func TestDaemonComputerAgentCreator(t *testing.T) {
 		testutil.Eventually(t, "the child becomes active on B", 8*time.Second, func() bool {
 			return reachStatus(t, b.host, child).LifecycleState == session.StateActive
 		})
-		b.assertStoredCreator(child, level, tools)
+		// Every session keeps the router. It checks the limits again for each tool that it calls.
+		b.assertStoredCreator(child, level, append(tools, toolspkg.ToolIDToolCall.String()))
 		holdReachTurn(t, b.host, child)
 		stopReachSession(t, b.controller, b.source)
 		if !reachStatus(t, b.host, child).ActivePrompt {
