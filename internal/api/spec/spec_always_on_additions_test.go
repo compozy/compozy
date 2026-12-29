@@ -17,6 +17,10 @@ var alwaysOnHardeningAdditions = []struct {
 	pathPrefix string
 	keys       []string
 }{
+	{"#/components/schemas/SettingsRolesConfigPayload", []string{"action_review", "background"}},
+	{"#/components/schemas/AgentInstanceProposal", []string{
+		"action_text", "confidence", "fact", "group_key", "held_until", "kind", "next_step",
+	}},
 	{"#/components/schemas/ResolveToolApprovalRequest", []string{"edits", "note"}},
 	{"#/components/schemas/CmdPaletteError", []string{"approval_status", "decided_by", "edited"}},
 	{
@@ -80,14 +84,17 @@ var alwaysOnHardeningAdditions = []struct {
 		"unsatisfied_reads",
 	}},
 	{"#/components/schemas/AgentInstanceReportPayload", []string{
+		"delivery_state",
 		"dispositions",
+		"origin_session_id",
+		"request_id",
 		"read_evidence",
 		"read_status",
 		"summary",
 		"unsatisfied_reads",
 	}},
 	{"#/components/schemas/CheckInProposalSummary", []string{"dispositions"}},
-	{"#/components/schemas/CheckInToolCall", []string{"matched_read_ids"}},
+	{"#/components/schemas/CheckInToolCall", []string{"approval_id", "matched_read_ids"}},
 	{"#/components/schemas/CheckInToolSummary", []string{"errors"}},
 	{"#/components/schemas/HeartbeatPreferencesPayload", []string{"active_days", "timezone"}},
 	{"#/components/schemas/HeartbeatFrontmatterPreferencesPayload", []string{"active_days", "timezone"}},
@@ -182,7 +189,7 @@ var alwaysOnHardeningAdditions = []struct {
 	// Extension removal reports whether a built-in was removed permanently and its tombstone time (`_dx.md`).
 	{"#/components/schemas/ManagedExtensionRemovePayload", []string{"permanent", "tombstoned_at"}},
 	// Agent memory documents identify notes and their source turns.
-	{"#/components/schemas/AgentMemoryDocument", []string{"entries"}},
+	{"#/components/schemas/AgentMemoryDocument", []string{"entries", "search_ready"}},
 	{"#/paths/~1api~1agents~1{name}~1memory", []string{"entries"}},
 	// Agent memory add: note (default) or operator rule.
 	{"#/components/schemas/AgentMemoryAddRequest", []string{"kind"}},
@@ -254,7 +261,8 @@ func addAlwaysOnHardeningSchemas(t *testing.T, baseline map[string]any) {
 	}
 	relaxAutomationCreatePrompt(t, baseline, "/api/automation/triggers")
 	relaxAutomationCreatePrompt(t, baseline, "/api/automation/jobs")
-	addScheduledJobFilters(t, baseline)
+	addAutomationAgentNameFilter(t, baseline, "/api/automation/jobs")
+	addAutomationAgentNameFilter(t, baseline, "/api/automation/triggers")
 	removeWorkspaceProfileSelection(t, baseline)
 	components := current["components"].(map[string]any)["schemas"].(map[string]any)
 	walker := approvedAdditionWalker{
@@ -308,6 +316,7 @@ type approvedAdditionWalker struct {
 
 // alwaysOnHardeningEnumValues are the enum members the spec adds; no existing member is removed.
 var alwaysOnHardeningEnumValues = map[string][]string{
+	"#/components/schemas/ToolCallEventPayload/properties/kind":           {"tool_call.held"},
 	"#/components/schemas/WorkSignal/properties/kind":                     {"held_input"},
 	"#/components/schemas/SignalSourceState/properties/kind":              {"held_input"},
 	"#/components/schemas/CreateAgentPayload/properties/permissions":      {"approve-edits", "auto"},
@@ -591,10 +600,10 @@ func removeWorkspaceProfileSelection(t *testing.T, baseline map[string]any) {
 	get["parameters"] = params[:1]
 }
 
-func addScheduledJobFilters(t *testing.T, baseline map[string]any) {
+func addAutomationAgentNameFilter(t *testing.T, baseline map[string]any, path string) {
 	t.Helper()
 	paths := baseline["paths"].(map[string]any)
-	get := paths["/api/automation/jobs"].(map[string]any)["get"].(map[string]any)
+	get := paths[path].(map[string]any)["get"].(map[string]any)
 	params := get["parameters"].([]any)
 	for i, param := range params {
 		if param.(map[string]any)["name"] == "target" {
@@ -604,7 +613,7 @@ func addScheduledJobFilters(t *testing.T, baseline map[string]any) {
 			return
 		}
 	}
-	t.Fatal("missing historical target filter")
+	t.Fatalf("%s has no historical target filter", path)
 }
 
 // The automation model requires a prompt for ordinary agent targets.
