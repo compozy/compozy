@@ -3,6 +3,8 @@ package mcp
 import (
 	"context"
 	"errors"
+	"sync"
+	"sync/atomic"
 	"testing"
 	"testing/synctest"
 	"time"
@@ -130,4 +132,84 @@ func TestHostedToolsLossReportRetry(t *testing.T) {
 			}
 		})
 	})
+}
+
+func TestHostedBindTransitionDuringLossCommit(t *testing.T) {
+	t.Parallel()
+	t.Run("Should preserve the bind when a launch cancels while waiting to commit", func(t *testing.T) {
+		t.Parallel()
+		service, request, first, _ := newHostedHandoffFixture(t)
+		bind := bindHostedHandoff(t, service, request, first)
+		unblock := holdHostedLossCommit(t, service, request.SessionID)
+		entered := observeHostedTransitionClock(service, time.Now)
+		ctx, cancel := context.WithCancel(t.Context())
+		defer cancel()
+		result := make(chan error, 1)
+		go func() {
+			_, err := service.Launch(ctx, HostedLaunchRequest{SessionID: request.SessionID})
+			result <- err
+		}()
+		<-entered
+		cancel()
+		unblock()
+		if err := <-result; !errors.Is(err, context.Canceled) {
+			t.Fatalf("canceled launch = %v", err)
+		}
+		if _, err := service.Projection(t.Context(), bind.BindID, first); err != nil {
+			t.Fatalf("original bind after canceled launch = %v", err)
+		}
+	})
+	t.Run("Should keep a timely acknowledgement delayed by a loss commit", func(t *testing.T) {
+		t.Parallel()
+		service, request, first, _ := newHostedHandoffFixture(t)
+		bind := bindHostedHandoff(t, service, request, first)
+		unblock := holdHostedLossCommit(t, service, request.SessionID)
+		deadline := service.binds[bind.BindID].initialDeadline
+		var expired atomic.Bool
+		entered := observeHostedTransitionClock(service, func() time.Time {
+			if expired.Load() {
+				return deadline.Add(time.Millisecond)
+			}
+			return deadline.Add(-time.Millisecond)
+		})
+		result := make(chan error, 1)
+		go func() {
+			_, err := service.StreamProjection(t.Context(), bind.BindID, first, bind.Digest)
+			result <- err
+		}()
+		<-entered
+		expired.Store(true)
+		unblock()
+		if err := <-result; err != nil {
+			t.Fatal(err)
+		}
+		if _, ready := service.InitialToolDigest(request.SessionID); !ready {
+			t.Fatal("the timely acknowledgement did not make the proxy ready")
+		}
+	})
+}
+
+func observeHostedTransitionClock(service *HostedService, now func() time.Time) <-chan struct{} {
+	entered := make(chan struct{})
+	signal := sync.OnceFunc(func() { close(entered) })
+	service.now = func() time.Time {
+		at := now()
+		signal()
+		return at
+	}
+	return entered
+}
+
+func holdHostedLossCommit(t *testing.T, service *HostedService, sessionID string) func() {
+	t.Helper()
+	service.mu.Lock()
+	launch := service.launches[sessionID]
+	_, cancel := service.beginToolsReportLocked(launch)
+	report := launch.toolsReport
+	service.mu.Unlock()
+	t.Cleanup(cancel)
+	report.commit.Lock()
+	unblock := sync.OnceFunc(report.commit.Unlock)
+	t.Cleanup(unblock)
+	return unblock
 }

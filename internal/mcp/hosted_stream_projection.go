@@ -87,7 +87,7 @@ func (s *HostedService) streamAcknowledgedProjection(
 	}
 	// An eager bind already delivered a complete projection. Its first stream is
 	// a receipt, not another cold discovery pass racing the launch deadline.
-	if record.eagerTools && s.acknowledgeHostedBind(record) {
+	if record.eagerTools && s.acknowledgeHostedBind(ctx, record) {
 		return HostedProjectionResponse{Digest: lastDigest}, nil
 	}
 	response, err := s.streamProjection(ctx, record)
@@ -96,7 +96,7 @@ func (s *HostedService) streamAcknowledgedProjection(
 		s.failHostedProjectionLocked(record)
 		s.mu.Unlock()
 	} else {
-		s.acknowledgeHostedBind(record)
+		s.acknowledgeHostedBind(ctx, record)
 	}
 	return s.listedProjectionForBind(record, response), err
 }

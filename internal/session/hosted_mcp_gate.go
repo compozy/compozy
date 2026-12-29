@@ -165,15 +165,20 @@ func (m *Manager) prepareHostedToolsLossDelivery(
 		return nil, err
 	}
 	// Keep the first encoded event. Run context and agent metadata can change between delivery attempts.
-	var frozen store.SessionEvent
+	var frozen, recovered store.SessionEvent
+	var published bool
 	write := func(ctx context.Context, recorder EventRecorder, candidate store.SessionEvent) (store.SessionEvent, error) {
 		if frozen.ID == "" {
 			frozen = candidate
 		}
-		return recordIdentifiedSessionEventIfAbsent(ctx, recorder, frozen)
+		persisted, err := recordIdentifiedSessionEventIfAbsent(ctx, recorder, frozen)
+		if errors.Is(err, errIdentifiedEventRecorded) {
+			recovered = persisted
+		}
+		return persisted, err
 	}
 	return func(ctx context.Context) error {
-		if session.processHandle() != process {
+		if published || session.processHandle() != process {
 			return nil
 		}
 		select {
@@ -184,6 +189,11 @@ func (m *Manager) prepareHostedToolsLossDelivery(
 		if err := m.recordEventWithWriter(ctx, session, event, "", write); err != nil {
 			return err
 		}
+		if recovered.ID != "" {
+			m.publishSessionEvent(ctx, session, recovered)
+			m.publishSessionCatalogWakeForEvent(session, event)
+		}
+		published = true
 		m.notifyAgentEvent(ctx, session, event)
 		return nil
 	}, nil

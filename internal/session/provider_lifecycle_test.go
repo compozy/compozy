@@ -586,14 +586,31 @@ func TestPromptRuntimeReplacementLifecycle(t *testing.T) {
 		})
 	}
 	// The session runtime owns idempotent transcript delivery for one loss occurrence.
-	t.Run("Should keep one unavailable tools marker across delivery attempts", func(t *testing.T) {
+	t.Run("Should publish one unavailable tools marker after the first write loses its receipt", func(t *testing.T) {
 		t.Parallel()
 		h := newHarness(t)
 		active := createSession(t, h)
 		t.Cleanup(func() { reportSessionStop(t, h, active.ID) })
+		events, unsubscribe, err := h.manager.SubscribeSessionEvents(t.Context(), active.ID, 0)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer unsubscribe()
+		active.mu.Lock()
+		original := active.recorder
+		active.recorder = hostedLossCommitTimeoutRecorder{original}
+		active.mu.Unlock()
+		defer func() {
+			active.mu.Lock()
+			active.recorder = original
+			active.mu.Unlock()
+		}()
 		deliver, err := h.manager.PrepareHostedToolsLost(t.Context(), active.ID)
 		if err != nil || deliver == nil {
 			t.Fatalf("prepare loss report = %v, want a delivery", err)
+		}
+		if err := deliver(t.Context()); !errors.Is(err, context.DeadlineExceeded) {
+			t.Fatalf("first delivery = %v, want a missing commit receipt", err)
 		}
 		for range 2 {
 			if err := deliver(t.Context()); err != nil {
@@ -602,6 +619,19 @@ func TestPromptRuntimeReplacementLifecycle(t *testing.T) {
 		}
 		if got := countTranscriptMarkers(t, h.manager, active.ID, transcript.MarkerToolsUnavailable); got != 1 {
 			t.Fatalf("unavailable tools notices = %d, want one", got)
+		}
+		select {
+		case event := <-events:
+			if event.Type != acp.EventTypeSystem || event.ID == "" || event.Sequence == 0 {
+				t.Fatalf("live notice = %+v, want the persisted marker", event)
+			}
+		default:
+			t.Fatal("the retry did not publish the marker")
+		}
+		select {
+		case event := <-events:
+			t.Fatalf("the marker was published twice: %+v", event)
+		default:
 		}
 	})
 	t.Run("Should preserve the prior binding and transcript when replacement startup fails", func(t *testing.T) {
@@ -739,6 +769,18 @@ func TestPromptRuntimeReplacementLifecycle(t *testing.T) {
 			t.Fatalf("state = %s, want stopped", got)
 		}
 	})
+}
+
+type hostedLossCommitTimeoutRecorder struct{ EventRecorder }
+
+func (r hostedLossCommitTimeoutRecorder) AppendEventIfAbsent(
+	ctx context.Context, event store.SessionEvent,
+) (store.SessionEvent, bool, error) {
+	persisted, inserted, err := r.EventRecorder.(idempotentSessionEventAppender).AppendEventIfAbsent(ctx, event)
+	if err == nil && inserted && event.Type == acp.EventTypeSystem {
+		return store.SessionEvent{}, false, context.DeadlineExceeded
+	}
+	return persisted, inserted, err
 }
 
 func TestCreateWithInvalidProviderFailsBeforePersistenceAndLogs(t *testing.T) {
