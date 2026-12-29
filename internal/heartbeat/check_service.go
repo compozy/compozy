@@ -10,10 +10,12 @@ import (
 	"github.com/compozy/compozy/internal/agentinstance"
 	compozyconfig "github.com/compozy/compozy/internal/config"
 	"github.com/compozy/compozy/internal/diagnostics"
+	"github.com/compozy/compozy/internal/followups"
 	"github.com/compozy/compozy/internal/store"
 )
 
 type CheckTarget struct {
+	FollowUpReads               *FollowUpReads
 	Preview                     bool
 	RequiredReads               []RequiredReadSpec
 	Scheduled                   *ScheduledEvent
@@ -46,6 +48,7 @@ type TriageDispatcher interface {
 	Stop(context.Context, string) error
 }
 type CheckConfig struct {
+	FollowUpChanged                                        func(context.Context, followups.Item)
 	WakeSnoozes                                            func(context.Context, time.Time) error
 	AutoAcceptPerDay, QueueCap                             int
 	Sources                                                compozyconfig.HeartbeatSourcesConfig
@@ -381,7 +384,7 @@ func (s *CheckService) checkDigestGate(
 	if len(digest.Items) == 0 && (hasSources || strings.TrimSpace(target.Policy.GuidanceMarkdown) == "") {
 		return "digest_empty"
 	}
-	if (hasSources || !manual) && digest.Fingerprint == state.LastDigest &&
+	if len(digest.FollowUps) == 0 && (hasSources || !manual) && digest.Fingerprint == state.LastDigest &&
 		(hasSources || now.Sub(target.Scope.LastCompletedAt) < s.config.MaxInterval) {
 		return "digest_unchanged"
 	}

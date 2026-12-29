@@ -137,6 +137,10 @@ func (r *proposalReview) keys() []string {
 }
 
 func (r *proposalReview) consider(p TriageProposal, repaired bool) {
+	if slices.ContainsFunc(p.ItemKeys, func(key string) bool { return strings.HasPrefix(key, "source:follow_ups:") }) {
+		r.drop(p, "follow_up_managed")
+		return
+	}
 	if p.unknownKey || len(p.ItemKeys) == 0 {
 		r.drop(p, "invalid_source")
 		return

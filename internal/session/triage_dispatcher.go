@@ -67,7 +67,7 @@ func (d *TriageDispatcher) Dispatch(
 	}
 	var deniedCalls int64
 	defer func() { outcome.DeniedCalls = deniedCalls }()
-	prompt, err := d.checkPrompt(ctx, target, digest.Items)
+	prompt, err := d.checkPrompt(ctx, followUpPromptTarget(target), digest.Items)
 	if err != nil {
 		return outcome, err
 	}
@@ -100,6 +100,7 @@ func (d *TriageDispatcher) Dispatch(
 	if err := bind(child.ID); err != nil {
 		return outcome, err
 	}
+	defer d.Manager.bindFollowUpReads(child.ID, target.FollowUpReads)()
 	agent := RuntimeSelection{
 		Provider: target.AgentProvider, Model: target.AgentModel, ReasoningEffort: target.AgentReasoningEffort,
 	}

@@ -103,5 +103,13 @@ func (r *InstanceRepo) Metrics(ctx context.Context, profileID, workspaceID strin
 		return result, err
 	}
 	result.IncompleteReads = incomplete + result.ReadPreviews[heartbeat.ReasonIncompleteRead]
+	counts, err := r.readQueries.CountFollowUps(ctx, sqlcgen.CountFollowUpsParams{ProfileID: profileID, WorkspaceID: workspaceID})
+	if err != nil {
+		return result, err
+	}
+	result.FollowUps = map[string]int64{}
+	for _, count := range counts {
+		result.FollowUps[count.State] = count.Count
+	}
 	return result, nil
 }

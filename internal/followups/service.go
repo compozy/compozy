@@ -1,0 +1,189 @@
+// Package followups owns commitments, expected replies and their deadlines.
+package followups
+
+import (
+	"context"
+	"errors"
+	"strings"
+	"time"
+	"unicode/utf8"
+)
+
+var (
+	ErrInvalid      = errors.New("invalid follow-up")
+	ErrForbidden    = errors.New("this follow-up change requires the operator or evidence")
+	ErrConflict     = errors.New("the follow-up changed")
+	ErrNotFound     = errors.New("follow-up not found")
+	ErrQuoteMissing = errors.New("follow_up_quote_missing")
+)
+
+type Item struct {
+	ID                 string     `json:"id"`
+	InstanceID         string     `json:"instance_id"`
+	Origin             string     `json:"origin"`
+	Kind               string     `json:"kind"`
+	Owner              string     `json:"owner"`
+	Title              string     `json:"title"`
+	Quote              string     `json:"quote,omitempty"`
+	QuoteDigest        string     `json:"-"`
+	DueAt              *time.Time `json:"due_at,omitempty"`
+	DueDateOnly        bool       `json:"due_date_only"`
+	Timezone           string     `json:"timezone,omitempty"`
+	Person             string     `json:"person,omitempty"`
+	Subject            string     `json:"subject,omitempty"`
+	SourceTool         string     `json:"source_tool,omitempty"`
+	SourceAccount      string     `json:"source_account,omitempty"`
+	SourceRef          string     `json:"source_ref,omitempty"`
+	SourceSessionID    string     `json:"source_session_id,omitempty"`
+	SourceTurnID       string     `json:"source_turn_id,omitempty"`
+	State              string     `json:"state"`
+	SnoozedUntil       *time.Time `json:"snoozed_until,omitempty"`
+	DeadlineGeneration int64      `json:"deadline_generation"`
+	NudgedGeneration   int64      `json:"nudged_generation"`
+	LastCheckAt        *time.Time `json:"last_check_at,omitempty"`
+	LastCheckError     string     `json:"last_check_error,omitempty"`
+	ClosedReason       string     `json:"closed_reason,omitempty"`
+	ClosedAt           *time.Time `json:"closed_at,omitempty"`
+}
+
+type Filter struct{ InstanceID, State string }
+type CreateInput struct {
+	InstanceID, Title, Kind, Owner, Timezone, Person, Subject, SourceTool, SourceAccount, SourceRef string
+	DueAt                                                                                           *time.Time
+	DueDateOnly                                                                                     bool
+}
+type UpdateInput struct {
+	InstanceID, ID, State, Evidence, Timezone string
+	DueAt, SnoozedUntil                       *time.Time
+	DueDateOnly, ClearDue, Agent              bool
+}
+
+type Store interface {
+	ListFollowUps(context.Context, Filter) ([]Item, error)
+	GetFollowUp(context.Context, string) (Item, error)
+	InsertFollowUp(context.Context, Item) (Item, bool, error)
+	ChangeFollowUp(context.Context, Item, Item) (Item, error)
+}
+
+type Service struct {
+	store   Store
+	Changed func(context.Context, Item)
+	Now     func() time.Time
+}
+
+func NewService(store Store) *Service { return &Service{store: store, Now: time.Now} }
+
+func (s *Service) List(ctx context.Context, f Filter) ([]Item, error) {
+	if f.InstanceID == "" {
+		return nil, ErrInvalid
+	}
+	switch f.State {
+	case "", "open", "snoozed", "done", "dismissed":
+		return s.store.ListFollowUps(ctx, f)
+	}
+	return nil, ErrInvalid
+}
+
+func (s *Service) GetByID(ctx context.Context, id string) (Item, error) {
+	if id == "" {
+		return Item{}, ErrInvalid
+	}
+	return s.store.GetFollowUp(ctx, id)
+}
+
+func (s *Service) Add(ctx context.Context, in CreateInput) (Item, error) {
+	if in.Kind == "" {
+		in.Kind = "commitment"
+	}
+	if in.Owner == "" {
+		in.Owner = "person"
+	}
+	return s.insert(ctx, Item{InstanceID: in.InstanceID, Origin: "manual", Kind: in.Kind, Owner: in.Owner, Title: strings.TrimSpace(in.Title),
+		DueAt: in.DueAt, DueDateOnly: in.DueDateOnly, Timezone: in.Timezone, Person: in.Person, Subject: in.Subject, SourceTool: in.SourceTool,
+		SourceAccount: in.SourceAccount, SourceRef: in.SourceRef})
+}
+
+func (s *Service) insert(ctx context.Context, item Item) (Item, error) {
+	if item.InstanceID == "" || strings.TrimSpace(item.Title) == "" || utf8.RuneCountInString(item.Title) > 500 ||
+		(item.Kind != "commitment" && item.Kind != "reply") || (item.Owner != "agent" && item.Owner != "person" && item.Owner != "third_party") ||
+		(item.DueDateOnly && item.DueAt == nil) {
+		return Item{}, ErrInvalid
+	}
+	for _, v := range []string{item.Person, item.Subject, item.SourceTool, item.SourceAccount, item.SourceRef, item.Timezone} {
+		if len(v) > 512 {
+			return Item{}, ErrInvalid
+		}
+	}
+	if _, err := time.LoadLocation(item.Timezone); err != nil {
+		return Item{}, ErrInvalid
+	}
+	item.State = "open"
+	item.DeadlineGeneration = 1
+	saved, created, err := s.store.InsertFollowUp(ctx, item)
+	if err == nil && created && s.Changed != nil {
+		s.Changed(ctx, saved)
+	}
+	return saved, err
+}
+
+func (s *Service) Update(ctx context.Context, in UpdateInput) (Item, error) {
+	before, err := s.GetByID(ctx, in.ID)
+	if err != nil {
+		return Item{}, err
+	}
+	if in.InstanceID == "" || before.InstanceID != in.InstanceID {
+		return Item{}, ErrNotFound
+	}
+	item, err := change(before, in, s.Now())
+	if err != nil {
+		return Item{}, err
+	}
+	saved, err := s.store.ChangeFollowUp(ctx, before, item)
+	if err == nil && s.Changed != nil {
+		s.Changed(ctx, saved)
+	}
+	return saved, err
+}
+
+func change(item Item, in UpdateInput, now time.Time) (Item, error) {
+	if item.State != "open" && item.State != "snoozed" {
+		return Item{}, ErrConflict
+	}
+	if in.Agent && (in.State == "dismissed" || in.State == "done" && strings.TrimSpace(in.Evidence) == "") {
+		return Item{}, ErrForbidden
+	}
+	if len(in.Evidence) > 2000 || in.DueAt != nil && in.ClearDue || in.State != "snoozed" && in.SnoozedUntil != nil {
+		return Item{}, ErrInvalid
+	}
+	if in.DueAt != nil || in.ClearDue {
+		if in.State != "" && in.State != "open" {
+			return Item{}, ErrInvalid
+		}
+		if _, err := time.LoadLocation(in.Timezone); err != nil {
+			return Item{}, ErrInvalid
+		}
+		item.DueAt, item.DueDateOnly, item.Timezone = in.DueAt, in.DueAt != nil && in.DueDateOnly, in.Timezone
+		item.State, item.SnoozedUntil = "open", nil
+		item.DeadlineGeneration++
+	} else {
+		switch in.State {
+		case "done", "dismissed":
+			item.State, item.ClosedAt, item.ClosedReason, item.SnoozedUntil = in.State, &now, strings.TrimSpace(in.Evidence), nil
+		case "snoozed":
+			if in.SnoozedUntil == nil || !in.SnoozedUntil.After(now) {
+				return Item{}, ErrInvalid
+			}
+			item.State, item.SnoozedUntil = "snoozed", in.SnoozedUntil
+			item.DeadlineGeneration++
+		case "open":
+			if item.State != "snoozed" {
+				return Item{}, ErrConflict
+			}
+			item.State, item.SnoozedUntil = "open", nil
+		default:
+			return Item{}, ErrInvalid
+		}
+	}
+	item.LastCheckError = ""
+	return item, nil
+}

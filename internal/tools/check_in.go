@@ -22,6 +22,7 @@ func AccessOf(d Descriptor) Access {
 }
 
 type CheckInPolicy struct {
+	ObserveRead       func(int, ToolResult) `json:"-"`
 	RequiredReads     []RequiredReadSpec
 	Unbound           bool
 	Mode              string

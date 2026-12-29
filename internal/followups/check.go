@@ -1,0 +1,89 @@
+package followups
+
+import (
+	"strconv"
+	"strings"
+	"time"
+)
+
+func (i Item) Key() string {
+	return "source:follow_ups:" + i.ID + ":" + strconv.FormatInt(i.DeadlineGeneration, 10)
+}
+func (i Item) Bound() bool {
+	return i.SourceTool != "" && i.SourceAccount != "" && (i.SourceRef != "" || i.Subject != "")
+}
+func (i Item) Due(now time.Time) bool {
+	if i.State == "snoozed" {
+		return i.SnoozedUntil != nil && !i.SnoozedUntil.After(now)
+	}
+	if i.State != "open" {
+		return false
+	}
+	if i.DueAt == nil {
+		return i.Bound()
+	}
+	return !i.DueAt.After(now) && (i.Bound() || i.NudgedGeneration < i.DeadlineGeneration)
+}
+
+type Proof struct {
+	ID       string `json:"id"`
+	Account  string `json:"account"`
+	Person   string `json:"person"`
+	Subject  string `json:"subject"`
+	ThreadID string `json:"thread_id"`
+	Sent     bool   `json:"sent"`
+	Received bool   `json:"received"`
+}
+type Check struct {
+	Item     Item
+	Error    string
+	Messages []Proof
+}
+
+func (i Item) matches(p Proof, open []Item) bool {
+	if p.ID == "" || len(p.ID) > 512 || i.SourceAccount != p.Account || i.Person == "" || !strings.EqualFold(i.Person, p.Person) {
+		return false
+	}
+	if p.Sent == p.Received || p.Received != (i.Kind == "reply") {
+		return false
+	}
+	if i.SourceRef != "" {
+		return p.ThreadID == i.SourceRef
+	}
+	if !strings.EqualFold(p.Subject, i.Subject) {
+		return false
+	}
+	for _, o := range open {
+		if o.ID != i.ID && o.InstanceID == i.InstanceID && (o.State == "open" || o.State == "snoozed") && strings.EqualFold(o.Subject, i.Subject) {
+			return false
+		}
+	}
+	return true
+}
+
+// Settle returns the new state and whether the same transaction must persist a nudge.
+func (c Check) Settle(now time.Time, open []Item) (Item, bool) {
+	i := c.Item
+	if !i.Due(now) {
+		return i, false
+	}
+	snoozed := i.State == "snoozed"
+	i.LastCheckAt, i.LastCheckError = &now, c.Error
+	if c.Error != "" {
+		return i, false
+	}
+	i.State, i.SnoozedUntil = "open", nil
+	if i.Bound() {
+		for _, p := range c.Messages {
+			if i.matches(p, open) {
+				i.State, i.ClosedAt, i.ClosedReason = "done", &now, "message:"+p.ID
+				return i, false
+			}
+		}
+	}
+	if !snoozed && i.DueAt == nil || i.NudgedGeneration >= i.DeadlineGeneration {
+		return i, false
+	}
+	i.NudgedGeneration = i.DeadlineGeneration
+	return i, true
+}

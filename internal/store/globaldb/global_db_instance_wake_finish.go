@@ -69,6 +69,12 @@ func (r *InstanceRepo) Finish(ctx context.Context, input *heartbeat.FinishReques
 					}
 				}
 			}
+			if req.Result != instanceWakeCanceledResult {
+				result.FollowUps, err = settleFollowUps(ctx, q, &req)
+				if err != nil {
+					return err
+				}
+			}
 			completed, quiet, failures, err := instanceWakeStreaks(&req, row.QuietStreak, row.FailureStreak)
 			if err != nil {
 				return err

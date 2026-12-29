@@ -18,6 +18,7 @@ func (s *CheckService) dispatch(
 ) {
 	defer s.releaseCheck(target.Instance.ID, occurrence)
 	started := s.now()
+	target.FollowUpReads = newFollowUpReads(digest.FollowUps)
 	outcome, err := s.dispatcher.Dispatch(ctx, target, digest, func(sessionID string) error {
 		bind := s.store.BindTriage
 		if target.Preview {
@@ -51,6 +52,7 @@ func (s *CheckService) dispatch(
 	defer settleCancel()
 	outcome = s.auditReads(settleCtx, target, occurrence, outcome)
 	req := &FinishRequest{
+		FollowUps:           s.followUpChecks(settleCtx, target, occurrence, digest.FollowUps, outcome),
 		DigestItemKeys:      digest.itemKeys(),
 		SourceFailure:       digest.sourceFailureReport(),
 		Preview:             target.Preview,

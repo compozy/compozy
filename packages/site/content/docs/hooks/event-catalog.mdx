@@ -248,6 +248,7 @@ These payloads carry ids, digests, and redacted actor data. They never contain t
 | `agent.instance.resumed`         | async only | `AgentInstancePayload` | `AgentInstanceObservationPatch` | After a paused always-on agent resumes.                                   |
 | `agent.instance.archived`        | async only | `AgentInstancePayload` | `AgentInstanceObservationPatch` | After an always-on agent is archived.                                     |
 | `agent.instance.proposal.picked` | async only | `AgentInstancePayload` | `AgentInstanceObservationPatch` | After a person picks a proposal from a check-in report.                   |
+| `agent.instance.follow_up.changed` | async only | `AgentInstancePayload` | `AgentInstanceObservationPatch` | When a follow-up changes state. |
 
 ## Turn And Message Events
 

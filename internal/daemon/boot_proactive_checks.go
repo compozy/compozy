@@ -53,8 +53,10 @@ func (d *Daemon) bootProactiveChecks(ctx context.Context, state *bootState, clea
 		environment.sourceExtensions = poller
 		state.agentInstances.SourceExtensions = poller
 	}
+	records := newFollowUpService(state, provider.Instances())
 	dispatcher := newInstanceTriageDispatcher(state, provider, manager)
 	service, err := heartbeat.NewCheckService(ctx, provider.Instances(), environment, dispatcher, heartbeat.CheckConfig{
+		FollowUpChanged:  records.Changed,
 		WakeSnoozes:      proposalWakeSweep(provider.Instances(), manager),
 		AutoAcceptPerDay: cfg.AutoAcceptPerDay, QueueCap: state.cfg.Session.BusyInput.QueueCap,
 		Sources:             hb.Sources,
@@ -92,6 +94,8 @@ func (d *Daemon) bootProactiveChecks(ctx context.Context, state *bootState, clea
 	bindCheckConfigRecovery(state, service)
 	state.setProactiveChecks(service)
 	cleanup.add(service.Shutdown)
+	startMemoryUpkeep(ctx, state, cleanup)
+	bindOperatorTurns(state, manager, environment, service, records)
 	return nil
 }
 

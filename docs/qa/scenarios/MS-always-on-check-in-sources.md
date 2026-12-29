@@ -457,3 +457,16 @@ resolved item starts no model turn. See `RT-web-quiet-heartbeats`.
 3. Remove a project while a check of its agent runs. The other agents must keep their checks. Restart the
    daemon: it must start, and the log must not repeat a failed recovery of the removed project.
 4. Stop the daemon during a check that does not end. The daemon must stop inside its shutdown limit.
+
+## Follow-up deadlines
+
+1. Connect a read-only mailbox tool. Use an isolated account and a test thread.
+2. In the main session, enter “I will send the proposal to Ana tomorrow at 9.”
+3. Verify the date, local time, source link and open state. Repeat the turn through replay. Expect one item.
+4. At the deadline, return a sent message for Ana in the same account and thread.
+5. Verify that the item closes with the message ID. Expect no nudge.
+6. Repeat with an empty mailbox. Run two checks. Expect one nudge and no outbound message.
+7. Snooze the item. Add the sent message during the snooze. Verify completion before another nudge.
+8. Repeat with a source error. Verify that the item stays open with a reason.
+9. Add a manual item without a source. Verify the notice about missing evidence and the Done and Snooze controls.
+10. Disable automatic recording. Verify that the next operator turn makes no follow-up extraction call.

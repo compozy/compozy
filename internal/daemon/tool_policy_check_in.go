@@ -82,6 +82,17 @@ func (r *nativeToolPolicyResolver) resolveCheckInPolicy(
 			return err
 		}
 	}
+	if owner, ok := r.sessions.(interface {
+		FollowUpReads(string) *heartbeat.FollowUpReads
+	}); ok {
+		if reads := owner.FollowUpReads(info.ID); reads != nil {
+			policy.RequiredReads = append(policy.RequiredReads, reads.Rules...)
+			policy.ObserveRead = reads.Observe
+			policy.AuthorityApproved = false
+			policy.AllowWrites = nil
+			policy.MaxWriteCalls = 0
+		}
+	}
 	if !policy.AllowsApprovedWrites() {
 		policy.AllowWrites = nil
 		policy.MaxWriteCalls = 0

@@ -6,13 +6,13 @@ import (
 	"log/slog"
 	"slices"
 
-	workspacepkg "github.com/compozy/compozy/internal/workspace"
-
+	"github.com/compozy/compozy/internal/followups"
 	"github.com/compozy/compozy/internal/heartbeat"
 	"github.com/compozy/compozy/internal/monitor"
 	"github.com/compozy/compozy/internal/session"
 	"github.com/compozy/compozy/internal/store"
 	"github.com/compozy/compozy/internal/store/globaldb"
+	workspacepkg "github.com/compozy/compozy/internal/workspace"
 )
 
 type workLogWorkspaceResolver interface {
@@ -35,6 +35,10 @@ func (c instanceDigestCollector) Collect(
 	policy, instructions string,
 ) (heartbeat.CheckDigest, error) {
 	scope, facts, err := c.instances.CollectorFacts(ctx, id, scope)
+	if err != nil {
+		return heartbeat.CheckDigest{}, err
+	}
+	facts.FollowUps, err = c.instances.ListFollowUps(ctx, followups.Filter{InstanceID: id})
 	if err != nil {
 		return heartbeat.CheckDigest{}, err
 	}

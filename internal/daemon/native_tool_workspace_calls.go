@@ -221,6 +221,7 @@ func (n *daemonNativeTools) observeMetrics(
 				return toolspkg.ToolResult{}, err
 			}
 			result["agent_instances"] = metrics
+			result["compozy_follow_ups_total"] = metrics.FollowUps
 			result["heartbeat_check_in_tool_calls_total"] = metrics.CheckInToolCalls
 			result["agent_instance_picks_total"] = metrics.Picks
 			result["compozy_instance_read_previews_total"] = metrics.ReadPreviews

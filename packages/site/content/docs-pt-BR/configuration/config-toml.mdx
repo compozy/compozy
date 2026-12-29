@@ -2639,7 +2639,7 @@ O diretório de execução não fornece configurações de workspace nem de perf
 
 ## Verificações proativas
 
-A seção `[agents.always_on]` limita o ciclo de vida da instância e a execução da triagem. Alterações em `rotation_threshold`, `check_in_max_tool_calls`, `check_in_max_write_calls` e `check_in_audit_retention` entram em vigor imediatamente. As outras opções entram em vigor após reiniciar o daemon.
+A seção `[agents.always_on]` limita o ciclo de vida da instância e a execução da triagem. Alterações em `rotation_threshold`, `check_in_max_tool_calls`, `check_in_max_write_calls`, `check_in_audit_retention`, `delivery_check` e `repeat_limit` entram em vigor imediatamente. As outras opções entram em vigor após reiniciar o daemon.
 
 A v0.5.1 mudou o nome desta seção. Quando um `config.toml` ainda contém a tabela antiga, o CompozyOS move os valores para `[agents.always_on]` e mantém a original como comentário inativo. A CLI e as ferramentas nativas recusam os caminhos de configuração antigos, e o erro indica o substituto em `agents.always_on`. Consulte [o guia de migração](/docs/migration#always-on-vocabulary). As mensagens de validação identificam `agents.always_on.*`.
 
@@ -2648,6 +2648,8 @@ A v0.5.1 mudou o nome desta seção. Quando um `config.toml` ainda contém a tab
 | `rotation_threshold`       | `0.8`       | Maior que 0 e no máximo 1                      |
 | `max_active_instances`     | `10`        | Positivo                                       |
 | `unattended_turn_limit`    | `300`       | Não negativo. `0` desativa                     |
+| `delivery_check` | `true` | Verifica a entrega no fim do turno principal |
+| `repeat_limit` | `4` | De 2 a 20. Use `0` para desativar |
 | `approval_timeout`         | `"12h"`     | De 1 min a 72 h                                |
 | `max_proposals`            | `2`         | 1–20                                           |
 | `triage_timeout`           | `"10m"`     | Duração positiva                               |
@@ -2655,6 +2657,8 @@ A v0.5.1 mudou o nome desta seção. Quando um `config.toml` ainda contém a tab
 | `check_in_max_tool_calls`  | `25`        | De 1 a 100 tentativas por verificação          |
 | `check_in_max_write_calls` | `5`         | De 0 a 50 gravações permitidas por verificação |
 | `check_in_audit_retention` | `"720h"`    | De 24 h a 8.760 h                              |
+
+A opção `tools.terminal.inspection` adiciona comandos de leitura ao catálogo do terminal. Apenas uma pessoa pode alterar a lista. Cada entrada de `[[tools.terminal.inspection]]` usa `argv` para indicar o executável e seus argumentos. O daemon aplica a mudança imediatamente.
 
 As verificações usam `[agents.heartbeat]` para `max_concurrent_triage` (padrão 2, positivo) e `max_interval` (padrão `"24h"`, mínimo `quiet_backoff_cap`). Também usam as opções de ativação, intervalo padrão, tamanho do lote e retenção de eventos de ativação. O sistema finaliza ocorrências interrompidas antes de o agendador verificar as instâncias com execução prevista. Pausar uma instância cancela a verificação em andamento. A ocorrência termina como `cancelled`, sem aumentar o contador de fadiga nem gerar relatório de falha. Um turno de trabalho já em andamento termina normalmente. Cada verificação que gera um relatório ou falha conta uma vez para `unattended_turn_limit`. Verificações sem novidades ou canceladas não contam. Reprocessar uma ocorrência concluída não aumenta a contagem nem repete os efeitos de pausa.
 
