@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { useLocale } from "@compozy/i18n/react";
 import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   agentInstanceProjectedReportsOptions,
@@ -17,9 +18,10 @@ import { sessionTranscriptOptions } from "../lib/query-options";
 const empty = { id: "", profile_name: "" };
 
 function useReviewProgress({ session, computerId }: CompanionScope) {
+  const locale = useLocale();
   const turn = session?.activity?.turn_id ?? "";
   const progress = useInfiniteQuery({
-    ...sessionTranscriptOptions(session?.workspace_id ?? "", session?.id ?? "", computerId),
+    ...sessionTranscriptOptions(session?.workspace_id ?? "", session?.id ?? "", computerId, locale),
     enabled: false,
     select: data => reviewInProgress(data, turn),
   });

@@ -1624,5 +1624,6 @@
     "Set exactly one instance setting. An empty budget removes both limits. A monthly limit of zero disables that limit. Only the operator can enable skill auto-approval or change follow-ups or automatic memory.": "Defina uma configuração da instância por vez. Um orçamento vazio remove os dois limites. Zero desativa o limite mensal correspondente. Somente o operador pode ativar a aprovação automática de skills ou alterar os acompanhamentos ou a memória automática.",
     "The approval is final or the action no longer meets the current rules.": "A decisão é definitiva ou a ação deixou de atender às regras atuais.",
     "The request is invalid. The fields map identifies any declared field with an invalid edit.": "A solicitação é inválida. O mapa fields identifica os campos declarados com edições inválidas.",
-    "Instance ID. Phones can use @all with state=uncertain for the default profile.": "ID da instância. No perfil padrão, celulares podem usar @all com state=uncertain."
+    "Instance ID. Phones can use @all with state=uncertain for the default profile.": "ID da instância. No perfil padrão, celulares podem usar @all com state=uncertain.",
+    "Show only actions that ran without an operator decision": "Mostrar apenas as ações executadas sem uma decisão do operador"
 }

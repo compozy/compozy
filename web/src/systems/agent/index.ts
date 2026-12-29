@@ -133,6 +133,19 @@ export {
   agentSoulOptions,
   agentsListOptions,
   agentSkillReviewOptions,
+  agentTeamOptions,
+  automaticDecisionOptions,
+  agentAskRulesOptions,
+  proposalKindsOptions,
+  agentInstanceAwayOptions,
+  agentInstanceCheckInsOptions,
+  agentInstanceOccurrenceOptions,
+  agentInstancesOptions,
+  agentInstanceIndeterminateReportsOptions,
+  agentInstanceProjectedReportsOptions,
+  agentInstanceReportsOptions,
+  agentMemoryOptions,
+  agentToolsOptions,
 } from "./lib/query-options";
 export { useUnavailableEvidenceSessions } from "./hooks/use-agent-skill-evidence";
 export { useAgentSkillReview, type AgentSkillReviewView } from "./hooks/use-agent-skill-review";
@@ -392,6 +405,7 @@ export {
   useAgentInstanceInScope,
   useCreateAgentInstance,
   useAlwaysOnAgents,
+  useMarkAgentInstanceSeen,
 } from "./hooks/use-agent-instances";
 export { useEnsureAgentMain, type EnsureAgentMainInput } from "./hooks/use-ensure-agent-main";
 export { useMinuteClock } from "./hooks/use-minute-clock";
@@ -413,24 +427,11 @@ export {
   agentInstancesByUrgency,
   agentScopeLabel,
 } from "./lib/agent-instance";
-export { agentTeamOptions } from "./lib/query-options";
 export { formatRelativeClock } from "./lib/agent-time";
 export { useAgentMemorySummary } from "./hooks/use-agent-memory";
 export { useHeartbeatSourceCatalog } from "./hooks/use-heartbeat-sources";
 export { checkInSourceRefTitle } from "./lib/agent-check-in-sources";
 export { agentFromOrphanInstance } from "./lib/agent-instance-wire";
-export {
-  proposalKindsOptions,
-  agentInstanceAwayOptions,
-  agentInstanceCheckInsOptions,
-  agentInstanceOccurrenceOptions,
-  agentInstancesOptions,
-  agentInstanceIndeterminateReportsOptions,
-  agentInstanceProjectedReportsOptions,
-  agentInstanceReportsOptions,
-  agentMemoryOptions,
-  agentToolsOptions,
-} from "./lib/query-options";
 export { proposalPickFailure, useProposalPick } from "./hooks/use-proposal-pick";
 export {
   proposalDispositionFailure,
@@ -495,7 +496,5 @@ export {
 
 export { isMemoryRule, parseMemoryFile } from "./lib/agent-memory-notes";
 export { checkInReason } from "./lib/agent-check-in-activity";
-export { useMarkAgentInstanceSeen } from "./hooks/use-agent-instances";
 export { releaseProposalKind } from "./adapters/agent-check-in-controls";
-export { automaticDecisionOptions, agentAskRulesOptions } from "./lib/query-options";
 export { setAgentAskRule } from "./adapters/agent-decision-api";
