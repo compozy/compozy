@@ -35,6 +35,8 @@ import type { PromptOutbox, PromptOutboxView, SendOptions } from "./prompt-outbo
 import { sessionOutbox, type SessionOutboxDeps } from "./session-outbox";
 import { FIRST_SNAPSHOT, type SessionSnapshot } from "./session-snapshot";
 import { shareLoadedEntries } from "./share-equal";
+import { SeenMark } from "./seen-mark";
+import { SummaryReads, type StaleCheck, type WorktreeCheck } from "./summary-reads";
 import { applyTranscriptFrames } from "./transcript-frames";
 
 const SUMMARY_POLL_MS = 10_000;
@@ -71,13 +73,15 @@ export class SessionStore {
   private poll: ReturnType<typeof setInterval> | null = null;
   private reopenTimer: ReturnType<typeof setTimeout> | null = null;
   private reopenDelay = REOPEN_MIN_MS;
+  private readonly summaryReads = new SummaryReads(
+    stale => this.fetchSummary(stale),
+    () => this.running && this.available()
+  );
   private readonly changes = pacedRuns(async () => {
-    await this.readingSummary;
+    await this.summaryReads.active;
     await this.readSummary();
   }, CHANGE_PACE);
-  private readingSummary: Promise<void> | null = null;
-  private summaryDirty = false;
-  private seenAt: string | null = null;
+  private readonly seen = new SeenMark(() => this.deps.api.markSeen(this.ref));
   private feedbackTimer: ReturnType<typeof setTimeout> | null = null;
   private leaving = false;
 
@@ -140,8 +144,23 @@ export class SessionStore {
   acceptWorktreeChange(expected: string, updated: SessionSummary, action: "send" | "fork") {
     const current = this.snapshot.summary?.worktree_id;
     if (current && current !== expected) return;
+    this.summaryReads.confirm();
     this.publish({ summary: updated, feedback: null });
     if (!updated.worktree_id && action === "send") this.outbox.continueInProject(expected);
+  }
+
+  /** Starts a folder check, before the read of the session. */
+  checkWorktree = (): WorktreeCheck => ({
+    refused: this.outbox.worktreeRefusals(),
+    stale: this.summaryReads.stale(),
+  });
+
+  /** The computer has the same folder again. Its refused prompts wait for a tap on Retry. */
+  acceptWorktreeRestore({ refused, stale }: WorktreeCheck, current: SessionSummary) {
+    const bound = this.currentBinding();
+    if (!this.running || stale() || (bound !== undefined && bound !== current.worktree_id)) return;
+    this.summaryReads.confirm();
+    void this.applySummary(current, refused);
   }
 
   loadOlder = async (): Promise<void> => {
@@ -229,7 +248,7 @@ export class SessionStore {
     this.pages = undefined;
     this.queue = [];
     this.shown = new Set();
-    this.seenAt = null;
+    this.seen.reset();
     this.snapshot = FIRST_SNAPSHOT;
   }
 
@@ -412,22 +431,9 @@ export class SessionStore {
     this.watch = handle;
   }
 
-  private readSummary(): Promise<void> {
-    if (!this.running || !this.available()) return Promise.resolve();
-    if (this.readingSummary) {
-      this.summaryDirty = true;
-      return this.readingSummary;
-    }
-    this.readingSummary = this.fetchSummary().finally(() => {
-      this.readingSummary = null;
-      if (!this.summaryDirty) return;
-      this.summaryDirty = false;
-      void this.readSummary();
-    });
-    return this.readingSummary;
-  }
+  private readSummary = () => this.summaryReads.request();
 
-  private async fetchSummary(): Promise<void> {
+  private async fetchSummary(stale: StaleCheck): Promise<void> {
     const queuedBefore = this.outbox.queuedIds();
     const refusedBefore = this.outbox.worktreeRefusals();
     try {
@@ -436,43 +442,38 @@ export class SessionStore {
         // The status matters more than the queue, so a failed read keeps the last queue.
         this.deps.api.queuedPrompts(this.ref).catch(() => null),
       ]);
-      if (!this.running) return;
+      // A confirmed folder change came during the read. The next read replaces this old answer.
+      if (!this.running || stale()) return;
       // These frames are older than the answer, and a stopped session closes its stream.
       this.frames.drain();
-      const wasStopped = this.snapshot.summary?.state === "stopped";
-      const restored = this.outbox.syncWorktree(summary, refusedBefore);
       if (queue) {
         this.queue = queue;
         this.outbox.syncQueue(queue, queuedBefore);
         this.queueActions.sync(queue);
       }
-      const { feedback, stopping } = this.snapshot;
-      this.publish({
-        summary,
-        stopping: stopping && summary.turn_running,
-        feedback: restored && feedback?.rest === "worktree_missing" ? null : feedback,
-      });
-      this.markSeen(summary);
-      if (summary.state === "stopped" && !wasStopped) {
-        this.closeStream();
-        if (this.pages) await this.readTail();
-      } else if (summary.state !== "stopped" && wasStopped) {
-        await this.connect();
-      }
+      await this.applySummary(summary, refusedBefore);
     } catch (cause) {
       // The rows stay. The stream reports the connection, and the poll reads the status again.
-      if (this.running) this.refused(cause);
+      if (this.running && !stale()) this.refused(cause);
     }
   }
 
-  /** The reader sees each result, so its "Done" or "Failed" mark does not stay in the list. */
-  private markSeen(summary: SessionSummary) {
-    if (summary.badge !== "done" && summary.badge !== "failed") return;
-    if (this.seenAt === summary.updated_at) return;
-    this.seenAt = summary.updated_at;
-    this.deps.api.markSeen(this.ref).catch(() => {
-      this.seenAt = null;
+  private async applySummary(summary: SessionSummary, refusedBefore: WorktreeCheck["refused"]) {
+    const wasStopped = this.snapshot.summary?.state === "stopped";
+    const restored = this.outbox.syncWorktree(summary, refusedBefore);
+    const { feedback, stopping } = this.snapshot;
+    this.publish({
+      summary,
+      stopping: stopping && summary.turn_running,
+      feedback: restored && feedback?.rest === "worktree_missing" ? null : feedback,
     });
+    this.seen.mark(summary);
+    if (summary.state === "stopped" && !wasStopped) {
+      this.closeStream();
+      if (this.pages) await this.readTail();
+    } else if (summary.state !== "stopped" && wasStopped) {
+      await this.connect();
+    }
   }
 
   /** A result goes away by itself. A refusal stays until the user acts on it. */
