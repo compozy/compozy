@@ -198,7 +198,7 @@ func (m *Manager) initializeWaitRegistration(
 	if outcome, ready := m.waitRegistry.next(registration); ready {
 		return outcome, true, nil
 	}
-	if edge := waitEdgeForBadge(info, BadgeForInfo(info)); waitEdgeMatches(registration.until, edge) {
+	if edge := waitEdgeForBadge(info, badgeForInfo(info, info.Prompting)); waitEdgeMatches(registration.until, edge) {
 		return m.waitRegistry.complete(registration, edge), true, nil
 	}
 	return WaitOutcome{}, false, nil
@@ -314,7 +314,20 @@ func (m *Manager) publishWaitBadgeEdge(info *Info, badge Badge) {
 	if m == nil || m.waitRegistry == nil || info == nil {
 		return
 	}
+	// Activity can clear before the turn releases its prompt slot.
+	if info.Prompting && badgeForInfo(info, true) != badge {
+		return
+	}
 	m.waitRegistry.publish(strings.TrimSpace(info.ID), waitEdgeForBadge(info, badge))
+}
+
+// publishPromptSettlementLocked records settlement before another turn can claim the slot.
+func (s *Session) publishPromptSettlementLocked() {
+	if s.waitRegistry == nil || s.isPromptingLocked() || s.State != StateActive {
+		return
+	}
+	info := s.infoSummaryLocked()
+	s.waitRegistry.publish(info.ID, waitEdgeForBadge(info, BadgeForInfo(info)))
 }
 
 func (m *Manager) publishWaitSessionGone(info *Info) {

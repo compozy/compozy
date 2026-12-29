@@ -26,6 +26,121 @@ type waitCallResult struct {
 	err     error
 }
 
+func TestWaitForBadgeHoldsIdleUntilPromptSlotRelease(t *testing.T) {
+	t.Parallel()
+
+	for _, tc := range []struct {
+		name   string
+		until  []Badge
+		reject bool
+	}{
+		{name: "Should block through setup and execution by default"},
+		{name: "Should block an explicit idle wait through setup and execution", until: []Badge{BadgeIdle}},
+		{name: "Should release an idle wait when setup fails before activity", until: []Badge{BadgeIdle}, reject: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+
+			setupErr := errors.New("turn start rejected")
+			dispatcher := &spyHookDispatcher{}
+			h, session, clock := newWaitTestHarness(t, WithHookSet(fullHookSet(dispatcher)))
+			req := WaitRequest{SessionID: session.ID, Until: tc.until, Timeout: time.Minute}
+			var setupWait <-chan waitCallResult
+			dispatcher.dispatchTurnStartFn = func(ctx context.Context, payload hookspkg.TurnStartPayload) (hookspkg.TurnStartPayload, error) {
+				assertWaitPromptActivity(t, ctx, h.manager, session, false)
+				setupWait = startBadgeWait(t, h.manager, req)
+				awaitWaitTimerCount(t, clock, 1)
+				if tc.reject {
+					return payload, setupErr
+				}
+				return payload, nil
+			}
+			ending := make(chan struct{})
+			releaseEnd := make(chan struct{})
+			unblockEnd := sync.OnceFunc(func() { close(releaseEnd) })
+			t.Cleanup(unblockEnd)
+			dispatcher.dispatchTurnEndFn = func(ctx context.Context, payload hookspkg.TurnEndPayload) (hookspkg.TurnEndPayload, error) {
+				close(ending)
+				select {
+				case <-releaseEnd:
+					return payload, nil
+				case <-ctx.Done():
+					return payload, ctx.Err()
+				}
+			}
+			source := make(chan acp.AgentEvent, 1)
+			closeSource := sync.OnceFunc(func() { close(source) })
+			t.Cleanup(closeSource)
+			h.driver.promptHook = func(*fakeProcess, acp.PromptRequest) (<-chan acp.AgentEvent, error) {
+				return source, nil
+			}
+
+			output, err := h.manager.Prompt(t.Context(), session.ID, "Read the workspace note")
+			if tc.reject {
+				if !errors.Is(err, setupErr) {
+					t.Fatalf("Prompt() error = %v, want %v", err, setupErr)
+				}
+				assertWaitReachedIdle(t, setupWait)
+				return
+			}
+			if err != nil {
+				t.Fatalf("Prompt() error = %v", err)
+			}
+			assertWaitPromptActivity(t, t.Context(), h.manager, session, true)
+			activeWait := startBadgeWait(t, h.manager, req)
+			awaitWaitTimerCount(t, clock, 2)
+			source <- acp.AgentEvent{Type: acp.EventTypeDone, StopReason: "end_turn"}
+			closeSource()
+			select {
+			case <-ending:
+			case <-time.After(2 * time.Second):
+				t.Fatal("turn did not reach the end hook")
+			}
+			assertWaitPromptActivity(t, t.Context(), h.manager, session, false)
+			endWait := startBadgeWait(t, h.manager, req)
+			awaitWaitTimerCount(t, clock, 3)
+			unblockEnd()
+			collectEvents(t, output)
+			for _, result := range []<-chan waitCallResult{setupWait, activeWait, endWait} {
+				assertWaitReachedIdle(t, result)
+			}
+			health, err := h.manager.GetSessionHealth(t.Context(), session.ID)
+			if err != nil || health.ActivePrompt {
+				t.Fatalf("GetSessionHealth() active prompt = %t, error = %v, want settled", health.ActivePrompt, err)
+			}
+		})
+	}
+}
+
+func assertWaitPromptActivity(
+	t *testing.T,
+	ctx context.Context,
+	manager *Manager,
+	session *Session,
+	wantActivity bool,
+) {
+	t.Helper()
+
+	info := session.Info()
+	hasActivity := info.Liveness != nil && info.Liveness.Activity != nil && info.Liveness.Activity.TurnID != ""
+	if hasActivity != wantActivity {
+		t.Fatalf("runtime turn activity = %t, want %t", hasActivity, wantActivity)
+	}
+	health, err := manager.GetSessionHealth(ctx, info.ID)
+	if err != nil || !health.ActivePrompt || BadgeForHealth(info, health) != BadgeRunning {
+		t.Fatalf("GetSessionHealth() = %#v, error = %v, want active prompt and running badge", health, err)
+	}
+}
+
+func assertWaitReachedIdle(t *testing.T, wait <-chan waitCallResult) {
+	t.Helper()
+
+	got := awaitWaitCall(t, wait)
+	if got.err != nil || got.outcome.Outcome != WaitResultStateReached || got.outcome.State != BadgeIdle {
+		t.Fatalf("WaitForBadge() = %#v, error = %v, want idle", got.outcome, got.err)
+	}
+}
+
 // TestWaitForBadgeMatchesSnapshotsAndEdges verifies badge waits against current state and subsequent lifecycle transitions.
 func TestWaitForBadgeMatchesSnapshotsAndEdges(t *testing.T) {
 	t.Parallel()

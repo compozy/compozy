@@ -140,6 +140,7 @@ func (s *Session) finishPromptSetup() {
 	}
 	s.promptSetupCount--
 	if s.promptSetupCount == 0 {
+		s.publishPromptSettlementLocked()
 		close(s.promptSetupDone)
 	}
 }

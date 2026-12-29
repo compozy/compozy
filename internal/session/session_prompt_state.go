@@ -56,6 +56,9 @@ func (s *Session) beginPromptSetupAfter(
 	}
 	proc, err := s.beginExclusivePromptSetupLocked()
 	if err != nil {
+		if predecessor != "" {
+			s.publishPromptSettlementLocked()
+		}
 		return nil, err
 	}
 	s.currentTurnID = turnID
