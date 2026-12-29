@@ -14,6 +14,8 @@
         "android": "expo run:android",
         "theme": "bun scripts/generate-theme.ts --write",
         "theme:check": "bun scripts/generate-theme.ts --check",
+        "heads": "bun scripts/generate-agent-heads.ts --write",
+        "heads:check": "bun scripts/generate-agent-heads.ts --check",
         "fingerprint": "bun scripts/fingerprint.ts",
         "lint": "bunx oxfmt --check . && bunx oxlint --type-aware --deny-warnings .",
         "typecheck": "sb-rn-get-stories --config-path .rnstorybook && tsrs --noEmit",

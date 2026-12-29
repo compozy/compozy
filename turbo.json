@@ -33,7 +33,9 @@
                 "$TURBO_ROOT$/packages/ui/src/tokens.css",
                 "$TURBO_ROOT$/packages/ui/src/tokens-light.css",
                 "$TURBO_ROOT$/packages/ui/src/tokens-runtime.css",
-                "$TURBO_ROOT$/packages/ui/src/terminal-tokens.css"
+                "$TURBO_ROOT$/packages/ui/src/terminal-tokens.css",
+                "$TURBO_ROOT$/packages/ui/src/agent-looks/contract.ts",
+                "$TURBO_ROOT$/packages/ui/src/agent-looks/library/tones.ts"
             ],
             "outputs": []
         },

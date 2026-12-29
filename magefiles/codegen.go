@@ -58,6 +58,9 @@ func Codegen() error {
 	if err := SyncMobileTheme(); err != nil {
 		return err
 	}
+	if err := SyncMobileAgentHeads(); err != nil {
+		return err
+	}
 	return SyncDesignMD()
 }
 
@@ -129,6 +132,9 @@ func CodegenCheck() error {
 		return err
 	}
 	if err := SyncMobileThemeCheck(); err != nil {
+		return err
+	}
+	if err := SyncMobileAgentHeadsCheck(); err != nil {
 		return err
 	}
 	if err := SyncDesignMDCheck(); err != nil {
@@ -234,6 +240,16 @@ func SyncMobileTheme() error {
 // SyncMobileThemeCheck verifies the mobile app's generated Uniwind theme.
 func SyncMobileThemeCheck() error {
 	return runCommandInDir(context.Background(), ".", "bun", "run", mobileThemeScriptPath, "--check")
+}
+
+// SyncMobileAgentHeads regenerates the agent heads of the mobile app from the agent looks library.
+func SyncMobileAgentHeads() error {
+	return runCommandInDir(context.Background(), ".", "bun", "run", mobileHeadsScriptPath, "--write")
+}
+
+// SyncMobileAgentHeadsCheck verifies the generated agent heads of the mobile app.
+func SyncMobileAgentHeadsCheck() error {
+	return runCommandInDir(context.Background(), ".", "bun", "run", mobileHeadsScriptPath, "--check")
 }
 
 // SyncDesignMD refreshes generated DESIGN.md token frontmatter and tables.

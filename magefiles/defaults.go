@@ -38,6 +38,7 @@ const (
 	emojibaseSyncScriptPath   = "scripts/sync-emojibase.mjs"
 	oauthPageSyncScriptPath   = "scripts/sync-mcp-oauth-page-assets.mjs"
 	mobileThemeScriptPath     = "mobile/scripts/generate-theme.ts"
+	mobileHeadsScriptPath     = "mobile/scripts/generate-agent-heads.ts"
 )
 
 type mageStep struct {
