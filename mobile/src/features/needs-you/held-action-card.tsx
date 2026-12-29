@@ -12,6 +12,8 @@ import { useNow } from "@/lib/use-now";
 import { AskBody, CardHeader } from "./card-parts";
 import { displayValue, editableFields, editsFor, fixedArguments } from "./held-fields";
 import type { NeedsYouEntry } from "./needs-you-store";
+import { permissionTitle } from "./permission-request";
+import { permissionToolName } from "./terminal-request";
 import { useHeldDecision } from "./use-held-decision";
 
 interface Props {
@@ -210,11 +212,9 @@ function HeldSummary({
   const l = { locale };
   const { approval, operation } = action;
   const expiry = approval?.expires_at ? new Date(approval.expires_at) : null;
-  const title =
-    operation?.tool_id ??
-    approval?.title ??
-    approval?.tool_id ??
-    m.mobile_needs_you_held_request({}, l);
+  const title = operation?.tool_id
+    ? permissionTitle(permissionToolName(null, operation.tool_id), null, locale)
+    : (approval?.title ?? approval?.tool_id ?? m.mobile_needs_you_held_request({}, l));
   return (
     <>
       <Text variant="heading" tone="strong">

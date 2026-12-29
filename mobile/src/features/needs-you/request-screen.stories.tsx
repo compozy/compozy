@@ -84,6 +84,7 @@ export const TerminalCommand: Story = {
       status: "found",
       entry: heldMailEntry({
         editable: [],
+        tool_id: "compozy__terminal_exec",
         title: "Publish the branch",
         reason: "This command changes a remote branch.",
         input: { command: "git push origin changes" },

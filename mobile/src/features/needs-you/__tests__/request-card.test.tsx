@@ -485,6 +485,48 @@ describe("Held actions", () => {
     expect(screen.queryByText("other@example.org")).toBeNull();
     expect(screen.queryByText("Approve")).toBeNull();
   });
+  it("Should show a held terminal command without the JSON wrapper", async () => {
+    const entry = heldMailEntry({
+      tool_id: "compozy__terminal_exec",
+      editable: [],
+      input: { command: "git push origin changes" },
+    });
+    await render(<RequestCard entry={entry} now={FIXTURE_NOW} />);
+    expect(screen.getByText("git push origin changes")).toBeOnTheScreen();
+  });
+
+  it("Should show the command line and retain additional terminal options", async () => {
+    const entry = heldMailEntry({
+      tool_id: "compozy__terminal_exec",
+      editable: [],
+      input: { command: "git", args: ["push", "origin", "changes"], cwd: "/work/site" },
+    });
+    await render(<RequestCard entry={entry} now={FIXTURE_NOW} />);
+    const command = screen.getByText(/^git push origin changes/);
+    expect(command).toHaveTextContent("/work/site");
+    expect(screen.queryByText(/"command"/)).toBeNull();
+  });
+
+  it("Should keep malformed terminal arguments visible", async () => {
+    const entry = heldMailEntry({
+      tool_id: "compozy__terminal_exec",
+      editable: [],
+      input: { command: "git", args: ["push", { force: true }] },
+    });
+    await render(<RequestCard entry={entry} now={FIXTURE_NOW} />);
+    expect(screen.getByText(/"force": true/)).toHaveTextContent("git");
+  });
+
+  it("Should name the uncertain tool in Portuguese", async () => {
+    await render(
+      <LocaleProvider locale="pt-BR">
+        <RequestCard entry={uncertainMail} now={FIXTURE_NOW} />
+      </LocaleProvider>
+    );
+    expect(screen.getByText("Usar send (Mail)")).toBeOnTheScreen();
+    expect(screen.queryByText("mcp__mail__send")).toBeNull();
+  });
+
   it("Should resolve an uncertain send without another approval", async () => {
     const operation = uncertainMail.held?.operation;
     if (!operation) throw new Error("The test needs an operation.");
@@ -503,6 +545,7 @@ describe("Held actions", () => {
         <RequestCard entry={uncertainMail} now={FIXTURE_NOW} />
       </NeedsYouStoreProvider>
     );
+    expect(screen.getByText("Use send (Mail)")).toBeOnTheScreen();
     await press("It was not sent");
     expect(resolve).toHaveBeenCalledWith(
       expect.objectContaining({ requestId: operation.id }),

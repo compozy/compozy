@@ -1,5 +1,7 @@
 import type { Approval } from "@/data/held-actions";
 
+import { commandLine, isTerminalExec, permissionToolName } from "./terminal-request";
+
 function atPointer(input: unknown, path: string): unknown {
   if (!path.startsWith("/")) return;
   let value = input;
@@ -70,10 +72,22 @@ export function displayValue(value: unknown): string {
   return JSON.stringify(value, null, 2) ?? "";
 }
 
+function fixedInput({ tool_id, input }: Approval) {
+  const tool = permissionToolName(null, tool_id ?? "");
+  if ((!isTerminalExec(tool) && tool !== "Bash") || !input || typeof input !== "object") {
+    return displayValue(input);
+  }
+  const { command, args, ...options } = input as Record<string, unknown>;
+  if (typeof command !== "string" || !command.trim()) return displayValue(input);
+  const line = commandLine(command, args);
+  if (!line) return displayValue(input);
+  return Object.keys(options).length ? line + "\n" + displayValue(options) : line;
+}
+
 // Keep undeclared arguments visible. A field declaration can cover one nested leaf.
 export function fixedArguments(approval: Approval) {
   const paths = new Set(editableFields(approval).map(field => field.path));
-  if (!paths.size) return displayValue(approval.input);
+  if (!paths.size) return fixedInput(approval);
   const fixed: Record<string, unknown> = {};
   function collect(value: unknown, path: string) {
     if (paths.has(path)) return;
