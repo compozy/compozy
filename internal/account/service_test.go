@@ -1,15 +1,19 @@
 package account
 
 import (
+	"bytes"
 	"context"
 	"crypto"
 	"crypto/ed25519"
 	"crypto/rand"
 	"encoding/json/jsontext"
+	"encoding/json/v2"
 	"errors"
 	"fmt"
 	"io"
+	"log/slog"
 	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"slices"
@@ -159,6 +163,108 @@ func TestAccountSignIn(t *testing.T) {
 		}
 		for event := range events {
 			t.Errorf("unexpected event after expiry: %#v", event)
+		}
+	})
+
+	t.Run("Should enroll an issued grant during an unrelated Cloud retry wait", func(t *testing.T) {
+		t.Parallel()
+		var logs bytes.Buffer
+		logger := slog.New(slog.NewTextHandler(&logs, &slog.HandlerOptions{Level: slog.LevelDebug}))
+		clock := clockwork.NewFakeClockAt(accountTestTime())
+		var polls, enrollments atomic.Int32
+		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			var result any
+			switch r.URL.Path {
+			case "/v1/device-flow":
+				result = remoteproto.DeviceFlowResponse{DeviceCode: "private-device-code", Interval: 1, ExpiresIn: 30}
+			case "/v1/gate-policy":
+				w.Header().Set("Retry-After", "300")
+				w.WriteHeader(http.StatusServiceUnavailable)
+				return
+			case "/v1/device-flow/token":
+				switch polls.Add(1) {
+				case 1:
+					w.WriteHeader(http.StatusBadRequest)
+					result = map[string]string{"code": "authorization_pending", "reason": "private-cloud-detail"}
+				case 2:
+					w.Header().Set("Retry-After", "7")
+					w.WriteHeader(http.StatusServiceUnavailable)
+					return
+				default:
+					result = remoteproto.DeviceFlowTokenResponse{
+						AccountID:       testAccountID,
+						Email:           "pedro@example.com",
+						EnrollmentToken: "private-enrollment-token",
+					}
+				}
+			case "/v1/devices/enroll":
+				if enrollments.Add(1) == 1 {
+					w.Header().Set("Retry-After", "8")
+					w.WriteHeader(http.StatusTooManyRequests)
+					return
+				}
+				result = remoteproto.DeviceEnrollResponse{
+					DeviceID:     "dev_test",
+					AccessToken:  "private-access-token",
+					RefreshToken: "private-refresh-token",
+				}
+			default:
+				t.Errorf("unexpected Cloud path %q", r.URL.Path)
+				w.WriteHeader(http.StatusNotFound)
+				return
+			}
+			if err := json.MarshalWrite(w, result); err != nil {
+				t.Errorf("write Cloud response: %v", err)
+			}
+		}))
+		t.Cleanup(server.Close)
+		cloud, err := cloudclient.New(cloudclient.WithBaseURL(server.URL), cloudclient.WithClock(clock.Now))
+		if err != nil {
+			t.Fatal(err)
+		}
+		s, store, _ := newAccountTest(t, cloud, &Installation{State: SignedOut},
+			WithClock(clock), WithLogger(logger), WithSignInRequired(false))
+		events, stop := s.SubscribeSignIn()
+		defer stop()
+		ctx, cancel := context.WithCancel(t.Context())
+		defer cancel()
+		attempt, err := s.StartLogin(ctx, "google")
+		if err != nil {
+			t.Fatal(err)
+		}
+		cancel()
+		if _, err := cloud.GatePolicy(t.Context()); cloudclient.RetryDelay(clock.Now(), err) != 5*time.Minute {
+			t.Fatalf("gate policy error = %v, want a five-minute Cloud retry wait", err)
+		}
+
+		advanceSignIn(t, clock)
+		advanceSignIn(t, clock)
+		blockAccountClock(t, clock, 2)
+		clock.Advance(7 * time.Second)
+		expectSignIn(t, events, SignInEvent{AttemptID: attempt.AttemptID, State: "authorized"})
+		blockAccountClock(t, clock, 2)
+		clock.Advance(8 * time.Second)
+		expectSignIn(t, events, SignInEvent{AttemptID: attempt.AttemptID, State: "signed_in"})
+		s.Close()
+		if status := store.current(); status.State != SignedIn || status.AccountID != testAccountID ||
+			status.Profile.Device.ID != "dev_test" {
+			t.Fatalf("persisted account = %#v, want the enrolled device", status)
+		}
+		if polls.Load() != 3 || enrollments.Load() != 2 {
+			t.Fatalf("Cloud calls = %d polls and %d enrollments, want three and two", polls.Load(), enrollments.Load())
+		}
+		output := logs.String()
+		for _, diagnostic := range []string{
+			"code=authorization_pending retry_delay=1s",
+			"stage=poll code=account_cloud_unreachable reason=cloud_retry_after retry_delay=7s",
+			"stage=enroll code=rate_limited reason=cloud_retry_after retry_delay=8s",
+		} {
+			if !strings.Contains(output, diagnostic) {
+				t.Errorf("missing sign-in diagnostic %q", diagnostic)
+			}
+		}
+		if strings.Contains(output, "private-") {
+			t.Error("sign-in logs exposed a fixture secret or Cloud response detail")
 		}
 	})
 
