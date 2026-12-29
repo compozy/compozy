@@ -19,6 +19,7 @@ type ExtractionTurn struct {
 	InstanceID, SessionID, TurnID string
 	At                            time.Time
 	Key                           agentmemory.Key
+	seq                           int64
 }
 
 type ExtractionBatch struct {
@@ -27,7 +28,6 @@ type ExtractionBatch struct {
 	Attempts          int64 // Invalid answers only.
 	TransientFailures int64
 	RetryAt           time.Time
-	firstSeq, lastSeq int64
 }
 
 func (r *InstanceRepo) EnqueueExtraction(ctx context.Context, turn ExtractionTurn, extractors ...string) error {
@@ -68,7 +68,7 @@ func (r *InstanceRepo) PendingExtractions(ctx context.Context, memoryLimit int64
 		}
 		first := rows[0]
 		batch := ExtractionBatch{
-			Extractor: stream.Extractor, Attempts: first.Attempts, firstSeq: first.Seq,
+			Extractor: stream.Extractor, Attempts: first.Attempts,
 			TransientFailures: first.TransientFailures,
 		}
 		if first.NextAttemptAt != 0 {
@@ -82,9 +82,8 @@ func (r *InstanceRepo) PendingExtractions(ctx context.Context, memoryLimit int64
 			}
 			batch.Turns = append(batch.Turns, ExtractionTurn{
 				InstanceID: row.InstanceID, SessionID: row.SessionID, TurnID: row.TurnID,
-				At: time.UnixMilli(row.TurnAt), Key: key,
+				At: time.UnixMilli(row.TurnAt), Key: key, seq: row.Seq,
 			})
-			batch.lastSeq = row.Seq
 		}
 		batches = append(batches, batch)
 	}
@@ -96,12 +95,12 @@ func (r *InstanceRepo) PendingExtractions(ctx context.Context, memoryLimit int64
 func (r *InstanceRepo) FinishExtraction(
 	ctx context.Context, batch ExtractionBatch, success bool, retryAt time.Time,
 ) error {
-	if len(batch.Turns) == 0 || batch.firstSeq <= 0 || batch.lastSeq < batch.firstSeq {
+	if len(batch.Turns) == 0 || batch.Turns[0].seq <= 0 || batch.Turns[len(batch.Turns)-1].seq < batch.Turns[0].seq {
 		return errors.New("store: invalid extraction batch")
 	}
 	last := batch.Turns[len(batch.Turns)-1]
 	arg := sqlcgen.SetExtractionOutcomeParams{
-		InstanceID: last.InstanceID, Extractor: batch.Extractor, FirstSeq: batch.firstSeq, LastSeq: batch.lastSeq,
+		InstanceID: last.InstanceID, Extractor: batch.Extractor, FirstSeq: batch.Turns[0].seq, LastSeq: last.seq,
 		Attempts: batch.Attempts, TransientFailures: batch.TransientFailures, State: "failed",
 	}
 	if success {
@@ -115,7 +114,7 @@ func (r *InstanceRepo) FinishExtraction(
 			return err
 		}
 		return q.AdvanceExtractionCursor(ctx, sqlcgen.AdvanceExtractionCursorParams{
-			InstanceID: last.InstanceID, Extractor: batch.Extractor, LastSeq: batch.lastSeq,
+			InstanceID: last.InstanceID, Extractor: batch.Extractor, LastSeq: last.seq,
 			SessionID: last.SessionID, TurnID: last.TurnID,
 		})
 	})

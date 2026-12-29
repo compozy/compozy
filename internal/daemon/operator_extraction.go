@@ -10,14 +10,18 @@ import (
 	"github.com/compozy/compozy/internal/backgroundmodel"
 	"github.com/compozy/compozy/internal/diagnostics"
 	"github.com/compozy/compozy/internal/followups"
+	"github.com/compozy/compozy/internal/session"
 	"github.com/compozy/compozy/internal/store"
 	"github.com/compozy/compozy/internal/store/globaldb"
 )
 
 const (
-	extractionAttempts = 3
-	extractionRetry    = 30 * time.Second
+	extractionAttempts      = 3
+	extractionSourceTimeout = 24 * time.Hour
+	extractionRetry         = 30 * time.Second
 )
+
+var errExtractionProvider = errors.New("extraction model call failed")
 
 func (w *memoryUpkeep) warn(ctx context.Context, message, instanceID string, err error) {
 	logger := w.logger
@@ -99,7 +103,7 @@ func (w *memoryUpkeep) processExtraction(
 		return time.Minute
 	}
 	if instance.ArchivedAt == nil {
-		err = w.extractBatch(ctx, batch, now)
+		err = w.extractBatch(ctx, &batch, now)
 	}
 	if ctx.Err() != nil {
 		// Shutdown is not a failed model call. Leave this batch available on restart.
@@ -131,6 +135,8 @@ func (w *memoryUpkeep) processExtraction(
 // outlast any number of restarts without moving the cursor or exhausting it.
 func extractionRetryAt(batch *globaldb.ExtractionBatch, now time.Time, err error) time.Time {
 	switch {
+	case errors.Is(err, session.ErrSessionNotFound), errors.Is(err, store.ErrSessionNotFound):
+		return time.Time{}
 	case errors.Is(err, store.ErrDailyBudgetTurnBlocked):
 		return now.Add(time.Minute)
 	case errors.Is(err, backgroundmodel.ErrInvalidResponse), errors.Is(err, agentmemory.ErrInvalidLearning),
@@ -141,24 +147,43 @@ func extractionRetryAt(batch *globaldb.ExtractionBatch, now time.Time, err error
 			return time.Time{}
 		}
 		return now.Add(extractionRetry << (batch.Attempts - 1))
+	case errors.Is(err, errExtractionProvider) && !errors.Is(err, backgroundmodel.ErrDisabled):
+		return now.Add(extractionBackoff(batch))
 	default:
-		delay := extractionRetry
-		for i := int64(0); i < batch.TransientFailures && delay < time.Hour; i++ {
-			delay = min(delay*2, time.Hour)
+		// A recorder can lag the operator callback. Bound source and local failures
+		// by the persisted turn time so restarting cannot extend the wait.
+		deadline := batch.Turns[0].At.Add(extractionSourceTimeout)
+		if !now.Before(deadline) {
+			return time.Time{}
 		}
-		if delay < time.Hour {
-			batch.TransientFailures++
-		}
-		return now.Add(delay)
+		return now.Add(min(deadline.Sub(now), extractionBackoff(batch)))
 	}
 }
 
-func (w *memoryUpkeep) extractBatch(ctx context.Context, batch globaldb.ExtractionBatch, now time.Time) error {
+func extractionBackoff(batch *globaldb.ExtractionBatch) time.Duration {
+	delay := extractionRetry
+	for i := int64(0); i < batch.TransientFailures && delay < time.Hour; i++ {
+		delay = min(delay*2, time.Hour)
+	}
+	if delay < time.Hour {
+		batch.TransientFailures++
+	}
+	return delay
+}
+
+func (w *memoryUpkeep) extractBatch(ctx context.Context, batch *globaldb.ExtractionBatch, now time.Time) error {
 	turns := make([]memoryTurn, 0, len(batch.Turns))
-	for _, ref := range batch.Turns {
+	for i, ref := range batch.Turns {
 		turn, ok, err := w.read(ctx, ref.SessionID, ref.TurnID, ref.At)
 		if err != nil {
-			return err
+			// Finish the readable prefix first. Never fail a neighboring turn
+			// or advance its cursor because a different transcript disappeared.
+			if i == 0 {
+				batch.Turns = batch.Turns[:1]
+				return err
+			}
+			batch.Turns = batch.Turns[:i]
+			break
 		}
 		if !ok {
 			continue

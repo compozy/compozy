@@ -163,7 +163,7 @@ func (w *memoryUpkeep) extract(ctx context.Context, owner memoryOwner, now time.
 		Timeout:    time.Minute,
 	})
 	if err != nil {
-		return err
+		return errors.Join(errExtractionProvider, err)
 	}
 	var proposals struct {
 		Notes []agentmemory.Learning `json:"notes"`

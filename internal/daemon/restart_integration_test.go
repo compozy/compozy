@@ -1236,6 +1236,14 @@ func TestDaemonRestartResumesOperatorTurnExtraction(t *testing.T) {
 							return nil, acp.AgentEvent{}, fmt.Errorf("admit: %w", &store.DailyBudgetTurnBlockedError{})
 						}
 						done := acp.AgentEvent{Type: acp.EventTypeDone}
+						if turn.TurnID == "after-gap" {
+							if string(req.Schema) == memorySchema {
+								memoryCalls++
+								return []byte(`{"notes":[]}`), done, nil
+							}
+							followUpCalls++
+							return []byte(`{"items":[]}`), done, nil
+						}
 						switch string(req.Schema) {
 						case memorySchema:
 							memoryCalls++
@@ -1297,6 +1305,12 @@ func TestDaemonRestartResumesOperatorTurnExtraction(t *testing.T) {
 				logger:  slog.New(slog.NewTextHandler(&logs, nil)),
 				resolve: func(_ context.Context, id string) (agentmemory.Key, bool, error) { return key, id == owner.id, nil },
 				read: func(_ context.Context, sid, tid string, at time.Time) (operatorTurn, bool, error) {
+					switch tid {
+					case "deleted":
+						return operatorTurn{}, false, fmt.Errorf("open: %w", session.ErrSessionNotFound)
+					case "unrecorded":
+						return operatorTurn{}, false, errOperatorTranscriptPending
+					}
 					if sid != turn.SessionID || tid != turn.TurnID || !at.Equal(turn.At) {
 						t.Fatalf("unexpected turn %s/%s at %v", sid, tid, at)
 					}
@@ -1485,5 +1499,47 @@ func TestDaemonRestartResumesOperatorTurnExtraction(t *testing.T) {
 		}) {
 			t.Fatalf("follow-ups after provider recovery = %+v, %v", saved, err)
 		}
+		// The first turn lost its session. The next has no transcript. The
+		// last shares their memory batch but must still reach both extractors.
+		missingAt := due.Add(48 * time.Hour)
+		for i, id := range []string{"deleted", "unrecorded", "after-gap"} {
+			turn.At = missingAt.Add(time.Duration(i-1) * time.Minute)
+			turn.TurnID = id
+			if err := w.queue(ctx, owner, turn, true, true); err != nil {
+				t.Fatal(err)
+			}
+		}
+		beforeMemory, beforeFollowUp = memoryCalls, followUpCalls
+		due = turn.At.Add(memoryIdle)
+		restart()
+		step(due, beforeMemory, beforeFollowUp)
+		assertFront := func(id string, retryAt time.Time) {
+			t.Helper()
+			batches, err := db.Instances().PendingExtractions(ctx, memoryBatchSize)
+			if err != nil || len(batches) != 2 {
+				t.Fatalf("pending streams after transcript gap = %+v, %v", batches, err)
+			}
+			for _, b := range batches {
+				if b.Turns[0].TurnID != id || !b.RetryAt.Equal(retryAt) || b.Attempts != 0 {
+					t.Fatalf("expected %s at %v, got %+v", id, retryAt, b)
+				}
+			}
+		}
+		assertFront("unrecorded", time.Time{})
+		step(due, beforeMemory, beforeFollowUp)
+		restart()
+		assertFront("unrecorded", due.Add(30*time.Second))
+		deadline := missingAt.Add(24 * time.Hour)
+		step(deadline.Add(-time.Second), beforeMemory, beforeFollowUp)
+		restart()
+		assertFront("unrecorded", deadline)
+		step(deadline, beforeMemory, beforeFollowUp)
+		restart()
+		assertFront("after-gap", time.Time{})
+		step(deadline, beforeMemory+1, beforeFollowUp+1)
+		restart()
+		check(globaldb.ExtractMemory, true)
+		check(globaldb.ExtractFollowUp, true)
+		step(deadline.Add(24*time.Hour), beforeMemory+1, beforeFollowUp+1)
 	})
 }

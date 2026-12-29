@@ -233,7 +233,7 @@ Use only an identified read tool, account and thread from the conversation or so
 		),
 	})
 	if err != nil {
-		return err
+		return errors.Join(errExtractionProvider, err)
 	}
 	var result struct {
 		Items []followups.Candidate `json:"items"`
