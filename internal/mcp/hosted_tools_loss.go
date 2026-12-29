@@ -6,12 +6,12 @@ import (
 	"time"
 
 	"github.com/compozy/compozy/internal/store"
-	"golang.org/x/sync/semaphore"
 )
 
 type hostedToolsReport struct {
-	cancel context.CancelFunc
-	commit *semaphore.Weighted
+	cancel             context.CancelFunc
+	commitDone         chan struct{} // HostedService.mu guards this field and releaseAfterCommit.
+	releaseAfterCommit bool
 }
 
 const (
@@ -45,23 +45,40 @@ func (launch *hostedLaunchRecord) cancelToolsReport() {
 
 func (s *HostedService) beginToolsReportLocked(launch *hostedLaunchRecord) (context.Context, context.CancelFunc) {
 	ctx, cancel := context.WithCancel(context.Background())
-	report := &hostedToolsReport{cancel: cancel, commit: semaphore.NewWeighted(1)}
+	report := &hostedToolsReport{cancel: cancel}
 	launch.toolsReport = report
 	// Serialize this report's durable commit with recovery and launch removal.
 	ctx = store.ContextWithMutationCommitGuard(ctx, func(ctx context.Context) (func(), error) {
-		if err := report.commit.Acquire(ctx, 1); err != nil {
-			return nil, fmt.Errorf("mcp: acquire hosted tools report commit guard: %w", err)
-		}
-		s.mu.Lock()
-		current := s.launches[launch.sessionID] == launch && launch.toolsReport == report
-		s.mu.Unlock()
-		if !current {
-			report.commit.Release(1)
-			return nil, context.Canceled
-		}
-		return func() { report.commit.Release(1) }, nil
+		return s.startToolsReportCommit(ctx, launch, report)
 	})
 	return ctx, cancel
+}
+
+func (s *HostedService) startToolsReportCommit(
+	ctx context.Context, launch *hostedLaunchRecord, report *hostedToolsReport,
+) (func(), error) {
+	unlock := s.lockToolsTransition(ctx, launch.sessionID, launch)
+	if unlock == nil {
+		return nil, fmt.Errorf("mcp: wait for hosted tools report commit: %w", ctx.Err())
+	}
+	defer unlock()
+	if s.launches[launch.sessionID] != launch || launch.toolsReport != report {
+		return nil, context.Canceled
+	}
+	report.commitDone = make(chan struct{})
+	return func() { s.finishToolsReportCommit(launch, report) }, nil
+}
+
+func (s *HostedService) finishToolsReportCommit(launch *hostedLaunchRecord, report *hostedToolsReport) {
+	s.mu.Lock()
+	var released []string
+	if report.releaseAfterCommit {
+		released = s.removeHostedLaunchLocked(launch)
+	}
+	close(report.commitDone)
+	report.commitDone = nil
+	s.mu.Unlock()
+	s.releaseProjectionCaches(released)
 }
 
 // lockToolsTransition waits for the current report and returns nil if the wait is canceled.
@@ -73,20 +90,16 @@ func (s *HostedService) lockToolsTransition(ctx context.Context, sessionID strin
 		if launch == nil || launch.toolsReport == nil || (target != nil && launch != target) {
 			return s.mu.Unlock
 		}
-		report := launch.toolsReport
+		committed := launch.toolsReport.commitDone
+		if committed == nil {
+			return s.mu.Unlock
+		}
 		s.mu.Unlock()
-		if err := report.commit.Acquire(ctx, 1); err != nil {
+		select {
+		case <-committed:
+		case <-ctx.Done():
 			return nil
 		}
-		s.mu.Lock()
-		if s.launches[sessionID] == launch && launch.toolsReport == report {
-			return func() {
-				s.mu.Unlock()
-				report.commit.Release(1)
-			}
-		}
-		s.mu.Unlock()
-		report.commit.Release(1)
 	}
 }
 

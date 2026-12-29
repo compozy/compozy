@@ -204,9 +204,10 @@ func TestHostedBindTransitionDuringLossCommit(t *testing.T) {
 			receiptCtx, cancelReceipt := context.WithCancel(t.Context())
 			defer cancelReceipt()
 			go func() {
-				if _, err := service.StreamProjection(receiptCtx, bind.BindID, first, bind.Digest); err != nil &&
-					!errors.Is(err, context.Canceled) {
-					t.Errorf("canceled receipt: %v", err)
+				if _, err := service.StreamProjection(receiptCtx, bind.BindID, first, bind.Digest); !errors.Is(
+					err, context.Canceled,
+				) {
+					t.Errorf("canceled receipt = %v, want context cancellation", err)
 				}
 			}()
 			synctest.Wait()
@@ -323,10 +324,11 @@ func holdHostedLossCommit(t *testing.T, service *HostedService, sessionID string
 	report := launch.toolsReport
 	service.mu.Unlock()
 	t.Cleanup(cancel)
-	if err := report.commit.Acquire(t.Context(), 1); err != nil {
+	finish, err := service.startToolsReportCommit(t.Context(), launch, report)
+	if err != nil {
 		t.Fatal(err)
 	}
-	unblock := sync.OnceFunc(func() { report.commit.Release(1) })
+	unblock := sync.OnceFunc(finish)
 	t.Cleanup(unblock)
 	return unblock
 }

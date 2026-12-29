@@ -135,6 +135,8 @@ func (s *SessionDB) enqueueSessionWrite(ctx context.Context, req sessionWriteReq
 		return sessionWriteResult{}, store.ErrClosed
 	}
 
+	writeCtx, guardAcquired := store.TrackMutationCommitGuard(req.ctx)
+	req.ctx = writeCtx
 	select {
 	case s.writeCh <- req:
 	case <-ctx.Done():
@@ -145,7 +147,14 @@ func (s *SessionDB) enqueueSessionWrite(ctx context.Context, req sessionWriteReq
 	case result := <-req.result:
 		return result, result.err
 	case <-ctx.Done():
-		return sessionWriteResult{}, fmt.Errorf("store: wait for session write completion: %w", ctx.Err())
+		select {
+		case <-guardAcquired:
+			// The guarded commit can finish after cancellation. Keep its result.
+			result := <-req.result
+			return result, result.err
+		default:
+			return sessionWriteResult{}, fmt.Errorf("store: wait for session write completion: %w", ctx.Err())
+		}
 	}
 }
 
