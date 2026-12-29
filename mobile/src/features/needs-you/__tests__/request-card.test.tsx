@@ -460,6 +460,42 @@ describe("Held actions", () => {
     expect(screen.getByDisplayValue("Keep this draft")).toBeOnTheScreen();
     expect(resolve).toHaveBeenCalledTimes(1);
   });
+  it("Should label fixed fields without making them editable or shortening nested paths", async () => {
+    const entry = heldMailEntry({
+      input: {
+        to: ["ana@example.org"],
+        subject: "Launch date",
+        draft: { body: "We plan to launch on January 15.", "reply/to": "team@example.org" },
+        replyTo: "ana@example.org",
+        email_subject: "Release",
+      },
+      editable: [
+        { path: "/to", label: "To", kind: "email_list" },
+        { path: "/draft/body", label: "Message", kind: "multiline" },
+      ],
+    });
+    await render(<RequestCard entry={entry} now={FIXTURE_NOW} />);
+    for (const label of [
+      "To",
+      "Subject",
+      "Message",
+      "/draft/reply~1to",
+      "Reply to",
+      "Email subject",
+    ]) {
+      expect(screen.getByText(label)).toBeOnTheScreen();
+    }
+    await press("Edit");
+    expect(screen.getByLabelText("To")).toHaveProp("value", "ana@example.org");
+    expect(screen.getByLabelText("Message")).toHaveProp(
+      "value",
+      "We plan to launch on January 15."
+    );
+    expect(screen.queryByLabelText("Subject")).toBeNull();
+    expect(screen.getByText("Launch date")).toBeOnTheScreen();
+    expect(screen.getByText("team@example.org")).toBeOnTheScreen();
+  });
+
   it("Should offer no edit for a tool without declared fields", async () => {
     await render(<RequestCard entry={heldMailEntry({ editable: [] })} now={FIXTURE_NOW} />);
     expect(screen.queryByText("Edit")).toBeNull();

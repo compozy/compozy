@@ -10,7 +10,7 @@ import { formatShortTime } from "@/lib/time";
 import { useNow } from "@/lib/use-now";
 
 import { AskBody, CardHeader } from "./card-parts";
-import { displayValue, editableFields, editsFor, fixedArguments } from "./held-fields";
+import { displayValue, editsFor, fixedInput, heldFields } from "./held-fields";
 import type { NeedsYouEntry } from "./needs-you-store";
 import { permissionTitle } from "./permission-request";
 import { permissionToolName } from "./terminal-request";
@@ -50,7 +50,7 @@ export function HeldActionCard(props: Props) {
   const controls = receipt ? null : (
     <HeldControls
       decision={decision}
-      invalid={form.fields.some(f => f.path === issue?.field) ? null : invalid}
+      invalid={form.fields.some(f => f.kind && f.path === issue?.field) ? null : invalid}
       form={form}
       onEdit={onEdit}
     />
@@ -210,8 +210,9 @@ function useDecisionForm(props: Props, { action, clear }: Decision) {
   const [mode, setMode] = useState<"view" | "edit" | "deny">(props.startEditing ? "edit" : "view");
   const [draft, setDraft] = useState<Record<string, string>>({});
   const [note, setNote] = useState("");
-  const fields = action.approval ? editableFields(action.approval) : [];
-  const editing = mode === "edit" && fields.length > 0;
+  const fields = action.approval ? heldFields(action.approval) : [];
+  const firstEditable = fields.find(field => field.kind);
+  const editing = mode === "edit" && !!firstEditable;
   const denying = mode === "deny";
   const changeMode = (value: typeof mode) => {
     clear();
@@ -219,7 +220,7 @@ function useDecisionForm(props: Props, { action, clear }: Decision) {
     setNote("");
     setMode(value);
   };
-  return { fields, editing, denying, draft, note, setNote, setDraft, changeMode };
+  return { fields, firstEditable, editing, denying, draft, note, setNote, setDraft, changeMode };
 }
 
 interface FormProps {
@@ -237,15 +238,15 @@ function HeldFields({ decision, form, invalid, receipt }: FormProps & { receipt:
     clear,
   } = decision;
   const { fields, editing, denying, draft, note, setNote, setDraft } = form;
-  const fixed = approval ? fixedArguments(approval) : "";
+  const fixed = approval && !fields.length ? fixedInput(approval) : "";
   return (
     <>
-      {fields.map((field, index) =>
-        editing && !receipt ? (
+      {fields.map(field =>
+        editing && !receipt && field.kind ? (
           <TextField
             key={field.path}
             label={field.label}
-            autoFocus={index === 0}
+            autoFocus={field === form.firstEditable}
             disabled={busy}
             value={draft[field.path] ?? field.text}
             onChangeText={text => {
@@ -340,7 +341,7 @@ function ApprovalControls({
 }: Omit<ControlProps, "invalid"> & { approval: Approval }) {
   const l = { locale: useLocale() };
   const { busy, send } = decision;
-  const { fields, editing, denying, draft, note, changeMode } = form;
+  const { firstEditable, editing, denying, draft, note, changeMode } = form;
   const returnFocus = useRef(false);
   return (
     <>
@@ -383,7 +384,7 @@ function ApprovalControls({
         />
       ) : (
         <View className="flex-row gap-2">
-          {fields.length > 0 && (
+          {firstEditable && (
             <Button
               className="flex-1"
               variant="secondary"

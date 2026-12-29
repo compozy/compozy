@@ -14,7 +14,7 @@ function atPointer(input: unknown, path: string): unknown {
   return value;
 }
 
-export function editableFields(approval: Approval) {
+function editableFields(approval: Approval) {
   if (approval.origin !== "hosted_tool") return [];
   return (approval.editable ?? []).flatMap(field => {
     const value = atPointer(approval.input, field.path);
@@ -72,7 +72,7 @@ export function displayValue(value: unknown): string {
   return JSON.stringify(value, null, 2) ?? "";
 }
 
-function fixedInput({ tool_id, input }: Approval) {
+export function fixedInput({ tool_id, input }: Approval) {
   const tool = permissionToolName(null, tool_id ?? "");
   if ((!isTerminalExec(tool) && tool !== "Bash") || !input || typeof input !== "object") {
     return displayValue(input);
@@ -84,20 +84,49 @@ function fixedInput({ tool_id, input }: Approval) {
   return Object.keys(options).length ? line + "\n" + displayValue(options) : line;
 }
 
-// Keep undeclared arguments visible. A field declaration can cover one nested leaf.
-export function fixedArguments(approval: Approval) {
-  const paths = new Set(editableFields(approval).map(field => field.path));
-  if (!paths.size) return fixedInput(approval);
-  const fixed: Record<string, unknown> = {};
-  function collect(value: unknown, path: string) {
-    if (paths.has(path)) return;
-    if (value && typeof value === "object" && Object.keys(value).length) {
-      for (const [key, item] of Object.entries(value)) {
-        const token = key.replaceAll("~", "~0").replaceAll("/", "~1");
-        collect(item, path + "/" + token);
+function fieldLabel(key: string) {
+  if (!/^[a-zA-Z][a-zA-Z0-9_-]*$/.test(key)) return key;
+  const words = key
+    .replace(/[_-]+/g, " ")
+    .replace(
+      /([a-z0-9])([A-Z][a-z])/g,
+      (_, left: string, right: string) => left + " " + right.toLowerCase()
+    );
+  return words.charAt(0).toUpperCase() + words.slice(1);
+}
+
+interface HeldField {
+  path: string;
+  label: string;
+  text: string;
+  kind?: string;
+}
+
+// Keep the input order. Only a declared field can supply an editor.
+export function heldFields(approval: Approval): HeldField[] {
+  const { input } = approval;
+  if (approval.origin !== "hosted_tool" || !input || typeof input !== "object") return [];
+  const declared = new Map(editableFields(approval).map(field => [field.path, field]));
+  if (!declared.size) return [];
+  const fields: HeldField[] = [];
+  function visit(parent: object, prefix: string) {
+    for (const [key, value] of Object.entries(parent as Record<string, unknown>)) {
+      const token = key.replaceAll("~", "~0").replaceAll("/", "~1");
+      const path = prefix + "/" + token;
+      const field = declared.get(path);
+      if (field) {
+        fields.push(field);
+      } else if (value && typeof value === "object" && Object.keys(value).length) {
+        visit(value, path);
+      } else {
+        fields.push({
+          path,
+          label: prefix ? path : fieldLabel(key),
+          text: value === null ? "null" : displayValue(value),
+        });
       }
-    } else fixed[path] = value;
+    }
   }
-  collect(approval.input, "");
-  return Object.keys(fixed).length ? displayValue(fixed) : "";
+  visit(input, "");
+  return fields;
 }
