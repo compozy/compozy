@@ -244,6 +244,15 @@ func (f StreamSessionCatalogFrame) AsMCPAuthGrantRejectedEventPayload() (*MCPAut
 	return &out, nil
 }
 
+// AsSessionMessagePayload decodes this payload as SessionMessagePayload.
+func (f StreamSessionCatalogFrame) AsSessionMessagePayload() (*SessionMessagePayload, error) {
+	var out SessionMessagePayload
+	if err := json.Unmarshal(f.Raw, &out); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
 // StreamSessionCatalog Stream session catalog changes across workspaces
 func (c *Client) StreamSessionCatalog(ctx context.Context, params StreamSessionCatalogParams) (*Stream[StreamSessionCatalogFrame], error) {
 	path := "/api/sessions/catalog-stream"
@@ -430,13 +439,4 @@ func (c *Client) StreamTerminalsAggregate(ctx context.Context, params StreamTerm
 		path += "?" + query.Encode()
 	}
 	return newStream[TerminalCatalogSnapshot](ctx, c, "GET", path, headers, nil, "streamTerminalsAggregate")
-}
-
-// StreamWorktreeParams carries the path, query, and header parameters.
-type StreamWorktreeParams struct {
-	WorkspaceID      string  `url:"workspace_id"`
-	WorktreeID       string  `url:"worktree_id"`
-	AfterSequence    *int64  `url:"after_sequence"`
-	LastEventIDQuery *string `url:"last_event_id"`
-	LastEventID      *string `url:"Last-Event-ID"`
 }

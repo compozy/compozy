@@ -11,8 +11,8 @@ import (
 )
 
 const addControllerComputer = `-- name: AddControllerComputer :exec
-INSERT INTO computers (id, account_id, name, enabled, platform, version, tls_root_sha256, weight, added_at)
-VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+INSERT INTO computers (id, account_id, name, enabled, platform, version, tls_root_sha256, weight, added_at, device_kind, model)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 `
 
 type AddControllerComputerParams struct {
@@ -25,6 +25,8 @@ type AddControllerComputerParams struct {
 	TlsRootSha256 string         `json:"tls_root_sha256"`
 	Weight        int64          `json:"weight"`
 	AddedAt       string         `json:"added_at"`
+	DeviceKind    string         `json:"device_kind"`
+	Model         string         `json:"model"`
 }
 
 func (q *Queries) AddControllerComputer(ctx context.Context, arg AddControllerComputerParams) error {
@@ -38,6 +40,8 @@ func (q *Queries) AddControllerComputer(ctx context.Context, arg AddControllerCo
 		arg.TlsRootSha256,
 		arg.Weight,
 		arg.AddedAt,
+		arg.DeviceKind,
+		arg.Model,
 	)
 	return err
 }
@@ -175,7 +179,7 @@ func (q *Queries) GetControllerRoutes(ctx context.Context, arg GetControllerRout
 }
 
 const listControllerComputers = `-- name: ListControllerComputers :many
-SELECT id, account_id, name, enabled, platform, version, tls_root_sha256, weight, added_at, last_connected_at FROM computers WHERE account_id = ? ORDER BY name, id
+SELECT id, account_id, name, enabled, platform, version, tls_root_sha256, weight, added_at, last_connected_at, device_kind, model FROM computers WHERE account_id = ? ORDER BY name, id
 `
 
 func (q *Queries) ListControllerComputers(ctx context.Context, accountID string) ([]Computer, error) {
@@ -198,6 +202,8 @@ func (q *Queries) ListControllerComputers(ctx context.Context, accountID string)
 			&i.Weight,
 			&i.AddedAt,
 			&i.LastConnectedAt,
+			&i.DeviceKind,
+			&i.Model,
 		); err != nil {
 			return nil, err
 		}
@@ -280,13 +286,15 @@ func (q *Queries) PruneControllerLearnedRoutes(ctx context.Context, arg PruneCon
 }
 
 const recordControllerConnection = `-- name: RecordControllerConnection :exec
-UPDATE computers SET last_connected_at = ?, platform = ?, version = ? WHERE account_id = ? AND id = ?
+UPDATE computers SET last_connected_at = ?, platform = ?, version = ?, device_kind = ?, model = ? WHERE account_id = ? AND id = ?
 `
 
 type RecordControllerConnectionParams struct {
 	LastConnectedAt sql.NullString `json:"last_connected_at"`
 	Platform        sql.NullString `json:"platform"`
 	Version         sql.NullString `json:"version"`
+	DeviceKind      string         `json:"device_kind"`
+	Model           string         `json:"model"`
 	AccountID       string         `json:"account_id"`
 	ID              string         `json:"id"`
 }
@@ -296,6 +304,8 @@ func (q *Queries) RecordControllerConnection(ctx context.Context, arg RecordCont
 		arg.LastConnectedAt,
 		arg.Platform,
 		arg.Version,
+		arg.DeviceKind,
+		arg.Model,
 		arg.AccountID,
 		arg.ID,
 	)

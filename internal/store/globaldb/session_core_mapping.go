@@ -53,6 +53,9 @@ func newSessionUpsertParams(
 
 	return sqlcgen.UpsertSessionParams{
 		InitiatorKind: session.InitiatorKind, InitiatorID: session.InitiatorID,
+		StartedByKind: session.StartedBy.Kind, StartedByComputerID: session.StartedBy.ComputerID,
+		StartedByName: session.StartedBy.ComputerName, StartedBySessionID: session.StartedBy.SessionID,
+		StartedByWorkspaceID: session.StartedBy.WorkspaceID, StartedByProfileID: session.StartedBy.ProfileID, StartedByTitle: session.StartedBy.Title,
 		EffectiveWorkspaceAccess: session.EffectiveWorkspaceAccess,
 		ProfileID:                session.ProfileID,
 		ID:                       session.ID,

@@ -186,6 +186,7 @@ func stageAdmittedSessionSteerInTransaction(
 ) error {
 	// Use the same durable sender for reservation and dispatch, even if the caller
 	// supplied no queue origin.
+	queueReq.OriginSenderKey = admissionReq.OriginSenderKey
 	queueReq.OriginClass, queueReq.OriginSessionID = store.SessionInputOriginClassFor(
 		queueReq.OwnerKind,
 		admissionReq.Origin,
@@ -196,7 +197,7 @@ func stageAdmittedSessionSteerInTransaction(
 	// A concurrent reservation still owns the sender's steer slot. Admit the new message behind it.
 	if queueReq.OriginClass == store.SessionInputOriginClassAgent && !queueReq.Supersede {
 		busy, err := sqlcgen.New(exec).HasQueuedAgentSteer(ctx, sqlcgen.HasQueuedAgentSteerParams{
-			SessionID: queueReq.SessionID, OriginSessionID: queueReq.OriginSessionID,
+			SessionID: queueReq.SessionID, OriginSenderKey: queueReq.OriginSenderKey,
 		})
 		if err != nil {
 			return err
@@ -348,7 +349,7 @@ func cancelPriorAdmittedSessionSteers(
 			SessionID:       queueReq.SessionID,
 			SteerMode:       store.SessionInputQueueModeSteer,
 			QueuedStatus:    store.SessionInputQueueStatusQueued,
-			OriginSessionID: queueReq.Normalize().OriginSessionID,
+			OriginSenderKey: queueReq.Normalize().OriginSenderKey,
 		},
 	)
 	if err != nil {
@@ -367,7 +368,7 @@ func cancelSupersededAgentSessionInputs(
 ) ([]string, error) {
 	normalized := queueReq.Normalize()
 	if !normalized.Supersede || normalized.OriginClass != store.SessionInputOriginClassAgent ||
-		normalized.OriginSessionID == "" {
+		normalized.OriginSenderKey == "" {
 		return nil, nil
 	}
 	ids, err := sqlcgen.New(exec).CancelSupersededAgentSessionInputs(
@@ -376,7 +377,7 @@ func cancelSupersededAgentSessionInputs(
 			ReplacementID:   sql.NullString{String: normalized.ID, Valid: true},
 			Now:             nullableSessionTime(now),
 			SessionID:       normalized.SessionID,
-			OriginSessionID: normalized.OriginSessionID,
+			OriginSenderKey: normalized.OriginSenderKey,
 		},
 	)
 	if err != nil {
@@ -468,6 +469,7 @@ func bindQueueAdmission(
 	req.Origin = append(req.Origin[:0:0], admission.Origin...)
 	// The bound admission origin decides the dispatch class and sender.
 	req.OriginClass, req.OriginSessionID = "", ""
+	req.OriginSenderKey = admission.OriginSenderKey
 	if req.HumanSpawnOrigin {
 		req.OriginClass = store.SessionInputOriginClassHuman
 	}

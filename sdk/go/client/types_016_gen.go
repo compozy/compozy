@@ -7,6 +7,29 @@ import (
 	"time"
 )
 
+// LoopAnnotationsResponse is a daemon API value.
+type LoopAnnotationsResponse struct {
+	Annotations []LoopAnnotationPayload `json:"annotations"`
+}
+
+// LoopBudget is a daemon API value.
+type LoopBudget struct {
+	Tokens       int                `json:"tokens"`
+	WallClockSec int                `json:"wall_clock_sec"`
+	OnExceeded   LoopBudgetExceeded `json:"on_exceeded,omitempty"`
+}
+
+// LoopBudgetExceeded is a daemon API value.
+type LoopBudgetExceeded string
+
+// LoopBulkNodeAmendRequest is a daemon API value.
+// LoopBulkNodeAmendRequest preserves its custom JSON wire representation.
+type LoopBulkNodeAmendRequest = json.RawMessage
+
+// LoopBulkNodeReasonRequest is a daemon API value.
+// LoopBulkNodeReasonRequest preserves its custom JSON wire representation.
+type LoopBulkNodeReasonRequest = json.RawMessage
+
 // LoopBulkNodeResponse is a daemon API value.
 type LoopBulkNodeResponse struct {
 	Action    string                   `json:"action,omitempty"`
@@ -421,24 +444,4 @@ type LoopGenerationPayload struct {
 	RouteCauses      []LoopRouteCausePayload  `json:"route_causes"`
 	Verdicts         []LoopGateVerdictPayload `json:"verdicts"`
 	Outputs          []LoopGenerationOutput   `json:"outputs"`
-}
-
-// LoopGenerationStartedEventPayload is a daemon API value.
-type LoopGenerationStartedEventPayload struct {
-	Generation        int64                 `json:"generation"`
-	ParentGeneration  int64                 `json:"parent_generation"`
-	Origin            LoopGenerationOrigin  `json:"origin"`
-	ReattemptStrategy LoopReattemptStrategy `json:"reattempt_strategy"`
-	LoopName          string                `json:"loop_name"`
-}
-
-// LoopGenerationStartedRunEventPayload is a daemon API value.
-type LoopGenerationStartedRunEventPayload struct {
-	ID          string                            `json:"id"`
-	LoopRunID   string                            `json:"loop_run_id"`
-	WorkspaceID string                            `json:"workspace_id"`
-	Seq         int64                             `json:"seq"`
-	Kind        RunEventKind                      `json:"kind"`
-	Payload     LoopGenerationStartedEventPayload `json:"payload"`
-	At          time.Time                         `json:"at"`
 }

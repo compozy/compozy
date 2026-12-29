@@ -9,6 +9,16 @@ import (
 	"strings"
 )
 
+// UpdateSettingsHooksExtensions Update the hooks and extensions settings section
+func (c *Client) UpdateSettingsHooksExtensions(ctx context.Context, body UpdateSettingsHooksExtensionsRequest) (*SettingsApplyResponse, error) {
+	path := "/api/settings/hooks-extensions"
+	var out SettingsApplyResponse
+	if err := c.doContent(ctx, "PATCH", path, nil, body, &out, "", ""); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
 // UpdateSettingsMarketplace Apply global marketplace catalog URL, TTL, and timeout
 func (c *Client) UpdateSettingsMarketplace(ctx context.Context, body UpdateSettingsMarketplaceRequest) (*SettingsApplyResponse, error) {
 	path := "/api/settings/marketplace"

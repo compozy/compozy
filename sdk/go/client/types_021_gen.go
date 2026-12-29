@@ -4,6 +4,24 @@ package client
 
 import "encoding/json"
 
+// OverviewProfileUsagePayload is a daemon API value.
+type OverviewProfileUsagePayload struct {
+	ProfileID   string `json:"profile_id"`
+	ProfileName string `json:"profile_name"`
+	Color       string `json:"profile_color"`
+	Icon        string `json:"profile_icon,omitempty"`
+	Emoji       string `json:"profile_emoji,omitempty"`
+	Archived    bool   `json:"profile_archived"`
+	Tokens      int64  `json:"tokens"`
+}
+
+// OverviewPulseBucketPayload is a daemon API value.
+type OverviewPulseBucketPayload struct {
+	Weekday int `json:"weekday"`
+	Hour    int `json:"hour"`
+	Events  int `json:"events"`
+}
+
 // OverviewPulsePayload is a daemon API value.
 type OverviewPulsePayload struct {
 	WindowDays     int                            `json:"window_days"`
@@ -426,19 +444,4 @@ type PanelLoop struct {
 	Label   string   `json:"label,omitempty"`
 	Reasons []string `json:"reasons,omitempty"`
 	Failed  bool     `json:"failed,omitzero"`
-}
-
-// PanelMark is a daemon API value.
-type PanelMark struct {
-	Lane     string   `json:"lane"`
-	At       int64    `json:"at"`
-	Ref      string   `json:"ref"`
-	ID       string   `json:"id,omitempty"`
-	Label    string   `json:"label,omitempty"`
-	Tone     string   `json:"tone,omitempty"`
-	To       []string `json:"to,omitempty"`
-	Kind     string   `json:"kind,omitempty"`
-	Headline string   `json:"headline,omitempty"`
-	ReplyTo  int64    `json:"reply_to,omitzero"`
-	Part     string   `json:"part,omitempty"`
 }

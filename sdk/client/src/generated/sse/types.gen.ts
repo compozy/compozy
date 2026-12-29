@@ -73,6 +73,11 @@ export type AgentInstancePayload = {
   provider: string;
   quiet_streak: number;
   resolved_appearance: {
+    body?: {
+      color?: string;
+      id: string;
+    };
+    character?: string;
     [key: string]: unknown;
   };
   scope: string;
@@ -224,11 +229,13 @@ export type CmdPaletteViewPatch = {
 export type Computer = {
   account_id: string;
   added_at: string;
+  device_kind?: string;
   diagnosis: ComputerDiagnosis | null;
   enabled: boolean;
   id: string;
   last_connected_at: string | null;
   load_balancing_weight: number;
+  model?: string;
   name: string;
   plan_state: string;
   platform: string;
@@ -1217,10 +1224,13 @@ export type ProfileLens = {
 export type PromptOriginMeta =
   | {
       agent_name?: string;
+      computer_id?: string;
+      computer_name?: string;
       hop: number;
       in_reply_to?: string;
       kind: string;
       notify_on_complete?: boolean;
+      profile_id?: string;
       reply_watch_id?: string;
       session_id: string;
       title_at_send?: string;
@@ -1434,6 +1444,30 @@ export type SessionFailurePayload = {
   summary?: string;
 };
 
+export type SessionMessagePayload = {
+  created_at: string;
+  from: SessionMessageSender;
+  id: string;
+  kind: "message" | "answer" | "file";
+  to: SessionMessageReceiver;
+};
+
+export type SessionMessageReceiver = {
+  session_id: string;
+  workspace_id: string;
+};
+
+export type SessionMessageSender = {
+  agent_name?: string;
+  computer_id?: string;
+  computer_name?: string;
+  hidden?: boolean;
+  kind?: string;
+  session_id?: string;
+  title?: string;
+  workspace_id?: string;
+};
+
 export type SessionReplySent = {
   answer_id: string;
   interim: boolean;
@@ -1613,8 +1647,17 @@ export type TerminalInfoPayload = {
 
 export type TerminalOwnerPayload = {
   home_session_id: string;
-  opened_by: "human" | "agent" | "system";
+  opened_by: "human" | "agent" | "remote_agent" | "system";
+  remote?: TerminalRemoteOwnerPayload | null;
   session_id: string;
+};
+
+export type TerminalRemoteOwnerPayload = {
+  agent_name?: string;
+  computer_id?: string;
+  computer_name?: string;
+  session_id?: string;
+  title?: string;
 };
 
 export type TerminalRunPayload = {
@@ -2442,7 +2485,8 @@ export type StreamSessionCatalogResponses = {
     | SessionAttentionEventPayload
     | OperatorNotificationEventPayload
     | AgentInstancePayload
-    | MCPAuthGrantRejectedEventPayload;
+    | MCPAuthGrantRejectedEventPayload
+    | SessionMessagePayload;
 };
 
 export type StreamSessionCatalogResponse =

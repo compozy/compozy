@@ -17,6 +17,7 @@ func buildOperationRegistry() []OperationSpec {
 		registryFilesystemOperations(),
 		accountOperations(),
 		remoteHostOperations(),
+		agentReachOperations(),
 		remoteBrowserOperations(),
 		ingressOperations(),
 		migrationNoticeOperations(),

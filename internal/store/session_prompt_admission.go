@@ -75,6 +75,7 @@ type SessionPromptAdmissionResult struct {
 
 // SessionPromptAdmission is the durable command receipt for one external prompt or steer request.
 type SessionPromptAdmission struct {
+	OriginSenderKey    string `json:"-"`
 	ID                 string
 	WorkspaceID        string
 	SessionID          string
@@ -109,7 +110,8 @@ type SessionPromptAdmission struct {
 
 // SessionPromptAdmissionRequest carries immutable command identity and request material.
 type SessionPromptAdmissionRequest struct {
-	ToolGrantPlan PromptToolGrantPlan
+	OriginSenderKey string `json:"-"`
+	ToolGrantPlan   PromptToolGrantPlan
 	// InstanceTarget fences a named send against the current main inside admission.
 	InstanceTarget *InstancePromptTarget
 	// HumanSpawnOrigin inherits dispatch class only, never human permission or mention authority.
@@ -166,6 +168,19 @@ func (r SessionPromptAdmissionRequest) Normalize() SessionPromptAdmissionRequest
 	normalized.SkillInvocations = append([]commandpkg.Invocation(nil), normalized.SkillInvocations...)
 	normalized.MentionsJSON = NormalizeMentionsJSON(normalized.MentionsJSON)
 	normalized.BrowserAnnotationsJSON = NormalizeBrowserAnnotationsJSON(normalized.BrowserAnnotationsJSON)
+	normalized.OriginSenderKey = strings.TrimSpace(r.OriginSenderKey)
+	if normalized.OriginSenderKey == "" && len(r.Origin) > 0 {
+		var sender struct {
+			SessionID           string `json:"session_id"`
+			InvocationSessionID string `json:"invocation_session_id"`
+		}
+		if json.Unmarshal(r.Origin, &sender) == nil {
+			normalized.OriginSenderKey = sender.SessionID
+			if normalized.OriginSenderKey == "" {
+				normalized.OriginSenderKey = sender.InvocationSessionID
+			}
+		}
+	}
 	normalized.Origin = append(json.RawMessage(nil), normalized.Origin...)
 	normalized.Attachments = cloneSessionInputAttachments(normalized.Attachments)
 	normalized.TurnID = strings.TrimSpace(normalized.TurnID)

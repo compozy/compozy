@@ -10,6 +10,8 @@ import (
 )
 
 const (
+	ReplyWatchRoleLocal   = "local"
+	ReplyWatchRoleRemote  = "remote"
 	ReplyWatchArmed       = "armed"
 	ReplyWatchFired       = "fired"
 	ReplyWatchDelivered   = "delivered"
@@ -51,11 +53,22 @@ type SessionReplySent struct {
 
 // PendingReplyMarker survives delivery, rearming and sender removal until the ledger commits.
 type PendingReplyMarker struct {
-	WatchID, TurnID, TargetSessionID, Content string
-	FiredAt                                   time.Time
+	WatchID         string
+	TurnID          string
+	TargetSessionID string
+	Content         string
+	FiredAt         time.Time
 }
 
 type ReplyWatch struct {
+	RequestID         string
+	FromWorkspaceID   string
+	FromProfileID     string
+	FromAgentName     string
+	FromTitle         string
+	LastRevision      int64
+	Role              string
+	SenderKey         string `json:"-"`
 	ID                string
 	WorkspaceID       string
 	SenderSessionID   string
@@ -80,6 +93,13 @@ type ReplyWatch struct {
 }
 
 type ReplyWatchRegistration struct {
+	RequestID         string
+	FromWorkspaceID   string
+	FromProfileID     string
+	FromAgentName     string
+	FromTitle         string
+	Role              string
+	SenderKey         string `json:"-"`
 	WorkspaceID       string
 	SenderSessionID   string
 	TargetWorkspaceID string
@@ -105,7 +125,8 @@ type ReplyWatchFire struct {
 
 // SameRoute limits shared delivery to a single sender and target in their original workspaces.
 func (w ReplyWatch) SameRoute(other ReplyWatch) bool {
-	return w.WorkspaceID == other.WorkspaceID && w.SenderSessionID == other.SenderSessionID &&
+	return w.Role == other.Role && w.SenderKey == other.SenderKey &&
+		w.WorkspaceID == other.WorkspaceID && w.SenderSessionID == other.SenderSessionID &&
 		w.TargetWorkspaceID == other.TargetWorkspaceID && w.TargetSessionID == other.TargetSessionID
 }
 

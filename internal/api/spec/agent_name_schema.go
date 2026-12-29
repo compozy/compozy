@@ -30,10 +30,12 @@ func setAgentKindRequestSchema(schema *openapi3.Schema) {
 }
 
 func customizeDuplicateAgentOverridesSchema(schema *openapi3.Schema) {
+	customizeAgentAppearanceSchema(schema)
 	setAgentKindRequestSchema(schema)
 }
 
 func customizeCreateAgentPayloadSchema(schema *openapi3.Schema) {
+	customizeAgentAppearanceSchema(schema)
 	setAgentNameSchema(schema, "name", compozyconfig.AgentNamePattern)
 	setAgentKindRequestSchema(schema)
 	for key, limit := range map[string]uint64{"display_name": 80, "description": 280} {
@@ -97,5 +99,20 @@ func customizeAgentMCPServerInputSchema(schema *openapi3.Schema) {
 		if field := schema.Properties[name]; field != nil && field.Value != nil {
 			field.Value.WriteOnly = true
 		}
+	}
+}
+
+// Keep the versioned appearance map open to fields from other releases.
+func customizeAgentAppearanceSchema(schema *openapi3.Schema) {
+	for _, name := range []string{"appearance", "resolved_appearance"} {
+		field := schema.Properties[name]
+		if field == nil || field.Value == nil {
+			continue
+		}
+		body := openapi3.NewObjectSchema().WithProperty("id", openapi3.NewStringSchema()).WithProperty("color", openapi3.NewStringSchema())
+		body.Required = []string{"id"}
+		appearance := *field.Value
+		appearance.WithProperty("character", openapi3.NewStringSchema()).WithProperty("body", body)
+		schema.Properties[name] = openapi3.NewSchemaRef("", &appearance)
 	}
 }

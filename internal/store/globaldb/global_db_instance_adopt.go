@@ -38,12 +38,12 @@ func (r *InstanceRepo) Adopt(
 				AgentName:         input.AgentName,
 				WorkspaceID:       input.WorkspaceID,
 				GrantCeiling:      input.GrantCeiling,
-				PermissionCeiling: input.PermissionCeiling,
-				Depth:             int64(input.Depth),
-				CreatedByKind:     input.CreatedByKind,
-				CreatedByID:       input.CreatedByID,
-				CreatedAt:         now,
-				UpdatedAt:         now,
+				PermissionCeiling: input.PermissionCeiling, CreatorLimits: input.CreatorLimits,
+				Depth:         int64(input.Depth),
+				CreatedByKind: input.CreatedByKind,
+				CreatedByID:   input.CreatedByID,
+				CreatedAt:     now,
+				UpdatedAt:     now,
 			},
 		)
 		if err != nil {

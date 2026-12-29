@@ -71,6 +71,9 @@ func (r SessionInputQueueInsert) normalizeOriginClass() SessionInputQueueInsert 
 	if r.OriginClass == SessionInputOriginClassHuman {
 		// Human-initiated input (including a promoted agent row) supersedes only human steers.
 		r.OriginSessionID = ""
+		r.OriginSenderKey = ""
+	} else if r.OriginSenderKey == "" || r.OriginClass == SessionInputOriginClassSynthetic {
+		r.OriginSenderKey = r.OriginSessionID
 	}
 	return r
 }

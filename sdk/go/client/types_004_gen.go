@@ -4,6 +4,27 @@ package client
 
 import "time"
 
+// AgentSoulPayload is a daemon API value.
+type AgentSoulPayload struct {
+	AgentName        string                             `json:"agent_name,omitempty"`
+	Enabled          bool                               `json:"enabled"`
+	Present          bool                               `json:"present"`
+	Active           bool                               `json:"active"`
+	Valid            bool                               `json:"valid"`
+	ValidationStatus AuthoredValidationStatus           `json:"validation_status"`
+	SnapshotID       string                             `json:"snapshot_id,omitempty"`
+	RevisionID       string                             `json:"revision_id,omitempty"`
+	Digest           string                             `json:"digest,omitempty"`
+	SourcePath       string                             `json:"source_path,omitempty"`
+	Frontmatter      AgentSoulFrontmatterPayload        `json:"frontmatter"`
+	Body             string                             `json:"body,omitempty"`
+	Truncated        bool                               `json:"truncated,omitempty"`
+	Limits           AuthoredContextLimitsPayload       `json:"limits"`
+	ConfigProvenance AgentSoulConfigProvenancePayload   `json:"config_provenance"`
+	Diagnostics      []AuthoredContextDiagnosticPayload `json:"diagnostics,omitempty"`
+	CreatedAt        *time.Time                         `json:"created_at,omitempty"`
+}
+
 // AgentSoulPutByPathRequest is a daemon API value.
 type AgentSoulPutByPathRequest struct {
 	WorkspaceID    string `json:"workspace_id,omitempty"`
@@ -423,28 +444,4 @@ type AutomationSchedulerStatePayload struct {
 	LastMisfireAt             *time.Time             `json:"last_misfire_at,omitempty"`
 	MisfireCount              int                    `json:"misfire_count,omitzero"`
 	UpdatedAt                 *time.Time             `json:"updated_at,omitempty"`
-}
-
-// AutomationSuggestionAcceptanceResponse is a daemon API value.
-type AutomationSuggestionAcceptanceResponse struct {
-	Suggestion AutomationSuggestionPayload `json:"suggestion"`
-	Job        JobPayload                  `json:"job"`
-}
-
-// AutomationSuggestionPayload is a daemon API value.
-type AutomationSuggestionPayload struct {
-	ID          string           `json:"id"`
-	ProfileID   string           `json:"profile_id"`
-	WorkspaceID string           `json:"workspace_id"`
-	Source      SuggestionSource `json:"source"`
-	DedupKey    string           `json:"dedup_key"`
-	Status      SuggestionStatus `json:"status"`
-	Payload     JobPayload       `json:"payload"`
-	CreatedAt   time.Time        `json:"created_at"`
-	ResolvedAt  *time.Time       `json:"resolved_at,omitempty"`
-}
-
-// AutomationSuggestionResponse is a daemon API value.
-type AutomationSuggestionResponse struct {
-	Suggestion AutomationSuggestionPayload `json:"suggestion"`
 }

@@ -476,6 +476,7 @@ func (q *Queries) UpdateSessionWorktreeBinding(ctx context.Context, arg UpdateSe
 
 const upsertSession = `-- name: UpsertSession :execrows
 INSERT INTO sessions (
+ started_by_kind, started_by_computer_id, started_by_name, started_by_session_id, started_by_workspace_id, started_by_profile_id, started_by_title,
  initiator_kind, initiator_id,
  effective_workspace_access,
   profile_id, id, name, agent_name, provider, model, reasoning_effort, speed, acp_options_json, speed_resolution_json,
@@ -493,44 +494,45 @@ INSERT INTO sessions (
   annotation_outcome, annotation_left, annotation_intent,
   created_at, updated_at
 ) SELECT
- ?1, ?2,
- ?3,
-  ?4, ?5, ?6, ?7, ?8, ?9,
-  ?10, ?11, ?12, ?13,
-  ?14, ?15, ?16,
-  ?17, ?18,
-  ?19, ?20, ?21,
-  ?22, ?23, ?24,
-  CASE WHEN ?25 = '' THEN 'global' ELSE 'workspace' END,
-  ?25,
-  ?26,
-  ?27, ?28, ?29,
-  ?30, ?31, ?32, ?33,
-  ?34, ?35, ?36, ?37,
-  ?38, ?39, ?40,
-  ?41, ?42, ?43, ?44, ?45, ?46, ?47, ?48,
-  ?49, ?50, ?51,
-  ?52, ?53, ?54,
-  ?55, ?56, ?57,
-  ?58, ?59, ?60,
-  ?61, ?62, ?63,
-  ?64, ?65,
-  ?66, ?67, ?68,
-  ?69, ?70
-WHERE ?26 IS NULL
+ ?1, ?2, ?3, ?4, ?5, ?6, ?7,
+ ?8, ?9,
+ ?10,
+  ?11, ?12, ?13, ?14, ?15, ?16,
+  ?17, ?18, ?19, ?20,
+  ?21, ?22, ?23,
+  ?24, ?25,
+  ?26, ?27, ?28,
+  ?29, ?30, ?31,
+  CASE WHEN ?32 = '' THEN 'global' ELSE 'workspace' END,
+  ?32,
+  ?33,
+  ?34, ?35, ?36,
+  ?37, ?38, ?39, ?40,
+  ?41, ?42, ?43, ?44,
+  ?45, ?46, ?47,
+  ?48, ?49, ?50, ?51, ?52, ?53, ?54, ?55,
+  ?56, ?57, ?58,
+  ?59, ?60, ?61,
+  ?62, ?63, ?64,
+  ?65, ?66, ?67,
+  ?68, ?69, ?70,
+  ?71, ?72,
+  ?73, ?74, ?75,
+  ?76, ?77
+WHERE ?33 IS NULL
    OR EXISTS (
       SELECT 1
       FROM worktrees
-      WHERE worktrees.workspace_id = ?25
-        AND worktrees.id = ?26
+      WHERE worktrees.workspace_id = ?32
+        AND worktrees.id = ?33
         AND worktrees.state = 'ready'
    )
    OR EXISTS (
       SELECT 1
       FROM sessions AS existing_session
-      WHERE existing_session.id = ?5
-        AND existing_session.workspace_id = ?25
-        AND existing_session.worktree_id IS ?26
+      WHERE existing_session.id = ?12
+        AND existing_session.workspace_id = ?32
+        AND existing_session.worktree_id IS ?33
    )
 ON CONFLICT(id) DO UPDATE SET
   name = excluded.name,
@@ -594,6 +596,13 @@ WHERE sessions.workspace_id = excluded.workspace_id
 `
 
 type UpsertSessionParams struct {
+	StartedByKind            string         `json:"started_by_kind"`
+	StartedByComputerID      string         `json:"started_by_computer_id"`
+	StartedByName            string         `json:"started_by_name"`
+	StartedBySessionID       string         `json:"started_by_session_id"`
+	StartedByWorkspaceID     string         `json:"started_by_workspace_id"`
+	StartedByProfileID       string         `json:"started_by_profile_id"`
+	StartedByTitle           string         `json:"started_by_title"`
 	InitiatorKind            string         `json:"initiator_kind"`
 	InitiatorID              string         `json:"initiator_id"`
 	EffectiveWorkspaceAccess string         `json:"effective_workspace_access"`
@@ -668,6 +677,13 @@ type UpsertSessionParams struct {
 
 func (q *Queries) UpsertSession(ctx context.Context, arg UpsertSessionParams) (int64, error) {
 	result, err := q.db.ExecContext(ctx, upsertSession,
+		arg.StartedByKind,
+		arg.StartedByComputerID,
+		arg.StartedByName,
+		arg.StartedBySessionID,
+		arg.StartedByWorkspaceID,
+		arg.StartedByProfileID,
+		arg.StartedByTitle,
 		arg.InitiatorKind,
 		arg.InitiatorID,
 		arg.EffectiveWorkspaceAccess,

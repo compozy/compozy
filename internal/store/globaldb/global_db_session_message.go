@@ -24,10 +24,10 @@ func (g *SessionRepo) SessionMessageWindow(
 		return store.SessionMessageWindow{}, err
 	}
 	row, err := g.readQueries.SessionMessageRateWindow(ctx, sqlcgen.SessionMessageRateWindowParams{
-		WorkspaceID:     targetWorkspaceID,
-		SessionID:       targetSessionID,
-		Since:           store.FormatTimestamp(since),
-		SenderSessionID: senderSessionID,
+		WorkspaceID: targetWorkspaceID,
+		SessionID:   targetSessionID,
+		Since:       store.FormatTimestamp(since),
+		SenderKey:   senderSessionID,
 	})
 	if err != nil {
 		return store.SessionMessageWindow{}, fmt.Errorf("store: count session messages: %w", err)

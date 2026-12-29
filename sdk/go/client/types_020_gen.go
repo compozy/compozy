@@ -7,6 +7,21 @@ import (
 	"time"
 )
 
+// MoveTargetInspection is a daemon API value.
+type MoveTargetInspection struct {
+	ReleasePreview     *ReleasePreview `json:"release_preview,omitempty"`
+	Target             MoveTarget
+	TargetBranch       string
+	BranchState        string
+	ProfileName        string
+	Prerequisites      MovePrerequisites
+	SetupAllowanceMS   int64
+	Runtime            MoveRuntime
+	PolicyDigest       string
+	MissingProject     bool                    `json:"missing_project,omitzero"`
+	PermissionWarnings []MovePermissionWarning `json:"permission_warnings,omitempty"`
+}
+
 // MoveWorkspaceRequest is a daemon API value.
 type MoveWorkspaceRequest struct {
 	WorkspaceID string `json:"workspace_id"`
@@ -427,22 +442,4 @@ type OverviewOutcomesPayload struct {
 	Failed     int                         `json:"failed"`
 	Canceled   int                         `json:"canceled"`
 	SuccessPct float64                     `json:"success_pct"`
-}
-
-// OverviewProfileUsagePayload is a daemon API value.
-type OverviewProfileUsagePayload struct {
-	ProfileID   string `json:"profile_id"`
-	ProfileName string `json:"profile_name"`
-	Color       string `json:"profile_color"`
-	Icon        string `json:"profile_icon,omitempty"`
-	Emoji       string `json:"profile_emoji,omitempty"`
-	Archived    bool   `json:"profile_archived"`
-	Tokens      int64  `json:"tokens"`
-}
-
-// OverviewPulseBucketPayload is a daemon API value.
-type OverviewPulseBucketPayload struct {
-	Weekday int `json:"weekday"`
-	Hour    int `json:"hour"`
-	Events  int `json:"events"`
 }

@@ -190,7 +190,7 @@ func (g *SessionRepo) replacePendingSessionInput(
 		if promote {
 			var cancelErr error
 			superseded, cancelErr = cancelPriorPendingSessionSteers(
-				ctx, exec, target, replacement.OriginSessionID, replacement.Now,
+				ctx, exec, target, replacement.OriginSenderKey, replacement.Now,
 			)
 			if cancelErr != nil {
 				return cancelErr
@@ -268,7 +268,7 @@ func cancelPriorPendingSessionSteers(
 		SessionID:       sessionID,
 		SteerMode:       store.SessionInputQueueModeSteer,
 		QueuedStatus:    store.SessionInputQueueStatusQueued,
-		OriginSessionID: originSessionID,
+		OriginSenderKey: originSessionID,
 	})
 	if err != nil {
 		return nil, fmt.Errorf("store: cancel prior session steer input: %w", err)

@@ -17,16 +17,14 @@ FROM session_prompt_admissions
 WHERE workspace_id = ?1
   AND session_id = ?2
   AND created_at >= ?3
-  AND origin_json IS NOT NULL
-  AND COALESCE(json_extract(origin_json, '$.session_id'),
-               json_extract(origin_json, '$.invocation_session_id')) = CAST(?4 AS TEXT)
+  AND origin_sender_key = ?4
 `
 
 type SessionMessageRateWindowParams struct {
-	WorkspaceID     string `json:"workspace_id"`
-	SessionID       string `json:"session_id"`
-	Since           string `json:"since"`
-	SenderSessionID string `json:"sender_session_id"`
+	WorkspaceID string `json:"workspace_id"`
+	SessionID   string `json:"session_id"`
+	Since       string `json:"since"`
+	SenderKey   string `json:"sender_key"`
 }
 
 type SessionMessageRateWindowRow struct {
@@ -39,7 +37,7 @@ func (q *Queries) SessionMessageRateWindow(ctx context.Context, arg SessionMessa
 		arg.WorkspaceID,
 		arg.SessionID,
 		arg.Since,
-		arg.SenderSessionID,
+		arg.SenderKey,
 	)
 	var i SessionMessageRateWindowRow
 	err := row.Scan(&i.MessageCount, &i.OldestCreatedAt)

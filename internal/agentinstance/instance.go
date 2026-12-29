@@ -37,6 +37,7 @@ type Instance struct {
 	MainSessionID     string
 	GrantCeiling      string
 	PermissionCeiling string
+	CreatorLimits     string `json:"-"`
 	ChecksEnabled     bool
 	// SkillAutoApprove is the operator-only per-instance skill auto-approve toggle (off by default).
 	SkillAutoApprove bool

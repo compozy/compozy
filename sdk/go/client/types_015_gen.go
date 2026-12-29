@@ -7,6 +7,25 @@ import (
 	"time"
 )
 
+// InstallExtensionResponse is a daemon API value.
+type InstallExtensionResponse struct {
+	EnableError           *ExtensionEnableError `json:"enable_error,omitzero"`
+	Extension             ExtensionPayload      `json:"extension"`
+	DependenciesInstalled []string              `json:"dependencies_installed,omitempty"`
+}
+
+// InstallExtensionSource is a daemon API value.
+type InstallExtensionSource string
+
+// Inventory is a daemon API value.
+type Inventory struct {
+	Runtimes    []Snapshot `json:"runtimes"`
+	GeneratedAt time.Time  `json:"generated_at"`
+}
+
+// InvokeStatus is a daemon API value.
+type InvokeStatus string
+
 // JobPayload is a daemon API value.
 type JobPayload struct {
 	TargetInstanceScope string                           `json:"target_instance_scope,omitempty"`
@@ -157,9 +176,15 @@ type List struct {
 
 // LocalComputer is a daemon API value.
 type LocalComputer struct {
-	RunAgents           bool `json:"run_agents"`
-	LoadBalancing       bool `json:"load_balancing"`
-	LoadBalancingWeight int  `json:"load_balancing_weight"`
+	DeviceKind          string     `json:"device_kind,omitempty"`
+	Model               string     `json:"model,omitempty"`
+	ID                  ComputerID `json:"id,omitempty"`
+	Name                string     `json:"name,omitempty"`
+	Platform            string     `json:"platform,omitempty"`
+	Version             string     `json:"version,omitempty"`
+	RunAgents           bool       `json:"run_agents"`
+	LoadBalancing       bool       `json:"load_balancing"`
+	LoadBalancingWeight int        `json:"load_balancing_weight"`
 }
 
 // LogEntry is a daemon API value.
@@ -422,26 +447,3 @@ type LoopAnnotationPayload struct {
 	X      float64 `json:"x"`
 	Y      float64 `json:"y"`
 }
-
-// LoopAnnotationsResponse is a daemon API value.
-type LoopAnnotationsResponse struct {
-	Annotations []LoopAnnotationPayload `json:"annotations"`
-}
-
-// LoopBudget is a daemon API value.
-type LoopBudget struct {
-	Tokens       int                `json:"tokens"`
-	WallClockSec int                `json:"wall_clock_sec"`
-	OnExceeded   LoopBudgetExceeded `json:"on_exceeded,omitempty"`
-}
-
-// LoopBudgetExceeded is a daemon API value.
-type LoopBudgetExceeded string
-
-// LoopBulkNodeAmendRequest is a daemon API value.
-// LoopBulkNodeAmendRequest preserves its custom JSON wire representation.
-type LoopBulkNodeAmendRequest = json.RawMessage
-
-// LoopBulkNodeReasonRequest is a daemon API value.
-// LoopBulkNodeReasonRequest preserves its custom JSON wire representation.
-type LoopBulkNodeReasonRequest = json.RawMessage

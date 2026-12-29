@@ -9,6 +9,9 @@ import (
 const ComponentPromptProvenancePattern = `^component:ext[.].+$`
 
 type PromptOriginMeta struct {
+	ComputerID       string `json:"computer_id,omitempty"`
+	ComputerName     string `json:"computer_name,omitempty"`
+	ProfileID        string `json:"profile_id,omitempty"`
 	Provenance       string `json:"provenance,omitempty"`
 	Kind             string `json:"kind"`
 	SessionID        string `json:"session_id"`

@@ -10,6 +10,15 @@ import (
 	"strings"
 )
 
+// StreamWorktreeParams carries the path, query, and header parameters.
+type StreamWorktreeParams struct {
+	WorkspaceID      string  `url:"workspace_id"`
+	WorktreeID       string  `url:"worktree_id"`
+	AfterSequence    *int64  `url:"after_sequence"`
+	LastEventIDQuery *string `url:"last_event_id"`
+	LastEventID      *string `url:"Last-Event-ID"`
+}
+
 // StreamWorktree Stream durable worktree lifecycle events
 func (c *Client) StreamWorktree(ctx context.Context, params StreamWorktreeParams) (*Stream[map[string]any], error) {
 	path := "/api/workspaces/{workspace_id}/worktrees/{worktree_id}/stream"
@@ -438,11 +447,4 @@ func (c *Client) UnexposeSkill(ctx context.Context, params UnexposeSkillParams, 
 func (c *Client) UnlinkRemote(ctx context.Context) error {
 	path := "/api/remote/link"
 	return c.doContent(ctx, "DELETE", path, nil, nil, nil, "", "")
-}
-
-// UnpinCmdPaletteCommandParams carries the path, query, and header parameters.
-type UnpinCmdPaletteCommandParams struct {
-	ID        string  `url:"id"`
-	Workspace string  `url:"workspace"`
-	Profile   *string `url:"profile"`
 }

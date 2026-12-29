@@ -8,9 +8,10 @@ import (
 
 // TerminalOwnerPayload names the session that opened a terminal. It outlives the run in bound_run.
 type TerminalOwnerPayload struct {
-	SessionID     string            `json:"session_id"`
-	HomeSessionID string            `json:"home_session_id"`
-	OpenedBy      TerminalActorKind `json:"opened_by"`
+	Remote        *TerminalRemoteOwnerPayload `json:"remote,omitempty"`
+	SessionID     string                      `json:"session_id"`
+	HomeSessionID string                      `json:"home_session_id"`
+	OpenedBy      TerminalActorKind           `json:"opened_by"`
 }
 
 // TerminalForegroundPayload is the program that holds the terminal. It never carries arguments.
@@ -46,4 +47,12 @@ func terminalContextFromDomain(info terminalpkg.Info) (*TerminalOwnerPayload, *T
 		}
 	}
 	return owner, foreground
+}
+
+type TerminalRemoteOwnerPayload struct {
+	ComputerID   string `json:"computer_id,omitempty"`
+	ComputerName string `json:"computer_name,omitempty"`
+	AgentName    string `json:"agent_name,omitempty"`
+	SessionID    string `json:"session_id,omitempty"`
+	Title        string `json:"title,omitempty"`
 }

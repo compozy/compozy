@@ -119,7 +119,7 @@ SET status = ?1, superseded_by = ?2,
 WHERE session_id = ?5
   AND mode = ?6
   AND status = ?7
-  AND origin_session_id = ?8
+  AND origin_sender_key = ?8
 RETURNING id
 `
 
@@ -131,7 +131,7 @@ type CancelPriorSessionSteersParams struct {
 	SessionID       string         `json:"session_id"`
 	SteerMode       string         `json:"steer_mode"`
 	QueuedStatus    string         `json:"queued_status"`
-	OriginSessionID string         `json:"origin_session_id"`
+	OriginSenderKey string         `json:"origin_sender_key"`
 }
 
 func (q *Queries) CancelPriorSessionSteers(ctx context.Context, arg CancelPriorSessionSteersParams) ([]string, error) {
@@ -143,7 +143,7 @@ func (q *Queries) CancelPriorSessionSteers(ctx context.Context, arg CancelPriorS
 		arg.SessionID,
 		arg.SteerMode,
 		arg.QueuedStatus,
-		arg.OriginSessionID,
+		arg.OriginSenderKey,
 	)
 	if err != nil {
 		return nil, err
@@ -197,7 +197,7 @@ SET status = 'canceled', dispatchable = 0, superseded_by = ?1,
     canceled_at = ?2, updated_at = ?2
 WHERE session_id = ?3
   AND origin_class = 'agent'
-  AND origin_session_id = ?4
+  AND origin_sender_key = ?4
   AND owner_kind IS NULL
   AND status = 'queued'
   AND dispatchable = 1
@@ -209,7 +209,7 @@ type CancelSupersededAgentSessionInputsParams struct {
 	ReplacementID   sql.NullString `json:"replacement_id"`
 	Now             sql.NullString `json:"now"`
 	SessionID       string         `json:"session_id"`
-	OriginSessionID string         `json:"origin_session_id"`
+	OriginSenderKey string         `json:"origin_sender_key"`
 }
 
 // Supersede: one sender replaces its own older undispatched messages to this target.
@@ -218,7 +218,7 @@ func (q *Queries) CancelSupersededAgentSessionInputs(ctx context.Context, arg Ca
 		arg.ReplacementID,
 		arg.Now,
 		arg.SessionID,
-		arg.OriginSessionID,
+		arg.OriginSenderKey,
 	)
 	if err != nil {
 		return nil, err
@@ -358,7 +358,7 @@ func (q *Queries) FreezePreparedGoalInputBatch(ctx context.Context, arg FreezePr
 }
 
 const getCoalescibleSessionInput = `-- name: GetCoalescibleSessionInput :one
-SELECT goal_input_batch_max_rowid, id, session_id, prompt_admission_id, message_id, idempotency_key, turn_id, target_turn_id, event_id, status, mode, delivery, superseded_by, steer_delivery, text, synthetic_prompt_json, skill_invocations_json, attachments_json, origin_json, runtime_provider, runtime_model, runtime_reasoning_effort, runtime_speed, runtime_acp_options_json, session_generation, execution_id, run_generation, attempt_count, enqueued_at, dispatch_started_at, sent_at, failed_at, failure_summary, canceled_at, updated_at, loop_run_id, owner_kind, owner_epoch, binding_epoch, prompt_id, prompt_kind, operation_usage_base_tokens, prompt_attempt, dispatchable, activated_at, dispatch_token_hash, fence_kind, fence_disposition, fence_reason_code, fenced_at, terminal_event_start_seq, terminal_event_end_seq, terminal_kind, terminal_stop_reason, terminal_disposition, terminal_reason_code, terminal_tokens_reported, terminal_tokens_used, terminal_at, priority, origin_class, origin_session_id, mentions_json, human_ingress, app_ingress, unattended_counted, browser_annotations_json FROM session_input_queue
+SELECT goal_input_batch_max_rowid, id, session_id, prompt_admission_id, message_id, idempotency_key, turn_id, target_turn_id, event_id, status, mode, delivery, superseded_by, steer_delivery, text, synthetic_prompt_json, skill_invocations_json, attachments_json, origin_json, runtime_provider, runtime_model, runtime_reasoning_effort, runtime_speed, runtime_acp_options_json, session_generation, execution_id, run_generation, attempt_count, enqueued_at, dispatch_started_at, sent_at, failed_at, failure_summary, canceled_at, updated_at, loop_run_id, owner_kind, owner_epoch, binding_epoch, prompt_id, prompt_kind, operation_usage_base_tokens, prompt_attempt, dispatchable, activated_at, dispatch_token_hash, fence_kind, fence_disposition, fence_reason_code, fenced_at, terminal_event_start_seq, terminal_event_end_seq, terminal_kind, terminal_stop_reason, terminal_disposition, terminal_reason_code, terminal_tokens_reported, terminal_tokens_used, terminal_at, priority, origin_class, origin_session_id, mentions_json, human_ingress, app_ingress, unattended_counted, browser_annotations_json, origin_sender_key FROM session_input_queue
 WHERE session_id = ?1 AND owner_kind = 'synthetic'
   AND status = 'queued' AND mode = 'queue' AND dispatchable = 1
   AND json_extract(synthetic_prompt_json, '$.coalesce_key') = CAST(?2 AS TEXT)
@@ -444,6 +444,7 @@ func (q *Queries) GetCoalescibleSessionInput(ctx context.Context, arg GetCoalesc
 		&i.AppIngress,
 		&i.UnattendedCounted,
 		&i.BrowserAnnotationsJson,
+		&i.OriginSenderKey,
 	)
 	return i, err
 }
@@ -460,7 +461,7 @@ func (q *Queries) GetSessionInputGeneration(ctx context.Context, id string) (int
 }
 
 const getSessionInputQueueEntry = `-- name: GetSessionInputQueueEntry :one
-SELECT goal_input_batch_max_rowid, id, session_id, prompt_admission_id, message_id, idempotency_key, turn_id, target_turn_id, event_id, status, mode, delivery, superseded_by, steer_delivery, text, synthetic_prompt_json, skill_invocations_json, attachments_json, origin_json, runtime_provider, runtime_model, runtime_reasoning_effort, runtime_speed, runtime_acp_options_json, session_generation, execution_id, run_generation, attempt_count, enqueued_at, dispatch_started_at, sent_at, failed_at, failure_summary, canceled_at, updated_at, loop_run_id, owner_kind, owner_epoch, binding_epoch, prompt_id, prompt_kind, operation_usage_base_tokens, prompt_attempt, dispatchable, activated_at, dispatch_token_hash, fence_kind, fence_disposition, fence_reason_code, fenced_at, terminal_event_start_seq, terminal_event_end_seq, terminal_kind, terminal_stop_reason, terminal_disposition, terminal_reason_code, terminal_tokens_reported, terminal_tokens_used, terminal_at, priority, origin_class, origin_session_id, mentions_json, human_ingress, app_ingress, unattended_counted, browser_annotations_json FROM session_input_queue
+SELECT goal_input_batch_max_rowid, id, session_id, prompt_admission_id, message_id, idempotency_key, turn_id, target_turn_id, event_id, status, mode, delivery, superseded_by, steer_delivery, text, synthetic_prompt_json, skill_invocations_json, attachments_json, origin_json, runtime_provider, runtime_model, runtime_reasoning_effort, runtime_speed, runtime_acp_options_json, session_generation, execution_id, run_generation, attempt_count, enqueued_at, dispatch_started_at, sent_at, failed_at, failure_summary, canceled_at, updated_at, loop_run_id, owner_kind, owner_epoch, binding_epoch, prompt_id, prompt_kind, operation_usage_base_tokens, prompt_attempt, dispatchable, activated_at, dispatch_token_hash, fence_kind, fence_disposition, fence_reason_code, fenced_at, terminal_event_start_seq, terminal_event_end_seq, terminal_kind, terminal_stop_reason, terminal_disposition, terminal_reason_code, terminal_tokens_reported, terminal_tokens_used, terminal_at, priority, origin_class, origin_session_id, mentions_json, human_ingress, app_ingress, unattended_counted, browser_annotations_json, origin_sender_key FROM session_input_queue
 WHERE session_id = ?1 AND id = ?2
 `
 
@@ -540,12 +541,13 @@ func (q *Queries) GetSessionInputQueueEntry(ctx context.Context, arg GetSessionI
 		&i.AppIngress,
 		&i.UnattendedCounted,
 		&i.BrowserAnnotationsJson,
+		&i.OriginSenderKey,
 	)
 	return i, err
 }
 
 const getSessionInputQueueEntryByID = `-- name: GetSessionInputQueueEntryByID :one
-SELECT goal_input_batch_max_rowid, id, session_id, prompt_admission_id, message_id, idempotency_key, turn_id, target_turn_id, event_id, status, mode, delivery, superseded_by, steer_delivery, text, synthetic_prompt_json, skill_invocations_json, attachments_json, origin_json, runtime_provider, runtime_model, runtime_reasoning_effort, runtime_speed, runtime_acp_options_json, session_generation, execution_id, run_generation, attempt_count, enqueued_at, dispatch_started_at, sent_at, failed_at, failure_summary, canceled_at, updated_at, loop_run_id, owner_kind, owner_epoch, binding_epoch, prompt_id, prompt_kind, operation_usage_base_tokens, prompt_attempt, dispatchable, activated_at, dispatch_token_hash, fence_kind, fence_disposition, fence_reason_code, fenced_at, terminal_event_start_seq, terminal_event_end_seq, terminal_kind, terminal_stop_reason, terminal_disposition, terminal_reason_code, terminal_tokens_reported, terminal_tokens_used, terminal_at, priority, origin_class, origin_session_id, mentions_json, human_ingress, app_ingress, unattended_counted, browser_annotations_json FROM session_input_queue WHERE id = ?1
+SELECT goal_input_batch_max_rowid, id, session_id, prompt_admission_id, message_id, idempotency_key, turn_id, target_turn_id, event_id, status, mode, delivery, superseded_by, steer_delivery, text, synthetic_prompt_json, skill_invocations_json, attachments_json, origin_json, runtime_provider, runtime_model, runtime_reasoning_effort, runtime_speed, runtime_acp_options_json, session_generation, execution_id, run_generation, attempt_count, enqueued_at, dispatch_started_at, sent_at, failed_at, failure_summary, canceled_at, updated_at, loop_run_id, owner_kind, owner_epoch, binding_epoch, prompt_id, prompt_kind, operation_usage_base_tokens, prompt_attempt, dispatchable, activated_at, dispatch_token_hash, fence_kind, fence_disposition, fence_reason_code, fenced_at, terminal_event_start_seq, terminal_event_end_seq, terminal_kind, terminal_stop_reason, terminal_disposition, terminal_reason_code, terminal_tokens_reported, terminal_tokens_used, terminal_at, priority, origin_class, origin_session_id, mentions_json, human_ingress, app_ingress, unattended_counted, browser_annotations_json, origin_sender_key FROM session_input_queue WHERE id = ?1
 `
 
 func (q *Queries) GetSessionInputQueueEntryByID(ctx context.Context, id string) (SessionInputQueue, error) {
@@ -619,12 +621,13 @@ func (q *Queries) GetSessionInputQueueEntryByID(ctx context.Context, id string) 
 		&i.AppIngress,
 		&i.UnattendedCounted,
 		&i.BrowserAnnotationsJson,
+		&i.OriginSenderKey,
 	)
 	return i, err
 }
 
 const getSyntheticSessionInputByMessage = `-- name: GetSyntheticSessionInputByMessage :one
-SELECT goal_input_batch_max_rowid, id, session_id, prompt_admission_id, message_id, idempotency_key, turn_id, target_turn_id, event_id, status, mode, delivery, superseded_by, steer_delivery, text, synthetic_prompt_json, skill_invocations_json, attachments_json, origin_json, runtime_provider, runtime_model, runtime_reasoning_effort, runtime_speed, runtime_acp_options_json, session_generation, execution_id, run_generation, attempt_count, enqueued_at, dispatch_started_at, sent_at, failed_at, failure_summary, canceled_at, updated_at, loop_run_id, owner_kind, owner_epoch, binding_epoch, prompt_id, prompt_kind, operation_usage_base_tokens, prompt_attempt, dispatchable, activated_at, dispatch_token_hash, fence_kind, fence_disposition, fence_reason_code, fenced_at, terminal_event_start_seq, terminal_event_end_seq, terminal_kind, terminal_stop_reason, terminal_disposition, terminal_reason_code, terminal_tokens_reported, terminal_tokens_used, terminal_at, priority, origin_class, origin_session_id, mentions_json, human_ingress, app_ingress, unattended_counted, browser_annotations_json FROM session_input_queue
+SELECT goal_input_batch_max_rowid, id, session_id, prompt_admission_id, message_id, idempotency_key, turn_id, target_turn_id, event_id, status, mode, delivery, superseded_by, steer_delivery, text, synthetic_prompt_json, skill_invocations_json, attachments_json, origin_json, runtime_provider, runtime_model, runtime_reasoning_effort, runtime_speed, runtime_acp_options_json, session_generation, execution_id, run_generation, attempt_count, enqueued_at, dispatch_started_at, sent_at, failed_at, failure_summary, canceled_at, updated_at, loop_run_id, owner_kind, owner_epoch, binding_epoch, prompt_id, prompt_kind, operation_usage_base_tokens, prompt_attempt, dispatchable, activated_at, dispatch_token_hash, fence_kind, fence_disposition, fence_reason_code, fenced_at, terminal_event_start_seq, terminal_event_end_seq, terminal_kind, terminal_stop_reason, terminal_disposition, terminal_reason_code, terminal_tokens_reported, terminal_tokens_used, terminal_at, priority, origin_class, origin_session_id, mentions_json, human_ingress, app_ingress, unattended_counted, browser_annotations_json, origin_sender_key FROM session_input_queue
 WHERE session_id = ?1 AND owner_kind = 'synthetic' AND status IN ('queued','dispatching')
   AND CAST(?2 AS TEXT) <> ''
   AND (message_id = ?2 OR EXISTS (
@@ -710,23 +713,24 @@ func (q *Queries) GetSyntheticSessionInputByMessage(ctx context.Context, arg Get
 		&i.AppIngress,
 		&i.UnattendedCounted,
 		&i.BrowserAnnotationsJson,
+		&i.OriginSenderKey,
 	)
 	return i, err
 }
 
 const hasQueuedAgentSteer = `-- name: HasQueuedAgentSteer :one
 SELECT EXISTS (SELECT 1 FROM session_input_queue WHERE session_id = ?1
-  AND origin_session_id = ?2 AND origin_class = 'agent'
+  AND origin_sender_key = ?2 AND origin_class = 'agent'
   AND mode = 'steer' AND status = 'queued')
 `
 
 type HasQueuedAgentSteerParams struct {
 	SessionID       string `json:"session_id"`
-	OriginSessionID string `json:"origin_session_id"`
+	OriginSenderKey string `json:"origin_sender_key"`
 }
 
 func (q *Queries) HasQueuedAgentSteer(ctx context.Context, arg HasQueuedAgentSteerParams) (bool, error) {
-	row := q.db.QueryRowContext(ctx, hasQueuedAgentSteer, arg.SessionID, arg.OriginSessionID)
+	row := q.db.QueryRowContext(ctx, hasQueuedAgentSteer, arg.SessionID, arg.OriginSenderKey)
 	var exists bool
 	err := row.Scan(&exists)
 	return exists, err
@@ -754,7 +758,7 @@ func (q *Queries) HumanSessionTurn(ctx context.Context, arg HumanSessionTurnPara
 const insertSessionInputQueueEntry = `-- name: InsertSessionInputQueueEntry :exec
 INSERT INTO session_input_queue (
   priority, id, session_id, prompt_admission_id, message_id, idempotency_key, turn_id, target_turn_id, event_id,
-  status, mode, delivery, steer_delivery, text, owner_kind, synthetic_prompt_json, skill_invocations_json, mentions_json, browser_annotations_json, attachments_json, origin_json,
+  status, mode, delivery, steer_delivery, text, owner_kind, synthetic_prompt_json, skill_invocations_json, mentions_json, browser_annotations_json, attachments_json, origin_json, origin_sender_key,
   runtime_provider, runtime_model, runtime_reasoning_effort, runtime_speed, runtime_acp_options_json,
   session_generation, execution_id, run_generation,
   attempt_count, enqueued_at, updated_at, dispatchable, origin_class, origin_session_id, human_ingress, app_ingress
@@ -763,13 +767,13 @@ INSERT INTO session_input_queue (
   ?5, ?6, ?7, ?8, ?9,
   ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18,
   COALESCE(CAST(?19 AS TEXT), '[]'),
-  ?20, ?21,
-  ?22, ?23,
-  ?24, ?25, ?26,
-  ?27, ?28, ?29,
-  0, ?30, ?31,
+  ?20, ?21, ?22,
+  ?23, ?24,
+  ?25, ?26, ?27,
+  ?28, ?29, ?30,
+  0, ?31, ?32,
   CASE WHEN ?11 = 'steer' AND ?13 IS NULL THEN 0 ELSE 1 END,
-  ?32, ?33, ?34, ?35
+  ?33, ?34, ?35, ?36
 )
 `
 
@@ -795,6 +799,7 @@ type InsertSessionInputQueueEntryParams struct {
 	BrowserAnnotationsJson sql.NullString `json:"browser_annotations_json"`
 	AttachmentsJson        string         `json:"attachments_json"`
 	OriginJson             sql.NullString `json:"origin_json"`
+	OriginSenderKey        string         `json:"origin_sender_key"`
 	RuntimeProvider        string         `json:"runtime_provider"`
 	RuntimeModel           string         `json:"runtime_model"`
 	RuntimeReasoningEffort string         `json:"runtime_reasoning_effort"`
@@ -834,6 +839,7 @@ func (q *Queries) InsertSessionInputQueueEntry(ctx context.Context, arg InsertSe
 		arg.BrowserAnnotationsJson,
 		arg.AttachmentsJson,
 		arg.OriginJson,
+		arg.OriginSenderKey,
 		arg.RuntimeProvider,
 		arg.RuntimeModel,
 		arg.RuntimeReasoningEffort,
@@ -868,7 +874,7 @@ WITH prepared_goal AS (
     AND session_generation = (SELECT input_generation FROM sessions WHERE id = ?1)
   ORDER BY enqueued_at, id LIMIT 1
 )
-SELECT queued.goal_input_batch_max_rowid, queued.id, queued.session_id, queued.prompt_admission_id, queued.message_id, queued.idempotency_key, queued.turn_id, queued.target_turn_id, queued.event_id, queued.status, queued.mode, queued.delivery, queued.superseded_by, queued.steer_delivery, queued.text, queued.synthetic_prompt_json, queued.skill_invocations_json, queued.attachments_json, queued.origin_json, queued.runtime_provider, queued.runtime_model, queued.runtime_reasoning_effort, queued.runtime_speed, queued.runtime_acp_options_json, queued.session_generation, queued.execution_id, queued.run_generation, queued.attempt_count, queued.enqueued_at, queued.dispatch_started_at, queued.sent_at, queued.failed_at, queued.failure_summary, queued.canceled_at, queued.updated_at, queued.loop_run_id, queued.owner_kind, queued.owner_epoch, queued.binding_epoch, queued.prompt_id, queued.prompt_kind, queued.operation_usage_base_tokens, queued.prompt_attempt, queued.dispatchable, queued.activated_at, queued.dispatch_token_hash, queued.fence_kind, queued.fence_disposition, queued.fence_reason_code, queued.fenced_at, queued.terminal_event_start_seq, queued.terminal_event_end_seq, queued.terminal_kind, queued.terminal_stop_reason, queued.terminal_disposition, queued.terminal_reason_code, queued.terminal_tokens_reported, queued.terminal_tokens_used, queued.terminal_at, queued.priority, queued.origin_class, queued.origin_session_id, queued.mentions_json, queued.human_ingress, queued.app_ingress, queued.unattended_counted, queued.browser_annotations_json FROM session_input_queue AS queued
+SELECT queued.goal_input_batch_max_rowid, queued.id, queued.session_id, queued.prompt_admission_id, queued.message_id, queued.idempotency_key, queued.turn_id, queued.target_turn_id, queued.event_id, queued.status, queued.mode, queued.delivery, queued.superseded_by, queued.steer_delivery, queued.text, queued.synthetic_prompt_json, queued.skill_invocations_json, queued.attachments_json, queued.origin_json, queued.runtime_provider, queued.runtime_model, queued.runtime_reasoning_effort, queued.runtime_speed, queued.runtime_acp_options_json, queued.session_generation, queued.execution_id, queued.run_generation, queued.attempt_count, queued.enqueued_at, queued.dispatch_started_at, queued.sent_at, queued.failed_at, queued.failure_summary, queued.canceled_at, queued.updated_at, queued.loop_run_id, queued.owner_kind, queued.owner_epoch, queued.binding_epoch, queued.prompt_id, queued.prompt_kind, queued.operation_usage_base_tokens, queued.prompt_attempt, queued.dispatchable, queued.activated_at, queued.dispatch_token_hash, queued.fence_kind, queued.fence_disposition, queued.fence_reason_code, queued.fenced_at, queued.terminal_event_start_seq, queued.terminal_event_end_seq, queued.terminal_kind, queued.terminal_stop_reason, queued.terminal_disposition, queued.terminal_reason_code, queued.terminal_tokens_reported, queued.terminal_tokens_used, queued.terminal_at, queued.priority, queued.origin_class, queued.origin_session_id, queued.mentions_json, queued.human_ingress, queued.app_ingress, queued.unattended_counted, queued.browser_annotations_json, queued.origin_sender_key FROM session_input_queue AS queued
 WHERE queued.session_id = ?1
   AND (queued.owner_kind IS NULL OR queued.owner_kind != 'goal')
   AND queued.status IN (?2, ?3)
@@ -967,6 +973,7 @@ func (q *Queries) ListPendingSessionInputs(ctx context.Context, arg ListPendingS
 			&i.AppIngress,
 			&i.UnattendedCounted,
 			&i.BrowserAnnotationsJson,
+			&i.OriginSenderKey,
 		); err != nil {
 			return nil, err
 		}
@@ -1076,7 +1083,7 @@ func (q *Queries) ListStaleDispatchingSessionInputs(ctx context.Context) ([]List
 }
 
 const listSupersededSessionSteers = `-- name: ListSupersededSessionSteers :many
-SELECT goal_input_batch_max_rowid, id, session_id, prompt_admission_id, message_id, idempotency_key, turn_id, target_turn_id, event_id, status, mode, delivery, superseded_by, steer_delivery, text, synthetic_prompt_json, skill_invocations_json, attachments_json, origin_json, runtime_provider, runtime_model, runtime_reasoning_effort, runtime_speed, runtime_acp_options_json, session_generation, execution_id, run_generation, attempt_count, enqueued_at, dispatch_started_at, sent_at, failed_at, failure_summary, canceled_at, updated_at, loop_run_id, owner_kind, owner_epoch, binding_epoch, prompt_id, prompt_kind, operation_usage_base_tokens, prompt_attempt, dispatchable, activated_at, dispatch_token_hash, fence_kind, fence_disposition, fence_reason_code, fenced_at, terminal_event_start_seq, terminal_event_end_seq, terminal_kind, terminal_stop_reason, terminal_disposition, terminal_reason_code, terminal_tokens_reported, terminal_tokens_used, terminal_at, priority, origin_class, origin_session_id, mentions_json, human_ingress, app_ingress, unattended_counted, browser_annotations_json FROM session_input_queue
+SELECT goal_input_batch_max_rowid, id, session_id, prompt_admission_id, message_id, idempotency_key, turn_id, target_turn_id, event_id, status, mode, delivery, superseded_by, steer_delivery, text, synthetic_prompt_json, skill_invocations_json, attachments_json, origin_json, runtime_provider, runtime_model, runtime_reasoning_effort, runtime_speed, runtime_acp_options_json, session_generation, execution_id, run_generation, attempt_count, enqueued_at, dispatch_started_at, sent_at, failed_at, failure_summary, canceled_at, updated_at, loop_run_id, owner_kind, owner_epoch, binding_epoch, prompt_id, prompt_kind, operation_usage_base_tokens, prompt_attempt, dispatchable, activated_at, dispatch_token_hash, fence_kind, fence_disposition, fence_reason_code, fenced_at, terminal_event_start_seq, terminal_event_end_seq, terminal_kind, terminal_stop_reason, terminal_disposition, terminal_reason_code, terminal_tokens_reported, terminal_tokens_used, terminal_at, priority, origin_class, origin_session_id, mentions_json, human_ingress, app_ingress, unattended_counted, browser_annotations_json, origin_sender_key FROM session_input_queue
 WHERE session_id = ?1 AND mode = 'steer' AND status = 'canceled'
   AND origin_class = 'human' AND superseded_by IS NOT NULL AND id > ?2
 ORDER BY id LIMIT 100
@@ -1164,6 +1171,7 @@ func (q *Queries) ListSupersededSessionSteers(ctx context.Context, arg ListSuper
 			&i.AppIngress,
 			&i.UnattendedCounted,
 			&i.BrowserAnnotationsJson,
+			&i.OriginSenderKey,
 		); err != nil {
 			return nil, err
 		}
@@ -1259,7 +1267,7 @@ WHERE session_input_queue.session_id = ?3 AND session_input_queue.id = ?4
   AND NOT EXISTS (
     SELECT 1 FROM session_input_queue AS steer
     WHERE steer.session_id = ?3 AND steer.mode = 'steer' AND steer.status = 'queued'
-      AND steer.origin_session_id = session_input_queue.origin_session_id
+      AND steer.origin_sender_key = session_input_queue.origin_sender_key
   )
   AND NOT EXISTS (
     SELECT 1 FROM session_input_queue AS human

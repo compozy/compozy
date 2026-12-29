@@ -23,7 +23,7 @@ type ProjectionState struct {
 	CallerInstanceID, DirectInstanceID, InstanceID, OccurrenceID, MainSessionID string
 	Policy, Grant, LineageKind, SessionType                                     string
 	ProfileID, WorkspaceID, AgentName                                           string
-	State, PauseReason, PermissionCeiling                                       string
+	State, PauseReason, PermissionCeiling, CreatorLimits                        string
 	Depth, ChecksEnabled                                                        int64
 	Archived                                                                    bool
 }

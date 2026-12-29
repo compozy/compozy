@@ -108,10 +108,11 @@ type SessionInputHold struct {
 
 // SessionInputQueueEntry is one persisted busy-input item.
 type SessionInputQueueEntry struct {
-	HeldReason     string
-	HeldInstanceID string
-	Held           bool
-	PausedInstance *InstancePauseTrip
+	OriginSenderKey string `json:"-"`
+	HeldReason      string
+	HeldInstanceID  string
+	Held            bool
+	PausedInstance  *InstancePauseTrip
 	// SteerDeferredByBudget marks the transaction that converted a live reservation into after-turn delivery.
 	SteerDeferredByBudget bool `json:"-"`
 	Priority              int
@@ -231,6 +232,7 @@ type SessionInputQueueSummary struct {
 
 // SessionInputQueueInsert captures the atomic insert request for busy input.
 type SessionInputQueueInsert struct {
+	OriginSenderKey   string `json:"-"`
 	Priority          int
 	OwnerKind         string
 	SyntheticPrompt   *SessionInputSyntheticPrompt

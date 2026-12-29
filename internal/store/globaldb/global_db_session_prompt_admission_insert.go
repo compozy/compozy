@@ -49,6 +49,7 @@ func insertPromptAdmissionClaim(
 		},
 		HumanIngress:           boolToInt64(req.HumanIngress),
 		AppIngress:             boolToInt64(req.AppIngress),
+		OriginSenderKey:        req.OriginSenderKey,
 		OriginJson:             sql.NullString{String: string(req.Origin), Valid: len(req.Origin) > 0},
 		AttachmentsJson:        attachmentsJSON,
 		RuntimeProvider:        req.Runtime.Provider,

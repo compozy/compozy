@@ -7,6 +7,29 @@ import (
 	"time"
 )
 
+// LoopRunsAggregatePayload is a daemon API value.
+type LoopRunsAggregatePayload struct {
+	Total      int `json:"total"`
+	Live       int `json:"live"`
+	Terminal   int `json:"terminal"`
+	Succeeded  int `json:"succeeded"`
+	Failed     int `json:"failed"`
+	Historical int `json:"historical"`
+}
+
+// LoopRunsResponse is a daemon API value.
+type LoopRunsResponse struct {
+	Runs       []LoopRunPayload         `json:"runs"`
+	Aggregates LoopRunsAggregatePayload `json:"aggregates"`
+	NextCursor string                   `json:"next_cursor,omitempty"`
+}
+
+// LoopRuntimeDefaults is a daemon API value.
+type LoopRuntimeDefaults struct {
+	Worker LoopRuntimeSpec `json:"worker,omitempty,omitzero"`
+	Judge  LoopRuntimeSpec `json:"judge,omitempty,omitzero"`
+}
+
 // LoopRuntimeMatch is a daemon API value.
 type LoopRuntimeMatch struct {
 	ID         string `json:"id,omitempty"`
@@ -424,22 +447,4 @@ type MarketplaceSourceSummary struct {
 	State      string     `json:"state"`
 	Count      int        `json:"count"`
 	LastReadAt *time.Time `json:"last_read_at,omitempty"`
-}
-
-// MarketplaceSourcesResponse is a daemon API value.
-type MarketplaceSourcesResponse struct {
-	Sources []MarketplaceSourcePayload `json:"sources"`
-}
-
-// MediaCommit is a daemon API value.
-type MediaCommit struct {
-	Session       string          `json:"annotation_session_id,omitempty"`
-	Document      uint64          `json:"document_seq,omitempty"`
-	TargetSession string          `json:"session_id"`
-	Comment       string          `json:"comment"`
-	TargetIDs     []string        `json:"target_ids,omitempty"`
-	Elements      []MediaElement  `json:"elements,omitempty"`
-	Region        *AnnotationRect `json:"region,omitempty"`
-	Marks         AnnotationMarks `json:"marks"`
-	Confirm       bool            `json:"confirm_incognito,omitempty"`
 }

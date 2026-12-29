@@ -139,6 +139,7 @@ func (r *InstanceRepo) MCPProjectionState(
 	if err != nil {
 		return agentinstance.ProjectionState{}, fmt.Errorf("store: read MCP agent instance: %w", err)
 	}
+	state.CreatorLimits = instance.CreatorLimits
 	state.MainSessionID = instance.MainSessionID.String
 	state.State, state.PauseReason = instance.State, instance.PauseReason
 	state.PermissionCeiling, state.ChecksEnabled, state.Archived = instance.PermissionCeiling,

@@ -14,7 +14,7 @@ WHERE workspace_id = sqlc.arg(workspace_id)
 INSERT INTO session_prompt_admissions (
   id, workspace_id, session_id, message_id, idempotency_key, operation,
   fingerprint_version, request_fingerprint, state, mode, authored_text,
-	 skill_invocations_json, mentions_json, browser_annotations_json, attachments_json, origin_json,
+	 skill_invocations_json, mentions_json, browser_annotations_json, attachments_json, origin_json, origin_sender_key,
   runtime_provider, runtime_model, runtime_reasoning_effort, runtime_speed, runtime_acp_options_json,
   turn_id, event_id, created_at, updated_at, human_ingress, app_ingress
 ) VALUES (
@@ -22,7 +22,7 @@ INSERT INTO session_prompt_admissions (
   sqlc.arg(idempotency_key), sqlc.arg(operation), sqlc.arg(fingerprint_version),
   sqlc.arg(request_fingerprint), sqlc.arg(state), sqlc.arg(mode), sqlc.arg(authored_text),
 	 sqlc.arg(skill_invocations_json), sqlc.arg(mentions_json),
-  COALESCE(CAST(sqlc.narg(browser_annotations_json) AS TEXT), '[]'), sqlc.arg(attachments_json), sqlc.narg(origin_json),
+  COALESCE(CAST(sqlc.narg(browser_annotations_json) AS TEXT), '[]'), sqlc.arg(attachments_json), sqlc.narg(origin_json), sqlc.arg(origin_sender_key),
   sqlc.arg(runtime_provider), sqlc.arg(runtime_model), sqlc.arg(runtime_reasoning_effort),
   sqlc.arg(runtime_speed), sqlc.arg(runtime_acp_options_json), sqlc.arg(turn_id), sqlc.arg(event_id),
   sqlc.arg(created_at), sqlc.arg(updated_at), sqlc.arg(human_ingress), sqlc.arg(app_ingress)

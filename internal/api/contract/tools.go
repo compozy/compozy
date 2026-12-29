@@ -156,15 +156,17 @@ type ToolSearchRequest struct {
 // ToolInvokeRequest executes a concrete tool call through registry dispatch.
 // Remote device calls must omit session_id, agent_name, turn_id and approval_token.
 type ToolInvokeRequest struct {
-	SessionID            string          `json:"session_id,omitempty"`
-	WorkspaceID          string          `json:"workspace_id,omitempty"`
-	AgentName            string          `json:"agent_name,omitempty"`
-	ToolCallID           string          `json:"tool_call_id,omitempty"`
-	TurnID               string          `json:"turn_id,omitempty"`
-	CorrelationID        string          `json:"correlation_id,omitempty"`
-	Input                json.RawMessage `json:"input"`
-	SensitiveInputFields []string        `json:"sensitive_input_fields,omitempty"`
-	ApprovalToken        string          `json:"approval_token,omitempty"`
+	RemoteCaller         *remoteproto.RemoteCaller `json:"remote_caller,omitempty"`
+	ComputerProof        string                    `json:"computer_proof,omitempty"`
+	SessionID            string                    `json:"session_id,omitempty"`
+	WorkspaceID          string                    `json:"workspace_id,omitempty"`
+	AgentName            string                    `json:"agent_name,omitempty"`
+	ToolCallID           string                    `json:"tool_call_id,omitempty"`
+	TurnID               string                    `json:"turn_id,omitempty"`
+	CorrelationID        string                    `json:"correlation_id,omitempty"`
+	Input                json.RawMessage           `json:"input"`
+	SensitiveInputFields []string                  `json:"sensitive_input_fields,omitempty"`
+	ApprovalToken        string                    `json:"approval_token,omitempty"`
 }
 
 // ToolInvokeResponse is the stable result envelope returned by invoke endpoints.

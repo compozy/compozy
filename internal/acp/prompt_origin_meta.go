@@ -24,6 +24,9 @@ const MaxSessionMessageHops = 8
 const MaxPromptOriginInReplyToLength = 200
 
 type PromptOriginMeta struct {
+	ComputerID   string `json:"computer_id,omitempty"`
+	ComputerName string `json:"computer_name,omitempty"`
+	ProfileID    string `json:"profile_id,omitempty"`
 	// InvocationSessionID charges an extension notice to its triggering session without making it a reply target.
 	InvocationSessionID string `json:"invocation_session_id,omitempty"`
 	Provenance          string `json:"provenance,omitempty"`

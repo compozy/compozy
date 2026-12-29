@@ -272,6 +272,8 @@ func (row *sessionInfoRow) destinations() []any {
 	return []any{
 		&row.session.InstanceID,
 		&row.session.InitiatorKind, &row.session.InitiatorID,
+		&row.session.StartedBy.Kind, &row.session.StartedBy.ComputerID, &row.session.StartedBy.ComputerName,
+		&row.session.StartedBy.SessionID, &row.session.StartedBy.WorkspaceID, &row.session.StartedBy.ProfileID, &row.session.StartedBy.Title,
 		&row.session.EffectiveWorkspaceAccess,
 		&row.session.ID,
 		&row.session.ProfileID,

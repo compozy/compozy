@@ -10,6 +10,27 @@ import (
 	"strings"
 )
 
+// GetAgentHeartbeat Inspect the resolved Heartbeat policy for an agent definition
+func (c *Client) GetAgentHeartbeat(ctx context.Context, params GetAgentHeartbeatParams) (*HeartbeatPolicyPayload, error) {
+	path := "/api/agents/{name}/heartbeat"
+	path = strings.ReplaceAll(path, "{name}", url.PathEscape(params.Name))
+	query := url.Values{}
+	if params.WorkspaceID != nil {
+		query.Set("workspace_id", *params.WorkspaceID)
+	}
+	if params.Profile != nil {
+		query.Set("profile", *params.Profile)
+	}
+	if len(query) > 0 {
+		path += "?" + query.Encode()
+	}
+	var out HeartbeatPolicyPayload
+	if err := c.doContent(ctx, "GET", path, nil, nil, &out, "", ""); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
 // GetAgentHeartbeatAuthorityParams carries the path, query, and header parameters.
 type GetAgentHeartbeatAuthorityParams struct {
 	Name        string  `url:"name"`
@@ -239,6 +260,16 @@ func (c *Client) GetAgentMemory(ctx context.Context, params GetAgentMemoryParams
 	return &out, nil
 }
 
+// GetAgentReach Read the agent protocol and the current nonce
+func (c *Client) GetAgentReach(ctx context.Context) (*AgentReachResponse, error) {
+	path := "/api/remote/agent-reach"
+	var out AgentReachResponse
+	if err := c.doContent(ctx, "GET", path, nil, nil, &out, "", ""); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
 // GetAgentSkillReviewParams carries the path, query, and header parameters.
 type GetAgentSkillReviewParams struct {
 	ID      string  `url:"id"`
@@ -398,37 +429,6 @@ func (c *Client) GetBrowserStatus(ctx context.Context) (*BrowserStatus, error) {
 // GetCaseParams carries the path, query, and header parameters.
 type GetCaseParams struct {
 	ID        string  `url:"id"`
-	AttemptID *string `url:"attempt_id"`
-	Profile   *string `url:"profile"`
-}
-
-// GetCase Read a case and its work history
-func (c *Client) GetCase(ctx context.Context, params GetCaseParams) (*Case, error) {
-	path := "/api/cases/{id}"
-	path = strings.ReplaceAll(path, "{id}", url.PathEscape(params.ID))
-	query := url.Values{}
-	if params.AttemptID != nil {
-		query.Set("attempt_id", *params.AttemptID)
-	}
-	if params.Profile != nil {
-		query.Set("profile", *params.Profile)
-	}
-	if len(query) > 0 {
-		path += "?" + query.Encode()
-	}
-	var out Case
-	if err := c.doContent(ctx, "GET", path, nil, nil, &out, "", ""); err != nil {
-		return nil, err
-	}
-	return &out, nil
-}
-
-// GetCaseAttemptsParams carries the path, query, and header parameters.
-type GetCaseAttemptsParams struct {
-	ID        string  `url:"id"`
-	Cursor    *string `url:"cursor"`
-	Limit     *int    `url:"limit"`
-	StepID    string  `url:"step_id"`
 	AttemptID *string `url:"attempt_id"`
 	Profile   *string `url:"profile"`
 }

@@ -134,6 +134,7 @@ var (
 
 // Spec describes one monitor request from an agent session.
 type Spec struct {
+	ComputerID   string
 	WorkspaceID  string
 	ProfileID    string
 	SessionID    string
@@ -160,6 +161,7 @@ type Spec struct {
 
 // Monitor is the observable state of one monitor.
 type Monitor struct {
+	ComputerID   string    `json:"computer_id,omitempty"`
 	ID           string    `json:"monitor_id"`
 	SessionID    string    `json:"session_id"`
 	Kind         Kind      `json:"kind"`

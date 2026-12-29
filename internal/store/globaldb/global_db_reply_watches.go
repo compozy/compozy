@@ -32,6 +32,14 @@ func insertReplyWatchTx(
 	exec store.DBTX,
 	w store.ReplyWatchRegistration,
 ) (store.ReplyWatch, error) {
+	if w.Role == "" {
+		w.Role = store.ReplyWatchRoleLocal
+	}
+	if w.Role == store.ReplyWatchRoleLocal {
+		w.SenderKey = w.SenderSessionID
+	} else if w.Role != store.ReplyWatchRoleRemote || w.SenderKey == "" || w.RequestID == "" {
+		return store.ReplyWatch{}, errors.New("store: a remote reply watch requires a sender key and a request ID")
+	}
 	// An empty sender or target workspace is the User scope (USW BR-1); the sessions identify it.
 	if w.SenderSessionID == "" || w.TargetSessionID == "" ||
 		w.MessageID == "" ||
@@ -60,13 +68,19 @@ func insertReplyWatchTx(
 	if !errors.Is(err, sql.ErrNoRows) {
 		return store.ReplyWatch{}, err
 	}
-	for _, id := range []string{w.SenderSessionID, w.TargetSessionID} {
+	ids := []string{w.TargetSessionID}
+	if w.Role == store.ReplyWatchRoleLocal {
+		ids = append(ids, w.SenderSessionID)
+	}
+	for _, id := range ids {
 		if err := guardSessionReplacement(ctx, q, id, false); err != nil {
 			return store.ReplyWatch{}, err
 		}
 	}
 	err = q.InsertReplyWatch(ctx, sqlcgen.InsertReplyWatchParams{
-		ID: id, WorkspaceID: w.WorkspaceID, SenderSessionID: w.SenderSessionID,
+		ID: id, Role: w.Role, SenderKey: w.SenderKey, RequestID: w.RequestID,
+		FromWorkspaceID: w.FromWorkspaceID, FromProfileID: w.FromProfileID, FromAgentName: w.FromAgentName, FromTitle: w.FromTitle,
+		WorkspaceID: w.WorkspaceID, SenderSessionID: w.SenderSessionID,
 		TargetWorkspaceID: w.TargetWorkspaceID, TargetSessionID: w.TargetSessionID,
 		MessageID: w.MessageID, AdmissionID: w.AdmissionID, TurnID: replyNull(w.TurnID),
 		QueueEntryID: replyNull(w.QueueEntryID), Hop: int64(w.Hop), CreatedAt: store.FormatTimestamp(w.CreatedAt),
@@ -85,7 +99,7 @@ func validateReplyWatchReplay(
 	row sqlcgen.SessionPromptReplyWatch,
 	w store.ReplyWatchRegistration,
 ) (store.ReplyWatch, error) {
-	if row.SenderSessionID != w.SenderSessionID || row.WorkspaceID != w.WorkspaceID ||
+	if row.RequestID != w.RequestID || row.Role != w.Role || row.SenderKey != w.SenderKey || row.SenderSessionID != w.SenderSessionID || row.WorkspaceID != w.WorkspaceID ||
 		row.AdmissionID != w.AdmissionID ||
 		row.Hop != int64(w.Hop) {
 		return store.ReplyWatch{}, store.ErrSessionPromptIdempotencyConflict
@@ -314,7 +328,7 @@ func (g *SessionRepo) DeliverReplyWatch(
 		if err != nil {
 			return err
 		}
-		if w.State != store.ReplyWatchFired || entry.MessageID != watch.WakeMessageID() ||
+		if w.Role != store.ReplyWatchRoleLocal || w.State != store.ReplyWatchFired || entry.MessageID != watch.WakeMessageID() ||
 			(watch.InterimWait != "") != interim {
 			return nil
 		}
@@ -461,26 +475,3 @@ func (g *SessionRepo) ReplyWatchEvidence(
 }
 
 func replyNull(s string) sql.NullString { return sql.NullString{String: s, Valid: s != ""} }
-
-func replyWatchFromSQL(row sqlcgen.SessionPromptReplyWatch) (store.ReplyWatch, error) {
-	w := store.ReplyWatch{
-		ID: row.ID, WorkspaceID: row.WorkspaceID, SenderSessionID: row.SenderSessionID,
-		TargetWorkspaceID: row.TargetWorkspaceID, TargetSessionID: row.TargetSessionID,
-		MessageID: row.MessageID, AdmissionID: row.AdmissionID, TurnID: row.TurnID.String,
-		QueueEntryID: row.QueueEntryID.String, DeliveredInputID: row.DeliveredInputID.String,
-		AbandonReason: row.AbandonReason.String, Hop: int(row.Hop), State: row.State,
-		Outcome: row.Outcome.String, ReplyText: row.ReplyText.String, ReplyTruncated: row.ReplyTruncated != 0,
-		FollowUpAfter: row.FollowUpAfter, InterimWait: row.InterimWait.String,
-	}
-	var err error
-	w.CreatedAt, err = store.ParseTimestamp(row.CreatedAt)
-	if err != nil {
-		return w, err
-	}
-	w.FiredAt, err = parseOptionalSessionInputTimestamp(row.FiredAt)
-	if err != nil {
-		return w, err
-	}
-	w.DeliveredAt, err = parseOptionalSessionInputTimestamp(row.DeliveredAt)
-	return w, err
-}

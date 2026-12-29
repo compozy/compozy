@@ -10,6 +10,7 @@ func TerminalActorKindValues() []string {
 	return []string{
 		string(terminalpkg.ActorKindHuman),
 		string(terminalpkg.ActorKindAgent),
+		"remote_agent",
 		string(terminalpkg.ActorKindSystem),
 	}
 }
