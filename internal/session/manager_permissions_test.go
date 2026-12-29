@@ -873,7 +873,7 @@ func TestTriageDispatcher(t *testing.T) {
 	for _, tc := range []struct{ primaryFailure, stopFailure bool }{
 		{}, {primaryFailure: true}, {stopFailure: true},
 	} {
-		name := "Should preserve a proposal and recover failed cleanup after restart"
+		name := "Should preserve a proposal and archive after transient cleanup failures"
 		if tc.primaryFailure {
 			name = "Should preserve the primary failure when cleanup also fails"
 		}
@@ -955,7 +955,7 @@ func TestTriageDispatcher(t *testing.T) {
 			if err != nil || info.ArchivedAt != nil {
 				t.Fatalf("pending cleanup=%+v error=%v", info, err)
 			}
-			message, level := "The triage sweep will retry session cleanup", "WARN"
+			message, level := "triage sweep will retry session cleanup", "WARN"
 			if tc.primaryFailure || tc.stopFailure {
 				message, level = "triage session cleanup failed", "ERROR"
 			}
@@ -994,6 +994,18 @@ func TestTriageDispatcher(t *testing.T) {
 
 			if tc.primaryFailure || tc.stopFailure {
 				dh.restartManager(t)
+			} else {
+				fault.fail.Store(true)
+				if err := h.manager.SweepTriageSessions(t.Context(), info.CreatedAt.Add(-time.Hour)); err != nil {
+					t.Fatalf("sweep after a transient archive timeout: %v", err)
+				}
+				if fault.fail.Load() {
+					t.Fatal("the sweep did not attempt to archive the triage session")
+				}
+				const warning = `"level":"WARN","msg":"triage sweep will retry session cleanup"`
+				if got := strings.Count(logs.String(), warning); got != 2 {
+					t.Fatalf("cleanup warnings = %d, want one for dispatch and one for the sweep", got)
+				}
 			}
 			if err := dh.manager.SweepTriageSessions(t.Context(), info.CreatedAt.Add(-time.Hour)); err != nil {
 				t.Fatal(err)

@@ -89,7 +89,7 @@ func (d *TriageDispatcher) Dispatch(
 		child.mu.Unlock()
 		logger := d.Manager.sessionLogger(child).With("instance_id", target.Instance.ID, "error", cleanupErr)
 		if retryableLifecycleStoreError(cleanupErr) {
-			logger.Warn("The triage sweep will retry session cleanup")
+			logger.Warn("triage sweep will retry session cleanup")
 			return
 		}
 		logger.Error("triage session cleanup failed")
@@ -162,7 +162,7 @@ func (m *Manager) SweepTriageSessions(ctx context.Context, cutoff time.Time) err
 	infos, err := m.listTriageInventory(ctx)
 	if err != nil {
 		if retryableLifecycleStoreError(err) {
-			m.logger.WarnContext(ctx, "The triage sweep will retry the inventory read", "error", err)
+			m.logger.WarnContext(ctx, "triage sweep will retry inventory read", "error", err)
 			return nil
 		}
 		return err
@@ -179,7 +179,7 @@ func (m *Manager) SweepTriageSessions(ctx context.Context, cutoff time.Time) err
 		if retryableLifecycleStoreError(err) {
 			m.logger.WarnContext(
 				ctx,
-				"The triage sweep will retry session cleanup",
+				"triage sweep will retry session cleanup",
 				"session_id",
 				info.ID,
 				"error",
