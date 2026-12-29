@@ -48,7 +48,15 @@ func (l *localLauncher) selectAdapter(
 	started := time.Now()
 	env := spec.Env
 	// A wrapper runs account setup before npm could add project executables to PATH.
-	if !spec.adapter.wrapped {
+	var prefix []string
+	if spec.adapter.wrapped {
+		var err error
+		prefix, err = acpadapter.WrapperPrefix()
+		if err != nil {
+			spec.trace.loggerOr(l.logger).Debug("acp: keep the configured wrapper command", "error", err)
+			return spec, nil, nil
+		}
+	} else {
 		env = acpadapter.LaunchEnvironment(env, spec.Cwd)
 	}
 	// A registry that does not answer must not hold the start. The install continues
@@ -68,7 +76,7 @@ func (l *localLauncher) selectAdapter(
 		"adapter", spec.adapter.id, "version", lease.Version)
 	next := cloneLaunchSpec(spec)
 	if spec.adapter.wrapped {
-		next.Args = append([]string{acpadapter.WrapperFlag, node, lease.Entry}, spec.adapter.args...)
+		next.Args = append(append(prefix, node, lease.Entry), spec.adapter.args...)
 	} else {
 		next.ResolvedExecutable, next.Env = node, env
 		next.Args = append([]string{lease.Entry}, spec.adapter.args...)

@@ -137,32 +137,49 @@ func TestIngestGate(t *testing.T) {
 			}
 		}
 	})
-	t.Run("Should separate invalid or mismatched content from plain text", func(t *testing.T) {
-		t.Parallel()
-		for _, raw := range []string{
-			`{"content":`,
-			`{"content":{"type":"text","text":"another"}}`,
-			`{"content":{"type":"image","text":"x"}}`,
-			`{"content":{"type":"text","text":"old","text":"x"}}`,
-		} {
-			gate := NewIngestGate(2, 4096)
-			event := AgentEvent{Type: EventTypeAgentMessage, Text: "x", Raw: json.RawMessage(raw)}
-			if err := gate.Admit(event); err != nil {
-				t.Fatal(err)
-			}
-			if err := gate.Admit(AgentEvent{Type: EventTypeAgentMessage, Text: "y"}); err != nil {
-				t.Fatal(err)
-			}
-			gate.Close(nil)
-			first, err := gate.Next(t.Context())
-			if err != nil || first.Text != "x" || string(first.Raw) != raw {
-				t.Fatalf("first frame = %#v, %v", first, err)
-			}
-			second, err := gate.Next(t.Context())
-			if err != nil || second.Text != "y" || second.Raw != nil {
-				t.Fatalf("plain text = %#v, %v", second, err)
-			}
+	invalidFrames := []string{
+		`{"content":`,
+		`{"content":{"type":"text","text":"another"}}`,
+		`{"content":{"type":"image","text":"x"}}`,
+		`{"content":{"type":"text","text":"old","text":"x"}}`,
+	}
+	assertSeparate := func(t *testing.T, rawX, rawY string) {
+		t.Helper()
+		gate := NewIngestGate(2, 4096)
+		first := AgentEvent{Type: EventTypeAgentMessage, Text: "x", Raw: json.RawMessage(rawX)}
+		second := AgentEvent{Type: EventTypeAgentMessage, Text: "y"}
+		if rawY != "" {
+			second.Raw = json.RawMessage(rawY)
 		}
+		if err := gate.Admit(first); err != nil {
+			t.Fatal(err)
+		}
+		if err := gate.Admit(second); err != nil {
+			t.Fatal(err)
+		}
+		gate.Close(nil)
+		got, err := gate.Next(t.Context())
+		if err != nil || got.Type != first.Type || got.Text != first.Text || string(got.Raw) != rawX {
+			t.Fatalf("first frame = %#v, %v, want %s", got, err, rawX)
+		}
+		got, err = gate.Next(t.Context())
+		if err != nil || got.Type != second.Type || got.Text != second.Text || string(got.Raw) != rawY ||
+			(rawY == "" && got.Raw != nil) {
+			t.Fatalf("second frame after %s = %#v, %v, want %s", rawX, got, err, rawY)
+		}
+	}
+	t.Run("Should separate invalid or mismatched content from a valid text frame", func(t *testing.T) {
+		t.Parallel()
+		for _, raw := range invalidFrames {
+			assertSeparate(t, raw, `{"content":{"type":"text","text":"y"}}`)
+		}
+	})
+	t.Run("Should separate raw frames from plain text", func(t *testing.T) {
+		t.Parallel()
+		for _, raw := range invalidFrames {
+			assertSeparate(t, raw, "")
+		}
+		assertSeparate(t, `{"content":{"type":"text","text":"x"}}`, "")
 	})
 	t.Run("Should charge every accepted text byte through the final merge", func(t *testing.T) {
 		t.Parallel()

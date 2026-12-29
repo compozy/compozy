@@ -77,7 +77,8 @@ Codex, Qwen Code, and the providers with the Pi harness. A custom command, a pin
 argument, or a preceding npm or Node setting stays on the configured command.
 A local setup wrapper can request a managed adapter with `<wrapper> --compozy-acp <exact built-in npx command>`.
 The wrapper must remove the marker and execute the remaining arguments.
-It receives Node and the entry point when available. Otherwise, it receives the original `npx` command.
+On Unix, the launcher applies npm settings after setup and replaces itself with Node.
+Other systems and unavailable adapters keep the original `npx` command.
 Do not add the marker to a wrapper that lacks this behavior.
 
 - Read the state with `compozy provider adapter status <provider> [-o json]` or

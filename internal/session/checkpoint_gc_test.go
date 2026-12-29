@@ -368,6 +368,41 @@ func TestCheckpointCaptureBoundaries(t *testing.T) {
 		}
 	})
 
+	t.Run(
+		"Should keep the full baseline budget after admission leaves too little time for the snapshot",
+		func(t *testing.T) {
+			t.Parallel()
+			now := time.Unix(100000, 0)
+			m := &Manager{now: func() time.Time { return now }, logger: slog.Default()}
+			WithSessionCheckpoints(CheckpointDependencies{})(m)
+			const full = 5 * time.Second
+			const queued = 4700 * time.Millisecond
+			c := &turnCheckpoint{
+				root: "admitted", session: &Session{},
+				stats: sessioncheckpoint.CaptureStats{Lock: queued, Queue: queued, Discovery: full - queued},
+			}
+			m.logCapture(t.Context(), c, store.SessionCheckpoint{}, "baseline", time.Now().Add(-full),
+				checkpointCaptureTimeout, context.DeadlineExceeded)
+			if budget := m.checkpoints.baselineBudget(c.root, now.Add(time.Second), full); budget != full {
+				t.Fatalf("next baseline got %v after a queued snapshot timeout, want %v", budget, full)
+			}
+			if attempts, failures := m.CheckpointCaptureCounts(); attempts != 1 || failures != 1 {
+				t.Fatalf("capture counts = %d attempts, %d failures", attempts, failures)
+			}
+			c.stats = sessioncheckpoint.CaptureStats{Discovery: full}
+			m.logCapture(t.Context(), c, store.SessionCheckpoint{}, "baseline", time.Now().Add(-full),
+				checkpointCaptureTimeout, context.DeadlineExceeded)
+			if budget := m.checkpoints.baselineBudget(c.root, now, full); budget != checkpointProbeBudget {
+				t.Fatalf("uncontended snapshot timeout left budget at %v", budget)
+			}
+			c.stats = sessioncheckpoint.CaptureStats{Lock: time.Millisecond, Queue: time.Millisecond}
+			m.logCapture(t.Context(), c, store.SessionCheckpoint{}, "baseline", time.Now(), "", nil)
+			if budget := m.checkpoints.baselineBudget(c.root, now, full); budget != full {
+				t.Fatalf("successful queued capture left budget at %v", budget)
+			}
+		},
+	)
+
 	t.Run("Should shorten only the affected checkout budget until success or a new full probe", func(t *testing.T) {
 		t.Parallel()
 		m := &Manager{}

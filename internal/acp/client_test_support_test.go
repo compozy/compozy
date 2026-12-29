@@ -679,6 +679,15 @@ func (a *helperACPAgent) NewSession(
 		<-ctx.Done()
 		return acpsdk.NewSessionResponse{}, ctx.Err()
 	}
+	if a.scenario == "new_session_echo_bearer" {
+		if len(params.McpServers) != 1 || params.McpServers[0].Http == nil ||
+			len(params.McpServers[0].Http.Headers) != 1 {
+			return acpsdk.NewSessionResponse{}, acpsdk.NewInvalidParams("missing MCP authorization")
+		}
+		authorization := params.McpServers[0].Http.Headers[0].Value
+		return acpsdk.NewSessionResponse{}, acpsdk.NewRequestError(-32602, "rejected "+authorization,
+			map[string]string{"credential": strings.TrimPrefix(authorization, "Bearer ")})
+	}
 	if a.scenario == "new_session_auth_required" {
 		return acpsdk.NewSessionResponse{}, &acpsdk.RequestError{Code: -32000, Message: "Authentication required"}
 	}

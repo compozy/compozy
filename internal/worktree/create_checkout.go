@@ -17,8 +17,8 @@ const gitWorktreeAddCommand = "add"
 // errCreationInterrupted names a pending creation the daemon restart cut short.
 var errCreationInterrupted = errors.New("creation interrupted by daemon restart")
 
-// Each donor checkout can run four file workers. Keep at most eight across repositories.
-const maxConcurrentCheckouts = 2
+// Each donor checkout can run four file workers. The default permits eight workers across repositories.
+const defaultCheckoutConcurrency = 2
 
 func (s *Service) checkoutPending(
 	ctx context.Context,

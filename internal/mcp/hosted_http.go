@@ -43,7 +43,7 @@ func (s *HostedService) StartHostedHTTP(
 		return nil, ErrHostedNonceInvalid
 	}
 	// Keep the nonce inside the daemon. Only the separate loopback bearer goes to the adapter.
-	lifetime, cancel := context.WithCancel(context.Background())
+	lifetime, cancel := context.WithCancel(context.WithoutCancel(ctx))
 	handler := &hostedHTTPServer{
 		service: s, sessionID: sessionID, nonce: nonce, catalog: catalog,
 		ctx: lifetime, cancel: cancel,

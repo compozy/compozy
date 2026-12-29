@@ -591,10 +591,9 @@ shift
 exec "$@"
 ```
 
-O CompozyOS informa o executável do Node e o arquivo de entrada do adaptador instalado após o marcador.
-Se o adaptador estiver indisponível, o wrapper recebe o comando `npx` original.
-Quando o Node inicia diretamente, o wrapper controla o ambiente.
-O CompozyOS preserva o ambiente do wrapper sem adicionar executáveis do projeto ou configurações dos arquivos do npm.
+No Unix, o CompozyOS envia um comando após o marcador. Execute o comando sem alterações.
+Após a preparação da conta, o comando adiciona os executáveis do projeto e as configurações do npm. O Node inicia no mesmo processo.
+Se o adaptador ou a substituição do processo estiver indisponível, o wrapper recebe o comando `npx` original.
 
 ```bash
 compozy provider adapter status claude

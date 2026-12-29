@@ -50,6 +50,33 @@ jobs:
           git diff --name-only -z --no-renames HEAD^1 HEAD |
             python3 scripts/check-runtime-benchmarks.py --select >> "$GITHUB_OUTPUT"
 
+  acp-handshakes:
+    name: ACP adapter handshakes
+    needs: workloads
+    if: contains(needs.workloads.outputs.packages, './internal/acp')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    timeout-minutes: 15
+    env:
+      CGO_ENABLED: 0
+      GOMAXPROCS: 2
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - uses: ./.github/actions/setup-go
+        with:
+          build-cache-job: go-build
+      - uses: ./.github/actions/setup-node
+      - name: Initialize the locked Claude, Codex, and Pi adapters
+        env:
+          COMPOZY_TEST_ACP_BASELINES: "1"
+        run: |
+          go test -tags integration ./internal/acp -run '^TestACPIntegrationAdapterHandshakes$' \
+            -count=1 -parallel=3 -timeout=5m -v
+
   search:
     name: Session search p95
     needs: workloads

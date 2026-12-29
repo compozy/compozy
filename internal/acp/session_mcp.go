@@ -168,6 +168,48 @@ func (p *AgentProcess) redactSessionMCPSecrets(output string) string {
 	return output
 }
 
+// A provider can echo its MCP configuration in either the RPC message or the error data.
+// Keep the original cause for errors.Is and expose a safe request to diagnostic readers.
+type sessionMCPError struct {
+	message string
+	cause   error
+	request *acpsdk.RequestError
+}
+
+func (e *sessionMCPError) Error() string { return e.message }
+
+func (e *sessionMCPError) Unwrap() error { return e.cause }
+
+func (e *sessionMCPError) As(target any) bool {
+	request, ok := target.(**acpsdk.RequestError)
+	if !ok || e.request == nil {
+		return false
+	}
+	*request = e.request
+	return true
+}
+
+func (p *AgentProcess) redactSessionMCPError(err error) error {
+	if err == nil {
+		return nil
+	}
+	message := err.Error()
+	safe := p.redactSessionMCPSecrets(message)
+	if message == safe {
+		return err
+	}
+	result := &sessionMCPError{message: safe, cause: err}
+	if request, ok := errors.AsType[*acpsdk.RequestError](err); ok && request != nil {
+		clean := *request
+		clean.Message = p.redactSessionMCPSecrets(request.Message)
+		if len(request.Data) > 0 {
+			clean.Data = []byte(p.redactSessionMCPSecrets(string(request.Data)))
+		}
+		result.request = &clean
+	}
+	return result
+}
+
 // closeMCPBridges tears down the bridges this process owns when it exits.
 func (p *AgentProcess) closeMCPBridges() error {
 	p.sessionMCPMu.Lock()

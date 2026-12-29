@@ -43,7 +43,8 @@ The SDK decodes the message before that read. Queued notifications own their par
 The fallback reader starts with 64 KiB. The frame limit is 10 MiB.
 The daemon can reduce an oversized tool result before delivery. It keeps at most 32 MiB of one input line.
 The SDK keeps separate byte budgets for notifications, inbound requests and rejection replies.
-A full notification queue can wait up to five seconds. A dependency on a peer response ends the wait.
+A full notification queue can wait up to five seconds. A synchronous request from the current handler can end the wait earlier.
+An async request retains notification ordering and lets the queue drain.
 A sustained overflow or an exhausted notification byte budget closes the connection.
 
 The text decoder accepts the two plain text variants. Extensions and ambiguous or invalid forms use the generated decoder.

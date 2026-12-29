@@ -96,10 +96,9 @@ func NewService(store Store, runner GitRunner, opts ...Option) *Service {
 	s := &Service{
 		store: store, runner: runner, capability: NewCapabilityGate(runner),
 		locks: NewRepositoryLocks(8), now: time.Now, newID: generateID, getenv: os.Getenv, environ: os.Environ,
-		checkoutSlots: semaphore.NewWeighted(maxConcurrentCheckouts),
-		usage:         newWorktreeUsageLocks(),
-		hosts:         newSSHHosts(),
-		logger:        slog.Default(), discovery: make(map[string]discoveryCacheEntry),
+		usage:  newWorktreeUsageLocks(),
+		hosts:  newSSHHosts(),
+		logger: slog.Default(), discovery: make(map[string]discoveryCacheEntry),
 		scans:   newDiscoveryScans(),
 		catalog: newCatalogBroadcaster(), creates: make(map[string]*createOperation),
 		exits: make(map[string]*exitOperationControl),
@@ -109,7 +108,20 @@ func NewService(store Store, runner GitRunner, opts ...Option) *Service {
 	for _, opt := range opts {
 		opt(s)
 	}
+	if s.checkoutSlots == nil {
+		s.checkoutSlots = semaphore.NewWeighted(defaultCheckoutConcurrency)
+	}
 	return s
+}
+
+// WithCheckoutConcurrency limits simultaneous checkouts across repositories.
+// Nonpositive values leave the current limit unchanged.
+func WithCheckoutConcurrency(limit int) Option {
+	return func(s *Service) {
+		if limit > 0 {
+			s.checkoutSlots = semaphore.NewWeighted(int64(limit))
+		}
+	}
 }
 
 func WithWorkspaceResolver(resolver WorkspaceResolver) Option {

@@ -1735,6 +1735,16 @@ func TestLocalLauncherEnvironmentInheritance(t *testing.T) {
 	}
 }
 
+// The launcher uses the current executable as the adapter helper, as cli.Main does.
+func TestMain(m *testing.M) {
+	if os.Getenv(testHelperEnvKey) == "1" {
+		if err := acpadapter.ExecAfterSetup(os.Args[1:]); err != nil {
+			panic(err)
+		}
+	}
+	os.Exit(m.Run())
+}
+
 // Owner: local launcher. A built-in adapter starts from the store of CompozyOS,
 // and npx stays the way for everything that the store cannot start.
 func TestLocalLauncherManagedAdapter(t *testing.T) {
@@ -1783,12 +1793,19 @@ echo '{"name":"pi-acp","version":"'$version'","bin":{"pi-acp":"index.js"}}' > no
 			"setup": `test "$1" = --compozy-acp || exit 9
 case "$PATH" in *ROOT/node_modules/.bin*) exit 10;; esac
 shift
+test "${NODE_OPTIONS-}" = "--no-warnings" || exit 13
+export PATH="ROOT/account-bin:$PATH"
 echo "setup:$ACP_TEST_ACCOUNT" >> ROOT/calls
 export CODEX_HOME="ROOT/account"
 exec "$@"
 `,
 			"node": `if [ "$1" = --version ]; then echo v24.0.0; exit 0; fi
-if [ "$ACP_TEST_ACCOUNT" = demo ]; then test "$CODEX_HOME" = "ROOT/account" || exit 11; fi
+if [ "$ACP_TEST_ACCOUNT" = demo ]; then
+  test "$CODEX_HOME" = "ROOT/account" || exit 11
+  case "$PATH" in ROOT/node_modules/.bin:*ROOT/account-bin:*) ;; *) exit 14;; esac
+  test "$NODE_OPTIONS" = "--trace-warnings" || exit 15
+  test "$npm_config_proxy" = "http://proxy.test" || exit 16
+fi
 echo "node $1" >> ROOT/calls
 case "$1" in */NEXT/*) test ! -f ROOT/broken || exit 1;; esac
 exec HELPER
@@ -1823,6 +1840,11 @@ exec HELPER
 			"PATH",
 			bin+string(os.PathListSeparator)+os.Getenv("PATH"),
 		)
+		env = slices.DeleteFunc(env, func(entry string) bool {
+			key, _, _ := strings.Cut(entry, "=")
+			return strings.HasPrefix(strings.ToUpper(key), "NPM_CONFIG_")
+		})
+		env = setEnvValue(env, "NODE_OPTIONS", "--no-warnings")
 		manager, err := acpadapter.New(acpadapter.Options{
 			Root: filepath.Join(root, "tools"), Handshake: VerifyAdapter, Logger: testDiscardLogger(),
 			Environment: func() []string { return env },
@@ -1919,6 +1941,10 @@ exec HELPER
 	t.Run("Should preserve account setup and lease the managed entry for a wrapper", func(t *testing.T) {
 		t.Parallel()
 		f := newFixture(t)
+		config := []byte("node-options=--trace-warnings\nproxy=http://proxy.test\n")
+		if err := os.WriteFile(filepath.Join(f.root, ".npmrc"), config, 0o600); err != nil {
+			t.Fatal(err)
+		}
 		process := f.startWith(t, wrapped)
 		entry := filepath.Join(f.root, "tools", id, baseline, "node_modules", id, "index.js")
 		if lease := adapterLease(process); lease == nil || lease.Entry != entry {

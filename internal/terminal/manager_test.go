@@ -264,8 +264,9 @@ func TestManagerAdmissionAndScope(t *testing.T) {
 			if elapsed := time.Since(start); elapsed != budget {
 				t.Fatalf("waited %v, want %v", elapsed, budget)
 			}
-			ctx, cancel := context.WithCancel(t.Context())
-			defer cancel()
+			ctx, cancel := context.WithCancelCause(t.Context())
+			defer cancel(nil)
+			cause := fmt.Errorf("command owner stopped: %w", context.Canceled)
 			result := make(chan error, 2)
 			go func() {
 				_, err := manager.Exec(ctx, ExecRequest{WS: "workspace-a", Actor: actor, Command: "printf"})
@@ -276,10 +277,10 @@ func TestManagerAdmissionAndScope(t *testing.T) {
 				result <- err
 			}()
 			synctest.Wait()
-			cancel()
+			cancel(cause)
 			for range 2 {
-				if err := <-result; !errors.Is(err, context.Canceled) {
-					t.Fatalf("waiting command returned %v", err)
+				if err := <-result; !errors.Is(err, cause) || !errors.Is(err, context.Canceled) {
+					t.Fatalf("waiting command returned %v, want %v", err, cause)
 				}
 			}
 			if len(starter.started) != 0 {

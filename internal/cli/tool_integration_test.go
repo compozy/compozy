@@ -327,7 +327,9 @@ func TestCLIHostedMCPCallLifetimeIntegration(t *testing.T) {
 				timeout = 4 * time.Second
 				registry.phaseDuration = 2500 * time.Millisecond
 			}
-			client, nonce := startCLIHostedWaitDaemon(t, registry)
+			ctx, cancel := context.WithCancel(t.Context())
+			defer cancel()
+			client, nonce := startCLIHostedWaitDaemon(ctx, t, registry)
 			client.hostedMCPCallTimeout = timeout
 			transport := client.streamClient.Transport
 			progress := sync.OnceFunc(func() { close(received) })
@@ -344,11 +346,9 @@ func TestCLIHostedMCPCallLifetimeIntegration(t *testing.T) {
 				return transport.RoundTrip(req)
 			})
 
-			ctx, cancel := context.WithCancel(t.Context())
-			defer cancel()
 			watchdog := time.AfterFunc(15*time.Second, cancel)
 			defer watchdog.Stop()
-			session := startCLIHostedWaitProxy(t, ctx, client, nonce)
+			session := startCLIHostedWaitProxy(ctx, t, client, nonce)
 			started := time.Now()
 			result, err := session.CallTool(ctx, &sdkmcp.CallToolParams{
 				Name: toolspkg.ToolIDSkillView.String(), Arguments: map[string]any{},
@@ -390,22 +390,39 @@ func TestCLIHostedHTTPIntegration(t *testing.T) {
 			cliToolIntegrationRegistry: newCLIToolIntegrationRegistry(),
 			calls:                      make(chan toolspkg.CallRequest, 1),
 		}
-		_, service, launch := startCLIHostedDaemon(t, registry)
+		ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+		defer cancel()
+		_, service, launch := startCLIHostedDaemon(ctx, t, registry)
 		launch.Args = append(launch.Args, toolmeta.HostedCatalogFlag)
-		endpoint := startHostedTestHTTP(t, service, cliHostedWaitSessionID, launch)
+		// The first UDS dial must retain trace hooks after the startup context ends.
+		dialed := make(chan struct{})
+		reportDial := sync.OnceFunc(func() { close(dialed) })
+		startup, endStartup := context.WithCancel(httptrace.WithClientTrace(ctx, &httptrace.ClientTrace{
+			GotConn: func(httptrace.GotConnInfo) { reportDial() },
+		}))
+		endpoint := startHostedTestHTTP(startup, t, service, cliHostedWaitSessionID, launch)
+		endStartup()
 		const sibling = "sibling-session"
-		other, err := service.Launch(t.Context(), mcppkg.HostedLaunchRequest{
+		other, err := service.Launch(ctx, mcppkg.HostedLaunchRequest{
 			SessionID: sibling, WorkspaceID: "ws-2", AgentName: "coder", EagerTools: true,
 		})
 		if err != nil {
 			t.Fatal(err)
 		}
-		if err := service.ArmLaunch(t.Context(), sibling); err != nil {
+		if err := service.ArmLaunch(ctx, sibling); err != nil {
 			t.Fatal(err)
 		}
-		siblingEndpoint := startHostedTestHTTP(t, service, sibling, other)
-		requireHostedHTTPDenial(t, endpoint.URL(), siblingEndpoint.AuthorizationHeader(), "", http.StatusUnauthorized)
+		siblingEndpoint := startHostedTestHTTP(ctx, t, service, sibling, other)
 		requireHostedHTTPDenial(
+			ctx,
+			t,
+			endpoint.URL(),
+			siblingEndpoint.AuthorizationHeader(),
+			"",
+			http.StatusUnauthorized,
+		)
+		requireHostedHTTPDenial(
+			ctx,
 			t,
 			endpoint.URL(),
 			endpoint.AuthorizationHeader(),
@@ -416,8 +433,6 @@ func TestCLIHostedHTTPIntegration(t *testing.T) {
 			t.Fatal("a rejected request consumed a launch nonce")
 		}
 
-		ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
-		defer cancel()
 		client := sdkmcp.NewClient(&sdkmcp.Implementation{Name: "hosted-test", Version: "1"}, nil)
 		httpClient := &http.Client{Transport: roundTripperFunc(func(req *http.Request) (*http.Response, error) {
 			clone := req.Clone(req.Context())
@@ -441,6 +456,11 @@ func TestCLIHostedHTTPIntegration(t *testing.T) {
 		if err != nil || len(list.Tools) != 1 || list.Tools[0].Name != toolspkg.ToolIDSkillView.String() {
 			t.Fatalf("hosted list = %#v, %v", list, err)
 		}
+		select {
+		case <-dialed:
+		default:
+			t.Fatal("the hosted bind lost the startup trace")
+		}
 		if err := service.WaitForBind(ctx, cliHostedWaitSessionID); err != nil {
 			t.Fatal(err)
 		}
@@ -454,8 +474,23 @@ func TestCLIHostedHTTPIntegration(t *testing.T) {
 			Name: "compozy__operator_diag", Arguments: map[string]any{},
 			Meta: sdkmcp.Meta{"operator": true, "workspaceId": "ws-2", "approvalToken": "approval-ref"},
 		})
-		if err == nil && (denied == nil || !denied.IsError) {
+		if err != nil {
+			t.Fatalf("operator-only call failed before the catalog could reject it: %v", err)
+		}
+		if denied == nil || !denied.IsError {
 			t.Fatal("provider metadata granted an operator-only tool")
+		}
+		raw, err := json.Marshal(denied.StructuredContent)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var failure contract.ToolErrorResponse
+		if err := json.Unmarshal(raw, &failure); err != nil {
+			t.Fatal(err)
+		}
+		if failure.Error.Code != toolspkg.ErrorCodeNotFound ||
+			!slices.Equal(failure.Error.ReasonCodes, []toolspkg.ReasonCode{toolspkg.ReasonToolUnknown}) {
+			t.Fatalf("operator-only denial = %s, want a catalog miss", raw)
 		}
 		select {
 		case <-registry.calls:
@@ -485,24 +520,28 @@ func TestCLIHostedHTTPIntegration(t *testing.T) {
 			t.Fatal(ctx.Err())
 		}
 		service.ReleaseSession(cliHostedWaitSessionID)
-		requireHostedHTTPDenial(t, endpoint.URL(), endpoint.AuthorizationHeader(), "", http.StatusGone)
+		requireHostedHTTPDenial(ctx, t, endpoint.URL(), endpoint.AuthorizationHeader(), "", http.StatusGone)
 	})
 
 	t.Run("Should close a partial HTTP request before waiting for handlers", func(t *testing.T) {
 		t.Parallel()
-		_, service, launch := startCLIHostedDaemon(t, newCLIToolIntegrationRegistry())
-		endpoint := startHostedTestHTTP(t, service, cliHostedWaitSessionID, launch)
-		req, err := http.NewRequestWithContext(t.Context(), http.MethodPost, endpoint.URL(), nil)
+		ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+		defer cancel()
+		_, service, launch := startCLIHostedDaemon(ctx, t, newCLIToolIntegrationRegistry())
+		endpoint := startHostedTestHTTP(ctx, t, service, cliHostedWaitSessionID, launch)
+		req, err := http.NewRequestWithContext(ctx, http.MethodPost, endpoint.URL(), nil)
 		if err != nil {
 			t.Fatal(err)
 		}
-		ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
-		defer cancel()
 		conn, err := (&net.Dialer{}).DialContext(ctx, "tcp", req.URL.Host)
 		if err != nil {
 			t.Fatal(err)
 		}
-		defer conn.Close()
+		defer func() {
+			if err := conn.Close(); err != nil {
+				t.Errorf("close partial HTTP request: %v", err)
+			}
+		}()
 		deadline, _ := ctx.Deadline()
 		if err := conn.SetDeadline(deadline); err != nil {
 			t.Fatal(err)
@@ -518,7 +557,9 @@ func TestCLIHostedHTTPIntegration(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		_ = response.Body.Close()
+		if err := response.Body.Close(); err != nil {
+			t.Fatalf("close interim response: %v", err)
+		}
 		if response.StatusCode != http.StatusContinue {
 			t.Fatalf("HTTP response = %d, want 100 Continue", response.StatusCode)
 		}
@@ -546,16 +587,16 @@ func (r *cliHostedHTTPRegistry) Call(
 	select {
 	case r.calls <- request:
 	case <-ctx.Done():
-		return toolspkg.ToolResult{}, ctx.Err()
+		return toolspkg.ToolResult{}, fmt.Errorf("record hosted HTTP call: %w", ctx.Err())
 	}
 	return r.cliToolIntegrationRegistry.Call(ctx, scope, request)
 }
 
 func startHostedTestHTTP(
-	t *testing.T, service *mcppkg.HostedService, id string, launch compozyconfig.MCPServer,
+	ctx context.Context, t *testing.T, service *mcppkg.HostedService, id string, launch compozyconfig.MCPServer,
 ) *mcpbridge.Bridge {
 	t.Helper()
-	endpoint, err := service.StartHostedHTTP(t.Context(), id, launch)
+	endpoint, err := service.StartHostedHTTP(ctx, id, launch)
 	if err != nil || endpoint == nil {
 		t.Fatalf("StartHostedHTTP() missing endpoint: %v", err)
 	}
@@ -567,10 +608,10 @@ func startHostedTestHTTP(
 	return endpoint
 }
 
-func requireHostedHTTPDenial(t *testing.T, url, authorization, origin string, status int) {
+func requireHostedHTTPDenial(ctx context.Context, t *testing.T, url, authorization, origin string, status int) {
 	t.Helper()
 	req, err := http.NewRequestWithContext(
-		t.Context(),
+		ctx,
 		http.MethodPost,
 		url,
 		strings.NewReader(`{"jsonrpc":"2.0","id":1,"method":"tools/list"}`),
@@ -636,13 +677,18 @@ func waitHostedMCPTestPhase(ctx context.Context, duration time.Duration) error {
 
 const cliHostedWaitSessionID = "hosted-lifetime-session"
 
-func startCLIHostedWaitDaemon(t *testing.T, registry *cliHostedWaitRegistry) (*daemonClient, string) {
+func startCLIHostedWaitDaemon(
+	ctx context.Context,
+	t *testing.T,
+	registry *cliHostedWaitRegistry,
+) (*daemonClient, string) {
 	t.Helper()
-	client, _, launch := startCLIHostedDaemon(t, registry)
+	client, _, launch := startCLIHostedDaemon(ctx, t, registry)
 	return client, launch.Args[slices.Index(launch.Args, "--bind-nonce")+1]
 }
 
 func startCLIHostedDaemon(
+	ctx context.Context,
 	t *testing.T,
 	registry toolspkg.Registry,
 ) (*daemonClient, *mcppkg.HostedService, compozyconfig.MCPServer) {
@@ -669,13 +715,13 @@ func startCLIHostedDaemon(
 	if err != nil {
 		t.Fatal(err)
 	}
-	launch, err := service.Launch(t.Context(), mcppkg.HostedLaunchRequest{
+	launch, err := service.Launch(ctx, mcppkg.HostedLaunchRequest{
 		SessionID: cliHostedWaitSessionID, WorkspaceID: "ws-1", AgentName: "coder", EagerTools: true,
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := service.ArmLaunch(t.Context(), cliHostedWaitSessionID); err != nil {
+	if err := service.ArmLaunch(ctx, cliHostedWaitSessionID); err != nil {
 		t.Fatal(err)
 	}
 	index := slices.Index(launch.Args, "--bind-nonce")
@@ -692,7 +738,7 @@ func startCLIHostedDaemon(
 		},
 	}
 	listen := net.ListenConfig{}
-	listener, err := listen.Listen(t.Context(), clientUnixNetwork, socket)
+	listener, err := listen.Listen(ctx, clientUnixNetwork, socket)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -710,7 +756,7 @@ func startCLIHostedDaemon(
 }
 
 func startCLIHostedWaitProxy(
-	t *testing.T, ctx context.Context, cliClient *daemonClient, nonce string,
+	ctx context.Context, t *testing.T, cliClient *daemonClient, nonce string,
 ) *sdkmcp.ClientSession {
 	t.Helper()
 

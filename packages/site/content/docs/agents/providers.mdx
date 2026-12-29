@@ -943,9 +943,9 @@ shift
 exec "$@"
 ```
 
-CompozyOS passes the Node executable and the installed entry point after the marker.
-If the adapter is unavailable, the wrapper receives the original `npx` command.
-For direct Node starts, the wrapper controls the environment. CompozyOS does not add project executables or npm file settings to the wrapper.
+On Unix, CompozyOS passes a launch command after the marker. Run it without changes.
+After account setup, the launcher adds project executables and npm settings, then starts Node in the same process.
+If the adapter or process replacement is unavailable, the wrapper receives the original `npx` command.
 
 ```bash
 compozy provider adapter status claude

@@ -37,7 +37,7 @@ func (p *commandPace) wait(ctx context.Context, actor Actor) error {
 	var next time.Time
 	select {
 	case <-budget.Done():
-		return ctx.Err()
+		return context.Cause(ctx)
 	case next = <-p.slots:
 	}
 	defer func() { p.slots <- next }()
@@ -47,10 +47,10 @@ func (p *commandPace) wait(ctx context.Context, actor Actor) error {
 		select {
 		case <-timer.C:
 		case <-budget.Done():
-			return ctx.Err()
+			return context.Cause(ctx)
 		}
 	}
-	if err := ctx.Err(); err != nil {
+	if err := context.Cause(ctx); err != nil {
 		return err
 	}
 	// Admit at most one burst per minimum command yield while the machine is saturated.

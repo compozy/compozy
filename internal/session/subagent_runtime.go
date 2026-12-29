@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json/v2"
 	"errors"
+	"fmt"
 	"slices"
 	"strings"
 	"time"
@@ -162,7 +163,7 @@ func (r managerSubagentRuntime) ReleaseCompleted(ctx context.Context, id, turn s
 	if done != nil {
 		select {
 		case <-ctx.Done():
-			return ctx.Err()
+			return fmt.Errorf("session: wait for child %q to complete turn %q before release: %w", id, turn, ctx.Err())
 		case <-done:
 		}
 	}

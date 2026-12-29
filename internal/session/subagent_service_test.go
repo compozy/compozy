@@ -743,15 +743,17 @@ func TestSubagentStartAdmission(t *testing.T) {
 				hook := &subagentTestHook{}
 				s.settled = hook
 				worktrees := &subagentWorktreeStub{worktree: SubagentWorktree{ID: "isolated", BaseSHA: "base"}}
+				var logs strings.Builder
+				if tc.failRollback {
+					worktrees.errorRollback = errors.New("checkout lock unavailable")
+					s.logger = slog.New(slog.NewTextHandler(&logs, nil))
+				}
 				s.worktrees = worktrees
 				req := subagentTestRequest()
 				req.Isolation = SubagentIsolationWorktree
 				row := requireSubagent(t, s, req)
 				if row.Status != store.SubagentStatusQueued {
 					t.Fatalf("reservation = %+v", row)
-				}
-				if tc.failRollback {
-					worktrees.errorRollback = errors.New("checkout lock unavailable")
 				}
 				release := make(chan struct{})
 				unblock := sync.OnceFunc(func() { close(release) })
@@ -801,7 +803,16 @@ func TestSubagentStartAdmission(t *testing.T) {
 				unblock()
 				err = <-done
 				synctest.Wait()
-				if (err != nil) != tc.failRollback {
+				if tc.failRollback {
+					// Delete reports the durable marker. The worker records the rollback cause.
+					want := fmt.Sprintf("checkout cleanup is pending for %q", row.ID)
+					if err == nil || !strings.Contains(err.Error(), want) {
+						t.Fatalf("delete error = %v, want %q", err, want)
+					}
+					if !strings.Contains(logs.String(), worktrees.errorRollback.Error()) {
+						t.Fatalf("missing rollback cause in %q", logs.String())
+					}
+				} else if err != nil {
 					t.Fatalf("cancel or delete error = %v", err)
 				}
 				after, readErr := s.store.GetSubagent(t.Context(), "ws", row.ID)
@@ -2442,6 +2453,20 @@ func TestSubagentRecovery(t *testing.T) {
 // Owner: session service; canonical suite: subagent_service_test.go.
 func TestSubagentLifecycleBoundaries(t *testing.T) {
 	t.Parallel()
+	t.Run("Should identify the child and turn when the completion wait expires", func(t *testing.T) {
+		t.Parallel()
+		synctest.Test(t, func(t *testing.T) {
+			child := &Session{ID: "child-123", currentTurnID: "turn-456", currentPromptDone: make(chan struct{})}
+			manager := &Manager{sessions: map[string]*Session{child.ID: child}}
+			manager.supervision.IdleReleaseAfter = time.Hour
+			runtime := managerSubagentRuntime{m: manager}
+			err := runtime.ReleaseCompleted(t.Context(), child.ID, child.currentTurnID, child.RuntimeGeneration)
+			if !errors.Is(err, context.DeadlineExceeded) || !strings.Contains(err.Error(), child.ID) ||
+				!strings.Contains(err.Error(), child.currentTurnID) {
+				t.Fatalf("completion wait error = %v, want the deadline, child ID and turn ID", err)
+			}
+		})
+	})
 	for _, tc := range []struct {
 		name, status string
 		info         Info

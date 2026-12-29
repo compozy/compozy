@@ -106,7 +106,8 @@ func TestSubagentDaemonIntegration(t *testing.T) {
 		waitForRuntimeCondition(t, "completed delegate releases its process", 15*time.Second, func() bool {
 			info, err := manager.StoredStatus(t.Context(), id)
 			return err == nil && info.State == session.StateActive && info.RuntimeStatus == session.RuntimeStatusUnbound &&
-				info.ACPSessionID != "" && info.Liveness != nil &&
+				info.ACPSessionID != "" &&
+				info.Liveness != nil &&
 				info.Liveness.SubprocessPID == 0
 		})
 		before := len(idleReleaseLifecycle(t, d, id))

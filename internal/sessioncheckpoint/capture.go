@@ -3,6 +3,7 @@ package sessioncheckpoint
 import (
 	"context"
 	"errors"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -63,17 +64,16 @@ func (s *Store) capture(ctx context.Context, cwd, ref string, opts CaptureOption
 	}
 	defer release()
 	// A queue for one checkout must not consume all slots for other checkouts.
-	queued := time.Now()
-	if err := s.captureSlots.Acquire(ctx, 1); err != nil {
-		end := time.Now()
+	wait, err := s.acquireCaptureSlot(ctx)
+	if err != nil {
 		return CaptureResult{Stats: CaptureStats{
-			Lock: end.Sub(start), Queue: end.Sub(queued), QueueExpired: true,
-		}}, err
+			Lock: time.Since(start), Queue: wait, QueueExpired: true,
+		}}, fmt.Errorf("wait for checkpoint capture admission: %w", err)
 	}
 	defer s.captureSlots.Release(1)
-	admitted := time.Now()
+	lock := time.Since(start)
 	result, err := s.snapshot(ctx, root, opts)
-	result.Stats.Lock, result.Stats.Queue = admitted.Sub(start), admitted.Sub(queued)
+	result.Stats.Lock, result.Stats.Queue = lock, wait
 	if err != nil || result.UnavailableReason != "" {
 		return result, err
 	}
@@ -87,6 +87,17 @@ func (s *Store) capture(ctx context.Context, cwd, ref string, opts CaptureOption
 	}
 	result.RefName = ref
 	return result, nil
+}
+
+// Return a zero wait for uncontended captures. The session uses this distinction
+// to decide whether a timeout measures checkout speed.
+func (s *Store) acquireCaptureSlot(ctx context.Context) (time.Duration, error) {
+	if ctx.Err() == nil && s.captureSlots.TryAcquire(1) {
+		return 0, nil
+	}
+	start := time.Now()
+	err := s.captureSlots.Acquire(ctx, 1)
+	return time.Since(start), err
 }
 
 func (s *Store) broad(root string) (bool, error) {

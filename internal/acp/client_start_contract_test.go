@@ -2929,6 +2929,47 @@ func TestStartMCPServersBridgeOverHTTP(t *testing.T) {
 		})
 	}
 
+	t.Run("Should redact a bearer echoed in a session creation error", func(t *testing.T) {
+		t.Parallel()
+		bin, err := os.Executable()
+		if err != nil {
+			t.Fatal(err)
+		}
+		var logs lockedBuffer
+		driver := New(WithLogger(slog.New(slog.NewTextHandler(&logs, &slog.HandlerOptions{Level: slog.LevelDebug}))))
+		captureFile := filepath.Join(t.TempDir(), "rejected-session.jsonl")
+		proc, err := driver.Start(testutil.Context(t), StartOpts{
+			AgentName:      "helper",
+			Command:        helperCommand(t),
+			Cwd:            t.TempDir(),
+			Env:            helperEnvWithCapture("new_session_echo_bearer", "", captureFile),
+			ProviderConfig: &compozyconfig.ProviderConfig{SessionMCPTransport: compozyconfig.MCPServerTransportHTTP},
+			MCPServers: []compozyconfig.MCPServer{{
+				Name: "compozy-hosted-tools", Command: bin,
+				Args: []string{"-test.run=^TestACPBridgedMCPHelperProcess$"},
+				Env:  map[string]string{bridgedMCPHelperEnvKey: "1"},
+			}},
+		})
+		if proc != nil {
+			defer stopProcess(t, driver, proc)
+			t.Fatal("the adapter accepted the rejected session")
+		}
+		request, ok := errors.AsType[*acpsdk.RequestError](err)
+		if !ok || request.Code != -32602 || request.Message != "rejected Bearer [REDACTED]" ||
+			string(request.Data) != `{"credential":"[REDACTED]"}` {
+			t.Fatal("expected the original RPC code and redacted message and data")
+		}
+		params := captureRequestParams(t, captureFile, acpsdk.AgentMethodSessionNew)
+		servers := decodeCapturedNewSessionRequest(t, params).MCPServers
+		if len(servers) != 1 || servers[0].Http == nil || len(servers[0].Http.Headers) != 1 {
+			t.Fatal("expected one HTTP server with a bearer")
+		}
+		token, bearer := strings.CutPrefix(servers[0].Http.Headers[0].Value, "Bearer ")
+		if !bearer || token == "" || strings.Contains(err.Error(), token) || strings.Contains(logs.String(), token) {
+			t.Fatal("the returned error and logs must hide the session bearer")
+		}
+	})
+
 	t.Run("Should deliver the bridged server on session/load too", func(t *testing.T) {
 		t.Parallel()
 
@@ -3557,6 +3598,12 @@ func TestCleanupFailedStartIncludesRedactedBoundedStderr(t *testing.T) {
 		}
 		if _, err := process.stderr.Write([]byte("failure: session-secret-value launch-secret-value")); err != nil {
 			t.Fatal(err)
+		}
+		cause := fmt.Errorf("adapter echoed session-secret-value and launch-secret-value: %w", context.Canceled)
+		safe := process.redactSessionMCPError(cause)
+		if !errors.Is(safe, cause) || !errors.Is(safe, context.Canceled) ||
+			safe.Error() != "adapter echoed [REDACTED] and [REDACTED]: context canceled" {
+			t.Fatal("the returned error must hide both credentials and preserve its causes")
 		}
 		if err := process.closeMCPBridges(); err != nil {
 			t.Fatal(err)

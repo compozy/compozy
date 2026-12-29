@@ -994,6 +994,20 @@ func TestServiceCreate(t *testing.T) {
 		}
 	})
 
+	t.Run("Should apply only positive limits to concurrent checkouts", func(t *testing.T) {
+		t.Parallel()
+		for _, tc := range []struct {
+			limit int
+			want  int64
+		}{{-1, 2}, {0, 2}, {1, 1}, {3, 3}} {
+			service := NewService(newMemoryWorktreeStore(), &recordingGitRunner{}, WithCheckoutConcurrency(tc.limit))
+			if !service.checkoutSlots.TryAcquire(tc.want) || service.checkoutSlots.TryAcquire(1) {
+				t.Fatalf("checkout limit %d did not provide exactly %d slots", tc.limit, tc.want)
+			}
+			service.checkoutSlots.Release(tc.want)
+		}
+	})
+
 	t.Run(
 		"Should cancel a queued checkout without removing a checkout and admit the next creation",
 		func(t *testing.T) {
@@ -1001,10 +1015,10 @@ func TestServiceCreate(t *testing.T) {
 			f := newCreateTestFixture(t, config.DefaultWorktreesConfig())
 			opts := CreateOptions{ProfileID: testWorktreeProfileID, Name: "Queued"}
 			synctest.Test(t, func(t *testing.T) {
-				if !f.service.checkoutSlots.TryAcquire(maxConcurrentCheckouts) {
+				if !f.service.checkoutSlots.TryAcquire(defaultCheckoutConcurrency) {
 					t.Fatal("checkout slots are busy")
 				}
-				defer f.service.checkoutSlots.Release(maxConcurrentCheckouts)
+				defer f.service.checkoutSlots.Release(defaultCheckoutConcurrency)
 				item, err := f.service.CreateAccepted(t.Context(), f.workspace.ID, opts)
 				if err != nil {
 					t.Fatal(err)
@@ -1026,10 +1040,10 @@ func TestServiceCreate(t *testing.T) {
 			if err != nil || item.State != StateReady {
 				t.Fatalf("creation after cancellation = %+v, %v", item, err)
 			}
-			if !f.service.checkoutSlots.TryAcquire(maxConcurrentCheckouts) {
+			if !f.service.checkoutSlots.TryAcquire(defaultCheckoutConcurrency) {
 				t.Fatal("the completed checkout kept a slot")
 			}
-			f.service.checkoutSlots.Release(maxConcurrentCheckouts)
+			f.service.checkoutSlots.Release(defaultCheckoutConcurrency)
 		},
 	)
 
@@ -1037,10 +1051,10 @@ func TestServiceCreate(t *testing.T) {
 		t.Parallel()
 		f := newCreateTestFixture(t, config.DefaultWorktreesConfig())
 		synctest.Test(t, func(t *testing.T) {
-			if !f.service.checkoutSlots.TryAcquire(maxConcurrentCheckouts) {
+			if !f.service.checkoutSlots.TryAcquire(defaultCheckoutConcurrency) {
 				t.Fatal("checkout slots are busy")
 			}
-			release := sync.OnceFunc(func() { f.service.checkoutSlots.Release(maxConcurrentCheckouts) })
+			release := sync.OnceFunc(func() { f.service.checkoutSlots.Release(defaultCheckoutConcurrency) })
 			defer release()
 			item, op, err := f.service.startAcceptedCreation(t.Context(), f.workspace.ID,
 				CreateOptions{ProfileID: testWorktreeProfileID, Name: "Busy"})

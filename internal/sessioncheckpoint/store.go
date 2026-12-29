@@ -29,10 +29,11 @@ type CaptureOptions struct {
 // CaptureStats separates Git and filesystem costs without retaining paths or content.
 type CaptureStats struct {
 	Lock, Discovery, Seed, Inventory, Tree, Pin time.Duration
-	Queue                                       time.Duration
-	QueueExpired                                bool
-	Reused                                      bool
-	SkippedCount                                int
+	// Queue measures time waiting for a capture slot. Lock includes this wait.
+	Queue        time.Duration
+	QueueExpired bool
+	Reused       bool
+	SkippedCount int
 }
 
 type CaptureResult struct {
@@ -92,14 +93,33 @@ type Store struct {
 	trees        capturedTrees
 }
 
-// Each capture can run two Git index threads. Long checkouts must not consume capture slots.
-const maxConcurrentCaptures = 4
+// Each capture can run two Git index threads. Checkouts use a separate limit.
+const defaultCaptureConcurrency = 4
 
-func NewStore(dir string) *Store {
-	return &Store{
-		dir: dir, locks: worktree.NewRepositoryLocks(math.MaxInt), seeds: newSeeder(),
-		captureSlots: semaphore.NewWeighted(maxConcurrentCaptures),
+// StoreOption configures a checkpoint store before its first capture.
+type StoreOption func(*Store)
+
+// WithCaptureConcurrency limits parallel snapshots across checkouts.
+// Nonpositive values leave the current limit unchanged.
+func WithCaptureConcurrency(limit int) StoreOption {
+	return func(s *Store) {
+		if limit > 0 {
+			s.captureSlots = semaphore.NewWeighted(int64(limit))
+		}
 	}
+}
+
+func NewStore(dir string, opts ...StoreOption) *Store {
+	s := &Store{
+		dir: dir, locks: worktree.NewRepositoryLocks(math.MaxInt), seeds: newSeeder(),
+	}
+	for _, opt := range opts {
+		opt(s)
+	}
+	if s.captureSlots == nil {
+		s.captureSlots = semaphore.NewWeighted(defaultCaptureConcurrency)
+	}
+	return s
 }
 
 func checksum(value string) string {

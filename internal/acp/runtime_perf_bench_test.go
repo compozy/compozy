@@ -103,6 +103,7 @@ func newRuntimeACPStream(b *testing.B, driver *Driver, index int) runtimeACPStre
 	var payload, want strings.Builder
 	for n := range chunks {
 		delta := fmt.Sprintf("%d/%d ", index, n)
+		// Both writes target strings.Builder, which always returns a nil error.
 		want.WriteString(delta)
 		fmt.Fprintf(&payload, `{"jsonrpc":"2.0","method":"session/update","params":{"sessionId":%q,`+
 			`"update":{"sessionUpdate":"agent_message_chunk","content":{"type":"text","text":%q}}}}`+"\n", id, delta)

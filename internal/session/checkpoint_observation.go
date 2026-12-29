@@ -53,7 +53,7 @@ func (m *Manager) logCapture(
 	cause error,
 ) {
 	end := time.Now()
-	m.checkpoints.recordCapture(c.root, m.now(), reason, c.stats.QueueExpired)
+	m.checkpoints.recordCapture(c.root, m.now(), reason, c.stats.QueueExpired || c.stats.Queue > 0)
 	outcome := checkpointOutcome(reason)
 	d := telemetry.CheckpointDurations{
 		Prepare: end.Sub(start), Lock: c.stats.Lock, Discovery: c.stats.Discovery, Seed: c.stats.Seed,
