@@ -243,7 +243,7 @@ func actionRepository(
 	defer cancel()
 	read := worktree.ReadGitWith(worktree.NewDeferredGitRunner(2*time.Second), cwd)
 	var item *worktree.Worktree
-	if state.worktrees != nil && info.WorktreeID != "" {
+	if remote != "" && state.worktrees != nil && info.WorktreeID != "" {
 		row, err := state.worktrees.Get(ctx, info.WorkspaceID, info.WorktreeID)
 		if err == nil && row != nil && row.ID == info.WorktreeID && row.WorkspaceID == info.WorkspaceID &&
 			row.ProfileID == info.ProfileID {
@@ -270,24 +270,24 @@ func actionPushFacts(
 		if err != nil {
 			return "", "", ""
 		}
+		// Only a push needs proof that Compozy created the branch in this worktree.
+		if item == nil || !item.CreatedBranch || item.State != worktree.StateReady || item.Branch == "" {
+			return key, "", ""
+		}
+		top, err := read(ctx, "rev-parse", "--show-toplevel")
+		if err != nil || filepath.Clean(strings.TrimSpace(string(top))) != filepath.Clean(item.Path) {
+			return key, "", ""
+		}
 	}
-	if item == nil || !item.CreatedBranch || item.State != worktree.StateReady || item.Branch == "" {
-		return key, "", ""
-	}
-	top, err := read(ctx, "rev-parse", "--show-toplevel")
-	if err != nil || filepath.Clean(strings.TrimSpace(string(top))) != filepath.Clean(item.Path) {
-		return key, "", ""
-	}
-	branch, err := read(ctx, "symbolic-ref", "--quiet", "--short", "HEAD")
-	if err != nil || strings.TrimSpace(string(branch)) != item.Branch {
+	// The full ref stays unambiguous when a tag shares the branch name.
+	ref, err := read(ctx, "symbolic-ref", "--quiet", "HEAD")
+	branch, local := strings.CutPrefix(strings.TrimSpace(string(ref)), "refs/heads/")
+	if err != nil || !local || branch == "" || remote != "" && branch != item.Branch {
 		return key, "", ""
 	}
 	head, ok, err := worktree.RemoteDefaultBranch(ctx, read)
-	if remote == "" && err == nil && !ok {
-		return "", item.Branch, ""
-	}
-	if err != nil || !ok || remote != "" && head.Remote != remote {
+	if err != nil || remote != "" && (!ok || head.Remote != remote) {
 		return key, "", ""
 	}
-	return key, item.Branch, head.Branch
+	return key, branch, head.Branch
 }

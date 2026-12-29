@@ -63,6 +63,14 @@ func TestClassification(t *testing.T) {
 	chmod := func(paths ...string) Call {
 		return Call{Argv: append([]string{"chmod", "+x"}, paths...), Cwd: root, Roots: []string{root}}
 	}
+	ordinary := func(command, branch, base string) Call {
+		return Call{Kind: "execute", Command: command, Cwd: root, Repository: func(remote string) (string, string, string) {
+			if remote != "" {
+				return "example.org/team/repo", "", ""
+			}
+			return "", branch, base
+		}}
+	}
 	for _, tc := range []struct {
 		name     string
 		call     Call
@@ -104,6 +112,10 @@ func TestClassification(t *testing.T) {
 		{"Should permit several workspace mode targets", chmod("scripts/run", filepath.Join(root, "bin", "one")), ClassChange, false},
 		{"Should ask for a mode change outside the workspace", chmod(filepath.Join(t.TempDir(), "outside")), ClassPersonOnly, true},
 		{"Should check every mode target", chmod("inside", "../outside"), ClassPersonOnly, true},
+		{"Should review a merge from the default into an ordinary feature checkout", ordinary("git merge origin/main", "feature", "main"), ClassChange, false},
+		{"Should ask for a merge into the default checkout", ordinary("git merge feature", "trunk", "trunk"), ClassPersonOnly, false},
+		{"Should ask before forcing an ordinary checkout branch", ordinary("git push --force-with-lease origin HEAD", "feature", "main"), ClassPersonOnly, true},
+		{"Should not infer the branch in a different working directory", ordinary("git -C other merge origin/main", "feature", "main"), ClassPersonOnly, false},
 		{"Should ask for a merge into the default branch", Call{Command: "git merge task", TaskBranch: "main", DefaultBranch: "main"}, ClassPersonOnly, false},
 		{"Should permit an authorized pull request merge", Call{Command: "gh pr merge 42", MergeAllowed: true}, ClassOutward, true},
 		{"Should require proof before deleting another session", Call{Tool: "compozy__session_delete"}, ClassPersonOnly, false},

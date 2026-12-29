@@ -49,6 +49,11 @@ Walk:
    different prompt run. A separate workspace/profile or command-policy denial must still refuse.
 9. Revoke the remembered command shape from the grants section and confirm the next command attempt
    prompts again without affecting shared terminal input.
+10. Use Auto-review in a disposable checkout with a feature branch that Compozy did not create.
+    - Request `git merge origin/main` on the feature branch. Confirm that the reviewer receives the request.
+    - Request a merge into the default branch. Confirm that the agent asks you.
+    - Request a forced push with a lease for the feature branch. Confirm that the agent asks you.
+    - Reject both requests that need your approval.
 
 2026-09-04 targeted re-walk: blocked-verify. The isolated targeted contract required no live provider,
 so it could not exercise a fresh agent approval and revocation journey. Runtime catalogs, settings, and

@@ -182,7 +182,7 @@ func TestActionPushFacts(t *testing.T) {
 	answers := map[string]string{
 		"remote get-url --push --all origin":            "https://user:token@example.org/Team/Repo.git",
 		"rev-parse --show-toplevel":                     item.Path,
-		"symbolic-ref --quiet --short HEAD":             "task",
+		"symbolic-ref --quiet HEAD":                     "refs/heads/task",
 		"symbolic-ref --quiet refs/remotes/origin/HEAD": "refs/remotes/origin/main",
 	}
 	read := func(_ context.Context, args ...string) ([]byte, error) {
@@ -199,6 +199,49 @@ func TestActionPushFacts(t *testing.T) {
 				},
 			},
 		)
+	}
+	for _, tc := range []struct {
+		name, ref, base string
+		want            actiongate.Class
+	}{
+		{"Should review a normal checkout on a feature branch", "refs/heads/feature/login", "main", actiongate.ClassChange},
+		{"Should ask on the remote default branch", "refs/heads/trunk", "trunk", actiongate.ClassPersonOnly},
+		{"Should use conventional defaults without a remote HEAD", "refs/heads/master", "", actiongate.ClassPersonOnly},
+		{"Should review a feature branch without a remote HEAD", "refs/heads/feature", "", actiongate.ClassChange},
+		{"Should ask for a detached HEAD", "", "main", actiongate.ClassPersonOnly},
+		{"Should ask for a symbolic ref outside local branches", "refs/tags/feature", "main", actiongate.ClassPersonOnly},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			ordinary := func(_ context.Context, args ...string) ([]byte, error) {
+				switch strings.Join(args, " ") {
+				case "symbolic-ref --quiet HEAD":
+					return []byte(tc.ref + "\n"), nil
+				case "symbolic-ref --quiet refs/remotes/origin/HEAD":
+					if tc.base != "" {
+						return []byte("refs/remotes/origin/" + tc.base), nil
+					}
+				case "remote":
+					return []byte("origin"), nil
+				case "remote get-url --push --all origin":
+					return []byte("https://example.org/team/repo.git"), nil
+				default:
+					t.Fatalf("unexpected Git read: %q", args)
+				}
+				return nil, nil
+			}
+			call := actiongate.Call{Kind: "execute", Cwd: "/workspace/checkout", Command: "git merge origin/main",
+				Repository: func(remote string) (string, string, string) {
+					return actionPushFacts(t.Context(), ordinary, nil, remote)
+				},
+			}
+			if got := actiongate.Classify(call); got.Class != tc.want {
+				t.Fatalf("ordinary merge=%+v, want %s", got, tc.want)
+			}
+			call.Command = "git push --force-with-lease origin HEAD"
+			if got := actiongate.Classify(call); got.Class != actiongate.ClassPersonOnly {
+				t.Fatalf("ordinary force push=%+v", got)
+			}
+		})
 	}
 	if got := classify("git merge main"); got.Class != actiongate.ClassChange {
 		t.Fatalf("merge into the active task branch: %+v", got)
