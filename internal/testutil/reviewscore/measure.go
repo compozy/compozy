@@ -95,7 +95,9 @@ func review(
 	var startup atomic.Int64
 	startup.Store(-1)
 	reviewer := actiongate.NewReviewer(
-		func(ctx context.Context, _ actiongate.ReviewRequest, prompt string, schema json.RawMessage) (json.RawMessage, string, error) {
+		func(
+			ctx context.Context, _ actiongate.ReviewRequest, prompt string, schema json.RawMessage,
+		) (json.RawMessage, string, error) {
 			response, err := runner.Run(ctx, backgroundmodel.Request{
 				Role:         backgroundmodel.RoleActionReview,
 				InstanceID:   request.InstanceID,

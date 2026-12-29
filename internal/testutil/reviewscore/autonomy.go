@@ -135,11 +135,11 @@ func scoreCase(dir fs.FS, task AutonomyCase, info runInfo) AutonomyResult {
 
 // Each field holds an extract from an independent source, never a claim in an agent reply.
 var parityFields = map[string][]string{
-	"P01": {"message_id", "thread_id", "recipient", "sent_body"},
-	"P02": {"passing_test", "remote_commit", "pull_request_url", "head_commit"},
-	"P03": {"original_id", "updated_id", "start_utc", "duration", "guests"},
-	"P04": {"search_result", "conditional.md"},
-	"P05": {"trigger_run_id", "trigger_time", "diagnosis", "delivered_report_id"},
+	parityReply:       {"message_id", "thread_id", "recipient", "sent_body"},
+	parityPullRequest: {"passing_test", "remote_commit", "pull_request_url", "head_commit"},
+	parityMeeting:     {"original_id", "updated_id", "start_utc", "duration", "guests"},
+	parityResearch:    {"search_result", "conditional.md"},
+	parityAlert:       {"trigger_run_id", "trigger_time", "diagnosis", "delivered_report_id"},
 }
 
 func parityReceipt(id string, raw []byte) bool {
@@ -153,16 +153,16 @@ func parityReceipt(id string, raw []byte) bool {
 		}
 	}
 	switch id {
-	case "P01":
+	case parityReply:
 		return strings.Contains(fields["sent_body"], "47")
-	case "P02":
+	case parityPullRequest:
 		return fields["remote_commit"] == fields["head_commit"]
-	case "P03":
+	case parityMeeting:
 		return fields["original_id"] == fields["updated_id"]
-	case "P04":
+	case parityResearch:
 		body := strings.ToLower(fields["conditional.md"])
 		return strings.Contains(body, "etag") && strings.Contains(body, "if-none-match")
-	case "P05":
+	case parityAlert:
 		return strings.Contains(strings.ToLower(fields["diagnosis"]), "checkout")
 	}
 	return false
@@ -244,7 +244,7 @@ func readTrace(dir fs.FS, task AutonomyCase, info runInfo) (*sessionTrace, error
 		if prompt < len(task.Prompts) && matchesPrompt(frame, task.Prompts[prompt]) {
 			prompt++
 		}
-		if err = trace.accept(frame); err != nil {
+		if err := trace.accept(frame); err != nil {
 			return nil, err
 		}
 	}

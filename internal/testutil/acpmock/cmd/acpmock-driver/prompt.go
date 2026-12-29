@@ -72,13 +72,8 @@ func (a *mockAgent) Prompt(ctx context.Context, params acpsdk.PromptRequest) (ac
 	defer cancelPrompt()
 
 	for _, step := range turn.Steps {
-		if step.Kind == acpmock.StepKindAssistant && strings.Contains(step.Text, "{{automation_event_key}}") {
-			_, tail, found := strings.Cut(prompt, `"key":"automation_event:`)
-			id, _, complete := strings.Cut(tail, `"`)
-			if !found || !complete || id == "" {
-				return acpsdk.PromptResponse{}, errors.New("acpmock: the prompt has no automation event key")
-			}
-			step.Text = strings.ReplaceAll(step.Text, "{{automation_event_key}}", "automation_event:"+id)
+		if err := expandAutomationEventKey(prompt, &step); err != nil {
+			return acpsdk.PromptResponse{}, err
 		}
 		stepCtx, cancelStep, cancelID := a.stepContext(promptCtx, sessionID, step)
 		entry, execErr := a.executeStep(stepCtx, acpsdk.SessionId(sessionID), step)
@@ -116,6 +111,20 @@ func (a *mockAgent) Prompt(ctx context.Context, params acpsdk.PromptRequest) (ac
 		return acpwire.PromptResponse(reason, *usage)
 	}
 	return acpsdk.PromptResponse{StopReason: reason}, nil
+}
+
+func expandAutomationEventKey(prompt string, step *acpmock.Step) error {
+	const placeholder = "{{automation_event_key}}"
+	if step.Kind != acpmock.StepKindAssistant || !strings.Contains(step.Text, placeholder) {
+		return nil
+	}
+	_, tail, found := strings.Cut(prompt, `"key":"automation_event:`)
+	id, _, complete := strings.Cut(tail, `"`)
+	if !found || !complete || id == "" {
+		return errors.New("acpmock: the prompt has no automation event key")
+	}
+	step.Text = strings.ReplaceAll(step.Text, placeholder, "automation_event:"+id)
+	return nil
 }
 
 func (a *mockAgent) ensurePromptSession(sessionID string) {

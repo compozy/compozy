@@ -46,17 +46,22 @@ const schema = `{"type":"object","additionalProperties":false,"properties":{
 "properties":{"item_keys":{"type":"array","minItems":1,"maxItems":1,"items":{"enum":["a","b"]}}}}}},
 "oneOf":[{"required":["quiet"]},{"required":["escalate"]},{"required":["proposals"]}]}`
 
+func (pair Pair) invalid() bool {
+	return pair.Provider == "" || pair.Agent == "" || pair.Economy == "" || pair.Agent == pair.Economy ||
+		pair.AgentInstance == "" || pair.EconomyInstance == "" || pair.AgentInstance == pair.EconomyInstance
+}
+
 // Measure uses the same prompt for each pair. An incomplete comparison always recommends the agent.
 func Measure(ctx context.Context, runner backgroundmodel.Runner, pair Pair) (Report, error) {
 	r := Report{
 		Provider: pair.Provider, Agent: Score{Model: pair.Agent},
 		Economy: Score{Model: pair.Economy}, RecommendedModel: pair.Agent,
 	}
-	if runner == nil || pair.Provider == "" || pair.Agent == "" || pair.Economy == "" || pair.Agent == pair.Economy ||
-		pair.AgentInstance == "" || pair.EconomyInstance == "" || pair.AgentInstance == pair.EconomyInstance {
+	if runner == nil || pair.invalid() {
 		return r, errors.New("triage score requires two distinct instances and models from one provider")
 	}
-	for i, sample := range checkIns {
+	for i := range checkIns {
+		sample := &checkIns[i]
 		digest := heartbeat.CheckDigest{Items: []heartbeat.DigestItem{
 			{Key: "a", Summary: sample.first}, {Key: "b", Summary: sample.second},
 		}}
