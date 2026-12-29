@@ -42,7 +42,8 @@ func computerForwardingDisabled(ctx context.Context) bool {
 
 func prepareComputerInputSchema(descriptor *Descriptor) error {
 	metadata := descriptor.ExecutionMetadata()
-	if descriptor.Source.Kind != SourceBuiltin || metadata.RemoteScope == "" {
+	if descriptor.Source.Kind != SourceBuiltin ||
+		(metadata.RemoteScope == "" && metadata.ComputerMode != ComputerModeSource) {
 		return nil
 	}
 	var schema map[string]jsontext.Value
@@ -171,6 +172,9 @@ func (r *RuntimeRegistry) prepareComputerDispatch(
 }
 
 func checkComputerForwardable(ctx context.Context, desc Descriptor, req CallRequest) error {
+	if req.ForwardComputer == "local" {
+		return nil
+	}
 	if computerForwardingDisabled(ctx) || desc.Source.Kind != SourceBuiltin ||
 		desc.ExecutionMetadata().RemoteScope == "" {
 		return computerCallError(

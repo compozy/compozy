@@ -155,6 +155,29 @@ func TestDescriptorValidation(t *testing.T) {
 		reason ReasonCode
 	}{
 		{
+			name: "Should reject source execution with a remote scope",
+			mutate: func(d *Descriptor) {
+				d.ComputerMode = ComputerModeSource
+				d.RemoteScope = remoteproto.ScopeSessions
+			},
+			reason: ReasonPolicyDenied,
+		},
+		{
+			name: "Should reject source execution for extensions",
+			mutate: func(d *Descriptor) {
+				d.ComputerMode = ComputerModeSource
+				d.Source = SourceRef{Kind: SourceExtension, Owner: "linear"}
+			},
+			reason: ReasonPolicyDenied,
+		},
+		{
+			name: "Should reject an unknown computer mode",
+			mutate: func(d *Descriptor) {
+				d.ComputerMode = "unknown"
+			},
+			reason: ReasonPolicyDenied,
+		},
+		{
 			name: "Should reject non object input schemas",
 			mutate: func(d *Descriptor) {
 				d.InputSchema = json.RawMessage(`[]`)
