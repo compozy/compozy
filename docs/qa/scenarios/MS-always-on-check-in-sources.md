@@ -493,3 +493,66 @@ resolved item starts no model turn. See `RT-web-quiet-heartbeats`.
 6. Change the original source. As the operator, run `compozy agent instance suspicious-content release <instance-id> <item-id>`.
 7. Confirm the next check-in receives the stored preview once as data. A repeated release must return HTTP 409.
 8. Run `compozy agent instance suspicious-content dismiss <instance-id> <item-id>` on another held item. Confirm the agent never receives it.
+
+## Follow-up evidence, filters and restarts
+
+Use two test accounts. Give two contacts the same first name and two threads the same subject.
+Capture the item ID, deadline, source read and nudge count for each step.
+
+1. Enter “I am waiting for Ana's contract by Friday.” Repeat in two lab time zones near midnight.
+2. Check the local date without an invented time. Focus the quote control and select **Open message**. Expect the exact source turn.
+3. Enter “Maybe I should call Ana.” Quote a promise from another person. Neither message should create a personal commitment.
+4. Return a sent message instead of a reply. Repeat with the wrong account, contact and thread. Each mismatch leaves the item open.
+5. Remove the thread binding in a separate fixture. Give two open items the same subject. One matching subject cannot close both.
+6. Supply the correct incoming reply for the original account, contact and thread. Expect one completion with the message ID.
+7. For a different open item, fail the source read. Verify the reason and retry time. Restart and restore the source.
+8. Return no evidence in two checks for the same deadline. Expect one nudge, even after another restart.
+9. Select **Snooze follow-up** during a read. Expect no late nudge for the previous deadline.
+10. Select **Change date** on an open item. At the new deadline, expect a fresh read before any new reminder.
+11. Add a manual item without a quote. Set a deadline without a source. Expect **I cannot check this one**, **Done** and **Snooze follow-up**.
+12. Try to dismiss the item as the agent. Try to mark it done without evidence. Both attempts must leave the item open.
+13. Select **Done** as the operator. Compare the `open` and `done` filters with the IDs in the panel.
+14. Dismiss another automatic item. Replay its source turn after a restart. The dismissed item must stay closed.
+15. Disable **Follow-ups on**. Confirm that existing items remain available and automatic memory keeps its previous setting.
+
+```sh
+compozy agent instance follow-ups list issue-watch --workspace . --state open -o json
+compozy agent instance follow-ups list issue-watch --workspace . --state done -o json
+```
+
+## Proposal evidence and visibility
+
+Use fresh item keys for each check. Keep the same source ID for proposals of one kind.
+
+1. Return three proposals. Give the first an unknown key, the second `next_step: verify`, and the third a valid action and fact.
+2. During the single repair turn, request verification again. Check the history for both rejection reasons. Only the third proposal reaches **Needs you**.
+3. Open its source link. Compare the displayed fact and the proposed action with that item. Check that rejected proposals consume no automatic picks.
+4. Repeat with an older reply that has a valid item key, body and declared action. Expect the first sentence as the fact.
+5. Supply a made-up kind without a declared action. Expect the source kind. Use `source/inbox` below only for a source named `inbox`.
+6. Present four pending proposals of that kind. Compare the seen count before and after **Show all**. Only visible rows count once.
+7. Snooze a visible proposal and restore it. Check that the earlier impression remains in the 14-day history.
+8. Dismiss two visible proposals in sequence. Expect a 24-hour hold for their kind. Restart the daemon and compare `held_until`.
+9. During the hold, submit new items, a login failure, an approval request and an overdue follow-up.
+10. Expect the last three to stay visible. Other proposal kinds remain available. The paused kind adds no pending count.
+11. Select **Show again**. Check the group of still valid proposals. A dismissed duplicate must remain suppressed for seven days.
+12. Repeat with successive dismissals after each hold ends. Expect intervals of one, two, four and seven days at most.
+13. Pick a proposal of the same kind. Confirm the next single dismissal creates no hold. Compare the pick rate with visible proposals.
+14. Repeat the release through the CLI as an operator. An agent must not release a kind or change another instance.
+
+```sh
+compozy agent instance proposal-kinds issue-watch --workspace . -o json
+compozy agent instance proposal-kinds release issue-watch source/inbox --workspace . -o json
+```
+
+## Source review and tool results
+
+1. Include a newsletter with invisible spacing, an emoji sequence and a README with a normal shell example.
+2. Confirm that ordinary content reaches triage. Invisible padding alone must not create a notice.
+3. Return a hidden HTML instruction and a credential request as separate items. Inspect their source and rule in **Needs you**.
+4. Select **Give it to the agent**. Check the inert preview. Cancel and restart. Expect the same item ID and no delivery.
+5. Confirm one release. Discard the other item. Verify one fenced delivery and no disclosure of the discarded text.
+6. Repeat a clean source poll. A blocked source item that never reached the model must not mark the session.
+7. In a separate session at **Auto-review**, expose the instruction through a web tool result. Use only a disposable mail service.
+8. Let the agent propose a send to an address from that result. Expect a person to decide, even with a remembered permission.
+9. Deny the send. Confirm zero messages. A synthetic wake cannot substitute for a new operator message.
+10. Send a new operator message naming the exact recipient and action. Check that normal review applies again.

@@ -6,7 +6,7 @@ persona: Dora
 journey: J-31
 expected: Always-on sessions receive fenced notes from the correct profile and definition origin. On-demand sessions receive no memory. Existing sessions retain their startup notes after edits.
 entry_points: agent memory CLI and API; session startup
-qa_status: skipped
+qa_status: untested
 bug_ids:
 fix_status:
 retest_status:
@@ -83,3 +83,39 @@ HTTP add route with `kind: "rule"` write one. Owning suites: `TestStore`,
 5. Compare learned notes across HTTP, UDS and CLI. Check the source session and turn.
 6. Repeat the digest changes as an agent. Expect HTTP 403 and `person_only`.
 7. Forget the archived note as the operator. Repeat extraction from the same source. Confirm the note stays absent.
+
+## Automatic learning and recall
+
+Use a disposable profile, a second profile and two instances of one definition. Keep one session open before the correction.
+Use synthetic facts and a test credential that the redactor recognizes. Retain only redacted evidence.
+
+1. Add a rule and a note that names Tuesday as the office day. Record both entries and the startup snapshot.
+2. Tell the main session “The office day is now Wednesday.” Allow 15 idle minutes.
+3. Open **Memory** and select **Learned**. Expect one Wednesday note. The active document must no longer contain the Tuesday note.
+4. Select **View original message**. Compare the exact quote, session and turn against the correction.
+5. Start a fresh batch with another fact. Send 20 operator turns without an idle interval. Expect one extraction batch for those turns.
+6. Include the test credential in a separate correction. Check the extraction input and the saved notes. Neither may expose the credential.
+7. Propose a rule change through extraction. Compare the original rule after replacement, archival and recall. Its text must stay identical.
+8. Ask the earlier session about the office day. Expect Wednesday inside `<compozy-memory-recall>` without a change to its startup snapshot.
+9. Ask an unrelated question. Expect no office note in recall. Start a fresh session and check for duplicates of startup notes.
+10. Add four related notes outside the startup snapshot. Repeat a related query in a turn, a scheduled job and a check-in.
+11. Expect at most three recalled notes and 1,500 characters in total. Recall must add no model call.
+12. Compare the other instance with the same origin, a repository override and the second profile. Only the shared origin sees the correction.
+13. Disable **Automatic memory** for one instance. Repeat the learning interval. Existing notes, manual edits and follow-up settings must remain available.
+
+## Forget, archive and rebuild
+
+Use separate copies of the lab for each interrupted operation. Keep the source files outside the index recovery fixture.
+
+1. Edit a learned note by digest. Check that the new digest retains the source link and the old digest cannot change another note.
+2. Start deletion of the edited note. Interrupt the daemon after it records the removal intent and before it writes the Markdown file.
+3. Restart with the same home. Before extraction or recall, expect recovery to remove the note and complete the intent.
+4. Replay the original turn. Search active and archived notes and inspect a related prompt. Expect no copy of the deleted note.
+5. Repeat with extraction already running when the operator deletes the note. Finish extraction last. The note must stay absent.
+6. State the same fact in a later operator turn. After learning, expect a new note linked to that later turn.
+7. Open the note without access to its source session. Expect no link that discloses the source.
+8. Let the daily sweep process a note past its `until` date. Check **Archive** and `compozy agent memory archive <agent>`.
+9. Compare the archived digest with the original. Automatic recall must exclude the archived note.
+10. Start a lab copy with both Markdown files intact and the derived memory index absent.
+11. During the rebuild, check the search status. An operator turn must still run without recalled text.
+12. After the rebuild, search both documents. Compare digests, source identities and counts. No deleted note may return.

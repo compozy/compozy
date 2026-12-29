@@ -6,7 +6,7 @@ persona: Pedro
 journey: J-31
 expected: Always-on agents live directly in the Session List and Kanban Board (no legacy avatar strip), support pinning, Session Labels, rotation continuity, Archive Restore, Companion Panel triage (separated Action Proposals vs Pending Skill Reviews, Pick/Snooze/Dismiss/Unsnooze), Paired Daily Budget with truthful unpriced-usage alerts, Heartbeat active days and timezone-aware scheduled responsibilities with verified required_reads, and isolated zero-write Preview read runs across Web, CLI, HTTP/UDS, and native tools.
 entry_points: web Sessions window (List & Board); Always-on Companion Panel; Agent Check-ins & Schedules editor; Automations editor; POST /api/agent-instances/{id}/{check,unarchive,reports/{report_id}/{pick,dismiss,snooze,unsnooze}}; compozy agent instance|session|automation CLI
-qa_status: pending
+qa_status: untested
 overlaps: MS-web-stays-on-placement, ET-web-session-list-pinned, MS-web-stays-on-reports, RT-always-on-daily-spend
 ---
 
@@ -148,3 +148,44 @@ its name saves.
 5. Select **Stop asking always** on the same row. Check that the original review behavior returns.
 6. Switch to **Full access**. Check that the disabled menu explains why the agent never asks.
 7. Open an agent with more than 50 automatic decisions. Load the next page and check for duplicate rows.
+
+## Queue, filters and recovery
+
+Use two always-on instances in different workspaces. Give each a separate mailbox fixture.
+Set `INSTANCE` and `SESSION` to the first instance and its main session. Record the IDs before any restart.
+
+1. Leave a hosted action pending on each instance. Add a separate pending action in a child of the first main session.
+2. Compare the CLI results below with the corresponding HTTP and UDS reads. Match rows by approval ID.
+3. Expect the instance filter to select only that instance. The session filter must exclude the child and the second main.
+4. Switch workspaces and profiles. Check **Needs you** for stale rows, previews, counts and controls from the previous selection.
+5. Keep the first main busy. Resolve its pending action. Restart while the resulting prompt waits in the queue.
+6. Return to the first main. Expect one result for the original request. Verify one external effect against the fixture receipt.
+7. Compare the pending filters again. The resolved action must disappear. Unrelated pending requests must retain their original IDs.
+8. Interrupt another send after the service accepts it. Restart without a receipt. Compare the uncertain operation ID with the panel row.
+9. Open the dock and the companion panel. Answer **It was sent** once after checking the mailbox.
+10. Expect the item to disappear from both surfaces and the uncertain filter. Count one message at the destination.
+11. Alternate **Recent** and **Without a question** in **Activity**. Each decision must keep its action, reason and originating instance.
+12. Open the second instance with no automatic decisions. Expect **No decisions yet.** Return to the first instance without duplicate rows.
+
+```sh
+compozy approvals list --instance-id "$INSTANCE" --state pending -o json
+compozy approvals list --session-id "$SESSION" --state pending -o json
+compozy agent instance operations "$INSTANCE" --state uncertain -o json
+```
+
+## Monthly limits in the companion panel
+
+Use two agents in one profile and a third in another profile. Record the original limits and restore them after the scenario.
+Use fixture usage records and the lab clock. Keep daily usage below its limit unless a step specifies otherwise.
+
+1. Set a daily limit and no monthly limit. Expect **Today** alone. Add a monthly limit and expect **This month** beside it.
+2. Include a call without a price. Expect “at least” before the known monthly amount. Missing prices alone must not pause work.
+3. Set a monthly token limit without a daily limit. Count usage from the unpriced call against the token limit.
+4. Compare 79% and 80% usage. Expect one warning at 80%. Restart and check that the bell does not repeat it.
+5. Reach 100% during an autonomous turn. Let that turn finish. Confirm that the next autonomous turn waits.
+6. Send an operator request that needs review. Check the review and its charge. Restart and confirm the monthly pause remains.
+7. Advance the lab clock into the next local month. Confirm that usage resets and the pause persists until **Resume**.
+8. Reach the shared limit before either individual limit. Check both agents in the profile and the unaffected third agent.
+9. Select **Resume** for one agent. Only that agent should resume. Reload and confirm the exception persists.
+10. Give the other agent a separate manual pause. Select **Resume all**. Verify the shared pause ends without clearing the manual pause.
+11. Repeat with a failed resume request. Confirm a visible error and unchanged server state. Check that a read-only viewer cannot resume work.
