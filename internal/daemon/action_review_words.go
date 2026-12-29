@@ -44,10 +44,7 @@ func (r *actionReviewer) Prepare(ctx context.Context, req actiongate.ReviewReque
 	}
 	req.InstanceID, req.TurnID = info.InstanceID, turnID
 	req.OperatorTurn = active.CurrentOperatorInstruction() != ""
-	req.AgentRole = info.AgentName
-	if info.Lineage != nil && info.Lineage.SpawnRole != "" {
-		req.AgentRole = info.Lineage.SpawnRole
-	}
+	setReviewAgentRole(&req, info)
 	words, seq, err := reviewSessionWords(ctx, sessions, req.SessionID, turnID)
 	if err != nil {
 		return req, err
@@ -78,6 +75,13 @@ func (r *actionReviewer) Prepare(ctx context.Context, req actiongate.ReviewReque
 		return req, session.ErrActiveTurnMismatch
 	}
 	return req, nil
+}
+
+func setReviewAgentRole(req *actiongate.ReviewRequest, info *session.Info) {
+	req.AgentRole = info.AgentName
+	if info.Lineage != nil && info.Lineage.SpawnRole != "" {
+		req.AgentRole = info.Lineage.SpawnRole
+	}
 }
 
 // The recorder omits authored_text when the operator input and event text match.

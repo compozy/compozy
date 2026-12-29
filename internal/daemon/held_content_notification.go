@@ -10,7 +10,8 @@ import (
 
 // Only a new held row triggers a notice. External text stays in the operator-only preview.
 func notifyHeldContent(ctx context.Context, state *bootState, item contentscan.Item) {
-	if state == nil || state.agentInstances == nil || state.agentInstances.Store == nil || item.State != "held" {
+	if state == nil || state.agentInstances == nil || state.agentInstances.Store == nil ||
+		item.State != daemonHeldState {
 		return
 	}
 	publisher, ok := state.sessions.(operatorNotificationPublisher)

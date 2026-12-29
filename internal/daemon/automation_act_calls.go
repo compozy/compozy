@@ -80,7 +80,7 @@ func automationActCalls(state *bootState) tools.ActCallRecorder {
 			MatchedReadIDs: tools.MatchRequiredReads(descriptor, input, reads),
 		}
 		if outcome == "awaiting_approval" {
-			call.Decision = "held"
+			call.Decision = daemonHeldState
 			call.ApprovalID = approval
 			call.MatchedReadIDs = nil
 		} else if approval != "" {
@@ -112,7 +112,7 @@ func (g *daemonActionGate) recordActProvider(
 			Decision: actCallAllowed, Outcome: "permitted",
 		}
 		if approval != "" {
-			call.Decision, call.Outcome, call.ApprovalID = "held", "awaiting_approval", approval
+			call.Decision, call.Outcome, call.ApprovalID = daemonHeldState, "awaiting_approval", approval
 		} else if !allowed {
 			call.Decision, call.Outcome, call.DenyReason = actCallDenied, actCallDenied, actiongate.RedactText(reason)
 		}

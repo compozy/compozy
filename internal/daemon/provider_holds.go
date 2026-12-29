@@ -81,6 +81,11 @@ func actionSession(
 	return &child, nil
 }
 
+func providerHoldUnavailable(h *providerHolds, denied bool, a *acp.ProviderAction) bool {
+	return h == nil || denied || a.Level == config.PermissionModeDenyAll || a.Level.Rank() < 0 || !a.HasAllowOnce ||
+		len(a.Input) == 0 || strings.TrimSpace(string(a.Input)) == "null" || tools.CannotDeferApproval(a.Input)
+}
+
 // prepareProviderHold runs after the hard limits and before the process reads its temporary denial cache.
 func (g *daemonActionGate) prepareProviderHold(
 	ctx context.Context,
@@ -91,8 +96,7 @@ func (g *daemonActionGate) prepareProviderHold(
 ) (bool, error) {
 	h := g.providerHolds.Load()
 	a := p.input
-	if h == nil || denied || a.Level == config.PermissionModeDenyAll || a.Level.Rank() < 0 || !a.HasAllowOnce ||
-		len(a.Input) == 0 || strings.TrimSpace(string(a.Input)) == "null" || tools.CannotDeferApproval(a.Input) {
+	if providerHoldUnavailable(h, denied, &a) {
 		return false, nil
 	}
 	instanceID := info.InstanceID

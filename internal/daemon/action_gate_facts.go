@@ -20,9 +20,10 @@ import (
 )
 
 const (
-	actionKindExecute = "execute"
-	actionRemoteKey   = "remote"
-	actionHeadPrefix  = "refs/heads/"
+	actionKindExecute   = "execute"
+	actionRemoteKey     = "remote"
+	actionDefaultRemote = "origin"
+	actionHeadPrefix    = "refs/heads/"
 )
 
 // The persisted author class has no session identity. After a restart a deletion
@@ -352,12 +353,12 @@ func firstPushRemote(ctx context.Context, read worktree.GitReadFunc, keys map[st
 	if names := strings.Fields(string(raw)); len(names) == 1 {
 		return names[0]
 	}
-	return "origin"
+	return actionDefaultRemote
 }
 
 func gitFalseSetting(value string) bool {
 	switch strings.ToLower(value) {
-	case "0", "off", "no", "false":
+	case "0", "off", "no", daemonFalseValue:
 		return true
 	}
 	return false

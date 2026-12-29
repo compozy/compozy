@@ -116,7 +116,7 @@ func (r *automationActRuntime) target(ctx context.Context, job automation.Job) (
 }
 
 func actSelfAuthored(job automation.Job, main *session.Info) bool {
-	return job.AuthoredBy == "agent" && job.AuthorInstanceID != "" && job.AuthorInstanceID == main.InstanceID
+	return job.AuthoredBy == daemonAgentField && job.AuthorInstanceID != "" && job.AuthorInstanceID == main.InstanceID
 }
 
 func actChildLimits(job automation.Job, main *session.Info) (*store.CreatorLimits, error) {
@@ -204,7 +204,7 @@ func (r *automationActRuntime) AdmitAct(ctx context.Context, job automation.Job,
 	}
 	level := config.PermissionMode(child.EffectivePermissions)
 	if level.Rank() < 0 || level.Rank() > config.PermissionMode(main.EffectivePermissions).Rank() ||
-		(job.AuthoredBy == "agent" && level.Rank() > config.PermissionMode(job.AuthorLevel).Rank()) ||
+		(job.AuthoredBy == daemonAgentField && level.Rank() > config.PermissionMode(job.AuthorLevel).Rank()) ||
 		workspaceaccess.NarrowGrant(main.EffectiveWorkspaceAccess, job.GrantCeiling) != child.EffectiveWorkspaceAccess {
 		return agentinstance.ErrForbidden
 	}

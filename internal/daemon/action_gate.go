@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
 	"sync/atomic"
 
 	"github.com/compozy/compozy/internal/acp"
@@ -38,7 +39,10 @@ type daemonActionGate struct {
 
 func newDaemonActionGate(state *bootState) *daemonActionGate {
 	observer := &actionContent{state: state}
-	actCalls, _ := state.registry.(actCallStore)
+	var actCalls actCallStore
+	if repo, ok := state.registry.(actCallStore); ok {
+		actCalls = repo
+	}
 	return &daemonActionGate{
 		actCalls: actCalls,
 		observer: observer,
@@ -280,7 +284,9 @@ func (g *daemonActionGate) reviewAndRecord(
 	}
 	if reason == "full_access" {
 		// Audit both sessions. Missing content evidence cannot restrict Full access.
-		_ = g.applySessionMarks(ctx, info, &a, class)
+		if err := g.applySessionMarks(ctx, info, &a, class); err != nil {
+			slog.WarnContext(ctx, "Cannot audit the session marks for Full access.", daemonPayloadSessionIDKey, info.ID)
+		}
 		if a.facts.Suspicious {
 			out.record.Reason = "full_access_suspicious"
 		}

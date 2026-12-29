@@ -93,7 +93,7 @@ func subagentPayload(s *session.Subagent) map[string]any {
 		parentSessionIDPayloadKey: s.ParentSessionID,
 		"parent_turn_id":          s.ParentTurnID,
 		"child_session_id":        s.ChildSessionID,
-		"origin":                  s.Origin,
+		daemonPayloadOriginKey:    s.Origin,
 		"title":                   s.Title,
 		"role":                    s.Role,
 		subagentStatusPayloadKey:  s.Status,
