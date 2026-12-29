@@ -4787,13 +4787,16 @@ func (s failingCredentialReadStore) CredentialRead(
 func TestCredentialRequestFailureLogging(t *testing.T) {
 	t.Parallel()
 	const (
-		path       = "/api/credentials/requests"
+		requestsPath  = "/api/credentials/requests"
+		approversPath = "/api/credentials/approvers"
 		secret     = "synthetic-bearer-value"
 		storeError = "database is locked; Authorization: Bearer " + secret
 		safeCause  = "database is locked; Authorization: [REDACTED]"
 	)
 	for _, tc := range []struct {
 		name      string
+		path      string
+		storeErr  error
 		canceled  bool
 		status    int
 		level     string
@@ -4801,11 +4804,22 @@ func TestCredentialRequestFailureLogging(t *testing.T) {
 	}{
 		{
 			name:     "Should record a canceled credential read without an error",
-			canceled: true, status: 499, level: "DEBUG",
+			path: requestsPath, canceled: true, status: 499, level: "DEBUG",
 		},
 		{
 			name:   "Should record the redacted cause of a credential store failure",
+			path: requestsPath, storeErr: errors.New(storeError),
 			status: http.StatusServiceUnavailable, level: "ERROR", loggedErr: safeCause,
+		},
+		{
+			name: "Should record a canceled approver read without an error",
+			path: approversPath, canceled: true, status: 499, level: "DEBUG",
+		},
+		{
+			name: "Should record the redacted cause of a typed approver store failure",
+			path: approversPath, storeErr: fmt.Errorf("%w: %s", credential.ErrSourceUnavailable, storeError),
+			status: http.StatusServiceUnavailable, level: "ERROR",
+			loggedErr: "credential_source_unavailable: " + safeCause,
 		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -4816,7 +4830,7 @@ func TestCredentialRequestFailureLogging(t *testing.T) {
 			engine.Use(requestLoggingMiddleware(logger, engine))
 			core.RegisterCredentialRoutes(engine.Group("/api"), &core.BaseHandlers{
 				Credentials: credential.New(credential.Options{
-					Store: failingCredentialReadStore{err: errors.New(storeError)},
+					Store: failingCredentialReadStore{err: tc.storeErr},
 				}),
 			})
 
@@ -4826,7 +4840,7 @@ func TestCredentialRequestFailureLogging(t *testing.T) {
 				cancel()
 			}
 			response := httptest.NewRecorder()
-			engine.ServeHTTP(response, httptest.NewRequestWithContext(ctx, http.MethodGet, path, http.NoBody))
+			engine.ServeHTTP(response, httptest.NewRequestWithContext(ctx, http.MethodGet, tc.path, http.NoBody))
 
 			if strings.Contains(response.Body.String(), secret) || strings.Contains(logs.String(), secret) {
 				t.Fatal("credential value appeared in the response or log")
@@ -4849,7 +4863,7 @@ func TestCredentialRequestFailureLogging(t *testing.T) {
 			if err := json.Unmarshal(logs.Bytes(), &entry); err != nil {
 				t.Fatal(err)
 			}
-			if entry["path"] != path || entry["status"] != float64(tc.status) ||
+			if entry["path"] != tc.path || entry["status"] != float64(tc.status) ||
 				entry["level"] != tc.level || entry["error"] != tc.loggedErr {
 				t.Fatalf("request log = %s", logs.String())
 			}

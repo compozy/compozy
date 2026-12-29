@@ -46,11 +46,12 @@ Use a disposable profile, a test vault and synthetic values. Keep values and tok
 
 ## Request list failures
 
-Use `TestCredentialRequestFailureLogging` in the HTTP API suite to check both outcomes.
+Use `TestCredentialRequestFailureLogging` in the HTTP API suite. It covers the request and approver lists.
 
 1. Cancel `GET /api/credentials/requests`. Check for status 499 without an ERROR line.
 2. Inject a store error with a synthetic token. Check for status 503 and error code `credential_source_unavailable`.
 3. Check that the ERROR line contains the store cause. Check that the log and response omit the token.
+4. Repeat for `GET /api/credentials/approvers`. Wrap the store failure in a typed credential error.
 
 ## Desktop app
 
