@@ -21,6 +21,17 @@ func VisibleMonitorTargets(
 	grants toolspkg.ApprovalGrantStore, viewer *session.Info, mon *monitorpkg.Monitor, seam workspaceaccess.Seam,
 ) ([]monitorpkg.TargetStatus, bool) {
 	visible := slices.Clone(mon.Targets)
+	// A remote watch holds only the state that its device scope admitted. A local
+	// session with the same ID has no authority over that state.
+	if mon.ComputerID != "" {
+		if viewer == nil || viewer.ID != mon.SessionID {
+			for i, target := range visible {
+				visible[i] = monitorpkg.TargetStatus{SessionID: target.SessionID, State: monitorpkg.TargetStateUnknown}
+			}
+			return visible, true
+		}
+		return visible, false
+	}
 	denied := false
 	for i, target := range visible {
 		ref := monitorTargetScope(ctx, sessions, mon, target.SessionID)

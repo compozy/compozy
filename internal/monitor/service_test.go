@@ -4694,3 +4694,261 @@ func TestServiceSessionMonitorsAcrossRestart(t *testing.T) {
 		})
 	})
 }
+
+// The test clock advances only after synctest.Wait has synchronized all readers.
+type remoteWatchFixture struct {
+	session                     SessionState
+	terminal                    TerminalState
+	failure                     error
+	sessionReads, terminalReads int
+	ids                         []string
+}
+
+func (f *remoteWatchFixture) SessionStates(
+	_ context.Context,
+	_ string,
+	ids []string,
+	initial bool,
+) (map[string]SessionState, error) {
+	if !initial {
+		f.sessionReads++
+		f.ids = slices.Clone(ids)
+	}
+	states := make(map[string]SessionState, len(ids))
+	for _, id := range ids {
+		states[id] = f.session
+	}
+	return states, f.failure
+}
+
+func (f *remoteWatchFixture) TerminalStates(
+	_ context.Context,
+	_ string,
+	targets []TerminalCondition,
+	initial bool,
+) (map[TerminalCondition]TerminalState, error) {
+	if !initial {
+		f.terminalReads++
+	}
+	states := make(map[TerminalCondition]TerminalState, len(targets))
+	for _, target := range targets {
+		states[target] = f.terminal
+	}
+	return states, f.failure
+}
+
+func newRemoteWatchService(t *testing.T, reader RemoteReader, store Store, waker Waker) *Service {
+	t.Helper()
+	service, err := NewService(
+		t.Context(),
+		nil,
+		waker,
+		WithRemoteReader(reader),
+		WithStore(store),
+		WithOwners(&fakeOwners{}),
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		if err := service.Shutdown(context.Background()); err != nil {
+			t.Error(err)
+		}
+	})
+	return service
+}
+
+func TestServiceRemoteMonitors(t *testing.T) {
+	t.Run("Should wake on a remote match and a deleted session after reconnect [UT-012]", func(t *testing.T) {
+		t.Parallel()
+		synctest.Test(t, func(t *testing.T) {
+			reader := &remoteWatchFixture{
+				session:  SessionState{State: "running"},
+				terminal: TerminalState{Reason: "still_running"},
+			}
+			waker := &recordingWaker{}
+			service := newRemoteWatchService(t, reader, nil, waker)
+			term := terminalSpec("owner")
+			term.Until, term.Pattern = UntilMatch, "ready"
+			for _, spec := range []Spec{sessionSpec("owner", "worker"), term} {
+				spec.ComputerID = "studio"
+				if _, err := service.Create(t.Context(), spec); err != nil {
+					t.Fatal(err)
+				}
+			}
+			synctest.Wait()
+			reader.terminal.Reason = TargetStateUnknown
+			reader.session.State = TargetStateUnknown
+			time.Sleep(remoteInterval + time.Millisecond)
+			synctest.Wait()
+			if got := waker.notifications(); len(got) != 0 {
+				t.Fatalf("unknown states woke the owner: %+v", got)
+			}
+			reader.terminal = TerminalState{Reason: ReasonMatch, Output: "ready"}
+			reader.session.State = TargetStateGone
+			time.Sleep(remoteInterval)
+			synctest.Wait()
+			got := waker.notifications()
+			if len(got) != 2 {
+				t.Fatalf("wakes=%+v", got)
+			}
+			for _, wake := range got {
+				switch wake.Monitor.Kind {
+				case KindTerminal:
+					if wake.Outcome.Reason != ReasonMatch || wake.Outcome.Output != "ready" {
+						t.Fatalf("terminal wake=%+v", wake)
+					}
+				case KindSession:
+					if wake.Outcome.Reason != ReasonConditionMet || len(wake.Outcome.Targets) != 1 ||
+						!wake.Outcome.Targets[0].Matched ||
+						wake.Outcome.Targets[0].State != TargetStateGone {
+						t.Fatalf("session wake=%+v", wake)
+					}
+				default:
+					t.Fatalf("unexpected wake=%+v", wake)
+				}
+			}
+		})
+	})
+
+	t.Run("Should batch each kind and ignore failed reads until the deadline [UT-012]", func(t *testing.T) {
+		t.Parallel()
+		synctest.Test(t, func(t *testing.T) {
+			reader := &remoteWatchFixture{
+				session:  SessionState{State: "running"},
+				terminal: TerminalState{Reason: "running"},
+			}
+			waker := &recordingWaker{}
+			service := newRemoteWatchService(t, reader, nil, waker)
+			for _, spec := range []Spec{sessionSpec("owner", "a"), sessionSpec("owner", "a", "b"), terminalSpec("owner"), terminalSpec("other")} {
+				spec.ComputerID = "studio"
+				spec.Timeout = 12 * time.Second
+				if _, err := service.Create(t.Context(), spec); err != nil {
+					t.Fatal(err)
+				}
+			}
+			synctest.Wait()
+			reader.failure = errors.New("offline")
+			reader.session.State = TargetStateIdle
+			reader.terminal.Reason = ReasonTerminalFailed
+			time.Sleep(remoteInterval + time.Millisecond)
+			synctest.Wait()
+			if reader.sessionReads != 1 || reader.terminalReads != 1 || !slices.Equal(reader.ids, []string{"a", "b"}) ||
+				len(waker.notifications()) != 0 {
+				t.Fatalf("reader=%+v notifications=%+v", reader, waker.notifications())
+			}
+			time.Sleep(7 * time.Second)
+			synctest.Wait()
+			got := waker.notifications()
+			if len(got) != 4 {
+				t.Fatalf("wakes=%+v", got)
+			}
+			for _, wake := range got {
+				if wake.Outcome.Reason != ReasonTimeout || wake.Monitor.ComputerID != "studio" {
+					t.Fatalf("wake=%+v", wake)
+				}
+				for _, target := range wake.Outcome.Targets {
+					if target.Matched || target.State != TargetStateUnknown {
+						t.Fatalf("target=%+v", target)
+					}
+				}
+			}
+		})
+	})
+	t.Run(
+		"Should keep identical IDs on different computers separate and refuse mixed targets [UT-012]",
+		func(t *testing.T) {
+			t.Parallel()
+			synctest.Test(t, func(t *testing.T) {
+				reader := &remoteWatchFixture{
+					session:  SessionState{State: "running"},
+					terminal: TerminalState{Reason: "running"},
+				}
+				service := newRemoteWatchService(t, reader, nil, &recordingWaker{})
+				for _, spec := range []Spec{sessionSpec("owner", "owner"), terminalSpec("owner")} {
+					for _, computer := range []string{"one", "two"} {
+						spec.ComputerID = computer
+						created, err := service.Create(t.Context(), spec)
+						if err != nil || created.Reused || created.ComputerID != computer {
+							t.Fatalf("created=%+v err=%v", created, err)
+						}
+						duplicate, err := service.Create(t.Context(), spec)
+						if err != nil || !duplicate.Reused || duplicate.ID != created.ID {
+							t.Fatalf("duplicate=%+v err=%v", duplicate, err)
+						}
+					}
+				}
+				mixed := sessionSpec("owner", "one:a", "two:b")
+				mixed.ComputerID = "one"
+				if _, err := service.Create(t.Context(), mixed); !errors.Is(err, ErrInvalid) {
+					t.Fatalf("mixed error=%v", err)
+				}
+				reader.failure = errors.New("read refused")
+				denied := sessionSpec("owner", "new")
+				denied.ComputerID = "one"
+				if _, err := service.Create(
+					t.Context(),
+					denied,
+				); !errors.Is(err, reader.failure) ||
+					len(service.List("owner")) != 4 {
+					t.Fatalf("admission=%v monitors=%+v", err, service.List("owner"))
+				}
+			})
+		},
+	)
+	t.Run(
+		"Should recover without a local attach and wake for a missing terminal and a new settlement [UT-012]",
+		func(t *testing.T) {
+			t.Parallel()
+			synctest.Test(t, func(t *testing.T) {
+				reader := &remoteWatchFixture{
+					session:  SessionState{State: TargetStateIdle, SettledRevision: 7},
+					terminal: TerminalState{Reason: "running"},
+				}
+				store, waker := newMemoryStore(), &recordingWaker{}
+				before := newRemoteWatchService(t, reader, store, waker)
+				session := sessionSpec("owner", "worker")
+				session.States = []string{TargetStateNextIdle}
+				for _, spec := range []Spec{session, terminalSpec("owner")} {
+					spec.ComputerID = "studio"
+					if _, err := before.Create(t.Context(), spec); err != nil {
+						t.Fatal(err)
+					}
+				}
+				synctest.Wait()
+				if before.SuspendSession("owner") != 2 {
+					t.Fatal("expected two active watches")
+				}
+				if err := before.Shutdown(t.Context()); err != nil {
+					t.Fatal(err)
+				}
+				after := newRemoteWatchService(t, reader, store, waker)
+				if err := after.Recover(t.Context()); err != nil {
+					t.Fatal(err)
+				}
+				time.Sleep(remoteInterval + time.Millisecond)
+				synctest.Wait()
+				if len(waker.notifications()) != 0 || len(after.List("owner")) != 2 {
+					t.Fatalf("recovery=%+v", after.List("owner"))
+				}
+				reader.terminal.Reason = ReasonTerminalFailed
+				reader.session.SettledRevision++
+				time.Sleep(remoteInterval)
+				synctest.Wait()
+				got := waker.notifications()
+				if len(got) != 2 {
+					t.Fatalf("wakes=%+v", got)
+				}
+				for _, wake := range got {
+					want := ReasonConditionMet
+					if wake.Monitor.Kind == KindTerminal {
+						want = ReasonTerminalFailed
+					}
+					if wake.Monitor.ComputerID != "studio" || wake.Outcome.Reason != want {
+						t.Fatalf("wake=%+v", wake)
+					}
+				}
+			})
+		},
+	)
+}

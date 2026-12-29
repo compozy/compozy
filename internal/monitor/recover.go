@@ -81,12 +81,20 @@ func (s *Service) Recover(ctx context.Context) error {
 func (s *Service) entryFromRecord(record Record) (*entry, error) {
 	mon := record.Monitor
 	key := terminalKey(Spec{
-		Kind: mon.Kind, WorkspaceID: record.WorkspaceID, ProfileID: record.ProfileID, TerminalID: mon.TerminalID,
+		ComputerID:  mon.ComputerID,
+		Kind:        mon.Kind,
+		WorkspaceID: record.WorkspaceID,
+		ProfileID:   record.ProfileID,
+		TerminalID:  mon.TerminalID,
 	})
 	item := &entry{
 		state: mon, terminalKey: key, timeout: record.Timeout, workspaceID: record.WorkspaceID,
 		sessionKey: sessionKey(Spec{
-			Kind: mon.Kind, Targets: mon.TargetSessionIDs, States: mon.States, TargetScopes: mon.TargetScopes,
+			ComputerID:   mon.ComputerID,
+			Kind:         mon.Kind,
+			Targets:      mon.TargetSessionIDs,
+			States:       mon.States,
+			TargetScopes: mon.TargetScopes,
 		}),
 		profileID: record.ProfileID, binding: record.OwnerBinding, version: record.Version,
 	}
@@ -358,9 +366,23 @@ func (s *Service) runRecovered(ctx context.Context, mon Monitor, item *entry) {
 	}
 	remaining := max(mon.DeadlineAt.Sub(s.now()), 0)
 	spec := Spec{
-		WorkspaceID: item.workspaceID, ProfileID: item.profileID, SessionID: mon.SessionID, Kind: mon.Kind,
-		Description: mon.Description, TerminalID: mon.TerminalID, Until: mon.Until, Pattern: mon.Pattern,
-		Targets: mon.TargetSessionIDs, States: mon.States, TargetScopes: mon.TargetScopes,
+		ComputerID:   mon.ComputerID,
+		WorkspaceID:  item.workspaceID,
+		ProfileID:    item.profileID,
+		SessionID:    mon.SessionID,
+		Kind:         mon.Kind,
+		Description:  mon.Description,
+		TerminalID:   mon.TerminalID,
+		Until:        mon.Until,
+		Pattern:      mon.Pattern,
+		Targets:      mon.TargetSessionIDs,
+		States:       mon.States,
+		TargetScopes: mon.TargetScopes,
+	}
+	if mon.ComputerID != "" {
+		spec.Timeout = remaining
+		s.run(ctx, item, mon, spec, s.remoteWatch(spec, remoteSnapshot{}))
+		return
 	}
 	var watch Watch
 	switch mon.Kind {

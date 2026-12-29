@@ -207,6 +207,14 @@ type Outcome struct {
 }
 
 func normalizeSpec(spec Spec) (Spec, error) {
+	if spec.ComputerID != "" && spec.Kind != KindTerminal && spec.Kind != KindSession {
+		return Spec{}, invalid("Only session and terminal monitors accept a remote computer.")
+	}
+	for _, id := range spec.Targets {
+		if strings.ContainsAny(id, ":/@") {
+			return Spec{}, invalid("One monitor watches one computer.")
+		}
+	}
 	spec.TargetScopes = slices.Clone(spec.TargetScopes)
 	spec.WorkspaceID = strings.TrimSpace(spec.WorkspaceID)
 	spec.ProfileID = strings.TrimSpace(spec.ProfileID)
@@ -218,7 +226,10 @@ func normalizeSpec(spec Spec) (Spec, error) {
 	if spec.Kind != KindSession && (len(spec.Targets) != 0 || len(spec.States) != 0) {
 		return Spec{}, invalid("target_session_ids and states require kind session")
 	}
-	if spec.SessionID == "" || spec.WorkspaceID == "" {
+	// User sessions have a profile but no workspace ID. Remote targets use the
+	// device scope on their own computer and need no local workspace.
+	userOwner := spec.ComputerID != "" && spec.ProfileID != ""
+	if spec.SessionID == "" || (spec.WorkspaceID == "" && !userOwner) {
 		return Spec{}, invalid("session and workspace are required")
 	}
 	if spec.Description == "" || len([]rune(spec.Description)) > MaxDescriptionRunes {
@@ -337,4 +348,34 @@ func (m Monitor) observable() Monitor {
 func validPullRequestOwner(owner string) bool {
 	return owner != "" && !strings.ContainsAny(owner, "/\\:") &&
 		!strings.ContainsFunc(owner, func(char rune) bool { return unicode.IsSpace(char) || unicode.IsControl(char) })
+}
+
+func terminalKey(spec Spec) string {
+	if spec.Kind != KindTerminal {
+		return ""
+	}
+	if spec.ComputerID != "" {
+		return "remote\x00" + spec.ComputerID + "\x00" + spec.TerminalID
+	}
+	return "local\x00" + spec.WorkspaceID + "\x00" + spec.ProfileID + "\x00" + spec.TerminalID
+}
+
+func compareMonitors(a, b Monitor) int {
+	aActive, bActive := a.Status == StatusActive, b.Status == StatusActive
+	if aActive != bActive {
+		if aActive {
+			return -1
+		}
+		return 1
+	}
+	if c := b.CreatedAt.Compare(a.CreatedAt); c != 0 {
+		return c
+	}
+	if a.ID < b.ID {
+		return -1
+	}
+	if a.ID > b.ID {
+		return 1
+	}
+	return 0
 }

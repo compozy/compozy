@@ -21878,3 +21878,138 @@ func TestDispatchRemoteReply(t *testing.T) {
 		})
 	}
 }
+
+type monitorLinkFixture struct {
+	*agentLinkFixture
+	replaced bool
+}
+
+func (l *monitorLinkFixture) RoundTrip(req *http.Request, wait computers.WaitClass) (*http.Response, error) {
+	l.waits = append(l.waits, wait)
+	if req.URL.Path != "/api/remote/monitors/sessions" || req.Method != http.MethodPost {
+		return nil, errors.New("unexpected request")
+	}
+	if l.replaced {
+		l.current = false
+	}
+	return &http.Response{
+		StatusCode: http.StatusOK,
+		Body:       io.NopCloser(strings.NewReader(`{"worker":{"state":"running"}}`)),
+	}, nil
+}
+
+type monitorApprovalFixture struct {
+	*nativeComputerCall
+	onQuestion func()
+}
+
+func (f monitorApprovalFixture) ResolveComputer(
+	context.Context,
+	toolspkg.Scope,
+	toolspkg.Descriptor,
+	toolspkg.CallRequest,
+) (remoteproto.ComputerID, error) {
+	return f.link.ID(), nil
+}
+
+func (f monitorApprovalFixture) PrepareComputer(
+	ctx context.Context,
+	_ toolspkg.Scope,
+	d toolspkg.Descriptor,
+	_ toolspkg.CallRequest,
+) (toolspkg.ComputerCall, error) {
+	f.descriptor = d
+	var err error
+	f.caller, f.owner, err = f.identity(ctx)
+	return f, err
+}
+
+func (f monitorApprovalFixture) Authorize(context.Context, toolspkg.CallRequest) error {
+	f.onQuestion()
+	return nil
+}
+
+func TestNativeRemoteMonitorAdmission(t *testing.T) {
+	for _, change := range []string{"none", "level", "link", "during read"} {
+		t.Run(
+			"Should bind monitor admission to the approved level and link with change "+change+" [UT-012]",
+			func(t *testing.T) {
+				t.Parallel()
+				info := &session.Info{
+					ID:                   "sess-1",
+					State:                session.StateActive,
+					WorkspaceID:          "",
+					ProfileID:            store.DefaultProfileID,
+					AgentName:            "coder",
+					EffectivePermissions: "approve-all",
+				}
+				link := &monitorLinkFixture{
+					agentLinkFixture: &agentLinkFixture{current: true},
+					replaced:         change == "during read",
+				}
+				call := newComputerCallFixture(info, link.agentLinkFixture)
+				call.link = link
+				asked := false
+				forwarder := monitorApprovalFixture{call, func() {
+					asked = true
+					switch change {
+					case "level":
+						info.EffectivePermissions = "approve-reads"
+					case "link":
+						link.current = false
+					}
+				}}
+				service, err := monitorpkg.NewService(
+					t.Context(),
+					nil,
+					retryMonitorWaker{},
+					monitorpkg.WithRemoteReader(
+						remoteMonitorReader{registry: func() *computers.Registry { return nil }},
+					),
+				)
+				if err != nil {
+					t.Fatal(err)
+				}
+				t.Cleanup(func() {
+					if err := service.Shutdown(context.Background()); err != nil {
+						t.Error(err)
+					}
+				})
+				registry := newDaemonNativeRegistryWithPolicyResolverAndWorkspaceAccess(t, &daemonNativeToolsDeps{
+					Sessions:   nativeTestSessionManager(""),
+					Workspaces: &nativeUserWorkspaceService{},
+					Monitors:   func() *monitorpkg.Service { return service },
+				}, toolspkg.NewStaticPolicyInputResolver(nativeApproveAllPolicyInputs()), nil, toolspkg.WithComputerForwarder(forwarder))
+				_, err = registry.Call(
+					t.Context(),
+					call.scope,
+					toolspkg.CallRequest{
+						ToolID: toolspkg.ToolIDMonitorCreate,
+						Input: json.RawMessage(
+							`{"computer":"studio","kind":"session","description":"wait","target_session_ids":["worker"]}`,
+						),
+					},
+				)
+				watches := service.List(info.ID)
+				if !asked {
+					t.Fatalf("missing reach decision: %v", err)
+				}
+				if change == "none" {
+					if err != nil || len(watches) != 1 || watches[0].ComputerID != string(link.ID()) ||
+						!slices.Equal(link.waits, []computers.WaitClass{computers.WaitQuick}) {
+						t.Fatalf("watches=%+v waits=%v err=%v", watches, link.waits, err)
+					}
+					return
+				}
+				if err == nil || len(watches) != 0 || (change != "during read" && len(link.waits) != 0) {
+					t.Fatalf("watches=%+v waits=%v err=%v", watches, link.waits, err)
+				}
+				if change == "level" {
+					requireToolCode(t, err, toolspkg.ErrorCodeForwardDenied)
+				} else {
+					requireToolCode(t, err, "computer_connection_changed")
+				}
+			},
+		)
+	}
+}

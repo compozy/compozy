@@ -46,6 +46,10 @@ func (n Notification) render(withOutput bool) string {
 		"<description>" + sanitizeLine(mon.Description) + "</description>",
 		"<status>" + status + "</status>",
 	}
+	if mon.ComputerID != "" {
+		action = "Set computer to the computer ID in this wake for each target read. " + action
+		lines = append(lines, "<computer-id>"+sanitizeLine(mon.ComputerID)+"</computer-id>")
+	}
 	lines = append(lines, targetLines(n.Outcome.Targets)...)
 	if mon.Kind == KindBrowser {
 		lines = append(lines, "<tab-id>"+sanitizeLine(mon.BrowserTabID)+"</tab-id>")

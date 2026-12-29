@@ -68,6 +68,11 @@ func newRemoteOperatorRouter(handlers *Handlers, browser bool) *gin.Engine {
 		operator := operatorRouteGroups{router: api, remote: true}
 		registerOperatorRoutes(operator, handlers)
 		registerSignedOutOperatorRoutes(operator, handlers)
+		if !browser {
+			operator.group("", remoteproto.ScopeSessions).POST(core.MonitorSessionsPath, handlers.RemoteMonitorSessions)
+			operator.group("", remoteproto.ScopeTerminal).
+				POST(core.MonitorTerminalsPath, handlers.RemoteMonitorTerminals)
+		}
 		core.RegisterRemoteReplyRoutes(
 			operator.group("/remote/replies", remoteproto.ScopeSessions),
 			handlers.BaseHandlers,
