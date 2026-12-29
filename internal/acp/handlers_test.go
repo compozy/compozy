@@ -666,10 +666,15 @@ func TestHandleInboundPermissionRequest(t *testing.T) {
 		t.Fatalf("raw.tool_id = %q, want compozy__terminal_exec", raw.ToolID)
 	}
 
+	resolver := store.InteractionResolver{
+		Kind: "computer", AgentName: "reviewer", ComputerID: "cmp_studio", ComputerName: "Studio",
+		SessionID: "sess-creator", SessionTitle: "Review",
+	}
 	if err := proc.ResolvePermission(ApproveRequest{
 		RequestID:  requestID,
 		Decision:   string(decisionAllowAlways),
 		ResolvedBy: "agent_session:sess-creator",
+		Resolver:   &resolver,
 	}); err != nil {
 		t.Fatalf("ResolvePermission() error = %v", err)
 	}
@@ -695,6 +700,9 @@ func TestHandleInboundPermissionRequest(t *testing.T) {
 	}
 	if finalEvents[0].ResolvedByValue() != "agent_session:sess-creator" {
 		t.Fatalf("final permission resolved_by = %q, want acting session", finalEvents[0].ResolvedByValue())
+	}
+	if got := finalEvents[0].Resolver(); got == nil || *got != resolver {
+		t.Fatalf("final permission resolver = %#v, want %#v", got, resolver)
 	}
 }
 

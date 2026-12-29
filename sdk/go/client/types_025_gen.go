@@ -7,6 +7,32 @@ import (
 	"time"
 )
 
+// Ref is a daemon API value.
+type Ref struct {
+	ID     string          `json:"id"`
+	Kind   string          `json:"kind,omitempty"`
+	Script string          `json:"script,omitempty"`
+	With   json.RawMessage `json:"with,omitempty"`
+}
+
+// RejectPolicy is a daemon API value.
+type RejectPolicy struct {
+	Route NodeID `json:"route"`
+}
+
+// RelayTicketRequest is a daemon API value.
+type RelayTicketRequest struct {
+	DesktopClientID string `json:"desktop_client_id"`
+	ProductWCID     int64  `json:"product_wc_id"`
+}
+
+// RelayTicketResult is a daemon API value.
+type RelayTicketResult struct {
+	Capabilities     []string `json:"capabilities,omitempty"`
+	Ticket           string   `json:"ticket"`
+	ProtectedOrigins []string `json:"protected_origins"`
+}
+
 // ReleaseCheckoutDifference is a daemon API value.
 type ReleaseCheckoutDifference struct {
 	Path   string `json:"path"`
@@ -421,28 +447,4 @@ type ResolveSessionComponentRequest struct {
 	NodePath   string          `json:"node_path"`
 	Component  string          `json:"component"`
 	Props      json.RawMessage `json:"props"`
-}
-
-// ResolveSessionComponentResponse is a daemon API value.
-type ResolveSessionComponentResponse struct {
-	Record SessionComponentRecord `json:"record"`
-}
-
-// ResolveToolApprovalRequest is a daemon API value.
-type ResolveToolApprovalRequest struct {
-	Decision ApprovalOutcome `json:"decision"`
-}
-
-// ResolveWorkspaceRequest is a daemon API value.
-type ResolveWorkspaceRequest struct {
-	Path string `json:"path"`
-}
-
-// ResourceKind is a daemon API value.
-type ResourceKind string
-
-// ResourceOwner is a daemon API value.
-type ResourceOwner struct {
-	Kind ResourceOwnerKind `json:"kind"`
-	ID   string            `json:"id"`
 }

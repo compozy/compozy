@@ -8,6 +8,8 @@ import (
 
 // PendingInteractionPayload is the allowlisted interaction body, including the canonical answer for idempotent retries.
 type PendingInteractionPayload struct {
+	// Resolver names the agent that decided. Only a transition sets it.
+	Resolver           *InteractionResolver  `json:"resolver,omitempty"`
 	Reach              *PendingReach         `json:"reach,omitempty"`
 	Input              *PendingActionInput   `json:"input,omitempty"`
 	Answer             *PendingClarifyAnswer `json:"answer,omitempty"`

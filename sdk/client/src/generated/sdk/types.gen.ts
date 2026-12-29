@@ -6187,6 +6187,16 @@ export type InstallExtensionResponse = {
   extension: ExtensionPayload;
 };
 
+export type InteractionResolver = {
+  agent_name?: string;
+  computer_id?: string;
+  computer_name?: string;
+  hidden?: boolean;
+  kind?: string;
+  session_id?: string;
+  session_title?: string;
+};
+
 export type Inventory = {
   generated_at: string;
   runtimes: Array<Snapshot>;
@@ -9367,6 +9377,7 @@ export type PendingInteractionPayload = {
   resolution?: string;
   resolved_at?: string | null;
   resolved_by?: string;
+  resolver?: InteractionResolver | null;
   resource?: string;
   session_id: string;
   status: string;

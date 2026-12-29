@@ -3,6 +3,7 @@ package contract
 import (
 	"time"
 
+	"github.com/compozy/compozy/internal/store"
 	toolspkg "github.com/compozy/compozy/internal/tools"
 )
 
@@ -73,6 +74,9 @@ type PendingInteractionPayload struct {
 	ResolvedAt        *time.Time `json:"resolved_at,omitempty"`
 	Resolution        string     `json:"resolution,omitempty"`
 	ResolvedBy        string     `json:"resolved_by,omitempty"`
+	// Resolver names the agent that decided. It contains only Hidden when the viewer cannot read
+	// that agent, and is absent for a person and for an old record.
+	Resolver *store.InteractionResolver `json:"resolver,omitempty"`
 }
 
 // SessionInteractionsResponse lists restart-durable actionable interactions.

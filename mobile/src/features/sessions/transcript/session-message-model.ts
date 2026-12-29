@@ -157,7 +157,8 @@ export function receivedRow(
         : m.mobile_transcript_from_session({}, { locale }),
       agentName,
       facts,
-      sender: `session:${String(origin.session_id)}`,
+      // Two computers can hold the same session ID.
+      sender: `session:${textOf(origin.computer_id) ?? textOf(origin.computer_name) ?? ""}:${String(origin.session_id)}`,
     };
   }
   if (origin.kind === "extension") {

@@ -4,6 +4,26 @@ package client
 
 import "time"
 
+// RunWorktreeExitActionRequest is a daemon API value.
+type RunWorktreeExitActionRequest struct {
+	DeliveryID    string             `json:"delivery_id,omitempty"`
+	ExpectedHead  string             `json:"expected_head,omitempty"`
+	IncludePaths  []string           `json:"include_paths,omitempty"`
+	ExpectedScope string             `json:"expected_scope,omitempty"`
+	Action        WorktreeExitAction `json:"action"`
+	Message       string             `json:"message,omitempty"`
+	Title         string             `json:"title,omitempty"`
+	Body          string             `json:"body,omitempty"`
+	Draft         bool               `json:"draft,omitzero"`
+	Base          string             `json:"base,omitempty"`
+}
+
+// RunsResponse is a daemon API value.
+type RunsResponse struct {
+	Page *CursorPagePayload `json:"page,omitempty"`
+	Runs []RunPayload       `json:"runs"`
+}
+
 // RuntimeActivityPayload is a daemon API value.
 type RuntimeActivityPayload struct {
 	TurnID             string     `json:"turn_id,omitempty"`
@@ -426,18 +446,4 @@ type SessionArchiveStoppedRequest struct {
 	WorkspaceID   string `json:"workspace_id,omitempty"`
 	AllWorkspaces bool   `json:"all_workspaces,omitempty"`
 	DryRun        bool   `json:"dry_run,omitempty"`
-}
-
-// SessionArchiveStoppedResponse is a daemon API value.
-type SessionArchiveStoppedResponse struct {
-	DryRun               bool                           `json:"dry_run"`
-	Archived             []SessionArchiveStoppedThread  `json:"archived"`
-	ArchivedThreadCount  int                            `json:"archived_thread_count"`
-	ArchivedSessionCount int                            `json:"archived_session_count"`
-	SkipCounts           map[string]int                 `json:"skip_counts"`
-	Skipped              []SessionArchiveStoppedSkip    `json:"skipped"`
-	SkippedTruncated     bool                           `json:"skipped_truncated"`
-	Failures             []SessionArchiveStoppedFailure `json:"failures"`
-	FailuresTruncated    bool                           `json:"failures_truncated"`
-	FailureCount         int                            `json:"failure_count"`
 }

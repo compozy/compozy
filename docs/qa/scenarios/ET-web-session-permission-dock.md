@@ -30,8 +30,10 @@ Compare it with the durable permission interaction for that request. Check the f
 once`); `timeout` → `Timed out before anyone answered · <command> did not run` (generic tools:
 `Timed out before anyone answered · <tool> — <subject>`); `provider`/`system` → `Allowed by the
 runtime · …` / `Not allowed by the runtime · …` (never asserts whether a question was shown:
-`provider` is also the daemon's fallback actor); `agent_session:<id>` → `Allowed by another
-agent · …` / `Not allowed by another agent · …`; no row or an unknown actor → neutral `Not allowed ·
+`provider` is also the daemon's fallback actor); `agent_session:<id>` → `Allowed by <agent> on
+<computer> · …` / `Not allowed by <agent> on <computer> · …` from the structured `resolver`. An agent
+of this computer has no computer name. An old record without `resolver`, or a hidden agent, →
+`Allowed by another agent · …` / `Not allowed by another agent · …`; no row or an unknown actor → neutral `Not allowed ·
 <subject>` and the bare `Allowed …`. The receipt exposes `data-actor` (`you` | `agent` | `timeout` |
 `runtime` | `unknown`) next to `data-decision`. The Web reads `?status=resolved` while a decided
 receipt is on screen and once more per newly decided ask (no polling), so a decision made in the dock

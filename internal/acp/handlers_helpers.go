@@ -243,7 +243,7 @@ func (p *AgentProcess) resolveInteractivePermission(
 		p.hostedApprovals.record(in.hosted, timeNowUTC())
 	}
 	raw = buildPermissionEventRaw(requestID, appliedDecision, request)
-	p.emitPermissionEvent(
+	p.deliverPermissionEvent(newPermissionEvent(
 		sessionID,
 		in.turnID,
 		requestID,
@@ -253,7 +253,7 @@ func (p *AgentProcess) resolveInteractivePermission(
 		appliedDecision,
 		actor,
 		permissionReceipt(raw, in.providerID, ""),
-	)
+	).WithResolver(pending.resolver))
 	if in.cancellationActor == permissionActorSystem && actor == permissionActorTimeout {
 		return acpsdk.RequestPermissionResponse{Outcome: outcome}, ErrPermissionExpired
 	}

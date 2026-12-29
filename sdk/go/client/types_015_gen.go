@@ -17,6 +17,17 @@ type InstallExtensionResponse struct {
 // InstallExtensionSource is a daemon API value.
 type InstallExtensionSource string
 
+// InteractionResolver is a daemon API value.
+type InteractionResolver struct {
+	Kind         string `json:"kind,omitempty"`
+	Hidden       bool   `json:"hidden,omitempty"`
+	AgentName    string `json:"agent_name,omitempty"`
+	ComputerID   string `json:"computer_id,omitempty"`
+	ComputerName string `json:"computer_name,omitempty"`
+	SessionID    string `json:"session_id,omitempty"`
+	SessionTitle string `json:"session_title,omitempty"`
+}
+
 // Inventory is a daemon API value.
 type Inventory struct {
 	Runtimes    []Snapshot `json:"runtimes"`
@@ -434,16 +445,3 @@ type LogsResult struct {
 
 // LookupState is a daemon API value.
 type LookupState string
-
-// LoopAmendmentValueSummary is a daemon API value.
-type LoopAmendmentValueSummary struct {
-	ByteSize    int    `json:"byte_size"`
-	ContentHash string `json:"content_hash"`
-}
-
-// LoopAnnotationPayload is a daemon API value.
-type LoopAnnotationPayload struct {
-	NodeID string  `json:"node_id"`
-	X      float64 `json:"x"`
-	Y      float64 `json:"y"`
-}

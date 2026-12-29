@@ -14,6 +14,7 @@ import (
 	compozyconfig "github.com/compozy/compozy/internal/config"
 	"github.com/compozy/compozy/internal/mcpbridge"
 	speedpkg "github.com/compozy/compozy/internal/speed"
+	"github.com/compozy/compozy/internal/store"
 	"github.com/compozy/compozy/internal/subprocess"
 	"github.com/compozy/compozy/internal/toolruntime"
 )
@@ -144,6 +145,7 @@ type pendingPermission struct {
 	response           chan permissionDecision
 	supportedDecisions map[permissionDecision]struct{}
 	resolvedBy         string
+	resolver           *store.InteractionResolver
 	expiresAt          time.Time
 }
 

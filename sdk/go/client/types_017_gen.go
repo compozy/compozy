@@ -7,6 +7,16 @@ import (
 	"time"
 )
 
+// LoopGenerationPayload is a daemon API value.
+type LoopGenerationPayload struct {
+	Generation       int64                    `json:"generation"`
+	ParentGeneration int64                    `json:"parent_generation"`
+	Origin           LoopGenerationOrigin     `json:"origin"`
+	RouteCauses      []LoopRouteCausePayload  `json:"route_causes"`
+	Verdicts         []LoopGateVerdictPayload `json:"verdicts"`
+	Outputs          []LoopGenerationOutput   `json:"outputs"`
+}
+
 // LoopGenerationStartedEventPayload is a daemon API value.
 type LoopGenerationStartedEventPayload struct {
 	Generation        int64                 `json:"generation"`
@@ -430,14 +440,3 @@ type LoopRunResponse struct {
 
 // LoopRunStatus is a daemon API value.
 type LoopRunStatus string
-
-// LoopRunTerminal is a daemon API value.
-type LoopRunTerminal struct {
-	Status     LoopRunStatus `json:"status"`
-	Cause      string        `json:"cause,omitempty"`
-	ReasonCode string        `json:"reason_code,omitempty"`
-	GateID     string        `json:"gate_id,omitempty"`
-	NodeID     string        `json:"node_id,omitempty"`
-	Message    string        `json:"message,omitempty"`
-	At         time.Time     `json:"at,omitzero"`
-}

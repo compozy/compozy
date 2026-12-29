@@ -280,6 +280,26 @@ describe("transcriptRows", () => {
     ]);
   });
 
+  it("joins the messages of one session, but not of the same session ID on another computer", () => {
+    const from = (id: string, computer: string) =>
+      userMessage(id, `Update ${id}`, [], {
+        origin: { kind: "session", session_id: "ses_same", computer_id: computer },
+      });
+    const rows = only(
+      transcriptRows(
+        fixtureTranscript([from("msg_1", "cmp_b"), from("msg_2", "cmp_b"), from("msg_3", "cmp_c")]),
+        false,
+        "en"
+      ),
+      "session-message"
+    );
+
+    expect(rows.map(({ text, earlier }) => [text, earlier.length])).toEqual([
+      ["Update msg_2", 1],
+      ["Update msg_3", 0],
+    ]);
+  });
+
   it("keeps the facts of a move out of the words of the user", () => {
     const rows = transcriptRows(fixtureMovedTranscript, false, "en");
 
@@ -323,6 +343,32 @@ describe("transcriptRows", () => {
       raw: { tool_input: { command: "git", args: ["push", "--force"] } },
     };
     expect(permissionReceipt(data, "en")?.row.subject).toBe("git push --force");
+  });
+
+  it.each([
+    [
+      "the agent and its computer",
+      { kind: "computer", agent_name: "reviewer", computer_name: "Studio" },
+      "Allowed by reviewer on Studio once",
+    ],
+    [
+      "an agent of the same computer",
+      { kind: "session", agent_name: "reviewer" },
+      "Allowed by reviewer once",
+    ],
+    ["no agent that is hidden", { hidden: true }, "Allowed by another agent once"],
+    ["no agent for an old record", undefined, "Allowed by another agent once"],
+  ])("names %s in a decision of another session", (_case, resolver, text) => {
+    const data = {
+      type: "permission",
+      request_id: "perm_agent",
+      title: "Bash",
+      resource: "git status",
+      decision: "allow-once",
+      resolved_by: "agent_session:cmp:cmp_studio/sess_reviewer",
+      resolver,
+    };
+    expect(permissionReceipt(data, "en")?.row).toMatchObject({ allowed: true, text });
   });
 
   it.each([

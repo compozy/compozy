@@ -228,3 +228,19 @@ export function permissionDecisionActor(
   if (resolvedBy === "provider" || resolvedBy === "system") return "runtime";
   return "unknown";
 }
+
+/**
+ * The agent that settled the ask, when `permissionDecisionActor` says `agent`. The row stands in
+ * for the event only when both name the same actor, because a repeat reuses the request id.
+ */
+export function permissionDecisionResolver(
+  row: SessionInteractionRecord | undefined,
+  eventResolver: SessionInteractionRecord["resolver"],
+  eventResolvedBy?: string
+): SessionInteractionRecord["resolver"] {
+  if (eventResolver) return eventResolver;
+  const fromEvent = eventResolvedBy?.trim();
+  return row?.status === "resolved" && (!fromEvent || fromEvent === row.resolved_by?.trim())
+    ? row.resolver
+    : undefined;
+}

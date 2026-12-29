@@ -43,7 +43,12 @@ import { SessionSentCard, type SessionSentCardProps } from "../session-sent-card
 import { sessionPartyMark } from "../session-message-party";
 import { useSessionLabel } from "../use-session-label";
 import { useSessionMessageOpen } from "../use-session-message-open";
-import { AgentIdentityCatalogContext } from "@/systems/agent/lib/agent-identity-context";
+import { useSessionSentTarget } from "@/systems/session/hooks/use-session-sent-target";
+import { marketingProfileFixture } from "@/systems/profiles/mocks";
+import {
+  AgentIdentityCatalogContext,
+  AgentIdentityScopeContext,
+} from "@/systems/agent/lib/agent-identity-context";
 import { agentInstanceFixture } from "@/systems/agent/mocks";
 import type { AgentInstancePayload } from "@/systems/agent";
 
@@ -108,6 +113,8 @@ function stubDetailReads(sessions: Record<string, ReturnType<typeof sessionDetai
   );
 }
 
+/** The sender on the computer of this transcript. */
+const PEER = { sessionId: SENDER_ID };
 const STUDIO_ID = "cmp_studio";
 const LOCAL_ID = "cmp_local";
 
@@ -206,6 +213,10 @@ describe("session message payload adapter", () => {
       computerId: STUDIO_ID,
       computerName: "Mac Studio",
     });
+    expect(
+      sessionMessageOrigin({ custom: { origin: { ...remote, profile_id: "prof-review" } } })
+        ?.profileId
+    ).toBe("prof-review");
     expect(sessionMessageOriginFromPayload(remote)).toEqual(
       sessionMessageOrigin({ custom: { origin: remote } })
     );
@@ -255,6 +266,15 @@ describe("session message payload adapter", () => {
         target_computer: "Office",
       })
     ).toMatchObject({ targetComputer: "Office" });
+    expect(
+      sessionSentMessagePart("data-compozy-session-message", {
+        tool_call_id: "call",
+        target_session_id: SENDER_ID,
+        target_computer: "Office",
+        target_computer_id: "cmp-a",
+        target_computer_name: "Office",
+      })
+    ).toMatchObject({ targetComputerId: "cmp-a", targetComputerName: "Office" });
   });
 
   it("Should read only session_reply wakes and fold an unknown reason to unknown (UT-066)", () => {
@@ -436,14 +456,14 @@ describe("session message replies (#760)", () => {
       inbound("msg-from-peer"),
     ]);
     // The sender's side: the answer points at the turn holding the "Sent to" card.
-    expect(sessionReplyTargetMessageId(index, "msg-ask-1", SENDER_ID, "incoming")).toBe("turn-ask");
+    expect(sessionReplyTargetMessageId(index, "msg-ask-1", PEER, "incoming")).toBe("turn-ask");
     // The target's side: the received prompt's thread id is its message id.
-    expect(sessionReplyTargetMessageId(index, "msg-from-peer", SENDER_ID, "outgoing")).toBe(
+    expect(sessionReplyTargetMessageId(index, "msg-from-peer", PEER, "outgoing")).toBe(
       "msg-from-peer"
     );
-    expect(sessionReplyTargetMessageId(index, "msg-not-loaded", SENDER_ID, "incoming")).toBeNull();
-    expect(index.answered.has(sessionReplyKey(SENDER_ID, "msg-ask-1"))).toBe(true);
-    expect(index.answered.has(sessionReplyKey(SENDER_ID, "msg-from-peer"))).toBe(false);
+    expect(sessionReplyTargetMessageId(index, "msg-not-loaded", PEER, "incoming")).toBeNull();
+    expect(index.answered.has(sessionReplyKey(PEER, "msg-ask-1"))).toBe(true);
+    expect(index.answered.has(sessionReplyKey(PEER, "msg-from-peer"))).toBe(false);
   });
 
   it("Should link to the sender's authored id even when the rendered id was uniquified", () => {
@@ -452,31 +472,23 @@ describe("session message replies (#760)", () => {
       { id: "ask", role: "user" },
       { ...peer, metadata: { custom: { ...peer.metadata.custom, message_id: "ask" } } },
     ]);
-    expect(sessionReplyTargetMessageId(index, "ask", SENDER_ID, "outgoing")).toBe("ask-2");
-    expect(sessionReplyTargetMessageId(index, "ask", "another-session", "outgoing")).toBeNull();
+    expect(sessionReplyTargetMessageId(index, "ask", PEER, "outgoing")).toBe("ask-2");
+    expect(
+      sessionReplyTargetMessageId(index, "ask", { sessionId: "another-session" }, "outgoing")
+    ).toBeNull();
   });
 
   it("Should only jump to the opposite direction when both sessions sent the same id", () => {
     const outgoing = sent("turn-plan", "plan");
     const incoming = inbound("plan");
     const both = sessionMessageReplyIndex([outgoing, incoming]);
-    expect(sessionReplyTargetMessageId(both, "plan", SENDER_ID, "incoming")).toBe("turn-plan");
-    expect(sessionReplyTargetMessageId(both, "plan", SENDER_ID, "outgoing")).toBe("plan");
+    expect(sessionReplyTargetMessageId(both, "plan", PEER, "incoming")).toBe("turn-plan");
+    expect(sessionReplyTargetMessageId(both, "plan", PEER, "outgoing")).toBe("plan");
     expect(
-      sessionReplyTargetMessageId(
-        sessionMessageReplyIndex([incoming]),
-        "plan",
-        SENDER_ID,
-        "incoming"
-      )
+      sessionReplyTargetMessageId(sessionMessageReplyIndex([incoming]), "plan", PEER, "incoming")
     ).toBeNull();
     expect(
-      sessionReplyTargetMessageId(
-        sessionMessageReplyIndex([outgoing]),
-        "plan",
-        SENDER_ID,
-        "outgoing"
-      )
+      sessionReplyTargetMessageId(sessionMessageReplyIndex([outgoing]), "plan", PEER, "outgoing")
     ).toBeNull();
   });
 
@@ -487,12 +499,45 @@ describe("session message replies (#760)", () => {
       inbound("msg-answer", "plan"),
     ]);
     // Only the target that answered (SENDER_ID) is marked replied and linked.
-    expect(index.answered.has(sessionReplyKey(SENDER_ID, "plan"))).toBe(true);
-    expect(index.answered.has(sessionReplyKey("sess-target-a", "plan"))).toBe(false);
-    expect(sessionReplyTargetMessageId(index, "plan", SENDER_ID, "incoming")).toBe("turn-plan-b");
-    expect(sessionReplyTargetMessageId(index, "plan", "sess-target-a", "incoming")).toBe(
-      "turn-plan-a"
-    );
+    expect(index.answered.has(sessionReplyKey(PEER, "plan"))).toBe(true);
+    expect(index.answered.has(sessionReplyKey({ sessionId: "sess-target-a" }, "plan"))).toBe(false);
+    expect(sessionReplyTargetMessageId(index, "plan", PEER, "incoming")).toBe("turn-plan-b");
+    expect(
+      sessionReplyTargetMessageId(index, "plan", { sessionId: "sess-target-a" }, "incoming")
+    ).toBe("turn-plan-a");
+  });
+
+  it("Should give an answer to the send of its own computer when two hold the same session ID", () => {
+    const sentTo = (id: string, computer: Record<string, string>) => {
+      const message = sent(id, "rel-1");
+      const [part] = message.content;
+      return {
+        ...message,
+        content: [{ ...part, data: { ...part!.data, ...computer } }],
+      };
+    };
+    const answer = inbound("msg-answer", "rel-1");
+    const { origin } = answer.metadata.custom;
+    const index = sessionMessageReplyIndex([
+      sentTo("turn-b", { target_computer_id: "cmp_b" }),
+      sentTo("turn-c", { target_computer_id: "cmp_c" }),
+      // The older record holds only the name that the call used. It pairs with no computer.
+      sentTo("turn-old", { target_computer: "Studio" }),
+      {
+        ...answer,
+        metadata: {
+          custom: { origin: { ...origin, computer_id: "cmp_b", computer_name: "Studio" } },
+        },
+      },
+    ]);
+    const onB = { ...PEER, computerId: "cmp_b" };
+    const onC = { ...PEER, computerId: "cmp_c" };
+    expect(index.answered).toEqual(new Set([sessionReplyKey(onB, "rel-1")]));
+    expect(sessionReplyTargetMessageId(index, "rel-1", onB, "incoming")).toBe("turn-b");
+    expect(sessionReplyTargetMessageId(index, "rel-1", onC, "incoming")).toBe("turn-c");
+    expect(sessionReplyTargetMessageId(index, "msg-answer", onB, "outgoing")).toBe("msg-answer");
+    expect(sessionReplyTargetMessageId(index, "msg-answer", onC, "outgoing")).toBeNull();
+    expect(sessionReplyTargetMessageId(index, "msg-answer", PEER, "outgoing")).toBeNull();
   });
 
   it("Should keep the index through a token of another message until a reply arrives", () => {
@@ -510,8 +555,8 @@ describe("session message replies (#760)", () => {
       live("Working"),
       inbound("msg-answer", "msg-ask-1"),
     ]);
-    expect(replied.answered.has(sessionReplyKey(SENDER_ID, "msg-ask-1"))).toBe(true);
-    expect(index.answered.has(sessionReplyKey(SENDER_ID, "msg-ask-1"))).toBe(false);
+    expect(replied.answered.has(sessionReplyKey(PEER, "msg-ask-1"))).toBe(true);
+    expect(index.answered.has(sessionReplyKey(PEER, "msg-ask-1"))).toBe(false);
   });
 
   it("Should tell a group that grew from the same groups read again", () => {
@@ -746,6 +791,49 @@ describe("SessionMessageCard", () => {
 
     view.rerender(card({ id: null, name: "Office phone", addressed: false }));
     expect(screen.queryByText(/🏠|🔍/u)).toBeNull();
+  });
+
+  it("Should take the face of the sender from its own profile, never from the one of the reader", () => {
+    const reader = { version: 1 as const, avatar: "emoji" as const, emoji: "🏠", color: "#22a06b" };
+    const research = { ...reader, emoji: "🔬" };
+    const card = (party: Partial<SessionMessageParty>) => (
+      <AgentIdentityCatalogContext
+        value={({ enabled = true, profile }) =>
+          enabled
+            ? [
+                {
+                  name: "claude",
+                  label: "Claude",
+                  resolved_appearance: profile === "research" ? research : reader,
+                },
+              ]
+            : undefined
+        }
+      >
+        <AgentIdentityScopeContext value={{ workspace: WS, profile: "default", enabled: true }}>
+          <SessionMessageCard
+            sender={{ ...sender, ...party }}
+            delivery={null}
+            replyRequested={false}
+            timestampMs={AT}
+          >
+            Hi
+          </SessionMessageCard>
+        </AgentIdentityScopeContext>
+      </AgentIdentityCatalogContext>
+    );
+    const studio = { id: STUDIO_ID, name: "Mac Studio", addressed: true };
+    const view = render(card({ profileName: "research", computer: studio }), { wrapper });
+    expect(screen.getByText("🔬")).toBeInTheDocument();
+    view.rerender(card({ profileName: "research" }));
+    expect(screen.getByText("🔬")).toBeInTheDocument();
+    view.rerender(card({ profileName: "default" }));
+    expect(screen.getByText("🏠")).toBeInTheDocument();
+
+    view.rerender(card({ computer: studio }));
+    expect(screen.queryByText(/🏠|🔬/u)).toBeNull();
+    view.rerender(card({}));
+    expect(screen.queryByText(/🏠|🔬/u)).toBeNull();
   });
 
   it("Should read a deleted sender plainly with no link (UT-063)", () => {
@@ -1166,6 +1254,79 @@ describe("useSessionLabel", () => {
     expect(new Set(reads)).toEqual(
       new Set([`/c/${STUDIO_ID}/api/workspaces/${WS}/sessions/${SENDER_ID}`])
     );
+  });
+
+  it("Should name the profile that the message recorded when its session is gone", async () => {
+    vi.stubGlobal("fetch", async (input: RequestInfo | URL) => {
+      const { pathname } = new URL(
+        input instanceof Request ? input.url : String(input),
+        "http://x"
+      );
+      return pathname === "/api/profiles"
+        ? Response.json([marketingProfileFixture])
+        : Response.json({ error: "Session not found" }, { status: 404 });
+    });
+    const { result } = renderHook(
+      () =>
+        useSessionLabel({
+          sessionId: SENDER_ID,
+          workspaceId: WS,
+          currentWorkspaceId: WS,
+          agentName: "claude",
+          profileId: marketingProfileFixture.id,
+        }),
+      { wrapper }
+    );
+    await waitFor(() => expect(result.current.profileName).toBe(marketingProfileFixture.name));
+  });
+
+  it("Should find the target of a send by the ID that got it, not by a name that moved", async () => {
+    const reads = stubComputerReads();
+    const targetOf = (computer: Record<string, string>) => {
+      const part = sessionSentMessagePart("data-compozy-session-message", {
+        tool_call_id: "call",
+        target_session_id: SENDER_ID,
+        target_workspace_id: WS,
+        state: "done",
+        ...computer,
+      })!;
+      const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+      const { result } = renderHook(() => useSessionSentTarget({ part, currentWorkspaceId: WS }), {
+        wrapper: ({ children }) => (
+          <QueryClientProvider client={client}>{children}</QueryClientProvider>
+        ),
+      });
+      const settled = () =>
+        waitFor(() =>
+          expect(client.getQueryState(computersListOptions().queryKey)?.status).toBe("success")
+        );
+      return { result, settled };
+    };
+    // "Mac Studio" got the message as "Office". The rename keeps the link on the same computer.
+    const renamed = targetOf({
+      target_computer: "Office",
+      target_computer_id: STUDIO_ID,
+      target_computer_name: "Office",
+    });
+    await waitFor(() => expect(renamed.result.current.target.title).toBe("Billing on the studio"));
+    expect(renamed.result.current.target.computer?.id).toBe(STUDIO_ID);
+
+    // Another computer got the message as "Mac Studio", so the computer with that name now is not it.
+    reads.length = 0;
+    const moved = targetOf({
+      target_computer: "Mac Studio",
+      target_computer_id: "cmp_gone",
+      target_computer_name: "Mac Studio",
+    });
+    const older = targetOf({ target_computer: "Mac Studio" });
+    await Promise.all([moved.settled(), older.settled()]);
+    for (const { result } of [moved, older]) {
+      expect(result.current.target).toMatchObject({
+        ownerResolved: false,
+        computer: { id: null, name: "Mac Studio" },
+      });
+    }
+    expect(reads).toEqual([]);
   });
 
   it("Should read a sender with the address of this computer as a local one", async () => {

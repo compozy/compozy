@@ -35,6 +35,8 @@ export interface SessionMessageParty {
    * its reports, replaces the provider's mark.
    */
   alwaysOn?: ReportAgent | null;
+  /** The profile that owns the session and gives its agent a face; absent when it is not known. */
+  profileName?: string | null;
   /** Set only when the party lives in another workspace than this transcript (Gap 5). */
   workspaceName?: string | null;
   /** Set only when the party runs on another computer than this transcript. */
@@ -73,17 +75,23 @@ export interface SessionPartyFace {
 }
 
 /**
- * An agent of the same name on this computer can have another face. So a session on another
- * computer reads the agents of that computer, and one that this app cannot reach has no face.
+ * An agent of the same name can have another face in another place. So a session reads the agents of
+ * its own computer, workspace and profile, and one that this app cannot reach has no face. When the
+ * profile is not known, no catalog is read: the profile of the reader says nothing about the sender.
  */
 export function sessionPartyFace(party: SessionMessageParty): SessionPartyFace {
   const { agentName: agent, computer, workspaceId } = party;
+  const profile = party.profileName || null;
   const provider = sessionPartyMark(party);
-  if (!computer) return { agent, provider };
-  if (computer.id === null) return { agent: null, provider };
+  if (computer?.id === null) return { agent: null, provider };
   return {
     agent,
-    agentScope: { computerId: computer.id, workspace: workspaceId || null },
+    agentScope: {
+      ...(computer ? { computerId: computer.id } : {}),
+      workspace: workspaceId || null,
+      profile,
+      enabled: profile !== null,
+    },
     provider,
   };
 }

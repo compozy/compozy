@@ -307,6 +307,59 @@ describe("PermissionDataPart", () => {
     );
   });
 
+  const remoteReviewer = {
+    kind: "computer",
+    agent_name: "reviewer",
+    computer_id: "cmp_studio",
+    computer_name: "Studio",
+    session_id: "sess-reviewer",
+  };
+
+  it("Should name the agent and the computer that allowed", () => {
+    renderWithResolvedRow(
+      { ...terminalExecData, decision: "allow-always" },
+      resolvedRow("agent_session:cmp:cmp_studio/sess-reviewer", {
+        resolution: "allow-always",
+        resolver: remoteReviewer,
+      })
+    );
+
+    expect(screen.getByTestId("permission-allowed-receipt")).toHaveTextContent(
+      "Allowed by reviewer on Studio · rm -rf /var/lib/atlas/journal-backups for this project and this agent"
+    );
+  });
+
+  it("Should name the agent of the event when the interaction row is absent", () => {
+    render(
+      <PermissionDataPart
+        data={{
+          ...terminalExecData,
+          decision: "reject-once",
+          resolved_by: "agent_session:cmp:cmp_studio/sess-reviewer",
+          resolver: remoteReviewer,
+        }}
+      />
+    );
+
+    expect(screen.getByTestId("permission-rejected-notice")).toHaveTextContent(
+      "Not allowed by reviewer on Studio · rm -rf /var/lib/atlas/journal-backups did not run"
+    );
+  });
+
+  it("Should not name an agent that this reader cannot access", () => {
+    renderWithResolvedRow(
+      { ...terminalExecData, decision: "allow-once" },
+      resolvedRow("agent_session:sess-reviewer", {
+        resolution: "allow-once",
+        resolver: { hidden: true },
+      })
+    );
+
+    expect(screen.getByTestId("permission-allowed-receipt")).toHaveTextContent(
+      "Allowed by another agent"
+    );
+  });
+
   it("Should keep an allow by you in the board's bare shape", () => {
     renderWithResolvedRow(
       { ...basePermissionData, decision: "allow-once" },

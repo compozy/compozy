@@ -274,7 +274,7 @@ func readNativeSessionTurnEvents(
 			return turn, nil, err
 		}
 		for _, event := range core.EnrichDisplayEventPage(ctx, reader, info.ID, chunk) {
-			payload := core.SessionEventPayloadFromEvent(event, info)
+			payload := core.SessionEventPayloadFromEvent(core.EventWithVisibleResolver(ctx, event), info)
 			raw, err := json.Marshal(payload)
 			if err != nil {
 				return turn, nil, fmt.Errorf("encode history event: %w", err)
@@ -299,7 +299,7 @@ func (n *daemonNativeTools) sessionEventsPayload(
 ) []any {
 	payload := make([]any, 0, len(events))
 	for _, event := range core.EnrichDisplayEventPage(ctx, n.deps.Sessions, info.ID, events) {
-		payload = append(payload, core.SessionEventPayloadFromEvent(event, info))
+		payload = append(payload, core.SessionEventPayloadFromEvent(core.EventWithVisibleResolver(ctx, event), info))
 	}
 	return payload
 }

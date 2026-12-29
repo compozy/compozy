@@ -22045,6 +22045,7 @@ func TestDispatchRemoteReply(t *testing.T) {
 			call := &nativeComputerCall{
 				source: &nativeComputerForwarder{signer: link, sessions: link},
 				link:   link,
+				name:   "Studio",
 				reach: remoteproto.AgentReach{
 					Nonce: "nonce",
 				},
@@ -22055,13 +22056,31 @@ func TestDispatchRemoteReply(t *testing.T) {
 			if tc.outcome == "named profile" {
 				input = `{"profile":"team",` + input[1:]
 			}
-			_, err := call.Send(
+			result, err := call.Send(
 				t.Context(),
 				toolspkg.CallRequest{ToolID: toolspkg.ToolIDSessionPrompt, Input: json.RawMessage(input)},
 			)
 			if (err != nil) != tc.failure || !slices.Equal(link.sequence, []string{"begin", "send", tc.want}) ||
 				len(link.requests) != 1 {
 				t.Fatalf("sequence=%v signatures=%d err=%v", link.sequence, len(link.requests), err)
+			}
+			if tc.outcome != "admission" {
+				return
+			}
+			// The call holds only a selector. The result keeps the computer that got the message.
+			var receipt struct {
+				Prompt struct {
+					ComputerID   string `json:"target_computer_id"`
+					ComputerName string `json:"target_computer_name"`
+					SessionID    string `json:"target_session_id"`
+				} `json:"prompt"`
+			}
+			if err := json.Unmarshal(result.Structured, &receipt); err != nil {
+				t.Fatal(err)
+			}
+			if receipt.Prompt.ComputerID != string(link.ID()) || receipt.Prompt.ComputerName != "Studio" ||
+				receipt.Prompt.SessionID != "main" {
+				t.Fatalf("receipt = %+v, want the computer that got the message", receipt.Prompt)
 			}
 		})
 	}

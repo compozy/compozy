@@ -60,6 +60,7 @@ export { parseProviderFailure, type ProviderFailureText } from "./messages/provi
 export { isToolImagePayload } from "./messages/tool-images";
 export {
   PERMISSION_DECISIONS,
+  decisionAgent,
   isAllowPermissionDecision,
   normalizePermissionDecision,
   permissionCancellationStatus,
@@ -67,6 +68,7 @@ export {
   permissionSubject,
   primaryPermissionSubject,
   toPermissionRequest,
+  type DecisionAgent,
   type IncompletePermission,
   type PermissionDecision,
   type PermissionPartData,

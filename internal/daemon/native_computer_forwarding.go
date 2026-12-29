@@ -125,7 +125,44 @@ func (c *nativeComputerCall) Send(ctx context.Context, req toolspkg.CallRequest)
 			return result, errors.Join(err, finishErr)
 		}
 	}
-	return result, err
+	if err != nil || req.ToolID != toolspkg.ToolIDSessionPrompt {
+		return result, err
+	}
+	return withPromptTargetComputer(result, c.link.ID(), c.name), nil
+}
+
+// withPromptTargetComputer records the computer that got the message. The call holds only the
+// selector, and its name can later belong to another computer. The message was already sent, so a
+// result with another shape stays as it is.
+func withPromptTargetComputer(
+	result toolspkg.ToolResult, id remoteproto.ComputerID, name string,
+) toolspkg.ToolResult {
+	var envelope, prompt map[string]stdjson.RawMessage
+	if json.Unmarshal(result.Structured, &envelope) != nil ||
+		json.Unmarshal(envelope["prompt"], &prompt) != nil || prompt == nil {
+		return result
+	}
+	for key, value := range map[string]string{"target_computer_id": string(id), "target_computer_name": name} {
+		encoded, err := json.Marshal(value)
+		if err != nil {
+			return result
+		}
+		prompt[key] = encoded
+	}
+	encoded, err := json.Marshal(prompt, json.Deterministic(true))
+	if err != nil {
+		return result
+	}
+	envelope["prompt"] = encoded
+	structured, err := json.Marshal(envelope, json.Deterministic(true))
+	if err != nil {
+		return result
+	}
+	if result.Bytes > 0 {
+		result.Bytes += int64(len(structured) - len(result.Structured))
+	}
+	result.Structured = structured
+	return result
 }
 
 func (c *nativeComputerCall) send(ctx context.Context, req toolspkg.CallRequest) (toolspkg.ToolResult, error) {

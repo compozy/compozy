@@ -85,6 +85,7 @@ export type AgentInstanceActivity = "idle" | "working" | "waiting" | "failed" | 
 export type AgentInstancePauseReason =
   | ""
   | "manual"
+  | "agent"
   | "fatigue"
   | "unattended"
   | "daily_budget"

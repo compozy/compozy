@@ -16,6 +16,7 @@ import { getSessionDisplayTitle } from "@/systems/session/lib/session-display-ti
 import { useSessionAgentLabelOf } from "@/systems/session/hooks/use-session-display-title";
 import { useSessionPeerComputer } from "@/systems/session/hooks/use-session-peer-computer";
 import { useAgentInstances } from "@/systems/agent";
+import { useProfiles } from "@/systems/profiles";
 import { useWorkspace } from "@/systems/workspace";
 
 import type { SessionPeerAddress } from "../../lib/session-peer-computer";
@@ -34,6 +35,7 @@ export interface SessionLabelInput {
   /** What the daemon recorded with the message, used until the detail read lands. */
   agentName: string | null;
   titleAtSend?: string | null;
+  profileId?: string;
   /** The recorded computer of the other session; absent on the computer of this transcript. */
   address?: SessionPeerAddress | null;
 }
@@ -59,6 +61,7 @@ export function useSessionLabel({
   currentWorkspaceId,
   agentName,
   titleAtSend = null,
+  profileId = "",
   address = null,
 }: SessionLabelInput): SessionLabel {
   const locale = useLocale();
@@ -82,6 +85,10 @@ export function useSessionLabel({
     workspace: read.data?.workspace_id,
     profile: read.data?.profile_name,
   });
+  const recordedProfile = useRecordedProfileName(
+    reachable && read.data === undefined ? profileId : "",
+    computerId
+  );
   const alwaysOn = useAlwaysOnIdentity(reachable ? sessionId : "", computerId);
   const recorded = titleAtSend || null;
   const { title, pending } = reachable
@@ -94,6 +101,7 @@ export function useSessionLabel({
     ...alwaysOnParty(title, pending, alwaysOn),
     agentName: read.data?.agent_name || agentName,
     provider: sessionRuntimeProvider(read.data?.runtime),
+    profileName: read.data?.profile_name || recordedProfile,
     workspaceName,
     ...(computer ? { computer } : {}),
   };
@@ -147,6 +155,12 @@ function useForeignWorkspaceName({
     workspace.data?.workspace.name ?? ownerName,
     locale
   );
+}
+
+/** The name of the profile that the message recorded, until the session itself gives it. */
+function useRecordedProfileName(profileId: string, computerId: ComputerId): string | null {
+  const profiles = useProfiles(profileId !== "", computerId);
+  return profiles.data?.find(profile => profile.id === profileId)?.name ?? null;
 }
 
 /** An always-on agent's current main speaks as the agent, not as its session (S12). */

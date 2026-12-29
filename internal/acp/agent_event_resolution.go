@@ -3,6 +3,8 @@ package acp
 import (
 	"strings"
 	"time"
+
+	"github.com/compozy/compozy/internal/store"
 )
 
 // WithResolvedBy returns an event carrying the normalized interaction actor.
@@ -23,6 +25,28 @@ func (e AgentEvent) ResolvedByValue() string {
 		return ""
 	}
 	return e.payload.resolvedBy
+}
+
+// WithResolver returns an event carrying an isolated public identity of the agent that decided.
+func (e AgentEvent) WithResolver(resolver *store.InteractionResolver) AgentEvent {
+	if resolver == nil && e.currentPayload().resolver == nil {
+		return e
+	}
+	payload := e.clonePayload()
+	payload.resolver = nil
+	if resolver != nil {
+		payload.resolver = new(*resolver)
+	}
+	e.payload = normalizeAgentEventPayload(payload)
+	return e
+}
+
+// Resolver returns an isolated identity, or nil when the event names no agent.
+func (e AgentEvent) Resolver() *store.InteractionResolver {
+	if e.payload == nil || e.payload.resolver == nil {
+		return nil
+	}
+	return new(*e.payload.resolver)
 }
 
 // WithExpiresAt returns an event carrying an interaction expiry.

@@ -149,7 +149,7 @@ func (p *AgentProcess) ResolvePermission(req ApproveRequest) error {
 		p.pendingPermissionMu.Unlock()
 		return err
 	}
-	pending.resolvedBy = strings.TrimSpace(req.ResolvedBy)
+	pending.resolvedBy, pending.resolver = strings.TrimSpace(req.ResolvedBy), req.Resolver
 	if pending.resolvedBy == "" {
 		pending.resolvedBy = "operator"
 	}

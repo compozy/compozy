@@ -13509,7 +13509,11 @@ describe("SessionThread session messages", () => {
   function inboundMessage(
     id: string,
     text: string,
-    { from = senderId, inReplyTo }: { from?: string; inReplyTo?: string } = {}
+    {
+      from = senderId,
+      inReplyTo,
+      computerId,
+    }: { from?: string; inReplyTo?: string; computerId?: string } = {}
   ): SessionMessage {
     return {
       id,
@@ -13523,6 +13527,7 @@ describe("SessionThread session messages", () => {
           workspace_id: fixtureWorkspaceId(),
           hop: 1,
           ...(inReplyTo ? { in_reply_to: inReplyTo } : {}),
+          ...(computerId ? { computer_id: computerId, computer_name: "Office" } : {}),
         },
       },
       parts: [{ type: "text", text }],
@@ -13637,6 +13642,51 @@ describe("SessionThread session messages", () => {
     expect(
       within(card).getByRole("button", { name: "In reply: show the original message" })
     ).toHaveAttribute("data-target-message-id", "msg-sender-turn");
+  });
+
+  it("Should mark only the send of the computer that answered when two hold the same session", async () => {
+    const send = (computerId: string, computerName: string) =>
+      ({
+        id: `turn-${computerId}`,
+        role: "assistant",
+        metadata: { turn_id: `turn-${computerId}` },
+        parts: [
+          {
+            type: "data-compozy-session-message",
+            data: {
+              tool_call_id: `call-${computerId}`,
+              target_session_id: targetId,
+              target_computer_id: computerId,
+              target_computer_name: computerName,
+              message_id: "rel-1",
+              state: "done",
+            },
+          },
+        ],
+      }) as unknown as SessionMessage;
+    renderThreadState(
+      {
+        status: "success",
+        messages: toReadonlyThreadMessages([
+          send("cmp_b", "Office"),
+          send("cmp_c", "Lab"),
+          inboundMessage("msg-answer", "Green.", {
+            from: targetId,
+            inReplyTo: "rel-1",
+            computerId: "cmp_b",
+          }),
+        ]),
+      },
+      clientWithPeers()
+    );
+
+    expect(
+      await screen.findByRole("article", { name: `Sent to ${targetId} on Office, replied` })
+    ).toBeInTheDocument();
+    expect(screen.getByRole("article", { name: `Sent to ${targetId} on Lab` })).toBeInTheDocument();
+    expect(
+      screen.getByRole("button", { name: "In reply: show the original message" })
+    ).toHaveAttribute("data-target-message-id", "turn-cmp_b");
   });
 
   it("Should read a send as replied when its answer arrived after the watch expired (#760)", async () => {

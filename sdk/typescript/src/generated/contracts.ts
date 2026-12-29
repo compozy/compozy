@@ -5902,6 +5902,16 @@ export type Badge =
   | "needs-attention"
   | "waiting";
 
+export interface InteractionResolver {
+  kind?: string;
+  hidden?: boolean;
+  agent_name?: string;
+  computer_id?: string;
+  computer_name?: string;
+  session_id?: string;
+  session_title?: string;
+}
+
 export interface PendingInteractionPayload {
   agent?: string;
   place?: Record<string, string>;
@@ -5931,6 +5941,7 @@ export interface PendingInteractionPayload {
   resolved_at?: ISODateTime;
   resolution?: string;
   resolved_by?: string;
+  resolver?: InteractionResolver;
 }
 
 export type LineageKind = string;

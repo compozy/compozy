@@ -27,6 +27,7 @@ import (
 	"github.com/compozy/compozy/internal/store"
 	"github.com/compozy/compozy/internal/store/globaldb"
 	terminalpkg "github.com/compozy/compozy/internal/terminal"
+	"github.com/compozy/compozy/internal/transcript"
 	"github.com/compozy/compozy/internal/windowmanager"
 	workspacepkg "github.com/compozy/compozy/internal/workspace"
 	"github.com/compozy/compozy/internal/workspaceaccess"
@@ -176,6 +177,112 @@ func TestBaseHandlersSessionAttentionSurfaces(t *testing.T) {
 		if row := payload.Interactions[0]; row.Action["command"] != "deploy" || row.Resource != "deploy.sh" ||
 			row.ActionComplete || !slices.Equal(row.ActionHiddenFields, []string{"env"}) {
 			t.Fatalf("interaction action = %#v, want an incomplete action that names env", row)
+		}
+	})
+
+	t.Run("Should name the agent that decided only to a reader of that agent", func(t *testing.T) {
+		t.Parallel()
+
+		remote := store.InteractionResolver{
+			Kind: "computer", AgentName: "reviewer", ComputerID: "cmp_studio", ComputerName: "Studio",
+			SessionID: "sess-remote", SessionTitle: "Remote review",
+		}
+		local := store.InteractionResolver{
+			Kind: "session", AgentName: "coder", SessionID: "sess-agent", SessionTitle: "Local review",
+		}
+		private := store.InteractionResolver{
+			Kind: "session", AgentName: "coder", SessionID: "sess-private", SessionTitle: "Private review",
+		}
+		hidden := store.InteractionResolver{Hidden: true}
+		agent := map[string]string{
+			agentidentity.HeaderSessionID: "sess-agent",
+			agentidentity.HeaderAgent:     "coder",
+		}
+		for _, tc := range []struct {
+			name     string
+			headers  map[string]string
+			resolver store.InteractionResolver
+			want     store.InteractionResolver
+		}{
+			{name: "a person and a remote agent", resolver: remote, want: remote},
+			{name: "a person and an agent of another project", resolver: private, want: private},
+			{name: "an agent and a remote agent", headers: agent, resolver: remote, want: hidden},
+			{name: "an agent and an agent it can read", headers: agent, resolver: local, want: local},
+			{name: "an agent and an agent of another project", headers: agent, resolver: private, want: hidden},
+		} {
+			t.Run("Should answer "+tc.name, func(t *testing.T) {
+				t.Parallel()
+
+				manager := attentionRouteSessionManager()
+				status := manager.StatusFn
+				manager.StatusFn = func(ctx context.Context, id string) (*session.Info, error) {
+					if id == "sess-private" {
+						return &session.Info{ID: id, ProfileID: store.DefaultProfileID, WorkspaceID: "ws-private"}, nil
+					}
+					return status(ctx, id)
+				}
+				manager.Attention.PendingFn = func(
+					_ context.Context, sessionID string, _ []string,
+				) ([]store.PendingInteraction, error) {
+					return []store.PendingInteraction{{
+						InteractionID: "interaction-1", SessionID: sessionID,
+						Kind: store.PendingInteractionKindPermission, Status: store.PendingInteractionStatusResolved,
+						Payload: store.PendingInteractionPayload{Resolver: &tc.resolver},
+					}}, nil
+				}
+				part, err := json.Marshal(transcript.UIAgentEventPayload{
+					Type: "permission", RequestID: "request-1", Resolver: &tc.resolver,
+				})
+				if err != nil {
+					t.Fatalf("Marshal(permission part) error = %v", err)
+				}
+				manager.TranscriptPageFn = func(
+					context.Context, string, transcript.PageQuery,
+				) (transcript.Page, error) {
+					return transcript.Page{Entries: []transcript.Entry{{
+						StartSequence: 1, Sequence: 1,
+						Message: transcript.UIMessage{
+							ID: "msg-1", Role: transcript.UIRoleAssistant,
+							Parts: []transcript.UIMessagePart{{Type: "data-compozy-permission", Data: part}},
+						},
+					}}}, nil
+				}
+				fixture := newHandlerFixture(t, manager, testutil.StubObserver{}, testutil.StubWorkspaceService{})
+				fixture.Handlers.WorkspaceAccess = testutil.StubWorkspaceAccessPolicy{
+					AuthorizeFn: func(
+						_ context.Context, req workspaceaccess.Request,
+					) (workspaceaccess.Decision, error) {
+						return workspaceaccess.Decision{Allowed: req.Target.WorkspaceID != "ws-private"}, nil
+					},
+				}
+				read := func(path string, payload any) {
+					t.Helper()
+					response := testutil.PerformRequestWithHeaders(t, fixture.Engine, http.MethodGet,
+						"/workspaces/ws-1/sessions/sess-attention/"+path, nil, tc.headers)
+					if response.Code != http.StatusOK {
+						t.Fatalf("%s status = %d, want 200; body=%s", path, response.Code, response.Body.String())
+					}
+					testutil.DecodeJSONResponse(t, response, payload)
+				}
+				var interactions contract.SessionInteractionsResponse
+				read("interactions?status=resolved", &interactions)
+				if len(interactions.Interactions) != 1 || interactions.Interactions[0].Resolver == nil ||
+					*interactions.Interactions[0].Resolver != tc.want {
+					t.Fatalf("interactions = %#v, want resolver %#v", interactions.Interactions, tc.want)
+				}
+				var page contract.SessionTranscriptResponse
+				read("transcript", &page)
+				if len(page.Entries) != 1 || len(page.Entries[0].Message.Parts) != 1 {
+					t.Fatalf("transcript = %#v, want one permission part", page.Entries)
+				}
+				var receipt transcript.UIAgentEventPayload
+				if err := json.Unmarshal(page.Entries[0].Message.Parts[0].Data, &receipt); err != nil {
+					t.Fatalf("Unmarshal(permission part) error = %v", err)
+				}
+				if receipt.Resolver == nil || *receipt.Resolver != tc.want {
+					t.Fatalf("receipt resolver = %#v, want %#v", receipt.Resolver, tc.want)
+				}
+			})
 		}
 	})
 

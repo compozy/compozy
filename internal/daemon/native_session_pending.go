@@ -45,8 +45,9 @@ func (n *daemonNativeTools) sessionPending(
 	if err != nil {
 		return toolspkg.ToolResult{}, err
 	}
+	ctx = n.withResolverViewer(ctx, scope)
 	return structuredResult(
-		contract.SessionInteractionsResponse{Interactions: core.PendingInteractionPayloadsFromStore(rows)},
+		contract.SessionInteractionsResponse{Interactions: core.VisibleInteractionPayloads(ctx, rows)},
 		fmt.Sprintf("%d pending interactions", len(rows)),
 	)
 }

@@ -34,3 +34,7 @@ func (n *daemonNativeTools) creatorViewer(scope toolspkg.Scope) core.SessionMess
 	}
 	return core.SessionMessageViewer{Actor: actor, Policy: n.deps.WorkspaceAccess}
 }
+
+func (n *daemonNativeTools) withResolverViewer(ctx context.Context, scope toolspkg.Scope) context.Context {
+	return core.WithResolverViewer(ctx, n.creatorViewer(scope), n.deps.Sessions)
+}

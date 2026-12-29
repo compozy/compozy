@@ -92,6 +92,7 @@ func (m *Manager) commitApplyAttentionAgentEvent(
 		Status:        status,
 		Resolution:    resolution,
 		ResolvedBy:    resolvedBy,
+		Resolver:      event.Resolver(),
 		At:            event.Timestamp,
 	})
 	return commit, err == nil, err
@@ -194,6 +195,7 @@ func (m *Manager) commitApplyClarifyAttentionEvent(
 		Status:        status,
 		At:            event.At,
 		ResolvedBy:    event.ResolvedBy,
+		Resolver:      event.Resolver,
 	}
 	if status == store.PendingInteractionStatusResolved {
 		question := event.Request.AsQuestion()

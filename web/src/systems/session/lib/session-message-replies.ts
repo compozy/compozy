@@ -5,8 +5,10 @@
 // - the sender's side holds the "Sent to" part whose `message_id` was answered;
 // - the target's side holds the received prompt, whose rendered id can have a
 //   suffix when another message reused its authored id.
-// Message ids are chosen per send, so the same id may go to several targets:
-// sent cards and answers are keyed by the peer session plus the message id.
+// Message ids are chosen per send, so the same id may go to several targets, and two computers can
+// hold the same session id: sent cards and answers are keyed by the computer of the peer, its
+// session and the message id. A session id is unique on its computer and stays when the session
+// moves to another profile, so the profile is not part of the key.
 
 import { shallowEqual } from "@xstate/store";
 
@@ -20,6 +22,7 @@ import {
   sessionSentMessagePart,
   type SessionReplyOutcome,
   type SessionReplyMeta,
+  type SessionSentMessagePart,
 } from "./session-message-payload";
 import { createThreadStableValue, sameEntries } from "./thread-stable-value";
 import { isRecord, partTurnId, stringField } from "./timeline-message-parts";
@@ -65,9 +68,33 @@ export interface SessionMessageReplyIndex {
   receivedByMessageId: ReadonlyMap<string, string>;
 }
 
-/** The key that pairs one sent message with its answers: the peer session and the message id. */
-export function sessionReplyKey(peerSessionId: string, messageId: string): string {
-  return `${peerSessionId}\u0000${messageId}`;
+/** The other session of an exchange, on its own computer. */
+export interface SessionReplyPeer {
+  sessionId: string;
+  /** Absent on the computer of this transcript, and for a device. */
+  computerId?: string;
+  /** Names a device that has no computer ID. */
+  computerName?: string;
+}
+
+/** The key that pairs one sent message with its answers: the peer and the message id. */
+export function sessionReplyKey(peer: SessionReplyPeer, messageId: string): string {
+  const device = peer.computerId ? "" : (peer.computerName ?? "");
+  return JSON.stringify([peer.computerId ?? "", device, peer.sessionId, messageId]);
+}
+
+/**
+ * The target of a send. An older record holds only the selector: it pairs with an answer when it is
+ * the ID of the computer, and a name pairs with none.
+ */
+export function sessionSentPeer(sent: SessionSentMessagePart): SessionReplyPeer {
+  const computerId = sent.targetComputerId ?? sent.targetComputer;
+  return { sessionId: sent.targetSessionId, ...(computerId ? { computerId } : {}) };
+}
+
+/** The key of one label read in `peers`. */
+export function messagePeerKey(peer: MessagePeer): string {
+  return JSON.stringify([peer.workspaceId, peer.sessionId]);
 }
 
 /** What one message adds to the index. Most messages add nothing and share `NO_FACTS`. */
@@ -124,12 +151,13 @@ function sendFacts(
     if (partName(part) !== SESSION_MESSAGE_PART_NAME) continue;
     const sent = sessionSentMessagePart(SESSION_MESSAGE_PART_NAME, part.data);
     if (!sent) continue;
-    if (!sent.targetComputer)
+    const target = sessionSentPeer(sent);
+    if (!target.computerId)
       peers.push({ sessionId: sent.targetSessionId, workspaceId: sent.targetWorkspaceId });
     if (sent.toolCallId !== "")
       sendKeys.push(sessionSendKey(partTurnId(part, message.id), sent.toolCallId));
     if (message.role === "assistant" && sent.messageId)
-      sentKeys.push(sessionReplyKey(sent.targetSessionId, sent.messageId));
+      sentKeys.push(sessionReplyKey(target, sent.messageId));
   }
   return { sendKeys, texts, sentKeys };
 }
@@ -142,8 +170,8 @@ function receivedFacts(message: ReplyIndexMessage, peers: MessagePeer[]): Messag
   const custom = sessionMessageMetadata(message.metadata);
   const authoredId = custom ? stringField(custom, "message_id")?.trim() : undefined;
   return {
-    key: sessionReplyKey(origin.sessionId, authoredId || message.id),
-    answers: origin.inReplyTo ? sessionReplyKey(origin.sessionId, origin.inReplyTo) : null,
+    key: sessionReplyKey(origin, authoredId || message.id),
+    answers: origin.inReplyTo ? sessionReplyKey(origin, origin.inReplyTo) : null,
   };
 }
 
@@ -204,8 +232,7 @@ export function sessionMessageReplyIndex(
   for (const message of messages) {
     const facts = messageFacts(message);
     if (facts === NO_FACTS) continue;
-    for (const peer of facts.peers)
-      peers.set(sessionReplyKey(peer.workspaceId, peer.sessionId), peer);
+    for (const peer of facts.peers) peers.set(messagePeerKey(peer), peer);
     const messageId = message.id ?? "";
     if (facts.reply?.computerId) remoteTargets.set(facts.reply.watchId, facts.reply);
     if (facts.reply) outcomes.set(facts.reply.watchId, facts.reply.outcome);
@@ -235,17 +262,17 @@ export function sessionMessageReplyIndex(
 
 /**
  * The thread message holding the message `inReplyTo` names: this session's
- * "Sent to" card for `peerSessionId`, or the received prompt itself. `null`
+ * "Sent to" card for `peer`, or the received prompt itself. `null`
  * when it is not loaded.
  */
 export function sessionReplyTargetMessageId(
   index: SessionMessageReplyIndex,
   inReplyTo: string | null | undefined,
-  peerSessionId: string,
+  peer: SessionReplyPeer,
   replyDirection: "incoming" | "outgoing"
 ): string | null {
   if (!inReplyTo) return null;
   const originals =
     replyDirection === "incoming" ? index.sentByMessageId : index.receivedByMessageId;
-  return originals.get(sessionReplyKey(peerSessionId, inReplyTo)) ?? null;
+  return originals.get(sessionReplyKey(peer, inReplyTo)) ?? null;
 }

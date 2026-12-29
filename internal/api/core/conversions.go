@@ -187,6 +187,7 @@ func PendingInteractionPayloadsFromStore(values []store.PendingInteraction) []co
 			ResolvedAt:         cloneTimePtr(value.ResolvedAt),
 			Resolution:         strings.TrimSpace(value.Resolution),
 			ResolvedBy:         strings.TrimSpace(value.ResolvedBy),
+			Resolver:           value.Payload.Resolver,
 		})
 	}
 	return result

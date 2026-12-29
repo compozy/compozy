@@ -23,6 +23,9 @@ overlaps: RT-session-message-origin; RT-session-message-reply; ET-web-session-tr
 3. Repeat with a computer unknown to this client. Expect a name without a link.
 4. Repeat with a device without a computer address. Expect the device name and the explanation that replies are unavailable.
 5. Reload the receiver. Verify that the same card and attribution remain.
+6. Send a message to a linked computer, then rename that computer. Reload the sender. The sent card keeps the name of that moment and its link opens the same computer.
+7. Send the same message ID to the same session ID on two computers. A reply from one computer marks only its own send.
+8. Open a message from a profile that is not the active profile. The head uses the agent and mark of the sender's profile.
 
 No manual walk for this change. CI coverage: E2E web `session-messages.spec.ts` E2E-005 injects computer fields into the transcript. Go integration `TestDaemonComputerAgentMessage` covers the real sender.
 

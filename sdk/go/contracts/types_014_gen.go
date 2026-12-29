@@ -4,6 +4,12 @@ package contracts
 
 import "time"
 
+type JournalDetail struct {
+	Action     string `json:"action,omitempty"`
+	TargetRole string `json:"target_role,omitempty"`
+	TargetName string `json:"target_name,omitempty"`
+}
+
 type JournalEntry struct {
 	WorkspaceID string         `json:"workspace_id,omitempty"`
 	ActorKind   ActorKind      `json:"actor_kind,omitempty"`
@@ -349,31 +355,4 @@ type LoopExecutionReleasedPayload struct {
 	PreviousStatus     string    `json:"previous_status"`
 	PreviousLeaseUntil time.Time `json:"previous_lease_until"`
 	Reason             string    `json:"reason,omitempty"`
-}
-
-// LoopExecutionResponse is the public single-execution inspection projection.
-type LoopExecutionResponse struct {
-	ProfileID           string              `json:"profile_id"`
-	WorkspaceID         string              `json:"workspace_id"`
-	ID                  string              `json:"id"`
-	LoopRunID           string              `json:"loop_run_id"`
-	Kind                LoopExecutionKind   `json:"kind"`
-	Generation          *int64              `json:"generation"`
-	NodeID              *string             `json:"node_id"`
-	ItemIndex           *int64              `json:"item_index"`
-	Attempt             int64               `json:"attempt"`
-	Status              LoopExecutionStatus `json:"status"`
-	SessionID           *string             `json:"session_id"`
-	TokensUsed          int64               `json:"tokens_used"`
-	QueuedAt            time.Time           `json:"queued_at"`
-	StartedAt           *time.Time          `json:"started_at"`
-	EndedAt             *time.Time          `json:"ended_at"`
-	FailureKind         string              `json:"failure_kind"`
-	Error               *string             `json:"error"`
-	HasResult           bool                `json:"has_result"`
-	PreviousExecutionID *string             `json:"previous_execution_id"`
-	RecoveryCount       int64               `json:"recovery_count"`
-	ClaimTokenHash      *string             `json:"claim_token_hash"`
-	LeaseUntil          *time.Time          `json:"lease_until"`
-	WorktreeID          *string             `json:"worktree_id"`
 }

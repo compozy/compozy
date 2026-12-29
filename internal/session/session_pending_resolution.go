@@ -148,7 +148,7 @@ func (m *Manager) bindApprovalActor(ctx context.Context, req acp.ApproveRequest)
 	if err := req.Validate(); err != nil {
 		return acp.ApproveRequest{}, err
 	}
-	req.ResolvedBy = resolvedByFromContext(ctx, req.ResolvedBy)
+	req.ResolvedBy, req.Resolver = resolvedByFromContext(ctx, req.ResolvedBy), m.interactionResolver(ctx)
 	decision, err := AlwaysOnApprovalDecision(ctx, actingSessionID(ctx), req.Decision, m.Status)
 	if err != nil {
 		return acp.ApproveRequest{}, err
@@ -332,6 +332,7 @@ func (m *Manager) resolveOrphanedInteraction(
 		Status:        store.PendingInteractionStatusResolved,
 		Resolution:    resolution,
 		ResolvedBy:    resolvedBy,
+		Resolver:      m.interactionResolver(ctx),
 		At:            m.now().UTC(),
 		AnswerIndices: answerIndices,
 		AnswerText:    answerText,

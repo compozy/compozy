@@ -60,6 +60,11 @@ pending attention without a daemon restart. A hosted native tool whose
 approval deadline expires reports `approval_timed_out`; its canceled permission cannot be approved
 later. Read interactions again before answering a request retained in an older client view.
 
+When an agent decides, the resolved interaction and its transcript event also contain `resolver`:
+`kind`, `agent_name`, `computer_id`, `computer_name`, `session_id` and `session_title` at the time of
+the decision. A caller that cannot read that agent gets only `hidden: true`. `resolver` is absent for
+a person and for a record from an earlier release.
+
 Operator clients acquire a per-client visibility lease with
 `POST /api/workspaces/{workspace_id}/sessions/{session_id}/presence`. A first request with
 `{"visible":true}` returns `lease_id`; renew or release only that lease by sending the ID back.

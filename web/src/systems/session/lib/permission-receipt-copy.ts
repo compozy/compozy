@@ -1,4 +1,5 @@
 import {
+  type DecisionAgent,
   isAllowPermissionDecision,
   isReachRequest,
   type PermissionRequest,
@@ -17,8 +18,9 @@ import * as m from "@compozy/i18n/messages/transcript_status";
  * reach question leads with the place, and its rejection lasts for the session.
  *
  * Who decided comes from the daemon's resolved interaction row, never from the
- * transcript part: "by you" only when an operator surface answered, "another
- * agent" for a native approval from another session, "timed out" when nobody
+ * transcript part: "by you" only when an operator surface answered, the recorded names of
+ * the agent and its computer for a native approval from another session, "another agent" when
+ * the record has no names or hides them, "timed out" when nobody
  * answered, "by the runtime" when the row names the runtime (`provider`, `system`), the
  * exception or permission level for `rule` and `policy`, a repeat for `repeat_denied`,
  * and a neutral lead when no evidence names an actor. The runtime lead never says
@@ -82,6 +84,14 @@ function decisionScope(
     : null;
 }
 
+/** The agent and its computer in one phrase. An agent of this computer has no computer name. */
+function agentPhrase({ agent, computer }: DecisionAgent, locale: Locale): string {
+  const name = agent ?? m.transcript_status_unnamed_agent({}, { locale });
+  return computer
+    ? m.transcript_status_agent_on_computer({ agent: name, computer }, { locale })
+    : name;
+}
+
 /**
  * The sentence lead that carries the outcome and its provenance. An allow by you or
  * by nobody in particular stays the bare "Allowed" the board authored; a refusal
@@ -90,12 +100,15 @@ function decisionScope(
 function decisionLead(
   decision: PermissionDecision,
   actor: PermissionDecisionActor,
+  agent: DecisionAgent | null,
   locale: Locale
 ): string {
   if (isAllowPermissionDecision(decision)) {
     switch (actor) {
       case "agent":
-        return m.transcript_status_allowed_by_another_agent({}, { locale });
+        return agent
+          ? m.transcript_status_allowed_by_agent({ agent: agentPhrase(agent, locale) }, { locale })
+          : m.transcript_status_allowed_by_another_agent({}, { locale });
       case "runtime":
         return m.transcript_status_allowed_by_the_runtime({}, { locale });
       case "rule":
@@ -110,7 +123,12 @@ function decisionLead(
     case "you":
       return m.transcript_status_not_allowed_by_you({}, { locale });
     case "agent":
-      return m.transcript_status_not_allowed_by_another_agent({}, { locale });
+      return agent
+        ? m.transcript_status_not_allowed_by_agent(
+            { agent: agentPhrase(agent, locale) },
+            { locale }
+          )
+        : m.transcript_status_not_allowed_by_another_agent({}, { locale });
     case "runtime":
       return m.transcript_status_not_allowed_by_the_runtime({}, { locale });
     case "timeout":
@@ -133,7 +151,9 @@ export function permissionReceiptCopy(
   locale: Locale,
   paired = false,
   /** The name of the place in a reach question. The words of the daemon stand in for it. */
-  place?: string | null
+  place?: string | null,
+  /** The names behind the actor `agent`. */
+  agent: DecisionAgent | null = null
 ): PermissionReceiptCopy {
   switch (decision) {
     case "allow-once":
@@ -146,7 +166,7 @@ export function permissionReceiptCopy(
       return unsupportedDecision(decision);
   }
   const tone: PermissionReceiptTone = isAllowPermissionDecision(decision) ? "allowed" : "rejected";
-  const lead = decisionLead(decision, actor, locale);
+  const lead = decisionLead(decision, actor, agent, locale);
   const scope = decisionScope(permission, decision, locale);
   const reach = reachQuestion(permission);
   if (reach) {

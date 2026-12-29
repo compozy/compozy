@@ -7,6 +7,11 @@ import (
 	"time"
 )
 
+// SessionInputResult returns one durable pending input.
+type SessionInputResult struct {
+	Input SessionInput `json:"input"`
+}
+
 // SessionInputTargetParams identifies one durable pending input.
 type SessionInputTargetParams struct {
 	WorkspaceID  string `json:"workspace_id"`
@@ -350,10 +355,4 @@ type SessionReadMessage struct {
 	Origin *SessionInputOrigin `json:"origin,omitempty"`
 	Role   string              `json:"role"`
 	Text   string              `json:"text"`
-}
-
-// SessionReadParams identifies one session within the extension's workspace.
-type SessionReadParams struct {
-	WorkspaceID string `json:"workspace_id,omitempty"`
-	SessionID   string `json:"session_id"`
 }

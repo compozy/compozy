@@ -267,6 +267,7 @@ function SessionQueuedSessionMessageRow({
     currentWorkspaceId: viewWorkspaceId,
     agentName: sender.agentName,
     titleAtSend: sender.titleAtSend,
+    profileId: sender.profileId,
     address: sender,
   });
   const dispatching = prompt.status === "dispatching";

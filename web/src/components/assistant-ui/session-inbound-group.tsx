@@ -157,6 +157,7 @@ function InboundGroupToggle({
     currentWorkspaceId: context?.workspaceId ?? "",
     agentName: group.sender.agentName,
     titleAtSend: group.sender.titleAtSend,
+    profileId: group.sender.profileId,
     address: group.sender,
   });
   const count = (group.memberIds.length === 1 ? m.web_chat_message_one : m.web_chat_message_many)(

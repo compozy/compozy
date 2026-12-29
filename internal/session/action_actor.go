@@ -5,6 +5,8 @@ import (
 	"encoding/json"
 	"strings"
 
+	"github.com/compozy/compozy/internal/acp"
+	"github.com/compozy/compozy/internal/store"
 	toolspkg "github.com/compozy/compozy/internal/tools"
 )
 
@@ -94,6 +96,32 @@ func resolvedByFromContext(ctx context.Context, fallback string) string {
 		return actingDeviceActorKind + ":" + deviceID
 	}
 	return strings.TrimSpace(fallback)
+}
+
+// interactionResolver names the agent that decides an interaction, with the names of this moment.
+// It is nil for a person. A local agent that the catalog no longer has keeps only its session ID,
+// because a failed read of a name must not fail the decision.
+func (m *Manager) interactionResolver(ctx context.Context) *store.InteractionResolver {
+	if remote := ActingRemoteCaller(ctx); remote != nil {
+		kind := remoteDeviceSenderKind
+		if remote.ComputerID != "" {
+			kind = remoteComputerSenderKind
+		}
+		return store.SanitizeInteractionResolver(&store.InteractionResolver{
+			Kind: kind, AgentName: remote.AgentName,
+			ComputerID: remote.ComputerID, ComputerName: remote.DisplayName,
+			SessionID: remote.SessionID, SessionTitle: remote.Title,
+		})
+	}
+	actorID := actingSessionID(ctx)
+	if actorID == "" {
+		return nil
+	}
+	resolver := store.InteractionResolver{Kind: acp.PromptOriginKindSession, SessionID: actorID}
+	if info, err := m.Status(ctx, actorID); err == nil && info != nil {
+		resolver.AgentName, resolver.SessionTitle = info.AgentName, info.Name
+	}
+	return store.SanitizeInteractionResolver(&resolver)
 }
 
 // interactionAnswerOrigin attributes an agent's answer to that agent, so its continuation is queued as

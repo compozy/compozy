@@ -44,12 +44,14 @@ func sessionPromptArguments(raw []byte) sessionPromptInput {
 
 // sessionMessageOutput is the subset of the `compozy__session_prompt` result the card reads.
 type sessionMessageOutput struct {
-	TargetWorkspaceID string `json:"target_workspace_id"`
-	MessageID         string `json:"message_id"`
-	Mode              string `json:"mode"`
-	Delivery          string `json:"delivery"`
-	SteerDelivery     string `json:"steer_delivery"`
-	ReplyWatch        *struct {
+	TargetComputerID   string `json:"target_computer_id"`
+	TargetComputerName string `json:"target_computer_name"`
+	TargetWorkspaceID  string `json:"target_workspace_id"`
+	MessageID          string `json:"message_id"`
+	Mode               string `json:"mode"`
+	Delivery           string `json:"delivery"`
+	SteerDelivery      string `json:"steer_delivery"`
+	ReplyWatch         *struct {
 		ID string `json:"id"`
 	} `json:"reply_watch"`
 }

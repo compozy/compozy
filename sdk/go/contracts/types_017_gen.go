@@ -4,6 +4,25 @@ package contracts
 
 import "encoding/json"
 
+// ObserveHealth is the daemon-local observability health snapshot.
+type ObserveHealth struct {
+	Status             string                  `json:"status"`
+	Reasons            []HealthReason          `json:"reasons,omitempty"`
+	UptimeSeconds      int64                   `json:"uptime_seconds"`
+	ActiveSessions     int                     `json:"active_sessions"`
+	ActiveAgents       int                     `json:"active_agents"`
+	GlobalDBSizeBytes  int64                   `json:"global_db_size_bytes"`
+	SessionDBSizeBytes int64                   `json:"session_db_size_bytes"`
+	Persistence        PersistenceHealth       `json:"persistence"`
+	Retention          RetentionHealth         `json:"retention"`
+	Failures           FailureHealth           `json:"failures"`
+	AgentProbes        []ProbeResult           `json:"agent_probes,omitempty"`
+	LoopExecutions     LoopExecutionHealth     `json:"loop_executions"`
+	SchedulerPause     SchedulerPauseHealth    `json:"scheduler_pause"`
+	Activities         []SessionActivityHealth `json:"activities,omitempty"`
+	Version            string                  `json:"version"`
+}
+
 type OpenAppEffect struct {
 	App string `json:"app"`
 }
@@ -269,10 +288,4 @@ type PanelFinding struct {
 type PanelFocus struct {
 	Tab string `json:"tab"`
 	Ref int64  `json:"ref"`
-}
-
-type PanelHostCapabilities struct {
-	ProtocolVersion int      `json:"protocol_version"`
-	Blocks          []string `json:"blocks"`
-	Capabilities    []string `json:"capabilities"`
 }

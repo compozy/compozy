@@ -1603,6 +1603,38 @@ func TestManagerLifecycleCatalogTransitions(t *testing.T) {
 		})
 	}
 
+	t.Run("Should record the public identity of a remote agent that decides", func(t *testing.T) {
+		t.Parallel()
+
+		_, restarted, catalog, sessionID := newOrphanResolutionHarness(
+			t,
+			store.PendingInteractionKindPermission,
+			store.PendingInteractionPayload{Decisions: []string{"allow-once", "reject-once"}},
+		)
+		caller := remoteMessageCaller("cmp_studio")
+		caller.Ceiling.Approvals = "once"
+		ctx := WithToolActor(testutil.Context(t), toolspkg.Scope{RemoteCaller: &caller})
+		if _, err := restarted.ApprovePermission(ctx, sessionID, acp.ApproveRequest{
+			RequestID: "request-orphan",
+			Decision:  "allow-once",
+		}); err != nil {
+			t.Fatalf("ApprovePermission(remote) error = %v", err)
+		}
+		resolved, err := catalog.ListPendingInteractions(
+			ctx, sessionID, []string{store.PendingInteractionStatusResolved},
+		)
+		if err != nil || len(resolved) != 1 {
+			t.Fatalf("ListPendingInteractions() = %#v, %v, want one resolved record", resolved, err)
+		}
+		want := store.InteractionResolver{
+			Kind: "computer", AgentName: "worker", ComputerID: "cmp_studio", ComputerName: "Studio",
+			SessionID: "same-session", SessionTitle: "Build",
+		}
+		if got := resolved[0].Payload.Resolver; got == nil || *got != want {
+			t.Fatalf("resolver = %#v, want %#v", got, want)
+		}
+	})
+
 	t.Run("Should atomically resolve an orphaned permission and preserve the first winner", func(t *testing.T) {
 		t.Parallel()
 
@@ -1637,6 +1669,12 @@ func TestManagerLifecycleCatalogTransitions(t *testing.T) {
 		}
 		if len(resolved) != 1 || resolved[0].ResolvedBy != "agent_session:"+creator.ID {
 			t.Fatalf("resolved interaction = %#v, want acting session", resolved)
+		}
+		wantResolver := store.InteractionResolver{
+			Kind: "session", AgentName: "coder", SessionID: creator.ID, SessionTitle: "session",
+		}
+		if got := resolved[0].Payload.Resolver; got == nil || *got != wantResolver {
+			t.Fatalf("resolver = %#v, want %#v", got, wantResolver)
 		}
 
 		duplicate, err := restarted.ApprovePermission(ctx, sessionID, acp.ApproveRequest{

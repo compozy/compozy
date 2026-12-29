@@ -45,6 +45,8 @@ export interface SessionMessageOrigin {
   computerId?: string;
   /** The computer name when it sent, or the device name when there is no computer ID. */
   computerName?: string;
+  /** The profile of the sender on its computer; absent in an older record. */
+  profileId?: string;
 }
 
 /**
@@ -87,7 +89,11 @@ export type SessionSentCallState = "sending" | "sent" | "failed";
 
 /** The `data-compozy-session-message` part (S3). */
 export interface SessionSentMessagePart {
+  /** The selector of the call. A name can move to another computer, so it never makes a link. */
   targetComputer?: string;
+  /** The computer that got the message and its name then; absent until the result, and in an older record. */
+  targetComputerId?: string;
+  targetComputerName?: string;
   toolCallId: string;
   targetSessionId: string;
   targetWorkspaceId: string;
@@ -130,6 +136,7 @@ export function sessionMessageOriginFromPayload(
   const inReplyTo = trimmedOrNull(origin.in_reply_to);
   const computerId = trimmedOrNull(origin.computer_id);
   const computerName = trimmedOrNull(origin.computer_name);
+  const profileId = trimmedOrNull(origin.profile_id);
   return {
     sessionId,
     workspaceId: origin.workspace_id?.trim() ?? "",
@@ -141,6 +148,7 @@ export function sessionMessageOriginFromPayload(
     ...(inReplyTo ? { inReplyTo } : {}),
     ...(computerId ? { computerId } : {}),
     ...(computerName ? { computerName } : {}),
+    ...(profileId ? { profileId } : {}),
   };
 }
 
@@ -162,6 +170,7 @@ function originPayloadFromRecord(value: unknown): PromptOriginPayload | null {
     in_reply_to: stringField(value, "in_reply_to"),
     computer_id: stringField(value, "computer_id"),
     computer_name: stringField(value, "computer_name"),
+    profile_id: stringField(value, "profile_id"),
   };
 }
 
@@ -348,6 +357,8 @@ interface SessionMessagePartPayload {
   target_session_id: string;
   target_workspace_id?: string;
   target_computer?: string;
+  target_computer_id?: string;
+  target_computer_name?: string;
   message_id?: string;
   /** The requested mode (`queue` · `steer` · `interrupt`). */
   mode?: string;
@@ -371,6 +382,8 @@ function sessionMessagePartPayload(data: unknown): SessionMessagePartPayload | n
     target_session_id: targetSessionId,
     target_workspace_id: stringField(data, "target_workspace_id"),
     target_computer: stringField(data, "target_computer"),
+    target_computer_id: stringField(data, "target_computer_id"),
+    target_computer_name: stringField(data, "target_computer_name"),
     message_id: stringField(data, "message_id"),
     mode: stringField(data, "mode"),
     delivery: stringField(data, "delivery"),
@@ -415,6 +428,8 @@ export function sessionSentMessagePart(name: string, data: unknown): SessionSent
   return {
     toolCallId: part.tool_call_id.trim(),
     ...(part.target_computer ? { targetComputer: part.target_computer.trim() } : {}),
+    ...(part.target_computer_id ? { targetComputerId: part.target_computer_id.trim() } : {}),
+    ...(part.target_computer_name ? { targetComputerName: part.target_computer_name.trim() } : {}),
     targetSessionId,
     targetWorkspaceId: part.target_workspace_id?.trim() ?? "",
     messageId: trimmedOrNull(part.message_id),

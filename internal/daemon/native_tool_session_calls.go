@@ -280,6 +280,7 @@ func (n *daemonNativeTools) sessionEvents(
 	if err != nil {
 		return toolspkg.ToolResult{}, err
 	}
+	ctx = n.withResolverViewer(ctx, scope)
 	events, page, err := readNativeSessionEventPage(
 		ctx,
 		n.deps.Sessions,
@@ -317,6 +318,7 @@ func (n *daemonNativeTools) sessionHistory(
 	if err != nil {
 		return toolspkg.ToolResult{}, err
 	}
+	ctx = n.withResolverViewer(ctx, scope)
 	history, page, err := readNativeSessionHistoryPage(
 		ctx,
 		n.deps.Sessions,
@@ -364,6 +366,7 @@ func (n *daemonNativeTools) sessionDescribe(
 	if err != nil {
 		return toolspkg.ToolResult{}, err
 	}
+	ctx = n.withResolverViewer(ctx, scope)
 	events, eventsPage, err := readNativeSessionEventPage(
 		ctx,
 		n.deps.Sessions,

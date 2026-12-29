@@ -7,6 +7,23 @@ import (
 	"time"
 )
 
+// MoveSessionToProfileResponse is a daemon API value.
+type MoveSessionToProfileResponse struct {
+	Session    SessionPayload `json:"session"`
+	Original   SessionPayload `json:"original"`
+	WorktreeID string         `json:"worktree_id,omitempty"`
+	Branch     string         `json:"branch,omitempty"`
+}
+
+// MoveTarget is a daemon API value.
+type MoveTarget struct {
+	ComputerID    string `json:"computer_id"`
+	Name          string `json:"computer_name,omitempty"`
+	WorkspaceID   string `json:"workspace_id"`
+	WorkspacePath string `json:"workspace_path"`
+	ProfileID     string `json:"profile_id"`
+}
+
 // MoveTargetInspection is a daemon API value.
 type MoveTargetInspection struct {
 	ReleasePreview     *ReleasePreview `json:"release_preview,omitempty"`
@@ -424,22 +441,4 @@ type OverviewLongestSessionPayload struct {
 	AgentName       string `json:"agent_name"`
 	DurationSeconds int64  `json:"duration_seconds"`
 	Date            string `json:"date"`
-}
-
-// OverviewOutcomeDayPayload is a daemon API value.
-type OverviewOutcomeDayPayload struct {
-	Date      string `json:"date"`
-	Completed int    `json:"completed"`
-	Failed    int    `json:"failed"`
-	Canceled  int    `json:"canceled"`
-}
-
-// OverviewOutcomesPayload is a daemon API value.
-type OverviewOutcomesPayload struct {
-	WindowDays int                         `json:"window_days"`
-	Days       []OverviewOutcomeDayPayload `json:"days"`
-	Completed  int                         `json:"completed"`
-	Failed     int                         `json:"failed"`
-	Canceled   int                         `json:"canceled"`
-	SuccessPct float64                     `json:"success_pct"`
 }

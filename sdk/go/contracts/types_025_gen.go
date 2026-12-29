@@ -4,6 +4,12 @@ package contracts
 
 import "time"
 
+// SessionReadParams identifies one session within the extension's workspace.
+type SessionReadParams struct {
+	WorkspaceID string `json:"workspace_id,omitempty"`
+	SessionID   string `json:"session_id"`
+}
+
 // SessionReadResult is a bounded projection of one session's retained conversation.
 type SessionReadResult struct {
 	SessionID    string               `json:"session_id"`
@@ -280,11 +286,4 @@ type SessionUsageRow struct {
 type SessionUsageTurns struct {
 	SessionID string   `json:"session_id"`
 	TurnIDs   []string `json:"turn_ids"`
-}
-
-// SessionUsageWindow selects completed usage receipts in [from, to).
-type SessionUsageWindow struct {
-	SessionID string `json:"session_id"`
-	From      string `json:"from"`
-	To        string `json:"to"`
 }

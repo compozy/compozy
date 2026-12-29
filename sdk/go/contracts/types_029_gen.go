@@ -7,6 +7,22 @@ import (
 	"time"
 )
 
+type TerminalSubscriberEvictedPayload struct {
+	Event       HookEvent `json:"event"`
+	Timestamp   time.Time `json:"timestamp"`
+	WorkspaceID string    `json:"workspace_id"`
+	ProfileID   string    `json:"profile_id"`
+	TerminalID  string    `json:"terminal_id,omitempty"`
+	ActorKind   string    `json:"actor_kind"`
+	ActorID     string    `json:"actor_id"`
+	SessionID   string    `json:"session_id,omitempty"`
+	RunID       string    `json:"run_id,omitempty"`
+	Generation  int64     `json:"generation,omitempty"`
+	At          time.Time `json:"at"`
+	Flow        string    `json:"flow"`
+	Reason      string    `json:"reason"`
+}
+
 type ToastEffect struct {
 	Tone    string `json:"tone"`
 	Message string `json:"message"`
@@ -288,27 +304,3 @@ type TranscriptNode struct {
 	Props    json.RawMessage    `json:"props"`
 	Children []TranscriptNode   `json:"children,omitempty"`
 }
-
-type TranscriptNodeType string
-
-const (
-	TranscriptNodeTypeCard      TranscriptNodeType = "card"
-	TranscriptNodeTypeStack     TranscriptNodeType = "stack"
-	TranscriptNodeTypeText      TranscriptNodeType = "text"
-	TranscriptNodeTypeMarkdown  TranscriptNodeType = "markdown"
-	TranscriptNodeTypeBadge     TranscriptNodeType = "badge"
-	TranscriptNodeTypeMetadata  TranscriptNodeType = "metadata"
-	TranscriptNodeTypeTable     TranscriptNodeType = "table"
-	TranscriptNodeTypeStat      TranscriptNodeType = "stat"
-	TranscriptNodeTypeProgress  TranscriptNodeType = "progress"
-	TranscriptNodeTypeImage     TranscriptNodeType = "image"
-	TranscriptNodeTypeActions   TranscriptNodeType = "actions"
-	TranscriptNodeTypeChart     TranscriptNodeType = "chart"
-	TranscriptNodeTypeBreakdown TranscriptNodeType = "breakdown"
-	TranscriptNodeTypeList      TranscriptNodeType = "list"
-	TranscriptNodeTypeTimeline  TranscriptNodeType = "timeline"
-	TranscriptNodeTypeGallery   TranscriptNodeType = "gallery"
-	TranscriptNodeTypeDraft     TranscriptNodeType = "draft"
-	TranscriptNodeTypeSources   TranscriptNodeType = "sources"
-	TranscriptNodeTypeChoice    TranscriptNodeType = "choice"
-)

@@ -191,6 +191,7 @@ func SanitizePendingInteraction(interaction PendingInteraction) PendingInteracti
 		Status:        interaction.Status,
 		Resolution:    interaction.Resolution,
 		ResolvedBy:    interaction.ResolvedBy,
+		Resolver:      interaction.Payload.Resolver,
 		At:            interaction.CreatedAt,
 	}.Normalize()
 	interaction.InteractionID = content.InteractionID
@@ -200,6 +201,8 @@ func SanitizePendingInteraction(interaction PendingInteraction) PendingInteracti
 	interaction.TurnID = content.TurnID
 	interaction.Title = content.Title
 	interaction.Payload = content.Payload
+	// The answer budget of the payload does not count the resolver, so it returns after the fit.
+	interaction.Payload.Resolver = resolution.Resolver
 	interaction.Status = strings.TrimSpace(interaction.Status)
 	interaction.Resolution = resolution.Resolution
 	interaction.ResolvedBy = resolution.ResolvedBy
@@ -292,6 +295,7 @@ type PendingInteractionTransition struct {
 	Status            string
 	Resolution        string
 	ResolvedBy        string
+	Resolver          *InteractionResolver
 	At                time.Time
 	ContinuationInput *SessionInputQueueInsert
 	// AnswerIndices carries the indices the winning answer marked on a multiple
@@ -311,6 +315,7 @@ func (r PendingInteractionTransition) Normalize() PendingInteractionTransition {
 	r.Resolution = diagnostics.RedactAndBound(r.Resolution, PendingInteractionResolutionMaxBytes)
 	// The resolver is an identity such as device:<id>. Clients match it with their own ID.
 	r.ResolvedBy = diagnostics.RedactExactAndBound(r.ResolvedBy, PendingInteractionResolutionMaxBytes)
+	r.Resolver = SanitizeInteractionResolver(r.Resolver)
 	// The winning answer's companion reaches the payload the same way the
 	// resolution does: redacted and bounded before it can reach persistence.
 	r.AnswerText = BoundPendingInteractionAnswerText(r.AnswerText, PendingInteractionAnswerTextMaxBytes)

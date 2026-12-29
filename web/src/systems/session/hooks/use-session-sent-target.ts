@@ -1,8 +1,7 @@
 import { useCurrentComputerId } from "@/hooks/use-current-computer-id";
-import { useComputers } from "@/systems/computers";
 import { useAgentInstances } from "@/systems/agent";
 
-import type { SessionReplyMeta } from "../lib/session-message-payload";
+import type { SessionReplyMeta, SessionSentMessagePart } from "../lib/session-message-payload";
 import { useSessionLabel } from "../components/session-messages/use-session-label";
 
 /**
@@ -10,31 +9,24 @@ import { useSessionLabel } from "../components/session-messages/use-session-labe
  * (S12): a `delivery: held` send stays held only while that is true.
  */
 export function useSessionSentTarget({
-  sessionId,
-  targetComputer,
+  part,
   peer,
-  workspaceId,
   currentWorkspaceId,
 }: {
-  sessionId: string;
-  targetComputer?: string;
+  part: SessionSentMessagePart;
   peer?: SessionReplyMeta;
-  workspaceId: string;
   currentWorkspaceId: string;
 }) {
-  const { computers } = useComputers({ enabled: Boolean(targetComputer) });
-  const known = targetComputer
-    ? (computers.find(item => item.id === targetComputer) ??
-      computers.find(item => item.name === targetComputer))
-    : undefined;
-  const address =
-    peer ??
-    (targetComputer
-      ? { computerId: known?.id ?? targetComputer, computerName: known?.name ?? targetComputer }
-      : null);
+  const sessionId = part.targetSessionId;
+  // Only an ID finds the computer. A name can belong to another computer now, so a record that has
+  // only the name shows it without a link.
+  const address = peer ?? {
+    computerId: part.targetComputerId ?? part.targetComputer,
+    computerName: part.targetComputerName ?? part.targetComputer,
+  };
   const target = useSessionLabel({
     sessionId,
-    workspaceId,
+    workspaceId: part.targetWorkspaceId,
     currentWorkspaceId,
     agentName: peer?.targetAgentName ?? null,
     titleAtSend: peer?.targetTitle,

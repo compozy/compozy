@@ -22434,6 +22434,32 @@
         ],
         "type": "object"
       },
+      "InteractionResolver": {
+        "properties": {
+          "agent_name": {
+            "type": "string"
+          },
+          "computer_id": {
+            "type": "string"
+          },
+          "computer_name": {
+            "type": "string"
+          },
+          "hidden": {
+            "type": "boolean"
+          },
+          "kind": {
+            "type": "string"
+          },
+          "session_id": {
+            "type": "string"
+          },
+          "session_title": {
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
       "Inventory": {
         "properties": {
           "generated_at": {
@@ -34212,6 +34238,19 @@
           },
           "resolved_by": {
             "type": "string"
+          },
+          "resolver": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/InteractionResolver"
+              },
+              {
+                "enum": [
+                  null
+                ],
+                "nullable": true
+              }
+            ]
           },
           "resource": {
             "type": "string"

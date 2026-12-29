@@ -1,4 +1,6 @@
 import {
+  type DecisionAgent,
+  decisionAgent,
   isAgentEventPayload,
   isAllowPermissionDecision,
   isReachRequest,
@@ -110,6 +112,50 @@ const REFUSED_BY: Readonly<Record<string, DecisionMessages>> = {
   },
 };
 
+/** The decisions of an agent whose names the computer recorded. */
+const BY_NAMED_AGENT = {
+  allowed: {
+    once: m.mobile_transcript_allowed_named_once,
+    session: m.mobile_transcript_allowed_named_session,
+    always: m.mobile_transcript_allowed_named_always,
+  },
+  refused: {
+    once: m.mobile_transcript_refused_named_once,
+    session: m.mobile_transcript_refused_named_session,
+    always: m.mobile_transcript_refused_named_always,
+  },
+} as const;
+
+/** The words of `resolved_by` that name a group. The ID behind `agent_session:` names nobody. */
+function decisionActor(resolvedBy: string | undefined): string {
+  return resolvedBy?.startsWith("agent_session:") ? "agent" : (resolvedBy ?? "");
+}
+
+/** The agent and its computer in one phrase. An agent of the same computer has no computer name. */
+function agentPhrase({ agent, computer }: DecisionAgent, locale: Locale): string {
+  const name = agent ?? m.mobile_transcript_unnamed_agent({}, { locale });
+  return computer
+    ? m.mobile_transcript_agent_on_computer({ agent: name, computer }, { locale })
+    : name;
+}
+
+/** The sentence of a decision: who decided, and for how long. */
+function decisionSentence(
+  data: CompozyPermissionData,
+  allowed: boolean,
+  scope: keyof DecisionMessages,
+  locale: Locale
+): string {
+  const actor = decisionActor(data.resolved_by);
+  const agent = actor === "agent" ? decisionAgent(data.resolver) : null;
+  if (agent) {
+    const named = BY_NAMED_AGENT[allowed ? "allowed" : "refused"][scope];
+    return named({ agent: agentPhrase(agent, locale) }, { locale });
+  }
+  const messages = allowed ? (ALLOWED_BY[actor] ?? ALLOWED) : (REFUSED_BY[actor] ?? REFUSED);
+  return (messages[scope] ?? messages.once)({}, { locale });
+}
+
 function isPermission(data: unknown): data is CompozyPermissionData {
   return isAgentEventPayload(data) && typeof data.request_id === "string";
 }
@@ -134,7 +180,6 @@ function decisionScope(
 /** Reads a settled request. An open one has its own card below the transcript. */
 export function permissionReceipt(data: unknown, locale: Locale): PermissionReceipt | null {
   if (!isPermission(data)) return null;
-  const actor = data.resolved_by ?? "";
   const request = toPermissionRequest(data);
   const reach = reachQuestion(request);
   const asked = reach?.action ?? request;
@@ -144,7 +189,7 @@ export function permissionReceipt(data: unknown, locale: Locale): PermissionRece
     m.mobile_transcript_work_in({ place: reachPlaceName(reach.place, locale) }, { locale });
   const common = {
     toolCallId: data.provider_tool_call_id?.trim() || data.tool_call_id?.trim() || null,
-    automatic: actor === "policy" || actor === "rule",
+    automatic: data.resolved_by === "policy" || data.resolved_by === "rule",
   };
   const canceled = permissionCancellationStatus(data);
   if (canceled) {
@@ -163,11 +208,9 @@ export function permissionReceipt(data: unknown, locale: Locale): PermissionRece
   const decision = normalizePermissionDecision(data.decision);
   if (!decision) return null;
   const allowed = isAllowPermissionDecision(decision);
-  const messages = allowed ? (ALLOWED_BY[actor] ?? ALLOWED) : (REFUSED_BY[actor] ?? REFUSED);
   // Without a command or a file, the request is named by its tool.
   const named = place ? ` · ${place}` : subject ? "" : ` · ${request.toolName}`;
-  const message = messages[decisionScope(decision, request)] ?? messages.once;
-  const short = message({}, { locale });
+  const short = decisionSentence(data, allowed, decisionScope(decision, request), locale);
   return {
     ...common,
     allowed,

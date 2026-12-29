@@ -20,7 +20,7 @@ type Creator struct {
 }
 
 func RemoteCreator(c *toolspkg.RemoteCaller) Creator {
-	kind := "device"
+	kind := remoteDeviceSenderKind
 	if c.ComputerID != "" {
 		kind = remoteComputerSenderKind
 	}

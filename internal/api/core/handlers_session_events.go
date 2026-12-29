@@ -88,7 +88,10 @@ func (h *BaseHandlers) SessionEvents(c *gin.Context) {
 
 	payload := make([]contract.SessionEventPayload, 0, len(events))
 	for _, event := range EnrichDisplayEventPage(c.Request.Context(), h.Sessions, sessionID, events) {
-		payload = append(payload, SessionEventPayloadFromEvent(event, info))
+		payload = append(
+			payload,
+			SessionEventPayloadFromEvent(EventWithVisibleResolver(c.Request.Context(), event), info),
+		)
 	}
 
 	c.JSON(http.StatusOK, contract.SessionEventsResponse{Events: payload})

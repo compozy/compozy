@@ -1,5 +1,7 @@
 import {
   type CompozyPermissionData,
+  type DecisionAgent,
+  decisionAgent,
   normalizePermissionDecision,
   permissionCancellationStatus,
   type PermissionRequest,
@@ -25,6 +27,7 @@ import {
 import {
   interactionExpiredByRestart,
   permissionDecisionActor,
+  permissionDecisionResolver,
   permissionOccurrenceKey,
   type PermissionDecisionActor,
 } from "../lib/session-pending-interactions";
@@ -39,6 +42,8 @@ export interface PermissionReceiptProps {
    * `unknown`, which names nobody: the transcript part alone never proves an actor.
    */
   actor?: PermissionDecisionActor;
+  /** The names behind the actor `agent`. Null keeps the words "another agent". */
+  agent?: DecisionAgent | null;
   paired?: boolean;
   /** The name of the place in a reach question. */
   place?: string | null;
@@ -53,13 +58,14 @@ export function PermissionReceipt({
   permission,
   decision,
   actor = "unknown",
+  agent,
   paired,
   place,
   askedAt,
 }: PermissionReceiptProps) {
   const locale = useLocale();
 
-  const copy = permissionReceiptCopy(permission, decision, actor, locale, paired, place);
+  const copy = permissionReceiptCopy(permission, decision, actor, locale, paired, place, agent);
   return (
     <Receipt
       tone={copy.tone}
@@ -182,14 +188,12 @@ function PermissionRecord({
   const permission = toPermissionRequest(data);
   const decision = normalizePermissionDecision(data.decision);
   if (decision !== null) {
-    const actor = permissionDecisionActor(
-      renderContext?.resolvedInteractions.get(data.request_id),
-      data.resolved_by,
-      data.original_denial_actor
-    );
+    const row = renderContext?.resolvedInteractions.get(data.request_id);
+    const actor = permissionDecisionActor(row, data.resolved_by, data.original_denial_actor);
     return (
       <PermissionReceipt
         actor={actor}
+        agent={decisionAgent(permissionDecisionResolver(row, data.resolver, data.resolved_by))}
         paired={paired}
         place={place}
         askedAt={data.timestamp}

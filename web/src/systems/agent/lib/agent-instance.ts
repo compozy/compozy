@@ -19,6 +19,9 @@ const PAUSE_COPY = (
   get manual() {
     return m.agent_paused_by_you({}, { locale });
   },
+  get agent() {
+    return m.agent_paused_by_another_agent({}, { locale });
+  },
   get daily_budget() {
     return m.agent_paused_by_its_daily_budget_review_todays_usage({}, { locale });
   },

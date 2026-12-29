@@ -17472,6 +17472,15 @@ export interface components {
       enable_error?: components["schemas"]["ExtensionEnableError"] | null;
       extension: components["schemas"]["ExtensionPayload"];
     };
+    InteractionResolver: {
+      agent_name?: string;
+      computer_id?: string;
+      computer_name?: string;
+      hidden?: boolean;
+      kind?: string;
+      session_id?: string;
+      session_title?: string;
+    };
     Inventory: {
       /** Format: date-time */
       generated_at: string;
@@ -20715,6 +20724,7 @@ export interface components {
       /** Format: date-time */
       resolved_at?: string | null;
       resolved_by?: string;
+      resolver?: components["schemas"]["InteractionResolver"] | null;
       resource?: string;
       session_id: string;
       status: string;

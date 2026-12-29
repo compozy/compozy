@@ -16,7 +16,10 @@ import (
 )
 
 const replyPollBatch = 64
-const remoteComputerSenderKind = "computer"
+const (
+	remoteComputerSenderKind = "computer"
+	remoteDeviceSenderKind   = "device"
+)
 
 func computerReplyKey(computerID, sessionID string) string {
 	return "cmp:" + computerID + "/" + sessionID

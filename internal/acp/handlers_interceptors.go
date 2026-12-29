@@ -167,7 +167,27 @@ func (p *AgentProcess) emitPermissionEvent(
 	raw json.RawMessage,
 	expiresAt ...time.Time,
 ) {
-	event := AgentEvent{
+	event := newPermissionEvent(
+		sessionID, turnID, requestID, title, toolCallID, resource, decision, resolvedBy, raw,
+	)
+	if len(expiresAt) > 0 {
+		event = event.WithExpiresAt(expiresAt[0])
+	}
+	p.deliverPermissionEvent(event)
+}
+
+func newPermissionEvent(
+	sessionID string,
+	turnID string,
+	requestID string,
+	title string,
+	toolCallID string,
+	resource string,
+	decision permissionDecision,
+	resolvedBy string,
+	raw json.RawMessage,
+) AgentEvent {
+	return AgentEvent{
 		Type:       EventTypePermission,
 		SessionID:  sessionID,
 		TurnID:     turnID,
@@ -179,9 +199,9 @@ func (p *AgentProcess) emitPermissionEvent(
 		Decision:   string(decision),
 		Raw:        CloneRawMessage(raw),
 	}.WithRequestID(requestID).WithResolvedBy(resolvedBy).WithEventID("permission:" + rand.Text())
-	if len(expiresAt) > 0 {
-		event = event.WithExpiresAt(expiresAt[0])
-	}
+}
+
+func (p *AgentProcess) deliverPermissionEvent(event AgentEvent) {
 	// Prompt delivery owns transcript ordering while its channel remains open.
 	delivered := p.emitPromptEvent(event)
 	if p.permissionEventHandler != nil {

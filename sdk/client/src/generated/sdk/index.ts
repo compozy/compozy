@@ -2625,6 +2625,7 @@ export type {
   InstallExtensionResponse,
   InstallExtensionResponse2,
   InstallExtensionResponses,
+  InteractionResolver,
   Inventory,
   InvokeCmdPaletteCommandData,
   InvokeCmdPaletteCommandError,

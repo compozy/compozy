@@ -7,6 +7,19 @@ import (
 	"time"
 )
 
+// LoopAmendmentValueSummary is a daemon API value.
+type LoopAmendmentValueSummary struct {
+	ByteSize    int    `json:"byte_size"`
+	ContentHash string `json:"content_hash"`
+}
+
+// LoopAnnotationPayload is a daemon API value.
+type LoopAnnotationPayload struct {
+	NodeID string  `json:"node_id"`
+	X      float64 `json:"x"`
+	Y      float64 `json:"y"`
+}
+
 // LoopAnnotationsResponse is a daemon API value.
 type LoopAnnotationsResponse struct {
 	Annotations []LoopAnnotationPayload `json:"annotations"`
@@ -434,14 +447,4 @@ type LoopGenerationOutput struct {
 	NextAttemptAt   *time.Time           `json:"next_attempt_at,omitempty"`
 	FailureClass    string               `json:"failure_class,omitempty"`
 	Disposition     string               `json:"disposition,omitempty"`
-}
-
-// LoopGenerationPayload is a daemon API value.
-type LoopGenerationPayload struct {
-	Generation       int64                    `json:"generation"`
-	ParentGeneration int64                    `json:"parent_generation"`
-	Origin           LoopGenerationOrigin     `json:"origin"`
-	RouteCauses      []LoopRouteCausePayload  `json:"route_causes"`
-	Verdicts         []LoopGateVerdictPayload `json:"verdicts"`
-	Outputs          []LoopGenerationOutput   `json:"outputs"`
 }

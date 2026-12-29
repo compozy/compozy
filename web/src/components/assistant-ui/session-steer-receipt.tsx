@@ -79,7 +79,7 @@ function SessionPeerReceipt({
           <SessionMessageReplyTo
             replyDirection="incoming"
             inReplyTo={origin.inReplyTo}
-            peerSessionId={origin.sessionId}
+            peer={origin}
           />
         ) : undefined
       }

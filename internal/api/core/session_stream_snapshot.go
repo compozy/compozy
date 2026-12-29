@@ -69,7 +69,7 @@ func (h *BaseHandlers) writeTranscriptSnapshot(
 		WorkspacePath:      workspacePath,
 		Epoch:              transcriptEpoch(info),
 		Generation:         page.Generation,
-		Entries:            transcriptEntriesFor(ctx, page.Entries),
+		Entries:            transcriptEntriesFor(ctx, sessionID, page.Entries),
 		MaxSequence:        page.MaxSequence,
 		HasOlder:           page.HasOlder,
 		NextBeforeSequence: page.NextBeforeSequence,

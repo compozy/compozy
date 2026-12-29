@@ -34,6 +34,7 @@ export type PermissionPartData = Pick<
   | "request_id"
   | "decision"
   | "resolved_by"
+  | "resolver"
   | "timestamp"
   | "title"
   | "action"
@@ -72,6 +73,20 @@ export interface PermissionRequest {
 export function normalizePermissionDecision(value: unknown): PermissionDecision | null {
   const decision = typeof value === "string" ? value.trim() : "";
   return PERMISSION_DECISIONS.find(known => known === decision) ?? null;
+}
+
+/** The recorded names of the agent that decided. A side is null when the record has no name for it. */
+export interface DecisionAgent {
+  agent: string | null;
+  computer: string | null;
+}
+
+/** The agent to name, or null for an old record, a hidden agent and an agent without a name. */
+export function decisionAgent(resolver: PermissionPartData["resolver"]): DecisionAgent | null {
+  if (!resolver || resolver.hidden) return null;
+  const agent = resolver.agent_name?.trim() || null;
+  const computer = resolver.computer_name?.trim() || null;
+  return agent || computer ? { agent, computer } : null;
 }
 
 export function permissionCancellationStatus(
