@@ -5,7 +5,7 @@ import { uncertainMail, heldMailEntry } from "../held-story-entries";
 import { LocaleProvider } from "@compozy/i18n/react";
 import { act, fireEvent, render, screen } from "@testing-library/react-native";
 import { useState } from "react";
-import { Dimensions, Text } from "react-native";
+import { AppState, Dimensions, Text } from "react-native";
 
 import { createFixtureNeedsYou } from "@/data/fixture-needs-you";
 import { fixtureRequests, type RequestFixture } from "@/data/needs-you-fixtures";
@@ -383,6 +383,41 @@ describe("Held actions", () => {
     list: async () => [],
     resolve,
     read: async () => ({ approval: { ...completed.approval, edited: true } }),
+  });
+
+  it("Should poll a dispatch only in the foreground and stop when the card unmounts", async () => {
+    jest.useFakeTimers();
+    const app = jest.replaceProperty(AppState, "currentState", "background");
+    try {
+      const dispatch = {
+        approval: { approval_status: "approved", execution_status: "dispatching" },
+      };
+      const read = jest.fn(async () => dispatch);
+      const store = new NeedsYouStore({
+        api: {
+          ...createFixtureNeedsYou([], { deviceId: "phone", latencyMs: 0 }),
+          held: { ...api(async () => completed), read },
+        },
+        selfDeviceId: "phone",
+      });
+      const view = await render(
+        <NeedsYouStoreProvider store={store} confirm={async () => true}>
+          <RequestCard entry={heldMailEntry(dispatch.approval)} now={FIXTURE_NOW} />
+        </NeedsYouStoreProvider>
+      );
+      const tick = () => act(async () => void (await jest.advanceTimersByTimeAsync(2000)));
+      await tick();
+      expect(read).not.toHaveBeenCalled();
+      app.replaceValue("active");
+      await tick();
+      expect(read).toHaveBeenCalledTimes(1);
+      await view.unmount();
+      await tick();
+      expect(read).toHaveBeenCalledTimes(1);
+    } finally {
+      app.restore();
+      jest.useRealTimers();
+    }
   });
 
   it("Should approve only the displayed recipient edits after biometric confirmation", async () => {

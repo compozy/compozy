@@ -27,63 +27,17 @@ interface Props {
 
 export function HeldActionCard(props: Props) {
   const { entry, action: initial, docked = false, onEdit } = props;
-  const { action, send, busy, issue, other, clear, visible } = useHeldDecision(entry, initial);
-  const { approval, operation } = action;
-  const [mode, setMode] = useState<"view" | "edit" | "deny">(props.startEditing ? "edit" : "view");
-  const [draft, setDraft] = useState<Record<string, string>>({});
-  const [note, setNote] = useState("");
+  const decision = useHeldDecision(entry, initial);
+  const { action, busy, issue, clear, visible } = decision;
+  const { approval } = action;
+  const form = useDecisionForm(props, decision);
+  const { fields, editing, denying, draft, note, setNote, setDraft } = form;
   const locale = useLocale();
   const l = { locale };
   const current = useNow();
   const now = props.now ?? current;
-  const expiry = approval?.expires_at ? new Date(approval.expires_at) : null;
-  const expired =
-    approval?.approval_status === "timeout" ||
-    (approval?.approval_status === "pending" && expiry && +expiry <= +now);
-  const fields = approval ? editableFields(approval) : [];
   const fixed = approval ? fixedArguments(approval) : "";
-  const editing = mode === "edit" && fields.length > 0;
-  const denying = mode === "deny";
-  const phase = approval?.execution_status;
-  const elsewhere =
-    other ||
-    (entry.phase.kind !== "settled" &&
-      initial.approval?.approval_status === "approved" &&
-      approval?.edited);
-  function outcome() {
-    if (
-      issue?.kind === "changed" ||
-      (approval?.error &&
-        typeof approval.error === "object" &&
-        "code" in approval.error &&
-        approval.error.code === "approval_no_longer_valid")
-    )
-      return m.mobile_needs_you_held_changed({}, l);
-    if (expired) return m.mobile_needs_you_held_expired({}, l);
-    if (issue?.kind === "answered" || elsewhere)
-      return approval?.edited
-        ? m.mobile_needs_you_held_edited({}, l)
-        : m.mobile_needs_you_held_other({}, l);
-    if (operation?.state === "resolved")
-      return operation.sent
-        ? m.mobile_needs_you_held_sent({}, l)
-        : m.mobile_needs_you_held_unsent({}, l);
-    if (phase === "dispatching") return m.mobile_needs_you_held_sending({}, l);
-    if (phase === "completed") return m.mobile_needs_you_held_done({}, l);
-    if (phase === "failed") return m.mobile_needs_you_held_failed({}, l);
-    if (phase === "uncertain") return m.mobile_needs_you_held_unknown_result({}, l);
-    switch (approval?.approval_status) {
-      case "approved":
-        return m.mobile_needs_you_held_approved({}, l);
-      case "denied":
-        return m.mobile_needs_you_held_denied({}, l);
-      case "canceled":
-        return m.mobile_needs_you_held_canceled({}, l);
-      default:
-        return null;
-    }
-  }
-  const receipt = outcome();
+  const receipt = heldReceipt(props, decision, now, locale);
   useAnnouncement(
     !visible
       ? null
@@ -94,49 +48,11 @@ export function HeldActionCard(props: Props) {
               ? m.mobile_needs_you_held_offline({}, l)
               : null))
   );
-  const returnFocus = useRef(false);
   if (!visible) return null;
   const invalid = issue?.kind === "invalid" ? m.mobile_needs_you_held_invalid({}, l) : null;
-  const changeMode = (value: typeof mode) => {
-    clear();
-    setDraft({});
-    setNote("");
-    returnFocus.current = editing && value === "view";
-    setMode(value);
-  };
-  const title =
-    operation?.tool_id ??
-    approval?.title ??
-    approval?.tool_id ??
-    m.mobile_needs_you_held_request({}, l);
   const content = (
     <View className="gap-3">
-      <Text variant="heading" tone="strong">
-        {title}
-      </Text>
-      {!!approval?.reason && <Text tone="secondary">{approval.reason}</Text>}
-      {!!expiry && approval?.requested_at && !expired && !receipt && (
-        <Text variant="meta" tone={+expiry - +now < 3600000 ? "warning" : "muted"}>
-          {m.mobile_needs_you_held_waiting(
-            {
-              age: formatShortTime(new Date(approval.requested_at), now, locale),
-              left: formatShortTime(now, expiry, locale),
-            },
-            l
-          )}
-        </Text>
-      )}
-      {operation && (
-        <>
-          {!!operation.target && <Text weight="medium">{operation.target}</Text>}
-          {!!operation.content && <Text>{operation.content}</Text>}
-          {!receipt && (
-            <Text variant="heading" tone="destructive">
-              {m.mobile_needs_you_held_unknown({}, l)}
-            </Text>
-          )}
-        </>
-      )}
+      <HeldSummary action={action} now={now} receipt={receipt} />
       {fields.map((field, index) =>
         editing && !receipt ? (
           <TextField
@@ -178,28 +94,189 @@ export function HeldActionCard(props: Props) {
           onChangeText={setNote}
         />
       )}
-      {receipt && (
-        <Text
-          accessibilityLiveRegion="polite"
-          tone={
-            phase === "failed" || phase === "uncertain"
-              ? "destructive"
-              : phase === "completed"
-                ? "success"
-                : "secondary"
-          }
-        >
-          {receipt}
-        </Text>
-      )}
-      {receipt && approval?.result != null && (
+      {receipt && <HeldResult action={action} receipt={receipt} />}
+    </View>
+  );
+  const controls = receipt ? null : (
+    <HeldControls
+      decision={decision}
+      invalid={fields.some(f => f.path === issue?.field) ? null : invalid}
+      form={form}
+      onEdit={onEdit}
+    />
+  );
+  return props.screen ? (
+    <HeldScreen {...props} controls={controls}>
+      {content}
+    </HeldScreen>
+  ) : (
+    <View className="gap-3">
+      <AskBody docked={docked}>{content}</AskBody>
+      {controls}
+    </View>
+  );
+}
+
+type Decision = ReturnType<typeof useHeldDecision>;
+
+function heldReceipt(
+  { entry, action: initial }: Props,
+  { action, issue, other }: Decision,
+  now: Date,
+  locale: ReturnType<typeof useLocale>
+) {
+  const l = { locale };
+  const { approval, operation } = action;
+  const phase = approval?.execution_status;
+  const expiry = approval?.expires_at ? new Date(approval.expires_at) : null;
+  const expired =
+    approval?.approval_status === "timeout" ||
+    (approval?.approval_status === "pending" && expiry && +expiry <= +now);
+  const elsewhere =
+    other ||
+    (entry.phase.kind !== "settled" &&
+      initial.approval?.approval_status === "approved" &&
+      approval?.edited);
+
+  if (
+    issue?.kind === "changed" ||
+    (approval?.error &&
+      typeof approval.error === "object" &&
+      "code" in approval.error &&
+      approval.error.code === "approval_no_longer_valid")
+  )
+    return m.mobile_needs_you_held_changed({}, l);
+  if (expired) return m.mobile_needs_you_held_expired({}, l);
+  if (issue?.kind === "answered" || elsewhere)
+    return approval?.edited
+      ? m.mobile_needs_you_held_edited({}, l)
+      : m.mobile_needs_you_held_other({}, l);
+  if (operation?.state === "resolved")
+    return operation.sent
+      ? m.mobile_needs_you_held_sent({}, l)
+      : m.mobile_needs_you_held_unsent({}, l);
+  if (phase === "dispatching") return m.mobile_needs_you_held_sending({}, l);
+  if (phase === "completed") return m.mobile_needs_you_held_done({}, l);
+  if (phase === "failed") return m.mobile_needs_you_held_failed({}, l);
+  if (phase === "uncertain") return m.mobile_needs_you_held_unknown_result({}, l);
+  switch (approval?.approval_status) {
+    case "approved":
+      return m.mobile_needs_you_held_approved({}, l);
+    case "denied":
+      return m.mobile_needs_you_held_denied({}, l);
+    case "canceled":
+      return m.mobile_needs_you_held_canceled({}, l);
+    default:
+      return null;
+  }
+}
+
+function HeldResult({ action, receipt }: { action: HeldAction; receipt: string }) {
+  const { approval } = action;
+  const phase = approval?.execution_status;
+  return (
+    <>
+      <Text
+        accessibilityLiveRegion="polite"
+        tone={
+          phase === "failed" || phase === "uncertain"
+            ? "destructive"
+            : phase === "completed"
+              ? "success"
+              : "secondary"
+        }
+      >
+        {receipt}
+      </Text>
+      {approval?.result != null && (
         <Text selectable variant="code">
           {displayValue(approval.result)}
         </Text>
       )}
-    </View>
+    </>
   );
-  const controls = receipt ? null : (
+}
+
+function HeldSummary({
+  action,
+  now,
+  receipt,
+}: {
+  action: HeldAction;
+  now: Date;
+  receipt: string | null;
+}) {
+  const locale = useLocale();
+  const l = { locale };
+  const { approval, operation } = action;
+  const expiry = approval?.expires_at ? new Date(approval.expires_at) : null;
+  const title =
+    operation?.tool_id ??
+    approval?.title ??
+    approval?.tool_id ??
+    m.mobile_needs_you_held_request({}, l);
+  return (
+    <>
+      <Text variant="heading" tone="strong">
+        {title}
+      </Text>
+      {!!approval?.reason && <Text tone="secondary">{approval.reason}</Text>}
+      {!!expiry && approval?.requested_at && !receipt && (
+        <Text variant="meta" tone={+expiry - +now < 3600000 ? "warning" : "muted"}>
+          {m.mobile_needs_you_held_waiting(
+            {
+              age: formatShortTime(new Date(approval.requested_at), now, locale),
+              left: formatShortTime(now, expiry, locale),
+            },
+            l
+          )}
+        </Text>
+      )}
+      {operation && (
+        <>
+          {!!operation.target && <Text weight="medium">{operation.target}</Text>}
+          {!!operation.content && <Text>{operation.content}</Text>}
+          {!receipt && (
+            <Text variant="heading" tone="destructive">
+              {m.mobile_needs_you_held_unknown({}, l)}
+            </Text>
+          )}
+        </>
+      )}
+    </>
+  );
+}
+
+function useDecisionForm(props: Props, { action, clear }: Decision) {
+  const [mode, setMode] = useState<"view" | "edit" | "deny">(props.startEditing ? "edit" : "view");
+  const [draft, setDraft] = useState<Record<string, string>>({});
+  const [note, setNote] = useState("");
+  const fields = action.approval ? editableFields(action.approval) : [];
+  const editing = mode === "edit" && fields.length > 0;
+  const denying = mode === "deny";
+  const changeMode = (value: typeof mode) => {
+    clear();
+    setDraft({});
+    setNote("");
+    setMode(value);
+  };
+  return { fields, editing, denying, draft, note, setNote, setDraft, changeMode };
+}
+
+interface ControlProps {
+  decision: Decision;
+  invalid: string | null;
+  form: ReturnType<typeof useDecisionForm>;
+  onEdit: Props["onEdit"];
+}
+
+function HeldControls({ decision, invalid, form, onEdit }: ControlProps) {
+  const l = { locale: useLocale() };
+  const { action, busy, issue, send } = decision;
+  const { approval, operation } = action;
+  const { fields, editing, denying, draft, note, changeMode } = form;
+  const returnFocus = useRef(false);
+  return (
     <View className="gap-2">
       {busy && (
         <Text accessibilityLiveRegion="polite">{m.mobile_needs_you_held_submitting({}, l)}</Text>
@@ -209,7 +286,7 @@ export function HeldActionCard(props: Props) {
           {m.mobile_needs_you_held_offline({}, l)}
         </Text>
       )}
-      {!!invalid && !fields.some(f => f.path === issue?.field) && (
+      {!!invalid && (
         <Text accessibilityLiveRegion="polite" tone="destructive">
           {invalid}
         </Text>
@@ -266,7 +343,10 @@ export function HeldActionCard(props: Props) {
                     ? m.mobile_needs_you_held_discard({}, l)
                     : m.mobile_needs_you_held_cancel({}, l)
                 }
-                onPress={() => changeMode("view")}
+                onPress={() => {
+                  returnFocus.current = editing;
+                  changeMode("view");
+                }}
               />
             ) : (
               <View className="flex-row gap-2">
@@ -303,16 +383,6 @@ export function HeldActionCard(props: Props) {
           </>
         )
       )}
-    </View>
-  );
-  return props.screen ? (
-    <HeldScreen {...props} controls={controls}>
-      {content}
-    </HeldScreen>
-  ) : (
-    <View className="gap-3">
-      <AskBody docked={docked}>{content}</AskBody>
-      {controls}
     </View>
   );
 }

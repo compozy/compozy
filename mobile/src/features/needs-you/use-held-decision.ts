@@ -10,6 +10,43 @@ import { requestTarget, type NeedsYouEntry } from "./needs-you-store";
 
 type Issue = { kind: "offline" | "invalid" | "changed" | "answered"; field?: string | null };
 
+// Schedule the next read only after the previous one finishes.
+function pollDispatch(
+  read: () => Promise<HeldAction>,
+  finish: (result: HeldAction) => void,
+  changed: () => void
+) {
+  let active = true;
+  const tick = () => {
+    void poll();
+  };
+  let timer = setTimeout(tick, 2000);
+
+  async function poll() {
+    if (AppState.currentState === "active") {
+      try {
+        const result = await read();
+        if (!active) return;
+        if (result.approval?.execution_status !== "dispatching") {
+          finish(result);
+          return;
+        }
+      } catch (cause) {
+        if (active && toComputerApiError(cause).code === "approval_no_longer_valid") {
+          changed();
+          return;
+        }
+      }
+    }
+    if (active) timer = setTimeout(tick, 2000);
+  }
+
+  return () => {
+    active = false;
+    clearTimeout(timer);
+  };
+}
+
 export function useHeldDecision(entry: NeedsYouEntry, initial: HeldAction) {
   const context = useHeldContext();
   const api = context?.store.heldApi;
@@ -24,32 +61,14 @@ export function useHeldDecision(entry: NeedsYouEntry, initial: HeldAction) {
   const store = context?.store;
   useEffect(() => {
     if (!api || !store || !running) return;
-    let active = true;
-    let timer: ReturnType<typeof setTimeout>;
-    const poll = async () => {
-      if (AppState.currentState === "active") {
-        try {
-          const result = await api.read({ computerId, sessionId, workspaceId, requestId });
-          if (!active) return;
-          if (result.approval?.execution_status !== "dispatching") {
-            setAnswer(result);
-            store.finishHeld(entry, result, other);
-            return;
-          }
-        } catch (cause) {
-          if (active && toComputerApiError(cause).code === "approval_no_longer_valid") {
-            setIssue({ kind: "changed" });
-            return;
-          }
-        }
-      }
-      if (active) timer = setTimeout(poll, 2000);
-    };
-    timer = setTimeout(poll, 2000);
-    return () => {
-      active = false;
-      clearTimeout(timer);
-    };
+    return pollDispatch(
+      () => api.read({ computerId, sessionId, workspaceId, requestId }),
+      result => {
+        setAnswer(result);
+        store.finishHeld(entry, result, other);
+      },
+      () => setIssue({ kind: "changed" })
+    );
   }, [api, store, running, computerId, sessionId, workspaceId, requestId, entry, other]);
   async function send(decision: HeldDecision) {
     if (!api || !context || !visible || busy || !context.store.beginHeld(entry)) return;

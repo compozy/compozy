@@ -1,6 +1,6 @@
 import * as m from "@compozy/i18n/messages/mobile_notifications";
 import { useLocale } from "@compozy/i18n/react";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { View } from "react-native";
 
 import { Button, Notice, Text, TextField } from "@/components/ui";
@@ -20,45 +20,51 @@ export function ComputerReminders({ api, computer, disabled }: Props) {
   const locale = useLocale();
   const { id, connected } = computer;
   const [settings, setSettings] = useState(() => api.cached(id));
-  const [status, setStatus] = useState<"loading" | "ready" | "failed" | "saving">("loading");
   const [retry, setRetry] = useState(0);
-  const generation = useRef(0);
+  const request = useMemo(() => ({ api, id, connected, retry }), [api, id, connected, retry]);
+  const [response, setResponse] = useState<{
+    request: typeof request;
+    status: "ready" | "failed" | "saving";
+  } | null>(null);
+  const status = response?.request === request ? response.status : "loading";
+  const pending = useRef({ generation: 0 });
   // Keep a custom schedule when the operator turns reminders off and on in this view.
   const delays = useRef(["15m", "4h"]);
   useEffect(() => {
-    if (!connected) return;
-    const current = ++generation.current;
-    setStatus("loading");
-    void api.read(id).then(
+    if (!request.connected) return;
+    const pendingRequest = pending.current;
+    const current = ++pendingRequest.generation;
+    void request.api.read(request.id).then(
       value => {
-        if (current !== generation.current) return;
+        if (current !== pendingRequest.generation) return;
         if (value.delays.length) delays.current = value.delays;
-        api.remember(id, value);
+        request.api.remember(request.id, value);
         setSettings(value);
-        setStatus("ready");
+        setResponse({ request, status: "ready" });
       },
       () => {
-        if (current === generation.current) setStatus("failed");
+        if (current === pendingRequest.generation) setResponse({ request, status: "failed" });
       }
     );
     return () => {
-      generation.current++;
+      pendingRequest.generation++;
     };
-  }, [id, api, connected, retry]);
+  }, [request]);
 
   const unavailable = disabled || !connected || !settings?.pushEnabled || status !== "ready";
   async function change(patch: ReminderChange) {
     if (unavailable || !settings) return;
-    const current = ++generation.current;
-    setStatus("saving");
+    const pendingRequest = pending.current;
+    const current = ++pendingRequest.generation;
+    setResponse({ request, status: "saving" });
     try {
       const saved = await api.update(id, patch, settings.revision);
-      if (current !== generation.current) return;
+      if (current !== pendingRequest.generation) return;
       api.remember(id, saved);
       setSettings(saved);
-      setStatus("ready");
+      setResponse({ request, status: "ready" });
     } catch {
-      if (current === generation.current) setStatus("failed");
+      if (current === pendingRequest.generation) setResponse({ request, status: "failed" });
     }
   }
   const reason = !connected
