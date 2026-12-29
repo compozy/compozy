@@ -7,39 +7,56 @@ import (
 	"github.com/compozy/compozy/internal/agentinstance"
 	"github.com/compozy/compozy/internal/api/core"
 	"github.com/compozy/compozy/internal/heartbeat"
+	"github.com/compozy/compozy/internal/session"
 	"github.com/compozy/compozy/internal/store"
 	toolspkg "github.com/compozy/compozy/internal/tools"
 	"github.com/compozy/compozy/internal/workspaceaccess"
 )
 
-func (n *daemonNativeTools) authorizeNativeInstanceApproval(
+func (n *daemonNativeTools) nativeInstanceActor(
 	ctx context.Context,
 	scope toolspkg.Scope,
-	req toolspkg.CallRequest,
-	input nativeInstanceInput,
-	action string,
+) (workspaceaccess.ActorRef, error) {
+	actor := nativeCaseActor(scope)
+	if remote := scope.RemoteCaller; remote != nil {
+		if !scope.Operator || remote.SessionID == "" || (remote.DeviceID == "" && remote.ComputerID == "") {
+			return workspaceaccess.ActorRef{}, agentinstance.ErrForbidden
+		}
+		actor.Level, actor.WorkspaceAccess = remote.Ceiling.Level, remote.Ceiling.WorkspaceAccess
+		actor.ProfileID, actor.WorkspaceID = remote.ProfileID, remote.WorkspaceID
+		// The source authorized this call before it sent the verified caller.
+		actor.InstanceControl = agentinstance.CanLeavePlace(actor)
+		if !actor.InstanceControl {
+			return workspaceaccess.ActorRef{}, agentinstance.ErrForbidden
+		}
+	} else if !actor.Operator && actor.SessionID != "" && n.deps.Sessions != nil {
+		info, err := n.deps.Sessions.Status(ctx, actor.SessionID)
+		if err != nil {
+			return workspaceaccess.ActorRef{}, err
+		}
+		if info == nil {
+			return workspaceaccess.ActorRef{}, agentinstance.ErrForbidden
+		}
+		actor.ProfileID, actor.WorkspaceID = info.ProfileID, info.WorkspaceID
+		actor.Level, actor.WorkspaceAccess = info.EffectivePermissions, info.EffectiveWorkspaceAccess
+		actor.InstanceControl = actor.Level == string(toolspkg.PermissionModeApproveAll)
+	}
+	return actor, nil
+}
+
+func authorizeNativeInstanceApproval(
+	actor workspaceaccess.ActorRef, req toolspkg.CallRequest, input nativeInstanceInput, action string,
 ) error {
-	if !scope.Operator &&
+	if !actor.Operator && !actor.InstanceControl && !req.ApprovalGranted &&
 		(action == "create" || action == "archive" || action == nativeInstanceActionUnarchive ||
-			(action == nativeInstanceActionCheck && input.Mode == heartbeat.CheckModeRun)) &&
-		!req.ApprovalGranted {
-		approved := false
-		if n.deps.Sessions != nil {
-			info, err := n.deps.Sessions.Status(ctx, scope.SessionID)
-			if err != nil {
-				return err
-			}
-			approved = info != nil && info.EffectivePermissions == string(toolspkg.PermissionModeApproveAll)
-		}
-		if !approved {
-			return toolspkg.NewToolError(
-				toolspkg.ErrorCodeApprovalRequired,
-				req.ToolID,
-				"instance operation requires operator approval",
-				toolspkg.ErrToolApprovalRequired,
-				toolspkg.ReasonApprovalRequired,
-			)
-		}
+			(action == nativeInstanceActionCheck && input.Mode == heartbeat.CheckModeRun)) {
+		return toolspkg.NewToolError(
+			toolspkg.ErrorCodeApprovalRequired,
+			req.ToolID,
+			"instance operation requires operator approval",
+			toolspkg.ErrToolApprovalRequired,
+			toolspkg.ReasonApprovalRequired,
+		)
 	}
 	return nil
 }
@@ -59,6 +76,13 @@ func (n *daemonNativeTools) createNativeInstance(
 	workspaceID, err := nativeResolvedRegistryWorkspaceID(&target)
 	if err != nil {
 		return toolspkg.ToolResult{}, err
+	}
+	actor.InstanceControl = agentinstance.ControlsInReach(actor, workspaceID, scope.ProfileID)
+	if err := authorizeNativeInstanceApproval(actor, req, input, "create"); err != nil {
+		return toolspkg.ToolResult{}, err
+	}
+	if scope.RemoteCaller != nil {
+		ctx = session.WithToolActor(ctx, scope)
 	}
 	instance, created, err := api.Service.Create(
 		ctx,
@@ -178,24 +202,23 @@ func (n *daemonNativeTools) authorizeNativeInstanceAction(
 	if !scope.AllProfiles && instance.ProfileID != scope.ProfileID {
 		return agentinstance.ErrNotFound
 	}
-	if (action == "away" || action == "mark_seen" || action == nativeInstanceActionClearMain) && !scope.Operator {
+	if (action == "away" || action == "mark_seen" || action == nativeInstanceActionClearMain) &&
+		!scope.HumanOperator() {
 		return agentinstance.ErrForbidden
 	}
 	// Native instance tools bypass UpdateAgentInstance: turning skill auto-approve on is refused to
 	// every non-operator scope before the verb mapping and the setter.
-	if action == nativeInstanceActionSkillAutoApprove && input.Enabled != nil && *input.Enabled && !scope.Operator {
+	if action == nativeInstanceActionSkillAutoApprove && input.Enabled != nil && *input.Enabled &&
+		!scope.HumanOperator() {
 		return agentinstance.ErrSkillAutoApproveOperatorOnly
 	}
 	verb, err := nativeInstanceAuthorityVerb(input, action)
 	if err != nil {
 		return err
 	}
-	if err := api.Authority.Authorize(ctx, actor, instance, verb); err != nil {
-		return err
-	}
 	if !scope.Operator {
 		if n.deps.WorkspaceAccess == nil {
-			return agentinstance.ErrWorkspaceAccessDenied
+			return agentinstance.ErrForbidden
 		}
 		decision, accessErr := n.deps.WorkspaceAccess.Authorize(
 			ctx,
@@ -213,8 +236,9 @@ func (n *daemonNativeTools) authorizeNativeInstanceAction(
 			return agentinstance.ErrWorkspaceAccessDenied
 		}
 		markNativeCrossing(ctx, decision)
+		actor.InstanceControl = agentinstance.ControlsInReach(actor, instance.WorkspaceID, instance.ProfileID)
 	}
-	return nil
+	return api.Authority.Authorize(ctx, actor, instance, verb)
 }
 
 func nativeInstanceReadOnly(verb, action string) bool {

@@ -14,7 +14,7 @@ import (
 
 func releaseToolOperator(ctx context.Context, scope toolspkg.Scope) bool {
 	_, app := core.AppTokenFromContext(ctx)
-	return !app && scope.Operator && scope.SessionID == ""
+	return !app && scope.HumanOperator() && scope.SessionID == ""
 }
 
 func releaseToolOperatorError(id toolspkg.ToolID) error {

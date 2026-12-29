@@ -226,6 +226,9 @@ func nativeExtensionScopedActorContext(
 	} else if scopeSessionID != "" && scopeSessionID != sessionID {
 		return actorpkg.Context{}, extensionpkg.ErrExtensionWorkspaceDenied
 	}
+	if scope.RemoteCaller != nil {
+		return actorContextFromScope(scope)
+	}
 	if sessionID != "" {
 		if workspaceID == "" {
 			return actorpkg.Context{}, extensionpkg.ErrExtensionWorkspaceDenied
@@ -245,7 +248,7 @@ func nativeExtensionScopedActorContext(
 		actor.ReadScope = store.ReadScope{ProfileID: strings.TrimSpace(scope.ProfileID)}
 		return actor, actor.Validate()
 	}
-	if scope.Operator {
+	if scope.HumanOperator() {
 		actor, err := actorpkg.DeriveHumanContextForWorkspace(
 			"native-tools",
 			workspaceID,

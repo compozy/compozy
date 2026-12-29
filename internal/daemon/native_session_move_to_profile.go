@@ -59,8 +59,8 @@ func (n *daemonNativeTools) sessionMoveToProfile(
 	if !ok {
 		return toolspkg.ToolResult{}, errors.New("daemon: session profile move is unavailable")
 	}
-	if !scope.Operator {
-		ctx = session.WithActingSession(ctx, scope.SessionID)
+	if !scope.HumanOperator() {
+		ctx = session.WithToolActor(ctx, scope)
 	}
 	result, err := mover.MoveToProfile(ctx, session.MoveToProfileOpts{
 		WorkspaceID: workspaceID, ProfileID: source.ProfileID,

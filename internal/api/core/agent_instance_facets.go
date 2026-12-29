@@ -33,7 +33,7 @@ func (api *AgentInstanceAPI) ProjectCatalog(
 	if api == nil || api.Store == nil {
 		return nil, nil
 	}
-	if !actor.Operator {
+	if !actor.Operator && !actor.InstanceControl {
 		query.InstanceCaller = actor.SessionID
 	}
 	canRead, err := api.Authority.CatalogFilter(ctx, actor)
@@ -64,7 +64,7 @@ func (api *AgentInstanceAPI) ProjectCatalog(
 }
 
 func (api *AgentInstanceAPI) catalogInstanceIDs(
-	ctx context.Context, query *session.ListQuery, canRead func(agentinstance.Instance) bool, facets bool,
+	ctx context.Context, query *session.ListQuery, canRead func(agentinstance.Instance) (bool, error), facets bool,
 ) ([]string, error) {
 	list := agentinstance.ListQuery{
 		ProfileID: query.ReadScope.ProfileID, AllProfiles: query.ReadScope.AllProfiles,
@@ -92,7 +92,14 @@ func (api *AgentInstanceAPI) catalogInstanceIDs(
 				row.MainSessionID != "" {
 				query.InstanceMainIDs = append(query.InstanceMainIDs, row.MainSessionID)
 			}
-			if canRead(*row) && (facets || !query.ExcludeInstanceMain && row.MainSessionID != "") {
+			if !facets && (query.ExcludeInstanceMain || row.MainSessionID == "") {
+				continue
+			}
+			allowed, err := canRead(*row)
+			if err != nil {
+				return nil, err
+			}
+			if allowed {
 				authorized = append(authorized, row.ID)
 			}
 		}

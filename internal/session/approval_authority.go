@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"github.com/compozy/compozy/internal/acp"
+	toolspkg "github.com/compozy/compozy/internal/tools"
 	"github.com/compozy/compozy/internal/workspaceaccess"
 )
 
@@ -23,6 +24,9 @@ func AuthorizeSessionApproval(
 	lookup func(context.Context, string) (*Info, error),
 	access workspaceaccess.Policy,
 ) error {
+	if caller := ActingRemoteCaller(ctx); caller != nil {
+		return authorizeRemoteApproval(caller, actorID)
+	}
 	if actorID == "" {
 		return nil
 	}
@@ -92,6 +96,18 @@ func AuthorizeSessionApproval(
 	return ErrApprovalOutsideLineage
 }
 
+func authorizeRemoteApproval(caller *toolspkg.RemoteCaller, actorID string) error {
+	if actorID != caller.SenderKey() || caller.SessionID == "" || (caller.DeviceID == "" && caller.ComputerID == "") {
+		return ErrApprovalOutsideLineage
+	}
+	switch caller.Ceiling.Approvals {
+	case "once", "any":
+		return nil
+	default:
+		return ErrApprovalOutsideLineage
+	}
+}
+
 // IsAlwaysOnLineage follows persisted parent links, including descendants without an instance ID.
 func IsAlwaysOnLineage(
 	ctx context.Context,
@@ -128,6 +144,9 @@ func AuthorizeToolApprovalGrantMutation(
 	actorID string,
 	lookup func(context.Context, string) (*Info, error),
 ) error {
+	if ActingRemoteCaller(ctx) != nil {
+		return ErrToolApprovalGrantDenied
+	}
 	alwaysOn, err := IsAlwaysOnLineage(ctx, actorID, lookup)
 	if err != nil {
 		return err
@@ -154,6 +173,15 @@ func AlwaysOnApprovalDecision(
 		string(acp.PermissionDecisionAllowAlways):  string(acp.PermissionDecisionAllowOnce),
 		string(acp.PermissionDecisionRejectAlways): string(acp.PermissionDecisionRejectOnce),
 	}[decision]
+	if caller := ActingRemoteCaller(ctx); caller != nil {
+		if err := authorizeRemoteApproval(caller, actorID); err != nil {
+			return "", err
+		}
+		if caller.Ceiling.Approvals == "once" && once != "" {
+			return once, nil
+		}
+		return decision, nil
+	}
 	if actorID == "" || once == "" {
 		return decision, nil
 	}

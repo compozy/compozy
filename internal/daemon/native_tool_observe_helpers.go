@@ -125,7 +125,7 @@ func redactObserveHealthPayload(payload contract.ObserveHealthPayload) contract.
 func actorContextFromScope(scope toolspkg.Scope) (actorpkg.Context, error) {
 	var actor actorpkg.Context
 	var err error
-	sessionID := strings.TrimSpace(scope.SessionID)
+	sessionID := scope.SenderKey()
 	switch {
 	case sessionID == "":
 		actor, err = actorpkg.DeriveDaemonContext("native-tools", "tool.registry")

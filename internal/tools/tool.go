@@ -296,6 +296,8 @@ type CallInputAuthorizer interface {
 
 // Scope identifies the caller context used for projections and dispatch.
 type Scope struct {
+	// RemoteCaller identifies the agent behind a device with operator authority.
+	RemoteCaller *RemoteCaller `json:"-"`
 	// AgentShell is true for a request from the shell of a managed session. The caller is then not a person,
 	// but every other part of the scope stays the one of the operator.
 	AgentShell bool `json:"-"`

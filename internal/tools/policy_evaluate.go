@@ -154,7 +154,7 @@ func (e *EffectivePolicyEvaluator) applyRestrictions(
 // A command in the shell of a managed session has a human origin, so the CLI marks it. This stops an agent that uses
 // the CLI as documented, not a process that hides its environment.
 func calledByPerson(ctx context.Context, scope Scope) bool {
-	if !scope.Operator || scope.AgentShell {
+	if !scope.HumanOperator() {
 		return false
 	}
 	kind := workspaceaccess.ActorKind(strings.TrimSpace(scope.ActorKind))

@@ -88,12 +88,14 @@ func workspaceAccessActorFromScope(scope Scope) workspaceaccess.ActorRef {
 	if kind == "" && strings.TrimSpace(scope.SessionID) != "" {
 		kind = workspaceaccess.ActorAgentSession
 	}
-	if scope.Operator && kind == "" {
+	if scope.RemoteCaller != nil {
+		kind = workspaceaccess.ActorRemoteAgent
+	} else if scope.Operator && kind == "" {
 		kind = workspaceaccess.ActorHuman
 	}
 	return workspaceaccess.ActorRef{
 		Kind:        kind,
-		SessionID:   strings.TrimSpace(scope.SessionID),
+		SessionID:   scope.SenderKey(),
 		WorkspaceID: strings.TrimSpace(scope.WorkspaceID),
 		AgentName:   strings.TrimSpace(scope.AgentName),
 		Operator:    scope.Operator,

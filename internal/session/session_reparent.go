@@ -216,7 +216,13 @@ func (m *Manager) requireReparentActor(ctx context.Context, sessionID, parentID 
 		if id == "" {
 			continue
 		}
-		alwaysOn, err := IsAlwaysOnLineage(ctx, id, m.Status)
+		var alwaysOn bool
+		var err error
+		if remote := ActingRemoteCaller(ctx); remote != nil && id == actorID {
+			alwaysOn = remote.Ceiling.Approvals != "any"
+		} else {
+			alwaysOn, err = IsAlwaysOnLineage(ctx, id, m.Status)
+		}
 		if err != nil {
 			return err
 		}

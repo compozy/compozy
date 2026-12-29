@@ -206,7 +206,11 @@ func (n *daemonNativeTools) browserActor(
 	if a.WorkspaceID == "" {
 		a.WorkspaceID = workspaceaccess.UserSelector
 	}
-	if scope.Operator && req.SessionID == "" {
+	if remote := scope.RemoteCaller; remote != nil {
+		a.Kind, a.ID, a.RunID = browser.ActorAgent, remote.SenderKey(), remote.TurnID
+		return a, nil
+	}
+	if scope.HumanOperator() && req.SessionID == "" {
 		a.Kind, a.ID, a.IsOperator = browser.ActorHuman, nativeOperatorActor, true
 		return a, nil
 	}

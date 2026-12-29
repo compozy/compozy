@@ -84,7 +84,7 @@ func (n *daemonNativeTools) subagentMutationScope(
 	ctx context.Context, scope toolspkg.Scope, req toolspkg.CallRequest,
 	input *nativeSubagentMutationInput, service session.SubagentService,
 ) (session.SubagentActor, string, error) {
-	if scope.Operator {
+	if scope.HumanOperator() {
 		return n.subagentOperatorScope(ctx, scope, req.ToolID, input, service)
 	}
 	caller, err := n.subagentCaller(ctx, scope, req)

@@ -11,6 +11,7 @@ type ActorKind string
 
 const (
 	ActorAgentSession ActorKind = "agent_session"
+	ActorRemoteAgent  ActorKind = "remote_agent"
 	ActorHuman        ActorKind = "human"
 	ActorExtension    ActorKind = "extension"
 	ActorAutomation   ActorKind = "automation"
@@ -19,11 +20,16 @@ const (
 
 // ActorRef carries daemon-validated actor identity into the policy.
 type ActorRef struct {
-	Kind        ActorKind
-	SessionID   string
-	WorkspaceID string
-	AgentName   string
-	Operator    bool
+	Kind            ActorKind
+	ProfileID       string
+	Level           string
+	WorkspaceAccess string
+	SessionID       string
+	WorkspaceID     string
+	AgentName       string
+	Operator        bool
+	// InstanceControl permits ordinary operations on other instances within the authorized scope.
+	InstanceControl bool
 }
 
 // Seam identifies the runtime boundary requesting cross-workspace access.

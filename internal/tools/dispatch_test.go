@@ -2969,3 +2969,75 @@ func TestTerminalCredentialForwarding(t *testing.T) {
 		}
 	}
 }
+
+// UT-006. Device authority must survive without the privileges of a person.
+func TestRemoteCallerScope(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name   string
+		scope  Scope
+		key    string
+		person bool
+	}{
+		{"recognize a person", Scope{Operator: true}, "", true},
+		{"keep a local session ID", Scope{SessionID: "same"}, "same", false},
+		{"exclude an agent shell", Scope{Operator: true, AgentShell: true}, "", false},
+		{"exclude automation", Scope{Operator: true, Automation: true}, "", false},
+		{"qualify a computer", Scope{Operator: true, ActorKind: "human", RemoteCaller: &RemoteCaller{ComputerID: "a", DeviceID: "b", SessionID: "same"}}, "cmp:a/same", false},
+		{"qualify a device", Scope{Operator: true, RemoteCaller: &RemoteCaller{DeviceID: "a", SessionID: "same"}}, "dev:a/same", false},
+	} {
+		t.Run("Should "+tc.name, func(t *testing.T) {
+			t.Parallel()
+			ctx := workspaceaccess.WithOrigin(t.Context(), workspaceaccess.Origin{Kind: workspaceaccess.ActorHuman})
+			if tc.scope.SenderKey() != tc.key || tc.scope.HumanOperator() != tc.person ||
+				calledByPerson(ctx, tc.scope) != tc.person {
+				t.Fatalf(
+					"key=%q human=%v policy=%v",
+					tc.scope.SenderKey(),
+					tc.scope.HumanOperator(),
+					calledByPerson(ctx, tc.scope),
+				)
+			}
+			if tc.scope.RemoteCaller != nil {
+				actor := workspaceAccessActorFromScope(tc.scope)
+				if actor.Kind != workspaceaccess.ActorRemoteAgent || !actor.Operator || actor.SessionID != tc.key {
+					t.Fatalf("actor=%+v", actor)
+				}
+			}
+			for _, id := range []ToolID{ToolIDAgentInstanceProposalPick, ToolIDAgentInstanceProposalDismiss, ToolIDAgentInstanceProposalSnooze, ToolIDAgentInstanceProposalUnsnooze} {
+				if err := ProposalOperatorGuard(tc.scope, id); (err == nil) != tc.person {
+					t.Fatalf("proposal %s: %v", id, err)
+				}
+			}
+		})
+	}
+	t.Run("Should exclude caller identity from the wire scope", func(t *testing.T) {
+		t.Parallel()
+		var scope Scope
+		if err := json.Unmarshal(
+			[]byte(`{"remote_caller":{"SessionID":"foreign"},"RemoteCaller":{"SessionID":"foreign"}}`),
+			&scope,
+		); err != nil ||
+			scope.RemoteCaller != nil {
+			t.Fatalf("scope=%+v err=%v", scope, err)
+		}
+	})
+	t.Run("Should mint approval tokens for a person and refuse remote agents", func(t *testing.T) {
+		t.Parallel()
+		tokens := NewApprovalTokenStore(time.Minute)
+		req := ApprovalTokenRequest{ToolID: ToolIDSkillView, SessionID: "target", Input: []byte(`{}`)}
+		scope := Scope{Operator: true}
+		if grant, err := tokens.CreateToolApproval(t.Context(), scope, req); err != nil || grant.ApprovalToken == "" {
+			t.Fatalf("human approval: %v", err)
+		}
+		scope.RemoteCaller = &RemoteCaller{DeviceID: "device", SessionID: "source"}
+		if grant, err := tokens.CreateToolApproval(
+			t.Context(),
+			scope,
+			req,
+		); !errors.Is(err, ErrToolDenied) ||
+			grant.ApprovalToken != "" {
+			t.Fatalf("agent approval: %v", err)
+		}
+	})
+}

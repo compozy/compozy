@@ -101,11 +101,11 @@ func (n *daemonNativeTools) setSessionArchived(
 
 func authorizeNativeSubagentChildMutation(scope toolspkg.Scope, id toolspkg.ToolID, target *session.Info) error {
 	lineage := target.Lineage
-	if scope.Operator || lineage == nil || lineage.SpawnRole != store.SubagentSpawnRole {
+	if scope.HumanOperator() || lineage == nil || lineage.SpawnRole != store.SubagentSpawnRole {
 		return nil
 	}
-	caller := strings.TrimSpace(scope.SessionID)
-	if caller == "" || caller != lineage.ParentSessionID {
+	caller := scope.SenderKey()
+	if scope.RemoteCaller != nil || caller == "" || caller != lineage.ParentSessionID {
 		return nativeSessionOrchestrationError(id, session.ErrSessionNotFound)
 	}
 	return nil

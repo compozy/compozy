@@ -1060,7 +1060,7 @@ const pauseAgentInstance = `-- name: PauseAgentInstance :execrows
 UPDATE agent_instances SET state = 'paused', pause_reason = ?1, updated_at = ?2
 WHERE id = ?3 AND archived_at IS NULL
 AND (state = 'active' OR (state = 'paused' AND ?1 = 'manual'
- AND pause_reason IN ('definition_missing', 'definition_not_always_on')))
+ AND pause_reason IN ('agent', 'definition_missing', 'definition_not_always_on')))
 `
 
 type PauseAgentInstanceParams struct {

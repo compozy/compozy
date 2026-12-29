@@ -31,6 +31,9 @@ type approvalCaller struct {
 // the shell marker when a command runs in the shell of a session. The marker is not an identity, so callers
 // use the result only to refuse or narrow a request.
 func (h *BaseHandlers) resolveApprovalCaller(c *gin.Context, action string) (approvalCaller, bool) {
+	if session.ActingRemoteCaller(c.Request.Context()) != nil {
+		return approvalCaller{agent: true}, true
+	}
 	if hasAgentCallerIdentityCredentials(agentCallerCredentialsFromRequest(c)) {
 		caller, ok := h.requireAgentCaller(c, action)
 		return approvalCaller{agent: true, session: caller.Session}, ok
@@ -58,8 +61,13 @@ func (h *BaseHandlers) resolveApprovalCaller(c *gin.Context, action string) (app
 // RequireSessionApprovalAuthority resolves the calling agent before applying session policy.
 func (h *BaseHandlers) RequireSessionApprovalAuthority(c *gin.Context, target string) bool {
 	caller, ok := h.resolveApprovalCaller(c, "session.approve")
-	if !ok || caller.session.ID == "" {
-		return ok
+	if !ok {
+		return false
+	}
+	if remote := session.ActingRemoteCaller(c.Request.Context()); remote != nil {
+		caller.session.ID = remote.SenderKey()
+	} else if caller.session.ID == "" {
+		return true
 	}
 	ctx := session.WithActingSession(c.Request.Context(), caller.session.ID)
 	if err := session.AuthorizeSessionApproval(

@@ -34,7 +34,47 @@ type CallerReader interface {
 	OriginatingInstanceID(context.Context, string) (string, error)
 }
 
-type Authority struct{ Callers CallerReader }
+type Authority struct {
+	Callers CallerReader
+	Access  workspaceaccess.Policy
+}
+
+// ControlsInReach applies only after workspace authorization. Lower levels retain ownership checks at home.
+func ControlsInReach(actor workspaceaccess.ActorRef, workspace, profile string) bool {
+	if actor.InstanceControl {
+		return true
+	}
+	if actor.Kind != workspaceaccess.ActorAgentSession || actor.ProfileID == "" ||
+		(actor.WorkspaceID == workspace && actor.ProfileID == profile) {
+		return false
+	}
+	return CanLeavePlace(actor)
+}
+
+// CanLeavePlace checks the caller's level after the source has authorized reach.
+func CanLeavePlace(actor workspaceaccess.ActorRef) bool {
+	switch workspaceaccess.Mode(actor.Level) {
+	case workspaceaccess.ModeApproveAll, workspaceaccess.ModeApproveReads,
+		workspaceaccess.ModeApproveEdits, workspaceaccess.ModeAuto:
+		return true
+	case workspaceaccess.ModeDenyAll:
+		return actor.WorkspaceAccess == workspaceaccess.Unrestricted
+	default:
+		return false
+	}
+}
+
+func humanOperator(actor workspaceaccess.ActorRef) bool {
+	return actor.Operator && actor.Kind != workspaceaccess.ActorRemoteAgent
+}
+
+// PauseReason keeps pauses by a person under operator control.
+func PauseReason(actor workspaceaccess.ActorRef) string {
+	if humanOperator(actor) {
+		return pauseReasonManual
+	}
+	return pauseReasonAgent
+}
 
 // AuthorizeMemory requires a daemon-resolved instance lineage for the named agent.
 func (a Authority) AuthorizeMemory(ctx context.Context, sessionID, agentName, profileID string) error {
@@ -57,36 +97,56 @@ func (a Authority) Authorize(
 	instance Instance,
 	verb string,
 ) error {
-	if actor.Operator {
+	if humanOperator(actor) {
 		return nil
 	}
-	if actor.Kind != workspaceaccess.ActorAgentSession || actor.SessionID == "" || a.Callers == nil {
+	if actor.SessionID == "" ||
+		(actor.Kind != workspaceaccess.ActorAgentSession && actor.Kind != workspaceaccess.ActorRemoteAgent) {
 		return ErrForbidden
 	}
-	caller, err := a.Callers.InstanceCaller(ctx, actor.SessionID)
-	if err != nil {
-		return err
+	// Named lookups and paginated lists authorize rows before they can affect selection.
+	if verb == "list" && actor.Kind == workspaceaccess.ActorAgentSession && actor.ProfileID != "" &&
+		(actor.WorkspaceID != instance.WorkspaceID || actor.ProfileID != instance.ProfileID) {
+		if a.Access == nil {
+			return ErrForbidden
+		}
+		decision, err := a.Access.Authorize(ctx, workspaceaccess.Request{
+			Actor:    actor,
+			Target:   workspaceaccess.ScopeTarget(instance.WorkspaceID, instance.ProfileID),
+			ReadOnly: true,
+			Seam:     workspaceaccess.SeamCatalog,
+		})
+		if err != nil {
+			return err
+		}
+		if !decision.Allowed {
+			return ErrForbidden
+		}
+		actor.InstanceControl = ControlsInReach(actor, instance.WorkspaceID, instance.ProfileID)
 	}
-	if verb == "peers" && caller.InstanceID != "" && caller.ProfileID == instance.ProfileID {
-		return nil // The catalog owner still applies workspace access before pagination.
-	}
-	if !caller.owns(instance) {
-		return ErrForbidden
+	if !actor.InstanceControl || verb == "skill_propose" || verb == "skill_reviews" {
+		if actor.Kind != workspaceaccess.ActorAgentSession || a.Callers == nil {
+			return ErrForbidden
+		}
+		caller, err := a.Callers.InstanceCaller(ctx, actor.SessionID)
+		if err != nil {
+			return err
+		}
+		if verb == "peers" && caller.InstanceID != "" && caller.ProfileID == instance.ProfileID {
+			return nil
+		}
+		if !caller.owns(instance) {
+			return ErrForbidden
+		}
 	}
 	switch verb {
-	case "list",
-		"reports",
-		"skill_propose",
-		"skill_reviews",
-		"occurrence",
-		"pause",
-		"archive",
-		"ensure_main",
-		"check",
-		"check_dry_run",
-		"checks_off",
-		"skill_auto_approve_off":
+	case "list", "reports", "skill_propose", "skill_reviews", "occurrence", "pause", "archive",
+		"ensure_main", "check", "check_dry_run", "checks_off", "skill_auto_approve_off":
 		return nil
+	case "checks_on", "peers":
+		if actor.InstanceControl {
+			return nil
+		}
 	case "unarchive":
 		if instance.State != instanceStatePaused || !OperatorOnlyResume(instance.PauseReason) {
 			return nil
@@ -105,22 +165,32 @@ func (c Caller) owns(instance Instance) bool {
 }
 
 // CatalogFilter resolves the authenticated lineage once for the whole catalog.
-func (a Authority) CatalogFilter(ctx context.Context, actor workspaceaccess.ActorRef) (func(Instance) bool, error) {
-	if actor.Operator {
-		return func(Instance) bool { return true }, nil
+func (a Authority) CatalogFilter(
+	ctx context.Context, actor workspaceaccess.ActorRef,
+) (func(Instance) (bool, error), error) {
+	if humanOperator(actor) || (actor.Kind == workspaceaccess.ActorRemoteAgent && actor.InstanceControl) {
+		return func(Instance) (bool, error) { return true, nil }, nil
 	}
-	if actor.Kind != workspaceaccess.ActorAgentSession || actor.SessionID == "" || a.Callers == nil {
-		return func(Instance) bool { return false }, nil
+	if actor.Kind != workspaceaccess.ActorAgentSession || actor.SessionID == "" {
+		return func(Instance) (bool, error) { return false, nil }, nil
 	}
-	caller, err := a.Callers.InstanceCaller(ctx, actor.SessionID)
-	if errors.Is(err, ErrForbidden) {
-		return func(Instance) bool { return false }, nil
+	var caller Caller
+	if !actor.InstanceControl && a.Callers != nil {
+		var err error
+		caller, err = a.Callers.InstanceCaller(ctx, actor.SessionID)
+		if err != nil && !errors.Is(err, ErrForbidden) {
+			return nil, err
+		}
 	}
-	if err != nil {
-		return nil, err
-	}
-	return func(i Instance) bool {
-		return caller.owns(i) && actor.WorkspaceID == i.WorkspaceID
+	return func(i Instance) (bool, error) {
+		if actor.ProfileID != "" && (actor.WorkspaceID != i.WorkspaceID || actor.ProfileID != i.ProfileID) {
+			err := a.Authorize(ctx, actor, i, "list")
+			if errors.Is(err, ErrForbidden) {
+				return false, nil
+			}
+			return err == nil, err
+		}
+		return actor.InstanceControl || (caller.owns(i) && actor.WorkspaceID == i.WorkspaceID), nil
 	}, nil
 }
 
@@ -182,6 +252,7 @@ func intersectAtoms(a, b []string) []string {
 }
 
 const (
+	pauseReasonAgent                 = "agent"
 	pauseReasonManual                = "manual"
 	pauseReasonDefinitionMissing     = "definition_missing"
 	pauseReasonDefinitionNotAlwaysOn = "definition_not_always_on"
@@ -203,5 +274,6 @@ func HasDailyBudgetResumeAuthority(ctx context.Context, operator bool) bool {
 
 // OperatorOnlyResume keeps safety and unknown pauses under operator control.
 func OperatorOnlyResume(reason string) bool {
-	return reason != pauseReasonDefinitionMissing && reason != pauseReasonDefinitionNotAlwaysOn
+	return reason != pauseReasonAgent && reason != pauseReasonDefinitionMissing &&
+		reason != pauseReasonDefinitionNotAlwaysOn
 }

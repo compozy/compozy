@@ -2,7 +2,6 @@ package session
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"strings"
@@ -213,6 +212,14 @@ func (m *Manager) ResolveOrphanedClarification(
 	if ctx == nil {
 		return toolspkg.ClarifyAnswerResult{}, errors.New("session: clarification context is required")
 	}
+	if scope.RemoteCaller != nil {
+		ctx = WithToolActor(ctx, scope)
+	}
+	if caller := ActingRemoteCaller(ctx); caller != nil {
+		if err := authorizeRemoteApproval(caller, actingSessionID(ctx)); err != nil {
+			return toolspkg.ClarifyAnswerResult{}, err
+		}
+	}
 	sessionID := strings.TrimSpace(scope.SessionID)
 	target := strings.TrimSpace(requestID)
 	if sessionID == "" || target == "" {
@@ -420,24 +427,6 @@ func (m *Manager) prepareInteractionContinuation(
 		return nil, err
 	}
 	return new(insert), nil
-}
-
-// interactionAnswerOrigin attributes an agent's answer to that agent, so its continuation is queued as
-// agent input: held while the lineage is paused, counted rather than resetting the brake, and never human
-// provenance for a child it spawns. Only an operator answer, with no acting session, stays human input.
-func (m *Manager) interactionAnswerOrigin(ctx context.Context) (json.RawMessage, error) {
-	actorID := actingSessionID(ctx)
-	if actorID == "" {
-		return nil, nil
-	}
-	actor, err := m.Status(ctx, actorID)
-	if err != nil {
-		return nil, err
-	}
-	return encodePromptOrigin(&acp.PromptOriginMeta{
-		Kind: acp.PromptOriginKindSession, SessionID: actor.ID, WorkspaceID: actor.WorkspaceID,
-		AgentName: actor.AgentName, Hop: 1,
-	})
 }
 
 func (m *Manager) interactionForResolution(

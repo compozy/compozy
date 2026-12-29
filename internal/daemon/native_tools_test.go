@@ -20780,3 +20780,708 @@ func observeCredentialInputHook(t *testing.T, m *terminalpkg.Service, logger *sl
 	attachTerminalHookBridge(m, hooks, logger)
 	return seen
 }
+
+// UT-006 covers the original forwarding surface. UT-024 owns additions to the registry.
+func TestForwardableCallerInventory(t *testing.T) {
+	t.Parallel()
+	classes := map[toolspkg.ToolID]string{}
+	for class, ids := range map[string][]toolspkg.ToolID{
+		"authority": {
+			toolspkg.ToolIDAgentDraftInstructions,
+			toolspkg.ToolIDAgentList,
+			toolspkg.ToolIDAutomationJobsCreate,
+			toolspkg.ToolIDAutomationJobsDelete,
+			toolspkg.ToolIDAutomationJobsDisable,
+			toolspkg.ToolIDAutomationJobsEnable,
+			toolspkg.ToolIDAutomationJobsGet,
+			toolspkg.ToolIDAutomationJobsHistory,
+			toolspkg.ToolIDAutomationJobsList,
+			toolspkg.ToolIDAutomationJobsTrigger,
+			toolspkg.ToolIDAutomationJobsUpdate,
+			toolspkg.ToolIDAutomationRunsCancel,
+			toolspkg.ToolIDAutomationRunsGet,
+			toolspkg.ToolIDAutomationRunsList,
+			toolspkg.ToolIDAutomationSuggestionsAccept,
+			toolspkg.ToolIDAutomationSuggestionsDismiss,
+			toolspkg.ToolIDAutomationSuggestionsList,
+			toolspkg.ToolIDAutomationTriggersCreate,
+			toolspkg.ToolIDAutomationTriggersDelete,
+			toolspkg.ToolIDAutomationTriggersDisable,
+			toolspkg.ToolIDAutomationTriggersEnable,
+			toolspkg.ToolIDAutomationTriggersGet,
+			toolspkg.ToolIDAutomationTriggersHistory,
+			toolspkg.ToolIDAutomationTriggersList,
+			toolspkg.ToolIDAutomationTriggersUpdate,
+			toolspkg.ToolIDConfigDiff,
+			toolspkg.ToolIDConfigGet,
+			toolspkg.ToolIDConfigList,
+			toolspkg.ToolIDConfigPath,
+			toolspkg.ToolIDConfigShow,
+			toolspkg.ToolIDExtensionsBuild,
+			toolspkg.ToolIDExtensionsDev,
+			toolspkg.ToolIDExtensionsDisable,
+			toolspkg.ToolIDExtensionsEnable,
+			toolspkg.ToolIDExtensionsInfo,
+			toolspkg.ToolIDExtensionsInit,
+			toolspkg.ToolIDExtensionsInstall,
+			toolspkg.ToolIDExtensionsInventory,
+			toolspkg.ToolIDExtensionsList,
+			toolspkg.ToolIDExtensionsLogs,
+			toolspkg.ToolIDExtensionsProvenance,
+			toolspkg.ToolIDExtensionsReload,
+			toolspkg.ToolIDExtensionsRemove,
+			toolspkg.ToolIDExtensionsRemovedList,
+			toolspkg.ToolIDExtensionsRestore,
+			toolspkg.ToolIDExtensionsSearch,
+			toolspkg.ToolIDExtensionsUpdate,
+			toolspkg.ToolIDExtensionsValidate,
+			toolspkg.ToolIDHooksCreate,
+			toolspkg.ToolIDHooksDelete,
+			toolspkg.ToolIDHooksDisable,
+			toolspkg.ToolIDHooksEnable,
+			toolspkg.ToolIDHooksEvents,
+			toolspkg.ToolIDHooksInfo,
+			toolspkg.ToolIDHooksList,
+			toolspkg.ToolIDHooksRuns,
+			toolspkg.ToolIDHooksUpdate,
+			toolspkg.ToolIDListLogs,
+			toolspkg.ToolIDLoopApprove,
+			toolspkg.ToolIDLoopCancel,
+			toolspkg.ToolIDLoopConfigure,
+			toolspkg.ToolIDLoopCreate,
+			toolspkg.ToolIDLoopDelete,
+			toolspkg.ToolIDLoopDiff,
+			toolspkg.ToolIDLoopExecutionResult,
+			toolspkg.ToolIDLoopExecutions,
+			toolspkg.ToolIDLoopFork,
+			toolspkg.ToolIDLoopInspect,
+			toolspkg.ToolIDLoopList,
+			toolspkg.ToolIDLoopNodeAmend,
+			toolspkg.ToolIDLoopNodeCancel,
+			toolspkg.ToolIDLoopNodePause,
+			toolspkg.ToolIDLoopNodeRequeue,
+			toolspkg.ToolIDLoopNodeResume,
+			toolspkg.ToolIDLoopNodes,
+			toolspkg.ToolIDLoopNodesAmend,
+			toolspkg.ToolIDLoopNodesCancel,
+			toolspkg.ToolIDLoopNodesRequeue,
+			toolspkg.ToolIDLoopPause,
+			toolspkg.ToolIDLoopRequest,
+			toolspkg.ToolIDLoopRequests,
+			toolspkg.ToolIDLoopRerun,
+			toolspkg.ToolIDLoopRespond,
+			toolspkg.ToolIDLoopResume,
+			toolspkg.ToolIDLoopRun,
+			toolspkg.ToolIDLoopRuns,
+			toolspkg.ToolIDLoopStatus,
+			toolspkg.ToolIDLoopTurns,
+			toolspkg.ToolIDLoopValidate,
+			toolspkg.ToolIDMCPAuthStatus,
+			toolspkg.ToolIDMCPImport,
+			toolspkg.ToolIDMCPList,
+			toolspkg.ToolIDMCPStatus,
+			toolspkg.ToolIDMarketplaceCategories,
+			toolspkg.ToolIDMarketplaceSearch,
+			toolspkg.ToolIDMarketplaceSources,
+			toolspkg.ToolIDObserveMetrics,
+			toolspkg.ToolIDObserveSearch,
+			toolspkg.ToolIDProfileCurrent,
+			toolspkg.ToolIDProfileList,
+			toolspkg.ToolIDProviderAdapterManage,
+			toolspkg.ToolIDProviderAdapterStatus,
+			toolspkg.ToolIDProviderModelsCurate,
+			toolspkg.ToolIDProviderModelsList,
+			toolspkg.ToolIDProviderModelsRefresh,
+			toolspkg.ToolIDProviderModelsStatus,
+			toolspkg.ToolIDProviderUsageList,
+			toolspkg.ToolIDProviderUsageRefresh,
+			toolspkg.ToolIDResourcesInfo,
+			toolspkg.ToolIDResourcesList,
+			toolspkg.ToolIDResourcesSnapshot,
+			toolspkg.ToolIDSessionChanges,
+			toolspkg.ToolIDSessionCheckpoints,
+			toolspkg.ToolIDSessionCleanup,
+			toolspkg.ToolIDSessionCompact,
+			toolspkg.ToolIDSessionComputerMoveStatus,
+			toolspkg.ToolIDSessionCreate,
+			toolspkg.ToolIDSessionDescribe,
+			toolspkg.ToolIDSessionEvents,
+			toolspkg.ToolIDSessionFolderCreate,
+			toolspkg.ToolIDSessionFolderDelete,
+			toolspkg.ToolIDSessionFolderList,
+			toolspkg.ToolIDSessionFolderRename,
+			toolspkg.ToolIDSessionFolderReorder,
+			toolspkg.ToolIDSessionHealth,
+			toolspkg.ToolIDSessionHistory,
+			toolspkg.ToolIDSessionInputsList,
+			toolspkg.ToolIDSessionLabelCatalog,
+			toolspkg.ToolIDSessionLabelManage,
+			toolspkg.ToolIDSessionLabelsGet,
+			toolspkg.ToolIDSessionLabelsUpdate,
+			toolspkg.ToolIDSessionLater,
+			toolspkg.ToolIDSessionLink,
+			toolspkg.ToolIDSessionList,
+			toolspkg.ToolIDSessionMCPList,
+			toolspkg.ToolIDSessionMove,
+			toolspkg.ToolIDSessionMoveToProfile,
+			toolspkg.ToolIDSessionOutline,
+			toolspkg.ToolIDSessionPanelList,
+			toolspkg.ToolIDSessionPanelRead,
+			toolspkg.ToolIDSessionPendingInteractions,
+			toolspkg.ToolIDSessionPin,
+			toolspkg.ToolIDSessionProcessesList,
+			toolspkg.ToolIDSessionProcessesTerminate,
+			toolspkg.ToolIDSessionPrompt,
+			toolspkg.ToolIDSessionPromptCancel,
+			toolspkg.ToolIDSessionRename,
+			toolspkg.ToolIDSessionReorder,
+			toolspkg.ToolIDSessionResumeLater,
+			toolspkg.ToolIDSessionRewind,
+			toolspkg.ToolIDSessionRewindPreview,
+			toolspkg.ToolIDSessionRuntimeClear,
+			toolspkg.ToolIDSessionRuntimeSet,
+			toolspkg.ToolIDSessionSearch,
+			toolspkg.ToolIDSessionSearchAll,
+			toolspkg.ToolIDSessionStatus,
+			toolspkg.ToolIDSessionTrace,
+			toolspkg.ToolIDSessionUnlink,
+			toolspkg.ToolIDSessionUnpin,
+			toolspkg.ToolIDSessionWorktreeBind,
+			toolspkg.ToolIDSessionWorktreeUnbind,
+			toolspkg.ToolIDSkillList,
+			toolspkg.ToolIDSkillSearch,
+			toolspkg.ToolIDSkillView,
+			toolspkg.ToolIDTerminalClose,
+			toolspkg.ToolIDTerminalExec,
+			toolspkg.ToolIDTerminalList,
+			toolspkg.ToolIDTerminalOpen,
+			toolspkg.ToolIDTerminalRead,
+			toolspkg.ToolIDTerminalSignal,
+			toolspkg.ToolIDTerminalWait,
+			toolspkg.ToolIDTerminalWrite,
+			toolspkg.ToolIDToolArtifactRead,
+			toolspkg.ToolIDToolInfo,
+			toolspkg.ToolIDToolList,
+			toolspkg.ToolIDToolSearch,
+			toolspkg.ToolIDVaultList,
+			toolspkg.ToolIDWorkspaceArchive,
+			toolspkg.ToolIDWorkspaceDescribe,
+			toolspkg.ToolIDWorkspaceFolderCreate,
+			toolspkg.ToolIDWorkspaceFolderDelete,
+			toolspkg.ToolIDWorkspaceFolderList,
+			toolspkg.ToolIDWorkspaceFolderRename,
+			toolspkg.ToolIDWorkspaceFolderReorder,
+			toolspkg.ToolIDWorkspaceInfo,
+			toolspkg.ToolIDWorkspaceList,
+			toolspkg.ToolIDWorkspaceMove,
+			toolspkg.ToolIDWorkspaceReorder,
+			toolspkg.ToolIDWorkspaceUnarchive,
+			toolspkg.ToolIDWorktreeCreate,
+			toolspkg.ToolIDWorktreeInspect,
+			toolspkg.ToolIDWorktreeList,
+			toolspkg.ToolIDWorktreeRemove,
+		},
+		"person": {
+			toolspkg.ToolIDAgentCreate,
+			toolspkg.ToolIDBrowserAct,
+			toolspkg.ToolIDBrowserClose,
+			toolspkg.ToolIDBrowserControl,
+			toolspkg.ToolIDBrowserEvaluate,
+			toolspkg.ToolIDBrowserGet,
+			toolspkg.ToolIDBrowserJournal,
+			toolspkg.ToolIDBrowserList,
+			toolspkg.ToolIDBrowserLogs,
+			toolspkg.ToolIDBrowserNavigate,
+			toolspkg.ToolIDBrowserOpen,
+			toolspkg.ToolIDBrowserProfiles,
+			toolspkg.ToolIDBrowserReopen,
+			toolspkg.ToolIDBrowserRequestLogin,
+			toolspkg.ToolIDBrowserSaveScreenshot,
+			toolspkg.ToolIDBrowserSnapshot,
+			toolspkg.ToolIDBrowserStatus,
+			toolspkg.ToolIDBrowserWait,
+			toolspkg.ToolIDMCPAllow,
+			toolspkg.ToolIDSessionApprove,
+			toolspkg.ToolIDSessionArchive,
+			toolspkg.ToolIDSessionCheckpointsRecover,
+			toolspkg.ToolIDSessionComputerMoveReleaseCheckout,
+			toolspkg.ToolIDSessionInputCancel,
+			toolspkg.ToolIDSessionInputPromote,
+			toolspkg.ToolIDSessionInputReplace,
+			toolspkg.ToolIDSessionInputsClear,
+			toolspkg.ToolIDSessionMarkSeen,
+			toolspkg.ToolIDSessionMarkSeenBatch,
+			toolspkg.ToolIDSessionReparent,
+			toolspkg.ToolIDSessionStop,
+			toolspkg.ToolIDSessionUnarchive,
+		},
+	} {
+		for _, id := range ids {
+			if classes[id] != "" {
+				t.Fatalf("duplicate class for %s", id)
+			}
+			classes[id] = class
+		}
+	}
+	const originalForwardableTools = 225
+	if len(classes) != originalForwardableTools {
+		t.Fatalf("classified %d of %d original tools", len(classes), originalForwardableTools)
+	}
+	descriptors := map[toolspkg.ToolID]toolspkg.Descriptor{}
+	for _, descriptor := range builtintools.NativeDescriptors() {
+		descriptors[descriptor.ID] = descriptor
+	}
+	for id, class := range classes {
+		d, ok := descriptors[id]
+		if !ok {
+			t.Errorf("missing descriptor for %s", id)
+			continue
+		}
+		if d.ExecutionMetadata().RemoteScope == "" && id != toolspkg.ToolIDSessionLink &&
+			id != toolspkg.ToolIDSessionUnlink {
+			t.Errorf("missing remote scope for %s", id)
+		}
+		if class == "authority" && d.Visibility == toolspkg.VisibilityOperator {
+			t.Errorf("%s needs a person", id)
+		}
+	}
+}
+
+// UT-006. A source session can have the same ID as a target session.
+func TestRemoteSessionAnswers(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct{ name, ceiling, decision, want string }{
+		{"deny both answers", "none", "allow-always", ""},
+		{"deny a missing ceiling", "", "allow-always", ""},
+		{"deny an unknown ceiling", "invalid", "allow-always", ""},
+		{"narrow persistent approval", "once", "allow-always", "allow-once"},
+		{"narrow persistent refusal", "once", "reject-always", "reject-once"},
+		{"keep one-time approval", "once", "allow-once", "allow-once"},
+		{"keep persistent approval", "any", "allow-always", "allow-always"},
+	} {
+		t.Run("Should "+tc.name, func(t *testing.T) {
+			t.Parallel()
+			scope := toolspkg.Scope{Operator: true, RemoteCaller: &toolspkg.RemoteCaller{
+				SessionID: "same", ComputerID: "a", Ceiling: toolspkg.CallerCeiling{Approvals: tc.ceiling},
+			}}
+			sessions := nativeTestSessionManager("ws")
+			approved, answered := false, false
+			const resolver = "agent_session:cmp:a/same"
+			sessions.ApproveFn = func(ctx context.Context, id string, req acp.ApproveRequest) (session.ApprovalResult, error) {
+				approved = true
+				if id != "same" || req.Decision != tc.want || req.ResolvedBy != resolver ||
+					session.ResolvedByFromContext(ctx, "") != resolver {
+					t.Fatalf("target=%q approval=%+v", id, req)
+				}
+				return session.ApprovalResult{Outcome: "applied", Decision: req.Decision}, nil
+			}
+			broker := nativeOrchestrationClarifyBroker{
+				answerFn: func(ctx context.Context, target toolspkg.Scope, _ string, _ toolspkg.ClarifyAnswerRequest) (toolspkg.ClarifyAnswerResult, error) {
+					answered = true
+					if target.HumanOperator() || target.SessionID != "same" ||
+						session.ResolvedByFromContext(ctx, "") != resolver {
+						t.Fatalf("answer scope=%+v", target)
+					}
+					return toolspkg.ClarifyAnswerResult{Outcome: "answered"}, nil
+				},
+			}
+			n := daemonNativeTools{
+				deps: &daemonNativeToolsDeps{
+					Sessions: sessions,
+					Clarify:  func() toolspkg.ClarifyBroker { return broker },
+				},
+			}
+			_, approveErr := n.sessionApprove(t.Context(), scope, toolspkg.CallRequest{
+				ToolID: toolspkg.ToolIDSessionApprove,
+				Input:  []byte(fmt.Sprintf(`{"session_id":"same","request_id":"p","decision":%q}`, tc.decision)),
+			})
+			_, answerErr := n.sessionClarifyAnswer(t.Context(), scope, toolspkg.CallRequest{
+				ToolID: toolspkg.ToolIDSessionClarifyAnswer,
+				Input:  []byte(`{"session_id":"same","request_id":"q","text":"answer"}`),
+			})
+			if tc.want == "" {
+				if approved || answered || !errors.Is(approveErr, session.ErrApprovalOutsideLineage) ||
+					!errors.Is(answerErr, session.ErrApprovalOutsideLineage) {
+					t.Fatalf(
+						"denied calls: approved=%v answered=%v errors=%v/%v",
+						approved,
+						answered,
+						approveErr,
+						answerErr,
+					)
+				}
+			} else if !approved || !answered || approveErr != nil || answerErr != nil {
+				t.Fatalf(
+					"allowed calls: approved=%v answered=%v errors=%v/%v",
+					approved,
+					answered,
+					approveErr,
+					answerErr,
+				)
+			}
+		})
+	}
+}
+
+func TestRemotePersonDecisions(t *testing.T) {
+	t.Parallel()
+	for _, person := range []bool{false, true} {
+		t.Run(fmt.Sprintf("Should reserve human decisions for a person (person=%t)", person), func(t *testing.T) {
+			t.Parallel()
+			scope := toolspkg.Scope{Operator: true, ProfileID: "profile"}
+			if !person {
+				scope.RemoteCaller = &toolspkg.RemoteCaller{
+					DeviceID:  "a",
+					SessionID: "source",
+					Ceiling:   toolspkg.CallerCeiling{Level: "approve-all"},
+				}
+			}
+			n := daemonNativeTools{deps: &daemonNativeToolsDeps{}}
+			ctx := t.Context()
+			if !person {
+				_, err := n.mcpAllow(ctx, scope, toolspkg.CallRequest{ToolID: toolspkg.ToolIDMCPAllow})
+				if !errors.Is(err, toolspkg.ErrToolDenied) {
+					t.Fatalf("remote MCP approval: %v", err)
+				}
+			}
+			if releaseToolOperator(ctx, scope) != person || nativeHumanOperator(scope) != person {
+				t.Fatal("incorrect grant or checkout authority")
+			}
+			for _, err := range []error{
+				checkNativeRecoveryAccess(ctx, scope, toolspkg.ToolIDSessionCheckpointsRecover),
+				requireOperatorTakeOver(scope, &session.Info{Type: session.SessionTypeSpawned}),
+				authorizeNativeSubagentChildMutation(scope, toolspkg.ToolIDSessionStop, &session.Info{Lineage: &store.SessionLineage{SpawnRole: store.SubagentSpawnRole}}),
+				n.authorizeGrantMutation(ctx, scope, toolspkg.ToolIDToolApprovalsSet),
+				n.authorizeGrantMutation(ctx, scope, toolspkg.ToolIDToolApprovalsRevoke),
+			} {
+				if (err == nil) != person {
+					t.Fatalf("unexpected authority decision: %v", err)
+				}
+			}
+			for _, input := range []agentCreateInput{
+				{WorkspaceAccess: workspaceaccess.Unrestricted},
+				{SessionApproval: "workspace"},
+				{PermissionRules: []contract.AgentPermissionRulePayload{}},
+			} {
+				if _, err := n.agentCreateRequest(toolspkg.ToolIDAgentCreate, scope, input); (err == nil) != person {
+					t.Fatalf("agent creation input=%+v err=%v", input, err)
+				}
+			}
+			actor, err := n.nativeInstanceActor(ctx, scope)
+			if err != nil || actor.Operator != person {
+				t.Fatalf("actor=%+v err=%v", actor, err)
+			}
+			api := &core.AgentInstanceAPI{}
+			n.deps.AgentInstances = func() *core.AgentInstanceAPI { return api }
+			if (n.seenInstances(scope) != nil) != person {
+				t.Fatal("incorrect authority to mark instances seen")
+			}
+			for _, action := range []string{"away", "mark_seen", nativeInstanceActionClearMain, nativeInstanceActionSkillAutoApprove} {
+				err = n.authorizeNativeInstanceAction(
+					ctx,
+					api,
+					scope,
+					actor,
+					agentinstance.Instance{ProfileID: "profile"},
+					nativeInstanceInput{Enabled: new(true)},
+					action,
+				)
+				if (err == nil) != person {
+					t.Fatalf("action=%s err=%v", action, err)
+				}
+			}
+			browserActor, err := n.browserActor(ctx, scope, toolspkg.CallRequest{})
+			if err != nil || browserActor.IsOperator != person || (browserActor.Kind == browser.ActorHuman) != person {
+				t.Fatalf("browser actor=%+v err=%v", browserActor, err)
+			}
+		})
+	}
+}
+
+func TestInstanceControlByAgent(t *testing.T) {
+	t.Parallel()
+	for _, remote := range []bool{false, true} {
+		t.Run(fmt.Sprintf("Should control ordinary instances at Full access (remote=%t)", remote), func(t *testing.T) {
+			t.Parallel()
+			sessions := nativeTestSessionManager("ws")
+			sessions.StatusFn = func(_ context.Context, id string) (*session.Info, error) {
+				if remote {
+					t.Fatalf("foreign actor lookup: %s", id)
+				}
+				return &session.Info{ID: id, EffectivePermissions: "approve-all"}, nil
+			}
+			n := daemonNativeTools{deps: &daemonNativeToolsDeps{Sessions: sessions}}
+			scope := toolspkg.Scope{SessionID: "source"}
+			if remote {
+				scope = toolspkg.Scope{
+					Operator: true,
+					RemoteCaller: &toolspkg.RemoteCaller{
+						DeviceID:  "a",
+						SessionID: "source",
+						Ceiling:   toolspkg.CallerCeiling{Level: "approve-all"},
+					},
+				}
+			}
+			actor, err := n.nativeInstanceActor(t.Context(), scope)
+			if err != nil || actor.Operator || !actor.InstanceControl ||
+				(actor.Kind == workspaceaccess.ActorRemoteAgent) != remote {
+				t.Fatalf("actor=%+v err=%v", actor, err)
+			}
+			authority := agentinstance.Authority{}
+			target := agentinstance.Instance{ID: "another", State: "paused", PauseReason: "agent"}
+			for _, verb := range []string{
+				"list", "reports", "occurrence", "pause", "resume", "unarchive", "archive", "ensure_main",
+				"check", "check_dry_run", "checks_on", "checks_off", "skill_auto_approve_off",
+			} {
+				if err := authority.Authorize(t.Context(), actor, target, verb); err != nil {
+					t.Fatalf("%s: %v", verb, err)
+				}
+			}
+			for _, reason := range []string{"manual", "fatigue", "daily_budget", "daily_budget_recovery", "unknown"} {
+				target.PauseReason = reason
+				for _, verb := range []string{"resume", "unarchive"} {
+					if err := authority.Authorize(
+						t.Context(),
+						actor,
+						target,
+						verb,
+					); !errors.Is(
+						err,
+						agentinstance.ErrForbidden,
+					) {
+						t.Fatalf("%s %s: %v", verb, reason, err)
+					}
+					if err := authority.Authorize(
+						t.Context(),
+						workspaceaccess.ActorRef{Kind: workspaceaccess.ActorHuman, Operator: true},
+						target,
+						verb,
+					); err != nil {
+						t.Fatalf("person %s %s: %v", verb, reason, err)
+					}
+				}
+			}
+		})
+	}
+	t.Run("Should require unrestricted access for a remote deny-all session", func(t *testing.T) {
+		t.Parallel()
+		n := daemonNativeTools{deps: &daemonNativeToolsDeps{}}
+		scope := toolspkg.Scope{Operator: true, RemoteCaller: &toolspkg.RemoteCaller{
+			SessionID: "source", DeviceID: "a", Ceiling: toolspkg.CallerCeiling{Level: "deny-all"},
+		}}
+		if _, err := n.nativeInstanceActor(t.Context(), scope); !errors.Is(err, agentinstance.ErrForbidden) {
+			t.Fatalf("missing grant: %v", err)
+		}
+		scope.RemoteCaller.Ceiling.WorkspaceAccess = workspaceaccess.Unrestricted
+		if actor, err := n.nativeInstanceActor(
+			t.Context(),
+			scope,
+		); err != nil || !actor.InstanceControl ||
+			actor.Operator {
+			t.Fatalf("granted actor=%+v err=%v", actor, err)
+		}
+	})
+	t.Run("Should limit remote creation by depth and the source ceiling", func(t *testing.T) {
+		t.Parallel()
+		list := []string{"shared", "source"}
+		scope := toolspkg.Scope{
+			Operator: true,
+			RemoteCaller: &toolspkg.RemoteCaller{
+				ComputerID: "a",
+				SessionID:  "source",
+				Ceiling:    toolspkg.CallerCeiling{Level: "approve-reads", Tools: &list},
+			},
+		}
+		n := daemonNativeTools{deps: &daemonNativeToolsDeps{}}
+		actor, err := n.nativeInstanceActor(t.Context(), scope)
+		if err != nil {
+			t.Fatal(err)
+		}
+		inputs := &instanceAdmissionInputs{
+			definition: instanceDefinition{
+				Kind:   "always_on",
+				Grant:  workspaceaccess.Unrestricted,
+				Policy: store.SessionPermissionPolicy{Tools: []string{"shared", "target"}},
+			},
+		}
+		admission := instanceAdmission{definitions: inputs, reach: inputs}
+		req := agentinstance.CreateRequest{Actor: actor, Agent: "other", Profile: "profile"}
+		instance, err := admission.ResolveCreate(session.WithToolActor(t.Context(), scope), req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var policy store.SessionPermissionPolicy
+		if err := json.Unmarshal([]byte(instance.PermissionCeiling), &policy); err != nil {
+			t.Fatal(err)
+		}
+		if instance.CreatedByKind != "remote_agent" || instance.CreatedByID != "cmp:a/source" || instance.Depth != 1 ||
+			instance.GrantCeiling != "" ||
+			actor.Level != "approve-reads" ||
+			policy.ToolsMode != store.PermissionList ||
+			!slices.Equal(policy.Tools, []string{"shared"}) {
+			t.Fatalf("instance=%+v policy=%+v", instance, policy)
+		}
+		scope.RemoteCaller.Ceiling.InstanceDepth = 1
+		if _, err := admission.ResolveCreate(
+			session.WithToolActor(t.Context(), scope),
+			req,
+		); !errors.Is(
+			err,
+			agentinstance.ErrDepth,
+		) {
+			t.Fatalf("second generation: %v", err)
+		}
+	})
+}
+
+// UT-006. An agent can resume its pause. The transaction checks the current reason again.
+func TestInstancePauseCommitAuthority(t *testing.T) {
+	t.Parallel()
+	for _, reason := range []string{
+		"agent", "definition_missing", "definition_not_always_on", "manual", "fatigue", "unattended",
+		"daily_budget", "daily_budget_recovery", "agent then manual", "manual then agent",
+	} {
+		t.Run("Should enforce the pause reason at commit for "+reason, func(t *testing.T) {
+			t.Parallel()
+			ctx := t.Context()
+			db := openDaemonTestGlobalDB(t)
+			repo := db.Instances()
+			instance, _, err := repo.AdmitCreate(ctx, agentinstance.Instance{
+				ProfileID: store.DefaultProfileID, AgentName: "coder", CreatedByKind: "human", PermissionCeiling: "{}",
+			}, 10)
+			if err != nil {
+				t.Fatal(err)
+			}
+			_, err = db.RegisterInstanceSession(ctx, &store.SessionInfo{
+				ID:            "main",
+				ProfileID:     store.DefaultProfileID,
+				AgentName:     "coder",
+				State:         "active",
+				RuntimeStatus: store.SessionRuntimeUnbound,
+				SessionType:   "user",
+			}, instance.ID, nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if _, err = repo.BindMain(ctx, instance.ID, "main"); err != nil {
+				t.Fatal(err)
+			}
+			if first, second, pair := strings.Cut(reason, " then "); pair {
+				if _, err := repo.Pause(ctx, instance.ID, first); err != nil {
+					t.Fatal(err)
+				}
+				result, err := repo.Pause(ctx, instance.ID, second)
+				if err != nil || result.Instance.PauseReason != "manual" || result.Changed != (second == "manual") {
+					t.Fatalf("pause %s: result=%+v err=%v", reason, result, err)
+				}
+				if _, err := repo.Resume(ctx, instance.ID, 10, false); !errors.Is(err, agentinstance.ErrForbidden) {
+					t.Fatalf("agent resumed a manual pause: %v", err)
+				}
+				return
+			}
+			if reason == "agent" {
+				admission := &instanceAdmission{
+					definitions: &instanceAdmissionInputs{
+						definition: instanceDefinition{Kind: compozyconfig.AgentKindAlwaysOn},
+					},
+				}
+				service, err := agentinstance.NewService(
+					agentinstance.WithStore(repo), agentinstance.WithAdmission(admission),
+					agentinstance.WithActiveLimit(10), agentinstance.WithMainSessions(instanceMainSessions{}),
+				)
+				if err != nil {
+					t.Fatal(err)
+				}
+				api := &core.AgentInstanceAPI{Store: repo, Service: service}
+				n := daemonNativeTools{
+					deps: &daemonNativeToolsDeps{AgentInstances: func() *core.AgentInstanceAPI { return api }},
+				}
+				scope := toolspkg.Scope{
+					Operator: true, ProfileID: store.DefaultProfileID,
+					RemoteCaller: &toolspkg.RemoteCaller{
+						ComputerID: "c", SessionID: "main", Ceiling: toolspkg.CallerCeiling{Level: "approve-reads"},
+					},
+				}
+				for _, id := range []toolspkg.ToolID{toolspkg.ToolIDAgentInstancePause, toolspkg.ToolIDAgentInstanceResume} {
+					_, err := n.agentInstanceCall(
+						ctx,
+						scope,
+						toolspkg.CallRequest{ToolID: id, Input: []byte(fmt.Sprintf(`{"id":%q}`, instance.ID))},
+					)
+					if err != nil {
+						t.Fatalf("%s: %v", id, err)
+					}
+					got, err := repo.Get(ctx, instance.ID)
+					if err != nil {
+						t.Fatal(err)
+					}
+					if id == toolspkg.ToolIDAgentInstancePause &&
+						(got.State != "paused" || got.PauseReason != "agent") ||
+						id == toolspkg.ToolIDAgentInstanceResume && got.State != "active" {
+						t.Fatalf("%s: %+v", id, got)
+					}
+				}
+				return
+			}
+			if _, err := repo.Pause(ctx, instance.ID, reason); err != nil {
+				t.Fatal(err)
+			}
+			got, err := repo.Resume(ctx, instance.ID, 10, false)
+			if reason == "definition_missing" || reason == "definition_not_always_on" {
+				if err != nil || got.State != "active" {
+					t.Fatalf("ordinary resume=%+v %v", got, err)
+				}
+				return
+			}
+			if !errors.Is(err, agentinstance.ErrForbidden) {
+				t.Fatalf("protected resume: %v", err)
+			}
+			if _, err := repo.Archive(ctx, instance.ID); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := repo.Unarchive(ctx, instance.ID, 10, false); !errors.Is(err, agentinstance.ErrForbidden) {
+				t.Fatalf("protected unarchive: %v", err)
+			}
+		})
+	}
+}
+
+func TestInstanceReachBeforeOwnership(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name, profile, workspace string
+		allowed                  bool
+		want                     error
+	}{
+		{"keep ownership at home", "home", "one", true, agentinstance.ErrForbidden},
+		{"refuse a closed workspace", "home", "two", false, agentinstance.ErrWorkspaceAccessDenied},
+		{"control an open workspace", "home", "two", true, nil},
+		{"control an open profile", "other", "one", true, nil},
+	} {
+		t.Run("Should "+tc.name, func(t *testing.T) {
+			t.Parallel()
+			policy := &recordingNativeWorkspaceAccessPolicy{decision: workspaceaccess.Decision{Allowed: tc.allowed}}
+			n := daemonNativeTools{deps: &daemonNativeToolsDeps{WorkspaceAccess: policy}}
+			actor := workspaceaccess.ActorRef{
+				SessionID:   "caller",
+				Kind:        workspaceaccess.ActorAgentSession,
+				ProfileID:   "home",
+				WorkspaceID: "one",
+				Level:       "approve-reads",
+			}
+			target := agentinstance.Instance{ID: "other", ProfileID: tc.profile, WorkspaceID: tc.workspace}
+			err := n.authorizeNativeInstanceAction(
+				t.Context(),
+				&core.AgentInstanceAPI{},
+				toolspkg.Scope{SessionID: "caller", ProfileID: tc.profile},
+				actor,
+				target,
+				nativeInstanceInput{},
+				"pause",
+			)
+			if !errors.Is(err, tc.want) || policy.calls != 1 {
+				t.Fatalf("access calls=%d err=%v want=%v", policy.calls, err, tc.want)
+			}
+		})
+	}
+}

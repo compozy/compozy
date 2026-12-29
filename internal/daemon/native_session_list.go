@@ -144,9 +144,11 @@ func (n *daemonNativeTools) projectNativeCatalog(
 		return nil, nil
 	}
 	instances := n.deps.AgentInstances()
-	actor := workspaceaccess.ActorRef{Kind: workspaceaccess.ActorAgentSession, Operator: scope.Operator,
-		SessionID: scope.SessionID, AgentName: scope.AgentName, WorkspaceID: scope.WorkspaceID}
-	_, err := instances.ProjectCatalog(ctx, actor, query, false)
+	actor, err := n.nativeInstanceActor(ctx, scope)
+	if err != nil {
+		return nil, err
+	}
+	_, err = instances.ProjectCatalog(ctx, actor, query, false)
 	return instances, err
 }
 

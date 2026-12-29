@@ -41,7 +41,7 @@ func validateRequest(ctx context.Context, req Request) error {
 	if !validSeam(req.Seam) {
 		return invalidRequest(fmt.Sprintf("workspace access: unknown seam %q", req.Seam))
 	}
-	if req.Actor.Kind == ActorAgentSession && req.Actor.SessionID == "" {
+	if (req.Actor.Kind == ActorAgentSession || req.Actor.Kind == ActorRemoteAgent) && req.Actor.SessionID == "" {
 		return invalidRequest("workspace access: agent session id is required")
 	}
 	return nil
@@ -49,7 +49,7 @@ func validateRequest(ctx context.Context, req Request) error {
 
 func validActorKind(kind ActorKind) bool {
 	switch kind {
-	case ActorAgentSession, ActorHuman, ActorExtension, ActorAutomation, ActorDaemon:
+	case ActorAgentSession, ActorRemoteAgent, ActorHuman, ActorExtension, ActorAutomation, ActorDaemon:
 		return true
 	default:
 		return false

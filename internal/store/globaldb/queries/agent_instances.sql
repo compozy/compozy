@@ -19,7 +19,7 @@ WHERE id = sqlc.arg(id) AND state = 'starting' AND archived_at IS NULL AND main_
 UPDATE agent_instances SET state = 'paused', pause_reason = sqlc.arg(pause_reason), updated_at = sqlc.arg(updated_at)
 WHERE id = sqlc.arg(id) AND archived_at IS NULL
 AND (state = 'active' OR (state = 'paused' AND sqlc.arg(pause_reason) = 'manual'
- AND pause_reason IN ('definition_missing', 'definition_not_always_on')));
+ AND pause_reason IN ('agent', 'definition_missing', 'definition_not_always_on')));
 
 -- name: QuarantineAgentInstanceDailyBudget :execrows
 UPDATE agent_instances SET state='paused', pause_reason='daily_budget_recovery', updated_at=sqlc.arg(updated_at)

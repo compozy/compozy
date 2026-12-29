@@ -66,7 +66,7 @@ func (n *daemonNativeTools) sessionMarkSeen(
 }
 
 func (n *daemonNativeTools) seenInstances(scope toolspkg.Scope) *core.AgentInstanceAPI {
-	if nativeWorkspaceScopeHasOperatorAuthority(scope) && n.deps.AgentInstances != nil {
+	if scope.HumanOperator() && n.deps.AgentInstances != nil {
 		return n.deps.AgentInstances()
 	}
 	return nil

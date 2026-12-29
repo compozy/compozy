@@ -12,13 +12,15 @@ import (
 
 func normalizeToolPolicyScope(scope toolspkg.Scope) toolspkg.Scope {
 	return toolspkg.Scope{
-		ProfileID:   strings.TrimSpace(scope.ProfileID),
-		WorkspaceID: strings.TrimSpace(scope.WorkspaceID),
-		SessionID:   strings.TrimSpace(scope.SessionID),
-		AgentName:   strings.TrimSpace(scope.AgentName),
-		ActorKind:   strings.TrimSpace(scope.ActorKind),
-		Operator:    scope.Operator,
-
+		ProfileID:      strings.TrimSpace(scope.ProfileID),
+		WorkspaceID:    strings.TrimSpace(scope.WorkspaceID),
+		SessionID:      strings.TrimSpace(scope.SessionID),
+		AgentName:      strings.TrimSpace(scope.AgentName),
+		ActorKind:      strings.TrimSpace(scope.ActorKind),
+		Operator:       scope.Operator,
+		RemoteCaller:   scope.RemoteCaller,
+		AgentShell:     scope.AgentShell,
+		Automation:     scope.Automation,
 		ShellSessionID: strings.TrimSpace(scope.ShellSessionID),
 	}
 }

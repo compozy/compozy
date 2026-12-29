@@ -267,6 +267,9 @@ func (h *extensionToolHandle) Call(ctx context.Context, req toolspkg.CallRequest
 }
 
 func extensionToolCaller(scope toolspkg.Scope) (toolspkg.ToolCaller, string) {
+	if scope.RemoteCaller != nil {
+		return toolspkg.ToolCaller{Kind: string(workspaceaccess.ActorAgentSession), SessionID: scope.SenderKey()}, ""
+	}
 	kind := workspaceaccess.ActorKind(strings.TrimSpace(scope.ActorKind))
 	sessionID := strings.TrimSpace(scope.SessionID)
 	switch kind {
@@ -278,7 +281,7 @@ func extensionToolCaller(scope toolspkg.Scope) (toolspkg.ToolCaller, string) {
 	switch {
 	case scope.Automation:
 		return toolspkg.ToolCaller{Kind: string(workspaceaccess.ActorAutomation)}, ""
-	case scope.Operator:
+	case scope.HumanOperator():
 		return toolspkg.ToolCaller{Kind: string(workspaceaccess.ActorHuman)}, sessionID
 	case sessionID != "":
 		return toolspkg.ToolCaller{Kind: string(workspaceaccess.ActorAgentSession), SessionID: sessionID}, ""

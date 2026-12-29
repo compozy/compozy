@@ -88,7 +88,7 @@ func (d *Daemon) bootAgentInstances(ctx context.Context, state *bootState) error
 		ReadPayload: func(ctx context.Context, instance agentinstance.Instance) (contract.AgentInstancePayload, error) {
 			return definitions.instancePayload(ctx, instance, repo)
 		},
-		Authority: agentinstance.Authority{Callers: repo},
+		Authority: agentinstance.Authority{Callers: repo, Access: state.accessPolicy},
 		Profiles:  instanceProfileOwners(state.profiles),
 	}
 	d.bindInstanceSkillReviews(state, provider, definitions)

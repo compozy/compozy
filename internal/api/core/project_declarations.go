@@ -8,13 +8,15 @@ import (
 	"github.com/compozy/compozy/internal/agentidentity"
 	"github.com/compozy/compozy/internal/api/contract"
 	compozyconfig "github.com/compozy/compozy/internal/config"
+	"github.com/compozy/compozy/internal/session"
 	settingspkg "github.com/compozy/compozy/internal/settings"
 	"github.com/gin-gonic/gin"
 )
 
 func projectOperator(c *gin.Context) bool {
 	_, app := AppTokenFromContext(c.Request.Context())
-	return !app && !hasAgentCallerIdentityCredentials(agentCallerCredentialsFromRequest(c)) &&
+	return !app && session.ActingRemoteCaller(c.Request.Context()) == nil &&
+		!hasAgentCallerIdentityCredentials(agentCallerCredentialsFromRequest(c)) &&
 		strings.TrimSpace(c.GetHeader(agentidentity.HeaderShellSession)) == ""
 }
 

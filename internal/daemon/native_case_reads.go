@@ -102,9 +102,11 @@ func nativeCaseActor(scope toolspkg.Scope) workspaceaccess.ActorRef {
 		SessionID:   scope.SessionID,
 		WorkspaceID: scope.WorkspaceID,
 		AgentName:   scope.AgentName,
-		Operator:    scope.Operator,
+		Operator:    scope.HumanOperator(),
 	}
-	if scope.Operator {
+	if remote := scope.RemoteCaller; remote != nil {
+		actor.Kind, actor.SessionID, actor.AgentName = workspaceaccess.ActorRemoteAgent, remote.SenderKey(), remote.AgentName
+	} else if actor.Operator {
 		actor.Kind = workspaceaccess.ActorHuman
 	}
 	return actor
@@ -218,7 +220,11 @@ func (n *daemonNativeTools) quietCheckIns(
 	if err != nil {
 		return toolspkg.ToolResult{}, nativeInputError(req.ToolID, err)
 	}
-	result, err := reader.ReadQuietCheckIns(ctx, nativeCaseActor(scope), agentinstance.ListQuery{
+	actor, err := n.nativeInstanceActor(ctx, scope)
+	if err != nil {
+		return toolspkg.ToolResult{}, err
+	}
+	result, err := reader.ReadQuietCheckIns(ctx, actor, agentinstance.ListQuery{
 		ProfileID: readScope.ProfileID, AllProfiles: readScope.AllProfiles,
 		WorkspaceID: workspaceID, AllWorkspaces: input.Workspace == "",
 	}, input.InstanceID, filter)

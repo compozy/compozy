@@ -49,8 +49,8 @@ func (n *daemonNativeTools) sessionReparent(
 	if !ok {
 		return toolspkg.ToolResult{}, errors.New("daemon: session reparent manager is required")
 	}
-	if !scope.Operator {
-		ctx = session.WithActingSession(ctx, scope.SessionID)
+	if !scope.HumanOperator() {
+		ctx = session.WithToolActor(ctx, scope)
 	}
 	if input.TopLevel {
 		if err := requireOperatorTakeOver(scope, target); err != nil {
@@ -101,7 +101,7 @@ func (n *daemonNativeTools) nativeReparentTarget(
 // requireOperatorTakeOver keeps taking over a spawned worker an operator act. An
 // agent could otherwise end the governance another session imposed on its worker.
 func requireOperatorTakeOver(scope toolspkg.Scope, target *session.Info) error {
-	if scope.Operator || target == nil || target.Type != session.SessionTypeSpawned {
+	if scope.HumanOperator() || target == nil || target.Type != session.SessionTypeSpawned {
 		return nil
 	}
 	return &session.ReparentError{

@@ -88,10 +88,12 @@ func (n *daemonNativeTools) agentInstanceCall(
 	defer func() {
 		callErr = nativeInstanceError(req.ToolID, callErr, api.MaxActiveInstances)
 	}()
-	actor := workspaceaccess.ActorRef{Kind: workspaceaccess.ActorAgentSession, SessionID: scope.SessionID,
-		WorkspaceID: scope.WorkspaceID, AgentName: scope.AgentName, Operator: scope.Operator}
-	if scope.Operator {
-		actor.Kind = workspaceaccess.ActorHuman
+	actor, err := n.nativeInstanceActor(ctx, scope)
+	if err != nil {
+		return toolspkg.ToolResult{}, err
+	}
+	if req.ToolID == toolspkg.ToolIDAgentInstanceList {
+		scope.AgentName = ""
 	}
 	if err := input.applyScope(scope, req.ToolID); err != nil {
 		return toolspkg.ToolResult{}, err
@@ -107,8 +109,11 @@ func (n *daemonNativeTools) agentInstanceCall(
 		}
 		input.Mode = options.Mode
 	}
-	if err := n.authorizeNativeInstanceApproval(ctx, scope, req, input, action); err != nil {
-		return toolspkg.ToolResult{}, err
+	// Without a resolved home profile, the caller cannot claim access to another place.
+	if actor.ProfileID == "" {
+		if err := authorizeNativeInstanceApproval(actor, req, input, action); err != nil {
+			return toolspkg.ToolResult{}, err
+		}
 	}
 	if action == "create" {
 		return n.createNativeInstance(ctx, api, scope, req, input, actor)
@@ -125,6 +130,10 @@ func (n *daemonNativeTools) agentInstanceCall(
 		return toolspkg.ToolResult{}, err
 	}
 	if err := n.authorizeNativeInstanceAction(ctx, api, scope, actor, instance, input, action); err != nil {
+		return toolspkg.ToolResult{}, err
+	}
+	actor.InstanceControl = agentinstance.ControlsInReach(actor, instance.WorkspaceID, instance.ProfileID)
+	if err := authorizeNativeInstanceApproval(actor, req, input, action); err != nil {
 		return toolspkg.ToolResult{}, err
 	}
 	if action == "ensure_main" && input.DryRun {
@@ -205,7 +214,7 @@ func executeNativeInstanceAction(
 	case nativeInstanceActionCheckIns:
 		return nativeInstanceCheckIns(ctx, api, instance.ID, input)
 	case "pause":
-		instance, err = api.Service.Pause(ctx, instance.ID, "manual")
+		instance, err = api.Service.Pause(ctx, instance.ID, agentinstance.PauseReason(actor))
 	case "resume":
 		instance, err = api.Service.Resume(ctx, instance.ID, actor)
 	case nativeInstanceActionUnarchive:

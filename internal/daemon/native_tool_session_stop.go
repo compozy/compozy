@@ -62,8 +62,11 @@ func (n *daemonNativeTools) sessionStop(
 	if err := n.prepareSessionProcessPolicy(ctx, req.ToolID, input.Processes); err != nil {
 		return toolspkg.ToolResult{}, err
 	}
-	ctx = session.WithActingSession(ctx, scope.SessionID)
+	ctx = session.WithToolActor(ctx, scope)
 	detail := "native session_stop requested by " + strings.TrimSpace(scope.SessionID)
+	if remote := scope.RemoteCaller; remote != nil {
+		detail = "native session_stop requested by remote session " + remote.SessionID
+	}
 	if input.Wait == nil {
 		return toolspkg.ToolResult{}, nativeCommandInvalidInputError(req.ToolID, "set wait to true or false")
 	}

@@ -10,7 +10,6 @@ import (
 	"github.com/compozy/compozy/internal/session"
 	"github.com/compozy/compozy/internal/store"
 	toolspkg "github.com/compozy/compozy/internal/tools"
-	"github.com/compozy/compozy/internal/workspaceaccess"
 )
 
 func (n *daemonNativeTools) sessionToolGrantBindings() map[toolspkg.ToolID]nativeToolBinding {
@@ -93,8 +92,7 @@ func revokeNativeSessionToolGrant(
 }
 
 func nativeHumanOperator(scope toolspkg.Scope) bool {
-	return scope.Operator && !scope.Automation &&
-		(scope.ActorKind == "" || scope.ActorKind == string(workspaceaccess.ActorHuman))
+	return scope.HumanOperator()
 }
 
 func activeDescribedSessionToolGrants(

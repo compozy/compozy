@@ -21,6 +21,10 @@ func (r instanceWorkspaceReach) AuthorizeInstanceWorkspace(
 	if r.policy == nil {
 		return agentinstance.ErrForbidden
 	}
+	// The device supplies workspace authority. The instance service still receives an agent.
+	if actor.Kind == workspaceaccess.ActorRemoteAgent && actor.InstanceControl {
+		actor.Operator = true
+	}
 	decision, err := r.policy.Authorize(ctx, workspaceaccess.Request{
 		Actor:  actor,
 		Target: workspaceaccess.ScopeTarget(workspaceID, profileID),

@@ -55,23 +55,6 @@ func (n *daemonNativeTools) agentCreate(
 	if err := decodeNativeInput(req, &input); err != nil {
 		return toolspkg.ToolResult{}, err
 	}
-	if scope.SessionID != "" && (input.SessionApproval != "" || input.PermissionRules != nil) {
-		field := "session_approval"
-		if input.SessionApproval == "" {
-			field = "permission_rules"
-		}
-		return toolspkg.ToolResult{}, toolspkg.NewToolError(toolspkg.ErrorCodeDenied, req.ToolID,
-			"only the operator may set "+field, toolspkg.ErrToolDenied, toolspkg.ReasonCode(field+"_operator_only"))
-	}
-	if input.WorkspaceAccess != "" && scope.SessionID != "" {
-		return toolspkg.ToolResult{}, toolspkg.NewToolError(
-			toolspkg.ErrorCodeDenied,
-			req.ToolID,
-			"only the operator may set workspace_access",
-			toolspkg.ErrToolDenied,
-			toolspkg.ReasonCode("workspace_access_operator_only"),
-		)
-	}
 	createReq, err := n.agentCreateRequest(req.ToolID, scope, input)
 	if err != nil {
 		return toolspkg.ToolResult{}, err
@@ -173,7 +156,25 @@ func (n *daemonNativeTools) agentCreateRequest(
 	scope toolspkg.Scope,
 	input agentCreateInput,
 ) (contract.CreateAgentRequest, error) {
-	if scope.SessionID != "" {
+	managed := scope.SessionID != "" || !scope.HumanOperator()
+	if managed && (input.SessionApproval != "" || input.PermissionRules != nil) {
+		field := "session_approval"
+		if input.SessionApproval == "" {
+			field = "permission_rules"
+		}
+		return contract.CreateAgentRequest{}, toolspkg.NewToolError(toolspkg.ErrorCodeDenied, id,
+			"only the operator may set "+field, toolspkg.ErrToolDenied, toolspkg.ReasonCode(field+"_operator_only"))
+	}
+	if input.WorkspaceAccess != "" && managed {
+		return contract.CreateAgentRequest{}, toolspkg.NewToolError(
+			toolspkg.ErrorCodeDenied,
+			id,
+			"only the operator may set workspace_access",
+			toolspkg.ErrToolDenied,
+			toolspkg.ReasonCode("workspace_access_operator_only"),
+		)
+	}
+	if managed {
 		for _, server := range input.MCPServers {
 			if len(server.SecretHeaderValues)+len(server.SecretEnvValues) > 0 {
 				return contract.CreateAgentRequest{}, toolspkg.NewToolError(
