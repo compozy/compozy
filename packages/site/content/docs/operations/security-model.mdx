@@ -18,8 +18,8 @@ Run untrusted work in a separate virtual machine or container with its own netwo
 | --------------- | --------------------------------------------------------------------------------------------------------------- |
 | `deny-all`      | No automatic tool approvals. The daemon rejects ACP permission requests.                                        |
 | `approve-reads` | Reads can proceed. Edits and commands require approval.                                                         |
-| `approve-edits` | Workspace edits and coordination can proceed. Commands, destructive actions and settings changes need approval. |
-| `auto`          | Request the provider reviewer. CompozyOS retains the `approve-edits` boundary.                                  |
+| `approve-edits` | Allows workspace edits, coordination, web reads and inspection commands. Other commands, deletions and settings changes require approval. |
+| `auto`          | Adds automatic review for eligible actions. CompozyOS reviews the tools it hosts.                                  |
 | `approve-all`   | Approve operations within the existing grants.                                                                  |
 
 Review [session permissions](/docs/sessions/permissions) before you allow access across projects.

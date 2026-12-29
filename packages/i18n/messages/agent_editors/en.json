@@ -678,7 +678,7 @@
     "agent_editors_ask_before_changes": "Ask before changes",
     "agent_editors_reading_is_automatic_changes_and_commands_still_ask": "Reading is automatic. Changes and commands still ask.",
     "agent_editors_accept_edits": "Accept edits",
-    "agent_editors_edits_files_and_runs_its_own_coordination_commands": "Edits files and runs its own coordination. Commands, deletions and settings changes still ask.",
+    "agent_editors_edits_files_and_runs_its_own_coordination_commands": "Edits files, reads the web and runs inspection commands. Other commands, deletions and settings changes still ask.",
     "agent_editors_policy_offer": "Fewer questions, same safety rules.",
     "agent_editors_policy_accept": "Use Auto-review",
     "agent_editors_policy_dismiss": "Not now",

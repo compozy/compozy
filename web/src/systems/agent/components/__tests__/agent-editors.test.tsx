@@ -2691,6 +2691,8 @@ describe("Permissions", () => {
     const edits = screen.getByTestId("agent-permissions-level-approve-edits");
     expect(edits).toHaveAttribute("aria-checked", "true");
     expect(edits).toHaveTextContent("Default");
+    expect(edits).toHaveTextContent("Edits files, reads the web and runs inspection commands.");
+    expect(edits).toHaveTextContent("Other commands, deletions and settings changes still ask.");
     expect(screen.queryByText("Follow Settings")).toBeNull();
     expect(screen.getByRole("radiogroup", { name: "Approval reach" })).toBeTruthy();
   });

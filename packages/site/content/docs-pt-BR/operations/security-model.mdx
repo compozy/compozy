@@ -18,8 +18,8 @@ Execute trabalho não confiável em uma máquina virtual ou contêiner com rede 
 | --------------- | ----------------------------------------------------------------------------------------------------------------------------- |
 | `deny-all`      | Nenhuma aprovação automática de ferramentas. O daemon recusa pedidos de permissão ACP.                                        |
 | `approve-reads` | Leituras são permitidas. Edições e comandos exigem aprovação.                                                                 |
-| `approve-edits` | Edições no workspace e coordenação são permitidas. Comandos, ações destrutivas e mudanças nas configurações exigem aprovação. |
-| `auto`          | Solicita o revisor do provedor. O CompozyOS mantém o limite de `approve-edits`.                                               |
+| `approve-edits` | Permite edições no workspace, coordenação, leituras na web e comandos de inspeção. Outros comandos, exclusões e mudanças nas configurações exigem aprovação. |
+| `auto`          | Adiciona revisão automática para ações elegíveis. O CompozyOS revisa as ferramentas que hospeda.                                               |
 | `approve-all`   | Aprova operações dentro das permissões atuais.                                                                                |
 
 Revise as [permissões da sessão](/docs/sessions/permissions) antes de permitir acesso entre projetos.

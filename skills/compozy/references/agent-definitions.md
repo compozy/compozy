@@ -429,14 +429,13 @@ Read `compozy__session_status` with `result_view: "full"` for `effective_permiss
 `permission_mode_degraded` is present in compact.
 This fallback preserves the configured `auto` intent for a later resume.
 
-At `approve-edits` and `auto`, CompozyOS-native tools are decided once, by declared risk:
-built-in coordination tools (monitors, child sessions, worktrees and bindings, session names and
-links, layouts) run without asking. A child session runs at its own agent's level, not the
-caller's. Shell commands, terminal tools, Loop tools (their command criteria run shell commands),
-Automations, destructive or open-world tools, and changes to config, tool
-approvals, hooks, extensions, agent definitions or persistent agents still ask, once per call.
-Answering another session's prompts asks unless the caller is an always-on lineage answering its
-descendants. Extension and MCP tools ask unless read-only. The built-in always-on Orchestrator ships `permissions: auto`.
+At `approve-edits` and `auto`, the agent can edit workspace files, read the web and run recognized inspection commands.
+It can also coordinate monitors, child sessions, worktrees, bindings, session names, links and layouts without asking.
+Each child uses its own agent's permission level.
+At `approve-edits`, other commands, deletions and settings changes require approval.
+At `auto`, CompozyOS reviews eligible actions of hosted tools, including extension and MCP tools.
+See [held actions](native-tools-always-on.md#when-an-action-needs-approval) for decisions about a child session.
+The built-in always-on Orchestrator uses `permissions: auto`.
 
 ## Check-in sources
 
