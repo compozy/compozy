@@ -28,8 +28,9 @@ func (s *Service) removePartialCheckout(ctx context.Context, root, commonDir str
 	}
 	if err != nil {
 		return fmt.Errorf(
-			"worktree: cannot clear partial checkout at %q: %w. Inspect the directory and move it aside before retrying cleanup",
-			item.Path, err,
+			"worktree: cannot clear partial checkout at %q. Inspect the directory and move it aside before retrying cleanup: %w",
+			item.Path,
+			err,
 		)
 	}
 	return nil
@@ -42,7 +43,13 @@ func (s *Service) removeVerifiedPartialCheckout(
 		canonicalComparablePath(item.Path) != item.Path {
 		return errCheckoutReplaced
 	}
-	dir, err := os.OpenRoot(item.Path)
+	parent, err := os.OpenRoot(filepath.Dir(item.Path))
+	if err != nil {
+		return err
+	}
+	defer func() { err = errors.Join(err, parent.Close()) }()
+	name := filepath.Base(item.Path)
+	dir, err := parent.OpenRoot(name)
 	if err != nil {
 		return err
 	}
@@ -63,15 +70,12 @@ func (s *Service) removeVerifiedPartialCheckout(
 	if err != nil {
 		return err
 	}
-	if err := clearVerifiedPartialFiles(dir, verified, pointer); err != nil {
+	if err := verifyPartialEntry(parent, name, info); err != nil {
 		return err
 	}
-	parent, err := os.OpenRoot(filepath.Dir(item.Path))
-	if err != nil {
+	if err := clearVerifiedPartialFiles(ctx, dir, verified, pointer); err != nil {
 		return err
 	}
-	defer func() { err = errors.Join(err, parent.Close()) }()
-	name := filepath.Base(item.Path)
 	if err := verifyPartialEntry(parent, name, info); err != nil {
 		return err
 	}
@@ -111,9 +115,12 @@ func verifyPartialFiles(ctx context.Context, dir *os.Root, tree map[string]moveT
 	return verified, err
 }
 
-func clearVerifiedPartialFiles(dir *os.Root, verified []partialFile, pointer os.FileInfo) error {
+func clearVerifiedPartialFiles(ctx context.Context, dir *os.Root, verified []partialFile, pointer os.FileInfo) error {
 	// Remove children first. A late file that was not verified prevents directory removal.
 	for _, entry := range slices.Backward(verified) {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
 		if err := verifyPartialEntry(dir, entry.name, entry.info); err != nil {
 			return err
 		}
@@ -231,6 +238,9 @@ func partialBlobDigest(ctx context.Context, src io.Reader, size int64, oidLength
 		}
 		n, err := src.Read(buffer)
 		read += int64(n)
+		if read > size {
+			return "", errCheckoutReplaced
+		}
 		digest.Write(buffer[:n])
 		if errors.Is(err, io.EOF) {
 			break
