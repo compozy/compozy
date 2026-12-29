@@ -184,6 +184,8 @@ export function SessionReplyMessage({ reply }: { reply: SessionReplyMeta }) {
     workspaceId: reply.targetWorkspaceId,
     currentWorkspaceId: context?.workspaceId ?? "",
     agentName: reply.targetAgentName,
+    titleAtSend: reply.targetTitle,
+    address: reply,
   });
   const onOpen = useSessionMessageOpen();
   return (

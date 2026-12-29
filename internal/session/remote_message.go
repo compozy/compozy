@@ -85,6 +85,15 @@ func (m *Manager) RemoteMessageBaseHop(ctx context.Context, sender, computerID, 
 // CanReplyToRemoteSession exempts only the reach decision. The caller must resolve the
 // computer and enforce folder access, tool policy and approval independently.
 func (m *Manager) CanReplyToRemoteSession(ctx context.Context, sender, computerID string, input []byte) (bool, error) {
+	target, message, ok := RemoteReplyAddress(input)
+	if computerID == "" || !ok {
+		return false, nil
+	}
+	return m.CanReplyToSession(ctx, sender, remoteAddress(computerID, target), message)
+}
+
+// RemoteReplyAddress accepts only text replies. The source must also prove receipt of the message.
+func RemoteReplyAddress(input []byte) (string, string, bool) {
 	var reply struct {
 		Computer       string         `json:"computer"`
 		SessionID      string         `json:"session_id"`
@@ -95,13 +104,13 @@ func (m *Manager) CanReplyToRemoteSession(ctx context.Context, sender, computerI
 		Notify         bool           `json:"notify_on_complete"`
 		Mode           jsontext.Value `json:"mode"`
 	}
-	if computerID == "" || json.Unmarshal(input, &reply, json.RejectUnknownMembers(true)) != nil ||
+	if json.Unmarshal(input, &reply, json.RejectUnknownMembers(true)) != nil ||
 		strings.TrimSpace(reply.Message) == "" || strings.TrimSpace(reply.SessionID) == "" ||
 		!validReplyMode(reply.Mode) {
-		return false, nil
+		return "", "", false
 	}
-	target := remoteAddress(computerID, strings.TrimSpace(reply.SessionID))
-	return m.CanReplyToSession(ctx, sender, target, strings.TrimSpace(reply.InReplyTo))
+	message := strings.TrimSpace(reply.InReplyTo)
+	return strings.TrimSpace(reply.SessionID), message, message != ""
 }
 
 func validReplyMode(raw jsontext.Value) bool {

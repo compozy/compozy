@@ -1330,7 +1330,7 @@
     "Optional scheduler resume reason": "Motivo opcional da retomada do agendador",
     "Confirm removal without prompting": "Confirmar a remoção sem perguntar",
     "Import the value from an environment variable (user scope only)": "Importar o valor de uma variável de ambiente (somente escopo do usuário)",
-    "Decision: allow-once, allow-always, reject-once, or reject-always": "Decisão: allow-once, allow-always, reject-once ou reject-always",
+    "Decision: allow-once, allow-session, allow-always, reject-once, or reject-always": "Decisão: allow-once, allow-session, allow-always, reject-once ou reject-always",
     "Pending permission request id": "ID da solicitação de permissão pendente",
     "Pending permission turn id": "ID do turno de permissão pendente",
     "With --stopped: archive stopped threads in every project": "Com --stopped: arquivar conversas paradas em todos os projetos",

@@ -1473,6 +1473,9 @@ export type SessionReplySent = {
   interim: boolean;
   message_id: string;
   outcome: string;
+  sender_agent_name?: string;
+  sender_computer_id?: string;
+  sender_computer_name?: string;
   sender_session_id: string;
   sender_title: string;
   sender_workspace_id: string;

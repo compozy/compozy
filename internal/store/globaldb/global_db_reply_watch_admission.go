@@ -4,7 +4,10 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"strings"
 
+	"github.com/compozy/compozy/internal/acp"
+	"github.com/compozy/compozy/internal/diagnostics"
 	"github.com/compozy/compozy/internal/store"
 	"github.com/compozy/compozy/internal/store/globaldb/sqlcgen"
 )
@@ -21,23 +24,23 @@ func registerAdmissionReplyWatch(
 	if admission.FingerprintVersion != sessionPromptOriginFingerprintVersion || len(admission.Origin) == 0 {
 		return nil
 	}
-	var origin struct {
-		SessionID        string `json:"session_id"`
-		WorkspaceID      string `json:"workspace_id"`
-		Hop              int    `json:"hop"`
-		NotifyOnComplete bool   `json:"notify_on_complete"`
-	}
+	var origin acp.PromptOriginMeta
 	if err := json.Unmarshal(admission.Origin, &origin); err != nil {
 		return err
 	}
 	if !origin.NotifyOnComplete {
 		return nil
 	}
-	_, err := insertReplyWatchTx(ctx, exec, store.ReplyWatchRegistration{
+	w := store.ReplyWatchRegistration{
 		WorkspaceID: origin.WorkspaceID, SenderSessionID: origin.SessionID,
 		TargetWorkspaceID: admission.WorkspaceID, TargetSessionID: admission.SessionID,
 		MessageID: admission.MessageID, AdmissionID: admission.ID, Hop: origin.Hop, CreatedAt: admission.CreatedAt,
-	})
+	}
+	if strings.HasPrefix(admission.OriginSenderKey, "cmp:") || strings.HasPrefix(admission.OriginSenderKey, "dev:") {
+		w.SenderKey, w.RequestID = admission.OriginSenderKey, admission.ReplyRequestID
+		return RegisterRemoteReplyWatchTx(ctx, exec, w)
+	}
+	_, err := insertReplyWatchTx(ctx, exec, w)
 	return err
 }
 
@@ -122,4 +125,56 @@ func replyWatchFromSQL(row sqlcgen.SessionPromptReplyWatch) (store.ReplyWatch, e
 	}
 	w.DeliveredAt, err = parseOptionalSessionInputTimestamp(row.DeliveredAt)
 	return w, err
+}
+
+// RegisterRemoteReplyWatchTx copies the target identity before the admission commits.
+func RegisterRemoteReplyWatchTx(ctx context.Context, tx store.DBTX, w store.ReplyWatchRegistration) error {
+	target, err := sqlcgen.New(tx).RemoteReplySource(ctx, w.TargetSessionID)
+	if err != nil {
+		return err
+	}
+	w.Role = store.ReplyWatchRoleRemote
+	w.FromWorkspaceID, w.FromProfileID = target.WorkspaceID, target.ProfileID
+	w.FromTitle, w.FromAgentName = target.Name.String, target.AgentName
+	_, err = insertReplyWatchTx(ctx, tx, w)
+	return err
+}
+
+func remoteSenderWatch(w sqlcgen.SessionPromptReplyWatch) bool {
+	return w.Role == store.ReplyWatchRoleRemote
+}
+
+// The original admission is the display snapshot. Never publish the internal sender key.
+func remoteReplyMarker(ctx context.Context, q *sqlcgen.Queries, id string, marker *store.SessionReplySent) error {
+	w, err := q.GetReplyWatch(ctx, id)
+	if err != nil || w.Role != store.ReplyWatchRoleRemote {
+		return err
+	}
+	admission, err := q.ReplyWatchAdmission(ctx, w.AdmissionID)
+	if err != nil {
+		return err
+	}
+	var origin acp.PromptOriginMeta
+	if err := json.Unmarshal([]byte(admission.OriginJson.String), &origin); err != nil {
+		return err
+	}
+	marker.SenderComputerID = origin.ComputerID
+	marker.SenderComputerName = diagnostics.Redact(origin.ComputerName)
+	marker.SenderAgentName = diagnostics.Redact(origin.AgentName)
+	return nil
+}
+
+func mapReplyWatches(rows []sqlcgen.SessionPromptReplyWatch, err error) ([]store.ReplyWatch, error) {
+	if err != nil {
+		return nil, err
+	}
+	out := make([]store.ReplyWatch, 0, len(rows))
+	for i := range rows {
+		watch, err := replyWatchFromSQL(rows[i])
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, watch)
+	}
+	return out, nil
 }

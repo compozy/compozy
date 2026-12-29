@@ -215,6 +215,7 @@ func TestForwardableCallerInventory(t *testing.T) {
 			toolspkg.ToolIDTerminalList,
 			toolspkg.ToolIDTerminalOpen,
 			toolspkg.ToolIDTerminalRead,
+			toolspkg.ToolIDTerminalRequestInput,
 			toolspkg.ToolIDTerminalSignal,
 			toolspkg.ToolIDTerminalWait,
 			toolspkg.ToolIDTerminalWrite,

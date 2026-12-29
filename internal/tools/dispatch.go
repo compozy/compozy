@@ -13,6 +13,8 @@ import (
 const callScopeFieldProfileID = "profile_id"
 
 type dispatchTarget struct {
+	computer   ComputerCall
+	remote     *RemoteCaller
 	descriptor Descriptor
 	handle     Handle
 	view       ToolView
@@ -87,6 +89,7 @@ func (r *RuntimeRegistry) dispatchAdmitted(
 ) (result ToolResult, callErr error) {
 	target, err := r.resolveDispatchTarget(ctx, scope, req)
 	target.audit = audit
+	target.remote = scope.RemoteCaller
 	if req.RoutedBy == ToolIDToolCall {
 		defer func() {
 			if callErr != nil {
@@ -191,8 +194,19 @@ func (r *RuntimeRegistry) executeDispatchTarget(
 	if err := contextErr(ctx, target.descriptor.ID); err != nil {
 		return ToolResult{}, r.failDispatch(ctx, target, patchedReq, started, err, ToolCallFailed)
 	}
+	if target.computer != nil {
+		if err := target.computer.Authorize(ctx, patchedReq); err != nil {
+			return ToolResult{}, r.failDispatch(ctx, target, patchedReq, started, err, ToolCallDenied)
+		}
+	}
 	if err := r.requestApproval(ctx, scope, target, &patchedReq); err != nil {
 		return ToolResult{}, r.failDispatch(ctx, target, patchedReq, started, err, ToolCallDenied)
+	}
+	if target.computer != nil {
+		handlerCtx, err = target.computer.Recheck(handlerCtx)
+		if err != nil {
+			return ToolResult{}, r.failDispatch(ctx, target, patchedReq, started, err, ToolCallDenied)
+		}
 	}
 	return r.invokeDispatchTarget(ctx, handlerCtx, scope, patchedReq, target, started)
 }
@@ -207,7 +221,20 @@ func (r *RuntimeRegistry) applyPreCallHook(
 	if r.hooks == nil {
 		return req, nil
 	}
-	patchedReq, err := r.runPreCallHook(ctx, scope, target, req)
+	hookReq := req
+	if scope.RemoteCaller != nil {
+		hookReq.Input = bytes.Clone(req.Input)
+	}
+	patchedReq, err := r.runPreCallHook(ctx, scope, target, hookReq)
+	if err == nil && scope.RemoteCaller != nil && !bytes.Equal(req.Input, patchedReq.Input) {
+		err = NewToolError(
+			ErrorCodeDenied,
+			req.ToolID,
+			"A target hook cannot change the approved input.",
+			ErrToolDenied,
+			ReasonHookDenied,
+		)
+	}
 	if err != nil {
 		if target.audit != nil {
 			target.audit.denyReason = string(ReasonCheckInHookDenied)
@@ -249,7 +276,7 @@ func (r *RuntimeRegistry) invokeDispatchTarget(
 		}
 		target.audit.invoked = true
 	}
-	if patchedReq.ForwardComputer != "" {
+	if patchedReq.ForwardComputer != "" && target.descriptor.ExecutionMetadata().ComputerMode != ComputerModeSource {
 		return r.invokeComputerCall(ctx, scope, target, patchedReq, started)
 	}
 	handlerReq := patchedReq

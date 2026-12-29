@@ -1,4 +1,7 @@
 {
+    "daemon_errors_computer_update_required": "Update the other computer to receive messages and commands from agents.",
+    "daemon_errors_computer_not_added": "This computer is on your account. Add it with compozy__computer_add.",
+    "daemon_errors_computer_connection_changed": "The connection changed before the call. Nothing was sent. Try again.",
     "daemon_errors_project_declaration_changed": "The declaration changed. Review it again before you allow it.",
     "daemon_errors_project_declaration_not_found": "This declaration no longer exists. Review the project settings.",
     "daemon_errors_project_declaration_operator_only": "Only the operator can change project approvals.",

@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"slices"
 	"unicode/utf8"
 
 	"github.com/compozy/compozy/internal/diagnostics"
@@ -182,33 +183,21 @@ func (g *SessionRepo) ListReplyWatches(ctx context.Context, f store.ReplyWatchFi
 		SenderFilter:    f.SenderSessionID,
 		TargetFilter:    f.TargetSessionID,
 	})
+	if f.SenderSessionID != "" {
+		rows = slices.DeleteFunc(rows, remoteSenderWatch)
+	}
 	return mapReplyWatches(rows, err)
 }
 
 // ListPendingReplyWatchesBySender reads one sender's armed and fired watches through its index.
 func (g *SessionRepo) ListPendingReplyWatchesBySender(ctx context.Context, sender string) ([]store.ReplyWatch, error) {
 	rows, err := g.readQueries.ListPendingReplyWatchesBySender(ctx, sender)
-	return mapReplyWatches(rows, err)
+	return mapReplyWatches(slices.DeleteFunc(rows, remoteSenderWatch), err)
 }
 
 func (g *SessionRepo) ListPendingReplyWatchesByTarget(ctx context.Context, target string) ([]store.ReplyWatch, error) {
 	rows, err := g.readQueries.ListPendingReplyWatchesByTarget(ctx, target)
 	return mapReplyWatches(rows, err)
-}
-
-func mapReplyWatches(rows []sqlcgen.SessionPromptReplyWatch, err error) ([]store.ReplyWatch, error) {
-	if err != nil {
-		return nil, err
-	}
-	out := make([]store.ReplyWatch, 0, len(rows))
-	for i := range rows {
-		watch, err := replyWatchFromSQL(rows[i])
-		if err != nil {
-			return nil, err
-		}
-		out = append(out, watch)
-	}
-	return out, nil
 }
 
 func (g *SessionRepo) BindReplyWatch(ctx context.Context, id, turn, queue string) error {
@@ -268,6 +257,9 @@ func (g *SessionRepo) FireReplyWatch(ctx context.Context, id string, f store.Rep
 		marker := *f.Marker
 		// Only the title shared with the original prompt can cross into the receiver's ledger.
 		marker.SenderTitle = diagnostics.Redact(title)
+		if err := remoteReplyMarker(ctx, q, id, &marker); err != nil {
+			return err
+		}
 		marker.Interim = f.InterimWait != ""
 		raw, err := json.Marshal(marker)
 		if err != nil {

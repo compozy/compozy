@@ -1410,7 +1410,7 @@ export type ApproveLoopRunRequest = {
 };
 
 export type ApproveSessionRequest = {
-  decision: string;
+  decision: "allow-once" | "allow-session" | "allow-always" | "reject-once" | "reject-always";
   request_id: string;
   turn_id: string;
 };
@@ -9341,6 +9341,10 @@ export type PatchOp = {
 };
 
 export type PendingInteractionPayload = {
+  action?: {
+    [key: string]: unknown;
+  };
+  agent?: string;
   choice_descriptions?: Array<string>;
   choices?: Array<string>;
   choices_only?: boolean;
@@ -9352,6 +9356,9 @@ export type PendingInteractionPayload = {
   kind: string;
   mode?: string;
   multiple?: boolean;
+  place?: {
+    [key: string]: string;
+  };
   provider_request_id: string;
   questions?: Array<ClarifyItem>;
   recommended?: number | null;
@@ -12806,6 +12813,9 @@ export type SessionReplySent = {
   interim: boolean;
   message_id: string;
   outcome: string;
+  sender_agent_name?: string;
+  sender_computer_id?: string;
+  sender_computer_name?: string;
   sender_session_id: string;
   sender_title: string;
   sender_workspace_id: string;

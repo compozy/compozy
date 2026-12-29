@@ -13,6 +13,7 @@ import type { SessionPeerAddress } from "@/systems/session/lib/session-peer-comp
 import { SubagentNavigationContext } from "@/systems/session/contexts/session-subagents-context-value";
 import { sessionDetailOptions, sessionOwnerKeys } from "@/systems/session/lib/query-options";
 import { SessionRuntimeRenderContext } from "@/systems/session/lib/session-runtime-render-context-value";
+import { sentReplyRecipients } from "@/systems/session/lib/session-sent-replies";
 import { primarySessionFixture } from "@/systems/session/mocks/fixtures";
 import {
   extensionMessageSource,
@@ -211,6 +212,48 @@ describe("session message payload adapter", () => {
     expect(sessionMessageOrigin({ custom: { turn_id: "turn-1" } })).toBeNull();
     expect(sessionMessageOriginFromPayload(origin)?.sessionId).toBe(SENDER_ID);
     expect(sessionMessageOriginFromPayload(null)).toBeNull();
+  });
+
+  it("Should keep remote senders with equal session IDs separate and retain the reply address", () => {
+    const sender = {
+      sender_session_id: SENDER_ID,
+      sender_workspace_id: WS,
+      sender_title: "Reviewer",
+      sender_agent_name: "review",
+      interim: false,
+    };
+    const remote = { ...sender, sender_computer_id: "cmp-a", sender_computer_name: "Office" };
+    expect(sentReplyRecipients([sender, remote, { ...remote, interim: true }])).toEqual([
+      sender,
+      { ...remote, interim: true },
+    ]);
+    expect(
+      sessionReplyMeta({
+        custom: {
+          synthetic: {
+            kind: "session_reply",
+            wake_event_id: "watch",
+            child_session_id: SENDER_ID,
+            child_computer_id: "cmp-a",
+            child_computer_name: "Office",
+            child_title: "Reviewer",
+            child_agent_name: "review",
+          },
+        },
+      })
+    ).toMatchObject({
+      computerId: "cmp-a",
+      computerName: "Office",
+      targetTitle: "Reviewer",
+      targetAgentName: "review",
+    });
+    expect(
+      sessionSentMessagePart("data-compozy-session-message", {
+        tool_call_id: "call",
+        target_session_id: SENDER_ID,
+        target_computer: "Office",
+      })
+    ).toMatchObject({ targetComputer: "Office" });
   });
 
   it("Should read only session_reply wakes and fold an unknown reason to unknown (UT-066)", () => {

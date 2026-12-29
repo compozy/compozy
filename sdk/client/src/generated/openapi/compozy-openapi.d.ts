@@ -12728,7 +12728,8 @@ export interface components {
       gate_id: string;
     };
     ApproveSessionRequest: {
-      decision: string;
+      /** @enum {string} */
+      decision: "allow-once" | "allow-session" | "allow-always" | "reject-once" | "reject-always";
       request_id: string;
       turn_id: string;
     };
@@ -20685,6 +20686,10 @@ export interface components {
       value?: unknown;
     };
     PendingInteractionPayload: {
+      action?: {
+        [key: string]: unknown;
+      };
+      agent?: string;
       choice_descriptions?: string[];
       choices?: string[];
       choices_only?: boolean;
@@ -20698,6 +20703,9 @@ export interface components {
       kind: string;
       mode?: string;
       multiple?: boolean;
+      place?: {
+        [key: string]: string;
+      };
       provider_request_id: string;
       questions?: components["schemas"]["ClarifyItem"][];
       recommended?: number | null;
@@ -24180,6 +24188,9 @@ export interface components {
       interim: boolean;
       message_id: string;
       outcome: string;
+      sender_agent_name?: string;
+      sender_computer_id?: string;
+      sender_computer_name?: string;
       sender_session_id: string;
       sender_title: string;
       sender_workspace_id: string;

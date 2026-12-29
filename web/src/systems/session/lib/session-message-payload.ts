@@ -66,6 +66,9 @@ export interface SessionReplyMeta {
   targetSessionId: string;
   targetWorkspaceId: string;
   targetAgentName: string | null;
+  targetTitle?: string;
+  computerId?: string;
+  computerName?: string;
   outcome: SessionReplyOutcome;
   /** The target's answer (or the error summary when it failed); `""` when the turn left none. */
   text: string;
@@ -84,6 +87,7 @@ export type SessionSentCallState = "sending" | "sent" | "failed";
 
 /** The `data-compozy-session-message` part (S3). */
 export interface SessionSentMessagePart {
+  targetComputer?: string;
   toolCallId: string;
   targetSessionId: string;
   targetWorkspaceId: string;
@@ -230,6 +234,9 @@ interface SessionReplySyntheticPayload {
   child_session_id?: string;
   child_workspace_id?: string;
   child_agent_name?: string;
+  child_computer_id?: string;
+  child_computer_name?: string;
+  child_title?: string;
   reason?: string;
   /** The reply text, bounded to 12,000 runes by the daemon. */
   summary?: string;
@@ -245,6 +252,9 @@ function replySyntheticPayload(value: unknown): SessionReplySyntheticPayload | n
     child_session_id: stringField(value, "child_session_id"),
     child_workspace_id: stringField(value, "child_workspace_id"),
     child_agent_name: stringField(value, "child_agent_name"),
+    child_computer_id: stringField(value, "child_computer_id"),
+    child_computer_name: stringField(value, "child_computer_name"),
+    child_title: stringField(value, "child_title"),
     reason: stringField(value, "reason"),
     summary: stringField(value, "summary"),
     reply_truncated: value.reply_truncated === true,
@@ -265,6 +275,11 @@ export function sessionReplyMeta(metadata: unknown): SessionReplyMeta | null {
     targetSessionId,
     targetWorkspaceId: synthetic.child_workspace_id?.trim() ?? "",
     targetAgentName: trimmedOrNull(synthetic.child_agent_name),
+    ...(synthetic.child_computer_id ? { computerId: synthetic.child_computer_id.trim() } : {}),
+    ...(synthetic.child_computer_name
+      ? { computerName: synthetic.child_computer_name.trim() }
+      : {}),
+    ...(synthetic.child_title ? { targetTitle: synthetic.child_title.trim() } : {}),
     outcome: REPLY_OUTCOMES.has(reason) ? (reason as SessionReplyOutcome) : "unknown",
     text: synthetic.summary?.trim() ?? "",
     truncated: synthetic.reply_truncated === true,
@@ -332,6 +347,7 @@ interface SessionMessagePartPayload {
   tool_call_id: string;
   target_session_id: string;
   target_workspace_id?: string;
+  target_computer?: string;
   message_id?: string;
   /** The requested mode (`queue` · `steer` · `interrupt`). */
   mode?: string;
@@ -354,6 +370,7 @@ function sessionMessagePartPayload(data: unknown): SessionMessagePartPayload | n
     tool_call_id: toolCallId,
     target_session_id: targetSessionId,
     target_workspace_id: stringField(data, "target_workspace_id"),
+    target_computer: stringField(data, "target_computer"),
     message_id: stringField(data, "message_id"),
     mode: stringField(data, "mode"),
     delivery: stringField(data, "delivery"),
@@ -397,6 +414,7 @@ export function sessionSentMessagePart(name: string, data: unknown): SessionSent
   const inReplyTo = trimmedOrNull(part.in_reply_to);
   return {
     toolCallId: part.tool_call_id.trim(),
+    ...(part.target_computer ? { targetComputer: part.target_computer.trim() } : {}),
     targetSessionId,
     targetWorkspaceId: part.target_workspace_id?.trim() ?? "",
     messageId: trimmedOrNull(part.message_id),

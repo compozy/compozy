@@ -38,8 +38,11 @@ type SessionWaitResponse struct {
 
 // PendingInteractionPayload is the sanitized public interaction projection.
 type PendingInteractionPayload struct {
-	Mode        string `json:"mode,omitempty"`
-	ChoicesOnly bool   `json:"choices_only,omitempty"`
+	Agent       string            `json:"agent,omitempty"`
+	Place       map[string]string `json:"place,omitempty"`
+	Action      map[string]any    `json:"action,omitempty"`
+	Mode        string            `json:"mode,omitempty"`
+	ChoicesOnly bool              `json:"choices_only,omitempty"`
 	// Multiple marks a question answered with a set of choices.
 	Multiple           bool                   `json:"multiple,omitempty"`
 	Description        string                 `json:"description,omitempty"`

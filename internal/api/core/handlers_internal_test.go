@@ -27,6 +27,9 @@ import (
 	"github.com/compozy/compozy/internal/computers"
 	"github.com/compozy/compozy/internal/remotehost"
 	"github.com/compozy/compozy/internal/remoteproto"
+	"github.com/compozy/compozy/internal/session"
+	"github.com/compozy/compozy/internal/terminal"
+	toolspkg "github.com/compozy/compozy/internal/tools"
 	workspacepkg "github.com/compozy/compozy/internal/workspace"
 )
 
@@ -478,4 +481,98 @@ func TestBridgedUploadLimit(t *testing.T) {
 			}
 		}
 	})
+}
+
+type reachWorkspaceStub struct{ workspaceResolveServiceStub }
+
+func (reachWorkspaceStub) Get(_ context.Context, ref string) (workspacepkg.Workspace, error) {
+	return workspacepkg.Workspace{ID: "resolved-" + ref}, nil
+}
+
+func TestAgentToolDestination(t *testing.T) {
+	t.Parallel()
+	for _, field := range []string{"workspace", "profile", "workspace_id"} {
+		t.Run("Should refuse an outer "+field+" even when empty [UT-021]", func(t *testing.T) {
+			t.Parallel()
+			var e invokeEnvelope
+			if err := json.Unmarshal([]byte(`{"`+field+`":null,"remote_caller":{},"input":{}}`), &e); err != nil {
+				t.Fatal(err)
+			}
+			if _, outer := e.overrides(nil); !outer {
+				t.Fatal("null selector was ignored")
+			}
+			if _, outer := (invokeEnvelope{}).overrides(map[string][]string{field: {""}}); !outer {
+				t.Fatal("empty query selector was ignored")
+			}
+		})
+	}
+	for _, tc := range []struct{ name, input, want string }{
+		{"prefer named workspace", `{"workspace":"lab","session_id":"other"}`, "resolved-lab"},
+		{"bind session owner", `{"session_id":"other"}`, "owner"},
+		{"hide missing sessions", `{"session_id":"secret"}`, ""},
+	} {
+		t.Run("Should "+tc.name+" [UT-021]", func(t *testing.T) {
+			t.Parallel()
+			w := httptest.NewRecorder()
+			c, _ := gin.CreateTestContext(w)
+			c.Request = httptest.NewRequest(http.MethodPost, "/", nil)
+			h := BaseHandlers{
+				Workspaces: reachWorkspaceStub{},
+				Sessions: sessionManagerStub{status: func(_ context.Context, id string) (*session.Info, error) {
+					if id != "other" {
+						return nil, session.ErrSessionNotFound
+					}
+					return &session.Info{ID: id, WorkspaceID: "owner", ProfileID: "p"}, nil
+				}},
+			}
+			scope := toolspkg.Scope{Operator: true}
+			ok := h.bindAgentDestination(
+				c,
+				&scope,
+				toolspkg.CallRequest{ToolID: toolspkg.ToolIDSessionPrompt, Input: json.RawMessage(tc.input)},
+				&toolspkg.RemoteCaller{SessionID: "remote"},
+			)
+			if ok != (tc.want != "") || scope.WorkspaceID != tc.want || scope.HumanOperator() ||
+				(!ok && (w.Code != 404 || strings.Contains(w.Body.String(), "secret"))) {
+				t.Fatalf("scope=%+v response=%d %s", scope, w.Code, w.Body.String())
+			}
+		})
+	}
+}
+
+type reachTerminalStub struct{ TerminalProvider }
+
+func (reachTerminalStub) TerminalWorkspace(profile string, id terminal.ID) (string, bool) {
+	return "owner", profile != "" && id == "term"
+}
+
+func TestAgentTerminalDestination(t *testing.T) {
+	t.Parallel()
+	for _, id := range []toolspkg.ToolID{toolspkg.ToolIDTerminalOpen, toolspkg.ToolIDTerminalExec, toolspkg.ToolIDTerminalList,
+		toolspkg.ToolIDTerminalRead, toolspkg.ToolIDTerminalWrite, toolspkg.ToolIDTerminalWait, toolspkg.ToolIDTerminalSignal, toolspkg.ToolIDTerminalClose, toolspkg.ToolIDTerminalRequestInput} {
+		t.Run("Should resolve a remote workspace for "+id.String()+" [UT-021]", func(t *testing.T) {
+			t.Parallel()
+			w := httptest.NewRecorder()
+			c, _ := gin.CreateTestContext(w)
+			c.Request = httptest.NewRequest(http.MethodPost, "/", nil)
+			h := BaseHandlers{Terminal: reachTerminalStub{}}
+			scope := toolspkg.Scope{Operator: true, WorkspaceID: "source"}
+			accepted := h.bindAgentDestination(
+				c,
+				&scope,
+				toolspkg.CallRequest{ToolID: id, Input: json.RawMessage(`{"terminal_id":"term"}`)},
+				&toolspkg.RemoteCaller{SessionID: "sender"},
+			)
+			switch id {
+			case toolspkg.ToolIDTerminalOpen, toolspkg.ToolIDTerminalExec, toolspkg.ToolIDTerminalList:
+				if accepted || w.Code != http.StatusBadRequest {
+					t.Fatalf("missing workspace accepted=%v status=%d", accepted, w.Code)
+				}
+			default:
+				if !accepted || scope.WorkspaceID != "owner" {
+					t.Fatalf("accepted=%v scope=%+v", accepted, scope)
+				}
+			}
+		})
+	}
 }

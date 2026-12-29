@@ -14,8 +14,9 @@ import (
 )
 
 type permissionAttentionPayload struct {
-	RequestID string `json:"request_id"`
-	ToolID    string `json:"tool_id"`
+	ToolInput json.RawMessage `json:"tool_input"`
+	RequestID string          `json:"request_id"`
+	ToolID    string          `json:"tool_id"`
 	Options   []struct {
 		Decision string `json:"decision"`
 	} `json:"options"`
@@ -112,6 +113,9 @@ func permissionInteractionPayload(event acp.AgentEvent) (store.PendingInteractio
 	payload.ToolKind = strings.TrimSpace(raw.ToolCall.Kind)
 	for _, option := range raw.Options {
 		payload.Decisions = append(payload.Decisions, option.Decision)
+		if option.Decision == string(acp.PermissionDecisionAllowSession) && payload.ToolID != "" {
+			payload.Reach = pendingReach(raw.ToolInput)
+		}
 	}
 	return payload, title
 }
@@ -302,4 +306,32 @@ func pendingInteractionByProviderRequest(info *Info, kind string, requestID stri
 		}
 	}
 	return nil
+}
+
+func pendingReach(raw json.RawMessage) *store.PendingReach {
+	var input struct {
+		Agent         string         `json:"agent"`
+		Place         string         `json:"place"`
+		ComputerID    string         `json:"target_computer_id"`
+		ComputerName  string         `json:"target_computer_name"`
+		WorkspaceID   string         `json:"target_workspace_id"`
+		WorkspaceName string         `json:"target_workspace_name"`
+		SessionID     string         `json:"target_session_id"`
+		SessionTitle  string         `json:"target_session_title"`
+		Profile       string         `json:"target_profile"`
+		Action        map[string]any `json:"action"`
+	}
+	if err := json.Unmarshal(raw, &input); err != nil || input.Place == "" {
+		return nil
+	}
+	return &store.PendingReach{Agent: input.Agent, Action: input.Action, Place: map[string]string{
+		"label":          input.Place,
+		"computer_id":    input.ComputerID,
+		"computer_name":  input.ComputerName,
+		"workspace_id":   input.WorkspaceID,
+		"workspace_name": input.WorkspaceName,
+		"session_id":     input.SessionID,
+		"session_title":  input.SessionTitle,
+		"profile_id":     input.Profile,
+	}}
 }

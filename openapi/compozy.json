@@ -5250,6 +5250,13 @@
       "ApproveSessionRequest": {
         "properties": {
           "decision": {
+            "enum": [
+              "allow-once",
+              "allow-session",
+              "allow-always",
+              "reject-once",
+              "reject-always"
+            ],
             "type": "string"
           },
           "request_id": {
@@ -34115,6 +34122,13 @@
       },
       "PendingInteractionPayload": {
         "properties": {
+          "action": {
+            "additionalProperties": {},
+            "type": "object"
+          },
+          "agent": {
+            "type": "string"
+          },
           "choice_descriptions": {
             "items": {
               "type": "string"
@@ -34159,6 +34173,12 @@
           },
           "multiple": {
             "type": "boolean"
+          },
+          "place": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "type": "object"
           },
           "provider_request_id": {
             "type": "string"
@@ -47200,6 +47220,15 @@
             "type": "string"
           },
           "outcome": {
+            "type": "string"
+          },
+          "sender_agent_name": {
+            "type": "string"
+          },
+          "sender_computer_id": {
+            "type": "string"
+          },
+          "sender_computer_name": {
             "type": "string"
           },
           "sender_session_id": {

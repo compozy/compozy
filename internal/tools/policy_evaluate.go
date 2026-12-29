@@ -3,6 +3,7 @@ package tools
 import (
 	"context"
 	"encoding/json"
+	"slices"
 	"strings"
 
 	"github.com/compozy/compozy/internal/workspaceaccess"
@@ -56,6 +57,14 @@ func (e *EffectivePolicyEvaluator) evaluateCallContext(
 		HookResult:           policyResultAllowed,
 	}
 
+	if c := scope.RemoteCaller; c != nil {
+		if !scope.Operator || c.DeviceID == "" || c.SessionID == "" || d.ExecutionMetadata().RemoteScope == "" ||
+			(c.Ceiling.Tools != nil && !slices.Contains(*c.Ceiling.Tools, d.ID.String())) {
+			denyDecision(&decision, ReasonSessionDenied)
+			decision.SessionPolicyResult = policyResultDenied
+			return decision, nil
+		}
+	}
 	person := calledByPerson(ctx, scope)
 	if e.inputs.ToolsDisabled {
 		denyDecision(&decision, ReasonSourceDisabled)

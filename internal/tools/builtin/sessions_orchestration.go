@@ -242,7 +242,7 @@ const sessionApproveInputSchema = `{
 	"required":["session_id","request_id","decision"],
 	"properties":{
 		"session_id":{"type":"string","minLength":1},"request_id":{"type":"string","minLength":1},
-		"decision":{"type":"string","enum":["allow-once","allow-always","reject-once","reject-always"]}
+		"decision":{"type":"string","enum":["allow-once","allow-session","allow-always","reject-once","reject-always"]}
 	},
 	"additionalProperties":false
 }`

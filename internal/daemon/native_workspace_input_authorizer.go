@@ -9,6 +9,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/compozy/compozy/internal/remoteproto"
 	"github.com/compozy/compozy/internal/session"
 	toolspkg "github.com/compozy/compozy/internal/tools"
 	"github.com/compozy/compozy/internal/workspaceaccess"
@@ -208,6 +209,25 @@ func (b *nativeWorkspaceInputBinder) authorizeAccessTarget(
 		remember:         target.ref.Kind != workspaceaccess.TargetComputer,
 		unresolvedTarget: target.ref.Kind == workspaceaccess.TargetUnresolved,
 		grant:            toolspkg.WorkspaceAccessReadGrantKey(scope, call, descriptor, actor, target.ref)}
+	// A caller can name a session it cannot see. Only show a title the caller may already read.
+	if id, ok := strings.CutPrefix(target.label, nativeAccessPromptSessionPrefix); ok &&
+		b.sessions != nil && (id == actor.SessionID || toolspkg.SessionTargetAuthorized(ctx, id)) {
+		if info, err := b.sessions.Status(ctx, id); err == nil && info != nil && info.ID == id {
+			prompt.sessionTitle = info.Name
+		}
+	}
+	if target.ref.Kind == workspaceaccess.TargetComputer && b.computers != nil {
+		if view, err := b.computers.Get(ctx, remoteproto.ComputerID(target.ref.ComputerID)); err == nil {
+			prompt.computerName = view.Name
+		}
+	}
+	if target.ref.Kind == workspaceaccess.TargetWorkspace &&
+		!strings.HasPrefix(target.label, nativeAccessPromptSessionPrefix) &&
+		b.workspaces != nil {
+		if ws, err := b.workspaces.Get(ctx, target.ref.WorkspaceID); err == nil && ws.ID == target.ref.WorkspaceID {
+			prompt.workspaceName = ws.Name
+		}
+	}
 	allowed, err := b.prompter.RequestWorkspaceAccess(ctx, scope, call, descriptor, prompt)
 	if err != nil {
 		if errors.Is(err, context.DeadlineExceeded) {

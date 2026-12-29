@@ -34,6 +34,7 @@ type ReplyWatchService interface {
 const replyNoText = "(no reply text)"
 
 type replyWatchService struct {
+	remote        remoteReplies
 	lifecycleMu   sync.Mutex
 	cancel        context.CancelFunc
 	done          chan struct{}
@@ -63,7 +64,8 @@ func NewReplyWatchService(
 		return nil, errors.New("session: reply watches require store and manager")
 	}
 	service := &replyWatchService{
-		store: db, manager: manager, sweepInterval: replyWatchSweepInterval, markerTimeout: defaultLifecycleTimeout,
+		remote: newRemoteReplies(db),
+		store:  db, manager: manager, sweepInterval: replyWatchSweepInterval, markerTimeout: defaultLifecycleTimeout,
 	}
 	for _, opt := range opts {
 		opt(service)
@@ -117,12 +119,14 @@ func (s *replyWatchService) reconcileArmed(ctx context.Context, w store.ReplyWat
 		return nil
 	}
 	id := w.ID
-	sender, err := s.manager.StoredStatus(ctx, w.SenderSessionID)
-	if errors.Is(err, ErrSessionNotFound) || (err == nil && sender.ArchivedAt != nil) {
-		return s.abandon(ctx, id, "sender_gone")
-	}
-	if err != nil {
-		return err
+	if w.Role != store.ReplyWatchRoleRemote {
+		sender, err := s.manager.StoredStatus(ctx, w.SenderSessionID)
+		if errors.Is(err, ErrSessionNotFound) || (err == nil && sender.ArchivedAt != nil) {
+			return s.abandon(ctx, id, "sender_gone")
+		}
+		if err != nil {
+			return err
+		}
 	}
 	if pass == replyWatchEvent && s.replyWatchExpired(w, s.manager.now()) {
 		return s.expire(ctx, w)
@@ -392,6 +396,9 @@ func (s *replyWatchService) OnTargetGone(ctx context.Context, target string) {
 }
 
 func (s *replyWatchService) OnSenderGone(ctx context.Context, sender string) error {
+	if err := s.closeSenderCollectors(ctx, sender); err != nil {
+		return err
+	}
 	rows, err := s.store.ListReplyWatches(ctx, store.ReplyWatchFilter{SenderSessionID: sender})
 	if err != nil {
 		return err
@@ -417,6 +424,7 @@ func (s *replyWatchService) ListForSender(ctx context.Context, workspace, sender
 	return slices.DeleteFunc(rows, func(w store.ReplyWatch) bool { return w.WorkspaceID != "" }), nil
 }
 func (s *replyWatchService) Recover(ctx context.Context) error {
+	s.sweepRemoteReplies(ctx)
 	s.drainReplyMarkers(ctx, "")
 	if err := s.store.SupersedeReplyWatchFollowUps(ctx, ""); err != nil {
 		return err
@@ -459,6 +467,7 @@ func (s *replyWatchService) start(ctx context.Context) {
 	runCtx, cancel := context.WithCancel(ctx)
 	done := make(chan struct{})
 	s.cancel, s.done, s.runCtx = cancel, done, runCtx
+	s.startCollectors(runCtx)
 	go func() { defer close(done); s.run(runCtx) }()
 }
 

@@ -10,13 +10,15 @@ import (
 
 // Match the exact component when the historical document inlines a response.
 var agentReachFields = map[string][]string{
-	"AgentSessionPayload":     {"started_by"},
-	"SessionPayload":          {"started_by"},
-	"SessionMonitorPayload":   {"computer_id"},
-	"SessionPermissionPolicy": {"workspace_paths_mode"},
-	"Computer":                {"device_kind", "model"},
-	"LocalComputer":           {"device_kind", "model", "id", "name", "platform", "version"},
-	"ToolInvokeRequest":       {"computer_proof", "remote_caller"},
+	"PendingInteractionPayload": {"agent", "place", "action"},
+	"SessionReplySent":          {"sender_agent_name", "sender_computer_id", "sender_computer_name"},
+	"AgentSessionPayload":       {"started_by"},
+	"SessionPayload":            {"started_by"},
+	"SessionMonitorPayload":     {"computer_id"},
+	"SessionPermissionPolicy":   {"workspace_paths_mode"},
+	"Computer":                  {"device_kind", "model"},
+	"LocalComputer":             {"device_kind", "model", "id", "name", "platform", "version"},
+	"ToolInvokeRequest":         {"computer_proof", "remote_caller"},
 }
 
 var agentLookFields = map[string][]string{
@@ -50,6 +52,14 @@ func assertAgentReachDocument(t *testing.T, doc *openapi3.T) {
 		for _, field := range fields {
 			property := propertySchema(t, schema, field)
 			switch field {
+			case "place", "action":
+				if !property.Type.Is("object") {
+					t.Fatalf("%s.%s must be an object", ref, field)
+				}
+				if field == "place" &&
+					(property.AdditionalProperties.Schema == nil || !property.AdditionalProperties.Schema.Value.Type.Is("string")) {
+					t.Fatal("a pending place must contain string identifiers and names")
+				}
 			case "started_by", "remote_caller":
 				target := "SessionStartedBy"
 				if field == "remote_caller" {
@@ -80,6 +90,16 @@ func assertAgentReachDocument(t *testing.T, doc *openapi3.T) {
 		}
 	}
 
+	approval := componentSchema(t, doc, "ApproveSessionRequest")
+	assertEnumValues(
+		t,
+		propertySchema(t, approval, "decision"),
+		"allow-once",
+		"allow-session",
+		"allow-always",
+		"reject-once",
+		"reject-always",
+	)
 	assertSessionMessagesDocument(t, doc)
 	assertRemoteRepliesDocument(t, doc)
 }

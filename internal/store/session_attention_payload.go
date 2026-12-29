@@ -1,10 +1,88 @@
 package store
 
 import (
+	"encoding/json/v2"
 	"strings"
 
 	"github.com/compozy/compozy/internal/diagnostics"
 )
+
+// PendingInteractionPayload is the allowlisted interaction body, including the canonical answer for idempotent retries.
+type PendingInteractionPayload struct {
+	Reach              *PendingReach         `json:"reach,omitempty"`
+	Answer             *PendingClarifyAnswer `json:"answer,omitempty"`
+	Mode               string                `json:"mode,omitempty"`
+	Description        string                `json:"description,omitempty"`
+	Recommended        *int                  `json:"recommended,omitempty"`
+	ChoiceDescriptions []string              `json:"choice_descriptions,omitempty"`
+	Questions          []PendingClarifyItem  `json:"questions,omitempty"`
+
+	Action    string   `json:"action,omitempty"`
+	Resource  string   `json:"resource,omitempty"`
+	Choices   []string `json:"choices,omitempty"`
+	Decisions []string `json:"decisions,omitempty"`
+	// ChoicesOnly marks a clarify question that refuses free-text answers.
+	ChoicesOnly bool `json:"choices_only,omitempty"`
+	// Multiple marks a clarify question answered with a set of choices.
+	Multiple bool `json:"multiple,omitempty"`
+	// AnswerIndices carries the indices the winning answer marked on a multiple
+	// clarify question. The stored resolution is display text; these indices are
+	// the structured winner, so a competing answer returns the same set instead of
+	// rebuilding it from labels.
+	AnswerIndices []int `json:"answer_indices,omitempty"`
+	// AnswerText carries the winning answer's free-text companion. It travels with
+	// the indices so the structured winner survives a truncated or ambiguous
+	// display resolution. A companion the durable budget cut short carries the
+	// truncation marker, so a shortened copy never reads as a complete one.
+	AnswerText string `json:"answer_text,omitempty"`
+	// AnswerTextTruncated records that the winning answer's free-text companion
+	// did not fit the durable budget at all. The mirror then carries no note
+	// body, and this flag says so: a reader never mistakes a companion the
+	// budget dropped for a note the operator never gave.
+	AnswerTextTruncated bool   `json:"answer_text_truncated,omitempty"`
+	ToolID              string `json:"tool_id,omitempty"`
+	// ToolKind is the ACP tool kind of a permission request (edit, execute, ...); Action holds
+	// the ACP operation that raised it.
+	ToolKind string `json:"tool_kind,omitempty"`
+}
+
+// PendingReach contains the public part of a combined permission question.
+type PendingReach struct {
+	Agent  string            `json:"agent"`
+	Place  map[string]string `json:"place"`
+	Action map[string]any    `json:"action"`
+}
+
+func sanitizePendingReach(reach *PendingReach) *PendingReach {
+	if reach == nil {
+		return nil
+	}
+	clean := &PendingReach{
+		Agent:  diagnostics.RedactAndBound(reach.Agent, PendingInteractionTitleMaxBytes),
+		Place:  make(map[string]string),
+		Action: diagnostics.RedactEvidence(reach.Action),
+	}
+	for _, key := range []string{"label", "computer_id", "computer_name", "workspace_id", "workspace_name", "session_id", "session_title", "profile_id"} {
+		if value := reach.Place[key]; value != "" {
+			clean.Place[key] = diagnostics.RedactAndBound(value, PendingInteractionTitleMaxBytes)
+		}
+	}
+	delete(clean.Action, "env")
+	delete(clean.Action, "credentials")
+	delete(clean.Action, "credential")
+	// Preserve the risk and destination when the complete input exceeds the durable budget.
+	if raw, err := json.Marshal(clean); err != nil || len(raw) > PendingInteractionPayloadMaxBytes/2 {
+		action := map[string]any{"truncated": true}
+		if risk, ok := clean.Action["risk"].(string); ok {
+			action["risk"] = diagnostics.RedactAndBound(risk, 64)
+		}
+		clean.Action = action
+	}
+	if raw, err := json.Marshal(clean); err != nil || len(raw) > PendingInteractionPayloadMaxBytes/2 {
+		return nil
+	}
+	return clean
+}
 
 func sanitizePendingChoices(choices []string, limit int) []string {
 	result := make([]string, len(choices))
@@ -16,6 +94,7 @@ func sanitizePendingChoices(choices []string, limit int) []string {
 
 func normalizePendingInteractionPayload(payload PendingInteractionPayload) PendingInteractionPayload {
 	result := PendingInteractionPayload{
+		Reach:              sanitizePendingReach(payload.Reach),
 		Answer:             sanitizePendingClarifyAnswer(payload.Answer),
 		Mode:               payload.Mode,
 		ChoicesOnly:        payload.ChoicesOnly,

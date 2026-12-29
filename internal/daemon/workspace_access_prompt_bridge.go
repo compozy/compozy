@@ -2,11 +2,14 @@ package daemon
 
 import (
 	"context"
+	"encoding/json/v2"
 	"errors"
 	"fmt"
 	"log/slog"
 	"strings"
 	"time"
+
+	terminalpkg "github.com/compozy/compozy/internal/terminal"
 
 	acpsdk "github.com/coder/acp-go-sdk"
 	"github.com/compozy/compozy/internal/acp"
@@ -35,12 +38,13 @@ type workspaceAccessPrompter interface {
 // the durable key that answer leaves for the same agent, tool, and target scope. A target that
 // resolves to no owner has no key, yet asks the same question so the prompt reveals nothing.
 type workspaceAccessPrompt struct {
-	place            string
-	unresolvedTarget bool
-	targetWorkspace  string
-	label            string
-	remember         bool
-	grant            *toolspkg.ApprovalGrantKey
+	computerName, workspaceName, sessionTitle string
+	place                                     string
+	unresolvedTarget                          bool
+	targetWorkspace                           string
+	label                                     string
+	remember                                  bool
+	grant                                     *toolspkg.ApprovalGrantKey
 }
 
 type workspaceAccessPromptBridge struct {
@@ -152,7 +156,38 @@ func (b *workspaceAccessPromptBridge) showQuestion(
 		agent = "This session"
 	}
 	title := agent + " wants to work in " + place
-	input["action"] = toolApprovalRawInput(call.Input)
+	action := toolApprovalRawInput(call.Input)
+	if args, ok := action.(map[string]any); ok {
+		if descriptor.ID == toolspkg.ToolIDTerminalExec {
+			var command terminalExecInput
+			args["risk"] = "unclassifiable"
+			if err := json.Unmarshal(call.Input, &command); err == nil && command.Command != "" {
+				args["risk"] = terminalPermissionRisk(
+					terminalpkg.ClassifyArgv(append([]string{command.Command}, command.Args...), nil),
+				)
+			}
+		}
+		if input["target_computer_id"] != nil {
+			for _, key := range []string{"session_id", "workspace", "profile"} {
+				if value, ok := args[key].(string); ok && value != "" {
+					if key == "workspace" {
+						key = "workspace_id"
+					}
+					input["target_"+key] = value
+				}
+			}
+		}
+	}
+	if prompt.computerName != "" {
+		input["target_computer_name"] = prompt.computerName
+	}
+	if prompt.workspaceName != "" {
+		input["target_workspace_name"] = prompt.workspaceName
+	}
+	if prompt.sessionTitle != "" {
+		input["target_session_title"] = prompt.sessionTitle
+	}
+	input["action"] = action
 	input["place"] = place
 	input["agent"] = agent
 	response, err := sessions.RequestPermission(promptCtx, sessionID, acp.RequestPermissionRequest{

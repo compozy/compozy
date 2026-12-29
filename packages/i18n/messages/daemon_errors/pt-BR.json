@@ -1,4 +1,7 @@
 {
+    "daemon_errors_computer_update_required": "Atualize o outro computador para receber mensagens e comandos de agentes.",
+    "daemon_errors_computer_not_added": "Este computador está na sua conta. Adicione-o com compozy__computer_add.",
+    "daemon_errors_computer_connection_changed": "A conexão mudou antes da chamada. Nada foi enviado. Tente novamente.",
     "daemon_errors_project_declaration_changed": "A declaração mudou. Revise a nova versão antes de permitir.",
     "daemon_errors_project_declaration_not_found": "Esta declaração não existe mais. Revise as configurações do projeto.",
     "daemon_errors_project_declaration_operator_only": "Só o operador pode alterar as aprovações do projeto.",

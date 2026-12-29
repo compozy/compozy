@@ -33,7 +33,7 @@ func (s *replyWatchService) AwaitingReplySignals(
 			Kind: WorkSignalAwaitingReply, Since: w.CreatedAt, Ref: w.ID, ValidUntil: until,
 		})
 	}
-	return signals, nil
+	return s.collectorSignals(ctx, sender, until, signals)
 }
 
 func (s *replyWatchService) replyTargetLive(target string) bool {

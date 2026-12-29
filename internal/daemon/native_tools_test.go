@@ -47,6 +47,7 @@ import (
 	"github.com/compozy/compozy/internal/browser/driver/headless"
 	"github.com/compozy/compozy/internal/cmdpalette"
 	commandpkg "github.com/compozy/compozy/internal/command"
+	"github.com/compozy/compozy/internal/computers"
 	compozyconfig "github.com/compozy/compozy/internal/config"
 	"github.com/compozy/compozy/internal/config/lifecycle"
 	"github.com/compozy/compozy/internal/credential"
@@ -66,6 +67,7 @@ import (
 	profilepkg "github.com/compozy/compozy/internal/profile"
 	"github.com/compozy/compozy/internal/projectfiles"
 	"github.com/compozy/compozy/internal/projectfiles/changes"
+	"github.com/compozy/compozy/internal/remotehost"
 	"github.com/compozy/compozy/internal/remoteproto"
 	"github.com/compozy/compozy/internal/resources"
 	"github.com/compozy/compozy/internal/session"
@@ -10746,10 +10748,9 @@ func TestNativeComputerForwardingContainment(t *testing.T) {
 		}
 		remote := computerResultFixture{body: io.MultiReader(bytes.NewReader(body),
 			strings.NewReader(strings.Repeat(" ", int(2*compozyconfig.MaxToolsMaxResultBytes))))}
-		forwarder := nativeComputerForwarder{computers: remote}
-		_, err = forwarder.CallComputer(
+		forwarder := nativeComputerCall{link: remote}
+		_, err = forwarder.Send(
 			t.Context(),
-			"cmp_fixture",
 			toolspkg.CallRequest{ToolID: id, Input: json.RawMessage("{}")},
 		)
 		if _, tooLarge := errors.AsType[*http.MaxBytesError](err); !tooLarge {
@@ -10767,48 +10768,298 @@ func TestNativeComputerForwardingContainment(t *testing.T) {
 				},
 			},
 		}
+		info.ProfileID, info.EffectivePermissions = "profile", "approve-all"
 		policy := &recordingNativeWorkspaceAccessPolicy{decision: workspaceaccess.Decision{Allowed: true}}
-		forwarder := nativeComputerForwarder{
-			sessions: &apitest.StubSessionManager{StatusFn: func(context.Context, string) (*session.Info, error) {
-				return info, nil
-			}},
-			access: policy,
+		call := newComputerCallFixture(info, &agentLinkFixture{current: true})
+		call.source.binder.workspaceAccess = policy
+		req := toolspkg.CallRequest{
+			ToolID:          call.descriptor.ID,
+			ForwardComputer: "cmp_fixture",
+			Input:           json.RawMessage("{}"),
 		}
-		scope := toolspkg.Scope{SessionID: info.ID}
-		descriptor := toolspkg.Descriptor{ID: toolspkg.ToolIDSessionList, ReadOnly: true}
-		if !forwarder.sourceMayForward(t.Context(), scope, descriptor) {
-			t.Fatal("the root's child delegation budget restricted its own forwarding")
+		check := func() error {
+			caller, _, err := call.identity(t.Context())
+			if err != nil {
+				return err
+			}
+			call.caller = caller
+			return call.Authorize(t.Context(), req)
+		}
+		if err := check(); err != nil {
+			t.Fatal(err)
 		}
 		info.Lineage.ParentSessionID = "parent"
 		info.InstanceID = "instance"
-		if !forwarder.sourceMayForward(t.Context(), scope, descriptor) {
-			t.Fatal("generated folders restricted an instance session")
+		if err := check(); err != nil {
+			t.Fatal(err)
 		}
 		info.Lineage.PermissionPolicy.WorkspacePathsMode = store.PermissionList
-		_, err := forwarder.ResolveComputer(t.Context(), scope, descriptor, toolspkg.CallRequest{
-			ToolID: descriptor.ID, ForwardComputer: "devbox",
-		})
+		err := check()
 		failure, ok := errors.AsType[*toolspkg.ToolError](err)
 		if !ok || failure.HTTPStatus != http.StatusForbidden || failure.Code != "tool_forward_denied" ||
-			policy.calls != 2 {
-			t.Fatalf("workspace-confined computer call = %v, workspace policy calls = %d", err, policy.calls)
+			policy.calls != 2 ||
+			policy.last.Target.Kind != workspaceaccess.TargetComputer ||
+			policy.last.Target.ComputerID != "cmp_fixture" {
+			t.Fatalf("confined call=%v policy=%+v", err, policy)
 		}
 	})
 }
 
 type computerResultFixture struct {
-	core.ComputersService
+	computers.Link
 	body io.Reader
 }
 
-var _ core.ComputersService = computerResultFixture{}
-
-func (f computerResultFixture) RoundTrip(
-	context.Context,
-	remoteproto.ComputerID,
-	*http.Request,
-) (*http.Response, error) {
+func (f computerResultFixture) RoundTrip(*http.Request, computers.WaitClass) (*http.Response, error) {
 	return &http.Response{StatusCode: http.StatusOK, Body: io.NopCloser(f.body)}, nil
+}
+
+type agentLinkFixture struct {
+	current  bool
+	requests []remotehost.CallerRequest
+	waits    []computers.WaitClass
+}
+
+func (f *agentLinkFixture) ID() remoteproto.ComputerID   { return "cmp_fixture" }
+func (f *agentLinkFixture) Current(context.Context) bool { return f.current }
+func (f *agentLinkFixture) Reach(context.Context) (remoteproto.AgentReach, error) {
+	return remoteproto.AgentReach{Nonce: "first", Protocol: remoteproto.AgentReachProtocol}, nil
+}
+func (f *agentLinkFixture) RefreshReach(context.Context) (remoteproto.AgentReach, error) {
+	return remoteproto.AgentReach{Nonce: "second", Protocol: remoteproto.AgentReachProtocol}, nil
+}
+
+func (f *agentLinkFixture) AgentCallKind(context.Context) (remotehost.CallerKind, error) {
+	return remotehost.CallerComputer, nil
+}
+
+func (f *agentLinkFixture) SignAgentCall(
+	_ context.Context,
+	_ remoteproto.ComputerID,
+	req remotehost.CallerRequest,
+) (string, error) {
+	f.requests = append(f.requests, req)
+	return "signed", nil
+}
+func (f *agentLinkFixture) RoundTrip(r *http.Request, wait computers.WaitClass) (*http.Response, error) {
+	f.waits = append(f.waits, wait)
+	var body map[string]json.RawMessage
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+		return nil, err
+	}
+	signed := f.requests[len(f.requests)-1]
+	if !bytes.Equal(body["remote_caller"], signed.RemoteCaller) || !bytes.Equal(body["input"], signed.Input) ||
+		string(body["computer_proof"]) != `"signed"` {
+		return nil, errors.New("request differs from the signed bytes")
+	}
+	return &http.Response{
+		StatusCode: http.StatusConflict,
+		Body:       io.NopCloser(strings.NewReader(`{"code":"remote_caller_stale","error":"stale"}`)),
+	}, nil
+}
+
+func newComputerCallFixture(info *session.Info, link *agentLinkFixture) *nativeComputerCall {
+	sessions := &apitest.StubSessionManager{
+		StatusFn: func(context.Context, string) (*session.Info, error) { return info, nil },
+		ActivePromptRunFn: func(context.Context, string) (session.PromptRunIdentity, error) {
+			return session.PromptRunIdentity{
+				SessionID:   info.ID,
+				ProfileID:   info.ProfileID,
+				WorkspaceID: info.WorkspaceID,
+				RunID:       "run",
+				Generation:  1,
+			}, nil
+		},
+	}
+	source := &nativeComputerForwarder{
+		sessions: sessions,
+		signer:   link,
+		binder:   newNativeWorkspaceInputBinder(nil, sessions, nil, nil),
+		callers: &instanceAdmissionInputs{
+			caller: agentinstance.Caller{
+				SessionID:        info.ID,
+				PermissionPolicy: store.SessionPermissionPolicy{WorkspacePathsMode: store.PermissionInherit},
+			},
+		},
+	}
+	return &nativeComputerCall{
+		source:     source,
+		scope:      toolspkg.Scope{SessionID: info.ID, ProfileID: info.ProfileID, WorkspaceID: info.WorkspaceID},
+		descriptor: toolspkg.Descriptor{ID: toolspkg.ToolIDSessionWait, ReadOnly: true},
+		link:       link,
+		reach:      remoteproto.AgentReach{Nonce: "first", Protocol: remoteproto.AgentReachProtocol},
+	}
+}
+
+func TestRemoteAgentApprovalLimits(t *testing.T) {
+	t.Parallel()
+	scope := toolspkg.Scope{Operator: true, RemoteCaller: &toolspkg.RemoteCaller{
+		DeviceID: "device", SessionID: "sender", Ceiling: toolspkg.CallerCeiling{Approvals: "once"},
+	}}
+	t.Run("Should refuse an irreversible command before a target hook [UT-009]", func(t *testing.T) {
+		binder := newNativeWorkspaceInputBinder(nil, nil, nil, nil)
+		_, err := binder.BindCallInput(t.Context(), scope, terminalToolDescriptor(toolspkg.ToolIDTerminalExec),
+			json.RawMessage(`{"workspace":"lab","command":"rm","args":["-rf","/"]}`))
+		if !errors.Is(err, toolspkg.ErrToolDenied) {
+			t.Fatalf("irreversible command error = %v", err)
+		}
+	})
+	t.Run("Should use the remote actor and limit a session answer to one call [UT-021]", func(t *testing.T) {
+		ctx := session.WithToolActor(t.Context(), scope)
+		got, err := session.AlwaysOnApprovalDecision(ctx, scope.SenderKey(), "allow-session", nil)
+		if err != nil || got != "allow-once" {
+			t.Fatalf("decision = %q, error = %v", got, err)
+		}
+	})
+}
+
+type oldTargetFixture struct {
+	core.ComputersService
+	link oldAgentLink
+}
+type oldAgentLink struct{ agentLinkFixture }
+
+func (f *oldTargetFixture) Link(context.Context, remoteproto.ComputerID) (computers.Link, error) {
+	return &f.link, nil
+}
+func (f *oldTargetFixture) Get(context.Context, remoteproto.ComputerID) (computers.View, error) {
+	return computers.View{Computer: store.Computer{ID: f.link.ID(), Name: "Studio"}}, nil
+}
+func (f *oldAgentLink) Reach(context.Context) (remoteproto.AgentReach, error) {
+	return remoteproto.AgentReach{}, nil
+}
+
+func TestAgentCallFences(t *testing.T) {
+	t.Parallel()
+	t.Run("Should name the computer that needs an update [UT-007]", func(t *testing.T) {
+		t.Parallel()
+		target := &oldTargetFixture{}
+		source := nativeComputerForwarder{computers: target}
+		_, err := source.PrepareComputer(
+			t.Context(),
+			toolspkg.Scope{SessionID: "sender"},
+			toolspkg.Descriptor{ID: toolspkg.ToolIDSessionPrompt},
+			toolspkg.CallRequest{ForwardComputer: string(target.link.ID())},
+		)
+		failure, ok := errors.AsType[*toolspkg.ToolError](err)
+		if !ok || failure.Code != "computer_update_required" || !strings.Contains(failure.PublicMessage, "Studio") ||
+			strings.Contains(failure.PublicMessage, string(target.link.ID())) {
+			t.Fatalf("update error = %v", err)
+		}
+	})
+	for _, change := range []string{"stop", "level", "link", "turn", "nonce"} {
+		t.Run("Should fence a change in "+change+" [UT-007]", func(t *testing.T) {
+			t.Parallel()
+			info := &session.Info{
+				ID:                   "source",
+				State:                session.StateActive,
+				ProfileID:            "profile",
+				AgentName:            "coder",
+				EffectivePermissions: "approve-all",
+			}
+			link := &agentLinkFixture{current: true}
+			call := newComputerCallFixture(info, link)
+			var err error
+			call.caller, call.owner, err = call.identity(t.Context())
+			if err != nil {
+				t.Fatal(err)
+			}
+			switch change {
+			case "stop":
+				info.State = session.StateStopped
+			case "level":
+				info.EffectivePermissions = "approve-reads"
+			case "link":
+				link.current = false
+			case "turn":
+				call.owner.TurnID = "previous"
+			case "nonce":
+				checked, checkErr := call.Recheck(t.Context())
+				if checkErr != nil || sourceComputerLink(checked) != link {
+					t.Fatalf("checked link = %v, error = %v", sourceComputerLink(checked), checkErr)
+				}
+				_, err = call.Send(
+					t.Context(),
+					toolspkg.CallRequest{ToolID: call.descriptor.ID, Input: json.RawMessage(`{"session_id":"other"}`)},
+				)
+				if err == nil || len(link.requests) != 2 ||
+					!slices.Equal(link.waits, []computers.WaitClass{computers.WaitLong, computers.WaitLong}) {
+					t.Fatalf("requests=%d waits=%v err=%v", len(link.requests), link.waits, err)
+				}
+				for i, nonce := range []string{"first", "second"} {
+					caller, err := remoteproto.ParseRemoteCaller(link.requests[i].RemoteCaller)
+					if err != nil || caller.Nonce != nonce || caller.SessionID != info.ID ||
+						caller.AgentName != info.AgentName ||
+						caller.Ceiling.Level != "approve-all" {
+						t.Fatalf("caller=%+v err=%v", caller, err)
+					}
+				}
+				return
+			}
+			_, err = call.Recheck(t.Context())
+			failure, ok := errors.AsType[*toolspkg.ToolError](err)
+			if !ok || len(link.requests) != 0 ||
+				(change == "link" && (failure.Code != "computer_connection_changed" || !failure.Retryable)) {
+				t.Fatalf("requests=%d err=%v", len(link.requests), err)
+			}
+		})
+	}
+}
+
+func TestNativeAggregateReach(t *testing.T) {
+	t.Parallel()
+	for _, id := range []toolspkg.ToolID{toolspkg.ToolIDSessionCleanup, toolspkg.ToolIDSessionArchiveStopped, toolspkg.ToolIDWorkspaceFolderCreate} {
+		t.Run("Should enforce folder limits at Full access for "+id.String()+" [UT-023]", func(t *testing.T) {
+			t.Parallel()
+			policy := &store.SessionLineage{
+				PermissionPolicy: store.SessionPermissionPolicy{WorkspacePathsMode: store.PermissionInherit},
+			}
+			stub := apitest.StubSessionManager{StatusFn: func(_ context.Context, id string) (*session.Info, error) {
+				return &session.Info{
+					ID:                   id,
+					WorkspaceID:          "ws-1",
+					ProfileID:            store.DefaultProfileID,
+					State:                session.StateActive,
+					EffectivePermissions: "approve-all",
+					Lineage:              policy,
+				}, nil
+			}}
+			var sessions core.SessionManager
+			input := `{"all_workspaces":true}`
+			switch id {
+			case toolspkg.ToolIDSessionCleanup:
+				sessions = &nativeCleanupSessions{StubSessionManager: stub}
+			case toolspkg.ToolIDSessionArchiveStopped:
+				sessions = &nativeArchiveStoppedSessions{StubSessionManager: stub}
+				input = `{"all_workspaces":true,"dry_run":true}`
+			case toolspkg.ToolIDWorkspaceFolderCreate:
+				sessions = &nativeWorkspaceLayoutSessions{StubSessionManager: stub}
+				input = `{"name":"Team"}`
+			}
+			deps := &daemonNativeToolsDeps{
+				Sessions:        sessions,
+				WorkspaceAccess: testReachPolicy(t, sessions),
+				Workspaces:      nativeTestWorkspaceService(t),
+			}
+			registry := newDaemonNativeRegistry(t, deps, nativeApproveAllPolicyInputs())
+			scope := toolspkg.Scope{SessionID: "source", WorkspaceID: "ws-1", ProfileID: store.DefaultProfileID}
+			for _, mode := range []store.PermissionIntent{store.PermissionInherit, store.PermissionList} {
+				policy.PermissionPolicy.WorkspacePathsMode = mode
+				_, err := registry.Call(
+					t.Context(),
+					scope,
+					toolspkg.CallRequest{ToolID: id, Input: json.RawMessage(input)},
+				)
+				direct := (&daemonNativeTools{deps: deps}).requireAggregateAccess(t.Context(), id, scope)
+				if mode == store.PermissionList {
+					requireToolReason(t, err, toolspkg.ErrToolDenied, toolspkg.ReasonWorkspaceAccessDenied)
+					requireToolReason(t, direct, toolspkg.ErrToolDenied, toolspkg.ReasonWorkspaceAccessDenied)
+				} else if err != nil || direct != nil {
+					t.Fatalf("dispatch=%v direct=%v", err, direct)
+				}
+			}
+		})
+	}
 }
 
 type consentAwareNativeWorkspaceAccessPolicy struct {
@@ -21509,5 +21760,120 @@ func TestSessionMessageTransportParity(t *testing.T) {
 			strings.Contains(res.Body.String(), "dev_secret") {
 			t.Fatalf("messages = %d %s, %v", res.Code, res.Body, err)
 		}
+	}
+}
+
+type replyDispatchFixture struct {
+	*apitest.StubSessionManager
+	*agentLinkFixture
+	outcome  string
+	sequence []string
+}
+
+func (f *replyDispatchFixture) BeginRemoteReply(
+	_ context.Context,
+	route remoteproto.ReplyRoute,
+	sender, address, message string,
+	hop int,
+) (string, error) {
+	profile := store.DefaultProfileID
+	if f.outcome == "named profile" {
+		profile = "profile-2"
+	}
+	if route.Computer != f.ID() || route.SentAs != remoteproto.ReplyIdentityComputer || sender != "sender" ||
+		address != "agent:"+profile+"/workspace/coder" || message != "original" || hop != 4 {
+		return "", errors.New("unexpected reply collector identity")
+	}
+	f.sequence = append(f.sequence, "begin")
+	return "request", nil
+}
+
+func (f *replyDispatchFixture) BindRemoteReply(_ context.Context, request, watch, target string) error {
+	f.sequence = append(f.sequence, "bind "+request+" "+watch+" "+target)
+	return nil
+}
+func (f *replyDispatchFixture) FailRemoteReply(_ context.Context, request string) error {
+	f.sequence = append(f.sequence, "fail "+request)
+	return nil
+}
+func (f *replyDispatchFixture) LostRemoteReply() { f.sequence = append(f.sequence, "lost") }
+
+func (f *replyDispatchFixture) RoundTrip(req *http.Request, wait computers.WaitClass) (*http.Response, error) {
+	if req.Method == http.MethodGet && req.URL.Path == "/api/profiles" && wait == computers.WaitQuick {
+		return &http.Response{
+			StatusCode: http.StatusOK,
+			Body:       io.NopCloser(strings.NewReader(`[{"name":"team","id":"profile-2"}]`)),
+		}, nil
+	}
+	f.sequence = append(f.sequence, "send")
+	var body contract.ToolInvokeRequest
+	if err := json.NewDecoder(req.Body).Decode(&body); err != nil {
+		return nil, err
+	}
+	if wait != computers.WaitPatient || body.RemoteCaller == nil || body.RemoteCaller.ReplyRequestID != "request" ||
+		body.RemoteCaller.Hop != 3 || body.ComputerProof != "signed" {
+		return nil, errors.New("missing signed collector identity")
+	}
+	status := http.StatusOK
+	data := `{"tool_id":"compozy__session_prompt","result":{"structured":{"prompt":{"reply_watch":{"id":"watch"},"target_session_id":"main"}}}}`
+	switch f.outcome {
+	case "named profile":
+		if !strings.Contains(string(body.Input), `"profile":"profile-2"`) {
+			return nil, errors.New("profile was not bound to its ID")
+		}
+	case "refusal":
+		status, data = http.StatusForbidden, `{"code":"denied","error":"refused"}`
+	case "lost":
+		return nil, io.ErrUnexpectedEOF
+	case "lost receipt":
+		data = `{"tool_id":"compozy__session_prompt","result":{}}`
+	case "nested error":
+		status, data = http.StatusConflict, `{"error":{"code":"remote_caller_stale","message":"handler failed"}}`
+	}
+	return &http.Response{StatusCode: status, Body: io.NopCloser(strings.NewReader(data))}, nil
+}
+
+func TestDispatchRemoteReply(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		outcome, want string
+		failure       bool
+	}{
+		{"admission", "bind request watch main", false},
+		{"named profile", "bind request watch main", false},
+		{"refusal", "fail request", true},
+		{"nested error", "fail request", true},
+		{"lost", "lost", true},
+		{"lost receipt", "lost", false},
+	} {
+		t.Run("Should settle one send after "+tc.outcome+" [UT-010]", func(t *testing.T) {
+			t.Parallel()
+			link := &replyDispatchFixture{
+				StubSessionManager: &apitest.StubSessionManager{},
+				agentLinkFixture:   &agentLinkFixture{current: true},
+				outcome:            tc.outcome,
+			}
+			call := &nativeComputerCall{
+				source: &nativeComputerForwarder{signer: link, sessions: link},
+				link:   link,
+				reach: remoteproto.AgentReach{
+					Nonce: "nonce",
+				},
+				caller: &remoteproto.RemoteCaller{SessionID: "sender", ProfileID: "profile", Hop: 3,
+					Ceiling: remoteproto.CallerCeiling{Level: "approve-all", Approvals: "any"}},
+			}
+			input := `{"agent":"coder","workspace":"workspace","message":"hello","message_id":"original","idempotency_key":"key","notify_on_complete":true}`
+			if tc.outcome == "named profile" {
+				input = `{"profile":"team",` + input[1:]
+			}
+			_, err := call.Send(
+				t.Context(),
+				toolspkg.CallRequest{ToolID: toolspkg.ToolIDSessionPrompt, Input: json.RawMessage(input)},
+			)
+			if (err != nil) != tc.failure || !slices.Equal(link.sequence, []string{"begin", "send", tc.want}) ||
+				len(link.requests) != 1 {
+				t.Fatalf("sequence=%v signatures=%d err=%v", link.sequence, len(link.requests), err)
+			}
+		})
 	}
 }

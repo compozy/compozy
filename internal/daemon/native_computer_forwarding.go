@@ -6,12 +6,14 @@ import (
 	stdjson "encoding/json"
 	"encoding/json/v2"
 	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"net/url"
 	"strings"
 	"time"
 
+	"github.com/compozy/compozy/internal/agentinstance"
 	"github.com/compozy/compozy/internal/api/contract"
 	"github.com/compozy/compozy/internal/api/core"
 	"github.com/compozy/compozy/internal/cloudclient"
@@ -20,27 +22,36 @@ import (
 	"github.com/compozy/compozy/internal/config"
 	"github.com/compozy/compozy/internal/remotehost"
 	"github.com/compozy/compozy/internal/remoteproto"
-	"github.com/compozy/compozy/internal/session"
 	toolspkg "github.com/compozy/compozy/internal/tools"
-	"github.com/compozy/compozy/internal/workspaceaccess"
 )
 
 type nativeComputerForwarder struct {
 	computers core.ComputersService
 	sessions  core.SessionManager
-	access    workspaceaccess.Policy
+	binder    *nativeWorkspaceInputBinder
+	callers   agentinstance.CallerReader
+	signer    interface {
+		AgentCallKind(context.Context) (remotehost.CallerKind, error)
+		SignAgentCall(context.Context, remoteproto.ComputerID, remotehost.CallerRequest) (string, error)
+	}
 }
 
 var _ toolspkg.ComputerForwarder = (*nativeComputerForwarder)(nil)
 
 func computerForwarderForBoot(state *bootState) toolspkg.ComputerForwarder {
-	if state.deps.Computers == nil {
+	if state.deps.Computers == nil || state.runtimeWorkers.remote == nil {
 		return nil
+	}
+	var callers agentinstance.CallerReader
+	if provider, ok := state.registry.(instanceRepositoryProvider); ok {
+		callers = provider.Instances()
 	}
 	return &nativeComputerForwarder{
 		computers: state.deps.Computers,
 		sessions:  state.sessions,
-		access:    state.accessPolicy,
+		binder:    nativeWorkspaceAccessBinderForBoot(state),
+		callers:   callers,
+		signer:    state.runtimeWorkers.remote,
 	}
 }
 
@@ -62,59 +73,138 @@ func (f *nativeComputerForwarder) ResolveComputer(
 			nil,
 		)
 	}
-	if !f.sourceMayForward(ctx, scope, descriptor) {
-		return "", nativeComputerToolError(
-			req.ToolID,
-			toolspkg.ErrorCodeForwardDenied,
-			"This session can't use other computers.",
-			http.StatusForbidden,
-			nil,
-		)
+	if scope.SessionID == "" && !scope.HumanOperator() {
+		return "", forwardDenied(req.ToolID)
 	}
 	view, err := computers.ResolveReference(ctx, f.computers.List, req.ForwardComputer)
-	return view.ID, asComputerToolError(req.ToolID, err)
-}
-
-func (f *nativeComputerForwarder) sourceMayForward(
-	ctx context.Context,
-	scope toolspkg.Scope,
-	descriptor toolspkg.Descriptor,
-) bool {
-	if scope.SessionID == "" {
-		return scope.Operator
+	if !errors.Is(err, computers.ErrNotFound) {
+		return view.ID, asComputerToolError(req.ToolID, err)
 	}
-	if f.sessions == nil || f.access == nil {
-		return false
+	available, err := f.computers.Available(ctx)
+	if err != nil {
+		return "", asComputerToolError(req.ToolID, err)
 	}
-	info, err := f.sessions.Status(ctx, scope.SessionID)
-	if err != nil || info == nil || info.State != session.StateActive || info.ID != scope.SessionID {
-		return false
+	for _, item := range available {
+		if item.Name == req.ForwardComputer || string(item.ID) == req.ForwardComputer {
+			return "", nativeComputerToolError(
+				req.ToolID,
+				"computer_not_added",
+				fmt.Sprintf(
+					"%s is on your account, but this computer doesn't know it. Add it with compozy__computer_add.",
+					item.Name,
+				),
+				http.StatusNotFound,
+				nil,
+			)
+		}
 	}
-	if lineage := info.Lineage; lineage != nil && lineage.PermissionPolicy.ConfinedToPaths() {
-		return false
+	views, err := f.computers.List(ctx)
+	if err != nil {
+		return "", asComputerToolError(req.ToolID, err)
 	}
-	decision, err := f.access.Authorize(ctx, workspaceaccess.Request{
-		Actor: workspaceaccess.ActorRef{Kind: workspaceaccess.ActorAgentSession, SessionID: info.ID,
-			WorkspaceID: info.WorkspaceID, AgentName: info.AgentName},
-		Target: workspaceaccess.TargetRef{
-			Kind:        workspaceaccess.TargetAggregate,
-			AllProfiles: descriptor.ReadOnly,
-			Surface:     "remote_computers",
-		},
-		Seam:     workspaceaccess.SeamTool,
-		ReadOnly: descriptor.ReadOnly,
-	})
-	return err == nil && decision.Allowed
-}
-
-func (f *nativeComputerForwarder) CallComputer(
-	ctx context.Context, id remoteproto.ComputerID, req toolspkg.CallRequest,
-) (toolspkg.ToolResult, error) {
-	ctx, cancel := context.WithTimeout(ctx, 2*time.Minute)
-	defer cancel()
-	body, err := json.Marshal(
-		contract.ToolInvokeRequest{Input: req.Input, SensitiveInputFields: req.SensitiveInputFields},
+	names := make([]string, 0, len(views))
+	for _, item := range views {
+		names = append(names, item.Name)
+	}
+	return "", nativeComputerToolError(
+		req.ToolID,
+		"computer_not_found",
+		fmt.Sprintf("No computer is named %s. Known computers: %s.", req.ForwardComputer, strings.Join(names, ", ")),
+		http.StatusNotFound,
+		nil,
 	)
+}
+
+func (c *nativeComputerCall) Send(ctx context.Context, req toolspkg.CallRequest) (toolspkg.ToolResult, error) {
+	if err := c.beginReply(ctx, &req); err != nil {
+		return toolspkg.ToolResult{}, err
+	}
+	result, err := c.send(ctx, req)
+	if c.reply != nil {
+		if finishErr := c.reply.finish(ctx, result, err); finishErr != nil {
+			return result, errors.Join(err, finishErr)
+		}
+	}
+	return result, err
+}
+
+func (c *nativeComputerCall) send(ctx context.Context, req toolspkg.CallRequest) (toolspkg.ToolResult, error) {
+	wait, timeout := computers.WaitPatient, 2*time.Minute
+	if req.ToolID == toolspkg.ToolIDSessionWait {
+		wait, timeout = computers.WaitLong, 30*time.Minute+15*time.Second
+	}
+	ctx, cancel := context.WithTimeout(ctx, timeout)
+	defer cancel()
+	result, err := c.invoke(ctx, req, wait)
+	failure, ok := errors.AsType[*remotehost.Failure](err)
+	if !ok || failure.Status != http.StatusConflict || failure.Code != remotehost.ErrCallerStale.Code ||
+		c.caller == nil ||
+		c.reach.Nonce == "" {
+		return result, err
+	}
+	c.reach, err = c.link.RefreshReach(ctx)
+	if err != nil {
+		return toolspkg.ToolResult{}, asComputerToolError(req.ToolID, err)
+	}
+	if c.reach.Nonce == "" {
+		return toolspkg.ToolResult{}, c.updateRequired()
+	}
+	if _, err = c.Recheck(ctx); err != nil {
+		return toolspkg.ToolResult{}, err
+	}
+	return c.invoke(ctx, req, wait)
+}
+
+func (c *nativeComputerCall) envelope(ctx context.Context, req toolspkg.CallRequest) ([]byte, error) {
+	envelope := contract.ToolInvokeRequest{Input: req.Input, SensitiveInputFields: req.SensitiveInputFields}
+	if c.caller == nil || c.reach.Nonce == "" {
+		return json.Marshal(envelope)
+	}
+	caller := *c.caller
+	caller.Nonce = c.reach.Nonce
+	caller.ToolCallID = req.ToolCallID
+	envelope.RemoteCaller = &caller
+	// Sign the exact values after JSON encoding. Append the proof without encoding them again.
+	body, err := json.Marshal(envelope)
+	if err != nil {
+		return nil, err
+	}
+	var fields map[string]stdjson.RawMessage
+	if err = json.Unmarshal(body, &fields); err != nil {
+		return nil, err
+	}
+	proof, err := c.source.signer.SignAgentCall(
+		ctx,
+		c.link.ID(),
+		remotehost.CallerRequest{
+			ToolID:       req.ToolID.String(),
+			RemoteCaller: fields["remote_caller"],
+			Input:        fields["input"],
+		},
+	)
+	if err != nil {
+		return nil, asComputerToolError(req.ToolID, err)
+	}
+	if c.reply != nil && (proof == "") != (c.reply.sentAs == remoteproto.ReplyIdentityDevice) {
+		return nil, forwardDenied(req.ToolID)
+	}
+	if proof == "" {
+		return body, nil
+	}
+	value, err := json.Marshal(proof)
+	if err != nil {
+		return nil, err
+	}
+	body = append(body[:len(body)-1], `,"computer_proof":`...)
+	return append(append(body, value...), '}'), nil
+}
+
+func (c *nativeComputerCall) invoke(
+	ctx context.Context,
+	req toolspkg.CallRequest,
+	wait computers.WaitClass,
+) (toolspkg.ToolResult, error) {
+	body, err := c.envelope(ctx, req)
 	if err != nil {
 		return toolspkg.ToolResult{}, err
 	}
@@ -124,13 +214,20 @@ func (f *nativeComputerForwarder) CallComputer(
 		return toolspkg.ToolResult{}, err
 	}
 	request.Header.Set("Content-Type", "application/json")
-	response, err := f.computers.RoundTrip(ctx, id, request)
+	if c.reply != nil {
+		c.reply.uncertain = true
+	}
+	response, err := c.link.RoundTrip(request, wait)
 	if err != nil {
 		return toolspkg.ToolResult{}, asComputerToolError(req.ToolID, err)
 	}
 	defer func() { _ = response.Body.Close() }()
 	if response.StatusCode != http.StatusOK {
-		return toolspkg.ToolResult{}, decodeForwardedToolError(req.ToolID, response.StatusCode, response.Body)
+		err := decodeForwardedToolError(req.ToolID, response.StatusCode, response.Body)
+		if c.reply != nil && remoteReplyRefused(response.StatusCode, err) {
+			c.reply.uncertain = false
+		}
+		return toolspkg.ToolResult{}, err
 	}
 	var result contract.ToolInvokeResponse
 	// The envelope can expand a tool result through base64 encoding.
@@ -170,6 +267,7 @@ func decodeForwardedToolError(id toolspkg.ToolID, status int, body io.Reader) er
 				Status: status, Code: remoteError.Code, Message: remoteError.Error, Details: remoteError.Details,
 			},
 		)
+		failure.Retryable = remoteError.Retryable
 		if len(remoteError.Details) > 0 {
 			failure.RemoteDetails = make(map[string]stdjson.RawMessage, len(remoteError.Details))
 			for key, value := range remoteError.Details {
@@ -193,7 +291,9 @@ func asComputerToolError(id toolspkg.ToolID, err error) error {
 		return nativeComputerToolError(id, toolspkg.ErrorCode(fault.Code), fault.Message, fault.HTTPStatus, err)
 	}
 	if fault, ok := errors.AsType[*remotehost.Failure](err); ok {
-		return nativeComputerToolError(id, toolspkg.ErrorCode(fault.Code), fault.Message, fault.Status, err)
+		failure := nativeComputerToolError(id, toolspkg.ErrorCode(fault.Code), fault.Message, fault.Status, err)
+		failure.Retryable = fault.Details["retryable"] == "true"
+		return failure
 	}
 	if fault, ok := errors.AsType[*cloudclient.Failure](err); ok {
 		return nativeComputerToolError(id, toolspkg.ErrorCode(fault.Code), fault.Message, fault.Status, err)

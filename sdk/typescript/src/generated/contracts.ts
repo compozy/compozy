@@ -5903,6 +5903,9 @@ export type Badge =
   | "waiting";
 
 export interface PendingInteractionPayload {
+  agent?: string;
+  place?: Record<string, string>;
+  action?: Record<string, JSONValue>;
   mode?: string;
   choices_only?: boolean;
   multiple?: boolean;

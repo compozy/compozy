@@ -59,6 +59,7 @@ func NewRemoteOperatorHandler(browser bool, opts ...Option) http.Handler {
 
 func newRemoteOperatorRouter(handlers *Handlers, browser bool) *gin.Engine {
 	return buildRemoteRoutes(handlers.Logger, browser, func(routes *RemoteRoutes) {
+		routes.router.GET("/api/remote/agent-reach", handlers.AgentReach)
 		routes.router.Use(requestBodyLimitMiddlewareWithUploadLimits(
 			maxAPIRequestBodyBytes,
 			uploadRouteBodyLimits(handlers.Config.Session),
@@ -67,6 +68,10 @@ func newRemoteOperatorRouter(handlers *Handlers, browser bool) *gin.Engine {
 		operator := operatorRouteGroups{router: api, remote: true}
 		registerOperatorRoutes(operator, handlers)
 		registerSignedOutOperatorRoutes(operator, handlers)
+		core.RegisterRemoteReplyRoutes(
+			operator.group("/remote/replies", remoteproto.ScopeSessions),
+			handlers.BaseHandlers,
+		)
 		admin := operator.group("", remoteproto.ScopeAdmin)
 		core.RegisterRemoteHostAdminRoutes(admin.Group("/remote"), handlers.BaseHandlers)
 		core.RegisterIngressRoutes(admin, handlers.BaseHandlers, handlers.privilegedMutationGuard())

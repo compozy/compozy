@@ -108,6 +108,37 @@ func (h *Host) SignReplyRequest(
 	return h.signCall(ctx, target, req, sentAs)
 }
 
+// AgentCallKind selects the owner of a reply before the source stores its request ID.
+func (h *Host) AgentCallKind(ctx context.Context) (CallerKind, error) {
+	identity, _, err := h.agentSigningIdentity(ctx, "")
+	if err != nil {
+		return "", err
+	}
+	if identity.ComputerID == "" {
+		return CallerDevice, nil
+	}
+	return CallerComputer, nil
+}
+
+func (h *Host) agentSigningIdentity(ctx context.Context, sentAs CallerKind) (Identity, remoteproto.DeviceID, error) {
+	status := h.account.Status()
+	if status.State != account.SignedIn || status.AccountID == "" || status.Profile.Device.ID == "" {
+		return Identity{}, "", ErrCallerUnavailable
+	}
+	if sentAs == CallerDevice {
+		return Identity{}, status.Profile.Device.ID, nil
+	}
+	identity, err := h.store.RemoteIdentity(ctx)
+	if sentAs == "" && errors.Is(err, ErrMissing) && !status.InstallationLinked {
+		return Identity{}, status.Profile.Device.ID, nil
+	}
+	if err != nil || identity.AccountID != status.AccountID || identity.ComputerID == "" ||
+		identity.ComputerKeyRef == "" {
+		return Identity{}, "", ErrCallerUnavailable
+	}
+	return identity, status.Profile.Device.ID, nil
+}
+
 func (h *Host) signCall(
 	ctx context.Context, target remoteproto.ComputerID, req CallerRequest, sentAs CallerKind,
 ) (string, error) {
@@ -117,20 +148,9 @@ func (h *Host) signCall(
 	if err := ctx.Err(); err != nil {
 		return "", err
 	}
-	status := h.account.Status()
-	if status.State != account.SignedIn || status.AccountID == "" || status.Profile.Device.ID == "" {
-		return "", ErrCallerUnavailable
-	}
-	if sentAs == CallerDevice {
-		return "", nil
-	}
-	identity, err := h.store.RemoteIdentity(ctx)
-	if sentAs == "" && errors.Is(err, ErrMissing) && !status.InstallationLinked {
-		return "", nil
-	}
-	if err != nil || identity.AccountID != status.AccountID || identity.ComputerID == "" ||
-		identity.ComputerKeyRef == "" {
-		return "", ErrCallerUnavailable
+	identity, device, err := h.agentSigningIdentity(ctx, sentAs)
+	if err != nil || identity.ComputerID == "" {
+		return "", err
 	}
 	key, err := loadSigningKey(h.account, identity.ComputerKeyRef, false)
 	if err != nil {
@@ -142,7 +162,7 @@ func (h *Host) signCall(
 		AccountID:        identity.AccountID,
 		SourceComputerID: identity.ComputerID,
 		TargetComputerID: target,
-		DeviceID:         status.Profile.Device.ID,
+		DeviceID:         device,
 		CallDigest:       remoteproto.AgentCallDigest(req.ToolID, req.RemoteCaller, req.Input),
 		ID:               rand.Text(),
 		IssuedAt:         h.opts.Now().Unix(),

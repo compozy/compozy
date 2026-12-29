@@ -111,8 +111,12 @@ function OwnedSentMessage({
 }) {
   const context = useSessionRuntimeRenderContext();
   const onOpen = useSessionMessageOpen();
+  const index = use(SessionMessageReplyIndexContext);
+  const peer = part.replyWatchId ? index.remoteTargets.get(part.replyWatchId) : undefined;
   const { target, paused } = useSessionSentTarget({
+    peer,
     sessionId: part.targetSessionId,
+    targetComputer: part.targetComputer,
     workspaceId: part.targetWorkspaceId,
     currentWorkspaceId: context?.workspaceId ?? "",
   });

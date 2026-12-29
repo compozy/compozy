@@ -360,6 +360,10 @@ var alwaysOnHardeningEnumValues = map[string][]string{
 
 // copyApprovedEnum extends a baseline enum with approved members the current document added.
 func copyApprovedEnum(expected, actual map[string]any, pointer, reference string) {
+	if pointer == "#/components/schemas/ApproveSessionRequest/properties/decision" && expected["enum"] == nil {
+		expected["enum"] = []any{"allow-once", "allow-session", "allow-always", "reject-once", "reject-always"}
+		return
+	}
 	oldEnum, okOld := expected["enum"].([]any)
 	newEnum, okNew := actual["enum"].([]any)
 	if !okOld || !okNew || len(newEnum) <= len(oldEnum) {

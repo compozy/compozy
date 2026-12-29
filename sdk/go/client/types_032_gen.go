@@ -4,6 +4,9 @@ package client
 
 import "time"
 
+// SessionSearchFilterStatus is a daemon API value.
+type SessionSearchFilterStatus string
+
 // SessionSearchIndexState is a daemon API value.
 type SessionSearchIndexState string
 

@@ -632,6 +632,20 @@ func TestPromptRuntimeRejectsUnrestrictedModeForPersistedRestrictedSession(t *te
 	}
 }
 
+func TestPermissionInteractionPayloadShouldKeepPublicReachDetails(t *testing.T) {
+	t.Parallel()
+	payload, _ := permissionInteractionPayload(acp.AgentEvent{Raw: []byte(`{
+ "tool_id":"compozy__terminal_exec","options":[{"decision":"allow-session"}],
+ "tool_input":{"agent":"coder","place":"computer lab","target_computer_id":"cmp_1",
+ "action":{"risk":"unclassifiable","env":{"SECRET":"private"}}}}`)})
+	item := store.SanitizePendingInteraction(store.PendingInteraction{Payload: payload})
+	reach := item.Payload.Reach
+	if reach == nil || reach.Agent != "coder" || reach.Place["computer_id"] != "cmp_1" ||
+		reach.Action["risk"] != "unclassifiable" || reach.Action["env"] != nil {
+		t.Fatalf("public reach details = %+v", reach)
+	}
+}
+
 func TestPermissionInteractionPayloadShouldPreserveCanonicalToolID(t *testing.T) {
 	t.Parallel()
 

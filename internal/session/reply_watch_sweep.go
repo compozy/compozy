@@ -44,6 +44,7 @@ func (s *replyWatchService) sweep(ctx context.Context) {
 		return
 	}
 	s.drainReplyMarkers(ctx, "")
+	s.sweepRemoteReplies(ctx)
 	rows, err := s.store.ListReplyWatches(ctx, store.ReplyWatchFilter{})
 	if err != nil {
 		s.logError(ctx, err)
@@ -58,6 +59,10 @@ func (s *replyWatchService) sweep(ctx context.Context) {
 		}
 		pending[w.ID] = true
 		if w.State == store.ReplyWatchFired {
+			if w.Role == store.ReplyWatchRoleRemote {
+				s.logWatchError(ctx, w, s.Deliver(ctx, w.ID))
+				continue
+			}
 			waiting, known := waitingForResume[w.SenderSessionID]
 			if !known {
 				waiting = s.replySenderWaitsForResume(ctx, w.SenderSessionID)

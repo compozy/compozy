@@ -35,7 +35,7 @@ func RemoteToolScope(id string) (remoteproto.Scope, bool) {
 		return remoteproto.ScopeBrowserW, true
 	case toolspkg.ToolIDTerminalExec, toolspkg.ToolIDTerminalOpen, toolspkg.ToolIDTerminalRead,
 		toolspkg.ToolIDTerminalWrite, toolspkg.ToolIDTerminalSignal, toolspkg.ToolIDTerminalClose,
-		toolspkg.ToolIDTerminalWait, toolspkg.ToolIDTerminalList:
+		toolspkg.ToolIDTerminalWait, toolspkg.ToolIDTerminalList, toolspkg.ToolIDTerminalRequestInput:
 		return remoteproto.ScopeTerminal, true
 	case toolspkg.ToolIDSessionChanges,
 		toolspkg.ToolIDWorktreeList,

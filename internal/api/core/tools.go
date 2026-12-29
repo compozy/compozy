@@ -165,7 +165,7 @@ func (h *BaseHandlers) InvokeTool(c *gin.Context) {
 	if !ok || !h.allowToolPrincipal(c, id) {
 		return
 	}
-	req, ok := h.bindToolInvoke(c, id)
+	req, caller, ok := h.bindToolInvoke(c, id)
 	if !ok {
 		return
 	}
@@ -201,6 +201,9 @@ func (h *BaseHandlers) InvokeTool(c *gin.Context) {
 	scope.SessionID = firstNonEmpty(req.SessionID, scope.SessionID)
 	scope.WorkspaceID = firstNonEmpty(req.WorkspaceID, scope.WorkspaceID)
 	scope.AgentName = firstNonEmpty(req.AgentName, scope.AgentName)
+	if caller != nil && !h.bindAgentDestination(c, &scope, call, caller) {
+		return
+	}
 	call.SessionID = scope.SessionID
 	call.WorkspaceID = scope.WorkspaceID
 	call.AgentName = scope.AgentName

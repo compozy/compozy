@@ -27,6 +27,12 @@ var schemaCustomizers = map[reflect.Type]func(*openapi3.Schema){
 	reflect.TypeFor[contract.ClientPerformanceRequest](): clientPerformanceSchema,
 	reflect.TypeFor[contract.ClientTimingSample]():       clientTimingSchema,
 	reflect.TypeFor[contract.DesktopProcessSample]():     desktopProcessSchema,
+	reflect.TypeFor[contract.ApproveSessionRequest](): func(schema *openapi3.Schema) {
+		setStringEnum(
+			schema.Properties["decision"].Value,
+			[]string{"allow-once", "allow-session", "allow-always", "reject-once", "reject-always"},
+		)
+	},
 	reflect.TypeFor[contract.StopSessionRequest](): func(schema *openapi3.Schema) {
 		schema.Properties["wait"].Value.Nullable = false
 	},

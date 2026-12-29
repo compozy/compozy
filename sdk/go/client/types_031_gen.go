@@ -321,15 +321,18 @@ type SessionRepairResponse struct {
 
 // SessionReplySent is a daemon API value.
 type SessionReplySent struct {
-	WatchID           string `json:"watch_id"`
-	MessageID         string `json:"message_id"`
-	SenderSessionID   string `json:"sender_session_id"`
-	SenderWorkspaceID string `json:"sender_workspace_id"`
-	SenderTitle       string `json:"sender_title"`
-	TurnID            string `json:"turn_id"`
-	AnswerID          string `json:"answer_id"`
-	Outcome           string `json:"outcome"`
-	Interim           bool   `json:"interim"`
+	SenderComputerID   string `json:"sender_computer_id,omitempty"`
+	SenderComputerName string `json:"sender_computer_name,omitempty"`
+	SenderAgentName    string `json:"sender_agent_name,omitempty"`
+	WatchID            string `json:"watch_id"`
+	MessageID          string `json:"message_id"`
+	SenderSessionID    string `json:"sender_session_id"`
+	SenderWorkspaceID  string `json:"sender_workspace_id"`
+	SenderTitle        string `json:"sender_title"`
+	TurnID             string `json:"turn_id"`
+	AnswerID           string `json:"answer_id"`
+	Outcome            string `json:"outcome"`
+	Interim            bool   `json:"interim"`
 }
 
 // SessionResponse is a daemon API value.
@@ -445,6 +448,3 @@ type SessionSearchFilter struct {
 	Value  string                    `json:"value"`
 	Status SessionSearchFilterStatus `json:"status"`
 }
-
-// SessionSearchFilterStatus is a daemon API value.
-type SessionSearchFilterStatus string

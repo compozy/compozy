@@ -1,0 +1,264 @@
+package daemon
+
+import (
+	"context"
+	"encoding/json/v2"
+	"fmt"
+	"net/http"
+	"slices"
+	"strings"
+
+	"github.com/compozy/compozy/internal/computers"
+	"github.com/compozy/compozy/internal/remoteproto"
+	"github.com/compozy/compozy/internal/session"
+	"github.com/compozy/compozy/internal/store"
+	toolspkg "github.com/compozy/compozy/internal/tools"
+)
+
+type nativeComputerCall struct {
+	reply      *outgoingRemoteReply
+	source     *nativeComputerForwarder
+	scope      toolspkg.Scope
+	descriptor toolspkg.Descriptor
+	link       computers.Link
+	name       string
+	reach      remoteproto.AgentReach
+	caller     *remoteproto.RemoteCaller
+	owner      session.PromptRunIdentity
+}
+
+func forwardDenied(id toolspkg.ToolID) error {
+	return nativeComputerToolError(
+		id,
+		toolspkg.ErrorCodeForwardDenied,
+		"This session cannot use another computer.",
+		http.StatusForbidden,
+		nil,
+	)
+}
+
+func (f *nativeComputerForwarder) PrepareComputer(
+	ctx context.Context,
+	scope toolspkg.Scope,
+	d toolspkg.Descriptor,
+	req toolspkg.CallRequest,
+) (toolspkg.ComputerCall, error) {
+	registry, ok := f.computers.(interface {
+		Link(context.Context, remoteproto.ComputerID) (computers.Link, error)
+	})
+	if !ok {
+		return nil, asComputerToolError(d.ID, computers.ErrOffline)
+	}
+	link, err := registry.Link(ctx, remoteproto.ComputerID(req.ForwardComputer))
+	if err != nil {
+		return nil, asComputerToolError(d.ID, err)
+	}
+	view, err := f.computers.Get(ctx, link.ID())
+	if err != nil {
+		return nil, asComputerToolError(d.ID, err)
+	}
+	c := &nativeComputerCall{source: f, scope: scope, descriptor: d, link: link, name: view.Name}
+	if scope.SessionID == "" {
+		if !scope.HumanOperator() {
+			return nil, forwardDenied(d.ID)
+		}
+		return c, nil
+	}
+	c.reach, err = link.Reach(ctx)
+	if err != nil {
+		return nil, asComputerToolError(d.ID, err)
+	}
+	if c.reach.Nonce == "" && !d.ReadOnly {
+		return nil, c.updateRequired()
+	}
+	c.caller, c.owner, err = c.identity(ctx)
+	if err != nil {
+		return nil, err
+	}
+	return c, nil
+}
+
+func (c *nativeComputerCall) updateRequired() error {
+	return nativeComputerToolError(
+		c.descriptor.ID,
+		"computer_update_required",
+		fmt.Sprintf("Update %s to receive messages and commands from agents.", c.name),
+		http.StatusConflict,
+		nil,
+	)
+}
+
+func (c *nativeComputerCall) identity(
+	ctx context.Context,
+) (*remoteproto.RemoteCaller, session.PromptRunIdentity, error) {
+	f, s := c.source, c.scope
+	var zero session.PromptRunIdentity
+	denied := forwardDenied(c.descriptor.ID)
+	if f.sessions == nil || f.callers == nil || f.signer == nil {
+		return nil, zero, denied
+	}
+	info, err := f.sessions.Status(ctx, s.SessionID)
+	if err != nil || info == nil || info.ID != s.SessionID || info.State != session.StateActive ||
+		info.EffectivePermissions == "" {
+		return nil, zero, denied
+	}
+	run, err := f.sessions.ActivePromptRun(ctx, info.ID)
+	if err != nil || run.SessionID != info.ID || run.RunID == "" || run.ProfileID != info.ProfileID ||
+		run.WorkspaceID != info.WorkspaceID || (info.RuntimeGeneration != 0 && run.Generation != info.RuntimeGeneration) {
+		return nil, zero, denied
+	}
+	if (s.RunID != "" && s.RunID != run.RunID) || (s.Generation != 0 && s.Generation != run.Generation) ||
+		(s.ProfileID != "" && s.ProfileID != info.ProfileID) {
+		return nil, zero, denied
+	}
+	instance, err := f.callers.InstanceCaller(ctx, info.ID)
+	if err != nil || instance.SessionID != info.ID {
+		return nil, zero, denied
+	}
+	policy := instance.PermissionPolicy
+	if !policy.ConfinedToPaths() && info.Lineage != nil {
+		lineage := store.DecodeIntent(info.Lineage.PermissionPolicy, info.Lineage.Kind, string(info.Type))
+		if lineage.ConfinedToPaths() {
+			policy = lineage
+		}
+	}
+	if policy.ConfinedToPaths() {
+		return nil, zero, nativeComputerToolError(
+			c.descriptor.ID,
+			toolspkg.ErrorCodeForwardDenied,
+			fmt.Sprintf(
+				"This session is limited to the folders %s. Ask its parent or the operator for a session without that limit.",
+				strings.Join(policy.WorkspacePaths, ", "),
+			),
+			http.StatusForbidden,
+			nil,
+		)
+	}
+	ceiling := remoteproto.CallerCeiling{
+		Level:           info.EffectivePermissions,
+		WorkspaceAccess: info.EffectiveWorkspaceAccess,
+		Approvals:       "any",
+		InstanceDepth:   instance.InstanceDepth,
+	}
+	if instance.InstanceID != "" || info.InstanceID != "" {
+		ceiling.Approvals = "none"
+		if info.EffectiveSessionApproval == "workspace" {
+			ceiling.Approvals = "once"
+		}
+	}
+	if policy.ToolsMode == store.PermissionList {
+		if !slices.Contains(policy.Tools, c.descriptor.ID.String()) {
+			return nil, zero, denied
+		}
+		ceiling.Tools = new(slices.Clone(policy.Tools))
+	}
+	return &remoteproto.RemoteCaller{
+		SessionID:   info.ID,
+		WorkspaceID: info.WorkspaceID,
+		ProfileID:   info.ProfileID,
+		AgentName:   info.AgentName,
+		Title:       info.Name,
+		TurnID:      run.TurnID,
+		Ceiling:     ceiling,
+	}, run, nil
+}
+
+type remoteMessageSource interface {
+	CanReplyToRemoteSession(context.Context, string, string, []byte) (bool, error)
+	RemoteMessageBaseHop(context.Context, string, string, string, string) (int, error)
+}
+
+func (c *nativeComputerCall) Authorize(ctx context.Context, req toolspkg.CallRequest) error {
+	if c.caller == nil {
+		return nil
+	}
+	if _, err := terminalApprovalPromptPolicy(req, req.ToolID); err != nil {
+		return err
+	}
+	if req.ToolID == toolspkg.ToolIDSessionPrompt {
+		source, ok := c.source.sessions.(remoteMessageSource)
+		if !ok {
+			return forwardDenied(req.ToolID)
+		}
+		var input struct {
+			SessionID string `json:"session_id"`
+			InReplyTo string `json:"in_reply_to"`
+		}
+		if err := json.Unmarshal(req.Input, &input); err != nil {
+			return err
+		}
+		sender := c.caller.SessionID
+		hop, err := source.RemoteMessageBaseHop(
+			ctx,
+			sender,
+			req.ForwardComputer,
+			strings.TrimSpace(input.SessionID),
+			strings.TrimSpace(input.InReplyTo),
+		)
+		if err != nil {
+			return err
+		}
+		c.caller.Hop = hop
+		proved, err := source.CanReplyToRemoteSession(ctx, sender, req.ForwardComputer, req.Input)
+		if err != nil {
+			return err
+		}
+		if proved {
+			toolspkg.MarkOutsideCallerScope(ctx)
+			return nil
+		}
+	}
+	scope := c.scope
+	scope.Operator = false
+	scope.AgentName = c.caller.AgentName
+	return c.source.binder.AuthorizeComputer(ctx, scope, c.descriptor, req, req.ForwardComputer)
+}
+
+type sourceLinkKey struct{}
+
+// sourceComputerLink returns the checked tunnel for the first read of a source-owned monitor.
+func sourceComputerLink(ctx context.Context) computers.Link {
+	link, _ := ctx.Value(sourceLinkKey{}).(computers.Link)
+	return link
+}
+
+func (c *nativeComputerCall) Recheck(ctx context.Context) (context.Context, error) {
+	if c.caller != nil {
+		current, owner, err := c.identity(ctx)
+		if err != nil {
+			return ctx, err
+		}
+		if owner != c.owner || !sameCaller(c.caller, current) {
+			return ctx, forwardDenied(c.descriptor.ID)
+		}
+	}
+	if err := ctx.Err(); err != nil {
+		return ctx, err
+	}
+	if !c.link.Current(ctx) {
+		err := nativeComputerToolError(
+			c.descriptor.ID,
+			"computer_connection_changed",
+			fmt.Sprintf(
+				"The connection to %q changed before the call was sent. Nothing was sent. Try again.",
+				c.name,
+			),
+			http.StatusConflict,
+			nil,
+		)
+		err.Retryable = true
+		return ctx, err
+	}
+	return context.WithValue(ctx, sourceLinkKey{}, c.link), nil
+}
+
+func sameCaller(a, b *remoteproto.RemoteCaller) bool {
+	x, y := a.Ceiling, b.Ceiling
+	if (x.Tools == nil) != (y.Tools == nil) || (x.Tools != nil && !slices.Equal(*x.Tools, *y.Tools)) {
+		return false
+	}
+	x.Tools, y.Tools = nil, nil
+	return x == y && a.SessionID == b.SessionID && a.WorkspaceID == b.WorkspaceID && a.ProfileID == b.ProfileID &&
+		a.AgentName == b.AgentName &&
+		a.TurnID == b.TurnID
+}

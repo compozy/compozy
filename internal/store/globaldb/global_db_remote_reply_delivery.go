@@ -1,6 +1,7 @@
 package globaldb
 
 import (
+	"cmp"
 	"context"
 	"database/sql"
 	"errors"
@@ -61,6 +62,20 @@ func (g *SessionRepo) DeliverRemoteReplyWatch(
 			return err
 		}
 		if from.SessionID == "" {
+			target, readErr := q.RemoteReplySource(ctx, w.TargetSessionID)
+			if readErr == nil {
+				from = remoteproto.ReplySource{
+					SessionID:   w.TargetSessionID,
+					WorkspaceID: target.WorkspaceID,
+					ProfileID:   target.ProfileID,
+					AgentName:   target.AgentName,
+					Title:       target.Name.String,
+				}
+			} else if !errors.Is(readErr, sql.ErrNoRows) {
+				return readErr
+			}
+		}
+		if from.SessionID == "" {
 			from = remoteproto.ReplySource{
 				SessionID:   w.TargetSessionID,
 				WorkspaceID: w.FromWorkspaceID,
@@ -71,6 +86,15 @@ func (g *SessionRepo) DeliverRemoteReplyWatch(
 		}
 		if from.SessionID != w.TargetSessionID {
 			return errors.New("store: the reply source differs from the watch target")
+		}
+		if err := q.SaveRemoteReplySource(ctx, sqlcgen.SaveRemoteReplySourceParams{
+			ID:              id,
+			FromWorkspaceID: from.WorkspaceID,
+			FromProfileID:   from.ProfileID,
+			FromTitle:       from.Title,
+			FromAgentName:   from.AgentName,
+		}); err != nil {
+			return err
 		}
 		interim := w.InterimWait != ""
 		if err := g.InsertRemoteReplyOutboxTx(ctx, tx, store.RemoteReplyOutbox{
@@ -114,7 +138,7 @@ func (g *SessionRepo) CollectRemoteReply(ctx context.Context, id, watch string, 
 		if c.State != store.RemoteReplyWaiting || c.RemoteWatchID != watch || c.LastRevision+1 != revision {
 			return nil
 		}
-		generation, err := q.GetSessionInputGeneration(ctx, c.SenderSessionID)
+		sender, err := q.RemoteReplySender(ctx, c.SenderSessionID)
 		gone := errors.Is(err, sql.ErrNoRows)
 		if err != nil && !gone {
 			return err
@@ -134,22 +158,75 @@ func (g *SessionRepo) CollectRemoteReply(ctx context.Context, id, watch string, 
 		if gone {
 			return nil
 		}
-		entry = entry.Normalize()
-		if entry.SessionID != c.SenderSessionID || receipt.ReceiverSessionID != c.SenderSessionID {
-			return errors.New("store: the reply receiver differs from the collector sender")
-		}
-		if err := validateReplyWakeInput(watch, entry); err != nil {
-			return err
-		}
-		entry.SessionGeneration = generation
-		if err := checkSessionInputQueueCap(ctx, tx, entry); err != nil {
-			return err
-		}
-		if _, err := insertSessionInputQueueEntry(ctx, tx, entry); err != nil {
-			return err
-		}
-		_, err = g.InsertSessionMessageReceiptTx(ctx, tx, receipt)
-		return err
+		receipt.ItemID = store.SessionAnswerReceiptID(watch, revision)
+		receipt.Kind = "answer"
+		return g.insertCollectedWake(ctx, tx, sender, c.SenderSessionID, watch, entry, receipt)
 	})
 	return changed && err == nil, err
+}
+
+func (g *SessionRepo) insertCollectedWake(ctx context.Context, tx store.DBTX, sender sqlcgen.RemoteReplySenderRow,
+	id, watch string, entry store.SessionInputQueueInsert, receipt store.SessionMessageReceipt) error {
+	entry = entry.Normalize()
+	if entry.SessionID != id || receipt.ReceiverSessionID != id {
+		return errors.New("store: the reply receiver differs from the collector sender")
+	}
+	if err := validateReplyWakeInput(watch, entry); err != nil {
+		return err
+	}
+	receipt.ReceiverWorkspaceID = sender.WorkspaceID
+	seq, err := g.InsertSessionMessageReceiptTx(ctx, tx, receipt)
+	if err != nil || seq == 0 {
+		return err
+	}
+	entry.SessionGeneration = sender.InputGeneration
+	if err := checkSessionInputQueueCap(ctx, tx, entry); err != nil {
+		return err
+	}
+	_, err = insertSessionInputQueueEntry(ctx, tx, entry)
+	return err
+}
+
+// EndRemoteReplyCollector fences failure, closure and local timeout against a concurrent bind or delivery.
+// A local timeout has a wake but no revision to acknowledge on the target.
+func (g *SessionRepo) EndRemoteReplyCollector(ctx context.Context, c store.RemoteReplyCollector,
+	entry store.SessionInputQueueInsert, receipt store.SessionMessageReceipt) (bool, error) {
+	var changed bool
+	err := g.withImmediateTransaction(ctx, "end remote reply collector", func(tx globalSQLExecutor) error {
+		q := sqlcgen.New(tx)
+		n, err := q.RemoveRemoteReplyCollector(
+			ctx,
+			sqlcgen.RemoveRemoteReplyCollectorParams{ID: c.ID, State: c.State, LastRevision: c.LastRevision},
+		)
+		if err != nil || n == 0 {
+			return err
+		}
+		changed = true
+		if entry.ID == "" {
+			return nil
+		}
+		sender, err := q.RemoteReplySender(ctx, c.SenderSessionID)
+		if errors.Is(err, sql.ErrNoRows) {
+			return nil
+		}
+		if err != nil {
+			return err
+		}
+		return g.insertCollectedWake(ctx, tx, sender, c.SenderSessionID, cmp.Or(c.RemoteWatchID, c.ID), entry, receipt)
+	})
+	return changed && err == nil, err
+}
+
+func (g *SessionRepo) CloseRemoteReplyCollector(ctx context.Context, c store.RemoteReplyCollector) error {
+	return g.executeWriteQuery(
+		ctx,
+		"globaldb.CloseRemoteReplyCollector",
+		func(ctx context.Context, q *sqlcgen.Queries) error {
+			_, err := q.CloseRemoteReplyCollector(
+				ctx,
+				sqlcgen.CloseRemoteReplyCollectorParams{ID: c.ID, State: c.State, LastRevision: c.LastRevision},
+			)
+			return err
+		},
+	)
 }

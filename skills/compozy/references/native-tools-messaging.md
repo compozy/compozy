@@ -125,7 +125,7 @@ session supervision does not mistake orchestration for inactivity.
 ## Resolve Requests Of Another Session
 
 `compozy__session_approve` resolves another session's permission request with `allow-once`,
-`allow-always`, `reject-once`, or `reject-always`. `compozy__session_clarify_answer` resolves another
+`allow-session`, `allow-always`, `reject-once`, or `reject-always`. Use `allow-session` only for a reach question. It permits this action once and keeps access to this place until the session ends. `compozy__session_clarify_answer` resolves another
 session's pending question with a one-based `choice` or `text`. For a batch, send `answers` in
 question order with a zero-based `choice_index` or `text` per entry. Send `cancel: true` alone
 to dismiss the request without answering. Both tools preserve durable

@@ -458,8 +458,11 @@ func TestRuntimeRegistryDispatchValidationAndPolicy(t *testing.T) {
 }
 
 type recordingComputerForwarder struct {
-	resolve func(CallRequest) (remoteproto.ComputerID, error)
-	call    func(remoteproto.ComputerID, CallRequest) (ToolResult, error)
+	prepareErr error
+	authorize  func(CallRequest) error
+	check      func() error
+	resolve    func(CallRequest) (remoteproto.ComputerID, error)
+	call       func(remoteproto.ComputerID, CallRequest) (ToolResult, error)
 }
 
 func (f recordingComputerForwarder) ResolveComputer(
@@ -468,10 +471,28 @@ func (f recordingComputerForwarder) ResolveComputer(
 	return f.resolve(req)
 }
 
-func (f recordingComputerForwarder) CallComputer(
-	_ context.Context, id remoteproto.ComputerID, req CallRequest,
-) (ToolResult, error) {
-	return f.call(id, req)
+func (f recordingComputerForwarder) PrepareComputer(
+	context.Context,
+	Scope,
+	Descriptor,
+	CallRequest,
+) (ComputerCall, error) {
+	return f, f.prepareErr
+}
+func (f recordingComputerForwarder) Authorize(_ context.Context, req CallRequest) error {
+	if f.authorize != nil {
+		return f.authorize(req)
+	}
+	return nil
+}
+func (f recordingComputerForwarder) Recheck(ctx context.Context) (context.Context, error) {
+	if f.check != nil {
+		return ctx, f.check()
+	}
+	return ctx, nil
+}
+func (f recordingComputerForwarder) Send(_ context.Context, req CallRequest) (ToolResult, error) {
+	return f.call(remoteproto.ComputerID(req.ForwardComputer), req)
 }
 
 func TestRuntimeRegistryComputerForwarding(t *testing.T) {
@@ -3040,4 +3061,230 @@ func TestRemoteCallerScope(t *testing.T) {
 			t.Fatalf("agent approval: %v", err)
 		}
 	})
+}
+
+func TestRemoteDispatchOrder(t *testing.T) {
+	t.Parallel()
+	for _, scenario := range []string{"send", "offline", "link replaced", "second hop", "caller override", "hook override"} {
+		t.Run("Should protect the source for "+scenario+" [UT-007]", func(t *testing.T) {
+			t.Parallel()
+			d := validDispatchDescriptor()
+			d.ToolExecutionMetadata = &ToolExecutionMetadata{RemoteScope: remoteproto.ScopeSessions}
+			provider := dispatchProviderWithHandle(
+				d,
+				&registryTestHandle{descriptor: d, availability: availableDispatchHandle()},
+			)
+			events := &recordingToolEventSink{}
+			bridge := &recordingApprovalBridge{}
+			var order []string
+			f := recordingComputerForwarder{
+				resolve: func(CallRequest) (remoteproto.ComputerID, error) {
+					order = append(order, "resolve")
+					return "cmp_a", nil
+				},
+				authorize: func(req CallRequest) error {
+					if string(req.Input) != `{"query":"final"}` || req.ForwardComputer != "cmp_a" {
+						t.Fatalf("unexpected reach input %+v", req)
+					}
+					order = append(order, "reach")
+					return nil
+				},
+				check: func() error {
+					if len(bridge.calls) != 1 {
+						t.Fatal("missing approval before final check")
+					}
+					order = append(order, "check")
+					if scenario == "link replaced" {
+						return errors.New("link changed")
+					}
+					return nil
+				},
+				call: func(_ remoteproto.ComputerID, req CallRequest) (ToolResult, error) {
+					if !req.ApprovalGranted {
+						t.Fatal("missing approval")
+					}
+					order = append(order, "send")
+					return ToolResult{}, nil
+				},
+			}
+			if scenario == "offline" {
+				f.prepareErr = errors.New("offline")
+			}
+			hooks := &recordingHookRunner{
+				pre: func(_ context.Context, req CallRequest) (CallRequest, EffectiveToolDecision, error) {
+					order = append(order, "hook")
+					req.Input = json.RawMessage(`{"query":"final"}`)
+					if scenario == "hook override" {
+						req.Input = json.RawMessage(`{"query":"final","remote_caller":{}}`)
+					}
+					return req, hookAllowedDecision(), nil
+				},
+			}
+			r := mustDispatchRegistry(
+				t,
+				provider,
+				WithComputerForwarder(f),
+				WithHookRunner(hooks),
+				WithApprovalBridge(bridge),
+				WithToolEventSink(events),
+				WithPolicyEvaluator(staticPolicyEvaluator{decision: approvalRequiredDispatchDecision()}),
+			)
+			ctx := t.Context()
+			if scenario == "second hop" {
+				ctx = WithoutComputerForwarding(ctx)
+			}
+			input := json.RawMessage(`{"computer":"lab","query":"before"}`)
+			if scenario == "caller override" {
+				input = json.RawMessage(`{"computer":"lab","query":"before","remote_caller":{}}`)
+			}
+			_, err := r.Call(ctx, Scope{SessionID: "sender"}, CallRequest{ToolID: d.ID, Input: input})
+			if scenario == "send" {
+				if err != nil || strings.Join(order, ",") != "resolve,hook,reach,check,send" {
+					t.Fatalf("order=%v err=%v", order, err)
+				}
+				if got := events.snapshot(); len(got) < 2 || got[len(got)-1].ComputerID != "cmp_a" {
+					t.Fatalf("events=%+v", got)
+				}
+			} else if err == nil || slices.Contains(order, "send") || (scenario != "link replaced" && len(bridge.calls) > 0) {
+				t.Fatalf("order=%v err=%v", order, err)
+			}
+		})
+	}
+}
+
+func TestRemoteApprovalBoundary(t *testing.T) {
+	t.Parallel()
+	for _, scenario := range []string{"approved", "no caller", "hook changed", "deny tools", "empty ceiling", "missing scope", "irreversible"} {
+		t.Run("Should enforce the target for "+scenario+" [UT-009]", func(t *testing.T) {
+			t.Parallel()
+			d := validDispatchDescriptor()
+			d.ToolExecutionMetadata = &ToolExecutionMetadata{RemoteScope: remoteproto.ScopeSessions}
+			scope := Scope{
+				Operator: true,
+				RemoteCaller: &RemoteCaller{
+					DeviceID:   "device",
+					ComputerID: "source",
+					SessionID:  "sender",
+					AgentName:  "coder",
+					Ceiling:    CallerCeiling{Level: "approve-all"},
+				},
+			}
+			policy := DefaultPolicyInputs()
+			policy.ApprovalAvailable = true
+			policy.SystemPermissionMode = PermissionModeDenyAll
+			switch scenario {
+			case "no caller":
+				scope.RemoteCaller = nil
+			case "missing scope":
+				d.ToolExecutionMetadata = nil
+			case "empty ceiling":
+				scope.RemoteCaller.Ceiling.Tools = new([]string{})
+			case "deny tools":
+				pattern, err := ParseToolPattern(d.ID.String())
+				if err != nil {
+					t.Fatal(err)
+				}
+				policy.DenyTools = []ToolPattern{pattern}
+			}
+			called := false
+			provider := dispatchProviderWithHandle(
+				d,
+				&registryTestHandle{
+					descriptor:   d,
+					availability: availableDispatchHandle(),
+					call: func(_ context.Context, req CallRequest) (ToolResult, error) {
+						called = true
+						if !req.ApprovalGranted || req.ApprovalLabel != "approved_on_source" {
+							t.Fatalf("approval=%+v", req)
+						}
+						return ToolResult{Content: []ToolContent{{Type: "text", Text: "ok"}}}, nil
+					},
+				},
+			)
+			hooks := &recordingHookRunner{
+				pre: func(_ context.Context, req CallRequest) (CallRequest, EffectiveToolDecision, error) {
+					if scenario == "hook changed" {
+						req.Input = json.RawMessage(`{"query":"changed"}`)
+					}
+					if scenario == "irreversible" {
+						t.Fatal("hook ran after refusal")
+					}
+					return req, hookAllowedDecision(), nil
+				},
+			}
+			binder := &recordingCallInputBinder{
+				bind: func(_ context.Context, _ Scope, _ Descriptor, input json.RawMessage) (json.RawMessage, error) {
+					if scenario == "irreversible" {
+						return nil, NewToolError(ErrorCodeDenied, d.ID, "irreversible", ErrToolDenied)
+					}
+					return input, nil
+				},
+			}
+			events := &recordingToolEventSink{}
+			r := mustDispatchRegistry(
+				t,
+				provider,
+				WithPolicyInputs(policy, ToolsetCatalog{}),
+				WithToolEventSink(events),
+				WithHookRunner(hooks),
+				WithCallInputBinder(binder),
+			)
+			_, err := r.Call(
+				t.Context(),
+				scope,
+				CallRequest{ToolID: d.ID, Input: json.RawMessage(`{"query":"approved"}`)},
+			)
+			if (err == nil) != (scenario == "approved") || called != (scenario == "approved") {
+				t.Fatalf("called=%v err=%v", called, err)
+			}
+			if called {
+				got := events.snapshot()
+				last := got[len(got)-1]
+				if last.RemoteDeviceID != "device" || last.RemoteComputerID != "source" ||
+					last.RemoteSessionID != "sender" ||
+					last.RemoteAgent != "coder" ||
+					last.SessionID != "" {
+					t.Fatalf("audit=%+v", last)
+				}
+			}
+		})
+	}
+}
+
+func TestSourceComputerMode(t *testing.T) {
+	t.Parallel()
+	d := validDispatchDescriptor()
+	d.ToolExecutionMetadata = &ToolExecutionMetadata{ComputerMode: ComputerModeSource}
+	var order []string
+	forwarder := recordingComputerForwarder{
+		resolve:   func(CallRequest) (remoteproto.ComputerID, error) { return "cmp_source", nil },
+		authorize: func(CallRequest) error { order = append(order, "reach"); return nil },
+		check:     func() error { order = append(order, "check"); return nil },
+		call: func(remoteproto.ComputerID, CallRequest) (ToolResult, error) {
+			t.Fatal("forwarded a source-owned tool")
+			return ToolResult{}, nil
+		},
+	}
+	handle := &registryTestHandle{descriptor: d, availability: availableDispatchHandle(),
+		call: func(_ context.Context, req CallRequest) (ToolResult, error) {
+			order = append(order, req.ForwardComputer)
+			return ToolResult{Content: []ToolContent{{Type: "text", Text: "ok"}}}, nil
+		}}
+	registry := mustDispatchRegistry(
+		t,
+		dispatchProviderWithHandle(d, handle),
+		WithComputerForwarder(forwarder),
+		WithPolicyEvaluator(
+			staticPolicyEvaluator{decision: approvalRequiredDispatchDecision()},
+		),
+		WithApprovalBridge(&recordingApprovalBridge{}),
+	)
+	_, err := registry.Call(
+		t.Context(),
+		Scope{SessionID: "sender"},
+		CallRequest{ToolID: d.ID, Input: json.RawMessage(`{"computer":"studio","query":"watch"}`)},
+	)
+	if err != nil || !slices.Equal(order, []string{"reach", "check", "cmp_source"}) {
+		t.Fatalf("order=%v error=%v", order, err)
+	}
 }

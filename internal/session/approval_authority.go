@@ -170,6 +170,7 @@ func AlwaysOnApprovalDecision(
 ) (string, error) {
 	decision = strings.TrimSpace(decision)
 	once := map[string]string{
+		string(acp.PermissionDecisionAllowSession): string(acp.PermissionDecisionAllowOnce),
 		string(acp.PermissionDecisionAllowAlways):  string(acp.PermissionDecisionAllowOnce),
 		string(acp.PermissionDecisionRejectAlways): string(acp.PermissionDecisionRejectOnce),
 	}[decision]

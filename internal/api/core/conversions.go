@@ -153,7 +153,12 @@ func PendingInteractionPayloadsFromStore(values []store.PendingInteraction) []co
 				ChoiceDescriptions: item.ChoiceDescriptions,
 			})
 		}
+		var reach store.PendingReach
+		if value.Payload.Reach != nil {
+			reach = *value.Payload.Reach
+		}
 		result = append(result, contract.PendingInteractionPayload{
+			Agent: reach.Agent, Place: reach.Place, Action: reach.Action,
 			Questions:          questions,
 			InteractionID:      strings.TrimSpace(value.InteractionID),
 			SessionID:          strings.TrimSpace(value.SessionID),

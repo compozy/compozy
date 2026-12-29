@@ -40,15 +40,18 @@ var ErrReplyAnswerGone = errors.New("store: the reply answer is no longer active
 
 // SessionReplySent identifies the watched input and the assistant message selected for its reply.
 type SessionReplySent struct {
-	WatchID           string `json:"watch_id"`
-	MessageID         string `json:"message_id"`
-	SenderSessionID   string `json:"sender_session_id"`
-	SenderWorkspaceID string `json:"sender_workspace_id"`
-	SenderTitle       string `json:"sender_title"`
-	TurnID            string `json:"turn_id"`
-	AnswerID          string `json:"answer_id"`
-	Outcome           string `json:"outcome"`
-	Interim           bool   `json:"interim"`
+	SenderComputerID   string `json:"sender_computer_id,omitempty"`
+	SenderComputerName string `json:"sender_computer_name,omitempty"`
+	SenderAgentName    string `json:"sender_agent_name,omitempty"`
+	WatchID            string `json:"watch_id"`
+	MessageID          string `json:"message_id"`
+	SenderSessionID    string `json:"sender_session_id"`
+	SenderWorkspaceID  string `json:"sender_workspace_id"`
+	SenderTitle        string `json:"sender_title"`
+	TurnID             string `json:"turn_id"`
+	AnswerID           string `json:"answer_id"`
+	Outcome            string `json:"outcome"`
+	Interim            bool   `json:"interim"`
 }
 
 // PendingReplyMarker survives delivery, rearming and sender removal until the ledger commits.

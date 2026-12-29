@@ -14,6 +14,7 @@ const (
 )
 
 type UISessionMessagePayload struct {
+	TargetComputer    string `json:"target_computer,omitempty"`
 	ToolCallID        string `json:"tool_call_id"`
 	TargetSessionID   string `json:"target_session_id"`
 	TargetWorkspaceID string `json:"target_workspace_id,omitempty"`
@@ -100,6 +101,9 @@ func sessionMessagePartPayload(
 	payload.TargetSessionID, payload.TargetWorkspaceID = input.SessionID, input.WorkspaceID
 	payload.MessageID, payload.Mode = input.MessageID, input.Mode
 	payload.InReplyTo = input.InReplyTo
+	if input.Computer != "local" {
+		payload.TargetComputer = input.Computer
+	}
 	switch decoded.parsed.Type {
 	case acp.EventTypeToolCall:
 	case acp.EventTypeToolResult:
@@ -157,6 +161,9 @@ func (p UISessionMessagePayload) withOutput(output sessionMessageOutput) UISessi
 func (p UISessionMessagePayload) WithFallback(prior UISessionMessagePayload) UISessionMessagePayload {
 	if p.TargetWorkspaceID == "" {
 		p.TargetWorkspaceID = prior.TargetWorkspaceID
+	}
+	if p.TargetComputer == "" {
+		p.TargetComputer = prior.TargetComputer
 	}
 	if p.TargetSessionID == "" {
 		p.TargetSessionID = prior.TargetSessionID

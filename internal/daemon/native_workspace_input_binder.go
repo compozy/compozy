@@ -29,6 +29,7 @@ var nativeWorkspaceCompositeKeywords = [...]string{
 }
 
 type nativeWorkspaceInputBinder struct {
+	computers       core.ComputersService
 	profiles        nativeProfileReader
 	workspaces      core.WorkspaceService
 	sessions        core.SessionManager
@@ -63,6 +64,14 @@ func (b *nativeWorkspaceInputBinder) BindCallInput(
 ) (json.RawMessage, error) {
 	if descriptor.Backend.Kind != toolspkg.BackendNativeGo {
 		return input, nil
+	}
+	if scope.RemoteCaller != nil && descriptor.ID == toolspkg.ToolIDTerminalExec {
+		if _, err := terminalApprovalPromptPolicy(
+			toolspkg.CallRequest{ToolID: descriptor.ID, Input: input},
+			descriptor.ID,
+		); err != nil {
+			return nil, err
+		}
 	}
 	schema, acceptsWorkspace := nativeWorkspaceInputSchema(descriptor)
 	if !acceptsWorkspace {

@@ -8,6 +8,7 @@ import (
 
 // sessionPromptInput is the subset of `compozy__session_prompt` arguments the card reads.
 type sessionPromptInput struct {
+	Computer    string `json:"computer"`
 	SessionID   string `json:"session_id"`
 	WorkspaceID string `json:"workspace_id"`
 	MessageID   string `json:"message_id"`

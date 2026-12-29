@@ -110,8 +110,8 @@ export function useSessionLabel({
     ownerResolved: reachable && resolvedWorkspaceId !== "",
     workspaceId: userDestination ? "" : resolvedWorkspaceId,
     ...alwaysOnParty(title, pending, alwaysOn),
-    agentName: detail.data?.agent_name || agentName,
-    provider: sessionRuntimeProvider(detail.data?.runtime),
+    agentName: reachable ? detail.data?.agent_name || agentName : agentName,
+    provider: reachable ? sessionRuntimeProvider(detail.data?.runtime) : null,
     workspaceName: sessionLabelWorkspaceName(
       crossWorkspace,
       userDestination,
