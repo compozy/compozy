@@ -164,6 +164,7 @@ CREATE TABLE agent_memory_origins (
     turn_id TEXT NOT NULL,
     quote TEXT NOT NULL,
     created_at INTEGER NOT NULL,
+    pending_replace TEXT,
     PRIMARY KEY (profile_id, origin, agent_name, entry_digest)
 );
 

@@ -109,7 +109,20 @@ func (s *Store) rollback(key Key, revision string, guardRules bool) (Document, e
 		}
 		for _, item := range history {
 			if item.ID == revision {
-				return readFile(filepath.Join(dir, "revisions", revision))
+				content, err := readFile(filepath.Join(dir, "revisions", revision))
+				if err != nil || !guardRules || s.ledger == nil {
+					return content, err
+				}
+				removed, err := s.ledger.RemovedMemoryDigests(key)
+				if err != nil {
+					return "", err
+				}
+				return join(
+					slices.DeleteFunc(
+						lines(content),
+						func(line string) bool { return !IsRule(line) && slices.Contains(removed, digest(line)) },
+					),
+				), nil
 			}
 		}
 		return "", os.ErrNotExist

@@ -1191,6 +1191,12 @@ func TestBootMarksRestartOperationReadyAfterFreshDaemonInfo(t *testing.T) {
 }
 
 func TestDaemonRestartResumesOperatorTurnExtraction(t *testing.T) {
+	t.Run("Should not repeat a model call when protected lines fill memory", func(t *testing.T) {
+		batch := globaldb.ExtractionBatch{}
+		if at := extractionRetryAt(&batch, time.Now(), agentmemory.ErrBudgetExceeded); !at.IsZero() {
+			t.Fatalf("retry at %v", at)
+		}
+	})
 	t.Run("Should retry independent extractors after a restart and persist each result once", func(t *testing.T) {
 		ctx := t.Context()
 		home := t.TempDir()

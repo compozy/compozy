@@ -135,7 +135,9 @@ func (w *memoryUpkeep) processExtraction(
 // outlast any number of restarts without moving the cursor or exhausting it.
 func extractionRetryAt(batch *globaldb.ExtractionBatch, now time.Time, err error) time.Time {
 	switch {
-	case errors.Is(err, session.ErrSessionNotFound), errors.Is(err, store.ErrSessionNotFound):
+	case errors.Is(err, session.ErrSessionNotFound),
+		errors.Is(err, store.ErrSessionNotFound),
+		errors.Is(err, agentmemory.ErrBudgetExceeded):
 		return time.Time{}
 	case errors.Is(err, store.ErrDailyBudgetTurnBlocked):
 		return now.Add(time.Minute)

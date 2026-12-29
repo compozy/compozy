@@ -27,11 +27,14 @@ type Entry struct {
 type Source struct {
 	SessionID, TurnID, Quote string
 	CreatedAt                int64
+	// A non-nil digest stages the origin until the note is durable. An addition replaces nothing.
+	PendingReplace *string
 }
 
 // Ledger stores provenance and deletion intents. Only Markdown supplies note text.
 type Ledger interface {
 	MemoryOrigins(Key) (map[string]Source, error)
+	RemovedMemoryDigests(Key) ([]string, error)
 	MemoryIntents(Key) (map[string]string, error)
 	DiscardMemoryEdit(Key, string) error
 	MemoryRemoved(Key, Source) (bool, error)
@@ -78,6 +81,9 @@ func (s *Store) prepare(key Key) (string, error) {
 	dir, err := s.directory(key)
 	if err != nil || s.ledger == nil {
 		return dir, err
+	}
+	if err := s.finishLearning(key, dir); err != nil {
+		return "", err
 	}
 	intents, err := s.ledger.MemoryIntents(key)
 	if err != nil || len(intents) == 0 {

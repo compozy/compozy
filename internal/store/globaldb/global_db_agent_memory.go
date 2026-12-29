@@ -2,6 +2,7 @@ package globaldb
 
 import (
 	"context"
+	"database/sql"
 	"time"
 
 	"github.com/compozy/compozy/internal/agentmemory"
@@ -20,14 +21,25 @@ func (r *InstanceRepo) MemoryOrigins(k agentmemory.Key) (map[string]agentmemory.
 	}
 	out := make(map[string]agentmemory.Source, len(rows))
 	for _, row := range rows {
+		var previous *string
+		if row.PendingReplace.Valid {
+			previous = &row.PendingReplace.String
+		}
 		out[row.EntryDigest] = agentmemory.Source{
-			SessionID: row.SessionID,
-			TurnID:    row.TurnID,
-			Quote:     row.Quote,
-			CreatedAt: row.CreatedAt,
+			PendingReplace: previous,
+			SessionID:      row.SessionID,
+			TurnID:         row.TurnID,
+			Quote:          row.Quote,
+			CreatedAt:      row.CreatedAt,
 		}
 	}
 	return out, nil
+}
+
+func (r *InstanceRepo) RemovedMemoryDigests(k agentmemory.Key) ([]string, error) {
+	return r.readQueries.ListRemovedMemoryDigests(context.Background(), sqlcgen.ListRemovedMemoryDigestsParams{
+		ProfileID: k.ProfileID, Origin: k.Origin, AgentName: k.Agent,
+	})
 }
 
 func (r *InstanceRepo) MemoryIntents(k agentmemory.Key) (map[string]string, error) {
@@ -117,15 +129,20 @@ func (r *InstanceRepo) CommitMemoryOrigin(k agentmemory.Key, old, next string, s
 					ProfileID: k.ProfileID, Origin: k.Origin, AgentName: k.Agent, EntryDigest: old,
 				})
 			}
+			var pending sql.NullString
+			if source.PendingReplace != nil {
+				pending = sql.NullString{String: *source.PendingReplace, Valid: true}
+			}
 			return q.SetMemoryOrigin(ctx, sqlcgen.SetMemoryOriginParams{
-				ProfileID:   k.ProfileID,
-				Origin:      k.Origin,
-				AgentName:   k.Agent,
-				EntryDigest: next,
-				SessionID:   source.SessionID,
-				TurnID:      source.TurnID,
-				Quote:       source.Quote,
-				CreatedAt:   source.CreatedAt,
+				PendingReplace: pending,
+				ProfileID:      k.ProfileID,
+				Origin:         k.Origin,
+				AgentName:      k.Agent,
+				EntryDigest:    next,
+				SessionID:      source.SessionID,
+				TurnID:         source.TurnID,
+				Quote:          source.Quote,
+				CreatedAt:      source.CreatedAt,
 			})
 		},
 	)

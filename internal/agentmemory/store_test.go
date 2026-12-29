@@ -535,8 +535,10 @@ type learningLedger struct {
 	intents     map[string]string
 	removed     map[[2]string]bool
 	afterIntent func()
+	forgotten   []string
 }
 
+func (l *learningLedger) RemovedMemoryDigests(Key) ([]string, error)   { return l.forgotten, nil }
 func (l *learningLedger) MemoryOrigins(Key) (map[string]Source, error) { return l.origins, nil }
 func (l *learningLedger) MemoryIntents(Key) (map[string]string, error) {
 	return maps.Clone(l.intents), nil
@@ -561,6 +563,9 @@ func (l *learningLedger) BeginMemoryRemoval(_ Key, entries map[string]Source, ta
 	return nil
 }
 func (l *learningLedger) CommitMemoryOrigin(_ Key, old, next string, source Source) error {
+	if _, ok := l.intents[old]; ok && next == "" {
+		l.forgotten = append(l.forgotten, old)
+	}
 	delete(l.origins, old)
 	delete(l.intents, old)
 	if next != "" {
@@ -684,6 +689,67 @@ func TestStoreLearning(t *testing.T) {
 				}
 			},
 		)
+	}
+	t.Run("Should not let an agent restore a forgotten note from history", func(t *testing.T) {
+		t.Parallel()
+		s, _ := setup(t)
+		learn(t, s, proposal)
+		id := read(t, s, 1).Entries[0].EntryDigest
+		history, err := s.History(key)
+		if err != nil {
+			t.Fatal(err)
+		}
+		rev := history[len(history)-1].ID
+		if _, err := s.ForgetEntry(key, id); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := s.AsAgent().Rollback(key, rev); err != nil {
+			t.Fatal(err)
+		}
+		read(t, s, 0)
+		if _, err := s.Rollback(key, rev); err != nil {
+			t.Fatal(err)
+		}
+		read(t, s, 1)
+	})
+	for _, published := range []bool{false, true} {
+		t.Run(fmt.Sprintf("Should recover the pending note origin with published=%t", published), func(t *testing.T) {
+			t.Parallel()
+			s, l := setup(t)
+			entry, err := learningEntry(now, "session", proposal.Quote, proposal)
+			if err != nil {
+				t.Fatal(err)
+			}
+			old := read(t, s, 0)
+			source := Source{
+				SessionID:      "session",
+				TurnID:         proposal.TurnID,
+				Quote:          proposal.Quote,
+				PendingReplace: &proposal.Replace,
+			}
+			if err := l.CommitMemoryOrigin(key, "", digest(entry), source); err != nil {
+				t.Fatal(err)
+			}
+			count := 0
+			if published {
+				dir, err := s.directory(key)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if _, err := s.save(dir, old.Content, old.Content+entry+"\n", ""); err != nil {
+					t.Fatal(err)
+				}
+				count = 1
+			}
+			restarted := NewStore(s.home)
+			restarted.BindLedger(l)
+			got := read(t, restarted, count)
+			if len(l.origins) != count ||
+				published &&
+					(!got.Entries[0].Learned || got.Entries[0].TurnID != proposal.TurnID || l.origins[digest(entry)].PendingReplace != nil) {
+				t.Fatalf("entries=%+v origins=%+v", got.Entries, l.origins)
+			}
+		})
 	}
 	t.Run("Should finish a durable removal after a crash before extraction", func(t *testing.T) {
 		t.Parallel()

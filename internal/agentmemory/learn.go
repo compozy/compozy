@@ -74,14 +74,64 @@ func (s *Store) Learn(key Key, now time.Time, sessionID, operator string, propos
 	if err != nil {
 		return err
 	}
+	source.PendingReplace = &proposal.Replace
+	if err := s.ledger.CommitMemoryOrigin(key, "", digest(entry), source); err != nil {
+		return err
+	}
 	if _, err = s.save(dir, old, kept, archived); err != nil {
 		return err
 	}
+	source.PendingReplace = nil
 	if err := s.ledger.CommitMemoryOrigin(key, proposal.Replace, digest(entry), source); err != nil {
 		return err
 	}
 	s.refreshIndex(key, dir)
 	return nil
+}
+
+// Recover a stop on either side of the atomic Markdown write. Never assign an
+// unrelated existing note to a replay just because its wording matches.
+func (s *Store) finishLearning(key Key, dir string) error {
+	origins, err := s.origins(key)
+	if err != nil {
+		return err
+	}
+	for id, source := range origins {
+		if source.PendingReplace == nil {
+			continue
+		}
+		present, err := hasMemoryDigest(dir, id)
+		if err != nil {
+			return err
+		}
+		if !present {
+			if err := s.ledger.CommitMemoryOrigin(key, id, "", Source{}); err != nil {
+				return err
+			}
+			continue
+		}
+		old := *source.PendingReplace
+		source.PendingReplace = nil
+		if err := s.ledger.CommitMemoryOrigin(key, old, id, source); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func hasMemoryDigest(dir, id string) (bool, error) {
+	for _, file := range []string{activeFile, archiveFile} {
+		content, err := readFile(filepath.Join(dir, file))
+		if err != nil {
+			return false, err
+		}
+		for _, line := range lines(content) {
+			if digest(line) == id {
+				return true, nil
+			}
+		}
+	}
+	return false, nil
 }
 
 func learningEntry(now time.Time, sessionID, operator string, proposal Learning) (string, error) {
