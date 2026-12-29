@@ -4,7 +4,7 @@ import { useLocale } from "@compozy/i18n/react";
 import { useCurrentComputerId } from "@/hooks/use-current-computer-id";
 import { useQuery } from "@tanstack/react-query";
 
-import { agentInstanceProjectedReportsOptions, useAgentInstances } from "@/systems/agent";
+import { agentInstanceProjectedReportsOptions, useAgentInstancesState } from "@/systems/agent";
 
 import { reportPayload, withProjection } from "../lib/session-report";
 
@@ -29,14 +29,18 @@ export function useProjectedReport(published: SessionReportData) {
   const locale = useLocale();
 
   const computerId = useCurrentComputerId();
-  const instances = useAgentInstances(computerId);
+  const { instances, settled } = useAgentInstancesState(computerId);
+  const tracked = isProjected(published, locale);
   const instance = instances.find(candidate => candidate.id === published.instance_id);
   const { data: projected, isLoading } = useQuery({
     ...agentInstanceProjectedReportsOptions(instance ?? NO_INSTANCE, computerId),
-    enabled: Boolean(instance) && isProjected(published, locale),
+    enabled: Boolean(instance) && tracked,
     select: reports => reports.find(report => report.id === published.report_id) ?? null,
   });
   // Wait for the held flags before an actionable proposal can record an impression.
-  const projection = isLoading && published.kind === "proposal" ? { proposals: [] } : projected;
+  const projection =
+    tracked && published.kind === "proposal" && (!settled || isLoading)
+      ? { proposals: [] }
+      : projected;
   return { data: withProjection(published, projection), instance, instances };
 }
