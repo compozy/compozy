@@ -232,11 +232,11 @@ func actionRepository(
 	info *session.Info,
 	cwd, remote string,
 ) (string, string, string) {
-	if !filepath.IsAbs(cwd) || remote == "" || strings.HasPrefix(remote, "-") ||
+	if !filepath.IsAbs(cwd) || strings.HasPrefix(remote, "-") ||
 		strings.ContainsAny(remote, "$*?[]{}\\") {
 		return "", "", ""
 	}
-	if key, err := worktree.NormalizeRepoKey(remote); err == nil {
+	if key, err := worktree.NormalizeRepoKey(remote); remote != "" && err == nil {
 		return key, "", ""
 	}
 	ctx, cancel := context.WithTimeout(ctx, 2*time.Second)
@@ -259,13 +259,17 @@ func actionPushFacts(
 	item *worktree.Worktree,
 	remote string,
 ) (string, string, string) {
-	raw, err := read(ctx, "remote", "get-url", "--push", "--all", remote)
-	if err != nil || len(strings.Fields(string(raw))) != 1 {
-		return "", "", ""
-	}
-	key, err := worktree.NormalizeRepoKey(strings.TrimSpace(string(raw)))
-	if err != nil {
-		return "", "", ""
+	// A local merge has no remote argument. It still needs the checked-out task branch.
+	var key string
+	if remote != "" {
+		raw, err := read(ctx, "remote", "get-url", "--push", "--all", remote)
+		if err != nil || len(strings.Fields(string(raw))) != 1 {
+			return "", "", ""
+		}
+		key, err = worktree.NormalizeRepoKey(strings.TrimSpace(string(raw)))
+		if err != nil {
+			return "", "", ""
+		}
 	}
 	if item == nil || !item.CreatedBranch || item.State != worktree.StateReady || item.Branch == "" {
 		return key, "", ""
@@ -279,7 +283,10 @@ func actionPushFacts(
 		return key, "", ""
 	}
 	head, ok, err := worktree.RemoteDefaultBranch(ctx, read)
-	if err != nil || !ok || head.Remote != remote {
+	if remote == "" && err == nil && !ok {
+		return "", item.Branch, ""
+	}
+	if err != nil || !ok || remote != "" && head.Remote != remote {
 		return key, "", ""
 	}
 	return key, item.Branch, head.Branch

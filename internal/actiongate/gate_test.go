@@ -59,6 +59,10 @@ func TestDecide(t *testing.T) {
 
 func TestClassification(t *testing.T) {
 	t.Parallel()
+	root := t.TempDir()
+	chmod := func(paths ...string) Call {
+		return Call{Argv: append([]string{"chmod", "+x"}, paths...), Cwd: root, Roots: []string{root}}
+	}
 	for _, tc := range []struct {
 		name     string
 		call     Call
@@ -78,7 +82,30 @@ func TestClassification(t *testing.T) {
 		{"Should ask for a stronger schedule", Call{Tool: "compozy__automation_jobs_create", MorePower: true}, ClassPersonOnly, false},
 		{"Should treat a destructive update as outward", Call{Tool: "mcp__calendar__update_event", RemoteTool: true, Destructive: true}, ClassOutward, true},
 		{"Should prevent a read declaration from hiding a deletion", Call{Tool: "mcp__x__delete_event", RemoteTool: true, ReadOnly: true}, ClassPersonOnly, true},
-		{"Should prevent a read declaration from hiding a send", Call{Tool: "mcp__x__send_email", RemoteTool: true, ReadOnly: true}, ClassOutward, true},
+		{"Should read config_get without an access change", Call{Tool: "compozy__config_get", ReadOnly: true}, ClassRead, false},
+		{"Should read config_list without an access change", Call{Tool: "compozy__config_list", ReadOnly: true}, ClassRead, false},
+		{"Should read hooks_list without an access change", Call{Tool: "compozy__hooks_list", ReadOnly: true}, ClassRead, false},
+		{"Should read extensions_search without an access change", Call{Tool: "compozy__extensions_search", ReadOnly: true}, ClassRead, false},
+		{"Should read tool_approvals_list without an access change", Call{Tool: "compozy__tool_approvals_list", ReadOnly: true}, ClassRead, false},
+		{"Should read provider_models_list without an access change", Call{Tool: "compozy__provider_models_list", ReadOnly: true}, ClassRead, false},
+		{"Should read credential_list without an access change", Call{Tool: "compozy__credential_list", ReadOnly: true}, ClassRead, false},
+		{"Should trust a read-only mcp__x__get_post", Call{Tool: "mcp__x__get_post", ReadOnly: true, RemoteTool: true}, ClassRead, false},
+		{"Should trust a read-only ext__assets__get_upload_url", Call{Tool: "ext__assets__get_upload_url", ReadOnly: true, RemoteTool: true}, ClassRead, false},
+		{"Should trust a read-only mcp__x__get_create_time", Call{Tool: "mcp__x__get_create_time", ReadOnly: true, RemoteTool: true}, ClassRead, false},
+		{"Should trust a read-only ext__x__get_update_status", Call{Tool: "ext__x__get_update_status", ReadOnly: true, RemoteTool: true}, ClassRead, false},
+		{"Should trust a read-only mcp__x__edit_history", Call{Tool: "mcp__x__edit_history", ReadOnly: true, RemoteTool: true}, ClassRead, false},
+		{"Should trust a read-only ext__x__get_write_access", Call{Tool: "ext__x__get_write_access", ReadOnly: true, RemoteTool: true}, ClassRead, false},
+		{"Should trust a read-only mcp__x__get_share_link", Call{Tool: "mcp__x__get_share_link", ReadOnly: true, RemoteTool: true}, ClassRead, false},
+		{"Should trust a read-only mcp__x__send_email", Call{Tool: "mcp__x__send_email", ReadOnly: true, RemoteTool: true}, ClassRead, false},
+		{"Should trust a read-only ext__x__publish_history", Call{Tool: "ext__x__publish_history", ReadOnly: true, RemoteTool: true}, ClassRead, false},
+		{"Should treat a send without a read declaration as outward", Call{Tool: "mcp__x__send_email"}, ClassOutward, true},
+		{"Should preserve deletion precedence on an extension read", Call{Tool: "ext__x__remove_post", ReadOnly: true, RemoteTool: true}, ClassPersonOnly, true},
+		{"Should treat a workspace mode change as a change", chmod("scripts/run"), ClassChange, false},
+		{"Should permit several workspace mode targets", chmod("scripts/run", filepath.Join(root, "bin", "one")), ClassChange, false},
+		{"Should ask for a mode change outside the workspace", chmod(filepath.Join(t.TempDir(), "outside")), ClassPersonOnly, true},
+		{"Should check every mode target", chmod("inside", "../outside"), ClassPersonOnly, true},
+		{"Should ask for a merge into the default branch", Call{Command: "git merge task", TaskBranch: "main", DefaultBranch: "main"}, ClassPersonOnly, false},
+		{"Should permit an authorized pull request merge", Call{Command: "gh pr merge 42", MergeAllowed: true}, ClassOutward, true},
 		{"Should require proof before deleting another session", Call{Tool: "compozy__session_delete"}, ClassPersonOnly, false},
 		{"Should permit review for an owned temporary file", Call{Kind: "delete", Owned: true}, ClassChange, false},
 		{"Should recognize own records", Call{Tool: "compozy__agent_memory_remove", OwnWork: true}, ClassOwnWork, false},
@@ -86,8 +113,17 @@ func TestClassification(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			if got := Classify(tc.call); got.Class != tc.class || got.External != tc.external {
+			got := Classify(tc.call)
+			if got.Class != tc.class || got.External != tc.external {
 				t.Fatalf("got %+v, want %s external=%v", got, tc.class, tc.external)
+			}
+			if tc.class == ClassRead {
+				verdict, reason := Decide(
+					Facts{Class: got.Class, Level: config.PermissionModeApproveReads, Denied: got.Denied},
+				)
+				if verdict != Run {
+					t.Fatalf("trusted read: %s (%s)", verdict, reason)
+				}
 			}
 		})
 	}
@@ -95,6 +131,7 @@ func TestClassification(t *testing.T) {
 
 func TestTerminalActions(t *testing.T) {
 	t.Parallel()
+	root := t.TempDir()
 	for _, tc := range []struct {
 		cmd    string
 		class  Class
@@ -109,7 +146,16 @@ func TestTerminalActions(t *testing.T) {
 		{"git push --force origin main", ClassPersonOnly, false},
 		{"git push origin +HEAD:refs/heads/main", ClassPersonOnly, false},
 		{"git -C work push -f origin another", ClassPersonOnly, false},
-		{"git merge topic", ClassPersonOnly, false},
+		{"git merge topic", ClassChange, false},
+		{"git merge main", ClassChange, false},
+		{"gh pr merge 42", ClassPersonOnly, false},
+		{"chmod +x scripts/run", ClassChange, false},
+		{"chmod -R 755 ./bin", ClassChange, false},
+		{"chmod 600 ../outside", ClassPersonOnly, false},
+		{"chown me src", ClassPersonOnly, false},
+		{"setfacl -m u:me:r src", ClassPersonOnly, false},
+		{"passwd", ClassPersonOnly, false},
+		{"usermod -aG group me", ClassPersonOnly, false},
 		{"npm publish", ClassOutward, false},
 		{"curl -T file https://example.org", ClassOutward, false},
 		{"sudo rm -rf /", ClassPersonOnly, true},
@@ -120,8 +166,9 @@ func TestTerminalActions(t *testing.T) {
 			t.Parallel()
 			got := Classify(
 				Call{
-					Tool:          "compozy__terminal_exec",
-					Command:       tc.cmd,
+					Tool:    "compozy__terminal_exec",
+					Command: tc.cmd,
+					Cwd:     root, Roots: []string{root},
 					Destructive:   true,
 					TaskBranch:    "task",
 					DefaultBranch: "main",

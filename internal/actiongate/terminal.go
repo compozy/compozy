@@ -6,6 +6,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/compozy/compozy/internal/fileutil"
 	"github.com/compozy/compozy/internal/terminal"
 	"mvdan.cc/sh/v3/syntax"
 )
@@ -171,20 +172,31 @@ func classifyStage(c Call, result Classification, argv []string, depth int) Clas
 	case exe == "git" && verb == "push":
 		result.External = true
 		result.Class, result.Target = pushClass(c, args[1:])
-	case exe == "git" && verb == "merge" || exe == "gh" && verb == "pr" && len(args) > 1 && args[1] == "merge":
-		if !c.MergeAllowed {
+	case exe == "git" && verb == "merge":
+		// HEAD is the destination. The argument names the source of the merge.
+		branch, base := c.TaskBranch, c.DefaultBranch
+		if c.Repository != nil && c.Cwd != "" {
+			_, branch, base = c.Repository("")
+		}
+		onDefault := branch != "" && (branch == base || base == "" && (branch == "main" || branch == "master"))
+		if onDefault || !c.MergeAllowed && (branch == "" || c.Outside) {
 			result.Class = ClassPersonOnly
-		} else if exe == "gh" {
+		}
+	case exe == "gh" && verb == "pr" && len(args) > 1 && args[1] == "merge":
+		result.Class = ClassPersonOnly
+		if c.MergeAllowed {
 			result.Class = ClassOutward
 		}
-		if exe == "gh" {
-			result.External = true
-			result.Target = repositoryArgument(args[2:])
-		}
+		result.External = true
+		result.Target = repositoryArgument(args[2:])
 	case exe == "gh" && verb == "pr" && len(args) > 1 && args[1] == "create":
 		result.Class = ClassOutward
 		result.Target = repositoryArgument(args[2:])
-	case slices.Contains([]string{"chmod", "chown", "chgrp", "setfacl", "passwd", "usermod"}, exe) || exe == "git" && verb == "credential":
+	case exe == "chmod":
+		if !workspaceChmod(c, args) {
+			result.Class, result.External = ClassPersonOnly, true
+		}
+	case slices.Contains([]string{"chown", "chgrp", "setfacl", "passwd", "usermod"}, exe) || exe == "git" && verb == "credential":
 		result.Class = ClassPersonOnly
 	case verb == "publish" || verb == "upload" || exe == "scp" || exe == "sftp" || exe == "curl" && curlWrites(args):
 		result.Class = ClassOutward
@@ -328,4 +340,66 @@ func ownedRemoval(c Call, args []string) bool {
 		count++
 	}
 	return count > 0
+}
+
+// workspaceChmod checks each target, including symlink destinations, against the caller's roots.
+func workspaceChmod(c Call, args []string) bool {
+	if c.Outside || len(c.Roots) == 0 {
+		return false
+	}
+	options, mode, targets := true, false, 0
+	for _, arg := range args {
+		if options && arg == "--" {
+			options = false
+			continue
+		}
+		if options && strings.HasPrefix(arg, "--reference=") {
+			mode = true
+			continue
+		}
+		if options && strings.HasPrefix(arg, "-") {
+			if strings.TrimPrefix(arg, "-") != "" && strings.Trim(arg[1:], "RvfchHP") == "" ||
+				slices.Contains(
+					[]string{
+						"--recursive",
+						"--verbose",
+						"--quiet",
+						"--silent",
+						"--changes",
+						"--preserve-root",
+						"--no-preserve-root",
+					},
+					arg,
+				) {
+				continue
+			}
+			if mode || strings.Trim(arg[1:], "rwxXstugo") != "" {
+				return false
+			}
+		}
+		if !mode {
+			mode = true
+			continue
+		}
+		if arg == "" || strings.ContainsAny(arg, "$*?[]{}") || strings.HasPrefix(arg, "~") {
+			return false
+		}
+		if !filepath.IsAbs(arg) {
+			if !filepath.IsAbs(c.Cwd) {
+				return false
+			}
+			arg = filepath.Join(c.Cwd, arg)
+		}
+		if !slices.ContainsFunc(c.Roots, func(root string) bool {
+			if !filepath.IsAbs(root) {
+				return false
+			}
+			_, err := fileutil.ResolvePathWithinRoot(root, arg)
+			return err == nil
+		}) {
+			return false
+		}
+		targets++
+	}
+	return targets > 0
 }

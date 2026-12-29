@@ -40,11 +40,11 @@ func Classify(c Call) Classification {
 	}
 	id := strings.ToLower(c.Tool)
 	kind := strings.ToLower(c.Kind)
-	remote := c.RemoteTool || strings.HasPrefix(id, "mcp__")
+	remote := c.RemoteTool || strings.HasPrefix(id, "mcp__") || strings.HasPrefix(id, "ext__")
 	switch {
 	case id == "compozy__terminal_exec" || kind == "execute" || c.Command != "" || len(c.Argv) > 0:
 		result = classifyTerminal(c, input)
-	case accessAction(id) || c.MorePower:
+	case accessAction(id, c.ReadOnly) || c.MorePower:
 		result.Class = ClassPersonOnly
 	case strings.HasPrefix(id, "compozy__automation_jobs_") && !c.ReadOnly:
 		agent := field(input, "agent_name", "agent")
@@ -58,6 +58,9 @@ func Classify(c Call) Classification {
 		if !c.Owned || remote {
 			result.Class = ClassPersonOnly
 		}
+	case remote && c.ReadOnly && !c.Destructive:
+		// Trust the effective read policy. A noun in the tool name is not an action.
+		result.Class = ClassRead
 	case kind == "fetch" || id == "compozy__browser_open" || id == "compozy__browser_navigate":
 		method := strings.ToUpper(field(input, "method"))
 		if len(input["body"]) > 0 || len(input["data"]) > 0 || (method != "" && method != "HEAD" && method != "GET") {
@@ -70,12 +73,7 @@ func Classify(c Call) Classification {
 	case kind == "search" || c.Inspection:
 		result.Class = ClassInspect
 	case remote:
-		if c.ReadOnly && !c.Destructive && !outwardTool(id) &&
-			!toolVerb(id, "update", "create", "post", "replace", "edit", "write") {
-			result.Class = ClassRead
-		} else {
-			result.Class = ClassOutward
-		}
+		result.Class = ClassOutward
 	case id == "compozy__notify" && result.Target != "" || outwardTool(id):
 		result.Class = ClassOutward
 	case kind == "edit" && c.ContainedEdit && !c.Outside:
@@ -90,7 +88,10 @@ func Classify(c Call) Classification {
 	return result
 }
 
-func accessAction(id string) bool {
+func accessAction(id string, readOnly bool) bool {
+	if readOnly {
+		return false
+	}
 	for _, prefix := range []string{"compozy__config_", "compozy__tool_approvals_", "compozy__hooks_", "compozy__extensions_", "compozy__provider_models_", "compozy__credential_", "compozy__session_tool_grant_"} {
 		if strings.HasPrefix(id, prefix) {
 			return true

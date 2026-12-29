@@ -200,6 +200,9 @@ func TestActionPushFacts(t *testing.T) {
 			},
 		)
 	}
+	if got := classify("git merge main"); got.Class != actiongate.ClassChange {
+		t.Fatalf("merge into the active task branch: %+v", got)
+	}
 	const push = "git push --force-with-lease origin HEAD"
 	if got := classify(push); got.Class != actiongate.ClassOutward || got.Target != "example.org/team/repo" {
 		t.Fatalf("Task push = %+v", got)
