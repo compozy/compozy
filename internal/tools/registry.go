@@ -16,6 +16,7 @@ type RegistryOption func(*RuntimeRegistry)
 
 // RuntimeRegistry indexes providers and produces scoped projections.
 type RuntimeRegistry struct {
+	repeatGate            RepeatGate
 	actCallRecorder       ActCallRecorder
 	checkInRecorder       CheckInRecorder
 	providers             []Provider

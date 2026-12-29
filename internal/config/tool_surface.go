@@ -85,6 +85,7 @@ var (
 		"agents.always_on.rotation_threshold":                      ConfigValueFloat,
 		"agents.always_on.unattended_turn_limit":                   ConfigValueInt,
 		"agents.always_on.max_active_instances":                    ConfigValueInt,
+		"agents.always_on.repeat_limit":                            ConfigValueInt,
 		"agents.always_on.max_proposals":                           ConfigValueInt,
 		"agents.always_on.triage_timeout":                          ConfigValueDuration,
 		"agents.always_on.approval_timeout":                        ConfigValueDuration,

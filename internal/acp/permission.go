@@ -45,6 +45,7 @@ var (
 )
 
 type permissionPolicy struct {
+	repeatGate         RepeatGate
 	inspectionPatterns func(context.Context) [][]string
 	rules              []compozyconfig.PermissionRule
 	mode               compozyconfig.PermissionMode

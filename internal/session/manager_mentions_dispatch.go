@@ -34,6 +34,7 @@ func (m *Manager) promptMentionInputs(
 	inputs := promptMentionInputs{}
 	if req != nil && promptHumanIngress(req) {
 		session.permissionDenialsState().Clear()
+		session.resetRepeatHistory()
 	}
 	if req == nil || req.delivery != PromptDeliveryNormal {
 		return inputs

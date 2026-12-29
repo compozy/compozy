@@ -216,6 +216,13 @@ func (r *RuntimeRegistry) executeDispatchTarget(
 			return ToolResult{}, r.failDispatch(ctx, target, patchedReq, started, err, ToolCallDenied)
 		}
 	}
+	var complete func(ToolResult, error)
+	if r.repeatGate != nil && !scope.HumanOperator() && scope.SessionID != "" {
+		complete, err = r.repeatGate(scope, patchedReq)
+		if err != nil {
+			return ToolResult{}, r.failDispatch(ctx, target, patchedReq, started, err, ToolCallDenied)
+		}
+	}
 	if err := r.requestApproval(ctx, scope, target, &patchedReq); err != nil {
 		return ToolResult{}, r.failDispatch(ctx, target, patchedReq, started, err, ToolCallDenied)
 	}
@@ -225,7 +232,11 @@ func (r *RuntimeRegistry) executeDispatchTarget(
 			return ToolResult{}, r.failDispatch(ctx, target, patchedReq, started, err, ToolCallDenied)
 		}
 	}
-	return r.invokeDispatchTarget(ctx, handlerCtx, scope, patchedReq, target, started)
+	result, err := r.invokeDispatchTarget(ctx, handlerCtx, scope, patchedReq, target, started)
+	if complete != nil && (target.audit == nil || target.audit.invoked) {
+		complete(result, err)
+	}
+	return result, err
 }
 
 func (r *RuntimeRegistry) applyPreCallHook(

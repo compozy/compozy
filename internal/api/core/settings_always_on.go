@@ -66,6 +66,7 @@ func alwaysOnPatch(p contract.SettingsAlwaysOnPatch) (*settingspkg.AlwaysOnPatch
 		RotationThreshold:    p.RotationThreshold,
 		MaxProposals:         p.MaxProposals,
 		MaxActiveInstances:   p.MaxActiveInstances,
+		RepeatLimit:          p.RepeatLimit,
 	}}
 	for _, field := range []struct {
 		raw  *string
@@ -118,6 +119,7 @@ func settingsAlwaysOnResponse(envelope settingspkg.SectionEnvelope) (any, error)
 			MaxProposals:          c.MaxProposals,
 			TriageTimeout:         c.TriageTimeout.String(),
 			MaxActiveInstances:    c.MaxActiveInstances,
+			RepeatLimit:           c.RepeatLimit,
 			Inspection:            patterns,
 		},
 	}, nil

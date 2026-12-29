@@ -171,6 +171,7 @@ type Manager struct {
 	automaticProviderResolver     func(context.Context, *compozyconfig.Config) string
 	automaticProviderProbeTimeout time.Duration
 	providerAuthVerdicts          *authproviders.AuthVerdicts
+	repeatPolicy                  atomic.Pointer[repeatPolicy]
 	mcpAuthority                  atomic.Pointer[MCPAuthorityResolver]
 	instanceCeiling               InstanceCeilingReader
 	instancePaused                func(context.Context, store.InstancePauseTrip) error

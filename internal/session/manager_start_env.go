@@ -94,6 +94,7 @@ func (m *Manager) startPermissionPolicy(
 	workspaceID, profileID := s.workspace.ID, s.profileID
 	patterns := s.workspace.Config.Tools.Terminal.Patterns()
 	policy := &acp.StartPermissionPolicy{
+		RepeatGate: func(call acp.ProviderRepeatCall) bool { return m.providerRepeat(session, call) },
 		InspectionPatterns: func(ctx context.Context) [][]string {
 			if resolver, ok := m.workspace.(currentConfigResolver); ok && workspaceID != "" {
 				resolved, err := resolveConfigForProfile(ctx, resolver, m.profileNames, workspaceID, profileID)

@@ -19,6 +19,7 @@ import (
 	"github.com/compozy/compozy/internal/store"
 	"github.com/compozy/compozy/internal/store/globaldb"
 	"github.com/compozy/compozy/internal/testutil"
+	"github.com/compozy/compozy/internal/tools"
 )
 
 func TestPromptSyntheticPersistsDedicatedEventAndMetadata(t *testing.T) {
@@ -1094,4 +1095,160 @@ func newActQueueHarness(t *testing.T) (*harness, *Session, *globaldb.GlobalDB) {
 		t.Fatal(err)
 	}
 	return h, sess, db
+}
+
+func TestRepeatStop(t *testing.T) {
+	t.Parallel()
+	t.Run("Should refuse a fourth equal call and stop the turn on the fifth [UT-020]", func(t *testing.T) {
+		t.Parallel()
+		h := newHarness(t)
+		s := createSession(t, h)
+		db := enableSyntheticQueue(t, h, s)
+		t.Cleanup(func() { reportSessionStop(t, h, s.ID) })
+		_, err := db.DB().ExecContext(t.Context(), `INSERT INTO agent_instances
+(id,profile_id,agent_name,state,created_by_kind,created_by_id,created_at,updated_at)
+VALUES ('repeat-test',?,'coder','active','human','operator','2026-11-03T00:00:00Z','2026-11-03T00:00:00Z')`, store.DefaultProfileID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		s.mu.Lock()
+		s.InstanceID = "repeat-test"
+		s.mu.Unlock()
+		m := h.manager
+		m.SetRepeatPolicy(func() int { return 4 }, db.InstanceReports())
+		started := make(chan string, 1)
+		stream := make(chan acp.AgentEvent, 1)
+		finish := sync.OnceFunc(func() { stream <- acp.AgentEvent{Type: acp.EventTypeDone, TurnID: s.CurrentTurnID()}; close(stream) })
+		t.Cleanup(finish)
+		h.driver.promptHook = func(_ *fakeProcess, req acp.PromptRequest) (<-chan acp.AgentEvent, error) {
+			started <- req.TurnID
+			return stream, nil
+		}
+		h.driver.cancelHook = func(*fakeProcess) error { finish(); return nil }
+		events, err := m.Prompt(testutil.Context(t), s.ID, "Read the file.")
+		if err != nil {
+			t.Fatal(err)
+		}
+		turn := <-started
+		scope := tools.Scope{SessionID: s.ID}
+		req := tools.CallRequest{TurnID: turn, ToolID: "read", Input: []byte(`{"path":"private","offset":1}`)}
+		for i := range 3 {
+			complete, err := m.BeginHostedRepeat(scope, req)
+			if err != nil || complete == nil {
+				t.Fatalf("call %d: %v", i+1, err)
+			}
+			complete(tools.ToolResult{DurationMS: int64(i), Structured: []byte(`{"text":"private"}`)}, nil)
+		}
+		req.Input = []byte(`{"offset":1,"path":"private"}`)
+		for i := range 2 {
+			complete, err := m.BeginHostedRepeat(scope, req)
+			if reason, ok := tools.ReasonOf(err); !ok || reason != tools.ReasonRepeatedWithoutProgress || complete != nil {
+				t.Fatalf("call %d: %v", i+4, err)
+			}
+			if m.RepeatBlocked(s.ID, turn) != (i == 1) {
+				t.Fatalf("unexpected block on call %d", i+4)
+			}
+		}
+		_ = collectEvents(t, events)
+		if !m.RepeatBlocked(s.ID, turn) {
+			t.Fatal("missing verdict after turn release")
+		}
+		var payload string
+		err = db.DB().QueryRowContext(t.Context(), `SELECT payload FROM agent_instance_reports
+ WHERE kind='repeat_stopped' AND instance_id='repeat-test'`).Scan(&payload)
+		if err != nil || strings.Contains(payload, "private") || !strings.Contains(payload, repeatReason) {
+			t.Fatalf("report %q: %v", payload, err)
+		}
+		metrics, err := db.Instances().Metrics(t.Context(), store.DefaultProfileID, "")
+		if err != nil || metrics.RepeatStops != 1 {
+			t.Fatalf("stops %d: %v", metrics.RepeatStops, err)
+		}
+		other, err := db.Instances().Metrics(t.Context(), store.DefaultProfileID, "other")
+		if err != nil || other.RepeatStops != 0 {
+			t.Fatalf("other workspace stops %d: %v", other.RepeatStops, err)
+		}
+	})
+
+	t.Run("Should distinguish permissions from provider calls already in progress", func(t *testing.T) {
+		t.Parallel()
+		for _, permission := range []bool{true, false} {
+			g := repeatGuard{turn: "turn"}
+			input := repeatInput{tool: "Read", provider: true}
+			for _, id := range []string{"1", "2", "3", "4", "5"} {
+				call := acp.ProviderRepeatCall{CallID: id, Pending: true}
+				if deny, stop := g.observe(call, input, repeatOutput{}, 4); deny || stop {
+					t.Fatal("pending update counted")
+				}
+				call.Pending = false
+				call.Permission = permission
+				deny, stop := g.observe(call, input, repeatOutput{}, 4)
+				if id == "4" || id == "5" {
+					if !deny || stop != (!permission && id == "4" || permission && id == "5") {
+						t.Fatalf("permission=%t id=%s denied=%t stop=%t", permission, id, deny, stop)
+					}
+				} else if deny || stop {
+					t.Fatalf("early refusal on %s", id)
+				}
+				call.Permission = false
+				call.Completed = true
+				for range 2 {
+					g.observe(call, repeatInput{}, repeatOutput{}, 4)
+				}
+			}
+			if g.count != 3 || g.blockedTurn != "turn" {
+				t.Fatalf("count=%d stopped=%q", g.count, g.blockedTurn)
+			}
+		}
+	})
+
+	t.Run("Should reset on progress or operator input and ignore waits and monitors", func(t *testing.T) {
+		t.Parallel()
+		s := &Session{ID: "session", InstanceID: "instance", currentTurnID: "turn"}
+		m := &Manager{sessions: map[string]*Session{s.ID: s}, activePromptRuns: map[string]PromptRunIdentity{s.ID: {TurnID: "turn"}}}
+		limit := 4
+		m.SetRepeatPolicy(func() int { return limit }, nil)
+		scope := tools.Scope{SessionID: s.ID}
+		run := func(input, result string) {
+			t.Helper()
+			finish, err := m.BeginHostedRepeat(scope, tools.CallRequest{ToolID: "read", Input: []byte(input)})
+			if err != nil || finish == nil {
+				t.Fatalf("input %s: %v", input, err)
+			}
+			finish(tools.ToolResult{Preview: result}, nil)
+		}
+		for range 2 {
+			run("1", "a")
+		}
+		for range 2 {
+			run("1", "b")
+		}
+		for range 3 {
+			run("2", "b")
+		}
+		for _, id := range []tools.ToolID{tools.ToolIDMonitorCreate, tools.ToolIDMonitorList, tools.ToolIDTerminalWait, tools.ToolIDSessionWait} {
+			if finish, err := m.BeginHostedRepeat(scope, tools.CallRequest{ToolID: id}); err != nil || finish != nil {
+				t.Fatalf("counted %s", id)
+			}
+		}
+		if _, err := m.BeginHostedRepeat(scope, tools.CallRequest{ToolID: "read", Input: []byte("2")}); !errors.Is(err, tools.ErrToolDenied) {
+			t.Fatalf("fourth call: %v", err)
+		}
+		m.promptMentionInputs(t.Context(), s, &promptRequest{humanIngress: true, turnSource: TurnSourceUser})
+		for range 3 {
+			run("2", "b")
+		}
+		s.resetTurnHop("turn", "operator-steer", false)
+		run("2", "b")
+		limit = 0
+		for range 5 {
+			if finish, err := m.BeginHostedRepeat(scope, tools.CallRequest{ToolID: "read", Input: []byte("2")}); err != nil || finish != nil {
+				t.Fatal("disabled guard counted a call")
+			}
+		}
+		limit = 2
+		run("2", "b")
+		if _, err := m.BeginHostedRepeat(scope, tools.CallRequest{ToolID: "read", Input: []byte("2")}); !errors.Is(err, tools.ErrToolDenied) {
+			t.Fatalf("second call: %v", err)
+		}
+	})
 }

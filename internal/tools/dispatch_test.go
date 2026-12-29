@@ -726,6 +726,51 @@ func TestPolicyDenyAll(t *testing.T) {
 func TestRuntimeRegistryDispatchApprovalBridge(t *testing.T) {
 	t.Parallel()
 
+	t.Run("Should check the patched call before approval and count only dispatched results", func(t *testing.T) {
+		t.Parallel()
+		descriptor := validDispatchDescriptor()
+		bridge := &recordingApprovalBridge{approvalLabel: "approved_by_operator"}
+		calls, completed := 0, 0
+		provider := dispatchProviderWithHandle(descriptor, &registryTestHandle{
+			descriptor: descriptor, availability: availableDispatchHandle(),
+			call: func(context.Context, CallRequest) (ToolResult, error) {
+				calls++
+				return ToolResult{Content: []ToolContent{{Type: "text", Text: "ok"}}}, nil
+			},
+		})
+		hooks := &recordingHookRunner{pre: func(_ context.Context, call CallRequest) (CallRequest, EffectiveToolDecision, error) {
+			call.Input = json.RawMessage(`{"query":"patched"}`)
+			return call, hookAllowedDecision(), nil
+		}}
+		gate := func(_ Scope, req CallRequest) (func(ToolResult, error), error) {
+			if string(req.Input) != `{"query":"patched"}` {
+				t.Fatalf("guard input %s", req.Input)
+			}
+			if completed == 1 {
+				return nil, NewToolError(ErrorCodeDenied, req.ToolID, "Repeated call.", ErrToolDenied, ReasonRepeatedWithoutProgress)
+			}
+			return func(result ToolResult, err error) {
+				if err != nil || len(result.Content) != 1 || result.Content[0].Text != "ok" {
+					t.Fatalf("result %+v: %v", result, err)
+				}
+				completed++
+			}, nil
+		}
+		registry := mustDispatchRegistry(t, provider, WithPolicyEvaluator(staticPolicyEvaluator{decision: approvalRequiredDispatchDecision()}),
+			WithHookRunner(hooks), WithApprovalBridge(bridge), WithRepeatGate(gate))
+		scope := Scope{SessionID: "sess-1", WorkspaceID: "ws-1", AgentName: "codex", RunID: "run-1", Generation: 7}
+		for i := range 2 {
+			_, err := registry.Call(t.Context(), scope, CallRequest{ToolID: descriptor.ID, Input: json.RawMessage(`{"query":"original"}`)})
+			reason, _ := ReasonOf(err)
+			if i == 0 && err != nil || i == 1 && reason != ReasonRepeatedWithoutProgress {
+				t.Fatalf("call %d: %v", i, err)
+			}
+		}
+		if len(bridge.calls) != 1 || calls != 1 || completed != 1 {
+			t.Fatalf("approval=%d calls=%d completed=%d", len(bridge.calls), calls, completed)
+		}
+	})
+
 	t.Run("Should require bridge approval before provider invocation", func(t *testing.T) {
 		t.Parallel()
 

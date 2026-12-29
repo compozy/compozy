@@ -102,6 +102,7 @@ func launchPermissionPolicy(normalized StartOpts) (permissionPolicy, error) {
 	}
 
 	if normalized.PermissionPolicy != nil {
+		policy.repeatGate = normalized.PermissionPolicy.RepeatGate
 		policy.inspectionPatterns = normalized.PermissionPolicy.InspectionPatterns
 	}
 	policy.rules = append([]compozyconfig.PermissionRule(nil), normalized.PermissionRulesValue()...)

@@ -105,6 +105,7 @@ func (d *Daemon) toolRegistryObservabilityOptions(
 			toolspkg.WithProjectionGeneration(state.toolProjectionEpoch.Snapshot),
 		)
 	}
+	registryOptions = append(registryOptions, toolspkg.WithRepeatGate(bootRepeatGate(state)))
 	registryOptions = append(registryOptions, toolspkg.WithActCallRecorder(automationActCalls(state)))
 	return appendToolEventSinkOption(
 		ctx,

@@ -17,6 +17,7 @@ type SettingsAlwaysOnConfigPayload struct {
 	MaxProposals          int                         `json:"max_proposals"`
 	TriageTimeout         string                      `json:"triage_timeout"`
 	MaxActiveInstances    int                         `json:"max_active_instances"`
+	RepeatLimit           int                         `json:"repeat_limit"`
 	Inspection            []SettingsInspectionPattern `json:"inspection"`
 }
 
@@ -33,6 +34,7 @@ type SettingsAlwaysOnPatch struct {
 	MaxProposals          *int                         `json:"max_proposals,omitempty"`
 	TriageTimeout         *string                      `json:"triage_timeout,omitempty"`
 	MaxActiveInstances    *int                         `json:"max_active_instances,omitempty"`
+	RepeatLimit           *int                         `json:"repeat_limit,omitempty"`
 	Inspection            *[]SettingsInspectionPattern `json:"inspection,omitempty"`
 }
 

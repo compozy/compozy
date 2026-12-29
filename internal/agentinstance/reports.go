@@ -109,6 +109,8 @@ func (r ReportInput) Validate() error {
 	switch r.Kind {
 	case ReportKindProposal:
 		return validateReportProposals(fields)
+	case "repeat_stopped":
+		required = []string{"session_id", "turn_id", reasonKey, "detail"}
 	case "failure", "activity":
 		required = []string{reasonKey, "detail"}
 	case "delivery_unchecked":

@@ -272,6 +272,9 @@ func (p *AgentProcess) resolvePermissionRequest(
 			providerID = value
 		}
 	}
+	if cancellationActor == permissionActorProvider && p.denyRepeatedCall(turnID, request) {
+		return p.rejectRepeatedCall(turnID, requestID, display), nil
+	}
 	if response, err := p.interceptPermissionResponse(
 		ctx,
 		request, display,

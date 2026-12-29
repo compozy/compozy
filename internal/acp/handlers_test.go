@@ -4451,3 +4451,62 @@ func TestToolMetadataOnlyUpgrade(t *testing.T) {
 		t.Fatal(events)
 	}
 }
+
+func TestRepeatedProviderCall(t *testing.T) {
+	t.Parallel()
+	t.Run("Should refuse once before automatic approval and never choose a permanent refusal", func(t *testing.T) {
+		t.Parallel()
+		proc := newDirectProcess(t, compozyconfig.PermissionModeApproveAll)
+		active, err := proc.beginPrompt(t.Context(), "turn", 8)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer proc.endPrompt(active)
+		proc.permissions.repeatGate = func(call ProviderRepeatCall) bool {
+			if !call.Permission || call.TurnID != "turn" || call.ToolID == "" || call.CallID == "" {
+				t.Fatalf("permission: %+v", call)
+			}
+			return true
+		}
+		request := acpsdk.RequestPermissionRequest{
+			SessionId: "sess-direct", ToolCall: acpsdk.ToolCallUpdate{ToolCallId: "read", Kind: acpsdk.PatchSet(acpsdk.ToolKindRead)},
+			Options: []acpsdk.PermissionOption{
+				{OptionId: "allow", Kind: acpsdk.PermissionOptionKindAllowOnce},
+				{OptionId: "never", Kind: acpsdk.PermissionOptionKindRejectAlways},
+				{OptionId: "once", Kind: acpsdk.PermissionOptionKindRejectOnce},
+			},
+		}
+		response, err := proc.handleRequestPermission(t.Context(), request)
+		if err != nil || response.Outcome.Selected == nil || response.Outcome.Selected.OptionId != "once" {
+			t.Fatalf("refusal: %+v %v", response, err)
+		}
+		request.Options = request.Options[:2]
+		request.ToolCall.ToolCallId = "read-again"
+		response, err = proc.handleRequestPermission(t.Context(), request)
+		if err != nil || response.Outcome.Selected != nil {
+			t.Fatalf("cancellation: %+v %v", response, err)
+		}
+	})
+	t.Run("Should compare result data without provider call IDs", func(t *testing.T) {
+		t.Parallel()
+		proc := newDirectProcess(t, compozyconfig.PermissionModeApproveAll)
+		var results []string
+		proc.permissions.repeatGate = func(call ProviderRepeatCall) bool {
+			if !call.Completed || call.CallID == "" {
+				t.Fatalf("result: %+v", call)
+			}
+			results = append(results, string(call.Result))
+			return false
+		}
+		for _, raw := range []string{`{"toolCallId":"a","rawOutput":"same"}`, `{"toolCallId":"b","rawOutput":"same"}`, `{"toolCallId":"c","rawOutput":"changed"}`} {
+			var payload struct{ ToolCallID string }
+			if err := json.Unmarshal([]byte(raw), &payload); err != nil {
+				t.Fatal(err)
+			}
+			proc.observeRepeatedCall(AgentEvent{Type: EventTypeToolResult, TurnID: "turn", ToolCallID: payload.ToolCallID, Raw: []byte(raw)})
+		}
+		if !slices.Equal(results, []string{`"same"`, `"same"`, `"changed"`}) {
+			t.Fatalf("results %q", results)
+		}
+	})
+}

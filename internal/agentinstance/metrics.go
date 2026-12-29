@@ -4,6 +4,7 @@ package agentinstance
 type Metrics struct {
 	ActionDecisions  map[string]map[string]int64 `json:"compozy_action_decisions_total"`
 	ReadPreviews     map[string]int64            `json:"compozy_instance_read_previews_total"`
+	RepeatStops      int64                       `json:"compozy_repeat_stops_total"`
 	IncompleteReads  int64                       `json:"compozy_instance_incomplete_reads_total"`
 	Dispositions     map[string]int64            `json:"compozy_instance_proposal_dispositions_total"`
 	CheckInToolCalls map[string]map[string]int64 `json:"heartbeat_check_in_tool_calls_total"`

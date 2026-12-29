@@ -194,6 +194,8 @@ level = "info"
 [agents.always_on]
 delivery_check = true
 rotation_threshold = 0.8
+# Refuse this consecutive call if the previous results match. Set 0 to disable the check.
+repeat_limit = 4
 max_active_instances = 10
 # Pause after this many non-human turns; 0 disables the brake.
 unattended_turn_limit = 300

@@ -96,6 +96,12 @@ func (r *InstanceRepo) Metrics(ctx context.Context, profileID, workspaceID strin
 	if err != nil {
 		return result, err
 	}
+	result.RepeatStops, err = r.readQueries.CountScopedRepeatStops(ctx, sqlcgen.CountScopedRepeatStopsParams{
+		ProfileID: profileID, WorkspaceID: workspaceID,
+	})
+	if err != nil {
+		return result, err
+	}
 	result.IncompleteReads = incomplete + result.ReadPreviews[heartbeat.ReasonIncompleteRead]
 	return result, nil
 }

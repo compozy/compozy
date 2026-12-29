@@ -57,6 +57,9 @@ func (c AgentsConfig) Validate() error {
 	if c.AlwaysOn.UnattendedTurnLimit < 0 {
 		return fmt.Errorf("agents.always_on.unattended_turn_limit must be nonnegative")
 	}
+	if n := c.AlwaysOn.RepeatLimit; n != 0 && (n < 2 || n > 20) {
+		return fmt.Errorf("agents.always_on.repeat_limit must be 0 or between 2 and 20")
+	}
 	if c.AlwaysOn.MaxActiveInstances <= 0 {
 		return fmt.Errorf("agents.always_on.max_active_instances must be positive")
 	}

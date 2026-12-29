@@ -16,6 +16,7 @@ type AlwaysOnConfig struct {
 	MaxProposals        int           `toml:"max_proposals"`
 	TriageTimeout       time.Duration `toml:"triage_timeout"`
 	MaxActiveInstances  int           `toml:"max_active_instances"`
+	RepeatLimit         int           `toml:"repeat_limit"`
 }
 
 type AlwaysOnOverlay struct {
@@ -32,6 +33,7 @@ type AlwaysOnOverlay struct {
 	MaxProposals        *int           `toml:"max_proposals"`
 	TriageTimeout       *time.Duration `toml:"triage_timeout"`
 	MaxActiveInstances  *int           `toml:"max_active_instances"`
+	RepeatLimit         *int           `toml:"repeat_limit"`
 }
 
 func (o AlwaysOnOverlay) Apply(dst *AlwaysOnConfig) {
@@ -72,6 +74,9 @@ func (o AlwaysOnOverlay) Apply(dst *AlwaysOnConfig) {
 	if o.MaxActiveInstances != nil {
 		dst.MaxActiveInstances = *o.MaxActiveInstances
 	}
+	if o.RepeatLimit != nil {
+		dst.RepeatLimit = *o.RepeatLimit
+	}
 }
 
 func DefaultAlwaysOnConfig() AlwaysOnConfig {
@@ -85,6 +90,7 @@ func DefaultAlwaysOnConfig() AlwaysOnConfig {
 		UnattendedTurnLimit:   300,
 		RotationThreshold:     0.8,
 		MaxActiveInstances:    10,
+		RepeatLimit:           4,
 		ApprovalTimeout:       12 * time.Hour,
 		MaxProposals:          2,
 		TriageTimeout:         10 * time.Minute,

@@ -710,6 +710,36 @@ func (f failingAutomationRuntimeProvider) AutomationRuntimeStatus(
 
 func TestAlwaysOnSettingsRevision(t *testing.T) {
 	t.Parallel()
+	t.Run("Should apply the repeat limit live and preserve zero", func(t *testing.T) {
+		t.Parallel()
+		svc := testSectionRevisionService(t, testHomePaths(t))
+		req := SectionRequest{Section: SectionAlwaysOn, Scope: ScopeUser}
+		first, err := svc.GetSection(t.Context(), req)
+		if err != nil || first.AlwaysOn == nil || first.AlwaysOn.Config.RepeatLimit != 4 {
+			t.Fatalf("repeat default: %+v, %v", first.AlwaysOn, err)
+		}
+		revision := first.Revision
+		for _, limit := range []int{-1, 1, 21, 2, 20, 0} {
+			patch := SectionUpdateRequest{SectionRequest: req, ExpectedRevision: revision, AlwaysOn: &AlwaysOnPatch{
+				Config: compozyconfig.AlwaysOnOverlay{RepeatLimit: &limit},
+			}}
+			saved, err := svc.ApplySection(t.Context(), patch)
+			if limit < 0 || limit == 1 || limit > 20 {
+				if !errors.Is(err, ErrValidation) {
+					t.Fatalf("limit %d returned %v", limit, err)
+				}
+				continue
+			}
+			if err != nil || saved.RestartRequired || !saved.Applied {
+				t.Fatalf("limit %d: %+v, %v", limit, saved, err)
+			}
+			revision = saved.Revision
+			active, err := svc.ActiveConfig(t.Context())
+			if err != nil || active.Agents.AlwaysOn.RepeatLimit != limit {
+				t.Fatalf("live limit %d: %v", limit, err)
+			}
+		}
+	})
 	t.Run("Should validate inspection rules and preserve unrelated fields across partial edits", func(t *testing.T) {
 		t.Parallel()
 		ctx := t.Context()
