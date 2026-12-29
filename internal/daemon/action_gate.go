@@ -62,6 +62,7 @@ func newDaemonActionGate(state *bootState) *daemonActionGate {
 type boundAction struct {
 	provider          *providerRequest
 	sessionID, turnID string
+	requesterID       string
 	sensitive         []string
 	facts             actiongate.Facts
 	call              actiongate.Call
@@ -80,6 +81,10 @@ func (g *daemonActionGate) decide(ctx context.Context, a boundAction) (actionRes
 	}
 	if info == nil || info.ID != a.sessionID {
 		return actionResult{}, session.ErrSessionNotActive
+	}
+	info, err = actionSession(ctx, g.status, info)
+	if err != nil {
+		return actionResult{}, err
 	}
 	class := g.classify(ctx, info, &a)
 	digest, err := tools.ApprovalInputDigest(a.call.Input, "")
@@ -188,14 +193,43 @@ func (g *daemonActionGate) applyPolicy(
 			}
 		}
 	}
-	if g.content != nil && !a.facts.AlwaysAsk {
-		suspicious, knownURL, err := g.content(ctx, info, a.call, class)
-		if err != nil {
-			return err
-		}
-		a.facts.Suspicious = suspicious
-		a.facts.BuiltURL = suspicious && !knownURL &&
-			(a.call.Kind == "fetch" || a.call.Tool == "compozy__browser_open" || a.call.Tool == "compozy__browser_navigate")
+	return g.applySessionMarks(ctx, info, a, class)
+}
+
+func (g *daemonActionGate) applySessionMarks(
+	ctx context.Context, info *session.Info, a *boundAction, class actiongate.Classification,
+) error {
+	if g.content == nil || a.facts.AlwaysAsk {
+		return nil
+	}
+	if err := g.applyContent(ctx, info, a, class); err != nil {
+		return err
+	}
+	if a.requesterID == "" || a.requesterID == info.ID {
+		return nil
+	}
+	requester, err := g.status(ctx, a.requesterID)
+	if err != nil {
+		return err
+	}
+	if requester == nil || requester.ID != a.requesterID || requester.ProfileID != info.ProfileID {
+		return tools.ErrApprovalUnauthorized
+	}
+	return g.applyContent(ctx, requester, a, class)
+}
+
+// A delegated decision must respect both sessions' marks. A known URL in one cannot clear the other's mark.
+func (g *daemonActionGate) applyContent(
+	ctx context.Context, info *session.Info, a *boundAction, class actiongate.Classification,
+) error {
+	suspicious, knownURL, err := g.content(ctx, info, a.call, class)
+	if err != nil || !suspicious {
+		return err
+	}
+	a.facts.Suspicious = true
+	if !knownURL && (a.call.Kind == "fetch" || a.call.Tool == "compozy__browser_open" ||
+		a.call.Tool == "compozy__browser_navigate") {
+		a.facts.BuiltURL = true
 	}
 	return nil
 }

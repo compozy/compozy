@@ -394,9 +394,16 @@ func TestGlobalDBHeldApprovals(t *testing.T) {
 					t.Error(err)
 				}
 			})
-			if err := coordinator.Recover(ctx); err != nil {
+			start, err := coordinator.PrepareRecovery(ctx)
+			if err != nil {
 				t.Fatal(err)
 			}
+			claimed, err := db.GetApproval(ctx, "apr_claimed")
+			if err != nil || claimed.ExecutionStatus != toolspkg.ApprovalUncertain || dispatcher.calls.Load() != 0 {
+				t.Fatalf("before providers are ready: claimed=%+v calls=%d err=%v", claimed, dispatcher.calls.Load(), err)
+			}
+			start()
+			start()
 			select {
 			case <-done:
 			case <-ctx.Done():

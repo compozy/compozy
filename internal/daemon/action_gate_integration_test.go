@@ -15,6 +15,7 @@ import (
 	"github.com/compozy/compozy/internal/agentinstance"
 	"github.com/compozy/compozy/internal/config"
 	"github.com/compozy/compozy/internal/session"
+	"github.com/compozy/compozy/internal/store"
 	"github.com/compozy/compozy/internal/tools"
 )
 
@@ -288,4 +289,102 @@ func TestRememberedPaymentDecision(t *testing.T) {
 			t.Fatalf("suspicious=%t, decision=%+v, error=%v", suspicious, got, err)
 		}
 	}
+}
+
+func TestDelegatedActionGate(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name, level, marked, recipient string
+		allowed, reviewed              bool
+	}{
+		{"Should require a person for a marked child", "auto", "child", "other@example.org", false, false},
+		{"Should retain the caller mark", "auto", "main", "other@example.org", false, false},
+		{"Should review an exact target from the operator", "auto", "child", "jo@example.org", true, true},
+		{"Should review an unmarked action", "auto", "", "other@example.org", true, true},
+		{"Should preserve full access", "approve-all", "child", "other@example.org", true, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			reviewer := &integrationActionReviewer{decision: actiongate.ReviewAllow}
+			gate := &daemonActionGate{
+				reviewer: reviewer,
+				status: func(_ context.Context, id string) (*session.Info, error) {
+					info := &session.Info{
+						ID: id, ProfileID: "p", WorkspaceID: "ws", InstanceID: "owner", EffectivePermissions: tc.level,
+					}
+					if id == "child" {
+						info.InstanceID = ""
+						info.StartedBy = store.SessionStartedBy{Kind: "session", SessionID: "main"}
+					}
+					return info, nil
+				},
+				content: func(
+					_ context.Context, info *session.Info, _ actiongate.Call, _ actiongate.Classification,
+				) (bool, bool, error) {
+					return info.ID == tc.marked, false, nil
+				},
+				ask:    func(context.Context, string, string) (bool, error) { return false, nil },
+				record: func(context.Context, agentinstance.ActionDecision) error { return nil },
+			}
+			authority := heldAuthority{actions: gate, instance: func(context.Context, string) (agentinstance.Instance, error) {
+				return agentinstance.Instance{ID: "owner", MainSessionID: "main"}, nil
+			}}
+			status := tools.ApprovalStatus{
+				ProfileID: "p", WorkspaceID: "ws", InstanceID: "owner", SessionID: "child",
+				Origin: tools.ApprovalOriginProviderRequest, ExecutorKey: "acp__send",
+				Args: []byte(`{"to":"` + tc.recipient + `"}`),
+				Target: tools.ApprovalTarget{
+					Kind: tools.ApprovalTargetProviderAction, ToolID: "acp__send", Payload: []byte(`{"kind":"send"}`),
+				},
+			}
+			resolution := tools.ApprovalResolution{DecidedBy: "session:main", Outcome: tools.ApprovalApproved}
+			err := authority.authorize(t.Context(), &status, resolution)
+			if tc.allowed && err != nil || !tc.allowed && !errors.Is(err, tools.ErrApprovalUnauthorized) ||
+				(len(reviewer.calls) > 0) != tc.reviewed {
+				t.Fatalf("authorized=%v reviews=%d err=%v", tc.allowed, len(reviewer.calls), err)
+			}
+		})
+	}
+	t.Run("Should enforce the instance rule and record the child session", func(t *testing.T) {
+		t.Parallel()
+		child := &session.Info{ID: "child", ProfileID: "p", Lineage: &store.SessionLineage{
+			Kind: store.LineageKindSpawn, ParentSessionID: "main", RootSessionID: "main", SpawnRole: "worker",
+		}}
+		reviewer := &integrationActionReviewer{decision: actiongate.ReviewAllow}
+		var decisions []agentinstance.ActionDecision
+		ask := true
+		gate := &daemonActionGate{
+			reviewer: reviewer,
+			status: func(_ context.Context, id string) (*session.Info, error) {
+				if id == child.ID {
+					return child, nil
+				}
+				return &session.Info{ID: "main", ProfileID: "p", InstanceID: "owner"}, nil
+			},
+			ask: func(_ context.Context, id, key string) (bool, error) {
+				return ask && id == "owner" && key == "command:git push", nil
+			},
+			record: func(_ context.Context, d agentinstance.ActionDecision) error {
+				decisions = append(decisions, d)
+				return nil
+			},
+		}
+		action := boundAction{sessionID: child.ID, facts: actiongate.Facts{
+			Level: config.PermissionModeAuto, Origin: actiongate.OriginProviderRequest,
+		}, call: actiongate.Call{Kind: "execute", Tool: "acp__execute",
+			Input: []byte(`{"command":"git","args":["push","origin","task"]}`), TaskBranch: "task", DefaultBranch: "main",
+		}}
+		result, err := gate.decide(t.Context(), action)
+		if err != nil || result.record.Reason != "always_ask" || result.record.Verdict != "ask" ||
+			len(reviewer.calls) != 0 || len(decisions) != 1 ||
+			decisions[0].SessionID != child.ID || decisions[0].InstanceID != "owner" || child.InstanceID != "" {
+			t.Fatalf("child policy: %+v err=%v", decisions, err)
+		}
+		ask = false
+		result, err = gate.decide(t.Context(), action)
+		if err != nil || result.record.Verdict != "run" || len(reviewer.calls) != 1 ||
+			reviewer.calls[0].InstanceID != "owner" || reviewer.calls[0].SessionID != child.ID {
+			t.Fatalf("child review: %+v record=%+v err=%v", reviewer.calls, result.record, err)
+		}
+	})
 }

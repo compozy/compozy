@@ -58,20 +58,25 @@ type providerRequest struct {
 	waiting bool
 }
 
-func (g *daemonActionGate) providerInstance(ctx context.Context, info *session.Info) string {
-	if info.InstanceID != "" {
-		return info.InstanceID
-	}
-	if info.Lineage == nil || info.Lineage.Kind != store.LineageKindSpawn || info.Lineage.ParentSessionID == "" ||
-		session.IsInternalSpawnRole(info.Lineage.SpawnRole) {
-		return ""
+// A child keeps its own session identity. Its owner supplies the policy and pays for reviews.
+func actionSession(
+	ctx context.Context, status func(context.Context, string) (*session.Info, error), info *session.Info,
+) (*session.Info, error) {
+	if info.InstanceID != "" || info.Lineage == nil || info.Lineage.Kind != store.LineageKindSpawn ||
+		info.Lineage.ParentSessionID == "" || session.IsInternalSpawnRole(info.Lineage.SpawnRole) {
+		return info, nil
 	}
 	parentID := cmp.Or(info.Lineage.RootSessionID, info.Lineage.ParentSessionID)
-	parent, err := g.status(ctx, parentID)
-	if err != nil || parent == nil || parent.ID != parentID || parent.ProfileID != info.ProfileID {
-		return ""
+	parent, err := status(ctx, parentID)
+	if err != nil {
+		return nil, err
 	}
-	return parent.InstanceID
+	if parent == nil || parent.ID != parentID || parent.ProfileID != info.ProfileID {
+		return nil, session.ErrSessionNotActive
+	}
+	child := *info
+	child.InstanceID = parent.InstanceID
+	return &child, nil
 }
 
 // prepareProviderHold runs after the hard limits and before the process reads its temporary denial cache.
@@ -88,7 +93,7 @@ func (g *daemonActionGate) prepareProviderHold(
 		len(a.Input) == 0 || strings.TrimSpace(string(a.Input)) == "null" || tools.CannotDeferApproval(a.Input) {
 		return false, nil
 	}
-	instanceID := g.providerInstance(ctx, info)
+	instanceID := info.InstanceID
 	if instanceID == "" {
 		return false, nil
 	}

@@ -38,7 +38,7 @@ var _ HeldApprovalCoordinator = (*asyncApprovalCoordinator)(nil)
 // NewApprovalCoordinator creates a durable asynchronous approval coordinator.
 func NewApprovalCoordinator(
 	store ApprovalPendingStore, dispatcher ApprovalDispatcher, options ...ApprovalCoordinatorOption,
-) (HeldApprovalCoordinator, error) {
+) (RecoverableApprovalCoordinator, error) {
 	if store == nil {
 		return nil, errors.New("tool approval store is required")
 	}
@@ -212,10 +212,20 @@ func (c *asyncApprovalCoordinator) Cancel(ctx context.Context, approvalID string
 }
 
 func (c *asyncApprovalCoordinator) Recover(ctx context.Context) error {
+	start, err := c.PrepareRecovery(ctx)
+	if err != nil {
+		return err
+	}
+	start()
+	return nil
+}
+
+// PrepareRecovery fences interrupted calls now. The daemon starts unsent calls when their providers are ready.
+func (c *asyncApprovalCoordinator) PrepareRecovery(ctx context.Context) (func(), error) {
 	now := c.now().UTC()
 	expired, err := c.store.ExpireApprovals(ctx, now)
 	if err != nil {
-		return fmt.Errorf("expire tool approvals during recovery: %w", err)
+		return nil, fmt.Errorf("expire tool approvals during recovery: %w", err)
 	}
 	for i := range expired {
 		status := &expired[i]
@@ -224,13 +234,14 @@ func (c *asyncApprovalCoordinator) Recover(ctx context.Context) error {
 	}
 	recovered, err := c.store.RecoverDispatchingApprovals(ctx, now)
 	if err != nil {
-		return fmt.Errorf("fence dispatching tool approvals during recovery: %w", err)
+		return nil, fmt.Errorf("fence dispatching tool approvals during recovery: %w", err)
 	}
+	var unsent []ApprovalStatus
 	for i := range recovered {
 		status := &recovered[i]
 		if status.Origin == ApprovalOriginHostedTool && status.ExecutionStatus == ApprovalDispatching &&
 			status.DispatchStartedAt == nil {
-			c.dispatch(status)
+			unsent = append(unsent, *status)
 			continue
 		}
 		c.observe(status)
@@ -239,12 +250,16 @@ func (c *asyncApprovalCoordinator) Recover(ctx context.Context) error {
 	c.notifyWake()
 	pending, err := c.store.ListPendingApprovals(ctx)
 	if err != nil {
-		return fmt.Errorf("list pending tool approvals during recovery: %w", err)
+		return nil, fmt.Errorf("list pending tool approvals during recovery: %w", err)
 	}
 	for i := range pending {
 		c.armExpiry(&pending[i])
 	}
-	return nil
+	return sync.OnceFunc(func() {
+		for i := range unsent {
+			c.dispatch(&unsent[i])
+		}
+	}), nil
 }
 
 func (c *asyncApprovalCoordinator) dispatch(source *ApprovalStatus) {

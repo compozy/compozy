@@ -180,6 +180,58 @@ func TestApprovalWakeReceipt(t *testing.T) {
 
 func TestProviderWakeGrant(t *testing.T) {
 	t.Parallel()
+	t.Run("Should activate a waiting grant after downtime without renewing it on replay", func(t *testing.T) {
+		t.Parallel()
+		h, s, db, instance := pendingWakeFixture(t)
+		ctx := t.Context()
+		if _, err := db.DB().ExecContext(ctx, `UPDATE tool_approval_pending SET origin='provider_request',
+ target_kind='provider_action',tool_id=NULL,execution_status=NULL,executed_at=NULL,result_json=NULL,
+ grant_state='waiting' WHERE approval_id='apr_wake'`); err != nil {
+			t.Fatal(err)
+		}
+		h.manager.restartInputsHeld.Store(s.ID, true)
+		defer h.manager.restartInputsHeld.Delete(s.ID)
+		recoverWakeFixture(t, h)
+		entry, ok, err := db.ClaimNextSessionInput(ctx, s.ID, h.manager.now())
+		if err != nil || !ok {
+			t.Fatalf("claim=%+v err=%v", entry, err)
+		}
+		req, err := h.manager.newQueuedInputPromptRequest(s.ID, queuedInputFromEntry(&entry))
+		if err != nil {
+			t.Fatal(err)
+		}
+		event := h.manager.preparePromptInputEvent(s, &req)
+		event.Timestamp = h.manager.now().Add(-time.Hour)
+		if _, err := h.manager.recordPromptInputWithAuthoredText(
+			ctx, s, event, req.authoredMessage, req.eventID, req.inputIdempotent,
+		); err != nil {
+			t.Fatal(err)
+		}
+		if count, err := db.FailStaleDispatchingSessionInputs(ctx, h.manager.now()); err != nil || count != 1 {
+			t.Fatalf("stale=%d err=%v", count, err)
+		}
+		if _, err := db.Instances().Pause(ctx, instance, "operator"); err != nil {
+			t.Fatal(err)
+		}
+		recoverWakeFixture(t, h)
+		assertWakeState(t, db, "queued", s.ID)
+		if _, err := db.Instances().Resume(ctx, instance, 10, true); err != nil {
+			t.Fatal(err)
+		}
+		earliest := h.manager.now().Add(30 * time.Minute).UnixMilli()
+		recoverWakeFixture(t, h)
+		latest := h.manager.now().Add(30 * time.Minute).UnixMilli()
+		assertWakeState(t, db, "done", s.ID)
+		if err := db.ReadyProviderGrant(ctx, "apr_wake", s.ID, h.manager.now().Add(time.Hour)); err != nil {
+			t.Fatal(err)
+		}
+		var deadline int64
+		err = db.DB().QueryRowContext(ctx, `SELECT grant_expires_at FROM tool_approval_pending
+ WHERE approval_id='apr_wake' AND grant_state='ready'`).Scan(&deadline)
+		if err != nil || deadline < earliest || deadline > latest {
+			t.Fatalf("deadline=%d range=[%d,%d] err=%v", deadline, earliest, latest, err)
+		}
+	})
 	t.Run("Should start the grant clock only when the provider receives the wake turn", func(t *testing.T) {
 		t.Parallel()
 		h, s, db, instance := pendingWakeFixture(t)
@@ -236,6 +288,61 @@ func TestProviderWakeGrant(t *testing.T) {
 
 func TestApprovalWakeChildRouting(t *testing.T) {
 	t.Parallel()
+	for _, decision := range []string{"pending", "approved", "denied"} {
+		t.Run("Should report a stopped child's "+decision+" provider action without a grant", func(t *testing.T) {
+			t.Parallel()
+			h, main, db, _ := pendingWakeFixture(t)
+			ctx := t.Context()
+			child := createSession(t, h)
+			registerManagerInputQueueSession(t, db, h, child)
+			t.Cleanup(func() { reportSessionStop(t, h, child.ID) })
+			if _, err := db.DB().ExecContext(ctx, `UPDATE sessions SET root_session_id=?,parent_session_id=? WHERE id=?`,
+				main.ID, main.ID, child.ID); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := db.DB().ExecContext(ctx, `UPDATE tool_approval_pending SET session_id=?,origin='provider_request',
+ target_kind='provider_action',tool_id=NULL,execution_status=NULL,executed_at=NULL,result_json=NULL,
+ approval_status=?, resolved_at=CASE WHEN ?='pending' THEN NULL ELSE 2 END,
+ wake_state=CASE WHEN ?='pending' THEN 'none' ELSE 'due' END,
+ grant_state=CASE WHEN ?='approved' THEN 'waiting' ELSE NULL END WHERE approval_id='apr_wake'`,
+				child.ID, decision, decision, decision, decision); err != nil {
+				t.Fatal(err)
+			}
+			stop := func(reason string) {
+				t.Helper()
+				if err := db.UpdateSessionState(ctx, store.SessionStateUpdate{ID: child.ID, State: "stopped", StopReasonSet: true,
+					StopReason: &reason}); err != nil {
+					t.Fatal(err)
+				}
+			}
+			stop("shutdown")
+			if decision != "pending" {
+				w, _, err := db.ApprovalWake(ctx, "apr_wake")
+				if err != nil || w.Target != child.ID {
+					t.Fatalf("shutdown wake=%+v err=%v", w, err)
+				}
+			}
+			stop("completed")
+			w, _, err := db.ApprovalWake(ctx, "apr_wake")
+			want := decision
+			if decision == "pending" {
+				want = "canceled"
+			}
+			if err != nil || w.Target != main.ID || w.Decision != want || decision == "approved" && w.Grant != "expired" {
+				t.Fatalf("wake=%+v err=%v", w, err)
+			}
+			recoverWakeFixture(t, h)
+			recoverWakeFixture(t, h)
+			assertWakeState(t, db, "done", main.ID)
+			h.driver.mu.Lock()
+			defer h.driver.mu.Unlock()
+			calls := h.driver.promptCalls
+			if len(calls) != 2 || !strings.Contains(calls[1].Message, want) ||
+				!strings.Contains(calls[1].Message, "Do not repeat") {
+				t.Fatalf("provider calls=%v", calls)
+			}
+		})
+	}
 	t.Run(
 		"Should return a finished child result to its main without transferring a provider grant",
 		func(t *testing.T) {

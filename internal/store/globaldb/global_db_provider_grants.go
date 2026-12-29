@@ -80,3 +80,10 @@ func (r *ApprovalPendingRepo) TakeProviderGrant(
 		},
 	)
 }
+
+// A boot sweep also settles holds left by an earlier daemon.
+func settleEndedProviderApprovals(ctx context.Context, q *sqlcgen.Queries, id string, now time.Time) error {
+	return q.SettleEndedProviderApprovals(ctx, sqlcgen.SettleEndedProviderApprovalsParams{
+		ChildID: nullableApprovalString(id), NowMs: nullableMillis(now),
+	})
+}

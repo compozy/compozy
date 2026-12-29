@@ -35,6 +35,11 @@ type ApprovalFilter struct {
 	State      string
 }
 
+type RecoverableApprovalCoordinator interface {
+	HeldApprovalCoordinator
+	PrepareRecovery(context.Context) (func(), error)
+}
+
 type HeldApprovalCoordinator interface {
 	ApprovalCoordinator
 	ResolveWith(context.Context, string, ApprovalResolution) error

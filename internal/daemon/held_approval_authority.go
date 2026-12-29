@@ -61,6 +61,7 @@ func (a heldAuthority) authorize(
 	if err != nil {
 		return err
 	}
+	action.requesterID = status.SessionID
 	result, err := a.actions.decide(ctx, action)
 	if err != nil {
 		return err

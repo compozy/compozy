@@ -18,6 +18,7 @@ const (
 	approvalResultKind      = "approval_result"
 	approvalOperationOrigin = "operation"
 	providerGrantWaiting    = "waiting"
+	providerRequestOrigin   = "provider_request"
 )
 
 type approvalWakeStore interface {
@@ -100,6 +101,9 @@ func (m *Manager) recoverApprovalWake(ctx context.Context, repo approvalWakeStor
 		return err
 	}
 	if status == receiptDone {
+		if wake.Grant == providerGrantWaiting && (wake.Paused || wake.Target == "" || wake.Target != old.SessionID) {
+			return nil
+		}
 		if err := m.recoverApprovalGrant(ctx, wake, &old); err != nil {
 			return err
 		}
@@ -149,7 +153,8 @@ func (m *Manager) recoverApprovalGrant(
 	if len(events) == 0 {
 		return errors.New("session: provider wake has no input event")
 	}
-	return m.activateApprovalGrant(ctx, wake, old.SessionID, events[0].Timestamp)
+	// The event proves delivery. A waiting grant never started its clock before the crash.
+	return m.activateApprovalGrant(ctx, wake, old.SessionID, m.now())
 }
 
 func (m *Manager) enqueueApprovalWake(
@@ -242,9 +247,12 @@ func approvalWakeMessage(w store.ApprovalWake) (string, error) {
 		return "", err
 	}
 	instruction := "Do not repeat the action. Use the decision and result to continue independent work."
-	if w.Origin == "provider_request" && w.Decision == "approved" {
+	switch {
+	case w.Origin == providerRequestOrigin && w.Grant == "expired":
+		instruction = "The provider permission expired. Do not repeat the action."
+	case w.Origin == providerRequestOrigin && w.Decision == "approved" && w.Grant == providerGrantWaiting:
 		instruction = "The provider action has permission for one use. Repeat the exact approved call once."
-	} else if w.Execution == "uncertain" {
+	case w.Execution == "uncertain":
 		instruction = "The result is unknown. Verify the effect before you take another action. Do not repeat the call."
 	}
 	return "[COMPOZY APPROVAL RESULT - NOT USER INPUT]\n" + instruction +
@@ -257,7 +265,7 @@ func (m *Manager) activateApprovalGrant(
 	sessionID string,
 	at time.Time,
 ) error {
-	if w.Origin != "provider_request" || w.Decision != "approved" || w.Grant != providerGrantWaiting {
+	if w.Origin != providerRequestOrigin || w.Decision != "approved" || w.Grant != providerGrantWaiting {
 		return nil
 	}
 	grants, ok := m.inputQueueStore.(providerGrantStarter)

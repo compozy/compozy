@@ -128,10 +128,11 @@ func approvalWakeDestination(target *sqlcgen.ApprovalWakeTargetRow, row *sqlcgen
 	if !ended {
 		return target.SessionID.String
 	}
-	if row.Origin == "hosted_tool" {
-		return target.MainSessionID.String
+	if row.Origin == "provider_request" && (row.GrantState.String == providerGrantWaiting ||
+		row.GrantState.String == "ready") {
+		return ""
 	}
-	return ""
+	return target.MainSessionID.String
 }
 
 func (g *SessionRepo) QueueApprovalWake(

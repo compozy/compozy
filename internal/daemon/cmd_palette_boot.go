@@ -117,7 +117,8 @@ func bootComponentApprovalCoordinator(
 	}
 	bindOperationObserver(state)
 	bindHeldAuthorizer(state, coordinator)
-	if err := coordinator.Recover(ctx); err != nil {
+	state.resumeApprovals, err = coordinator.PrepareRecovery(ctx)
+	if err != nil {
 		closeErr := coordinator.Close()
 		return nil, errors.Join(fmt.Errorf("daemon: recover tool approvals: %w", err), closeErr)
 	}

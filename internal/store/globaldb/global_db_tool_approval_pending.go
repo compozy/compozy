@@ -54,7 +54,7 @@ func (g *ApprovalPendingRepo) CreateApproval(
 				}
 				predecessor = match.ApprovalID
 			}
-			return queries.CreatePendingToolApproval(ctx, sqlcgen.CreatePendingToolApprovalParams{
+			inserted, err := queries.CreatePendingToolApproval(ctx, sqlcgen.CreatePendingToolApprovalParams{
 				SessionID: nullableApprovalString(
 					request.SessionID,
 				),
@@ -78,6 +78,14 @@ func (g *ApprovalPendingRepo) CreateApproval(
 				RequestedAt: requestedAt.UnixMilli(),
 				ExpiresAt:   request.ExpiresAt.UnixMilli(),
 			})
+			if err != nil || request.Origin != toolspkg.ApprovalOriginProviderRequest {
+				return inserted, err
+			}
+			// A child stop can commit between the live permission check and this insert.
+			if err := settleEndedProviderApprovals(ctx, queries, request.SessionID, requestedAt); err != nil {
+				return inserted, err
+			}
+			return queries.GetPendingToolApproval(ctx, approvalID)
 		},
 	)
 	if err != nil {
@@ -253,6 +261,9 @@ func (g *ApprovalPendingRepo) RecoverDispatchingApprovals(
 			var err error
 			recovered, err = recoverOperations(ctx, queries, now)
 			if err != nil {
+				return nil, err
+			}
+			if err := settleEndedProviderApprovals(ctx, queries, "", now); err != nil {
 				return nil, err
 			}
 			return queries.RecoverDispatchingToolApprovals(ctx, nullableMillis(now))

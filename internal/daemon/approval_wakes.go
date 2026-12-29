@@ -4,6 +4,9 @@ import "github.com/compozy/compozy/internal/session"
 
 // Recovery must classify interrupted dispatches before any wake can enter a session.
 func (s *bootState) enableApprovalWakes() {
+	if s.resumeApprovals != nil {
+		s.resumeApprovals()
+	}
 	s.approvalWakesEnabled.Store(true)
 	s.notifyApprovalWake()
 }

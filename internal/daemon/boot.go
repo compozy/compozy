@@ -144,6 +144,7 @@ type bootState struct {
 	toolApprovals         toolspkg.ApprovalTokenIssuer
 	approvalCoordinator   toolspkg.ApprovalCoordinator
 	approvalWakesEnabled  atomic.Bool
+	resumeApprovals       func()
 	cmdPalette            cmdpalette.Registry
 	viewPatches           *extensionCmdPaletteProvider
 	clarify               *clarifyBridge

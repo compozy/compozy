@@ -33,7 +33,10 @@ func (r *actionReviewer) Prepare(ctx context.Context, req actiongate.ReviewReque
 	if !ok {
 		return req, session.ErrPromptNotActive
 	}
-	info := active.Info()
+	info, err := actionSession(ctx, sessions.Status, active.Info())
+	if err != nil {
+		return req, err
+	}
 	turnID := active.CurrentTurnID()
 	if turnID == "" || req.TurnID != "" && req.TurnID != turnID ||
 		req.InstanceID != "" && req.InstanceID != info.InstanceID {
