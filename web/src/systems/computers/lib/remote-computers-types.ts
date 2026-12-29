@@ -328,6 +328,8 @@ export interface LocalComputerFixture {
   /** The ID of this computer in the account. The records of other computers name it by this ID. */
   accountId?: string;
   name: string;
+  /** The name of the machine. Only the map shows it, because there each computer has its own label. */
+  machineName?: string;
   /** True once this computer is linked to CompozyOS Cloud and can be renamed there. */
   linked?: boolean;
   platform: ComputerPlatform;

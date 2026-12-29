@@ -264,6 +264,7 @@ export function toLocalComputerView(
     options.platform ??
     (local?.platform ? normalizeComputerPlatform(local.platform) : "darwin_arm64");
   const machine = machineView(local);
+  const machineName = local?.name?.trim();
   const remote = options.remote;
   const accountId = remote ? remote.computer_id : local?.id;
   const hostedEnabled = Boolean(remote?.cloud_route?.enabled);
@@ -287,9 +288,9 @@ export function toLocalComputerView(
     id: "local",
     name:
       remote?.name?.trim() ||
-      local?.name?.trim() ||
       options.name ||
       m.computers_this_computer({}, { locale: options.locale ?? getLocale() }),
+    ...(machineName ? { machineName } : {}),
     linked: Boolean(accountId),
     ...(accountId ? { accountId } : {}),
     platform,

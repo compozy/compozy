@@ -234,6 +234,15 @@ describe("fleet snapshot", () => {
       expect(snapshot.computers.map(({ moreFinished }) => moreFinished)).toEqual([undefined, 40]);
     });
 
+    // The lists call it "This computer". On the map it stands beside other machines.
+    it("Should show the machine name of this computer", () => {
+      const local = { ...LOCAL_COMPUTER, name: "This computer", machineName: "desk-mac" };
+      const names = (computer: FleetComputerRead["computer"]) =>
+        build([], [read({ computer })]).computers.map(shown => shown.name);
+      expect(names(local)).toEqual(["desk-mac"]);
+      expect(names({ ...local, machineName: undefined })).toEqual(["This computer"]);
+    });
+
     it("Should keep a computer that the owner turned off", () => {
       const disabled = makeComputerFixture({ ...studioComputer, enabled: false });
       const snapshot = build([row("here")], [read(), studio({ computer: disabled })]);

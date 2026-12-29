@@ -39,7 +39,7 @@ export function fleetComputerOf(read: FleetComputerRead, hasRows: boolean): Flee
   const device = DEVICES.find(kind => kind === machine?.device_kind);
   const place = {
     id: computer.id,
-    name: computer.name,
+    name: "machineName" in computer ? (computer.machineName ?? computer.name) : computer.name,
     ...(device ? { device } : {}),
     platform: computer.platform,
     iconKind: computer.iconKind,
