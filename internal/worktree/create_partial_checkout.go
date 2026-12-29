@@ -24,8 +24,16 @@ func (s *Service) removePartialCheckout(ctx context.Context, root, commonDir str
 	if errors.Is(err, os.ErrNotExist) {
 		return nil
 	}
+	var quarantinePath string
 	if err == nil {
-		err = s.removeVerifiedPartialCheckout(ctx, root, commonDir, item, info)
+		quarantinePath, err = s.removeVerifiedPartialCheckout(ctx, root, commonDir, item, info)
+	}
+	if err != nil && quarantinePath != "" {
+		return fmt.Errorf(
+			"worktree: partial checkout moved to %q. Retry cleanup to finish rollback: %w",
+			quarantinePath,
+			err,
+		)
 	}
 	if err != nil {
 		return fmt.Errorf(
@@ -40,44 +48,46 @@ func (s *Service) removePartialCheckout(ctx context.Context, root, commonDir str
 
 func (s *Service) removeVerifiedPartialCheckout(
 	ctx context.Context, root, commonDir string, item Worktree, info os.FileInfo,
-) (err error) {
+) (_ string, err error) {
 	if item.PendingPhase != PhaseCheckout || !moveOID(item.CreatedHead) || !info.IsDir() ||
 		canonicalComparablePath(item.Path) != item.Path {
-		return errCheckoutReplaced
+		return "", errCheckoutReplaced
 	}
 	parentPath := filepath.Dir(item.Path)
 	parent, err := fileutil.OpenDirectoryForMutation(parentPath)
 	if err != nil {
-		return err
+		return "", err
 	}
 	defer func() { err = errors.Join(err, parent.Close()) }()
 	source, err := parent.OpenDirectoryForMove(filepath.Base(item.Path))
 	if err != nil {
-		return err
+		return "", err
 	}
 	defer func() { err = errors.Join(err, source.Close()) }()
 	sourceInfo, err := source.Stat()
 	if err != nil {
-		return err
+		return "", err
 	}
 	if !os.SameFile(info, sourceInfo) {
-		return errCheckoutReplaced
+		return "", errCheckoutReplaced
 	}
 	if err := s.verifyPartialCheckout(ctx, root, commonDir, item, sourceInfo); err != nil {
-		return err
+		return "", err
 	}
 	if err := ctx.Err(); err != nil {
-		return err
+		return "", err
 	}
 
 	// An external writer can retain a file handle across the move. Preserve the directory for recovery.
 	name := partialCheckoutQuarantinePrefix + strings.ToLower(rand.Text())
 	result, moveErr := source.MoveTo(parent, name, false)
-	if result.Committed() {
+	if result.Committed() && moveErr == nil {
+		path := filepath.Join(parentPath, name)
 		s.logger.InfoContext(ctx, "worktree: partial checkout moved to quarantine",
-			logWorktreeIDKey, item.ID, "path", item.Path, "quarantine_path", filepath.Join(parentPath, name))
+			logWorktreeIDKey, item.ID, "path", item.Path, "quarantine_path", path)
+		return path, result.PostCommitErr
 	}
-	return errors.Join(moveErr, result.PostCommitErr)
+	return "", errors.Join(moveErr, result.PostCommitErr)
 }
 
 func (s *Service) verifyPartialCheckout(
