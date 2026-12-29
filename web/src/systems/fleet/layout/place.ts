@@ -165,6 +165,12 @@ function toPlan(
   metrics: PlaceMetrics
 ): PlacePlan {
   const seats = order.map(id => ground.seats.get(id)!);
+  const byFamily = new Map<string, string[]>();
+  for (const { id, familyId } of seats) {
+    const family = byFamily.get(familyId);
+    if (family) family.push(id);
+    else byFamily.set(familyId, [id]);
+  }
   const bounds = placeBounds(ground.width, ground.depth, metrics);
   return {
     computerId,
@@ -174,7 +180,7 @@ function toPlan(
     families: ground.regions.map(region => ({
       id: region.id,
       leaderSeatId: region.leaderSeatId,
-      seatIds: seats.flatMap(seat => (seat.familyId === region.id ? [seat.id] : [])),
+      seatIds: byFamily.get(region.id) ?? [],
       area: {
         u: region.u,
         v: region.v,

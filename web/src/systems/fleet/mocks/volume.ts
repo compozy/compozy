@@ -1,6 +1,6 @@
 /** Generated volume. A seeded sequence gives the same snapshot for each load. */
 import type { FleetComputer, FleetMessage, FleetSession, FleetSessionState } from "../contract";
-import { message, session } from "./build";
+import { interactionOf, message, session } from "./build";
 import { FAILURES, QUESTIONS, SOLO_JOBS, SUBJECTS, TASKS } from "./library";
 
 export interface VolumeSeed {
@@ -120,7 +120,10 @@ function spread(sessions: readonly FleetSession[], counts: VolumeCounts): FleetS
   let broke = 0;
   return sessions.map(item => {
     const mark = marks.get(item.id);
-    if (mark === "needs_you") return { ...item, state: mark, ...pick(QUESTIONS, asked++) };
+    if (mark === "needs_you") {
+      const { choices, ...ask } = pick(QUESTIONS, asked++);
+      return { ...item, state: mark, ...ask, interaction: interactionOf(item, choices) };
+    }
     if (mark === "failed") return { ...item, state: mark, activity: pick(FAILURES, broke++) };
     if (item.state === "done") return { ...item, activity: "Finished" };
     return item;

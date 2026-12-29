@@ -30,7 +30,9 @@ export type FleetComputerLink =
   | "offline"
   | "failed"
   | "incompatible"
-  | "needs_pro";
+  | "needs_pro"
+  /** The owner turned it off in Settings. */
+  | "disabled";
 
 /** The machine itself. Its icon shows on every place that names the computer. */
 export type ComputerDevice =
@@ -49,8 +51,26 @@ export interface AlwaysOn {
   checking?: boolean;
   /** Clock time of the next heartbeat, for example "15:00". Absent when it is paused. */
   nextCheck?: string;
-  /** Set when it is paused: the short reason. */
+  /** Set when it is paused: the reason as one full text, such as "Paused by you." */
   pausedReason?: string;
+  /** The agent on its computer. Its home keeps the seat when the agent gets another session. */
+  agentId?: string;
+}
+
+export interface FleetChoice {
+  id: string;
+  label: string;
+}
+
+/** What the owner can answer on the map. */
+export interface FleetInteraction {
+  /** The key of the pending approval or question on its computer. */
+  id: string;
+  kind: "approval" | "question";
+  /** Up to three short choices. Absent: the card opens the session. */
+  choices?: readonly FleetChoice[];
+  /** ISO time of the question. The longest wait comes first. */
+  waitingSince?: string;
 }
 
 export interface FleetSession {
@@ -59,6 +79,8 @@ export interface FleetSession {
   computerId: string;
   /** The session that started it. It can live on another computer or be absent from the snapshot. */
   parentId: string | null;
+  /** Its leader exists but the viewer cannot see it, or it is not in the picture. */
+  parentHidden?: boolean;
   project: string;
   provider: string;
   species: Species;
@@ -67,8 +89,8 @@ export interface FleetSession {
   activity: string;
   /** What it asks the owner, when `state` is `needs_you`. */
   question?: string;
-  /** Two short answers for a question that is a choice. Absent: "Allow" and "Not now". */
-  answers?: readonly [string, string];
+  /** The pending approval or question behind `question`. Absent: only the session can answer. */
+  interaction?: FleetInteraction;
   /** Set for the main session of an always-on agent. It lives in the place and never leaves. */
   alwaysOn?: AlwaysOn;
   /** The avatar of the agent. Each always-on session has one, and every place shows the same. */
@@ -81,13 +103,25 @@ export interface FleetSession {
 export interface FleetComputer {
   id: string;
   name: string;
-  device: ComputerDevice;
-  /** The machine in the words of its owner, for example "Mac Studio". */
+  /** Absent when an older computer does not report its machine. */
+  device?: ComputerDevice;
+  /** The machine in the words of its owner, for example "Mac Studio". Empty when unknown. */
   model: string;
   link: FleetComputerLink;
   /** Set when the link is not `online`, for example "2 hours ago". */
   lastSeen?: string;
+  /** The catalog of this computer failed. Only this place shows the error and Retry. */
+  catalogFailed?: boolean;
+  /** This is the computer that runs the app. */
+  local?: boolean;
 }
+
+export type FleetAnswerResult = "answered" | "answered_elsewhere" | "failed";
+
+/** The answer always goes to the computer of the session. */
+export type OnAnswer = (session: FleetSession, choiceId: string) => Promise<FleetAnswerResult>;
+
+export type OnRetryComputer = (computerId: string) => void;
 
 export interface FleetMessage {
   id: string;

@@ -31,7 +31,7 @@ const TEAM: readonly SessionSeed[] = [
     activity: "Has a proposal",
     state: "needs_you",
     question: "Six new issues describe the same payment error. Start a session to fix it?",
-    answers: ["Start", "Not now"],
+    choices: ["Start", "Not now"],
     alwaysOn: { nextCheck: "14:45" },
     age: 7 * DAY_MINUTES,
   },
@@ -91,7 +91,7 @@ const TEAM: readonly SessionSeed[] = [
     state: "asleep",
     provider: "gemini",
     project: "platform-infra",
-    alwaysOn: { pausedReason: "daily budget reached" },
+    alwaysOn: { pausedReason: "Paused by its daily budget." },
     age: 4 * DAY_MINUTES,
   },
   {
@@ -202,20 +202,20 @@ const CROWD: readonly (readonly [on: FleetComputer, agents: readonly AgentRow[]]
 ];
 
 /** The four agents of the crowd that do not rest. */
-const AWAKE: Readonly<Record<string, Partial<FleetSession>>> = {
+const AWAKE: Readonly<Record<string, Partial<SessionSeed>>> = {
   Maestro: { state: "working" },
   "Merge gate": { state: "working", activity: "Asks Maestro about the cart" },
   "Release watch": { state: "working", alwaysOn: { checking: true } },
   "Test doctor": {
     state: "needs_you",
     question: "One test takes 9 minutes. Can I split it?",
-    answers: ["Split it", "Keep it"],
+    choices: ["Split it", "Keep it"],
   },
 };
 /** Agents at rest that do not check again until the owner or the next day starts them. */
 const PAUSED: Readonly<Record<string, AlwaysOn>> = {
-  "Price watch": { pausedReason: "daily budget reached" },
-  "Speed watch": { pausedReason: "paused by you" },
+  "Price watch": { pausedReason: "Paused by its daily budget." },
+  "Speed watch": { pausedReason: "Paused by you." },
 };
 const CROWD_PROVIDERS = ["claude", "claude", "codex", "claude", "gemini"] as const;
 const CROWD_AGE_STEP = 190;
@@ -227,20 +227,18 @@ function crowdAgents(): FleetSession[] {
   return CROWD.flatMap(([on, rows]) =>
     rows.map(([title, activity, nextCheck]) => {
       count += 1;
-      return {
-        ...session({
-          id: crowdId(title),
-          on,
-          title,
-          activity,
-          state: title in PAUSED ? "asleep" : "idle",
-          provider: CROWD_PROVIDERS[count % CROWD_PROVIDERS.length],
-          project: "platform-infra",
-          alwaysOn: PAUSED[title] ?? { nextCheck },
-          age: 9 * DAY_MINUTES - count * CROWD_AGE_STEP,
-        }),
+      return session({
+        id: crowdId(title),
+        on,
+        title,
+        activity,
+        state: title in PAUSED ? "asleep" : "idle",
+        provider: CROWD_PROVIDERS[count % CROWD_PROVIDERS.length],
+        project: "platform-infra",
+        alwaysOn: PAUSED[title] ?? { nextCheck },
+        age: 9 * DAY_MINUTES - count * CROWD_AGE_STEP,
         ...AWAKE[title],
-      };
+      });
     })
   );
 }

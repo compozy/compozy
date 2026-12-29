@@ -4,7 +4,7 @@
  */
 import type { FleetSession, FleetSnapshot, Seat } from "../contract";
 import { originOf, sessionsOn } from "../lib/selectors";
-import { doneGroupId, moreGroupId, seatId } from "./ids";
+import { doneGroupId, moreGroupId, ownerIdOf, seatId } from "./ids";
 
 export interface SeatNeed {
   id: string;
@@ -61,7 +61,7 @@ const HOME_LEVEL = 1;
 /** The seats of a computer whose sessions have an unknown parent. */
 export function twoLineSeats(snapshot: FleetSnapshot, computerId: string): ReadonlySet<string> {
   const lost = sessionsOn(snapshot, computerId).filter(session => isLost(snapshot, session));
-  return new Set(lost.map(session => seatId(session.id)));
+  return new Set(lost.map(session => seatId(ownerIdOf(session))));
 }
 
 const isLost = (snapshot: FleetSnapshot, session: FleetSession) =>
@@ -180,12 +180,12 @@ function sessionNeed(
   level: number,
   rules: RosterRules
 ): SeatNeed {
-  const { id } = member.session;
+  const seatOwnerId = ownerIdOf(member.session);
   const leads = member.children.length > 0;
   return {
-    id: seatId(id),
+    id: seatId(seatOwnerId),
     kind: leads ? "leader" : "child",
-    sessionIds: [id],
+    sessionIds: [member.session.id],
     parentSeatId,
     level: leads ? level : 0,
     twoLines: member.twoLines,
@@ -193,8 +193,8 @@ function sessionNeed(
     ownerId,
     children: needsOf(
       member.children,
-      id,
-      seatId(id),
+      seatOwnerId,
+      seatId(seatOwnerId),
       level * UNDER_PARENT,
       rules.maxChildren,
       rules
@@ -205,7 +205,7 @@ function sessionNeed(
 /** A home is a leader also when nobody works below it, so it keeps its height. */
 function homeNeed(member: Member, rules: RosterRules): SeatNeed {
   const { homeLevel = HOME_LEVEL } = rules;
-  const need = sessionNeed(member, member.session.id, null, homeLevel, rules);
+  const need = sessionNeed(member, ownerIdOf(member.session), null, homeLevel, rules);
   return { ...need, kind: "leader", level: homeLevel, home: true };
 }
 

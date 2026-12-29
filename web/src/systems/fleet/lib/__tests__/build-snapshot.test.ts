@@ -1,0 +1,436 @@
+// Suite: the snapshot of the fleet map
+// Invariant: the snapshot depends only on the present reads. It never invents a leader, a question
+// or a state, and a problem of one computer stays on that computer.
+// Owning layer: pure data, from the reads of the web to the contract of the map.
+import type { PendingInteraction } from "@compozy/client-core";
+import { bodyForName } from "@compozy/ui/agent-bodies";
+import { describe, expect, it } from "vitest";
+
+import { agentInstanceFixture } from "@/systems/agent/mocks/instance-fixtures";
+import {
+  LOCAL_COMPUTER,
+  makeComputerFixture,
+} from "@/systems/computers/mocks/remote-computers-fixtures";
+import { primarySessionFixture, sessionRuntime } from "@/systems/session/mocks/fixtures";
+
+import type { FleetSnapshot } from "../../contract";
+import { buildFleetSnapshot } from "../build-snapshot";
+import { parseFleetKey } from "../fleet-keys";
+import { needsYou, originOf, sessionById } from "../selectors";
+import type { FleetComputerRead, FleetSessionRow, FleetSnapshotInput } from "../snapshot-input";
+
+const NOW = Date.parse("2026-12-28T17:00:00Z");
+const LOCAL_ACCOUNT_ID = "cmp_mbp";
+const STUDIO_ID = "cmp_studio";
+const PROJECT = { id: "ws-store", name: "Store" };
+
+/** A name that is the same as the id does not count as a title. */
+const titleFor = (id: string) => `Work on ${id}`;
+const isoBefore = (seconds: number) => new Date(NOW - seconds * 1_000).toISOString();
+
+function row(id: string, overrides: Partial<FleetSessionRow> = {}): FleetSessionRow {
+  return {
+    ...primarySessionFixture,
+    id,
+    name: titleFor(id),
+    badge: "running",
+    lineage: null,
+    pending_interactions: [],
+    workspace_id: PROJECT.id,
+    created_at: isoBefore(600),
+    ...overrides,
+  };
+}
+
+const onStudio = (id: string, overrides: Partial<FleetSessionRow> = {}) =>
+  row(id, { computerId: STUDIO_ID, ...overrides });
+
+function read(overrides: Partial<FleetComputerRead> = {}): FleetComputerRead {
+  return {
+    computer: LOCAL_COMPUTER,
+    machine: { id: LOCAL_ACCOUNT_ID, device_kind: "macbook", model: "MacBook Pro" },
+    catalog: "ready",
+    instances: [],
+    messages: [],
+    workspaces: [PROJECT],
+    matchedWorkspaceIds: null,
+    ...overrides,
+  };
+}
+
+const studioComputer = makeComputerFixture({
+  id: STUDIO_ID,
+  name: "studio",
+  status: "connected",
+  enabled: true,
+});
+
+const studio = (overrides: Partial<FleetComputerRead> = {}) =>
+  read({
+    computer: studioComputer,
+    machine: { device_kind: "mac-studio", model: "Mac Studio" },
+    ...overrides,
+  });
+
+const NO_FILTER = { profileName: null, search: "", sessionsOnly: false };
+
+function build(
+  sessions: readonly FleetSessionRow[],
+  computers: readonly FleetComputerRead[] = [read(), studio()],
+  overrides: Partial<FleetSnapshotInput> = {}
+): FleetSnapshot {
+  return buildFleetSnapshot({
+    status: "ready",
+    computers,
+    sessions,
+    filter: NO_FILTER,
+    nowMs: NOW,
+    locale: "en",
+    ...overrides,
+  });
+}
+
+function sessionOf(snapshot: FleetSnapshot, id: string) {
+  const session = sessionById(snapshot, id);
+  if (!session) throw new Error(`No session ${id} in the snapshot`);
+  return session;
+}
+
+const originKind = (snapshot: FleetSnapshot, id: string) =>
+  originOf(snapshot, sessionOf(snapshot, id)).kind;
+
+function ask(overrides: Partial<PendingInteraction> = {}): PendingInteraction {
+  return {
+    interaction_id: "int-1",
+    provider_request_id: "request-1",
+    session_id: "asks",
+    kind: "clarify",
+    status: "pending",
+    title: "Retry 3 times or 5 times?",
+    created_at: isoBefore(120),
+    ...overrides,
+  };
+}
+
+const asking = (overrides: Partial<PendingInteraction>, rest: Partial<FleetSessionRow> = {}) =>
+  row("asks", { badge: "waiting-for-input", pending_interactions: [ask(overrides)], ...rest });
+
+const interactionFor = (overrides: Partial<PendingInteraction>) =>
+  sessionOf(build([asking(overrides)]), "asks").interaction;
+
+describe("fleet snapshot", () => {
+  it("Should give the same picture for the same reads and leave the reads unchanged", () => {
+    const sessions = [row("lead"), onStudio("far")];
+    const copy = structuredClone(sessions);
+    expect(build(sessions)).toEqual(build(sessions));
+    expect(sessions).toEqual(copy);
+  });
+
+  describe("families", () => {
+    it("Should connect a session to its leader on another computer", () => {
+      const snapshot = build([
+        row("lead"),
+        onStudio("far", {
+          started_by: {
+            kind: "computer",
+            computer_id: LOCAL_ACCOUNT_ID,
+            computer_name: "MacBook Pro",
+            session_id: "lead",
+          },
+        }),
+        onStudio("below", {
+          started_by: { kind: "session", session_id: "far" },
+        }),
+      ]);
+      const far = `${STUDIO_ID}/far`;
+      expect(originOf(snapshot, sessionOf(snapshot, far))).toMatchObject({
+        kind: "elsewhere",
+        parent: { id: "lead", computerId: "local" },
+      });
+      expect(originOf(snapshot, sessionOf(snapshot, `${STUDIO_ID}/below`))).toMatchObject({
+        kind: "here",
+        parent: { id: far },
+      });
+    });
+
+    it("Should keep two sessions with one id apart when they are on two computers", () => {
+      const snapshot = build([row("same"), onStudio("same")]);
+      expect(snapshot.sessions.map(({ id }) => parseFleetKey(id))).toEqual([
+        { kind: "session", computerId: "local", sessionId: "same" },
+        { kind: "session", computerId: STUDIO_ID, sessionId: "same" },
+      ]);
+    });
+
+    it("Should tell a lost leader and a hidden creator from a session of the owner", () => {
+      const snapshot = build([
+        row("owned"),
+        row("lost", { tree_parent_session_id: "removed" }),
+        row("hidden", { started_by: { hidden: true } }),
+        row("from-phone", { started_by: { kind: "device", computer_name: "iPhone" } }),
+      ]);
+      expect(originKind(snapshot, "owned")).toBe("owner");
+      expect(originKind(snapshot, "lost")).toBe("unknown");
+      expect(originKind(snapshot, "hidden")).toBe("unknown");
+      expect(originKind(snapshot, "from-phone")).toBe("owner");
+      expect(sessionOf(snapshot, "hidden").parentId).toBeNull();
+    });
+  });
+
+  describe("computers", () => {
+    it("Should show the last sessions of an offline computer asleep and without a question", () => {
+      const offline = makeComputerFixture({
+        ...studioComputer,
+        status: "offline",
+        lastConnectedLabel: "2 hours ago",
+      });
+      const snapshot = build(
+        [
+          row("here"),
+          onStudio("worked"),
+          onStudio("asked", {
+            badge: "waiting-for-input",
+            pending_interactions: [ask({ choices: ["Yes", "No"] })],
+          }),
+        ],
+        [read(), studio({ computer: offline })]
+      );
+      expect(snapshot.computers[1]).toMatchObject({ link: "offline", lastSeen: "2 hours ago" });
+      for (const id of ["worked", "asked"]) {
+        const session = sessionOf(snapshot, `${STUDIO_ID}/${id}`);
+        expect(session.state).toBe("asleep");
+        expect(session.question).toBeUndefined();
+        expect(session.interaction).toBeUndefined();
+      }
+      expect(sessionOf(snapshot, "here").state).toBe("working");
+    });
+
+    it("Should mark a failed catalog on its own computer and keep its last sessions", () => {
+      const snapshot = build(
+        [row("here"), onStudio("far")],
+        [read(), studio({ catalog: "failed" })]
+      );
+      expect(snapshot.status).toBe("ready");
+      expect(snapshot.computers.map(({ catalogFailed }) => catalogFailed ?? false)).toEqual([
+        false,
+        true,
+      ]);
+      expect(sessionOf(snapshot, `${STUDIO_ID}/far`).state).toBe("working");
+    });
+
+    it("Should keep a computer that the owner turned off", () => {
+      const disabled = makeComputerFixture({ ...studioComputer, enabled: false });
+      const snapshot = build([row("here")], [read(), studio({ computer: disabled })]);
+      expect(snapshot.computers.map(({ link }) => link)).toEqual(["online", "disabled"]);
+    });
+
+    it("Should leave out the machine that an older computer does not report", () => {
+      const snapshot = build([], [read(), studio({ machine: undefined })]);
+      expect(snapshot.computers[0]).toMatchObject({ device: "macbook", model: "MacBook Pro" });
+      expect(snapshot.computers[1]?.device).toBeUndefined();
+    });
+  });
+
+  describe("questions", () => {
+    it.each([
+      [1, ["Continue"]],
+      [2, ["3 times", "5 times"]],
+      [3, ["Red", "Green", "Blue"]],
+    ])("Should offer %i choices on the card with their index as the id", (_count, choices) => {
+      expect(interactionFor({ choices })).toEqual({
+        id: "int-1",
+        kind: "question",
+        choices: choices.map((label, index) => ({ id: String(index), label })),
+        waitingSince: isoBefore(120),
+      });
+    });
+
+    it.each<[string, Partial<PendingInteraction>]>([
+      ["more choices", { choices: ["1", "2", "3", "4"] }],
+      ["free text", {}],
+      ["more than one answer", { choices: ["Tests", "Docs"], multiple: true }],
+      [
+        "a form",
+        {
+          questions: [
+            { question: "Which color?", choices: ["Red", "Blue"] },
+            { question: "Which size?", choices: ["S", "M"] },
+          ],
+        },
+      ],
+      ["a browser sign-in", { choices: ["Done"], tool_id: "compozy__browser_request_login" }],
+    ])("Should send the owner to the session for %s", (_name, overrides) => {
+      const session = sessionOf(build([asking(overrides)]), "asks");
+      expect(session.state).toBe("needs_you");
+      expect(session.interaction).toMatchObject({ id: "int-1", kind: "question" });
+      expect(session.interaction?.choices).toBeUndefined();
+    });
+
+    it("Should offer an approval only when both decisions for one time exist", () => {
+      const ids = (decisions?: string[]) =>
+        interactionFor({ kind: "permission", decisions })?.choices?.map(({ id }) => id);
+      expect(ids(["allow-once", "allow-always", "reject-once"])).toEqual([
+        "allow-once",
+        "reject-once",
+      ]);
+      expect(ids(["allow-always", "reject-once"])).toBeUndefined();
+    });
+
+    it("Should put the longest wait first, then keep the order of the computers", () => {
+      const waits = (id: string, seconds: number, rest: Partial<FleetSessionRow> = {}) =>
+        row(id, {
+          badge: "waiting-for-input",
+          pending_interactions: [ask({ session_id: id, created_at: isoBefore(seconds) })],
+          ...rest,
+        });
+      const snapshot = build([
+        waits("newest", 5),
+        waits("tie-here", 60),
+        waits("tie-far", 60, { computerId: STUDIO_ID }),
+        waits("oldest", 900, { computerId: STUDIO_ID }),
+        row("no-time", { badge: "needs-attention" }),
+      ]);
+      expect(needsYou(snapshot).map(({ id }) => id)).toEqual([
+        `${STUDIO_ID}/oldest`,
+        "tie-here",
+        `${STUDIO_ID}/tie-far`,
+        "newest",
+        "no-time",
+      ]);
+    });
+  });
+
+  describe("always-on agents", () => {
+    const agent = agentInstanceFixture({
+      id: "ainst-triage",
+      main_session_id: "",
+      workspace_id: PROJECT.id,
+    });
+
+    it("Should give an agent without a session a home at rest", () => {
+      const [home, ...others] = build([], [read({ instances: [agent] })]).sessions;
+      expect(others).toEqual([]);
+      expect(home).toMatchObject({
+        title: agent.label,
+        state: "idle",
+        species: "robot",
+        project: PROJECT.name,
+        alwaysOn: { agentId: "agent:ainst-triage" },
+      });
+      expect(home?.look).toBeDefined();
+      expect(home?.body).toBeDefined();
+      expect(parseFleetKey(home?.id ?? "")).toEqual({
+        kind: "agent",
+        computerId: "local",
+        instanceId: "ainst-triage",
+      });
+    });
+
+    it("Should show an agent one time, on its main session, with the same home as before", () => {
+      const working = { ...agent, main_session_id: "main" };
+      const { sessions } = build([row("main")], [read({ instances: [working] })]);
+      expect(sessions).toHaveLength(1);
+      expect(sessions[0]).toMatchObject({
+        id: "main",
+        title: agent.label,
+        state: "working",
+        alwaysOn: { agentId: "agent:ainst-triage" },
+      });
+    });
+
+    it("Should say why an agent is paused and let it sleep", () => {
+      const paused = agentInstanceFixture({ ...agent, state: "paused", pause_reason: "manual" });
+      const [home] = build([], [read({ instances: [paused] })]).sessions;
+      expect(home?.state).toBe("asleep");
+      expect(home?.alwaysOn?.pausedReason).toBeTruthy();
+      expect(home?.alwaysOn?.nextCheck).toBeUndefined();
+    });
+
+    it("Should draw the saved body and give another agent the body of its name", () => {
+      const dressed = agentInstanceFixture({
+        ...agent,
+        resolved_appearance: Object.assign({}, agent.resolved_appearance, {
+          body: { id: "outfits/wizard", color: "#2aa8a8" },
+        }),
+      });
+      const bodyFor = (instance: typeof agent) =>
+        build([], [read({ instances: [instance] })]).sessions[0]?.body;
+      expect(bodyFor(dressed)).toEqual({ body: "outfits/wizard", color: "#2aa8a8" });
+      expect(bodyFor(agent)).toEqual({ body: bodyForName(agent.agent_name).id });
+    });
+  });
+
+  describe("filters of the window", () => {
+    const agent = agentInstanceFixture({
+      id: "ainst-triage",
+      label: "Triage Lead",
+      main_session_id: "",
+      workspace_id: PROJECT.id,
+      profile_name: "work",
+    });
+    const titles = (overrides: Partial<FleetSnapshotInput["filter"]>, matched?: string[]) =>
+      build([row("match")], [read({ instances: [agent], matchedWorkspaceIds: matched ?? null })], {
+        filter: { ...NO_FILTER, ...overrides },
+      }).sessions.map(({ title }) => title);
+
+    it("Should apply the profile, the project, the search and the labels to agents", () => {
+      const match = titleFor("match");
+      const both = [match, "Triage Lead"];
+      expect(titles({})).toEqual(both);
+      expect(titles({ profileName: "work", search: "triage" }, [PROJECT.id])).toEqual(both);
+      expect(titles({ profileName: "home" })).toEqual([match]);
+      expect(titles({ search: "release" })).toEqual([match]);
+      expect(titles({ sessionsOnly: true })).toEqual([match]);
+      expect(titles({}, ["ws-other"])).toEqual([match]);
+    });
+
+    it("Should not draw a leader that only the list shows for its children", () => {
+      const snapshot = build([
+        row("lead", { listContext: true }),
+        row("child", { tree_parent_session_id: "lead" }),
+      ]);
+      expect(snapshot.sessions.map(({ id }) => id)).toEqual(["child"]);
+      expect(originKind(snapshot, "child")).toBe("unknown");
+    });
+  });
+
+  it("Should draw recent messages between drawn sessions from the clock of this computer", () => {
+    const message = (id: string, seconds: number, sender = "lead") => ({
+      id,
+      kind: "message" as const,
+      created_at: isoBefore(seconds),
+      from: {
+        computer_id: LOCAL_ACCOUNT_ID,
+        computer_name: "MacBook Pro",
+        session_id: sender,
+        title: sender,
+        agent_name: "general",
+      },
+      to: { session_id: "far", workspace_id: PROJECT.id },
+    });
+    const messages = [
+      message("fresh", 12),
+      message("ahead", -3),
+      message("old", 61),
+      message("from-nobody", 5, "removed"),
+    ];
+    const snapshot = build([row("lead"), onStudio("far")], [read(), studio({ messages })]);
+    const ends = { from: "lead", to: `${STUDIO_ID}/far`, kind: "message" };
+    expect(snapshot.messages).toEqual([
+      { ...ends, id: `${STUDIO_ID}/fresh`, ageSeconds: 12 },
+      { ...ends, id: `${STUDIO_ID}/ahead`, ageSeconds: 0 },
+    ]);
+  });
+
+  it("Should map each provider to its character", () => {
+    const providers = ["claude", "codex", "gemini", "cursor"];
+    const { sessions } = build(
+      providers.map(provider => row(provider, { runtime: sessionRuntime(provider) }))
+    );
+    expect(sessions.map(({ species }) => species)).toEqual([
+      "robot",
+      "monster",
+      "worker",
+      "visitor",
+    ]);
+  });
+});

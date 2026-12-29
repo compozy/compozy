@@ -32,6 +32,8 @@ interface Spot {
 
 class Keeper {
   readonly regions: Region[];
+  /** The regions of the last plan. A home can rename a new region, but never one of these. */
+  private readonly oldRegions: ReadonlyMap<string, Region>;
   readonly seats = new Map<string, Seat>();
   width: number;
   depth: number;
@@ -54,13 +56,14 @@ class Keeper {
     this.tall = twoLines;
     this.homes = new Set(previous.seats.flatMap(seat => (seat.home ? [seat.familyId] : [])));
     this.regions = regions;
+    this.oldRegions = new Map(regions.map(region => [region.id, region]));
     this.width = previous.width;
     this.depth = previous.depth;
     this.view = seatView(metrics);
   }
 
   keep(need: SeatNeed, old: Seat): void {
-    const region = this.regions.find(item => item.id === old.familyId)!;
+    const region = this.oldRegions.get(old.familyId)!;
     const spot = { region, cell: cellOf(region, old, this.metrics) };
     // The exact old point, so a rounding step cannot move a seat.
     this.put(need, spot, { ...old.at, level: this.levelOf(need, old) });
@@ -205,7 +208,7 @@ class Keeper {
   /** Puts the seats of the last plan on their points, to look for free ones. */
   fill(): this {
     for (const seat of this.previous.seats) {
-      const region = this.regions.find(item => item.id === seat.familyId)!;
+      const region = this.oldRegions.get(seat.familyId)!;
       this.taken.add(this.key(region, cellOf(region, seat, this.metrics)));
       this.seats.set(seat.id, seat);
     }

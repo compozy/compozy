@@ -69,15 +69,19 @@ export class Ties {
   private readonly away: ReadonlySet<number>;
 
   constructor(plans: readonly PlacePlan[], snapshot: FleetSnapshot, metrics: PlaceMetrics) {
-    const places = new Map(plans.map((plan, index) => [plan.computerId, { plan, index }]));
-    const endOf = (computerId: string, sessionId: string) => {
-      const place = places.get(computerId);
-      const seat = place?.plan.seats.find(item => item.sessionIds.includes(sessionId));
-      return place && seat ? { index: place.index, point: metrics.project(seat.at) } : null;
-    };
-    this.ties = placeLinkEnds(snapshot).flatMap(link => {
-      const from = endOf(link.fromComputerId, link.fromSessionId);
-      const to = endOf(link.toComputerId, link.toSessionId);
+    const ends = placeLinkEnds(snapshot);
+    const linked = new Set(ends.flatMap(link => [link.fromSessionId, link.toSessionId]));
+    const seats = new Map<string, { index: number; point: Point }>();
+    for (const [index, plan] of plans.entries()) {
+      for (const seat of plan.seats) {
+        for (const id of seat.sessionIds) {
+          if (linked.has(id)) seats.set(id, { index, point: metrics.project(seat.at) });
+        }
+      }
+    }
+    this.ties = ends.flatMap(link => {
+      const from = seats.get(link.fromSessionId);
+      const to = seats.get(link.toSessionId);
       if (!from || !to) return [];
       return [{ from: from.index, to: to.index, start: from.point, end: to.point }];
     });

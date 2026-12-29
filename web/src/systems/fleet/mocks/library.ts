@@ -91,7 +91,7 @@ export interface Question {
   activity: string;
   question: string;
   /** For a question that "Allow" and "Not now" do not answer. */
-  answers?: readonly [string, string];
+  choices?: readonly string[];
   /** Set when the question names a provider, so the session that asks it runs on that provider. */
   provider?: string;
   species?: Species;
@@ -102,21 +102,21 @@ export const QUESTIONS: readonly Question[] = [
   {
     activity: "Asks for a choice",
     question: "Retry 3 times or 5 times?",
-    answers: ["3 times", "5 times"],
+    choices: ["3 times", "5 times"],
   },
   { activity: "Asks to install a package", question: "Can I install this package?" },
   { activity: "Asks to push a branch", question: "Can I push and open the pull request?" },
   {
     activity: "Needs a new sign-in",
     question: "Codex signed out. Can you sign in again?",
-    answers: ["Sign in", "Not now"],
+    choices: ["Sign in", "Not now"],
     provider: "codex",
     species: "monster",
   },
   {
     activity: "Asks for a review",
     question: "Is this copy ready to publish?",
-    answers: ["Publish", "Not yet"],
+    choices: ["Publish", "Not yet"],
   },
   { activity: "Asks to delete files", question: "Can I delete the old exports folder?" },
 ];

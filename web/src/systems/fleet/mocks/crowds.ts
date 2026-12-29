@@ -13,6 +13,7 @@ import {
   WORKSTATION,
   ready,
   session,
+  type SessionSeed,
 } from "./build";
 import { volumeMessages, volumeSessions, type VolumeSeed } from "./volume";
 
@@ -21,7 +22,7 @@ const EXTREME_OFFLINE = { ...QA_LINUX, link: "offline", lastSeen: "yesterday" } 
 const asleepOffline = (sessions: readonly FleetSession[], computerId: string) =>
   sessions.map(item =>
     item.computerId === computerId
-      ? { ...item, state: "asleep" as const, question: undefined, answers: undefined }
+      ? { ...item, state: "asleep" as const, question: undefined, interaction: undefined }
       : item
   );
 
@@ -136,13 +137,13 @@ const BIG_FAILED = 23;
 /** The first translations finished. */
 const BIG_DONE = 14;
 
-function translationState(index: number): Partial<FleetSession> {
+function translationState(index: number): Partial<SessionSeed> {
   if (index === BIG_ASKS) {
     return {
       state: "needs_you",
       activity: "Asks for a choice",
       question: "Use the formal or the informal form?",
-      answers: ["Formal", "Informal"],
+      choices: ["Formal", "Informal"],
     };
   }
   if (index === BIG_FAILED) return { state: "failed", activity: "The provider did not answer" };
@@ -171,19 +172,17 @@ const DEEP: readonly (readonly [
 export function bigFamilyScenario(): FleetSnapshot {
   const children = Array.from({ length: BIG_FAMILY_CHILDREN }, (_, index) => {
     const job = LOCALE_JOBS[Math.floor(index / LOCALES.length)]!;
-    return {
-      ...session({
-        id: `translate-${index}`,
-        on: MACBOOK,
-        parent: "translate",
-        title: job.title(LOCALES[index % LOCALES.length]!),
-        activity: job.activity,
-        provider: TRANSLATORS[index % TRANSLATORS.length],
-        project: "docs-site",
-        age: 118 - index * 2,
-      }),
+    return session({
+      id: `translate-${index}`,
+      on: MACBOOK,
+      parent: "translate",
+      title: job.title(LOCALES[index % LOCALES.length]!),
+      activity: job.activity,
+      provider: TRANSLATORS[index % TRANSLATORS.length],
+      project: "docs-site",
+      age: 118 - index * 2,
       ...translationState(index),
-    };
+    });
   });
   const deep = DEEP.map(([id, parent, title, activity], index) =>
     session({

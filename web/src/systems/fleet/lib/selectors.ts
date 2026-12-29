@@ -15,7 +15,10 @@ export const MESSAGE_WINDOW_SECONDS = 60;
 /** Above this number, the messages of one pair of places draw as one line with a count. */
 export const MERGE_MESSAGES_ABOVE = 6;
 
-/** Who started a session. `elsewhere` has a parent on another computer; `unknown` has no record. */
+/**
+ * Who started a session. `elsewhere` has a parent on another computer. `unknown` has a parent that
+ * this viewer cannot see, or that is not in the picture.
+ */
 export type SessionOrigin =
   | { kind: "owner" }
   | { kind: "here"; parent: FleetSession }
@@ -137,6 +140,7 @@ export function alwaysOnAgents(
 }
 
 export function originOf(snapshot: FleetSnapshot, session: FleetSession): SessionOrigin {
+  if (session.parentHidden) return { kind: "unknown" };
   if (session.parentId === null) return { kind: "owner" };
   const parent = sessionById(snapshot, session.parentId);
   if (!parent) return { kind: "unknown" };
@@ -192,11 +196,26 @@ export function stateCounts(snapshot: FleetSnapshot, computerId?: string): State
   return counts;
 }
 
-/** Sessions that wait for the owner: by computer order, then start order. Steps never jump. */
+/** A question without a time goes after the questions that have one. */
+function waitStart({ interaction }: FleetSession): number {
+  const at = Date.parse(interaction?.waitingSince ?? "");
+  return Number.isNaN(at) ? Infinity : at;
+}
+
+/**
+ * Sessions that wait for the owner, the longest wait first. Equal waits go by computer order, then
+ * by start order, so the steps never jump.
+ */
 export function needsYou(snapshot: FleetSnapshot): readonly FleetSession[] {
-  return snapshot.computers.flatMap(computer =>
-    sessionsOn(snapshot, computer.id).filter(session => session.state === "needs_you")
+  const asking = snapshot.computers.flatMap(computer =>
+    sessionsOn(snapshot, computer.id).flatMap(session =>
+      session.state === "needs_you" ? [{ session, since: waitStart(session) }] : []
+    )
   );
+  // Two missing times are equal. Infinity minus Infinity is not a number.
+  return asking
+    .sort((a, b) => (a.since === b.since ? 0 : a.since - b.since))
+    .map(({ session }) => session);
 }
 
 interface RoutedMessage {

@@ -72,6 +72,7 @@ const SHORTEST_REACH = 0.2;
 /** Height of the arc of a line between places, as a part of its length. Up comes first. */
 const PLACE_BENDS = [0.2, 0.32, 0.12, -0.2, 0.45, -0.32, -0.12];
 const PLACE_BEND_COST = 0.4;
+const WIDEST_PLACE_BEND = Math.max(...PLACE_BENDS.map(Math.abs));
 /** What one point of a line over the ground of another place costs. */
 const TRESPASS_COST = 0.5;
 const THIRD = 1 / 3;
@@ -153,6 +154,21 @@ function outside(curve: Curve, world: WorldPlan): number {
     if (x < 0 || y < 0 || x > world.width || y > world.height) count += 1;
   }
   return count;
+}
+
+/** The ovals that a curve between two points can reach with any of the bends. */
+function within(from: Point, to: Point, ovals: Iterable<Oval>): Oval[] {
+  const [left, right] = from.x < to.x ? [from.x, to.x] : [to.x, from.x];
+  const [top, bottom] = from.y < to.y ? [from.y, to.y] : [to.y, from.y];
+  // A handle leaves the straight line by this much at most, and the curve stays inside its handles.
+  const reach = Math.hypot(right - left, bottom - top) * HANDLE_LIFT * WIDEST_PLACE_BEND;
+  const near: Oval[] = [];
+  for (const oval of ovals) {
+    const isBeside = oval.x + oval.rx < left - reach || oval.x - oval.rx > right + reach;
+    const isAbove = oval.y + oval.ry < top - reach || oval.y - oval.ry > bottom + reach;
+    if (!isBeside && !isAbove) near.push(oval);
+  }
+  return near;
 }
 
 /** The curve with the lowest cost. The first bends are the preferred ones. */
@@ -300,9 +316,9 @@ export function placeLinks(
     if (!start || !end) return [];
     const from = add(seatPoint(start.plan, start.seat, metrics), options.from ?? NO_OFFSET);
     const to = add(seatPoint(end.plan, end.seat, metrics), options.to ?? NO_OFFSET);
-    const others = [...ovals].flatMap(([id, oval]) =>
-      id === start.seat.id || id === end.seat.id ? [] : [oval]
-    );
+    const own = [ovals.get(start.seat.id), ovals.get(end.seat.id)];
+    const others = within(from, to, ovals.values()).filter(oval => !own.includes(oval));
+    const inTheWay = [...others, ...middles];
     const elsewhere = grounds.flatMap(({ computerId: id, shape }) =>
       id === link.fromComputerId || id === link.toComputerId ? [] : [shape]
     );
@@ -310,7 +326,7 @@ export function placeLinks(
       PLACE_BENDS,
       bend => placeCurve(from, to, bend),
       curve =>
-        crossing(curve, [...others, ...middles]) +
+        crossing(curve, inTheWay) +
         outside(curve, world) +
         trespass(curve, elsewhere) * TRESPASS_COST,
       PLACE_BEND_COST

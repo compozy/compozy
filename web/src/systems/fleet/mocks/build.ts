@@ -9,23 +9,18 @@ import type {
   AlwaysOn,
   FleetComputer,
   FleetComputerLink,
+  FleetInteraction,
   FleetMessage,
   FleetSession,
   FleetSessionState,
   FleetSnapshot,
-  Species,
 } from "../contract";
+import { speciesOf } from "../lib/species";
 import { machineOf } from "./devices";
 import { bodyLookOf, lookOf } from "./looks";
 
 const NOW_MS = Date.parse("2026-12-28T17:00:00Z");
 const MINUTE_MS = 60_000;
-
-const SPECIES: Readonly<Record<string, Species>> = {
-  claude: "robot",
-  codex: "monster",
-  gemini: "worker",
-};
 
 export function minutesAgo(minutes: number): string {
   return new Date(NOW_MS - minutes * MINUTE_MS).toISOString();
@@ -41,23 +36,54 @@ export interface SessionSeed {
   provider?: string;
   state?: FleetSessionState;
   question?: string;
-  answers?: FleetSession["answers"];
+  /** For a question that "Allow" and "Not now" do not answer. */
+  choices?: readonly string[];
   alwaysOn?: AlwaysOn;
   /** Minutes since the start. */
   age: number;
 }
 
+/** What the card of a question offers. The session worked for half of its life before it asked. */
+export function interactionOf(
+  { id, startedAt }: Pick<FleetSession, "id" | "startedAt">,
+  choices?: readonly string[]
+): FleetInteraction {
+  const ask = {
+    id: `${id}-ask`,
+    waitingSince: new Date((Date.parse(startedAt) + NOW_MS) / 2).toISOString(),
+  };
+  if (choices) {
+    return {
+      ...ask,
+      kind: "question",
+      choices: choices.map((label, index) => ({ id: String(index), label })),
+    };
+  }
+  return {
+    ...ask,
+    kind: "approval",
+    choices: [
+      { id: "allow-once", label: "Allow" },
+      { id: "reject-once", label: "Not now" },
+    ],
+  };
+}
+
 export function session(seed: SessionSeed): FleetSession {
-  const { on, parent, age, provider = "claude", project = "checkout-web", ...rest } = seed;
+  const { on, parent, age, choices, provider = "claude", project = "checkout-web", ...rest } = seed;
+  const startedAt = minutesAgo(age);
   return {
     ...rest,
     computerId: on.id,
     parentId: parent ?? null,
     project,
     provider,
-    species: SPECIES[provider] ?? "visitor",
+    species: speciesOf(provider),
     state: seed.state ?? "working",
-    startedAt: minutesAgo(age),
+    startedAt,
+    ...(seed.state === "needs_you"
+      ? { interaction: interactionOf({ id: seed.id, startedAt }, choices) }
+      : {}),
     ...(seed.alwaysOn ? { look: lookOf(seed.title), body: bodyLookOf(seed.title) } : {}),
   };
 }
@@ -95,7 +121,7 @@ function online(id: string, name: string): FleetComputer {
   return { id, name, ...machineOf(name), link: "online" };
 }
 
-export const MACBOOK = online("local", LOCAL_COMPUTER.name);
+export const MACBOOK: FleetComputer = { ...online("local", LOCAL_COMPUTER.name), local: true };
 export const STUDIO = remote("studio");
 export const DEVBOX = remote("devbox");
 export const MINI_BUILD = remote("mini-build");
