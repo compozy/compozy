@@ -2169,7 +2169,10 @@ func TestAlwaysOnInstanceTransportParity(t *testing.T) {
 			p.both("GET", path+"?state=open", "", agent, 200, id)
 			p.both("PATCH", item, `{"state":"dismissed"}`, agent, 403, "person_only")
 			p.both("PATCH", item, `{"state":"dismissed"}`, shell, 403, "person_only")
-			p.both("PATCH", item, `{"state":"done"}`, agent, 403, "person_only")
+			for _, caller := range []map[string]string{agent, shell} {
+				p.both("PATCH", item, `{"state":"done"}`, caller, 400, `"code":"follow_up_evidence_required"`)
+			}
+			p.both("GET", path+"?state=open", "", agent, 200, id)
 			p.both("PATCH", item, `{"state":"snoozed"}`, agent, 400)
 			raw = p.call(transport, "PATCH", item, `{"due_at":"2099-02-01T09:00:00Z"}`, agent, 200)
 			if !strings.Contains(string(raw), "2099-02-01") {
@@ -2219,6 +2222,12 @@ func TestAlwaysOnInstanceTransportParity(t *testing.T) {
 		path := root + "/proposal-kinds"
 		p.both("POST", path+"/missing/release", "", nil, 404, "report_not_found")
 		for _, transport := range []string{"http", "uds"} {
+			// An explicit visit advances the cursor. Displaying a proposal must preserve it.
+			visit := p.call(transport, "POST", root+"/away", "", nil, 200)
+			var cursor compozycontract.AgentInstanceSeenResponse
+			if err := json.Unmarshal(visit, &cursor); err != nil || cursor.LastSeenAt.IsZero() {
+				t.Fatalf("visit: %s %v", visit, err)
+			}
 			report, err := db.InstanceReports().AppendReport(ctx, instance.ID, agentinstance.ReportInput{
 				Kind:      "proposal",
 				SourceKey: "occ:" + transport,
@@ -2234,8 +2243,8 @@ func TestAlwaysOnInstanceTransportParity(t *testing.T) {
 			for range 2 {
 				raw := p.call(transport, "POST", root+"/away", body, nil, 200)
 				var seen compozycontract.AgentInstanceSeenResponse
-				if err := json.Unmarshal(raw, &seen); err != nil || seen.LastSeenAt.IsZero() {
-					t.Fatalf("seen: %s %v", raw, err)
+				if err := json.Unmarshal(raw, &seen); err != nil || !seen.LastSeenAt.Equal(cursor.LastSeenAt) {
+					t.Fatalf("impression: %s, want visit %s, error %v", raw, visit, err)
 				}
 			}
 			p.both("GET", path, "", agent, 200, `"kind":"`+transport+`"`, `"seen":1`)
