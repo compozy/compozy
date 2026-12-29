@@ -2,6 +2,7 @@ import * as m from "@compozy/i18n/messages/agent_editors";
 import { useLocale } from "@compozy/i18n/react";
 import { Button, FieldHeader, SkeletonText, Time, localeFormatter } from "@compozy/ui";
 import type { ProposalKinds } from "../../adapters/agent-check-in-controls";
+import { proposalKindLabel } from "../../lib/agent-check-in-activity";
 import { EditorCard } from "./rich-controls";
 
 export function CheckInRoutine({
@@ -115,7 +116,9 @@ function ProposalKindList({
             className="flex flex-wrap items-center justify-between gap-3 py-2 last:pb-0"
           >
             <div className="min-w-0 flex-1">
-              <div className="break-words text-body text-fg">{row.kind}</div>
+              <div className="break-words text-body text-fg">
+                {proposalKindLabel(row.kind, locale)}
+              </div>
               <div className="text-small-body text-subtle">
                 {row.seen > 0
                   ? m.agent_editors_routine_rate(

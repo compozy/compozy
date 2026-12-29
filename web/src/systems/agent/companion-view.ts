@@ -8,7 +8,7 @@ export {
   JobReadStatusPill,
   ReadEvidenceList,
 } from "./components/check-in-tool-calls";
-export { checkInReason } from "./lib/agent-check-in-activity";
+export { checkInReason, proposalKindLabel } from "./lib/agent-check-in-activity";
 export { summarizeToolCalls } from "./lib/agent-check-in-tool-calls";
 export {
   agentInstanceAvatarState,

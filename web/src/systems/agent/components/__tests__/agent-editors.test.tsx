@@ -51,6 +51,7 @@ import type {
 import { CheckInBudgetCard } from "../agent-editors/check-in-budget-card";
 import { CheckInAdvancedPermissions } from "../agent-editors/check-in-changes";
 import { ScheduleRequiredReadsList } from "../agent-editors/check-in-schedule-required-reads";
+import { CheckInRoutine } from "../agent-editors/check-in-routine";
 import { AgentCheckInsEditor } from "../agent-editors/agent-check-ins-editor";
 import { AgentMemoryEditor } from "../agent-editors/agent-memory-editor";
 import { AgentPermissionsEditor } from "../agent-editors/agent-permissions-editor";
@@ -1669,6 +1670,31 @@ describe("Heartbeat", () => {
   });
 
   describe("UT-030 check-in decisions", () => {
+    it("Should localize known proposal kinds and keep custom names readable", () => {
+      const data = routineFixture("released");
+      const kinds = ["stale_sessions", "review_pending-tasks"].map(kind => ({
+        kind,
+        picked: 1,
+        seen: 2,
+        pick_rate: 0.5,
+      }));
+      const routine = (
+        <CheckInRoutine
+          data={{ ...data, kinds }}
+          failed={false}
+          onRetry={vi.fn()}
+          onChange={vi.fn()}
+          onRelease={vi.fn()}
+          releasing={false}
+          readOnly
+        />
+      );
+      const view = render(<LocaleProvider locale="en">{routine}</LocaleProvider>);
+      expect(screen.getByText("Stale sessions")).toBeVisible();
+      expect(screen.getByText("review pending tasks")).toBeVisible();
+      view.rerender(<LocaleProvider locale="pt-BR">{routine}</LocaleProvider>);
+      expect(screen.getByText("Sessões inativas")).toBeVisible();
+    });
     it("Should hide unknown savings, release a held kind and route model changes to Roles", async () => {
       serveHeartbeat(heartbeatPayload());
       const instance = agentInstanceFixture({
@@ -2322,17 +2348,36 @@ describe("Memory", () => {
     );
   });
 
-  it("Should keep the learned note when its source session is gone", async () => {
+  it("Should keep both learned notes and their unavailable sources", async () => {
     const user = userEvent.setup();
+    const second = {
+      ...learned,
+      entry_digest: "sha256:second",
+      text: "- 2026-11-02 · Global · Keep the changelog",
+      session_id: "session-second",
+      turn_id: "turn-second",
+    };
     server.use(
-      http.get("*/api/agents/:name/memory", () => HttpResponse.json(documentFor([learned]))),
+      http.get("*/api/agents/:name/memory", () =>
+        HttpResponse.json(documentFor([learned, second]))
+      ),
       http.get("*/api/sessions/:id/owner", () =>
         HttpResponse.json({ code: "session_not_found" }, { status: 404 })
       )
     );
     renderEditor(<AgentMemoryEditor {...props()} />);
-    await user.click(await screen.findByRole("link", { name: "View original message" }));
+    const links = await screen.findAllByRole("link", { name: "View original message" });
+    expect(links).toHaveLength(2);
+    await user.click(links[0]!);
     expect(await screen.findByText("The original session is unavailable.")).toBeVisible();
+    const remaining = screen.getByRole("link", { name: "View original message" });
+    await waitFor(() => expect(remaining).not.toHaveAttribute("aria-disabled", "true"));
+    await user.click(remaining);
+    await waitFor(() =>
+      expect(screen.getAllByText("The original session is unavailable.")).toHaveLength(2)
+    );
+    expect(screen.queryByRole("link", { name: "View original message" })).toBeNull();
+    expect(screen.getByText("Keep the changelog")).toBeVisible();
     expect(screen.getByText("Use pnpm here")).toBeVisible();
     expect(navigateMock).not.toHaveBeenCalled();
   });

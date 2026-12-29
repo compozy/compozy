@@ -121,11 +121,43 @@ function FollowUpActions({ item, followUps }: RowProps) {
   );
 }
 
+function FollowUpSource({ item, followUps }: RowProps) {
+  const locale = useLocale();
+  const id = item.source_session_id;
+  if (!id) return null;
+  const search = {
+    ...(item.source_turn_id ? { turn: item.source_turn_id } : {}),
+    ...(followUps.remoteComputer ? { computer: followUps.remoteComputer } : {}),
+  };
+  const query = new URLSearchParams(search).toString();
+  return (
+    <MetaLine.Item>
+      <a
+        className="underline"
+        href={"/session/" + encodeURIComponent(id) + (query ? "?" + query : "")}
+        onClick={event => {
+          if (
+            event.defaultPrevented ||
+            !followUps.onOpenMessage ||
+            event.button !== 0 ||
+            event.metaKey ||
+            event.ctrlKey ||
+            event.shiftKey ||
+            event.altKey
+          )
+            return;
+          event.preventDefault();
+          followUps.onOpenMessage(id, search);
+        }}
+      >
+        {m.session_background_follow_message({}, { locale })}
+      </a>
+    </MetaLine.Item>
+  );
+}
+
 export function FollowUpRow({ item, followUps }: RowProps) {
   const locale = useLocale();
-  const search = new URLSearchParams();
-  if (item.source_turn_id) search.set("turn", item.source_turn_id);
-  if (followUps.remoteComputer) search.set("computer", followUps.remoteComputer);
   return (
     <article
       aria-label={item.title}
@@ -152,16 +184,7 @@ export function FollowUpRow({ item, followUps }: RowProps) {
         {item.subject && item.title !== item.subject && (
           <MetaLine.Item>{item.subject}</MetaLine.Item>
         )}
-        {item.source_session_id && (
-          <MetaLine.Item>
-            <a
-              className="underline"
-              href={`/session/${encodeURIComponent(item.source_session_id)}?${search}`}
-            >
-              {m.session_background_follow_message({}, { locale })}
-            </a>
-          </MetaLine.Item>
-        )}
+        {item.source_session_id && <FollowUpSource item={item} followUps={followUps} />}
       </MetaLine>
       {item.state === "snoozed" && item.snoozed_until && (
         <p className="text-muted-foreground">

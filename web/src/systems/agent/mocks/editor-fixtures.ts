@@ -301,7 +301,7 @@ function memoryModel(content: string): MemoryEditorModel {
       savingEntry: false,
       saveEntry: async () => true,
       openSource: fn(),
-      sourceMissing: undefined,
+      missingSessions: new Set<string>(),
       sourcePending: false,
       retrySearch: fn(),
     },
@@ -450,7 +450,7 @@ export function memoryViewFixture(state: string) {
   const model = state === "empty" ? blankMemoryModelFixture() : memoryModelFixture();
   model.controls.archived = state === "archive" || state === "empty-archive";
   model.controls.archiveEmpty = state === "empty-archive";
-  if (state === "missing") model.controls.sourceMissing = "session-first";
+  if (state === "missing") model.controls.missingSessions = new Set(["session-first"]);
   model.searchReady = state !== "index";
   return model;
 }

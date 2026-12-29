@@ -1,5 +1,6 @@
 import * as m from "@compozy/i18n/messages/session_background";
 import { useLocale } from "@compozy/i18n/react";
+import { proposalKindLabel } from "@/systems/agent/companion-view";
 import { Button, Time } from "@compozy/ui";
 import { useState, type ReactNode } from "react";
 import type { CompanionNeeds } from "../../../hooks/use-companion-needs";
@@ -120,10 +121,7 @@ export function HeldKinds({ needs, readOnly }: { needs?: CompanionNeeds; readOnl
             <span>
               {m.session_background_needs_paused(
                 {
-                  kind:
-                    kind === "stale_sessions"
-                      ? m.session_background_needs_stale({}, { locale })
-                      : kind.replaceAll(/[_-]/g, " "),
+                  kind: proposalKindLabel(kind, locale),
                 },
                 { locale }
               )}{" "}

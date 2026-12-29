@@ -1,3 +1,4 @@
+import { useNavigate } from "@tanstack/react-router";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useRelativeTick } from "@compozy/ui";
 import { useWindowQuery } from "@/hooks/use-window-query";
@@ -19,6 +20,7 @@ export function useCompanionFollowUps({
   archived,
 }: CompanionScope): CompanionFollowUps {
   const target = { computerId, id: instance?.id ?? "", profile: instance?.profile_name ?? "" };
+  const navigate = useNavigate();
   const client = useQueryClient();
   const options = followUpsOptions(target);
   const query = useWindowQuery(options);
@@ -47,6 +49,7 @@ export function useCompanionFollowUps({
     loadFailed: query.isError,
     saveFailed: mutation.isError,
     busy: mutation.isPending,
+    onOpenMessage: (id, search) => void navigate({ to: "/session/$id", params: { id }, search }),
     remoteComputer: isRemoteComputerId(computerId) ? computerId : undefined,
     nextCheckAt:
       enabled &&

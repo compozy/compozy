@@ -17,7 +17,7 @@ export function MemorySourceLink({
 }) {
   const locale = useLocale();
   const { session_id: session, turn_id: turn } = entry;
-  if (!session || !turn || controls.sourceMissing === session) {
+  if (!session || !turn || controls.missingSessions.has(session)) {
     return (
       <span className="text-eyebrow text-muted-foreground">
         {m.agent_editors_memory_source_missing({}, { locale })}

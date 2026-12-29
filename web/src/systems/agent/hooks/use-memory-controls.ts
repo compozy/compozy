@@ -1,5 +1,8 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
+import { createStoreLogic } from "@xstate/store";
+import { useSelector } from "@xstate/store-react";
+import { useStoreBinding } from "@/hooks/use-store-binding";
 import { useState } from "react";
 
 import { toast } from "@compozy/ui";
@@ -11,6 +14,15 @@ import { agentKeys } from "../lib/query-keys";
 import { agentMemoryArchiveOptions } from "../lib/query-options";
 import type { AgentPayload } from "../types";
 import { invalidateAgentInstances, useAgentDefinitionInstances } from "./use-agent-instances";
+
+const missingSources = createStoreLogic({
+  context: () => ({ sessions: new Set<string>() }),
+  on: {
+    unavailable: (context, { sessionId }: { sessionId: string }) => ({
+      sessions: new Set(context.sessions).add(sessionId),
+    }),
+  },
+});
 
 export function useMemoryControls(agent: AgentPayload, workspace: string | null, profile: string) {
   const navigate = useNavigate();
@@ -37,6 +49,11 @@ export function useMemoryControls(agent: AgentPayload, workspace: string | null,
       client.invalidateQueries({ queryKey: agentKeys.memory(agent.name, workspace, profile) }),
     onError: error => toast.error(error.message),
   });
+  const { store } = useStoreBinding(
+    JSON.stringify(agentKeys.memory(agent.name, workspace, profile)),
+    () => missingSources.createStore()
+  );
+  const missingSessions = useSelector(store, state => state.context.sessions);
   const source = useMutation({
     mutationFn: (sessionId: string) => resolveSessionOwner(client, sessionId),
     onError: error => toast.error(error.message),
@@ -44,7 +61,10 @@ export function useMemoryControls(agent: AgentPayload, workspace: string | null,
   const openSource = (sessionId: string, turnId: string) => {
     source.mutate(sessionId, {
       onSuccess: owner => {
-        if (!owner) return;
+        if (!owner) {
+          store.trigger.unavailable({ sessionId });
+          return;
+        }
         void navigate({
           to: "/agents/$name/sessions/$id",
           params: { name: agent.name, id: sessionId },
@@ -86,7 +106,7 @@ export function useMemoryControls(agent: AgentPayload, workspace: string | null,
       }
     },
     openSource,
-    sourceMissing: source.data === null ? source.variables : undefined,
+    missingSessions,
     sourcePending: source.isPending,
     retrySearch: () =>
       void client.invalidateQueries({ queryKey: agentKeys.memory(agent.name, workspace, profile) }),

@@ -22,6 +22,7 @@ export interface CompanionFollowUps {
   saveFailed: boolean;
   nextCheckAt?: string;
   remoteComputer?: string;
+  onOpenMessage?: (id: string, search: { turn?: string; computer?: string }) => void;
   onAction: (action: FollowUpAction) => Promise<boolean>;
   onRetry: () => void;
 }

@@ -1129,6 +1129,30 @@ describe("Companion follow-ups (UT-024)", () => {
     );
   });
 
+  it("Should open the source through the router and omit an empty query", () => {
+    const onOpenMessage = vi.fn();
+    const item = { ...companionFollowUpsFixture.due[0]!, source_turn_id: undefined };
+    show({ due: [item], onOpenMessage });
+    const row = within(screen.getByTestId("companion-follow-up-overdue"));
+    const link = row.getByRole("link", { name: "Open message" });
+    expect(link).toHaveAttribute("href", "/session/session-1");
+    expect(fireEvent.click(link)).toBe(false);
+    expect(onOpenMessage).toHaveBeenCalledWith("session-1", {});
+  });
+
+  it("Should retain the remote computer and source turn for a follow-up", () => {
+    const onOpenMessage = vi.fn();
+    show({ remoteComputer: "cmp_studio", onOpenMessage });
+    const row = within(screen.getByTestId("companion-follow-up-contract"));
+    const link = row.getByRole("link", { name: "Open message" });
+    expect(link).toHaveAttribute("href", "/session/session-1?turn=turn-2&computer=cmp_studio");
+    fireEvent.click(link);
+    expect(onOpenMessage).toHaveBeenCalledWith("session-1", {
+      turn: "turn-2",
+      computer: "cmp_studio",
+    });
+  });
+
   it("Should show the source failure, a local date without a time, and the quoted message", async () => {
     const user = userEvent.setup();
     show();

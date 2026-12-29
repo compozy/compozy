@@ -7,6 +7,12 @@ import { expectFetchRequest, mockJsonResponse } from "@/test/fetch-test-utils";
 import { companionFollowUpsFixture } from "../../mocks/companion-follow-ups";
 import { useCompanionFollowUps } from "../use-companion-follow-ups";
 
+const navigate = vi.hoisted(() => vi.fn());
+vi.mock("@tanstack/react-router", async importOriginal => ({
+  ...(await importOriginal<typeof import("@tanstack/react-router")>()),
+  useNavigate: () => navigate,
+}));
+
 const target = { id: "ainst-1", profile_name: "work", follow_ups_enabled: true };
 const scope = {
   instance: agentInstanceFixture(target),
@@ -38,6 +44,18 @@ afterEach(() => {
 });
 
 describe("Companion follow-up sync", () => {
+  it("Should route a source turn through the session permalink", async () => {
+    mockJsonResponse({ follow_ups: due });
+    const { result } = setup();
+    await waitFor(() => expect(result.current.pendingCount).toBe(1));
+    result.current.onOpenMessage?.("session-1", { turn: "turn-1", computer: scope.computerId });
+    expect(navigate).toHaveBeenCalledWith({
+      to: "/session/$id",
+      params: { id: "session-1" },
+      search: { turn: "turn-1", computer: scope.computerId },
+    });
+  });
+
   it("Should write once on the selected computer and refresh the same profile", async () => {
     vi.mocked(fetch)
       .mockResolvedValueOnce(Response.json({ follow_ups: due }))
