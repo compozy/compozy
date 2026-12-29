@@ -2,6 +2,7 @@ package session
 
 import (
 	"context"
+	"errors"
 	"sync"
 
 	"github.com/compozy/compozy/internal/store"
@@ -66,13 +67,11 @@ func (s *subagentService) SubscribeSubagentUpdates(
 				if !found {
 					break
 				}
-				fields, err := s.readSubagentChildFields(ctx, &update.Subagent.SessionSubagent)
-				if err != nil {
+				if err := s.enrichSubagentUpdate(ctx, &update); err != nil {
 					s.logError(ctx, "read_child_fields", err)
 					// Reconnect reads a fresh roster snapshot before it sends any updates.
 					return
 				}
-				update.Subagent.SubagentChildFields = fields
 				select {
 				case <-ctx.Done():
 					return
@@ -86,6 +85,28 @@ func (s *subagentService) SubscribeSubagentUpdates(
 		}
 	})
 	return sub.channel, cancel, nil
+}
+
+func (s *subagentService) enrichSubagentUpdate(ctx context.Context, update *SubagentUpdate) error {
+	if update.Removed {
+		return nil
+	}
+	row := &update.Subagent.SessionSubagent
+	if row.Origin == store.SubagentOriginDelegated && row.Status == store.SubagentStatusFailed {
+		// A terminal update can arrive after the operator marks its failure as seen.
+		current, err := s.store.GetSubagent(ctx, row.WorkspaceID, row.ID)
+		if errors.Is(err, store.ErrSubagentNotFound) {
+			update.Removed = true
+			return nil
+		}
+		if err != nil {
+			return err
+		}
+		update.Subagent = presentSubagent(&current)
+	}
+	fields, err := s.readSubagentChildFields(ctx, &update.Subagent.SessionSubagent)
+	update.Subagent.SubagentChildFields = fields
+	return err
 }
 
 // SubagentSubscriberCount reports the active update subscribers watching parent.

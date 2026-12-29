@@ -1229,6 +1229,51 @@ func TestSubagentLifecycle(t *testing.T) {
 			t.Fatalf("archived descendant = %#v", info)
 		}
 	})
+	// Invariant: a delayed settlement update must carry the current failure mark.
+	// Owner: subagent roster publication in TestSubagentLifecycle.
+	t.Run("Should keep a failure seen when its settlement update arrives late", func(t *testing.T) {
+		t.Parallel()
+		ctx := t.Context()
+		h := newProfileMoveHarness(t)
+		parent := h.stoppedSource(t, "", "")
+		child := h.stoppedSource(t, "", parent.ID, store.SubagentSpawnRole)
+		svc := registerSubagentDeleteTree(t, h, child).(*subagentService)
+		settled, changed, err := h.db.FinalizeSubagent(ctx, store.SubagentFinalize{
+			ID: child.ID, Status: store.SubagentStatusFailed, ChildActivity: store.SubagentChildActivityStopped,
+			Error: new("provider failed"), SettledAt: child.UpdatedAt,
+		})
+		if err != nil || !changed {
+			t.Fatalf("finalize delegation = %t, %v", changed, err)
+		}
+
+		updates, cancel, err := svc.SubscribeSubagentUpdates(ctx, parent.ID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer cancel()
+		assertSeen := func() {
+			t.Helper()
+			select {
+			case update, open := <-updates:
+				if !open || update.Removed || update.Subagent.ID != settled.ID ||
+					!update.Subagent.FailureSeen || update.Subagent.AttentionDismissible {
+					t.Fatalf("published stale failure mark: %+v", update)
+				}
+				if update.Subagent.Status != store.SubagentStatusFailed ||
+					!update.Subagent.UpdatedAt.Equal(settled.UpdatedAt) {
+					t.Fatalf("mark as seen changed the delegation result: %+v", update)
+				}
+			case <-time.After(3 * time.Second):
+				t.Fatal("roster did not publish the failed delegation")
+			}
+		}
+		if _, err := h.manager.MarkAttentionSeen(ctx, child.ID); err != nil {
+			t.Fatal(err)
+		}
+		assertSeen()
+		svc.publish(ctx, &settled)
+		assertSeen()
+	})
 	t.Run("Should refuse to replace child fields after a durable read fails", func(t *testing.T) {
 		t.Parallel()
 		ctx, stop := context.WithTimeout(t.Context(), time.Second)
