@@ -106,8 +106,9 @@ const (
 	HookAgentHeartbeatWakeAfter      HookEvent = "agent.heartbeat.wake.after"
 	HookSessionHealthUpdateAfter     HookEvent = "session.health.update.after"
 
-	HookTurnStart HookEvent = "turn.start"
-	HookTurnEnd   HookEvent = "turn.end"
+	HookTurnStart           HookEvent = "turn.start"
+	HookTurnDeliveryChecked HookEvent = "turn.delivery_checked"
+	HookTurnEnd             HookEvent = "turn.end"
 
 	HookMessageStart HookEvent = "message.start"
 	HookMessageDelta HookEvent = "message.delta"
@@ -254,6 +255,7 @@ var baseHookEventDefinitions = []hookEventDefinition{
 		syncEligible: false,
 	},
 	{event: HookTurnStart, family: HookEventFamilyTurn, syncEligible: true},
+	{event: HookTurnDeliveryChecked, family: HookEventFamilyTurn, syncEligible: false},
 	{event: HookTurnEnd, family: HookEventFamilyTurn, syncEligible: true},
 	{event: HookMessageStart, family: HookEventFamilyMessage, syncEligible: true},
 	{event: HookMessageDelta, family: HookEventFamilyMessage, syncEligible: false},

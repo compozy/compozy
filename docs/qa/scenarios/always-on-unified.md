@@ -111,3 +111,13 @@ says that the expression is not valid and that the weekdays go from 0 (Sunday) t
 `0 9 * * 0,5,6` and save: the schedule reads Friday, Saturday and Sunday after a reload. Create a job
 with `0 9 ? * 1-5` in the CLI and open it in the web app: the picker shows no error, and a change to
 its name saves.
+
+## Delivery checks on the main session
+
+1. Enable `delivery_check` in the global always-on settings. Ask the agent to change a file.
+2. Return a completion claim without evidence. Verify one correction and one final delivery state.
+3. Restart with the correction in the queue. Restart again after delivery. Verify one correction in the transcript.
+4. Repeat the message ID in another main session. Verify that each session has its own delivery result.
+5. Send a new operator message during the background check. Verify that the late result adds no correction.
+6. Disconnect the background model. Verify that the original reply remains visible and the report says “Delivery not checked.”
+7. Disable `delivery_check`. Verify that the next turn starts no check. Restore the original setting.

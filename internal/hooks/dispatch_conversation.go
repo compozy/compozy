@@ -87,3 +87,10 @@ func (h *Hooks) DispatchMessageEnd(ctx context.Context, payload MessageEndPayloa
 		},
 	)
 }
+
+func (h *Hooks) DispatchTurnDeliveryChecked(ctx context.Context, payload TurnDeliveryCheckedPayload) (TurnDeliveryCheckedPayload, error) {
+	return h.executeDispatch(ctx, HookTurnDeliveryChecked, payload, dispatchConfig[TurnDeliveryCheckedPayload, AuthoredContextObservationPatch]{
+		match: func(m HookMatcher, p TurnDeliveryCheckedPayload) bool { return matchTurn(m, p.TurnPayload) },
+		apply: applyNoop[TurnDeliveryCheckedPayload, AuthoredContextObservationPatch],
+	})
+}

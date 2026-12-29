@@ -23,6 +23,7 @@ const inspectionPath = "tools.terminal.inspection"
 
 func alwaysOnValues(c compozyconfig.AlwaysOnConfig) map[string]any {
 	return map[string]any{
+		"delivery_check":           c.DeliveryCheck,
 		"auto_accept_per_day":      c.AutoAcceptPerDay,
 		"check_in_tools":           c.CheckInTools,
 		"check_in_max_tool_calls":  c.CheckInMaxToolCalls,

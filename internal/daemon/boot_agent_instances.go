@@ -52,6 +52,7 @@ func (d *Daemon) bootAgentInstances(ctx context.Context, state *bootState) error
 			now:        d.now,
 			retryDelay: state.cfg.Agents.Heartbeat.DefaultInterval,
 			changed: func(instance agentinstance.Instance) {
+				manager.RecoverDeliveryChecks()
 				state.standingContext.forgetRosters()
 				manager.PublishInstanceCatalogChanged(instance.ProfileID, instance.WorkspaceID, instance.ID)
 			},
@@ -60,6 +61,7 @@ func (d *Daemon) bootAgentInstances(ctx context.Context, state *bootState) error
 		agentinstance.WithActiveLimit(state.cfg.Agents.AlwaysOn.MaxActiveInstances),
 		agentinstance.WithClock(d.now),
 		agentinstance.WithInstanceChanged(func(instance agentinstance.Instance) {
+			manager.RecoverDeliveryChecks()
 			state.standingContext.forgetRosters()
 			manager.PublishInstanceMainChanged(instance.ProfileID, instance.WorkspaceID, instance.MainSessionID)
 			manager.PublishInstanceCatalogChanged(instance.ProfileID, instance.WorkspaceID, instance.ID)
@@ -93,6 +95,7 @@ func (d *Daemon) bootAgentInstances(ctx context.Context, state *bootState) error
 		Authority: agentinstance.Authority{Callers: repo, Access: state.accessPolicy},
 		Profiles:  instanceProfileOwners(state.profiles),
 	}
+	d.bindDeliveryChecks(state, manager, provider)
 	d.bindInstanceSkillReviews(state, provider, definitions)
 	// Interrupted skill installs are recovered from disk before any API route serves.
 	reconcileSkillInstalls(ctx, state, definitions)

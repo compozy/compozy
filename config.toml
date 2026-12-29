@@ -192,6 +192,7 @@ max_global_bytes = 1073741824
 level = "info"
 
 [agents.always_on]
+delivery_check = true
 rotation_threshold = 0.8
 max_active_instances = 10
 # Pause after this many non-human turns; 0 disables the brake.

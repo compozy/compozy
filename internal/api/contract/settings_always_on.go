@@ -5,6 +5,7 @@ type SettingsInspectionPattern struct {
 }
 
 type SettingsAlwaysOnConfigPayload struct {
+	DeliveryCheck         bool                        `json:"delivery_check"`
 	AutoAcceptPerDay      int                         `json:"auto_accept_per_day"`
 	CheckInTools          string                      `json:"check_in_tools"`
 	CheckInMaxToolCalls   int                         `json:"check_in_max_tool_calls"`
@@ -20,6 +21,7 @@ type SettingsAlwaysOnConfigPayload struct {
 }
 
 type SettingsAlwaysOnPatch struct {
+	DeliveryCheck         *bool                        `json:"delivery_check,omitempty"`
 	AutoAcceptPerDay      *int                         `json:"auto_accept_per_day,omitempty"`
 	CheckInTools          *string                      `json:"check_in_tools,omitempty"`
 	CheckInMaxToolCalls   *int                         `json:"check_in_max_tool_calls,omitempty"`

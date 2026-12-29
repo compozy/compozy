@@ -3,6 +3,7 @@ package config
 import "time"
 
 type AlwaysOnConfig struct {
+	DeliveryCheck         bool          `toml:"delivery_check"`
 	AutoAcceptPerDay      int           `toml:"auto_accept_per_day"`
 	CheckInTools          string        `toml:"check_in_tools"`
 	CheckInMaxToolCalls   int           `toml:"check_in_max_tool_calls"`
@@ -18,6 +19,7 @@ type AlwaysOnConfig struct {
 }
 
 type AlwaysOnOverlay struct {
+	DeliveryCheck         *bool          `toml:"delivery_check"`
 	AutoAcceptPerDay      *int           `toml:"auto_accept_per_day"`
 	CheckInTools          *string        `toml:"check_in_tools"`
 	CheckInMaxToolCalls   *int           `toml:"check_in_max_tool_calls"`
@@ -33,6 +35,9 @@ type AlwaysOnOverlay struct {
 }
 
 func (o AlwaysOnOverlay) Apply(dst *AlwaysOnConfig) {
+	if o.DeliveryCheck != nil {
+		dst.DeliveryCheck = *o.DeliveryCheck
+	}
 	if o.AutoAcceptPerDay != nil {
 		dst.AutoAcceptPerDay = *o.AutoAcceptPerDay
 	}
@@ -71,6 +76,7 @@ func (o AlwaysOnOverlay) Apply(dst *AlwaysOnConfig) {
 
 func DefaultAlwaysOnConfig() AlwaysOnConfig {
 	return AlwaysOnConfig{
+		DeliveryCheck:         true,
 		AutoAcceptPerDay:      20,
 		CheckInTools:          checkInToolsEnabled,
 		CheckInMaxToolCalls:   25,

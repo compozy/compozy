@@ -1,0 +1,185 @@
+package session
+
+import (
+	"context"
+	"errors"
+	"strings"
+	"sync/atomic"
+	"testing"
+	"time"
+
+	"github.com/compozy/compozy/internal/acp"
+	"github.com/compozy/compozy/internal/agentinstance"
+	"github.com/compozy/compozy/internal/backgroundmodel"
+	"github.com/compozy/compozy/internal/store"
+	"github.com/compozy/compozy/internal/store/globaldb"
+)
+
+type deliveryRunner func(context.Context, backgroundmodel.Request) (backgroundmodel.Response, error)
+
+func (f deliveryRunner) Run(ctx context.Context, req backgroundmodel.Request) (backgroundmodel.Response, error) {
+	return f(ctx, req)
+}
+
+func newDeliveryHarness(t *testing.T, run deliveryRunner) (*harness, *Session, *globaldb.GlobalDB, <-chan store.DeliveryCheck) {
+	t.Helper()
+	db := openManagerInputQueueStore(t)
+	h := newHarness(t, WithSessionInputQueueStore(db), WithEventLedger(db))
+	registerManagerInputQueueWorkspace(t, db, h)
+	s := createSession(t, h)
+	registerManagerInputQueueSession(t, db, h, s)
+	t.Cleanup(func() { reportSessionStop(t, h, s.ID) })
+	instance, _, err := db.Instances().AdmitCreate(t.Context(), agentinstance.Instance{ProfileID: store.DefaultProfileID, WorkspaceID: h.workspaceID, AgentName: s.AgentName, PermissionCeiling: "{}", CreatedByKind: "human"}, 10)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Instances().BindMain(t.Context(), instance.ID, s.ID); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.SetUnattendedTurnLimit(10); err != nil {
+		t.Fatal(err)
+	}
+	reports := make(chan store.DeliveryCheck, 8)
+	h.manager.EnableDeliveryChecks(DeliveryCheckOptions{
+		Runner: run, Enabled: func() bool { return true }, Timeout: func() time.Duration { return time.Minute },
+		Publish: func(_ context.Context, _ store.DeliveryMain, _ PromptRunIdentity, row store.DeliveryCheck) error {
+			reports <- row
+			return nil
+		},
+	})
+	h.driver.promptHook = func(_ *fakeProcess, r acp.PromptRequest) (<-chan acp.AgentEvent, error) {
+		events := make(chan acp.AgentEvent, 2)
+		text := "I updated the file."
+		if strings.Contains(r.Message, "new question") {
+			text = "OK"
+		}
+		events <- acp.AgentEvent{Type: acp.EventTypeAgentMessage, TurnID: r.TurnID, Text: text}
+		events <- acp.AgentEvent{Type: acp.EventTypeDone, TurnID: r.TurnID}
+		close(events)
+		return events, nil
+	}
+	return h, s, db, reports
+}
+
+func sendDeliveryRequest(t *testing.T, m *Manager, id, messageID, message string) {
+	t.Helper()
+	result, err := m.SendPrompt(t.Context(), id, SendPromptOpts{
+		Caller: PromptCaller{Kind: "human", ID: "operator", Source: "web"}, Message: message, MessageID: messageID, IdempotencyKey: "key-" + messageID, Mode: BusyInputModeQueue,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	drainPromptEvents(t, result.Events)
+}
+
+func drainDelivery(t *testing.T, m *Manager) {
+	t.Helper()
+	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+	defer cancel()
+	if err := m.WaitForPromptDrains(ctx); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestDeliveryChecks(t *testing.T) {
+	t.Parallel()
+	t.Run("Should recover one correction for each origin with the same request ID", func(t *testing.T) {
+		t.Parallel()
+		var calls atomic.Int32
+		var hold func()
+		h, first, db, reports := newDeliveryHarness(t, func(_ context.Context, req backgroundmodel.Request) (backgroundmodel.Response, error) {
+			if calls.Add(1)%2 == 1 {
+				hold()
+			}
+			if !strings.Contains(req.Prompt, "Change the file") || !strings.Contains(req.Prompt, "I updated the file.") {
+				t.Errorf("missing delivery evidence: %q", req.Prompt)
+			}
+			return backgroundmodel.Response{JSON: []byte(`{"state":"continue"}`)}, nil
+		})
+		ctx := t.Context()
+		second := createSession(t, h)
+		registerManagerInputQueueSession(t, db, h, second)
+		t.Cleanup(func() { reportSessionStop(t, h, second.ID) })
+		for _, s := range []*Session{first, second} {
+			if s == second {
+				if _, err := db.DB().ExecContext(ctx, `UPDATE sessions SET instance_id=(SELECT instance_id FROM sessions WHERE id=?) WHERE id=?`, first.ID, second.ID); err != nil {
+					t.Fatal(err)
+				}
+				if _, err := db.DB().ExecContext(ctx, `UPDATE agent_instances SET main_session_id=? WHERE main_session_id=?`, second.ID, first.ID); err != nil {
+					t.Fatal(err)
+				}
+			}
+			hold = func() { h.manager.restartInputsHeld.Store(s.ID, true) }
+			sendDeliveryRequest(t, h.manager, s.ID, "shared", "Change the file")
+			drainDelivery(t, h.manager)
+			row, err := db.DeliveryCheck(ctx, s.ID, "shared")
+			if err != nil || row.State != "queued" || row.CorrectionMessageID != "check:"+s.ID+":shared" {
+				t.Fatalf("pending correction=%+v err=%v", row, err)
+			}
+			h.manager.restartInputsHeld.Delete(s.ID)
+			h.manager.RecoverDeliveryChecks()
+			drainDelivery(t, h.manager)
+			select {
+			case report := <-reports:
+				if report.OriginSessionID != s.ID || report.RequestID != "shared" || report.State != "blocked" {
+					t.Fatalf("unexpected delivery report %+v", report)
+				}
+			default:
+				t.Fatal("missing correction report")
+			}
+			h.manager.RecoverDeliveryChecks()
+			drainDelivery(t, h.manager)
+			var count int
+			if err := db.DB().QueryRowContext(ctx, `SELECT count(*) FROM session_input_queue WHERE session_id=? AND message_id=? AND status='sent'`, s.ID, row.CorrectionMessageID).Scan(&count); err != nil || count != 1 {
+				t.Fatalf("sent corrections=%d err=%v", count, err)
+			}
+		}
+		if calls.Load() != 4 || len(reports) != 0 {
+			t.Fatalf("calls=%d extra reports=%d", calls.Load(), len(reports))
+		}
+	})
+	t.Run("Should preserve the original reply when the model fails", func(t *testing.T) {
+		t.Parallel()
+		h, s, _, reports := newDeliveryHarness(t, func(context.Context, backgroundmodel.Request) (backgroundmodel.Response, error) {
+			return backgroundmodel.Response{}, errors.New("model unavailable")
+		})
+		sendDeliveryRequest(t, h.manager, s.ID, "request", "Change the file")
+		drainDelivery(t, h.manager)
+		select {
+		case row := <-reports:
+			result, err := h.manager.TurnResult(t.Context(), s.ID, row.CheckedTurnID)
+			if err != nil || row.State != "unchecked" || result.Text != "I updated the file." {
+				t.Fatalf("check=%+v result=%+v err=%v", row, result, err)
+			}
+		default:
+			t.Fatal("missing unchecked report")
+		}
+	})
+	t.Run("Should admit the operator and discard a late correction", func(t *testing.T) {
+		t.Parallel()
+		start, release := make(chan struct{}, 1), make(chan struct{})
+		h, s, db, reports := newDeliveryHarness(t, func(ctx context.Context, _ backgroundmodel.Request) (backgroundmodel.Response, error) {
+			start <- struct{}{}
+			select {
+			case <-release:
+				return backgroundmodel.Response{JSON: []byte(`{"state":"continue"}`)}, nil
+			case <-ctx.Done():
+				return backgroundmodel.Response{}, ctx.Err()
+			}
+		})
+		sendDeliveryRequest(t, h.manager, s.ID, "initial", "Change the file")
+		select {
+		case <-start:
+		case <-time.After(5 * time.Second):
+			close(release)
+			t.Fatal("delivery check did not start")
+		}
+		sendDeliveryRequest(t, h.manager, s.ID, "later", "new question")
+		close(release)
+		drainDelivery(t, h.manager)
+		row, err := db.DeliveryCheck(t.Context(), s.ID, "initial")
+		if err != nil || row.State != "superseded" || row.CorrectionMessageID != "" || len(reports) != 0 {
+			t.Fatalf("late result=%+v reports=%d err=%v", row, len(reports), err)
+		}
+	})
+}

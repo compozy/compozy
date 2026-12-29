@@ -147,6 +147,9 @@ func (d *Daemon) servingBootSteps(
 					if err := resumeBootInterruptedSessions(ctx, state.sessions, *blocked, watermarks); err != nil {
 						return err
 					}
+					if manager, ok := state.sessions.(*session.Manager); ok {
+						manager.RecoverDeliveryChecks()
+					}
 					// The deferred queue continues after a failed step. Only a successful resume enables wakes.
 					if state.browser != nil {
 						state.browser.sessionRecovery.Store(blocked)
