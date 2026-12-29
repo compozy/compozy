@@ -55,7 +55,14 @@ func (s *sqliteCacheSample) returned() {
 // ShrinkIdleSQLiteCaches retains the borrowed connections until each idle cache has had one turn.
 func ShrinkIdleSQLiteCaches(ctx context.Context, db *sql.DB) (retErr error) {
 	ctx = context.WithValue(ctx, sqliteMaintenanceKey{}, true)
-	for range db.Stats().Idle {
+	idle := db.Stats().Idle
+	borrowed := make([]*sql.Conn, 0, idle)
+	defer func() {
+		for _, conn := range borrowed {
+			retErr = errors.Join(retErr, conn.Close())
+		}
+	}()
+	for range idle {
 		if db.Stats().Idle == 0 {
 			break
 		}
@@ -69,7 +76,7 @@ func ShrinkIdleSQLiteCaches(ctx context.Context, db *sql.DB) (retErr error) {
 		if err != nil {
 			return errors.Join(retErr, err)
 		}
-		defer func() { retErr = errors.Join(retErr, conn.Close()) }()
+		borrowed = append(borrowed, conn)
 		retErr = errors.Join(retErr, conn.Raw(func(raw any) error {
 			cached, ok := raw.(*stmtCacheConn)
 			if !ok {

@@ -1275,6 +1275,68 @@ func TestHostedMCPToolListProviderGate(t *testing.T) {
 			t.Fatalf("mixed retry lost a server, reused a nonce, or changed the original launch: %v", err)
 		}
 	})
+	// The ACP driver owns transport selection. The manager applies the result to the next turn.
+	for _, tc := range []struct {
+		name, provider, command string
+		direct, reload          bool
+		configure               func(*Manager, *acp.StartOpts)
+	}{
+		{"Should reload the full Claude list over direct HTTP", "claude", "claude-agent-acp", true, true, nil},
+		{"Should reload the fixed Codex catalog over direct HTTP", "codex", "codex-acp", true, true, nil},
+		{"Should use list changes for budgeted Claude tools", "claude", "claude-agent-acp", false, false,
+			func(m *Manager, _ *acp.StartOpts) { m.hostedMCPToolListThreshold = 20 }},
+		{"Should reload Codex behind a proxy", "codex", "codex-acp", false, true,
+			func(_ *Manager, o *acp.StartOpts) { o.Env = []string{"HTTPS_PROXY=http://proxy.invalid"} }},
+		{"Should reload a custom wrapper", "claude", "setup --compozy-acp", false, true, nil},
+		{"Should reload a remote Codex launcher", "codex", "codex-acp", false, true,
+			func(_ *Manager, o *acp.StartOpts) { o.Launcher = struct{ acp.Launcher }{o.Launcher} }},
+		{"Should use list changes for explicit Claude stdio", "claude", "claude-agent-acp", false, false,
+			func(_ *Manager, o *acp.StartOpts) {
+				o.ProviderConfig = &compozyconfig.ProviderConfig{SessionMCPTransport: compozyconfig.MCPServerTransportStdio}
+			}},
+		{"Should reload Copilot through the HTTP bridge", "copilot", "", false, true,
+			func(_ *Manager, o *acp.StartOpts) {
+				config := compozyconfig.BuiltinProviders()[o.ProviderName]
+				o.Command, o.ProviderConfig = config.Command, &config
+			}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			launcher := &directHostedTestLauncher{newRecordingReplayLauncher()}
+			manager := &Manager{hostedMCP: launcher}
+			active := &Session{ID: "session"}
+			server, err := launcher.Launch(t.Context(), HostedMCPLaunchRequest{SessionID: active.ID})
+			if err != nil {
+				t.Fatal(err)
+			}
+			opts := acp.StartOpts{
+				Command: tc.command, ProviderName: tc.provider, Launcher: acp.NewLocalLauncher(nil, time.Second),
+				MCPServers: []compozyconfig.MCPServer{server},
+			}
+			if tc.configure != nil {
+				tc.configure(manager, &opts)
+			}
+			opts.MCPServers = manager.hostedMCPBudgetedServers(compozyconfig.ProviderHarnessACP, opts)
+			opts = manager.prepareHostedMCPStartup(active, &sessionStartRuntime{mcpServers: opts.MCPServers}, opts)
+			if tc.direct {
+				if bridge, err := opts.MCPStartup.StartHTTP(
+					t.Context(),
+					opts.MCPServers[0],
+				); err != nil ||
+					bridge == nil {
+					t.Fatalf("expected a direct hosted endpoint: %v", err)
+				}
+			}
+			if opts.FinalizeStartup != nil {
+				if _, _, err := opts.FinalizeStartup(t.Context()); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if active.hostedMCPRequiresReload != tc.reload {
+				t.Fatalf("reload = %t, want %t", active.hostedMCPRequiresReload, tc.reload)
+			}
+		})
+	}
 	t.Run("Should remember one readiness failure per command until the manager restarts", func(t *testing.T) {
 		t.Parallel()
 		var logs bytes.Buffer

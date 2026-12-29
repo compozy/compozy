@@ -76,7 +76,7 @@ func (s *Store) Stats() Stats {
 	return stats
 }
 
-func ToolCatalogMemory() (count, bytes int64) {
+func Memory() (count, bytes int64) {
 	stats := Shared.Stats()
 	return int64(stats.Catalogs), stats.Bytes
 }
@@ -108,16 +108,15 @@ func (c *Catalog) Digest() Digest { return c.digest }
 // Tools returns a borrowed slice. Callers must not change it or its schemas.
 func (c *Catalog) Tools() []Tool { return c.tools }
 
-// JSON compacts raw schemas. Include the exact bytes and each index to detect in-place writes.
+// JSON compacts raw schemas. Include the exact bytes to detect in-place writes.
 func contentDigest(raw []byte, tools []Tool) Digest {
 	h := sha256.New()
 	_, _ = h.Write(raw)
-	var frame [24]byte
+	var frame [16]byte
 	for i := range tools {
 		tool := &tools[i]
-		binary.LittleEndian.PutUint64(frame[:8], uint64(tool.Index))
-		binary.LittleEndian.PutUint64(frame[8:16], uint64(len(tool.InputSchema)))
-		binary.LittleEndian.PutUint64(frame[16:], uint64(len(tool.OutputSchema)))
+		binary.LittleEndian.PutUint64(frame[:8], uint64(len(tool.InputSchema)))
+		binary.LittleEndian.PutUint64(frame[8:], uint64(len(tool.OutputSchema)))
 		_, _ = h.Write(frame[:])
 		_, _ = h.Write(tool.InputSchema)
 		_, _ = h.Write(tool.OutputSchema)
@@ -128,6 +127,11 @@ func contentDigest(raw []byte, tools []Tool) Digest {
 }
 
 func (c *Catalog) Verify() error {
+	for i := range c.tools {
+		if c.tools[i].Index != i {
+			return errors.New("tool catalog: shared index changed")
+		}
+	}
 	raw, err := json.Marshal(c.tools)
 	if err != nil {
 		return err

@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"slices"
 	"testing"
+	"time"
 
 	"github.com/compozy/compozy/internal/store"
 	"github.com/compozy/compozy/internal/store/sessionrows"
@@ -98,6 +99,7 @@ func captureCatalogReaders(t *testing.T, repo *SessionRepo) {
 			q.Pinned = store.SessionPinnedOnly
 		}
 		queries = append(queries, q)
+		capturePageVariants(t, repo, q)
 	}
 	base.Sort = "recent"
 	base.ExcludeIDs = []string{"live"}
@@ -129,6 +131,37 @@ func captureCatalogReaders(t *testing.T, repo *SessionRepo) {
 			if _, err := repo.SessionCatalogAncestors(ctx, q, []string{"parent"}); err != nil {
 				t.Fatalf("ancestors %s: %v", q.Sort, err)
 			}
+		}
+	}
+}
+
+func capturePageVariants(t *testing.T, repo *SessionRepo, q store.SessionCatalogPageQuery) {
+	t.Helper()
+	at := time.Date(2026, 12, 21, 0, 0, 0, 0, time.UTC)
+	cursor := &store.SessionCatalogPosition{
+		ID: "anchor", PrimaryAt: at, SecondaryAt: at, CreatedAt: at,
+		Name: new("anchor"), NavigatorBand: new(1), AttentionRank: store.SessionCatalogAttentionRankFinished,
+		ManualFolderRank: new(0), ManualPosition: new(0), PinPosition: new(0), PinRootID: "anchor",
+	}
+	for _, variant := range []struct {
+		archive   store.SessionArchiveFilter
+		after     *store.SessionCatalogPosition
+		skipTotal bool
+	}{
+		{store.SessionArchiveExclude, nil, true},
+		{store.SessionArchiveInclude, cursor, false},
+		{store.SessionArchiveOnly, cursor, true},
+	} {
+		q.Archive, q.After, q.SkipTotal = variant.archive, variant.after, variant.skipTotal
+		if _, err := repo.PageSessions(t.Context(), q); err != nil {
+			t.Fatalf(
+				"page %s archive=%s cursor=%t skipTotal=%t: %v",
+				q.Sort,
+				q.Archive,
+				q.After != nil,
+				q.SkipTotal,
+				err,
+			)
 		}
 	}
 }

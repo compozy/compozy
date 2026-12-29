@@ -133,17 +133,32 @@ func (c *Cache) load(ctx context.Context, it *item, load func(context.Context) (
 		return
 	}
 	it.entry, it.err = entry, err
-	if err != nil || size > maxBytes || entry.PartsPatch != nil {
+	if err != nil || entry.PartsPatch != nil || !c.makeRoom(size) {
 		delete(c.entries, it.key)
 	} else {
-		for c.bytes+size > maxBytes {
-			c.remove(c.lru.Back().Value.(*item))
-		}
 		it.bytes = size
 		it.element = c.lru.PushFront(it)
 		c.bytes += size
 	}
 	close(it.ready)
+}
+
+func (c *Cache) makeRoom(size int64) bool {
+	if size > maxBytes {
+		return false
+	}
+	for c.bytes+size > maxBytes {
+		last := c.lru.Back()
+		if last == nil {
+			return false
+		}
+		oldest, ok := last.Value.(*item)
+		if !ok {
+			return false
+		}
+		c.remove(oldest)
+	}
+	return true
 }
 
 func (c *Cache) remove(it *item) {

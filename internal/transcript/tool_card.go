@@ -43,7 +43,8 @@ func BuildToolCard(part UIMessagePart) *ToolCard {
 		return nil
 	}
 	input := cardInput(args)
-	card := &ToolCard{ToolCardDetails: ToolCardDetails{Omitted: true, Bytes: size}}
+	card := &ToolCard{}
+	card.Omitted, card.Bytes = true, size
 	images := partImages{}
 	images.collect(part)
 	for _, img := range images {
@@ -53,7 +54,7 @@ func BuildToolCard(part UIMessagePart) *ToolCard {
 	card.readOutcome(part, result)
 	card.Expandable = card.Outcome != cardEmpty || result.raw != nil ||
 		cardInputExpandable(tool, input, part.ToolTarget)
-	if tool == "Edit" || tool == "Write" {
+	if tool == editToolName || tool == writeToolName {
 		card.readFile(tool, input)
 	}
 	card.readTerminal(result.raw)
@@ -157,7 +158,7 @@ func cardInputExpandable(tool string, input map[string]any, target string) bool 
 		return true
 	}
 	switch tool {
-	case "Bash", "Write", "Edit", "Grep", "Glob", "TodoWrite":
+	case "Bash", writeToolName, editToolName, "Grep", "Glob", "TodoWrite":
 		return target != ""
 	}
 	return false
@@ -180,9 +181,10 @@ func readCardOutput(output json.RawMessage) cardOutput {
 	}
 	if obj, ok := value.(map[string]any); ok {
 		if _, event := obj["type"].(string); event {
-			raw, _ := obj["raw"].(map[string]any)
-			result := cardOutput{raw: raw, err: nestedString(obj, "error")}
-			if raw == nil {
+			result := cardOutput{err: nestedString(obj, "error")}
+			if raw, found := obj["raw"].(map[string]any); found {
+				result.raw = raw
+			} else {
 				result.text = nestedString(obj, "text")
 			}
 			return result
@@ -234,20 +236,33 @@ func cardHasPatch(raw map[string]any) bool {
 
 func cardHasEnvelope(raw map[string]any) bool {
 	for _, value := range []any{raw, raw["rawOutput"], raw["raw_output"]} {
-		row, _ := value.(map[string]any)
-		meta, _ := row["_meta"].(map[string]any)
-		if nestedBool(row, "truncated") ||
+		row, ok := value.(map[string]any)
+		if !ok {
+			continue
+		}
+		if nestedBool(row, "truncated") || cardHasArtifacts(row["artifacts"]) ||
 			firstNonEmpty(nestedString(row, "preview"), extractLegacyContentText(row["content"])) != "" {
 			return true
 		}
-		for _, items := range []any{row["artifacts"], meta["compozy/artifacts"]} {
-			refs, _ := items.([]any)
-			for _, ref := range refs {
-				artifact, _ := ref.(map[string]any)
-				if _, ok := artifact["uri"].(string); ok {
-					return true
-				}
-			}
+		if meta, found := row["_meta"].(map[string]any); found && cardHasArtifacts(meta["compozy/artifacts"]) {
+			return true
+		}
+	}
+	return false
+}
+
+func cardHasArtifacts(value any) bool {
+	refs, ok := value.([]any)
+	if !ok {
+		return false
+	}
+	for _, ref := range refs {
+		artifact, found := ref.(map[string]any)
+		if !found {
+			continue
+		}
+		if _, hasURI := artifact["uri"].(string); hasURI {
+			return true
 		}
 	}
 	return false

@@ -258,7 +258,7 @@ func (c *registryPolicyCache) lookup(key policyCacheKey) (policyCacheEntry, bool
 	return entry.value, true
 }
 
-func (c *registryPolicyCache) store(key policyCacheKey, views []ToolView) uint64 {
+func (c *registryPolicyCache) store(key policyCacheKey, views []ToolView) {
 	snapshotID := nextPolicySnapshotID.Add(1)
 	c.mu.Lock()
 	if c.entries == nil {
@@ -272,7 +272,6 @@ func (c *registryPolicyCache) store(key policyCacheKey, views []ToolView) uint64
 	c.entries[key] = recent
 	c.mu.Unlock()
 	registerPolicySnapshot(views, snapshotID)
-	return snapshotID
 }
 
 type weakToolViewKey struct {

@@ -59,7 +59,7 @@ type ListQuery struct {
 	Labels           *store.LabelQuery
 	AnnotationFilter *store.SessionAnnotationFilter
 	Facets           *store.SessionListFacets
-	RowIDs           []string
+	Rows             *RowSelection
 	Columns          []string
 	Subagents        string
 	ReadScope        store.ReadScope

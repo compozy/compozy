@@ -3121,7 +3121,6 @@ func TestMCPToolListCache(t *testing.T) {
 		for _, entry := range executor.toolCache.normalizations {
 			check(entry.discovery)
 		}
-
 	})
 
 	// Invariant: a schema has one descriptor digest and one listing fingerprint in both forms.

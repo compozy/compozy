@@ -26,6 +26,17 @@ type sessionRowParts struct {
 	capabilities bool
 }
 
+// RegisterSessionCatalogRoutes registers the global list and its related reads on HTTP and UDS.
+func RegisterSessionCatalogRoutes(sessions gin.IRouter, handlers *BaseHandlers) {
+	sessions.GET("", handlers.ListSessions)
+	sessions.GET("/facets", handlers.ListSessionFacets)
+	sessions.GET("/rows", handlers.ListSessionRows)
+	sessions.GET("/catalog-stream", handlers.StreamSessionCatalog)
+	sessions.GET("/attention-summary", handlers.SessionAttentionSummary)
+	sessions.GET("/finished-summary", handlers.SummarizeFinishedSessions)
+	sessions.GET("/agent-choices", handlers.ListSessionAgentChoices)
+}
+
 // ListSessions returns one bounded page from the shared public session catalog.
 func (h *BaseHandlers) ListSessions(c *gin.Context) {
 	h.listSessionCatalog(c, false)
@@ -36,10 +47,10 @@ func (h *BaseHandlers) listSessionCatalog(c *gin.Context, rows bool) {
 	if !h.requireOperatorOrGrantedAgent(c, "session catalog") {
 		return
 	}
-	var ids []string
+	var selection *session.RowSelection
 	if rows {
-		ids = requestedSessionIDs(c)
-		if len(ids) == 0 {
+		selection = requestedSessionRows(c)
+		if selection == nil {
 			return
 		}
 	}
@@ -62,7 +73,7 @@ func (h *BaseHandlers) listSessionCatalog(c *gin.Context, rows bool) {
 		return
 	}
 	if rows {
-		query = sessionRowsQuery(&query, ids)
+		query = sessionRowsQuery(&query, selection)
 	} else if !h.applySessionCatalogOptions(c, &query) {
 		return
 	}
@@ -86,7 +97,7 @@ func (h *BaseHandlers) listSessionCatalog(c *gin.Context, rows bool) {
 		return
 	}
 	if rows {
-		h.respondSessionRows(c, page, ids, parts)
+		h.respondSessionRows(c, page, selection.IDs(), parts)
 		return
 	}
 	response, err := h.sessionCatalogPageResponse(c.Request.Context(), page, query.SkipTotal, parts)

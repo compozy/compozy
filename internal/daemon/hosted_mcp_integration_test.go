@@ -19,6 +19,7 @@ import (
 	"runtime"
 	"slices"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -115,7 +116,11 @@ func TestHostedMCPDelegationIntegration(t *testing.T) {
 
 type hostedTransportRegistry struct{ tools.Registry }
 
-func (hostedTransportRegistry) Call(_ context.Context, _ tools.Scope, req tools.CallRequest) (tools.ToolResult, error) {
+func (r hostedTransportRegistry) Call(
+	ctx context.Context,
+	scope tools.Scope,
+	req tools.CallRequest,
+) (tools.ToolResult, error) {
 	var input struct {
 		Name string `json:"name"`
 	}
@@ -123,6 +128,8 @@ func (hostedTransportRegistry) Call(_ context.Context, _ tools.Scope, req tools.
 		return tools.ToolResult{}, err
 	}
 	switch input.Name {
+	case "compozy":
+		return r.Registry.Call(ctx, scope, req)
 	case "missing":
 		return tools.ToolResult{}, tools.NewToolError(
 			tools.ErrorCodeNotFound,
@@ -149,19 +156,43 @@ func (hostedTransportRegistry) Call(_ context.Context, _ tools.Scope, req tools.
 	return tools.ToolResult{Content: []tools.ToolContent{{Type: "text", Text: "ok"}}}, nil
 }
 
-func hostedNativeTransportFixture(t *testing.T) (tools.Registry, mcp.HostedLaunchRequest) {
+type hostedTransportApprovals chan terminalApprovalCaptureCall
+
+func (approvals hostedTransportApprovals) RequestToolApproval(
+	ctx context.Context, scope tools.Scope, request *tools.CallRequest, view *tools.ToolView,
+) error {
+	capture := &terminalApprovalCapture{}
+	if err := capture.RequestToolApproval(ctx, scope, request, view); err != nil {
+		return err
+	}
+	select {
+	case approvals <- capture.calls[0]:
+		return nil
+	default:
+		return errors.New("unexpected hosted approval")
+	}
+}
+
+func hostedNativeTransportFixture(
+	t *testing.T,
+	approvals tools.ApprovalBridge,
+) (tools.Registry, mcp.HostedLaunchRequest) {
 	t.Helper()
 	sessions := &nativeSessionAgentManager{
 		StubSessionManager: *nativeTestSessionManager("ws"),
 		agent:              testPromptAgent("Read fixture skills."),
 	}
 	workspace := nativeTestWorkspaceService(t)
-	registry := newDaemonNativeRegistry(t, &daemonNativeToolsDeps{
+	policy := nativeApproveAllPolicyInputs()
+	if approvals != nil {
+		policy.SystemPermissionMode = tools.PermissionModeDenyAll
+	}
+	registry := newDaemonNativeRegistryWithPolicyResolverAndWorkspaceAccess(t, &daemonNativeToolsDeps{
 		Skills:            newLoadedNativeSkillRegistry(t),
 		Sessions:          sessions,
 		Workspaces:        workspace,
 		WorkspaceResolver: workspace,
-	}, nativeApproveAllPolicyInputs())
+	}, tools.NewStaticPolicyInputResolver(policy), nil, tools.WithApprovalBridge(approvals))
 	req := mcp.HostedLaunchRequest{
 		SessionID:   "sess-1",
 		ProfileID:   store.DefaultProfileID,
@@ -175,7 +206,8 @@ func hostedNativeTransportFixture(t *testing.T) (tools.Registry, mcp.HostedLaunc
 // Invariant: the hosted service preserves native results and counts only ready launches in the doctor.
 func TestHostedMCPTransportIntegration(t *testing.T) {
 	t.Parallel()
-	registry, req := hostedNativeTransportFixture(t)
+	approvals := make(hostedTransportApprovals, 2)
+	registry, req := hostedNativeTransportFixture(t, approvals)
 	proxy, launch := newHostedTransport(t, hostedTransportRegistry{registry}, req, "run", 1)
 	httpEndpoint := hostedTransportHTTP(t, proxy, launch, req.SessionID)
 	direct := hostedHTTPExchange(t, httpEndpoint)
@@ -208,7 +240,7 @@ func TestHostedMCPTransportIntegration(t *testing.T) {
 		t.Fatal(err)
 	}
 	stdio := hostedStdioExchange(t, proxy, stdioLaunch, req.SessionID)
-	for i, name := range []string{"ok", "missing", "approval", "image", "large"} {
+	for i, name := range []string{"ok", "missing", "approval", "compozy", "image", "large"} {
 		request := fmt.Sprintf(
 			`{"jsonrpc":"2.0","id":%d,"method":"tools/call","params":{"name":"compozy__skill_view","arguments":{"name":%q}}}`,
 			i+1,
@@ -232,6 +264,24 @@ func TestHostedMCPTransportIntegration(t *testing.T) {
 			payload, _ := left.Result.Structured["error"].(map[string]any)
 			if payload["code"] != string(want) {
 				t.Fatalf("hosted error = %v, want %s", payload, want)
+			}
+		case "compozy":
+			skill, _ := left.Result.Structured["skill"].(map[string]any)
+			body, _ := left.Result.Structured["content"].(string)
+			if skill["name"] != "compozy" || body == "" {
+				t.Fatal("the approved call did not read the bundled skill")
+			}
+			for _, sessionID := range []string{"sess-1", "sess-2"} {
+				select {
+				case approval := <-approvals:
+					if approval.scope.SessionID != sessionID || approval.scope.RunID != "run" ||
+						approval.request.ToolID != tools.ToolIDSkillView || approval.request.ApprovalToken != "" ||
+						!approval.view.Decision.ApprovalRequired {
+						t.Fatal("approval did not match the hosted call")
+					}
+				default:
+					t.Fatal("the hosted call ran without an approval")
+				}
 			}
 		case "image":
 			if content.Type != "image" || content.Data != "aW1n" || content.MIMEType != "image/png" {
@@ -261,6 +311,101 @@ func TestHostedMCPTransportIntegration(t *testing.T) {
 	counts(0, 0)
 }
 
+type hostedShutdownRegistry struct {
+	tools.Registry
+	calls          atomic.Int32
+	started, ended chan struct{}
+}
+
+func (r *hostedShutdownRegistry) Call(
+	ctx context.Context,
+	_ tools.Scope,
+	_ tools.CallRequest,
+) (tools.ToolResult, error) {
+	if r.calls.Add(1) != 1 {
+		return tools.ToolResult{}, errors.New("unexpected call after shutdown")
+	}
+	close(r.started)
+	<-ctx.Done()
+	close(r.ended)
+	return tools.ToolResult{}, ctx.Err()
+}
+
+// The session manager must revoke the launch even while its HTTP listener remains open.
+func TestHostedMCPShutdownIntegration(t *testing.T) {
+	t.Parallel()
+	native, _ := hostedNativeTransportFixture(t, nil)
+	registry := &hostedShutdownRegistry{Registry: native, started: make(chan struct{}), ended: make(chan struct{})}
+	proxy := newHostedTransportProxy(t, registry)
+	d, manager, workspace := newSubagentDaemonWithSetup(t, nil, "", func(d *Daemon) {
+		factory := d.newSessionManager
+		d.newSessionManager = func(ctx context.Context, deps SessionManagerDeps) (SessionManager, error) {
+			deps.HostedMCP = hostedMCPLauncher(proxy.service)
+			return factory(ctx, deps)
+		}
+	})
+	parent, _ := startSubagentIntegrationParent(t, manager, workspace)
+	run, err := manager.ActivePromptRun(t.Context(), parent.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	launch := launchHostedTransport(t, proxy.service, mcp.HostedLaunchRequest{
+		SessionID: parent.ID, WorkspaceID: workspace, ProfileID: parent.Info().ProfileID,
+		AgentName: parent.Info().AgentName, EagerTools: true,
+	}, run.RunID, run.Generation)
+	endpoint := hostedTransportHTTP(t, proxy, launch, parent.ID)
+	const payload = `{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"compozy__skill_view","arguments":{"name":"compozy"}}}`
+	client := &http.Client{Timeout: 2 * d.gracefulShutdownTimeout()}
+	defer client.CloseIdleConnections()
+	post := func() (int, error) {
+		req, err := http.NewRequestWithContext(t.Context(), http.MethodPost, endpoint.URL(), strings.NewReader(payload))
+		if err != nil {
+			return 0, err
+		}
+		req.Header.Set("Authorization", endpoint.AuthorizationHeader())
+		req.Header.Set("Content-Type", "application/json")
+		req.Header.Set("Accept", "application/json, text/event-stream")
+		req.Header.Set("Mcp-Protocol-Version", "2025-06-18")
+		res, err := client.Do(req)
+		if err != nil {
+			return 0, err
+		}
+		_, err = io.Copy(io.Discard, res.Body)
+		return res.StatusCode, errors.Join(err, res.Body.Close())
+	}
+	done := make(chan error, 1)
+	go func() {
+		_, err := post()
+		done <- err
+	}()
+	select {
+	case <-registry.started:
+	case err := <-done:
+		t.Fatalf("the hosted call ended before shutdown: %v", err)
+	case <-time.After(10 * time.Second):
+		t.Fatal("the daemon did not start the hosted call")
+	}
+	budget := d.gracefulShutdownTimeout()
+	ctx, cancel := context.WithTimeout(t.Context(), budget)
+	defer cancel()
+	if err := d.Shutdown(ctx); err != nil || ctx.Err() != nil {
+		t.Fatalf("daemon shutdown exceeded its %s budget or failed: %v", budget, err)
+	}
+	select {
+	case <-registry.ended:
+	default:
+		t.Fatal("the daemon returned before it canceled the hosted tool")
+	}
+	select {
+	case <-done:
+	case <-ctx.Done():
+		t.Fatal("the client did not observe the end of the hosted call")
+	}
+	if code, err := post(); err != nil || code != http.StatusGone || registry.calls.Load() != 1 {
+		t.Fatalf("old token after shutdown = HTTP %d, calls = %d: %v", code, registry.calls.Load(), err)
+	}
+}
+
 func newHostedTransport(
 	t *testing.T,
 	registry tools.Registry,
@@ -268,6 +413,12 @@ func newHostedTransport(
 	runID string,
 	generation int64,
 ) (*hostedSkillTestClient, compozyconfig.MCPServer) {
+	t.Helper()
+	proxy := newHostedTransportProxy(t, registry)
+	return proxy, launchHostedTransport(t, proxy.service, req, runID, generation)
+}
+
+func newHostedTransportProxy(t *testing.T, registry tools.Registry) *hostedSkillTestClient {
 	t.Helper()
 	executable, err := os.Executable()
 	if err != nil {
@@ -298,6 +449,13 @@ func newHostedTransport(
 	router := gin.New()
 	udsapi.RegisterRoutes(router, &udsapi.Handlers{BaseHandlers: core.NewBaseHandlers(nil), HostedMCP: service})
 	proxy.router = router
+	return proxy
+}
+
+func launchHostedTransport(
+	t *testing.T, service *mcp.HostedService, req mcp.HostedLaunchRequest, runID string, generation int64,
+) compozyconfig.MCPServer {
+	t.Helper()
 	launch, err := service.Launch(t.Context(), req)
 	if err != nil {
 		t.Fatal(err)
@@ -309,7 +467,7 @@ func newHostedTransport(
 	if err := service.BindRun(t.Context(), req.SessionID, runID, generation); err != nil {
 		t.Fatal(err)
 	}
-	return proxy, launch
+	return launch
 }
 
 func hostedTransportHTTP(
@@ -465,7 +623,7 @@ func TestHostedMCPHeapIntegration(t *testing.T) {
 		t.Log(string(output))
 		return
 	}
-	registry, req := hostedNativeTransportFixture(t)
+	registry, req := hostedNativeTransportFixture(t, nil)
 	proxy, launch := newHostedTransport(t, registry, req, "run", 1)
 	connect := func(server compozyconfig.MCPServer) {
 		t.Helper()

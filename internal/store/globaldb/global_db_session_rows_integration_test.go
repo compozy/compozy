@@ -182,6 +182,20 @@ func TestSavedSessionFacetContract(t *testing.T) {
 		f.equalFacets(t, q)
 		q.WorkspaceIDs = []string{other}
 		f.equalFacets(t, q)
+
+		// Change only the interaction. A session write would mask a missing interaction hook.
+		q = f.q
+		q.Overlay = &store.SessionCatalogOverlay{FacetIDs: []string{"live"}}
+		if got := f.equalFacets(t, q); got.Facets.TerminalApprovals != 1 {
+			t.Fatalf("initial approvals=%+v", got)
+		}
+		before := f.loader.loads
+		f.write(t, `UPDATE session_pending_interactions SET payload_json='{"tool_id":"compozy__read"}'
+ WHERE interaction_id='live-approval'`)
+		if got := f.equalFacets(t, q); got.Facets.TerminalApprovals != 0 || f.loader.loads != before+1 ||
+			f.loader.last.All || !slices.Equal(f.loader.last.SessionIDs, []string{"live"}) {
+			t.Fatalf("changed approval=%+v change=%+v loads=%d", got, f.loader.last, f.loader.loads)
+		}
 	})
 }
 
@@ -293,9 +307,10 @@ func TestSessionRowPublication(t *testing.T) {
 				}
 			case 2:
 				exec("PRAGMA defer_foreign_keys = ON")
-				exec("UPDATE sessions SET name='discarded',profile_id='missing'")
-				if err := tx.Commit(); err == nil {
-					t.Fatal("commit accepted a missing profile")
+				// An owner change fails in a BEFORE trigger. The worktree FK fails at commit.
+				exec("UPDATE sessions SET name='discarded',worktree_id='missing'")
+				if err := tx.Commit(); !isSQLiteForeignKeyConstraint(err) {
+					t.Fatalf("commit error = %v, want a deferred worktree constraint", err)
 				}
 			}
 			if got := f.equal(t); len(got.Sessions) != 1 || got.Sessions[0].Name != "kept" {
@@ -315,10 +330,25 @@ func TestSessionRowPublication(t *testing.T) {
 			t.Fatalf("trigger=%+v", got)
 		}
 		f.write(t, `INSERT INTO session_folders VALUES ('folder',?,?,'Folder',1,'t','t')`, store.DefaultProfileID, ws)
+		f.write(t, `INSERT INTO session_folders VALUES ('other',?,?,'Other',2,'t','t')`, store.DefaultProfileID, ws)
 		f.write(t, `INSERT INTO session_placements VALUES ('saved',?,?,'folder',0,'t')`, store.DefaultProfileID, ws)
 		f.q.Folder = "folder"
 		if got := f.equal(t); got.Total != 1 {
 			t.Fatalf("folder membership=%+v", got)
+		}
+		f.write(t, `UPDATE session_placements SET folder_id='other' WHERE session_id='saved'`)
+		if got := f.equal(t); got.Total != 0 || f.loader.last.All ||
+			!slices.Equal(f.loader.last.SessionIDs, []string{"saved"}) {
+			t.Fatalf("old folder=%+v change=%+v", got, f.loader.last)
+		}
+		f.q.Folder = "other"
+		if got := f.equal(t); got.Total != 1 {
+			t.Fatalf("new folder=%+v", got)
+		}
+		f.write(t, `UPDATE session_placements SET folder_id='folder' WHERE session_id='saved'`)
+		f.q.Folder = "folder"
+		if got := f.equal(t); got.Total != 1 {
+			t.Fatalf("restored folder membership=%+v", got)
 		}
 		f.write(t, `DELETE FROM session_folders WHERE id='folder'`)
 		if got := f.equal(t); got.Total != 0 {

@@ -249,7 +249,8 @@ func (e *CallExecutor) RetainCatalogSources(sources []toolspkg.SourceRef) {
 		active[source] = true
 	}
 	e.owners.entries.Range(func(source, _ any) bool {
-		if !active[toolspkg.MCPDeclarationSource(source.(toolspkg.SourceRef))] {
+		ref, ok := source.(toolspkg.SourceRef)
+		if !ok || !active[toolspkg.MCPDeclarationSource(ref)] {
 			e.owners.entries.Delete(source)
 		}
 		return true

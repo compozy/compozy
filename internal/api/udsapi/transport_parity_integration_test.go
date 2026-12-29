@@ -4468,6 +4468,71 @@ func assertTransportTraceBoundaries(
 	}
 }
 
+// Compare the JSON fields to distinguish an absent label field from an empty or null value.
+func assertTransportSessionRows(
+	t *testing.T, transport string, listBody, rowBody []byte, want []string,
+) {
+	t.Helper()
+	type response struct {
+		Sessions []map[string]any `json:"sessions"`
+		Missing  []string         `json:"missing"`
+	}
+	var list, rows response
+	if err := json.Unmarshal(listBody, &list); err != nil {
+		t.Fatalf("%s decode catalog: %v", transport, err)
+	}
+	if err := json.Unmarshal(rowBody, &rows); err != nil {
+		t.Fatalf("%s decode rows: %v", transport, err)
+	}
+	if !slices.Equal(rows.Missing, []string{"absent"}) || len(rows.Sessions) != len(want) {
+		t.Fatalf("%s row count = %d, missing = %v", transport, len(rows.Sessions), rows.Missing)
+	}
+	byID := make(map[string]map[string]any, len(list.Sessions))
+	for _, row := range list.Sessions {
+		id, ok := row["id"].(string)
+		if !ok || id == "" {
+			t.Fatalf("%s catalog row has no session ID", transport)
+		}
+		for _, field := range []string{"label_root_id", "label_revision", "session_labels", "label_sort_key", "label_last_activity_at"} {
+			delete(row, field)
+		}
+		byID[id] = row
+	}
+	for index, id := range want {
+		expected := byID[id]
+		if expected == nil || !reflect.DeepEqual(rows.Sessions[index], expected) {
+			t.Fatalf("%s row %s = %#v, want catalog fields %#v", transport, id, rows.Sessions[index], expected)
+		}
+	}
+}
+
+// Stop the test sessions before the two reads so supervision cannot change a field between requests.
+func seedTransportSessionRows(t *testing.T, h *e2etest.RuntimeHarness) []string {
+	t.Helper()
+	var ids []string
+	for _, name := range []string{"Parent", "Child"} {
+		input := compozycontract.CreateSessionRequest{
+			AgentName: transportUDSAutomationAgent, WorkspacePath: h.WorkspaceRoot, Name: name,
+		}
+		if len(ids) > 0 {
+			input.ParentSessionID = ids[0]
+		}
+		created, err := h.CreateSession(t.Context(), input)
+		if err != nil {
+			t.Fatal(err)
+		}
+		waitForTransportSessionActive(t, t.Context(), h, created)
+		ids = append(ids, created.ID)
+	}
+	slices.Reverse(ids)
+	for _, id := range ids {
+		if err := h.StopSession(t.Context(), id); err != nil {
+			t.Fatal(err)
+		}
+	}
+	return ids
+}
+
 func TestUDSTransportAppTokenLifecycleMatchesHTTP(t *testing.T) {
 	acpmock.RequireDriver(t)
 	t.Parallel()
@@ -4475,7 +4540,12 @@ func TestUDSTransportAppTokenLifecycleMatchesHTTP(t *testing.T) {
 		"Should manage one durable credential through both transports and enforce browser boundaries [IT-001 IT-002 IT-009]",
 		func(t *testing.T) {
 			t.Parallel()
-			harness := e2etest.StartRuntimeHarness(t, &e2etest.RuntimeHarnessOptions{})
+			harness := e2etest.StartRuntimeHarness(t, &e2etest.RuntimeHarnessOptions{
+				MockAgents: []e2etest.MockAgentSpec{{
+					FixturePath:  transportMockFixturePath(t, "automation_task_fixture.json"),
+					FixtureAgent: "automation-runner", AgentName: transportUDSAutomationAgent,
+				}},
+			})
 			clients, err := harness.TransportClients()
 			if err != nil {
 				t.Fatalf("TransportClients() error = %v", err)
@@ -4594,6 +4664,48 @@ func TestUDSTransportAppTokenLifecycleMatchesHTTP(t *testing.T) {
 				!slices.Equal(rows.Missing, []string{"absent"}) {
 				t.Fatalf("app token session rows = %s, error = %v", body, err)
 			}
+			ids := seedTransportSessionRows(t, harness)
+			selection := "&session_id=" + url.QueryEscape(ids[0]) + "&session_id=absent&session_id=" +
+				url.QueryEscape(ids[1]) + "&session_id=" + url.QueryEscape(ids[0])
+			for _, reader := range []struct {
+				name    string
+				uds     bool
+				headers map[string]string
+			}{
+				{"HTTP", false, nil}, {"UDS", true, nil}, {"restricted app token", false, browserHeaders},
+			} {
+				for _, endpoint := range []struct {
+					rows  string
+					flags string
+				}{
+					{rowsPath, ""},
+					{"/api/workspaces/" + url.PathEscape(harness.WorkspaceID) + "/sessions/rows?include_capabilities=false", "&include_capabilities=false"},
+				} {
+					counted := request(
+						reader.uds,
+						http.MethodGet,
+						listPath+"&include_labels=true"+endpoint.flags,
+						"",
+						reader.headers,
+						http.StatusOK,
+					)
+					selected := request(
+						reader.uds,
+						http.MethodGet,
+						endpoint.rows+selection,
+						"",
+						reader.headers,
+						http.StatusOK,
+					)
+					assertTransportSessionRows(t, reader.name, counted, selected, ids)
+				}
+			}
+			blocked := maps.Clone(browserHeaders)
+			blocked["Origin"] = "https://other.example.com"
+			decodeError(
+				request(false, http.MethodGet, rowsPath+selection, "", blocked, http.StatusForbidden),
+				"app_origin_not_allowed",
+			)
 			// Existing local privileges remain unchanged, including mutations and vault reads.
 			resolveBody, err := json.Marshal(compozycontract.ResolveWorkspaceRequest{Path: harness.WorkspaceRoot})
 			if err != nil {

@@ -40,7 +40,9 @@ func measureSessionFootprint(t *testing.T) {
 	for i := range databases {
 		databases[i] = openTestSessionDB(t, fmt.Sprintf("sess-footprint-%d", i))
 	}
-	seedWriterPages(t, databases...)
+	for _, db := range databases {
+		createCacheFixture(t, db)
+	}
 	footprint := func() uint64 {
 		t.Helper()
 		// Apply the same Go heap policy at each measurement to isolate SQLite.
@@ -52,14 +54,28 @@ func measureSessionFootprint(t *testing.T) {
 		return current
 	}
 	var firstIdle uint64
+	// Each session reads through its own read pool. Idle readers close after one
+	// minute, so each cycle must read the same data on both paths.
+	readCachePages(t, databases, true)
 	for cycle := 1; cycle <= 3; cycle++ {
 		time.Sleep(15 * time.Second)
+		before := store.SQLiteCacheBytes()
 		full := sampleWriterCaches(t, databases...)
-		peak := footprint()
+		// Only writer checkouts changed the total. Reader pages cannot satisfy the writer floor.
+		if growth := full - before; growth < int64(len(databases))*(1500<<10) {
+			t.Fatalf("writer caches grew by only %d bytes in cycle %d", growth, cycle)
+		}
+		for _, db := range databases {
+			if err := db.readDB.PingContext(t.Context()); err != nil {
+				t.Fatal(err)
+			}
+		}
+		peak, all := footprint(), store.SQLiteCacheBytes()
 		time.Sleep(2 * time.Minute)
 		synctest.Wait()
 		idle, released := footprint(), store.SQLiteCacheBytes()
-		t.Logf("cycle=%d peak=%d idle=%d cache_before=%d cache_after=%d", cycle, peak, idle, full, released)
+		t.Logf("cycle=%d peak=%d idle=%d cache_before=%d cache_after=%d reader_growth=%d",
+			cycle, peak, idle, full, released, all-full)
 		if full < int64(len(databases))*(1500<<10) || released >= full/2 {
 			t.Fatalf("writer caches = %d before release, %d after release", full, released)
 		}
@@ -76,7 +92,10 @@ func measureSessionFootprint(t *testing.T) {
 			if stats := db.db.Stats(); stats.Idle != 2 || stats.OpenConnections != 2 {
 				t.Fatalf("writer connections after idle release = %+v", stats)
 			}
+			if stats := db.readDB.Stats(); stats.OpenConnections != 0 {
+				t.Fatalf("reader connections after idle release = %+v", stats)
+			}
 		}
-		readWriterPages(t, databases...)
+		readCachePages(t, databases, true)
 	}
 }

@@ -9,6 +9,7 @@ import (
 	"github.com/compozy/compozy/internal/acp"
 	"github.com/compozy/compozy/internal/api/contract"
 	"github.com/compozy/compozy/internal/session"
+	"github.com/compozy/compozy/internal/sse"
 	"github.com/compozy/compozy/internal/store"
 	"github.com/gin-gonic/gin"
 )
@@ -349,14 +350,14 @@ func (h *BaseHandlers) pushAndStreamSessionTranscript(
 	defer keepAlive.Stop()
 	commandRefresh := time.NewTicker(time.Second)
 	defer commandRefresh.Stop()
-	pace := newTranscriptFlushPace()
-	defer pace.timer.Stop()
+	pace := sse.NewTranscriptPace()
+	defer pace.Stop()
 	var pending *store.SessionEvent
 	currentInfo := info
 	refresh := func() (keepStreaming bool) {
 		event := pending
 		pending = nil
-		pace.flush(writer, func(frame FlushWriter) {
+		flushTranscriptFrame(pace, writer, func(frame FlushWriter) {
 			state, currentInfo, keepStreaming = h.refreshTranscriptWake(
 				c.Request.Context(), frame, sessionID, currentInfo, state, limit, event,
 			)
@@ -384,7 +385,7 @@ func (h *BaseHandlers) pushAndStreamSessionTranscript(
 				return
 			}
 			state = updated
-		case <-pace.due:
+		case <-pace.Due():
 			if !refresh() {
 				return
 			}
@@ -410,7 +411,7 @@ func (h *BaseHandlers) pushAndStreamSessionTranscript(
 			}
 			pending = &event
 			if !immediate {
-				pace.schedule()
+				pace.Schedule()
 			} else if !refresh() {
 				return
 			}

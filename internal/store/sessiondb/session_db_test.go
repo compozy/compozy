@@ -135,34 +135,43 @@ func TestSessionDBIdleWriterCaches(t *testing.T) {
 	}
 }
 
-// WAL frames fill the page caches even when SQLite can map the main database.
-func seedWriterPages(t *testing.T, databases ...*SessionDB) {
+func seedWriterPages(t *testing.T, db *SessionDB) {
 	t.Helper()
-	for _, db := range databases {
-		if _, err := db.db.ExecContext(
-			t.Context(),
-			"CREATE TABLE cache_fixture (id INTEGER PRIMARY KEY, payload BLOB)",
-		); err != nil {
-			t.Fatal(err)
-		}
-		if _, err := db.db.ExecContext(t.Context(), `WITH RECURSIVE ids(i) AS (
+	createCacheFixture(t, db)
+	readCachePages(t, []*SessionDB{db}, false)
+}
+
+// WAL frames fill the page caches even when SQLite can map the main database.
+func createCacheFixture(t *testing.T, db *SessionDB) {
+	t.Helper()
+	if _, err := db.db.ExecContext(
+		t.Context(),
+		"CREATE TABLE cache_fixture (id INTEGER PRIMARY KEY, payload BLOB)",
+	); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.db.ExecContext(t.Context(), `WITH RECURSIVE ids(i) AS (
         VALUES(1) UNION ALL SELECT i+1 FROM ids WHERE i < 2048
     ) INSERT INTO cache_fixture SELECT i, zeroblob(900) FROM ids`); err != nil {
-			t.Fatal(err)
-		}
+		t.Fatal(err)
 	}
-	readWriterPages(t, databases...)
 }
 
 // SQLite shares its eviction list across connections. Alternate small ranges so each
-// writer reads all 2,048 rows without displacing the entire cache of its peers.
-func readWriterPages(t *testing.T, databases ...*SessionDB) {
+// connection reads all 2,048 rows without displacing the entire cache of its peers.
+func readCachePages(t *testing.T, databases []*SessionDB, includeReaders bool) {
 	t.Helper()
-	withWriterConnections(t, databases, func(writers []*sql.Conn) {
+	pools := writerCachePools(databases)
+	if includeReaders {
+		for _, db := range databases {
+			pools = append(pools, db.readDB)
+		}
+	}
+	withCacheConnections(t, pools, func(connections []*sql.Conn) {
 		const batch = 128
 		for first := 1; first <= 2048; first += batch {
 			last := first + batch - 1
-			for _, conn := range writers {
+			for _, conn := range connections {
 				var rows, sum int
 				err := conn.QueryRowContext(t.Context(), `SELECT count(*), sum(id) FROM cache_fixture
 					WHERE id BETWEEN ? AND ? AND payload = zeroblob(900)`, first, last).Scan(&rows, &sum)
@@ -174,35 +183,41 @@ func readWriterPages(t *testing.T, databases ...*SessionDB) {
 	})
 }
 
+func writerCachePools(databases []*SessionDB) []*sql.DB {
+	pools := make([]*sql.DB, 0, 2*len(databases))
+	for _, db := range databases {
+		pools = append(pools, db.db, db.db)
+	}
+	return pools
+}
+
 // ResetSession samples before a query. Borrow both writers without another table scan
 // so the first query cannot evict pages that later checkouts have yet to measure.
 func sampleWriterCaches(t *testing.T, databases ...*SessionDB) int64 {
 	t.Helper()
-	withWriterConnections(t, databases, nil)
+	withCacheConnections(t, writerCachePools(databases), nil)
 	return store.SQLiteCacheBytes()
 }
 
-func withWriterConnections(t *testing.T, databases []*SessionDB, read func([]*sql.Conn)) {
+func withCacheConnections(t *testing.T, pools []*sql.DB, read func([]*sql.Conn)) {
 	t.Helper()
-	writers := make([]*sql.Conn, 0, 2*len(databases))
+	connections := make([]*sql.Conn, 0, len(pools))
 	defer func() {
-		for _, conn := range writers {
+		for _, conn := range connections {
 			if err := conn.Close(); err != nil {
 				t.Error(err)
 			}
 		}
 	}()
-	for _, db := range databases {
-		for range 2 {
-			conn, err := db.db.Conn(t.Context())
-			if err != nil {
-				t.Fatal(err)
-			}
-			writers = append(writers, conn)
+	for _, pool := range pools {
+		conn, err := pool.Conn(t.Context())
+		if err != nil {
+			t.Fatal(err)
 		}
+		connections = append(connections, conn)
 	}
 	if read != nil {
-		read(writers)
+		read(connections)
 	}
 }
 
@@ -8805,7 +8820,8 @@ func testToolCardFixtures(t *testing.T) {
 	if len(cases) == 0 {
 		t.Fatal("no tool card fixtures")
 	}
-	for _, tc := range cases {
+	for i := range cases {
+		tc := &cases[i]
 		t.Run("Should project "+tc.Name, func(t *testing.T) {
 			t.Parallel()
 			var parts []transcript.UIMessagePart
@@ -8863,12 +8879,24 @@ func testToolCardFixtures(t *testing.T) {
 
 func testToolCardReads(t *testing.T) {
 	t.Parallel()
+	t.Run("Should omit all 200 input and output blob pairs", func(t *testing.T) {
+		t.Parallel()
+		assertToolCardPage(t, nil)
+	})
+	t.Run("Should preserve the text and JSON literal boundaries", func(t *testing.T) {
+		t.Parallel()
+		assertToolCardPage(t, []string{
+			strings.Repeat("a", 512), strings.Repeat("b", 513), strings.Repeat("c", 1023),
+			strings.Repeat("d", 1024), strings.Repeat("e", 1500), strings.Repeat(`\`, 512), strings.Repeat("🚀", 256),
+		})
+	})
+}
+
+func assertToolCardPage(t *testing.T, inputs []string) {
+	t.Helper()
 	ctx := t.Context()
 	db := openTestSessionDB(t, "sess-card-blobs")
-	inputs := []string{
-		strings.Repeat("a", 512), strings.Repeat("b", 513), strings.Repeat("c", 1023),
-		strings.Repeat("d", 1024), strings.Repeat("e", 1500), strings.Repeat(`\`, 512), strings.Repeat("🚀", 256),
-	}
+	allBlobs := len(inputs) == 0
 	for len(inputs) < 200 {
 		inputs = append(inputs, fmt.Sprintf("command-%d ", len(inputs))+strings.Repeat("xyz", 700))
 	}
@@ -8902,7 +8930,11 @@ func testToolCardReads(t *testing.T) {
 				input,
 			),
 		}
-		events = append(events, call, result(id, "stdout", output))
+		text := output
+		if allBlobs {
+			text = id + output[len(id):]
+		}
+		events = append(events, call, result(id, "stdout", text))
 	}
 	saved, err := db.RecordPersistedBatch(ctx, events)
 	if err != nil {
@@ -8937,7 +8969,7 @@ func testToolCardReads(t *testing.T) {
 			t.Fatal(err)
 		}
 		command := args["command"]
-		if len(command) == 0 || len(command) > 512 || !strings.HasPrefix(inputs[i], strings.TrimSuffix(command, "…")) ||
+		if command == "" || len(command) > 512 || !strings.HasPrefix(inputs[i], strings.TrimSuffix(command, "…")) ||
 			(len(inputs[i]) <= 512 && command != inputs[i]) ||
 			(len(inputs[i]) > 512) != slices.Contains(part.Details.InputShortened, "command") {
 			t.Fatalf("call %s command = %q, fields = %v", id, command, part.Details.InputShortened)
@@ -8966,6 +8998,8 @@ func testToolCardReads(t *testing.T) {
 		t.Fatalf("rows = %d, %v", len(rows), err)
 	}
 	for i, row := range rows {
+		input := inputs[len(rows)-1-i]
+		assertToolCardEncoding(t, queries, row.EntryKey, input, allBlobs)
 		stored := projectedMessage{row.EntryKey, row.MessageJson, row.PartCount, row.Complete != 0}
 		got, err := stored.decodeWithDetails(ctx, queries, transcript.DetailReference)
 		if err != nil || !reflect.DeepEqual(got, page.Entries[len(rows)-1-i].Message) {
@@ -9008,6 +9042,46 @@ func testToolCardReads(t *testing.T) {
 	if patch.PartsPatch == nil || len(patch.Message.Parts) != 1 || patch.Message.Parts[0].Details == nil ||
 		patch.Message.Parts[0].Details.Outcome != "failed" || len(patch.Message.Parts[0].Details.Error) > 512 {
 		t.Fatalf("late result did not update the card in the patch: %+v", patch)
+	}
+}
+
+// Inspect the persisted fields before the reference decoder can replace any blob markers.
+func assertToolCardEncoding(t *testing.T, queries *sqlcgen.Queries, key, input string, allBlobs bool) {
+	t.Helper()
+	rows, err := queries.ListTranscriptEntryParts(t.Context(), key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	literal, err := json.Marshal(input)
+	if err != nil {
+		t.Fatal(err)
+	}
+	inputEncoding := int64(contentReferenced)
+	if !allBlobs && len(literal)-2 < 1024 {
+		inputEncoding = contentInline
+	}
+	want := map[int64]int64{
+		partInputField: inputEncoding, partOutputField: contentReferenced, partDataField: inputEncoding,
+	}
+	for _, row := range rows {
+		encoding, required := want[row.Field]
+		if !required {
+			continue
+		}
+		if row.ContentEncoding != encoding ||
+			strings.Contains(row.Content, contentMarkerV1) != (encoding == contentReferenced) {
+			t.Fatalf(
+				"entry %q field %d encoding = %d, want %d and matching marker",
+				key,
+				row.Field,
+				row.ContentEncoding,
+				encoding,
+			)
+		}
+		delete(want, row.Field)
+	}
+	if len(want) != 0 {
+		t.Fatalf("entry %q lacks fields %v", key, want)
 	}
 }
 

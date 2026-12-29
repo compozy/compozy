@@ -69,7 +69,8 @@ func bindDiscoveredTool(
 ) MCPToolDescriptor {
 	item := *raw
 	if raw.Title == listed.Title && raw.Description == listed.Description && raw.FriendlyVerb == listed.FriendlyVerb &&
-		raw.Preview == listed.Preview && slices.Equal(raw.InputSchema, listed.InputSchema) && slices.Equal(raw.OutputSchema, listed.OutputSchema) {
+		raw.Preview == listed.Preview && slices.Equal(raw.InputSchema, listed.InputSchema) &&
+		slices.Equal(raw.OutputSchema, listed.OutputSchema) {
 		return BindMCPTool(raw, listed.Source)
 	}
 	item.Title, item.Description = listed.Title, listed.Description

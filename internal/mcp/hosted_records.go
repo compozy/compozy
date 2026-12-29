@@ -153,12 +153,12 @@ func (s *HostedService) removeBindLocked(bindID string) *hostedBindRecord {
 	return record
 }
 
-func (record *hostedBindRecord) release() {
-	if record.flight != nil {
-		record.flight.cancel()
+func (r *hostedBindRecord) release() {
+	if r.flight != nil {
+		r.flight.cancel()
 	}
-	if record.releaseCatalog != nil {
-		record.releaseCatalog()
+	if r.releaseCatalog != nil {
+		r.releaseCatalog()
 	}
 }
 

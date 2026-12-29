@@ -22,9 +22,11 @@ import (
 
 	"github.com/compozy/compozy/internal/api/contract"
 	commandpkg "github.com/compozy/compozy/internal/command"
+	compozyconfig "github.com/compozy/compozy/internal/config"
 	"github.com/compozy/compozy/internal/diagnostics"
 	eventspkg "github.com/compozy/compozy/internal/events"
 	"github.com/compozy/compozy/internal/session"
+	"github.com/compozy/compozy/internal/sse"
 	"github.com/compozy/compozy/internal/store"
 	"github.com/compozy/compozy/internal/store/sessiondb"
 	"github.com/compozy/compozy/internal/transcript"
@@ -792,9 +794,9 @@ func TestTranscriptPushUsesLastDeliveredRevision(t *testing.T) {
 			Message: transcript.UIMessage{Role: transcript.UIRoleAssistant, ID: "turn",
 				Parts: []transcript.UIMessagePart{{Type: "text", Text: "update"}}},
 		}}}
-		pace := newTranscriptFlushPace()
-		defer pace.timer.Stop()
-		pace.flush(&streamTestFlushFailure{}, func(writer FlushWriter) {
+		pace := sse.NewTranscriptPace()
+		defer pace.Stop()
+		flushTranscriptFrame(pace, &streamTestFlushFailure{}, func(writer FlushWriter) {
 			err := (&BaseHandlers{}).writeTranscriptDeltaPage(t.Context(), writer, info.ID, info, page, 3, patches)
 			if !errors.Is(err, io.ErrClosedPipe) || patches.base == nil || *patches.base != before {
 				t.Fatalf("failed frame advanced revision or lost flush error: %+v, %v", patches.base, err)
@@ -985,6 +987,10 @@ func TestTranscriptPushPausesInProportionToTheLastDelta(t *testing.T) {
 				first := <-writer.deltas
 				if elapsed := first.Sub(start); elapsed != tc.delay {
 					t.Fatalf("first frame took %s, want only the write time of %s", elapsed, tc.delay)
+				}
+				// A wake partway through the rest must not start a new full delay.
+				if tc.delay == 50*time.Millisecond {
+					<-time.After(73 * time.Millisecond)
 				}
 				wakes <- store.SessionEvent{Sequence: 3, Type: tc.next}
 				second := <-writer.deltas
@@ -1966,14 +1972,15 @@ func TestTranscriptStreamHistory(t *testing.T) {
 					return page, err
 				},
 			}}
-			record(
-				acp.AgentEvent{
-					Type:       acp.EventTypeToolCall,
-					ToolCallID: "call",
-					Title:      "Bash",
-					Raw:        json.RawMessage(`{"rawInput":{"command":"echo example"}}`),
-				},
-			)
+			// A legacy call can contain both the normalized input and the original ACP payload.
+			if err := db.Record(ctx, store.SessionEvent{
+				Type: acp.EventTypeToolCall, TurnID: "turn", AgentName: "coder",
+				Content: `{"schema":"` + transcript.CanonicalSchema + `","type":"tool_call","tool_name":"Bash",` +
+					`"tool_call_id":"call","tool_input":{"command":"echo example"},` +
+					`"raw":{"rawInput":{"command":"echo example"}}}`,
+			}); err != nil {
+				t.Fatal(err)
+			}
 			direct := func() transcript.Page {
 				t.Helper()
 				page, err := db.TranscriptPage(ctx, transcript.PageQuery{Details: tc.details})
@@ -2058,6 +2065,10 @@ func TestTranscriptStreamHistory(t *testing.T) {
 				parts[index] = patch.Message.Parts[0]
 				assertHistoryWireEqual(t, parts, settled.Entries[0].Message.Parts)
 				tool := parts[index]
+				if tc.details == transcript.DetailInline &&
+					(!bytes.Contains(tool.Input, []byte("echo example")) || len(tool.Output) == 0) {
+					t.Fatal("inline history lost the original tool input or output")
+				}
 				if (tc.details == transcript.DetailReference) != (tool.Details != nil) {
 					t.Fatalf("unexpected tool details: %+v", tool.Details)
 				}
@@ -2218,6 +2229,277 @@ func TestTranscriptStreamHistoryFence(t *testing.T) {
 				!strings.Contains(body, contract.TranscriptSnapshotReasonEpochMismatch) {
 				t.Fatalf("reset frames = %s", body)
 			}
+		})
+	}
+}
+
+type streamRewindEpoch struct {
+	mu    sync.Mutex
+	value int64
+}
+
+func (e *streamRewindEpoch) SessionTranscriptEpoch(context.Context, string) (int64, error) {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	return e.value, nil
+}
+
+func (e *streamRewindEpoch) EnsureSessionTranscriptEpoch(
+	_ context.Context,
+	update store.SessionTranscriptEpochUpdate,
+) (int64, error) {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	e.value = max(e.value, update.Minimum)
+	return e.value, nil
+}
+
+type streamRewindReader struct {
+	*sessiondb.ReadOnlySessionDB
+	afterQuery func(transcript.ChangePage)
+}
+
+func (r *streamRewindReader) TranscriptChanges(
+	ctx context.Context,
+	query transcript.ChangeQuery,
+) (transcript.ChangePage, error) {
+	page, err := r.ReadOnlySessionDB.TranscriptChanges(ctx, query)
+	if err != nil {
+		return transcript.ChangePage{}, err
+	}
+	// Release the SQLite handle before the rewind replaces the history.
+	if err := r.Close(ctx); err != nil {
+		return transcript.ChangePage{}, err
+	}
+	r.afterQuery(page)
+	return page, nil
+}
+
+func newStreamRewindManager(
+	t *testing.T,
+	info *session.Info,
+	afterQuery func(transcript.ChangePage),
+) (*session.Manager, string) {
+	t.Helper()
+	home, err := compozyconfig.ResolveHomePathsFrom(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	open := func(ctx context.Context, owner store.SessionDBOwner, path string) (session.EventReadCloser, error) {
+		reader, err := sessiondb.OpenSessionDBReadOnly(ctx, owner, path)
+		if err != nil {
+			return nil, err
+		}
+		return &streamRewindReader{ReadOnlySessionDB: reader, afterQuery: afterQuery}, nil
+	}
+	manager, err := session.NewManager(
+		session.WithHomePaths(home),
+		session.WithQueryStore(open),
+		session.WithTranscriptEpochStore(&streamRewindEpoch{value: info.TranscriptEpoch}),
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		if err := manager.Shutdown(context.WithoutCancel(t.Context())); err != nil {
+			t.Error(err)
+		}
+	})
+	dir := filepath.Join(home.SessionsDir, info.ID)
+	meta := store.SessionMeta{
+		ID:            info.ID,
+		AgentName:     info.AgentName,
+		Provider:      "acpmock",
+		WorkspaceID:   info.WorkspaceID,
+		ProfileID:     store.DefaultProfileID,
+		SessionType:   string(session.SessionTypeUser),
+		State:         string(session.StateStopped),
+		RuntimeStatus: store.SessionRuntimeUnbound,
+		CreatedAt:     info.CreatedAt,
+		UpdatedAt:     info.UpdatedAt,
+	}
+	// Rewind preserves a stopped session when its worktree no longer exists.
+	meta.SetWorktreeID("removed")
+	meta.SetCWD(filepath.Join(dir, "removed"))
+	if err := store.WriteSessionMeta(store.SessionMetaFile(dir), &meta); err != nil {
+		t.Fatal(err)
+	}
+	return manager, store.SessionDBFile(dir)
+}
+
+func appendStreamRewindTurn(t *testing.T, owner store.SessionDBOwner, path, turn string) {
+	t.Helper()
+	ctx := t.Context()
+	db, err := sessiondb.OpenSessionDB(ctx, owner, path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() {
+		if err := db.Close(ctx); err != nil {
+			t.Error(err)
+		}
+	}()
+	events := []acp.AgentEvent{
+		acp.AgentEvent{Type: acp.EventTypeUserMessage, Text: turn}.WithMessageID("prompt-" + turn),
+		{
+			Type:       acp.EventTypeToolCall,
+			Title:      "Bash",
+			ToolCallID: "call",
+			Raw:        json.RawMessage(`{"rawInput":{"command":"echo ` + turn + `"}}`),
+		},
+		{
+			Type:       acp.EventTypeToolResult,
+			ToolCallID: "call",
+			Raw: json.RawMessage(
+				`{"status":"completed","rawOutput":{"stdout":"` + strings.Repeat(turn, 1200) + `"}}`,
+			),
+		},
+		{Type: acp.EventTypeDone, PromptStopReason: acp.PromptStopReasonEndTurn},
+	}
+	for i := range events {
+		events[i].SessionID, events[i].TurnID = owner.SessionID, turn
+		content, err := transcript.MarshalAgentEvent(events[i])
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := db.Record(
+			ctx,
+			store.SessionEvent{Type: events[i].Type, TurnID: turn, AgentName: "coder", Content: content},
+		); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
+func TestTranscriptStreamConcurrentRewind(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name    string
+		details transcript.DetailMode
+	}{
+		{"Should replace an inline delta after a concurrent rewind", transcript.DetailInline},
+		{"Should replace a reference delta after a concurrent rewind", transcript.DetailReference},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			ctx := context.WithValue(t.Context(), streamToolDetailsKey{}, tc.details)
+			info := streamTestSessionInfo("sess-stream-rewind")
+			owner := store.SessionDBOwner{SessionID: info.ID, WorkspaceID: info.WorkspaceID}
+			paused := make(chan transcript.ChangePage)
+			resume := make(chan struct{})
+			var once sync.Once
+			manager, path := newStreamRewindManager(t, info, func(page transcript.ChangePage) {
+				once.Do(func() {
+					paused <- page
+					<-resume
+				})
+			})
+			appendStreamRewindTurn(t, owner, path, "retained")
+			handlers := &BaseHandlers{Sessions: manager}
+			state, err := handlers.initializeTranscriptStream(
+				ctx,
+				&streamTestFlushWriter{},
+				info.ID,
+				info,
+				0,
+				20,
+				sessionStreamOptions{partsPatch: true},
+				nil,
+			)
+			if err != nil {
+				t.Fatal(err)
+			}
+			appendStreamRewindTurn(t, owner, path, "discarded")
+			writer := &streamTestFlushWriter{}
+			state.commandCheckedAt = time.Now()
+			done := make(chan error, 1)
+			var next transcriptStreamState
+			go func() {
+				var refreshErr error
+				next, _, refreshErr = handlers.refreshTranscriptStream(
+					ctx,
+					writer,
+					info.ID,
+					info,
+					state,
+					20,
+					[]store.SessionEvent{},
+				)
+				done <- refreshErr
+			}()
+			var stale transcript.ChangePage
+			select {
+			case stale = <-paused:
+			case err := <-done:
+				t.Fatalf("stream ended before reading the second turn: %v", err)
+			}
+			cut, rewindErr := manager.RewindConversation(ctx, info.ID, session.ConversationRewindOptions{
+				MessageID: "prompt-discarded", IdempotencyKey: "stream-rewind", ExpectedEpoch: state.epoch,
+				ExpectedGeneration: stale.Generation, ExpectedMaxSequence: stale.MaxSequence,
+			})
+			close(resume)
+			if err := errors.Join(rewindErr, <-done); err != nil {
+				t.Fatal(err)
+			}
+			var pausedTarget bool
+			for i := range stale.Entries {
+				if transcript.UIMessageText(stale.Entries[i].Message) == "discarded" {
+					pausedTarget = true
+					break
+				}
+			}
+			if !pausedTarget {
+				t.Fatalf("missing discarded prompt in the paused read: %+v", stale)
+			}
+			latest, err := manager.StoredStatus(ctx, info.ID)
+			if err != nil {
+				t.Fatal(err)
+			}
+			var snapshot contract.TranscriptSnapshotPayload
+			decodeHistoryFrame(t, writer, &snapshot)
+			frames := writer.String()
+			if !snapshot.Reset || snapshot.Reason != contract.TranscriptSnapshotReasonEpochMismatch ||
+				strings.Count(frames, "event: transcript_snapshot") != 1 ||
+				strings.Contains(frames, "event: transcript_delta") ||
+				snapshot.Epoch != cut.TranscriptEpoch || snapshot.Epoch <= state.epoch ||
+				snapshot.Epoch != latest.TranscriptEpoch || next.epoch != snapshot.Epoch ||
+				next.generation != snapshot.Generation || next.cursor != snapshot.MaxSequence {
+				t.Fatalf("unexpected stream after rewind: %+v, %s", next, frames)
+			}
+			db, err := sessiondb.OpenSessionDBReadOnly(ctx, owner, path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer func() {
+				if err := db.Close(ctx); err != nil {
+					t.Error(err)
+				}
+			}()
+			direct, err := db.TranscriptPage(ctx, transcript.PageQuery{Details: tc.details, Limit: 20})
+			if err != nil || snapshot.Generation != direct.Generation || snapshot.MaxSequence != direct.MaxSequence {
+				t.Fatalf("snapshot and direct read disagree: %+v, %+v, %v", snapshot, direct, err)
+			}
+			assertHistoryWireEqual(t, snapshot.Entries, direct.Entries)
+			inline, err := db.TranscriptPage(ctx, transcript.PageQuery{Details: transcript.DetailInline, Limit: 20})
+			if err != nil || len(inline.Entries) != len(snapshot.Entries) {
+				t.Fatalf("inline page: %+v, %v", inline, err)
+			}
+			for i := range snapshot.Entries {
+				entry := &snapshot.Entries[i]
+				index := transcript.ToolPartIndex(entry.Message.Parts, "call")
+				if index < 0 {
+					continue
+				}
+				card, found, err := manager.TranscriptToolDetail(ctx, info.ID, entry.Message.ID, "call")
+				if err != nil || !found || card.Epoch != snapshot.Epoch || card.Generation != snapshot.Generation ||
+					card.UpdatedSequence != entry.Sequence || !bytes.Contains(card.Part.Output, []byte("retained")) ||
+					(entry.Message.Parts[index].Details != nil) != (tc.details == transcript.DetailReference) {
+					t.Fatalf("card after rewind = %+v, found = %t, %v", card, found, err)
+				}
+				assertHistoryWireEqual(t, card.Part, inline.Entries[i].Message.Parts[index])
+				return
+			}
+			t.Fatal("rewind removed the retained tool call")
 		})
 	}
 }

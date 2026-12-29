@@ -121,7 +121,7 @@ func hostedToolArguments(name string, input json.RawMessage) json.RawMessage {
 // mergeFinalEditInput adds the edit fields of a completed update to the card input, because a
 // provider can announce an edit with only its path and send the changed lines at completion.
 func mergeFinalEditInput(input, finalInput json.RawMessage, toolName string) (json.RawMessage, bool) {
-	if toolName != "Edit" {
+	if toolName != editToolName {
 		return input, false
 	}
 	var fields map[string]json.RawMessage

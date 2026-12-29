@@ -16,7 +16,8 @@ var (
 	browserArtifactID = regexp.MustCompile(`^bart_[0-9A-Za-z]+$`)
 )
 
-type browserPromptPage struct {
+// BrowserPromptPage contains the display fields of a browser action.
+type BrowserPromptPage struct {
 	TabID          string `json:"tab_id,omitempty"`
 	Title          string `json:"title,omitempty"`
 	URL            string `json:"url,omitempty"`
@@ -26,8 +27,8 @@ type browserPromptPage struct {
 }
 
 type browserPromptOutput struct {
-	browserPromptPage
-	BrowserArtifact browserPromptPage `json:"browser_artifact,omitzero"`
+	BrowserPromptPage
+	BrowserArtifact BrowserPromptPage `json:"browser_artifact,omitzero"`
 }
 
 func hostedBrowserTool(id toolmeta.ToolIdentity) bool {
@@ -109,7 +110,7 @@ func findBrowserPromptOutput(value any, depth int) (browserPromptOutput, bool) {
 	case map[string]any:
 		if v["tab_id"] != nil || v["browser_artifact"] != nil {
 			output := browserPromptOutput{
-				browserPromptPage: browserPageFields(v),
+				BrowserPromptPage: browserPageFields(v),
 				BrowserArtifact:   browserPageFields(v["browser_artifact"]),
 			}
 			if output.TabID != "" || output.BrowserArtifact.TabID != "" {
@@ -128,14 +129,14 @@ func findBrowserPromptOutput(value any, depth int) (browserPromptOutput, bool) {
 	return browserPromptOutput{}, false
 }
 
-func browserPageFields(value any) browserPromptPage {
+func browserPageFields(value any) BrowserPromptPage {
 	var record map[string]any
 	switch v := value.(type) {
 	case map[string]any:
 		record = v
 	case string:
 		if json.Unmarshal([]byte(v), &record) != nil {
-			return browserPromptPage{}
+			return BrowserPromptPage{}
 		}
 	}
 	field := func(key string) string {
@@ -144,7 +145,7 @@ func browserPageFields(value any) browserPromptPage {
 		}
 		return ""
 	}
-	page := browserPromptPage{
+	page := BrowserPromptPage{
 		TabID: field("tab_id"), Title: field("title"), URL: field("url"),
 		ArtifactID: field("artifact_id"), BrowserProfile: field("browser_profile"),
 	}
@@ -155,10 +156,10 @@ func browserPageFields(value any) browserPromptPage {
 	return page
 }
 
-func (p *browserPromptPage) filter() {
+func (p *BrowserPromptPage) filter() {
 	p.TabID = diagnostics.RedactExact(actor.RedactClaimTokens(p.TabID))
 	if !browserTabID.MatchString(p.TabID) {
-		*p = browserPromptPage{}
+		*p = BrowserPromptPage{}
 		return
 	}
 	p.ArtifactID = diagnostics.RedactExact(actor.RedactClaimTokens(p.ArtifactID))
@@ -171,25 +172,26 @@ func (p *browserPromptPage) filter() {
 }
 
 // BrowserResultPage reads the same provider fields for a stored result and a live event.
-func BrowserResultPage(raw, input map[string]any) (browserPromptPage, bool) {
+func BrowserResultPage(raw, input map[string]any) (BrowserPromptPage, bool) {
 	output, ok := findBrowserPromptOutput(raw, browserResultSearchDepth+1)
 	if !ok {
 		output, ok = findBrowserPromptOutput(raw["stdout"], browserResultSearchDepth)
 	}
-	page := output.browserPromptPage
+	page := output.BrowserPromptPage
 	if output.BrowserArtifact.TabID != "" {
 		page = output.BrowserArtifact
 	}
 	if !ok {
-		page.TabID, _ = input["tab_id"].(string)
-		if !browserTabID.MatchString(page.TabID) {
-			return browserPromptPage{}, false
+		tabID, valid := input["tab_id"].(string)
+		if !valid || !browserTabID.MatchString(tabID) {
+			return BrowserPromptPage{}, false
 		}
+		page.TabID = tabID
 	}
 	if strings.TrimSpace(page.URL) == "" {
-		page.URL, _ = input["url"].(string)
+		page.URL = stringMapValue(input, "url")
 	}
-	if private, _ := input["ephemeral"].(bool); private || page.BrowserProfile == "incognito" {
+	if private, valid := input["ephemeral"].(bool); (valid && private) || page.BrowserProfile == "incognito" {
 		ephemeral := true
 		page.Ephemeral = &ephemeral
 	}

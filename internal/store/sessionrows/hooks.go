@@ -43,7 +43,7 @@ func (w *writer) commit() int32 {
 
 func (w *writer) rollback() {
 	// The hook can run after a failed commit. Keep the publication until the driver returns.
-	w.dirty = dirtySet{}
+	w.dirty.reset(false)
 }
 
 func (w *writer) after() {
@@ -62,7 +62,7 @@ func (w *writer) preUpdate(data sqlite.SQLitePreUpdateData) {
 	r := w.tracker.registry.Load()
 	if r == nil {
 		if _, tracked := sources[data.TableName]; tracked {
-			w.dirty.all = true
+			w.dirty.reset(true)
 		}
 		return
 	}
@@ -73,7 +73,7 @@ func (w *writer) preUpdate(data sqlite.SQLitePreUpdateData) {
 
 func (w *writer) collect(tbl table, data *sqlite.SQLitePreUpdateData) {
 	if tbl.key < 0 && data.Op != sqlite3.SQLITE_UPDATE {
-		w.dirty.all = true
+		w.dirty.reset(true)
 		return
 	}
 	width := tbl.key + 1
@@ -81,7 +81,7 @@ func (w *writer) collect(tbl table, data *sqlite.SQLitePreUpdateData) {
 		width = tbl.width
 	}
 	if width > data.Count() {
-		w.dirty.all = true
+		w.dirty.reset(true)
 		return
 	}
 	if width > cap(w.old) {
@@ -113,7 +113,7 @@ func (w *writer) collect(tbl table, data *sqlite.SQLitePreUpdateData) {
 		return
 	}
 	if tbl.key < 0 {
-		w.dirty.all = true
+		w.dirty.reset(true)
 		return
 	}
 	w.addKeys(tbl, old[tbl.key], next[tbl.key])
@@ -122,7 +122,7 @@ func (w *writer) collect(tbl table, data *sqlite.SQLitePreUpdateData) {
 func (w *writer) readValues(data *sqlite.SQLitePreUpdateData, old, next []any) bool {
 	if data.Op != sqlite3.SQLITE_INSERT && data.Old(old...) != nil ||
 		data.Op != sqlite3.SQLITE_DELETE && data.New(next...) != nil {
-		w.dirty.all = true
+		w.dirty.reset(true)
 		return false
 	}
 	return true
@@ -132,7 +132,7 @@ func (w *writer) addKeys(tbl table, old, next any) {
 	before, oldOK := old.(string)
 	after, nextOK := next.(string)
 	if old != nil && !oldOK || next != nil && !nextOK {
-		w.dirty.all = true
+		w.dirty.reset(true)
 		return
 	}
 	w.dirty.add(before, tbl.worktree)

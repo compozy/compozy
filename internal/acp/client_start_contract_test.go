@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"log/slog"
 	"maps"
 	"net/http"
@@ -2864,6 +2865,7 @@ func TestStartMCPServersBridgeOverHTTP(t *testing.T) {
 		command       string
 		advertised    bool
 		explicitStdio bool
+		httpOnly      bool
 		proxy         string
 		budget        bool
 		catalog       bool
@@ -2890,6 +2892,7 @@ func TestStartMCPServersBridgeOverHTTP(t *testing.T) {
 			command: "node custom.js @agentclientprotocol/codex-acp@latest", advertised: true,
 		},
 		{name: "Should keep stdio without the HTTP capability", command: "codex-acp"},
+		{name: "Should bridge the hosted helper for HTTP-only Copilot", advertised: true, httpOnly: true},
 		{name: "Should preserve explicit stdio", command: "codex-acp", advertised: true, explicitStdio: true},
 		{name: "Should preserve stdio for an unknown adapter", command: "custom-acp", advertised: true},
 		{name: "Should keep the bearer away from an HTTP proxy", command: "codex-acp", advertised: true, proxy: "http_proxy=http://proxy.invalid"},
@@ -2923,6 +2926,19 @@ func TestStartMCPServersBridgeOverHTTP(t *testing.T) {
 					},
 				},
 				ProviderConfig: &compozyconfig.ProviderConfig{},
+			}
+			if tc.httpOnly {
+				copilot := compozyconfig.BuiltinProviders()["copilot"]
+				opts.Command, opts.ProviderConfig = copilot.Command, &copilot
+				opts.Cwd = t.TempDir()
+				bin, err := os.Executable()
+				if err != nil {
+					t.Fatal(err)
+				}
+				hosted := &opts.MCPServers[0]
+				hosted.Command = bin
+				hosted.Args = append([]string{"-test.run=^TestACPBridgedMCPHelperProcess$", "--"}, hosted.Args...)
+				hosted.Env = map[string]string{bridgedMCPHelperEnvKey: "1"}
 			}
 			if tc.explicitStdio {
 				opts.ProviderConfig.SessionMCPTransport = compozyconfig.MCPServerTransportStdio
@@ -2961,10 +2977,10 @@ func TestStartMCPServersBridgeOverHTTP(t *testing.T) {
 			if called != tc.wantDirect || len(servers) != 1 {
 				t.Fatalf("direct attempt = %v, want %v and one server", called, tc.wantDirect)
 			}
-			if tc.wantDirect && !tc.unavailable {
+			if tc.httpOnly || tc.wantDirect && !tc.unavailable {
 				if servers[0].Http == nil || servers[0].Stdio != nil || len(proc.mcpBridges) != 1 ||
 					servers[0].Http.Url != proc.mcpBridges[0].URL() {
-					t.Fatal("session/new did not receive the direct hosted endpoint")
+					t.Fatal("session/new did not receive the hosted endpoint")
 				}
 			} else if servers[0].Stdio == nil || len(proc.mcpBridges) != 0 ||
 				!slices.Equal(servers[0].Stdio.Args, opts.MCPServers[0].Args) {
@@ -3058,7 +3074,7 @@ func TestStartMCPServersBridgeOverHTTP(t *testing.T) {
 			if stdio := launch().Stdio; stdio == nil || !slices.Equal(stdio.Args, opts.MCPServers[1].Args) {
 				t.Fatal("the explicit stdio setting did not select the helper")
 			}
-			req, err := http.NewRequestWithContext(t.Context(), http.MethodPost, first.Url, nil)
+			req, err := http.NewRequestWithContext(t.Context(), http.MethodPost, first.Url, http.NoBody)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -3243,6 +3259,100 @@ func TestStartMCPServersBridgeOverHTTP(t *testing.T) {
 
 func TestAgentProcessClosesBridgesRegisteredAfterExit(t *testing.T) {
 	t.Parallel()
+
+	t.Run("Should cancel a tool and refuse its bearer when the ACP process crashes", func(t *testing.T) {
+		t.Parallel()
+		driver := New()
+		proc := startHelperProcess(t, driver, "crash_on_prompt", "", StartOpts{})
+		t.Cleanup(func() {
+			select {
+			case <-proc.Done():
+			default:
+				stopProcess(t, driver, proc)
+			}
+		})
+		var calls atomic.Int32
+		started, ended := make(chan struct{}), make(chan struct{})
+		server := sdkmcp.NewServer(&sdkmcp.Implementation{Name: "held", Version: "1"}, nil)
+		server.AddTool(&sdkmcp.Tool{Name: "hold", InputSchema: json.RawMessage(`{"type":"object"}`)},
+			func(ctx context.Context, _ *sdkmcp.CallToolRequest) (*sdkmcp.CallToolResult, error) {
+				if calls.Add(1) != 1 {
+					return nil, errors.New("unexpected call after process exit")
+				}
+				close(started)
+				<-ctx.Done()
+				close(ended)
+				return nil, ctx.Err()
+			})
+		handler := sdkmcp.NewStreamableHTTPHandler(
+			func(*http.Request) *sdkmcp.Server { return server },
+			&sdkmcp.StreamableHTTPOptions{Stateless: true, PropagateRequestCancellation: true},
+		)
+		endpoint, err := mcpbridge.StartDirect(
+			t.Context(),
+			toolmeta.HostedServerName,
+			&testDirectMCPServer{handler},
+			nil,
+		)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := proc.setSessionMCPServers(
+			[]acpsdk.McpServer{httpMCPServer(endpoint)},
+			[]*mcpbridge.Bridge{endpoint},
+		); err != nil {
+			t.Fatal(err)
+		}
+		ctx, cancel := context.WithTimeout(t.Context(), 15*time.Second)
+		defer cancel()
+		client := &http.Client{Transport: bearerRoundTripper{value: endpoint.AuthorizationHeader()}}
+		const payload = `{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"hold","arguments":{}}}`
+		call := func() error {
+			request, err := http.NewRequestWithContext(ctx, http.MethodPost, endpoint.URL(), strings.NewReader(payload))
+			if err != nil {
+				return err
+			}
+			request.Header.Set("Content-Type", "application/json")
+			request.Header.Set("Accept", "application/json, text/event-stream")
+			request.Header.Set("Mcp-Protocol-Version", "2025-06-18")
+			response, err := client.Do(request)
+			if err != nil {
+				return err
+			}
+			_, readErr := io.Copy(io.Discard, response.Body)
+			return errors.Join(readErr, response.Body.Close())
+		}
+		done := make(chan error, 1)
+		go func() { done <- call() }()
+		select {
+		case <-started:
+		case err := <-done:
+			t.Fatalf("tool returned before the process crash: %v", err)
+		case <-ctx.Done():
+			t.Fatal("the tool did not start")
+		}
+		events, err := driver.Prompt(ctx, proc, PromptRequest{TurnID: "turn-crash", Message: "trigger crash"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		collectEvents(t, events)
+		if err := waitForProcess(t, proc); err == nil {
+			t.Fatal("the ACP process did not report a crash")
+		}
+		select {
+		case <-ended:
+		case <-ctx.Done():
+			t.Fatal("process exit did not cancel the tool")
+		}
+		select {
+		case <-done:
+		case <-ctx.Done():
+			t.Fatal("the client still waits for the tool")
+		}
+		if err := call(); err == nil || calls.Load() != 1 || ctx.Err() != nil {
+			t.Fatalf("the original token reached the closed endpoint, calls = %d", calls.Load())
+		}
+	})
 
 	t.Run("Should close a bridge that finishes starting after its agent exited", func(t *testing.T) {
 		t.Parallel()
@@ -5012,9 +5122,13 @@ func TestStartRuntimeIdentity(t *testing.T) {
 	})
 }
 
-type testDirectMCPServer struct{}
+type testDirectMCPServer struct{ handler http.Handler }
 
-func (*testDirectMCPServer) ServeHTTP(w http.ResponseWriter, _ *http.Request) {
+func (s *testDirectMCPServer) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	if s.handler != nil {
+		s.handler.ServeHTTP(w, r)
+		return
+	}
 	w.Header().Set("X-Test-Hosted", "live")
 	w.WriteHeader(http.StatusNoContent)
 }

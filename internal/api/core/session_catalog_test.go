@@ -601,7 +601,7 @@ func TestSessionCatalogRows(t *testing.T) {
 		t.Parallel()
 		f := newHandlerFixture(t, &testutil.StubSessionManager{
 			ListPageFn: func(_ context.Context, query session.ListQuery) (session.ListPage, error) {
-				if !slices.Equal(query.RowIDs, []string{"one"}) || !query.SkipTotal || query.Limit != 1 {
+				if !slices.Equal(query.Rows.IDs(), []string{"one"}) || !query.SkipTotal || query.Limit != 1 {
 					t.Fatalf("unexpected lookup: %+v", query)
 				}
 				return session.ListPage{Sessions: []*session.Info{
@@ -626,7 +626,7 @@ func TestSessionCatalogRows(t *testing.T) {
 			{testutil.MobileRemoteRequestContext(t, remoteproto.ScopeSessions), "&include_capabilities=true", 0},
 		} {
 			r := httptest.NewRequestWithContext(tc.ctx, http.MethodGet,
-				"/api/sessions/rows?all_workspaces=true&session_id=one"+tc.query, nil)
+				"/api/sessions/rows?all_workspaces=true&session_id=+one+&session_id=one"+tc.query, nil)
 			resp := httptest.NewRecorder()
 			f.Engine.ServeHTTP(resp, r)
 			var rows contract.SessionRowsResponse

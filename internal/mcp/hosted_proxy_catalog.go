@@ -244,11 +244,13 @@ func (c *hostedProxyCatalog) refreshedList(
 			continue
 		}
 		// A stream update must not separate the comparison or installation from the SDK snapshot.
-		defer c.mu.Unlock()
-		if projection.Digest != installed {
-			c.applyLocked(c.server, client, bindID, projection)
-		}
-		return c.listSnapshotLocked(ctx, next, req)
+		return func() (sdkmcp.Result, string, hostedListVersion, error) {
+			defer c.mu.Unlock()
+			if projection.Digest != installed {
+				c.applyLocked(c.server, client, bindID, projection)
+			}
+			return c.listSnapshotLocked(ctx, next, req)
+		}()
 	}
 	return nil, "", hostedListVersion{}, fmt.Errorf("mcp: hosted projection changed during each refresh")
 }

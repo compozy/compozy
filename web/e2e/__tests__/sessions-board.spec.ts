@@ -210,19 +210,27 @@ test.describe("Session progress", () => {
         },
         { kind: "driver_control", driver_control: { action: "delay", delay_ms: 1_200 } },
       ]).flat();
-      // Steering releases the question only after the browser has observed the final tool.
+      // Start the ten tools only after both running cards and their counts have loaded.
       const turns = [
         {
           name: "background",
           match: { turn_source: "user", user_text: "Hold the other row" },
-          steps: [{ kind: "driver_control", driver_control: { action: "block_until_cancel" } }],
+          steps: [
+            {
+              kind: "tool_call",
+              tool_call_id: "background",
+              title: "Review notes",
+              tool_kind: "read",
+            },
+            { kind: "driver_control", driver_control: { action: "block_until_cancel" } },
+          ],
         },
         {
           name: "progress",
           match: { turn_source: "user", user_text: message },
           steps: [
-            ...tools,
             { kind: "driver_control", driver_control: { action: "wait_for_steer" } },
+            ...tools,
             {
               kind: "native_tool_call",
               tool_id: "compozy__clarify",
@@ -241,7 +249,8 @@ test.describe("Session progress", () => {
               name: agentName,
               provider: "acpmock",
               permissions: "approve-all",
-              steer_outcome: "injected",
+              // Release the driver without a second user-message event during the measured turn.
+              steer_outcome: "pending_injection",
               turns,
             },
           ],
@@ -275,23 +284,18 @@ test.describe("Session progress", () => {
     expect(background.ok).toBe(true);
     const working = column(frame, "working");
     await expect(working.getByTestId(`session-board-card-${host}`)).toBeVisible();
-    const before = await boardFacets(runtime, workspace.id, "exclude");
-    const reads = { full: 0, rows: 0 };
+    const reads = { full: [] as string[], rows: 0 };
     const countRead = (request: Request) => {
       const url = new URL(request.url());
       if (request.method() !== "GET") return;
-      if (
-        url.pathname === "/api/sessions" &&
-        url.searchParams.getAll("board_column").includes("working")
-      )
-        reads.full++;
+      if (/^\/api\/(?:workspaces\/[^/]+\/)?sessions\/?$/.test(url.pathname))
+        reads.full.push(url.pathname + url.search);
       if (
         url.pathname === "/api/sessions/rows" &&
         url.searchParams.getAll("session_id").includes(target)
       )
         reads.rows++;
     };
-    page.on("request", countRead);
     const response = await prompt(target, message);
     expect(response.ok).toBe(true);
     try {
@@ -300,36 +304,47 @@ test.describe("Session progress", () => {
         working
           .locator("[data-board-column][data-session-id]")
           .evaluateAll(cards => cards.map(card => card.getAttribute("data-session-id")));
-      await expect(status).toHaveText(/^Inspect file [1-9]$/);
+      await expect(working.getByTestId(`session-board-card-${target}`)).toBeVisible();
+      const before = await boardFacets(runtime, workspace.id, "exclude");
+      await expectColumnCounts(frame, before);
       const order = await positions();
       expect(order).toEqual(expect.arrayContaining([host, target]));
-      await expect(status).toHaveText("Inspect file 10");
-      expect(await positions()).toEqual(order);
-      page.off("request", countRead);
-      expect(reads.rows).toBeGreaterThan(0);
-      expect(reads.full).toBeLessThanOrEqual(2);
-      await captureSessionRows(page, info, "board", status);
-      await frame
-        .getByRole("group", { name: "View" })
-        .getByRole("button", { name: "List" })
-        .click();
-      const row = page.getByTestId(`session-sidebar-session-${target}`);
-      await expect(row).toHaveAccessibleName(/Inspect file 10/);
-      await captureSessionRows(page, info, "list", row);
-      await switchToKanban(frame);
+      // A turn starts with a lifecycle refresh. Count every list request from the first tool to the last.
+      page.on("request", countRead);
       await runtime.requestJSON(`${api(target)}/steer`, {
         method: "POST",
         body: JSON.stringify({
-          text: "Ask me before editing",
+          text: "Start the inspection",
           message_id: randomUUID(),
           idempotency_key: randomUUID(),
         }),
       });
+      await expect(status).toHaveText(/^Inspect file [1-9]$/);
+      expect(await positions()).toEqual(order);
+      await expect(status).toHaveText("Inspect file 10");
+      expect(await positions()).toEqual(order);
+      page.off("request", countRead);
+      expect(reads.rows).toBeGreaterThan(0);
+      expect(reads.full.length, JSON.stringify(reads.full)).toBeLessThanOrEqual(2);
       const needsYou = column(frame, "needs_you");
       await expect(needsYou.getByTestId(`session-board-card-status-${target}`)).toHaveText("Input");
       const after = await boardFacets(runtime, workspace.id, "exclude");
       expect(after.needs_you).toBe(before.needs_you + 1);
       await expectColumnCounts(frame, after);
+      const running = working.getByTestId(`session-board-card-status-${host}`);
+      await expect(running).toHaveText("Review notes");
+      await captureSessionRows(page, info, "board", running);
+      await frame
+        .getByRole("group", { name: "View" })
+        .getByRole("button", { name: "List" })
+        .click();
+      const row = page.getByTestId(`session-sidebar-session-${host}`);
+      await expect(row).toHaveAccessibleName(/Review notes/);
+      await expect(page.getByTestId(`session-sidebar-session-${target}`)).toHaveAttribute(
+        "data-status",
+        "waiting-for-input"
+      );
+      await captureSessionRows(page, info, "list", row);
     } finally {
       page.off("request", countRead);
       await Promise.all([response.body?.cancel(), background.body?.cancel()]);

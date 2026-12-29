@@ -38,8 +38,10 @@ func selectStreamToolDetails(c *gin.Context, frameMode string) error {
 }
 
 func streamToolDetails(ctx context.Context) transcript.DetailMode {
-	details, _ := ctx.Value(streamToolDetailsKey{}).(transcript.DetailMode)
-	return details
+	if details, ok := ctx.Value(streamToolDetailsKey{}).(transcript.DetailMode); ok {
+		return details
+	}
+	return transcript.DetailInline
 }
 
 type sessionToolDetailReader interface {

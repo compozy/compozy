@@ -18,7 +18,8 @@ import type { SessionMessage, SessionTranscriptSearchResponse } from "@/systems/
 import { runtimeIdentityFixture } from "@/systems/status/mocks/fixtures";
 
 import { SessionThread } from "../session-thread";
-import { collectFindRanges } from "../session-find-ranges";
+import { FIND_ACTIVE_HIGHLIGHT } from "../hooks/use-session-find-highlights";
+import { installFindHighlightRegistry } from "./fixtures/find-highlight-registry";
 import * as landing from "../hooks/thread-scroll-landing";
 
 const renderedFolds = vi.hoisted(() => [] as string[]);
@@ -554,6 +555,7 @@ describe("SessionThread navigation host", () => {
 
   it("Should scroll and mark only the last selected result when tool reads finish out of order", async () => {
     const user = userEvent.setup();
+    const highlights = installFindHighlightRegistry();
     const land = vi.spyOn(landing, "landMessageRow");
     onTestFinished(() => {
       land.mockRestore();
@@ -610,7 +612,7 @@ describe("SessionThread navigation host", () => {
       ...HEAD_PAGE,
       entries: [HEAD_PAGE.entries[0]!, ...entries, HEAD_PAGE.entries[2]!],
     };
-    const { container } = renderNavigationThread({ page });
+    const { queryClient } = renderNavigationThread({ page });
     await screen.findByText("Ship it.");
     pressFindShortcut();
     await user.type(await screen.findByTestId("session-find-input"), "ledger");
@@ -626,13 +628,28 @@ describe("SessionThread navigation host", () => {
       deferred.resolve(details(101));
       await deferred.promise;
     });
+    await waitFor(() =>
+      expect(
+        queryClient.isFetching({
+          queryKey: [...sessionKeys.detail(WORKSPACE_ID, SESSION_ID), "tool-detail"],
+        })
+      ).toBe(0)
+    );
+    expect(requested).toEqual(
+      sequences.map(sequence => SESSION_PATH + "/transcript/tools/call-" + sequence)
+    );
     expect(land.mock.calls[0]![0].messageId).toBe("msg-102");
     expect(land).toHaveBeenCalledTimes(1);
     expect(screen.getByTestId("session-find-count")).toHaveTextContent("2 of 2");
     expect(screen.getByTestId("tool-matched-field")).toHaveTextContent("ledger hit 102");
-    const { active } = collectFindRanges(container, ["ledger"], "msg-102");
-    expect(active).toHaveLength(1);
-    expect(active[0]!.toString()).toBe("ledger");
+    await waitFor(() => {
+      const active = highlights.get(FIND_ACTIVE_HIGHLIGHT)?.ranges;
+      expect(active).toHaveLength(1);
+      expect(active?.[0]?.toString()).toBe("ledger");
+      expect(
+        active?.[0]?.startContainer.parentElement?.closest("[data-message-id]")
+      ).toHaveAttribute("data-message-id", "msg-102");
+    });
     expect(screen.queryByText(/ledger hit 101/u, { selector: "pre" })).toBeNull();
   });
 

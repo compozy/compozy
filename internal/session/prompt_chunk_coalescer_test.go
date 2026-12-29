@@ -13,6 +13,7 @@ import (
 	"github.com/compozy/compozy/internal/acp"
 	hookspkg "github.com/compozy/compozy/internal/hooks"
 	"github.com/compozy/compozy/internal/redact"
+	"github.com/compozy/compozy/internal/sse"
 	"github.com/compozy/compozy/internal/store"
 	"github.com/compozy/compozy/internal/testutil"
 	"github.com/compozy/compozy/internal/transcript"
@@ -861,11 +862,13 @@ func (r *promptCommitBarrier) RecordPersistedBatch(
 func TestPromptChunkCommitOrder(t *testing.T) {
 	t.Parallel()
 	for _, tc := range []struct {
-		name   string
-		cancel bool
+		name      string
+		cancel    bool
+		slowFrame bool
 	}{
-		{"Should send the first chunk when its commit completes", false},
-		{"Should suppress delivery after cancellation during the commit", true},
+		{name: "Should send the first chunk when its commit completes"},
+		{name: "Should suppress delivery after cancellation during the commit", cancel: true},
+		{name: "Should wait only for the remaining rest after a slow frame", slowFrame: true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
@@ -879,6 +882,15 @@ func TestPromptChunkCommitOrder(t *testing.T) {
 				target.setRecorder(recorder)
 				delivery, cancel := context.WithCancel(t.Context())
 				defer cancel()
+				pace := sse.NewTranscriptPace()
+				defer pace.Stop()
+				if tc.slowFrame {
+					pace.Flush(func() int64 {
+						<-time.After(50 * time.Millisecond)
+						return 64
+					})
+					<-time.After(60 * time.Millisecond)
+				}
 				out := make(chan acp.AgentEvent, 1)
 				source := make(chan acp.AgentEvent, 1)
 				source <- acp.AgentEvent{Type: acp.EventTypeAgentMessage, Text: "first", Timestamp: time.Now()}
@@ -931,6 +943,22 @@ func TestPromptChunkCommitOrder(t *testing.T) {
 						time.Since(commit),
 					)
 				}
+				if !ok {
+					return
+				}
+				pace.Schedule()
+				<-pace.Due()
+				pace.Flush(func() int64 {
+					want := time.Duration(0)
+					if tc.slowFrame {
+						// The 60 ms pause and 13 ms commit already spent 73 ms of the rest.
+						want = 127 * time.Millisecond
+					}
+					if elapsed := time.Since(commit); elapsed != want {
+						t.Errorf("frame delay after commit = %s, want %s", elapsed, want)
+					}
+					return int64(len(got.Text))
+				})
 			})
 		})
 	}

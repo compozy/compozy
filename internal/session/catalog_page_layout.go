@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"maps"
 	"slices"
+	"strings"
 
 	"github.com/compozy/compozy/internal/store"
 )
@@ -97,6 +98,41 @@ func (m *Manager) pageSessionPlacements(
 	return selected, nil
 }
 
+// RowSelection preserves request order and indexes IDs for active session reads.
+type RowSelection struct {
+	ids      []string
+	selected map[string]bool
+}
+
+// NewRowSelection keeps the first occurrence of each nonempty session ID.
+func NewRowSelection(values []string) *RowSelection {
+	rows := &RowSelection{
+		ids:      make([]string, 0, len(values)),
+		selected: make(map[string]bool, len(values)),
+	}
+	for _, value := range values {
+		id := strings.TrimSpace(value)
+		if id != "" && !rows.selected[id] {
+			rows.selected[id] = true
+			rows.ids = append(rows.ids, id)
+		}
+	}
+	return rows
+}
+
+// IDs returns the session IDs in request order. Callers must not modify the slice.
+func (r *RowSelection) IDs() []string {
+	if r == nil {
+		return nil
+	}
+	return r.ids
+}
+
+// Includes accepts every session when a list has no row selection.
+func (r *RowSelection) Includes(id string) bool {
+	return r == nil || r.selected[id]
+}
+
 // readCatalogPageRows excludes live identities from the durable count, then
 // decorates the active rows that the requested partition can return or summarize.
 func (m *Manager) readCatalogPageRows(
@@ -115,7 +151,7 @@ func (m *Manager) readCatalogPageRows(
 		activeIDs = append(activeIDs, query.InstanceMainIDs...)
 	}
 	durableQuery.ExcludeIDs = activeIDs
-	durable, err := m.readCatalogCandidates(ctx, pager, durableQuery, query.RowIDs)
+	durable, err := m.readCatalogCandidates(ctx, pager, durableQuery, query.Rows)
 	if err != nil {
 		return store.SessionCatalogPage{}, nil, nil, fmt.Errorf("session: page durable catalog: %w", err)
 	}
@@ -131,7 +167,7 @@ func (m *Manager) readCatalogPageRows(
 		return store.SessionCatalogPage{}, nil, nil, err
 	}
 	activeMatches = slices.DeleteFunc(activeMatches, func(info store.SessionInfo) bool {
-		return len(query.RowIDs) > 0 && !slices.Contains(query.RowIDs, info.ID) ||
+		return !query.Rows.Includes(info.ID) ||
 			!belongs(info.ID) || query.ExcludeInstanceMain && slices.Contains(query.InstanceMainIDs, info.ID)
 	})
 	return durable, activeByID, activeMatches, nil
@@ -139,16 +175,16 @@ func (m *Manager) readCatalogPageRows(
 
 // Exact reads use the same scoped lookup as missing parents. Keep live relatives for child counts.
 func (m *Manager) readCatalogCandidates(
-	ctx context.Context, pager store.SessionCatalogPager, query store.SessionCatalogPageQuery, ids []string,
+	ctx context.Context, pager store.SessionCatalogPager, query store.SessionCatalogPageQuery, selection *RowSelection,
 ) (store.SessionCatalogPage, error) {
-	if len(ids) == 0 {
+	if selection == nil {
 		return pager.PageSessions(ctx, query)
 	}
 	reader, ok := m.catalogReadSource().(store.SessionCatalogAncestorReader)
 	if !ok {
 		return store.SessionCatalogPage{}, errors.New("session: catalog ancestor reader is required")
 	}
-	rows, err := reader.SessionCatalogAncestors(ctx, query, ids)
+	rows, err := reader.SessionCatalogAncestors(ctx, query, selection.ids)
 	if err != nil {
 		return store.SessionCatalogPage{}, err
 	}

@@ -12,6 +12,7 @@ import (
 
 	"github.com/compozy/compozy/internal/tools"
 	sdk "github.com/modelcontextprotocol/go-sdk/mcp"
+	jsonschema "github.com/santhosh-tekuri/jsonschema/v6"
 )
 
 func hostedSchemaView(size int) tools.ToolView {
@@ -50,20 +51,25 @@ func testHostedShortSchema(t *testing.T) {
 	raw := json.RawMessage(fmt.Sprintf(`{
         "type":"object","required":["first"],"$defs":{"flag":{"type":"boolean"}},
         "properties":{"first":{"type":"object","properties":{"second":{"type":"object","properties":{
-            "optional":{"type":"object","properties":{"fourth":{"type":"number","default":1}},"default":{"padding":"%s"}},
+            "third":{"type":"object","properties":{"value":{"type":"number","default":1}},"default":{"padding":"%s"}},
             "guard":{"type":"object","properties":{"fourth":{"type":"object","required":["n"],"properties":{"n":{"type":"number"}}}}},
             "fixed":{"type":"object","properties":{"fourth":{"type":"object","properties":{"key":{"const":"fixed"}}}}},
             "choice":{"type":"object","properties":{"fourth":{"enum":[1,2]}}},
             "link":{"type":"object","properties":{"fourth":{"$ref":"#/$defs/flag"}}}
         }}}}}}`, strings.Repeat("X", 5100)))
-	schema := compactSchema(raw, 5000)
-	if schema.raw == nil {
+	view := hostedBudgetTestView("alpha", "read")
+	view.Descriptor.InputSchema = raw
+	full := hostedProjectionResponse([]tools.ToolView{view}, nil)
+	listed := listedProjection(full, 5000)
+	short := listed.Tools[0].Descriptor.InputSchema
+	if len(short) >= len(raw) {
 		t.Fatal("deep schema was not shortened")
 	}
-	for _, fragment := range []string{`"required":["first"]`, `"first":{"properties"`, `"second":{"properties"`, `"optional":{"type":"object"}`,
+	assertHostedSchemaValidation(t, full.Tools[0].Descriptor.InputSchema, short)
+	for _, fragment := range []string{`"required":["first"]`, `"first":{"properties"`, `"second":{"properties"`, `"third":{"type":"object"}`,
 		`"required":["n"]`, `"const":"fixed"`, `"enum":[1,2]`, `"$ref":"#/$defs/flag"`, `"$defs":{"flag":{"type":"boolean"}}`} {
-		if !bytes.Contains(schema.raw, []byte(fragment)) {
-			t.Fatalf("missing %s in %s", fragment, schema.raw)
+		if !bytes.Contains(short, []byte(fragment)) {
+			t.Fatalf("missing %s in %s", fragment, short)
 		}
 	}
 	for _, raw := range []string{
@@ -72,6 +78,38 @@ func testHostedShortSchema(t *testing.T) {
 	} {
 		if compactSchema(json.RawMessage(raw), 5000).raw != nil {
 			t.Fatal("replaced an unsimplifiable schema")
+		}
+	}
+}
+
+// The daemon applies the full schema to this input in TestNativeSessionAwareToolInfo.
+func assertHostedSchemaValidation(t *testing.T, full, listed json.RawMessage) {
+	t.Helper()
+	input, err := jsonschema.UnmarshalJSON(strings.NewReader(`{"first":{"second":{"third":{"value":"x"}}}}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	const resource = "https://compozy.invalid/tool.json"
+	for _, tc := range []struct {
+		raw   json.RawMessage
+		valid bool
+	}{{listed, true}, {full, false}} {
+		schema, err := jsonschema.UnmarshalJSON(bytes.NewReader(tc.raw))
+		if err != nil {
+			t.Fatal(err)
+		}
+		compiler := jsonschema.NewCompiler()
+		compiler.DefaultDraft(jsonschema.Draft2020)
+		compiler.UseLoader(jsonschema.SchemeURLLoader{})
+		if err := compiler.AddResource(resource, schema); err != nil {
+			t.Fatal(err)
+		}
+		validator, err := compiler.Compile(resource)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := validator.Validate(input); (err == nil) != tc.valid {
+			t.Fatalf("validation error = %v, want valid = %t", err, tc.valid)
 		}
 	}
 }
@@ -130,6 +168,7 @@ func testHostedSchemaReload(t *testing.T) {
 					proxy,
 					HostedProxyOptions{},
 					&sdk.ClientOptions{Capabilities: &sdk.ClientCapabilities{}},
+					executorToolListCache,
 				)
 			} else {
 				ctx, cancel := context.WithCancel(t.Context())
@@ -147,7 +186,9 @@ func testHostedSchemaReload(t *testing.T) {
 						t.Error(err)
 					}
 				})
-				conn, err := sdk.NewClient(&sdk.Implementation{Name: "schema", Version: "test"}, nil).Connect(ctx,
+				httpClient := sdk.NewClient(&sdk.Implementation{Name: "schema", Version: "test"}, nil)
+				httpClient.AddSendingMiddleware(executorToolListCache)
+				conn, err := httpClient.Connect(ctx,
 					&sdk.StreamableClientTransport{Endpoint: server.URL, DisableStandaloneSSE: true}, nil)
 				if err != nil {
 					t.Fatal(err)

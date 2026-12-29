@@ -21,6 +21,18 @@ type savedCatalogEntry struct {
 	firstCall sync.Mutex
 }
 
+func (p *MCPProvider) savedCatalog(source SourceRef) (*savedCatalogEntry, bool) {
+	value, found := p.savedCatalogs.Load(source)
+	if !found {
+		return nil, false
+	}
+	entry, ok := value.(*savedCatalogEntry)
+	if !ok {
+		panic("invariant: saved MCP source has an unexpected type")
+	}
+	return entry, true
+}
+
 func (p *MCPProvider) beginCatalogRead(ctx context.Context, source SourceRef) (context.Context, func() (func(), bool)) {
 	if reader, ok := p.exec.(MCPCatalogReader); ok {
 		return reader.BeginCatalogRead(ctx, source)
@@ -36,8 +48,7 @@ func (p *MCPProvider) useSavedCatalog(ctx context.Context, source SourceRef) boo
 	if !ok {
 		return false
 	}
-	if listed, found := p.savedCatalogs.Load(source); found {
-		entry := listed.(*savedCatalogEntry)
+	if entry, found := p.savedCatalog(source); found {
 		if !reader.CatalogBindingCurrent(ctx, source, entry.version) {
 			p.forgetDiscovered(func(candidate SourceRef) bool {
 				current, _ := p.savedCatalogs.Load(candidate)
@@ -171,13 +182,12 @@ func (r *RuntimeRegistry) ensureLiveCatalog(ctx context.Context, scope Scope, id
 }
 
 func (p *MCPProvider) checkSavedSource(ctx context.Context, source SourceRef, id ToolID) error {
-	entry, ok := p.savedCatalogs.Load(source)
+	entry, ok := p.savedCatalog(source)
 	if !ok {
 		return nil
 	}
-	lock := &entry.(*savedCatalogEntry).firstCall
-	lock.Lock()
-	defer lock.Unlock()
+	entry.firstCall.Lock()
+	defer entry.firstCall.Unlock()
 	if _, found := p.savedCatalogs.Load(source); !found {
 		return nil
 	}

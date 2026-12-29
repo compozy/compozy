@@ -4,6 +4,7 @@ package acp
 
 import (
 	"crypto/rand"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -62,16 +63,25 @@ func configureCodexProbe(t *testing.T, env []string) []string {
 	}))
 	t.Cleanup(func() {
 		provider.Close()
+		// The locked CLI takes this lock before its first remote marketplace request.
+		lock := filepath.Join(codexHome, ".tmp", "plugins.sync.lock")
+		if _, err := os.Lstat(lock); err == nil {
+			t.Error("the Codex probe started a remote plugin sync")
+		} else if !errors.Is(err, os.ErrNotExist) {
+			t.Errorf("inspect the Codex plugin sync lock: %v", err)
+		}
 		t.Logf("Codex loopback provider catalog_reads=%d other_requests_denied=%d", catalogs.Load(), denied.Load())
 	})
 
-	// The CLI includes this model in its bundled catalog. Keep the key out of the file and process arguments.
+	// Without an account, the app-server fetches the curated plugin repository at startup.
+	// Disable that network task in both probes. The CLI ships the model and handles MCP discovery.
 	config := fmt.Sprintf(`model = "gpt-5.5"
 model_provider = "compozy_probe"
 openai_base_url = "%[1]s/v1"
 chatgpt_base_url = "%[1]s/backend-api"
 cli_auth_credentials_store = "file"
 check_for_update_on_startup = false
+features.plugins = false
 analytics.enabled = false
 feedback.enabled = false
 

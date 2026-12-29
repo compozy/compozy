@@ -27,7 +27,8 @@ var sources = map[string]source{
 		selected_provider selected_model selected_reasoning_effort selected_speed selected_acp_options_json
 		runtime_selection_revision workspace_id worktree_id session_type state archived_at acp_session_id stop_reason
 		stop_escalated stop_verification_failed stop_detail subprocess_pid subprocess_started_at last_update_at stall_state
-		stall_reason activity_json attached_to attach_expires_at transcript_epoch pending_permission_count pending_clarify_count
+		stall_reason activity_json attached_to attach_expires_at transcript_epoch
+		pending_permission_count pending_clarify_count
 		blocker_revision blocker_ack_revision attention_revision last_settled_revision last_seen_revision last_seen_at
 		attention_changed_at created_at updated_at failure_kind failure_summary crash_bundle_path parent_session_id
 		root_session_id spawn_depth spawn_role ttl_expires_at auto_stop_on_parent notify_creator spawn_budget_json

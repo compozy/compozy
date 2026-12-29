@@ -37,6 +37,22 @@ func (a *savedApproval) RequestToolApproval(
 	return nil
 }
 
+func savedListingBinding(t *testing.T, e *CallExecutor, source tools.SourceRef) catalogBinding {
+	t.Helper()
+	resolved, err := e.resolveListingServer(t.Context(), source)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := e.prepareToolListing(t.Context(), &resolved); err != nil {
+		t.Fatal(err)
+	}
+	binding, ok := resolved.preparedCatalogBinding()
+	if !ok {
+		t.Fatal("missing binding")
+	}
+	return binding
+}
+
 // A disk listing supplies no authority. Change the live peer without changing the binding.
 func testSavedCatalogLiveCall(t *testing.T) {
 	for _, change := range []string{"destructive", "schema", "removed"} {
@@ -78,17 +94,7 @@ func testSavedCatalogLiveCall(t *testing.T) {
 				WithAuthMutationGeneration(mcpauth.NewMutationGeneration()),
 			)
 			source := tools.SourceRef{Kind: tools.SourceMCP, Owner: "fixture", RawServerName: "fixture"}
-			resolved, err := e.resolveListingServer(t.Context(), source)
-			if err != nil {
-				t.Fatal(err)
-			}
-			if err := e.prepareToolListing(t.Context(), &resolved); err != nil {
-				t.Fatal(err)
-			}
-			binding, ok := resolved.preparedCatalogBinding()
-			if !ok {
-				t.Fatal("missing binding")
-			}
+			binding := savedListingBinding(t, e, source)
 			raw := savedTestTools("Saved definition")
 			raw[0].Annotations = &sdk.ToolAnnotations{ReadOnlyHint: true, DestructiveHint: new(false)}
 			cache.save(binding, "2025-06-18", raw)

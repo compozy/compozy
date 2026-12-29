@@ -8,12 +8,16 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"runtime"
 	"strings"
 	"testing"
+	"time"
 
+	"github.com/compozy/compozy/internal/config"
 	mcpauth "github.com/compozy/compozy/internal/mcp/auth"
 	"github.com/compozy/compozy/internal/redact"
 	"github.com/compozy/compozy/internal/tools"
@@ -216,22 +220,82 @@ func testSavedCatalogSecrets(t *testing.T) {
 	})
 }
 
-func testSavedCatalogCredentialRace(t *testing.T) {
-	t.Parallel()
-	binding := savedTestBinding()
-	var logs bytes.Buffer
-	home := t.TempDir()
-	c := openTestSavedCatalogs(t, home, &logs)
-	c.save(binding, "v1", savedTestTools("first account"))
-	if !savedTestRead(c, binding) {
-		t.Fatalf("cannot prepare account listing: %s", logs.String())
+func savedCatalogHostedClient(t *testing.T, registry *tools.RuntimeRegistry) *sdk.ClientSession {
+	t.Helper()
+	executable := hostedTestExecutable(t, "compozy")
+	peer := hostedTestPeer(executable)
+	service := newHostedTestService(t, executable, registry, time.Now)
+	bind := hostedTestBind(t, service, "sess-budget", peer)
+	t.Cleanup(func() { service.ReleaseBind(bind.BindID) })
+	proxy := newHostedProxyClientStub(bind)
+	proxy.refresh = func(ctx context.Context, id, digest string) (HostedProjectionResponse, error) {
+		return service.RefreshProjectionReadOnly(ctx, id, peer, digest)
 	}
-	generations := mcpauth.NewMutationGeneration()
-	generations.SetCredentialHooks(c.deleteTarget, nil)
-	epoch, err := generations.CredentialEpoch(binding.identity.Target)
+	return startHostedBudgetProxy(
+		t,
+		proxy,
+		HostedProxyOptions{},
+		&sdk.ClientOptions{Capabilities: &sdk.ClientCapabilities{}},
+		executorToolListCache,
+	)
+}
+
+func savedCatalogRegistry(
+	t *testing.T,
+	e *CallExecutor,
+	source tools.SourceRef,
+) (*tools.MCPProvider, *tools.RuntimeRegistry) {
+	t.Helper()
+	provider, err := tools.NewMCPProvider(
+		tools.MCPSourceListerFunc(func(context.Context) ([]tools.SourceRef, error) {
+			return []tools.SourceRef{source}, nil
+		}),
+		e, nil, tools.WithMCPBackgroundDiscovery(nil, nil),
+	)
 	if err != nil {
 		t.Fatal(err)
 	}
+	e.WatchCredentials(provider)
+	inputs := tools.DefaultPolicyInputs()
+	inputs.ExternalDefault = tools.ExternalDefaultEnabled
+	inputs.SystemPermissionMode = tools.PermissionModeApproveAll
+	registry, err := tools.NewRegistry(
+		tools.WithProviders(provider),
+		tools.WithPolicyInputs(inputs, tools.ToolsetCatalog{}),
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return provider, registry
+}
+
+func testSavedCatalogCredentialRace(t *testing.T) {
+	t.Parallel()
+	var logs bytes.Buffer
+	home := t.TempDir()
+	c := openTestSavedCatalogs(t, home, &logs)
+	generations := mcpauth.NewMutationGeneration()
+	server := httptest.NewServer(http.NotFoundHandler())
+	t.Cleanup(server.Close)
+	e := newTestMCPExecutor(
+		t,
+		config.MCPServer{Name: "fixture", URL: server.URL, Transport: config.MCPServerTransportHTTP},
+		WithSavedCatalogs(c),
+		WithAuthMutationGeneration(generations),
+	)
+	source := tools.SourceRef{Kind: tools.SourceMCP, Owner: "fixture", RawServerName: "fixture"}
+	binding := savedListingBinding(t, e, source)
+	c.save(binding, "2025-06-18", savedTestTools("first account"))
+	if !savedTestRead(c, binding) {
+		t.Fatalf("cannot prepare account listing: %s", logs.String())
+	}
+	_, registry := savedCatalogRegistry(t, e, source)
+	client := savedCatalogHostedClient(t, registry)
+	first, err := client.ListTools(t.Context(), nil)
+	if err != nil || len(first.Tools) != 1 || first.Tools[0].Name != "mcp__fixture__echo" {
+		t.Fatalf("first account list = %v, %v", first, err)
+	}
+	// Keep the proxy bound while a second read of the same file waits for its credential lock.
 	decoded, resume := make(chan struct{}), make(chan struct{})
 	c.decode = func(data []byte, binding catalogBinding) (*savedCatalog, string) {
 		entry, reason := decodeCatalog(data, binding)
@@ -240,7 +304,11 @@ func testSavedCatalogCredentialRace(t *testing.T) {
 		return entry, reason
 	}
 	result := make(chan bool, 1)
-	go func() { result <- c.load(binding, epoch, func(*savedCatalog) bool { return true }) }()
+	go func() {
+		result <- e.RestoreCatalog(t.Context(), source, func(tools.MCPToolListing, time.Time, [sha256.Size]byte) bool {
+			return true
+		})
+	}()
 	select {
 	case <-decoded:
 	case <-result:
@@ -256,6 +324,10 @@ func testSavedCatalogCredentialRace(t *testing.T) {
 	if <-result || !changed || err != nil {
 		t.Fatalf("credential race published stale data or failed: %v", err)
 	}
+	next, err := client.ListTools(t.Context(), nil)
+	if err != nil || len(next.Tools) != 0 {
+		t.Fatalf("the next hosted list retained the first account: %v, %v", next, err)
+	}
 	if err := c.Close(t.Context()); err != nil {
 		t.Fatal(err)
 	}
@@ -270,24 +342,13 @@ func testSavedCatalogStdioRestart(t *testing.T) {
 	f := newStdioPoolFixture(t, StdioPoolConfig{}, nil)
 	home := t.TempDir()
 	var logs bytes.Buffer
-	open := func(pool *StdioSessionPool) (*SavedCatalogs, *tools.MCPProvider) {
+	open := func(pool *StdioSessionPool) (*SavedCatalogs, *tools.MCPProvider, *tools.RuntimeRegistry) {
 		t.Helper()
 		c := openTestSavedCatalogs(t, home, &logs)
 		e := newTestMCPExecutor(t, f.server, WithStdioSessionPool(pool), WithSecretLookup(stdioPoolSecretLookup),
 			WithAuthMutationGeneration(mcpauth.NewMutationGeneration()), WithSavedCatalogs(c))
-		provider, err := tools.NewMCPProvider(
-			tools.MCPSourceListerFunc(func(context.Context) ([]tools.SourceRef, error) {
-				return []tools.SourceRef{f.source()}, nil
-			}),
-			e,
-			nil,
-			tools.WithMCPBackgroundDiscovery(nil, nil),
-		)
-		if err != nil {
-			t.Fatal(err)
-		}
-		e.WatchCredentials(provider)
-		return c, provider
+		provider, registry := savedCatalogRegistry(t, e, f.source())
+		return c, provider, registry
 	}
 	list := func(provider *tools.MCPProvider) {
 		t.Helper()
@@ -296,7 +357,7 @@ func testSavedCatalogStdioRestart(t *testing.T) {
 			t.Fatalf("list = %v, err = %v, starts = %d, logs = %s", list, err, f.launches(), logs.String())
 		}
 	}
-	cache, provider := open(f.pool)
+	cache, provider, _ := open(f.pool)
 	list(provider)
 	if err := f.pool.Close(t.Context()); err != nil {
 		t.Fatal(err)
@@ -313,17 +374,7 @@ func testSavedCatalogStdioRestart(t *testing.T) {
 			t.Error(err)
 		}
 	})
-	_, provider = open(pool)
-	inputs := tools.DefaultPolicyInputs()
-	inputs.ExternalDefault = tools.ExternalDefaultEnabled
-	inputs.SystemPermissionMode = tools.PermissionModeApproveAll
-	registry, err := tools.NewRegistry(
-		tools.WithProviders(provider),
-		tools.WithPolicyInputs(inputs, tools.ToolsetCatalog{}),
-	)
-	if err != nil {
-		t.Fatal(err)
-	}
+	_, provider, registry := open(pool)
 	scope := tools.Scope{SessionID: "sess-1"}
 	if !registry.RestoreHostedCatalog(t.Context(), scope) {
 		t.Fatalf("boot did not restore the listing: %s", logs.String())

@@ -14,7 +14,7 @@ func (c *ToolCard) readFile(tool string, input map[string]any) {
 		return
 	}
 	file := ToolCardFile{Path: path}
-	if tool == "Write" {
+	if tool == writeToolName {
 		file.Additions = cardLineCount(nestedString(input, "content"))
 	} else {
 		before, after := nestedString(input, "old_string"), nestedString(input, "new_string")

@@ -46,7 +46,8 @@ func (cached *mcpToolNormalization) matchesInputs(
 		cached.discovery.ProtocolVersion == protocolVersion &&
 		slices.Equal(cached.readOnly, resolved.Server.ReadOnlyTools) && cached.origin == resolved.overrideOrigin() &&
 		cached.discovery.serverName == resolved.Server.EffectiveRuntimeName() && cached.owner == resolved.Server.Owner &&
-		cached.catalogEntry == resolved.Server.CatalogEntry && cached.transport == string(resolved.Server.EffectiveTransport())
+		cached.catalogEntry == resolved.Server.CatalogEntry &&
+		cached.transport == string(resolved.Server.EffectiveTransport())
 }
 
 func (cached *mcpToolNormalization) matchesSnapshot(snapshot *redact.SecretSnapshot) bool {

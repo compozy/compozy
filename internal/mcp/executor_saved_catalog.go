@@ -42,7 +42,11 @@ func (e *CallExecutor) WatchCredentials(provider *tools.MCPProvider) {
 			if value == target {
 				e.owners.entries.Delete(source)
 				if provider != nil {
-					provider.InvalidateCatalogSource(source.(tools.SourceRef))
+					owner, ok := source.(tools.SourceRef)
+					if !ok {
+						panic("invariant: invalid MCP catalog owner")
+					}
+					provider.InvalidateCatalogSource(owner)
 				}
 			}
 			return true
@@ -182,21 +186,28 @@ func (e *CallExecutor) RestoreCatalog(
 		if err != nil {
 			return false
 		}
+		version, err := binding.version()
+		if err != nil {
+			return false
+		}
 		e.owners.entries.Store(source, resolved.Target.Normalize())
-		return publish(discovery.Listing(), entry.ListedAt, binding.version())
+		return publish(discovery.Listing(), entry.ListedAt, version)
 	})
 }
 
 // The in-memory version contains no resolved secret. It expires when the source or its material changes.
-func (b catalogBinding) version() [sha256.Size]byte {
-	raw, _ := json.Marshal(b.identity)
+func (b catalogBinding) version() ([sha256.Size]byte, error) {
+	raw, err := json.Marshal(b.identity)
+	if err != nil {
+		return [sha256.Size]byte{}, err
+	}
 	h := sha256.New()
 	_, _ = h.Write(raw)
 	_, _ = h.Write([]byte(b.definition))
 	_, _ = h.Write(b.material)
 	var result [sha256.Size]byte
 	h.Sum(result[:0])
-	return result
+	return result, nil
 }
 
 func (e *CallExecutor) CatalogBindingCurrent(
@@ -209,7 +220,11 @@ func (e *CallExecutor) CatalogBindingCurrent(
 		return false
 	}
 	binding, ok := resolved.preparedCatalogBinding()
-	return ok && binding.version() == version
+	if !ok {
+		return false
+	}
+	current, err := binding.version()
+	return err == nil && current == version
 }
 
 func registerStaticCatalogSecrets(ctx context.Context, server config.MCPServer) {

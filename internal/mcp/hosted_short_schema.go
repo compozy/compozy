@@ -14,6 +14,12 @@ import (
 	jsonschema "github.com/santhosh-tekuri/jsonschema/v6"
 )
 
+const (
+	hostedSchemaExamples = "examples"
+	hostedSchemaDefs     = "$defs"
+	hostedSchemaObject   = "object"
+)
+
 const shortSchemaNotice = "Short schema: call compozy__tool_info for the full schema."
 
 type shortSchemaKey struct {
@@ -128,7 +134,8 @@ func compactSchema(raw json.RawMessage, limit int) *shortSchema {
 		return &shortSchema{}
 	}
 	var candidate []byte
-	for _, stage := range []string{"examples", "$comment", "title", "deep", "truncate", "object"} {
+	stages := []string{hostedSchemaExamples, "$comment", "title", "deep", "truncate", hostedSchemaObject}
+	for _, stage := range stages {
 		changed, _ := simplifySchema(root, 0, stage)
 		if !changed {
 			continue
@@ -167,7 +174,9 @@ func simplifySchema(value any, depth int, stage string) (changed, protected bool
 	if !ok {
 		return false, false
 	}
-	for _, key := range []string{"required", "enum", "const", "$ref", "$dynamicRef", "$anchor", "$id", "$defs", "definitions"} {
+	for _, key := range []string{
+		"required", "enum", "const", "$ref", "$dynamicRef", "$anchor", "$id", hostedSchemaDefs, "definitions",
+	} {
 		if _, present := node[key]; present {
 			protected = true
 		}
@@ -179,10 +188,11 @@ func simplifySchema(value any, depth int, stage string) (changed, protected bool
 	}
 	for key, child := range node {
 		switch key {
-		case "properties", "patternProperties", "$defs", "definitions", "dependentSchemas", "dependencies":
-			children, _ := child.(map[string]any)
-			for _, schema := range children {
-				visit(schema, depth+1)
+		case "properties", "patternProperties", hostedSchemaDefs, "definitions", "dependentSchemas", "dependencies":
+			if children, ok := child.(map[string]any); ok {
+				for _, schema := range children {
+					visit(schema, depth+1)
+				}
 			}
 		case "anyOf", "oneOf", "allOf", "prefixItems", "items":
 			if children, ok := child.([]any); ok {
@@ -197,30 +207,33 @@ func simplifySchema(value any, depth int, stage string) (changed, protected bool
 			visit(child, depth)
 		}
 	}
-	desc, _ := node["description"].(string)
+	return simplifySchemaNode(node, depth, stage, protected) || changed, protected
+}
+
+func simplifySchemaNode(node map[string]any, depth int, stage string, protected bool) bool {
 	switch stage {
-	case "examples", "$comment", "title":
+	case hostedSchemaExamples, "$comment", "title":
 		if _, exists := node[stage]; exists {
 			delete(node, stage)
-			changed = true
+			return true
 		}
 	case "deep":
 		if _, exists := node["description"]; depth > 3 && exists {
 			delete(node, "description")
-			changed = true
+			return true
 		}
 	case "truncate":
-		if utf8.RuneCountInString(desc) > 200 {
+		if desc, ok := node["description"].(string); ok && utf8.RuneCountInString(desc) > 200 {
 			node["description"] = string([]rune(desc)[:200])
-			changed = true
+			return true
 		}
-	case "object":
+	case hostedSchemaObject:
 		// Preserve all three property levels. Only their optional descendants may disappear.
-		if depth >= 3 && !protected && node["type"] == "object" && len(node) > 1 {
+		if depth >= 3 && !protected && node["type"] == hostedSchemaObject && len(node) > 1 {
 			clear(node)
-			node["type"] = "object"
-			changed = true
+			node["type"] = hostedSchemaObject
+			return true
 		}
 	}
-	return changed, protected
+	return false
 }

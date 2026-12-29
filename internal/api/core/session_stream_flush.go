@@ -1,59 +1,13 @@
 package core
 
-import "time"
+import "github.com/compozy/compozy/internal/sse"
 
-const (
-	// transcriptFlushMinDelay joins the events of one burst into one frame.
-	transcriptFlushMinDelay = 25 * time.Millisecond
-	// transcriptFlushMaxDelay keeps the text of a very long turn in motion.
-	transcriptFlushMaxDelay = 250 * time.Millisecond
-	// transcriptFlushRestFactor is the rest after a frame, in durations of that frame. Below the
-	// maximum delay, a slow read or a slow connection uses at most one fifth of the time.
-	transcriptFlushRestFactor = 4
-	// transcriptFlushBytesPerSecond is the traffic of one open view below the maximum delay.
-	transcriptFlushBytesPerSecond = 2 << 20
-)
-
-// transcriptFlushPace spaces live frames by their measured cost. A full turn or
-// a large changed tool result can take much longer to send than a text patch.
-type transcriptFlushPace struct {
-	timer *time.Timer
-	// due is nil while no frame waits.
-	due <-chan time.Time
-	// rest is the earliest time of the next frame that is not urgent.
-	rest time.Time
-}
-
-func newTranscriptFlushPace() *transcriptFlushPace {
-	timer := time.NewTimer(time.Hour)
-	timer.Stop()
-	return &transcriptFlushPace{timer: timer}
-}
-
-// schedule waits only for the rest of the previous frame. A cold stream can write at once.
-func (p *transcriptFlushPace) schedule() {
-	if p.due != nil {
-		return
-	}
-	p.timer.Reset(time.Until(p.rest))
-	p.due = p.timer.C
-}
-
-// flush writes one frame now and rests in proportion to its cost.
-func (p *transcriptFlushPace) flush(writer FlushWriter, write func(FlushWriter)) {
-	p.timer.Stop()
-	p.due = nil
-	frame := &meteredFlushWriter{FlushWriter: writer}
-	startedAt := time.Now()
-	write(frame)
-	finishedAt := time.Now()
-	p.rest = finishedAt.Add(transcriptFlushRest(frame.bytes, finishedAt.Sub(startedAt)))
-}
-
-func transcriptFlushRest(frameBytes int64, frameDuration time.Duration) time.Duration {
-	bySize := time.Duration(frameBytes) * time.Second / transcriptFlushBytesPerSecond
-	byDuration := frameDuration * transcriptFlushRestFactor
-	return min(max(transcriptFlushMinDelay, bySize, byDuration), transcriptFlushMaxDelay)
+func flushTranscriptFrame(pace *sse.TranscriptPace, writer FlushWriter, write func(FlushWriter)) {
+	pace.Flush(func() int64 {
+		frame := &meteredFlushWriter{FlushWriter: writer}
+		write(frame)
+		return frame.bytes
+	})
 }
 
 // meteredFlushWriter counts the bytes that one frame writes.

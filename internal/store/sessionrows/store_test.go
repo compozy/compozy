@@ -274,6 +274,49 @@ func TestSessionRows(t *testing.T) {
 			t.Fatalf("page=%+v change=%+v err=%v", page, f.last, err)
 		}
 	})
+	t.Run("Should isolate repeated batches across commit, rollback and full reload", func(t *testing.T) {
+		t.Parallel()
+		var tracker Tracker
+		w := writer{tracker: &tracker}
+		take := func(want Revision) Change {
+			t.Helper()
+			w.commit()
+			w.after()
+			at, stable := tracker.Stable()
+			change, ok := tracker.Take(at)
+			if !ok || !stable || at != want {
+				t.Fatalf("revision=%d want=%d stable=%t ok=%t", at, want, stable, ok)
+			}
+			return change
+		}
+		for i := range 499 {
+			w.dirty.add(fmt.Sprint(i), false)
+		}
+		w.dirty.add("tree", true)
+		first := take(1)
+		w.dirty.add("discard", false)
+		w.dirty.add("discard", true)
+		w.rollback()
+		if got := take(1); got.All || len(got.SessionIDs)+len(got.WorktreeIDs) != 0 {
+			t.Fatalf("rollback left changes=%+v", got)
+		}
+		for i := range 501 {
+			w.dirty.add(fmt.Sprint(i), false)
+		}
+		if got := take(2); !got.All || len(got.SessionIDs)+len(got.WorktreeIDs) != 0 {
+			t.Fatalf("full reload retained IDs=%+v", got)
+		}
+		w.dirty.add("next", false)
+		w.dirty.add("new-tree", true)
+		if got := take(3); got.All || !slices.Equal(got.SessionIDs, []string{"next"}) ||
+			!slices.Equal(got.WorktreeIDs, []string{"new-tree"}) {
+			t.Fatalf("new transaction=%+v", got)
+		}
+		if first.All || len(first.SessionIDs) != 499 || !slices.Contains(first.SessionIDs, "498") ||
+			!slices.Equal(first.WorktreeIDs, []string{"tree"}) {
+			t.Fatalf("first publication changed=%+v", first)
+		}
+	})
 	t.Run("Should reload the whole catalog after more than 500 unique IDs", func(t *testing.T) {
 		t.Parallel()
 		var tracker Tracker

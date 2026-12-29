@@ -145,6 +145,58 @@ func TestSessionRowSources(t *testing.T) {
 			t.Fatalf("trigger=%+v", p)
 		}
 	})
+	t.Run("Should observe a job deletion that cascades from an untracked workspace", func(t *testing.T) {
+		t.Parallel()
+		f := newPageContract(t)
+		owner := registerWorkspaceForGlobalTests(t, f.db, "job-owner", t.TempDir())
+		q := f.query
+		q.ExcludeAutomation = true
+		f.exec("DELETE FROM automation_runs WHERE id='run'")
+		visible := f.page(q).Total
+		f.exec(
+			`INSERT INTO automation_jobs(id,profile_id,scope,workspace_id,name,agent_name,prompt,retry,fire_limit,created_at,updated_at)
+ VALUES ('gone-job',?,'workspace',?,'Job','coder','prompt','{}','{}','t','t')`,
+			f.scope.ProfileID,
+			owner,
+		)
+		if got := f.page(q); got.Total != visible-2 {
+			t.Fatalf("automation family before cascade=%+v", got)
+		}
+		// The workspace owns the definition. The two sessions survive in a different workspace.
+		f.exec("DELETE FROM workspaces WHERE id=?", owner)
+		if got := f.page(q); got.Total != visible {
+			t.Fatalf("automation family after cascade=%+v", got)
+		}
+	})
+	t.Run("Should hide descendants after the repository deletes their side chat", func(t *testing.T) {
+		t.Parallel()
+		f := newPageContract(t)
+		registerLayoutSession(t.Context(), t, f.db, f.scope.WorkspaceID, "deleted-side")
+		f.exec(`UPDATE session_derivations SET child_deleted_at=NULL WHERE child_session_id='deleted-side';
+ UPDATE sessions SET session_type='user',parent_session_id='parent',root_session_id='parent',
+ spawn_depth=1,lineage_kind='side',origin_agent_name='coder'
+ WHERE id='deleted-side'`)
+		checkHidden := func() {
+			t.Helper()
+			ids := sessionIDsFromInfos(f.page(f.query).Sessions)
+			if slices.Contains(ids, "side-child") || slices.Contains(ids, "deleted-side") {
+				t.Fatalf("visible side family=%v", ids)
+			}
+		}
+		checkHidden()
+		before, _ := f.rows.SessionRowsMemory()
+		if err := f.db.DeleteSession(t.Context(), "deleted-side"); err != nil {
+			t.Fatal(err)
+		}
+		checkHidden()
+		if after, _ := f.rows.SessionRowsMemory(); after != before-1 {
+			t.Fatalf("saved rows after side deletion=%d, want %d", after, before-1)
+		}
+		f.exec("DELETE FROM session_derivations WHERE child_session_id='deleted-side'")
+		if got := f.page(f.query); !slices.Contains(sessionIDsFromInfos(got.Sessions), "side-child") {
+			t.Fatal("the child did not survive the side deletion")
+		}
+	})
 	t.Run("Should omit loads for unrelated check times, scheduler times and unchanged values", func(t *testing.T) {
 		t.Parallel()
 		db := openTestGlobalDB(t)

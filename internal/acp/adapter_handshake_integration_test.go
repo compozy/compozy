@@ -120,7 +120,9 @@ func TestACPIntegrationAdapterHandshakes(t *testing.T) {
 				defer stopProcess(t, driver, process)
 			}
 			if err != nil {
-				t.Fatalf("initialize %s@%s: %v", id, lease.Version, err)
+				// Preserve the size and timing of the exchange without exposing frames or credentials.
+				t.Fatalf("initialize %s@%s after %s (stdout_bytes=%d stderr_bytes=%d): %v",
+					id, lease.Version, time.Since(started), len(output.String()), len(stderr.String()), err)
 			}
 			t.Logf("%s@%s completed launch and initialize in %s", id, lease.Version, time.Since(started))
 			caps := capturedAdapterMCP(t, output.String())

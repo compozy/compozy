@@ -2,7 +2,6 @@ package core
 
 import (
 	"net/http"
-	"strings"
 
 	"github.com/compozy/compozy/internal/api/contract"
 	"github.com/compozy/compozy/internal/session"
@@ -14,7 +13,7 @@ func (h *BaseHandlers) ListSessionRows(c *gin.Context) {
 	h.listSessionCatalog(c, true)
 }
 
-func requestedSessionIDs(c *gin.Context) []string {
+func requestedSessionRows(c *gin.Context) *session.RowSelection {
 	values := c.QueryArray("session_id")
 	if len(values) > session.MaxListLimit {
 		c.JSON(http.StatusBadRequest, contract.ErrorPayload{
@@ -22,28 +21,21 @@ func requestedSessionIDs(c *gin.Context) []string {
 		})
 		return nil
 	}
-	seen := make(map[string]bool, len(values))
-	ids := make([]string, 0, len(values))
-	for _, value := range values {
-		id := strings.TrimSpace(value)
-		if id != "" && !seen[id] {
-			seen[id] = true
-			ids = append(ids, id)
-		}
-	}
-	if len(ids) == 0 {
+	rows := session.NewRowSelection(values)
+	if len(rows.IDs()) == 0 {
 		c.JSON(http.StatusBadRequest, contract.ErrorPayload{
 			Code: "session_ids_required", Error: "Specify at least one session ID.",
 		})
+		return nil
 	}
-	return ids
+	return rows
 }
 
-func sessionRowsQuery(scope *session.ListQuery, ids []string) session.ListQuery {
+func sessionRowsQuery(scope *session.ListQuery, rows *session.RowSelection) session.ListQuery {
 	query := session.ListQuery{
 		ReadScope: scope.ReadScope, AllWorkspaces: scope.AllWorkspaces,
 		WorkspaceID: scope.WorkspaceID, WorkspaceIDs: scope.WorkspaceIDs,
-		RowIDs: ids, Limit: len(ids), SkipTotal: true,
+		Rows: rows, Limit: len(rows.IDs()), SkipTotal: true,
 		OmitPermissionPolicy: scope.OmitPermissionPolicy,
 		InstanceThreads:      store.SessionInstanceThreadsInclude,
 		Archive:              session.ArchiveInclude, Later: session.LaterInclude,

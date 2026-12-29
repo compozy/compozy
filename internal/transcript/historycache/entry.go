@@ -26,7 +26,7 @@ func cloneEntry(entry transcript.Entry) transcript.Entry {
 	if m := cloneValue(entry.Marker); m != nil {
 		m.Diagnostic = slices.Clone(m.Diagnostic)
 		if m.Evidence != nil {
-			m.Evidence = cloneEvidence(m.Evidence).(map[string]any)
+			m.Evidence = cloneEvidenceMap(m.Evidence)
 		}
 		entry.Marker = m
 	}
@@ -44,14 +44,18 @@ func cloneValue[T any](value *T) *T {
 	return new(*value)
 }
 
+func cloneEvidenceMap(fields map[string]any) map[string]any {
+	next := make(map[string]any, len(fields))
+	for key, value := range fields {
+		next[key] = cloneEvidence(value)
+	}
+	return next
+}
+
 func cloneEvidence(value any) any {
 	switch v := value.(type) {
 	case map[string]any:
-		next := make(map[string]any, len(v))
-		for k, item := range v {
-			next[k] = cloneEvidence(item)
-		}
-		return next
+		return cloneEvidenceMap(v)
 	case []any:
 		next := make([]any, len(v))
 		for i, item := range v {

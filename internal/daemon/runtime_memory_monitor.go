@@ -150,7 +150,11 @@ func (m *runtimeMemoryMonitor) RuntimeMemorySnapshot() doctor.RuntimeMemorySnaps
 func (m *runtimeMemoryMonitor) bindSessionMemory(sessions SessionManager, hosted *mcp.HostedService) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	m.sessions, _ = sessions.(sessionMemorySource)
+	if source, ok := sessions.(sessionMemorySource); ok {
+		m.sessions = source
+	} else {
+		m.sessions = nil
+	}
 	m.hosted = hosted
 }
 
@@ -159,7 +163,7 @@ func (m *runtimeMemoryMonitor) captureOwners(snapshot *doctor.RuntimeMemorySnaps
 	sessions, hosted := m.sessions, m.hosted
 	m.mu.RUnlock()
 	snapshot.SQLiteCacheBytes = store.SQLiteCacheBytes()
-	snapshot.ToolCatalogs, snapshot.ToolCatalogBytes = toolcatalog.ToolCatalogMemory()
+	snapshot.ToolCatalogs, snapshot.ToolCatalogBytes = toolcatalog.Memory()
 	if sessions != nil {
 		snapshot.SessionRows, snapshot.SessionRowsBytes = sessions.SessionRowsMemory()
 		snapshot.HistoryCacheBytes = sessions.HistoryCacheBytes()

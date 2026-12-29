@@ -10711,6 +10711,25 @@ func openDaemonTestToolArtifactStore(t *testing.T) *toolspkg.FilesystemToolArtif
 	return store
 }
 
+func bootSavedCatalogDaemon(t *testing.T, home compozyconfig.HomePaths, cfg *compozyconfig.Config) (*Daemon, func()) {
+	t.Helper()
+	d := newTestDaemon(t, home, cfg)
+	d.newSessionManager = func(context.Context, SessionManagerDeps) (SessionManager, error) { return &fakeSessionManager{}, nil }
+	d.newObserver = func(context.Context, RuntimeDeps) (Observer, error) { return &fakeObserver{}, nil }
+	d.httpFactory = func(context.Context, RuntimeDeps) (Server, error) { return &fakeServer{name: "http"}, nil }
+	d.udsFactory = func(context.Context, RuntimeDeps) (Server, error) { return &fakeServer{name: "uds"}, nil }
+	if err := d.boot(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	closeDaemon := sync.OnceFunc(func() {
+		if err := d.Shutdown(context.Background()); err != nil {
+			t.Error(err)
+		}
+	})
+	t.Cleanup(closeDaemon)
+	return d, closeDaemon
+}
+
 func TestDaemonBootToolRegistry(t *testing.T) {
 	t.Parallel()
 	t.Run("Should discard an interrupted MCP cache and mark only a clean shutdown", func(t *testing.T) {
@@ -10720,20 +10739,7 @@ func TestDaemonBootToolRegistry(t *testing.T) {
 		stale := filepath.Join(directory, "stale.json")
 		writeDaemonFile(t, stale, "{}")
 		cfg := testConfig(t, home)
-		d := newTestDaemon(t, home, &cfg)
-		d.newSessionManager = func(context.Context, SessionManagerDeps) (SessionManager, error) { return &fakeSessionManager{}, nil }
-		d.newObserver = func(context.Context, RuntimeDeps) (Observer, error) { return &fakeObserver{}, nil }
-		d.httpFactory = func(context.Context, RuntimeDeps) (Server, error) { return &fakeServer{name: "http"}, nil }
-		d.udsFactory = func(context.Context, RuntimeDeps) (Server, error) { return &fakeServer{name: "uds"}, nil }
-		if err := d.boot(t.Context()); err != nil {
-			t.Fatal(err)
-		}
-		closeDaemon := sync.OnceFunc(func() {
-			if err := d.Shutdown(context.Background()); err != nil {
-				t.Error(err)
-			}
-		})
-		t.Cleanup(closeDaemon)
+		_, closeDaemon := bootSavedCatalogDaemon(t, home, &cfg)
 		marker := filepath.Join(directory, "clean")
 		for _, path := range []string{stale, marker} {
 			if _, err := os.Stat(path); !errors.Is(err, os.ErrNotExist) {

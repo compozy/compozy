@@ -3139,6 +3139,7 @@ func hostedListUpdates() (<-chan hostedListUpdate, *sdkmcp.ClientOptions) {
 
 func startHostedBudgetProxy(
 	t *testing.T, proxy *hostedProxyClientStub, proxyOpts HostedProxyOptions, clientOpts *sdkmcp.ClientOptions,
+	middleware ...sdkmcp.Middleware,
 ) *sdkmcp.ClientSession {
 	t.Helper()
 	input, toProxy := io.Pipe()
@@ -3164,14 +3165,16 @@ func startHostedBudgetProxy(
 			t.Error("hosted proxy did not exit")
 		}
 	})
-	return connectHostedBudgetTransport(t, fromProxy, toProxy, clientOpts)
+	return connectHostedBudgetTransport(t, fromProxy, toProxy, clientOpts, middleware...)
 }
 
 func connectHostedBudgetTransport(
 	t *testing.T, reader io.ReadCloser, writer io.WriteCloser, options *sdkmcp.ClientOptions,
+	middleware ...sdkmcp.Middleware,
 ) *sdkmcp.ClientSession {
 	t.Helper()
 	client := sdkmcp.NewClient(&sdkmcp.Implementation{Name: "budget-client", Version: "test"}, options)
+	client.AddSendingMiddleware(middleware...)
 	session, err := client.Connect(t.Context(), &sdkmcp.IOTransport{Reader: reader, Writer: writer}, nil)
 	if err != nil {
 		t.Fatal(err)

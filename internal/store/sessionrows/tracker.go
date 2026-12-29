@@ -2,8 +2,6 @@
 package sessionrows
 
 import (
-	"maps"
-	"slices"
 	"sync"
 	"sync/atomic"
 )
@@ -33,6 +31,13 @@ type dirtySet struct {
 	sessions, worktrees map[string]struct{}
 }
 
+// Reuse bounded capacity across transactions. Each publication owns its ID slices.
+func (d *dirtySet) reset(all bool) {
+	clear(d.sessions)
+	clear(d.worktrees)
+	d.all = all
+}
+
 func (d *dirtySet) contains(key any, worktree bool) bool {
 	id, ok := key.(string)
 	if !ok {
@@ -59,13 +64,13 @@ func (d *dirtySet) add(id string, worktree bool) {
 	}
 	(*ids)[id] = struct{}{}
 	if len(d.sessions)+len(d.worktrees) > dirtyLimit {
-		*d = dirtySet{all: true}
+		d.reset(true)
 	}
 }
 
 func (d *dirtySet) merge(c Change) {
 	if c.All {
-		*d = dirtySet{all: true}
+		d.reset(true)
 		return
 	}
 	for _, id := range c.SessionIDs {
@@ -77,13 +82,20 @@ func (d *dirtySet) merge(c Change) {
 }
 
 func (d *dirtySet) take() Change {
-	change := Change{
-		All:         d.all,
-		SessionIDs:  slices.Collect(maps.Keys(d.sessions)),
-		WorktreeIDs: slices.Collect(maps.Keys(d.worktrees)),
-	}
-	*d = dirtySet{}
+	change := Change{All: d.all, SessionIDs: collectIDs(d.sessions), WorktreeIDs: collectIDs(d.worktrees)}
+	d.reset(false)
 	return change
+}
+
+func collectIDs(ids map[string]struct{}) []string {
+	if len(ids) == 0 {
+		return nil
+	}
+	out := make([]string, 0, len(ids))
+	for id := range ids {
+		out = append(out, id)
+	}
+	return out
 }
 
 func (t *Tracker) Begin() {

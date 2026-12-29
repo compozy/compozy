@@ -78,7 +78,8 @@ func (m *matcher) column(row *store.SessionCatalogRow) string {
 	open := row.Branch != "" && slices.Contains(row.OpenPRRepos, repo) &&
 		!slices.Contains(m.query.DefaultBranches[row.WorkspaceID], row.Branch)
 	settled := row.Badge == badgeIdle || row.Badge == badgeDone
-	if !open && !((settled || row.Badge == badgeStopped) && slices.Contains(row.OpenLinkRepos, repo)) {
+	linked := (settled || row.Badge == badgeStopped) && slices.Contains(row.OpenLinkRepos, repo)
+	if !open && !linked {
 		return store.SessionBoardDone
 	}
 	if settled && row.PendingInput {

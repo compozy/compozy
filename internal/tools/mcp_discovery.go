@@ -223,11 +223,7 @@ func (p *MCPProvider) normalizeDiscoveredCatalog(
 	}
 	if value, ok := p.discovered.Load(source); ok {
 		if cached, ok := value.(*mcpDiscoverySnapshot); ok && cached.catalog == catalog && cached.content == content {
-			current := cached.currentDescriptors()
-			if cloneResult {
-				return cloneDescriptors(current), nil
-			}
-			return current, nil
+			return cached.readDescriptors(cloneResult), nil
 		}
 	}
 	descriptors := make([]Descriptor, 0, len(discovered))
@@ -281,11 +277,15 @@ func (p *MCPProvider) normalizeDiscoveredCatalog(
 		hasAgentReadOnlyOverride: hasAgentOverride,
 	}
 	p.discovered.Store(source, snapshot)
-	current := snapshot.currentDescriptors()
+	return snapshot.readDescriptors(cloneResult), nil
+}
+
+func (s *mcpDiscoverySnapshot) readDescriptors(cloneResult bool) []Descriptor {
+	current := s.currentDescriptors()
 	if cloneResult {
-		return cloneDescriptors(current), nil
+		return cloneDescriptors(current)
 	}
-	return current, nil
+	return current
 }
 
 // FingerprintMCPToolDescriptors identifies the contents of one normalized listing.

@@ -31,7 +31,13 @@ import {
 import { OsShellContext, type OsShellHandle } from "@/systems/os";
 import { terminalCatalogQuery, terminalScope, type TerminalInfo } from "@/systems/terminal/parts";
 
-import { sessionDetailOptions } from "../../lib/query-options";
+import { runtimeIdentityOptions } from "@/systems/status";
+import { runtimeIdentityFixture } from "@/systems/status/mocks/fixtures";
+import {
+  sessionDetailOptions,
+  sessionInheritedTranscriptOptions,
+  sessionTranscriptOptions,
+} from "../../lib/query-options";
 import { TranscriptDisclosuresProvider } from "../../contexts/transcript-disclosures-provider";
 import { SessionRuntimeRenderProvider } from "../../lib/session-runtime-render-context";
 import { stopTerminal } from "../../lib/session-terminal-stop";
@@ -1757,7 +1763,12 @@ async function projectTool(part: Record<string, unknown>, generation = 2) {
     ],
     pageParams: [undefined],
   };
-  const message = threadMessagesForTranscript(data)[0]!;
+  return projectedCard(data);
+}
+
+function projectedCard(data: SessionTranscriptData) {
+  const message = threadMessagesForTranscript(data)[0];
+  if (!message) throw new Error("The transcript lost the tool message");
   const tool = toTimelineParts(message)[0];
   if (tool?.kind !== "tool") throw new Error("The tool did not reach the timeline");
   return { data, message: toolMessageFromPart(tool) };
@@ -1766,17 +1777,19 @@ async function projectTool(part: Record<string, unknown>, generation = 2) {
 function renderCardScope(
   client: QueryClient,
   projected: Awaited<ReturnType<typeof projectTool>>,
-  { computer = "local", profile = "one", expanded = false } = {}
+  { computer = "local", profile = "one", expanded = false, inherited = false } = {}
 ) {
-  client.setQueryData(
-    sessionKeys.forComputer(computer).transcript("ws", "session"),
-    projected.data
-  );
+  if (!inherited) {
+    client.setQueryData(
+      sessionKeys.forComputer(computer).transcript("ws", "session"),
+      projected.data
+    );
+  }
   return (
     <ComputerScopeContext value={computer}>
       <QueryClientProvider client={client}>
         <SessionRuntimeRenderProvider
-          sessionId="session"
+          sessionId={inherited ? "source" : "session"}
           workspaceId="ws"
           sessionProfileName={profile}
           sessionResolved
@@ -1848,9 +1861,17 @@ describe("tool details on demand", () => {
       const view = render(renderCardScope(client, projected));
       await waitFor(() => expect(queryRoot()).toBeInTheDocument());
       const row = queryRoot()!;
+      if (fixture.name === "read-without-output") {
+        expect(projected.data.pages[0]!.entries[0]!.message.parts[0]).not.toHaveProperty("output");
+        expect(projected.message.role).toBe("tool_result");
+        expect(row).toHaveAttribute("data-status", "success");
+        expect(queryPreview()).toHaveTextContent("x.go");
+        expect(row.querySelector('[data-slot="tool-call-row-trigger"]')).toBeNull();
+      }
       const facts = {
         text: row.textContent,
         status: row.dataset.status,
+        family: row.querySelector("[data-family]")?.getAttribute("data-family"),
         expanded: row.dataset.expanded,
         terminal: row.closest("[data-terminal-id]")?.getAttribute("data-terminal-id"),
         actions: Array.from(view.container.querySelectorAll("button"), button =>
@@ -2005,6 +2026,94 @@ describe("tool details on demand", () => {
       expect(screen.queryByText("old answer")).toBeNull();
       expect(screen.getByText("current answer")).toBeInTheDocument();
       expect(fetch).toHaveBeenCalledTimes(2);
+    }
+  );
+
+  it("Should cache different bodies for equal session, entry and call IDs on two computers", async () => {
+    const client = createQueryClient();
+    const fetch = vi.fn(async (input: RequestInfo | URL) =>
+      detailResponse(
+        requestURL(input).pathname.startsWith("/c/cmp_remote/") ? "Remote report" : "Local report"
+      )
+    );
+    vi.stubGlobal("fetch", fetch);
+    const projected = await projectTool(readFixture().reference);
+    const view = render(
+      <>
+        {renderCardScope(client, projected)}
+        {renderCardScope(client, projected, { computer: "cmp_remote" })}
+      </>
+    );
+    const [local, remote] = within(view.container).getAllByTestId("tool-call-row");
+    const toggle = (row: HTMLElement) =>
+      fireEvent.click(row.querySelector<HTMLElement>('[data-slot="tool-call-row-trigger"]')!);
+    toggle(local!);
+    await within(local!).findByText("Local report");
+    toggle(remote!);
+    await within(remote!).findByText("Remote report");
+    for (const row of [local!, remote!]) {
+      toggle(row);
+      toggle(row);
+    }
+    expect(within(local!).getByTestId("detail-payload")).toHaveTextContent(/^Local report$/);
+    expect(within(remote!).getByTestId("detail-payload")).toHaveTextContent(/^Remote report$/);
+    expect(fetch).toHaveBeenCalledTimes(2);
+  });
+
+  // Use each real page query. The inherited route stays inline even with a capable daemon.
+  it.each([
+    { source: "an older daemon", inherited: false, capabilities: [] },
+    { source: "inherited history", inherited: true, capabilities: ["tool_details.v1"] },
+  ])(
+    "Should open a large inline result from $source without another request",
+    async ({ inherited, capabilities }) => {
+      const client = createQueryClient();
+      client.setQueryData(runtimeIdentityOptions().queryKey, {
+        ...runtimeIdentityFixture,
+        capabilities,
+      });
+      const content = "Report " + "x".repeat(5000) + " complete";
+      const part = { ...readFixture().inline, output: { type: "tool_result", raw: { content } } };
+      const fetch = vi.fn(async (_input: RequestInfo | URL) =>
+        Response.json({
+          epoch: 1,
+          generation: 2,
+          max_sequence: 8,
+          limit: 50,
+          has_older: false,
+          entries: [
+            {
+              sequence: 8,
+              start_sequence: 4,
+              message: { id: "msg-7", role: "assistant", parts: [part] },
+            },
+          ],
+        })
+      );
+      vi.stubGlobal("fetch", fetch);
+      const data = inherited
+        ? await client.fetchInfiniteQuery(sessionInheritedTranscriptOptions("ws", "session"))
+        : await client.fetchInfiniteQuery(sessionTranscriptOptions("ws", "session"));
+      expect(fetch).toHaveBeenCalledTimes(1);
+      const page = requestURL(fetch.mock.calls[0]![0]);
+      expect(page.pathname).toBe(
+        "/api/workspaces/ws/sessions/session/transcript" + (inherited ? "/inherited" : "")
+      );
+      expect(page.searchParams.has("tool_details")).toBe(false);
+      expect(page.searchParams.get("tool_images")).toBe("reference");
+      fetch.mockClear();
+
+      render(renderCardScope(client, projectedCard(data), { inherited }));
+      const toggle = queryRoot()!.querySelector<HTMLElement>(
+        '[data-slot="tool-call-row-trigger"]'
+      )!;
+      expect(toggle).toHaveAttribute("aria-expanded", "false");
+      fireEvent.click(toggle);
+      expect(screen.getByTestId("detail-payload")).toHaveTextContent(content);
+      fireEvent.click(toggle);
+      fireEvent.click(toggle);
+      expect(screen.getByTestId("detail-payload")).toHaveTextContent(content);
+      expect(fetch).not.toHaveBeenCalled();
     }
   );
 

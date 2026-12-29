@@ -305,6 +305,82 @@ func TestCLIToolCommandsMatchUDSContractsIntegration(t *testing.T) {
 func TestCLIHostedMCPCallLifetimeIntegration(t *testing.T) {
 	t.Parallel()
 
+	t.Run(
+		"Should list tools while HTTP progress keeps a call open beyond the listener idle timeout",
+		func(t *testing.T) {
+			t.Parallel()
+			// Real loopback and UDS sockets prevent synctest from advancing the clock.
+			const budget = 4 * mcppkg.HostedToolProgressInterval
+			ctx, cancel := context.WithTimeout(t.Context(), budget)
+			defer cancel()
+			release := make(chan struct{})
+			registry := &cliHostedWaitRegistry{
+				cliToolIntegrationRegistry: newCLIToolIntegrationRegistry(),
+				release:                    release, canceled: make(chan struct{}),
+			}
+			_, service, launch := startCLIHostedDaemon(ctx, t, registry)
+			endpoint := startHostedTestHTTP(ctx, t, service, cliHostedWaitSessionID, launch)
+			progress := make(chan *sdkmcp.ProgressNotificationParams, 4)
+			session := connectCLIHostedHTTPWithOptions(ctx, t, endpoint, budget, &sdkmcp.ClientOptions{
+				ProgressNotificationHandler: func(_ context.Context, req *sdkmcp.ProgressNotificationClientRequest) {
+					select {
+					case progress <- req.Params:
+					case <-ctx.Done():
+					}
+				},
+			})
+			params := &sdkmcp.CallToolParams{Name: toolspkg.ToolIDSkillView.String(), Arguments: map[string]any{}}
+			params.SetProgressToken("held-call")
+			type reply struct {
+				result *sdkmcp.CallToolResult
+				err    error
+			}
+			finished := make(chan reply, 1)
+			started := time.Now()
+			go func() {
+				result, err := session.CallTool(ctx, params)
+				finished <- reply{result, err}
+			}()
+			for step := 1; step <= 3; step++ {
+				select {
+				case got := <-progress:
+					if got.ProgressToken != "held-call" || got.Progress != float64(step) {
+						t.Fatalf("unexpected notification at step %d", step)
+					}
+				case early := <-finished:
+					t.Fatalf("HTTP call ended before progress %d: %v", step, early.err)
+				case <-ctx.Done():
+					t.Fatalf("missing progress %d: %v", step, ctx.Err())
+				}
+				if step == 1 {
+					list, err := session.ListTools(ctx, nil)
+					if err != nil || len(list.Tools) != 1 || list.Tools[0].Name != params.Name {
+						t.Fatalf("concurrent tools/list failed: %v", err)
+					}
+				}
+			}
+			if elapsed := time.Since(started); elapsed <= time.Minute {
+				t.Fatalf("call lasted %s, want more than the 60 s idle timeout", elapsed)
+			}
+			close(release)
+			select {
+			case got := <-finished:
+				if got.err != nil || got.result == nil || got.result.IsError || len(got.result.Content) != 2 {
+					t.Fatalf("missing result after HTTP progress: %v", got.err)
+				}
+				if text, ok := got.result.Content[0].(*sdkmcp.TextContent); !ok || text.Text != "ok" {
+					t.Fatal("unexpected tool preview after HTTP progress")
+				}
+				if result, ok := got.result.StructuredContent.(map[string]any); !ok || result["ok"] != true ||
+					result["approval_token_present"] != false {
+					t.Fatal("unexpected structured tool result after HTTP progress")
+				}
+			case <-ctx.Done():
+				t.Fatalf("HTTP call did not return after release: %v", ctx.Err())
+			}
+		},
+	)
+
 	for _, tc := range []struct {
 		name         string
 		withProgress bool
@@ -819,9 +895,16 @@ func startHostedTestHTTP(
 
 func connectCLIHostedHTTP(ctx context.Context, t *testing.T, endpoint *mcpbridge.Bridge) *sdkmcp.ClientSession {
 	t.Helper()
-	client := sdkmcp.NewClient(&sdkmcp.Implementation{Name: "hosted-test", Version: "1"}, nil)
+	return connectCLIHostedHTTPWithOptions(ctx, t, endpoint, 15*time.Second, nil)
+}
+
+func connectCLIHostedHTTPWithOptions(
+	ctx context.Context, t *testing.T, endpoint *mcpbridge.Bridge, timeout time.Duration, opts *sdkmcp.ClientOptions,
+) *sdkmcp.ClientSession {
+	t.Helper()
+	client := sdkmcp.NewClient(&sdkmcp.Implementation{Name: "hosted-test", Version: "1"}, opts)
 	httpClient := &http.Client{
-		Timeout: 15 * time.Second,
+		Timeout: timeout,
 		Transport: roundTripperFunc(func(req *http.Request) (*http.Response, error) {
 			clone := req.Clone(req.Context())
 			clone.Header.Set("Authorization", endpoint.AuthorizationHeader())

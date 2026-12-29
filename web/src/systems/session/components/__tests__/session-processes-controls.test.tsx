@@ -420,8 +420,9 @@ describe("Process view refresh", () => {
   it.each(["composer", "left running"] as const)(
     "Should read the %s route every five seconds only while open and visible",
     async view => {
-      vi.useFakeTimers();
-      const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+      // Control only the query interval. Testing Library completes each click with a zero-delay timeout.
+      vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] });
+      const user = userEvent.setup();
       const visibility = vi.spyOn(document, "visibilityState", "get").mockReturnValue("visible");
       const scan = { supported: true, scanned_at: "2026-01-01T00:00:00Z" };
       const session = vi
