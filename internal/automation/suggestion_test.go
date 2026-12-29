@@ -381,6 +381,53 @@ func TestManagerAutomationSuggestions(t *testing.T) {
 		}
 	})
 
+	t.Run("Should preserve edits and deletion when an accepted job restarts", func(t *testing.T) {
+		t.Parallel()
+		h := newManagerResourceHarness(t)
+		manager := h.newResourceManager(t)
+		s := suggestionForManagerTest(h.workspace.ID, "suggestion-edited", "catalog:v1:edited")
+		if _, err := h.db.CreateSuggestion(h.ctx, &s, DefaultSuggestionPendingCap); err != nil {
+			t.Fatal(err)
+		}
+		accepted, err := manager.AcceptSuggestion(
+			h.ctx,
+			s.ProfileID,
+			s.WorkspaceID,
+			s.ID,
+			SuggestionAcceptanceOptions{},
+		)
+		if err != nil {
+			t.Fatal(err)
+		}
+		job := accepted.Job
+		job.Enabled, job.Name = false, "Edited review"
+		if _, err := manager.UpdateJob(h.ctx, job); err != nil {
+			t.Fatal(err)
+		}
+		for _, deleted := range []bool{false, true} {
+			restarted := h.newResourceManager(t)
+			if err := restarted.Start(h.ctx); err != nil {
+				t.Fatal(err)
+			}
+			current, err := restarted.GetJob(h.ctx, job.ID)
+			if deleted {
+				if !errors.Is(err, ErrJobNotFound) {
+					t.Fatalf("deleted job = %#v, error = %v", current, err)
+				}
+			} else {
+				if err != nil || current.Enabled || current.Name != job.Name {
+					t.Fatalf("edited job = %#v, error = %v", current, err)
+				}
+				if err := restarted.DeleteJob(h.ctx, job.ID); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if err := restarted.Shutdown(testutil.Context(t)); err != nil {
+				t.Fatal(err)
+			}
+		}
+	})
+
 	t.Run("Should recover an accepted suggestion before scheduler startup", func(t *testing.T) {
 		t.Parallel()
 

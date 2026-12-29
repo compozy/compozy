@@ -99,3 +99,16 @@ func (g *AutomationRepo) AcceptSuggestionJob(
 	}
 	return s, nil
 }
+
+func (g *AutomationRepo) MarkSuggestionRecovered(ctx context.Context, s *automation.Suggestion) error {
+	payload, err := json.Marshal(s.Payload)
+	if err != nil {
+		return err
+	}
+	return store.ExecuteWrite(ctx, g.db, func(ctx context.Context, tx *store.WriteTx) error {
+		return sqlcgen.New(tx).MarkSuggestionRecovered(ctx, sqlcgen.MarkSuggestionRecoveredParams{
+			ProfileID: s.ProfileID, WorkspaceID: nullableAutomationString(s.WorkspaceID),
+			ID: s.ID, CreatedAt: store.FormatTimestamp(s.CreatedAt), Payload: string(payload),
+		})
+	})
+}

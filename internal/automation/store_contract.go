@@ -63,6 +63,7 @@ type Store interface {
 		workspaceID string,
 		status SuggestionStatus,
 	) ([]Suggestion, error)
+	MarkSuggestionRecovered(context.Context, *Suggestion) error
 	ListAcceptedSuggestions(ctx context.Context) ([]Suggestion, error)
 	ResolveSuggestion(
 		ctx context.Context,

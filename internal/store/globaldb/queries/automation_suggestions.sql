@@ -88,3 +88,8 @@ SELECT CAST(json_extract(spec_json, '$.prompt') AS TEXT) FROM resource_records
 WHERE kind = 'automation.job' AND json_extract(spec_json, '$.profile_id') = sqlc.arg(profile_id)
   AND json_extract(spec_json, '$.workspace_id') IS sqlc.narg(workspace_id)
   AND json_extract(spec_json, '$.schedule') IS NOT NULL;
+
+-- name: MarkSuggestionRecovered :exec
+UPDATE automation_suggestions SET payload = sqlc.arg(payload)
+WHERE profile_id = sqlc.arg(profile_id) AND workspace_id IS sqlc.narg(workspace_id)
+  AND id = sqlc.arg(id) AND created_at = sqlc.arg(created_at) AND status = 'accepted';
