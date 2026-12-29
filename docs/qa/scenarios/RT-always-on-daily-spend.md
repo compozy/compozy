@@ -1,11 +1,11 @@
 ---
 id: RT-always-on-daily-spend
 area: RT
-title: Daily spend guardrails hold the next unattended instance turn
+title: Daily and monthly limits pause unattended work in the correct scope
 persona: Operator
 journey: J-bound-runaway-work
-expected: An optional token or estimated-USD limit per always-on instance counts each durable Done receipt once; 80% emits one bell per local day; reaching a cap holds the next autonomous turn with a persistent reason and requires eligible operator resume, without blocking human work or other profiles.
-entry_points: compozy agent instance budget; compozy agent instance show; compozy agent instance resume; PATCH /api/agent-instances/{id}; GET /api/agent-instances/{id}; POST /api/agent-instances/{id}/check (mode=read_preview); Agents -> Heartbeat & Schedules editor (Paired Daily Budget, Preview read, Schedules & watches); always-on autonomous prompt; instance attention bell
+expected: Each daily instance limit and each monthly instance or profile limit counts completed work once. Each scope warns once at 80%. At 100%, automatic work waits for an eligible operator resume. Operator turns and other profiles remain available.
+entry_points: Settings → Automation, companion panel, compozy agent instance budget resume --all-agents; compozy agent instance budget; compozy agent instance show; compozy agent instance resume; PATCH /api/agent-instances/{id}; GET /api/agent-instances/{id}; POST /api/agent-instances/{id}/check (mode=read_preview); Agents -> Heartbeat & Schedules editor (Paired Daily Budget, Preview read, Schedules & watches); always-on autonomous prompt; instance attention bell
 qa_status: needs-visual-validation
 bug_ids:
 fix_status:
@@ -13,7 +13,7 @@ retest_status:
 fix_commits:
 evidence: internal/daemon/daemon_daily_budget_integration_test.go (TestDaemonDailyBudgetRealDriverJourney), internal/store/globaldb/global_db_daily_budget_backfill_receipts_test.go, internal/store/globaldb/global_db_daily_budget_backfill_retention_test.go, TestDailyBudgetQueueClaimKeepsAutonomousInputQueued, web/src/systems/agent/components/__tests__/agent-editors.test.tsx (IT-008), web/src/systems/agent/lib/__tests__/agent-check-in-form.test.ts
 last_report:
-overlaps: MS-always-on-check-in-sources; RT-spawn-budget-context
+overlaps: MS-always-on-check-in-sources; RT-spawn-budget-context; RT-always-on-day-away
 ---
 
 1. In an isolated home, create an always-on instance in profile A, configure a
@@ -87,14 +87,44 @@ overlaps: MS-always-on-check-in-sources; RT-spawn-budget-context
     - Reach the Global token cap. Confirm the next automatic turn is held and the project usage is unchanged.
     - Advance past local midnight and resume the Global instance. Confirm it reports zero tokens for the new day.
 
-12. Remove the daily caps. Set a monthly token limit for one agent and a higher shared limit.
-    - Spend 79%, then 80%. Restart the daemon and confirm the bell contains one monthly warning.
-    - Reach 100%. Restart again. Confirm that automatic turns and background jobs wait.
-    - Send a message that needs an action review and a delivery check. Confirm that both run and count toward usage.
-    - Advance to the next local month. Confirm that usage resets and work waits for an explicit resume.
-    - Resume the agent. Repeat with only a shared limit and two agents in the same profile.
-    - Resume one agent. Confirm that the other waits until you resume all agents.
-    - Use a USD limit with an unpriced model. Confirm that the subtotal shows an incomplete amount and work continues.
+## Monthly limits and operator access
+
+Use a fresh month in the controlled lab. Keep the local time zone fixed across restarts.
+Create `assistant` and `peer` in project `site` under profile A. Keep one instance in profile B.
+Record the original configuration for cleanup. Remove daily limits for this part.
+In **Settings → Automation**, set the monthly limit for all agents to 50,000 tokens. Leave the USD limit off.
+
+```sh
+compozy agent instance budget assistant --workspace site --monthly-tokens 10000 --monthly-usd 0
+compozy agent instance show assistant --workspace site -o json
+```
+
+1. Compare `monthly_budget` with `global_monthly_budget`. Confirm limits of 10,000 and 50,000 tokens.
+2. Complete 7,900 tokens on `assistant`. Expect no warning. Add 100 tokens and expect one instance warning.
+3. Replay the last completion and restart the daemon. Expect 8,000 tokens and one warning in profile A.
+4. Reach 10,000 tokens. Restart again. Attempt a check-in, an Act job and a background extraction.
+   Expect no automatic work. Confirm the paused meter and reason in the job history.
+5. Send an operator request that requires review and claims a delivery. Confirm the reviewer and delivery check run.
+   Compare the usage increase with their recorded token counts. Confirm the automatic queue still waits.
+6. Run a job on `peer` and another in profile B. Only the first affects the shared total in A.
+7. Cross local midnight within the month. Expect a new daily subtotal and the same monthly subtotal.
+8. Cross the next local month boundary. Expect zero monthly usage. Restart and confirm work still waits.
+9. Select **Resume** for `assistant`. Check that the next admitted work runs once.
+
+## Shared limit and incomplete prices
+
+1. Use a fresh month. Clear the instance limit with `--monthly-tokens 0 --monthly-usd 0`.
+2. Set the shared limit to 10,000 tokens in **Settings → Automation**.
+3. Spend 4,000 tokens on each agent in A. Expect one shared warning. Reach 10,000 across both agents.
+4. Confirm both agents pause. Restart the daemon. Verify that the same shared pause survives.
+5. Select **Resume** for one agent. Confirm only that agent can work. Keep the other agent paused.
+6. Run `compozy agent instance budget resume --all-agents` in A. Confirm that the shared hold ends in A.
+7. Repeat with one separate manual pause. Confirm that a shared resume preserves that pause and profile B.
+8. Replace the shared token limit with a USD limit. Record priced usage below the limit, then unpriced usage.
+   Expect **at least** and the known subtotal. Missing prices alone must not pause work.
+9. Reach the USD limit with known charges. Expect a pause. Repeat with an instance USD limit.
+10. Remove both monthly limits. Expect **Today** to remain and **This month** to disappear when no monthly limit applies.
+11. Restore the initial limits. Capture redacted usage, warning counts, local boundaries, resume scope and history before and after restart.
 
 The automated journey boots the actual daemon and ACP test provider. It uses
 HTTP to configure the limit, read the pause and resume. On systems with Unix
