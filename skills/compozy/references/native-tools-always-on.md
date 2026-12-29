@@ -225,62 +225,52 @@ does not produce a lost-wake report; stopping the main session still reports its
 
 ## Instance proactive checks
 
-For `compozy__agent_instance_check`, select `mode` from `run` (default), `dry_run`, or
-`read_preview`. Legacy `dry_run: true` selects `dry_run`. An agent needs approval for a
-live run. Dry runs and previews require instance ownership and workspace read access.
+Call `compozy__agent_instance_check` with `id` or the `agent` and `workspace` pair. Select a `mode`.
 
-Only `read_preview` accepts `instruction` and `required_reads` on a check. The preview uses
-a model turn and shares the live check slot. It blocks all writes and publishes no report.
-A budget hold returns `gate: "daily_budget_paused"`. A busy slot returns `no_slot`.
+- Agents need approval for `run` (default). This mode shares the timer slot. It returns `occurrence_id` or a stopping `gate`.
+  During a source poll, `source_poll_in_flight` blocks the run.
+- `dry_run` (legacy `dry_run: true`) polls without admission or changes to state or status.
+- Only `read_preview` accepts `instruction` and `required_reads`. It uses a model turn and the live slot.
+  It blocks writes and publishes no report. Budget holds return `gate: "daily_budget_paused"`. Busy slots return `no_slot`.
 
-Poll `compozy__agent_instance_occurrence` until `state` changes from `running` to `finished`.
-Inspect `result`, `reason`, `read_status`, `unsatisfied_reads`, `read_evidence`, and `tool_calls`.
-A preview returns `preview: true`, `preview_proposals`, and an optional `preview_summary`.
+Dry runs and previews require instance ownership and workspace read access.
+With `context.sources`, results include `sources` outcomes (`id`, `result`, `items`, `more`, `duration_ms`, optional `error`)
+and digest keys `source:<id>:<item key>`.
 
-For previews and scheduled `agent_instance` jobs, use a rule such as
-`{"id":"thread","tool":"mcp__mail__get_thread","expected_args":{"threadId":"A"},"require_complete":true}`
-in `required_reads`. Each ID must be unique. A rule requires a successful, allowed read.
-Match `call_seq` to the call with the same tool and `matched_read_ids`. Complete coverage
-is the default. Never infer absence from `incomplete_read`. Inspect `triage_remediation`
-on the instance for a provider rejection. Use `compozy__automation_jobs_create` or
-`compozy__automation_jobs_update` to set the rules. Send an empty array to remove them.
+Poll `compozy__agent_instance_occurrence` with the instance selector and `occurrence_id` until `state` changes from `running` to `finished`.
+Reads stay within the authorized profile and instance.
+Inspect `result`, `reason`, `read_status`, `unsatisfied_reads`, `read_evidence`, `tool_calls` and optional `report_id`.
+Previews add `preview: true`, `preview_proposals` and optional `preview_summary`.
 
-- `compozy__agent_instance_check` accepts `id` or `agent` plus `workspace`, and optional
-  `dry_run`. Dry runs admit nothing; real checks return `occurrence_id` or a stopping `gate`.
-  Agent real checks require approval and share the timer's single occurrence slot.
-  With `context.sources`, results add per-source `sources` outcomes (`id`, `result`, `items`,
-  `more`, `duration_ms`, optional `error`) and source digest items keyed
-  `source:<id>:<item key>`. A dry run polls without committing state or status. A real check
-  while a source poll runs returns gate `source_poll_in_flight` and starts nothing.
-- `compozy__agent_instance_get` includes `sources` by default: per-source `id`, `kind` or
-  `script`, `status` (`pending_first_poll`, `ok`, `failing`, `unavailable`, `disabled`,
-  `unapproved`), `failure_streak`, optional `error`, `next_poll_at`, and `awaiting_approval`.
+For previews and scheduled `agent_instance` jobs, specify `required_reads` rules such as
+`{"id":"thread","tool":"mcp__mail__get_thread","expected_args":{"threadId":"A"},"require_complete":true}`.
+Each rule needs a unique ID and a successful, permitted read. Complete coverage is the default.
+Match `call_seq` to the same tool and `matched_read_ids`. Never infer absence from `incomplete_read`.
+For provider rejection, inspect the instance's `triage_remediation`.
+Set rules with `compozy__automation_jobs_create` or `compozy__automation_jobs_update`. Send an empty array to remove them.
+
+- `compozy__agent_instance_get` returns `sources` by default. Each has `id`, `kind` or `script`,
+  `status` (`pending_first_poll`, `ok`, `failing`, `unavailable`, `disabled`, `unapproved`),
+  `failure_streak`, optional `error`, `next_poll_at` and `awaiting_approval`.
   Request `result_view: "full"` for poll timestamps and `last_item_count`.
-- `compozy__agent_instance_checks` requires `enabled`. Only the operator can enable checks;
-  the instance's own agent can disable them. Enabling schedules one cadence ahead.
-- `compozy__agent_instance_skill_auto_approve` (experimental) requires `enabled` and takes the
-  instance selector. Only an operator can turn skill auto-approve on; an agent gets
-  `skill_auto_approve_operator_only`. The instance's own agent can send `enabled: false`, also
-  under a narrowed tool policy. When on, high-confidence lessons that run nothing automatically
-  (resulting tree) and only change skills this instance installed are approved at once, at most 3
-  per UTC day; see `skill-authoring.md`.
-- `compozy__agent_instance_clear_main` is operator only and takes the instance selector. It
-  discards the main session's conversation and starts a fresh provider thread under the same
-  session ID; queued inputs, agent memory and the instance are kept. It is refused while the
-  main is running a turn, for an instance without a main, and with `dry_run`. A provider
-  account/backend mismatch does not need it: the main rotates its provider thread and replays
-  the transcript on its next wake.
-- `compozy__agent_instance_occurrence` requires `occurrence_id` and the instance selector.
-  Results contain `state` (`running` or `finished`), and completed `result`, `reason`, and
-  optional `report_id`. Reads stay within the authorized profile and instance.
+- `compozy__agent_instance_checks` requires `enabled`. Only the operator can enable checks.
+  The daemon schedules the first check one interval ahead. The instance's agent can disable checks.
+- `compozy__agent_instance_skill_auto_approve` (experimental) requires the instance selector and `enabled`.
+  Only the operator can enable it. Agents that try receive `skill_auto_approve_operator_only`.
+  The instance's agent can send `enabled: false` even under a narrower tool policy.
+  When enabled, the daemon immediately approves up to 3 high-confidence lessons per UTC day.
+  Each must change only skills this instance installed. The resulting tree must run nothing automatically. See `skill-authoring.md`.
+- `compozy__agent_instance_clear_main` requires the operator and instance selector.
+  It discards the main conversation and starts a new provider thread with the same session ID.
+  It preserves queued inputs, agent memory and the instance. It rejects an absent main, an active turn or `dry_run`.
+  A provider account or backend mismatch needs no reset. The next wake rotates the thread and replays the transcript.
 
-Operator CLI: `compozy agent instance check <agent> --workspace <workspace>` waits for the
-result; `--no-wait` returns the occurrence ID, and `--dry-run` inspects gates without admission.
-Use `compozy agent instance occurrence <occurrence-id> -o json` to read it later, or
-`compozy agent instance checks on|off <agent> --workspace <workspace>` to change scheduling.
-An upgrade leaves existing instances' checks off until the operator enables them. A fatigue
-pause requires operator resume. Quiet triage removes its hidden session; proposals publish a
-report and notification without prompting the main session.
+For operators, `compozy agent instance check <agent> --workspace <workspace>` waits for the result.
+`--no-wait` returns the occurrence ID. `--dry-run` inspects gates without admission.
+Read results with `compozy agent instance occurrence <occurrence-id> -o json`.
+Change scheduling with `compozy agent instance checks on|off <agent> --workspace <workspace>`.
+After an upgrade, checks stay off for existing instances until the operator enables them. Only the operator can resume a fatigue pause.
+Quiet triage removes its hidden session. Proposals publish a report and notification without a main prompt.
 
 ## Reports delivered with human prompts
 
@@ -390,17 +380,16 @@ or the instance PATCH endpoint. Native tools can inspect the caps and usage.
 
 ## Instance list capacity and missing targets
 
-Instance lists return authorized rows after agent, workspace, state and pagination filters.
-The native list defaults to the calling agent and workspace; use `peers: true` for reachable
-always-on agents. An empty list does not establish that the profile has no instances.
-`active_count` measures occupied capacity across all workspaces in the selected profiles,
-independent of row filters and pagination. `max_active_instances` is the cap for each profile,
-including when an all-profiles read sums counts. The CLI list uses the same capacity semantics
-but filters agent names only when `--agent` is provided. These capacity semantics apply only to
-ordinary lists: `peers: true` (CLI `--peers`) leaves both capacity fields at zero to mean
-unavailable, not unused capacity.
+Instance lists filter authorized rows by agent, workspace, state and page.
+Native lists default to the caller's agent and workspace. The CLI filters names only with `--agent`.
+An empty list does not prove the profile has no instances.
 
-Ensure-main requires an existing instance. A missing native target returns
-`agent_instance_not_found`, not a backend health error. Ensure-main does not support
-`dry_run`; the native tool rejects it before starting a main and the CLI offers no such flag.
+Ordinary lists share these capacity rules across native tools and CLI.
+`active_count` totals occupied slots across all workspaces in selected profiles, regardless of filters or pagination.
+`max_active_instances` applies per profile even when a read totals all profiles.
+Use `peers: true` (CLI `--peers`) for reachable always-on agents.
+Both capacity fields then return zero because capacity data is unavailable.
+
+Ensure-main needs an existing instance. A missing native target returns `agent_instance_not_found`, not a backend health error.
+The native tool rejects `dry_run` before startup. The CLI has no such flag.
 Use instance get (CLI `agent instance show`) to inspect without starting a session.

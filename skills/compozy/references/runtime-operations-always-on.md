@@ -242,16 +242,13 @@ report. A working turn already in progress finishes.
 
 ## Instance check state and capacity
 
-Instance responses include `checks_enabled`, `last_wake_at`, `next_wake_at`,
-`quiet_streak`, `failure_streak`, and `fatigue_limit`. Wake timestamps are empty
-strings before scheduling or execution. GET, list, PATCH, native reads and catalog
-instance events share this projection; use the returned state after toggling checks.
-The instance list envelope includes `max_active_instances` and `active_count` for
-the selected profile. The count includes starting and active instances across all
-workspaces, independent of list filters and pagination. `fatigue_limit` reflects
-`agents.heartbeat.fatigue_limit`; the active limit reflects
-`agents.always_on.max_active_instances`. Clients should use these values for capacity
-and fatigue messaging instead of assuming the defaults.
+GET, list, PATCH, native reads and catalog instance events include `checks_enabled`, `last_wake_at`, `next_wake_at`, `quiet_streak`, `failure_streak` and `fatigue_limit`.
+Wake timestamps are empty strings before scheduling or execution. Use the returned state after a check setting changes.
+
+Instance lists include `max_active_instances` and `active_count` for the selected profile.
+The count spans starting and active instances in all workspaces, regardless of filters or pagination.
+The limits reflect `agents.heartbeat.fatigue_limit` and `agents.always_on.max_active_instances`.
+Use these values instead of defaults in fatigue and capacity messages.
 
 Agent requests to create, archive, or restore an instance over HTTP or UDS require effective `approve-all`.
 Other modes receive `403 tool_approval_required`.
@@ -270,74 +267,56 @@ Restore activates the instance and restores its main without the pin. Use `ensur
 A repeat request leaves an unarchived instance unchanged.
 Another live instance in that profile, agent name, and workspace causes `409 agent_instance_conflict`.
 
-Instance create responses include `instance.created`: true when this request
-created the instance, false for an idempotent existing instance. HTTP/UDS use 201
-and 200 respectively; native create returns the same flag. Ordinary reads return
-false because they do not create an instance.
+On creation, HTTP and UDS return 201 with `instance.created` true. An idempotent request for an existing instance returns 200 with false.
+Native create returns the same flag. Ordinary reads return false.
 
-A real check on a paused instance returns `agent_instance_paused` (HTTP/UDS 409).
-Resume the instance before checking it. Dry runs remain available while paused and
-do not dispatch triage or change wake state.
+Resume a paused instance before a real check. Otherwise the check returns `agent_instance_paused` (HTTP/UDS 409).
+Dry runs remain available without triage or wake changes.
 
-Root sessions persist their resolved delegation policy for tools, enabled skills,
-MCP servers and workspace directories. Instance creation/adoption uses that
-policy as a ceiling; delegated or instance-owned sessions retain their explicit
-restrictions, including empty categories.
+Root sessions save their effective policy for tools, enabled skills, MCP servers and workspace directories.
+This policy limits instance creation and adoption. Delegated and instance-owned sessions retain explicit restrictions, including empty categories.
 
-Instance updates on the session catalog stream enforce instance ownership even
-when an agent has an aggregate workspace grant. Operators retain their normal
-profile/workspace-scoped stream view.
+Catalog stream updates for instances require agent ownership even with an aggregate workspace grant.
+Operators retain their profile and workspace scope.
 
-Draft agent instructions without saving a definition using
-`compozy agent draft "<goal>" --provider <provider>`. The pending-request native
-read is `compozy__session_pending_interactions`; its CLI counterpart remains
-`compozy session pending <id> --descendants`.
+Draft instructions without saving a definition with `compozy agent draft "<goal>" --provider <provider>`.
+Read pending requests with `compozy__session_pending_interactions` or `compozy session pending <id> --descendants`.
 
-Instance list filters (`agent`, `state`) apply before pagination in HTTP/UDS and
-native reads. Continue with `next_cursor` using the same filters. Attention covers
-pending/orphaned requests in the instance's retained session trees and pending
-failure reports, including work descending from a previous main session.
+HTTP, UDS and native lists apply `agent` and `state` before pagination. Keep these filters with `next_cursor`.
+Attention includes pending failure reports and pending or orphaned requests in retained session trees, including descendants of previous mains.
 
-Instance lifecycle hooks expose the pause cause as `reason`. Instance errors retain their
-stable machine codes alongside actionable messages; the limit message uses the configured
-`agents.always_on.max_active_instances`. Human CLI mutation output identifies the agent and
-scope, and completed reported checks show proposal count and persisted delivery state.
+Instance lifecycle hooks give the pause cause in `reason`.
+Errors include stable codes and corrective steps. The limit message uses `agents.always_on.max_active_instances`.
+Human CLI output names the agent and scope after mutations.
+Completed checks with reports show proposal count and saved delivery state.
 
-Triage sessions are internal: public session lists omit them and public by-ID session
-operations return not found, including native tools and extension host APIs.
+Public lists omit internal triage sessions. Public operations by ID return not found for these sessions. This includes native tools and extension host APIs.
 
-In `approve-reads`, instance pause, ensure-main, checks-off (`enabled: false`) and
-dry-run checks (`dry_run: true`) do not require an approval handoff. These calls still
-enforce instance ownership, grants and workspace reach. Real checks, create and archive
-retain approval requirements. `deny-all` refuses calls.
+In `approve-reads`, pause, ensure-main, checks-off (`enabled: false`) and dry-run checks (`dry_run: true`) need no approval.
+Ownership, grants and workspace reach still apply. Real checks, create and archive require approval. `deny-all` refuses calls.
 
-A main session whose provider thread belongs to another provider account or backend
-(Codex after `model_provider` changes: `session/load` answers "This chat uses <a>, but
-your current provider is <b>") recovers on its next wake: CompozyOS starts a fresh
-provider thread under the same session ID and replays the stored transcript. The
-transcript keeps one load failure and one notice naming the backend change; queued
-inputs, agent memory and the instance are untouched, and the queue drains on the new
-thread. Other `session/load` failures keep the provider thread and retry. When a main
-cannot resume for another reason, the operator can run
-`compozy agent instance clear-main <agent-or-instance-id>` (native
-`compozy__agent_instance_clear_main`, operator only). It keeps the instance, the session
-ID, queued inputs and agent memory, but discards the main's conversation and starts a
-fresh one; it is refused while the main is running a turn and has no dry run.
-`session archive` refuses an instance main, and `adopt` refuses an agent that already has an
-instance. `ensure-main` reports a session conflict when an active instance's existing main remains
-stopped after shutdown. A paused instance retains its main. If the main is still stopped after
-resuming the instance, an explicitly submitted prompt can reopen it.
+A main recovers from a provider account or backend mismatch on its next wake.
+For example, after a Codex `model_provider` change, `session/load` answers "This chat uses <a>, but your current provider is <b>".
+CompozyOS starts a fresh provider thread with the same session ID and replays the stored transcript.
+It retains one load failure and one notice naming the backend change.
+The new thread drains the existing queue. Agent memory and the instance remain intact.
+Other `session/load` failures retry on the same thread.
 
-A repeated timer request in the same session with the same description and a
-deadline within one second reuses the active monitor. A successfully admitted
-monitor wake does not trigger an additional always-on check; `monitors_fired`
-collects only undelivered and interrupted wakes.
+If the main cannot resume for another reason, only the operator can use
+`compozy agent instance clear-main <agent-or-instance-id>` or `compozy__agent_instance_clear_main`.
+This starts a fresh conversation and discards the old one. It preserves the instance, session ID, queued inputs and agent memory.
+It refuses an active turn and has no dry run.
 
-Instance reads expose optional `next_wake` with `kind`, `description`, and an
-optional `at` timestamp. The earliest known timer or enabled check wins; when
-none has a time, an active monitor can still supply its description without
-an invented timestamp. `next_wake_at` remains the check schedule. The `now`
-field is empty unless the main session is working.
+`session archive` refuses an instance main. `adopt` refuses agents with an instance.
+`ensure-main` reports a session conflict if an active instance's main remains stopped after shutdown.
+A pause preserves the main. If it remains stopped after resume, an explicit prompt can reopen it.
+
+A timer request reuses the active monitor for the same session and description if deadlines differ by at most one second.
+An admitted monitor wake starts no extra always-on check. `monitors_fired` collects only undelivered and interrupted wakes.
+
+Optional `next_wake` includes `kind`, `description` and optional `at`.
+The earliest known timer or enabled check wins. Without a known time, an active monitor can supply only its description.
+`next_wake_at` remains the check schedule. `now` stays empty unless the main is working.
 
 Always-on mains and their descendants receive daemon-composed doctrine about
 authorization, bounded follow-ups, daemon monitors, refusal handling, delegation,
