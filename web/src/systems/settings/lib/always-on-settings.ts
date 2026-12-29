@@ -1,0 +1,111 @@
+import type { Locale } from "@compozy/i18n";
+import * as m from "@compozy/i18n/messages/settings_forms";
+import type { SettingsAlwaysOnSection, SettingsUpdateAlwaysOnRequest } from "../types";
+import { parsePositiveDurationMilliseconds } from "./terminal-settings-duration";
+
+export type AlwaysOnPanel = "inspection" | "notifications" | "agents";
+export type AlwaysOnConfig = SettingsAlwaysOnSection["config"];
+export interface AlwaysOnDraft {
+  patterns: string[];
+  delays: string[];
+  quiet: string;
+  usd: string;
+  tokens: string;
+  expiry: string;
+  delivery: boolean;
+  suggestions: boolean;
+}
+
+// Quote one argument at a time. An argument with whitespace must survive a round trip.
+export function formatArgument(value: string) {
+  return /[\s"\\]/.test(value) ? JSON.stringify(value) : value;
+}
+
+export function alwaysOnDraft(c: AlwaysOnConfig): AlwaysOnDraft {
+  return {
+    patterns: c.inspection.map(p => p.argv.map(formatArgument).join(" ")),
+    delays: c.reminder_delays,
+    quiet: c.quiet_hours,
+    usd: String(c.monthly_usd_limit),
+    tokens: String(c.monthly_token_limit),
+    expiry: c.hold_timeout,
+    delivery: c.delivery_check,
+    suggestions: c.routine_suggestions,
+  };
+}
+
+function patternArgv(pattern: string): string[] | undefined {
+  const argv: string[] = [];
+  const input = pattern.trim();
+  let offset = 0;
+  for (const match of input.matchAll(/("(?:[^"\\]|\\.)*"|[^\s"\\]+)(?:[ \t]+|$)/gy)) {
+    const token = match[1];
+    let arg = token;
+    if (token.startsWith('"')) {
+      try {
+        arg = JSON.parse(token);
+      } catch {
+        return undefined;
+      }
+    }
+    if (
+      !arg.trim() ||
+      arg.includes("\0") ||
+      /[\r\n]/.test(arg) ||
+      (arg !== "*" && arg.includes("*"))
+    )
+      return undefined;
+    argv.push(arg);
+    offset += match[0].length;
+  }
+  if (offset !== input.length || !argv.length || /[*\/\\ \t]/.test(argv[0])) return undefined;
+  return argv;
+}
+
+function validQuietHours(value: string) {
+  if (!value) return true;
+  return (
+    /^(?:[01]\d|2[0-3]):[0-5]\d-(?:[01]\d|2[0-3]):[0-5]\d$/.test(value) &&
+    value.slice(0, 5) !== value.slice(6)
+  );
+}
+
+export function alwaysOnPatch(panel: AlwaysOnPanel, draft: AlwaysOnDraft, locale: Locale) {
+  const errors: Record<string, string> = {};
+  const config: SettingsUpdateAlwaysOnRequest["config"] = {};
+  if (panel === "inspection") {
+    config.inspection = draft.patterns.map((pattern, index) => {
+      const argv = patternArgv(pattern);
+      if (!argv) errors[`pattern-${index}`] = m.settings_forms_ao_pattern_error({}, { locale });
+      return { argv: argv ?? [] };
+    });
+  } else if (panel === "notifications") {
+    let previous = 0;
+    for (const [i, raw] of draft.delays.entries()) {
+      const ms = parsePositiveDurationMilliseconds(raw);
+      if (!ms || !Number.isFinite(ms) || ms <= previous)
+        errors[`delay-${i}`] = m.settings_forms_ao_delay_error({}, { locale });
+      previous = ms ?? 0;
+    }
+    if (!validQuietHours(draft.quiet))
+      errors.quiet = m.settings_forms_ao_quiet_error({}, { locale });
+    config.reminder_delays = draft.delays;
+    config.quiet_hours = draft.quiet;
+  } else {
+    const tokens = Number(draft.tokens),
+      usd = Number(draft.usd);
+    if (!/^\d+$/.test(draft.tokens) || !Number.isSafeInteger(tokens))
+      errors.tokens = m.settings_forms_ao_tokens_error({}, { locale });
+    if (!/^\d+(\.\d+)?$/.test(draft.usd) || !Number.isFinite(usd))
+      errors.usd = m.settings_forms_ao_usd_error({}, { locale });
+    const ms = parsePositiveDurationMilliseconds(draft.expiry);
+    if (!ms || !Number.isFinite(ms) || ms < 1)
+      errors.expiry = m.settings_forms_ao_expiry_error({}, { locale });
+    config.monthly_token_limit = tokens;
+    config.monthly_usd_limit = usd;
+    config.hold_timeout = draft.expiry;
+    config.delivery_check = draft.delivery;
+    config.routine_suggestions = draft.suggestions;
+  }
+  return { errors, config };
+}

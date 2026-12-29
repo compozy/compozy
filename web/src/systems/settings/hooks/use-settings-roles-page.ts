@@ -138,7 +138,10 @@ export function useSettingsRolesPage() {
   };
   const isInvalid = Object.keys(validationErrors).length > 0;
 
-  const projectionUnavailable = Boolean(status) && !hasCompleteRoleRoster(status?.roles ?? []);
+  const projectionUnavailable =
+    Boolean(status) &&
+    (!hasCompleteRoleRoster(status?.roles ?? []) ||
+      (draft !== null && ROLE_ORDER.some(role => !draft[role])));
   const roles: RoleViewModel[] =
     status && draft && !projectionUnavailable
       ? buildRolesViewModel(status.roles, draft, locale)

@@ -1,3 +1,4 @@
+import { getAlwaysOnSettings } from "../adapters/settings-always-on-api";
 import { queryOptions } from "@tanstack/react-query";
 
 import { isRemoteComputerId, normalizeComputerId, type ComputerId } from "@/lib/computer-scope";
@@ -412,3 +413,13 @@ export const SETTINGS_QUERY_INTERVALS = {
   restartPollInterval: RESTART_POLL_INTERVAL,
   updateOperationPollInterval: UPDATE_OPERATION_POLL_INTERVAL,
 } as const;
+
+export function settingsAlwaysOnOptions() {
+  return queryOptions({
+    queryKey: settingsKeys.section("always-on"),
+    queryFn: ({ signal }) => getAlwaysOnSettings(signal),
+    staleTime: SECTION_STALE_TIME,
+    refetchInterval: SECTION_REFETCH_INTERVAL,
+    retry: shouldRetrySettingsQuery,
+  });
+}

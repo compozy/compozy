@@ -1,3 +1,7 @@
+import { useLocale } from "@compozy/i18n/react";
+import { alwaysOnDraft, alwaysOnPatch, type AlwaysOnPanel } from "../../lib/always-on-settings";
+import { alwaysOnFixture } from "../../mocks/always-on-fixtures";
+import { AlwaysOnSettingsView } from "../always-on-settings-view";
 import { getLocalePreference, setLocalePreference } from "@compozy/i18n";
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
@@ -337,5 +341,95 @@ describe("readTerminalSettings", () => {
       "scrollback_bytes is missing or invalid"
     );
     expect(screen.getByTestId("settings-terminal-default-shell")).toHaveValue("/bin/zsh");
+  });
+});
+
+function AlwaysOnHarness({ panel }: { panel: AlwaysOnPanel }) {
+  const locale = useLocale();
+  const config = alwaysOnFixture.config;
+  const [draft, setDraft] = useState(() => alwaysOnDraft(config));
+  return (
+    <UIProvider reducedMotion="never" skipAnimations>
+      <AlwaysOnSettingsView
+        panel={panel}
+        draft={draft}
+        config={config}
+        errors={alwaysOnPatch(panel, draft, locale).errors}
+        onChange={setDraft}
+      />
+    </UIProvider>
+  );
+}
+
+describe("Always-on controls", () => {
+  it("Should keep built-ins read-only and reject invalid wildcards before saving", async () => {
+    const user = userEvent.setup();
+    render(<AlwaysOnHarness panel="inspection" />);
+    await user.click(screen.getByRole("button", { name: /Built-in commands/ }));
+    expect(screen.getByText("git status")).toBeVisible();
+    expect(screen.getAllByRole("textbox")).toHaveLength(1);
+    expect(screen.getByRole("textbox", { name: "Pattern 1" })).toHaveValue("make -n *");
+    expect(screen.getByText("From config.toml")).toBeVisible();
+    await user.click(screen.getByRole("button", { name: "Add pattern" }));
+    const input = screen.getByRole("textbox", { name: "Pattern 2" });
+    fireEvent.change(input, { target: { value: "tool file*" } });
+    expect(input).toHaveAttribute("aria-invalid", "true");
+    expect(screen.getByRole("alert")).toHaveTextContent("separate argument");
+    fireEvent.change(input, { target: { value: 'tool "two words" *' } });
+    expect(input).toHaveAttribute("aria-invalid", "false");
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+  });
+  it("Should translate the settings controls when the locale changes", () => {
+    const previous = getLocalePreference();
+    try {
+      render(<AlwaysOnHarness panel="notifications" />);
+      expect(screen.getByRole("textbox", { name: "Quiet hours" })).toHaveValue("22:00-08:00");
+      act(() => setLocalePreference("pt-BR"));
+      expect(screen.getByRole("textbox", { name: "Horário de silêncio" })).toHaveValue(
+        "22:00-08:00"
+      );
+    } finally {
+      act(() => setLocalePreference(previous));
+    }
+  });
+  it("Should preserve argument boundaries and never submit the built-in commands", () => {
+    const config = alwaysOnFixture.config;
+    const draft = alwaysOnDraft({ ...config, inspection: [{ argv: ["tool", "two words", "*"] }] });
+    expect(alwaysOnPatch("inspection", draft, "en")).toEqual({
+      config: { inspection: [{ argv: ["tool", "two words", "*"] }] },
+      errors: {},
+    });
+    for (const pattern of ["", "*", "/bin/tool -v", "tool *suffix", 'tool "unfinished']) {
+      expect(
+        alwaysOnPatch("inspection", { ...draft, patterns: [pattern] }, "en").errors["pattern-0"]
+      ).toBeTruthy();
+    }
+  });
+  it("Should validate reminder order, quiet hours and monthly limits before save", () => {
+    const draft = alwaysOnDraft(alwaysOnFixture.config);
+    expect(
+      Object.keys(
+        alwaysOnPatch(
+          "notifications",
+          { ...draft, delays: ["2h", "10m"], quiet: "24:00-09:00" },
+          "en"
+        ).errors
+      )
+    ).toEqual(["delay-1", "quiet"]);
+    expect(
+      alwaysOnPatch("notifications", { ...draft, delays: [], quiet: "" }, "en").config
+    ).toEqual({ reminder_delays: [], quiet_hours: "" });
+    expect(
+      Object.keys(
+        alwaysOnPatch("agents", { ...draft, tokens: "-2", usd: "-1", expiry: "0s" }, "en").errors
+      )
+    ).toEqual(["tokens", "usd", "expiry"]);
+    expect(alwaysOnPatch("agents", { ...draft, tokens: "0", usd: "0" }, "en").config).toEqual({
+      monthly_token_limit: 0,
+      monthly_usd_limit: 0,
+      hold_timeout: "72h0m0s",
+      delivery_check: true,
+      routine_suggestions: true,
+    });
   });
 });

@@ -4,7 +4,7 @@ area: MS
 title: Configure background roles in Settings
 persona: Dora
 journey: J-route-background-work
-expected: Settings → Roles renders the active background role (`Auto title`; `Coordinator` was retired in v0.9.0) with truthful builtin, inherit, off, provenance, fallback, and diagnostic states; a valid edit applies Live, survives reload, and never exposes reserved builtins in the Agents fleet.
+expected: Settings → Roles renders the three roles (`Auto title`, `Action review`, `Background work`) with truthful builtin, inherit, off, provenance, fallback, and diagnostic states; a valid edit applies Live, survives reload, and never exposes reserved builtins in the Agents fleet.
 entry_points: Web /settings/roles; GET/PATCH /api/settings/roles; GET /api/roles
 qa_status: untested
 bug_ids: BUG-20260724-inherited-role-provider-resolution
@@ -51,3 +51,14 @@ QA impact 2026-12-09 (v0.9.0 loop-substrate / Tasks removal): The `Coordinator` 
 ### Narrow role routing
 
 At 320px and desktop width, check a role with an explicit model route and a warning. Read the entire route while collapsed and reach the independent switch. Open the role, use the Model help button via keyboard and touch, then inspect the fallback error and reach Clear override and the model picker. Under reduced motion the disclosure changes state without rotation animation.
+
+### Always-on agents
+
+1. Open **Settings → Roles**. Compare **Action review** and **Background work** with the effective models from `GET /api/roles`.
+2. Choose a model for **Action review**. Save and reload. Check that **Background work** kept its model.
+3. Choose **Automatic** and save. Check the current model and any diagnostics.
+4. Open **Settings → Automation**. Change the shared monthly limits, the held action timeout, delivery checks and routine suggestions.
+5. Save the group. Restart the daemon if requested. Compare the values with `GET /api/settings/always-on`.
+6. Open **Settings → Terminal**. Check that the built-in commands have no edit controls.
+7. Add `make -n file*`. Check that the field rejects the pattern and prevents saving.
+8. Replace it with `make -n *`. Save and reload. Check the value in `config.toml`.

@@ -632,6 +632,26 @@ describe("HeldActionDock", () => {
     expect(to).toBeDisabled();
   });
 
+  it("Should match escaped pointer tokens without treating sibling paths as editable", () => {
+    const decide = vi.fn();
+    const approval = {
+      ...heldMail,
+      input: { "a/b": { "~title": "Old" }, a: { b: { "~title": "Keep" } } },
+      editable: [{ path: "/a~1b/~0title", kind: "text", label: "Title" }],
+    };
+    render(<HeldActionDock approval={approval} decide={decide} isSubmitting={false} />);
+    fireEvent.click(screen.getByRole("button", { name: "Edit" }));
+    expect(screen.getAllByRole("textbox")).toHaveLength(1);
+    expect(screen.getByLabelText("Title")).toHaveValue("Old");
+    expect(screen.getByText(/Keep/)).toBeVisible();
+    fireEvent.change(screen.getByLabelText("Title"), { target: { value: "New" } });
+    fireEvent.click(screen.getByRole("button", { name: "Approve this version" }));
+    expect(decide).toHaveBeenCalledWith({
+      decision: "approved",
+      edits: { "/a~1b/~0title": "New" },
+    });
+  });
+
   it("Should discard local changes and replace a second draft with the other device's receipt", () => {
     const decide = vi.fn();
     const open = vi.fn();

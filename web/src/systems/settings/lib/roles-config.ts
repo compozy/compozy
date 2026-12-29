@@ -9,15 +9,19 @@ import type { RoleFallbackEntry, RoleName, SettingsRolesConfig } from "../types"
  * Fixed product display order, independent of the API's lexical sort
  * (`GET /api/roles` returns roles sorted by name).
  */
-export const ROLE_ORDER: readonly RoleName[] = ["auto_title"];
+export const ROLE_ORDER: readonly RoleName[] = ["auto_title", "action_review", "background"];
 
 /** Sentence-case role names for panel headers. */
 export const ROLE_LABELS = (locale: Locale): Record<RoleName, string> => ({
+  action_review: m.settings_providers_action_review({}, { locale }),
+  background: m.settings_providers_background_work({}, { locale }),
   auto_title: m.settings_providers_auto_title({}, { locale }),
 });
 
 /** One-line description of what each background role does. */
 export const ROLE_DESCRIPTIONS = (locale: Locale): Record<RoleName, string> => ({
+  action_review: m.settings_providers_action_review_help({}, { locale }),
+  background: m.settings_providers_background_work_help({}, { locale }),
   auto_title: m.settings_providers_names_new_sessions_from_their_first_exchange({}, { locale }),
 });
 
@@ -45,6 +49,8 @@ const NO_FIELDS: readonly RoleFieldDescriptor[] = [];
  */
 export const ROLE_FIELDS: Record<RoleName, readonly RoleFieldDescriptor[]> = {
   auto_title: NO_FIELDS,
+  action_review: NO_FIELDS,
+  background: NO_FIELDS,
 };
 
 const REASONING_VALUES = [
@@ -104,13 +110,26 @@ export function applyRoleRuntimeEdit(
   role: RoleName,
   value: RoleRuntimeValue
 ): SettingsRolesConfig {
+  if (role !== "auto_title") {
+    const current = config[role];
+    if (!current) return config;
+    return {
+      ...config,
+      [role]: {
+        enabled: current.enabled,
+        provider: value.provider,
+        model: value.model,
+        reasoning_effort: value.reasoning_effort,
+      },
+    };
+  }
   const nextRole = {
     ...config[role],
     provider: value.provider,
     model: value.model,
     reasoning_effort: value.reasoning_effort,
     acp_options: value.acp_options ?? [],
-  } as SettingsRolesConfig[RoleName] & { speed?: RuntimeSpeed };
+  } as SettingsRolesConfig["auto_title"] & { speed?: RuntimeSpeed };
   if (value.speed) nextRole.speed = value.speed;
   else delete nextRole.speed;
   return {
@@ -140,6 +159,7 @@ function applyRoleFallbackChain(
 }
 
 export function addFallbackEntry(config: SettingsRolesConfig, role: RoleName): SettingsRolesConfig {
+  if (role !== "auto_title") return config;
   return applyRoleFallbackChain(config, role, [
     ...config[role].fallback_chain,
     emptyFallbackEntry(),
@@ -151,6 +171,7 @@ export function removeFallbackEntry(
   role: RoleName,
   index: number
 ): SettingsRolesConfig {
+  if (role !== "auto_title") return config;
   return applyRoleFallbackChain(
     config,
     role,
@@ -168,6 +189,7 @@ export function setFallbackRuntime(
   index: number,
   value: RoleRuntimeValue
 ): SettingsRolesConfig {
+  if (role !== "auto_title") return config;
   const chain = config[role].fallback_chain.map((entry, entryIndex) => {
     if (entryIndex !== index) return entry;
     return {

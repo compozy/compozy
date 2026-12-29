@@ -1,3 +1,4 @@
+import { alwaysOnFixture } from "./always-on-fixtures";
 import { HttpResponse, type HttpHandler } from "msw";
 import { compozyApiMock } from "@/storybook/openapi-msw";
 
@@ -198,6 +199,10 @@ export const handlers: HttpHandler[] = [
     })
   ),
 
+  compozyApiMock.get("/api/settings/always-on", () => HttpResponse.json(alwaysOnFixture)),
+  compozyApiMock.patch("/api/settings/always-on", () =>
+    HttpResponse.json(mutationResult("always-on"))
+  ),
   compozyApiMock.get("/api/settings/automation", () =>
     HttpResponse.json(settingsAutomationSectionFixture)
   ),

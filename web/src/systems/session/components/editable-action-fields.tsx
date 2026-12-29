@@ -11,65 +11,7 @@ import {
 } from "@compozy/ui";
 import { useId, type ChangeEvent } from "react";
 
-import type { ComponentToolApprovalStatus } from "../adapters/session-component-api";
-
-type Declaration = NonNullable<ComponentToolApprovalStatus["editable"]>[number];
-
-interface ActionField {
-  path: string;
-  label: string;
-  value: string;
-  kind?: string;
-  list?: boolean;
-}
-
-export function actionText(value: unknown): string {
-  return typeof value === "string" ? value : (JSON.stringify(value, null, 2) ?? "");
-}
-
-// Descend only into branches with declared fields. Keep every other argument visible.
-export function actionFields({ input, editable }: ComponentToolApprovalStatus): ActionField[] {
-  if (!editable?.length || !input || typeof input !== "object") return [];
-  const fields: ActionField[] = [];
-  function visit(parent: object, prefix: string, declarations: Declaration[]) {
-    for (const [key, value] of Object.entries(parent as Record<string, unknown>)) {
-      const path = prefix + "/" + key.replaceAll("~", "~0").replaceAll("/", "~1");
-      const field = declarations.find(item => item.path === path);
-      const list =
-        field?.kind === "email_list" &&
-        Array.isArray(value) &&
-        value.every(item => typeof item === "string")
-          ? value
-          : undefined;
-      if (field && (list || typeof value === "string")) {
-        fields.push({
-          ...field,
-          list: Boolean(list),
-          value: list ? list.join("\n") : actionText(value),
-        });
-        continue;
-      }
-      const nested = declarations.filter(item => item.path.startsWith(path + "/"));
-      if (nested.length && value && typeof value === "object" && Object.keys(value).length) {
-        visit(value, path, nested);
-      } else {
-        fields.push({ path, label: prefix ? path : key, value: actionText(value) });
-      }
-    }
-  }
-  visit(input, "", editable);
-  return fields;
-}
-
-export function changedFields(fields: ActionField[], edits: Record<string, string>) {
-  const changes: Record<string, string | string[]> = {};
-  for (const { path, kind, value, list } of fields) {
-    const next = edits[path];
-    if (!kind || next === undefined || next === value) continue;
-    changes[path] = list ? next.split("\n").map(line => line.trim()) : next;
-  }
-  return changes;
-}
+import type { ActionField } from "../lib/held-action-fields";
 
 interface EditableActionFieldsProps {
   fields: ActionField[];

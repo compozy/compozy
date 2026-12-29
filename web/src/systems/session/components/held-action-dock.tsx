@@ -5,20 +5,16 @@ import { useLocale } from "@compozy/i18n/react";
 import { Button, Dock, Input, KindIcon, Receipt } from "@compozy/ui";
 import { Check, TriangleAlert, X } from "@compozy/ui/icons";
 import { useSelector, useStore } from "@xstate/store-react";
-import { useLayoutEffect, useRef } from "react";
 
 import { useSecondClock } from "@/hooks/use-second-clock";
 import { TerminalApprovalDetail } from "@/systems/terminal/components/terminal-approval-detail";
 import { terminalPermissionDetail } from "@/systems/terminal/lib/terminal-permission";
 import type { ComponentToolApprovalStatus } from "../adapters/session-component-api";
+import { useHeldActionFocus } from "../hooks/use-held-action-focus";
+import { actionFields, actionText, changedFields } from "../lib/held-action-fields";
 import { getToolIcon } from "../lib/tool-labels";
 import { heldActionLogic } from "../stores/held-action-store";
-import {
-  actionFields,
-  actionText,
-  changedFields,
-  EditableActionFields,
-} from "./editable-action-fields";
+import { EditableActionFields } from "./editable-action-fields";
 
 export interface HeldActionDockProps {
   approval: ComponentToolApprovalStatus;
@@ -38,6 +34,27 @@ type ReceiptProps = Pick<
   "approval" | "onOpenTurn" | "decidedElsewhere" | "onDismiss"
 >;
 
+const dateStyle = { dateStyle: "medium", timeStyle: "short" } as const;
+const unitStyle = { style: "unit", unitDisplay: "short" } as const;
+const formats = {
+  en: {
+    date: new Intl.DateTimeFormat("en", dateStyle),
+    remaining: new Intl.RelativeTimeFormat("en"),
+    day: new Intl.NumberFormat("en", { ...unitStyle, unit: "day" }),
+    hour: new Intl.NumberFormat("en", { ...unitStyle, unit: "hour" }),
+    minute: new Intl.NumberFormat("en", { ...unitStyle, unit: "minute" }),
+    second: new Intl.NumberFormat("en", { ...unitStyle, unit: "second" }),
+  },
+  "pt-BR": {
+    date: new Intl.DateTimeFormat("pt-BR", dateStyle),
+    remaining: new Intl.RelativeTimeFormat("pt-BR"),
+    day: new Intl.NumberFormat("pt-BR", { ...unitStyle, unit: "day" }),
+    hour: new Intl.NumberFormat("pt-BR", { ...unitStyle, unit: "hour" }),
+    minute: new Intl.NumberFormat("pt-BR", { ...unitStyle, unit: "minute" }),
+    second: new Intl.NumberFormat("pt-BR", { ...unitStyle, unit: "second" }),
+  },
+};
+
 function duration(ms: number) {
   if (ms >= 86_400_000) return { value: ms / 86_400_000, unit: "day" } as const;
   if (ms >= 3_600_000) return { value: ms / 3_600_000, unit: "hour" } as const;
@@ -46,9 +63,7 @@ function duration(ms: number) {
 }
 
 function dateLabel(iso: string, locale: Locale) {
-  return new Intl.DateTimeFormat(locale, { dateStyle: "medium", timeStyle: "short" }).format(
-    Date.parse(iso)
-  );
+  return formats[locale].date.format(Date.parse(iso));
 }
 
 function WaitingTime({ approval }: Pick<HeldActionDockProps, "approval">) {
@@ -60,18 +75,11 @@ function WaitingTime({ approval }: Pick<HeldActionDockProps, "approval">) {
   const remaining = duration(until - now);
   const labels: string[] = [];
   if (Number.isFinite(since)) {
-    const elapsed = new Intl.NumberFormat(locale, {
-      style: "unit",
-      unit: age.unit,
-      unitDisplay: "short",
-    }).format(Math.floor(age.value));
+    const elapsed = formats[locale][age.unit].format(Math.floor(age.value));
     labels.push(m.transcript_cards_held_waiting({ elapsed }, { locale }));
   }
   if (Number.isFinite(until) && until > now) {
-    const time = new Intl.RelativeTimeFormat(locale).format(
-      Math.ceil(remaining.value),
-      remaining.unit
-    );
+    const time = formats[locale].remaining.format(Math.ceil(remaining.value), remaining.unit);
     labels.push(m.transcript_cards_held_expires({ time }, { locale }));
   }
   const exact =
@@ -113,6 +121,39 @@ function outcome(approval: ComponentToolApprovalStatus, locale: Locale) {
   return m.transcript_cards_held_approved({}, { locale });
 }
 
+function decisionElsewhere(approval: ComponentToolApprovalStatus, locale: Locale) {
+  if (approval.approval_status !== "approved") return null;
+  return approval.edited
+    ? m.transcript_cards_held_edited_elsewhere({}, { locale })
+    : m.transcript_cards_held_elsewhere({}, { locale });
+}
+
+function HeldDecision({
+  approval,
+  decidedElsewhere,
+}: Pick<ReceiptProps, "approval" | "decidedElsewhere">) {
+  const locale = useLocale();
+  const { approval_status: status, execution_status: execution, note } = approval;
+  const uncertain = execution === "uncertain";
+  const failed =
+    status !== "approved" || execution === "failed" || approval.grant_state === "expired";
+  const message = outcome(approval, locale);
+  const conflict = decidedElsewhere ? decisionElsewhere(approval, locale) : null;
+  return (
+    <Receipt
+      wrap
+      tone={failed || uncertain ? "rejected" : execution === "completed" ? "allowed" : "neutral"}
+      icon={uncertain ? <TriangleAlert /> : failed ? <X /> : <Check />}
+    >
+      <b>{approval.title || approval.tool_id}</b> {conflict ? <>{conflict} </> : null}
+      {conflict && !execution ? null : (
+        <span className={uncertain ? "text-destructive" : undefined}>{message}</span>
+      )}
+      {note ? " " + note : null}
+    </Receipt>
+  );
+}
+
 export function HeldActionReceipt({
   approval,
   onOpenTurn,
@@ -125,31 +166,10 @@ export function HeldActionReceipt({
     execution_status: execution,
     expires_at: expires,
     result,
-    note,
   } = approval;
-  const uncertain = execution === "uncertain";
-  const failed =
-    status !== "approved" || execution === "failed" || approval.grant_state === "expired";
-  const message = outcome(approval, locale);
-  const conflict =
-    decidedElsewhere && status === "approved"
-      ? approval.edited
-        ? m.transcript_cards_held_edited_elsewhere({}, { locale })
-        : m.transcript_cards_held_elsewhere({}, { locale })
-      : null;
   return (
     <div className="flex min-w-0 flex-col gap-1 wrap-anywhere" data-testid="held-action-receipt">
-      <Receipt
-        wrap
-        tone={failed || uncertain ? "rejected" : execution === "completed" ? "allowed" : "neutral"}
-        icon={uncertain ? <TriangleAlert /> : failed ? <X /> : <Check />}
-      >
-        <b>{approval.title || approval.tool_id}</b> {conflict ? <>{conflict} </> : null}
-        {conflict && !execution ? null : (
-          <span className={uncertain ? "text-destructive" : undefined}>{message}</span>
-        )}
-        {note ? " " + note : null}
-      </Receipt>
+      <HeldDecision approval={approval} decidedElsewhere={decidedElsewhere} />
       {status === "timeout" && expires && Number.isFinite(Date.parse(expires)) ? (
         <Dock.Meta>
           <time dateTime={expires}>
@@ -198,6 +218,101 @@ export function HeldActionDock(props: HeldActionDockProps) {
   );
 }
 
+function HeldActionHeading({
+  approval,
+  announce,
+  countLabel,
+}: Pick<HeldActionDockProps, "approval" | "announce" | "countLabel">) {
+  const locale = useLocale();
+  const title =
+    approval.title || approval.tool_id || m.transcript_cards_permission_required({}, { locale });
+  return (
+    <Dock.Head className="flex-nowrap">
+      <KindIcon icon={getToolIcon(approval.tool_id ?? "")} tone="well" />
+      <div className="flex min-w-0 flex-1 flex-col gap-0.5">
+        <Dock.Title role={announce ? "alert" : undefined} multiline>
+          {title}
+        </Dock.Title>
+        {approval.reason ? <Dock.Meta className="mt-0">{approval.reason}</Dock.Meta> : null}
+        <WaitingTime approval={approval} />
+      </div>
+      {countLabel ? <Dock.Count>{countLabel}</Dock.Count> : null}
+    </Dock.Head>
+  );
+}
+
+function heldTerminal(approval: ComponentToolApprovalStatus) {
+  const { input } = approval;
+  if (!input || typeof input !== "object" || Array.isArray(input)) return null;
+  return terminalPermissionDetail(approval.tool_id ?? "", input as Record<string, unknown>);
+}
+
+function HeldSubmission({
+  isSubmitting,
+  error,
+}: Pick<HeldActionDockProps, "isSubmitting" | "error">) {
+  const locale = useLocale();
+  return (
+    <div role="status" className="empty:sr-only">
+      {isSubmitting ? (
+        <Dock.Status>{m.transcript_cards_submitting_decision({}, { locale })}</Dock.Status>
+      ) : error ? (
+        <Dock.Status tone="destructive">{error}</Dock.Status>
+      ) : null}
+    </div>
+  );
+}
+
+function HeldDraftActions({
+  isSubmitting,
+  editing,
+  changes,
+  note,
+  discard,
+  submit,
+  decide,
+}: Pick<HeldActionDockProps, "isSubmitting" | "decide"> & {
+  editing: boolean;
+  changes: ReturnType<typeof changedFields>;
+  note: string;
+  discard: () => void;
+  submit: () => void;
+}) {
+  const locale = useLocale();
+  const hasChanges = Boolean(Object.keys(changes).length);
+  return (
+    <>
+      <Button disabled={isSubmitting} variant="secondary" onClick={discard}>
+        {editing
+          ? m.transcript_cards_held_discard({}, { locale })
+          : m.transcript_cards_held_cancel({}, { locale })}
+      </Button>
+      {editing ? (
+        <Button
+          disabled={isSubmitting || !hasChanges}
+          variant="primary"
+          onClick={() => {
+            submit();
+            decide({ decision: "approved", edits: changes });
+          }}
+        >
+          {m.transcript_cards_held_version({}, { locale })}
+        </Button>
+      ) : (
+        <Button
+          disabled={isSubmitting}
+          variant="destructive"
+          onClick={() =>
+            decide({ decision: "denied", ...(note.trim() ? { note: note.trim() } : {}) })
+          }
+        >
+          {m.transcript_cards_held_deny({}, { locale })}
+        </Button>
+      )}
+    </>
+  );
+}
+
 function HeldActionForm({
   approval,
   decide,
@@ -213,42 +328,14 @@ function HeldActionForm({
   const editing = mode === "edit";
   const denying = mode === "deny";
   const fields = actionFields(approval);
-  const terminal =
-    !fields.length &&
-    approval.input &&
-    typeof approval.input === "object" &&
-    !Array.isArray(approval.input)
-      ? terminalPermissionDetail(approval.tool_id ?? "", approval.input as Record<string, unknown>)
-      : null;
+  const terminal = fields.length ? null : heldTerminal(approval);
   const irreversible = terminal?.kind === "exec" && terminal.risk === "irreversible";
   const changes = changedFields(fields, edits);
-  const form = useRef<HTMLDivElement>(null);
-  const editButton = useRef<HTMLButtonElement>(null);
-  const denyButton = useRef<HTMLButtonElement>(null);
-  const previous = useRef(mode);
-  useLayoutEffect(() => {
-    if (mode !== "view") form.current?.querySelector<HTMLElement>("input, textarea")?.focus();
-    else if (previous.current === "edit") editButton.current?.focus();
-    else if (previous.current === "deny") denyButton.current?.focus();
-    previous.current = mode;
-  }, [mode]);
+  const { form, editButton, denyButton } = useHeldActionFocus(mode);
   const why = m.transcript_cards_held_why({}, { locale });
-  const title =
-    approval.title || approval.tool_id || m.transcript_cards_permission_required({}, { locale });
-  const hasChanges = Boolean(Object.keys(changes).length);
   return (
     <>
-      <Dock.Head className="flex-nowrap">
-        <KindIcon icon={getToolIcon(approval.tool_id ?? "")} tone="well" />
-        <div className="flex min-w-0 flex-1 flex-col gap-0.5">
-          <Dock.Title role={announce ? "alert" : undefined} multiline>
-            {title}
-          </Dock.Title>
-          {approval.reason ? <Dock.Meta className="mt-0">{approval.reason}</Dock.Meta> : null}
-          <WaitingTime approval={approval} />
-        </div>
-        {countLabel ? <Dock.Count>{countLabel}</Dock.Count> : null}
-      </Dock.Head>
+      <HeldActionHeading approval={approval} announce={announce} countLabel={countLabel} />
       <div ref={form} className="flex min-w-0 flex-col gap-3">
         {terminal ? (
           <TerminalApprovalDetail detail={terminal} />
@@ -303,48 +390,21 @@ function HeldActionForm({
             </Button>
           </>
         ) : (
-          <>
-            <Button
-              disabled={isSubmitting}
-              variant="secondary"
-              onClick={() => store.trigger.discard()}
-            >
-              {editing
-                ? m.transcript_cards_held_discard({}, { locale })
-                : m.transcript_cards_held_cancel({}, { locale })}
-            </Button>
-            {editing ? (
-              <Button
-                disabled={isSubmitting || !hasChanges}
-                variant="primary"
-                onClick={() => {
-                  store.trigger.submit();
-                  decide({ decision: "approved", edits: changes });
-                }}
-              >
-                {m.transcript_cards_held_version({}, { locale })}
-              </Button>
-            ) : (
-              <Button
-                disabled={isSubmitting}
-                variant="destructive"
-                onClick={() =>
-                  decide({ decision: "denied", ...(note.trim() ? { note: note.trim() } : {}) })
-                }
-              >
-                {m.transcript_cards_held_deny({}, { locale })}
-              </Button>
-            )}
-          </>
+          <HeldDraftActions
+            isSubmitting={isSubmitting}
+            editing={editing}
+            changes={changes}
+            note={note}
+            discard={() => store.trigger.discard()}
+            submit={() => store.trigger.submit()}
+            decide={decide}
+          />
         )}
       </Dock.Actions>
-      <div role="status" className="empty:sr-only">
-        {isSubmitting ? (
-          <Dock.Status>{m.transcript_cards_submitting_decision({}, { locale })}</Dock.Status>
-        ) : error && (!fieldErrors || submitted === edits) ? (
-          <Dock.Status tone="destructive">{error}</Dock.Status>
-        ) : null}
-      </div>
+      <HeldSubmission
+        isSubmitting={isSubmitting}
+        error={!fieldErrors || submitted === edits ? error : undefined}
+      />
     </>
   );
 }

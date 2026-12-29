@@ -174,7 +174,15 @@ describe("RolesSettingsPage", () => {
     const groups = screen.getAllByTestId(/^settings-page-roles-group-/);
     expect(groups.map(node => node.dataset.testid)).toEqual([
       "settings-page-roles-group-auto_title",
+      "settings-page-roles-group-action_review",
+      "settings-page-roles-group-background",
     ]);
+    expect(screen.getByTestId("settings-page-roles-action_review-resolution")).toHaveTextContent(
+      "Automatic"
+    );
+    expect(screen.getByTestId("settings-page-roles-background-route")).toHaveTextContent(
+      "openai · gpt-5"
+    );
     expect(screen.getByTestId("settings-page-roles-auto_title-resolution")).toHaveTextContent(
       "Uses your default agent."
     );
@@ -198,6 +206,12 @@ describe("RolesSettingsPage", () => {
     render(<RolesSettingsPage />);
 
     expect(within(group("auto_title")).queryByText("INHERIT")).not.toBeInTheDocument();
+    expect(screen.getByTestId("settings-page-roles-action_review-resolution")).toHaveTextContent(
+      "Automatic"
+    );
+    expect(screen.getByTestId("settings-page-roles-background-route")).toHaveTextContent(
+      "openai · gpt-5"
+    );
     expect(screen.getByTestId("settings-page-roles-auto_title-resolution")).toHaveTextContent(
       "Uses your default agent."
     );
@@ -215,7 +229,7 @@ describe("RolesSettingsPage", () => {
     expect(
       screen.queryByTestId("settings-page-roles-auto_title-ttl-input")
     ).not.toBeInTheDocument();
-    // Every role carries a session identity, so it offers an agent picker.
+    // Only Auto title carries a session identity.
     expect(screen.getByTestId("settings-page-roles-auto_title-agent-select")).toBeInTheDocument();
   });
 
@@ -244,7 +258,7 @@ describe("RolesSettingsPage", () => {
   it("offers a bulk expand control over the role list", () => {
     render(<RolesSettingsPage />);
 
-    expect(screen.getByTestId("settings-page-roles-count")).toHaveTextContent("1 role");
+    expect(screen.getByTestId("settings-page-roles-count")).toHaveTextContent("3 roles");
     fireEvent.click(screen.getByTestId("settings-page-roles-expand-toggle"));
     expect(pageState.disclosure.expandAll).toHaveBeenCalledTimes(1);
   });

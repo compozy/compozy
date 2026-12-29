@@ -15,10 +15,7 @@ export type { TerminalSettingsConfig } from "../lib/terminal-settings-types";
 
 /**
  * The terminal and emulator settings projected from the daemon.
- *
- * Agent-autonomy policy is deliberately absent: the allowlist and its tiers live
- * with the permissions surfaces where all agent-approval policy lives, and
- * projecting them here would create a second policy editor.
+ * The route edits inspection commands separately with the always-on section revision.
  */
 export interface TerminalSettingsSectionsProps {
   draft: Partial<TerminalSettingsConfig>;

@@ -5,6 +5,8 @@ import type { OperationQuery, OperationRequestBody, OperationResponse } from "@/
 
 export type SettingsMarketplaceSection = OperationResponse<"getSettingsMarketplace", 200>;
 export type SettingsUpdateMarketplaceRequest = OperationRequestBody<"updateSettingsMarketplace">;
+export type SettingsAlwaysOnSection = OperationResponse<"getSettingsAlwaysOn", 200>;
+export type SettingsUpdateAlwaysOnRequest = OperationRequestBody<"updateSettingsAlwaysOn">;
 export type SettingsGeneralSection = OperationResponse<"getSettingsGeneral", 200>;
 export type SettingsProviderUsageSection = OperationResponse<"getSettingsProviderUsage", 200>;
 export type SettingsUpdateProviderUsageRequest =
@@ -38,8 +40,8 @@ export type SettingsHooksExtensionsInstalled = NonNullable<
 // projection (listRoles). All derived from generated operations — never hand-rolled.
 export type SettingsRolesSection = OperationResponse<"getSettingsRoles", 200>;
 export type SettingsRolesConfig = SettingsRolesSection["config"];
-export type RoleName = Extract<keyof SettingsRolesConfig, "auto_title">;
-export type RoleFallbackEntry = SettingsRolesConfig[RoleName]["fallback_chain"][number];
+export type RoleName = keyof SettingsRolesConfig;
+export type RoleFallbackEntry = SettingsRolesConfig["auto_title"]["fallback_chain"][number];
 
 export type RolesStatusResponse = OperationResponse<"listRoles", 200>;
 export type RoleStatus = RolesStatusResponse["roles"][number];
@@ -244,6 +246,7 @@ export type SettingsMutationResult =
 export type SettingsScope = SettingsMutationResult["scope"];
 export type SettingsWriteTarget = NonNullable<SettingsMutationResult["write_target"]>;
 export type SettingsSectionName =
+  | SettingsAlwaysOnSection["section"]
   | SettingsGeneralSection["section"]
   | SettingsPersonaSection["section"]
   | SettingsRolesSection["section"]

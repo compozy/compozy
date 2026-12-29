@@ -1,0 +1,262 @@
+import { formatArgument } from "../lib/always-on-settings";
+import { useLocale } from "@compozy/i18n/react";
+import * as m from "@compozy/i18n/messages/settings_forms";
+import { Button, Input, Switch } from "@compozy/ui";
+import type { AlwaysOnConfig, AlwaysOnDraft, AlwaysOnPanel } from "../lib/always-on-settings";
+import { SettingsGroup } from "./settings-group";
+import { SettingRow } from "./setting-row";
+import { SettingsAdvancedFold } from "./settings-advanced-fold";
+
+interface Props {
+  panel: AlwaysOnPanel;
+  draft: AlwaysOnDraft;
+  config: AlwaysOnConfig;
+  errors: Record<string, string>;
+  disabled?: boolean;
+  limitReached?: boolean;
+  onChange: (next: AlwaysOnDraft) => void;
+}
+
+export function AlwaysOnSettingsView(props: Props) {
+  if (props.panel === "inspection") return <InspectionSettings {...props} />;
+  if (props.panel === "notifications") return <ReminderSettings {...props} />;
+  return <AgentDefaults {...props} />;
+}
+
+function InspectionSettings({ config, draft, errors, disabled, onChange }: Props) {
+  const locale = useLocale();
+  const { patterns } = draft;
+  return (
+    <SettingsGroup
+      title={m.settings_forms_ao_inspection({}, { locale })}
+      description={m.settings_forms_ao_inspection_help({}, { locale })}
+      action={
+        <Button
+          size="sm"
+          variant="outline"
+          type="button"
+          disabled={disabled}
+          onClick={() => onChange({ ...draft, patterns: [...patterns, ""] })}
+        >
+          {m.settings_forms_ao_add({}, { locale })}
+        </Button>
+      }
+    >
+      <SettingsAdvancedFold
+        bare
+        data-testid="inspection-builtins"
+        label={m.settings_forms_ao_builtins({}, { locale })}
+      >
+        <ul className="flex flex-wrap gap-x-4 gap-y-2 px-4 pb-4 font-mono text-mono-id text-muted-foreground">
+          {config.inspection_builtins.map(name => (
+            <li key={name}>{name}</li>
+          ))}
+        </ul>
+      </SettingsAdvancedFold>
+      {patterns.map((pattern, i) => {
+        const label = m.settings_forms_ao_pattern({ number: i + 1 }, { locale });
+        const id = `inspection-${i}`;
+        const error = errors[`pattern-${i}`];
+        return (
+          <SettingRow
+            key={id}
+            data-testid={id}
+            label={label}
+            description={
+              config.inspection[i] &&
+              pattern === config.inspection[i].argv.map(formatArgument).join(" ")
+                ? m.settings_forms_ao_file({}, { locale })
+                : undefined
+            }
+            error={error}
+            control={
+              <>
+                <Input
+                  className="w-56 min-w-0 font-mono"
+                  aria-label={label}
+                  aria-invalid={Boolean(error)}
+                  aria-describedby={error ? `${id}-error` : undefined}
+                  value={pattern}
+                  disabled={disabled}
+                  onChange={e =>
+                    onChange({
+                      ...draft,
+                      patterns: patterns.map((v, n) => (n === i ? e.target.value : v)),
+                    })
+                  }
+                />
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="ghost"
+                  disabled={disabled}
+                  aria-label={m.settings_forms_ao_remove_pattern({ number: i + 1 }, { locale })}
+                  onClick={() =>
+                    onChange({ ...draft, patterns: patterns.filter((_, index) => index !== i) })
+                  }
+                >
+                  {m.settings_forms_remove({}, { locale })}
+                </Button>
+              </>
+            }
+          />
+        );
+      })}
+    </SettingsGroup>
+  );
+}
+
+function ReminderSettings({ config, draft, errors, disabled, onChange }: Props) {
+  const locale = useLocale();
+  const { delays } = draft;
+  return (
+    <SettingsGroup
+      title={m.settings_forms_ao_reminders({}, { locale })}
+      description={
+        config.push_enabled
+          ? m.settings_forms_ao_phones({}, { locale })
+          : m.settings_forms_ao_push_off({}, { locale })
+      }
+      action={
+        delays.length < 2 ? (
+          <Button
+            type="button"
+            size="sm"
+            variant="outline"
+            disabled={disabled}
+            onClick={() =>
+              onChange({ ...draft, delays: [...delays, delays.length ? "4h" : "15m"] })
+            }
+          >
+            {m.settings_forms_ao_add_reminder({}, { locale })}
+          </Button>
+        ) : null
+      }
+    >
+      {delays.map((delay, i) => {
+        const label =
+          i === 0
+            ? m.settings_forms_ao_first({}, { locale })
+            : m.settings_forms_ao_second({}, { locale });
+        const error = errors[`delay-${i}`];
+        return (
+          <SettingRow
+            key={i}
+            data-testid={`reminder-${i}`}
+            label={label}
+            error={error}
+            help={m.settings_forms_ao_delay_help({}, { locale })}
+            control={
+              <>
+                <Input
+                  className="w-28"
+                  aria-label={label}
+                  aria-invalid={Boolean(error)}
+                  aria-describedby={error ? `reminder-${i}-error` : undefined}
+                  disabled={disabled}
+                  value={delay}
+                  onChange={e =>
+                    onChange({
+                      ...draft,
+                      delays: delays.map((v, n) => (n === i ? e.target.value : v)),
+                    })
+                  }
+                />
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="sm"
+                  disabled={disabled}
+                  aria-label={m.settings_forms_ao_remove_reminder({ number: i + 1 }, { locale })}
+                  onClick={() =>
+                    onChange({ ...draft, delays: delays.filter((_, index) => index !== i) })
+                  }
+                >
+                  {m.settings_forms_remove({}, { locale })}
+                </Button>
+              </>
+            }
+          />
+        );
+      })}
+      <SettingRow
+        label={m.settings_forms_ao_quiet({}, { locale })}
+        description={m.settings_forms_ao_quiet_help({}, { locale })}
+        error={errors.quiet}
+        control={
+          <Input
+            className="w-40"
+            disabled={disabled}
+            value={draft.quiet}
+            placeholder="22:00-08:00"
+            onChange={e => onChange({ ...draft, quiet: e.target.value })}
+          />
+        }
+      />
+    </SettingsGroup>
+  );
+}
+
+function AgentDefaults({ draft, disabled, limitReached, onChange, errors }: Props) {
+  const locale = useLocale();
+  const field = (name: "tokens" | "usd" | "expiry", label: string, description: string) => (
+    <SettingRow
+      label={label}
+      description={description}
+      error={errors[name]}
+      control={
+        <Input
+          className="w-40"
+          disabled={disabled}
+          value={draft[name]}
+          inputMode={name === "tokens" ? "numeric" : name === "usd" ? "decimal" : "text"}
+          onChange={e => onChange({ ...draft, [name]: e.target.value })}
+        />
+      }
+    />
+  );
+  return (
+    <SettingsGroup
+      title={m.settings_forms_ao_title({}, { locale })}
+      description={limitReached ? m.settings_forms_ao_limit({}, { locale }) : undefined}
+    >
+      {field(
+        "tokens",
+        m.settings_forms_ao_tokens({}, { locale }),
+        m.settings_forms_ao_limit_help({}, { locale })
+      )}
+      {field(
+        "usd",
+        m.settings_forms_ao_usd({}, { locale }),
+        m.settings_forms_ao_limit_help({}, { locale })
+      )}
+      {field(
+        "expiry",
+        m.settings_forms_ao_expiry({}, { locale }),
+        m.settings_forms_ao_expiry_help({}, { locale })
+      )}
+      <SettingRow
+        label={m.settings_forms_ao_delivery({}, { locale })}
+        description={m.settings_forms_ao_delivery_help({}, { locale })}
+        control={
+          <Switch
+            checked={draft.delivery}
+            disabled={disabled}
+            onCheckedChange={delivery => onChange({ ...draft, delivery })}
+          />
+        }
+      />
+      <SettingRow
+        label={m.settings_forms_ao_suggest({}, { locale })}
+        description={m.settings_forms_ao_suggest_help({}, { locale })}
+        control={
+          <Switch
+            checked={draft.suggestions}
+            disabled={disabled}
+            onCheckedChange={suggestions => onChange({ ...draft, suggestions })}
+          />
+        }
+      />
+    </SettingsGroup>
+  );
+}

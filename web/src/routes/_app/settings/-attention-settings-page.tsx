@@ -1,3 +1,4 @@
+import { AlwaysOnSettings } from "@/systems/settings/components/always-on-settings";
 import * as m from "@compozy/i18n/messages/web_routes";
 import { useLocale } from "@compozy/i18n/react";
 import {
@@ -161,6 +162,7 @@ export function AttentionSettingsPage() {
         />
       </SettingsGroup>
       <MutedWorkspaces page={page} workspaces={workspaces} />
+      <AlwaysOnSettings panel="notifications" />
     </SettingsPageFrame>
   );
 }
