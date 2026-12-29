@@ -50,6 +50,23 @@ func (m *Manager) finishFinalization(id string, err error) {
 	delete(m.finalizing, id)
 }
 
+// abandonUnclaimedFinalization releases waiters on a stop observation with no owner.
+func (m *Manager) abandonUnclaimedFinalization(observed *sessionFinalization, err error) {
+	if observed == nil {
+		return
+	}
+	id := observed.session.ID
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.finalizing[id] != observed || !observed.claimable {
+		return
+	}
+	delete(m.finalizing, id)
+	observed.err = err
+	observed.completed = true
+	close(observed.done)
+}
+
 // holdStoppedChildSettlement keeps the stopped transcript available until the result is settled.
 func (m *Manager) holdStoppedChildSettlement(session *Session, service SubagentService) *stoppedChildSettlement {
 	receipt := &stoppedChildSettlement{session: session, service: service, done: make(chan struct{})}

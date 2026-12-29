@@ -92,7 +92,7 @@ func (s *session) answerCredential(
 	if err != nil {
 		return nil, err
 	}
-	outcome, err := s.answerInput(ctx, actor, pending.ID, []byte(delivery.input.Reveal()), delivery)
+	outcome, err := s.answerInput(delivery.request, actor, pending.ID, []byte(delivery.input.Reveal()), delivery)
 	code := ""
 	if err != nil {
 		code = "terminal_input_failed"

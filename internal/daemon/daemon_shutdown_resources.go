@@ -15,16 +15,18 @@ func (d *Daemon) shutdownPersistentResources(
 	terminal bool,
 	errs *[]error,
 ) {
-	// Caller expiry retains remaining resources; an earlier attempt may have released the singleton.
+	// Flush pending tab activations on process exit while the layout store is open.
+	if terminal || !targets.sessionShutdownIncomplete {
+		if targets.viewPatches != nil {
+			targets.viewPatches.CloseViewPatches()
+		}
+		if targets.windowManagers != nil {
+			appendWrappedError(errs, "daemon: close window managers", targets.windowManagers.Close())
+		}
+	}
 	if targets.sessionShutdownIncomplete {
-		settleDatabaseAfterIncompleteShutdown(ctx, targets, terminal, errs)
+		checkpointDatabaseAfterIncompleteShutdown(ctx, targets, errs)
 		return
-	}
-	if targets.viewPatches != nil {
-		targets.viewPatches.CloseViewPatches()
-	}
-	if targets.windowManagers != nil {
-		appendWrappedError(errs, "daemon: close window managers", targets.windowManagers.Close())
 	}
 	if targets.windowManagerStore != nil {
 		appendWrappedError(errs, "daemon: close window-manager store", targets.windowManagerStore.Close())
@@ -55,23 +57,8 @@ type walCheckpointSource interface {
 	DB() *sql.DB
 }
 
-// settleDatabaseAfterIncompleteShutdown checkpoints the global database although the session manager
-// did not finish. A terminal shutdown is about to end the process, so it runs the checkpointed close
-// and keeps only the singleton for the pending cleanup. A retryable shutdown keeps the database open
-// for the caller that joins that cleanup later and checkpoints the write-ahead log in place.
-func settleDatabaseAfterIncompleteShutdown(
-	ctx context.Context,
-	targets *shutdownTargets,
-	terminal bool,
-	errs *[]error,
-) {
-	if targets.registry == nil {
-		return
-	}
-	if terminal {
-		appendWrappedError(errs, "daemon: close global database", targets.registry.Close(ctx))
-		return
-	}
+// A writer still owns storage. Leave the connections open until a retry joins it or the process exits.
+func checkpointDatabaseAfterIncompleteShutdown(ctx context.Context, targets *shutdownTargets, errs *[]error) {
 	if source, ok := targets.registry.(walCheckpointSource); ok {
 		appendWrappedError(errs, "daemon: checkpoint global database", store.CheckpointPassive(ctx, source.DB()))
 	}

@@ -110,7 +110,7 @@ func (m *Manager) handleProcessExit(
 	if state != StateActive && state != StateStopping {
 		return nil
 	}
-	if session.currentPromptCompletion() != nil {
+	if !m.daemonShuttingDown() && session.currentPromptCompletion() != nil {
 		m.waitForActivePromptProcessExit(ctx, session, proc)
 		if !session.isCurrentProcess(proc) {
 			return nil

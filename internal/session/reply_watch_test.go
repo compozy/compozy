@@ -20,6 +20,7 @@ import (
 	hookspkg "github.com/compozy/compozy/internal/hooks"
 	"github.com/compozy/compozy/internal/store"
 	"github.com/compozy/compozy/internal/store/globaldb"
+	"github.com/compozy/compozy/internal/testutil"
 	"github.com/compozy/compozy/internal/transcript"
 )
 
@@ -3991,6 +3992,82 @@ func pauseReplyTestTarget(t *testing.T, h *harness, db *globaldb.GlobalDB, targe
 
 // Invariant: a shutdown-stopped target with restored work still owes a follow-up to its consumed answer.
 func TestReplyWatchShutdownConsumedAnswer(t *testing.T) {
+	// Owner: reply watch lifecycle. Close joins callbacks that already entered the store.
+	t.Run("Should join admitted callbacks and reject new callbacks during shutdown", func(t *testing.T) {
+		t.Parallel()
+		h, db, _, sender, target, watch := replyWatchFixture(t)
+		ctx := testutil.Context(t)
+		if _, err := db.FireReplyWatch(
+			ctx, watch.ID, store.ReplyWatchFire{Outcome: store.ReplyOutcomeCompleted, Text: "answer"},
+		); err != nil {
+			t.Fatal(err)
+		}
+		entered, hold, finished := make(chan struct{}), make(chan struct{}), make(chan struct{})
+		release := sync.OnceFunc(func() { close(hold) })
+		defer release()
+		blocking := &shutdownReplyWatchStore{ReplyWatchStore: db, entered: entered, hold: hold}
+		service, err := NewReplyWatchService(blocking, h.manager)
+		if err != nil {
+			t.Fatal(err)
+		}
+		h.manager.SetReplyWatchService(service)
+		go func() {
+			defer close(finished)
+			service.OnTurnSettled(ctx, target.ID, "")
+		}()
+		select {
+		case <-entered:
+		case <-ctx.Done():
+			t.Fatal(ctx.Err())
+		}
+		expired, cancel := context.WithCancel(ctx)
+		cancel()
+		if err := service.Close(expired); !errors.Is(err, context.Canceled) {
+			t.Fatalf("close with admitted callback = %v, want canceled", err)
+		}
+		service.OnTargetGone(ctx, target.ID)
+		if err := service.Deliver(ctx, watch.ID); err != nil {
+			t.Fatal(err)
+		}
+		release()
+		if err := service.Close(ctx); err != nil {
+			t.Fatalf("close after releasing callback: %v", err)
+		}
+		<-finished
+		if calls := blocking.calls.Load(); calls != 1 {
+			t.Fatalf("store callbacks = %d, want one admitted before shutdown", calls)
+		}
+		requireReplyWatchState(t, db, watch.ID, store.ReplyWatchFired)
+		inputs, err := db.ListPendingSessionInputs(ctx, sender.ID)
+		if err != nil || len(inputs) != 0 {
+			t.Fatalf("pending wakes after quiescence = %v, %v", inputs, err)
+		}
+	})
+
+	// A reply-driven resume may enter stop finalization before it leaves the wake group.
+	t.Run("Should quiesce reconciliation from a resume that is still in flight", func(t *testing.T) {
+		t.Parallel()
+		h, _, service, _, _, _ := replyWatchFixture(t)
+		h.manager.SetReplyWatchService(service)
+		ctx := testutil.Context(t)
+		reply := service.(*replyWatchService)
+		result := make(chan error, 1)
+		reply.wakes.Go(func() {
+			result <- h.manager.QuiesceReplyWatches(ctx)
+		})
+		select {
+		case err := <-result:
+			if err != nil {
+				t.Fatal(err)
+			}
+		case <-ctx.Done():
+			t.Fatal("reply watch quiescence waited for its own resume")
+		}
+		if err := service.Close(ctx); err != nil {
+			t.Fatal(err)
+		}
+	})
+
 	t.Run("Should recover an interim reply while a shutdown-stopped target still has work", func(t *testing.T) {
 		t.Parallel()
 		h, db, service, sender, target, w := replyWatchFixture(t)
@@ -4019,6 +4096,23 @@ func TestReplyWatchShutdownConsumedAnswer(t *testing.T) {
 			t.Fatalf("stopped target marker = %+v", marker)
 		}
 	})
+}
+
+type shutdownReplyWatchStore struct {
+	store.ReplyWatchStore
+	entered chan<- struct{}
+	hold    <-chan struct{}
+	calls   atomic.Int32
+}
+
+func (s *shutdownReplyWatchStore) ListPendingReplyWatchesByTarget(
+	ctx context.Context, _ string,
+) ([]store.ReplyWatch, error) {
+	if s.calls.Add(1) == 1 {
+		close(s.entered)
+		<-s.hold
+	}
+	return nil, ctx.Err()
 }
 
 // Invariant: archiving preserves a consumed answer available in the target ledger.

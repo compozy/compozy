@@ -1367,12 +1367,11 @@ func TestAlwaysOnChildSettleWake(t *testing.T) {
 	})
 	t.Run("Should recover a shutdown-interrupted child when continuation is refused", func(t *testing.T) {
 		t.Parallel()
-		h, parent, notifier := newAlwaysOnWakeHarness(t)
+		h, parent, notifier := newAlwaysOnWakeHarness(t, func(h *harness, _ *Session) {
+			WithDaemonShutdownTurnGrace(daemonShutdownTurnTerminalGrace)(h.manager)
+		})
 		child := createAlwaysOnWakeChild(t, h, parent.ID)
-		source := make(chan acp.AgentEvent)
-		h.driver.promptHook = func(_ *fakeProcess, _ acp.PromptRequest) (<-chan acp.AgentEvent, error) {
-			return source, nil
-		}
+		h.driver.promptHook = restartPromptUntilProcessExit(t)
 		stream, err := h.manager.Prompt(t.Context(), child.ID, "unfinished assignment")
 		if err != nil {
 			t.Fatal(err)
@@ -1384,7 +1383,6 @@ func TestAlwaysOnChildSettleWake(t *testing.T) {
 		if err := h.manager.StopWithCause(t.Context(), child.ID, CauseShutdown, "restart"); err != nil {
 			t.Fatal(err)
 		}
-		close(source)
 		collectEvents(t, stream)
 		if err := h.manager.StopWithCause(t.Context(), parent.ID, CauseShutdown, "restart"); err != nil {
 			t.Fatal(err)

@@ -429,6 +429,9 @@ func (m *Manager) prepareStopStateAndGoals(
 		return nil, fmt.Errorf("session: prepare stop state sync for %q: %w", session.ID, err)
 	}
 	if writeMeta {
+		if stop := m.daemonShutdown.Load(); stop != nil && !stop.restart && cause == CauseUserRequested {
+			markInterruptedDaemonStop(session, cause, detail, nil)
+		}
 		if err := m.persistSessionLifecycleState(ctx, session, false); err != nil {
 			return nil, fmt.Errorf(
 				"session: prepare stop lifecycle write for %q: %w",

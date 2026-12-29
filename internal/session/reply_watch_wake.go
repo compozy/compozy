@@ -91,7 +91,7 @@ func (m *Manager) replySenderResumable(ctx context.Context, id string) bool {
 func (s *replyWatchService) resumeSender(ctx context.Context, watchID, sender string) {
 	s.lifecycleMu.Lock()
 	defer s.lifecycleMu.Unlock()
-	if s.closed {
+	if s.closeDone != nil {
 		s.manager.logger.InfoContext(ctx, "reply_watch.delivery_deferred", "id", watchID, "reason", "shutting_down")
 		return
 	}
@@ -120,10 +120,15 @@ func (s *replyWatchService) resumeSender(ctx context.Context, watchID, sender st
 	s.manager.logger.InfoContext(ctx, "reply_watch.delivery_deferred", "id", watchID, "reason", "sender_resuming")
 }
 
-// QuiesceReplyWatches closes the reply-watch service before the daemon stops sessions, so a target
-// settling during shutdown cannot resume a sender that is being stopped. Shutdown closes it again.
+// QuiesceReplyWatches joins reconciliation before closing a session recorder.
+// A reply-driven resume can finalize that session. Only Manager.Shutdown joins those resumes.
 func (m *Manager) QuiesceReplyWatches(ctx context.Context) error {
-	if service := m.ReplyWatches(); service != nil {
+	service := m.ReplyWatches()
+	if concrete, ok := service.(*replyWatchService); ok {
+		drained, _ := concrete.beginClose()
+		return waitReplyWatchDrain(ctx, drained)
+	}
+	if service != nil {
 		return service.Close(ctx)
 	}
 	return nil

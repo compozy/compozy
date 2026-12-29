@@ -36,7 +36,9 @@ const replyNoText = "(no reply text)"
 type replyWatchService struct {
 	lifecycleMu   sync.Mutex
 	cancel        context.CancelFunc
-	done          chan struct{}
+	sweepDone     chan struct{}
+	quiesceDone   chan struct{}
+	closeDone     chan struct{}
 	runCtx        context.Context
 	store         store.ReplyWatchStore
 	manager       *Manager
@@ -44,12 +46,10 @@ type replyWatchService struct {
 	markerTimeout time.Duration
 	recoveryGate  <-chan struct{}
 	markerAfter   atomic.Pointer[string]
-	// resuming holds senders with a reply-driven resume in flight; wakes joins those resumes on Close.
-	// closed (under lifecycleMu) stops admitting new resumes once shutdown begins.
-	resuming    sync.Map
-	wakes       sync.WaitGroup
-	closed      bool
-	settleGrace sync.Map
+	resuming      sync.Map
+	operations    sync.WaitGroup
+	wakes         sync.WaitGroup
+	settleGrace   sync.Map
 }
 
 var _ ReplyWatchService = (*replyWatchService)(nil)
@@ -87,6 +87,11 @@ func (m *Manager) ReplyWatches() ReplyWatchService {
 }
 
 func (s *replyWatchService) Reconcile(ctx context.Context, id string) error {
+	ctx, finish, ok := s.admit(ctx)
+	if !ok {
+		return nil
+	}
+	defer finish()
 	return s.reconcile(ctx, id, replyWatchEvent)
 }
 
@@ -104,7 +109,7 @@ func (s *replyWatchService) reconcile(ctx context.Context, id string, pass reply
 		return err
 	}
 	if w.State == store.ReplyWatchFired {
-		return s.Deliver(ctx, id)
+		return s.deliver(ctx, id)
 	}
 	if w.State != store.ReplyWatchArmed {
 		return nil
@@ -339,7 +344,7 @@ func (s *replyWatchService) fireResult(ctx context.Context, w store.ReplyWatch, 
 	if result.Marker != nil {
 		s.drainReplyMarkers(ctx, w.ID)
 	}
-	return s.Deliver(ctx, w.ID)
+	return s.deliver(ctx, w.ID)
 }
 
 func (s *replyWatchService) abandon(ctx context.Context, id, reason string) error {
@@ -363,6 +368,11 @@ func (s *replyWatchService) OnSteerResolved(ctx context.Context, sessionID, mess
 }
 
 func (s *replyWatchService) reconcileTarget(ctx context.Context, target, message string) {
+	ctx, finish, ok := s.admit(ctx)
+	if !ok {
+		return
+	}
+	defer finish()
 	rows, err := s.store.ListPendingReplyWatchesByTarget(ctx, target)
 	s.logError(ctx, err)
 	for _, w := range rows {
@@ -378,13 +388,18 @@ func (s *replyWatchService) OnSessionResumed(ctx context.Context, sender string)
 	s.retry(ctx, sender)
 }
 func (s *replyWatchService) retry(ctx context.Context, sender string) {
+	ctx, finish, ok := s.admit(ctx)
+	if !ok {
+		return
+	}
+	defer finish()
 	rows, err := s.store.ListReplyWatches(
 		ctx,
 		store.ReplyWatchFilter{SenderSessionID: sender, State: store.ReplyWatchFired},
 	)
 	s.logError(ctx, err)
 	for _, w := range rows {
-		s.logWatchError(ctx, w, s.Deliver(ctx, w.ID))
+		s.logWatchError(ctx, w, s.deliver(ctx, w.ID))
 	}
 }
 func (s *replyWatchService) OnTargetGone(ctx context.Context, target string) {
@@ -392,6 +407,11 @@ func (s *replyWatchService) OnTargetGone(ctx context.Context, target string) {
 }
 
 func (s *replyWatchService) OnSenderGone(ctx context.Context, sender string) error {
+	ctx, finish, ok := s.admit(ctx)
+	if !ok {
+		return nil
+	}
+	defer finish()
 	rows, err := s.store.ListReplyWatches(ctx, store.ReplyWatchFilter{SenderSessionID: sender})
 	if err != nil {
 		return err
@@ -417,6 +437,11 @@ func (s *replyWatchService) ListForSender(ctx context.Context, workspace, sender
 	return slices.DeleteFunc(rows, func(w store.ReplyWatch) bool { return w.WorkspaceID != "" }), nil
 }
 func (s *replyWatchService) Recover(ctx context.Context) error {
+	ctx, finish, ok := s.admit(ctx)
+	if !ok {
+		return nil
+	}
+	defer finish()
 	s.drainReplyMarkers(ctx, "")
 	if err := s.store.SupersedeReplyWatchFollowUps(ctx, ""); err != nil {
 		return err
@@ -432,55 +457,8 @@ func (s *replyWatchService) Recover(ctx context.Context) error {
 	s.manager.logger.InfoContext(ctx, "reply_watch.recovered", "count", len(rows))
 	return nil
 }
-func (s *replyWatchService) run(ctx context.Context) {
-	ticker := time.NewTicker(s.sweepInterval)
-	defer ticker.Stop()
-	for {
-		select {
-		case <-ctx.Done():
-			return
-		case <-ticker.C:
-			s.sweep(ctx)
-		}
-	}
-}
 func (s *replyWatchService) logError(ctx context.Context, err error) {
 	if err != nil {
 		s.manager.logger.ErrorContext(ctx, "reply_watch.reconcile_failed", "error", err)
-	}
-}
-
-func (s *replyWatchService) start(ctx context.Context) {
-	s.lifecycleMu.Lock()
-	defer s.lifecycleMu.Unlock()
-	if s.done != nil {
-		return
-	}
-	runCtx, cancel := context.WithCancel(ctx)
-	done := make(chan struct{})
-	s.cancel, s.done, s.runCtx = cancel, done, runCtx
-	go func() { defer close(done); s.run(runCtx) }()
-}
-
-func (s *replyWatchService) Close(ctx context.Context) error {
-	s.lifecycleMu.Lock()
-	s.closed = true
-	cancel, done := s.cancel, s.done
-	s.lifecycleMu.Unlock()
-	if cancel == nil {
-		return nil
-	}
-	cancel()
-	joined := make(chan struct{})
-	go func() {
-		<-done
-		s.wakes.Wait()
-		close(joined)
-	}()
-	select {
-	case <-joined:
-		return nil
-	case <-ctx.Done():
-		return ctx.Err()
 	}
 }

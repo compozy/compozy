@@ -194,6 +194,11 @@ func (s *replyWatchService) OnSendResult(ctx context.Context, id string, sendErr
 	if errors.Is(sendErr, store.ErrDailyBudgetTurnBlocked) || errors.Is(sendErr, store.ErrDailyBudgetRecoveryPending) {
 		return // The reserved send can still finish after the budget hold clears.
 	}
+	ctx, finish, ok := s.admit(ctx)
+	if !ok {
+		return
+	}
+	defer finish()
 	w, err := s.store.GetReplyWatch(ctx, id)
 	if err != nil {
 		w.ID = id
@@ -213,5 +218,5 @@ func (s *replyWatchService) OnSendResult(ctx context.Context, id string, sendErr
 		s.manager.logger.InfoContext(ctx, "reply_watch.registered", "id", id,
 			"turn_id", w.TurnID, "queue_entry_id", w.QueueEntryID)
 	}
-	s.logWatchError(ctx, w, s.Reconcile(ctx, id))
+	s.logWatchError(ctx, w, s.reconcile(ctx, id, replyWatchEvent))
 }

@@ -12,6 +12,15 @@ import (
 )
 
 func (s *replyWatchService) Deliver(ctx context.Context, id string) error {
+	ctx, finish, ok := s.admit(ctx)
+	if !ok {
+		return nil
+	}
+	defer finish()
+	return s.deliver(ctx, id)
+}
+
+func (s *replyWatchService) deliver(ctx context.Context, id string) error {
 	w, err := s.store.GetReplyWatch(ctx, id)
 	if err != nil || w.State != store.ReplyWatchFired {
 		return err

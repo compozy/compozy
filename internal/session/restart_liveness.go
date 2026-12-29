@@ -27,5 +27,8 @@ func classifyDaemonInterruption(meta, next *store.SessionMeta, state State) bool
 		next.StopReason = new(store.StopShutdown)
 		next.StopDetail = "Interrupted by daemon restart."
 	}
+	if next.State == string(StateStopped) && reason == store.StopUserCanceled {
+		next.Failure = sessionFailureForStop(CauseUserRequested, nil, next.StopDetail)
+	}
 	return true
 }

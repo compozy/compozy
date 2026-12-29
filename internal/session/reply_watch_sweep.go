@@ -64,7 +64,7 @@ func (s *replyWatchService) sweep(ctx context.Context) {
 				waitingForResume[w.SenderSessionID] = waiting
 			}
 			if !waiting {
-				s.logWatchError(ctx, w, s.Deliver(ctx, w.ID))
+				s.logWatchError(ctx, w, s.deliver(ctx, w.ID))
 			}
 			continue
 		}
