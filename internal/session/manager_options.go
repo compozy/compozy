@@ -434,7 +434,7 @@ func WithSessionBusyInputConfig(config compozyconfig.SessionBusyInputConfig) Opt
 	}
 }
 
-// WithSessionMessagingConfig sets the agent messaging rate budget and reply-watch TTL.
+// WithSessionMessagingConfig sets the forwarding, rate, reply watch and queue policies.
 func WithSessionMessagingConfig(config compozyconfig.SessionMessagingConfig) Option {
 	return func(manager *Manager) {
 		manager.messaging = config.Normalize()

@@ -15,7 +15,7 @@ func (m *Manager) SteerPrompt(ctx context.Context, id string, opts SteerPromptOp
 	if ctx == nil {
 		return SendPromptResult{}, errors.New("session: steer prompt context is required")
 	}
-	sender, err := steerPromptSender(ctx, &opts)
+	sender, err := m.steerPromptSender(ctx, &opts)
 	if err != nil {
 		return SendPromptResult{}, err
 	}
@@ -80,10 +80,10 @@ func (m *Manager) SteerPrompt(ctx context.Context, id string, opts SteerPromptOp
 	return result, err
 }
 
-func steerPromptSender(ctx context.Context, opts *SteerPromptOpts) (SendPromptOpts, error) {
+func (m *Manager) steerPromptSender(ctx context.Context, opts *SteerPromptOpts) (SendPromptOpts, error) {
 	var sender SendPromptOpts
 	if remote := ActingRemoteCaller(ctx); remote != nil {
-		origin, err := RemoteMessageOrigin(remote, "", false)
+		origin, err := m.RemoteMessageOrigin(remote, "", false)
 		if err != nil {
 			return SendPromptOpts{}, err
 		}

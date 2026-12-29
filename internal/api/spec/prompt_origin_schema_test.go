@@ -25,7 +25,7 @@ func addComponentPromptOriginSchema(value any) int {
 		}
 		properties["kind"].(map[string]any)["pattern"] = "^session$"
 		hop := properties["hop"].(map[string]any)
-		hop["minimum"], hop["maximum"] = float64(1), float64(8)
+		hop["minimum"], hop["maximum"] = float64(1), float64(64)
 		session := map[string]any{
 			"type": node["type"], "required": node["required"], "properties": properties, "additionalProperties": false,
 		}

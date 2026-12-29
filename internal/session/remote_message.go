@@ -15,15 +15,17 @@ import (
 )
 
 // RemoteMessageOrigin uses only the verified caller. The source supplies the hop before delivery.
-func RemoteMessageOrigin(c *toolspkg.RemoteCaller, inReplyTo string, notify bool) (*acp.PromptOriginMeta, error) {
+func (m *Manager) RemoteMessageOrigin(
+	c *toolspkg.RemoteCaller, inReplyTo string, notify bool,
+) (*acp.PromptOriginMeta, error) {
 	if c == nil || (c.ComputerID == "" && c.DeviceID == "") {
 		return nil, errors.New("session: a remote message requires a verified sender")
 	}
 	if strings.ContainsAny(c.SessionID, "\r\n\x00") || c.SessionID != strings.TrimSpace(c.SessionID) {
 		return nil, errors.New("session: invalid remote sender session ID")
 	}
-	if c.Hop >= acp.MaxSessionMessageHops {
-		return nil, ErrSessionMessageHopLimit
+	if limit := m.messagingConfig().MaxHops; c.Hop >= limit {
+		return nil, &MessageHopLimitError{Limit: limit}
 	}
 	origin := acp.PromptOriginMeta{
 		Kind: acp.PromptOriginKindSession, SessionID: c.SessionID, WorkspaceID: c.WorkspaceID,
@@ -99,8 +101,8 @@ func (m *Manager) RemoteMessageHop(ctx context.Context, sender string, req *tool
 			return hop, false, nil
 		}
 	}
-	if hop >= acp.MaxSessionMessageHops {
-		return 0, false, ErrSessionMessageHopLimit
+	if limit := m.messagingConfig().MaxHops; hop >= limit {
+		return 0, false, &MessageHopLimitError{Limit: limit}
 	}
 	return hop, proved, nil
 }
@@ -146,7 +148,7 @@ func validReplyMode(raw jsontext.Value) bool {
 
 func (m *Manager) queueAuthor(ctx context.Context, target string) (*acp.PromptOriginMeta, error) {
 	if remote := ActingRemoteCaller(ctx); remote != nil {
-		return RemoteMessageOrigin(remote, "", false)
+		return m.RemoteMessageOrigin(remote, "", false)
 	}
 	sender := actingSessionID(ctx)
 	if sender == "" {
@@ -171,8 +173,8 @@ func (m *Manager) localActionOrigin(ctx context.Context, sender string) (*acp.Pr
 			return nil, err
 		}
 	}
-	if hop >= acp.MaxSessionMessageHops {
-		return nil, ErrSessionMessageHopLimit
+	if limit := m.messagingConfig().MaxHops; hop >= limit {
+		return nil, &MessageHopLimitError{Limit: limit}
 	}
 	return &acp.PromptOriginMeta{
 		Kind:         acp.PromptOriginKindSession,

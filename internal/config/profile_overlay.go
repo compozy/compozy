@@ -32,6 +32,7 @@ var profileOverlayDeniedPaths = [][]string{
 	mcpStatusProbeTimeoutSegments,
 	mcpToolCallTimeoutSegments,
 	sessionSpawnSegments,
+	sessionMaxHopsSegments,
 	remotePushSegments,
 }
 
@@ -72,7 +73,11 @@ func loadProfileConfigOverlayBytes(contents []byte, source string) (configOverla
 		denied := profileOverlayPathError([]string{browserConfigKey, key})
 		return configOverlay{}, fmt.Errorf("profile config %q: %w", source, denied)
 	}
-	// An inline table such as session = { spawn = { ... } } passes the path check above.
+	// Inline session tables can hide nested keys from the path check above.
+	if overlay.Session.Messaging.MaxHops != nil {
+		denied := profileOverlayPathError(sessionMaxHopsSegments)
+		return configOverlay{}, fmt.Errorf("profile config %q: %w", source, denied)
+	}
 	if overlay.Session.Spawn != (sessionSpawnOverlay{}) {
 		denied := profileOverlayPathError(sessionSpawnSegments)
 		return configOverlay{}, fmt.Errorf("profile config %q: %w", source, denied)

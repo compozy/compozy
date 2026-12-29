@@ -26,6 +26,7 @@ func assertPromptOriginOutputSchemas(t *testing.T, descriptors map[toolspkg.Tool
 			compiled := compileNativeSchema(t, descriptor, raw, "prompt-origin")
 
 			for _, origin := range []contract.PromptOriginMeta{
+				{Kind: acp.PromptOriginKindSession, SessionID: "sender", Hop: acp.MaxSessionMessageHops},
 				{Kind: acp.PromptOriginKindExtension, Provenance: "extension:swarm"},
 				{Kind: acp.PromptOriginKindOperator},
 				{Kind: acp.PromptOriginKindComponent, Provenance: "component:ext.fixture.issue_card", TitleAtSend: "Fixture issue"},
@@ -82,7 +83,7 @@ func assertInvalidPromptOrigins(t *testing.T, compiled *jsonschema.Schema) {
 		`{"kind":"session","workspace_id":"","hop":1}`,
 		`{"kind":"session","session_id":"sender","hop":1}`,
 		`{"kind":"session","session_id":"sender","workspace_id":""}`,
-		`{"kind":"session","session_id":"sender","workspace_id":"","hop":9}`,
+		`{"kind":"session","session_id":"sender","workspace_id":"","hop":65}`,
 		`{"kind":"session","session_id":"sender","workspace_id":"","hop":1,"provenance":"component:ext.fixture.issue_card"}`,
 	} {
 		decoded, err := jsonschema.UnmarshalJSON(strings.NewReader(invalid))

@@ -3631,7 +3631,7 @@ func TestGlobalDBReplyWatchAdmission(t *testing.T) {
 			req := promptAdmissionRequest("ws-input-queue-workspace", target, "atomic-watch", time.Now().UTC())
 			req.FingerprintVersion = "session-prompt/v5"
 			req.Origin = json.RawMessage(
-				`{"kind":"session","session_id":"sender","workspace_id":"ws-sender","hop":1,"notify_on_complete":true}`,
+				`{"kind":"session","session_id":"sender","workspace_id":"ws-sender","hop":64,"notify_on_complete":true}`,
 			)
 			if _, err := db.DB().
 				ExecContext(t.Context(), `CREATE TRIGGER reject_reply_watch BEFORE INSERT ON session_prompt_reply_watches BEGIN SELECT RAISE(ABORT, 'watch insertion fault'); END`); err != nil {
@@ -3672,7 +3672,7 @@ func TestGlobalDBReplyWatchAdmission(t *testing.T) {
 				t.Fatal(err)
 			}
 			w, err := db.GetReplyWatch(t.Context(), store.ReplyWatchID(target, req.MessageID))
-			if err != nil || w.AdmissionID != req.ID || w.State != "armed" {
+			if err != nil || w.AdmissionID != req.ID || w.Hop != 64 || w.State != "armed" {
 				t.Fatal(w, err)
 			}
 		})

@@ -61,6 +61,8 @@ var sessionAuthRecoverySegments = []string{sessionConfigKey, "auth_recovery"}
 // sessionSpawnSegments prefixes the boot-scoped default spawn budget keys.
 var sessionSpawnSegments = []string{sessionConfigKey, "spawn"}
 
+var sessionMaxHopsSegments = []string{sessionConfigKey, "messaging", "max_hops"}
+
 var (
 	configToolDurationType = reflect.TypeFor[time.Duration]()
 
@@ -154,6 +156,7 @@ var (
 		"session.move.clone_root":                                  ConfigValueString,
 		"session.move.ignored_regenerable":                         ConfigValueStringSlice,
 		"session.busy_input.max_text_bytes":                        ConfigValueInt,
+		"session.messaging.max_hops":                               ConfigValueInt,
 		"session.messaging.rate_limit_messages":                    ConfigValueInt,
 		"session.messaging.rate_limit_window":                      ConfigValueDuration,
 		"session.messaging.reply_watch_ttl":                        ConfigValueDuration,

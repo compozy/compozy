@@ -129,7 +129,7 @@ func (m *Manager) interactionResolver(ctx context.Context) *store.InteractionRes
 // provenance for a child it spawns. Only an operator answer, with no acting session, stays human input.
 func (m *Manager) interactionAnswerOrigin(ctx context.Context) (json.RawMessage, error) {
 	if remote := ActingRemoteCaller(ctx); remote != nil {
-		origin, err := RemoteMessageOrigin(remote, "", false)
+		origin, err := m.RemoteMessageOrigin(remote, "", false)
 		if err != nil {
 			return nil, err
 		}

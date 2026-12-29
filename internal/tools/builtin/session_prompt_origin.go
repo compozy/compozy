@@ -39,7 +39,7 @@ const sessionSenderOriginSchema = `{
  "kind":{"type":"string","enum":["` + acp.PromptOriginKindSession + `"]},
  "session_id":{"type":"string"},"workspace_id":{"type":"string"},
  "agent_name":{"type":"string"},"title_at_send":{"type":"string"},
- "hop":{"type":"integer","minimum":1,"maximum":8},
+ "hop":{"type":"integer","minimum":1,"maximum":64},
  "notify_on_complete":{"type":"boolean"},"reply_watch_id":{"type":"string"},
  "in_reply_to":{"type":"string"}
  },"additionalProperties":false

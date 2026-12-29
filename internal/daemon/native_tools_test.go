@@ -15359,7 +15359,7 @@ func (m originNativeSessionManager) SessionMessageOrigin(
 	switch {
 	case req.SenderSessionID == req.TargetSessionID:
 		return nil, session.ErrSessionMessageSelfTarget
-	case m.hop >= acp.MaxSessionMessageHops:
+	case m.hop >= compozyconfig.DefaultSessionMessageHops:
 		return nil, session.ErrSessionMessageHopLimit
 	case m.rateLimited:
 		return nil, &session.MessageRateLimitError{
@@ -22092,6 +22092,9 @@ func (f *replyDispatchFixture) RoundTrip(req *http.Request, wait computers.WaitC
 		data = `{"tool_id":"compozy__session_prompt","result":{}}`
 	case "nested error":
 		status, data = http.StatusConflict, `{"error":{"code":"remote_caller_stale","message":"handler failed"}}`
+	case "hop refusal":
+		status = http.StatusConflict
+		data = `{"error":{"code":"message_hop_limit","message":"Message chain limit reached (3 hops). Ask the operator to continue."}}`
 	}
 	return &http.Response{StatusCode: status, Body: io.NopCloser(strings.NewReader(data))}, nil
 }
@@ -22106,6 +22109,7 @@ func TestDispatchRemoteReply(t *testing.T) {
 		{"named profile", "bind request watch main", false},
 		{"refusal", "fail request", true},
 		{"nested error", "fail request", true},
+		{"hop refusal", "fail request", true},
 		{"lost", "lost", true},
 		{"lost receipt", "lost", false},
 	} {
@@ -22137,6 +22141,14 @@ func TestDispatchRemoteReply(t *testing.T) {
 			if (err != nil) != tc.failure || !slices.Equal(link.sequence, []string{"begin", "send", tc.want}) ||
 				len(link.requests) != 1 {
 				t.Fatalf("sequence=%v signatures=%d err=%v", link.sequence, len(link.requests), err)
+			}
+			if tc.outcome == "hop refusal" {
+				requireToolCode(t, err, toolspkg.ErrorCodeSessionMessageHopLimit)
+				status := core.StatusForToolError(err)
+				payload := core.ToolErrorResponseForError(err, status, false)
+				if status != http.StatusConflict || !strings.Contains(payload.Error.Message, "(3 hops)") {
+					t.Fatalf("remote refusal = %d, %+v", status, payload.Error)
+				}
 			}
 			if tc.outcome != "admission" {
 				return
