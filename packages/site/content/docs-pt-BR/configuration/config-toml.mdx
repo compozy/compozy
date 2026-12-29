@@ -1176,8 +1176,10 @@ Em Configurações → Geral → **Padrões de sessão**, edite esta seção do 
 
 ## `[roles.<role>]`
 
-O daemon aceita três funções. Ele ignora as antigas tabelas `[roles.coordinator]` e preserva o arquivo.
-As [sobreposições de workspace](/docs/workspaces/config-overlays) podem substituir campos individuais. As mudanças valem para as próximas chamadas, sem reiniciar o daemon.
+A tabela `[roles]` configura três funções. O daemon ignora as antigas tabelas `[roles.coordinator]` e preserva o arquivo.
+
+Os valores globais de `$COMPOZY_HOME/config.toml` valem até que o arquivo `.compozy/config.toml` do workspace selecionado os substitua.
+A [sobreposição do workspace](/docs/workspaces/config-overlays) substitui apenas os campos que define. Os demais mantêm os valores herdados.
 
 | Função          | Padrão  | Finalidade                                                                                                                                  |
 | --------------- | ------- | ------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -1189,12 +1191,12 @@ As [sobreposições de workspace](/docs/workspaces/config-overlays) podem substi
 
 Cada função aceita apenas estes quatro campos.
 
-| Campo              | Padrão | Valor aceito                                                                                                  |
-| ------------------ | ------ | ------------------------------------------------------------------------------------------------------------- |
-| `enabled`          | `true` | `true` ou `false`                                                                                             |
-| `provider`         | Vazio  | Nome de um provedor configurado. O campo vazio mantém o provedor atual.                                       |
-| `model`            | Vazio  | ID exato do modelo. O campo vazio ativa a seleção automática.                                                 |
-| `reasoning_effort` | Vazio  | O campo vazio mantém o esforço. As opções incluem `low`, `medium` e `high`. Consulte a lista completa abaixo. |
+| Campo | Padrão | Valor aceito |
+| --- | --- | --- |
+| `enabled` | `true` | `true` ou `false` |
+| `provider` | Vazio | Nome de um provedor configurado. O campo vazio mantém o provedor atual. |
+| `model` | Vazio | ID exato do modelo. O campo vazio ativa a seleção automática. |
+| `reasoning_effort` | Vazio | O campo vazio mantém o esforço atual. Use um ID que o modelo oferece, como `low`, `medium` ou `high`. |
 
 No mesmo provedor, o modelo explícito da função tem prioridade. Em seguida, a triagem consulta `[agents.heartbeat.triage_models]`.
 Depois, o daemon busca um modelo econômico disponível no catálogo da conta atual com preço de entrada menor.
@@ -1256,7 +1258,8 @@ acp_options = [{ id = "thinking", bool_value = true }]
 
 `compozy roles show auto_title` exibe cada rota com seu `command`. `compozy logs --type role.fallback.used` mostra o identificador da rota usada em cada tentativa. Uma tentativa sem êxito de gerar título registra `role.auto_title.failed` com `operation`, `attempt`, `max_attempts`, `retry_on_later_turn` e `error` de tamanho limitado. O sistema tenta gerar o título em um turno posterior, com até três tentativas por sessão.
 
-Alterações de funções recebem a classificação `live` e afetam chamadas posteriores sem reiniciar o daemon. Consulte a lista resolvida e a origem de cada campo com os comandos a seguir.
+As mudanças nas funções têm a classificação `live`. Elas valem para as próximas chamadas sem reiniciar o daemon.
+Use estes comandos para consultar as funções em vigor e a origem de cada campo.
 
 ```bash
 compozy roles list --workspace <workspace> -o json

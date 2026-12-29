@@ -1377,8 +1377,10 @@ overrides, or **Use automatic** to clear the provider as well.
 
 ## `[roles.<role>]`
 
-The daemon supports three roles. It ignores retired `[roles.coordinator]` tables and leaves the file unchanged.
-[Workspace overlays](/docs/workspaces/config-overlays) can replace individual fields. Changes apply live to new calls.
+The `[roles]` table configures three roles. The daemon ignores retired `[roles.coordinator]` tables and leaves the file unchanged.
+
+Global `$COMPOZY_HOME/config.toml` values apply unless the selected workspace's `.compozy/config.toml` overlays them.
+A [workspace overlay](/docs/workspaces/config-overlays) replaces only the fields it sets. Other fields keep their inherited values.
 
 | Role            | Default | Purpose                                                                                                                     |
 | --------------- | ------- | --------------------------------------------------------------------------------------------------------------------------- |
@@ -1390,12 +1392,12 @@ The daemon supports three roles. It ignores retired `[roles.coordinator]` tables
 
 Each role accepts only these four fields.
 
-| Field              | Default | Accepted value                                                                                          |
-| ------------------ | ------- | ------------------------------------------------------------------------------------------------------- |
-| `enabled`          | `true`  | `true` or `false`                                                                                       |
-| `provider`         | Empty   | A configured provider name. Empty keeps the current provider.                                           |
-| `model`            | Empty   | An exact model ID. Empty selects a model automatically.                                                 |
-| `reasoning_effort` | Empty   | Empty leaves the effort unchanged. Options include `low`, `medium` and `high`. See the full list below. |
+| Field | Default | Accepted value |
+| --- | --- | --- |
+| `enabled` | `true` | `true` or `false` |
+| `provider` | Empty | A configured provider name. Empty keeps the current provider. |
+| `model` | Empty | An exact model ID. Empty selects a model automatically. |
+| `reasoning_effort` | Empty | Empty keeps the current effort. Use an ID the model offers, such as `low`, `medium` or `high`. |
 
 For the same provider, an explicit role model takes priority. Triage then checks `[agents.heartbeat.triage_models]`.
 Next, the daemon looks for an available economy model with a lower input price in the current account catalog.
@@ -1474,7 +1476,8 @@ A failed title attempt records `role.auto_title.failed` with its `operation`, `a
 `max_attempts`, `retry_on_later_turn`, and a bounded `error`; the title is retried on a later turn,
 at most three attempts per session.
 
-Role changes are classified `live` and affect later invocations without a daemon restart. Inspect the resolved roster and per-field provenance with:
+Role changes are classified `live`. They apply to subsequent calls without a daemon restart.
+Use these commands to inspect the effective roles and the source of each field.
 
 ```bash
 compozy roles list --workspace <workspace> -o json
