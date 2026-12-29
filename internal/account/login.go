@@ -100,8 +100,6 @@ func (s *Service) beginPolling(
 	interval := max(time.Second, time.Duration(grant.Interval)*time.Second)
 	poll := s.clock.NewTimer(interval)
 	s.workers.Go(func() { s.pollLogin(a, poll, interval) })
-	s.logger.DebugContext(a.ctx, "Account sign-in polling started", "attempt_id", a.id,
-		"poll_interval", interval, "expires_at", a.expires)
 	return Login{AttemptID: a.id, VerificationURI: grant.VerificationURI,
 		VerificationURIComplete: grant.VerificationURIComplete, UserCode: grant.UserCode, ExpiresAt: a.expires}, nil
 }
@@ -145,6 +143,8 @@ func (s *Service) cancelGrantLocked(a *loginAttempt) {
 
 func (s *Service) pollLogin(a *loginAttempt, poll clockwork.Timer, interval time.Duration) {
 	defer poll.Stop()
+	s.logger.DebugContext(a.ctx, "Account sign-in polling scheduled", "attempt_id", a.id,
+		"poll_interval", interval, "expires_at", a.expires)
 	for {
 		select {
 		case <-a.ctx.Done():
@@ -169,6 +169,8 @@ func (s *Service) pollLogin(a *loginAttempt, poll clockwork.Timer, interval time
 				"code", code, "reason", "server_poll_interval", "retry_delay", pause)
 		case code == "authorization_pending":
 			pause = interval
+			s.logger.DebugContext(a.ctx, "Account sign-in awaits browser approval", "attempt_id", a.id,
+				"code", code, "retry_delay", pause)
 		case code == "expired_token":
 			s.finishAttempt(a, "expired", errExpired.Code)
 			return

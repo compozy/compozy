@@ -18,8 +18,11 @@ qa_status: pending
 3. On headless Linux arm64 over SSH without an OS keyring, run `compozy account login --provider github --no-browser --news`.
    - Open the printed URL on another computer. Check the code, then approve sign-in.
    - Verify that the CLI reports the account, account status reports `signed_in`, and a local read succeeds.
-   - In a test lab, return a temporary failure with `Retry-After` during polling or enrollment. Verify that sign-in succeeds after the wait.
-   - With debug logs enabled, verify the retry shows the stage, error code, reason, and delay. Check for exposed credentials.
+   - In a test lab, start login with `--no-browser` alone on a test account.
+   - Return `503` with `Retry-After: 300` from an unrelated Cloud call after the daemon receives the code. Verify sign-in finishes within that window.
+   - Return a temporary failure with `Retry-After` to each of the poll and enrollment requests. Verify that each step resumes after its delay.
+   - Enable debug logs. Verify that polls report pending approval and retries report the stage, code, reason, and delay.
+   - Verify that logs omit the device code, enrollment token, access and refresh tokens, and raw Cloud error details.
 4. Confirm the email preference, follow its unsubscribe link, and confirm it turns off. Open the first sign-in notice and check its linked revoke flow from a freshly authenticated browser.
 5. Delete the test account after confirming the email. Confirm the initiating installation is signed out, an enrolled second installation learns the deletion at refresh, and the local workspace data remains readable after signing in again.
 6. With a disposable home's clock more than 60 seconds ahead, start sign-in and complete provider
