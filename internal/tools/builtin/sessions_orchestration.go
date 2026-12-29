@@ -278,11 +278,12 @@ const approvalListOutputSchema = `{
 const sessionApproveInputSchema = `{
 	"type":"object",
 	"required":["decision"],
-	"oneOf":[
-		{"required":["session_id","request_id"],"not":{"required":["approval_id"]}},
-		{"required":["approval_id"],"not":{"required":["request_id"]},
-		 "properties":{"decision":{"enum":["allow-once","reject-once"]}}}
-	],
+	"if":{"required":["approval_id"]},
+	"then":{
+		"not":{"required":["request_id"]},
+		"properties":{"decision":{"enum":["allow-once","reject-once"]}}
+	},
+	"else":{"required":["session_id","request_id"]},
 	"properties":{
 		"session_id":{"type":"string","minLength":1},"request_id":{"type":"string","minLength":1},
 		"approval_id":{"type":"string","minLength":1},

@@ -186,7 +186,13 @@ func TestBuiltinNativeDescriptors(t *testing.T) {
 		d := descriptors[toolspkg.ToolIDSessionApprove]
 		schema := compileNativeSchema(t, d, d.InputSchema, "input")
 		for input, valid := range map[string]bool{
-			`{"request_id":"live","session_id":"child","decision":"allow-session"}`:                    true,
+			`{"request_id":"live","session_id":"child","decision":"allow-session"}`: true,
+			`{"request_id":"live","session_id":"child","decision":"allow-always"}`:  true,
+			`{"request_id":"live","session_id":"child","decision":"reject-always"}`: true,
+			`{"session_id":"child","decision":"allow-once"}`:                        false,
+			`{"approval_id":"held","decision":"allow-session"}`:                     false,
+			`{"approval_id":"held"}`:                                                                   false,
+			`{"approval_id":"","decision":"allow-once"}`:                                               false,
 			`{"approval_id":"held","decision":"allow-once"}`:                                           true,
 			`{"approval_id":"held","session_id":"child","decision":"reject-once"}`:                     true,
 			`{"approval_id":"held","decision":"allow-always"}`:                                         false,
