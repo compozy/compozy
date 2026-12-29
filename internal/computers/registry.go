@@ -61,6 +61,7 @@ type Registry struct {
 	forward     ForwardResolver
 	uninstall   func(context.Context, store.ComputerRoute) error
 	setups      *sshsetup.Manager
+	localHost   func() remoteproto.Descriptor
 	localConfig func() config.ComputersConfig
 	patchLocal  func(context.Context, LocalSettingsPatch) (config.ComputersConfig, error)
 	routeHTTP   func(remoteproto.RouteKind) *http.Client

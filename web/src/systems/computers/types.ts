@@ -1,24 +1,13 @@
 import type { components } from "@compozy/client";
 
-/**
- * The machine facts of a computer. The generated client does not have them yet.
- * S35 connects here: when S15 adds the fields to the contract, delete this type and its two uses.
- */
-interface ComputerMachinePayload {
-  /** One of `COMPUTER_DEVICES`. Empty when the daemon does not know the machine. */
-  device_kind?: string;
-  /** For example "Mac Studio". */
-  model?: string;
-}
-
-export type ComputerPayload = components["schemas"]["Computer"] & ComputerMachinePayload;
+export type ComputerPayload = components["schemas"]["Computer"];
 export type ComputerListResponse = components["schemas"]["ComputerListResponse"];
 export type ComputerChangePayload = components["schemas"]["ComputerChange"];
 export type ComputerEventPayload = components["schemas"]["ComputerEvent"];
 export type ComputerRoutePayload = components["schemas"]["ComputerRoute"];
 export type ComputerRouteInUsePayload = components["schemas"]["ComputerRouteInUse"];
 export type ComputerDiagnosisPayload = components["schemas"]["ComputerDiagnosis"];
-export type LocalComputerPayload = components["schemas"]["LocalComputer"] & ComputerMachinePayload;
+export type LocalComputerPayload = components["schemas"]["LocalComputer"];
 export type PatchLocalComputerRequest = components["schemas"]["PatchLocalComputerRequest"];
 export type ComputerPlacementRequest = components["schemas"]["ComputerPlacementRequest"];
 export type ComputerPlacementResponse = components["schemas"]["ComputerPlacementResponse"];

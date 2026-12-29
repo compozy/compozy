@@ -306,6 +306,22 @@ describe("computer-view enrichments", () => {
     const local = { run_agents: true, load_balancing: false, load_balancing_weight: 50 };
     expect(toLocalComputerView(local).iconKind).toBe("laptop");
     expect(
+      toLocalComputerView({
+        ...local,
+        id: "cmp_local",
+        name: "Build box",
+        platform: "windows_x86_64",
+        version: "1.2.3",
+      })
+    ).toMatchObject({
+      id: "local",
+      name: "Build box",
+      linked: true,
+      platform: "windows_x86_64",
+      iconKind: "windows",
+      version: "1.2.3",
+    });
+    expect(
       toLocalComputerView({ ...local, device_kind: "mac-mini", model: "Mac mini" })
     ).toMatchObject({ iconKind: "mac-mini", deviceKind: "mac-mini", model: "Mac mini" });
   });

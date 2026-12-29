@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"strings"
 	"testing"
 	"time"
 )
@@ -16,6 +17,31 @@ func TestHostedProbeDescriptor(t *testing.T) {
 	t.Parallel()
 	const hostname = "host.example.com"
 	origin := &url.URL{Scheme: "https", Host: hostname}
+
+	for _, tc := range []struct {
+		name, body, kind, model string
+	}{
+		{"Should accept a peer without machine fields", `{"computer_id":"cmp_fixture"}`, "", ""},
+		{"Should ignore an unknown kind", `{"device_kind":"phone","model":"  Mac mini "}`, "", "Mac mini"},
+		{"Should discard private values", `{"device_kind":"server","model":"serial: 123"}`, "server", ""},
+		{
+			"Should bound the model by characters",
+			`{"model":"` + strings.Repeat("é", 65) + `"}`, "", strings.Repeat("é", 64),
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			client := &http.Client{Transport: probeRoundTripFunc(func(req *http.Request) (*http.Response, error) {
+				return &http.Response{
+					StatusCode: http.StatusOK, Body: io.NopCloser(strings.NewReader(tc.body)), Request: req,
+				}, nil
+			})}
+			got, err := FetchDescriptor(t.Context(), origin, client)
+			if err != nil || got.DeviceKind != tc.kind || got.Model != tc.model {
+				t.Fatalf("machine = %q %q, error = %v", got.DeviceKind, got.Model, err)
+			}
+		})
+	}
 
 	t.Run(
 		"Should recover from a cached negative answer with verified TLS for the assigned hostname",

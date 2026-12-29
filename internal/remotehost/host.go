@@ -18,6 +18,7 @@ import (
 	"github.com/compozy/compozy/internal/account"
 	"github.com/compozy/compozy/internal/cloudclient"
 	"github.com/compozy/compozy/internal/config"
+	"github.com/compozy/compozy/internal/hostmodel"
 	"github.com/compozy/compozy/internal/ingress"
 	"github.com/compozy/compozy/internal/remoteproto"
 	"github.com/compozy/compozy/internal/version"
@@ -70,6 +71,7 @@ type hostedCloud interface {
 }
 
 type HostOptions struct {
+	ReadModel func(context.Context) hostmodel.Model
 	// AccountComputer reads the session move directory. Return ErrMissing for a removed computer.
 	AccountComputer      func(context.Context, remoteproto.ComputerID) (remoteproto.AccountComputer, error)
 	MoveKeyRetirement    func(context.Context, remoteproto.ComputerID, func() error) error
@@ -141,6 +143,7 @@ type Host struct {
 	opts       HostOptions
 	hostname   string
 	customName atomic.Pointer[string]
+	machine    func() hostmodel.Model
 	platform   string
 	version    string
 	webhook    atomic.Pointer[http.Handler]
@@ -231,6 +234,7 @@ func NewHost(
 		config: cfg.Clone(), identity: identity,
 		revalidateWake: make(chan struct{}, 1),
 	}
+	host.machine = sync.OnceValue(host.readModel)
 	host.setCustomName(identity.Name)
 	if host.config.Enabled && identity.ComputerID == "" {
 		host.config.Enabled = false
@@ -251,8 +255,31 @@ func NewHost(
 		cancel()
 		return nil, err
 	}
+	host.workers.Go(func() { host.machine() })
 	host.workers.Go(host.revalidateLoop)
 	return host, nil
+}
+
+func (h *Host) readModel() hostmodel.Model {
+	if h.opts.ReadModel != nil {
+		return h.opts.ReadModel(h.ctx)
+	}
+	return hostmodel.Read(h.ctx)
+}
+
+func (h *Host) LocalDescriptor() remoteproto.Descriptor {
+	machine := h.machine()
+	accountID := h.account.Status().AccountID
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	d := remoteproto.Descriptor{
+		Name: h.hostname, Version: h.version, Platform: h.platform,
+		DeviceKind: machine.DeviceKind, Model: machine.Name,
+	}
+	if h.identity.AccountID == accountID && (h.run == nil || !h.run.unlinked.Load()) {
+		d.ComputerID, d.Name = h.identity.ComputerID, h.Name()
+	}
+	return d
 }
 
 func runtimePlatform() string {

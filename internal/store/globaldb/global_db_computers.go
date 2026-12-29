@@ -6,6 +6,7 @@ import (
 	"encoding/json/v2"
 	"time"
 
+	"github.com/compozy/compozy/internal/hostmodel"
 	"github.com/compozy/compozy/internal/remoteproto"
 	"github.com/compozy/compozy/internal/store"
 	"github.com/compozy/compozy/internal/store/globaldb/sqlcgen"
@@ -91,12 +92,13 @@ func computerRouteFromRow(row sqlcgen.ComputerRoute) store.ComputerRoute {
 
 func (r *ComputersRepo) AddComputer(ctx context.Context, item store.Computer) error {
 	return r.executeWriteQuery(ctx, "globaldb.AddComputer", func(ctx context.Context, q *sqlcgen.Queries) error {
+		machine := hostmodel.Clean(item.DeviceKind, item.Model)
 		err := q.AddControllerComputer(ctx, sqlcgen.AddControllerComputerParams{
 			ID:            string(item.ID),
 			AccountID:     item.AccountID,
 			Name:          item.Name,
-			DeviceKind:    item.DeviceKind,
-			Model:         item.Model,
+			DeviceKind:    machine.DeviceKind,
+			Model:         machine.Name,
 			Enabled:       boolToInt64(item.Enabled),
 			Platform:      nullableSessionStringPointer(&item.Platform),
 			Version:       nullableSessionStringPointer(&item.Version),
@@ -242,12 +244,13 @@ func (r *ComputersRepo) RecordComputerConnection(
 		ctx,
 		"globaldb.RecordComputerConnection",
 		func(ctx context.Context, q *sqlcgen.Queries) error {
+			machine := hostmodel.Clean(descriptor.DeviceKind, descriptor.Model)
 			return q.RecordControllerConnection(ctx, sqlcgen.RecordControllerConnectionParams{
 				AccountID:       owner,
 				ID:              string(descriptor.ComputerID),
 				LastConnectedAt: sql.NullString{String: store.FormatTimestamp(at), Valid: true},
-				DeviceKind:      descriptor.DeviceKind,
-				Model:           descriptor.Model,
+				DeviceKind:      machine.DeviceKind,
+				Model:           machine.Name,
 				Platform:        nullableSessionStringPointer(&descriptor.Platform),
 				Version:         nullableSessionStringPointer(&descriptor.Version),
 			})

@@ -35,6 +35,9 @@ func (d *Daemon) bootComputers(ctx context.Context, state *bootState, cleanup *b
 			},
 		),
 	}
+	if workers.remote != nil {
+		options = append(options, computers.WithLocalDescriptor(workers.remote.LocalDescriptor))
+	}
 	if setups, ok := state.registry.(store.ComputerSSHSetupStore); ok {
 		if home, err := config.ResolveOperatorHomeDir(d.homePaths); err == nil {
 			settings := d.sshSetupOptions

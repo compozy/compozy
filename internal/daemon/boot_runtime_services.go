@@ -69,8 +69,11 @@ func (d *Daemon) bootRuntimeServices(
 	cleanup.add(func(cleanupCtx context.Context) error {
 		return stopOwnedWorker(cleanupCtx, archivedTerminalsLabel, state.runtimeWorkers.archivedTerminals)
 	})
+	if err := d.bootRemoteHost(ctx, state, cleanup); err != nil {
+		return err
+	}
 	d.bootComputers(ctx, state, cleanup)
-	return d.bootRemoteHost(ctx, state, cleanup)
+	return nil
 }
 
 func (d *Daemon) bootRuntimeMemoryMonitor(

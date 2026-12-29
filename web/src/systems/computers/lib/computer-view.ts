@@ -260,7 +260,9 @@ export function toLocalComputerView(
   } = {},
   locale: Locale = getLocale()
 ): LocalComputerFixture {
-  const platform = options.platform ?? "darwin_arm64";
+  const platform =
+    options.platform ??
+    (local?.platform ? normalizeComputerPlatform(local.platform) : "darwin_arm64");
   const machine = machineView(local);
   const remote = options.remote;
   const hostedEnabled = Boolean(remote?.cloud_route?.enabled);
@@ -284,15 +286,16 @@ export function toLocalComputerView(
     id: "local",
     name:
       remote?.name?.trim() ||
+      local?.name?.trim() ||
       options.name ||
       m.computers_this_computer({}, { locale: options.locale ?? getLocale() }),
-    linked: Boolean(remote?.computer_id),
+    linked: Boolean(remote ? remote.computer_id : local?.id),
     platform,
     iconKind:
       machine.deviceKind ??
       (platform.startsWith("darwin") ? "laptop" : iconKindForPlatform(platform)),
     ...machine,
-    version: "",
+    version: local?.version ?? "",
     localRunAgents: local?.run_agents ?? true,
     activeLocalSessions: options.activeLocalSessions ?? 0,
     remoteEnabled: Boolean(remote?.enabled),
