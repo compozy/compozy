@@ -35,10 +35,11 @@ const resubscribe = time.Second
 // StoreSource reloads a session after each committed attention change. A commit with a nil or
 // partial interaction still names its session, so the reload sees every transition.
 type StoreSource struct {
-	reader  Reader
-	changes Changes
-	now     func() time.Time
-	logger  *slog.Logger
+	reader          Reader
+	reminderChanged func()
+	changes         Changes
+	now             func() time.Time
+	logger          *slog.Logger
 }
 
 func NewStoreSource(reader Reader, changes Changes, now func() time.Time, logger *slog.Logger) *StoreSource {
@@ -100,6 +101,9 @@ func (s *StoreSource) sessionEvents(ctx context.Context, id string, from time.Ti
 	if err != nil {
 		return nil, err
 	}
+	if s.reminderChanged != nil && slices.ContainsFunc(interactions, func(item store.PendingInteraction) bool { return item.Payload.Mode == "nonblocking" }) {
+		s.reminderChanged()
+	}
 	return SessionEvents(&info, interactions, from), nil
 }
 
@@ -115,7 +119,7 @@ func SessionEvents(info *store.SessionInfo, interactions []store.PendingInteract
 	pending := info.Attention != nil && info.Attention.PendingCredentialCount > 0
 	for _, interaction := range interactions {
 		if interaction.Payload.Mode == "nonblocking" {
-			continue // The turn does not wait for it, so the phone never got an alert to withdraw.
+			continue // The reminder queue owns the first notice and the withdrawal.
 		}
 		switch interaction.Status {
 		case store.PendingInteractionStatusPending, store.PendingInteractionStatusOrphaned:

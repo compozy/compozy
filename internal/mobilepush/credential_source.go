@@ -28,10 +28,11 @@ type CredentialStore interface {
 }
 
 type CredentialSource struct {
-	store   CredentialStore
-	now     func() time.Time
-	logger  *slog.Logger
-	changed chan struct{}
+	store           CredentialStore
+	withdrawalsOnly bool
+	now             func() time.Time
+	logger          *slog.Logger
+	changed         chan struct{}
 
 	// Replay and subscription reads must compare successive committed snapshots in order.
 	readMu  sync.Mutex
@@ -44,16 +45,19 @@ func NewCredentialSource(db CredentialStore, now func() time.Time, logger *slog.
 	if now == nil {
 		now = time.Now
 	}
+	_, durable := db.(ReminderStore)
 	return &CredentialSource{
-		store:   db,
-		now:     now,
-		logger:  cmp.Or(logger, slog.Default()),
-		changed: make(chan struct{}, 1),
+		withdrawalsOnly: durable,
+		store:           db,
+		now:             now,
+		logger:          cmp.Or(logger, slog.Default()),
+		changed:         make(chan struct{}, 1),
 	}
 }
 
 // NotifyCredentials runs after a credential commit. The emitter owns the source and its lifetime.
 func (e *Emitter) NotifyCredentials() {
+	e.NotifyReminders()
 	if e.credentials != nil {
 		e.credentials.Notify()
 	}
@@ -124,9 +128,13 @@ func (s *CredentialSource) read(ctx context.Context, from time.Time) ([]Event, t
 	s.readMu.Lock()
 	defer s.readMu.Unlock()
 	now := s.now()
-	rows, err := s.store.CredentialPushes(ctx, store.CredentialPushWindow{
-		Now: now, Since: from, FirstCutoff: now.Add(-credentialReminderDelay), RetryCutoff: now.Add(-ReplayWindow),
-	})
+	window := store.CredentialPushWindow{Now: now, Since: from}
+	// A store with a shared reminder queue owns every alert, including the first one.
+	if !s.withdrawalsOnly {
+		window.FirstCutoff = now.Add(-credentialReminderDelay)
+		window.RetryCutoff = now.Add(-ReplayWindow)
+	}
+	rows, err := s.store.CredentialPushes(ctx, window)
 	if err != nil {
 		return nil, time.Time{}, err
 	}
@@ -153,7 +161,7 @@ func (s *CredentialSource) read(ctx context.Context, from time.Time) ([]Event, t
 			continue
 		}
 		pending[row.RequestID] = event
-		if !now.Before(row.ExpiresAt) {
+		if s.withdrawalsOnly || !now.Before(row.ExpiresAt) {
 			continue
 		}
 		event.Title = sessionTitle(row.SessionName, row.AgentName)

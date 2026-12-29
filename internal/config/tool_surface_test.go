@@ -46,6 +46,8 @@ func TestToolConfigPathPolicy(t *testing.T) {
 			path: "provider_usage.enabled", kind: ConfigValueBool},
 		{name: "Should allow the adapter update policy",
 			path: "provider_adapters.auto_update", kind: ConfigValueBool},
+		{name: "Should allow the reminder schedule", path: "remote.push.reminder_delays", kind: ConfigValueStringSlice},
+		{name: "Should allow quiet hours", path: "remote.push.quiet_hours", kind: ConfigValueString},
 		{name: "Should allow phone notification enablement", path: "remote.push.enabled", kind: ConfigValueBool},
 		{name: "Should allow the phone notification preview", path: "remote.push.preview", kind: ConfigValueString},
 		{name: "Should reject agent mutation of the remote listener",

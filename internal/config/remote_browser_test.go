@@ -61,7 +61,10 @@ func TestRemotePushConfig(t *testing.T) {
 			if err := overlay.Apply(&cfg); err != nil {
 				t.Fatal(err)
 			}
-			if cfg.Remote.Push != tt.want {
+			tt.want.ReminderDelays = []string{"15m", "4h"}
+			tt.want.QuietHours = "22:00-08:00"
+			if got := cfg.Remote.Push; got.Enabled != tt.want.Enabled || got.Preview != tt.want.Preview ||
+				got.QuietHours != tt.want.QuietHours || !slices.Equal(got.ReminderDelays, tt.want.ReminderDelays) {
 				t.Fatalf("push config = %+v, want %+v", cfg.Remote.Push, tt.want)
 			}
 			err = cfg.Remote.Validate()
@@ -73,6 +76,41 @@ func TestRemotePushConfig(t *testing.T) {
 			}
 			if failure, ok := errors.AsType[ValidationError](err); !ok || failure.Path != "remote.push.preview" {
 				t.Fatalf("Validate() = %v, want an error at remote.push.preview", err)
+			}
+		})
+	}
+}
+
+func TestRemoteReminderConfig(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name, settings, path string
+	}{
+		{"Should disable both reminders and quiet hours", `reminder_delays=[]
+quiet_hours=""`, ""},
+		{"Should limit reminders to two", `reminder_delays=["1m","2m","3m"]`, "remote.push.reminder_delays"},
+		{"Should reject repeated delays", `reminder_delays=["1m","60s"]`, "remote.push.reminder_delays"},
+		{"Should reject invalid times", `quiet_hours="22:00-24:00"`, "remote.push.quiet_hours"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			cfg := DefaultWithHome(HomePaths{})
+			overlay, err := loadConfigOverlayBytes([]byte("[remote.push]\n"+tc.settings), "user.toml")
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := overlay.Apply(&cfg); err != nil {
+				t.Fatal(err)
+			}
+			err = cfg.Remote.Validate()
+			if tc.path == "" {
+				if err != nil || len(cfg.Remote.Push.ReminderDelays) != 0 || cfg.Remote.Push.QuietHours != "" {
+					t.Fatalf("push = %+v, error = %v", cfg.Remote.Push, err)
+				}
+				return
+			}
+			if failure, ok := errors.AsType[ValidationError](err); !ok || failure.Path != tc.path {
+				t.Fatalf("Validate() = %v, want error at %s", err, tc.path)
 			}
 		})
 	}

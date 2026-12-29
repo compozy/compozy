@@ -76,6 +76,8 @@ var (
 		toolSurfaceDefaultsAgentPath:                               ConfigValueString,
 		"user_scope.work_dir":                                      ConfigValueString,
 		"remote.push.enabled":                                      ConfigValueBool,
+		"remote.push.reminder_delays":                              ConfigValueStringSlice,
+		"remote.push.quiet_hours":                                  ConfigValueString,
 		"remote.push.preview":                                      ConfigValueString,
 		"defaults.provider":                                        ConfigValueString,
 		configDefaultsModelPath:                                    ConfigValueString,

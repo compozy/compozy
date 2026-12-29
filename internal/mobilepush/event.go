@@ -1,5 +1,5 @@
 // Package mobilepush turns committed session transitions into encrypted phone notifications.
-// It keeps no durable cursor: deterministic event IDs let the cloud drop repeats.
+// Retries use the stored event ID so that the cloud can reject duplicates.
 package mobilepush
 
 import (
@@ -10,6 +10,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/compozy/compozy/internal/remoteproto"
+	"github.com/compozy/compozy/internal/store"
 )
 
 type Kind string
@@ -34,24 +35,26 @@ const (
 
 // Event is one push transition. Title and Body hold the full preview; the emitter narrows them per preview mode.
 type Event struct {
-	credential  bool
-	retryUntil  time.Time
-	withdrawal  bool
-	Attempt     int
-	EventID     string
-	ExpiresAt   time.Time
-	Kind        Kind
-	ComputerID  remoteproto.ComputerID
-	ProfileID   string
-	SessionID   string
-	WorkspaceID string
-	RequestID   string
-	TurnID      string
-	Seq         int64
-	GroupKey    string
-	Silent      bool
-	Title       string
-	Body        string
+	ReminderMembers []store.ReminderMember
+	credential      bool
+	durable         bool
+	retryUntil      time.Time
+	withdrawal      bool
+	Attempt         int
+	EventID         string
+	ExpiresAt       time.Time
+	Kind            Kind
+	ComputerID      remoteproto.ComputerID
+	ProfileID       string
+	SessionID       string
+	WorkspaceID     string
+	RequestID       string
+	TurnID          string
+	Seq             int64
+	GroupKey        string
+	Silent          bool
+	Title           string
+	Body            string
 }
 
 // alert reports an event that shows a visible notification.
@@ -81,8 +84,12 @@ func (e Event) stamp(computer remoteproto.ComputerID) Event {
 	if e.ExpiresAt.IsZero() && e.Kind != KindTest {
 		e.ExpiresAt = time.UnixMilli(e.Seq).Add(remoteproto.PushDeliveryLifetime).UTC()
 	}
-	e.EventID = EventID(computer, e.Kind, e.sourceID())
-	e.GroupKey = GroupKey(computer, e.SessionID)
+	if e.EventID == "" {
+		e.EventID = EventID(computer, e.Kind, e.sourceID())
+	}
+	if e.GroupKey == "" {
+		e.GroupKey = GroupKey(computer, e.SessionID)
+	}
 	return e
 }
 

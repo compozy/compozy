@@ -6,7 +6,7 @@
     "mobile_notifications_save_failed": "Não foi possível salvar a alteração. Verifique sua conexão e tente de novo.",
     "mobile_notifications_notify_when": "Notificar quando",
     "mobile_notifications_needs_you": "Precisa de você",
-    "mobile_notifications_needs_you_detail": "Um agente precisa de uma resposta ou uma sessão volta de Mais tarde.",
+    "mobile_notifications_needs_you_detail": "Receba avisos de solicitações abertas e sessões que voltam de Mais tarde. Você também pode receber lembretes de solicitações abertas.",
     "mobile_notifications_finished": "Turno concluído",
     "mobile_notifications_finished_detail": "Um agente conclui um turno.",
     "mobile_notifications_off": "Desativadas",

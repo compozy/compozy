@@ -1,0 +1,131 @@
+package mobilepush
+
+import (
+	"context"
+	"errors"
+	"time"
+
+	"github.com/compozy/compozy/internal/remoteproto"
+)
+
+var errIncompleteReceipt = errors.New("mobilepush: the relay did not confirm every recipient")
+
+// NotifyReminders coalesces committed changes while a delivery is in progress.
+func (e *Emitter) NotifyReminders() {
+	if e.reminders == nil {
+		return
+	}
+	select {
+	case e.reminderWake <- struct{}{}:
+	default:
+	}
+}
+
+func (e *Emitter) followReminders(ctx context.Context) {
+	timer := time.NewTimer(0)
+	defer timer.Stop()
+	var retry time.Duration
+	var nextPrune time.Time
+	for ctx.Err() == nil {
+		select {
+		case <-ctx.Done():
+			return
+		case <-timer.C:
+		case <-e.reminderWake:
+		}
+		if now := e.now(); !now.Before(nextPrune) {
+			if err := e.reminders.PruneReminderHistory(ctx, now); err != nil && ctx.Err() == nil {
+				e.logger.WarnContext(ctx, "mobilepush: could not remove expired reminder history")
+			}
+			nextPrune = now.Add(time.Hour)
+		}
+		err := e.DispatchReminders(ctx)
+		if err != nil && !errors.Is(err, context.Canceled) {
+			if retry == 0 && !errors.Is(err, errNoRecipients) && !errors.Is(err, ErrRouteOff) && !errors.Is(err, ErrAccessUnconfirmed) {
+				e.logger.WarnContext(ctx, "mobilepush: the relay did not confirm a request notification")
+			}
+			retry = min(time.Minute, max(2*retry, time.Second))
+		} else {
+			retry = 0
+		}
+		timer.Reset(max(time.Second, retry))
+	}
+}
+
+// DispatchReminders reads the live settings for one pass through the durable queue.
+func (e *Emitter) DispatchReminders(ctx context.Context) error {
+	e.mu.Lock()
+	cfg := e.config
+	if !cfg.Enabled || e.reminders == nil || e.reminderCancel != nil {
+		e.mu.Unlock()
+		return nil
+	}
+	pass, cancel := context.WithCancel(ctx)
+	e.reminderCancel = cancel
+	e.mu.Unlock()
+	defer func() {
+		cancel()
+		e.mu.Lock()
+		e.reminderCancel = nil
+		e.mu.Unlock()
+	}()
+	computer, _ := e.eligibility.Identity()
+	if computer == "" {
+		return nil
+	}
+	now := e.now()
+	if e.timezone != nil && cfg.QuietHours != "" {
+		location, err := time.LoadLocation(e.timezone())
+		if err != nil {
+			return err
+		}
+		now = now.In(location)
+	}
+	return SendReminders(pass, e.reminders, now, computer, cfg, func(delivery context.Context, event Event) error {
+		event.ComputerID = computer
+		event.durable = true
+		if event.alert() {
+			e.mu.Lock()
+			e.reminderRequest = event.RequestID
+			e.mu.Unlock()
+			defer func() {
+				e.mu.Lock()
+				e.reminderRequest = ""
+				e.mu.Unlock()
+			}()
+		}
+		call, stop := context.WithTimeout(delivery, sendTimeout)
+		defer stop()
+		stamped, result, err := e.send(call, event, cfg.Preview)
+		if err != nil {
+			return err
+		}
+		if observation, stored := e.recordSent(stamped, result); stored {
+			e.report(ctx, observation)
+		}
+		return nil
+	})
+}
+
+// A dropped event has a terminal receipt too. Retrying it cannot change the phone's preferences.
+func confirmed(part []remoteproto.PushEnvelope, result remoteproto.PushRelayResult) bool {
+	if len(part) != len(result.Results) {
+		return false
+	}
+	pending := make(map[remoteproto.DeviceID]bool, len(part))
+	for _, envelope := range part {
+		pending[envelope.DeviceID] = true
+	}
+	for _, device := range result.Results {
+		if !pending[device.DeviceID] {
+			return false
+		}
+		switch device.State {
+		case remoteproto.PushStateQueued, remoteproto.PushStateProviderAccepted, remoteproto.PushStateProviderRejected, remoteproto.PushStateDropped:
+			delete(pending, device.DeviceID)
+		default:
+			return false
+		}
+	}
+	return len(pending) == 0
+}

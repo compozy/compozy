@@ -28,16 +28,21 @@ const (
 // Emitter relays session transitions to the phones of this computer. All of its state is in memory:
 // a restart replays the durable sources and the cloud drops repeats by event ID.
 type Emitter struct {
-	source      Source
-	credentials *CredentialSource
-	eligibility Eligibility
-	relay       Relay
-	watched     func(sessionID string) bool
-	observe     Observer
-	now         func() time.Time
-	logger      *slog.Logger
-	wake        chan struct{}
-	observers   sync.WaitGroup
+	source          Source
+	credentials     *CredentialSource
+	reminders       ReminderStore
+	reminderWake    chan struct{}
+	timezone        func() string
+	reminderCancel  context.CancelFunc
+	reminderRequest string
+	eligibility     Eligibility
+	relay           Relay
+	watched         func(sessionID string) bool
+	observe         Observer
+	now             func() time.Time
+	logger          *slog.Logger
+	wake            chan struct{}
+	observers       sync.WaitGroup
 
 	mu        sync.Mutex
 	config    config.RemotePushConfig
@@ -89,30 +94,45 @@ func NewEmitter(options Options) *Emitter {
 	if watched == nil {
 		watched = func(string) bool { return false }
 	}
-	return &Emitter{
-		source:      options.Source,
-		credentials: options.Credentials,
-		eligibility: options.Eligibility,
-		relay:       options.Relay,
-		watched:     watched,
-		observe:     observe,
-		now:         now,
-		logger:      cmp.Or(options.Logger, slog.Default()),
-		wake:        make(chan struct{}, 1),
-		config:      options.Config,
-		seen:        make(map[string]time.Time),
-		lastAlert:   make(map[string]int64),
+	emitter := &Emitter{
+		source:       options.Source,
+		credentials:  options.Credentials,
+		reminders:    options.Reminders,
+		reminderWake: make(chan struct{}, 1),
+		timezone:     options.Timezone,
+		eligibility:  options.Eligibility,
+		relay:        options.Relay,
+		watched:      watched,
+		observe:      observe,
+		now:          now,
+		logger:       cmp.Or(options.Logger, slog.Default()),
+		wake:         make(chan struct{}, 1),
+		config:       options.Config,
+		seen:         make(map[string]time.Time),
+		lastAlert:    make(map[string]int64),
 	}
+	if source, ok := options.Source.(*StoreSource); ok && emitter.reminders != nil {
+		owned := *source
+		owned.reminderChanged = emitter.NotifyReminders
+		emitter.source = &owned
+	}
+	return emitter
 }
 
 // HasSource reports whether Run has transitions to follow. Status and the test push work without them.
-func (e *Emitter) HasSource() bool { return e.source != nil || e.credentials != nil }
+func (e *Emitter) HasSource() bool {
+	return e.source != nil || e.credentials != nil || e.reminders != nil
+}
 
 // Apply changes the push settings live. Turning push off also discards the events that wait for a retry.
 func (e *Emitter) Apply(next config.RemotePushConfig) {
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	e.config = next
+	if e.reminderCancel != nil {
+		e.reminderCancel()
+	}
+	e.NotifyReminders()
 	if !next.Enabled {
 		for _, item := range e.pending {
 			item.cancelLocked()
@@ -152,6 +172,10 @@ func (e *Emitter) accept(event Event) {
 	}
 	if !e.config.Enabled {
 		return
+	}
+	if event.Kind == KindResolved && e.reminderCancel != nil && e.reminderRequest == event.RequestID {
+		e.reminderCancel()
+		e.NotifyReminders()
 	}
 	if event.Kind == KindResolved && e.cancelRequestLocked(event.RequestID) {
 		return

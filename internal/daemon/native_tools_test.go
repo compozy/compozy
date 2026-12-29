@@ -21026,6 +21026,9 @@ func TestDaemonCredentialPush(t *testing.T) {
 		a, state, relay, _ := setup(t)
 		r := request(t, a, "reminder")
 		a.clock.Add(int64(30 * time.Minute / time.Second))
+		settings := compozyconfig.DefaultRemoteConfig().Push
+		settings.QuietHours = ""
+		state.runtimeWorkers.push.Apply(settings)
 		stop := startCredentialPushTest(t, state)
 		first := relay.receive(t, r.RequestID, remoteproto.PushKindNeedsYou, "phone")
 		stop()
@@ -21047,7 +21050,7 @@ func TestDaemonCredentialPush(t *testing.T) {
 			t.Fatal(err)
 		}
 		d := &Daemon{now: a.now}
-		state.runtimeWorkers.push = d.newMobilePush(state, relay, compozyconfig.DefaultRemoteConfig().Push)
+		state.runtimeWorkers.push = d.newMobilePush(state, relay, settings)
 		startCredentialPushTest(t, state)
 		replay := relay.receive(t, r.RequestID, remoteproto.PushKindNeedsYou, "other")
 		if first.EventID != mobilepush.EventID("cmp_test", mobilepush.KindNeedsYou, r.RequestID+"#1") ||

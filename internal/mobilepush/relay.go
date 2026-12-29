@@ -66,6 +66,9 @@ func (e *Emitter) send(
 	ctx context.Context, event Event, preview string,
 ) (Event, remoteproto.PushRelayResult, error) {
 	computer, name := e.eligibility.Identity()
+	if event.durable && event.ComputerID != computer {
+		return event, remoteproto.PushRelayResult{}, ErrRouteOff
+	}
 	event = event.stamp(computer)
 	if computer == "" {
 		return event, remoteproto.PushRelayResult{}, ErrRouteOff
@@ -88,6 +91,9 @@ func (e *Emitter) send(
 func (e *Emitter) recipients(ctx context.Context, event Event) ([]Recipient, error) {
 	if !event.credential {
 		return e.eligibility.Recipients(ctx, e.now())
+	}
+	if e.credentials == nil {
+		return nil, ErrAccessUnconfirmed
 	}
 	if event.Kind == KindResolved {
 		phones, err := e.eligibility.Phones(ctx)
@@ -115,11 +121,21 @@ func (e *Emitter) recipients(ctx context.Context, event Event) ([]Recipient, err
 		ctx,
 		event.RequestID,
 		e.now(),
-		event.credentialReminder(),
+		event.credentialReminder() && e.reminders == nil,
 		false,
 	)
 	if err != nil {
 		return nil, err
+	}
+	for _, member := range event.ReminderMembers {
+		if member.RequestID == event.RequestID {
+			continue
+		}
+		allowed, readErr := e.credentials.store.CredentialPushPhones(ctx, member.RequestID, e.now(), false, false)
+		if readErr != nil {
+			return nil, readErr
+		}
+		ids = slices.DeleteFunc(ids, func(id string) bool { return !slices.Contains(allowed, id) })
 	}
 	var recipients []Recipient
 	for _, phone := range admitted {
@@ -149,6 +165,9 @@ func (e *Emitter) relayAll(
 		})
 		if err != nil {
 			return combined, err
+		}
+		if event.durable && !confirmed(part, result) {
+			return combined, errIncompleteReceipt
 		}
 		combined.Results = append(combined.Results, result.Results...)
 	}

@@ -77,7 +77,7 @@ func loadProfileConfigOverlayBytes(contents []byte, source string) (configOverla
 		denied := profileOverlayPathError(sessionSpawnSegments)
 		return configOverlay{}, fmt.Errorf("profile config %q: %w", source, denied)
 	}
-	if overlay.Remote.Push.Enabled != nil || overlay.Remote.Push.Preview != nil {
+	if push := overlay.Remote.Push; push.Enabled != nil || push.Preview != nil || push.ReminderDelays != nil || push.QuietHours != nil {
 		denied := profileOverlayPathError(remotePushSegments)
 		return configOverlay{}, fmt.Errorf("profile config %q: %w", source, denied)
 	}

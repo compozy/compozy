@@ -6,7 +6,7 @@
     "mobile_notifications_save_failed": "Couldn't save the change. Check your connection and try again.",
     "mobile_notifications_notify_when": "Notify me when",
     "mobile_notifications_needs_you": "Needs you",
-    "mobile_notifications_needs_you_detail": "An agent needs an answer or a session returns from Later.",
+    "mobile_notifications_needs_you_detail": "Receive alerts for open requests and sessions that return from Later. Open requests can also send reminders.",
     "mobile_notifications_finished": "Finished",
     "mobile_notifications_finished_detail": "An agent finishes a turn.",
     "mobile_notifications_off": "Off",
