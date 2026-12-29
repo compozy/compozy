@@ -1669,6 +1669,29 @@ func TestSessionDeriveConfigDefaultsAndValidation(t *testing.T) {
 func TestSessionMessagingConfigDefaultsAndValidation(t *testing.T) {
 	t.Parallel()
 
+	t.Run("Should reject a forwarding limit outside the user configuration", func(t *testing.T) {
+		t.Parallel()
+		path := []string{"session", "messaging", "max_hops"}
+		for _, scope := range []WriteScope{WriteScopeWorkspace, WriteScopeProfile} {
+			if err := ValidateConfigWriteScope(
+				scope,
+				path,
+			); err == nil ||
+				!strings.Contains(err.Error(), "--scope user") {
+				t.Fatalf("scope %s error = %v, want user scope guidance", scope, err)
+			}
+		}
+		body := []byte("session = { messaging = { max_hops = 16 } }")
+		if _, err := loadWorkspaceConfigOverlayBytes(body, "workspace.toml"); err == nil ||
+			!strings.Contains(err.Error(), "session.messaging.max_hops is global-only") {
+			t.Fatalf("workspace overlay error = %v", err)
+		}
+		if _, err := loadProfileConfigOverlayBytes(body, "profile.toml"); err == nil ||
+			!strings.Contains(err.Error(), "session.messaging.max_hops") {
+			t.Fatalf("profile overlay error = %v", err)
+		}
+	})
+
 	t.Run("Should expose an integer setting and apply its overlay", func(t *testing.T) {
 		t.Parallel()
 		path := []string{"session", "messaging", "max_hops"}
@@ -1676,17 +1699,17 @@ func TestSessionMessagingConfigDefaultsAndValidation(t *testing.T) {
 		if err != nil || policy.Denial != ConfigPathAllowed || policy.Kind != ConfigValueInt {
 			t.Fatalf("ClassifyToolConfigPath() = %#v, %v; want a writable int key", policy, err)
 		}
-		cfg := DefaultSessionMessagingConfig()
-		hops := 16
-		overlay := sessionMessagingOverlay{MaxHops: &hops}
-		overlay.Apply(&cfg)
-		if cfg.Normalize().MaxHops != 16 || cfg.RateLimitMessages != 30 {
-			t.Fatalf("messaging overlay = %#v", cfg)
-		}
-		hops = 0
-		overlay.Apply(&cfg)
-		if cfg.Normalize().MaxHops != 8 {
-			t.Fatalf("normalized hop limit = %d, want 8", cfg.Normalize().MaxHops)
+		cfg := DefaultWithHome(HomePaths{})
+		file := filepath.Join(t.TempDir(), ConfigName)
+		for _, tc := range []struct{ input, want int }{{16, 16}, {0, 8}} {
+			writeFile(t, file, fmt.Sprintf("[session.messaging]\nmax_hops = %d\n", tc.input))
+			if err := ApplyConfigOverlayFile(file, &cfg); err != nil {
+				t.Fatal(err)
+			}
+			got := cfg.Session.Messaging.Normalize()
+			if got.MaxHops != tc.want || got.RateLimitMessages != 30 {
+				t.Fatalf("max_hops = %d gave %#v, want %d hops and the default rate", tc.input, got, tc.want)
+			}
 		}
 	})
 

@@ -624,7 +624,7 @@ func TestHostAPIIntegrationPromptInvocationOrigin(t *testing.T) {
 			Message: "seventh hop", MessageID: "seventh", IdempotencyKey: "seventh",
 			Origin: &acp.PromptOriginMeta{
 				Kind: acp.PromptOriginKindSession, SessionID: source.ID, WorkspaceID: env.workspaceID,
-				Hop: acp.MaxSessionMessageHops - 1,
+				Hop: compozyconfig.DefaultSessionMessageHops - 1,
 			},
 		})
 		if err != nil {
@@ -644,7 +644,7 @@ func TestHostAPIIntegrationPromptInvocationOrigin(t *testing.T) {
 		eighth := testutil.Receive(t, "eighth-hop notice", 5*time.Second, started)
 		defer completeHeldHostPrompt(eighth)
 		if receipt.TurnID != eighth.request.TurnID || !eighth.request.Meta.Origin.IsExtension() ||
-			eighth.request.Meta.Origin.Hop != acp.MaxSessionMessageHops {
+			eighth.request.Meta.Origin.Hop != compozyconfig.DefaultSessionMessageHops {
 			t.Fatalf("notice turn = %q, origin = %+v", receipt.TurnID, eighth.request.Meta.Origin)
 		}
 		if replay := submitHostPrompt(t, env, notice); !replay.Replayed || replay.TurnID != receipt.TurnID {
@@ -709,7 +709,7 @@ func TestHostAPIIntegrationPromptInvocationOrigin(t *testing.T) {
 			Message: "member report", MessageID: "member-hop8", IdempotencyKey: "member-hop8",
 			Origin: &acp.PromptOriginMeta{
 				Kind: acp.PromptOriginKindSession, SessionID: memberA.ID, WorkspaceID: env.workspaceID,
-				Hop: acp.MaxSessionMessageHops,
+				Hop: compozyconfig.DefaultSessionMessageHops,
 			},
 		}); err != nil {
 			t.Fatal(err)
@@ -733,7 +733,7 @@ func TestHostAPIIntegrationPromptInvocationOrigin(t *testing.T) {
 			Message: "peer hop 8", MessageID: "peer-hop8", IdempotencyKey: "peer-hop8",
 			Origin: &acp.PromptOriginMeta{
 				Kind: acp.PromptOriginKindSession, SessionID: lead.ID, WorkspaceID: env.workspaceID,
-				Hop: acp.MaxSessionMessageHops,
+				Hop: compozyconfig.DefaultSessionMessageHops,
 			},
 		}); err != nil {
 			t.Fatal(err)

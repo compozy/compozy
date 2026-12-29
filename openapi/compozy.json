@@ -35220,7 +35220,7 @@
                 "type": "string"
               },
               "hop": {
-                "maximum": 8,
+                "maximum": 64,
                 "minimum": 1,
                 "type": "integer"
               },

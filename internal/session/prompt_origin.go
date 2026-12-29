@@ -15,8 +15,23 @@ import (
 	"github.com/compozy/compozy/internal/transcript"
 )
 
-//nolint:revive,staticcheck // This sentinel is the exact public message required by the session message contract.
-var ErrSessionMessageHopLimit = errors.New("Message chain limit reached (8 hops). Ask the operator to continue.")
+// ErrSessionMessageHopLimit identifies a refusal to forward another message.
+var ErrSessionMessageHopLimit = errors.New("session message hop limit reached")
+
+// MessageHopLimitError reports the limit of the daemon that refused the send.
+type MessageHopLimitError struct {
+	Limit int
+}
+
+func (e *MessageHopLimitError) Error() string {
+	unit := "hops"
+	if e.Limit == 1 {
+		unit = "hop"
+	}
+	return fmt.Sprintf("Message chain limit reached (%d %s). Ask the operator to continue.", e.Limit, unit)
+}
+
+func (e *MessageHopLimitError) Unwrap() error { return ErrSessionMessageHopLimit }
 
 func prepareSendPromptOrigin(req *promptRequest, opts SendPromptOpts, mode BusyInputMode) (BusyInputMode, error) {
 	origin := acp.ClonePromptOriginMeta(opts.Origin)
@@ -29,8 +44,9 @@ func prepareSendPromptOrigin(req *promptRequest, opts SendPromptOpts, mode BusyI
 		return mode, nil
 	}
 	origin.NotifyOnComplete = opts.NotifyOnComplete
+	// Origin builders enforce the active policy. A replay can carry an older, higher hop.
 	if origin.Hop > acp.MaxSessionMessageHops {
-		return mode, ErrSessionMessageHopLimit
+		return mode, &MessageHopLimitError{Limit: acp.MaxSessionMessageHops}
 	}
 	if err := origin.Validate(); err != nil {
 		return mode, err

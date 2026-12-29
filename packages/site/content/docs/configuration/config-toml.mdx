@@ -347,6 +347,8 @@ max_text_bytes = 65536
 steer_boundary_timeout = "45s"
 
 [session.messaging]
+# Maximum forwarding depth. Zero selects the default.
+max_hops = 8
 # Agent-to-agent messages (compozy__session_prompt) one sender session may send to one target per window.
 # -1 disables the budget.
 rate_limit_messages = 30
@@ -3374,6 +3376,16 @@ until the turn ends. Explicit interrupt always cancels immediately. Changes to
 `steer_boundary_timeout` take effect after a daemon restart.
 
 ## Agent message budget and reply watches
+
+`session.messaging.max_hops` limits forwarding depth to 1–64 hops. The default is 8. Zero selects the default.
+Only the user configuration can set this limit.
+For example, run `compozy config set --scope user session.messaging.max_hops 16`.
+Restart the daemon to apply the change. A reload leaves the active limit unchanged.
+A higher limit lets a loop run longer. The rate budget still applies.
+A lower limit preserves stored messages and reply watches with higher hop counts.
+
+Each computer checks the proposed hop against its own limit. A refusal returns `message_hop_limit` (HTTP 409).
+Older receivers can still refuse hop 9. The sender does not reset the hop or retry with a lower count.
 
 `session.messaging.rate_limit_messages` (default `30`, 1–10000, or `-1` to disable the budget) and `session.messaging.rate_limit_window`
 (default `10m`, 1s–24h) bound how many messages one agent session may send to the same target session.

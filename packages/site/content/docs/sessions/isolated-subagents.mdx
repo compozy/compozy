@@ -274,11 +274,11 @@ files or unpushed commits, is refused instead of deleted. See
 
 ## Limits worth knowing
 
-- **Forwarding chains stop at 8 hops.** A message sent from a turn you started is hop 1. Forwarding
+- **Forwarding chains stop at 8 hops by default.** A message sent from a turn you started is hop 1. Forwarding
   work to another session adds a hop; answering the session that started your turn, or sending with
   `in_reply_to` to the message's sender, keeps the hop, so a back-and-forth conversation does not
-  climb. A send that would reach hop 9 fails with `message_hop_limit`: "Message chain limit reached
-  (8 hops). Ask the operator to continue." Agent steers into a running turn can't reset the count;
+  climb. A send above `session.messaging.max_hops` fails with `message_hop_limit`.
+  Agent steers into a running turn can't reset the count;
   operator input (a new prompt or a steer into the active turn) resets the hop budget to 0, and a
   subagent or monitor wake starts a new turn at hop 0.
 - **Each sender→target pair has a rate budget.** Too many messages to one session within
@@ -307,7 +307,7 @@ files or unpushed commits, is refused instead of deleted. See
 | `Could not create the subagent worktree: materialization_failed.`                  | Git could not create the worktree for another reason. Check the repository with `compozy worktree list --refresh` and try again. |
 | The card says "PR status unknown"                                                  | Set up a forge provider (for example, sign in to the GitHub CLI). The subagent's facts are taken once, when it settles.          |
 | The hover shows "2 changed"                                                        | The subagent left uncommitted files. Open its session and ask it to commit, or commit in the worktree yourself.                  |
-| `Message chain limit reached (8 hops). Ask the operator to continue.`              | Work was forwarded through 8 sessions in a row. Read the chain and send the next prompt yourself.                                |
+| `Message chain limit reached (8 hops). Ask the operator to continue.`              | The chain reached the default limit of 8 hops. Read the chain and send the next prompt yourself.                                |
 | `This message was sent by another session and can't be edited. Cancel it instead.` | Remove the queued message; the sender is told it was dropped.                                                                    |
 
 ## Next steps

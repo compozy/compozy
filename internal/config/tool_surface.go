@@ -61,6 +61,8 @@ var sessionAuthRecoverySegments = []string{sessionConfigKey, "auth_recovery"}
 // sessionSpawnSegments prefixes the boot-scoped default spawn budget keys.
 var sessionSpawnSegments = []string{sessionConfigKey, "spawn"}
 
+var sessionMaxHopsSegments = []string{sessionConfigKey, "messaging", "max_hops"}
+
 var (
 	configToolDurationType = reflect.TypeFor[time.Duration]()
 

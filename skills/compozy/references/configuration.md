@@ -674,6 +674,10 @@ waits for tools and `after_turn` queues; native injection keeps its existing del
 `[session.messaging]` bounds agent-to-agent messages sent with `compozy__session_prompt` (or
 `compozy session prompt --from-session`). Values apply when the daemon starts.
 
+- `max_hops` limits forwarding to 1–64 hops. Only the user configuration accepts this key.
+  The default is 8. Zero selects the default.
+  Run `compozy config set --scope user session.messaging.max_hops 16` to select 16 hops.
+  The change requires a daemon restart. A lower limit preserves stored origins and reply watches.
 - `rate_limit_messages` (default `30`, 1–10000, `-1` disables) and `rate_limit_window` (default `10m`,
   1s–24h): the per sender→target budget, counted from durable admissions. A send past it returns
   `message_rate_limited` (HTTP 429) with `limit`, `window`, and `retry_after_seconds`; only that send

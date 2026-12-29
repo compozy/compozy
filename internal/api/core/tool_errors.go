@@ -355,7 +355,7 @@ func safeSessionToolErrorMessage(code toolspkg.ErrorCode) string {
 	case toolspkg.ErrorCodeSessionWorktreeConflict:
 		return "session worktree binding changed; refresh the session and retry"
 	case toolspkg.ErrorCodeSessionMessageHopLimit:
-		return "Message chain limit reached (8 hops). Ask the operator to continue."
+		return "Message chain limit reached. Ask the operator to continue."
 	case toolspkg.ErrorCodeSessionMessageRateLimited:
 		return "Message rate limit reached. Send fewer, milestone-level messages."
 	case toolspkg.ErrorCodeCompactionUnsupported:

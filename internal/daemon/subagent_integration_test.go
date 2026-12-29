@@ -28,6 +28,7 @@ import (
 	"github.com/compozy/compozy/internal/agentinstance"
 	"github.com/compozy/compozy/internal/api/contract"
 	compozycontract "github.com/compozy/compozy/internal/api/contract"
+	"github.com/compozy/compozy/internal/api/core"
 	automationpkg "github.com/compozy/compozy/internal/automation"
 	compozyconfig "github.com/compozy/compozy/internal/config"
 	"github.com/compozy/compozy/internal/heartbeat"
@@ -4237,6 +4238,36 @@ func TestSessionMessageOriginSteerChainIntegration(t *testing.T) {
 		)
 		return err
 	}
+	t.Run("Should use the configured hop limit for native steers", func(t *testing.T) {
+		d, m, ws := newSubagentDaemonConfigured(t, func(cfg *compozyconfig.Config) {
+			cfg.Session.Messaging.MaxHops = 10
+		}, "injected")
+		peers := startPeers(t, m, ws, 3)
+		for hop := 1; hop <= 10; hop++ {
+			if err := steer(t, d, ws, peers[(hop-1)%3], peers[hop%3], fmt.Sprintf("custom-%d", hop)); err != nil {
+				t.Fatalf("steer %d failed: %v", hop, err)
+			}
+		}
+		err := steer(t, d, ws, peers[1], peers[2], "custom-11")
+		requireToolCode(t, err, toolspkg.ErrorCodeSessionMessageHopLimit)
+		response := core.ToolErrorResponseForError(err, http.StatusConflict, false)
+		if response.Error.Message != "Message chain limit reached (10 hops). Ask the operator to continue." {
+			t.Fatalf("refusal = %+v", response.Error)
+		}
+
+		home, cfg := d.homePaths, d.config
+		requestDaemonIntegrationRestart(t, d)
+		if err := d.Shutdown(testutil.Context(t)); err != nil {
+			t.Fatal(err)
+		}
+		cfg.Session.Messaging.MaxHops = 8
+		restarted := reopenSubagentIntegrationDaemon(t, home, &cfg)
+		fresh := restarted.sessions.(*session.Manager)
+		found, origin, err := fresh.PromptAdmissionReplayOrigin(t.Context(), ws, peers[1].ID, "custom-10", "custom-10")
+		if err != nil || !found || origin == nil || origin.Hop != 10 || origin.SessionID != peers[0].ID {
+			t.Fatalf("origin after restart = %+v, found = %t, error = %v", origin, found, err)
+		}
+	})
 	t.Run("Should refuse the ninth forward around a ring of three active turns", func(t *testing.T) {
 		d, m, ws := newSubagentDaemonIntegration(t, "injected")
 		peers := startPeers(t, m, ws, 3)

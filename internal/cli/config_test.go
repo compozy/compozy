@@ -111,6 +111,24 @@ func TestWorkspaceConfigApproval(t *testing.T) {
 
 func TestConfigCommandsMutateValidateAndInspectTempHome(t *testing.T) {
 	t.Parallel()
+	t.Run("Should retain the last valid forwarding limit", func(t *testing.T) {
+		t.Parallel()
+		deps := newDefaultProfileWorkspaceTestDeps(t, &stubClient{})
+		home, err := deps.resolveHome()
+		if err != nil {
+			t.Fatal(err)
+		}
+		const path = "session.messaging.max_hops"
+		if _, _, err := executeRootCommand(t, deps, "config", "set", "--scope", "user", path, "16"); err != nil {
+			t.Fatal(err)
+		}
+		_, _, err = executeRootCommand(t, deps, "config", "set", "--scope", "user", path, "65")
+		assertErrorContains(t, err, path)
+		cfg, err := compozyconfig.LoadGlobalConfig(home)
+		if err != nil || cfg.Session.Messaging.MaxHops != 16 {
+			t.Fatalf("stored messaging settings = %+v, error = %v", cfg.Session.Messaging, err)
+		}
+	})
 	t.Run("Should write only valid browser stream settings at user scope", func(t *testing.T) {
 		t.Parallel()
 		deps := newDefaultProfileWorkspaceTestDeps(t, &stubClient{})
@@ -774,6 +792,14 @@ func TestConfigSetReportsMutationLifecycle(t *testing.T) {
 		{
 			name: "Should apply a new log level without a daemon restart",
 			path: "log.level", value: "debug", wantLifecycle: "live", wantApplied: true,
+		},
+		{
+			name:             "Should report daemon restart for the forwarding limit",
+			path:             "session.messaging.max_hops",
+			value:            "16",
+			wantLifecycle:    "restart-required",
+			wantRestart:      true,
+			wantRestartScope: "daemon",
 		},
 		{
 			name:             "Should report daemon restart for persisted log rotation",

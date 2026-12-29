@@ -146,9 +146,9 @@ func prepareReplyWatchRegistration(w *store.ReplyWatchRegistration) error {
 		w.MessageID == "" ||
 		w.AdmissionID == "" ||
 		w.Hop < 1 ||
-		w.Hop > 8 {
+		w.Hop > acp.MaxSessionMessageHops {
 		return errors.New(
-			"store: reply watch requires sender, target, admission, message, and hop 1..8",
+			"store: reply watch requires sender, target, admission, message, and a valid hop",
 		)
 	}
 	return nil

@@ -8,6 +8,7 @@ import (
 	"strings"
 	"unicode"
 
+	"github.com/compozy/compozy/internal/config"
 	"github.com/compozy/compozy/internal/store"
 )
 
@@ -18,7 +19,9 @@ const (
 	PromptOriginKindExtension        = store.SessionInputOriginKindExtension
 	ExtensionPromptProvenancePattern = `^extension:([A-Za-z0-9][A-Za-z0-9._-]{0,127}|sha256:[a-f0-9]{64})$`
 )
-const MaxSessionMessageHops = 8
+
+// MaxSessionMessageHops bounds stored metadata even when a new daemon uses a lower forwarding limit.
+const MaxSessionMessageHops = config.MaxSessionMessageHops
 
 // MaxPromptOriginInReplyToLength bounds the message id an explicit reply may reference.
 const MaxPromptOriginInReplyToLength = 200
@@ -152,7 +155,9 @@ func (m PromptOriginMeta) Validate() error {
 		return invalidPromptMetadata("acp: session prompt origin identity is incomplete")
 	}
 	if m.Hop < 1 || m.Hop > MaxSessionMessageHops {
-		return invalidPromptMetadata("acp: session prompt origin hop must be between 1 and 8")
+		return invalidPromptMetadata(
+			fmt.Sprintf("acp: session prompt origin hop must be between 1 and %d", MaxSessionMessageHops),
+		)
 	}
 	return ValidatePromptOriginInReplyTo(m.InReplyTo)
 }
