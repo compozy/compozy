@@ -64,6 +64,14 @@ last_digest_at=CASE WHEN sqlc.arg(completed)=1 THEN sqlc.arg(now) ELSE last_dige
 automation_cursor=CASE WHEN sqlc.arg(completed)=1 THEN sqlc.arg(automation_cursor) ELSE automation_cursor END,
 quiet_streak=sqlc.arg(quiet_streak),failure_streak=sqlc.arg(failure_streak),
 next_wake_at=CASE WHEN sqlc.arg(next_wake_at)='' THEN next_wake_at
+-- A release can arrive after admission. A successful check can also leave another release pending.
+-- Keep the retry interval after a failed attempt unless a new release advanced the deadline.
+WHEN sqlc.arg(hold_for_events)=1 AND (sqlc.arg(completed)=1 OR next_wake_at<=sqlc.arg(now))
+AND EXISTS (
+    SELECT 1 FROM suspicious_content c
+    WHERE c.instance_id=agent_instance_wake_state.instance_id AND c.state='released' AND c.cleared_at IS NULL
+)
+THEN sqlc.arg(now)
 WHEN sqlc.arg(hold_for_events)=1 AND next_wake_at<>'' AND next_wake_at<sqlc.arg(next_wake_at)
 AND EXISTS (SELECT 1 FROM agent_instance_events e WHERE e.instance_id=agent_instance_wake_state.instance_id AND e.consumed_at IS NULL)
 THEN next_wake_at ELSE sqlc.arg(next_wake_at) END

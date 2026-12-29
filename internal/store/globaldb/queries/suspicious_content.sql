@@ -29,7 +29,7 @@ RETURNING *;
 -- name: ScheduleContentRelease :exec
 UPDATE agent_instance_wake_state
 SET next_wake_at=sqlc.arg(now)
-WHERE instance_id=sqlc.arg(instance_id) AND occurrence_id='' AND next_wake_at>sqlc.arg(now);
+WHERE instance_id=sqlc.arg(instance_id) AND next_wake_at>sqlc.arg(now);
 
 -- name: ClaimContentRelease :execrows
 UPDATE suspicious_content SET cleared_at=sqlc.arg(now)
@@ -37,4 +37,5 @@ WHERE instance_id=sqlc.arg(instance_id) AND id=sqlc.arg(id)
   AND state='released' AND cleared_at IS NULL;
 
 -- name: PruneSuspiciousContent :exec
-DELETE FROM suspicious_content WHERE created_at<=?;
+DELETE FROM suspicious_content
+WHERE created_at<=? AND (state<>'released' OR cleared_at IS NOT NULL);
