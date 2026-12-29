@@ -743,6 +743,26 @@ func TestAlwaysOnSettingsRevision(t *testing.T) {
 		}
 	})
 
+	t.Run("Should disable routine suggestions without a restart", func(t *testing.T) {
+		t.Parallel()
+		svc := testSectionRevisionService(t, testHomePaths(t))
+		req := SectionRequest{Section: SectionAlwaysOn, Scope: ScopeUser}
+		first, err := svc.GetSection(t.Context(), req)
+		if err != nil || first.AlwaysOn == nil || !first.AlwaysOn.Config.RoutineSuggestions {
+			t.Fatalf("initial routines: %+v, %v", first.AlwaysOn, err)
+		}
+		disabled := false
+		saved, err := svc.ApplySection(t.Context(), SectionUpdateRequest{SectionRequest: req, ExpectedRevision: first.Revision, AlwaysOn: &AlwaysOnPatch{
+			Config: compozyconfig.AlwaysOnOverlay{RoutineSuggestions: &disabled},
+		}})
+		if err != nil || !saved.Applied || saved.RestartRequired {
+			t.Fatalf("save routines: %+v, %v", saved, err)
+		}
+		active, err := svc.ActiveConfig(t.Context())
+		if err != nil || active.Agents.AlwaysOn.RoutineSuggestions || active.Agents.AlwaysOn.HoldTimeout != 72*time.Hour {
+			t.Fatalf("live settings: %+v, %v", active, err)
+		}
+	})
 	t.Run("Should change only the expiry of new holds without a restart", func(t *testing.T) {
 		t.Parallel()
 		svc := testSectionRevisionService(t, testHomePaths(t))

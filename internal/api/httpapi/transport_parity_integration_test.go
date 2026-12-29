@@ -42,6 +42,65 @@ const (
 	transportOverrideProvider  = "qa-transport-override"
 )
 
+func TestRoutineSuggestionTransportParity(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	h := e2etest.StartRuntimeHarness(t, &e2etest.RuntimeHarnessOptions{})
+	clients, err := h.TransportClients()
+	if err != nil {
+		t.Fatal(err)
+	}
+	db, err := globaldb.OpenGlobalDB(ctx, h.HomePaths.DatabaseFile)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		if err := db.Close(context.Background()); err != nil {
+			t.Error(err)
+		}
+	})
+	base := "/api/workspaces/" + h.WorkspaceID + "/automation/suggestions"
+	profile := store.DefaultProfileID
+	for _, transport := range []string{"http", "uds"} {
+		id := "routine-" + transport
+		now := time.Now().UTC()
+		s := automationpkg.Suggestion{ID: id, ProfileID: profile, WorkspaceID: h.WorkspaceID, Source: automationpkg.SuggestionSourceUsage, DedupKey: "usage:v1:" + id, Status: automationpkg.SuggestionStatusPending,
+			Evidence: []automationpkg.SuggestionEvidence{{SessionID: "a", MessageID: "message-a", OccurredAt: now}, {SessionID: "b", MessageID: "message-b", OccurredAt: now.Add(-time.Hour)}},
+			Payload: automationpkg.Job{ID: "job-" + id, ProfileID: profile, Scope: automationpkg.AutomationScopeWorkspace, WorkspaceID: h.WorkspaceID, TargetKind: automationpkg.TargetKindAgentInstance, TargetInstanceScope: h.WorkspaceID,
+				AgentName: "coder", DeliveryMode: automationpkg.DeliveryModeAct, Name: "Report", Prompt: "Prepare the report for " + transport, Enabled: true,
+				Schedule: &automationpkg.ScheduleSpec{Mode: automationpkg.ScheduleModeCron, Expr: "0 9 * * 1", CatchUpPolicy: automationpkg.SchedulerCatchUpPolicyRunOnce},
+				Source:   automationpkg.JobSourceDynamic, Retry: automationpkg.DefaultRetryConfig(), FireLimit: automationpkg.DefaultFireLimitConfig()}}
+		if _, err := db.CreateSuggestion(ctx, &s, 5); err != nil {
+			t.Fatal(err)
+		}
+		path := base + "/" + id + "/accept"
+		body := []byte(`{"job":{"name":"Report","scope":"workspace","agent_name":"coder","target_kind":"agent_instance","delivery_mode":"act","prompt":"Prepare the report for ` + transport + `","schedule":{"mode":"cron","expr":"0 9 * * 3"}}}`)
+		both := func(headers map[string]string, status int, fragment string) {
+			t.Helper()
+			a := mustHTTPRequest(t, clients.HTTPClient, http.MethodPost, h.HTTPURL(path), body, headers)
+			b := mustHTTPRequest(t, clients.UDSClient, http.MethodPost, h.UDSURL(path), body, headers)
+			left, right := readAndCloseHTTPBody(t, a), readAndCloseHTTPBody(t, b)
+			if a.StatusCode != status || b.StatusCode != status || !reflect.DeepEqual(left, right) || !strings.Contains(string(left), fragment) {
+				t.Fatalf("HTTP %d %s, UDS %d %s", a.StatusCode, left, b.StatusCode, right)
+			}
+		}
+		both(map[string]string{agentidentity.HeaderSessionID: "caller"}, 403, "person_only")
+		client, target := clients.HTTPClient, h.HTTPURL(path)
+		if transport == "uds" {
+			client, target = clients.UDSClient, h.UDSURL(path)
+		}
+		response := mustHTTPRequest(t, client, http.MethodPost, target, body, nil)
+		raw := readAndCloseHTTPBody(t, response)
+		var accepted compozycontract.AutomationSuggestionAcceptanceResponse
+		if err := json.Unmarshal(raw, &accepted); err != nil || response.StatusCode != 200 || len(accepted.Suggestion.Evidence) != 2 || accepted.Job.Schedule == nil ||
+			accepted.Job.Schedule.Expr != "0 9 * * 3" || accepted.Suggestion.Payload.Schedule == nil || accepted.Suggestion.Payload.Schedule.Expr != accepted.Job.Schedule.Expr ||
+			accepted.Job.AuthoredBy != "operator" || accepted.Suggestion.Status != automationpkg.SuggestionStatusAccepted {
+			t.Fatalf("%s %d %s, %v", transport, response.StatusCode, raw, err)
+		}
+		both(nil, 409, "already resolved")
+	}
+}
+
 func TestInstanceActivityTransportParity(t *testing.T) {
 	t.Parallel()
 	harness := e2etest.StartRuntimeHarness(t, &e2etest.RuntimeHarnessOptions{})

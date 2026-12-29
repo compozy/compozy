@@ -98,17 +98,23 @@ type AutomationLastRunPayload struct {
 	PausedJob bool `json:"paused_job,omitempty"`
 }
 
+// AutomationSuggestionAcceptRequest replaces the proposed job when the operator edits it.
+type AutomationSuggestionAcceptRequest struct {
+	Job *CreateJobRequest `json:"job,omitempty"`
+}
+
 // AutomationSuggestionPayload is a workspace-scoped, consent-first Job proposal.
 type AutomationSuggestionPayload struct {
-	ID          string                         `json:"id"`
-	ProfileID   string                         `json:"profile_id"`
-	WorkspaceID string                         `json:"workspace_id"`
-	Source      automationpkg.SuggestionSource `json:"source"`
-	DedupKey    string                         `json:"dedup_key"`
-	Status      automationpkg.SuggestionStatus `json:"status"`
-	Payload     JobPayload                     `json:"payload"`
-	CreatedAt   time.Time                      `json:"created_at"`
-	ResolvedAt  *time.Time                     `json:"resolved_at,omitempty"`
+	Evidence    []automationpkg.SuggestionEvidence `json:"evidence,omitempty"`
+	ID          string                             `json:"id"`
+	ProfileID   string                             `json:"profile_id"`
+	WorkspaceID string                             `json:"workspace_id"`
+	Source      automationpkg.SuggestionSource     `json:"source"`
+	DedupKey    string                             `json:"dedup_key"`
+	Status      automationpkg.SuggestionStatus     `json:"status"`
+	Payload     JobPayload                         `json:"payload"`
+	CreatedAt   time.Time                          `json:"created_at"`
+	ResolvedAt  *time.Time                         `json:"resolved_at,omitempty"`
 }
 
 // TriggerPayload is the shared automation trigger response payload.

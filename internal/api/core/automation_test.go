@@ -2470,6 +2470,7 @@ func (s stubAutomationManager) AcceptSuggestion(
 	profileID string,
 	workspaceRef string,
 	suggestionID string,
+	_ automationpkg.SuggestionAcceptanceOptions,
 ) (automationpkg.SuggestionAcceptance, error) {
 	if s.AcceptSuggestionFn == nil {
 		return automationpkg.SuggestionAcceptance{}, automationpkg.ErrSuggestionNotFound

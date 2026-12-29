@@ -11,6 +11,7 @@ import (
 	compozyconfig "github.com/compozy/compozy/internal/config"
 	storepkg "github.com/compozy/compozy/internal/store"
 	"github.com/compozy/compozy/internal/testutil"
+	"github.com/compozy/compozy/internal/workspaceaccess"
 	"github.com/jonboulle/clockwork"
 )
 
@@ -55,7 +56,7 @@ func TestManagerIntegrationAcceptedSuggestionDispatchesThroughScheduler(t *testi
 	if daily.ID == "" {
 		t.Fatalf("manager.ListSuggestions() = %#v, want daily workspace briefing", suggestions)
 	}
-	accepted, err := manager.AcceptSuggestion(h.ctx, daily.ProfileID, h.workspace.ID, daily.ID)
+	accepted, err := manager.AcceptSuggestion(h.ctx, daily.ProfileID, h.workspace.ID, daily.ID, SuggestionAcceptanceOptions{})
 	if err != nil {
 		t.Fatalf("manager.AcceptSuggestion() error = %v", err)
 	}
@@ -318,4 +319,89 @@ func integrationAutomationConfig() compozyconfig.AutomationConfig {
 			PendingCap: DefaultSuggestionPendingCap,
 		},
 	}
+}
+
+// IT-018 exercises confirmation, the resource kernel and recovery on a fresh manager.
+func TestManagerIntegrationRoutineSuggestion(t *testing.T) {
+	t.Parallel()
+	t.Run("Should keep the edited day after restart and suppress dismissed routines", func(t *testing.T) {
+		t.Parallel()
+		h := newManagerResourceHarness(t)
+		profile := storepkg.DefaultProfileID
+		scope := storepkg.ReadScope{ProfileID: profile}
+		ctx := workspaceaccess.WithOrigin(h.ctx, workspaceaccess.Origin{Kind: workspaceaccess.ActorHuman})
+		now := time.Now().UTC()
+		input := RoutineInput{ProfileID: profile, WorkspaceID: h.workspace.ID, InstanceID: "instance", AgentName: "coder", Now: now, Store: h.db, Runner: &routineFixtureRunner{answer: routineFixtureAnswer}}
+		for i, id := range []string{"a", "b"} {
+			input.Messages = append(input.Messages, RoutineMessage{ProfileID: profile, WorkspaceID: h.workspace.ID, SessionID: id, MessageID: "request-" + id, Text: "Prepare the weekly project report.", OccurredAt: now.Add(-time.Duration(i) * 7 * 24 * time.Hour)})
+		}
+		emit := func(want int) {
+			t.Helper()
+			got, err := SuggestRoutines(ctx, input)
+			if err != nil || got != want {
+				t.Fatalf("created %d routines, want %d: %v", got, want, err)
+			}
+		}
+		pending := func() Suggestion {
+			t.Helper()
+			rows, err := h.db.ListSuggestions(ctx, scope, h.workspace.ID, SuggestionStatusPending)
+			if err != nil || len(rows) != 1 {
+				t.Fatalf("pending = %+v, %v", rows, err)
+			}
+			return rows[0]
+		}
+		emit(1)
+		s := pending()
+		if len(s.Evidence) != 2 || s.Evidence[0].MessageID != "request-a" || s.Evidence[1].MessageID != "request-b" || s.Payload.DeliveryMode != DeliveryModeAct {
+			t.Fatalf("proposal = %+v", s)
+		}
+		m := h.newResourceManager(t)
+		if err := m.Start(h.ctx); err != nil {
+			t.Fatal(err)
+		}
+		defer func() {
+			if m != nil {
+				if err := m.Shutdown(testutil.Context(t)); err != nil {
+					t.Error(err)
+				}
+			}
+		}()
+		edit := cloneJob(s.Payload)
+		edit.Schedule.Expr = "0 9 * * 3"
+		accepted, err := m.AcceptSuggestion(ctx, profile, h.workspace.ID, s.ID, SuggestionAcceptanceOptions{Operator: true, Job: &edit})
+		if err != nil {
+			t.Fatal(err)
+		}
+		assertJob := func() {
+			t.Helper()
+			page, err := m.ListJobs(ctx, JobListQuery{ReadScope: scope, Scope: AutomationScopeWorkspace, WorkspaceID: h.workspace.ID})
+			if err != nil || len(page.Jobs) != 1 || page.Jobs[0].ID != accepted.Job.ID || page.Jobs[0].Schedule.Expr != edit.Schedule.Expr || page.Jobs[0].AuthoredBy != "operator" {
+				t.Fatalf("scheduled jobs = %+v, %v", page.Jobs, err)
+			}
+		}
+		assertJob()
+		for i := range input.Messages {
+			input.Messages[i].Text = "Review the weekly application error logs."
+		}
+		emit(1)
+		dismissed := pending()
+		if _, err := m.DismissSuggestion(ctx, profile, h.workspace.ID, dismissed.ID); err != nil {
+			t.Fatal(err)
+		}
+		if err := m.Shutdown(testutil.Context(t)); err != nil {
+			t.Fatal(err)
+		}
+		m = nil
+		restarted := h.newResourceManager(t)
+		if err := restarted.Start(h.ctx); err != nil {
+			t.Fatal(err)
+		}
+		m = restarted
+		assertJob()
+		emit(0)
+		rows, err := h.db.ListSuggestions(ctx, scope, h.workspace.ID, SuggestionStatusPending)
+		if err != nil || len(rows) != 0 {
+			t.Fatalf("dismissed proposal returned: %+v, %v", rows, err)
+		}
+	})
 }

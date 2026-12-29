@@ -33,6 +33,49 @@ func (r registrationOnlySuggestions) Resolve(context.Context, string) (workspace
 func TestManagerAutomationSuggestions(t *testing.T) {
 	t.Parallel()
 
+	t.Run("Should commit exactly one of two different operator edits", func(t *testing.T) {
+		t.Parallel()
+		h := newManagerResourceHarness(t)
+		m := h.newResourceManager(t)
+		s := suggestionForManagerTest(h.workspace.ID, "routine", "usage:v1:weekly")
+		s.Source = SuggestionSourceUsage
+		if _, err := h.db.CreateSuggestion(h.ctx, &s, 5); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := m.AcceptSuggestion(h.ctx, s.ProfileID, s.WorkspaceID, s.ID, SuggestionAcceptanceOptions{}); !errors.Is(err, ErrSuggestionPersonOnly) {
+			t.Fatalf("agent acceptance = %v", err)
+		}
+		type result struct {
+			acceptance SuggestionAcceptance
+			err        error
+		}
+		results := make(chan result, 2)
+		for _, expr := range []string{"0 9 * * 2", "0 9 * * 4"} {
+			go func() {
+				edit := cloneJob(s.Payload)
+				edit.Schedule.Expr = expr
+				accepted, err := m.AcceptSuggestion(h.ctx, s.ProfileID, s.WorkspaceID, s.ID, SuggestionAcceptanceOptions{Operator: true, Job: &edit})
+				results <- result{accepted, err}
+			}()
+		}
+		winner, loser := <-results, <-results
+		if winner.err != nil {
+			winner, loser = loser, winner
+		}
+		if winner.err != nil || !errors.Is(loser.err, ErrSuggestionResolved) {
+			t.Fatalf("race errors = %v, %v", winner.err, loser.err)
+		}
+		saved, err := h.db.GetSuggestion(h.ctx, s.ProfileID, s.WorkspaceID, s.ID)
+		if err != nil || saved.Status != SuggestionStatusAccepted || saved.Payload.Schedule.Expr != winner.acceptance.Job.Schedule.Expr || saved.Payload.Schedule.Expr == s.Payload.Schedule.Expr {
+			t.Fatalf("stored edit = %+v, %v", saved, err)
+		}
+		duplicate := suggestionForManagerTest(h.workspace.ID, "other", "usage:v1:other")
+		duplicate.Source = SuggestionSourceUsage
+		if _, err := h.db.CreateSuggestion(h.ctx, &duplicate, 5); !errors.Is(err, ErrSuggestionEqualSchedule) {
+			t.Fatalf("duplicate = %v", err)
+		}
+	})
+
 	t.Run("Should seed the deterministic workspace catalog on first touch", func(t *testing.T) {
 		t.Parallel()
 
@@ -136,7 +179,7 @@ func TestManagerAutomationSuggestions(t *testing.T) {
 					selected.ProfileID,
 					h.workspace.ID,
 					selected.ID,
-				)
+					SuggestionAcceptanceOptions{})
 				results <- accepted
 				errs <- acceptErr
 			})
@@ -191,7 +234,7 @@ func TestManagerAutomationSuggestions(t *testing.T) {
 		if err != nil {
 			t.Fatalf("CreateSuggestion(other profile) error = %v", err)
 		}
-		if _, err := manager.AcceptSuggestion(h.ctx, created.ProfileID, h.workspace.ID, created.ID); err != nil {
+		if _, err := manager.AcceptSuggestion(h.ctx, created.ProfileID, h.workspace.ID, created.ID, SuggestionAcceptanceOptions{}); err != nil {
 			t.Fatalf("AcceptSuggestion(other profile) error = %v", err)
 		}
 		page, err := manager.ListJobs(h.ctx, JobListQuery{
@@ -251,7 +294,7 @@ func TestManagerAutomationSuggestions(t *testing.T) {
 
 		if _, err := manager.AcceptSuggestion(
 			h.ctx, stored[0].ProfileID, h.workspace.ID, stored[0].ID,
-		); !errors.Is(err, workspacepkg.ErrWorkspaceRootMissing) {
+			SuggestionAcceptanceOptions{}); !errors.Is(err, workspacepkg.ErrWorkspaceRootMissing) {
 			t.Fatalf("AcceptSuggestion(folder missing) error = %v, want ErrWorkspaceRootMissing", err)
 		}
 		dismissed, err := manager.DismissSuggestion(h.ctx, stored[0].ProfileID, h.workspace.ID, stored[0].ID)
@@ -297,7 +340,7 @@ func TestManagerAutomationSuggestions(t *testing.T) {
 			created.ProfileID,
 			h.workspace.ID,
 			created.ID,
-		); !errors.Is(err, ErrDaemonLifecycleCommandBlocked) {
+			SuggestionAcceptanceOptions{}); !errors.Is(err, ErrDaemonLifecycleCommandBlocked) {
 			t.Fatalf("AcceptSuggestion() error = %v, want ErrDaemonLifecycleCommandBlocked", err)
 		}
 		stored, err := h.db.GetSuggestion(h.ctx, created.ProfileID, h.workspace.ID, created.ID)

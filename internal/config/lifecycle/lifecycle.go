@@ -121,6 +121,7 @@ var Matrix = []Rule{
 	{Pattern: "agents.always_on.monthly_usd_limit", Lifecycle: Live, DiffClass: DiffClassLive},
 	{Pattern: "agents.always_on.hold_timeout", Lifecycle: Live, DiffClass: DiffClassLive},
 	{Pattern: "agents.always_on.delivery_check", Lifecycle: Live, DiffClass: DiffClassLive},
+	{Pattern: "agents.always_on.routine_suggestions", Lifecycle: Live, DiffClass: DiffClassLive},
 	{Pattern: "agents.always_on.rotation_threshold", Lifecycle: Live, DiffClass: DiffClassLive},
 	{Pattern: "agents.always_on.check_in_max_tool_calls", Lifecycle: Live, DiffClass: DiffClassLive},
 	{Pattern: "agents.always_on.check_in_max_write_calls", Lifecycle: Live, DiffClass: DiffClassLive},

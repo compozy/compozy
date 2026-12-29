@@ -1669,6 +1669,12 @@ func TestDocumentTracksRequiredFieldsAndEnums(t *testing.T) {
 				}
 				assertParameter(t, accept, "workspace_id", openapi3.ParameterInPath, true)
 				assertParameter(t, accept, "suggestion_id", openapi3.ParameterInPath, true)
+				propertySchema(t, jsonRequestSchema(t, accept), "job")
+				if accept.RequestBody.Value.Required {
+					t.Fatal("catalog acceptance must permit an empty body")
+				}
+				propertySchema(t, propertySchema(t, jsonResponseSchema(t, accept, 200), "suggestion"), "evidence")
+				jsonResponseSchema(t, accept, 403)
 				assertRequired(t, jsonResponseSchema(t, accept, 200), "suggestion", "job")
 
 				dismiss := operationFor(

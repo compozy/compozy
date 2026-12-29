@@ -22,7 +22,7 @@ rejection, structured parity, and workspace isolation. This file flags the new b
 QA cycle; no QA replay has run.
 
 Phase C planning 2026-07-19: persona normalized to Bruno; settles US-008 (A1, ADR-007; Safety
-Invariant 16). Only the `catalog` source emits in this program.
+Invariant 16). The starter catalog uses the `catalog` source.
 
 Forensic evidence contract (SD-006) — each item cites timestamp, exact command, observed output:
 
@@ -42,3 +42,13 @@ QA impact 2026-12-24 (unverified): the list and Dismiss need only the registrati
 4. Accept another one. Expect status `410` with the code `workspace_root_missing`, no Job, and a suggestion that stays
    pending.
 5. Put the folder back and accept the same suggestion. Expect one Job.
+
+## Routine suggestions
+
+1. Request the same report in two conversations of one profile and project. Wait for the daily scan.
+2. Check that one usage suggestion links both messages. Confirm that the scan created no schedule.
+3. Try to accept it as an agent. Expect HTTP and UDS status 403 with `person_only`.
+4. As the operator, use `automation suggestions accept <id> --job '<JSON>'` with a complete edited job and a different weekday.
+5. Restart the daemon. Check that one schedule uses the new weekday and that the stored proposal matches it.
+6. Dismiss another routine. Check that it stays dismissed for 30 days. The catalog dismissal remains permanent.
+7. Disable `agents.always_on.routine_suggestions`. Check that the next scan creates no routine.

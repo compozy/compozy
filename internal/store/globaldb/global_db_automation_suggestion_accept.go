@@ -1,0 +1,86 @@
+package globaldb
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"strings"
+
+	automation "github.com/compozy/compozy/internal/automation/model"
+	"github.com/compozy/compozy/internal/store"
+	"github.com/compozy/compozy/internal/store/globaldb/sqlcgen"
+)
+
+func checkSuggestionSchedule(ctx context.Context, q *sqlcgen.Queries, s *automation.Suggestion) error {
+	prompts, err := q.ListSuggestionSchedulePrompts(ctx, sqlcgen.ListSuggestionSchedulePromptsParams{
+		ProfileID: s.ProfileID, WorkspaceID: nullableAutomationString(s.WorkspaceID),
+	})
+	if err != nil {
+		return fmt.Errorf("store: list schedule prompts: %w", err)
+	}
+	normalize := func(s string) string { return strings.Join(strings.Fields(strings.ToLower(s)), " ") }
+	candidate := normalize(s.Payload.Prompt)
+	for _, prompt := range prompts {
+		if candidate == normalize(prompt) {
+			return automation.ErrSuggestionEqualSchedule
+		}
+	}
+	return nil
+}
+
+// AcceptSuggestionJob commits the exact job payload with its definition. An
+// existing identical job needs only the pending-to-accepted transition.
+func (g *AutomationRepo) AcceptSuggestionJob(ctx context.Context, s automation.Suggestion, existing bool,
+	putResource func(context.Context, *store.WriteTx) error) (automation.Suggestion, error) {
+	if err := g.checkReady(ctx, "accept automation suggestion"); err != nil {
+		return automation.Suggestion{}, err
+	}
+	if !existing && putResource == nil {
+		job, err := g.normalizeJobForCreate(s.Payload)
+		if err != nil {
+			return automation.Suggestion{}, err
+		}
+		s.Payload = job
+	}
+	now := g.now().UTC()
+	s.Status, s.ResolvedAt = automation.SuggestionStatusAccepted, &now
+	if err := s.Validate("suggestion"); err != nil {
+		return automation.Suggestion{}, err
+	}
+	payload, err := json.Marshal(s.Payload)
+	if err != nil {
+		return automation.Suggestion{}, fmt.Errorf("store: encode accepted job: %w", err)
+	}
+	err = store.ExecuteWrite(ctx, g.db, func(ctx context.Context, tx *store.WriteTx) error {
+		q := sqlcgen.New(tx)
+		n, err := q.AcceptAutomationSuggestionJob(ctx, sqlcgen.AcceptAutomationSuggestionJobParams{
+			ProfileID: s.ProfileID, WorkspaceID: nullableAutomationString(s.WorkspaceID), ID: s.ID,
+			CreatedAt: store.FormatTimestamp(s.CreatedAt), ResolvedAt: nullableAutomationTime(&now), Payload: string(payload),
+		})
+		if err != nil {
+			return fmt.Errorf("store: accept suggestion: %w", err)
+		}
+		if n != 1 {
+			return automation.ErrSuggestionResolved
+		}
+		if existing {
+			return nil
+		}
+		if s.Source == automation.SuggestionSourceUsage {
+			if err := checkSuggestionSchedule(ctx, q, &s); err != nil {
+				return err
+			}
+		}
+		if putResource != nil {
+			return putResource(ctx, tx)
+		}
+		if err := g.insertJob(ctx, tx, s.Payload); err != nil {
+			return err
+		}
+		return upsertAutomationJobCatalog(ctx, tx, s.Payload)
+	})
+	if err != nil {
+		return automation.Suggestion{}, err
+	}
+	return s, nil
+}

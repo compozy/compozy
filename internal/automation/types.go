@@ -165,6 +165,9 @@ const (
 	SuggestionStatusDismissed = modelpkg.SuggestionStatusDismissed
 )
 
+// SuggestionEvidence links a routine to its source message.
+type SuggestionEvidence = modelpkg.SuggestionEvidence
+
 // Suggestion is a workspace-scoped proposal for a prefilled Job.
 type Suggestion = modelpkg.Suggestion
 
@@ -174,7 +177,9 @@ var (
 	// ErrSuggestionResolved reports a losing or repeated resolution CAS.
 	ErrSuggestionResolved = modelpkg.ErrSuggestionResolved
 	// ErrSuggestionPendingCap reports that a workspace already has five pending suggestions.
-	ErrSuggestionPendingCap = modelpkg.ErrSuggestionPendingCap
+	ErrSuggestionPendingCap    = modelpkg.ErrSuggestionPendingCap
+	ErrSuggestionEqualSchedule = modelpkg.ErrSuggestionEqualSchedule
+	ErrSuggestionPersonOnly    = modelpkg.ErrSuggestionPersonOnly
 )
 
 // ScheduleSpec describes how a job should be scheduled.

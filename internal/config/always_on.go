@@ -6,6 +6,7 @@ type AlwaysOnConfig struct {
 	MonthlyUSDLimit       float64       `toml:"monthly_usd_limit"`
 	MonthlyTokenLimit     int64         `toml:"monthly_token_limit"`
 	DeliveryCheck         bool          `toml:"delivery_check"`
+	RoutineSuggestions    bool          `toml:"routine_suggestions"`
 	AutoAcceptPerDay      int           `toml:"auto_accept_per_day"`
 	CheckInTools          string        `toml:"check_in_tools"`
 	CheckInMaxToolCalls   int           `toml:"check_in_max_tool_calls"`
@@ -26,6 +27,7 @@ type AlwaysOnOverlay struct {
 	MonthlyUSDLimit       *float64       `toml:"monthly_usd_limit"`
 	MonthlyTokenLimit     *int64         `toml:"monthly_token_limit"`
 	DeliveryCheck         *bool          `toml:"delivery_check"`
+	RoutineSuggestions    *bool          `toml:"routine_suggestions"`
 	AutoAcceptPerDay      *int           `toml:"auto_accept_per_day"`
 	CheckInTools          *string        `toml:"check_in_tools"`
 	CheckInMaxToolCalls   *int           `toml:"check_in_max_tool_calls"`
@@ -45,6 +47,9 @@ type AlwaysOnOverlay struct {
 func (o AlwaysOnOverlay) Apply(dst *AlwaysOnConfig) {
 	if o.DeliveryCheck != nil {
 		dst.DeliveryCheck = *o.DeliveryCheck
+	}
+	if o.RoutineSuggestions != nil {
+		dst.RoutineSuggestions = *o.RoutineSuggestions
 	}
 	if o.AutoAcceptPerDay != nil {
 		dst.AutoAcceptPerDay = *o.AutoAcceptPerDay
@@ -97,6 +102,7 @@ func (o AlwaysOnOverlay) Apply(dst *AlwaysOnConfig) {
 func DefaultAlwaysOnConfig() AlwaysOnConfig {
 	return AlwaysOnConfig{
 		DeliveryCheck:         true,
+		RoutineSuggestions:    true,
 		AutoAcceptPerDay:      20,
 		CheckInTools:          checkInToolsEnabled,
 		CheckInMaxToolCalls:   25,

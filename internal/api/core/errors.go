@@ -351,7 +351,7 @@ func StatusForAutomationError(err error) int {
 		errors.Is(err, automationpkg.ErrInvalidScheduleTime),
 		errors.Is(err, automationpkg.ErrInvalidExpiresAt):
 		return http.StatusUnprocessableEntity
-	case errors.Is(err, ErrAutomationValidation):
+	case errors.Is(err, ErrAutomationValidation), errors.Is(err, automationpkg.ErrSuggestionScope):
 		return http.StatusBadRequest
 	case errors.Is(err, automationpkg.ErrDaemonLifecycleCommandBlocked):
 		return http.StatusBadRequest
@@ -377,7 +377,7 @@ func StatusForAutomationError(err error) int {
 	case errors.Is(err, automationpkg.ErrRunActive),
 		errors.Is(err, automationpkg.ErrRunReservationConflict),
 		errors.Is(err, automationpkg.ErrJobNameTaken),
-		errors.Is(err, automationpkg.ErrSuggestionResolved),
+		errors.Is(err, automationpkg.ErrSuggestionResolved), errors.Is(err, automationpkg.ErrSuggestionEqualSchedule),
 		errors.Is(err, automationpkg.ErrSuggestionPendingCap),
 		errors.Is(err, automationpkg.ErrTriggerNameTaken),
 		errors.Is(err, automationpkg.ErrTriggerWebhookIDTaken),

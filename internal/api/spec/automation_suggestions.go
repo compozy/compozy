@@ -47,9 +47,10 @@ func automationSuggestionAcceptOperationSpec() OperationSpec {
 		Path:        automationSuggestionsPath + "/{suggestion_id}/accept",
 		AppAccess:   AppAccessAllowed,
 		OperationID: "acceptAutomationSuggestion",
-		Summary:     "Accept one automation suggestion and create its Job",
-		Tags:        []string{specAutomationKey},
-		Transports:  []Transport{TransportHTTP, TransportUDS},
+		RequestBody: contract.AutomationSuggestionAcceptRequest{}, RequestBodyOptional: true,
+		Summary:    "Accept one automation suggestion and create its Job",
+		Tags:       []string{specAutomationKey},
+		Transports: []Transport{TransportHTTP, TransportUDS},
 		Parameters: []ParameterSpec{
 			pathParam("workspace_id", "Workspace id"),
 			pathParam("suggestion_id", "Automation suggestion id"),
@@ -57,6 +58,7 @@ func automationSuggestionAcceptOperationSpec() OperationSpec {
 		Responses: []ResponseSpec{
 			{Status: 200, Description: "OK", Body: contract.AutomationSuggestionAcceptanceResponse{}},
 			{Status: 400, Description: "Invalid suggested Job", Body: contract.ErrorPayload{}},
+			{Status: 403, Description: "Only a person can accept a routine or edit a suggestion", Body: contract.ErrorPayload{}},
 			{
 				Status: 404, Description: "Workspace or automation suggestion not found",
 				Body: contract.ErrorPayload{},

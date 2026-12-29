@@ -2,6 +2,7 @@ package daemon
 
 import (
 	"context"
+	"errors"
 	"strings"
 
 	"github.com/compozy/compozy/internal/api/contract"
@@ -16,8 +17,9 @@ type automationSuggestionsListInput struct {
 }
 
 type automationSuggestionActionInput struct {
-	WorkspaceID  string `json:"workspace"`
-	SuggestionID string `json:"suggestion_id"`
+	Job          *automationJobCreateInput `json:"job,omitempty"`
+	WorkspaceID  string                    `json:"workspace"`
+	SuggestionID string                    `json:"suggestion_id"`
 }
 
 func (n *daemonNativeTools) automationSuggestionsList(
@@ -61,16 +63,34 @@ func (n *daemonNativeTools) automationSuggestionsAccept(
 	if err != nil {
 		return toolspkg.ToolResult{}, err
 	}
+	options := automationpkg.SuggestionAcceptanceOptions{Operator: scope.HumanOperator()}
+	if input.Job != nil && !options.Operator {
+		return toolspkg.ToolResult{}, nativeSuggestionPersonOnly(req.ToolID)
+	}
 	readScope, err := n.nativeProfileReadScope(ctx, scope)
 	if err != nil {
 		return toolspkg.ToolResult{}, err
+	}
+	if input.Job != nil {
+		job := contract.AutomationJobFromCreateRequest(input.Job.request())
+		job.ProfileID = readScope.ProfileID
+		if job.WorkspaceID == "" {
+			job.WorkspaceID = input.WorkspaceID
+		}
+		if err := job.Validate("job"); err != nil {
+			return toolspkg.ToolResult{}, nativeAutomationValidationError(req.ToolID, err)
+		}
+		options.Job = &job
 	}
 	accepted, err := n.automationManager().AcceptSuggestion(
 		ctx,
 		readScope.ProfileID,
 		input.WorkspaceID,
-		input.SuggestionID,
+		input.SuggestionID, options,
 	)
+	if errors.Is(err, automationpkg.ErrSuggestionPersonOnly) {
+		return toolspkg.ToolResult{}, nativeSuggestionPersonOnly(req.ToolID)
+	}
 	if err != nil {
 		return toolspkg.ToolResult{}, nativeAutomationToolError(req.ToolID, err)
 	}
@@ -93,6 +113,9 @@ func (n *daemonNativeTools) automationSuggestionsDismiss(
 	readScope, err := n.nativeProfileReadScope(ctx, scope)
 	if err != nil {
 		return toolspkg.ToolResult{}, err
+	}
+	if input.Job != nil {
+		return toolspkg.ToolResult{}, nativeAutomationValidationError(req.ToolID, errors.New("dismiss does not accept a job"))
 	}
 	dismissed, err := n.automationManager().DismissSuggestion(
 		ctx,
@@ -127,4 +150,10 @@ func decodeAutomationSuggestionActionInput(
 	input.WorkspaceID = workspaceID
 	input.SuggestionID = suggestionID
 	return input, nil
+}
+
+func nativeSuggestionPersonOnly(id toolspkg.ToolID) error {
+	denied := toolspkg.NewToolError("person_only", id, "Only the operator can accept a routine or edit a suggestion.", automationpkg.ErrSuggestionPersonOnly)
+	denied.HTTPStatus, denied.PublicMessage = 403, denied.Message
+	return denied
 }

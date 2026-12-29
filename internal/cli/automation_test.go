@@ -335,7 +335,10 @@ func TestAutomationSuggestionsResolveWorkspaceAndPreserveStructuredOutput(t *tes
 			_ context.Context,
 			workspaceID string,
 			suggestionID string,
-		) (AutomationSuggestionAcceptanceRecord, error) {
+			job *AutomationJobCreateRequest) (AutomationSuggestionAcceptanceRecord, error) {
+			if job != nil {
+				t.Fatalf("unexpected edit: %+v", job)
+			}
 			if workspaceID != "ws-alpha" || suggestionID != pending.ID {
 				t.Fatalf("AcceptAutomationSuggestion(%q, %q), want ws-alpha/%s", workspaceID, suggestionID, pending.ID)
 			}
@@ -401,6 +404,30 @@ func TestAutomationSuggestionsResolveWorkspaceAndPreserveStructuredOutput(t *tes
 	if workspaceLookups != 3 {
 		t.Fatalf("workspace lookups = %d, want 3 exact command resolutions", workspaceLookups)
 	}
+}
+
+func TestAutomationSuggestionEdit(t *testing.T) {
+	t.Parallel()
+	t.Run("Should send the edited schedule in the acceptance request", func(t *testing.T) {
+		t.Parallel()
+		var edited *AutomationJobCreateRequest
+		deps := newDefaultProfileTestDeps(t, &stubClient{
+			getWorkspaceFn: func(context.Context, string) (WorkspaceDetailRecord, error) {
+				return WorkspaceDetailRecord{Workspace: WorkspaceRecord{ID: "ws-alpha"}}, nil
+			},
+			acceptAutomationSuggestionFn: func(_ context.Context, workspaceID, suggestionID string, job *AutomationJobCreateRequest) (AutomationSuggestionAcceptanceRecord, error) {
+				if workspaceID != "ws-alpha" || suggestionID != "s1" {
+					t.Fatalf("wrong suggestion: %s/%s", workspaceID, suggestionID)
+				}
+				edited = job
+				return AutomationSuggestionAcceptanceRecord{}, nil
+			},
+		})
+		_, _, err := executeRootCommand(t, deps, "automation", "suggestions", "--workspace", "alpha", "accept", "s1", "--job", `{"scope":"workspace","name":"Report","agent_name":"coder","schedule":{"mode":"cron","expr":"0 9 * * 3"}}`, "-o", "json")
+		if err != nil || edited == nil || edited.Schedule.Expr != "0 9 * * 3" {
+			t.Fatalf("edit = %+v, %v", edited, err)
+		}
+	})
 }
 
 func TestAutomationJobsUpdateScheduleReliability(t *testing.T) {

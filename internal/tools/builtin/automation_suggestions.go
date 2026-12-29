@@ -20,8 +20,8 @@ func automationSuggestionDescriptors() []toolspkg.Descriptor {
 			toolspkg.ToolIDAutomationSuggestionsAccept,
 			"automation_suggestions_accept",
 			"Automation Suggestions Accept",
-			"Accept one workspace suggestion and create its validated automation Job.",
-			automationSuggestionActionInputSchema,
+			"Accept a suggestion. Only the operator can accept a routine or supply an edited job.",
+			automationSuggestionAcceptInputSchema,
 			toolspkg.RiskMutating,
 			false,
 			false,
@@ -32,7 +32,7 @@ func automationSuggestionDescriptors() []toolspkg.Descriptor {
 			toolspkg.ToolIDAutomationSuggestionsDismiss,
 			"automation_suggestions_dismiss",
 			"Automation Suggestions Dismiss",
-			"Durably dismiss one workspace suggestion so it is not emitted again.",
+			"Dismiss a suggestion. A routine can appear again after 30 days.",
 			automationSuggestionActionInputSchema,
 			toolspkg.RiskDestructive,
 			false,
@@ -58,6 +58,17 @@ const automationSuggestionActionInputSchema = `{
 	"properties":{
 		"workspace":{"type":"string"},
 		"suggestion_id":{"type":"string"}
+	},
+	"additionalProperties":false
+}`
+
+var automationSuggestionAcceptInputSchema = `{
+	"type":"object",
+	"required":["suggestion_id"],
+	"properties":{
+		"workspace":{"type":"string"},
+		"suggestion_id":{"type":"string"},
+ "job":` + automationJobCreateInputSchema + `
 	},
 	"additionalProperties":false
 }`

@@ -6,6 +6,7 @@ import (
 	"fmt"
 
 	"github.com/compozy/compozy/internal/resources"
+	"github.com/compozy/compozy/internal/workspaceaccess"
 )
 
 func (m *Manager) recoverAcceptedSuggestionsLocked(ctx context.Context) error {
@@ -15,7 +16,16 @@ func (m *Manager) recoverAcceptedSuggestionsLocked(ctx context.Context) error {
 	}
 	for i := range accepted {
 		suggestion := &accepted[i]
-		prepared, prepareErr := m.prepareSuggestedJob(ctx, suggestion)
+		// A restart has no request actor. Restore the operator attribution only
+		// from the job that acceptance persisted, never from a pending draft.
+		recoveryCtx := ctx
+		if suggestion.Payload.AuthoredBy == "operator" {
+			recoveryCtx = workspaceaccess.WithOrigin(ctx, workspaceaccess.Origin{Kind: workspaceaccess.ActorHuman})
+		}
+		prepared, prepareErr := m.prepareSuggestedJob(recoveryCtx, suggestion)
+		if !suggestion.Payload.CreatedAt.IsZero() {
+			prepared.GrantCeiling = suggestion.Payload.GrantCeiling
+		}
 		if prepareErr != nil {
 			return prepareErr
 		}
