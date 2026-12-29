@@ -40,7 +40,7 @@ func validateStoredJob(ctx context.Context, scope resources.ResourceScope, recor
 			}
 		}
 	}
-	record.Job.AuthorWordsJSON = record.Words
+	record.AuthorWordsJSON = record.Words
 	job, err := validateJobResourceSpec(ctx, scope, record.Job)
 	return storedJob{Job: job, Words: record.Words}, err
 }

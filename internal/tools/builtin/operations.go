@@ -4,7 +4,7 @@ import toolspkg "github.com/compozy/compozy/internal/tools"
 
 func operationDescriptors() []toolspkg.Descriptor {
 	sets := []toolspkg.ToolsetID{toolspkg.ToolsetIDAuthoredContext}
-	tags := []string{descriptorKeywordAgents, "instances"}
+	tags := []string{descriptorKeywordAgents, descriptorKeywordInstances}
 	return []toolspkg.Descriptor{
 		nativeDescriptor(
 			toolspkg.ToolIDOperationList,

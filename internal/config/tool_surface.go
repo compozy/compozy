@@ -78,7 +78,7 @@ var (
 		toolSurfaceDefaultsAgentPath:                               ConfigValueString,
 		"user_scope.work_dir":                                      ConfigValueString,
 		"remote.push.enabled":                                      ConfigValueBool,
-		"remote.push.reminder_delays":                              ConfigValueStringSlice,
+		remoteReminderDelaysPath:                                   ConfigValueStringSlice,
 		"remote.push.quiet_hours":                                  ConfigValueString,
 		"remote.push.preview":                                      ConfigValueString,
 		"defaults.provider":                                        ConfigValueString,
@@ -311,7 +311,7 @@ func ClassifyToolConfigPath(path []string) (PathPolicy, error) {
 		policy.Kind = kind
 		return policy, nil
 	}
-	if len(clean) == 4 && clean[0] == "agents" && clean[1] == "heartbeat" && clean[2] == "triage_models" {
+	if len(clean) == 4 && clean[0] == AgentsDirName && clean[1] == "heartbeat" && clean[2] == "triage_models" {
 		policy.Kind = ConfigValueString
 		return policy, nil
 	}

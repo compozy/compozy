@@ -55,12 +55,6 @@ func CloneRolesConfig(source *RolesConfig) RolesConfig {
 	}
 }
 
-func (c RoleConfig) clone() RoleConfig {
-	c.ACPOptions = CloneACPOptionSelections(c.ACPOptions)
-	c.FallbackChain = cloneRoleFallbacks(c.FallbackChain)
-	return c
-}
-
 func cloneRoleFallbacks(source []RoleFallback) []RoleFallback {
 	if source == nil {
 		return nil
@@ -86,6 +80,12 @@ type RoleConfig struct {
 	// ACPOptions selects provider-advertised typed session configuration values.
 	ACPOptions    []ACPOptionSelection `toml:"acp_options,omitempty"`
 	FallbackChain []RoleFallback       `toml:"fallback_chain,omitempty"`
+}
+
+func (c RoleConfig) clone() RoleConfig {
+	c.ACPOptions = CloneACPOptionSelections(c.ACPOptions)
+	c.FallbackChain = cloneRoleFallbacks(c.FallbackChain)
+	return c
 }
 
 // RoleFallback is one ordered invocation fallback route.

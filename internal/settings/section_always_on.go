@@ -2,7 +2,7 @@ package settings
 
 import (
 	"context"
-	"errors"
+	"fmt"
 	"slices"
 	"strings"
 
@@ -79,7 +79,7 @@ func (s *service) updateAlwaysOnSection(ctx context.Context, req SectionUpdateRe
 		return MutationResult{}, err
 	}
 	if req.AlwaysOn == nil {
-		return MutationResult{}, validationError(errors.New("Specify the always-on settings."))
+		return MutationResult{}, fmt.Errorf("%w: %s", ErrValidation, "Specify the always-on settings.")
 	}
 	desired, changed := alwaysOnChanges(&cfg, req.AlwaysOn)
 	cfg.Agents.AlwaysOn = desired.Config

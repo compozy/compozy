@@ -19,7 +19,7 @@ func (m *Manager) recoverAcceptedSuggestionsLocked(ctx context.Context) error {
 		// A restart has no request actor. Restore the operator attribution only
 		// from the job that acceptance persisted, never from a pending draft.
 		recoveryCtx := ctx
-		if suggestion.Payload.AuthoredBy == "operator" {
+		if suggestion.Payload.AuthoredBy == jobAuthorOperator {
 			recoveryCtx = workspaceaccess.WithOrigin(ctx, workspaceaccess.Origin{Kind: workspaceaccess.ActorHuman})
 		}
 		prepared, prepareErr := m.prepareSuggestedJob(recoveryCtx, suggestion)

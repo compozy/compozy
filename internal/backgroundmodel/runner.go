@@ -61,9 +61,15 @@ func New(prepare Prepare) Runner {
 	return &runner{prepare: prepare, idle: make(chan struct{}, 2)}
 }
 
+func (req Request) valid() bool {
+	hasTarget := strings.TrimSpace(req.InstanceID) != "" ||
+		(req.Role == RoleActionReview && strings.TrimSpace(req.SessionID) != "")
+	return (req.Role == RoleActionReview || req.Role == RoleBackground) &&
+		hasTarget && strings.TrimSpace(req.Prompt) != "" && req.Timeout > 0
+}
+
 func (r *runner) Run(ctx context.Context, req Request) (Response, error) {
-	if req.Role != RoleActionReview && req.Role != RoleBackground ||
-		(strings.TrimSpace(req.InstanceID) == "" && (req.Role != RoleActionReview || strings.TrimSpace(req.SessionID) == "")) || strings.TrimSpace(req.Prompt) == "" || req.Timeout <= 0 {
+	if !req.valid() {
 		return Response{}, errors.New("invalid background model request")
 	}
 	ctx, cancel := context.WithTimeout(ctx, req.Timeout)
@@ -110,7 +116,7 @@ func (r *runner) Run(ctx context.Context, req Request) (Response, error) {
 	return Response{JSON: raw, Choice: call.Choice}, nil
 }
 
-func compileSchema(raw json.RawMessage) (*jsonschema.Schema, error) {
+func compileSchema(raw []byte) (*jsonschema.Schema, error) {
 	value, err := jsonschema.UnmarshalJSON(bytes.NewReader(raw))
 	if err != nil || !jsontext.Value(raw).IsValid() {
 		return nil, errors.New("invalid background model schema")

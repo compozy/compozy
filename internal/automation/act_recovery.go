@@ -189,7 +189,9 @@ func (m *Manager) finishAct(
 		return err
 	}
 	if done, ok := m.actWaiters.LoadAndDelete(run.ID); ok {
-		close(done.(chan struct{}))
+		if ready, valid := done.(chan struct{}); valid {
+			close(ready)
+		}
 	}
 	if run.FireID != "" && status == RunFailed {
 		m.reviewFailedRun(ctx, run.ID)
@@ -208,10 +210,10 @@ func actPrompt(run Run, prompt string) (string, error) {
 	if string(raw) == "[]" || string(raw) == "null" {
 		return prompt, nil
 	}
-	return prompt + "\n\nComplete each required read. Count tool calls from 1. Return a JSON object with read_evidence and answer. " +
-		"Each read_evidence entry needs read_id, tool_id, call_seq, resource_ref, summary and complete.\n" + string(
-		raw,
-	), nil
+	return prompt + "\n\nComplete each required read. Count tool calls from 1. " +
+		"Return a JSON object with read_evidence and answer. " +
+		"Each read_evidence entry needs read_id, tool_id, call_seq, resource_ref, summary and complete.\n" +
+		string(raw), nil
 }
 
 func verifyActReads(run Run, text string, details map[string]any) error {
@@ -235,11 +237,9 @@ func verifyActReads(run Run, text string, details map[string]any) error {
 	if err := json.Unmarshal([]byte(text), &reply); err != nil {
 		reply.Evidence = nil
 	}
-	out := heartbeat.VerifyRequiredReads(
-		record.Reads,
-		record.Calls,
-		heartbeat.TriageOutcome{ReadAudit: agentinstance.ReadAudit{ReadEvidence: reply.Evidence}},
-	)
+	var outcome heartbeat.TriageOutcome
+	outcome.ReadEvidence = reply.Evidence
+	out := heartbeat.VerifyRequiredReads(record.Reads, record.Calls, outcome)
 	details["read_status"] = out.ReadStatus
 	if len(out.UnsatisfiedReads) > 0 {
 		details["unsatisfied_reads"] = out.UnsatisfiedReads

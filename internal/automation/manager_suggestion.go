@@ -90,20 +90,8 @@ func (m *Manager) AcceptSuggestion(
 	if err != nil {
 		return SuggestionAcceptance{}, err
 	}
-	if (suggestion.Source == SuggestionSourceUsage || opt.Job != nil) && !opt.Operator {
-		return SuggestionAcceptance{}, ErrSuggestionPersonOnly
-	}
-	if suggestion.Status != SuggestionStatusPending {
-		return SuggestionAcceptance{}, ErrSuggestionResolved
-	}
-	if opt.Job != nil {
-		if opt.Job.Scope != "" && opt.Job.Scope != AutomationScopeWorkspace ||
-			opt.Job.WorkspaceID != "" && opt.Job.WorkspaceID != workspaceID ||
-			opt.Job.ProfileID != "" && opt.Job.ProfileID != profileID {
-			return SuggestionAcceptance{}, ErrSuggestionScope
-		}
-		suggestion.Payload = cloneJob(*opt.Job)
-		suggestion.Payload.ProfileID = suggestion.ProfileID
+	if err := validateSuggestionAcceptance(&suggestion, opt, profileID, workspaceID); err != nil {
+		return SuggestionAcceptance{}, err
 	}
 	prepared, err := m.prepareSuggestedJob(ctx, &suggestion)
 	if err != nil {
@@ -148,7 +136,7 @@ func (m *Manager) AcceptSuggestion(
 			return err
 		}
 	}
-	accepted, err := m.store.AcceptSuggestionJob(ctx, suggestion, jobExists, putResource)
+	accepted, err := m.store.AcceptSuggestionJob(ctx, &suggestion, jobExists, putResource)
 	if err != nil {
 		return SuggestionAcceptance{}, err
 	}
@@ -161,6 +149,29 @@ func (m *Manager) AcceptSuggestion(
 		return SuggestionAcceptance{}, err
 	}
 	return SuggestionAcceptance{Suggestion: accepted, Job: created}, nil
+}
+
+func validateSuggestionAcceptance(
+	suggestion *Suggestion,
+	opt SuggestionAcceptanceOptions,
+	profileID, workspaceID string,
+) error {
+	if (suggestion.Source == SuggestionSourceUsage || opt.Job != nil) && !opt.Operator {
+		return ErrSuggestionPersonOnly
+	}
+	if suggestion.Status != SuggestionStatusPending {
+		return ErrSuggestionResolved
+	}
+	if opt.Job != nil {
+		if opt.Job.Scope != "" && opt.Job.Scope != AutomationScopeWorkspace ||
+			opt.Job.WorkspaceID != "" && opt.Job.WorkspaceID != workspaceID ||
+			opt.Job.ProfileID != "" && opt.Job.ProfileID != profileID {
+			return ErrSuggestionScope
+		}
+		suggestion.Payload = cloneJob(*opt.Job)
+		suggestion.Payload.ProfileID = suggestion.ProfileID
+	}
+	return nil
 }
 
 // Projection follows commit. Recovery can replay a committed definition if the runtime stops here.

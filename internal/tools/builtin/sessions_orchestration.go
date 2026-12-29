@@ -7,7 +7,7 @@ import (
 )
 
 func sessionOrchestrationDescriptors() []toolspkg.Descriptor {
-	return []toolspkg.Descriptor{
+	descriptors := []toolspkg.Descriptor{
 		orchestrationDescriptor(
 			toolspkg.ToolIDSessionCompact,
 			"session_compact",
@@ -56,6 +56,12 @@ func sessionOrchestrationDescriptors() []toolspkg.Descriptor {
 			false,
 			true,
 		),
+	}
+	return append(descriptors, sessionDecisionDescriptors()...)
+}
+
+func sessionDecisionDescriptors() []toolspkg.Descriptor {
+	return []toolspkg.Descriptor{
 		orchestrationDescriptor(
 			toolspkg.ToolIDApprovalList, "approval_list", "List pending approvals",
 			"List held actions for your session and the sessions you started.",
@@ -298,7 +304,8 @@ const sessionApproveOutputSchema = `{
 	"oneOf":[{"required":["request_id"]},{"required":["approval_id"]}],
 	"properties":{
 		"outcome":{"type":"string","enum":["applied","already-resolved","resolved-after-restart","queue-full"]},
-		"approval_id":{"type":"string"},"request_id":{"type":"string"},"decision":{"type":"string"},"resolved_decision":{"type":"string"}
+		"approval_id":{"type":"string"},"request_id":{"type":"string"},` +
+	`"decision":{"type":"string"},"resolved_decision":{"type":"string"}
 	},
 	"additionalProperties":false
 }`

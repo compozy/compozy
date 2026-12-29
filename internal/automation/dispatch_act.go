@@ -40,7 +40,11 @@ func actRevision(job Job) string {
 	data, err := json.Marshal(struct {
 		Profile, Workspace, Agent, Author, Level, Grant, Words, Prompt string
 		Reads                                                          any
-	}{job.ProfileID, job.WorkspaceID, job.AgentName, job.AuthoredBy, job.AuthorLevel, job.GrantCeiling, job.AuthorWordsJSON, job.Prompt, job.RequiredReads}, json.Deterministic(true))
+	}{
+		Profile: job.ProfileID, Workspace: job.WorkspaceID, Agent: job.AgentName,
+		Author: job.AuthoredBy, Level: job.AuthorLevel, Grant: job.GrantCeiling,
+		Words: job.AuthorWordsJSON, Prompt: job.Prompt, Reads: job.RequiredReads,
+	}, json.Deterministic(true))
 	if err != nil {
 		return ""
 	}
@@ -48,8 +52,8 @@ func actRevision(job Job) string {
 }
 
 func isActRun(run Run) bool {
-	revision, _ := run.Metadata["act_revision"].(string)
-	return revision != "" || run.QueueMessageID != ""
+	revision, ok := run.Metadata["act_revision"].(string)
+	return (ok && revision != "") || run.QueueMessageID != ""
 }
 
 func (d *Dispatcher) dispatchAct(ctx context.Context, req DispatchRequest, run *Run, attempt int) (*Run, error) {
@@ -110,8 +114,8 @@ func (d *Dispatcher) dispatchAct(ctx context.Context, req DispatchRequest, run *
 }
 
 func (d *Dispatcher) enqueueAct(ctx context.Context, repo actStore, run Run) (Run, error) {
-	prompt, _ := run.Metadata["act_prompt"].(string)
-	if prompt == "" {
+	prompt, ok := run.Metadata["act_prompt"].(string)
+	if !ok || prompt == "" {
 		return run, errors.New("automation: missing Act prompt")
 	}
 	prompt, err := actPrompt(run, prompt)

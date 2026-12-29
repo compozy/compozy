@@ -10,8 +10,11 @@ import (
 	"github.com/compozy/compozy/internal/workspaceaccess"
 )
 
+const jobAuthorOperator = "operator"
+
 // DeliveryModeWarning applies only to new instance jobs through v0.9.
-const DeliveryModeWarning = "Warning: this schedule only checks and reports. Use --delivery-mode act to run the instruction.\n" +
+const DeliveryModeWarning = "Warning: this schedule only checks and reports. " +
+	"Use --delivery-mode act to run the instruction.\n" +
 	"The default changes to act in v0.10.0."
 
 // WithDeliveryDefault reports the compatibility default on the creation response only.
@@ -36,7 +39,7 @@ func (m *Manager) setJobAuthor(ctx context.Context, job *Job, operatorInstructio
 	case origin.Kind == workspaceaccess.ActorExtension || origin.Kind == workspaceaccess.ActorApp:
 		job.AuthoredBy = "package"
 	case origin.Kind == workspaceaccess.ActorHuman:
-		job.AuthoredBy = "operator"
+		job.AuthoredBy = jobAuthorOperator
 		if operatorInstruction {
 			words = append(words, job.Prompt)
 		}

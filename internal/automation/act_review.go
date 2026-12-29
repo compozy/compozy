@@ -31,7 +31,7 @@ func (m *Manager) ActOwnerWords(ctx context.Context, sessionID, turnID string) (
 }
 
 func actOwnerWords(job Job) ([]string, time.Time, error) {
-	if job.AuthoredBy != "operator" && job.AuthoredBy != "agent" {
+	if job.AuthoredBy != jobAuthorOperator && job.AuthoredBy != "agent" {
 		return nil, time.Time{}, nil
 	}
 	var words []string

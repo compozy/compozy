@@ -64,6 +64,15 @@ func (m *Manager) StartJob(ctx context.Context, id string, waitTimeout time.Dura
 			return Run{}, ctx.Err()
 		}
 	}
+	return waitManualDispatch(ctx, admitted, done, waitTimeout)
+}
+
+func waitManualDispatch(
+	ctx context.Context,
+	admitted <-chan Run,
+	done <-chan manualDispatchResult,
+	waitTimeout time.Duration,
+) (Run, error) {
 	var receipt Run
 	select {
 	case receipt = <-admitted:

@@ -44,7 +44,7 @@ func bootConsumedGlobalPath(clean []string) bool {
 
 // IsMonthlyBudgetConfigPath identifies limits that only the operator manages in the home configuration.
 func IsMonthlyBudgetConfigPath(path []string) bool {
-	return len(path) == 3 && path[0] == "agents" && path[1] == "always_on" &&
+	return len(path) == 3 && path[0] == AgentsDirName && path[1] == "always_on" &&
 		(path[2] == "monthly_token_limit" || path[2] == "monthly_usd_limit")
 }
 

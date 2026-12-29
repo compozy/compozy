@@ -64,14 +64,21 @@ type routineAnswer struct {
 	Sessions  []string `json:"sessions"`
 }
 
-// SuggestRoutines proposes schedules only. Acceptance owns job creation.
-func SuggestRoutines(ctx context.Context, in RoutineInput) (int, error) {
+func (in *RoutineInput) validate() error {
 	if in.ProfileID == "" || in.WorkspaceID == "" || in.InstanceID == "" || in.AgentName == "" || in.Now.IsZero() ||
 		in.Store == nil ||
 		in.Runner == nil {
-		return 0, errors.New(
+		return errors.New(
 			"automation: routine suggestions require a workspace, profile, instance, clock, store and model",
 		)
+	}
+	return nil
+}
+
+// SuggestRoutines proposes schedules only. Acceptance owns job creation.
+func SuggestRoutines(ctx context.Context, in RoutineInput) (int, error) {
+	if err := in.validate(); err != nil {
+		return 0, err
 	}
 	if in.PendingCap <= 0 {
 		in.PendingCap = DefaultSuggestionPendingCap
@@ -80,21 +87,7 @@ func SuggestRoutines(ctx context.Context, in RoutineInput) (int, error) {
 	if err != nil {
 		return 0, err
 	}
-	blocked := make(map[string]bool)
-	available := min(in.PendingCap, DefaultSuggestionPendingCap)
-	for _, item := range in.Existing {
-		if item.ProfileID != in.ProfileID || item.WorkspaceID != in.WorkspaceID {
-			continue
-		}
-		if item.Status == SuggestionStatusPending {
-			available--
-		}
-		if item.Status == SuggestionStatusDismissed && item.ResolvedAt != nil &&
-			!item.ResolvedAt.Add(RoutineWindow).After(in.Now) {
-			continue
-		}
-		blocked[item.DedupKey] = true
-	}
+	available, blocked := routineCapacity(&in)
 	created, attempts := 0, 0
 	for _, group := range groups {
 		if created >= available || attempts >= maxRoutineGroups {
@@ -124,6 +117,26 @@ func SuggestRoutines(ctx context.Context, in RoutineInput) (int, error) {
 		}
 	}
 	return created, nil
+}
+
+func routineCapacity(in *RoutineInput) (int, map[string]bool) {
+	blocked := make(map[string]bool)
+	available := min(in.PendingCap, DefaultSuggestionPendingCap)
+	for i := range in.Existing {
+		item := &in.Existing[i]
+		if item.ProfileID != in.ProfileID || item.WorkspaceID != in.WorkspaceID {
+			continue
+		}
+		if item.Status == SuggestionStatusPending {
+			available--
+		}
+		if item.Status == SuggestionStatusDismissed && item.ResolvedAt != nil &&
+			!item.ResolvedAt.Add(RoutineWindow).After(in.Now) {
+			continue
+		}
+		blocked[item.DedupKey] = true
+	}
+	return available, blocked
 }
 
 func confirmRoutine(ctx context.Context, in *RoutineInput, group *routineGroup) (*Suggestion, error) {
@@ -156,39 +169,10 @@ func confirmRoutine(ctx context.Context, in *RoutineInput, group *routineGroup) 
 	if schedule.Validate("schedule") != nil {
 		return nil, nil
 	}
-	cited := make(map[string]bool, len(answer.Sessions))
-	for _, id := range answer.Sessions {
-		if cited[id] {
-			return nil, nil
-		}
-		cited[id] = true
-	}
-	evidence := make([]model.SuggestionEvidence, 0, len(cited))
-	var prompt string
-	for _, msg := range examples {
-		if !cited[msg.SessionID] {
-			continue
-		}
-		if prompt == "" {
-			prompt = msg.Text
-		}
-		evidence = append(
-			evidence,
-			model.SuggestionEvidence{SessionID: msg.SessionID, MessageID: msg.MessageID, OccurredAt: msg.OccurredAt},
-		)
-	}
-	if len(evidence) != len(cited) {
+	prompt, evidence := group.evidence(answer.Sessions)
+	if len(evidence) == 0 {
 		return nil, nil
 	}
-	for _, item := range group.repeats {
-		if cited[item.SessionID] {
-			evidence = append(evidence, item)
-		}
-	}
-	slices.SortStableFunc(
-		evidence,
-		func(a, b model.SuggestionEvidence) int { return b.OccurredAt.Compare(a.OccurredAt) },
-	)
 	// Only operator text can become the proposed instruction. The model selects a frequency and citations.
 	key := routineKey(prompt)
 	return &Suggestion{
@@ -236,6 +220,43 @@ type routineGroup struct {
 	repeats  []model.SuggestionEvidence
 }
 
+func (group *routineGroup) evidence(sessions []string) (string, []model.SuggestionEvidence) {
+	cited := make(map[string]bool, len(sessions))
+	for _, id := range sessions {
+		if cited[id] {
+			return "", nil
+		}
+		cited[id] = true
+	}
+	evidence := make([]model.SuggestionEvidence, 0, len(cited))
+	var prompt string
+	for _, msg := range group.examples {
+		if !cited[msg.SessionID] {
+			continue
+		}
+		if prompt == "" {
+			prompt = msg.Text
+		}
+		evidence = append(
+			evidence,
+			model.SuggestionEvidence{SessionID: msg.SessionID, MessageID: msg.MessageID, OccurredAt: msg.OccurredAt},
+		)
+	}
+	if len(evidence) != len(cited) {
+		return "", nil
+	}
+	for _, item := range group.repeats {
+		if cited[item.SessionID] {
+			evidence = append(evidence, item)
+		}
+	}
+	slices.SortStableFunc(
+		evidence,
+		func(a, b model.SuggestionEvidence) int { return b.OccurredAt.Compare(a.OccurredAt) },
+	)
+	return prompt, evidence
+}
+
 type trigram [3]rune
 
 // Use the newest message as each group's representative. Posting lists count
@@ -252,10 +273,7 @@ func routineGroups(ctx context.Context, in *RoutineInput) ([]routineGroup, error
 			return nil, err
 		}
 		msg := messages[i]
-		if msg.ProfileID != in.ProfileID || msg.WorkspaceID != in.WorkspaceID || msg.SessionID == "" ||
-			msg.MessageID == "" ||
-			msg.OccurredAt.Before(since) ||
-			msg.OccurredAt.After(in.Now) {
+		if !in.includesMessage(&msg, since) {
 			continue
 		}
 		id := [2]string{msg.SessionID, msg.MessageID}
@@ -276,20 +294,7 @@ func routineGroups(ctx context.Context, in *RoutineInput) ([]routineGroup, error
 		for n := 0; n+3 <= len(runes); n++ {
 			parts[trigram(runes[n:n+3])] = struct{}{}
 		}
-		counts := make(map[int]int)
-		for part := range parts {
-			for _, index := range postings[part] {
-				counts[index]++
-			}
-		}
-		// A Dice coefficient of 0.70 admits small wording changes for model confirmation.
-		best, score := -1, 0.70
-		for index, shared := range counts {
-			overlap := 2 * float64(shared) / float64(groups[index].size+len(parts))
-			if overlap > score || overlap == score && (best < 0 || index < best) {
-				best, score = index, overlap
-			}
-		}
+		best := matchingRoutine(groups, postings, parts)
 		if best < 0 {
 			for part := range parts {
 				postings[part] = append(postings[part], len(groups))
@@ -297,23 +302,7 @@ func routineGroups(ctx context.Context, in *RoutineInput) ([]routineGroup, error
 			groups = append(groups, routineGroup{size: len(parts), examples: []RoutineMessage{msg}})
 			continue
 		}
-		group := &groups[best]
-		idx := slices.IndexFunc(
-			group.examples,
-			func(prev RoutineMessage) bool { return prev.SessionID == msg.SessionID },
-		)
-		if idx >= 0 && group.examples[idx].Text == msg.Text {
-			group.repeats = append(
-				group.repeats,
-				model.SuggestionEvidence{
-					SessionID:  msg.SessionID,
-					MessageID:  msg.MessageID,
-					OccurredAt: msg.OccurredAt,
-				},
-			)
-		} else if idx < 0 && len(group.examples) < maxRoutineExamples {
-			group.examples = append(group.examples, msg)
-		}
+		groups[best].addExample(msg)
 	}
 	var candidates []routineGroup
 	for _, g := range groups {
@@ -323,4 +312,47 @@ func routineGroups(ctx context.Context, in *RoutineInput) ([]routineGroup, error
 	}
 	slices.SortStableFunc(candidates, func(a, b routineGroup) int { return len(b.examples) - len(a.examples) })
 	return candidates, nil
+}
+
+func (in *RoutineInput) includesMessage(msg *RoutineMessage, since time.Time) bool {
+	return msg.ProfileID == in.ProfileID && msg.WorkspaceID == in.WorkspaceID &&
+		msg.SessionID != "" && msg.MessageID != "" &&
+		!msg.OccurredAt.Before(since) && !msg.OccurredAt.After(in.Now)
+}
+
+func matchingRoutine(groups []routineGroup, postings map[trigram][]int, parts map[trigram]struct{}) int {
+	counts := make(map[int]int)
+	for part := range parts {
+		for _, index := range postings[part] {
+			counts[index]++
+		}
+	}
+	// A Dice coefficient of 0.70 admits small wording changes for model confirmation.
+	best, score := -1, 0.70
+	for index, shared := range counts {
+		overlap := 2 * float64(shared) / float64(groups[index].size+len(parts))
+		if overlap > score || overlap == score && (best < 0 || index < best) {
+			best, score = index, overlap
+		}
+	}
+	return best
+}
+
+func (group *routineGroup) addExample(msg RoutineMessage) {
+	idx := slices.IndexFunc(
+		group.examples,
+		func(prev RoutineMessage) bool { return prev.SessionID == msg.SessionID },
+	)
+	if idx >= 0 && group.examples[idx].Text == msg.Text {
+		group.repeats = append(
+			group.repeats,
+			model.SuggestionEvidence{
+				SessionID:  msg.SessionID,
+				MessageID:  msg.MessageID,
+				OccurredAt: msg.OccurredAt,
+			},
+		)
+	} else if idx < 0 && len(group.examples) < maxRoutineExamples {
+		group.examples = append(group.examples, msg)
+	}
 }

@@ -86,18 +86,22 @@ func sameJobDefinition(left Job, right Job) bool {
 		left.WorkspaceID == right.WorkspaceID &&
 		left.Prompt == right.Prompt &&
 		sameSchedule(left.Schedule, right.Schedule) &&
-		left.TargetInstanceScope == right.TargetInstanceScope &&
-		left.EffectiveDeliveryMode() == right.EffectiveDeliveryMode() &&
-		left.AuthoredBy == right.AuthoredBy && left.AuthorLevel == right.AuthorLevel &&
-		left.AuthorWordsJSON == right.AuthorWordsJSON && left.GrantCeiling == right.GrantCeiling &&
-		left.RespectsQuietWindow() == right.RespectsQuietWindow() && left.SameExpiry(right) &&
-		slices.EqualFunc(left.RequiredReads, right.RequiredReads, sameRequiredRead) &&
+		sameJobDelivery(&left, &right) &&
 		sameJobTaskConfig(left.Task, right.Task) &&
 		left.RetiredTarget == right.RetiredTarget &&
 		sameLoopTarget(left.LoopTarget, right.LoopTarget) &&
 		left.Enabled == right.Enabled &&
 		sameJobLimits(left, right) &&
 		left.Source == right.Source
+}
+
+func sameJobDelivery(left, right *Job) bool {
+	return left.TargetInstanceScope == right.TargetInstanceScope &&
+		left.EffectiveDeliveryMode() == right.EffectiveDeliveryMode() &&
+		left.AuthoredBy == right.AuthoredBy && left.AuthorLevel == right.AuthorLevel &&
+		left.AuthorWordsJSON == right.AuthorWordsJSON && left.GrantCeiling == right.GrantCeiling &&
+		left.RespectsQuietWindow() == right.RespectsQuietWindow() && left.SameExpiry(*right) &&
+		slices.EqualFunc(left.RequiredReads, right.RequiredReads, sameRequiredRead)
 }
 
 func sameJobLimits(left Job, right Job) bool {

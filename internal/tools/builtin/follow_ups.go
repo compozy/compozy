@@ -9,8 +9,10 @@ const followUpDate = `"due_at":{"type":"string","format":"date-time"},"due_date_
 const followUpListSchema = `{"type":"object","properties":{` + followUpTarget + `,"state":{"type":"string","enum":["open","snoozed","done","dismissed"]}},"additionalProperties":false}`
 
 const followUpAddSchema = `{"type":"object","required":["title"],"properties":{` + followUpTarget + `,` + followUpDate + `,
-"title":{"type":"string"},"kind":{"type":"string","enum":["commitment","reply"]},"owner":{"type":"string","enum":["person","agent","third_party"]},
-"person":{"type":"string"},"subject":{"type":"string"},"source_tool":{"type":"string"},"source_account":{"type":"string"},"source_ref":{"type":"string"}
+"title":{"type":"string"},"kind":{"type":"string","enum":["commitment","reply"]},` +
+	`"owner":{"type":"string","enum":["person","agent","third_party"]},
+"person":{"type":"string"},"subject":{"type":"string"},"source_tool":{"type":"string"},` +
+	`"source_account":{"type":"string"},"source_ref":{"type":"string"}
 },"additionalProperties":false}`
 
 const followUpUpdateSchema = `{"type":"object","required":["follow_up_id"],"properties":{` + followUpTarget + `,` + followUpDate + `,
@@ -24,9 +26,21 @@ func followUpDescriptors() []toolspkg.Descriptor {
 		id                               toolspkg.ToolID
 		name, title, description, schema string
 	}{
-		{toolspkg.ToolIDFollowUpList, "follow_up_list", "List follow-ups", "List commitments and expected replies for an agent instance.", followUpListSchema},
-		{toolspkg.ToolIDFollowUpAdd, "follow_up_add", "Add a follow-up", "Record a commitment or an expected reply. Include the source if available.", followUpAddSchema},
-		{toolspkg.ToolIDFollowUpUpdate, "follow_up_update", "Update a follow-up", "Change the due date, snooze or complete a follow-up with evidence. Only the operator can dismiss it.", followUpUpdateSchema},
+		{
+			toolspkg.ToolIDFollowUpList, "follow_up_list", "List follow-ups",
+			"List commitments and expected replies for an agent instance.",
+			followUpListSchema,
+		},
+		{
+			toolspkg.ToolIDFollowUpAdd, "follow_up_add", "Add a follow-up",
+			"Record a commitment or an expected reply. Include the source if available.",
+			followUpAddSchema,
+		},
+		{
+			toolspkg.ToolIDFollowUpUpdate, "follow_up_update", "Update a follow-up",
+			"Change the due date, snooze or complete a follow-up with evidence. Only the operator can dismiss it.",
+			followUpUpdateSchema,
+		},
 	} {
 		read := op.id == toolspkg.ToolIDFollowUpList
 		risk := toolspkg.RiskMutating
@@ -48,7 +62,7 @@ func followUpDescriptors() []toolspkg.Descriptor {
 				[]toolspkg.ToolsetID{
 					toolspkg.ToolsetIDAuthoredContext,
 				},
-				[]string{descriptorKeywordAgents, "instances"},
+				[]string{descriptorKeywordAgents, descriptorKeywordInstances},
 				[]string{"follow-up", op.name},
 			),
 		)

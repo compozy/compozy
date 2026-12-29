@@ -45,11 +45,8 @@ func (c AgentsConfig) Validate() error {
 	if err := c.AlwaysOn.validateCheckInTools(); err != nil {
 		return err
 	}
-	if c.AlwaysOn.MonthlyTokenLimit < 0 {
-		return errors.New("agents.always_on.monthly_token_limit must be nonnegative")
-	}
-	if usd := c.AlwaysOn.MonthlyUSDLimit; usd < 0 || math.IsNaN(usd) || math.IsInf(usd, 0) {
-		return errors.New("agents.always_on.monthly_usd_limit must be finite and nonnegative")
+	if err := c.AlwaysOn.validateMonthlyLimits(); err != nil {
+		return err
 	}
 	if c.AlwaysOn.HoldTimeout < time.Millisecond {
 		return errors.New("agents.always_on.hold_timeout must be at least 1ms")
@@ -79,6 +76,16 @@ func (c AgentsConfig) Validate() error {
 		return err
 	}
 	return c.Heartbeat.Validate()
+}
+
+func (c AlwaysOnConfig) validateMonthlyLimits() error {
+	if c.MonthlyTokenLimit < 0 {
+		return errors.New("agents.always_on.monthly_token_limit must be nonnegative")
+	}
+	if usd := c.MonthlyUSDLimit; usd < 0 || math.IsNaN(usd) || math.IsInf(usd, 0) {
+		return errors.New("agents.always_on.monthly_usd_limit must be finite and nonnegative")
+	}
+	return nil
 }
 
 // Validate ensures SOUL.md limits are internally consistent.

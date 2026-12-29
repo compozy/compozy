@@ -59,7 +59,7 @@ func agentInstanceDescriptors() []toolspkg.Descriptor {
 			operation.name == descriptorKeywordArchive || operation.name == agentInstanceClearMainOperation,
 			false,
 			toolsets,
-			[]string{descriptorKeywordAgents, "instances"},
+			[]string{descriptorKeywordAgents, descriptorKeywordInstances},
 			[]string{"always-on instance", operation.name},
 		)))
 	}
@@ -123,7 +123,8 @@ func agentInstanceDescription(name string) string {
 		return "Read a check or preview by occurrence_id. " +
 			"Inspect read_status, read_evidence, unsatisfied_reads, preview_proposals, preview_summary and tool_calls."
 	case "decisions":
-		return "Read redacted action decisions for this instance. Use an RFC3339 timestamp for since and next_cursor for the next page."
+		return "Read redacted action decisions for this instance. " +
+			"Use an RFC3339 timestamp for since and next_cursor for the next page."
 	case "always_ask":
 		return "List tools and commands that require an operator decision for this instance."
 	case "proposal_kinds":

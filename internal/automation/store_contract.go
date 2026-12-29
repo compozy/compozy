@@ -51,7 +51,7 @@ type Store interface {
 	DeleteTriggerEnabledOverlay(ctx context.Context, triggerID string) error
 	AcceptSuggestionJob(
 		ctx context.Context,
-		suggestion Suggestion,
+		suggestion *Suggestion,
 		existing bool,
 		putResource func(context.Context, *store.WriteTx) error,
 	) (Suggestion, error)

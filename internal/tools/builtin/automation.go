@@ -50,7 +50,8 @@ var automationTools = sync.OnceValue(func() []toolspkg.Descriptor {
 			toolspkg.ToolIDAutomationJobsCreate,
 			"automation_jobs_create",
 			"Automation Jobs Create",
-			"Create one schedule. For an agent_instance in chat, set delivery_mode to act unless the person requests a check or report.",
+			"Create one schedule. For an agent_instance in chat, set delivery_mode to act "+
+				"unless the person requests a check or report.",
 			automationJobCreateInputSchema,
 			toolspkg.RiskMutating,
 			false,

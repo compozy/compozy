@@ -39,7 +39,8 @@ const monthlyBudgetCompactSchema = `{
  "properties":{
  "tokens":{"type":"integer","minimum":0},"usd":{"type":"number","minimum":0},
  "month":{"type":"string"},"used_tokens":{"type":"integer","minimum":0},"used_usd":{"type":"number","minimum":0},
- "has_unpriced_usage":{"type":"boolean"},"paused":{"type":"boolean"},"resumed":{"type":"boolean"},"notified":{"type":"boolean"}
+ "has_unpriced_usage":{"type":"boolean"},"paused":{"type":"boolean"},` +
+	`"resumed":{"type":"boolean"},"notified":{"type":"boolean"}
  }
 }`
 

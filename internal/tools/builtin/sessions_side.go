@@ -24,7 +24,7 @@ func sessionSideOpenDescriptor() toolspkg.Descriptor {
 		[]string{sessionsSessionsKey, sessionsSideKey},
 		[]string{"ask side question", "open side chat"},
 	)
-	d.ToolExecutionMetadata = d.ToolExecutionMetadata.WithApprovalFields(
+	d.ToolExecutionMetadata = d.WithApprovalFields(
 		[]toolspkg.EditableField{{Path: "/message", Label: "Message", Kind: "multiline"}}, "/idempotency_key",
 	)
 	d.OutputSchema = []byte(

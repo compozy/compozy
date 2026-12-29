@@ -13,8 +13,9 @@ import (
 )
 
 const (
-	DefaultRemoteListener = "127.0.0.1:47823"
-	DefaultHostedListener = "127.0.0.1:47824"
+	remoteReminderDelaysPath = "remote.push.reminder_delays"
+	DefaultRemoteListener    = "127.0.0.1:47823"
+	DefaultHostedListener    = "127.0.0.1:47824"
 )
 
 type RemoteConfig struct {
@@ -71,14 +72,14 @@ func (p RemotePushConfig) Validate() error {
 		return ValidationError{Path: "remote.push.preview", Message: "must be one of full, title, none"}
 	}
 	if len(p.ReminderDelays) > 2 {
-		return ValidationError{Path: "remote.push.reminder_delays", Message: "must contain at most two delays"}
+		return ValidationError{Path: remoteReminderDelaysPath, Message: "must contain at most two delays"}
 	}
 	var previous time.Duration
 	for _, delay := range p.ReminderDelays {
 		duration, err := time.ParseDuration(delay)
 		if err != nil || duration <= previous {
 			return ValidationError{
-				Path:    "remote.push.reminder_delays",
+				Path:    remoteReminderDelaysPath,
 				Message: "must contain positive durations in increasing order",
 			}
 		}

@@ -37,7 +37,7 @@ func (m *Manager) updateJobAuthor(ctx context.Context, current Job, job *Job) er
 	}
 	job.GrantCeiling = updatedGrant(ctx, ceiling, true)
 	operatorInstruction := current.Prompt != next.Prompt ||
-		(current.AuthoredBy == "operator" && current.AuthorWordsJSON != "[]")
+		(current.AuthoredBy == jobAuthorOperator && current.AuthorWordsJSON != "[]")
 	return m.setJobAuthor(ctx, job, operatorInstruction)
 }
 
