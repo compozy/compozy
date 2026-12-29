@@ -78,7 +78,8 @@ func (h *BaseHandlers) CreateAgent(c *gin.Context) {
 	}
 	profileName := ""
 	var err error
-	if req.Scope == contract.AgentCreateScopeWorkspace {
+	if req.Scope == contract.AgentCreateScopeWorkspace ||
+		(req.Scope == contract.AgentCreateScopeGlobal && req.Agent.Appearance == nil) {
 		profileName, err = h.agentResourceProfileName(c)
 		if err != nil {
 			h.respondProfileReadScopeError(c, err)

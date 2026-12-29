@@ -82,11 +82,11 @@ func createAgentDefFile(
 			return AgentDef{}, ErrAgentKindImmutable
 		}
 		if !EqualAgentAppearance(current.Appearance, draft.Appearance) {
-			if err := ValidateAgentAppearance(draft.Appearance); err != nil {
+			if err := ValidateAgentAppearanceForKind(draft.Appearance, draft.Kind); err != nil {
 				return AgentDef{}, errors.Join(ErrInvalidAgentDefinition, err)
 			}
 		}
-	} else if err := ValidateAgentAppearance(draft.Appearance); err != nil {
+	} else if err := ValidateAgentAppearanceForKind(draft.Appearance, draft.Kind); err != nil {
 		return AgentDef{}, errors.Join(ErrInvalidAgentDefinition, err)
 	}
 	contents, agent, err := RenderAgentDefinition(draft)

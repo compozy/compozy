@@ -305,8 +305,10 @@ func (api *AgentInstanceAPI) payloadWithOwners(
 	i agentinstance.Instance,
 	owners map[string]profileOwnerIdentity,
 ) (contract.AgentInstancePayload, error) {
-	payload := AgentInstancePayload(i)
-	if api.ReadPayload != nil {
+	var payload contract.AgentInstancePayload
+	if api.ReadPayload == nil {
+		payload = fallbackAgentInstancePayload(i)
+	} else {
 		var err error
 		payload, err = api.ReadPayload(ctx, i)
 		if err != nil {
@@ -417,6 +419,13 @@ func populateNextCheckWake(
 			}
 		}
 	}
+}
+
+func fallbackAgentInstancePayload(i agentinstance.Instance) contract.AgentInstancePayload {
+	payload := AgentInstancePayload(i)
+	fallback := compozyconfig.AgentDef{Name: i.AgentName, Kind: compozyconfig.AgentKindAlwaysOn}
+	payload.ResolvedAppearance = fallback.AppearanceOrDefault()
+	return payload
 }
 
 func AgentInstancePayload(i agentinstance.Instance) contract.AgentInstancePayload {

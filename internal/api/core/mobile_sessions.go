@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/compozy/compozy/internal/api/contract"
+	compozyconfig "github.com/compozy/compozy/internal/config"
 	"github.com/compozy/compozy/internal/remotehost"
 	"github.com/compozy/compozy/internal/session"
 	"github.com/compozy/compozy/internal/store"
@@ -140,6 +141,11 @@ func mobileAgentOption(payload *contract.AgentPayload, defaultAgent string) cont
 		Model:           payload.Model,
 		ReasoningEffort: payload.ReasoningEffort,
 		Default:         payload.Name == defaultAgent,
+	}
+	if option.Appearance["avatar"] == "character" && option.Appearance["color"] == nil {
+		id, _ := option.Appearance["character"].(string)
+		option.Appearance = compozyconfig.CloneAgentAppearance(option.Appearance)
+		option.Appearance["color"] = compozyconfig.AgentCharacterColor(id)
 	}
 	if runtime := payload.EffectiveRuntime; runtime != nil && runtime.Provider != "" {
 		option.Provider = runtime.Provider

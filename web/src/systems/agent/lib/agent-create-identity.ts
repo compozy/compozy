@@ -52,12 +52,7 @@ export function agentCreateAppearance(
   return look.body ? look : withBody(look, startingBody(draft.lookChance));
 }
 
-/**
- * The saved block: the daemon's contract asks every appearance for a version, and every one but a
- * character for a color. `AgentAvatarAppearance` is the one local type of the block, with the
- * character and the body. The generated client replaces it when it has these fields (agent-reach
- * S1); until then the client types the block as an open object.
- */
+/** The generated wire type leaves avatar open. The chooser requires the discriminated union. */
 export function appearancePayload(
   appearance: AgentAvatarAppearance,
   colors: readonly string[]

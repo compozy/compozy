@@ -5447,6 +5447,57 @@ func TestBaseHandlersCreateAgentEndpoint(t *testing.T) {
 		}
 	})
 
+	t.Run("Should save a new always-on look and accept an independent duplicate override", func(t *testing.T) {
+		t.Parallel()
+		fixture := newHandlerFixture(
+			t,
+			&testutil.StubSessionManager{},
+			testutil.StubObserver{},
+			testutil.StubWorkspaceService{},
+		)
+		resp := performRequest(t, fixture.Engine, http.MethodPost, "/agents", mustJSON(t, contract.CreateAgentRequest{
+			Scope: contract.AgentCreateScopeGlobal,
+			Agent: contract.CreateAgentPayload{Name: "scout", Provider: "codex", Kind: "always_on", Prompt: "Work."},
+		}))
+		if resp.Code != http.StatusCreated {
+			t.Fatalf("create status = %d, body = %s", resp.Code, resp.Body.String())
+		}
+		var created contract.AgentResponse
+		decodeJSON(t, resp.Body.Bytes(), &created)
+		source, err := compozyconfig.LoadAgentDef("scout", fixture.HomePaths)
+		if err != nil || source.Appearance["avatar"] != "character" || source.Appearance["body"] == nil ||
+			!compozyconfig.EqualAgentAppearance(source.Appearance, created.Agent.ResolvedAppearance) {
+			t.Fatalf(
+				"saved appearance = %#v, resolved = %#v, error = %v",
+				source.Appearance,
+				created.Agent.ResolvedAppearance,
+				err,
+			)
+		}
+		look := map[string]any{
+			"version": 1, "avatar": "character", "character": "robots/bolt",
+			"body": map[string]any{"id": "rides/saucer", "color": "#e0a458"},
+		}
+		resp = performRequest(
+			t,
+			fixture.Engine,
+			http.MethodPost,
+			"/agents/scout/duplicate",
+			mustJSON(t, contract.DuplicateAgentRequest{
+				Name: "second-scout", Overrides: &contract.DuplicateAgentOverrides{Appearance: look},
+			}),
+		)
+		if resp.Code != http.StatusCreated {
+			t.Fatalf("duplicate status = %d, body = %s", resp.Code, resp.Body.String())
+		}
+		var copied contract.AgentResponse
+		decodeJSON(t, resp.Body.Bytes(), &copied)
+		if !compozyconfig.EqualAgentAppearance(copied.Agent.Appearance, look) ||
+			!compozyconfig.EqualAgentAppearance(copied.Agent.ResolvedAppearance, look) {
+			t.Fatalf("duplicate look = %#v, want %#v", copied.Agent.ResolvedAppearance, look)
+		}
+	})
+
 	t.Run("Should duplicate a source with an unsupported appearance using the default face", func(t *testing.T) {
 		t.Parallel()
 		fixture := newHandlerFixture(

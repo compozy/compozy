@@ -29,8 +29,9 @@ var (
 	ErrAgentDisplayNameInvalid = errors.New("display names can have up to 80 characters")
 	ErrAgentDescriptionInvalid = errors.New("descriptions can have up to 280 characters")
 	ErrAgentAppearanceInvalid  = errors.New(
-		"appearance needs version 1, a `#rrggbb` color, and a generated face, one icon, or one emoji; " +
-			"background, if set, must be `plate` or `none` for an icon or emoji",
+		"use appearance version 1 and a character, generated face, icon, or emoji. " +
+			"Only characters can omit the #rrggbb color. Only always-on agents can have a catalog body. " +
+			"Use plate or none for the background of an icon or emoji.",
 	)
 	agentColorPattern = regexp.MustCompile(`^#[0-9a-fA-F]{6}$`)
 )
@@ -82,30 +83,34 @@ func cloneAppearanceValue(value any) any {
 	}
 }
 
-// ResolveAppearance returns the face to draw and, for an unsupported saved block, the reason
-// it fell back to the default face. Callers with a diagnostics channel report the error.
+// ResolveAppearance preserves each supported part, even when the other part needs a fallback.
 func (a AgentDef) ResolveAppearance() (map[string]any, error) {
-	// Older generated faces could save an ignored plate; preserve their identity on reads.
-	if a.Appearance["avatar"] == agentAvatarGenerated && a.Appearance["background"] == "plate" {
-		a.Appearance = CloneAgentAppearance(a.Appearance)
-		delete(a.Appearance, "background")
+	look := CloneAgentAppearance(a.Appearance)
+	body, hasBody := look["body"]
+	delete(look, "body")
+	// Older generated faces could save an ignored plate.
+	if look["avatar"] == agentAvatarGenerated && look["background"] == "plate" {
+		delete(look, "background")
 	}
-	if err := ValidateAgentAppearance(a.Appearance); err != nil {
-		return a.defaultAppearance(), err
+	err := validateAgentHead(look, lucideIcons())
+	if look == nil || err != nil {
+		look = a.defaultAppearance()
 	}
-	if a.Appearance == nil {
-		return a.defaultAppearance(), nil
+	if hasBody && (a.EffectiveKind() != AgentKindAlwaysOn || !validAgentBody(body)) {
+		err = ErrAgentAppearanceInvalid
+		hasBody = false
 	}
-	return CloneAgentAppearance(a.Appearance), nil
+	if hasBody {
+		look["body"] = body
+	} else if a.EffectiveKind() == AgentKindAlwaysOn {
+		look["body"] = defaultAgentBody(a.Name)
+	}
+	return look, err
 }
 
-// AppearanceOrDefault is the face reads draw: the saved block when valid, otherwise the
-// default face. It never fails, so an unsupported appearance cannot make an agent unreadable.
+// AppearanceOrDefault returns the resolved parts for callers without a diagnostics channel.
 func (a AgentDef) AppearanceOrDefault() map[string]any {
-	appearance, err := a.ResolveAppearance()
-	if err != nil {
-		return a.defaultAppearance()
-	}
+	appearance, _ := a.ResolveAppearance()
 	return appearance
 }
 
@@ -153,12 +158,34 @@ func ValidateAgentAppearance(a map[string]any) error {
 	return validateAgentAppearance(a, lucideIcons())
 }
 
+// ValidateAgentAppearanceForKind checks new writes after the caller resolves the agent kind.
+func ValidateAgentAppearanceForKind(a map[string]any, kind string) error {
+	if _, present := a["body"]; present && kind != AgentKindAlwaysOn {
+		return ErrAgentAppearanceInvalid
+	}
+	return ValidateAgentAppearance(a)
+}
+
 func validateAgentAppearance(a map[string]any, icons map[string]struct{}) error {
+	if body, present := a["body"]; present && !validAgentBody(body) {
+		return ErrAgentAppearanceInvalid
+	}
+	return validateAgentHead(a, icons)
+}
+
+func validateAgentHead(a map[string]any, icons map[string]struct{}) error {
 	if a == nil {
 		return nil
 	}
 	if !appearanceVersionOne(a["version"]) {
 		return ErrAgentAppearanceInvalid
+	}
+	if a["avatar"] == agentAvatarCharacter {
+		if AgentCharacterColor(agentAppearanceString(a["character"])) == "" || !validOptionalColor(a) ||
+			a["icon"] != nil || a["emoji"] != nil || a["seed"] != nil || a["generation"] != nil || !validAppearanceBackground(a) {
+			return ErrAgentAppearanceInvalid
+		}
+		return nil
 	}
 	color := agentAppearanceString(a["color"])
 	if !agentColorPattern.MatchString(color) {

@@ -74,6 +74,10 @@ func TestNativeAgentCreate(t *testing.T) {
 		if err != nil || legacy.WorkspaceAccess != agent.WorkspaceAccess {
 			t.Fatalf("explicit empty workspace access: %#v %v", legacy, err)
 		}
+		if legacy.Appearance["avatar"] != "character" || legacy.Appearance["body"] != nil ||
+			compozyconfig.ValidateAgentAppearance(legacy.Appearance) != nil {
+			t.Fatalf("new on-demand appearance = %#v", legacy.Appearance)
+		}
 
 		_, err = registry.Call(
 			t.Context(),

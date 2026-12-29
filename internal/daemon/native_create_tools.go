@@ -59,7 +59,7 @@ func (n *daemonNativeTools) agentCreate(
 	if err != nil {
 		return toolspkg.ToolResult{}, err
 	}
-	profileName, err := n.nativeAgentCreateProfileName(ctx, createReq.Scope, scope.ProfileID)
+	profileName, err := n.nativeAgentCreateProfileName(ctx, &createReq, scope.ProfileID)
 	if err != nil {
 		return toolspkg.ToolResult{}, nativeAgentCreateToolError(req.ToolID, err)
 	}
@@ -110,13 +110,16 @@ func (n *daemonNativeTools) agentCreate(
 
 func (n *daemonNativeTools) nativeAgentCreateProfileName(
 	ctx context.Context,
-	scope contract.AgentCreateScope,
+	req *contract.CreateAgentRequest,
 	profileID string,
 ) (string, error) {
-	if scope != contract.AgentCreateScopeWorkspace {
+	if req.Scope != contract.AgentCreateScopeWorkspace && req.Agent.Appearance != nil {
 		return "", nil
 	}
 	profileID = strings.TrimSpace(profileID)
+	if profileID == "" {
+		profileID = store.DefaultProfileID
+	}
 	if n.deps.Profiles != nil {
 		profileName, err := n.deps.Profiles.ProfileName(ctx, profileID)
 		if err != nil {
@@ -128,7 +131,7 @@ func (n *daemonNativeTools) nativeAgentCreateProfileName(
 		}
 		return profileName, nil
 	}
-	if profileID == "" || profileID == store.DefaultProfileID {
+	if profileID == store.DefaultProfileID {
 		return daemonDefaultProfileName, nil
 	}
 	return "", errors.New("daemon: profile lookup is unavailable for agent create")
