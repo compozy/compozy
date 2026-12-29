@@ -12,8 +12,26 @@ func (p *AgentProcess) publishPromptLocked(ctx context.Context, active *activePr
 		retired = p.clearAsyncResumeLocked()
 	}
 	p.activePrompt = active
+	p.threadUnused = false
 	go p.forwardIngestEvents(context.WithoutCancel(ctx), active)
 	return retired
+}
+
+func (p *AgentProcess) markThreadCreated() {
+	p.promptMu.Lock()
+	p.threadUnused = true
+	p.promptMu.Unlock()
+}
+
+// ThreadUnused reports that this process created its provider thread and sent no prompt to it.
+// A provider can keep no record of such a thread, so another process cannot load it.
+func (p *AgentProcess) ThreadUnused() bool {
+	if p == nil {
+		return false
+	}
+	p.promptMu.RLock()
+	defer p.promptMu.RUnlock()
+	return p.threadUnused
 }
 
 func (p *AgentProcess) endPrompt(active *activePromptState) {

@@ -380,6 +380,7 @@ func cloneAdvertisedCatalog(src AdvertisedCatalog) AdvertisedCatalog {
 		Servers:       maps.Clone(src.Servers),
 		ServerDigests: maps.Clone(src.ServerDigests),
 		NativeDigest:  src.NativeDigest,
+		NativeTools:   src.NativeTools,
 	}
 }
 

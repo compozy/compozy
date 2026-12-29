@@ -2928,6 +2928,40 @@ func TestHostedServiceProjectionGenerationCache(t *testing.T) {
 		}
 	})
 
+	// Invariant: a list refresh reuses the verified catalog only while a new read of its inputs matches.
+	// Owner: hosted projection cache; canonical suite: hosted projection generations.
+	t.Run("Should refresh a list without a build only while its inputs match", func(t *testing.T) {
+		t.Parallel()
+		fixture := newHostedObservationFixture(t)
+		bind := hostedTestBind(t, fixture.service, "sess-observation-refresh", fixture.peer)
+		fixture.now = fixture.now.Add(fixture.service.StreamRefreshInterval())
+		streamed, err := fixture.service.StreamSnapshot(t.Context(), bind.BindID, fixture.peer)
+		if err != nil {
+			t.Fatal(err)
+		}
+		refresh := func(label string, wantBuild bool) {
+			t.Helper()
+			fixture.observations.Store(0)
+			fixture.resolves.Store(0)
+			response, err := fixture.service.RefreshProjectionReadOnly(t.Context(), bind.BindID, fixture.peer, "")
+			if err != nil || len(response.Tools) != 1 || response.Digest != streamed.Digest {
+				t.Fatalf("%s: tools = %v, error = %v", label, hostedToolIDs(response.Tools), err)
+			}
+			if built := fixture.resolves.Load() != 0; built != wantBuild {
+				t.Fatalf("%s: built = %t, want %t", label, built, wantBuild)
+			}
+			if !wantBuild && fixture.observations.Load() == 0 {
+				t.Fatalf("%s: the refresh did not read the inputs", label)
+			}
+		}
+		refresh("matching inputs", false)
+		fixture.failure = errors.New("unreadable policy")
+		refresh("unreadable inputs", true)
+		fixture.failure = nil
+		fixture.epoch.Advance()
+		refresh("new epoch", true)
+	})
+
 	// Invariant: streams that wake together cannot take every read connection for their observations.
 	// Owner: hosted projection streams; canonical suite: hosted projection generations.
 	t.Run("Should bound the observations that run at the same time", func(t *testing.T) {
@@ -4331,6 +4365,7 @@ func TestHostedServiceProjectionGenerationCache(t *testing.T) {
 		service.projectionChanges = epoch.Changes
 		peer := hostedTestPeer(executable)
 		bind := hostedTestBind(t, service, "sess-change-signal", peer)
+		sibling := hostedTestBind(t, service, "sess-change-signal-sibling", peer)
 
 		changes := service.ProjectionChanges(bind.BindID)
 		for range 3 {
@@ -4349,8 +4384,11 @@ func TestHostedServiceProjectionGenerationCache(t *testing.T) {
 		rearmed := service.ProjectionChanges(bind.BindID)
 		requireHostedSignalOpen(t, rearmed.Epoch, "re-armed epoch")
 
+		other := service.ProjectionChanges(sibling.BindID)
 		service.ReleaseBind(bind.BindID)
 		requireHostedSignalClosed(t, rearmed.Released, "release after release")
+		requireHostedSignalClosed(t, service.ProjectionChanges(bind.BindID).Released, "release captured too late")
+		requireHostedSignalOpen(t, other.Released, "sibling release")
 	})
 
 	// Invariant: only a stream with an active run re-reads at the short interval, and a run start wakes it.
@@ -5462,6 +5500,18 @@ func TestHostedAdvertisedCatalogDigest(t *testing.T) {
 		if len(mixed.Servers) != 2 || mixed.Servers["catalog"] != 2 || mixed.Servers["notes"] != 1 ||
 			mixed.ServerDigests["notes"] != tools.AdvertisedCatalogDigest([]tools.ToolView{extension}) {
 			t.Fatalf("unexpected server counts or digests: %+v", mixed)
+		}
+	})
+	t.Run("Should name the native tools that differ between two catalogs", func(t *testing.T) {
+		t.Parallel()
+		kept, edited := hostedToolView("compozy__kept"), hostedToolView("compozy__edited")
+		before := tools.NewAdvertisedCatalog([]tools.ToolView{kept, edited, hostedToolView("compozy__old")})
+		edited.Descriptor.InputSchemaDigest = "edited"
+		after := tools.NewAdvertisedCatalog([]tools.ToolView{hostedToolView("compozy__new"), edited, kept})
+		added, removed, changed := tools.NativeToolChanges(before.NativeTools, after.NativeTools)
+		if !slices.Equal(added, []string{"compozy__new"}) || !slices.Equal(removed, []string{"compozy__old"}) ||
+			!slices.Equal(changed, []string{"compozy__edited"}) {
+			t.Fatalf("added = %v, removed = %v, changed = %v", added, removed, changed)
 		}
 	})
 	t.Run("Should normalize fifty sources and include extension schemas", func(t *testing.T) {

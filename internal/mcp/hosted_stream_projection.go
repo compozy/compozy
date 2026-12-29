@@ -323,12 +323,14 @@ func (s *HostedService) checkStreamProjectionResult(
 func (s *HostedService) storeObservedProjection(
 	record *hostedBindRecord, snapshot *hostedUnversionedProjection,
 ) (current, owned bool) {
+	// The fence hashes the redaction state, so it stays outside the lock that every bind shares.
+	fence := s.projectionFence()
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if !s.ownsBindRecord(record) {
 		return false, false
 	}
-	if s.projectionFence() != snapshot.fence {
+	if fence != snapshot.fence {
 		return false, true
 	}
 	if previous := s.projectionCache.unversionedEntry(record.bindID); !previous.builtAt.After(snapshot.builtAt) {
@@ -408,8 +410,8 @@ func (s *HostedService) ownsBindRecord(record *hostedBindRecord) bool {
 	return active != nil && active.sessionID == record.sessionID
 }
 
-// releaseProjectionCaches drops released binds' snapshots and wakes their streams so they observe
-// the release instead of waiting for the fallback refresh.
+// releaseProjectionCaches drops the snapshots of released binds. Snapshots shared by visibility class
+// still serve the other binds, so only the release of the last bind drops them.
 func (s *HostedService) releaseProjectionCaches(bindIDs []string) {
 	if len(bindIDs) == 0 {
 		return
@@ -417,9 +419,13 @@ func (s *HostedService) releaseProjectionCaches(bindIDs []string) {
 	for _, bindID := range bindIDs {
 		s.projectionCache.remove(bindID)
 	}
-	s.sharedProjections.clear()
-	s.projectionListings.clear()
-	s.bindReleases.notify(nil)
+	s.mu.Lock()
+	idle := len(s.binds) == 0
+	s.mu.Unlock()
+	if idle {
+		s.sharedProjections.clear()
+		s.projectionListings.clear()
+	}
 }
 
 // loadUnversioned returns the shared snapshot built for the same bind, fence and run inside the

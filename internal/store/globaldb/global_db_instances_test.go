@@ -2703,6 +2703,12 @@ func TestInstanceCheckRecovery(t *testing.T) {
 					!ok {
 					t.Fatalf("bind=%v %v", ok, err)
 				}
+				// A repeated bind confirms the same session. Another session cannot take the occurrence.
+				for id, want := range map[string]bool{"hidden": true, "other": false} {
+					if ok, err := repo.BindTriage(t.Context(), instance.ID, occurrence, id); err != nil || ok != want {
+						t.Fatalf("repeated bind of %q=%v %v, want %v", id, ok, err, want)
+					}
+				}
 				admitted, err := repo.WakeState(t.Context(), instance.ID)
 				if err != nil {
 					t.Fatal(err)

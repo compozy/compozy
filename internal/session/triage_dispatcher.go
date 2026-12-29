@@ -70,6 +70,15 @@ func (d *TriageDispatcher) Dispatch(
 		return outcome, err
 	}
 	opts := triageCreateOpts(target)
+	opts.DesiredSessionID, err = d.Manager.createSessionID("")
+	if err != nil {
+		return outcome, err
+	}
+	// The occurrence owns the tool policy. Without this bind, the first catalog of the runtime
+	// denies every tool and the first prompt restarts the runtime to list them.
+	if err := bind(opts.DesiredSessionID); err != nil {
+		return outcome, err
+	}
 	child, err := d.Manager.Create(ctx, &(opts))
 	if err != nil {
 		if refused, ok := triageStartRefusal(err); ok {
@@ -95,6 +104,7 @@ func (d *TriageDispatcher) Dispatch(
 		logger.Error("triage session cleanup failed")
 	}()
 
+	// A cancellation can arrive while the runtime starts. The repeated bind refuses it.
 	if err := bind(child.ID); err != nil {
 		return outcome, err
 	}

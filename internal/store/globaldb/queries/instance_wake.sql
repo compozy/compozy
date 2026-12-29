@@ -42,7 +42,7 @@ AND (next_wake_at<=sqlc.arg(now) OR sqlc.arg(deferred)=1);
 -- name: BindInstanceTriage :execrows
 UPDATE agent_instance_wake_state SET triage_session_id=sqlc.arg(session_id)
 WHERE instance_id=sqlc.arg(instance_id) AND occurrence_id=sqlc.arg(occurrence_id)
-AND triage_session_id='' AND occurrence_cancelled=0;
+AND triage_session_id IN ('', sqlc.arg(session_id)) AND occurrence_cancelled=0;
 
 -- name: CancelInstanceWake :exec
 UPDATE agent_instance_wake_state SET occurrence_cancelled=1 WHERE instance_id=? AND occurrence_id<>'';

@@ -135,6 +135,20 @@ func testHostedSchemaSharing(t *testing.T) {
 			t.Fatalf("SDK sharing or catalog mutation for %d bytes", size)
 		}
 	}
+
+	limit := 1000
+	service := &HostedService{schemaMaxBytes: func() int { return limit }}
+	full := hostedProjectionResponse([]tools.ToolView{hostedSchemaView(3000)}, nil)
+	first := &hostedBindRecord{digestMemo: new(hostedProjectionDigestMemo)}
+	second := &hostedBindRecord{digestMemo: new(hostedProjectionDigestMemo)}
+	short := service.listedProjectionForBind(first, full)
+	if shared := service.listedProjectionForBind(second, full); &shared.Tools[0] != &short.Tools[0] {
+		t.Fatal("binds of one snapshot did not share its listed form")
+	}
+	limit = 5000
+	if listed := service.listedProjectionForBind(second, full); &listed.Tools[0] != &full.Tools[0] {
+		t.Fatal("a new limit kept the listed form of the previous limit")
+	}
 }
 
 func testHostedSchemaReload(t *testing.T) {

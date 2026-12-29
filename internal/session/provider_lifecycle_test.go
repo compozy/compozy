@@ -2019,6 +2019,43 @@ func TestPromptMCPActivationLifecycle(t *testing.T) {
 		}
 	})
 
+	// Invariant: a reload loads only a provider thread that can exist outside its first process.
+	for _, tc := range []struct {
+		name   string
+		unused bool
+	}{
+		{"Should create a new thread when the reload precedes the first prompt", true},
+		{"Should load the thread when the reload follows a prompt", false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			h, launcher := newActivationHarness(t)
+			active := createSession(t, h)
+			t.Cleanup(func() { reportSessionStop(t, h, active.ID) })
+			previous := active.processHandle()
+			previous.native = threadUseProbe(tc.unused)
+			want := previous.SessionID
+			if tc.unused {
+				want = ""
+			}
+			launcher.setCatalog("added")
+			events, err := h.manager.Prompt(t.Context(), active.ID, "use added tools")
+			if err != nil {
+				t.Fatal(err)
+			}
+			collectEvents(t, events)
+			h.driver.mu.Lock()
+			starts := slices.Clone(h.driver.startCalls)
+			h.driver.mu.Unlock()
+			if len(starts) != 2 || starts[1].ResumeSessionID != want {
+				t.Fatalf("starts=%d, last resume=%q, want %q", len(starts), starts[len(starts)-1].ResumeSessionID, want)
+			}
+			if active.activation.lastReload == nil || active.activation.lastReload.Outcome != "applied" {
+				t.Fatalf("reload=%+v, want applied", active.activation.lastReload)
+			}
+		})
+	}
+
 	// Invariant: a telemetry write failure cannot reject an admitted rebind or repeat it; owner: session lifecycle.
 	t.Run("Should admit a successful rebind when the reload event cannot persist", func(t *testing.T) {
 		t.Parallel()
@@ -2320,6 +2357,11 @@ func TestPromptMCPActivationLifecycle(t *testing.T) {
 		}
 	})
 }
+
+// threadUseProbe replaces the provider process that knows whether its thread received a prompt.
+type threadUseProbe bool
+
+func (p threadUseProbe) ThreadUnused() bool { return bool(p) }
 
 func countActivationEvents(events []store.SessionEvent, kind string) int {
 	count := 0

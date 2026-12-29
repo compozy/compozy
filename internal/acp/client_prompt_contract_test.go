@@ -355,6 +355,9 @@ func TestPromptPrependsSystemPromptOnce(t *testing.T) {
 	})
 	defer stopProcess(t, driver, proc)
 
+	if !proc.ThreadUnused() {
+		t.Fatal("a new thread was reported as used before its first prompt")
+	}
 	firstEventsCh, err := driver.Prompt(testutil.Context(t), proc, PromptRequest{
 		TurnID:  "turn-1",
 		Message: "first request",
@@ -365,6 +368,9 @@ func TestPromptPrependsSystemPromptOnce(t *testing.T) {
 	firstEvents := collectEvents(t, firstEventsCh)
 	if len(firstEvents) == 0 {
 		t.Fatal("Prompt(first) returned no events")
+	}
+	if proc.ThreadUnused() {
+		t.Fatal("a prompted thread was reported as unused")
 	}
 	if !strings.Contains(firstEvents[0].Text, "Session instructions") {
 		t.Fatalf("first prompt text = %q, want injected system prompt prefix", firstEvents[0].Text)

@@ -104,6 +104,7 @@ func (d *Driver) createSession(ctx context.Context, process *AgentProcess, norma
 	// session/new returned a session id: ACP accepted this binding (ADR-005).
 	process.discardedProbe.recordCreatedSession(string(newResponse.SessionID))
 	process.SessionID = string(newResponse.SessionID)
+	process.markThreadCreated()
 	process.bindSessionRoute(newResponse.SessionID)
 	startTraceFrom(ctx).stage("session_new", startOutcomeSucceeded, stageStartedAt)
 	if err := process.checkpointProcessOwner(ctx); err != nil {

@@ -15,6 +15,7 @@ type hostedBootstrapCallRegistry interface {
 }
 
 // bootstrapProjection caches bootstrap views only when the binding and authoritative generation remain valid.
+// The response can be a snapshot shared with other readers. Bind detaches it for its caller.
 func (s *HostedService) bootstrapProjection(
 	ctx context.Context,
 	record *hostedBindRecord,
@@ -30,12 +31,11 @@ func (s *HostedService) bootstrapProjection(
 		ctx, _ = runtime.HostedProjectionContext(ctx)
 	}
 	if record.eagerTools {
-		response, err := s.projectionForGeneration(ctx, record, registry, buildHostedProjection)
-		return cloneHostedProjectionResponse(response), err
+		return s.projectionForGeneration(ctx, record, registry, buildHostedProjection)
 	}
 	bootstrap, ok := registry.(hostedBootstrapRegistry)
 	if !ok {
-		return s.projection(ctx, record)
+		return s.projectionReadOnly(ctx, record)
 	}
 	redaction := projectionRedactionRevision(registry)
 	generation, known := s.bootstrapProjectionGeneration(ctx, record)
@@ -50,16 +50,16 @@ func (s *HostedService) bootstrapProjection(
 		after, stillKnown = s.bootstrapProjectionGeneration(ctx, record)
 	}
 	if redaction != projectionRedactionRevision(registry) {
-		return cloneHostedProjectionResponse(filterUnsafeMCPMetadata(response, record)), nil
+		return filterUnsafeMCPMetadata(response, record), nil
 	}
 	if !stillKnown || after != generation {
-		return cloneHostedProjectionResponse(response), nil
+		return response, nil
 	}
 	key := hostedProjectionFlightKey{bindID: record.bindID, generation: generation}
 	if !s.finishProjectionGeneration(key, record, response, true) {
 		return HostedProjectionResponse{}, ErrHostedBindNotFound
 	}
-	return cloneHostedProjectionResponse(response), nil
+	return response, nil
 }
 
 func (s *HostedService) bootstrapProjectionGeneration(
