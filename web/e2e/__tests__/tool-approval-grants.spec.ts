@@ -20,6 +20,7 @@ import { completeOnboardingIfPrompted } from "../fixtures/workspace";
 const MOCK_AGENT = "mock-tool-approval-grants";
 const FIXTURE_AGENT = "tool-approval-grants";
 const REVOKE_TOOL = "compozy__tool_approvals_revoke";
+const REMEMBERED_TOOL = "compozy__monitor_cancel";
 const WIDER_TOOL = "compozy__workspace_list";
 
 function repoFixture(name: string): string {
@@ -123,43 +124,48 @@ test("operator remembers a native-tool decision and revokes it end to end", asyn
     connection = await connectHostedMcpClient(descriptor);
     const client = connection.client;
 
-    // A session-bound native tool that requires approval (approve-reads gates this mutating
-    // builtin). A nonexistent grant id returns a not-found error AFTER approval, so the run
-    // creates no unrelated state. The call blocks until the operator answers in the browser.
-    const pendingCall = client.callTool({
+    const approvalResponse = () =>
+      appPage.waitForResponse(
+        response =>
+          response.request().method() === "POST" &&
+          new URL(response.url()).pathname ===
+            `/api/workspaces/${encodeURIComponent(workspace.id)}/sessions/${encodeURIComponent(sessionId)}/approve`
+      );
+    const title = sessionWin.getByTestId("permission-dock-title");
+
+    // Changing access permits only a single approval. The missing grant leaves the workspace intact.
+    toolCall = client.callTool({
       name: REVOKE_TOOL,
       arguments: { id: "e2e-nonexistent-grant" },
       _meta: { toolCallId: "e2e-tool-approval-revoke" },
     });
-    toolCall = pendingCall;
-
     await expect(sessionUI.permissionPrompt).toBeVisible({ timeout: 30_000 });
-    // The dock prioritizes the runtime's humanized resource over raw JSON. The exact input is
-    // proven below by the persisted sha256 digest after this decision completes.
-    await expect(sessionWin.getByTestId("permission-dock-title")).toHaveText(
-      "Tool Approvals Revoke"
-    );
+    await expect(title).toHaveText("Tool Approvals Revoke");
     await expect(sessionWin.getByTestId("permission-dock")).toHaveAttribute(
       "data-permission-action",
       "session/request_permission"
     );
-    const approvePromise = appPage.waitForResponse(
-      response =>
-        response.request().method() === "POST" &&
-        response
-          .url()
-          .endsWith(
-            `/api/workspaces/${encodeURIComponent(workspace.id)}/sessions/${encodeURIComponent(
-              sessionId
-            )}/approve`
-          )
-    );
+    await expect(sessionUI.permissionAllowAlways).toHaveCount(0);
+    const singleApproval = approvalResponse();
+    await sessionUI.permissionAllowOnce.click();
+    expect((await singleApproval).ok()).toBe(true);
+    await expect(sessionUI.permissionPrompt).toBeHidden();
+    expect((await toolCall).isError).toBe(true);
+    expect((await runtime.requestJSON<ToolApprovalGrantList>(grantsPath(workspace.id))).total).toBe(0);
+
+    // A session monitor accepts a remembered decision. The missing ID fails after approval.
+    toolCall = client.callTool({
+      name: REMEMBERED_TOOL,
+      arguments: { monitor_id: "mon-000000000000" },
+      _meta: { toolCallId: "e2e-monitor-cancel" },
+    });
+    await expect(sessionUI.permissionPrompt).toBeVisible({ timeout: 30_000 });
+    await expect(title).toHaveText("Monitor Cancel");
+    const approvePromise = approvalResponse();
     await sessionUI.permissionAllowAlways.click();
     expect((await approvePromise).ok()).toBe(true);
     await expect(sessionUI.permissionPrompt).toBeHidden();
-
-    const callResult = await pendingCall;
-    expect(callResult.isError).toBe(true);
+    expect((await toolCall).isError).toBe(true);
 
     // Cancel the blocked holding turn via the public stop control, then wait for an operable
     // session state (do not infer cancellation from the stop button's visibility).
@@ -187,7 +193,7 @@ test("operator remembers a native-tool decision and revokes it end to end", asyn
     const seeded = await runtime.requestJSON<ToolApprovalGrantList>(grantsPath(workspace.id));
     expect(seeded.total).toBe(1);
     const grant = seeded.grants[0]!;
-    expect(grant.tool_id).toBe(REVOKE_TOOL);
+    expect(grant.tool_id).toBe(REMEMBERED_TOOL);
     expect(grant.decision).toBe("allow");
     expect(grant.agent_name).toBe(MOCK_AGENT);
     expect(grant.input_digest?.startsWith("sha256:")).toBe(true);

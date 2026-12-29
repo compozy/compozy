@@ -211,6 +211,15 @@ rule of the native tools. Below `approve-all` the daemon answers 403 `approval_s
 change, and `compozy__tool_approvals_set` asks the operator. An `approve-all` session that is not always-on can still
 set and revoke. An always-on lineage still gets `tool_approval_grants_denied` at every level.
 
+## Compare one-time and remembered permissions
+
+Use an on-demand session at Approve reads in a disposable workspace.
+
+1. Call `compozy__tool_approvals_revoke` for a nonexistent grant. Verify that the dock omits Always allow.
+2. Allow the request once. Check the error and verify that the grant list stays empty.
+3. Call `compozy__monitor_cancel` for a nonexistent monitor. Choose Always allow.
+4. Check the error and verify one grant for the exact monitor input. Revoke it in Settings.
+
 ## Compare a held action with a remembered grant
 
 Use a disposable workspace named `site` and an always-on agent named `assistant`.
