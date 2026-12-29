@@ -4816,10 +4816,10 @@ func TestCredentialRequestFailureLogging(t *testing.T) {
 			path: approversPath, canceled: true, status: 499, level: "DEBUG",
 		},
 		{
-			name: "Should record the redacted cause of a typed approver store failure",
-			path: approversPath, storeErr: fmt.Errorf("%w: %s", credential.ErrSourceUnavailable, storeError),
+			name: "Should record the redacted cause of a wrapped approver store failure",
+			path: approversPath, storeErr: fmt.Errorf("read approval state: %w", errors.New(storeError)),
 			status: http.StatusServiceUnavailable, level: "ERROR",
-			loggedErr: "credential_source_unavailable: " + safeCause,
+			loggedErr: "read approval state: " + safeCause,
 		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

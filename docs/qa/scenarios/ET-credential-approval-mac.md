@@ -51,7 +51,7 @@ Use `TestCredentialRequestFailureLogging` in the HTTP API suite. It covers the r
 1. Cancel `GET /api/credentials/requests`. Check for status 499 without an ERROR line.
 2. Inject a store error with a synthetic token. Check for status 503 and error code `credential_source_unavailable`.
 3. Check that the ERROR line contains the store cause. Check that the log and response omit the token.
-4. Repeat for `GET /api/credentials/approvers`. Wrap the store failure in a typed credential error.
+4. Repeat for `GET /api/credentials/approvers`. Wrap the store failure with the read operation.
 
 ## Desktop app
 
