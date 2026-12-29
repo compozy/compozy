@@ -37,6 +37,26 @@ const (
 	transportOverrideProvider  = "qa-transport-override"
 )
 
+func TestProposalKindTransportParity(t *testing.T) {
+	t.Parallel()
+	harness := e2etest.StartRuntimeHarness(t, &e2etest.RuntimeHarnessOptions{})
+	clients, err := harness.TransportClients()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, r := range []struct{ method, path string }{
+		{http.MethodGet, "/api/agent-instances/ainst-missing/proposal-kinds"},
+		{http.MethodPost, "/api/agent-instances/ainst-missing/proposal-kinds/source%2Fcalendar/release"},
+	} {
+		a := mustHTTPRequest(t, clients.HTTPClient, r.method, harness.HTTPURL(r.path), nil, nil)
+		b := mustHTTPRequest(t, clients.UDSClient, r.method, harness.UDSURL(r.path), nil, nil)
+		left, right := readAndCloseHTTPBody(t, a), readAndCloseHTTPBody(t, b)
+		if a.StatusCode != http.StatusNotFound || b.StatusCode != a.StatusCode || !reflect.DeepEqual(left, right) {
+			t.Fatalf("%s: HTTP %d %s, UDS %d %s", r.path, a.StatusCode, left, b.StatusCode, right)
+		}
+	}
+}
+
 func TestHTTPTransportApprovalFlowUsesSharedRuntimeHarness(t *testing.T) {
 	acpmock.RequireDriver(t)
 	t.Parallel()

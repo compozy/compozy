@@ -9,6 +9,13 @@ import (
 func agentInstanceOperations() []OperationSpec {
 	operations := append(agentInstanceCheckOperations(), agentInstanceCatalogOperations()...)
 	operations = append(operations, agentInstanceProposalOperations()...)
+	operations = append(operations, OperationSpec{
+		Method: httpMethodGet, Path: "/api/agent-instances/{id}/proposal-kinds", OperationID: "listAgentInstanceProposalKinds", Summary: "List pick rates and active holds for each proposal kind",
+		Parameters: []ParameterSpec{pathParam("id", "Instance ID")}, Responses: []ResponseSpec{{Status: 200, Description: "Proposal kinds", Body: contract.AgentInstanceProposalKindsResponse{}}},
+	}, OperationSpec{
+		Method: httpMethodPost, Path: "/api/agent-instances/{id}/proposal-kinds/{kind}/release", OperationID: "releaseAgentInstanceProposalKind", Summary: "End the hold on a proposal kind",
+		Parameters: []ParameterSpec{pathParam("id", "Instance ID"), pathParam("kind", "Proposal kind")}, Responses: []ResponseSpec{{Status: 200, Description: "Proposal kinds", Body: contract.AgentInstanceProposalKindsResponse{}}},
+	})
 	operations = append(operations, agentInstanceDetailOperations()...)
 	operations = append(operations, agentInstanceQuietOperation())
 	operations = append(operations, agentSkillReviewOperations()...)
@@ -227,6 +234,8 @@ func agentInstanceDetailOperations() []OperationSpec {
 		if verb.path == agentInstanceAwaySuffix {
 			var body any = contract.AgentInstanceAwayResponse{}
 			if verb.method == httpMethodPost {
+				operation.RequestBodyOptional = true
+				operation.RequestBody = contract.AgentInstanceSeenRequest{}
 				body = contract.AgentInstanceSeenResponse{}
 			}
 			operation.Responses = []ResponseSpec{{Status: 200, Description: "OK", Body: body}}

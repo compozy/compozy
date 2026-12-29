@@ -45,7 +45,11 @@ func (r *InstanceRepo) PickProposal(ctx context.Context, req agentinstance.PickR
 					return err
 				}
 			}
-			pick, err = insertInstancePick(ctx, tx, req, proposal, r.now())
+			now := r.now()
+			pick, err = insertInstancePick(ctx, tx, req, proposal, now)
+			if err == nil {
+				err = recordProposalOutcome(ctx, q, key, proposal, "picked", now)
+			}
 			return err
 		},
 	)

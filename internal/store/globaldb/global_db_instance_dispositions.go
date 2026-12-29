@@ -82,7 +82,7 @@ func (r *InstanceRepo) SetProposalDisposition(
 				ReportID:      req.ReportID,
 				ProposalIndex: int64(req.ProposalIndex),
 			}
-			_, current, err := proposalForMutation(ctx, q, key, nil)
+			proposal, current, err := proposalForMutation(ctx, q, key, nil)
 			if err != nil {
 				return empty, err
 			}
@@ -114,6 +114,9 @@ func (r *InstanceRepo) SetProposalDisposition(
 				State: string(req.State), SnoozedUntil: until, UpdatedAt: store.FormatTimestamp(now),
 			})
 			if err != nil {
+				return empty, err
+			}
+			if err := recordProposalOutcome(ctx, q, key, proposal, string(req.State), now); err != nil {
 				return empty, err
 			}
 			return agentinstance.ProposalDisposition{

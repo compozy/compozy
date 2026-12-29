@@ -490,6 +490,8 @@ func TestAppAccessPolicy(t *testing.T) {
 			"batchAgentActivity",
 			"getAgentInstanceAway",
 			"markAgentInstanceSeen",
+			"listAgentInstanceProposalKinds",
+			"releaseAgentInstanceProposalKind",
 			"listAgentInstanceCheckIns",
 			"listAgentInstanceQuietCheckIns",
 			"getAgentMemory",

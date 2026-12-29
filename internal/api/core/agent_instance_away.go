@@ -101,6 +101,24 @@ func (h *BaseHandlers) MarkAgentInstanceSeen(c *gin.Context) {
 	if h.Now != nil {
 		now = h.Now()
 	}
+	if c.Request.ContentLength != 0 {
+		var req contract.AgentInstanceSeenRequest
+		if err := c.ShouldBindJSON(&req); err != nil {
+			h.respondError(c, http.StatusBadRequest, err)
+			return
+		}
+		if len(req.Items) > 0 {
+			repo, ok := h.AgentInstances.Store.(agentinstance.ProposalPaceStore)
+			if !ok {
+				h.respondError(c, http.StatusServiceUnavailable, errPaceUnavailable)
+				return
+			}
+			if err := repo.SeeProposals(c.Request.Context(), instance.ID, req.Items); err != nil {
+				h.instanceError(c, err)
+				return
+			}
+		}
+	}
 	at, err := h.AgentInstances.MarkSeen(c.Request.Context(), instance.ID, now)
 	if err != nil {
 		h.instanceError(c, err)
