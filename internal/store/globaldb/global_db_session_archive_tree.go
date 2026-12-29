@@ -50,7 +50,8 @@ const archiveTreeMembersQuery = `WITH RECURSIVE thread(root_id,id,parent_id,in_s
   AND child.profile_id = ?2
   AND (?3 = '' OR child.workspace_id = ?3)
   AND child.lineage_kind NOT IN ('continue','fork')
-  AND (thread.in_side OR LOWER(TRIM(COALESCE(child.spawn_role,''))) NOT IN ('auto-title', 'action-review', 'background'))
+  AND (thread.in_side OR LOWER(TRIM(COALESCE(child.spawn_role,'')))
+   NOT IN ('auto-title', 'action-review', 'background'))
   AND NOT EXISTS (SELECT 1 FROM json_each(thread.path) AS visited WHERE visited.value = thread.id)
 )
 SELECT CAST(thread.root_id AS TEXT) AS root_id,member.id,member.workspace_id,

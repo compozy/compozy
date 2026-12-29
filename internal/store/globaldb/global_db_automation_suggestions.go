@@ -61,9 +61,7 @@ func (g *AutomationRepo) CreateSuggestion(
 				return mapErr
 			}
 			now := g.now().UTC()
-			if mapped.Source != automation.SuggestionSourceUsage || normalized.Source != mapped.Source ||
-				mapped.Status != automation.SuggestionStatusDismissed || mapped.ResolvedAt == nil ||
-				now.Before(mapped.ResolvedAt.Add(30*24*time.Hour)) {
+			if !canReopenSuggestion(&mapped, normalized.Source, now) {
 				created = mapped
 				return nil
 			}
@@ -434,4 +432,10 @@ func requireSuggestionIdentity(profileID string, workspaceID string, id string) 
 		return "", "", "", errors.New("store: automation suggestion id is required")
 	}
 	return profileID, workspaceID, id, nil
+}
+
+func canReopenSuggestion(previous *automation.Suggestion, source automation.SuggestionSource, now time.Time) bool {
+	return previous.Source == automation.SuggestionSourceUsage && source == previous.Source &&
+		previous.Status == automation.SuggestionStatusDismissed && previous.ResolvedAt != nil &&
+		!now.Before(previous.ResolvedAt.Add(30*24*time.Hour))
 }

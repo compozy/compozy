@@ -145,7 +145,7 @@ func pickQueueState(status string) string {
 	switch status {
 	case inputStatusQueued, "dispatching":
 		return inputStatusQueued
-	case "sent":
+	case store.SessionInputQueueStatusSent:
 		return "delivered"
 	case caseStatusCanceled:
 		return "cancelled" //nolint:misspell // projected wire enum

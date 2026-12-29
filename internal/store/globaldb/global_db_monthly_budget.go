@@ -70,13 +70,14 @@ func monthlyScopeLimits(
 func (r *InstanceRepo) MonthlyBudget(
 	ctx context.Context,
 	profile, scope string,
-) (agentinstance.MonthlyBudgetStatus, error) {
-	var status agentinstance.MonthlyBudgetStatus
+) (status agentinstance.MonthlyBudgetStatus, err error) {
 	tx, err := r.readDB.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
 	if err != nil {
 		return status, err
 	}
-	defer tx.Rollback()
+	defer func() {
+		joinCleanupError(&err, rollbackTx(tx, "read monthly budget"))
+	}()
 	q := sqlcgen.New(tx)
 	now := r.now()
 	limits, err := monthlyScopeLimits(ctx, q, profile, scope)
@@ -262,12 +263,19 @@ func monthlyBudgetNotice(
 	}
 	resource, body := "agent_instance", "This agent has used at least 80% of its monthly budget."
 	if scope == agentinstance.GlobalBudgetScope {
-		resource, body = "profile", "Agents have used at least 80% of the shared monthly budget."
+		resource, body = globalDBResourceProfile, "Agents have used at least 80% of the shared monthly budget."
 	}
 	err = q.InsertOperatorNotice(ctx, sqlcgen.InsertOperatorNoticeParams{
-		ID: id, ProfileID: i.ProfileID, WorkspaceID: sql.NullString{String: i.WorkspaceID, Valid: i.WorkspaceID != ""},
-		SessionID: i.MainSessionID.String, Kind: "warning", Action: "review_monthly_budget", Resource: resource,
-		Title: "Monthly budget warning", Body: body, CreatedAt: store.FormatTimestamp(at),
+		ID:          id,
+		ProfileID:   i.ProfileID,
+		WorkspaceID: sql.NullString{String: i.WorkspaceID, Valid: i.WorkspaceID != ""},
+		SessionID:   i.MainSessionID.String,
+		Kind:        globalDBNoticeWarning,
+		Action:      "review_monthly_budget",
+		Resource:    resource,
+		Title:       "Monthly budget warning",
+		Body:        body,
+		CreatedAt:   store.FormatTimestamp(at),
 	})
 	return err == nil, err
 }

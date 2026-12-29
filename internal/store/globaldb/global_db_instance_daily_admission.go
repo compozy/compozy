@@ -133,7 +133,7 @@ func admitConfiguredDailyBudgetTurn(
 		return false, nil, err
 	}
 	if generation != 0 {
-		if row.State == "active" {
+		if row.State == instanceStateActive {
 			return pauseDailyBudgetTurn(ctx, q, row.ID, dailyBudgetRecoveryPauseReason, now)
 		}
 		if row.State == goalStatusPaused {
@@ -170,7 +170,7 @@ func holdDailyBudgetTurn(
 	// exemption. When their budget is exhausted, the budget pause must also
 	// latch durably; otherwise that exemption dispatches again after midnight
 	// without the required operator action.
-	if row.State != "active" && row.State != goalStatusPaused {
+	if row.State != instanceStateActive && row.State != goalStatusPaused {
 		return false, nil, nil
 	}
 	if row.State == goalStatusPaused {

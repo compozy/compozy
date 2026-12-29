@@ -66,9 +66,8 @@ func (r *InstanceRepo) Inflight(ctx context.Context) ([]heartbeat.InstanceWakeSt
 	return result, nil
 }
 func (r *InstanceRepo) Admit(ctx context.Context, req heartbeat.AdmitRequest) (bool, error) {
-	if req.InstanceID == "" || req.OccurrenceID == "" || req.Now.IsZero() || req.MaxConcurrent < 1 ||
-		(!req.ManualCheck && !req.NextWakeAt.After(req.Now)) || len(req.EventIDs) > heartbeat.AutomationEventBatchLimit {
-		return false, errors.New("invalid wake admission")
+	if err := validateWakeAdmission(&req); err != nil {
+		return false, err
 	}
 	manual := 0
 	if req.ManualCheck {
@@ -263,4 +262,12 @@ func instanceWakeState(row sqlcgen.AgentInstanceWakeState) heartbeat.InstanceWak
 		FailureStreak:       row.FailureStreak,
 		Canceled:            row.OccurrenceCancelled != 0,
 	}
+}
+
+func validateWakeAdmission(req *heartbeat.AdmitRequest) error {
+	if req.InstanceID == "" || req.OccurrenceID == "" || req.Now.IsZero() || req.MaxConcurrent < 1 ||
+		(!req.ManualCheck && !req.NextWakeAt.After(req.Now)) || len(req.EventIDs) > heartbeat.AutomationEventBatchLimit {
+		return errors.New("invalid wake admission")
+	}
+	return nil
 }

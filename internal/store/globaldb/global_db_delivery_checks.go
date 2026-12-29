@@ -21,7 +21,7 @@ func (g *SessionRepo) DeliveryMain(ctx context.Context, id string) (store.Delive
 		SessionID:   row.MainSessionID.String,
 		WorkspaceID: row.WorkspaceID,
 		ProfileID:   row.ProfileID,
-		Active:      row.State == "active",
+		Active:      row.State == instanceStateActive,
 	}, err
 }
 
@@ -111,7 +111,7 @@ func enqueueCorrection(
 		req.MessageID != t.After.CorrectionMessageID ||
 		req.SessionID != t.After.CorrectionSessionID ||
 		req.SyntheticPrompt.CoalescedWakes() != 0 ||
-		t.After.State != "queued" {
+		t.After.State != inputStatusQueued {
 		return empty, errors.New("store: invalid delivery correction")
 	}
 	current, err := deliveryInput(ctx, sqlcgen.New(exec), t.Before)
@@ -155,13 +155,13 @@ func (g *SessionRepo) TransitionDelivery(ctx context.Context, t store.DeliveryTr
 				return err
 			}
 			if stale {
-				next.State = "superseded"
+				next.State = globalDBStatusSuperseded
 				next.CorrectionSessionID = old.CorrectionSessionID
 				next.CorrectionMessageID = old.CorrectionMessageID
 			}
 		}
-		if next.State != "superseded" && t.Input != nil {
-			if main.MainSessionID.String != t.Input.SessionID || main.State != "active" {
+		if next.State != globalDBStatusSuperseded && t.Input != nil {
+			if main.MainSessionID.String != t.Input.SessionID || main.State != instanceStateActive {
 				return errors.New("store: delivery destination changed")
 			}
 			entry, err = enqueueCorrection(ctx, exec, t)
@@ -182,20 +182,9 @@ func (g *SessionRepo) TransitionDelivery(ctx context.Context, t store.DeliveryTr
 		}); err != nil {
 			return err
 		}
-		saved = next.State != "superseded"
-		if saved && strings.HasPrefix(next.RequestID, "job:") && next.State != "checking" && next.State != "queued" {
-			state := next.State
-			if state == "due" {
-				state = "continue"
-			}
-			return q.RecordActDelivery(
-				ctx,
-				sqlcgen.RecordActDeliveryParams{
-					SessionID:     nullableSessionString(next.OriginSessionID),
-					MessageID:     nullableSessionString(next.RequestID),
-					DeliveryState: state,
-				},
-			)
+		saved = next.State != globalDBStatusSuperseded
+		if saved {
+			return recordActDelivery(ctx, q, next)
 		}
 		return nil
 	})
@@ -203,4 +192,22 @@ func (g *SessionRepo) TransitionDelivery(ctx context.Context, t store.DeliveryTr
 		g.observeHeldInstanceInput(ctx, &entry)
 	}
 	return saved && err == nil, err
+}
+
+func recordActDelivery(ctx context.Context, q *sqlcgen.Queries, next store.DeliveryCheck) error {
+	if strings.HasPrefix(next.RequestID, "job:") && next.State != "checking" && next.State != inputStatusQueued {
+		state := next.State
+		if state == "due" {
+			state = "continue"
+		}
+		return q.RecordActDelivery(
+			ctx,
+			sqlcgen.RecordActDeliveryParams{
+				SessionID:     nullableSessionString(next.OriginSessionID),
+				MessageID:     nullableSessionString(next.RequestID),
+				DeliveryState: state,
+			},
+		)
+	}
+	return nil
 }

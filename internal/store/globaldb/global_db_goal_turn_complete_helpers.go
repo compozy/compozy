@@ -50,7 +50,7 @@ func resolveGoalTurnSettlement(
 		pendingCompaction: req.Result.StopReason == looppkg.ActionStopMaxTokens,
 		phase:             goalCheckpointPhaseIdle,
 		status:            goalStatusActive,
-		actorKind:         "system",
+		actorKind:         globalDBActorSystem,
 		actorID:           "goal-executor",
 		brokenStreak:      checkpoint.BrokenStreak,
 		recoveryStreak:    checkpoint.RecoveryStreak,

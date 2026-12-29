@@ -26,18 +26,17 @@ func (g *SessionRepo) ReminderCandidates(
 	}
 	result := make([]store.RequestReminder, 0, len(rows))
 	for _, r := range rows {
+		member := store.ReminderMember{
+			Kind: r.RequestKind, RequestID: r.RequestID, SessionID: r.SessionID,
+			ProfileID: r.ProfileID, WorkspaceID: r.WorkspaceID,
+		}
 		result = append(result, store.RequestReminder{
-			ReminderMember: store.ReminderMember{
-				Kind: r.RequestKind, RequestID: r.RequestID, SessionID: r.SessionID,
-				ProfileID: r.ProfileID, WorkspaceID: r.WorkspaceID,
-			},
-			Step: int(
-				r.Step,
-			),
-			DueAt:       time.Unix(r.DueAt, 0),
-			EventID:     r.EventID,
-			SessionName: r.SessionName,
-			AgentName:   r.AgentName,
+			ReminderMember: member,
+			Step:           int(r.Step),
+			DueAt:          time.Unix(r.DueAt, 0),
+			EventID:        r.EventID,
+			SessionName:    r.SessionName,
+			AgentName:      r.AgentName,
 		})
 	}
 	return result, nil

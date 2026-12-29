@@ -54,7 +54,7 @@ func readApprovalWake(
 	if err != nil {
 		return w, input, err
 	}
-	if (row.WakeState != "queued" && row.WakeState != "due") ||
+	if (row.WakeState != inputStatusQueued && row.WakeState != "due") ||
 		(row.Origin != "hosted_tool" && row.Origin != "provider_request") {
 		return w, input, nil
 	}
@@ -89,7 +89,7 @@ func readApprovalWake(
 		Result:        row.ResultJson.String,
 		Failure:       row.ErrorJson.String,
 		Target:        approvalWakeDestination(&target, &row),
-		Paused:        target.InstanceState != "active",
+		Paused:        target.InstanceState != instanceStateActive,
 	}
 	if w.Origin == "provider_request" {
 		if meta.ToolName != "" {
@@ -142,18 +142,8 @@ func (g *SessionRepo) QueueApprovalWake(
 ) (store.SessionInputQueueEntry, error) {
 	var entry store.SessionInputQueueEntry
 	req = req.Normalize()
-	if err := req.Validate(); err != nil {
+	if err := validateApprovalWakeInput(w, &req); err != nil {
 		return entry, err
-	}
-	if err := validateCallerOwnedQueueIdentity(req); err != nil {
-		return entry, err
-	}
-	if w.ID == "" || req.MessageID != w.MessageID() || req.SessionID != w.Target ||
-		req.OwnerKind != store.SessionInputOwnerSynthetic ||
-		req.HumanIngress ||
-		req.OriginClass != store.SessionInputOriginClassSynthetic ||
-		req.SyntheticPrompt.CoalescedWakes() != 0 {
-		return entry, errors.New("store: invalid approval wake")
 	}
 	err := g.withImmediateTransaction(ctx, "queue approval wake", func(exec globalSQLExecutor) error {
 		q := sqlcgen.New(exec)
@@ -161,8 +151,7 @@ func (g *SessionRepo) QueueApprovalWake(
 		if err != nil {
 			return err
 		}
-		if active != w || previous == nil || current.ID != previous.ID || current.Status != previous.Status ||
-			current.TurnID != previous.TurnID {
+		if active != w || !sameSyntheticReceipt(previous, &current) {
 			return errors.New("store: approval wake changed during recovery")
 		}
 		if current.Status == store.SessionInputQueueStatusSent ||
@@ -202,8 +191,7 @@ func (g *SessionRepo) CompleteApprovalWake(
 		if err != nil || w.ID == "" {
 			return err
 		}
-		if receipt == nil || receipt.ID == "" || current.ID != receipt.ID || current.TurnID != receipt.TurnID ||
-			current.Status != receipt.Status {
+		if !sameSyntheticReceipt(receipt, &current) || current.ID == "" {
 			return errors.New("store: approval wake receipt changed")
 		}
 		if op, ok := strings.CutPrefix(id, store.OperationWakePrefix); ok {
@@ -230,4 +218,21 @@ func cancelArchivedApprovals(ctx context.Context, q *sqlcgen.Queries, instanceID
 		return err
 	}
 	return q.SuppressArchivedApprovalWakes(ctx, id)
+}
+
+func validateApprovalWakeInput(w store.ApprovalWake, req *store.SessionInputQueueInsert) error {
+	if err := req.Validate(); err != nil {
+		return err
+	}
+	if err := validateCallerOwnedQueueIdentity(*req); err != nil {
+		return err
+	}
+	if w.ID == "" || req.MessageID != w.MessageID() || req.SessionID != w.Target ||
+		req.OwnerKind != store.SessionInputOwnerSynthetic ||
+		req.HumanIngress ||
+		req.OriginClass != store.SessionInputOriginClassSynthetic ||
+		req.SyntheticPrompt.CoalescedWakes() != 0 {
+		return errors.New("store: invalid approval wake")
+	}
+	return nil
 }

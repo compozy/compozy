@@ -1405,7 +1405,7 @@ func TestGlobalDBAutomationSuggestionsEnforceConsentInvariants(t *testing.T) {
 		}
 		s.Payload.Schedule.Expr = "0 10 * * 2"
 		failed := errors.New("definition write failed")
-		_, err = db.AcceptSuggestionJob(ctx, s, false, func(context.Context, *store.WriteTx) error { return failed })
+		_, err = db.AcceptSuggestionJob(ctx, &s, false, func(context.Context, *store.WriteTx) error { return failed })
 		if !errors.Is(err, failed) {
 			t.Fatalf("accept = %v", err)
 		}

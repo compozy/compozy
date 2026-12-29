@@ -40,8 +40,9 @@ func proposalKinds(
 		}
 	}
 	for _, row := range history {
+		ref := agentinstance.ProposalRef{ReportID: row.ReportID, ProposalIndex: int(row.ProposalIndex)}
 		groups[row.Kind] = append(groups[row.Kind], agentinstance.ProposalOutcome{
-			ProposalRef: agentinstance.ProposalRef{ReportID: row.ReportID, ProposalIndex: int(row.ProposalIndex)},
+			ProposalRef: ref,
 			Kind:        row.Kind, Outcome: row.Outcome, At: time.UnixMicro(row.At),
 		})
 	}
@@ -134,7 +135,7 @@ func (r *InstanceRepo) SeeProposals(ctx context.Context, id string, items []agen
 				if err != nil {
 					return struct{}{}, err
 				}
-				if current.State == "dismissed" {
+				if current.State == string(agentinstance.ProposalDispositionDismissed) {
 					continue
 				}
 				if err := metrics.recordProposalOutcome(ctx, q, key, proposal, "seen", now); err != nil {

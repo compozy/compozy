@@ -33,7 +33,7 @@ func readOperationWake(
 		return w, input, err
 	}
 	r := envelope.Resolution
-	if r == nil || r.By != "human" {
+	if r == nil || r.By != globalDBActorHuman {
 		return w, input, nil
 	}
 	w = store.ApprovalWake{
@@ -45,7 +45,7 @@ func readOperationWake(
 		Target:        row.Target,
 		State:         r.WakeState,
 		WakeSessionID: r.WakeSessionID,
-		Paused:        row.InstanceState != "active",
+		Paused:        row.InstanceState != instanceStateActive,
 	}
 	if r.Sent {
 		w.Decision = "sent"

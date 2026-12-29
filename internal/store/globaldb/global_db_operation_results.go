@@ -46,7 +46,7 @@ func finishOperation(
 	if r.BeforeSend && op.State != operations.Prepared {
 		return op, operations.ErrTransition
 	}
-	if op.State != operations.Sent && !(op.State == operations.Prepared && r.State == operations.Failed) {
+	if op.State != operations.Sent && (op.State != operations.Prepared || r.State != operations.Failed) {
 		return op, operations.ErrTransition
 	}
 	switch r.State {

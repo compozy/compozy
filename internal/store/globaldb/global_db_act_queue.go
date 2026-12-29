@@ -67,15 +67,8 @@ func (g *SessionRepo) EnqueueAutomationActInput(
 		return entry, err
 	}
 	req = req.Normalize()
-	if err := req.Validate(); err != nil {
+	if err := validateActInput(runID, &req); err != nil {
 		return entry, err
-	}
-	if err := validateCallerOwnedQueueIdentity(req); err != nil {
-		return entry, err
-	}
-	if runID == "" || req.MessageID != "job:"+runID || req.OwnerKind != store.SessionInputOwnerSynthetic ||
-		req.HumanIngress || req.OriginClass != store.SessionInputOriginClassSynthetic || req.SyntheticPrompt.CoalescedWakes() != 0 {
-		return entry, errors.New("store: invalid Act prompt identity")
 	}
 	err := g.withImmediateTransaction(ctx, "enqueue Act turn", func(exec globalSQLExecutor) error {
 		q := sqlcgen.New(exec)
@@ -93,8 +86,7 @@ func (g *SessionRepo) EnqueueAutomationActInput(
 			return nil
 		}
 		// The session event lookup cannot run under the global writer. Fence its result against the exact entry.
-		if previous == nil || previous.ID != current.ID || previous.TurnID != current.TurnID ||
-			previous.Status != current.Status {
+		if !sameSyntheticReceipt(previous, &current) {
 			return errors.New("store: synthetic receipt changed during recovery")
 		}
 		entry, err = replaceSyntheticReceiptInput(ctx, exec, &current, req)
@@ -141,4 +133,24 @@ func replaceSyntheticReceiptInput(ctx context.Context, exec globalSQLExecutor, o
 		return empty, err
 	}
 	return insertSessionInputQueueEntry(ctx, exec, req)
+}
+
+func validateActInput(runID string, req *store.SessionInputQueueInsert) error {
+	if err := req.Validate(); err != nil {
+		return err
+	}
+	if err := validateCallerOwnedQueueIdentity(*req); err != nil {
+		return err
+	}
+	if runID == "" || req.MessageID != "job:"+runID || req.OwnerKind != store.SessionInputOwnerSynthetic ||
+		req.HumanIngress || req.OriginClass != store.SessionInputOriginClassSynthetic ||
+		req.SyntheticPrompt.CoalescedWakes() != 0 {
+		return errors.New("store: invalid Act prompt identity")
+	}
+	return nil
+}
+
+func sameSyntheticReceipt(previous, current *store.SessionInputQueueEntry) bool {
+	return previous != nil && previous.ID == current.ID && previous.TurnID == current.TurnID &&
+		previous.Status == current.Status
 }

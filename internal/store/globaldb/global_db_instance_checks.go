@@ -168,7 +168,7 @@ func (r *InstanceRepo) SetInstanceAutomation(
 		return agentinstance.Instance{}, err
 	}
 	if (followUps == nil) == (autoMemory == nil) {
-		return agentinstance.Instance{}, errors.New("Specify exactly one instance setting.")
+		return agentinstance.Instance{}, errors.New("specify exactly one instance setting")
 	}
 	var result agentinstance.Instance
 	err := store.ExecuteWriteOperation(

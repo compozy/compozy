@@ -59,7 +59,7 @@ func matchHeldApproval(
 			ApprovalID:     row.ApprovalID,
 			ApprovalStatus: string(tools.ApprovalTimedOut),
 			ResolvedAt:     nullableMillis(now),
-			DecidedBy:      "system",
+			DecidedBy:      globalDBActorSystem,
 		})
 		return expired, false, err
 	}

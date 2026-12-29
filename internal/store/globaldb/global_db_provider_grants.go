@@ -10,6 +10,8 @@ import (
 	"github.com/compozy/compozy/internal/tools"
 )
 
+const providerGrantWaiting = "waiting"
+
 // ReadyProviderGrant starts the clock only once, after the wake reaches its destination turn.
 // Replaying a wake receipt never renews an expired or used permission.
 func (r *ApprovalPendingRepo) ReadyProviderGrant(
@@ -74,7 +76,7 @@ func (r *ApprovalPendingRepo) TakeProviderGrant(
 			if err != nil {
 				return tools.ApprovalTicket{}, err
 			}
-			return tools.ApprovalTicket{ApprovalID: id, GrantState: "waiting"}, nil
+			return tools.ApprovalTicket{ApprovalID: id, GrantState: providerGrantWaiting}, nil
 		},
 	)
 }

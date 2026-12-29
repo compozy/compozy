@@ -106,7 +106,7 @@ func (r *InstanceRepo) FinishExtraction(
 	if success {
 		arg.State = "complete"
 	} else if !retryAt.IsZero() {
-		arg.State = "pending"
+		arg.State = globalDBStatusPending
 		arg.NextAttemptAt = retryAt.UnixMilli()
 	}
 	return r.executeWriteQuery(ctx, "save extraction result", func(ctx context.Context, q *sqlcgen.Queries) error {

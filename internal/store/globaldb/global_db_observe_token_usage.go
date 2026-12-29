@@ -227,15 +227,10 @@ func (g *ObserveRepo) insertTokenUsageReceipt(
 	if err != nil {
 		return nil, err
 	}
-	var amount sql.NullString
-	if stats.CostAmount != nil && stats.CostCurrency != nil &&
-		strings.EqualFold(strings.TrimSpace(*stats.CostCurrency), "USD") {
-		amount = sql.NullString{String: strconv.FormatFloat(*stats.CostAmount, 'f', -1, 64), Valid: true}
-	}
 	receipt := sqlcgen.InsertTokenUsageReceiptParams{
 		ProfileID: sessionOwner.ProfileID, SessionID: stats.SessionID, TurnID: stats.TurnID,
 		InstanceID: sessionOwner.InstanceID, Day: daily.Day, TotalTokens: tokens,
-		UsdAmount: amount, CostStatus: stats.CostStatus,
+		UsdAmount: receiptUSD(&stats), CostStatus: stats.CostStatus,
 		CreatedAt: store.FormatTimestamp(daily.UpdatedAt), OwnershipUnresolved: sessionOwner.OwnershipUnresolved,
 	}
 	receipt.HasTokenTelemetry = stats.TotalTokens != nil || stats.InputTokens != nil || stats.OutputTokens != nil
@@ -320,4 +315,13 @@ func receiptTokenCount(stats store.TokenStatsUpdate) (int64, error) {
 		sum += *count
 	}
 	return sum, nil
+}
+
+func receiptUSD(stats *store.TokenStatsUpdate) sql.NullString {
+	var amount sql.NullString
+	if stats.CostAmount != nil && stats.CostCurrency != nil &&
+		strings.EqualFold(strings.TrimSpace(*stats.CostCurrency), "USD") {
+		amount = sql.NullString{String: strconv.FormatFloat(*stats.CostAmount, 'f', -1, 64), Valid: true}
+	}
+	return amount
 }

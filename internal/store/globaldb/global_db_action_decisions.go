@@ -57,7 +57,7 @@ func insertActionDecision(ctx context.Context, q *sqlcgen.Queries, d *agentinsta
 }
 
 // Commit the answer with the pending row. A failed insert must not release the call.
-func recordHeldAnswer(ctx context.Context, q *sqlcgen.Queries, row sqlcgen.ToolApprovalPending) error {
+func recordHeldAnswer(ctx context.Context, q *sqlcgen.Queries, row *sqlcgen.ToolApprovalPending) error {
 	if !tools.ApprovalOrigin(row.Origin).Held() {
 		return nil
 	}
@@ -66,7 +66,7 @@ func recordHeldAnswer(ctx context.Context, q *sqlcgen.Queries, row sqlcgen.ToolA
 	case tools.ApprovalApproved:
 		verdict, reason = "run", "approved"
 	case tools.ApprovalDenied:
-		verdict, reason = "refuse", "rejected"
+		verdict, reason = "refuse", globalDBOutcomeRejected
 	default:
 		return nil
 	}
@@ -117,7 +117,8 @@ func (r *InstanceRepo) ActionDecisions(
 		cursor = decisionCursor{}
 		data, err := base64.RawURLEncoding.DecodeString(query.Cursor)
 		if err != nil || json.Unmarshal(data, &cursor) != nil || cursor.Instance != query.InstanceID ||
-			cursor.WithoutQuestion != query.WithoutQuestion || cursor.Since != query.Since.UnixMicro() || cursor.ID == "" || cursor.Before <= 0 {
+			cursor.WithoutQuestion != query.WithoutQuestion || cursor.Since != query.Since.UnixMicro() ||
+			cursor.ID == "" || cursor.Before <= 0 {
 			return nil, "", agentinstance.ErrDecisionQuery
 		}
 	}

@@ -3,6 +3,7 @@ package globaldb
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"strings"
 
@@ -30,11 +31,19 @@ func checkSuggestionSchedule(ctx context.Context, q *sqlcgen.Queries, s *automat
 
 // AcceptSuggestionJob commits the exact job payload with its definition. An
 // existing identical job needs only the pending-to-accepted transition.
-func (g *AutomationRepo) AcceptSuggestionJob(ctx context.Context, s automation.Suggestion, existing bool,
-	putResource func(context.Context, *store.WriteTx) error) (automation.Suggestion, error) {
+func (g *AutomationRepo) AcceptSuggestionJob(
+	ctx context.Context,
+	input *automation.Suggestion,
+	existing bool,
+	putResource func(context.Context, *store.WriteTx) error,
+) (automation.Suggestion, error) {
 	if err := g.checkReady(ctx, "accept automation suggestion"); err != nil {
 		return automation.Suggestion{}, err
 	}
+	if input == nil {
+		return automation.Suggestion{}, errors.New("store: missing automation suggestion")
+	}
+	s := *input
 	if !existing && putResource == nil {
 		job, err := g.normalizeJobForCreate(s.Payload)
 		if err != nil {

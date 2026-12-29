@@ -77,8 +77,7 @@ func autoPickFinishedReport(
 	exec globalSQLExecutor,
 	req *heartbeat.FinishRequest,
 ) ([]agentinstance.Pick, error) {
-	if req.Preview || (req.Scheduled && req.DeliveryMode != heartbeat.CheckModeScheduled) ||
-		req.Result != "reported" || req.Report == nil || req.Report.Kind != instanceReportProposal {
+	if !canAutoPickReport(req) {
 		return nil, nil
 	}
 	q := sqlcgen.New(exec)
@@ -214,4 +213,9 @@ func saveAutoPickDecisions(ctx context.Context, q *sqlcgen.Queries, reportID str
 		sqlcgen.UpdateInstanceReportPickDecisionsParams{Payload: string(payload), ID: reportID},
 	)
 	return err
+}
+
+func canAutoPickReport(req *heartbeat.FinishRequest) bool {
+	return !req.Preview && (!req.Scheduled || req.DeliveryMode == heartbeat.CheckModeScheduled) &&
+		req.Result == instanceWakeReportedResult && req.Report != nil && req.Report.Kind == instanceReportProposal
 }

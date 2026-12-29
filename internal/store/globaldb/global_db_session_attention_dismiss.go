@@ -94,7 +94,7 @@ func (g *SessionRepo) DismissSessionAttention(
 		if readErr != nil {
 			return readErr
 		}
-		commit = store.SessionAttentionCommit{Before: before, After: after, Outcome: "dismissed"}
+		commit = store.SessionAttentionCommit{Before: before, After: after, Outcome: globalDBStatusDismissed}
 		return nil
 	})
 	return commit, err

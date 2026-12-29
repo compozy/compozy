@@ -105,7 +105,7 @@ func (r *InstanceRepo) ResolveSuspiciousContent(
 			now := r.now()
 			params := sqlcgen.ResolveHeldContentParams{InstanceID: id, ID: itemID, State: "released"}
 			if dismiss {
-				params.State = "dismissed"
+				params.State = globalDBStatusDismissed
 				params.ClearedAt = sql.NullInt64{Valid: true, Int64: now.UnixMicro()}
 			}
 			row, err := q.ResolveHeldContent(ctx, params)

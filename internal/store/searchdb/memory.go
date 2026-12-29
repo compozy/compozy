@@ -122,25 +122,7 @@ func (s *Store) FindMemory(
 	} else if recall {
 		return nil, nil
 	}
-	results := make([]MemoryNote, 0)
-	for _, note := range notes {
-		if hits != nil && !hits[note.Digest] || recall && (note.Archived || note.Rule || startup[note.Digest]) {
-			continue
-		}
-		text := searchtext.MatchKey(note.Text)
-		count := 0
-		for _, term := range terms {
-			if strings.Contains(text, term) {
-				count++
-			}
-		}
-		if count == 0 {
-			continue
-		}
-		note.Score = float64(count) / float64(len(terms))
-		results = append(results, note)
-	}
-	slices.SortStableFunc(results, func(a, b MemoryNote) int { return cmp.Compare(b.Score, a.Score) })
+	results := rankMemoryNotes(notes, terms, hits, startup, recall)
 	if !recall {
 		return results, nil
 	}
@@ -166,7 +148,10 @@ func memoryTerms(query string, recall bool) []string {
 		return strings.Fields(query)
 	}
 	var terms []string
-	for _, term := range strings.FieldsFunc(query, func(r rune) bool { return !unicode.IsLetter(r) && !unicode.IsNumber(r) }) {
+	words := strings.FieldsFunc(query, func(r rune) bool {
+		return !unicode.IsLetter(r) && !unicode.IsNumber(r)
+	})
+	for _, term := range words {
 		if utf8.RuneCountInString(term) < 3 || slices.Contains(terms, term) {
 			continue
 		}
@@ -201,4 +186,29 @@ func memoryTerms(query string, recall bool) []string {
 		}
 	}
 	return terms
+}
+
+func rankMemoryNotes(
+	notes []MemoryNote, terms []string, hits, startup map[string]bool, recall bool,
+) []MemoryNote {
+	results := make([]MemoryNote, 0)
+	for _, note := range notes {
+		if hits != nil && !hits[note.Digest] || recall && (note.Archived || note.Rule || startup[note.Digest]) {
+			continue
+		}
+		text := searchtext.MatchKey(note.Text)
+		count := 0
+		for _, term := range terms {
+			if strings.Contains(text, term) {
+				count++
+			}
+		}
+		if count == 0 {
+			continue
+		}
+		note.Score = float64(count) / float64(len(terms))
+		results = append(results, note)
+	}
+	slices.SortStableFunc(results, func(a, b MemoryNote) int { return cmp.Compare(b.Score, a.Score) })
+	return results
 }

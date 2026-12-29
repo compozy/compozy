@@ -241,7 +241,7 @@ func (l *caseAttemptLoader) applyQueue(row *sqlcgen.CaseAttempt, a *cases.Attemp
 		a.Status, a.EndedAt = pickStateFailed, queued.FailedAt.String
 	case caseStatusCanceled, caseStatusSuperseded:
 		a.Status, a.EndedAt = caseStatusCanceled, queued.CanceledAt.String
-	case "sent":
+	case store.SessionInputQueueStatusSent:
 		if row.EndedAt == "" {
 			a.Status = goalContextStateUnknown
 		}

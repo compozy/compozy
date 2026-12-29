@@ -139,7 +139,7 @@ func reserveDailyBudgetWarningTx(
 	if err := q.InsertOperatorNotice(ctx, sqlcgen.InsertOperatorNoticeParams{
 		ID: noticeID, ProfileID: instance.ProfileID,
 		WorkspaceID: sql.NullString{String: instance.WorkspaceID, Valid: instance.WorkspaceID != ""},
-		SessionID:   instance.MainSessionID.String, Kind: "warning", Action: "review_budget",
+		SessionID:   instance.MainSessionID.String, Kind: globalDBNoticeWarning, Action: "review_budget",
 		Resource: "agent_instance", Title: "Daily agent budget warning",
 		Body:      "This always-on instance has crossed 80% of a configured daily spending limit.",
 		CreatedAt: stamp,

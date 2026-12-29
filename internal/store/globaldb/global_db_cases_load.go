@@ -209,7 +209,7 @@ func applyCaseLedgerEvent(snapshot *cases.Snapshot, fact *sqlcgen.CaseFact) {
 	case caseFactStallCleared:
 		kind = "resumed"
 	case caseFactRejected:
-		kind = "rejected"
+		kind = globalDBOutcomeRejected
 	case caseFactWithdrawn:
 		kind = "withdrawn"
 	}

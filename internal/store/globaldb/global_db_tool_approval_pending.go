@@ -117,7 +117,7 @@ func (g *ApprovalPendingRepo) ResolveApproval(
 	return g.ResolveHeldApproval(
 		ctx,
 		approvalID,
-		toolspkg.ApprovalResolution{Outcome: outcome, DecidedBy: "human"},
+		toolspkg.ApprovalResolution{Outcome: outcome, DecidedBy: globalDBActorHuman},
 		resolvedAt,
 	)
 }
@@ -157,7 +157,7 @@ func (g *ApprovalPendingRepo) ResolveHeldApproval(
 			})
 			if err == nil && toolspkg.ApprovalOrigin(row.Origin).Held() &&
 				(resolution.Outcome == toolspkg.ApprovalApproved || resolution.Outcome == toolspkg.ApprovalDenied) {
-				err = recordHeldAnswer(ctx, queries, row)
+				err = recordHeldAnswer(ctx, queries, &row)
 			}
 			return row, err
 		},

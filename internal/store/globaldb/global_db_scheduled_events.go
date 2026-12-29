@@ -198,11 +198,12 @@ func settleScheduledEvent(ctx context.Context, q *sqlcgen.Queries, req *heartbea
 		if err != nil {
 			return err
 		}
-		if summary.WritesDone+summary.WritesMaybe > 0 {
+		switch {
+		case summary.WritesDone+summary.WritesMaybe > 0:
 			if err := consumeFinishedInstanceEvents(ctx, q, req, 1); err != nil {
 				return err
 			}
-		} else if row.AttemptCount >= 3 {
+		case row.AttemptCount >= 3:
 			if req.Report == nil || req.Report.Kind != instanceReportKindFailure {
 				req.Report = &agentinstance.ReportInput{
 					Kind:    instanceReportKindFailure,
@@ -212,9 +213,9 @@ func settleScheduledEvent(ctx context.Context, q *sqlcgen.Queries, req *heartbea
 			if err := consumeFinishedInstanceEvents(ctx, q, req, 1); err != nil {
 				return err
 			}
-		} else if req.Report != nil && req.Report.Kind == instanceReportKindFailure &&
+		case req.Report != nil && req.Report.Kind == instanceReportKindFailure &&
 			req.Reason != instancePauseFatigue && req.Reason != heartbeat.ReasonIncompleteRead &&
-			!heartbeat.IsTriageDiagnostic(req.Reason) {
+			!heartbeat.IsTriageDiagnostic(req.Reason):
 			req.Report = nil
 		}
 	}

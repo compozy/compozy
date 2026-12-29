@@ -48,26 +48,8 @@ func (r *InstanceRepo) Finish(ctx context.Context, input *heartbeat.FinishReques
 			if err != nil {
 				return err
 			}
-			if row.OccurrenceCancelled != 0 || instance.State != globalDBSessionStateActive ||
-				instance.ArchivedAt.Valid {
-				req.Result, req.Reason, req.Report = instanceWakeCanceledResult, instanceWakeCanceledResult, nil
-				req.NextWakeAt = time.Time{}
-				req.ReadAudit = agentinstance.ReadAudit{ReadStatus: string(heartbeat.WakeResultFailed)}
-			}
-			if err := deduplicateInstanceProposals(ctx, q, &req); err != nil {
+			if err := prepareWakeReport(ctx, q, &req, &instance, row.OccurrenceCancelled != 0); err != nil {
 				return err
-			}
-			if req.SourceFailure != nil && req.Result != instanceWakeCanceledResult {
-				if req.Result == instanceWakeQuietResult {
-					req.Result, req.Reason, req.Report = instanceWakeReportedResult, instanceWakeReportedResult, req.SourceFailure
-				} else {
-					failure := req
-					failure.OccurrenceID += ":source_failure"
-					failure.Report = req.SourceFailure
-					if err := insertInstanceWakeReport(ctx, q, &failure); err != nil {
-						return err
-					}
-				}
 			}
 			if req.Result != instanceWakeCanceledResult {
 				result.FollowUps, err = settleFollowUps(ctx, q, &req)
@@ -431,4 +413,32 @@ func pluralWord(n int64, one, many string) string {
 		return one
 	}
 	return many
+}
+
+func prepareWakeReport(
+	ctx context.Context,
+	q *sqlcgen.Queries,
+	req *heartbeat.FinishRequest,
+	instance *sqlcgen.AgentInstance,
+	canceled bool,
+) error {
+	if canceled || instance.State != instanceStateActive || instance.ArchivedAt.Valid {
+		req.Result, req.Reason, req.Report = instanceWakeCanceledResult, instanceWakeCanceledResult, nil
+		req.NextWakeAt = time.Time{}
+		req.ReadAudit = agentinstance.ReadAudit{ReadStatus: string(heartbeat.WakeResultFailed)}
+	}
+	if err := deduplicateInstanceProposals(ctx, q, req); err != nil {
+		return err
+	}
+	if req.SourceFailure == nil || req.Result == instanceWakeCanceledResult {
+		return nil
+	}
+	if req.Result == instanceWakeQuietResult {
+		req.Result, req.Reason, req.Report = instanceWakeReportedResult, instanceWakeReportedResult, req.SourceFailure
+		return nil
+	}
+	failure := *req
+	failure.OccurrenceID += ":source_failure"
+	failure.Report = req.SourceFailure
+	return insertInstanceWakeReport(ctx, q, &failure)
 }
