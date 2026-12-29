@@ -133,15 +133,16 @@ func (s *HostedService) takeOverBindLocked(
 	launch *hostedLaunchRecord,
 	peer PeerInfo,
 	request func() error,
-	now time.Time,
+	now, started time.Time,
 ) (*hostedBindRecord, error) {
 	if !launch.expiresAt.After(now) || !s.lostBindLocked(launch) {
 		return nil, takeoverRefused
 	}
 	record := s.binds[launch.bindID]
 	if launch.codex && record.peer.PID != peer.PID {
-		launch.retired[record.peer.PID] = true
+		launch.retired[record.peer.PID] = record.proxyStarted
 	}
+	record.proxyStarted = started
 	record.peer = peer
 	record.flight.request = request
 	return record.clone(), nil

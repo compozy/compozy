@@ -232,7 +232,7 @@ func (s *HostedService) Call(
 		return HostedCallResponse{}, recordErr
 	}
 	if record.codex {
-		if err := s.commitProxyCall(record); err != nil {
+		if err := s.validateProxyCall(record); err != nil {
 			return HostedCallResponse{}, err
 		}
 	}
@@ -359,7 +359,7 @@ func (s *HostedService) BindRun(ctx context.Context, sessionID, runID string, ge
 	launch.runID = runID
 	launch.generation = generation
 	launch.runTrace.bind(trace.SpanContextFromContext(ctx))
-	for _, id := range []string{launch.bindID, launch.pendingID} {
+	for _, id := range launch.bindIDs {
 		bind := s.binds[id]
 		if bind == nil {
 			continue
@@ -389,7 +389,7 @@ func (s *HostedService) ReleaseRun(sessionID, runID string, generation int64) {
 		launch.runID = ""
 		launch.generation = 0
 		launch.runTrace.release()
-		for _, id := range []string{launch.bindID, launch.pendingID} {
+		for _, id := range launch.bindIDs {
 			bind := s.binds[id]
 			if bind == nil || bind.runID != runID || bind.generation != generation {
 				continue
@@ -402,9 +402,7 @@ func (s *HostedService) ReleaseRun(sessionID, runID string, generation int64) {
 	}
 }
 
-// ReleaseBind removes one active bind record. Releasing the launch's current
-// bind also clears its established state and re-arms the nonce for one
-// replacement proxy within bindNonceTTL.
+// ReleaseBind removes only this proxy. Another confirmed proxy can keep the launch ready.
 func (s *HostedService) ReleaseBind(bindID string) {
 	if s == nil {
 		return

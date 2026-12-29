@@ -11,6 +11,9 @@ func (m *Manager) Shutdown(ctx context.Context) error {
 	if m == nil {
 		return nil
 	}
+	if watches, ok := m.hostedMCP.(interface{ StopHostedWatches() }); ok {
+		watches.StopHostedWatches()
+	}
 	m.stopProviderAuthRecovery()
 	m.closeProviderLimits()
 	m.stopAttentionReconciliation()

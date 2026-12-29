@@ -92,5 +92,9 @@ and call the deferred tool in the resumed turn.
 6. Correlate the Codex `refreshing MCP runtime` reasons with proxy PIDs, list receipts, bind outcomes and process exits.
 7. Record whether Codex still uses the first proxy when the second starts. Omit nonces and private paths.
 
-A replacement from the same Codex process can list and call tools before the first proxy exits.
-A probe that only lists tools and exits leaves the original connection usable.
+8. After five minutes, use `/mcp reconnect`. Repeat the hosted call.
+9. With native Codex subagents enabled, alternate calls between the main thread and two children.
+10. End one child. Repeat the call from each surviving thread.
+
+Each proxy from the same Codex process can list and call tools until its own connection ends.
+The first confirmed proxy supplies the session catalog until it exits. The oldest remaining confirmed proxy then supplies it.

@@ -105,7 +105,8 @@ type HostedService struct {
 	now                  func() time.Time
 	nonceReader          func([]byte) error
 	peerAlive            func(pid int) bool
-	proxyParent          func(int) hostedParent
+	proxyParent          func(int) (hostedParent, time.Time)
+	watchesStopped       bool
 
 	launches           map[string]*hostedLaunchRecord
 	binds              map[string]*hostedBindRecord
@@ -183,9 +184,11 @@ type HostedReleaseRequest struct {
 type hostedLaunchRecord struct {
 	codex            bool
 	parent           hostedParent
-	pendingID        string
-	retired          map[int]bool
+	bindIDs          []string
+	everReady        bool
+	retired          map[int]time.Time
 	watch            *time.Timer
+	cancelLoss       context.CancelFunc
 	eagerTools       bool
 	projectionFailed bool
 	readiness        changeSignal
@@ -213,6 +216,7 @@ type hostedLaunchRecord struct {
 }
 
 type hostedBindRecord struct {
+	proxyStarted      time.Time
 	codex             bool
 	initialToolDigest string
 	initialCatalog    tools.AdvertisedCatalog
@@ -294,7 +298,7 @@ func NewHostedService(cfg *HostedConfig) (*HostedService, error) {
 	}, nil
 }
 
-// Launch mints a session-bound hosted MCP launch record that admits at most one active bind.
+// Launch mints a nonce for one provider runtime and retires every proxy of the previous launch.
 func (s *HostedService) Launch(ctx context.Context, req HostedLaunchRequest) (compozyconfig.MCPServer, error) {
 	if err := ctxErr(ctx); err != nil {
 		return compozyconfig.MCPServer{}, err

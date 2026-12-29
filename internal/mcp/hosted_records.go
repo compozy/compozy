@@ -50,34 +50,45 @@ func (s *HostedService) bindLaunch(
 	if !launch.armed {
 		return nil, hostedRefusal("launch_unarmed")
 	}
+	var started time.Time
 	if launch.codex {
-		if !s.acceptProxyLocked(launch, peer) {
+		var accepted bool
+		started, accepted = s.acceptProxyLocked(launch, peer.PID)
+		if !accepted {
 			return nil, takeoverRefused
-		}
-		if launch.readyBindID != "" {
-			released = s.reapProxiesLocked(launch)
 		}
 	}
-	if launch.established {
-		if !launch.codex || launch.readyBindID != launch.bindID {
-			return s.takeOverBindLocked(launch, peer, flight.request, now)
-		}
-		if !launch.expiresAt.After(now) || launch.pendingID != "" || s.binds[launch.bindID].peer.PID == peer.PID {
+	if launch.codex && launch.everReady {
+		released = s.reapProxiesLocked(launch)
+		if len(launch.bindIDs) >= maxHostedCodexProxies {
 			return nil, takeoverRefused
 		}
-		launch.pendingID = bindID
 	} else {
+		if launch.established {
+			return s.takeOverBindLocked(launch, peer, flight.request, now, started)
+		}
 		if !launch.expiresAt.After(now) {
 			// Consume the nonce but retain the deadline until the launch owner observes it.
 			launch.nonceHash = ""
 			launch.readiness.notify(nil)
 			return nil, ErrHostedNonceExpired
 		}
+	}
+	record := launch.newBind(bindID, peer, flight, now)
+	record.proxyStarted = started
+	if launch.codex && launch.everReady {
+		record.initialDeadline = now.Add(s.bindNonceTTL)
+	}
+	if !launch.established {
 		launch.established = true
 		launch.everBound = true
 		launch.bindID = bindID
+		launch.expiresAt = record.initialDeadline
+		launch.projectionFailed = false
+		s.watchHostedProxyLocked(launch)
+		launch.readiness.notify(nil)
 	}
-	record := launch.newBind(bindID, peer, flight, now)
+	launch.bindIDs = append(launch.bindIDs, bindID)
 	s.binds[bindID] = record
 	return record.clone(), nil
 }
@@ -151,6 +162,9 @@ func (s *HostedService) recordForBind(
 	}
 	if err := record.validatePeerCredentials(peer); err != nil {
 		return nil, err
+	}
+	if record.codex && record.flight != nil && !s.now().Before(record.initialDeadline) {
+		return nil, ErrHostedBindNotFound
 	}
 	if record.expectedBin != s.expectedBinary {
 		if err := record.validatePeerExecutable(peer); err != nil {

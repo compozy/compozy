@@ -77,7 +77,7 @@ Call `ext__open_design__lint_artifact` from the resumed session. Verify that the
 2. Check the Web transcript and session history for the existing tools-unavailable marker.
 3. Allow the next start. Send another message and verify a successful hosted call.
 4. Repeat with a successful replacement inside the window. Verify that the transcript contains no loss marker.
-5. Repeat with a stopped session. Verify that the old launch emits no delayed marker.
+5. Repeat after idle release, session stop, runtime replacement and daemon shutdown. Check that no delayed marker appears.
 
 Check the daemon log for `launch_missing`, `nonce_mismatch`, `launch_unarmed` and `takeover_refused` in the corresponding negative cases.
 The UDS response must keep the generic `hosted_mcp_nonce_invalid` error.

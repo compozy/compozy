@@ -2,10 +2,14 @@ package mcp
 
 import (
 	"context"
+	"slices"
 	"time"
 
 	"github.com/compozy/compozy/internal/procutil"
 )
+
+// Bound simultaneous projections even when a provider repeatedly spawns native subagents.
+const maxHostedCodexProxies = 16
 
 // A Codex app server can start another stdio helper before it closes the first pipe.
 // Pin its kernel identity at the first authenticated bind. A PID alone can be reused.
@@ -14,54 +18,49 @@ type hostedParent struct {
 	started time.Time
 }
 
-func hostedProxyParent(pid int) hostedParent {
+func hostedProxyParent(pid int) (hostedParent, time.Time) {
 	child, err := procutil.InspectProcess(pid)
 	if err != nil || child.Zombie || child.PPID <= 1 || child.StartedAt.IsZero() {
-		return hostedParent{}
+		return hostedParent{}, time.Time{}
 	}
 	parent, err := procutil.InspectProcess(child.PPID)
 	if err != nil || parent.Zombie || parent.StartedAt.IsZero() || parent.StartedAt.After(child.StartedAt) {
-		return hostedParent{}
+		return hostedParent{}, time.Time{}
 	}
-	return hostedParent{pid: parent.PID, started: parent.StartedAt}
+	return hostedParent{pid: parent.PID, started: parent.StartedAt}, child.StartedAt
 }
 
-func (s *HostedService) acceptProxyLocked(launch *hostedLaunchRecord, peer PeerInfo) bool {
-	if launch.retired[peer.PID] {
-		return false
-	}
-	parent := s.proxyParent(peer.PID)
+func (s *HostedService) acceptProxyLocked(launch *hostedLaunchRecord, pid int) (time.Time, bool) {
+	parent, started := s.proxyParent(pid)
 	if !launch.everBound {
 		// Unsupported systems retain initial startup but cannot authorize a replacement.
 		launch.parent = parent
-		launch.retired = make(map[int]bool)
-		return true
+		launch.retired = make(map[int]time.Time)
+		return started, true
 	}
-	return parent.pid > 1 && parent == launch.parent
+	if parent.pid <= 1 || parent != launch.parent || started.IsZero() || launch.retired[pid].Equal(started) {
+		return time.Time{}, false
+	}
+	for _, id := range launch.bindIDs {
+		active := s.binds[id]
+		if active.peer.PID == pid && active.proxyStarted.Equal(started) {
+			return time.Time{}, false
+		}
+	}
+	return started, true
 }
 
-// A probe can list tools and then exit. Keep the confirmed proxy until Codex sends a call
-// through its replacement or releases the original. Each proxy has its own flight and receipt.
-func (s *HostedService) commitProxyCall(record *hostedBindRecord) error {
+// Recheck ownership after a possible wait for a resumed run. A call never retires a sibling.
+func (s *HostedService) validateProxyCall(record *hostedBindRecord) error {
 	s.mu.Lock()
-	launch := s.launches[record.sessionID]
+	defer s.mu.Unlock()
 	active := s.binds[record.bindID]
-	if launch == nil || active == nil || active.validatePeerCredentials(record.peer) != nil {
-		s.mu.Unlock()
+	if active == nil || active.validatePeerCredentials(record.peer) != nil {
 		return ErrHostedBindNotFound
 	}
 	if record.runID != active.runID || record.generation != active.generation {
-		s.mu.Unlock()
 		return ErrHostedRunRequired
 	}
-	if launch.pendingID != record.bindID {
-		s.mu.Unlock()
-		return nil
-	}
-	old := launch.bindID
-	s.releaseProxyLocked(launch, old)
-	s.mu.Unlock()
-	s.releaseProjectionCaches([]string{old})
 	return nil
 }
 
@@ -72,7 +71,11 @@ func (s *HostedService) releaseProxy(id string, peer *PeerInfo) bool {
 		s.mu.Unlock()
 		return false
 	}
-	s.releaseProxyLocked(s.launches[record.sessionID], id)
+	launch := s.launches[record.sessionID]
+	s.releaseProxyLocked(launch, id)
+	if launch != nil && launch.readyBindID == "" {
+		s.watchHostedProxyLocked(launch)
+	}
 	s.mu.Unlock()
 	s.releaseProjectionCaches([]string{id})
 	return true
@@ -84,42 +87,88 @@ func (s *HostedService) releaseProxyLocked(launch *hostedLaunchRecord, id string
 		return
 	}
 	if launch.codex {
-		launch.retired[record.peer.PID] = true
+		launch.retired[record.peer.PID] = record.proxyStarted
 	}
-	if launch.pendingID == id {
-		launch.pendingID = ""
-		return
+	if index := slices.Index(launch.bindIDs, id); index >= 0 {
+		launch.bindIDs = slices.Delete(launch.bindIDs, index, index+1)
 	}
 	if launch.bindID != id {
 		return
 	}
-	launch.bindID, launch.pendingID = launch.pendingID, ""
-	launch.readyBindID = ""
-	launch.established = launch.bindID != ""
-	if next := s.binds[launch.bindID]; next != nil {
-		if next.flight == nil {
-			launch.readyBindID = next.bindID
+	s.selectProxyLocked(launch)
+}
+
+// The first confirmed proxy owns readiness, initial digest and served receipt together.
+// When it ends, prefer the oldest remaining confirmed proxy. A pending bind only supplies
+// a wait deadline until a proxy confirms. A sibling's list or call cannot change the owner.
+func (s *HostedService) selectProxyLocked(launch *hostedLaunchRecord) {
+	launch.bindID, launch.readyBindID = "", ""
+	launch.established = len(launch.bindIDs) > 0
+	launch.expiresAt = s.now().UTC().Add(s.bindNonceTTL)
+	for _, id := range launch.bindIDs {
+		bind := s.binds[id]
+		if bind.flight == nil {
+			launch.bindID, launch.readyBindID = id, id
+			break
 		}
-	} else {
-		launch.expiresAt = s.now().UTC().Add(s.bindNonceTTL)
+		if launch.bindID == "" || bind.initialDeadline.After(launch.expiresAt) {
+			launch.bindID = id
+			launch.expiresAt = bind.initialDeadline
+		}
 	}
 	launch.readiness.notify(nil)
-	if launch.watch != nil {
-		s.watchHostedProxyLocked(launch)
+}
+
+func (s *HostedService) reapProxiesLocked(launch *hostedLaunchRecord) []string {
+	var released []string
+	for _, id := range launch.bindIDs {
+		bind := s.binds[id]
+		expired := bind.flight != nil && !s.now().Before(bind.initialDeadline)
+		_, started := s.proxyParent(bind.peer.PID)
+		reused := !started.IsZero() && !started.Equal(bind.proxyStarted)
+		if expired || reused || !s.peerAlive(bind.peer.PID) {
+			released = append(released, id)
+		}
 	}
+	for _, id := range released {
+		s.releaseProxyLocked(launch, id)
+	}
+	return released
 }
 
 func (launch *hostedLaunchRecord) stopWatch() {
+	if launch.cancelLoss != nil {
+		launch.cancelLoss()
+		launch.cancelLoss = nil
+	}
 	if launch.watch != nil {
 		launch.watch.Stop()
 		launch.watch = nil
 	}
 }
 
-// The launch owns its timer. A release allows one reconnect window before the
-// transcript reports loss. A killed helper can disappear without a release.
+// StopHostedWatches prevents delayed transcript writes after manager shutdown.
+func (s *HostedService) StopHostedWatches() {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.watchesStopped = true
+	for _, launch := range s.launches {
+		launch.stopWatch()
+	}
+}
+
+// ProxyStreamClosed schedules one liveness check. A stream error alone does not end a bind.
+// A killed helper closes its socket even when it cannot send a release.
+func (s *HostedService) ProxyStreamClosed(id string, peer PeerInfo) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if record := s.binds[id]; record != nil && record.validatePeerCredentials(peer) == nil {
+		s.watchHostedProxyLocked(s.launches[record.sessionID])
+	}
+}
+
 func (s *HostedService) watchHostedProxyLocked(launch *hostedLaunchRecord) {
-	if !launch.codex || s.projectionFailed == nil {
+	if !launch.codex || !launch.everReady || s.projectionFailed == nil || s.watchesStopped {
 		return
 	}
 	launch.stopWatch()
@@ -132,32 +181,20 @@ func (s *HostedService) watchHostedProxyLocked(launch *hostedLaunchRecord) {
 		}
 		launch.watch = nil
 		released := s.reapProxiesLocked(launch)
-		ready := launch.readyBindID != ""
-		report := !ready && !launch.projectionFailed && !s.now().Before(launch.expiresAt)
-		if !report && !launch.projectionFailed {
+		var loss context.Context
+		if !launch.established && !launch.projectionFailed {
+			// Reconnection, launch replacement and shutdown cancel this exact loss report.
+			loss, launch.cancelLoss = context.WithCancel(context.Background())
+			launch.projectionFailed = true
+			launch.readiness.notify(nil)
+		} else if launch.established && launch.readyBindID == "" {
 			s.watchHostedProxyLocked(launch)
 		}
 		s.mu.Unlock()
 		s.releaseProjectionCaches(released)
-		if report {
-			s.projectionFailed(context.Background(), launch.sessionID)
+		if loss != nil {
+			s.projectionFailed(loss, launch.sessionID)
 		}
 	})
 	launch.watch = timer
-}
-
-func (s *HostedService) reapProxiesLocked(launch *hostedLaunchRecord) []string {
-	var released []string
-	for _, id := range []string{launch.pendingID, launch.bindID} {
-		bind := s.binds[id]
-		if bind == nil {
-			continue
-		}
-		expired := bind.flight != nil && !s.now().Before(launch.expiresAt)
-		if expired || !s.peerAlive(bind.peer.PID) {
-			s.releaseProxyLocked(launch, id)
-			released = append(released, id)
-		}
-	}
-	return released
 }

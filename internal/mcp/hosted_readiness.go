@@ -102,30 +102,29 @@ func (s *HostedService) acknowledgeHostedBind(record *hostedBindRecord) bool {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	launch := s.launches[record.sessionID]
-	if launch == nil || !s.ownsBindRecord(record) || !s.now().UTC().Before(launch.expiresAt) {
+	if launch == nil || !s.ownsBindRecord(record) {
 		return false
 	}
 	active := s.binds[record.bindID]
-	if active.validatePeerCredentials(record.peer) != nil {
+	if active.flight == nil || active.validatePeerCredentials(record.peer) != nil {
 		return false
 	}
-	if launch.pendingID == record.bindID {
-		first := active.flight != nil
-		active.flight = nil
-		return first
+	deadline := launch.expiresAt
+	if launch.codex {
+		deadline = active.initialDeadline
 	}
-	if launch.bindID != record.bindID {
+	if !s.now().UTC().Before(deadline) {
 		return false
 	}
-	first := launch.readyBindID != record.bindID
-	launch.projectionFailed = false
-	launch.readyBindID = record.bindID
 	active.flight = nil
-	if first {
-		s.watchHostedProxyLocked(launch)
+	if launch.readyBindID == "" {
+		launch.projectionFailed = false
+		launch.everReady = true
+		launch.bindID = active.bindID
+		launch.readyBindID = active.bindID
+		launch.readiness.notify(nil)
 	}
-	launch.readiness.notify(nil)
-	return first
+	return true
 }
 
 // failHostedProjection keeps only a safe failure marker, because upstream errors may contain credentials. It
@@ -133,7 +132,12 @@ func (s *HostedService) acknowledgeHostedBind(record *hostedBindRecord) bool {
 func (s *HostedService) failHostedProjection(record *hostedBindRecord) bool {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if launch := s.launches[record.sessionID]; launch != nil && launch.bindID == record.bindID &&
+	launch := s.launches[record.sessionID]
+	if launch != nil && launch.codex && launch.everReady {
+		// Loss after startup belongs to the reconnect window, not to an individual build.
+		return false
+	}
+	if launch != nil && launch.bindID == record.bindID &&
 		s.ownsBindRecord(record) && launch.readyBindID != record.bindID {
 		launch.projectionFailed = true
 		launch.readiness.notify(nil)
