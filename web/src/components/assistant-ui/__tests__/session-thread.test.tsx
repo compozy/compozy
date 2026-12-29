@@ -8751,6 +8751,20 @@ describe("SessionThread composer running semantics", () => {
             })
           );
         }
+        // The `@` menu reads the paged workspace catalog.
+        const href =
+          typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
+        if (
+          pathname === "/api/sessions" &&
+          new URL(href, "http://localhost").searchParams.has("workspace_id")
+        ) {
+          return Promise.resolve(
+            jsonResponse({
+              sessions: [primarySessionFixture],
+              page: { has_more: false, limit: 50 },
+            })
+          );
+        }
         if (pathname.endsWith("/prompt")) {
           turn.promptCalls.push(String(init?.body ?? ""));
           const signal = input instanceof Request ? input.signal : init?.signal;
