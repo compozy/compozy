@@ -38,7 +38,8 @@ func TestToolResourceCodecCanonicalizesInputSchema(t *testing.T) {
 		}
 		d := spec.Descriptor()
 		metadata := d.ExecutionMetadata()
-		if !d.Payment || metadata.IdempotencyKey != "/request_id" || len(metadata.Editable) != 1 || metadata.Editable[0].Path != "/memo" {
+		if !d.Payment || metadata.IdempotencyKey != "/request_id" || len(metadata.Editable) != 1 ||
+			metadata.Editable[0].Path != "/memo" {
 			t.Fatalf("lost approval metadata: %+v", d)
 		}
 	})

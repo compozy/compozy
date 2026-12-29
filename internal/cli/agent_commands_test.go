@@ -1472,7 +1472,8 @@ func TestAgentInstanceCommands(t *testing.T) {
 						resolutions.Add(1)
 						var decision contract.ResolveOperationRequest
 						err := json.NewDecoder(r.Body).Decode(&decision)
-						if err != nil || decision.Sent == nil || *decision.Sent != tc.sent || r.Method != http.MethodPost {
+						if err != nil || decision.Sent == nil || *decision.Sent != tc.sent ||
+							r.Method != http.MethodPost {
 							t.Errorf("operation decision %+v method=%s err=%v", decision, r.Method, err)
 						}
 						res.Body.WriteString(`{"id":"op_9","state":"resolved"}`)
