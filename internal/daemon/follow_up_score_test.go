@@ -125,7 +125,17 @@ func measureFollowUps(t *testing.T, route extractionScoreRoute) (followUpScore, 
 		if !created {
 			return report, fmt.Errorf("conversation %d already has an owner", index)
 		}
-		turn := operatorTurn{SessionID: fmt.Sprintf("session-%02d", index), TurnID: "turn-1",
+		session := &store.SessionInfo{
+			ID: fmt.Sprintf("session-%02d", index), ProfileID: instance.ProfileID, AgentName: instance.AgentName,
+			State: "active", RuntimeStatus: store.SessionRuntimeUnbound, SessionType: "user",
+		}
+		if _, err := db.RegisterInstanceSession(ctx, session, instance.ID, nil); err != nil {
+			return report, fmt.Errorf("register conversation %d: %w", index, err)
+		}
+		if _, err := repo.BindMain(ctx, instance.ID, session.ID); err != nil {
+			return report, fmt.Errorf("bind conversation %d: %w", index, err)
+		}
+		turn := operatorTurn{SessionID: session.ID, TurnID: "turn-1",
 			At: time.Date(2026, 12, 28, 9, 0, 0, 0, time.UTC), Operator: c.person, Reply: c.agent}
 		err = extractFollowUps(ctx, route, records, instance.ID, turn, nil)
 		if err != nil {
